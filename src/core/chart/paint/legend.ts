@@ -91,11 +91,13 @@ export function legendEntries(plots: readonly PlotView[], kit: Kit): LegendEntry
   return [...entries, ...lines];
 }
 
-// Listed from top to bottom, series that pile up are shown the way they do.
-const isUpsideDown = ({ plot, categoryAxis }: PlotView): boolean => plot.type === 'surface' || (plot.type === 'bar' && plot.horizontal ? !isStackedPlot(plot) && !categoryAxis?.reversed : isStackedPlot(plot));
+// Listed from top to bottom, series that pile up are shown the way they do. Bars that lie side by side have the last on top,
+// which Office tells in a row, too.
+const isLastOnTop = ({ plot, categoryAxis }: PlotView): boolean => plot.type === 'bar' && plot.horizontal === true && !isStackedPlot(plot) && !categoryAxis?.reversed;
+const isUpsideDown = (view: PlotView): boolean => isLastOnTop(view) || view.plot.type === 'surface' || (isStackedPlot(view.plot) && !(view.plot.type === 'bar' && view.plot.horizontal));
 
-export function asTheyLie(entries: readonly Entry[], plots: readonly PlotView[]): readonly Entry[] {
-  const turned = new Set<string | undefined>(plots.filter(isUpsideDown).map(({ plot }) => plot.id));
+export function asTheyLie(entries: readonly Entry[], plots: readonly PlotView[], beside = true): readonly Entry[] {
+  const turned = new Set<string | undefined>(plots.filter(beside ? isUpsideDown : isLastOnTop).map(({ plot }) => plot.id));
   if (!turned.size) return entries;
   return [...new Set(entries.map(({ view }) => view.plot))].flatMap((plot) => {
     const own = entries.filter(({ view }) => view.plot === plot);
@@ -132,7 +134,7 @@ export function layoutLegend(legend: Legend, plots: readonly PlotView[], all: re
   const room = Math.max(most.width - keyRoom - (beside || fixed ? 2 * LEAST_PADDING : 0), line);
   const word = largest(texts.flatMap(({ view, font }) => view.text.split(/\s+/).map((part) => textWidth(part, font, kit.environment)))), widest = word > room && word < room * NEARLY ? word : room;
   const listed = texts.map(({ view, place, font }): Entry => ({ view, place, label: layoutLabel(view.text, font, kit.environment, { width: widest, align: 'left' }) }));
-  const entries = beside ? asTheyLie(listed, plots) : listed;
+  const entries = asTheyLie(listed, plots, beside);
 
   const entryWidth = ({ label }: Entry): number => keyRoom + label.width, cell = largest(entries.map(entryWidth)), sum = entries.reduce((total, entry) => total + entryWidth(entry), 0);
   const between = betweenEntries === 'even' ? 0 : betweenEntries, tallest = Math.max(line, largest(entries.map(({ label }) => label.height)));

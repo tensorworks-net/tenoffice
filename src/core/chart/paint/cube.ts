@@ -9,14 +9,14 @@ import type { Axis, ChartTitle, TickMark } from '../model.ts';
 import { categoryScale, largest, type Scale } from '../scale.ts';
 import { unitName, within, type Arrangement } from './arrange.ts';
 import { categoryLabels, NO_LABELS, type AxisLabels } from './axis-labels.ts';
-import { axisFont, axisUses, crossing, groundOf, places, seriesNames, spaceOf, tickReach, type AxisUse, type Space } from './axes.ts';
+import { axisFont, axisUses, crossing, groundOf, isBetween, places, seriesNames, spaceOf, tickReach, type AxisUse, type Space } from './axes.ts';
 import { slots } from './bars.ts';
 import { isStackedPlot, type Categories, type PlotView, type SeriesView } from './data.ts';
 import { layoutTable, type TableBox } from './data-table.ts';
 import type { ChartElement } from './elements.ts';
 import { polygon } from './lines.ts';
 import { combine, draw, segment, together, type Kit } from './look.ts';
-import { project, USUAL_VIEW, type Point3, type Projection } from './projection.ts';
+import { project, shareOfHeight, USUAL_VIEW, type Point3, type Projection } from './projection.ts';
 import { surfaceScale } from './surface.ts';
 import { lineHeight, paintTurned, textWidth, turnedSize, type Label } from './text.ts';
 import { axisTitleFont, moved, paintTitle, titleBox, titleRoom } from './titles.ts';
@@ -69,11 +69,17 @@ function rowsOf(plots: readonly PlotView[]): { readonly plot: PlotView; readonly
   });
 }
 
-// Of a row, as part of the length of the categories: bars are as deep as they are wide.
-function rowDepth(rows: ReturnType<typeof rowsOf>, band: number, percent: number): number {
-  const [{ plot, gap }] = rows as [ReturnType<typeof rowsOf>[number]], { type, gapWidth, overlap } = plot.plot;
-  if (type !== 'bar') return (band * percent) / 100;
-  return ((slots(plot.series.length, band, { gapWidth, overlap })[0]?.width ?? band) * (1 + gap) * percent) / 100;
+// Of a row, as part of the length of the categories: bars that stand in one row are as deep as they are wide, and otherwise
+// each has a square.
+function rowDepth([row]: ReturnType<typeof rowsOf>, count: number): number {
+  const { plot, gap } = row!, { type, gapWidth, overlap } = plot.plot, band = 1 / Math.max(count, 1);
+  return type !== 'bar' || isDeep(plot) ? band : (slots(plot.series.length, band, { gapWidth, overlap })[0]?.width ?? band) * (1 + gap);
+}
+
+// How high a turned box is, as part of the height of a flat chart (projection.ts).
+function heightOf(rows: ReturnType<typeof rowsOf>, plots: readonly PlotView[], count: number): number {
+  const places = count - (isBetween(plots) ? 0 : 1);
+  return isDeep(rows[0]!.plot) ? shareOfHeight(places, rows.length, count) : count > 0 ? Math.max(places, 1) / count : 1;
 }
 
 // ---- layout ----
@@ -83,7 +89,7 @@ export function layoutCube(plots: readonly PlotView[], { free }: Arrangement, ki
   if (!usable.length) return undefined;
   const { layout } = kit.chart.plotArea ?? {}, set = layout?.width !== undefined && layout.height !== undefined;
   const outer = set ? moved(free, layout, kit) : free, { x: across, y: down } = set ? { x: 0, y: 0 } : kit.rules.aroundCube(kit);
-  let sides = { left: across, right: across, top: down, bottom: down }, cube = cubeIn(within(outer, sides), usable, kit);
+  let sides = { left: across, right: across, top: down, bottom: down }, seen = outer.height - 2 * down, cube = cubeIn(within(outer, sides), usable, kit, seen);
   if (set && layout.inner) return cube;
   for (let round = 0; round < 3; round++) { // the box is as large as its labels let it be
     const box = boxOf(cube.projection), around = cube.table ? union(box, cube.table.box) : box;
@@ -92,7 +98,9 @@ export function layoutCube(plots: readonly PlotView[], { free }: Arrangement, ki
       left: across + Math.max(0, box.x - all.x), top: down + Math.max(0, box.y - all.y),
       right: across + Math.max(0, all.x + all.width - box.x - box.width), bottom: down + Math.max(0, all.y + all.height - box.y - box.height),
     };
-    cube = cubeIn(within(outer, sides), usable, kit);
+    const names = cube.axes.find(({ along }) => along === 2)?.labels.room;
+    if (names) sides.right = Math.max(sides.right, across + names + kit.auto.measures.besideCube); // PowerPoint keeps this free, although the box may be wider further up
+    cube = cubeIn(within(outer, sides), usable, kit, seen);
   }
   return cube;
 }
@@ -111,14 +119,13 @@ function tableBelow(projection: Projection, front: number, plots: readonly PlotV
   return table && { table, plot, box: { x: plot.x - table.header, y: plot.y, width: table.header + plot.width, height: table.height } };
 }
 
-function cubeIn(area: Rect, plots: readonly PlotView[], kit: Kit): Cube {
+function cubeIn(area: Rect, plots: readonly PlotView[], kit: Kit, seen: number): Cube {
   const uses = axisUses(plots), [first] = plots as [PlotView, ...PlotView[]], view = kit.chart.view ?? USUAL_VIEW;
   const category = uses.find(({ x }) => x)!, lying = category.vertical;
-  const guess = kit.rules.scaleOf(category, lying ? area.height : area.width, axisFont(category.axis, kit), kit);
   const rows = rowsOf(plots), surface = first.plot.type === 'surface', deep = surface ? Math.max(rows.length - 1, 1) : rows.length;
-  const length = lying ? Math.min(area.height / area.width, 1) : 1;
-  const depth = Math.min(Math.max(deep * length * rowDepth(rows, guess.band, view.depth ?? 100), SHALLOWEST), DEEPEST);
-  const projection = project(view, depth, area, kit.rules.slant), { size: [width, height, back], eye, at } = projection;
+  const length = lying ? Math.min(area.height / area.width, 1) : 1, { count } = first.categories;
+  const depth = Math.min(Math.max((rows.length * length * rowDepth(rows, count) * (view.depth ?? 100)) / 100, SHALLOWEST), DEEPEST);
+  const projection = project(view, { area, seen, depth, ...(kit.rules.isCubeInShape && { height: lying ? 1 : heightOf(rows, plots, count) }) }, kit.rules.slant), { size: [width, height, back], eye, at } = projection;
 
   const edge = (from: Point3, to: Point3): number => { const [a, b] = [at(from), at(to)]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
   const lengths = { x: edge([0, 0, 0], [width, 0, 0]), y: edge([0, 0, 0], [0, height, 0]) };
@@ -179,8 +186,11 @@ function labelsOf(use: AxisUse, scale: Scale, length: number, font: CharacterPro
 // ---- walls ----
 
 export function drawWalls({ projection: { at, size: [width, height, depth] }, far, wall, floor, axes }: Cube, kit: Kit): Item[] {
-  const { chart, auto } = kit;
+  const { chart, auto } = kit, isLying = axes.some(({ axis, along }) => along === 1 && axis.type !== 'value'), looks = { sideWall: combine(auto.walls, chart.sideWall), floor: combine(auto.floor, chart.floor) };
   const face = (corners: readonly Point3[], look: ShapeLook, element: 'floor' | 'sideWall' | 'backWall'): Item[] => draw(kit, polygon(corners.map(at)), look, { source: { element } });
+  // Bars that lie stand on the wall at their side, which is their floor.
+  const side = (as: 'floor' | 'sideWall'): Item[] => face([[wall, 0, 0], [wall, 0, depth], [wall, height, depth], [wall, height, 0]], looks[as], as);
+  const low = (as: 'floor' | 'sideWall'): Item[] => face([[0, floor, 0], [width, floor, 0], [width, floor, depth], [0, floor, depth]], looks[as], as);
   const across = (path: readonly Point3[], look: ShapeLook): Item[] => path.slice(1).flatMap((to, i) => draw(kit, segment(...at(path[i]!), ...at(to)), look, { fill: false }));
   const lines = axes.flatMap(({ axis, scale, along }) => ([['minorGridlines', auto.minorGridlines, true], ['majorGridlines', auto.majorGridlines, false]] as const).flatMap(([element, look, minor]) => {
     const own = axis[element];
@@ -193,9 +203,9 @@ export function drawWalls({ projection: { at, size: [width, height, depth] }, fa
     return drawn.length ? [together(drawn, { element, axis: axis.id })] : [];
   }));
   return [
-    ...face([[wall, 0, 0], [wall, 0, depth], [wall, height, depth], [wall, height, 0]], combine(auto.walls, chart.sideWall), 'sideWall'),
+    ...(isLying ? low('sideWall') : side('sideWall')),
     ...face([[0, 0, far], [width, 0, far], [width, height, far], [0, height, far]], combine(auto.walls, chart.backWall), 'backWall'),
-    ...face([[0, floor, 0], [width, floor, 0], [width, floor, depth], [0, floor, depth]], combine(auto.floor, chart.floor), 'floor'),
+    ...(isLying ? side('floor') : low('floor')),
     ...lines,
   ];
 }

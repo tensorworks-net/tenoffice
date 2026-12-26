@@ -57,6 +57,7 @@ export const seriesNames = ({ series }: Pick<PlotView, 'series'>): Categories =>
 
 const TIGHT: ReadonlySet<PlotType> = new Set<PlotType>(['radar', 'surface']);
 const BANDS: ReadonlySet<PlotType> = new Set<PlotType>(['bar', 'stock', 'waterfall', 'histogram', 'boxWhisker', 'funnel']);
+const ON_CATEGORIES: ReadonlySet<PlotType> = new Set<PlotType>(['area', 'surface']);
 const MOST_UNITS = 10; // Excel would rather have few lines than all there is room for
 const MARGIN_UNITS = 2, UNIT_WIDTH = 3.8;  // what lines keep free of the height, and how far apart they are across: of the size of the letters, whatever the labels say
 const DAYS_APART = 1.2;                    // lines, between the labels of dates
@@ -89,6 +90,9 @@ export function axisFormat({ axis, plots, x }: AxisUse): string | undefined {
   return format === undefined || format === GENERAL ? axis.format ?? format : format; // some files keep the cells' format only here
 }
 
+// Whether values stand between the ends of a category's part of the axis, or on the axis' ends.
+export const isBetween = (plots: readonly PlotView[]): boolean => plots.some(({ plot, valueAxis }) => BANDS.has(plot.type) || (valueAxis?.betweenCategories ?? !ON_CATEGORIES.has(plot.type)));
+
 // `room` is the length of the box around the plot area and its labels, which is what Excel goes by, if there is one.
 export function scaleOf(use: AxisUse, length: number, font: CharacterProps, kit: Kit, room?: number): Scale {
   const { axis, plots, vertical, x } = use, height = lineHeight(font, kit.environment);
@@ -107,7 +111,7 @@ export function scaleOf(use: AxisUse, length: number, font: CharacterProps, kit:
     });
   }
   const [{ categories }] = plots as [PlotView], count = Math.max(...plots.map((plot) => plot.categories.count));
-  const between = plots.some(({ plot }) => BANDS.has(plot.type)) || plots.some(({ plot, valueAxis }) => plot.type !== 'surface' && (valueAxis?.betweenCategories ?? plot.type !== 'area'));
+  const between = isBetween(plots);
   if (categories.dates) {
     return dateScale(axis, {
       dates: categories.dates, between, date1904: kit.chart.date1904 ?? false,

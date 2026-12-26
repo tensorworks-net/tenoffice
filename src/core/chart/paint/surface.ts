@@ -4,14 +4,16 @@ import type { Point } from '../../drawing/geometry/path.ts';
 import type { ShapeLook } from '../../drawing/model.ts';
 import type { Item } from '../../paint/scene.ts';
 import type { Scale } from '../scale.ts';
-import type { Arrangement } from './arrange.ts';
-import { axisFont, axisFormat, scaleOf, type AxisUse } from './axes.ts';
+import { plottingIn, type Arrangement, type Plotting } from './arrange.ts';
+import { axisFont, axisFormat, isBetween, type AxisUse } from './axes.ts';
 import { axisLabels, axisLine, axisTitles, gridlines, plotBackground } from './axis-paint.ts';
 import type { Cube } from './cube.ts';
 import type { PlotView } from './data.ts';
 import { combine, draw, ofLook, segment, tagged, type Kit } from './look.ts';
 import { numberText } from './number.ts';
+import { shareOfHeight } from './projection.ts';
 import { drawFace } from './solids.ts';
+import { lineHeight } from './text.ts';
 
 export interface Band {
   readonly from: number;
@@ -22,13 +24,17 @@ export interface Band {
 }
 
 const MOST_BANDS = 60;
+const PLOT_PART = 0.75;                     // about as much of a chart's height is the box and what is around it
+const CONTOUR_LINES = 8;                   // a contour has few bands, however large it is: as an axis has that is this many lines long
 
 const useOf = (plot: PlotView): AxisUse | undefined => plot.valueAxis && { axis: plot.valueAxis, vertical: true, x: false, plots: [plot] };
 
 // The bands are listed in the legend, whose size decides how large the plot is: so their scale does not depend on that.
 export const surfaceScale = (plot: PlotView, kit: Kit): Scale | undefined => {
   const use = useOf(plot);
-  return use && kit.rules.scaleOf(use, kit.height * 0.6, axisFont(use.axis, kit), kit);
+  if (!use) return undefined;
+  const font = axisFont(use.axis, kit), { count } = plot.categories, share = shareOfHeight(count - (isBetween([plot]) ? 0 : 1), plot.series.length, count);
+  return kit.rules.scaleOf(use, plot.plot.threeD ? kit.height * share * PLOT_PART : CONTOUR_LINES * lineHeight(font, kit.environment), font, kit);
 };
 
 export function bandsOf(plot: PlotView, kit: Kit): Band[] {
@@ -46,7 +52,7 @@ interface Corner {
   readonly category: number;
   readonly row: number;
 }
-export type Net = (category: number, row: number, value: number) => Point;
+type Net = (category: number, row: number, value: number) => Point;
 
 // The part of a polygon whose values are above, or below, a limit.
 function cut(corners: readonly Corner[], limit: number, above: boolean, net: Net): Corner[] {
@@ -62,7 +68,11 @@ function cut(corners: readonly Corner[], limit: number, above: boolean, net: Net
 }
 
 type Triangle = readonly [Corner, Corner, Corner];
-type Cells = readonly (readonly [Corner, Corner, Corner, Corner])[];
+type Cell = readonly [Corner, Corner, Corner, Corner];
+type Cells = readonly Cell[];
+
+// Office cuts a cell along the diagonal that is higher.
+const trianglesOf = ([a, b, c, d]: Cell): readonly Triangle[] => (b.value + d.value > a.value + c.value ? [[a, b, d], [b, c, d]] : [[a, b, c], [a, c, d]]);
 
 // `rightwards` and `backwards` say in which order they are drawn, for the last to be in front.
 function cellsOf({ series }: PlotView, net: Net, rightwards: boolean, backwards: boolean): Cells {
@@ -79,7 +89,7 @@ function cellsOf({ series }: PlotView, net: Net, rightwards: boolean, backwards:
 }
 
 const drawFilled = (cells: Cells, bands: readonly Band[], net: Net, light: (triangle: Triangle) => number, kit: Kit): Item[] =>
-  cells.flatMap(([a, b, c, d]) => ([[a, b, c], [a, c, d]] as const).flatMap((triangle) => {
+  cells.flatMap((cell) => trianglesOf(cell).flatMap((triangle) => {
     const lit = light(triangle), values = triangle.map(({ value }) => value), low = Math.min(...values), high = Math.max(...values), last = bands.length - 1;
     return bands.flatMap((band, i) => {
       if ((band.to < low && i < last) || (band.from > high && i > 0)) return [];
@@ -110,7 +120,7 @@ const drawWires = (cells: Cells, bands: readonly Band[], net: Net, kit: Kit): It
 }));
 
 // Only where one band meets the next.
-const drawContourLines = (cells: Cells, bands: readonly Band[], net: Net, kit: Kit): Item[] => cells.flatMap(([a, b, c, d]) => ([[a, b, c], [a, c, d]] as const).flatMap((triangle) =>
+const drawContourLines = (cells: Cells, bands: readonly Band[], net: Net, kit: Kit): Item[] => cells.flatMap((cell) => trianglesOf(cell).flatMap((triangle) =>
   bands.slice(1).flatMap((band) => {
     const [from, to] = cut(triangle, band.from, true, net).filter(({ value }) => value === band.from);
     return from && to ? draw(kit, segment(...from.at, ...to.at), band.line, { fill: false }) : [];
@@ -137,9 +147,17 @@ export function drawSurface(plot: PlotView, cube: Cube, kit: Kit): Item[] {
 
 // ---- as a map ----
 
+// It is the box of a landscape seen from above, whose depth goes by the numbers of series and categories.
+function inShape(plotting: Plotting, plot: PlotView, kit: Kit): Plotting {
+  const { inner } = plotting, shape = ((plot.series.length / plot.categories.count) * (kit.chart.view?.depth ?? 100)) / 100;
+  if (!kit.rules.isCubeInShape || !(shape > 0) || !Number.isFinite(shape)) return plotting;
+  const width = Math.min(inner.width, inner.height / shape), height = width * shape;
+  return plottingIn({ x: inner.x + (inner.width - width) / 2, y: inner.y + (inner.height - height) / 2, width, height }, [plot], kit);
+}
+
 export function drawContour(plot: PlotView, arrangement: Arrangement, kit: Kit): Item[] {
   if (!plot.categoryAxis) return [];
-  const plotting = kit.rules.cartesianPlotArea([plot], arrangement, kit), { inner, axes } = plotting, bands = bandsOf(plot, kit), rows = plot.series.length;
+  const rows = plot.series.length, plotting = inShape(kit.rules.cartesianPlotArea([plot], arrangement, kit), plot, kit), { inner, axes } = plotting, bands = bandsOf(plot, kit);
   const across = axes.find(({ view }) => !view.vertical)!.view.scale, up = axes.find(({ view }) => view.vertical)?.view.scale;
   const net: Net = (category, row) => [inner.x + across.at(category) * inner.width, inner.y + (1 - (up ? up.at(row) : rows > 1 ? row / (rows - 1) : 0.5)) * inner.height];
   const cells = cellsOf(plot, net, true, true);

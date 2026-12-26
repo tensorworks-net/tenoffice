@@ -169,7 +169,7 @@ function axesFor(name: ChartKind, kind: Kind, format: string | undefined, font: 
   const { type, horizontal, grouping } = kind.plot, number = grouping === 'percentStacked' ? '0%' : format ?? 'General';
   const quiet = { font, majorTicks: 'none', minorTicks: 'none', labels: 'nextTo' } as const, linked = { format: number, formatLinked: true };
   const below = horizontal ? 'left' : 'bottom', beside = horizontal ? 'bottom' : 'left';
-  const plainValues: Axis = { id: '2', type: 'value', position: beside, crosses: '1', ...quiet, ...linked, line: NO_LINE, ...(kind.axes !== 'xy' && { betweenCategories: type !== 'area' }) };
+  const plainValues: Axis = { id: '2', type: 'value', position: beside, crosses: '1', ...quiet, ...linked, line: NO_LINE, ...(kind.axes !== 'xy' && { betweenCategories: type !== 'area' && type !== 'surface' }) };
   const values: Axis = { ...plainValues, majorGridlines: FAINT };
   if (kind.axes === 'xy') return [{ id: '1', type: 'value', position: 'bottom', crosses: '2', ...quiet, ...FAINT, majorGridlines: FAINT }, { ...values, ...FAINT }];
   const categories: Axis = { id: '1', type: 'category', position: below, crosses: '2', auto: true, ...quiet, ...FAINT };

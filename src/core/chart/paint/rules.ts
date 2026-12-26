@@ -30,6 +30,7 @@ export interface Rules {
   drawRound(plot: PlotView, area: Rect, kit: Kit): Item[];
   aroundCube(kit: Kit): { readonly x: number; readonly y: number }; // what stays free beside a box in three dimensions and its labels
   slant(radians: number): number;          // how far the depth of such a box at right angles goes aside or up
+  readonly isCubeInShape?: boolean;        // it has the proportions of its space, rather than filling it
 }
 
-export const EXCEL: Rules = { arrange, cartesianPlotArea, plainPlotArea, titlePlaces, scaleOf, labelsOf, placeLabel, circleFor, drawRound, aroundCube: () => ({ x: 9, y: 9 }), slant: Math.sin };
+export const EXCEL: Rules = { arrange, cartesianPlotArea, plainPlotArea, titlePlaces, scaleOf, labelsOf, placeLabel, circleFor, drawRound, aroundCube: () => ({ x: 18, y: 14 }), slant: Math.sin, isCubeInShape: true };

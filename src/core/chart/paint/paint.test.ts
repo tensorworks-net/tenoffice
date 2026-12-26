@@ -251,6 +251,11 @@ describe('the legend lists series', () => {
     const inBox = (width: number): string[] => textsIn(painted(chart({}, undefined, { legend: { layout: { x: 0.8, y: 0.4, width, height: 0.2, xEdge: true, yEdge: true } }, axes: AXES.map((axis) => ({ ...axis, hidden: true })) })));
     expect([inBox(0.2), inBox(0.07)]).toEqual([['Ann', 'Bob'], ['Ann', 'Bob']]);
   });
+  test('in a row, those of bars that lie side by side from the last on', () => { // as in PowerPoint 2021
+    const row = (plot: Partial<Plot>, axes?: Chart['axes']): string[] => listed(plot, { position: 'bottom' }, axes), reversed = AXES.map((axis) => (axis.type === 'category' ? { ...axis, reversed: true } : axis));
+    expect([row({}), row({ horizontal: true }), row({ horizontal: true, grouping: 'stacked' }), row({ grouping: 'stacked', overlap: 100 }), row({ horizontal: true }, reversed)]).toEqual(
+      [['Ann', 'Bob'], ['Bob', 'Ann'], ['Ann', 'Bob'], ['Ann', 'Bob'], ['Ann', 'Bob']]);
+  });
   test('from above, and as they lie where they are stacked, or bars', () => {
     expect([placed({}), placed({ grouping: 'stacked', overlap: 100 }), placed({ horizontal: true }), placed({ horizontal: true, grouping: 'stacked' })]).toEqual([true, false, false, true]);
     const both = painted(chart({ grouping: 'stacked', overlap: 100 }, [series(0, 'Ann', NAMES, data(1, 2, 3)), series(1, 'Bob', NAMES, data(1, 2, 3)), { ...series(2, 'Cat', NAMES, data(1, 2, 3)), plot: '2' }], {
@@ -428,6 +433,19 @@ describe('every type of plot', () => {
   test('the names of the series in a contour are where the categories end', () => {
     const contour = painted(chart({ type: 'surface', axes: ['c', 'v', 's'] }, undefined, { axes: deep })), names = boundsOf(contour, { element: 'axis', axis: 's' }), categories = boundsOf(contour, { element: 'axis', axis: 'c' });
     expect(names.x + names.width / 2).toBeGreaterThan(categories.x + categories.width * 0.8);
+  });
+
+  test('a contour is as deep as it has series for its categories, with few bands however large it is, cut along the higher diagonal', () => { // as PowerPoint 2021 draws it
+    const red = { fill: { type: 'solid', color: { rgb: 'FF0000' } } } as const, plot: Partial<Plot> = { type: 'surface', axes: ['c', 'v', 's'], bands: { 4: red } };
+    const axes = deep.map((axis) => (axis.type === 'value' ? { ...axis, betweenCategories: false } : axis));
+    const net = (width: number, height: number, ...rows: readonly number[][]): ChartLayout => painted(chart(plot, rows.map((row, i) => series(i, `S${i}`, NAMES, data(...row))), { axes, legend: {} }), width, height);
+    const small = net(400, 300, [1, 5, 1], [5, 1, 5]), all = boundsOf(small, { element: 'series', series: 0 });
+    expect(all.height / all.width).toBeCloseTo(2 / 3, 1);
+    const bands = (layout: ChartLayout): string[] => textsIn(layout).filter((text) => /^\d+(\.\d)?-\d+(\.\d)?$/.test(text)).toSorted();
+    expect([bands(small), bands(net(1200, 900, [1, 5, 1], [5, 1, 5]))]).toEqual([['0-1', '1-2', '2-3', '3-4', '4-5'], ['0-1', '1-2', '2-3', '3-4', '4-5']]);
+    const highest = [...everyItem(small.scene)].filter((item) => item.type === 'path' && JSON.stringify(item.fill ?? '').includes('255,0,0')).map(itemBounds);
+    const isSeen = (x: number, y: number): boolean => highest.some((box) => box.x <= x + 0.5 && box.x + box.width >= x - 0.5 && box.y <= y + 0.5 && box.y + box.height >= y - 0.5);
+    expect([0.25, 0.75].map((part) => isSeen(all.x + all.width * part, all.y + all.height / 2))).toEqual([true, true]); // the middle of each cell
   });
 
   test('and none fails without data, or without room', () => {
