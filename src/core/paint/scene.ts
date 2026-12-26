@@ -183,7 +183,7 @@ export type Effect =
   | { readonly type: 'glow'; readonly radius: number; readonly color: Rgba }
   | { readonly type: 'blur'; readonly radius: number }
   | { readonly type: 'softEdge'; readonly radius: number }
-  // Turned over by `transform`. It fades between two heights of the group, given as fractions of it from its bottom.
+  // Turned over by `transform`. It fades from one height in the group to another.
   | { readonly type: 'reflection'; readonly transform: Matrix; readonly blur: number; readonly from: number; readonly to: number; readonly startOpacity: number; readonly endOpacity: number };
 
 export interface Page {

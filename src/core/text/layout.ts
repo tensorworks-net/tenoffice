@@ -14,6 +14,9 @@ export { nextLetter, nextWord, previousLetter, previousWord, wordAt } from './la
 export { blockCaretAt, blockOffsetAt, blockSelectionRects, layoutBlock, paintBlock, type BlockLayout, type BlockOptions,
   type BlockParagraph, type BlockPart } from './layout/block.ts';
 
+// Where a line is that letters stand in.
+export interface LineOfLetters { readonly baseline: number; readonly bottom: number }
+
 // Formatting with nothing left to inherit or look up. Fonts are names, colors are paint.
 export interface TextStyle {
   readonly font: FontNames & { readonly latin: string }; // those absent are as `latin`
@@ -53,7 +56,7 @@ export interface TextStyle {
   readonly together?: { readonly lines: true; readonly brackets?: string } | { readonly upright: true; readonly squeezed?: boolean };
   // Text that fills this width, and is on one line: letters stand apart for it or are narrower. Runs of one id fill it together.
   readonly fit?: { readonly width: number; readonly id?: string };
-  readonly effects?: readonly Effect[] | ((place: Rect) => readonly Effect[]); // a function where they depend on where the text is
+  readonly effects?: readonly Effect[] | ((place: Rect, line?: LineOfLetters) => readonly Effect[]); // a function where they depend on where the text is
   readonly link?: { readonly url?: string; readonly anchor?: string };
 }
 

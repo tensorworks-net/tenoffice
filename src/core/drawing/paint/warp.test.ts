@@ -34,16 +34,16 @@ function wordArt(lines: readonly string[], body: TextBody, { props = {}, align, 
   return flat(paintDrawing(shape, own));
 }
 const boxes = (items: readonly Item[]): Rect[] => items.flatMap((item) => (item.type === 'path' ? [pathBounds(item.path)] : []));
-const middle = ({ x, y, width, height }: Rect): number[] => [Math.round(x + width / 2), Math.round(y + height / 2)];
+const middle = ({ x, y, width, height }: Rect): number[] => [x + width / 2, y + height / 2].map((value) => Math.round(value) + 0);
 
 test('text between two lines fills the form', () => {
   const box = boxes(wordArt(['ab', 'cd'], { warp: { preset: 'textPlain' } })).reduce(union, NOWHERE);
   expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([0, 0, 200, 100]);
 });
 
-test('the older kind fills all of its shape if the file says nothing of the room around it, the newer one leaves some', () => {
-  const widthOf = (body: TextBody): number => Math.round(boxes(wordArt(['ab'], { warp: { preset: 'textPlain' }, ...body }, { insets: {} })).reduce(union, NOWHERE).width);
-  expect([widthOf({ fromWordArt: true }), widthOf({})]).toEqual([200, 186]);
+test('it fills all of its shape, whatever the file says of the room around text', () => { // as PowerPoint 2021 does with every form
+  const widthOf = (insets: TextBody): number => Math.round(boxes(wordArt(['ab'], { warp: { preset: 'textPlain' } }, { insets })).reduce(union, NOWHERE).width);
+  expect([widthOf({}), widthOf({ insetLeft: 30, insetRight: 30 })]).toEqual([200, 200]);
 });
 
 test('a bent text is seen through its own camera too', () => {
@@ -73,9 +73,15 @@ test('spaces before a text push it aside', () => { // 002438.ppt
   expect([x, x + width].map(Math.round)).toEqual([100, 200]);
 });
 
+test('the line goes 0.78 of a size below the top of the text, above an arch and below it', () => { // PowerPoint 2021, ten fonts
+  const [above, below] = ['textArchUp', 'textArchDown'].map((preset) => boxes(wordArt(['a'], { warp: { preset } }, { align: 'center' }))[0]!);
+  expect(above!.y + above!.height).toBeCloseTo((0.96 - 0.78) * 10, 0); // the baseline is 0.96 below the top, and the line at the shape's edge
+  expect(below!.y + below!.height).toBeCloseTo(100 + (0.96 - 0.78) * 10, 0);
+});
+
 test('text along a line starts where its paragraph is aligned to', () => {
   const at = (align: ParagraphProps['align']): number[] => middle(boxes(wordArt(['a'], { warp: { preset: 'textArchUp' } }, { align }))[0]!);
-  expect([at('left'), at('center'), at('right')]).toEqual([[-2, 47], [100, -2], [202, 47]]);
+  expect([at('left'), at('center'), at('right')]).toEqual([[0, 47], [100, -1], [200, 47]]);
 });
 
 test('an angle on an ellipse is its parameter, not what one sees', () => {
@@ -86,9 +92,9 @@ test('an angle on an ellipse is its parameter, not what one sees', () => {
 
 test('lines lie outside of each other, the last on the circle, and below an arch the first', () => {
   const [first, last] = boxes(wordArt(['a', 'b'], { warp: { preset: 'textArchUp' } }, { align: 'center' })).map(middle);
-  expect([first![1]! - last![1]!, last![1]]).toEqual([-12, -2]);
+  expect([first![1]! - last![1]!, last![1]]).toEqual([-12, -1]);
   const [above, below] = boxes(wordArt(['a', 'b'], { warp: { preset: 'textArchDown' } }, { align: 'center' })).map(middle);
-  expect([above![1], below![1]! - above![1]!]).toEqual([101, 12]);
+  expect([above![1], below![1]! - above![1]!]).toEqual([99, 12]);
 });
 
 test('too long a text is made smaller, and that of old WordArt fills its line', () => {

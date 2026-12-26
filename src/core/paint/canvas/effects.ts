@@ -142,9 +142,8 @@ function drawReflection(painter: Painter, layer: Layer, content: Rect, effect: E
   faded.context.drawImage(canvas, x, y, canvas.width / scale, canvas.height / scale);
   faded.context.globalCompositeOperation = 'destination-in';
   faded.context.transform(...matrix);
-  const height = (part: number): [number, number] => [0, content.y + content.height * (1 - part)];
   const stops = [{ at: 0, color: [0, 0, 0, effect.startOpacity] }, { at: 1, color: [0, 0, 0, effect.endOpacity] }] as const;
-  faded.context.fillStyle = styleOf({ ...painter, context: faded.context }, { type: 'linear', from: height(effect.from), to: height(effect.to), stops }) ?? 'transparent';
+  faded.context.fillStyle = styleOf({ ...painter, context: faded.context }, { type: 'linear', from: [0, effect.from], to: [0, effect.to], stops }) ?? 'transparent';
   faded.context.fillRect(content.x - 1, content.y - 1, content.width + 2, content.height + 2);
 
   context.save();

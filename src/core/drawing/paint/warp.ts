@@ -17,14 +17,14 @@ import { standing, textLayout } from './text.ts';
 // In these the letters keep their form and size: 'Follow Path' in PowerPoint's menu.
 const FOLLOWING: ReadonlySet<string> = new Set(['textArchUp', 'textArchDown', 'textCircle', 'textButton']);
 
-// The older kind fills all of its shape if nothing is said of the room around it (128293.pptx).
+// It fills all of its shape, whatever is said of the room around text.
 const NO_ROOM = { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } as const;
 
 // Undefined if the text cannot be bent, because the form is missing.
 export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvironment): Scene | undefined {
   const { warp, fromWordArt = false, fullLines = false } = shape.body ?? {}, form = warp && environment.presets?.warp(warp.preset);
   if (!form) return undefined;
-  const layout = textLayout({ ...shape, body: { ...(fromWordArt && NO_ROOM), ...shape.body, wrap: false, anchor: 'top' } }, environment, frame);
+  const layout = textLayout({ ...shape, body: { ...shape.body, ...NO_ROOM, wrap: false, anchor: 'top' } }, environment, frame);
   if (!layout) return undefined;
   const { room: { width, height }, matrix, block } = layout;
   if (!(width > 0 && height > 0)) return undefined;
@@ -64,7 +64,6 @@ interface Letters {
 interface WrittenLine extends Rect {       // with the room around its letters
   readonly letters: readonly Letters[];
   readonly isIndented: boolean;            // by spaces, which take their part of the form
-  readonly baseline: number;
   readonly size: number;                   // of its largest letters
   readonly share: number;                  // of the room it leaves, how much is before it: 0 at the left, 0.5 in the middle, 1 at the right
 }
@@ -83,7 +82,7 @@ function linesOf(block: BlockLayout, room: Rect, environment: DrawingEnvironment
       }
       const share = Math.abs(left) < 0.5 ? 0.5 : Math.min(1, Math.max(0, Math.round((2 * (part.x + line.x)) / left) / 2));
       const x = part.x + line.x, y = part.y + line.top, size = Math.max(0, ...line.fragments.map(({ style }) => style.size));
-      written.push({ letters, x, y, width: line.width, height: line.height, isIndented: /^\s/.test(line.fragments[0]?.text ?? ''), baseline: y + line.baseline, size, share });
+      written.push({ letters, x, y, width: line.width, height: line.height, isIndented: /^\s/.test(line.fragments[0]?.text ?? ''), size, share });
     }
   }
   return written;
@@ -138,16 +137,17 @@ const between = (top: Track, bottom: Track, { x: left, y: above, width, height }
   return [a[0] + (b[0] - a[0]) * down, a[1] + (b[1] - a[1]) * down];
 };
 
-// How far text below an arch is outside of it, in sizes of its letters. PowerPoint's thumbnails say 0.27 with Cambria and
-// 0.37 with Calibri.
-const LOWER = 0.33;
+// Where the track goes through a line of text, in sizes of its letters from the line's top: there the letters are as far from each other as
+// they are on a straight line. Measured in PowerPoint 2021 with ten fonts, above and below an arch, to 0.01.
+const THROUGH = 0.78;
+const middleOf = ({ y, size }: WrittenLine): number => y + THROUGH * size;
 
-// Each line of the text stands on a line of its own beside the track, all of them on the outer side: where a track goes
-// around clockwise the last one stands on it, where it goes the other way the first hangs from it. Text that is too long is made
-// smaller; that of old WordArt always fills the track.
+// Each line of the text has a line of its own beside the track, all of them on the outer side: where a track goes around clockwise the
+// last one is on it, where it goes the other way the first. Text that is too long is made smaller; that of old WordArt always fills the
+// track.
 function along(track: Track, lines: readonly WrittenLine[], fill: boolean): Bend[] {
-  const onTrack = track.turns < 0 ? lines[0]!.baseline - LOWER * lines[0]!.size : lines.at(-1)!.baseline;
-  const beside = (scale: number): Track[] => lines.map(({ baseline }) => track.beside((onTrack - baseline) * scale));
+  const middles = lines.map(middleOf), onTrack = track.turns < 0 ? middles[0]! : middles.at(-1)!;
+  const beside = (scale: number): Track[] => middles.map((middle) => track.beside((onTrack - middle) * scale));
   let scale = 1, tracks = beside(scale);
   for (let i = 0; i < 3; i++) { // how long the outer ones are depends on how far out they are
     const fits = Math.min(...lines.map(({ width }, j) => (width > 0 ? tracks[j]!.length / width : Infinity)));
@@ -155,10 +155,10 @@ function along(track: Track, lines: readonly WrittenLine[], fill: boolean): Bend
     if (Math.abs(next - scale) < 1e-3) break;
     tracks = beside(scale = next);
   }
-  return lines.map(({ x: left, width, baseline, share }, i) => {
+  return lines.map(({ x: left, width, share }, i) => {
     const own = tracks[i]!, start = (own.length - width * scale) * share;
     return (x, y) => {
-      const { point, direction: [dx, dy] } = own.at(start + (x - left) * scale), up = (baseline - y) * scale;
+      const { point, direction: [dx, dy] } = own.at(start + (x - left) * scale), up = (middles[i]! - y) * scale;
       return [point[0] + dy * up, point[1] - dx * up];
     };
   });

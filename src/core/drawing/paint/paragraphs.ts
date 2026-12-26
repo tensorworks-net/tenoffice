@@ -68,7 +68,7 @@ export function textStyle(props: CharacterProps, box: Rect | undefined, environm
   const { colors, theme } = environment, color = (value: Color): Paint => solid(resolveColor(value, colors));
   const size = props.size ?? DEFAULT_SIZE, isLink = props.link !== undefined && !leadsNowhere(props.link);
   const outline = props.outline === true ? { fill: { type: 'solid', color: props.color ?? DEFAULT_COLOR } } as const satisfies Line : props.outline;
-  const { fill: own, ...look } = letterLook({ ...props, outline }, box, environment), fill = own ?? color(isLink && props.link?.color !== 'text' ? { theme: 'hlink' } : props.color ?? DEFAULT_COLOR);
+  const { fill: own, ...look } = letterLook({ ...props, outline }, box, environment, size), fill = own ?? color(isLink && props.link?.color !== 'text' ? { theme: 'hlink' } : props.color ?? DEFAULT_COLOR);
   const raised = props.baseline ?? (props.script === 'super' ? 0.3 : props.script === 'sub' ? -0.25 : 0);
   const underline = isLink && (props.underline ?? 'none') === 'none' ? 'single' : props.underline ?? 'none'; // no "none" helps against that of links, not even their own
   const under = props.underlineColor ?? (props.underlineLine?.fill?.type === 'solid' ? props.underlineLine.fill.color : undefined);

@@ -52,6 +52,6 @@ export function placed({ distance, direction, scaleX = 1, scaleY = 1, skewX = 0,
 
 function reflectionEffect(reflection: Reflection, box: Rect): Effect {
   const { dx, dy, transform = translation(0, 0) } = placed(reflection, box);
-  const { blur, startAt, endAt, startOpacity, endOpacity } = reflection;
-  return { type: 'reflection', transform: multiply(translation(dx, dy), transform), blur: blurOf(blur), from: startAt, to: endAt, startOpacity, endOpacity };
+  const { blur, startAt, endAt, startOpacity, endOpacity } = reflection, height = (part: number): number => box.y + box.height * (1 - part);
+  return { type: 'reflection', transform: multiply(translation(dx, dy), transform), blur: blurOf(blur), from: height(startAt), to: height(endAt), startOpacity, endOpacity };
 }

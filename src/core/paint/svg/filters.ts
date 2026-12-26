@@ -102,10 +102,7 @@ function copyFor(effect: Effect, content: Rect): Copy[] {
   if (effect.type === 'reflection') {
     const { transform, from, to, startOpacity, endOpacity } = effect;
     // The mask is on the copy in its place, so it is turned over with it.
-    const height = (part: number): readonly [number, number] => {
-      const y = content.y + content.height * (1 - part);
-      return [transform[2] * y + transform[4], transform[3] * y + transform[5]];
-    };
+    const height = (y: number): readonly [number, number] => [transform[2] * y + transform[4], transform[3] * y + transform[5]];
     const white = (alpha: number): Rgba => [255, 255, 255, alpha];
     const paint = { type: 'linear', from: height(from), to: height(to), stops: [{ at: 0, color: white(startOpacity) }, { at: 1, color: white(endOpacity) }] } as const;
     return [{ transform, fade: { bounds: transformRect(transform, content), paint }, blur: blurIn(effectBounds(effect, content), effect.blur) }];
