@@ -5,7 +5,8 @@ named below. PowerPoint 95 has no public one: its records were worked out from f
 
 How it was checked: `test/ppt.corpus.ts` reads every file of the corpus; `test/ppt-against-pptx.corpus.ts` compares what we read with our reading of the .pptx that
 LibreOffice makes of the same file; `test/ppt-write.corpus.ts` writes .ppt and .pptx files as .ppt and reads them again; `test/ppt.fuzz.ts` damages real ones.
-Written files were opened with LibreOffice and compared with the originals by eye. Nothing was opened in PowerPoint itself. In its place stand a small picture that it
+`test/ppt-libreoffice.corpus.ts` saves presentations (.ppt, .pptx, .odp) as .ppt and compares what LibreOffice shows of both: its last run is at the end of this page.
+Nothing was opened in PowerPoint itself. In its place stand a small picture that it
 made of the first slide in most of its files (`tools/drawing/thumbnails.ts --app ppt` puts ours beside these), rules from the specification that share no code with our
 reader (`test/strict/ppt.ts`; `test/ppt-strict.corpus.ts` holds PowerPoint's own files and ours against them), and what is in each of 661 files that it wrote itself:
 which records in which order, of what size and with what marks (`src/slides/ppt/like-powerpoint.test.ts`).
@@ -28,7 +29,10 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
   is read instead, and from which the numbers of the next line are known
 - [x] PowerPoint 95: transitions, how shapes and paragraphs come in, embedded documents `[r]`. No file has a sound or a slide that goes on by itself, so how these are said is
   not known. Where LibreOffice draws these files otherwise (no bullets, titles at the top of their box), PowerPoint's own thumbnails are as ours
-- [-] PowerPoint 4 and older: another format altogether. They are refused by name
+- [~] PowerPoint 4 and 3, another format altogether, worked out from the three files and the one that there are: slides, masters, notes, schemes, text with its
+  formatting, bullets, shapes, patterns, shades, shadows, pictures, embedded documents `[r]`. They are taken for PowerPoint 95 from there on. Those of version 4 look
+  like their own thumbnails; there is none for version 3. Not read: tabs, transitions, builds, outline and handout masters, lines with a pattern
+- [-] PowerPoint 2 and older are refused by name: no file has turned up
 - [-] The password that protects against changes, the state of toolbars, mail headers, settings of saving as a web page, broadcasts, lists for merging reviews,
   slide libraries, tags of add-ins (8 of 263 files): neither read nor kept
 
@@ -57,7 +61,8 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [-] The order of a layout's own shapes among its placeholders: they are kept in the composite master, as PowerPoint does it, so the placeholders come last. On slides it is not seen
 - [x] Notes and handout masters
 - [x] Backgrounds, and whether shapes and colors of the master are shown
-- [~] A gradient background whose middle is off the center is flat in LibreOffice, which reads only the kind around the page. Written as PowerPoint has it
+- [x] Gradient backgrounds. LibreOffice shows none that goes around a point: for programs like it a plain one in the same direction is in the old records, and the real
+  one in the DrawingML beside them `[w]`
 
 ## Colors and themes (2.4.17, 2.11)
 
@@ -74,6 +79,10 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [x] Bullets: characters with font, size and color, each only where a flag says that the bullet does not go by the text; pictures, automatic numbers in 41 forms (2.9.69)
 - [x] Shadows of text, in the colors that PowerPoint gives them when it makes a .pptx: by how light the background and the text are
 - [x] Languages, with spelling and grammar marks left out
+- [x] Text that is shrunk to fit: the sizes and line spacing that come of it are in the old records, as PowerPoint writes them, and what it was in the DrawingML `[w]`.
+  LibreOffice may shrink the text of placeholders once more, also in PowerPoint's own files
+- [x] Lines of OpenDocument, which are as high as the font and not 1.2 times its size: the difference becomes line spacing in whole percents (`office-lines.ts`) `[w]`
+- [x] Letters with a pattern or without a fill: older versions see the nearest color, newer ones all of it in the DrawingML `[w]`
 - [x] When DrawingML with blotted-out text is beside a shape, its formatting is joined with the characters of the records, which may have been changed since
 - [~] Fonts for complex scripts and further East Asian ones (extension 10) `[r]`; when written they are in the DrawingML beside the text
 - [-] The font for ANSI characters where it is another than the text's: PowerPoint does not show it
@@ -89,9 +98,12 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
   saved and read again: two whose text never had room in their rows (scaled as a whole), one without its font, three with large empty cells `[w]`
 - [x] Diagrams (SmartArt): kept from .pptx, with the shapes for older programs, also after their text was edited in these shapes
 - [x] Links on shapes and text: to addresses, files, slides, shows, the next and the last one, programs, macros; when clicked or, for shapes, pointed at; tips
+- [x] Links that do nothing (230 on text) look like ordinary text, as in PowerPoint's thumbnails; links in the color of their text keep it `[w]`
 - [x] Paths of files: plain in this format, addresses (`file:///C:\My%20files\x.avi`) in the model and in packages, where Office takes a raw space for damage `[r]` `[w]`
 - [-] Links on text when pointed at, sounds of actions: no .ppt of 451 has either. The model has no place for them, and .pptx loses them too
-- [x] Embedded documents with their picture, data, program and what that calls them; linked ones by their picture `[r]`
+- [x] Embedded documents with their picture, data, program and what that calls them; linked ones by their picture `[r]`. One that nobody changed is written as it was, packed
+- [x] Pictures that one can see through: older versions have no such thing and see a shape filled with the picture; a small crop is lost to them `[w]`
+- [x] Boxes that are to fit their text and are far larger, as other programs write them: only the DrawingML says that they are to fit, or LibreOffice shrinks them `[w]`
 - [x] Charts: those of Microsoft Graph and Excel are read into our chart model from the data in the object, and drawn from the picture in the file
 - [x] Such a chart once it was edited: the object is given up, with a warning, and it is written like a chart of a .pptx, with a workbook of its own. Untouched ones keep every byte
 - [~] Charts of a .pptx are written as shapes with their DrawingML beside them. PowerPoint 2007 and later see a chart, older versions and LibreOffice the shapes

@@ -3,7 +3,7 @@
 // paragraphs, series and points they were for, and go with the shapes that go, whose connectors let go of them. Text is
 // fitted only with a `fitting`, which slides/layout makes of the environment that slides are painted in.
 import { Draft, drawingAt, everyDrawing, letGo, settle as settleAround } from '../../core/drawing/edit/index.ts';
-import type { Drawing, Shape, TextBody } from '../../core/drawing/model.ts';
+import type { Drawing, Shape, TableFrame, TextBody } from '../../core/drawing/model.ts';
 import type { Edit, Path, TextOp } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
@@ -51,10 +51,10 @@ function* sheetsChanged(before: Presentation, after: Presentation): Generator<re
 
 // ---- fitting text ----
 
-// The shapes below a list, with where they are.
-function* shapesIn(drawings: readonly Drawing[], path: Path): Generator<{ readonly path: Path; readonly shape: Shape }> {
+// What has text to be fitted below a list, with where it is.
+function* shapesIn(drawings: readonly Drawing[], path: Path): Generator<{ readonly path: Path; readonly shape: Shape | TableFrame }> {
   for (const [i, drawing] of drawings.entries()) {
-    if (drawing.type === 'shape') yield { path: [...path, i], shape: drawing };
+    if (drawing.type === 'shape' ? drawing.text : drawing.type === 'table') yield { path: [...path, i], shape: drawing as Shape | TableFrame };
     else if (drawing.type === 'group') yield* shapesIn(drawing.children, [...path, i, 'children']);
   }
 }
@@ -62,7 +62,8 @@ function* shapesIn(drawings: readonly Drawing[], path: Path): Generator<{ readon
 function fitAll(draft: Draft<Presentation>, sheet: Path, before: readonly Drawing[], fitting: Fitting): void {
   const old = new Map(Array.from(everyDrawing(before), (drawing) => [drawing.id, drawing])), grown: Path[] = [];
   for (const { path, shape } of [...shapesIn(draft.get<readonly Drawing[]>([...sheet, 'shapes'])!, [...sheet, 'shapes'])]) {
-    if (shape.text && needsFitting(old.get(shape.id), shape) && fit(draft, path, fitting)) grown.push(path);
+    const before = old.get(shape.id);
+    if (shape.type === 'table' ? before !== shape && fitTable(draft, path, before, fitting) : needsFitting(before, shape) && fit(draft, path, fitting)) grown.push(path);
   }
   if (grown.length) settleAround(draft, grown, onSlides(draft.document, fitting.presets));
 }
@@ -93,11 +94,30 @@ export function fit(draft: Draft<Presentation>, path: Path, fitting: Fitting): b
   return true;
 }
 
+// The frame of a table is as high as its rows are with their texts in them, whose own heights are the least that they have. A table
+// that has been sized to more than that shares it out among its rows.
+function fitTable(draft: Draft<Presentation>, path: Path, before: Drawing | undefined, fitting: Fitting): boolean {
+  const table = drawingAt(draft.document, path), sheet = sheetAt(draft.document, path), wanted = table?.frame?.height;
+  if (table?.type !== 'table' || !sheet || wanted === undefined || !fitting.rows) return false;
+  if (before?.type === 'table' && before.table === table.table && before.frame?.height === wanted) return false;
+  const rows = fitting.rows(table, sheet), height = rows.at(-1)!;
+  if (Math.abs(wanted - height) < 0.05) return false;
+  if (before?.frame && before.frame.height !== wanted && wanted > height) {
+    for (const [i, row] of table.table.rows.entries()) {
+      const share = ((rows[i + 1]! - rows[i]!) * wanted) / height;
+      if (Math.abs(share - row.height) > 0.05) draft.set([...path, 'table', 'rows', i, 'height'], share);
+    }
+    return false;
+  }
+  draft.set([...path, 'frame', 'height'], height);
+  return true;
+}
+
 // All text on the slides fitted anew: after another theme, another size.
 export function fitEverything<S>(document: Presentation, selection: S, fitting: Fitting): Edit<S> {
   const draft = new Draft(document);
   for (const [i, { shapes }] of document.slides.entries()) {
-    for (const { path, shape } of shapesIn(shapes, ['slides', i, 'shapes'])) if (shape.text) fit(draft, path, fitting);
+    for (const { path, shape } of shapesIn(shapes, ['slides', i, 'shapes'])) if (shape.type === 'table') fitTable(draft, path, undefined, fitting); else fit(draft, path, fitting);
   }
   return { ops: draft.ops, selection };
 }

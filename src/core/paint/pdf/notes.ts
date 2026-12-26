@@ -7,6 +7,7 @@ import { name, type PdfDictionary, raw, type Ref } from './file.ts';
 import { pdfDate } from './metadata.ts';
 
 const YELLOW: Rgba = [255, 220, 100, 1], EDGE: Rgba = [90, 80, 40, 1];
+const NOTHING_SAID = '…';                   // for who hears that there is a note
 const SIZE = 16, PRINTED = 4, UPRIGHT = 8 | 16; // stays as it is however the page is enlarged or turned
 
 // A sheet with some lines on it.
@@ -31,7 +32,7 @@ export function lookOf({ x, y, on, color = YELLOW }: Note): NoteLook {
 export function noteAnnotation({ text, author, date, on, color = YELLOW }: Note, { bounds }: NoteLook, look: Ref, height: number, isArchive: boolean, number: number | undefined): PdfDictionary {
   const up = ({ x, y, width, height: high }: Rect): Rect => ({ x, y: height - y - high, width, height: high }), [red, green, blue] = color, when = pdfDate(date);
   return {
-    Type: name('Annot'), Subtype: name(on?.length ? 'Highlight' : 'Text'), Rect: rectangle(up(bounds)), Contents: text, T: author || undefined, M: when, CreationDate: when,
+    Type: name('Annot'), Subtype: name(on?.length ? 'Highlight' : 'Text'), Rect: rectangle(up(bounds)), Contents: text || NOTHING_SAID, T: author || undefined, M: when, CreationDate: when,
     C: [red / 255, green / 255, blue / 255], F: (isArchive ? PRINTED : 0) | (on?.length ? 0 : UPRIGHT), StructParent: number, AP: { N: look },
     ...(on?.length ? { QuadPoints: on.map(up).flatMap(({ x, y, width, height }) => [x, y + height, x + width, y + height, x, y, x + width, y]) } : { Name: name('Comment'), Open: raw('false') }),
   };

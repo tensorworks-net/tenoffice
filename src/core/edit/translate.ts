@@ -4,6 +4,7 @@ import { equal } from '../equal.ts';
 import { sliceText, toDelta, type Delta } from '../text/delta.ts';
 import { isRichText } from '../text/text.ts';
 import type { ChangeOp, Insertion, ObjectId } from './change.ts';
+import { TEXT } from './elements.ts';
 import type { Grids } from './grids.ts';
 import { elementOf, type Order } from './state.ts';
 
@@ -85,11 +86,12 @@ function* translateDelta(object: ObjectId, { sequence }: Order, delta: Delta): G
   yield* written();
 }
 
-function* translateMove(object: ObjectId, { sequence }: Order, { path, move, count, to }: MoveOp): Generator<ChangeOp> {
+function* translateMove(object: ObjectId, { sequence, elements }: Order, { path, move, count, to }: MoveOp): Generator<ChangeOp> {
   if (move < 0 || count < 0 || to < 0 || Math.max(move, to) + count > sequence.length) {
     throw new RangeError(`${path.join('/')} has no ${move}–${move + count} to move to ${to}`);
   }
-  if (count && move !== to) {
-    yield { object, ...sequence.gapAt(to < move ? to : to + count), move: sequence.idsAt(move, count, elementOf) };
-  }
+  if (!count || move === to) return;
+  const gap = sequence.gapAt(to < move ? to : to + count);
+  if (elements === TEXT) for (const { after, last } of sequence.partsOf(move, count)) yield { object, ...gap, bring: [after, last] };
+  else yield { object, ...gap, move: sequence.idsAt(move, count, elementOf) };
 }

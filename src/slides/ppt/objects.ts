@@ -157,13 +157,20 @@ export function readStorage(record: OleRecord | undefined, room = new Room()): U
   return room.unzlib(record.data.subarray(4), Math.min(size, 1 << 28));
 }
 
+// What the file had of an embedded document, packed, by its content: to pack one again that nobody has changed can take most of
+// the time of saving.
+const PACKED = new WeakMap<Uint8Array, Uint8Array>();
+export const packedAs = (data: Uint8Array): Uint8Array | undefined => PACKED.get(data);
+
 function readEmbedded(type: number, parts: readonly OleRecord[], atom: OleRecord, file: PptFile, pictures: ArtPictures, warn: (warning: Warning) => void): EmbeddedObject {
   const program = stringAt(parts, 2), label = stringAt(parts, 1);
   const follows = FOLLOWS[findRecord(parts, T.ExOleEmbedAtom)?.data[0] ?? 0];
   let storage: Uint8Array | undefined, medium: Media | undefined;
   try {
-    storage = readStorage(file.part(u32(atom, 16), T.ExOleObjStg), pictures.room);
+    const record = file.part(u32(atom, 16), T.ExOleObjStg);
+    storage = readStorage(record, pictures.room);
     if (storage) medium = mediumOf(storage, program);
+    if (medium && record?.instance === 1 && storage?.length === u32(record, 0)) PACKED.set(medium.data, record.data.slice());
   } catch (error) {
     if (!(error instanceof Error)) throw error;
     warn({ message: `An embedded object could not be read: ${error.message}` });

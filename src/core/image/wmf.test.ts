@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import { fixedFonts } from '../fonts/fixed-fonts.ts';
 import type { Item, PathItem, TextItem } from '../paint/scene.ts';
 import { dib, drawn, emf, flat, little, u16, u32, u8, wmf } from './testing.ts';
+import { readWmfHeader } from './wmf-header.ts';
 import { playWmf } from './wmf.ts';
 
 type Records = Parameters<typeof wmf>;
@@ -24,6 +25,12 @@ test('a picture in the picture has a part of it, and one in that a part of the p
   const inside = (over: number, times: number): Records => [[0x1e], [0x103, u16(8)], [0x412, u16(over, times, over, times)], [0x20b, u16(0, 0)], [0x20c, u16(10, 10)]];
   const found = items([0x20c, u16(1000, 1000)], ...NO_PEN, ...inside(4, 2), rectangle(0, 0, 10, 10), ...inside(5, 1), rectangle(0, 0, 10, 10), [0x127, u16(-1)], [0x127, u16(-1)], rectangle(0, 0, 1000, 1000));
   expect(found.map(drawn)).toEqual(['M0 0 L50 0 L50 50 L0 50 Z', 'M0 0 L10 0 L10 10 L0 10 Z', 'M0 0 L100 0 L100 100 L0 100 Z']);
+});
+
+test('of a picture that is cut off in its header nothing is known', () => { // as in testBinControlWord.rtf
+  const data = wmf([0x20c, u16(1000, 1000)]);
+  expect([0, 3, 21, 39].map((length) => readWmfHeader(data.subarray(0, length)))).toEqual([undefined, undefined, undefined, undefined]);
+  expect(readWmfHeader(data)).toMatchObject({ width: 100 });
 });
 
 test('without a header, the first window is the size, in pixels', () => {

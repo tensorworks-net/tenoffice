@@ -221,9 +221,13 @@ function textOf(shape: XmlElement, element: XmlElement, style: OdfStyle | undefi
 export const holdsText = ({ name }: XmlElement, style: OdfStyle | undefined, styles: OdfStyles): boolean =>
   name === 'draw:custom-shape' && styles.chain(style).some((one) => !one.automatic && one.name === 'Frame');
 
+// OpenOffice before 3.4 wrote of its new shapes that text wraps in them where it does not.
+const SAYS_THE_OPPOSITE = /OpenOffice\.org_project\/(6[48]|3[0-3])\dm/;
+
 function readShape(element: XmlElement, { geometry, frame, connector: ends, body: more, wordArt, depth, isLine }: Outline, input: OdfInput): Shape {
   const style = styleOf(element, input), graphic = graphicOf(style, input);
-  const shown = hasText(element) || more ? textOf(element, element, style, input, frame.width) : undefined;
+  const said = hasText(element) || more ? textOf(element, element, style, input, frame.width) : undefined;
+  const shown = said && element.name === 'draw:custom-shape' && SAYS_THE_OPPOSITE.test(input.file.generator) ? { ...said, body: { ...said.body, wrap: said.body?.wrap === false } } : said;
   const look = defined<Pick<Shape, 'fill' | 'line' | 'effects'>>({
     fill: isLine ? undefined : fillOf(graphic, input, 'solid', frame), line: lineOf(graphic, input, 'solid'), effects: readEffects(graphic),
   }), scene3d = depth && readExtrusion(depth, graphic.attributes, look.fill);
@@ -280,7 +284,8 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
   }
   if (!images.length) return contents.some(({ name }) => /^draw:(applet|floating-frame|plugin)$/.test(name)) ? { type: 'object', ...base, extra: keepDrawing(element, input) } : { type: 'shape', ...base, textBox: true, geometry: { preset: 'rect' }, ...look };
   const written = images.find((inner) => hasText(inner));
-  const picture: Picture = { type: 'picture', ...base, image: image ?? { type: 'image' }, ...look };
+  // The usual fill and line of shapes are not for a picture that is not there.
+  const picture: Picture = { type: 'picture', ...base, image: image ?? { type: 'image' }, ...(style || image?.media ? look : NO_LOOK) };
   if (!written) return picture;
   // A picture with text on it: LibreOffice's shape filled with one.
   const shown = textOf(element, written, style, input);

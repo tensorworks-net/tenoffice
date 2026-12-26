@@ -1,6 +1,6 @@
 // Outlines in svg:d and draw:points, in the box that svg:viewBox gives them (§19.531, §19.572), as SVG has them.
 import { ellipticalArc } from '../drawing/geometry/arc.ts';
-import type { CustomGeometry, GeometryCommand } from '../drawing/model.ts';
+import type { CustomGeometry, GeometryCommand, GeometryPath } from '../drawing/model.ts';
 import { entryOf } from '../entries.ts';
 import { isNowhere, pathBounds } from '../paint/bounds.ts';
 import type { PathCommand, PathData } from '../paint/scene.ts';
@@ -100,8 +100,11 @@ export function geometryOf(path: PathData, viewBox: string | undefined, isLine =
   const commands = path.map(([letter, ...at]): GeometryCommand =>
     (letter === 'Z' ? ['close'] : [NAMES[letter], ...at.map((of, i) => (i % 2 ? down(of) : across(of)))] as unknown as GeometryCommand));
   const open = isLine || !path.some(([letter]) => letter === 'Z');
-  return { paths: [{ width: Math.round(width * zoom), height: Math.round(height * zoom), ...(open && { fill: 'none' }), commands }] };
+  return { paths: [alternately({ width: Math.round(width * zoom), height: Math.round(height * zoom), ...(open && { fill: 'none' }), commands })] };
 }
+
+// One outline in another is a hole, whichever way it goes round.
+export const alternately = (path: GeometryPath): GeometryPath => (path.commands.filter(([name]) => name === 'moveTo').length > 1 ? { ...path, rule: 'evenodd' } : path);
 
 export function parsePoints(text: string | undefined, closed: boolean): PathData {
   const numbers = text?.match(/[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi)?.map(Number) ?? [];

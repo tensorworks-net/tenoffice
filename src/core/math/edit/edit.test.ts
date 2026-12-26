@@ -23,6 +23,11 @@ describe('typing', () => {
     expect(typed('x^2+').equation.lines[0]).toEqual([{ type: 'script', base: [run('x')], sup: [run('2')] }, run('+')]);
     expect(typed('x^2').equation.lines[0]).toEqual([run('x^2')]);
   });
+  test('a point between digits is within the number', () => {
+    expect(typed('10/9.81 ').equation.lines[0]).toEqual([{ type: 'fraction', numerator: [run('10')], denominator: [run('9.81')] }]);
+    expect(typed('1/2. ').equation.lines[0]!.map(({ type }) => type)).toEqual(['fraction', 'run']);
+    expect(typed('a/b.').equation.lines[0]!.map(({ type }) => type)).toEqual(['fraction', 'run']);
+  });
   test('what is in open brackets is built, what is before them waits', () => {
     expect(typed('1/(x^2+1) ').equation.lines[0]).toEqual([{ type: 'fraction', numerator: [run('1')], denominator: [{ type: 'script', base: [run('x')], sup: [run('2')] }, run('+1')] }]);
   });

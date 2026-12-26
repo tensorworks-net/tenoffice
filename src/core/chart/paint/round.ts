@@ -5,6 +5,7 @@ import { rectPath } from '../../paint/scene.ts';
 import type { LabelPosition, Plot } from '../model.ts';
 import type { PlotView, PointView, SeriesView } from './data.ts';
 import { INSETS, labelsOf, leaderLine, paintLabel, pointLabel, type PointLabel } from './labels.ts';
+import { boundsOf } from './lines.ts';
 import { combine, draw, segment, together, type Kit } from './look.ts';
 import { drawPie3 } from './pie3.ts';
 import { fillLook } from './series-look.ts';
@@ -61,9 +62,17 @@ export function slicesOf(view: SeriesView, points: readonly PointView[], start: 
   }).filter(({ share }) => share > 0);
 }
 
-const drawSlice = ({ view, point, center, inner, outer, from, to }: Slice, kit: Kit): Item[] => draw(kit, ringPath(center, inner, outer, from, to), fillLook(view, point.index, kit), {
-  box: { x: center[0] - outer, y: center[1] - outer, width: 2 * outer, height: 2 * outer }, source: { element: 'series', series: view.index, point: point.index },
-});
+// The box around a slice, which is what its gradient spans: around its corners, and where it goes furthest out between them.
+export function boxOf(slice: Slice): Rect {
+  const { inner, outer, from, to } = slice, angles = [from, to];
+  for (let angle = Math.ceil(from / 90) * 90; angle < to; angle += 90) angles.push(angle);
+  return boundsOf(angles.flatMap((angle) => [onSlice(slice, inner, angle), onSlice(slice, outer, angle)]));
+}
+
+const drawSlice = (slice: Slice, kit: Kit): Item[] => {
+  const { view, point, center, inner, outer, from, to } = slice;
+  return draw(kit, ringPath(center, inner, outer, from, to), fillLook(view, point.index, kit), { box: boxOf(slice), source: { element: 'series', series: view.index, point: point.index } });
+};
 
 export function drawRound(plot: PlotView, area: Rect, kit: Kit): Item[] {
   const { type, firstAngle = 0, holeSize = 50 } = plot.plot, middle: Point = [area.x + area.width / 2, area.y + area.height / 2];

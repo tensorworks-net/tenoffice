@@ -35,13 +35,14 @@ async function pictureOf(app: OpenedDocument['app'], document: OpenedDocument['d
   return `<img src="data:image/png;base64,${Buffer.from(encodePng({ width, height, data: new Uint8Array(data) })).toString('base64')}">`;
 }
 const escaped = (text: string): string => text.replace(/[&<>"]/g, (sign) => `&#${sign.charCodeAt(0)};`);
-const LOOK = 'body{margin:0;font:11px sans-serif;background:#888}section{display:flex;gap:6px;margin:0 0 10px;align-items:flex-start}h2{margin:2px;font-size:13px}iframe{width:620px;height:560px;border:0;background:#fff}img{max-height:560px;background:#fff}';
+// The upper left of each page, where what has been pasted is.
+const LOOK = 'body{margin:0;font:11px sans-serif;background:#888}section{display:flex;gap:6px;margin:0 0 6px}h2{margin:2px;font-size:13px}iframe,section>div{width:480px;height:420px;border:0;background:#fff;overflow:hidden}';
 
-const browser = await openBrowser(), context = await browser.newContext({ javaScriptEnabled: false, offline: true, viewport: { width: 2050, height: 600 } }), tab = await context.newPage(), all: string[] = [];
-await context.route('**/*', (route) => (route.request().url().startsWith('data:') || route.request().url().startsWith('about:') ? route.continue() : route.abort()));
-const shot = async (name: string, sections: readonly string[]): Promise<void> => {
-  await tab.setContent(`<meta charset="utf-8"><style>${LOOK}</style>${sections.join('')}`);
-  writeFileSync(join(values.out, `${name}.jpg`), await tab.screenshot({ fullPage: true, type: 'jpeg', quality: 72 }));
+const browser = await openBrowser(), context = await browser.newContext({ javaScriptEnabled: false, offline: true, viewport: { width: 1940, height: 446 } }), tab = await context.newPage(), all: string[] = [];
+await context.route('**/*', (route) => (/^(?:data|about):/.test(route.request().url()) ? route.continue() : route.abort()));
+const shot = async (content: string, fullPage = false): Promise<Buffer> => {
+  await tab.setContent(`<meta charset="utf-8"><style>${LOOK}</style>${content}`);
+  return tab.screenshot({ fullPage, type: 'jpeg', quality: 72 });
 };
 for (const path of files) {
   const name = basename(path).replace(/\.html?$/, ''), clipboard = clipboardOf(path);
@@ -49,11 +50,14 @@ for (const path of files) {
     const word = await intoWord(clipboard), sheet = await intoSheet(clipboard), slide = await intoSlide(clipboard);
     if (!values.quiet) console.log(`======== ${name}\n-- document\n${outlineOfWord(word)}\n-- sheet\n${outlineOfSheet(sheet)}\n-- slide\n${outlineOfSlide(slide)}`);
     const ground = values.dark ? '<style>html{background:#1e1e1e;color:#ddd}</style>' : '';
-    const section = `<h2>${escaped(name)}</h2><section><iframe sandbox srcdoc="${escaped(ground + (clipboard['text/html'] ?? ''))}"></iframe>${await pictureOf('word', word, 60)}${await pictureOf('sheets', sheet, 60)}${await pictureOf('slides', slide, 72)}</section>`;
-    if (values.each) await shot(name, [section]); else all.push(section);
+    const ours = [await pictureOf('word', word, 72), await pictureOf('sheets', sheet, 72), await pictureOf('slides', slide, 36)].map((picture) => `<div>${picture}</div>`);
+    const picture = await shot(`<h2>${escaped(name)}</h2><section><iframe sandbox srcdoc="${escaped(ground + (clipboard['text/html'] ?? ''))}"></iframe>${ours.join('')}</section>`);
+    if (values.each) writeFileSync(join(values.out, `${name}.jpg`), picture);
+    else all.push(`<img src="data:image/jpeg;base64,${picture.toString('base64')}">`);
   } catch (error) {
     console.log(`======== ${name} FAILED ${(error as Error).stack?.split('\n').slice(0, 6).join('\n')}`);
   }
 }
-for (let i = 0; i < all.length; i += 6) await shot(`all-${i / 6 + 1}`, all.slice(i, i + 6));
+const AT_ONCE = 5;
+for (let i = 0; i < all.length; i += AT_ONCE) writeFileSync(join(values.out, `all-${i / AT_ONCE + 1}.jpg`), await shot(all.slice(i, i + AT_ONCE).join(''), true));
 await browser.close();

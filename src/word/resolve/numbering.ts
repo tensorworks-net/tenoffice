@@ -45,7 +45,7 @@ export function labelsOf(document: WordDocument, text: RichText): TextLabels {
   if (!memory) known.set(sheet, (memory = { texts: new WeakMap() }));
   const found = memory.texts.get(text);
   if (found) return found;
-  const labels = (memory.long && carryOver(document, memory.long, text)) ?? new Numbering(document).number(text);
+  const labels = (memory.long && carryOver(document, memory.long, text)) ?? new LabelCounter(document).number(text);
   memory.texts.set(text, labels);
   if (text.blocks.length >= LONG || text.blocks.some((block) => block.type === 'table' && (block as Table).rows.length >= LONG)) memory.long = { text, labels };
   return labels;
@@ -105,7 +105,8 @@ const countedList = (document: WordDocument, { props, mark, content }: Paragraph
 
 // ---- counting ----
 
-class Numbering {
+// Goes through a text, paragraph by paragraph. Whoever writes one to a format that counts in another way goes along.
+export class LabelCounter {
   readonly #document: WordDocument;
   readonly #sheet: StyleSheet;
   readonly #counters = new Map<ListDefinition, Counters>();
@@ -119,13 +120,12 @@ class Numbering {
   }
 
   number(text: RichText): TextLabels {
-    let paragraphs: Map<number, Label> | undefined, fields: Map<number, Map<number, string>> | undefined, tables: Map<number, (TextLabels | undefined)[][]> | undefined;
+    let paragraphs: Map<number, Label> | undefined, fields: Map<number, ReadonlyMap<number, string>> | undefined, tables: Map<number, (TextLabels | undefined)[][]> | undefined;
     text.blocks.forEach((block, index) => {
       if (isParagraph(block)) {
-        const label = this.#paragraph(block), inside = numberFields(block);
+        const { label, inside } = this.next(block);
         if (label) (paragraphs ??= new Map()).set(index, label);
-        if (inside.length) (fields ??= new Map()).set(index, this.#fields(block, inside, label && this.#last));
-        if (sectionOf(block.props)) for (const definition of this.#counters.keys()) if (definition.restartAfterBreak) this.#counters.delete(definition);
+        if (inside) (fields ??= new Map()).set(index, inside);
       } else if (block.type === 'table') {
         const cells = (block as Table).rows.map((row) => row.cells.map((cell) => {
           const labels = this.number(cell.content);
@@ -137,9 +137,11 @@ class Numbering {
     return paragraphs || fields || tables ? { paragraphs: paragraphs ?? NONE.paragraphs, fields: fields ?? NONE.fields, tables: tables ?? NONE.tables } : NONE;
   }
 
-  #paragraph(block: Paragraph): Label | undefined {
-    const list = countedList(this.#document, block);
-    return list ? this.#next(list, !block.mark?.deleted) : undefined;
+  // The label of the next paragraph, and the numbers within it.
+  next(block: Paragraph): { readonly label?: Label | undefined; readonly inside?: ReadonlyMap<number, string> } {
+    const list = countedList(this.#document, block), label = list ? this.#next(list, !block.mark?.deleted) : undefined, fields = numberFields(block), inside = fields.length ? this.#fields(block, fields, label && this.#last) : undefined;
+    if (sectionOf(block.props)) for (const definition of this.#counters.keys()) if (definition.restartAfterBreak) this.#counters.delete(definition);
+    return { label, ...(inside && { inside }) };
   }
 
   #fields({ props: { style } }: Paragraph, inside: readonly NumberField[], own: Place | undefined): Map<number, string> {

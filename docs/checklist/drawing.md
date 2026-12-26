@@ -22,12 +22,14 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] Place, size, rotation, mirroring; groups in groups with coordinates of their own
 - [x] Canvases of Word with what is behind them (`wpc:bg`, `wpc:whole`). Where there are only groups, that is a rectangle in the group
 - [x] Preset and custom geometry: adjustments, guides, handles, connection sites, text rectangle, several paths with their own fill and stroke
+- [x] A line around a picture lies outside of it, as in PowerPoint; around one that has a bevel or depth it is on the edge, as around shapes
 - [x] Fills: none, solid, gradient, picture, pattern, that of the group, that of the slide's background. A gradient that names no colors has those of the shape's style
 - [x] Lines: width, dashes (preset and custom), caps, joins, compound, alignment, both ends
 - [x] Effects: outer and inner shadow, glow, soft edges, blur, reflection
 - [~] `a:prstShdw`, the twenty shadows of old versions (3 files of the corpus): the plain shadow of its color and distance, and written as that
 - [x] `a:fillOverlay`, with its five ways of blending
-- [~] `a:effectDag`: kept, not drawn
+- [~] `a:effectDag`, a graph of effects (in no file of Office's): those in it that a list could hold are drawn, each by itself, and the graph is written back as long as
+  nobody changes them. What feeds one effect to another (`a:blend`, `a:xfrm`, `a:relOff`…) is left out
 - [x] Style references, theme and color map, theme overrides; what a theme lacks is taken from Office's own
 - [x] Pictures: embedded and linked, SVG with its bitmap, crops (also negative), stretched and tiled, opacity, grayscale, threshold, brightness, duotone, one color replaced
 - [~] Office 2010's artistic effects, sharpness and color temperature (`a14:imgLayer`): kept, the picture is drawn as it is saved, which has them applied
@@ -64,11 +66,11 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] `a:defPPr`: kept and without effect, as in Office ([MS-OI29500] 2.1.1383)
 - [x] All paragraph properties: alignment, indents, spacing in points and percent, tabs, right to left, bullets (character, 41 numberings, picture) with font, size and color
 - [x] All run properties: fonts for four scripts, sizes, underlines and their color, strikes, capitals, spacing, kerning, baseline, highlight, fill, outline, effects, links
-- [~] The line of an underline (`a:uLn`): its color is used, the rest kept
+- [x] The line of an underline (`a:uLn`): its color, how thick it is, its dashes
 - [x] Links in the theme's color, or in the text's own (`hlinkClr`)
-- [~] Links on hovering over text: kept
+- [x] Links on hovering over text (`hoverLink`), which a slide show follows when they are pointed at
 - [~] The paragraph properties inside of a field (`a:fld/a:pPr`), a copy of the paragraph's: left out
-- [~] The body properties of the text in a table's cell (`a:tc/a:txBody/a:bodyPr`): left out, the cell has its own. Its list style is in the model and counts
+- [x] The body properties of the text in a table's cell (`a:tc/a:txBody/a:bodyPr`): kept, and without effect as in PowerPoint, for the cell has its own. Its list style counts
 
 ## Geometry (`geometry/`)
 
@@ -100,8 +102,8 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [-] Another direction for a reflection to fade in than downward (`fadeDir`): in no file, and nothing in PowerPoint's window sets it
 - [x] Groups: fills and effects of the whole, mirrored and turned
 - [x] 3D (`paint/depth/`), measured in PowerPoint's thumbnails: the 62 cameras, those with a perspective too (what is nearer is larger, letters and pictures
-  included); extrusions in their color, contours, bevels above; materials by how much they shine; the light rigs `threePt`, `twoPt`, `harsh`, `contrasting` and `flat` with
-  their direction and turning. For shapes, lines, pictures and text, WordArt too. Old files (`legacy…`) have the slant that new versions of PowerPoint give
+  included); extrusions in their color, contours, bevels above; materials by how much they shine; the light rigs `threePt`, `twoPt`, `harsh`, `contrasting`, `balanced`, `glow` and
+  `flat` with their direction and turning. For shapes, lines, pictures and text, WordArt too. Old files (`legacy…`) have the slant that new versions of PowerPoint give
   them, their two lights, and no lines around their bodies
 - [~] The lights of old bodies (.doc, .ppt, VML) shine from above or below, as Office has them since 2007: older versions had them wherever the file says, which
   their dialogs could not set (`tdf145700_3D_*.doc`)
@@ -111,7 +113,9 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [-] Bodies that pierce one another or themselves, shadows of a body on itself, mirrored surroundings: everything is painted as flat pieces from back to front.
   It would take a painter that knows the depth of each pixel. The bevel at the back (`a:bevelB`) is kept, not drawn
 - [x] Hit testing: honors rotation, cameras, unfilled shapes, groups; bounds and handles for selection
-- [~] `bwMode` is kept; there is no black and white view
+- [x] In gray, and in black and white (`paint/tones.ts`), as PowerPoint and Word show and print it: `withoutColors(scene, view)` makes it of a finished scene, by what each
+  shape says of itself (`bwMode`, all ten). By themselves letters and lines are black, fills gray or white with a frame, pictures and charts gray, backgrounds left out.
+  Compared with nothing of Office's, which keeps no picture of it: after how its menu describes them
 - [x] Numbers that cannot be (sizes below nothing, levels, list starts, colors far out of range) do no harm: `test/drawing.fuzz.ts` paints slides of the
   corpus with spoiled ones
 
@@ -133,9 +137,30 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [x] WordArt: all 40 warps, for fonts that come from files. Text along an arch, a circle or a button follows its paragraph's alignment. That of old files (VML
   and the binary drawings) fills its form with its letters, or with its lines and the room around the letters, as in Word's watermarks. Text that came from such
   WordArt (`fromWordArt`) has no insets where the file says nothing of them
-- [~] WordArt in a font that is not there as a file is drawn as plain text
+- [x] WordArt in a font that is only there as the browser has it, without outlines: letter by letter, each with the matrix that comes closest, those that are bent much in up
+  to sixteen pieces. All 40 forms; 0.76 to 0.92 like the one from outlines, the least on rings. Letters that join (Arabic) stay together and are bent as a whole. Looked at in Chromium, Firefox and WebKit
 - [x] Equations (`a14:m`) in the line and by themselves, set by `core/math/` and shrunk with their text
 - [x] Theme fonts by script (`a:font script="…"`), by the language of the text; if that has no letters of the kind, `core/fonts/` chooses
+
+## What a person picks from Office's galleries (`edit/gallery/`, drawn by `tools/gallery.ts`)
+
+As data with Office's names and headings, for an interface to show, and a command for each. All of them have been drawn and looked at.
+
+- [x] Styles for shapes (42) and lines (21): `SHAPE_STYLES`, `LINE_STYLES`, `setShapeStyle`, which keeps the ends of lines
+- [x] Styles for pictures (28): `PICTURE_STYLES`, `setPictureStyle`
+- [x] Styles for WordArt (20): `LETTER_STYLES`, `setLetterStyle`, `letterPatch` for text in Word documents
+- [x] Styles for tables (74): `tableStyles()`, for `setTableStyle`
+- [x] Color schemes (24) and pairs of fonts (26) for a theme, twelve backgrounds: `setBackgroundStyle` of `slides/edit/design.ts`
+- [x] Borders of pages that are made of little pictures (171, all that the standard names but `custom`): `borderChoices()`, `artBorders()` for `setSectionProps`
+- [~] The last five styles for WordArt, which only PowerPoint has, are made after their names: the others have the numbers that Word writes
+- [-] The 35 "presets" for shapes since Office 2016 (transparent fills, outlines without a fill): no file tells how they are defined. `setLook` makes each of them
+- [-] Variants of a theme (`themeVariants`): parts of templates of Office's own, in no file here. Another color scheme, pair of fonts and background are what they consist of
+
+## Borders of little pictures (`border-art/`)
+
+- [x] Word's artistic borders of pages by their names, at their size, in the border's color if they have none of their own; as many as fit, corners, sides that differ; loaded
+  only for documents that have some
+- [-] The same pictures as Word's: they are Microsoft's and not in the file. Ours are motifs of our own that go by the names
 
 ## Speed
 

@@ -239,6 +239,10 @@ Shapes are merged by an entry point of its own, `core/drawing/edit/merge`, a tex
 `slides/layout`. Where that would come to more pieces than anybody
 could use, the edit has no operations and says `tooMuch`.
 
+The looks that a person picks from Office's galleries are data with names in `core/drawing/edit/gallery`, to be loaded when a gallery is opened: styles for shapes, lines,
+pictures and WordArt, table styles, color schemes, fonts, backgrounds, borders of pages. Each kind has its command (`setShapeStyle`, `setPictureStyle`, `setLetterStyle`…);
+to show one, apply it to a sample and paint that, as `tools/drawing/galleries.ts` does.
+
 **On slides** two things come after every command. Both are functions of `slides/edit`:
 
 - `settled(presentation, edit, fitting)` adds to an edit what has to follow from it: connectors let go of shapes that are gone,

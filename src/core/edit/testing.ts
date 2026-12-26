@@ -65,6 +65,10 @@ export function randomOp(document: unknown, dice: Dice): Op {
   const { path, value } = all[dice(all.length)]!;
   if (isRichText(value)) {
     const length = textLength(value), delta: DeltaItem[] = [];
+    if (length && !dice(5)) {
+      const count = 1 + dice(Math.min(6, length));
+      return { path, move: dice(length - count + 1), count, to: dice(length - count + 1) };
+    }
     let at = 0;
     for (let i = 0; i <= dice(3); i++) {
       const skip = dice(length - at + 1);
@@ -244,7 +248,7 @@ interface Deed {
 }
 interface Value { readonly id: Id; readonly by: Deed; readonly value: unknown }
 // A place in a sequence: of an element, or one that an element has been moved to.
-interface Slot { readonly id: Id; readonly left: Id | null; readonly right: Id | null; readonly by?: Deed; readonly value: unknown; readonly moves?: Id; readonly around?: Around }
+interface Slot { readonly id: Id; readonly left: Id | null; readonly right: Id | null; readonly by?: Deed; readonly value: unknown; readonly moves?: Id; readonly brings?: readonly [after: Id | null, last: Id]; readonly around?: Around }
 // What a letter has got from its neighbors, for each property: how it was before the formatting, and that.
 type Around = ReadonlyMap<string, { readonly birth: unknown; readonly formats: readonly Format[] }>;
 interface Format { readonly id: Id; readonly by: Deed; readonly from: Id; readonly to: Id; readonly props: object; readonly paragraph: object }
@@ -343,6 +347,10 @@ export function outcome(start: unknown, changes: Iterable<Change>): unknown {
       } else if ('format' in op) {
         const { formats } = elementsOf(op.object), { format: ends, props = {}, paragraph = {} } = op;
         for (let i = 0; i < ends.length; i += 2) formats.push({ id, by, from: ends[i]!, to: ends[i + 1]!, props, paragraph });
+      } else if ('bring' in op) {
+        const { slots, moves } = elementsOf(op.object), slot: Slot = { id, left: op.after, right: op.before, by, value: { insert: '' }, brings: op.bring };
+        integrate(slots, slot);
+        moves.push(slot);
       } else if (!('cells' in op || 'carry' in op)) {
         const { slots, moves } = elementsOf(op.object), moved = 'move' in op ? op.move.flatMap(([client, first, length]) => Array.from({ length }, (_, i): Id => [client, first + i])) : undefined;
         const values = moved ?? ('insert' in op ? op.insert : 'write' in op ? lettersOf(op.write) : []);
@@ -380,11 +388,33 @@ export function outcome(start: unknown, changes: Iterable<Change>): unknown {
   const propertiesOf = (object: ObjectId): string[] =>
     [...registers.keys(), ...sequences.keys()].flatMap((id) => (id.startsWith(`${object}/`) && !/[/#]/.test(id.slice(object.length + 1)) ? [id.slice(object.length + 1)] : []));
 
+  // The letters of a text as they are shown: each is somewhere by itself, or was taken by the last move that is about it.
+  const inOrder = ({ slots, moves }: Elements): readonly Slot[] => {
+    const at = (id: Id | null): number => (id ? slots.findIndex((other) => isId(other.id, id)) : -1);
+    const ends = (move: Slot): readonly [number, number] => [at(move.brings![0]) + 1, at(move.brings![1])];
+    let places = new Map<Slot, Slot>();    // with which move each letter goes
+    for (const move of moves) {
+      if (!move.brings || !isOn(move)) continue;
+      const [from, to] = ends(move), now = new Map(places);
+      for (const slot of slots.slice(from, to + 1)) {
+        const [theirFrom, theirTo] = places.has(slot) ? ends(places.get(slot)!) : [-1, slots.length];
+        if (theirFrom < from || theirTo > to || (theirFrom === from && theirTo === to)) now.set(slot, move);
+      }
+      // Whether it would be somewhere in itself.
+      let outer = now.get(move);
+      while (outer && outer !== move) outer = now.get(outer);
+      if (!outer) places = now;
+    }
+    const within = (move: Slot | undefined): Slot[] => slots.filter((slot) => places.get(slot) === move).flatMap((slot) => (slot.brings ? within(slot) : [slot]));
+    return within(undefined);
+  };
+
   // Each element that nobody has taken away, where the last to move it has put it.
-  const shownIn = ({ slots, moves, deleted }: Elements): Slot[] => slots.flatMap((slot): Slot[] => {
+  const shownIn = (elements: Elements): Slot[] => (elements.slots.some(({ brings }) => brings) ? inOrder(elements) : elements.slots).flatMap((slot): Slot[] => {
+    const { slots, moves, deleted } = elements;
     const element = slot.moves ? slots.find(({ id }) => isId(id, slot.moves!))! : slot;
     if (!isOn(element) || deleted.some((one) => isOn(one) && isId(one.id, element.id))) return [];
-    const last = latest(moves.filter((move) => isId(move.moves!, element.id) && isOn(move)));
+    const last = latest(moves.filter((move) => move.moves && isId(move.moves, element.id) && isOn(move)));
     return slot === (last ?? element) ? [element] : [];
   });
 

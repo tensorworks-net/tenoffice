@@ -199,7 +199,8 @@ function readBitmap(image: XmlElement, attributes: Attributes, opacity: number |
   // An own size of 0 is the picture's.
   const natural = pictureSize(entryOf(input.media.media, media)!.data);
   const scale = (name: 'width' | 'height'): number | undefined => {
-    const wanted = length(attributes[`draw:fill-image-${name}`]) ?? length(image.attributes[`svg:${name}`]);
+    const said = attributes[`draw:fill-image-${name}`], room = percent(said); // of that which is filled
+    const wanted = room !== undefined ? room * (size?.[name] ?? 0) : length(said) ?? length(image.attributes[`svg:${name}`]);
     const share = wanted && natural?.[name] ? wanted / natural[name] : 1;
     return Math.abs(share - 1) < 5e-4 ? undefined : share;
   };

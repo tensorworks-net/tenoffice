@@ -23,7 +23,8 @@ export class Equations {
   }
   // For whoever does not wait for it.
   prepare(): void { if (!this.now) this.load().catch(() => {}); }
-  // Until it is there nothing is typed, or it would be in place of the equation.
+  // For `Commands.ready`: who is in an equation waits with what is typed, or it would be in place of the equation.
+  ready(selection: TextSelection): Promise<unknown> | undefined { return equationOf(selection) && !this.now ? this.load().catch(() => {}) : undefined; }
   type(document: unknown, selection: TextSelection, typing: Typing, recorded?: Parameters<Writing['type']>[3]): TextEdit | undefined {
     return this.now ? this.now.type(document, selection, typing, recorded) : equationOf(selection) && { ops: [], selection };
   }

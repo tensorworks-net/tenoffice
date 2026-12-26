@@ -44,8 +44,12 @@ interface Glyphs {
 
 const NEARLY = 0.001;
 
+// A text that is drawn again, or on the picture that is kept of it, need not be measured again.
+const measured = new WeakMap<TextItem, { readonly fonts: FontNames; readonly glyphs: Glyphs }>();
+
 // Sets the font and all that goes with it on the context.
-function place(context: Context, { text: said, font, width, rtl, spacing = 0, wordSpacing = 0, scale = 1, features = [], language }: TextItem, fonts?: FontNames): Glyphs {
+function place(context: Context, item: TextItem, fonts?: FontNames): Glyphs {
+  const { text: said, font, width, rtl, spacing = 0, wordSpacing = 0, scale = 1, features = [], language } = item;
   const text = fonts?.written?.(said, font, { features }) ?? said;
   context.font = cssFont(font, fonts, said);
   context.textAlign = 'left';
@@ -60,13 +64,17 @@ function place(context: Context, { text: said, font, width, rtl, spacing = 0, wo
     context.fontVariantCaps = features.includes('smcp') ? (features.includes('c2sc') ? 'all-small-caps' : 'small-caps') : 'normal';
     context.textRendering = 'geometricPrecision'; // the same proportions at every zoom
   }
+  const known = fonts && measured.get(item);
+  if (known && known.fonts === fonts) return known.glyphs;
   let natural = context.measureText(text).width;
   let pieces: Glyphs['pieces'] = [{ text, x: 0 }];
   if (!spaced && (spacing || wordSpacing)) {
     ({ pieces, natural } = spread(context, text, natural, spacing / scale, wordSpacing / scale, rtl));
   }
   const stretch = natural > 0 && width > 0 ? width / natural : 1;
-  return { stretch: Math.abs(stretch - 1) < NEARLY ? 1 : stretch, pieces };
+  const glyphs = { stretch: Math.abs(stretch - 1) < NEARLY ? 1 : stretch, pieces };
+  if (fonts) measured.set(item, { fonts, glyphs });
+  return glyphs;
 }
 
 // Any letter spacing turns ligatures off, which canvas has no other way to ask for.

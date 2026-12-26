@@ -115,26 +115,26 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `@tensorworks-net/tenoffice…` | KB | |
 | --- | --- | --- |
 | (the package itself) | 21 | open, save, print and show pages of anything; the rest is loaded for what a file turns out to be |
-| `/word`, `/sheets`, `/slides` | 92, 88, 82 | open, make and save one kind of document |
-| `/word/layout` | 116 | pages of a document, and what is where on them |
-| `/word/edit` | 104 | commands on text; those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
-| `/word/input` | 146 | keys, pointer, input methods and clipboard |
-| `/sheets/layout` | 148 | the window of a sheet, and its pages on paper |
-| `/sheets/edit` | 224 | commands on cells, rows, tables, charts and pivot tables |
-| `/sheets/input` | 83 | keys, writing in cells, pointer and clipboard |
+| `/word`, `/sheets`, `/slides` | 99, 92, 86 | open, make and save one kind of document |
+| `/word/layout` | 129 | pages of a document, and what is where on them |
+| `/word/edit` | 107 | commands on text; those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
+| `/word/input` | 159 | keys, pointer, input methods and clipboard |
+| `/sheets/layout` | 164 | the window of a sheet, and its pages on paper |
+| `/sheets/edit` | 250 | commands on cells, rows, tables, charts and pivot tables |
+| `/sheets/input` | 92 | keys, writing in cells, pointer and clipboard |
 | `/sheets/formula` | 66 | calculates; functions are loaded as they are needed |
-| `/slides/layout` | 91 | slides as pictures, and what is where on them |
-| `/slides/edit` | 112 | commands on slides, designs and animations; those on shapes are in `/core/drawing/edit` |
-| `/slides/input` | 176 | keys, pointer and clipboard on a slide; `/slides/input/overview` for the list of the slides |
-| `/slides/show` | 115 | plays a presentation, with transitions and animations |
+| `/slides/layout` | 97 | slides as pictures, and what is where on them |
+| `/slides/edit` | 120 | commands on slides, designs and animations; those on shapes are in `/core/drawing/edit` |
+| `/slides/input` | 183 | keys, pointer and clipboard on a slide; `/slides/input/overview` for the list of the slides |
+| `/slides/show` | 119 | plays a presentation, with transitions and animations |
 | `/worker` | 1 | opens and saves in a worker |
-| `/collab` | 37 | a room for a document on your server, and the link to it in every page |
-| `/core/paint` | 18 | draws pages on a canvas or as SVG |
-| `/core/paint/pdf` | 52 | writes them as PDF |
-| `/core/paint/print`, `/core/paint/picture` | 32, 35 | prints them from a browser, makes pictures of them or of some shapes |
+| `/collab` | 43 | a room for a document on your server, and the link to it in every page |
+| `/core/paint` | 20 | draws pages on a canvas or as SVG |
+| `/core/paint/pdf` | 54 | writes them as PDF |
+| `/core/paint/print`, `/core/paint/picture` | 34, 37 | prints them from a browser, makes pictures of them or of some shapes |
 | `/core/fonts`, `/core/fonts/web` | 38, 41 | the fonts of the computer, or those of your server |
 | `/core/access` | 11 | what a page says, for screen readers and the browser's search |
-| `/core/edit` | 30 | the editor below the three, for data of your own |
+| `/core/edit` | 32 | the editor below the three, for data of your own |
 
 Nothing happens on import, and nothing asks for a window or a document before it is used, so all of it can be imported on a
 server and in a worker. In a bundler `import()` makes chunks of the parts that are loaded later. For Vite put

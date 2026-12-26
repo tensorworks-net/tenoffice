@@ -9,6 +9,7 @@ import { blendsInside, fadesAsOne } from './fading.ts';
 import { crisp } from './canvas/crisp.ts';
 import { applyEffects } from './canvas/effects.ts';
 import { filteredImage } from './canvas/filters.ts';
+import { drawLasting } from './canvas/lasting.ts';
 import { composite, createLayer, layerOf } from './canvas/layer.ts';
 import { type Context, inParts, matrixOf, type Painter, type PaintOptions, placed, scaleOf, strokeWith, trace } from './canvas/painter.ts';
 import { cutThemselves, drawSprite, isOnePicture } from './canvas/sprites.ts';
@@ -40,6 +41,7 @@ function painterOf(context: Context, options: PaintOptions): Painter {
     visible: options.visible ? intersection(options.visible, visible) : visible,
     createCanvas: options.createCanvas ?? ((width, height) => new OffscreenCanvas(width, height)),
     base: matrixOf(context),
+    spent: { time: 0 },
   };
 }
 
@@ -138,6 +140,7 @@ function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false, conte
     painter = { ...painter, isUncut: false };
   }
   const inside = transform ? placed(painter, transform) : painter;
+  if (drawLasting(inside, group, (inner) => drawItems(inner, group))) return context.restore();
   if (effects.length || blend || blendsInside(items) || (opacity < 1 && !fadesAsOne(items) && !isOnePicture(painter, items))) {
     const layer = layerOf(inside, { of: group, as: onlyBehind ? 'behind' : '', shown: items, area: effectsBounds(group), isCostly: effects.length > 0 }, (inner) => {
       if (effects.length) drawWithEffects(inner, group, effects, onlyBehind);

@@ -136,6 +136,14 @@ test('page borders at a distance from the page or the text, on the pages they ar
   expect(outer({ offsetFrom: 'page', display: 'notFirst' })).toEqual([[], [4, 4, 116, 116]]);
 });
 
+test('a box goes on over what is not seen, and is closed at the end of a page all the same', () => {
+  const begins = { type: 'controlStart', block: true, id: 'c' } as unknown as Block, own = { borderTop: line, borderBottom: line };
+  const lines = (blocks: readonly Block[]) => scenes(blocks).map((scene) => boxes(scene).filter(([, top, , bottom]) => bottom! - top! < 2).map(([, top]) => top));
+  expect(lines([paragraph('a', own), begins, paragraph('b', own)])).toEqual(lines([paragraph('a', own), paragraph('b', own)]));
+  const many = Array.from({ length: 12 }, () => paragraph('a', own));
+  expect(lines(many.flatMap((one) => [one, begins])).map((page) => page.length)).toEqual([2, 2]);
+});
+
 test('page borders made of pictures are drawn by what was loaded for them, and stay away without', () => {
   const side = { style: 'hearts', width: 10, space: 4, color: { rgb: 'ff0000' } }, borders = { top: side, bottom: side, left: side, right: side, offsetFrom: 'page' } as const;
   const drawn = (options: object) => { const layout = lay(wordDocument([paragraph('a')], { section: { borders } }), options); return boxes(paintPage(layout.context, layout.pages[0]!).scene); };

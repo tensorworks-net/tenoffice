@@ -51,6 +51,10 @@ export const textBox = (frame: Frame, text: Blocks = '', { body, ...more }: Omit
   body: { wrap: frame.width > 0, fit: { type: 'shape' }, ...body }, ...more,
 });
 
+// For an equation that has no text around it: as large as that is, as in Office.
+export const equationBox = (x: number, y: number): New<Shape> =>
+  textBox({ x, y, width: 0, height: 0 }, '', { body: { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } });
+
 const ARROW: LineEnd = { type: 'triangle' };
 
 // `preset`: 'line', 'straightConnector1', 'bentConnector3' or 'curvedConnector3'.

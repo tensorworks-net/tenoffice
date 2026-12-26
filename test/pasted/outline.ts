@@ -39,7 +39,7 @@ export function outlineOfWord(document: WordDocument): string {
   const linesOf = ({ blocks }: RichText, labels: TextLabels | undefined): string[] => blocks.flatMap((block, i): string[] => {
     if (block.type === 'table') return tableOf(block as Table, labels?.tables.get(i));
     if (!isParagraph(block)) return [];
-    const props = resolveParagraph(document, block.props), label = labels?.paragraphs.get(i), line = lineOf(block.content, (own) => resolveRun(document, own, block.props)), level = props.outlineLevel;
+    const resolved = resolveParagraph(document, block.props), label = labels?.paragraphs.get(i), line = lineOf(block.content, (own) => resolveRun(document, own, resolved).props), level = resolved.props.outlineLevel;
     const isHeading = level !== undefined && level < 9;
     return [`${label ? `${'  '.repeat(label.numbers.length - 1)}${label.text.replace(/[\uf000-\uf0ff·]/g, '•')} ` : ''}${isHeading ? `${'#'.repeat(level + 1)} ` : ''}${isHeading ? line.replaceAll('**', '') : line}`];
   });

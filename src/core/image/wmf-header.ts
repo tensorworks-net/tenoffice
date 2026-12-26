@@ -22,6 +22,7 @@ export interface WmfHeader {
 
 // The size of a file that only says what its coordinates run over is a guess: pixels. Nothing if the file leaves both open.
 export function readWmfHeader(data: Uint8Array): WmfHeader | undefined {
+  if (!hasHeaders(data)) return undefined;
   const reader = new Reader(data);
   if (reader.u32() === PLACEABLE) {
     const [left, top, right, bottom] = [reader.skip(2).i16(), reader.i16(), reader.i16(), reader.i16()], perInch = reader.u16() || 1440;
@@ -39,7 +40,10 @@ export function readWmfHeader(data: Uint8Array): WmfHeader | undefined {
   return undefined;
 }
 
+const hasHeaders = (data: Uint8Array): boolean => data.length >= 18 && (new Reader(data).u32() !== PLACEABLE || data.length >= 40);
+
 export function* records(data: Uint8Array): Generator<{ readonly type: number; readonly reader: Reader }> {
+  if (!hasHeaders(data)) return;
   const file = new Reader(data);
   if (file.u32() === PLACEABLE) {
     file.skip(18);

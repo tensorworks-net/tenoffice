@@ -115,7 +115,7 @@ export async function pitch(me: Hand): Promise<void> {
   }
   await me.picture('06-data');
   await me.button('Data');
-  const plot = await me.find(({ type }) => type === 'chart'), third: Point = [plot.x + plot.width * 0.924, plot.y + plot.height * 0.883];
+  const plot = await me.find(({ type }) => type === 'chart'), third: Point = [plot.x + plot.width * 0.924, plot.y + plot.height * 0.852];
   await me.click(third); // the third series is not wanted: a click on one of its columns, and Delete
   await me.check('a column of the third series is clicked', { element: 'series', series: 2 }, await me.page.evaluate('app.part()'));
   await me.keys('Delete', 'Escape');

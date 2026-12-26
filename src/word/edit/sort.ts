@@ -1,5 +1,6 @@
 // Sorting the rows of a table, or paragraphs.
 import { applyAll, type Op, type Path } from '../../core/document/op.ts';
+import { longestRise } from '../../core/lists.ts';
 import { sliceText, toDelta } from '../../core/text/delta.ts';
 import { edited, isMarker, mapSelection, paragraphsIn, select, textOf, type Insertion, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { isParagraph, plainText } from '../../core/text/text.ts';
@@ -105,22 +106,4 @@ export function moves(path: Path, first: number, sorted: readonly number[]): Op[
     if (from !== to) ops.push({ path, move: first + from, count: 1, to: first + to });
   }
   return ops;
-}
-
-// The places in a list of a longest part of it that rises.
-function longestRise(list: readonly number[]): ReadonlySet<number> {
-  const ends: number[] = [], before: number[] = []; // the places where the best rise of each length ends
-  for (const [i, value] of list.entries()) {
-    let low = 0, high = ends.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (list[ends[middle]!]! < value) low = middle + 1;
-      else high = middle;
-    }
-    before[i] = low ? ends[low - 1]! : -1;
-    ends[low] = i;
-  }
-  const places = new Set<number>();
-  for (let i = ends.at(-1) ?? -1; i >= 0; i = before[i]!) places.add(i);
-  return places;
 }

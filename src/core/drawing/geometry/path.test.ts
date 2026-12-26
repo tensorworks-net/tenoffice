@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { PathData } from '../../paint/scene.ts';
-import { distanceTo, flatten, isInside, offsetPolyline, pathOf, pointAlong, splitSegment, subpaths, trimEnd, trimStart } from './path.ts';
+import { alternating, distanceTo, flatten, isInside, offsetPolyline, pathOf, pointAlong, reversed, splitSegment, subpaths, trimEnd, trimStart } from './path.ts';
 
 const square: PathData = [['M', 0, 0], ['L', 10, 0], ['L', 10, 10], ['L', 0, 10], ['Z']];
 
@@ -33,6 +33,14 @@ test('lines are cut short for arrowheads, but never to nothing', () => {
 
 test('a line beside a closed one meets itself at the corners', () => {
   expect(offsetPolyline(flatten(square)[0]!, 1)).toEqual([['M', 1, 1], ['L', 9, 1], ['L', 9, 9], ['L', 1, 9], ['Z']]);
+});
+
+test('one outline in another becomes a hole, and one in that is filled again', () => {
+  const ring = (at: number): PathData => [['M', at, at], ['L', 10 - at, at], ['L', 10 - at, 10 - at], ['L', at, 10 - at], ['Z']];
+  const lines = flatten(alternating([...ring(0), ...ring(2), ...ring(4), ['M', 20, 0], ['L', 30, 0], ['L', 30, 10], ['Z']]));
+  expect([[1, 1], [3, 3], [5, 5], [28, 3]].map((at) => isInside(lines, at as [number, number]))).toEqual([true, false, true, true]);
+  const right: PathData = [...ring(0), ...pathOf(reversed(subpaths(ring(2))[0]!))];
+  expect(alternating(right)).toBe(right);
 });
 
 test('inside and near', () => {

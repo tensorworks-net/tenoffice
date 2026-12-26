@@ -1,6 +1,6 @@
 // The cells of a sheet in tiles of some rows by some columns, painted once and kept while one scrolls. A tile whose looks
 // have not changed keeps its very scene, so a picture that was made of it can be found again by it.
-import type { Rect, Scene } from '../../core/paint/scene.ts';
+import { type Item, type Rect, rectPath, type Scene, translation } from '../../core/paint/scene.ts';
 import { type CellRange, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET } from '../grid.ts';
 import type { Sheet, Workbook } from '../model.ts';
 import { intersection } from '../refs.ts';
@@ -16,6 +16,7 @@ export interface Tile {
   readonly cells: CellRange;
   readonly rect: Rect;                     // on the sheet. What the scene draws outside of it is to be cut off
   readonly scene: Scene;                   // from the tile's own top left
+  readonly item: Item;                     // the scene, cut off, at its place on the sheet: the same object for as long as nothing in it changes
 }
 
 interface Kept extends Tile {
@@ -29,6 +30,13 @@ interface Kept extends Tile {
 }
 
 const ROWS = 16, COLUMNS = 8, MOST = 400;  // rows and columns of a tile, and tiles that are kept
+
+// They have fewer cells where these are large, so that a tile is a part of the window at every zoom, and not many times as large.
+interface TileSize { readonly rows: number; readonly columns: number }
+function sizeAt(pixel = PIXEL): TileSize {
+  const by = 2 ** Math.min(1, Math.max(-2, Math.round(Math.log2(pixel / PIXEL))));
+  return { rows: ROWS * by, columns: COLUMNS * by };
+}
 
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const; // where one scrolls to: mostly down
 
@@ -45,7 +53,7 @@ export class SheetTiles {
   // The tiles that cover some cells.
   tiles(workbook: Workbook, index: number, area: CellRange, geometry: SheetGeometry, environment: SheetEnvironment, options: PaintOptions = {}): Tile[] {
     this.#turn++;
-    const tiles = partsOf(area, geometry).map((cells) => this.#tile(workbook, index, cells, geometry, environment, options));
+    const tiles = partsOf(area, geometry, sizeAt(options.pixel)).map((cells) => this.#tile(workbook, index, cells, geometry, environment, options));
     if (this.#kept.size > MOST) for (const [key, { used }] of this.#kept) if (used < this.#turn - 1) this.#kept.delete(key);
     return tiles;
   }
@@ -58,7 +66,7 @@ export class SheetTiles {
       const next = intersection(WHOLE_SHEET, {
         top: area.top + down * height, bottom: area.bottom + down * height, left: area.left + across * width, right: area.right + across * width,
       });
-      const missing = next && partsOf(next, geometry).find((cells) => {
+      const missing = next && partsOf(next, geometry, sizeAt(options.pixel)).find((cells) => {
         const known = this.#kept.get(keyOf(sheet, cells));
         return known?.sheet !== sheet || known.version !== this.#version || known.environment !== environment || known.pixel !== options.pixel;
       });
@@ -80,11 +88,12 @@ export class SheetTiles {
     const known = this.#kept.get(key), looksSame = known?.edges === edges && known.options === own && known.environment === environment;
     if (looksSame && known.sheet === sheet && known.version === this.#version) {
       known.used = this.#turn;
-      return sameRect(known.rect, rect) ? known : this.#keep({ ...known, rect });
+      return sameRect(known.rect, rect) ? known : this.#keep({ ...known, rect, item: placed(known.scene, rect) });
     }
     const painted = paintCells(workbook, index, cells, environment, { ...options, origin: { x: rect.x, y: rect.y } }, geometry);
-    const scene = known && sameScene(known.scene, painted) ? known.scene : painted;
-    return this.#keep({ key, cells, rect, scene, sheet, edges, environment, options: own, pixel: options.pixel, version: this.#version, used: this.#turn });
+    const isAsBefore = known !== undefined && sameScene(known.scene, painted), scene = isAsBefore ? known.scene : painted;
+    const item = isAsBefore && sameRect(known.rect, rect) ? known.item : placed(scene, rect);
+    return this.#keep({ key, cells, rect, scene, item, sheet, edges, environment, options: own, pixel: options.pixel, version: this.#version, used: this.#turn });
   }
 
   #keep(tile: Kept): Kept {
@@ -93,16 +102,18 @@ export class SheetTiles {
   }
 }
 
-const keyOf = ({ id }: Sheet, { top, left }: CellRange): string => `${id}!${top},${left}`;
+const keyOf = ({ id }: Sheet, { top, left, bottom, right }: CellRange): string => `${id}!${top},${left},${bottom},${right}`;
+const placed = (items: Scene, { x, y, width, height }: Rect): Item =>
+  ({ type: 'group', transform: translation(x, y), clip: rectPath({ x: 0, y: 0, width, height }), items, isLasting: true });
 
 // The cells of each tile that has some of an area, if any of its own can be seen.
-function partsOf({ top, left, bottom, right }: CellRange, { rows, columns }: SheetGeometry): CellRange[] {
+function partsOf({ top, left, bottom, right }: CellRange, { rows, columns }: SheetGeometry, size: TileSize): CellRange[] {
   const parts: CellRange[] = [];
-  for (let r = Math.floor(top / ROWS); r <= Math.floor(bottom / ROWS); r++) {
-    const first = r * ROWS, last = Math.min(MAX_ROWS, first + ROWS) - 1;
+  for (let r = Math.floor(top / size.rows); r <= Math.floor(bottom / size.rows); r++) {
+    const first = r * size.rows, last = Math.min(MAX_ROWS, first + size.rows) - 1;
     if (rows.start(last + 1) === rows.start(first)) continue;
-    for (let c = Math.floor(left / COLUMNS); c <= Math.floor(right / COLUMNS); c++) {
-      const from = c * COLUMNS, to = Math.min(MAX_COLUMNS, from + COLUMNS) - 1;
+    for (let c = Math.floor(left / size.columns); c <= Math.floor(right / size.columns); c++) {
+      const from = c * size.columns, to = Math.min(MAX_COLUMNS, from + size.columns) - 1;
       if (columns.start(to + 1) > columns.start(from)) parts.push({ top: first, left: from, bottom: last, right: to });
     }
   }

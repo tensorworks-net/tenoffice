@@ -21,6 +21,7 @@ export type ChangeOp =
   | Gap & { readonly write: readonly Insertion[] }     // into text
   | Gap & { readonly add: number }                     // rows or columns, which have nothing in them yet
   | Gap & { readonly move: readonly IdRange[] }        // elements of the same list
+  | BringOp
   | { readonly object: ObjectId; readonly delete: readonly IdRange[] }
   | {
     // From one element to another, and perhaps from a later one to another still, and so on: from, to, from, to…
@@ -30,6 +31,10 @@ export type ChangeOp =
   | { readonly object: ObjectId; readonly cells: readonly CellChange[] }
   | CarryOp
   | { readonly undo: readonly ChangeRange[]; readonly off: boolean }; // changes made before: switched off, or on again
+
+// A stretch of text is to be shown here: all that comes after one element (null: from the beginning), up to another, also what comes
+// into it later. It stays where it is in the sequence (arrangement.ts).
+export type BringOp = Gap & { readonly bring: readonly [after: Id | null, last: Id] };
 
 // What is in some cells of a grid is to be in others, as after sorting: rows and columns where the contents were at first, and where
 // they go. A content is known by where it was at first, in `cells` as well, whatever has been carried where since.
@@ -77,7 +82,7 @@ export type Version = Readonly<Record<number, number>>;
 const insertionLength = (items: readonly Insertion[]): number =>
   items.reduce((sum, { insert }) => sum + (typeof insert === 'string' ? insert.length : 1), 0);
 
-// How many counters an operation takes: one for each element it brings in, or place it moves one to, so that each has its id.
+// How many counters an operation takes: one for each element it brings in, or place it moves something to, so that each has its id.
 export function opLength(op: ChangeOp): number {
   if ('insert' in op) return op.insert.length;
   if ('write' in op) return insertionLength(op.write);

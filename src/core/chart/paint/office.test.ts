@@ -109,6 +109,15 @@ test('inverted bars are white with a black outline, or have the color that the f
   expect(negative({ invertedColor: { rgb: 'FF0000' } })).toEqual({ fill: [255, 0, 0], line: undefined });
 });
 
+test('every slice has the whole of its gradient', () => {
+  const stops = [{ at: 0, color: { rgb: 'FFFFFF' } }, { at: 1, color: { rgb: '000000' } }];
+  const { scene } = painted({ ...chart([]), plots: [{ id: '1', type: 'pie' }], axes: [], series: [{ ...series(0, 'Ann', NAMES, data(1, 1, 1, 1)), fill: { type: 'gradient', angle: 90, stops } }] }, 252, 252);
+  const ends = [...everyItem(scene)].flatMap((item) => (item.type === 'path' && item.fill?.type === 'linear' ? [[item.fill.from[1], item.fill.to[1]]] : []));
+  const [[top, middle] = [], [from, bottom] = []] = ends as readonly number[][];
+  expect(ends).toEqual([[top, middle], [middle, bottom], [middle, bottom], [top, middle]].map((pair) => pair.map((value) => expect.closeTo(value!, 5))));
+  expect([from, bottom! - middle!]).toEqual([expect.closeTo(middle!, 5), expect.closeTo(middle! - top!, 5)]);
+});
+
 describe('a pie', () => {
   const pie = (labels?: DataLabels, more: Partial<Series> = {}, all: readonly number[] = [8.2, 3.2, 1.4, 1.2]): ChartLayout =>
     painted({ ...chart([]), plots: [{ id: '1', type: 'pie' }], axes: [], series: [{ ...series(0, 'Ann', NAMES, data(...all)), ...(labels && { labels }), ...more }] }, 252, 252);

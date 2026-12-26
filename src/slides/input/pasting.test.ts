@@ -56,6 +56,13 @@ test('text too', async () => {
   expect(fontsIn(shapes()[0]!.text!)).toContain('Georgia');
 });
 
+test('a word that is pasted where nobody writes is a whole paragraph in a box of its own', async () => {
+  const { clipboard, input, shapes } = await between((me) => { me.doubleClick([110, 115]); });
+  await input.paste(clipboard);
+  const { text } = shapes()[1]!;
+  expect([plainText(text!).trim(), text!.blocks.length, 'open' in text!.blocks[0]!]).toEqual(['one', 1, false]);
+});
+
 test('slides in the list of them', async () => {
   const from = editPresentation<PresentationSelection>(on(red, 'x')), to = editPresentation<PresentationSelection>(on(blank, 'here')), sides = [from, to].map((editor) => {
     editor.selection = selectSlides(0);

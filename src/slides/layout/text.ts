@@ -43,10 +43,12 @@ export interface Fitting {
   readonly presets?: SlideEnvironment['presets'];
   readonly text: (shape: Shape, sheet: Sheet) => Fit;
   readonly shape: (shape: Shape, sheet: Sheet) => Frame;
+  readonly rows?: (table: TableFrame, sheet: Sheet) => readonly number[]; // where the rows of a table begin and the last ends, grown to take in their texts
   readonly diagram?: (diagram: DiagramFrame, sheet: Sheet) => readonly Drawing[]; // SmartArt as it is drawn now, also if it has been edited
 }
 export const fitting = (environment: SlideEnvironment): Fitting => ({
   ...(environment.presets && { presets: environment.presets }), text: (shape, sheet) => fitText(shape, sheet, environment), shape: (shape, sheet) => fitShape(shape, sheet, environment),
+  rows: (table, sheet) => tableLayout(table, environmentOf(table, sheet, environment)).rows,
   diagram: (diagram, sheet) => shapesIn(diagram, environmentFor(sheet, environment)),
 });
 

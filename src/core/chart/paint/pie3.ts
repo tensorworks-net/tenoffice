@@ -5,7 +5,7 @@ import type { Item, PathCommand, PathData, Rect } from '../../paint/scene.ts';
 import type { PlotView } from './data.ts';
 import { polygon } from './lines.ts';
 import { draw, tagged, type Kit } from './look.ts';
-import { arc, onCircle, ringPath, roomForLabels, sliceLabels, slicesOf, wayOut, type Slice } from './round.ts';
+import { arc, boxOf, onCircle, ringPath, roomForLabels, sliceLabels, slicesOf, wayOut, type Slice } from './round.ts';
 import { fillLook } from './series-look.ts';
 import { LIGHT, ROUND, shaded } from './solids.ts';
 
@@ -46,9 +46,7 @@ export function drawPie3(plot: PlotView, area: Rect, kit: Kit): Item[] {
     }
     return tagged(items, source(slice));
   });
-  const tops = slices.flatMap((slice) => draw(kit, flat(ringPath(slice.center, 0, radius, slice.from, slice.to), slice), looks.get(slice)!, {
-    box: { x: slice.center[0] - radius, y: slice.center[1] - radius * squash, width: 2 * radius, height: 2 * radius * squash }, source: source(slice),
-  }));
+  const tops = slices.flatMap((slice) => draw(kit, flat(ringPath(slice.center, 0, radius, slice.from, slice.to), slice), looks.get(slice)!, { box: boxOf(slice), source: source(slice) }));
   return [...walls, ...tops, ...sliceLabels(slices, kit)];
 }
 

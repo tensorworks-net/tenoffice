@@ -50,6 +50,13 @@ test('borders that only differ in the line between them are one box, with the sp
   expect(places([paragraph('a', boxed), paragraph('b', { ...boxed, borderBetween: line }), paragraph('c')])).toEqual(['10,13 a', '10,25 b', '10,38 c']);
 });
 
+test('what is not seen between paragraphs, as where a content control begins, does not divide their box', () => { // BusinessLetter_TP10067038.dotx
+  const begins = { type: 'controlStart', block: true, id: 'c' } as unknown as Block;
+  const whole = ['10,13 a', '10,23 b', '10,36 c'];
+  expect(places([paragraph('a', boxed), paragraph('b', boxed), paragraph('c')])).toEqual(whole);
+  expect(places([begins, paragraph('a', boxed), begins, unseen(), begins, paragraph('b', boxed), begins, paragraph('c')])).toEqual(whole);
+});
+
 test('a line too thin to be seen keeps the space between it and the text', () => { // word-stops-text.docx PB4
   const thin = { style: 'single', width: 0, space: 2 };
   expect(places([paragraph('a', { borderTop: thin }), paragraph('b')])).toEqual(['10,12 a', '10,22 b']);

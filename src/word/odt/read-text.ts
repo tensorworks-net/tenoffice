@@ -204,7 +204,8 @@ export class TextReader {
       if (item.name !== 'text:list-item' && item.name !== 'text:list-header') continue;
       const start = integer(item.attributes['text:start-value']), own = lists.define(styles.named('text:list-style', item.attributes['text:style-override']));
       const run = own === undefined ? place.run : lists.continue(own);
-      if (start !== undefined) lists.startAt(run, place.level, start);
+      // LibreOffice pays no heed to one that has no text of its own.
+      if (start !== undefined && [...elements(item)][0]?.name !== 'text:list') lists.startAt(run, place.level, start);
       this.#blocks(item, { ...place, run, numbered: item.name === 'text:list-item' });
     }
   }

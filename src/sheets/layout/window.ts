@@ -1,6 +1,6 @@
 // All that a window of a sheet shows as one scene: panes and headings, groups, what is selected, drawings and notes.
 import type { Item, Matrix, Page, PathCommand, Rect, Scene } from '../../core/paint/scene.ts';
-import { rectPath, solid, translation } from '../../core/paint/scene.ts';
+import { rectPath, solid } from '../../core/paint/scene.ts';
 import { type CellRange, WHOLE_SHEET } from '../grid.ts';
 import type { Sheet, Workbook } from '../model.ts';
 import type { PaintOptions } from './cells.ts';
@@ -42,7 +42,7 @@ function paintPane(workbook: Workbook, index: number, window: SheetWindow, pane:
   const painted = tiles.tiles(workbook, index, cells, geometry, environment, { pixel: PIXEL / zoom, ...own });
   return placed(rect, [zoom, 0, 0, zoom, rect.x - scroll.x * zoom, rect.y - scroll.y * zoom], [
     ...paintBackground(workbook, index, seen, environment),
-    ...painted.map(({ rect: { x, y, width, height }, scene }): Item => ({ type: 'group', clip: rectPath({ x, y, width, height }), items: [{ type: 'group', transform: translation(x, y), items: scene }] })),
+    ...painted.map(({ item }) => item),
     ...(active ? paintActive(workbook, index, active, geometry, environment) : []),
     // The frame is as wide at every zoom, so it is painted in the measures of the window.
     { type: 'group', transform: [1 / zoom, 0, 0, 1 / zoom, scroll.x - rect.x / zoom, scroll.y - rect.y / zoom], items: paintSelection(sheet, window, pane, selection, active, color) },

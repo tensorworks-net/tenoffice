@@ -169,7 +169,7 @@ function places(order: Order | undefined, length: number): (id: Id, most: number
   }
   const { sequence } = order, indexes = new Map<Run<unknown>, number>();
   let index = 0;
-  for (const run of sequence.runs()) {
+  for (const run of sequence.shown()) {
     indexes.set(run, index);
     if (run.visible) index += run.length;
   }
@@ -185,7 +185,7 @@ function places(order: Order | undefined, length: number): (id: Id, most: number
 
 function* stretches({ sequence }: Order, wherePlaced: ReturnType<typeof places>, history: History, who: Who): Generator<Stretch> {
   let index = 0;
-  for (const run of sequence.runs()) {
+  for (const run of sequence.shown()) {
     const element = elementOf(run), { deletedBy = [], formats, slots = [] } = element.state ?? {};
     for (let offset = 0, count: number; offset < run.length; offset += count) {
       const id: Id = [element.client, element.counter + offset], placed = wherePlaced(id, run.length - offset);

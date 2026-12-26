@@ -5,7 +5,7 @@
 // `FORMAT` is raised when the bytes mean something else. What earlier versions of the library have written has to be read by
 // later ones, for it is what the histories of documents are stored as.
 import { entryOf, setEntry } from '../../entries.ts';
-import type { CarryOp, Change, ChangeOp, ChangeRange, Heard, Version } from '../change.ts';
+import type { BringOp, CarryOp, Change, ChangeOp, ChangeRange, Heard, Version } from '../change.ts';
 import type { Id, IdRange } from '../sequence.ts';
 import { countOf, nextLetter, NOTHING_NEW, typing, writingOf } from '../typing.ts';
 import { fail, Reader, Table, Writer } from './bytes.ts';
@@ -84,6 +84,7 @@ const KINDS: readonly (readonly [own: string, fields: Readonly<Record<string, ke
   ['format', { object: 'name', format: 'ids', props: 'value', paragraph: 'value' }],
   ['undo', { undo: 'changes', off: 'value' }],
   ['carry', { object: 'name', carry: 'carried', goes: 'value' }],
+  ['bring', { ...GAP, bring: 'stretch' }],
 ];
 
 interface Field<T> {
@@ -116,6 +117,13 @@ const FIELDS = {
   value: { write: (out, value) => out.value(value), read: (from) => from.value() } satisfies Field<unknown>,
   id: ID,
   ids: list(SOME_ID),
+  stretch: {
+    write(out, [after, last]) {
+      out.id(after);
+      out.id(last);
+    },
+    read: (from) => [from.id(), from.id() ?? fail()],
+  } satisfies Field<BringOp['bring']>,
   ranges: list(RANGE),
   carried: list<CarryOp['carry'][number]>({
     write(out, ranges) {

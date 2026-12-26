@@ -151,8 +151,9 @@ export class ShapeTextReader {
     this.#origins.set(character, { own: () => ({ ...this.#options.attributes?.(level), ...styles.merged(style, TEXT)?.attributes }) });
     this.#inline.read(element, character);
     const content = this.#inline.take();
-    // A paragraph that is empty has its size from the span in it, if there is one.
+    // A paragraph that is empty has its size from the span in it, if there is one, and an empty line at its end that of the break before.
     const span = content.length ? undefined : [...elements(element, 'text:span')][0], last = content.at(-1);
+    if (last && 'text' in last && last.text?.endsWith('\v')) return paragraph(content, props, last.props);
     return paragraph(content, props, span ? { ...character, ...this.#span(span.attributes['text:style-name']) } : last && equal(last.props, character) ? undefined : character);
   }
 

@@ -46,13 +46,15 @@ no code with the reader and that Office's own files keep to (`test/strict/art.ts
 - [x] Colors: RGB, scheme, system, of another part of the same shape, darker and lighter ones, and the theme's color with its tint (the `…Ext` properties)
 - [x] Solid fills with opacity, all four gradients along a line, around a box, around the shape; focus, several colors, the opacity of both ends; an angle below zero has the colors the other way round
 - [x] A gradient turns with its shape only if `fUseShapeAnchor` says so (as in all 89 shapes for which the DrawingML beside them tells it too)
-- [~] A gradient around a circle is written as one around a box, with the DrawingML beside it
+- [~] A gradient around a circle is written as one around a box, with the DrawingML beside it. One wider than 800 points becomes a plain one in the old properties, since
+  LibreOffice draws it white `[w]`
+- [x] A fade of more than two colors has the two beside the list that come closest to all of it: LibreOffice reads no list, not even in PowerPoint's own files `[w]`
 - [x] Patterns: bitmaps of 8 × 8 are recognized as the presets they come from, in both colors
 - [x] Textures and pictures as fills, with their scale and origin in the middle `[r]`; written without scale and offset
 - [x] Fill of the group for its children
 - [x] Shapes filled with what is behind the slide (`fillType` 9), as `backgroundFill`; their own color stays for tables and for documents without such a background
 - [-] Gradients in steps or softened (`fillShadeType`): LibreOffice and we draw them as others
-- [x] Lines: width, color, opacity, dashes (named and own), compound lines, joins, caps, ends of six forms in nine sizes
+- [x] Lines: width, color, opacity, dashes (named and own; beside those of one's own the nearest named ones for programs that know no others), compound lines, joins, caps, ends of six forms in nine sizes
 - [x] Lines with one of the patterns; with another picture they are in their first color
 - [-] Lines different on each side (2.3.9–2.3.12): 36 of 263 .ppt files have them, always switched off. Tables have lines of their own
 - [-] What the document says about all its shapes (the Dgg's properties): can be read (`readDefaults`), but shapes do not go by it, seen on 430 shapes in 20 .ppt files and in .doc files

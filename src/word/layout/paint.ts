@@ -91,7 +91,7 @@ class Painter implements DrawingPainter {
     return blocks.flatMap((block, i) => {
       if (block.type === 'empty') return [];
       if (block.type === 'table') return this.#table(block, x, y);
-      const next = blocks[i + 1], below = block.joinsBelow && next?.type === 'paragraph' ? next.gapAbove ?? 0 : 0;
+      const next = block.joinsBelow ? blocks.find((one, k) => k > i && one.type !== 'empty') : undefined, below = next?.type === 'paragraph' ? next.gapAbove ?? 0 : 0;
       const under = this.#box(block, below, x + block.x, y + block.y), items = this.#paragraph(block, x, y, body);
       return [...under, ...(items.length ? [{ type: 'group', items, tag: paragraphTagOf(block) } as const] : [])];
     });

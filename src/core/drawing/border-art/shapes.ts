@@ -1,5 +1,6 @@
 // What the motifs of artistic borders are drawn with, on a tile of 20 by 20.
 import type { Rgba } from '../../color.ts';
+import { entryOf } from '../../entries.ts';
 import { solid, type Item, type PathCommand, type PathData } from '../../paint/scene.ts';
 import { ellipticalArc } from '../geometry/arc.ts';
 
@@ -14,7 +15,7 @@ const BY_LETTER: Readonly<Record<string, number>> = { M: 2, L: 2, C: 6, Q: 4 };
 // An outline as SVG writes it, with large letters only.
 function outline(text: string): PathData {
   return Array.from(text.matchAll(/([MLCQZ])([^MLCQZ]*)/g)).flatMap(([, letter = 'Z', rest = '']): PathCommand[] => {
-    const numbers = rest.trim().split(/[\s,]+/).map(Number), size = BY_LETTER[letter];
+    const numbers = rest.trim().split(/[\s,]+/).map(Number), size = entryOf(BY_LETTER, letter);
     return size ? Array.from({ length: Math.floor(numbers.length / size) }, (_, i) => [letter, ...numbers.slice(i * size, (i + 1) * size)] as unknown as PathCommand) : [['Z']];
   });
 }

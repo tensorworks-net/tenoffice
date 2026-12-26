@@ -11,7 +11,7 @@ import type { Hyperlink } from '../../core/text/properties.ts';
 import type { CustomShow } from '../model.ts';
 import { macrosOf } from './macros.ts';
 import { T } from './names.ts';
-import { FOLLOWS, ICON, JUMPS, LINKED_JUMPS, TO } from './objects.ts';
+import { FOLLOWS, ICON, JUMPS, LINKED_JUMPS, packedAs, TO } from './objects.ts';
 import type { Parts } from './write-file.ts';
 
 export interface Target { readonly number: number; readonly position: number } // a slide: its id in the file, its place from 1
@@ -117,9 +117,9 @@ export class ObjectWriter {
   object({ program = '', label, data, icon, follows }: Pick<ObjectFrame, 'program' | 'label' | 'data' | 'icon' | 'follows'>): number | undefined {
     const medium = data === undefined ? undefined : entryOf(this.#context.media, data);
     if (!medium?.data?.length) return undefined;
-    const known = PROGRAMS.find(([name]) => name.test(program)), storage = isCfb(medium.data) ? medium.data : writeCfb({ clsid: known?.[3], entries: [['Package', medium.data]] });
-    const name = label || known?.[2];
-    const id = ++this.#last, part = this.#context.parts.add(compressed(storage));
+    const known = PROGRAMS.find(([name]) => name.test(program)), name = label || known?.[2], packed = packedAs(medium.data);
+    const storage = () => compressed(isCfb(medium.data!) ? medium.data! : writeCfb({ clsid: known?.[3], entries: [['Package', medium.data!]] }));
+    const id = ++this.#last, part = this.#context.parts.add(packed ? writeRecord(T.ExOleObjStg, packed, { instance: 1 }) : storage());
     this.#listed.push(writeContainer(T.ExOleEmbed, [
       writeRecord(T.ExOleEmbedAtom, bytes('u4 u4', FOLLOWS.indexOf(follows), 1)), writeRecord(T.ExOleObj, bytes('u4', icon ? ICON : 1, 0, id, known?.[1] ?? 0, part, 0), { version: 1 }),
       ...(name ? [string(1, name)] : []), ...(program ? [string(2, program)] : []), ...(name ? [string(3, name)] : []),

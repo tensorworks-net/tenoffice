@@ -329,9 +329,10 @@ export function resizeColumn<D>(document: D, selection: CellSelection, column: n
 }
 const LEAST = 7.2;
 
-export function resizeRow<D>(document: D, selection: CellSelection, row: number, by: number): Edit<CellSelection> {
+// `height`: as high as it is now, if its text makes it higher than it says.
+export function resizeRow<D>(document: D, selection: CellSelection, row: number, by: number, height?: number): Edit<CellSelection> {
   return change(document, selection, (draft, { frame, table: { rows } }) => {
-    if (rows[row]) draft.set([...frame, 'table', 'rows', row, 'height'], wholeUnits(Math.max(LEAST, rows[row].height + by)));
+    if (rows[row]) draft.set([...frame, 'table', 'rows', row, 'height'], wholeUnits(Math.max(LEAST, (height ?? rows[row].height) + by)));
   });
 }
 
@@ -342,13 +343,13 @@ export const setRowHeight: Command<[points: number]> = (document, selection, poi
   for (let row = block.top; row <= block.bottom; row++) draft.set([...frame, 'table', 'rows', row, 'height'], wholeUnits(points));
 });
 
-// The selected ones all the same, together as large as they were.
+// The selected ones all the same, together as large as they were. `heights`: of all rows, if their texts make some higher than they say.
 export const distributeColumns: Command<[]> = (document, selection) => change(document, selection, (draft, { frame, table, block }) => {
   const total = table.columns.slice(block.left, block.right + 1).reduce((sum, column) => sum + column.width, 0);
   for (let column = block.left; column <= block.right; column++) draft.set([...frame, 'table', 'columns', column, 'width'], wholeUnits(total / width(block)));
 });
-export const distributeRows: Command<[]> = (document, selection) => change(document, selection, (draft, { frame, table, block }) => {
-  const total = table.rows.slice(block.top, block.bottom + 1).reduce((sum, row) => sum + row.height, 0);
+export const distributeRows: Command<[heights?: readonly number[]]> = (document, selection, heights) => change(document, selection, (draft, { frame, table, block }) => {
+  const total = table.rows.slice(block.top, block.bottom + 1).reduce((sum, row, i) => sum + (heights?.[block.top + i] ?? row.height), 0);
   for (let row = block.top; row <= block.bottom; row++) draft.set([...frame, 'table', 'rows', row, 'height'], wholeUnits(total / height(block)));
 });
 

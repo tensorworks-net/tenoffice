@@ -213,7 +213,7 @@ class MasterWriter {
         const key = JSON.stringify([kind, tag, own[variant], section]), known = this.#stories.get(key);
         if (known) return [known];
         const changes = new ChangeWriter(() => `ct${this.#target.shared.count('change')}`); // each has a list of its own
-        const story = writeStory(entryOf(this.#document.headers, own[variant] ?? '') ?? NOTHING, { ...this.#target, room: roomOf(section), section, changes });
+        const story = writeStory(entryOf(this.#document.headers, own[variant] ?? '') ?? NOTHING, { ...this.#target, room: roomOf(section), section, changes, numbering: this.#target.numbering.another() });
         const list = changes.element(), element = xml(`style:${kind}${tag}`, null, list, story);
         if (!list) this.#stories.set(key, element);
         return [element];

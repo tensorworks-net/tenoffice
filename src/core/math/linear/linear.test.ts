@@ -8,6 +8,10 @@ describe('UnicodeMath', () => {
     expect(fromLinear('(a+b)/2c')).toEqual([{ type: 'fraction', numerator: [run('a+b')], denominator: [run('2c')] }]);
     expect(fromLinear('x+1/2')).toEqual([run('x+'), { type: 'fraction', numerator: [run('1')], denominator: [run('2')] }]);
   });
+  test('what follows a fraction does not go on with its number', () => {
+    const row: Row = [{ type: 'fraction', numerator: [run('10')], denominator: [run('9')] }, run('.81')];
+    expect([toLinear(row), fromLinear(toLinear(row))]).toEqual(['10/9 .81', row]);
+  });
   test('scripts are of one letter or one number', () => {
     expect(fromLinear('ab^2')).toEqual([run('a'), { type: 'script', base: [run('b')], sup: [run('2')] }]);
     expect(fromLinear('x_i^10')).toEqual([{ type: 'script', base: [run('x')], sub: [run('i')], sup: [run('10')] }]);

@@ -12,6 +12,7 @@ import type { Edit } from '../../../document/op.ts';
 import { listenToClipboard, type Clipboard } from './clipboard.ts';
 import { pressOf, type KeyPress, type Press } from './keys.ts';
 import type { Input } from './kinds.ts';
+import { Order } from './order.ts';
 import { TextField } from './text-field.ts';
 import type { Pair, Phase, Touch, TouchUser } from './touch.ts';
 import { asMouse, listenToTouch } from './touching.ts';
@@ -39,6 +40,8 @@ export interface Pinching {
 export interface Commands<D, S> {
   readonly field: (document: D, selection: S) => Field | undefined; // `fieldOf`. Undefined: no text is being written in
   readonly type: (document: D, selection: S, typing: Typing) => Edit<S> | undefined;
+  // What has to be loaded before somebody can write there. What is typed meanwhile waits for it.
+  readonly ready?: (document: D, selection: S) => Promise<unknown> | undefined;
   readonly typed?: Command<D, S>;          // what follows by itself from a letter or Enter, as a step of its own: corrections, lists
   readonly input?: (document: D, selection: S, input: Input) => Edit<S> | undefined;
   readonly key?: (document: D, selection: S, event: KeyPress) => Edit<S> | undefined; // asked before `press`, for what a key means only here
@@ -71,6 +74,7 @@ export class EditorInput<D, S> {
   #field: TextField | undefined;
   #isOwn = false;                          // the last change came from here, so the caret is to be seen
   #held = 0;                               // counts the keys that went down
+  readonly #order = new Order();
 
   constructor(options: EditorInputOptions<D, S>, commands: Commands<D, S>) {
     this.#options = options;
@@ -131,12 +135,16 @@ export class EditorInput<D, S> {
       ...(label && { label }),
       read: () => (editor.selection === undefined ? undefined : commands.field(editor.document, editor.selection)),
       type: (typing, composing) => {
-        this.run((document, selection) => commands.type(document, selection, typing), 'typing');
-        if (!composing && typing.text.length === 1 && commands.typed) this.run(commands.typed);
+        this.#inOrder(() => {
+          this.run((document, selection) => commands.type(document, selection, typing), 'typing');
+          if (!composing && typing.text.length === 1 && commands.typed) this.run(commands.typed);
+        });
       },
       input: (input) => {
-        this.#do(input);
-        if (input.does === 'enter' && commands.typed) this.run(commands.typed);
+        this.#inOrder(() => {
+          this.#do(input);
+          if (input.does === 'enter' && commands.typed) this.run(commands.typed);
+        });
       },
     }, element.ownerDocument);
     element.append(field.element);
@@ -145,7 +153,10 @@ export class EditorInput<D, S> {
       if (event.isComposing) return;
       if (!event.repeat) this.#held++;
       const press = pressOf(event);
-      if (this.#ask((document, selection) => commands.key?.(document, selection, event)) || (press && this.#press(press))) event.preventDefault();
+      if (press && this.#isWaiting) {      // whether anybody knows the key is only seen when it is its turn
+        event.preventDefault();
+        this.#inOrder(() => this.#ask((document, selection) => commands.key?.(document, selection, event)) || this.#press(press) || (press.does === 'delete' && this.#do({ does: 'delete', unit: 'letter', direction: press.back ? -1 : 1 })));
+      } else if (this.#ask((document, selection) => commands.key?.(document, selection, event)) || (press && this.#press(press))) event.preventDefault();
     }, { signal });
     element.addEventListener('mousedown', (event) => { this.#point(event, element, signal); }, { signal });
     if (commands.over) {
@@ -155,7 +166,10 @@ export class EditorInput<D, S> {
     listenToClipboard(field.element, {
       copy: () => (editor.selection === undefined ? undefined : commands.copy?.(editor.document, editor.selection)),
       cut: () => { this.#do({ does: 'cut' }); },
-      paste: (clipboard, files) => void commands.paste?.(clipboard, files).then((command) => command && this.run(command)),
+      paste: (clipboard, files) => {
+        const pasting = commands.paste?.(clipboard, files); // which has to look at the files at once
+        this.#order.do(() => pasting?.then((command) => command && this.run(command)));
+      },
     }, signal);
     const stop = editor.on(() => { this.#tell(); });
     return () => {
@@ -165,6 +179,16 @@ export class EditorInput<D, S> {
       if (this.#field === field) this.#field = undefined;
     };
   };
+
+  #loading(): Promise<unknown> | undefined {
+    const { document, selection } = this.#options.editor;
+    return selection === undefined ? undefined : this.#commands.ready?.(document, selection);
+  }
+  get #isWaiting(): boolean { return this.#order.isWaiting || this.#loading() !== undefined; }
+  #inOrder(work: () => void): void {
+    this.#order.do(() => this.#loading());
+    this.#order.do(() => { work(); });
+  }
 
   #do(input: Input): boolean {
     if (input.does === 'undo' || input.does === 'redo') this[input.does]();

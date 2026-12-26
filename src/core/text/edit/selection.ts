@@ -90,8 +90,9 @@ export function settle(text: RichText, offset: number): number | undefined {
 export function mapSelection(selection: TextSelection, ops: readonly Op[], document?: unknown): TextSelection {
   const { anchor, focus } = selection;
   const forward = samePath(anchor.path, focus.path) && anchor.offset <= focus.offset;
+  // Where letters are moved, the ends of a selection stay beside those that are selected.
   const move = (position: TextPosition, side: -1 | 1): TextPosition | undefined =>
-    ops.reduce<TextPosition | undefined>((at, op) => at && mapPosition(at, op, side), position);
+    ops.reduce<TextPosition | undefined>((at, op) => at && mapPosition(at, op, 'move' in op && !isCaret(selection) ? (side < 0 ? 1 : -1) : side), position);
   const around = ({ path }: TextPosition): TextPosition | undefined => {
     for (let depth = path.length - 1; depth > 0; depth--) {
       const at = isRichText(get(document, path.slice(0, depth))) ? move({ path: path.slice(0, depth), offset: path[depth] as number }, -1) : undefined;

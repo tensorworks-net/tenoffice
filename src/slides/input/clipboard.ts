@@ -128,7 +128,9 @@ function ofOwn(document: Presentation, selection: PresentationSelection, own: Co
 
 const into = ({ ops, selection }: ReturnType<typeof pasteCells>): ReturnType<PresentationCommand> => ({ ops, selection: textOfCells(selection) });
 
-function boxes(document: Presentation, list: Path, text: RichText): ReturnType<PresentationCommand> {
+// Words that were copied out of a paragraph have no end of it. In a box of their own they are given one.
+function boxes(document: Presentation, list: Path, { blocks }: RichText): ReturnType<PresentationCommand> {
+  const last = blocks.at(-1), text = { blocks: isParagraph(last) && last.open ? blocks.with(-1, { type: 'paragraph', props: last.props, content: last.content }) : blocks };
   return chain<Presentation, PresentationSelection>(document, { drawings: [] }, ...stacked(document, [{ text }]).map((drawing) => (document: Presentation) => insertDrawing(document, list, drawing)));
 }
 

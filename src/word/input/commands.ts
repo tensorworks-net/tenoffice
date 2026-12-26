@@ -109,6 +109,7 @@ export function wordCommands({ editor, layout, pointAt, recording }: WordInputOp
       // Of a layout that is not up to date yet nobody knows where the lines end.
       return fieldOf(document, selection, undefined, layout().document === document ? (path, from, to) => lineStarts(layout(), path, from, to) : undefined);
     },
+    ready: (_, selection) => (isDrawn(selection) ? undefined : equations.ready(selection)),
     type: (document, selection, typing) => (isDrawn(selection) ? typeIn(document, selection, typing.text)
       : equations.type(document, selection, typing, recorded(document)) ?? typeOver(document, selection, typing, typeText)),
     typed: (document, selection) => (isDrawn(selection) || chartAround(selection) ? undefined : inputRule(document, selection)),

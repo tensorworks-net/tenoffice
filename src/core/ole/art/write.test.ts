@@ -70,6 +70,17 @@ test('a large fade around a point is written as one that LibreOffice shows', () 
   expect([typeOf(middle, 960), typeOf(above, 960), typeOf(corner, NO_CENTER)]).toEqual([[6], [7, 0], [7, 225]]); // down, and to the upper left
 });
 
+test('a fade of many colors has the two that come closest to it for programs that do not read the list', () => {
+  const host = { pictures: new ArtPictureStore({}), colors: {} }, pair = (stops: readonly (readonly [at: number, rgb: string])[]) => {
+    const { fillColor, fillBackColor, fillShadeColors } = fillOf({ type: 'gradient', stops: stops.map(([at, rgb]) => ({ at, color: { rgb } })) }, host);
+    expect(fillShadeColors?.count).toBe(stops.length);
+    return [fillColor, fillBackColor].map((color) => color!.toString(16).padStart(6, '0'));
+  };
+  expect(pair([[0, 'FFFFFF'], [0.4, '808080'], [1, '000000']])).toEqual(['ffffff', '000000']); // nearly straight: the ends
+  const [from, to] = pair([[0, 'FFFFFF'], [0.2, '0000FF'], [0.6, 'FFFFFF'], [0.9, 'FF0000'], [1, 'FFFFFF']]) as [string, string]; // blue, green, red
+  expect([from.slice(0, 2) > from.slice(4), to.slice(0, 2) < to.slice(4)]).toEqual([true, true]); // from a light blue to a light red
+});
+
 test("dashes of one's own have the nearest known ones beside them, for programs that read only these", () => {
   const dashing = (dash: readonly number[]) => lineOf({ fill: { type: 'solid', color: { rgb: '000000' } }, dash }, { pictures: new ArtPictureStore({}), colors: {} });
   expect(dashing([3, 7])).toMatchObject({ lineDashing: DASHES.indexOf('dash'), lineDashStyle: { count: 2 } });

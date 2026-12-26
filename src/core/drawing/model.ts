@@ -201,6 +201,7 @@ export interface GeometryPath {
   readonly height?: number;
   readonly fill?: 'norm' | 'none' | 'lighten' | 'lightenLess' | 'darken' | 'darkenLess';
   readonly stroke?: boolean;
+  readonly rule?: 'evenodd';               // an outline in another is a hole, whichever way it goes round: in OpenDocument
   readonly commands: readonly GeometryCommand[];
 }
 export type GeometryCommand =
@@ -336,6 +337,7 @@ export interface TextBody {
   readonly insetBottom?: number;
   readonly anchor?: 'top' | 'center' | 'bottom' | 'justify' | 'distribute';
   readonly anchorCenter?: boolean;         // the text block is centered sideways as a whole
+  readonly anchorSide?: 'left' | 'right';  // or it is there, and only as wide as its longest line: in OpenDocument
   readonly wrap?: boolean;
   readonly direction?: 'horizontal' | 'rotated90' | 'rotated270' | 'eastAsian' | 'mongolian' | 'stacked' | 'stackedRtl';
   readonly rotation?: number;
@@ -343,8 +345,8 @@ export interface TextBody {
   readonly columns?: number;
   readonly columnGap?: number;
   readonly columnsRtl?: boolean;
-  // Grow the shape, or shrink the text to these fractions.
-  readonly fit?: { readonly type: 'none' } | { readonly type: 'shape' } | { readonly type: 'text'; readonly scale?: number; readonly spacing?: number };
+  // Grow the shape, or shrink the text to these fractions. `isOpen`: how far is not said, and whoever paints it finds out.
+  readonly fit?: { readonly type: 'none' } | { readonly type: 'shape' } | { readonly type: 'text'; readonly scale?: number; readonly spacing?: number; readonly isOpen?: boolean };
   readonly spaceFirstLast?: boolean;       // space before the first and after the last paragraph counts
   readonly horizontalOverflow?: 'overflow' | 'clip';
   readonly verticalOverflow?: 'overflow' | 'clip' | 'ellipsis';

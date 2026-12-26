@@ -213,7 +213,7 @@ export class PageWalker {
     if (isWord && marginOf(own, 'top') === undefined) delete kept.spaceBefore;
     if (isWord && marginOf(own, 'bottom') === undefined) delete kept.spaceAfter;
     const next: State = {
-      ...state, styled, character, around: { ...state.around, props: kept, character, ...(isCode && { space: 'keep', splits: true }) }, isQuote: state.isQuote || name === 'blockquote',
+      ...state, styled, character, around: { ...state.around, props: kept, character: props.list && own['mso-list'] !== undefined ? this.#lookOfSign(styled, character) ?? character : character, ...(isCode && { space: 'keep', splits: true }) }, isQuote: state.isQuote || name === 'blockquote',
     };
     flow.around = next.around;
     this.#name(attributes.id, 'id');
@@ -290,6 +290,17 @@ export class PageWalker {
     if (/^none$/i.test(said)) return undefined;
     const { sign, font } = signOf(element);
     return this.lists.word(said, sign, font);
+  }
+
+  // In Word a number looks like the mark of its paragraph.
+  #lookOfSign(styled: Styled, character: CharacterProps): CharacterProps | undefined {
+    for (const inner of elements(styled.element)) {
+      const own = this.styles.of(inner, styled), look = this.#character(own, character);
+      if (/ignore/i.test(own.own['mso-list'] ?? '')) return { ...character, ...Object.fromEntries((['color', 'bold', 'italic'] as const).filter((key) => look[key] !== undefined).map((key) => [key, look[key]])) };
+      const found = this.#lookOfSign(own, look);
+      if (found) return found;
+    }
+    return undefined;
   }
 
   // A paragraph of PowerPoint, of which the first letters are its sign.

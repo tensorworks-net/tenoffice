@@ -5,6 +5,7 @@ import type { PathCommand, PathData, Rect } from '../../paint/scene.ts';
 import { emu } from '../../units.ts';
 import { arc } from './arc.ts';
 import { Guides } from './guides.ts';
+import { alternating } from './path.ts';
 import { toCustom, type Presets } from './presets.ts';
 
 const DEGREES = 60_000;
@@ -38,7 +39,7 @@ export function resolveGeometry(geometry: Geometry | undefined, width: number, h
   const guides = new Guides(custom, width, height);
   const result = {
     width, height,
-    paths: custom.paths.map((path) => ({ path: tracePath(path, guides, width, height), fill: path.fill ?? 'norm', stroke: path.stroke ?? true })),
+    paths: custom.paths.map((path) => ({ path: path.rule === 'evenodd' ? alternating(tracePath(path, guides, width, height)) : tracePath(path, guides, width, height), fill: path.fill ?? 'norm', stroke: path.stroke ?? true })),
     textRect: textRectOf(custom, guides, width, height),
     sites: (custom.sites ?? []).map((site) => ({ x: emu(guides.get(site.x)), y: emu(guides.get(site.y)), angle: guides.get(site.angle) / DEGREES })),
     handles: handlesOf(custom, guides),

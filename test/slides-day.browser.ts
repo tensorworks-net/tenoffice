@@ -69,7 +69,7 @@ class Hand {
     const top = await this.page.evaluate<number>(`document.querySelector('#list').scrollTop`);
     await this.page.mouse.click(80, 84 + index * 88 + 44 - top);
   }
-  async file(button: string, path: string): Promise<void> {
+  async file(button: string, path: string | { readonly name: string; readonly mimeType: string; readonly buffer: Buffer }): Promise<void> {
     const choosing = this.page.waitForEvent('filechooser');
     await this.button(button);
     await (await choosing).setFiles(path);

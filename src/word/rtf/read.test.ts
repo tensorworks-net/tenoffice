@@ -401,6 +401,12 @@ test('the place of a frame is the last that is said', () => {
   expect(['\\posxl\\posx70\\phmrg', '\\phmrg\\posx70\\posxc', '\\posx70'].map(x)).toEqual([{ relativeTo: 'margin', offset: 3.5 }, { relativeTo: 'margin', align: 'center' }, { relativeTo: 'column', offset: 3.5 }]);
 });
 
+test('a frame of which all is 0, left and in the line is none', () => {
+  const frame = (words: string): unknown => paragraphs(read(`\\pard${words} a\\par`).body)[0]!.props.frame;
+  for (const none of ['\\pvmrg\\posxl\\absw0\\absh0\\phcol \\posyil\\dxfrtext0', '\\posxl', '\\wrapdefault', '\\dxfrtext240']) expect(frame(none), none).toBeUndefined();
+  for (const some of ['\\phpg\\posxl', '\\posxr', '\\posyt', '\\absw200', '\\posxl\\nowrap', '\\pvpara\\posy0']) expect(frame(some), some).toBeDefined();
+});
+
 test('a paragraph that says nothing of a frame has none, though its style does', () => {
   const document = read('{\\stylesheet{\\s1\\pvpg\\phmrg\\posy878 banner;}}\\pard\\s1 a\\par\\pard\\s1\\pvpg\\phmrg\\posy878 b\\par'), [one, two] = document.body.blocks.filter(isParagraph);
   expect([one, two].map((block) => frameOf(resolveParagraph(document, block!.props).props)?.y)).toEqual([undefined, { relativeTo: 'page', offset: 43.9 }]);

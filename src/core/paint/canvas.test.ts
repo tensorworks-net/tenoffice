@@ -346,6 +346,21 @@ test('a thing that moves is painted once, and from then on drawn where it is', (
   expect(at(5, 5)[3]).toBe(0);
 });
 
+test('a group that will be there again is drawn once on a canvas of its own, and copied wherever it is moved', () => {
+  const tile: Item = { type: 'group', items: [box(0, 0, 10, 10), box(5, 0, 10, 10, solid(GREEN))], clip: rectPath({ x: 0, y: 0, width: 12, height: 8 }), isLasting: true };
+  const at = (x: number) => moved(tile, x), still = { moving: false };
+  expect(frames([at(0)], still).made).toBe(0); // one that passes by gets none
+  expect(frames([at(2)], still).made).toBe(1);
+  const { made, at: pixel } = frames([at(20.1)], still);
+  expect(made).toBe(0);
+  expect([pixel(21, 2), pixel(30, 2), pixel(33, 2)[3], pixel(21, 9)[3]]).toEqual([[255, 0, 0, 255], [0, 128, 0, 255], 0, 0]);
+});
+
+test('one with hardly anything on it, or larger than the canvas, is always drawn anew', () => {
+  const large: Item = { type: 'group', items: [box(0, 0, 100, 100), box(5, 0, 10, 10)], isLasting: true }, scenes = [0, 1, 2].map((x) => moved(large, x));
+  expect(frames(scenes, { moving: false }).made).toBe(0);
+});
+
 test('what a rectangle cuts out of a picture is drawn without a clip, and nothing else', () => {
   const thing: Item = { type: 'group', items: [box(0, 0, 20, 40), box(20, 0, 20, 40, solid(GREEN))] };
   const strip = (x: number, to: number, more: Scene = []): Item => ({ type: 'group', items: [thing, ...more], clip: rectPath({ x, y: 4, width: 10, height: 10 }), transform: translation(to - x, 0) });

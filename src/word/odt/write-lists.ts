@@ -7,8 +7,9 @@ import type { OdfOutput, StyleBook } from '../../core/odf/output.ts';
 import { decodeName, encodeName, isName } from '../../core/odf/values.ts';
 import { writeCharacter } from '../../core/odf/character.ts';
 import { NO_LIST, type CharacterProps } from '../../core/text/properties.ts';
+import type { Paragraph } from '../../core/text/text.ts';
 import type { ListDefinition, ListLevel, Style, WordDocument } from '../model.ts';
-import { definitionOf, styleSheet } from '../resolve/index.ts';
+import { definitionOf, LabelCounter, styleSheet, type Label } from '../resolve/index.ts';
 import { OUTLINE, writeListStyle } from './lists.ts';
 import type { StyleNames } from './write-context.ts';
 
@@ -16,10 +17,11 @@ type Attributes = Readonly<Record<string, string | undefined>>;
 interface ListRef { readonly id: string; readonly level: number }
 
 // A definition as one or more lists have it: a list may replace levels of it.
-interface Look { readonly name: string; readonly definition: ListDefinition; readonly outline: boolean }
+// All looks of one definition count together.
+interface Look { readonly name: string; readonly definition: ListDefinition; readonly outline: boolean; readonly counts: string }
 
 export class ListWriter {
-  readonly #document: WordDocument;
+  readonly document: WordDocument;
   readonly #fromOdf: boolean;
   readonly #looks = new Map<string, Look>();            // by definition, or by the list that changes it
   readonly #ids: ReadonlyMap<ListDefinition, string>;
@@ -30,21 +32,21 @@ export class ListWriter {
 
   constructor(document: WordDocument, fromOdf: boolean) {
     this.#fromOdf = fromOdf;
-    this.#document = document;
+    this.document = document;
     this.#ids = new Map(Object.entries(document.listDefinitions).map(([id, definition]) => [definition, id]));
     this.#outline = fromOdf ? (OUTLINE in document.listDefinitions ? OUTLINE : undefined) : this.#findOutline();
     for (const [id, definition] of Object.entries(document.listDefinitions)) {
       if (definition.numberingStyle && !definition.levels.length) continue;
       const outline = id === this.#outline;
-      this.#looks.set(id, { name: outline ? OUTLINE : this.#nameOf(definition.name ?? `WWNum${id}`, fromOdf ? id : undefined), definition, outline });
+      this.#looks.set(id, { name: outline ? OUTLINE : this.#nameOf(definition.name ?? `WWNum${id}`, fromOdf ? id : undefined), definition, outline, counts: id });
     }
   }
 
   #findOutline(): string | undefined {
-    const { styles } = this.#document, sheet = styleSheet(this.#document);
+    const { styles } = this.document, sheet = styleSheet(this.document);
     for (let level = 0; level < 9; level++) {
       const id = Object.keys(styles).find((one) => entryOf(styles, one)!.type === 'paragraph' && entryOf(styles, one)!.name.toLowerCase() === `heading ${level + 1}`), list = id === undefined ? undefined : sheet.chain(id).findLast(({ paragraph }) => paragraph?.list !== undefined)?.paragraph?.list;
-      const definition = list?.id ? definitionOf(this.#document, list.id) : undefined;
+      const definition = list?.id ? definitionOf(this.document, list.id) : undefined;
       if (definition && list!.level === level) return this.#ids.get(definition);
     }
     return undefined;
@@ -58,9 +60,9 @@ export class ListWriter {
   }
 
   look(list: string | undefined): Look | undefined {
-    if (!list || list === NO_LIST.id && !(list in this.#document.lists)) return undefined;
-    const definition = definitionOf(this.#document, list), id = definition && this.#ids.get(definition), look = id === undefined ? undefined : this.#looks.get(id);
-    const { overrides = {} } = entryOf(this.#document.lists, list) ?? {};
+    if (!list || list === NO_LIST.id && !(list in this.document.lists)) return undefined;
+    const definition = definitionOf(this.document, list), id = definition && this.#ids.get(definition), look = id === undefined ? undefined : this.#looks.get(id);
+    const { overrides = {} } = entryOf(this.document.lists, list) ?? {};
     if (!look || !Object.values(overrides).some(({ level }) => level)) return look;
     const key = `${id} ${list}`;
     let own = this.#looks.get(key);
@@ -69,14 +71,15 @@ export class ListWriter {
         const above = overrides[i]?.level;
         return above ? { ...above, ...(level.start !== undefined && { start: level.start }) } : level;
       });
-      this.#looks.set(key, (own = { name: this.#nameOf(`${look.name}_${list}`), definition: { ...look.definition, levels }, outline: false }));
+      this.#looks.set(key, (own = { name: this.#nameOf(`${look.name}_${list}`), definition: { ...look.definition, levels }, outline: false, counts: look.counts }));
     }
     return own;
   }
   use(look: Look, inText: boolean): void {
     (inText ? this.#inText : this.#common).add(look);
   }
-  startOf = (list: string, level: number): number | undefined => entryOf(this.#document.lists, list)?.overrides?.[level]?.start;
+
+  isOutline = (definition: string): boolean => definition === this.#outline;
 
   // Whether headings of this level have numbers by themselves.
   numbersHeadings = (level: number): boolean => Boolean(this.#outline !== undefined && this.#looks.get(this.#outline)?.definition.levels[level]?.text);
@@ -93,7 +96,7 @@ export class ListWriter {
   }
   // The list of the styles below it
   #inherits({ basedOn }: Style): string | undefined {
-    return styleSheet(this.#document).chain(basedOn).findLast(({ paragraph }) => paragraph?.list !== undefined)?.paragraph?.list?.id;
+    return styleSheet(this.document).chain(basedOn).findLast(({ paragraph }) => paragraph?.list !== undefined)?.paragraph?.list?.id;
   }
 
   // The list styles: those of the document, and what goes with its other automatic styles. What the numbers look like
@@ -123,34 +126,56 @@ export class ListWriter {
 
 export interface ListPlace { readonly look: Look; readonly level: number; readonly start?: number; readonly fresh: boolean }
 
-// Where the lists of one part of the file are with their counting.
+// The last list of those that count together: what its levels are at in a program that reads the file. Undefined: before their start.
+interface Run { id?: string; readonly list: string; readonly numbers: readonly (number | undefined)[] }
+
+// Where the lists of one text are with their counting. The numbers are to be those that they have here (`LabelCounter`): where
+// the format would come to others, as levels always begin anew there below another number, and lists that share a count
+// only do so if they say it, the place in the list says its number.
 export class Numbering {
   readonly #lists: ListWriter;
   readonly #inText: boolean;
-  readonly #used = new Set<string>();
-  readonly #open = new Map<Look, string>(); // the last list of each
+  readonly #counter: LabelCounter;
+  readonly #runs = new Map<string, Run>();
 
   constructor(lists: ListWriter, inText: boolean) {
     this.#lists = lists;
     this.#inText = inText;
+    this.#counter = new LabelCounter(lists.document);
   }
 
-  // Undefined if it is in no list that there is.
-  place(list: ListRef | null | undefined): ListPlace | undefined {
-    const look = this.#lists.look(list?.id);
-    if (!list || !look?.definition.levels[list.level]) return undefined;
+  // For another text: notes, headers and text boxes count by themselves.
+  another = (): Numbering => new Numbering(this.#lists, this.#inText);
+
+  // All paragraphs of the text go by here, one after the other.
+  labelOf = (block: Paragraph): Label | undefined => this.#counter.next(block).label;
+
+  // Undefined if it is in no list that there is, or has no say in it.
+  place(list: ListRef | null | undefined, label: Label | undefined): ListPlace | undefined {
+    const look = this.#lists.look(list?.id), levels = look?.definition.levels ?? [];
+    if (!list || !label || !look || !levels[list.level]) return undefined;
     this.#lists.use(look, this.#inText);
-    const { id, level } = list, start = this.#lists.startOf(id, level), isNew = !this.#open.has(look), key = (at: number): string => `${id} ${at}`, first = start !== undefined && !this.#used.has(key(level));
-    const whole = first && start === (look.definition.levels[level]?.start ?? 0) && Array.from({ length: level }, (_, i) => i).every((below) => this.#lists.startOf(id, below) !== undefined && !this.#used.has(key(below)));
-    this.#used.add(key(level));
-    const fresh = isNew || (whole && !look.outline);
-    if (isNew && look.outline) this.#open.set(look, OUTLINE);
-    return { look, level, fresh, ...(first && !(fresh && start === (look.definition.levels[level]?.start ?? 0)) && { start }) };
+    const { level } = list, { numbers } = label, known = this.#runs.get(look.counts), startOf = (at: number): number => levels[at]?.start ?? 0;
+    const counted = (at: number): boolean => !/^(bullet|none)$/.test(levels[at]?.format ?? 'none');
+    const after = (before: readonly (number | undefined)[]): readonly number[] => numbers.map((_, at) => { const own = before[at]; return own === undefined ? startOf(at) : at === level ? own + 1 : own; });
+    const isSame = (others: readonly number[], until: number): boolean => numbers.every((number, at) => at > until || number === others[at] || !counted(at));
+    const goesOn = after(known?.numbers ?? []), anew = after([]);
+    // Bullets need not go on: each list of them is one by itself.
+    const isOther = known !== undefined && known.list !== list.id && !counted(level) && isSame(anew, level - 1);
+    const fresh = !known || (!look.outline && (isOther || (!isSame(goesOn, level) && (isSame(anew, level) || (!isSame(goesOn, level - 1) && isSame(anew, level - 1))))));
+    const start = isSame(fresh ? anew : goesOn, level) ? undefined : numbers[level]!;
+    this.#runs.set(look.counts, { ...(known?.id !== undefined && { id: known.id }), list: list.id, numbers });
+    return { look, level, fresh, ...(start !== undefined && { start }) };
   }
 
-  last = (look: Look): string | undefined => this.#open.get(look);
-  opened(look: Look, id: string): void {
-    this.#open.set(look, id);
+  // Behind deleted paragraphs, which have a numbering for themselves. LibreOffice counts those of the outline among the others.
+  passOver(deleted: Numbering): void {
+    for (const [counts, { list }] of deleted.#runs) if (this.#lists.isOutline(counts)) this.#runs.set(counts, { ...this.#runs.get(counts), list, numbers: Array<number>(9).fill(Number.NaN) });
+  }
+
+  last = ({ counts }: Look): string | undefined => this.#runs.get(counts)?.id;
+  opened({ counts }: Look, id: string): void {
+    this.#runs.get(counts)!.id = id;
   }
 }
 
@@ -173,8 +198,9 @@ export class ListNest {
   add({ look, level, start, fresh }: ListPlace, element: XmlElement): XmlElement | undefined {
     const done = look !== this.#look || fresh ? this.end() : undefined;
     if (!this.#top) {
-      const id = this.#id(), last = this.#numbering.last(look);
-      this.#top = { attributes: { 'xml:id': id, 'text:style-name': look.name, 'text:continue-list': fresh || look.outline ? undefined : last }, items: [] };
+      // In LibreOffice the first list of the outline counts with the headings, and others only if they go on after it.
+      const id = this.#id();
+      this.#top = { attributes: { 'xml:id': id, 'text:style-name': look.name, 'text:continue-list': fresh ? undefined : this.#numbering.last(look) }, items: [] };
       this.#look = look;
       this.#numbering.opened(look, id);
     }

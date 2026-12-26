@@ -23,6 +23,7 @@ export interface Painter extends PaintOptions {
   readonly createCanvas: NewCanvas;
   readonly base: Matrix;                   // of the scene itself, whatever moves in it
   readonly isKept?: boolean;               // all that is drawn: then its parts need not be
+  readonly spent?: { time: number };       // milliseconds, on pictures that are kept for the next time
   readonly isUncut?: boolean;              // `visible` is where a clip ends that has not been set: whoever draws keeps to it
 }
 

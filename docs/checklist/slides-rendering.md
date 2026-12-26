@@ -29,7 +29,8 @@ of them (`read(data, { first: 1 })`) in 1.2 s. Nothing in them stands out; next 
 - [x] Slides, layouts, masters, notes pages, some shapes alone; hidden slides are left out of `pages`
 - [x] Pages for printing (`pages.ts`): slides with a frame or without, each with its notes, handouts of 1, 2, 3 with lines for notes, 4, 6 and 9, line by
   line or column by column, on their master and with their own page number; hidden slides if asked for. What the author chose is read and written (`p:prnPr`)
-- [-] An outline to print, and slides in gray: the former is a text, the latter is for whoever prints
+- [x] Slides in gray and in black and white (`colors`), as `p:prnPr clrMode` asks for it
+- [-] An outline to print: that is a text
 - [x] A shape is painted once and again only when it, or what it takes its looks from, has changed
 - [x] Fields: slide number, date and time in PowerPoint's thirteen ways. Without a `now` the text in the file shows
 - [x] Empty placeholders: their prompts only for those who edit (`prompts`), their fill and line for everyone

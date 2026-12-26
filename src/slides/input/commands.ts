@@ -1,6 +1,6 @@
 // What keys, typing, the pointer and the clipboard do to a presentation, as commands without a browser in them.
 import { chain, get, type Path, type TextPosition } from '../../core/document/op.ts';
-import { textBox } from '../../core/drawing/edit/insert.ts';
+import { equationBox } from '../../core/drawing/edit/insert.ts';
 import { drawingsIn, nextDrawing } from '../../core/drawing/edit/keys.ts';
 import { group, ungroup } from '../../core/drawing/edit/lists.ts';
 import { drawingAt, type DrawingSelection } from '../../core/drawing/edit/places.ts';
@@ -115,6 +115,11 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
       const isShownAsIs = view && laid(view, selection.focus).path === selection.focus.path; // but in a diagram
       return fieldOf(document, selection, undefined, isShownAsIs ? linesOf : undefined);
     },
+    ready(document, selection) {
+      if (!isText(selection)) return undefined;
+      const isInDiagram = !desk.diagrams && drawingAt(document, drawnIn(document, selection).drawings[0]?.path ?? [])?.type === 'diagram';
+      return isInDiagram ? desk.loadDiagrams() : desk.equations.ready(selection);
+    },
     type(document, selection, typing) {
       const inEquation = isText(selection) ? desk.equations.type(document, selection, typing) : undefined;
       if (inEquation) return inEquation;
@@ -167,9 +172,9 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
     if (!view || !list) return undefined;
     const { type } = drawingAt(document, drawnIn(document, selection).drawings[0]?.path ?? []) ?? {};
     if (isText(selection)) return areCells(selection) || type === 'chart' || type === 'diagram' ? undefined : insert(document, selection);
-    const into = type === 'shape' && isDrawn(selection) ? open(document, selection) : undefined, { width, height } = sizeOfSheet(view.sheet), size = { width: 240, height: 40 };
+    const into = type === 'shape' && isDrawn(selection) ? open(document, selection) : undefined, { width, height } = sizeOfSheet(view.sheet);
     if (into) return chain<Presentation, PresentationSelection>(document, into.selection, () => into, insert);
-    return chain<Presentation, PresentationSelection>(document, selection, (document) => insertDrawing(document, list, textBox({ x: (width - size.width) / 2, y: (height - size.height) / 2, ...size })),
+    return chain<Presentation, PresentationSelection>(document, selection, (document) => insertDrawing(document, list, equationBox(width * 0.45, height * 0.45)),
       (document, selection) => (isDrawn(selection) ? open(document, selection) : undefined) ?? { ops: [], selection }, insert);
   }
 

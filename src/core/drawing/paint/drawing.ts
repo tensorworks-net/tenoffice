@@ -1,5 +1,5 @@
 // Drawings as items to paint. `paintDrawing` gives a drawing where its frame says, in the coordinates of what it is in.
-import type { DiagramFrame, Effects, Fill, Frame, Drawing, GradientFill, Group, ImageFill, Line, Shape, ShapeLook } from '../model.ts';
+import type { DiagramFrame, Effects, Fill, Frame, Drawing, GradientFill, Group, ImageFill, Line, Picture, Shape, ShapeLook } from '../model.ts';
 import { withEditedCharts } from '../object-charts.ts';
 import { resolveColor, type Rgba } from '../../color.ts';
 import { equal } from '../../equal.ts';
@@ -62,7 +62,7 @@ function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Fra
   const pictured = (image: ImageFill | undefined, look: ShapeLook = {}): Scene => (image ? paintLook(look, frame, environment, image) : []);
   switch (drawing.type) {
     case 'shape': return paintShape(drawing, frame, environment);
-    case 'picture': return pictured(drawing.image, drawing);
+    case 'picture': return [...(isDark(drawing) ? at([{ type: 'path', path: rectPath({ x: 0, y: 0, width, height }), fill: solid([67, 67, 67, 1]) }]) : []), ...pictured(drawing.image, drawing)];
     case 'group': return paintGroup(drawing, frame, environment);
     case 'chart': return at(environment.chart?.(drawing.chart, width, height, environment) ?? []);
     case 'table': return environment.tables?.paintTable(drawing, environment, frame) ?? [];
@@ -78,6 +78,9 @@ function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Fra
     }
   }
 }
+
+// A film of which there is no picture
+const isDark = ({ media, image }: Picture): boolean => media?.kind === 'video' && !image.media && !image.svg && !image.url;
 
 // The text in a diagram or on a chart is DrawingML's in a Word document too, where that of other shapes is Word's.
 export function withOwnText(environment: DrawingEnvironment): DrawingEnvironment {

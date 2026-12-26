@@ -102,16 +102,16 @@ export function readBody({ attributes }: Graphic, paragraph: Attributes = {}, co
   const grows = attributes['draw:auto-grow-height'], fits = attributes['draw:fit-to-size'], shrinks = fits === 'shrink-to-fit' || (attributes['style:shrink-to-fit'] === 'true' && fits !== 'true');
   const writing = paragraph['loext:writing-mode'] ?? attributes['loext:writing-mode'] ?? paragraph['style:writing-mode'] ?? attributes['style:writing-mode'], count = integer(columns?.attributes['fo:column-count']);
   const scale = percent(attributes['draw:fit-to-size-font-scale'] ?? attributes['loext:fit-to-size-font-scale']), spacing = percent(attributes['draw:fit-to-size-spacing'] ?? attributes['loext:fit-to-size-spacing']);
-  const direction = DIRECTIONS.read(writing);
+  const direction = DIRECTIONS.read(writing), side = attributes['draw:textarea-horizontal-align'];
   return defined<TextBody>({
     ...Object.fromEntries(SIDES.map(([key, side]) => [key, padding(side)])),
     anchor: VERTICAL.read(attributes['draw:textarea-vertical-align']),
-    anchorCenter: attributes['draw:textarea-horizontal-align'] === 'center' ? true : undefined,
+    anchorCenter: side === 'center' ? true : undefined, anchorSide: side === 'left' || side === 'right' ? side : undefined,
     wrap: attributes['fo:wrap-option'] === 'no-wrap' ? false : attributes['fo:wrap-option'] === 'wrap' ? true : undefined,
     direction: direction === 'horizontal' ? undefined : direction,
     columns: count && count > 1 ? count : undefined,
     columnGap: count && count > 1 ? length(columns?.attributes['fo:column-gap']) : undefined,
-    fit: shrinks ? { type: 'text', ...(scale !== undefined && scale < 1 && { scale }), ...(spacing !== undefined && spacing < 1 && { spacing: round(1 - spacing, 4) }) }
+    fit: shrinks ? { type: 'text', ...(scale === undefined && { isOpen: true }), ...(scale !== undefined && scale < 1 && { scale }), ...(spacing !== undefined && spacing < 1 && { spacing: round(1 - spacing, 4) }) }
       : grows === 'true' ? { type: 'shape' } : grows === 'false' ? { type: 'none' } : undefined,
   });
 }
@@ -135,7 +135,7 @@ export function writeBody(body: TextBody | undefined, out: Record<string, string
   if (!body) return {};
   for (const [key, side] of SIDES) if (body[key] !== undefined) out[`fo:padding-${side}`] = toLength(Math.max(0, body[key]));
   if (body.anchor) out['draw:textarea-vertical-align'] = VERTICAL.write(body.anchor === 'distribute' ? 'justify' : body.anchor);
-  if (body.anchorCenter) out['draw:textarea-horizontal-align'] = 'center';
+  if (body.anchorCenter || body.anchorSide) out['draw:textarea-horizontal-align'] = body.anchorSide ?? 'center';
   if (body.wrap !== undefined) out['fo:wrap-option'] = body.wrap ? 'wrap' : 'no-wrap';
   if (body.fit) {
     out['draw:auto-grow-height'] = body.fit.type === 'shape' ? 'true' : 'false';

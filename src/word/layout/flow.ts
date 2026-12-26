@@ -233,6 +233,19 @@ class Flow {
     return 1;
   }
 
+  // What is next to a block, but for hidden paragraphs and marks, as where a content control or a bookmark begins: those come
+  // between nobody (BusinessLetter_TP10067038.dotx).
+  #shownBefore(index: number): BlockFragment | undefined {
+    let at = index - 1;
+    while (at >= this.#from.block && this.#story.format(at).kind === 'empty') at--;
+    return at < this.#from.block ? undefined : this.#blocks[at - this.#from.block];
+  }
+  #shownAfter(index: number): number {
+    let at = index + 1;
+    while (at < this.#to && this.#story.format(at).kind === 'empty') at++;
+    return at;
+  }
+
   get #occupied(): boolean {
     return this.#started || this.#room.occupied === true || this.#room.tables !== undefined;
   }
@@ -289,10 +302,8 @@ class Flow {
 
   #done(next?: Cursor, stop: Stop = 'full'): Flowed {
     const { x, y, width } = this.#room;
-    const last = this.#blocks.at(-1);
-    if (next && !this.#room.enough && last?.type === 'paragraph' && last.joinsBelow) {
-      this.#blocks[this.#blocks.length - 1] = { ...last, joinsBelow: false };
-    }
+    const at = this.#blocks.findLastIndex(({ type }) => type !== 'empty'), last = this.#blocks[at];
+    if (next && !this.#room.enough && last?.type === 'paragraph' && last.joinsBelow) this.#blocks[at] = { ...last, joinsBelow: false };
     const { after, lines = 0, paragraph } = this.#above;
     const height = this.#y + (next || paragraph?.automaticAfter ? 0 : this.#room.isCell ? this.#cellEnd(after, lines) : after), lowest = this.#lowest();
     const fragment: StoryFragment = {
@@ -328,10 +339,10 @@ class Flow {
     let until = breaks && format.floats.length ? context.lines(text, width, 0).lines.find((line) => line.end > offset
       && breaksHere(line))?.end ?? Infinity : Infinity;
     if (this.#occupied && !offset && this.#room.obstacles.unwanted(format.floats.filter((float) => float.offset < until))) return 'over';
-    const isBelow = this.#blocks.length ? this.#blocks.at(-1)!.type === 'paragraph' : this.#room.enough !== undefined;
-    const joinsAbove = !offset && isBelow && joined(this.#above.paragraph, format);
-    const following = index + 1 < this.#to ? this.#story.format(index + 1) : undefined;
-    const joinsBelow = following?.kind === 'paragraph' && joined(format, following) && !this.#isSectionMark(index + 1, following);
+    const upper = this.#shownBefore(index), lower = this.#shownAfter(index);
+    const joinsAbove = !offset && (upper ? upper.type === 'paragraph' : this.#room.enough !== undefined) && joined(this.#above.paragraph, format);
+    const following = lower < this.#to ? this.#story.format(lower) : undefined;
+    const joinsBelow = following?.kind === 'paragraph' && joined(format, following) && !this.#isSectionMark(lower, following);
     const gap = offset ? 0 : this.#gap(format, () => context.lines(text, width, 0).lines[0]!), top = this.#y + gap;
     const shade = shadowOf(format.props), above = offset ? 0 : joinsAbove ? roomBetween(this.#above.paragraph?.borders?.between, borders?.between) : roomOfBorder(borders?.top) + shade.top;
     const below = joinsBelow ? 0 : roomOfBorder(borders?.bottom) + shade.bottom;

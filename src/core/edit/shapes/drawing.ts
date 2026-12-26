@@ -56,7 +56,7 @@ const COMMAND: Shape<GeometryCommand> = either(
 const GEOMETRY = oneOf<Geometry>({
   preset: WORD,
   custom: objectOf<CustomGeometry>({
-    paths: listOf(objectOf<GeometryPath>({ commands: listOf(COMMAND) }, { width: NUMBER, height: NUMBER, fill: WORD })),
+    paths: listOf(objectOf<GeometryPath>({ commands: listOf(COMMAND) }, { width: NUMBER, height: NUMBER, fill: WORD, rule: WORD })),
   }, {
     adjust: ADJUST, guides: listOf(tupleOf(TEXT, TEXT)),
     handles: listOf(byType<AdjustHandle>({
@@ -89,7 +89,7 @@ export const COLOR_MAP = recordOf(WORD);
 
 export const BODY = objectOf<TextBody>({}, {
   insetLeft: NUMBER, insetTop: NUMBER, insetRight: NUMBER, insetBottom: NUMBER, anchor: WORD, direction: WORD, rotation: NUMBER, columns: COUNT, columnGap: NUMBER, horizontalOverflow: WORD, verticalOverflow: WORD,
-  fit: byType<Exclude<TextBody['fit'], undefined>>({ none: NOTHING, shape: NOTHING, text: objectOf<{ scale?: number; spacing?: number }>({}, { scale: NUMBER, spacing: NUMBER }) }),
+  anchorSide: WORD, fit: byType<Exclude<TextBody['fit'], undefined>>({ none: NOTHING, shape: NOTHING, text: objectOf<{ scale?: number; spacing?: number }>({}, { scale: NUMBER, spacing: NUMBER }) }),
   warp: objectOf<Exclude<TextBody['warp'], undefined>>({ preset: WORD }, { adjust: ADJUST }), scene3d: XML, extra: XML,
 });
 

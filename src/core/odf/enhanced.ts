@@ -9,6 +9,7 @@ import { PRESET_SHAPES } from '../drawing/geometry/preset-shapes.ts';
 import { resolveGeometry } from '../drawing/geometry/shape.ts';
 import { entryOf } from '../entries.ts';
 import { elements, xml, type XmlElement } from '../package/xml.ts';
+import { alternately } from './paths.ts';
 import { number, round } from './values.ts';
 
 // ---- the names of LibreOffice's own shapes ----
@@ -262,10 +263,11 @@ function translate(element: XmlElement, size: { readonly width: number; readonly
     box, adjust, formulas: formulas.list, path, handles, sites, ...(rect && { textRect: rect }), size,
     ...((limo[0] !== undefined || limo[1] !== undefined) && { limo: [limo[0] ?? Infinity, limo[1] ?? Infinity] }),
   });
-  if (inner.length <= 2) return geometry;
+  const paths = geometry.paths.map(alternately);
+  if (inner.length <= 2) return { ...geometry, paths };
   // Each path with a box of its own
   const zoom = (geometry.paths[0]?.width ?? box.width) / box.width;
-  return { ...geometry, paths: geometry.paths.map((one, i): GeometryPath => (inner[i * 2] && inner[i * 2 + 1] ? { ...one, width: Math.round(inner[i * 2]! * zoom), height: Math.round(inner[i * 2 + 1]! * zoom) } : one)) };
+  return { ...geometry, paths: paths.map((one, i): GeometryPath => (inner[i * 2] && inner[i * 2 + 1] ? { ...one, width: Math.round(inner[i * 2]! * zoom), height: Math.round(inner[i * 2 + 1]! * zoom) } : one)) };
 }
 
 // ---- writing ----

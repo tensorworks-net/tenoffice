@@ -87,7 +87,10 @@ function* writing(pages: Iterable<Page>, options: PdfOptions): Decoding<Uint8Arr
     content.page(page);
     const add = (write: (own: Ref, number: number | undefined) => Ref, element = structure.root): Ref => { const own = file.reserve(); return write(own, structure.addAnnotation({ page: ref, annotation: own }, element)); };
     const annotations = [
-      ...content.links.map((link) => (link.element ? add((own, number) => file.add(linkAnnotation(link, number), own), link.element) : file.add(linkAnnotation(link)))),
+      ...content.links.map((link) => {
+        const element = link.element ?? (accessible ? structure.part('Link') : undefined); // also those in a header, which is not read otherwise
+        return element ? add((own, number) => file.add(linkAnnotation(link, number), own), element) : file.add(linkAnnotation(link));
+      }),
       ...content.fields.map((field) => add((own, number) => forms.add(field, own, ref, number), field.element)),
       ...notes.map((note) => add((own, number) => {
         const look = lookOfNote(note);

@@ -3,7 +3,10 @@ import { createHash } from 'node:crypto';
 import { chooseAlternates, Package } from '../src/core/package/opc.ts';
 import { elements, parseXml, type XmlElement } from '../src/core/package/xml.ts';
 import { readZip } from '../src/core/package/zip.ts';
+import { isParagraph, type RichText } from '../src/core/text/text.ts';
 import { Grid } from '../src/sheets/grid.ts';
+import type { Table, WordDocument } from '../src/word/model.ts';
+import { labelsOf, type TextLabels } from '../src/word/resolve/index.ts';
 
 export type Counts = Map<string, number>;
 export const add = (counts: Counts, key: string, times = 1): void => void counts.set(key, (counts.get(key) ?? 0) + times);
@@ -186,4 +189,17 @@ export function featuresOf(document: object): Features {
   };
   visit(document, 'document');
   return { said, words, within };
+}
+
+// The paragraphs of a text document that have a number, each with it, in the order of the text: '1.2) What they say'.
+export function numbersOf(document: WordDocument): string[] {
+  const numbers: string[] = [], visit = ({ blocks }: RichText, { paragraphs, tables }: TextLabels): void => blocks.forEach((block, i) => {
+    if (block.type === 'table') (block as Table).rows.forEach(({ cells }, r) => cells.forEach(({ content }, c) => { const labels = tables.get(i)?.[r]?.[c]; if (labels) visit(content, labels); }));
+    else if (isParagraph(block)) {
+      const label = paragraphs.get(i), said = block.content.map(({ text = '' }) => text).join('').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 24);
+      if (label?.text && label.level.format !== 'bullet') numbers.push(`${label.text.trim()} ${said}`);
+    }
+  });
+  visit(document.body, labelsOf(document, document.body));
+  return numbers;
 }

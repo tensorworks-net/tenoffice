@@ -4,9 +4,10 @@
 //   ./dev node test/scroll.browser.ts                            sheets made here: plain ones and a million rows
 //   ./dev node test/scroll.browser.ts <files, or paths in the corpus> [--zoom 0.5,1,2] [--frozen] [--phone] [--runs 3] [--picture directory]
 //                                                              [--profile down]    which functions take the time of scrolling so, or of the first screen (open)
+//                                                              [--each]            every frame, all of it and its script
 //
 // Frames come as fast as they are painted (Chromium does not wait for the screen), so what is measured is what each of them
-// costs: script, drawing and putting it on the screen. There is no graphics processor on the server; with one it is quicker.
+// costs: script, drawing and putting it on the screen; `processor` is what all processes have worked for it. There is no graphics processor on the server; with one it is quicker.
 import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
@@ -20,7 +21,7 @@ import { LAB } from '../tools/corpus/source.ts';
 import type * as app from './app/scroll.ts';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-  zoom: { type: 'string', default: '1' }, frozen: { type: 'boolean' }, phone: { type: 'boolean' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' }, picture: { type: 'string' }, profile: { type: 'string' }, rows: { type: 'string', default: '1048576' },
+  zoom: { type: 'string', default: '1' }, frozen: { type: 'boolean' }, phone: { type: 'boolean' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' }, picture: { type: 'string' }, profile: { type: 'string' }, each: { type: 'boolean' }, rows: { type: 'string', default: '1048576' },
 } });
 const { outputFiles } = await build({
   entryPoints: { app: join(import.meta.dirname, 'app/scroll.ts') }, bundle: true, splitting: true, minify: !values.profile, write: false, format: 'esm', platform: 'browser', target: 'es2023', outdir: '/', conditions: ['source'], logLevel: 'error',
@@ -39,9 +40,12 @@ const options = launchOptions('chromium'), browser = await chromium.launch({ ...
 const screen = values.phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 } : { viewport: { width: 1440, height: 810 }, deviceScaleFactor: 1 };
 const frozen = values.frozen ? { view: { frozenRows: 2, frozenColumns: 1 } } : {};
 
+// Milliseconds that all processes of the browser have worked: what there would be to wait for at most if nothing else ran here.
+const system = await browser.newBrowserCDPSession(), worked = async (): Promise<number> => (await system.send('SystemInfo.getProcessInfo')).processInfo.reduce((sum, { cpuTime }) => sum + cpuTime * 1000, 0);
+
 // The ways of scrolling, in pixels a frame: as a wheel does, as fast as a finger throws it, and sideways.
 const WAYS = { down: [0, 60], fast: [0, 900], across: [40, 0] } as const;
-interface Run { readonly opened: app.Opened; readonly ways: Readonly<Record<keyof typeof WAYS, readonly app.Frame[]>>; readonly end: number }
+interface Run { readonly processor: Readonly<Record<string, number>>; readonly opened: app.Opened; readonly ways: Readonly<Record<keyof typeof WAYS, readonly app.Frame[]>>; readonly end: number }
 
 async function run(name: string, zoom: number, isLast: boolean): Promise<Run> {
   const page = await browser.newPage(screen);
@@ -54,14 +58,16 @@ async function run(name: string, zoom: number, isLast: boolean): Promise<Run> {
       globalThis.sheet = new Scrolled();
       return sheet.open(new Uint8Array(await (await fetch('/book')).arrayBuffer()), given);
     }, { zoom, ...frozen }));
-    const ways = {} as Record<keyof typeof WAYS, readonly app.Frame[]>;
+    const ways = {} as Record<keyof typeof WAYS, readonly app.Frame[]>, processor: Record<string, number> = {};
     for (const [way, [x, y]] of Object.entries(WAYS)) {
+      const before = await worked();
       ways[way as keyof typeof WAYS] = await watched(way, () => page.evaluate(([frames, x, y]) => sheet.scroll(frames, x, y), [Number(values.frames), x, y] as const));
+      processor[way] = (await worked() - before) / Number(values.frames);
       if (isLast) await picture(page, `${name}-${zoom}-${way}`);
     }
     const end = await page.evaluate(() => sheet.jump('end'));
     if (isLast) await picture(page, `${name}-${zoom}-end`);
-    return { opened, ways, end };
+    return { opened, ways, processor, end };
   } finally {
     await page.close();
   }
@@ -100,7 +106,8 @@ async function measure(name: string, file: Uint8Array): Promise<void> {
     const least = (of: (run: Run) => number): string => Math.min(...runs.map(of)).toFixed(0), { opened: { rows, columns } } = runs[0]!;
     const ways = Object.keys(WAYS).map((way) => {
       const each = runs.map(({ ways }) => ways[way as keyof typeof WAYS]), best = each[0]!.map((_, i) => Math.min(...each.map((frames) => frames[i]!.whole))), script = each[0]!.map((_, i) => Math.min(...each.map((frames) => frames[i]!.script)));
-      return `${way} ${median(best).toFixed(1)} (script ${median(script).toFixed(1)}), at most ${Math.max(...best).toFixed(0)}, ${best.filter((time) => time > FRAME).length} over`;
+      if (values.each) console.log(`${way}: ${best.map((time, i) => `${time.toFixed(0)}/${script[i]!.toFixed(0)}`).join(' ')}`);
+      return `${way} ${median(best).toFixed(1)} (script ${median(script).toFixed(1)}, processor ${least(({ processor }) => processor[way]!)}), at most ${Math.max(...best).toFixed(0)}, ${best.filter((time) => time > FRAME).length} over`;
     });
     console.log(`${name.slice(0, 40).padEnd(40)} ${`${rows} × ${columns}`.padEnd(13)} ${`${zoom * 100} %`.padEnd(6)} read ${least(({ opened }) => opened.read)}, prepared ${least(({ opened }) => opened.prepare)}, first screen ${least(({ opened }) => opened.first)}; ${ways.join('; ')}; end ${least(({ end }) => end)}`);
   }

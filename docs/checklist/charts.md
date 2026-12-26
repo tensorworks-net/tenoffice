@@ -67,11 +67,11 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 
 ## Drawing: plots
 
-- [x] Columns and bars: clustered, stacked, 100%; gap, overlap, inverted colors, lines between stacks, pictures (stretched, stacked, scaled)
+- [x] Columns and bars: clustered, stacked, 100%; gap, overlap, inverted colors (white with a black outline if the file has none, as Word prints them), lines between stacks, pictures (stretched, stacked, scaled)
 - [x] Lines and areas: plain, stacked, 100%; markers of all kinds, smooth lines, drop and high-low lines, up and down bars; automatic markers grow with the width of
   the line (7 points at three pixels, 11 at five, 17 at eight, measured in PowerPoint's pictures; not known for thinner lines)
 - [x] Missing values as gaps, zeros, or passed over
-- [x] Pies, exploded or not; doughnuts with several rings; pie of pie and bar of pie, split in all five ways
+- [x] Pies, exploded or not; doughnuts with several rings; pie of pie and bar of pie, split in all five ways; each slice has the whole of its gradient
 - [x] Scatter in its five kinds, bubbles by area or width, negative ones, `[~]` 3-D bubbles are shaded, not lit
 - [x] Radar: lines, markers, filled; as many units on the axis as fit its diameter (known from only two charts of PowerPoint)
 - [x] Stock charts, also with volume
@@ -110,7 +110,7 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 - [x] Trendlines: linear, exponential, logarithmic, polynomial, power, moving average; carried on, through a point, with equation and R²
 - [x] Error bars: fixed, percentage, standard deviation, standard error, custom; x and y; with or without caps
 - [x] Legend at all sides, moved and sized; columns as many as fit; hidden entries; trendlines; the points of varied plots; the lines in
-  it are longer the thicker they are
+  it are longer the thicker they are, as measured at 2.25 and 3.5 points
 - [x] A legend at the top right begins below the title and takes the room beside the plot and above it. LibreOffice puts it beside the title
 - [x] Data table, with keys and borders, also below 3-D charts
 - [x] Fills, lines, shadows and glows, rounded corners, text with several formats: by the shared drawing and text layers

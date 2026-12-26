@@ -64,12 +64,13 @@ function readLevel(element: XmlElement, source: ListSource): LevelPlace {
 
 // A list of the file, which may go on in several elements. It becomes a list of the document with its first number, and
 // another one where a number is set by hand.
-export interface ListRun { readonly definition: string; list?: string }
+// `base`: the definition that it counts with, if it goes on after a list of another style
+export interface ListRun { readonly definition: string; readonly base?: string; list?: string }
 
 // Lists as they are met in the text.
 export class ListBook {
   readonly definitions: Record<string, ListDefinition> = {};
-  readonly lists: Record<string, { definition: string; overrides?: Record<number, { start: number }> }> = {};
+  readonly lists: Record<string, { definition: string; overrides?: Record<number, { start?: number; level?: ListLevel }> }> = {};
   readonly #source: ListSource;
   readonly #ids = new Map<XmlElement, string>();        // definitions by their list style
   readonly #needed = new Set<string>();                 // definitions with a paragraph in them, and those of the styles
@@ -77,6 +78,8 @@ export class ListBook {
   readonly #used = new Set<string>();                   // definitions that some list has been made of already
   readonly #byId = new Map<string, ListRun>();          // by xml:id
   readonly #counts = new Map<string, number>();
+  readonly #looks = new Map<string, string>();          // definitions that lists look like, if it is not the one they count with
+  readonly #goingOn = new Set<string>();                // lists whose other levels go on where they were
   readonly #last = new Map<string, ListRun>();          // the last one of a definition
 
   constructor(source: ListSource) {
@@ -108,17 +111,28 @@ export class ListBook {
     return id;
   }
 
-  isAdded = (list: string): boolean => this.#added.has(entryOf(this.lists, list)?.definition ?? '');
-  level = (list: string, level: number): ListLevel | undefined => entryOf(this.definitions, entryOf(this.lists, list)?.definition ?? '')?.levels[level];
+  #lookOf = (list: string): string => this.#looks.get(list) ?? entryOf(this.lists, list)?.definition ?? '';
+  isAdded = (list: string): boolean => this.#added.has(this.#lookOf(list));
+  level = (list: string, level: number): ListLevel | undefined => entryOf(this.definitions, this.#lookOf(list))?.levels[level];
 
   // The list that an element begins or goes on with.
   open(definition: string, { attributes }: XmlElement): ListRun {
     const goesOn = attributes['text:continue-list'], id = attributes['xml:id'] ?? attributes['text:id'];
     const known = goesOn === undefined ? attributes['text:continue-numbering'] === 'true' ? this.#last.get(definition) : undefined : this.#byId.get(goesOn);
-    const run = known?.definition === definition ? known : { definition };
+    const run = !known ? { definition } : known.definition === definition ? known : this.#goOnAs(known.base ?? known.definition, definition);
     if (id) this.#byId.set(id, run);
     this.#last.set(definition, run);
     return run;
+  }
+
+  // LibreOffice goes on counting in a list with another style. Here it is a list of the first one's definition, with levels of its own.
+  #goOnAs(base: string, definition: string): ListRun {
+    if (base === definition) return { definition, list: base };
+    const list = `${base} as ${definition}`;
+    if (!Object.hasOwn(this.lists, list)) setEntry(this.lists, list, { definition: base, overrides: { ...entryOf(this.definitions, definition)!.levels.map((level) => ({ level })) } });
+    this.#looks.set(list, definition);
+    this.#goingOn.add(list);
+    return { definition, base, list };
   }
 
   // The last list of this definition, or a first one.
@@ -146,7 +160,7 @@ export class ListBook {
   use(run: ListRun, level: number): string {
     const list = (run.list ??= this.fresh(run.definition)), { overrides, definition } = entryOf(this.lists, list)!;
     this.#needed.add(definition);
-    if (!overrides || level in overrides || Object.keys(overrides).some((one) => Number(one) < level)) return list;
+    if (!overrides || this.#goingOn.has(list) || level in overrides || Object.keys(overrides).some((one) => Number(one) < level)) return list;
     const { format, start } = entryOf(this.definitions, definition)?.levels[level] ?? {};
     if (format && format !== 'bullet') overrides[level] = { start: start ?? 1 };
     return list;
@@ -154,9 +168,12 @@ export class ListBook {
 
   // From here on the level counts from another number.
   startAt(run: ListRun, level: number, start: number): string {
-    this.#used.add(run.definition);
-    run.list = this.fresh(run.definition);
-    entryOf(this.lists, run.list)!.overrides = { [level]: { start } };
+    const counts = run.base ?? run.definition, { overrides = {} } = (run.base !== undefined && entryOf(this.lists, `${run.base} as ${run.definition}`)) || {};
+    this.#used.add(counts);
+    run.list = this.fresh(counts);
+    entryOf(this.lists, run.list)!.overrides = { ...overrides, [level]: { ...overrides[level], start } };
+    if (run.base !== undefined) this.#looks.set(run.list, run.definition);
+    this.#goingOn.add(run.list);
     return run.list;
   }
 

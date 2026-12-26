@@ -181,7 +181,7 @@ export class InlineWriter {
 
   #note(note: Note, props: CharacterProps): XmlNode[] {
     const { shared, changes } = this.#target, { type, content, mark } = note, count = shared.count(type), settings = shared.document.settings[type === 'footnote' ? 'footnotes' : 'endnotes'], start = (settings?.start ?? 1) - 1;
-    const label = mark === undefined ? formatNumber(start + count, settings?.format ?? (type === 'footnote' ? 'decimal' : 'lowerRoman')) : mark, body = changes.aside(() => this.#story(withoutMark(content, mark, shared.document), { ...this.#target, marks: { open: 0 } }));
+    const label = mark === undefined ? formatNumber(start + count, settings?.format ?? (type === 'footnote' ? 'decimal' : 'lowerRoman')) : mark, body = changes.aside(() => this.#story(withoutMark(content, mark, shared.document), { ...this.#target, marks: { open: 0 }, numbering: this.#target.numbering.another() }));
     const element = xml('text:note', { 'text:id': shared.noteIds.get(note), 'text:note-class': type }, xml('text:note-citation', { 'text:label': mark || undefined }, label), xml('text:note-body', null, body));
     // The style of its number is said once for all of them.
     return props.style !== undefined && props.style === shared.noteStyles[type].anchor ? this.#styled([element], without(props, 'style')) : this.#styled([element], props);
@@ -189,7 +189,7 @@ export class InlineWriter {
 
   #comment(id: string, { author, initials, date, content, parent, resolved }: Comment, isRange: boolean): XmlElement {
     const { shared, changes } = this.#target, named = isRange || shared.answered.has(id);
-    const body = changes.aside(() => this.#story(content, { ...this.#target, marks: { open: 0 } })).filter(({ name }) => /^text:(p|h|list)$/.test(name)).map((element) => (element.name === 'text:h' ? { ...element, name: 'text:p', attributes: defined({ 'text:style-name': element.attributes['text:style-name'] }) } : element));
+    const body = changes.aside(() => this.#story(content, { ...this.#target, marks: { open: 0 }, numbering: this.#target.numbering.another() })).filter(({ name }) => /^text:(p|h|list)$/.test(name)).map((element) => (element.name === 'text:h' ? { ...element, name: 'text:p', attributes: defined({ 'text:style-name': element.attributes['text:style-name'] }) } : element));
     return xml('office:annotation', { 'office:name': named ? id : undefined, 'loext:resolved': resolved ? 'true' : undefined, 'loext:parent-name': parent },
       xml('dc:creator', null, author), date && xml('dc:date', null, toOdfDate(date)), initials && xml('meta:creator-initials', null, initials), body);
   }

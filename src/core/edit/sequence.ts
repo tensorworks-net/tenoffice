@@ -10,6 +10,10 @@
 // one after it if that was itself put right after the one before it, else on the one before it. That makes a tree, in which
 // only those that hang on the same side of the same element have to be compared, however much is around them.
 
+// Stretches of a text can be shown elsewhere than where they are (arrangement.ts). An index always counts elements as they are
+// shown; the order of runs is that of the sequence.
+
+import { arranged, rearranging, type Arrangement, type Move, type Shift, type Stretch } from './arrangement.ts';
 import { ByCounter } from './by-counter.ts';
 
 export type Id = readonly [client: number, counter: number];
@@ -45,6 +49,28 @@ export interface Place<S> {
   readonly offset: number;
 }
 
+// A stretch that is shown right behind a place: all that comes after one element (null: from the beginning), up to another.
+export interface Moved {
+  readonly place: Id;
+  readonly after: Id | null;
+  readonly last: Id;
+}
+// Where the segments of an arrangement are now, by how many elements come before each: of all, of the visible ones, and as they are
+// shown.
+interface Measured {
+  readonly revision: number;
+  readonly all: readonly number[];
+  readonly visible: readonly number[];
+  readonly shown: readonly number[];
+  readonly counts: readonly number[];      // of visible elements
+  readonly ranks: readonly number[];       // which of the segments it is, as they are shown
+}
+interface Arranged extends Arrangement {
+  readonly ids: readonly (Id | null)[];    // what is right before each cut
+  readonly names: ReadonlySet<string>;
+  now?: Measured;
+}
+
 const CHUNK = 64;              // runs in one at least before it is divided
 
 export class Sequence<S> {
@@ -53,6 +79,7 @@ export class Sequence<S> {
   readonly #clients = new Map<number, ByCounter<Run<S>>>();
   #near: { readonly run: Run<S>; readonly index: number } | undefined; // the last run that was looked for, as long as its index is right
   readonly #roots: Run<S>[] = []; // what was put at the beginning, and hangs on nothing
+  #arranged: Arranged | undefined; // if anything has been moved
   readonly #splitValue: (value: unknown, offset: number) => readonly [unknown, unknown];
 
   // `split` divides the content of a run that is not in the document.
@@ -95,8 +122,17 @@ export class Sequence<S> {
     return counter >= end;
   }
 
-  // The visible element at an index. Who asks for many asks for one after the other, so it looks from the last one on.
+  // The visible element at an index.
   at(index: number): Place<S> {
+    if (!this.#arranged) return this.#at(index);
+    const [stretch] = this.#stretches(index, 1);
+    if (!stretch) throw new RangeError('There is no such element');
+    return this.#at(stretch.at);
+  }
+
+  // The one before which there are so many visible ones in the sequence. Who asks for many asks for one after the other, so it looks
+  // from the last one on.
+  #at(index: number): Place<S> {
     const near = this.#near && index >= this.#near.index ? this.#near : undefined;
     let chunk = near ? this.#chunks.indexOf(near.run.chunk) : 0, before = near ? near.index : 0;
     let i = near ? near.run.chunk.runs.indexOf(near.run) : 0;
@@ -120,17 +156,18 @@ export class Sequence<S> {
   }
 
   idAt(index: number): Id {
-    const { run, offset } = this.at(index);
-    return [run.client, run.counter + offset];
+    return idIn(this.at(index));
   }
 
-  // How many visible elements come before a run.
+  // How many visible elements come before a run, as they are shown.
   indexOf(run: Run<S>): number {
-    return this.#before(run, (item) => item.visible, seen);
+    const index = this.#before(run, (item) => item.visible, seen);
+    return this.#arranged ? this.#shownAt(this.#before(run, (item) => item.length, (item) => item.length), index).index : index;
   }
 
   // The same, looked for from the last place on, for who asks for one after the other.
   #indexNear(run: Run<S>): number {
+    if (this.#arranged) return this.indexOf(run);
     const index = this.#ahead(run) ?? this.indexOf(run);
     this.#near = { run, index };
     return index;
@@ -191,14 +228,29 @@ export class Sequence<S> {
 
   // What an element inserted before the visible one at `index` stands between.
   gapAt(index: number): { readonly after: Id | null; readonly before: Id | null } {
-    if (!index) return { after: null, before: firstId(this.next(undefined)) };
+    if (!index) return this.#beginning(this.#arranged?.order[0]);
     const { run, offset } = this.at(index - 1);
     const after: Id = [run.client, run.counter + offset];
-    return { after, before: offset + 1 < run.length ? [run.client, run.counter + offset + 1] : firstId(this.next(run)) };
+    if (offset + 1 < run.length) return { after, before: [run.client, run.counter + offset + 1] };
+    if (!this.#arranged?.names.has(nameOf(after))) return { after, before: firstId(this.next(run)) };
+    // What comes right after that in the sequence is shown elsewhere. So it is before what is shown next.
+    const { order, ids } = this.#arranged, segment = ids.findIndex((id) => sameId(id, after));
+    return this.#beginning(order[order.indexOf(segment) + 1]);
+  }
+
+  // Before all that is in a segment, or in the sequence.
+  #beginning(segment = 0): { readonly after: Id | null; readonly before: Id | null } {
+    const after = segment ? this.#arranged!.ids[segment - 1]! : null;
+    return { after, before: firstId(this.next(after ? this.find(after).run : undefined)) };
   }
 
   // The ids of visible elements, as few ranges as they make. `stands` says for which run another one stands.
   idsAt(index: number, count: number, stands = (run: Run<S>): Run<S> => run): IdRange[] {
+    if (!this.#arranged) return this.#idsAt(index, count, stands);
+    return this.#stretches(index, count).flatMap(({ at, count }) => this.#idsAt(at, count, stands));
+  }
+
+  #idsAt(index: number, count: number, stands: (run: Run<S>) => Run<S>): IdRange[] {
     const ranges: [number, number, number][] = [];
     let place: Place<S> | undefined = count ? this.at(index) : undefined;
     while (place && count > 0) {
@@ -237,7 +289,8 @@ export class Sequence<S> {
   // anything to it, and nothing hangs on that element.
   growing(last: Id): Run<S> | undefined {
     const { run, offset } = this.find(last);
-    return offset + 1 === run.length && !run.visible && run.state === undefined && !run.after?.length ? run : undefined;
+    const isLast = offset + 1 === run.length && !run.after?.length && !this.#arranged?.names.has(nameOf(last));
+    return isLast && !run.visible && run.state === undefined ? run : undefined;
   }
 
   // What `integrate` and `join` would come to for elements that go on from such a run, with the same right neighbor.
@@ -297,37 +350,52 @@ export class Sequence<S> {
 
   // The first and the last element of each of some stretches of visible ones, which go from the beginning to the end.
   endsOf(stretches: Iterable<readonly [index: number, count: number]>): Id[] {
-    const result: Id[] = [];
+    const all: Stretch[] = [];
     let last = -1;
     for (const [index, count] of stretches) {
       if (index <= last || count < 1) throw new RangeError('It is before the last one');
       last = index + count - 1;
-      result.push(this.idAt(index), this.idAt(last));
+      if (this.#arranged) for (const { at, count: some } of this.#stretches(index, count)) all.push([at, some]);
+      else all.push([index, count]);
     }
-    return result;
+    const idAt = (index: number): Id => idIn(this.#at(index));
+    return (this.#arranged ? all.sort(([a], [b]) => a - b) : all).flatMap(([at, count]) => [idAt(at), idAt(at + count - 1)]);
   }
 
   touch(run: Run<S>): void {
     run.touched = run.chunk.touched = true;
   }
 
-  // The runs that were touched, in order, each with the index it has, or would have. They are not touched any more.
+  // The runs that were touched, as they are shown, each with the index it has, or would have. They are not touched any more.
   takeTouched(): { readonly run: Run<S>; readonly index: number }[] {
-    const result: { run: Run<S>; index: number }[] = [];
-    let start = 0;
+    const result: { run: Run<S>; index: number; rank: number }[] = [];
+    let start = 0, before = 0;
     for (const chunk of this.#chunks) {
       if (chunk.touched) {
-        let index = start;
+        let index = start, order = before;
         for (const run of chunk.runs) {
-          if (run.touched) result.push({ run, index });
+          if (run.touched) result.push({ run, ...(this.#arranged ? this.#shownAt(order, index) : { index, rank: 0 }) });
           if (run.visible) index += run.length;
+          order += run.length;
           run.touched = false;
         }
         chunk.touched = false;
       }
       start += chunk.visible;
+      before += chunk.length;
     }
-    return result;
+    return this.#arranged ? result.sort((a, b) => a.rank - b.rank) : result;
+  }
+
+  // All runs as they are shown.
+  *shown(): Generator<Run<S>> {
+    if (!this.#arranged) return yield* this.runs();
+    const { order, ids } = this.#arranged;
+    for (const segment of order) {
+      const before = segment ? ids[segment - 1]! : null, last = ids[segment] && this.find(ids[segment]).run;
+      if (last === null) continue;         // the cut is at the very beginning
+      for (let run = this.next(before ? this.find(before).run : undefined); run; run = run === last ? undefined : this.next(run)) yield run;
+    }
   }
 
   // All runs in order.
@@ -378,7 +446,8 @@ export class Sequence<S> {
     if (
       !previous || previous.client !== run.client || previous.counter + previous.length !== run.counter ||
       !previous.visible || !run.visible || previous.touched || run.touched || previous.state !== run.state ||
-      previous.after?.length !== 1 || previous.after[0] !== run || !sameId(previous.right, run.right)
+      previous.after?.length !== 1 || previous.after[0] !== run || !sameId(previous.right, run.right) ||
+      this.#arranged?.names.has(nameOf(run.left!))
     ) return;
     this.#near = undefined;
     previous.length += run.length;
@@ -386,6 +455,117 @@ export class Sequence<S> {
     run.chunk.runs.splice(at, 1);
     this.#clients.get(run.client)!.remove(run);
   }
+
+  // ---- stretches that are shown elsewhere ----
+
+  // Shows these where they have been moved to, the latest at the end, and all others where they are. Returns how what is visible comes to
+  // be shown like that.
+  arrange(moved: readonly Moved[]): Move[] {
+    const before = this.#visibleStretches();
+    this.revision++;
+    this.#near = undefined;
+    this.#arranged = undefined;
+    if (moved.length) {
+      const all = moved.flatMap(({ place, after, last }) => [after, last, place]), offsets = this.#measure(all).map(({ all }) => all);
+      const shifts = moved.map((_, i): Shift => ({ from: offsets[3 * i]!, to: offsets[3 * i + 1]!, place: offsets[3 * i + 2]! }));
+      const arrangement = arranged(shifts), idOf = new Map(offsets.map((offset, i) => [offset, all[i]!]));
+      const ids = arrangement.cuts.map((cut) => idOf.get(cut)!);
+      this.#arranged = { ...arrangement, ids, names: new Set(ids.map((id) => id && nameOf(id)).filter((name) => name !== null)) };
+    }
+    return rearranging(before, this.#visibleStretches());
+  }
+
+  // How a stretch of visible elements can be named so that all that is in it goes along: what comes before each part of it in the
+  // sequence, and its last element.
+  partsOf(index: number, count: number): Pick<Moved, 'after' | 'last'>[] {
+    const parts: { readonly holder: number; readonly at: number; last: number }[] = [];
+    for (const { at, count: some, segment } of this.#arranged ? this.#stretches(index, count) : [{ at: index, count, segment: 0 }]) {
+      const holder = this.#arranged?.holders[segment] ?? -1, last = at + some - 1, around = parts.findLastIndex((part) => part.holder === holder);
+      // What is between two parts of the same has its place there, and goes along with it.
+      if (around < 0) parts.push({ holder, at, last });
+      else [parts[around]!.last, parts.length] = [last, around + 1];
+    }
+    return parts.map(({ at, last }) => {
+      const { run, offset } = this.#at(at), previous = offset ? undefined : this.previous(run);
+      return { after: offset ? [run.client, run.counter + offset - 1] : previous ? lastId(previous) : null, last: idIn(this.#at(last)) };
+    });
+  }
+
+  // How many elements, and how many visible ones, come before the cut that is right after each of these.
+  #measure(ids: readonly (Id | null)[]): { readonly all: number; readonly visible: number }[] {
+    for (const id of ids) if (id) this.#endingWith(id);
+    const before = new Map<Chunk<S>, { readonly all: number; readonly visible: number }>();
+    let all = 0, visible = 0;
+    for (const chunk of this.#chunks) {
+      before.set(chunk, { all, visible });
+      all += chunk.length;
+      visible += chunk.visible;
+    }
+    return ids.map((id) => {
+      if (!id) return { all: 0, visible: 0 };
+      const { run: last } = this.find(id);
+      let { all, visible } = before.get(last.chunk)!;
+      for (const run of last.chunk.runs) {
+        all += run.length;
+        visible += seen(run);
+        if (run === last) break;
+      }
+      return { all, visible };
+    });
+  }
+
+  get #now(): Measured {
+    const arrangement = this.#arranged!;
+    if (arrangement.now?.revision === this.revision) return arrangement.now;
+    const cuts = [{ all: 0, visible: 0 }, ...this.#measure(arrangement.ids)], { length } = this, shown: number[] = [], ranks: number[] = [];
+    const counts = cuts.map(({ visible }, i) => (cuts[i + 1]?.visible ?? length) - visible);
+    let sum = 0;
+    for (const [rank, segment] of arrangement.order.entries()) {
+      [shown[segment], ranks[segment]] = [sum, rank];
+      sum += counts[segment]!;
+    }
+    return (arrangement.now = { revision: this.revision, all: cuts.map(({ all }) => all), visible: cuts.map(({ visible }) => visible), shown, counts, ranks });
+  }
+
+  // Where something is shown that has so many elements before it in the sequence, and so many visible ones.
+  #shownAt(order: number, index: number): { readonly index: number; readonly rank: number } {
+    const { all, visible, shown, ranks } = this.#now;
+    let low = 0, high = all.length;        // the last segment that does not begin after it
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (all[middle]! <= order) low = middle;
+      else high = middle;
+    }
+    return { index: shown[low]! + index - visible[low]!, rank: ranks[low]! };
+  }
+
+  // Of elements that are shown in a row those that are in a row in the sequence, by how many visible ones come before them there.
+  #stretches(index: number, count: number): { readonly at: number; readonly count: number; readonly segment: number }[] {
+    const { order } = this.#arranged!, { visible, shown, counts } = this.#now, result: { at: number; count: number; segment: number }[] = [];
+    let low = 0, high = order.length;
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (shown[order[middle]!]! <= index) low = middle;
+      else high = middle;
+    }
+    for (; count > 0 && low < order.length; low++) {
+      const segment = order[low]!, skip = index - shown[segment]!, some = Math.min(count, counts[segment]! - skip);
+      if (some <= 0) continue;
+      result.push({ at: visible[segment]! + skip, count: some, segment });
+      index += some;
+      count -= some;
+    }
+    if (count > 0) throw new RangeError('There are not that many elements');
+    return result;
+  }
+
+  #visibleStretches(): Stretch[] {
+    if (!this.#arranged) return [[0, this.length]];
+    const { visible, counts } = this.#now;
+    return this.#arranged.order.map((segment): Stretch => [visible[segment]!, counts[segment]!]);
+  }
+
+  // ---- runs ----
 
   #startingWith(id: Id): Run<S> {
     const { run, offset } = this.find(id);
@@ -442,5 +622,8 @@ function lastOf<S>(run: Run<S>): Run<S> {
 }
 
 const firstId = <S>(run: Run<S> | undefined): Id | null => (run ? [run.client, run.counter] : null);
+const lastId = <S>(run: Run<S>): Id => [run.client, run.counter + run.length - 1];
+const idIn = <S>({ run, offset }: Place<S>): Id => [run.client, run.counter + offset];
+const nameOf = ([client, counter]: Id): string => `${client}.${counter}`;
 const seen = (run: Run<unknown>): number => (run.visible ? run.length : 0);
 const sameId = (a: Id | null, b: Id | null): boolean => a === b || (a !== null && b !== null && a[0] === b[0] && a[1] === b[1]);

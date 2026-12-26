@@ -7,18 +7,19 @@ import { createChart } from '../../core/chart/create.ts';
 import { asListStyle, cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { shownBy } from '../../core/drawing/object-charts.ts';
 import { readZip } from '../../core/package/zip.ts';
-import { writeCfb } from '../../core/package/cfb.ts';
+import { readCfb, writeCfb } from '../../core/package/cfb.ts';
 import { readShapes } from '../../core/ole/art/index.ts';
 import { findRecord, records } from '../../core/ole/records.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
-import { embedded, paragraph, richText, type RichText } from '../../core/text/text.ts';
+import { embedded, paragraph, richText, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import { sheetOf, stylesOf } from '../resolve/index.ts';
 import type { Guide, Master, Presentation, Slide, TimeNode, Timing } from '../model.ts';
-import { openFile } from './file.ts';
+import { MAIN, openFile } from './file.ts';
 import { read } from './read.ts';
 import { mergeText } from './merge.ts';
 import { T } from './names.ts';
+import { readStorage } from './objects.ts';
 import { write } from './write.ts';
 import { characterFields, Fonts, type StyleLook } from './write-style.ts';
 
@@ -443,4 +444,32 @@ test('notes may have a second text, which is in no place of its own', async () =
   const notes = ['One', 'Two'].map((text, i): Shape => box(String(i + 2), { placeholder: { type: 'body', index: 1 }, text: richText(text) }));
   const { slides: [slide] } = await back(withSlide({ notes: { shapes: notes } })); // which also checks the file
   expect(slide!.notes!.shapes.map((shape) => shape.type === 'shape' && shape.placeholder?.type)).toEqual(['body', 'body']);
+});
+
+test('an embedded document that nobody changed keeps all that was around it, and another one in its place is written', async () => {
+  const [one, two] = [1, 2].map((last) => Uint8Array.from([0x50, 0x4b, 3, 4, last])) as [Uint8Array, Uint8Array], storage = writeCfb({ entries: [['Package', one], ['\x01CompObj', Uint8Array.from([7, 7, 7, 7, 7, 7, 7, 7])]] });
+  const shape: ObjectFrame = { type: 'object', id: '2', frame, program: 'Excel.Sheet.12', data: 'sheet.xlsx', image: { type: 'image', media: 'shown.png' } };
+  const first = await back(withSlide({ shapes: [shape] }, { media: { 'sheet.xlsx': { type: 'application/x-ole-storage', data: storage }, 'shown.png': { type: 'image/png', data: PIXEL } } }));
+  const embedded = (file: Uint8Array): readonly string[] => // the streams of what is in it
+    [...readCfb(readStorage(findRecord(records(openFile(file, {}).stream(MAIN)!), T.ExOleObjStg))!).entries.keys()];
+  const found = first.slides[0]!.shapes[0] as ObjectFrame;
+  expect(first.media[found.data!]!.data).toEqual(one);
+  expect(embedded(await write(first))).toContain('\x01CompObj');
+  const changed = { ...first, media: { ...first.media, [found.data!]: { ...first.media[found.data!]!, data: two } } };
+  expect(embedded(await write(changed))).not.toContain('\x01CompObj');
+  expect(((await back(changed)).media)[found.data!]!.data).toEqual(two);
+});
+
+test('a link to a place that is no slide, and what the document says of the language of all text, stay', async () => {
+  const text = richText([paragraph([{ text: 'There', props: { link: { url: '#Appendix' } } }, { text: ' and ', props: {} }, { text: 'there', props: { link: { url: 'http://example.com/a#b' } } }])]);
+  const defaultText = { base: { character: { language: 'de-DE', languageEastAsian: 'ja-JP' } }, levels: [] };
+  const found = await back(withSlide({ shapes: [box('2', { text })] }, { defaultText })), shape = found.slides[0]!.shapes[0] as Shape, [block] = shape.text!.blocks;
+  expect(block?.type === 'paragraph' && (block as Paragraph).content.flatMap(({ props }) => props.link?.url ?? [])).toEqual(['#Appendix', 'http://example.com/a#b']);
+  expect(cascadeCharacter([found.defaultText], 0)).toMatchObject({ language: 'de-DE', languageEastAsian: 'ja-JP' });
+});
+
+test('the old records of a formula look like the formula: bold, and of its size', async () => {
+  const formula = embedded({ type: 'math', omml: '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><m:r><a:rPr sz="3000" b="1"/><m:t>x+1</m:t></m:r></m:oMath>' } as TextMath);
+  const old = (await oldRecords(withSlide({ shapes: [box('2', { text: richText([paragraph([formula])]) })] }))).slides[0]!.shapes[0] as Shape;
+  expect(old.text!.blocks).toMatchObject([{ content: [{ text: 'x+1', props: { bold: true, size: 30 } }] }]);
 });

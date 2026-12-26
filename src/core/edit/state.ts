@@ -5,7 +5,7 @@ import { equal } from '../equal.ts';
 import type { ChangeOp, ObjectId } from './change.ts';
 import type { Elements, Formatting, Piece as Look } from './elements.ts';
 import { isLater as isLaterChange, wasOff, type Applied } from './history.ts';
-import { BASE, Sequence, type Id, type Run } from './sequence.ts';
+import { BASE, Sequence, type Id, type Moved, type Run } from './sequence.ts';
 
 // Somewhere a value is: the document, or what is kept of a hidden or overruled part of it.
 export interface Holder {
@@ -30,6 +30,7 @@ export interface RunState {
   readonly unshown?: readonly string[];  // keys of formats that the document does not show yet
   readonly slots?: readonly Entry[];     // where an element of a list has been moved to; the values are runs
   readonly element?: ItemRun;            // of such a slot: the element it is for
+  readonly isPlace?: true;               // in a text: a stretch has been moved to here, and nobody ever sees it itself
 }
 export type ItemRun = Run<RunState>;
 
@@ -60,6 +61,17 @@ export class Marks {
 }
 const NO_MARKS: readonly Mark[] = [];
 
+// A stretch of a text that somebody has moved.
+interface Brought extends Moved {
+  readonly by: Applied;
+}
+export function addBrought(all: Brought[], one: Brought): void {
+  let at = all.length;
+  while (at > 0 && isLater({ id: all[at - 1]!.place, by: all[at - 1]!.by }, { id: one.place, by: one.by })) at--;
+  all.splice(at, 0, one);
+}
+export const PLACE: RunState = { isPlace: true };
+
 // The elements of a list or text, or the rows of a grid.
 export interface Order {
   readonly owner: ObjectId;              // the value they are the elements of
@@ -67,6 +79,8 @@ export interface Order {
   readonly elements: Elements;
   readonly marks: Marks;                 // what was formatted
   readonly moved: Set<ItemRun>;          // elements whose slot may be another now
+  readonly brought: Brought[];           // stretches of a text that were moved, the latest at the end
+  isRearranged: boolean;                 // there are others, or others of them are on
   readonly wasAbsent: boolean;           // a list that nobody has put anything in is not there
   insertions: number;                    // that are on
 }

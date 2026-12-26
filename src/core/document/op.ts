@@ -5,6 +5,7 @@
 //   { path: ['slides'], at: 3, remove: 0, insert: [slide] }                   a list
 //   { path: ['slides'], move: 3, count: 1, to: 0 }                            its order: `to` counts without what is moved
 //   { path: ['body'], delta: [{ retain: 5 }, { insert: 'x' }] }               rich text
+//   { path: ['body'], move: 120, count: 40, to: 0 }                           a stretch of it, such as a paragraph with its mark
 //   { path: ['sheets', 0, 'grid'], edit: … }                                  a value with edits of its own
 //
 // What is moved stays what it is, whatever others are doing to it at the time. Taken out and put in again, it would be
@@ -13,8 +14,8 @@
 // Applying one gives a new document that shares everything it did not touch with the old one, so what was laid out or
 // drawn for a part can be kept for as long as that part is the same object.
 import { spliced } from '../lists.ts';
-import { applyDelta, mapOffset, type Delta } from '../text/delta.ts';
-import { changeEmbeds, embedAt, isRichText, type Embed } from '../text/text.ts';
+import { applyDelta, mapOffset, moving, type Delta } from '../text/delta.ts';
+import { changeEmbeds, embedAt, isRichText, textLength, type Embed } from '../text/text.ts';
 
 export type Path = readonly (string | number)[];
 
@@ -80,12 +81,13 @@ function perform(value: unknown, op: Op): unknown {
     if (!isEditable(value)) throw new TypeError(`${op.path.join('/')} has no edits of its own`);
     return value.edited(op.edit);
   }
-  const list = (value ?? []) as readonly unknown[];
-  if (!Array.isArray(list)) throw new TypeError(`${op.path.join('/')} is no list`);
+  const list = (value ?? []) as readonly unknown[], isText = 'move' in op && isRichText(value);
+  if (!Array.isArray(list) && !isText) throw new TypeError(`${op.path.join('/')} is no list`);
   if ('move' in op) {
-    const { move, count, to } = op;
-    if (move < 0 || count < 0 || to < 0 || Math.max(move, to) + count > list.length) throw new RangeError(`${op.path.join('/')} has no ${move}–${move + count} to move to ${to}`);
-    return move === to || !count ? value : spliced(list.toSpliced(move, count), to, 0, list.slice(move, move + count));
+    const { move, count, to } = op, length = isText ? textLength(value) : list.length;
+    if (move < 0 || count < 0 || to < 0 || Math.max(move, to) + count > length) throw new RangeError(`${op.path.join('/')} has no ${move}–${move + count} to move to ${to}`);
+    if (move === to || !count) return value;
+    return isText ? applyDelta(value, moving(value, move, count, to)) : spliced(list.toSpliced(move, count), to, 0, list.slice(move, move + count));
   }
   if (op.at < 0 || op.at + op.remove > list.length) throw new RangeError(`${op.path.join('/')} has no ${op.at}–${op.at + op.remove}`);
   return op.remove || op.insert.length ? spliced(list, op.at, op.remove, op.insert) : value; // which may be no list yet
@@ -148,13 +150,17 @@ export function mapPath(path: Path, op: Op): Path | undefined {
     return moved === undefined ? undefined : moved === key ? path : path.with(depth, moved);
   }
   if ('move' in op) {
-    const { move, count, to } = op;
-    const others = key < move ? key : key - count; // its place among those that stay
-    const moved = key >= move && key < move + count ? key - move + to : others < to ? others : others + count;
+    const moved = afterMove(key, op);
     return moved === key ? path : path.with(depth, moved);
   }
   if (key < op.at) return path;
   return key < op.at + op.remove ? undefined : path.with(depth, key - op.remove + op.insert.length);
+}
+
+function afterMove(index: number, { move, count, to }: MoveOp): number {
+  if (index >= move && index < move + count) return index - move + to;
+  const others = index < move ? index : index - count; // its place among those that stay
+  return others < to ? others : others + count;
 }
 
 // A place in rich text: where the text is, and how far into it.
@@ -167,6 +173,11 @@ export function mapPosition(position: TextPosition, op: Op, side: -1 | 1 = 1): T
   if ('delta' in op && samePath(op.path, position.path)) {
     const offset = mapOffset(op.delta, position.offset, side)!;
     return offset === position.offset ? position : { path: position.path, offset };
+  }
+  if ('move' in op && samePath(op.path, position.path)) {
+    // Beside the letter that it is beside, before or behind it.
+    const { offset } = position, now = side < 0 ? offset && afterMove(offset - 1, op) + 1 : afterMove(offset, op);
+    return now === offset ? position : { path: position.path, offset: now };
   }
   const path = mapPath(position.path, op);
   return path && (path === position.path ? position : { path, offset: position.offset });

@@ -7,7 +7,7 @@
 //     a file has less often than before.
 //   ./dev small node test/losses.corpus.ts docx,xlsx,pptx --as odt,ods,odp
 //     In another format, each in that at the same place: the properties of our model that a document had and has no longer when what was written is read again, and
-//     words that are missing. "silent": in so many of these files `onWarning` said nothing at all. Beside it the message that goes
+//     words that are missing, and in text documents the numbers of lists that are others. "silent": in so many of these files `onWarning` said nothing at all. Beside it the message that goes
 //     with the loss most often, if there is one. A loss may also be the reader's of the other format.
 //   Both: which files failed, whether they were refused with a reason, and all warnings.
 //   --show 60: so many lines of each list   --least 2: what is gone in so many files at least   --only <text>: losses with this in them,
@@ -20,7 +20,7 @@ import { DocumentError } from '../src/core/error.ts';
 import { read, write, type AnyDocument } from '../src/index.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus } from '../tools/documents.ts';
-import { contentsOf, featuresOf, goesWith, partsGone, type Counts } from './losses.ts';
+import { contentsOf, featuresOf, goesWith, numbersOf, partsGone, type Counts } from './losses.ts';
 
 const { values, positionals: [formats = 'docx', wanted = ''] } = parseArgs({ allowPositionals: true, options: {
   as: { type: 'string' }, sample: { type: 'string', default: '300' }, from: { type: 'string', default: '0' }, show: { type: 'string', default: '60' }, least: { type: 'string', default: '1' }, only: { type: 'string' },
@@ -86,11 +86,17 @@ for (const [at, format] of formats.split(',').entries()) {
       report.files++;
       report.warned(warnings);
       if (values.as) {
-        const [before, after] = [featuresOf(document), featuresOf(await read(saved, { name: `a.${as}` }))];
+        const again = await read(saved, { name: `a.${as}` }), [before, after] = [featuresOf(document), featuresOf(again)];
         const isGone = (what: string): boolean => what !== '' && !after.said.has(what);
         for (const [what, n] of before.said) if (isGone(what) && !(what.includes('=') && isGone(what.slice(0, what.indexOf('=')))) && ![...before.within.get(what)!].every(isGone)) report.lose('the document no longer says', what, path, { times: n, warnings });
         const words = [...before.words].map(([word, n]) => [word, n - (after.words.get(word) ?? 0)] as const).filter(([, n]) => n > 0);
         if (words.length) report.lose('text', 'words are missing', path, { times: words.reduce((sum, [, n]) => sum + n, 0), warnings, about: words });
+        if (document.kind === 'word' && again.kind === 'word') {
+          const [numbers, now] = [numbersOf(document), numbersOf(again)], left = new Map<string, number>();
+          for (const one of now) count(left, one);
+          const others = numbers.flatMap((one, i) => { const known = left.get(one); if (known) left.set(one, known - 1); return known ? [] : [`${one} → ${now[i] ?? 'none'}`]; });
+          if (others.length) report.lose('numbers', 'numbers of lists are others', path, { times: others.length, warnings, about: others.map((one) => [one, 1] as const) });
+        }
         continue;
       }
       if (password) continue;              // what is in there cannot be looked at from here

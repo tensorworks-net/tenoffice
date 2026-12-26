@@ -233,8 +233,9 @@ export function fillOf(fill: Fill, host: Host, width = 0): ArtProps {
     }
     case 'gradient': {
       const { stops, focus } = folded([...fill.stops].sort((a, b) => a.at - b.at)), first = stops[0]?.color ?? { rgb: 'FFFFFF' }, last = stops.at(-1)?.color ?? first;
+      const [from, to] = nearestPair(stops, host) ?? [first, last];
       return {
-        fFilled: true, fillFocus: focus, ...colorOf('fillColor', first, host), ...colorOf('fillBackColor', last, host),
+        fFilled: true, fillFocus: focus, ...colorOf('fillColor', from, host), ...colorOf('fillBackColor', to, host),
         ...opacity('fillOpacity', first, host), ...opacity('fillBackOpacity', last, host),
         ...((stops.length > 2 || stops[0]?.at !== 0 || stops.at(-1)?.at !== 1) && {
           fillShadeColors: artArray(8, stops.map(({ at, color }) => bytes('u4', valueOf(color, host), Math.round(at * 65536)))),
@@ -260,6 +261,32 @@ function folded(stops: readonly Stop[]): { readonly stops: readonly Stop[]; read
   });
   return isFolded ? { stops: stops.slice(0, middle + 1).map((stop) => ({ ...stop, at: Math.min(1, stop.at / at) })), focus } : { stops, focus: 100 };
 }
+
+// Programs that do not know the list of colors, LibreOffice among them, fade from the first to the last. Where those in between
+// are quite other ones, they get the two that come closest to the whole. Undefined if the ends do.
+const APART = 40, SAMPLES = 32;            // of 255
+function nearestPair(stops: readonly Stop[], host: Host): readonly [Color, Color] | undefined {
+  if (stops.length < 3) return undefined;
+  const colors = stops.map(({ color }) => resolveColor(color, host.colors)), first = colors[0]!, last = colors.at(-1)!;
+  if (!stops.some(({ at }, i) => CHANNELS.some((channel) => Math.abs(colors[i]![channel] - first[channel] - (last[channel] - first[channel]) * at) > APART))) return undefined;
+  const at = (x: number, channel: Channel): number => {
+    const next = stops.findIndex((stop) => stop.at >= x), [a, b] = next < 0 ? [stops.length - 1, stops.length - 1] : [Math.max(0, next - 1), next], width = stops[b]!.at - stops[a]!.at;
+    return colors[a]![channel] + (colors[b]![channel] - colors[a]![channel]) * (width > 0 ? (x - stops[a]!.at) / width : 1);
+  };
+  // The straight line with the least squares, for each of red, green and blue.
+  const lines = CHANNELS.map((channel) => {
+    let sum = 0, tilt = 0, spread = 0;
+    for (let i = 0; i < SAMPLES; i++) {
+      const x = (i + 0.5) / SAMPLES, value = at(x, channel);
+      [sum, tilt, spread] = [sum + value, tilt + value * (x - 0.5), spread + (x - 0.5) ** 2];
+    }
+    return { middle: sum / SAMPLES, half: tilt / spread / 2 };
+  });
+  const color = (side: -1 | 1): Color => ({ rgb: lines.map(({ middle, half }) => Math.round(Math.max(0, Math.min(255, middle + side * half))).toString(16).padStart(2, '0')).join('').toUpperCase() });
+  return [color(-1), color(1)];
+}
+type Channel = 0 | 1 | 2;
+const CHANNELS: readonly Channel[] = [0, 1, 2];
 
 function opacity(name: 'fillOpacity' | 'fillBackOpacity' | 'lineOpacity' | 'shadowOpacity', color: Color, host: Host): ArtProps {
   const value = opacityOf(color, host);

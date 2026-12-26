@@ -180,7 +180,7 @@ const mediaOf = async (file: Blob, name?: string) => pictureFrom(new Uint8Array(
 
 async function firstImageOf(file: File): Promise<Blob> {
   const video = Object.assign(document.createElement('video'), { src: URL.createObjectURL(file), muted: true });
-  await new Promise((done, fail) => { video.onloadeddata = done; video.onerror = fail; });
+  await new Promise((done, fail) => { video.onseeked = done; video.onerror = fail; video.currentTime = 0.05; }); // before that some browsers have nothing to draw
   const picture = new OffscreenCanvas(video.videoWidth, video.videoHeight);
   picture.getContext('2d')!.drawImage(video, 0, 0);
   return picture.convertToBlob({ type: 'image/png' });
@@ -198,7 +198,7 @@ const draw = (tool: Parameters<ReturnType<typeof input.drawings>['draw']>[0]): v
 const layoutNamed = (name: string): string | undefined => Object.keys(editor.document.layouts).find((id) => editor.document.layouts[id]!.name === name);
 
 const save = async (format: PresentationFormat): Promise<void> => {
-  const lost: unknown[] = [], bytes = await write(editor.document, format, { warn: (warning: unknown) => { lost.push(warning); } } as never);
+  const lost: unknown[] = [], bytes = await write(editor.document, format, { onWarning: (warning) => { lost.push(warning); } });
   Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>])), download: `deck.${format}` }).click();
   app.lost = lost;
 };
@@ -233,7 +233,7 @@ const CHOICES: Readonly<Record<string, { readonly all: readonly string[]; readon
   Design: { all: Object.keys(THEMES), does: (name) => { const theme = THEMES[name as 'Harbor']; if (theme) run(onSlide((document, slides) => setTheme(document, slides, theme))); } },
   Shape: { all: SHAPES, does: (preset) => { draw({ make: (frame) => shape(preset, frame) }); } },
   Shapes: { all: SHAPES, does: (preset) => { draw({ make: (frame) => shape(preset, frame), stays: true }); } },
-  Chart: { all: ['column', 'bar', 'line', 'pie', 'doughnut', 'scatter'], does: (kind) => { input.run((document) => insertDrawing(document, list_(), { type: 'chart', name: 'Chart', chart: newChart(kind as 'column') } as never)); } },
+  Chart: { all: ['column', 'bar', 'line', 'pie', 'doughnut', 'scatter'], does: (kind) => { input.run((document) => insertDrawing(document, list_(), { type: 'chart', name: 'Chart', chart: newChart(kind as 'column', undefined, { onSlide: true }) } as never)); } },
   SmartArt: { all: DIAGRAM_LAYOUTS.map(({ title }) => title), does: (title) => {
     const { width, height } = editor.document, frame = { x: width * 0.07, y: height * 0.27, width: width * 0.86, height: height * 0.63 }, { id } = DIAGRAM_LAYOUTS.find((one) => one.title === title)!;
     input.run((document) => { const { ops, selection: { diagram } } = insertDiagram(document, list_(), frame, { layout: id }); return { ops, selection: { drawings: [diagram] } }; });

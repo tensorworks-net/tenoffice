@@ -26,7 +26,8 @@ export async function convert({ file, to, output }: Task & { type: 'convert' }):
   try {
     const start = performance.now(), opened = await readDocument(file), between = performance.now(), document = opened.document as AnyDocument;
     if (document.kind === 'slides' && !document.slides.length) return { status: 'empty' };
-    if (mayChange(opened)) return { status: 'changing' };
+    // A date in a layout is only the place for one. LibreOffice may have drawn the original on another day.
+    if (mayChange(document.kind === 'slides' ? { ...opened, document: { ...document, layouts: {}, masters: {} } } : opened)) return { status: 'changing' };
     const warnings = new Set(opened.warnings.map(({ message }) => `reading: ${message}`));
     await writeFile(output, await write(document, to, { onWarning: ({ message }) => warnings.add(message) }));
     return { status: 'ok', warnings: [...warnings].slice(0, 20), time: { read: Math.round(between - start), write: Math.round(performance.now() - between) } };

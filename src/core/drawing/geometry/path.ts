@@ -185,6 +185,23 @@ export function isInside(lines: readonly Polyline[], [x, y]: Point, rule: 'nonze
   return rule === 'evenodd' ? crossings % 2 === 1 : winding !== 0;
 }
 
+// The same outlines, going round so that one in another is a hole in it by the nonzero rule, as it is by the other rule.
+export function alternating(path: PathData): PathData {
+  const parts = subpaths(path);
+  if (parts.length < 2 || parts.length > MANY) return path;
+  const lines = parts.map((part) => flatten(pathOf(part))[0]!);
+  let isTurned = false;
+  const turned = parts.map((part, i) => {
+    const { points } = lines[i]!, some = [0, 0.25, 0.5, 0.75].map((share) => points[Math.floor(share * points.length)]!); // of which one may lie on another line
+    const depth = lines.filter((line, j) => j !== i && some.filter((point) => isInside([line], point)).length > 2).length;
+    if (areaOf(points) >= 0 === (depth % 2 === 0)) return part;
+    isTurned = true;
+    return reversed(part);
+  });
+  return isTurned ? turned.flatMap(pathOf) : path;
+}
+const MANY = 300;
+
 export function distanceTo(lines: readonly Polyline[], point: Point): number {
   let least = Infinity;
   for (const { points, closed } of lines) {

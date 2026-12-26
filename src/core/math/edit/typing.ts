@@ -1,7 +1,7 @@
 // Typing in an equation. What is typed is in UnicodeMath, as in Word: 1/2 becomes a fraction with the space or the operator
 // after it, \alpha a letter.
 import { equal } from '../../equal.ts';
-import { nextOffset, previousOffset, selectedRange, type MathSelection } from '../caret.ts';
+import { nextOffset, previousOffset, selectedRange, type MathRange, type MathSelection } from '../caret.ts';
 import { classOf } from '../characters.ts';
 import { fromLinear } from '../linear/read.ts';
 import { isStructure, nodeLength, partsOf, rowAt, rowLength, structureAt, withPart, withRow, type MathNode, type Row, type Structure } from '../model.ts';
@@ -19,7 +19,7 @@ export const typeText = (text: string): MathChange => (state) => {
   let next = state;
   for (const character of text) {
     const range = selectedRange(next.selection), look = lookAt(rowOf(next, range), range.start);
-    if (range.start === range.end && !look.normal && builds(character)) {
+    if (range.start === range.end && !look.normal && builds(character) && !isPoint(next, range, character)) {
       const built = buildBefore(next, character === ' ');
       if (built && character === ' ') {
         next = built;
@@ -30,6 +30,12 @@ export const typeText = (text: string): MathChange => (state) => {
     next = insertText(character)(next);
   }
   return next;
+};
+// After a digit it may be within a number, which is known with what comes next: 1/2.5.
+const isPoint = (state: MathState, range: MathRange, character: string): boolean => {
+  if (character !== '.' && character !== ',') return false;
+  const last = slice(rowOf(state, range), Math.max(0, range.start - 1), range.start)[0];
+  return last?.type === 'run' && /^\p{Nd}$/u.test(last.text);
 };
 const builds = (character: string): boolean => character === ' ' || /^(binary|relation|close|punctuation)$/.test(classOf(character)) && !/^[⁄]$/.test(character);
 

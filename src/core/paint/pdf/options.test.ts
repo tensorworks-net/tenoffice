@@ -81,6 +81,10 @@ test('a quality makes JPEG of what gets much smaller by it', () => {
 
 const field = (more: Partial<Field>): Item => ({ type: 'group', items: [said('Ann')], field: { kind: 'text', name: 'Name', bounds: { x: 5, y: 40, width: 60, height: 12 }, ...more } });
 
+test('a place that is hidden, and so has no size, is none to be filled in', () => {
+  expect(read([page([field({ bounds: { x: 5, y: 40, width: 60, height: 0 } })])], { forms: true })).not.toContain('/Widget');
+});
+
 test('places are filled in only where that is asked for', () => {
   const text = read([page([field({ value: 'Ann', label: 'Your name', required: true, longest: 9 })])], { forms: true });
   expect(text).toMatch(/\/Subtype \/Widget\/Rect \[5 148 65 160\]/);
@@ -128,6 +132,13 @@ test('it says that it can be read aloud only if nothing is missing', () => {
 test('the first heading is the title if there is no other', () => {
   const { text, missing } = told([page([tagged('H1', said('Chairs'))])], { properties: { language: 'en' } });
   expect([text.includes('/Title (Chairs)'), missing]).toEqual([true, []]);
+});
+
+test('what can be opened is in the tree, also a link in a header, and a note says something even if it is empty', () => {
+  const link: Item = { type: 'group', items: [said('Home')], link: { url: 'https://example.org', bounds: { x: 0, y: 0, width: 9, height: 9 } } };
+  const { text } = told([page([tagged('Artifact', link), tagged('P', said('A'))], { notes: [{ x: 5, y: 5, text: '' }] })]);
+  expect([count(text, /\/S \/Link/g), count(text, /\/Subtype \/Link[^\n]*\/StructParent \d/g), count(text, /\/Contents <FEFF2026>/g)]).toEqual([1, 1, 1]);
+  expect(read([page([tagged('Artifact', link), tagged('P', said('A'))])])).not.toMatch(/\/S \/Link/);
 });
 
 test('no level of headings is left out, and rows of tables are of one length', () => {

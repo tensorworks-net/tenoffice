@@ -17,7 +17,7 @@
 import { equal } from '../equal.ts';
 import { applyAll, get, samePath, type Op, type Path } from '../document/op.ts';
 import { isRichText, textLength, type RichText } from '../text/text.ts';
-import { opLength, parseId, propertyId, type Change, type ChangeOp, type ChangeRange, type ObjectId, type Version } from './change.ts';
+import { opLength, parseId, propertyId, type BringOp, type Change, type ChangeOp, type ChangeRange, type ObjectId, type Version } from './change.ts';
 import { isId, malformedOp, misfit, misfitOp, type Past, type Place, type Refused } from './check.ts';
 import { LIST, TEXT, written, type Piece as Look, type Step } from './elements.ts';
 import type { Grids, Host, Location } from './grids.ts';
@@ -27,7 +27,7 @@ import { Names } from './names.ts';
 import { PIECE, piecesOf, undoingsOf, weightOf } from './pieces.ts';
 import { BASE, type Id, type IdRange, type Sequence } from './sequence.ts';
 import {
-  addEntry, birthOf, byState, elementOf, inForce, lookAround, Marks, sequenceOf, slotOf, START, unshownFormats, whereShown, withFormat, withUnshown,
+  addBrought, addEntry, birthOf, byState, elementOf, inForce, lookAround, Marks, PLACE, sequenceOf, slotOf, START, unshownFormats, whereShown, withFormat, withUnshown,
   type DeleteOp, type Entry, type FormatOp, type Holder, type InsertOp, type ItemRun, type Mark, type NextStates,
   type Order, type Register, type RunState, type SetOp, type SlotOp,
 } from './state.ts';
@@ -398,7 +398,7 @@ export class Replica<D> {
       order = {
         owner: axis && parsed.type === 'property' ? parsed.object : object,
         sequence: sequenceOf(value, elements),
-        elements, marks: new Marks(), moved: new Set(), wasAbsent: value === undefined, insertions: 0,
+        elements, marks: new Marks(), moved: new Set(), brought: [], isRearranged: false, wasAbsent: value === undefined, insertions: 0,
       };
       this.#orders.set(object, order);
     }
@@ -449,6 +449,7 @@ export class Replica<D> {
       if ('delete' in op) this.#delete(by, order, op);
       else if ('format' in op) this.#format(by, id, order, op);
       else if ('move' in op) this.#move(by, id, order, op);
+      else if ('bring' in op) this.#bring(by, id, order, op);
       else this.#insert(id, order, op);
     }
   }
@@ -547,6 +548,14 @@ export class Replica<D> {
     }
   }
 
+  #bring(by: Applied, place: Id, order: Order, { after, before, bring: [behind, last] }: BringOp): void {
+    const run = order.sequence.integrate(...place, 1, after, before);
+    run.value = { insert: ' ' };           // it can be formatted along with what is around it
+    run.state = PLACE;
+    addBrought(order.brought, { place, by, after: behind, last });
+    order.isRearranged = true;
+  }
+
   #format(by: Applied, id: Id, order: Order, op: FormatOp): void {
     const mark: Mark = { by, id, op };
     order.marks.add(mark);
@@ -597,6 +606,10 @@ export class Replica<D> {
       else {
         const order = this.#order(op.object), { sequence, moved } = order;
         this.#behind.add(order);
+        if ('bring' in op) {
+          order.isRearranged = true;
+          continue;
+        }
         if ('format' in op) {
           const becomes = withUnshown(target);
           for (const { run } of sequence.between(op.format)) {
@@ -631,6 +644,8 @@ export class Replica<D> {
     const location = this.#names.locate(owner);
     for (const run of moved) this.#updateSlot(location, sequence, run);
     moved.clear();
+    if (order.isRearranged) for (const move of sequence.arrange(order.brought.filter(({ by }) => !by.off))) this.#apply(location, { path: [], ...move });
+    order.isRearranged = false;
     const outside = elements.limit === undefined ? undefined : this.#outside(sequence, elements.limit);
 
     if (elements.limit !== undefined) this.#catchUp(); // rows and columns are two orders of one grid, and other sheets may come between them
@@ -678,7 +693,7 @@ export class Replica<D> {
   // Whether a run should be in the document: someone brought it in, nobody deleted it, and it has not been moved elsewhere.
   #isThere(run: ItemRun): boolean {
     const element = elementOf(run);
-    return !this.#history.appliedOf([element.client, element.counter])?.off &&
+    return !element.state?.isPlace && !this.#history.appliedOf([element.client, element.counter])?.off &&
       (element.state?.deletedBy ?? []).every(({ off }) => off) && slotOf(element) === run;
   }
 

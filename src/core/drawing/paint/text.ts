@@ -54,7 +54,7 @@ function turnInDiagram({ width, height, rotation: own }: Frame, shape: Frame): n
 }
 
 // It is remembered, wherever the shape is: whoever drags a thousand of them does not wait for their texts.
-export function textLayout(shape: Shape, environment: DrawingEnvironment, frame = shape.frame, fit = fitOf(shape.body)): TextLayout | undefined {
+export function textLayout(shape: Shape, environment: DrawingEnvironment, frame = shape.frame, fit = fitIn(shape, environment, frame)): TextLayout | undefined {
   if (!shape.text || !frame) return undefined;
   const { width, height, matrix } = textBox(shape, frame, environment), known = laid.get(shape.text);
   let layout = known?.layout;
@@ -71,6 +71,17 @@ interface Fit {
   readonly spacing: number;                // 1 less what is taken off the space between lines
 }
 const fitOf = (body: TextBody | undefined): Fit => (body?.fit?.type === 'text' ? { scale: body.fit.scale ?? 1, spacing: body.fit.spacing ?? 1 } : { scale: 1, spacing: 1 });
+
+// The same where the file does not say how far the text is to shrink.
+function fitIn(shape: Shape, environment: DrawingEnvironment, frame: Frame | undefined): Fit {
+  if (shape.body?.fit?.type !== 'text' || !shape.body.fit.isOpen || !shape.text || !frame) return fitOf(shape.body);
+  const known = shrunk.get(shape.text);
+  if (known && known.environment === environment && known.width === frame.width && known.height === frame.height && isAlike(known.shape, shape)) return known.fit;
+  const fit = shrinkToFit(shape, environment, frame);
+  shrunk.set(shape.text, { environment, shape, width: frame.width, height: frame.height, fit });
+  return fit;
+}
+const shrunk = new WeakMap<RichText, { readonly environment: DrawingEnvironment; readonly shape: Shape; readonly width: number; readonly height: number; readonly fit: Fit }>();
 
 // What two insets leave of a length: where it starts, and how much. Insets that are too wide leave the place between them.
 function within(length: number, before: number, after: number): readonly [start: number, length: number] {
@@ -103,6 +114,7 @@ export function layoutText(
   // Of a text that is cut off one sees the beginning, wherever it is anchored.
   if (height !== undefined && isCut(body.verticalOverflow) && needed(body, { block }) > along(body, width, height)) block = lay('top');
   if (body.anchorCenter || isNarrow) block = centered(block, direction ? height ?? 0 : width);
+  else if (body.anchorSide && wraps && !direction && columns < 2) block = atSide(block, paragraphs, width, body.anchorSide);
   return { block, matrix: multiply(box.matrix, translation(startX, startY)), room, text };
 }
 
@@ -119,6 +131,21 @@ export function setDown({ block, room, text }: TextLayout, body: TextBody, box: 
 function centered(block: BlockLayout, along: number): BlockLayout {
   const { x, width } = linesOf(block), by = width >= 0 ? (along - width) / 2 - x : 0;
   return by ? { ...block, parts: block.parts.map((part) => ({ ...part, x: part.x + by })) } : block;
+}
+
+// Its paragraphs are where they would be in a box as wide as the longest line, which is at that side.
+function atSide(block: BlockLayout, paragraphs: readonly BlockParagraph[], along: number, side: 'left' | 'right'): BlockLayout {
+  // What of the free room is to the left of its lines
+  const shareOf = ({ index }: BlockLayout['parts'][number]): number => {
+    const { align = 'start', rtl } = paragraphs[index]?.paragraph ?? {};
+    return align === 'center' ? 0.5 : align === 'right' || align === (rtl ? 'start' : 'end') ? 1 : 0;
+  };
+  const free = block.parts.reduce((least, part) => part.lines.reduce((sum, { x, width }) => {
+    const after = along - part.x - x - width;
+    return Math.min(sum, shareOf(part) === 1 ? along - width : after / (1 - shareOf(part)));
+  }, least), along);
+  if (!(free > 0)) return block;
+  return { ...block, parts: block.parts.map((part) => ({ ...part, x: part.x + free * ((side === 'right' ? 1 : 0) - shareOf(part)) })) };
 }
 
 const linesOf = ({ parts }: BlockLayout): Rect =>

@@ -15,7 +15,7 @@ export { withLetters } from './letters.ts';
 export { NOTHING } from './nothing.ts';
 export { formatNumber } from './number-format.ts';
 export { plainLinksOf, withoutStyle, type PlainLinks } from './links.ts';
-export { labelsOf, writeLabel, type Label, type TextLabels } from './numbering.ts';
+export { LabelCounter, labelsOf, writeLabel, type Label, type TextLabels } from './numbering.ts';
 export { listOf, placeWith, resolveParagraph, type Place, type ResolvedParagraph } from './paragraph.ts';
 export { resolveNumber, resolveRun, type ResolvedRun } from './run.ts';
 export { definitionOf, isOlder, isOn, styleSheet, type StyleSheet } from './styles.ts';

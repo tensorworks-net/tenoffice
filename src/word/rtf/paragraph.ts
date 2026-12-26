@@ -141,8 +141,10 @@ const frame: Codec<RawParagraph> = {
       + find(WRAPS, wrap) + (dropCap ? `\\dropcapli${lines ?? 1}\\dropcapt${dropCap === 'margin' ? 2 : 1}` : '') + (locked ? '\\abslock1' : '');
   },
 };
-// A frame is one if it says where it is or how large. The wrapping of all paragraphs is \wrapdefault.
-const isFrame = ({ width, height, x, y, dropCap }: FrameProps): boolean => !!(width || height || dropCap || (x && (x.offset !== undefined || x.align || x.relativeTo !== 'column')) || (y && (y.offset !== undefined || y.align || y.relativeTo !== 'margin')));
+// A frame is one if it says where it is, how large, or what goes around it. As in .doc, \phcol\posxl and \pvmrg\posyil are where
+// a paragraph is anyway: Word writes them where a style has a frame and the paragraph none.
+const isPlace = (at: AnchorPosition | undefined, usual: AnchorPosition['relativeTo']): boolean => !!at && (at.relativeTo !== usual || at.offset !== undefined || (at.align ?? 'left') !== 'left');
+const isFrame = ({ width, height, x, y, dropCap, wrap = 'auto' }: FrameProps): boolean => !!(width || height || dropCap || wrap !== 'auto' || isPlace(x, 'column') || isPlace(y, 'margin'));
 
 // ---- all of them ----
 

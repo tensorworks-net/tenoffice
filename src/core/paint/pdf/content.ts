@@ -286,7 +286,7 @@ export class Content {
     const inner: State = { ...state, matrix, element, aside, visible, opacity: state.opacity * opacity, alone: false };
     if (link) this.links.push({ ...link, bounds: transformRect(matrix, link.bounds), element });
 
-    if (group.field && this.#page && this.#shared.hasForms && !aside && !state.unseen) return this.#field(group, group.field, matrix, element);
+    if (group.field && hasRoom(group.field.bounds) && this.#page && this.#shared.hasForms && !aside && !state.unseen) return this.#field(group, group.field, matrix, element);
 
     this.#within(() => {
       if (transform !== IDENTITY) this.add(`${numbers(...transform)} cm`);
@@ -425,6 +425,8 @@ export function lookOf(shared: Shared, scene: Scene, bounds: Rect, [a, b, c, d]:
   if (isWritten) content.add('EMC');
   return shared.file.stream({ Type: name('XObject'), Subtype: name('Form'), BBox: rectangle(bounds), Matrix: [a, b, c, d, 0, 0], Resources: content.resources }, content.data);
 }
+
+const hasRoom = ({ width, height }: Rect): boolean => width > 0 && height > 0; // what is hidden has none
 
 // The same for all of the paint, or else not a number, which equals nothing.
 function alphaOf(paint: Paint): number {

@@ -43,7 +43,7 @@ export async function write(document: WordDocument, { kind, flat }: OdtKind, { p
     const text = (content: RichText, around: OdfTarget, { defaults, drawing, inFrame }: TextOwner): XmlElement[] => {
       const inner = around as OdtTarget, place: Place | undefined = isEmpty(defaults) ? undefined : { character: defaults };
       const { insetLeft = 7.2, insetRight = 7.2 } = (drawing.type === 'shape' && drawing.body) || {}, room = (drawing.frame?.width ?? 0) - insetLeft - insetRight;
-      return inner.changes.aside(() => writeStory(content, { ...inner, inShape: !inFrame, inCell: false, inBox: true, marks: { open: 0 }, room: room > 0 ? room : inner.room }, place));
+      return inner.changes.aside(() => writeStory(content, { ...inner, inShape: !inFrame, inCell: false, inBox: true, marks: { open: 0 }, numbering: inner.numbering.another(), room: room > 0 ? room : inner.room }, place));
     };
     return {
       out, book, text, theme, inText: true, boxesAreShapes: !fromOdf, holdsText: (shape) => !fromOdf || shape.textBox === true, idOf, diagram, shared, look: new StyleWriter(shared, out, book), changes: new ChangeWriter(() => `ct${shared.count('change')}`),

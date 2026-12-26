@@ -156,6 +156,7 @@ export function sheetCommands(
       input.prepare(document).then(() => actions()!.clipboard.load()).catch(() => {});
       return (isText(selection) ? input.drawings?.text.field(document, selection) : areCells(selection) ? input.editing : undefined) ?? NOTHING;
     },
+    ready: (_, selection) => (isText(selection) ? input.drawings?.text.equations.ready(selection) : undefined),
     type: (document, selection, typing) => (areCells(selection) ? writing.type(document, selection, typing) : input.drawings?.type(document, selection, typing)),
     input: (document, selection, what) => (what.does === 'enter' ? finish(document, selection) : undefined) ?? (areCells(selection) ? enter(document, selection, what) : inputDrawn(document, selection, what)),
     key(document, selection, event) {

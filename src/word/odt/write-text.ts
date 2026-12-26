@@ -10,7 +10,7 @@ import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { ParagraphProps, TabStop, TextDirection } from '../../core/text/properties.ts';
 import { COLUMN_BREAK, isParagraph, PAGE_BREAK, paragraph, type Block, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { frameOf, type Anchor, type ControlStart, type FrameProps, type PositionedTab, type Table } from '../model.ts';
-import { resolveParagraph, type Place } from '../resolve/index.ts';
+import { resolveParagraph, type Label, type Place } from '../resolve/index.ts';
 import { frameStyle } from '../../core/odf/shapes-write.ts';
 import { writeAnchor } from './anchors.ts';
 import { isHidden } from './context.ts';
@@ -21,7 +21,7 @@ import { DIRECTIONS } from './read-table.ts';
 import type { OdtTarget } from './write-context.ts';
 import { findIndex, writeIndex } from './write-indexes.ts';
 import { InlineWriter, without } from './write-inline.ts';
-import { ListNest, type ListPlace } from './write-lists.ts';
+import { ListNest, type ListPlace, type Numbering } from './write-lists.ts';
 import type { ParagraphExtras, WrittenParagraph } from './write-styles.ts';
 import { writeTable } from './write-table.ts';
 
@@ -134,6 +134,7 @@ export class TextWriter {
 
   // What the element says is for the first of the chain. The last one deleted, among the changes, says it for the rest.
   #paragraph(chain: readonly Paragraph[], extras: ParagraphExtras = {}): void {
+    const labels = chain.map(this.#target.numbering.labelOf);
     const { look, changes } = this.#target, block = chain[0]!, first = this.#takeFirst(), { mark = {} } = chain.at(-1)!;
     const looks = chain.map((one, i): WrittenParagraph => {
       const { pageBreakBefore } = one.props, breaks = i === 0 && first.attributes ? {} : { 'fo:break-before': startsColumn(one) ? 'column' : pageBreakBefore ? 'page' : pageBreakBefore === false ? 'auto' : undefined };
@@ -143,8 +144,8 @@ export class TextWriter {
     const waiting = this.#waiting;
     this.#waiting = [];
     const nodes = [...waiting];
-    const { name, attributes, list } = this.#kindOf(block, written);
-    this.#content(chain, looks, nodes);
+    const { name, attributes, list } = this.#kindOf(block, written, this.#target.numbering, labels[0]);
+    this.#content(chain, looks, labels, nodes);
     append(nodes, changes.enter({ ...(mark.inserted && { inserted: mark.inserted }), ...(mark.movedTo && { movedTo: mark.movedTo }) }));
     const element = xml(name, { 'text:style-name': written.style, ...attributes, 'loext:marker-style-name': look.mark(mark, looks.at(-1)!, block.content) }, nodes);
     const done = list ? this.#nest.add(list, element) : this.#nest.end();
@@ -153,8 +154,8 @@ export class TextWriter {
   }
 
   // Whether it is a heading, and the list it has to be in: numbers of headings need none.
-  #kindOf(block: Paragraph, { resolved }: WrittenParagraph): { readonly name: string; readonly attributes: Record<string, string | number | undefined>; readonly list: ListPlace | undefined } {
-    const { shared: { lists, document }, numbering } = this.#target, level = block.props.outlineLevel ?? resolved.props.outlineLevel, list = numbering.place(resolved.props.list), heading = level !== undefined && level < 9, attributes: Record<string, string | number | undefined> = {};
+  #kindOf(block: Paragraph, { resolved }: WrittenParagraph, numbering: Numbering, label: Label | undefined): { readonly name: string; readonly attributes: Record<string, string | number | undefined>; readonly list: ListPlace | undefined } {
+    const { shared: { lists, document } } = this.#target, level = block.props.outlineLevel ?? resolved.props.outlineLevel, list = numbering.place(resolved.props.list, label), heading = level !== undefined && level < 9, attributes: Record<string, string | number | undefined> = {};
     let listed = list !== undefined;
     if (heading) {
       attributes['text:outline-level'] = level + 1;
@@ -181,7 +182,7 @@ export class TextWriter {
   #inline = (content: readonly Inline[], look: WrittenParagraph, after: readonly XmlNode[] = []): XmlNode[] => new InlineWriter(this.#target, look, writeStory).write(content, after);
 
   // The text of one paragraph, or of all that is left of several, with marks where some was deleted.
-  #content(chain: readonly Paragraph[], looks: readonly WrittenParagraph[], nodes: XmlNode[]): void {
+  #content(chain: readonly Paragraph[], looks: readonly WrittenParagraph[], labels: readonly (Label | undefined)[], nodes: XmlNode[]): void {
     const { changes } = this.#target;
     let kept: Inline[] = [], look = looks[0]!, gone: { readonly like: Inline['props']; readonly paragraphs: GoneParagraph[] } | undefined;
     const flushKept = (): void => {
@@ -197,7 +198,7 @@ export class TextWriter {
     const remove = (props: Inline['props'], inlines: readonly Inline[], block: Paragraph): void => {
       flushKept();
       if (gone && !(sameRevision(deletionOf(gone.like), deletionOf(props)) && sameRevision(gone.like.inserted, props.inserted))) flushGone();
-      gone ??= { like: props, paragraphs: [{ block, look, content: [] }] };
+      gone ??= { like: props, paragraphs: [{ block, look, label: labels[chain.indexOf(block)], content: [] }] };
       append(gone.paragraphs.at(-1)!.content, inlines);
     };
     for (const [i, block] of chain.entries()) {
@@ -214,17 +215,18 @@ export class TextWriter {
       if (i === chain.length - 1) break;
       remove(mark, [], block);
       look = looks[i + 1]!;
-      gone!.paragraphs.push({ block: chain[i + 1]!, look, content: [] });
+      gone!.paragraphs.push({ block: chain[i + 1]!, look, label: labels[i + 1], content: [] });
     }
     flushGone();
     flushKept();
   }
   #deleted(paragraphs: readonly GoneParagraph[]): XmlElement[] {
-    const nest = new ListNest(this.#target.numbering, this.#listId), out: (XmlElement | undefined)[] = [];
-    for (const { block, look, content } of paragraphs) {
-      const { name, attributes, list } = this.#kindOf(block, look), element = xml(name, { 'text:style-name': look.style, ...attributes }, this.#inline(content.map((inline) => ({ ...inline, props: unmarked(inline.props) })), look));
+    const numbering = this.#target.numbering.another(), nest = new ListNest(numbering, this.#listId), out: (XmlElement | undefined)[] = [];
+    for (const { block, look, label, content } of paragraphs) {
+      const { name, attributes, list } = this.#kindOf(block, look, numbering, label), element = xml(name, { 'text:style-name': look.style, ...attributes }, this.#inline(content.map((inline) => ({ ...inline, props: unmarked(inline.props) })), look));
       append(out, list ? [nest.add(list, element)] : [nest.end(), element]);
     }
+    if (paragraphs.length > 1) this.#target.numbering.passOver(numbering);
     return [...out, nest.end()].filter((element) => element !== undefined);
   }
 
@@ -305,7 +307,7 @@ const NOWHERE: Place = Object.freeze({});
 // A box with a table that floats, which goes on on the next page: only then, and only so, LibreOffice lets it.
 const FLOATING = { 'text:anchor-type': 'paragraph', 'loext:may-break-between-pages': 'true' };
 
-interface GoneParagraph { readonly block: Paragraph; readonly look: WrittenParagraph; readonly content: Inline[] }
+interface GoneParagraph { readonly block: Paragraph; readonly look: WrittenParagraph; readonly label: Label | undefined; readonly content: Inline[] }
 
 const unmarked = <T extends Inline['props']>({ inserted: _, deleted: __, movedFrom: ___, movedTo: ____, formatChange: _____, ...props }: T): Inline['props'] => props;
 const isMark = ({ embed }: Inline): boolean => /^(bookmark|comment|permission)/.test(embed?.type ?? '');

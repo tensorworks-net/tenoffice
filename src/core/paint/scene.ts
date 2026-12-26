@@ -137,6 +137,7 @@ export interface GroupItem extends Source {
   readonly link?: { readonly url?: string; readonly anchor?: string; readonly bounds: Rect }; // PDF and SVG make it clickable
   readonly tag?: Tag;
   readonly field?: Field;      // a PDF can make it a place to fill in
+  readonly isLasting?: boolean; // the same object will be painted again, here or elsewhere, as a tile of a sheet that is scrolled: a canvas keeps a picture of it
 }
 
 // A place in a form. What the group draws is what is in it now.

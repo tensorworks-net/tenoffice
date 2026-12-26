@@ -59,7 +59,7 @@ test('with nothing selected it gets a text box in the middle of the slide, and w
   me.type('1/2 ');
   const { shapes } = me.document.slides[0]!, { frame, text } = shapes[1] as Shape;
   expect([shapes.length, textOf(me.document, 1), text!.blocks[0]]).toMatchObject([2, '[1/2]', { content: [{ embed: { display: true } }] }]);
-  expect(Math.abs(frame!.x + frame!.width / 2 - 480)).toBeLessThan(1);
+  expect([frame!.x, frame!.width > 5 && frame!.width < 60, frame!.height > 15 && frame!.height < 60]).toEqual([432, true, true]); // no larger than what is in it
 });
 
 test('a click goes into it, and a drag selects a part, which is copied and typed over', async () => {

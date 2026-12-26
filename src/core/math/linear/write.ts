@@ -14,7 +14,7 @@ export interface LinearOptions {
 // Words that say what they are, without the rest of it: with anything next to them they are read otherwise.
 const WORD = /^(?:"[^"]*"|[\p{L}\p{M}]+|[\p{Nd}.,]*\p{Nd}|\p{Nd}+\p{L}+)$/u, ONE_LETTER = /^(?:.\p{M}*|\p{Nd}+(?:[.,]\p{Nd}+)*)$/u;
 // Not with a $, for with that V8 does not find a letter of two units.
-const ENDS_OPEN = /[\p{L}\p{N}](?![^])/u, STARTS_WORD = /^[\p{L}\p{N}\p{M}]/u;
+const ENDS_OPEN = /[\p{L}\p{N}](?![^])/u, STARTS_WORD = /^[\p{L}\p{N}\p{M}]/u, GOES_ON = /^[.,]\p{Nd}/u;
 
 export function toLinear(source: Equation | Row, { exact = false }: LinearOptions = {}): string {
   // What is inside is asked for more than once, to see whether it needs brackets, and so at every level.
@@ -30,7 +30,7 @@ export function toLinear(source: Equation | Row, { exact = false }: LinearOption
       const own = one(node);
       if (!own) return;
       const alone = node.type === 'fraction' && STARTS_WORD.test(own);
-      if ((open && STARTS_WORD.test(own)) || (alone && ENDS_OPEN.test(text))) text += ' ';
+      if ((open && (STARTS_WORD.test(own) || GOES_ON.test(own))) || (alone && ENDS_OPEN.test(text))) text += ' ';
       text += own;
       open = isStructure(node) && ENDS_OPEN.test(own);
     });

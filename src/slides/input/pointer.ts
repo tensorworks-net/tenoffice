@@ -332,7 +332,9 @@ export class SlidePointer {
     const table = this.#options.editor.restore(kept), path = table && isDrawn(table) ? table.drawings[0]?.path : undefined;
     if (!path) return [];
     const cells = selectCells(path, { top: 0, left: 0, bottom: 0, right: 0 });
-    return (of === 'columns' ? resizeColumn(document, cells, index, to[0] - from[0]) : resizeRow(document, cells, index, to[1] - from[1])).ops;
+    if (of === 'columns') return resizeColumn(document, cells, index, to[0] - from[0]).ops;
+    const view = this.#options.view(document), edges = view && tableEdges(view.sheet, path, view.environment)?.rows;
+    return resizeRow(document, cells, index, to[1] - from[1], edges && edges[index + 1]! - edges[index]!).ops;
   }
 
   // What Escape does first. False: nothing is being dragged or drawn.

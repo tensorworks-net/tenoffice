@@ -270,6 +270,14 @@ export function toDelta(text: RichText): DeltaItem[] {
   return delta;
 }
 
+// What it comes to in letters when a stretch of a text is moved: `to` counts without it.
+export function moving(text: RichText, move: number, count: number, to: number): Delta {
+  const insert = toDelta(sliceText(text, move, move + count));
+  return to < move
+    ? [{ retain: to }, ...insert, { retain: move - to }, { delete: count }]
+    : [{ retain: move }, { delete: count }, { retain: to - move }, ...insert];
+}
+
 // Where an offset ends up after an edit. Text inserted exactly there goes after it with side -1, before it with side 1.
 // Undefined if `strict` and what was at the offset has been deleted.
 export function mapOffset(delta: Delta, offset: number, side: -1 | 1 = 1, strict = false): number | undefined {

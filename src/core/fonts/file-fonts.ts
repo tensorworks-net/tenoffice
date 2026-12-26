@@ -9,6 +9,7 @@ import type { FontFace, FontMetrics, Fonts, GlyphRun, TextOptions } from './font
 import { KnownWidths, type WordWidths } from './known-widths.ts';
 import type { LineMeasure } from './tables.ts';
 import { officeFont } from './office-fonts.ts';
+import { officeWidth } from './office-pairs.ts';
 import { extra } from './extras.ts';
 import { hasLetters, widthWith } from './letterings.ts';
 import type { Letters } from './office-letters.ts';
@@ -141,7 +142,8 @@ class FontFiles implements FileFonts {
 
   width(text: string, font: Font, options?: TextOptions): number { return this.known.width(text, font, options); }
   private readonly known = new KnownWidths((font) => this.choose(font)?.words, (text, font, options) => {
-    const chosen = this.choose(font)!, { letters, ratio } = chosen, widthOf = (part: string): number | undefined => (options.features?.includes('smcp') ? undefined : chosen.office?.width(part));
+    const chosen = this.choose(font)!, { letters, ratio } = chosen, { office: like } = chosen,
+      widthOf = (part: string): number | undefined => like && officeWidth(like, like.font, part, options.features);
     const known = letters && hasLetters(text) ? letters() : undefined;
     const office = widthOf(text) ?? (known ? widthWith(known, text, (part) => widthOf(part) ?? this.measure(part, font, options) * ratio) : undefined);
     if (office === undefined) return this.measure(text, font, options) * ratio;

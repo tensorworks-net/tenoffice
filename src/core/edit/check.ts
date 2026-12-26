@@ -108,6 +108,7 @@ const SHAPES: readonly (readonly [own: string, test: Test, others: Shape])[] = [
   ['insert', isSome((item) => item !== undefined && isData(item)), GAP],
   ['add', isCount, GAP],
   ['move', isSome(isRange), GAP],
+  ['bring', (value) => Array.isArray(value) && value.length === 2 && isIdOrEnd(value[0]) && isId(value[1]), GAP],
   ['delete', isSome(isRange), [OBJECT]],
   ['format', isPairs, [OBJECT, ['props', isMaybe(isLook)], ['paragraph', isMaybe(isLook)]]],
   ['cells', isSome(isCellChange), [OBJECT]],
@@ -186,7 +187,7 @@ export interface Past {
 }
 
 const GOES_INTO: readonly (readonly [own: string, kinds: readonly Kind[]])[] = [
-  ['write', ['text']], ['insert', ['list', 'nothing']], ['add', ['rows']], ['move', ['list']], ['delete', ['text', 'list', 'rows']],
+  ['write', ['text']], ['insert', ['list', 'nothing']], ['add', ['rows']], ['move', ['list']], ['bring', ['text']], ['delete', ['text', 'list', 'rows']],
   ['format', ['text', 'rows']], ['cells', ['grid']], ['carry', ['grid']], ['key', ['object', 'text']],
 ];
 
@@ -255,8 +256,14 @@ export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past
     if (!op.format.every((id) => isThere([...id, 1]))) return 'It formats what is not there';
     return op.format.some(isYetToCome) || sequence.arePairs(op.format) ? undefined : 'It formats from the end to the beginning';
   }
+  if ('bring' in op) {
+    const ends = op.bring.filter((id) => id !== null);
+    if (!ends.every(knows)) return 'It moves what whoever made it could not know of';
+    if (!ends.every((id) => isThere([...id, 1]))) return 'It moves what is not there';
+    if (!ends.some(isYetToCome) && ends.length > 1 && !sequence.arePairs([ends[0]!, ends[1]!])) return 'It moves from the end to the beginning';
+  }
   if ('delete' in op || 'move' in op) {
-    const isElement = (run: ItemRun): boolean => !run.state?.element; // and not only a place where one has been moved to
+    const isElement = ({ state }: ItemRun): boolean => !state?.element && !state?.isPlace; // and not only where something has been moved to
     for (const range of 'delete' in op ? op.delete : op.move) {
       const [other, counter, length] = range;
       if (!knows([other, counter + length - 1])) return 'It is about what whoever made it could not know of';
@@ -282,7 +289,7 @@ function bringIn({ ops, starts }: Pending, object: ObjectId, from: number, lengt
   for (let i = low - 1, at = from; i >= 0 && i < starts.length && at < from + length; i++) {
     const op = ops[i]!, end = starts[i]! + opLength(op);
     if (end <= at) continue;
-    if (!('after' in op) || op.object !== object || (!withPlaces && 'move' in op)) return false;
+    if (!('after' in op) || op.object !== object || (!withPlaces && ('move' in op || 'bring' in op))) return false;
     at = end;
     if (at >= from + length) return true;
   }

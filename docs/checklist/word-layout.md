@@ -15,7 +15,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Page numbers with the chapter in them (`chapStyle`): that of the heading the page begins with, or the last one before it
 - [x] Headers and footers for the first page, even and other pages, from the section before if there are none; they push the text away when they grow. Where one is missing (a first page of its own without a header) it takes no room; LibreOffice keeps an empty line for it
 - [x] Page borders, measured from the page or the text, on all, the first or all but the first page, before or behind the text
-- [-] Page borders made of pictures (apples, hearts…): the pictures are Microsoft's and not in the file. Nothing is drawn
+- [x] Page borders made of pictures (apples, hearts…), of motifs of our own (`core/drawing/border-art`), for Word's are Microsoft's and not in the file
 - [x] Page color and other backgrounds. Word itself shows them on the screen and prints them only if told to
 - [x] Line numbers: every so many, start, distance, anew by page or section or never, suppressed by paragraph
 - [x] Document grid (`docGrid`): the height of lines; room added to every character (`linesAndChars`), and characters of East Asia in the middle of units as wide as the text in Normal (`snapToChars`). In cells only the characters go by it. LibreOffice makes its units another way
