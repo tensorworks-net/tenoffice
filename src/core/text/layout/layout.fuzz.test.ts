@@ -8,7 +8,7 @@ import { caretAt, layoutParagraph, moveVisually, nextLetter, offsetAt, paintLine
   type LayoutOptions,
   type LayoutParagraph, type LineRegion, type TextStyle } from '../layout.ts';
 
-const RUNS = Number(process.env['FUZZ'] ?? 400);
+const RUNS = Number(process.env['FUZZ'] ?? 400), FIRST = Number(process.env['SEED'] ?? 1);
 const fonts = fixedFonts();
 const WORDS = ['a', 'word', 'hyphen-ated', 'in\u00advis\u00adible', 'no\u00a0break', 'averyverylongwordthatfitsnowhere', '12.5',
   '(x)', '“q”',
@@ -119,7 +119,7 @@ function problems(paragraph: LayoutParagraph, options: LayoutOptions): string[] 
 
 test('any paragraph in any width', () => {
   const failures: string[] = [];
-  for (let seed = 1; seed <= RUNS; seed++) {
+  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const roll = dice(seed), paragraph = paragraphOf(roll), width = pick(roll, [0, 5, 30, 80, 150, 300]);
     const options: LayoutOptions = { fonts, width, ...(roll(3) === 0 && { region: region(width) }) };
     let found: string[];
@@ -129,4 +129,4 @@ test('any paragraph in any width', () => {
     if (found.length) failures.push(`${where}: ${JSON.stringify(text)}\n${found.slice(0, 3).join('\n')}`);
   }
   expect(failures.length, failures.slice(0, 8).join('\n\n')).toBe(0);
-}, 60_000);
+}, 60_000 + 20 * RUNS);

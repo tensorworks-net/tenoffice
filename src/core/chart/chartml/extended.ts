@@ -11,6 +11,7 @@ import type {
 } from '../model.ts';
 import { simpleText } from '../paint/number.ts';
 import { extensions, kept, type Field, type Mutable } from './codec.ts';
+import { numbered } from './data.ts';
 import { look, readRich, textLook, writeRich } from './looks.ts';
 
 const LAYOUTS = words({
@@ -61,15 +62,17 @@ function readDimension(element: XmlElement | undefined, context: ReadContext): C
   });
 }
 
-// Categories are words here: dates and numbers are said as their format shows them.
+// Categories are words here: dates and numbers are said as their format shows them. And among the values are only numbers: PowerPoint does not
+// open a file with an error or a word there.
 function writeDimension(data: ChartData | undefined, name: 'cx:numDim' | 'cx:strDim', type: string, context: WriteContext, date1904?: boolean): XmlElement | undefined {
   const said = (value: number | string): string => (name === 'cx:strDim' && data?.format && typeof value === 'number' ? simpleText(value, data.format, date1904) : String(value));
+  const shown = (level: readonly DataValue[]): readonly DataValue[] => (name === 'cx:strDim' ? level : numbered(level).map((value) => (typeof value === 'number' ? value : null)));
   return data && xml(name, { type },
     data.formula !== undefined && xml('cx:f', { dir: data.byRow ? 'row' : undefined }, data.formula),
     writeAll(data, context, kept('cx:nf')),
     (data.values.length || data.levels ? [data.values, ...(data.levels ?? [])] : []).map((level) =>
       xml('cx:lvl', { ptCount: level.length, formatCode: name === 'cx:numDim' ? data.format : undefined },
-        level.map((value, idx) => value !== null && xml('cx:pt', { idx }, said(value))))));
+        shown(level).map((value, idx) => value !== null && xml('cx:pt', { idx }, said(value))))));
 }
 
 const VALUES = ['val', 'size', 'colorVal']; // what the numbers are called depends on the kind of chart

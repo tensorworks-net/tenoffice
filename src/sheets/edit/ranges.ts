@@ -1,20 +1,22 @@
-// Reckoning with many ranges. A filter can leave thousands of them one below the other, so they are gone through from top to
-// bottom, and each is compared only with those that are beside it.
+// Reckoning with many ranges. A filter can leave thousands of them one below the other, and what is pasted into whole rows thousands side
+// by side, so they are gone through from top to bottom or from left to right, and each is compared only with those that are beside it.
 import { append } from '../../core/lists.ts';
 import type { CellRange } from '../grid.ts';
 import { intersection, without } from '../refs.ts';
 
 // For each range which of some others it shares cells with, by their index, the topmost first.
 export function meeting(ranges: readonly CellRange[], others: readonly CellRange[]): number[][] {
-  const found = ranges.map((): number[] => []), byTop = (list: readonly CellRange[]): number[] =>
-    Array.from(list.keys()).sort((a, b) => list[a]!.top - list[b]!.top);
-  const coming = byTop(others);
+  const many = (key: keyof CellRange): number => new Set(others.map((range) => range[key])).size;
+  const isAcross = many('left') > many('top'), [first, last] = isAcross ? ['left', 'right'] as const : ['top', 'bottom'] as const;
+  const inOrder = (list: readonly CellRange[]): number[] => Array.from(list.keys()).sort((a, b) => list[a]![first] - list[b]![first]);
+  const found = ranges.map((): number[] => []), coming = inOrder(others);
   let open: number[] = [], next = 0;       // others that begin before a range ends, and end after it begins
-  for (const i of byTop(ranges)) {
+  for (const i of inOrder(ranges)) {
     const range = ranges[i]!;
-    while (next < coming.length && others[coming[next]!]!.top <= range.bottom) open.push(coming[next++]!);
-    open = open.filter((other) => others[other]!.bottom >= range.top);
+    while (next < coming.length && others[coming[next]!]![first] <= range[last]) open.push(coming[next++]!);
+    open = open.filter((other) => others[other]![last] >= range[first]);
     found[i] = open.filter((other) => intersection(range, others[other]!));
+    if (isAcross) found[i]!.sort((a, b) => others[a]!.top - others[b]!.top);
   }
   return found;
 }

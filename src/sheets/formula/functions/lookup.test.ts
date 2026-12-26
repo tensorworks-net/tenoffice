@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Cell } from '../../model.ts';
-import { Bench, type Cases, results, sheetOf } from '../testing.ts';
+import { Bench, type Cases, type Entries, results, sheetOf } from '../testing.ts';
 
 const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => expect(await results(cases, cells)).toEqual(cases);
 
@@ -19,6 +19,14 @@ test('looking up what is in an empty cell looks for 0', () => check({
 test('looking up in what is not sorted', () => check({
   'LOOKUP(33,{33,33,33,33,33,33,5,33,100,33},{0,1,2,3,4,5,6,7,8,9})': 5, 'LOOKUP(33,{33,33,33,33,10,33,33,33,5,33,100},{0,1,2,3,4,5,6,7,8,9,10})': 7, 'MATCH(5,{0,1,2,5,9,-9,-5,-2,-1})': 4,
   'MATCH(1,SEQUENCE(3000)^0)': 3000,
+}));
+
+// Asked Excel 2021: what is halved is all of the range, whatever is used of the sheet. So nothing changes when something is written elsewhere.
+test.each<Entries>([{}, { Z30: 1 }])('looking up in what is not sorted, with empty cells behind it', (elsewhere) => check({
+  'LOOKUP(6,A1:A14)': 1, 'LOOKUP(4,A1:A20)': 3, 'MATCH(2,B1:B6)': 3, 'LOOKUP(2,B1:B6)': 0, 'LOOKUP(4,C1:C35)': 0, 'LOOKUP(8,C:C)': 0,
+  'MATCH(1,D1:D12)': 2, 'XMATCH(7,B1:B9,1,2)': 4, 'XMATCH(3,A1:A16,0,2)': 2,
+}, {
+  A1: 0, A2: 3, A3: 6, A4: 3, A5: 8, A6: 2, A7: 4, A8: 'x', A11: 5, A12: 6, A13: 1, B1: 6, B2: 5, B3: 0, C3: 5, C4: 0, C5: 8, C6: 1, C8: 1, C9: 0, D1: 6, D2: 1, D5: 5, D6: 7, D7: 8, D8: 8, D10: 7, D11: 1, ...elsewhere,
 }));
 
 test('the column and the kind of a lookup', () => check({

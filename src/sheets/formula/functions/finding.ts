@@ -92,34 +92,44 @@ export const compareAll = (a: Value, b: Value): number => rank(a) - rank(b) || (
 
 const MANY = 500;                          // of the same: then halving is quicker than going through them
 
-// In a sorted line, the last place of what is not greater than the value (or with `descending`, not less), by halving.
-// With an `order` of their own, all values count; without, only those of the kind that is looked for. Once the value is
-// found, the last of those that follow each other is taken: this shows when the line is not sorted after all.
-export function findSorted(line: Line, wanted: Value, descending = false, order?: (a: Value, b: Value) => number): number {
-  const value = order ? wanted : wanted ?? 0;
+// In a sorted line, the last place of what is not greater than the value, by halving, for LOOKUP, MATCH and VLOOKUP. Only values of the
+// kind that is looked for count. Once the value is found, the last of those that follow each other is taken. This and which places are
+// looked at shows when the line is not sorted after all: then it is what Excel finds. It halves all of the line, not what is used of it.
+export function findSorted(line: Line, wanted: Value): number {
+  const value = wanted ?? 0;
   if (isError(value)) return -1;
-  const isSame = (other: Value): boolean => (order ? order(other, value) === 0 : sameKind(other, value) && compare(other, value) === 0);
-  let low = 0, high = line.filled - 1, found = -1;
+  let low = 0, high = line.length - 1, found = -1;
   while (low <= high) {
-    const middle = (low + high) >> 1;
+    const middle = (low + high) >> 1, last = Math.min(high, line.filled - 1);
     let probe = middle;                    // values of another kind say nothing: look further on
-    if (!order) while (probe <= high && !sameKind(line.at(probe), value)) probe++;
-    if (probe > high) {
-      high = middle - 1;
-      continue;
-    }
-    const side = (order ?? compare)(line.at(probe), value) * (descending ? -1 : 1);
-    if (side <= 0) {
+    while (probe <= last && !sameKind(line.at(probe), value)) probe++;
+    const side = probe > last ? undefined : compare(line.at(probe), value);
+    if (side === undefined) high = middle - 1;
+    else if (side > 0) high = probe - 1;
+    else {
       found = probe;
       if (side === 0) {
         const end = Math.min(high, probe + MANY);
-        while (found < end && isSame(line.at(found + 1))) found++;
+        while (found < end && sameKind(line.at(found + 1), value) && compare(line.at(found + 1), value) === 0) found++;
         if (found < end || end === high) return found;
       }
       low = found + 1;
-    } else high = middle - 1;
+    }
   }
   return found;
+}
+
+// The same for XLOOKUP and XMATCH, where all values count: a place of the value, or -1, and how many are before it. Of several the
+// same it is the first, or in a line that descends the last.
+export function findByHalving(line: Line, wanted: Value, descending: boolean): { readonly same: number; readonly before: number } {
+  let low = 0, high = line.length - 1, same = -1;
+  while (low <= high) {
+    const middle = (low + high) >> 1, side = compareAll(line.at(middle), wanted);
+    if (side === 0) same = middle;
+    if (descending ? side >= 0 : side < 0) low = middle + 1;
+    else high = middle - 1;
+  }
+  return { same, before: low };
 }
 
 // For MATCH(…,-1): the last of those at the beginning that are not less than the value, or the first that is the same.

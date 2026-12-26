@@ -3,7 +3,7 @@ import { applyAll, chain, type Op, type Path } from '../../core/document/op.ts';
 import { isEmpty } from '../../core/text/text.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
 import type { Workbook } from '../model.ts';
-import { contains, intersection, parseRange } from '../refs.ts';
+import { contains, intersection, parseRange, without } from '../refs.ts';
 import { shiftReferences } from '../shift.ts';
 import { cutLinks, unmerge } from './attached.ts';
 import { copy } from './clip.ts';
@@ -67,12 +67,10 @@ export function moveCells(workbook: Workbook, selection: SheetSelection, to: She
   const clip = isHere ? undefined : copy(workbook, selection)!;
   const attached = { merges: true, conditions: true, validations: true, links: true, comments: true };
   const { ops } = chain(workbook, selection,
-    // Merges and links that are pasted over in part do not go by themselves.
+    // Merges and links that are pasted over in part do not go by themselves. What moves is not pasted over.
     () => {
-      const goes = (text: string): boolean => isHere && contains(range, parseRange(text)!);
-      const merges = other.merges?.map((merge) => (goes(merge) ? '' : merge)) ?? [];
-      const links = other.links?.map((link) => (goes(link.range) ? { ...link, range: '' } : link)) ?? [];
-      return { ops: [...unmerge(target, { ...other, merges }, [area]), ...cutLinks(target, { ...other, links }, [area])], selection };
+      const over = isHere ? without(area, range) : [area];
+      return { ops: [...unmerge(target, other, over), ...cutLinks(target, other, over)], selection };
     },
     (book) => ({ ops: [...cells(book), ...widthsOf(workbook, index, target, range, area)], selection }),
     // In another sheet, what is attached to the cells is new.

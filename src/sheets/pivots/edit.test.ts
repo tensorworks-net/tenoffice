@@ -216,6 +216,14 @@ test('cells keep the look they were given, new ones look like others of their ki
   expect([5, 6, 7].map((row) => after.cell(row, 1)?.format)).toEqual([bold, undefined, bold]);
 });
 
+test('a table is as wide as the caption of its columns when all of them are hidden, so that this goes with the next change', () => {
+  const hidden = made({
+    rows: ['Region'], columns: [{ field: 'Item', hidden: ['Tea', 'Coffee'] }], values: [], options: { totalRow: false, totalColumn: false },
+  });
+  expect(cells(hidden)).toEqual([['', 'Column Labels'], ['Row Labels', '']]);
+  expect(cells(done(hidden, changePivot(hidden, at, { columns: [], values: ['Price'] })))).toEqual([['Row Labels', 'Sum of Price'], ['North', 90], ['South', 60]]);
+});
+
 test('formulas of calculated fields are of the sums', async () => {
   const { Calculation } = await import('../formula/index.ts');
   const calculation = new Calculation(data),

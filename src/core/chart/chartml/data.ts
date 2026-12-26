@@ -67,7 +67,7 @@ const text = (element: XmlElement | undefined): string => element?.children.filt
 
 // Office does not open a file in which a word is among numbers. In its place Excel has a 0, for that is where it draws it; errors may be there.
 const isWord = (value: DataValue): boolean => typeof value === 'string' && !value.startsWith('#');
-const numbered = (values: readonly DataValue[]): readonly DataValue[] => (values.some(isWord) ? values.map((value) => (isWord(value) ? 0 : value)) : values);
+export const numbered = (values: readonly DataValue[]): readonly DataValue[] => (values.some(isWord) ? values.map((value) => (isWord(value) ? 0 : value)) : values);
 
 const points = (values: readonly DataValue[], formats?: ChartData['formats']): XmlNode[] =>
   values.flatMap((value, idx) => (value === null ? [] : [xml('c:pt', { idx, formatCode: formats?.[idx] }, xml('c:v', null, String(value)))]));

@@ -5,8 +5,9 @@ import { dice } from '../../../../test/dice.ts';
 import { Draft } from '../../drawing/edit/draft.ts';
 import { Editor } from '../../edit/index.ts';
 import { equal } from '../../equal.ts';
-import type { Chart } from '../model.ts';
-import { sourceOf, tableOf } from '../table.ts';
+import type { Chart, DataValue } from '../model.ts';
+import { simpleText } from '../paint/number.ts';
+import { type ChartColumn, sourceOf, tableOf } from '../table.ts';
 import { painted, written } from '../testing.ts';
 import { faultsOfChart, repairChart } from './check.ts';
 import { pathOf } from './elements.ts';
@@ -16,8 +17,14 @@ const RUNS = Number(process.env['FUZZ'] ?? 10), FIRST = Number(process.env['SEED
 const of = (document: ChartDocument): Chart => document.shapes[0]!.chart;
 const PATH = ['shapes', 0];
 
-// Rows at the end with nothing in them are not kept in a file, nor that a cell is empty text.
-const cells = (chart: Chart): unknown => { const { columns } = tableOf(chart); return columns.map(({ role, name, cells }) => [role, name === '' || name === null ? null : String(name), cells.map((cell) => (cell === '' ? null : cell)).join().replace(/,+$/, '')]); };
+// Rows at the end with nothing in them are not kept in a file, nor that a cell is empty text. A word among numbers, also
+// an empty one, is a 0 there. The kinds since 2016 have no errors among them, and dates among names are texts (chartml).
+function kept(cell: DataValue, { role, format }: ChartColumn): DataValue {
+  if (role === 'categories') return typeof cell === 'number' && format ? simpleText(cell, format) : cell === '' ? null : cell;
+  return typeof cell !== 'string' ? cell : cell.startsWith('#') ? null : 0;
+}
+const cells = (chart: Chart): unknown => tableOf(chart).columns.map((column) =>
+  [column.role, column.name === '' || column.name === null ? null : String(column.name), column.cells.map((cell) => kept(cell, column)).join().replace(/,+$/, '')]);
 
 test(`${RUNS} random sessions leave whole charts, and undo takes all of it back`, () => {
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {

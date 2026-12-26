@@ -13,7 +13,7 @@ import {
 } from './index.ts';
 import { deltaOf } from './pieces.ts';
 
-const RUNS = Number(process.env['FUZZ'] ?? 60);
+const RUNS = Number(process.env['FUZZ'] ?? 60), FIRST = Number(process.env['SEED'] ?? 1);
 const UNITS = ['letter', 'word', 'paragraph', 'text'] as const;
 const STARTS = ['|\n', 'ab cd|\nef\n', 'a<b\n#c>d\n«e\nf\n»g(h)\n', '#a{b\n«#c}\n»\n', '#\n#\n', '{a<*b*(c)d>e}\n«(a)\n»«b\n#c\n»d\n'];
 const FRAGMENTS = ['x', 'x\n', 'x\ny', '#', '#x', 'x#y\n', '<x>', '(1)', '{x\ny}', '«x\n»', '«x\n#y\n»z'];
@@ -43,7 +43,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 };
 
 test(`${RUNS} random sessions leave a text`, () => {
-  for (let seed = 1; seed <= RUNS; seed++) {
+  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const roll = dice(seed), editor = new Editor<RichText, TextSelection>(parse(pick(roll, STARTS)).text, { joinWithin: -1 });
     editor.selection = select([], 0, 0);
     const before = editor.document;
@@ -76,7 +76,7 @@ const mend = (text: RichText): Delta => deltaOf([...textProblems(text)].filter((
 const UNMARKED = ['A paragraph without its mark', 'No paragraph at all'];
 
 test(`${RUNS * 10} commands on what others have left`, () => {
-  for (let seed = 1; seed <= RUNS * 10; seed++) {
+  for (let seed = FIRST; seed < FIRST + RUNS * 10; seed++) {
     const roll = dice(seed), text = parse(pick(roll, LEFT)).text, name = pick(roll, Object.keys(COMMANDS).filter((name) => name !== 'anywhere'));
     const mended = applyDelta(text, mend(text)), a = settle(text, roll(textLength(text) + 1))!, b = roll(3) ? a : roll(textLength(text) + 1), again = roll(1e9);
     const selection = select([], Math.min(a, b), Math.max(a, b));

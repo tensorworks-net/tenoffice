@@ -185,6 +185,13 @@ test('a link to a place that is gone leads nowhere', () => {
   expect(after.sheets[0]!.links!.map(({ link }) => link.anchor)).toEqual(['#REF!A4', 'S!#REF!']);
 });
 
+test('a link goes along with those of its cells that move', () => {
+  const book = workbook([sheet('S', {}, { links: [{ range: 'A1:B3', link: { url: 'u' } }, { range: 'D1', link: { url: 'v' } }] })]);
+  const links = (edit: SheetEdit): string[] => edited(book, edit).sheets[0]!.links!.map(({ range, link }) => `${range} ${link.url}`);
+  expect(links({ move: parseRange('B1:B3')!, to: { row: 0, column: 7 } })).toEqual(['A1:A3 u', 'H1:H3 u', 'D1 v']);
+  expect(links({ delete: 'columns', at: 1, count: 2, within: [0, 0] })).toEqual(['A2:B3 u', 'A1 u', 'B1 v']);
+});
+
 test('a condition stays on the cells that do not move', () => {
   const book = workbook([sheet('S', {}, { conditions: [{ ranges: 'A1:B3', priority: 1, rule: { type: 'duplicates' } }] })]);
   expect(edited(book, { move: parseRange('B2')!, to: { row: 4, column: 4 } }).sheets[0]!.conditions![0]!.ranges).toBe(

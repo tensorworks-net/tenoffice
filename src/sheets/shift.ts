@@ -249,10 +249,11 @@ const shiftSparklines: Shifter<SparklineGroup> = (group, shift) => {
   return lines.length ? { ...group, lines, ...(group.dates !== undefined && { dates: shift.formula(group.dates) }) } : undefined;
 };
 
-const shiftLink: Shifter<NonNullable<Sheet['links']>[number]> = (item, shift) => {
-  const range = shift.range(item.range), { anchor } = item.link;
-  if (range === undefined) return undefined;
-  return { ...item, range, ...(anchor !== undefined && { link: { ...item.link, anchor: shift.formula(anchor) } }) };
+// A link is one of each of its cells, so it goes along with those that move, and there may be several then.
+type Link = NonNullable<Sheet['links']>[number];
+const shiftLink = (item: Link, shift: Shift): readonly Link[] | undefined => {
+  const { anchor } = item.link, link = anchor === undefined ? item.link : { ...item.link, anchor: shift.formula(anchor) };
+  return shift.ranges(item.range)?.split(' ').map((range) => ({ ...item, range, link }));
 };
 
 // Rows and columns by number: breaks between pages, and how many are frozen.
@@ -290,6 +291,7 @@ const shiftMerge: Shifter<string> = (merge, shift) => {
   return range?.includes(':') ? range : undefined;
 };
 
+// Something in a list can become several.
 type AnyShifter = (value: never, shift: Shift) => unknown;
 
 // All places in a workbook where references are, but for the cells. `*` is every element of a list or record: one whose
@@ -359,10 +361,10 @@ function visit(value: unknown, steps: readonly string[], path: Path, shifter: An
   if (value === undefined) return;
   const [step, ...rest] = steps;
   if (step === undefined) {
-    const result = shifter(value as never, shift);
+    const all = shifter(value as never, shift), [result, ...more] = Array.isArray(all) ? all as readonly unknown[] : [all], at = path.at(-1);
+    if (more.length) ops.push({ path: path.slice(0, -1), at: at as number + 1, remove: 0, insert: more });
     if (result !== undefined) difference(value, result, path, ops);
-    else if (typeof path.at(-1) === 'number')
-      ops.push({ path: path.slice(0, -1), at: path.at(-1) as number, remove: 1, insert: [] });
+    else if (typeof at === 'number') ops.push({ path: path.slice(0, -1), at, remove: 1, insert: [] });
     else ops.push({ path, set: undefined });
   } else if (step !== '*') visit(entryOf(value as Record<string, unknown>, step), rest, [...path, step], shifter, shift, ops);
   else if (Array.isArray(value))

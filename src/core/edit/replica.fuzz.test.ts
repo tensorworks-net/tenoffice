@@ -7,7 +7,7 @@ import { opLength, type ChangeRange } from './change.ts';
 import { Replica } from './replica.ts';
 import { random, randomOp, START, type Item } from './testing.ts';
 
-const RUNS = Number(process.env['FUZZ'] ?? 30);
+const RUNS = Number(process.env['FUZZ'] ?? 30), FIRST = Number(process.env['SEED'] ?? 1);
 
 // Who brought in and took out which items of the list, to know which have to be there.
 interface Deed { readonly by: number; readonly seq: number; readonly brought: readonly string[]; readonly taken: readonly string[] }
@@ -30,7 +30,7 @@ function shownOfOthers(me: Replica<typeof START>): string[] {
 }
 
 test(`${RUNS} random sessions converge`, () => {
-  for (let seed = 1; seed <= RUNS; seed++) {
+  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const dice = random(seed);
     const replicas = Array.from({ length: 2 + dice(3) }, (_, i) => new Replica(START, { client: i + 1, piece: 2 + dice(20) }));
     const own = replicas.map(() => new Map<number, { readonly count: number; off: boolean; instead?: readonly ChangeRange[] | undefined }>());

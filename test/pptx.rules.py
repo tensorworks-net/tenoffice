@@ -202,6 +202,14 @@ def chart(name, root):
             points = [int(point.find('c:idx', NS).get('val')) for point in one.findall(kind, NS)]
             if points != sorted(set(points)): yield f'{kind[2:]} out of order, or twice', name
 
+# Nor does it open a file with a word among numbers. In the older charts errors may be there.
+def numbers(name, root):
+    for one in root.xpath('.//*[local-name()="numDim"]//*[local-name()="pt"] | .//c:numCache/c:pt/c:v | .//c:numLit/c:pt/c:v', namespaces=NS):
+        said = one.text or ''
+        if one.tag.startswith('{%s}' % NS['c']) and said.startswith('#'): continue
+        try: float(said or '0')
+        except ValueError: yield 'a word among the numbers of a chart', name
+
 def diagram(name, root):
     points = [one.get('modelId') for one in all_of(root, 'dgm:ptLst/dgm:pt')]
     if twice(points + [one.get('modelId') for one in all_of(root, 'dgm:cxnLst/dgm:cxn')]): yield 'two points or connections of one id', name
@@ -213,7 +221,7 @@ def diagram(name, root):
 
 PARTS = [
     (r'^ppt/(slides|slideLayouts|slideMasters|notesSlides|notesMasters|handoutMasters)/[^/]+\.xml$', (sheet, tables, text)),
-    (r'^ppt/charts/chart\d*\.xml$', (chart, text)), (r'^ppt/diagrams/data\d*\.xml$', (diagram,)),
+    (r'^ppt/charts/chart\d*\.xml$', (chart, numbers, text)), (r'^ppt/charts/chartEx\d*\.xml$', (numbers,)), (r'^ppt/diagrams/data\d*\.xml$', (diagram,)),
 ]
 def problems(file):
     yield from package(file)

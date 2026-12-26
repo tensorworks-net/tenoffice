@@ -230,23 +230,20 @@ export const functions: Functions = {
     const limits: number[] = [];
     for (let row = 0; row < given.rows; row++) {
       for (let column = 0; column < given.columns; column++) {
-        const limit = given.at(row, column) ?? 0; // empty cells are limits of 0, while text and errors are none
-        if (typeof limit === 'number') limits.push(limit);
+        const limit = given.at(row, column);
+        if (typeof limit === 'number') limits.push(limit); // empty cells, text and errors are none
       }
     }
-    const bins = limits.length && given.values.some((value) => value !== null) ? series.ascending(limits) : [0]; // of nothing at all it makes one
-    const counts = new Array<number>(bins.length + 1).fill(0);
-    let bin = 0;
-    for (const value of series.ascending(list)) {
-      while (bin < bins.length && value > bins[bin]!) bin++;
-      counts[bin]!++;
-    }
+    if (!limits.length) limits.push(0);
     // The counts go where the limits are, in the order these were given in; of several the same, the first has it.
     const order = limits.map((limit, i) => [limit, i] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const placed = new Array<number>(bins.length + 1).fill(0);
-    order.forEach(([, i], bin) => void (placed[i] = counts[bin]!));
-    placed[bins.length] = counts[bins.length]!;
-    return Matrix.column(placed);
+    const counts = new Array<number>(limits.length + 1).fill(0);
+    let bin = 0;
+    for (const value of series.ascending(list)) {
+      while (bin < order.length && value > order[bin]![0]) bin++;
+      counts[order[bin]?.[1] ?? limits.length]!++;
+    }
+    return Matrix.column(counts);
   }),
   STANDARDIZE: fn([number, number, number], (x, middle, spread) => (spread <= 0 ? NUM : (x - middle) / spread)),
   FISHER: fn([number], (x) => (Math.abs(x) >= 1 ? NUM : Math.atanh(x))),

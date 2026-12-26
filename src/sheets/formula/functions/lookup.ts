@@ -7,7 +7,7 @@ import {
   any, type At, type Functions, fn, fnAt, integer, number, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text, toMatrix, variadicAt,
 } from '../signature.ts';
 import { type Area, beyond, heightOf, isError, Matrix, NA, Reference, REF, type Result, VALUE, type Value, widthOf } from '../values.ts';
-import { compareAll, findDescending, findExact, findNearest, findSorted, type Line, lineOf, scan, type Table, tableOf } from './finding.ts';
+import { findByHalving, findDescending, findExact, findNearest, findSorted, type Line, lineOf, scan, type Table, tableOf } from './finding.ts';
 import { regex } from './regex.ts';
 
 const look: Param<Table> = { takes: 'range', convert: tableOf };
@@ -52,16 +52,10 @@ function placeOf(at: At, value: Value, line: Line, match = 0, search = 1): numbe
     return isError(pattern) ? pattern : scan(line, (other) => typeof other === 'string' && pattern.test(other), last);
   }
   if (halving) {
-    const place = findSorted(line, value, search === -2, compareAll);
-    const isIt = (index: number): boolean => index >= 0 && compareAll(line.at(index), value) === 0;
-    if (isIt(place)) {
-      let first = place;                   // of several the same, the first; the last if they descend
-      while (search === 2 && isIt(first - 1)) first--;
-      return first;
-    }
-    if (match === 0) return -1;
-    const next = place + 1 < line.filled ? place + 1 : -1;
-    return (match === -1) === (search === 2) ? place : next;
+    const { same, before } = findByHalving(line, value, search === -2);
+    if (same >= 0 || match === 0) return same;
+    const place = (match === -1) === (search === 2) ? before - 1 : before;
+    return place < line.length ? place : -1;
   }
   const exact = value === null ? -1 : findExact(line, value, at, { wild: false, last });
   return exact >= 0 || match === 0 ? exact : findNearest(line, value, match === -1 ? -1 : 1, last);

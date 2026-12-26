@@ -14,6 +14,14 @@ test('ranges apart, joined and cut', () => {
   expect(meeting(parseRanges('A1:A9 C1 A8'), parseRanges('A8 A2:B3'))).toEqual([[1, 0], [], [0]]);
 });
 
+test('thousands of ranges, one below the other or side by side, are not each compared with all', () => {
+  const pieces = Array.from({ length: 8000 }, (_, i) => i * 2), start = performance.now();
+  for (const list of [pieces.map((i) => ({ top: i, bottom: i, left: 0, right: 3 })), pieces.map((i) => ({ top: 4, bottom: 5, left: i, right: i }))]) {
+    expect(joined([...list, ...list.slice(4000)])).toEqual(list);
+  }
+  expect(performance.now() - start).toBeLessThan(1000); // it took 10 s
+});
+
 test('every cell is where it has to be, and only once', () => {
   const dice = random(1);
   const some = (): CellRange[] => Array.from({ length: 1 + dice(6) }, () => {

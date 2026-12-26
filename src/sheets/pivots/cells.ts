@@ -80,7 +80,7 @@ export function shapeOf(
   return {
     top, left,
     rows: top + (dataFields.length || rows.length ? lines.rows : 0),
-    columns: left + (dataFields.length || columns.length ? lines.columns : 0),
+    columns: left + (columns.length ? Math.max(1, lines.columns) : dataFields.length ? lines.columns : 0), // of what is hidden the caption stays
     ...(count > 0 && { pages: options.pagesAcross ? { rows: across, columns: long } : { rows: long, columns: across } }),
   };
 }
