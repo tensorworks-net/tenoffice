@@ -208,3 +208,9 @@ test('half a pair that is copied stays behind also if its other half is in a hea
   const copied = copy(source, select(['body'], 0, 8))!;
   expect([shown(copied), copied.headers]).toEqual(['one two…', {}]);
 });
+
+test('words take the place of the prompt in a control, with the spaces they need there', () => {
+  const words = document([paragraph('one two three')]), { fragment } = cut(words, at(words, 'one [two] three')), control: ControlStart = { type: 'controlStart', kind: 'richText', placeholder: true };
+  const start = document([paragraph([run('a'), embedded(control), run('Click here'), embedded({ type: 'controlEnd' })])]);
+  expect(done(start, paste(start, at(start, 'here|'), fragment!)).text).toBe('a<controlStart> two<controlEnd>');
+});

@@ -37,7 +37,9 @@ export function paste(document: WordDocument, selection: TextSelection, fragment
 // Words with the spaces they need there. They are selected afterwards.
 export function pasteWords(document: WordDocument, selection: TextSelection, { words: _, ...fragment }: Fragment, mode: PasteMode): TextEdit {
   const { body } = fragment, [only] = body.blocks;
-  return putWords(document, selection, isParagraph(only) ? lettersOf(only) : '', (document, selection, skip, keep) => pasteAll(document, selection, { ...fragment, body: sliceText(body, skip, skip + keep) }, mode));
+  // The prompt of a control goes first, for the spaces depend on what is there without it.
+  return chain(document, selection, takePlaceholder, (document, selection) =>
+    putWords(document, selection, isParagraph(only) ? lettersOf(only) : '', (document, selection, skip, keep) => pasteAll(document, selection, { ...fragment, body: sliceText(body, skip, skip + keep) }, mode)));
 }
 
 function pasteAll(document: WordDocument, selection: TextSelection, fragment: WordDocument, mode: PasteMode): TextEdit {

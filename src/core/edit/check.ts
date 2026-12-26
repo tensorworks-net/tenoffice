@@ -215,7 +215,7 @@ interface Pending {
   readonly lists: ReadonlySet<ObjectId>;   // that something is inserted into
 }
 
-export const BACKWARD = 'It formats from the end to the beginning';
+export const BACKWARD = 'It goes from the end to the beginning';
 
 // `first`: the counter of the operation.
 export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past, pending?: Pending): string | undefined {
@@ -262,7 +262,7 @@ export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past
     const ends = op.bring.filter((id) => id !== null);
     if (!ends.every(knows)) return 'It moves what whoever made it could not know of';
     if (!ends.every((id) => isThere([...id, 1]))) return 'It moves what is not there';
-    if (!ends.some(isYetToCome) && ends.length > 1 && !sequence.arePairs([ends[0]!, ends[1]!])) return 'It moves from the end to the beginning';
+    if (!ends.some(isYetToCome) && ends.length > 1 && !sequence.arePairs([ends[0]!, ends[1]!])) return BACKWARD;
   }
   if ('delete' in op || 'move' in op) {
     const isElement = ({ state }: ItemRun): boolean => !state?.element && !state?.isPlace; // and not only where something has been moved to

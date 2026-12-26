@@ -306,9 +306,11 @@ export class Replica<D> {
     const { change } = piece, applied = this.#history.add(change), starts = this.#history.startsOf(applied);
     for (const [i, op] of change.ops.entries()) {
       const reason = i ? misfitOp(op, starts[i]!, change, this.#past) : undefined; // for what the ones before it have brought in
-      if (reason === BACKWARD) continue;   // there is nothing between, and it is too late to refuse all of it
-      if (reason) throw new TypeError(reason);
-      this.#perform(applied, [change.client, starts[i]!], op);
+      if (reason && reason !== BACKWARD) throw new TypeError(reason);
+      const id: Id = [change.client, starts[i]!];
+      if (!reason) this.#perform(applied, id, op);
+      // There is nothing between, and it is too late to refuse all of it. What follows may still go to the place that nothing is brought to.
+      else if ('bring' in op) this.#perform(applied, id, { ...op, bring: [op.bring[1], op.bring[1]] });
     }
   }
 

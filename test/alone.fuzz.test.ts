@@ -2,6 +2,7 @@
 // in any document of the three, undone and done again, comes to the same document and the same selection.
 import { afterEach, expect, test } from 'vitest';
 import { applyAll, type Op } from '../src/core/document/op.ts';
+import { OFFICE_THEME } from '../src/core/drawing/office-theme.ts';
 import type { Editing } from '../src/core/edit/editing.ts';
 import { caret } from '../src/core/text/edit/index.ts';
 import { random, sheet, workbook } from '../src/sheets/edit/testing.ts';
@@ -54,7 +55,7 @@ test(`${RUNS} workbooks`, () => {
     const roll = random(seed), book = workbook([
       sheet('S', { A1: 'x', B2: 2, C3: '=SUM(A1:B2)+T!A1', D5: '=C3' }, { merges: ['E1:F2'], conditions: [{ ranges: 'B2:B5', priority: 1, rule: { type: 'duplicates' } }] }),
       sheet('T', { A1: 1, B2: '=S!B2' }),
-    ]);
+    ], { theme: OFFICE_THEME });
     compare(`seed ${seed}`, roll, editWorkbook<unknown>(book, { client: 1 }), editWorkbookAlone<unknown>(book), (now) => {
       const { result } = anyCommand(now, roll);
       return isLarge(applyAll(now, result.ops)) ? undefined : { ops: result.ops, selection: result.selection as SheetSelection | undefined };

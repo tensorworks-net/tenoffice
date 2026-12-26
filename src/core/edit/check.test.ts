@@ -105,6 +105,13 @@ describe('what is wrong with later operations is seen before the first is done:'
   });
 });
 
+test('a stretch that turns out to go from the end to the beginning is empty, for it is too late to refuse the change', () => {
+  const back = { object: '/body', after: [0, 0], before: [0, 1], bring: [[0, 2], [2, 1]] }, behind = { object: '/body', after: [2, 2], before: [0, 1], write: [{ insert: 'y' }] };
+  const me = new Replica(START, 1);
+  expect(me.merge([by(2, [WRITING, back, behind])]).refused).toEqual([]);
+  expect(plainText(me.document.body)).toMatch(/^xoyne/);
+});
+
 test('what someone could not know of when they made a change is refused by all, also by those who have it', () => {
   const [ann, bob] = [new Replica(START, 1), new Replica(START, 2)];
   ann.commit([{ path: ['list'], at: 0, remove: 0, insert: [{ name: 'new' }] }]);
