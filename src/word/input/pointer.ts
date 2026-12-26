@@ -3,7 +3,7 @@
 import type { ChartSelection } from '../../core/chart/edit/context.ts';
 import { type ChartCommand, SelectedChart } from '../../core/chart/edit/pointer/selected.ts';
 import type { ChartEnvironment } from '../../core/chart/paint/environment.ts';
-import { applyAll, chain, get, samePath, type Edit, type Path } from '../../core/document/op.ts';
+import { applyAll, chain, get, samePath, type Edit, type Path, type TextPosition } from '../../core/document/op.ts';
 import type { NewDrawing } from '../../core/drawing/edit/insert.ts';
 import { duplicate } from '../../core/drawing/edit/lists.ts';
 import { DrawingPointer, paintGrips, type Dragged, type GripLook } from '../../core/drawing/edit/pointer/index.ts';
@@ -12,14 +12,14 @@ import { groupsAround, type Point } from '../../core/drawing/edit/transform.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { multiply, type Matrix, type Scene } from '../../core/paint/scene.ts';
 import type { PagePoint } from '../../core/paint/stack.ts';
-import { caret, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { caret, mapSelection, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { Pointer } from '../../core/text/edit/input/index.ts';
 import { inText, insertDrawing, moveDrawing, moveObject } from '../edit/drawings.ts';
 import { drawingAt } from '../layout/hits.ts';
 import type { WordLayout } from '../layout/layout.ts';
 import { positionAt } from '../layout/positions.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
-import { moveDrawings, writeIn } from './drawings.ts';
+import { deleteDrawing, moveDrawings, writeIn } from './drawings.ts';
 import type { WordInputOptions } from './commands.ts';
 import { areaOf, pointTo } from './moving.ts';
 import { chartAround, isDrawn, textAt, type WordSelection } from './selection.ts';
@@ -55,6 +55,7 @@ export class WordPointer {
       move: (document, selection, by) => this.#move(this.#layoutOf(document), selection, by),
       duplicate: (document, selection, by) => this.#duplicate(this.#layoutOf(document), selection, by),
       insert: (document, drawing) => this.#insert(this.#layoutOf(document), drawing),
+      remove: (document, selection) => ({ ops: deleteDrawing(document, selection)?.ops ?? [], selection: NONE }),
       options: () => { const { presets } = layout().context.environment; return presets ? { presets } : {}; },
       tolerance: () => (this.#isFinger ? FINGER : REACH) / zoom(),
     });
@@ -116,7 +117,7 @@ export class WordPointer {
     }
     if (!area || area.page === page) return moveDrawings(layout, selection, by, page);
     const { matrix, frame: { width, height } } = area, { x: left, y: top } = this.#onPage([matrix[4] + by[0], matrix[5] + this.#top(area.page) + by[1]]);
-    const to = positionAt(layout, page, left + width / 2, top + height / 2);
+    const to = outside(positionAt(layout, page, left + width / 2, top + height / 2));
     return to ? moveDrawing(document, selection, to, { x: { relativeTo: 'page', offset: left }, y: { relativeTo: 'page', offset: top } }) : { ops: [], selection };
   }
 
@@ -138,7 +139,7 @@ export class WordPointer {
 
   // What has just been drawn is over the text, where it was drawn.
   #insert(layout: WordLayout, drawing: NewDrawing): Edit<DrawingSelection> {
-    const { x: left = 0, y: top = 0, ...size } = drawing.frame ?? {}, { page, x, y } = this.#onPage([left, top]), to = positionAt(layout, page, x, y);
+    const { x: left = 0, y: top = 0, ...size } = drawing.frame ?? {}, { page, x, y } = this.#onPage([left, top]), to = outside(positionAt(layout, page, x, y));
     if (!to) return { ops: [], selection: { drawings: [] } };
     const { ops } = insertDrawing(layout.document, caret(to.path, to.offset), { ...drawing, frame: { ...size, x: 0, y: 0 } } as NewDrawing, { x: { relativeTo: 'page', offset: x }, y: { relativeTo: 'page', offset: y } });
     return { ops, selection: { drawings: [{ path: [...to.path, to.offset, 'drawing'] }] } };
@@ -225,7 +226,7 @@ export class WordPointer {
   #settled(document: WordDocument, before: WordSelection | undefined, edit: Edit<DrawingSelection>): Edit<WordSelection> {
     const { ops, selection } = edit.ops.length ? inText(document, edit.selection, () => edit) : edit;
     if (before && !isDrawn(before) && this.drawings.isBusy && samePath(chartAround(before)?.drawings[0]?.path ?? [], selection.drawings[0]?.path ?? [])) return { ops, selection: { ...before } }; // who sizes a chart goes on writing in it
-    return { ops, selection: selection.drawings.length || !before ? selection : textAt(before) };
+    return { ops, selection: selection.drawings.length || !before ? selection : mapSelection(textAt(before), ops, document) };
   }
 
   // As it would be if what is dragged were let go of now.
@@ -258,6 +259,12 @@ export class WordPointer {
 }
 
 const NONE: DrawingSelection = { drawings: [] };
+
+// What floats has its anchor in no text of a shape, but in the one that the shape is in.
+const outside = <T extends TextPosition>(position: T | undefined): TextPosition | undefined => {
+  const at = position?.path.indexOf('drawing') ?? -1;
+  return at < 0 ? position : { path: position!.path.slice(0, at - 1), offset: position!.path[at - 1] as number };
+};
 // A chart that somebody writes in is selected as well.
 const drawnIn = (selection: WordSelection | undefined): DrawingSelection | undefined => selection && (isDrawn(selection) ? selection : chartAround(selection));
 

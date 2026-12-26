@@ -8,7 +8,7 @@ import { crc32 } from '../../package/checksum.ts';
 import { filterPixels } from '../filters.ts';
 import { contextOf } from '../canvas/layer.ts';
 import type { LoadedImage } from '../images.ts';
-import { type ImageFilter, imagesIn, type Scene } from '../scene.ts';
+import type { ImageFilter } from '../scene.ts';
 import type { ArchiveLevel } from './archive.ts';
 import type { Shared } from './content.ts';
 import { name, type PdfDictionary, type PdfFile, type PdfValue, raw, type Ref } from './file.ts';
@@ -23,16 +23,6 @@ const MOST_PIXELS = 2 ** 25;               // that are drawn: a drawing says any
 export interface PictureSize {
   readonly density?: number;               // at most so many pixels to the inch, where the picture is largest
   readonly quality?: number;               // of photos, 0–1, as JPEG
-}
-
-// The pictures that are drawn, and so have to be decoded before a page is written: those in what PDF cannot do itself. Of
-// others that happens later, if at all: see `Pictures.finish`.
-export function drawnIn(scene: Scene, found = new Set<string>()): Set<string> {
-  for (const item of scene) {
-    if (item.type === 'group') { if (item.effects?.length) imagesIn(item.items, found); else drawnIn(item.items, found); }
-    else if (item.type !== 'image' || item.filters?.length) imagesIn([item], found);
-  }
-  return found;
 }
 
 // All that is on the pages. They are written at the end, when it is known how large each of them is shown.

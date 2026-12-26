@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { insertPicture, shape } from '../../core/drawing/edit/insert.ts';
-import { cropping, PointEditing, pointByPoint, scribble } from '../../core/drawing/edit/pointer/modes/index.ts';
+import { cropping, eraser, pen, PointEditing, pointByPoint, scribble } from '../../core/drawing/edit/pointer/modes/index.ts';
 import type { Drawing, Picture, Shape } from '../../core/drawing/model.ts';
 import { insertDrawings } from '../edit/drawings.ts';
 import { environment } from '../layout/testing.ts';
@@ -32,6 +32,17 @@ test('drawn by hand', async () => {
   pointer.draw(scribble());
   drag([100, 40], [130, 60], [150, 45], [190, 80]);
   expect((all()[0] as Shape).geometry).toHaveProperty('custom');
+});
+
+test('a pen writes over the cells, and an eraser takes it away again', async () => {
+  const { pointer, drag, all, selected } = await begin(), names = () => all().map(({ name }) => name);
+  pointer.draw(pen());
+  drag([100, 40], [130, 60], [150, 45]);
+  drag([200, 40], [230, 60]);
+  expect([names(), selected()]).toEqual([['Ink 1', 'Ink 2'], 'A1 A1']);
+  pointer.draw(eraser());
+  drag([130, 70], [130, 50]);
+  expect(names()).toEqual(['Ink 2']);
 });
 
 test('the points of a shape are dragged, and the crop of a picture', async () => {

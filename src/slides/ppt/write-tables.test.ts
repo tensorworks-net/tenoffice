@@ -31,3 +31,10 @@ test('rows are as high as the file says where they need only a little more, and 
   expect(written(40)).toEqual([needed, needed / 2, needed / 2]);
   expect(written(needed / 1.1)[0]).toBe(needed / 1.1);
 });
+
+test('rows without any height are as high as their text, whatever the frame says', () => {
+  const { table: { rows, ...rest }, ...given } = table(100), low = { ...given, frame: { ...given.frame!, height: 300 }, table: { ...rest, rows: rows.map((row) => ({ ...row, height: 0 })) } };
+  const needed = layoutTable(low, environment).rows.at(-1)!;
+  expect(needed).toBeLessThan(60);
+  expect(tableGroup(low, environment, new Map()).frame!.height).toBe(needed);
+});

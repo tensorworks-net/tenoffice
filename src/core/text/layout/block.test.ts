@@ -122,6 +122,10 @@ describe('painting', () => {
     expect(lines).toHaveLength(2);
     expect(ends(lines[0])![0]![2]).toBe(ends(lines[1])![0]![2]);
   });
+  test('it is as thick as it says itself, whatever the size of the letters', () => {
+    const lines = of(paint([t('one', { underline: { style: 'single', width: 3 } }), t('two', { underline: { style: 'single', width: 3 }, size: 20 })]), 'path');
+    expect(lines.map(({ stroke }) => stroke?.width)).toEqual(lines.map(() => 3));
+  });
   test('under words only', () =>
     expect(of(paint([t('one two', { underline: { style: 'words' } })]), 'path').length).toBeGreaterThanOrEqual(1));
   test('every style of underline draws something', () => {

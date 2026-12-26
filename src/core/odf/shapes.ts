@@ -203,7 +203,7 @@ const OUTLINES: Readonly<Record<string, (element: XmlElement) => Outline>> = {
 
 // Placeholders have what they do not say from their master, and so they say everything.
 const bodyIn = ({ attributes }: XmlElement, body: TextBody, style: OdfStyle | undefined, input: OdfInput): TextBody =>
-  (attributes['presentation:class'] !== undefined ? withInsets(body) : withoutUsual(input.styles.chain(style).every(({ automatic }) => automatic) ? body : withInsets(body)));
+  (attributes['presentation:class'] !== undefined ? withInsets(body) : withoutUsual(!input.bareShapes && input.styles.chain(style).every(({ automatic }) => automatic) ? body : withInsets(body)));
 
 // The one thing that draw:text-style-name says for the text of all shapes, even against their own style, is what the height
 // of lines depends on.

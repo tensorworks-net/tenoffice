@@ -24,6 +24,7 @@ import { Axis, axisOf } from './axis.ts';
 import { fitsCell } from './fits.ts';
 import { LineEdits } from './lines.ts';
 import { Carries, cellsOf, idOf, keyOf, together, type Key, type Places } from './places.ts';
+import { carriedText, seenFrom, type CellId } from './carried.ts';
 import { PLAIN } from './selection.ts';
 
 type What = 'rows' | 'columns';
@@ -195,8 +196,8 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
   const presentIn = (grid: ObjectId): ((row: Id, column: Id) => Cell | undefined) => {
     const value = gridAt(grid) as Grid, rows = axis(grid, 'rows'), columns = axis(grid, 'columns'), { outside, carries } = stateOf(grid);
     return (...home) => {
-      const [row, column] = carries.shownAt(home), at = indexOf(rows, row, 'rows'), from = indexOf(columns, column, 'columns');
-      return at === undefined || from === undefined ? outside.get(row, column) : value.cell(at, from);
+      const place = carries.shownAt(home), [row, column] = place, at = indexOf(rows, row, 'rows'), from = indexOf(columns, column, 'columns');
+      return carriedCell(at === undefined || from === undefined ? outside.get(row, column) : value.cell(at, from), place, home);
     };
   };
 
@@ -235,11 +236,12 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
         const [toRow, toColumn] = since.placeOf([row, column]);
         if (keyOf(toRow) === key && keyOf(toColumn) === keyOf(column)) continue;
         gone.push([row, column]);
-        come.push([toRow, toColumn, cell]);
+        come.push([toRow, toColumn, carriedCell(cell, [row, column], [toRow, toColumn])!]);
       }
     }
     for (const place of gone) put(...place, undefined);
     for (const place of come) put(...place);
+    if (come.some(([, , { formula }]) => formula !== undefined)) moved(grid);
     if (cells.size) host.apply(host.locate(grid), { path: [], edit: { cells: [...cells.values()] } satisfies GridEdit });
   };
 
@@ -255,8 +257,11 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
         const value = gridAt(grid) as Grid, rows = axis(grid, 'rows'), columns = axis(grid, 'columns'), { carries } = stateOf(grid);
         const { carried } = edit;
         if (carried) yield { object: grid, carry: carriedIn(carried, carries.now, rows, columns) };
-        const cells = carried ? changesOf(withAll(value, edit.cells, carried), rows, columns, carries.now, carriedFrom(value, carried))
-          : changesOf(edit.cells, rows, columns, carries.now, { before: (row, column) => value.cell(row, column) });
+        const cells = !carried ? changesOf(edit.cells, rows, columns, carries.now, { before: (row, column) => value.cell(row, column) })
+          : changesOf(withAll(value, edit.cells, carried), rows, columns, carries.now, {
+            before: carriedFrom(value, carried, (row, column) => [idIn(rows, row), idIn(columns, column)]),
+            along: carried.some(({ from, to }) => from.top !== to.row) ? 'rows' : 'columns',
+          });
         if (cells.length) yield { object: grid, cells };
         return;
       }
@@ -268,6 +273,11 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
       });
       if (!places.length) return;
       const { sequence } = host.order(object);
+      if ('delete' in edit && what === 'rows') {
+        const across = host.orderIfAny(propertyId(grid, 'columns'))?.sequence.idsAt(0, MAX_COLUMNS) ?? [[BASE, 0, MAX_COLUMNS]];
+        const rows = places.flatMap(([at, count]) => sequence.idsAt(at, count));
+        yield { object: grid, carry: goingWith(rows, across, stateOf(grid).carries.now), goes: true };
+      }
       if ('delete' in edit) yield { object, delete: places.flatMap(([at, count]) => sequence.idsAt(at, count)) };
       else if ('insert' in edit) for (const [at, count] of places.reverse()) yield { object, ...sequence.gapAt(at), add: count };
       else yield { object, format: sequence.endsOf(places), props: 'rows' in edit ? edit.rows : edit.columns };
@@ -307,22 +317,18 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
 
     misfit(op: CellsOp | CarryOp): string | undefined {
       const { object } = op;
-      const isThere = (what: What): ((id: Id) => boolean) => {
+      const areThere = (what: What): ((ids: IdRange) => boolean) => {
         const order = host.orderIfAny(propertyId(object, what));
-        return order ? (id) => order.sequence.has([...id, 1]) : (id) => id[0] === BASE && id[1] < ENDLESS;
+        return order ? (ids) => order.sequence.has(ids) : ([client, first, length]) => client === BASE && first + length <= ENDLESS;
       };
-      const isRow = isThere('rows'), isColumn = isThere('columns');
+      const areRows = areThere('rows'), areColumns = areThere('columns');
       if ('carry' in op) {
-        const areAll = ([client, first, length]: IdRange, isOne: (id: Id) => boolean): boolean => {
-          for (let i = 0; i < length; i++) if (!isOne([client, first + i])) return false;
-          return true;
-        };
         // Nobody has more than that in a sheet, and it is done row by row.
         if (op.carry.reduce((sum, [rows]) => sum + rows[2], 0) > MAX_ROWS || op.carry.some(([, columns]) => columns[2] > MAX_COLUMNS)) return 'It carries more than there can be';
-        const areThere = op.carry.every(([rows, columns, toRows, toColumns]) => areAll(rows, isRow) && areAll(toRows, isRow) && areAll(columns, isColumn) && areAll(toColumns, isColumn));
-        return areThere ? undefined : 'It carries what is not there';
+        const areAll = op.carry.every(([rows, columns, toRows, toColumns]) => [rows, toRows].every(areRows) && [columns, toColumns].every(areColumns));
+        return areAll ? undefined : 'It carries what is not there';
       }
-      if (!op.cells.every(([row, column]) => isRow(row) && isColumn(column))) return 'It is about cells that are not there';
+      if (!op.cells.every(([row, column]) => areRows([...row, 1]) && areColumns([...column, 1]))) return 'It is about cells that are not there';
       const isWrong = op.cells.some(([, , parts]) => Object.entries(parts).some(([part, value]) => value !== null && !fitsCell(part, value)));
       return isWrong ? 'It puts something into a cell that does not belong there' : undefined;
     },
@@ -337,10 +343,12 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
         for (const { parts, ...home } of touched) {
           const [row, column] = carries.now.placeOf([home.row, home.column]), at = indexOf(rows, row, 'rows'), from = indexOf(columns, column, 'columns'), isShown = at !== undefined && from !== undefined;
           const old = isShown ? value.cell(at, from) : outside.get(row, column);
-          const cell = cellOf({
+          const now = cellOf({
             ...partsOf(old), ...Object.fromEntries(Array.from(parts, ([part, entries]) => [part, inForce(entries).value])),
           });
+          const cell = parts.has('content') ? carriedCell(now, [home.row, home.column], [row, column]) : now;
           if (equal(cell, old)) continue;
+          if (cell !== now) moved(grid); // for it says so
           if (isShown) cells.push([at, from, cell ?? null]);
           else outside.set(row, column, cell);
         }
@@ -375,10 +383,24 @@ function unpacked({ cells = [], rows = [], columns = [] }: GridData): Grid {
 }
 
 type Cells = Extract<GridEdit, { cells: unknown }>['cells'];
-type Before = (row: number, column: number) => Cell | undefined;
+type Before = (row: number, column: number, place: CellId) => Cell | undefined;
+
+const carriedCell = <C extends Cell | undefined>(cell: C, from: CellId, to: CellId): C => {
+  const formula = cell?.formula === undefined ? undefined : carriedText(cell.formula, from, to);
+  return formula === cell?.formula ? cell : { ...cell, formula } as C;
+};
+
+// Whether the content of a cell is that of another one, which was carried there.
+function saysTheSame(old: Cell | undefined, cell: Cell | null, place: CellId, along: What | undefined): boolean {
+  const { format: _, formula: before, ...others } = old ?? {}, { format: __, formula: after, ...rest } = cell ?? {};
+  if (!equal(others, rest)) return false;
+  if (before === undefined || after === undefined || (before === after && !along)) return before === after;
+  const { text, leadsTo } = seenFrom(after, place);
+  return !(along && leadsTo[along]) && text === seenFrom(before, place).text;
+}
 
 // What is in the cells once something has been carried from one to another.
-function carriedFrom(grid: Grid, carried: readonly Carried[]): { readonly before: Before; readonly isCarried: (row: number, column: number) => boolean } {
+function carriedFrom(grid: Grid, carried: readonly Carried[], idAt: (row: number, column: number) => CellId): Before {
   const byRow = new Map<number, Carried[]>();
   for (const one of carried) {
     for (let row = one.to.row; row <= one.to.row + one.from.bottom - one.from.top; row++) {
@@ -389,12 +411,11 @@ function carriedFrom(grid: Grid, carried: readonly Carried[]): { readonly before
   }
   const comeTo = (row: number, column: number): Carried | undefined =>
     byRow.get(row)?.find(({ from, to }) => column >= to.column && column <= to.column + from.right - from.left);
-  return {
-    before: (row, column) => {
-      const one = comeTo(row, column);
-      return one ? grid.cell(row - one.to.row + one.from.top, column - one.to.column + one.from.left) : grid.cell(row, column);
-    },
-    isCarried: (row, column) => comeTo(row, column) !== undefined,
+  return (row, column, place) => {
+    const one = comeTo(row, column);
+    if (!one) return grid.cell(row, column);
+    const at = row - one.to.row + one.from.top, across = column - one.to.column + one.from.left;
+    return carriedCell(grid.cell(at, across), idAt(at, across), place);
   };
 }
 
@@ -414,35 +435,47 @@ function withAll(grid: Grid, cells: Cells, carried: readonly Carried[]): Cells {
 }
 
 function carriedIn(carried: readonly Carried[], now: Places, rows: Axis | undefined, columns: Axis | undefined): CarryOp['carry'] {
-  const id = (axis: Axis | undefined, index: number): Id => (axis ? axis.idAt(index) : [BASE, index]);
   return together(function* () {
     for (const { from, to } of carried) {
       const across: { readonly from: Id; readonly to: Id; length: number }[] = [];
       for (let i = 0; i <= from.right - from.left; i++) {
-        const [a, b] = [id(columns, from.left + i), id(columns, to.column + i)], last = across.at(-1);
+        const [a, b] = [idIn(columns, from.left + i), idIn(columns, to.column + i)], last = across.at(-1);
         if (last && isNext(last.from, a, last.length) && isNext(last.to, b, last.length)) last.length++;
         else across.push({ from: a, to: b, length: 1 });
       }
       for (let i = 0; i <= from.bottom - from.top; i++) {
-        const [row, toRow] = [id(rows, from.top + i), id(rows, to.row + i)];
-        for (const { from: [client, first], to: [toClient, toFirst], length } of across) {
-          for (let done = 0; done < length; ) {
-            const { cell, length: count } = now.look('place', [row, [client, first + done]], length - done);
-            yield { home: cell, place: [toRow, [toClient, toFirst + done]], length: count };
-            done += count;
-          }
-        }
+        const [row, toRow] = [idIn(rows, from.top + i), idIn(rows, to.row + i)];
+        for (const { from, to, length } of across) yield* now.stretches([row, from], [toRow, to], length);
       }
     }
   }());
 }
+const idIn = (axis: Axis | undefined, index: number): Id => (axis ? axis.idAt(index) : [BASE, index]);
+
+// All that is in some rows.
+const goingWith = (rows: readonly IdRange[], across: readonly IdRange[], now: Places): CarryOp['carry'] => together(function* () {
+  for (const [client, first, length] of rows) {
+    let from = 0;
+    for (const at of [...now.changedIn('place', [client, first, length]), length]) {
+      for (const [whose, column, width] of across) {
+        const cell: CellId = [[client, first + from], [whose, column]];
+        if (at > from) yield { home: cell, place: cell, length: width, rows: at - from };
+      }
+      for (const [whose, column, width] of at < length ? across : []) {
+        const cell: CellId = [[client, first + at], [whose, column]];
+        yield* now.stretches(cell, cell, width);
+      }
+      from = at + 1;
+    }
+  }
+}());
 const isNext = ([client, counter]: Id, [other, next]: Id, by: number): boolean => client === other && counter + by === next;
 
-// What is new about some cells. A formula says where it is by what it refers to. So whoever carries some says all of them, or another
-// one who does so at the same time could decide about a few.
+// What is new about some cells. What a formula says of its own row goes along with it (carried.ts). Whoever carries one that says
+// something of others says it, also if it is as before, or another one who does so at the same time could have said something else.
 function changesOf(
   cells: Cells, rows: Axis | undefined, columns: Axis | undefined, now: Places,
-  { before, isCarried }: { readonly before: Before; readonly isCarried?: (row: number, column: number) => boolean },
+  { before, along }: { readonly before: Before; readonly along?: What }, // what is carried
 ): CellChange[] {
   const last = new Map<number, (typeof cells)[number]>(); // if a cell is there twice
   for (const cell of cells) if (cell[0] < MAX_ROWS && cell[1] < MAX_COLUMNS) last.set(cell[0] * MAX_COLUMNS + cell[1], cell);
@@ -453,16 +486,18 @@ function changesOf(
     return found;
   };
   for (const [row, column, cell] of last.values()) {
-    const old = before(row, column), isSaid = cell?.formula !== undefined && isCarried?.(row, column) === true;
-    if (old === cell && !isSaid) continue;
+    const place: CellId = [id(rows, ids[0], row), id(columns, ids[1], column)], old = before(row, column, place);
+    if (old === cell && !along) continue;
     const parts = partsOf(old), after = partsOf(cell);
     const changes: Record<string, unknown> = {};
     for (const part in parts) if (entryOf(after, part) === undefined) setEntry(changes, part, null);
     for (const part in after) {
       const value = entryOf(after, part);
-      if (!equal(entryOf(parts, part), value) || (isSaid && part === 'content')) setEntry(changes, part, value ?? null);
+      if (part === 'content' ? !saysTheSame(old, cell, place, along) : !equal(entryOf(parts, part), value)) setEntry(changes, part, value ?? null);
     }
-    if (!isEmpty(changes)) result.push([...now.homeOf([id(rows, ids[0], row), id(columns, ids[1], column)]), changes]);
+    if (isEmpty(changes)) continue;
+    const home = now.homeOf(place), { content } = changes;
+    result.push([...home, content ? { ...changes, content: carriedCell(content, place, home) } : changes]);
   }
   return result;
 }

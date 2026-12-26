@@ -2,11 +2,12 @@ import { expect, test } from 'vitest';
 import type { Drawing, Shape } from '../../core/drawing/model.ts';
 import { applyAll, type Edit } from '../../core/document/op.ts';
 import { embeds, plainText, richText } from '../../core/text/text.ts';
+import { BACKGROUND_STYLES } from '../../core/drawing/edit/gallery/index.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation } from '../model.ts';
 import { onLayout } from '../resolve/index.ts';
 import { selectSlides } from './context.ts';
-import { addLayout, duplicateLayout, duplicateMaster, insertPlaceholder, moveLayout, removeLayout, removeMaster, setBackground, setPlaceholders, setTheme } from './design.ts';
+import { addLayout, duplicateLayout, duplicateMaster, insertPlaceholder, moveLayout, removeLayout, removeMaster, setBackground, setBackgroundStyle, setPlaceholders, setTheme } from './design.ts';
 import { setFooters, setNotesFooters } from './footers.ts';
 import { notesOf } from '../resolve/index.ts';
 import { openNotes, setNotes } from './notes.ts';
@@ -26,6 +27,14 @@ test('a background for one slide, and one for all', () => {
   const all = after(one, setBackground(one, first, black, true));
   expect(all.slides[0]).not.toHaveProperty('background');
   expect(all.masters[master]!.background).toEqual(black);
+});
+
+test('a dark background brings the colors that can be read on it, for one slide or for all', () => {
+  const [light, , , dark] = BACKGROUND_STYLES, one = after(blank, setBackgroundStyle(blank, first, dark!));
+  expect(one.slides[0]).toMatchObject({ background: { style: dark!.style }, colorMap: { bg1: 'dk1', tx1: 'lt1' } });
+  expect(after(one, setBackgroundStyle(one, first, light!)).slides[0]).not.toHaveProperty('colorMap');
+  const all = after(one, setBackgroundStyle(one, first, dark!, true));
+  expect([all.masters[master]!.colorMap.bg1, 'colorMap' in all.slides[0]!, 'background' in all.slides[0]!]).toEqual(['dk1', false, false]);
 });
 
 test('a theme changes color by color', () => {

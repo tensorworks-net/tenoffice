@@ -131,9 +131,9 @@ export function putCells(index: number, { grid }: Pick<Sheet, 'grid'>, changes: 
   return cells.length ? [{ path: ['sheets', index, 'grid'], edit: { cells } satisfies GridEdit }] : [];
 }
 
-// The same, and where what is in the cells was before.
-export const carrying = (ops: readonly Op[], carried: readonly Carried[]): Op[] =>
-  ops.map((op) => ('edit' in op ? { ...op, edit: { ...op.edit as GridEdit, carried } } : op));
+// The same, and where what is in the cells of a sheet was before.
+export const carrying = (ops: readonly Op[], carried: readonly Carried[], index: number): Op[] =>
+  ops.map((op) => ('edit' in op && op.path[1] === index && 'cells' in (op.edit as GridEdit) ? { ...op, edit: { ...op.edit as GridEdit, carried } } : op));
 
 // The cells that a formula spills into have its results from when the file was saved, and only the `array` of the formula says
 // that nobody typed them. So they go when the formula does; and when something else comes among them, the formula is as if it

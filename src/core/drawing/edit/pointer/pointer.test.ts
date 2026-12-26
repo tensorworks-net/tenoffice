@@ -5,7 +5,7 @@ import { boundsOf } from '../transform.ts';
 import { shape } from '../insert.ts';
 import type { DrawingSelection } from '../places.ts';
 import { DrawingPointer, paintGrips, type HeldKeys, type PointerOptions, type Tool } from './index.ts';
-import { cropping, PointEditing, pointByPoint, scribble } from './modes/index.ts';
+import { cropping, eraser, highlighter, PointEditing, pen, pointByPoint, scribble } from './modes/index.ts';
 
 interface Page { readonly shapes: readonly Drawing[]; readonly media?: unknown }
 
@@ -323,6 +323,34 @@ describe('drawing', () => {
     expect(hand.frame(3)).toMatchObject({ x: 10, y: 10, width: 30, height: 20 });
     expect([hand.pointer.cancel(), hand.pointer.tool]).toEqual([true, undefined]);
   });
+});
+
+test('a pen writes stroke after stroke, a highlighter over them, and an eraser takes away what they made and nothing else', () => {
+  const hand = new Hand({ shapes: [box('a', frame(100, 100))] }), draw = (...way: At[]): void => { hand.tell(way[0]!, 'down'); for (const at of way.slice(1)) hand.tell(at, 'drag'); hand.tell(way.at(-1)!, 'up'); };
+  const names = (): (string | undefined)[] => hand.page.shapes.map(({ name }) => name);
+  hand.pointer.draw(pen({ color: { rgb: 'C00000' }, width: 2 }));
+  draw([110, 110], [120, 130], [130, 110]);
+  expect(hand.selection).toEqual({ drawings: [] });
+  draw([140, 110], [140.1, 110]);
+  expect(hand.page.shapes.slice(1)).toMatchObject([
+    { geometry: { custom: {} }, fill: { type: 'none' }, line: { fill: { type: 'solid', color: { rgb: 'C00000' } }, width: 2, cap: 'round', join: 'round' } },
+    { geometry: { preset: 'ellipse' }, frame: { x: 139, y: 109, width: 2, height: 2 }, fill: { type: 'solid', color: { rgb: 'C00000' } } },
+  ]);
+  hand.pointer.draw(highlighter());
+  draw([100, 300], [200, 300]);
+  expect(hand.page.shapes[3]).toMatchObject({ line: { fill: { color: { rgb: 'FFFF00', changes: [['alpha', 0.5]] } }, width: 12 } });
+  const steps = hand.steps;
+  hand.pointer.draw(eraser());
+  hand.tell([120, 90], 'down');
+  hand.tell([120, 120], 'drag');
+  expect(applyAll(hand.page, hand.pointer.dragged(hand.page, hand.selection)!.edit.ops).shapes).toHaveLength(3);
+  hand.tell([140, 110], 'drag');
+  hand.tell([160, 110], 'drag');
+  expect(names()).toHaveLength(4);
+  hand.tell([160, 110], 'up');
+  expect([names(), hand.steps]).toEqual([['a', 'Ink 3'], steps + 1]);
+  hand.pointer.cancel();
+  expect(hand.pointer.tool).toBeUndefined();
 });
 
 test('what the hand draws is a smooth line of few points, and closed where it comes back to the beginning', () => {

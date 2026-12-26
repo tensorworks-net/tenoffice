@@ -29,8 +29,9 @@ export function tableGroup(frame: TableFrame, environment: DrawingEnvironment, t
   const fits = layout.rows.at(-1)! < given * SURE; // or just not, which depends on how letters are measured
   const across = layout.columns.map((at) => x + at), down = layout.rows.map((at) => y + at), right = across.at(-1)!, bottom = down.at(-1)!;
   const inner = { x, y, width: right - x, height: bottom - y };
-  // Rows grow with their text. How far is said by the frame, unless nobody has seen to that, for ours is a guess.
-  const grown = given > rows.reduce((sum, { height }) => sum + height, 0) + 1 || fits;
+  // Rows grow with their text. How far is said by the frame, unless nobody has seen to that, for ours is a guess. Those who
+  // write rows without any height leave it all to the text.
+  const stated = rows.reduce((sum, { height }) => sum + height, 0), grown = stated > 0 && (given > stated + 1 || fits);
   const box: Frame = { ...frame.frame, ...inner, height: grown ? given : inner.height }, atColumn = (column: number): number => (table.rtl ? x + right - across[column]! : across[column]!);
   const style = table.style === undefined ? table.ownStyle : environment.tableStyle?.(table.style) ?? builtInTableStyle(table.style), behind = table.fill ?? style?.background?.fill;
   const cells: Shape[] = [], lines: Shape[] = [], horizontal = new Map<string, Border>(), vertical = new Map<string, Border>();

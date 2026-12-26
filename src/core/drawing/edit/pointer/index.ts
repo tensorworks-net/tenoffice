@@ -8,6 +8,7 @@
 // While the button is held the document stays as it is, and `dragged` says what it would become. What is let go of is one
 // edit, so undo takes it back at once and others get it as a whole. There is no DOM in this.
 import { samePath, type Edit, type Path } from '../../../document/op.ts';
+import type { Drawing } from '../../model.ts';
 import type { Matrix } from '../../../paint/scene.ts';
 import { isMac } from '../../../text/edit/input/keys.ts';
 import { drawingAt, isLocked, placedIn, type DrawingOptions, type DrawingSelection } from '../places.ts';
@@ -28,7 +29,7 @@ export interface DrawingPress {
   readonly event: HeldKeys;
 }
 
-export interface PointerOptions<D> extends Pick<DragOptions<D>, 'move' | 'duplicate' | 'insert'> {
+export interface PointerOptions<D> extends Pick<DragOptions<D>, 'move' | 'duplicate' | 'insert' | 'remove'> {
   // The drawing at a point with the groups that it is in, from the outermost. None: [].
   readonly hit: (document: D, at: Point) => readonly Path[];
   readonly options?: (document: D) => DrawingOptions;
@@ -112,10 +113,10 @@ export class DrawingPointer<D> {
   }
 
   #how(document: D): DragOptions<D> & { readonly tolerance: number } {
-    const { options, list, others, snap, matrix, tolerance, move, duplicate, insert } = this.#options, own = list?.(document), beside = others?.(document), near = snap?.(document);
+    const { options, list, others, snap, matrix, tolerance, move, duplicate, insert, remove } = this.#options, own = list?.(document), beside = others?.(document), near = snap?.(document);
     const how: DragOptions<D> & { readonly tolerance: number } = {
       ...options?.(document), tolerance: tolerance?.() ?? 5, ...(own && { list: own }), ...(beside && { others: beside }), ...(near && { snap: near }), ...(this.#mode && { mode: this.#mode }),
-      ...(matrix && { matrix: (path: Path) => matrix(document, path) }), ...(move && { move }), ...(duplicate && { duplicate }), ...(insert && { insert }),
+      ...(matrix && { matrix: (path: Path) => matrix(document, path) }), ...(move && { move }), ...(duplicate && { duplicate }), ...(insert && { insert }), ...(remove && { remove }),
       places: () => {
         const key = (beside ?? (own ? [own] : [])).map((path) => path.join('/')).join(' ');
         if (this.#places?.document !== document || this.#places.key !== key) this.#places = { document, key, found: placesOf(document, how) };
@@ -170,6 +171,7 @@ export class DrawingPointer<D> {
     if (pointed) return this.#point(document, now, at, held, phase, pointed);
     // A hand that clicks is not quite still.
     const isMoved = this.#taken.isMoved || distance(at, this.#taken.from) >= this.#how(document).tolerance / 2;
+    if (this.#taken.what.does === 'erase') return this.#erase(document, now, this.#taken.what, at, phase);
     const { what: begun } = this.#taken, taken = { ...this.#taken, to: at, held, isMoved, what: begun.does === 'draw' && 'trace' in begun.tool ? { ...begun, way: [...begun.way, at] } : begun };
     this.#taken = phase === 'drag' ? taken : undefined;
     if (phase === 'drag') return { ops: [], selection: now };
@@ -192,6 +194,25 @@ export class DrawingPointer<D> {
     return { ops: [], selection };
   }
 
+  // What lies on the way is gone at once for whoever looks, and all of it together when the button is let go of.
+  #erase(document: D, selection: DrawingSelection, what: Extract<Taken, { does: 'erase' }>, at: Point, phase: 'drag' | 'up'): Edit<DrawingSelection> {
+    const { from, to, held } = this.#taken!, more = this.#under(document, what.erases, to, at).filter((path) => !what.paths.some((other) => samePath(path, other)));
+    const paths = more.length ? [...what.paths, ...more] : what.paths, tool = this.#tool;
+    this.#taken = phase === 'drag' ? { what: { ...what, paths }, from, to: at, held, isMoved: paths.length > 0 } : undefined;
+    if (phase === 'drag') return { ops: [], selection };
+    if (!tool?.stays) this.#tool = undefined;
+    return drag(document, selection, { ...what, paths }, from, at, held, this.#how(document)).edit;
+  }
+  #under(document: D, erases: (drawing: Drawing) => boolean, from: Point, to: Point): Path[] {
+    const steps = Math.max(1, Math.ceil(distance(from, to) / this.#how(document).tolerance)), found = new Map<string, Path>();
+    for (let i = 1; i <= steps; i++) {
+      const at: Point = [from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps];
+      const path = this.#options.hit(document, at).findLast((path) => { const drawing = drawingAt(document, path); return drawing !== undefined && erases(drawing) && !isLocked(drawing, 'select'); });
+      if (path) found.set(path.join('/'), path);
+    }
+    return [...found.values()];
+  }
+
   #press(document: D, selection: DrawingSelection, at: Point, held: Held, adds: boolean): Edit<DrawingSelection> | undefined {
     const take = (what: Taken, next = selection, wasSelected = false): Edit<DrawingSelection> => {
       this.#taken = { what, from: at, to: at, held, isMoved: false, wasSelected };
@@ -199,6 +220,11 @@ export class DrawingPointer<D> {
     };
     this.#taken = this.#places = this.#begun = undefined;
     this.#isCalledOff = false;
+    if (this.#tool && 'erases' in this.#tool) {
+      const { erases } = this.#tool, what = { does: 'erase', erases, paths: this.#under(document, erases, at, at) } as const;
+      this.#taken = { what, from: at, to: at, held, isMoved: what.paths.length > 0 };
+      return { ops: [], selection: NONE };
+    }
     if (this.#tool) return take({ does: 'draw', tool: this.#tool, way: [at] });
     const grip = this.gripAt(document, selection, at);
     const mode = this.#mode, tell = (grip?: Grip): void => {

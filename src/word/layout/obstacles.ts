@@ -2,10 +2,11 @@
 // table cell that the objects stand in).
 import type { Drawing } from '../../core/drawing/model.ts';
 import type { Painters } from '../../core/drawing/paint/load.ts';
-import type { Rect } from '../../core/paint/scene.ts';
+import { transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import type { Span } from '../../core/text/layout.ts';
 import type { Anchor, InlineDrawing } from '../model.ts';
 import { TOLERANCE } from './breaks.ts';
+import { turnedRect, turnedSides, type Turn } from './turn.ts';
 
 export interface Obstacle {
   readonly owner: object;                  // the block or embed it is there for
@@ -27,6 +28,11 @@ export function aroundDrawing(drawing: InlineDrawing, box: Rect, wrap: Obstacle[
     ...((wrap === 'tight' || wrap === 'through') && wrapPolygon && { outline: wrapPolygon.map((point) => turnedPoint(box, point, turn)), ...(drawing.margin && { margin: drawing.margin }) }),
   };
 }
+
+// The same as text sees it that is turned and goes around it.
+export const turnedObstacle = ({ box, outline, margin, ...obstacle }: Obstacle, turn: Turn, matrix: Matrix): Obstacle => ({
+  ...obstacle, box: turnedRect(matrix, box), ...(outline && { outline: outline.map(([x, y]) => transformPoint(matrix, x, y)) }), ...(margin && { margin: turnedSides(turn, margin) }),
+});
 
 // What a shape itself shows, where the file does not say what text goes around: OpenDocument has no words for that.
 function ownOutline(drawing: Drawing, { drawings, presets }: Painters): Anchor['wrapPolygon'] {

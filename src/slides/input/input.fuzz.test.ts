@@ -7,11 +7,13 @@ import { chartText } from '../../core/chart/paint/texts.ts';
 import { applyAll, get, type Path } from '../../core/document/op.ts';
 import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { shape, textBox } from '../../core/drawing/edit/index.ts';
-import { cropping, PointEditing, pointByPoint, scribble } from '../../core/drawing/edit/pointer/modes/index.ts';
+import { cropping, eraser, highlighter, pen, PointEditing, pointByPoint, scribble } from '../../core/drawing/edit/pointer/modes/index.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
 import { painters } from '../../core/drawing/paint/testing.ts';
 import { equal } from '../../core/equal.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import { EQUATIONS } from '../../core/math/edit/testing.ts';
+import * as inEquations from '../../core/math/in-text.ts';
 import type { Clipboard, Input, Press } from '../../core/text/edit/input/index.ts';
 import { isRichText, textLength } from '../../core/text/text.ts';
 import { repair, validate } from '../edit/index.ts';
@@ -21,7 +23,7 @@ import type { Presentation } from '../model.ts';
 import { Person, type Keys } from './testing.ts';
 
 const RUNS = Number(process.env['FUZZ'] ?? 4), FIRST = Number(process.env['SEED'] ?? 1);
-const environment: SlideEnvironment = { fonts: fixedFonts(), ...painters, charts: paintChart, chartText, presets: await loadPresets() };
+const environment: SlideEnvironment = { fonts: fixedFonts(), ...painters, charts: paintChart, chartText, equations: inEquations.setEquations, inEquations, presets: await loadPresets() };
 let restore = (): void => {};
 afterEach(() => restore());
 
@@ -33,7 +35,7 @@ const INPUTS: readonly Input[] = [
   { does: 'enter' }, { does: 'lineBreak' }, { does: 'cut' }, { does: 'toggle', what: 'bold' },
   ...(['letter', 'word', 'line'] as const).flatMap((unit): Input[] => [{ does: 'delete', unit, direction: -1 }, { does: 'delete', unit, direction: 1 }]),
 ];
-const TOOLS = [{ make: (frame: Parameters<typeof textBox>[0]) => textBox(frame) }, { make: (frame: Parameters<typeof textBox>[0]) => shape('ellipse', frame) }, { line: {} }, scribble(), pointByPoint()];
+const TOOLS = [{ make: (frame: Parameters<typeof textBox>[0]) => textBox(frame) }, { make: (frame: Parameters<typeof textBox>[0]) => shape('ellipse', frame) }, { line: {} }, scribble(), pointByPoint(), pen(), highlighter(), eraser()];
 const HELD: readonly Keys[] = [{}, {}, {}, { shiftKey: true }, { ctrlKey: true }, { altKey: true }];
 
 const point = (roll: Dice): Point => [roll(960), roll(540)];
@@ -45,7 +47,7 @@ const near = (me: Person, roll: Dice): Point => {
 };
 
 async function act(me: Person, roll: Dice, kept: { clipboard?: Clipboard | undefined }): Promise<string> {
-  const what = roll(17), keys = pick(roll, HELD);
+  const what = roll(18), keys = pick(roll, HELD);
   switch (what) {
     case 0: case 1: { const at = point(roll); me.click(at, keys); return `click ${at}`; }
     case 2: { const at = point(roll); me.doubleClick(at); return `double click ${at}`; }
@@ -67,6 +69,14 @@ async function act(me: Person, roll: Dice, kept: { clipboard?: Clipboard | undef
       me.press({ does: 'edit' });
       me.type('ab c');
       return `into a chart, ${steps} steps`;
+    }
+    case 16: {
+      const [what, change] = pick(roll, EQUATIONS);
+      if (roll(3)) me.done(me.commands.newEquation(me.document, me.selection));
+      me.type(pick(roll, ['x', '1/2 ', 'a^2 ']));
+      me.done(me.commands.onEquation(change)(me.document, me.selection));
+      me.type('y');
+      return `equation ${what}`;
     }
     case 12: kept.clipboard = await me.copy() ?? kept.clipboard; return 'copy';
     default:
@@ -94,7 +104,7 @@ test(`${RUNS} random hands`, async () => {
     const start = randomPresentation(roll);
     if (!start.slides.length) { restore(); continue; }
     const me = new Person(start, environment, roll(2) ? { snap: undefined as never } : {}), kept = {}, done: string[] = [];
-    await Promise.all([me.desk.loadDiagrams(), me.desk.pointer.charts.load()]);
+    await Promise.all([me.desk.loadDiagrams(), me.desk.pointer.charts.load(), me.desk.equations.load()]);
     for (let step = 0; step < 30 && me.document.slides.length; step++) {
       const label = (): string => `seed ${seed}, step ${step}: ${done.join('; ')}`;
       try {

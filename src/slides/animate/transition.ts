@@ -1,5 +1,5 @@
 // How one slide gives way to the next, as a scene made of the scenes of both. The plain transitions are as PowerPoint
-// plays them; those that need depth or many small pieces are shown by a flat one that moves the same way.
+// plays them; those that need depth or many small pieces are in depth.ts, and here there is a flat one for each.
 import type { Rgba } from '../../core/color.ts';
 import { transformPath } from '../../core/drawing/geometry/transform.ts';
 import { entryOf } from '../../core/entries.ts';
@@ -8,18 +8,21 @@ import type { Transition } from '../model.ts';
 import { aspectOf, MASKS, wheel, type Mask } from './masks.ts';
 
 export interface Size { readonly width: number; readonly height: number }
-type Options = Readonly<Record<string, string>>;
+export type Options = Readonly<Record<string, string>>;
 // `share` of the way, 0 to 1; at 0 there is only the old slide, at 1 only the new one.
-type Passage = (share: number, before: Scene, after: Scene, size: Size) => Scene;
+export type Passage = (share: number, before: Scene, after: Scene, size: Size) => Scene;
+// By the names of the transitions
+export type Passages = Readonly<Record<string, (options: Options) => Passage>>;
 
 const SECONDS = { fast: 0.5, medium: 0.75, slow: 1 } as const;
 // Files give durations to slides that come without a transition, too: those say nothing.
 export const transitionSeconds = ({ type, duration, speed = 'fast' }: Transition): number => (type === 'none' ? 0 : duration ?? (type === 'cut' ? 0 : SECONDS[speed]));
 
-export function paintTransition({ type, options = {} }: Transition, share: number, before: Scene, after: Scene, size: Size): Scene {
+// `inDepth`: those that need more than a plane (see depth.ts). Without them a flat one goes the same way.
+export function paintTransition({ type, options = {} }: Transition, share: number, before: Scene, after: Scene, size: Size, inDepth: Passages = {}): Scene {
   if (share <= 0) return before;
   if (share >= 1) return after;
-  return (entryOf(KINDS, type) ?? KINDS['fade']!)(options)(share, before, after, size);
+  return (entryOf(inDepth, type) ?? entryOf(KINDS, type) ?? KINDS['fade']!)(options)(share, before, after, size);
 }
 
 // ---- pieces to make them of ----
@@ -27,7 +30,7 @@ export function paintTransition({ type, options = {} }: Transition, share: numbe
 const group = (items: Scene, more: Partial<GroupItem>): GroupItem => ({ type: 'group', items, ...more });
 const page = ({ width, height }: Size): PathData => rectPath({ x: 0, y: 0, width, height });
 const cover = (color: Rgba, size: Size, opacity = 1): GroupItem => group([{ type: 'path', path: page(size), fill: solid(color) }], { opacity });
-const soft = (share: number): number => (1 - Math.cos(Math.PI * share)) / 2; // sets off and arrives slowly
+export const soft = (share: number): number => (1 - Math.cos(Math.PI * share)) / 2; // sets off and arrives slowly
 // Scaled and turned about the middle of the slide.
 const about = ({ width, height }: Size, scaleX: number, scaleY = scaleX, degrees = 0): Matrix =>
   [translation(width / 2, height / 2), rotation(degrees), [scaleX, 0, 0, scaleY, 0, 0] as const, translation(-width / 2, -height / 2)].reduce(multiply);
@@ -37,7 +40,7 @@ const through = (mask: Mask): Passage => (share, before, after, size) => [...bef
 
 // Both slides moved, by shares of the slide, each cut at its edges.
 const moved = (scene: Scene, [x, y]: readonly [number, number], size: Size): GroupItem => group(scene, { transform: translation(x * size.width, y * size.height), clip: page(size) });
-type Way = readonly [x: number, y: number];
+export type Way = readonly [x: number, y: number];
 const times = ([x, y]: Way, by: number): Way => [x * by, y * by];
 
 // Where two edges meet within a pixel, a little of what is behind them shows: the old slide, and no line of black.
@@ -104,7 +107,7 @@ const drop: Passage = (share, before, after, size) => { // the old one falls out
 // ---- the kinds ----
 
 const WAYS: Readonly<Record<string, Way>> = { l: [-1, 0], r: [1, 0], u: [0, -1], d: [0, 1], lu: [-1, -1], ru: [1, -1], ld: [-1, 1], rd: [1, 1] };
-const wayOf = ({ dir = 'l' }: Options): Way => entryOf(WAYS, dir) ?? WAYS['l']!;
+export const wayOf = ({ dir = 'l' }: Options): Way => entryOf(WAYS, dir) ?? WAYS['l']!;
 const WIPES: Readonly<Record<string, Mask>> = { l: MASKS.fromRight, r: MASKS.fromLeft, u: MASKS.fromBottom, d: MASKS.fromTop }; // named for the way they go
 const STRIPS: Readonly<Record<string, Mask>> = { lu: MASKS.stripsLeftUp, ru: MASKS.stripsRightUp, ld: MASKS.stripsLeftDown, rd: MASKS.stripsRightDown };
 const isUpright = ({ dir }: Options): boolean => dir === 'vert';
@@ -114,7 +117,7 @@ const pushed = (options: Options): Passage => push(wayOf(options));
 const cubed = (options: Options): Passage => cube(wayOf(options));
 const parted = plain(through(MASKS.barnOutVertical));
 
-const KINDS: Readonly<Record<string, (options: Options) => Passage>> = {
+const KINDS: Passages = {
   none: plain((_, __, after) => after),
   cut: ({ thruBlk }) => (thruBlk === '1' || thruBlk === 'true' ? (share, _, after, size) => (share < 0.5 ? [cover(BLACK, size)] : after) : (_, __, after) => after),
   fade: ({ thruBlk }) => (thruBlk === '1' || thruBlk === 'true' ? by(BLACK) : fade),

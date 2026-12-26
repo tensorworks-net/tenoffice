@@ -208,3 +208,9 @@ test('a grid comes back from a worker as it was, and can be edited there', () =>
   expect(copy.edited(edit).toJSON()).toEqual(grid.edited(edit).toJSON());
   expect(grid.cell(4, 1)).toBeDefined();
 });
+
+test('all cells can be scanned without making an object for each', () => {
+  const format = { numberFormat: '0.00' } as Cell['format'], seen: unknown[][] = [];
+  gridOf({ cells: [[0, 0, cell(1)], [0, 3, { formula: 'a', format }], [900, 1, cell(2)]] }).scan((...given) => { seen.push(given); });
+  expect(seen).toEqual([[0, 0, 1, undefined, undefined], [0, 3, undefined, format, 'a'], [900, 1, 2, undefined, undefined]]);
+});

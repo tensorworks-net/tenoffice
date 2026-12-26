@@ -3,7 +3,7 @@ import { DocumentError } from './core/error.ts';
 import { around, only, pictureOf, type PictureOptions } from './core/paint/picture/index.ts';
 import type { Page } from './core/paint/scene.ts';
 import type { AnyDocument } from './index.ts';
-import { environmentFor, imagesOn, printedPages, type PrintedOptions } from './printed.ts';
+import { environmentFor, imagesOn, pagesToPrint, type PrintedOptions } from './printed.ts';
 
 export interface WritePictureOptions extends Omit<PrintedOptions, 'range'>, Omit<PictureOptions, 'images' | 'fonts'> {
   readonly page?: number;                  // from 1, of those that are printed. Default the first
@@ -12,9 +12,9 @@ export interface WritePictureOptions extends Omit<PrintedOptions, 'range'>, Omit
 }
 
 export async function writePicture(document: AnyDocument, options: WritePictureOptions): Promise<Uint8Array<ArrayBuffer>> {
-  const { drawings, page: number = 1 } = options, page = drawings ? await pageOf(document, new Set(drawings), options) : (await printedPages(document, { ...options, range: String(number) })).pages[0];
+  const { drawings, page: number = 1 } = options, page = drawings ? await pageOf(document, new Set(drawings), options) : (await pagesToPrint(document, { ...options, range: String(number) }))[0];
   if (!page) throw new DocumentError('unsupported', 'There is nothing to see of these drawings');
-  return pictureOf(page, { ...(drawings && { paper: false }), ...options, images: await imagesOn([page], document, options) });
+  return pictureOf(page, { ...(drawings && { paper: false }), ...options, images: await imagesOn([page], document, options, options.type !== 'svg') });
 }
 
 async function pageOf(document: AnyDocument, ids: ReadonlySet<string>, options: WritePictureOptions): Promise<Page | undefined> {

@@ -7,6 +7,8 @@ import type { Rect } from '../../../paint/scene.ts';
 import { adjust } from '../adjust.ts';
 import { HANDLES, around, pinch, resize, resizeFrames, rotate, type Handle, type ResizeOptions } from '../arrange.ts';
 import { endsOf, isConnector, nearestSite, sitesOf } from '../connect.ts';
+import type { Drawing } from '../../model.ts';
+import { remove } from '../lists.ts';
 import { insert, insertConnector, line, setConnectorEnd, type EndPlace, type NewDrawing } from '../insert.ts';
 import { everyPlaced, isLocked, listAround, placedIn, type DrawingSelection, type Placed } from '../places.ts';
 import { snap, type Axis, type SnapGap, type SnapLine, type SnapOptions } from '../snap.ts';
@@ -17,15 +19,21 @@ import { minus, moving, others, placesOf, type Place } from './moving.ts';
 type DrawingEdit = Edit<DrawingSelection>;
 
 // What somebody draws with, instead of taking what is there.
-export type Tool = { readonly stays?: boolean } & ( // for more than one
+export type Tool = {
+  readonly stays?: boolean;                // for more than one
+  readonly isLeft?: boolean;               // what it has made is not selected
+} & (
   | { readonly line: Parameters<typeof line>[2] } // its ends hold on to shapes: { preset: 'bentConnector3', arrow: 'end' }
   | { readonly make: (frame: Rect, isClick: boolean) => NewDrawing; readonly size?: Point } // the size that a click gives; an inch
   // Of the way that the hand went, `scribble` in modes/, or, with `clicks`, of the points that were clicked one after the other,
   // `pointByPoint`, until one is the first again, or the last once more, or `finish`.
   | { readonly trace: (way: readonly Point[]) => NewDrawing | undefined; readonly clicks?: boolean }
+  // Of all that the pointer goes over, `eraser` in modes/.
+  | { readonly erases: (drawing: Drawing) => boolean }
 );
 
 export type Taken = Grip
+  | { readonly does: 'erase'; readonly paths: readonly Path[]; readonly erases: (drawing: Drawing) => boolean }
   | { readonly does: 'move' }
   | { readonly does: 'select' }            // with a rectangle, besides what is selected already
   | { readonly does: 'draw'; readonly tool: Tool; readonly way: readonly Point[] };
@@ -40,6 +48,7 @@ export interface DragOptions<D> extends GripOptions {
   readonly move?: (document: D, selection: DrawingSelection, by: Point) => DrawingEdit | undefined;
   readonly duplicate?: (document: D, selection: DrawingSelection, by: Point) => DrawingEdit | undefined;
   readonly insert?: (document: D, drawing: NewDrawing) => DrawingEdit | undefined;
+  readonly remove?: (document: D, selection: DrawingSelection) => DrawingEdit | undefined;
 }
 
 export interface Dragged {
@@ -58,6 +67,7 @@ const toStep = (degrees: number): number => Math.round(degrees / ANGLE) * ANGLE;
 const spanned = ([ax, ay]: Point, [bx, by]: Point): Rect => ({ x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(ax - bx), height: Math.abs(ay - by) });
 
 export function drag<D>(document: D, selection: DrawingSelection, taken: Taken, from: Point, to: Point, held: Held, options: DragOptions<D>): Dragged {
+  if (taken.does === 'erase') return { edit: taken.paths.length ? erased(document, { drawings: taken.paths.map((path) => ({ path })) }, options) : { ops: [], selection } };
   if (taken.does === 'draw') return draw(document, selection, taken, from, to, held, options);
   if (taken.does === 'move') return moving(document, selection, minus(to, from), held, options);
   if (taken.does === 'select') return selecting(document, selection, spanned(from, to), options);
@@ -160,9 +170,14 @@ function leading<D>(document: D, selection: DrawingSelection, { path, frame }: P
 
 // ---- new ones ----
 
+const erased = <D>(document: D, all: DrawingSelection, options: DragOptions<D>): DrawingEdit => options.remove?.(document, all) ?? remove(document, all, options);
+
 function draw<D>(document: D, selection: DrawingSelection, { tool, way }: Extract<Taken, { does: 'draw' }>, from: Point, to: Point, held: Held, options: DragOptions<D>): Dragged {
   const { list, tolerance } = options, isClick = distance(from, to) < tolerance / 2, nothing: DrawingEdit = { ops: [], selection };
-  const put = (drawing: NewDrawing): DrawingEdit => options.insert?.(document, drawing) ?? (list ? insert(document, list, [drawing]) : nothing);
+  const put = (drawing: NewDrawing): DrawingEdit => {
+    const edit = options.insert?.(document, drawing) ?? (list ? insert(document, list, [drawing]) : nothing);
+    return tool.isLeft ? { ops: edit.ops, selection: { drawings: [] } } : edit;
+  };
   if ('line' in tool) {
     const end: Point = isClick ? [from[0] + INCH, from[1] + INCH] : held.straight ? inSteps(from, to) : to;
     if (!list) return { edit: put(line(from, end, tool.line)) };
@@ -172,6 +187,7 @@ function draw<D>(document: D, selection: DrawingSelection, { tool, way }: Extrac
     const made = tool.trace(way);
     return { edit: made ? put(made) : nothing };
   }
+  if (!('make' in tool)) return { edit: nothing };
   const { make, size: [width, height] = [INCH, INCH] } = tool;
   if (isClick) return { edit: put(make({ x: from[0], y: from[1], width, height }, true)) };
   const near = options.snap && !held.free && !held.straight ? snap({ x: to[0], y: to[1], width: 0, height: 0 }, others(document, { drawings: [] }, options), { tolerance, ...options.snap, edges: { x: [0], y: [0] } }) : undefined;

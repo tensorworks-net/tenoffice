@@ -23,6 +23,7 @@ export interface Contents {
   readonly parts: readonly Part[];
   readonly said: Counts;                   // 'styles w:style > w:name', 'styles w:name@w:val'
   readonly values: ReadonlyMap<string, Counts>; // of the attributes
+  readonly elements: ReadonlySet<string>;  // 'styles w:style'
   readonly dangling: readonly string[];    // what names a part that is not there
 }
 
@@ -37,6 +38,7 @@ const IDLE_ELEMENTS = /^(w:rsid|w1[45]:docId$|ep:(Pages|Words|Characters|Charact
 class Teller {
   readonly said: Counts = new Map();
   readonly values = new Map<string, Counts>();
+  readonly elements = new Set<string>();
 
   tell(root: XmlElement, kind: string, seen: (element: XmlElement, above: string) => void = () => {}): void {
     const left: [element: XmlElement, above: string][] = [[root, '']];
@@ -44,6 +46,7 @@ class Teller {
       const [element, above] = next, { name, attributes } = element;
       if (IDLE_ELEMENTS.test(name)) continue;
       add(this.said, `${kind} ${above ? `${above} > ` : ''}${name}`);
+      this.elements.add(`${kind} ${name}`);
       for (const [attribute, value] of Object.entries(attributes)) {
         if (IDLE.test(attribute)) continue;
         const key = `${kind} ${name}@${attribute}`, values = this.values.get(key) ?? new Map<string, number>(), brief = value.slice(0, 30);
@@ -86,7 +89,7 @@ function ofOoxml(data: Uint8Array): Contents {
     const bytes = file.data(name)!;
     return { name, kind: kinds.get(name) ?? withoutNumbers(name), isXml: /\.(xml|vml)$/i.test(name), size: bytes.length, hash: hashOf(bytes), by: [...by.get(name) ?? ['nothing']] };
   });
-  return { parts, said: teller.said, values: teller.values, dangling };
+  return { parts, said: teller.said, values: teller.values, elements: teller.elements, dangling };
 }
 
 const TEXT = /\.(xml|rdf)$/;
@@ -115,10 +118,13 @@ function ofOdf(data: Uint8Array): Contents {
     const bytes = entry.read();
     return { name, kind: withoutNumbers(name), isXml: TEXT.test(name), size: bytes.length, hash: hashOf(bytes), by: [...by.get(name) ?? ['nothing']] };
   });
-  return { parts, said: teller.said, values: teller.values, dangling };
+  return { parts, said: teller.said, values: teller.values, elements: teller.elements, dangling };
 }
 
 export const contentsOf = (data: Uint8Array, format: string): Contents => (/^od[tsp]$|^ot[tsp]$/.test(format) ? ofOdf(data) : ofOoxml(data));
+
+// Whether something was only in, or an attribute of, an element of which there is none any more: then that is what is gone.
+export const goesWith = (what: string, { elements }: Contents): boolean => (/ > |@/.test(what) ? !elements.has(what.replace(/( > |@).*/, '')) : false);
 
 // The parts that the second no longer has: what is no XML byte by byte, of the rest how many there are of each kind.
 export function partsGone(before: Contents, after: Contents): Part[] {
@@ -136,30 +142,42 @@ export function partsGone(before: Contents, after: Contents): Part[] {
 // ---- documents ----
 
 const LEFT = new Set(['id', 'scripts', 'extra', 'kept', 'media', 'name', 'signatures']), UNNAMED = new Set(['props', 'mark', 'paragraph', 'character', 'font', 'format']);
+// Whose values are names that somebody gave
+const NAMES = new Set(['basedOn', 'next', 'linked', 'style', 'latin', 'eastAsian', 'complex', 'definition', 'alias', 'tag', 'title', 'author', 'initials', 'application', 'key', 'sheet', 'table', 'column']);
 const RECORDS = new Set(['styles', 'lists', 'listDefinitions', 'headers', 'comments', 'footnotes', 'endnotes', 'fonts', 'masters', 'layouts', 'variables', 'custom', 'overrides', 'tableStyles', 'people']);
 
-// What a document says of what, and its words: 'paragraph.props.align=center'.
-export function featuresOf(document: object): { readonly said: Counts; readonly words: Counts } {
-  const said: Counts = new Map(), words: Counts = new Map();
-  const visit = (value: unknown, owner: string): void => {
+// What a document says of what, and its words: 'paragraph.props.align=center'. `within` is what each of these was in.
+export interface Features { readonly said: Counts; readonly words: Counts; readonly within: ReadonlyMap<string, ReadonlySet<string>> }
+
+export function featuresOf(document: object): Features {
+  const said: Counts = new Map(), words: Counts = new Map(), within = new Map<string, Set<string>>();
+  const say = (what: string, above: string): void => {
+    add(said, what);
+    const known = within.get(what);
+    if (known) known.add(above); else within.set(what, new Set([above]));
+  };
+  const visit = (value: unknown, owner: string, above = ''): void => {
     if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return;
     if (value instanceof Grid) {
-      for (const [, , cell] of value.cells()) visit(cell, 'cell');
-      for (const { info } of value.rowInfos) visit(info, 'row');
-      for (const { info } of value.columnInfos) visit(info, 'column');
+      for (const [, , cell] of value.cells()) visit(cell, 'cell', above);
+      for (const { info } of value.rowInfos) visit(info, 'row', above);
+      for (const { info } of value.columnInfos) visit(info, 'column', above);
       return;
     }
-    if (Array.isArray(value) || value instanceof Map || value instanceof Set) { for (const item of value instanceof Map ? value.values() : value) visit(item, owner); return; }
+    if (Array.isArray(value) || value instanceof Map || value instanceof Set) { for (const item of value instanceof Map ? value.values() : value) visit(item, owner, above); return; }
     const { type } = value as { type?: unknown }, name = typeof type === 'string' ? type : owner;
     for (const [key, inner] of Object.entries(value)) {
       if (LEFT.has(key) || inner === undefined) continue;
-      if (RECORDS.has(key) && typeof inner === 'object' && inner && !Array.isArray(inner)) { for (const item of Object.values(inner)) visit(item, key); continue; }
-      if (key === 'text' && typeof inner === 'string') for (const word of inner.match(/[\p{L}\p{N}]+/gu) ?? []) add(words, word);
-      if (key !== 'type') add(said, `${name}.${key}`);
-      if (typeof inner === 'boolean' || (typeof inner === 'string' && /^[a-zA-Z]{1,24}$/.test(inner) && key !== 'text')) add(said, `${name}.${key}=${inner}`);
-      visit(inner, UNNAMED.has(key) ? `${name.split('.')[0]}.${key}` : key);
+      if (RECORDS.has(key) && typeof inner === 'object' && inner && !Array.isArray(inner)) { for (const item of Object.values(inner)) visit(item, key, above); continue; }
+      // Of runs all together, for where one ends is no matter
+      const text = key === 'value' && typeof inner === 'string' ? inner : key === 'content' && Array.isArray(inner) ? inner.map((run: { readonly text?: string }) => run.text ?? '\n').join('') : '';
+      for (const word of text.match(/[\p{L}\p{N}]+/gu) ?? []) add(words, word);
+      const what = `${name}.${key}`;
+      if (key !== 'type') say(what, above);
+      if (typeof inner === 'boolean' || (typeof inner === 'string' && /^[a-zA-Z]{1,24}$/.test(inner) && key !== 'text' && !NAMES.has(key))) say(`${what}=${inner}`, above);
+      visit(inner, UNNAMED.has(key) ? `${name.split('.')[0]}.${key}` : key, key === 'type' ? above : what);
     }
   };
   visit(document, 'document');
-  return { said, words };
+  return { said, words, within };
 }

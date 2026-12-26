@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
 import type { CustomGeometry } from '../../core/drawing/model.ts';
-import type { Item } from '../../core/paint/scene.ts';
-import type { Anchor, InlineDrawing } from '../model.ts';
-import { areasOf } from './areas.ts';
+import { transformPoint, type Item } from '../../core/paint/scene.ts';
+import type { Anchor, InlineDrawing, WordDocument } from '../model.ts';
+import { areasOf, drawingsOf } from './areas.ts';
 import { paintPage } from './paint.ts';
 import { bodiesOf, lay, wordDocument } from './testing.ts';
 
@@ -21,6 +21,28 @@ test('a drawing in the line makes the line higher', () => {
 test('a drawing in the line that lies on its side has the room it takes up so', () => {
   const upright = drawing(20, 30), turned = { ...upright, drawing: { ...upright.drawing, frame: { x: 0, y: 0, width: 30, height: 20, rotation: 90 } } } as InlineDrawing;
   expect(places(paragraph([run('a'), embedded(turned), run('b')]), paragraph('c'))).toEqual(places(paragraph([run('a'), embedded(upright), run('b')]), paragraph('c')));
+});
+
+// The corners of the drawings of the first page as it is seen, and the text of the lines.
+function seen(document: WordDocument): { drawings: number[][]; lines: string[] } {
+  const layout = lay(document), page = layout.pageAt!(0)!, [body] = [...areasOf(layout.context, page)], { width, height } = { width: 20, height: 30 };
+  return {
+    drawings: [...drawingsOf(layout.context, page, body!)].map(({ matrix }) => [...transformPoint(matrix, 0, 0), ...transformPoint(matrix, width, height)].map(Math.round)),
+    lines: bodiesOf(layout)[0]!,
+  };
+}
+const down = (...blocks: Block[]) => wordDocument(blocks, { section: { direction: 'down', marginRight: 20 } });
+
+test('in text that runs down a picture stands upright, with its height along the line and about its middle', () => {
+  const { drawings, lines } = seen(down(paragraph([run('ab'), embedded(drawing(20, 30)), run('c')]), paragraph('d')));
+  expect(drawings).toEqual([[80, 20, 100, 50]]);
+  expect(lines).toEqual(['10,20 ab#c', '10,40 d']);
+});
+
+test('what floats in it is placed on the page as that is seen, and the text goes around', () => {
+  const { drawings, lines } = seen(down(paragraph([embedded(drawing(20, 30, { x: AT('margin', 60), y: AT('paragraph', 5) })), run('one two three four five six seven')])));
+  expect(drawings).toEqual([[70, 15, 90, 45]]);
+  expect(lines).toEqual(['10,20 one two three four', '45,30 five six', '45,40 seven']);
 });
 
 test('text goes around what floats at its left, and below it is as before', () => {
@@ -112,6 +134,14 @@ test('an anchor that its own drawing pushes to the next page settles', () => {
 test('a frame, and the text beside it', () => {
   const frame = { width: 30, x: { relativeTo: 'column', align: 'right' }, wrap: 'around' } as const;
   expect(places(paragraph('fr', { frame }), paragraph('one two three four'))).toEqual([['10,10 one two three', '10,20 four', '80,10 fr']]);
+});
+
+test('a frame whose text runs down is as high as its lines are long, and as wide as they are together', () => {
+  const frame = { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 }, wrap: 'around', height: { points: 45, rule: 'exactly' } } as const;
+  const layout = lay(wordDocument([paragraph('one two three', { frame, frameDirection: 'down' }), paragraph('a b')])), [area] = areasOf(layout.context, layout.pages[0]!).filter(({ kind }) => kind === 'frame');
+  expect(area!.fragment.blocks.flatMap((block) => (block.type === 'paragraph' ? [[block.last - block.first, block.height]] : []))).toEqual([[2, 20]]);
+  expect([area!.matrix, area!.box]).toEqual([[0, 1, -1, 0, 30, 10], { x: 0, y: 0, width: 45, height: 20 }]);
+  expect(places(paragraph('one two three', { frame, frameDirection: 'up' }), paragraph('a b'))[0]).toEqual([]);
 });
 
 test('a drop cap stands beside the first lines of the text', () => {

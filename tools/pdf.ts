@@ -10,7 +10,7 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AnyDocument, WritePdfOptions } from '../src/index.ts';
 import { writePdf } from '../src/write-pdf.ts';
-import { readDocument } from './documents.ts';
+import { findDocuments, readDocument } from './documents.ts';
 import { decodeImage, fontsOf, newCanvas } from './environment.ts';
 
 const PDFJS = join(homedir(), 'tenoffice/opt/pdfjs/package/legacy/build/pdf.mjs');
@@ -50,8 +50,8 @@ export async function seenByPdfJs(data: Uint8Array, password?: string): Promise<
 const keysOf = (all: ReadonlyMap<string, unknown> | object | null): string[] => (all instanceof Map ? [...all.keys()] : Object.keys(all ?? {}));
 
 if (import.meta.main) {
-  const [path, out, given = '{}'] = process.argv.slice(2);
-  if (!path || !out) throw new Error('node tools/pdf.ts <document> <out.pdf> [options as JSON]');
+  const [name = '', out, given = '{}'] = process.argv.slice(2), path = existsSync(name) ? name : (await findDocuments(name))[0]?.path;
+  if (!path || !out) throw new Error('node tools/pdf.ts <file, or name in the corpus> <out.pdf> [options as JSON]');
   const { attachments = [], ...options } = JSON.parse(given) as Omit<Partial<WritePdfOptions>, 'attachments'> & { readonly attachments?: readonly string[] };
   const { document } = await readDocument({ path }), files = await Promise.all(attachments.map(async (path) => ({ name: basename(path), data: await readFile(path) })));
   const start = performance.now(), data = await pdfOf(document as AnyDocument, { ...options, attachments: files, onWarning: ({ message, where }) => console.log(`! ${message}${where ? ` (${where})` : ''}`) });

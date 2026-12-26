@@ -115,9 +115,10 @@ export interface LayoutParagraph {
   readonly hyphenate?: (word: string, language?: string) => readonly number[]; // where a word may be broken
   // Words are left whole if less than `zone` stays empty at the end of the line then (Word has 18 points unless told
   // otherwise), and after so many lines in a row that end with a broken word. At least so many letters stay before a hyphen
-  // and go behind it, if the dictionary does not want more, and only words of at least so many are divided.
+  // and go behind it, if the dictionary does not want more, and only words of at least so many are divided. `lastWord`: false
+  // leaves that of the paragraph whole.
   // `room`: what has to fit behind the letters, the hyphen (default) or, as in shapes of LibreOffice, the letter that follows.
-  readonly hyphenation?: { readonly zone?: number; readonly consecutive?: number; readonly before?: number; readonly after?: number; readonly word?: number; readonly room?: 'hyphen' | 'letter' };
+  readonly hyphenation?: { readonly zone?: number; readonly consecutive?: number; readonly before?: number; readonly after?: number; readonly word?: number; readonly lastWord?: boolean; readonly room?: 'hyphen' | 'letter' };
   readonly compatibility?: LineCompatibility;
 }
 

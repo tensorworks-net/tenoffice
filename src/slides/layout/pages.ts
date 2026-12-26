@@ -1,5 +1,6 @@
 // A presentation on paper: its slides as they are, one to a page; its slides with their notes; or handouts, with several
 // slides to a page.
+import { withoutColors } from '../../core/drawing/paint/tones.ts';
 import { setEntry } from '../../core/entries.ts';
 import type { Page, Rect, Scene } from '../../core/paint/scene.ts';
 import { rectPath, solid } from '../../core/paint/scene.ts';
@@ -20,9 +21,15 @@ export interface PagesOptions extends PrintSettings {
 // In a file for others: what the speaker says and what was remarked is not for them.
 const ON_THE_SLIDE = { notes: false, comments: false };
 
-// The slides alone unless something else is asked for: `presentation.print` is what its author would have. An outline, and
-// anything but color, is for whoever prints.
-export function* pages(presentation: Presentation, environment: PageEnvironment & { readonly access?: typeof accessSlide; readonly live?: Live }, { what = 'slides', perPage = 6, hidden = false, framed = what === 'handouts', down = false, beside = false }: PagesOptions = {}): Generator<Page> {
+type Environment = PageEnvironment & { readonly access?: typeof accessSlide; readonly live?: Live };
+
+// The slides alone unless something else is asked for: `presentation.print` is what its author would have. An outline is for
+// whoever prints.
+export function* pages(presentation: Presentation, environment: Environment, { colors = 'color', ...options }: PagesOptions = {}): Generator<Page> {
+  for (const page of inColor(presentation, environment, options)) yield colors === 'color' ? page : { ...page, scene: withoutColors(page.scene, colors) };
+}
+
+function* inColor(presentation: Presentation, environment: Environment, { what = 'slides', perPage = 6, hidden = false, framed = what === 'handouts', down = false, beside = false }: Omit<PagesOptions, 'colors'>): Generator<Page> {
   const slides = presentation.slides.filter((slide) => hidden || !slide.hidden);
   if (what === 'handouts') return yield* handouts(presentation, slides, environment, { perPage, framed, down });
   for (const slide of slides) {

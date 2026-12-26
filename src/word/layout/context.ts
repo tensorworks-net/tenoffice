@@ -18,6 +18,7 @@ import type { Extents, PageFacts, RowFormat, Story, TableFormat } from './format
 import { isOlder, isOn } from '../resolve/index.ts';
 import type { Formatter } from './formatter.ts';
 import { sizeOfObject } from './objects.ts';
+import type { Turn } from './turn.ts';
 import { shapeSize, type Size } from './shapes.ts';
 import type { Source } from './source.ts';
 import { done, measuring, type MeasuredRow, type MeasuredTable } from './measure-table.ts';
@@ -155,13 +156,13 @@ export class Context {
     const facts: PageFacts = {
       number: { value: 1, text: '1' }, pages: undefined, section: 1, sectionPages: undefined, notesByPage: false,
       ...(this.pageless && { endless: true }),
-      noteNumber: (note) => this.source.numberOf(note), sizeOf: (...object) => this.sizeOf(...object, facts),
+      noteNumber: (note) => this.source.numberOf(note), sizeOf: (embed, style, width, turn) => this.sizeOf(embed, style, width, facts, turn),
     };
     return facts;
   }
 
-  sizeOf(embed: WordEmbed, style: TextStyle, width: number, facts: PageFacts): Extents | undefined {
-    return sizeOfObject(this, embed, style, width, facts);
+  sizeOf(embed: WordEmbed, style: TextStyle, width: number, facts: PageFacts, turn?: Turn): Extents | undefined {
+    return sizeOfObject(this, embed, style, width, facts, turn);
   }
 
   // A text box that fits itself to its text is as high as that. `room`: how wide it may be where there are no pages. Asked

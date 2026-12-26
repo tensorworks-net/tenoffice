@@ -5,7 +5,7 @@ import type { Color } from '../core/color.ts';
 import type { OfficeDocument } from '../core/document/document.ts';
 import type { Drawing, Fill } from '../core/drawing/model.ts';
 import type { ColorMap, Theme } from '../core/drawing/theme.ts';
-import type { BorderLine, CharacterProps, ParagraphProps, Revision, Shading } from '../core/text/properties.ts';
+import type { BorderLine, CharacterProps, ParagraphProps, Revision, Shading, TextDirection } from '../core/text/properties.ts';
 import type { Embed, RichText } from '../core/text/text.ts';
 
 export interface WordDocument extends OfficeDocument {
@@ -339,7 +339,7 @@ export interface CellProps {
   readonly formatChange?: Revision & { readonly before: CellProps };
   readonly extra?: string;
 }
-export type TextDirection = 'horizontal' | 'down' | 'up' | 'eastAsian' | 'horizontalRotated' | 'downRotated'; // lrTb, tbRl, btLr, tbRlV…
+export type { TextDirection } from '../core/text/properties.ts';
 
 // ---- sections ----
 
@@ -530,8 +530,9 @@ export interface Settings {
   readonly trackChanges?: boolean;
   readonly hidesChanges?: boolean;         // tracked changes are shown as if they were accepted
   readonly zoom?: number;
-  // `before`, `after` and `word` are LibreOffice's: the letters that at least stay before a hyphen, go behind it, and have words that are divided.
-  readonly hyphenation?: { readonly auto?: boolean; readonly zone?: number; readonly consecutive?: number; readonly caps?: boolean; readonly before?: number; readonly after?: number; readonly word?: number };
+  // From `before` on they are LibreOffice's: the letters that at least stay before a hyphen, go behind it, and have words that are divided;
+  // and whether the last word of a paragraph may be.
+  readonly hyphenation?: { readonly auto?: boolean; readonly zone?: number; readonly consecutive?: number; readonly caps?: boolean; readonly before?: number; readonly after?: number; readonly word?: number; readonly lastWord?: boolean };
   readonly footnotes?: NoteProps;
   readonly endnotes?: NoteProps;
   readonly protection?: { readonly type: 'readOnly' | 'comments' | 'trackedChanges' | 'forms'; readonly enforced?: boolean; readonly extra?: string };

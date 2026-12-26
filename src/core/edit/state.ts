@@ -81,7 +81,7 @@ export type CellsOp = Extract<ChangeOp, { cells: unknown }>;
 // ---- what counts ----
 
 export const START: Id = [BASE, 0];
-const isLater = (a: Entry, b: Entry): boolean =>
+export const isLater = (a: Pick<Entry, 'id' | 'by'>, b: Pick<Entry, 'id' | 'by'>): boolean =>
   a.by !== undefined && (!b.by || (a.by === b.by ? a.id[1] > b.id[1] : isLaterChange(a.by, b.by)));
 
 export function addEntry(entries: Entry[], entry: Entry): void {

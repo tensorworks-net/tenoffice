@@ -13,6 +13,7 @@ import { withoutStyle } from '../resolve/index.ts';
 import type { ClearingBreak, FieldStart, FormField, InlineDrawing, Note, WordEmbed } from '../model.ts';
 import { pageField } from './fields.ts';
 import type { PageFacts } from './format.ts';
+import type { Turn } from './turn.ts';
 
 // Which version of a document with tracked changes is shown: with all of them marked, as it will be if they are
 // accepted (`simple` with bars beside the lines that change), or as it was.
@@ -28,6 +29,7 @@ export interface InlineContext {
   readonly numbers?: (paragraph: number) => ReadonlyMap<number, string> | undefined;
   readonly plainLinks?: (paragraph: number) => ReadonlySet<number> | undefined; // what is not to look like a link though its style says so
   readonly indents: number;                // what they take off the width of the column
+  readonly turn?: Turn;                    // of the text
   // puts equations where their letters are, if there is what it takes
   readonly equations?: (inlines: readonly LayoutInline[], width: number | undefined) => EquationsSet;
 }
@@ -117,7 +119,7 @@ function object(embed: WordEmbed, style: TextStyle, context: InlineContext, fact
     case 'math': return { embed, style, shows: equationLetters(embed.omml) };
     case 'clearingBreak': return { text: '\v', style };
     default: {
-      const size = facts.sizeOf(embed, style, width - context.indents);
+      const size = facts.sizeOf(embed, style, width - context.indents, context.turn);
       return size ? { embed, style, ...size } : { embed, style };
     }
   }

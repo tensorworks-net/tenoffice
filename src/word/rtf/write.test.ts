@@ -63,6 +63,7 @@ test('formatting of paragraphs', () => {
   const line = { style: 'double', width: 1.5, color: { rgb: 'FF0000' }, space: 4 } as const, all: readonly ParagraphProps[] = [
     { align: 'center' }, { align: 'end', rtl: true }, { indentStart: 36, indentFirst: -18, indentEnd: 5 }, { spaceBefore: 6, spaceAfter: 12, lineSpacing: { multiple: 1.5 } }, { lineSpacing: { exactly: 14 } }, { lineSpacing: { atLeast: 14 } }, { spaceBefore: 'auto' },
     { keepLines: true, keepWithNext: true, pageBreakBefore: true, widowControl: false }, { borderTop: line, borderBetween: line, shading: { fill: { rgb: 'EEEEEE' } } }, { tabs: [{ at: 72, align: 'center', leader: 'dot' }, { at: 100, align: 'start' }] }, { outlineLevel: 2 }, { contextualSpacing: true },
+    { frame: { width: 100 } as never, frameDirection: 'up' },
     { frame: { width: 100, x: { relativeTo: 'page', offset: 20 }, y: { relativeTo: 'paragraph', offset: 10 }, wrap: 'around', dropCap: 'drop', lines: 3 } as unknown as NonNullable<ParagraphProps['frame' & keyof ParagraphProps]> },
   ] as readonly ParagraphProps[];
   for (const props of all) expect((bodyAgain(paragraph('a', props), paragraph('b'))[0] as Paragraph).props, JSON.stringify(props)).toEqual(props);

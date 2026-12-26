@@ -7,7 +7,6 @@ import { encodePng } from '../../image/png.ts';
 import type { LoadedImage } from '../images.ts';
 import { type PdfOptions, toPdf, toPdfDecoding } from '../pdf.ts';
 import { type Field, type Item, type Page, type Scene, solid, type Tag } from '../scene.ts';
-import { drawnIn } from './images.ts';
 import { readable } from './testing.ts';
 
 const BLACK = [0, 0, 0, 1] as const;
@@ -152,10 +151,4 @@ test('pictures are decoded one after the other, and only those that cannot stay 
   asked.length = 0;
   await written({ pictures: { density: 36 } });
   expect(asked).toEqual([jpeg, other]);
-});
-
-test('what is drawn has to be decoded at once', () => {
-  const one = (image: string, more = {}): Item => ({ type: 'image', image, bounds: { x: 0, y: 0, width: 1, height: 1 }, ...more });
-  const tile: Item = { type: 'path', path: [], fill: { type: 'pattern', tile: [one('tile')], width: 1, height: 1 } };
-  expect([...drawnIn([one('plain'), { type: 'group', items: [one('inside')] }, tile, one('gray', { filters: [{ type: 'grayscale' }] }), { type: 'group', items: [one('soft')], effects: [{ type: 'blur', radius: 1 }] }])]).toEqual(['tile', 'gray', 'soft']);
 });

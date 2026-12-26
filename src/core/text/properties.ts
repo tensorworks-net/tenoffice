@@ -200,11 +200,15 @@ export interface ParagraphProps {
   readonly autoSpaceNumbers?: boolean;
   readonly defaultTabSize?: number;
   readonly frame?: unknown;              // Word: a positioned frame (drop caps, old text frames), a FrameProps of word/model.ts
+  readonly frameDirection?: TextDirection; // how text runs in that frame
   readonly section?: unknown;            // Word: this paragraph is the last of a section with these properties, a SectionProps of word/model.ts
   readonly conditional?: string;         // Word: which parts of the table style apply (cnfStyle)
   readonly formatChange?: Revision & { readonly before: ParagraphProps };
   readonly extra?: string;
 }
+
+// How text runs in cells, frames and sections of Word: lrTb, tbRl, btLr, tbRlV, lrTbV, tbLrV there.
+export type TextDirection = 'horizontal' | 'down' | 'up' | 'eastAsian' | 'horizontalRotated' | 'downRotated';
 
 export const NO_LIST = Object.freeze({ id: '0', level: 0 });
 

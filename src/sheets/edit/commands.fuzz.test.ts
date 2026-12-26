@@ -5,7 +5,7 @@ import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { Workbook } from '../model.ts';
-import { editWorkbook, repair, validate } from './index.ts';
+import { editWorkbook, repair, SharedWorkbook, validate } from './index.ts';
 import type { SheetCommand, SheetSelection } from './selection.ts';
 import { random, sheet, workbook } from './testing.ts';
 import { anyCommand, isLarge, mistakes } from './trying.ts';
@@ -81,8 +81,16 @@ test(`${RUNS} random sessions of two people end the same`, () => {
       if (right.length) person.apply(right);
     }
     meet();
+    // Nobody can undo what the other one has gone on with. But if it is all taken back, nothing is left.
+    const changes = people[0]!.changes(), copies = [1, 2].map((client) => new SharedWorkbook(START, client));
+    for (const copy of copies) {
+      copy.merge(changes);
+      const own = changes.filter(({ client, ops }) => client === copy.client && !ops.some((op) => 'undo' in op));
+      copy.toggle(own.map(({ client, seq }) => [client, seq, 1]), true);
+    }
+    copies[0]!.merge(copies[1]!.changes(copies[0]!.version));
+    expect(plain(copies[0]!.document), `seed ${seed}, all undone`).toEqual(start);
     for (const person of people) while (person.canUndo) person.undo();
     meet();
-    expect(plain(people[0]!.document), `seed ${seed}, all undone`).toEqual(start);
   }
 }, 15_000 * RUNS);

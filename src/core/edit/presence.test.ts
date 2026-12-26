@@ -118,6 +118,12 @@ test('shapes stay selected when others come before them', async () => {
   expect(seen.others[0]!.selection).toEqual({ drawings: [{ path: ['shapes', 2] }] });
 });
 
+test('where somebody writes in an equation is told as well', () => {
+  const at = { anchor: { path: ['a'], offset: 1 }, focus: { path: ['a'], offset: 2 } }, place = { row: [0, 1, 0], offset: 2 };
+  expect(isTextSelection({ ...at, equation: { anchor: place, focus: place } })).toBe(true);
+  expect(isTextSelection({ ...at, equation: { anchor: place, focus: { row: '0', offset: 2 } } })).toBe(false);
+});
+
 test('a stranger can send anything', async () => {
   const { bob } = two(), seen = new Presence(bob, BOB, () => {}, { isSelection: isTextSelection }), who = ANN;
   const deep = (depth: number): unknown => (depth ? [deep(depth - 1)] : 1);

@@ -216,9 +216,9 @@ export class StyleWriter {
   }
 }
 
-const hyphensOf = ({ hyphenation: { zone, caps, before = 2, after = 2, word } = {} }: Settings): Record<string, string> => ({ 'fo:hyphenation-remain-char-count': `${before}`, 'fo:hyphenation-push-char-count': `${after}`,
+const hyphensOf = ({ hyphenation: { zone, caps, before = 2, after = 2, word, lastWord } = {} }: Settings): Record<string, string> => ({ 'fo:hyphenation-remain-char-count': `${before}`, 'fo:hyphenation-push-char-count': `${after}`,
   ...(word && { 'loext:hyphenation-word-char-count': `${word}` }),
-  ...(zone && { 'loext:hyphenation-zone': `${zone}pt` }), ...(caps === false && { 'loext:hyphenation-no-caps': 'true' }) });
+  ...(zone && { 'loext:hyphenation-zone': `${zone}pt` }), ...(caps === false && { 'loext:hyphenation-no-caps': 'true' }), ...(lastWord === false && { 'loext:hyphenation-no-last-word': 'true' }) });
 const headingOf = (name: string): number | undefined => {
   const level = /^heading ([1-9])$/i.exec(name)?.[1];
   return level === undefined ? undefined : Number(level) - 1;

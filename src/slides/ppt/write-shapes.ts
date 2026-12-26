@@ -2,12 +2,14 @@
 // all it looks like; what they cannot say is in its DrawingML beside it, which PowerPoint 2007 and later prefer.
 import type { ColorContext } from '../../core/color.ts';
 import type { Warning } from '../../core/document/document.ts';
+import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import type { Drawing, Fill, Frame, Group, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { forOffice } from '../../core/drawing/object-charts.ts';
 import type { FindDiagram, LayOut } from '../../core/drawing/ooxml/diagrams.ts';
 import { fontOf, themeFill } from '../../core/drawing/paint/look.ts';
-import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
+import { cascadeCharacter } from '../../core/drawing/list-style.ts';
+import { grownFrame } from '../../core/drawing/paint/text.ts';
 import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, closeGroup, fillGroup, fillOf, NO_CENTER, sceneShapes, withColor, writeDrawings, writePart, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
 import { bytes, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
@@ -16,11 +18,12 @@ import type { Background } from '../model.ts';
 import { writeBackground as writeBackgroundElement } from '../pptx/write.ts';
 import type { ColorMap } from '../../core/drawing/theme.ts';
 import { environmentFor, type SlideEnvironment } from '../layout/environment.ts';
-import { ancestorsOf, resolveDrawing, stylesOf, type Sheet } from '../resolve/index.ts';
+import { ancestorsOf, bodyOf, resolveDrawing, stylesOf, type Sheet } from '../resolve/index.ts';
 import { isTextEnough } from './enough.ts';
 import { SCHEME, T, TEXT, units } from './names.ts';
 import { MASTER, ON_SLIDE, SIZES } from './placeholders.ts';
 import { isWordArt } from './plain.ts';
+import { shrinking, shrunkText } from './shrunk.ts';
 import { schemeColor } from './text-style.ts';
 import type { ObjectWriter } from './write-objects.ts';
 import type { Fonts, LevelFields } from './write-style.ts';
@@ -71,7 +74,7 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
   const environment = environmentFor(sheet, deck.environment), diagram = deck.layOut?.(environment);
   const onMaster = kind !== 'slide' && kind !== 'notes';
   let position = kind === 'master' ? PLACES.length : 0;
-  const taken = new Set<number>();          // a master may have a second body
+  const taken = new Set<number>();          // a master may have a second body, and notes of OpenDocument, too
   const host: ArtWriteHost = {
     pictures: deck.pictures, numbers: deck.numbers, colors, theme, turnsText: true, diagram,
     scheme: (color) => {
@@ -91,8 +94,8 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
         default: return resolved;
       }
     },
-    props: (drawing) => (drawing.type === 'table' ? tableProps(drawing) : undefined),
-    metro: blotted, enough: { scheme: schemeColor, text: (drawing, child) => isTextEnough(drawing, child) && (theme.minor.latin === deck.plainFont || !leavesFont(drawing)) },
+    props: (drawing) => (drawing.type === 'table' ? tableProps(drawing) : isLoose(resolveDrawing(drawing, sheet), environment) ? { fFitShapeToText: false } : undefined),
+    metro: blotted, enough: { scheme: schemeColor, text: (drawing, child) => isTextEnough(drawing, child) && !(drawing.type === 'shape' && shrinking(bodyOf(drawing, sheet))) && (theme.minor.latin === deck.plainFont || !leavesFont(drawing)) },
     records: (drawing, frame, child) => {
       const written = textOf(drawing), data = clientData(drawing, written?.nine);
       return [
@@ -105,9 +108,10 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
     if (drawing.type !== 'shape' || (drawing.placeholder ? !drawing.text && drawing.placeholder.type === 'slideImage' : isEmpty(drawing.text) && !(drawing.text && drawing.listStyle)) || isWordArt(drawing)) return undefined;
     const of = kindOf(drawing.placeholder, page), font = resolveDrawing(drawing, sheet).style?.font;
     const cell = cells.get(drawing), defaults = cell ?? (font ? { ...fontOf(font.role), ...(font.color && { color: font.color }) } : {});
-    const written = writeText(drawing.text ?? richText(), {
+    const styles = cell ? [...stylesOf(TABLE, sheet, defaults), drawing.listStyle] : stylesOf(drawing, sheet, defaults), fit = shrinking(bodyOf(drawing, sheet)), text = drawing.text ?? richText();
+    const written = writeText(fit ? shrunkText(text, fit, styles) : text, {
       kind: of, theme, colors, fonts: deck.fonts, bullet: deck.bullet, link: (link) => deck.objects.action(link), base: (level) => page.base(of, level), own: drawing.listStyle, language: cascadeCharacter([sheet.presentation.defaultText], 0).language,
-      styles: cell ? [...stylesOf(TABLE, sheet, defaults), drawing.listStyle] : stylesOf(drawing, sheet, defaults), pattern: onMaster && (of === TEXT.title || of === TEXT.body || of === TEXT.notes),
+      styles, pattern: onMaster && (of === TEXT.title || of === TEXT.body || of === TEXT.notes),
     });
     texts.set(drawing.id, written.ends);
     return written;
@@ -135,7 +139,11 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
       return [atom(place, type === 'title' || type === 'centeredTitle' ? MASTER.title : footer || type === 'slideImage' ? MASTER[type] : body)];
     }
     if (footer) return [undefined, writeRecord(T.RoundTripFooterPlaceholder, bytes('u1', MASTER[type]))];
-    if (kind === 'notes') return [type === 'slideImage' ? atom(0, ON_SLIDE.slideImage) : atom(1, ON_SLIDE.notes)];
+    if (kind === 'notes') {
+      const usual = type === 'slideImage' ? 0 : 1, place = taken.has(usual) ? NOWHERE : usual;
+      taken.add(usual);
+      return [atom(place, type === 'slideImage' ? ON_SLIDE.slideImage : ON_SLIDE.notes)];
+    }
     if (type === 'picture') return [atom(NOWHERE, ON_SLIDE.object), writeRecord(T.RoundTripNewPlaceholder, bytes('u1', ON_SLIDE.picture))];
     return [atom(NOWHERE, vertical && type === 'title' ? ON_SLIDE.verticalTitle : vertical && type === 'body' ? ON_SLIDE.verticalBody : vertical && type === 'object' ? ON_SLIDE.verticalObject : numberOn(type))];
   }
@@ -182,6 +190,15 @@ function withFont(drawing: Drawing, latin: string, sheet: Sheet): Drawing {
     return { ...block, content: block.content.map((inline) => ({ ...inline, props: named(inline.props, level) })), ...(block.mark && { mark: named(block.mark, level) }) };
   }) } };
 }
+
+// A shape that is to fit its text and is far larger, as other programs write them. PowerPoint leaves it so until the text is
+// changed, but LibreOffice would shrink it at once: that it is to fit is only in the DrawingML then.
+function isLoose(drawing: Drawing, environment: DrawingEnvironment): boolean {
+  if (drawing.type !== 'shape' || drawing.body?.fit?.type !== 'shape' || drawing.body.warp || !drawing.frame || isEmpty(drawing.text)) return false;
+  const { frame } = drawing, fitting = grownFrame(drawing, environment)!, isOnSide = (drawing.body.direction ?? 'horizontal') !== 'horizontal';
+  return isOnSide ? frame.width > fitting.width * LOOSE + LEAST : frame.height > fitting.height * LOOSE + LEAST;
+}
+const LOOSE = 1.2, LEAST = 6;               // the fonts here are not quite those of the program that wrote it
 
 // Whether the theme decides what the text is written in.
 const leavesFont = (drawing: Drawing): boolean =>

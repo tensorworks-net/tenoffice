@@ -5,7 +5,7 @@
 import { maxOf, minOf } from '../../../core/lists.ts';
 import type { Rect, Scene } from '../../../core/paint/scene.ts';
 import { type CellRange, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET } from '../../grid.ts';
-import type { Cell, CellFormat, CellValue, ConditionalRule, RowInfo, Sheet, Workbook } from '../../model.ts';
+import type { Cell, CellFormat, CellValue, ConditionalRule, RowInfo, Sheet, SheetDrawing, Workbook } from '../../model.ts';
 import { parseCell, parseRanges } from '../../refs.ts';
 import { paintCells } from '../cells.ts';
 import { drawingsIn, placedDrawings } from '../drawings.ts';
@@ -25,6 +25,7 @@ const GOES_ON: ReadonlySet<Look['horizontal']> = new Set(['general', 'left', 'ce
 const ON_EMPTY: ReadonlySet<ConditionalRule['type']> = new Set(['formula', 'cell', 'text', 'blanks', 'noErrors']); // rules that may hold there
 const LONG = 1000;                         // characters
 const LEANING = 16;                        // columns that slanted text may reach over
+const isPrinted = ({ item: { printed } }: { readonly item: SheetDrawing }): boolean => printed !== false;
 const BARE = { pixel: 0, marks: false, gridLines: false, plain: true };
 
 export const printsEmptyPages = ({ dialect }: Workbook, { emptyPages = dialect !== 'opendocument' }: SheetEnvironment): boolean => emptyPages;
@@ -39,6 +40,7 @@ export class SheetContents implements ShownPages {
   readonly #rows = new Uint8Array(MAX_ROWS); // 1: there may be something in it
   readonly #columns = new Uint8Array(MAX_COLUMNS);
   readonly #surely: CellRange[] = [];
+  readonly #lined: CellRange[] = [];       // columns that have lines where they have no cells
   readonly #perhaps: CellRange[] = [];
   readonly #sure: RangeIndex<undefined>;
   readonly #possible: RangeIndex<undefined>;
@@ -58,8 +60,8 @@ export class SheetContents implements ShownPages {
     this.#view = viewOf(workbook, index, this.#sheet.grid.used ?? { top: 0, left: 0, bottom: 0, right: 0 }, environment);
     this.#addCells();
     this.#addMerges((merge) => { rows?.measure(merge.top, merge.bottom); });
-    for (const { frame, item: { anchor } } of placedDrawings(this.#sheet, geometry)) if (!('to' in anchor)) rows?.reach(0, frame.y + frame.height); // that end between cells
-    for (const { frame } of placedDrawings(this.#sheet, geometry)) this.#add(this.#perhaps, this.#cellsIn(frame));
+    for (const { frame, item: { anchor } } of placedDrawings(this.#sheet, geometry).filter(isPrinted)) if (!('to' in anchor)) rows?.reach(0, frame.y + frame.height); // that end between cells
+    for (const { frame } of placedDrawings(this.#sheet, geometry).filter(isPrinted)) this.#add(this.#perhaps, this.#cellsIn(frame));
     for (const { cell } of (this.#sheet.sparklines ?? []).flatMap(({ lines }) => lines)) {
       const at = parseCell(cell);
       if (at) this.#add(this.#perhaps, { top: at.row, left: at.column, bottom: at.row, right: at.column });
@@ -80,8 +82,11 @@ export class SheetContents implements ShownPages {
   }
   hasPage(page: CellRange): boolean {
     const { grid } = this.#sheet, geometry = this.#geometry;
-    if (this.#sure.in(page).length || drawingsIn(this.#sheet, geometry, rangeRect(geometry, page)).length) return true;
+    if (this.#sure.in(page).length || drawingsIn(this.#sheet, geometry, rangeRect(geometry, page)).some(isPrinted)) return true;
     for (const [row, column, cell] of grid.cells(page)) if (this.#isSeen(row, column, cell)) return true;
+    for (const { left, right } of this.#lined) {
+      for (let column = Math.max(left, page.left); column <= Math.min(right, page.right); column++) if (this.#hasGaps(column, page)) return true;
+    }
     return this.#possible.in(page).length > 0 && hasMoreThanLines(paintCells(this.#workbook, this.#index, page, this.#environment, BARE, geometry));
   }
 
@@ -190,7 +195,7 @@ export class SheetContents implements ShownPages {
     const { grid, tables = [], pivots = [], conditions = [] } = this.#sheet;
     const shown = ({ info }: { readonly info: Pick<RowInfo, 'hidden' | 'format'> }): boolean => !info.hidden && info.format !== undefined && this.#shows(info.format) === 'lines';
     for (const { at, count } of grid.rowInfos.filter(shown)) this.#mark(this.#surely, { ...WHOLE_SHEET, top: at, bottom: at + count - 1 });
-    for (const { at, count } of grid.columnInfos.filter(shown)) this.#mark(this.#surely, { ...WHOLE_SHEET, left: at, right: at + count - 1 });
+    for (const { at, count } of grid.columnInfos.filter(shown)) this.#mark(this.#lined, { ...WHOLE_SHEET, left: at, right: at + count - 1 });
     const styled = [...tables, ...pivots].map(({ range }) => range);
     const judged = conditions.filter(({ rule }) => ON_EMPTY.has(rule.type)).map(({ ranges }) => ranges);
     for (const range of [...styled, ...judged].flatMap(parseRanges)) this.#mark(this.#perhaps, range);
@@ -232,6 +237,11 @@ export class SheetContents implements ShownPages {
     if (this.#shows(cell.format) === 'lines') return true;
     const value = this.#valueAt(row, column, cell);
     return value !== undefined && value !== '' && !this.#view.isMerged(row, column); // that text is wherever it is in the merged cells
+  }
+  #hasGaps(column: number, { top, bottom }: CellRange): boolean {
+    const { grid } = this.#sheet, { rows, columns } = this.#geometry;
+    for (let row = top; row <= bottom && columns.size(column); row++) if (rows.size(row) && !grid.cell(row, column) && !grid.row(row)?.format) return true;
+    return false;
   }
   // Where a box on the sheet is.
   #cellsIn({ x, y, width, height }: Rect): CellRange {

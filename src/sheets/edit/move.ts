@@ -1,7 +1,7 @@
 // Cells, rows and columns that go somewhere else. Whatever refers to them follows.
-import { applyAll, chain, type Op } from '../../core/document/op.ts';
+import { applyAll, chain, type Op, type Path } from '../../core/document/op.ts';
 import { isEmpty } from '../../core/text/text.ts';
-import { MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
+import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
 import type { Workbook } from '../model.ts';
 import { contains, intersection, parseRange } from '../refs.ts';
 import { shiftReferences } from '../shift.ts';
@@ -52,13 +52,18 @@ export function moveCells(workbook: Workbook, selection: SheetSelection, to: She
   for (const [r, c, cell] of sheet.grid.cells(range)) {
     put.set(key(r + row - range.top, c + column - range.left), [r + row - range.top, c + column - range.left, cell]);
   }
-  const cells = [...putCells(index, sheet, taken.values()), ...putCells(target, other, put.values())];
+  const puts = [...putCells(index, sheet, taken.values()), ...putCells(target, other, put.values())];
   // Where nothing was is an even exchange.
   const bottom = Math.min(range.bottom, Math.max(sheet.grid.used?.bottom ?? 0, range.top)), used = { ...range, bottom };
   const isExchange = isHere && !intersection(range, area) && [...other.grid.cells(area)].every(([, , { format, ...content }]) => isEmpty(content));
   const carried = [{ from: used, to: area }, { from: { ...area, bottom: area.top + bottom - range.top }, to: range }]
     .map(({ from, to }) => ({ from, to: { row: to.top, column: to.left } }));
   const edit = { move: range, to: { row, column, ...(!isHere && { sheet: other.id }) } };
+  // The cells and what follows from it, so that a formula is written once.
+  const cells = (book: Workbook): Op[] => {
+    const all = inOne([...puts, ...shiftReferences(book, sheet.id, edit)]);
+    return isExchange ? carrying(all, carried, index) : all;
+  };
   const clip = isHere ? undefined : copy(workbook, selection)!;
   const attached = { merges: true, conditions: true, validations: true, links: true, comments: true };
   const { ops } = chain(workbook, selection,
@@ -69,12 +74,24 @@ export function moveCells(workbook: Workbook, selection: SheetSelection, to: She
       const links = other.links?.map((link) => (goes(link.range) ? { ...link, range: '' } : link)) ?? [];
       return { ops: [...unmerge(target, { ...other, merges }, [area]), ...cutLinks(target, { ...other, links }, [area])], selection };
     },
-    (book) => ({ ops: [...isExchange ? carrying(cells, carried) : cells, ...shiftReferences(book, sheet.id, edit), ...widthsOf(workbook, index, target, range, area)], selection }),
+    (book) => ({ ops: [...cells(book), ...widthsOf(workbook, index, target, range, area)], selection }),
     // In another sheet, what is attached to the cells is new.
     (book) => ({ ops: clip ? attach(book, target, clip, [{ row, column }], [area], attached) : [], selection }),
     ({ sheets: { [target]: now } }) =>
       ({ ops: putCells(target, now!, tablesOf(now!).flatMap((table) => headerCells(now!, table))), selection }));
   return { ops, selection: select(target, area) };
+}
+
+// With all that is done to the cells of a sheet in one edit.
+function inOne(ops: readonly Op[]): Op[] {
+  const sheets = new Map<string, { readonly path: Path; readonly cells: Map<number, CellChange> }>(), others: Op[] = [];
+  for (const op of ops) {
+    const cells = 'edit' in op && 'cells' in (op.edit as GridEdit) ? (op.edit as { readonly cells: readonly CellChange[] }).cells : undefined, name = op.path.join('/');
+    if (!cells) others.push(op);
+    else if (!sheets.has(name)) sheets.set(name, { path: op.path, cells: new Map() });
+    for (const cell of cells ?? []) sheets.get(name)!.cells.set(cell[0] * MAX_COLUMNS + cell[1], cell);
+  }
+  return [...Array.from(sheets.values(), ({ path, cells }): Op => ({ path, edit: { cells: [...cells.values()] } satisfies GridEdit })), ...others];
 }
 
 // Whole columns take their widths along, whole rows their heights.

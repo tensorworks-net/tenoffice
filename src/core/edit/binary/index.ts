@@ -83,7 +83,7 @@ const KINDS: readonly (readonly [own: string, fields: Readonly<Record<string, ke
   ['move', { ...GAP, move: 'ranges' }],
   ['format', { object: 'name', format: 'ids', props: 'value', paragraph: 'value' }],
   ['undo', { undo: 'changes', off: 'value' }],
-  ['carry', { object: 'name', carry: 'carried' }],
+  ['carry', { object: 'name', carry: 'carried', goes: 'value' }],
 ];
 
 interface Field<T> {

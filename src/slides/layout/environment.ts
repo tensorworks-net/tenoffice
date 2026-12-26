@@ -1,6 +1,7 @@
 // What painting a slide's drawings needs from the presentation. The environment made of the same things is the same
 // object, which is how it is known that a drawing painted before still looks the same.
 import type { Color } from '../../core/color.ts';
+import type { Passages } from '../animate/transition.ts';
 import type { ChartEnvironment } from '../../core/chart/paint/environment.ts';
 import type { Drawing, Fill, Frame, TextField } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
@@ -17,6 +18,7 @@ import { fieldText } from './fields.ts';
 
 // Keep one and use it again: for another one everything is painted anew.
 export interface SlideEnvironment extends PageEnvironment {
+  readonly passages?: Passages;            // transitions in depth, from `loadPainters`
   readonly images?: DrawingEnvironment['images']; // the sizes of pictures, if better known than from the first bytes of their files
   readonly prompts?: boolean;                     // for editing: empty placeholders say what they are for
 }

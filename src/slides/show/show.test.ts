@@ -3,7 +3,7 @@ import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { encodePng } from '../../core/image/png.ts';
 import { imagesIn, type Item, type Scene } from '../../core/paint/scene.ts';
 import {
-  animate, bullets, createPresentation, link, paragraph, picture, pictureFrom, shape, type NewPresentation, type NewSlide, type Presentation,
+  animate, bullets, createPresentation, link, paragraph, picture, pictureFrom, run, shape, type NewPresentation, type NewSlide, type Presentation,
 } from '../index.ts';
 import { EFFECTS } from '../edit/effects/index.ts';
 import type { TimeNode } from '../model.ts';
@@ -102,6 +102,13 @@ test('links in text, on shapes and on what is behind the slide', () => {
   expect(at(all, click(all, start, { link: { anchor: all.slides[2]!.id } }, 1))).toBe('c');
   expect(at(all, click(all, start, pointAt(all, start, 920, 515, 0, environment), 1))).toBe('b');
   expect(pointAt(all, start, 950, 20, 0, environment)).toBeUndefined();
+});
+
+test('a link of letters that is followed when they are pointed at', () => {
+  const all = deck([{ title: 'A', content: [paragraph([run('over there', { hoverLink: { action: 'nextslide' } })])] }, { title: 'B' }]), start = startShow(all, 0);
+  const slide = all.slides[0]!, frame = frameOf(slide.shapes[1]!, sheetOf(all, slide))!;
+  expect(pointAt(all, start, frame.x + 40, frame.y + 20, 0, environment)).toMatchObject({ over: { action: 'nextslide' } });
+  expect(pointAt(all, start, frame.x + frame.width - 5, frame.y + 20, 0, environment)?.over).toBeUndefined();
 });
 
 test('a shape that is clicked plays its own, again each time', () => {

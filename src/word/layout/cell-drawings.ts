@@ -12,7 +12,7 @@ export function withCellHeight(text: StoryFragment, top: number, height: number)
   const at: Surroundings = { page: cell, margin: cell, column: cell, paragraph: cell };
   const floats = changed(text.floats, (float) => {
     const anchor = float.drawing?.anchor;
-    if (!anchor || !needsHeight(anchor)) return float;
+    if (!anchor || float.turn || !needsHeight(anchor)) return float;
     const size = anchoredSize(anchor, float, at), { y } = placeAnchored(anchor, size, at);
     return { ...float, height: size.height, ...(!goesWithText(anchor.y) && { y }) };
   });
@@ -40,7 +40,7 @@ export function withDrawingsOnPage(rows: readonly RowFragment[], x: number, y: n
 
 function inText(text: StoryFragment, x: number, y: number, page: Surroundings): StoryFragment {
   const left = x + text.x, top = y + text.y;
-  const floats = changed(text.floats, (float) => (float.content ? within(float, left, top, page) : placed(float, left, top, page)));
+  const floats = changed(text.floats, (float) => (float.content && float.turn ? float : float.content ? within(float, left, top, page) : placed(float, left, top, page)));
   const blocks = changed(text.blocks, (block) => {
     if (block.type !== 'table') return block;
     const rows = withDrawingsOnPage(block.rows, left + block.x, top + block.y, page);

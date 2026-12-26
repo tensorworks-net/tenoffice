@@ -163,7 +163,7 @@ export function movedLines(
     const target = cell && isIn(range, cell.row, cell.column) ? to.get(byColumn ? cell.column : cell.row) : undefined;
     return target === undefined ? undefined : byColumn ? cellName(cell!.row, target) : cellName(target, cell!.column);
   };
-  const ops = carrying(putCells(index, sheet, cells), carried(range, lines, sorted, byColumn));
+  const ops = carrying(putCells(index, sheet, cells), carried(range, lines, sorted, byColumn), index);
   for (const [i, { range: at }] of (sheet.links ?? []).entries()) {
     if (place(at)) ops.push({ path: ['sheets', index, 'links', i, 'range'], set: place(at) });
   }

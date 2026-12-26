@@ -151,12 +151,12 @@ function readHyphenation(file: OdfFile): Settings['hyphenation'] {
   const styles = (['styles.xml', 'content.xml'] as const).flatMap((part) => (['office:styles', 'office:automatic-styles'] as const).flatMap((section) => [...elements(file.section(part, section))]));
   const wants = styles.filter((style) => child(style, TEXT)?.attributes['fo:hyphenate'] === 'true');
   if (!wants.length) return undefined;
-  const said = (name: `loext:hyphenation-${'zone' | 'no-caps' | 'word-char-count'}` | `fo:hyphenation-${'ladder' | 'remain-char' | 'push-char'}-count`): string | undefined => [...wants, ...styles.filter((style) => style.name === 'style:default-style')]
+  const said = (name: `loext:hyphenation-${'zone' | 'no-caps' | 'no-last-word' | 'word-char-count'}` | `fo:hyphenation-${'ladder' | 'remain-char' | 'push-char'}-count`): string | undefined => [...wants, ...styles.filter((style) => style.name === 'style:default-style')]
     .flatMap((style) => [child(style, TEXT), child(style, 'style:paragraph-properties')]).map((props) => props?.attributes[name]).find((value) => value !== undefined);
   const zone = length(said('loext:hyphenation-zone')), consecutive = Number(said('fo:hyphenation-ladder-count')); // 'no-limit' for both
   const least = (value: string | undefined, usual: number): number | undefined => { const count = integer(value); return count && count !== usual ? count : undefined; };
   const before = least(said('fo:hyphenation-remain-char-count'), 2), after = least(said('fo:hyphenation-push-char-count'), 2), word = least(said('loext:hyphenation-word-char-count'), LEAST_WORD);
-  return { auto: true, ...(zone && { zone }), ...(consecutive > 0 && consecutive < 255 && { consecutive }), ...(said('loext:hyphenation-no-caps') === 'true' && { caps: false }), ...(before && { before }), ...(after && { after }), ...(word && { word }) };
+  return { auto: true, ...(zone && { zone }), ...(consecutive > 0 && consecutive < 255 && { consecutive }), ...(said('loext:hyphenation-no-caps') === 'true' && { caps: false }), ...(said('loext:hyphenation-no-last-word') === 'true' && { lastWord: false }), ...(before && { before }), ...(after && { after }), ...(word && { word }) };
 }
 
 // What references in the text name: the notes, and the parts of captions.

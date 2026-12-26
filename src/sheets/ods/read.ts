@@ -93,6 +93,7 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
   const tables = [...elements(body, 'table:table')], hasOwnConditions = tables.some((table) => child(table, 'calcext:conditional-formats'));
   const drawn: (() => void)[] = [];       // charts read cells of all sheets
   const drawing: OdfInput = {
+    bareShapes: true,
     file, styles, media, warn, id: drawingIds(), text: readShapeText, cells: (formula) => valuesOf(formula, sheets),
   };
 
@@ -139,6 +140,8 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
       }
       for (const element of elements(child(table, 'table:shapes'))) if (isDrawing(element)) add(element);
       if (comments.length) sheet.comments = comments;
+      // Those that are open are printed where they are
+      if (!sheet.page?.comments && comments.some(({ visible }) => visible)) sheet.page = { ...sheet.page, comments: 'asDisplayed' };
       if (shapes.length) sheet.drawings = shapes.sort((a, b) => a.z - b.z).map(({ shape }) => shape);
     });
     sheets.push(sheet);

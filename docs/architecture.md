@@ -85,13 +85,17 @@ In each application:
   `core/paint/pages.ts`): what printing the document gives, a page at a time. `tools/render.ts`, `tools/compare` and the
   PDF export ask for nothing else. Whatever else a layout offers (a sheet's grid on the screen, one slide, where the
   caret is) is its own affair.
-- `pages` of slides also gives the pages with notes and handouts of 1, 2, 3, 4, 6 or 9 slides (`{ what: 'handouts', perPage: 6 }`);
+- `pages` of slides also gives the pages with notes, below the slide or `beside` it, and handouts of 1, 2, 3, 4, 6 or 9 slides (`{ what: 'handouts', perPage: 6 }`);
   `presentation.print` is what its author would have.
 - A `Page` is a size and a scene. The scene starts with what is behind everything, the page's color or a slide's
   background; paper that is simply white is left to whoever draws it.
 - Pictures are named by their id in `document.media`. Whoever draws loads them first:
   `loadImages(document.media, imagesIn(page.scene), { fonts })`, then `paintScene(context, page.scene, { images, fonts })`,
   `toSvg(page, { images })` or `toPdf(pages, { images, fonts })`.
+- What leaves the screen goes the same way: `write(document, 'pdf')`, `print` and `picture` of the package take `pagesToPrint`
+  (`src/printed.ts`), and are loaded when somebody asks for them. `environment.access` adds to each page what it says, for tagged PDF, and
+  `environment.live` what somebody can open or fill in there: comments (`Page.notes`) and fields (`GroupItem.field`). Each layout has a `live.ts`
+  for that, which nothing loads that only shows pages.
 - The canvas keeps what takes long to draw (shadows, tiles, drawings, large pictures) with the object of the scene that it
   shows. So a layout gives the same item again for what has not changed, and a new one for what has.
 - Where things move (`paintScene(…, { moving: true })`), it keeps every group that stays the same from frame to frame as a

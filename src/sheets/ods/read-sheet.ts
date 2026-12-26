@@ -336,7 +336,13 @@ export class SheetReader {
       const { height, custom, ...rest } = info, shown = height === undefined || (height === rowHeight && (!custom || count >= COUNTLESS)) ? rest : { height, ...(custom && { custom }), ...rest };
       for (const _ in shown) { this.#grid.rows(at, count, shown); break; }
     }
-    const grid = this.#grid.build(), edits = this.#aboveFormats.flatMap(({ bottom, from, to, format }) => {
+    let grid = this.#grid.build();
+    // But those of them that have cells were
+    const bottom = grid.used?.bottom ?? -1;
+    for (const { at, count, info: { height, custom } } of this.#rows) {
+      if (custom && height === rowHeight && count >= COUNTLESS && at <= bottom) grid = grid.edited({ rows: { height, custom }, at, count: Math.min(count, bottom + 1 - at) });
+    }
+    const edits = this.#aboveFormats.flatMap(({ bottom, from, to, format }) => {
       const cells: (readonly [number, number, Cell])[] = [];
       for (let row = 0; row < bottom; row++) {
         if (grid.row(row)?.format) continue;

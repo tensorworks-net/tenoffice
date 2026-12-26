@@ -404,3 +404,43 @@ test('deeper levels of the master say only what differs from the level above, as
   const third = new DataView(body.data.buffer, body.data.byteOffset); // how much there is for all five: whole levels take more than 60 bytes each
   expect([third.getUint16(0, true), body.data.length < 5 * 60]).toEqual([5, true]);
 });
+
+// What a program sees that knows the old records alone: they are read as if the DrawingML beside them were unknown.
+async function oldRecords(presentation: Presentation): Promise<Presentation> {
+  const file = (await write(presentation)).slice();
+  for (let i = 0; i + 1 < file.length; i++) if (file[i] === 0xa9 && (file[i + 1] === 0xc3 || file[i + 1] === 0x83)) file[i] = 0xb9; // the property that holds it
+  return read(file);
+}
+
+test('text that is shrunk to fit has the sizes that come of it in the old records, and its own beside them', async () => {
+  const given = box('2', {
+    body: { fit: { type: 'text', scale: 0.85, spacing: 0.8 } },
+    text: richText([paragraph([{ text: 'Small', props: { size: 32 } }], { spaceBefore: 10 }), paragraph([{ text: 'er', props: { size: 28 } }], { lineSpacing: { multiple: 1.2 } })]),
+  });
+  const old = (await oldRecords(withSlide({ shapes: [given] }))).slides[0]!.shapes[0] as Shape, [kept] = await shapes(given);
+  expect(old.text!.blocks).toMatchObject([
+    { props: { lineSpacing: { multiple: 0.8 }, spaceBefore: 8.5 }, content: [{ props: { size: 27 } }] }, { props: { lineSpacing: { multiple: 1 } }, content: [{ props: { size: 24 } }] },
+  ]);
+  expect(kept).toMatchObject({ body: { fit: { type: 'text', scale: 0.85, spacing: 0.8 } }, text: { blocks: [{ props: { spaceBefore: 10 }, content: [{ props: { size: 32 } }] }, { content: [{ props: { size: 28 } }] }] } });
+});
+
+test('a box far larger than the text it is to fit is not said to fit it in the old records', async () => {
+  const text = richText([paragraph([{ text: 'One line', props: { size: 18 } }])]), body = { fit: { type: 'shape' } } as const, low = { ...frame, height: 30 };
+  const fits = async (shape: Shape): Promise<unknown> => ((await oldRecords(withSlide({ shapes: [shape] }))).slides[0]!.shapes[0] as Shape).body?.fit;
+  expect(await fits(box('2', { text, body }))).toEqual({ type: 'none' });
+  expect(await fits(box('2', { text, body, frame: low }))).toEqual({ type: 'shape' });
+  expect(await shapes(box('2', { text, body }))).toMatchObject([{ body, frame }]);
+});
+
+test('a picture one can see through is a shape filled with it in the old records', async () => {
+  const media = { 'image1.png': { type: 'image/png', data: PIXEL } }, picture: Picture = { type: 'picture', id: '2', frame, image: { type: 'image', media: 'image1.png', opacity: 0.6 } };
+  const given = withSlide({ shapes: [picture] }, { media }), [old] = (await oldRecords(given)).slides[0]!.shapes, [kept] = (await back(given)).slides[0]!.shapes;
+  expect(old).toMatchObject({ type: 'shape', frame, fill: { type: 'image', opacity: expect.closeTo(0.6, 3) } });
+  expect(kept).toMatchObject({ type: 'picture', frame, image: { opacity: 0.6 } });
+});
+
+test('notes may have a second text, which is in no place of its own', async () => {
+  const notes = ['One', 'Two'].map((text, i): Shape => box(String(i + 2), { placeholder: { type: 'body', index: 1 }, text: richText(text) }));
+  const { slides: [slide] } = await back(withSlide({ notes: { shapes: notes } })); // which also checks the file
+  expect(slide!.notes!.shapes.map((shape) => shape.type === 'shape' && shape.placeholder?.type)).toEqual(['body', 'body']);
+});

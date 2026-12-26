@@ -4,22 +4,23 @@
 // What does not fit goes on elsewhere, from the cursor this returns. Where a break may be is decided backwards: when a
 // block does not fit, the blocks before it that must stay with it are taken out again.
 import type { Drawing } from '../../core/drawing/model.ts';
-import type { Rect } from '../../core/paint/scene.ts';
+import { invertMatrix, type Rect } from '../../core/paint/scene.ts';
 import { equal } from '../../core/equal.ts';
 import type { Line, ParagraphLayout } from '../../core/text/layout.ts';
 import type { FrameProps } from '../model.ts';
-import { anchoredSize, needsLine, pageAround, placeAnchored, type Positions, type Surroundings } from './anchors.ts';
+import { anchoredSize, needsLine, pageAround, placeAnchored, turnedSurroundings, type Positions, type Surroundings } from './anchors.ts';
 import { breakableAt, breaksBefore, breaksHere, firstLine, isDivided, keepsWithNext, onlyMark, reachesUp, restIsEmpty, TOLERANCE } from './breaks.ts';
 import { withDrawingsOnPage } from './cell-drawings.ts';
 import type { Context, Vertical } from './context.ts';
 import type { BlockFormat, PageFacts, ParagraphBorders, ParagraphFormat, Story, TableFormat } from './format.ts';
 import type { NoteArea, NoteReference } from './notes.ts';
-import { aroundDrawing, grown, Obstacles, type Obstacle } from './obstacles.ts';
+import { aroundDrawing, grown, Obstacles, turnedObstacle, type Obstacle } from './obstacles.ts';
 import { tableLines } from './borders.ts';
 import { isVisible, roomOfBorder, thicknessOf } from '../../core/text/strokes.ts';
 import { shadowOf } from './paragraph.ts';
 import { isKeptWithNext, layTable, notesInRow } from './tables.ts';
 import { placeTogether } from './together.ts';
+import { turnedRect, turnMatrix, type Turn } from './turn.ts';
 import type { BlockFragment, Cursor, FloatFragment, ParagraphFragment, RowFragment, StoryFragment } from './types.ts';
 
 export interface Room {
@@ -340,7 +341,7 @@ class Flow {
     for (;;) {
       const floats = format.floats.filter((float) => float.offset >= offset && float.offset < until);
       const lowest = context.countsMargins ? laid.layout.lines.at(-1) : undefined, height = lowest ? lowest.top + lowest.height - laid.origin : 0;
-      const placed = this.#floating(index, floats, laid, { x: this.#room.x, y: this.#room.y + top, width, height }, textTop, gap);
+      const placed = this.#floating(index, floats, format.turn, laid, { x: this.#room.x, y: this.#room.y + top, width, height }, textTop, gap);
       if (placed === 'again') return 'again';
       if (placed) laid = this.#lines(format, text, offset, textTop);
       if (this.#occupied && this.#lowest() > this.#room.height + TOLERANCE) { count = laid.first; break; }
@@ -462,19 +463,23 @@ class Flow {
 
   // ---- what floats ----
 
-  // Finds places for the drawings anchored in a paragraph. True if its lines have to go around one.
-  #floating(index: number, floats: ParagraphFormat['floats'], lines: Lines, paragraph: Rect, textTop: number, gap: number): boolean | 'again' {
+  // Finds places for the drawings anchored in a paragraph. True if its lines have to go around one. In text that is turned
+  // they are where the page as it is seen says, and only then where that is in the text.
+  #floating(index: number, floats: ParagraphFormat['floats'], turn: Turn | undefined, lines: Lines, paragraph: Rect, textTop: number, gap: number): boolean | 'again' {
     if (!floats.length) return false;
     const { context, facts, obstacles } = this.#room;
     const sized = floats.map((float) => ({ ...float, own: context.drawingSize(float.drawing, facts, this.#room.width) }));
+    const seen = turn && turnMatrix(turn, 0, 0), back = seen && invertMatrix(seen);
     const above = { gap, space: this.#above.paragraph ? Math.max(gap - this.#above.after, 0) : gap };
     const page = pageAround(sized.map(({ drawing, own }) => ({ y: drawing.anchor!.y, height: own.height })), this.#surroundings(paragraph));
     const placed = sized.map(({ offset: at, drawing, own }) => {
       const anchor = drawing.anchor!, higher = anchor.y?.above && above[anchor.y.above];
-      const surroundings = needsLine(anchor) ? { ...page, ...this.#lineAt(lines, at, textTop) } : higher ? { ...page, paragraph: { ...paragraph, y: paragraph.y - higher } } : page;
+      const inText = needsLine(anchor) ? { ...page, ...this.#lineAt(lines, at, textTop) } : higher ? { ...page, paragraph: { ...paragraph, y: paragraph.y - higher } } : page;
+      const surroundings = seen ? turnedSurroundings(inText, seen) : inText;
       // Without pages there is other text beside it than its document was made for, which it would cover.
       const covers = facts.endless === true && anchor.wrap === 'none' && !anchor.behind && !isHollow(drawing.drawing);
-      return { offset: at, drawing, covers, box: placeAnchored(anchor, anchoredSize(anchor, own, surroundings), surroundings, context.countsMargins ? drawing.margin : undefined),
+      const box = placeAnchored(anchor, anchoredSize(anchor, own, surroundings), surroundings, context.countsMargins ? drawing.margin : undefined);
+      return { offset: at, drawing, covers, box: back ? turnedRect(back, box) : box,
         ...(covers && { line: this.#textAt(lines, at, textTop) }) };
     });
     const boxes = facts.endless ? placeTogether(placed, page, obstacles) : placed.map(({ box }) => box);
@@ -482,10 +487,11 @@ class Flow {
     for (const [i, { offset: at, drawing, covers }] of placed.entries()) {
       const anchor = drawing.anchor!, wrap = covers ? 'square' : anchor.wrap;
       const box = anchor.overlap === false ? obstacles.clearOf(boxes[i]!, drawing) : boxes[i]!;
-      this.#float({ ...box, block: index - this.#from.block, offset: at, z: anchor.z ?? 0, drawing,
+      this.#float({ ...box, block: index - this.#from.block, offset: at, z: anchor.z ?? 0, drawing, ...(turn && { turn }),
         ...(anchor.behind && { behind: true }) });
       if (wrap === 'none') continue;
-      const added = this.#avoid({ ...aroundDrawing(drawing, box, wrap, context.source.options), ...(covers && { overEmpty: true }) });
+      const room = aroundDrawing(drawing, seen ? turnedRect(seen, box) : box, wrap, context.source.options);
+      const added = this.#avoid({ ...(turn && back ? turnedObstacle(room, turn, back) : room), ...(covers && { overEmpty: true }) });
       if (added === 'again') return 'again';
       around = true;
     }
@@ -537,24 +543,24 @@ class Flow {
   }
 
   // Paragraphs in a frame: they are laid out on their own, and the text after them goes around.
-  #frame(index: number, format: ParagraphFormat, frame: FrameProps): number | 'again' {
+  #frame(index: number, format: ParagraphFormat, frame: NonNullable<ParagraphFormat['frame']>): number | 'again' {
     const { context, facts, x, y, width } = this.#room;
     let count = 1;
     for (let next; index + count < this.#to && (next = this.#story.format(index + count)).kind === 'paragraph'
       && equal(next.frame, frame); count++);
-    const top = this.#below;
+    const top = this.#below, surroundings = this.#surroundings({ x, y: y + top, width, height: 0 }), { turn, vertical } = frame, wanted = frame.height;
     const inside = (roomWidth: number) =>
-      layStory({ context, facts, x: 0, y: 0, width: roomWidth, height: Infinity, spaceAbove: true, framed: true }, this.#story,
+      layStory({ context, facts, x: 0, y: 0, width: roomWidth, height: Infinity, spaceAbove: true, framed: true, ...(vertical && { vertical }) }, this.#story,
       { block: index }, index + count);
-    const wide = frame.width ?? Math.min(width, widest(inside(width).fragment)), own = this.#room.enough ? Math.min(wide, width) : wide;
-    const { fragment } = inside(own + 0.01), wanted = frame.height;
-    const height = wanted?.rule === 'exactly' ? wanted.points : Math.max(fragment.height, wanted?.points ?? 0);
-    const surroundings = this.#surroundings({ x, y: y + top, width, height: 0 });
+    // Along the lines, which where they run down or up are as long as it is high.
+    const long = turn ? surroundings.margin.height : width, wide = (turn ? wanted?.points : frame.width) ?? Math.min(long, widest(inside(long).fragment));
+    const along = this.#room.enough && !turn ? Math.min(wide, width) : wide, { fragment } = inside(along + 0.01);
+    const own = turn ? frame.width ?? fragment.height : along, height = turn ? along : wanted?.rule === 'exactly' ? wanted.points : Math.max(fragment.height, wanted?.points ?? 0);
     const marginX = frame.marginX ?? 0, marginY = frame.marginY ?? 0;
     const positions: Positions = frame.dropCap === 'margin' ? { x: { relativeTo: 'column', offset: -own - marginX } }
       : frame.dropCap ? {} : frame;
     const wants = placeAnchored(positions, { width: own, height }, surroundings), box = facts.endless && !frame.dropCap ? this.#room.obstacles.clearOfEarlier(wants) : wants;
-    this.#float({ ...box, block: index - this.#from.block, offset: 0, z: 0, content: { ...fragment, height } });
+    this.#float({ ...box, block: index - this.#from.block, offset: 0, z: 0, ...(turn ? { turn, content: fragment } : { content: { ...fragment, height } }) });
     for (let i = 0; i < count; i++) {
       if (i) this.#marks.push(this.#marks.at(-1)!);
       this.#empty();

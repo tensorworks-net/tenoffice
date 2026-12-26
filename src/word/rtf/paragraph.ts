@@ -189,6 +189,9 @@ const CODECS: readonly Codec<RawParagraph>[] = [
   shades,
   tabs,
   frame,
+  oneOf<RawParagraph, 'frameDirection'>('frameDirection', {
+    frmtxlrtb: 'horizontal', frmtxtbrl: 'down', frmtxbtlr: 'up', frmtxlrtbv: 'horizontalRotated', frmtxtbrlv: 'eastAsian',
+  }),
   { words: { intbl: (props, value) => { props.inTable = value !== 0; } } },
   raw('depth', 'itap'), raw('listNumber', 'ls'), raw('listLevel', 'ilvl'), raw('changedBy', 'prauth'), raw('changedAt', 'prdate'),
 ];

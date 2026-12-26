@@ -13,7 +13,7 @@ import type { DrawingSelection } from '../../src/core/drawing/edit/places.ts';
 import type { Frame } from '../../src/core/drawing/model.ts';
 import { applyAll, type Edit } from '../../src/core/document/op.ts';
 import { setBackgroundStyle } from '../../src/slides/edit/design.ts';
-import { createPresentation, paragraph, run, write, type Presentation } from '../../src/slides/index.ts';
+import { bullets, createPresentation, paragraph, run, write, type Presentation } from '../../src/slides/index.ts';
 import { canvas } from '../environment.ts';
 
 const WIDTH = 960, HEIGHT = 540, MARGIN = 20;
@@ -59,7 +59,7 @@ const NAMES = ['shape-styles', 'line-styles', 'picture-styles', 'letter-styles',
 
 export async function galleries(): Promise<{ readonly presentation: Presentation; readonly names: readonly string[] }> {
   const media = { photo: { type: 'image/png', data: photograph() } }, blank = { layout: 'Blank' };
-  let now = createPresentation({ media, slides: [...NAMES.map(() => blank), ...BACKGROUND_STYLES.map(({ name }) => ({ layout: 'Title and Content', title: name, body: ['Text on it', 'and more'] }))] });
+  let now = createPresentation({ media, slides: [...NAMES.map(() => blank), ...BACKGROUND_STYLES.map(({ name }) => ({ layout: 'Title and Content', title: name, content: bullets(['Text on it', 'and more']) }))] });
   const contents: Readonly<Record<(typeof NAMES)[number], readonly [across: number, samples: readonly Sample[], how?: Parameters<typeof sheet>[4]]>> = {
     'shape-styles': [7, SHAPE_STYLES.map((choice) => ({ name: choice.name, drawing: (frame) => shape('roundRect', frame, { text: 'Abc' }), command: (document, selection) => setShapeStyle(document, selection, choice) }))],
     'line-styles': [7, LINE_STYLES.map((choice) => ({

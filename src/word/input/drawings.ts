@@ -70,7 +70,7 @@ export function inputDrawing(layout: WordLayout, selection: DrawingSelection, in
 }
 
 // Of a group only what is selected in it.
-function deleteDrawing(document: WordDocument, selection: DrawingSelection): WordEdit | undefined {
+export function deleteDrawing(document: WordDocument, selection: DrawingSelection): WordEdit | undefined {
   const isWhole = selection.drawings.some(({ path }) => path.at(-1) === 'drawing'), { ops } = isWhole ? { ops: [] } : inText(document, selection, remove);
   return ops.length ? { ops, selection: textAt(selection) } : deleteDrawings(document, selection);
 }

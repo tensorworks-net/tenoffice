@@ -21,7 +21,7 @@ import { buildInlines, contentsOf, isChanged, isShown, markedStyle, type Depende
 import { notesIn, notesInRow, type NoteNumbers } from './note-numbers.ts';
 import { baseOf, besideShadow, bordersOf, narrowed, spaceOf } from './paragraph.ts';
 import { roomOf, type Pageless } from './stretch.ts';
-import { verticalOf } from './turn.ts';
+import { turnOf, verticalOf } from './turn.ts';
 
 export interface SourceOptions extends Painters {
   readonly fonts: Fonts;
@@ -106,7 +106,7 @@ export class Formatter {
       && entry.group.every((one, i) => one === group[i]));
     if (found) return found.format;
     const format = isParagraph(block)
-      ? this.#paragraph(group as Paragraph[], index, { ...around, beside: { before, after } }, given.grid, links)
+      ? this.#paragraph(group as Paragraph[], index, { ...around, beside: { before, after } }, given, links)
       : this.#table(block as Table, labels?.tables.get(index), around, given, before, stamp);
     if (known.length >= REMEMBERED) known.shift();
     known.push({ place, stamp, group, format });
@@ -157,7 +157,7 @@ export class Formatter {
       && (embed ? TAKES_ROOM.has(embed.type) : !!text));
   }
 
-  #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels, beside }: Around, around: Grid | undefined,
+  #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels, beside }: Around, { grid: around, turn: turnAround }: Given,
     links: PlainLinks): ParagraphFormat {
     const { sheet, options } = this, { document } = sheet, { pageless } = options, inWord = document.settings.textRules !== 'writer';
     // Several shown as one look like the first in Word, with its indents, tabs, borders and the space above it
@@ -166,6 +166,7 @@ export class Formatter {
     const last = group.at(-1)!, label = labels?.paragraphs.get(index + named), resolved = named === group.length - 1 ? all[named]! : joinedTo(all[0]!, all.at(-1)!);
     const own = besideShadow(indentedBy(document, group, resolved)),
       props = pageless ? narrowed(own, roomOf(pageless).width) : own;
+    const framed = frameOf(props), ownTurn = framed && !framed.dropCap && !turnAround ? turnOf(props.frameDirection) : undefined, turn = turnAround ?? ownTurn;
     const grid = props.snapToGrid === false ? undefined : around, pitch = around?.pitch ?? around?.line;
     const styleOf = (own: CharacterProps): TextStyle | undefined => {
       const { style, props: { hidden } } = resolveRun(document, own, resolved, options.letters);
@@ -177,7 +178,7 @@ export class Formatter {
       markup: options.markup, fieldCodes: options.fieldCodes, ...(place?.table && { inCell: true }), ...(ownNumber !== undefined && { ownNumber }),
       ...(labels?.fields.size && { numbers: (paragraph: number) => labels.fields.get(index + paragraph) }),
       ...(links.size && { plainLinks: (paragraph: number) => links.get(index + paragraph) }),
-      indents: (props.indentStart ?? 0) + (props.indentEnd ?? 0),
+      indents: (props.indentStart ?? 0) + (props.indentEnd ?? 0), ...(turn && { turn }),
       style: (own, paragraph) => {
         const { style, props: { hidden } } = resolveRun(document, own, inWord ? all[paragraph]! : resolved, options.letters);
         return { style: inGrid(style, grid), hidden: hidden === true };
@@ -203,16 +204,17 @@ export class Formatter {
     };
     const { floats, notes, clears } = contentsOf(group, (own) => !own.hidden && isShown(own, options.markup));
     const html = document.settings.compatibility.doNotUseHTMLParagraphAutoSpacing === true ? FIXED_HTML_SPACE : HTML_SPACE;
-    const shading = shadingColor(props.shading, sheet.colors), borders = bordersOf(props, document.settings.olderSpacing?.emptySides), framed = frameOf(props);
+    const shading = shadingColor(props.shading, sheet.colors), borders = bordersOf(props, document.settings.olderSpacing?.emptySides);
     // What is placed on the page has no place without pages: converted files have every line in such a frame.
-    const frame = pageless && framed && !framed.dropCap && !followsText(framed.y) ? undefined : framed;
+    const vertical = ownTurn && verticalOf(props.frameDirection), frame = !framed || (pageless && !framed.dropCap && !followsText(framed.y)) ? undefined
+      : { ...framed, ...(ownTurn && { turn: ownTurn }), ...(vertical && { vertical }) };
     const marksChanges = options.markup === 'all' || options.markup === 'simple';
     const isSame = (style: string | undefined): boolean => props.contextualSpacing === true && style !== undefined && style === resolved.style;
     return {
       kind: 'paragraph', block: group[0]!, props, text, dynamic: () => depends !== 'nothing', style: resolved.style ?? '', floats, notes, clears,
       before: isSame(beside?.before) ? 0 : spaceOf(props.spaceBefore, html, pitch), after: isSame(beside?.after) ? 0 : spaceOf(props.spaceAfter, html, pitch),
       ...(props.spaceBefore === 'auto' && { automaticBefore: true }), ...(props.spaceAfter === 'auto' && { automaticAfter: true }),
-      ...(shading && { shading: solid(shading) }), ...(borders && { borders }), ...(frame && { frame }),
+      ...(shading && { shading: solid(shading) }), ...(borders && { borders }), ...(frame && { frame }), ...(turn && { turn }),
       ...(marksChanges && group.some(hasChanges) && { changed: true }),
     };
   }
@@ -253,7 +255,7 @@ export class Formatter {
 
   // The same object for a row that was not edited, in all versions of its table.
   #row(source: TableRow, resolved: ResolvedRow, rtl: boolean, labels: TableLabels[number] | undefined, notes: NoteNumbers | undefined,
-    { key, grid, upright }: Given, before: string | undefined): RowFormat {
+    { key, grid, upright, turn }: Given, before: string | undefined): RowFormat {
     const stamp = `${key}\n${before}\n` + (labels?.some(Boolean) || (notes && notesInRow(source).length)
       ? source.cells.map(({ content }, c) => stampsOf(content, labels?.[c], notes).join('\n')).join('\t') : '');
     const known = this.#rows.get(resolved);
@@ -267,7 +269,7 @@ export class Formatter {
           ?? props.inserted ?? cell.props.inserted : undefined;
         const shading = changed ? (gone ? DELETED_CELL : INSERTED_CELL) : shadingColor(cell.props.shading, this.sheet.colors);
         const { direction } = cell.props, vertical = direction ? verticalOf(direction) : upright ? 'eastAsian' : undefined;
-        const given = givenOf(base, vertical !== undefined);
+        const given = givenOf(base, vertical !== undefined, direction ? turnOf(direction) : turn);
         return {
           props: cell.props, ...(vertical && { vertical }), story: this.story(source.cells[c]!.content,
             { place: cell.place, labels: labels?.[c], given: () => given, ...(notes && { notes }), beside: { before: c ? styleOf(c - 1, -1) : before, after: styleOf(c + 1, 0) } }),

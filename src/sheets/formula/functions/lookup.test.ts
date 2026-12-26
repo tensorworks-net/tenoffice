@@ -74,6 +74,9 @@ test('pivot tables', () => check({
   'GETPIVOTDATA("Sales",A3)': 12, 'GETPIVOTDATA("Sales",A3,"Region","north")': 3, 'GETPIVOTDATA("Sales",$A$3,"Region","New York","Quarter","Q2")': 5, 'GETPIVOTDATA("Sales",A3,"Region","South")': '#REF!', 'E5': 12,
   'GETPIVOTDATA(A3,"North Q2")': 2, "GETPIVOTDATA(A3,\"'New York' Q1\")": 4, 'GETPIVOTDATA(A3,"Region[North]")': 3, 'GETPIVOTDATA("Sales",1)': '#REF!',
 }, PIVOT));
+test('a pivot table that begins with a gap', () => check({
+  'GETPIVOTDATA("Sales",A3,"Region","New York","Quarter","Q1")': 4, 'GETPIVOTDATA("Sales",A3,"Region","North")': 3, 'GETPIVOTDATA(A3,"Region[New York] Quarter[Q1]")': 4,
+}, { ...PIVOT, B3: '' }));
 test('a pivot table that changes', async () => {
   const pivots = (range: string) => [{ name: 'Sales', range, dataFields: [{ name: 'Sum of Sales', field: 0 }] }];
   const asked = (region: string, value: Cell['value']): Cell => ({ formula: `GETPIVOTDATA("Sales",A1,"Region","${region}","Quarter","Q2")`, value });

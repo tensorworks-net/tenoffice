@@ -28,6 +28,7 @@ export interface OdfInput {
   readonly controls?: Controls;            // what the form controls among the drawings are
   readonly hiddenLayers?: ReadonlySet<string>; // of drawings
   readonly depth?: number;                 // of groups in groups around what is read
+  readonly bareShapes?: boolean;           // those that name no common style have no room around their text, as in sheets
   readonly framesText?: boolean;           // frames are those of a text document: they have borders, not strokes, and nothing from the default style of drawings
   readonly asksForNumbers?: boolean;       // OpenOffice 2: paragraphs in lists only have bullets and numbers if text:enable-numbering is true
   readonly anchor?: (name: string) => string; // what a link to a name in the document leads to

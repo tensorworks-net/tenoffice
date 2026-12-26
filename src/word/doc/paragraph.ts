@@ -5,6 +5,7 @@ import type { AnchorPosition, FrameProps } from '../model.ts';
 import type { Bytes } from './bytes.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { extra, extraFlag } from './extra.ts';
+import { TEXT_FLOWS } from './section.ts';
 import {
   applyPrls, changesOf, choice, codecs, flag, i16, LONGEST, measure, oneOf, POSITIVE, property, reset, u16, without, writePrl, writeProps, type Codec, type Codecs, type Mutable,
   type Prl,
@@ -200,7 +201,7 @@ export const PARAGRAPH: Codecs<RawParagraph> = codecs<RawParagraph>(
   [0x2437, flag('autoSpaceLatin')],
   [0x2438, flag('autoSpaceNumbers')],
   [0x4439, oneOf('verticalAlign', choice({ 0: 'top', 1: 'center', 2: 'baseline', 3: 'bottom', 4: 'auto' }), 2)],
-  [0x443a, extra('w:textDirection', (value) => FRAME_FLOWS[value.u16() & 7], (word) => (FRAME_FLOWS.includes(word) ? u16(FRAME_FLOWS.indexOf(word)) : undefined))],
+  [0x443a, oneOf('frameDirection', TEXT_FLOWS, 2)],
   [0x2640, property('outlineLevel', (value) => Math.min(9, value.u8()), (level) => [level])],
   [0x2447, flag('snapToGrid')],
   [0x2448, flag('adjustRightIndent')],
@@ -209,7 +210,6 @@ export const PARAGRAPH: Codecs<RawParagraph> = codecs<RawParagraph>(
   [0x2470, flag('mirrorIndents')],
   [0x2471, extra('w:textboxTightWrap', (value) => TIGHT_WRAPS[value.u8()], (word) => [Math.max(0, TIGHT_WRAPS.indexOf(word))])],
 );
-const FRAME_FLOWS = ['lrTb', 'tbRl', 'lrTb', 'btLr', 'lrTbV', 'tbRlV'];
 const TIGHT_WRAPS = ['none', 'allLines', 'firstAndLastLine', 'firstLineOnly', 'lastLineOnly'];
 
 // ---- frames ----

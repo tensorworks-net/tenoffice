@@ -100,6 +100,10 @@ const font = await fetch('/fonts/Carlito-Regular.ttf'), fonts = fileFonts(readFo
 const pdf: Uint8Array = await write(orders, 'pdf', { fonts });
 ```
 
+A PDF can have a password, fields to fill in, comments, files inside, or only some of the pages: `WritePdfOptions` has a line on each.
+`print(orders, { fonts })` opens the browser's dialog, with every page on a sheet of its size. `picture(orders, { fonts, type: 'svg' })`
+gives the first page as PNG, JPEG, WebP or SVG, and with `drawings: [id]` a chart or some shapes.
+
 A large file takes seconds to open. `worker` does it beside the page: `serve()` in a worker of yours, and on the page
 `officeIn(worker)`, which has the same `read` and `write`.
 
@@ -110,7 +114,7 @@ those a browser has to load, compressed, for each alone; what several of them ne
 
 | `@tensorworks-net/tenoffice…` | KB | |
 | --- | --- | --- |
-| (the package itself) | 18 | open, save and show pages of anything; the rest is loaded for what a file turns out to be |
+| (the package itself) | 21 | open, save, print and show pages of anything; the rest is loaded for what a file turns out to be |
 | `/word`, `/sheets`, `/slides` | 92, 88, 82 | open, make and save one kind of document |
 | `/word/layout` | 116 | pages of a document, and what is where on them |
 | `/word/edit` | 104 | commands on text; those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
@@ -126,10 +130,11 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/worker` | 1 | opens and saves in a worker |
 | `/collab` | 37 | a room for a document on your server, and the link to it in every page |
 | `/core/paint` | 18 | draws pages on a canvas or as SVG |
-| `/core/paint/pdf` | 40 | writes them as PDF |
+| `/core/paint/pdf` | 52 | writes them as PDF |
+| `/core/paint/print`, `/core/paint/picture` | 32, 35 | prints them from a browser, makes pictures of them or of some shapes |
 | `/core/fonts`, `/core/fonts/web` | 38, 41 | the fonts of the computer, or those of your server |
 | `/core/access` | 11 | what a page says, for screen readers and the browser's search |
-| `/core/edit` | 27 | the editor below the three, for data of your own |
+| `/core/edit` | 30 | the editor below the three, for data of your own |
 
 Nothing happens on import, and nothing asks for a window or a document before it is used, so all of it can be imported on a
 server and in a worker. In a bundler `import()` makes chunks of the parts that are loaded later. For Vite put

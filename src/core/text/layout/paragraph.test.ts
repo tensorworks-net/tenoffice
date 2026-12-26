@@ -512,6 +512,10 @@ describe('hyphenation', () => {
     expect([at({ after: 5 }), at({ after: 6 }), at({ before: 5 }), at({ word: 9 }), at({ word: 10 })]).toEqual([
       ['one wond-', 'erful'], ['one won-', 'derful'], ['one', 'wonderful'], ['one wond-', 'erful'], ['one', 'wonderful']]);
   });
+  test('leaves the last word of the paragraph whole if that is asked for', () => {
+    const at = (text: string) => texts(layout(text, 50, { hyphenate, hyphenation: { lastWord: false } }));
+    expect([at('one wonderful!'), at('one wonderful a')]).toEqual([['one', 'wonderful!'], ['one wonde-', 'rful a']]);
+  });
   test('breaks a word where the dictionary allows', () => {
     expect(texts(layout('one wonderful', 45, { hyphenate }))).toEqual(['one wond-', 'erful']);
   });

@@ -338,9 +338,10 @@ export class Filler {
     const { hyphenate, hyphenation } = this.paragraph;
     if (!hyphenate || piece.item.kind !== 'text' || piece.item.shows !== undefined || piece.item.style.undivided) return [];
     const [word] = /^[\p{L}\p{M}]+/u.exec(this.analysis.shown.slice(piece.start, Math.min(piece.end, piece.start + 4 * LONGEST_WORD)).replace(/^\P{L}+/u, '')) ?? [];
-    const { before = 0, after = 0, word: least = 0 } = hyphenation ?? {};
+    const { before = 0, after = 0, word: least = 0, lastWord = true } = hyphenation ?? {};
     if (!word || word.length > LONGEST_WORD || word.length < least) return [];
     const from = this.analysis.shown.indexOf(word, piece.start);
+    if (!lastWord && !/[\p{L}\p{N}]/u.test(this.analysis.shown.slice(from + word.length))) return [];
     return hyphenate(word, piece.item.style.language).filter((at) => at >= before && word.length - at >= after).sort((a, b) => a - b)
       .map((at) => ({ part: this.part(piece, piece.start, from + at), end: from + at }));
   }

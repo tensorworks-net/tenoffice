@@ -1,14 +1,17 @@
-// WordArt: text bent into a form. The letters become outlines. Most forms are given by two lines, one for the top and one
-// for the bottom of the text, which is stretched between them; in a few the letters walk along a line.
+// WordArt: text bent into a form. The letters become outlines; those of a font that has none to give stay letters, each turned
+// and stretched to come closest. Most forms are given by two lines, one for the top and one for the bottom of the text, which is
+// stretched between them; in a few the letters walk along a line.
 import type { Frame, Shape } from '../model.ts';
-import { isNowhere, pathBounds, union, NOWHERE } from '../../paint/bounds.ts';
-import type { GroupItem, Item, PathCommand, PathData, Rect, Scene } from '../../paint/scene.ts';
+import type { Fonts } from '../../fonts/fonts.ts';
+import { isNowhere, itemBounds, pathBounds, union, NOWHERE } from '../../paint/bounds.ts';
+import type { GroupItem, Item, Paint, PathCommand, PathData, Rect, Scene, TextItem } from '../../paint/scene.ts';
 import { paintBlock, type BlockLayout, type TextStyle } from '../../text/layout.ts';
 import { flatten, offsetPolyline, pathOf, splitSegment, subpaths, type Point, type Polyline, type Segment } from '../geometry/path.ts';
 import { transformPath } from '../geometry/transform.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
 import type { DrawingEnvironment } from './environment.ts';
-import { textOutline } from './glyphs.ts';
+import { movedLetter } from './depth/perspective.ts';
+import { inkOf, lettersOf, textOutline } from './glyphs.ts';
 import { standing, textLayout } from './text.ts';
 
 // In these the letters keep their form and size: 'Follow Path' in PowerPoint's menu.
@@ -17,10 +20,10 @@ const FOLLOWING: ReadonlySet<string> = new Set(['textArchUp', 'textArchDown', 't
 // The older kind fills all of its shape if nothing is said of the room around it (128293.pptx).
 const NO_ROOM = { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } as const;
 
-// Undefined if the text cannot be bent, because the form or the outlines of the letters are missing.
+// Undefined if the text cannot be bent, because the form is missing.
 export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvironment): Scene | undefined {
   const { warp, fromWordArt = false, fullLines = false } = shape.body ?? {}, form = warp && environment.presets?.warp(warp.preset);
-  if (!form || !environment.fonts.shape) return undefined;
+  if (!form) return undefined;
   const layout = textLayout({ ...shape, body: { ...(fromWordArt && NO_ROOM), ...shape.body, wrap: false, anchor: 'top' } }, environment, frame);
   if (!layout) return undefined;
   const { room: { width, height }, matrix, block } = layout;
@@ -30,7 +33,6 @@ export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvi
   const { paths } = resolveGeometry({ custom: { ...form, adjust: { ...form.adjust, ...warp.adjust } } }, width, tall);
   const tracks = paths.map(({ path }) => new Track(flatten(transformPath(path, [1, 0, 0, height / tall, 0, 0]), 0.02)[0]));
   const lines = linesOf(block, { x: 0, y: 0, width, height }, environment);
-  if (!lines) return undefined;
 
   const items: Item[] = [], following = FOLLOWING.has(warp.preset), bands = following ? tracks.length : Math.max(1, Math.floor(tracks.length / 2));
   // Old lines with a form each fill it with the room around their letters even if they are trimmed (tdf153258 in Word).
@@ -45,7 +47,7 @@ export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvi
     const bends = following ? along(tracks[band]!, here, fromWordArt) : between(tracks[band * 2]!, tracks[band * 2 + 1] ?? tracks[band * 2]!, bounds);
     here.forEach(({ letters }, i) => {
       const bend = typeof bends === 'function' ? bends : bends[i]!;
-      items.push(...withEffects(letters.map((letter) => ({ ...letter, path: bent(letter.path, bend, step) }))));
+      items.push(...withEffects(letters.map(({ items: made, effects }) => ({ items: made(bend, step), effects }))));
     });
   }
   return items.length ? standing({ type: 'group', items, transform: matrix }, { x: 0, y: 0, width, height }, shape.body!, environment) : undefined;
@@ -54,9 +56,9 @@ export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvi
 // ---- the text before it is bent ----
 
 interface Letters {
-  readonly path: PathData;
-  readonly item: Omit<Extract<Item, { type: 'path' }>, 'path'>;
-  readonly effects?: TextStyle['effects'];
+  readonly bounds: Rect;                   // of what is seen of them
+  readonly items: (bend: Bend, step: number) => readonly Item[];
+  readonly effects: TextStyle['effects'];
 }
 
 interface WrittenLine extends Rect {       // with the room around its letters
@@ -68,17 +70,16 @@ interface WrittenLine extends Rect {       // with the room around its letters
 }
 
 const boundsOf = (lines: readonly WrittenLine[], full: boolean): Rect =>
-  (full ? lines : lines.flatMap(({ letters }) => letters.map(({ path }) => pathBounds(path)))).reduce<Rect>(union, NOWHERE);
+  (full ? lines : lines.flatMap(({ letters }) => letters.map(({ bounds }) => bounds))).reduce<Rect>(union, NOWHERE);
 
-function linesOf(block: BlockLayout, room: Rect, environment: DrawingEnvironment): WrittenLine[] | undefined {
+function linesOf(block: BlockLayout, room: Rect, environment: DrawingEnvironment): WrittenLine[] {
   const written: WrittenLine[] = [];
   for (const part of block.parts) {
     for (const line of part.lines) {
       const letters: Letters[] = [], left = room.width - line.width
       for (const fragment of line.fragments) {
-        const own = lettersOf(paintBlock({ ...block, parts: [{ ...part, lines: [{ ...line, fragments: [fragment] }] }] }), environment, { ...fragment.style, fill: fragment.style.fillAt?.(room) ?? fragment.style.fill }); // a gradient goes over all of the text
-        if (!own) return undefined;
-        letters.push(...own);
+        const { style } = fragment, own = paintBlock({ ...block, parts: [{ ...part, lines: [{ ...line, fragments: [fragment] }] }] });
+        letters.push(...lettersIn(own, environment.fonts, style, style.fillAt?.(room) ?? style.fill));
       }
       const share = Math.abs(left) < 0.5 ? 0.5 : Math.min(1, Math.max(0, Math.round((2 * (part.x + line.x)) / left) / 2));
       const x = part.x + line.x, y = part.y + line.top, size = Math.max(0, ...line.fragments.map(({ style }) => style.size));
@@ -88,25 +89,22 @@ function linesOf(block: BlockLayout, room: Rect, environment: DrawingEnvironment
   return written;
 }
 
-function lettersOf(scene: Scene, environment: DrawingEnvironment, style: TextStyle): Letters[] | undefined {
-  const { effects } = style, found: Letters[] = [], add = (path: PathData, item: Letters['item']): void => { found.push({ path, item, ...(effects && { effects }) }); };
-  for (const item of scene) {
-    if (item.type === 'path') add(item.path, item);
-    else if (item.type === 'group') {
-      const inner = lettersOf(item.items, environment, style);
-      if (!inner) return undefined;
-      found.push(...inner);
-    } else if (item.type === 'text') {
-      const path = textOutline(item, environment.fonts), { fill, stroke } = item;
-      if (!path) return undefined;
-      if (path.length) add(path, { type: 'path', ...(fill && { fill: style.fill }), ...(stroke && { stroke }) });
-    }
-  }
-  return found;
+// `fill` is for outlines, which take their color from where they come to be; letters take theirs along.
+function lettersIn(scene: Scene, fonts: Fonts, style: TextStyle, fill: Paint): Letters[] {
+  const { effects } = style;
+  return scene.flatMap((item): Letters[] => {
+    if (item.type === 'group') return lettersIn(item.items, fonts, style, fill);
+    if (item.type === 'image') return [];
+    const path = item.type === 'path' ? item.path : textOutline(item, fonts), { stroke } = item;
+    if (!path) return /\S/.test((item as TextItem).text) ? [{ bounds: inkOf(item as TextItem, fonts), effects, items: (bend) => lettersOf(item as TextItem, fonts).flatMap((letter) => movedLetter(letter, bend)) }] : [];
+    if (!path.length) return [];
+    const drawn = item.type === 'path' ? item : { type: 'path', ...(item.fill && { fill }), ...(stroke && { stroke }) } as const;
+    return [{ bounds: pathBounds(path), effects, items: (bend, step) => [{ ...drawn, path: bent(path, bend, step) }] }];
+  });
 }
 
 // Letters of one look throw one shadow, from where they are now.
-function withEffects(letters: readonly Letters[]): Item[] {
+function withEffects(letters: readonly { readonly items: readonly Item[]; readonly effects: Letters['effects'] }[]): Item[] {
   const items: Item[] = [];
   let last: { readonly effects: Letters['effects']; readonly members: Item[]; place: Rect } | undefined;
   const close = (): void => {
@@ -115,11 +113,11 @@ function withEffects(letters: readonly Letters[]): Item[] {
     items.push(...(effects.length ? [{ type: 'group', items: last.members, effects } satisfies GroupItem] : last.members));
     last = undefined;
   };
-  for (const { path, item, effects } of letters) {
+  for (const { items: made, effects } of letters) {
     if (last?.effects !== effects) close();
     last ??= { effects, members: [], place: NOWHERE };
-    last.members.push({ ...item, path });
-    last.place = union(last.place, pathBounds(path));
+    last.members.push(...made);
+    last.place = made.reduce<Rect>((place, item) => union(place, item.type === 'path' ? pathBounds(item.path) : itemBounds(item)), last.place);
   }
   close();
   return items;

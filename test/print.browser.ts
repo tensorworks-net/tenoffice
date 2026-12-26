@@ -16,7 +16,7 @@ import { type BrowserContext, chromium, firefox } from 'playwright';
 import { webFonts } from '../src/core/fonts/web/index.ts';
 import { printable } from '../src/core/paint/print/index.ts';
 import { pagesOf, read } from '../src/index.ts';
-import { printedPages } from '../src/printed.ts';
+import { imagesOn, pagesToPrint } from '../src/printed.ts';
 import { writePdf } from '../src/write-pdf.ts';
 import { type Pixels, strangeness } from '../tools/compare/pictures.ts';
 import { findDocuments } from '../tools/documents.ts';
@@ -128,7 +128,7 @@ try {
       rmSync(out, { force: true });
       let wrong = '';
       if (browser === 'webkit') {
-        const { pages, images } = await printedPages(document, given), html = join(room, 'printable.html');
+        const pages = await pagesToPrint(document, given), images = await imagesOn(pages, document, given), html = join(room, 'printable.html');
         writeFileSync(html, printable(pages, { images, fonts, isOneSize: true, title: TITLE, createCanvas: newCanvas }));
         try { execFileSync('/usr/bin/python3', ['-I', join(import.meta.dirname, '../tools/webkit-print.py'), html, out], { env, stdio: 'ignore', timeout: 90_000 }); } catch (error) { wrong = String(error).slice(0, 200); }
       } else wrong = await printed(browser as 'chromium' | 'firefox', basename(found.path), out);

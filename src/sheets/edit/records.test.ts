@@ -12,9 +12,11 @@ const START = workbook([sheet('S', Object.fromEntries(KEYS.flatMap((key, i) =>
   [[`A${i + 1}`, key], [`B${i + 1}`, (i * 5) % COUNT], [`C${i + 1}`, (i * 3) % COUNT], [`D${i + 1}`, `=B${i + 1}+C${i + 1}`]])))]);
 const all = select(0, { top: 0, left: 0, bottom: COUNT - 1, right: 3 });
 
+// Without rows in which there is nothing: if two people move the same row at the same time, one of the two is left where it was to go.
 const recordsIn = (book: Workbook): string[][] => {
-  const cells = cellsOf(book.sheets[0]!) as Record<string, unknown>;
-  return KEYS.map((_, i) => ['A', 'B', 'C', 'D'].map((column) => String(cells[`${column}${i + 1}`]).replaceAll(String(i + 1), '#')));
+  const { grid } = book.sheets[0]!, cells = cellsOf(book.sheets[0]!) as Record<string, unknown>;
+  const rows = Array.from({ length: grid.used!.bottom + 1 }, (_, i) => i + 1).filter((row) => [...grid.cells({ top: row - 1, bottom: row - 1, left: 0, right: 3 })].length);
+  return rows.map((row) => [...['A', 'B', 'C'].map((column) => String(cells[`${column}${row}`])), String(cells[`D${row}`]).replace(`B${row}+C${row}`, 'B#+C#')]);
 };
 const sync = (people: readonly SharedWorkbook[]): Workbook => {
   for (const from of people) for (const to of people) if (from !== to) to.merge(JSON.parse(JSON.stringify(from.changes(to.version))));
@@ -45,11 +47,11 @@ test('records stay whole while several people sort them, move them and change th
     }
     const records = recordsIn(sync(people)), label = `seed ${seed}: ${JSON.stringify(records)}`;
     expect(records.map(([key]) => key).toSorted(), label).toEqual(KEYS);
-    for (const [key, first, second] of records) {
-      const i = KEYS.indexOf(key!);
-      for (const [column, value, before] of [[1, first, (i * 5) % COUNT], [2, second, (i * 3) % COUNT]] as const) {
-        expect([...said.get(`${key} ${column}`) ?? [String(before)]].map((one) => one.replaceAll(/\d/g, '')), label).toContain(value!.replaceAll(/\d|#/g, ''));
-      }
+    for (const [i, key] of KEYS.entries()) {
+      const [, first, second, formula] = records.find(([name]) => name === key)!;
+      expect(said.get(`${key} 1`) ?? new Set([String((i * 5) % COUNT)]), label).toContain(first);
+      expect(said.get(`${key} 2`) ?? new Set([String((i * 3) % COUNT)]), label).toContain(second);
+      expect(formula, label).toBe('=B#+C#');
     }
   }
 });

@@ -1,6 +1,7 @@
 // Where something that floats goes: from what its anchor says to a place on the page.
-import type { Rect } from '../../core/paint/scene.ts';
+import type { Matrix, Rect } from '../../core/paint/scene.ts';
 import type { Anchor, AnchorPosition, InlineDrawing, SectionProps } from '../model.ts';
+import { turnedRect } from './turn.ts';
 
 // What positions can be relative to, all in the same coordinates. In a table's cell, page and margin are the cell's.
 export interface Surroundings {
@@ -13,6 +14,12 @@ export interface Surroundings {
   readonly mirrored?: boolean;             // the inside is on the right, as on the left page of a book
   readonly endless?: boolean;              // there is no page: what is placed on one goes where its anchor is, and stays inside
   readonly paper?: Pick<SectionProps, 'width' | 'height' | 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight'>; // what it would be, by the last section
+}
+
+// The same seen from where `matrix` leads.
+export function turnedSurroundings({ page, margin, column, paragraph, line, character, ...more }: Surroundings, matrix: Matrix): Surroundings {
+  const seen = (box: Rect): Rect => turnedRect(matrix, box), at = line && seen({ ...line, x: character ?? line.x, width: 0 });
+  return { ...more, page: seen(page), margin: seen(margin), column: seen(column), paragraph: seen(paragraph), ...(at && { line: at, character: at.x }) };
 }
 
 type Stretch = readonly [start: number, length: number];

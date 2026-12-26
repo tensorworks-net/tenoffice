@@ -10,7 +10,7 @@ import {
 } from './codec.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { NONE } from './flow.ts';
-import { readSection, writeSection } from './section.ts';
+import { readSection, TEXT_DIRECTIONS, writeSection } from './section.ts';
 import { readSpaces, writeSpace } from './spacing.ts';
 import { formatChange, integer, measure, readBorder, readShading, toMeasure, writeBorder, writeShading } from './values.ts';
 
@@ -215,7 +215,7 @@ const PARAGRAPH: Codecs<ParagraphProps> = {
   'w:mirrorIndents': flag('mirrorIndents'),
   'w:suppressOverlap': null,
   'w:jc': alignment,
-  'w:textDirection': null,
+  'w:textDirection': word('frameDirection', TEXT_DIRECTIONS),
   'w:textAlignment': word('verticalAlign', words({ auto: 'auto', top: 'top', center: 'center', baseline: 'baseline', bottom: 'bottom' })),
   'w:textboxTightWrap': null,
   'w:outlineLvl': value('outlineLevel', integer, Number),

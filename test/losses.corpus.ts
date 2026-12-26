@@ -20,7 +20,7 @@ import { DocumentError } from '../src/core/error.ts';
 import { read, write, type AnyDocument } from '../src/index.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus } from '../tools/documents.ts';
-import { contentsOf, featuresOf, partsGone, type Counts } from './losses.ts';
+import { contentsOf, featuresOf, goesWith, partsGone, type Counts } from './losses.ts';
 
 const { values, positionals: [formats = 'docx', wanted = ''] } = parseArgs({ allowPositionals: true, options: {
   as: { type: 'string' }, sample: { type: 'string', default: '300' }, from: { type: 'string', default: '0' }, show: { type: 'string', default: '60' }, least: { type: 'string', default: '1' }, only: { type: 'string' },
@@ -87,7 +87,8 @@ for (const [at, format] of formats.split(',').entries()) {
       report.warned(warnings);
       if (values.as) {
         const [before, after] = [featuresOf(document), featuresOf(await read(saved, { name: `a.${as}` }))];
-        for (const [what, n] of before.said) if (!after.said.has(what) && !(what.includes('=') && !after.said.has(what.slice(0, what.indexOf('='))))) report.lose('the document no longer says', what, path, { times: n, warnings });
+        const isGone = (what: string): boolean => what !== '' && !after.said.has(what);
+        for (const [what, n] of before.said) if (isGone(what) && !(what.includes('=') && isGone(what.slice(0, what.indexOf('=')))) && ![...before.within.get(what)!].every(isGone)) report.lose('the document no longer says', what, path, { times: n, warnings });
         const words = [...before.words].map(([word, n]) => [word, n - (after.words.get(word) ?? 0)] as const).filter(([, n]) => n > 0);
         if (words.length) report.lose('text', 'words are missing', path, { times: words.reduce((sum, [, n]) => sum + n, 0), warnings, about: words });
         continue;
@@ -98,7 +99,7 @@ for (const [at, format] of formats.split(',').entries()) {
       for (const what of new Set(after.dangling)) if (!before.dangling.includes(what)) report.lose('names a part that is not there', what, path, { warnings });
       for (const [what, n] of before.said) {
         const now = after.said.get(what) ?? 0;
-        if (now >= n || !kinds.has(what.slice(0, what.indexOf(' ')))) continue;
+        if (now >= n || !kinds.has(what.slice(0, what.indexOf(' '))) || goesWith(what, after)) continue;
         const lost = [...before.values.get(what) ?? []].map(([value, times]) => [value, times - (after.values.get(what)?.get(value) ?? 0)] as const).filter(([, times]) => times > 0);
         if (!now) report.lose(what.includes('@') ? 'attributes that are gone' : 'elements that are gone', what, path, { times: n, warnings, about: lost });
         else if (values.fewer) report.lose('there less often than before', what, path, { times: n - now, warnings, about: lost });

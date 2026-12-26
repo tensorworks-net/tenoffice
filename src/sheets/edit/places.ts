@@ -5,27 +5,27 @@
 import type { CarryOp } from '../../core/edit/change.ts';
 import type { Applied } from '../../core/edit/history.ts';
 import { BASE, type Id, type IdRange } from '../../core/edit/sequence.ts';
-import { addEntry, type Entry } from '../../core/edit/state.ts';
+import { isLater } from '../../core/edit/state.ts';
+import { isSameCell, type CellId } from './carried.ts';
 
 export type Key = number | string;         // of a row or column: its index in the beginning, or 'client.counter'
 
 export const keyOf = ([client, counter]: Id): Key => (client === BASE ? counter : `${client}.${counter}`);
 export const idOf = (key: Key): Id => (typeof key === 'number' ? [BASE, key] : (key.split('.').map(Number) as unknown as Id));
 
-type Cell = readonly [row: Id, column: Id];
 // Cells beside each other in a row, by the first of them.
 interface Stretch {
-  readonly home: Cell;
-  readonly place: Cell;
+  readonly home: CellId;
+  readonly place: CellId;
   readonly length: number;
 }
 type Side = 'home' | 'place';
 const other = { home: 'place', place: 'home' } as const;
 
-const along = ([row, [client, counter]]: Cell, by: number): Cell => [row, [client, counter + by]];
+const along = ([row, [client, counter]]: CellId, by: number): CellId => [row, [client, counter + by]];
 const isSame = (a: Id, b: Id): boolean => a[0] === b[0] && a[1] === b[1];
 // How far one is from the other, if they are in the same row and of the same columns.
-const distance = ([row, [client, counter]]: Cell, [otherRow, [otherClient, otherCounter]]: Cell): number =>
+const distance = ([row, [client, counter]]: CellId, [otherRow, [otherClient, otherCounter]]: CellId): number =>
   (isSame(row, otherRow) && client === otherClient ? Math.abs(counter - otherCounter) : Infinity);
 
 // Which content is where. What is not said is where it was at first.
@@ -41,16 +41,30 @@ export class Places {
     return this.#by.place.keys();
   }
 
-  placeOf(home: Cell): Cell {
+  // Of some rows, those of which something is, or in which there is something, that was elsewhere: which they are, from the first on.
+  changedIn(side: Side, [client, first, length]: IdRange): number[] {
+    const all = this.#by[side], found: number[] = [];
+    if (length <= all.size) {
+      for (let i = 0; i < length; i++) if (all.has(keyOf([client, first + i]))) found.push(i);
+      return found;
+    }
+    for (const key of all.keys()) {
+      const [whose, counter] = idOf(key), i = counter - first;
+      if (whose === client && i >= 0 && i < length) found.push(i);
+    }
+    return found.sort((a, b) => a - b);
+  }
+
+  placeOf(home: CellId): CellId {
     return this.isEmpty ? home : this.look('home', home, 1).cell;
   }
 
-  homeOf(place: Cell): Cell {
+  homeOf(place: CellId): CellId {
     return this.isEmpty ? place : this.look('place', place, 1).cell;
   }
 
   // The same for `length` cells beside each other: where the first ones are, as far as they are together.
-  look(side: Side, cell: Cell, length: number): { readonly cell: Cell; readonly length: number } {
+  look(side: Side, cell: CellId, length: number): { readonly cell: CellId; readonly length: number } {
     const [row, [client, counter]] = cell;
     let most = length;
     for (const stretch of this.#by[side].get(keyOf(row)) ?? []) {
@@ -62,8 +76,17 @@ export class Places {
     return { cell, length: most };
   }
 
+  // What is in some cells beside each other now, by its homes, and other cells where that is to go.
+  *stretches(cell: CellId, to: CellId, length: number): Generator<Stretch> {
+    for (let done = 0; done < length; ) {
+      const { cell: home, length: count } = this.look('place', along(cell, done), length - done);
+      yield { home, place: along(to, done), length: count };
+      done += count;
+    }
+  }
+
   // Exchanges what is in some cells beside each other with what is in others.
-  swap(a: Cell, b: Cell, length: number): void {
+  swap(a: CellId, b: CellId, length: number): void {
     for (let done = 0; done < length; ) {
       const from = along(a, done), to = along(b, done);
       const first = this.look('place', from, length - done), second = this.look('place', to, first.length), count = second.length;
@@ -75,7 +98,7 @@ export class Places {
     }
   }
 
-  #cut(place: Cell, length: number): void {
+  #cut(place: CellId, length: number): void {
     const [row, [client, counter]] = place, end = counter + length;
     for (const stretch of [...this.#by.place.get(keyOf(row)) ?? []]) {
       const [, [whose, first]] = stretch.place, last = first + stretch.length;
@@ -94,7 +117,7 @@ export class Places {
   }
 
   #add(stretch: Stretch): void {
-    if (distance(stretch.home, stretch.place) === 0) return;
+    if (isSameCell(stretch.home, stretch.place)) return;
     for (const side of ['home', 'place'] as const) {
       const key = keyOf(stretch[side][0]), all = this.#by[side].get(key);
       if (all) all.push(stretch);
@@ -103,10 +126,13 @@ export class Places {
   }
 }
 
-interface Done extends Entry {
-  readonly value: CarryOp;
-  swaps?: (readonly [a: Cell, b: Cell, length: number])[]; // while it is in force
+interface Done {
+  readonly id: Id;
+  readonly by: Applied;
+  readonly op: CarryOp;
+  swaps?: (readonly [a: CellId, b: CellId, length: number])[]; // while it is in force
 }
+const comesAfter = (a: Done, b: Done): boolean => (!a.op.goes === !b.op.goes ? isLater(a, b) : a.op.goes === true);
 
 // All that has been carried in a sheet, one after the other, which is the same order for everybody.
 export class Carries {
@@ -120,10 +146,9 @@ export class Carries {
     return this.#now;
   }
 
-  add(by: Applied, id: Id, value: CarryOp): void {
-    const entry: Done = { by, id, value };
-    addEntry(this.#all, entry);
-    const at = this.#all.lastIndexOf(entry);
+  add(by: Applied, id: Id, op: CarryOp): void {
+    const one: Done = { by, id, op }, at = this.#all.findLastIndex((other) => !comesAfter(other, one)) + 1;
+    this.#all.splice(at, 0, one);
     if (at >= this.#current) return;
     this.#current++; // it stands among them now, though nothing has come of it yet
     this.#backTo(at);
@@ -131,11 +156,11 @@ export class Carries {
 
   // It has been undone or done again.
   settle(op: CarryOp): void {
-    this.#backTo(this.#all.findIndex(({ value }) => value === op));
+    this.#backTo(this.#all.findIndex((one) => one.op === op));
   }
 
   // Where in the document something is at the moment.
-  shownAt(home: Cell): Cell {
+  shownAt(home: CellId): CellId {
     this.#catchUp();
     return this.#since.homeOf(this.#now.placeOf(home));
   }
@@ -154,9 +179,9 @@ export class Carries {
   }
 
   #do(entry: Done): void {
-    if (entry.by!.off) return;
+    if (entry.by.off) return;
     entry.swaps = [];
-    for (const { home, place, length } of stretchesOf(entry.value.carry)) {
+    for (const { home, place, length } of stretchesOf(entry.op.carry, this.#now)) {
       for (let done = 0; done < length; ) {
         const to = along(place, done), { cell: from, length: together } = this.#now.look('home', along(home, done), length - done);
         const apart = distance(from, to), count = Math.min(together, apart || together);
@@ -177,7 +202,7 @@ export class Carries {
     }
   }
 
-  #swap(a: Cell, b: Cell, length: number): void {
+  #swap(a: CellId, b: CellId, length: number): void {
     this.#now.swap(a, b, length);
     this.#since.swap(a, b, length);
   }
@@ -185,30 +210,32 @@ export class Carries {
 
 const start = ([client, counter]: IdRange, by = 0): Id => [client, counter + by];
 
-function* stretchesOf(carry: CarryOp['carry']): Generator<Stretch> {
+// What is to be where it was at first is there, but for that of rows of which something is elsewhere.
+function* stretchesOf(carry: CarryOp['carry'], now?: Places): Generator<Stretch> {
   for (const [rows, columns, toRows, toColumns] of carry) {
-    for (let i = 0; i < rows[2]; i++) {
+    const isHere = now && isSameCell([start(rows), start(columns)], [start(toRows), start(toColumns)]);
+    for (const i of isHere ? now.changedIn('home', rows) : Array(rows[2]).keys()) {
       yield { home: [start(rows, i), start(columns)], place: [start(toRows, i), start(toColumns)], length: columns[2] };
     }
   }
 }
 
 // Where each content that was carried is now.
-export function* cellsOf(carry: CarryOp['carry'], now: Places): Generator<{ readonly home: Cell; readonly place: Cell }> {
+export function* cellsOf(carry: CarryOp['carry'], now: Places): Generator<{ readonly home: CellId; readonly place: CellId }> {
   for (const { home, length } of stretchesOf(carry)) for (let i = 0; i < length; i++) yield { home: along(home, i), place: now.placeOf(along(home, i)) };
 }
 
 // ---- what somebody has carried, for others ----
 
-// Rows beside each other with the same columns become one.
-export function together(all: Iterable<Stretch>): CarryOp['carry'] {
+// Rows beside each other with the same columns become one. `rows`: so many of them are together already.
+export function together(all: Iterable<Stretch & { readonly rows?: number }>): CarryOp['carry'] {
   const result: { readonly rows: [number, number, number]; readonly columns: IdRange; readonly toRows: IdRange; readonly toColumns: IdRange }[] = [];
-  for (const { home, place, length } of all) {
+  for (const { home, place, length, rows = 1 } of all) {
     const last = result.at(-1);
     const goesOn = last && last.columns[2] === length && isSame(start(last.columns), home[1]) && isSame(start(last.toColumns), place[1]) &&
       isSame(start(last.rows, last.rows[2]), home[0]) && isSame(start(last.toRows, last.rows[2]), place[0]);
-    if (goesOn) last.rows[2]++;
-    else result.push({ rows: [...home[0], 1], columns: [...home[1], length], toRows: [...place[0], 1], toColumns: [...place[1], length] });
+    if (goesOn) last.rows[2] += rows;
+    else result.push({ rows: [...home[0], rows], columns: [...home[1], length], toRows: [...place[0], rows], toColumns: [...place[1], length] });
   }
   return result.map(({ rows, columns, toRows, toColumns }) => [rows, columns, [toRows[0], toRows[1], rows[2]], toColumns]);
 }

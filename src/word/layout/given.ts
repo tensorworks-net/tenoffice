@@ -2,12 +2,14 @@
 // whether it runs down the page.
 import type { TextStyle } from '../../core/text/layout.ts';
 import type { SectionProps } from '../model.ts';
+import type { Turn } from './turn.ts';
 
 // What a section says of its text.
 export interface Given {
   readonly key: string;                    // the same for those that are the same
   readonly grid?: Grid;
   readonly upright?: boolean;              // the text runs down, but letters of East Asia do not lie on their side
+  readonly turn?: Turn;                    // how it runs, if not across
 }
 // The document grid: how high lines are, and either how much is added to each character or how wide the units are that
 // those of East Asia stand in.
@@ -20,8 +22,8 @@ export interface Grid {
 }
 export const NOTHING_GIVEN: Given = { key: '' };
 export const givesNothing = (): Given => NOTHING_GIVEN;
-export const givenOf = (grid: Grid | undefined, upright: boolean): Given => (grid || upright
-  ? { key: JSON.stringify([grid, upright]), ...(grid && { grid }), ...(upright && { upright }) } : NOTHING_GIVEN);
+export const givenOf = (grid: Grid | undefined, upright: boolean, turn: Turn | undefined): Given => (grid || upright || turn
+  ? { key: JSON.stringify([grid, upright, turn]), ...(grid && { grid }), ...(upright && { upright }), ...(turn && { turn }) } : NOTHING_GIVEN);
 
 // `usual`: the size of text in the default style, which the grid's characters are counted in.
 export function gridOf({ grid: { type, linePitch: pitch, characterSpace = 0 } = {} }: SectionProps, usual: number): Grid | undefined {

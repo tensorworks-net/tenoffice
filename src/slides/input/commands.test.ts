@@ -7,7 +7,7 @@ import type { ChartFrame, Drawing, Group, Shape, TableFrame } from '../../core/d
 import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { insertDiagram, pointsOfText } from '../../core/drawing/edit/diagram/index.ts';
 import { insertRows, line, move, shape, table, textBox } from '../../core/drawing/edit/index.ts';
-import { pointByPoint } from '../../core/drawing/edit/pointer/modes/index.ts';
+import { eraser, isInk, pen, pointByPoint } from '../../core/drawing/edit/pointer/modes/index.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
 import { painters } from '../../core/drawing/paint/testing.ts';
 import { DRAWINGS_TYPE } from '../../core/edit/clipboard.ts';
@@ -17,6 +17,7 @@ import { typeText, caret as caretAt, type TextSelection } from '../../core/text/
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
+import { read, write } from '../files.ts';
 import { toggleText } from '../edit/text.ts';
 import { chartEnvironmentFor } from '../layout/environment.ts';
 import { caretAt as placeOf, loadPainters, type SlideEnvironment } from '../layout/index.ts';
@@ -481,6 +482,24 @@ test('a line goes from click to click until Enter', () => {
   expect([me.document.slides[0]!.shapes.length, me.shown.slides[0]!.shapes.length]).toEqual([1, 2]);
   me.input({ does: 'enter' });
   expect([me.selected, me.document.slides[0]!.shapes[1]!.frame]).toMatchObject(['1', { x: 300, y: 300, width: 100, height: 100 }]);
+});
+
+test('what a pen has written is in every file, and an eraser takes it from the slide', async () => {
+  const me = at(on(box('2', 100, 100, 'one'))), { drawings } = me.desk.pointer, names = ({ slides: [slide] }: Presentation) => slide!.shapes.map(({ name }) => name);
+  drawings.draw(pen({ color: { rgb: 'C00000' }, width: 3 }));
+  me.drag([[300, 300], [320, 340], [340, 300]]);
+  me.drag([[400, 300], [420, 340]]);
+  me.click([500, 300]);
+  expect([names(me.document), me.selected]).toEqual([['TextBox', 'Ink 1', 'Ink 2', 'Ink 3'], '']);
+  for (const format of ['pptx', 'odp', 'ppt'] as const) {
+    const { slides: [slide] } = await read(await write(me.document, format)), [, first, , dot] = slide!.shapes as Shape[];
+    expect([slide!.shapes.map(isInk), first!.line?.width, first!.line?.cap, first!.fill?.type ?? 'none', dot!.frame?.width], format).toEqual([[false, true, true, true], expect.closeTo(3, 1), 'round', 'none', expect.closeTo(3, 1)]);
+  }
+  drawings.draw(eraser());
+  me.drag([[420, 350], [420, 320]]);
+  me.click([501, 300]);
+  me.click([110, 110]);
+  expect(names(me.document)).toEqual(['TextBox', 'Ink 1']);
 });
 
 describe('the clipboard', () => {

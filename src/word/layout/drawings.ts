@@ -12,6 +12,7 @@ import type { Context } from './context.ts';
 import type { PageFacts } from './format.ts';
 import { drawingInLine, layRuby } from './objects.ts';
 import { framed, shapeText } from './shapes.ts';
+import { uprightFrame, uprightMatrix, type Turn } from './turn.ts';
 import type { StoryFragment } from './types.ts';
 
 export interface DrawingPainter {
@@ -39,9 +40,11 @@ const REMEMBERED = 4; // of one drawing, which may be on several pages with thei
 
 // A drawing where it belongs. What is drawn is the same items as before if nothing in it has changed, also when it has moved:
 // whoever draws them keeps shadows, charts and the like by these objects.
-export function paintPlaced(painter: DrawingPainter, drawing: Drawing, { x, y, width, height }: Rect): Scene {
+// `turn`: of the text around it, in which it stands upright.
+export function paintPlaced(painter: DrawingPainter, drawing: Drawing, box: Rect, turn?: Turn): Scene {
+  const { width, height } = turn ? uprightFrame(turn, box) : box, at = turn ? uprightMatrix(turn, box) : translation(box.x, box.y);
   const { context, facts, texts: around } = painter, { environment, drawings } = context;
-  if (!drawings) return emptyFrame({ x, y, width, height });
+  if (!drawings) return emptyFrame(box);
   const all = known.get(drawing) ?? [];
   let painted = all.find((one) => one.environment === environment && one.width === width && one.height === height
     && one.texts.every(({ look, saw }) => equal(look(context, facts), saw)));
@@ -53,7 +56,7 @@ export function paintPlaced(painter: DrawingPainter, drawing: Drawing, { x, y, w
     known.set(drawing, [...all.slice(1 - REMEMBERED), painted]);
   }
   around?.push(...painted.texts);
-  return painted.items.length ? [{ type: 'group', items: painted.items, transform: translation(x, y) }] : [];
+  return painted.items.length ? [{ type: 'group', items: painted.items, transform: at }] : [];
 }
 
 function withText(painter: DrawingPainter, { standing }: NonNullable<Painters['drawings']>, texts: TextUse[]): DrawingEnvironment {
@@ -98,10 +101,10 @@ function linesOf({ x, y, blocks }: StoryFragment): Rect {
 }
 
 // `box` is the room it has in the line.
-export function paintObject(painter: DrawingPainter, embed: WordEmbed, style: TextStyle, box: Rect): Scene {
+export function paintObject(painter: DrawingPainter, embed: WordEmbed, style: TextStyle, box: Rect, turn?: Turn): Scene {
   const { context, facts } = painter;
   switch (embed.type) {
-    case 'drawing': return paintPlaced(painter, embed.drawing, drawingInLine(context, embed, box, facts));
+    case 'drawing': return paintPlaced(painter, embed.drawing, drawingInLine(context, embed, box, facts, turn), embed.rule ? undefined : turn);
     case 'ruby': return paintRuby(context, embed, style, box);
     case 'separator': return [{ type: 'path', path: rectPath({ ...box, y: box.y + box.height / 2, height: 0.5 }), fill: style.fill }];
     default: return [];

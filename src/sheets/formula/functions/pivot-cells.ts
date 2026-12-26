@@ -1,5 +1,6 @@
 // GETPIVOTDATA where nobody knows what the lines of a pivot table stand for: only its cells are there. The answer is in the
 // column and the row whose heads name all that was asked for.
+import { minOf } from '../../../core/lists.ts';
 import type { CellRange } from '../../grid.ts';
 import { toText } from '../coerce.ts';
 import type { At } from '../signature.ts';
@@ -43,8 +44,9 @@ interface Labelled {
 }
 
 function labelled(cells: Matrix): Labelled | undefined {
-  const firstRow = firstNumberRow(cells), firstColumn = firstNumberColumn(cells, firstRow);
-  if (firstRow < 0 || firstColumn < 0) return undefined;
+  const starts = Array.from({ length: cells.rows }, (_, row) => firstNumberColumn(cells, row)), firstRow = starts.findIndex((column) => column > 0);
+  if (firstRow < 0) return undefined;
+  const firstColumn = minOf(starts.filter((column) => column > 0)); // the first row may have no number there
   // A label counts for the cells under it, or right of it, until the next one at its level.
   const labels = (lines: number, levels: number, at: (line: number, level: number) => Value): string[][] => {
     const known: string[] = [];
@@ -84,10 +86,6 @@ function find({ cells, firstRow, firstColumn, rows, columns }: Labelled, items: 
   }
   return best;
 }
-const firstNumberRow = (cells: Matrix): number => {
-  for (let row = 0; row < cells.rows; row++) if (firstNumberColumn(cells, row) > 0) return row;
-  return -1;
-};
 const firstNumberColumn = (cells: Matrix, row: number): number => {
   for (let column = 1; column < cells.columns; column++) if (typeof cells.at(row, column) === 'number') return column;
   return -1;

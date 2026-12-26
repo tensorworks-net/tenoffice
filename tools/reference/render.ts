@@ -388,6 +388,30 @@ export async function render(document: CorpusDocument, worker: Worker, version: 
 const readMeta = (output: string, sha256: string): Promise<ReferenceMeta | undefined> =>
   readFile(join(output, sha256, 'meta.json'), 'utf8').then(JSON.parse, () => undefined);
 
+/** Has LibreOffice write documents in another format, each to `<files>/<sha256>.<to>`, and gives the hashes of those that it wrote. */
+export async function convertAll(documents: CorpusDocument[], to: string, files: string, options: RenderOptions): Promise<Set<string>> {
+  const settings: Settings = { ...DEFAULTS, ...options };
+  const written = new Set<string>();
+  const workers = await Promise.all(
+    Array.from({ length: settings.jobs }, async () => new Worker(await mkdtemp(join(settings.temporary, 'render-')), settings)),
+  );
+  try {
+    await pool(documents, settings.jobs, async ({ path, sha256, format }, index) => {
+      const worker = workers[index]!;
+      const input = join(worker.directory, `doc.${EXTENSIONS[format] ?? format}`);
+      const output = join(worker.directory, 'converted');
+      await copyFile(join(settings.corpus, path), input);
+      await worker.convert(input, to, output);
+      const done = await rename(join(output, `doc.${to}`), join(files, `${sha256}.${to}`)).then(() => true, () => false);
+      if (done) written.add(sha256);
+      await rm(input, { force: true });
+    });
+  } finally {
+    for (const worker of workers) await rm(worker.directory, { recursive: true, force: true });
+  }
+  return written;
+}
+
 /** Renders the documents that have no reference yet, or whose reference ended with one of `retry`. */
 export async function renderAll(
   documents: CorpusDocument[],

@@ -17,6 +17,8 @@ import {
   type Place,
 } from '../refs.ts';
 import type { Axis } from './axis.ts';
+import { NOTE, onTheWay, read, type Way } from './carried.ts';
+import { MARK, pack, REFERENCE, unpack, type CanonicalArea, type Coordinate, type Corner } from './marks.ts';
 
 // How a text is to be read.
 export type Kind =
@@ -53,26 +55,10 @@ export interface Axes {
 }
 const UNTOUCHED: Axes = { rows: undefined, columns: undefined };
 
-const MARK = '\uffff', END = '\ufffe';     // not characters, so they are in no text
-const REFERENCE = /\uffff([^\uffff\ufffe]*)\ufffe(#REF!)?/g;
 export const LOST = '#REF!';
 
 // Whether a canonical text may refer to another sheet than the one it is in.
-export const leadsElsewhere = (text: string): boolean => text.startsWith(MARK) || text.includes('!');
-
-// A row or column in a canonical reference: as it was in the beginning, by identity, or ('3', '-1') so far from the anchor.
-type Coordinate = number | Id | string;
-interface Corner {
-  readonly row: Coordinate;
-  readonly column: Coordinate;
-  readonly fixedRow?: boolean;
-  readonly fixedColumn?: boolean;
-}
-interface CanonicalArea {
-  readonly from: Corner;
-  readonly to?: Corner;
-  readonly whole?: 'rows' | 'columns';
-}
+export const leadsElsewhere = (text: string): boolean => text.includes(MARK) || text.includes('!');
 
 // What relative places count from: a cell as it is shown, and as it is in the canonical text if that says it plainly.
 interface Origin {
@@ -95,6 +81,14 @@ function originOf(kind: Kind, { ranges }: Where): Origin | undefined {
 
 export function shown(text: string, kind: Kind, where: Where, structure: Structure): string {
   if (kind === 'title' || kind === 'place') return text;
+  if (text.startsWith(NOTE)) {
+    const { way, text: own } = read(text);
+    return resolved(own, kind, where, structure, way);
+  }
+  return resolved(text, kind, where, structure);
+}
+
+function resolved(text: string, kind: Kind, where: Where, structure: Structure, way?: Way): string {
   const isMarked = text.startsWith(MARK);
   if (isRanges(kind)) return shownRanges(text, kind, where, structure);
   const origin = originOf(kind, where) ?? (kind === 'relative' ? NOWHERE : undefined);
@@ -104,23 +98,24 @@ export function shown(text: string, kind: Kind, where: Where, structure: Structu
       if (!marked) return LOST;
       const { sheet, last, area } = marked;
       const prefix = last !== undefined ? threeDimensional(sheet!, last, structure) : sheet === undefined ? '' : prefixOf(sheet, structure);
-      const place = area ? shownArea(area, sheet ?? where.sheet, structure, origin) : undefined;
+      const own = area && way && sheet === undefined ? onTheWay(area, way) : area;
+      const place = own ? shownArea(own, sheet ?? where.sheet, structure, origin) : undefined;
       const rest = area ? (place ? areaName(place) : LOST) : error;
       return prefix === undefined ? lost(rest) : prefix + rest;
     });
   }
-  if (!origin && where.sheet !== undefined) {
+  if (!origin && !way && where.sheet !== undefined) {
     const { rows, columns } = structure.axes(where.sheet), quick = renumbered(text, rows?.now ?? stays, columns?.now ?? stays);
     if (quick !== undefined) return quick;
   }
-  return withReferences(text, (reference) => shownReference(text, reference, where.sheet, structure, origin));
+  return withReferences(text, (reference) => shownReference(text, reference, where.sheet, structure, origin, way));
 }
 const stays = (index: number): number => index;
 
 // Undefined if it is written as it is shown.
 function shownReference(
   text: string, { end, prefix, behind, area }: Reference, home: ObjectId | undefined, structure: Structure,
-  origin: Origin | undefined,
+  origin: Origin | undefined, way: Way | undefined,
 ): string | undefined {
   if (prefix && (prefix.book !== undefined || prefix.sheet === undefined)) return undefined;
   const rest = (): string => text.slice(behind, end);
@@ -132,7 +127,7 @@ function shownReference(
   }
   const sheet = prefix ? structure.originally(prefix.sheet!) : home;
   if (prefix && sheet === undefined) return undefined;
-  const place = area && shownArea(area, sheet, structure, origin);
+  const place = area && shownArea(way && !prefix ? onTheWay(area, way) : area, sheet, structure, origin);
   const now = place === area ? undefined : place ? areaName(place) : LOST;
   if (!prefix) return now;
   const { index, shown: isThere } = structure.position(sheet!);
@@ -267,7 +262,7 @@ interface Part {
 }
 
 export function canonical(text: string, kind: Kind, where: Where, structure: Structure): string {
-  if (text.includes(MARK)) text = text.replaceAll(MARK, '');
+  for (const mark of [MARK, NOTE]) if (text.includes(mark)) text = text.replaceAll(mark, '');
   if (kind === 'title' || kind === 'place') return text;
   const parts: Part[] = [], origin = originOf(kind, where);
   if (isRanges(kind)) {
@@ -384,50 +379,4 @@ function coordinates(
   }
   const id: Id = axis ? axis.idAt(index) : [BASE, index];
   return [id[0] === BASE && id[1] < limit ? id[1] : undefined, id];
-}
-
-// ---- marked references ----
-
-interface Marked {
-  readonly sheet?: ObjectId;
-  readonly last?: ObjectId;                // of several sheets
-  readonly area?: CanonicalArea;
-}
-
-const pack = ({ sheet, last, area }: Marked): string => {
-  const corner = ({ row, column, fixedRow, fixedColumn }: Corner): unknown[] => [row, column, (fixedRow ? 1 : 0) + (fixedColumn ? 2 : 0)];
-  const place = area ? [area.whole ?? 0, corner(area.from), ...(area.to ? [corner(area.to)] : [])] : [];
-  return MARK + JSON.stringify([sheet ?? 0, last ?? 0, ...place]) + END;
-};
-
-type Packed = readonly [row: Coordinate, column: Coordinate, fixed: number];
-
-const isCount = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
-const isCoordinate = (value: unknown): boolean =>
-  isCount(value) || (typeof value === 'string' && /^-?\d+$/.test(value)) ||
-    (Array.isArray(value) && value.length === 2 && value.every(isCount));
-const isPacked = (value: unknown): value is Packed => Array.isArray(value) && value.slice(0, 2).every(isCoordinate);
-
-// Undefined if it is not what `pack` makes: it comes from someone else.
-function unpack(json: string): Marked | undefined {
-  let packed: unknown;
-  try {
-    packed = JSON.parse(json);
-  } catch {
-    return undefined;
-  }
-  if (!Array.isArray(packed)) return undefined;
-  const [sheet, last, whole, from, to] = packed as unknown[];
-  if (
-    [sheet, last].some((id) => id !== 0 && typeof id !== 'string') || (last && !sheet) ||
-    (packed.length > 2 && !isPacked(from)) || (to !== undefined && !isPacked(to))
-  ) return undefined;
-  const corner = ([row, column, fixed]: Packed): Corner =>
-    ({ row, column, ...(fixed & 1 && { fixedRow: true }), ...(fixed & 2 && { fixedColumn: true }) });
-  return {
-    ...(typeof sheet === 'string' && { sheet }), ...(typeof last === 'string' && { last }),
-    ...(isPacked(from) && {
-      area: { from: corner(from), ...(isPacked(to) && { to: corner(to) }), ...((whole === 'rows' || whole === 'columns') && { whole }) },
-    }),
-  };
 }

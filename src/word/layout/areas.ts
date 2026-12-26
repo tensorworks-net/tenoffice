@@ -11,6 +11,7 @@ import type { Context } from './context.ts';
 import { drawingInLine } from './objects.ts';
 import { framed, shapeText, type Size } from './shapes.ts';
 import { cellMatrix } from './tables.ts';
+import { turnMatrix, uprightFrame, type Turn } from './turn.ts';
 import { START, type FloatFragment, type LaidPage, type ParagraphFragment, type StoryFragment, type TableFragment } from './types.ts';
 import { inBlock } from './within.ts';
 
@@ -128,9 +129,10 @@ function chartArea({ environment, source }: Context, { drawing, frame: { width, 
   };
 }
 
-export const frameArea = ({ x, y, width, height }: FloatFragment, content: StoryFragment, area: TextArea): TextArea => ({
-  kind: 'frame', path: area.path, fragment: content, matrix: multiply(area.matrix, translation(x + content.x, y + content.y)),
-  box: { x: 0, y: 0, width, height }, parent: area,
+export const frameArea = ({ x, y, width, height, turn }: FloatFragment, content: StoryFragment, area: TextArea): TextArea => ({
+  kind: 'frame', path: area.path, fragment: content, parent: area,
+  matrix: multiply(area.matrix, multiply(translation(x, y), multiply(turnMatrix(turn, width, height), translation(content.x, content.y)))),
+  box: { x: 0, y: 0, width: turn ? height : width, height: turn ? width : height },
 });
 
 export function* tablesOf({ fragment, path, matrix }: TextArea): Generator<TableArea> {
@@ -157,23 +159,23 @@ export function* cellsOf({ table, path, matrix }: TableArea, parent: TextArea): 
 // The drawings of a text, those in groups after their group.
 export function* drawingsOf(context: Context, page: LaidPage, area: TextArea): Generator<DrawingArea> {
   const { fragment, path } = area, starts = blockStarts(fragment.text);
-  const all = ({ drawing }: InlineDrawing, offset: number, box: Rect, inline: boolean): Generator<DrawingArea> =>
-    nested({ path: [...path, offset, 'drawing'], drawing, frame: framed(drawing, box), area, offset, inline });
+  const all = ({ drawing }: InlineDrawing, offset: number, box: Rect, inline: boolean, turn: Turn | undefined): Generator<DrawingArea> =>
+    nested({ path: [...path, offset, 'drawing'], drawing, frame: turn ? uprightFrame(turn, framed(drawing, box)) : framed(drawing, box), area, offset, inline });
   const floating = function* (behind: boolean): Generator<DrawingArea> {
     const wanted = (float: FloatFragment): boolean => float.drawing !== undefined && (float.behind === true) === behind;
     for (const float of fragment.floats.filter(wanted).toSorted((a, b) => a.z - b.z)) {
-      yield* all(float.drawing!, starts[fragment.from.block + float.block]! + float.offset, float, false);
+      yield* all(float.drawing!, starts[fragment.from.block + float.block]! + float.offset, float, false, float.turn);
     }
   };
   yield* floating(true);
   for (const [i, block] of fragment.blocks.entries()) {
     if (block.type !== 'paragraph') continue;
-    const { lines } = block.layout, top = block.y + block.textTop - lines[block.first]!.top;
+    const { layout: { lines }, format: { turn } } = block, top = block.y + block.textTop - lines[block.first]!.top;
     for (const line of lines.slice(block.first, block.last)) {
       for (const { kind, embed, start, x, y, width, height } of line.fragments) {
         if (kind !== 'object' || embed?.type !== 'drawing') continue;
-        const box = drawingInLine(context, embed as InlineDrawing, { x: block.x + x, y: top + line.top + y, width, height }, page.facts);
-        yield* all(embed as InlineDrawing, starts[fragment.from.block + i]! + start, box, true);
+        const box = drawingInLine(context, embed as InlineDrawing, { x: block.x + x, y: top + line.top + y, width, height }, page.facts, turn);
+        yield* all(embed as InlineDrawing, starts[fragment.from.block + i]! + start, box, true, (embed as InlineDrawing).rule ? undefined : turn);
       }
     }
   }

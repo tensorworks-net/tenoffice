@@ -15,6 +15,7 @@ import { livingTiming } from '../timing.ts';
 import { withBoxIds } from '../pptx/diagrams.ts';
 import { backgroundOf, sheetOf, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
 import { lossesOf } from './losses.ts';
+import { withOfficeLines } from './office-lines.ts';
 import { isPlayed, type OldRecord } from './animation-hash.ts';
 import { isBeyondTree, writeAnimations } from './write-animation.ts';
 import { writeFile, Parts } from './write-file.ts';
@@ -72,7 +73,7 @@ class Bullets {
 }
 
 export async function write(given: Presentation, options: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
-  const { password, onWarning: warn = () => {} } = options, settled = await settleDiagrams(given, options), presentation = { ...settled, media: await drawnMedia(settled.media, writtenFonts) };
+  const { password, onWarning: warn = () => {} } = options, settled = withOfficeLines(await settleDiagrams(given, options), writtenFonts), presentation = { ...settled, media: await drawnMedia(settled.media, writtenFonts) };
   for (const message of lossesOf(presentation)) warn({ message });
   const { media, slides, customShows = [], guides = [], notesGuides = [] } = presentation, parts = new Parts(), numbers = numberSlides(slides), positions = new Map(slides.map(({ id }, i) => [id, i + 1]));
   const missed = new Set<string>(), lost = (type: string): void => {

@@ -52,7 +52,7 @@ export function arrange(plots: readonly PlotView[], kit: Kit): Arrangement {
     if (!legend.overlay) {
       if (position === 'left') left = at.x + at.width;
       else if (beside) right = at.x;
-      if (position === 'topRight') top = at.y + at.height - slack;
+      if (position === 'topRight') [top, bottom] = [at.y + at.height - slack, bottom - slack]; // the whole plot is that much higher
       if (position === 'top') top = at.y + at.height;
       if (position === 'bottom') bottom = at.y;
     }

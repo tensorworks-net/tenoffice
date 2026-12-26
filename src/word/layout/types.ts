@@ -12,6 +12,7 @@ import type { Above } from './flow.ts';
 import type { PageFacts, PageNumber, ParagraphFormat, TableFormat } from './format.ts';
 import type { TableGrid } from './grid.ts';
 import type { Section } from './sections.ts';
+import type { Turn } from './turn.ts';
 
 // Where a story is broken: the next block to place, and how much of it has been placed already.
 export interface Cursor {
@@ -97,6 +98,7 @@ export interface FloatFragment extends Rect {
   readonly z: number;
   readonly drawing?: InlineDrawing;        // either this,
   readonly content?: StoryFragment;        // or paragraphs in a frame, or a table, from the same story
+  readonly turn?: Turn;                    // of the text around a drawing, which stands upright in it, or of the content
 }
 
 // ---- pages ----

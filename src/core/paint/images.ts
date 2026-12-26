@@ -4,9 +4,9 @@ import type { Media } from '../document/document.ts';
 import { entryOf } from '../entries.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import { memory, numberOf } from './memory.ts';
-import type { Scene } from './scene.ts';
+import { imagesIn, type Scene } from './scene.ts';
 
-export { imagesIn } from './scene.ts';
+export { imagesIn };
 
 export type Images = ReadonlyMap<string, LoadedImage>;
 
@@ -41,6 +41,16 @@ export async function loadImages(media: Readonly<Record<string, Media>>, ids: It
     for (const [id, image] of loaded.inside ?? []) images.set(id, image);
   }));
   return images;
+}
+
+// The pictures whose pixels it takes to write a scene as SVG or PDF: those that these cannot show as they are, and so are drawn. Others may
+// be loaded for `later`, for hundreds of photos take gigabytes when all are decoded.
+export function drawnIn(scene: Scene, found = new Set<string>()): Set<string> {
+  for (const item of scene) {
+    if (item.type === 'group') { if (item.effects?.length) imagesIn(item.items, found); else drawnIn(item.items, found); }
+    else if (item.type !== 'image' || item.filters?.length) imagesIn([item], found);
+  }
+  return found;
 }
 
 // The pixels of a picture that was loaded without.

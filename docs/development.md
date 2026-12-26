@@ -23,6 +23,8 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   All 47,579 are on server1, server2 has those up to 500 KB, which are 94 % of them. For a sample take
   `./dev small node test/<name>.corpus.ts --every 20`, which goes where fewer are waiting; for the largest files, or for
   all of them, `./dev long`, which is always server1.
+- **What is lost** (`test/losses.corpus.ts`): `docx,xlsx,pptx,odt` for what files no longer hold after opening and saving, parts and
+  XML; `docx --as odt` for what a document no longer says in another format, and whether `onWarning` said so.
 - **Reference renderings**: LibreOffice's rendering of the corpus is in `~/tenoffice/reference`, see
   `tools/reference/README.md`. `tools/compare` renders with tenoffice and measures the difference:
   `./dev node tools/compare/run.ts word` takes the same varied 100 documents each time (`--sample 300`, `--format docx`,
@@ -35,6 +37,8 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   Excel. Since December 26, 2026 (UTC) dates of today (`TODAY()`, date fields) are those of the day the reference was made, and
   documents whose pages change with the time of day or with random numbers are left out; the summary says how many. Scores
   from before that are not comparable.
+- **PDFs in other readers** (`test/pdf.corpus.ts`): what qpdf, Poppler and pdf.js find in them, and with `--verapdf` whether they are PDF/A and
+  PDF/UA; `node tools/pdf.ts <document> <out.pdf> '{ "forms": true }'` for one, with any options. `test/print.browser.ts` prints documents in browsers.
 - **At random** (`*.fuzz.test.ts`): `FUZZ=2000 SEED=1` for more sessions, or for one again, on the server (`./dev bash -c "FUZZ=2000 npx
   vitest run src/core/edit/network.fuzz.test.ts"`, or with `./dev long`).
 - **In browsers** (`test/*.browser.ts`, `./dev node test/equations.browser.ts`): clicking, typing and dragging in Chromium;

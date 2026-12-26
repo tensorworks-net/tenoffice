@@ -16,7 +16,7 @@ import { rectPath, solid, translation, type Scene } from '../../core/paint/scene
 import type { TextSelection } from '../../core/text/edit/index.ts';
 import { isMac, selectTo, type Pointer, type Press } from '../../core/text/edit/input/index.ts';
 import { onSlides } from '../edit/context.ts';
-import { duplicateDrawings, insertDrawing } from '../edit/drawings.ts';
+import { duplicateDrawings, insertDrawing, removeDrawings } from '../edit/drawings.ts';
 import { dropText } from '../edit/paste-in.ts';
 import { settled } from '../edit/settle.ts';
 import { openText } from '../edit/text.ts';
@@ -93,6 +93,7 @@ export class SlidePointer {
       },
       tolerance: () => this.#reach,
       duplicate: duplicateDrawings,
+      remove: removeDrawings,
       insert: (document, drawing) => insertDrawing(document, listOf(document), drawing),
     });
     this.charts = new SelectedChart<Presentation>({

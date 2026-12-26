@@ -2,7 +2,7 @@
 // anew for each version of a document, from formats that are remembered by the block they are of (`formatter.ts`). A block
 // may look different without having been edited, for the numbers in it are counted from the start of the document; its
 // `stamp` is what they come to, and tells whether what is remembered is still good.
-import type { Drawing, Shape } from '../../core/drawing/model.ts';
+import type { Drawing, Shape, TextBody } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
 import { isParagraph, type Block, type RichText } from '../../core/text/text.ts';
@@ -18,7 +18,7 @@ import { NoteNumbers, notesIn } from './note-numbers.ts';
 import type { NoteReference } from './notes.ts';
 import { continues, sectionsOf, type Sections } from './sections.ts';
 import { onlySection } from './stretch.ts';
-import { verticalOf } from './turn.ts';
+import { turnOf, verticalOf, type Turn } from './turn.ts';
 
 export class Source {
   readonly document: WordDocument;
@@ -57,7 +57,7 @@ export class Source {
   // What each section gives its text.
   #givens(): readonly Given[] {
     const usual = resolveParagraph(this.document, NONE).text.props.size ?? 10;
-    return this.sections.list.map(({ props }) => givenOf(gridOf(props, usual), verticalOf(props.direction) !== undefined));
+    return this.sections.list.map(({ props }) => givenOf(gridOf(props, usual), verticalOf(props.direction) !== undefined, turnOf(props.direction)));
   }
   #givenAt(): (index: number) => Given {
     const { list, starts } = this.sections, all = this.#given;
@@ -77,8 +77,8 @@ export class Source {
   }
   // What a shape holds.
   textOf(shape: Drawing, text: RichText): Story {
-    const color = shape.type === 'shape' ? shape.style?.font?.color : undefined;
-    return this.story(text, undefined, color && placeWith(color));
+    const { style, body } = shape.type === 'shape' ? shape : NO_SHAPE, color = style?.font?.color, given = IN_SHAPES[body?.direction ?? 'horizontal'];
+    return this.story(text, undefined, color && placeWith(color), () => given);
   }
   // Notes stand in the grid of their section, as headers and shapes do not.
   note(note: Note, number = this.numberOf(note)): Story {
@@ -150,6 +150,9 @@ export class Source {
 }
 
 const NONE = Object.freeze({});
+const NO_SHAPE: Pick<Shape, 'style' | 'body'> = {};
+const givenIn = (turn: Turn | undefined): Given => givenOf(undefined, false, turn), ACROSS = givenIn(undefined), DOWN = givenIn(90), UP = givenIn(270);
+const IN_SHAPES: Readonly<Record<NonNullable<TextBody['direction']>, Given>> = { horizontal: ACROSS, rotated90: DOWN, rotated270: UP, eastAsian: DOWN, mongolian: DOWN, stacked: DOWN, stackedRtl: DOWN };
 const CHAPTER_SEPARATORS: Readonly<Record<string, string>> = { hyphen: '-', period: '.', colon: ':', emDash: '\u2014', enDash: '\u2013' };
 
 // Whether two versions of a text differ in nothing that the numbers of notes go by.

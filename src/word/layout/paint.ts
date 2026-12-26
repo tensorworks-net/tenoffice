@@ -16,7 +16,7 @@ import { paintBorders, paintShading } from './paint-table.ts';
 import { shadowOf } from './paragraph.ts';
 import { drawnStyle, isVisible, roomOfBorder, strokeBeside, strokeSide, thicknessOf } from '../../core/text/strokes.ts';
 import { cellMatrix } from './tables.ts';
-import { turnedRect } from './turn.ts';
+import { turnedRect, turnMatrix } from './turn.ts';
 import { isBegun, isRowBegun, isTableBegun, type CellFragment, type FloatFragment, type LaidPage, type ParagraphFragment, type StoryFragment, type TableFragment } from './types.ts';
 
 const painted = new WeakMap<LaidPage, Page>();
@@ -79,10 +79,11 @@ class Painter implements DrawingPainter {
       this.#float(float, story));
   }
 
-  #float({ drawing, content, x, y, width, height }: FloatFragment, story: StoryFragment): Scene {
-    if (drawing) return paintPlaced(this, drawing.drawing, { x: story.x + x, y: story.y + y, width, height });
+  #float({ drawing, content, x, y, width, height, turn }: FloatFragment, story: StoryFragment): Scene {
+    if (drawing) return paintPlaced(this, drawing.drawing, { x: story.x + x, y: story.y + y, width, height }, turn);
     const items = this.story(content!);
-    return items.length ? [{ type: 'group', items, transform: translation(story.x + x, story.y + y) }] : [];
+    const at = translation(story.x + x, story.y + y);
+    return items.length ? [{ type: 'group', items, transform: turn ? multiply(at, turnMatrix(turn, width, height)) : at }] : [];
   }
 
   #text({ blocks, x, y }: StoryFragment, body = false): Scene {
@@ -104,7 +105,7 @@ class Painter implements DrawingPainter {
     for (const line of lines) {
       for (const { embed, kind, scene, style, x: left, y: down, width, height } of line.fragments) {
         if (kind === 'object' && embed && !scene) items.push(...paintObject(this, embed as WordEmbed, style,
-          { x: x + left, y: top + line.top + down, width, height }));
+          { x: x + left, y: top + line.top + down, width, height }, paragraph.format.turn));
         else if (body && embed?.type === 'bookmarkStart') setEntry(this.#anchors, (embed as { readonly name?: string }).name
           ?? '', entryOf(this.#anchors, (embed as { readonly name?: string }).name
           ?? '') ?? transformPoint(this.#page.turn ?? IDENTITY, x + left, top + line.top));

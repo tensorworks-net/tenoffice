@@ -26,6 +26,12 @@ test('notes beside the slide, on a page that lies', () => {
   expect([slide![0], left > 360, JSON.stringify(silent!.scene).includes('Click')]).toEqual([36, true, false]);
 });
 
+test('without colors, as the print settings say', () => {
+  const all = deck(2), inBlue = { ...all, slides: all.slides.map((slide) => ({ ...slide, background: { fill: { type: 'solid', color: { rgb: '0000FF' } } } as const })) };
+  const hasBackground = (options: Parameters<typeof pages>[2]) => JSON.stringify([...pages(inBlue, environment, options)][0]!.scene).includes('"source":"background"');
+  expect([hasBackground({}), hasBackground({ colors: 'gray' }), hasBackground({ colors: 'blackWhite', what: 'handouts' })]).toEqual([true, false, false]);
+});
+
 test('handouts in rows or in columns', () => {
   const at = (perPage: 1 | 2 | 3 | 4 | 6 | 9, down = false) => slidesOn([...pages(deck(9), environment, { what: 'handouts', perPage, down })][0]!.scene);
   const rowsAndColumns = (places: number[][]) => [new Set(places.map(([x]) => x)).size, new Set(places.map(([, y]) => y)).size];

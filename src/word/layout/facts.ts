@@ -48,7 +48,7 @@ export class Facts implements PageFacts {
     if (!this.#here.includes(note)) this.#here.push(note);
     return formatNumber(this.#here.indexOf(note) + (this.#rules.start ?? 1), this.#rules.format ?? 'decimal');
   }
-  sizeOf(...object: Parameters<PageFacts['sizeOf']>): ReturnType<PageFacts['sizeOf']> { return this.#context.sizeOf(...object, this); }
+  sizeOf(...[embed, style, width, turn]: Parameters<PageFacts['sizeOf']>): ReturnType<PageFacts['sizeOf']> { return this.#context.sizeOf(embed, style, width, this, turn); }
 }
 
 // What a page's headers repeat of its text.

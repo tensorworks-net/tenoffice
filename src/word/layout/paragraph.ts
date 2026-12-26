@@ -73,8 +73,8 @@ function pick<T extends object, K extends keyof T>(object: T, keys: readonly K[]
 }
 
 // Of LibreOffice's files, which say nothing where the usual holds.
-const hyphensOf = ({ consecutive, before, after, word }: NonNullable<Settings['hyphenation']>, zone: number, inWriter: boolean): NonNullable<LayoutParagraph['hyphenation']> => ({
-  zone, ...(consecutive && { consecutive }), ...(before && { before }), ...(after && { after }), ...((word ?? inWriter) && { word: word ?? LEAST_WORD }),
+const hyphensOf = ({ consecutive, before, after, word, lastWord }: NonNullable<Settings['hyphenation']>, zone: number, inWriter: boolean): NonNullable<LayoutParagraph['hyphenation']> => ({
+  zone, ...(consecutive && { consecutive }), ...(before && { before }), ...(after && { after }), ...((word ?? inWriter) && { word: word ?? LEAST_WORD }), ...(lastWord === false && { lastWord }),
 });
 const butCapitals = (hyphenate: NonNullable<LayoutParagraph['hyphenate']>): typeof hyphenate => (word, language) =>
   (word === word.toUpperCase() ? [] : hyphenate(word, language));

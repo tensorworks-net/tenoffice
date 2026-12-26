@@ -48,7 +48,7 @@ export const paragraphsOf = (frame: Shape, section: Shape): Shape<ParagraphProps
     lineSpacing: oneOf<LineSpacing>({ multiple: NUMBER, atLeast: NUMBER, exactly: NUMBER }, {}), lineHeight: WORD, tabs: listOf(objectOf<TabStop>({ at: NUMBER }, { align: WORD, leader: WORD })),
     borderTop: BORDER, borderBottom: BORDER, borderStart: BORDER, borderEnd: BORDER, borderBetween: BORDER, borderBar: BORDER, boxShadow: either(objectOf<BoxShadow>({ color: COLOR, x: NUMBER, y: NUMBER }, {}), only('none')), shading: SHADING,
     list: either(objectOf<{ id: string; level: number }>({ id: TEXT, level: LEVEL }, {}), only(null)), bullet: BULLET, level: LEVEL, outlineLevel: LEVEL, verticalAlign: WORD, defaultTabSize: NUMBER,
-    frame, section, conditional: TEXT, formatChange: changeOf(() => paragraphs), extra: XML,
+    frame, frameDirection: WORD, section, conditional: TEXT, formatChange: changeOf(() => paragraphs), extra: XML,
   });
   return paragraphs;
 };

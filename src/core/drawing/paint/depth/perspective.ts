@@ -7,10 +7,10 @@ import type { Fonts } from '../../../fonts/fonts.ts';
 import { contentBounds, isNowhere, itemBounds } from '../../../paint/bounds.ts';
 import { IDENTITY, invertMatrix, multiply, rectPath, transformPoint, type GroupItem, type ImageItem, type Item, type Matrix, type PathData, type PathItem, type Rect, type Scene, type TextItem } from '../../../paint/scene.ts';
 import { distance, pathOf, splitSegment, subpaths, type Point, type Segment } from '../../geometry/path.ts';
-import { textOutline } from '../glyphs.ts';
+import { lettersOf, textOutline } from '../glyphs.ts';
 import type { View } from './camera.ts';
 
-type Move = (x: number, y: number) => Point;
+export type Move = (x: number, y: number) => Point;
 
 // What is painted on the page, moved back by `depth` and seen from there.
 export function seenBy(view: View, scene: Scene, fonts: Fonts, depth = 0): Scene {
@@ -26,7 +26,7 @@ function moved(item: Item, move: Move, fonts: Fonts): Item[] {
     case 'group': return [movedGroup(item, move, fonts)];
     case 'path': return [movedPath(item, move)];
     case 'text': return movedText(item, move, fonts);
-    case 'image': return pieces(item, move);
+    case 'image': return inPieces(item, item.bounds, move);
   }
 }
 
@@ -45,18 +45,23 @@ function movedPath(item: PathItem, move: Move): Item {
 // The letters as they are seen, and the text itself to be found and selected.
 function movedText(item: TextItem, move: Move, fonts: Fonts): Item[] {
   const bounds = itemBounds(item), transform = closest(move, bounds), { fill, stroke, ...unseen } = item;
-  const path = (fill ?? stroke) && !isClose(move, transform, bounds) ? textOutline(item, fonts) : undefined;
-  if (!path) return [{ type: 'group', transform, items: [item] }];
-  return [movedPath({ type: 'path', path, ...(fill && { fill }), ...(stroke && { stroke }) }, move), { type: 'group', transform, items: [unseen] }];
+  if (!(fill ?? stroke) || isClose(move, transform, bounds)) return [{ type: 'group', transform, items: [item] }];
+  const path = textOutline(item, fonts);
+  const seen = path ? [movedPath({ type: 'path', path, ...(fill && { fill }), ...(stroke && { stroke }) }, move)] : lettersOf(item, fonts).flatMap((letter) => movedLetter(letter, move));
+  return [...seen, { type: 'group', transform, items: [unseen] }];
 }
 
-const FINEST = 16;                         // pieces, across and down
+// A letter whose outline nobody knows: as it is, where it comes closest to what it should be. Its line gets no wider.
+export function movedLetter(letter: TextItem, move: Move): Item[] {
+  const bounds = itemBounds(letter), [a, b, c, d] = closest(move, bounds), { stroke } = letter, larger = Math.sqrt(Math.abs(a * d - b * c)) || 1;
+  return inPieces({ ...letter, ...(stroke && { stroke: { ...stroke, width: stroke.width / larger } }) }, bounds, move, 4);
+}
 
-function pieces(item: ImageItem, move: Move): Item[] {
-  const { bounds: { x, y, width, height } } = item;
+// Something that cannot be bent, in so many pieces that each has its place to less than half a pixel, if need be.
+function inPieces(item: ImageItem | TextItem, { x, y, width, height }: Rect, move: Move, finest = 16): Item[] {
   const piece = (count: number, i: number, k: number): Rect => ({ x: x + (width * i) / count, y: y + (height * k) / count, width: width / count, height: height / count });
   let count = 1;
-  while (count < FINEST && [0, count - 1].some((i) => [0, count - 1].some((k) => !isClose(move, closest(move, piece(count, i, k)), piece(count, i, k))))) count *= 2;
+  while (count < finest && [0, count - 1].some((i) => [0, count - 1].some((k) => !isClose(move, closest(move, piece(count, i, k)), piece(count, i, k))))) count *= 2;
   return Array.from({ length: count * count }, (_, at): Item => {
     const place = piece(count, at % count, Math.floor(at / count)), transform = closest(move, place), hair = count > 1 ? 0.2 : 0;
     const wider = { x: place.x - hair, y: place.y - hair, width: place.width + 2 * hair, height: place.height + 2 * hair };

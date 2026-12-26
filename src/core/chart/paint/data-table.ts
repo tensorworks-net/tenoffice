@@ -21,7 +21,7 @@ export function layoutTable(table: DataTable, plots: readonly PlotView[], width:
   const [first] = plots, count = first?.categories.count ?? 0;
   if (!first || !count || width / count < NARROWEST) return undefined;
   const font = fontOf(kit.font, table.font), line = lineHeight(font, kit.environment), size = font.size ?? 10;
-  const keys = table.keys ? legendEntries(plots, kit) : [], keyWidth = table.keys ? size * (keys.some(({ keyShape }) => keyShape === 'line') ? 2.2 : KEY) + PADDING : 0;
+  const keys = table.keys ? legendEntries(plots, kit) : [], keyWidth = table.keys ? size * (keys.some(({ lineWidth }) => lineWidth !== undefined) ? 2.2 : KEY) + PADDING : 0;
   const series = plots.flatMap((plot) => plot.series);
   const names = series.map((view) => layoutLabel(nameOf(view.series), font, kit.environment, { width: kit.width * 0.3, align: 'left' }));
   const room = Math.max(width / count - 2, 4), most = (room * kit.height) / line; // of letters, if the table were all of the chart

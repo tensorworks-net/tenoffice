@@ -33,8 +33,11 @@ export type ChangeOp =
 
 // What is in some cells of a grid is to be in others, as after sorting: rows and columns where the contents were at first, and where
 // they go. A content is known by where it was at first, in `cells` as well, whatever has been carried where since.
+// `goes`: they are in rows that are deleted next. That is what somebody deletes, wherever others have carried it meanwhile: this
+// comes after all that anybody carries.
 export interface CarryOp {
   readonly object: ObjectId;
+  readonly goes?: true;
   readonly carry: readonly (readonly [rows: IdRange, columns: IdRange, toRows: IdRange, toColumns: IdRange])[];
 }
 

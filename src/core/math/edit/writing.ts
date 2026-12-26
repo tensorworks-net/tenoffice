@@ -190,5 +190,5 @@ export function copy(document: unknown, selection: TextSelection): Clipboard | u
 
 export function paste(document: unknown, selection: TextSelection, text: string, recorded?: Recording): TextEdit | undefined {
   const own = within(document, selection);
-  return own && change(document, own, [insertRow(fromLinear(text.trim().replace(/\s*\r?\n\s*/g, ' ')))], recorded);
+  return own && change(document, own, [insertRow(fromLinear(text.split('\n').map((line) => line.trim()).filter(Boolean).join(' ')))], recorded);
 }

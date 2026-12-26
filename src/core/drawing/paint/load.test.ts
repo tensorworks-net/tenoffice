@@ -69,7 +69,7 @@ test('an embedded chart is a picture until it is edited, and has to be painted t
 });
 
 test('equations are found in the text of shapes', async () => {
-  expect(await loaded([{ type: 'shape', text: { blocks: [{ content: [{ embed: { type: 'math', omml: '<m:oMath/>' }, props: {} }] }] } }])).toEqual(['equations']);
+  expect(await loaded([{ type: 'shape', text: { blocks: [{ content: [{ embed: { type: 'math', omml: '<m:oMath/>' }, props: {} }] }] } }])).toEqual(['equations', 'inEquations']);
 });
 
 test('what is kept of a file as it was is not shown, and not looked at', async () => {

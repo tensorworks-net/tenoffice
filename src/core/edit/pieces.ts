@@ -22,7 +22,9 @@ const weightOfValue = (value: unknown): number => 1 + thingsIn(value) / THINGS;
 const weightOfItem = ({ insert }: Insertion): number => (typeof insert === 'string' ? 1 + insert.length / LETTERS : weightOfValue(insert));
 const weightOfRange = ([, , length]: IdRange): number => 1 + length / LETTERS;
 type Carried = CarryOp['carry'][number];
-const weightOfCarried = ([[, , rows]]: Carried): number => rows * CARRIED;
+// What is to be where it was at first is mostly there already.
+const weightOfCarried = ([rows, columns, toRows, toColumns]: Carried): number =>
+  (rows[0] === toRows[0] && rows[1] === toRows[1] && columns[0] === toColumns[0] && columns[1] === toColumns[1] ? 1 : rows[2] * CARRIED);
 const sum = <T>(items: readonly T[], weigh: (item: T) => number): number => items.reduce((sum, item) => sum + weigh(item), 0);
 
 // What it is to undo something is found by looking at what is undone: `undoingsOf`.
@@ -80,6 +82,7 @@ function* parts<T>(items: readonly T[], most: number, weigh: (item: T) => number
 // Cells of many rows that are carried elsewhere.
 function fewerRows(some: Carried, weight: number): Carried[] {
   const [rows, columns, toRows, toColumns] = some, most = Math.max(Math.floor(weight / CARRIED), 1);
+  if (weightOfCarried(some) <= weight) return [some];
   const part = ([client, first, length]: IdRange, from: number): IdRange => [client, first + from, Math.min(most, length - from)];
   return Array.from({ length: Math.ceil(rows[2] / most) }, (_, i) => [part(rows, i * most), columns, part(toRows, i * most), toColumns]);
 }

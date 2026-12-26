@@ -6,6 +6,8 @@ import { createChart } from '../../core/chart/create.ts';
 import { paintChart } from '../../core/chart/paint/paint.ts';
 import { chartText } from '../../core/chart/paint/texts.ts';
 import type { Shape } from '../../core/drawing/model.ts';
+import { EQUATIONS } from '../../core/math/edit/testing.ts';
+import * as inEquations from '../../core/math/in-text.ts';
 import { settle } from '../../core/text/edit/selection.ts';
 import type { Clipboard, Input, Pointer } from '../../core/text/edit/input/index.ts';
 import { paragraph, richText, type RichText } from '../../core/text/text.ts';
@@ -72,7 +74,7 @@ const others = (dice: Dice) => (document: Workbook): SheetCommand => {
 };
 
 async function act(desk: Desk, dice: Dice, kept: { clipboard?: Clipboard }): Promise<string> {
-  switch (dice(17)) {
+  switch (dice(18)) {
     case 0: case 1: { const at = place(desk, dice), clicks = 1 + dice(2); desk.drag([at], { clicks }); return `click ${at} ${clicks}`; }
     case 2: case 3: case 4: {
       const places = Array.from({ length: 2 + dice(3) }, () => place(desk, dice)), keys = pick(dice, [{}, {}, { shiftKey: true }, { ctrlKey: true }]);
@@ -116,6 +118,14 @@ async function act(desk: Desk, dice: Dice, kept: { clipboard?: Clipboard }): Pro
       desk.does(input);
       return JSON.stringify(input);
     }
+    case 17: {
+      const [what, change] = pick(dice, EQUATIONS), { input } = desk;
+      if (dice(3)) input.run(input.newEquation);
+      desk.type(pick(dice, ['x', '1/2 ', 'a^2 ']));
+      input.run(input.onEquation(change));
+      desk.type('y');
+      return `equation ${what}`;
+    }
     case 13: { const isCut = !dice(3), clipboard = isCut ? desk.cut() : desk.copy(); if (clipboard) kept.clipboard = clipboard; return isCut ? 'cut' : 'copy'; }
     default: if (kept.clipboard) await desk.paste(kept.clipboard); return 'paste';
   }
@@ -132,9 +142,9 @@ function* nowhere({ sheets }: Workbook, document: Workbook, selection: WorkbookS
 const plain = (book: Workbook): unknown => JSON.parse(JSON.stringify(book));
 
 async function begin(): Promise<Desk> {
-  const desk = sit(START, 'A2', { painters: { charts: paintChart, chartText } });
+  const desk = sit(START, 'A2', { painters: { charts: paintChart, chartText, equations: inEquations.setEquations, inEquations } });
   await desk.input.drawings();
-  await desk.writing.drawings!.charts.load();
+  await Promise.all([desk.writing.drawings!.charts.load(), desk.writing.drawings!.text.equations.load()]);
   desk.focus();
   return desk;
 }

@@ -27,7 +27,7 @@ export interface Given extends Pictured {
 const isSeen = ({ fill, stroke, text }: TextItem): boolean => (fill ?? stroke) !== undefined && text.trim() !== '';
 const runsOf = (fonts: Fonts, text: string, { font, rtl, language, features }: TextItem): readonly GlyphRun[] => fonts.shape?.(text, font, { rtl, language, features }) ?? [];
 // Glyphs that are nothing but a picture in color, as those of emoji. A page being loaded has none of its glyphs yet.
-const isPictured = ({ face, glyphs }: GlyphRun): boolean => glyphs.some(({ glyph, code }) => code > 32 && glyph > 0 && !face.outline(glyph).length && /\p{Extended_Pictographic}/u.test(String.fromCodePoint(code)));
+const isPictured = ({ face, glyphs }: GlyphRun): boolean => glyphs.some(({ glyph, code }) => code > 0xa8 && glyph > 0 && /\p{Extended_Pictographic}/u.test(String.fromCodePoint(code)) && !face.outline(glyph).length); // the last takes longest
 
 // ---- letters as shapes ----
 

@@ -130,6 +130,31 @@ test('drawings are printed wherever they are, also where there are no cells', ()
   expect(print({ ...at(20, 20), view: { rtl: true } })[0]!.scene).not.toEqual([]);
 });
 
+test('a drawing that is not printed asks for no page, nor makes the sheet smaller', () => {
+  const drawing = { id: '1', type: 'shape', geometry: { preset: 'rect' } } as const, far = (printed: boolean): SheetInput =>
+    ({ cells: { A1: 1 }, drawings: [{ anchor: { x: 500, y: 300, width: 50, height: 50 }, drawing, printed }], page: { fitWidth: 1, fitHeight: 0 } });
+  const [scaled, whole] = [true, false].map((printed) => print(far(printed)));
+  expect([scaled!.length, whole!.length]).toEqual([2, 1]);
+  expect(scaled![0]!.scene).not.toEqual(whole![0]!.scene);
+});
+
+test('dialog sheets are printed like others', () => {
+  expect(print({ type: 'dialog', cells: { A1: 'first' } }).map(({ scene }) => wordsIn(scene))).toEqual([['first']]);
+});
+
+test('a sheet from right to left begins at the right margin', () => {
+  const [page] = print({ cells: { A1: 'a', B1: 'b' }, view: { rtl: true } });
+  const columnFromRight = Object.fromEntries(textsIn(page!.scene).map(({ text, x }) => [text, Math.floor((210 - x) / COLUMN)]));
+  expect(columnFromRight).toEqual({ a: 0, b: 1 });
+});
+
+test('lines that a column has by its format make no pages where it has cells without them', () => {
+  const format = internFormat({ borders: { left: { style: 'thin' } } }), columns = { B: { format } }, cells = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`B${i + 1}`, { value: i < 5 ? i : '', format: internFormat({}) }]));
+  const count = (left: SheetInput['cells']) => print({ columns, cells: { ...left, A20: { formula: '""', value: '' } } }, { dialect: 'opendocument' }).length;
+  expect(count(cells)).toBe(1);
+  expect(count(Object.fromEntries(Object.entries(cells).filter(([name]) => name !== 'B12')))).toBe(2);
+});
+
 test('empty pages are printed before others with something on them, unless there are thousands, and not in an OpenDocument', () => {
   const cells = { A1: 'first', D10: 'last' }, wordsOf = (...given: Parameters<typeof print>) => print(...given).map(({ scene }) => wordsIn(scene).join());
   expect(wordsOf({ cells })).toEqual(['first', '', '', 'last']);

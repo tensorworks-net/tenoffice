@@ -7,10 +7,12 @@ import { paintChart } from '../../core/chart/paint/paint.ts';
 import { chartText } from '../../core/chart/paint/texts.ts';
 import { applyAll, get, type Path } from '../../core/document/op.ts';
 import { shape, textBox } from '../../core/drawing/edit/insert.ts';
-import { cropping, PointEditing, pointByPoint, scribble } from '../../core/drawing/edit/pointer/modes/index.ts';
+import { cropping, eraser, highlighter, pen, PointEditing, pointByPoint, scribble } from '../../core/drawing/edit/pointer/modes/index.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { OFFICE_THEME_2023 } from '../../core/drawing/office-theme.ts';
 import { equal } from '../../core/equal.ts';
+import { EQUATIONS } from '../../core/math/edit/testing.ts';
+import * as inEquations from '../../core/math/in-text.ts';
 import { select } from '../../core/text/edit/index.ts';
 import type { Input, Press } from '../../core/text/edit/input/index.ts';
 import { isRichText, paragraph, richText, run, textLength } from '../../core/text/text.ts';
@@ -31,7 +33,7 @@ const INPUTS: readonly Input[] = [
 ];
 const HELD = [{}, {}, {}, { shiftKey: true }, { ctrlKey: true }, { altKey: true }];
 type Frame = Parameters<typeof textBox>[0];
-const TOOLS = [{ make: (frame: Frame) => textBox(frame) }, { make: (frame: Frame) => shape('ellipse', frame) }, { line: {} }, scribble(), pointByPoint()] as const;
+const TOOLS = [{ make: (frame: Frame) => textBox(frame) }, { make: (frame: Frame) => shape('ellipse', frame) }, { line: {} }, scribble(), pointByPoint(), pen(), highlighter(), eraser()] as const;
 
 function random(roll: Dice): WordDocument {
   const at = (width: number, height: number) => ({ geometry: { preset: 'rect' }, frame: { x: 0, y: 0, width, height } });
@@ -54,7 +56,7 @@ const near = ({ pointer, editor }: Desk, roll: Dice): At => {
 
 function act(me: Desk, roll: Dice): string {
   const keys = pick(roll, HELD), step = roll(4) ? undefined : (): void => { me.change((document) => typeText(document, select(['body'], 0, 0), 'x')); };
-  switch (roll(12)) {
+  switch (roll(13)) {
     case 0: case 1: { const at = point(roll); me.drag([at], keys); return `click ${at}`; }
     case 2: { const at = point(roll); me.drag([at]); me.drag([at], { clicks: 2 }); return `double click ${at}`; }
     case 3: case 4: { const points = [near(me, roll), ...way(roll)]; me.drag(points, { ...keys, ...(step && { step }) }); return `drag ${points.join(' ')} ${Object.keys(keys)} ${step ? 'with another' : ''}`; }
@@ -64,6 +66,14 @@ function act(me: Desk, roll: Dice): string {
     case 8: { const tool = roll(TOOLS.length); me.pointer.drawings.draw(TOOLS[tool] as Parameters<typeof me.pointer.drawings.draw>[0]); me.drag(way(roll), keys); me.over(point(roll)); return `draw ${tool}`; }
     case 9: { const points = [near(me, roll), ...way(roll)]; me.drag(points, { touch: 'drag' }); return `finger ${points.join(' ')}`; }
     case 10: me.pointer.drawings.edit(pick(roll, [new PointEditing(), cropping, undefined])); me.drag([near(me, roll), ...way(roll)], keys); return 'mode';
+    case 11: {
+      const [what, change] = pick(roll, EQUATIONS);
+      if (roll(3)) me.done(me.commands.newEquation(me.editor.document, me.editor.selection!));
+      me.type(pick(roll, ['x', '1/2 ', 'a^2 ']));
+      me.done(me.commands.onEquation(change)(me.editor.document, me.editor.selection!));
+      me.type('y');
+      return `equation ${what}`;
+    }
     default: {
       const steps = roll(12);
       me.press('drawings', { does: 'edit' });
@@ -87,8 +97,8 @@ function* nowhere(selection: unknown, document: WordDocument): Generator<string>
 
 test(`${RUNS} random hands`, async () => {
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
-    const roll = dice(seed + 9e6), me = await sit(random(roll), select(['body'], 2, 2), { charts: paintChart, chartText }), { editor, pointer, commands, layout } = me, done: string[] = [];
-    await pointer.charts.load();
+    const roll = dice(seed + 9e6), me = await sit(random(roll), select(['body'], 2, 2), { charts: paintChart, chartText, equations: inEquations.setEquations, inEquations }), { editor, pointer, commands, layout } = me, done: string[] = [];
+    await Promise.all([pointer.charts.load(), me.equations.load()]);
     for (let step = 0; step < 25; step++) {
       const label = (): string => `seed ${seed}, step ${step}: ${done.join('; ')}`;
       try {
@@ -108,8 +118,8 @@ test(`${RUNS} random hands`, async () => {
 
 test('all that hands do can be taken back', async () => {
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
-    const roll = dice(seed + 10e6), start = random(roll), me = await sit(start, select(['body'], 2, 2), { charts: paintChart, chartText }), done: string[] = [];
-    await me.pointer.charts.load();
+    const roll = dice(seed + 10e6), start = random(roll), me = await sit(start, select(['body'], 2, 2), { charts: paintChart, chartText, equations: inEquations.setEquations, inEquations }), done: string[] = [];
+    await Promise.all([me.pointer.charts.load(), me.equations.load()]);
     for (let step = 0; step < 20; step++) done.push(act({ ...me, change: () => {} }, roll));
     while (me.editor.canUndo) me.editor.undo();
     if (!equal(me.editor.document, start)) expect(me.editor.document, `seed ${seed}: ${done.join('; ')}`).toEqual(start);

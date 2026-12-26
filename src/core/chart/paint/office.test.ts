@@ -80,6 +80,22 @@ describe('a legend below', () => {
   });
 });
 
+describe('a legend beside the plot', () => {
+  const laidOut = (position: 'right' | 'topRight'): Record<'all' | 'first' | 'plot', Rect> => {
+    const layout = painted(chart([], {}, { series: named(3), title: { font: { size: 14 } }, legend: { position, font: { size: 9 } } }), ...SIZE);
+    return { all: box(layout, { element: 'legend' }), first: box(layout, { element: 'legendEntry', entry: 0 }), plot: box(layout, { element: 'plotArea' }) };
+  };
+  test('begins with its keys', () => {
+    const { all, first } = laidOut('right');
+    expect(first.x - all.x).toBeCloseTo(3.97, 1);
+  });
+  test('moves the plot down in the corner, and its lower edge up', () => {
+    const beside = laidOut('right'), corner = laidOut('topRight'), bottom = ({ plot }: typeof beside): number => plot.y + plot.height;
+    expect(corner.plot.y - corner.all.y - corner.all.height).toBeCloseTo(5, 1);
+    expect(bottom(beside) - bottom(corner)).toBeCloseTo(6, 5);
+  });
+});
+
 describe('a pie', () => {
   const pie = (labels?: DataLabels, more: Partial<Series> = {}, all: readonly number[] = [8.2, 3.2, 1.4, 1.2]): ChartLayout =>
     painted({ ...chart([]), plots: [{ id: '1', type: 'pie' }], axes: [], series: [{ ...series(0, 'Ann', NAMES, data(...all)), ...(labels && { labels }), ...more }] }, 252, 252);

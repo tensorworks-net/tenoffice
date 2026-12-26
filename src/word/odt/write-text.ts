@@ -7,7 +7,7 @@ import { restoreElement, parseKept } from '../../core/odf/kept.ts';
 import { writeGraphicStyle } from '../../core/odf/look.ts';
 import { round, toLength } from '../../core/odf/values.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
-import type { ParagraphProps, TabStop } from '../../core/text/properties.ts';
+import type { ParagraphProps, TabStop, TextDirection } from '../../core/text/properties.ts';
 import { COLUMN_BREAK, isParagraph, PAGE_BREAK, paragraph, type Block, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { frameOf, type Anchor, type ControlStart, type FrameProps, type PositionedTab, type Table } from '../model.ts';
 import { resolveParagraph, type Place } from '../resolve/index.ts';
@@ -17,12 +17,15 @@ import { isHidden } from './context.ts';
 import { dropCapOf } from './drop-caps.ts';
 import { deletionOf, sameRevision } from './write-changes.ts';
 import { isOnlyEnd } from './ends.ts';
+import { DIRECTIONS } from './read-table.ts';
 import type { OdtTarget } from './write-context.ts';
 import { findIndex, writeIndex } from './write-indexes.ts';
 import { InlineWriter, without } from './write-inline.ts';
 import { ListNest, type ListPlace } from './write-lists.ts';
 import type { ParagraphExtras, WrittenParagraph } from './write-styles.ts';
 import { writeTable } from './write-table.ts';
+
+interface Directed { readonly direction?: TextDirection | undefined }
 
 export type FirstBlock = Pick<ParagraphExtras, 'attributes' | 'paragraph'>; // what begins with it: a page, a number for it
 
@@ -112,7 +115,7 @@ export class TextWriter {
       let end = at + 1;
       for (let other = blocks[end]; isParagraph(other) && equal(other.props.frame, frame); other = blocks[++end]);
       // In there they are in no other, whatever their style says.
-      this.#waiting.push(this.#frame(frame, blocks.slice(at, end).map((one) => ({ ...(one as Paragraph), props: { ...(one as Paragraph).props, frame: {} } }))));
+      this.#waiting.push(this.#frame({ ...frame, direction: block.props.frameDirection }, blocks.slice(at, end).map((one) => ({ ...(one as Paragraph), props: { ...(one as Paragraph).props, frame: {} } }))));
       return end;
     }
     const cap = dropCapOf(block);
@@ -247,17 +250,18 @@ export class TextWriter {
     this.#out.push(deleted && table.rows.every(({ props }) => sameRevision(props.deleted, deleted)) ? this.#target.changes.deletion(deleted, [element]) : element);
   }
 
-  #frame({ width, height, x, y, marginX = 0, marginY = 0, wrap }: FrameProps, blocks: readonly Paragraph[]): XmlElement {
+  #frame({ width, height, x, y, marginX = 0, marginY = 0, wrap, direction }: FrameProps & Directed, blocks: readonly Paragraph[]): XmlElement {
     const inner = this.#target.changes.aside(() => new TextWriter({ ...this.#target, room: width ?? this.#target.room, marks: { open: 0 } }, this.#place).write(blocks));
     const anchor: Anchor = { x: x ?? { relativeTo: 'column', offset: 0 }, y: y ?? { relativeTo: 'paragraph', offset: 0 }, wrap: wrap === 'notBeside' || wrap === 'none' ? 'topAndBottom' : 'square' };
-    return this.#box(anchor, { top: marginY, bottom: marginY, start: marginX, end: marginX }, inner, { width, height });
+    return this.#box(anchor, { top: marginY, bottom: marginY, start: marginX, end: marginX }, inner, { width, height, direction });
   }
 
   // A text box without a look of its own
-  #box(anchor: Anchor, margin: { readonly top?: number; readonly bottom?: number; readonly start?: number; readonly end?: number } | undefined, content: readonly XmlElement[], { width, height }: Pick<FrameProps, 'width' | 'height'>, more: Readonly<Record<string, string>> = {}): XmlElement {
+  #box(anchor: Anchor, margin: { readonly top?: number; readonly bottom?: number; readonly start?: number; readonly end?: number } | undefined, content: readonly XmlElement[], { width, height, direction }: Pick<FrameProps, 'width' | 'height'> & Directed, more: Readonly<Record<string, string>> = {}): XmlElement {
     const { out, book, shared } = this.#target, room = margin && { top: margin.top ?? 0, bottom: margin.bottom ?? 0, left: margin.start ?? 0, right: margin.end ?? 0 }, { x, y } = anchor;
     const { attributes, style, place } = writeAnchor({ anchor, ...(room && { margin: room }) }, shared.count('z'), shared), exactly = height?.rule === 'exactly';
-    const { graphic } = writeGraphicStyle({ fill: { type: 'none' } }, out, { ...style, 'fo:border': 'none', 'fo:padding': '0pt' });
+    const { graphic } = writeGraphicStyle({ fill: { type: 'none' } }, out, { ...style, 'fo:border': 'none', 'fo:padding': '0pt',
+      [direction === 'up' ? 'loext:writing-mode' : 'style:writing-mode']: DIRECTIONS.write(direction) });
     return xml('draw:frame', {
       ...attributes, 'draw:style-name': book.style('graphic', [graphic], { parent: frameStyle('Frame', out) }), 'draw:name': `Frame${shared.count('frame')}`, 'svg:x': x.align ? undefined : toLength(place.x), 'svg:y': y.align ? undefined : toLength(place.y), 'svg:width': width === undefined ? undefined : toLength(width),
       'svg:height': exactly ? toLength(height.points) : undefined, ...more,

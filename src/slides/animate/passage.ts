@@ -12,7 +12,7 @@ import { paintTransition, transitionSeconds } from './transition.ts';
 export function paintPassage(presentation: Presentation, from: Slide | undefined, to: Slide, seconds: number, environment: SlideEnvironment, left = Infinity): Scene {
   const { transition = { type: 'none' } } = to, length = transitionSeconds(transition), share = length > 0 ? Math.min(1, Math.max(0, seconds / length)) : 1;
   if (transition.type === 'morph' && from && share > 0 && share < 1) return paintMorph(presentation, from, to, share, environment);
-  return paintTransition(transition, share, paintStill(presentation, from, left, environment), paintStill(presentation, to, undefined, environment), presentation);
+  return paintTransition(transition, share, paintStill(presentation, from, left, environment), paintStill(presentation, to, undefined, environment), presentation, environment.passages);
 }
 
 // A slide as it is when all of a step has played, or, without one, before anything has begun. It is one group, cut at the edges

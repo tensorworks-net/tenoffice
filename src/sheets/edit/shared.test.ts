@@ -301,13 +301,13 @@ test('of a complete command, only what does not follow by itself is sent', () =>
   const inserted = me!.commit(structural(book, { insert: 'rows', at: 2, count: 1 })).changes[0]!;
   expect(inserted.ops).toEqual([expect.objectContaining({ add: 1 })]);
   const deleted = me!.commit(structural(me!.document, { delete: 'rows', at: 5, count: 1 })).changes[0]!;
-  expect(deleted.ops).toHaveLength(2); // the merge that is gone
+  expect(deleted.ops).toHaveLength(3); // what was in the row, the row, and the merge that is gone
 });
 
 test('rows that went at several places in one edit come back each to its own', () => {
   const book = workbook([sheet('S', { A1: 1, A2: 2, A3: 3, A4: 4, A5: 5, A6: 6 })]), [ann, bob] = people(book);
   const { changes: [change], ops } = ann!.commit([edit({ delete: 'rows', stretches: [[1, 1], [3, 2]] })]);
-  expect([change!.ops.length, ops.length, cells(ann!.document)]).toEqual([1, 1, { A1: 1, A2: 3, A3: 6 }]);
+  expect([change!.ops.length, ops.length, cells(ann!.document)]).toEqual([2, 1, { A1: 1, A2: 3, A3: 6 }]);
   bob!.commit([edit({ insert: 'rows', at: 3, count: 1 })]);
   ann!.merge(bob!.changes());
   const before = ann!.document, { ops: undone } = ann!.toggle([[ann!.client, change!.seq, 1]], true);

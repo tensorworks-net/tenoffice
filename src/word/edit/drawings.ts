@@ -27,8 +27,9 @@ const GAP = { top: 0, right: 9, bottom: 0, left: 9 };
 
 // Without an anchor it stands in the line.
 export function insertDrawing(document: WordDocument, selection: TextSelection, drawing: NewDrawing, anchor?: Partial<Anchor>): TextEdit {
-  // Its name and ids are given to it as in any list of drawings.
-  const { ops } = insertInto({ drawings: [] as unknown[] }, ['drawings'], [drawing]), [made] = applyAll({ drawings: [] as InlineDrawing['drawing'][] }, ops).drawings;
+  // Its name and ids are given to it as in a list of all that there are.
+  const drawings = drawingPaths(document).map((path) => get(document, path) as InlineDrawing['drawing']), all = { drawings };
+  const made = applyAll(all, insertInto(all, ['drawings'], [drawing]).ops).drawings.at(-1);
   const overhang = reachOf(made!, document.theme);
   const embed: InlineDrawing = { type: 'drawing', drawing: made!, ...(overhang && { overhang }), ...(anchor && { anchor: { ...FLOATING, z: topmost(document) + 1, ...anchor }, ...(isWrapped(anchor.wrap) && { margin: GAP }) }) };
   return insertEmbed(document, selection, embed);

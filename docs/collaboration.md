@@ -14,6 +14,8 @@ How several people edit one document, and how undo works. The code is `src/core/
 | `check.ts` | which changes are refused |
 | `sequence.ts`, `elements.ts` | order, and what the elements of a sequence are in a value: characters, items, rows, columns |
 | `state.ts`, `grids.ts` | what is remembered of the values that changes have gone to, and what an application gives for a grid |
+| `taking-back.ts` | what is undone of something that others have gone on with |
+| `pieces.ts` | a large edit as several changes, so that nobody has to wait long while one is taken in |
 | `versions.ts` | the versions of a document, and what has changed from one to another, by whom |
 | `carry-over.ts` | what someone did who was away while the history was shortened |
 | `binary/` | changes as bytes |
@@ -38,7 +40,8 @@ things are stored:
 `examples/together` is all of it at work: a server without packages, and a page with two editors, for a document, a workbook or a
 presentation.
 
-What only workbooks need is in `src/sheets/edit`: `shared.ts`, `canonical.ts`, `axis.ts`, `cells.ts`, `texts.ts`, `fits.ts`.
+What only workbooks need is in `src/sheets/edit`: `shared.ts`, `canonical.ts`, `marks.ts`, `axis.ts`, `cells.ts`, `places.ts`,
+`carried.ts`, `texts.ts`, `fits.ts`.
 
 ## The idea
 
@@ -56,6 +59,7 @@ order:
 - **Undo switches a change off.** What is visible and which value is in force depend only on the changes that are on. Redo
   switches it on. Other people's later changes are not disturbed. An undoing is a change like any other, so it can be undone
   as well: the latest one that is itself in force counts. One undoes only one's own, unless the application says otherwise.
+  What an editor does when others have gone on with what is undone is said below (What undoing takes back).
 
 | | Concurrent changes |
 | --- | --- |
@@ -64,6 +68,7 @@ order:
 | moving in a list | the element is where the latest move that is on put it, once, and edits inside it follow it there |
 | formatting | each property of each character is a register. Text typed into a stretch that someone else is formatting is formatted too |
 | cell | its content is a register, and so is each property of its format: one person's value and another's color are both there |
+| sorting cells, moving rows | what somebody enters goes along with its row. Of two who sort the same rows the later one has their way |
 
 What two people write at the same place is never mixed, forward or backward. `sequence.ts` keeps the tree that settles it.
 
@@ -140,6 +145,21 @@ their row and column, and rows and columns are sequences, so a value lands in it
 a deleted row is put aside with it, and one whose row and column were both deleted waits for both. Heights, widths and what is
 hidden are properties of the elements, as the look is of characters. The rows of a sheet have no end here (2⁴⁰): what an
 insertion pushes over the last one comes back when that is undone.
+
+**Sorting** puts what is in some cells into others. If it did that by writing them anew, somebody who enters a price at the same
+moment would find it beside another article, and of two who sort at once each would have some cells, with some rows there twice
+and others nowhere. So a content is known by the cell it was in at first, its home, and stays that whatever is sorted. Sorting
+is a change of its own kind (`carry`), which only says which contents are to be where (`places.ts`). It is an exchange: what is
+in the way goes to where the others came from. So everything is there once, whatever several people sort at the same time.
+Commands say that with `carried` beside the cells that they give (`GridEdit`); for a workbook that nobody else is editing it
+means nothing. Three commands do: sorting, removing duplicates, and moving rows, columns or cells to where nothing is.
+
+- What a formula says of its own row it says of the one it is in now (`carried.ts`). Only one that is relative to other rows, such
+  as a running balance, is written anew by whoever sorts, as Excel does it.
+- Who deletes a row deletes what they saw in it, also if somebody else has sorted meanwhile and something else stands there now.
+- What stays as it is: rows that are moved are new rows with the old contents. If two people move the same one at once, it is
+  in one of the two places, and there is an empty row at the other. If one deletes an article, and another one sorts and then
+  deletes the same article, both not having heard of the first, two rows are gone, and with the second whatever stands there.
 
 References are harder: when a row comes in, `=A5` has to become `=A6`, everywhere, for everyone, in any order of arrival.
 So there are two workbooks.
@@ -335,6 +355,39 @@ changes can admit someone new. Everybody has to have the same version of the lib
 - **Bytes**: changes are plain data that JSON can carry, except for the bytes of pictures that were put in. `encodeChanges` and
   `decodeChanges` (`core/edit/binary`, an entry point of its own) write them as bytes, pictures included. Pictures stay in the
   history, and in `media`, when putting them in is undone, for it may be redone.
+
+## What undoing takes back
+
+My undo takes back what I did, and nothing that others have done since, also if that is inside of what I made. Below, I do
+something, others go on, and then I undo. `test/undo.test.ts` has a test for each row, in every application that has such a thing.
+
+| | What is undone |
+| --- | --- |
+| I write, they write in the middle of it | my letters go, theirs stay |
+| I write, they delete some of it | the rest goes too. Redone, only the rest is there |
+| I delete a paragraph, a row, a slide or a sheet while they write in it | it is back, with what they wrote |
+| I put in a table, a slide, a shape or a sheet, they write in it | it stays, for their work is in it, and what I did before that is undone instead |
+| the same, but they have only looked at it, or deleted what they wrote | it goes |
+| I comment on something, they answer | the comment stays, with the answer |
+| I put in several things at once, they write in one of them | that one stays, the others go. Redone, all are there again |
+| I put in a column of a table, they write in one of its cells | the column stays as a whole |
+| I group drawings, or make a table of some text, they write in it | it stays a group, or a table: taken apart, their letters would be nowhere |
+| I set something, they set it to something else | it stays as they set it, and what I did before that is undone instead |
+| I format something, they write in the middle of it | the formatting goes, of their letters as well: they have not asked for it |
+| I move something, they write in it | it is back in its old place, with what they wrote |
+| I move something, they move it elsewhere | it stays where they moved it |
+| I replace a word, they replace mine | theirs stays, and the old word does not come back beside it |
+| I replace all of something, they change one of them | all others are back, theirs stays |
+| I sort, they change one of the values | all is in the old order, and the value is with what it belongs to |
+
+One thing one may not expect: text that is dragged elsewhere is taken out here and put in there, so what others write in it stays at
+the new place when that is undone. The table says what we take a person to expect. It has not been compared with Google Docs and
+Word by trying each row there.
+
+How: `Replica.undo` switches the changes of a step off, as `toggle` does. If something that the step brought in holds work of
+others (letters or things that are still there, a value that is in force, an answer), `taking-back.ts` leaves the step on and
+deletes the rest of what it brought in, as somebody would by hand. So nobody else has to know of this, and there is nothing new
+in what is sent. Redoing takes that deletion back.
 
 ## Undoing what others did, and versions
 

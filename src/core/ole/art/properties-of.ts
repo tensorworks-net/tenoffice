@@ -19,7 +19,7 @@ import { BACKGROUND, PATTERN, PICTURE as PICTURE_FILL, SHADE, SHADE_CENTER, SHAD
 import { patternBitmap } from './patterns.ts';
 import type { ArtWriteHost } from './write.ts';
 
-type Host = Pick<ArtWriteHost, 'pictures' | 'colors' | 'scheme'>;
+type Host = Pick<ArtWriteHost, 'pictures' | 'colors' | 'scheme' | 'metro'>;
 
 export interface OldProperties {
   readonly type: number;
@@ -38,6 +38,10 @@ export function propertiesOf(drawing: Drawing, host: Host, groupFill?: Fill): Ol
   if (drawing.type === 'group') return { type: FREEFORM, props: common };
   if (drawing.type === 'picture') {
     const outline = drawing.geometry && outlineOf(drawing.geometry, drawing), isPlain = !outline || outline.type === RECTANGLE;
+    if (host.metro && isFaint(drawing.image)) {
+      const { type, props, upsideDown } = outline ?? { type: RECTANGLE, props: {} };
+      return { type, ...(upsideDown && { upsideDown }), props: { ...common, ...props, ...lookOf({ ...drawing, fill: drawing.image }, host, undefined, { fill: false, line: false }) } };
+    }
     return {
       type: isPlain ? PICTURE : outline.type, ...(outline?.upsideDown && { upsideDown: true }),
       props: { ...common, ...(isPlain ? {} : outline.props), ...imageOf(drawing.image, host), ...lookOf(drawing, host, undefined, { fill: false, line: false }) },
@@ -55,6 +59,13 @@ export function propertiesOf(drawing: Drawing, host: Host, groupFill?: Fill): Ol
     props: { ...common, ...outline.props, ...lookOf(drawing, host, groupFill, { fill: false, line: false }), ...bodyOf(drawing.body) },
   };
 }
+
+// Old pictures are never transparent, but what shapes are filled with is: with DrawingML beside it that says what it is, such
+// a picture is written as a shape. A fill has no crop: a small one is left out, for a picture that is a little squeezed is
+// nearer to it than one that hides what is behind.
+const MOST_CROP = 0.25;
+const isFaint = ({ opacity: seen = 1, crop, media }: ImageFill): boolean =>
+  seen < 1 && media !== undefined && (!crop || [crop.left, crop.top, crop.right, crop.bottom].every((part) => Math.abs(part) < MOST_CROP));
 
 const LOCKS: Readonly<Record<string, keyof ArtProps>> = {
   group: 'fLockAgainstGrouping', aspect: 'fLockAspectRatio', move: 'fLockPosition', rotate: 'fLockRotation', select: 'fLockAgainstSelect', text: 'fLockText',

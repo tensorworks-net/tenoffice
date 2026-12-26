@@ -4,6 +4,7 @@ import type { Paint } from '../../core/paint/scene.ts';
 import type { LayoutOptions, LayoutParagraph, ObjectPiece, TextStyle } from '../../core/text/layout.ts';
 import type { BorderLine, ParagraphProps } from '../../core/text/properties.ts';
 import type { Paragraph, RichText } from '../../core/text/text.ts';
+import type { Turn } from './turn.ts';
 import type { ClearingBreak, CellProps, FrameProps, InlineDrawing, Note, RowProps, Table, TableBorders, TableProps, WordEmbed } from '../model.ts';
 
 // A text with the formats of its blocks, which are made when they are asked for.
@@ -34,7 +35,8 @@ export interface ParagraphFormat {
   readonly automaticAfter?: boolean;
   readonly borders?: ParagraphBorders;
   readonly shading?: Paint;
-  readonly frame?: FrameProps;
+  readonly frame?: FrameProps & Pick<CellFormat, 'vertical'> & { readonly turn?: Turn }; // how text runs in it, if not as around it
+  readonly turn?: Turn;                    // it runs down or up, and what is drawn in it stands upright all the same
   readonly floats: readonly { readonly offset: number; readonly drawing: InlineDrawing }[];
   // line breaks after which the text goes on below what floats
   readonly clears: readonly { readonly offset: number; readonly side: ClearingBreak['side'] }[];
@@ -90,7 +92,7 @@ export interface PageFacts {
   noteNumber(note: Note): string;
   readonly notesByPage: boolean;           // which depends on the page, for they are counted anew on each
   readonly endless?: true;                 // there are no pages: fields show what they were saved with
-  sizeOf(object: WordEmbed, style: TextStyle, width: number): Extents | undefined; // of one that takes room in the line
+  sizeOf(object: WordEmbed, style: TextStyle, width: number, turn?: Turn): Extents | undefined; // of one that takes room in the line
 }
 export interface Extents {
   readonly width: number;

@@ -105,6 +105,7 @@ calculating from scratch.
   the statistics follow from that and can be off by a multiple. FORECAST.ETS.STAT without seasons is over all values, which is a guess
 - [x] GETPIVOTDATA (`functions/pivot.ts`): fields and items, grand totals, subtotals, several values, items that are dates or numbers, groups of dates, numbers and items. What the pivot
   table does not show is `#REF!`. It follows edits in the pivot table, in xls too
+- [~] GETPIVOTDATA in a pivot table of OpenDocument goes by the cells that are shown, as it is not computed anew. If fields of numbers are among its rows, they are taken for data
 - [~] GETPIVOTDATA, not proven by a file of Excel's: an inner item that is in several lines is `#REF!`; hours, minutes and seconds are asked for by their number; groups of numbers by their lower bound
 - [x] TEXT with all number formats, TEXTSPLIT, REGEXTEST, REGEXEXTRACT, REGEXREPLACE
 - [~] Regular expressions are JavaScript's, not PCRE2: possessive quantifiers and recursion are missing. A bad pattern can take long

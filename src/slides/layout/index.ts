@@ -1,6 +1,6 @@
 // Presentations to look at: slides, layouts, masters and notes pages as scenes, and what is where on them. A thumbnail is
 // the same scene, painted small. The environment is `{ fonts, ...await loadPainters(presentation) }`.
-export { loadPainters, needsPainters } from '../../core/drawing/paint/load.ts';
+export { loadPainters, needsPainters, type SlidePainters } from './painters.ts';
 export { paintBackground, paintLayout, paintMaster, paintNotes, paintShapes, paintSheet, paintSlide, numberOf, isEmptyPlaceholder, type DrawingSource } from './paint.ts';
 export { pages } from './pages.ts';
 export { sizeOfSheet, type SlideEnvironment } from './environment.ts';

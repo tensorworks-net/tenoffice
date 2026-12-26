@@ -1,6 +1,7 @@
-// Text as outlines, for what cannot be done with letters: bending them. Needs fonts that come from files.
+// Text as outlines, for what cannot be done with letters: bending them. That needs fonts that come from files; without, its
+// letters one by one.
 import type { Fonts } from '../../fonts/fonts.ts';
-import { multiply, type Matrix, type PathCommand, type PathData, type PathItem, type Scene, type TextItem } from '../../paint/scene.ts';
+import { multiply, type Matrix, type PathCommand, type PathData, type PathItem, type Rect, type Scene, type TextItem } from '../../paint/scene.ts';
 import { transformPath } from '../geometry/transform.ts';
 
 const SLANT = 0.25;                        // of a made-up italic
@@ -29,6 +30,38 @@ export function textOutline({ text, font, x, y, width, rtl, features, language, 
   for (const { outline, at, by } of placed) for (const command of transformPath(outline, multiply([stretch, 0, 0, 1, x + at * stretch, y], by))) path.push(command);
   return path;
 }
+
+// ---- without outlines ----
+
+const JOINED = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Mongolian}\p{Script=Nko}\p{Script=Mandaic}\p{Script=Phags_Pa}\p{Script=Adlam}]/u;
+
+// A run letter by letter, each where it stands in it. Scripts whose letters are written in one stay whole.
+export function lettersOf(item: TextItem, fonts: Fonts): TextItem[] {
+  const { text, font, x, width, rtl, language, features, spacing = 0, wordSpacing = 0, scale = 1, ...rest } = item;
+  if (JOINED.test(text)) return [item];
+  const letters = Array.from(graphemes.segment(text), ({ segment }) => segment), options = { ...(features && { features }), ...(language && { language }) };
+  const own = letters.map((letter) => fonts.width(letter, font, options) * scale);
+  // With its next one a letter takes less room than alone if the font draws the two together.
+  const steps = letters.map((letter, i) => (i + 1 < letters.length ? fonts.width(letter + letters[i + 1]!, font, options) * scale - own[i + 1]! : own[i]!) + spacing + (letter === ' ' ? wordSpacing : 0));
+  const all = steps.reduce((sum, step) => sum + step, 0), stretch = all > 0 && width > 0 ? width / all : 1;
+  let pen = 0;
+  return letters.flatMap((letter, i): TextItem[] => {
+    const at = pen, wide = own[i]! * stretch;
+    pen += steps[i]! * stretch;
+    return /\S/.test(letter) ? [{ ...rest, ...options, font, text: letter, x: rtl ? x + width - at - wide : x + at, width: wide, ...(scale !== 1 && { scale }), ...(rtl && { rtl }) }] : [];
+  });
+}
+
+const TALL = /[^\sacegm-su-xyz\u00b5\u0131.,:;\-_~\u2010-\u2015\u2026]/u, LOW = /[gjpqyQ,;()[\]{}|_/\\ç\u0370-\u03ff\u0400-\u04ff\u0590-\u0dff]/u, WIDE = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]/u, MARKED = /[\u00c0-\u00dc]/u;
+
+// About what of its line a text fills with ink, as outlines would tell exactly.
+export function inkOf({ text, font, x, y, width }: TextItem, fonts: Fonts): Rect {
+  const { ascent, descent, xHeight, capHeight } = fonts.metrics(font, text), { size } = font;
+  const above = WIDE.test(text) ? 0.86 * size : MARKED.test(text) ? ascent : TALL.test(text) ? capHeight : xHeight, below = WIDE.test(text) ? 0.1 * size : LOW.test(text) ? descent * 0.9 : 0;
+  return { x, y: y - above, width, height: above + below };
+}
+
+// ---- of whole scenes ----
 
 // How wide the line around letters is that makes up for a missing bold, as a part of their size. Canvases do the same.
 export const boldness = (size: number): number => 1 / Math.min(32, Math.max(24, 24 + ((size - 9) / 27) * 8));

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { encodePng } from '../image/png.ts';
-import { imagesIn, loadImages } from './images.ts';
-import type { Scene } from './scene.ts';
+import { decoded, drawnIn, imagesIn, loadImages } from './images.ts';
+import type { Item, Scene } from './scene.ts';
 
 const bounds = { x: 0, y: 0, width: 1, height: 1 };
 
@@ -24,6 +24,20 @@ test('a picture that is missing or cannot be decoded is left out', async () => {
   });
   expect([...images.keys()]).toEqual(['good']);
   expect(images.get('good')).toMatchObject({ width: 3, height: 4 });
+});
+
+test('pictures may be decoded later, when somebody wants their pixels', async () => {
+  let count = 0;
+  const media = { a: { type: 'image/png', data: encodePng({ width: 3, height: 2, data: new Uint8Array(24) }) } }, decode = async () => { count++; return { width: 3, height: 2 } as OffscreenCanvas; };
+  const image = (await loadImages(media, ['a'], { decode, later: true })).get('a')!;
+  expect([image.width, image.height, image.source, count]).toEqual([3, 2, undefined, 0]);
+  expect([await decoded(image, { decode }), count]).toEqual([{ width: 3, height: 2 }, 1]);
+});
+
+test('what is drawn has to be decoded at once', () => {
+  const one = (image: string, more = {}): Item => ({ type: 'image', image, bounds: { x: 0, y: 0, width: 1, height: 1 }, ...more });
+  const tile: Item = { type: 'path', path: [], fill: { type: 'pattern', tile: [one('tile')], width: 1, height: 1 } };
+  expect([...drawnIn([one('plain'), { type: 'group', items: [one('inside')] }, tile, one('gray', { filters: [{ type: 'grayscale' }] }), { type: 'group', items: [one('soft')], effects: [{ type: 'blur', radius: 1 }] }])]).toEqual(['tile', 'gray', 'soft']);
 });
 
 test('a picture is only decoded again when it is another one', async () => {

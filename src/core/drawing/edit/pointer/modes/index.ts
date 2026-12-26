@@ -1,16 +1,19 @@
 // What is done with the pointer less often: `pointer.edit(new PointEditing())` shows the points of a shape, `pointer.edit(cropping)` the
-// sides of a picture. With `pointer.draw(scribble())` one draws by hand, with `pointByPoint()` from click to click. To be loaded when
-// somebody does that.
+// sides of a picture. With `pointer.draw(scribble())` one draws by hand, with `pointByPoint()` from click to click, and with `pen()`,
+// `highlighter()` and `eraser()` as on paper. To be loaded when somebody does that.
 import type { Drawing, Shape } from '../../../model.ts';
 import { invertMatrix, transformPoint } from '../../../../paint/scene.ts';
 import { frameMatrix } from '../../../geometry/transform.ts';
 import { shape, type NewDrawing, type NewShape } from '../../insert.ts';
 import { crop, panPicture } from '../../picture.ts';
 import { isLocked } from '../../places.ts';
-import { addPoint, contoursOf, drawn, editPoints, moveControl, movePoint, type Contour, type Node, type NodePlace } from '../../points.ts';
+import { addPoint, contoursOf, editPoints, moveControl, movePoint, type Contour, type Node, type NodePlace } from '../../points.ts';
 import type { Point } from '../../transform.ts';
 import { sizedBy, type Tool } from '../drag.ts';
 import { distance, sidesOf, type Grip, type Mode, type PlacedGrip } from '../grips.ts';
+import { needed, outlined } from './trace.ts';
+
+export { eraser, highlighter, isInk, pen, type Pen } from './pen.ts';
 
 // ---- the points of a shape ----
 
@@ -88,18 +91,17 @@ export const cropping: Mode = {
 
 // ---- drawing by hand, and from click to click ----
 
-const NEAR = 2, STRAY = 0.5, CLOSES = 10;  // points: between two that count, off the line between them, and from the end to the beginning
+const CLOSES = 10;                         // points from the end to the beginning
 
 // The way of the hand as a smooth line, with a node only where it takes one. Whoever comes back to the beginning has drawn a shape
 // that can be filled.
 export const scribble = (look: NewShape = {}): Tool => ({
   trace(way) {
-    const far: Point[] = [];
-    for (const at of way) if (!far.length || distance(at, far.at(-1)!) >= NEAR) far.push(at);
-    if (far.length < 2) return undefined;
-    const places = needed(far), closed = places.length > 3 && distance(places[0]!, places.at(-1)!) < CLOSES;
+    const places = needed(way, 2, 0.5);
+    if (!places) return undefined;
+    const closed = places.length > 3 && distance(places[0]!, places.at(-1)!) < CLOSES;
     if (closed) places.pop();
-    return outlined(places, closed, true, look);
+    return shaped(outlined(places, closed, true), closed, look);
   },
 });
 
@@ -109,37 +111,9 @@ export const pointByPoint = (look: NewShape = {}, { curved = false }: { readonly
   trace(way) {
     const places = way.filter((at, i) => !i || distance(at, way[i - 1]!) > 0), closed = places.length > 3 && distance(places[0]!, places.at(-1)!) === 0;
     if (closed) places.pop();
-    return places.length > 1 ? outlined(places, closed, curved, look) : undefined;
+    return places.length > 1 ? shaped(outlined(places, closed, curved), closed, look) : undefined;
   },
 });
 
-function outlined(places: readonly Point[], closed: boolean, curved: boolean, look: NewShape): NewDrawing {
-  const beside = (i: number): Point | undefined => places[i] ?? (closed ? places.at(i < 0 ? -1 : 0) : undefined);
-  const { geometry, frame } = drawn([{ path: 0, closed, nodes: places.map((at, i) => (curved ? smooth(at, beside(i - 1), beside(i + 1)) : { at })) }], closed);
-  return shape(geometry, frame, { ...(!closed && { fill: { type: 'none' } }), ...look });
-}
-
-// Without those that are hardly beside the line between two others.
-function needed(points: readonly Point[]): Point[] {
-  const kept = new Set([0, points.length - 1]), parts: [number, number][] = [[0, points.length - 1]];
-  for (let part = parts.pop(); part; part = parts.pop()) {
-    const [from, to] = part, [ax, ay] = points[from]!, [bx, by] = points[to]!, long = Math.hypot(bx - ax, by - ay);
-    let most = STRAY, at = -1;
-    for (let i = from + 1; i < to; i++) {
-      const [x, y] = points[i]!, away = long < NEAR ? Math.hypot(x - ax, y - ay) : Math.abs((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / long;
-      if (away > most) [most, at] = [away, i];
-    }
-    if (at < 0) continue;
-    kept.add(at);
-    parts.push([from, at], [at, to]);
-  }
-  return points.filter((_, i) => kept.has(i));
-}
-
-// Through each in the direction from the one before to the one after.
-function smooth(at: Point, before: Point | undefined, after: Point | undefined): Node {
-  if (!before || !after) return { at };
-  const along: Point = [after[0] - before[0], after[1] - before[1]], long = Math.hypot(...along) || 1;
-  const beside = (other: Point, way: 1 | -1): Point => { const reach = (way * distance(at, other)) / 3 / long; return [at[0] + along[0] * reach, at[1] + along[1] * reach]; };
-  return { at, in: beside(before, -1), out: beside(after, 1) };
-}
+const shaped = ({ geometry, frame }: ReturnType<typeof outlined>, closed: boolean, look: NewShape): NewDrawing =>
+  shape(geometry, frame, { ...(!closed && { fill: { type: 'none' } }), ...look });

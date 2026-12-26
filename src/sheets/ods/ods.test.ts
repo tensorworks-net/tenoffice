@@ -189,6 +189,20 @@ test('a control that is not to be printed', async () => {
   expect(sheet!.drawings!.map(({ printed }) => printed)).toEqual([undefined, false]);
 });
 
+test('open comments are printed where they are', async () => {
+  const cell = (display: string): string => `<table:table-row><table:table-cell><office:annotation ${display}><text:p>a</text:p></office:annotation></table:table-cell></table:table-row>`;
+  expect((await read({ table: cell('office:display="true"') })).sheets[0]!.page?.comments).toBe('asDisplayed');
+  expect((await read({ table: cell('') })).sheets[0]!.page?.comments).toBeUndefined();
+});
+
+test('rows with cells keep a height that was set by hand, also where the rest of the sheet has it', async () => {
+  const automatic = '<style:style style:name="r" style:family="table-row"><style:table-row-properties style:row-height="12pt" style:use-optimal-row-height="false"/></style:style>';
+  const row = (count: number, cell: string): string => `<table:table-row table:style-name="r" table:number-rows-repeated="${count}"><table:table-cell ${cell}/></table:table-row>`;
+  const { sheets: [sheet] } = await read({ automatic, table: row(3, 'office:value-type="float" office:value="1"') + row(1048573, '') });
+  expect(sheet!.defaults!.rowHeight).toBe(12);
+  expect(rows(sheet)).toEqual([[0, 3, { height: 12, custom: true }]]);
+});
+
 test('empty headers take no room unless they are said to have some', async () => {
   const topOf = async (area: string): Promise<number | undefined> => {
     const { sheets: [sheet] } = await read({

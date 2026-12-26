@@ -1,5 +1,5 @@
 // The pages of a document as somebody wants them on paper, with their pictures: for a PDF, for the printer, for a picture of one.
-import { type DecodeImage, type Images, imagesIn, loadImages } from './core/paint/images.ts';
+import { type DecodeImage, drawnIn, type Images, imagesIn, loadImages } from './core/paint/images.ts';
 import type { LiveParts, PageEnvironment } from './core/paint/pages.ts';
 import { pagesInRange } from './core/paint/range.ts';
 import type { Page } from './core/paint/scene.ts';
@@ -13,20 +13,15 @@ export interface PrintedOptions extends PagesOptions {
   readonly decode?: DecodeImage;           // reads pictures where there is no browser to do it
 }
 
-export interface Printed {
-  readonly pages: readonly Page[];
-  readonly images: Images;
-}
-
 // `live` says what a PDF has besides what is seen, and with it the pages say what is on them to those who do not see them.
-export async function printedPages(document: AnyDocument, options: PrintedOptions, live?: LiveParts, load = imagesOn): Promise<Printed> {
-  // The pictures have to be there before the first page is drawn, so all pages are made first.
-  const pages = [...pagesInRange(await pagesFor(document, options, live), options.range)];
-  return { pages, images: await load(pages, document, options) };
-}
+export const pagesToPrint = async (document: AnyDocument, options: PrintedOptions, live?: LiveParts): Promise<readonly Page[]> => [...pagesInRange(await pagesFor(document, options, live), options.range)];
 
-export const imagesOn = (pages: readonly Page[], { media }: AnyDocument, { fonts, decode }: PrintedOptions, { find = imagesIn, later = false } = {}): Promise<Images> =>
-  loadImages(media, new Set(pages.flatMap(({ scene }) => [...find(scene)])), { fonts, later, ...(decode && { decode }) });
+// The pictures on these pages: all of them decoded, for a canvas, or only those that SVG and PDF cannot take as they are.
+export async function imagesOn(pages: readonly Page[], { media }: AnyDocument, { fonts, decode }: PrintedOptions, hasCanvas = false): Promise<Images> {
+  const on = (find: typeof imagesIn): Set<string> => new Set(pages.flatMap(({ scene }) => [...find(scene)])), options = { fonts, ...(decode && { decode }) };
+  if (hasCanvas) return loadImages(media, on(imagesIn), options);
+  return new Map([...await loadImages(media, on(imagesIn), { ...options, later: true }), ...await loadImages(media, on(drawnIn), options)]);
+}
 
 // Not all of the options, some of which are called what is something else there.
 export async function environmentFor(document: AnyDocument, { fonts, hyphenate, now, fileName }: PagesOptions): Promise<PageEnvironment> {

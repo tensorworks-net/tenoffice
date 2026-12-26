@@ -8,12 +8,13 @@ import type { InlineDrawing, Ruby, WordEmbed } from '../model.ts';
 import { paintLines } from '../../core/text/layout/paint.ts';
 import type { Context } from './context.ts';
 import type { Extents, PageFacts } from './format.ts';
+import { turnedSides, type Turn } from './turn.ts';
 
 const RULE_LENGTH = 144;                   // of the line above notes: two inches
 
-export function sizeOfObject(context: Context, embed: WordEmbed, style: TextStyle, width: number, facts: PageFacts): Extents | undefined {
+export function sizeOfObject(context: Context, embed: WordEmbed, style: TextStyle, width: number, facts: PageFacts, turn?: Turn): Extents | undefined {
   switch (embed.type) {
-    case 'drawing': return embed.anchor ? undefined : drawingExtents(context, embed, width, facts);
+    case 'drawing': return embed.anchor ? undefined : turn && !embed.rule ? uprightExtents(context, embed, style, width, facts, turn) : drawingExtents(context, embed, width, facts);
     case 'separator': { // as high as the letters around it would be
       const { ascent, descent } = context.fonts.metrics({ family: style.font.latin, size: style.size });
       return { width: embed.continued ? width : Math.min(RULE_LENGTH, width), ascent, descent };
@@ -42,8 +43,20 @@ function drawingExtents(context: Context, embed: InlineDrawing, column: number, 
   return { width: embed.rule ? Math.max(column, 0) : width + left + right, ascent: height + top + bottom, descent: 0 };
 }
 
-// Where a drawing is in the room it has in its line.
-export function drawingInLine(context: Context, embed: InlineDrawing, box: Rect, facts: PageFacts): Rect {
+// In a line that runs down or up a picture has its height along it. Between upright letters it is about their middle, like them.
+function uprightExtents(context: Context, embed: InlineDrawing, style: TextStyle, column: number, facts: PageFacts, turn: Turn): Extents {
+  const { top, right, bottom, left } = turnedSides(turn, sidesOf(context, embed)), { width: across, height: along } = context.drawingSize(embed, facts, column);
+  const high = across + top + bottom, { ascent, descent } = context.fonts.metrics({ family: style.font.eastAsian ?? style.font.latin, size: style.size }),
+    below = turn === 90 ? Math.max(0, high / 2 - (ascent - descent) / 2) : 0;
+  return { width: along + left + right, ascent: high - below, descent: below };
+}
+
+// Where a drawing is in the room it has in its line, and in that of the text if this runs down or up.
+export function drawingInLine(context: Context, embed: InlineDrawing, box: Rect, facts: PageFacts, turn?: Turn): Rect {
+  if (turn && !embed.rule) {
+    const { left, top } = turnedSides(turn, sidesOf(context, embed)), { width, height } = context.drawingSize(embed, facts, box.width);
+    return { x: box.x + left, y: box.y + top, width: height, height: width };
+  }
   const { left, top, right } = sidesOf(context, embed), { rule } = embed;
   const { width, height } = context.drawingSize(embed, facts, box.width - left - right);
   if (!rule) return { x: box.x + left, y: box.y + top, width, height };

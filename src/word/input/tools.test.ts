@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
 import type { Path } from '../../core/document/op.ts';
-import { cropping, PointEditing, pointByPoint, scribble } from '../../core/drawing/edit/pointer/modes/index.ts';
+import { cropping, eraser, isInk, pen, PointEditing, pointByPoint, scribble } from '../../core/drawing/edit/pointer/modes/index.ts';
 import type { Drawing, Picture, Shape } from '../../core/drawing/model.ts';
 import { select } from '../../core/text/edit/index.ts';
+import { read, write } from '../index.ts';
 import { wordDocument } from '../layout/testing.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
 import { areaOf } from './moving.ts';
@@ -31,6 +32,19 @@ test('drawn by hand', async () => {
   pointer.drawings.draw(scribble());
   drag([[150, 140], [180, 160], [200, 145], [240, 180]]);
   expect((drawingsIn(editor.document)[0] as Shape).geometry).toHaveProperty('custom');
+});
+
+test('a pen writes over the text, and an eraser takes it away again', async () => {
+  const { pointer, drag, editor } = await sit(wordDocument('some text', { section: { width: 600, height: 800 } }), select(['body'], 2, 2));
+  pointer.drawings.draw(pen());
+  drag([[150, 140], [180, 160], [200, 145]]);
+  drag([[250, 140], [280, 160]]);
+  expect([drawingsIn(editor.document).map(({ name }) => name).sort(), isDrawn(editor.selection!)]).toEqual([['Ink 1', 'Ink 2'], false]);
+  const back = drawingsIn(await read(await write(editor.document, 'docx')));
+  expect(back.map((drawing) => isInk(drawing) && drawing.type === 'shape' && drawing.line)).toMatchObject([{ width: 1.5, cap: 'round' }, { width: 1.5, cap: 'round' }]);
+  pointer.drawings.draw(eraser());
+  drag([[180, 170], [180, 150]]);
+  expect(drawingsIn(editor.document).map(({ name }) => name)).toEqual(['Ink 2']);
 });
 
 test('the points of a shape are dragged, and the crop of a picture', async () => {

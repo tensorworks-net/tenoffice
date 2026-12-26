@@ -18,7 +18,7 @@ import { trendlineName } from './trend.ts';
 export interface LegendEntryView {
   readonly text: string;
   readonly key: (box: Rect) => readonly Item[]; // draws into the box
-  readonly keyShape: 'square' | 'line' | 'marker';
+  readonly lineWidth?: number;             // where the key is a line
   readonly plot?: string;                  // that it lists something of; none for trendlines
 }
 
@@ -26,14 +26,14 @@ export const inOrder = (plots: readonly PlotView[]): PlotView[] => plots.toSorte
 
 const LINES: ReadonlySet<PlotType> = new Set<PlotType>(['line', 'scatter', 'radar', 'stock', 'paretoLine']);
 
-function seriesKey(view: SeriesView, point: number | undefined, kit: Kit): Pick<LegendEntryView, 'key' | 'keyShape'> {
+function seriesKey(view: SeriesView, point: number | undefined, kit: Kit): Pick<LegendEntryView, 'key' | 'lineWidth'> {
   const { plot } = view.plot;
   if (!LINES.has(plot.type) || plot.threeD || (plot.type === 'radar' && plot.radarStyle === 'filled')) {
-    return { keyShape: 'square', key: (box) => draw(kit, rectPath(box), withoutEffects(fillLook(view, point, kit)), { box }) };
+    return { key: (box) => draw(kit, rectPath(box), withoutEffects(fillLook(view, point, kit)), { box }) };
   }
   const line = lineLook(view, point, kit), marker = markerOf(view, point, kit), lineSeen = line.line?.fill?.type !== 'none';
   return {
-    keyShape: lineSeen ? 'line' : 'marker',
+    ...(lineSeen && { lineWidth: widthOf(line) }),
     key: (box) => {
       const y = box.y + box.height / 2;
       return [
@@ -44,12 +44,14 @@ function seriesKey(view: SeriesView, point: number | undefined, kit: Kit): Pick<
   };
 }
 
+const widthOf = ({ line }: ShapeLook): number => line?.width ?? 0.75;
+
 const withoutEffects = ({ fill, line, style }: ShapeLook): ShapeLook => ({
   ...(fill && { fill }), ...(line && { line }), ...(style && { style: { ...(style.fill && { fill: style.fill }), ...(style.line && { line: style.line }) } }),
 });
 
-const filled = (text: string, look: ShapeLook, kit: Kit): LegendEntryView => ({ text, keyShape: 'square', key: (box) => draw(kit, rectPath(box), withoutEffects(look), { box }) });
-const lined = (text: string, look: ShapeLook, kit: Kit): LegendEntryView => ({ text, keyShape: 'line', key: ({ x, y, width, height }) => draw(kit, segment(x, y + height / 2, x + width, y + height / 2), look, { fill: false }) });
+const filled = (text: string, look: ShapeLook, kit: Kit): LegendEntryView => ({ text, key: (box) => draw(kit, rectPath(box), withoutEffects(look), { box }) });
+const lined = (text: string, look: ShapeLook, kit: Kit): LegendEntryView => ({ text, lineWidth: widthOf(look), key: ({ x, y, width, height }) => draw(kit, segment(x, y + height / 2, x + width, y + height / 2), look, { fill: false }) });
 
 const branchEntries = ({ series: [view] }: PlotView, kit: Kit): LegendEntryView[] => (view ? topLooks(view, kit).map(({ name, look }) => filled(name, look, kit)) : []);
 
@@ -103,7 +105,7 @@ export interface LegendBox {
   paint(box: Rect): Scene;
 }
 
-const LINE = 19.2, LINE_ROOM = 24;         // the line of a series, and what it takes with the room around it
+const lineUnit = (width: number): number => 5.25 + 3 * width; // thick lines are longer: they are 1.6 of these, 2 with the room around them
 const LEAST_PADDING = 1.5;                 // at the sides of a legend beside the plot
 const CLOSER = 1.5;                        // a legend of several rows above or below the plot is less high by so much than its rows
 const NEARLY = 1.3;                        // a word that is too long by less sticks out rather than being broken
@@ -120,8 +122,8 @@ export function layoutLegend(legend: Legend, plots: readonly PlotView[], all: re
   const { keyLead, key, keyGap, rowGap, betweenEntries } = kit.auto.measures, base = fontOf(kit.font, kit.auto.fonts.legend, legend.font), beside = legend.position !== 'top' && legend.position !== 'bottom';
   const shown = all.map((view, place) => ({ view, place })).filter(({ place }) => !legend.entries?.[place]?.hidden);
   if (!shown.length) return undefined;
-  const line = lineHeight(base, kit.environment), lined = shown.some(({ view }) => view.keyShape === 'line');
-  const keyRoom = lined ? LINE_ROOM : (keyLead + key + keyGap) * line, keyWidth = lined ? LINE : key * line, keyAt = lined ? (LINE_ROOM - LINE) / 2 : keyLead * line;
+  const line = lineHeight(base, kit.environment), thickest = Math.max(...shown.map(({ view }) => view.lineWidth ?? -1)), unit = thickest < 0 ? undefined : lineUnit(thickest);
+  const keyRoom = unit ? 2 * unit : (keyLead + key + keyGap) * line, keyWidth = unit ? 1.6 * unit : key * line, keyAt = unit ? 0.2 * unit : keyLead * line;
   const texts = shown.map(({ view, place }) => ({ view, place, font: fontOf(base, legend.entries?.[place]?.font) }));
   const room = Math.max(most.width - keyRoom - (beside || fixed ? 2 * LEAST_PADDING : 0), line);
   const word = largest(texts.flatMap(({ view, font }) => view.text.split(/\s+/).map((part) => textWidth(part, font, kit.environment)))), widest = word > room && word < room * NEARLY ? word : room;
@@ -141,12 +143,13 @@ export function layoutLegend(legend: Legend, plots: readonly PlotView[], all: re
   const kept = pitch * rows > most.height + 0.5 ? entries.slice(0, Math.max(1, Math.floor(most.height / pitch)) * columns) : entries;
   const gap = !single ? between : betweenEntries === 'even' ? Math.min(sum / 5, most.width - sum) / (entries.length + 1) : between;
   const edge = single && betweenEntries === 'even' ? gap : betweenEntries === 'even' && !beside ? 0 : 2 * LEAST_PADDING;
+  const lead = beside && !fixed ? LEAST_PADDING : edge; // what is left beside the plot is behind the names
   const total = { width: 2 * edge + (single ? sum : columns * cell) + (columns - 1) * gap, height: Math.ceil(kept.length / columns) * pitch - closer };
 
   return {
     ...total,
     paint: (box) => {
-      const inCells = fixed && !single, step = inCells ? box.width / columns : cell + gap, start = inCells ? box.x + (step - cell) / 2 : box.x + (box.width - total.width) / 2 + edge, top = box.y + (box.height - total.height - closer) / 2;
+      const inCells = fixed && !single, step = inCells ? box.width / columns : cell + gap, start = inCells ? box.x + (step - cell) / 2 : box.x + (box.width - total.width) / 2 + lead, top = box.y + (box.height - total.height - closer) / 2;
       let x = start;
       const items = kept.flatMap((entry, i): Item[] => {
         if (!single) x = start + (i % columns) * step;
