@@ -16,6 +16,7 @@ export type EastAsianScript = 'Jpan' | 'Hang' | 'Hans' | 'Hant';
 
 export interface SubstituteOptions {
   readonly hints?: ReadonlyMap<string, FontHint>;                    // by family, in small letters
+  readonly instead?: string;                                         // of a font that nobody knows and that is for no script or symbols
   readonly substitutes?: Readonly<Record<string, readonly string[]>>; // to look at before our own table, by family in small letters
 }
 
@@ -212,6 +213,12 @@ function alike(family: string, { substitutes }: SubstituteOptions): string[] {
   })];
 }
 
+// Whether it is one for which the application has a font of its own.
+function isUnknown(family: string, { hints, instead }: SubstituteOptions): boolean {
+  const { script, kind } = hints?.get(plain(family)) ?? {};
+  return instead !== undefined && !script && !scriptOfName(family) && kind !== 'symbol' && !BY_NAME.has(canonicalName(family));
+}
+
 // Families to try for one that a document names, the best first. The first is the font itself.
 export function candidates(family: string, options: SubstituteOptions = {}): string[] {
   const hint = options.hints?.get(plain(family)) ?? {}, { alternatives = [], kind: said } = hint, [usual, others] = forScript(family, hint) ?? [];
@@ -220,6 +227,7 @@ export function candidates(family: string, options: SubstituteOptions = {}): str
   return [...new Set([...alike(family, options), ...alternatives.flatMap((name) => alike(name, options)),
     ...(usual ? alike(usual, options) : []), ...(others?.split(', ') ?? []),
     ...(script ? OF_SCRIPT[script][kind === 'sans' ? 'sans' : 'serif'][1].split(', ') : []),
+    ...(isUnknown(family, options) ? alike(options.instead!, options) : []),
     ...((HEAVY_NAMES.test(family) && OF_HEAVY[kind]) || []), ...OF_KIND[kind]])];
 }
 
@@ -260,6 +268,7 @@ export class Substitutes {
   // The font whose measures text is to have, in small letters: what Office would take, though it is not here.
   measuredAs(family: string): string {
     const { by, own } = this.choose(family), hint = own && by === 'guess' ? this.document?.hints.get(plain(family)) : undefined;
+    if (own && by === 'guess' && !hint?.alternatives && isUnknown(family, this.document!)) return canonicalName(this.document!.instead!);
     return canonicalName(hint && !hint.alternatives ? forScript(family, hint)?.[0] ?? family : family);
   }
 
@@ -282,10 +291,10 @@ export class Substitutes {
   // A font that is here goes before the one in the document, and that before others. Our table knows better than a hint
   // what is as wide.
   private withDocument(family: string, shared: Substitutes): Choice {
-    const usual = shared.choose(family), { hints, embedded } = this.document!, name = plain(family);
+    const usual = shared.choose(family), { hints, embedded, instead } = this.document!, name = plain(family);
     if (usual.by === 'name') return usual;
     const own = embedded.get(name)?.[0]?.family;
     if (own !== undefined && this.isThere(own)) return { family: own, by: 'name', own: true };
-    return usual.by === 'table' || !hints.has(name) ? usual : { ...shared.find(family, { ...this.options, hints }), own: true };
+    return usual.by === 'table' || !(hints.has(name) || instead) ? usual : { ...shared.find(family, { ...this.options, hints, ...(instead && { instead }) }), own: true };
   }
 }

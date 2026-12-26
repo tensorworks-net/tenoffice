@@ -83,6 +83,14 @@ function normal(text: string): string {
   return /[\u0590-\u08ff]/.test(plain) ? [...plain].sort().join('') : plain;
 }
 
+// Without bullets and other symbols. In a PDF of Office they have the code they have in their font (Wingdings), and ours are
+// Unicode's or drawn as shapes, so that only the pictures can tell whether they are right.
+export const withoutSymbols = (words: readonly Word[]): Word[] => words.flatMap((word) => {
+  const text = word.text.replace(SYMBOLS, '');
+  return !text ? [] : [text === word.text ? word : { ...word, text }];
+});
+const SYMBOLS = /(?![\x20-\x7e])[\p{Co}\p{So}\p{Sm}\ufe0f•·]/gu;
+
 const distance = (a: Word, b: Word): number => Math.hypot(a.x - b.x, a.y - b.y);
 
 // ---- how far apart ----

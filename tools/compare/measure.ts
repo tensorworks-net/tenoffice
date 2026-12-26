@@ -7,8 +7,8 @@ import { layOut, painted, pdfOf, picturesOf, rasterized } from './ours.ts';
 import { wordsOfPdf } from './pdf-words.ts';
 import { likeness, strangeness } from './pictures.ts';
 import type { Task } from './pool.ts';
-import { MOST_PAGES, readReference, referencePicture, referenceWords } from './reference.ts';
-import { compareWords, type TextResult } from './words.ts';
+import { against, MOST_PAGES, readReference, referencePicture, referenceWords } from './reference.ts';
+import { compareWords, type TextResult, type Word, withoutSymbols } from './words.ts';
 
 export interface Result {
   readonly sha256: string;
@@ -33,6 +33,8 @@ export interface Result {
 // that Excel made (WMF), it stands where we have it.
 export const HIGHER: readonly string[] = ['xls', 'xlt'];
 export const FORGIVING = 5;                // steps, some seven points in all
+
+const told = (words: readonly Word[]): readonly Word[] => (against() ? withoutSymbols(words) : words);
 
 // Milliseconds of computing so far. The clock would say more about what else the machine is doing.
 const computed = (): number => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
@@ -72,7 +74,7 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
       pages: pages.length,
       expectedPages,
       size: expected.every(({ width, height }, i) => !pages[i] || (Math.abs(pages[i].width - width) < 1 && Math.abs(pages[i].height - height) < 1)),
-      text: rounded(compareWords(found, words, HIGHER.includes(format) ? 3 : 0)),
+      text: rounded(compareWords(told(found), told(words), HIGHER.includes(format) ? 3 : 0)),
       looks,
       strange,
       amiss,

@@ -32,6 +32,12 @@ describe('what a document says about its fonts', () => {
     expect(own.metrics(at('STSongti-SC-Regular')).ascent).toBe(fonts.metrics(at('SimSun')).ascent);
     expect(own.metrics(at('Other')).ascent).not.toBe(fonts.metrics(at('SimSun')).ascent);
   });
+  test('in a presentation Calibri for one that nobody knows, as in PowerPoint', () => {
+    const fonts = fontsFor({ ...documentWith({ Nobody: { panose: '02020603050405020304' }, Typed: { family: 'modern', pitch: 'fixed' }, Other: { alternative: 'Bell MT' } }), slides: [] }, all);
+    expect(['Nobody', 'Typed', 'ITC Officina Sans Book', 'Other', 'Times', 'Verdana'].map(fonts.resolve.bind(fonts)))
+      .toEqual(['Carlito', 'Carlito', 'Carlito', 'Gelasio', 'Liberation Serif', all.resolve('Verdana')]);
+    expect(fontsFor({ media: {}, slides: [] }, all).resolve('Nobody')).toBe('Carlito');
+  });
   test('nothing said, nothing new', () => {
     expect(fontsFor({ media: {} }, all)).toBe(all);
     expect(fontsFor(documentWith({ Arial: {}, Foo: { family: 'auto', pitch: 'variable', charset: '00', alternative: 'foo' } }), all)).toBe(all);

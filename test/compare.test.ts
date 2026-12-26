@@ -10,7 +10,7 @@ import { wordsOfPdf } from '../tools/compare/pdf-words.ts';
 import { keep, previous, summary } from '../tools/compare/report.ts';
 import { varied } from '../tools/compare/sample.ts';
 import { wordsOf } from '../tools/compare/scene-words.ts';
-import { compareWords, matchWords, type Word } from '../tools/compare/words.ts';
+import { compareWords, matchWords, type Word, withoutSymbols } from '../tools/compare/words.ts';
 import { toPdf } from '../src/core/paint/pdf.ts';
 import type { Page } from '../src/core/paint/scene.ts';
 import { canvas, fonts } from '../tools/environment.ts';
@@ -70,6 +70,12 @@ test('lines that break elsewhere show in the line starts', () => {
   expect(result.missing).toBe(0);
   expect(result.breaks).toBeLessThan(0.2);
   expect(result.line).toBeLessThan(0.3);
+});
+
+test('symbols can be left out, whatever their code', () => {
+  const [word] = words(1);
+  const texts = ['\uf0ae', '\u26ab', '•', '\u{1f5f4}', '\u239f', '\uf0aeAgenda', 'a+b', '–', '12'].map((text) => ({ ...word!, text }));
+  expect(withoutSymbols(texts).map(({ text }) => text)).toEqual(['Agenda', 'a+b', '–', '12']);
 });
 
 test('ligatures and invisible characters are the same word', () => {

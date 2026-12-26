@@ -15,6 +15,7 @@ import { canonicalName, type EastAsianScript, type FontHint, type FontKind, kind
 export interface DocumentFonts {
   readonly hints: ReadonlyMap<string, FontHint>;                    // by family, in small letters
   readonly embedded: ReadonlyMap<string, readonly EmbeddedFace[]>;
+  readonly instead?: string;                                         // of one that nobody knows
 }
 
 // Named as `FontFace` wants it. The family has a name of its own: another document may have the same with other letters.
@@ -27,7 +28,10 @@ export interface EmbeddedFace {
   readonly isPacked: boolean;
 }
 
-type Source = Pick<OfficeDocument, 'fonts' | 'media'>;
+type Source = Pick<OfficeDocument, 'fonts' | 'media'> & { readonly slides?: unknown };
+
+// PowerPoint 2021 takes Calibri for every font that is not there, whatever kind the file says it is (asked with 14 names, 7 kinds each).
+const FOR_SLIDES: DocumentFonts = { hints: new Map(), embedded: new Map(), instead: 'Calibri' };
 
 // `Fonts` for one document. They share what they know with those for all, and are the same object if the document says
 // nothing, or nothing new since the last time.
@@ -50,21 +54,22 @@ const added = new WeakSet<EmbeddedFace>();
 
 const known = new WeakMap<object, { readonly own: DocumentFonts | undefined }>();
 
-export function documentFonts({ fonts, media }: Source): DocumentFonts | undefined {
-  if (!fonts) return undefined;
+export function documentFonts({ fonts, media, slides }: Source): DocumentFonts | undefined {
+  const usual = slides ? FOR_SLIDES : undefined;
+  if (!fonts) return usual;
   let found = known.get(fonts);
-  if (!found) known.set(fonts, (found = { own: collect(fonts, media) }));
+  if (!found) known.set(fonts, (found = { own: collect(fonts, media, usual) }));
   return found.own;
 }
 
-function collect(fonts: Readonly<Record<string, FontInfo>>, media: Source['media']): DocumentFonts | undefined {
+function collect(fonts: Readonly<Record<string, FontInfo>>, media: Source['media'], usual: DocumentFonts | undefined): DocumentFonts | undefined {
   const hints = new Map<string, FontHint>(), embedded = new Map<string, readonly EmbeddedFace[]>();
   for (const [name, info] of Object.entries(fonts)) {
     const hint = hintOf(name, info), faces = facesOf(name, info, media);
     if (hint) hints.set(plain(name), hint);
     if (faces.length) embedded.set(plain(name), faces);
   }
-  return hints.size || embedded.size ? { hints, embedded } : undefined;
+  return hints.size || embedded.size ? { ...usual, hints, embedded } : usual;
 }
 
 // ---- hints ----

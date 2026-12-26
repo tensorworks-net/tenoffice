@@ -36,9 +36,10 @@ const paint = (drawing: Drawing, own = environment): Item[] => flat(paintDrawing
 const paths = (items: readonly Item[]): PathItem[] => items.filter((item) => item.type === 'path');
 const colorOf = (item: PathItem | undefined): unknown => (item?.fill?.type === 'solid' ? item.fill.color : undefined);
 
-test('an optional hyphen is a hyphen like any other', () => { // testOptionalHyphen.pptx; Excel's text is not known to do so
-  const written = (lineHeight?: 'fonts') => shapeParagraphs(richText([paragraph('a\u00adb', { ...(lineHeight && { lineHeight }) })]), { styles: [] }, environment)[0]!.paragraph.inlines.map((inline) => ('text' in inline ? inline.text : ''))[0];
-  expect([written(), written('fonts')]).toEqual(['a-b', 'a\u00adb']);
+test('an optional hyphen is only seen where a line ends with it, as in PowerPoint 2021', () => {
+  const lines = (width: number) => layoutParagraph(shapeParagraphs(richText([paragraph('aaaa\u00adbbbb')]), { styles: [asListStyle({ size: 10 })] }, environment)[0]!.paragraph,
+    { fonts: environment.fonts, width }).lines.map((line) => line.fragments.map((fragment) => ('text' in fragment ? fragment.text?.replaceAll('\u00ad', '') ?? '' : '')).join('').trim());
+  expect([lines(200), lines(30)]).toEqual([['aaaabbbb'], ['aaaa-', 'bbbb']]);
 });
 
 test('words are divided in paragraphs that ask for it, if it is known where, but none of less than five letters', () => {

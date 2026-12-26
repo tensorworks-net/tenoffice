@@ -13,7 +13,7 @@ import { LEAST_WORD } from '../../text/hyphenation.ts';
 import type { BlockParagraph, LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../text/layout.ts';
 import type { Bullet, CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../text/properties.ts';
 import { fontRole, graphemes } from '../../text/layout/characters.ts';
-import { isEmpty, isParagraph, OPTIONAL_HYPHEN, type Embed, type Inline, type Paragraph, type RichText } from '../../text/text.ts';
+import { isEmpty, isParagraph, type Embed, type Inline, type Paragraph, type RichText } from '../../text/text.ts';
 import type { DrawingEnvironment } from './environment.ts';
 import { letterLook } from './letters.ts';
 import { bulletNumber } from './numbering.ts';
@@ -40,7 +40,7 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
     const inherited = cascadeCharacter(options.styles, level);
     const style = (own: CharacterProps | undefined): TextStyle => textStyle(mergeCharacter(inherited, own), options.box, environment);
     const content = paragraph.content.map((inline): LayoutInline => {
-      const look = style(inline.props), text = props.lineHeight === 'fonts' ? inline.text ?? '' : inline.text?.replaceAll(OPTIONAL_HYPHEN, '-') ?? ''; // which PowerPoint shows wherever it stands
+      const look = style(inline.props), text = inline.text ?? '';
       return inline.embed ? embedInline(inline, inline.embed, look, inline.props.language ?? inherited.language, options) : { text, style: directed(look, text) };
     });
     const { inlines, alone = false } = withEquations(content, props, style, options, environment);

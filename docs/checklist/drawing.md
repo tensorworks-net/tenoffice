@@ -165,7 +165,7 @@ Checked by rendering all presets, at their defaults and with every handle at bot
   PowerPoint gives them (369332 EMU for a line of 18 points)
 - [-] The dots of `vertOverflow="ellipsis"`: clipped without them. In the corpus it is charts that say it, whose texts have no box to overflow
 - [x] `spcFirstLastPara`, in points and percent
-- [x] An optional hyphen is seen wherever it stands, as PowerPoint's thumbnails have it (`testOptionalHyphen.pptx`). In Excel's text it is not, about which nothing is known
+- [x] An optional hyphen is only seen at the end of a line, as PowerPoint 2021 has it. (The thumbnail in `testOptionalHyphen.pptx`, made by an older one, shows it in the middle of a word too)
 - [x] List styles, bullets and numbers that go on or start over
 - [x] The symbol font (`a:sym`) for the characters U+F000 to U+F0FF only
 - [x] Marks at the ends of Hebrew and Arabic runs go along with them, by the run's language
