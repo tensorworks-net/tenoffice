@@ -46,11 +46,12 @@ it('finds what Excel refuses though the specification allows it', async () => {
     tableStyles: { Own: { parts: { headerRow: { format: { font: { bold: true } } } } } },
     sheets: [{
       name: 'One', rows: [['Name', 'Count'], ['a', 1], ['b', 2]], conditions: [{ ranges: 'B2:B3', rule: icons }],
-      filter: { range: 'A1:B3', columns: { 1: { type: 'dynamic', kind: 'aboveAverage' } } },
+      filter: { range: 'A1:B3', columns: { 1: { type: 'dynamic', kind: 'aboveAverage' } } }, charts: [{ kind: 'pie', data: 'A1:B3', at: 'E1:L16' }],
     }],
   }));
   const rules = (before: readonly number[], after: readonly number[]): string[] => changed(before, after, file);
   expect(strictXls(file)).toEqual([]);
+  expect(rules([1, 0x0f, 0, 0x33, 0x10], [1, 0x0d, 0, 0x33, 0x10])).toEqual(['A legend lacks its second bit, and Excel does not open the file']);
   const head = [0x8d, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   expect(rules([...head, 3], [...head, 2])).toEqual([expect.stringContaining('lacks the first bit')]);
   expect(rules([0, 0, 0, 3, 0, 0, 4], [0, 0, 0, 5, 0, 0, 4])).toContain('A rule has another number of icons than its set');

@@ -1,7 +1,9 @@
 // What Excel 2021 wants of an .xls where the specification says otherwise or nothing: asked of it with one small workbook for each
 // feature (tools/office/features.ts), and taken from what it writes itself. What it does not open is a rule of test/strict as well.
 import { expect, test } from 'vitest';
+import type { Drawing } from '../../core/drawing/model.ts';
 import { RECORD } from '../../core/ole/biff/records.ts';
+import { C } from '../../core/ole/chart/records.ts';
 import { readCfb, writeCfb, type CfbStream } from '../../core/package/cfb.ts';
 import { calculate } from '../formula/index.ts';
 import { createWorkbook, type NewSheet, type NewWorkbook } from '../index.ts';
@@ -102,4 +104,15 @@ test('a column that says no width has that of the sheet, or the one that Excel g
     (await recordsOf(book({ columns: [null, { hidden: true }], ...(defaults && { defaults }) }), RECORD.ColInfo))[0]!.slice(8, 12);
   expect(await widthOf()).toBe('2409');
   expect(await widthOf({ columnWidth: 20 })).toBe('0014');
+});
+
+test('a legend that stands freely has the bit that is to be ignored', async () => {
+  const workbook = book({ charts: [{ kind: 'column', data: 'A1:B3', at: 'E1:L16' }] }), [sheet] = workbook.sheets, [placed] = sheet!.drawings!;
+  const flagsOf = async (layout?: { readonly x: number; readonly y: number }): Promise<string> => {
+    const drawing = placed!.drawing as Extract<Drawing, { type: 'chart' }>, legend = { position: 'right', ...(layout && { layout: { ...layout, xEdge: true, yEdge: true } }) } as const;
+    const drawings = [{ ...placed!, drawing: { ...drawing, chart: { ...drawing.chart, legend } } }];
+    return (await recordsOf({ ...workbook, sheets: [{ ...sheet!, drawings }] }, C.Legend))[0]!.slice(32);
+  };
+  expect(await flagsOf()).toBe('03011f00');
+  expect(await flagsOf({ x: 0.6, y: 0.3 })).toBe('07011200');
 });

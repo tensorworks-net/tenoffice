@@ -100,6 +100,7 @@ function checkXlsx(read: Read, tell: Tell): void {
   for (const [part, text] of read(/^xl\/(?:slicerCaches|timelineCaches)\/[^/]*\.xml$/)) {
     const name = attribute(/<(?:\w+:)?(?:slicer|timeline)CacheDefinition[^>]*>/.exec(text)?.[0] ?? '', 'name');
     if (name !== undefined && !names.has(name)) tell('A slicer has no name in the workbook', `${part}: ${name}`);
+    if (/ pivotCacheId="0"/.test(text)) tell('A slicer has the pivot cache 0, and Excel does not open the file', part);
   }
   for (const [name, text] of read(/^xl\/(?:worksheets|tables)\/[^/]*\.xml$/)) for (const [sort, first = ''] of text.matchAll(/<(?:\w+:)?sortState ([^>]*)>.*?<\/(?:\w+:)?sortState>/gs)) {
     const area = parseRange(attribute(` ${first}`, 'ref') ?? ''), isAcross = /columnSort="(?:1|true)"/.test(first), asked = new Set<string>();
@@ -128,7 +129,7 @@ function* recordsOf(data: Uint8Array): Generator<readonly [type: number, data: U
     yield [type, data.subarray(at, at += size)];
   }
 }
-const NAME = 39, CACHE = 1077, CACHE_PIVOTS = 1085;
+const NAME = 39, CACHE = 1077, CACHE_PIVOTS = 1085, CACHE_ITEMS = 1100;
 const wide = (data: Uint8Array, at: number): string => new TextDecoder('utf-16le').decode(data.subarray(at + 4, at + 4 + 2 * new DataView(data.buffer, data.byteOffset).getUint32(at, true)));
 
 function checkXlsb(parts: ReturnType<typeof readZip>, read: Read, tell: Tell): void {
@@ -137,6 +138,7 @@ function checkXlsb(parts: ReturnType<typeof readZip>, read: Read, tell: Tell): v
   for (const [part, entry] of parts) if (/^xl\/slicerCaches\/[^/]*\.bin$/.test(part)) {
     const records = [...recordsOf(entry.read())], begin = records.find(([type]) => type === CACHE);
     if (begin) caches.push([part, wide(begin[1], 0)]);
+    if (records.some(([type, data]) => type === CACHE_ITEMS && !data.subarray(4, 8).some(Boolean))) tell('A slicer has the pivot cache 0, and Excel does not open the file', part);
     if (!records.some(([type]) => type === CACHE_PIVOTS)) tell('A slicer does not say which pivot tables it is for, not even that there are none', part);
   }
   for (const [part, name] of caches) if (!names.has(name!)) tell('A slicer has no name in the workbook', `${part}: ${name}`);

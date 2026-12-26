@@ -142,7 +142,8 @@ export function writeLegend(target: TextTarget, legend: Legend, inTable = false)
     : [3400, 1700, 500, 600] as const;
   writeNode(records, C.Legend, (out) => {
     for (const value of place) out.u32(value);
-    out.u8(isFree ? FREE : side).u8(1).u16((isFree ? 0 : 0x0f) | (isTall ? 0x10 : 0) | (inTable ? 0x20 : 0));
+    // Excel does not open a file whose second bit is not set, which is to be ignored
+    out.u8(isFree ? FREE : side).u8(1).u16((isFree ? 2 : 0x0f) | (isTall ? 0x10 : 0) | (inTable ? 0x20 : 0));
   }, () => {
     writePlace(target, [place[0], place[1], 0, 0], OF_CHART);
     const own = font && { font }, shown = chartFont(target, font);

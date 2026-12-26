@@ -1,9 +1,14 @@
 // What Excel 2021 wants of a file beyond what the documents say: without it the file is not opened, or something is shown otherwise.
 // Asked of it with one small workbook for each feature (tools/office/features.ts).
 import { expect, test } from 'vitest';
+import { applyAll } from '../../core/document/op.ts';
 import { Package } from '../../core/package/opc.ts';
 import { richText } from '../../core/text/text.ts';
 import { createWorkbook, read, write, type CellComment, type NewSheet, type Workbook } from '../index.ts';
+import { select } from '../edit/selection.ts';
+import { insertSlicers } from '../edit/slicers.ts';
+import { calculate } from '../formula/index.ts';
+import { environment } from '../layout/testing.ts';
 
 const book = (sheet: Omit<NewSheet, 'name'>, more: Partial<Workbook> = {}): Workbook =>
   ({ ...createWorkbook({ sheets: [{ name: 'S', ...sheet }] }), ...more });
@@ -61,4 +66,17 @@ test('the name of a table alone has brackets in the formulas of a file', async (
   });
   expect([...(await partOf(workbook, SHEET)).matchAll(/<f>(.*?)<\/f>/g)].map(([, text]) => text)).toEqual(['ROWS(fruit[])+Fruits+LEN("Fruit")', 'SUM(Fruit[N])']);
   expect(await partOf(workbook, '/xl/workbook.xml')).toContain('>Fruit[]</definedName>');
+});
+
+test('slicers never say that their pivot cache is 0, which a workbook may call it', async () => {
+  const rows = [['Kind', 'Count'], ['a', 1], ['b', 2]];
+  const made = await calculate(createWorkbook({ sheets: [{ name: 'S', rows }, { name: 'P', pivots: [{ source: 'S!A1:B3', at: 'A3', rows: ['Kind'], values: ['Count'] }] }] }));
+  const { ops } = insertSlicers(made, select(1, 'A4'), ['Kind'], { fonts: environment.fonts }), { sheets, pivotCaches, ...rest } = applyAll(made, ops);
+  const workbook = {
+    ...rest, pivotCaches: { 0: Object.values(pivotCaches!)[0]! },
+    sheets: sheets.map((sheet) => (sheet.pivots ? { ...sheet, pivots: sheet.pivots.map((pivot) => ({ ...pivot, cache: '0' })) } : sheet)),
+  };
+  expect(await partOf(workbook, '/xl/workbook.xml')).toContain('<pivotCache cacheId="0"');
+  expect(await partOf(workbook, '/xl/slicerCaches/slicerCache1.xml')).toContain('<tabular pivotCacheId="1"');
+  expect(await partOf(workbook, '/xl/pivotCache/pivotCacheDefinition0.xml')).toContain('<x14:pivotCacheDefinition pivotCacheId="1"');
 });

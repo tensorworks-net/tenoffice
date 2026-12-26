@@ -63,7 +63,7 @@ export function slicerWriter(workbook: Workbook, extension: string, onWarning?: 
       if (!users.has(key)) return definition;
       const list = elements(child(definition, 'x:extLst')), own = list.find(({ attributes: { uri = '' } }) => uri.toUpperCase() === DATA_14.toUpperCase());
       const old = child(own, 'x14:pivotCacheDefinition'), said = Number(attribute(old, 'pivotCacheId') || NaN), used = new Set(numbers.values());
-      let id = Number.isInteger(said) && !used.has(said) ? said : number;
+      let id = Math.max(1, Number.isInteger(said) && !used.has(said) ? said : number); // with 0 Excel does not open the file
       while (used.has(id)) id++;
       numbers.set(key, id);
       const now = xml('x:ext', { uri: DATA_14 }, { name: 'x14:pivotCacheDefinition', attributes: { ...old?.attributes, pivotCacheId: String(id) }, children: old?.children ?? [] });
