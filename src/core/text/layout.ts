@@ -67,8 +67,9 @@ export type LayoutInline =
   // With `pieces` these are laid out in its place, and a line may end between them; `rtl` says which way they go.
   | { readonly embed: Embed; readonly style: TextStyle; readonly width: number; readonly ascent: number; readonly descent: number;
     readonly scene?: Scene; readonly pieces?: readonly ObjectPiece[]; readonly rtl?: boolean }
-  // Text that is not in the document and counts as the one object it comes from: a field's result, a note's number.
-  | { readonly embed: Embed; readonly style: TextStyle; readonly shows: string }
+  // Text that is not in the document and counts as the one object it comes from: a field's result, which is text for what is beside it, or a note's
+  // number, which is none.
+  | { readonly embed: Embed; readonly style: TextStyle; readonly shows: string; readonly isText?: true }
   // A tab that goes to a place of its own, whatever the tab stops: Word's w:ptab. `at` is from the edge of the text area.
   | { readonly embed: Embed; readonly style: TextStyle; readonly tab: TabStop }
   // One that takes no room, but keeps its place in the count of characters: a bookmark, a floating picture's anchor.
@@ -169,7 +170,7 @@ export interface LineCompatibility {
   // Tabs as Word has them: a word that does not fit behind one takes it along to the next line.
   readonly wordTabs?: boolean;
   readonly wordBlanks?: boolean;           // in a paragraph that runs right to left, spaces after English words run with them if the words are not marked `rtl`
-  // Spaces beside one another or a letter of East Asia, where a line begins and after tabs are half as wide as such a letter, or as the letters of
+  // Spaces beside one another, an object or a letter of East Asia, where a line begins and after tabs are half as wide as such a letter, or as the letters of
   // their own font are on average: Word, in documents made for East Asia and in old RTF.
   readonly balanceSpaces?: 'half' | 'average';
 }

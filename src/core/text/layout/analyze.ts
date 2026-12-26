@@ -85,8 +85,9 @@ const BOUNDARY_NEUTRAL = BIDI_CLASS.values.indexOf('BN');
 const ASCII = /^[ -~]*$/;
 const EAST_ASIAN_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}々〆ー]/u;
 export const HANGS = /^[、。，．､｡,.]$/;  // punctuation that may stand in the margin after a letter of East Asia
-// Spaces that may be balanced, and what they are balanced with: other spaces, letters of East Asia, and before them tabs and the ends of lines.
-const BLANK = /[ \u00a0]/, AFTER_WIDE = /[ \u00a0\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/, BEFORE_WIDE = new RegExp(`[\t\v\f\x0e]|${AFTER_WIDE.source}`);
+// Spaces that may be balanced, and what they are balanced with: other spaces, letters of East Asia, pictures and numbers of notes, and before them tabs
+// and the ends of lines.
+const BLANK = /[ \u00a0]/, AFTER_WIDE = /[ \u00a0\ufffc\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/, BEFORE_WIDE = new RegExp(`[\t\v\f\x0e]|${AFTER_WIDE.source}`);
 const HANGUL = /\p{Script=Hangul}/u;
 const OTHER_LETTER = /[\u0590-\u109f\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uffef\u1780-\u17ff\u1950-\u1c7f\ua840-\ua95f\ua980-\uab2f\ufb1d-\ufdff\ufe70-\ufeff]/;
 const SIGN = /[ \xa0\u2000-\u2bff]/, NO_SIGN = /[^ \xa0\u2000-\u2bff]/; // of no script to LibreOffice
@@ -355,11 +356,21 @@ class Analyzer {
     if (at > start) this.items.push({ ...item, start, end: at });
   }
 
+  // The next character that Word sees there. It passes over what is hidden, bookmarks and the ends of fields, and has the letters of a field's result.
+  private beside(at: number, step: 1 | -1): string | undefined {
+    for (let i = at + step; i >= 0 && i < this.text.length; i += step) {
+      const inline = this.inlineAt[i]!;
+      if ('text' in inline ? !inline.hidden : 'width' in inline || 'tab' in inline || ('shows' in inline && !inline.isText)) return this.text[i];
+      if ('shows' in inline) return inline.shows.at(step === 1 ? 0 : -1);
+    }
+    return undefined;
+  }
+
   // As `balanceSpaces` says. One between two words of Latin letters stays as it is.
   private addBalanced(item: Item): void {
     const { font, options, style } = item, wide = this.paragraph.compatibility!.balanceSpaces === 'half' ? font.size / 2 : this.fonts.averageWidth?.(font);
     const isWide = (i: number): boolean => i < item.end && BLANK.test(this.text[i]!)
-      && (i === 0 || style.font.hint === 'eastAsian' || BEFORE_WIDE.test(this.text[i - 1]!) || AFTER_WIDE.test(this.text[i + 1] ?? ''));
+      && (style.font.hint === 'eastAsian' || BEFORE_WIDE.test(this.beside(i, -1) ?? ' ') || AFTER_WIDE.test(this.beside(i, 1) ?? ''));
     let { start } = item;
     for (let i = start; wide !== undefined && i < item.end; i++) {
       if (!isWide(i)) continue;

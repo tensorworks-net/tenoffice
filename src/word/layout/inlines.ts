@@ -84,7 +84,7 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
         if (shown?.replaces) covered++;
         if (shown?.depends && RANK[shown.depends] > RANK[depends]) depends = shown.depends;
         const old = shown?.replaces && !context.fieldCodes ? oldLook(embed, content.slice(place + 1)) : undefined;
-        inlines.push(shown?.text ? { embed, style: old ? context.style(old, index).style : style, shows: shown.text } : { embed, style });
+        inlines.push(shown?.text ? { embed, style: old ? context.style(old, index).style : style, shows: shown.text, isText: true } : { embed, style });
         continue;
       }
       if (embed.type === 'fieldEnd') {

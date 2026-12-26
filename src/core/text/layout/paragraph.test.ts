@@ -308,6 +308,15 @@ describe('between scripts', () => {
     expect(['日 日', '日   a', 'a  b', 'ab 日', 'a b', ' a', 'a\v b', 'a\u00a0b', 'a\u00a0 b'].map((text) => [width(text), width(text, 'half'), width(text, 'average')]))
       .toEqual([[22, 25, 24], [21, 30, 27], [14, 20, 18], [22, 25, 24], [12, 12, 12], [7, 10, 9], [7, 10, 9], [15, 15, 15], [17, 20, 18]]);
   });
+  test('also beside pictures and numbers of notes, but not beside fields and bookmarks', () => { // asked of Word 2021
+    const embed = { type: 'any' }, gained = (...between: LayoutInline[]): number => {
+      const end = (balanceSpaces?: 'half') => layoutParagraph(para([{ text: 'a ', style }, ...between, { text: ' b', style }], balanceSpaces && { compatibility: { balanceSpaces } }),
+        { fonts: { ...fonts, width: (text, font, options) => fonts.width(text, font, options) - 3 * (text.match(/ /g)?.length ?? 0) }, width: 200 }).lines[0]!.width;
+      return end('half') - end();
+    };
+    expect([gained({ embed, style, width: 20, ascent: 5, descent: 0 }), gained({ embed, style, shows: '1' }), gained({ embed, style, shows: '1', isText: true })]).toEqual([6, 6, 0]);
+    expect([gained({ embed, style }), gained({ text: 'x', style, hidden: true }), gained({ embed, style }, { text: 'x', style }, { embed, style })]).toEqual([6, 6, 0]); // two beside each other, or none
+  });
   test('but not where a line is broken', () => {
     const result = layout('日日ab', 22, { autoSpaceLatin: true });
     expect(texts(result)).toEqual(['日日', 'ab']);
