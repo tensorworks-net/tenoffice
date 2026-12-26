@@ -70,7 +70,7 @@ short() {
 
 closed=~/.cache/tenoffice/closed-$host
 case ${1:-help} in
-  help|pull|queue) ;;
+  help|pull) ;;
   *) if [ -e "$closed" ] && [[ " $(cut -d: -f1 "$closed") " != *" $1 "* ]]; then
       echo "NOT RUN: $host is closed for now. Open there: $(cat "$closed")" >&2; exit 75
     fi ;;
