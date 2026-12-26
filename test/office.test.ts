@@ -54,6 +54,7 @@ const REFUSED: Readonly<Record<string, readonly string[]>> = {
   'letter.doc': ['The list of the pages of formatting is at the start of the table stream'],
   'control.docx': ['A control has something in it that is not for its kind'],
   'bound.docx': ['A control has something in it that is not for its kind'],
+  'preview.docx': ['The parts have more than one address for w15'],
   'twice.docx': ['Two places refer to the same comment'],
   'twice.rtf': ['Two places refer to the same comment'],
   'dates.docx': ['A date of the properties is none for Office'],

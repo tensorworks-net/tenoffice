@@ -214,6 +214,7 @@ const drafts: Readonly<Record<string, string>> = {
   'http://schemas.openxmlformats.org/spreadsheetml/2006/5/main': 'x', // betas of Office 2007
   'http://schemas.microsoft.com/office/excel/2006/2': 'x',
   'http://schemas.openxmlformats.org/drawingml/2006/3/main': 'a',
+  'http://schemas.microsoft.com/office/word/2010/11/wordml': 'w15', // the preview of Office 2013
 };
 
 function draftPrefix(uri: string): string | undefined {

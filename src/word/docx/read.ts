@@ -1,6 +1,6 @@
 // Reads a WordprocessingML file: the main part with what its text refers to, and the parts beside it. Parts and elements
 // that the model has no place for are kept.
-import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
+import { DocumentError, type KeptPart, type ReadOptions } from '../../core/document/document.ts';
 import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { chartsOf, forPart } from '../../core/drawing/ooxml/context.ts';
@@ -76,6 +76,13 @@ function readBackground(element: XmlElement | undefined, context: ReadContext): 
   return { ...(color && { background: color }), ...(fill && { backgroundFill: fill }) };
 }
 
+// Files of the preview of Office 2013 have another address for w15. Word 2021 opens none that has both, as ours would beside parts that are kept.
+const PREVIEW = 'http://schemas.microsoft.com/office/word/2010/11/wordml', FINAL = 'http://schemas.microsoft.com/office/word/2012/wordml';
+function current(part: KeptPart): KeptPart {
+  const { type, data } = part, text = new TextDecoder();
+  return type.endsWith('xml') && text.decode(data.subarray(0, 4096)).includes(PREVIEW) ? { ...part, data: new TextEncoder().encode(text.decode(data).replaceAll(PREVIEW, FINAL)) } : part;
+}
+
 // ---- the document ----
 
 // The files that are to be put into the text (`hasChunks`) stay in it as they are.
@@ -136,7 +143,7 @@ export function readParts(file: Package, options: ReadOptions, drawings: Drawing
   for (const { id, type, target, uri, external } of file.relationships('')) {
     if (!external && !BY_FILE.has(type)) context.keeper.part(target, { source: '', id, type, ...(uri && { uri }) });
   }
-  const { parts: kept } = context.keeper, document: WordDocument = {
+  const kept = Object.fromEntries(Object.entries(context.keeper.parts).map(([name, part]) => [name, current(part)])), document: WordDocument = {
     kind: 'word', body: content, section: section as SectionProps, headers, ...styles, ...numbering, comments: allComments, settings, theme,
     ...(fonts && { fonts }), ...readBackground(child(root, 'w:background'), context), ...(Object.keys(separators).length && { noteSeparators: separators }), ...(sources && { bibliography: sources.bibliography }),
     media: context.media.media, properties, ...(Object.keys(kept).length && { kept: { format: 'docx', parts: kept } }),

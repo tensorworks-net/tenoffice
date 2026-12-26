@@ -3,7 +3,8 @@ import { apply } from '../../core/document/op.ts';
 import { embedded, isParagraph, paragraph, plainText, richText, run, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, Table, WordDocument, WordEmbed } from '../model.ts';
 import { createDocument } from '../create.ts';
-import { bodyOf, documentOf, fileOf, partOf, readPackage } from './testing.ts';
+import { MAIN } from './parts.ts';
+import { bodyOf, documentOf, fileOf, partOf, readPackage, written } from './testing.ts';
 
 const p = (content: string, props = ''): string => (props || content ? `<w:p>${props && `<w:pPr>${props}</w:pPr>`}${content}</w:p>` : '<w:p/>');
 const r = (text: string, props = ''): string => `<w:r>${props && `<w:rPr>${props}</w:rPr>`}<w:t>${text}</w:t></w:r>`;
@@ -165,6 +166,14 @@ test('a control with more in it than its kind allows is one for rich text', () =
   expect(inLine('<w:picture/>', r('a'))).toBe(p(control('', r('a'))));
   expect(bodyOf(documentOf(control(text, p(r('a')))))).toContain(text);
   expect(bodyOf(documentOf(control(text, p(r('a')) + p(r('b')))))).not.toContain(text);
+});
+
+test('parts of the preview of Office 2013 get the address that its elements have since', () => {
+  const file = fileOf('<w:p/>'), draft = 'http://schemas.microsoft.com/office/word/2010/11/wordml';
+  file.set('/word/people.xml', 'application/people+xml', `<w15:people xmlns:w15="${draft}"/>`);
+  file.relate(MAIN, 'people', '/word/people.xml');
+  expect(partOf(readPackage(file), '/word/people.xml')).toBe('<w15:people/>');
+  expect(new TextDecoder().decode(written(readPackage(file)).data('/word/people.xml'))).toContain('word/2012/wordml');
 });
 
 test('a control that shows something else is for plain text to Word, or shows it no more', () => {

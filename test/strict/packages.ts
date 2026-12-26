@@ -76,6 +76,8 @@ function checkControls(name: string, text: string, tell: Tell): void {
 }
 
 function checkDocx(read: Read, tell: Tell): void {
+  const addresses = new Set(read(/^word\/[^/]*\.xml$/).flatMap(([, text]) => /xmlns:w15="([^"]*)"/.exec(text)?.[1] ?? []));
+  if (addresses.size > 1) tell('The parts have more than one address for w15');
   for (const [name, text] of read(/^word\/[^/]*\.xml$/)) checkControls(name, text, tell);
   const comments = read(/^word\/[^/]*\.xml$/).flatMap(([, text]) => [...text.matchAll(/<w:commentReference [^>]*w:id="([^"]*)"/g)].map(([, id]) => id));
   if (new Set(comments).size < comments.length) tell('Two places refer to the same comment');
