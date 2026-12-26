@@ -2,7 +2,7 @@
 // and real documents after random edits. Those have no macros, no objects and nothing that they would load from elsewhere,
 // for they are opened on somebody's own computer.
 //
-//   ./dev light node --conditions=source tools/office/samples.ts <directory> [--edited 6 (of each format)] [--steps 12] [--seed 1] [--only edited|made|commands] [--changed] [--trace <id>]
+//   ./dev light node --conditions=source tools/office/samples.ts <directory> [--edited 6 (of each format)] [--steps 12] [--seed 1] [--only edited|made|commands] [--changed] [--trace <id or name>]
 //
 // --only commands: the largest example after each kind of edit by itself, done --steps times.
 // --changed: only the examples that are written otherwise than when Office last opened them (test/office/seen). Whether Office still
@@ -133,8 +133,11 @@ if (values.only === 'commands') {
     ['slides', await slides.write(deck, 'pptx'), ['pptx', 'ppt'], SLIDE_COMMANDS, ''],
   ] as const;
   for (const [app, data, formats, names, of] of all) for (const [i, name] of names.entries()) for (const format of formats) {
+    const isTraced = values.trace === `${name}${of}.${format}`; // the name of a file that a run without --trace has made
+    if (values.trace && !isTraced) continue;
+    let state = 0;
     try {
-      const { data: written, done } = await edited(app, format, data, 'everything', i, [name]);
+      const { data: written, done } = await edited(app, format, data, 'everything', i, [name], isTraced ? async (label, write) => save(`state-${name}-${String(++state).padStart(3, '0')}.${format}`, await write(), label) : undefined);
       if (done) save(`${name}${of}.${format}`, written, done);
     } catch (error) { console.log(`${name}${of}.${format}: ${String(error).slice(0, 200)}`); }
   }

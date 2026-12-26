@@ -90,7 +90,7 @@ const KINDS: Readonly<Record<string, Kind>> = {
   'c:ofPieChart': { type: 'ofPie', children: 'ofPieType varyColors ser dLbls gapWidth splitType splitPos custSplit secondPieSize serLines' },
   'c:surfaceChart': { type: 'surface', children: 'wireframe ser bandFmts axId' },
   'c:surface3DChart': { type: 'surface', threeD: true, children: 'wireframe ser bandFmts axId' },
-  'c:bubbleChart': { type: 'bubble', children: 'varyColors ser dLbls bubble3D bubbleScale showNegBubbles sizeRepresents axId' },
+  'c:bubbleChart': { type: 'bubble', children: 'varyColors ser dLbls bubbleScale showNegBubbles sizeRepresents axId' },
 };
 export const isPlot = (element: XmlElement): boolean => Object.hasOwn(KINDS, element.name);
 
@@ -128,12 +128,13 @@ export function readPlot(element: XmlElement, id: string, context: ReadContext):
 // Whether a file has the axes it stands on: a pie has none, but may have been something else.
 export const standsOnAxes = ({ type }: Plot): boolean => Object.values(KINDS).some((kind) => kind.type === type && kind.children.endsWith('axId'));
 
+// Office does not open a file in which a c:bubbleChart has a c:bubble3D of its own, although the schema allows it: its series say it.
 export function writePlot(plot: Plot, series: readonly Series[], axis: (id: string) => string, context: WriteContext): XmlElement {
   const [name, { children }] = Object.entries(KINDS).find(([, kind]) => kind.type === plot.type && !kind.threeD === !plot.threeD)
     ?? Object.entries(KINDS).find(([, kind]) => kind.type === plot.type)!;
   const placed = <T extends { readonly labels?: DataLabels }>(one: T): T => (one.labels ? { ...one, labels: placeable(one.labels, plot) } : one);
   const complete: Plot = placed(plot.grouping || plot.type === 'bar' ? plot : { ...plot, grouping: 'standard' }); // which has to be said, but of bars
-  const own = [...series.entries()].filter(([, { plot: of }]) => of === plot.id).map(([order, one]) => [order, placed(one)] as const);
+  const own = [...series.entries()].filter(([, { plot: of }]) => of === plot.id).map(([order, one]) => [order, placed(plot.bubble3D === undefined ? one : { bubble3D: plot.bubble3D, ...one })] as const);
   const hidden = own.filter(([, { hidden: is }]) => is);
   const labelled = isPie(plot.type) ? f('c:dLbls', 'labels', labels(true)) : FIELD.get('c:dLbls')!;
   const written = children.split(' ').flatMap((part): readonly (XmlNode | undefined)[] => {

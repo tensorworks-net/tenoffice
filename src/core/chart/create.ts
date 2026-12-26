@@ -68,7 +68,7 @@ const areas = (grouping: NonNullable<Plot['grouping']>, threeD = false): Kind =>
 const pie = (plot: Partial<PlotShape>, view?: View3D): Kind => ({ plot: { type: 'pie', varyColors: true, ...plot }, axes: 'none', ...(view && { view }) });
 const apart = (second: 'pie' | 'bar'): Kind => pie({ type: 'ofPie', second, gapWidth: 100, secondSize: 75, seriesLines: { line: { width: 0.75, fill: solid(gray(0.35)) } } });
 const scatter = (look: Kind['look']): Kind => ({ plot: { type: 'scatter', scatterStyle: 'lineMarker' }, axes: 'xy', look });
-const bubble = (bubble3D: boolean): Kind => ({ plot: { type: 'bubble', bubbleScale: 100, ...(bubble3D && { bubble3D }) }, axes: 'xy', look: (...of) => ({ ...bubbles(...of), ...(bubble3D && { bubble3D }) }) });
+const bubble = (bubble3D: boolean): Kind => ({ plot: { type: 'bubble', bubbleScale: 100 }, axes: 'xy', look: (...of) => ({ ...bubbles(...of), ...(bubble3D && { bubble3D }) }) });
 const stock = (open: boolean, volume = false): Kind => ({
   plot: { type: 'stock', highLowLines: HIGH_LOW, ...(open && { upDownBars: UP_DOWN }) }, look: unseen,
   ...(volume && { before: { plot: { type: 'bar', grouping: 'clustered', gapWidth: 150 }, count: () => 1, look: filled }, secondary: true }),

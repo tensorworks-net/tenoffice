@@ -2,6 +2,7 @@
 import { forPart, readTarget, relateOwn, relateUrl, type ReadContext, type WriteContext } from '../../drawing/ooxml/context.ts';
 import { readSchemes, writeThemeOverride } from '../../drawing/ooxml/theme.ts';
 import { entryOf } from '../../entries.ts';
+import { equal } from '../../equal.ts';
 import { attribute, child, xml, type XmlElement } from '../../package/xml.ts';
 import type { Chart } from '../model.ts';
 import { isNewer } from '../paint/elements.ts';
@@ -12,6 +13,7 @@ import { readChartSpace, writeChartSpace } from './chart.ts';
 import { readExtendedChart, writeExtendedChart } from './extended.ts';
 import { readShapes, writeShapes } from './shapes.ts';
 import { readStyleSheet } from './style.ts';
+import { usualParts } from './usual-style.ts';
 
 const MICROSOFT = 'http://schemas.microsoft.com/office/';
 
@@ -40,7 +42,7 @@ export function readChart(part: string, from: ReadContext): Chart | undefined {
 
   const parts: Record<string, string> = {}, styles: (XmlElement | undefined)[] = [];
   for (const { key, type } of PARTS) {
-    const target = context.package.related(part, type);
+    const found = context.package.related(part, type), target = found && equal(context.package.data(found), usualParts()[key].data) ? undefined : found; // it says nothing
     const media = target && context.media.add(target);
     if (media) parts[key] = media;
     styles.push(target && root.name === 'cx:chartSpace' ? context.package.xml(target) : undefined);
@@ -96,7 +98,12 @@ export function writeChart(given: Chart, directory: string, from: WriteContext):
     const drawn = shapes && xml('c:userShapes', { 'r:id': from.package.relate(part, 'chartUserShapes', shapes) });
     from.package.set(part, kind.content, writeChartSpace(chart, context, { ...(workbook && { workbook }), ...(drawn && { shapes: drawn }) }));
   }
-  for (const { key, type, uri } of PARTS) relateOwn(chart.parts?.[key], context, type, uri);
+  for (const { key, type, uri } of PARTS) {
+    if (relateOwn(chart.parts?.[key], context, type, uri) !== undefined || kind === CHART) continue;
+    const usual = usualParts()[key], file = free(key);
+    from.package.set(file, usual.type, usual.data);
+    from.package.relate(part, type, file, { uri });
+  }
   if (chart.theme) {
     const theme = free('themeOverride', beside('theme'));
     from.package.set(theme, THEME, writeThemeOverride(chart.theme, forPart(context, theme)));

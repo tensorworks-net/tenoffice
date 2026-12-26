@@ -25,6 +25,15 @@ function checkChartParts(read: Read, tell: Tell): void {
     if (taken.has(target)) tell('Two charts have the same styles', `${name}: ${target}`);
     taken.add(target);
   }
+  // Nothing says so, but PowerPoint calls the file corrupted.
+  const beside = new Map(read(/\/charts\/_rels\/chartEx[^/]*\.rels$/));
+  for (const [name] of read(/\/charts\/chartEx[^/]*\.xml$/)) {
+    const links = beside.get(name.replace(/([^/]*)$/, '_rels/$1.rels')) ?? '';
+    if (!links.includes('/chartStyle"') || !links.includes('/chartColorStyle"')) tell('A chart of the kinds since 2016 has no style or no colors', name);
+  }
+  for (const [name, text] of read(/\/charts\/chart[^/]*\.xml$/)) for (const [plot] of text.matchAll(/<c:bubbleChart>.*?<\/c:bubbleChart>/gs)) {
+    if (plot.replace(/<c:ser>.*<\/c:ser>/s, '').includes('<c:bubble3D ')) tell('A bubble chart says by itself that its bubbles are solid, not its series', name);
+  }
 }
 
 // ---- Word ----

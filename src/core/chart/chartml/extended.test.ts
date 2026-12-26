@@ -69,6 +69,16 @@ test('the style beside it says what it looks like', () => {
   expect(JSON.stringify(background)).toContain('[17,34,51,1]');
 });
 
+// PowerPoint 2021 does not open a file with such a chart otherwise.
+test('without a style and colors it gets the usual ones, which are not read again', () => {
+  const { pack, chart } = same(space(`<cx:series layoutId="funnel">${NAMED}</cx:series>`)), beside = pack.relationships('/xl/charts/chartEx1.xml').map(({ target }) => target);
+  expect(chart).not.toHaveProperty('parts');
+  expect(chart).not.toHaveProperty('styleSheet');
+  expect(beside.map((name) => pack.xml(name)?.name)).toEqual(['cs:chartStyle', 'cs:colorStyle']);
+  expect(pack.xml(beside[0]!)!.children).toHaveLength(31);
+  expect(new TextDecoder().decode(pack.data(beside[1]!))).toContain('<a:schemeClr val="accent6"/><cs:variation/>');
+});
+
 test('dates that are categories are written as they are shown', () => {
   const first = open(packed(space('<cx:series layoutId="funnel" uniqueId="{1}"><cx:dataId val="0"/></cx:series>', AXES))), [series] = first.chart.series;
   const chart = { ...first.chart, series: [{ ...series!, categories: { values: [37500, 37501.5, null], format: 'd mmm yyyy' } }] };

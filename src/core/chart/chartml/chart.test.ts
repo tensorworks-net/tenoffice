@@ -172,6 +172,11 @@ describe('written the same', () => {
   });
 });
 
+test('that bubbles are solid is said by their series, for Office opens no file in which the chart says it', () => {
+  const { xml } = written({ chart: { plots: [{ id: '1', type: 'bubble', bubble3D: true, axes: ['x', 'y'] }], series: [{ plot: '1', index: 0 }, { plot: '1', index: 1, bubble3D: false }], axes: [{ id: 'x', type: 'value', crosses: 'y' }, { id: 'y', type: 'value', crosses: 'x' }] }, media: {} });
+  expect(xml.match(/<c:bubble3D val="\d"\/>|<\/c:ser>/g)).toEqual(['<c:bubble3D val="1"/>', '</c:ser>', '<c:bubble3D val="0"/>', '</c:ser>']);
+});
+
 test('a pie is written without the axes it may still have from what it was before', () => {
   const { xml } = written({ chart: { plots: [{ id: '1', type: 'pie', axes: ['c', 'v'] }], series: [], axes: [{ id: 'c', type: 'category', crosses: 'v' }, { id: 'v', type: 'value', crosses: 'c' }] }, media: {} });
   expect(xml).not.toMatch(/axId|catAx|valAx/);
