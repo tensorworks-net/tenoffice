@@ -133,7 +133,7 @@ function writeStream(
   out.bytes(caches.records);
   kept.write(records, 'bookViews');
   records.value(RECORD.UsesELFs, 0);
-  const sheetNames = shortNames(sheets.map(({ name }) => name));
+  const sheetNames = sheets.map(({ name }) => name);
   const sheetPlaces = sheets.map(({ state = 'visible', type = 'worksheet' }, i) => {
     const at = out.length + 4;
     records.record(RECORD.BoundSheet,
@@ -159,18 +159,4 @@ function writeStream(
   sheetPlaces.forEach((at, i) => out.setU32(at, base + starts[i]!));
   for (const [at, position] of places) all.setU32(at, position + base);
   return { stream: out.bytes(all.done).done, storages: kept.storages, pivotStreams: caches.streams };
-}
-
-// Names of sheets as Excel takes them, each still another. Formulas go by the number of the sheet.
-const LONGEST_NAME = 31;
-
-export function shortNames(names: readonly string[]): string[] {
-  const used = new Set(names.filter((name) => name.length <= LONGEST_NAME).map((name) => name.toUpperCase()));
-  return names.map((name) => {
-    if (name.length <= LONGEST_NAME) return name;
-    let short = name.slice(0, LONGEST_NAME);
-    for (let i = 2; used.has(short.toUpperCase()); i++) short = name.slice(0, LONGEST_NAME - String(i).length - 1) + `~${i}`;
-    used.add(short.toUpperCase());
-    return short;
-  });
 }

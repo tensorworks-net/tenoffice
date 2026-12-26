@@ -8,5 +8,8 @@ export const xls: Format<Workbook> = {
   type: 'application/vnd.ms-excel',
   read: async (data, options) => (await import('./read/workbook.ts')).readWorkbook(data, options),
   encrypts: true,
-  write: async (workbook, options) => (await import('./write/workbook.ts')).writeWorkbook(workbook, options),
+  write: async (workbook, options) => {
+    const [{ writeWorkbook }, { withPossibleNames }] = await Promise.all([import('./write/workbook.ts'), import('../possible-names.ts')]);
+    return writeWorkbook(await withPossibleNames(workbook, options), options);
+  },
 };

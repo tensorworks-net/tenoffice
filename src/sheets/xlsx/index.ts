@@ -10,8 +10,8 @@ const kind = (id: string, type: string, main: string, macros: boolean): Format<W
   type,
   read: async (data, options) => (await import('./open.ts')).read(await unlockOoxml(data, options?.password), options),
   write: async (given, options) => {
-    const [{ write }, { findDiagrams, settle }] = await Promise.all([import('./write.ts'), import('../diagrams.ts')]);
-    const workbook = await settle(given, options);
+    const [{ write }, { findDiagrams, settle }, { withPossibleNames }] = await Promise.all([import('./write.ts'), import('../diagrams.ts'), import('../possible-names.ts')]);
+    const workbook = await settle(await withPossibleNames(given, options), options);
     return lockOoxml(
       await write(workbook, { type: main, macros, onWarning: options?.onWarning, diagram: await findDiagrams(workbook) }),
       options?.password,

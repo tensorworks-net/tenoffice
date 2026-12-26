@@ -202,6 +202,12 @@ export function relateMedia(media: string | undefined, context: WriteContext, ty
   return part === undefined ? undefined : context.package.relate(context.source, type, part, uri ? { uri } : {});
 }
 
+// The same for a medium of which each has its own. Office does not open a file in which two charts share their styles.
+export function relateOwn(media: string | undefined, context: WriteContext, type: string, uri?: string): string | undefined {
+  const part = media === undefined ? undefined : context.media.own(media);
+  return part === undefined ? undefined : context.package.relate(context.source, type, part, uri ? { uri } : {});
+}
+
 export const relateUrl = (url: string | undefined, context: WriteContext, type = 'image'): string | undefined =>
   url === undefined ? undefined : context.package.relate(context.source, type, url, { external: true });
 

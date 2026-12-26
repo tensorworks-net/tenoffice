@@ -20,7 +20,6 @@ import { xlsb } from '../xlsb/index.ts';
 import { xlsm, xlsx } from '../xlsx/index.ts';
 import { keptRecords, renumberFont, withFont } from './kept.ts';
 import { codeNameOf, codeNameXml, MACROS, macrosOf, macroSignatureOf } from './macros.ts';
-import { shortNames } from './write/workbook.ts';
 import { RECORD, Records, RecordWriter } from '../../core/ole/biff/records.ts';
 import { UNICODE } from '../../core/ole/biff/text.ts';
 
@@ -730,12 +729,5 @@ test('what does not fit is told', async () => {
     'One: Merges, links, notes, rules, tables and drawings beyond row 65,536 or column IV, where this format ends: 1',
     'One: Formulas that cannot be written in this format, only their results: 2',
     'One: Pictures of a kind that this format does not have: 1',
-  ]);
-});
-
-test('names of sheets that are too long become short, and stay different', () => {
-  const long = 'A name of more characters than fit';
-  expect(shortNames(['One', long, `${long} too`])).toEqual([
-    'One', 'A name of more characters than ', 'A name of more characters tha~2',
   ]);
 });

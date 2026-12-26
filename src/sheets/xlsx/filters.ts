@@ -3,6 +3,7 @@
 import { attribute, child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { chooseAlternates } from '../../core/package/opc.ts';
 import type { AutoFilter, CellFormat, FilterColumn, SortState } from '../model.ts';
+import { parseRange } from '../refs.ts';
 import { COMPARISONS } from './conditions.ts';
 import {
   escapeInline, flag, flagOn, integer, isYes, number, plain, readFields, refs, text, unescape, unless, words, writeFields, type Fields,
@@ -179,8 +180,18 @@ function writeFilterColumn(column: FilterColumn, differential: DifferentialOf): 
   }
 }
 
+// Excel does not open a file that is sorted by what is not in the range, or by the same twice.
+function possibleKeys({ range, byColumn, keys }: SortState): SortState['keys'] {
+  const area = parseRange(range), asked = new Set<string>();
+  return keys.filter(({ descending: _, ...key }) => {
+    const by = parseRange(key.range), what = JSON.stringify([key.range, key.by ?? 'value', key.format, key.icon]);
+    if (area && by && (byColumn ? by.top < area.top || by.bottom > area.bottom : by.left < area.left || by.right > area.right)) return false;
+    return !asked.has(what) && asked.add(what);
+  });
+}
+
 export function writeSort(sort: SortState | undefined, differential: DifferentialOf): XmlElement | undefined {
-  return sort && xml('x:sortState', writeFields(sort, SORT), sort.keys.map((key) => {
+  return sort && xml('x:sortState', writeFields(sort, SORT), possibleKeys(sort).map((key) => {
     const attributes = {
       ...writeFields(key, KEY),
       dxfId: key.format && differential(key.format),

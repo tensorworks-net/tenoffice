@@ -1,4 +1,5 @@
 // Finds the records of a workbook in whatever is around them, reads what holds for all of it, and then each sheet.
+import { inParentheses } from '../../create.ts';
 import type { ReadOptions } from '../../../core/document/document.ts';
 import type { KeptPart } from '../../../core/document/document.ts';
 import { DOCUMENT_SUMMARY, readMacroSignature, readOleProperties, SUMMARY } from '../../../core/document/ole-properties.ts';
@@ -159,7 +160,7 @@ class WorkbookReader {
     [RECORD.CodeName]: (reader) => { this.#codeName = this.#context.text.long(reader); },
     [RECORD.BoundSheet]: (reader) => {
       const { biff, text } = this.#context, at = biff < 5 ? 0 : reader.u32(), state = biff < 5 ? 0 : reader.u8();
-      const type = biff < 5 ? 0 : reader.u8(), name = text.short(reader), hidden = STATES[state & 3];
+      const type = biff < 5 ? 0 : reader.u8(), name = inParentheses(text.short(reader)), hidden = STATES[state & 3];
       if (type === MODULE_TYPE) this.#modules.add(this.#sheetNames.length);
       this.#sheetNames.push(name);
       this.#bounds.push({ at, name, ...(hidden && { state: hidden }) });

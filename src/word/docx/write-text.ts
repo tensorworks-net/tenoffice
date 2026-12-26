@@ -193,11 +193,12 @@ export class TextWriter {
       else if (embed?.type === 'controlEnd' && open.length) ends.set(open.pop()!, index);
     });
 
+    const cut = ofCutFields(items);
     const write = (from: number, to: number, inLink: boolean): XmlElement[] => {
       const runs = new Runs(this.context);
       for (let i = from; i < to; i++) {
         const item = items[i]!, { embed, props } = item, end = ends.get(i);
-        const link = inLink ? undefined : linkOf(item), linked = link ? this.#linkEnd(items, i, to, link, ends) : i;
+        const link = inLink || cut.has(i) ? undefined : linkOf(item), linked = link ? this.#linkEnd(items, i, to, link, ends, cut) : i;
         if (linked > i) {
           runs.add([this.#link(link!, write(i, linked, true))]);
           i = linked - 1;
@@ -224,13 +225,13 @@ export class TextWriter {
   }
 
   // How far a link goes that begins here: not into a part of a control. Markers in it belong to it.
-  #linkEnd(items: readonly Item[], from: number, to: number, link: Hyperlink, ends: ReadonlyMap<number, number>): number {
+  #linkEnd(items: readonly Item[], from: number, to: number, link: Hyperlink, ends: ReadonlyMap<number, number>, cut: ReadonlySet<number>): number {
     let end = from;
-    for (let i = from; i < to; i++) {
+    for (let i = from; i < to && !cut.has(i); i++) {
       const { embed } = items[i]!, own = linkOf(items[i]!);
       if (embed?.type === 'controlStart' && ends.has(i)) {
         const last = ends.get(i)!;
-        if (last >= to || !items.slice(i, last).every((item) => isMarker(item) || equal(linkOf(item), link))) break;
+        if (last >= to || !items.slice(i, last).every((item, k) => !cut.has(i + k) && (isMarker(item) || equal(linkOf(item), link)))) break;
         i = last;
       } else if (embed?.type === 'controlEnd' || (!isMarker(items[i]!) && !equal(own, link))) break;
       if (own || embed?.type === 'controlStart') end = i + 1;
@@ -326,6 +327,27 @@ export class TextWriter {
 const isUnique = (props: CharacterProps & ParagraphProps): boolean => ['formatChange', 'inserted', 'deleted', 'movedFrom', 'movedTo', 'section', 'extra'].some((key) => Object.hasOwn(props, key));
 
 const IN_RUNS: ReadonlySet<string> = new Set(['w:pict', 'w:object', 'w:contentPart', 'w:drawing', 'mc:AlternateContent']);
+
+// The characters and the code of fields that a link does not have as a whole, by where they are in the paragraph. They are not
+// written into the link: Word does not open a document in which a field begins in one and ends outside of it.
+function ofCutFields(items: readonly Item[]): ReadonlySet<number> {
+  const cut = new Set<number>(), open: { readonly begin: number; separate?: number }[] = [];
+  const add = (from: number, to: number): void => { for (let i = from; i <= to; i++) cut.add(i); };
+  items.forEach(({ embed }, i) => {
+    const part = embed as Part | undefined;
+    if (part?.type !== 'fieldCharacter') return;
+    if (part.kind === 'begin') return void open.push({ begin: i });
+    const field = open.at(-1);
+    if (part.kind === 'separate') return void (field ? (field.separate = i) : add(0, i)); // its code began in another paragraph
+    open.pop();
+    const link = field && linkOf(items[field.begin]!);
+    if (link && items.slice(field.begin, i + 1).every((item) => isMarker(item) || equal(linkOf(item), link))) return;
+    if (field) add(field.begin, field.separate ?? i);
+    cut.add(i);
+  });
+  for (const { begin, separate = items.length - 1 } of open) add(begin, separate);
+  return cut;
+}
 
 const isMarker = ({ embed }: Item): boolean => embed !== undefined && (Object.hasOwn(RANGES, embed.type) || isControlMarker(embed)) && embed.type !== 'commentEnd';
 const isControlMarker = ({ type }: Embed): boolean => type === 'controlStart' || type === 'controlEnd';

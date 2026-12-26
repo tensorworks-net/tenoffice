@@ -183,13 +183,18 @@ export const createSheet = (name: string, id: string, grid: Grid = EMPTY_GRID, r
 const FORBIDDEN = /[\\/?*[\]:]/g, LONGEST = 31;
 
 // A name that a sheet can have beside `others`: without what Excel does not allow, not too long, and not there yet.
-export function sheetName(wanted: string, others: readonly string[] = []): string {
+export function sheetName(wanted: string, others: readonly string[] = [], longest = LONGEST): string {
   const taken = new Set(others.map((name) => name.toLowerCase()));
-  const base = wanted.replace(FORBIDDEN, ' ').replace(/^'+|(?<!')'+$/g, '').trim().slice(0, LONGEST) || 'Sheet';
+  // Not half of a character that is two
+  const cut = (text: string, length: number): string => text.slice(0, length).replace(/[\ud800-\udbff]$/, '');
+  const base = cut(inParentheses(wanted).replace(FORBIDDEN, ' ').replace(/^'+|(?<!')'+$/g, '').trim(), longest).replace(/(?<!')'+$/, '').trimEnd() || 'Sheet';
   let name = base;
-  for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base.slice(0, LONGEST - String(i).length - 3)} (${i})`;
+  for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${cut(base, longest - String(i).length - 3)} (${i})`;
   return name;
 }
+
+// As Excel does with what other programs have written.
+export const inParentheses = (name: string): string => name.replaceAll('[', '(').replaceAll(']', ')');
 
 // What a file has only one sheet for, and no name: 'sales.csv' has the sheet 'sales'.
 export function namedByFile<T extends { readonly name?: string }>(options: T | undefined): T {

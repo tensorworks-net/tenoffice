@@ -115,6 +115,18 @@ test('links go around runs, and around what is wholly in them', () => {
   expect(inlines(document.body)[1]).toEqual({ text: 'b', props: { link: { anchor: 'there', tooltip: 'Go' } } });
 });
 
+// Word does not open a document in which a field begins in a link and ends outside of it.
+test('a field that is only partly in a link is not cut by it', () => {
+  const link = (content: string): string => (content && `<w:hyperlink w:anchor="there" w:history="1">${content}</w:hyperlink>`), begin = char('begin') + code('PAGE') + char('separate');
+  const written = (...paragraphs: string[]): string => bodyOf(documentOf(paragraphs.map((one) => p(one)).join('')));
+  const whole = `${link(r('a') + begin + r('1') + char('end') + r('b'))}`;
+  expect(written(whole)).toContain(p(whole));
+  expect(written(link(r('a') + begin + r('1')) + r('2') + char('end'))).toContain(p(link(r('a')) + begin + link(r('1')) + r('2') + char('end')));
+  expect(written(begin + r('1') + link(r('2') + char('end') + r('b')))).toContain(p(begin + r('1') + link(r('2')) + char('end') + link(r('b'))));
+  // from one paragraph to another
+  expect(written(link(r('a') + begin + r('1')), link(r('2') + char('end') + r('b')))).toContain(p(link(r('a')) + begin + link(r('1'))) + p(link(r('2')) + char('end') + link(r('b'))));
+});
+
 test('links to addresses, through relationships', () => {
   const document = documentOf(p(`<w:hyperlink r:id="there" w:anchor="part">${r('a')}</w:hyperlink><w:hyperlink r:id="none">${r('b')}</w:hyperlink>`), {}, { there: 'https://example.com/' });
   expect(inlines(document.body)).toEqual([{ text: 'a', props: { link: { url: 'https://example.com/', anchor: 'part' } } }, { text: 'b', props: {} }]);

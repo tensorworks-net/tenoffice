@@ -1,5 +1,5 @@
 // A chart as a part of a package, with the parts that belong to it: its workbook, its styles, the shapes drawn on it.
-import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from '../../drawing/ooxml/context.ts';
+import { forPart, readTarget, relateOwn, relateUrl, type ReadContext, type WriteContext } from '../../drawing/ooxml/context.ts';
 import { readSchemes, writeThemeOverride } from '../../drawing/ooxml/theme.ts';
 import { entryOf } from '../../entries.ts';
 import { attribute, child, xml, type XmlElement } from '../../package/xml.ts';
@@ -96,7 +96,7 @@ export function writeChart(given: Chart, directory: string, from: WriteContext):
     const drawn = shapes && xml('c:userShapes', { 'r:id': from.package.relate(part, 'chartUserShapes', shapes) });
     from.package.set(part, kind.content, writeChartSpace(chart, context, { ...(workbook && { workbook }), ...(drawn && { shapes: drawn }) }));
   }
-  for (const { key, type, uri } of PARTS) relateMedia(chart.parts?.[key], context, type, uri);
+  for (const { key, type, uri } of PARTS) relateOwn(chart.parts?.[key], context, type, uri);
   if (chart.theme) {
     const theme = free('themeOverride', beside('theme'));
     from.package.set(theme, THEME, writeThemeOverride(chart.theme, forPart(context, theme)));
@@ -106,7 +106,7 @@ export function writeChart(given: Chart, directory: string, from: WriteContext):
 }
 
 function writeWorkbook({ workbook }: Chart, context: WriteContext, prefix: 'c' | 'cx', cells: string | undefined): XmlElement | undefined {
-  const id = cells ?? relateMedia(workbook?.media, context, 'package') ?? relateUrl(workbook?.url, context, 'oleObject');
+  const id = cells ?? relateOwn(workbook?.media, context, 'package') ?? relateUrl(workbook?.url, context, 'oleObject');
   if (id === undefined) return undefined;
   const autoUpdate = workbook?.autoUpdate ?? false;
   return prefix === 'c' ? xml('c:externalData', { 'r:id': id }, xml('c:autoUpdate', { val: autoUpdate })) : xml('cx:externalData', { 'r:id': id, 'cx:autoUpdate': autoUpdate });

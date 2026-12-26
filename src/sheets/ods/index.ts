@@ -7,7 +7,10 @@ const kind = (extension: string, type: string, flat = false): Format<Workbook> =
   extensions: [extension],
   type: `application/vnd.oasis.opendocument.${type}${flat ? '-flat-xml' : ''}`,
   read: async (data, options) => (await import('./read.ts')).read(data, options),
-  write: async (document, options) => (await import('./write.ts')).write(document, { kind: type, flat }, options),
+  write: async (document, options) => {
+    const [{ write }, { withPossibleNames }] = await Promise.all([import('./write.ts'), import('../possible-names.ts')]);
+    return write(await withPossibleNames(document, options, Infinity), { kind: type, flat }, options); // LibreOffice has longer ones
+  },
   ...(!flat && { encrypts: true }),
 });
 

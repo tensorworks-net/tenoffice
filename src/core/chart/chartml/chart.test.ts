@@ -1,9 +1,11 @@
 // Charts in ChartML: what is read, that it is written the same, and what Office's versions differ in.
 import { describe, expect, test } from 'vitest';
-import type { Package } from '../../package/opc.ts';
+import { MediaWriter } from '../../drawing/ooxml/context.ts';
+import { Package } from '../../package/opc.ts';
 import { plainText } from '../../text/text.ts';
 import type { Chart, LabelPosition, Plot, PlotType } from '../model.ts';
 import { chartOf, open, packed, written } from '../testing.ts';
+import { writeChart } from './part.ts';
 
 const numbers = (formula: string, ...values: number[]): string =>
   `<c:numRef><c:f>${formula}</c:f><c:numCache><c:formatCode>0.0</c:formatCode><c:ptCount val="${values.length}"/>${values.map((value, i) => `<c:pt idx="${i}"><c:v>${value}</c:v></c:pt>`).join('')}</c:numCache></c:numRef>`;
@@ -156,6 +158,17 @@ describe('written the same', () => {
     expect(chart.parts?.style).toBeDefined();
     expect(chart.styleSheet).toBeUndefined();
     expect(pack.names.filter((name) => /style|embeddings|drawings/.test(name))).toHaveLength(3);
+  });
+
+  // Excel does not open a file in which two charts share their styles, and who edits the values of one means only that.
+  test('a chart that is there twice has its styles and its workbook twice', () => {
+    const media = { s: { type: 'application/vnd.ms-office.chartstyle+xml', data: new Uint8Array([60]), name: '/xl/charts/style1.xml' }, w: { type: 'application/zip', data: new Uint8Array([80]) } };
+    const target = new Package(), context = { package: target, source: '/xl/drawings/drawing1.xml', media: new MediaWriter(target, media, '/xl') };
+    const chart: Chart = { plots: [], series: [], axes: [], parts: { style: 's' }, workbook: { media: 'w' } };
+    writeChart(chart, '/xl/charts', context);
+    writeChart(chart, '/xl/charts', context);
+    const targets = ['/xl/charts/chart1.xml', '/xl/charts/chart2.xml'].flatMap((part) => target.relationships(part).map(({ target: to }) => to));
+    expect([targets.length, new Set(targets).size]).toEqual([4, 4]);
   });
 });
 

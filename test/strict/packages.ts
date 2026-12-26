@@ -1,6 +1,7 @@
 // What Word, Excel and PowerPoint do not open, or show wrong, in files that are packages of XML or records, though no specification
 // says anything about it. Each rule was found with a file that they refused (test/office/refused).
 import { readZip } from '../../src/core/package/zip.ts';
+import { parseRange } from '../../src/sheets/refs.ts';
 
 export interface Problem { readonly rule: string; readonly detail?: string }
 type Tell = (rule: string, detail?: string) => void;
@@ -16,11 +17,30 @@ function checkCharts(read: Read, tell: Tell): void {
   }
 }
 
+// Two charts that share their styles or colors, as after a sheet or a slide has been doubled.
+function checkChartParts(read: Read, tell: Tell): void {
+  const taken = new Set<string>();
+  for (const [name, text] of read(/\/charts\/_rels\/[^/]*\.rels$/)) for (const [tag] of text.matchAll(/<Relationship [^>]*\/chart(?:Color)?Style"[^>]*>/g)) {
+    const target = attribute(tag, 'Target')!.replace(/^.*\//, '');
+    if (taken.has(target)) tell('Two charts have the same styles', `${name}: ${target}`);
+    taken.add(target);
+  }
+}
+
 // ---- Word ----
 
 function checkDocx(read: Read, tell: Tell): void {
   for (const [name, text] of read(/^word\/[^/]*\.xml$/)) for (const [shape] of text.matchAll(/<wps:spPr(?: [^>]*)?(?:\/>|>.*?<\/wps:spPr>)/gs)) {
     if (!/<a:(?:prst|cust)Geom[ >]/.test(shape)) tell('A shape has no outline', name);
+  }
+  for (const [name, text] of read(/^word\/[^/]*\.xml$/)) for (const [link] of text.matchAll(/<w:hyperlink(?: [^>]*)?>.*?<\/w:hyperlink>/gs)) {
+    let open = 0;
+    for (const [, kind] of link.matchAll(/fldCharType="(begin|separate|end)"/g)) {
+      if (kind === 'begin') open++;
+      else if (!open) tell('A field ends in a link that it does not begin in', name);
+      if (kind === 'end') open--;
+    }
+    if (open > 0) tell('A field begins in a link and ends outside of it', name);
   }
 }
 
@@ -35,6 +55,15 @@ function checkXlsx(read: Read, tell: Tell): void {
   for (const [part, text] of read(/^xl\/(?:slicerCaches|timelineCaches)\/[^/]*\.xml$/)) {
     const name = attribute(/<(?:\w+:)?(?:slicer|timeline)CacheDefinition[^>]*>/.exec(text)?.[0] ?? '', 'name');
     if (name !== undefined && !names.has(name)) tell('A slicer has no name in the workbook', `${part}: ${name}`);
+  }
+  for (const [name, text] of read(/^xl\/(?:worksheets|tables)\/[^/]*\.xml$/)) for (const [sort, first = ''] of text.matchAll(/<(?:\w+:)?sortState ([^>]*)>.*?<\/(?:\w+:)?sortState>/gs)) {
+    const area = parseRange(attribute(` ${first}`, 'ref') ?? ''), isAcross = /columnSort="(?:1|true)"/.test(first), asked = new Set<string>();
+    for (const [tag] of sort.replace(/<mc:Fallback>.*?<\/mc:Fallback>/gs, '').matchAll(/<(?:\w+:)?sortCondition [^>]*>/g)) {
+      const by = parseRange(attribute(tag, 'ref') ?? ''), what = tag.replace(/ descending="[^"]*"|^<\S+/g, '');
+      if (area && by && (isAcross ? by.top < area.top || by.bottom > area.bottom : by.left < area.left || by.right > area.right)) tell('What a range is sorted by is not in it', `${name}: ${tag}`);
+      if (asked.has(what)) tell('A range is sorted twice by the same', `${name}: ${tag}`);
+      asked.add(what);
+    }
   }
   for (const [name, text] of read(/^xl\/.*\.xml$/)) {
     for (const [, id = ''] of text.matchAll(/ uri="(\{[^"]*\})"/g)) if (id !== (USUAL.get(id.toLowerCase()) ?? id)) tell('An extension has an ID in other letters than those of Excel', `${name}: ${id}`);
@@ -72,6 +101,10 @@ function checkOds(read: Read, tell: Tell): void {
   for (const [, text] of read(/^content\.xml$/)) for (const [tag] of text.matchAll(/<table:named-expression [^>]*>/g)) {
     if (!/^\w+:=/.test(attribute(tag, 'table:expression') ?? '')) tell('A name is a text to Excel, for its formula does not say in which notation it is', tag);
   }
+  for (const [, text] of read(/^content\.xml$/)) for (const [found, next = ''] of text.matchAll(/number-matrix-columns-spanned="(?:[2-9]|\d\d+)"[^>]*(?:\/>|>.*?<\/table:table-cell>)(<table:table-cell[^>]*>)/gs)) {
+    if (!next.includes('office:value-type')) tell('A cell of an array has no value', found.slice(0, 200));
+    if (/table:formula/.test(next)) tell('A cell of an array is a formula of its own', found.slice(0, 200));
+  }
 }
 
 // ---- PowerPoint ----
@@ -98,6 +131,7 @@ export function strictPackage(data: Uint8Array): Problem[] {
   const tell: Tell = (rule, detail) => { if (!found.has(rule)) found.set(rule, { rule, ...(detail !== undefined && { detail }) }); };
   const read: Read = (names) => [...parts].flatMap(([name, entry]) => (names.test(name) ? [[name, decoder.decode(entry.read())] as const] : []));
   checkCharts(read, tell);
+  checkChartParts(read, tell);
   if (parts.has('word/document.xml')) checkDocx(read, tell);
   if (parts.has('xl/workbook.xml')) checkXlsx(read, tell);
   if (parts.has('xl/workbook.bin')) checkXlsb(parts, read, tell);
