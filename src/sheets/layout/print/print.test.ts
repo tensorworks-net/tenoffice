@@ -73,6 +73,15 @@ test('Excel fits a sheet to its page in whole dots, and keeps ten of them for th
   expect(at(whole / 2 + 12 * dot, { ...SCREEN, printer: 1 })).toBe(0.5); // each column is half a dot longer than half of it
 });
 
+test('Excel keeps room for repeated rows on the page they are from too, to fit a sheet', () => {
+  const names = [{ name: '_xlnm.Print_Titles', formula: 'One!$1:$2', sheet: '1' }], page = { ...PAPER, height: 1020, fitWidth: 1, fitHeight: 1 };
+  const at = (rest: object, paper: Paper) => { const book = workbookOf({ cells: rowsOf(80), page }, rest); return layoutOf({ ...book, names: book.names.map((name) => ({ ...name, sheet: book.sheets[0]!.id })) }, 0, { ...environment, paper }).scale; };
+  const excels = { ...SCREEN, printer: 1 }, plain = at({}, excels);
+  expect(at({ names }, excels) / plain).toBeCloseTo(80 / 82, 1);
+  expect(at({ names }, excels)).toBeLessThan(plain);
+  expect(at({ names }, SCREEN)).toBe(at({}, SCREEN));
+});
+
 test('all columns on one page', () => {
   const wide = { cells: { A1: 1, H1: 8 } };
   expect(print(wide)).toHaveLength(3);

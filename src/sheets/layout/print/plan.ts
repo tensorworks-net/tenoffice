@@ -8,6 +8,7 @@ import type { SheetEnvironment } from '../environment.ts';
 import { geometryOf, onPaper, type SheetGeometry } from '../geometry.ts';
 import { type HeadingSizes, headingSizes } from '../headings.ts';
 import { measureRows } from '../heights.ts';
+import type { Axis } from '../axis.ts';
 import { EDGES, paperOf, printed, SCREEN } from '../sizes.ts';
 import { type Area, fittingScale, type PageCells, pagesOfArea, type Room } from './breaks.ts';
 import { printsEmptyPages, SheetContents } from './contents.ts';
@@ -65,7 +66,7 @@ function planOf(workbook: Workbook, index: number, isFitted: boolean, environmen
     const { left, right, top, bottom } = marginsAt(scale);
     return { width: Math.max(1, width - left - right), height: Math.max(1, height - top - bottom) };
   };
-  const edges = environment.paper.printer === undefined ? 0 : EDGES;
+  const isExcels = environment.paper.printer !== undefined, edges = isExcels ? EDGES : 0;
   const roomAt = (scale: number): Room => {
     const { width, height } = innerAt(scale);
     return { width: width - heads.width * scale - edges, height: height - heads.height * scale - edges };
@@ -82,8 +83,18 @@ function planOf(workbook: Workbook, index: number, isFitted: boolean, environmen
     }
     return { cells: { [Symbol.iterator]: cells }, size: { ...paper, margins: marginsAt(scale) }, scale, geometry, heads, room: innerAt(scale), environment };
   }
-  return { areas, roomAt, laidOut };
+  if (!isExcels) return { areas, roomAt, laidOut };
+  // To fit a sheet, Excel keeps room for repeated rows and columns on every page, also on the one they are from (44 sheets have
+  // the scale that follows from this, 4 the other).
+  const again = { width: titles.columns ? lengthOf(geometry.columns, titles.columns) : 0, height: titles.rows ? lengthOf(geometry.rows, titles.rows) : 0 };
+  const fittedInto = (scale: number): Room => {
+    const { width, height } = roomAt(scale);
+    return { width: width - again.width * scale, height: height - again.height * scale };
+  };
+  return { areas: areas.map((area) => ({ ...area, titles: {} })), roomAt: fittedInto, laidOut };
 }
+
+const lengthOf = (axis: Axis, [first, last]: readonly [number, number]): number => axis.end(last) - axis.start(first);
 
 // In an OpenDocument the header and the footer have areas of their own, which are fitted together with the cells.
 function withSmallerHeader(margins: PageSize['margins'], { headerFooter = {} }: PageSetup, scale: number): PageSize['margins'] {
