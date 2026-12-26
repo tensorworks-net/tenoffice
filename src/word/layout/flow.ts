@@ -166,7 +166,7 @@ class Flow {
       return this.#empty();
     }
     const around = frameAround(format), frame = around && this.#leavesText(around) ? around : undefined;
-    if (!frame && format.kind === 'paragraph' && (this.#endsCell(index, format) || (this.#lastBlock()?.type === 'paragraph' && this.#endsSection(index, format)))) return 1;
+    if (!frame && format.kind === 'paragraph' && (this.#endsCell(index, format) || (this.#lastBlock() && this.#endsSection(index, format)))) return 1;
     if (this.#breaksBefore(format, from)) return this.#done({ block: index }, 'page');
     if (frame) return this.#frame(index, format, frame);
     const step = format.kind === 'table' ? this.#table(index, format, from) : this.#paragraph(index, format, from.offset ?? 0);
@@ -193,8 +193,8 @@ class Flow {
 
   // Whether a paragraph is nothing but the mark of a section break. That takes no room and has no borders: only the space
   // below what is above it is there (word-balance2.docx, word-stops-text.docx PB2). It is on the same page as a page break
-  // before it. But after a table, and as all there is of a section, it is a line like any other (word-header-columns.docx).
-  // Until Word 2010 a table or frame that stands beside the text does not count as what is above it (asked of Word 2021 with 86 documents).
+  // before it. But as all there is of a section, and since Word 2013 after a table, it is a line like any other (word-header-columns.docx).
+  // Until Word 2010 a table or frame that stands beside the text does not count as what is above it (asked of Word 2021 with 170 documents).
   #endsSection(index: number, format: BlockFormat): boolean {
     if (!this.#isSectionMark(index, format)) return false;
     const { paragraph, after } = this.#above;
@@ -207,7 +207,7 @@ class Flow {
     let at = index - 1;
     if (this.#room.context.looksPastFloats) while (at >= 0 && standsBeside(this.#story.format(at))) at--;
     const before = at >= 0 ? this.#story.format(at) : undefined;
-    return before?.kind === 'paragraph' && !before.props.section && this.#isEmpty(format);
+    return (before?.kind === 'paragraph' ? !before.props.section : before?.kind === 'table' && this.#room.context.looksPastFloats) && this.#isEmpty(format);
   }
   #lastBlock(): BlockFragment | undefined {
     return this.#room.context.looksPastFloats ? this.#blocks.findLast(({ type }) => type !== 'empty') : this.#blocks.at(-1);

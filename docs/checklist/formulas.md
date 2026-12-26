@@ -85,9 +85,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] Rows and columns that come or go, names, tables and pivot tables that change (`changes.ts`, `lines.ts`, `rearrange.ts`): formulas, values and the graph are moved where they are, and only
   formulas for which something changed are calculated. Sheets that come, go or move, cells pushed aside and cells moved go the slow way (`moves.ts`): all is set up again, in slices
 - [x] What is looked at (`calculation.sight`) is calculated first, and `finish(pause, show)` says when it is there. Both views in `examples/` use it; not yet tried or measured in a browser
-- [ ] LOOKUP and MATCH in a list that is not sorted: halving begins at the last used row of the whole sheet (`filled` in `finding.ts`), so a cell elsewhere can change the result. That
-  is probably why `FUZZ=1 SEED=249` of `rearrange.fuzz.test.ts` fails: `LOOKUP(2,A7:A$13)` after deleted rows is not what it is when set up anew, as that row only ever grows (`cells.ts`).
-  Halving the whole range would end it; not tried, and the corpus has to be run before and after
+- [x] LOOKUP, MATCH and the others in a list that is not sorted halve the whole range, as Excel does, not what is used of the sheet: 2,400 of 2,400 formulas give the same (`FUZZ=1 SEED=249` of
+  `rearrange.fuzz.test.ts` failed before)
 - [ ] Two people, one inserting rows while the other writes formulas, with both still calculating: no case is known where they end with different values, but there is no test of its own.
   Workbooks that are shared tell the calculation of changed cells without `follows` (`edit/shared.ts`), so there an inserted row goes the slow way
 - [x] 100,000 formulas are calculated again in 0.02 to 0.8 seconds, up to 2.5 seconds on a server busy with other work; 1 to 2 seconds for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)

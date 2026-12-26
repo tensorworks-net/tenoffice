@@ -118,20 +118,22 @@ class TableFlow {
         this.#place(row, height, cells);
         if (this.#takesNotes(forced)) continue;
       }
-      if (this.#part(row, continued, limit - top, false) || (forced && this.#part(row, continued, Math.max(limit - top, LEAST), true))) {
+      if (this.#part(row, continued, limit - top, false) || (forced && !repeated && this.#part(row, continued, Math.max(limit - top, LEAST), true))) {
         const { rests } = this.#placed.at(-1)!;
         if (this.#takesNotes(forced)) { next = { row, cells: rests! }; break; }
       }
+      // A page that has no room beside the header rows is without them. Before Word 2013 the row runs off the end there, which is not done here.
+      if (forced && repeated) return new TableFlow({ ...this.#room, repeatsHeaders: false }).run();
       if (forced) { // higher than a page and not to be broken: it runs off the end
         this.#place(row, height, cells);
         this.#takesNotes(true);
         continue;
       }
-      // Rows that have to stay with the next one go with it, and headers do not stay behind alone.
+      // Rows that have to stay with the next one go with it, and since Word 2013 header rows do not stay behind alone.
       let at = this.#placed.length;
       while (at > repeated && isKeptWithNext(this.#format, this.#placed[at - 1]!.row)) at--;
       if (at === repeated && this.#room.forced) at = this.#placed.length;
-      if (at === repeated || (start === 0 && this.#placed[at - 1]!.row < this.#headers && !this.#room.forced)) return undefined;
+      if (at === repeated || (start === 0 && this.#placed[at - 1]!.row < measured.headerRows && context.keepsHeaders && !this.#room.forced)) return undefined;
       this.#backTo(at);
       next = { row: this.#placed.at(-1)!.row + 1 };
       break;
@@ -144,16 +146,8 @@ class TableFlow {
 
   // ---- rows ----
 
-  // How many rows stay together at the top and are repeated on other pages. Those that would take half of a page are rows as any
-  // others in documents before Word 2013 (0794-doc.doc, by the number of pages that Word counted), but not since
-  // (tdf58944-repeating-table-header.docx, by its marks). That it is just half of a page is a guess.
-  get #headers(): number {
-    const { context, measured: { headerRows, rows }, page } = this.#room;
-    return !context.breaksHighHeaders || sumOf(rows.slice(0, headerRows)) < page / 2 ? headerRows : 0;
-  }
-
   #repeatHeaders(): void {
-    const { context, facts, measured: { rows }, from, repeatsHeaders } = this.#room, grid = this.#grid, headerRows = repeatsHeaders ? this.#headers : 0;
+    const { context, facts, measured: { rows, ...measured }, from, repeatsHeaders } = this.#room, grid = this.#grid, headerRows = repeatsHeaders ? measured.headerRows : 0;
     if (!headerRows || this.#start < headerRows || (this.#start === 0 && !from.cells)) return;
     this.#repeated = headerRows;
     for (let row = 0; row < headerRows; row++) this.#place(row, rows[row]!, this.#whole(row, false).cells, { repeated: true });
@@ -237,10 +231,16 @@ class TableFlow {
     return { cells, height: Math.max(own, ...merged.map((cell) => this.#restOfMerged(row, cell))) };
   }
 
+  // Header rows are not divided either: those at the top, and before Word 2013 any row that is said to be one (asked with 220 tables).
+  #staysWhole(row: number): boolean {
+    const { cantSplit, header } = this.#format.rows[row]!.props, { context, measured } = this.#room;
+    return cantSplit === true || (header === true && (row < measured.headerRows || !context.keepsHeaders));
+  }
+
   // Places as much of a row as goes in, if every cell can begin here. `forced`: even if one cannot.
   #part(row: number, continued: boolean, room: number, forced: boolean): boolean {
     const { props, cells } = this.#format.rows[row]!, edge = this.#above(row) + this.#foot(row);
-    if (props.height?.rule === 'exactly' || ((props.cantSplit || !Number.isFinite(room)) && !forced)) return false;
+    if (props.height?.rule === 'exactly' || ((this.#staysWhole(row) || !Number.isFinite(room)) && !forced)) return false;
     const least = continued ? 0 : givenHeight(this.#room.context, this.#format.rows[row]!, { above: this.#above(row), last: 0 });
     if (!forced && least > room + TOLERANCE) return false; // at least that much stays together
     const parts: CellContent[] = [], rests: CellRest[] = [], insets = insetsIn(this.#room.context, this.#format, this.#grid, row);

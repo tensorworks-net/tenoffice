@@ -2,9 +2,9 @@
 import type { CellError } from '../../model.ts';
 import { besselI, besselJ, besselK, besselY } from '../numeric/bessel.ts';
 import { erf, erfc } from '../numeric/special.ts';
-import { numberText } from '../coerce.ts';
+import { numberText, toNumber } from '../coerce.ts';
 import {
-  any, type At, dereference, eachValue, type Functions, fn, integer, number, omittable, optional, type Param, raw, refusingAll, text, toolPak, variadicAt,
+  any, type At, dereference, eachValue, type Functions, fn, fnAt, integer, number, omittable, optional, type Param, raw, refusingAll, text, toolPak, variadicAt,
 } from '../signature.ts';
 import { isError, NA, NUM, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { findUnit } from './units.ts';
@@ -19,7 +19,7 @@ function toDecimal(source: string, base: number): number | CellError {
 }
 function fromDecimal(value: number, base: number, places?: number): string | CellError {
   const all = base ** 10;
-  if (value < -all / 2 || value >= all / 2 || (places !== undefined && (places < 1 || places > 10))) return NUM;
+  if (value < -all / 2 || value >= all / 2) return NUM;
   if (value < 0) return (all + value).toString(base).toUpperCase();
   const digits = value.toString(base).toUpperCase();
   return places !== undefined && digits.length > places ? NUM : digits.padStart(places ?? 0, '0');
@@ -29,16 +29,24 @@ const reading = (base: number) => fn([any], (value) => {
   const digits = digitsOf(value);
   return typeof digits === 'string' ? toDecimal(digits, base) : digits;
 });
+// The places come first: DEC2BIN("x",0) is #NUM!.
+const fits = (places = 1): boolean => places >= 1 && places <= 10;
 const converting = (from: number, to: number) => fn([any, optional(integer)], (value, places) => {
+  if (!fits(places)) return NUM;
   const digits = digitsOf(value);
   const decimal = typeof digits === 'string' ? toDecimal(digits, from) : digits;
   return typeof decimal === 'number' ? fromDecimal(decimal, to, places) : decimal;
 });
-const writing = (to: number) => fn([integer, optional(integer)], (value, places) => fromDecimal(value, to, places));
+const writing = (to: number) => fnAt([any, optional(integer)], (at, value, places) => {
+  if (!fits(places)) return NUM;
+  const number = integer.convert(value, at);
+  return typeof number === 'number' ? fromDecimal(number, to, places) : number;
+});
 
 const bits = (work: (a: bigint, b: bigint) => bigint) => fn([number, number], (a, b) =>
   ([a, b].every((value) => Number.isInteger(value) && value >= 0 && value < 2 ** 48) ? Number(work(BigInt(a), BigInt(b))) : NUM));
 const shift = (left: boolean) => fn([number, integer], (value, count) => {
+  if (value === 0) return 0;
   if (!Number.isInteger(value) || value < 0 || value >= 2 ** 48 || Math.abs(count) > 53) return NUM;
   const result = Math.floor(value * 2 ** (left ? count : -count));
   return result < 2 ** 48 ? result : NUM;
@@ -58,7 +66,10 @@ function readComplex(value: Value): Complex | CellError {
   if (value === null) return { re: 0, im: 0 };
   if (typeof value !== 'string') return isError(value) ? value : VALUE;
   const [, re, im, unit] = value.trim().match(COMPLEX) ?? [];
-  if (re === undefined && im === undefined) return NUM;
+  if (re === undefined && im === undefined) {
+    const number = /.[+-]/.test(value) ? undefined : toNumber(value, false); // '10:30', '12%'
+    return typeof number === 'number' ? { re: number, im: 0 } : NUM;
+  }
   return { re: partOf(re ?? '0'), im: partOf(im ?? '0'), ...(unit && { unit: unit as 'i' | 'j' }) };
 }
 function writeComplex({ re, im, unit = 'i' }: Complex): string | CellError {

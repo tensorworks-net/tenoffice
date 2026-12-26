@@ -4,7 +4,7 @@
   "description": "Create, view, render and edit Word, spreadsheet and slideshow documents in the browser",
   "keywords": ["office", "docx", "xlsx", "pptx", "odt", "ods", "odp", "word", "spreadsheet", "slides", "editor", "collaboration", "crdt"],
   "license": "MIT",
-  "author": "Evan Jacobs",
+  "author": "Tensorworks team",
   "repository": { "type": "git", "url": "git+https://github.com/tensorworks-net/tenoffice.git" },
   "type": "module",
   "sideEffects": false,

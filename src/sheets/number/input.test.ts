@@ -61,7 +61,7 @@ test('formulas, also without the equals sign', () => {
 });
 
 test('what is text stays text', () => {
-  for (const text of ['hello', '- a list item', '1-800-CALL', '@evan', '12 monkeys'])
+  for (const text of ['hello', '- a list item', '1-800-CALL', '@someone', '12 monkeys'])
     expect(parseInput(text)).toEqual({ value: text });
   expect(parseInput("'0042")).toEqual({ value: '0042', quotePrefix: true });
   expect(parseInput('0042', { number: '@' })).toEqual({ value: '0042' });

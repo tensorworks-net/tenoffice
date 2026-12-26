@@ -2,9 +2,9 @@
 import type { CellError } from '../../model.ts';
 import { crossing, power } from '../operators.ts';
 import { roundTo, scaled } from '../shown.ts';
-import { arrayNumbers, type At, eachValue, fn, type Functions, integer, logical, matrix, number, numbers, omittable, optional, type Param, raw, rawArray, reference, scalar, text, toMatrix, toolPak, totals, variadic, variadicAt, present } from '../signature.ts';
+import { type At, eachValue, fn, type Functions, integer, logical, matrix, number, numbers, omittable, optional, type Param, raw, range, rawArray, reference, scalar, text, toMatrix, toolPak, totals, variadic, variadicAt, present, severalCells } from '../signature.ts';
 import { orNothing, toNumber } from '../coerce.ts';
-import { areaSize, DIV0, isError, Matrix, NA, NUM, Reference, type Result, VALUE, type Value, CALC } from '../values.ts';
+import { areaSize, DIV0, hasCells, isError, Matrix, NA, NUM, Reference, type Result, VALUE, type Value, CALC } from '../values.ts';
 import { eliminate, inverse, matrixOf, multiply, numbersOf } from './linear.ts';
 import * as series from './series.ts';
 import { pairsOf } from './statistics.ts';
@@ -171,8 +171,7 @@ function productSum(matrices: readonly Matrix[]): number | CellError {
   return beyond ? total + beyond * at(first.rows - 1, first.columns - 1) : total;
 }
 
-const pairs = (add: (x: number, y: number) => number) => fn([present(matrix), present(matrix)], (xs, ys) => {
-  if (xs.size !== ys.size) return NA;
+const pairs = (add: (x: number, y: number) => number) => fn([severalCells, severalCells], (xs, ys) => {
   const both = pairsOf(xs, ys);
   return isError(both) ? both : both.x.length ? both.x.reduce((total, x, i) => total + add(x, both.y[i]!), 0) : DIV0;
 });
@@ -219,6 +218,18 @@ function visible(args: readonly Result[], at: At, leave: Leaving): Visible {
 
 const summarize = (code: number, { list, count, failure }: Visible): number | CellError =>
   (failure && code !== 2 && code !== 3 ? failure : SUMMARIES[code - 1]!(list, count));
+
+// Nothing but numbers may be among these, and empty cells if there are several.
+const factorsOf: Param<number[]> = {
+  ...range,
+  convert: (result, at) => {
+    if (!hasCells(result)) return numbers.convert(result, at);
+    const all = toMatrix(result, at);
+    if (isError(all)) return all;
+    const wrong = all.values.find((value) => typeof value !== 'number' && (value !== null || all.size === 1));
+    return wrong === undefined ? all.values.filter((value) => value !== null) as number[] : isError(wrong) ? wrong : VALUE;
+  },
+};
 
 export const functions: Functions = {
   ABS: real(Math.abs),
@@ -382,7 +393,7 @@ export const functions: Functions = {
       const least = list.includes(0) ? 0 : list.reduce((a, b) => (a / gcd(a, b)) * b, 1);
       return !list.length ? VALUE : least > 2 ** 53 ? NUM : least;
     }),
-    SERIESSUM: fn([number, number, number, arrayNumbers], (x, start, step, factors) =>
+    SERIESSUM: fn([number, number, number, factorsOf], (x, start, step, factors) =>
       (x === 0 && start === 0 ? NUM : factors.reduce((total, factor, i) => total + factor * x ** (start + i * step), 0))),
     RANDBETWEEN: fn([number, number], randomBetween, { volatile: true }),
   }),

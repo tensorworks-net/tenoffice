@@ -231,12 +231,26 @@ test('a floating table goes on at the top of the next page, and the text after i
   expect(second).toEqual(['10,10 one two', '10,20 three four', '70,10 r2', '70,20 r3']);
 });
 
-test('header rows that would take half of a page are rows like any others before Word 2013', () => { // 0794-doc.doc, by the pages that Word counted
+test('header rows stay together where the table begins since Word 2013, but not before', () => { // 0794-doc.doc, by the pages that Word counted
   const headers = Array.from({ length: 12 }, (_, i) => ({ cells: [`h${i}`], props: { header: true } })), above = paragraph(['1', '2', '3', '4', '5', '6', '7'].join(LINE_BREAK));
   const pages = (mode: string) => textsOf(layBlocks([above, table([100], [...headers, ['row']]), end], { settings: { compatibility: { compatibilityMode: mode } } }));
   expect(pages('14')).toEqual([
     ['1', '2', '3', '4', '5', '6', '7', 'h0', 'h1', 'h2'], ['h3', 'h4', 'h5', 'h6', 'h7', 'h8', 'h9', 'h10', 'h11', 'row'], ['end']]);
   expect(pages('15')[0]).toEqual(['1', '2', '3', '4', '5', '6', '7']); // tdf58944-repeating-table-header.docx
+});
+
+test('header rows are not divided, before Word 2013 wherever they are', () => {
+  const four = 'a\vb\vc\vd', head = { header: true }, pages = (mode: string, rows: Parameters<typeof table>[1]) =>
+    textsOf(layBlocks([paragraph('one\vtwo\vthree'), table([100], rows), end], { settings: { compatibility: { compatibilityMode: mode } } })).map((page) => page.length);
+  const high = { cells: [four], props: head };
+  expect([pages('14', [[four], high, high]), pages('15', [[four], high, high])]).toEqual([[7, 9], [9, 7]]);
+  expect([pages('14', [high, high, high]), pages('15', [high, high, high])]).toEqual([[7, 9], [3, 8, 5]]);
+});
+
+test('a page that has no room beside the header rows is without them', () => {
+  const header = { cells: ['1\v2\v3\v4\v5\v6\v7\v8'], props: { header: true } };
+  const pages = (props: RowProps) => textsOf(layBlocks([table([100], [header, { cells: ['a\vb\vc'], props }, { cells: ['d\ve\vf'], props }])])).map((page) => page.length);
+  expect(pages({ cantSplit: true })).toEqual([8, 6]);
 });
 
 test('lines that are kept together take their row to the next page, since Word 2013', () => { // word-rules2.docx Q3a
@@ -423,4 +437,10 @@ test('the end of a section right after a table beside the text stays behind it, 
   expect([lastOf('12', 12), lastOf('15', 12)]).toEqual(['10,32 end', '10,32 end']); // the mark is at 10, and the empty line below the table
   expect([lastOf('12', 10), lastOf('15', 10)]).toEqual(['10,30 end', '10,40 end']);
   expect([lastOf('12', 32, paragraph('a')), lastOf('15', 32, paragraph('a'))]).toEqual(['10,42 end', '10,52 end']);
+});
+
+test('the empty paragraph that ends a section is a line below a table since Word 2013', () => {
+  const tops = (mode: string) => places([table([100], [['a']]), paragraph('', { section: { ...SECTION, start: 'continuous' } }), paragraph('b')],
+    { section: { start: 'continuous' }, settings: { compatibility: { compatibilityMode: mode } } })[0]!.at(-1);
+  expect([tops('14'), tops('15')]).toEqual(['10,20 b', '10,30 b']);
 });

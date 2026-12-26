@@ -75,7 +75,7 @@ export class Context {
   readonly narrowestGap: number;           // that text goes into, beside what floats
   readonly leastBesideFrames: number;      // and beside frames, but for drop caps
   readonly headersKeepLine: boolean;       // where header rows are repeated their lower line takes room above the next row
-  readonly breaksHighHeaders: boolean;     // header rows that would take half of a page are rows like any others
+  readonly keepsHeaders: boolean;          // header rows stay together where the table begins, and with the first row below them
   readonly breaksFloatingTables: boolean;
   readonly addsBelowBoxes: boolean;        // what a multiple of the line height adds to the last line of a paragraph is below its borders, as Writer has it
   readonly countsMargins: boolean;         // drawings have their margins also in a line and where they are aligned; and that with all the height of a paragraph, not with its top: Writer
@@ -103,7 +103,8 @@ export class Context {
     this.breaksTakeRoom = !older;
     this.headersGoOver = older && textRules !== 'writer';
     this.leastBesideFrames = this.headersGoOver ? BESIDE_OLDER_FRAMES : 0;
-    this.looksPastFloats = this.spacesNotes = this.headersKeepLine = this.breaksHighHeaders = older;
+    this.looksPastFloats = this.spacesNotes = this.headersKeepLine = older;
+    this.keepsHeaders = !older || textRules === 'writer';
     this.addsBelowBoxes = this.countsMargins = textRules === 'writer';
     this.spacesColumns = textRules === 'writer';
     this.spacesAfterBreaks = older || this.spacesColumns;

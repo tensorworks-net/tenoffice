@@ -200,7 +200,7 @@ As data with Office's names and headings, for an interface to show, and a comman
   have holes, are turned or mirrored; text without a box as its letters; a picture that is cut. The first that was selected gives looks, text and place
 - [x] `test/merge.fuzz.ts`: areas add up, merging again changes nothing, 24 places each. Of 10,000 pairs from seed 10001 four failed (11473, 13837, 15165, 19236: a curve that comes back to where it was, taken
   for one that goes there directly), which are corrected and pass
-- [ ] The 10,000 pairs were not run again since: `./dev small node test/merge.fuzz.ts 10000 30001`
+- [x] The 10,000 pairs were run again (`./dev small node test/merge.fuzz.ts 10000 30001`): none fails
 
 ## Drawing by hand (`edit/pointer/modes/`)
 

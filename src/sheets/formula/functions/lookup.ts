@@ -13,14 +13,15 @@ import { regex } from './regex.ts';
 
 const look: Param<Table> = { takes: 'range', convert: tableOf };
 // Text is no table, though a number is.
-const wide: Param<Table> = { ...look, convert: (result, at) => (typeof result === 'string' ? VALUE : tableOf(result, at)) };
+const wide: Param<Table | undefined> = { ...look, convert: (result, at) => (typeof result === 'string' ? VALUE : typeof result === 'number' ? undefined : tableOf(result, at)) };
 
-function inTable(at: At, value: Value, table: Table, wanted: Value, isSorted: Value, down: boolean): Value {
+function inTable(at: At, value: Value, table: Table | undefined, wanted: Value, isSorted: Value, down: boolean): Value {
   if (isError(value)) return value;
   const sorted = toLogical(isSorted), index = toNumber(wanted, at.book.date1904);
-  if (isError(sorted)) return sorted;
   if (isError(wanted)) return wanted;
+  if (isError(sorted)) return sorted;
   if (isError(index)) return VALUE;        // it is not a number
+  if (!table) return NA;                   // a number, where a table is asked for
   const line = lineOf(table, down);
   const place = sorted ? findSorted(line, value) : findExact(line, value, at);
   if (place < 0) return NA;
@@ -121,8 +122,9 @@ const lookInCells = { ...look, convert: ((result, at) => (result instanceof Refe
 export const functions: Functions = {
   VLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, column, sorted = true) => inTable(at, value, table, column, sorted, true)),
   HLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, row, sorted = true) => inTable(at, value, table, row, sorted, false)),
-  MATCH: fnAt([any, lookInCells, optional(integer)], (at, value, table, type = 1) => {
+  MATCH: fnAt([any, lookInCells, optional({ ...integer, errors: true } as Param<number | CellError>)], (at, value, table, type = 1) => {
     if (isError(value)) return value;
+    if (isError(type)) return type;
     const line = onlyLine(table);
     if (!line) return NA;
     const place = type === 0 ? findExact(line, value, at) : type < 0 ? findDescending(line, value) : findSorted(line, value);

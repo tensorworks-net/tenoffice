@@ -4,7 +4,7 @@ import { solveFor, solveFromZero } from '../numeric/quantile.ts';
 import {
   betaShares, binomialDensity, gamma, gammaShares, logGamma, normalDensity, normalQuantile, normalShare, poissonDensity,
 } from '../numeric/special.ts';
-import { type Functions, fn, list, logical, matrix, number, numbers, optional, type Param, present } from '../signature.ts';
+import { type Functions, fn, list, logical, matrix, number, numbers, optional, type Param, severalCells } from '../signature.ts';
 import { DIV0, isError, type Matrix, NA, NUM } from '../values.ts';
 import * as series from './series.ts';
 import { pairsOf } from './statistics.ts';
@@ -87,8 +87,8 @@ const studentTail = (t: number, freedom: number): number => {
 };
 const student = (t: number, freedom: number): number => (t > 0 ? 1 - studentTail(t, freedom) : studentTail(t, freedom));
 const studentDensity = (t: number, freedom: number): number => {
-  const share = freedom / (freedom + t * t);
-  return Math.exp(logGamma((freedom + 1) / 2) - logGamma(freedom / 2)) / Math.sqrt(freedom * Math.PI) * share ** ((freedom + 1) / 2);
+  const most = freedom > 1e6 ? (1 - 1 / (4 * freedom)) / Math.sqrt(2 * Math.PI) : Math.exp(logGamma((freedom + 1) / 2) - logGamma(freedom / 2)) / Math.sqrt(freedom * Math.PI);
+  return most * Math.exp(-((freedom + 1) / 2) * Math.log1p((t * t) / freedom));
 };
 // Where a tail of this share begins.
 const studentPoint = (tail: number, freedom: number): number =>
@@ -195,6 +195,10 @@ function tTest(first: Matrix, second: Matrix, tails: number, kind: number): Answ
   }
   return tails * studentTail(t, freedom);
 }
+const severalNumbers: Param<number[]> = { ...list, convert: (result, at) => {
+  const cells = severalCells.convert(result, at);
+  return isError(cells) ? cells : list.convert(result, at);
+} };
 function fTest(a: readonly number[], b: readonly number[]): Answer {
   const va = series.variance(a), vb = series.variance(b);
   if (typeof va !== 'number' || typeof vb !== 'number' || va === 0 || vb === 0) return DIV0;
@@ -316,12 +320,12 @@ export const functions: Functions = {
   'HYPGEOM.DIST': fn([integer, integer, integer, integer, logical], hypergeometric),
   HYPGEOMDIST: fn([integer, integer, integer, integer, optional(logical)], (k, drawn, marked, total, cumulative = false) => hypergeometric(k, drawn, marked, total, cumulative)),
 
-  'T.TEST': fn([present(matrix), present(matrix), integer, integer], tTest),
-  TTEST: fn([present(matrix), present(matrix), integer, integer], tTest),
-  'F.TEST': fn([present(list), present(list)], fTest),
-  FTEST: fn([present(list), present(list)], fTest),
-  'CHISQ.TEST': fn([matrix, matrix], chiSquareTest),
-  CHITEST: fn([matrix, matrix], chiSquareTest),
+  'T.TEST': fn([severalCells, severalCells, integer, integer], tTest),
+  TTEST: fn([severalCells, severalCells, integer, integer], tTest),
+  'F.TEST': fn([severalNumbers, severalNumbers], fTest),
+  FTEST: fn([severalNumbers, severalNumbers], fTest),
+  'CHISQ.TEST': fn([severalCells, severalCells], chiSquareTest),
+  CHITEST: fn([severalCells, severalCells], chiSquareTest),
   'Z.TEST': fn([numbers, number, optional(number)], zTest),
   ZTEST: fn([numbers, number, optional(number)], zTest),
 };

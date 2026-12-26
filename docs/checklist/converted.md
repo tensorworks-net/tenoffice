@@ -32,3 +32,5 @@
   pictures in the line (welcome.odt). xls: it computes automatic heights of rows again, and shows TRUE as 1 (BoolFormula.xls). ppt: bullets, space in percent, autofit; the pptx that Office made of
   8 of the 14 worst has the same score as ours. docx: `w:position="6pt"` (word-run-formatting.docx), fp-00-control.docx
 - [x] LibreOffice rounds heights of rows to whole pixels in an xlsx that says it is from Microsoft Excel, so the tool leaves out that name where the original is no xlsx. The library keeps it
+- [ ] Of 28 pairs drawn on 2026-12-26 none crashed. The best is docx → odt (100 in the middle document), the weakest xlsx → ods 37, xlsb → ods 63 and xls → ods 65, partly by LibreOffice's own rules. Not looked
+  into: `0066-docx` (13.8 pt too low) and `0130-docx` to doc, `1.docx` to odt, `Sample_12.ppt` and `42486.ppt` to odp, `Bug52032_3.doc` from rtf. odp and sheets were not drawn again after the corrections

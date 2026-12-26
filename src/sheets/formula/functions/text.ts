@@ -9,7 +9,7 @@ import {
   any, type At, eachValue, firstCell, type Functions, fn, fnAt, integer, logical, matrix, noLogical, number, omittable, optional, range, raw, scalar, text, toMatrix,
   variadic, variadicAt,
 } from '../signature.ts';
-import { CALC, isError, Matrix, NA, Reference, type Result, VALUE, type Value } from '../values.ts';
+import { CALC, hasCells, isError, Matrix, NA, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { wildcards } from './criteria.ts';
 import { regex } from './regex.ts';
 
@@ -134,7 +134,7 @@ function numberValue(date1904: boolean, source: string, decimal = '.', group = '
 
 // ---- joining and splitting ----
 
-function joined(at: At, args: readonly Result[], add: (part: string) => void): CellError | undefined {
+function joined(at: At, args: readonly Result[], add: (part: string) => void, inside?: CellError): CellError | undefined {
   for (const arg of args) {
     const values = arg instanceof Reference && arg.areas.length === 1 ? at.book.matrix(arg.areas[0]!) : arg;
     let failure: CellError | undefined;
@@ -143,9 +143,10 @@ function joined(at: At, args: readonly Result[], add: (part: string) => void): C
       if (typeof part === 'string') add(part);
       else failure ??= part;
     });
-    if (failure) return failure;
+    if (failure && !hasCells(arg)) return failure;
+    inside ??= failure;
   }
-  return undefined;
+  return inside;
 }
 
 const textsOf = (values: Matrix): string[] => values.values.map((value) => String(toText(value)));
@@ -200,7 +201,7 @@ function code(source: string): number | CellError {
 const replaceAt = (source: string, found: RegExp, index: number, other: string): string =>
   source.slice(0, index) + source.slice(index).replace(new RegExp(found.source, found.flags.replace('g', '')), other);
 
-const dollar = fn([number, omittable(integer)], (value, digits = 2) => {
+const dollar = fn([number, optional(integer)], (value, digits = 2) => {
   if (digits > 127) return VALUE;
   const amount = fixed(value, digits, false);
   if (amount.length > LONGEST_NUMBER) return VALUE;
@@ -267,7 +268,7 @@ export const functions: Functions = {
     if (typeof value === 'boolean') return VALUE;
     return toNumber(value, at.book.date1904);
   }),
-  NUMBERVALUE: fnAt([text, omittable(text), omittable(text)], (at, ...args) => numberValue(at.book.date1904, ...args)),
+  NUMBERVALUE: fnAt([text, optional(text), optional(text)], (at, ...args) => numberValue(at.book.date1904, ...args)),
   TEXT: fnAt([scalar, text], (at, value, format) => {
     const { date1904 } = at.book;
     const number = typeof value === 'string' ? readNumber(value, date1904)?.value ?? value : value ?? 0;
@@ -292,15 +293,13 @@ export const functions: Functions = {
     return joined(at, args, (part) => void (result += part)) ?? fitting(result);
   }),
   TEXTJOIN: variadicAt([range, omittable(logical)], raw, (at, delimiters, ignoreEmpty = true, ...args) => {
-    const wrong = delimiters.values.find(isError);
-    if (wrong) return wrong;
     const between = textsOf(delimiters);
     let result = '', count = 0;
     const failure = joined(at, args, (part) => {
       if (ignoreEmpty && part === '') return;
       result += (count ? between[(count - 1) % between.length] ?? '' : '') + part;
       count++;
-    });
+    }, delimiters.values.find(isError));
     return failure ?? joining(result);
   }),
   TEXTBEFORE: beside(true),

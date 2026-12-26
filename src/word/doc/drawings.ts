@@ -181,7 +181,7 @@ export class Drawings {
   // `textOf`: which text a shape has that does not say so itself.
   #host(isHeader: boolean, box: ArtHost['box'], textOf: (shape: ArtShape) => number | undefined = () => undefined): ArtHost {
     return {
-      pictures: this.pictures, scheme: () => undefined, box,
+      pictures: this.pictures, scheme: () => undefined, box, goesByOld: true,
       id: () => this.newId(),
       finish: (drawing, shape) => {
         if (drawing.type !== 'shape' && drawing.type !== 'picture') return drawing;

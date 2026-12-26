@@ -16,6 +16,7 @@ import { elements, textContent, xml, type XmlElement } from '../../core/package/
 import { isEmpty, isParagraph, type Block, type RichText } from '../../core/text/text.ts';
 import { findDiagrams } from '../diagrams.ts';
 import { frameOf, type BookmarkEnd, type BookmarkStart, type FrameProps, type InlineDrawing, type Note, type SectionProps, type WordDocument } from '../model.ts';
+import { besideLines } from '../sections.ts';
 import { plainLinksOf, styleSheet, themeFont, withoutStyle, type Place } from '../resolve/index.ts';
 import { describeFonts } from '../../core/odf/fonts.ts';
 import { tellLosses } from './losses.ts';
@@ -57,7 +58,7 @@ export async function write(given: WordDocument, { kind, flat }: OdtKind, { pass
   const { names, noteStyles, lists } = shared, common = content.look.common(), characterStyle = (id: string | undefined): string | undefined => names.of('character', id);
   const notes = (['footnote', 'endnote'] as const).map((type) => writeNotesConfiguration(type, { ...settings[`${type}s`], ...document.section[`${type}s`] }, { anchor: characterStyle(noteStyles[type].anchor), symbol: characterStyle(noteStyles[type].symbol) }, document.noteSeparators?.[type]?.notice));
   const styles = [
-    ...(fromOdf && theme === OFFICE_THEME ? [] : [writeTheme(theme, out.rgb.bind(out))]), ...common, ...(grid ? [grid] : []), ...lists.styles(out, out.content, names), ...notes, lineNumbering(document.section),
+    ...(fromOdf && theme === OFFICE_THEME ? [] : [writeTheme(theme, out.rgb.bind(out))]), ...common, ...(grid ? [grid] : []), ...lists.styles(out, out.content, names), ...notes, lineNumbering(document.section, settings),
   ];
   const forms = keptPart(document, 'office:forms'), text = xml('office:text', kind === 'text-master' ? { 'text:global': 'true' } : null, forms, content.changes.element(settings.trackChanges), declarations(document, shared), body);
   return out.write({
@@ -147,11 +148,13 @@ function declarations(document: WordDocument, { sequences }: SharedOutput): XmlE
 }
 const USUAL_SEQUENCES = ['Illustration', 'Table', 'Text', 'Drawing', 'Figure'];
 
-function lineNumbering({ lineNumbers }: SectionProps): XmlElement {
+function lineNumbering(section: SectionProps, settings: WordDocument['settings']): XmlElement {
+  const { lineNumbers } = section;
   if (!lineNumbers) return xml('text:linenumbering-configuration', { 'text:number-lines': 'false', 'text:offset': '14.15pt', 'style:num-format': '1', 'text:number-position': 'left', 'text:increment': '5' });
-  const { every, distance, restart } = lineNumbers;
+  const { every, restart } = lineNumbers;
   return xml('text:linenumbering-configuration', {
-    'text:offset': distance === undefined ? undefined : toLength(distance), 'style:num-format': '1', 'text:number-position': 'left', 'text:increment': every, 'text:restart-on-page': restart === 'page' ? 'true' : undefined, 'text:count-empty-lines': 'true',
+    'text:offset': toLength(besideLines(section, settings)), // LibreOffice shows none without it
+    'style:num-format': '1', 'text:number-position': 'left', 'text:increment': every, 'text:restart-on-page': restart === 'page' ? 'true' : undefined, 'text:count-empty-lines': 'true',
   });
 }
 

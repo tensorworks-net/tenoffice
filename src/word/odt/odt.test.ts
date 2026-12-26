@@ -620,3 +620,10 @@ test('Hebrew, Arabic and Thai get the marks that Word knows them by', async () =
   expect(await marks('Thai สวัสดี, 5')).toEqual([['Thai ', ''], ['สวัสดี, ', 'complex'], ['5', '']]);
   expect(await marks('plain')).toEqual([['plain', '']]);
 });
+
+test('numbers of lines say how far from the text they are, without which LibreOffice shows none', async () => {
+  const distance = async (section: Partial<SectionProps>): Promise<number | undefined> => (await again(withBody([paragraph('a')], { section: { ...createDocument([]).section, ...section } }))).section.lineNumbers?.distance;
+  const lineNumbers = { every: 1, restart: 'continuous' } as const;
+  expect([await distance({ lineNumbers }), await distance({ lineNumbers: { ...lineNumbers, distance: 0 } }), await distance({ lineNumbers, columns: { count: 2, gap: 20 } }), await distance({ lineNumbers: { ...lineNumbers, distance: 30 } })])
+    .toEqual([18, 18, 9, 30]);
+});

@@ -108,6 +108,8 @@ no code with the reader and that Office's own files keep to (`test/strict/art.ts
   PowerPoint 2021 shows them only if the checksum is the right one, an MD4 of properties in an order that is not published: files of its own lose them when it is
   emptied, and show them whatever the one of the text says. Without the records of the text it shows them too, but then no other program has the text
 - [-] The checksum by which Office notices that an older version has changed a shape: how it is worked out is not published. When reading, the DrawingML counts
+- [x] Word shows shapes in `.doc` and `.rtf` by the old properties alone, also in files that it has just saved, and what it puts beside text boxes of old documents is often
+  not true. There the DrawingML counts only as long as both agree on fill, line and fit; what only it has (glow, soft edges) is shown here, though not by Word
 
 ## Charts and diagrams as shapes
 

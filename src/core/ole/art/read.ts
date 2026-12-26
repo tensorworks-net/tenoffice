@@ -1,6 +1,7 @@
 // From the records of a drawing to our model. The application gives what only it knows, its colors, where shapes are and
 // what their text is, and may change what comes out.
 import { withBackdrop } from '../../drawing/backdrop.ts';
+import { resolveColor } from '../../color.ts';
 import { equal } from '../../equal.ts';
 import { CONNECTORS } from '../../drawing/geometry/old-shapes.ts';
 import { isSideways } from '../../drawing/geometry/transform.ts';
@@ -41,6 +42,7 @@ export interface ArtHost extends LookContext {
   finish?(drawing: Drawing, shape: ArtShape, known?: Drawing): Drawing | undefined; // `known`: what its DrawingML says by itself
   id?(shape: ArtShape): string;                                // default: the shape's number
   readonly plain?: boolean;                                    // looks at the old properties only, not at the DrawingML beside them
+  readonly goesByOld?: boolean;                                // the DrawingML counts only as long as the old properties do not say otherwise
   readonly knows?: (root: XmlElement) => boolean;              // which DrawingML beside them the program reads: not all that another has put there
   // Whether text is turned over with a shape that is mirrored from top to bottom, as in PowerPoint and in DrawingML. In Word
   // and Excel it stayed as it was.
@@ -123,10 +125,30 @@ function childBox({ childAnchor }: ArtShape, inner: ArtRect, frame: Frame): Box 
 function readOne(shape: ArtShape, box: Box | undefined, reading: Reading, within?: Drawing): Drawing | undefined {
   const { host } = reading, props = allProperties(shape, host);
   const frame = box && toFrame(box, shape, props);
-  const known = !host.plain && shape.props.metroBlob ? readMetro(shape.props.metroBlob, host.pictures, undefined, host.knows) : within;
+  const beside = !host.plain && shape.props.metroBlob ? readMetro(shape.props.metroBlob, host.pictures, undefined, host.knows) : within;
+  const known = host.goesByOld && beside?.type === 'shape' && !shape.children && disagree(beside, readShape(shape, frame, props, reading)) ? undefined : beside;
   const drawing = known && known.type !== 'group' ? withKnown(withPicture(withLines(known, shape.props), props, host), shape, known.frame ? frame : readShape(shape, frame, props, reading).frame, reading)
     : shape.children ? readGroup(shape, frame, props, reading, known?.type === 'group' ? known : undefined) : readShape(shape, frame, props, reading);
   return host.finish ? host.finish(drawing, drawing.type === 'shape' && shape.children ? withTextOf(shape, shape.children) : shape, known) : drawing;
+}
+
+// Word shows shapes in .doc and .rtf by their old properties alone, also in files of its own. What it puts beside a text box of an old
+// document is often what any new one looks like: white, with a thin black line, as high as its text (asked of Word 2021 with 14
+// documents). Here the DrawingML counts, or glows and the like would be lost, but not where both can say something and do not agree.
+function disagree(known: Shape, old: Shape | Picture): boolean {
+  if (old.type !== 'shape') return false;
+  const [fill, line] = [{ known: known.fill, old: old.fill }, { known: known.line?.fill, old: old.line?.fill }], hasStyle = known.style !== undefined;
+  if (!(hasStyle && !fill.known) && (isSeen(fill.known) !== isSeen(fill.old) || areOther(fill.known, fill.old) || (fill.known?.type === 'gradient' && fill.old?.type === 'solid'))) return true;
+  if (!(hasStyle && !line.known) && (isSeen(line.known) !== isSeen(line.old) || areOther(line.known, line.old))) return true;
+  if (isSeen(line.known) && known.line?.width !== undefined && Math.abs(known.line.width - (old.line?.width ?? USUAL_LINE)) > 0.05) return true;
+  return (known.body?.fit?.type === 'shape') !== (old.body?.fit?.type === 'shape');
+}
+const USUAL_LINE = 0.75, SAME = 8;
+const isSeen = (fill: Fill | undefined): boolean => fill !== undefined && fill.type !== 'none';
+function areOther(one: Fill | undefined, other: Fill | undefined): boolean {
+  if (one?.type !== 'solid' || other?.type !== 'solid' || !('rgb' in one.color) || !('rgb' in other.color)) return false;
+  const [a, b] = [resolveColor(one.color), resolveColor(other.color)];
+  return [0, 1, 2].some((i) => Math.abs(a[i]! - b[i]!) > SAME);
 }
 
 // DrawingML has no word for WordArt whose form is filled by whole lines. The old properties beside it say so.

@@ -382,6 +382,16 @@ test('what gives several values in a formula that is for arrays, and what only t
   expect(cases.map(([formula], i) => [formula, ...bench.range(`E${i * 3 + 10}`, `G${i * 3 + 10}`)[0]!.filter((_, column) => column !== 1)])).toEqual(cases);
 });
 
+test('an error given by itself counts before those in ranges and arrays, but for the functions of the ToolPak', async () => {
+  // as Excel 2021 has them; A1 is #N/A
+  const cases: [string, string][] = [
+    ['SUM(A1:A3,1/0)', '#DIV/0!'], ['SUM({1,#N/A},"x")', '#VALUE!'], ['MAX(A1,1/0)', '#DIV/0!'], ['AND(A1:A3,1/0)', '#DIV/0!'], ['CONCAT(A1:A3,1/0)', '#DIV/0!'], ['TEXTJOIN(A1,TRUE,1/0)', '#DIV/0!'],
+    ['SUM(A1:A3,2)', '#N/A'], ['GCD(A1,1/0)', '#N/A'], ['MATCH(1/0,A1:A3,NA())', '#DIV/0!'], ['CORREL(B1:B3,C1)', '#VALUE!'], ['VLOOKUP(2,2,1)', '#N/A'], ['DEC2BIN("x",0)', '#NUM!'],
+  ];
+  const bench = await Bench.of({ Sheet1: { A1: { formula: 'NA()' }, A2: 1, A3: 2, B1: 1, B2: 2, B3: 3, ...Object.fromEntries(cases.map(([formula], i) => [`E${i + 1}`, { formula }])) } });
+  expect(cases.map(([formula], i) => [formula, bench.range(`E${i + 1}`, `E${i + 1}`)[0]![0]])).toEqual(cases);
+});
+
 test('what is not known of another workbook is empty, or #REF! if that was not found', async () => {
   const bench = await Bench.of({ Sheet1: { A1: '=[1]There!A1', A2: '=[1]There!A2', B1: '=[1]Gone!A1', B2: '=[1]Gone!A2', B3: '=SUM([1]Gone!A1:A2)', B4: '=SUM([1]Gone!A1:A1)' } }, {
     externals: [{ target: 'other.xlsx', sheets: [{ name: 'There', cells: { A1: 5 } }, { name: 'Gone', cells: { A1: 6 }, lost: true }] }],
