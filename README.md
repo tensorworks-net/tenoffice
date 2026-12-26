@@ -138,7 +138,7 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/core/paint` | 20 | draws pages on a canvas or as SVG |
 | `/core/paint/pdf` | 54 | writes them as PDF |
 | `/core/paint/print`, `/core/paint/picture` | 34, 37 | prints them from a browser, makes pictures of them or of some shapes |
-| `/core/fonts`, `/core/fonts/web` | 46, 42 | the fonts of the computer, or those of your server |
+| `/core/fonts`, `/core/fonts/web` | 54, 42 | the fonts of the computer, or those of your server |
 | `/core/access` | 11 | what a page says, for screen readers and the browser's search |
 | `/core/edit` | 32 | the editor below the three, for data of your own |
 

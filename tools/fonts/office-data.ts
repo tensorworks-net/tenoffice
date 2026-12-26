@@ -19,15 +19,16 @@ import { apart, type Pairs, pairsOf, writeKerning } from './letter-pairs.ts';
 
 // Fonts for which there is a free one with the same widths, and rare ones: only the height of their lines.
 const HEIGHTS = `Calibri, Cambria, Cambria Math, Arial, Arial Narrow, Times New Roman, Courier New, Georgia, Segoe UI, Segoe UI Light, Segoe UI Semilight, Segoe UI Semibold,
-Comic Sans MS, Century Gothic, Book Antiqua, Palatino Linotype, Bookman Old Style, Century Schoolbook, Monotype Corsiva, Agency FB, Baskerville Old Face, Berlin Sans FB, Cooper Black,
-Lucida Sans Unicode, Lucida Handwriting, Lucida Calligraphy, MS Gothic, MS PGothic, MS Mincho, MS PMincho, Symbol, Wingdings, Wingdings 2, Wingdings 3, Webdings, Marlett, Segoe UI Symbol, Segoe UI Emoji,
-Franklin Gothic Demi, Perpetua, Goudy Old Style, Bodoni MT, Bell MT, Californian FB, Lucida Sans, Lucida Bright, Bahnschrift, Segoe UI Black, Segoe Print, Segoe Script, Sylfaen, Ebrima, Gadugi, Nirmala UI, Leelawadee UI,
+Comic Sans MS, Century Gothic, Book Antiqua, Palatino Linotype, Bookman Old Style, Century Schoolbook, Monotype Corsiva, Agency FB, Berlin Sans FB, Cooper Black,
+Lucida Handwriting, Lucida Calligraphy, MS Gothic, MS PGothic, MS Mincho, MS PMincho, Symbol, Wingdings, Wingdings 2, Wingdings 3, Webdings, Marlett, Segoe UI Symbol, Segoe UI Emoji,
+Bahnschrift, Segoe UI Black, Segoe Print, Segoe Script, Sylfaen, Ebrima, Gadugi, Nirmala UI, Leelawadee UI,
 Copperplate Gothic Bold, Copperplate Gothic Light, Brush Script MT, Broadway, Ink Free`;
 
 // Fonts for which there are only similar ones: their widths too.
 const WIDTHS = `Aptos, Aptos Display, Aptos Narrow, Aptos Light, Aptos SemiBold, Calibri Light, Verdana, Tahoma, Trebuchet MS, Candara, Corbel, Constantia, Consolas, Arial Black, Impact, Microsoft Sans Serif, Franklin Gothic Book,
 Franklin Gothic Medium, Garamond, Gill Sans MT, Tw Cen MT, Rockwell, Century, Lucida Console, Yu Gothic, Yu Gothic Light, Yu Mincho, Meiryo, Meiryo UI, MS UI Gothic, SimSun, NSimSun, SimHei, FangSong, KaiTi, DengXian, DengXian Light, Microsoft YaHei, Microsoft YaHei UI, Microsoft JhengHei, MingLiU, PMingLiU,
-DFKai-SB, Malgun Gothic, Batang, Gulim, Dotum, Gungsuh, Traditional Arabic, Simplified Arabic, Arabic Typesetting, Sakkal Majalla, David, Miriam, FrankRuehl, Gisha, Aharoni, Angsana New, Browallia New, Cordia New, Mangal, Myanmar Text`;
+DFKai-SB, Malgun Gothic, Batang, Gulim, Dotum, Gungsuh, Traditional Arabic, Simplified Arabic, Arabic Typesetting, Sakkal Majalla, David, Miriam, FrankRuehl, Gisha, Aharoni, Angsana New, Browallia New, Cordia New, Mangal, Myanmar Text,
+Perpetua, Goudy Old Style, Bodoni MT, Bell MT, Californian FB, Baskerville Old Face, Lucida Sans, Lucida Sans Unicode, Lucida Bright, Franklin Gothic Demi`;
 
 // Those with Hebrew, Arabic or Thai letters that documents are written in.
 const LETTERS = `Arial, Times New Roman, Courier New, Tahoma, Microsoft Sans Serif, Calibri, Calibri Light, Segoe UI, Segoe UI Light, Segoe UI Semibold, Lucida Sans Unicode, Leelawadee UI, Leelawadee`;
