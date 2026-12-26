@@ -1,9 +1,12 @@
-// The parts of a presentation of PowerPoint 4, which are in one stream with a table of where each begins. Microsoft never
-// described that version; what is known here comes from looking at files, of Windows and of the Macintosh. Those of the
+// The parts of a presentation of PowerPoint 4 or 3, which are in one stream with a table of where each begins. That of
+// PowerPoint 3 is the file itself. Microsoft never described these versions; what is known here comes from looking at files, of Windows and of the Macintosh. Those of the
 // Macintosh have the high byte first, and what is packed in bits begins at the other end.
 import { DocumentError } from '../../../core/document/document.ts';
 
 export const STREAM = 'PP40';
+
+// Whether a file is such a stream itself, in either order of the bytes.
+export const isStream = (data: Uint8Array): boolean => [true, false].some((isMac) => new Part(data, isMac).u32(0) === SIGN);
 
 export interface Rect { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
 
@@ -46,10 +49,11 @@ export class Part {
   #has(at: number, length: number): boolean { return at >= 0 && at + length <= this.data.length; }
 }
 
-const SIGN = 0x0baddeed, TABLE_AT = 8, COUNT_AT = 12, DOCUMENT_AT = 22, ENTRY = 8, LENGTH = 0xffffff;
+const SIGN = 0x0baddeed, VERSION_AT = 4, OLDEST = 3, TABLE_AT = 8, COUNT_AT = 12, DOCUMENT_AT = 22, ENTRY = 8, LENGTH = 0xffffff;
 
 export class Parts {
   readonly document: Part;
+  readonly version: number;
   isCut = false;                           // whether something lies beyond the end of the file
   readonly #all: Part;
   readonly #taken = new Set<number>();
@@ -58,6 +62,8 @@ export class Parts {
     const isMac = new Part(stream, true).u32(0) === SIGN;
     if (!isMac && new Part(stream, false).u32(0) !== SIGN) throw new DocumentError('damaged', 'There is no presentation in the file');
     this.#all = new Part(stream, isMac);
+    this.version = this.#all.u32(VERSION_AT);
+    if (this.version < OLDEST) throw new DocumentError('unsupported', 'The file is a presentation of PowerPoint 2 or older');
     this.document = this.part(this.#all.u16(DOCUMENT_AT));
     if (!this.document.length) throw new DocumentError('damaged', 'Nothing of the presentation can be read');
   }

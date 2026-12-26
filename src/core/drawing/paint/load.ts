@@ -19,6 +19,8 @@ export type PaintChart = (chart: Chart, width: number, height: number, environme
 
 export type LayOutDiagram = (diagram: DiagramFrame, media: Readonly<Record<string, Media>>, environment: DrawingEnvironment) => readonly Shape[];
 
+type SizeOf = (media: Media | undefined) => { readonly width: number; readonly height: number } | undefined;
+
 export interface Painters {
   readonly drawings?: typeof import('./index.ts'); // Word documents and sheets often have none. Absent: an empty frame is where one is
   readonly presets?: Presets;              // absent: shapes are rectangles
@@ -29,10 +31,11 @@ export interface Painters {
   readonly equations?: SetEquations;       // absent: their letters in a line
   readonly warp?: DrawingEnvironment['warp']; // absent: WordArt is text in lines
   readonly space?: DrawingEnvironment['space']; // absent: what stands in space is flat
+  readonly sizeOf?: SizeOf;                // of pictures in points, for those that are tiles or bullets. Absent: an inch
   readonly letters?: LetterLook;           // for the text of Word documents. Absent: letters are plain, without fills, outlines and effects like those of shapes
 }
 
-const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128, LETTERS = 1 << 14, DRAWN = 1 << 16; // the last: diagrams with shapes from a file
+const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128, PICTURES = 1 << 15, LETTERS = 1 << 14, DRAWN = 1 << 16; // the last: diagrams with shapes from a file
 const PARTS: { readonly [Name in keyof Painters]-?: readonly [need: number, load: () => Promise<NonNullable<Painters[Name]>>] } = {
   drawings: [DRAWINGS, () => import('./index.ts')],
   presets: [SHAPES, async () => (await import('../geometry/presets.ts')).loadPresets()],
@@ -43,6 +46,7 @@ const PARTS: { readonly [Name in keyof Painters]-?: readonly [need: number, load
   equations: [EQUATIONS, async () => (await import('../../math/in-text.ts')).setEquations],
   warp: [WARPS, async () => (await import('./warp.ts')).paintWarped],
   space: [SPACE, async () => (await import('./depth/space.ts')).spaceOf],
+  sizeOf: [PICTURES, async () => (await import('../edit/media.ts')).sizeOf],
   letters: [LETTERS, async () => (await import('./letters.ts')).letterLook],
 };
 const NAMES = Object.keys(PARTS) as (keyof Painters)[];
@@ -110,7 +114,7 @@ const ELSEWHERE = new Set(['media', 'kept', 'grid', 'extra', 'props', 'styles', 
 const USED = [0, 1 << 8, 1 << 9, 1 << 10], DEEP = 3; // as many bits further on it is said that the theme's stands in space
 
 function needsOf(document: OfficeDocument): number {
-  const own = needsIn(document), needs = own & DIAGRAMS ? own | needsOfLooks(document.media) : own;
+  const own = needsIn(document) | (hasPictures(document.media) ? PICTURES : 0), needs = own & DIAGRAMS ? own | needsOfLooks(document.media) : own;
   return USED.some((bit) => needs & bit && needs & (bit << DEEP)) ? needs | SPACE : needs;
 }
 
@@ -125,6 +129,7 @@ function needsOfLooks(media: Readonly<Record<string, Media>> = {}): number {
   return needs;
 }
 const looks = new WeakMap<object, number>();
+const hasPictures = (media: Readonly<Record<string, Media>> = {}): boolean => Object.values(media).some(({ type }) => type.startsWith('image/'));
 
 const known = new WeakMap<object, number>();
 

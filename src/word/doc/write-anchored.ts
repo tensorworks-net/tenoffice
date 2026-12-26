@@ -46,8 +46,9 @@ function rangesOf<T extends BookmarkStart | PermissionStart>({ positionOf }: Tar
   });
 }
 
-// Names have at most 40 characters. Longer ones, as other programs have them, are cut off, and told apart by a number.
-const LONGEST_NAME = 40, MOST_BOOKMARKS = 0x3ffb, NAMED = /^(\s*(?:(?:REF|PAGEREF|NOTEREF|GOTOBUTTON)\s+|HYPERLINK\b.*\\l\s+)"?)([^\s"]+)/i;
+// Names have at most 40 characters. Longer ones, as other programs have them, are cut off, and told apart by a number. A link
+// with an address is to a place in another file.
+const LONGEST_NAME = 40, MOST_BOOKMARKS = 0x3ffb, NAMED = /^(\s*(?:(?:REF|PAGEREF|NOTEREF|GOTOBUTTON)\s+|HYPERLINK\s+(?:""\s+)?(?:\\\w\s+(?:"[^"]*"\s+)?)*?\\l\s+)"?)([^\s"]+)/i;
 const shortName = (name: string): string => (name.length <= LONGEST_NAME ? name : `${name.slice(0, LONGEST_NAME - 9)}_${crc32(new TextEncoder().encode(name)).toString(16).padStart(8, '0')}`);
 // The code of a field that refers to a bookmark, by the name that it has in the file.
 export const withShortName = (instruction: string): string => instruction.replace(NAMED, (_, before: string, name: string) => before + shortName(name));

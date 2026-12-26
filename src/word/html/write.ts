@@ -63,14 +63,18 @@ export class Page {
     return { name: `${type}${number}`, sign: formatNumber(number, format) };
   }
 
+  // Those that were called since they were last asked for: a book has them at the end of each chapter.
   notes(): XmlNode[] {
-    const items = { footnote: [] as XmlElement[], endnote: [] as XmlElement[] };
+    const items = { footnote: [] as XmlElement[], endnote: [] as XmlElement[] }, first = { footnote: 1, endnote: 1 };
     for (let i = 0; i < this.#notes.length; i++) { // a note may have others
       const { note, number } = this.#notes[i]!, { name } = this.#nameOf(note, number), back = html('a', { href: `#${name}ref`, role: 'doc-backlink', 'aria-label': 'Back' }, '↩');
       const nodes = this.blocks.text(withoutMark(note.content)), last = nodes.at(-1), hasText = typeof last === 'object' && 'name' in last && last.name === 'p';
+      if (!items[note.type].length) first[note.type] = number;
       items[note.type].push(html('li', { id: name }, hasText ? [...nodes.slice(0, -1), { ...last, children: [...last.children, ' ', back] }] : [...nodes, html('p', null, back)]));
     }
-    return (['footnote', 'endnote'] as const).flatMap((kind) => (items[kind].length ? [html('section', { class: `${kind}s`, role: 'doc-endnotes', 'aria-label': kind === 'footnote' ? 'Footnotes' : 'Endnotes' }, html('hr'), html('ol', null, items[kind]))] : []));
+    this.#notes.length = 0;
+    return (['footnote', 'endnote'] as const).flatMap((kind) => (items[kind].length ? [html('section', { class: `${kind}s`, role: 'doc-endnotes', 'aria-label': kind === 'footnote' ? 'Footnotes' : 'Endnotes' }, html('hr'),
+      html('ol', first[kind] > 1 ? { start: String(first[kind]) } : null, items[kind]))] : []));
   }
 }
 
@@ -115,7 +119,7 @@ function unwrapped(nodes: readonly XmlNode[]): readonly XmlNode[] {
   return css ? [html('span', { style: css }, only.children)] : only.children;
 }
 
-const baseCss = (document: WordDocument): Css => {
+export const baseCss = (document: WordDocument): Css => {
   const paragraph = resolveParagraph(document, {}), { indentFirst: _, ...props } = paragraph.props;
   return { ...characterCss(resolveRun(document, {}, paragraph), styleSheet(document).colors), ...inheritedCss(props) };
 };
@@ -123,7 +127,7 @@ const pageRule = ({ width, height, marginTop, marginRight, marginBottom, marginL
 
 // ---- what is in a text ----
 
-function* notesIn(text: RichText): Generator<RichText> {
+export function* notesIn(text: RichText): Generator<RichText> {
   for (const { embed } of embedsIn(text)) if (embed.type === 'footnote' || embed.type === 'endnote') { yield (embed as Note).content; yield* notesIn((embed as Note).content); }
 }
 
@@ -150,7 +154,7 @@ function withoutMark({ blocks }: RichText): RichText {
   return { blocks: [{ ...first, content: rest.filter(({ text }) => text !== '') }, ...others] };
 }
 
-function headingIn(document: WordDocument): string | undefined {
+export function headingIn(document: WordDocument): string | undefined {
   for (const block of document.body.blocks) {
     if (!isParagraph(block) || !/^(?:title|heading 1)$/i.test(entryOf(document.styles, block.props.style ?? '')?.name ?? '')) continue;
     const text = block.content.map(({ text = '' }) => text).join('').replace(/\s+/g, ' ').trim();

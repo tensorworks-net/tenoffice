@@ -249,6 +249,15 @@ describe('found by comparing with LibreOffice', () => {
     expect(layoutParagraph(para('a', { compatibility: { lineHeight: 'cells' }, label }), { fonts, width: 100 }).lines[0]).toMatchObject({ height: 10 });
     expect(layoutParagraph(para('a', { label }), { fonts, width: 100 }).lines[0]).toMatchObject({ height: 34 });
   });
+  test('on slides the size of a line break counts only where nothing else is in the line', () => {
+    const high = (lineHeight: 'slides' | 'cells', ...texts: readonly (readonly [string, number])[]) => layoutParagraph(
+      { ...para('', { compatibility: { lineHeight } }), inlines: texts.map(([text, size]) => ({ text, style: { ...style, size } })) }, { fonts, width: 100 },
+    ).lines.map(({ height }) => height);
+    expect(high('slides', ['a', 10], ['\v', 30], ['b', 10])).toEqual([12, 12]);
+    expect(high('cells', ['a', 10], ['\v', 30], ['b', 10])).toEqual([30, 10]);
+    expect(high('slides', ['a\v', 10], ['\v', 30], ['b', 10])).toEqual([12, 36, 12]);
+  });
+
   test('nor do several fonts in it make it higher, though they divide it differently', () => { // as in 214550.pptx
     const shares = { ...fonts, metrics: (font: Parameters<typeof fonts.metrics>[0]) => ({ ...fonts.metrics(font), ascent: font.family === 'Low' ? 6 : 9, descent: font.family === 'Low' ? 4 : 1 }) };
     const inlines = ['High', 'Low'].map((latin) => ({ text: 'a', style: { ...style, font: { latin } } })), high = (lineHeight: 'slides' | 'cells') =>

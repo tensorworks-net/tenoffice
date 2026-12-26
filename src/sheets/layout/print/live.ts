@@ -1,21 +1,29 @@
 // What a reader of a PDF can do something with on the pages of a sheet: comments to open, and controls that can be set. For
 // `pages`, whose caller brings it along.
+import { describeDrawing } from '../../../core/access/describe.ts';
+import { ENGLISH } from '../../../core/access/words.ts';
+import type { Drawing } from '../../../core/drawing/model.ts';
 import { transformRect } from '../../../core/paint/bounds.ts';
 import { type FieldPlace, withFields } from '../../../core/paint/fields.ts';
 import type { LiveParts } from '../../../core/paint/pages.ts';
-import { type Field, invertMatrix, type Matrix, multiply, type Note, type Page } from '../../../core/paint/scene.ts';
+import { type Field, invertMatrix, type Matrix, multiply, type Note, type Page, type Scene } from '../../../core/paint/scene.ts';
+import { drawingTag } from '../../../core/paint/tags.ts';
 import { parseXml, writeXml } from '../../../core/package/xml.ts';
 import { plainText } from '../../../core/text/text.ts';
 import type { CellRange } from '../../grid.ts';
 import type { CellComment, Sheet, SheetDrawing, Workbook } from '../../model.ts';
-import { parseCell } from '../../refs.ts';
-import { controlState } from '../controls.ts';
-import { cellsFor, drawingsIn, paintDrawings, type PlacedDrawing } from '../drawings.ts';
+import { cellName, parseCell } from '../../refs.ts';
+import { withCells } from '../chart-data.ts';
+import { controlEntries } from '../controls/press.ts';
+import { checkedIn, controlState, isChosen, optionsBeside } from '../controls/state.ts';
+import { cellsFor, drawingsIn, formatterFor, paintDrawings, type PlacedDrawing } from '../drawings.ts';
 import type { SheetEnvironment } from '../environment.ts';
 import { rangeRect, type SheetGeometry } from '../geometry.ts';
 import { looksOf } from '../look.ts';
+import { checkboxRect, paintCheckbox } from '../marks.ts';
 import { mergeAt } from '../merges.ts';
 import { isWithin } from '../ranges.ts';
+import { type AreaView, viewOf } from '../view.ts';
 
 // Cells that are on a page, and how they got from the sheet to there.
 export interface PagePart {
@@ -25,11 +33,32 @@ export interface PagePart {
 }
 export type Live = (workbook: Workbook, index: number, parts: readonly PagePart[], page: Page, environment: SheetEnvironment) => Page;
 
-export const livePage = ({ notes, fields }: LiveParts): Live => (workbook, index, parts, page, environment) => {
+export const livePage = ({ notes, fields, descriptions }: LiveParts): Live => (workbook, index, parts, page, environment) => {
   const sheet = workbook.sheets[index]!, remarks = notes ? parts.flatMap((part) => notesOn(sheet, part)) : [];
-  const places = fields ? parts.flatMap((part) => placesOn(workbook, index, part, environment)) : [];
-  return { ...page, scene: withFields(page.scene, places), ...(remarks.length > 0 && { notes: remarks }) };
+  const places = fields ? parts.flatMap((part) => [...boxesIn(workbook, index, part, environment), ...placesOn(workbook, index, part, environment)]) : [];
+  const said = descriptions ? descriptionsIn(workbook, index, environment) : undefined, scene = said?.size ? described(page.scene, said) : page.scene;
+  return { ...page, scene: withFields(scene, places), ...(remarks.length > 0 && { notes: remarks }) };
 };
+
+// ---- charts and diagrams ----
+
+function descriptionsIn(workbook: Workbook, index: number, environment: SheetEnvironment): Map<string, string> {
+  const context = cellsFor(workbook, index, undefined, environment), format = formatterFor(environment.locale), found = new Map<string, string>();
+  const look = (drawing: Drawing): void => {
+    if (drawing.type === 'group') return drawing.children.forEach(look);
+    if (drawing.type !== 'chart' && drawing.type !== 'diagram') return;
+    const { name, description } = describeDrawing(drawing.type === 'chart' ? { ...drawing, chart: withCells(drawing.chart, context) } : drawing, ENGLISH, format);
+    found.set(drawingTag(drawing), [name, description].filter(Boolean).join('. '));
+  };
+  for (const { drawing } of workbook.sheets[index]!.drawings ?? []) look(drawing);
+  return found;
+}
+
+const described = (scene: Scene, said: ReadonlyMap<string, string>): Scene => scene.map((item) => {
+  if (item.type !== 'group') return item;
+  const { tag, items } = item, alt = tag?.role === 'Figure' && !tag.alt ? said.get(tag.id ?? '') : undefined;
+  return alt ? { ...item, tag: { ...tag!, alt } } : { ...item, items: described(items, said) };
+});
 
 // ---- comments ----
 
@@ -44,6 +73,24 @@ function notesOn({ comments = [], merges }: Sheet, { range, geometry, transform 
   });
 }
 const wordsOf = ({ text }: CellComment): string => plainText(text).trim();
+
+// ---- cells with a box to tick ----
+
+function boxesIn(workbook: Workbook, index: number, { range, geometry, transform }: PagePart, environment: SheetEnvironment): FieldPlace[] {
+  const { grid, name, merges } = workbook.sheets[index]!, found: FieldPlace[] = [];
+  let view: AreaView | undefined;
+  for (const [row, column, { value }] of grid.cells(range)) {
+    if (typeof value !== 'boolean') continue;
+    const { look } = (view ??= viewOf(workbook, index, range, environment)).at(row, column);
+    if (!look.format.checkbox) continue;
+    const cell = rangeRect(geometry, mergeAt({ ...(merges && { merges }) }, row, column) ?? { top: row, bottom: row, left: column, right: column });
+    found.push({
+      field: { kind: 'checkbox', name: `${name} ${cellName(row, column)}`, label: cellName(row, column), checked: value, bounds: transformRect(transform, checkboxRect(cell, look)) },
+      other: (_, matrix) => [{ type: 'group', items: paintCheckbox(cell, look, !value), transform: multiply(invertMatrix(matrix), transform) }],
+    });
+  }
+  return found;
+}
 
 // ---- controls ----
 
@@ -63,20 +110,13 @@ function placesOn(workbook: Workbook, index: number, { range, geometry, transfor
 }
 
 function fieldOf(workbook: Workbook, index: number, { item, frame }: PlacedDrawing, geometry: SheetGeometry, environment: SheetEnvironment): Omit<Field, 'bounds'> | undefined {
-  const looks = looksOf(workbook, environment.fonts), context = cellsFor(workbook, index, geometry, environment), stateOf = (one: SheetDrawing, height: number) => controlState(one, height, looks, context);
-  const { settings, linked, number, entries: [value = ''] } = stateOf(item, frame.height), { drawing } = item, { drawings = [], name: title } = workbook.sheets[index]!;
-  const name = `${title} ${drawing.name || drawing.id}`, label = (drawing.type === 'shape' && drawing.text && plainText(drawing.text).trim()) || drawing.description || drawing.name;
-  const said = { name, ...(label && { label }) };
-  switch (settings['objectType']) {
-    case 'CheckBox': return { ...said, kind: 'checkbox', checked: typeof linked === 'boolean' ? linked : settings['checked'] === 'Checked' };
-    case 'Radio': {
-      const group = drawings.slice(0, drawings.indexOf(item) + 1).filter((one) => one.control !== undefined && stateOf(one, 0).number === 1).length;
-      return { ...said, name: `${title} choice ${group}`, kind: 'radio', checked: typeof linked === 'number' ? Math.trunc(linked) === number : settings['checked'] === 'Checked' };
-    }
-    case 'Drop': {
-      const all = stateOf(withSettings(item, { objectType: 'List', val: '0' }), 1e6);
-      return { ...said, kind: 'choice', value, choices: all.entries.slice(0, MOST).map((text) => ({ text })) };
-    }
+  const state = controlState(item, frame.height, looksOf(workbook, environment.fonts), cellsFor(workbook, index, geometry, environment)), { drawing } = item;
+  const { drawings = [], name: title } = workbook.sheets[index]!, label = (drawing.type === 'shape' && drawing.text && plainText(drawing.text).trim()) || drawing.description || drawing.name;
+  const said = { name: `${title} ${drawing.name || drawing.id}`, ...(label && { label }) };
+  switch (state.settings['objectType']) {
+    case 'CheckBox': return { ...said, kind: 'checkbox', checked: checkedIn(state) === 'Checked' };
+    case 'Radio': return { ...said, name: `${title} choice ${drawings.indexOf(optionsBeside(item, drawings)[0]!) + 1}`, kind: 'radio', checked: isChosen(state) };
+    case 'Drop': return { ...said, kind: 'choice', value: state.entries[0] ?? '', choices: controlEntries(workbook, index, item, environment).slice(0, MOST).map((text) => ({ text })) };
     default: return undefined;
   }
 }

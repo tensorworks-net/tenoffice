@@ -13,7 +13,7 @@ import { plainText, type RichText } from '../../../core/text/text.ts';
 import type { SheetDrawing, Slicer, Workbook } from '../../model.ts';
 import { withCellTexts } from '../cell-text.ts';
 import { withCells, type ChartCells } from '../chart-data.ts';
-import { controlState, controlValue, type ControlValue } from '../controls.ts';
+import { controlState, controlValue, type ControlValue } from '../controls/state.ts';
 import { drawingEnvironment, formatterFor, type PlacedDrawing } from '../drawings.ts';
 import { cellsOf, type SheetEnvironment } from '../environment.ts';
 import { geometryOf, type SheetGeometry } from '../geometry.ts';

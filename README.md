@@ -111,7 +111,7 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `@tensorworks-net/tenoffice…` | KB | |
 | --- | --- | --- |
 | (the package itself) | 18 | open, save and show pages of anything; the rest is loaded for what a file turns out to be |
-| `/word`, `/sheets`, `/slides` | 92, 88, 134 | open, make and save one kind of document |
+| `/word`, `/sheets`, `/slides` | 92, 88, 141 | open, make and save one kind of document |
 | `/word/layout` | 116 | pages of a document, and what is where on them |
 | `/word/edit` | 104 | commands on text; those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
 | `/word/input` | 146 | keys, pointer, input methods and clipboard |
@@ -119,10 +119,10 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/sheets/edit` | 224 | commands on cells, rows, tables, charts and pivot tables |
 | `/sheets/input` | 83 | keys, writing in cells, pointer and clipboard |
 | `/sheets/formula` | 66 | calculates; functions are loaded as they are needed |
-| `/slides/layout` | 98 | slides as pictures, and what is where on them |
+| `/slides/layout` | 91 | slides as pictures, and what is where on them |
 | `/slides/edit` | 112 | commands on slides, designs and animations; those on shapes are in `/core/drawing/edit` |
 | `/slides/input` | 176 | keys, pointer and clipboard on a slide; `/slides/input/overview` for the list of the slides |
-| `/slides/show` | 112 | plays a presentation, with transitions and animations |
+| `/slides/show` | 115 | plays a presentation, with transitions and animations |
 | `/worker` | 1 | opens and saves in a worker |
 | `/collab` | 37 | a room for a document on your server, and the link to it in every page |
 | `/core/paint` | 18 | draws pages on a canvas or as SVG |

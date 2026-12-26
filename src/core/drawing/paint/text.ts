@@ -12,6 +12,7 @@ import { frameMatrix, isSideways, transformPath } from '../geometry/transform.ts
 import type { DrawingEnvironment, TextOwner } from './environment.ts';
 import { filledOutlines } from './glyphs.ts';
 import { resolveLook } from './look.ts';
+import { isAlike } from './moved.ts';
 
 export interface TextLayout {
   readonly block: BlockLayout;             // from the top left of the room
@@ -57,21 +58,13 @@ export function textLayout(shape: Shape, environment: DrawingEnvironment, frame 
   if (!shape.text || !frame) return undefined;
   const { width, height, matrix } = textBox(shape, frame, environment), known = laid.get(shape.text);
   let layout = known?.layout;
-  if (!known || known.environment !== environment || known.width !== width || known.height !== height || known.fit.scale !== fit.scale || known.fit.spacing !== fit.spacing || !isMoved(known.shape, shape)) {
+  if (!known || known.environment !== environment || known.width !== width || known.height !== height || known.fit.scale !== fit.scale || known.fit.spacing !== fit.spacing || !isAlike(known.shape, shape)) {
     layout = layoutText(shape.text, shape.body ?? {}, { width, height, matrix: IDENTITY }, { drawing: shape, defaults: resolveLook(shape, environment).text }, environment, fit);
     laid.set(shape.text, { environment, shape, width, height, fit, layout });
   }
   return layout && { ...layout, matrix: multiply(matrix, layout.matrix) };
 }
 const laid = new WeakMap<RichText, { readonly environment: DrawingEnvironment; readonly shape: Shape; readonly width: number; readonly height: number; readonly fit: Fit; readonly layout: TextLayout | undefined }>();
-
-// Whether two shapes differ in no more than where they are, or are copies of each other.
-const ELSEWHERE: ReadonlySet<string> = new Set(['frame', 'id', 'name']);
-function isMoved(before: Shape, now: Shape): boolean {
-  if (before === now) return true;
-  const keys = Object.keys(now) as (keyof Shape)[];
-  return keys.length === Object.keys(before).length && keys.every((key) => ELSEWHERE.has(key) || before[key] === now[key]);
-}
 
 interface Fit {
   readonly scale: number;                  // of the letters

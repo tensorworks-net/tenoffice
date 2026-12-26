@@ -3,7 +3,7 @@
 import type { Package } from '../../core/package/opc.ts';
 import { attribute, child, elements, type XmlElement } from '../../core/package/xml.ts';
 import { emu } from '../../core/units.ts';
-import type { PivotCache, Scalar, SheetDrawing, Slicer, SlicerItems } from '../model.ts';
+import type { PivotCache, Scalar, SheetDrawing, SlicedPivot, Slicer, SlicerItems } from '../model.ts';
 import { parseExtra } from './extra.ts';
 import { isYes, unescape } from './fields.ts';
 
@@ -43,13 +43,23 @@ export function readSlicedFields(file: Package, workbook: string, load: Load): R
   for (const part of partsOf(file, workbook, 'slicerCache')) {
     const root = load('slicers', part), name = attribute(root, 'sourceName');
     if (name === undefined) continue;
-    for (const { attributes: { tabId = '', name: table = '' } } of elements(child(root, 'x14:pivotTables'), 'x14:pivotTable')) {
-      const key = `${tabId}!${unescape(table)}`;
+    for (const [sheet, table] of pivotsOf(root)) {
+      const key = `${sheet}!${table}`;
       fields.set(key, [...fields.get(key) ?? [], unescape(name)]);
     }
   }
   return fields;
 }
+
+// A field in a cube goes by another name than in the pivot tables.
+function slicedBy(root: XmlElement): { readonly field?: string; readonly pivots?: readonly SlicedPivot[] } {
+  const field = unescape(attribute(root, 'sourceName') ?? ''), pivots = pivotsOf(root).map(([sheet, name]) => ({ sheet, name }));
+  return field && pivots.length ? { field, pivots } : {};
+}
+
+// The pivot tables that a slicer filters: the ids of their sheets, and their names.
+const pivotsOf = (root: XmlElement | undefined): (readonly [sheet: string, name: string])[] =>
+  ['x14', 'x15'].flatMap((prefix) => [...elements(child(root, `${prefix}:pivotTables`), `${prefix}:pivotTable`)]).map(({ attributes: { tabId = '', name = '' } }) => [tabId, unescape(name)]);
 
 function readItems(root: XmlElement, pivotCaches: readonly PivotCache[]): SlicerItems | undefined {
   const { tableId, column, sortOrder } =
@@ -65,12 +75,11 @@ function readItems(root: XmlElement, pivotCaches: readonly PivotCache[]): Slicer
     fields.filter(({ name }) => name === field).map(({ items = [] }) => ({ items, isOwn: xml.includes(id) })),
   );
   const { items: values = [] } = fields.find(({ isOwn }) => isOwn) ?? fields[0] ?? {};
-  const list = [...elements(child(tabular, 'x14:items'), 'x14:i')].map(({ attributes: { x, s, nd } }) => ({
-    text: textOf(values[Number(x)] ?? null),
-    ...(isYes(s) && { chosen: true }),
-    ...(isYes(nd) && { empty: true }),
-  }));
-  return { from: 'pivot', list: list.toSorted((a, b) => Number(a.empty ?? false) - Number(b.empty ?? false)) };
+  const list = [...elements(child(tabular, 'x14:items'), 'x14:i')].map(({ attributes: { x, s, nd } }) => {
+    const value = values[Number(x)] ?? null, text = textOf(value);
+    return { text, ...(value !== text && { value }), ...(isYes(s) && { chosen: true }), ...(isYes(nd) && { empty: true }) };
+  });
+  return { from: 'pivot', list: list.toSorted((a, b) => Number(a.empty ?? false) - Number(b.empty ?? false)), ...slicedBy(root) };
 }
 
 const textOf = (value: Scalar | null): string =>
@@ -113,7 +122,7 @@ function readDates(root: XmlElement): SlicerItems | undefined {
     last = dayOf(selection, 'endDate');
   if (start === undefined || end === undefined) return undefined;
   return {
-    from: 'dates', level: 'months', start, end,
+    from: 'dates', level: 'months', start, end, ...slicedBy(root),
     ...(first !== undefined && last !== undefined && { chosen: { start: first, end: last } }),
   };
 }
@@ -136,7 +145,7 @@ export function readSlicers(
           caption = name,
           showCaption,
           showHeader = showCaption,
-          style, columnCount, rowHeight,
+          style, columnCount, rowHeight, startItem,
         } = view.attributes,
         items = caches.get(cache);
       if (!items) return [];
@@ -145,6 +154,7 @@ export function readSlicers(
         ...(style && { style }),
         ...(Number(columnCount) > 1 && { columns: Number(columnCount) }),
         ...(Number(rowHeight) > 0 && { rowHeight: emu(Number(rowHeight)) }),
+        ...(Number(startItem) > 0 && { first: Math.floor(Number(startItem) / Math.max(1, Number(columnCount) || 1)) }),
         items: items.from === 'dates' ? { ...items, ...readScale(view) } : items,
       };
       return [[name, shown] as const];

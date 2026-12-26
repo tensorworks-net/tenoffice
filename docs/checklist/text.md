@@ -10,9 +10,9 @@ Checked by unit tests beside the code, and on the lab machine by
 - `test/fonts-agree.corpus.ts`, `test/canvas-fonts.browser.ts`: a canvas in Node and in Chromium against our own reader
 - `test/embedded-fonts.corpus.ts`: every font that comes with a document
 - `test/text.corpus.ts`: paragraphs that each show one thing (`test/text.cases.ts`) against LibreOffice, word by word
-- `test/text-against-word.corpus.ts`: where lines begin against Word's own marks in files it saved
+- `test/text-against-word.corpus.ts`: where lines begin against Word's own marks in files it saved: 17 of 23 of those within paragraphs of East Asian text
 - `tools/compare/run.ts --word` and `tools/compare/lines.ts --word`: some 240 trial documents against the PDFs that Word itself made of them, page by page and line by line. They were saved by Word for Mac, which takes the heights of lines from other numbers of a font than Word for Windows in a few (Corbel 1.207 of the size for 1.221, Book Antiqua 1.206 for 1.243): ours are those of Windows
-- `tools/corpus/scripts.ts`: which documents of the corpus are written in what, and have ruby, emphasis marks, grids or vertical text; `tools/compare/run.ts --written arabic` compares those with LibreOffice
+- `tools/corpus/scripts.ts`: which documents of the corpus are written in what, and have ruby, emphasis marks, grids or vertical text; `tools/compare/run.ts --written arabic` compares those with LibreOffice. Of 44,649 up to 500 KB: Chinese 128, Japanese 63, Khmer 52, Korean 28, Arabic 15, Hebrew 13, Thai 6, Persian 5, Ethiopic 1, none in a script of India or in Urdu; 355 have vertical text (141 of them .ppt, whose masters have some), 42 ruby, 24 emphasis marks, 722 a grid
 - `test/text.speed.ts`: 1600 to 4900 paragraphs of some 90 words a second with fonts from files; a keystroke, with drawing and the caret, 0.3 to 0.5 ms (on the lab machine under load)
 - `src/core/text/layout/layout.fuzz.test.ts`: random paragraphs (`FUZZ=20000` for more): nothing is lost or on top of each other, the caret finds its way back
 
@@ -94,6 +94,7 @@ An application puts a directory on its server that `tools/fonts/pack.ts` makes o
 - [x] Indents, first line, hanging, negative; labels of lists with tab, space or nothing after them, aligned about their place, in the direction of the paragraph and in the font of their letters
 - [x] Line heights: single, multiple, at least, exactly; as in Word, PowerPoint (1.2 times the size, whatever the font) and Excel; more room in fonts of East Asia. Letters that a font lacks do not make a line higher in LibreOffice; in Word they take the room of MS Mincho or Tahoma
 - [x] The document grid: lines, and characters (`linesAndChars`, `snapToChars`)
+- [ ] A grid in OpenDocument: LibreOffice centers its lines on the page if they leave room, and lowers each by half of the height for ruby. Only six of its own test files have one
 - [x] Alignment: start, end, center, justified, distributed, Thai; lines that end in a break. [ ] In distributed Japanese text Word lets the mark that ends a line stand half in the margin
 - [x] Justified lines that squeeze their spaces for one more word, or more of a divided one (Word 2013), by the measure of Word's own PDFs
 - [x] Kashida in justified Arabic (`lowKashida`…): the spaces are stretched, more of them from medium on, as in Word's PDFs. [-] The strokes themselves, which LibreOffice makes longer

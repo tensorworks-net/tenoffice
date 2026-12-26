@@ -169,7 +169,7 @@ test('a random transition is another one each time, for all who watch the same',
 const thingsIn = (scene: Scene): Item[] => scene.flatMap((item) => (item.type === 'group' ? thingsIn(item.items) : [item]));
 
 test('a slide at rest is the same thing before, during and after a transition, with all that has come in by itself', () => {
-  const own = animate(shape('rect', BOX, { text: 'Self' }), { effect: EFFECTS.entrance.fade, start: 'afterPrevious', duration: 1 });
+  const own = animate(shape('rect', BOX, { text: 'Self' }), { effect: EFFECTS.entrance.fade, trigger: 'after', duration: 1 });
   const all = deck([{ title: 'A', content: [own] }, { title: 'B', transition: { type: 'push', duration: 1 } }]), begun = startShow(all, 0), gone = next(all, begun, 10);
   expect([[begun, 0], [begun, 5], [gone, 10.3], [gone, 12]].map(([state, now]) => texts(all, state as ShowState, now as number).includes('Self'))).toEqual([false, true, true, false]);
   const groupsIn = (scene: Scene): Item[] => scene.flatMap((item) => (item.type === 'group' ? [item, ...groupsIn(item.items)] : []));

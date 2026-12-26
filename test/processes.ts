@@ -3,7 +3,7 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Room } from '../src/collab/index.ts';
+import type { Connection, Room } from '../src/collab/index.ts';
 import { Seats } from '../examples/together/seats.ts';
 
 export type Figures = Readonly<Record<string, number>>;
@@ -27,6 +27,19 @@ export function spent(): () => number {
 export function spread(name: string, all: readonly number[]): Figures {
   const sorted = all.toSorted((x, y) => x - y);
   return { [`${name}: half`]: sorted[sorted.length >> 1]!, [`${name}: most`]: sorted[Math.floor(sorted.length * 0.95)]!, [`${name}: all`]: sorted.at(-1)! };
+}
+
+// Who hears of everything that goes over a connection.
+export interface Ears { up(message: Uint8Array): void; down(message: Uint8Array): void }
+export function heardBy(connection: Connection, { up, down }: Ears): Connection {
+  const { send } = connection;
+  let listener: Connection['onmessage'];
+  connection.send = (message) => { up(message); send(message); };
+  Object.defineProperty(connection, 'onmessage', {
+    get: () => (message: Uint8Array) => { down(message); listener?.(message); },
+    set: (run: Connection['onmessage']) => { listener = run; },
+  });
+  return connection;
 }
 
 // A room with the connections of examples/together. Returns its port.

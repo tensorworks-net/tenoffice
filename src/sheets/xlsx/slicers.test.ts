@@ -34,7 +34,7 @@ test('a slicer of a table has its column, one of pivot tables the items of their
       ],
       [
         BOOK, 'slicerCache',
-        `<slicerCacheDefinition ${X14} name="B" sourceName="City"><data><tabular pivotCacheId="1"><items><i x="1" nd="1"/><i x="0" s="1"/><i x="2"/></items></tabular></data></slicerCacheDefinition>`,
+        `<slicerCacheDefinition ${X14} name="B" sourceName="City"><pivotTables><pivotTable tabId="3" name="Pivot"/></pivotTables><data><tabular pivotCacheId="1"><items><i x="1" nd="1"/><i x="0" s="1"/><i x="2"/></items></tabular></data></slicerCacheDefinition>`,
       ],
       [
         SHEET, 'slicer',
@@ -52,7 +52,12 @@ test('a slicer of a table has its column, one of pivot tables the items of their
     ],
     [
       'two',
-      { items: { from: 'pivot', list: [{ text: 'Oslo', chosen: true }, { text: '(blank)' }, { text: 'Rome', empty: true }] } },
+      {
+        items: {
+          from: 'pivot', list: [{ text: 'Oslo', chosen: true }, { text: '(blank)', value: null }, { text: 'Rome', empty: true }],
+          field: 'City', pivots: [{ sheet: '3', name: 'Pivot' }],
+        },
+      },
     ],
   ]);
 });

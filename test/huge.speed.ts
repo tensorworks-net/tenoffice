@@ -4,17 +4,20 @@
 //   ./dev node test/huge.speed.ts [part of a name…]
 //
 // The server and each of the three are processes of their own. Ann's and Cathy's pages show what is in sight at every change, as
-// those of examples/together do. All is the time of a clock, so the machine should have little else to do; nothing is worth
-// more than the least of several runs.
+// those of examples/together do. How long something keeps others waiting is time of the processor. The rest is that of a clock, so
+// the machine should have little else to do.
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect } from '../examples/together/connect.ts';
 import { filesIn } from '../examples/together/files.ts';
 import { sheetOfSales } from '../examples/sheets/export.ts';
-import { Link, memoryStorage, Room, type Documents } from '../src/collab/index.ts';
+import { Link, memoryStorage, Room, type Documents, type Storage } from '../src/collab/index.ts';
+import { unpack } from '../src/collab/message.ts';
 import type { Edit, Op } from '../src/core/document/op.ts';
 import { painters } from '../src/core/drawing/paint/testing.ts';
+import { decodeChanges } from '../src/core/edit/binary/index.ts';
+import { countOf } from '../src/core/edit/typing.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { textLength } from '../src/core/text/text.ts';
 import * as sheets from '../src/sheets/edit/index.ts';
@@ -27,7 +30,7 @@ import * as word from '../src/word/edit/index.ts';
 import { layoutDocument, paintPage, type WordLayout } from '../src/word/layout/index.ts';
 import type { WordDocument } from '../src/word/model.ts';
 import { book } from './long-document.ts';
-import { pause, serve, show, spread, start, tell, told } from './processes.ts';
+import { heardBy, pause, serve, show, spread, start, tell, told, type Figures } from './processes.ts';
 
 // What somebody writes in, how it is shown, and what Ann writes: `i` is how many letters she has written.
 interface World<D> {
@@ -101,25 +104,35 @@ const DEEDS: Readonly<Record<string, Any>> = {
 };
 
 const [role = '', which = '', where = ''] = process.argv.slice(2), now = (): number => performance.timeOrigin + performance.now();
-const linkTo = ({ world }: Any): Promise<Link<unknown>> =>
-  Link.open<unknown>({ ...world.documents, storage: memoryStorage(), connect: () => connect(`${where}/?person=${role}`) });
+const linkTo = ({ world }: Any, hears: (message: Uint8Array) => void = () => {}): Promise<Link<unknown>> =>
+  Link.open<unknown>({ ...world.documents, storage: memoryStorage(), connect: async () => {
+    const connection = await connect(`${where}/?person=${role}`);
+    return heardBy(connection, { up: () => {}, down: hears });
+  } });
 async function isOnline(link: Link<unknown>): Promise<void> { while (!link.state.isOnline) await pause(20); }
 
-// The longest that something else had to wait here, and how much was done in all, from now on.
+// The longest that something else has to wait here from now on, in time of the processor.
 function gaps(): { longest(): number } {
-  let last = performance.now(), longest = 0;
-  setInterval(() => { const next = performance.now(); longest = Math.max(longest, next - last); last = next; }, 1);
+  const clock = (): number => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
+  let last = clock(), longest = 0;
+  setInterval(() => { const next = clock(); longest = Math.max(longest, next - last); last = next; }, 1);
   return { longest: () => longest };
 }
 
 const ROLES: Readonly<Record<string, (deed: Any) => Promise<void>>> = {
   async server({ world, original }) {
-    const room = await Room.open<unknown>({ ...world.documents, storage: filesIn(where), original });
+    const files = filesIn(where), storage: Storage = { ...files, append: async (name, bytes) => {
+      const start = performance.now();
+      await files.append(name, bytes);
+      storing = Math.max(storing, performance.now() - start);
+    } };
+    let storing = 0;
+    const room = await Room.open<unknown>({ ...world.documents, storage, original });
     tell({ port: await serve(room) });
     await told();
     const { longest } = gaps();
     await told();
-    tell({ longest: longest() });
+    tell({ longest: longest(), storing });
   },
   async bob(one) {
     const link = await linkTo(one);
@@ -158,10 +171,14 @@ const ROLES: Readonly<Record<string, (deed: Any) => Promise<void>>> = {
   },
   // When each of Ann's letters is there.
   async cathy(one) {
-    const link = await linkTo(one);
+    let count = 0, came = 0;
+    const there: Record<string, number> = {}, ann = Number(process.argv[5]), link = await linkTo(one, (message) => {
+      if (message.length > 10_000) return;
+      const changes = unpack(message).parts('changes').flatMap(decodeChanges).filter(({ client }) => client === ann);
+      for (const change of changes) for (let last = change.seq + countOf(change) - 1; came < last;) there[`came ${++came}`] = now();
+    });
     await isOnline(link);
-    const editor = link.editor!, there: Record<string, number> = {}, ann = Number(process.argv[5]);
-    let count = 0;
+    const editor = link.editor!;
     editor.on(() => { for (const known = editor.version[ann] ?? 0; count < known;) there[++count] = now(); });
     tell({});
     await told();
@@ -189,11 +206,14 @@ else for (const name of Object.keys(DEEDS).filter((name) => process.argv.length 
   const [s, a, b, c] = await Promise.all(figures) as [Record<string, number>, Record<string, number>, Record<string, number>, Record<string, number>];
   for (const { child } of everybody) child.kill('SIGKILL');
   await rm(directory, { recursive: true, force: true });
-  const ways = Object.keys(a).filter((key) => /^\d+$/.test(key)).map((key) => c[key]! - a[key]!), { 'way: half': half, 'way: all': longest } = spread('way', ways);
+  const letters = Object.keys(a).filter((key) => /^\d+$/.test(key)), way = (which: string): Figures => spread('way', letters.map((key) => c[`${which}${key}`]! - a[key]!));
+  const { 'way: half': half, 'way: all': longest } = way(''), { 'way: all': coming } = way('came ');
   console.log(`\n${name}`);
   show('  Ann’s letters until Cathy has them: half of them within', half!, 'ms');
   show('     the longest', longest!, 'ms');
+  show('     of that until it has come there', coming!, 'ms');
   show('  the room: the longest that others wait', s['longest']!, 'ms');
+  show('     and storing something once', s['storing']!, 'ms');
   show('  Bob: his command', b['command']!, 'ms');
   show('     doing it', b['apply']!, 'ms');
   show('     until it is stored', b['stored']!, 'ms');

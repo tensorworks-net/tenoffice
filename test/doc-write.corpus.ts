@@ -32,6 +32,15 @@ const difference = (a: string, b: string): string => {
   return `${(left[at] ?? '').slice(begin, begin + 130)}\n      → ${(right[at] ?? '').slice(begin, begin + 130)}`;
 };
 
+// Lengths are in twips or parts of a percent in the file, so that a size may come back a little over or below the half point.
+const withSizesOf = (text: string, first: string): string => {
+  const sizes = [...first.matchAll(/ (\d+)x(\d+)/g)];
+  let i = 0;
+  return text.replace(/ (\d+)x(\d+)/g, (size, width: string, height: string) => {
+    const before = sizes[i++];
+    return before && Math.abs(Number(width) - Number(before[1])) <= 1 && Math.abs(Number(height) - Number(before[2])) <= 1 ? before[0] : size;
+  });
+};
 const numbered = (text: string): string => text.replace(/image\d+/g, 'image').replace(/"z":\d+/g, '"z":');
 // Every file has the default styles and a list of Word's own, whether the document says something about them or not.
 const withoutNew = (after: string, before: string): string => {
@@ -46,7 +55,8 @@ for (const { path, sha256, password } of documents) {
     const written = await doc.write!(first);
     if (out) writeFileSync(join(out, `${sha256.slice(0, 12)}.doc`), written);
     const second = await doc.read!(written, { onWarning: ({ message }) => note(`written: ${message.replace(/\d+/g, '#')}`, path) });
-    const before = numbered(outline(first)), after = withoutNew(numbered(outline(second)), before), words = [first, second].map((document) => outline(document, { props: false, newer: wantedFormat === 'doc' })) as [string, string], sameText = words[0] === words[1];
+    const before = numbered(outline(first)), after = withSizesOf(withoutNew(numbered(outline(second)), before), before);
+    const [was, now] = [first, second].map((document) => outline(document, { props: false, newer: wantedFormat === 'doc' })) as [string, string], words = [was, withSizesOf(now, was)] as const, sameText = words[0] === words[1];
     if (show) console.log(`==== ${path}\n---- before\n${before}\n---- after\n${after}`);
     if (sameText) counts.sameText++;
     if (before === after) counts.same++;

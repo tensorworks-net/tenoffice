@@ -55,11 +55,18 @@ export interface Pane {
   readonly room: Rect;                     // that is left
 }
 
+const headerOf = (frame: Rect, { normal }: Looks): Rect => ({ ...inside(frame, PIXEL / 2), height: normal.height + 8 * PIXEL });
+// The button that takes the filter away, with some room around it.
+export function clearButton(frame: Rect, looks: Looks): Rect {
+  const { x, y, width, height } = headerOf(frame, looks);
+  return { x: x + width - EDGE - SIGN - 3 * PIXEL, y, width: SIGN + 6 * PIXEL, height };
+}
+
 // The face with the caption and the button that takes the filter away.
 export function paintPane({ caption }: Slicer, frame: Rect, looks: Looks, style: SlicerStyle, isFiltered: boolean): Pane {
   const whole = inside(frame, PIXEL / 2), scene = box(whole, style.fill('wholeTable'), style.edge('wholeTable')), room = roomIn(caption, frame, looks);
   if (caption === undefined) return { scene, room };
-  const header = { ...whole, height: looks.normal.height + 8 * PIXEL }, end = header.x + header.width - EDGE, low = header.y + header.height;
+  const header = headerOf(frame, looks), end = header.x + header.width - EDGE, low = header.y + header.height;
   scene.push(...box(header, style.fill('headerRow')));
   const line = style.edge('headerRow', 'bottom');
   if (line) scene.push(outlined([['M', header.x + EDGE, low], ['L', end, low]], line, PIXEL));

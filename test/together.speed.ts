@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect } from '../examples/together/connect.ts';
 import { filesIn } from '../examples/together/files.ts';
-import { Link, memoryStorage, Room, type Connection } from '../src/collab/index.ts';
+import { Link, memoryStorage, Room } from '../src/collab/index.ts';
 import { unpack } from '../src/collab/message.ts';
 import { painters } from '../src/core/drawing/paint/testing.ts';
 import { decodeChanges } from '../src/core/edit/binary/index.ts';
@@ -24,24 +24,11 @@ import { editDocument, select, typeText, type TextSelection } from '../src/word/
 import { placeOf, selectedRects } from '../src/word/input/index.ts';
 import { layoutDocument, paintPage, type LaidPage } from '../src/word/layout/index.ts';
 import { book } from './book.ts';
-import { pause, serve, show, spent, spread, start as startIn, tell, told, type Child, type Figures } from './processes.ts';
+import { heardBy, pause, serve, show, spent, spread, start as startIn, tell, told, type Child, type Ears, type Figures } from './processes.ts';
 
 const LETTERS = 5;                         // a second, for each
 const GROUP = 10;                          // people in a process
 const [role = '50', a = '200', b = '30', c = '', d = ''] = process.argv.slice(2);
-
-// Who hears of everything that goes over a connection.
-interface Ears { up(message: Uint8Array): void; down(message: Uint8Array): void }
-function heardBy(connection: Connection, { up, down }: Ears): Connection {
-  const { send } = connection;
-  let listener: Connection['onmessage'];
-  connection.send = (message) => { up(message); send(message); };
-  Object.defineProperty(connection, 'onmessage', {
-    get: () => (message: Uint8Array) => { down(message); listener?.(message); },
-    set: (run: Connection['onmessage']) => { listener = run; },
-  });
-  return connection;
-}
 
 const linkTo = (url: string, person: string, ears: Ears): Promise<Link<WordDocument, TextSelection>> =>
   Link.open<WordDocument, TextSelection>({

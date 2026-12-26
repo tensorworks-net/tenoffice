@@ -204,11 +204,14 @@ class ParagraphLayouter {
       some = true;
     };
     const inWord = isWords(this.mode), marked = new Set<'above' | 'below'>();
+    // On slides the size of a line break counts only where nothing else is in the line: boxes that PowerPoint made as high as
+    // their text say so, and its pictures of slides.
+    const leavesBreak = this.mode === 'slides' && segments.some(({ filled }) => filled.placed.some(({ piece: { item } }) => item.kind !== 'break' && item.kind !== 'mark'));
     for (const { filled } of segments) {
       let last: Item | undefined;
       for (const { piece } of filled.placed) {
         const { item } = piece;
-        if (item === last || item.kind === 'mark' || (inWord && isBetween(piece))) continue;
+        if (item === last || item.kind === 'mark' || (inWord && isBetween(piece)) || (leavesBreak && item.kind === 'break')) continue;
         last = item;
         const extent = extentOf(item, this.mode), { shift, smallCapitals } = item.style, onSlide = shift !== undefined && this.mode === 'slides',
           frame = frameOf(item);

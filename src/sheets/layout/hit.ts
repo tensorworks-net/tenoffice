@@ -12,8 +12,10 @@ import { buttonAt, commentAt, hasList, linksIn, validationAt } from './extras.ts
 import { cellRect, rangeRect, type SheetGeometry } from './geometry.ts';
 import { levelButtonRects, outlineButtonRect, type OutlineGroup, outlineGroups } from './headings.ts';
 import { checkboxRect, filterButtonRect, type FilterState, listButtonRect } from './marks.ts';
+import { controlAt, type ControlPress, isBesideBox } from './controls/press.ts';
 import { cellAtPoint, type Pane, type PaneName, paneAt, type SheetWindow, toSheet, visibleParts } from './panes.ts';
 import { PIXEL } from './sizes.ts';
+import { slicerAt, type SlicerPress } from './slicers/press.ts';
 import { mergeAt } from './merges.ts';
 import { viewOf } from './view.ts';
 
@@ -27,13 +29,16 @@ export type SheetHit =
   | { readonly type: 'checkbox'; readonly row: number; readonly column: number }
   | { readonly type: 'fillHandle' }
   | { readonly type: 'selectionEdge' }                              // to take it somewhere else
-  | { readonly type: 'drawing'; readonly item: SheetDrawing; readonly hits: readonly DrawingHit[] }
+  | { readonly type: 'drawing'; readonly item: SheetDrawing; readonly hits: readonly DrawingHit[]; readonly press?: DrawingPress }
   | { readonly type: 'heading'; readonly kind: Kind; readonly index: number }
   | { readonly type: 'headingEdge'; readonly kind: Kind; readonly index: number } // to size this row or column; it may be a hidden one
   | { readonly type: 'corner' }                                     // where the headings meet: selects everything
   | { readonly type: 'outline'; readonly kind: Kind; readonly group: OutlineGroup }
   | { readonly type: 'level'; readonly kind: Kind; readonly level: number }
   | { readonly type: 'divider'; readonly x: boolean; readonly y: boolean };
+
+// What a click there does, if it is not for taking the drawing.
+export type DrawingPress = { readonly on: 'control' } & ControlPress | { readonly on: 'slicer' } & SlicerPress;
 
 export interface HitOptions {
   readonly selection?: readonly CellRange[];
@@ -88,6 +93,23 @@ function inPane(
   return inCell(workbook, index, pane, geometry, sx, sy, environment);
 }
 
+// What a click on a form control or a slicer does there.
+function pressAt(
+  workbook: Workbook, index: number, geometry: SheetGeometry, item: SheetDrawing, x: number, y: number, environment: SheetEnvironment, drags?: number,
+): DrawingPress | undefined {
+  if (item.control !== undefined) {
+    const press = controlAt(workbook, index, geometry, item, x, y, environment, drags);
+    return press && { on: 'control', ...press };
+  }
+  const press = item.slicer && slicerAt(workbook, index, geometry, item, x, y, environment, drags);
+  return press && { on: 'slicer', ...press };
+}
+
+// The same for a click that has begun on something with `drags`, on a thumb, and is now at another point of the sheet.
+export const draggedTo = (
+  workbook: Workbook, index: number, geometry: SheetGeometry, item: SheetDrawing, drags: number, x: number, y: number, environment: SheetEnvironment,
+): DrawingPress | undefined => pressAt(workbook, index, geometry, item, x, y, environment, drags);
+
 // The drawing in front at a point of the sheet.
 export function drawingAt(
   workbook: Workbook, index: number, geometry: SheetGeometry, x: number, y: number, environment: SheetEnvironment, tolerance = 3,
@@ -96,7 +118,11 @@ export function drawingAt(
   for (const item of drawings.toReversed()) {
     const frame = frameOfDrawing(item, geometry);
     // Until what paints drawings has been loaded there is an empty frame, which can be taken as well.
-    if ((item.control || !environment.drawings) && holds(frame, x, y)) return { type: 'drawing', item, hits: [{ drawing: item.drawing, frame, on: 'fill' }] };
+    if ((item.control || item.slicer || !environment.drawings) && holds(frame, x, y)) {
+      if (item.control && isBesideBox(item, frame, x, y)) continue;
+      const press = pressAt(workbook, index, geometry, item, x, y, environment);
+      return { type: 'drawing', item, hits: [{ drawing: item.drawing, frame, on: 'fill' }], ...(press && { press }) };
+    }
     const hits = environment.drawings?.hitTest([{ ...item.drawing, frame }], x, y, drawn, tolerance) ?? [];
     if (hits.length) return { type: 'drawing', item, hits: hits.map((hit, i) => (i ? hit : { ...hit, drawing: item.drawing })) };
   }

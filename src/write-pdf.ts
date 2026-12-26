@@ -27,14 +27,14 @@ export async function writePdf(document: AnyDocument, options: WritePdfOptions):
 
 async function pagesFor(document: AnyDocument, options: WritePdfOptions): Promise<Iterable<Page>> {
   const { loadPainters } = await import('./core/drawing/paint/load.ts'), environment: PageEnvironment = { ...options, ...await loadPainters(document) };
-  const parts: LiveParts = { notes: options.comments, fields: options.forms }, isLive = options.comments || options.forms;
+  const isTold = options.accessible || options.archive === 'a', parts: LiveParts = { notes: options.comments, fields: options.forms, descriptions: isTold }, isLive = options.comments || options.forms;
   switch (document.kind) {
     case 'word': {
       const [{ pages }, { accessPage }, live] = await Promise.all([import('./word/layout/index.ts'), import('./word/layout/access/index.ts'), isLive ? import('./word/layout/live.ts') : undefined]);
       return pages(document, { ...environment, access: accessPage, live: live?.livePage(parts) });
     }
     case 'sheets': {
-      const [{ pages, prepare }, live] = await Promise.all([import('./sheets/layout/index.ts'), isLive ? import('./sheets/layout/print/live.ts') : undefined]);
+      const [{ pages, prepare }, live] = await Promise.all([import('./sheets/layout/index.ts'), isLive || isTold ? import('./sheets/layout/print/live.ts') : undefined]);
       return pages(document, { ...await prepare(document, environment), live: live?.livePage(parts) }, options.sheets);
     }
     case 'slides': {

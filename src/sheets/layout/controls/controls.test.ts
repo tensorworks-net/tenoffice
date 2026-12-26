@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest';
-import type { Shape } from '../../core/drawing/model.ts';
-import type { Scene } from '../../core/paint/scene.ts';
-import { richText } from '../../core/text/text.ts';
-import type { CellValue, SheetDrawing } from '../model.ts';
-import { drawingsIn, paintDrawings } from './drawings.ts';
-import { geometryOf } from './geometry.ts';
-import { sheetHit } from './hit.ts';
-import { windowOf } from './panes.ts';
-import { environment, fillsIn, leaves, type SheetInput, wordsIn, workbookOf } from './testing.ts';
+import type { Shape } from '../../../core/drawing/model.ts';
+import type { Scene } from '../../../core/paint/scene.ts';
+import { richText } from '../../../core/text/text.ts';
+import type { CellValue, SheetDrawing } from '../../model.ts';
+import { drawingsIn, paintDrawings } from '../drawings.ts';
+import { geometryOf } from '../geometry.ts';
+import { sheetHit } from '../hit.ts';
+import { windowOf } from '../panes.ts';
+import { environment, fillsIn, leaves, type SheetInput, wordsIn, workbookOf } from '../testing.ts';
 
 const shape = (rest: Partial<Shape> = {}): Shape => ({ type: 'shape', id: '1', name: 'one', geometry: { preset: 'rect' }, fill: { type: 'none' }, line: { fill: { type: 'none' } }, ...rest });
 const anchor = { x: 10, y: 10, width: 120, height: 60 };

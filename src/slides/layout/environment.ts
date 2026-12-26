@@ -1,7 +1,6 @@
 // What painting a slide's drawings needs from the presentation. The environment made of the same things is the same
 // object, which is how it is known that a drawing painted before still looks the same.
 import type { Color } from '../../core/color.ts';
-import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { ChartEnvironment } from '../../core/chart/paint/environment.ts';
 import type { Drawing, Fill, Frame, TextField } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
@@ -30,9 +29,9 @@ export function environmentFor(sheet: Sheet, environment: SlideEnvironment, numb
   const background = backgroundOf(sheet), title = titleBehind(sheet), { width, height } = sizeOfSheet(sheet);
   const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, paragraphSpace, width, height, slide === undefined, environment, number, title];
   return environments.get([notesMaster ?? layout ?? master ?? theme, ...keys], () => {
-    const { fonts, hyphenate, now } = environment, fill = background && backgroundFill(background, theme);
+    const { fonts, hyphenate, now, sizeOf, images = sizeOf && ((id: string) => sizeOf(entryOf(media, id))) } = environment, fill = background && backgroundFill(background, theme);
     const own: DrawingEnvironment = {
-      fonts, theme, colors: { theme: theme.colors, map: colorMap }, images: environment.images ?? ((id) => sizeOf(entryOf(media, id))), ...(hyphenate && { hyphenate }),
+      fonts, theme, colors: { theme: theme.colors, map: colorMap }, ...(images && { images }), ...(hyphenate && { hyphenate }),
       ...paintingWith(environment, media, CHARTS),
       ...(paragraphSpace && { paragraphSpace }),
       ...(fill && { background: { fill: title ? around(title, fill, width, height) : fill, box: { x: 0, y: 0, width, height } } }),

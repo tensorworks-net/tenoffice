@@ -346,11 +346,18 @@ export interface Slicer {
   readonly style?: string;                 // 'SlicerStyleLight1', 'TimeSlicerStyleLight1'…, or one of the workbook's `tableStyles`
   readonly columns?: number;
   readonly rowHeight?: number;             // points
+  readonly first?: number;                 // of the rows of buttons that are in sight, from 0
   readonly items: SlicerItems;
 }
 export type SlicerItems =
   | { readonly from: 'table'; readonly table: string; readonly column: number; readonly descending?: boolean } // the id of the table, whose filter says what is chosen
-  | { readonly from: 'pivot'; readonly list: readonly { readonly text: string; readonly chosen?: boolean; readonly empty?: boolean }[] } // empty: nothing is left of it by other filters
+  | {
+    readonly from: 'pivot';
+    // `empty`: nothing is left of it by other filters. `value`: the item of the field, if that is not the text
+    readonly list: readonly { readonly text: string; readonly value?: PivotValue; readonly chosen?: boolean; readonly empty?: boolean }[];
+    readonly field?: string;               // of the pivot tables' data, whose `hidden` items there say what is chosen
+    readonly pivots?: readonly SlicedPivot[];
+  }
   | {
     readonly from: 'dates';
     readonly level: 'years' | 'quarters' | 'months' | 'days';
@@ -359,7 +366,13 @@ export type SlicerItems =
     readonly chosen?: { readonly start: string; readonly end: string };
     readonly scroll?: string;              // the day at the left edge
     readonly hides?: readonly ('selection' | 'level' | 'scrollbar')[];
+    readonly field?: string;               // of the pivot tables' data
+    readonly pivots?: readonly SlicedPivot[];
   };
+export interface SlicedPivot {
+  readonly sheet: string;                  // its id
+  readonly name: string;
+}
 export type SheetAnchor =
   | { readonly from: CellPoint; readonly to: CellPoint }
   | { readonly from: CellPoint; readonly width: number; readonly height: number }

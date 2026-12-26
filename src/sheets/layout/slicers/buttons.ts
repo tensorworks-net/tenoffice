@@ -1,10 +1,12 @@
 // What is on the buttons of a slicer: the values of a column of a table as its cells have them now, or what the file says of
 // a field of pivot tables.
+import { entryOf } from '../../../core/entries.ts';
 import { formatOf } from '../../format.ts';
-import type { Scalar, SheetTable, Slicer, SlicerItems } from '../../model.ts';
+import type { PivotValue, Scalar, SheetTable, Slicer, SlicerItems, Workbook } from '../../model.ts';
 import { formatValue } from '../../number/index.ts';
 import { parseRange } from '../../refs.ts';
 import type { ChartCells } from '../chart-data.ts';
+import { memoize } from '../memo.ts';
 
 export interface SlicerButton {
   readonly text: string;
@@ -16,7 +18,17 @@ const BLANK = '(blank)';
 const NO_BUTTONS: readonly SlicerButton[] = [];
 
 export const buttonsOf = ({ items }: Slicer, context: ChartCells): readonly SlicerButton[] =>
-  (items.from === 'pivot' ? items.list : items.from === 'table' ? buttonsOfTable(items, context) : NO_BUTTONS);
+  (items.from === 'pivot' ? buttonsOfPivot(items, context.workbook) : items.from === 'table' ? buttonsOfTable(items, context) : NO_BUTTONS);
+
+// The pivot tables know best what is chosen: all that one slicer filters hide the same items. Without them it is as the file says.
+const buttonsOfPivot = memoize((items: SlicerItems & { from: 'pivot' }, { sheets }: Workbook): readonly SlicerButton[] => {
+  const { list, field = '', pivots: [first] = [] } = items;
+  const pivot = first && sheets.find(({ id }) => id === first.sheet)?.pivots?.find(({ name }) => name === first.name);
+  if (!pivot) return list;
+  const hidden = new Set(entryOf(pivot.fields ?? {}, field)?.hidden?.map(keyOf));
+  return list.map(({ text, value = text, empty }) => ({ text, ...(!hidden.has(keyOf(value)) && { chosen: true }), ...(empty && { empty }) }));
+});
+const keyOf = (value: PivotValue): string => (typeof value === 'object' ? value?.error ?? '' : `${typeof value} ${value}`.toLowerCase());
 
 // Each value of the column once: numbers first, then texts, and what is empty at the end.
 function buttonsOfTable({ table: id, column, descending }: SlicerItems & { from: 'table' }, { workbook, cells, locale }: ChartCells): readonly SlicerButton[] {

@@ -11,7 +11,7 @@ import { resizeColumn, resizeRow, selectCells } from '../../core/drawing/edit/ta
 import { groupsAround, type Point } from '../../core/drawing/edit/transform.ts';
 import type { Editing } from '../../core/edit/editing.ts';
 import type { Rgba } from '../../core/color.ts';
-import { rectPath, solid, type Scene } from '../../core/paint/scene.ts';
+import { rectPath, solid, translation, type Scene } from '../../core/paint/scene.ts';
 import type { TextSelection } from '../../core/text/edit/index.ts';
 import { isMac, selectTo, type Pointer, type Press } from '../../core/text/edit/input/index.ts';
 import { onSlides } from '../edit/context.ts';
@@ -75,6 +75,7 @@ export class SlidePointer {
   #isFinger = false;                       // the last that has gone down was one
   #lift: Point = [0, 0];                   // from the knob at the end of a selection to the letters that it is for
   #shown: { readonly of: readonly unknown[]; readonly shown: SlideShown } | undefined;
+  #marked: { readonly document: Presentation; readonly selection: PresentationSelection; readonly key: string; readonly scene: Scene } | undefined;
 
   constructor(options: SlidePointerOptions) {
     this.#options = options;
@@ -355,6 +356,10 @@ export class SlidePointer {
     if (this.#shown && of.every((one, i) => one === this.#shown!.of[i])) return this.#shown.shown;
     const dragged = this.#dragged(document, selection), view = this.#options.view(document);
     if (!dragged || !view) return undefined;
+    if (dragged.moved) {
+      this.#shown = { of, shown: { document: dragged.moved.document as Presentation, selection } };
+      return this.#shown.shown;
+    }
     const { ops } = settled(document, dragged.edit, fitting(view.environment)), stays = this.#edge !== undefined || (isText(selection) && dragged.edit.selection.drawings.length === 1);
     this.#shown = { of, shown: { document: applyAll(document, ops), selection: stays ? selection : dragged.edit.selection } };
     return this.#shown.shown;
@@ -371,13 +376,24 @@ export class SlidePointer {
       type: 'group', transform: matrix, items: rects.map((rect) => ({ type: 'path', fill, path: rectPath(rect) })),
     })) : [];
     const zoom = this.#options.zoom(), knobs = paintKnobs(this.#knobsOf(now.document, now.selection), zoom, color);
-    return [...letters, ...paintGrips(this.drawings.grips(now.document, drawnIn(now.document, now.selection)), dragged, { zoom, ...(this.#isFinger && { size: LARGE }), ...look }), ...knobs];
+    const how: GripLook = { zoom, ...(this.#isFinger && { size: LARGE }), ...look };
+    if (dragged?.moved) return [...letters, { type: 'group', items: this.#around(document, selection, how), transform: translation(...dragged.moved.by) }, ...paintGrips(NO_GRIPS, dragged, how), ...knobs];
+    return [...letters, ...paintGrips(this.drawings.grips(now.document, drawnIn(now.document, now.selection)), dragged, how), ...knobs];
+  }
+
+  // What is around the selected drawings while they are moved: the same all the way, for they may be a thousand.
+  #around(document: Presentation, selection: PresentationSelection, look: GripLook): Scene {
+    const key = JSON.stringify(look);
+    if (this.#marked?.document !== document || this.#marked.selection !== selection || this.#marked.key !== key) {
+      this.#marked = { document, selection, key, scene: paintGrips(this.drawings.grips(document, drawnIn(document, selection)), { edit: { ops: [], selection: { drawings: [] } } }, look) };
+    }
+    return this.#marked.scene;
   }
 }
 
 const isWithin = (at: TextSelection['focus'], { anchor, focus }: TextSelection): boolean =>
   samePath(at.path, anchor.path) && samePath(at.path, focus.path) && at.offset > Math.min(anchor.offset, focus.offset) && at.offset < Math.max(anchor.offset, focus.offset);
-const BLUE: Rgba = [38, 110, 230, 1];
+const BLUE: Rgba = [38, 110, 230, 1], NO_GRIPS = { outlines: [], grips: [] };
 
 // To the slide, and the guides that are on it.
 function standard({ sheet }: SlideView): SnapOptions {

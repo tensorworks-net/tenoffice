@@ -96,6 +96,10 @@ it('cuts long names of bookmarks, also where a link and a field refer to them, a
   expect(JSON.stringify(content)).toContain(`REF ${short} `);
   expect(JSON.stringify(content)).toMatch(new RegExp(`"anchor":"${short}"|HYPERLINK [^"]*..${short}`));
 });
+it('leaves the place in another file as it is, however long', () => {
+  const link = { url: 'https://example.com/a.pdf', anchor: 'x'.repeat(50) };
+  expect(JSON.stringify(inlines(trip([paragraph([run('a', { link })])])))).toContain(link.anchor);
+});
 it('writes equations in one line', () => {
   const omml = '<m:oMath><m:f><m:num><m:r><m:t>x+y</m:t></m:r></m:num><m:den><m:sSup><m:e><m:r><m:t>z</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:den></m:f></m:oMath>';
   expect(words(trip([paragraph([run('a '), embed({ type: 'math', omml })])]).body)).toEqual(['a (x+y)/z^2']);

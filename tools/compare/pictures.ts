@@ -11,15 +11,10 @@ export interface Pixels {
 // Of the ink that is in either, the share that is in both: 1 for the same picture, about 0.4 for text that is
 // elsewhere, 0 for nothing in common.
 export function likeness(ours: Pixels, theirs: Pixels): number {
-  const width = Math.floor(theirs.width / 2), height = Math.floor(theirs.height / 2);
-  if (!width || !height) return 1;
-  const a = halved(ours, width, height), b = halved(theirs, width, height);
-  const paper = mostFrequent(b);
   let both = 0, either = 0;
-  for (let channel = 0; channel < 3; channel++) {
-    const inkA = ink(a, channel, paper[channel]!), inkB = ink(b, channel, paper[channel]!);
-    blur(inkA, width, height);
-    blur(inkB, width, height);
+  const { width, height, channels } = inksOf(ours, theirs);
+  if (!width || !height) return 1;
+  for (const [inkA, inkB] of channels) {
     for (let i = 0; i < inkA.length; i++) {
       const x = inkA[i]!, y = inkB[i]!;
       // Lighter than the paper and darker than it are not the same ink.
@@ -30,24 +25,61 @@ export function likeness(ours: Pixels, theirs: Pixels): number {
     }
   }
   // An almost empty page is judged by what little there is, but not by noise.
-  const noise = width * height * 0.02;
+  const noise = width * height * NOISE;
   return (both + noise) / (either + noise);
 }
+const NOISE = 0.02;
+
+// The ink of both in red, green and blue, as it is compared.
+function inksOf(ours: Pixels, theirs: Pixels): { readonly width: number; readonly height: number; readonly channels: readonly (readonly [Float32Array, Float32Array])[] } {
+  const width = Math.floor(theirs.width / 2), height = Math.floor(theirs.height / 2);
+  if (!width || !height) return { width, height, channels: [] };
+  const a = halved(ours, width, height), b = halved(theirs, width, height), paper = mostFrequent(b);
+  return { width, height, channels: [0, 1, 2].map((channel) => {
+    const pair = [ink(a, channel, paper[channel]!), ink(b, channel, paper[channel]!)] as const;
+    for (const one of pair) blur(one, width, height);
+    return pair;
+  }) };
+}
+
+// Where likeness is lost: for each pixel of pictures half as large the ink that is not in both, and how much of it has nothing
+// like it a step to any side, which is what `strangeness` counts. Divided by `all`, what is lost adds up to 1 - likeness.
+export interface Losses {
+  readonly width: number;
+  readonly height: number;
+  readonly lost: Float32Array;
+  readonly strange: Float32Array;
+  readonly all: number;
+}
+export function losses(ours: Pixels, theirs: Pixels): Losses {
+  const { width, height, channels } = inksOf(ours, theirs), lost = new Float32Array(width * height), strange = new Float32Array(width * height);
+  let all = width * height * NOISE;
+  for (const [a, b] of channels) {
+    for (const [one, other] of [[a, b], [b, a]] as const) {
+      const most = extreme(other, width, height, Math.max), least = extreme(other, width, height, Math.min);
+      for (let i = 0; i < one.length; i++) strange[i]! += beyond(one[i]!, most[i]!, least[i]!);
+    }
+    for (let i = 0; i < a.length; i++) {
+      lost[i]! += Math.abs(a[i]! - b[i]!);
+      all += a[i]! > 0 === b[i]! > 0 ? Math.max(Math.abs(a[i]!), Math.abs(b[i]!)) : Math.abs(a[i]!) + Math.abs(b[i]!);
+    }
+  }
+  return { width, height, lost, strange, all };
+}
+
+// The ink of a pixel that is more than what the other picture has around it.
+const beyond = (value: number, most: number, least: number): number =>
+  (value > 0 ? Math.max(0, value - Math.max(0, most) * ALLOWANCE) : Math.max(0, Math.min(0, least) * ALLOWANCE - value));
 
 // Of the ink in both, the share that has nothing like it in the other picture within a point or so: a line that is
 // missing, a fill of another color, text that is elsewhere. Unlike `likeness` it does not mind small displacements, and
 // so says whether someone would see a difference: 0 if not. With a larger `reach` (in steps of two pixels) it also
 // forgives what is a little elsewhere, and only minds what is not there at all.
 export function strangeness(ours: Pixels, theirs: Pixels, reach = 1): number {
-  const width = Math.floor(theirs.width / 2), height = Math.floor(theirs.height / 2);
+  const { width, height, channels } = inksOf(ours, theirs);
   if (!width || !height) return 0;
-  const a = halved(ours, width, height), b = halved(theirs, width, height);
-  const paper = mostFrequent(b);
   let strange = 0, all = 0;
-  for (let channel = 0; channel < 3; channel++) {
-    const inkA = ink(a, channel, paper[channel]!), inkB = ink(b, channel, paper[channel]!);
-    blur(inkA, width, height);
-    blur(inkB, width, height);
+  for (const [inkA, inkB] of channels) {
     for (const [one, other] of [[inkA, inkB], [inkB, inkA]] as const) {
       let most = other, least = other;
       for (let step = 0; step < reach; step++) {
@@ -57,11 +89,11 @@ export function strangeness(ours: Pixels, theirs: Pixels, reach = 1): number {
       for (let i = 0; i < one.length; i++) {
         const value = one[i]!;
         all += Math.abs(value);
-        strange += value > 0 ? Math.max(0, value - Math.max(0, most[i]!) * ALLOWANCE) : Math.max(0, Math.min(0, least[i]!) * ALLOWANCE - value);
+        strange += beyond(value, most[i]!, least[i]!);
       }
     }
   }
-  return strange / (all + width * height * 0.02);
+  return strange / (all + width * height * NOISE);
 }
 const ALLOWANCE = 1.3;                     // a thin line is lighter or darker by where it falls between the pixels
 

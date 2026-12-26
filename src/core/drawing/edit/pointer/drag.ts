@@ -2,19 +2,17 @@
 // draw beside it. Nothing is remembered from one step to the next but where the others are, for as long as it is the same document,
 // so what somebody else does meanwhile is in it.
 import type { Edit, Path } from '../../../document/op.ts';
-import { union } from '../../../paint/bounds.ts';
 import { pinchOf } from '../../../text/edit/input/touch.ts';
 import type { Rect } from '../../../paint/scene.ts';
 import { adjust } from '../adjust.ts';
-import { HANDLES, around, move, pinch, resize, resizeFrames, rotate, type Handle, type ResizeOptions } from '../arrange.ts';
+import { HANDLES, around, pinch, resize, resizeFrames, rotate, type Handle, type ResizeOptions } from '../arrange.ts';
 import { endsOf, isConnector, nearestSite, sitesOf } from '../connect.ts';
 import { insert, insertConnector, line, setConnectorEnd, type EndPlace, type NewDrawing } from '../insert.ts';
-import { drawingsIn } from '../keys.ts';
-import { duplicate } from '../lists.ts';
 import { everyPlaced, isLocked, listAround, placedIn, type DrawingSelection, type Placed } from '../places.ts';
 import { snap, type Axis, type SnapGap, type SnapLine, type SnapOptions } from '../snap.ts';
 import { boundsOf, middle, type Point } from '../transform.ts';
 import { boxOf, distance, into, type Grip, type GripOptions, type Held } from './grips.ts';
+import { minus, moving, others, placesOf, type Place } from './moving.ts';
 
 type DrawingEdit = Edit<DrawingSelection>;
 
@@ -37,6 +35,7 @@ export interface DragOptions<D> extends GripOptions {
   readonly others?: readonly Path[];
   readonly places?: () => readonly Place[]; // from `placesOf`, if they are known already
   readonly snap?: SnapOptions;
+  readonly begun?: <T>(make: () => T) => T; // what `make` gave the last time, as long as the document and what is selected are the same
   // Where the application does it in its own way; undefined: not this time. Places and distances are those of the pointer.
   readonly move?: (document: D, selection: DrawingSelection, by: Point) => DrawingEdit | undefined;
   readonly duplicate?: (document: D, selection: DrawingSelection, by: Point) => DrawingEdit | undefined;
@@ -45,6 +44,9 @@ export interface DragOptions<D> extends GripOptions {
 
 export interface Dragged {
   readonly edit: DrawingEdit;              // `applyAll` shows the document as it would be
+  // All that is selected has been moved, and nothing else follows from that: the document as it would be, which for many is there long
+  // before the edit, and how far, in the coordinates of the pointer.
+  readonly moved?: { readonly document: unknown; readonly by: Point };
   readonly lines?: readonly SnapLine[];    // what it is aligned with
   readonly gaps?: readonly SnapGap[];      // distances that are the same now
   readonly box?: Rect;                     // the rectangle that selects
@@ -53,15 +55,14 @@ export interface Dragged {
 
 const ANGLE = 15, INCH = 72;
 const toStep = (degrees: number): number => Math.round(degrees / ANGLE) * ANGLE;
-const minus = ([ax, ay]: Point, [bx, by]: Point): Point => [ax - bx, ay - by];
 const spanned = ([ax, ay]: Point, [bx, by]: Point): Rect => ({ x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(ax - bx), height: Math.abs(ay - by) });
 
 export function drag<D>(document: D, selection: DrawingSelection, taken: Taken, from: Point, to: Point, held: Held, options: DragOptions<D>): Dragged {
   if (taken.does === 'draw') return draw(document, selection, taken, from, to, held, options);
+  if (taken.does === 'move') return moving(document, selection, minus(to, from), held, options);
   if (taken.does === 'select') return selecting(document, selection, spanned(from, to), options);
   const [first] = placedIn(document, selection, options);
   if (!first) return { edit: { ops: [], selection } };
-  if (taken.does === 'move') return moving(document, selection, minus(to, from), held, options);
 
   const inside = into(options, first.path), [start, end] = [inside(from), inside(to)];
   switch (taken.does) {
@@ -71,36 +72,6 @@ export function drag<D>(document: D, selection: DrawingSelection, taken: Taken, 
     case 'end': return leading(document, selection, first, taken.side, end, held, options);
     default: return { edit: options.mode?.drag(document, selection, first, taken, start, end, held, options) ?? { ops: [], selection } };
   }
-}
-
-// ---- moving ----
-
-// Where each of the drawings is that one can see, in the coordinates of the pointer.
-export interface Place { readonly path: Path; readonly box: Rect; readonly isLine: boolean }
-export function placesOf<D>(document: D, options: DragOptions<D>): Place[] {
-  const paths = options.others ?? (options.list ? drawingsIn(document, options.list) : []);
-  return paths.flatMap((path) => placedIn(document, { drawings: [{ path }] }, options)).map((placed) => ({ path: placed.path, box: boxOf(placed, options), isLine: isConnector(placed.drawing) }));
-}
-
-// What something is aligned with: the others that are there, but for lines and for the groups that it is in itself.
-function others<D>(document: D, { drawings }: DrawingSelection, options: DragOptions<D>): Rect[] {
-  const own = new Set(drawings.flatMap(({ path }) => path.map((_, i) => path.slice(0, i + 1).join('/'))));
-  return (options.places?.() ?? placesOf(document, options)).filter(({ path, isLine }) => !isLine && !own.has(path.join('/'))).map(({ box }) => box);
-}
-
-function moving<D>(document: D, selection: DrawingSelection, by: Point, { straight, copies, free }: Held, options: DragOptions<D>): Dragged {
-  const placed = placedIn(document, selection, options, 'move'), isAcross = Math.abs(by[0]) >= Math.abs(by[1]);
-  if (!placed.length) return { edit: { ops: [], selection } };
-  let [x, y]: Point = straight ? (isAcross ? [by[0], 0] : [0, by[1]]) : by;
-  const box = placed.map((one) => boxOf(one, options)).reduce(union), every = [0, 0.5, 1];
-  const near = options.snap && !free ? snap({ ...box, x: box.x + x, y: box.y + y }, others(document, selection, options), {
-    tolerance: options.tolerance, ...options.snap, ...(straight && { edges: isAcross ? { x: every, y: [] } : { x: [], y: every } }),
-  }) : undefined;
-  if (near) [x, y] = [x + near.dx, y + near.dy];
-  const inside = into(options, placed[0]!.path), own = minus(inside([x, y]), inside([0, 0]));
-  const edit = copies ? options.duplicate?.(document, selection, [x, y]) ?? duplicate(document, selection, { ...options, by: own })
-    : options.move?.(document, selection, [x, y]) ?? move(document, selection, own, options);
-  return { edit, ...(near && { lines: near.lines, gaps: near.gaps }) };
 }
 
 // ---- size ----

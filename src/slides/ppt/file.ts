@@ -11,7 +11,7 @@ import { T } from './names.ts';
 import { convert } from './ppt95/convert.ts';
 import { isPowerPoint95, readPowerPoint95, type OldRecord } from './ppt95/records.ts';
 import { readPowerPoint4 } from './ppt4/convert.ts';
-import { STREAM } from './ppt4/parts.ts';
+import { isStream, STREAM } from './ppt4/parts.ts';
 
 export const MAIN = 'PowerPoint Document', PICTURES = 'Pictures', USER = 'Current User', HIDDEN = 'EncryptedSummary';
 
@@ -31,6 +31,7 @@ export interface PptFile {
 const DUAL = 'PP97_DUALSTORAGE';
 
 export function openFile(data: Uint8Array, { password, onWarning: warn = () => {} }: ReadOptions): PptFile {
+  if (isStream(data)) return converted(readPowerPoint4(data, warn), { entries: new Map() }, warn);
   if (!isCfb(data)) throw new DocumentError('damaged', 'The file is not a PowerPoint presentation');
   const root = readCfb(data), storage = findStorage(root, DUAL) ?? root;
   if (isEncryptedOoxml(root)) throw new DocumentError('unsupported', 'The file is a presentation of PowerPoint 2007 or later under another name');

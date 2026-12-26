@@ -8,7 +8,7 @@ import type { CellProps, RowProps, Table, TableCell, TableProps, TableRow } from
 import type { ReadContext } from './context.ts';
 import { framePosition } from './paragraph.ts';
 import type { Line, TextReader } from './read-text.ts';
-import { insetOf, readRow, type RawRow } from './row.ts';
+import { insetOf, readRow, USUAL_MARGIN, type RawRow } from './row.ts';
 import type { Mutable, Prl } from './sprm.ts';
 
 export interface RowParts {
@@ -67,10 +67,12 @@ export function* readTables(reader: TextReader, flow: Flow, lines: readonly Line
 const isSameTable = (a: Row, b: Row): boolean => a.raw.nesting === b.raw.nesting && a.props.style === b.props.style && (a.props.rtl ?? false) === (b.props.rtl ?? false)
   && equal(a.props.floating, b.props.floating);
 
-export function tableProps({ table, anchors, x, y, gap, isLogical }: RawRow, { isBefore2000 }: Pick<ReadContext, 'isBefore2000'>): TableProps {
+export function tableProps({ table, anchors, x, y, gap, isLogical }: RawRow, { isBefore2000, hasTableStyles = false }: Pick<ReadContext, 'isBefore2000' | 'hasTableStyles'>): TableProps {
   const props: Mutable<TableProps> = { ...table }, { floating, align } = props;
+  // Where nothing is said the format has these margins; the model has others for a document without styles for tables.
+  const margin = isBefore2000 ? gap / 20 : hasTableStyles ? undefined : USUAL_MARGIN;
   props.layout ??= 'fixed';
-  if (isBefore2000) props.cellMargins = { start: gap / 20, end: gap / 20, ...props.cellMargins };
+  if (margin !== undefined) props.cellMargins = { start: margin, end: margin, ...props.cellMargins };
   if (align && !isLogical && props.rtl && align !== 'center') props.align = align === 'start' ? 'end' : 'start';
   if (align === 'start') delete props.align;
   if (props.width === undefined || props.width === 0) delete props.width;

@@ -2,9 +2,11 @@ import { expect, test } from 'vitest';
 import type { Shape } from '../../../core/drawing/model.ts';
 import type { Scene } from '../../../core/paint/scene.ts';
 import type { Slicer, SlicerItems } from '../../model.ts';
-import { drawingsIn, paintDrawings } from '../drawings.ts';
+import { cellsFor, drawingsIn, paintDrawings } from '../drawings.ts';
 import { geometryOf } from '../geometry.ts';
 import { environment, fillsIn, type SheetInput, textsIn, wordsIn, workbookOf } from '../testing.ts';
+import { buttonsOf } from './buttons.ts';
+import { pressedSlicer, slicerAt, type SlicerPress, withLevel } from './press.ts';
 import { selectionText } from './timeline.ts';
 
 const drawing: Shape = { type: 'shape', id: '1', name: 'City' };
@@ -55,4 +57,47 @@ test('a timeline shows its periods from where it is scrolled to', () => {
   const words = wordsIn(paint({ caption: 'Day', items: { ...YEAR, scroll: '2026-03-01' } }));
   expect(words.slice(0, 7)).toEqual(['Day', 'All Periods', 'MONTHS', '2026', 'MAR', 'APR', 'MAY']);
   expect(wordsIn(paint({ items: { ...YEAR, hides: ['selection', 'level'] } }))[0]).toBe('2026');
+});
+
+// ---- clicks ----
+
+function pressIn(slicer: Slicer, x: number, y: number, sheet: SheetInput = {}, height = 200): SlicerPress | undefined {
+  const workbook = workbookOf({ cells, tables: [table], ...sheet, drawings: [{ anchor: { x: 0, y: 0, width: 140, height }, drawing, slicer }] });
+  return slicerAt(workbook, 0, geometryOf(workbook, workbook.sheets[0]!, environment.fonts), workbook.sheets[0]!.drawings![0]!, x, y, environment);
+}
+const LETTERS: Slicer = { caption: 'Letter', items: { from: 'pivot', list: [...'abcdefghij'].map((text) => ({ text })) } };
+
+test('a click on a button is for its text, on the funnel for all, and beside them for the drawing', () => {
+  const slicer = { caption: 'City', items: ofTable(0) };
+  expect([pressIn(slicer, 40, 35), pressIn(slicer, 40, 55)]).toEqual([{ does: 'choose', text: 'Oslo' }, { does: 'choose', text: 'Rome' }]);
+  expect(pressIn(slicer, 128, 10)).toEqual({ does: 'clear' });
+  expect([pressIn(slicer, 40, 10), pressIn(slicer, 40, 180)]).toEqual([undefined, undefined]);
+});
+
+test('a slicer with more buttons than it has room for is scrolled, and then others are there', () => {
+  expect(pressIn(LETTERS, 40, 35, {}, 100)).toEqual({ does: 'choose', text: 'a' });
+  const end = pressIn(LETTERS, 130, 92, {}, 100);
+  expect(end).toMatchObject({ does: 'scroll', to: 7 });
+  const scrolled = pressedSlicer(LETTERS, end!);
+  expect(pressIn(scrolled, 40, 35, {}, 100)).toEqual({ does: 'choose', text: 'h' });
+  expect(wordsIn(paint(scrolled, {}, 100)).slice(0, 3)).toEqual(['Letter', 'h', 'i']);
+  expect(wordsIn(paint({ ...LETTERS, first: 99 }, {}, 100))).toContain('j');
+});
+
+test('the periods of a timeline are chosen by their days, and it stays where it is', () => {
+  const slicer: Slicer = { items: { ...YEAR, scroll: '2026-03-01' } }, april = pressIn(slicer, 40, 50);
+  expect(april).toEqual({ does: 'dates', start: '2026-04-01', end: '2026-04-30' });
+  const chosen = pressedSlicer({ items: YEAR }, april!);
+  expect(chosen.items).toEqual({ ...YEAR, scroll: '2026-01-01', chosen: { start: '2026-04-01', end: '2026-04-30' } });
+  expect(pressedSlicer(chosen, { does: 'clear' }).items).toEqual({ ...YEAR, scroll: '2026-01-01' });
+  expect(pressIn(slicer, 130, 10)).toEqual({ does: 'level' });
+  expect(wordsIn(paint(withLevel(chosen, 'quarters')))).toContain('Q1');
+});
+
+test('what a slicer of pivot tables lets through is what these do not hide', () => {
+  const list = [{ text: 'a', chosen: true }, { text: '1', value: 1 }, { text: '(blank)', value: null, chosen: true }];
+  const slicer: Slicer = { items: { from: 'pivot', list, field: 'Kind', pivots: [{ sheet: 'sheet1', name: 'P' }] } };
+  const workbook = workbookOf({ pivots: [{ name: 'P', range: 'A1:B2', fields: { Kind: { hidden: [null, 'A'] } } }] });
+  expect(buttonsOf(slicer, cellsFor(workbook, 0, undefined, environment)).map(({ chosen = false }) => chosen)).toEqual([false, true, false]);
+  expect(buttonsOf(slicer, cellsFor(workbookOf({}), 0, undefined, environment))).toBe(list);
 });

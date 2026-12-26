@@ -22,4 +22,5 @@ export type Pages<D, Access = never, Live = never> = (document: D, environment: 
 export interface LiveParts {
   readonly notes?: boolean;                // the comments, as `Page.notes`
   readonly fields?: boolean;               // the places to fill in, as groups with a `Field`
+  readonly descriptions?: boolean;         // sheets: what charts and diagrams show, if nobody has said it. Others have that in `access`
 }

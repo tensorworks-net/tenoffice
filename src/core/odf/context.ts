@@ -52,6 +52,7 @@ export interface OdfTarget {
   readonly drawing?: (id: string) => Drawing | undefined; // one that a connector is joined to
   readonly diagram?: ((diagram: DiagramFrame) => { readonly shapes: readonly Drawing[] } | undefined) | undefined; // one that was edited, as it is now
   readonly anchorOf?: (anchor: string) => string; // what a link to a place in the document says: slides go by their names
+  readonly textSize?: (shape: Shape) => number | undefined; // of letters in it that do not say theirs, nor its list style
   readonly lineHeight?: (shape: Shape) => ParagraphProps['lineHeight']; // of its text, if its style has to say it; else what its list style says
   readonly inSheets?: boolean;             // charts find their data in the cells of the workbook
   readonly inText?: boolean;               // shapes stand in a text document

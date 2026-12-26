@@ -21,6 +21,8 @@ const MOST_PIXELS = 1 << 24;               // of a canvas on an iPhone; one with
 // in the thumbnails of PowerPoint since 2013, and drawings of thousands of lines would be black patches.
 const SMALL = 0.5;
 
+const REST = 200;                          // milliseconds without another picture, after which what was drawn in haste is put right
+
 const latest = new WeakMap<object, object>(), shown = new WeakMap<object, Shown>();
 
 // Draws a page at once if all of its pictures are there or it has none, or else twice, first without them. A page that
@@ -54,5 +56,7 @@ function draw(canvas: HTMLCanvasElement | OffscreenCanvas, { width, height, scen
     context.fillRect(0, 0, across, down);
   }
   context.scale(across / width, down / height);
-  shown.set(canvas, paintNext(context, scene, shown.get(canvas), { crisp: factor >= SMALL, ...painting, ...(images && { images }) }));
+  const now = paintNext(context, scene, shown.get(canvas), { crisp: factor >= SMALL, ...painting, ...(images && { images }) }), turn = latest.get(canvas);
+  shown.set(canvas, now);
+  if (now.isRough) setTimeout(() => { if (latest.get(canvas) === turn && shown.get(canvas) === now) draw(canvas, { width, height, scene }, options, images); }, REST);
 }

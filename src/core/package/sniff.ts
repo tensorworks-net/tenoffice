@@ -52,7 +52,7 @@ function sniffWorkbook(data: Uint8Array): Sniffed {
   return found(format, encrypted ? { encrypted } : {});
 }
 
-// Word and Excel before they used compound files begin with a number of their own.
+// Word, Excel and PowerPoint before they used compound files begin with a number of their own.
 const WORD_STARTS: ReadonlySet<number> = new Set([0xa59b, 0xa5db, 0xa5dc, 0xa5ec, 0xbe31]);
 const EXCEL_STARTS: ReadonlySet<number> = new Set([0x0009, 0x0209, 0x0409, 0x0809]);
 const DBASE_VERSIONS: ReadonlySet<number> = new Set([0x02, 0x03, 0x04, 0x05, 0x30, 0x31, 0x32, 0x43, 0x63, 0x83, 0x8b, 0x8e, 0xcb, 0xf5, 0xfb]);
@@ -61,6 +61,7 @@ function sniffBytes(data: Uint8Array): Sniffed | undefined {
   if (data.length < 16) return undefined;
   const start = data[0]! | (data[1]! << 8), next = data[2]! | (data[3]! << 8);
   if (WORD_STARTS.has(start)) return found('doc');
+  if ((start === 0xdeed && next === 0x0bad) || (start === 0xad0b && next === 0xedde)) return found('ppt'); // PowerPoint 3, of Windows or the Macintosh
   if (EXCEL_STARTS.has(start) && next >= 4 && next <= 16) return sniffWorkbook(data);
   // The day it was changed, the length of the header, and a 13 at the end of the list of fields.
   const header = data[8]! | (data[9]! << 8);

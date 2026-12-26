@@ -20,6 +20,7 @@ import { CommentReader } from './comments.ts';
 import { drawingsOf, PageReader, type Behind, type Book } from './drawings.ts';
 import { pageLook, readDeclarations, readFooters, type Declarations, type Patterns } from './footers.ts';
 import { Masters, pageSize, type MasterPage } from './masters.ts';
+import { onMaster } from '../resolve/index.ts';
 import { inkOn } from '../../core/odf/ink.ts';
 import { readShow } from './show.ts';
 import { isBlank, relative, SlideTexts } from './texts.ts';
@@ -168,7 +169,7 @@ class Places {
     const { master } = this.#page, { type } = kind, isTitle = type === 'title', isContent = !isTitle && !isEdge(type);
     const found = isContent ? this.#left.find(({ placeholder }) => placeholder!.type === type) ?? this.#left[0] : this.#layout.shapes.find(({ placeholder }) => placeholder?.type === type);
     if (found && isContent) this.#left.splice(this.#left.indexOf(found), 1);
-    const above = master.shapes.find(({ placeholder }) => placeholder?.type === (isContent ? 'body' : type)), drawings = [found, above].filter((one) => one !== undefined);
+    const above = onMaster(found?.placeholder ?? kind, master.shapes), drawings = [found, above].filter((one) => one !== undefined);
     const index = found?.placeholder?.index ?? (isContent ? this.#more++ : undefined);
     const base = isTitle ? master.titleStyle : isContent ? master.bodyStyle : undefined;
     return {

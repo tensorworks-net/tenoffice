@@ -60,40 +60,68 @@ export function selectionText({ level, start, end, chosen }: Dates): string {
   return `${one} ${a.year} - ${other} ${b.year}`.replace(/ {2,}/g, ' ').trim();
 }
 
-const REST: Rgba = [217, 217, 217, 1], BLOCK = 20 * PIXEL;
+const BLOCK = 20 * PIXEL;
+
+export interface TimelinePlaces {
+  readonly level?: Rect;                   // what says the level, to choose another
+  readonly groups: Rect;                   // the line with the years over the months
+  readonly names: number;                  // where the line with the periods begins
+  readonly blocks: number;                 // and that of the blocks
+  readonly periods: readonly { readonly from: number; readonly after: number; readonly x: number; readonly width: number }[]; // in sight, by their days
+  readonly track?: Rect;
+  readonly thumb?: Rect;
+}
+
+export function placePeriods(items: Dates, room: Rect, looks: Looks): TimelinePlaces {
+  const { level, start, end, chosen, scroll = chosen?.start ?? start, hides = [] } = items, { months, width: pixels } = LEVELS[level], width = pixels * PIXEL;
+  const { height } = looks.normal, top = room.y + (hides.includes('selection') && hides.includes('level') ? 0 : height + 3 * PIXEL);
+  const names = top + (level === 'years' ? 0 : height), blocks = names + height, last = dayOf(end), opens = begin(dayOf(scroll), months);
+  const periods: { from: number; after: number; x: number; width: number }[] = [];
+  let day = begin(Math.max(dayOf(scroll), dayOf(start)), months);
+  for (let x = room.x; x < room.x + room.width && day < last; x += width) {
+    const after = next(day, months);
+    periods.push({ from: day, after, x, width });
+    day = after;
+  }
+  const track = { ...room, y: room.y + room.height - 8 * PIXEL, height: 10 * PIXEL }, from = dayOf(start), total = Math.max(1, last - from);
+  const part = Math.min(1, Math.max(0.08, (day - opens) / total)), at = Math.max(0, Math.min(1 - part, (opens - from) / total));
+  return {
+    ...(!hides.includes('level') && { level: { x: room.x + room.width / 2, y: room.y, width: room.width / 2, height } }),
+    groups: { ...room, y: top, height }, names, blocks, periods,
+    ...(!hides.includes('scrollbar') && track.y > blocks + BLOCK && { track, thumb: { ...track, x: track.x + at * track.width, width: part * track.width } }),
+  };
+}
+
+// The day at the left edge once the thumb is there, from 0 to 1 of the way.
+export function scrolledTo({ level, start, end }: Dates, part: number): string {
+  const from = dayOf(start);
+  return textOf(begin(Math.round(from + part * (dayOf(end) - from)), LEVELS[level].months));
+}
+export const textOf = (day: number): string => new Date(day * DAY).toISOString().slice(0, 10);
+
+const REST: Rgba = [217, 217, 217, 1];
 
 export function paintTimeline(slicer: Slicer, items: Dates, frame: Rect, looks: Looks, style: SlicerStyle): Scene {
-  const { level, start, end, chosen, scroll = chosen?.start ?? start, hides = [] } = items, { months, name, above, ...period } = LEVELS[level];
+  const { level, chosen, hides = [] } = items, { name, above } = LEVELS[level];
   const { scene, room } = paintPane(slicer, frame, looks, style, chosen !== undefined), { height } = looks.normal, plain = style.text('wholeTable');
-  const accent = style.edge('headerRow', 'bottom') ?? style.fill('headerRow') ?? REST, width = period.width * PIXEL;
-  const top = { ...room, height };
+  const accent = style.edge('headerRow', 'bottom') ?? style.fill('headerRow') ?? REST, top = { ...room, height };
+  const { groups, names, blocks, periods, track, thumb } = placePeriods(items, room, looks), shown: Item[] = [];
   if (!hides.includes('selection')) scene.push(...textIn(top, selectionText(items), { paint: solid(accent) }, looks));
   if (!hides.includes('level')) {
     const x = room.x + room.width - 4 * PIXEL, y = room.y + height / 2, arrow = polygon([x - 3, y - 1.5], [x + 3, y - 1.5], [x, y + 2]);
     scene.push(...textIn({ ...top, width: room.width - 12 * PIXEL }, level.toUpperCase(), plain, looks, 'right'), filled(arrow, [100, 100, 100, 1]));
   }
-  const groups = room.y + (hides.includes('selection') && hides.includes('level') ? 0 : height + 3 * PIXEL);
-  const names = groups + (level === 'years' ? 0 : height), blocks = names + height;
-
-  const last = dayOf(end), opens = begin(dayOf(scroll), months), shown: Item[] = [];
-  let day = begin(Math.max(dayOf(scroll), dayOf(start)), months), group: string | undefined;
-  for (let x = room.x; x < room.x + room.width && day < last; x += width) {
-    const after = next(day, months), isChosen = chosen !== undefined && day <= dayOf(chosen.end) && after > dayOf(chosen.start);
-    if (above(day) !== group && level !== 'years') {
-      group = above(day);
-      shown.push(...textIn({ x, y: groups, width: Math.max(width * 3, 60), height }, group, plain, looks));
+  let group: string | undefined;
+  for (const { from, after, x, width } of periods) {
+    const isChosen = chosen !== undefined && from <= dayOf(chosen.end) && after > dayOf(chosen.start);
+    if (above(from) !== group && level !== 'years') {
+      group = above(from);
+      shown.push(...textIn({ ...groups, x, width: Math.max(width * 3, 60) }, group, plain, looks));
     }
-    shown.push(...textIn({ x, y: names, width, height }, name(day), plain, looks));
+    shown.push(...textIn({ x, y: names, width, height }, name(from), plain, looks));
     shown.push(...box({ x, y: blocks, width: width - PIXEL, height: BLOCK }, isChosen ? accent : REST));
-    day = after;
   }
   scene.push({ type: 'group', items: shown, clip: rectPath({ ...room, height: Math.max(0, room.height + 4) }) });
-
-  const track = { ...room, y: room.y + room.height - 8 * PIXEL, height: 10 * PIXEL };
-  if (!hides.includes('scrollbar') && track.y > blocks + BLOCK) {
-    const from = dayOf(start), total = Math.max(1, last - from);
-    const part = Math.min(1, Math.max(0.08, (day - opens) / total)), at = Math.max(0, Math.min(1 - part, (opens - from) / total));
-    scene.push(...scrollBar(track, { x: track.x + at * track.width, width: part * track.width }));
-  }
+  if (track && thumb) scene.push(...scrollBar(track, thumb));
   return scene;
 }

@@ -13,7 +13,7 @@ import type {
   CellFormat, CellPicture, CellPoint, ColumnInfo, ConditionalFormat, ConditionalRule, DataBar, DataTable, DefinedName,
   ErrorCode, ExternalBook, FilterColumn, HeaderPicture, NamedStyle, PageSetup, PivotBody, PivotCache, PivotCacheField,
   PivotCalculatedItem, PivotDataField, PivotField, PivotFilter, PivotFunction, PivotGroup, PivotLine, PivotOptions, PivotShare,
-  PivotTable, PivotValue, RowInfo, Scalar, Sheet, SheetAnchor, SheetDrawing, SheetTable, SheetView, Slicer, SlicerItems,
+  PivotTable, PivotValue, RowInfo, Scalar, Sheet, SheetAnchor, SheetDrawing, SheetTable, SheetView, SlicedPivot, Slicer, SlicerItems,
   SortState, SparklineGroup, TableStyle, Threshold, Validation, Workbook,
 } from '../model.ts';
 
@@ -145,15 +145,17 @@ const ANCHOR: Shape<SheetAnchor> = either(
 const COMMENT = objectOf<CellComment>({ id: TEXT, cell: TEXT, text }, { author: TEXT, date: TEXT, parent: TEXT, box: ANCHOR, extra: KEPT });
 type Items<K> = Extract<SlicerItems, { from: K }>;
 const PERIOD = { start: TEXT, end: TEXT };
+const PIVOT_VALUE: Shape<PivotValue> = either(SCALAR, only(null)), PIVOT_VALUES = listOf(PIVOT_VALUE);
+const SLICED = { field: TEXT, pivots: listOf(objectOf<SlicedPivot>({ sheet: TEXT, name: TEXT }, {})) };
 const SLICER = objectOf<Slicer>({
   items: either(
     objectOf<Items<'table'>>({ from: only('table'), table: TEXT, column: COUNT }, {}),
-    objectOf<Items<'pivot'>>({ from: only('pivot'), list: listOf(objectOf<Items<'pivot'>['list'][number]>({ text: TEXT }, {})) }, {}),
+    objectOf<Items<'pivot'>>({ from: only('pivot'), list: listOf(objectOf<Items<'pivot'>['list'][number]>({ text: TEXT }, { value: PIVOT_VALUE })) }, SLICED),
     objectOf<Items<'dates'>>({ from: only('dates'), level: WORD, ...PERIOD }, {
-      chosen: objectOf<At<Items<'dates'>, 'chosen'>>(PERIOD, {}), scroll: TEXT, hides: WORDS,
+      chosen: objectOf<At<Items<'dates'>, 'chosen'>>(PERIOD, {}), scroll: TEXT, hides: WORDS, ...SLICED,
     }),
   ),
-}, { caption: TEXT, style: TEXT, columns: COUNT, rowHeight: NUMBER });
+}, { caption: TEXT, style: TEXT, columns: COUNT, rowHeight: NUMBER, first: COUNT });
 const DRAWING = objectOf<SheetDrawing>({ anchor: ANCHOR, drawing: drawingsOf(IN_DRAWINGS, chartsOf(IN_DRAWINGS)) }, {
   move: WORD, macro: TEXT, control: KEPT, image: IMAGE, slicer: SLICER,
 });
@@ -164,7 +166,6 @@ const SPARKLINES = objectOf<SparklineGroup>({
 
 // ---- pivot tables ----
 
-const PIVOT_VALUE: Shape<PivotValue> = either(SCALAR, only(null)), PIVOT_VALUES = listOf(PIVOT_VALUE);
 const FIELDS = listOf(either(COUNT, only(-2))); // -2 is the place of the values
 const FUNCTION = only<PivotFunction>('sum', 'count', 'average', 'max', 'min', 'product', 'countNums', 'stdDev', 'stdDevp', 'var', 'varp');
 const LINES = listOf(objectOf<PivotLine>({}, { items: PIVOT_VALUES, kind: WORD, data: COUNT, function: FUNCTION }));

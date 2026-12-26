@@ -1,7 +1,7 @@
 // The drawings of one page, whichever it is: a slide, the notes for it, or a master page. A placeholder is written with all
 // that it takes from the layout and the master, but for what the common style says that it is based on.
 import type { DiagramFrame, Drawing, DrawingTable, ListStyle, Shape, TextBody } from '../../core/drawing/model.ts';
-import { cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
+import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
@@ -90,7 +90,7 @@ export class PageWriter {
     this.#ink = inkOver(fillOfBackground(backgroundOf(sheet), theme), out.rgb.bind(out)) ?? 'tx1';
     this.target = {
       out, book, theme, idOf: (id) => ids?.get(id), drawing: (id) => this.#drawings.get(id), anchorOf: nameOf, tableStyle: (id) => entryOf(presentation.tableStyles, id), templateOf: (table) => this.#templateOf(table), text: (text, _target, owner) => this.#text(text, owner),
-      lineHeight: (shape) => this.#lineHeight(shape), ...(diagram && { diagram }),
+      lineHeight: (shape) => this.#lineHeight(shape), textSize: (shape) => cascadeCharacter(this.#stylesOf(shape, {}), 0).size, ...(diagram && { diagram }),
     };
   }
 

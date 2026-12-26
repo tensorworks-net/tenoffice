@@ -1,6 +1,7 @@
 // Writes a .ppt (MS-PPT) the way PowerPoint 2007 and later do: for older versions everything is there as they know it, and
 // beside it, in DrawingML, what only newer ones can say.
 import type { WriteOptions } from '../../core/document/document.ts';
+import type { ListStyle } from '../../core/drawing/model.ts';
 import { loadDiagrams, settleDiagrams } from '../../core/drawing/ooxml/diagrams.ts';
 import { loadPainters } from '../../core/drawing/paint/load.ts';
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';

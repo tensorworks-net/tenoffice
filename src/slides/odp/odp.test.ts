@@ -1,13 +1,14 @@
 import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { insertDiagram, pointPath } from '../../core/drawing/edit/diagram/index.ts';
-import type { Drawing, Fill, Shape, TextLevel } from '../../core/drawing/model.ts';
+import type { Drawing, Fill, Shape, TextLevel, TextMath } from '../../core/drawing/model.ts';
 import { cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
-import { paragraph, plainText, richText, run, type Paragraph } from '../../core/text/text.ts';
+import { embedded, paragraph, plainText, richText, run, type Paragraph } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { pptx } from '../pptx/index.ts';
+import { sheetOf, stylesOf } from '../resolve/index.ts';
 import { fodp, odp } from './index.ts';
 
 const again = async (presentation: Presentation): Promise<Presentation> => odp.read!(await odp.write!(presentation));
@@ -71,6 +72,22 @@ test('black text stays black when what is behind it becomes dark', async () => {
   const shapeOf = async (more: Partial<Slide>): Promise<Shape> => (await again({ ...plain, slides: [{ ...slide, ...more }] })).slides[0]!.shapes[0] as Shape;
   const colorOf = ({ listStyle, text }: Shape): unknown => (text!.blocks[0] as Paragraph).content[0]!.props.color ?? listStyle?.base?.character?.color ?? { theme: 'tx1' };
   expect([await shapeOf({ background: { fill: dark } }), await shapeOf({ shapes: [{ ...slide.shapes[0] as Shape, fill: dark }] })].map(colorOf)).toEqual([{ theme: 'dk1' }, { theme: 'dk1' }]);
+});
+
+test('contents that a layout has no place for keep their bullets beside a subtitle', async () => {
+  const document = createPresentation(), { slides: [slide] } = document, bulletOf = ({ slides: [one] }: Presentation, from: Presentation): string | undefined => {
+    const shape = one!.shapes.find(({ placeholder }) => placeholder?.type === 'object') as Shape;
+    return cascadeParagraph(stylesOf(shape, sheetOf(from, one!), {}), 0, {}).bullet?.type;
+  };
+  const start = withSlide({ shapes: [...slide!.shapes, { type: 'shape', id: '9', frame: BOX, placeholder: { type: 'object', index: 4294967295 }, text: richText('a') }] }), back = await again(start);
+  expect(start.layouts[slide!.layout]!.shapes.some(({ placeholder }) => placeholder?.type === 'subtitle')).toBe(true);
+  expect([bulletOf(start, start), bulletOf(back, back)]).toEqual(['character', 'character']);
+});
+
+test('an equation is as large as the letters of its box', async () => {
+  const omml = '<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>', text = { blocks: [paragraph([embedded({ type: 'math', omml } as TextMath, {})])] };
+  const [own, usual] = (await again(withSlide({ shapes: [{ type: 'shape', id: '8', frame: BOX, text, listStyle: { base: { character: { size: 24 } }, levels: [] } }, { type: 'shape', id: '9', frame: BOX, text }] }))).slides[0]!.shapes as Shape[];
+  expect([own, usual].map((shape) => (shape!.text!.blocks[0] as Paragraph).content[0]!.props.size)).toEqual([24, 18]);
 });
 
 test('what is on a layer that is not shown is hidden', async () => {

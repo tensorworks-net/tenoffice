@@ -13,8 +13,9 @@ import { isMac } from '../../../text/edit/input/keys.ts';
 import { drawingAt, isLocked, placedIn, type DrawingOptions, type DrawingSelection } from '../places.ts';
 import type { SnapOptions } from '../snap.ts';
 import { groupsAround, type Point } from '../transform.ts';
-import { drag, inSteps, pinching, placesOf, type Dragged, type DragOptions, type Pair, type Place, type Taken, type Tool } from './drag.ts';
+import { drag, inSteps, pinching, type Dragged, type DragOptions, type Pair, type Taken, type Tool } from './drag.ts';
 import { boxOf, cursorOf, distance, gripAt, gripsOf, into, type Grip, type Grips, type Held, type Mode } from './grips.ts';
+import { placesOf, type Place } from './moving.ts';
 
 export { paintGrips, paintKnob, type GripLook } from './paint.ts';
 export type { Dragged, Tool } from './drag.ts';
@@ -55,6 +56,7 @@ export class DrawingPointer<D> {
   #over: Point | undefined;                // where it would go next
   #mode: Mode | undefined;
   #last: { readonly of: readonly unknown[]; readonly dragged: Dragged } | undefined;
+  #begun: { readonly document: D; readonly selection: DrawingSelection; readonly made: unknown } | undefined; // what a drag begins with
   #places: { readonly document: D; readonly key: string; readonly found: readonly Place[] } | undefined; // while something is dragged
 
   constructor(options: PointerOptions<D>) {
@@ -189,7 +191,7 @@ export class DrawingPointer<D> {
       this.#taken = { what, from: at, to: at, held, isMoved: false, wasSelected };
       return { ops: [], selection: next };
     };
-    this.#taken = this.#places = undefined;
+    this.#taken = this.#places = this.#begun = undefined;
     this.#isCalledOff = false;
     if (this.#tool) return take({ does: 'draw', tool: this.#tool, way: [at] });
     const grip = this.gripAt(document, selection, at);
@@ -239,6 +241,11 @@ export class DrawingPointer<D> {
     return phase === 'up' ? pinching(document, now, from, to, how).edit : { ops: [], selection: { ...now } };
   }
 
+  #begin<T>(document: D, selection: DrawingSelection, make: () => T): T {
+    if (this.#begun?.document !== document || this.#begun.selection !== selection) this.#begun = { document, selection, made: make() };
+    return this.#begun.made as T;
+  }
+
   // What it would come to if it were let go of now. Undefined: nothing is being dragged.
   dragged(document: D, selection: DrawingSelection | undefined): Dragged | undefined {
     const taken = this.#taken, points = this.#points, tool = points.length ? clicked(this.#tool) : undefined;
@@ -247,7 +254,7 @@ export class DrawingPointer<D> {
     const of = [document, selection, taken ?? pinched, points, this.#over];
     if (!this.#last || of.some((one, i) => one !== this.#last!.of[i])) {
       const dragged = pinched ? pinching(document, selection ?? NONE, pinched.from, pinched.to, this.#how(document)) : tool ? this.#drawn(document, selection ?? NONE, tool, [...points, ...(this.#over ? [this.#over] : [])])
-        : drag(document, selection ?? NONE, taken!.what, taken!.from, taken!.to, taken!.held, this.#how(document));
+        : drag(document, selection ?? NONE, taken!.what, taken!.from, taken!.to, taken!.held, { ...this.#how(document), begun: (make) => this.#begin(document, selection ?? NONE, make) });
       this.#last = { of, dragged };
     }
     return this.#last.dragged;

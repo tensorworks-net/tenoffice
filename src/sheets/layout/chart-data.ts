@@ -18,11 +18,11 @@ export interface ChartCells {
   readonly locale?: string;
 }
 
-type Place = CellRange & { readonly sheet: number };
+export type SheetPlace = CellRange & { readonly sheet: number };
 
 // The ranges of 'Sheet1!$A$1:$A$9' or '(Sheet1!$A$1,Sheet1!$A$3)', or of a name for one of these.
-export function placesOf(formula: string, { workbook, sheet }: Pick<ChartCells, 'workbook' | 'sheet'>, depth = 0): Place[] | undefined {
-  const parts = formula.replace(/^\((.*)\)$/s, '$1').match(/(?:'(?:[^']|'')*'|[^',])+/g) ?? [], places: Place[] = [];
+export function placesOf(formula: string, { workbook, sheet }: Pick<ChartCells, 'workbook' | 'sheet'>, depth = 0): SheetPlace[] | undefined {
+  const parts = formula.replace(/^\((.*)\)$/s, '$1').match(/(?:'(?:[^']|'')*'|[^',])+/g) ?? [], places: SheetPlace[] = [];
   for (const part of parts) {
     const area = parseArea(part.trim());
     if (!area) {

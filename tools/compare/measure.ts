@@ -1,6 +1,7 @@
 // One document of the corpus: opened, laid out and painted with tenoffice, and measured against LibreOffice's
 // rendering of it.
 import { NotThere, readDocument } from '../documents.ts';
+import type { Presentation } from '../../src/slides/model.ts';
 import { another, lookAlike, mayChange } from './moment.ts';
 import { layOut, painted, pdfOf, picturesOf, rasterized } from './ours.ts';
 import { wordsOfPdf } from './pdf-words.ts';
@@ -13,7 +14,7 @@ export interface Result {
   readonly sha256: string;
   readonly path: string;                   // in the corpus
   readonly format: string;
-  readonly status: 'ok' | 'crashed' | 'timeout' | 'missing' | 'changing'; // missing: the code for it is not written yet. changing: see moment.ts
+  readonly status: 'ok' | 'crashed' | 'timeout' | 'missing' | 'changing' | 'empty'; // missing: the code for it is not written yet. changing: see moment.ts. empty: a deck without slides, for which LibreOffice makes one up
   readonly error?: string;                 // and where, on one line
   readonly score: number;                  // 0–100, see `scoreOf`
   readonly pages?: number;
@@ -47,6 +48,7 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
     times.push(computed());
     const now = new Date(meta.rendered), pages = await layOut(opened, MOST_PAGES, { now, likeLibreOffice: true });
     times.push(computed());
+    if (opened.app === 'slides' && !(opened.document as Presentation).slides.length) return { ...about, status: 'empty', score: 0 };
     if (mayChange(opened) && !lookAlike(pages, await layOut(opened, MOST_PAGES, { ...another(now), likeLibreOffice: true }))) return { ...about, status: 'changing', score: 0 };
     const images = await picturesOf(opened, pages), compared = pages.slice(0, Math.min(pictures, expected.length)), start = computed();
     for (const page of compared) painted(page, images, 96);

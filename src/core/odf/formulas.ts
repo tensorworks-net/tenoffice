@@ -4,6 +4,7 @@
 // In a text it stands among the letters, as an equation does here. Slides and sheets only have frames, so there it is a
 // text box that holds nothing but an equation, and such a box is written as a formula again.
 import type { Drawing, Frame, Shape, TextMath } from '../drawing/model.ts';
+import { cascadeCharacter } from '../drawing/paint/paragraphs.ts';
 import { fromMathML, toMathML } from '../math/mathml/index.ts';
 import { equationIn } from '../math/omml.ts';
 import { roughSize } from '../math/rough-size.ts';
@@ -58,13 +59,14 @@ export function readFormulaBox(object: XmlElement, { file }: OdfInput): Omit<Sha
 }
 
 // The equation of a box that shows nothing else, and the frame for it. One in a placeholder has to stay what it is.
-export function formulaOf(drawing: Drawing): (Formula & { readonly frame: Frame }) | undefined {
+// `usual`: the size of letters that do not say theirs.
+export function formulaOf(drawing: Drawing, usual = 18): (Formula & { readonly frame: Frame }) | undefined {
   if (drawing.type !== 'shape' || drawing.placeholder || isPainted(drawing.fill) || isPainted(drawing.line?.fill)) return undefined;
   const [block, ...others] = drawing.text?.blocks ?? [];
   if (!isParagraph(block) || others.length || drawing.body?.warp) return undefined;
   const [inline, ...more] = block.content.filter(({ text }) => text !== '');
   if (inline?.embed?.type !== 'math' || more.length) return undefined;
-  const formula = { omml: (inline.embed as TextMath).omml, size: inline.props.size ?? block.mark?.size ?? 18, isDisplay: true };
+  const formula = { omml: (inline.embed as TextMath).omml, size: inline.props.size ?? block.mark?.size ?? cascadeCharacter([drawing.listStyle], block.props.level ?? 0).size ?? usual, isDisplay: true };
   return { ...formula, frame: frameFor(formula, drawing, block.props.align) };
 }
 const isPainted = (fill: Shape['fill']): boolean => fill !== undefined && fill.type !== 'none';

@@ -50,6 +50,7 @@ try {
     const noted = await ask<Noted>('noted()'), pair = (all: readonly number[]): string => `${at(all, 0.5)} ${at(all, 0.95)}`;
     const result = after ? JSON.stringify(await after()) : '';
     console.log(`${what.padEnd(44)}${pair(noted.handled)}  ${pair(noted.drawn)}  ${pair(noted.listed)}  ${pair(noted.late)}  ${pair(noted.frames)} ${at(noted.frames, 1)}  ${result}`);
+    await page.waitForTimeout(400);        // what was put down half a pixel beside its place is put right
     const [differs, most] = await ask<readonly [number, number]>('differs()');
     if (differs > 20) { process.exitCode = 1; console.log(`  ${differs} pixels are not as they would be if all were drawn afresh, but up to ${most} of 255 lighter or darker`); }
     if (session) console.log(slowest((await session.send('Profiler.stop')).profile));

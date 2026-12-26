@@ -15,6 +15,7 @@ export interface Layer {
   readonly x: number;          // of its left top, in the pixels of the canvas it is for
   readonly y: number;
   readonly scale: number;      // its pixels to one of the other's: less than 1 when it would be too large
+  readonly isWhole?: boolean;  // nothing is missing that is out of sight
 }
 
 // The largest canvas there is on an iPhone; one that is larger stays empty without a word. Safari has a limit for its sides.
@@ -71,6 +72,7 @@ interface Subject {
   readonly shown: Scene;       // whose pictures are on it
   readonly area: Rect;         // what it covers, in the painter's coordinates
   readonly isCostly?: boolean; // to paint
+  readonly room?: number;      // times the canvas: so large all of it is kept, seen or not. Default: 1
 }
 
 const met = new WeakSet<object>();
@@ -78,10 +80,10 @@ const met = new WeakSet<object>();
 // A layer that `draw` draws on, or the one it drew on the last time, if everything about it is still the same but for a
 // move by whole pixels. It has all of the subject, seen or not, unless that is larger than the canvas. Of what moves many things
 // are new in every frame, as masks are, and keeping them would cost the place of what comes again.
-export function layerOf(painter: Painter, { of, as = '', shown, area, isCostly }: Subject, draw: (painter: Painter) => void): Layer | undefined {
+export function layerOf(painter: Painter, { of, as = '', shown, area, isCostly, room = 1 }: Subject, draw: (painter: Painter) => void): Layer | undefined {
   const { context, createCanvas } = painter, { width, height } = context.canvas, matrix = matrixOf(context);
   const around = (part: Rect): Rect | undefined => pixelsAround(inflate(transformRect(matrix, part), 1));
-  const all = around(area), visible = all && all.width * all.height <= width * height ? area : intersection(area, painter.visible);
+  const all = around(area), visible = all && all.width * all.height <= room * width * height ? area : intersection(area, painter.visible);
   const pixels = visible === area ? all : around(visible);
   if (!pixels) return undefined;
   const { x, y } = pixels, [a, b, c, d, e, f] = matrix;
@@ -94,7 +96,7 @@ export function layerOf(painter: Painter, { of, as = '', shown, area, isCostly }
     return canvas;
   }, isPassing);
   met.add(of);
-  return { canvas, context: contextOf(canvas), x, y, scale: scaleWithin(pixels) };
+  return { canvas, context: contextOf(canvas), x, y, scale: scaleWithin(pixels), isWhole: visible === area };
 }
 
 export function composite(context: Context, { canvas, x, y, scale }: Layer): void {

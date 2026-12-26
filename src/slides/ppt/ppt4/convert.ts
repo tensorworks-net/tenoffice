@@ -1,6 +1,6 @@
-// A presentation of PowerPoint 4 as the records of PowerPoint 95, whose numbers for shapes, looks, menus and texts are the
+// A presentation of PowerPoint 4 or 3 as the records of PowerPoint 95, whose numbers for shapes, looks, menus and texts are the
 // same, so that the code for that version does the rest. Not read are the masters of handouts and of the outline, tabs,
-// transitions and builds: no file is known that has any.
+// transitions and builds: no file is known that has any. Of PowerPoint 3 there is but one file to know it by.
 import type { Warning } from '../../../core/document/document.ts';
 import { sniff } from '../../../core/image/sniff.ts';
 import { bytes, concat } from '../../../core/ole/records.ts';
@@ -11,7 +11,7 @@ import { readFonts, readRulers, readStyles, textAt, untilZero, type Texts } from
 // Where in the part with the document what stands.
 const DOCUMENT = { slide: 8, notes: 16, slides: 34, handout: 38, master: 42, outline: 46, pictures: 74, rulers: 78, schemes: 82, colors: 86, styles: 94, fonts: 98 } as const;
 const SLIDES = { list: 6, first: 16, entry: 16, page: 12 } as const, PAGE = { slide: 8, notes: 12, id: 24 } as const;
-const SHEET = { texts: 0, shapes: 4, onTop: 10, follows: 18, scheme: 20, layout: 22, extras: 30, points: 34 } as const;
+const SHEET = { texts: 0, shapes: 4, onTop: 10, title: 14, body: 16, follows: 18, scheme: 20, layout: 22, extras: 30, points: 34 } as const;
 const MASTER_ID = 0x80000000, NONE = new Uint8Array(), LISTS = { slides: 10, masters: 11 } as const;
 
 export function readPowerPoint4(stream: Uint8Array, warn: (warning: Warning) => void): OldRecord {
@@ -74,8 +74,8 @@ function colorOf({ colors }: Deck, index: number): Uint8Array {
   return color === undefined ? bytes('u1 u1 u1 u1', 0, 0, 0, Math.min(index, OF_SCHEME - 1)) : bytes('u1 u1 u1 u1', color & 255, (color >> 8) & 255, color >> 16, RGB);
 }
 
-const COLORS_AT = 54;
-const schemeOf = (scheme: Part): OldRecord => record(O.SchemeOf, NONE, [record(O.Scheme, concat([bytes('u4', OF_SCHEME), ...Array.from({ length: OF_SCHEME }, (_, i) => bytes('u4', colorAt(scheme, COLORS_AT + i * COLOR)))]))]);
+// They are the last there is in it.
+const schemeOf = (scheme: Part): OldRecord => record(O.SchemeOf, NONE, [record(O.Scheme, concat([bytes('u4', OF_SCHEME), ...Array.from({ length: OF_SCHEME }, (_, i) => bytes('u4', colorAt(scheme, scheme.length - (OF_SCHEME - i) * COLOR)))]))]);
 
 // ---- pictures ----
 
@@ -114,8 +114,12 @@ function layoutOf(places: ReadonlySet<number>, kind: Kind): number {
   return places.has(TITLE) ? LAYOUTS.titleOnly : LAYOUTS.blank;
 }
 
+// In PowerPoint 4 each shape says which placeholder it is, in PowerPoint 3 the page has the numbers of the two shapes that are one.
+const placeOf = (sheet: Part, shapes: Part, i: number, version: number): number =>
+  (version > 3 ? shapes.bits(i * SHAPE, 4, 12, 3) : i === sheet.u16(SHEET.title) ? TITLE : i === sheet.u16(SHEET.body) ? BODY : 0);
+
 function sheetOf(sheet: Part, deck: Deck, kind: Kind): OldRecord[] {
-  const shapes = deck.parts.take(sheet.u32(SHEET.shapes)), places = new Set(Array.from({ length: Math.floor(shapes.length / SHAPE) }, (_, i) => shapes.bits(i * SHAPE, 4, 12, 3)));
+  const shapes = deck.parts.take(sheet.u32(SHEET.shapes)), places = new Set(Array.from({ length: Math.floor(shapes.length / SHAPE) }, (_, i) => placeOf(sheet, shapes, i, deck.parts.version)));
   const layout = layoutOf(places, kind), scheme = deck.schemes[sheet.u16(SHEET.scheme)];
   const follows = [0, 1].map((bit) => sheet.bits(SHEET.follows, 2, bit, 1)) as [number, number];
   return [
@@ -128,6 +132,9 @@ function sheetOf(sheet: Part, deck: Deck, kind: Kind): OldRecord[] {
 
 // ---- shapes ----
 
+// In the first four bytes of a shape, by version: where the bits begin that say something, and how many there are. PowerPoint 3
+// has a half byte for each; which one is for shadows is not known.
+const BITS = { 4: { type: [0, 3], fill: [3, 3], dash: [6, 4], shadow: [10, 2] }, 3: { type: [0, 4], fill: [4, 4], dash: [8, 4], shadow: [0, 0] } } as const;
 const SHAPE = 32, EXTRA = 26, TYPE = { line: 0, shape: 1, freeform: 2, arc: 3, group: 4 } as const, RECTANGLE = -3;
 const FILL = { none: 0, solid: 1, behind: 2, pattern: 3, shade: 4 } as const, FILLED = 1, DEEPEST = 30;
 // The same by their numbers in PowerPoint 95. Dashes begin with two kinds of dots; shades with horizontal bands, as the
@@ -159,12 +166,12 @@ const look = ({ line, fill = 0, color = NO_COLOR, other = NO_COLOR, first = 0, s
 // fit into a shape's 32 bytes is in parts for the page, one after the other in the order of the shapes: the points of
 // freeforms, more about shades and shadows, and the texts.
 function shapesOf(sheet: Part, shapes: Part, deck: Deck, kind: Kind): OldRecord[] {
-  const { parts } = deck, count = Math.floor(shapes.length / SHAPE), texts = parts.take(sheet.u32(SHEET.texts)), points = parts.take(sheet.u32(SHEET.points)), extras = parts.take(sheet.u32(SHEET.extras));
+  const { parts } = deck, known = BITS[parts.version > 3 ? 4 : 3], count = Math.floor(shapes.length / SHAPE), texts = parts.take(sheet.u32(SHEET.texts)), points = parts.take(sheet.u32(SHEET.points)), extras = parts.take(sheet.u32(SHEET.extras));
   const places = { points: 0, extra: 0, text: FIRST_TEXT };
   const made = Array.from({ length: count }, (_, i): OldRecord | undefined => {
-    const at = i * SHAPE, bits = (first: number, length: number): number => shapes.bits(at, 4, first, length), type = bits(0, 3), place = bits(12, 3), rect = shapes.rect(at + 4);
+    const at = i * SHAPE, bits = (first: number, length: number): number => shapes.bits(at, 4, first, length), type = bits(...known.type), place = placeOf(sheet, shapes, i, parts.version), rect = shapes.rect(at + 4);
     const [pattern, fore, back, style, , stroke, , shade] = Array.from({ length: 8 }, (_, k) => shapes.u8(at + 12 + k)) as [number, number, number, number, number, number, number, number];
-    const extra = bits(18, 1) ? extras.from(EXTRA * places.extra++, EXTRA) : undefined, fill = bits(3, 3), dash = bits(6, 4), shadow = bits(10, 2), isShade = fill === FILL.shade;
+    const extra = parts.version > 3 && bits(18, 1) ? extras.from(EXTRA * places.extra++, EXTRA) : undefined, fill = bits(...known.fill), dash = bits(...known.dash), shadow = bits(...known.shadow), isShade = fill === FILL.shade;
     const number = shapes.i16(at + 24), turns = type === TYPE.shape && number > 0 ? (number >> 12) & 3 : 0, [x, y] = extra?.point(16) ?? [SHADOW, SHADOW];
     const looks = record(O.Look, look({
       ...(dash && { line: { dash: DASHES[dash] ?? 0, style: Math.max(0, style - 1), color: colorOf(deck, stroke) } }), fill: FILLS[fill] ?? 0, color: colorOf(deck, fore), other: colorOf(deck, back),
@@ -201,7 +208,7 @@ function shapesOf(sheet: Part, shapes: Part, deck: Deck, kind: Kind): OldRecord[
       used.add(i);
       const first = shapes.u32(i * SHAPE + 24), one = made[i];
       if (one) found.push(one);
-      else if (shapes.bits(i * SHAPE, 4, 0, 3) === TYPE.group && first > i && depth < DEEPEST) found.push(record(O.Group, NONE, [record(O.Shapes, NONE, range(first, shapes.u32(i * SHAPE + 28) + 1, depth + 1))]));
+      else if (shapes.bits(i * SHAPE, 4, ...known.type) === TYPE.group && first > i && depth < DEEPEST) found.push(record(O.Group, NONE, [record(O.Shapes, NONE, range(first, shapes.u32(i * SHAPE + 28) + 1, depth + 1))]));
     }
     return found;
   };

@@ -43,7 +43,7 @@ export async function previous(directory: string, results: readonly Result[], wa
 }
 
 function inBoth(results: readonly Result[], { results: before }: Run): { readonly now: Result; readonly then: Result }[] {
-  const old = new Map(before.flatMap((result) => (result.status === 'changing' ? [] : [[result.sha256, result]])));
+  const old = new Map(before.flatMap((result) => (isMeasured(result) ? [[result.sha256, result]] : [])));
   return results.flatMap((now) => { const then = old.get(now.sha256); return then && then.reference === now.reference ? [{ now, then }] : []; });
 }
 
@@ -67,12 +67,15 @@ const verdicts = (results: readonly Result[]): string => {
   return Object.entries(KINDS).map(([kind, name]) => `${found.get(kind as Verdict)?.length ?? 0} ${name}`).join(', ');
 };
 
+const isMeasured = ({ status }: Result): boolean => status !== 'changing' && status !== 'empty';
+
 export function summary(all: readonly Result[], before?: Run, measure: Measure = {}): string {
-  const results = all.filter(({ status }) => status !== 'changing'), changing = all.filter((result) => !results.includes(result));
+  const results = all.filter(isMeasured), changing = all.filter(({ status }) => status === 'changing'), empty = all.filter(({ status }) => status === 'empty').length;
   const good = results.filter(({ status }) => status === 'ok');
   const lines = [`${results.length} documents, score ${mean(results.map(({ score }) => score)).toFixed(1)}   ${counted(results, ({ status }) => status).map(([status, { length }]) => `${status} ${length}`).join(' · ')}`];
   lines.push(`  ${verdicts(results)}`);
   if (changing.length) lines.push(`  and ${changing.length} left out that change with the time of day or with random numbers: ${changing.slice(0, 5).map(({ path }) => path).join('  ')}${changing.length > 5 ? ' …' : ''}`);
+  if (empty) lines.push(`  and ${empty} left out that ${empty > 1 ? 'have' : 'has'} no slides`);
   if (good.length) {
     const withText = good.flatMap(({ text }) => (text?.words ? [text] : [])), looks = good.flatMap(({ looks = [] }) => looks);
     const share = (name: 'missing' | 'extra' | 'page' | 'line' | 'breaks') => percent(mean(withText.map((text) => text[name])));
@@ -139,6 +142,7 @@ function changes(results: readonly Result[], before: Run, measure: Measure): str
 // All about one document, for whoever works on it.
 export function details(result: Result): string {
   const { sha256, path, score, status, error, pages, expectedPages, text, looks = [], strange = [], time, warnings = [] } = result;
+  if (status === 'empty') return `${path}\n  ${sha256.slice(0, 12)}   not measured: it has no slides`;
   if (status === 'changing') return `${path}\n  ${sha256.slice(0, 12)}   not measured: its pages change with the time of day or with random numbers`;
   const lines = [`${path}\n  ${sha256.slice(0, 12)}   score ${score}, ${KINDS[verdictOf(result)]}`];
   if (status !== 'ok') return [...lines, `  ${status}: ${error}`].join('\n');

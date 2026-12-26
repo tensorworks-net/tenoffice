@@ -64,7 +64,7 @@ export function writeDrawing(given: Drawing, target: OdfTarget, place: Place = {
 function write(drawing: Drawing, target: OdfTarget, place: Place): XmlElement | undefined {
   switch (drawing.type) {
     case 'shape': {
-      const { fill, line } = plainLook(drawing, target.theme), formula = formulaOf({ ...drawing, ...(fill && { fill }), ...(line && { line }) });
+      const { fill, line } = plainLook(drawing, target.theme), formula = formulaOf({ ...drawing, ...(fill && { fill }), ...(line && { line }) }, target.textSize?.(drawing));
       return formula ? frameOf(drawing, target, place, { look: { fill: NOTHING, line: { fill: NOTHING } } }, [writeFormula(formula, target.out)], formula.frame) : writeShape(drawing, target, place);
     }
     case 'picture': return writePicture(drawing, target, place);

@@ -6,7 +6,7 @@ import { readPrls } from './sprm.ts';
 
 const CONTEXT = { fonts: [], authors: [], styles: [], lists: [], warn: () => undefined };
 const row = (...grpprl: number[]): RawRow => readRow(readPrls(Uint8Array.from(grpprl)), CONTEXT);
-const props = (raw: RawRow, isBefore2000 = false): TableProps => withIndent(tableProps(raw, { isBefore2000 }), raw, firstEdge(raw), { hasTableStyles: !isBefore2000 });
+const props = (raw: RawRow, isBefore2000 = false, hasTableStyles = !isBefore2000): TableProps => withIndent(tableProps(raw, { isBefore2000, hasTableStyles }), raw, firstEdge(raw), { hasTableStyles });
 const GAP = [0x02, 0x96, 108, 0], INSERT = [0x21, 0x76, 0, 2, 0xe8, 3], LEFT = [0x01, 0x96, 200, 0], DEFINE = [0x08, 0xd6, 26, 0, 1, 0, 0, 0xe8, 3, ...Array<number>(20).fill(0)];
 
 it('begins a row of cells that were put in where text begins, or where it is said', () => {
@@ -32,6 +32,10 @@ it('takes the gap between cells for their margin in old files only', () => {
   const narrow = row(...INSERT, ...LEFT.with(2, 0xda).with(3, 0xff), 0x02, 0x96, 70, 0);
   expect([props(narrow).cellMargins, props(narrow).indent]).toEqual([undefined, undefined]);
   expect([props(narrow, true).cellMargins, props(narrow, true).indent]).toEqual([{ start: 3.5, end: 3.5 }, -1.9]);
+});
+it('gives cells the margins of the format where the document has no styles for tables', () => {
+  expect(props(row(...INSERT, ...LEFT), false, false).cellMargins).toEqual({ start: 5.4, end: 5.4 });
+  expect(props(row(...INSERT, ...LEFT, 0x34, 0xd6, 6, 0, 1, 2, 3, 40, 0), false, false).cellMargins).toEqual({ start: 2, end: 5.4 });
 });
 it('tells a cell without a line from one of which nothing is said', () => {
   const line = (...border: number[]): number[] => [0x2f, 0xd6, 11, 0, 1, 1, ...border];

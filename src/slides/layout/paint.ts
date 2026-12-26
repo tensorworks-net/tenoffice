@@ -4,7 +4,8 @@ import type { Drawing, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { paintDrawing } from '../../core/drawing/paint/drawing.ts';
 import { fillItem } from '../../core/drawing/paint/fill.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
-import { rectPath, type GroupItem, type Item, type Rect, type Scene } from '../../core/paint/scene.ts';
+import { coreOf, shiftOf, showsBackground } from '../../core/drawing/paint/moved.ts';
+import { rectPath, translation, type GroupItem, type Item, type Rect, type Scene } from '../../core/paint/scene.ts';
 import { richText, textLength, type RichText } from '../../core/text/text.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { ancestorsOf, behind, isEmptyPlaceholder, resolveDrawing, sheetOf, sheetOfLayout, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
@@ -67,12 +68,18 @@ export function paintOn(sheet: Sheet, of: DrawingSource['of'], drawing: Drawing,
 
 const paintings = new Memory<GroupItem>(); // one for the slide itself, its thumbnail, a show
 const painted = (drawing: Drawing, environment: DrawingEnvironment, of: DrawingSource['of'], sheet: Sheet): GroupItem => paintings.get([drawing, environment, of], () => {
-  const source: DrawingSource = { of, shape: drawing.id };
-  return {
-    type: 'group', items: paintDrawing(resolveDrawing(drawing, sheet), environment), source,
-    ...(of !== 'slide' && { tag: { role: 'Artifact' } }),    // on every slide, and so of none
-  };
+  if (of !== 'slide') return { type: 'group', items: paintDrawing(resolveDrawing(drawing, sheet), environment), source: { of, shape: drawing.id }, tag: { role: 'Artifact' } }; // on every slide, and so of none
+  const core = coreOf(drawing), known = core && standing.get(core)?.get(drawing.id), shift = known?.environment === environment ? shiftOf(known.drawing, drawing) : undefined;
+  if (shift) return { ...known!.item, transform: translation(...shift) };
+  const source: DrawingSource = { of, shape: drawing.id }, item: GroupItem = { type: 'group', items: paintDrawing(resolveDrawing(drawing, sheet), environment), source };
+  if (core && !showsBackground(drawing)) {
+    if (!standing.has(core)) standing.set(core, new Map());
+    standing.get(core)!.set(drawing.id, { drawing, environment, item });
+  }
+  return item;
 });
+// Where each was painted last: one that has only been moved since is that, moved.
+const standing = new WeakMap<object, Map<string, { readonly drawing: Drawing; readonly environment: DrawingEnvironment; readonly item: GroupItem }>>();
 
 // An empty placeholder is a place to put something, which nobody but its author sees; a fill or line it has all see.
 function visible(drawing: Drawing, sheet: Sheet, { prompts }: SlideEnvironment): Drawing | undefined {
