@@ -374,9 +374,9 @@ function keep(input: OdfInput, name: string, type: string, data: Uint8Array): st
 
 // A document out of the package of another, in one of its own.
 export function repack(file: OdfFile): Uint8Array {
-  const files = file.names.filter((name) => name && !name.endsWith('/') && !/^(Object|Thumbnails|META-INF|mimetype)/.test(name)).flatMap((name) => {
+  const files = file.names.filter((name) => name && !name.endsWith('/') && !/^(Thumbnails|META-INF)\/|^(mimetype|layout-cache)$/.test(name)).flatMap((name) => {
     const data = file.data(name);
     return data ? [{ name, type: file.type(name) || (name.endsWith('.xml') ? 'text/xml' : ''), data }] : [];
   });
-  return writeZip(pack(MIME + (file.kind || 'text'), files));
+  return writeZip(pack(MIME + (file.kind || 'text'), files, file.inner));
 }

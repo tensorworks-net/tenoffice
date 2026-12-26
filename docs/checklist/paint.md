@@ -60,8 +60,10 @@ An application paints on every keystroke, with mostly the same objects in the sc
 - [x] They fit again after a move by whole pixels
 - [x] A picture that fills a shape once is drawn without a canvas for its tile
 - [x] Where a page takes long to draw (over 5 ms), all in it that stays the same from one picture to the next is drawn once, on canvases of
-  its own below and above what changes (`paintNext`, which `showPage` uses): of 2,000 shapes one is dragged at the cost of one
-- [~] An object that layout makes anew for every painting is drawn anew, however alike it is
+  its own below and above what changes (`paintNext`, which `showPage` uses): of 2,000 shapes one is dragged at the cost of one. So it is inside a
+  group of which a part changes, such as a table in one cell of which somebody writes
+- [x] An object that layout makes anew counts as the one before at its place if it looks the same (`paintNext`)
+- [~] But not for `paintScene`, which knows of no picture before: there its shadows and blurs are worked out again
 
 ## PDF (ISO 32000-1)
 
@@ -100,8 +102,9 @@ Chromium, Firefox and WebKit as Playwright has them; iPhones and Safari on a Mac
 
 - [x] WebKit: the first pages of 30 documents of all applications differ from Chromium's in 0.2 % of their area at most; 57 of 60 documents
   were opened, shown and typed in without anything wrong (`test/app.browser.ts`)
-- [~] Firefox: seven scenes and the first pages of nine Word documents are like Chromium's; of 40 documents of Word and Excel 37 were opened, shown
-  and typed in without anything wrong
+- [x] Firefox: seven scenes and the first pages of 27 documents of all applications are like Chromium's; 59 of 60 documents were opened, shown and
+  typed in as they should be, two of them only at the second try, with the machine less busy. One large workbook took longer than
+  the time limit, and two presentations had no text to type in
 
 - [x] Canvas `filter`, which WebKit has not got: shadows go without it, a blur makes the picture small and large again
 - [x] No canvas has more than 16 million pixels or is longer than 16,384, for iPhones leave larger ones empty: it is drawn smaller and enlarged

@@ -160,15 +160,15 @@ hand to the canvas. The browser draws every 17 ms.
 
 | | Dragged | Sized | Turned | Written |
 |---|---|---|---|---|
-| One of 2,000 shapes on a slide | 26 / 45 | 27 / 34 | 23 / 29 | 23 / 33 |
-| A photo of 20 megapixels | 12 / 18 | 26 / 36 | 25 / 29 | |
-| A table of 40 rows and 12 columns | 27 / 37 | 45 / 61, a column | | 56 / 137 |
-| A title, in 300 slides | | | | 18 / 28 |
+| One of 2,000 shapes on a slide | 17 / 33 | 20 / 31 | 16 / 34 | 21 / 24 |
+| A photo of 20 megapixels | 14 / 15 | 15 / 30 | 14 / 17 | |
+| A table of 40 rows and 12 columns | 15 / 30 | 33 / 47, a column | | 24 / 87 |
+| A title, in 300 slides | | | | 19 / 22 |
 
-- [x] A picture for every frame in all of these but the written cell and the column, which skip one now and then on that server. What is on the canvas
-  is the same as if all were drawn afresh
-- [x] The list of 300 slides scrolls without a pause, from slide to slide takes 18 / 23, and one moved in the list 12 / 17
-- [~] Very many at once: 200 shapes dragged together take 62 / 95, all 2,000 take 294 / 885, all 300 slides doubled 300 once
+- [x] A picture for every frame in all of these, but for a column that is made wider, which skips one now and then. The first letters in a large table take
+  longer, until what stays as it is has been put aside. What is on the canvas looks the same as if all were drawn afresh, which the script checks after each
+- [x] The list of 300 slides scrolls without a pause, from slide to slide takes 14 / 21, and one moved in the list 15 / 16
+- [~] Very many at once: 200 shapes dragged together take 44 / 70, all 2,000 take 264 / 798, all 300 slides doubled 210 once
 - [~] Firefox takes about twice as long, WebKit without a graphics card three to six times
 
 ## Files afterwards

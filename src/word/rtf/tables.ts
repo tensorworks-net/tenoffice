@@ -63,11 +63,11 @@ function different<P extends object>(now: P, before: P, { changedBy, changedAt }
 }
 
 function placeCells({ definition, cells }: ReadRow): Placed[] {
-  const result: Placed[] = [];
-  let left = definition.left ?? 0;
+  const result: Placed[] = [], start = definition.left ?? 0, isSized = definition.cells.some(({ right = start }) => right > start); // some rows only have cells that end where they begin
+  let left = start;
   cells.forEach((content, i) => {
     const cell: RawCell = definition.cells[i] ?? {};
-    const right = Math.max(left + NARROWEST, cell.right ?? left + CELL_WIDTH);
+    const right = Math.max(left + NARROWEST, (isSized ? cell.right : undefined) ?? left + CELL_WIDTH);
     const before = result.at(-1);
     if (cell.across === 'continue' && before) {
       before.right = right;

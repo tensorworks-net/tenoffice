@@ -138,6 +138,6 @@ function rowApart(reader: Reader, done: (row: RawRow) => void): Destination {
 export function enter(reader: Reader, name: string, value: number | undefined): Destination | null | undefined {
   const found = entryOf(DESTINATIONS, name);
   // Words of one table that mean something else in another: a table of fonts has names for fonts that are not there.
-  if (!found || (name === 'falt' && reader.group.destination.codepage)) return undefined;
+  if (!found || reader.isOutermost || (name === 'falt' && reader.group.destination.codepage)) return undefined;
   return found(reader, value, name);
 }

@@ -89,8 +89,8 @@ CONDITIONS = *(CondFmt 1*3CF / CondFmt12 1*CF12 / CFEx [CF12])
 MACROSHEET = BOF [Uncalced] Index [Intl] SHEETSETTINGS PAGESETUP [HeaderFooter] [BkHim] *BigName [PROTECTION] DefColWidth *ColInfo [Sort] [SortData]
   [DropDownObjIds] [AUTOFILTER] Dimensions [Cells] OBJECTS *HFPicture *Note [DCON] 1*WINDOW *CUSTOMVIEW *2RRSort [DxGCol] [PhoneticInfo] [CodeName]
   *CellWatch [SheetExt] *FEAT *HeaderFooter EOF
-DIALOGSHEET = BOF [Uncalced] Index SHEETSETTINGS PAGESETUP [HeaderFooter] *BigName [Protect] [Password] DefColWidth Dimensions OBJECTS *HFPicture *Note
-  1*(Window2 [Pane] *Selection) *CUSTOMVIEW [CodeName] [SheetExt] *HeaderFooter EOF
+DIALOGSHEET = BOF [Uncalced] Index SHEETSETTINGS PAGESETUP [HeaderFooter] *BigName [PROTECTION] DefColWidth *ColInfo Dimensions OBJECTS *HFPicture *Note
+  1*WINDOW *CUSTOMVIEW [DxGCol] [PhoneticInfo] [CodeName] [SheetExt] *FEAT *HeaderFooter EOF
 CHARTSHEET = BOF [WriteProtect] [SheetExt] [WebPub] *HFPicture PAGESETUP PrintSize [HeaderFooter] [BkHim] *Fbi *Fbi2 [ClrtClient] [PROTECTION] [Palette]
   [SXViewLink] [PivotChartBits] [SBaseRef] [MsoDrawingGroup] OBJECTS Units CHARTFORMATS Dimensions *(SIIndex *(Number / BoolErr / Blank / Label))
   *WINDOW *CUSTOMVIEW [CodeName] *CrtMlFrt EOF

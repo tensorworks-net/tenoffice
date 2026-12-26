@@ -2,6 +2,7 @@
 import { entryOf } from '../../core/entries.ts';
 import { isBmp } from '../../core/image/dib-header.ts';
 import { sniff, naturalSize } from '../../core/image/sniff.ts';
+import { readWmfHeader } from '../../core/image/wmf-header.ts';
 import type { Drawing, ObjectFrame, Picture } from '../../core/drawing/model.ts';
 import { ArtPictures, readSingle, type ArtShape } from '../../core/ole/art/index.ts';
 import { bytes, concat, type OleRecord } from '../../core/ole/records.ts';
@@ -159,9 +160,10 @@ function addPicture(content: Uint8Array<ArrayBuffer>, info: PictureInfo, reader:
   }
 }
 
-// With its size, which the file has in words, where a metafile can have it.
+// With its size, which the file has in words, where a metafile can have it. One that does not say what its coordinates run over
+// is as large as what it draws, in units of its own.
 function metafile(content: Uint8Array, info: PictureInfo): OleRecord {
-  const { width, height } = goalOf(info, new Uint8Array()), [across, down] = [Math.round(width * 20) || 1440, Math.round(height * 20) || 1440];
+  const { width, height } = goalOf(info, new Uint8Array()), [across, down] = readWmfHeader(content) ? [Math.round(width * 20) || 1440, Math.round(height * 20) || 1440] : [0, 0];
   const head = bytes('i4', content.length, 0, 0, across, down, across * 635, down * 635, content.length);
   return record(0xf01b, 0x216, concat([md5(content), head, Uint8Array.of(0xfe, 0xfe), content]));
 }

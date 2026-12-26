@@ -101,7 +101,7 @@ test.each([['Windows', WINDOWS, 0xe9, 0x95], ['the Macintosh', MAC, 0x8e, 0xa5]]
   expect(title).toMatchObject({ placeholder: { type: 'title' }, frame: { x: 54, y: 48, width: 612, height: 90 }, text: { blocks: [{ content: [{ text: 'Hello' }] }] } });
   expect(second).toMatchObject({ placeholder: { type: 'body' } });
   expect(text && plainText(text)).toBe('One\nTwo é');
-  expect(text?.blocks[1]).toMatchObject({ props: { level: 1, align: 'end', bullet: { character: '•' } }, content: [{ props: { bold: true, color: { rgb: 'FF0000' } } }] });
+  expect(text?.blocks[1]).toMatchObject({ props: { level: 1, align: 'right', bullet: { text: '•' } }, content: [{ props: { bold: true, color: { rgb: 'FF0000' } } }] });
   expect(ellipse).toMatchObject({
     geometry: { preset: 'ellipse' }, frame: { x: 360, y: 270, width: 10, height: 5 }, fill: { type: 'solid', color: { theme: 'accent1' } }, line: { width: 0.75 }, effects: { outerShadow: {} },
   });
@@ -115,7 +115,7 @@ test.each([['Windows', WINDOWS], ['the Macintosh', MAC]] as const)('lines, group
   ] });
   expect(found).toMatchObject([
     { type: 'group', children: [{ geometry: { preset: 'line' }, frame: { x: 360, y: 270, width: 50, height: 10, flipH: true }, line: { dash: 'dash', tail: { type: 'triangle' } } }, { frame: { x: 360, y: 280 } }] },
-    { frame: { x: 360, y: 270, width: 20, height: 10 }, geometry: { paths: expect.any(Array) } }, { frame: { x: 360, y: 270, width: 20, height: 20 } },
+    { frame: { x: 360, y: 270, width: 20, height: 10 }, geometry: { custom: { paths: [{ commands: [['moveTo', 0, 0], ['lineTo', 16000, 0], ['lineTo', 16000, 8000]] }] } } }, { frame: { x: 360, y: 270, width: 20, height: 20 } },
   ]);
   expect(found).toHaveLength(3);
 });

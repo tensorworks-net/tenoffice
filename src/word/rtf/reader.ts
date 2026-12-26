@@ -209,9 +209,12 @@ export class Reader implements ReadContext {
     this.#isOptional = false;
     const destination = this.#enter(this, name, value);
     if (destination) this.enter(destination);
-    else if (destination === null || (group.destination.word?.(name, value) === false && isOptional)) this.scanner.skipGroup();
+    else if (destination === null || (group.destination.word?.(name, value) === false && isOptional && !this.isOutermost)) this.scanner.skipGroup();
     this.#syncBytes();
   }
+
+  // In the group that is the whole document. A destination has one of its own, or else all that follows would be part of it.
+  get isOutermost(): boolean { return this.#groups.length < 2; }
 
   enter(destination: Destination): void {
     this.group.destination = destination;

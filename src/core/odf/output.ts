@@ -9,7 +9,7 @@ import { lockOdf } from '../package/unlock.ts';
 import { packText, writeZip, type PackedFile, type ZipFile } from '../package/zip.ts';
 import { writeFontFace } from './character.ts';
 import { OdfMediaWriter } from './media.ts';
-import { MIME } from './package.ts';
+import { MIME, type Directory } from './package.ts';
 import { encodeName } from './values.ts';
 
 export const VERSION = '1.3';
@@ -90,7 +90,7 @@ export class OdfOutput {
   readonly #fonts = new Map<string, Font>();
   readonly #definitions = new Map<string, XmlElement>();
   readonly #keys = new Map<string, string>();
-  readonly #objects: { readonly path: string; readonly type: string; readonly files: ReadonlyMap<string, KeptPart> }[] = [];
+  readonly #objects: { readonly path: string; readonly type: string; readonly files: ReadonlyMap<string, KeptPart>; readonly inner: readonly Directory[] }[] = [];
 
   constructor({ media, colors = {}, themeFonts = {}, flat = false, onWarning }: OutputOptions) {
     this.#warn = onWarning;
@@ -142,17 +142,17 @@ export class OdfOutput {
     return this.#link(MIME + kind, new Map([['content.xml', part(parts.content)], ...(parts.styles ? [['styles.xml', part(parts.styles)] as const] : []), ...(parts.files ?? [])]), name);
   }
   // One that is all there is of it: a formula.
-  objectOf(type: string, files: ReadonlyMap<string, Uint8Array>, name = 'Object'): XmlElement {
-    return this.#link(type, new Map([...files].map(([path, data]) => [path, { type: path.endsWith('.xml') ? 'text/xml' : 'application/octet-stream', data }])), name);
+  objectOf(type: string, files: ReadonlyMap<string, Uint8Array>, name = 'Object', inner: readonly Directory[] = []): XmlElement {
+    return this.#link(type, new Map([...files].map(([path, data]) => [path, { type: path.endsWith('.xml') ? 'text/xml' : 'application/octet-stream', data }])), name, inner);
   }
   // A file of some other program's.
   embed(id: string): XmlElement | undefined {
     const link = this.media.link(id, undefined, '');
     return link && xml('draw:object-ole', link.attributes, link.children);
   }
-  #link(type: string, files: ReadonlyMap<string, KeptPart>, name: string): XmlElement {
+  #link(type: string, files: ReadonlyMap<string, KeptPart>, name: string, inner: readonly Directory[] = []): XmlElement {
     const path = `${name} ${this.#objects.length + 1}`;
-    this.#objects.push({ path, type, files });
+    this.#objects.push({ path, type, files, inner });
     return xml('draw:object', { 'xlink:href': `./${path}`, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onLoad' });
   }
 
@@ -185,9 +185,9 @@ export class OdfOutput {
       { name: 'settings.xml', type: 'text/xml', data: encodeXml(xml('office:document-settings', version, settings ?? xml('office:settings'))) },
     ];
     for (const [name, { type, data }] of this.media.files) files.push({ name, type, data });
-    const directories = this.#objects.map(({ path, type, files: inner }) => {
-      for (const [name, { type: kind_, data }] of inner) files.push({ name: `${path}/${name}`, type: kind_, data });
-      return { path: `${path}/`, type };
+    const directories = this.#objects.flatMap(({ path, type, files: own, inner }) => {
+      for (const [name, { type: kind_, data }] of own) files.push({ name: `${path}/${name}`, type: kind_, data });
+      return [{ path: `${path}/`, type }, ...inner.map((one) => ({ path: `${path}/${one.path}`, type: one.type }))];
     });
     const names = new Set(files.map(({ name }) => name));
     for (const [name, { type, data }] of Object.entries(kept)) if (!names.has(name) && !name.startsWith('office:') && name !== 'mimetype') files.push({ name, type, data });
@@ -197,7 +197,7 @@ export class OdfOutput {
 }
 
 // All files of a package: its type first, readable without unpacking, and the list of its files last.
-export function pack(type: string, files: readonly ({ readonly type: string } & (ZipFile | PackedFile))[], directories: readonly { readonly path: string; readonly type: string }[] = []): (ZipFile | PackedFile)[] {
+export function pack(type: string, files: readonly ({ readonly type: string } & (ZipFile | PackedFile))[], directories: readonly Directory[] = []): (ZipFile | PackedFile)[] {
   const entry = (path: string, media: string): XmlElement => xml('manifest:file-entry', { 'manifest:full-path': path, 'manifest:version': path === '/' ? VERSION : undefined, 'manifest:media-type': media });
   const manifest = xml('manifest:manifest', { 'manifest:version': VERSION },
     entry('/', type), directories.map(({ path, type: inner }) => entry(path, inner)), files.filter(({ name }) => !name.startsWith('META-INF/')).map(({ name, type: media }) => entry(name, media)));

@@ -377,3 +377,14 @@ test('a paragraph that says nothing of a frame has none, though its style does',
   const document = read('{\\stylesheet{\\s1\\pvpg\\phmrg\\posy878 banner;}}\\pard\\s1 a\\par\\pard\\s1\\pvpg\\phmrg\\posy878 b\\par'), [one, two] = document.body.blocks.filter(isParagraph);
   expect([one, two].map((block) => frameOf(resolveParagraph(document, block!.props).props)?.y)).toEqual([undefined, { relativeTo: 'page', offset: 43.9 }]);
 });
+
+test('a destination that has no group of its own does not take the rest of the document', () => {
+  expect(texts(read('\\pard\\shp a\\par b\\par').body)).toEqual(['a', 'b']);
+  expect(texts(read('a\\*\\nobodyknows b\\par c\\par').body)).toEqual(['ab', 'c']);
+});
+
+test('cells that all end where they begin are as wide as those that say nothing', () => {
+  const columns = (row: string): unknown => (read(`${row}\\pard\\intbl 1\\cell 2\\cell\\row\\pard x\\par`).body.blocks[0] as Table).columns;
+  for (const row of ['\\trowd\\cellx \\cellx ', '\\trowd\\trgaph100\\cellx0\\cellx0']) expect(columns(row)).toEqual([72, 72]);
+  expect(columns('\\trowd\\cellx500\\cellx500')).toEqual([25, 0.05]); // but not beside another
+});

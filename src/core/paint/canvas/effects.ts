@@ -42,7 +42,7 @@ export function applyEffects(painter: Painter, layer: Layer, content: Rect, effe
 
 // Where no graphics card does it, to blur a whole slide takes a third of a second. What becomes so soft looks the same if it is
 // made small and drawn large: at which scale, for a layer to be blurred by so many of its target's pixels.
-const SOFT = 4, LARGE = 1 << 17;           // pixels
+const SOFT = 8, LARGE = 1 << 17;           // pixels
 function scaleFor({ canvas, scale }: Layer, blur: number): number {
   const less = SOFT / blur;
   return less <= 0.5 && canvas.width * canvas.height >= LARGE * scale ** 2 ? less : 1;
@@ -64,7 +64,10 @@ function drawSilhouette(painter: Painter, layer: Layer, color: Rgba, blur: numbe
   const soft = most < 1 && isUpright
     ? newLayer(createCanvas, { x, y, width: canvas.width / scale + 2 * margin, height: canvas.height / scale + 2 * margin }, undefined, most) : undefined;
   if (!soft) return castSilhouette(context, layer, color, blur, place);
-  castSilhouette(soft.context, smaller(painter, layer, most), color, blur);
+  // In its own pixels: whether a transform moves shadows too, canvases do not agree on.
+  const near = smaller(painter, layer, most), by = soft.scale;
+  soft.context.setTransform(1, 0, 0, 1, 0, 0);
+  castSilhouette(soft.context, { ...near, x: (near.x - soft.x) * by, y: (near.y - soft.y) * by, scale: near.scale / by }, color, blur * by);
   context.drawImage(soft.canvas, soft.x + e, soft.y + f, soft.canvas.width / soft.scale, soft.canvas.height / soft.scale);
 }
 
@@ -161,13 +164,13 @@ function softenEdge(painter: Painter, layer: Layer, radius: number): void {
   const { canvas, context, x, y, scale } = layer;
   // Of what is no wider than its edges nothing is left.
   if (radius * scale >= Math.min(canvas.width, canvas.height)) return onLayer(layer, () => context.clearRect(x, y, canvas.width / scale, canvas.height / scale));
-  const most = scaleFor(layer, radius / 2), outside = complement(painter, smaller(painter, layer, most), 2 * radius, 8), area = { x: x - radius, y: y - radius, width: canvas.width / scale + 2 * radius, height: canvas.height / scale + 2 * radius };
-  const spread = outside && newLayer(painter.createCanvas, area, undefined, most);
+  const outside = complement(painter, layer, 2 * radius, 8);
+  const spread = outside && newLayer(painter.createCanvas, { x: x - radius, y: y - radius, width: canvas.width / scale + 2 * radius, height: canvas.height / scale + 2 * radius });
   if (!spread) return;
   drawSpread(spread.context, outside, radius / 2);
   onLayer(layer, () => {
     layer.context.globalCompositeOperation = 'destination-out';
-    drawSilhouette({ ...painter, context: layer.context }, spread, BLACK, radius / 2);
+    castSilhouette(layer.context, spread, BLACK, radius / 2); // exactly, or a trace of what goes is left
   });
 }
 

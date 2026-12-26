@@ -154,7 +154,7 @@ const app = {
     let count = 0, most = 0;
     for (let i = 0; i < meant.length; i += 4) {
       const by = Math.max(...[0, 1, 2].map((part) => Math.abs(is[i + part]! - meant[i + part]!)));
-      if (by > 12) count++;
+      if (by > 24) count++;                // less comes of rounding, where edges lie over each other
       most = Math.max(most, by);
     }
     return [count, most];

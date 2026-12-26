@@ -9,7 +9,7 @@ import {
   any, type At, eachValue, type Functions, fn, fnAt, integer, logical, matrix, noLogical, number, omittable, optional, range, raw, scalar, text, toMatrix, variadic, variadicAt,
 } from '../signature.ts';
 import { CALC, isError, Matrix, NA, Reference, type Result, VALUE, type Value } from '../values.ts';
-import { hasWildcards, wildcards } from './criteria.ts';
+import { wildcards } from './criteria.ts';
 import { regex } from './regex.ts';
 
 const LONGEST = 32_767;
@@ -23,7 +23,7 @@ const find = (wanted: string, source: string, start = 1): number | CellError => 
 };
 const search = (wanted: string, source: string, start = 1): number | CellError => {
   if (start < 1 || start > source.length) return VALUE;
-  const index = hasWildcards(wanted) ? source.slice(start - 1).search(wildcards(wanted, false)) : source.toLowerCase().indexOf(wanted.toLowerCase(), start - 1) - start + 1;
+  const index = /[*?~]/.test(wanted) ? source.slice(start - 1).search(wildcards(wanted, false)) : source.toLowerCase().indexOf(wanted.toLowerCase(), start - 1) - start + 1;
   return index < 0 ? VALUE : index + start;
 };
 

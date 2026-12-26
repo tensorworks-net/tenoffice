@@ -41,7 +41,7 @@ test('places', () => check({
 }, { ...FRUIT, E1: '=SUM(B2:B3)' }));
 
 test('conditions', () => check({
-  'COUNTIF(B2:B6,">39")': 3, 'COUNTIF(A1:A6,"*an*")': 2, 'COUNTIF(A1:A9,"")': 3, 'COUNTIF(A1:A9,"<>")': 6, 'COUNTIF(A1:A6,"apple")': 1, 'COUNTIF(A2:A6,">b")': 4, 'SUMIF(B2:B6,">=40",C2:C6)': 1.39, 'SUMIF(B2:B6,41)': 82, 'SUMIF(A2:A6,"b*",B2)': 38,
+  'COUNTIF(B2:B6,">39")': 3, 'COUNTIF(A1:A6,"*an*")': 2, 'COUNTIF(A1:A9,"")': 3, 'COUNTIF(A1:A9,"<>")': 6, 'COUNTIF(A1:A6,"apple")': 1, 'COUNTIF(A1:A6,"~apple")': 0, 'COUNTIF(A1:A6,"~*")': 0, 'COUNTIF(A2:A6,">b")': 4, 'SUMIF(B2:B6,">=40",C2:C6)': 1.39, 'SUMIF(B2:B6,41)': 82, 'SUMIF(A2:A6,"b*",B2)': 38,
   'AVERAGEIF(B2:B6,"<40")': 31.5, 'AVERAGEIF(B2:B6,">99")': '#DIV/0!', 'COUNTIFS(B2:B6,">30",C2:C6,"<0.5")': 2, 'COUNTIFS(B2:B6,">30",C2:C5,"<0.5")': '#VALUE!', 'SUMIFS(B2:B6,A2:A6,"*r*",C2:C6,">0.3")': 81, 'MAXIFS(C2:C6,B2:B6,41)': 0.59,
   'MINIFS(C2:C6,B2:B6,41)': 0.25, 'MINIFS(C2:C6,B2:B6,99)': 0, 'COUNTBLANK(A5:A9)': 3, 'COUNTIF(A1:A6,{"Apple","Fig"})': [[1, 0]],
 }, FRUIT));

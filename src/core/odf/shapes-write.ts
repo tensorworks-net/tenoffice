@@ -27,7 +27,7 @@ import { unionOf, writeFrame } from './frames.ts';
 import { restoreElement } from './kept.ts';
 import { tellLosses } from './losses.ts';
 import { CORNER_ROOM, pastCorners, writeGraphicStyle } from './look.ts';
-import { MIME } from './package.ts';
+import { MIME, OdfFile } from './package.ts';
 import { writeParagraph } from './paragraph.ts';
 import { formatPath } from './paths.ts';
 import { plainLook, type PlainLook } from './resolve.ts';
@@ -340,7 +340,7 @@ function unpacked(type: string, data: Uint8Array, { out }: OdfTarget): XmlElemen
   try {
     const files = new Map<string, Uint8Array>();
     for (const [name, entry] of readZip(data)) if (!name.endsWith('/') && name !== 'mimetype' && !name.startsWith('META-INF/')) files.set(name, entry.read());
-    return out.objectOf(type, files);
+    return out.objectOf(type, files, undefined, OdfFile.read(data).inner);
   } catch {
     return undefined;
   }

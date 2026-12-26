@@ -64,7 +64,8 @@ function textEqualTo(target: string, begins: boolean): Criterion {
   return { test: (value) => typeof value === 'string' && pattern.test(value) };
 }
 
-export const hasWildcards = (text: string): boolean => /[*?~]/.test(text);
+// "~TRUE" has none: to criteria and look-ups it is the text itself, though SEARCH leaves the ~ out.
+export const hasWildcards = (text: string): boolean => /[*?]|~~/.test(text);
 
 // ? is any character, * any number of them, and ~ takes that meaning from the character behind it, or means nothing.
 export function wildcards(text: string, whole = true): RegExp {

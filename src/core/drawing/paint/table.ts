@@ -66,9 +66,9 @@ export function layoutTable(frame: TableFrame, environment: DrawingEnvironment):
   const down = edges(heights);
   return {
     columns: across, rows: down,
-    cells: places.map(({ row, column, cell: { text: content, body = {} }, lastRow, left, width, defaults }, i) => {
-      const y = down[row]!, height = down[lastRow]! - y, room = { width: width + SPARE, height, matrix: translation(left, y) }, natural = texts[i];
-      const text = natural && standing(natural, [left, y, width, height, body], () => setDown(natural, body, room) ?? layoutText(content, body, room, { drawing: frame, cell: { row, column }, defaults }, environment));
+    cells: places.map(({ row, column, cell: { text: content, body: own }, lastRow, left, width, defaults }, i) => {
+      const y = down[row]!, height = down[lastRow]! - y, room = { width: width + SPARE, height, matrix: translation(left, y) }, natural = texts[i], body = own ?? {};
+      const text = natural && standing(natural, [left, y, width, height, own], () => setDown(natural, body, room) ?? layoutText(content, body, room, { drawing: frame, cell: { row, column }, defaults }, environment));
       return { row, column, box: { x: left, y, width, height }, ...(text && { text }) };
     }),
   };

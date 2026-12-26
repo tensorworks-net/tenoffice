@@ -27,6 +27,13 @@ if [ $# = 0 ]; then
   exit
 fi
 
+# Others keep their data on the same disk.
+has_room() {
+  local free; free=$(df --output=avail -BM "$HOME" | tail -1 | tr -dc 0-9)
+  [ "$free" -ge 5000 ] || { echo "NOT RUN: $(hostname) has only $free MB of disk left. Remove what you no longer need in ~/tenoffice/tmp" >&2; return 1; }
+}
+has_room || exit 75
+
 ticket=$tickets/$(date +%s%N)-$$
 exec 8>"$ticket"
 flock 8
@@ -46,6 +53,7 @@ while :; do
       [ -z "$waiting" ] || echo "started after $((SECONDS - waiting)) s" >&2
       rm -f "$ticket"
       exec 8>&-
+      has_room || exit 75
       exec "${priority[@]}" systemd-run --user --scope --collect --quiet --slice=tenoffice --unit="tenoffice-job-$$-$RANDOM" \
         -p "MemoryMax=${TENOFFICE_MEMORY:-4G}" -p "RuntimeMaxSec=${TENOFFICE_MINUTES:-20}m" "$@"
     fi

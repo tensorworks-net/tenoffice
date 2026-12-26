@@ -16,6 +16,7 @@ import { GLOBALS, RECORD, RecordWriter, writeBof } from '../../../core/ole/biff/
 import { writeLong, writeShort } from '../../../core/ole/biff/text.ts';
 import { Kept } from './kept.ts';
 import { LinkTable } from './links.ts';
+import { sheetOfKind } from './kinds.ts';
 import { countLosses, Losses } from './losses.ts';
 import { Palette } from './palette.ts';
 import { STORAGE } from '../pivots/shapes.ts';
@@ -32,8 +33,11 @@ const ART_DEFAULTS = { fillColor: 0x08000041, lineColor: 0x08000040 };
 const STATES = ['visible', 'hidden', 'veryHidden'];
 
 // Excel opens no workbook without a sheet, or with one shown that is not there.
-function whole(workbook: Workbook): Workbook {
-  const { sheets, activeSheet = 0 } = workbook;
+function whole(workbook: Workbook, losses: Losses): Workbook {
+  const { activeSheet = 0 } = workbook, sheets = workbook.sheets.map((sheet) => {
+    losses.where = sheet.name;
+    return sheetOfKind(sheet, losses);
+  });
   return {
     ...workbook, sheets: sheets.length ? sheets : [{ id: 'sheet1', name: 'Sheet1', grid: new GridBuilder().build() }],
     activeSheet: sheets[activeSheet] ? activeSheet : 0,
@@ -41,7 +45,7 @@ function whole(workbook: Workbook): Workbook {
 }
 
 export function writeWorkbook(given: Workbook, { password, onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
-  const workbook = whole(given), lock = password ? newRc4(password) : undefined, losses = new Losses();
+  const losses = new Losses(), workbook = whole(given, losses), lock = password ? newRc4(password) : undefined;
   const embedded: [name: string, content: CfbSource][] = [];
   const { stream, storages, pivotStreams } = writeStream(workbook, losses, lock?.header, (data, program) => {
     embedded.push([`MBD${(embedded.length + 1).toString(16).toUpperCase().padStart(8, '0')}`, writeEmbedded(data, program)]);

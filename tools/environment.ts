@@ -15,7 +15,8 @@ const { createCanvas, GlobalFonts, loadImage } = await import('@napi-rs/canvas')
 
 GlobalFonts.loadFontsFromDir(root);
 // The canvas knows a face by the name of its family alone; "Lato Black" has to be found as such, as in a browser. Weight and
-// style go with each, or the last face of a name is taken for all of them.
+// style go with each, or the last face of a name is taken for all of them. Of a collection it loads only the first face, so that
+// "Noto Sans Mono CJK" is drawn as Noto Sans CJK.
 for (const [family, { faces }] of Object.entries(index.families)) {
   for (const { file, weight, style, stretch, names = [] } of faces) for (const name of new Set([family, ...names])) GlobalFonts.registerFromPath(join(root, file), name, { weight, style, stretch: `${stretch}%` });
 }
@@ -26,8 +27,8 @@ export const fonts: FileFonts = labFonts(process.env.AGAINST === 'word' ? { like
 // The same with what a document says about its fonts. Those in its file are loaded, as a page has to do it, too.
 // DOCUMENT_FONTS=no goes without, to see what that brings.
 const loaded = new Set<string>();
-export function fontsOf(document: OfficeDocument): Fonts {
-  if (process.env.DOCUMENT_FONTS === 'no') return fonts;
+export function fontsOf(document: OfficeDocument, base = fonts): Fonts {
+  if (process.env.DOCUMENT_FONTS === 'no') return base;
   for (const faces of documentFonts(document)?.embedded.values() ?? []) {
     for (const { family, weight, style, data } of faces) {
       const name = `${family} ${weight} ${style}`;
@@ -35,7 +36,7 @@ export function fontsOf(document: OfficeDocument): Fonts {
       loaded.add(name);
     }
   }
-  return fontsFor(document, fonts);
+  return fontsFor(document, base);
 }
 
 export const newCanvas: NewCanvas = (width, height) => createCanvas(width, height) as unknown as OffscreenCanvas;

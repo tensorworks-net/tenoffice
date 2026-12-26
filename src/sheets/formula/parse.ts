@@ -111,7 +111,7 @@ class Parser {
       if (space) left = { ...left, after: (left.after ?? '') + space };
       if (token?.type === 'operator' && (token.text === '%' || token.text === '#')) {
         if ((token.text === '%' ? PERCENT : SPILL) < least) return left;
-        if (token.text === '#' && (left.type === 'postfix' || !isReference(left)) && left.type !== 'error') this.#fail('Only a place has something that spilled');
+        if (token.text === '#' && (left.type === 'postfix' || !isReference(left))) this.#fail('Only a place has something that spilled');
         this.#index++;
         left = { type: 'postfix', operator: token.text, operand: left };
         continue;
@@ -129,7 +129,8 @@ class Parser {
 
   #startsReference(): boolean {
     const token = this.#token;
-    return token !== undefined && (token.type === 'area' || token.type === 'name' || token.type === 'function' || token.type === 'table' || token.type === '(');
+    return token !== undefined && (token.type === 'area' || token.type === 'name' || token.type === 'function' || token.type === 'table'
+      || token.type === '(' || token.type === 'error');
   }
 
   #operand(union: boolean): Node {
@@ -220,10 +221,10 @@ class Parser {
   }
 }
 
-// Whether a space behind it can mean what it shares with something else.
+// Whether a space behind it can mean what it shares with something else. An error is there where cells were deleted.
 function isReference(node: Node): boolean {
   switch (node.type) {
-    case 'area': case 'name': case 'table': case 'call': case 'parentheses': return true;
+    case 'area': case 'name': case 'table': case 'call': case 'parentheses': case 'error': return true;
     case 'binary': return node.operator === ':' || node.operator === ' ' || node.operator === ',';
     case 'unary': return node.operator === '@';
     case 'postfix': return node.operator === '#';

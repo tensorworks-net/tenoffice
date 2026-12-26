@@ -25,6 +25,13 @@ test('a metafile is as large as is said beside it, and is written with the same 
   expect(file.replace(/\s/g, '')).toContain(hexOf(METAFILE));
 });
 
+test('a metafile that does not say what its coordinates run over is not told what they do', () => {
+  const PLACEABLE = 'd7cdc69a', extent = bytes('u4 u2 i2 i2', 5, 0x020c, 105, 99), open = concat([bytes('u2 u2 u2 u4 u2 u4 u2', 1, 9, 0x300, 17, 0, 5, 0), extent, bytes('u4 u2', 3, 0)]);
+  const mediumOf = (data: Uint8Array): string => hexOf(Object.values(read(`{\\pict\\wmetafile8\\picwgoal2134\\pichgoal2264 ${hexOf(data)}}`).media)[0]!.data);
+  expect(mediumOf(METAFILE)).toBe(hexOf(METAFILE));
+  expect(mediumOf(open)).toMatch(new RegExp(`^${PLACEABLE}.*${hexOf(open)}$`));
+});
+
 test('a bitmap of Windows becomes a file, with the rows from below and filled up to four bytes', () => {
   const document = read('{\\pict\\wbitmap0\\picw8\\pich2\\wbmbitspixel1\\wbmplanes1\\wbmwidthbytes2 f0000f00}'), [medium] = Object.values(document.media);
   expect(medium!.type).toBe('image/bmp');

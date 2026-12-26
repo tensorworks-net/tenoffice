@@ -30,6 +30,8 @@ and `TODAY()` is the day of the reference, so newer scores are not comparable wi
   LibreOffice has text there; 8 as good as the same, 57 near, 35 clearly wrong. The worst were looked at one by one: random numbers, empty
   cells with borders that LibreOffice does not print, scales and heights of rows that it works out anew, and the reasons below
 - 15 ods files: 86.4 points, as many pages in all
+- From the 26th, documents up to 500 KB: 77.3 points for 100 of all formats (xlsx 79, xls 69, ods 86, fods 96; two left out for random numbers),
+  73.0 for 40 xls files (two left out)
 - [x] Pivot tables that Excel computes when it opens the file (`refreshOnLoad`), whose cells are not in it: the readers work them out
 
 ## Where Excel and LibreOffice differ, and this follows Excel

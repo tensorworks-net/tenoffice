@@ -26,10 +26,9 @@ import type { Page } from '../../src/core/paint/scene.ts';
 import { likeness } from '../compare/pictures.ts';
 import { openDocument, pagesOf } from '../documents.ts';
 import { toDisplayable } from '../../src/core/image/displayable.ts';
-import { canvas, decodeImage, newCanvas } from '../environment.ts';
+import { canvas, decodeImage, fontsOf, newCanvas } from '../environment.ts';
 import { labFonts } from '../lab-fonts.ts';
 import { changeOf, writtenLater } from './changed.ts';
-import { fontsFor } from '../../src/core/fonts/index.ts';
 
 const { values, positionals: names } = parseArgs({ allowPositionals: true, options: {
   app: { type: 'string', default: 'slides' }, every: { type: 'string', default: '1' }, from: { type: 'string', default: '0' }, minutes: { type: 'string', default: '15' }, width: { type: 'string', default: '300' }, worst: { type: 'string', default: '48' }, changed: { type: 'boolean' }, out: { type: 'string', default: '../tmp/thumbnails.jpg' },
@@ -82,7 +81,7 @@ function oldThumbnail(summary: Uint8Array | undefined): Media | undefined {
 
 async function firstPage(data: Uint8Array, name: string) {
   const { document: whole, ...opened } = await openDocument(data, name), document = opened.app === 'word' ? { ...whole, background: undefined, backgroundFill: undefined } as typeof whole : whole; // Word leaves it out
-  const own = fontsFor(document, fonts), [page] = await pagesOf({ document, ...opened }, { fonts: own, fileName: basename(name) });
+  const own = fontsOf(document, fonts), [page] = await pagesOf({ document, ...opened }, { fonts: own, fileName: basename(name) });
   return page && { document, page: page.scene, ours: await painted(page, document.media, SHARP * width, own) };
 }
 

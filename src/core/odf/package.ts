@@ -20,6 +20,11 @@ export interface OdfPieces {
 
 const LARGE = 2 ** 20;                     // bytes
 
+export interface Directory {
+  readonly path: string;
+  readonly type: string;
+}
+
 export class OdfFile {
   readonly #entries: ReadonlyMap<string, ZipEntry>;
   readonly #types: ReadonlyMap<string, string>;
@@ -75,6 +80,11 @@ export class OdfFile {
 
   get names(): readonly string[] {
     return [...this.#entries.keys()].filter((name) => name.startsWith(this.#base)).map((name) => name.slice(this.#base.length));
+  }
+
+  // The documents inside this one, as the manifest has them: 'Object 1/'.
+  get inner(): readonly Directory[] {
+    return [...this.#types].filter(([path]) => path.endsWith('/') && path.length > this.#base.length + 1 && path.startsWith(this.#base)).flatMap(([path, type]) => (type ? [{ path: path.slice(this.#base.length), type }] : []));
   }
 
   // The root element of a part. In a flat file it is the same for all of them.

@@ -15,7 +15,7 @@ as many in 121, LibreOffice in 118.
 ## Tokens and characters
 
 - [x] Control words, symbols, groups, `\bin`, hexadecimal data, `\*` destinations that are not known; groups, notes, shapes and formulas in each other without end; files that are cut off or damaged; what comes
-  after the end of the outermost group is not read
+  after the end of the outermost group is not read, and a destination without a group of its own is passed over
 - [x] Character sets: `\ansi`, `\mac`, `\pc`, `\pca`, `\ansicpg`, `\fcharset`, `\cpg`, `\cchs`, also those with two bytes a character, whose second byte may be a brace
 - [x] Unicode: `\u` with `\uc`, `\upr`, and letters beyond the first 65536, whose halves may be in two groups; a half without the other shows as an unknown letter
 - [x] Symbols of fonts such as Wingdings, and letters that are typed beside them, which stay letters; Word's special characters (dashes, quotes, spaces, marks of direction, optional breaks)
@@ -71,6 +71,7 @@ as many in 121, LibreOffice in 118.
 - [x] Widths, height, alignment, padding, space between cells, borders also diagonal ones, shading, direction and alignment of text, repeated headings, rows that may break
 - [x] Table styles with conditional formatting, and which parts of it are used
 - [x] Tables beside text, with their distances; tables where rows have different edges
+- [~] Rows whose cells all have no width (`\cellx0` twice): an inch for each, so that they can be read. What Word does is not known
 - [-] Shading of rows (`\trcbpat`): the model has it for tables and cells only, and Word says it for each cell as well
 
 ## Characters
