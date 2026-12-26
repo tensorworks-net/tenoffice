@@ -5,7 +5,7 @@ import type { Color } from '../../../core/color.ts';
 import { INDEXED_COLORS } from '../../../core/color-names.ts';
 import type { Drawing, Shape, TextBody } from '../../../core/drawing/model.ts';
 import {
-  allShapes, ArtPictures, CLIENT_ANCHOR, CLIENT_DATA, readDrawings, type ArtShape, type Box,
+  allShapes, ArtPictures, CLIENT_ANCHOR, CLIENT_DATA, readDrawings, withLink, type ArtShape, type Box,
 } from '../../../core/ole/art/index.ts';
 import { ArtRecords, endOf, withText } from '../../../core/ole/biff/art.ts';
 import { readChartAnchor } from '../../../core/ole/chart/shapes.ts';
@@ -17,7 +17,6 @@ import { cellName, parseCell } from '../../refs.ts';
 import { richOf } from '../../xlsx/strings.ts';
 import { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readEmbedded } from '../embedded.ts';
-import { readHyperlink } from '../hyperlink.ts';
 import { CHART, isBof, RECORD, type Records } from '../../../core/ole/biff/records.ts';
 import { attempt, type Context } from './context.ts';
 import type { SheetAxes } from './axes.ts';
@@ -155,7 +154,7 @@ export class DrawingReader {
           const object = objectOf(shape);
           if (object?.isAuxiliary || object?.kind === KIND.note) return undefined;
           shapes.set(drawing.id, shape);
-          return withLink(this.#complete(drawing, shape, object, known), shape);
+          return withLink(this.#complete(drawing, shape, object, known), shape.props);
         },
       });
       return drawings.flatMap((drawing) => {
@@ -190,18 +189,6 @@ export class DrawingReader {
     const found = storage && position !== undefined && !isControl
       ? findStorage(storage, `MBD${position.toString(16).toUpperCase().padStart(8, '0')}`) : undefined;
     return found && pictures.put(readEmbedded(found, program), 'object');
-  }
-}
-
-function withLink(drawing: Drawing, { props: { pihlShape, wzTooltip } }: ArtShape): Drawing {
-  if (!(pihlShape instanceof Uint8Array)) return drawing;
-  try {
-    const { link } = readHyperlink(new Reader(pihlShape));
-    return link.url === undefined && link.anchor === undefined ? drawing
-      : { ...drawing, link: { ...link, ...(typeof wzTooltip === 'string' && wzTooltip && { tooltip: wzTooltip }) } };
-  } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
-    return drawing;
   }
 }
 

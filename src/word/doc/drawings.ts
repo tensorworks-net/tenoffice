@@ -9,7 +9,7 @@ import { shownBy } from '../../core/drawing/object-charts.ts';
 import { reachOf } from '../../core/drawing/paint/reach.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
 import {
-  ArtPictures, CLIENT_TEXT, DG_CONTAINER, readDrawings, readLook, readShape, readShapes, readSingle, type ArtHost, type ArtProps, type ArtShape, artArray, type ArtArray,
+  ArtPictures, CLIENT_TEXT, DG_CONTAINER, readDrawings, readLook, readShape, readShapes, readSingle, withLink, type ArtHost, type ArtProps, type ArtShape, artArray, type ArtArray,
 } from '../../core/ole/art/index.ts';
 import { fitChart, readChartObject } from '../../core/ole/chart/object.ts';
 import { Bytes } from './bytes.ts';
@@ -170,7 +170,7 @@ export class Drawings {
     readDrawings({ shapes: shapes.filter(({ id }) => boxes.has(id)), connections }, {
       ...host,
       finish: (drawing, shape) => {
-        const finished = host.finish!(drawing, shape);
+        const finished = host.finish!(withLink(drawing, shape.props), shape); // in a line of text a field around it says the same
         if (finished && order.has(shape)) placed.set(shape.id, { drawing: finished, shape, z: order.get(shape)! });
         return finished;
       },

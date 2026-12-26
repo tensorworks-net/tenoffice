@@ -8,7 +8,7 @@ import { parseRange, rangeName } from '../../refs.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readBackground } from '../bitmap.ts';
 import type { HeaderPictureReader } from '../header-pictures.ts';
-import { readHyperlink } from '../hyperlink.ts';
+import { readHyperlink } from '../../../core/ole/hyperlink.ts';
 import { partName, withFont, withFormats } from '../kept.ts';
 import { CHART, isBof, MACRO_SHEET, RECORD, type Records } from '../../../core/ole/biff/records.ts';
 import { CellReader } from './cells.ts';

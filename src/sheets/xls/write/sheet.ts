@@ -7,7 +7,7 @@ import { Writer } from '../../../core/ole/biff/bytes.ts';
 import type { Sheet, SheetTable, Workbook } from '../../model.ts';
 import { writeBackground } from '../bitmap.ts';
 import type { HeaderPictureWriter } from '../header-pictures.ts';
-import { writeHyperlink } from '../hyperlink.ts';
+import { writeHyperlink } from '../../../core/ole/hyperlink.ts';
 import { partName, renumberFont } from '../kept.ts';
 import { MACRO_SHEET, RECORD, RecordWriter, WORKSHEET, writeBof } from '../../../core/ole/biff/records.ts';
 import { writeLong } from '../../../core/ole/biff/text.ts';

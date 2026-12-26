@@ -29,6 +29,13 @@ it('writes a line across the column, and the link of a picture in the line aroun
     { text: 'a' }, { embed: { type: 'fieldStart', instruction: `HYPERLINK "${link.url}"` } }, { embed: { type: 'drawing' } }, { embed: { type: 'fieldEnd' } }, { text: 'b' },
   ]);
 });
+it('keeps the links of floating pictures and shapes, also of those in a group, as Word has them', () => {
+  const link = { url: 'https://example.com/', tooltip: 'Tip' }, frame = { x: 0, y: 0, width: 40, height: 30 }, geometry = { preset: 'rect' };
+  const float = (drawing: object): Inline => embed({ type: 'drawing', drawing, anchor: { x: { relativeTo: 'page', offset: 10 }, y: { relativeTo: 'page', offset: 0 }, wrap: 'none' } });
+  const group = { type: 'group', id: '3', frame, inner: frame, children: [{ type: 'shape', id: '4', frame, geometry, link }, { type: 'shape', id: '5', frame, geometry }] };
+  const found = inlines(trip([paragraph([float({ ...picture('1'), link }), float({ type: 'shape', id: '2', frame, geometry, link: { anchor: 'place' } }), float(group)])], { media }));
+  expect(found.map(({ embed: made }) => (made as InlineDrawing).drawing)).toMatchObject([{ type: 'picture', link }, { type: 'shape', link: { anchor: 'place' } }, { type: 'group', children: [{ link }, {}] }]);
+});
 it('writes what a theme says of a shape as it is, for the file has no theme', () => {
   const shape = { type: 'shape', id: 's', frame: { x: 0, y: 0, width: 20, height: 20 }, geometry: { preset: 'star5' }, fill: { type: 'solid', color: { theme: 'accent1' } }, style: { line: { index: 1, color: { theme: 'accent2' } } }, effects: { glow: { radius: 5, color: { theme: 'bg2' } } } };
   const { theme, settings } = createDocument(), colors = { ...theme.colors, accent1: { rgb: '112233' }, accent2: { rgb: '445566' }, dk2: { rgb: '778899' } };

@@ -11,7 +11,7 @@ import { sizeOf } from '../../core/drawing/edit/media.ts';
 import { isSideways } from '../../core/drawing/geometry/transform.ts';
 import type { Drawing, Fill, Frame, Shape } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
-import { ArtNumbers, ArtPictureStore, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, fillOf, writeDrawings, writeGroupContainer, writeSingle, withoutTheme, writtenFonts, type ArtProps, type ArtWriteHost, type WrittenDrawing } from '../../core/ole/art/index.ts';
+import { ArtNumbers, ArtPictureStore, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, fillOf, linkProps, writeDrawings, writeGroupContainer, writeSingle, withoutTheme, writtenFonts, type ArtProps, type ArtWriteHost, type WrittenDrawing } from '../../core/ole/art/index.ts';
 import { bytes, writeRecord } from '../../core/ole/records.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
@@ -193,7 +193,7 @@ export class DrawingWriter implements DrawingsWriter {
       props: (drawing) => {
         const text = this.#textOf(drawing), own = anchors.get(drawing)?.drawing, next = following.get(drawing);
         const beside = own && besideShape(this.#newer.get(drawing) ?? drawing, this.#document.media, (shape) => { const number = this.#textOf(shape); return number && number >>> 16; }, true, this.#plain);
-        return { ...(text !== undefined && { lTxid: text }), ...(next && { hspNext: next }), ...(own && anchorProps(own)), ...(beside && { metroBlob: beside }) };
+        return { ...linkProps(drawing), ...(text !== undefined && { lTxid: text }), ...(next && { hspNext: next }), ...(own && anchorProps(own)), ...(beside && { metroBlob: beside }) };
       },
     };
     // What is later in here is on top, wherever in the text it is anchored.

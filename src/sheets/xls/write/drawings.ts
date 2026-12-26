@@ -5,7 +5,7 @@ import type { Drawing, Frame, Shape } from '../../../core/drawing/model.ts';
 import { forOffice } from '../../../core/drawing/object-charts.ts';
 import { entryOf } from '../../../core/entries.ts';
 import {
-  allShapes, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, readShapes, writeDrawings as writeArt, writtenFonts, type ArtNumbers,
+  allShapes, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, linkProps, readShapes, writeDrawings as writeArt, writtenFonts, type ArtNumbers,
   type ArtPictureStore, type ArtProps,
 } from '../../../core/ole/art/index.ts';
 import { writeRecord } from '../../../core/ole/records.ts';
@@ -21,7 +21,6 @@ import { sheetAxes, type SheetAxes } from '../read/axes.ts';
 import { oldBody, writePlace } from '../../../core/ole/biff/text-place.ts';
 import { PARTS } from '../read/drawings.ts';
 import { CONTROLS, KIND } from '../read/objects.ts';
-import { writeHyperlink } from '../hyperlink.ts';
 import { MOST, RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 import { writeLong } from '../../../core/ole/biff/text.ts';
 import type { LinkTable } from './links.ts';
@@ -168,13 +167,10 @@ function writeShapes(target: DrawingTarget, given: readonly Placed[], sheet: num
   const inside = placed[0]!.place === 'chart' ? 'chart' : 'group';
   const { container } = writeArt(placed.map(({ drawing }) => drawing), {
     ...art, colors: palette.context, theme, replace: (drawing) => asOlder(drawing, media, environment), props: (drawing) => {
-      const placed = byDrawing.get(drawing), { kind, filterButton } = placed ?? {}, { link } = drawing;
+      const { kind, filterButton } = byDrawing.get(drawing) ?? {};
       if (kind === KIND.note) return NOTE_LOOK;
       if (filterButton) return { fFilled: false, fLine: false, fPrint: false };
-      return {
-        ...(link && { pihlShape: writeHyperlink(new Writer(), link).copy() }),
-        ...(link?.tooltip && { wzTooltip: link.tooltip }),
-      };
+      return linkProps(drawing);
     },
     metro: (drawing) => {
       const { kind, control, place = inside } = byDrawing.get(drawing) ?? {};

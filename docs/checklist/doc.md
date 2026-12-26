@@ -106,6 +106,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Groups with room around their children, which old groups cannot have: a shape that is not seen keeps it, and is left out again when read
 - [x] Text in shapes, and shapes that share a text
 - [x] OLE objects with their data, picture and program, as package too (also of programs we do not know), in the text and beside it, also where Word 95 has the picture only in the object's storage. Those of Microsoft Graph are read as charts as well
+- [x] Links of floating pictures and shapes, also in groups; in a line of text they are a HYPERLINK field around the picture
 - [x] Documents that are only linked are a LINK field with their picture, as Word has it
 - [~] ActiveX controls: their picture
 - [x] What Word 2007 and later put beside a shape (the DrawingML in metroBlob): effects, themes, newer shapes, also for the shapes in a group
