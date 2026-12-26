@@ -110,7 +110,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 ## Fields
 
-- [x] PAGE, NUMPAGES, SECTION, SECTIONPAGES with their formats; pages that say how many there are are made again when that is known
+- [x] PAGE, NUMPAGES, SECTION, SECTIONPAGES with their formats, which look like the first letter of the field's code, or like the old result with `\\* MERGEFORMAT` (asked of Word 2021 with 34 fields); pages that say how many there are are made again when that is known
 - [x] STYLEREF in headers and footers: the first or last on the page, or the one before; its text or its number
 - [x] LISTNUM, AUTONUM, AUTONUMLGL, AUTONUMOUT, for which files hold no result
 - [~] All others show the result they were saved with, PAGEREF and tables of contents too, as in Word until they are updated

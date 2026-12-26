@@ -214,9 +214,9 @@ test('there are bars beside paragraphs that have changed, in tables too', () => 
   expect(bars.map(([left, top, right, bottom]) => [left, top, right! - left!, bottom! - top!])).toEqual([[-8, 20, 0.75, 10], [-8, 30, 0.75, 10]]);
 });
 
-test('the number of a page looks like the result that it stands for', () => { // fdo83057.docx
+test('the number of a page looks like the result that it stands for if the field says so, and like the field elsewhere', () => { // asked of Word 2021
   const seen = (instruction: string, ...result: Inline[]) => flat(scenes([paragraph([embedded({ type: 'fieldStart', instruction } as never),
     ...result, embedded({ type: 'fieldEnd' } as never)])])[0]!).flatMap((item) => (item.type === 'text' ? [`${item.text} ${item.font.size}`] : []));
   const old = run('9', { size: 16 });
-  expect([seen('PAGE', old), seen(' PAGE \\* CHARFORMAT ', old), seen('PAGE')]).toEqual([['1 16'], ['1 10'], ['1 10']]);
+  expect([seen('PAGE \\* MERGEFORMAT', old), seen('PAGE', old), seen(' PAGE \\* CHARFORMAT ', old), seen('PAGE \\* MERGEFORMAT')]).toEqual([['1 16'], ['1 10'], ['1 10'], ['1 10']]);
 });

@@ -5,7 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { Embed, RichText } from '../../core/text/text.ts';
 import { Flow } from '../docx/flow.ts';
-import { instructionOf, labelOf } from '../fields/code.ts';
+import { instructionOf, labelOf, lookOf } from '../fields/code.ts';
 import type { ClearingBreak, FieldStart, FormField, InlineDrawing, Note, SectionProps } from '../model.ts';
 import type { AutoNumbers } from './auto-numbers.ts';
 import type { Characters, Run } from './characters.ts';
@@ -350,7 +350,7 @@ export class TextReader {
       this.#content(code, line.start, line.mark, line.style);
       if (i < lines.length - 1) code.end(line.props);
     });
-    const whole = code.piece(), { instruction, code: more } = instructionOf(whole), ruby = field.end < end ? readRuby(whole) : undefined;
+    const whole = code.piece(), look = lookOf(whole) ?? props, { instruction, code: more } = instructionOf(whole, look), ruby = field.end < end ? readRuby(whole) : undefined;
     if (ruby) {
       flow.embed(ruby, props);
       return field.end + 1;
@@ -368,7 +368,7 @@ export class TextReader {
     const form = forms.length && /^FORM(TEXT|CHECKBOX|DROPDOWN)\b/i.test(instruction) ? attached.form(forms[0]!.data!) : undefined;
     flow.embed(embed<FieldStart>({
       type: 'fieldStart', instruction, ...(more && { code: more }), ...(flags & LOCKED && { locked: true }), ...(flags & DIRTY && { dirty: true }), ...(form && { form }),
-    }), props);
+    }), look);
     this.#marksBetween(flow, at + 1, codeEnd);
     if (field.separator === undefined) for (const { text, embed: inner, props: own } of labelOf(whole)) if (inner) flow.embed(inner, own); else flow.text(text!, own);
     return codeEnd;

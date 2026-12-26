@@ -24,6 +24,10 @@ export function instructionOf(code: RichText, look: CharacterProps = {}): Pick<F
   return { instruction: instruction.trim(), ...(more && { code }) };
 }
 
+// How its first letter looks, as what is computed for the field does.
+export const lookOf = ({ blocks }: RichText): CharacterProps | undefined =>
+  (blocks.flatMap((block) => (isParagraph(block) ? block.content : [])) as readonly Inline[]).find(({ text }) => text?.trim())?.props;
+
 // Buttons have no result: they show what their code says after the name of a macro or place, as it is formatted there. Readers
 // put it where the result would be.
 export function labelOf(code: RichText): readonly Inline[] {

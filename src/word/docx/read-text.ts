@@ -5,7 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
 import { richText, paragraph, run, type Inline, type RichText } from '../../core/text/text.ts';
 import { attribute, child, elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
-import { instructionOf, labelOf } from '../fields/code.ts';
+import { instructionOf, labelOf, lookOf } from '../fields/code.ts';
 import type { FieldStart, InlineDrawing, MathEmbed, Note, PositionedTab, Ruby, WordEmbed } from '../model.ts';
 import { chooseContent, innermost } from './alternates.ts';
 import { childProps, REVISION_KINDS } from './character.ts';
@@ -249,9 +249,9 @@ export class TextReader {
   #endCode(): RichText | undefined {
     const field = this.#fields.at(-1);
     if (!field?.code) return undefined;
-    const code = field.code.piece();
+    const code = field.code.piece(), look = lookOf(code) ?? field.props;
     this.flow = field.outer;
-    this.flow.embed({ ...field.start, ...instructionOf(code) } as FieldStart, field.props);
+    this.flow.embed({ ...field.start, ...instructionOf(code, look) } as FieldStart, look);
     this.#fields[this.#fields.length - 1] = { ...field, code: undefined };
     return code;
   }

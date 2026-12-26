@@ -134,9 +134,9 @@ interface FieldText {
   readonly depends?: Dependence;
 }
 
-// What stands for a result looks like it, unless \* CHARFORMAT says that it looks like the field itself (fdo83057.docx).
-function oldLook({ instruction }: FieldStart, after: readonly Inline[]): CharacterProps | undefined {
-  if (/\\\*\s*charformat/i.test(instruction)) return undefined;
+// What stands for a result looks like the first letter of the field's code, or with \* MERGEFORMAT like the result (asked of Word 2021).
+function oldLook({ instruction, form }: FieldStart, after: readonly Inline[]): CharacterProps | undefined {
+  if (!form && !/\\\*\s*mergeformat/i.test(instruction)) return undefined;
   const first = after.find(({ text, embed }) => text !== undefined || embed?.type === 'fieldEnd');
   return first?.text === undefined ? undefined : first.props;
 }

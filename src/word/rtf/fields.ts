@@ -7,7 +7,7 @@ import type { Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import { sliceText } from '../../core/text/delta.ts';
 import { inLine } from '../doc/drawings.ts';
-import { instructionOf, labelOf } from '../fields/code.ts';
+import { instructionOf, labelOf, lookOf } from '../fields/code.ts';
 import type { FieldStart, FormField, InlineDrawing, Ruby } from '../model.ts';
 import type { RawCharacter } from './character.ts';
 import type { Mutable } from './codec.ts';
@@ -53,7 +53,7 @@ export function fieldCode(reader: Reader): Destination {
   const field = reader.fieldIn, { story } = reader.group, link = reader.group.link, at = reader.useCharacter();
   if (!field) return NOTHING;
   return newStory(reader, (code) => {
-    const props = propsOf(code) ?? at, { instruction, code: more } = instructionOf(code, props), here = link ? { ...props, link } : props;
+    const props = lookOf(code) ?? at, { instruction, code: more } = instructionOf(code, props), here = link ? { ...props, link } : props;
     field.props = here;
     if (/^SHAPE\b/i.test(instruction)) {
       const shape = shapeOf(code);
@@ -92,9 +92,6 @@ export function fieldResult(reader: Reader): Destination | null {
 }
 
 export const fieldData = (reader: Reader): Destination => captureData((data) => { if (reader.fieldIn && data.length) reader.fieldIn.data = toBase64(data); });
-
-// How the code is formatted, where it says something first.
-const propsOf = ({ blocks }: RichText): RawCharacter | undefined => (blocks.flatMap((block) => (isParagraph(block) ? block.content : [])) as readonly Inline[]).find(({ text }) => text?.trim())?.props;
 
 // The field SHAPE is there only to hold a shape in the line, which stands in its code or in its result. The picture after it
 // keeps its room, or shows it in programs that do not know shapes.
