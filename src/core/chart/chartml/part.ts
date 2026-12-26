@@ -9,6 +9,7 @@ import { isNewer } from '../paint/elements.ts';
 import { updateWorkbook, withHidden } from '../workbook.ts';
 import { WORKBOOK_TYPE } from '../workbook-cells.ts';
 import { isYes } from './codec.ts';
+import { named } from './data.ts';
 import { readChartSpace, writeChartSpace } from './chart.ts';
 import { readExtendedChart, writeExtendedChart } from './extended.ts';
 import { readShapes, writeShapes } from './shapes.ts';
@@ -96,7 +97,7 @@ export function writeChart(given: Chart, directory: string, from: WriteContext):
       from.package.set(shapes, SHAPES, writeShapes(chart.shapes!, forPart(context, shapes)));
     }
     const drawn = shapes && xml('c:userShapes', { 'r:id': from.package.relate(part, 'chartUserShapes', shapes) });
-    from.package.set(part, kind.content, writeChartSpace(chart, context, { ...(workbook && { workbook }), ...(drawn && { shapes: drawn }) }));
+    from.package.set(part, kind.content, writeChartSpace({ ...chart, series: chart.series.map((one) => (one.categories ? { ...one, categories: named(one.categories, chart.date1904) } : one)) }, context, { ...(workbook && { workbook }), ...(drawn && { shapes: drawn }) }));
   }
   for (const { key, type, uri } of PARTS) {
     if (relateOwn(chart.parts?.[key], context, type, uri) !== undefined || kind === CHART) continue;

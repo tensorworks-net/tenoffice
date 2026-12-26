@@ -213,7 +213,11 @@ export class WorkbookFile {
     this.#root = { ...this.#root, children: old ? this.#root.children.map((node) => (node === old ? next : node)) : this.#root.children.toSpliced(Math.max(at, 0), 0, next) };
   }
 
-  // The style of cells that show numbers in this format.
+  // The format of cells of this style, and the style of cells that show numbers in this format.
+  formatOf(style: string | undefined): string {
+    const part = this.#package.related(this.#part, 'styles'), root = part ? this.#package.xml(part) : undefined, id = attribute([...elements(child(root, 'x:cellXfs'), 'x:xf')][Number(style ?? 0)], 'numFmtId') ?? '0';
+    return attribute([...elements(child(root, 'x:numFmts'), 'x:numFmt')].find((one) => attribute(one, 'numFmtId') === id), 'formatCode') ?? Object.entries(BUILT_IN).find(([, known]) => String(known) === id)?.[0] ?? 'General';
+  }
   format(code: string): string | undefined {
     if (code === 'General') return undefined;
     const part = this.#package.related(this.#part, 'styles'), root = part ? this.#package.xml(part) : undefined, xfs = child(root, 'x:cellXfs');

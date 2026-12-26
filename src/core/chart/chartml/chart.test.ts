@@ -197,3 +197,9 @@ test('labels are not said to be where Excel does not know them, for it takes the
   expect([placed('bar', 'top', 'clustered'), placed('bar', 'outsideEnd', 'stacked'), placed('area', 'top')]).toEqual([undefined, undefined, undefined]);
   expect([placed('bar', 'outsideEnd', 'clustered'), placed('line', 'top')]).toEqual(['dLblPos val="outEnd" dLblPos val="outEnd"', 'dLblPos val="t" dLblPos val="t"']);
 });
+
+test('dates among names are names as the cells show them, also in a workbook that counts from 1904', () => {
+  const chart = chartOf(bars()), [series] = chart.series, categories = { formula: 'Sheet1!$A$2:$A$4', format: 'm/d/yyyy', values: [45658, '', 1] };
+  const names = (date1904?: boolean) => written({ chart: { ...chart, ...(date1904 && { date1904 }), series: [{ ...series!, categories }] }, media: {} }).chart.series[0]!.categories?.values;
+  expect([names(), names(true)]).toEqual([['1/1/2025', '', '1/1/1900'], ['1/2/2029', '', '1/2/1904']]);
+});

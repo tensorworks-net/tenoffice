@@ -66,7 +66,7 @@ function sectionsOf({ body, section, settings, headers, kept }: WordDocument): S
 const FRAME = ['width', 'height', 'landscape', 'marginTop', 'marginBottom', 'headerDistance', 'footerDistance', 'headerRoom', 'footerRoom', 'laterPages', 'gutter', 'borders', 'pageNumbers'] as const;
 const samePages = (a: Section, b: Section): boolean => FRAME.every((key) => equal(key === 'pageNumbers' ? a.props.pageNumbers?.format : a.props[key], key === 'pageNumbers' ? b.props.pageNumbers?.format : b.props[key])) && equal(a.stories, b.stories);
 
-function pagesOf(document: WordDocument): Pages[] {
+function pagesOf(document: WordDocument, warn: (message: string) => void): Pages[] {
   const pages: Pages[] = [];
   for (const section of sectionsOf(document)) {
     const { start } = section.props, last = pages.at(-1);
@@ -75,8 +75,10 @@ function pagesOf(document: WordDocument): Pages[] {
     else {
       // Its pages are others from the next one on, which begins at a break if there is one.
       const at = section.blocks.findIndex((block, i) => i > 0 && isParagraph(block) && beginsPage(document, block));
-      if (at < 0) last.parts.push(section);
-      else {
+      if (at < 0) {
+        last.parts.push(section);
+        warn('Headers, margins and paper of a section that begins in the middle of a page stay those of that page');
+      } else {
         last.parts.push({ ...section, blocks: section.blocks.slice(0, at) });
         const { start: _, pageNumbers, ...props } = section.props, { start: __, ...numbers } = pageNumbers ?? {}, own: Section = { ...section, props: { ...props, ...(pageNumbers && { pageNumbers: numbers }) }, blocks: section.blocks.slice(at) };
         pages.push({ like: own, parts: [own] });
@@ -124,7 +126,7 @@ const CONTROL_END = { type: 'controlEnd', block: true } as unknown as Block;
 export interface WrittenPages { readonly body: readonly XmlElement[]; readonly masters: readonly XmlElement[]; readonly grid: XmlElement | undefined }
 
 export function writePages(document: WordDocument, target: OdtTarget, master: OdtTarget): WrittenPages {
-  const masters = new MasterWriter(document, master), all = pagesOf(document), controls = new Controls();
+  const masters = new MasterWriter(document, master), all = pagesOf(document, (message) => { target.out.warn(message); }), controls = new Controls();
   const body = all.flatMap(({ like, parts }, i) => {
     const { props } = like, columns = pageColumns(parts), name = masters.write({ ...like, props: { ...props, columns } as SectionProps }, usageOf(props.start)), number = props.pageNumbers?.start, room = roomOf(props);
     let first: FirstBlock | undefined = i || name !== 'Standard' || number !== undefined ? { attributes: { 'style:master-page-name': name }, paragraph: { 'style:page-number': number === undefined ? (i ? 'auto' : undefined) : String(number) } } : undefined;

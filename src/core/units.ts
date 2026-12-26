@@ -5,7 +5,9 @@ import { entryOf } from './entries.ts';
 export const POINTS_PER_INCH = 72;
 
 export const twips = (value: number): number => value / 20;          // Word: twentieths of a point
-export const fromTwips = (points: number): number => Math.round(points * 20);
+// Word has no longer ones than 22 inches. Beyond 32,767 it takes them for negative ones: what was to be far to the right is far to the left.
+const LONGEST = 31680;
+export const fromTwips = (points: number): number => Math.max(-LONGEST, Math.min(LONGEST, Math.round(points * 20)));
 
 export const emu = (value: number): number => value / 12700;         // DrawingML: English metric units
 export const fromEmu = (points: number): number => Math.round(points * 12700);

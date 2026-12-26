@@ -26,6 +26,21 @@ test('working days', () => check({
   'WORKDAY.INTL("1/1/2012",30,17)': 40944, 'WORKDAY.INTL("1/1/2012",90,11)': 41013, 'WORKDAY.INTL("1/1/2012",1,"1111111")': '#VALUE!', 'WORKDAY.INTL("1/1/2012",30,0)': '#NUM!', 'WORKDAY(40909,-1)': 40907,
 }, { A1: 41235, A2: 41247, A3: 41295, B1: 39778, B2: 39786, B3: 39834 }));
 
+// Day by day is what these mean, and what they are held against: there may be a hundred thousand of them, each over a hundred years.
+test('working days a long way off, with holidays in a row and at weekends', async () => {
+  const holidays = [40000, 40001, 40002, 40003, 40004, 40005, 40010, 40100, 40101, 40107, 39990, 39983, 39982, 39981], off = `{${holidays.join(';')}}`, cases: Record<string, number> = {};
+  for (const week of ['0000011', '1010100', '0111111']) for (const from of [39989, 40000, 40003]) for (const count of [1, 4, 5, 6, 23, 80, 2000, -1, -5, -7, -31, -2000]) {
+    let day = from;
+    for (let left = Math.abs(count); left; ) {
+      day += Math.sign(count);
+      if (week[(day + 5) % 7] === '0' && !holidays.includes(day)) left--;
+    }
+    cases[`WORKDAY.INTL(${from},${count},"${week}",${off})`] = day;
+  }
+  expect(await results(cases)).toEqual(cases);
+  await check({ 'WORKDAY(45000,1E+300,B1)': '#NUM!', 'WORKDAY(45000,-1E+9,B1)': '#NUM!', 'WORKDAY(45000,2000000,B1)': 2_845_001 }, { B1: 45001 });
+});
+
 test('days from 1904', async () => {
   const cases: Cases = { 'DATE(1904,1,1)': 0, 'DATE(2024,1,1)': 43830, 'YEAR(0)': 1904, 'WEEKDAY(0)': 6, 'DATEVALUE("1/1/1904")': 0, 'DATE(1903,1,1)': '#NUM!', 'YEAR("1/1/2024")': 2024 };
   expect(await results(cases, {}, { calculation: { date1904: true } })).toEqual(cases);

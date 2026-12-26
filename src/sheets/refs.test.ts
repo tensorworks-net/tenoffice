@@ -38,6 +38,14 @@ test.each([
   expect(areaName(parseArea(text)!)).toBe(text);
 });
 
+// Asked of Excel 2021 with one sheet of each name. It has none around XFE1, and none around 'Sheet.1', which are as good with them.
+test('names of sheets that Excel puts into quotes', () => {
+  for (const name of ['A1', 'C3PO', 'R2D2', 'R1C1x', 'RC1x', 'C1_x', 'RC', 'c', 'TRUE', 'Rev.C', 'Q1.2024', 'C.', 'a.b.c', '1a', 'a-b', "it's"]) {
+    expect(prefixName({ sheet: name })).toBe(`'${name.replace("'", "''")}'!`);
+  }
+  for (const name of ['ABCD1', 'a1b', 'A1_x', 'RCx', 'R_1', 'C_1', '_a', 'ünï', '日本', 'x²']) expect(prefixName({ sheet: name })).toBe(`${name}!`);
+});
+
 test('sheets are told apart from books', () => {
   expect(scanPrefix("'C:\\x\\[b.xlsx]S 1:S 2'!A1", 0)?.sheet).toEqual({ book: 'C:\\x\\b.xlsx', sheet: 'S 1', last: 'S 2' });
   expect(scanPrefix('2024!A1', 0)?.sheet).toEqual({ sheet: '2024' });

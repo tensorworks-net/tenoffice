@@ -102,19 +102,18 @@ function workdayAfter(at: At, from: number, count: number, free: Value, off: Res
   if (from < 0) return NUM;
   if (count === 0) return Math.floor(from);
   if (ends.every(Boolean)) return VALUE;
-  const step = Math.sign(count);
-  let day = Math.floor(from), left = Math.abs(count);
-  if (left > 1000 && !days.size) { // whole weeks at once
-    const weeks = Math.floor(left / ends.filter((one) => !one).length) - 1;
-    day += step * weeks * 7;
-    left -= weeks * ends.filter((one) => !one).length;
+  const step = Math.sign(count), start = Math.floor(from), isFree = (day: number): boolean => ends[(weekday(day, at.book.date1904) + 6) % 7]!;
+  const isThere = (day: number): boolean => day >= 0 && day <= LAST_DATE;
+  const next = (day: number): number => { do day += step; while (isThere(day) && isFree(day)); return day; };
+  // Whole weeks at once, then days, and one more for each holiday on the way.
+  const each = ends.filter((one) => !one).length, weeks = Math.ceil(Math.abs(count) / each) - 1;
+  let day = start + step * weeks * 7;
+  for (let left = Math.abs(count) - weeks * each; left > 0 && isThere(day); left--) day = next(day);
+  for (const holiday of [...days].filter((one) => (one - start) * step > 0 && !isFree(one)).sort((a, b) => (a - b) * step)) {
+    if (!isThere(day) || (day - holiday) * step < 0) break;
+    day = next(day);
   }
-  while (left > 0) {
-    day += step;
-    if (day < 0 || day > LAST_DATE) return NUM;
-    if (!ends[(weekday(day, at.book.date1904) + 6) % 7] && !days.has(day)) left--;
-  }
-  return day;
+  return isThere(day) ? day : NUM;
 }
 
 // ---- differences ----

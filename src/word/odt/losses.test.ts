@@ -36,6 +36,13 @@ test('what the format has no word for is told, each kind once', async () => {
   for (const [document, message] of cases) expect(await told(document), String(message)).toEqual([expect.stringMatching(message)]);
 });
 
+test('a section that begins in the middle of a page cannot have headers of its own on the next one', async () => { // 0667-docx.docx
+  const headers = Object.fromEntries(['a', 'b'].map((id) => [id, { blocks: [paragraph(id)] }])), first = { ...SECTION, headers: { default: 'a' } };
+  const of = (more: Partial<SectionProps>) => createDocument([paragraph('one', { section: first } as object), paragraph('two')], { section: { ...SECTION, start: 'continuous', ...more }, headers });
+  expect(await told(of({ headers: { default: 'b' } }))).toEqual([expect.stringMatching(/in the middle of a page/)]);
+  expect(await told(of({}))).toEqual([]);
+});
+
 test('text below notes that go on is written, without its looks', async () => {
   const document = createDocument('a', { noteSeparators: { footnote: { notice: { blocks: [paragraph([run('goes ', { bold: true }), run('on')])] } } } });
   expect((await read(await write(document, { kind: 'text', flat: false }))).noteSeparators).toEqual({ footnote: { notice: { blocks: [paragraph('goes on')] } } });

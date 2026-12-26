@@ -23,7 +23,7 @@ RANGES = {
     **{('ind', side): WIDE for side in ('left', 'right', 'start', 'end', 'firstLine', 'hanging')}, **{('spacing', side): (0, 31680) for side in ('before', 'after')},
 }
 LENGTHS = {
-    ('bookmarkStart', 'name'): 40, ('comment', 'initials'): 9, ('comment', 'author'): 255, ('sym', 'font'): 31, ('font', 'name'): 31, ('altName', 'val'): 31, ('lvlText', 'val'): 31, ('name', 'val'): 253,
+    ('bookmarkStart', 'name'): 40, ('comment', 'initials'): 9, ('comment', 'author'): 255, ('sym', 'font'): 31, ('font', 'name'): 31, ('lvlText', 'val'): 31, ('name', 'val'): 253,
     **{('rFonts', script): 31 for script in ('ascii', 'hAnsi', 'cs', 'eastAsia')}, **{(name, 'val'): 253 for name in ('pStyle', 'rStyle', 'tblStyle', 'basedOn', 'next', 'link', 'numStyleLink', 'styleLink')},
 }
 STORIES = re.compile(r'^word/(document|footnotes|endnotes|comments|header[^/]*|footer[^/]*)\.xml$')

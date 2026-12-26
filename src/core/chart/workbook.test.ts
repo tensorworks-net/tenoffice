@@ -142,6 +142,12 @@ test('values of hidden categories come from the workbook', () => {
   expect(withHidden(read, undefined)).toBe(read);
 });
 
+test('a date among names is a name as well while it is hidden', () => {
+  const { chart, data } = updateWorkbook(newChart('column', { categories: { values: ['a', 45658, 45659], format: 'm/d/yyyy' }, series: [{ values: { values: [1, 2, 3] } }] }), undefined), [one] = chart.series;
+  const read: Chart = { ...chart, hiddenCategories: [1], series: [{ ...one!, categories: { ...one!.categories!, values: ['a', null, '1/2/2025'] } }] };
+  expect(withHidden(read, data).series[0]!.categories!.values).toEqual(['a', '1/1/2025', '1/2/2025']);
+});
+
 test('a group whose first member is hidden is named there again', () => {
   const { chart, data } = updateWorkbook(newChart('column', { categories: { values: ['a', 'b', 'c'], levels: [['x', null, 'y']] }, series: [{ values: { values: [1, 2, 3] } }] }), undefined), [one] = chart.series;
   const read: Chart = { ...chart, hiddenCategories: [0], series: [{ ...one!, categories: { ...one!.categories!, values: [null, 'b', 'c'], levels: [[null, 'x', 'y']] } }] };

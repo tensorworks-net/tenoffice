@@ -2,6 +2,7 @@
 // c:strLit.
 import { attribute, child, elements, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import type { ChartData, DataValue } from '../model.ts';
+import { simpleText } from '../paint/number.ts';
 import { extensions, fieldsOf, parseNumber, type Codec, type Mutable } from './codec.ts';
 import { FILTER, type FileData } from './filter.ts';
 import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
@@ -74,6 +75,10 @@ const points = (values: readonly DataValue[], formats?: ChartData['formats']): X
 
 export const isNumeric = (data: ChartData): boolean =>
   !data.levels && !data.values.some(isWord) && (data.format !== undefined || data.values.some((value) => typeof value === 'number'));
+
+// Numbers among names are names too, as the cells show them. Excel has '1/2/2025' for a date there.
+export const named = (data: ChartData, date1904?: boolean): ChartData => (data.levels || data.format === undefined || isNumeric(data) ? data
+  : { ...data, values: data.values.map((value) => (typeof value === 'number' ? simpleText(value, data.format!, date1904) : value)) });
 
 export function writeData(data: ChartData, context: WriteContext, numeric = isNumeric(data)): XmlElement {
   const kind = data.levels ? 'multiLvlStr' : numeric ? 'num' : 'str';

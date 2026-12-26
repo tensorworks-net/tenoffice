@@ -202,8 +202,10 @@ export function scanPrefix(source: string, at: number): { readonly sheet: SheetP
   };
 }
 
-const NEEDS_NO_QUOTES = /^[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*$/u;
-const LOOKS_LIKE_A_CELL = /^(?:[a-z]{1,3}\d+|r\d*(?:c\d*)?|c\d*|true|false)$/i;
+// Excel has quotes around whatever begins like a cell of the R1C1 kind ('C3PO', 'R2D2'), and around most names with a point in them ('Rev.C',
+// 'Q1.2024', but not Sheet.1). LibreOffice has them around all of these, and both read them everywhere.
+const NEEDS_NO_QUOTES = /^[\p{L}_\\][\p{L}\p{M}\p{N}_\\]*$/u;
+const LOOKS_LIKE_A_CELL = /^(?:[a-z]{1,3}\d+$|(?:r|c|rc)(?:\d|$)|(?:true|false)$)/i;
 const isPlainName = (name: string): boolean => NEEDS_NO_QUOTES.test(name) && !LOOKS_LIKE_A_CELL.test(name);
 
 export function prefixName({ book, sheet, last }: SheetPrefix): string {
