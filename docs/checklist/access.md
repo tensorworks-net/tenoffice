@@ -9,6 +9,19 @@ for faults, measures how far each piece of text is from its letters on the canva
 made afresh, looks for a word with the browser's search, and takes the time. `test/access.corpus.ts` compares, without a browser, what is
 told with what is drawn: no letter may be on a page and not in its tree, or the other way round. The rest is in the unit tests.
 
+Of 30 documents of each application in Chromium, and four of each in Firefox and WebKit, axe-core finds no fault that is ours (what a document
+lacks, such as headings in their order, is its authors' matter), all is where its letters are and is found, and what is written is told. What it
+costs, in milliseconds, for half of the pages and for 95 % of them, on a server with other work:
+
+| | Tree | Elements | After a letter |
+| --- | --- | --- | --- |
+| Word | 5, at first | 2, 7 | 1.4, 5 |
+| Slides | 5, at first | 1, 3 | 1.6, 5 |
+| Sheets, a window of some 600 cells | 8, at first | 10, 21 | 6, 18 |
+
+"At first" is before the browser has compiled the code. Then a page of Word takes 4 to 7 for both together. The code is about 32 KB compressed
+for who edits Word documents, and is loaded after the page is painted.
+
 `[x]` done · `[~]` partly · `[ ]` missing · `[-]` not planned
 
 ## What is told
@@ -90,5 +103,5 @@ to call these.
 | **Slides**: their order | `moveSlides` |
 
 The inputs give these keys to the commands on drawings by themselves: a selection is of text or cells, or of drawings (`isDrawn`). Ctrl+Alt+5 leads from
-the text or the cells to the drawings, as in Office, Escape back, and Enter, F2 or typing into the text of a shape. On a sheet nobody can write in a
-shape yet. What takes a mode of its own (points, cropping, parts of a chart) is up to the application.
+the text or the cells to the drawings, as in Office, Escape back, and Enter, F2 or typing into the text of a shape, on a sheet too.
+What takes a mode of its own (points, cropping, parts of a chart) is up to the application.

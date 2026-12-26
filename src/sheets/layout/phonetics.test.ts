@@ -3,6 +3,7 @@ import { geometryOf } from './geometry.ts';
 import { measureRows } from './heights.ts';
 import { looksOf } from './look.ts';
 import { textBlock } from './block.ts';
+import { paintCells } from './cells.ts';
 import { environment, leaves, workbookOf } from './testing.ts';
 
 const TEXT = '東京都の人', LETTER = 11;
@@ -25,6 +26,12 @@ test('readings are centered or spread over their text, and go with it to the nex
   expect(centered[1]!.x + centered[1]!.width / 2).toBeCloseTo(4.5 * LETTER);
   expect(readings(xml('fullwidthKatakana', 'distributed')).of[0]!.map(({ text }) => text)).toEqual([...'トウキョウト', 'ガ']);
   expect(readings(xml('fullwidthKatakana', 'left'), 4 * LETTER + 1).of.map((items) => items.map(({ text }) => text).join(''))).toEqual(['トウキョウト', '東京都の', 'ガ', '人']);
+});
+
+test('where only one line has room, it is there with its readings', () => {
+  const wrapped = { align: { wrap: true } }, cells = { A1: { value: TEXT, extra: xml('fullwidthKatakana', 'left'), phonetic: true, format: wrapped } };
+  const scene = paintCells(workbookOf({ cells, columns: { A: { width: 4 } }, rows: { 1: { height: 14, custom: true } } }), 0, { top: 0, left: 0, bottom: 0, right: 0 }, environment, { gridLines: false });
+  expect(leaves(scene).flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('')).toMatch(/^トウキョウト東京[^人]*$/);
 });
 
 test('a row is higher only where a cell shows them', () => {

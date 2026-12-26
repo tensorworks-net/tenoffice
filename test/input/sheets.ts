@@ -2,7 +2,6 @@
 // the sheet and carries drawings from one to the others.
 import { newChart } from '@tensorworks-net/tenoffice/core/chart/edit';
 import { shape, textBox, type NewDrawing } from '@tensorworks-net/tenoffice/core/drawing/edit';
-import { applyAll } from '@tensorworks-net/tenoffice/core/document';
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
 import { PIXELS_PER_POINT } from '@tensorworks-net/tenoffice/core/paint';
 import { editPresentation } from '@tensorworks-net/tenoffice/slides/edit';
@@ -27,10 +26,11 @@ const section = (id: string): HTMLElement => document.getElementById(id)!;
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 const DRAWN: readonly NewDrawing[] = [
   shape('roundRect', at(20, 120, 90, 40), { text: 'in a shape' }), textBox(at(130, 120, 100, 40)),
-  { type: 'chart', frame: at(20, 180, 200, 120), chart: newChart('column', { Sales: { a: 3, b: 5 } }) },
+  { type: 'chart', frame: at(20, 180, 200, 120), chart: newChart('column') },
 ];
 
-const start = sheets.begin(), book = editWorkbook<WorkbookSelection>(applyAll(start, insertDrawings(start, 0, DRAWN, canvasFonts()).ops));
+const book = editWorkbook<WorkbookSelection>(sheets.begin());
+book.apply(insertDrawings(book.document, 0, DRAWN, canvasFonts()).ops);
 const text = editDocument<WordSelection>(word.begin()), show = editPresentation<PresentationSelection>(slides.begin());
 await Promise.all([
   showSheets(section('sheet'), book, undefined), showWord(section('word'), text, undefined),

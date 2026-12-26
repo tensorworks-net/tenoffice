@@ -63,9 +63,12 @@ in 1.2 s, and are saved in 5.5 s; 100 slides open in 2.4 s, the first is painted
 ## The show (`show/`)
 
 `./dev node test/show.browser.ts` plays a deck that has everything in Chromium, and any others with the frames counted. On a server
-without a graphics card six of ten animated decks came to 48 to 60 frames a second; texts of 100 and 200 letters with shadows and
-reflections, each letter flying in by itself, to 41 and 46. Making and painting a frame takes 1 to 6 ms of that.
+without a graphics card nine of ten animated decks came to 48 to 60 frames a second (of three of them the first three slides),
+also texts of 100 and 200 letters with shadows and reflections, each letter flying in by itself. Half of the frames of a deck are
+made and painted in 2 to 6 ms, one in a hundred takes 20 to 80 ms.
 
+- [ ] Transitions without a halt at their beginning: the first frame, for which a canvas paints both slides anew, takes 110 to 140 ms
+  in the tenth deck (`BetterSlideTransitions.pptx`), and a transition of half a second has 33 frames a second because of that
 - [x] Forth and back through steps and slides, first, last, by number, the one seen before; hidden slides are passed over but can be gone to
 - [x] A click ends what still moves; a slide that takes no clicks (`advClick="0"`) still takes them for its animations
 - [x] Slides that go on by themselves, once their animations have played; loops, kiosks, a range of slides, a custom show and back from it
