@@ -60,7 +60,7 @@ export function makePivot(
   const source = parseRange(wanted.source.replaceAll('$', '')) ? sourceName(sheets[place.sheet]!, place.range) : wanted.source;
   const shared = Object.keys(caches).find((key) => entryOf(caches, key)!.source?.toLowerCase() === source.toLowerCase()),
     key = shared ?? id ?? newId('p', caches);
-  const cache = shared === undefined ? { source, fields: read().columns.map(({ name }) => ({ name })) } : entryOf(caches, shared)!;
+  const cache = withColumns(shared === undefined ? { source, fields: [] } : entryOf(caches, shared)!, read());
   const name = freeName(sheets.flatMap(({ pivots = [] }) => pivots.map((pivot) => pivot.name)));
   return {
     key, cache,
@@ -73,6 +73,14 @@ export function makePivot(
     ),
   };
 }
+
+// The source may have columns that are newer than what others share. Their order is set right when all of them are refreshed.
+function withColumns(cache: PivotCache, { columns }: PivotData): PivotCache {
+  const known = new Set(cache.fields.map(({ name }) => name.toLowerCase()));
+  const added = columns.flatMap(({ name }) => (known.has(name.toLowerCase()) ? [] : [{ name }]));
+  return added.length ? { ...cache, fields: [...cache.fields, ...added] } : cache;
+}
+
 const USUAL_STYLE: NonNullable<PivotTable['style']> = { name: 'PivotStyleLight16', rowHeaders: true, columnHeaders: true };
 
 // Whether a field can be summed: it has no texts, as far as one can see.

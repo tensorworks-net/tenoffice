@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { createWorkbook } from '../create.ts';
 import { select } from '../edit/selection.ts';
-import { deleteCells } from '../edit/structure.ts';
+import { deleteCells, insertLines } from '../edit/structure.ts';
 import { enterValue } from '../edit/enter.ts';
 import { environment } from '../layout/testing.ts';
 import type { Workbook } from '../model.ts';
@@ -261,6 +261,14 @@ test('tables of the same data share it, and are refreshed together', () => {
   const edited = applyAll(two, enterValue(two, select(1, 'D2'), 1000).ops),
     after = done(edited, refreshPivot(edited, at)).sheets[0]!.grid;
   expect([after.cell(7, 1)?.value, after.cell(7, 6)?.value]).toEqual([1140, 1140]);
+});
+
+test('a table of data that has got a column since another one was made of it can show that, and the other one stays right', () => {
+  const one = made({ rows: ['Region'], values: ['Price'] }), wider = applyAll(one, insertLines(one, select(1, 'B1:B9'), 'columns').ops);
+  const named = ['Shop', 1, 2, 3, 4, 5].reduce((book: Workbook, value, row) => applyAll(book, enterValue(book, select(1, `B${row + 1}`), value).ops), wider);
+  const two = done(named, createPivot(named, select(0, 'F5'), { source: 'Sales', rows: ['Item'], values: ['Shop'] })), { grid } = two.sheets[0]!;
+  expect(two.pivotCaches![Object.keys(two.pivotCaches!)[0]!]!.fields.map(({ name }) => name)).toEqual(['Region', 'Shop', 'Item', 'Date', 'Price', 'Pieces']);
+  expect([grid.cell(7, 1)?.value, grid.cell(7, 6)?.value]).toEqual([150, 15]);
 });
 
 test('an empty table keeps a place, until something is put into it', () => {

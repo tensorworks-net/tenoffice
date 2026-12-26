@@ -91,7 +91,7 @@ export function createPivot(
     { pivotCaches: caches } = workbook,
     set = { ...cache, fields };
   return worked(workbook, selection, key, context, [
-    ...(caches && Object.hasOwn(caches, key) && equal(fields, cache.fields)
+    ...(caches && equal(fields, entryOf(caches, key)?.fields)
       ? []
       : [caches ? { path: ['pivotCaches', key], set } : { path: ['pivotCaches'], set: { [key]: set } }]),
     ...addPivot(index, sheet, { ...pivot, range: cellName(row, column) }),
