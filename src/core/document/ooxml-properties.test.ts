@@ -33,6 +33,19 @@ test('a time has its zone, which other formats leave out', () => {
   expect([created, modified]).toEqual(['2020-01-02T03:04:05.123456Z', '2020-01-02']);
 });
 
+// Asked of Word 2021, which said that the files with the dates as they were are corrupted.
+test.each([
+  ['2007-06-20T07:59:00-13:00', '2007-06-20T20:59:00Z'], ['2007-06-20T07:59:00+14:00', '2007-06-19T17:59:00Z'], ['2007-06-20T07:59Z', '2007-06-20T07:59:00Z'], ['2007-06-20T24:00:00Z', '2007-06-21T00:00:00Z'],
+])('a time that Office does not read is written as it does: %s', (date, written_) => {
+  expect(readProperties(written({ created: date, printed: date, custom: { on: date } }))).toMatchObject({ created: written_, printed: written_ });
+});
+
+test('a date before 1601, where the count of Office begins, is left out, or a text', () => {
+  const file = written({ title: 't', created: '1500-10-13T18:06:00Z', custom: { on: '1500-10-13T18:06:00Z' } });
+  expect(readProperties(file)).toEqual({ title: 't', custom: { on: '1500-10-13T18:06:00Z' } });
+  expect([...file.text('/docProps/custom.xml')].join('')).toContain('vt:lpwstr');
+});
+
 test('parts are found by the relationships of strict files too', () => {
   const file = new Package();
   file.set('/p/app.xml', 'application/xml', '<Properties xmlns="http://purl.oclc.org/ooxml/officeDocument/extendedProperties"><Company>C</Company></Properties>');

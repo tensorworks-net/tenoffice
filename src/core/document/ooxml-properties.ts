@@ -22,6 +22,7 @@ const COUNTED: ReadonlySet<string> = new Set([
 ].map((name) => `ep:${name}`));
 const CUSTOM = '{D5CDD505-2E9C-101B-9397-08002B2CF9AE}'; // the set that custom properties are in
 const DATES: ReadonlySet<string> = new Set<TextKey>(['printed', 'created', 'modified']);
+const FIRST_DATE = Date.UTC(1601, 0, 1), PLAIN_DATE = /^\d{4}(-\d\d(-\d\d(T([01]\d|2[0-3]):\d\d:\d\d(\.\d+)?Z)?)?)?$/;
 
 // The three parts, by the relationships they are found by (the second is that of ISO "strict" files).
 const PARTS = {
@@ -87,8 +88,19 @@ const DATE_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)?$/;
 
 function writeVariant(value: Variant): XmlElement {
   if (typeof value === 'boolean') return xml('vt:bool', null, String(value));
-  if (typeof value === 'string') return xml(DATE_TIME.test(value) ? 'vt:filetime' : 'vt:lpwstr', null, value);
+  if (typeof value === 'string') {
+    const date = DATE_TIME.test(value) ? officeDate(value) : undefined;
+    return xml(date ? 'vt:filetime' : 'vt:lpwstr', null, date ?? value);
+  }
   return xml(Number.isInteger(value) && Math.abs(value) < 2 ** 31 ? 'vt:i4' : 'vt:r8', null, String(value));
+}
+
+// A date as Office reads it, or nothing: it refuses the whole file for one that is none or before 1601, and for a time without seconds or
+// with a zone that is more than 12 hours behind Greenwich or 13 before it. OpenDocument says no zone.
+function officeDate(value: string): string | undefined {
+  const text = value.replace(/T\d\d:\d\d(:\d\d(\.\d+)?)?$/, '$&Z'), time = Date.parse(text);
+  if (!(time >= FIRST_DATE)) return undefined;
+  return PLAIN_DATE.test(text) ? text : new Date(time).toISOString().replace('.000Z', 'Z');
 }
 
 export function writeProperties(file: Package, properties: DocumentProperties): void {
@@ -98,10 +110,8 @@ export function writeProperties(file: Package, properties: DocumentProperties): 
     file.relate('', types[0], name);
   };
   const write = (names: Readonly<Record<string, TextKey>>): XmlElement[] => Object.entries(names).flatMap(([name, key]) => {
-    const value = properties[key];
-    if (!value || (DATES.has(key) && Number.isNaN(Date.parse(value)))) return []; // Office refuses a file for a bad date
-    // These have a time with its zone or none, and OpenDocument gives none.
-    return name.startsWith('dcterms:') ? xml(name, { 'xsi:type': 'dcterms:W3CDTF' }, value.replace(/T\d\d:\d\d(:\d\d(\.\d+)?)?$/, '$&Z')) : xml(name, null, value);
+    const given = properties[key], value = given && DATES.has(key) ? officeDate(given) : given;
+    return value ? xml(name, name.startsWith('dcterms:') ? { 'xsi:type': 'dcterms:W3CDTF' } : null, value) : [];
   });
   const extra = parseXml(`<extra>${properties.extra ?? ''}</extra>`);
   const left = (name: string): XmlElement[] => [...elements(extra, name)].flatMap((root) => [...elements(root)]);
