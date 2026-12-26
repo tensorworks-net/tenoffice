@@ -55,6 +55,21 @@ test('one style of tables looks as the theme of each slide has it', async () => 
   expect(looks.map((look) => new RegExp(`style:name="${look}"[^]*?draw:fill-color="([^"]*)"`).exec(written)?.[1])).toEqual(['#156082', '#0000ff']);
 });
 
+test('East Asian text goes by what the styles say of it, also those of the shape', async () => {
+  const start = createPresentation(), [title] = start.slides[0]!.shapes, written = new TextDecoder().decode(await fodp.write!(withSlide({ shapes: [{ ...title, text: richText('A 가') } as Shape] })));
+  const file = written.replace(/<style:style [^>]*style:name="[^"]*-title"[^]*?<\/style:style>/, (style) => style.replace(/style:font-(size|weight)-asian="[^"]*"/g, '').replace(/fo:font-(size|weight)="[^"]*"/g, '')
+    .replace('<style:text-properties ', '<style:text-properties fo:font-size="40pt" fo:font-weight="bold" style:font-size-asian="24pt" '));
+  const [shape] = (await fodp.read!(new TextEncoder().encode(file))).slides[0]!.shapes, [first] = (shape as Shape).text!.blocks as Paragraph[];
+  expect(first!.content).toMatchObject([{ text: 'A ', props: {} }, { text: '가', props: { size: 24, bold: false } }]);
+});
+
+test('what is on a layer that is not shown is hidden', async () => {
+  const written = new TextDecoder().decode(await fodp.write!(withSlide({ shapes: [{ type: 'shape', id: '1', geometry: { preset: 'rect' }, frame: BOX }] })));
+  const file = written.replace('</draw:layer-set>', '<draw:layer draw:name="mine" draw:display="none"/></draw:layer-set>').replace(/(<draw:custom-shape[^>]*draw:layer=")layout/, '$1mine'), said: string[] = [];
+  expect((await fodp.read!(new TextEncoder().encode(file), { onWarning: ({ message }) => { said.push(message); } })).slides[0]!.shapes).toMatchObject([{ hidden: true }]);
+  expect(said).toEqual([expect.stringContaining('Layers')]);
+});
+
 test('the lines of a chart title are in one paragraph', async () => {
   const chart = { plots: [{ id: 'a', type: 'pie' }], axes: [], series: [{ plot: 'a', index: 0, values: { values: [1, 2] } }], title: { text: { blocks: [paragraph([run('One')]), paragraph([run('Two')])] } } } as const;
   const written = new TextDecoder().decode(await fodp.write!(withSlide({ shapes: [{ type: 'chart', id: '1', frame: BOX, chart }] })));

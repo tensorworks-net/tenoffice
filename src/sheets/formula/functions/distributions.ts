@@ -228,6 +228,7 @@ const oldNormalInverse = fn([number], (p) => normalInverse(p));
 const studentByTails = fn([number, integer, integer], (t, freedom, tails) => (t < 0 || freedom < 1 || (tails !== 1 && tails !== 2) ? NUM : tails * studentTail(t, freedom)));
 // With one degree of freedom, Excel divides by the tangent of nothing.
 const noStudent = (p: number, freedom: number): CellError => (p === 0 && freedom === 1 ? DIV0 : NUM);
+// Above 1 the documentation has #NUM!, Excel itself goes on below 0.
 const studentTwoTails = fn([number, integer], (p, freedom) => (p <= 0 || p >= 2 || freedom < 1 ? noStudent(p, freedom) : p <= 1 ? studentPoint(p / 2, freedom) : -studentPoint(1 - p / 2, freedom)));
 const gammaLogarithm = fn([number], (x) => (x <= 0 ? NUM : logGamma(x)));
 

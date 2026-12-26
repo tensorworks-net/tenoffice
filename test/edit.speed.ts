@@ -72,8 +72,8 @@ measure('merging 1,000 changes, one by one', () => ({ me: new Replica(pages(), 9
 });
 measure('two people typing 2,000 letters each, who hear of every one', () => [new Replica(pages(), 1), new Replica(pages(), 2)] as const, ([ann, bob]) => {
   for (let i = 0; i < 2000; i++) {
-    bob.merge([ann.commit([body({ retain: 500_000 + i }, { insert: 'x' })]).change]);
-    ann.merge([bob.commit([body({ retain: 1_000_001 + 2 * i }, { insert: 'y' })]).change]);
+    bob.merge(ann.commit([body({ retain: 500_000 + i }, { insert: 'x' })]).changes);
+    ann.merge(bob.commit([body({ retain: 1_000_001 + 2 * i }, { insert: 'y' })]).changes);
   }
   return 4000;
 });
@@ -153,8 +153,8 @@ for (const [name, ops] of [
   ['the same as a complete command', (plain: Workbook) => [grid(EDIT), ...shiftReferences(plain, '1', EDIT)]],
 ] as const) {
   measure(name, () => ({ me: new SharedWorkbook(book(100_000), 1), ops: ops(book(100_000)) }), ({ me, ops }) => {
-    const { change } = me.commit(ops);
-    if (change.ops.length !== 1) throw new Error(`${change.ops.length} operations are sent`);
+    const sent = me.commit(ops).changes.flatMap((change) => change.ops);
+    if (sent.length !== 1) throw new Error(`${sent.length} operations are sent`);
   });
 }
 measure('a second row among 100,000 formulas', () => {
@@ -183,8 +183,8 @@ measure('undoing a filter over 100,000 rows', () => {
 }, (me) => void me.toggle([[1, 1, 1]], true));
 measure('somebody else hears of a filter over 100,000 rows', () => {
   const plain = list();
-  return { you: new SharedWorkbook(plain, 2), change: new SharedWorkbook(plain, 1).commit(filterColumn(plain, here, 0, AREA).ops).change };
-}, ({ you, change }) => void you.merge([change]));
+  return { you: new SharedWorkbook(plain, 2), changes: new SharedWorkbook(plain, 1).commit(filterColumn(plain, here, 0, AREA).ops).changes };
+}, ({ you, changes }) => void you.merge(changes));
 measure('undoing a row among 100,000 formulas', () => {
   const me = new SharedWorkbook(book(100_000), 1);
   me.commit([grid(EDIT)]);

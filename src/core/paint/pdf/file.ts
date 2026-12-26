@@ -3,6 +3,7 @@
 import { concat } from '../../package/bytes.ts';
 import { crc32 } from '../../package/checksum.ts';
 import { zlib } from '../../package/deflate.ts';
+import type { Cipher } from './encrypt.ts';
 
 // Numbers, booleans, arrays and objects (dictionaries) stand for themselves, strings for text.
 export type PdfValue = number | boolean | string | Ref | Name | Raw | readonly PdfValue[] | PdfDictionary;
@@ -65,11 +66,14 @@ const PACKED = 100;                        // objects in one compressed stream
 export class PdfFile {
   readonly #parts: Uint8Array[] = [];
   #length = 0;
+  #table?: number;                         // the object that says where the others are, and is not encrypted
   #count = 0;                              // of objects
   readonly #places: { readonly stream?: number; readonly at: number }[] = []; // by number: in which stream and which one there, or where in the file
   readonly #waiting: { readonly id: number; readonly text: string }[] = [];
+  readonly #cipher?: Cipher;
 
-  constructor() {
+  constructor(cipher?: Cipher) {
+    this.#cipher = cipher;
     this.#append(Uint8Array.of(...bytes('%PDF-1.7\n%'), 0xe2, 0xe3, 0xcf, 0xd3, 10)); // the last are to tell that it is not text
   }
 
@@ -89,16 +93,25 @@ export class PdfFile {
     return ref;
   }
 
-  // Compressed, unless the dictionary says that the data is already in a form of its own.
+  // Compressed, unless the dictionary says that the data is already in a form of its own. The dictionary may have no text in it:
+  // that would have to be encrypted by itself, as that of other objects is with the stream they are in.
   stream(dictionary: PdfDictionary, data: Uint8Array | string, ref = this.reserve()): Ref {
     const plain = typeof data === 'string' ? bytes(data) : data;
     const packed = dictionary.Filter ? plain : zlib(plain);
     const isSmaller = !dictionary.Filter && packed.length < plain.length;
     this.#places[ref.id] = { at: this.#length };
-    const body = isSmaller ? packed : plain;
+    const written = isSmaller ? packed : plain, body = this.#cipher && ref.id !== this.#table ? this.#cipher.encrypt(written) : written;
     this.#append(bytes(`${ref.id} 0 obj\n${write({ ...dictionary, ...isSmaller && { Filter: name('FlateDecode') }, Length: body.length })}\nstream\n`));
     this.#append(body);
     this.#append(bytes('\nendstream\nendobj\n'));
+    return ref;
+  }
+
+  // For what may not be packed: what says how to open all others.
+  #plain(value: PdfValue): Ref {
+    const ref = this.reserve();
+    this.#places[ref.id] = { at: this.#length };
+    this.#append(bytes(`${ref.id} 0 obj\n${write(value)}\nendobj\n`));
     return ref;
   }
 
@@ -128,7 +141,8 @@ export class PdfFile {
   // Everything is in; `trailer` names the catalog and the information.
   finish(trailer: PdfDictionary): Uint8Array<ArrayBuffer> {
     this.#pack();
-    const table = this.reserve(), start = this.#length;
+    const lock = this.#cipher && this.#plain(this.#cipher.dictionary), table = this.reserve(), start = this.#length;
+    this.#table = table.id;
     this.#places[table.id] = { at: start };
     const rows = new Uint8Array((this.#count + 1) * 7), view = new DataView(rows.buffer);
     view.setUint16(5, 0xffff);             // object 0 is the head of the free ones
@@ -139,7 +153,7 @@ export class PdfFile {
       view.setUint32(id * 7 + 1, place.stream ?? place.at);
       view.setUint16(id * 7 + 5, place.stream === undefined ? 0 : place.at);
     }
-    this.stream({ Type: name('XRef'), W: [1, 4, 2], Size: this.#count + 1, ID: this.#identity(), ...trailer }, rows, table);
+    this.stream({ Type: name('XRef'), W: [1, 4, 2], Size: this.#count + 1, ID: this.#identity(), Encrypt: lock, ...trailer }, rows, table);
     this.#append(bytes(`startxref\n${start}\n%%EOF\n`));
     return concat(this.#parts);
   }

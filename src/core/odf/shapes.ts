@@ -5,7 +5,7 @@ import type { Connector, Drawing, Frame, Geometry, Group, ImageChange, ImageFill
 import { entryOf, setEntry } from '../entries.ts';
 import { isNowhere, pointBounds } from '../paint/bounds.ts';
 import type { PathData } from '../paint/scene.ts';
-import { child, elements, isElement, serialize, textContent, type XmlElement } from '../package/xml.ts';
+import { child, elements, isElement, serialize, textContent, xml, type XmlElement } from '../package/xml.ts';
 import type { Hyperlink } from '../text/properties.ts';
 import { readBorders, readPadding, toLine } from './borders.ts';
 import { readChart } from './charts.ts';
@@ -20,7 +20,7 @@ import { CORNER_ROOM, fillOf, frameGraphicOf, graphicOf, isTextFrame, lineOf, pa
 import { writeZip } from '../package/zip.ts';
 import { pack } from './output.ts';
 import { MIME, type OdfFile } from './package.ts';
-import { keepElement } from './kept.ts';
+import { keepElement, KEPT_INSIDE, LISTENERS, PDF } from './kept.ts';
 import { linkTo } from './links.ts';
 import { geometryOf, parsePath, parsePoints } from './paths.ts';
 import type { OdfStyle, OdfStyles } from './styles.ts';
@@ -70,9 +70,6 @@ export function styleOf({ attributes }: XmlElement, { styles, usualStyle }: Pick
 const ACTIONS: Readonly<Record<string, string>> = {
   'next-page': 'nextslide', 'previous-page': 'previousslide', 'first-page': 'firstslide', 'last-page': 'lastslide', stop: 'endshow', 'last-visited-page': 'lastslideviewed',
 };
-// What the model has no place for, and only means something here: areas of a picture that are links, what text goes around, what a picture was made from.
-export const KEPT_INSIDE: ReadonlySet<string> = new Set(['draw:image-map', 'draw:contour-polygon', 'draw:contour-path', 'loext:signatureline', 'loext:qrcode']);
-export const LISTENERS = 'office:event-listeners';
 
 function baseOf(element: XmlElement, input: OdfInput): Pick<Shape, 'id' | 'name' | 'title' | 'description' | 'hidden' | 'decorative' | 'link' | 'locks' | 'extra'> {
   const { attributes } = element, style = styleOf(element, input), graphic = input.styles.attributes(style, 'style:graphic-properties');
@@ -88,7 +85,7 @@ function baseOf(element: XmlElement, input: OdfInput): Pick<Shape, 'id' | 'name'
   const locks = (graphic['style:protect'] ?? '').split(/\s+/).flatMap((word) => (word === 'position' ? ['move'] : word === 'size' ? ['resize'] : word === 'content' ? ['text'] : []));
   return defined({
     id: input.id(element), name: attributes['draw:name'] || undefined, title: about('svg:title'), description: about('svg:desc'),
-    hidden: attributes['draw:display'] === 'none' ? true : undefined, decorative: graphic['loext:decorative'] === 'true' ? true : undefined, link, locks: locks.length ? locks : undefined,
+    hidden: attributes['draw:display'] === 'none' || input.hiddenLayers?.has(attributes['draw:layer'] ?? '') ? true : undefined, decorative: graphic['loext:decorative'] === 'true' ? true : undefined, link, locks: locks.length ? locks : undefined,
     extra: kept.length ? kept.map((one) => serialize(one)).join('') : undefined,
   });
 }
@@ -305,20 +302,24 @@ const NONE_LINE = { fill: NONE } as const, NO_LOOK = { fill: NONE, line: NONE_LI
 
 export const framePadding = ({ attributes }: Graphic): number | undefined => readPadding(attributes, 'left');
 
+// A frame may have one picture in several forms, the best one first. What is shown is one that can be drawn here; the others are kept.
 function readImage(images: readonly XmlElement[], frame: Frame, { attributes }: Graphic, input: OdfInput): ImageFill | undefined {
-  let media: string | undefined, svg: string | undefined, url: string | undefined;
+  let svg: string | undefined, url: string | undefined;
+  const ids: string[] = [], typeOf = (id: string): string => entryOf(input.media.media, id)!.type;
   for (const image of images) {
     const href = image.attributes['xlink:href'], id = input.media.add(input.file, href, image);
     if (id === undefined) {
       if (href && !input.file.isFlat && !/^(\.\/|ObjectReplacements\/|Pictures\/)/.test(href)) url ??= href;
-    } else if (entryOf(input.media.media, id)!.type === 'image/svg+xml') svg ??= id;
-    else media ??= id;
+    } else if (typeOf(id) === 'image/svg+xml') svg ??= id;
+    else ids.push(id);
   }
+  const media = ids.find((id) => typeOf(id) !== PDF) ?? ids[0], others = ids.filter((id) => id !== media);
   if (!media && !svg && !url) return undefined;
   const shown = media ?? svg, natural = shown ? pictureSize(entryOf(input.media.media, shown)!.data) : undefined, crop = readCrop(attributes['fo:clip'], natural);
   const changes = readChanges(attributes), opacity = percent(attributes['draw:image-opacity'] ?? attributes['draw:opacity']);
   return defined<ImageFill>({
     type: 'image', media: media ?? svg, svg: media ? svg : undefined, url: shown ? undefined : url, crop, opacity: opacity === undefined || opacity >= 1 ? undefined : opacity, changes: changes.length ? changes : undefined,
+    extra: others.length ? others.map((id) => serialize(xml('draw:image', { 'xlink:href': id }))).join('') : undefined,
   });
 }
 

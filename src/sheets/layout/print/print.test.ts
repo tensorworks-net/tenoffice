@@ -155,7 +155,8 @@ test('empty cells with lines around them make a page in an OpenDocument, those w
   expect(count({ rows: { 12: { format: internFormat(yellow) } } })).toBe(2);
   expect(count({ rows: { 12: { format: internFormat(boxed) } } })).toBe(3);
   expect(count({ conditions: [{ ranges: 'A12', priority: 1, format: yellow, rule: { type: 'blanks' } }] })).toBe(2);
-  expect(count({ conditions: [{ ranges: 'A12', priority: 1, format: boxed, rule: { type: 'blanks' } }] })).toBe(3);
+  // The line below row 7 is at the edge of the next page too, over which a title could go.
+  expect(count({ cells: { ...cells, A7: { format: { borders: { bottom: { style: 'thin' } } } }, B8: { value: 'x', format: { align: { horizontal: 'centerContinuous' } } }, C8: { format: { align: { horizontal: 'centerContinuous' } } } } })).toBe(3);
 });
 
 test('a column with lines makes no pages in an OpenDocument, but as many as it is long in Excel', () => {

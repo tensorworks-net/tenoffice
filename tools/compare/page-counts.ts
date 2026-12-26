@@ -83,7 +83,7 @@ async function bookmarksOf(file: string, count: number): Promise<{ readonly name
 async function look({ sha256, path, password, format }: CorpusDocument): Promise<{ readonly ours: number; readonly theirs: number; readonly lines: readonly string[] }> {
   const { meta, pages } = await readReference(sha256), opened = await readDocument({ sha256, ...(password !== undefined && { password }), path: join(LAB, 'corpus', path) }), fonts = fontsOf(opened.document);
   const workbook = asInLibreOffice(opened.document as Workbook, fonts, format), environment = { fonts, paper: SCREEN, emptyPages: false, now: new Date(meta.rendered) };
-  const visible = workbook.sheets.flatMap(({ state = 'visible', type }, i) => (state === 'visible' && type !== 'dialog' ? [i] : [])), chosen = visible.filter((i) => !workbook.sheets[i]!.page?.skip);
+  const visible = workbook.sheets.flatMap(({ state = 'visible' }, i) => (state === 'visible' ? [i] : [])), chosen = visible.filter((i) => !workbook.sheets[i]!.page?.skip);
   const sheets = chosen.length ? chosen : visible, layouts = new Map<number, { readonly layout?: PageLayout; readonly cells: readonly Stretch[] }>();
   const theirs = meta.pages ?? pages.length, enough = 2 * Math.max(MOST_PAGES, theirs);
   let ours = 0;

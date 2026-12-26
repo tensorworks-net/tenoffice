@@ -20,6 +20,16 @@ export interface OdfPieces {
 
 const LARGE = 2 ** 20;                     // bytes
 
+// Whoever opened a file is told the same only once.
+export function onlyOnce({ onWarning }: ReadOptions): NonNullable<ReadOptions['onWarning']> {
+  const told = new Set<string>();
+  return (warning) => {
+    const key = `${warning.where ?? ''} ${warning.message}`;
+    if (!told.has(key)) onWarning?.(warning);
+    told.add(key);
+  };
+}
+
 export interface Directory {
   readonly path: string;
   readonly type: string;

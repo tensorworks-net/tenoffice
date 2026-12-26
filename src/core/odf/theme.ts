@@ -13,9 +13,10 @@ const SLOTS = words<ThemeSlot>({
 const sameRgb = (a: Color, b: Color): boolean => 'rgb' in a && 'rgb' in b && a.rgb.toUpperCase() === b.rgb.toUpperCase();
 
 export function readTheme(element: XmlElement | undefined, fallback: Theme = OFFICE_THEME): Theme {
-  const colors = child(element, 'loext:theme-colors'), found: Partial<Record<ThemeSlot, Color>> = {};
+  // LibreOffice 7.3 to 7.5 had the names of DrawingML.
+  const colors = child(element, 'loext:theme-colors') ?? child(element, 'loext:color-table'), found: Partial<Record<ThemeSlot, Color>> = {};
   for (const { attributes } of elements(colors, 'loext:color')) {
-    const slot = SLOTS.read(attributes['loext:name']), value = color(attributes['loext:color']);
+    const said = attributes['loext:name'] ?? '', slot = SLOTS.read(said) ?? (Object.hasOwn(fallback.colors, said) ? said as ThemeSlot : undefined), value = color(attributes['loext:color']);
     if (slot && value) found[slot] = sameRgb(value, fallback.colors[slot]) ? fallback.colors[slot] : value;
   }
   if (!Object.keys(found).length) return fallback;

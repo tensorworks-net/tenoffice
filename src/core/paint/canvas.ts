@@ -39,7 +39,7 @@ function painterOf(context: Context, options: PaintOptions): Painter {
     context,
     visible: options.visible ? intersection(options.visible, visible) : visible,
     createCanvas: options.createCanvas ?? ((width, height) => new OffscreenCanvas(width, height)),
-    ...(options.moving && { base: matrixOf(context) }),
+    base: matrixOf(context),
   };
 }
 
@@ -124,13 +124,13 @@ function drawImage(painter: Painter, item: ImageItem): void {
 
 function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false, contents?: Contents): void {
   const { context } = painter;
-  if (painter.base && drawSprite(painter, group, (inner) => drawGroup(inner, group))) return;
+  if (drawSprite(painter, group, (inner) => drawGroup(inner, group))) return;
   const { items, transform, opacity = 1, effects = [], blend } = group;
   if (opacity <= 0) return;
   context.save();
   const inside = transform ? placed(painter, transform) : painter;
   if (effects.length || blend || blendsInside(items) || (opacity < 1 && !fadesAsOne(items) && !isOnePicture(painter, items))) {
-    const layer = layerOf(inside, { of: group, as: onlyBehind ? 'behind' : '', shown: items, area: effectsBounds(group) }, (inner) => {
+    const layer = layerOf(inside, { of: group, as: onlyBehind ? 'behind' : '', shown: items, area: effectsBounds(group), isCostly: effects.length > 0 }, (inner) => {
       if (effects.length) drawWithEffects(inner, group, effects, onlyBehind);
       else drawItems(inner, group);
     });

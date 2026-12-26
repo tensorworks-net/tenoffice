@@ -214,7 +214,7 @@ function readText(drawn: Shape, client: Client, placeholder: Placeholder | undef
 function withoutText({ body, ...drawn }: Shape, client: Client, placeholder: Placeholder | undefined): Shape {
   const never = drawn.connector || placeholder?.type === 'slideImage' || (drawn.geometry && 'preset' in drawn.geometry && drawn.geometry.preset === 'line');
   if (drawn.text && body && isWordArt({ body }) && /[^\s_]/.test(plainText(drawn.text))) return { ...drawn, body }; // has it in the DrawingML, also as a placeholder
-  if (drawn.text && (client.text.length || placeholder)) return { ...drawn, ...(body && { body }), text: { blocks: [] } };
+  if (drawn.text && (client.text.length || placeholder)) return { ...drawn, ...(body && { body }), text: richText() };
   return !body || never ? drawn : { ...drawn, body, text: drawn.text ?? richText() };
 }
 

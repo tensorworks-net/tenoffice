@@ -108,3 +108,12 @@ describe('a pie', () => {
     expect(middle(2)).toBeGreaterThan(radius);
   });
 });
+
+test('an automatic marker is as large as the width of the line says, though it is not seen', () => {
+  const heightAt = (width: number): number => {
+    const one = { ...series(0, 'Ann', NAMES, data(1, 2, 3, 4)), line: { width, fill: { type: 'none' } } } as Series;
+    return box(painted(chart([], { type: 'line', markers: true }, { series: [one] }), ...SIZE), { element: 'series', series: 0, point: 1 }).height;
+  };
+  expect(heightAt(3.75) - heightAt(2.25)).toBeCloseTo(4, 5);
+  expect(heightAt(6) - heightAt(2.25)).toBeCloseTo(10, 5);
+});

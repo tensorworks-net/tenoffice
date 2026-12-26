@@ -34,7 +34,7 @@ export function drawCartesian(plots: readonly PlotView[], arrangement: Arrangeme
       const offset = offsets.get(view) ?? 0;
       return [...drawTrendlines(view, space, offset, kit), ...drawErrorBars(view, space, offset, kit)];
     });
-    return { items: [...DRAWERS[plot.plot.type]!(plot, space, kit), ...acrossSeries(plot, space, kit), ...onto], marks: marksOf(plot, space) };
+    return { items: [...DRAWERS[plot.plot.type]!(plot, space, kit), ...acrossSeries(plot, space, kit), ...onto], marks: marksOf(plot, space, kit) };
   });
   return [
     ...plotBackground(inner, kit),
@@ -60,7 +60,7 @@ function offsetsOf(plot: PlotView, space: Space): Map<SeriesView, number> {
   return offsets;
 }
 
-function marksOf(plot: PlotView, space: Space): Mark[] {
+function marksOf(plot: PlotView, space: Space, kit: Kit): Mark[] {
   if (!plot.series.some(labelsOf)) return [];
   const { type } = plot.plot, stacked = isStackedPlot(plot.plot);
   if (BARS.has(type)) {
@@ -71,7 +71,7 @@ function marksOf(plot: PlotView, space: Space): Mark[] {
   }
   const radius = type === 'bubble' ? bubbleRadius(plot, space) : undefined;
   return plot.series.flatMap((view) => view.points.flatMap((point): Mark[] => {
-    const [x, y] = space.place(point.at, point.to), r = radius?.(point) ?? (type === 'area' ? 0 : markerSize(view, point) / 2);
+    const [x, y] = space.place(point.at, point.to), r = radius?.(point) ?? (type === 'area' ? 0 : markerSize(view, point, kit) / 2);
     if (!isIn(space.box, [x, y])) return [];
     const bottom = type === 'area' ? space.place(point.at, stacked ? point.from : space.ground)[1] : y;
     return [{ view, point, grows: 'up', usual: usualPosition(view), box: { x: x - r, y: Math.min(y, bottom) - r, width: 2 * r, height: Math.abs(bottom - y) + 2 * r } }];

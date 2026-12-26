@@ -28,9 +28,9 @@ test('a history is shortened, and someone who was away brings over what they did
 
   const old = new Replica(START, { epoch: 100 }), fresh = new Replica(document, { client: 13, epoch: 101 });
   old.merge(history);
-  const { change, refused } = carryOver([late!], old, fresh);
+  const { changes, refused } = carryOver([late!], old, fresh);
   expect(refused).toEqual([]);
-  ann2.merge([change]);
+  ann2.merge(changes);
   bob2.merge(decodeChanges(encodeChanges([...ann2.changes()])));
   expect(ann2.document).toEqual({ list: ['new', 'b', 'x', 'c'], body: richText('Bob: again Hello dear world!') });
   expect(bob2.document).toEqual(ann2.document);

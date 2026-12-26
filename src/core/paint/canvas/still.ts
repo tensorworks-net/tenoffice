@@ -44,7 +44,7 @@ export function paintAfter(painter: Painter, given: Scene, before: Shown | undef
 }
 
 // What a group looks like besides its items. The rest says what is shown, not how.
-type Look = Exclude<keyof GroupItem, 'type' | 'items' | 'tag' | 'link' | 'source'>;
+type Look = Exclude<keyof GroupItem, 'type' | 'items' | 'tag' | 'link' | 'field' | 'source'>;
 const LOOKS = Object.keys({ transform: 0, clip: 0, clipRule: 0, opacity: 0, effects: 0, blend: 0 } satisfies Record<Look, 0>) as Look[];
 const isGroup = (item: Item | undefined): item is GroupItem => item?.type === 'group';
 

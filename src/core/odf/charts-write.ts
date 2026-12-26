@@ -32,6 +32,8 @@ interface Size { readonly width: number; readonly height: number }
 export function writeChart(chart: Chart, size: Size, target: OdfTarget): InnerDocument {
   if (!target.inSheets && (chart.hiddenCategories?.length || chart.series.some(({ hidden }) => hidden))) target.out.warn('What the filter of a chart hides is left out, with its data');
   if (chart.plots.some(({ type, upDownBars }) => upDownBars && type !== 'stock')) target.out.warn('Bars between the lines of a chart are left out');
+  if (chart.roundedCorners) target.out.warn('Charts have no round corners in this format');
+  if (chart.series.some(({ effects }) => effects)) target.out.warn('Shadows and glows in charts are left out');
   if (chart.title?.overlay) target.out.warn('Titles that lie over the plot area of a chart are written as others, which make room');
   return new ChartWriter(withoutHidden(chart), size, target).write();
 }

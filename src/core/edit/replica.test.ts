@@ -103,8 +103,8 @@ describe('several people', () => {
 
   test('several stretches that get the same are one operation, and only what is typed inside of one of them gets it too', () => {
     const start = { ...START, body: richText('abcdefghij') }, [ann, bob] = people(start), bold = { bold: true };
-    const { change } = ann!.commit([body({ retain: 2, props: bold }, { retain: 2 }, { retain: 2, props: bold }, { retain: 2 }, { retain: 2, props: bold })]);
-    expect(change.ops).toEqual([{ object: '/body', format: [[0, 0], [0, 1], [0, 4], [0, 5], [0, 8], [0, 9]], props: bold }]);
+    const { changes: [change] } = ann!.commit([body({ retain: 2, props: bold }, { retain: 2 }, { retain: 2, props: bold }, { retain: 2 }, { retain: 2, props: bold })]);
+    expect(change!.ops).toEqual([{ object: '/body', format: [[0, 0], [0, 1], [0, 4], [0, 5], [0, 8], [0, 9]], props: bold }]);
     bob!.commit([body({ retain: 1 }, { insert: '1' }, { retain: 2 }, { insert: '2' }, { retain: 2 }, { insert: '3' }, { retain: 2 }, { insert: '4' }, { retain: 2 }, { insert: '5' })]);
     expect(sync(ann!, bob!).body.blocks[0]).toEqual(paragraph([run('a1b', bold), run('c2d'), run('e3f', bold), run('g4h'), run('i5j', bold)]));
     ann!.toggle([[1, 1, 1]], true);

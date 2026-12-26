@@ -69,6 +69,23 @@ test('a color is half transparent by three operations, of which PowerPoint moves
   expect(alpha).toBeCloseTo(0.5, 2);
 });
 
+test('so is a color of which the middle operation is given in parts of a pixel, but a picture is not one with its shadow', () => { // bars of a chart
+  const PURPLE = 0xff9999, PATTERN_INVERT = 0x5a, PATTERN_AND = 0xa0, SOURCE_AND = 0x88, bar: Matrix = [33, 0, 0, 13, 74, 240], exact: Matrix = [32.9, 0, 0, 12.4, 74.1, 240.8];
+  const { scene } = record((recorder) => {
+    recorder.blit(rasterOperation(PATTERN_INVERT, PURPLE), bar, EVERYTHING);
+    recorder.blit(rasterOperation(PATTERN_AND, 0), exact, EVERYTHING);
+    recorder.blit(rasterOperation(PATTERN_INVERT, PURPLE), bar, EVERYTHING);
+  });
+  expect(scene).toHaveLength(1);
+  expect((scene[0] as PathItem).fill).toEqual(solid([153, 153, 255, 1]));
+
+  const mask = raster(0, 0, 0, 255, 9, 9, 9, 255);
+  expect(record((recorder) => {
+    recorder.blit(rasterOperation(SOURCE_AND, 0, mask), bar, EVERYTHING);
+    recorder.blit(rasterOperation(SOURCE_AND, 0, mask), exact, EVERYTHING);
+  }).scene).toHaveLength(2);
+});
+
 test('operations somewhere else do not combine, and those that do nothing are left out', () => {
   const PAINT_BLACK = rasterOperation(0xee, 0, raster(0, 0, 0, 255)), DARKEN = rasterOperation(0x88, 0, raster(9, 9, 9, 255, 99, 99, 99, 255));
   const { scene } = record((recorder) => {

@@ -173,10 +173,15 @@ hand to the canvas. The browser draws every 17 ms.
 
 ## Files afterwards
 
-- [x] What a command has done is still there when the file is opened again: `test/slides-kept.corpus.ts` does each of the 141 commands to real
-  presentations, saves them in all three formats and compares, command by command. KEPT
+- [x] What a command has done is still there when the file is opened again: `test/slides-kept.corpus.ts` does each of the 127 commands, those on charts and
+  SmartArt in all their kinds, to real presentations, saves them in all three formats and compares, command by command. Of 1,386 commands on 375
+  presentations of the corpus all were kept in .pptx, 1,344 in .ppt and 1,268 in .odp. What these two formats have no place for comes with a warning
+- [~] Without one, a few things of .ppt and .odp are still different; they are listed by the script and are up to the writers of these formats
 - [x] Other programs open them: `test/slides-saved.corpus.ts` does ten commands each to 200 presentations and has the files checked by the schemas and the
-  rules that PowerPoint goes by, and opened by LibreOffice. SAVED
+  rules that PowerPoint goes by, and opened by LibreOffice. 398 as .pptx: editing broke no rule; 200 as .ppt: one, in one file; 200 as .odp: four kinds of
+  attributes in nine files that LibreOffice reads all the same. LibreOffice opened all 798, and has fewer words of five: footers, which it takes for settings
+  of the page, rows of tables that are merged as a whole, and a title that is WordArt in a .ppt
+- [-] In PowerPoint itself none was opened: there is none here
 
 ## Clipboard (HTML, SVG and PNG in `slides/edit/clipboard`, an entry point of its own, for it paints and reads pages)
 

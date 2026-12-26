@@ -1,5 +1,7 @@
-// Pictures in PDF: JPEG as it is, PNG as it is where PDF can read it, anything else as pixels.
-import { readJpeg, withoutContradiction } from '../../image/jpeg.ts';
+// Pictures in PDF: JPEG as it is, PNG as it is where PDF can read it, anything else as pixels. Or all of them only as fine as
+// somebody wants them.
+import { isJpeg, readJpeg, withoutContradiction } from '../../image/jpeg.ts';
+import { encodeJpeg } from '../../image/jpeg-writer.ts';
 import { decodePng, encodePng, isPng, readPng } from '../../image/png.ts';
 import type { Raster } from '../../image/raster.ts';
 import { crc32 } from '../../package/checksum.ts';
@@ -17,26 +19,70 @@ const GRAY = name('DeviceGray'), RGB = name('DeviceRGB'), CMYK = name('DeviceCMY
 
 const MOST_PIXELS = 2 ** 25;               // that are drawn: a drawing says any size it likes
 
-export function addImage(shared: Pick<Shared, 'file' | 'made' | 'createCanvas' | 'archive' | 'isShort'>, { media: { data }, source }: LoadedImage, filters: readonly ImageFilter[]): Ref | undefined {
-  const { file, createCanvas, archive } = shared;
+// How large pictures may be, if they are not to be as they are.
+export interface PictureSize {
+  readonly density?: number;               // at most so many pixels to the inch, where the picture is largest
+  readonly quality?: number;               // of photos, 0–1, as JPEG
+}
+
+// All that is on the pages. They are written at the end, when it is known how large each of them is shown.
+export class Pictures {
+  readonly #used = new Map<string, { readonly ref: Ref; readonly image: LoadedImage; readonly filters: readonly ImageFilter[]; width: number; height: number }>();
+  readonly #file: PdfFile;
+  readonly #size: PictureSize;
+
+  constructor(file: PdfFile, size: PictureSize = {}) {
+    this.#file = file;
+    this.#size = size;
+  }
+
+  // `width` and `height` are those of the whole picture on the page, in points.
+  use(id: string, image: LoadedImage, filters: readonly ImageFilter[], width: number, height: number): Ref {
+    const key = `${id} ${JSON.stringify(filters)}`, known = this.#used.get(key);
+    if (!known) this.#used.set(key, { ref: this.#file.reserve(), image, filters, width, height });
+    else Object.assign(known, { width: Math.max(known.width, width), height: Math.max(known.height, height) });
+    return known?.ref ?? this.#used.get(key)!.ref;
+  }
+
+  finish(shared: ForPictures): void {
+    for (const { ref, image, filters, width, height } of this.#used.values()) {
+      const made = pictureFor(shared, image, filters, this.#size, { width, height }) ?? NOTHING;
+      this.#file.stream(made.dictionary, made.data, ref);
+    }
+    this.#used.clear();
+  }
+}
+type ForPictures = Pick<Shared, 'file' | 'made' | 'createCanvas' | 'archive' | 'isShort'>;
+// One pixel, which is not drawn.
+const NOTHING: Ready = { dictionary: { ...IMAGE, Width: 1, Height: 1, ImageMask: true, BitsPerComponent: 1 }, data: Uint8Array.of(0x80) };
+
+function pictureFor(shared: ForPictures, image: LoadedImage, filters: readonly ImageFilter[], { density = Infinity, quality }: PictureSize, shown: { readonly width: number; readonly height: number }): Ready | undefined {
+  const { file, createCanvas, archive } = shared, { media: { data }, source } = image;
+  const wanted = (density / 72) * Math.max(shown.width / image.width, shown.height / image.height), isLarge = wanted < WORTH;
   // In an archive the amounts of ink have to say what color they are.
   const isVague = archive && readJpeg(data)?.components === 4 && !profileIn(data, 4);
+  let ready: Ready | undefined;
   if (!filters.length && !isVague) {
-    const spaceOf = (channels: number): PdfValue => colors(shared, data, channels), ready = jpeg(data, spaceOf) ?? undamaged(() => png(data, spaceOf));
-    if (ready) return file.stream(ready.dictionary, ready.data);
+    const spaceOf = (channels: number): PdfValue => colors(shared, data, channels);
+    ready = jpeg(data, spaceOf) ?? undamaged(() => png(data, spaceOf));
+    if (ready && !isLarge && quality === undefined) return ready;
   }
-  let raster = isPng(data) && !(createCanvas && profileIn(data, 3)) ? undamaged(() => decodePng(data)) : undefined;
+  let raster = !isLarge && isPng(data) && !(createCanvas && profileIn(data, 3)) ? undamaged(() => decodePng(data)) : undefined;
   if (!raster && source && createCanvas) {       // which has applied the profile, if there is one
-    const smaller = Math.min(1, Math.sqrt(MOST_PIXELS / (source.width * source.height))), [width, height] = [source.width, source.height].map((size) => Math.max(1, Math.floor(size * smaller))) as [number, number];
+    const scale = Math.min(1, isLarge ? wanted : 1, Math.sqrt(MOST_PIXELS / (source.width * source.height))), [width, height] = [source.width, source.height].map((size) => Math.max(1, Math.floor(size * scale))) as [number, number];
     const context = contextOf(createCanvas(width, height));
+    context.imageSmoothingQuality = 'high';
     context.drawImage(source, 0, 0, width, height);
     raster = { width, height, data: new Uint8Array(context.getImageData(0, 0, width, height).data) };
   }
   if (!raster && !createCanvas) shared.isShort = true;
-  if (!raster) return undefined;
+  if (!raster) return ready;
   filterPixels(raster.data, filters);
-  return addRaster(file, raster, archive);
+  const made = readyRaster(file, raster, archive, isJpeg(data) ? quality ?? USUAL_QUALITY : quality, isJpeg(data));
+  return ready && ready.data.length <= made.data.length ? ready : made;
 }
+const WORTH = 0.9;                         // it is made smaller only if it gets at least so much smaller
+const USUAL_QUALITY = 0.9;                 // of a photo that is made smaller
 
 // Browsers show some pictures that are too damaged for us.
 const undamaged = <T>(read: () => T): T | undefined => { try { return read(); } catch { return undefined; } };
@@ -86,7 +132,10 @@ function png(data: Uint8Array, spaceOf = (channels: number): PdfValue => (channe
 }
 
 // Colors and alpha are two pictures, the second the mask of the first. PNG has the more compact ways to write both.
-export function addRaster(file: PdfFile, { width, height, data }: Raster, archive?: ArchiveLevel): Ref {
+export const addRaster = (file: PdfFile, raster: Raster, archive?: ArchiveLevel): Ref => { const { dictionary, data } = readyRaster(file, raster, archive); return file.stream(dictionary, data); };
+
+// `quality`: a photo may be a JPEG, and one that was no photo so far only if that is much smaller.
+function readyRaster(file: PdfFile, { width, height, data }: Raster, archive?: ArchiveLevel, quality?: number, isPhoto = false): Ready {
   const alpha = new Uint8Array(data.length).fill(255);
   let opaque = true;
   for (let at = 0; at < data.length; at += 4) {
@@ -95,9 +144,11 @@ export function addRaster(file: PdfFile, { width, height, data }: Raster, archiv
     alpha[at] = alpha[at + 1] = alpha[at + 2] = value;
   }
   const mask = opaque ? undefined : png(encodePng({ width, height, data: alpha }))!, color = mask && onlyColor(data);
-  const picture = png(encodePng(color ? { width: 1, height: 1, data: color } : { width, height, data: data.map((value, i) => (i % 4 === 3 ? 255 : value)) }))!;
+  const solid: Raster = color ? { width: 1, height: 1, data: color } : opaque ? { width, height, data } : { width, height, data: data.map((value, i) => (i % 4 === 3 ? 255 : value)) };
+  const photo = quality === undefined || color ? undefined : jpeg(encodeJpeg(solid, { quality }), () => RGB), exact = photo && isPhoto ? undefined : png(encodePng(solid))!;
+  const picture = exact && !(photo && photo.data.length < exact.data.length / 2) ? exact : photo!;
   const more = { Interpolate: archive ? undefined : true }; // they are only as fine as what is on them needs. An archive may not ask for it
-  return file.stream({ ...picture.dictionary, ...more, SMask: mask && file.stream({ ...mask.dictionary, ...more }, mask.data) }, picture.data);
+  return { dictionary: { ...picture.dictionary, ...more, SMask: mask && file.stream({ ...mask.dictionary, ...more }, mask.data) }, data: picture.data };
 }
 
 // The color of a picture that has but one, as shadows do: a single pixel behind the mask is enough for it. The less

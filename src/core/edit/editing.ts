@@ -9,13 +9,16 @@ import type { PlaceIn } from './replica.ts';
 
 export interface Subject<D> {
   readonly document: D;
-  commit(ops: Iterable<Op>): { readonly change: Made; readonly ops: readonly Op[] }; // all of them or, with an error, none
-  toggle(changes: readonly ChangeRange[], off: boolean): { readonly change: Made; readonly ops: readonly Op[] };
+  commit(ops: Iterable<Op>): Made;         // all of them or, with an error, none
+  toggle(changes: readonly ChangeRange[], off: boolean): Made;
   anchor(place: PlaceIn): unknown;         // a place, to be found again after changes
   place(anchor: unknown): PlaceIn | undefined;
   readonly inside?: { readonly history: { areAll(changes: readonly ChangeRange[], off: boolean): boolean } }; // if there are others
 }
-type Made = Pick<Change, 'client' | 'seq'>;
+interface Made {
+  readonly changes: readonly Pick<Change, 'client' | 'seq'>[]; // one after the other, and none if nothing was done
+  readonly ops: readonly Op[];
+}
 
 export interface EditOptions<S> {
   readonly join?: string;                // an edit is one step with the one before if they have the same: 'typing'
@@ -79,17 +82,17 @@ export class Editing<D, S = unknown> {
     }
     const kept = keep(this.#selection, this.#subject);
     const before = this.document;
-    const { change, ops: done } = this.#subject.commit(list);
+    const { changes, ops: done } = this.#subject.commit(list);
     this.#selection = selection === undefined ? restore(kept, this.#subject) : selection;
     if (!done.length) return;
 
     const now = Date.now(), last = this.done.at(-1);
     const after = keep(this.#selection, this.#subject);
     if (join !== undefined && last?.join === join && !this.undone.length && now - last.time <= this.#joinWithin) {
-      last.changes = and(last.changes, change);
+      last.changes = and(last.changes, changes);
       last.after = after;
       last.time = now;
-    } else this.done.push({ changes: and([], change), before: kept, after, ...(join !== undefined && { join }), time: now });
+    } else this.done.push({ changes: and([], changes), before: kept, after, ...(join !== undefined && { join }), time: now });
     this.undone.length = 0;
     this.#tell(before, done, 'edit');
   }
@@ -122,13 +125,13 @@ export class Editing<D, S = unknown> {
     this.#tell(before, ops, origin);
   }
 
-  // What happens to the document in another way, while the selection stays where it is. With a `change` it is a step.
-  protected take(origin: EditEvent<D>['origin'], act: () => { readonly change?: Made; readonly ops: readonly Op[] }): void {
-    const kept = keep(this.#selection, this.#subject), before = this.document, { change, ops } = act();
+  // What happens to the document in another way, while the selection stays where it is. With `changes` it is a step.
+  protected take(origin: EditEvent<D>['origin'], act: () => Pick<Made, 'ops'> & Partial<Made>): void {
+    const kept = keep(this.#selection, this.#subject), before = this.document, { changes, ops } = act();
     if (!ops.length) return;
     this.#selection = restore(kept, this.#subject);
-    if (change) {
-      this.done.push({ changes: and([], change), before: kept, after: keep(this.#selection, this.#subject), time: -Infinity });
+    if (changes) {
+      this.done.push({ changes: and([], changes), before: kept, after: keep(this.#selection, this.#subject), time: -Infinity });
       this.undone.length = 0;
     }
     this.#tell(before, ops, origin);
@@ -162,10 +165,12 @@ export class Editing<D, S = unknown> {
   }
 }
 
-// Some changes and one more.
-function and(changes: readonly ChangeRange[], { client, seq }: Made): ChangeRange[] {
-  const [whose, first, count] = changes.at(-1) ?? [];
-  return whose === client && first! + count! === seq ? changes.with(-1, [client, first!, count! + 1]) : [...changes, [client, seq, 1]];
+// Some changes and those that follow.
+function and(ranges: readonly ChangeRange[], changes: Made['changes']): readonly ChangeRange[] {
+  const [made] = changes, [whose, first, count] = ranges.at(-1) ?? [];
+  if (!made) return ranges;
+  const { client, seq } = made;
+  return whose === client && first! + count! === seq ? ranges.with(-1, [client, first!, count! + changes.length]) : [...ranges, [client, seq, changes.length]];
 }
 
 const addsFile = (document: unknown, op: Op): boolean =>

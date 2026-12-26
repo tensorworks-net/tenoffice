@@ -23,9 +23,10 @@ export function splitByScript(text: string): { readonly text: string; readonly e
 export function eastAsianProps(attributes: Attributes): CharacterProps | undefined {
   const props: Mutable<CharacterProps> = {}, size = length(attributes['style:font-size-asian']);
   if (size && percent(attributes['style:font-size-asian']) === undefined && size !== length(attributes['fo:font-size'])) props.size = size;
-  const bold = isBold(attributes['style:font-weight-asian']), italic = isItalic(attributes['style:font-style-asian']);
-  if (bold !== undefined && bold !== (isBold(attributes['fo:font-weight']) ?? false)) props.bold = bold;
-  if (italic !== undefined && italic !== (isItalic(attributes['fo:font-style']) ?? false)) props.italic = italic;
+  // What is said of the rest does not hold for it.
+  const bold = isBold(attributes['style:font-weight-asian']) ?? false, italic = isItalic(attributes['style:font-style-asian']) ?? false;
+  if (bold !== (isBold(attributes['fo:font-weight']) ?? false)) props.bold = bold;
+  if (italic !== (isItalic(attributes['fo:font-style']) ?? false)) props.italic = italic;
   for (const _ in props) return props;
   return undefined;
 }

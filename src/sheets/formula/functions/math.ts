@@ -285,7 +285,7 @@ export const functions: Functions = {
   'FLOOR.MATH': fn([number, omittable(number), optional(number)], floorMath),
   'FLOOR.PRECISE': fn([number, omittable(number)], (x, unit) => floorMath(x, unit)),
 
-  FACT: fn([number], (x) => (x < 0 || x > 170 ? NUM : factorial(Math.trunc(x)))), // before it is cut to a whole number
+  FACT: fn([number], (x) => (x < 0 ? NUM : factorial(Math.trunc(x)))), // -0.04 is too small, before it is cut to 0
   COMBIN: fn([integer, integer], combinations),
   COMBINA: fn([integer, integer], (n, k) => (n === 0 && k === 0 ? 1 : n < 0 || k < 0 || (n === 0 && k > 0) ? NUM : combinations(n + k - 1, k))),
   ROMAN: fn([integer, optional(scalar)], roman),

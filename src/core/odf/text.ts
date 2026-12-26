@@ -17,7 +17,7 @@ import { graphicOf, readBody } from './look.ts';
 import { NumbersRead } from './numbering.ts';
 import { hyphensIn, readParagraph } from './paragraph.ts';
 import { mergeLayers, type OdfStyle } from './styles.ts';
-import { integer } from './values.ts';
+import { integer, type Attributes } from './values.ts';
 
 export const characterReader = (input: Pick<OdfInput, 'styles'>, size?: number, drawing = true): CharacterReader => ({
   // LibreOffice writes a font without a name, 'F', where none was given.
@@ -46,9 +46,11 @@ export const lineHeightOf = (style: OdfStyle | undefined, { styles }: Pick<OdfIn
 export const numberingOf = (style: OdfStyle | undefined, { styles }: Pick<OdfInput, 'styles'>): string | undefined => styles.attributes(style, PARAGRAPH)['text:enable-numbering'];
 export const isNumbered = (said: string | undefined, { asksForNumbers }: Pick<OdfInput, 'asksForNumbers'>): boolean => (asksForNumbers ? said === 'true' : said !== 'false');
 
+const defaultsOf = (style: OdfStyle | undefined, { styles }: Pick<OdfInput, 'styles'>): XmlElement | undefined => (style?.family === 'presentation' || style?.family === 'graphic' ? styles.default('graphic') : undefined);
+
 // Formatting that the style of a shape gives its text, for all its levels.
 export function readTextStyle(style: OdfStyle | undefined, input: OdfInput): ListStyle {
-  const defaults = style?.family === 'presentation' || style?.family === 'graphic' ? input.styles.default('graphic') : undefined, layers = textLayers(style, input);
+  const defaults = defaultsOf(style, input), layers = textLayers(style, input);
   const merged = (name: string): XmlElement | undefined => {
     const base = child(defaults, name);
     return mergeLayers([base && { ...base, children: [] }, ...layers.map(({ element }) => child(element, name))]);
@@ -66,6 +68,7 @@ export interface ShapeTextOptions {
   readonly list?: XmlElement | undefined;  // the list style for lists that name none
   readonly indents?: (level: number) => ParagraphProps; // what paragraphs of the shape have that do not say it, without the room for bullets
   readonly numbering?: (level: number) => string | undefined; // what holds for paragraphs that do not say it
+  readonly attributes?: (level: number) => Attributes | undefined; // of the shape's text, for East Asian text in it
   readonly plain?: ParagraphProps | undefined; // what a paragraph outside of lists has, in a shape whose style has bullets for the others
 }
 
@@ -88,12 +91,22 @@ export class ShapeTextReader {
     this.#input = input;
     this.#options = options;
     this.#inline = new InlineReader({
-      span: (name, props) => ({ ...props, ...this.#span(name) }),
-      eastAsian: (props) => this.#eastAsian.get(props),
+      span: (name, props) => {
+        const all = { ...props, ...this.#span(name) };
+        this.#origins.set(all, { below: props, own: () => this.#input.styles.merged(name ? this.#input.styles.find('text', name) : undefined, TEXT)?.attributes });
+        return all;
+      },
+      eastAsian: (props) => this.#eastAsian(props),
       element: (element, props, reader) => this.#element(element, props, reader),
     });
   }
-  readonly #eastAsian = new WeakMap<CharacterProps, CharacterProps>();
+  // Where formatting is from, whose attributes also say what East Asian text looks like. Little text needs them.
+  readonly #origins = new WeakMap<CharacterProps, { readonly below?: CharacterProps; readonly own: () => Attributes | undefined }>();
+  #eastAsian(props: CharacterProps): CharacterProps | undefined {
+    const layers: (Attributes | undefined)[] = [];
+    for (let origin = this.#origins.get(props); origin; origin = origin.below && this.#origins.get(origin.below)) layers.unshift(origin.own());
+    return eastAsianProps(Object.assign({}, ...layers));
+  }
   #numbers = new NumbersRead();
 
   read(parent: XmlElement): RichText {
@@ -123,18 +136,19 @@ export class ShapeTextReader {
   #paragraph(element: XmlElement, list: ListItem | undefined): Paragraph {
     const { styles } = this.#input, style = styles.find('paragraph', element.attributes['text:style-name']);
     const { extra: _, lineHeight: __, ...lines } = readParagraph(styles.merged(style, PARAGRAPH));
-    const character = this.#look(style), hyphens = hyphensIn(styles.merged(style, TEXT));
+    const character = { ...this.#look(style) }, level = Math.min(list?.level ?? 0, 8), hyphens = hyphensIn(styles.merged(style, TEXT));
     let props: ParagraphProps = hyphens.suppressHyphens === false || this.#options.divides ? { ...lines, ...hyphens } : lines;
     if (list) {
       const found = isNumbered(numberingOf(style, this.#input) ?? this.#options.numbering?.(list.level), this.#input) ? readBullet(levelOf(list.style, list.level), this.#input) : undefined;
       const { indentStart, indentFirst } = this.#options.indents?.(list.level) ?? {}, lined = { ...(indentStart !== undefined && { indentStart }), ...(indentFirst !== undefined && { indentFirst }), ...props };
       props = found ? withRoom(lined, found, this.#input.file, list.bullet && found.bullet.type !== 'none') : lined;
-      const level = Math.min(list.level, 8), bullet = this.#numbers.next(level, (list.bullet && found?.bullet) || { type: 'none' }, list.start);
+      const bullet = this.#numbers.next(level, (list.bullet && found?.bullet) || { type: 'none' }, list.start);
       props = { ...props, ...(bullet && { bullet }), ...(level && { level }) };
     } else {
       if (this.#options.plain) props = { ...this.#options.plain, ...props };
       this.#numbers.next(0, undefined);
     }
+    this.#origins.set(character, { own: () => ({ ...this.#options.attributes?.(level), ...styles.merged(style, TEXT)?.attributes }) });
     this.#inline.read(element, character);
     const content = this.#inline.take();
     // A paragraph that is empty has its size from the span in it, if there is one.
@@ -149,9 +163,7 @@ export class ShapeTextReader {
   }
 
   #look(style: OdfStyle | undefined): CharacterProps {
-    const element = this.#input.styles.merged(style, TEXT), props = plain(readCharacter(element, characterReader(this.#input, this.#options.size))), other = element && eastAsianProps(element.attributes);
-    if (other) this.#eastAsian.set(props, other);
-    return props;
+    return plain(readCharacter(this.#input.styles.merged(style, TEXT), characterReader(this.#input, this.#options.size)));
   }
   #span(name: string | undefined): CharacterProps {
     if (!name) return {};
@@ -164,7 +176,9 @@ export class ShapeTextReader {
     const { name, attributes } = element;
     if (name === 'text:a') {
       const { color = LINK, underline = this.#options.underline ?? 'none' } = props;
-      reader.read(element, { ...props, color, underline, link: { ...linkTo(attributes['xlink:href'] ?? '', this.#input), color: 'text' } });
+      const linked = { ...props, color, underline, link: { ...linkTo(attributes['xlink:href'] ?? '', this.#input), color: 'text' } } as const;
+      this.#origins.set(linked, { below: props, own: () => undefined });
+      reader.read(element, linked);
       return true;
     }
     const shown = this.#options.fields?.(element), field = shown === undefined ? this.#field(element) : undefined;
@@ -177,9 +191,13 @@ export class ShapeTextReader {
   }
 }
 
+// All that the style of a shape and those below it say of its text.
+export const attributesOf = (style: OdfStyle | undefined, input: Pick<OdfInput, 'styles'>): Attributes =>
+  Object.assign({}, child(defaultsOf(style, input), TEXT)?.attributes, ...textLayers(style, input).map(({ element }) => child(element, TEXT)?.attributes));
+
 export function readShapeText(element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText {
   const listStyle = readTextStyle(style, input);
-  const { character, paragraph: about = {} } = listStyle.base ?? {}, reader = new ShapeTextReader(input, { size: character?.size, underline: character?.underline, divides: about.suppressHyphens === false, indents: () => about, numbering: () => numberingOf(style, input) });
+  const { character, paragraph: about = {} } = listStyle.base ?? {}, reader = new ShapeTextReader(input, { size: character?.size, underline: character?.underline, divides: about.suppressHyphens === false, indents: () => about, numbering: () => numberingOf(style, input), attributes: () => attributesOf(style, input) });
   return { text: reader.read(element), body: bodyOf(style, input), ...(listStyle && { listStyle }) };
 }
 

@@ -152,7 +152,7 @@ export class Writer {
 
 export class Reader {
   readonly #read: object[] | undefined;
-  #left: number;
+  #left = Infinity;
   readonly #bytes: Uint8Array;
   readonly #view: DataView;
   #at = 0;
@@ -160,17 +160,24 @@ export class Reader {
   readonly #names = [...NAMES];
   readonly #shapes: (readonly string[])[] = [...OBJECTS];
 
-  // `most` is how many things there may be in it. A byte can stand for something that takes a hundred of them in memory. And
-  // what is shared can be in itself over and over, so that is only for what comes from somebody one trusts.
-  constructor(bytes: Uint8Array, { most = Infinity, isShared = false }: { readonly most?: number; readonly isShared?: boolean } = {}) {
+  // What is shared can be in itself over and over, so that is only for what comes from somebody one trusts.
+  constructor(bytes: Uint8Array, { isShared = false }: { readonly isShared?: boolean } = {}) {
     this.#bytes = bytes;
-    this.#left = most;
     if (isShared) this.#read = [];
     this.#view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
   get isAtEnd(): boolean {
     return this.#at >= this.#bytes.length;
+  }
+
+  // How many things there may be in what is read from here on. A byte can stand for something that takes a hundred of them in memory.
+  allow(most: number): void {
+    this.#left = most;
+  }
+
+  #use(count: number): void {
+    if ((this.#left -= count) < 0) throw new RangeError('It is more than a change may be');
   }
 
   byte(): number {
@@ -195,7 +202,8 @@ export class Reader {
   // Of things that take at least a byte each.
   count(): number {
     const count = this.#length();
-    return (this.#left -= count) < 0 ? fail() : count;
+    this.#use(count);
+    return count;
   }
 
   #length(): number {
@@ -256,7 +264,7 @@ export class Reader {
     const number = this.uint();
     if (number === this.#shapes.length) this.#shapes.push(Array.from({ length: this.count() }, () => this.name()));
     const keys = this.#shapes[number] ?? fail();
-    if ((this.#left -= keys.length + 1) < 0) fail();
+    this.#use(keys.length + 1);
     return Object.fromEntries(keys.map((key) => [key, this.value()])); // which is safe for any key
   }
 }

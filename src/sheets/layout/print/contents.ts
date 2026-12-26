@@ -3,7 +3,7 @@
 // others: one cell at the very end of a sheet makes millions, and so a page is painted to find out only if there is no other way.
 // A fill alone makes a sheet longer, but no page worth printing.
 import { maxOf, minOf } from '../../../core/lists.ts';
-import type { Rect } from '../../../core/paint/scene.ts';
+import type { Rect, Scene } from '../../../core/paint/scene.ts';
 import { type CellRange, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET } from '../../grid.ts';
 import type { Cell, CellFormat, CellValue, ConditionalRule, RowInfo, Sheet, Workbook } from '../../model.ts';
 import { parseCell, parseRanges } from '../../refs.ts';
@@ -82,7 +82,7 @@ export class SheetContents implements ShownPages {
     const { grid } = this.#sheet, geometry = this.#geometry;
     if (this.#sure.in(page).length || drawingsIn(this.#sheet, geometry, rangeRect(geometry, page)).length) return true;
     for (const [row, column, cell] of grid.cells(page)) if (this.#isSeen(row, column, cell)) return true;
-    return this.#possible.in(page).length > 0 && paintCells(this.#workbook, this.#index, page, this.#environment, BARE, geometry).length > 0;
+    return this.#possible.in(page).length > 0 && hasMoreThanLines(paintCells(this.#workbook, this.#index, page, this.#environment, BARE, geometry));
   }
 
   // ---- collecting ----
@@ -239,5 +239,8 @@ export class SheetContents implements ShownPages {
     return { top: rows.at(y), left: minOf(ends), bottom: rows.at(y + height - 0.01), right: maxOf(ends) };
   }
 }
+
+// Lines belong to the cells that have them. Those at the edge may be of the page before.
+const hasMoreThanLines = (scene: Scene): boolean => scene.some((item) => (item.type === 'group' ? hasMoreThanLines(item.items) : item.type !== 'path'));
 
 const indexOf = (ranges: readonly CellRange[]): RangeIndex<undefined> => new RangeIndex(ranges.map((range) => ({ range, value: undefined })));

@@ -292,10 +292,13 @@ function makeEntry(name: string, content: CfbSource | CfbStream | Uint8Array, ty
   return { name, type: type ?? STORAGE, clsid: content.clsid, data: new Uint8Array(), inside: content.entries, ...links };
 }
 
-// Shorter names come first, whatever they say.
+// Shorter names come first, whatever they say. The others go by their letters one by one, so a ß does not become SS.
 function compareNames(a: Entry, b: Entry): number {
   if (a.name.length !== b.name.length) return a.name.length - b.name.length;
-  const left = a.name.toUpperCase(), right = b.name.toUpperCase();
+  const [left, right] = [a, b].map(({ name }) => name.replace(/[^]/g, (letter) => {
+    const upper = letter.toUpperCase();
+    return upper.length === 1 ? upper : letter;
+  })) as [string, string];
   return left < right ? -1 : left > right ? 1 : 0;
 }
 

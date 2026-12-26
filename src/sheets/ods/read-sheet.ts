@@ -4,6 +4,7 @@ import type { OdfStyles } from '../../core/odf/styles.ts';
 import { integer, length, type Mutable } from '../../core/odf/values.ts';
 import { elements, own as ownText, type XmlElement } from '../../core/package/xml.ts';
 import type { ReadOptions } from '../../core/document/document.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { internFormat, resolveFormat } from '../format.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS, type CellRange, type Grid } from '../grid.ts';
@@ -44,6 +45,11 @@ interface Run<T> { readonly from: number; readonly to: number; readonly what: T 
 // Formats for dates and so on in cells without one
 const KIND_CODES: Readonly<Record<NonNullable<ValueKind>, (value: number) => string>> = {
   date: (value) => builtinCode(value % 1 ? 22 : 14)!, time: (value) => (value >= 1 ? '[h]:mm:ss' : 'h:mm:ss'), percentage: () => '0.00%', currency: () => '#,##0.00',
+};
+
+const LEFT_OUT: Readonly<Record<string, string>> = {
+  'table:detective': 'Arrows and circles that show where values come from, or are wrong, are left out',
+  'table:cell-range-source': 'Links of cells to those of another file are left out; the cells are as they were last',
 };
 
 export class SheetReader {
@@ -268,6 +274,10 @@ export class SheetReader {
       if (typeof node === 'string' || !('name' in node)) continue;
       if (node.name === 'text:p' || node.name === 'text:list' || node.name === 'text:h') hasText = true;
       else if (node.name === 'office:annotation' || node.name.startsWith('draw:') || node.name.startsWith('dr3d:')) this.held.push({ element: node, row, column });
+      else {
+        const message = entryOf(LEFT_OUT, node.name);
+        if (message) this.#input.warn({ message, where: this.#where });
+      }
     }
     let format = own ?? this.#formatOfColumn(column);
     const result: Mutable<Cell> = {}, stated = readValue(attributes, () => plainOf(element), date1904), formula = attributes['table:formula'];

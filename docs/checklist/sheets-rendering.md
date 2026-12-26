@@ -175,7 +175,7 @@ footer shrink with it.
 - [x] In a PDF the cells are a table with rows, heads and merged cells, which goes on over pages; what is repeated is no content (`tags.ts`)
 - [x] Sheets that are not to be printed, unless they are asked for or there are no others
 - [x] Macro sheets that are not hidden, with their formulas, as worksheets are
-- [-] Dialog sheets are not printed
+- [x] Dialog sheets are printed as they are drawn, without cells
 - [x] Without a print area (`contents.ts`): up to the last cell that shows something, also what text, merged cells and drawings reach. Pages
   without anything are left out, without painting them: one cell at the end of the sheet costs nothing
 - [~] Every row of a sheet is measured before its first page is there, to know how many pages there are. That is quick unless tens of

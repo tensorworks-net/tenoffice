@@ -11,7 +11,7 @@ import { controlsIn } from '../../core/odf/controls.ts';
 import { readFonts } from '../../core/odf/fonts.ts';
 import { keepElement } from '../../core/odf/kept.ts';
 import { OdfMediaReader } from '../../core/odf/media.ts';
-import { OdfFile, type OdfPieces } from '../../core/odf/package.ts';
+import { OdfFile, type OdfPieces, onlyOnce } from '../../core/odf/package.ts';
 import { keepParts } from '../../core/odf/settings.ts';
 import { OdfStyles } from '../../core/odf/styles.ts';
 import { readShapeText } from '../../core/odf/text.ts';
@@ -80,7 +80,7 @@ class Rows implements OdfPieces {
 const isFrom1904 = (body: XmlElement): boolean => child(body, 'table:calculation-settings', 'table:null-date')?.attributes['table:date-value']?.startsWith('1904-01-01') ?? false;
 
 export async function read(data: Uint8Array, options: ReadOptions = {}): Promise<Workbook> {
-  const warn = options.onWarning ?? (() => {}), rows = new Rows(warn), file = await OdfFile.open(data, options, rows);
+  const warn = onlyOnce(options), rows = new Rows(warn), file = await OdfFile.open(data, options, rows);
   const body = child(file.section('content.xml', 'office:body'), 'office:spreadsheet') ?? (file.kind.startsWith('spreadsheet') ? xml('office:spreadsheet') : undefined);
   if (!body) throw new DocumentError('unsupported', 'There are no sheets in the file');
   return readWorkbook(file, body, rows, warn);

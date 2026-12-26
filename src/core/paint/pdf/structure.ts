@@ -5,9 +5,9 @@ import type { Tag } from '../scene.ts';
 import { name, type PdfFile, type PdfValue, type Ref } from './file.ts';
 import { planPage } from './plan.ts';
 
-export type Role = Tag['role'] | 'Document' | 'Link';
+export type Role = Tag['role'] | 'Document' | 'Link' | 'Form' | 'Annot';
 export interface Element {
-  readonly role: Role;
+  role: Role;
   tag?: Partial<Tag>;
   readonly target?: string;                // of a link
   readonly children: (Element | Mark | Annotation)[];
@@ -86,6 +86,13 @@ export class Structure {
     return element;
   }
 
+  // A part of its own, for what can be clicked and is no link.
+  part(role: Role, parent = this.root): Element {
+    const element: Element = { role, children: [] };
+    parent.children.push(element);
+    return element;
+  }
+
   // Both give the number by which the page or the annotation has to say that it is known here.
   addPage(marks: readonly Element[]): number {
     return this.#parents.push(marks) - 1;
@@ -152,7 +159,7 @@ function attributesOf({ role, tag: { alt, columns = 1, rows = 1, scope = 'Column
 export const textOf = ({ children }: Element): string => saidBy([...marksOf(children)]);
 const saidBy = (marks: readonly Mark[]): string => marks.map(({ text }) => text).join('').replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
 
-function* marksOf(children: Element['children']): Generator<Mark> {
+export function* marksOf(children: Element['children']): Generator<Mark> {
   for (const child of children) {
     if ('role' in child) yield* marksOf(child.children);
     else if ('mark' in child) yield child;

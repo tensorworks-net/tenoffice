@@ -136,6 +136,25 @@ export interface GroupItem extends Source {
   readonly blend?: Blend;      // with the items before it in the group around it, which is then drawn by itself first
   readonly link?: { readonly url?: string; readonly anchor?: string; readonly bounds: Rect }; // PDF and SVG make it clickable
   readonly tag?: Tag;
+  readonly field?: Field;      // a PDF can make it a place to fill in
+}
+
+// A place in a form. What the group draws is what is in it now.
+export interface Field {
+  readonly kind: 'text' | 'choice' | 'checkbox' | 'radio';
+  readonly name: string;                   // those of the same name have the same value, and of radio buttons one is on
+  readonly bounds: Rect;                   // where to write or click, in the group's coordinates
+  readonly label?: string;                 // what it asks for
+  readonly value?: string;                 // of a text or a choice, as it is shown
+  readonly checked?: boolean;              // of a box or a button,
+  readonly other?: Scene;                  // and what it would look like otherwise
+  readonly choices?: readonly { readonly text: string; readonly value?: string }[];
+  readonly open?: boolean;                 // something else than the choices may be written
+  readonly lines?: boolean;                // it may have more than one
+  readonly longest?: number;               // so many characters
+  readonly required?: boolean;
+  readonly font?: Font;                    // of what will be written
+  readonly color?: Rgba;
 }
 
 // As CSS and PDF have them.

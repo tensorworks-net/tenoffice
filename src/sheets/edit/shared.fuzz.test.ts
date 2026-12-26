@@ -270,8 +270,8 @@ test(`${RUNS} random sessions converge`, () => {
   const start = plain(START);
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const dice = random(seed);
-    const people = Array.from({ length: 2 + dice(2) }, (_, i) => new SharedWorkbook(START, i + 1));
-    const own = people.map(() => new Map<number, boolean>()), strays = new Set(['Missing']);
+    const people = Array.from({ length: 2 + dice(2) }, (_, i) => new SharedWorkbook(START, { client: i + 1, piece: 2 + dice(20) }));
+    const own = people.map(() => new Map<number, { readonly count: number; off: boolean }>()), strays = new Set(['Missing']);
     for (let step = 0; step < 24; step++) {
       const who = dice(people.length), me = people[who]!, mine = own[who]!, action = dice(10), before = me.document;
       const label = `seed ${seed}, step ${step}`;
@@ -280,20 +280,18 @@ test(`${RUNS} random sessions converge`, () => {
         const compared = (hasLost(me) || isFound(before, strays) || before.sheets.some(({ name }) => NUMBER.test(name))) && ops.some(isStructural)
           ? withoutReferences
           : same;
-        const { change, ops: done } = me.commit(ops);
+        const { changes, ops: done } = me.commit(ops);
         for (const name of straysIn(before, ops)) strays.add(name);
         expect(withoutEdge(compared(me.document)), `${label}: ${JSON.stringify(ops)}`)
           .toEqual(withoutEdge(compared(applyAll(before, ops))));
         expect(plain(applyAll(before, done)), `${label}: what is told`).toEqual(plain(me.document));
         if (compared === same && ops.some(isStructural) && !isExcepted(before, ops, strays)) {
-          expect(change.ops.filter(saysReferences), `${label}: ${JSON.stringify(ops)}`).toEqual([]);
+          expect(changes.flatMap((change) => change.ops).filter(saysReferences), `${label}: ${JSON.stringify(ops)}`).toEqual([]);
         }
-        if (change.ops.length) mine.set(change.seq, false);
+        if (changes.length) mine.set(changes[0]!.seq, { count: changes.length, off: false });
       } else if (action < 8 && mine.size) {
-        const seq = [...mine.keys()][dice(mine.size)]!, off = !mine.get(seq);
-        const { ops: done } = me.toggle([[me.client, seq, 1]], off);
+        const [seq, edit] = [...mine][dice(mine.size)]!, { ops: done } = me.toggle([[me.client, seq, edit.count]], (edit.off = !edit.off));
         expect(plain(applyAll(before, done)), `${label}: undone`).toEqual(plain(me.document));
-        mine.set(seq, off);
       } else {
         const other = people[dice(people.length)]!;
         const { ops: done, refused } = me.merge(JSON.parse(JSON.stringify(other.changes(dice(4) ? me.version : {}))));
@@ -309,7 +307,7 @@ test(`${RUNS} random sessions converge`, () => {
     late.merge(JSON.parse(JSON.stringify(people[0]!.changes())));
     expect(plain(late.document), `seed ${seed}, someone new`).toEqual(plain(people[0]!.document));
     for (const [who, mine] of own.entries()) {
-      for (const [seq, off] of mine) if (!off) people[who]!.toggle([[people[who]!.client, seq, 1]], true);
+      for (const [seq, { count, off }] of mine) if (!off) people[who]!.toggle([[people[who]!.client, seq, count]], true);
       for (const person of people) person.merge(people[who]!.changes(person.version));
     }
     for (const person of people) expect(plain(person.document), `seed ${seed}, all undone`).toEqual(start);

@@ -5,10 +5,10 @@
 // of PowerPoint are never to be broken.
 //
 //   ./dev node test/slides-saved.corpus.ts [part of a path] [--files 200] [--steps 10] [--seed 1] [--as pptx,ppt,odp] [--formats …]
-//     [--folder a folder instead of the corpus] [--show 3] [--keep] [--largest 700]
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+//     [--only a part of a path, to repeat what a run did with that file] [--folder a folder instead of the corpus] [--show 3] [--keep (the files something was wrong with)] [--largest 700]
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { applyAll } from '../src/core/document/op.ts';
@@ -30,16 +30,43 @@ import { strictFile } from './strict/ppt.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: {
   files: { type: 'string', default: '200' }, steps: { type: 'string', default: '10' }, seed: { type: 'string', default: '1' }, as: { type: 'string', default: 'pptx,ppt,odp' },
-  formats: { type: 'string', default: 'pptx,ppt,odp' }, folder: { type: 'string' }, show: { type: 'string', default: '3' }, keep: { type: 'boolean' }, largest: { type: 'string', default: '700' },
+  formats: { type: 'string', default: 'pptx,ppt,odp' }, folder: { type: 'string' }, only: { type: 'string', default: '' }, show: { type: 'string', default: '3' }, keep: { type: 'boolean' }, largest: { type: 'string', default: '700' },
 } });
 const KINDS = ['plain', 'edited'] as const, environment = { fonts: fixedFonts(), presets: await loadPresets() }, ways = values.as.split(',') as PresentationFormat[];
-mkdirSync(join(LAB, 'tmp'), { recursive: true });
-const work = mkdtempSync(join(LAB, 'tmp/slides-saved-')), at = (format: string, kind: string, ...file: string[]): string => join(work, `${format}-${kind}`, ...file);
+
+// ---- the files, hundreds of megabytes of them ----
+
+const TMP = join(LAB, 'tmp'), OURS = /^slides-saved-(\d+)-/, failed = new Set<string>();
+const isRunning = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+mkdirSync(TMP, { recursive: true });
+for (const old of readdirSync(TMP)) if (OURS.test(old) && !isRunning(Number(OURS.exec(old)![1]))) rmSync(join(TMP, old), { recursive: true, force: true }); // of a run that was killed
+const work = mkdtempSync(join(TMP, `slides-saved-${process.pid}-`)), kept = work.replace('saved-', 'saved-kept-'), at = (format: string, kind: string, ...file: string[]): string => join(work, `${format}-${kind}`, ...file);
+// None stays but, with --keep, those that something was wrong with. As soon as a format is done, and however the run ends.
+function tidy(format = ''): void {
+  if (!existsSync(work)) return;
+  for (const directory of readdirSync(work).filter((name) => name.startsWith(format))) {
+    for (const file of readdirSync(join(work, directory))) if (!values.keep || !failed.has(file.slice(0, 12))) rmSync(join(work, directory, file), { recursive: true, force: true });
+  }
+  if (format) return;
+  if (values.keep && failed.size) renameSync(work, kept);
+  else rmSync(work, { recursive: true, force: true });
+}
+process.on('exit', () => { tidy(); });
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.once(signal, () => { process.exit(128 + constants.signals[signal]); });
+
+// Not waited for by standing still, or a signal would not be heard. It ends with this.
+const run = (command: string, options: readonly string[]): Promise<{ readonly stdout: string; readonly stderr: string }> => new Promise((resolve, reject) => {
+  const child = spawn(command, options, { stdio: ['ignore', 'pipe', 'pipe'] }), said = { stdout: '', stderr: '' }, stop = (): void => { child.kill(); };
+  process.once('exit', stop);
+  for (const stream of ['stdout', 'stderr'] as const) child[stream].setEncoding('utf8').on('data', (text: string) => { said[stream] += text; });
+  child.on('error', reject).on('close', () => { process.off('exit', stop); resolve(said); });
+});
 const hasOffice = !spawnSync('soffice', ['--version']).error;
 if (!hasOffice) console.log('LibreOffice is not here: nothing is said about what it makes of them.');
 
 const problems = new Map<string, { count: number; readonly examples: string[] }>();
-const note = (problem: string, example: string): void => {
+const note = (problem: string, example: string, id?: string): void => {
+  if (id !== undefined) failed.add(id);
   const known = problems.get(problem) ?? { count: 0, examples: [] };
   known.count++;
   if (known.examples.length < Number(values.show)) known.examples.push(example.slice(0, 700));
@@ -80,7 +107,9 @@ const all = (values.folder ? filesIn(values.folder) : (await corpus()).filter(({
 const every = Math.max(1, all.length / Number(values.files));
 for (const format of ways) for (const kind of KINDS) mkdirSync(at(format, kind), { recursive: true });
 for (let index = 0; Math.floor(index * every) < all.length; index++) {
-  const { path, sha256 } = all[Math.floor(index * every)]!, id = sha256.slice(0, 12), roll = dice(Number(values.seed) * 100_003 + index), restore = seedIds(roll), done: string[] = [];
+  const { path, sha256 } = all[Math.floor(index * every)]!, id = sha256.slice(0, 12), roll = dice(Number(values.seed) * 100_003 + index), done: string[] = [];
+  if (!path.includes(values.only)) continue;
+  const restore = seedIds(roll);
   try {
     const document = await read(new Uint8Array(readFileSync(join(values.folder ?? join(LAB, 'corpus'), path))), { name: path }), plain = applyAll(document, repair(document));
     let edited = plain;
@@ -100,31 +129,31 @@ for (let index = 0; Math.floor(index * every) < all.length; index++) {
         writeFileSync(at(format, kind, `${id}.${format}`), data);
         if (format === 'ppt') bad.push(strictFile(data).map(({ rule }) => rule));
       }
-      for (const rule of new Set(bad[1])) if (!bad[0]!.includes(rule)) note(`ppt: ${rule}`, `${path}: ${done.join(' ')}`);
+      for (const rule of new Set(bad[1])) if (!bad[0]!.includes(rule)) note(`ppt: ${rule}`, `${path}: ${done.join(' ')}`, id);
     }
   } catch (error) {
     if (error instanceof DocumentError) { counts['refused']!++; continue; } // whether it opens is for others to check
-    note(failure(error), `${path}: ${done.join(' ')}`);
+    note(failure(error), `${path}: ${done.join(' ')}`, id);
   } finally { restore(); }
 }
 
 // How often each thing is said, `12 × what is wrong`, and where first.
-const said = (script: string, directory: string): Map<string, { readonly count: number; readonly example: string }> => {
-  const { stdout, stderr } = spawnSync(join(homedir(), 'tenoffice/venv/bin/python'), ['-I', script, directory, ...(script.includes('odf') ? ['--worst', '80'] : [])], { encoding: 'utf8', maxBuffer: 1e8 });
+const said = async (script: string, directory: string): Promise<Map<string, { readonly count: number; readonly example: string }>> => {
+  const { stdout, stderr } = await run(join(homedir(), 'tenoffice/venv/bin/python'), ['-I', script, directory, ...(script.includes('odf') ? ['--worst', '80'] : [])]);
   if (!stdout) note(`${script} says nothing`, stderr.slice(-600));
   return new Map([...stdout.matchAll(/^ *(\d+) × (.*?)(?: {3}(\S.*)|\n {4}(.*))?$/gm)].map(([, count, what, beside, below]) => [what!, { count: Number(count), example: beside ?? below ?? '' }]));
 };
 const SCRIPTS: Readonly<Partial<Record<PresentationFormat, readonly string[]>>> = { pptx: ['test/pptx.validate.py', 'test/pptx.rules.py'], odp: ['test/odf.validate.py'] };
 for (const format of ways) {
   for (const script of SCRIPTS[format] ?? []) {
-    const [plain, edited] = KINDS.map((kind) => said(script, at(format, kind)));
-    for (const [problem, { count, example }] of edited!) {
-      const before = plain!.get(problem)?.count ?? 0, file = saved.get(example.slice(0, 12));
-      if (count > before || script.endsWith('rules.py')) note(`${format}: ${problem}${before ? ` (${before} without editing, now ${count})` : ''}`, `${count} files, as ${example} ${file?.path}: ${file?.done}`);
+    const [plain, edited] = [await said(script, at(format, 'plain')), await said(script, at(format, 'edited'))];
+    for (const [problem, { count, example }] of edited) {
+      const before = plain.get(problem)?.count ?? 0, file = saved.get(example.slice(0, 12));
+      if (count > before || script.endsWith('rules.py')) note(`${format}: ${problem}${before ? ` (${before} without editing, now ${count})` : ''}`, `${count} files, as ${example} ${file?.path}: ${file?.done}`, example.slice(0, 12));
     }
   }
   if (!hasOffice) continue;
-  for (const kind of KINDS) execFileSync(process.execPath, ['test/xls.convert.ts', format, 'fodp', '--directory', at(format, kind)], { stdio: ['ignore', 'ignore', 'inherit'] });
+  for (const kind of KINDS) process.stderr.write((await run(process.execPath, ['test/xls.convert.ts', format, 'fodp', '--directory', at(format, kind)])).stderr);
   const open = async (kind: string, id: string): Promise<ReturnType<typeof wordsOf> | undefined> => {
     const file = join(work, `${format}-${kind}-fodp`, `${id}.fodp`);
     return existsSync(file) ? wordsOf(await read(new Uint8Array(readFileSync(file)), { name: file })) : undefined;
@@ -134,18 +163,18 @@ for (const format of ways) {
     try {
       const [plain, edited] = [await open('plain', id), await open('edited', id)];
       if (!edited) {
-        note(`${format}: LibreOffice does not open it${plain ? '' : ', nor without editing'}`, `${id} ${path}: ${done}`);
+        note(`${format}: LibreOffice does not open it${plain ? '' : ', nor without editing'}`, `${id} ${path}: ${done}`, id);
         continue;
       }
       seen['opened by LibreOffice']!++;
       const lost = missing(words.edited, edited), before = new Set((plain ? missing(words.plain, plain) : []).map((one) => one.replace(/^\d+: /, ''))), newly = lost.filter((one) => !before.has(one.replace(/^\d+: /, '')));
       seen[!lost.length ? 'with all words' : !newly.length ? 'as unedited' : 'with fewer']!++;
-      if (newly.length) note(`${format}: words are missing in LibreOffice`, `${id} ${path}: ${done}\n      ${newly.slice(0, 12).join(', ')}`);
-    } catch (error) { note(`${format}, what LibreOffice made of it: ${failure(error)}`, path); }
+      if (newly.length) note(`${format}: words are missing in LibreOffice`, `${id} ${path}: ${done}\n      ${newly.slice(0, 12).join(', ')}`, id);
+    } catch (error) { note(`${format}, what LibreOffice made of it: ${failure(error)}`, path, id); }
   }
   console.log(format, seen);
+  tidy(format);
 }
 console.log(counts);
 for (const [problem, { count, examples }] of [...problems].sort((a, b) => b[1].count - a[1].count)) console.log(`${count} × ${problem}\n    ${examples.join('\n    ')}`);
-if (values.keep) console.log(`the files are in ${work}`);
-else rmSync(work, { recursive: true, force: true });
+if (values.keep && failed.size) console.log(`the ${failed.size} files that something is wrong with are in ${kept}`);

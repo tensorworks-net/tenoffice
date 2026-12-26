@@ -38,7 +38,8 @@ export interface FileFontsOptions extends SubstituteOptions {
   // a text takes the room it takes in the fonts that there are.
   readonly likeOffice?: boolean;
   // Which of the measures in the files say how high lines are. 'windows' (default) is what Office goes by there; 'hhea' is
-  // what programs on other systems do, LibreOffice among them.
+  // what programs on other systems do, LibreOffice among them. There the letters that a font has to borrow make no line
+  // higher; in Word they take the room of the font it borrows them from, MS Mincho or Tahoma.
   readonly lineMeasures?: 'windows' | 'hhea';
   // Families to look for characters in that a font does not have, before those we would look in.
   readonly fallbacks?: readonly string[] | ((codePoint: number) => readonly string[]);

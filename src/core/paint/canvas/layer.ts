@@ -56,10 +56,12 @@ export function newLayer(createCanvas: NewCanvas, area: Rect, prepare?: (context
   return { canvas, context, x, y, scale };
 }
 
-// The smallest rectangle of whole pixels, if there is one.
+// The smallest rectangle of whole pixels, if there is one. The last digits of a number do not make it a pixel larger: a layer of
+// the whole canvas would be kept twice, for when it is painted there and for when it is on a layer itself.
+const NOISE = 1e-6;
 function pixelsAround(area: Rect): Rect | undefined {
-  const x = Math.floor(area.x), y = Math.floor(area.y);
-  const width = Math.ceil(area.x + area.width) - x, height = Math.ceil(area.y + area.height) - y;
+  const x = Math.floor(area.x + NOISE), y = Math.floor(area.y + NOISE);
+  const width = Math.ceil(area.x + area.width - NOISE) - x, height = Math.ceil(area.y + area.height - NOISE) - y;
   return width > 0 && height > 0 && Number.isFinite(width * height) ? { x, y, width, height } : undefined;
 }
 
@@ -68,11 +70,15 @@ interface Subject {
   readonly as?: string;        // where there is more than one layer of it
   readonly shown: Scene;       // whose pictures are on it
   readonly area: Rect;         // what it covers, in the painter's coordinates
+  readonly isCostly?: boolean; // to paint
 }
 
+const met = new WeakSet<object>();
+
 // A layer that `draw` draws on, or the one it drew on the last time, if everything about it is still the same but for a
-// move by whole pixels. It has all of the subject, seen or not, unless that is larger than the canvas.
-export function layerOf(painter: Painter, { of, as = '', shown, area }: Subject, draw: (painter: Painter) => void): Layer | undefined {
+// move by whole pixels. It has all of the subject, seen or not, unless that is larger than the canvas. Of what moves many things
+// are new in every frame, as masks are, and keeping them would cost the place of what comes again.
+export function layerOf(painter: Painter, { of, as = '', shown, area, isCostly }: Subject, draw: (painter: Painter) => void): Layer | undefined {
   const { context, createCanvas } = painter, { width, height } = context.canvas, matrix = matrixOf(context);
   const around = (part: Rect): Rect | undefined => pixelsAround(inflate(transformRect(matrix, part), 1));
   const all = around(area), visible = all && all.width * all.height <= width * height ? area : intersection(area, painter.visible);
@@ -80,12 +86,14 @@ export function layerOf(painter: Painter, { of, as = '', shown, area }: Subject,
   if (!pixels) return undefined;
   const { x, y } = pixels, [a, b, c, d, e, f] = matrix;
   const key = [as, a, b, c, d, (e - x).toFixed(3), (f - y).toFixed(3), pixels.width, pixels.height, looksOf(painter, shown)].join(' ');
-  const canvas = remembered(of, key, (weigh) => {
+  const make = (weigh?: (pixels: number) => void): Canvas => {
     const { canvas, context } = newLayer(createCanvas, pixels, (layer) => layer.transform(...matrix))!;
-    weigh(canvas.width * canvas.height);
+    weigh?.(canvas.width * canvas.height);
     draw({ ...painter, context, visible });
     return canvas;
-  });
+  };
+  const isPassing = painter.moving && !isCostly && !met.has(of), canvas = isPassing ? make() : remembered(of, key, make);
+  met.add(of);
   return { canvas, context: contextOf(canvas), x, y, scale: scaleWithin(pixels) };
 }
 

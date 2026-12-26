@@ -6,12 +6,12 @@ import type { Refused } from './check.ts';
 import type { SharedDocument } from './editor.ts';
 
 // `old` has the history as it was when it was shortened, `fresh` is what everyone went on from, with nothing done to it
-// yet. What comes back is one change by the client of `fresh`, which is to be a new one: for everybody who has the new
-// history it is one like any other, made at the same time as all that they have done since.
+// yet. What comes back is by the client of `fresh`, which is to be a new one: for everybody who has the new history these are
+// changes like any others, made at the same time as all that they have done since.
 export function carryOver<D>(
   late: Iterable<Change>, old: SharedDocument<D>, fresh: SharedDocument<D>,
-): { readonly change: Change; readonly refused: readonly Refused[] } {
+): { readonly changes: readonly Change[]; readonly refused: readonly Refused[] } {
   if (fresh.changes().length) throw new TypeError('This is to be the document as it was when its history was shortened');
   const { ops, refused } = old.merge(late);
-  return { change: fresh.commit(ops).change, refused };
+  return { changes: fresh.commit(ops).changes, refused };
 }

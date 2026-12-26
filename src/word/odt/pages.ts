@@ -8,7 +8,7 @@ import { parseKept } from '../../core/odf/kept.ts';
 import type { OdfFile } from '../../core/odf/package.ts';
 import type { OdfStyles } from '../../core/odf/styles.ts';
 import { boolean, defined, integer, length, round, type Attributes, type Mutable } from '../../core/odf/values.ts';
-import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
+import { child, elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isParagraph, paragraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { HeaderRoom, PageMargins, PageVariants, SectionProps, WordDocument } from '../model.ts';
 import type { Area } from './anchors.ts';
@@ -142,6 +142,11 @@ export class PageBook {
     let master = this.#masters.get(name);
     if (!master) this.#masters.set(name, (master = this.#read(name, this.#elements.get(name))));
     return master;
+  }
+
+  // Those that no page has, though somebody wrote a header or footer for them
+  unread(): readonly string[] {
+    return [...this.#elements].filter(([name, element]) => !this.#masters.has(name) && textContent(element).trim()).map(([name, { attributes }]) => attributes['style:display-name'] ?? name);
   }
 
   #read(name: string, element: XmlElement = xml('style:master-page')): MasterPage {

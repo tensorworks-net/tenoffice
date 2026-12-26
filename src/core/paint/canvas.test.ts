@@ -329,6 +329,30 @@ test('what is large goes from pixel to pixel, what is small also between them', 
   expect(small).toBeCloseTo(0.6, 1);
 });
 
+test('what was painted for a movement serves the picture that stands still, if it is just as large and in its place', () => {
+  const thing: Item = { type: 'group', items: [box(1, 1, 10, 10)], effects: [{ type: 'softEdge', radius: 1 }] }, still = { moving: false };
+  const [context, again] = [createCanvas(40, 40), createCanvas(40, 40)].map((canvas) => canvas.getContext('2d') as unknown as Context) as [Context, Context];
+  let made = 0;
+  const options = { createCanvas: (width: number, height: number) => { made++; return newCanvas(width, height); } }, made1 = (paint: () => void): number => { made = 0; paint(); return made; };
+  for (const _ of [1, 2]) paintScene(context, [thing], { ...options, moving: true });
+  expect(made1(() => paintScene(again, [thing], { ...options, ...still }))).toBe(0);
+  expect([...again.getImageData(6, 6, 1, 1).data]).toEqual([255, 0, 0, 255]);
+  again.scale(2, 2);
+  expect(made1(() => paintScene(again, [thing], { ...options, ...still }))).toBeGreaterThan(0);
+});
+
+test('what is large and very soft is blurred small, and looks the same', () => {
+  const sizes: number[] = [], shadow = { type: 'shadow', dx: 0, dy: 0, blur: 40, color: [0, 0, 0, 1] } as const, scene: Scene = [{ type: 'group', effects: [shadow], items: [box(100, 100, 400, 400)] }];
+  const context = createCanvas(600, 600).getContext('2d') as unknown as Context;
+  paintScene(context, scene, { createCanvas: (width, height) => { sizes.push(width); return newCanvas(width, height); } });
+  expect(Math.min(...sizes)).toBeLessThan(200);
+  const alpha = (x: number): number => context.getImageData(x, 300, 1, 1).data[3]!;
+  expect(alpha(99)).toBeGreaterThan(110);          // half of it at the edge
+  expect(alpha(99)).toBeLessThan(140);
+  expect(alpha(80)).toBeCloseTo(255 * 0.16, -1.2); // and as much as is left of a normal distribution one deviation out
+  expect(alpha(40)).toBeLessThan(4);
+});
+
 test('what fades while it moves shows nothing of itself through', () => {
   const thing: Item = { type: 'group', items: [box(0, 0, 10, 10), box(0, 0, 10, 10, solid(GREEN))] };
   const { made, at } = frames([moved(thing, 0, 0.2), moved(thing, 1, 0.4), moved(thing, 2, 0.5)]);

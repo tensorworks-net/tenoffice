@@ -34,13 +34,15 @@ export function encodeChanges(changes: Iterable<Change>): Uint8Array {
   return out.done();
 }
 
-export const decodeChanges = (bytes: Uint8Array): Change[] => decodeAtMost(Infinity, bytes);
+export const decodeChanges = (bytes: Uint8Array): Change[] => [...readChanges(bytes)];
 
-// The same for what comes from strangers: so many things there may be in it. A few bytes can come to a great deal.
-export function decodeAtMost(most: number, bytes: Uint8Array): Change[] {
-  const from = new ChangeReader(bytes, { most }), changes: Change[] = [];
+// The same, but each is read when it is asked for: reading them all at once can take a while. And for what comes from strangers:
+// a few bytes can come to a great deal, so there may be so many things in one. It is a RangeError if there are more.
+export function* readChanges(bytes: Uint8Array, most = Infinity): Generator<Change, void, void> {
+  const from = new ChangeReader(bytes);
   if (from.byte() !== FORMAT) throw new TypeError('These are not changes in a form that is known here');
   while (!from.isAtEnd) {
+    from.allow(most);
     const [client, isNext] = from.client() ?? fail(), person = from.person(client), seq = nextSeq(person.last) + from.int();
     let ops: readonly ChangeOp[], typed: string;
     if (isNext) {
@@ -54,9 +56,8 @@ export function decodeAtMost(most: number, bytes: Uint8Array): Change[] {
       typed = from.letters();
     }
     const after = from.after(person), heard = typed ? from.heard(person) : [];
-    changes.push((person.last = { client, seq, after, ops, ...(typed && { typed }), ...(heard.length && { heard }) }));
+    yield (person.last = { client, seq, after, ops, ...(typed && { typed }), ...(heard.length && { heard }) });
   }
-  return changes;
 }
 
 const nextSeq = (last: Change | undefined): number => (last ? last.seq + countOf(last) : 1);

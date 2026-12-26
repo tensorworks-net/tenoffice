@@ -55,7 +55,19 @@ export interface MarkerView {
 }
 
 export const AUTOMATIC_SYMBOLS = ['diamond', 'square', 'triangle', 'x', 'star', 'circle', 'plus', 'dot', 'dash'] as const;
-const AUTOMATIC_SIZE = 7, SIZE = 5;
+const USUAL_SIZE = 7, SIZE = 5, LARGEST = 72; // points
+
+// An automatic marker goes by the width of the series' line, seen or not. In PowerPoint's pictures it has 7 points at a line of
+// three pixels, 11 at five and 17 at eight. What it does with thinner lines is not known: no less than the size that is written.
+function automaticSize(view: SeriesView, kit: Kit): number {
+  let size = sizes.get(view);
+  if (size === undefined) {
+    const { width } = lineLook(view, undefined, kit).line ?? {};
+    sizes.set(view, size = width === undefined ? USUAL_SIZE : Math.min(LARGEST, Math.max(SIZE, Math.round((width / 0.75) * 2) + 1)));
+  }
+  return size;
+}
+const sizes = new WeakMap<SeriesView, number>();
 
 export function markerOf(view: SeriesView, point: number | undefined, kit: Kit): MarkerView | undefined {
   if (point === undefined || view.series.points?.[point]?.marker || isVaried(view.plot)) return ownMarker(view, point, kit);
@@ -64,7 +76,12 @@ export function markerOf(view: SeriesView, point: number | undefined, kit: Kit):
   return marker.shared;
 }
 // How large the marker of a point would be, whether it has one or not.
-export const markerSize = ({ series }: SeriesView, { index }: PointView): number => series.points?.[index]?.marker?.size ?? series.marker?.size ?? AUTOMATIC_SIZE;
+export const markerSize = (view: SeriesView, { index }: PointView, kit: Kit): number => sizeOf(view, view.series.points?.[index]?.marker, kit);
+
+function sizeOf(view: SeriesView, single: Marker | undefined, kit: Kit): number {
+  const { size, symbol = 'auto' } = view.series.marker ?? {};
+  return single?.size ?? size ?? (symbol === 'auto' ? automaticSize(view, kit) : symbol === 'none' ? USUAL_SIZE : SIZE);
+}
 
 const markers = new WeakMap<SeriesView, { readonly shared: MarkerView | undefined }>();
 
@@ -73,9 +90,8 @@ function ownMarker(view: SeriesView, point: number | undefined, kit: Kit): Marke
   const wanted = single?.symbol ?? series.marker?.symbol ?? (hasMarkers(plot) ? 'auto' : 'none');
   if (wanted === 'none') return undefined;
   const symbol = wanted === 'auto' ? AUTOMATIC_SYMBOLS[series.index % AUTOMATIC_SYMBOLS.length]! : wanted;
-  const size = single?.size ?? series.marker?.size ?? (series.marker?.symbol ?? 'auto') === 'auto' ? single?.size ?? series.marker?.size ?? AUTOMATIC_SIZE : SIZE;
   const looks: readonly (Marker | undefined)[] = [series.marker, single];
-  return { symbol, size, look: looks.reduce<ShapeLook>(combine, kit.auto.marker(...colorPlace(view, point, kit))) };
+  return { symbol, size: sizeOf(view, single, kit), look: looks.reduce<ShapeLook>(combine, kit.auto.marker(...colorPlace(view, point, kit))) };
 }
 
 function hasMarkers({ type, markers, radarStyle, scatterStyle }: PlotView['plot']): boolean {

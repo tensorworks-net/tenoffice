@@ -118,6 +118,11 @@ test('a shape grows to the height that PowerPoint gives it', () => { // which fi
   expect(heights).toEqual([369332, 646331]);
 });
 
+test('a line too thin to be seen is as thin as the device can draw it', () => {
+  const width = (asked: number) => paths(paint(shape({ line: { fill: red, width: asked } })))[0]!.stroke!.width;
+  expect([0.0006, 0, 0.25].map(width)).toEqual([0, 0, 0.25]);
+});
+
 test('arrowheads take the place of the end of the line', () => {
   const line = { fill: red, width: 4, tail: { type: 'triangle' } } as const;
   const [shaft, head] = paths(lineItems([[['M', 0, 0], ['L', 100, 0]]], line, environment, { x: 0, y: 0, width: 100, height: 0 }));
@@ -409,6 +414,11 @@ test('an overlay covers the fill in the form of the shape', () => {
   const [first, over] = group!.items as [PathItem, GroupItem];
   expect([colorOf(first), over.blend, colorOf(over.items[0] as PathItem)]).toEqual([[255, 0, 0, 1], 'multiply', [0, 255, 0, 1]]);
   expect((over.items[0] as PathItem).path).toEqual(first.path);
+});
+
+test('links are underlined, whatever their text and its styles say', () => {
+  const underline = (own?: 'none' | 'double') => shapeParagraphs(richText([paragraph([run('x', { ...(own && { underline: own }), link: { url: 'https://example.com' } })])]), { styles: [] }, environment)[0]!.paragraph.inlines[0]!;
+  expect([underline(), underline('none'), underline('double')].map((inline) => 'style' in inline && inline.style.underline)).toEqual([{ style: 'single' }, { style: 'single' }, { style: 'double' }]);
 });
 
 test('links have their own color, or that of the text', () => {

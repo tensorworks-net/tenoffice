@@ -27,7 +27,7 @@ export class PdfFonts {
 
   // In an archive no font may be used that is not in the file, but for text that is not seen.
   constructor(file: PdfFile, source: Fonts | undefined, isArchive = false) {
-    if (isArchive && !source?.shape) throw new Error('PDF/A has its fonts in it: `fonts` has to be of font files');
+    if (isArchive && !source?.shape) throw new Error('PDF/A and PDF/UA have their fonts in them: `fonts` has to be of font files');
     provide({ outlines: OUTLINES, subset: subsetFont });
     this.#file = file;
     this.source = source;
@@ -51,6 +51,13 @@ export class PdfFonts {
     };
   }
 
+  // One of the fonts that every reader has.
+  standard(fontName: string): Ref {
+    let ref = this.#standard.get(fontName);
+    if (!ref) this.#standard.set(fontName, ref = this.#file.add({ Type: name('Font'), Subtype: name('Type1'), BaseFont: name(fontName), Encoding: name('WinAnsiEncoding') }));
+    return ref;
+  }
+
   finish(): void {
     for (const font of this.#embedded.values()) font?.finish(this.#file);
   }
@@ -67,14 +74,9 @@ export class PdfFonts {
     const { name: fontName, encode } = standardFont(font);
     const { codes, width: natural } = encode(text);
     if (!codes.length) return;
-    let ref = this.#standard.get(fontName);
-    if (!ref) {
-      ref = this.#file.add({ Type: name('Font'), Subtype: name('Type1'), BaseFont: name(fontName), Encoding: name('WinAnsiEncoding') });
-      this.#standard.set(fontName, ref);
-    }
     const spaces = codes.filter((code) => code === 32).length;
     const spaced = natural * font.size + (spacing * codes.length + wordSpacing * spaces) / scale;
-    setText(content, ref, font.size, mode, spacing / scale, wordSpacing / scale);
+    setText(content, this.standard(fontName), font.size, mode, spacing / scale, wordSpacing / scale);
     content.add(`BT ${numbers(stretchTo(width, spaced), 0, 0, -1, x, y)} Tm <${codes.map((code) => code.toString(16).padStart(2, '0')).join('')}> Tj ET`);
   }
 }

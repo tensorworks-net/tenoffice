@@ -16,8 +16,25 @@ import type { ArtPictures } from './blips.ts';
 const RELATIONSHIP = /^(shapeXml|connectorXml|pictureXml|groupShapeXml|graphicFrameDoc|e2oDoc|inkXml|drawing)$/i;
 
 // The package's own element with what is needed to read it. That of a slide's background is no drawing (p:background).
-export const openMetro = (blob: Uint8Array, pictures: ArtPictures): OpenedPart | undefined =>
-  openPart(blob, pictures, (file) => file.relationships('').find(({ type }) => RELATIONSHIP.test(type))?.target);
+// Layouts and slides often have the same shape many times, whose package is opened once.
+export function openMetro(blob: Uint8Array, pictures: ArtPictures): OpenedPart | undefined {
+  const known = OPENED.get(pictures) ?? new Map<string, OpenedPart | undefined>(), key = directoryOf(blob);
+  OPENED.set(pictures, known);
+  if (key !== undefined && known.has(key)) return known.get(key);
+  const opened = openPart(blob, pictures, (file) => file.relationships('').find(({ type }) => RELATIONSHIP.test(type))?.target);
+  if (key !== undefined) known.set(key, opened);
+  return opened;
+}
+const OPENED = new WeakMap<ArtPictures, Map<string, OpenedPart | undefined>>();
+
+// The end of a ZIP file, which has the names, the sizes and the checksums of all that is in it.
+const END = 22, END_SIGN = 0x06054b50, DIRECTORY_AT = 16;
+function directoryOf(blob: Uint8Array): string | undefined {
+  if (blob.length < END) return undefined;
+  const view = new DataView(blob.buffer, blob.byteOffset + blob.length - END, END), from = view.getUint32(DIRECTORY_AT, true);
+  return view.getUint32(0, true) === END_SIGN && from < blob.length - END ? `${blob.length} ${decodeLatin(blob.subarray(from))}` : undefined;
+}
+const decodeLatin = (data: Uint8Array): string => new TextDecoder('latin1').decode(data);
 
 export interface OpenedPart { readonly root: XmlElement; readonly context: ReadContext }
 

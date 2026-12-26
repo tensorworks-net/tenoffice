@@ -8,12 +8,13 @@ import type { NewCanvas } from '../canvas/layer.ts';
 import { blendsInside, fadesAsOne } from '../fading.ts';
 import { isOpaque, simplified } from '../gradient.ts';
 import type { Images } from '../images.ts';
-import { type Blend, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, invertMatrix, type Item, lineOf, type Matrix, multiply, type Page, type Paint, type PathItem, type PatternPaint, type Rect, rectPath, type Scene, type Stroke, type TextItem, transformPoint } from '../scene.ts';
+import { type Blend, type Field, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, invertMatrix, type Item, lineOf, type Matrix, multiply, type Page, type Paint, type PathItem, type PatternPaint, type Rect, rectPath, type Scene, type Stroke, type TextItem, transformPoint } from '../scene.ts';
 import type { ArchiveLevel } from './archive.ts';
 import { name, number, numbers, type PdfDictionary, type PdfFile, type Ref, write } from './file.ts';
-import { addImage } from './images.ts';
+import type { Pictures } from './images.ts';
 import { boxProgram, inAlpha, inColor, pathOperators, rectangle, shading } from './paint.ts';
 import { isBehind, pictureOf } from './picture.ts';
+import type { PlacedField } from './forms.ts';
 import type { Element, Mark, Structure } from './structure.ts';
 import type { PdfFonts } from './text.ts';
 
@@ -23,6 +24,8 @@ export interface Shared {
   readonly fonts: PdfFonts;
   readonly images: Images;
   readonly structure: Structure;
+  readonly pictures: Pictures;
+  readonly hasForms?: boolean;             // fields can be filled in
   readonly createCanvas?: NewCanvas;       // for what PDF cannot draw
   isShort?: boolean;                       // of something that it takes a canvas for, and there is none
   readonly made: Map<string, Ref | undefined>; // pictures and graphics states, by what they are of
@@ -73,6 +76,7 @@ function idOf(object: object): number {
 
 export class Content {
   readonly links: Link[] = [];
+  readonly fields: PlacedField[] = [];
   readonly marks: Element[] = [];          // of the page, by their number in it
   readonly #shared: Shared;
   readonly #page?: PagePlace;
@@ -239,11 +243,10 @@ export class Content {
     if (!image || ![image, bounds, crop].every(({ width, height }) => width > 0 && height > 0)) return;
     if (image.scene && filters.length) return this.#picture(item, item, bounds, state);
     const opacity = state.opacity * (item.opacity ?? 1), asOne = opacity < 1 ? IDENTITY : undefined;
-    const ref = this.#once(`image ${item.image} ${image.scene ? !asOne : JSON.stringify(filters)}`, () => (image.scene
-      ? this.#form(image.scene, { x: 0, y: 0, width: image.width, height: image.height }, asOne)
-      : addImage(this.#shared, image, filters)));
-    if (!ref) return;
-    const width = bounds.width / crop.width, height = bounds.height / crop.height;
+    const width = bounds.width / crop.width, height = bounds.height / crop.height, [a, b, c, d] = state.matrix;
+    const ref = image.scene
+      ? this.#once(`image ${item.image} ${!asOne}`, () => this.#form(image.scene!, { x: 0, y: 0, width: image.width, height: image.height }, asOne))!
+      : this.#shared.pictures.use(item.image, image, filters, width * Math.hypot(a, b), height * Math.hypot(c, d));
     const x = bounds.x - crop.x * width, y = bounds.y - crop.y * height;
     this.#within(() => {
       this.#opacity(opacity);
@@ -282,6 +285,8 @@ export class Content {
     const inner: State = { ...state, matrix, element, aside, visible, opacity: state.opacity * opacity, alone: false };
     if (link) this.links.push({ ...link, bounds: transformRect(matrix, link.bounds), element });
 
+    if (group.field && this.#page && this.#shared.hasForms && !aside && !state.unseen) return this.#field(group, group.field, matrix, element);
+
     this.#within(() => {
       if (transform !== IDENTITY) this.add(`${numbers(...transform)} cm`);
       if (blend) this.#blend(blend);
@@ -306,6 +311,13 @@ export class Content {
       this.draw(items, inner);
       this.#unmark();
     });
+  }
+
+  // Something to be filled in lies on the page, not in its content.
+  #field({ items }: GroupItem, field: Field, matrix: Matrix, element: Element | undefined): void {
+    const { bounds, other, kind } = field, isWritten = kind === 'text' || kind === 'choice';
+    const look = (items: Scene): Ref => lookOf(this.#shared, items, bounds, matrix, isWritten);
+    this.fields.push({ field, bounds: transformRect(matrix, bounds), look: look(items), other: isWritten ? undefined : look(other ?? []), element: this.#shared.structure.part('Form', element) });
   }
 
   // A piece of content by itself, in the coordinates that are in force where it is used. If it is transparent as a
@@ -402,6 +414,15 @@ export class Content {
       }, content.data);
     });
   }
+}
+
+// What an annotation looks like. The matrix turns it as it is turned on the page: a reader only moves it to its place.
+export function lookOf(shared: Shared, scene: Scene, bounds: Rect, [a, b, c, d]: Matrix, isWritten = false): Ref {
+  const content = new Content(shared);
+  if (isWritten) content.add('/Tx BMC');     // what a program replaces in which somebody writes
+  content.draw(scene, { matrix: IDENTITY, opacity: 1 });
+  if (isWritten) content.add('EMC');
+  return shared.file.stream({ Type: name('XObject'), Subtype: name('Form'), BBox: rectangle(bounds), Matrix: [a, b, c, d, 0, 0], Resources: content.resources }, content.data);
 }
 
 // The same for all of the paint, or else not a number, which equals nothing.

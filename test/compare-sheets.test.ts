@@ -1,9 +1,10 @@
-// The comparison's idea of the sizes that LibreOffice gives to rows and columns.
+// The comparison's idea of the sizes that LibreOffice gives to rows, columns and lines.
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import type { Fonts } from '../src/core/fonts/fonts.ts';
 import { workbookOf } from '../src/sheets/layout/testing.ts';
-import { asInLibreOffice } from '../tools/compare/as-in-libreoffice.ts';
+import { createDocument } from '../src/word/create.ts';
+import { asInLibreOffice, linesAsInLibreOffice } from '../tools/compare/as-in-libreoffice.ts';
 
 // Calibri as it is, for the numbers everybody knows from Excel.
 const calibri: Fonts = {
@@ -23,6 +24,11 @@ test('LibreOffice prints columns of whole twips a digit, and 5 pixels more if no
   expect(heightIn('xlsx')).toBeCloseTo(15.73, 2);
   expect(heightIn('xls')).toBeCloseTo(15.99, 2);
   expect(heightIn('xlsx', true)).toBeCloseTo(15.99, 2);
+});
+
+test('LibreOffice gives lines of East Asian fonts no more room in a grid, unless the document says how it is', () => {
+  const document = createDocument(), own = { ...document, settings: { ...document.settings, plainEastAsianLines: true as const } };
+  expect([document, own].map((one) => linesAsInLibreOffice(one).settings.plainEastAsianLines)).toEqual(['inGrid', true]);
 });
 
 test('LibreOffice does not look at the paper of an xlsb', () => {

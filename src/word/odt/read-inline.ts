@@ -69,7 +69,14 @@ const SKIPPED: ReadonlySet<string> = new Set(['text:number', 'office:event-liste
 const raw: Handler = (element, props, reader) => reader.mark({ type: 'raw', xml: serialize(element) } as Embed, props);
 const change = (at: ChangeMark['at']): Handler => ({ attributes }, props, reader) => reader.mark({ type: 'change', at, id: attributes['text:change-id'] ?? '' } as ChangeMark, props);
 
+// Text that metadata in RDF speaks of. It stays, without what is said about it.
+const spoken: Handler = (element, props, reader, { input }) => {
+  input.warn({ message: 'Marks around text that metadata (RDF) speaks of are left out', where: element.name });
+  reader.read(element, props);
+};
+
 const HANDLERS: Readonly<Record<string, Handler>> = {
+  'text:meta': spoken, 'text:meta-field': spoken,
   'text:a': (element, props, reader, { input }) => {
     const { attributes } = element, { 'xlink:href': href = '', 'office:target-frame-name': target, 'office:title': title } = attributes, usual = input.styles.find('text', 'Internet_20_link') ? 'Internet_20_link' : undefined;
     const link = { ...linkTo(href, {}, title || undefined), ...(target && { target }) };

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { paragraph, plainText, richText } from '../../text/text.ts';
-import { decodeAtMost, decodeChanges, decodeDocument, encodeChanges, encodeDocument } from './index.ts';
+import { decodeChanges, decodeDocument, encodeChanges, encodeDocument, readChanges } from './index.ts';
 import type { Change } from '../change.ts';
 import { Replica } from '../replica.ts';
 
@@ -53,8 +53,8 @@ test('and not many more when two hear of each other’s letters as they type', (
   const [ann, bob] = [new Replica(START, 4_000_000_001), new Replica(START, 4_000_000_002)], text = 'The quick brown \u{1f98a} jumps';
   for (const [i, letter] of [...text].entries()) {
     const at = [...text].slice(0, i).join('').length;
-    bob.merge([ann.commit([{ path: ['text'], delta: [{ retain: at }, { insert: letter }] }]).change]);
-    ann.merge([bob.commit([{ path: ['text'], delta: [{ retain: 2 * at + letter.length + 5 }, { insert: letter }] }]).change]);
+    bob.merge(ann.commit([{ path: ['text'], delta: [{ retain: at }, { insert: letter }] }]).changes);
+    ann.merge(bob.commit([{ path: ['text'], delta: [{ retain: 2 * at + letter.length + 5 }, { insert: letter }] }]).changes);
   }
   const changes = ann.changes(), bytes = encodeChanges(changes);
   expect(decodeChanges(bytes)).toEqual(changes);
@@ -117,8 +117,8 @@ test('a small message that comes to a lot is refused', () => {
   const me = new Replica(START, 7);
   me.commit([{ path: ['list'], at: 0, remove: 0, insert: [Array.from({ length: 1000 }, () => null)] }]);
   const bytes = encodeChanges(me.changes());
-  expect(decodeAtMost(1100, bytes)).toEqual(me.changes());
-  expect(() => decodeAtMost(1000, bytes)).toThrow(TypeError);
+  expect([...readChanges(bytes, 1100)]).toEqual(me.changes());
+  expect(() => [...readChanges(bytes, 1000)]).toThrow(RangeError);
 });
 
 test('a document comes back as it was, and what is there twice is the same thing twice', () => {

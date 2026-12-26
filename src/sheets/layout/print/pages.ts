@@ -29,7 +29,7 @@ interface Plan {
   readonly first: boolean;                 // of the sheet
 }
 
-const isPrinted = ({ state = 'visible', type }: Sheet): boolean => state === 'visible' && type !== 'dialog';
+const isPrinted = ({ state = 'visible' }: Sheet): boolean => state === 'visible';
 
 // If all sheets say that they are not to be printed, that is no choice among them, and all are.
 function printedByItself({ sheets }: Workbook): readonly number[] {

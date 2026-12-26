@@ -120,17 +120,25 @@ function blipOf(entry: OleRecord, elsewhere: Uint8Array | undefined): OleRecord 
   return found && KINDS[found.type] ? found : undefined;
 }
 
+// What is written of a picture that was read from such a file and not changed since. To pack it once more and to calculate its
+// identifier would take most of the time of saving.
+interface Stored { readonly uid: Uint8Array; readonly record?: { readonly type: number; readonly instance: number; readonly data: Uint8Array } }
+const STORED = new WeakMap<Uint8Array, Stored>();
+
 function readBlip({ type, instance, data }: OleRecord, room: Room): Media | undefined {
   const kind = KINDS[type];
   if (!kind) return undefined;
   const start = SECOND_UID.has(instance) ? 2 * UID : UID;
-  let content: Uint8Array;
+  let content: Uint8Array, packed = 0;
   if (kind.metafile) {
     if (data.length < start + METAFILE_HEAD) return undefined;
     const head = new DataView(data.buffer, data.byteOffset + start, METAFILE_HEAD);
     content = data.subarray(start + METAFILE_HEAD, start + METAFILE_HEAD + (head.getUint32(28, true) || data.length));
     try {
-      if (data[start + 32] === 0) content = room.unzlib(content, Math.min(head.getUint32(0, true), 1 << 28));
+      if (data[start + 32] === 0) {
+        packed = content.length;
+        content = room.unzlib(content, Math.min(head.getUint32(0, true), 1 << 28));
+      }
       content = kind.wrap?.(content, head) ?? content;
     } catch {
       return undefined;
@@ -146,7 +154,10 @@ function readBlip({ type, instance, data }: OleRecord, room: Room): Media | unde
       return undefined;
     }
   }
-  return content.length ? { type: kind.type, data: content.slice() } : undefined;
+  if (!content.length) return undefined;
+  const medium = { type: kind.type, data: content.slice() }, uid = data.slice(0, UID);
+  if (uid.some(Boolean)) STORED.set(medium.data, { uid, ...(packed && { record: { type, instance, data: data.slice(0, start + METAFILE_HEAD + packed) } }) });
+  return medium;
 }
 
 // The header that tells how large a WMF file is meant to be, which documents have in their own way.
@@ -265,12 +276,14 @@ const TYPES: ReadonlyMap<string, readonly [record: number, Kind]> = new Map(Obje
 const SAME: Readonly<Record<string, string>> = { 'image/emf': 'image/x-emf', 'image/wmf': 'image/x-wmf', 'image/jpg': 'image/jpeg', 'image/pjpeg': 'image/jpeg', 'image/x-bmp': 'image/bmp', 'image/pict': 'image/x-pict' };
 
 function writeBlip({ type, data }: Media): { readonly blip: Uint8Array; readonly uid: Uint8Array; readonly number: number } | undefined {
+  const stored = STORED.get(data), as = stored?.record && KINDS[stored.record.type];
+  if (stored?.record && as?.type === type) return { blip: writeRecord(stored.record.type, stored.record.data, { instance: stored.record.instance }), uid: stored.uid, number: as.number };
   const found = sniff(data);
   if (found?.type === 'image/gif') return pngOfGif(data);
   const actual = found && TYPES.has(entryOf(SAME, found.type) ?? found.type) ? found.type : type;
   const known = TYPES.get(entryOf(SAME, actual) ?? actual);
   if (!known) return undefined;
-  const [record, kind] = known, content = kind.unwrap?.(data) ?? data, uid = md5(content);
+  const [record, kind] = known, content = kind.unwrap?.(data) ?? data, uid = stored?.uid ?? md5(content);
   if (!kind.metafile) return { blip: writeRecord(record, [uid, bytes('u1', 0xff), content], { instance: kind.instance }), uid, number: kind.number };
   // Its bounds, those that the header taken from it had or else its size, and its size in EMU.
   const width = Math.round(((found?.width || 96) / 96) * 72), height = Math.round(((found?.height || 96) / 96) * 72), packed = zlib(content);

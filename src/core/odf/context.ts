@@ -26,6 +26,7 @@ export interface OdfInput {
   readonly cells?: (formula: string) => readonly DataValue[] | undefined; // what cells of the workbook hold, for charts
   readonly usualStyle?: (placeholder: string | undefined) => OdfStyle | undefined; // what drawings are based on that name no common style
   readonly controls?: Controls;            // what the form controls among the drawings are
+  readonly hiddenLayers?: ReadonlySet<string>; // of drawings
   readonly depth?: number;                 // of groups in groups around what is read
   readonly framesText?: boolean;           // frames are those of a text document: they have borders, not strokes, and nothing from the default style of drawings
   readonly asksForNumbers?: boolean;       // OpenOffice 2: paragraphs in lists only have bullets and numbers if text:enable-numbering is true

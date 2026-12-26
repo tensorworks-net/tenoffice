@@ -6,15 +6,11 @@
 // The server is a process, every ten of those who write are another, and so are somebody who reads along and has a page
 // drawn, and two between whom it is measured how long a letter is on its way. The time is that of the processor, for the machine
 // has other things to do as well. If it has too much to do, less is written than was asked for.
-import { fork } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect } from '../examples/together/connect.ts';
 import { filesIn } from '../examples/together/files.ts';
-import { Seats } from '../examples/together/seats.ts';
 import { Link, memoryStorage, Room, type Connection } from '../src/collab/index.ts';
 import { unpack } from '../src/collab/message.ts';
 import { painters } from '../src/core/drawing/paint/testing.ts';
@@ -28,12 +24,11 @@ import { editDocument, select, typeText, type TextSelection } from '../src/word/
 import { placeOf, selectedRects } from '../src/word/input/index.ts';
 import { layoutDocument, paintPage, type LaidPage } from '../src/word/layout/index.ts';
 import { book } from './book.ts';
+import { pause, serve, show, spent, spread, start as startIn, tell, told, type Child, type Figures } from './processes.ts';
 
 const LETTERS = 5;                         // a second, for each
 const GROUP = 10;                          // people in a process
 const [role = '50', a = '200', b = '30', c = '', d = ''] = process.argv.slice(2);
-const pause = (milliseconds: number): Promise<void> => new Promise((done) => { setTimeout(done, milliseconds); });
-type Figures = Readonly<Record<string, number>>;
 
 // Who hears of everything that goes over a connection.
 interface Ears { up(message: Uint8Array): void; down(message: Uint8Array): void }
@@ -66,26 +61,9 @@ async function write({ editor }: Link<WordDocument, TextSelection>, at: number, 
 }
 const isOnline = async (...links: readonly Link<WordDocument, TextSelection>[]): Promise<void> => { while (!links.every(({ state }) => state.isOnline)) await pause(50); };
 
-// The one in the middle, and that which 95 of 100 are below.
-function spread(name: string, all: readonly number[]): Figures {
-  const sorted = all.toSorted((x, y) => x - y);
-  return { [`${name}: half`]: sorted[sorted.length >> 1]!, [`${name}: most`]: sorted[Math.floor(sorted.length * 0.95)]! };
-}
-
-// Says how much of the processor it took from one word of the parent to the next.
-function spent(): () => number {
-  const start = process.cpuUsage();
-  return () => {
-    const { user, system } = process.cpuUsage(start);
-    return (user + system) / 1000;
-  };
-}
-const told = (): Promise<void> => new Promise((done) => { process.once('message', () => done()); });
-const tell = (figures: Figures): void => void process.send!(figures);
-
 const ROLES: Readonly<Record<string, () => Promise<void>>> = {
   async server() {
-    const files = filesIn(c), storing: number[] = [], seats = new Seats(), room = await Room.open<WordDocument>({
+    const files = filesIn(c), storing: number[] = [], room = await Room.open<WordDocument>({
       storage: { ...files, append: async (name, bytes) => {
         const start = performance.now();
         await files.append(name, bytes);
@@ -93,11 +71,7 @@ const ROLES: Readonly<Record<string, () => Promise<void>>> = {
       } },
       original: () => book(Number(a)), edit: editDocument,
     });
-    const server = createServer((request, response) => {
-      const { pathname, searchParams } = new URL(request.url!, 'http://here');
-      if (request.method === 'GET') room.join(seats.open(response), { person: searchParams.get('person')! });
-      else void seats.take(pathname.split('/').at(-1)!, request).then((isTaken) => response.writeHead(isTaken ? 204 : 410).end());
-    }).listen(0, '127.0.0.1', () => tell({ port: (server.address() as AddressInfo).port }));
+    tell({ port: await serve(room) });
     const log = async (): Promise<number> => (await files.read((await files.names()).find((name) => name.startsWith('log'))!))!.length;
     await told();
     const time = spent(), stored = await log();
@@ -173,14 +147,7 @@ const ROLES: Readonly<Record<string, () => Promise<void>>> = {
   },
 };
 
-const start = async (name: string, ...rest: string[]) => {
-  const child = fork(import.meta.filename, [name, ...rest]);
-  const next = (): Promise<Figures> => new Promise((done, fail) => {
-    child.once('message', (figures) => done(figures as Figures));
-    child.once('exit', () => fail(new Error(`${name} has ended`)));
-  });
-  return { child, next, said: await next(), ask: () => { child.send({}); } };
-};
+const start = (...args: string[]): Promise<Child> => startIn(import.meta.filename, ...args);
 
 if (Object.hasOwn(ROLES, role)) await ROLES[role]!();
 else {
@@ -197,7 +164,6 @@ else {
   const sum = (key: string): number => crowds.reduce((sum, one) => sum + one[key]!, 0), letters = sum('letters');
   for (const { child } of all) child.kill('SIGKILL');
   await rm(directory, { recursive: true, force: true });
-  const show = (what: string, value: number, unit: string): void => console.log(`${what.padEnd(64)} ${value.toFixed(value < 10 ? 2 : 0).padStart(8)} ${unit}`);
   show('people', people, '');
   show('pages', reader.said['pages']!, '');
   show('letters a second, all together', letters / time, '');

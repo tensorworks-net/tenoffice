@@ -22,6 +22,7 @@ export interface Book {
   readonly file: OdfFile;
   readonly media: OdfMediaReader;
   readonly warn: NonNullable<ReadOptions['onWarning']>;
+  readonly hiddenLayers: ReadonlySet<string>;
   readonly anchor: (name: string) => string; // the id of the slide with a name
   readonly count: number;                  // slides
   readonly defaultText: ListStyle;
@@ -51,9 +52,9 @@ export class PageReader {
 
   // `name`: of the page, which text may show. `master`: that the page has. `page`: where its form controls are.
   constructor(book: Book, styles: OdfStyles, name = '', master = '', page?: XmlElement) {
-    const { file, media, warn, anchor, asksForNumbers } = book;
+    const { file, media, warn, anchor, asksForNumbers, hiddenLayers } = book;
     this.#book = book;
-    this.input = { file, styles, media, warn, anchor, asksForNumbers, controls: controlsIn(page), usualStyle: (placeholder) => styles.find('presentation', placeholder && `${master}-${placeholder === 'outline' ? 'outline1' : placeholder}`) ?? styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input) };
+    this.input = { file, styles, media, warn, anchor, asksForNumbers, hiddenLayers, controls: controlsIn(page), usualStyle: (placeholder) => styles.find('presentation', placeholder && `${master}-${placeholder === 'outline' ? 'outline1' : placeholder}`) ?? styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input) };
     const known = book.texts.get(styles);
     this.texts = known ?? new SlideTexts(this.input);
     if (!known) book.texts.set(styles, this.texts);

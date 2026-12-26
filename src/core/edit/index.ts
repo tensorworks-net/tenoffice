@@ -1,7 +1,7 @@
 export { Editor, type Copy, type EditorOptions, type Session, type SharedDocument } from './editor.ts';
 export { editAlone, type AloneOptions } from './alone.ts';
 export type { EditEvent, Editing, EditOptions } from './editing.ts';
-export { Replica, newClient, type Anchor, type PlaceIn } from './replica.ts';
+export { Replica, newClient, type Anchor, type Made, type PlaceIn } from './replica.ts';
 export { OPERATIONS, type Change, type ChangeOp, type ChangeRange, type Version } from './change.ts';
 export type { Place, Refused } from './check.ts';
 export { carryOver } from './carry-over.ts';

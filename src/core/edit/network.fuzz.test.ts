@@ -24,10 +24,12 @@ test.each([['a document with something of everything', START], ['one in which al
     const dice = random(seed), label = `seed ${seed}`;
     const mayUndo = (who: number): boolean => who % 2 ** 40 === 7; // the first
     const people = Array.from({ length: 3 + dice(4) }, (_, i): Person =>
-      ({ replica: new Replica<typeof NARROW>(start, { client: 2 ** 40 * dice(2) + 7 - i, mayUndo }), mail: [], away: 0, caret: 0 }));
+      ({ replica: new Replica<typeof NARROW>(start, { client: 2 ** 40 * dice(2) + 7 - i, mayUndo, piece: 2 + dice(20) }), mail: [], away: 0, caret: 0 }));
     const tell = (me: Person, changes: readonly Change[]): void => {
       for (const other of people) if (other !== me) other.mail.push(encodeChanges(changes));
     };
+    // What is several changes need not come together either.
+    const tellAll = (me: Person, changes: readonly Change[]): void => { for (const change of changes) tell(me, [change]); };
     for (let step = 0; step < 60; step++) {
       const me = people[dice(people.length)]!, { replica, mail } = me, action = dice(10), where = `${label}, step ${step}`;
       if (action < 2) {
@@ -35,22 +37,21 @@ test.each([['a document with something of everything', START], ['one in which al
         const since = replica.version, length = textLength(replica.document.body), isStretch = !dice(2);
         me.caret = dice(3) ? Math.min(me.caret, length) : dice(length + 1);
         for (let i = 1 + dice(6); i; i--) {
-          const { change } = replica.commit([{ path: ['body'], delta: [{ retain: me.caret++ }, { insert: 'abcdefgh'[dice(8)]! }] }]);
-          if (!isStretch) tell(me, [change]);
+          const { changes } = replica.commit([{ path: ['body'], delta: [{ retain: me.caret++ }, { insert: 'abcdefgh'[dice(8)]! }] }]);
+          if (!isStretch) tell(me, changes);
         }
         if (isStretch) tell(me, replica.changes(dice(2) ? since : { ...since, [replica.client]: dice((since[replica.client] ?? 0) + 1) }));
       } else if (action < 4) {
-        const before = replica.document, op = randomOp(before, dice), { change } = replica.commit([op]);
+        const before = replica.document, op = randomOp(before, dice), { changes } = replica.commit([op]);
         expect(replica.document, `${where}: ${JSON.stringify(op)}`).toEqual(applyAll(before, [op]));
-        if (!change.ops.length) continue;
-        tell(me, [change]);
+        tellAll(me, changes);
       } else if (action < 6) {
         const { version } = replica, whose = me === people[0] ? Number(Object.keys(version)[dice(Object.keys(version).length)] ?? 0) : replica.client;
         if (!version[whose]) continue;
         const seq = 1 + dice(version[whose]), count = 1 + dice(Math.min(version[whose] - seq + 1, 8)), before = replica.document;
-        const { change, ops } = replica.toggle([[whose, seq, count]], dice(3) > 0);
+        const { changes, ops } = replica.toggle([[whose, seq, count]], dice(3) > 0);
         expect(applyAll(before, ops), `${where}: what undoing says`).toEqual(replica.document);
-        tell(me, [change]);
+        tellAll(me, changes);
       } else if (action === 9 && !me.away) me.away = 3 + dice(12);
       else if (me.away) me.away--;
       else if (mail.length) {

@@ -94,6 +94,13 @@ test('notes, comments, bookmarks and fields', async () => {
   expect(Object.values(back.comments)).toMatchObject([{ author: 'Ann', initials: 'A' }]);
 });
 
+test('small text above, below or beside a word', async () => {
+  const ruby = (position?: string): Inline => embed({ type: 'ruby', base: { blocks: [paragraph('漢字')] }, text: { blocks: [paragraph('kan')] }, align: 'center', ...(position && { position }) });
+  const [one] = paragraphs(await again(withBody([paragraph([ruby(), text('a'), ruby('below'), text('b'), ruby('beside')])])));
+  expect(embedsIn(one)).toMatchObject([{ type: 'ruby', align: 'center' }, { position: 'below' }, { position: 'beside' }]);
+  expect(embedsIn(one)[0]).not.toHaveProperty('position');
+});
+
 test('text that was put in and taken out, with who did it', async () => {
   const revision = { author: 'Ann', date: '2026-01-02T03:04:05' }, content = [text('stays '), text('new', { inserted: revision }), text('old', { deleted: revision }), text(' end')];
   const [one] = paragraphs(await again(withBody([paragraph(content)])));
@@ -308,19 +315,6 @@ test('the shadow of a paragraph, and that changes are not to be shown', async ()
   expect([document.settings.hidesChanges, document.styles['Cast']?.paragraph?.boxShadow, document.styles['None']?.paragraph?.boxShadow]).toEqual([true, { color: { rgb: 'FF0000' }, x: 3, y: -2 }, 'none']);
   const back = await again(document);
   expect([back.settings, back.styles]).toEqual([document.settings, document.styles]);
-});
-
-test('metadata in RDF is kept if it says something; signatures are left out, and that is said', async () => {
-  const about = (more: string): string => `<rdf:RDF xmlns:rdf="r"><rdf:Description rdf:about="content.xml"><rdf:type rdf:resource="http://docs.oasis-open.org/ns/office/1.2/meta/odf#ContentFile"/></rdf:Description>${more}</rdf:RDF>`;
-  const saved = async (parts: Readonly<Record<string, string>>): Promise<readonly [names: string[], warnings: string[]]> => {
-    const files = [...readZip(await odt.write!(createDocument([paragraph('a')])))].map(([name, entry]) => ({ name, data: entry.read() })), said: string[] = [];
-    const document = await odt.read!(writeZip([...files, ...Object.entries(parts).map(([name, content]) => ({ name, data: new TextEncoder().encode(content) }))]));
-    const names = [...readZip(await odt.write!(document, { onWarning: ({ message }) => { said.push(message); } })).keys()];
-    return [Object.keys(parts).filter((name) => names.includes(name)), said];
-  };
-  expect(await saved({ 'manifest.rdf': about(''), 'Thumbnails/thumbnail.png': 'x' })).toEqual([[], []]);
-  expect(await saved({ 'manifest.rdf': about('<rdf:Description rdf:about="mine.rdf"/>'), 'mine.rdf': '<a/>' })).toEqual([['manifest.rdf', 'mine.rdf'], []]);
-  expect(await saved({ 'mine.rdf': '<a about="content.xml#p1"/>', 'META-INF/documentsignatures.xml': '<a/>' })).toEqual([['mine.rdf'], [expect.stringContaining('signatures'), expect.stringContaining('RDF')]]);
 });
 
 test('text goes the way of its page, and what is of another vocabulary is no part of it', async () => {

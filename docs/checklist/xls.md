@@ -98,6 +98,7 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [x] Formats of parts of a pivot table (`SxFormat`, `SxDXF`, `SxRule`)
 - [~] What is selected in a pivot table (`SxSelect`), data from databases, OLAP, several ranges or scenarios (`DbQuery`, `SXTbl`, `SxTbpg`): only put back as it was
 - [-] Sparklines, slicers: the format has none, with a warning
+- [-] Merges, links, rules, tables on a sheet of macros or a dialog: the format has no records for them there, with a warning
 
 ## Drawings (MS-ODRAW, MS-OSHARED)
 

@@ -2,14 +2,14 @@ import { createCanvas } from '@napi-rs/canvas';
 import { expect, test } from 'vitest';
 import { random } from '../../edit/testing.ts';
 import { paint } from '../canvas.ts';
-import { type Item, rectPath, type Scene, solid } from '../scene.ts';
+import { IDENTITY, type Item, rectPath, type Scene, solid } from '../scene.ts';
 import type { NewCanvas } from './layer.ts';
 import type { Context, Painter } from './painter.ts';
 import { paintAfter, type Shown } from './still.ts';
 
 const newCanvas: NewCanvas = (width, height) => createCanvas(width, height) as unknown as OffscreenCanvas;
 const box = (x: number, y: number, green = 0, opacity = 1): Item => ({ type: 'group', items: [{ type: 'path', path: rectPath({ x, y, width: 12.5, height: 9 }), fill: solid([200, green, 40, opacity]) }] });
-const painterOf = (): Painter => ({ context: createCanvas(60, 40).getContext('2d') as unknown as Context, visible: { x: 0, y: 0, width: 60, height: 40 }, createCanvas: newCanvas });
+const painterOf = (): Painter => ({ context: createCanvas(60, 40).getContext('2d') as unknown as Context, visible: { x: 0, y: 0, width: 60, height: 40 }, createCanvas: newCanvas, base: IDENTITY });
 const pixels = ({ context }: Painter): Uint8ClampedArray => context.getImageData(0, 0, 60, 40).data;
 
 // Shows one scene after the other, and gives how many shapes were drawn for the last.

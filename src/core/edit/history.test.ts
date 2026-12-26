@@ -6,7 +6,7 @@ import type { Change } from './change.ts';
 import { Replica } from './replica.ts';
 
 const START = { title: 'x', body: richText('one') };
-const type = (who: Replica<typeof START>, text: string): Change => who.commit([{ path: ['body'], delta: [{ insert: text }] }]).change;
+const type = (who: Replica<typeof START>, text: string): Change => who.commit([{ path: ['body'], delta: [{ insert: text }] }]).changes[0]!;
 const title = (set: string): Op => ({ path: ['title'], set });
 const all = (...clients: number[]) => clients.map((client) => new Replica(START, client));
 

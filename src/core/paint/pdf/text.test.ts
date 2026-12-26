@@ -10,6 +10,7 @@ import { solid, type TextItem } from '../scene.ts';
 import { toPdf } from '../pdf.ts';
 import { Content } from './content.ts';
 import { PdfFile } from './file.ts';
+import { Pictures } from './images.ts';
 import { Structure } from './structure.ts';
 import { PdfFonts } from './text.ts';
 
@@ -23,7 +24,7 @@ const glyph = (glyph: number, cluster: number, more: Partial<Glyph> = {}): Glyph
 // The operators for a text that is shaped so.
 function drawn(text: string, glyphs: readonly Glyph[], item: Partial<TextItem> = {}, run: Partial<GlyphRun> = {}): string[] {
   const file = new PdfFile(), fonts: Fonts = { ...fixedFonts(), shape: () => [{ face, glyphs, ...run }] };
-  const content = new Content({ file, fonts: new PdfFonts(file, fonts), images: new Map(), structure: new Structure(), made: new Map() });
+  const content = new Content({ file, fonts: new PdfFonts(file, fonts), images: new Map(), structure: new Structure(), pictures: new Pictures(file), made: new Map() });
   content.draw([{ type: 'text', x: 0, y: 0, text, width: 5 * glyphs.length, font: { family: 'Half', size: 10 }, fill: solid([0, 0, 0, 1]), ...item }], { matrix: [1, 0, 0, 1, 0, 0], opacity: 1 });
   return content.data.split('\n');
 }
@@ -44,7 +45,7 @@ test('a mark is moved over its letter and the pen goes back', () => {
 // What a reader finds: the texts of the characters, one after the other.
 function said(text: string, glyphs: readonly Glyph[], item: Partial<TextItem> = {}): string[] {
   const file = new PdfFile(), fonts: Fonts = { ...fixedFonts(), shape: () => [{ face, glyphs }] }, own = new PdfFonts(file, fonts);
-  const content = new Content({ file, fonts: own, images: new Map(), structure: new Structure(), made: new Map() });
+  const content = new Content({ file, fonts: own, images: new Map(), structure: new Structure(), pictures: new Pictures(file), made: new Map() });
   content.draw([{ type: 'text', x: 0, y: 0, text, width: 5 * glyphs.length, font: { family: 'Half', size: 10 }, fill: solid([0, 0, 0, 1]), ...item }], { matrix: [1, 0, 0, 1, 0, 0], opacity: 1 });
   own.finish();
   const written = Buffer.from(file.finish({})).toString('latin1'), maps = [...written.matchAll(/stream\n([^]*?)\nendstream/g)].flatMap(([, data]) => {

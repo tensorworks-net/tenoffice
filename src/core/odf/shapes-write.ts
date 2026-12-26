@@ -24,7 +24,7 @@ import { writeExtrusion } from './extrusion.ts';
 import { pictureSize } from './fills.ts';
 import { formulaOf, writeFormula } from './formulas.ts';
 import { unionOf, writeFrame } from './frames.ts';
-import { parseKept, restoreElement } from './kept.ts';
+import { KEPT_INSIDE, LISTENERS, parseKept, PDF, restoreElement } from './kept.ts';
 import { tellLosses } from './losses.ts';
 import { CORNER_ROOM, pastCorners, writeGraphicStyle } from './look.ts';
 import { MIME, OdfFile } from './package.ts';
@@ -32,7 +32,6 @@ import { writeParagraph } from './paragraph.ts';
 import { formatPath } from './paths.ts';
 import { plainLook, type PlainLook } from './resolve.ts';
 import { renameTables, writeDrawingTable } from './tables.ts';
-import { KEPT_INSIDE, LISTENERS } from './shapes.ts';
 import { round, toLength, toPercent } from './values.ts';
 
 type Attributes = Readonly<Record<string, string | undefined>>;
@@ -282,8 +281,9 @@ function withEffectsOf({ effects }: Group, children: readonly Drawing[]): readon
 
 // ---- pictures ----
 
-function writeImages({ media, svg, url }: ImageFill, { out }: OdfTarget): XmlElement[] {
-  return [svg, media].flatMap((id) => {
+function writeImages({ media, svg, url, extra }: ImageFill, { out }: OdfTarget): XmlElement[] {
+  const others = extra?.startsWith('<draw:image ') ? parseKept(extra).map(({ attributes }) => attributes['xlink:href'] ?? '') : [], isPdf = (id: string): boolean => out.media.get(id)?.type === PDF;
+  return [...others.filter(isPdf), svg, media, ...others.filter((id) => !isPdf(id))].flatMap((id) => {
     const link = id === undefined ? undefined : out.media.link(id), type = out.media.get(id)?.type;
     return link ? [xml('draw:image', { ...link.attributes, 'draw:mime-type': type }, link.children)] : [];
   }).concat(!media && !svg && url ? [xml('draw:image', { 'xlink:href': url, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onLoad' })] : []);

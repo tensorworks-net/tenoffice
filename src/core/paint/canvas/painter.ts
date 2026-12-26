@@ -21,7 +21,7 @@ export interface Painter extends PaintOptions {
   readonly context: Context;
   readonly visible: Rect;                  // in the coordinates that are now in force
   readonly createCanvas: NewCanvas;
-  readonly base?: Matrix;                  // moving: of the scene itself, whatever moves in it
+  readonly base: Matrix;                   // of the scene itself, whatever moves in it
 }
 
 // Goes on in the coordinates that a transform leads to, until the context is restored.

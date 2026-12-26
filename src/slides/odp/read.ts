@@ -8,7 +8,7 @@ import type { OdfInput } from '../../core/odf/context.ts';
 import { readFonts } from '../../core/odf/fonts.ts';
 import { keepElement } from '../../core/odf/kept.ts';
 import { OdfMediaReader } from '../../core/odf/media.ts';
-import { OdfFile } from '../../core/odf/package.ts';
+import { OdfFile, onlyOnce } from '../../core/odf/package.ts';
 import { keepParts, readConfiguration } from '../../core/odf/settings.ts';
 import { OdfStyles } from '../../core/odf/styles.ts';
 import { readTableStyles } from '../../core/odf/table-styles.ts';
@@ -40,11 +40,13 @@ const FIRST_SLIDE = 256, PAGE = 'style:drawing-page-properties';
 const [WIDTH, HEIGHT] = [793.7008, 446.4567]; // 28 by 15.75 cm, LibreOffice's own
 
 export async function read(data: Uint8Array, options: ReadOptions = {}): Promise<Presentation> {
-  const warn = options.onWarning ?? (() => {}), file = await OdfFile.open(data, options), content = file.section('content.xml', 'office:body');
+  const warn = onlyOnce(options), file = await OdfFile.open(data, options), content = file.section('content.xml', 'office:body');
   const body = child(content, 'office:presentation') ?? child(content, 'office:drawing') ?? (/^(presentation|graphics)/.test(file.kind) ? xml('office:presentation') : undefined);
   if (!body) throw new DocumentError('unsupported', 'There are no slides in the file');
   return new PresentationReader(file, body, warn).read();
 }
+
+const USUAL_LAYERS = /^(layout|background|backgroundobjects|controls|measurelines|Master\d+-bg)$/i; // of LibreOffice and of PowerPoint
 
 interface NotesGround { readonly master: NotesMaster; readonly patterns: Patterns }
 
@@ -69,7 +71,10 @@ class PresentationReader {
     this.#ids = new Map(pages.map(({ attributes }, i) => [attributes['draw:name'] || `page${i + 1}`, String(FIRST_SLIDE + i)]).reverse() as [string, string][]);
     const input = this.#input = { file, styles: master, media, warn, id: () => '', text: () => ({ text: { blocks: [] }, body: {} }) } satisfies OdfInput;
     const defaultText: ListStyle = relative(new SlideTexts(input).full(master.find('graphic', 'standard')), []) ?? { levels: [] };
-    this.#book = { file, media, warn, anchor: (name) => this.#ids.get(name) ?? name, count: pages.length, defaultText, asksForNumbers: ASKING.test(file.generator), texts: new Map() };
+    const layers = [...elements(child(file.section('styles.xml', 'office:master-styles'), 'draw:layer-set'), 'draw:layer')], own = layers.filter(({ attributes }) => !USUAL_LAYERS.test(attributes['draw:name'] ?? ''));
+    if (own.length) warn({ message: 'Layers are left out. What is on them stays', where: 'draw:layer-set' });
+    const hiddenLayers = new Set(own.filter(({ attributes }) => /^(none|printer)$/.test(attributes['draw:display'] ?? '')).map(({ attributes }) => attributes['draw:name'] ?? ''));
+    this.#book = { file, media, warn, hiddenLayers, anchor: (name) => this.#ids.get(name) ?? name, count: pages.length, defaultText, asksForNumbers: ASKING.test(file.generator), texts: new Map() };
     this.#masters = new Masters([...elements(file.section('styles.xml', 'office:master-styles'), 'style:master-page')], this.#book, master);
     this.#declarations = readDeclarations(body, content);
   }

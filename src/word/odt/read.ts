@@ -7,7 +7,7 @@ import { drawingIds } from '../../core/odf/context.ts';
 import { controlsIn } from '../../core/odf/controls.ts';
 import { readFill } from '../../core/odf/fills.ts';
 import { OdfMediaReader } from '../../core/odf/media.ts';
-import { OdfFile } from '../../core/odf/package.ts';
+import { OdfFile, onlyOnce } from '../../core/odf/package.ts';
 import { keepParts, readConfiguration, readView } from '../../core/odf/settings.ts';
 import { OdfStyles } from '../../core/odf/styles.ts';
 import { readTheme } from '../../core/odf/theme.ts';
@@ -35,7 +35,7 @@ export const read = async (data: Uint8Array, options: ReadOptions = {}): Promise
 export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument {
   const body = file.section('content.xml', 'office:body'), root = child(body, 'office:text') ?? child(body, 'office:global') ?? (file.kind.startsWith('text') ? xml('office:text') : undefined);
   if (!root) throw new DocumentError('unsupported', 'There is no text in the file');
-  const { content, master } = OdfStyles.read(file), media = new OdfMediaReader(), counts = new Map<string, number>(), configuration = readConfiguration(file), warn = options.onWarning ?? (() => {});
+  const { content, master } = OdfStyles.read(file), media = new OdfMediaReader(), counts = new Map<string, number>(), configuration = readConfiguration(file), warn = onlyOnce(options);
   const styleNamed = (name: string | undefined): string | undefined => (name && content.find('text', name) ? looks.content.idOf('text', name) : undefined);
   const lists = new ListBook({ file, styles: content, media, characterStyle: styleNamed });
   const hyphenation = readHyphenation(file);
@@ -94,6 +94,8 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   const kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')), { 'office:forms': child(root, 'office:forms'), 'office:declarations': declared(root) });
   // Text goes the way of the page, unless it says something else.
   const runsLeft = pages.master(pages.first).layout.page.rtl === true && defaults.paragraph.rtl === undefined;
+  const left = pages.unread();
+  if (left.length) warn({ message: `Page styles that no page has are left out: ${left.join(', ')}`, where: 'styles.xml' });
   return filled({
     kind: 'word', body: closeComments({ blocks }), section: complete.get(last)!, headers: Object.fromEntries(Object.entries(pages.headers).filter(([id]) => used.has(id))), styles, defaults: runsLeft ? { ...defaults, paragraph: { ...defaults.paragraph, rtl: true } } : defaults, ...lists.result(), comments, settings, theme, media: media.media, properties,
     ...(fonts && { fonts }), ...(background && !('auto' in background) && { background }), ...(fill && { backgroundFill: fill }), ...(kept && { kept }),

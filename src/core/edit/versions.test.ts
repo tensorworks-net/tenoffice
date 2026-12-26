@@ -122,8 +122,8 @@ test('everything of one person can be taken back, with what others did left as i
 
 test('nobody is safe from that by undoing what they undid, over and over', () => {
   const bob = new Replica(start, { client: 2 }), rules = { mayUndo: (who: number) => who === OWNER };
-  let { change } = bob.commit([write(0, { insert: 'junk' })]);
-  const nest = (): void => { for (;;) ({ change } = bob.toggle([[2, change.seq, 1]], true)); };
+  let { changes: [change] } = bob.commit([write(0, { insert: 'junk' })]);
+  const nest = (): void => { for (;;) ({ changes: [change] } = bob.toggle([[2, change!.seq, 1]], true)); };
   expect(nest).toThrow('It undoes too much undoing');
   const judge = new Replica(start, { client: OWNER, ...rules });
   judge.merge(bob.changes());

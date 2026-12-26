@@ -50,10 +50,10 @@ class Alone<D> implements Subject<D> {
       all.push(op);
       back.push(inverse(found, op));
     });
-    if (!all.length) return { change: { client: 1, seq: this.#last.length }, ops: [] };
+    if (!all.length) return { changes: [], ops: [] };
     const done: Done = { ops: all, back: back.reverse() };
     this.#all.push(done);
-    return { change: { client: 1, seq: this.#last.push(done) }, ops: all };
+    return { changes: [{ client: 1, seq: this.#last.push(done) }], ops: all };
   }
 
   toggle(changes: readonly ChangeRange[], off: boolean): ReturnType<Subject<D>['toggle']> {
@@ -64,7 +64,7 @@ class Alone<D> implements Subject<D> {
       return (this.#last[i] = done).ops;
     });
     this.#document = applyAll(this.#document, ops);
-    return { change: { client: 1, seq: this.#last.length }, ops };
+    return { changes: [], ops };
   }
 
   anchor(place: PlaceIn): Anchor {

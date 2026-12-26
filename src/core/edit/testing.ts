@@ -201,7 +201,7 @@ export function strangers<D>({ dice, make, edit, type, same }: Session<D>): { re
 // ---- what a set of changes comes to ----
 
 // Each letter as the change of its own that it is, with what is not said but follows: the counter it begins at, and how many
-// changes its maker knew.
+// changes its maker knew when they last heard of others.
 export interface Single extends Change { readonly start: number; readonly time: number; readonly knows: Version }
 export function singles(changes: Iterable<Change>): Single[] {
   const people = new Map<number, Change[]>();
@@ -215,22 +215,24 @@ export function singles(changes: Iterable<Change>): Single[] {
     }));
   });
   // Whoever knows a change knows what its maker knew. All are gone through again and again, until nothing is missing.
-  const known = new Map<string, Version>(), result: Single[] = [];
+  const known = new Map<string, Pick<Single, 'knows' | 'time'>>(), result: Single[] = [];
   while (left.length) {
     const { length } = result;
     left = left.filter((one) => {
       const before = [[one.client, one.seq - 1], ...Object.entries(one.after)].filter(([, count]) => count).map(([other, count]) => known.get(`${other}.${count}`));
       if (before.includes(undefined)) return true;
-      const knows: Record<number, number> = {};
-      for (const version of before) for (const [other, count] of Object.entries(version!)) knows[Number(other)] = Math.max(knows[Number(other)] ?? 0, count);
+      const knows: Record<number, number> = {}, last = known.get(`${one.client}.${one.seq - 1}`);
+      for (const { knows: version } of before as readonly Pick<Single, 'knows'>[]) for (const [other, count] of Object.entries(version)) knows[Number(other)] = Math.max(knows[Number(other)] ?? 0, count);
       knows[one.client] = one.seq;
-      known.set(`${one.client}.${one.seq}`, knows);
-      result.push({ ...one, knows, time: Object.values(knows).reduce((sum, count) => sum + count, 0) });
+      const sum = (all: Version): number => Object.values(all).reduce((sum, count) => sum + count, 0);
+      const time = last && sum(last.knows) + 1 === sum(knows) ? last.time : sum(knows);
+      known.set(`${one.client}.${one.seq}`, { knows, time });
+      result.push({ ...one, knows, time });
       return false;
     });
     if (result.length === length) throw new Error('Some of them build on others that are not there');
   }
-  return result.sort((a, b) => a.time - b.time || a.client - b.client);
+  return result.sort((a, b) => a.time - b.time || a.client - b.client || a.seq - b.seq);
 }
 
 interface Deed {

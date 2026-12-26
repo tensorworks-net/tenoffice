@@ -16,6 +16,7 @@ import { child, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isEmpty, isParagraph, type RichText } from '../../core/text/text.ts';
 import type { Ink } from '../../core/odf/ink.ts';
+import type { Attributes } from '../../core/odf/values.ts';
 
 export const LEVELS = 9;
 const OUTLINE = /-outline[1-9]$/;
@@ -24,6 +25,7 @@ const OUTLINE = /-outline[1-9]$/;
 export interface FullStyle {
   readonly levels: readonly Required<TextLevel>[];  // one or nine
   readonly plain: readonly ParagraphProps[];        // the paragraphs without the room for bullets
+  readonly attributes: readonly (Attributes | undefined)[]; // of the text, for what East Asian text has of its own
   readonly numbering: readonly (string | undefined)[]; // whether paragraphs in lists have bullets and numbers
   readonly list: XmlElement | undefined;            // the list style for lists that name none
 }
@@ -95,18 +97,19 @@ export class SlideTexts {
     const { styles } = this.#input, all = words && [...styles.chain(style), ...words], named = all ? undefined : textLayers(style, this.#input).at(-1), lineHeight = lineHeightOf(style, this.#input);
     const isOutline = named?.family === 'presentation' && OUTLINE.test(named.name), count = isOutline ? LEVELS : 1;
     const defaults = styles.default('graphic'), list = this.#listOf(style);
-    const plain: ParagraphProps[] = [], numbering: (string | undefined)[] = [], levels = Array.from({ length: count }, (_item, i): Required<TextLevel> => {
+    const plain: ParagraphProps[] = [], numbering: (string | undefined)[] = [], attributes: (Attributes | undefined)[] = [], levels = Array.from({ length: count }, (_item, i): Required<TextLevel> => {
       const common = isOutline ? styles.find('presentation', named.name.replace(/\d$/, String(i + 1))) ?? named : named;
       const layers = [defaults, ...(all ?? textLayers(common, this.#input)).map(({ element }) => element)];
       const merged = (properties: string): XmlElement | undefined => mergeLayers(layers.map((layer) => child(layer, properties)));
-      const said = NO_EXTRA(readCharacter(merged('style:text-properties'), characterReader(this.#input))), character = inked({ color: { auto: true }, ...said, font: { ...USUAL_FONT, ...said.font } }, ink), paragraph = { ...NO_EXTRA(readParagraph(merged('style:paragraph-properties'))), ...hyphensIn(merged('style:text-properties')), lineHeight };
+      const text = merged('style:text-properties'), said = NO_EXTRA(readCharacter(text, characterReader(this.#input))), character = inked({ color: { auto: true }, ...said, font: { ...USUAL_FONT, ...said.font } }, ink), paragraph = { ...NO_EXTRA(readParagraph(merged('style:paragraph-properties'))), ...hyphensIn(merged('style:text-properties')), lineHeight };
       plain.push(paragraph);
+      attributes.push(text?.attributes);
       // Below the first level of an outline OpenOffice did not ask.
       numbering.push(isOutline && i ? 'true' : numberingOf(common, this.#input));
       const found = isOutline && isNumbered(numbering[i], this.#input) ? readBullet(levelOf(list, i), this.#input) : undefined;
       return { character, paragraph: { ...(found ? withRoom(paragraph, found, this.#input.file, found.bullet.type !== 'none') : paragraph), bullet: found?.bullet ?? { type: 'none' } } };
     });
-    return { levels, plain, numbering, list };
+    return { levels, plain, numbering, attributes, list };
   }
 
   // The text in an element. `below` is what it takes its formatting from besides its own style, the weakest first.
@@ -114,7 +117,7 @@ export class SlideTexts {
     const { fields, ink = 'tx1' } = options, full = this.full(style, options), listStyle = this.#relative(full, below), { plain } = full, at = (level: number): ParagraphProps => plain[Math.min(level, plain.length - 1)]!;
     const hasBullets = full.levels.length > 1 || full.levels[0]!.paragraph.bullet?.type !== 'none', { indentStart = 0, indentFirst = 0 } = at(0);
     const reader = new ShapeTextReader(this.#input, {
-      size: full.levels[0]!.character.size, underline: full.levels[0]!.character.underline, divides: full.levels.some(({ paragraph }) => paragraph.suppressHyphens === false), list: full.list, indents: at, numbering: (level) => full.numbering[Math.min(level, full.numbering.length - 1)], ...(fields && { fields }), ...(hasBullets && { plain: { indentStart, indentFirst, bullet: { type: 'none' } } }),
+      size: full.levels[0]!.character.size, underline: full.levels[0]!.character.underline, divides: full.levels.some(({ paragraph }) => paragraph.suppressHyphens === false), list: full.list, indents: at, attributes: (level) => full.attributes[Math.min(level, full.attributes.length - 1)], numbering: (level) => full.numbering[Math.min(level, full.numbering.length - 1)], ...(fields && { fields }), ...(hasBullets && { plain: { indentStart, indentFirst, bullet: { type: 'none' } } }),
     });
     return { text: lighter(reader.read(element), [...below, listStyle], ink), body: bodyOf(style, this.#input), ...(listStyle && { listStyle }) };
   }

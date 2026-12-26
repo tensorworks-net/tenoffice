@@ -298,19 +298,19 @@ test('of a complete command, only what does not follow by itself is sent', () =>
     { names: [{ name: 'n', formula: 'S!$A$9' }] },
   );
   const [me] = people(book);
-  const inserted = me!.commit(structural(book, { insert: 'rows', at: 2, count: 1 })).change;
+  const inserted = me!.commit(structural(book, { insert: 'rows', at: 2, count: 1 })).changes[0]!;
   expect(inserted.ops).toEqual([expect.objectContaining({ add: 1 })]);
-  const deleted = me!.commit(structural(me!.document, { delete: 'rows', at: 5, count: 1 })).change;
+  const deleted = me!.commit(structural(me!.document, { delete: 'rows', at: 5, count: 1 })).changes[0]!;
   expect(deleted.ops).toHaveLength(2); // the merge that is gone
 });
 
 test('rows that went at several places in one edit come back each to its own', () => {
   const book = workbook([sheet('S', { A1: 1, A2: 2, A3: 3, A4: 4, A5: 5, A6: 6 })]), [ann, bob] = people(book);
-  const { change, ops } = ann!.commit([edit({ delete: 'rows', stretches: [[1, 1], [3, 2]] })]);
-  expect([change.ops.length, ops.length, cells(ann!.document)]).toEqual([1, 1, { A1: 1, A2: 3, A3: 6 }]);
+  const { changes: [change], ops } = ann!.commit([edit({ delete: 'rows', stretches: [[1, 1], [3, 2]] })]);
+  expect([change!.ops.length, ops.length, cells(ann!.document)]).toEqual([1, 1, { A1: 1, A2: 3, A3: 6 }]);
   bob!.commit([edit({ insert: 'rows', at: 3, count: 1 })]);
   ann!.merge(bob!.changes());
-  const before = ann!.document, { ops: undone } = ann!.toggle([[ann!.client, change.seq, 1]], true);
+  const before = ann!.document, { ops: undone } = ann!.toggle([[ann!.client, change!.seq, 1]], true);
   expect(cells(ann!.document)).toEqual({ A1: 1, A2: 2, A3: 3, A5: 4, A6: 5, A7: 6 });
   expect(cells(applyAll(before, undone))).toEqual(cells(ann!.document));
 });
@@ -445,9 +445,9 @@ test('who was away while the history was shortened brings over what they did, re
   bob.commit([put({ B5: 7, C1: '=A5+B5' })]);
   const [now, fresh] = [3, 4].map((client) => new SharedWorkbook(ann.document, { client, epoch: 101 })) as [SharedWorkbook, SharedWorkbook];
   now.commit(structural(now.document, { insert: 'rows', at: 0, count: 1 }));
-  const { change, refused } = carryOver(bob.changes(), ann, fresh);
+  const { changes, refused } = carryOver(bob.changes(), ann, fresh);
   expect(refused).toEqual([]);
-  now.merge([change]);
+  now.merge(changes);
   expect(cells(now.document)).toEqual({ A3: '=A7', A7: 5, B7: 7, C3: '=A7+B7' });
 });
 

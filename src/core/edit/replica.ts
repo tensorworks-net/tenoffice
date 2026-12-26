@@ -24,6 +24,7 @@ import type { Grids, Host, Location } from './grids.ts';
 import { History, newsOf, type Applied } from './history.ts';
 import { Inbox, type Piece } from './inbox.ts';
 import { Names } from './names.ts';
+import { PIECE, piecesOf, undoingsOf, weightOf } from './pieces.ts';
 import { BASE, type Id, type IdRange, type Sequence } from './sequence.ts';
 import {
   addEntry, birthOf, byState, elementOf, inForce, Marks, sequenceOf, slotOf, START, unshownFormats, whereShown, withFormat, withUnshown,
@@ -47,7 +48,14 @@ export interface ReplicaOptions {
   // Whether changes that build on others which are not here are kept until those come, which is the default. A server that is
   // sent everything in order has no use for that, and somebody could fill it with such ones: then they are refused.
   readonly waits?: boolean;
+  readonly piece?: number;               // what a change may weigh before there is another one (pieces.ts). For tests
   readonly grids?: (host: Host) => Grids;
+}
+
+// The changes that something has become, none if there was nothing to do, and what it did to the document.
+export interface Made {
+  readonly changes: readonly Change[];
+  readonly ops: readonly Op[];
 }
 
 export interface Inside {
@@ -62,6 +70,7 @@ export class Replica<D> {
   readonly #origin: D;
   readonly #root: Holder;
   readonly #options: ReplicaOptions;
+  readonly #piece: number;
   readonly #orders = new Map<ObjectId, Order>();
   readonly #registers = new Map<ObjectId, Register>();
   readonly #behind = new Set<Order>();                          // the document does not show everything about these yet
@@ -91,6 +100,7 @@ export class Replica<D> {
   constructor(document: D, options: ReplicaOptions | number = {}) {
     this.#options = typeof options === 'number' ? { client: options } : options;
     this.client = this.#options.client ?? newClient();
+    this.#piece = this.#options.piece ?? PIECE;
     this.#origin = document;
     this.#root = { value: document };
     this.#waiting = { holder: this.#root, ops: [] };
@@ -140,7 +150,7 @@ export class Replica<D> {
 
   // Applies operations, each to the document as the ones before leave it. If one does not fit, nothing happens. They are
   // asked for one by one, so that whoever gives them can look at the document (and take what was `done`) in between.
-  commit(ops: Iterable<Op>): { readonly change: Change; readonly ops: readonly Op[] } {
+  commit(ops: Iterable<Op>): Made {
     return this.#whole(() => this.#record((perform) => {
       for (const op of ops) {
         for (const translated of translate(op, this.#source)) perform(translated);
@@ -150,11 +160,11 @@ export class Replica<D> {
   }
 
   // Switches changes off or back on.
-  toggle(undo: readonly ChangeRange[], off: boolean): { readonly change: Change; readonly ops: readonly Op[] } {
-    return this.#record((perform) => {
-      if (undo.length) perform({ undo, off });
+  toggle(changes: readonly ChangeRange[], off: boolean): Made {
+    return this.#whole(() => this.#record((perform) => {
+      for (const undo of [...undoingsOf(changes, this.#history, this.#piece)]) perform({ undo, off }, this.#piece);
       this.#update();
-    });
+    }));
   }
 
   // A change that does nothing but know of all there is here. Whoever builds on it has to name only this one, and not the last
@@ -166,23 +176,32 @@ export class Replica<D> {
     return change;
   }
 
-  // Otherwise a change in which nothing happened is not kept.
-  #record(make: (perform: (op: ChangeOp) => void) => void): { change: Change; ops: Op[] } {
-    const history = this.#history, { client } = this, ops: ChangeOp[] = [];
-    const change: Change = { client, seq: history.known(client) + 1, after: history.newsFor(client), ops };
-    let applied: Applied | undefined, counter = this.nextCounter;
-    make((op) => {
-      // Nobody else would take it, nor anything that is done after it.
-      if (malformedOp(op)) throw new TypeError(`${'object' in op ? op.object : 'Undoing'} would get something that cannot be sent to others`);
+  // Otherwise a change in which nothing happened is not kept. A large one is several.
+  #record(make: (perform: (op: ChangeOp, weight?: number) => void) => void): Made {
+    const history = this.#history, { client } = this, changes: Change[] = [];
+    let ops: ChangeOp[] = [], applied: Applied | undefined, counter = this.nextCounter, full = 0;
+    const perform = (op: ChangeOp, weight: number): void => {
+      if (applied && full + weight > this.#piece) [ops, applied, full] = [[], undefined, 0];
+      const change: Change = applied ? changes.at(-1)! : { client, seq: history.known(client) + 1, after: history.newsFor(client), ops };
       const reason = misfitOp(op, counter, change, this.#past);
       if (reason) throw new TypeError(reason);
-      applied ??= history.add(change);
+      if (!applied) {
+        applied = history.add(change);
+        changes.push(change);
+      }
       ops.push(op);
       this.#perform(applied, [client, counter], op);
       counter += opLength(op);
+      full += weight;
+    };
+    make((op, weight) => {
+      // Nobody else would take it, nor anything that is done after it.
+      if (malformedOp(op)) throw new TypeError(`${'object' in op ? op.object : 'Undoing'} would get something that cannot be sent to others`);
+      if (weight !== undefined) perform(op, weight);
+      else for (const piece of piecesOf(op, [client, counter], this.#piece)) perform(piece, weightOf(piece));
     });
-    if (applied) history.fold(change);
-    return { change, ops: this.done() };
+    if (changes.length === 1) history.fold(changes[0]!);
+    return { changes, ops: this.done() };
   }
 
   // If something goes wrong halfway, everything is made from the beginning again without it.

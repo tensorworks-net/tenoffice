@@ -10,7 +10,7 @@
 //
 // Nothing that was written here and is not confirmed is ever thrown away, whatever the room says. If it does not take it, it stays
 // in the storage until the application has seen to it (`lost`).
-import { decodeChanges, encodeChanges } from '../core/edit/binary/index.ts';
+import { decodeChanges, encodeChanges, readChanges } from '../core/edit/binary/index.ts';
 import type { Change, Version } from '../core/edit/change.ts';
 import type { Editor, Session } from '../core/edit/editor.ts';
 import { isSign, Presence, type Person, type PresenceOptions } from '../core/edit/presence.ts';
@@ -24,6 +24,7 @@ import { eraOf, type Era } from './eras.ts';
 import { Journal } from './journal.ts';
 import { pack, unpack, type Blobs, type Message } from './message.ts';
 import { Moments } from './moments.ts';
+import { inPortions } from './portions.ts';
 import { claimSeat, emptySeat, newSeat, readSeat, takeSeat, usedSeats, type JournalHead, type Seat } from './seats.ts';
 import type { Storage } from './storage.ts';
 import { difference, fromRoom, speaks, type Counts, type FromRoom, type ToRoom } from './words.ts';
@@ -76,7 +77,8 @@ interface Answer {
   readonly parts: Message['parts'];
 }
 
-const SILENCE = 45_000, ALIVE = 15_000, SLOW = 30_000, LONGEST_WAIT = 60_000, MANY_RECORDS = 200, TOO_MANY_RECORDS = 5000, MANY_CHANGES = 1000;
+const SILENCE = 45_000, ALIVE = 15_000, SLOW = 30_000, LONGEST_WAIT = 60_000, MANY_RECORDS = 200, TOO_MANY_RECORDS = 5000;
+const MUCH = 2e7;                          // bytes: of more than that a part is sent first
 
 export class Link<D, S = unknown> {
   readonly ready: Promise<Editor<D, S>>;   // the first editor
@@ -416,14 +418,19 @@ export class Link<D, S = unknown> {
     }
   }
 
-  // Everything the room does not have, a part at a time: the next goes when that is stored.
-  #sendChanges(): void {
-    const epoch = this.#epoch;
+  // Everything the room does not have, at once: what is in one message is stored as a whole or not at all. What is written
+  // meanwhile goes when that is stored.
+  async #sendChanges(): Promise<void> {
+    const epoch = this.#epoch, connection = this.#connection;
     if (!epoch || !this.#isOnline || !this.#mayWrite || this.#sent !== undefined || !this.#unsaved()) return;
-    const changes = unsentOf(epoch).slice(0, MANY_CHANGES);
-    if (!changes.length) return;
     this.#sent = performance.now();
-    this.#send({}, { changes: [encodeChanges(changes)] });
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    await inPortions(unsentOf(epoch), (portion) => {
+      parts.push(encodeChanges(portion));
+      return (size += parts.at(-1)!.length) < MUCH;
+    });
+    if (this.#connection === connection) this.#send({}, { changes: parts });
   }
 
   #look(): void {
@@ -454,14 +461,13 @@ export class Link<D, S = unknown> {
       if (Object.keys(head).length) throw new TypeError('Nobody says this first');
       return;
     }
-    const changes = parts('changes').flatMap(decodeChanges);
     if (welcome) {
       this.#me = welcome.person;
       this.#mayWrite = welcome.mayWrite;
       this.#mustReload = false;
     }
-    if (welcome && (this.#isFresh || welcome.epoch !== this.#epoch?.number)) await this.#move(welcome, said, changes, parts);
-    else if (!this.#takeIn(this.#epoch!, said, changes)) return this.#askAnew();
+    if (welcome && (this.#isFresh || welcome.epoch !== this.#epoch?.number)) await this.#move(welcome, said, parts);
+    else if (!(await this.#takeIn(this.#epoch!, said, parts('changes')))) return this.#askAnew();
     if (welcome) {
       this.#isFresh = false;
       this.#isOnline = true;
@@ -481,13 +487,18 @@ export class Link<D, S = unknown> {
     this.#disconnect();
   }
 
-  // Changes, and how much of one's own is stored. False if that does not go with what is here.
-  #takeIn(epoch: Epoch<D, S>, { stored = [], people = [], welcome }: FromRoom, changes: readonly Change[]): boolean {
-    const { editor, own } = epoch;
+  // Changes, and how much of one's own is stored. False if that does not go with what is here. What somebody else has pasted may
+  // be much, and one goes on writing meanwhile.
+  async #takeIn(epoch: Epoch<D, S>, { stored = [], people = [], welcome }: FromRoom, parts: readonly Uint8Array[]): Promise<boolean> {
+    const { editor, own } = epoch, changes: Change[] = [];
     if (stored.some(([client, count]) => !own.includes(client) && count < (this.#asked[client] ?? 0))) return false; // it has lost them
+    function* read() { for (const part of parts) yield* readChanges(part); }
+    await inPortions(read(), (portion) => void changes.push(...portion));
     mustBeStored(epoch, stored, changes);
     epoch.people.addAll(people);
-    if (editor.merge(changes).length || editor.incomplete) return false;
+    let isRefused = false;
+    await inPortions(changes, (portion) => !(isRefused = editor.merge(portion).length > 0));
+    if (isRefused || editor.incomplete) return false;
     if (this.#confirm(epoch, stored) && !welcome) this.#sent = undefined;
     return true;
   }
@@ -503,8 +514,9 @@ export class Link<D, S = unknown> {
   // This is the first time, or the history was begun anew, or what is here did not go with what the room said. Then what was
   // written here before is done to the new document as well, if the room still knows what others had done until then.
   async #move(
-    { epoch: number, former = [] }: NonNullable<FromRoom['welcome']>, { people: owners = [], stored = [] }: FromRoom, changes: readonly Change[], parts: Message['parts'],
+    { epoch: number, former = [] }: NonNullable<FromRoom['welcome']>, { people: owners = [], stored = [] }: FromRoom, parts: Message['parts'],
   ): Promise<void> {
+    const changes = parts('changes').flatMap(decodeChanges);
     const base = parts('base')[0], old = this.#epoch, people = new People(), client = newClient();
     if (!base) throw new TypeError('There is no document');
     const original = await unpackDocument(this.#options, base), pasts: Past<D>[] = [];

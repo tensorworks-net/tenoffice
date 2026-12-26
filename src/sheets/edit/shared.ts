@@ -11,7 +11,7 @@ import {
 } from '../../core/edit/change.ts';
 import type { Refused } from '../../core/edit/check.ts';
 import type { SharedDocument } from '../../core/edit/editor.ts';
-import { Replica, type Anchor, type Inside, type PlaceIn, type ReplicaOptions } from '../../core/edit/replica.ts';
+import { Replica, type Anchor, type Inside, type Made, type PlaceIn, type ReplicaOptions } from '../../core/edit/replica.ts';
 import { sheetName } from '../create.ts';
 import { Grid, type GridEdit } from '../grid.ts';
 import type { Cell, Sheet, Workbook } from '../model.ts';
@@ -84,10 +84,10 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     return this.#replica.find(object);
   }
 
-  commit(ops: Iterable<Op>): { readonly change: Change; readonly ops: readonly Op[] } {
+  commit(ops: Iterable<Op>): Made {
     return this.#whole(() => {
-      const done: Op[] = [], { change } = this.#replica.commit(this.#translate(ops, done));
-      return { change, ops: done };
+      const done: Op[] = [], { changes } = this.#replica.commit(this.#translate(ops, done));
+      return { changes, ops: done };
     });
   }
 
@@ -105,9 +105,9 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     }
   }
 
-  toggle(changes: readonly ChangeRange[], off: boolean): { readonly change: Change; readonly ops: readonly Op[] } {
-    const { change, ops } = this.#replica.toggle(changes, off);
-    return { change, ops: this.#follow(ops) };
+  toggle(ranges: readonly ChangeRange[], off: boolean): Made {
+    const { changes, ops } = this.#replica.toggle(ranges, off);
+    return { changes, ops: this.#follow(ops) };
   }
 
   merge(changes: Iterable<Change>): { readonly ops: readonly Op[]; readonly refused: readonly Refused[] } {

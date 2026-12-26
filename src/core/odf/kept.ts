@@ -14,6 +14,12 @@ const familyOf = (element: XmlElement, attribute: string): string =>
   (attribute === 'text:style-name' && PARAGRAPHS.test(element.name) ? 'paragraph' : attribute === 'text:style-name' && SECTIONS.test(element.name) ? 'section'
     : attribute === 'table:style-name' && element.name !== 'table:table-cell' && element.name !== 'table:covered-table-cell' ? element.name.slice(6) : entryOf(FAMILIES, attribute)!);
 
+// Parts of drawings that the model has no place for, and that only mean something here: areas of a picture that are links,
+// what text goes around, what a picture was made from; and what a click starts.
+export const KEPT_INSIDE: ReadonlySet<string> = new Set(['draw:image-map', 'draw:contour-polygon', 'draw:contour-path', 'loext:signatureline', 'loext:qrcode']);
+export const PDF = 'application/pdf';
+export const LISTENERS = 'office:event-listeners';
+
 // The element, and after it the styles. They get names of their own, for those in the file change each time it is saved.
 // `without`: names of elements in styles that are modeled after all.
 export function keepElement(element: XmlElement, styles: OdfStyles, without: ReadonlySet<string> = NO_NAMES): string {
