@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
-import { nodesIn, positionOf, textIn, trailTo, type AccessNode, type AccessRole } from '../../../core/access/index.ts';
+import { ENGLISH, nodesIn, positionOf, textIn, trailTo, type AccessNode, type AccessRole } from '../../../core/access/index.ts';
 import type { Drawing } from '../../../core/drawing/model.ts';
 import { richText } from '../../../core/text/text.ts';
 import { chartWindowOf } from '../chart-sheet.ts';
+import { ICON_SETS } from '../conditions/icons.ts';
 import { windowOf, type Scroll } from '../panes.ts';
 import { environment, type SheetInput, workbookOf } from '../testing.ts';
 import { accessChartSheet, accessSheet, cellPath, type AccessSheetOptions } from './index.ts';
@@ -128,6 +129,16 @@ test('shapes over the cells are read with their text, at their place in the wind
   expect(round(trail.at(-1)!.box)).toEqual({ x: 10, y: 10, width: 80, height: 40 });
   expect(over).toMatchObject({ cuts: true });
   expect(over!.box!.x).toBeGreaterThan(10);
+});
+
+test('icons of conditional formats are told, and there are words for all of them', () => {
+  const thresholds = ['0', '50'].map((value) => ({ type: 'percent' as const, value })), rule = { type: 'icons' as const, set: '3Signs', thresholds };
+  const sheet = read({ cells: { A1: 1, A2: 9 }, conditions: [{ ranges: 'A1:A2', priority: 1, rule }] });
+  expect([0, 1].map((row) => cell(sheet, row, 0)!.description)).toEqual(['Red diamond', 'Yellow triangle']);
+  for (const set of ICON_SETS) {
+    const names = [0, 1, 2, 3, 4, 5].map((icon) => ENGLISH.grid.icon(set, icon)).filter(Boolean);
+    expect([set, names.length]).toEqual([set, Number(set[0])]);
+  }
 });
 
 test('the caret in a shape leads to its paragraph', () => {

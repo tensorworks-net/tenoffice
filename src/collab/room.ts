@@ -252,7 +252,7 @@ export class Room<D> {
   // is never an error: the worst that happens is that the connection is closed.
   join(connection: Connection, guest: Guest): void {
     const now = performance.now(), { seats } = { ...LIMITS, ...this.#options.limits };
-    const seat: Seat = { ...guest, connection, clients: new Set(), isIn: false, isExpected: true, heard: now, told: now, refused: 0, portion: 10 };
+    const seat: Seat = { ...guest, connection, clients: new Set(), isIn: false, isExpected: true, heard: now, told: now, refused: 0, portion: 1 };
     if (this.#state !== 'open' || [...this.#seats].filter(({ person }) => person === guest.person).length >= seats) return this.#close(seat);
     this.#seats.add(seat);
     connection.onmessage = (message) => {

@@ -1,6 +1,7 @@
 // What a show looks like at a moment, and what comes with the next click.
 import { rectPath, solid, type PathItem, type Scene } from '../../core/paint/scene.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
+import { chance } from '../animate/chance.ts';
 import { paintPassage } from '../animate/passage.ts';
 import { paintState, stateOf } from '../animate/scene.ts';
 import { transitionSeconds } from '../animate/transition.ts';
@@ -16,10 +17,14 @@ export function paintShow(presentation: Presentation, state: ShowState, now: num
   if (!slide || state.screen) return [{ type: 'path', path: rectPath({ x: 0, y: 0, width: presentation.width, height: presentation.height }), fill: solid(state.screen === 'white' ? [255, 255, 255, 1] : [0, 0, 0, 1]) }];
   const transition = passageOf(presentation, state, slide), since = time - state.began, shown = withFilms(slide, filmsOn(presentation, state, time));
   const scene = transition && since < transitionSeconds(transition)
-    ? paintPassage(presentation, presentation.slides.find(({ id }) => id === state.from?.slide), shown, since, environment, state.from?.step)
+    ? paintPassage(presentation, presentation.slides.find(({ id }) => id === state.from?.slide), transition.type === 'random' ? passingBy(shown, KINDS[Math.floor(chance(state.seed) * KINDS.length)]!) : shown, since, environment, state.from?.step)
     : paintNow(presentation, shown, state, time, environment);
   return state.pointer ? [...scene, light(state.pointer, presentation.height / 40)] : scene;
 }
+
+// The kinds among which a random transition is one: those that every PowerPoint has known.
+const KINDS = ['blinds', 'checker', 'circle', 'comb', 'cover', 'diamond', 'dissolve', 'fade', 'plus', 'pull', 'push', 'randomBar', 'split', 'strips', 'wedge', 'wheel', 'wipe', 'zoom'] as const;
+const passingBy = remember((slide: Slide, type: string): Slide => ({ ...slide, transition: { ...slide.transition, type } }));
 
 // The spot of light that a speaker points with.
 const RED = [230, 20, 20] as const;

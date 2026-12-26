@@ -171,7 +171,7 @@ const partsOf = (style: string): number => (LINE_STYLES.has(style) ? 8 : 1);
 export function readBorder(element: XmlElement): BorderLine {
   const { 'w:val': style = 'none', 'w:sz': size, 'w:space': space, 'w:shadow': shadow, 'w:frame': frame } = element.attributes;
   if (style === 'nil' || style === 'none') return NO_BORDER;
-  const color = readPartColor(LINE_COLOR, element.attributes), between = integer(space);
+  const color = readPartColor(LINE_COLOR, element.attributes), between = (integer(space) ?? 0) & MOST_SPACE;
   return {
     style,
     width: Math.max(0, fraction(partsOf(style))(size) ?? 0),
@@ -181,6 +181,7 @@ export function readBorder(element: XmlElement): BorderLine {
     ...(frame !== undefined && isOn(frame) && { frame: true }),
   };
 }
+const MOST_SPACE = 31;                     // Word keeps five bits of it: a space of 40 is one of 8 (word-stops-text.docx RF25d, PB4e)
 const NO_BORDER: BorderLine = { style: 'none', width: 0 };
 
 const THINNEST = 2; // eighths of a point. Other programs have hairlines, which would have no width at all here

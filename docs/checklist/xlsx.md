@@ -60,6 +60,7 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [x] Number formats, fonts, fills (patterns, gradients), borders with diagonals, alignment, protection
 - [x] Named styles with what they apply, built-in and own; cells hold only what differs from their style
 - [x] Differential formats, table styles and pivot styles, the default ones, own palettes of indexed colors, tints
+- [x] Fonts and formats in two versions (`mc:AlternateContent`), as Hancom Office writes them: one entry each, the version for all others
 - [x] Check boxes (2024), of cells and of columns of tables, by the bags of properties they are said with; `quotePrefix`, buttons of pivot tables
 - [ ] `relativeIndent`: a dialog's setting that no file of the corpus uses
 

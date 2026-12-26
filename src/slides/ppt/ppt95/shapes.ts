@@ -6,6 +6,7 @@ import { bytes, writeContainer, writeRecord } from '../../../core/ole/records.ts
 import { DASHES, ENDS } from '../../../core/ole/art/line.ts';
 import { T } from '../names.ts';
 import { MASTER, ON_SLIDE } from '../placeholders.ts';
+import { buildOf } from './show.ts';
 import { convertText, type OldTexts } from './text.ts';
 import { i32, inside, O, u16, u8, type OldRecord } from './records.ts';
 
@@ -14,6 +15,7 @@ export interface OldDeck {
   readonly numbers: ArtNumbers;
   picture(index: number): number | undefined;                  // the number in the store of one in the document's collection
   pattern(preset: string): number | undefined;                 // the same for a pattern
+  object(record: OldRecord): number | undefined;               // the number in the document's list of an embedded document
   readonly behind?: OldRecord;                                 // the look of the page's background
 }
 
@@ -209,11 +211,14 @@ function writeShape(record: OldRecord, middle: Middle, deck: OldDeck, id: number
     ...(look && { ...lineProps(look), ...(made.type === LINE ? {} : fillProps(look, record, deck)), ...shadowProps(look) }), ...made.props, ...(rotation && { rotation }),
     ...(shown && { anchorText: shown.anchor, WrapText: shown.wraps ? MARGIN_KIND.wrap : MARGIN_KIND.none, fFitShapeToText: shown.grows }),
   };
+  const object = pictureOf(record) === undefined ? undefined : deck.object(record), build = child ? undefined : buildOf(record);
   const flags = (made.flags ?? 0) ^ ((flips & 1 ? FLAG.flipH : 0) | (flips & 2 ? FLAG.flipV : 0));
   return writeContainer(SP_CONTAINER, [
     writeRecord(SP, bytes('u4', id, FLAG.anchored | FLAG.typed | flags | (child ? FLAG.child : 0)), { instance: type, version: 2 }), writeProperties(props),
     writeRecord(child ? CHILD_ANCHOR : CLIENT_ANCHOR, child ? bytes('i4', left, top, right, bottom) : bytes('i2', ...[top, left, right, bottom].map(clamp))),
-    place && writeContainer(CLIENT_DATA, [writeRecord(T.Placeholder, bytes('i4 u1 u1 u2', i32(place, 4), placeOf(u8(place, 0)), FULL, 0))]),
+    (place || object !== undefined || build) && writeContainer(CLIENT_DATA, [
+      object !== undefined && writeRecord(T.ExObjRef, bytes('u4', object)), build, place && writeRecord(T.Placeholder, bytes('i4 u1 u1 u2', i32(place, 4), placeOf(u8(place, 0)), FULL, 0)),
+    ]),
     shown && writeContainer(CLIENT_TEXT, shown.records),
   ]);
 }
@@ -238,11 +243,12 @@ function writeAll(list: readonly OldRecord[], middle: Middle, deck: OldDeck, nex
     if (record.type !== O.Group || depth >= DEEPEST) return [];
     const rects = boundsOf(record, middle, deck);
     if (!rects.length) return [];
-    const { left, top, right, bottom } = union(rects), id = next();
+    const { left, top, right, bottom } = union(rects), id = next(), build = depth ? undefined : buildOf(record);
     return writeContainer(SPGR_CONTAINER, [
       writeContainer(SP_CONTAINER, [
         writeRecord(SPGR, bytes('i4', left, top, right, bottom), { version: 1 }), writeRecord(SP, bytes('u4', id, FLAG.group | FLAG.anchored | (depth ? FLAG.child : 0)), { version: 2 }),
         writeRecord(depth ? CHILD_ANCHOR : CLIENT_ANCHOR, depth ? bytes('i4', left, top, right, bottom) : bytes('i2', ...[top, left, right, bottom].map(clamp))),
+        build && writeContainer(CLIENT_DATA, [build]),
       ]),
       ...writeAll(inside(record, O.Shapes)?.children ?? [], middle, deck, next, depth + 1),
     ]);

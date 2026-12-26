@@ -129,13 +129,12 @@ for (const format of ways) {
     const file = join(work, `${format}-${kind}-fodp`, `${id}.fodp`);
     return existsSync(file) ? wordsOf(await read(new Uint8Array(readFileSync(file)), { name: file })) : undefined;
   };
-  const seen: Record<string, number> = { 'opened by LibreOffice': 0, 'not opened, though unedited': 0, 'with all words': 0, 'as unedited': 0, 'with fewer': 0 };
+  const seen: Record<string, number> = { 'opened by LibreOffice': 0, 'with all words': 0, 'as unedited': 0, 'with fewer': 0 };
   for (const [id, { path, words, done }] of saved) {
     try {
       const [plain, edited] = [await open('plain', id), await open('edited', id)];
       if (!edited) {
-        if (plain) note(`${format}: LibreOffice does not open it`, `${id} ${path}: ${done}`);
-        else seen['not opened, though unedited']!++;
+        note(`${format}: LibreOffice does not open it${plain ? '' : ', nor without editing'}`, `${id} ${path}: ${done}`);
         continue;
       }
       seen['opened by LibreOffice']!++;

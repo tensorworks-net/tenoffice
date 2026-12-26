@@ -56,6 +56,19 @@ test('a mask and then a picture leave a picture with a hole', () => {
   expect(pixels(picture)).toEqual([[0, 0, 0, 0, 10, 20, 30, 255]]);
 });
 
+test('a color is half transparent by three operations, of which PowerPoint moves the one in the middle by a pixel', () => { // the thumbnail of 000307.ppt
+  const YELLOW = 0x00ffff, GRAY = 0x808080, PATTERN_INVERT = 0x5a, PATTERN_AND = 0xa0, moved: Matrix = [10, 0, 0, 10, 0.02, 0];
+  const { scene } = record((recorder) => {
+    recorder.blit(rasterOperation(PATTERN_INVERT, YELLOW), PLACE, EVERYTHING);
+    recorder.blit(rasterOperation(PATTERN_AND, GRAY), moved, EVERYTHING);
+    recorder.blit(rasterOperation(PATTERN_INVERT, YELLOW), PLACE, EVERYTHING);
+  });
+  expect(scene).toHaveLength(1);
+  const { color: [red, green, blue, alpha] } = (scene[0] as PathItem).fill as Extract<PathItem['fill'], { type: 'solid' }>;
+  expect([red, green, blue]).toEqual([255, 255, 0]);
+  expect(alpha).toBeCloseTo(0.5, 2);
+});
+
 test('operations somewhere else do not combine, and those that do nothing are left out', () => {
   const PAINT_BLACK = rasterOperation(0xee, 0, raster(0, 0, 0, 255)), DARKEN = rasterOperation(0x88, 0, raster(9, 9, 9, 255, 99, 99, 99, 255));
   const { scene } = record((recorder) => {

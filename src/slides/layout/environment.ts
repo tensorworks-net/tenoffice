@@ -3,7 +3,7 @@
 import type { Color } from '../../core/color.ts';
 import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { ChartEnvironment } from '../../core/chart/paint/environment.ts';
-import type { Drawing, Fill, TextField } from '../../core/drawing/model.ts';
+import type { Drawing, Fill, Frame, TextField } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { paintingWith } from '../../core/drawing/paint/load.ts';
 import { shapeParagraphs } from '../../core/drawing/paint/paragraphs.ts';
@@ -11,7 +11,7 @@ import { entryOf } from '../../core/entries.ts';
 import type { PageEnvironment } from '../../core/paint/pages.ts';
 import { embeds, type RichText } from '../../core/text/text.ts';
 import { Memory, remember } from '../resolve/remember.ts';
-import { backgroundOf, stylesOf, type Sheet } from '../resolve/index.ts';
+import { backgroundOf, stylesOf, titleBehind, type Sheet } from '../resolve/index.ts';
 import type { Background } from '../model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
 import { fieldText } from './fields.ts';
@@ -27,15 +27,15 @@ const environments = new Memory<DrawingEnvironment>(), CHARTS = { transparentCha
 // `number` is the slide's, for the drawings that show it.
 export function environmentFor(sheet: Sheet, environment: SlideEnvironment, number?: number): DrawingEnvironment {
   const { presentation: { defaultText, tableStyles, media, paragraphSpace }, layout, master, notesMaster, theme, colorMap, slide } = sheet;
-  const background = backgroundOf(sheet), { width, height } = sizeOfSheet(sheet);
-  const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, paragraphSpace, width, height, slide === undefined, environment, number];
+  const background = backgroundOf(sheet), title = titleBehind(sheet), { width, height } = sizeOfSheet(sheet);
+  const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, paragraphSpace, width, height, slide === undefined, environment, number, title];
   return environments.get([notesMaster ?? layout ?? master ?? theme, ...keys], () => {
     const { fonts, hyphenate, now } = environment, fill = background && backgroundFill(background, theme);
     const own: DrawingEnvironment = {
       fonts, theme, colors: { theme: theme.colors, map: colorMap }, images: environment.images ?? ((id) => sizeOf(entryOf(media, id))), ...(hyphenate && { hyphenate }),
       ...paintingWith(environment, media, CHARTS),
       ...(paragraphSpace && { paragraphSpace }),
-      ...(fill && { background: { fill, box: { x: 0, y: 0, width, height } } }),
+      ...(fill && { background: { fill: title ? around(title, fill, width, height) : fill, box: { x: 0, y: 0, width, height } } }),
       tableStyle: (id) => entryOf(tableStyles, id),
       paragraphs: (text, { drawing, cell, defaults, box, width, colors }) => shapeParagraphs(text, {
         styles: stylesOf(drawing, sheet, defaults, cell), box, field: (field) => fieldText(field, number, now), ...(width !== undefined && { width }),
@@ -60,6 +60,10 @@ export const backgroundFill = remember((background: Background, theme: Theme): F
   const { index, color } = background.style, fill = index > 1000 ? theme.backgrounds[index - 1001] : theme.fills[index - 1];
   return fill && color ? colored(fill, color) : fill;
 });
+
+// Shaded from the title outward rather than from where the gradient says.
+const around = ({ x, y, ...size }: Frame, fill: Fill, width: number, height: number): Fill => (fill.type !== 'gradient' || !fill.path ? fill
+  : { ...fill, path: 'rect', focus: { left: x / width, top: y / height, right: 1 - (x + size.width) / width, bottom: 1 - (y + size.height) / height } });
 
 function colored(fill: Fill, own: Color): Fill {
   const mix = (color: Color): Color => ('theme' in color && color.theme === 'phClr' ? { ...own, changes: [...own.changes ?? [], ...color.changes ?? []] } : color);

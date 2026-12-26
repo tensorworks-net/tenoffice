@@ -157,6 +157,13 @@ test('a show can be told as text', () => {
   expect(JSON.parse(JSON.stringify(far))).toEqual(far);
 });
 
+test('a random transition is another one each time, for all who watch the same', () => {
+  const all = deck([{ title: 'A' }, { title: 'B', transition: { type: 'random', duration: 1 } }]);
+  const seen = (started: number): string => texts(all, next(all, startShow(all, started), started + 5), started + 5.4);
+  expect(seen(1)).toBe(seen(1));
+  expect(new Set(Array.from({ length: 12 }, (_, i) => seen(i))).size).toBeGreaterThan(5);
+});
+
 // ---- for whoever presents ----
 
 const thingsIn = (scene: Scene): Item[] => scene.flatMap((item) => (item.type === 'group' ? thingsIn(item.items) : [item]));
@@ -172,6 +179,14 @@ test('whoever has painted the rehearsal has painted everything that the next cli
     for (const share of [0.1, 0.5, 0.9]) expect(thingsIn(paintShow(all, state, began + length * share, environment)).filter((item) => !known.has(item))).toEqual([]);
   }
   expect([...rehearse(all, state, environment)]).toHaveLength(0); // the end
+});
+
+test('all has settled when nothing moves any more but what goes on for ever', () => {
+  const once = deck([{ title: 'A', content: animate(shape('rect', BOX), { effect: EFFECTS.emphasis.spin, duration: 1 }) }]);
+  const turning = (node: TimeNode): TimeNode => (node.type === 'rotate' ? { ...node, repeat: 'indefinite' } : { ...node, ...(node.children && { children: node.children.map(turning) }) });
+  const endless: Presentation = { ...once, slides: once.slides.map((slide) => ({ ...slide, timing: { ...slide.timing, root: turning(slide.timing!.root!) } })) };
+  const at = (all: Presentation, seconds: number) => { const state = next(all, startShow(all, 0), 5); return [isSettled(all, state, 5 + seconds), restsFor(all, state, 5 + seconds)]; };
+  expect([at(once, 0.5), at(once, 1.5), at(endless, 1.5), isSettled(endless, startShow(endless, 0), 1)]).toEqual([[false, 0], [true, Infinity], [true, 0], true]);
 });
 
 test('the state is all that another window needs to show the same', () => {

@@ -15,6 +15,7 @@ export interface ShowState {
   readonly from?: Left;                    // what it came from, for the transition
   readonly slides?: ShowSettings['slides']; // only these. Absent: all
   readonly started: number;                // the show itself
+  readonly seed: number;                   // for what is left to chance: another one for every slide that is gone to
   readonly viewed: readonly string[];      // the slides before, the last one last
   readonly returns?: Pick<ShowState, 'slide' | 'slides'>; // where a custom show leads back to
   readonly sounds?: readonly Sound[];      // of transitions, and from slides before, that go on
@@ -77,7 +78,7 @@ const progress = (begins: readonly number[], now: number): Progress => ({ step: 
 export function momentOf(presentation: Presentation, state: ShowState, now: number): Moment {
   const time = timeOf(state, now), arrival = arrivalOf(presentation, state), triggered: Record<string, Progress> = {};
   for (const shape of new Set(state.clicks.flatMap((click) => click.shape ?? []))) setEntry(triggered, shape, progress([arrival, ...state.clicks.flatMap((click) => (click.shape === shape ? click.at : []))], time));
-  return { ...progress([arrival, ...state.clicks.flatMap(({ at, shape }) => (shape === undefined ? at : []))], time), triggered };
+  return { ...progress([arrival, ...state.clicks.flatMap(({ at, shape }) => (shape === undefined ? at : []))], time), triggered, seed: state.seed };
 }
 const stepOf = ({ clicks }: ShowState): number => clicks.filter(({ shape }) => shape === undefined).length;
 
@@ -89,7 +90,7 @@ export interface ShowOptions {
 }
 
 export function startShow(presentation: Presentation, now: number, { at, slides = presentation.show?.slides }: ShowOptions = {}): ShowState {
-  const nowhere: ShowState = { began: now, clicks: [], started: now, viewed: [], ...(slides && { slides }) };
+  const nowhere: ShowState = { began: now, clicks: [], started: now, seed: now, viewed: [], ...(slides && { slides }) };
   return arrive(presentation, nowhere, at ?? slidesOfShow(presentation, slides)[0]?.id, now, { from: '' });
 }
 
@@ -144,10 +145,10 @@ export function runCustomShow(presentation: Presentation, state: ShowState, id: 
 function arrive(
   presentation: Presentation, state: ShowState, slide: string | undefined, now: number, { atEnd = false, from = state.slide }: { readonly atEnd?: boolean; readonly from?: string | undefined } = {},
 ): ShowState {
-  const { slide: before, slides, started, viewed, returns, pointer } = state, to = presentation.slides.find(({ id }) => id === slide);
+  const { slide: before, slides, started, seed, viewed, returns, pointer } = state, to = presentation.slides.find(({ id }) => id === slide);
   const steps = atEnd ? stepsOfSlide(presentation, to) : [], sounds = soundsAfter(presentation, resume(state, now), to, now);
   return {
-    began: now, started, clicks: steps.slice(1).map(() => ({ at: now - HOURS })), viewed: before === undefined || before === slide ? viewed : [...viewed.slice(-99), before],
+    began: now, started, seed: seed + 1, clicks: steps.slice(1).map(() => ({ at: now - HOURS })), viewed: before === undefined || before === slide ? viewed : [...viewed.slice(-99), before],
     ...(slide !== undefined && { slide }), ...(slides && { slides }), ...(returns && { returns }), ...(sounds.length && { sounds }), ...(pointer && { pointer }),
     ...(from !== undefined && !atEnd && { from: { slide: from, step: stepOf(state) } }),
   };

@@ -1,10 +1,11 @@
-// A presentation of PowerPoint 95 as one of PowerPoint 97, so that the same code reads both. What there is not: embedded
-// documents other than their pictures, sounds, animations and transitions.
+// A presentation of PowerPoint 95 as one of PowerPoint 97, so that the same code reads both. What there is not: sounds.
 import { DocumentError, type Warning } from '../../../core/document/document.ts';
 import { ArtNumbers, ArtPictureStore } from '../../../core/ole/art/index.ts';
 import { patternBitmap } from '../../../core/ole/art/patterns.ts';
-import { bytes, concat, recordAt, writeContainer, writeRecord, type OleRecord } from '../../../core/ole/records.ts';
+import { findStorage, writeCfb, type CfbStorage } from '../../../core/package/cfb.ts';
+import { bytes, concat, recordAt, utf16, writeContainer, writeRecord, type OleRecord } from '../../../core/ole/records.ts';
 import { T } from '../names.ts';
+import { transitionOf } from './show.ts';
 import { readTexts, writeFonts, writeStyle } from './text.ts';
 import { placeOf, sameBackground, writeDrawing, type Middle, type OldDeck } from './shapes.ts';
 import { allInside, i32, inside, O, readTree, u8, type OldRecord } from './records.ts';
@@ -16,27 +17,37 @@ export interface Converted {
 
 const LISTS = { slides: 10, masters: 11 } as const, BLANK = 16, UNITS = { width: 5760, height: 4320 } as const;
 
-export function convert(stream: Uint8Array, warn: (warning: Warning) => void): Converted {
+// `file`: where the presentation is stored, beside the documents embedded in it.
+export function convert(stream: Uint8Array, file: CfbStorage, warn: (warning: Warning) => void): Converted {
   const document = inside({ type: 0, instance: 0, data: stream, view: new DataView(stream.buffer, stream.byteOffset, stream.length), children: readTree(stream) }, FILE, O.Document);
   if (!document) throw new DocumentError('damaged', 'There is no presentation in the file');
   const environment = inside(document, O.Environment), atom = inside(document, O.DocumentAtom);
   if (!atom) throw new DocumentError('damaged', 'Nothing of the presentation can be read');
   const texts = readTexts(environment), collection = readCollection(inside(environment, O.Pictures));
   const store = new ArtPictureStore({}), known = new Map<number, number | undefined>(), numbers = new ArtNumbers();
+  const embedded: Uint8Array[] = [];
+  let lost = false;                        // whether there is something embedded that is not in the file
   const deck: OldDeck = {
     texts, numbers,
     picture: (index) => {
       if (!known.has(index)) known.set(index, collection[index] && store.addMedium(collection[index]));
       return known.get(index);
     },
+    object: (record) => {
+      const ole = inside(record, O.ObjectOf, O.Ole), [name] = ole ? namesOf(ole) : [], storage = name ? findStorage(file, name) : undefined;
+      lost ||= ole !== undefined && !storage;
+      if (!ole || !storage) return undefined;
+      embedded.push(writeEmbedded(ole, embedded.length + 1, add(writeRecord(T.ExOleObjStg, writeCfb(storage)))));
+      return embedded.length;
+    },
     pattern: (preset) => store.addMedium({ type: 'image/bmp', data: patternBitmap(preset) }),
   };
+  const parts = new Map<number, OleRecord>();
+  const add = (part: Uint8Array): number => { parts.set(parts.size + 1, recordAt(part, 0)!); return parts.size; };
   const size = (at: number, usual: number): number => { const value = i32(atom, at); return value > 0 && value <= 32767 ? value : usual; };
   const page = { width: size(0, UNITS.width), height: size(4, UNITS.height) }, notes = { width: size(8, UNITS.height), height: size(12, UNITS.width) };
   const middle: Middle = { x: Math.floor(page.width / 2), y: Math.floor(page.height / 2) }, notesMiddle: Middle = { x: Math.floor(notes.width / 2), y: Math.floor(notes.height / 2) };
 
-  const parts = new Map<number, OleRecord>();
-  const add = (part: Uint8Array): number => { parts.set(parts.size + 1, recordAt(part, 0)!); return parts.size; };
   const listed = (instance: number): readonly OldRecord[] => document.children.find(({ type, instance: own }) => type === O.List && own === instance)?.children ?? [];
   const persisted = (part: number, id: number): Uint8Array => writeRecord(T.SlidePersistAtom, bytes('u4', part, 4, 0, id, 0));
 
@@ -56,15 +67,13 @@ export function convert(stream: Uint8Array, warn: (warning: Warning) => void): C
   // ---- slides and notes ----
 
   const slideList: Uint8Array[] = [], notesList: Uint8Array[] = [];
-  let lost = false;
   for (const slide of listed(LISTS.slides)) {
     if (slide.type !== O.Slide) continue;
     const id = i32(inside(slide, O.SlideAtom) ?? slide, 0) >>> 0, master = masters.get(i32(inside(slide, O.SlideAtom) ?? slide, 4) >>> 0), note = inside(slide, O.Notes);
-    lost ||= hasObjects(slide);
     if (note) notesList.push(persisted(add(writeContainer(T.Notes, [notesAtom(note, id), writeDrawing(note, notesMiddle, deck), ...footersOf(note), schemeOf(note)])), id));
-    slideList.push(persisted(add(writeContainer(T.Slide, [slideAtom(slide, master, note ? id : 0), writeDrawing(slide, middle, deck), ...footersOf(slide), schemeOf(slide)])), id));
+    slideList.push(persisted(add(writeContainer(T.Slide, [slideAtom(slide, master, note ? id : 0), writeDrawing(slide, middle, deck), ...footersOf(slide), schemeOf(slide), transitionOf(slide)])), id));
   }
-  if (lost) warn({ message: 'Embedded documents in presentations of PowerPoint 95 are read as pictures' });
+  if (lost) warn({ message: 'Some embedded documents are not in the file, only their pictures' });
   const notesMaster = inside(document, O.Notes), handout = inside(document, O.Handout);
   const special = ([[notesMaster, T.Notes], [handout, T.Handout]] as const).map(([record, type]) => (record
     ? add(writeContainer(type, [...(type === T.Notes ? [notesAtom(record, 0)] : []), writeDrawing(record, notesMiddle, deck), ...footersOf(record), schemeOf(record)])) : 0));
@@ -74,13 +83,27 @@ export function convert(stream: Uint8Array, warn: (warning: Warning) => void): C
     writeContainer(T.Environment, [writeFonts(texts), writeStyle(OTHER, texts)]),
     writeContainer(T.DrawingGroup, [writeContainer(DGG_CONTAINER, [numbers.record(), store.write().store])]),
     writeContainer(T.SlideListWithText, masterList, 1), slideList.length > 0 && writeContainer(T.SlideListWithText, slideList), notesList.length > 0 && writeContainer(T.SlideListWithText, notesList, 2),
+    embedded.length > 0 && writeContainer(T.ExObjList, [writeRecord(T.ExObjListAtom, bytes('u4', embedded.length)), ...embedded]),
     writeRecord(T.EndDocument, new Uint8Array()),
   ]);
   return { document: recordAt(container, 0)!, parts };
 }
 const FILE = 3, OTHER = 4, DGG_CONTAINER = 0xf000;
 
-const hasObjects = (slide: OldRecord): boolean => slide.children.some((one) => one.type === O.Ole || hasObjects(one));
+// ---- embedded documents ----
+
+// Each is in a storage of its own. Its name stands before those of its kind and of its program.
+const namesOf = (ole: OldRecord): readonly string[] => allInside(ole, O.String).map(({ data }) => Array.from(data.subarray(0, LONGEST), (byte) => String.fromCharCode(byte)).join(''));
+const LONGEST = 255;
+
+const ASPECT = 0, SUBTYPE = 16, AS_CONTENT = 1;
+function writeEmbedded(ole: OldRecord, id: number, part: number): Uint8Array {
+  const atom = inside(ole, O.OleAtom);
+  return writeContainer(T.ExOleEmbed, [
+    writeRecord(T.ExOleEmbedAtom, bytes('u4 u4', 0, 1)), writeRecord(T.ExOleObj, bytes('u4', (atom && i32(atom, ASPECT)) || AS_CONTENT, 0, id, atom ? i32(atom, SUBTYPE) : 0, part, 0), { version: 1 }),
+    ...namesOf(ole).slice(1, 4).map((name, i) => writeRecord(T.String, utf16(name), { instance: i + 1 })),
+  ]);
+}
 
 // ---- what pages say ----
 

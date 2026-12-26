@@ -124,12 +124,12 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/slides/input` | 170 | keys, pointer and clipboard on a slide; `/slides/input/overview` for the list of the slides |
 | `/slides/show` | 112 | plays a presentation, with transitions and animations |
 | `/worker` | 1 | opens and saves in a worker |
-| `/collab` | 35 | a room for a document on your server, and the link to it in every page |
+| `/collab` | 37 | a room for a document on your server, and the link to it in every page |
 | `/core/paint` | 16 | draws pages on a canvas or as SVG |
 | `/core/paint/pdf` | 40 | writes them as PDF |
 | `/core/fonts`, `/core/fonts/web` | 34, 39 | the fonts of the computer, or those of your server |
 | `/core/access` | 11 | what a page says, for screen readers and the browser's search |
-| `/core/edit` | 25 | the editor below the three, for data of your own |
+| `/core/edit` | 27 | the editor below the three, for data of your own |
 
 Nothing happens on import, and nothing asks for a window or a document before it is used, so all of it can be imported on a
 server and in a worker. In a bundler `import()` makes chunks of the parts that are loaded later. For Vite put

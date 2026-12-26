@@ -30,7 +30,7 @@ import { writeEmbeddedFonts } from './fonts.ts';
 import { defaultNotesMaster } from '../blank.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
 import { NOTES_GUIDES, PRESENTATION, SECTIONS, SLIDE_GUIDES, writeCustomShows, writeGuides, writePrint, writeSections, writeShow } from './settings.ts';
-import { writeTiming } from './timing.ts';
+import { forEverybody, writeTiming } from './timing.ts';
 import { writeTransition } from './transition.ts';
 
 const TYPE = 'application/vnd.openxmlformats-officedocument.';
@@ -258,7 +258,7 @@ export function writeBackground(background: Background, context: WriteContext): 
 }
 
 const writeMotion = ({ transition, timing, shapes }: SlideBase, context: WriteContext): (XmlElement | undefined)[] =>
-  [transition && writeTransition(transition, context), timing && writeTiming(withBoxIds(timing, shapes, context.diagram), context)];
+  [transition && writeTransition(transition, context), timing && forEverybody(writeTiming(withBoxIds(timing, shapes, context.diagram), context))];
 
 const writeColorMapOverride = (map: ColorMap | undefined): XmlElement =>
   xml('p:clrMapOvr', null, map ? writeColorMap(map, 'a:overrideClrMapping') : xml('a:masterClrMapping'));

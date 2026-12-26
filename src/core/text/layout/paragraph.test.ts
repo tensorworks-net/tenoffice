@@ -483,6 +483,17 @@ describe('what is shown', () => {
   });
 });
 
+test('in documents of LibreOffice, what stands in complex text is in its font too', () => { // tdf172169_linespacingBidi.odt
+  const mixed = { ...style, font: { latin: 'L', eastAsian: 'E', complex: 'C' }, sizeComplex: 20 };
+  const parts = (text: string, breaks: 'word' | 'unicode', rtl = false) => layout([{ text, style: mixed }], 1000, { rtl, compatibility: { breaks } }).lines[0]!.fragments
+    .toSorted((a, b) => a.start - b.start).map((one) => [one.text, one.font!.family]);
+  expect(parts('אב, 12 ab', 'word', true)).toEqual([['אב', 'C'], [', ', 'L'], ['12', 'L'], [' ', 'L'], ['ab', 'L']]);
+  expect(parts('אב, 12 ab', 'unicode', true)).toEqual([['אב, ', 'C'], ['12', 'C'], [' ', 'C'], ['ab', 'L']]);
+  expect(parts('ไทย ไทย – ab', 'unicode')).toEqual([['ไทย ไทย – ', 'C'], ['ab', 'L']]);
+  expect(parts('– ไทย, ab', 'unicode')).toEqual([['– ไทย', 'C'], [', ab', 'L']]);
+  expect(parts('“日 本” a “b', 'unicode')).toEqual([['“日 本” ', 'E'], ['a “b', 'L']]);               // tdf137894.odt
+});
+
 describe('hyphenation', () => {
   const hyphenate = (word: string) => Array.from({ length: Math.max(0, word.length - 3) }, (_, i) => i + 2);
   test('leaves as many letters on both sides as are asked for, and short words whole', () => {

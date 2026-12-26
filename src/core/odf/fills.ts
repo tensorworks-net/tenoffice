@@ -1,7 +1,7 @@
 // What shapes, pages and characters are filled with: draw:fill and its company among the graphic properties (§20.115),
 // and the gradients, hatches and pictures that they name (§16.40) ↔ `Fill`.
 import { parseRgb, toHex, type Color, type Rgba } from '../color.ts';
-import type { Fill, GradientFill, ImageFill } from '../drawing/model.ts';
+import type { Fill, GradientFill, ImageFill, Insets } from '../drawing/model.ts';
 import { entryOf } from '../entries.ts';
 import { naturalSize, sniff } from '../image/sniff.ts';
 import { child, elements, xml, type XmlElement } from '../package/xml.ts';
@@ -19,8 +19,11 @@ export function usualColors({ styles, file }: Pick<OdfInput, 'styles' | 'file'>)
   return /^(Apache_)?OpenOffice\/4/.test(file.generator) ? { fill: { rgb: 'CFE7F5' }, line: { rgb: '808080' } } : { fill: { rgb: '99CCFF' }, line: { rgb: '000000' } };
 }
 
-// `usual` is what a shape has whose styles say nothing: solid.
-export function readFill(attributes: Attributes, element: XmlElement | undefined, input: OdfInput, usual?: 'solid'): Fill | undefined {
+export interface Size { readonly width: number; readonly height: number }
+
+// `usual` is what a shape has whose styles say nothing: solid. `size` is that of what is filled: where a picture goes that
+// does not fill it depends on it.
+export function readFill(attributes: Attributes, element: XmlElement | undefined, input: OdfInput, usual?: 'solid', size?: Size): Fill | undefined {
   const type = attributes['draw:fill'] ?? usual, opacity = percent(attributes['draw:opacity']);
   if (attributes['loext:fill-use-slide-background'] === 'true') return undefined;
   const fade = input.styles.named('draw:opacity', attributes['draw:opacity-name'] || undefined);
@@ -42,7 +45,7 @@ export function readFill(attributes: Attributes, element: XmlElement | undefined
     const behind = attributes['draw:fill-hatch-solid'] === 'true' ? withOpacity(plain(), opacity) : { rgb: 'FFFFFF', changes: [['alpha', 0]] } as const;
     return { type: 'pattern', preset: patternOf(hatch?.attributes ?? {}), foreground: withOpacity(color(hatch?.attributes['draw:color']) ?? { rgb: '000000' }, opacity), background: behind };
   }
-  if (type === 'bitmap') return readBitmap(attributes, opacity, input);
+  if (type === 'bitmap') return readBitmap(attributes, opacity, input, size);
   return undefined;
 }
 
@@ -157,8 +160,12 @@ const whole = (stops: Stops): Stops => [
 // ---- pictures ----
 
 const ALIGN: Readonly<Record<string, string>> = { 'top-left': 'tl', top: 't', 'top-right': 'tr', left: 'l', center: 'ctr', right: 'r', 'bottom-left': 'bl', bottom: 'b', 'bottom-right': 'br' };
+// How much of the room that is left is before it
+const SHARES: Readonly<Record<string, { readonly x: number; readonly y: number }>> = {
+  tl: { x: 0, y: 0 }, t: { x: 0.5, y: 0 }, tr: { x: 1, y: 0 }, l: { x: 0, y: 0.5 }, ctr: { x: 0.5, y: 0.5 }, r: { x: 1, y: 0.5 }, bl: { x: 0, y: 1 }, b: { x: 0.5, y: 1 }, br: { x: 1, y: 1 },
+};
 
-function readBitmap(attributes: Attributes, opacity: number | undefined, input: OdfInput): Fill | undefined {
+function readBitmap(attributes: Attributes, opacity: number | undefined, input: OdfInput, size: Size | undefined): Fill | undefined {
   const image = input.styles.named('draw:fill-image', attributes['draw:fill-image-name']);
   const data = image && attributes['style:repeat'] !== 'stretch' ? input.media.data(input.file, image.attributes['xlink:href'], image) : undefined, pattern = data && patternIn(data);
   if (pattern) return { ...pattern, foreground: withOpacity(pattern.foreground, opacity), background: withOpacity(pattern.background, opacity) };
@@ -170,22 +177,42 @@ function readBitmap(attributes: Attributes, opacity: number | undefined, input: 
   const natural = pictureSize(entryOf(input.media.media, media)!.data);
   const scale = (name: 'width' | 'height'): number | undefined => {
     const wanted = length(attributes[`draw:fill-image-${name}`]) ?? length(image.attributes[`svg:${name}`]);
-    const share = wanted && natural?.[name] ? round(wanted / natural[name], 3) : 1;
-    return share === 1 ? undefined : share;
+    const share = wanted && natural?.[name] ? wanted / natural[name] : 1;
+    return Math.abs(share - 1) < 5e-4 ? undefined : share;
   };
-  const tile = defined<NonNullable<ImageFill['tile']>>({
-    align: entryOf(ALIGN, attributes['draw:fill-image-ref-point'] ?? 'center') ?? 'ctr', scaleX: scale('width'), scaleY: scale('height'),
-  });
+  const align = entryOf(ALIGN, attributes['draw:fill-image-ref-point'] ?? 'center') ?? 'ctr', scaleX = scale('width'), scaleY = scale('height');
+  const shown = natural && { width: natural.width * (scaleX ?? 1), height: natural.height * (scaleY ?? 1) }, once = attributes['style:repeat'] === 'no-repeat';
+  // How far the picture goes beyond its place, by its own size
+  const offset = (axis: 'x' | 'y'): number => (once ? 0 : (percent(attributes[`draw:fill-image-ref-point-${axis}`]) ?? 0) % 1);
+  if (shown && size?.width && size.height) {
+    const { x: across, y: down } = SHARES[align]!, [left, right] = edges(size.width, shown.width, across, offset('x')), [top, bottom] = edges(size.height, shown.height, down, offset('y'));
+    if (once) return { type: 'image', media, stretch: { left, top, right, bottom }, ...more };
+    // A tile that is all there is to see: a picture cut to size, see `placeOf`.
+    if ([left, top, right, bottom].every((edge) => edge < 1e-4)) {
+      const cut = (edge: number, of: 'width' | 'height'): number => round(Math.max(0, -edge) * size[of] / shown[of], 5);
+      return { type: 'image', media, crop: { left: cut(left, 'width'), top: cut(top, 'height'), right: cut(right, 'width'), bottom: cut(bottom, 'height') }, ...more };
+    }
+  }
+  const moved = (axis: 'x' | 'y', of: 'width' | 'height'): number | undefined => (shown && round(offset(axis) * shown[of], 3)) || undefined;
+  const tile = defined<NonNullable<ImageFill['tile']>>({ x: moved('x', 'width'), y: moved('y', 'height'), align, scaleX: scaleX && round(scaleX, 3), scaleY: scaleY && round(scaleY, 3) });
   return { type: 'image', media, tile, ...more };
 }
 
-export function pictureSize(data: Uint8Array): { readonly width: number; readonly height: number } | undefined {
+// Where a picture of this length begins and ends in what it is in, as the parts of that which it leaves free: less than
+// nothing where it goes beyond. Tiles that begin in it are taken for the one before.
+function edges(room: number, length: number, align: number, offset: number): readonly [start: number, end: number] {
+  let start = (room - length) * align + offset * length;
+  if (offset > 0 && start > 0) start -= length;
+  return [round(start / room, 5), round((room - start - length) / room, 5)];
+}
+
+export function pictureSize(data: Uint8Array): Size | undefined {
   const info = sniff(data);
   return info?.width && info.height ? naturalSize(info) : undefined;
 }
 
-function writeBitmap(fill: ImageFill, out: Out, output: OdfOutput): boolean {
-  const { media, url, tile, opacity } = fill, link = output.media.link(media, url), medium = output.media.get(media);
+function writeBitmap(fill: ImageFill, out: Out, output: OdfOutput, size: Size | undefined): boolean {
+  const { media, url, tile, crop, stretch, opacity } = fill, link = output.media.link(media, url), medium = output.media.get(media);
   if (!link) return false;
   out['draw:fill'] = 'bitmap';
   out['draw:fill-image-name'] = output.define('Bitmap', (name, shown) => xml('draw:fill-image', { 'draw:name': name, 'draw:display-name': shown, ...link.attributes }, link.children));
@@ -194,17 +221,39 @@ function writeBitmap(fill: ImageFill, out: Out, output: OdfOutput): boolean {
     out['draw:fill-image-ref-point'] = Object.keys(ALIGN).find((key) => entryOf(ALIGN, key) === (tile.align ?? 'tl'));
     const natural = medium && pictureSize(medium.data);
     if (natural) {
-      out['draw:fill-image-width'] = toLength(natural.width * (tile.scaleX ?? 1));
-      out['draw:fill-image-height'] = toLength(natural.height * (tile.scaleY ?? 1));
+      const width = natural.width * (tile.scaleX ?? 1), height = natural.height * (tile.scaleY ?? 1);
+      out['draw:fill-image-width'] = toLength(width);
+      out['draw:fill-image-height'] = toLength(height);
+      if (tile.x && width) out['draw:fill-image-ref-point-x'] = toPercent((tile.x / width) % 1);
+      if (tile.y && height) out['draw:fill-image-ref-point-y'] = toPercent((tile.y / height) % 1);
     }
-  }
+  } else if ((crop || stretch) && size?.width && size.height) Object.assign(out, placeOf(crop, stretch, size));
   if (opacity !== undefined && opacity < 1) out['draw:opacity'] = toPercent(opacity);
   return true;
 }
 
+// A picture of which only a part is seen, or that is smaller than its shape. For the first OpenDocument has only tiles: one
+// as large as the whole picture, moved so far that nothing is seen of the next. A smaller one can only be at a side or in
+// the middle.
+function placeOf(crop: Insets = NO_INSETS, stretch: Insets = NO_INSETS, { width, height }: Size): Out | undefined {
+  const along = (room: number, before: number, after: number, cutBefore: number, cutAfter: number): { readonly start: number; readonly length: number; readonly free: number } => {
+    const length = room * Math.max(0.01, 1 - before - after) / Math.max(0.01, 1 - cutBefore - cutAfter), start = room * before - cutBefore * length;
+    return { start, length, free: room - start - length };
+  };
+  const x = along(width, stretch.left, stretch.right, crop.left, crop.right), y = along(height, stretch.top, stretch.bottom, crop.top, crop.bottom), ends = [x.start, x.free, y.start, y.free];
+  if (ends.every((end) => Math.abs(end) < 0.05)) return undefined;
+  const size = { 'draw:fill-image-width': toLength(x.length), 'draw:fill-image-height': toLength(y.length) };
+  if (ends.every((end) => end < 0.05)) {
+    return { 'style:repeat': 'repeat', ...size, 'draw:fill-image-ref-point': 'top-left', 'draw:fill-image-ref-point-x': toPercent(x.start / x.length), 'draw:fill-image-ref-point-y': toPercent(y.start / y.length) };
+  }
+  const nearest = ({ start, free }: typeof x): number => (Math.abs(start) < Math.abs(start - free) / 2 ? 0 : Math.abs(free) < Math.abs(start - free) / 2 ? 1 : 0.5), [across, down] = [nearest(x), nearest(y)];
+  return { 'style:repeat': 'no-repeat', ...size, 'draw:fill-image-ref-point': Object.keys(ALIGN).find((key) => { const at = SHARES[ALIGN[key]!]!; return at.x === across && at.y === down; }) };
+}
+const NO_INSETS: Insets = { left: 0, top: 0, right: 0, bottom: 0 };
+
 // ---- writing ----
 
-export function writeFill(fill: Fill | undefined, out: Out, output: OdfOutput, children: XmlElement[]): void {
+export function writeFill(fill: Fill | undefined, out: Out, output: OdfOutput, children: XmlElement[], size?: Size): void {
   if (!fill || fill.type === 'group') return;
   if (fill.type === 'solid') {
     out['draw:fill'] = 'solid';
@@ -214,5 +263,5 @@ export function writeFill(fill: Fill | undefined, out: Out, output: OdfOutput, c
     if (themed) children.push(themed);
   } else if (fill.type === 'gradient') writeGradient(fill, out, output);
   else if (fill.type === 'pattern') writePattern(fill, out, output);
-  else if (fill.type === 'none' || !writeBitmap(fill, out, output)) out['draw:fill'] = 'none';
+  else if (fill.type === 'none' || !writeBitmap(fill, out, output, size)) out['draw:fill'] = 'none';
 }

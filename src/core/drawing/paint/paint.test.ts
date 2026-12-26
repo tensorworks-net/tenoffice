@@ -20,7 +20,7 @@ import { hitTest, selectionHandles } from './hit.ts';
 import { bulletNumber } from './numbering.ts';
 import { lineItems } from './outline.ts';
 import { asListStyle, shapeParagraphs } from './paragraphs.ts';
-import { cellText, layoutTable } from './table.ts';
+import { cellText, layoutTable, paintTable } from './table.ts';
 import { builtInTableStyle, builtInTableStyles, DEFAULT_TABLE_STYLE } from './table-styles.ts';
 import { grownFrame, layoutText, setDown, shrinkToFit, textLayout } from './text.ts';
 
@@ -158,6 +158,15 @@ test('when one cell changes, only its text is laid out again', () => {
   expect(asked).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
   layoutTable({ ...before, table: { ...before.table, rows } }, own);
   expect(asked.slice(6)).toEqual(['new']);
+});
+
+test('a table that is only moved is the same in another place, and one of another height or in other surroundings is not', () => {
+  const before = table(), inside = (frame: TableFrame, own = environment): unknown => (paintTable(frame, own)[0] as GroupItem).items;
+  const at = (x: number, height: number): TableFrame => ({ ...before, frame: { x, y: 0, width: 100, height } });
+  expect(inside(at(30, 60))).toBe(inside(before));
+  expect(inside(at(30, 90))).not.toBe(inside(before));
+  expect(inside(before, { ...environment })).not.toBe(inside(before));
+  expect(paintTable(at(30, 60), environment)).toMatchObject([{ transform: translation(30, 0) }]);
 });
 
 test('the text of a cell stands where it would in a shape of that height', () => {

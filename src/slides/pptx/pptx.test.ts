@@ -135,6 +135,15 @@ test('animations with the shapes they move', async () => {
   expect(written).toContain('<p:bldP spid="7" grpId="0" build="p"/>');
 });
 
+test('a bounce at the end is for PowerPoint 2010 and later, the others find the animation without it', async () => {
+  const node: TimeNode = { type: 'motion', id: '2', duration: 1, path: 'M 0 0 L 0.1 0 E', bounce: 0.4, target: { shape: '7' } };
+  const presentation = withSlide({ shapes: [box('7')], timing: { root: { type: 'parallel', id: '1', duration: 'indefinite', children: [node] } } });
+  expect(await back(presentation)).toEqual(presentation);
+  const written = xmlOf(await parts(presentation), '/ppt/slides/slide1.xml'), [, choice, fallback] = /<mc:Choice Requires="p14">(<p:timing>.*)<\/mc:Choice><mc:Fallback>(<p:timing>.*)<\/mc:Fallback>/.exec(written)!;
+  expect(choice).toContain(' p14:bounceEnd="40000"');
+  expect(fallback).toBe(choice!.replace(' p14:bounceEnd="40000"', ''));
+});
+
 test('an animation of one shape within another names both as the slide does', async () => {
   const node: TimeNode = { type: 'set', id: '2', duration: 0.001, target: { shape: '7', part: { shape: '8' } }, attribute: ['style.visibility'], to: 'visible' };
   const presentation = withSlide({ shapes: [box('7'), box('8')], timing: { root: { type: 'parallel', id: '1', duration: 'indefinite', children: [node] } } });

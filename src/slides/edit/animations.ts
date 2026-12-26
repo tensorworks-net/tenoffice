@@ -79,8 +79,9 @@ export function addAnimation(document: Presentation, selection: DrawingSelection
 
 // An effect on a whole drawing, for its pieces. The first plays when the whole would have; each further step waits for a click,
 // or for the one before it if nobody is to click.
-export function inPieces(document: Presentation, drawing: Drawing, whole: TimeNode, pieces: Pieces | undefined, drawn?: readonly Drawing[]): { readonly effects: readonly TimeNode[]; readonly build?: Build } {
-  const { id: shape } = drawing, group = whole.group ?? 0, taken = pieces && piecesOf(document, drawing, pieces, drawn), trigger = triggerOf(whole), own = (build: Pick<Build, 'type'> & Partial<Build>): Build => ({ shape, group, ...build });
+export function inPieces(document: Presentation, drawing: Drawing, given: TimeNode, pieces: Pieces | undefined, drawn?: readonly Drawing[]): { readonly effects: readonly TimeNode[]; readonly build?: Build } {
+  // A build is that of the effects with its number, which some files leave out.
+  const { id: shape } = drawing, group = given.group ?? 0, whole = ['shape', 'chart', 'diagram'].includes(drawing.type) ? { ...given, group } : given, taken = pieces && piecesOf(document, drawing, pieces, drawn), trigger = triggerOf(whole), own = (build: Pick<Build, 'type'> & Partial<Build>): Build => ({ shape, group, ...build });
   if (!taken) {
     const build = drawing.type === 'shape' && drawing.text ? own({ type: 'text', ...(hasLook(drawing) && { background: true }) }) : drawing.type === 'chart' || drawing.type === 'diagram' ? own({ type: 'graphic' }) : undefined;
     return { effects: [retargeted(whole, { shape })], ...(build && { build }) };
@@ -117,7 +118,7 @@ export const playerFor = (shape: string, kind: 'video' | 'audio'): TimeNode =>
 
 // Gives copies of shapes the animations that the originals have. `ids` says which is whose copy.
 export function copyAnimations(draft: Draft<Presentation>, sheet: Path, from: Timing | undefined, ids: ReadonlyMap<string, string>): void {
-  const at = [...sheet, 'timing'], groups = new Map<string, number>(), groupOf = (shape: string, group: number): number => {
+  const at = [...sheet, 'timing'], groups = new Map<string, number>(), left = new Set(from?.builds), groupOf = (shape: string, group: number): number => {
     const key = `${shape} ${group}`, known = groups.get(key) ?? nextGroup(draft.get<Timing>(at), ids.get(shape)!) + [...groups.keys()].filter((other) => other.startsWith(`${shape} `)).length;
     groups.set(key, known);
     return known;
@@ -127,8 +128,9 @@ export function copyAnimations(draft: Draft<Presentation>, sheet: Path, from: Ti
     if (clicked !== undefined && !ids.has(clicked)) continue;
     const effects = effectsIn(sequence, []).map(({ node }) => node).filter((node) => { const target = targetOf(node); return target?.shape !== undefined && ids.has(target.shape); });
     if (!effects.length) continue;
-    const shapes = new Set(effects.map((node) => targetOf(node)!.shape!)), builds = (from?.builds ?? []).filter(({ shape }) => shapes.has(shape));
-    const copied = effects.map((node) => copyOfNode(node, ids, node.group === undefined ? undefined : groupOf(targetOf(node)!.shape!, node.group)));
+    const isOf = ({ shape, group }: Build, node: TimeNode): boolean => shape === targetOf(node)!.shape && group === (node.group ?? 0), builds = [...left].filter((build) => effects.some((node) => isOf(build, node)));
+    for (const build of builds) left.delete(build); // the same effects may be in another sequence
+    const copied = effects.map((node) => copyOfNode(node, ids, node.group === undefined && !from?.builds?.some((build) => isOf(build, node)) ? undefined : groupOf(targetOf(node)!.shape!, node.group ?? 0)));
     append(draft, at, copied, builds.map((build) => ({ ...build, shape: ids.get(build.shape)!, group: groupOf(build.shape, build.group) })), clicked === undefined ? undefined : ids.get(clicked));
   }
   for (const node of from?.root?.children ?? []) if ((node.type === 'video' || node.type === 'audio') && ids.has(node.target?.shape ?? '')) addPlayer(draft, sheet, copyOfNode(node, ids, undefined));

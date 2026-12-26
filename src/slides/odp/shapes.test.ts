@@ -32,8 +32,30 @@ describe('fills', () => {
     expect(stretched!.fill).not.toHaveProperty('tile');
     expect(tiled!.fill).toHaveProperty('tile');
   });
+  test('a picture cut to size, and tiles that begin elsewhere', async () => {
+    const crop = { left: 0.2, top: 0, right: 0.1, bottom: 0.5 }, tile = { align: 'tl', x: 3, y: -1.5, scaleX: 2 };
+    expect((await lookOf({ fill: { type: 'image', media: 'pixel', crop } })).fill).toMatchObject({ type: 'image', crop });
+    expect((await lookOf({ fill: { type: 'image', media: 'pixel', tile } })).fill).toMatchObject({ type: 'image', tile });
+  });
+  test('a picture in a part of the shape is at the side or in the middle, whichever is nearest', async () => {
+    const inset = async (left: number, right: number) => (await lookOf({ fill: { type: 'image', media: 'pixel', stretch: { left, top: 0.25, right, bottom: 0.25 } } })).fill;
+    const found = (left: number, right: number) => ({ type: 'image', stretch: { left, top: 0.25, right, bottom: 0.25 } });
+    expect(await Promise.all([inset(0, 0.4), inset(0.2, 0.2), inset(0.4, 0), inset(0.18, 0.22)])).toMatchObject([found(0, 0.4), found(0.2, 0.2), found(0.4, 0), found(0.2, 0.2)]);
+  });
+  test('a cropped picture in another outline than a rectangle', async () => {
+    const crop = { left: 0.25, top: 0.1, right: 0.25, bottom: 0.1 }, [found] = await again({ type: 'picture', id: '2', frame: FRAME, geometry: { preset: 'ellipse' }, image: { type: 'image', media: 'pixel', crop } });
+    expect(found).toMatchObject({ geometry: { preset: 'ellipse' }, fill: { type: 'image', crop } });
+  });
   same('a pattern of lines', { type: 'pattern', preset: 'wdUpDiag', foreground: red, background: blue });
   same('a pattern of dots', { type: 'pattern', preset: 'pct20', foreground: red, background: { ...blue, changes: [['alpha', 0.4]] } });
+});
+
+test('what is mirrored stays so, and a text upside down is one in LibreOffice too', async () => {
+  const flips = async (drawing: Partial<Shape>) => { const [found] = await again(shape({ textBox: true, text: richText('One'), ...drawing })); return found; }, turned = { ...FRAME, flipV: true };
+  expect(await flips({ frame: { ...FRAME, flipH: true } })).toMatchObject({ textBox: true, frame: { flipH: true } });
+  expect(await flips({ frame: turned })).toMatchObject({ geometry: { preset: 'rect' }, frame: { flipV: true } });
+  const [picture] = await again({ type: 'picture', id: '2', frame: turned, image: { type: 'image', media: 'pixel' } });
+  expect(picture).toMatchObject({ type: 'picture', frame: { flipV: true } });
 });
 
 test('lines with dashes, ends and corners', async () => {

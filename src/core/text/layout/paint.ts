@@ -1,9 +1,11 @@
 // Draws the lines of a laid out paragraph.
+import { equal } from '../../equal.ts';
 import type { FontMetrics } from '../../fonts/fonts.ts';
 import { rectPath, translation, type Item, type Paint, type PathCommand, type Rect, type Scene,
   type Stroke } from '../../paint/scene.ts';
 import type { Fragment, FragmentPart, Line, ParagraphLayout, TextStyle } from '../layout.ts';
 import type { UnderlineStyle } from '../properties.ts';
+import { isVisible, roomOfBorder, strokeSide } from '../strokes.ts';
 import { standingOf } from '../unicode/vertical.ts';
 import { familyFor, graphemes } from './characters.ts';
 
@@ -37,7 +39,7 @@ function paintLine(line: Line, x: number, y: number): Item[] {
     && a.baseline === b.baseline && sizeOf(a) === sizeOf(b) && a.style.fill === b.style.fill)) {
     items.push(...strike(group, x, y));
   }
-  for (const group of stretches(visible, ({ style }) => style.border, (a, b) => sameBorder(a.style.border!, b.style.border!)))
+  for (const group of stretches(visible, ({ style }) => style.border, (a, b) => equal(a.style.border, b.style.border)))
     items.push(...frame(group, x, y));
   for (const fragment of fragments) if (fragment.bar)
     items.push(stroked([['M', x + fragment.x, y], ['L', x + fragment.x, y + line.height]],
@@ -244,19 +246,12 @@ function strike(group: readonly Fragment[], x: number, y: number): Item[] {
 
 // ---- frames ----
 
-type Border = NonNullable<TextStyle['border']>;
-const sameBorder = (a: Border, b: Border): boolean => a === b
-  || (a.style === b.style && a.width === b.width && a.paint === b.paint);
-
 function frame(group: readonly Fragment[], x: number, y: number): Item[] {
-  const { style, width, paint, space = 0 } = group[0]!.style.border!;
-  if (style === 'none' || style === 'nil' || !width) return [];
-  const box = around(group, x, y),
-    grow = (by: number) => rectPath({ x: box.x - by, y: box.y - by, width: box.width + 2 * by, height: box.height + 2 * by });
-  const dash = /^dot/i.test(style)
-    && !/dash/i.test(style) ? [width, width] : /dash/i.test(style) ? [4 * width, 2 * width] : undefined;
-  // The room for the text is up to the inner side of the line.
-  const items = [stroked(grow(space + width / 2), { paint, width, ...(dash && { dash }) })];
-  if (/double|triple/i.test(style)) items.push(stroked(grow(space + 2.5 * width), { paint, width }));
-  return items;
+  const border = group[0]!.style.border!, { style, width, paint, space = 0 } = border;
+  if (!isVisible(border)) return [];
+  const box = around(group, x, y), grow = (by: number): Rect => ({ x: box.x - by, y: box.y - by, width: box.width + 2 * by, height: box.height + 2 * by });
+  if (style === 'single' || paint.type !== 'solid') return [stroked(rectPath(grow(space + width / 2)), { paint, width })];
+  const outer = grow(roomOfBorder(border)), { x: left, y: top } = outer, right = left + outer.width, bottom = top + outer.height;
+  return [...strokeSide(border, paint.color, left, top, outer.width, 'down'), ...strokeSide(border, paint.color, left, bottom, outer.width, 'up'),
+    ...strokeSide(border, paint.color, left, top, outer.height, 'right'), ...strokeSide(border, paint.color, right, top, outer.height, 'left')];
 }

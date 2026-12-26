@@ -7,7 +7,7 @@ import type { Flowed } from './flow.ts';
 import type { CellFormat, Edges, PageFacts, RowFormat, Story, TableFormat } from './format.ts';
 import { fittedEdges, fixedEdges, narrowedEdges, widthOfTable, type CellNeeds } from './columns.ts';
 import { columnCount, gridCells, type GridCell, type TableGrid } from './grid.ts';
-import { isVisible, thicknessOf } from './strokes.ts';
+import { isVisible, thicknessOf } from '../../core/text/strokes.ts';
 import { turnOf } from './turn.ts';
 import type { StoryFragment } from './types.ts';
 

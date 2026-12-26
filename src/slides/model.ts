@@ -164,6 +164,7 @@ export interface TimeNode {
   readonly accelerate?: number;            // over this share of the time
   readonly decelerate?: number;
   readonly autoReverse?: boolean;
+  readonly bounce?: number;                // over this last share of the time it goes past its end and back, as on a spring: for animate, motion, rotate and scale
   readonly restart?: 'always' | 'whenNotActive' | 'never';
   readonly fill?: 'remove' | 'freeze' | 'hold' | 'transition'; // what remains when it is over: nothing, or its end
   readonly timeFilter?: string;            // bends its time: '0,0; .5,1; 1,0'

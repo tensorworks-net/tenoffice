@@ -59,7 +59,7 @@ function* unlike(value: unknown, other: unknown, place: string): Generator<Found
     const found = [...unlike((value as Record<string, unknown>)[key], (other as Record<string, unknown>)[key], `${place}/${Array.isArray(value) ? '*' : key}`)];
     if (found.length) return yield* found;
   }
-  yield [`${place} is of another kind afterwards`, value];
+  if (Object.getPrototypeOf(value) !== Object.getPrototypeOf(other)) yield [`${place} is of another kind afterwards`, value]; // a list may have holes before
 }
 async function* changed<D>(kind: Documents<D>, document: D, file: number): AsyncGenerator<Found> {
   const start = performance.now(), packed = await packDocument(kind, document).catch(String), middle = performance.now();

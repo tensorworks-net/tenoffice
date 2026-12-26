@@ -1,4 +1,5 @@
 // Where rows and columns are, in points: places in drawings are parts of cells.
+import { usualHeight } from '../../widths.ts';
 import type { CellFont, CellPoint, Sheet } from '../../model.ts';
 import type { Grid } from '../../grid.ts';
 import { pixels } from '../../../core/units.ts';
@@ -14,10 +15,6 @@ const DIGITS: readonly (readonly [font: RegExp, width: number])[] = [
 ];
 const digitPixels = ({ font, size = 10 }: CellFont = {}): number =>
   Math.max(1, Math.round((size / 0.75) * (DIGITS.find(([name]) => name.test(font?.latin ?? ''))?.[1] ?? 0.556)));
-
-// How high a row is that says nothing, in points.
-export const usualHeight = ({ size = 10 }: CellFont = {}): number =>
-  (size === 10 ? 12.75 : size === 11 ? 15 : Math.round(size * 1.3 * 4) / 4);
 
 export interface SheetAxes {
   // Reads a column, how far into it, a row, how far into it.

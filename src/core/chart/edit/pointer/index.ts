@@ -21,6 +21,7 @@ import { equal } from '../../../equal.ts';
 import { invertMatrix, transformPoint, type Rect } from '../../../paint/scene.ts';
 import type { Press } from '../../../text/edit/input/index.ts';
 import type { TextSelection } from '../../../text/edit/selection.ts';
+import type { Chart } from '../../model.ts';
 import type { ChartElement } from '../../paint/elements.ts';
 import type { ChartEnvironment } from '../../paint/environment.ts';
 import { boundsOfElement, elementsIn, hitTest } from '../../paint/hit.ts';
@@ -46,14 +47,19 @@ const isArrow = (to: string): to is Arrow => to === 'left' || to === 'right' || 
 
 export class PartEditing implements Mode {
   readonly #environment: () => ChartEnvironment;
+  readonly #shown: (chart: Chart) => Chart;
   // With the id of the drawing that it is in, and the number of the series, whose place may be another one by now.
   #part: { readonly of: string; readonly element: ChartPart; readonly series?: number | undefined } | undefined;
   #last: { readonly of: readonly unknown[]; readonly layout: ChartLayout } | undefined;
 
-  constructor(environment: () => ChartEnvironment) { this.#environment = environment; }
+  // `shown`: the chart as it is painted, if that is with what stands in cells now.
+  constructor(environment: () => ChartEnvironment, shown = (chart: Chart): Chart => chart) {
+    this.#environment = environment;
+    this.#shown = shown;
+  }
 
-  #layout({ chart }: ChartFrame, { width, height }: Pick<Frame, 'width' | 'height'>): ChartLayout {
-    const environment = this.#environment(), of = [chart, width, height, environment];
+  #layout(frame: ChartFrame, { width, height }: Pick<Frame, 'width' | 'height'>): ChartLayout {
+    const chart = this.#shown(frame.chart), environment = this.#environment(), of = [chart, width, height, environment];
     if (!this.#last || of.some((one, i) => one !== this.#last!.of[i])) this.#last = { of, layout: layoutChart(chart, width, height, environment) };
     return this.#last.layout;
   }

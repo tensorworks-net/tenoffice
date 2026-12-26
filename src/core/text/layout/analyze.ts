@@ -2,9 +2,11 @@
 // items, stretches of one formatting, font and direction, and those into pieces: words, runs of spaces, tabs, objects.
 // A line is a row of pieces. This is remembered for each paragraph, so laying it out again in another place is cheap.
 import { entryOf } from '../../entries.ts';
+import { equal } from '../../equal.ts';
 import type { Fonts, FontMetrics, TextOptions } from '../../fonts/fonts.ts';
 import type { Font } from '../../paint/scene.ts';
 import type { LayoutInline, LayoutParagraph, ObjectPiece, TextStyle } from '../layout.ts';
+import { roomOfBorder } from '../strokes.ts';
 import { bidiClassOf, bidiLevels, classInRightToLeft, hasRightToLeft, L, R } from '../unicode/bidi.ts';
 import { BIDI_CLASS } from '../unicode/data.ts';
 import { LINE_CLASS, lineBreakClassOf } from '../unicode/line-break.ts';
@@ -84,6 +86,8 @@ const EAST_ASIAN_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}
 export const HANGS = /^[、。，．､｡,.]$/;  // punctuation that may stand in the margin after a letter of East Asia
 const FULL_WIDTH = /[\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/;  // what a space may be balanced with
 const HANGUL = /\p{Script=Hangul}/u;
+const OTHER_LETTER = /[\u0590-\u109f\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uffef\u1780-\u17ff\u1950-\u1c7f\ua840-\ua95f\ua980-\uab2f\ufb1d-\ufdff\ufe70-\ufeff]/;
+const SIGN = /[ \xa0\u2000-\u2bff]/, NO_SIGN = /[^ \xa0\u2000-\u2bff]/; // of no script to LibreOffice
 const SCRIPT_GAP = 0.2, GAP_IN_WORD = 0.25;  // of the size
 // Full-width punctuation is drawn in one half of its square. Between a mark that closes and any other, and between two
 // that open, there is an empty half too much.
@@ -120,6 +124,11 @@ export function analyze(paragraph: LayoutParagraph, fonts: Fonts, vertical?: Ver
   return known.analysis;
 }
 
+// The room of the border around a text on each of its sides. Text with the same border has one together, but every line its own.
+export const frameOf = ({ style }: Item): number => roomOfBorder(style.border);
+const frameBetween = (a: Item | undefined, b: Item): number =>
+  (!a || (!a.style.border && !b.style.border) || equal(a.style.border, b.style.border) ? 0 : frameOf(a) + frameOf(b));
+
 export const hasEmphasis = ({ style }: Item): boolean => style.emphasis !== undefined && style.emphasis !== 'none';
 
 // Kerning of pairs of letters by font. The object of `settingOf` stands for the options too.
@@ -140,6 +149,7 @@ class Analyzer {
   private readonly longer = new Map<number, string>();      // symbols that take more than one unit
   private text = '';
   private shown = '';
+  private roles: readonly (FontRole | undefined)[] | undefined; // the fonts that are not by the letter alone
   private readonly paragraph: LayoutParagraph;
   private readonly fonts: Fonts;
   private readonly vertical: Vertical;
@@ -205,7 +215,30 @@ class Analyzer {
     return 'text' in inline ? inline.style.languageEastAsian ?? inline.style.language : undefined;
   };
 
+  // Where LibreOffice's fonts are not by the letter alone: that for complex scripts sets all that runs from right to left,
+  // the numbers in it too; spaces and signs are in the font of the letter before them, the first ones in that of the next.
+  private rolesIn(levels: Uint8Array | undefined): readonly (FontRole | undefined)[] | undefined {
+    const { text, paragraph } = this;
+    if (paragraph.compatibility?.breaks !== 'unicode' || (!levels && !(OTHER_LETTER.test(text) && SIGN.test(text)))) return undefined;
+    const roles: (FontRole | undefined)[] = Array.from({ length: text.length });
+    const own = (index: number): FontRole | undefined => {
+      const role = roles[index] ?? fontRole(text.charCodeAt(index));
+      return role === 'complex' || role === 'eastAsian' ? role : undefined;
+    };
+    for (let from = 0, to = 0; levels && from < text.length; from = to) {
+      const level = levels[from]!;
+      let runs = level > 0;
+      for (; to < text.length && levels[to] === level; to++) if (level % 2 === 0 && bidiClassOf(text.charCodeAt(to)) === L) runs = false;
+      if (runs) roles.fill('complex', from, to);
+    }
+    const first = text.search(NO_SIGN);
+    if (first > 0) roles.fill(own(first), 0, first);
+    for (let i = Math.max(first, 1); i < text.length; i++) if (SIGN.test(text[i]!)) roles[i] ??= own(i - 1);
+    return roles;
+  }
+
   private itemize(levels: Uint8Array | undefined): void {
+    this.roles = this.rolesIn(levels);
     let start = 0;
     for (const inline of this.paragraph.inlines) {
       if ('text' in inline && !inline.hidden) {
@@ -233,7 +266,7 @@ class Analyzer {
     }
     const forced = style.rtl || style.complex ? 'complex' : undefined, smallCaps = style.caps === 'small';
     // by far the most
-    if (!levels && !forced && !smallCaps && !longer.size
+    if (!levels && !forced && !smallCaps && !longer.size && !this.roles
       && ASCII.test(from === 0 && to === text.length ? text : text.slice(from, to))) {
       if (to > from) this.addItem('text', from, to, levels);
       return;
@@ -249,7 +282,7 @@ class Analyzer {
         start = i + 1;
         continue;
       }
-      let now = forced ?? (style.font.symbol && isSign(code) ? 'symbol' : fontRole(code, style.font.hint)), nowSmall: boolean = smallCaps && (shown[i] !== text[i] || (small && code === SPACE && style.smallCapitals !== undefined));
+      let now = forced ?? (style.font.symbol && isSign(code) ? 'symbol' : this.roles?.[i] ?? fontRole(code, style.font.hint)), nowSmall: boolean = smallCaps && (shown[i] !== text[i] || (small && code === SPACE && style.smallCapitals !== undefined));
       if (i > start && code >= 0x300) {                       // a mark stays with the letter it belongs to
         const type = lineBreakClassOf(code);
         if (type === MARK || type === JOINER || text[i - 1] === '\u200d') {
@@ -372,7 +405,8 @@ class Analyzer {
       let start = item.start, space = false;
       const add = (end: number): void => {
         const join = start > item.start && !item.upright ? this.kern(item, start, pairs) : 0;
-        pieces.push({ item, start, end, space, ...(space && this.staysAtEnd(item) && { stays: true }), join, gap: this.gapBefore(item, start, last), width: this.measure(item, start, end),
+        pieces.push({ item, start, end, space, ...(space && this.staysAtEnd(item) && { stays: true }), join,
+          gap: this.gapBefore(item, start, last) + (start === item.start ? frameBetween(last, item) : 0), width: this.measure(item, start, end),
           breakBefore: start > 0 && (!Number.isInteger(start) || (breaks[start] !== 0 && breaks[start] !== LATE_BREAK)),
           breakLate: breaks[start] === LATE_BREAK });
         start = end;

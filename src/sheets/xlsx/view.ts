@@ -3,7 +3,8 @@ import { entryOf } from '../../core/entries.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Grid, GridBuilder } from '../grid.ts';
 import { MAX_COLUMNS } from '../grid.ts';
-import type { CellFormat, ColumnInfo, Sheet, SheetView } from '../model.ts';
+import type { CellFont, CellFormat, ColumnInfo, Sheet, SheetView } from '../model.ts';
+import { usualHeight } from '../widths.ts';
 import { isUnknown, keepText, mergeExtra, type Known } from './extra.ts';
 import {
   attributesOf, escapeInline, flag, flagOn, integer, isYes, number, percent, plain, readFields, refs, unescape, unless, words,
@@ -99,7 +100,6 @@ const COLUMN: Fields<ColumnInfo> = {
   collapsed: ['collapsed', flag],
 };
 
-const USUAL_HEIGHT = 15;                   // of rows, if the sheet does not say
 
 // The height is kept even if it is the usual one: with another default font, rows would not be so high by themselves.
 export const readDefaults = (sheet: XmlElement): Sheet['defaults'] => some(readFields(child(sheet, 'x:sheetFormatPr'), DEFAULTS));
@@ -127,6 +127,7 @@ export function readColumns(sheet: XmlElement, grid: GridBuilder, formats: reado
 export function writeColumns(
   grid: Grid,
   defaults: Sheet['defaults'],
+  normal: CellFont | undefined, // of the style Normal
   formatIndex: (format: CellFormat | undefined) => number,
 ): (XmlElement | undefined)[] {
   const deepest = (infos: Iterable<readonly [number, number, { readonly level?: number }]>): number | undefined => {
@@ -140,7 +141,7 @@ export function writeColumns(
     defaults || outline.outlineLevelRow || outline.outlineLevelCol
       ? xml('x:sheetFormatPr', {
           ...writeFields(defaults ?? {}, DEFAULTS),
-          ...(defaults?.rowHeight === undefined && { defaultRowHeight: USUAL_HEIGHT }),
+          ...(defaults?.rowHeight === undefined && { defaultRowHeight: usualHeight(normal) }),
           ...outline,
         })
       : undefined,

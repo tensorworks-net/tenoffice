@@ -47,7 +47,7 @@ costs, in milliseconds, for half of the pages and for 95 % of them, on a server 
 | Sheets: a grid of what is in the window, with the headings of rows and columns, in panes that are frozen too | [x] how large the whole is is said |
 | Cells as they are shown, with formula, comment, link, error, merged cells, choices, boxes to tick, filters, whether they are locked | [x] |
 | Names of tables' columns as heads of theirs, sparklines, form controls, slicers, pivot tables' buttons | [x] |
-| Icons, bars and colors of conditional formats | [ ] the number is told, not how it stands out |
+| Icons, bars and colors of conditional formats | [~] icons are told; of bars and colors only the number that they stand for |
 | A drop cap | [~] told, as a paragraph of its own before the one it begins |
 | Text in capitals that the document only shows as such | [~] as it is shown, by which some voices spell it |
 

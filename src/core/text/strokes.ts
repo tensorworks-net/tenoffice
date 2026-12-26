@@ -1,9 +1,9 @@
 // How the styles of borders look: as one or several strokes side by side, some of them dashed. Shared by the borders of
-// paragraphs, cells, tables and pages.
-import { entryOf } from '../../core/entries.ts';
-import { solid, type Item, type Paint, type PathData } from '../../core/paint/scene.ts';
-import type { Rgba } from '../../core/color.ts';
-import type { BorderLine } from '../../core/text/properties.ts';
+// text, paragraphs, cells, tables and pages.
+import { entryOf } from '../entries.ts';
+import { solid, type Item, type Paint, type PathData } from '../paint/scene.ts';
+import type { Rgba } from '../color.ts';
+import type { BorderLine } from './properties.ts';
 
 const THIN = 0.75, SMALL_GAP = 0.75, LARGE_LINE = 1.5, LARGE_FROM = 3;
 const edge = (w: number): number => (w < LARGE_FROM ? THIN : LARGE_LINE);
@@ -43,6 +43,10 @@ export const isVisible = (line: BorderLine | undefined): line is BorderLine => l
 // How much room a line takes across.
 export const thicknessOf = (line: BorderLine | undefined): number =>
   (isVisible(line) ? wavesOf(line)?.takes ?? partsOf(line).reduce((sum, part) => sum + part, 0) : 0);
+
+// How much room a line takes with the space between it and the text, which counts also if the line is too thin to be seen.
+export const roomOfBorder = (line: BorderLine | undefined): number =>
+  (line && line.style !== 'none' && line.style !== 'nil' ? thicknessOf(line) + (line.space ?? 0) : 0);
 
 // A line along one side of a box. (x, y) is where its outer edge begins, `inward` which way the box is from it.
 export function strokeSide(line: BorderLine, color: Rgba, x: number, y: number, length: number, inward: 'down' | 'up' | 'right'

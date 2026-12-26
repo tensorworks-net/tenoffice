@@ -15,6 +15,11 @@ test('slides can be taken away, but what every slide has cannot', () => {
   for (const place of ['slides', 'slides/*/id', 'slides/*/layout', 'slides/*/shapes', 'width', 'layouts', 'themes/x/fills']) expect(misfit(place, undefined), place).toBe(true);
 });
 
+test('a chart may show any number, however large', () => {
+  for (const value of [12226668130, -1e300]) expect(misfit('slides/*/shapes/*/chart/series/*/values', { values: [value] })).toBe(false);
+  for (const value of [Infinity, NaN]) expect(misfit('slides/*/shapes/*/chart/series/*/values', { values: [value] })).toBe(true);
+});
+
 test('what cannot be laid out does not fit', () => {
   for (const [place, value] of Object.entries({
     'slides/*/shapes': 5, 'slides/*/shapes/*/type': 'group', 'slides/*/shapes/*/frame/width': 'wide', 'slides/*/shapes/*/frame/x': 1e300, 'slides/*/shapes/*/fill': { type: 'solid' }, 'slides/*/shapes/*/text': 'letters',

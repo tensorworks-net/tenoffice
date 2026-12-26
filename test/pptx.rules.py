@@ -61,7 +61,8 @@ def foreign(name, root):
         if tag.namespace == NS['mc'] and tag.localname == 'Choice':
             required = [element.nsmap.get(prefix) for prefix in (element.get('Requires') or '').split()]
             if not required or None in required: yield 'a choice requires a prefix that means nothing', name
-            allowed = allowed | set(required)
+            # Whoever knows something of PowerPoint's later than that of 2010 knows this too, and PowerPoint does not ask for it: a morph has a p14:dur.
+            allowed = allowed | set(required) | ({NS['p14']} if any((one or '').startswith(NS['p14'][:49]) for one in required) else set())
         elif tag.localname in ('ext', 'extLst'): return
         elif tag.namespace and not KNOWN.match(tag.namespace) and tag.namespace not in allowed: yield f'{tag.localname} of {tag.namespace} is neither ignorable nor in a choice', name
         for key in element.attrib:
@@ -130,7 +131,8 @@ def presentation(file):
 SHAPE = 'self::p:sp or self::p:pic or self::p:graphicFrame or self::p:grpSp or self::p:cxnSp or self::p:contentPart'
 def sheet(name, root):
     for tree in all_of(root, 'p:cSld/p:spTree'):
-        if twice(one.get('id') for one in tree.iter('{%s}cNvPr' % NS['p']) if not any(etree.QName(up).localname == 'Fallback' for up in one.iterancestors())): yield 'two shapes of one id', name
+        # The pictures of embedded objects all have 0 in files of PowerPoint too.
+        if twice(one.get('id') for one in tree.iter('{%s}cNvPr' % NS['p']) if one.get('id') != '0' and not any(etree.QName(up).localname == 'Fallback' for up in one.iterancestors())): yield 'two shapes of one id', name
         ids = {one.get('id') for one in tree.iter('{%s}cNvPr' % NS['p'])}
         for one in all_of(tree, './/a:stCxn | .//a:endCxn'):
             if one.get('id') not in ids: yield 'a connector at a shape that is not there', name

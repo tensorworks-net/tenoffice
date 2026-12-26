@@ -10,6 +10,7 @@ import { future } from '../write/styles.ts';
 import { withBlocks } from '../../../core/ole/chart/blocks.ts';
 import { PARTS } from '../../../core/ole/chart/looks.ts';
 import type { PlotSpace } from '../../../core/ole/chart/moves.ts';
+import { DELETED } from '../../../core/ole/chart/titles.ts';
 import { C, CATEGORY_AXIS, POINTS, SERIES_AXIS, TITLE, VALUE_AXIS } from '../../../core/ole/chart/records.ts';
 import { writeAxis, writeAxisTitle, type AxisTarget } from './write-axes.ts';
 import { over, spelled, writeFrame, writeLayout, writeNode } from './write-looks.ts';
@@ -98,7 +99,7 @@ export function writeChart(
         font: chartFont(target, looks.fonts.title, chart.font?.size ? { size: chart.font.size * 1.2 } : undefined, shown.font),
         link: [TITLE],
       });
-    }
+    } else if (chart.noAutoTitle) writeText(target, { look: {}, font: chartFont(target, looks.fonts.title), flags: DELETED, link: [TITLE] });
     for (const { series, plot, at } of placed) {
       const labels = series.labels ?? plot.labels;
       if (!labels) continue;

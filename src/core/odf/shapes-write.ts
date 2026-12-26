@@ -36,7 +36,8 @@ import { round, toLength, toPercent } from './values.ts';
 type Attributes = Readonly<Record<string, string | undefined>>;
 
 export interface Place {
-  readonly attributes?: Attributes;        // of the element: its anchor, its layer, what it is a placeholder for
+  readonly attributes?: Attributes;        // of the element: its anchor, its layer
+  readonly placeholder?: Attributes;       // what it is one for, which only frames can say
   readonly style?: Attributes;             // more graphic properties: how text runs around it
   readonly family?: 'graphic' | 'presentation';
   readonly parent?: string | undefined;    // the style it is based on
@@ -118,7 +119,7 @@ interface Styled { readonly look?: Omit<PlainLook, 'text'>; readonly body?: Text
 function styleOf(drawing: Drawing, target: OdfTarget, place: Place, { look = {}, body, lineHeight, more }: Styled): Attributes {
   const { out, book } = target, { family = 'graphic', parent } = place;
   const words = drawing.locks?.flatMap((lock) => entryOf(PROTECTED, lock) ?? []);
-  const { graphic, paragraph } = writeGraphicStyle({ ...look, ...(body && { body }) }, out, {
+  const { graphic, paragraph } = writeGraphicStyle({ ...look, ...(body && { body }), ...(drawing.frame && { size: drawing.frame }) }, out, {
     ...more, ...place.style, 'style:protect': words?.length ? words.join(' ') : undefined, 'loext:decorative': drawing.decorative ? 'true' : undefined,
   });
   // All else that there is to say of its text its paragraphs say themselves: see textLayers.
@@ -130,7 +131,9 @@ function styleOf(drawing: Drawing, target: OdfTarget, place: Place, { look = {},
 function frameOf(drawing: Drawing, target: OdfTarget, place: Place, styled: Styled, content: readonly (XmlElement | undefined)[], frame = drawing.frame ?? EMPTY, omit: readonly string[] = []): XmlElement {
   const box = Object.fromEntries(Object.entries(writeFrame(frame)).filter(([name]) => !omit.includes(name)));
   const based = place.inFlow ? { ...place, parent: frameStyle(FRAME_STYLES[drawing.type] ?? 'OLE', target.out) } : place;
-  return xml('draw:frame', { ...styleOf(drawing, target, based, styled), ...commonAttributes(drawing, target, place), ...box }, content, eventsOf(drawing.link, target), about(drawing));
+  // Of pictures it is seen, and of texts and tables only kept.
+  const mirror = [frame.flipV && 'vertical', frame.flipH && 'horizontal'].filter(Boolean).join(' '), mirrored = mirror ? { ...styled, more: { ...styled.more, 'style:mirror': mirror } } : styled;
+  return xml('draw:frame', { ...styleOf(drawing, target, based, mirrored), ...place.placeholder, ...commonAttributes(drawing, target, place), ...box }, content, eventsOf(drawing.link, target), about(drawing));
 }
 
 // ---- shapes ----
@@ -140,7 +143,7 @@ const NOTHING = { type: 'none' } as const;
 export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlElement | undefined {
   const { geometry, text, connector, placeholder } = shape, frame = shape.frame ?? EMPTY, preset = geometry && 'preset' in geometry ? geometry.preset : undefined;
   const { text: defaults, ...theme } = plainLook(shape, target.theme);
-  if (placeholder?.type === 'slideImage') return xml('draw:page-thumbnail', { ...styleOf(shape, target, place, {}), ...commonAttributes(shape, target, place), ...writeFrame(frame) }, about(shape));
+  if (placeholder?.type === 'slideImage') return xml('draw:page-thumbnail', { ...styleOf(shape, target, place, {}), ...place.placeholder, ...commonAttributes(shape, target, place), ...writeFrame(frame) }, about(shape));
   // What says nothing has nothing: but in OpenDocument it would have the default's, and lines be as thin as can be.
   const look = shape.placeholder && place.parent ? theme : { fill: NOTHING, ...theme, line: { fill: NOTHING, width: DEFAULT_LINE_WIDTH, ...theme.line } };
   const body = bodyOf(shape), depth = writeExtrusion(theme.scene3d, target.out.rgb.bind(target.out)), styled: Styled = {
@@ -162,8 +165,10 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   // In text documents, a shape that is based on the style of frames has one for its text, in which styles hold and tables can be.
   // That one does not turn with the shape.
   const hasBlocks = Boolean(text?.blocks.some((block) => !isParagraph(block))), holds = Boolean(target.inText && shown(text) && (hasBlocks || (!frame.rotation && body?.fit?.type !== 'text' && target.holdsText?.(shape))));
-  const isBox = !depth && (shape.textBox || placeholder || (target.inText && hasBlocks));
-  if (isBox && boxy && !(target.inText && (frame.rotation || preset === 'roundRect' || (holds && (target.boxesAreShapes || !place.inFlow))))) return textBox(shape, frame, styled, paragraphs(place.inFlow), target, place);
+  const isBox = !depth && (shape.textBox || placeholder || (target.inText && hasBlocks)), isSeen = look.fill?.type !== 'none' || Boolean(look.line.fill && look.line.fill.type !== 'none');
+  // A text upside down can only be in a shape.
+  if (isBox && (boxy || (placeholder && !isSeen)) && !(frame.flipV && !placeholder) && !(target.inText && (frame.rotation || preset === 'roundRect' || (holds && (target.boxesAreShapes || !place.inFlow))))) return textBox(shape, frame, styled, paragraphs(place.inFlow), target, place);
+  if (place.placeholder) target.out.warn('Placeholders that are no rectangles are written as shapes');
   const outline = geometry && 'custom' in geometry ? plainPath(geometry.custom) : undefined;
   if (outline && !depth && !holds && !frame.flipH && !frame.flipV) return around('draw:path', { ...writeFrame(frame), ...outline });
   const { flipH, flipV } = frame, enhanced = writeEnhanced(geometry ?? { preset: 'rect' }, frame, { ...(flipH && { flipH }), ...(flipV && { flipV }) });
@@ -270,11 +275,10 @@ function writeImages({ media, svg, url }: ImageFill, { out }: OdfTarget): XmlEle
   }).concat(!media && !svg && url ? [xml('draw:image', { 'xlink:href': url, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onLoad' })] : []);
 }
 
-function imageStyle({ crop, opacity, changes, media, svg }: ImageFill, { flipH, flipV }: Partial<Frame>, { out }: OdfTarget): Attributes {
+function imageStyle({ crop, opacity, changes, media, svg }: ImageFill, { out }: OdfTarget): Attributes {
   const medium = out.media.get(media ?? svg), size = crop && medium ? pictureSize(medium.data) : undefined, style: Record<string, string | undefined> = {};
   if (crop && size) style['fo:clip'] = `rect(${[crop.top * size.height, crop.right * size.width, crop.bottom * size.height, crop.left * size.width].map(toLength).join(', ')})`;
   if (opacity !== undefined && opacity < 1) style['draw:image-opacity'] = toPercent(opacity);
-  if (flipH || flipV) style['style:mirror'] = [flipV && 'vertical', flipH && 'horizontal'].filter(Boolean).join(' ');
   for (const change of changes ?? []) {
     if (change.type === 'grayscale') style['draw:color-mode'] = 'greyscale';
     else if (change.type === 'threshold') style['draw:color-mode'] = 'mono';
@@ -290,7 +294,7 @@ function imageStyle({ crop, opacity, changes, media, svg }: ImageFill, { flipH, 
 function writePicture(picture: Picture, target: OdfTarget, place: Place): XmlElement {
   const { image, media, geometry, id, name, frame = EMPTY } = picture, preset = geometry && 'preset' in geometry ? geometry.preset : undefined;
   // In another outline than a rectangle it is a shape filled with a picture.
-  if (geometry && preset !== 'rect' && !image.crop && !media) {
+  if (geometry && preset !== 'rect' && !media) {
     const { type: _, image: __, media: ___, ...rest } = picture;
     return writeShape({ ...rest, type: 'shape', id, ...(name && { name }), fill: image }, target, place)!;
   }
@@ -303,7 +307,7 @@ function writePicture(picture: Picture, target: OdfTarget, place: Place): XmlEle
     }
   }
   const border = target.inText && look.line ? fromLine(look.line) : undefined, { line, ...others } = look;
-  const more = { ...imageStyle(image, frame, target), ...(border && { 'fo:border': formatBorder(border, target.out.rgb.bind(target.out)) }) };
+  const more = { ...imageStyle(image, target), ...(border && { 'fo:border': formatBorder(border, target.out.rgb.bind(target.out)) }) };
   return frameOf(picture, target, place, { look: { fill: NOTHING, ...others, ...(!target.inText && { line: line?.fill ? line : { fill: NOTHING } }) }, more }, content, frame);
 }
 
@@ -321,7 +325,7 @@ function writeObject(object: ObjectFrame, target: OdfTarget, place: Place): XmlE
   const linked = !inner && url ? xml('draw:object', { 'xlink:href': url, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onLoad' }) : undefined;
   if (!inner && !linked && !pictures.length) return undefined;
   const { text: _, ...plain } = plainLook(look, target.theme);
-  return frameOf(object, target, place, { look: { fill: NOTHING, line: { fill: NOTHING }, ...plain }, ...(image && { more: imageStyle(image, frame, target) }) }, [inner ?? linked, ...pictures]);
+  return frameOf(object, target, place, { look: { fill: NOTHING, line: { fill: NOTHING }, ...plain }, ...(image && { more: imageStyle(image, target) }) }, [inner ?? linked, ...pictures]);
 }
 const strip = (attributes: Attributes): Record<string, string> => Object.fromEntries(Object.entries(attributes).filter((entry): entry is [string, string] => entry[1] !== undefined));
 

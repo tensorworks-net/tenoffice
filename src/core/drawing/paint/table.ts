@@ -167,8 +167,17 @@ export function cellText(table: DrawingTable, row: number, column: number, envir
 
 // ---- painting ----
 
-export function paintTable(frame: TableFrame, environment: DrawingEnvironment, at: Pick<Frame, 'x' | 'y'> = frame.frame ?? { x: 0, y: 0 }, layout = layoutTable(frame, environment)): Scene {
-  const { table } = frame, style = styleOf(table, environment), { columns, rows, cells } = layout;
+// What a table looks like is remembered: whoever drags one waits for no cell of it.
+export function paintTable(frame: TableFrame, environment: DrawingEnvironment, at: Pick<Frame, 'x' | 'y'> = frame.frame ?? { x: 0, y: 0 }, layout?: TableLayout): Scene {
+  const { table } = frame, keys = [environment, layout, frame.placeholder, frame.frame?.height], known = painted.get(table);
+  const items = known && keys.every((key, i) => key === known.keys[i]) ? known.items : itemsOf(frame, environment, layout ?? layoutTable(frame, environment));
+  painted.set(table, { keys, items });
+  return items.length ? [{ type: 'group', items, transform: translation(at.x, at.y), tag: { role: 'Table', id: tableTag(table) } }] : [];
+}
+const painted = new WeakMap<DrawingTable, { readonly keys: readonly unknown[]; readonly items: Scene }>();
+
+function itemsOf({ table }: TableFrame, environment: DrawingEnvironment, layout: TableLayout): Scene {
+  const style = styleOf(table, environment), { columns, rows, cells } = layout;
   const whole: Rect = { x: 0, y: 0, width: columns.at(-1)!, height: rows.at(-1)! };
   const reference = style.background?.style?.fill, behind = table.fill ?? style.background?.fill;
   const background = behind ? fillItem(rectPath(whole), behind, whole, environment)
@@ -183,14 +192,13 @@ export function paintTable(frame: TableFrame, environment: DrawingEnvironment, a
     ...borderItems(table, layout, looks),
   ].filter((item) => item !== undefined);
   const effects = effectsOf(table, style, whole, environment), cellsOf = Map.groupBy(cells, ({ row }) => row);
-  const items = [
+  return [
     ...(effects.length && look.length ? [{ type: 'group', items: look, effects } as const] : look),
     ...table.rows.map(({ cells: own }, row): GroupItem => ({
       type: 'group', tag: { role: 'TR', id: rowTag(table, row) },
       items: (cellsOf.get(row) ?? []).map(({ column, text }): GroupItem => ({ type: 'group', items: paintText(text, own[column]!.body, environment), tag: tagOf(table, row, column) })),
     })),
   ];
-  return items.length ? [{ type: 'group', items, transform: translation(at.x, at.y), tag: { role: 'Table', id: tableTag(table) } }] : [];
 }
 
 function tagOf(table: DrawingTable, row: number, column: number): Tag {

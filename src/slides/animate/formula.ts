@@ -1,5 +1,6 @@
 // The formulas in animations: '#ppt_x+#ppt_w/2', 'sin(2*pi*$)*0.1'. Names stand for what the shape is like: with a #
-// as it lies on the slide, without as it is at the moment. $ is the value that the keyframes give.
+// as it lies on the slide, without as it is at the moment. $ is the value that the keyframes give, and `rand` is asked for
+// each number that is left to chance, 0 to 1.
 import { entryOf } from '../../core/entries.ts';
 
 export type Names = (name: string) => number;
@@ -8,8 +9,8 @@ export type Formula = (names: Names) => number;
 const CONSTANTS: Readonly<Record<string, number>> = { pi: Math.PI, e: Math.E };
 const FUNCTIONS: Readonly<Record<string, (...values: number[]) => number>> = {
   abs: Math.abs, acos: Math.acos, asin: Math.asin, atan: Math.atan, ceil: Math.ceil, cos: Math.cos, cosh: Math.cosh, deg: (x) => (x * 180) / Math.PI, exp: Math.exp,
-  floor: Math.floor, ln: Math.log, max: Math.max, min: Math.min, rad: (x) => (x * Math.PI) / 180, rand: () => 0.5, sin: Math.sin, sinh: Math.sinh, sqrt: Math.sqrt,
-  tan: Math.tan, tanh: Math.tanh, // rand: the same each time, for a frame painted twice must not differ
+  floor: Math.floor, ln: Math.log, max: Math.max, min: Math.min, rad: (x) => (x * Math.PI) / 180, sin: Math.sin, sinh: Math.sinh, sqrt: Math.sqrt,
+  tan: Math.tan, tanh: Math.tanh,
 };
 const OPERATORS: Readonly<Record<string, readonly [strength: number, apply: (a: number, b: number) => number]>> = {
   '+': [1, (a, b) => a + b], '-': [1, (a, b) => a - b], '*': [2, (a, b) => a * b], '/': [2, (a, b) => (b ? a / b : 0)], '%': [2, (a, b) => (b ? a % b : 0)], '^': [3, (a, b) => a ** b],
@@ -52,6 +53,7 @@ function parse(text: string): Formula | undefined {
     if (/^[\d.]/.test(token)) { const value = Number(token); return () => value; }
     if (token === '$') return (names) => names('$');
     const name = token.toLowerCase(), call = entryOf(FUNCTIONS, name);
+    if (name === 'rand' && tokens[next] === '(') return term() && ((names) => names(name)); // whatever is in the parentheses
     if (call && tokens[next] === '(') {
       const values: Formula[] = [];
       do {

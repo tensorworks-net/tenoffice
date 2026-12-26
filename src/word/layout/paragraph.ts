@@ -6,7 +6,7 @@ import type { Settings, WordDocument } from '../model.ts';
 import { isOlder } from '../resolve/index.ts';
 import type { ParagraphBorders } from './format.ts';
 import type { Grid } from './given.ts';
-import { isVisible } from './strokes.ts';
+import { isVisible } from '../../core/text/strokes.ts';
 
 const EAST_ASIAN = { hangingPunctuation: true, autoSpaceLatin: true, autoSpaceNumbers: true }; // unless the file says otherwise
 // Word 2010 and later lay out the text of East Asia by its own rules only in documents that say so, as those do of every Word

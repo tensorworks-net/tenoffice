@@ -257,4 +257,4 @@ function naturalWidth({ block }: TextLayout): number {
 }
 
 // From what the drawing is in to the text's room: for carets and clicks.
-export const intoText = ({ matrix }: TextLayout): Matrix => (matrix === IDENTITY ? matrix : invertMatrix(matrix));
+export const intoText = ({ matrix }: Pick<TextLayout, 'matrix'>): Matrix => (matrix === IDENTITY ? matrix : invertMatrix(matrix));

@@ -93,7 +93,8 @@ def problems(path):
                     if to not in names: yield f'relationship to a missing part ({re.sub(r"[0-9]+", "#", to)})', name
         for element in root.iter(etree.Element):
             for key, value in element.attrib.items():
-                if key.startswith(R) and value not in targets:
+                # PowerPoint too writes none for a click that has an action of its own, and for a shape of SmartArt without a picture.
+                if key.startswith(R) and value not in targets and not (value == '' and (element.get('action') or key.endswith('}blip'))):
                     yield f'{etree.QName(element).localname}@r:{key[len(R):]} = "{value and "rId#"}" leads nowhere', name
         if not schema: continue
         # Without any choices both are the same.

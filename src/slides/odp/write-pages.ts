@@ -46,7 +46,7 @@ export const NONE = { type: 'none' } as const, NO_LINE = { fill: NONE } as const
 export const BODY = { insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6, anchor: 'top', wrap: true, fit: NONE } as const satisfies TextBody;
 
 // How a shape looks, with what holds where nothing is said.
-export function wholeLook(shape: Shape | undefined, { theme }: Sheet): Required<Omit<LookOf, 'effects'>> & LookOf {
+export function wholeLook(shape: Shape | undefined, { theme }: Sheet): Required<Omit<LookOf, 'effects' | 'size'>> & Pick<LookOf, 'effects'> {
   const { fill, line, effects } = shape ? plainLook(shape, theme) : {};
   return { fill: fill ?? NONE, line: line?.fill ? line : NO_LINE, ...(effects && { effects }), body: { ...BODY, ...shape?.body } };
 }
@@ -86,7 +86,7 @@ export class PageWriter {
   write(drawing: Drawing): XmlElement | undefined {
     const { layer = 'layout' } = this.#options, { placeholder } = drawing, at = { 'draw:layer': layer }, sheet = this.#sheet;
     if (!placeholder) return writeDrawing(resolveDrawing(drawing, sheet), this.target, { parent: this.#shared.standard.name, attributes: at });
-    return drawing.type === 'shape' ? this.#placeholder(drawing, at) : writeDrawing(resolveDrawing(drawing, sheet), this.target, { parent: this.#shared.standard.name, attributes: { ...at, 'presentation:class': OBJECTS[drawing.type] ?? 'object', 'presentation:user-transformed': 'true' } });
+    return drawing.type === 'shape' ? this.#placeholder(drawing, at) : writeDrawing(resolveDrawing(drawing, sheet), this.target, { parent: this.#shared.standard.name, attributes: at, placeholder: { 'presentation:class': OBJECTS[drawing.type] ?? 'object', 'presentation:user-transformed': 'true' } });
   }
 
   #templateOf(table: DrawingTable): string | undefined {
@@ -111,7 +111,7 @@ export class PageWriter {
     const className = CLASSES[type] ?? 'outline', shown = isEmpty || isEdge(type) || /title$/.test(className) ? className : 'outline';
     return writeDrawing(shape, this.target, {
       family: isPlain ? 'graphic' : 'presentation', parent: parent.name, ...(!effects && there.effects && { style: { 'draw:shadow': 'hidden' } }),
-      attributes: { ...at, ...(!isPlain && { 'presentation:class': sheet.notesMaster && type === 'body' ? 'notes' : vertical ? `vertical-${shown}` : shown, 'draw:page-number': type === 'slideImage' ? this.#options.number?.toString() : undefined, 'presentation:placeholder': isEmpty && !isEdge(type) && type !== 'slideImage' ? 'true' : undefined, ...(onSlide && { 'presentation:user-transformed': 'true' }) }) },
+      attributes: at, ...(!isPlain && { placeholder: { 'presentation:class': sheet.notesMaster && type === 'body' ? 'notes' : vertical ? `vertical-${shown}` : shown, 'draw:page-number': type === 'slideImage' ? this.#options.number?.toString() : undefined, 'presentation:placeholder': isEmpty && !isEdge(type) && type !== 'slideImage' ? 'true' : undefined, ...(onSlide && { 'presentation:user-transformed': 'true' }) } }),
     });
   }
 

@@ -3,7 +3,7 @@ import { resolveColor, type ColorContext } from '../../core/color.ts';
 import { rectPath, solid, type Item, type Scene } from '../../core/paint/scene.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import { tableLines } from './borders.ts';
-import { isVisible, strokeSide, thicknessOf } from './strokes.ts';
+import { isVisible, strokeSide, thicknessOf } from '../../core/text/strokes.ts';
 import type { TableFragment } from './types.ts';
 
 const colorOf = (line: BorderLine, colors: ColorContext) => resolveColor(line.color ?? { auto: true }, colors);

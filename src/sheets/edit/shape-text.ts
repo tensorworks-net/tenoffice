@@ -43,7 +43,7 @@ export function openText(workbook: Workbook, path: Path): Edit<TextSelection> | 
 // After its text was changed, a shape that is as high as that needs another frame. One in a group keeps its own.
 export function grown(workbook: Workbook, selection: TextSelection, environment: SheetEnvironment): Edit<TextSelection> {
   const path = selection.focus.path.slice(0, -1), drawing = drawingAt(workbook, path);
-  if (path.length !== 5 || drawing?.type !== 'shape' || drawing.body?.fit?.type !== 'shape') return { ops: [], selection };
+  if (path.length !== 5 || selection.focus.path.includes('chart') || drawing?.type !== 'shape' || drawing.body?.fit?.type !== 'shape') return { ops: [], selection };
   const by = drawingEnvironment(workbook, environment), { ops } = editDrawings(workbook, path[1] as number, { drawings: [{ path }] }, environment.fonts, (page, own) => {
     const draft = new Draft<unknown>(page), [place] = own.drawings, shape = place && drawingAt(page, place.path), frame = shape?.type === 'shape' ? grownFrame(shape, by) : undefined;
     const isOther = frame && shape?.frame && (Math.abs(frame.width - shape.frame.width) > 0.5 || Math.abs(frame.height - shape.frame.height) > 0.5);

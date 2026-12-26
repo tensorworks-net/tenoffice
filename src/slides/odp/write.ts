@@ -39,7 +39,7 @@ export async function write(presentation: Presentation, { kind, flat }: OdpKind,
   const tableStyles = [...shared.tableStyles].flatMap(([name, { id, sheet }]) => writeTableStyle(id, name, new PageWriter(shared, sheet, [], { book: out.master, styles: masters.styles }).target));
   return out.write({
     kind, meta: writeOdfProperties(presentation.properties), ...scriptsOf(presentation), settings: writeSettings({ ParagraphSummation: presentation.paragraphSpace !== 'larger' }, keptPart(presentation, 'office:settings')),
-    styles: [xml('style:default-style', { 'style:family': 'graphic' }), ...standard.elements, ...[...Map.groupBy(common, ({ name }) => name).values()].flat(), ...tableStyles], master: [layers(), handout, ...masters.pages].filter((element) => element !== undefined),
+    styles: [xml('style:default-style', { 'style:family': 'graphic' }), ...standard.elements, ...[...Map.groupBy([...common, ...tableStyles], ({ name }) => name).values()].flat()], master: [layers(), handout, ...masters.pages].filter((element) => element !== undefined),
     body: xml('office:presentation', null, writer.footers.declarations, pages, writeShow(presentation, shared.nameOf)),
   }, keptParts(presentation, (message) => { out.warn(message); }), password);
 }
@@ -93,7 +93,7 @@ class SlideWriter {
     const page = newId(), animations = writeTiming(timing, transition, { out, page, drawings: footers.own, ids, newId });
     const style = pageStyle(fillOfBackground(slide.background, sheet.theme), {
       'presentation:background-visible': 'true', 'presentation:background-objects-visible': showMasterShapes === false ? 'false' : 'true', ...footers.look, 'presentation:visibility': hidden ? 'hidden' : undefined, ...(transition && writeTransition(transition)),
-    }, [this.#sound(transition)], out.content, this.#shared);
+    }, [this.#sound(transition)], out.content, this.#shared, presentation);
     return xml('draw:page', {
       'draw:name': nameOf(slide.id), 'draw:style-name': style, 'draw:master-page-name': master.name, 'presentation:presentation-page-layout-name': arrangement, ...(animations && { 'draw:id': page, 'xml:id': page }), ...footers.attributes,
     }, restoreElements(slide.extra, out.content, (name) => name === 'office:forms'), shapes, animations, this.#notes(slide, number, master.styles), writeComments(slide.comments, presentation.commentAuthors));

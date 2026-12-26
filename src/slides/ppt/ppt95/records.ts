@@ -16,10 +16,10 @@ const HEADER = 16, CONTAINER = 0xffff, DEEPEST = 40, MOST = 1_000_000, FILE = 3;
 // The names are those of PowerPoint 97 where it has the same thing.
 export const O = {
   Document: 1000, DocumentAtom: 1001, PageAtom: 1005, Slide: 1006, SlideAtom: 1007, Notes: 1008, NotesAtom: 1009, Environment: 1010, SchemeOf: 1012, LayoutAtom: 1015,
-  MainMaster: 1016, Bitmap: 1027, Styles: 1028, List: 2000, FontCollection: 2005, Pictures: 2006, Dib: 2012, Number: 2017, Fields: 2027, Runs: 2028, RunData: 2030, Scheme: 2031,
+  MainMaster: 1016, Transition: 1017, Bitmap: 1027, Styles: 1028, List: 2000, FontCollection: 2005, Pictures: 2006, Dib: 2012, Number: 2017, Fields: 2027, Runs: 2028, RunData: 2030, Scheme: 2031,
   Shapes: 3000, Group: 3001, Look: 3005, Arrowheads: 3007, Shape: 3008, ShapeAtom: 3009, PlaceholderShape: 3010, Placeholder: 3011, Line: 3014, LineAtom: 3015,
-  Freeform: 3016, FreeformAtom: 3017, Arc: 3018, ArcAtom: 3019, Points: 3035, Text: 4001, TextAtom: 4003, ObjectOf: 4014, Rulers: 4016, RulerAtom: 4019, RulerNumber: 4021, String: 4026,
-  Metafile: 4028, MetafileData: 4033, PictureNumber: 4036, MetafileAtom: 4038, Handout: 4041, End: 4043, Ole: 4044, Style: 4052, FieldAtom: 4056, HeadersFooters: 4057, HeadersFootersAtom: 4058,
+  Freeform: 3016, FreeformAtom: 3017, Arc: 3018, ArcAtom: 3019, Points: 3035, Build: 3036, Text: 4001, TextAtom: 4003, ObjectOf: 4014, Rulers: 4016, RulerAtom: 4019, RulerNumber: 4021, String: 4026,
+  Metafile: 4028, MetafileData: 4033, OleAtom: 4035, PictureNumber: 4036, MetafileAtom: 4038, Handout: 4041, End: 4043, Ole: 4044, Style: 4052, FieldAtom: 4056, HeadersFooters: 4057, HeadersFootersAtom: 4058,
   FieldRun: 4065, CharacterRun: 4066, ParagraphRun: 4067, Tabs: 4070, Font: 4023,
 } as const;
 

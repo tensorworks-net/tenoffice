@@ -207,6 +207,14 @@ export function paragraphOf(shape: Shape, props: ParagraphProps, sheet: Sheet): 
 export const backgroundOf = ({ slide, layout, master, notes, notesMaster }: Sheet): Background | undefined =>
   (notesMaster ? notes?.background ?? notesMaster.background : slide?.background ?? layout?.background ?? master?.background);
 
+// The box of the title that a background is shaded from, if there is one.
+export function titleBehind(sheet: Sheet): Frame | undefined {
+  const { slide, layout, master, notesMaster } = sheet, background = backgroundOf(sheet);
+  if (notesMaster || !background || !('fill' in background) || !background.followsTitle) return undefined;
+  const title = (slide ?? layout ?? master)?.shapes.find(({ placeholder, hidden }) => placeholder && !hidden && kindOf(placeholder) === 'title');
+  return title && frameOf(title, sheet);
+}
+
 // ---- what is seen ----
 
 // The drawings that a slide shows of its layout and master, from the back to the front: all but the placeholders, which

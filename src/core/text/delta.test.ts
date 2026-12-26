@@ -97,6 +97,13 @@ describe('edits', () => {
     expect(textLength(part)).toBe(5);
     expect(applyDelta(applyDelta(mixed, [{ retain: 3 }, { delete: 5 }]), [{ retain: 3 }, ...toDelta(part)])).toEqual(mixed);
   });
+
+  test('a paragraph of many pieces can be cut anywhere', () => {
+    const text = richText([paragraph(Array.from({ length: 200 }, (_, i) => run('abc'.slice(i % 3), { size: i }))), paragraph('end')]), length = textLength(text);
+    for (let from = 0; from < length; from += 7) for (const to of [from + 1, from + 40, length - 4, length].filter((to) => to > from && to <= length)) {
+      expect(sliceText(text, from, to)).toEqual(applyDelta(text, [...(from ? [{ delete: from }] : []), { retain: to - from }, ...(to < length ? [{ delete: length - to }] : [])]));
+    }
+  });
 });
 
 test('patch leaves properties alone when nothing changes', () => {

@@ -5,8 +5,8 @@
 #   ./dev test [vitest arguments]       run the tests, e.g. ./dev test src/word
 #   ./dev node tools/x.ts [arguments]   run a script (test/*.corpus.ts, and what has a --sample: as a long job)
 #   ./dev long <command>                run it as a long job: with low priority, when one of the few places for them is free
-#   ./dev small <command>               a long job on server2, which has the documents up to 500 KB (94 % of the corpus): much
-#                                       less of a wait than server1, so use it for samples, and server1 for all or the largest
+#   ./dev small <command>               a long job for which the documents up to 500 KB will do (94 % of the corpus), as for any
+#                                       sample: it goes to the server with the shorter queue. server2 has only those
 #   ./dev light <command>               run it on server2: for what needs no documents of the corpus and writes less than 1 GB
 #   ./dev queue                         what is running and waiting, on both servers
 #   ./dev install                       after a change to package.json; brings the lockfile back
@@ -78,6 +78,14 @@ reach() { # for commands that may simply be run again if the server could not be
   return 255
 }
 
+# The server where fewer long jobs wait for each place. server2 if there is no difference: it is the faster one.
+shorter() {
+  local one two count='echo $(($(ls ~/tenoffice/tmp/places/tickets | wc -l) * 60 / $(cat ~/tenoffice/places)))'
+  one=$(ssh "${ssh_options[@]}" server1 "$count") || one=9999
+  two=$(ssh "${ssh_options[@]}" server2 "$count") || two=9999
+  if is_closed server2 small || [ "$one" -lt "$two" ]; then echo server1; else echo server2; fi
+}
+
 # Tests and other short work take turns: many at once need more memory than either server has to spare.
 short() { local queue=short; queued "$@"; }
 
@@ -106,7 +114,8 @@ case ${1:-help} in
     sync; remote bash -c 'cp package.json package-lock.json ~/tenoffice/ && npm install --prefix ~/tenoffice --no-audit --no-fund && cp ~/tenoffice/package-lock.json .'; retry rsync -az -e "ssh ${ssh_options[*]}" "$host:tenoffice/$tree/package-lock.json" ./ ;;
   pull) retry rsync -az -e "ssh ${ssh_options[*]}" "$host:$2" "${3:-.}" ;;
   help) sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;
-  long|small) shift; sync; queued "$@" ;;
+  long) shift; sync; queued "$@" ;;
+  small) shift; host=${TENOFFICE_HOST:-$(shorter)}; echo "on $host" >&2; sync; queued "$@" ;;
   light) shift; sync; short "$@" ;;
   queue) for host in server1 server2; do echo "$host"; remote tools/queue.sh; done ;;
   node) sync; case ${*:2} in *.corpus.ts*|*--sample*) queued "$@" ;; *) remote "$@" ;; esac ;;

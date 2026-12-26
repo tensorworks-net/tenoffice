@@ -1,14 +1,16 @@
-// Writing in the shapes on a sheet: what keys, typing and the pointer do while the caret is in one. Loaded with the drawings.
+// Writing in the shapes on a sheet, and in the titles and labels of charts: what keys, typing and the pointer do while the caret is in
+// one. Loaded with the drawings.
+import type { ChartText } from '../../core/chart/paint/texts.ts';
 import { chain, get, samePath, type Edit, type Path, type TextPosition } from '../../core/document/op.ts';
 import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
 import { textNodes } from '../../core/drawing/edit/text-html.ts';
-import { frameInParent } from '../../core/drawing/geometry/transform.ts';
-import type { Drawing } from '../../core/drawing/model.ts';
+import { frameInParent, frameMatrix } from '../../core/drawing/geometry/transform.ts';
+import type { Drawing, Frame } from '../../core/drawing/model.ts';
 import { textLayout, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { besideLineIn, caretIn, lineEdgesIn, lineStartsIn, offsetIn, selectedIn, type TextCaret } from '../../core/drawing/paint/text-places.ts';
 import { newGuid } from '../../core/drawing/edit/ids.ts';
 import { writeHtml } from '../../core/html/write.ts';
-import { rectPath, solid, type Scene } from '../../core/paint/scene.ts';
+import { multiply, rectPath, solid, type Scene } from '../../core/paint/scene.ts';
 import { sliceText } from '../../core/text/delta.ts';
 import {
   caret, clearFormatting, deleteBackward, deleteForward, deleteSelection, formatParagraphs, formatText, insertFragment, isCaret, move, paragraphEnd, rangeOf, selectAll, selectGap, selectOf, splitParagraph, textOf,
@@ -19,9 +21,11 @@ import type { CharacterProps } from '../../core/text/properties.ts';
 import { LINE_BREAK, plainText, textLength, type RichText } from '../../core/text/text.ts';
 import { grown, openText, SHAPE_TEXT } from '../edit/shape-text.ts';
 import { frameOfDrawing } from '../layout/anchors.ts';
-import { drawingEnvironment } from '../layout/drawings.ts';
+import { withCells } from '../layout/chart-data.ts';
+import { cellsFor, chartEnvironmentFor, drawingEnvironment } from '../layout/drawings.ts';
+import type { SheetEnvironment } from '../layout/environment.ts';
 import { geometryOf } from '../layout/geometry.ts';
-import type { SheetDrawing, Workbook } from '../model.ts';
+import type { Workbook } from '../model.ts';
 import type { SheetView } from './moving.ts';
 
 type Point = readonly [x: number, y: number];
@@ -34,30 +38,52 @@ const TOGGLED: Readonly<Record<Toggled, CharacterProps>> = {
 };
 const SELECTED = 0.25;                     // how much of the color is over selected letters
 
-// The shape that a text is in, as what is selected.
-export const shapeOf = ({ focus: { path } }: TextSelection): DrawingSelection => ({ drawings: [{ path: path.slice(0, -1) }] });
+// Where the drawing is that a text is in, a shape or a chart.
+const ownerOf = (path: Path): Path => path.slice(0, path.includes('chart') ? path.lastIndexOf('chart') : -1);
+export const shapeOf = ({ focus: { path } }: TextSelection): DrawingSelection => ({ drawings: [{ path: ownerOf(path) }] });
+
+// A drawing, and its frame as it is seen from the sheet.
+export function placed(document: Workbook, path: Path, { fonts }: Pick<SheetEnvironment, 'fonts'>): { readonly drawing: Drawing; readonly frame: Frame } | undefined {
+  const sheet = document.sheets[path[1] as number], item = sheet?.drawings?.[path[3] as number];
+  if (!sheet || !item) return undefined;
+  let { drawing } = item, frame = frameOfDrawing(item, geometryOf(document, sheet, fonts));
+  for (let rest = path.slice(5); drawing.type === 'group' && rest.length; rest = rest.slice(2)) {
+    const child = drawing.children[rest[1] as number];
+    if (!child?.frame) return undefined;
+    frame = frameInParent(child.frame, { frame, inner: drawing.inner });
+    drawing = child;
+  }
+  return { drawing, frame };
+}
+
+interface Laid extends Pick<TextLayout, 'block' | 'matrix'> {
+  readonly font?: CharacterProps;          // in a chart: of letters that say nothing themselves
+}
 
 export class ShapeText {
   readonly #view: () => SheetView;
   #column: { readonly x: number; readonly selection: TextSelection } | undefined; // that the caret keeps to from line to line
   #copied: { readonly mark: string; readonly text: RichText } | undefined;
+  #inChart: { readonly of: readonly unknown[]; readonly found: ReturnType<ChartText> } | undefined; // the last text there that was laid out
 
   constructor(view: () => SheetView) { this.#view = view; }
 
   // ---- what is there ----
 
   // The text as it is laid out, to be seen from the sheet.
-  #layoutOf(document: Workbook, path: Path): TextLayout | undefined {
-    const { environment } = this.#view(), sheet = document.sheets[path[1] as number], item = get(document, path.slice(0, 4)) as SheetDrawing | undefined;
-    if (!sheet || !item) return undefined;
-    let { drawing }: { drawing: Drawing | undefined } = item, frame = frameOfDrawing(item, geometryOf(document, sheet, environment.fonts));
-    for (let rest = path.slice(5, -1); drawing?.type === 'group' && rest.length; rest = rest.slice(2)) {
-      const child: Drawing | undefined = drawing.children[rest[1] as number];
-      if (!child?.frame) return undefined;
-      frame = frameInParent(child.frame, { frame, inner: drawing.inner });
-      drawing = child;
+  #layoutOf(document: Workbook, path: Path): Laid | undefined {
+    const { environment } = this.#view(), own = ownerOf(path), { drawing, frame } = placed(document, own, environment) ?? {};
+    if (!drawing || !frame) return undefined;
+    if (drawing.type === 'shape') return textLayout(drawing, drawingEnvironment(document, environment), frame);
+    if (drawing.type !== 'chart') return undefined;
+    const chart = withCells(drawing.chart, cellsFor(document, path[1] as number, undefined, environment)), { width, height } = frame;
+    const by = chartEnvironmentFor(document, environment), of = [chart, path.join(), width, height, by];
+    if (!this.#inChart || of.some((one, i) => one !== this.#inChart!.of[i])) {
+      const scene = environment.charts?.(chart, width, height, by);
+      this.#inChart = { of, found: scene && environment.chartText?.(chart, path.slice(own.length + 1), scene) };
     }
-    return drawing?.type === 'shape' ? textLayout(drawing, drawingEnvironment(document, environment), frame) : undefined;
+    const { found } = this.#inChart;
+    return found?.block && { block: found.block, font: found.font, matrix: multiply(frameMatrix(frame), found.matrix) };
   }
   get #fonts() { return this.#view().environment.fonts; }
 
@@ -79,6 +105,12 @@ export class ShapeText {
     return fieldOf(document, selection, undefined, (path, from, to) => { const layout = this.#layoutOf(document, path); return layout ? lineStartsIn(layout, from, to) : []; });
   }
 
+  // What is in force where somebody writes.
+  #context({ focus: { path } }: TextSelection): TextContext<Workbook> {
+    if (!path.includes('chart')) return SHAPE_TEXT;
+    return { ...SHAPE_TEXT, paragraph: (_, __, { props }) => ({ align: 'center', ...props }), character: (document, path, _, own) => ({ ...this.#layoutOf(document, path)?.font, ...own }) };
+  }
+
   // ---- writing ----
 
   // A shape that grows with its text does so with each change of it.
@@ -92,14 +124,7 @@ export class ShapeText {
     return opened && chain<Workbook, TextSelection>(document, opened.selection, () => opened, (now, selection) => ({ ops: [], selection: (at && this.placeAt(now, selection.focus.path, at, clicks)) ?? selection }));
   }
 
-  // While a drawing is selected typing goes on behind what is written in it.
-  type(document: Workbook, selection: TextSelection | DrawingSelection, typing: Typing): TextEdit | undefined {
-    if (!('focus' in selection)) {
-      const opened = typing.text ? this.open(document, selection) : undefined;
-      return opened && chain<Workbook, TextSelection>(document, opened.selection, () => opened, (document, selection) => this.write(document, selection, typing.text));
-    }
-    return this.#changed(document, selection, (document, selection) => typeOver(document, selection, typing, typeText));
-  }
+  type(document: Workbook, selection: TextSelection, typing: Typing): TextEdit { return this.#changed(document, selection, (document, selection) => typeOver(document, selection, typing, typeText)); }
 
   write(document: Workbook, selection: TextSelection, text: string): TextEdit { return this.#changed(document, selection, (document, selection) => typeText(document, selection, text.replace(/\r\n?/g, '\n'))); }
 
@@ -121,7 +146,7 @@ export class ShapeText {
         if (edge === undefined || edge === offset) return direction > 0 ? deleteForward : deleteBackward; // as on a Mac, on to the next line
         return (document) => deleteSelection(document, selectOf({ path, from: Math.min(offset, edge), to: Math.max(offset, edge) }));
       }
-      default: return formatting(input, SHAPE_TEXT);
+      default: return formatting(input, this.#context(selection));
     }
   }
 
@@ -183,7 +208,7 @@ export class ShapeText {
   placeAt(document: Workbook, path: Path, [x, y]: Point, clicks: number, from?: TextSelection): TextSelection | undefined {
     const layout = this.#layoutOf(document, path);
     if (!layout || (from && !samePath(from.focus.path, path))) return undefined;
-    const { offset, side } = offsetIn(layout, x, y, this.#fonts);
+    const { offset: found, side } = offsetIn(layout, x, y, this.#fonts), offset = Math.min(found, textLength(textOf(document, path)) - (path.includes('chart') ? 1 : 0)); // an empty title shows what it would be called
     return selectTo(document, { path, offset, ...(side === -1 && { side }) }, clicks, from);
   }
 
@@ -191,10 +216,10 @@ export class ShapeText {
 
   copy(document: Workbook, selection: TextSelection): Clipboard | undefined {
     if (isCaret(selection)) return undefined;
-    const { path, from, to } = rangeOf(document, selection), text = sliceText(textOf(document, path), from, to), { theme } = document;
+    const { path, from, to } = rangeOf(document, selection), text = sliceText(textOf(document, path), from, to), context = this.#context(selection), { theme } = document;
     const nodes = textNodes(text, {
       theme, colors: drawingEnvironment(document, this.#view().environment).colors ?? {},
-      paragraph: (paragraph) => SHAPE_TEXT.paragraph(document, path, paragraph), character: (paragraph, props) => SHAPE_TEXT.character(document, path, paragraph, props),
+      paragraph: (paragraph) => context.paragraph(document, path, paragraph), character: (paragraph, props) => context.character(document, path, paragraph, props),
     });
     this.#copied = { mark: `<!--tenoffice-text ${newGuid()}-->`, text };
     return { 'text/plain': plainText(text).replaceAll(LINE_BREAK, '\n'), 'text/html': this.#copied.mark + nodes.map(writeHtml).join('') };

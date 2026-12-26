@@ -102,7 +102,22 @@ export function writeTable(table: DrawingTable, context: WriteContext): XmlEleme
       table.extra, context),
     xml('a:tblGrid', null, table.columns.map(({ id, width }) =>
       xml('a:gridCol', { w: toLength(width) }, writeIdentifier('{9D8B030D-6E8A-4147-A177-3AD203B41FA5}', 'a16:colId', id)))),
-    table.rows.map((row) => writeRow(row, context)));
+    withSpans(table.rows).map((row) => writeRow(row, context)));
+}
+
+// How far a merged cell goes is said again by those that it covers in its first row and column. PowerPoint writes it so, and in
+// LibreOffice the last columns are missing otherwise.
+function withSpans(rows: readonly DrawingTableRow[]): readonly DrawingTableRow[] {
+  const wide: (number | undefined)[] = [];
+  return rows.map((row) => {
+    let high: number | undefined;
+    return { ...row, cells: row.cells.map((cell, column) => {
+      const { merged, rowSpan, columnSpan } = cell;
+      if (merged !== 'across') high = merged ? undefined : rowSpan;
+      if (merged !== 'down') wide[column] = merged ? undefined : columnSpan;
+      return merged === 'across' && high ? { ...cell, rowSpan: high } : merged === 'down' && wide[column] ? { ...cell, columnSpan: wide[column]! } : cell;
+    }) };
+  });
 }
 
 const writeRow = ({ id, height, cells }: DrawingTableRow, context: WriteContext): XmlElement =>

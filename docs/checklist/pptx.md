@@ -61,7 +61,7 @@ Five decks in `examples/slides`, made with the public functions alone, are check
 - [~] Ink as a target (`p:inkTgt`): read as the shape that it is, and written as one
 - [x] Builds of text, diagrams, charts and objects
 - [x] Presets with class, number and variant
-- [~] What PowerPoint 2010 added, such as bounces at the end (`p14:bounceEnd`): kept, not modeled
+- [x] Bounces at the end (`p14:bounceEnd`), written as PowerPoint does, with all of it once more without them for older versions. What else 2010 added is kept
 
 ## Comments (`comments.ts`)
 

@@ -3,7 +3,7 @@
 // the right in a paragraph that runs right to left.
 import type { TabStop } from '../properties.ts';
 import type { LayoutParagraph } from '../layout.ts';
-import { breakKind, HANGS, hangs as hangsAtEnd, type Analysis, type Item, type Piece } from './analyze.ts';
+import { breakKind, frameOf, HANGS, hangs as hangsAtEnd, type Analysis, type Item, type Piece } from './analyze.ts';
 import { graphemes } from './characters.ts';
 
 // What a line starts with: a piece, or what is left of one that was divided.
@@ -128,9 +128,10 @@ export class Filler {
       }
       const previous = placed.at(-1)?.piece;
       const width = piece.width + (previous?.item === item ? piece.join : 0);
-      if (previous) x += piece.gap;
+      const frame = frameOf(item);
+      x += previous ? piece.gap : frame;
       if (unit && previous && previous.item.eastAsian !== item.eastAsian) x = start + Math.ceil((x - start) / unit - 0.01) * unit;
-      if (piece.space || item.kind === 'mark' || x + width + spaceThatStays(pieces[index + 1]) <= limit - between * item.style.size + TOLERANCE) {
+      if (piece.space || item.kind === 'mark' || x + width + frame + spaceThatStays(pieces[index + 1]) <= limit - between * item.style.size + TOLERANCE) {
         if (piece.space && kept) between += kept;
         placed.push({ piece, index, x, width });
         x += width;
@@ -152,7 +153,7 @@ export class Filler {
         else tight = limit;
         limit = taken;
         index--;
-        if (previous) x -= piece.gap;
+        x -= previous ? piece.gap : frame;
         continue;
       }
       return done(this.breakLine(placed, piece, index, x, limit, options));
@@ -184,7 +185,7 @@ export class Filler {
       const { gap, join, width } = pieces[after++]!;
       end += gap + join + width;
     } while (after < pieces.length && !pieces[after]!.breakBefore && !pieces[after]!.space && !['break', 'tab'].includes(pieces[after]!.item.kind));
-    return { end, after };
+    return { end: end + frameOf(pieces[after - 1]!.item), after };
   }
 
   private emptyIn(piece: Piece): number {
@@ -249,12 +250,12 @@ export class Filler {
     { start, edge, movable, mayHyphenate = true }: FillOptions): Filled {
     const done = (count: number, next: Cursor): Filled =>
       ({ placed: placed.slice(0, count), end: endOf(placed.slice(0, count), start), next });
-    const whole = wordStart(placed, piece);
+    const whole = wordStart(placed, piece), frame = frameOf(piece.item);
     const empty = whole > 0 ? limit - endOf(placed.slice(0, whole), start) : Infinity;   // if the word goes to the next line
-    const hyphenated = mayHyphenate && empty >= (this.paragraph.hyphenation?.zone ?? 0) ? this.hyphenate(piece, x, limit) : undefined;
+    const hyphenated = mayHyphenate && empty >= (this.paragraph.hyphenation?.zone ?? 0) ? this.hyphenate(piece, x, limit - frame) : undefined;
     if (hyphenated) {
       const width = hyphenated.width + this.hyphenWidth(piece.item);
-      return { placed: [...placed, { piece: hyphenated, index, x, width, hyphen: true }], end: x + width,
+      return { placed: [...placed, { piece: hyphenated, index, x, width, hyphen: true }], end: x + width + frame,
         next: { index, rest: this.rest(piece, hyphenated) } };
     }
     // In Word a word that does not fit behind a tab takes that to the next line, and is broken if it does not fit there either.
@@ -276,16 +277,16 @@ export class Filler {
     // No place to break: as many letters as there is room for, and at least one.
     const after = { next: { index: index + 1 }, ...(index + 1 === this.analysis.pieces.length && { ends: 'paragraph' as const }) };
     const split = piece.item.kind === 'text' && piece.item.shows === undefined
-      ? this.divide(piece, limit - x, !placed.some((p) => p.width > 0)) : undefined;
+      ? this.divide(piece, limit - frame - x, !placed.some((p) => p.width > 0)) : undefined;
     if (split) {
       const width = split.width;
       placed.push({ piece: split, index, x, width });
-      if (split.end < piece.end) return { placed, end: x + width, next: { index, rest: this.rest(piece, split) } };
-      return { placed, end: x + width, ...after };
+      if (split.end < piece.end) return { placed, end: x + width + frame, next: { index, rest: this.rest(piece, split) } };
+      return { placed, end: x + width + frame, ...after };
     }
     if (placed.some((p) => p.width > 0)) return done(placed.length, { index });
     placed.push({ piece, index, x, width: piece.width });
-    return { placed, end: x + piece.width, ...after, ...(piece.item.part?.breaks && { ends: 'line' as const }) };
+    return { placed, end: x + piece.width + frame, ...after, ...(piece.item.part?.breaks && { ends: 'line' as const }) };
   }
 
   // Text that fills a width, which is on a line by itself if none has room for it, and sticks out there.
@@ -503,7 +504,7 @@ function centered(placed: readonly Placed[], unit: number, start: number, after:
 function endOf(placed: readonly Placed[], start: number): number {
   for (let i = placed.length - 1; i >= 0; i--) {
     const { piece, x, width, hangs } = placed[i]!;
-    if (!hangsAtEnd(piece) && !hangs && piece.item.kind !== 'mark' && piece.item.kind !== 'break') return x + width;
+    if (!hangsAtEnd(piece) && !hangs && piece.item.kind !== 'mark' && piece.item.kind !== 'break') return x + width + frameOf(piece.item);
   }
   return start;
 }

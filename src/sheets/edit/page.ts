@@ -29,8 +29,10 @@ export function freezePanes(
   });
 }
 
+// A scale takes the place of fitting to so many pages, for with that it would not count.
 export function setPage(workbook: Workbook, selection: SheetSelection, change: Patch<PageSetup>): SheetCommand {
-  return { ops: setProps(workbook, ['sheets', selected(workbook, selection).index, 'page'], change), selection };
+  const now = change.scale === undefined || change.scale === null ? change : { fitWidth: null, fitHeight: null, ...change };
+  return { ops: setProps(workbook, ['sheets', selected(workbook, selection).index, 'page'], now), selection };
 }
 
 // ---- what is printed ----

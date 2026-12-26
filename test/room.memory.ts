@@ -79,17 +79,19 @@ for (const [name, way] of Object.entries(WAYS)) {
   while (!epoch) await pause(5);
   let editor: Editor<Page> | undefined = new Editor<Page>(START, { epoch, client });
   const before = memory(), end = performance.now() + 30_000;
-  for (let i = 0; !isFull && performance.now() < end; ) {
+  let i = 0;
+  const round = async (): Promise<void> => {
     // The room may have taken only some of the last ones, and then those that are left are sent again.
-    for (let more = (editor.version[client] ?? 0) === stored ? 100 : 0; more; more--) {
-      const op = way(i++, editor);
-      if (op) editor.apply(op, { join: 'x' });
+    for (let more = (editor!.version[client] ?? 0) === stored ? 100 : 0; more; more--) {
+      const op = way(i++, editor!);
+      if (op) editor!.apply(op, { join: 'x' });
     }
-    const message = pack({}, { changes: [encodeChanges(editor.changes({ [client]: stored, [epoch]: 1 }))] }), answer = new Promise<number>((done) => { answered = done; });
+    const message = pack({}, { changes: [encodeChanges(editor!.changes({ [client]: stored, [epoch]: 1 }))] }), answer = new Promise<number>((done) => { answered = done; });
     near.send(message);
     sent += message.length;
     await pause(Math.min(await answer, 500));
-  }
+  };
+  while (!isFull && performance.now() < end) await round(); // which leaves nothing behind that would be counted
   const own = room.editor.version[client] ?? 0;
   editor = undefined;
   await pause(200);

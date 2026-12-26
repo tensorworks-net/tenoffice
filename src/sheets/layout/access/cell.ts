@@ -59,11 +59,12 @@ function insideOf({ sheet, words }: CellReader, { looks, options }: AreaView, ce
 }
 
 // All there is to know that is not shown, or only by a sign.
-function aboutCell({ sheet, words: { grid }, mistakes }: CellReader, { row, column, value, look }: CellView): string {
+function aboutCell({ sheet, words: { grid }, mistakes }: CellReader, { row, column, value, look, conditions }: CellView): string {
   const { format } = look, formula = sheet.grid.cell(row, column)?.formula, isSecret = sheet.protection !== undefined && format.formulaHidden === true;
   const button = buttonAt(sheet, row, column, format.pivotButton), validation = validationAt(sheet, row, column), prompt = validation?.prompt?.show ? validation.prompt : undefined;
   const mistake = mistakeAt(sheet, row, column, value), sparkline = sparklineAt(sheet.sparklines, row, column);
   const parts = [
+    conditions?.icon && grid.icon(conditions.icon.set, conditions.icon.icon),
     formula !== undefined && !isSecret && !sheet.view?.formulas && grid.formula(`=${formula}`), sparkline && grid.sparkline(sparkline.source), mistake && mistakes[mistake],
     commentAt(sheet, row, column) && grid.commented, hasList(validation) && grid.choice, prompt?.title, prompt?.message,
     button && (button.filtered ? grid.filtered : grid.filter), button?.sorted && grid[button.sorted],

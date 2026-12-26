@@ -10,7 +10,7 @@ import { writeHyperlink } from '../hyperlink.ts';
 import { partName, renumberFont } from '../kept.ts';
 import { MACRO_SHEET, RECORD, RecordWriter, WORKSHEET, writeBof } from '../../../core/ole/biff/records.ts';
 import { writeLong } from '../../../core/ole/biff/text.ts';
-import { usualHeight } from '../read/axes.ts';
+import { usualHeight } from '../../widths.ts';
 import { CellWriter } from './cells.ts';
 import { writeChartSheet } from './charts.ts';
 import { writeConditions, writeValidations } from './conditions.ts';

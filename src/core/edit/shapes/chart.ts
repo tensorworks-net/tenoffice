@@ -6,11 +6,12 @@ import type {
 import type { ColorChange } from '../../color.ts';
 import type { Drawing, ShapeLook } from '../../drawing/model.ts';
 import { BODY, COLOR_MAP, LOOK, PART_THEMED, STYLED, type Texts } from './drawing.ts';
-import { either, ELEMENT, listOf, objectOf, only, recordOf, TEXT, WORD, XML, type Shape } from './shape.ts';
+import { between, either, ELEMENT, listOf, objectOf, only, recordOf, TEXT, WORD, XML, type Shape } from './shape.ts';
 import { COLOR, COUNT, NUMBER } from './text.ts';
 
 const EXTRA = recordOf(XML), PLAIN = { ...LOOK, extra: EXTRA }, SURFACE = objectOf<ChartLook>({}, PLAIN);
-const VALUES = listOf<number | string | null>(either(NUMBER, TEXT, only(null))), AUTOMATIC = either(NUMBER, only('auto')), NAMES = listOf(TEXT), NUMBERS = listOf(NUMBER);
+const AMOUNT = between(-Number.MAX_VALUE, Number.MAX_VALUE); // of money, or of atoms: no measure on paper
+const VALUES = listOf<number | string | null>(either(AMOUNT, TEXT, only(null))), AUTOMATIC = either(AMOUNT, only('auto')), NAMES = listOf(TEXT), NUMBERS = listOf(NUMBER);
 const byNumber = <T>(item: Shape<T>): Shape<Readonly<Record<number, T>>> => recordOf(item);
 
 const DATA = objectOf<ChartData>({ values: VALUES }, { formula: TEXT, levels: listOf(VALUES), format: TEXT, formats: byNumber(TEXT), extra: EXTRA });
@@ -32,21 +33,21 @@ export const chartsOf = ({ characters, paragraphs, text }: Texts) => (drawings: 
   const plot = objectOf<Plot>({ id: TEXT, type: PLOTS }, {
     axes: NAMES, grouping: WORD, labels, gapWidth: NUMBER, overlap: NUMBER, gapDepth: NUMBER, shape: WORD, seriesLines: SURFACE, dropLines: SURFACE, highLowLines: SURFACE,
     upDownBars: objectOf<UpDownBars>({}, { gapWidth: NUMBER, up: SURFACE, down: SURFACE }), scatterStyle: WORD, radarStyle: WORD, firstAngle: NUMBER, holeSize: NUMBER, second: WORD, secondSize: NUMBER,
-    splitBy: WORD, splitAt: NUMBER, splitPoints: NUMBERS, bubbleScale: NUMBER, sizeRepresents: WORD, bands: byNumber(SURFACE), extra: EXTRA,
+    splitBy: WORD, splitAt: AMOUNT, splitPoints: NUMBERS, bubbleScale: NUMBER, sizeRepresents: WORD, bands: byNumber(SURFACE), extra: EXTRA,
   });
   const series = objectOf<Series>({ plot: TEXT, index: COUNT }, {
     ...POINT, name: DATA, categories: DATA, values: DATA, sizes: DATA, points: byNumber(objectOf<DataPoint>({}, POINT)), labels,
-    trendlines: listOf(objectOf<Trendline>({ type: TRENDS }, { ...PLAIN, name: TEXT, order: COUNT, period: COUNT, forward: NUMBER, backward: NUMBER, intercept: NUMBER, label: title })),
-    errorBars: listOf(objectOf<ErrorBars>({ type: WORD, amount: WORD }, { ...PLAIN, direction: WORD, value: NUMBER, plus: DATA, minus: DATA })),
-    shape: WORD, id: TEXT, owner: NUMBER, axes: NAMES, parentLabels: WORD, subtotals: NUMBERS, quartiles: WORD, bins: objectOf<Bins>({}, { size: NUMBER, count: COUNT, underflow: AUTOMATIC, overflow: AUTOMATIC, closed: WORD }),
+    trendlines: listOf(objectOf<Trendline>({ type: TRENDS }, { ...PLAIN, name: TEXT, order: COUNT, period: COUNT, forward: AMOUNT, backward: AMOUNT, intercept: AMOUNT, label: title })),
+    errorBars: listOf(objectOf<ErrorBars>({ type: WORD, amount: WORD }, { ...PLAIN, direction: WORD, value: AMOUNT, plus: DATA, minus: DATA })),
+    shape: WORD, id: TEXT, owner: NUMBER, axes: NAMES, parentLabels: WORD, subtotals: NUMBERS, quartiles: WORD, bins: objectOf<Bins>({}, { size: AMOUNT, count: COUNT, underflow: AUTOMATIC, overflow: AUTOMATIC, closed: WORD }),
     regions: objectOf<Regions>({}, {
       entities: DATA, colorNames: DATA, labels: WORD, extra: ELEMENT,
-      colors: listOf(objectOf<Exclude<Regions['colors'], undefined>[number]>({}, { color: COLOR, at: either(WORD, recordOf(NUMBER)) })),
+      colors: listOf(objectOf<Exclude<Regions['colors'], undefined>[number]>({}, { color: COLOR, at: either(WORD, recordOf(AMOUNT)) })),
     }),
   });
   const axis = objectOf<Axis>({ id: TEXT, type: only('category', 'date', 'value', 'series') }, {
-    ...labelled, position: WORD, crosses: TEXT, crossesAt: either(NUMBER, TEXT), min: NUMBER, max: NUMBER, logBase: NUMBER, majorUnit: NUMBER, minorUnit: NUMBER, majorGridlines: SURFACE, minorGridlines: SURFACE,
-    majorTicks: WORD, minorTicks: WORD, labels: WORD, format: TEXT, title, displayUnits: objectOf<DisplayUnits>({ unit: either(NUMBER, WORD) }, { label: title }), labelAlign: WORD, labelOffset: NUMBER,
+    ...labelled, position: WORD, crosses: TEXT, crossesAt: either(AMOUNT, TEXT), min: AMOUNT, max: AMOUNT, logBase: AMOUNT, majorUnit: AMOUNT, minorUnit: AMOUNT, majorGridlines: SURFACE, minorGridlines: SURFACE,
+    majorTicks: WORD, minorTicks: WORD, labels: WORD, format: TEXT, title, displayUnits: objectOf<DisplayUnits>({ unit: either(AMOUNT, WORD) }, { label: title }), labelAlign: WORD, labelOffset: NUMBER,
     labelEvery: COUNT, tickEvery: COUNT, baseTimeUnit: WORD, majorTimeUnit: WORD, minorTimeUnit: WORD, gapWidth: NUMBER,
   });
   const pair = listOf(NUMBER);

@@ -7,7 +7,7 @@ import type { BorderLine } from '../../core/text/properties.ts';
 import type { TableBorders } from '../model.ts';
 import type { RowFormat, TableFormat } from './format.ts';
 import { columnCount, gridCells, type GridCell } from './grid.ts';
-import { isVisible, thicknessOf } from './strokes.ts';
+import { isVisible, thicknessOf } from '../../core/text/strokes.ts';
 
 type Lines = readonly (BorderLine | undefined)[];
 // Those above a row, or below the last, by column, and those in it, before each column and after the last.

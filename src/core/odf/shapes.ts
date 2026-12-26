@@ -219,7 +219,7 @@ function readShape(element: XmlElement, { geometry, frame, connector: ends, body
   const style = styleOf(element, input), graphic = graphicOf(style, input);
   const shown = hasText(element) || more ? textOf(element, element, style, input, frame.width) : undefined;
   const look = defined<Pick<Shape, 'fill' | 'line' | 'effects'>>({
-    fill: isLine ? undefined : fillOf(graphic, input, 'solid'), line: lineOf(graphic, input, 'solid'), effects: readEffects(graphic),
+    fill: isLine ? undefined : fillOf(graphic, input, 'solid', frame), line: lineOf(graphic, input, 'solid'), effects: readEffects(graphic),
   }), scene3d = depth && readExtrusion(depth, graphic.attributes, look.fill);
   const shape: Mutable<Shape> = {
     type: 'shape', ...baseOf(element, input), ...(shown && holdsText(element, style, input.styles) && { textBox: true }), frame, geometry, ...look, ...(ends && { connector: ends }), ...(graphic.attributes['loext:fill-use-slide-background'] === 'true' && { backgroundFill: true }),
@@ -250,7 +250,8 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
   const { attributes } = element, style = styleOf(element, input), inText = isTextFrame(element, input), graphic = inText ? frameGraphicOf(style, input) : graphicOf(style, input);
   const contents = [...elements(element)], box = contents.find(({ name }) => name === 'draw:text-box');
   const minimum = { ...(!attributes['svg:height'] && { height: length(box?.attributes['fo:min-height'] ?? graphic.attributes['fo:min-height']) ?? 0 }), ...(!attributes['svg:width'] && { width: length(box?.attributes['fo:min-width'] ?? attributes['fo:min-width'] ?? graphic.attributes['fo:min-width']) ?? 0 }) };
-  const frame = readFrame(attributes, minimum), base = { ...baseOf(element, input), frame }, look = frameLook(graphic, input, inText);
+  const mirror = graphic.attributes['style:mirror'] ?? '', flips = { ...(mirror.includes('horizontal') && { flipH: true }), ...(mirror.includes('vertical') && { flipV: true }) };
+  const frame = { ...readFrame(attributes, minimum), ...flips }, base = { ...baseOf(element, input), frame }, look = frameLook(graphic, input, inText, frame);
   const table = contents.find(({ name }) => name === 'table:table');
   if (table) return { type: 'table', ...base, table: readDrawingTable(table, frame, input) };
   if (box) {
@@ -272,10 +273,8 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
     if (playback) return { type: 'picture', ...base, image: image ?? { type: 'image' }, media: playback };
   }
   if (!images.length) return contents.some(({ name }) => /^draw:(applet|floating-frame|plugin)$/.test(name)) ? { type: 'object', ...base, extra: keepDrawing(element, input) } : { type: 'shape', ...base, textBox: true, geometry: { preset: 'rect' }, ...look };
-  const mirror = graphic.attributes['style:mirror'] ?? '';
-  const flips = { ...(mirror.includes('horizontal') && { flipH: true }), ...(mirror.includes('vertical') && { flipV: true }) };
   const written = images.find((inner) => hasText(inner));
-  const picture: Picture = { type: 'picture', ...base, frame: { ...frame, ...flips }, image: image ?? { type: 'image' }, ...look };
+  const picture: Picture = { type: 'picture', ...base, image: image ?? { type: 'image' }, ...look };
   if (!written) return picture;
   // A picture with text on it: LibreOffice's shape filled with one.
   const shown = textOf(element, written, style, input);
@@ -283,14 +282,14 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
 }
 
 // Frames in text have borders, padding and a background where shapes have an outline and a fill.
-function frameLook(graphic: Graphic, input: OdfInput, inText: boolean): Pick<Shape, 'fill' | 'line' | 'effects'> {
+function frameLook(graphic: Graphic, input: OdfInput, inText: boolean, frame: Frame): Pick<Shape, 'fill' | 'line' | 'effects'> {
   const { attributes } = graphic, sides = Object.values(readBorders(attributes)), border = sides.find(({ style }) => style !== 'none');
   const drawn = lineOf(graphic, input) ?? NONE_LINE, background = attributes['fo:background-color'], behind = color(background);
   const line = inText || (sides.length && (attributes['draw:stroke'] === undefined || border))
     ? border ? toLine(border) : NONE_LINE
     : drawn;
   const clear = percent(attributes['style:background-transparency']) ?? 0;
-  const fill = attributes['draw:fill'] !== undefined ? fillOf(graphic, input) : behind && clear < 1 ? { type: 'solid', color: withOpacity(behind, round(1 - clear, 4)) } as const : NONE;
+  const fill = attributes['draw:fill'] !== undefined ? fillOf(graphic, input, undefined, frame) : behind && clear < 1 ? { type: 'solid', color: withOpacity(behind, round(1 - clear, 4)) } as const : NONE;
   return defined<Pick<Shape, 'fill' | 'line' | 'effects'>>({ fill, line, effects: readEffects(graphic) });
 }
 const NONE_LINE = { fill: NONE } as const, NO_LOOK = { fill: NONE, line: NONE_LINE } as const;

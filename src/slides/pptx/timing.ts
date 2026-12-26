@@ -4,7 +4,7 @@ import { entryOf } from '../../core/entries.ts';
 import type { Build, TimeCondition, TimeNode, TimeTarget, TimeValue, Timing } from '../model.ts';
 import { readColor, writeColor } from '../../core/drawing/ooxml/color.ts';
 import { readTarget, relateMedia, type ReadContext, type WriteContext } from '../../core/drawing/ooxml/context.ts';
-import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
+import { child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import {
   attributeNames, degrees, flag, integer, orIndefinite, readAttributes, renamed, seconds, share, text, word, writeAttributes, type AttributeTable, type Codec,
 } from './attributes.ts';
@@ -43,11 +43,13 @@ const OWN: Readonly<Partial<Record<NodeType, AttributeTable<TimeNode>>>> = {
   sequence: { concurrent: ['concurrent', flag] },
   animate: {
     steps: ['calcmode', renamed({ discrete: 'discrete', lin: 'linear', fmla: 'formula' } as const)],
-    valueType: ['valueType', renamed({ str: 'string', num: 'number', clr: 'color' } as const)],
+    valueType: ['valueType', renamed({ str: 'string', num: 'number', clr: 'color' } as const)], bounce: ['p14:bounceEnd', share],
   },
   color: { colorSpace: ['clrSpc', word('rgb', 'hsl')], direction: ['dir', renamed({ cw: 'clockwise', ccw: 'counterclockwise' } as const)] },
   effect: { transition: ['transition', word('in', 'out', 'none')], effect: ['filter', text], settings: ['prLst', text] },
-  motion: { path: ['path', text], origin: ['origin', word('parent', 'layout')] },
+  motion: { path: ['path', text], origin: ['origin', word('parent', 'layout')], bounce: ['p14:bounceEnd', share] },
+  rotate: { bounce: ['p14:bounceEnd', share] },
+  scale: { bounce: ['p14:bounceEnd', share] },
 };
 // Their `from`, `to` and `by`, where they are attributes.
 const VALUES: Readonly<Partial<Record<NodeType, Codec<number> | Codec<string>>>> = { animate: text, rotate: degrees };
@@ -245,6 +247,17 @@ export function writeTiming(timing: Timing, context: WriteContext): XmlElement {
   return merge(xml('p:timing', null,
     timing.root && xml('p:tnLst', null, writeNode(timing.root, context)),
     listOf('p:bldLst', builds)), timing.extra, context);
+}
+
+// What came with PowerPoint 2010 is for those who know it, and all others find the same without it: as PowerPoint writes it.
+export function forEverybody(timing: XmlElement): XmlElement {
+  const plain = withoutNews(timing);
+  return plain === timing ? timing : xml('mc:AlternateContent', null, xml('mc:Choice', { Requires: 'p14' }, timing), xml('mc:Fallback', null, plain));
+}
+function withoutNews(element: XmlElement): XmlElement {
+  const kept = Object.entries(element.attributes).filter(([name]) => !name.startsWith('p14:')), children = element.children.map((node) => (isElement(node) ? withoutNews(node) : node));
+  const isSame = kept.length === Object.keys(element.attributes).length && children.every((node, i) => node === element.children[i]);
+  return isSame ? element : { ...element, attributes: Object.fromEntries(kept), children };
 }
 
 // Lists that are empty are not written: the schema wants something in them.

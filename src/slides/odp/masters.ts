@@ -6,13 +6,14 @@ import type { Drawing, ListStyle, Placeholder, TextLevel } from '../../core/draw
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
+import type { Size } from '../../core/odf/fills.ts';
 import { fillOf, graphicOf, withInsets } from '../../core/odf/look.ts';
 import { styleOf } from '../../core/odf/shapes.ts';
 import type { OdfStyle, OdfStyles } from '../../core/odf/styles.ts';
 import { bodyOf } from '../../core/odf/text.ts';
 import { readTheme } from '../../core/odf/theme.ts';
-import { decodeName, defined, type Mutable } from '../../core/odf/values.ts';
-import { child, serialize, type XmlElement } from '../../core/package/xml.ts';
+import { decodeName, defined, length, type Mutable } from '../../core/odf/values.ts';
+import { child, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
 import type { Background, Layout, Master, NotesMaster } from '../model.ts';
 import { arrange, closest, isEdge, KINDS, signature, STANDARD, type Edge, type Ground } from './arrangements.ts';
@@ -31,7 +32,16 @@ export interface MasterPage {
   readonly ground: Ground;
   readonly ink: Ink;
   readonly patterns: Patterns;
+  readonly size: PageSize | undefined;
   readonly layouts: Map<string, string>;   // by what tells them apart: their ids
+}
+
+// How large the pages of a master are, and their margins if there are any: they are only lines to align with.
+export interface PageSize extends Size { readonly margins?: XmlElement }
+export function pageSize({ attributes }: XmlElement, styles: OdfStyles): PageSize | undefined {
+  const look = child(styles.named('style:page-layout', attributes['style:page-layout-name']), 'style:page-layout-properties')?.attributes ?? {};
+  const [width, height] = [length(look['fo:page-width']), length(look['fo:page-height'])], margins = Object.entries(look).filter(([name, value]) => name.startsWith('fo:margin') && length(value));
+  return width && height ? { width, height, ...(margins.length && { margins: xml('style:page-layout-properties', Object.fromEntries(margins)) }) } : undefined;
 }
 
 export class Masters {
@@ -117,18 +127,18 @@ export class Masters {
       id, title: title?.frame, contents: body?.frame, edges: [...edges.keys()],
       looks: subtitle ? { subtitle: { ...(listStyle && { listStyle }), body: relativeBody(withInsets(bodyOf(subtitle, reader.input)), (body?.type === 'shape' && body.body) || {}) } } : {},
     };
-    const background = this.background(element, named('background'), styles, reader);
+    const size = pageSize(element, styles), background = this.background(element, named('background'), styles, reader, size);
     const master: Mutable<Master> = {
       name: attributes['style:display-name'] ?? decodeName(name), theme: this.#theme(element, titleStyle, bodyStyle), colorMap: COLOR_MAP, layouts: [], ...(background && { background }), shapes: reader.joined(shapes), titleStyle, bodyStyle,
     };
-    return { id, element, master, ground, ink, patterns: this.#patterns(edges, reader), layouts: new Map() };
+    return { id, element, master, ground, ink, patterns: this.#patterns(edges, reader), size, layouts: new Map() };
   }
 
   // Its own, or that of the common style for the backgrounds of a master.
-  background(page: XmlElement, common: OdfStyle | undefined, styles: OdfStyles, { input }: PageReader): Background | undefined {
+  background(page: XmlElement, common: OdfStyle | undefined, styles: OdfStyles, { input }: PageReader, size?: Size): Background | undefined {
     const { style, look } = pageLook(page, styles);
-    const own = look['draw:fill'] !== undefined && look['draw:fill'] !== 'none' ? fillOf({ attributes: look, themed: (attribute, name) => styles.properties(style, 'style:drawing-page-properties').findLast((layer) => entryOf(layer.attributes, attribute) !== undefined && child(layer, name)) }, input) : undefined;
-    const fill = own ?? (common && fillOf(graphicOf(common, input), input));
+    const own = look['draw:fill'] !== undefined && look['draw:fill'] !== 'none' ? fillOf({ attributes: look, themed: (attribute, name) => styles.properties(style, 'style:drawing-page-properties').findLast((layer) => entryOf(layer.attributes, attribute) !== undefined && child(layer, name)) }, input, undefined, size) : undefined;
+    const fill = own ?? (common && fillOf(graphicOf(common, input), input, undefined, size));
     return fill && fill.type !== 'none' ? { fill } : undefined;
   }
 

@@ -50,6 +50,17 @@ test('a background in the theme’s style takes the color it is given', () => {
   expect(paint({ ...blank, slides: [slide] })[0]).toMatchObject({ fill: { type: 'solid', color: [0x15, 0x60, 0x82, 1] } });
 });
 
+test('a background may be shaded from the title, wherever that stands', () => {
+  const stops = [{ at: 0, color: { rgb: 'FFFFFF' } }, { at: 1, color: { rgb: '000000' } }], fill = { type: 'gradient', path: 'shape', focus: { left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 }, stops } as const;
+  const focus = (followsTitle: boolean, ...shapes: Shape[]) => {
+    const [item] = paint({ ...blank, slides: [{ id: '256', layout: layoutNamed('Blank'), shapes, background: { fill, followsTitle } }] });
+    return item?.type === 'path' && item.fill?.type === 'box' ? item.fill.focus : undefined;
+  };
+  const title = box('2', { placeholder: { type: 'title' } }), middle = { x: 480, y: 270, width: 0, height: 0 }, close = ({ x, y, width, height }: typeof middle) => ({ x: expect.closeTo(x), y: expect.closeTo(y), width: expect.closeTo(width), height: expect.closeTo(height) });
+  expect([focus(true, title), focus(false, title), focus(true, box('2'))]).toEqual([close(title.frame!), close(middle), close(middle)]);
+  expect(focus(true, { ...title, frame: { x: 0, y: 0, width: 10, height: 10 } })).toEqual(close({ x: 0, y: 0, width: 10, height: 10 }));
+});
+
 test('only what changed is painted again', () => {
   const still = box('2', { fill: red }), before = withShapes(still, box('3', { fill: red }));
   const after = withShapes(still, box('3', { fill: red, frame: { x: 150, y: 100, width: 200, height: 100 } }));

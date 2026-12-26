@@ -86,9 +86,9 @@ export function reset(props: object, except: ReadonlySet<string>): void {
   for (const key of Object.keys(props)) if (!except.has(key)) delete (props as Record<string, unknown>)[key];
 }
 
-export function without<P>(props: P, keys: readonly (keyof P)[]): P {
+export function without<P extends object>(props: P, keys: readonly (keyof P)[]): P {
   const rest = { ...props };
-  for (const key of keys) delete rest[key];
+  for (const key of keys) if (key in rest) delete rest[key];
   return rest;
 }
 

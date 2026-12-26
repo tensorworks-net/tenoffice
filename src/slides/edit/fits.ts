@@ -32,7 +32,7 @@ const NODES: Shape<readonly TimeNode[]> = later(() => listOf(NODE));
 const NODE = objectOf<TimeNode>({
   type: only('parallel', 'sequence', 'exclusive', 'animate', 'color', 'effect', 'motion', 'rotate', 'scale', 'set', 'command', 'audio', 'video'), // or there is no way to write it
 }, {
-  id: TEXT, duration: MOMENT, repeat: MOMENT, repeatDuration: MOMENT, speed: NUMBER, accelerate: NUMBER, decelerate: NUMBER, restart: WORD, fill: WORD, timeFilter: TEXT, start: CONDITIONS, end: CONDITIONS, endSync: CONDITION,
+  id: TEXT, duration: MOMENT, repeat: MOMENT, repeatDuration: MOMENT, speed: NUMBER, accelerate: NUMBER, decelerate: NUMBER, bounce: NUMBER, restart: WORD, fill: WORD, timeFilter: TEXT, start: CONDITIONS, end: CONDITIONS, endSync: CONDITION,
   next: CONDITIONS, previous: CONDITIONS, iterate: objectOf<At<TimeNode, 'iterate'>>({ by: WORD, delay: either(NUMBER, objectOf<{ share: number }>({ share: NUMBER }, {})) }, {}), children: NODES, followers: NODES, follows: WORD,
   nodeType: TEXT, preset: objectOf<At<TimeNode, 'preset'>>({ class: WORD, id: INTEGER }, { subtype: INTEGER }), group: INTEGER, target: TARGET, attribute: NAMES, additive: WORD, from: VALUE, to: VALUE, by: VALUE,
   keyframes: listOf(objectOf<At<TimeNode, 'keyframes'>[number]>({ at: MOMENT }, { value: VALUE, formula: TEXT })), steps: WORD, valueType: WORD, transition: WORD, effect: TEXT, settings: TEXT, path: TEXT, origin: WORD, center: POINT,

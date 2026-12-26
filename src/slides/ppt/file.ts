@@ -36,7 +36,7 @@ export function openFile(data: Uint8Array, { password, onWarning: warn = () => {
   const stored = readStream(storage, MAIN);
   if (!stored) throw new DocumentError('damaged', 'There is no presentation in the file');
   if (isPowerPoint95(stored)) {
-    const { document, parts } = convert(stored, warn), all = [...parts.values()];
+    const { document, parts } = convert(stored, storage, warn), all = [...parts.values()];
     return {
       document, pictures: new Uint8Array(), storage, encrypted: false, stream: (name) => readStream(storage, name), all: (type) => all.filter((record) => record.type === type),
       part: (id, ...types) => { const found = parts.get(id); return found && types.includes(found.type) ? found : undefined; },

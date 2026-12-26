@@ -12,7 +12,7 @@ import type { Context } from './context.ts';
 import { paintObject, paintPlaced, type DrawingPainter } from './drawings.ts';
 import type { ParagraphFormat } from './format.ts';
 import { paintBorders, paintShading } from './paint-table.ts';
-import { drawnStyle, isVisible, strokeSide, thicknessOf } from './strokes.ts';
+import { drawnStyle, isVisible, strokeSide, thicknessOf } from '../../core/text/strokes.ts';
 import { cellMatrix } from './tables.ts';
 import { turnedRect } from './turn.ts';
 import { isBegun, isRowBegun, isTableBegun, type CellFragment, type FloatFragment, type LaidPage, type ParagraphFragment, type StoryFragment, type TableFragment } from './types.ts';

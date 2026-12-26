@@ -34,6 +34,10 @@ const lines = new Map<string, { readonly line: Polyline; readonly lengths: reado
 
 // Where on the path something is that has gone this share of it. It goes at an even speed; jumps take no time.
 export function alongMotion(text: string, share: number): Point {
+  if (share > 1) {                         // past its end, as far as it was before it
+    const [x, y] = alongMotion(text, 1), before = alongMotion(text, 2 - share);
+    return [2 * x - before[0], 2 * y - before[1]];
+  }
   let pieces = lines.get(text);
   if (!pieces) {
     pieces = flatten(parseMotion(text), 0.0005).map((line) => {

@@ -5,6 +5,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import type { PathData } from '../../core/paint/scene.ts';
 import type { Presentation, TimeNode, TimeTarget, TimeValue, Timing } from '../model.ts';
 import { Memory, remember } from '../resolve/remember.ts';
+import { chance } from './chance.ts';
 import { aspectOf, MASKS, wheel, without, type Mask } from './masks.ts';
 import { parseFormula } from './formula.ts';
 import { alongMotion } from './motion.ts';
@@ -83,7 +84,7 @@ export function stateAt(presentation: Presentation, timing: Timing | undefined, 
   const play = (stage: Stage, from: number, to?: number): readonly Act[] => playOn(stage, actsAt(timing, moment, pieces, from, to), presentation, options);
   const afterwards = (): Stage => { const stage = stageFor(timing); play(stage, 0, over); return stage; };
   // What is over is worked out once, however many frames there are after it.
-  const stage = timing && over ? copied(stagesOver.get([options, timing, over, presentation], afterwards)) : stageFor(timing);
+  const stage = timing && over ? copied(stagesOver.get([options, timing, over, presentation, moment.seed], afterwards)) : stageFor(timing);
   const commands = play(stage, over), media: Record<string, MediaState> = {}, shapes: Record<string, ShapeDraft> = {};
   for (const [whole, { keys }] of stage.turns) { const all = stage.looks.get(whole); if (all && !isThere(stage, keys)) all.look.visible = false; }
   // The click on a film may have come before one on the slide.
@@ -193,10 +194,10 @@ const entering = remember((timing: Timing): readonly TimeTarget[] => {
 function apply(act: Act, look: Draft, box: Box, presentation: Presentation): void {
   const { node, share } = act;
   switch (node.type) {
-    case 'set': return node.to === undefined ? undefined : setAll(node, node.to, look, box, presentation);
+    case 'set': return node.to === undefined ? undefined : setAll(act, node.to, look, box, presentation);
     case 'animate': {
-      const value = keyframed(node, share, look, box, presentation);
-      return value === undefined ? undefined : setAll(node, value, look, box, presentation);
+      const value = keyframed(act, look, box, presentation);
+      return value === undefined ? undefined : setAll(act, value, look, box, presentation);
     }
     case 'motion': {
       const { path, from, to, by } = node, along = path === undefined ? undefined : alongMotion(path, share);
@@ -268,25 +269,26 @@ const WORDS: Readonly<Record<string, (look: Draft, value: string) => void>> = {
   'style.fontfamily': (look, value) => { look.font = { ...look.font, family: value }; },
 };
 
-function setAll(node: TimeNode, value: TimeValue, look: Draft, box: Box, presentation: Presentation): void {
-  const color = colorOf(value);
+function setAll(act: Act, value: TimeValue, look: Draft, box: Box, presentation: Presentation): void {
+  const { node } = act, color = colorOf(value);
   if (color) return shiftColor(node.attribute, look, { to: color, share: 1 });
   for (const attribute of node.attribute ?? []) {
     const word = entryOf(WORDS, attribute.toLowerCase()), number = numberFor(attribute);
     if (word) word(look, String(value));
     if (!number || typeof value === 'object') continue;
-    const amount = typeof value === 'string' ? evaluate(value, look, box, presentation) : Number(value);
+    const amount = typeof value === 'string' ? evaluate(value, act, look, box, presentation) : Number(value);
     if (amount !== undefined && Number.isFinite(amount)) number.set(look, amount, baseOf(box, presentation), presentation);
   }
 }
 
 const baseOf = ({ x, y, width, height }: Box, slide: Presentation): Base => ({ x: (x + width / 2) / slide.width, y: (y + height / 2) / slide.height, width: width / slide.width, height: height / slide.height });
 
-function evaluate(text: string, look: Draft, box: Box, presentation: Presentation, $ = 0): number | undefined {
+function evaluate(text: string, { node, target, playing }: Act, look: Draft, box: Box, presentation: Presentation, $ = 0, keyframe = 0): number | undefined {
   const base = baseOf(box, presentation), rest: Draft = { ...AT_REST };
-  let known = true;
+  let known = true, drawn = 0;
   const value = parseFormula(text)?.((name) => {
     if (name === '$') return $;
+    if (name === 'rand') return chance(playing, target ? keyOf(target) : '', node.attribute?.join() ?? '', keyframe, drawn++);
     const own = name.startsWith('#'), number = numberFor(own ? name.slice(1) : name);
     if (!number) known = false;
     return number?.get(own ? rest : look, base) ?? 0;
@@ -295,10 +297,15 @@ function evaluate(text: string, look: Draft, box: Box, presentation: Presentatio
 }
 
 // The value of an `animate` on its way.
-function keyframed(node: TimeNode, share: number, look: Draft, box: Box, presentation: Presentation): TimeValue | undefined {
+function keyframed(act: Act, look: Draft, box: Box, presentation: Presentation): TimeValue | undefined {
+  const { node, share } = act;
+  if (share > 1) {                         // past its end, as far as it was before it
+    const [end, before] = [1, 2 - share].map((share) => keyframed({ ...act, share }, look, box, presentation));
+    return typeof end === 'number' && typeof before === 'number' ? 2 * end - before : end;
+  }
   const { from, to, by, steps = 'linear' } = node, attribute = node.attribute?.[0] ?? '';
   const now = (): number => numberFor(attribute)?.get(look, baseOf(box, presentation)) ?? 0;
-  const amount = (value: TimeValue | undefined): number | undefined => (typeof value === 'number' ? value : typeof value === 'string' ? evaluate(value, look, box, presentation) : undefined);
+  const amount = (value: TimeValue | undefined, keyframe = 0): number | undefined => (typeof value === 'number' ? value : typeof value === 'string' ? evaluate(value, act, look, box, presentation, 0, keyframe) : undefined);
   let frames = node.keyframes ?? [];
   if (!frames.length) {
     const start = from ?? now(), offset = amount(by);
@@ -309,11 +316,11 @@ function keyframed(node: TimeNode, share: number, look: Draft, box: Box, present
   let index = frames.findLastIndex(({ at }) => at !== 'indefinite' && at <= share + 1e-9);
   if (index < 0) return undefined;
   if (index === frames.length - 1 && index > 0 && frames[index - 1]!.formula && !frames[index]!.formula) index--; // the formula holds up to the end
-  const { at, value, formula } = frames[index]!, next = frames[index + 1], a = amount(value), b = next && amount(next.value);
+  const { at, value, formula } = frames[index]!, next = frames[index + 1], a = amount(value, index), b = next && amount(next.value, index + 1);
   const until = next && next.at !== 'indefinite' ? next.at : 1, start = at === 'indefinite' ? 0 : at;
   const smooth = steps !== 'discrete' && a !== undefined && b !== undefined && until > start;
   const own = smooth ? a + ((b - a) * (share - start)) / (until - start) : a;
-  if (formula !== undefined) return evaluate(formula, look, box, presentation, own ?? 0) ?? own ?? value;
+  if (formula !== undefined) return evaluate(formula, act, look, box, presentation, own ?? 0) ?? own ?? value;
   return own ?? value;
 }
 

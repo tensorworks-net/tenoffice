@@ -2,6 +2,7 @@
 import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { ColorContext } from '../../core/color.ts';
 import type { Chart } from '../../core/chart/model.ts';
+import type { ChartEnvironment } from '../../core/chart/paint/environment.ts';
 import type { Drawing, Frame, ImageFill } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { emptyFrame, paintingWith } from '../../core/drawing/paint/load.ts';
@@ -95,6 +96,11 @@ export function formatterFor(locale: string | undefined): FormatNumber {
   if (!format) formatters.set(locale, format = (value, code, date1904) => formatValue(value, code, { ...(locale && { locale }), ...(date1904 && { date1904 }) }).text);
   return format;
 }
+
+// What charts are painted in, for who looks for their parts and texts. The same object as long as the others are.
+export const chartEnvironmentFor = (workbook: Workbook, environment: SheetEnvironment): ChartEnvironment =>
+  showing(drawingEnvironment(workbook, environment), formatterFor(environment.locale));
+const showing = memoize((environment: DrawingEnvironment, formatNumber: FormatNumber): ChartEnvironment => ({ ...environment, formatNumber }));
 
 // Where the drawings of a sheet get what they show of cells.
 export const cellsFor = (workbook: Workbook, index: number, geometry: SheetGeometry | undefined, environment: SheetEnvironment): ChartCells => ({

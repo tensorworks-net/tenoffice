@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { richText } from '../core/text/text.ts';
-import { createWorkbook, sheetName, type NewSheet } from './create.ts';
+import { createWorkbook, NORMAL_STYLE, sheetName, type NewSheet } from './create.ts';
+import { read, write } from './files.ts';
 
 const sheetOf = (sheet: Omit<NewSheet, 'name'>) => createWorkbook({ sheets: [{ name: 'My data', ...sheet }] }).sheets[0]!;
 const items = { table: 'Items', columns: ['Item', { name: 'Unit price', total: 'sum' }], rows: [['a', 1], ['b', 2]] } as const;
@@ -151,4 +152,10 @@ test('what is made beside given drawings and pivot tables gets ids of its own', 
   });
   expect(Object.keys(pivotCaches!)).toEqual(['1', '2']);
   expect(pivotCaches![2]).toBe(cache);
+});
+
+test('rows in a workbook with larger letters are as high as those', async () => {
+  const styles = { Normal: { ...NORMAL_STYLE, format: { font: { ...NORMAL_STYLE.format.font, size: 20 } } } };
+  const book = createWorkbook({ styles, sheets: [{ name: 'A', rows: [['a'], { cells: ['b'], level: 1 }] }] });
+  expect((await read(await write(book))).sheets[0]!.defaults).toEqual({ rowHeight: 26 });
 });

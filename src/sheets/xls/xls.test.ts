@@ -7,6 +7,8 @@ import { shownBy } from '../../core/drawing/object-charts.ts';
 import { encodePng } from '../../core/image/png.ts';
 import { isRichText, paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { readChartObject } from '../../core/ole/chart/object.ts';
+import { C, TITLE } from '../../core/ole/chart/records.ts';
+import { DELETED } from '../../core/ole/chart/titles.ts';
 import { DocumentError } from '../../core/error.ts';
 import { createWorkbook } from '../create.ts';
 import { GridBuilder } from '../grid.ts';
@@ -401,6 +403,18 @@ test('looks of a chart are as exact as in newer files: colors of the theme, widt
   expect(drawn.series[0]!.marker).toEqual({ symbol: 'diamond', size: 7, fill: accent, line });
 });
 
+test('a chart that is not to be titled with the name of its series says so, as Excel does', async () => {
+  const { title: _, ...untitled } = CHART, one = { ...untitled, series: CHART.series.slice(0, 1), noAutoTitle: true };
+  const titles: number[] = [];
+  const file = await xls.write!(book(() => {}, { drawings: [{ anchor: { x: 0, y: 0, width: 300, height: 200 }, drawing: { type: 'chart', id: '1', chart: one } }] }));
+  for (const all = new Records(readStream(readCfb(file), 'Workbook')!); all.move();) {
+    if (all.number === C.Text) titles.push(all.reader().skip(24).u16());
+    else if (all.number === C.ObjectLink && all.reader().u16() !== TITLE) titles.pop();
+  }
+  expect(titles.at(-1)! & DELETED).toBe(DELETED);
+  expect(await chartAgain(one)).toMatchObject({ noAutoTitle: true });
+});
+
 test('a typed title keeps the looks of its parts, and one of several paragraphs its text', async () => {
   const text = richText([paragraph([run('Sales of '), run('žluť', { italic: true, color: { theme: 'accent2' }, font: { latin: '+mn-lt' } })])]);
   const { title } = await chartAgain({ ...CHART, title: { text } });
@@ -429,6 +443,7 @@ test('labels of trend lines, fonts in the legend, pictures on walls and wide vie
   expect(chart.view!.perspective).toBe(120);
   const flat = await chartAgain({ ...CHART, plots: [{ id: 'a', type: 'surface', axes: ['1', '2'] }], view: { rotationX: 90, rotationY: 0, perspective: 0 }, floor: { line } });
   expect(flat.floor!.line).toEqual(line);
+  expect(flat.plots[0]!.grouping).toBeUndefined();
 });
 
 test('an axis that is not shown is there all the same, and the units of one have a label', async () => {

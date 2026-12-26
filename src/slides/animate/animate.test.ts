@@ -45,9 +45,9 @@ const flyIn = [
 ] satisfies TimeNode[];
 
 test('formulas', () => {
-  const names = (name: string): number => ({ '#ppt_x': 0.25, ppt_w: 0.5, $: 0.5 })[name] ?? NaN;
+  const names = (name: string): number => ({ '#ppt_x': 0.25, ppt_w: 0.5, $: 0.5, rand: 0.125 })[name] ?? NaN;
   const value = (text: string) => parseFormula(text)?.(names);
-  expect(['#ppt_x+ppt_w/2', '2/3*#ppt_x', '1-2-3', '2*(1+$)', 'sin(pi*$)', '-#ppt_x*-2', 'max(1,2)+1e1', '-2^2'].map(value)).toEqual([0.5, 2 / 3 / 4, -4, 3, 1, 0.5, 12, -4]);
+  expect(['#ppt_x+ppt_w/2', '2/3*#ppt_x', '1-2-3', '2*(1+$)', 'sin(pi*$)', '-#ppt_x*-2', 'max(1,2)+1e1', '-2^2', '1+rand(1)*2'].map(value)).toEqual([0.5, 2 / 3 / 4, -4, 3, 1, 0.5, 12, -4, 1.25]);
   expect(['1+', '(1', 'Times New Roman', ''].map(value)).toEqual([undefined, undefined, undefined, undefined]);
   expect(parseFormula('('.repeat(5000))).toBeUndefined();
   expect(parseFormula(`1${'+1'.repeat(1e5)}`)).toBeUndefined();
@@ -265,6 +265,30 @@ test('what is over is worked out once, unless something of it goes on', () => {
   expect(asked({})).toEqual([9, 3, 3]);
   expect(asked({ repeat: 'indefinite' })).toEqual([9, 9, 9]);
   expect(asked({ followers: [{ ...appear(), to: 'hidden', follows: 'nextClick' }] }).slice(1)).not.toContain(3);
+});
+
+test('what is left to chance is the same whenever a moment is painted, and another each time it is played', () => {
+  const jump = (at: number, value: string) => ({ at, value }), timing = single({ ...flyIn[1]!, duration: 1, keyframes: [jump(0, '#ppt_x'), jump(0.5, '#ppt_x+rand(1)'), jump(1, '#ppt_x+rand(1)')] });
+  const all = withTiming(timing), options = { boxOf: () => ({ x: 100, y: 100, width: 200, height: 100 }) };
+  const x = (seconds: number, seed: number) => Math.round((stateAt(all, timing, { step: 1, seconds, seed }, options).shapes['2']?.x ?? 0) * 100) / 100;
+  expect(x(0.5, 7)).toBe(x(0.5, 7));
+  expect(new Set([x(0.5, 7), x(5, 7), x(0.5, 8), x(5, 8)]).size).toBe(4);
+  expect(x(0.75, 7)).toBeCloseTo((x(0.5, 7) + x(5, 7)) / 2, 1); // straight from one to the other
+  for (const seed of [1, 2, 3]) { expect(x(5, seed)).toBeGreaterThan(0); expect(x(5, seed)).toBeLessThan(all.width); }
+});
+
+test('a bounce goes past the end and back, and ends where it would without', () => {
+  const way = (node: TimeNode, key: 'x' | 'y' | 'rotation' | 'scaleX') => Array.from({ length: 21 }, (_, i) => look(single({ ...node, duration: 1, fill: 'hold', target, bounce: 0.5 }), 1, i / 20)[key]);
+  const paths = [
+    way({ type: 'motion', path: 'M 0 0 L 0.1 0 E' }, 'x').map((x) => x / 96), way({ type: 'rotate', by: 90 }, 'rotation').map((turn) => turn / 90),
+    way({ type: 'scale', by: { x: 2, y: 2 } }, 'scaleX').map((scale) => scale - 1), way({ ...flyIn[2]!, keyframes: [{ at: 0, value: '#ppt_y' }, { at: 1, value: '#ppt_y+0.1' }] }, 'y').map((y) => y / 54),
+  ];
+  for (const path of paths) {
+    expect([path[0], path[5], path[10], path[20]].map((share) => Math.round(share! * 1000))).toEqual([0, 500, 1000, 1000]);
+    expect(Math.max(...path)).toBeGreaterThan(1.03);
+    expect(Math.min(...path.slice(10))).toBeLessThan(0.995);
+    expect(path).toEqual(paths[0]!.map((share) => expect.closeTo(share, 6)));
+  }
 });
 
 test('morph carries a shape from its old place to the new one', () => {

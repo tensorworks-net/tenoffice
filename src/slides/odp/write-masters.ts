@@ -8,6 +8,7 @@ import type { Theme } from '../../core/drawing/theme.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { append } from '../../core/lists.ts';
+import type { Size } from '../../core/odf/fills.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import { writeGraphicStyle, type LookOf } from '../../core/odf/look.ts';
 import { fillFrom, plainLook } from '../../core/odf/resolve.ts';
@@ -37,8 +38,8 @@ export const fillOfBackground = (background: Background | undefined, theme: Them
 };
 
 // The style of a page with this background. Nothing at all behind it is white.
-export function pageStyle(fill: LookOf['fill'], more: Readonly<Record<string, string | undefined>>, children: readonly (XmlElement | undefined)[], book: StyleBook, { out }: Shared): string | undefined {
-  const { graphic } = writeGraphicStyle(fill ? { fill: fill.type === 'none' ? { type: 'solid', color: { rgb: 'FFFFFF' } } : fill } : {}, out);
+export function pageStyle(fill: LookOf['fill'], more: Readonly<Record<string, string | undefined>>, children: readonly (XmlElement | undefined)[], book: StyleBook, { out }: Shared, size?: Size): string | undefined {
+  const { graphic } = writeGraphicStyle(fill ? { fill: fill.type === 'none' ? { type: 'solid', color: { rgb: 'FFFFFF' } } : fill, ...(size && { size }) } : {}, out);
   const properties = xml('style:drawing-page-properties', { ...(graphic && { 'draw:background-size': 'border', ...graphic.attributes }), ...more }, graphic?.children, children);
   return Object.keys(properties.attributes).length ? book.style('drawing-page', [properties]) : undefined;
 }
@@ -110,14 +111,14 @@ export class MasterWriter {
     this.#names.add(display);
     useColors(out, sheet);
     const name = encodeName(display), styles = this.#styles(sheet, name, display, subtitled), book = out.master, background = fillOfBackground(backgroundOf(sheet), theme);
-    common.push(xml('style:style', { 'style:name': `${name}-background`, 'style:display-name': `${display}-background`, 'style:family': 'presentation' }, writeGraphicStyle({ line: NO_LINE, fill: background ?? NONE }, out).graphic));
+    common.push(xml('style:style', { 'style:name': `${name}-background`, 'style:display-name': `${display}-background`, 'style:family': 'presentation' }, writeGraphicStyle({ line: NO_LINE, fill: background ?? NONE, size: presentation }, out).graphic));
     const own = layout ? { base: layout, shapes: onOwnPage(layout.shapes, sheet) } : { base: master ?? { shapes: [] }, shapes: master?.shapes ?? [] }, under = layout ? behind(sheet).flatMap(({ shapes }) => shapes) : [];
     const write = (shapes: readonly Drawing[], base: SlideBase, on: Sheet): (XmlElement | undefined)[] => {
       const writer = new PageWriter(shared, on, shapes, { book, styles, layer: 'backgroundobjects', ids: idsFor(shapes, shared.newId), diagram: diagrams?.(base) });
       return shapes.map((shape) => writeOnMaster(shape, writer, fromOdf));
     };
     const drawings = [...(under.length && master ? write(under, master, sheetOfMaster(presentation, layout!.master)) : []), ...write(own.shapes, own.base, sheet)];
-    this.pages.push(xml('style:master-page', { 'style:name': name, 'style:display-name': display === name ? undefined : display, 'style:page-layout-name': sizes.slides, 'draw:style-name': pageStyle(background, {}, [], book, shared) },
+    this.pages.push(xml('style:master-page', { 'style:name': name, 'style:display-name': display === name ? undefined : display, 'style:page-layout-name': sizes.slides, 'draw:style-name': pageStyle(background, {}, [], book, shared, presentation) },
       !(fromOdf && equal(theme.colors, OFFICE_THEME.colors)) && writeTheme(theme, out.rgb.bind(out)), drawings, this.#notes(styles)));
     const page: MasterPage = { name, styles, edges: edgesOf(own.shapes), sheet };
     this.#first ??= page;

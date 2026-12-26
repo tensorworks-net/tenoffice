@@ -61,6 +61,7 @@ export function writePlot(target: AxisTarget, plot: Plot, number: number, chart:
   const { records, automatic } = target;
   const { type, varyColors, threeD, grouping, gapDepth = 150, dropLines, highLowLines, seriesLines, upDownBars } = plot;
   const isPie = type === 'pie' || type === 'ofPie', isThick = threeD || type === 'surface';
+  const isSideBySide = type === 'bar' && (grouping ?? 'clustered') === 'clustered';
   writeNode(records, C.ChartFormat, (out) => out.zeros(16).u16(varyColors ? 1 : 0).u16(number), (start) => {
     (WRITERS[type] ?? writeBar)(target, plot, chart);
     records.record(C.CrtLink, (out) => out.zeros(10));
@@ -69,7 +70,7 @@ export function writePlot(target: AxisTarget, plot: Plot, number: number, chart:
       records.record(C.Chart3d, (out) => {
         out.u16(limited(rotationY, 0, 360)).u16(limited(rotationX, -90, 90) & 0xffff).u16(limited(perspective, 0, WIDEST))
           .u16(limited(height ?? 100, 5, 500)).u16(limited(depth, 1, 2000)).u16(limited(gapDepth, 0, 500));
-        out.u16(isPie ? 0 : (rightAngles ? 0 : 1) | (grouping !== 'standard' ? 2 : 0) | (height === undefined ? 4 : 0) | 0x10);
+        out.u16(isPie ? 0 : (rightAngles ? 0 : 1) | (isSideBySide ? 2 : 0) | (height === undefined ? 4 : 0) | 0x10);
       });
     }
     if (withLegend && chart.legend) writeLegend(target, chart.legend);

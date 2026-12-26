@@ -18,7 +18,8 @@ export const showSheets: Show<Workbook, WorkbookSelection> = async (parent, edit
   const { cells: calculation } = environment;
   const view = element('div', 'window', parent), all = element('div', 'all sheet', view), seen = element('div', 'seen', all);
   const canvas = element('canvas', '', seen), marks = element('div', '', seen), tabs = element('nav', '', parent);
-  let tiles = new SheetTiles(), window: SheetWindow, frame = 0;
+  const tiles = new SheetTiles();
+  let window: SheetWindow, frame = 0;
   editor.selection ??= select(0, 'A1');
 
   // What is seen, by how far the element is scrolled.
@@ -84,7 +85,7 @@ export const showSheets: Show<Workbook, WorkbookSelection> = async (parent, edit
   // What is calculated from what somebody has changed, whoever that was. Some functions have to be loaded first.
   const deaf = editor.on(({ document, ops }) => {
     calculation.update(document, ops);
-    void calculation.finish().then(() => { tiles = new SheetTiles(); soon(); });
+    void calculation.finish().then(() => { tiles.refresh(); soon(); });
   });
   const stop = input.listen(all), quiet = presence?.subscribe(soon), watch = new ResizeObserver(soon);
   view.addEventListener('scroll', soon);

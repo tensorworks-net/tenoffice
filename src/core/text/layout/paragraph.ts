@@ -5,7 +5,7 @@ import { symbolText } from '../../fonts/symbols.ts';
 import type { Fragment, LayoutOptions, LayoutParagraph, Line, ParagraphLayout } from '../layout.ts';
 import type { TabStop } from '../properties.ts';
 import { visualOrder } from '../unicode/bidi.ts';
-import { analyze, hangs as hangsAtEnd, hasEmphasis, type Analysis, type Item, type Piece } from './analyze.ts';
+import { analyze, frameOf, hangs as hangsAtEnd, hasEmphasis, type Analysis, type Item, type Piece } from './analyze.ts';
 import { Filler, TOLERANCE, type Cursor, type Filled, type Placed } from './fill.ts';
 import { fontExtent, isWords, lineBox, type Extent, type LineBox } from './height.ts';
 import { graphemes, letterCount } from './characters.ts';
@@ -46,7 +46,6 @@ interface Part {
 interface Box extends LineBox { readonly content: Extent } // what is in the line, before spacing
 
 const ON_BASELINE = new Set(['auto', 'baseline']);
-const MARKS = 0.25;                        // of a line's height, what Word adds for emphasis marks above or below it (word-run-formatting.docx RF6)
 const NOTHING: Extent = { ascent: 0, descent: 0 };
 const NO_LIMIT = 1e7;
 const LEADERS: Readonly<Record<string, string>> = { dot: '.', hyphen: '-', underscore: '_', heavy: '_', middleDot: '·' };
@@ -194,9 +193,9 @@ class ParagraphLayouter {
 
   private boxOf(segments: readonly Segment[], label: readonly Placement[], first: boolean): Box {
     let ascent = 0, descent = 0, highest = 0, some = false, isText = true, upper = 0, lower = 0, tallest = NOTHING; // the last three of text alone
-    const add = (extent: Extent, raise = 0, text = extent, textRaise = raise): void => {
-      ascent = Math.max(ascent, extent.ascent + raise);
-      descent = Math.max(descent, extent.descent - raise);
+    const add = (extent: Extent, raise = 0, text = extent, textRaise = raise, frame = 0): void => {
+      ascent = Math.max(ascent, extent.ascent + raise + frame);
+      descent = Math.max(descent, extent.descent - raise + frame);
       upper = Math.max(upper, text.ascent + textRaise);
       lower = Math.max(lower, text.descent - textRaise);
       if (text.ascent + text.descent > tallest.ascent + tallest.descent) tallest = text;
@@ -210,24 +209,20 @@ class ParagraphLayouter {
         const { item } = piece;
         if (item === last || item.kind === 'mark' || (inWord && isBetween(piece))) continue;
         last = item;
-        const extent = extentOf(item, this.mode), { shift, smallCapitals } = item.style, onSlide = shift !== undefined && this.mode === 'slides';
+        const extent = extentOf(item, this.mode), { shift, smallCapitals } = item.style, onSlide = shift !== undefined && this.mode === 'slides',
+          frame = frameOf(item);
         if (item.kind === 'object') isText = false;
         if (item.kind === 'text' && hasEmphasis(item)) marked.add(item.style.emphasis === 'underDot' ? 'below' : 'above');
-        if (item.kind === 'object') add(extent, raiseOf(item, extent), fontExtent(item.metrics, this.mode), 0);
+        if (item.kind === 'object') add(extent, raiseOf(item, extent), fontExtent(item.metrics, this.mode), 0, frame);
         // Superscript and subscript leave the line as high as it was: letters count at their full size and on the baseline, in
         // Word, with small capitals (word-run-formatting.docx RF1 to RF4), and on slides, where PowerPoint's boxes are no higher
         // for them.
         else if (shift?.inFull !== undefined || smallCapitals || onSlide) {
           const share = onSlide ? shift.scale : item.share;
-          add({ ascent: extent.ascent / share, descent: extent.descent / share }, onSlide ? 0 : shift?.inFull ?? raiseOf(item, extent));
+          add({ ascent: extent.ascent / share, descent: extent.descent / share }, onSlide ? 0 : shift?.inFull ?? raiseOf(item, extent), undefined, undefined, frame);
         }
-        else add(extent, raiseOf(item, extent));
+        else add(extent, raiseOf(item, extent), undefined, undefined, frame);
       }
-    }
-    if (inWord) {
-      const marks = MARKS * (ascent + descent);
-      if (marked.has('above')) ascent += marks;
-      if (marked.has('below')) descent += marks;
     }
     if (!some) add(fontExtent((inWord && this.breakOf(segments)) || this.analysis.mark, this.mode));
     // A bullet that is larger than the text only makes its line higher in Word and Writer.
@@ -237,7 +232,7 @@ class ParagraphLayouter {
     if (!ON_BASELINE.has(this.paragraph.verticalAlign ?? 'auto') || (isText && this.mode === 'slides')) descent = Math.max(0, highest - ascent);
     const { lineSpacing, ...others } = this.paragraph, isLess = lineSpacing && 'multiple' in lineSpacing && lineSpacing.multiple < 1;
     const rules = isLess && first && this.paragraph.compatibility?.fullFirstLine ? others : this.paragraph;
-    return { ...lineBox({ ascent, descent }, rules, inWord ? tallest : { ascent: Math.min(upper, ascent), descent: Math.min(lower, descent) }),
+    return { ...lineBox({ ascent, descent }, rules, inWord ? tallest : { ascent: Math.min(upper, ascent), descent: Math.min(lower, descent) }, inWord ? marked : undefined),
       content: { ascent, descent } };
   }
 

@@ -16,7 +16,7 @@ import type { BlockFormat, PageFacts, ParagraphBorders, ParagraphFormat, Story, 
 import type { NoteArea, NoteReference } from './notes.ts';
 import { aroundDrawing, grown, Obstacles, type Obstacle } from './obstacles.ts';
 import { tableLines } from './borders.ts';
-import { isVisible, thicknessOf } from './strokes.ts';
+import { isVisible, thicknessOf } from '../../core/text/strokes.ts';
 import { isKeptWithNext, layTable, notesInRow } from './tables.ts';
 import { placeTogether } from './together.ts';
 import type { BlockFragment, Cursor, FloatFragment, ParagraphFragment, RowFragment, StoryFragment } from './types.ts';

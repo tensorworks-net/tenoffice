@@ -14,7 +14,7 @@ import {
 } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { DefinedName, PivotTable, Sheet, Workbook } from '../model.ts';
-import { resolveFormat } from '../format.ts';
+import { resolveFormat, styleFormat } from '../format.ts';
 import { areaName, areaOf, parseRange } from '../refs.ts';
 import { writeRows, type CellSource } from './cells.ts';
 import { BAGS, writeBags } from './checkboxes.ts';
@@ -252,6 +252,7 @@ export async function writePackage(
       }
     );
   };
+  const { font: normal } = styleFormat(workbook.styles);
   const activeSheet = sheets[workbook.activeSheet ?? 0] ? (workbook.activeSheet ?? 0) : 0;
   for (const [i, sheet] of sheets.entries())
     await writeSheet(sheet, {
@@ -260,6 +261,7 @@ export async function writePackage(
       colors: { theme: workbook.theme.colors, ...(workbook.palette && { palette: workbook.palette }) },
       index: i + 1,
       isActive: i === activeSheet,
+      normal,
       tableNumber: (id) => tableNumbers.get(id)!,
       pivot, restore, onWarning,
     });

@@ -3,7 +3,7 @@ import type { Effects, Fill, Line, Shadow, TextBody } from '../drawing/model.ts'
 import { entryOf } from '../entries.ts';
 import { child, xml, type XmlElement } from '../package/xml.ts';
 import type { OdfInput } from './context.ts';
-import { readFill, writeFill } from './fills.ts';
+import { readFill, writeFill, type Size } from './fills.ts';
 import { readLine, writeLine } from './lines.ts';
 import type { OdfOutput } from './output.ts';
 import type { OdfStyle } from './styles.ts';
@@ -37,7 +37,7 @@ function graphic(attributes: Attributes, layers: readonly XmlElement[]): Graphic
   };
 }
 
-export const fillOf = ({ attributes, themed }: Graphic, input: OdfInput, usual?: 'solid'): Fill | undefined => readFill(attributes, themed('draw:fill-color', 'loext:fill-complex-color'), input, usual);
+export const fillOf = ({ attributes, themed }: Graphic, input: OdfInput, usual?: 'solid', size?: Size): Fill | undefined => readFill(attributes, themed('draw:fill-color', 'loext:fill-complex-color'), input, usual, size);
 export const lineOf = ({ attributes, themed }: Graphic, input: OdfInput, usual?: 'solid'): Line | undefined => readLine(attributes, themed('svg:stroke-color', 'loext:stroke-complex-color'), input, usual);
 
 // ---- effects ----
@@ -153,13 +153,13 @@ export function writeBody(body: TextBody | undefined, out: Record<string, string
   return plain ? { 'style:writing-mode': mode } : { 'style:writing-mode': mode === 'bt-lr' ? 'lr-tb' : 'tb-rl', 'loext:writing-mode': mode };
 }
 
-export interface LookOf { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects; readonly body?: TextBody }
+export interface LookOf { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects; readonly body?: TextBody; readonly size?: Size }
 
 // The style of a shape with this look: its name.
 export function writeGraphicStyle(look: LookOf, output: OdfOutput, more: Readonly<Record<string, string | undefined>> = {}): { readonly graphic: XmlElement | undefined; readonly paragraph: XmlElement | undefined } {
   const out: Record<string, string | undefined> = {}, children: XmlElement[] = [];
   writeLine(look.line, out, output, children);
-  writeFill(look.fill, out, output, children);
+  writeFill(look.fill, out, output, children, look.size);
   writeEffects(look.effects, out, output);
   const paragraph = writeBody(look.body, out, children);
   const graphic = xml(GRAPHIC, { ...out, ...more }, children);

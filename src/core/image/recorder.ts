@@ -64,6 +64,13 @@ function contentOf(raster: Raster): string {
 // Large ones are not worth a look at every point: if they are the same, there is only a group more.
 const isSame = (a: ClipPath, b: ClipPath): boolean => a === b || (a.path.length < 1000 && equal(a, b));
 
+// The unit square goes to almost the same place. PowerPoint moves the middle one of the three operations that make a color
+// half transparent by a pixel, for the pattern of its brush. The bands of a scanned page are a whole height apart.
+const isNear = (a: Matrix, b: Matrix): boolean => {
+  const SHARE = 0.02, across = SHARE * Math.hypot(a[0], a[1]), down = SHARE * Math.hypot(a[2], a[3]), most = Math.min(across, down);
+  return a.every((number, at) => Math.abs(number - b[at]!) <= most);
+};
+
 // How many items there are, and commands in their paths.
 const sizeOf = (scene: Scene): number =>
   scene.reduce((sum, item) => sum + 1 + (item.type === 'group' ? sizeOf(item.items) : item.type === 'path' ? item.path.length : 0), 0);
@@ -187,7 +194,7 @@ export class Recorder {
     const color = this.#stencil?.hole && invertedColor(operation);
     if (color) return this.invert(filled(color, place), filled(shownColor(operation), place), clip);
     const before = this.#blit;
-    if (!before || !equal(before.place, place) || !equal(before.clip, clip)) {
+    if (!before || !isNear(before.place, place) || !equal(before.clip, clip)) {
       this.#flush();
       this.#blit = { what: operation, place, clip };
     } else {

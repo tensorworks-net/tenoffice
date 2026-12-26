@@ -14,7 +14,7 @@ import type { TableGrid } from './grid.ts';
 import {
   cellWidth, contentOf, givenHeight, insetsIn, lineRoom, neededHeight, spaceIn, spacingOf, sumOf, textWidth, type MeasuredTable,
 } from './measure-table.ts';
-import { thicknessOf } from './strokes.ts';
+import { thicknessOf } from '../../core/text/strokes.ts';
 import { turnMatrix, turnOf } from './turn.ts';
 import type { CellFragment, CellRest, Cursor, RowFragment, StoryFragment, TableFragment } from './types.ts';
 

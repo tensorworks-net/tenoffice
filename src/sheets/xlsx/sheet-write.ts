@@ -6,7 +6,7 @@ import { forPart, relateMedia, type WriteContext } from '../../core/drawing/ooxm
 import { ShapeNumbers } from '../../core/drawing/ooxml/ids.ts';
 import { attribute, child, decodeXml, isElement, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
 import { parseRange, rangeName } from '../refs.ts';
-import type { PivotCache, PivotTable, Sheet } from '../model.ts';
+import type { CellFont, PivotCache, PivotTable, Sheet } from '../model.ts';
 import type { CellSource } from './cells.ts';
 import { parseVml, writeBoxes, writeNotes, writeThreads, writeVml } from './comments.ts';
 import { CONDITIONS, writeConditions } from './conditions.ts';
@@ -35,6 +35,7 @@ export interface SheetWriteContext {
   readonly number: number; // of the sheet, for the names of its part
   readonly index: number; // of the sheet, for the names of the others
   readonly isActive: boolean;
+  readonly normal: CellFont | undefined; // of the style Normal
   readonly tableNumber: (id: string) => number;
   readonly pivot: (
     pivot: PivotTable,
@@ -142,7 +143,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void | Pro
     (Object.keys(properties.attributes).length > 0 || properties.children.length > 0) && properties,
     xml('x:dimension', { ref: used ? refs.write(rangeName(used)) : 'A1' }),
     writeView(sheet, context.isActive),
-    writeColumns(grid, defaults, (format) => styles.format(format)),
+    writeColumns(grid, defaults, context.normal, (format) => styles.format(format)),
     xml('x:sheetData'),
     writeProtection(sheet.protection),
     writeProtectedRanges(sheet.protectedRanges),

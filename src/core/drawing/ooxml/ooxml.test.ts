@@ -181,6 +181,16 @@ test('one of the shadows of old versions is a shadow, and not kept beside it', (
   expect(serialize(writeEffects(effects, write))).toBe('<a:effectLst><a:outerShdw dist="12700" dir="2700000"><a:srgbClr val="997A3D"/></a:outerShdw></a:effectLst>');
 });
 
+test('a merged cell is said again by those that it covers beside and below it', () => {
+  const cells = (...merged: ('across' | 'down' | 'both' | undefined)[]) => merged.map((merged) => ({ text: { blocks: [] }, ...(merged && { merged }) }));
+  const [first, ...others] = [cells(undefined, 'across', undefined), cells('down', 'both', undefined), cells('down', 'both', undefined)];
+  const rows = [[{ ...first![0]!, rowSpan: 3, columnSpan: 2 }, ...first!.slice(1)], ...others].map((cells, i) => ({ id: `${i}`, height: 9, cells }));
+  const { write } = contexts(), columns = ['a', 'b', 'c'].map((id) => ({ id, width: 9 }));
+  expect(serialize(writeTable({ columns, rows }, write)).match(/<a:tc[ >][^>]*/g)).toEqual([
+    '<a:tc rowSpan="3" gridSpan="2"', '<a:tc rowSpan="3" hMerge="1"', '<a:tc><a:txBody', ...[1, 2].flatMap(() => ['<a:tc gridSpan="2" vMerge="1"', '<a:tc hMerge="1" vMerge="1"', '<a:tc><a:txBody']),
+  ]);
+});
+
 test('a table that names no style has a grid, and one without lines says so', () => { // PowerPoint's thumbnail of tdf151767
   const { read, write } = contexts();
   const table = readTable(element('<a:tbl><a:tblPr/><a:tblGrid/></a:tbl>'), read);

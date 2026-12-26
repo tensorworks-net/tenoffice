@@ -7,6 +7,7 @@ export interface Extent {
   readonly ascent: number;
   readonly descent: number;
 }
+export type Marks = ReadonlySet<'above' | 'below'>;
 export interface LineBox {
   readonly height: number;
   readonly baseline: number;
@@ -19,6 +20,8 @@ type Mode = NonNullable<LineCompatibility['lineHeight']>;
 export const isWords = (mode: Mode): boolean => mode === 'word' || mode === 'solid';
 
 const ROUNDED = 1e-4;                      // of a grid's pitch: what is lost in adding up, for Word takes the next one at once
+const MARKS = 0.25;                        // of a line's height, what Word adds for emphasis marks above or below it,
+const ENOUGH = 1 / 3;                      // unless its line spacing adds as much as this (between 0.30 and 0.34)
 const ABOVE = 0.8;                         // of a line that is given less room than it asks for, the part above the baseline
 
 // PowerPoint gives every font the same room for its size, and the baseline is where the font divides its own. So say the
@@ -42,7 +45,8 @@ export function fontExtent({ ascent, descent, lineGap, wordGap = lineGap, size }
 // together are more than that. A multiple of less than one takes its part of the room above the baseline and of that below
 // (all to a hundredth of a point in word-mixed-heights.docx, which there is a PDF of by Word).
 export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibility, grid }: Rules,
-  text: Extent = { ascent, descent }): LineBox {
+  text: Extent = { ascent, descent }, marks?: Marks): LineBox {
+  if (marks?.size) return withMarks({ ascent, descent }, { lineSpacing, compatibility, grid }, text, marks);
   const mode = compatibility?.lineHeight ?? 'word';
   let height = ascent + descent, multiplied = text.ascent + text.descent, below = 0;
   const whole = height - multiplied < 0.01;
@@ -65,4 +69,16 @@ export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibilit
   const total = height + multiplied * (multiple - 1);
   if (multiple >= 1) return { height: total, baseline: ascent, ...hangs(total - height + below) };
   return { height: total, baseline: isWords(mode) ? ascent - text.ascent * (1 - multiple) : whole ? ABOVE * total : ascent };
+}
+
+// The line with room for emphasis marks. A multiple of more than one is not of that room (word-run-formatting2.docx RF9,
+// word-stops-text.docx RF22).
+function withMarks(line: Extent, rules: Rules, text: Extent, marks: Marks): LineBox {
+  const box = lineBox(line, rules, text), height = line.ascent + line.descent, { lineSpacing } = rules, room = MARKS * height;
+  const above = marks.has('above') ? room : 0, below = marks.has('below') ? room : 0, added = box.height - height;
+  if (lineSpacing && 'exactly' in lineSpacing) return box;
+  if (added >= ENOUGH * height) return box.added ? { ...box, baseline: box.baseline + above, added: added - above } : box;
+  const larger = ({ ascent, descent }: Extent): Extent => ({ ascent: ascent + above, descent: descent + below });
+  if (lineSpacing && 'multiple' in lineSpacing && lineSpacing.multiple < 1) return lineBox(larger(line), rules, larger(text));
+  return { ...box, height: box.height + above + below, baseline: box.baseline + above };
 }

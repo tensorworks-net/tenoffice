@@ -12,14 +12,14 @@ import { OdfFile } from '../../core/odf/package.ts';
 import { keepParts, readConfiguration } from '../../core/odf/settings.ts';
 import { OdfStyles } from '../../core/odf/styles.ts';
 import { readTableStyles } from '../../core/odf/table-styles.ts';
-import { length, type Mutable } from '../../core/odf/values.ts';
+import type { Mutable } from '../../core/odf/values.ts';
 import { child, elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Layout, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
 import { isEdge, KINDS } from './arrangements.ts';
 import { CommentReader } from './comments.ts';
 import { drawingsOf, PageReader, type Behind, type Book } from './drawings.ts';
 import { pageLook, readDeclarations, readFooters, type Declarations, type Patterns } from './footers.ts';
-import { Masters, type MasterPage } from './masters.ts';
+import { Masters, pageSize, type MasterPage } from './masters.ts';
 import { inkOn } from '../../core/odf/ink.ts';
 import { readShow } from './show.ts';
 import { isBlank, relative, SlideTexts } from './texts.ts';
@@ -78,7 +78,7 @@ class PresentationReader {
     const file = this.#file, masters = this.#masters, pages = [...elements(this.#body, 'draw:page')], { media } = this.#book, first = masters.of(pages[0]?.attributes['draw:master-page-name']) ?? this.#newMaster();
     const notesPage = child(first.element, 'presentation:notes'), notes = notesPage && this.#notesGround(first, notesPage, 'notes');
     const handoutPage = child(file.section('styles.xml', 'office:master-styles'), 'style:handout-master'), handout = handoutPage && this.#notesGround(first, handoutPage, 'handout').master;
-    const slides = (pages.length ? pages : [xml('draw:page')]).map((page, i) => this.#slide(page, String(FIRST_SLIDE + i), first, notes)), size = this.#size(first.element), notesSize = notesPage && this.#size(notesPage);
+    const slides = (pages.length ? pages : [xml('draw:page')]).map((page, i) => this.#slide(page, String(FIRST_SLIDE + i), first, notes)), { size } = first, notesSize = notesPage && pageSize(notesPage, this.#master);
     const { authors } = this.#comments, fonts = readFonts(this.#styles.fonts, file, media), shows = readShow(child(this.#body, 'presentation:settings'), this.#ids, slides.map(({ id }) => id));
     const kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')));
     return {
@@ -100,13 +100,6 @@ class PresentationReader {
     return { master, patterns };
   }
 
-  // How large the page is, and its margins if there are any: they are only lines to align with.
-  #size({ attributes }: XmlElement): { readonly width: number; readonly height: number; readonly margins?: XmlElement } | undefined {
-    const look = child(this.#master.named('style:page-layout', attributes['style:page-layout-name']), 'style:page-layout-properties')?.attributes ?? {};
-    const [width, height] = [length(look['fo:page-width']), length(look['fo:page-height'])], margins = Object.entries(look).filter(([name, value]) => name.startsWith('fo:margin') && length(value));
-    return width && height ? { width, height, ...(margins.length && { margins: xml('style:page-layout-properties', Object.fromEntries(margins)) }) } : undefined;
-  }
-
   #slide(page: XmlElement, id: string, usual: MasterPage, notes: NotesGround | undefined): Slide {
     const { attributes } = page, master = this.#masters.of(attributes['draw:master-page-name']) ?? usual, { style, look } = pageLook(page, this.#styles), number = Number(id) - FIRST_SLIDE + 1, name = attributes['draw:name'], isNamed = name && !/^page\d+$/.test(name);
     const reader = new PageReader(this.#book, this.#styles, isNamed ? name : `Slide ${number}`, master.element.attributes['style:name'], page), all = drawingsOf(page);
@@ -115,7 +108,7 @@ class PresentationReader {
     const own = readShapes(all, reader, new Places(entryOf(this.#masters.layouts, layout)!, master)), hidesMaster = look['presentation:background-objects-visible'] === 'false';
     const shapes = reader.joined([...(hidesMaster ? [] : readFooters(page, look, this.#declarations, master.patterns, () => reader.newId())), ...own]);
     const { timing, transition: filter } = readTiming(page, shapes, reader), transition = readTransition(look, this.#styles.merged(style, PAGE), filter?.attributes, reader.input);
-    const background = this.#masters.background(page, undefined, this.#styles, reader) ?? (look['presentation:background-visible'] === 'false' ? { fill: { type: 'solid', color: { rgb: 'FFFFFF' } } } as const : undefined);
+    const background = this.#masters.background(page, undefined, this.#styles, reader, master.size) ?? (look['presentation:background-visible'] === 'false' ? { fill: { type: 'solid', color: { rgb: 'FFFFFF' } } } as const : undefined);
     const notesPage = child(page, 'presentation:notes'), notesHere = notesPage && this.#notes(notesPage, notes, master), comments = this.#comments.read(page);
     const forms = [...elements(page, 'office:forms')].filter((element) => [...elements(element)].length);
     return {

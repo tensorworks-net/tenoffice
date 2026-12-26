@@ -14,6 +14,7 @@ export interface Progress {
 // How far a show of the slide is.
 export interface Moment extends Progress {
   readonly triggered?: Readonly<Record<string, Progress>>; // by the shape that was clicked, from step 1 on. Behind its last step it begins again
+  readonly seed?: number;                  // for what is left to chance: with another one it comes out otherwise
 }
 
 export interface Step {
@@ -33,6 +34,7 @@ export interface Act {
   readonly among?: readonly TimeTarget[];  // all letters or words of it that take their turns, those too that wait for theirs
   readonly share: number;
   readonly since: number;                  // seconds since it began, however long it is over
+  readonly playing: string;                // names this playing of its step among all others, for what is left to chance
 }
 // Into which pieces the text of a target goes.
 export type Pieces = (target: TimeTarget, by: 'element' | 'word' | 'letter') => readonly TimeTarget[];
@@ -166,7 +168,7 @@ export function* actsAt(timing: Timing | undefined, moment: Moment, pieces: Piec
     since[last] = now.seconds;
     for (let step = last - 1; step >= 0; step--) since[step] = Math.max(since[step + 1]! + lengths[index]!.steps[at(step)]!.seconds, now.before?.[step] ?? 0);
     for (let step = trigger === undefined ? from : 0; step <= last && step < to; step++) {
-      for (const { node, begin } of steps[at(step)]!) yield* play(node, since[step]! - begin, { pieces, next: since[step + 1] ?? -1 });
+      for (const { node, begin } of steps[at(step)]!) yield* play(node, since[step]! - begin, { pieces, next: since[step + 1] ?? -1, playing: `${moment.seed ?? 0} ${trigger ?? ''} ${step}` });
     }
   }
 }
@@ -183,6 +185,7 @@ function* leaves(node: TimeNode): Generator<TimeNode> {
 interface Run {
   readonly pieces: Pieces;
   readonly next: number;                   // seconds since the click after the one that began this; -1 before it
+  readonly playing: string;
   readonly target?: TimeTarget;            // instead of the nodes' own, one of these
   readonly among?: readonly TimeTarget[];
   readonly over?: number;                  // seconds since what it is in ended, and time stood still
@@ -218,7 +221,7 @@ function* once(node: TimeNode, since: number, run: Run): Generator<Act> {
   const at = ownTime(node, over ? active : since, simple);
   if (!isContainer(node)) {
     const target = run.target ? pieceOf(run.target, node.target) : node.target;
-    yield { node, share: simple && simple !== Infinity ? at / simple : 1, since: since + (run.over ?? 0), ...(target && { target }), ...(run.among && { among: run.among }) };
+    yield { node, share: simple && simple !== Infinity ? at / simple : 1, since: since + (run.over ?? 0), playing: run.playing, ...(target && { target }), ...(run.among && { among: run.among }) };
     return;
   }
   const inner = over && since > active ? { ...run, over: (run.over ?? 0) + since - active } : run;
@@ -233,7 +236,7 @@ function* once(node: TimeNode, since: number, run: Run): Generator<Act> {
 
 // Seconds on the way through a node once, bent by its pace, after some of its time with all repetitions.
 function ownTime(node: TimeNode, since: number, simple: number): number {
-  const { autoReverse, accelerate = 0, decelerate = 0, speed = 1, timeFilter } = node;
+  const { autoReverse, accelerate = 0, decelerate = 0, bounce = 0, speed = 1, timeFilter } = node;
   if (!simple || since === Infinity) return simple;
   if (simple === Infinity) return since;
   const at = since * (Math.abs(speed) || 1), lap = simple * (autoReverse ? 2 : 1);
@@ -244,6 +247,7 @@ function ownTime(node: TimeNode, since: number, simple: number): number {
   if (speed < 0) share = 1 - share;
   if (accelerate || decelerate) share = eased(share, accelerate, decelerate);
   if (timeFilter) share = filtered(share, timeFilter);
+  if (bounce > 0) share = sprung(share, bounce);
   return share * simple;
 }
 
@@ -254,6 +258,14 @@ export function eased(share: number, accelerate: number, decelerate: number): nu
   if (share <= 1 - d) return top * (share - a / 2);
   const left = 1 - share;
   return 1 - (top * left * left) / (2 * d);
+}
+
+// There sooner, then past the end and back like a weight on a spring that comes to rest: more than 1 where it is past it.
+// It arrives as fast as it goes on. How often and how far PowerPoint has it swing is written nowhere; this is by eye.
+const SWINGS = 3, DAMPING = 4, SOONEST = 0.2;
+export function sprung(share: number, bounce: number): number {
+  const there = Math.max(SOONEST, 1 - bounce), since = (share - there) / (1 - there), turn = SWINGS * Math.PI;
+  return since <= 0 ? share / there : 1 + ((1 - there) / (there * turn)) * Math.exp(-DAMPING * since) * Math.sin(turn * since);
 }
 
 // '0,0; .5,1; 1,0': pairs of a time and what it counts as.

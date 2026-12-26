@@ -5,8 +5,10 @@ first slides beside the thumbnails that PowerPoint itself put in the files, smal
 PowerPoint fitted to their text say how high its lines are; `test/diagrams.corpus.ts` compares SmartArt that we lay out with
 the shapes that PowerPoint saved for it; `test/slides.corpus.ts` paints everything there is and looks for crashes and slow slides;
 `test/slides-speed.corpus.ts` lists the presentations that take longest to open, to show and to save.
-Processor time on a busy server: 130 slides with 22 MB of XML open in 6 s, only the first of them (`read(data, { first: 1 })`)
-in 1.2 s, and are saved in 5.5 s; 100 slides open in 2.4 s, the first is painted in 0.1 s and all of them in 2.1 s.
+Processor time of the 300 largest .pptx of the corpus on a busy server: half open within 0.23 s and are saved within 0.18 s, the first
+slide is painted within 8 ms, 99 of 100 open within 3 s, are saved within 2.4 s and show their first slide within 0.11 s. The slowest
+are so by the amount of their XML, some 0.3 s to open and 0.2 s to save for each MB: 130 slides with 22 MB open in 6 s, only the first
+of them (`read(data, { first: 1 })`) in 1.2 s. Nothing in them stands out; next come drawn paths, SmartArt without shapes, embedded fonts.
 
 ## What a slide inherits (`resolve/`)
 
@@ -17,7 +19,8 @@ in 1.2 s, and are saved in 5.5 s; 100 slides open in 2.4 s, the first is painted
 - [x] Theme fonts by the script of the text and its language, theme colors through the color map, overrides of both by slide and layout
 - [x] Table styles: those in the file, PowerPoint's own by their ids; without an id "No Style, Table Grid"
 - [x] Backgrounds, with the color given to one of the theme's
-- [~] Backgrounds that are shaded "from the title" (`shadeToTitle`): shaded as if the title were not there
+- [x] Backgrounds that are shaded "from the title" (`shadeToTitle`): outward from its box, also where the slide has it from its layout. One deck of the corpus has that, without a
+  picture of it by PowerPoint
 - [x] Shapes of layout and master behind the slide, unless hidden. Their placeholders are patterns only
 - [x] Notes pages, with the slide in its frame; a master is made up where there is none
 
@@ -51,11 +54,14 @@ in 1.2 s, and are saved in 5.5 s; 100 slides open in 2.4 s, the first is painted
 - [x] Charts by series, category or single points, after their axes, each with its effect (`animate/chart.ts`)
 - [~] Lines and areas by category or point: they grow to the last point that is there, whatever the effect. Charts of older kinds, which are pictures, come from left to right
 - [x] Films and sounds: whether one plays and how far it is, by commands, triggers, clicks on their pictures, and with effects (`show/media.ts`)
-- [~] `rand()` is always 0.5, or two paintings of a moment would differ; colors that change by keyframes jump; sheared letters (`xshear`) stay upright
+- [x] `rand()` comes out otherwise each time a step is played, but the same whenever, wherever and how often a moment of it is painted (`animate/chance.ts`)
+- [~] Bounces at the end (`p14:bounceEnd`) of moving, turning, growing and changing values: there sooner, then past the end and back three times. How far PowerPoint
+  swings is written nowhere, and no document of the corpus has one
+- [~] Colors that change by keyframes jump; sheared letters (`xshear`) stay upright
 - [x] Animations of the master, then of the layout, then of the slide, their steps in one row (`animate/inherited.ts`). What a pattern's placeholder does the slide's
   own does, text by the levels of its paragraphs, unless the slide says no (`showMasterPhAnim`). Two decks of the corpus have some, neither with a picture of it
 - [-] The templates by level that PowerPoint writes beside them (`p:tmplLst`): they say the same again, and are kept
-- [x] Transitions: all of 2007 as PowerPoint plays them. Circles and wheels are round, whatever the slide's sides
+- [x] Transitions: all of 2007 as PowerPoint plays them. Circles and wheels are round, whatever the slide's sides. A random one is another one each time in a show, and a fade elsewhere
 - [~] Those since 2010 that turn, fold or shatter the slide in depth: a flat one that goes the same way
 - [x] Morph: shapes with the same name, id, picture or text move, grow and turn; where they look different one fades into the other. By word or letter each
   goes from where it was to where it is now, as often as both texts have it
@@ -76,9 +82,12 @@ made and painted in 2 to 6 ms, one in a hundred takes 20 to 80 ms.
 - [x] Steps of shapes that are clicked themselves, again and again
 - [x] Black and white screens, pausing with films and sounds standing still
 - [x] Films in their pictures, with their beginning, end and volume, looping; sounds of transitions, of effects, and those that go on for some slides
-- [x] For whoever speaks: the present slide, what the next click brings, the notes, the time
+- [x] What the next click needs can be painted beforehand, out of sight (`rehearse`), as soon as nothing moves any more (`isSettled`); the clock of a click runs from
+  its first frame (`test/app/show.ts` does both)
+- [x] For whoever speaks: the present slide, what the next click brings, the notes, the time, how many slides and steps there are (`progressOf`), a spot of light to point with (`point`)
+- [x] A second window needs nothing but the state, which is plain data: `test/show.browser.ts` has two that follow each other, through steps, black screens and pointing
 - [~] Films in other formats than the browser knows (avi, wmv, asf) stay pictures. Links to programs, macros and other files are the application's to refuse
-- [-] Pens and pointers, recording, subtitles: an application's affair
+- [-] Pens, recording, subtitles: an application's affair
 
 ## Where we go by PowerPoint and not by LibreOffice
 

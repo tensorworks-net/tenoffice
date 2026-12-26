@@ -12,6 +12,7 @@ import { stepsOf } from '../animate/index.ts';
 import { addSeries, newChart, removeSeries } from '../../core/chart/edit/index.ts';
 import { addPoint, insertDiagram, pointsOfText, removePoints, selectPoints } from '../../core/drawing/edit/diagram/index.ts';
 import { remove } from '../../core/drawing/edit/index.ts';
+import { duplicateDrawings } from './drawings.ts';
 
 const blank = createPresentation(), sheet = ['slides', 0], after = <D>(document: D, { ops }: Edit<unknown>): D => applyAll(document, ops);
 const shape = (id: string, more: Partial<Shape> = {}): Shape => ({ type: 'shape', id, frame: { x: 0, y: 0, width: 9, height: 9 }, ...more });
@@ -203,4 +204,26 @@ test('painted onto another shape, an animation comes in the pieces that this one
   const painted = after(document, paintAnimations(document, at(0).drawings[0]!, at(1, 2, 3)));
   expect(read(painted)).toBe('a0-0,a1-1,a2-2,b0-0,b1-1,c,d');
   expect(painted.slides[0]!.timing!.builds!.map(({ type, shape: id, by }) => [type, id, by])).toEqual([['text', 'a', 'p'], ['text', 'b', 'p'], ['graphic', 'd', undefined]]);
+});
+
+// Each build is that of the effects of its shape with its number, or PowerPoint has something to repair.
+function matched(document: Presentation): boolean {
+  const { builds = [] } = document.slides[0]!.timing!, keys = builds.map(({ shape, group }) => `${shape} ${group}`);
+  return new Set(keys).size === keys.length && builds.every(({ shape, group }) => animationsOf(document, sheet).some(({ node, shape: id }) => id === shape && node.group === group));
+}
+
+test('a copy has each build once, also of a shape that a click plays as well', () => {
+  const texts = deck(shape('a', { text: richText('one') }), shape('b')), clicked = { path: ['slides', 0, 'shapes', 1] };
+  const document = add(add(add(texts, 0), 0, { effect: EFFECTS.exit.fade }), 0, { effect: EFFECTS.emphasis.spin, clicked });
+  const next = after(document, duplicateDrawings(document, at(0, 1)));
+  expect([matched(document), matched(next)]).toEqual([true, true]);
+  expect(next.slides[0]!.timing!.builds).toHaveLength(6);
+});
+
+test('effects that some file has without a number get the one of their build', () => {
+  const plain = add(deck(shape('a', { text: richText('one\ntwo') })), 0), { root } = plain.slides[0]!.timing!;
+  const bare = (node: TimeNode): TimeNode => { const { group: _, children, ...rest } = node; return { ...rest, ...(children && { children: children.map(bare) }) }; };
+  const document = { ...plain, slides: [{ ...plain.slides[0]!, timing: { root: bare(root!) } }] };
+  expect(matched(after(document, setPieces(document, nth(document, 0), { by: 'paragraph' })))).toBe(true);
+  expect(matched(after(document, setPieces(document, nth(document, 0), null)))).toBe(true);
 });

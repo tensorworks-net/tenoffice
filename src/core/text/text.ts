@@ -104,14 +104,19 @@ export interface BlockPosition {
 // The block an offset is in. The end of a text without a last mark is in its last block. Where an open paragraph ends before a
 // table it is the table; a caret there is in the text (`blockAt` in core/text/edit).
 export function locate(text: RichText, offset: number): BlockPosition {
-  const from = blockStarts(text);
-  let low = 0, high = Math.max(0, text.blocks.length - 1);
+  const from = blockStarts(text), index = startingBefore(from, offset);
+  return { index, offset: offset - from[index]! };
+}
+
+// Of so many places and the end of the last, the last one that does not start after an offset.
+export function startingBefore(starts: Float64Array, offset: number): number {
+  let low = 0, high = Math.max(0, starts.length - 2);
   while (low < high) {
     const middle = (low + high + 1) >> 1;
-    if (from[middle]! <= offset) low = middle;
+    if (starts[middle]! <= offset) low = middle;
     else high = middle - 1;
   }
-  return { index: low, offset: offset - from[low]! };
+  return low;
 }
 
 export const offsetOf = (text: RichText, { index, offset }: BlockPosition): number => blockStarts(text)[index]! + offset;

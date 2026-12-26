@@ -7,7 +7,7 @@ import { environment, workbookOf } from '../layout/testing.ts';
 import type { Workbook } from '../model.ts';
 import { parseRange } from '../refs.ts';
 import { addSparklines, editDrawings, insertChart, insertDrawings, removeSparklines, setAnchoring } from './drawings.ts';
-import { clearPageBreaks, freezePanes, isEditable, protectSheet, setPrintArea, setPrintTitles, togglePageBreak } from './page.ts';
+import { clearPageBreaks, freezePanes, isEditable, protectSheet, setPage, setPrintArea, setPrintTitles, togglePageBreak } from './page.ts';
 import {
   addSheet, deleteSheets, duplicateSheet, moveSheet, renameSheet, setTabColor, sheetNameProblem, showSheets,
 } from './sheets.ts';
@@ -172,4 +172,11 @@ describe('drawings', () => {
     expect(after(lines, removeSparklines(lines, at('D2'))).sheets[0]!.sparklines![0]!.lines).toHaveLength(1);
     expect(after(lines, removeSparklines(lines, at('D1:D9'))).sheets[0]!.sparklines).toEqual([]);
   });
+});
+
+test('a scale for printing ends the fitting to pages, which it would not count beside', () => {
+  const fitted = after(book, setPage(book, on(0), { fitWidth: 1, fitHeight: 0 })), pageOf = ({ sheets }: Workbook) => sheets[0]!.page;
+  expect(pageOf(after(fitted, setPage(fitted, on(0), { landscape: true })))).toEqual({ fitWidth: 1, fitHeight: 0, landscape: true });
+  expect(pageOf(after(fitted, setPage(fitted, on(0), { scale: 0.8 })))).toEqual({ scale: 0.8 });
+  expect(setPage(book, on(0), { scale: 0.8 }).ops).toEqual([{ path: ['sheets', 0, 'page'], set: { scale: 0.8 } }]);
 });

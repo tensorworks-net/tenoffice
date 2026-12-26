@@ -1,5 +1,6 @@
 // What has to be said and is not in the document. A table, so that an application can bring that of another language.
 import type { PlotType } from '../chart/model.ts';
+import { entryOf } from '../entries.ts';
 
 export interface AccessWords {
   readonly page: (number: string) => string;
@@ -73,11 +74,28 @@ export interface GridWords {
   readonly ascending: string;
   readonly descending: string;
   readonly sparkline: (cells: string) => string;
+  readonly icon: (set: string, number: number) => string; // of a conditional format: '3Arrows', from 0, which is for the lowest values
   readonly none: string;                   // a button of a slicer that nothing is left of
 }
 
 const of = (what: string) => (author: string): string => (author ? `${what} by ${author}` : what);
 const joined = (parts: readonly string[]): string => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
+
+// From the one for the lowest values up.
+const ICONS: Readonly<Record<string, string>> = {
+  '3Arrows': 'Red arrow down, Yellow arrow to the side, Green arrow up', '3ArrowsGray': 'Arrow down, Arrow to the side, Arrow up',
+  '4Arrows': 'Red arrow down, Yellow arrow falling, Yellow arrow rising, Green arrow up', '4ArrowsGray': 'Arrow down, Arrow falling, Arrow rising, Arrow up',
+  '5Arrows': 'Red arrow down, Yellow arrow falling, Yellow arrow to the side, Yellow arrow rising, Green arrow up',
+  '5ArrowsGray': 'Arrow down, Arrow falling, Arrow to the side, Arrow rising, Arrow up',
+  '3Triangles': 'Red triangle down, Yellow dash, Green triangle up', '3Flags': 'Red flag, Yellow flag, Green flag',
+  '3TrafficLights1': 'Red light, Yellow light, Green light', '3TrafficLights2': 'Red light, Yellow light, Green light',
+  '4TrafficLights': 'Black light, Red light, Yellow light, Green light', '4RedToBlack': 'Black circle, Gray circle, Pink circle, Red circle',
+  '3Signs': 'Red diamond, Yellow triangle, Green circle', '3Symbols': 'Red cross, Yellow exclamation mark, Green check mark',
+  '3Symbols2': 'Red cross, Yellow exclamation mark, Green check mark', '3Stars': 'Empty star, Half a star, Full star',
+  '4Rating': '1 of 4 bars, 2 of 4 bars, 3 of 4 bars, 4 of 4 bars', '5Rating': '0 of 4 bars, 1 of 4 bars, 2 of 4 bars, 3 of 4 bars, 4 of 4 bars',
+  '5Quarters': 'Empty circle, Circle a quarter full, Circle half full, Circle three quarters full, Full circle',
+  '5Boxes': '0 of 4 boxes, 1 of 4 boxes, 2 of 4 boxes, 3 of 4 boxes, 4 of 4 boxes',
+};
 
 export const ENGLISH: AccessWords = {
   page: (number) => `Page ${number}`,
@@ -135,6 +153,7 @@ export const ENGLISH: AccessWords = {
     commented: 'Has a comment', choice: 'Has a list to choose from',
     filter: 'Can be filtered', filtered: 'Is filtered', ascending: 'Sorted ascending', descending: 'Sorted descending',
     sparkline: (cells) => `Small chart of ${cells}`,
+    icon: (set, number) => entryOf(ICONS, set)?.split(', ')[number] ?? '',
     none: 'no data',
   },
 };
