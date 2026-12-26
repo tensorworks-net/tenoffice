@@ -12,7 +12,7 @@ Word documents, spreadsheets and presentations are read, laid out, drawn, edited
 | --- | --- | --- |
 | Word | docx, doc, odt, rtf, html, Markdown, text, EPUB; Pages is read | docx 81, before the last corrections; doc 72 (Word 6 and 95: 52); rtf 75 |
 | Sheets | xlsx, xlsb, xls, ods, csv, SYLK, DIF, dBase, Excel 2003 XML, html; Numbers is read | xlsx 81, xls 77, ods 89 |
-| Slides | pptx, ppt, odp; Keynote is read | pptx 0.85 of at most 0.92 against PowerPoint's own thumbnails; ppt 81, odp 90 |
+| Slides | pptx, ppt, odp; Keynote is recognized, not read (a plan is in `checklist/iwork.md`) | pptx 0.85 of at most 0.92 against PowerPoint's own thumbnails; ppt 81, odp 90 |
 | all | PDF, SVG and pictures out; printing; old and new passwords in | |
 
 Of 12 million formulas in real workbooks 99.4 % give what the file says. Documents that are opened and saved unchanged lose nothing
@@ -24,7 +24,9 @@ open ten documents of each kind that were edited here, among them slicers, Smart
 
 ## Known faults
 
-- Sheets, two people at once: see "Known faults" at the end of `checklist/sheets-editing.md` for seeds that still fail.
+- Sheets, random sessions: `FUZZ=60 SEED=880000` (`createPivot` throws, probably for a table without a header row) and `FUZZ=1 SEED=614024`
+  (rows put in) of `src/sheets/edit/*.fuzz.test.ts`. The 2,000 sessions planned with the last code have not run.
+- ods loses the font of a page's header without a warning (40 of 175 files).
 - `LOOKUP` in a range that is not sorted gives something else after rows are deleted: `FUZZ=1 SEED=249`, `src/sheets/formula/rearrange.fuzz.test.ts`.
 - Word, two people at once: seeds 668 and 123 of `src/word/edit/word.fuzz.test.ts` failed once and were not looked into.
 - A shared document, 50 people writing: the slowest letters take 200 to 600 ms to the others, not 100.

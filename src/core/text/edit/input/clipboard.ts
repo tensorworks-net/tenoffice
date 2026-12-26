@@ -1,5 +1,7 @@
 // Copying and pasting by the browser's own events, which need nobody's leave and come from its menus as well as from keys.
 
+import { entryOf } from '../../../entries.ts';
+
 export type Clipboard = Readonly<Record<string, string>>; // the same thing in several types: 'text/plain', 'text/html'…
 
 export interface ClipboardOptions {
@@ -32,4 +34,7 @@ export function listenToClipboard(element: HTMLElement, { copy, cut, paste }: Cl
 // Without an event, for what was not there yet when it came. Browsers take these types so, and only from a page that is safe (https).
 const LATER = ['text/plain', 'text/html'];
 export const writeClipboard = (clipboard: Clipboard): Promise<void> =>
-  navigator.clipboard.write([new ClipboardItem(Object.fromEntries(LATER.flatMap((type) => (clipboard[type] === undefined ? [] : [[type, new Blob([clipboard[type]], { type })]]))))]);
+  navigator.clipboard.write([new ClipboardItem(Object.fromEntries(LATER.flatMap((type) => {
+    const text = entryOf(clipboard, type);
+    return text === undefined ? [] : [[type, new Blob([text], { type })]];
+  })))]);

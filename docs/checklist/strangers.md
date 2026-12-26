@@ -43,5 +43,6 @@ PDF, written in two formats and read again.
 - [x] Markup, addresses and style rules in every text and name of a document: `test/harmless.test.ts`, and in Chromium `test/harmless.browser.ts`
 - [x] Macros stay out of docx, xlsx and pptx; WEBSERVICE, RTD, DDE and IMAGE fetch nothing
 - [x] CSV: `guarded` puts an apostrophe before what Excel would take for a formula. Not the default
-- [-] Firefox and Safari: what we write has nothing in it that could run, so only Chromium was asked
+- [x] The same in Firefox and WebKit (`--browser firefox`, `--browser webkit`): 129 documents shown in 854 ways, nothing ran, nothing was fetched
+- [ ] The readers of EPUB, Pages and Numbers are not in `tools/fuzz.ts` and the bombs yet
 - [-] The links in the documents themselves stay as they are: an application asks `safeLink` before it opens one

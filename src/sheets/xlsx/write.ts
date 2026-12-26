@@ -27,6 +27,7 @@ import { withDynamic } from './metadata.ts';
 import { picturesInCells } from './read.ts';
 import { RICH_PARTS, RichValues } from './rich-values.ts';
 import { cachePart, PEOPLE_URI, SHEETS, sheetPart, TYPES, WORKBOOK } from './names.ts';
+import { withHiddenRest } from '../hidden-rest.ts';
 import { restoreCodes, restoreFonts } from './codes.ts';
 import { completed, writePivotCache } from './pivot-cache-write.ts';
 import { CALCULATION, FILTER_NAME, NAME, PROTECTION } from './read.ts';
@@ -258,7 +259,7 @@ export async function writePackage(
   const { font: normal } = styleFormat(workbook.styles);
   const activeSheet = sheets[workbook.activeSheet ?? 0] ? (workbook.activeSheet ?? 0) : 0;
   for (const [i, sheet] of sheets.entries())
-    await writeSheet(sheet, {
+    await writeSheet(withHiddenRest(sheet), {
       target, drawing, styles, cells,
       number: numbers.get(sheet.id)!,
       colors: { theme: workbook.theme.colors, ...(workbook.palette && { palette: workbook.palette }) },

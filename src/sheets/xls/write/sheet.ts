@@ -1,4 +1,5 @@
 // A sheet as a stream of records.
+import { withHiddenRest } from '../../hidden-rest.ts';
 import { entryOf } from '../../../core/entries.ts';
 import { parseRange, parseRanges } from '../../refs.ts';
 import type { Media } from '../../../core/document/document.ts';
@@ -36,7 +37,8 @@ export interface SheetTarget extends DrawingTarget {
 
 const MOST_MERGES = 1026;
 
-export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): void {
+export function writeSheet(target: SheetTarget, plain: Sheet, index: number): void {
+  const sheet = withHiddenRest(plain);
   const { records, workbook, palette, places, styles, links, losses, tableNumber, kept, pivots, headerPictures } = target;
   const { out } = records;
   const { page = {}, view = {}, defaults = {}, outline = {}, merges = [], links: hyperlinks = [], code, type, id } = sheet;

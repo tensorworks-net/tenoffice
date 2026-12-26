@@ -219,10 +219,8 @@ What `test/cells-kept.corpus.ts` found gone after saving and opening again, Dece
   back as numbers
 - [ ] ods, 40 of 175 files: the font of a page header is gone (`&"Arial,Bold"` is `&B` afterwards), without a warning:
   libreoffice/chart2/qa/extras/chart2dump/data/normal_column_chart.ods. Perhaps only where it is the usual font anyway
-- [ ] napierone-small/ODS-small/0174-ods.ods (106 KB) as xlsx does not come to an end in 20 minutes: `writeRows` (xlsx/cells.ts)
-  writes an element for each row that has properties. Probably stretches that go to the end of the sheet, in each of some 70
-  sheets; `defaults` (rowHeight, zeroHeight) could say that once. An earlier run found "Kept lists", authors of comments, tab
-  colors and the view gone in it
+- [ ] An earlier run found "Kept lists", authors of comments, tab colors and the view gone in `0174-ods.ods` saved as xlsx (which took
+  20 minutes then, and 0.7 seconds since `hidden-rest.ts`)
 
 ## Speed
 

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { applePackage, ref, type Fields, type Obj } from '../../../test/iwa.ts';
+import { DocumentError } from '../../core/error.ts';
 import { sniff } from '../../core/package/sniff.ts';
 import { isParagraph, plainText } from '../../core/text/text.ts';
 import { sectionOf } from '../model.ts';
@@ -40,4 +41,13 @@ test('what lies on a page is anchored to the text of that page', () => {
   const found = blocks.map(({ content }) => content.find(({ embed }) => embed?.type === 'drawing')?.embed);
   expect(found.map(Boolean)).toEqual([false, false, true, false]);
   expect(found[2]).toMatchObject({ anchor: { x: { relativeTo: 'page', offset: 30 }, y: { relativeTo: 'page', offset: 40 }, wrap: 'none' }, drawing: { type: 'shape', textBox: true, frame: { width: 100, height: 60 } } });
+});
+
+test('a damaged file is said to be one, or read as far as it goes', () => {
+  const data = document();
+  for (let i = 0; i < 400; i++) {
+    const broken = data.slice();
+    broken[(i * 7919) % broken.length] = (i * 31) % 256;
+    try { read(broken); } catch (error) { if (!(error instanceof DocumentError) && !(error instanceof RangeError)) throw error; }
+  }
 });
