@@ -183,7 +183,7 @@ class ParagraphLayouter {
     else if (label.follow === 'space') end += fonts.width(' ', font, features);
     else if (label.follow !== 'nothing') {
       const stop: TabStop = label.tab !== undefined ? { at: label.tab } : isOnSlide(compatibility?.lineHeight)
-        ? { at: this.paragraph.indentStart ?? 0 } : this.filler.stopAfter(end);
+        ? { at: this.paragraph.indentStart ?? 0 } : this.filler.stopAfter(end, true, true);
       if (stop.at > end && stop.at <= limit) end = stop.at;
     }
     if (end > right) placements.push({ x: right, end, extent: NOTHING,

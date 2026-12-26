@@ -64,6 +64,7 @@ export function baseOf(
       ...(settings.textRules === 'writer' ? { breaks: 'unicode', gapBesideHangul: false } : { gapOfLettersBefore: true }), ...(plain && { stretchesEastAsian: false }), shrinkSpaces: settings.shrinkSpaces ?? (modern || (compatibility.wpJustification === true && 'wordPerfect')),
       expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
       tabsPastMargin: settings.textRules === 'writer' ? settings.olderSpacing?.tabsPastMargin === true : !modern, wordTabs: settings.textRules !== 'writer', wordBlanks: settings.textRules !== 'writer',
+      ...((compatibility.noTabHangInd || compatibility.doNotUseIndentAsNumberingTabStop) && { hangingStop: compatibility.noTabHangInd ? 'never' : 'late' }),
       ...(settings.tabsFromIndent && { tabsFromIndent: true }), ...(settings.textRules === 'writer' && !settings.olderSpacing?.tabsBreakLines && { tabsFillLine: true }), ...(balanceSpaces && { balanceSpaces }), ...(tight && { breaks: 'spaces', spacesGiveWay: true }) },
   };
 }

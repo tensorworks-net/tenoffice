@@ -381,6 +381,13 @@ describe('labels', () => {
       { indentStart: 20, indentFirst: -20, defaultTabSize: 36, label: { text: '10.10.', style } }))).toEqual([['10.10.', 0],
       ['a', 36]]);
   });
+  test('the indent may be no tab stop, or none after a label that a regular one comes before', () => { // asked of Word 2021 with 11 indents
+    const starts = (hangingStop?: 'late' | 'never') => [[54, -36], [54, -18], [15, -15]].map(([indentStart, indentFirst]) =>
+      places(layout('a', 200, { indentStart, indentFirst, label, compatibility: { ...(hangingStop && { hangingStop }) } }))[1]![1]);
+    expect([starts(), starts('late'), starts('never')]).toEqual([[54, 54, 15], [36, 54, 15], [36, 72, 36]]);
+    const tabbed = (hangingStop: 'late' | 'never') => places(layout('a\tb', 200, { indentStart: 54, indentFirst: -36, compatibility: { hangingStop } }))[1]![1];
+    expect([tabbed('late'), tabbed('never')]).toEqual([54, 36]);
+  });
   test('text may follow a wide label at a distance, whatever tab stops there are', () => {
     const start = (text: string) => places(layout('a', 200, { indentStart: 20, indentFirst: -20, label: { text, style, distance: 7 } }))[1]![1];
     expect([start('1.'), start('10.10.')]).toEqual([20, 37]);

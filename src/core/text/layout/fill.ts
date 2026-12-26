@@ -438,14 +438,13 @@ export class Filler {
 
   // The next stop of the paragraph: one that is set, the indent of a hanging paragraph, or one of the regular ones, which
   // go on after the last that is set.
-  stopAfter(x: number, first = true): TabStop {
-    const { stops, paragraph } = this;
+  stopAfter(x: number, first = true, afterLabel = false): TabStop {
+    const { stops, paragraph } = this, { tabsFromIndent, hangingStop } = paragraph.compatibility ?? {};
     const set = stops.find(({ at }) => at > x + BEHIND);
-    const indent = paragraph.indentStart ?? 0, hangs = first && (paragraph.indentFirst ?? 0) < 0 && indent > x + BEHIND;
-    if (hangs && (!set || indent <= set.at)) return { at: indent };
-    if (set) return set;
-    const size = paragraph.defaultTabSize || DEFAULT_TAB, from = paragraph.compatibility?.tabsFromIndent ? indent : 0;
-    return { at: from + (Math.floor((x - from + BEHIND) / size) + 1) * size };
+    const indent = paragraph.indentStart ?? 0, hangs = first && hangingStop !== 'never' && (paragraph.indentFirst ?? 0) < 0 && indent > x + BEHIND;
+    const size = paragraph.defaultTabSize || DEFAULT_TAB, from = tabsFromIndent ? indent : 0;
+    const next = set ?? { at: from + (Math.floor((x - from + BEHIND) / size) + 1) * size };
+    return hangs && (indent <= next.at || (!set && !(afterLabel && hangingStop === 'late'))) ? { at: indent } : next;
   }
 
   // How wide the text up to the next tab or the end of the line is, or up to a place in it.
