@@ -281,11 +281,13 @@ function itemElement(item: PivotValue, isDate: boolean, date1904: boolean): XmlE
   }
 }
 
-// The items, and what kinds there are among the values, which readers go by.
+// The items, and what kinds there are among them and the values, which readers go by: Excel does not open a file with an item of a
+// kind that is not told, also if no record has it any more.
 function sharedItems(
-  items: readonly PivotValue[], values: readonly PivotValue[], isDates: boolean, date1904: boolean,
+  items: readonly PivotValue[], records: readonly PivotValue[], isDates: boolean, date1904: boolean,
   calculated: ReadonlySet<string>,
 ): XmlElement {
+  const values = [...records, ...items];
   let least = Infinity,
     most = -Infinity,
     numbers = 0,

@@ -102,6 +102,14 @@ function checkXlsx(read: Read, tell: Tell): void {
     if (name !== undefined && !names.has(name)) tell('A slicer has no name in the workbook', `${part}: ${name}`);
     if (/ pivotCacheId="0"/.test(text)) tell('A slicer has the pivot cache 0, and Excel does not open the file', part);
   }
+  for (const [part, text] of read(/^xl\/pivotCache\/pivotCacheDefinition[^/]*\.xml$/)) {
+    for (const [, head = '', items = ''] of text.matchAll(/<(?:\w+:)?sharedItems( [^>]*[^/>])>([^]*?)<\/(?:\w+:)?sharedItems>/g)) {
+      const is = (name: string): boolean => /^(?:1|true)$/.test(attribute(head, name) ?? ''), isNo = (name: string): boolean => /^(?:0|false)$/.test(attribute(head, name) ?? '');
+      const has = (item: RegExp): boolean => item.test(items);
+      if ((!is('containsBlank') && has(/<(?:\w+:)?m[ />]/)) || (isNo('containsString') && has(/<(?:\w+:)?s /)) || (is('containsInteger') && has(/<(?:\w+:)?n [^>]*v="-?\d*\.\d/)))
+        tell('A field of a pivot cache has an item of a kind that it does not tell', `${part}: ${head}`);
+    }
+  }
   for (const [name, text] of read(/^xl\/(?:worksheets|tables)\/[^/]*\.xml$/)) for (const [sort, first = ''] of text.matchAll(/<(?:\w+:)?sortState ([^>]*)>.*?<\/(?:\w+:)?sortState>/gs)) {
     const area = parseRange(attribute(` ${first}`, 'ref') ?? ''), isAcross = /columnSort="(?:1|true)"/.test(first), asked = new Set<string>();
     for (const [tag] of sort.replace(/<mc:Fallback>.*?<\/mc:Fallback>/gs, '').matchAll(/<(?:\w+:)?sortCondition [^>]*>/g)) {

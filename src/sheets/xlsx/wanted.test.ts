@@ -5,6 +5,7 @@ import { applyAll } from '../../core/document/op.ts';
 import { Package } from '../../core/package/opc.ts';
 import { richText } from '../../core/text/text.ts';
 import { createWorkbook, read, write, type CellComment, type NewSheet, type Workbook } from '../index.ts';
+import type { PivotCache, PivotValue } from '../model.ts';
 import { select } from '../edit/selection.ts';
 import { insertSlicers } from '../edit/slicers.ts';
 import { calculate } from '../formula/index.ts';
@@ -79,4 +80,19 @@ test('slicers never say that their pivot cache is 0, which a workbook may call i
   expect(await partOf(workbook, '/xl/workbook.xml')).toContain('<pivotCache cacheId="0"');
   expect(await partOf(workbook, '/xl/slicerCaches/slicerCache1.xml')).toContain('<tabular pivotCacheId="1"');
   expect(await partOf(workbook, '/xl/pivotCache/pivotCacheDefinition0.xml')).toContain('<x14:pivotCacheDefinition pivotCacheId="1"');
+});
+
+test('a field of a pivot cache tells the kinds of all its items, also of those that no record has any more', async () => {
+  const headOf = async (items: readonly PivotValue[]): Promise<string> => {
+    const rows = [['Kind', 'Count'], [1, 1], [2, 2]];
+    const made = createWorkbook({ sheets: [{ name: 'S', rows }, { name: 'P', pivots: [{ source: 'S!A1:B3', at: 'A3', rows: ['Kind'], values: ['Count'] }] }] });
+    const [[key, cache]] = Object.entries(made.pivotCaches!) as [[string, PivotCache]], [kind, ...others] = cache.fields;
+    const workbook = { ...made, pivotCaches: { [key]: { ...cache, fields: [{ ...kind!, items: [1, 2, ...items] }, ...others] } } };
+    return /<sharedItems[^>]*>/.exec(await partOf(workbook, `/xl/pivotCache/pivotCacheDefinition${key}.xml`))![0];
+  };
+  const number = 'containsNumber="1"', whole = `${number} containsInteger="1" minValue="1" maxValue="2"`;
+  expect(await headOf([])).toBe(`<sharedItems containsSemiMixedTypes="0" containsString="0" ${whole} count="2">`);
+  expect(await headOf([null])).toBe(`<sharedItems containsString="0" containsBlank="1" ${whole} count="3">`);
+  expect(await headOf(['old'])).toBe(`<sharedItems containsMixedTypes="1" ${whole} count="3">`);
+  expect(await headOf([1.5])).toBe(`<sharedItems containsSemiMixedTypes="0" containsString="0" ${number} minValue="1" maxValue="2" count="3">`);
 });
