@@ -42,7 +42,8 @@ What they still show otherwise:
 
 - .odp in PowerPoint: of 310 kinds of animations 85 are lost, and text along a path, in columns or upright, which PowerPoint's own .odp loses too.
 - .ppt in PowerPoint: text has no glow (`neon`). Letter spacing, capitals and highlighting are lost, for they stand in a part whose checksum we do not know.
-- PowerPoint does not draw PICT pictures (`pictures.ppt`), and without a window no table styles of a presentation's own, so those were not compared.
+- PowerPoint does not draw PICT pictures (`pictures.ppt`), and without a window no table styles of a presentation's own, so those were not compared picture by picture. With a window it does draw the one that we
+  write: Evan opened `n-own-red.pptx` on 2026-12-26 and its table is orange, as meant. A plain grid in a PDF or picture that PowerPoint made unseen is therefore no fault of the file.
 - Not as in PowerPoint yet: text spread over the line, the corners of outlines of bodies, letters filled with a picture.
 - Word documents: 1,051 features one by one in .docx, .doc, .rtf and .odt, and 1,318 documents after random edits: Word 2021 opens all of them. In .docx 964 features are what was meant;
   of the other 87 most are kinds of controls that Word does not count and descriptions that it reads but does not report.
