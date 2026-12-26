@@ -7,7 +7,7 @@ as it was, without being drawn. Editing is in `drawing/edit/`, charts in `core/c
 ## Color (`core/color.ts`, `ooxml/color.ts`)
 
 - [x] Theme colors through the color map, the placeholder color, preset names (all 140 and their dark/light twins), system colors, RGB, HSL, scRGB
-- [x] The indexed palette of spreadsheets, and one of the file's own
+- [x] The indexed palette of spreadsheets, and one of the file's own; colors that Excel 2010 and later write for old ones, with their number and the changes already made
 - [x] Changes: `tint`, `shade`, `comp`, `inv`, `gray`, `gamma`, `invGamma`, and `hue`, `sat`, `lum`, `red`, `green`, `blue`, `alpha` with `Mod` and `Off`; in the order in
   which they are written. `tint` and `shade` count light, the others HSL
 - [x] The tint of spreadsheets, Word's `themeTint` and `themeShade`

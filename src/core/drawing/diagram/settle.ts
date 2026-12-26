@@ -43,7 +43,9 @@ export function settle(diagram: DiagramFrame, media: AllMedia, { frame = diagram
   if (!shapes?.length || untouched.get(shapes) === name) return { drawing: diagram };
   const drawing = openPart(parts.drawing, media);
   if (!drawing.root) return { drawing: diagram };
-  const open = openDiagram(diagram, media), before = readDrawn(drawing.root, { data: undefined, layout: undefined, colors: undefined, ...open.parts }, id, drawing.read);
+  // The colors and the layout that the shapes were read with: the diagram may have been given others since.
+  const open = openDiagram(diagram, media), { layout, colors } = diagram.drawn ? openDiagram({ parts: diagram.drawn.parts }, media).parts : open.parts;
+  const before = readDrawn(drawing.root, { data: open.parts.data, layout, colors }, id, drawing.read);
   if (equal(before, shapes)) {
     untouched.set(shapes, name);
     return { drawing: diagram };

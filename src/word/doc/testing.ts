@@ -20,6 +20,7 @@ export const trip = (blocks: readonly (Block | string)[], parts: Partial<Omit<Wo
 export const inlines = (document: WordDocument, index = 0): readonly Inline[] => (document.body.blocks[index] as Extract<Block, { type: 'paragraph' }>).content;
 export const words = ({ blocks }: RichText): string[] => blocks.map((block) => ('content' in block ? block.content.map(({ text: own }) => own ?? '·').join('') : 'table'));
 
+export const RED = { style: 'single', width: 1, color: { rgb: 'FF0000' } } as const;
 export const cell = (content: string | RichText, props = {}): TableCell => ({ props, content: typeof content === 'string' ? text(content) : content });
 export const table = (rows: readonly (readonly TableCell[])[], more: Partial<Table> = {}): Block => ({ type: 'table', props: {}, columns: [100, 50, 200], rows: rows.map((cells) => ({ props: {}, cells })), ...more }) as never;
 export const tableOf = (document: WordDocument, index = 0): Table => document.body.blocks[index] as never;

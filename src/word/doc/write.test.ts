@@ -13,7 +13,7 @@ import { LONGEST_PARAGRAPH } from './pages.ts';
 import { read } from './read.ts';
 import { readSettings, writeSettings } from './settings.ts';
 import { readStyleHeads } from './styles.ts';
-import { PIXEL, embed, inlines, media, paragraph, picture, run, table, text, trip, words } from './testing.ts';
+import { PIXEL, RED, embed, inlines, media, paragraph, picture, run, table, text, trip, words } from './testing.ts';
 import { write } from './write.ts';
 
 it('writes text of any language, with tabs and breaks', () => {
@@ -31,7 +31,6 @@ it('writes formatting of characters and paragraphs', () => {
   expect(body.blocks[0]).toMatchObject({ props: layout, content: [{ text: 'a', props: look }, { text: 'b' }] });
   expect(body.blocks[1]).toMatchObject({ props: {} });
 });
-const RED = { style: 'single', width: 1, color: { rgb: 'FF0000' } } as const;
 it('writes formatting that is too long for a page into the Data stream', () => {
   const tabs = Array.from({ length: 60 }, (_, i) => ({ at: 10 + i * 10, align: 'start' as const })), layout: ParagraphProps = {
     tabs, borderTop: RED, borderBottom: RED, borderStart: RED, borderEnd: RED, shading: { fill: { rgb: 'EEEEEE' } },

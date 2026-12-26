@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import type { Format } from '../src/core/document/document.ts';
 import { applyAll, get, type Op, type Path } from '../src/core/document/op.ts';
 import { drawnShapes } from '../src/core/drawing/diagram-shapes.ts';
-import { insertDiagram, removePoints, selectPoints } from '../src/core/drawing/edit/diagram/index.ts';
+import { insertDiagram, removePoints, selectPoints, setColors } from '../src/core/drawing/edit/diagram/index.ts';
 import type { DiagramFrame, Drawing, Group, Shape } from '../src/core/drawing/model.ts';
 import { embedded, paragraph, plainText, richText } from '../src/core/text/text.ts';
 import { createSheet, createWorkbook } from '../src/sheets/create.ts';
@@ -81,6 +81,11 @@ describe.each(FORMATS)('%s', (_, format, path, made) => {
   test('what is typed into a point and into its shape at once', async () => {
     const { after } = await at((shapes, all) => ({ path: [...shapes, box(all, 'Two'), 'text'], delta: [{ insert: 'A' }] } as Op), () => ({ path: [...path, 'content', 'points', 1, 'text'], delta: [{ retain: 3 }, { insert: 'B' }] } as Op));
     expect([after.type, said(after), textsOf(after)]).toEqual(['diagram', ['One', 'ATwoB', 'Three'], ['One', 'ATwoB', 'Three']]);
+  });
+
+  test('other colors are no change to its shapes', async () => {
+    const start = await file, document = await saved(format, applyAll(start, setColors(start, { diagram: { path }, points: [] }, 'accent2_1').ops)), { content } = get(document, path) as DiagramFrame;
+    expect(content!.points.map(({ look }) => look)).toEqual([undefined, undefined, undefined]);
   });
 
   test('nothing is touched if nothing was changed', async () => {

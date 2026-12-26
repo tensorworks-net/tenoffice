@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
-import type { Shape } from '../../drawing/model.ts';
+import type { Drawing, Shape } from '../../drawing/model.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../records.ts';
 import { ArtPictures } from './blips.ts';
 import { focused } from './fill.ts';
+import { writeMetro } from './metro-write.ts';
 import { patternBitmap } from './patterns.ts';
 import { artArray, readProperties, writeProperties, type ArtArray, type ArtProps } from './properties.ts';
 import { readDrawings, type ArtHost } from './read.ts';
@@ -272,4 +273,19 @@ test('what holds for all shapes does not frame, fill or shadow pictures', () => 
   expect([picture.fill, picture.line, picture.effects]).toEqual([undefined, undefined, undefined]);
   expect(read({ type: 75, props: { pib: 1, fShadow: true } }, { defaults }).effects?.outerShadow).toBeDefined();
   expect(read({ type: 1 }, { defaults }).effects?.outerShadow).toBeDefined();
+});
+
+// Of all 17 diagrams in files of PowerPoint the picture for older versions is larger than the diagram, by up to 15 points on one side.
+test('what stands for a shape in older versions covers more than it, and the DrawingML knows its box', () => {
+  const box = { x: 14, y: 24, width: 90, height: 40 }, glow = { glow: { radius: 5, color: { theme: 'accent1' } } } as const, plain = { type: 'shape', id: '1025', frame: box, geometry: { preset: 'rect' }, effects: glow } as const;
+  const picture = { type: 'picture', id: '1025', frame: box, image: { type: 'image' }, effects: glow } as const;
+  const frameOf = (known: Drawing, type: number, anchor: readonly number[]): unknown => read({ type, anchor, props: { metroBlob: writeMetro(known, {})! } }).frame;
+  expect(frameOf(plain, 75, [10, 20, 100, 50])).toEqual(box);
+  expect(frameOf({ ...plain, frame: { ...box, rotation: 40 } }, 75, [10, 18, 100, 50])).toEqual({ ...box, rotation: 40 });
+  expect(frameOf(picture, 75, [10, 20, 100, 50])).toEqual(box);
+  // Moved, made larger at one corner, or something that every version can draw: the old records are right.
+  for (const [known, type, anchor] of [[plain, 75, [40, 20, 100, 50]], [picture, 75, [14, 24, 100, 50]], [plain, 1, [10, 20, 100, 50]]] as const) {
+    const [x, y, width, height] = anchor;
+    expect(frameOf(known, type, anchor)).toEqual({ x, y, width, height });
+  }
 });

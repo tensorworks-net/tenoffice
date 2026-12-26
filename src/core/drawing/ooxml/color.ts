@@ -10,6 +10,10 @@ const THEME_COLORS: ReadonlySet<string> = new Set<ThemeColorName>([
 const ANGLES: ReadonlySet<string> = new Set(['hue', 'hueOff']);
 const WITHOUT_VALUE: ReadonlySet<string> = new Set(['comp', 'inv', 'gray', 'gamma', 'invGamma']);
 
+// Beside a number of the old palette Excel writes the color as it is seen, and yet the changes that made it from the one of that
+// number, from gamma to invGamma.
+const OF_PALETTE = 'a14:legacySpreadsheetColorIndex';
+
 type Base = (attributes: Readonly<Record<string, string>>) => Color | undefined;
 const BASES: Readonly<Record<string, Base>> = {
   srgbClr: ({ val = '' }) => (/^[\da-f]{6}$/i.test(val) ? { rgb: val.toUpperCase() } : undefined),
@@ -32,11 +36,12 @@ export function readColors(parent: XmlElement | undefined): Color[] {
   return [...elements(parent)].flatMap((element) => {
     const base = entryOf(BASES, localName(element))?.(element.attributes);
     if (!base) return [];
-    const changes = [...elements(element)].flatMap((change): ColorChange[] => {
+    const all = [...elements(element)].flatMap((change): ColorChange[] => {
       const name = localName(change), text = change.attributes['val'];
       const value = WITHOUT_VALUE.has(name) ? 0 : ANGLES.has(name) ? angle(text) : fraction(text);
       return value === undefined ? [] : [[name, value]];
     });
+    const changes = OF_PALETTE in element.attributes ? all.slice(all.findIndex(([name]) => name === 'invGamma') + 1) : all;
     return [changes.length ? { ...base, changes } : base];
   });
 }

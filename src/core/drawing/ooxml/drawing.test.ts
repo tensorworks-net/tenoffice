@@ -5,6 +5,7 @@ import { namespaces } from '../../package/namespaces.ts';
 import { child, parseXml, serialize, type XmlElement } from '../../package/xml.ts';
 import type { Drawing, Group } from '../model.ts';
 import { MediaReader, MediaWriter, readTarget, type ReadContext, type WriteContext } from './context.ts';
+import { readColor } from './color.ts';
 import { withTextColors } from './diagram-text.ts';
 import { readDrawing, readDrawings, readGraphic, writeDrawing, writeGraphic, type Vocabulary } from './drawing.ts';
 import { ShapeIds, ShapeNumbers } from './ids.ts';
@@ -239,6 +240,12 @@ test('the texts of a diagram have the colors that its color part has for their b
   });
   // '{5}' somebody gave a style of its own.
   expect(read.children.map((shape) => /fontRef idx="minor"><a:schemeClr val="(\w+)"/.exec(serialize(shape as XmlElement))?.[1])).toEqual(['dk2', 'tx1', 'lt1', 'lt1']);
+});
+
+test('a color with a number of the old palette has its changes made already', () => {
+  const changes = '<a:gamma/><a:shade val="46275"/><a:invGamma/><a:alpha val="50000"/>', color = (attribute: string) => readColor(element(`<x><a:srgbClr val="767647"${attribute}>${changes}</a:srgbClr></x>`));
+  expect(color('')?.changes).toHaveLength(4);
+  expect(color(' a14:legacySpreadsheetColorIndex="43"')).toEqual({ rgb: '767647', changes: [['alpha', 0.5]] });
 });
 
 test('table styles', () => {

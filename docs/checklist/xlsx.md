@@ -90,6 +90,7 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [x] Computing them again (`sheets/pivots/`), from a range, a table, a name, or the records alone: rows, columns, pages, several values; groups of dates and numbers; all functions and shares; subtotals above and below, grand totals; sorting by labels, lists and values; filters by hand, by label, by value and the first so many; calculated fields; compact, outline and tabular layout, repeated and merged labels, blank lines. `test/pivots.corpus.ts` compares with what Excel has saved
 - [x] Making them, changing their fields, refreshing (`createPivot`, `changePivot`, `refreshPivot` in `sheets/edit`, `pivots` of `createWorkbook`); cells keep the look they had
 - [x] What was changed is written from the model, with the attributes, formats and extensions of the XML it was read from. If the items of a slicer changed, Excel is told to refresh
+- [x] A table that would have more lines than the sheet has rows or columns, or more than five million cells, is refused (`size`) before it is made, also while reading: with their empty items three fields of 2,000 ask for billions
 - [~] Calculated items: kept with what they last gave, and worked out where their formula names items of one field
 - [ ] Data from cubes and connections, several ranges as one source: shown and kept, not computed
 - [-] Slicers and timelines follow a refresh here only in what they show

@@ -5,7 +5,7 @@ import type { Block, Paragraph, RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import type { Table, TableCell, WordDocument } from '../model.ts';
 import { read } from './read.ts';
-import { cell, paragraph, table, tableOf, text, trip, words } from './testing.ts';
+import { RED, cell, paragraph, table, tableOf, text, trip, words } from './testing.ts';
 import { write } from './write.ts';
 
 it('writes tables with merged cells, borders, shading and padding', () => {

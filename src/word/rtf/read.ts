@@ -63,11 +63,11 @@ function readFile(data: Uint8Array, options: ReadOptions, isFragment: boolean): 
   const settler = new Settler(bare, reader, plain, pard, textFlows(reader.chains)), settle = (text: RichText): RichText => settler.text(text);
   const each = <T extends object>(texts: Readonly<Record<string, T>>, change: (value: T) => T): Record<string, T> => Object.fromEntries(Object.entries(texts).map(([id, value]) => [id, change(value)]));
   // A section may have its header twice, of which the last counts.
-  const body = settle(content), used = new Set(allSections({ ...bare, body }).flatMap(({ headers, footers }) => [headers, footers].flatMap((which) => Object.values(which ?? {}))));
+  const text = settle(content), used = new Set(allSections({ ...bare, body: text }).flatMap(({ headers, footers }) => [headers, footers].flatMap((which) => Object.values(which ?? {}))));
   const headers = Object.fromEntries(Object.entries(reader.stories).filter(([id]) => used.has(id)));
   const separators = each(reader.separators, (parts) => each(parts, settle)) as NoteSeparators;
   return {
-    ...bare, body, headers: each(headers, settle), comments: each(reader.comments, (comment) => ({ ...comment, content: settle(comment.content) })),
+    ...bare, body: text, headers: each(headers, settle), comments: each(reader.comments, (comment) => ({ ...comment, content: settle(comment.content) })),
     ...(Object.keys(separators).length && { noteSeparators: separators }),
   };
 }

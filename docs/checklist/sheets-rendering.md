@@ -40,6 +40,7 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - **A sheet without `defaultRowHeight`** has rows as high as its default font needs. LibreOffice takes 12.8 pt
 - **`showZeros="0"`** holds in print too; **`applyFill`, `applyAlignment`…** say nothing about whether the cell's own format counts
 - **Orientation** holds even with `usePrinterDefaults`
+- **A sheet that is a chart** fills its page up to the margins, which is how large Excel says it is in old files. LibreOffice's is smaller
 - **Text beside the edge of a cell** has 2 pixels of room on the left and 3 on the right
 - **Manual page breaks** do not count when a sheet is fitted to pages
 - **The font of a run in rich text** is complete, so what it does not say is plain, even in a bold cell. Automatic color is black;
