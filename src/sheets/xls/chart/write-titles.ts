@@ -121,12 +121,13 @@ export function writeLabel(
   });
 }
 
-// In a series' look: which labels there are, for programs that go by that.
+// In a series' look: which labels there are, for programs that go by that. Category and percent have a bit for each and one for both, or
+// Excel does not open the file.
 export function writeAttached(
   { records }: LookTarget, { showValue, showPercent, showCategory, showSize, showSeries }: LabelLook,
 ): void {
   records.record(C.AttachedLabel, (out) => out.u16(
-    (showValue ? 1 : 0) | (showPercent && !showCategory ? 2 : 0) | (showPercent && showCategory ? 4 : 0)
+    (showValue ? 1 : 0) | (showPercent ? 2 : 0) | (showPercent && showCategory ? 4 : 0)
       | (showCategory ? 0x10 : 0) | (showSize ? 0x20 : 0) | (showSeries ? 0x40 : 0),
   ));
 }

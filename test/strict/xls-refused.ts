@@ -33,6 +33,7 @@ export function checkRefused(records: readonly XlsRecord[], tell: Tell): void {
     if (name === 'List12') part = u16(data, HEAD);
     if (name === 'DXF' && !(data[HEAD]! & 1)) tell('A look of a table style or a sort lacks the first bit, and Excel does not open the file');
     else if (name === 'Legend' && !(u16(data, 18) & 2)) tell('A legend lacks its second bit, and Excel does not open the file');
+    else if (name === 'AttachedLabel' && (u16(data) & 6) === 4) tell('Labels show category and percent but not percent, and Excel does not open the file');
     else if (name === 'Obj') {
       const list = listOf(data);
       if (list !== undefined && !LISTS.has(list)) tell('A list is of a kind that Excel does not know', list);

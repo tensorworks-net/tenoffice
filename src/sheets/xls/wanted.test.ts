@@ -141,6 +141,16 @@ test('a legend that stands freely has the bit that is to be ignored', async () =
   expect(await flagsOf({ x: 0.6, y: 0.3 })).toBe('07011200');
 });
 
+test('labels with category and percent have a bit for each and one for both', async () => {
+  const workbook = book({ charts: [{ kind: 'pie', data: 'A1:B3', at: 'E1:L16' }] }), [sheet] = workbook.sheets, [placed] = sheet!.drawings!;
+  const bitsOf = async (labels: object): Promise<string[]> => {
+    const drawing = placed!.drawing as Extract<Drawing, { type: 'chart' }>, series = drawing.chart.series.map((one) => ({ ...one, labels }));
+    return [...new Set(await recordsOf({ ...workbook, sheets: [{ ...sheet!, drawings: [{ ...placed!, drawing: { ...drawing, chart: { ...drawing.chart, series } } }] }] }, C.AttachedLabel))];
+  };
+  expect(await bitsOf({ showPercent: true })).toEqual(['0200']);
+  expect(await bitsOf({ showPercent: true, showCategory: true })).toEqual(['1600']);
+});
+
 test('rows that nobody has set say how high they are by the font of the sheet, for LibreOffice goes by that', async () => {
   const heights = async (more: Omit<NewSheet, 'name'> = {}): Promise<unknown> => [...new Set((await recordsOf(book(more), RECORD.Row)).map((row) => (parseInt(row.slice(14, 16) + row.slice(12, 14), 16) & 0x7fff) / 20))];
   expect(await heights()).toEqual([15]);

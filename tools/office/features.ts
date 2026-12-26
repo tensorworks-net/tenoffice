@@ -300,6 +300,17 @@ const SLICERS = (): Record<string, Made> => ({ 'table-slicer': edited(one(TABLE(
 
 // ---- formulas ----
 
+// Everything that the labels of a chart can show, in each combination.
+const SHOWN = ['showValue', 'showCategory', 'showPercent', 'showSeries', 'showLegendKey'] as const;
+const LABELS = (): Record<string, Made> => Object.fromEntries((['pie', 'column', 'area', 'scatter'] as const).flatMap((kind) =>
+  Array.from({ length: 2 ** SHOWN.length - 1 }, (_, i) => i + 1).map((bits): [string, Made] => {
+    const all = SHOWN.filter((_, i) => bits >> i & 1), labels = Object.fromEntries(SHOWN.map((name) => [name, all.includes(name)]));
+    const { sheets: [sheet], ...rest } = one({ charts: [{ kind, data: 'C1:D11', at: 'H1:N12' }] }) as Workbook;
+    const drawings = sheet!.drawings!.map((placed) => (placed.drawing.type !== 'chart' ? placed
+      : { ...placed, drawing: { ...placed.drawing, chart: { ...placed.drawing.chart, series: placed.drawing.chart.series.map((series) => ({ ...series, labels })) } } }));
+    return [`labels-${kind}-${all.map((name) => name.slice(4)).join('-')}`, { ...rest, sheets: [{ ...sheet!, drawings }] }];
+  })));
+
 const FORMULAS = (): Record<string, Made> => of('formula', {
   plain: calculate(cells([[1, 2, 3], [{ formula: 'SUM(A1:C1)' }, { formula: 'A1&" "&B1' }, { formula: 'A1=B1' }, { formula: '1/0' }, { formula: 'IF(A1>0,"","x")' }], [{ formula: 'T!A1*2' }, { formula: "SUM(S:T!A1)" }, { formula: 'A:A B1:B9' }, { formula: '-A1^2%' }]], {}, { sheets: [{ name: 'T', rows: [[7]] }] })),
   array: calculate(cells([[1, 2, 3], [4, 5, 6], [{ formula: 'A1:C1*A2:C2', array: 'A3:C3' }], [{ formula: 'SUM(A1:C1*A2:C2)', array: 'A4' }], [{ formula: 'TRANSPOSE(A1:C2)', array: 'A5:B7' }]])),
@@ -310,7 +321,7 @@ const FORMULAS = (): Record<string, Made> => of('formula', {
 });
 
 export const features = async (): Promise<Readonly<Record<string, Workbook>>> => {
-  const made = [CELLS, SHEETS, PAGES, CONDITIONS, VALIDATIONS, FILTERS, BESIDE, PIVOTS, SLICERS, FORMULAS].map((group) => group());
+  const made = [CELLS, SHEETS, PAGES, CONDITIONS, VALIDATIONS, FILTERS, BESIDE, PIVOTS, SLICERS, LABELS, FORMULAS].map((group) => group());
   return Object.fromEntries(await Promise.all(Object.entries(Object.assign({}, ...made) as Record<string, Made>).map(async ([name, book]) => [name, name === 'formula-waiting' ? await book : await calculate(await book)] as const)));
 };
 
