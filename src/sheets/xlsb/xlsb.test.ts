@@ -44,6 +44,8 @@ test('values of every kind, and how rows and columns are', async () => {
     grid.rows(1, 2, { height: 30, custom: true });
     grid.rows(5, 3, { hidden: true, level: 2 });
     grid.rows(40, 2, { format: { font: { bold: true } }, collapsed: true, height: 21 });
+    grid.rows(50, 2, { thickTop: true });
+    grid.rows(52, 1, { thickBottom: true });
     grid.columns(1, 3, { width: 20, custom: true, format: { number: '0.0' } });
   }));
 });

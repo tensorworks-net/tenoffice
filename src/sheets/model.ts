@@ -139,6 +139,8 @@ export interface RowInfo {
   readonly hidden?: boolean;
   readonly level?: number;                 // of the outline
   readonly collapsed?: boolean;
+  readonly thickTop?: boolean;             // has a border there that takes room: more than the text needs, a pixel for each
+  readonly thickBottom?: boolean;
   readonly format?: CellFormat;            // for cells that are not there
 }
 export interface ColumnInfo {

@@ -59,13 +59,15 @@ const splitAreas = (formula: string): string[] => (formula.replace(/^\((.*)\)$/s
 
 export const printAreas = (workbook: Workbook, sheet: Sheet): CellRange[] => areasOf(workbook, sheet, 'Print_Area').map(rangeOf);
 
-// Whole columns or rows, of which no more is printed than has something in it.
-export const isEndless = ({ bottom, right }: CellRange): boolean => bottom === MAX_ROWS - 1 || right === MAX_COLUMNS - 1;
+// Whole columns or rows, of which no more is printed than has something in it. A:IV was the whole sheet before Excel 2007.
+const OLD_COLUMNS = 256;
+const isEndlessAcross = ({ left, right, bottom }: CellRange): boolean => right === MAX_COLUMNS - 1 || (left === 0 && right === OLD_COLUMNS - 1 && bottom === MAX_ROWS - 1);
+export const isEndless = (area: CellRange): boolean => area.bottom === MAX_ROWS - 1 || isEndlessAcross(area);
 export function withEnd(area: CellRange, contents: CellRange | undefined): CellRange[] {
   if (!isEndless(area)) return [area];
   if (!contents || area.top > contents.bottom || area.left > contents.right) return [];
   return [{
-    ...area, ...(area.bottom === MAX_ROWS - 1 && { bottom: contents.bottom }), ...(area.right === MAX_COLUMNS - 1 && { right: contents.right }),
+    ...area, ...(area.bottom === MAX_ROWS - 1 && { bottom: contents.bottom }), ...(isEndlessAcross(area) && { right: contents.right }),
   }];
 }
 

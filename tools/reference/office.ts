@@ -16,6 +16,7 @@ const files = (await readdir(directory)).filter((name) => name.endsWith('.pdf'))
 let count = 0;
 await pool(files, 4, async (name) => {
   const document = documents.get(name.slice(0, name.indexOf('.')));
-  if (document && await keepPdf(document, 'reference-office', 'Office 2021 for Windows', async () => new Uint8Array(await readFile(join(directory, name))))) count++;
+  const keep = async (): Promise<void> => { if (document && await keepPdf(document, 'reference-office', 'Office 2021 for Windows', async () => new Uint8Array(await readFile(join(directory, name))))) count++; };
+  await keep().catch((error: unknown) => console.log(name, String(error).split('\n').slice(0, 2).join(' '))); // an empty workbook has no page
 });
 console.log(`${count} new, of ${files.length}`);

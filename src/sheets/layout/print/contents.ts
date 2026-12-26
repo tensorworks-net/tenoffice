@@ -2,6 +2,8 @@
 // included, and as far as text goes on over empty cells. And which pages have something on them, for LibreOffice leaves out the
 // others: one cell at the very end of a sheet makes millions, and so a page is painted to find out only if there is no other way.
 // A fill alone makes a sheet longer, but no page worth printing.
+import type { Frame } from '../../../core/drawing/model.ts';
+import { outlineOf, reachOf } from '../../../core/drawing/paint/reach.ts';
 import { maxOf, minOf } from '../../../core/lists.ts';
 import type { Rect, Scene } from '../../../core/paint/scene.ts';
 import { isRichText, type RichText } from '../../../core/text/text.ts';
@@ -27,6 +29,7 @@ const ON_EMPTY: ReadonlySet<ConditionalRule['type']> = new Set(['formula', 'cell
 const LONG = 1000;                         // characters
 const LEANING = 16;                        // columns that slanted text may reach over
 const isPrinted = ({ item: { printed } }: { readonly item: SheetDrawing }): boolean => printed !== false;
+const NEARLY = 0.01;                       // points
 const BARE = { pixel: 0, marks: false, gridLines: false, plain: true };
 
 export const printsEmptyPages = ({ dialect }: Workbook, { emptyPages = dialect !== 'opendocument' }: SheetEnvironment): boolean => emptyPages;
@@ -63,7 +66,7 @@ export class SheetContents implements ShownPages, Ends {
     this.#addCells();
     this.#addMerges((merge) => { rows?.measure(merge.top, merge.bottom); });
     for (const { frame, item: { anchor } } of placedDrawings(this.#sheet, geometry).filter(isPrinted)) if (!('to' in anchor)) rows?.reach(0, frame.y + frame.height); // that end between cells
-    for (const { frame } of placedDrawings(this.#sheet, geometry).filter(isPrinted)) this.#add(this.#perhaps, this.#cellsIn(frame));
+    for (const { item, frame } of placedDrawings(this.#sheet, geometry).filter(isPrinted)) this.#add(this.#perhaps, this.#cellsUnder(item, frame));
     for (const { cell } of (this.#sheet.sparklines ?? []).flatMap(({ lines }) => lines)) {
       const at = parseCell(cell);
       if (at) this.#add(this.#perhaps, { top: at.row, left: at.column, bottom: at.row, right: at.column });
@@ -267,9 +270,15 @@ export class SheetContents implements ShownPages, Ends {
     return false;
   }
   // Where a box on the sheet is.
-  #cellsIn({ x, y, width, height }: Rect): CellRange {
-    const { rows } = this.#geometry, ends = [columnAt(this.#geometry, x + 0.01), columnAt(this.#geometry, x + width - 0.01)];
-    return { top: rows.at(y), left: minOf(ends), bottom: rows.at(y + height - 0.01), right: maxOf(ends) };
+  // For Excel a drawing is as large as it is seen, with its outline and its shadow, and has the cell that begins where it ends.
+  #cellsUnder({ drawing }: SheetDrawing, frame: Frame): CellRange {
+    if (this.#environment.paper?.printer === undefined) return this.#cellsIn(frame);
+    const { theme } = this.#workbook, { right, bottom } = reachOf({ ...drawing, frame }, theme) ?? { right: outlineOf(drawing, theme), bottom: outlineOf(drawing, theme) };
+    return this.#cellsIn({ ...frame, width: Math.max(0, frame.width + right), height: Math.max(0, frame.height + bottom) }, NEARLY);
+  }
+  #cellsIn({ x, y, width, height }: Rect, more = -NEARLY): CellRange {
+    const { rows } = this.#geometry, ends = [columnAt(this.#geometry, x + NEARLY), columnAt(this.#geometry, x + width + more)];
+    return { top: rows.at(y), left: minOf(ends), bottom: rows.at(y + height + more), right: maxOf(ends) };
   }
 }
 

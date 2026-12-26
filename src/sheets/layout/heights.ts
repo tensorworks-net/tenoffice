@@ -1,10 +1,10 @@
 // How high rows are whose height follows their text. Measured when they come into sight, and again whenever they are
 // painted, for that costs little: what was measured before is remembered with the text.
-import type { Cell, CellFormat, Sheet, Workbook } from '../model.ts';
+import type { Cell, CellFormat, RowInfo, Sheet, Workbook } from '../model.ts';
 import { formatOf } from '../format.ts';
 import { type CellRange, MAX_COLUMNS } from '../grid.ts';
 import type { SheetEnvironment } from './environment.ts';
-import { isAutomatic, type HeightRule, heightRule, rangeRect, type SheetGeometry } from './geometry.ts';
+import { isAutomatic, type HeightRule, heightRule, rangeRect, type SheetGeometry, widthIfShown } from './geometry.ts';
 import { neededHeight, neededWidth } from './place.ts';
 import type { Looks } from './look.ts';
 import { memoize } from './memo.ts';
@@ -36,10 +36,10 @@ function usualHeights(workbook: Workbook, sheet: Sheet, { again, usual: least }:
 }
 
 // The width that a cell has for its text if that counts for the height of its row. Merged cells never do in Excel, and in an
-// OpenDocument those of a single row do.
+// OpenDocument those of a single row do. Those in hidden columns do in Excel, as if one saw them.
 function widthForText(sheet: Sheet, row: number, column: number, geometry: SheetGeometry, { rules: { measuresAgain } }: Looks): number {
   const merge = mergeAt(sheet, row, column);
-  if (!merge) return geometry.columns.size(column);
+  if (!merge) return geometry.columns.size(column) || (measuresAgain === 'always' ? 0 : widthIfShown(sheet, column, geometry.digit));
   return measuresAgain === 'always' && merge.top === merge.bottom && merge.left === column ? rangeRect(geometry, merge).width : 0;
 }
 
@@ -66,6 +66,9 @@ function* cellsThatCount(sheet: Sheet, area: CellRange): Generator<readonly [row
     yield* found;
   }
 }
+
+// Excel goes by what the row says, not by the borders that its cells have.
+const forBorders = ({ thickTop, thickBottom }: RowInfo = {}): number => ((thickTop ? 1 : 0) + (thickBottom ? 1 : 0)) * PIXEL;
 
 // Excel measures all rows again when it opens a file that nobody set by hand. We believe the file, which mostly comes from Excel itself,
 // but where it cannot be right: one line for a text that takes several.
@@ -110,8 +113,8 @@ export function measureRows(
   }
   let changed = false;
   for (const [row, height] of heights) {
-    const inFile = sheet.grid.row(row)?.height ?? sheet.defaults?.rowHeight ?? height;
-    if (geometry.rows.resize(row, Math.min(MOST_HEIGHT, looks.rules.settled(height, inFile)))) changed = true;
+    const info = sheet.grid.row(row), inFile = info?.height ?? sheet.defaults?.rowHeight ?? height, needed = height + (isAutomatic(sheet, row, rule) ? forBorders(info) : 0);
+    if (geometry.rows.resize(row, Math.min(MOST_HEIGHT, looks.rules.settled(needed, inFile)))) changed = true;
   }
   return changed;
 }
@@ -129,7 +132,7 @@ export function fittingHeight(workbook: Workbook, index: number, geometry: Sheet
     const needed = neededHeight(view.at(row, column), width, view.looks, view.options);
     if (needed > line) height = Math.max(height, needed);
   }
-  return Math.min(MOST_HEIGHT, height);
+  return Math.min(MOST_HEIGHT, height + forBorders(sheet.grid.row(row)));
 }
 
 // The width, as files have it, that a column needs for its text: "AutoFit Column Width". Undefined: there is none.

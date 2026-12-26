@@ -55,9 +55,11 @@ const ROW: Fields<RowInfo> = {
   hidden: ['hidden', flag],
   level: ['outlineLevel', level],
   collapsed: ['collapsed', flag],
+  thickTop: ['thickTop', flag],
+  thickBottom: ['thickBot', flag],
 };
 // What a row says that means nothing here: where it is, and hints for drawing it.
-const ROW_HINTS = new Set(['r', 'spans', 'x14ac:dyDescent', 'thickTop', 'thickBot', 'ph', 'xr:uid']);
+const ROW_HINTS = new Set(['r', 'spans', 'x14ac:dyDescent', 'ph', 'xr:uid']);
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type Attributes = Record<string, string>;

@@ -75,7 +75,7 @@ class CellWriter {
     if (this.#failed) this.#target.failed(this.#failed);
   }
 
-  #row(row: number, { height, custom, hidden, level = 0, collapsed, format }: RowInfo, cells: readonly Entry[]): void {
+  #row(row: number, { height, custom, hidden, level = 0, collapsed, thickTop, thickBottom, format }: RowInfo, cells: readonly Entry[]): void {
     const { records, height: usual } = this.#target, spans: [first: number, last: number][] = [];
     for (const [column] of cells) {
       const span = spans.at(-1);
@@ -84,7 +84,7 @@ class CellWriter {
     }
     records.record(RECORD.RowHdr, (out) => {
       out.u32(row).u32(format ? this.#source.formatIndex(format) : 0).u16(Math.min(Math.round((height ?? usual) * 20), 0x2000))
-        .u8(0);
+        .u8((thickTop ? 1 : 0) | (thickBottom ? 2 : 0));
       out.u8(Math.min(level, 7) | (collapsed ? 8 : 0) | (hidden ? 0x10 : 0) | (custom ? 0x20 : 0) | (format ? 0x40 : 0)).u8(0)
         .u32(spans.length);
       for (const [first, last] of spans) out.u32(first).u32(last);

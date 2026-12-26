@@ -25,6 +25,7 @@ export interface CellNeeds {
   hidesRows(): boolean;                                        // those that the file does not have: that one is there means that it shows
 }
 
+const THICK_TOP = 0x10000000, THICK_BOTTOM = 0x20000000; // of a row
 const PLAIN = internFormat({});            // of a cell that does not look as its row or column says
 const SHARED_OR_ARRAY = 0x01, IN_TABLE = 0x02;                 // what the formula of a cell can be instead of its own
 const CALCULATE = 1;                       // an empty text with this is no result yet
@@ -250,7 +251,7 @@ export class CellReader {
     const row = view.getUint16(at, true), height = view.getUint16(at + 6, true);
     if (biff2) return this.#oldRow(row, height, end - at >= 18 && view.getUint8(at + 10) ? this.#rowFormat(view, at) : undefined);
     if (end - at < 16) return;
-    const flags = view.getUint32(at + 12, true), key = flags & 0x0fff00f7;
+    const flags = view.getUint32(at + 12, true), key = flags & (0x0fff00f7 | THICK_TOP | THICK_BOTTOM);
     const run = this.#run;
     if (run && run.key === key && run.height === height && run.at + run.count === row) run.count++;
     else {
@@ -260,7 +261,8 @@ export class CellReader {
       this.#run = { at: row, count: 1, key, height, info: {
         ...(height & 0x7fff && !(height & 0x8000) && { height: (height & 0x7fff) / 20 }), ...(flags & 0x40 && { custom: true }),
         ...(flags & 0x20 && { hidden: true }),
-        ...(flags & 7 && { level: flags & 7 }), ...(flags & 0x10 && { collapsed: true }), ...(format && { format }),
+        ...(flags & 7 && { level: flags & 7 }), ...(flags & 0x10 && { collapsed: true }),
+        ...(flags & THICK_TOP && { thickTop: true }), ...(flags & THICK_BOTTOM && { thickBottom: true }), ...(format && { format }),
       } };
     }
     if (this.#run?.info.format) this.#ownFormats.add(row);

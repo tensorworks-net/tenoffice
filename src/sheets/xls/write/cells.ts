@@ -21,7 +21,7 @@ import { richString, type StringTable } from './strings.ts';
 import type { StyleTable } from './styles.ts';
 
 const ROOM: CellRange = { top: 0, left: 0, bottom: LAST_ROW, right: LAST_COLUMN };
-const BLOCK = 32, CELL_DEFAULT = 15;
+const BLOCK = 32, CELL_DEFAULT = 15, THICK_TOP = 0x10000000, THICK_BOTTOM = 0x20000000;
 const CALCULATE = 1;                       // for a formula whose result is not known
 const PART_OF_ARRAY = 0x01, PART_OF_TABLE = 0x02;
 const NO_FORMULA: Tokens = { tokens: new Uint8Array(0), extra: new Uint8Array(0) };
@@ -142,14 +142,14 @@ export class CellWriter {
   }
 
   #writeRow(row: number, cells: readonly Entry[] | undefined): void {
-    const { height, custom, hidden, level = 0, collapsed, format } = this.#rows.get(row) ?? {};
+    const { height, custom, hidden, level = 0, collapsed, thickTop, thickBottom, format } = this.#rows.get(row) ?? {};
     const { records, styles } = this.#target;
     records.record(RECORD.Row, (out) => {
       out.u16(row).u16(cells?.[0]?.[0] ?? 0).u16(cells ? cells.at(-1)![0] + 1 : 0);
       // LibreOffice goes by the height also where a bit says that nobody has set it.
       out.u16(height === undefined ? 0x8000 | this.usualRow : Math.min(Math.round(height * 20), 8192)).u32(0);
       out.u32((Math.min(level, 7) | (collapsed ? 0x10 : 0) | (hidden ? 0x20 : 0) | (custom ? 0x40 : 0) | (format ? 0x80 : 0)
-        | 0x100 | ((format ? styles.xf(format) : CELL_DEFAULT) << 16)) >>> 0);
+        | 0x100 | ((format ? styles.xf(format) : CELL_DEFAULT) << 16) | (thickTop ? THICK_TOP : 0) | (thickBottom ? THICK_BOTTOM : 0)) >>> 0);
     });
   }
 

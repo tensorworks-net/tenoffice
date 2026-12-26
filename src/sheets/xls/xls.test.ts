@@ -216,6 +216,11 @@ test('more than three rules for the same cells', async () => {
   expect((await sheetAgain(...parts)).conditions).toEqual(conditions);
 });
 
+test('rows know of thick borders, which take room in Excel', async () => {
+  const fill = (grid: GridBuilder): void => { grid.rows(1, 1, { thickTop: true }); grid.rows(2, 2, { thickBottom: true, height: 20 }); grid.rows(4, 1, { thickTop: true, thickBottom: true }); };
+  expect([...(await again(book(fill))).sheets[0]!.grid.rows()]).toEqual([[1, 1, { thickTop: true }], [2, 2, { thickBottom: true, height: 20 }], [4, 1, { thickTop: true, thickBottom: true }]]);
+});
+
 test('in a sheet that hides its rows, those that the file has show', async () => {
   const { sheets: [sheet] } = await again(book((grid) => grid.rows(1, 2, {}), { defaults: { rowHeight: 15, zeroHeight: true } }));
   expect([...sheet!.grid.rows()]).toEqual([[1, 2, {}]]);

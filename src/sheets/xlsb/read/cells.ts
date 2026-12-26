@@ -188,10 +188,10 @@ export class CellReader {
   // ---- rows ----
 
   #openRow({ view, at, data }: Records): void {
-    const row = view.getUint32(at, true), xf = view.getUint32(at + 4, true), flags = data[at + 11]!;
+    const row = view.getUint32(at, true), xf = view.getUint32(at + 4, true), flags = data[at + 11]!, thick = data[at + 10]! & 3;
     const given = view.getUint16(at + 8, true), height = given === this.#usualHeight && !(flags & CUSTOM) ? 0 : given;
     this.#row = row;
-    const key = height + (flags & 0x7f) * 0x10000, isFormatted = (flags & FORMATTED) !== 0, run = this.#run;
+    const key = height + ((flags & 0x7f) | (thick << 7)) * 0x10000, isFormatted = (flags & FORMATTED) !== 0, run = this.#run;
     if (run && run.key === key && run.xf === (isFormatted ? xf : 0) && run.at + run.count === row) {
       run.count++;
       return;
@@ -202,7 +202,7 @@ export class CellReader {
     this.#run = { at: row, count: 1, key, xf: isFormatted ? xf : 0, info: {
       ...(height && { height: height / 20 }), ...(flags & CUSTOM && { custom: true }), ...(flags & 0x10 && { hidden: true }),
       ...(flags & 7 && { level: flags & 7 }),
-      ...(flags & 8 && { collapsed: true }), ...(format && { format }),
+      ...(flags & 8 && { collapsed: true }), ...(thick & 1 && { thickTop: true }), ...(thick & 2 && { thickBottom: true }), ...(format && { format }),
     } };
   }
 

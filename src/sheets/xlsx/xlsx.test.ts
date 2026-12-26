@@ -121,6 +121,11 @@ test('a shared formula is each cell\'s own, also if the one it is shared from co
   expect(cells(sheet!).map(([, , { formula }]) => formula)).toEqual(['A1*$C$1', 'A2*$C$1', 'A3*$C$1']);
 });
 
+test('rows know of thick borders, which take room in Excel', async () => {
+  const fill = (grid: GridBuilder): void => { grid.rows(1, 1, { thickTop: true }); grid.rows(2, 2, { thickBottom: true, height: 20 }); grid.rows(4, 1, { thickTop: true, thickBottom: true }); };
+  expect([...(await again(withGrid(fill))).sheets[0]!.grid.rows()]).toEqual([[1, 1, { thickTop: true }], [2, 2, { thickBottom: true, height: 20 }], [4, 1, { thickTop: true, thickBottom: true }]]);
+});
+
 test('hidden rows after one with cells stay hidden', async () => {
   const book = withGrid((grid) => {
     grid.cell(2, 0, { value: 1 });

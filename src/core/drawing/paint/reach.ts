@@ -12,12 +12,19 @@ import { placed } from './effects.ts';
 const PIXEL = 0.75, NEARLY = 1e-6;
 const pixels = (length: number): number => Math.max(0, Math.ceil(length / PIXEL - NEARLY)) * PIXEL;
 
+// How much of its outline is outside of its box: half, and all of a flat picture's.
+export function outlineOf(drawing: Drawing, theme: Pick<Theme, 'lines'> | undefined): number {
+  const { style, line = theme?.lines[(style?.line?.index ?? 0) - 1] } = drawing as Drawing & ShapeLook;
+  if (!line?.fill || line.fill.type === 'none') return 0;
+  return (line.width ?? DEFAULT_LINE_WIDTH) / (drawing.type === 'picture' && !/bevelT|extrusionH/.test(drawing.scene3d ?? '') ? 1 : 2);
+}
+
 // Undefined without any of these. Outlines alone do not count, but they widen what is around them.
 export function reachOf(drawing: Drawing, theme: Pick<Theme, 'lines' | 'effects'> | undefined): Reach | undefined {
-  const { frame, style, effects = theme?.effects[(style?.effect?.index ?? 0) - 1], line = theme?.lines[(style?.line?.index ?? 0) - 1] } = drawing as Drawing & ShapeLook;
+  const { frame, style, effects = theme?.effects[(style?.effect?.index ?? 0) - 1] } = drawing as Drawing & ShapeLook;
   const { outerShadow, glow, reflection } = effects ?? {};
   if (!frame || !(frame.rotation || outerShadow || glow?.radius || reflection)) return undefined;
-  const from = lyingBox(frame), box = turnedBox(frame), half = line?.fill && line.fill.type !== 'none' ? (line.width ?? DEFAULT_LINE_WIDTH) / (drawing.type === 'picture' && !/bevelT|extrusionH/.test(drawing.scene3d ?? '') ? 1 : 2) : 0; // all of a flat picture's is outside
+  const from = lyingBox(frame), box = turnedBox(frame), half = outlineOf(drawing, theme);
   let all: Rect = box;
   const add = (rect: Rect, by: number): void => { all = union(all, inflate(rect, by + half)); };
   if (glow?.radius) add(box, glow.radius);

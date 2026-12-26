@@ -22,7 +22,7 @@ const heightsIn = (workbook: Workbook, rows: number, by = environment) => {
 
 test('rows are as high as their lines, unless a height is given or they are hidden', () => {
   const text = { value: 'one two three four five', format: WRAP }; // 8 characters fit into a line, so `four five` does not
-  expect(heightsOf({ cells: { A1: text, A2: text, A3: text }, rows: { 2: { height: 20 }, 3: { hidden: true } } })).toEqual([4 * LINE, 20, 0]);
+  expect(heightsOf({ cells: { A1: text, A2: text, A3: text }, rows: { 2: { height: 20, custom: true }, 3: { hidden: true } } })).toEqual([4 * LINE, 20, 0]);
   expect(heightsOf({ cells: { A1: { value: 'a\nb', format: WRAP }, A2: 'a\nb' } })).toEqual([2 * LINE, LINE, LINE]);
 });
 
@@ -47,6 +47,20 @@ test('in an OpenDocument a cell that is a link and nothing else is one line high
 
 test('merged cells do not make their row higher', () => {
   expect(heightsOf({ cells: { A1: { value: 'one two three four five', format: WRAP } }, merges: ['A1:A2'] })[0]).toBe(LINE);
+});
+
+// OldIssue11573_BlankValues.xlsx
+test('cells in a hidden column count as if it were shown, but not in an OpenDocument', () => {
+  const large = { format: { font: { size: 20 } } }, input: SheetInput = { cells: { A1: 'a', B1: large, B2: { value: 'one two three four five', format: WRAP } }, columns: { B: { hidden: true } } };
+  const shown = heightsOf({ ...input, columns: {} }, 2);
+  expect(shown[0]).toBeGreaterThan(1.5 * LINE);
+  expect(shown[1]).toBe(4 * LINE);
+  expect(heightsOf(input, 2)).toEqual(shown);
+  for (const height of heightsOf(input, 2, { dialect: 'opendocument' })) expect(height).toBeLessThan(1.2 * LINE);
+});
+
+test('a thick border that the row knows of takes a pixel, but not of a height that was set', () => {
+  expect(heightsOf({ cells: { A1: 'a', A2: 'a', A3: 'a' }, rows: { 1: { thickBottom: true }, 2: { thickTop: true, thickBottom: true }, 3: { thickTop: true, height: 20, custom: true } } })).toEqual([LINE + 0.75, LINE + 1.5, 20]);
 });
 
 test('turned text makes the row as high as it is long', () => {

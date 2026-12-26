@@ -27,6 +27,12 @@ const usualWidth = ({ defaults = {} }: Pick<Sheet, 'defaults'>, digit: Digit): n
 
 const NO_DEFAULTS: NonNullable<Sheet['defaults']> = {};
 
+// What a column would take if it were not hidden.
+export function widthIfShown({ grid, defaults = NO_DEFAULTS }: Pick<Sheet, 'grid' | 'defaults'>, column: number, digit: Digit): number {
+  const { width } = grid.column(column) ?? {};
+  return width === undefined ? usualWidth({ defaults }, digit) : widthToPoints(width, digit);
+}
+
 const columnsOf = memoize((infos: Stretches<ColumnInfo>, defaults: NonNullable<Sheet['defaults']>, digit: Digit): Axis => {
   const usual = usualWidth({ defaults }, digit);
   const size = ({ hidden, width }: ColumnInfo): number => (hidden ? 0 : width === undefined ? usual : widthToPoints(width, digit));
@@ -59,7 +65,7 @@ export const heightRule = (workbook: Workbook, { grid, defaults }: Pick<Sheet, '
   const { measuresAgain } = cellRulesOf(workbook);
   if (measuresAgain !== 'elsewhere') return measuresAgain === 'always' ? AGAIN : KEPT;
   const { normal } = looksOf(workbook, fonts), font = normalFont(workbook);
-  if (!defaults?.rowHeight || Math.abs(defaults.rowHeight - normal.height) < 0.1) return KEPT;
+  if (defaults?.rowHeight && Math.abs(defaults.rowHeight - normal.height) < 0.1) return KEPT;
   return isKnown(fonts, font) ? fromElsewhere(normal) : KEPT;
 };
 // Several lines of the default font as they are here: so high was the row where it was measured last, and it would be again. Excel's

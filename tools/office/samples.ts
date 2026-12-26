@@ -6,7 +6,7 @@
 //
 // --only commands: the largest example after each kind of edit by itself, done --steps times.
 // --only charts: every kind of chart with one, two and three series, in every format that has charts.
-// --only real: --edited documents of each format as they are in the corpus, by their hashes, for tools/reference/office.ts.
+// --only real: --edited documents of each format, or of the --formats, as they are in the corpus, by their hashes, for tools/reference/office.ts.
 // --changed: only the examples that are written otherwise than when Office last opened them (test/office/seen). Whether Office still
 // opens those no test can say.
 import './steady.ts';
@@ -34,7 +34,7 @@ import { fonts } from '../environment.ts';
 import * as examples from './examples.ts';
 
 const { values, positionals: [target] } = parseArgs({ allowPositionals: true, options: {
-  edited: { type: 'string', default: '6' }, steps: { type: 'string', default: '12' }, seed: { type: 'string', default: '1' }, only: { type: 'string', default: '' }, trace: { type: 'string', default: '' }, changed: { type: 'boolean', default: false },
+  edited: { type: 'string', default: '6' }, steps: { type: 'string', default: '12' }, seed: { type: 'string', default: '1' }, only: { type: 'string', default: '' }, formats: { type: 'string', default: 'docx,doc,rtf,xlsx,xls,xlsb,pptx,ppt' }, trace: { type: 'string', default: '' }, changed: { type: 'boolean', default: false },
 } });
 if (!target) throw new Error('node tools/office/samples.ts <directory>');
 mkdirSync(target, { recursive: true });
@@ -145,7 +145,7 @@ if (!values.only || values.only === 'edited') for (const [app, formats] of [['wo
 
 // ---- real ones as they are ----
 
-if (values.only === 'real') for (const format of ['docx', 'doc', 'rtf', 'xlsx', 'xls', 'pptx', 'ppt']) {
+if (values.only === 'real') for (const format of values.formats.split(',')) {
   const all = documents.filter((file) => file.format === format), step = Math.max(1, Math.floor(all.length / (Number(values.edited) * 3)));
   for (let at = (seed * 97) % step, made = 0; made < Number(values.edited) && at < all.length; at += step) {
     const { path, sha256 } = all[at]!, source = new Uint8Array(readFileSync(join(LAB, 'corpus', path)));

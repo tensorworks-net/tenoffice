@@ -251,6 +251,18 @@ test('a drawing that goes on over many pages has its height on the first of them
   expect(new Set(heights).size).toBe(1);
 });
 
+test('Excel prints up to the cell that a drawing touches with its end, its outline or its shadow', () => {
+  const look = { id: '1', type: 'shape', geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: '123456' } }, line: { fill: { type: 'none' } } } as const;
+  const thick = { line: { fill: { type: 'solid', color: { rgb: '000000' } }, width: 9 } } as const, shadow = { effects: { outerShadow: { color: { rgb: '000000' }, distance: 30, direction: 90, blur: 0 } } } as const;
+  const last = (to: { readonly cell: string; readonly dx: number; readonly dy: number }, more: object = {}, paper: Paper = { ...SCREEN, printer: 1 }) => {
+    const words = print({ cells: { A1: 'a' }, page: { headings: true, width: 600, height: 400 }, drawings: [{ anchor: { from: { cell: 'B2', dx: 0, dy: 0 }, to }, drawing: { ...look, ...more } }] }, {}, paper).flatMap(({ scene }) => wordsIn(scene));
+    return [words.filter((word) => /^[A-Z]$/.test(word)).at(-1), words.filter((word) => /^\d+$/.test(word)).at(-1)].join('');
+  };
+  const inside = { cell: 'C4', dx: 10, dy: 10 }, atEnd = { cell: 'D5', dx: 0, dy: 0 };
+  expect([last(inside), last(atEnd), last(inside, thick), last(inside, shadow)]).toEqual(['C4', 'D5', 'C5', 'C7']);
+  expect([last(atEnd, {}, SCREEN), last(inside, thick, SCREEN)]).toEqual(['C4', 'C4']);
+});
+
 test('a drawing that is not printed asks for no page, nor makes the sheet smaller', () => {
   const drawing = { id: '1', type: 'shape', geometry: { preset: 'rect' } } as const, far = (printed: boolean): SheetInput =>
     ({ cells: { A1: 1 }, drawings: [{ anchor: { x: 500, y: 300, width: 50, height: 50 }, drawing, printed }], page: { fitWidth: 1, fitHeight: 0 } });
@@ -329,6 +341,7 @@ test('a print area of whole columns ends where the cells do', () => {
   expect(pagesOf('Sheet1!$A$1:$A$8').flat().at(-1)).toBe('8');
   expect(pagesOf('Sheet1!$A:$A')).toEqual(pagesOf('Sheet1!$A$1:$A$30'));
   expect(pagesOf('Sheet1!$2:$30')).toEqual(pagesOf('Sheet1!$A$2:$A$30'));
+  expect(pagesOf('Sheet1!$A:$IV')).toEqual(pagesOf('Sheet1!$A$1:$A$30')); // all columns of an .xls: FoodStorage.xls
   expect(pagesOf('Sheet1!$C:$D').flat()).toEqual([]);
 });
 
