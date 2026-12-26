@@ -114,10 +114,33 @@ test('a control that comes around paragraphs of which the last has gone', () => 
   expect(applyAll(both, rejectRevisions(both, HOME).ops).body.blocks.filter(({ type }) => type === 'paragraph')).toEqual(plain(a));
 });
 
+test('a control that comes at the end goes with its paragraph', () => {
+  const ending = (...before: Paragraph[]) => (text: string): WordDocument => ({
+    ...document(''), body: { blocks: [...before, { type: 'controlStart', block: true, id: '1' } as unknown as Block, paragraph(text), { type: 'controlEnd', block: true } as unknown as Block] },
+  });
+  expect(compared('one', ending(paragraph('one'))(''))).toBe('one\n<controlStart>(¶)<controlEnd>');
+  expect(compared('one', ending(paragraph('one'))('two'))).toBe('one\n<controlStart>(two)(¶)<controlEnd>');
+  expect(compared('one\n', ending(paragraph('one'), paragraph(''))(''))).toBe('one\n\n<controlStart>(¶)<controlEnd>');
+});
+
+test('a section that comes to an end behind the end of a bookmark, and before a control', () => {
+  const { section } = document(''), control = [{ type: 'controlStart', block: true, id: '1' } as unknown as Block, paragraph('two'), { type: 'controlEnd', block: true } as unknown as Block, paragraph('')];
+  const line = [embedded({ type: 'bookmarkStart', id: '1', name: 'a' } as Embed), run('one'), embedded({ type: 'bookmarkEnd', id: '1' } as Embed)];
+  compared([paragraph(line), ...control], [paragraph(line, { section: { ...section, start: 'continuous' } }), ...control]);
+});
+
 test('the code of a field stays a piece of its line', () => {
   const field = (code: string, bold = false): Inline[] => [embedded({ type: 'fieldStart', instruction: code, code: { blocks: [{ ...paragraph([run(code, bold ? { bold } : {})]), open: true }] } } as Embed), run('1'), embedded({ type: 'fieldEnd' } as Embed)];
   const { document: both } = compareDocuments(document([paragraph(field('PAGE'))]), document([paragraph(field('PAGE', true))]), who), { code } = (both.body.blocks[0] as Paragraph).content[0]!.embed as Embed & { code: { blocks: Paragraph[] } };
   expect(code.blocks).toMatchObject([{ open: true, content: [{ text: 'PAGE', props: { bold: true, formatChange: { before: {} } } }] }]);
+});
+
+test('a phonetic guide with a paragraph of its own keeps the style of that for whoever rejects', () => {
+  const guide = (text: Paragraph): WordDocument => document([paragraph([embedded({ type: 'ruby', base: { blocks: [{ ...paragraph('a'), open: true }] }, text: { blocks: [text] } } as Embed)])]);
+  compared(guide(paragraph('b', { align: 'end' })), guide(paragraph('b c')));
+  const { document: both } = compareDocuments(guide(paragraph('b', { align: 'end' })), guide({ ...paragraph('c'), open: true }), who);
+  const { text } = (applyAll(both, rejectRevisions(both, HOME).ops).body.blocks[0] as Paragraph).content[0]!.embed as Embed & { text: { blocks: Paragraph[] } };
+  expect(text.blocks).toEqual([paragraph('b', { align: 'end' })]);
 });
 
 test('unknown XML between paragraphs is that of the second', () => {

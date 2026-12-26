@@ -104,6 +104,11 @@ export const isInLine = ({ runs, inline }: Token): boolean => runs !== undefined
 function keepLast(a: readonly Token[], b: readonly Token[], found: Int32Array): void {
   const last = a.findLastIndex(({ mark }) => mark), other = b.findLastIndex(({ mark }) => mark);
   if (last < 0 || other < 0 || found[last]! >= 0 || found.includes(other) || a[last]!.key !== b[other]!.key) return;
+  // Nor is it the same if its beginning stays in front of a control that comes: see `breakLines`.
+  let line = last;
+  while (line > 0 && isInLine(a[line - 1]!)) line--;
+  const begins = Math.max(-1, ...found.subarray(line, last));
+  if (begins >= 0 && b.slice(begins, other).some(({ block }) => block)) return;
   // Whatever stays has to be before both.
   if (found.every((j, i) => j < 0 || (i < last && j < other))) found[last] = other;
 }

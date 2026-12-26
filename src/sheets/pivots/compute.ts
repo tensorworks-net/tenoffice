@@ -194,9 +194,8 @@ export function computePivot(pivot: PivotTable, cache: PivotCache, given: PivotD
       const which = row.line.data ?? column.line.data ?? 0,
         field = dataFields[which],
         summary = row.line.function ?? column.line.function;
-      return field?.showAs
-        ? shares(field.showAs, row.node, column.node, field, summary)
-        : plain(row.node, column.node, field, summary);
+      const value = field?.showAs ? shares(field.showAs, row.node, column.node, field, summary) : plain(row.node, column.node, field, summary);
+      return value === 0 ? 0 : value;      // and not -0, which no cell keeps: the table would never be up to date
     },
   };
 }

@@ -228,6 +228,9 @@ function inText(document: WordDocument, path: Path, list: readonly RevisionAt[],
 
 // What takes out a stretch, and what no longer marks that of it which has to stay, such as the last mark of a text or half of a pair.
 function removal(text: RichText, { from, to }: TextRange, accept: boolean): { readonly splices: readonly Splice[]; readonly kept: readonly Splice[] } {
+  // At the end of a text whole paragraphs go with the controls around them, after another that stays: nothing has to end there.
+  const isEnding = to === textLength(text) && to > lastMark(text) + 1 && locate(text, from).offset === 0 && paragraphBefore(text, from);
+  if (isEnding && markersIn(text).pairs.every(({ start, end }) => start >= from === end >= from)) return { splices: [{ at: from, delete: to - from }], kept: [] };
   const splices = deletion(text, from, to, false, true).filter((splice) => accept || !('retain' in splice)), deleted = new Set(splices.flatMap((splice) => ('delete' in splice ? [splice.at] : [])));
   // Paragraphs at the end of a text go with their marks. If there are places in one that goes, such as where a comment ends, they
   // move to the end of the paragraph before, whose mark goes in place of its own.
@@ -237,9 +240,9 @@ function removal(text: RichText, { from, to }: TextRange, accept: boolean): { re
   if (before && last && places.every(({ embed }) => isPlace(embed)) && (places.length ? before.end + 1 === before.next : last.offset === lastMark(text))) {
     const gone = places.length ? before.end : last.offset;
     if (places.length) {
-      const { props: { section } } = before.paragraph;
+      const { section = null } = before.paragraph.props; // that of the one that goes ends with it
       look = lookOf(before.paragraph, last.paragraph!);
-      if (section !== undefined) look = { ...look, paragraph: { ...look?.paragraph, section } };
+      if (section || last.paragraph!.props.section) look = { ...look, paragraph: { ...look?.paragraph, section } };
     }
     splices.push({ at: gone, delete: 1 });
     deleted.add(gone);

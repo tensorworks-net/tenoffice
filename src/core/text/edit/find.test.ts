@@ -17,6 +17,11 @@ describe('finding', () => {
   });
   test('across runs and markers', () => expect(found('a*b*{c}d\n', { text: 'bcd' })).toEqual([[1, 6]]));
   test('whole words', () => expect(found('an ant, an\n', { text: 'an', wholeWords: true })).toEqual([[0, 2], [8, 10]]));
+  test('no word goes on beyond a control between paragraphs, also where the mark before it is gone', () => {
+    const blocks = [{ ...paragraph('before'), open: true as const }, { type: 'controlStart', block: true as const, id: '1' }, paragraph('in')];
+    expect(find({ blocks }, { text: 'in', wholeWords: true }, PLAIN).map(({ from, to }) => [from, to])).toEqual([[7, 9]]);
+    expect(find({ blocks }, { text: 'ei' }, PLAIN)).toEqual([]);
+  });
   test('signs that mean something in regular expressions', () => expect(found('a.b a+b\n', { text: 'a+b' })).toEqual([[4, 7]]));
   test('straight quotes find curly ones', () => expect(found('don’t\n', { text: "n't" })).toEqual([[2, 5]]));
   test('regular expressions, by paragraph', () => {

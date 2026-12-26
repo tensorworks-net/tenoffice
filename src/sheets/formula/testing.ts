@@ -153,6 +153,7 @@ export class Following {
   async backAndForth(): Promise<void> {
     const count = this.#edits;
     for (const does of ['undo', 'redo'] as const) for (let i = 0; i < count; i++) {
+      this.#ops = [];                      // steps of which nothing was to be seen are passed over, so there may be fewer
       this.editor[does]();
       this.calculation.update(this.book, this.#ops);
       await this.compare(`${does} ${i}`);

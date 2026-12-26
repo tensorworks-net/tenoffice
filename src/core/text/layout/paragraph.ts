@@ -361,7 +361,7 @@ class ParagraphLayouter {
       const lead = inUnit / 2 + placed[i]!.x - (i ? placed[i - 1]!.x + placed[i - 1]!.width : from);
       const part = this.partOf(item, start, end, width - inUnit / 2 + (extra?.width ?? 0), hangs ? baseLevel : item.level,
         inUnit ? { width: 0, spacing: inUnit } : extra, tab);
-      list.push({ ...part, ...(hangs && !ends && { fragment: { ...part.fragment, hangs } }), ...(Math.abs(lead) > 0.001 && { lead }) });
+      list.push({ ...part, ...(hangs && !filled.ends && { fragment: { ...part.fragment, hangs } }), ...(Math.abs(lead) > 0.001 && { lead }) });
       if (placed[stop - 1]!.hyphen) {
         const { fragment, ...rest } = list.pop()!, hyphen = this.filler.hyphenWidth(item);
         list.push({ ...rest, fragment: { ...fragment, width: fragment.width - hyphen } });

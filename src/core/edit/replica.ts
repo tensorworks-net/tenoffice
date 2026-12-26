@@ -18,7 +18,7 @@ import { equal } from '../equal.ts';
 import { applyAll, get, samePath, type Op, type Path } from '../document/op.ts';
 import { isRichText, textLength, type RichText } from '../text/text.ts';
 import { opLength, parseId, propertyId, type Change, type ChangeOp, type ChangeRange, type ObjectId, type Version } from './change.ts';
-import { isId, malformedOp, misfit, misfitOp, type Past, type Place, type Refused } from './check.ts';
+import { BACKWARD, isId, malformedOp, misfit, misfitOp, type Past, type Place, type Refused } from './check.ts';
 import type { Step } from './elements.ts';
 import type { Grids, Host, Location } from './grids.ts';
 import { History, newsOf, type Applied } from './history.ts';
@@ -306,6 +306,7 @@ export class Replica<D> {
     const { change } = piece, applied = this.#history.add(change), starts = this.#history.startsOf(applied);
     for (const [i, op] of change.ops.entries()) {
       const reason = i ? misfitOp(op, starts[i]!, change, this.#past) : undefined; // for what the ones before it have brought in
+      if (reason === BACKWARD) continue;   // there is nothing between, and it is too late to refuse all of it
       if (reason) throw new TypeError(reason);
       this.#perform(applied, [change.client, starts[i]!], op);
     }

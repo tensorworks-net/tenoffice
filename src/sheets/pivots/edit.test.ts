@@ -151,6 +151,13 @@ test('sorted by the totals, and only the first', () => {
   expect(by({ filters: [{ type: 'count', values: [1], data: 0 }] })).toEqual(['Feb', 'Grand Total']);
 });
 
+test('nothing of something negative is no -0, or each refresh would change it', () => {
+  const book = createWorkbook({ sheets: [{ name: 'Pivot' }, { name: 'Data', rows: [{ table: 'Sales', columns: ['Region', 'Price'], rows: [['North', 0], ['South', -5]] }] }] });
+  const table = made({ rows: ['Region'], values: [{ field: 'Price', showAs: 'percentOfTotal' }] }, book);
+  expect(cells(table).slice(1)).toEqual([['North', 0], ['South', 1], ['Grand Total', 1]]);
+  expect(refreshPivot(table, at).ops.filter((op) => op.path.at(-1) !== 'records')).toEqual([]);
+});
+
 test('shares of the whole, and of the item before', () => {
   const shown = (showAs: NonNullable<NewPivot['values']>[number]) =>
     cells(made({ rows: ['Region'], values: [showAs] }))

@@ -56,6 +56,19 @@ test('where one was in a text is gone when there is another text', () => {
   expect(editor.selection).toEqual(at(2));
 });
 
+test('a step of which nothing is left to be seen is no step to undo', () => { // as when the name of a column is cleared, and put back
+  const list: Op[] = [{ path: ['list'], at: 0, remove: 1, insert: [] }, { path: ['list'], at: 0, remove: 0, insert: [START.list[0]] }];
+  for (const editor of [editAlone(START), new Editor(START, { client: 1 })]) {
+    editor.apply({ path: ['props', 'name'], set: 'y' });
+    editor.apply(list);
+    expect(editor.document.list).toEqual(START.list);
+    editor.undo();
+    expect([editor.document, editor.canUndo]).toEqual([START, false]);
+    editor.redo();
+    expect(editor.document.props).toEqual({ ...START.props, name: 'y' });
+  }
+});
+
 test('an operation that cannot be done leaves everything as it was', () => {
   const editor = editAlone(START);
   expect(() => editor.apply([{ path: ['props', 'name'], set: 'y' }, { path: ['list'], at: 9, remove: 1, insert: [] }])).toThrow(RangeError);

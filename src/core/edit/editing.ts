@@ -4,6 +4,7 @@
 //
 // It follows Svelte's store contract, with the document as its value.
 import { get, type Op } from '../document/op.ts';
+import { equal } from '../equal.ts';
 import type { Change, ChangeRange } from './change.ts';
 import type { PlaceIn } from './replica.ts';
 
@@ -118,15 +119,15 @@ export class Editing<D, S = unknown> {
 
   #move(from: Step[], to: Step[], origin: 'undo' | 'redo'): void {
     const subject = this.#subject, before = this.document;
-    // Others may have done that already, or have deleted or overwritten it all, or gone on with it. Then there is nothing to be
-    // seen of it, and it is the turn of the one before.
+    // Others may have done that already, or have deleted or overwritten it all, or gone on with it. Or it was nothing, as when the
+    // name of a table's column is cleared and put back. Then there is nothing to be seen of it, and it is the turn of the one before.
     for (let last; (last = from.pop()); ) {
       const { instead, ...step } = last, isUndo = origin === 'undo';
       if (subject.inside?.history.areAll(instead ?? step.changes, isUndo || instead !== undefined)) continue;
       const made: ReturnType<Subject<D>['undo']> = isUndo ? subject.undo([step.changes]) : subject.toggle(instead ?? step.changes, instead !== undefined);
       if (made.instead?.length === 0) continue;
       to.push({ ...step, ...(made.instead && { instead: made.instead }), time: -Infinity });
-      if (!made.ops.length) continue;
+      if (!made.ops.length || equal(before, this.document)) continue;
       this.#selection = restore(isUndo ? step.before : step.after, subject);
       return this.#tell(before, made.ops, origin);
     }

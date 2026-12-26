@@ -17,13 +17,14 @@ const idsOf = (items: readonly unknown[]): string[] => (items as Item[]).map(({ 
 function shownOfOthers(me: Replica<typeof START>): string[] {
   const counters = new Map<number, number>();
   return me.changes().flatMap((change) => {
+    const { typed = '' } = change;         // letters behind its only operation
     let counter = counters.get(change.client) ?? 1;
-    counters.set(change.client, counter + lengthOf(change.ops));
+    counters.set(change.client, counter + lengthOf(change.ops) + typed.length);
     return change.ops.flatMap((op): string[] => {
       const start = counter;
       counter += opLength(op);
       if (change.client === me.client || !('insert' in op || 'write' in op) || !me.find(op.object)) return [];
-      const ids = Array.from({ length: opLength(op) }, (_, i) => `@${change.client}.${start + i}`);
+      const ids = Array.from({ length: opLength(op) + typed.length }, (_, i) => `@${change.client}.${start + i}`);
       return ids.filter((id) => me.position(id).shown);
     });
   });

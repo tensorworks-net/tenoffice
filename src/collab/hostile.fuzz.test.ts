@@ -63,7 +63,9 @@ async function session(seed: number): Promise<{ readonly isBad: number }> {
   const dice = random(seed), pick = <T>(all: readonly T[]): T => all[dice(all.length)]!;
   vi.spyOn(Math, 'random').mockImplementation(() => dice(2 ** 32) / 2 ** 32);
   const server = new Server({ limits: { inAll: 3e6 } }), browsers = [new Browser(server, 'ann'), new Browser(server, 'bob')] as const;
-  const [ann, bob] = [(await during(browsers[0].page())).link, (await during(browsers[1].page())).link], own = (): number[] => [ann.editor?.client ?? 1];
+  const [ann, bob] = [(await during(browsers[0].page())).link, (await during(browsers[1].page())).link];
+  // Ann's number, once the room has heard of it: before that nobody else can know it, and one of four billion is not guessed.
+  const own = (): number[] => (server.room?.personOf(ann.editor?.client ?? 1) === undefined ? [] : [ann.editor!.client]);
   await wait();
   let words = 0, isBad = 0;
   const { epoch } = server.room!.editor.session, isEvil = seed % 2 === 0;

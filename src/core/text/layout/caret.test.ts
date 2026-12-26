@@ -28,6 +28,11 @@ describe('the caret', () => {
   });
   test('after a line break there is only the next line',
     () => expect(caretAt(layout('ab\vcd'), 3, fonts, -1)).toMatchObject({ x: 0, line: 1 }));
+  test.each([[false, 61, 13], [true, 36, 17]])('is in the text behind a picture, not in spaces from before it that reach there (right to left: %s)', (rtl, x, offset) => {
+    const mark = style, inlines = [{ text: `abcde${' '.repeat(8)}fghij`, style }], spans = [{ x: 0, width: 40 }, { x: 60, width: 40 }];
+    const result = layoutParagraph({ inlines, mark, rtl, align: rtl ? 'right' : 'left' }, { fonts, width: 100, region: () => ({ spans }) });
+    expect(offsetAt(result, x, 5, fonts).offset).toBe(offset);
+  });
   test('is before or after an object, however many lines that is in', () => {
     const piece = { width: 40, ascent: 8, descent: 2 };
     const result = layout([{ text: 'ab', style }, { embed: { type: 'x' }, style, ...piece, pieces: [piece, piece, piece] }], 60);

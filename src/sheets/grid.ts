@@ -238,8 +238,11 @@ export class Grid implements Editable<GridEdit> {
   equals(other: unknown): boolean {
     if (this === other) return true;
     if (!(other instanceof Grid) || !equal(this.#parts.rows, other.#parts.rows) || !equal(this.#parts.columns, other.#parts.columns)) return false;
-    const theirs = other.cells();
-    for (const [row, column, cell] of this.cells()) {
+    const { chunks } = this.#parts, others = other.#parts.chunks;
+    let same = 0;                          // at the beginning, which need not be looked at
+    while (same < chunks.length && chunks[same] === others[same]) same++;
+    const rest = { ...WHOLE_SHEET, top: Math.min(chunks[same]?.at ?? MAX_ROWS, others[same]?.at ?? MAX_ROWS) }, theirs = other.cells(rest);
+    for (const [row, column, cell] of this.cells(rest)) {
       const { value, done } = theirs.next();
       if (done || value[0] !== row || value[1] !== column || !equal(value[2], cell)) return false;
     }

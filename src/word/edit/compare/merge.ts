@@ -107,10 +107,10 @@ class Output {
     this.#merger = merger;
   }
 
-  // The code of a field is a piece of a line, which has no end.
+  // The code of a field is a piece of a line, which has no end, unless that has to remember what it looked like.
   text(isOpen = false): RichText {
-    const end = isOpen ? this.#items.findLastIndex(({ insert }) => insert === '\n') : -1;
-    return applyDelta({ blocks: [] }, end < 0 ? this.#items : this.#items.toSpliced(end, 1));
+    const end = isOpen ? this.#items.findLastIndex(({ insert }) => insert === '\n') : -1, { props, paragraph } = this.#items[end] ?? {};
+    return applyDelta({ blocks: [] }, end < 0 || props?.formatChange || paragraph?.formatChange ? this.#items : this.#items.toSpliced(end, 1));
   }
 
   place = (embed: Embed): void => {

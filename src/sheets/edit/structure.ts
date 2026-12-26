@@ -1,7 +1,7 @@
 // Rows, columns and cells that come and go, with everything that refers to them.
 import { applyAll, type Op } from '../../core/document/op.ts';
 import { append } from '../../core/lists.ts';
-import { MAX_COLUMNS, MAX_ROWS, whereOf, type CellRange, type GridEdit } from '../grid.ts';
+import { MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET, whereOf, type CellRange, type GridEdit } from '../grid.ts';
 import type { Cell, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
 import { contains, intersection, parseRange, parseRanges, rangeName, rangesName } from '../refs.ts';
 import { shiftReferences } from '../shift.ts';
@@ -57,10 +57,10 @@ function inserted(lines: readonly Lines[]): Lines[] {
 }
 
 // What is merged from the first to the last row or column still is after some came before the first, but its content has
-// moved: now it begins there.
-const wholeMerges = (index: number, { merges = [] }: Sheet, axis: Axis, [at, end]: Lines): Op[] => merges.flatMap((merge, i) => {
+// moved: now it begins there. `pushed`: the cells that moved, if not all of the sheet did.
+const wholeMerges = (index: number, { merges = [] }: Sheet, axis: Axis, [at, end]: Lines, pushed = WHOLE_SHEET): Op[] => merges.flatMap((merge, i) => {
   const range = parseRange(merge), [first, last] = range ? linesOf(axis, range) : [1, 0];
-  if (at > 0 || !range || first > 0 || last < limitOf(axis) - 1) return [];
+  if (at > 0 || !range || first > 0 || last < limitOf(axis) - 1 || !contains(pushed, range)) return [];
   return [{ path: ['sheets', index, 'merges', i], set: rangeName({ ...range, [axis === 'rows' ? 'top' : 'left']: end + 1 }) }];
 });
 
@@ -260,6 +260,7 @@ const insertedCells = withSpills((workbook, index, range, axis) => {
   }
   append(ops, putCells(index, after, cells));
   append(ops, shiftReferences(workbook, sheet.id, { insert: axis, at, count, within: linesOf(isRows ? 'columns' : 'rows', range) }));
+  append(ops, wholeMerges(index, sheet, axis, [at, at + count - 1], bandOf(range, axis)));
   return [...ops, ...inTables(applyAll(workbook, ops), index, sheet, isRows ? [[range.top, range.bottom]] : [])];
 });
 

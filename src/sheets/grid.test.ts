@@ -62,6 +62,14 @@ test('a cell with nothing in it is no cell', () => {
   expect(square(2).edited({ cells: [[1, 1, {}]] }).cell(1, 1)).toBeUndefined();
 });
 
+test('is another with a cell more, wherever that is', () => {
+  const grid = gridOf({ cells: [[5000, 1, { value: 1 }]] });
+  for (const row of [0, 4999, 5000, 5001, 90_000]) {
+    const more = grid.edited({ cells: [[row, 2, { value: 2 }]] });
+    expect([grid.equals(more), more.equals(grid), more.edited({ cells: [[row, 2, null]] }).equals(grid)], `row ${row}`).toEqual([false, false, true]);
+  }
+});
+
 test('a grid survives being plain data', () => {
   const grid = gridOf({ cells: [[3, 4, { formula: 'A1' }]], rows: [[0, 9, { level: 1 }]], columns: [[1, 2, { width: 9 }]] });
   expect(gridOf(JSON.parse(JSON.stringify(grid))).equals(grid)).toBe(true);

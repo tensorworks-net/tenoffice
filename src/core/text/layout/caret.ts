@@ -94,8 +94,9 @@ function offsetInLine(line: Line, x: number, fonts: Fonts): TextPoint {
   for (const fragment of line.fragments) {
     if (!isText(fragment) || fragment.kind === 'break') continue;
     const away = x < fragment.x ? fragment.x - x : x > fragment.x + fragment.width ? x - fragment.x - fragment.width : 0;
-    // Of two that lie over each other, as punctuation of East Asia that moved closer does, the later one.
-    const isOver = away === 0 && distance === 0 && fragment.x < nearest!.x + nearest!.width - 0.01;
+    // Of two that lie over each other, as punctuation of East Asia that moved closer does, the later one. But not spaces that
+    // hang out of what is before a picture, over the text behind it.
+    const isOver = away === 0 && distance === 0 && (fragment.hangs ? false : nearest!.hangs || fragment.x < nearest!.x + nearest!.width - 0.01);
     if (away < distance || isOver || (away === distance && nearest!.width === 0)) { nearest = fragment; distance = away; }
   }
   if (!nearest) return { offset: line.start, side: 1 };

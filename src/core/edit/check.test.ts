@@ -148,6 +148,17 @@ test('it can also say that nothing may be missing from a list', () => {
   expect(reason(by(2, [{ object: '/list', after: null, before: [0, 0], insert: [{}] }]), { fits })).toBeUndefined();
 });
 
+test('what goes from a letter that a change brings back to one before it formats nothing', () => { // found by hostile.fuzz.test.ts
+  const bold = { props: { bold: true } }, me = new Replica(START, { client: 1 });
+  const change = by(2, [{ ...WRITING, after: [0, 0], before: [0, 1] }, { object: '/body', format: [[0, 2], [2, 1]], ...bold }, { object: '/body', format: [[2, 1], [0, 1]], ...bold }]);
+  expect(me.merge([change]).refused).toEqual([]);
+  expect(me.document.body.blocks[0]).toEqual(paragraph([{ text: 'o', props: {} }, { text: 'xn', props: { bold: true } }, { text: 'e', props: {} }, { embed: image, props: {} }]));
+  const maker = new Replica(START, { client: 2 });
+  maker.merge([change]);
+  expect(me.merge(maker.toggle([[2, 1, 1]], true).changes).refused).toEqual([]);
+  expect(me.document).toEqual(START);
+});
+
 test('a list may take the place of a property that was taken away', () => { // found by hostile.fuzz.test.ts
   const [ann, bob] = [new Replica(START, 1), new Replica(START, 2)];
   ann.commit([{ path: ['props', '3'], set: undefined }]);

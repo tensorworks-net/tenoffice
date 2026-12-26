@@ -98,7 +98,10 @@ function problems(paragraph: LayoutParagraph, options: LayoutOptions): string[] 
       // Beside text of the other direction there may be the inner edge of an object in pieces, where the caret never is.
       const { fragments } = lines[caret.line]!, isInner = fragments.some(({ start, end }) => !Number.isInteger(start + end))
         && new Set(fragments.map(({ rtl = false }) => rtl)).size > 1;
-      if (!paragraph.compressPunctuation && !isInner && Math.abs(again.x - caret.x) > 0.02)
+      // And spaces that hang out of what is before something that floats may reach under the text behind it, which is what one meets.
+      const isUnder = fragments.some(({ hangs, start, end }) => hangs && start <= offset && offset <= end)
+        && fragments.some(({ hangs, x, width }) => !hangs && x < caret.x && caret.x < x + width);
+      if (!paragraph.compressPunctuation && !isInner && !isUnder && Math.abs(again.x - caret.x) > 0.02)
         found.push(`the caret at ${offset} (${side}), at ${caret.x}, is found at ${back.offset} (${back.side}), at ${again.x}`);
     }
   }

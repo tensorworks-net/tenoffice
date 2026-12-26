@@ -215,6 +215,8 @@ interface Pending {
   readonly lists: ReadonlySet<ObjectId>;   // that something is inserted into
 }
 
+export const BACKWARD = 'It formats from the end to the beginning';
+
 // `first`: the counter of the operation.
 export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past, pending?: Pending): string | undefined {
   if ('undo' in op) return misfitUndo(op, change, past);
@@ -254,7 +256,7 @@ export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past
   if ('format' in op) {
     if (!op.format.every(knows)) return 'It formats what whoever made it could not know of';
     if (!op.format.every((id) => isThere([...id, 1]))) return 'It formats what is not there';
-    return op.format.some(isYetToCome) || sequence.arePairs(op.format) ? undefined : 'It formats from the end to the beginning';
+    return op.format.some(isYetToCome) || sequence.arePairs(op.format) ? undefined : BACKWARD;
   }
   if ('bring' in op) {
     const ends = op.bring.filter((id) => id !== null);

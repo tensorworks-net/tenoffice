@@ -103,6 +103,10 @@ describe('cells', () => {
     expect(insertCells(tables, at('A1'), 'down').ops).toEqual([]);
     expect(first(tables, insertCells(tables, at('A1:B1'), 'down')).tables![0]!.range).toBe('A6:B8');
   });
+  test('push the content of a whole row that is merged, and with it where that begins', () => {
+    const rows = workbook([sheet('S', { A1: 1 }, { merges: ['1:1', '3:3'] })]), { merges, grid } = first(rows, insertCells(rows, at('A1'), 'right'));
+    expect([merges, grid.cell(0, 1)?.value]).toEqual([['B1:XFD1', '3:3'], 1]);
+  });
   test('do not push a table onto cells that are filtered', () => {
     const tables = workbook([sheet('S', { A1: 'a', B1: 'b' }, { tables: [table], filter: { range: 'C2:C5' } })]);
     expect(insertCells(tables, at('A1:A3'), 'right').ops).toEqual([]);
