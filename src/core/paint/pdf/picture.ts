@@ -19,8 +19,12 @@ function finenessOf(items: Scene, onlyBehind: boolean): number {
   return Math.max(1, Math.min(4, 6 / Math.min(...blurs)));
 }
 
-export function pictureOf({ file, images, fonts, createCanvas, archive }: Shared, items: Scene, bounds: Rect, onlyBehind: boolean): Ref | undefined {
-  if (!createCanvas) return undefined;
+export function pictureOf(shared: Shared, items: Scene, bounds: Rect, onlyBehind: boolean): Ref | undefined {
+  const { file, images, fonts, createCanvas, archive } = shared;
+  if (!createCanvas) {
+    shared.isShort = true;
+    return undefined;
+  }
   const fineness = finenessOf(items, onlyBehind), scale = fineness * scaleWithin({ width: bounds.width * fineness, height: bounds.height * fineness }, MOST_PIXELS);
   const canvas = createCanvas(scaled(bounds.width, scale), scaled(bounds.height, scale)), context = contextOf(canvas);
   context.scale(canvas.width / bounds.width, canvas.height / bounds.height);

@@ -16,7 +16,7 @@ and first pages of documents; `test/pdf.corpus.ts` does the PDFs of real documen
 | characters the font lacks | [x] the browser's choice | [x] the viewer's choice | [x] with fonts from files |
 | letters the font has only in parts, such as ặ | [x] | [x] | [x] |
 | bold or italic the family lacks | [x] | [x] | [x] |
-| emoji in color | [x] | [x] | [~] as a picture, with the text over it unseen. Needs `createCanvas` |
+| emoji in color | [x] | [x] | [~] as a picture, with the text over it unseen. Needs a canvas, as shadows do |
 | filled with a gradient or pattern, outlined | [x] | [x] | [x] |
 | not seen, but found and selected | [-] nothing to draw | [x] | [x] |
 | **Paths**: lines, both curves, both fill rules | [x] | [x] | [x] |
@@ -31,8 +31,8 @@ and first pages of documents; `test/pdf.corpus.ts` does the PDFs of real documen
 | enlarged without smoothing | [x] | [x] | [-] the viewer's affair |
 | pictures that are drawings (metafiles) | [x] | [x] | [x] stays a drawing, unless filtered |
 | **Groups**: transform, clip, opacity as a whole | [x] a layer only when needed | [x] | [x] |
-| shadow, also skewed; glow; reflection | [x] | [x] | [~] as a picture behind the group. Left out without `createCanvas` |
-| inner shadow, blur, soft edge | [x] | [x] | [~] the group is a picture, with its text over it unseen. Left out without `createCanvas` |
+| shadow, also skewed; glow; reflection | [x] | [x] | [~] as a picture behind the group. Drawn on an `OffscreenCanvas` if there is one, else on what `createCanvas` gives; without either left out, and `onWarning` says so |
+| inner shadow, blur, soft edge | [x] | [x] | [~] the group is a picture, with its text over it unseen. Left out without a canvas, as shadows are |
 | links | [-] the application finds them in the scene | [x] | [x] |
 | tags | [-] | [~] alternative text | [x] |
 | Skips what is out of sight | [x] also of shadows, glows and blurs | [-] all of a page is wanted | [-] all of a page is wanted |

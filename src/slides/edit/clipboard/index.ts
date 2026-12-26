@@ -5,3 +5,4 @@ export { piecesOfHtml, textOfHtml, type HtmlOptions, type HtmlPiece } from './ht
 export { clipHtml, clipPages, clipSvg, pagePng, textHtml } from './html-out.ts';
 export { CLIP_TYPE, readClip, writeClip, type Copied } from './own.ts';
 export { pasteHtml, pasteHtmlIntoText } from './paste-html.ts';
+export { pasteShared, sharedDrawings } from './shared.ts';

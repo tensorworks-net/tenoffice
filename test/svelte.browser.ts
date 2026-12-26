@@ -5,6 +5,7 @@
 //   ./dev light node test/svelte.browser.ts                   everything
 //   ./dev light node test/svelte.browser.ts --steps build,built     some of the steps, with what the last run has left; this one takes seconds
 //   … --only vite (or kit)   --files word,sheet,slide   --pictures directory   --fonts directory (which tools/fonts/pack.ts made)
+//   … --all                                                       names every script of the first page, not only the largest
 //
 // The steps: pack, install, copy (our components and files), types, build, and to use them: built, dev.
 //
@@ -24,7 +25,7 @@ import { openBrowser } from '../tools/browser.ts';
 import { entryPoints } from '../tools/size.ts';
 import { book } from './book.ts';
 
-const { values: { only, steps = 'pack,install,copy,types,build,built,dev', files: kinds = 'word,sheet,slide', pictures, fonts = join(homedir(), 'tenoffice/font-pack'), profile } } = parseArgs({ options: { profile: { type: 'boolean' }, only: { type: 'string' }, steps: { type: 'string' }, files: { type: 'string' }, pictures: { type: 'string' }, fonts: { type: 'string' } } });
+const { values: { only, steps = 'pack,install,copy,types,build,built,dev', files: kinds = 'word,sheet,slide', pictures, fonts = join(homedir(), 'tenoffice/font-pack'), profile, all } } = parseArgs({ options: { profile: { type: 'boolean' }, all: { type: 'boolean' }, only: { type: 'string' }, steps: { type: 'string' }, files: { type: 'string' }, pictures: { type: 'string' }, fonts: { type: 'string' } } });
 const has = (step: string): boolean => steps.split(',').includes(step), uses = (kind: string): boolean => kinds.split(',').includes(kind);
 const HERE = import.meta.dirname, ROOT = join(HERE, '..'), WORK = join(homedir(), 'tenoffice/tmp/svelte'), PACKAGE = '@tensorworks-net/tenoffice';
 const SOURCES: Readonly<Record<string, string>> = { vite: join(ROOT, 'examples/svelte'), kit: join(HERE, 'svelte/kit') };
@@ -138,7 +139,7 @@ async function use(browser: Browser, app: string, mode: string, address: string)
     await page.waitForSelector('.page canvas', { timeout: 120_000 });
     const milliseconds = Math.round(performance.now() - start), sizes = await Promise.all(loaded);
     if (!isBuilt) said(`       ${name}, ${file}: ${loaded.length} scripts and styles, first page after ${milliseconds} ms`);
-    else said(`       ${name}, ${file}: ${sizes.length} scripts and styles, ${Math.round(sizes.reduce((sum, [, size]) => sum + size, 0) / 1000)} KB compressed, first page after ${milliseconds} ms. The largest: ${sizes.toSorted(([, a], [, b]) => b - a).slice(0, 12).map(([url, size]) => `${url.split('/').at(-1)!.replace(/-[\w-]{8}\./, '.')} ${Math.round(size / 1000)}`).join(', ')}`);
+    else said(`       ${name}, ${file}: ${sizes.length} scripts and styles, ${Math.round(sizes.reduce((sum, [, size]) => sum + size, 0) / 1000)} KB compressed, first page after ${milliseconds} ms. The largest: ${sizes.toSorted(([, a], [, b]) => b - a).slice(0, all ? Infinity : 12).map(([url, size]) => `${url.split('/').at(-1)!.replace(/-[\w-]{8}\./, '.')} ${Math.round(size / 1000)}`).join(', ')}`);
     return { page, milliseconds };
   };
   const picture: Picture = async (page, what) => { if (pictures) await page.screenshot({ path: join(pictures, `${app}-${isBuilt ? 'built' : 'dev'}-${what}.png`) }); };

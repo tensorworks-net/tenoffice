@@ -1,8 +1,8 @@
 // Pages as a PDF file: with text that can be selected and searched, links, an outline and tags for reading aloud.
 // What it needs of a document is its pages and their pictures, so any part of one can be exported.
-import type { DocumentProperties } from '../document/document.ts';
+import type { DocumentProperties, Warning } from '../document/document.ts';
 import type { Fonts } from '../fonts/fonts.ts';
-import type { NewCanvas } from './canvas/layer.ts';
+import { type NewCanvas, offscreen } from './canvas/layer.ts';
 import type { Images } from './images.ts';
 import { type ArchiveLevel, outputIntent } from './pdf/archive.ts';
 import { Content, type Link, type Shared, spoken } from './pdf/content.ts';
@@ -18,7 +18,8 @@ export interface PdfOptions {
   readonly fonts?: Fonts;
   readonly properties?: DocumentProperties;
   readonly outline?: readonly OutlineEntry[]; // absent: the headings that the scenes have tags for
-  readonly createCanvas?: NewCanvas;       // draws shadows and other effects; without one they are left out
+  readonly createCanvas?: NewCanvas;       // draws shadows and what else PDF cannot. Needed where there is no OffscreenCanvas, as in Node: without one that is left out
+  readonly onWarning?: (warning: Warning) => void; // says so
   // PDF/A-2 (ISO 19005-2), which has all in it that it takes to show it. b: looks the same; u: its text can be found and
   // copied, too; a: and it is tagged. It needs `fonts` from files.
   readonly archive?: ArchiveLevel;
@@ -33,7 +34,7 @@ export interface OutlineEntry {
   readonly closed?: boolean;
 }
 
-export function toPdf(pages: Iterable<Page>, { images = new Map(), fonts, properties = {}, outline, createCanvas, archive }: PdfOptions = {}): Uint8Array<ArrayBuffer> {
+export function toPdf(pages: Iterable<Page>, { images = new Map(), fonts, properties = {}, outline, createCanvas = offscreen(), archive, onWarning }: PdfOptions = {}): Uint8Array<ArrayBuffer> {
   const file = new PdfFile(), structure = new Structure();
   const shared: Shared = {
     file, images, createCanvas, structure, fonts: new PdfFonts(file, fonts, archive !== undefined), made: new Map(), archive, language: spoken(properties.language),
@@ -62,6 +63,7 @@ export function toPdf(pages: Iterable<Page>, { images = new Map(), fonts, proper
     heights.push(height);
   }
 
+  if (shared.isShort) onWarning?.({ message: 'Shadows and other effects, letters in color or pictures are left out, for there is no canvas to draw them on: give createCanvas' });
   shared.fonts.finish();
   file.add({ Type: name('Pages'), Kids: kids, Count: kids.length }, root);
   const tree = structure.finish(file, archive === 'a'), entries = outline ?? nested([...structure.headings()]);

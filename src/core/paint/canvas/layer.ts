@@ -6,6 +6,8 @@ import { type Context, matrixOf, type Painter } from './painter.ts';
 
 export type Canvas = HTMLCanvasElement | OffscreenCanvas;
 export type NewCanvas = (width: number, height: number) => Canvas;
+// The one that browsers and their workers have by themselves. Node has none.
+export const offscreen = (): NewCanvas | undefined => (typeof OffscreenCanvas === 'undefined' ? undefined : (width, height) => new OffscreenCanvas(width, height));
 
 export interface Layer {
   readonly canvas: Canvas;

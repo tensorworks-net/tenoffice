@@ -197,7 +197,8 @@ export function pasteDrawings(document: Presentation, list: Path, clip: Clip, { 
   return { ops: draft.ops, selection: { drawings: places } };
 }
 
-function shift(drawings: readonly Drawing[], there: readonly Drawing[], { width, height }: Presentation, at: readonly [x: number, y: number] | undefined): readonly [x: number, y: number] {
+// Where they go from where they were: to a place, or beside what they would cover, or into the middle if nobody would see them.
+export function shift(drawings: readonly Drawing[], there: readonly Drawing[], { width, height }: Presentation, at: readonly [x: number, y: number] | undefined): readonly [x: number, y: number] {
   const boxes = drawings.flatMap(({ frame }) => (frame ? boundsOf(frame) : []));
   if (!boxes.length) return [0, 0];
   const left = Math.min(...boxes.map(({ x }) => x)), top = Math.min(...boxes.map(({ y }) => y)), right = Math.max(...boxes.map((box) => box.x + box.width)), bottom = Math.max(...boxes.map((box) => box.y + box.height));

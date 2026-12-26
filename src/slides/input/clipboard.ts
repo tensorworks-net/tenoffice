@@ -5,12 +5,13 @@ import { newGuid } from '../../core/drawing/edit/ids.ts';
 import { pictureFrom } from '../../core/drawing/edit/media.ts';
 import { blockOf } from '../../core/drawing/edit/table.ts';
 import type { DrawingTable } from '../../core/drawing/model.ts';
+import { drawingsFrom, withDrawings } from '../../core/edit/clipboard.ts';
 import { isCaret, type TextSelection } from '../../core/text/edit/index.ts';
 import type { Clipboard, Command } from '../../core/text/edit/input/index.ts';
 import { plainText, type RichText } from '../../core/text/text.ts';
 import { cellsOnly, pasteCells } from '../edit/cells.ts';
 import { copyDrawings, copySlides, type Clip } from '../edit/clip.ts';
-import { CLIP_TYPE, clipHtml, pasteHtml, pasteHtmlIntoText, piecesOfHtml, readClip, textHtml, writeClip, type Copied } from '../edit/clipboard/index.ts';
+import { CLIP_TYPE, clipHtml, pasteHtml, pasteHtmlIntoText, pasteShared, piecesOfHtml, readClip, sharedDrawings, textHtml, writeClip, type Copied } from '../edit/clipboard/index.ts';
 import { ownerOf, textsOf } from '../edit/context.ts';
 import { insertDrawing } from '../edit/drawings.ts';
 import { areWords, copyText, pasteIntoText, pastePicture, pasteText, stacked } from '../edit/paste-in.ts';
@@ -45,7 +46,9 @@ export function copied(document: Presentation, selection: PresentationSelection,
   const from = nameOf(editor);
   if (isText(selection)) return areCells(selection) ? ofCells(document, selection, environment, from) : ofText(document, selection);
   const clip = isDrawn(selection) ? copyDrawings(document, selection, from) : copySlides(document, selection, from);
-  return clip && clipboardOf({ clip }, clipHtml(clip, environment), plainOf(clip));
+  if (!clip) return undefined;
+  const clipboard = clipboardOf({ clip }, clipHtml(clip, environment), plainOf(clip)), shared = clip.kind === 'drawings' ? sharedDrawings(clip) : undefined;
+  return shared ? withDrawings(clipboard, shared) : clipboard;
 }
 
 function ofText(document: Presentation, selection: TextSelection): Clipboard | undefined {
@@ -74,6 +77,8 @@ const plainOf = ({ content: { slides } }: Clip): string => slides.map(({ shapes 
 export async function pasted(clipboard: Clipboard, files: readonly File[], list: () => Path | undefined, editor: object): Promise<PresentationCommand | undefined> {
   const { [CLIP_TYPE]: source, 'text/html': html, 'text/plain': text } = clipboard, own = source ? readClip(source) : last && html?.includes(last.mark) ? last.copied : undefined;
   if (own) return (document, selection) => ofOwn(document, selection, own, list(), nameOf(editor));
+  const shared = await drawingsFrom(clipboard);
+  if (shared) return (document) => onSlide(document, list(), (list) => pasteShared(document, list, shared));
   const pictures = files.filter(({ type }) => type.startsWith('image/'));
   if (pictures.length && (!html || isPicture(html))) return ofPictures(await Promise.all(pictures.map(async (file) => pictureFrom(new Uint8Array(await file.arrayBuffer()), file.type, file.name))), list);
   if (html) return (document, selection) => ofHtml(document, selection, html, list());

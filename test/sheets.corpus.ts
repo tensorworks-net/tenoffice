@@ -1,12 +1,12 @@
 // Reads every workbook of some formats in the corpus, writes it and reads it again:
 //
-//   ./dev node test/sheets.corpus.ts [part of a path] [--formats xlsx,xlsm] [--as html] [--read] [--shard 1/4] [--every 10] [--below <MB>] [--skip <files>] [--out <dir>] [--log]
+//   ./dev node test/sheets.corpus.ts [part of a path] [--formats xlsx,xlsm] [--as html] [--read] [--shard 1/4] [--every 10] [--above <MB>] [--below <MB>] [--skip <files>] [--out <dir>] [--log]
 //
 // Says how many came back the same, and shows the first difference of the others. With --out the written files are kept,
 // for LibreOffice, openpyxl and test/xlsx.validate.py to look at. --read only reads. With --as each is first
 // written in that format, and this is what is looked at: the corpus has no workbooks in HTML. Its values have to be there
 // from the first time on, its looks from the second, when all is said that the format has words for. --log tells of each file and finding
-// as it goes, --below leaves out larger files, --skip the first ones.
+// as it goes, --below leaves out larger files and --above smaller ones (server2 has those up to 0.5), --skip the first ones.
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -32,6 +32,7 @@ const {
     read: { type: 'boolean' },
     shard: { type: 'string', default: '1/1' },
     every: { type: 'string', default: '1' },
+    above: { type: 'string', default: '0' },
     below: { type: 'string', default: 'Infinity' },
     skip: { type: 'string', default: '0' },
     log: { type: 'boolean' },
@@ -44,6 +45,7 @@ const DIRECTORIES: Readonly<Record<string, string>> = {
   'tsv': 'csv',
   'xml-excel2003': 'spreadsheetml',
 };
+const isOfSize = (size: number): boolean => size >= Number(values.above) * 1e6 && size < Number(values.below) * 1e6;
 const [shard = 1, shards = 1] = values.shard.split('/').map(Number), names = values.formats.split(',');
 async function formatCalled(name: string): Promise<Format<Workbook>> {
   const module = await import(`../src/sheets/${DIRECTORIES[name] ?? name}/index.ts`) as Record<string, Format<Workbook>>;
@@ -57,7 +59,7 @@ const documents = (await corpus())
   .filter(
     ({ path }, i) =>
       i % (shards * Number(values.every)) === shard - 1 &&
-      (values.below === 'Infinity' || statSync(join(LAB, 'corpus', path)).size < Number(values.below) * 1e6),
+      isOfSize(statSync(join(LAB, 'corpus', path)).size),
   )
   .slice(Number(values.skip));
 if (!documents.length) throw new Error(`The corpus has nothing like this in ${values.formats}`);

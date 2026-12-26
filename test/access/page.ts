@@ -220,18 +220,18 @@ function turned(): string[] {
   });
 }
 
-// Whether the browser's own search finds a word of each page, there and nowhere else, and whether the field with the focus can speak
+// Whether the browser's own search finds a word of each page, there and nowhere else (Chromium's finds nothing with two
+// spaces in it), and whether the field with the focus can speak
 // for the last thing on a page. What the announcer says has to be there to be heard, and to be another when it is said again.
 async function reached(): Promise<string[]> {
   const wrong: string[] = [], selection = getSelection()!, field = document.body.appendChild(document.createElement('textarea'));
   field.setAttribute('aria-label', 'Document');
   for (const { layer } of shown) {
-    const words = [...layer.element.querySelectorAll('span')].map((element) => element.childElementCount ? '' : element.textContent.trim()), word = words.toSorted((a, b) => b.length - a.length)[0];
+    const words = [...layer.element.querySelectorAll('span')].map((element) => element.childElementCount ? '' : element.textContent.trim().split(/\s{2}/)[0]!), word = words.toSorted((a, b) => b.length - a.length)[0];
     if (word) {
       selection.removeAllRanges();
       const { find } = globalThis as unknown as { find(text: string, exact: boolean, back: boolean, around: boolean): boolean };
-      const longest = (): string => { let end = word.length; while (end > 1 && !find(word.slice(0, end), true, false, true)) end--; return word.slice(0, end); };
-      if (!find(word, true, false, true) || !selection.toString().includes(word) || !document.querySelector('main')!.contains(selection.anchorNode)) wrong.push(`not found: ${word}, but ${JSON.stringify([selection.toString().slice(0, 200), longest()])}`);
+      if (!find(word, true, false, true) || !selection.toString().includes(word) || !document.querySelector('main')!.contains(selection.anchorNode)) wrong.push(`not found: ${word}`);
     }
     const last = [...layer.element.querySelectorAll('*')].at(-1), position = last && positionOf(layer.trailOf(last)), target = position && layer.elementAt(position);
     if (!target) continue;

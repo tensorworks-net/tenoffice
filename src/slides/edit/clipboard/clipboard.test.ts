@@ -20,6 +20,7 @@ import { clipHtml, clipPages, clipSvg, pagePng } from './html-out.ts';
 import { readClip, writeClip } from './own.ts';
 import { areWords, copyText, dropText, pasteIntoText, pasteText } from '../paste-in.ts';
 import { pasteHtml, pasteHtmlIntoText } from './paste-html.ts';
+import { pasteShared, sharedDrawings } from './shared.ts';
 
 const environment: SlideEnvironment = { fonts: fixedFonts(), presets: await loadPresets() };
 const blank = createPresentation(), after = <D>(document: D, { ops }: Pick<Edit<unknown>, 'ops'>): D => applyAll(document, ops);
@@ -123,4 +124,23 @@ test('shapes and slides as pictures', () => {
   const createNew: NewCanvas = (width, height) => createCanvas(width, height) as unknown as OffscreenCanvas, png = decodePng(pagePng(page!, { createCanvas: createNew, scale: 1 }));
   expect([png.width, png.height, ...png.data.subarray(0, 4)]).toEqual([20, 10, 255, 0, 0, 255]);
   expect(clipSvg(copySlides(document, selectSlides(0))!, environment)[0]).toContain('width="960pt"');
+});
+
+test('drawings for a text or a sheet say themselves what they take from the slide', () => {
+  const title: Shape = { type: 'shape', id: '2', name: 'Title', placeholder: { type: 'title' }, text: richText('A title') };
+  const page = on('Title and Content', title, box('3', 'here', { link: { anchor: '256' } }), { ...picture('p', { x: 5, y: 5, width: 40, height: 20 }), id: '4' }), start = { ...page, media: { p: { type: 'image/png', data: PNG } } };
+  const { drawings: [first, second, third], media } = sharedDrawings(copyDrawings(start, at(0, 1, 2))!)!;
+  expect(first).toMatchObject({ type: 'shape', frame: { width: expect.any(Number) }, listStyle: { levels: { 0: { character: { size: 44, font: { latin: '+mj-lt' } } } } } });
+  expect(second).toMatchObject({ listStyle: { levels: { 0: { character: { size: 18 } } } } });
+  expect([first!.placeholder, second!.link, third!.type, Object.keys(media)]).toEqual([undefined, undefined, 'picture', ['p']]);
+  expect(sharedDrawings(copyDrawings({ ...start, slides: [{ ...start.slides[0]!, shapes: [table(2, 2, { x: 0, y: 0, width: 100, height: 50 }) as Drawing] }] }, at(0))!)).toBeUndefined();
+});
+
+test('drawings from a sheet come into the middle of the slide, with their files', () => {
+  const far = { x: 5000, y: 9000, width: 100, height: 50 }, clip = { drawings: [{ ...box('1', 'text'), frame: far }, { ...picture('image1', { ...far, x: 5200 }), id: '1' }] as Drawing[], media: { image1: { type: 'image/png', data: PNG } } };
+  const start = on('Blank', box('1', 'here')), { ops, selection } = pasteShared(start, list, clip), next = applyAll(start, ops), [, shape, image] = next.slides[0]!.shapes;
+  expect(selection).toEqual(at(1, 2));
+  expect([shape!.frame, image!.frame]).toEqual([{ ...far, x: start.width / 2 - 150, y: start.height / 2 - 25 }, { ...far, x: start.width / 2 + 50, y: start.height / 2 - 25 }]);
+  expect(new Set(next.slides[0]!.shapes.map(({ id }) => id)).size).toBe(3);
+  expect(Object.values(next.media)).toEqual([{ type: 'image/png', data: PNG }]);
 });

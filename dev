@@ -8,7 +8,7 @@
 #   ./dev small <command>               a long job on server2, which has the documents up to 500 KB (94 % of the corpus): much
 #                                       less of a wait than server1, so use it for samples, and server1 for all or the largest
 #   ./dev light <command>               run it on server2: for what needs no documents of the corpus and writes less than 1 GB
-#   ./dev queue                         what is running and waiting
+#   ./dev queue                         what is running and waiting, on both servers
 #   ./dev install                       after a change to package.json; brings the lockfile back
 #   ./dev pull <remote path> [local]    copy a file (a rendering, say) here; keep them small, the local disk is full
 #   ./dev <anything else>               run it in the repository directory there
@@ -108,7 +108,7 @@ case ${1:-help} in
   help) sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;
   long|small) shift; sync; queued "$@" ;;
   light) shift; sync; short "$@" ;;
-  queue) sync; remote tools/queue.sh ;;
+  queue) for host in server1 server2; do echo "$host"; remote tools/queue.sh; done ;;
   node) sync; case ${*:2} in *.corpus.ts*|*--sample*) queued "$@" ;; *) remote "$@" ;; esac ;;
   *) sync; case $* in *vitest*) short "$@" ;; *) remote "$@" ;; esac ;;
 esac

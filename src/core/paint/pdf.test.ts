@@ -1,5 +1,5 @@
 import { createCanvas } from '@napi-rs/canvas';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { profiled } from '../../../test/scenes.ts';
 import { tinyFont } from '../../../test/tiny-font.ts';
 import type { Rgba } from '../color.ts';
@@ -113,6 +113,21 @@ test('a drawing that is transparent fades as one', () => {
 test('what is transparent and has a shadow fades with it as one', () => {
   const lines = drawn([{ type: 'group', opacity: 0.5, items: [{ type: 'path', path: box, fill: solid(RED) }], effects: [{ type: 'shadow', dx: 5, dy: 5, blur: 2, color: BLACK }] }], { createCanvas: newCanvas });
   expect(lines.filter((line) => line.endsWith(' Do'))).toHaveLength(1);
+});
+
+test('shadows are drawn on an OffscreenCanvas if there is one, and else it is said that they are missing', () => {
+  const said: string[] = [], onWarning = ({ message }: { readonly message: string }): void => { said.push(message); };
+  const group = { type: 'group', items: [{ type: 'path', path: box, fill: solid(BLACK) }] } as const, shaded: Scene = [{ ...group, effects: [{ type: 'shadow', dx: 2, dy: 2, blur: 4, color: BLACK }] }];
+  const shadows = (scene: Scene): number => read([page(scene), page(scene)], { onWarning }).match(/\/SMask/g)?.length ?? 0;
+  expect([shadows([group]), said.length]).toEqual([0, 0]);
+  expect([shadows(shaded), said.length]).toEqual([0, 1]);
+  expect(said[0]).toContain('give createCanvas');
+  vi.stubGlobal('OffscreenCanvas', function (width: number, height: number) { return newCanvas(width, height); });
+  try {
+    expect([shadows(shaded) > 0, said.length]).toEqual([true, 1]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('a shadow is a mask over one color, and is there once for all pages', () => {

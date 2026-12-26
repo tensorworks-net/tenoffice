@@ -58,7 +58,7 @@ export function resolveNumber(document: WordDocument, mark: CharacterProps | und
 // Super- and subscript as Word sets them in most fonts. Superscript does not make a line higher: text boxes that Word had
 // fitted to their text show it. The size is one in half points, the smaller where two are as near, and so is
 // that of small capitals (word-run-formatting RF1 and RF4).
-const SHIFTS = { super: { raise: 0.35, scale: 0.65 }, sub: { raise: -0.14, scale: 0.65 } } as const;
+const SHIFTS = { super: { raise: 0.35, scale: 0.65 }, sub: { raise: -0.1, scale: 0.65 } } as const;
 
 const SMALL_CAPITALS = 0.8;
 const inHalves = (size: number): number => Math.max(1, Math.ceil(size * 2 - 0.5)) / 2;
@@ -72,8 +72,8 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba, le
   const size = props.size ?? 10, sizeComplex = props.sizeComplex ?? size;
   const features = featuresOf(props);
   const shift = props.script === 'super' || props.script === 'sub' ? SHIFTS[props.script] : undefined;
-  const raise = (props.raise ?? 0) + (shift ? shift.raise * size : 0), inWriter = document.settings.textRules === 'writer',
-    scale = shift ? (inWriter ? shift.scale : inHalves(shift.scale * size) / size) : 1;
+  const inWriter = document.settings.textRules === 'writer',
+    raise = (props.raise ?? 0) + (shift ? (inWriter && props.script === 'sub' ? -0.14 : shift.raise) * size : 0), scale = shift ? (inWriter ? shift.scale : inHalves(shift.scale * size) / size) : 1;
   const { outline } = props, plain = outline === true, look: ReturnType<LetterLook> = letters?.({ ...props, outline: plain ? undefined : outline }, undefined, { colors }) ?? {};
   return {
     font: fontsOf(props.font ?? {}, document),

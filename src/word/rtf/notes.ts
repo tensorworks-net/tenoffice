@@ -49,7 +49,7 @@ export function header(reader: Reader, name: string): Destination {
   const which = entryOf(WHICH, side)!, key = kind === 'header' ? 'headers' : 'footers';
   return newStory(reader, (content) => {
     // One without a side is for all pages. A section may have one twice, of which the last counts.
-    const { [which]: before, ...others } = reader[key], { even, ...odd } = others, isForAll = side === '' && reader.document.evenAndOddHeaders && (even === undefined || even === before), rest = isForAll ? odd : others;
+    const { [which]: before, ...others }: PageVariants = reader[key], { even, ...odd } = others as PageVariants, isForAll = side === '' && reader.document.evenAndOddHeaders && (even === undefined || even === before), rest = isForAll ? odd : others;
     const id = before !== undefined && !Object.values(rest).includes(before) ? before : `${kind}${Object.keys(reader.stories).length + 1}`;
     setEntry(reader.stories, id, content);
     reader[key] = { ...rest, [which]: id, ...(isForAll && { even: id }) };

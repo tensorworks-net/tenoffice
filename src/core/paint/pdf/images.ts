@@ -17,7 +17,7 @@ const GRAY = name('DeviceGray'), RGB = name('DeviceRGB'), CMYK = name('DeviceCMY
 
 const MOST_PIXELS = 2 ** 25;               // that are drawn: a drawing says any size it likes
 
-export function addImage(shared: Pick<Shared, 'file' | 'made' | 'createCanvas' | 'archive'>, { media: { data }, source }: LoadedImage, filters: readonly ImageFilter[]): Ref | undefined {
+export function addImage(shared: Pick<Shared, 'file' | 'made' | 'createCanvas' | 'archive' | 'isShort'>, { media: { data }, source }: LoadedImage, filters: readonly ImageFilter[]): Ref | undefined {
   const { file, createCanvas, archive } = shared;
   // In an archive the amounts of ink have to say what color they are.
   const isVague = archive && readJpeg(data)?.components === 4 && !profileIn(data, 4);
@@ -32,6 +32,7 @@ export function addImage(shared: Pick<Shared, 'file' | 'made' | 'createCanvas' |
     context.drawImage(source, 0, 0, width, height);
     raster = { width, height, data: new Uint8Array(context.getImageData(0, 0, width, height).data) };
   }
+  if (!raster && !createCanvas) shared.isShort = true;
   if (!raster) return undefined;
   filterPixels(raster.data, filters);
   return addRaster(file, raster, archive);

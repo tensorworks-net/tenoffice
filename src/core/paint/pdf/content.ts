@@ -24,6 +24,7 @@ export interface Shared {
   readonly images: Images;
   readonly structure: Structure;
   readonly createCanvas?: NewCanvas;       // for what PDF cannot draw
+  isShort?: boolean;                       // of something that it takes a canvas for, and there is none
   readonly made: Map<string, Ref | undefined>; // pictures and graphics states, by what they are of
   readonly archive?: ArchiveLevel;         // PDF/A: nothing may be left to the program that shows it
   language?: string;                       // of the document: that of its first text, if it does not say it
@@ -216,6 +217,7 @@ export class Content {
     const { fill, stroke = fill && text.bolder ? { paint: fill, width: size * boldness(size) } : undefined } = state.unseen ? {} : item;
     if (!fill && !stroke) return text.show(this, 3);
     const bounds = itemBounds(item);
+    if (text.isPicture && !this.#shared.createCanvas) this.#shared.isShort = true;
     if (text.isPicture && this.#shared.createCanvas) {
       this.#picture(item, item, bounds, state);
       return text.show(this, 3);
@@ -272,6 +274,7 @@ export class Content {
     const { items, transform = IDENTITY, clip, clipRule, opacity = 1, effects = [], blend } = group, link = safeLink(group.link?.url ?? '') === undefined ? undefined : group.link;
     if (opacity <= 0) return;
     const { createCanvas } = this.#shared;
+    if (effects.length && !createCanvas && !state.unseen) this.#shared.isShort = true;
     this.#unmark();
     const matrix = multiply(state.matrix, transform);
     const { element, aside } = this.#elementOf(group, link, state);

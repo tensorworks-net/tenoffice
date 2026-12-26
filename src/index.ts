@@ -82,15 +82,12 @@ export async function pagesOf(document: AnyDocument, options: PagesOptions): Pro
   }
 }
 
-// Without a canvas, as in Node, shadows and other effects are left out if there is no `createCanvas`.
-const offscreen = (width: number, height: number) => new OffscreenCanvas(width, height);
-
 async function writePdf(document: AnyDocument, options: WritePdfOptions & WriteOptions): Promise<Uint8Array<ArrayBuffer>> {
   if (options.password) throw new DocumentError('unsupported', 'A PDF cannot have a password');
-  const { fonts, decode, properties = document.properties, createCanvas = typeof OffscreenCanvas === 'undefined' ? undefined : offscreen } = options;
+  const { fonts, decode, properties = document.properties } = options;
   const [pages, { toPdf }, { imagesIn, loadImages }] = await Promise.all([
     pagesOf(document, options).then((pages) => [...pages]), import('./core/paint/pdf.ts'), import('./core/paint/images.ts'),
   ]);
   const images = await loadImages(document.media, new Set(pages.flatMap(({ scene }) => [...imagesIn(scene)])), { fonts, ...(decode && { decode }) });
-  return toPdf(pages, { ...options, properties, images, ...(createCanvas && { createCanvas }) });
+  return toPdf(pages, { ...options, properties, images });
 }
