@@ -29,7 +29,7 @@ const BINARY: Readonly<Record<string, string>> = Object.fromEntries(([
   ['worksheet', 'worksheet'], ['chartsheet', 'chartsheet'], ['dialog', 'dialogsheet'], ['macro', 'macrosheet'],
   ['styles', 'styles'], ['sharedStrings', 'sharedStrings'], ['metadata', 'sheetMetadata'],
   ['table', 'table'], ['comments', 'comments'], ['external', 'externalLink'], ['pivotTable', 'pivotTable'],
-  ['pivotCache', 'pivotCacheDefinition'], ['pivotRecords', 'pivotCacheRecords'],
+  ['pivotCache', 'pivotCacheDefinition'], ['pivotRecords', 'pivotCacheRecords'], ['slicerCache', 'slicerCache'], ['slicers', 'slicer'],
 ] as const).map(([name, type]) => [TYPES[name], `application/vnd.ms-excel.${type}`]));
 
 const EXTERNAL = '/xl/externalLinks/externalLink';

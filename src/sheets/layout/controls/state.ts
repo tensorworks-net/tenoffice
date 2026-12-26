@@ -1,15 +1,12 @@
 // Form controls on a sheet: check boxes, buttons, lists, scroll bars. A file has their kind and state as XML, and what is
 // written on them in the shape that stands for them. A cell that a control is linked with knows its state better.
 import { entryOf } from '../../../core/entries.ts';
-import { parseXml, XmlError } from '../../../core/package/xml.ts';
 import { internFormat } from '../../format.ts';
 import type { Scalar, SheetDrawing } from '../../model.ts';
 import { textAt } from '../cell-text.ts';
 import { type ChartCells, placesOf, type SheetPlace } from '../chart-data.ts';
 import type { Looks } from '../look.ts';
-import { memoize } from '../memo.ts';
-
-export type Settings = Readonly<Record<string, string>>;
+import { type Here, isOn, linkOf, optionsBeside, settingsOf, whole, type Settings } from './settings.ts';
 
 export interface ControlState {
   readonly settings: Settings;
@@ -22,49 +19,9 @@ export interface ControlState {
 
 export const ENTRY = internFormat({ font: { font: { latin: 'Segoe UI' }, size: 8 } });
 
-const NONE: readonly SheetDrawing[] = [];
-const known = new WeakMap<SheetDrawing, Settings>();
-
-export function settingsOf(item: SheetDrawing): Settings {
-  let settings = known.get(item);
-  if (settings) return settings;
-  try {
-    settings = parseXml(item.control ?? '').attributes;
-  } catch (error) {
-    if (!(error instanceof XmlError)) throw error;
-    settings = {};
-  }
-  known.set(item, settings);
-  return settings;
-}
-
-export const isOn = (value: string | undefined): boolean => value === '1' || value === 'true';
-export const whole = (value: string | undefined, usual = 0): number => (Number.isFinite(Number(value)) && value ? Math.trunc(Number(value)) : usual);
 // Which entry of a list, from 1.
 const chosen = ({ settings, linked }: Pick<ControlState, 'settings' | 'linked'>): number =>
   (typeof linked === 'number' ? Math.trunc(linked) : whole(settings['sel']));
-
-// Option buttons come in groups, each from a button that says it is the first to the next one that does. The cell that one of
-// them is linked with holds the number of the button that is on.
-const optionsIn = memoize((drawings: readonly SheetDrawing[]): ReadonlyMap<SheetDrawing, readonly SheetDrawing[]> => {
-  const groups: SheetDrawing[][] = [];
-  for (const item of drawings) {
-    if (item.control === undefined || settingsOf(item)['objectType'] !== 'Radio') continue;
-    if (!groups.length || isOn(settingsOf(item)['firstButton'])) groups.push([]);
-    groups.at(-1)!.push(item);
-  }
-  return new Map(groups.flatMap((group) => group.map((item) => [item, group] as const)));
-});
-export const optionsBeside = (item: SheetDrawing, drawings: readonly SheetDrawing[] = NONE): readonly SheetDrawing[] => optionsIn(drawings).get(item) ?? [item];
-
-type Here = Pick<ChartCells, 'workbook' | 'sheet'>;
-
-// The cell that a control is linked with.
-export function linkOf(item: SheetDrawing, { workbook, sheet }: Here): SheetPlace | undefined {
-  const { objectType: kind, fmlaLink } = settingsOf(item);
-  const link = kind === 'Radio' ? optionsBeside(item, workbook.sheets[sheet]?.drawings).map((one) => settingsOf(one)['fmlaLink']).find(Boolean) : fmlaLink;
-  return link ? placesOf(link, { workbook, sheet })?.[0] : undefined;
-}
 
 // Where the entries of a list are, and how many.
 export function listOf(item: SheetDrawing, { workbook, sheet }: Here): (SheetPlace & { readonly count: number }) | undefined {

@@ -132,3 +132,17 @@ test('switches that Word has too are written as the document has them', async ()
   const items = new Map([...all(await written({ ...document, settings }), 'config:config-item')].map((item) => [item.attributes['config:name'], textContent(item)]));
   expect([items.get('MsWordUlTrailSpace'), items.get('ForceTopAlignmentInCellWithFloatingAnchor')]).toEqual(['true', 'false']);
 });
+
+test('drawings are placed from above the space over their paragraph, and the tab after the number of a note stays', async () => {
+  const shape: Drawing = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 10, height: 10 }, geometry: { preset: 'rect' } };
+  const note = embed({ type: 'footnote', content: { blocks: [paragraph([embed({ type: 'noteMark' }), { text: '\tSaid', props: {} }], { indentStart: 17, indentFirst: -17 })] } });
+  const start = createDocument([drawn(shape), paragraph([note])]), root = await written(start);
+  expect(styleOf(root, [...all(root, 'draw:custom-shape')][0]!.attributes['draw:style-name'], 'graphic')['style:vertical-rel']).toBe('paragraph');
+  const [body] = all(root, 'text:note-body');
+  expect([...all(body!, 'text:tab')]).toHaveLength(1);
+  // Read again it is there once, and written then as well.
+  const back = await fodt.read!(await fodt.write!(start)) as WordDocument, [again] = all(await written(back), 'text:note-body');
+  const [{ embed: read }] = (back.body.blocks[1] as Paragraph).content as [{ embed: unknown }];
+  expect((read as { content: { blocks: Paragraph[] } }).content.blocks[0]!.content.map(({ text = '' }) => text).join('')).toBe('\tSaid');
+  expect([...all(again!, 'text:tab')]).toHaveLength(1);
+});

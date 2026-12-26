@@ -6,7 +6,7 @@ import type { WordDocument } from '../model.ts';
 import { ScrolledPages, type ScrolledOptions } from './scrolled.ts';
 
 const HEIGHT = 300;
-const book = (count: number): WordDocument => wordDocument(Array.from({ length: count }, (_, i) => paragraph(`Paragraph ${i} with some words in it`, i % 7 ? {} : { spaceBefore: 5 })));
+const book = (count: number): WordDocument => wordDocument(Array.from({ length: count }, (_, i) => paragraph(`Text ${i}`, i % 7 ? {} : { spaceBefore: 5 })));
 const withBlocks = (document: WordDocument, at: number, gone: number, ...texts: readonly string[]): WordDocument =>
   ({ ...document, body: richText(document.body.blocks.toSpliced(at, gone, ...texts.map((text) => paragraph(text)))) });
 const opened = (document: WordDocument, options: Partial<ScrolledOptions> = {}): ScrolledPages => {
@@ -27,7 +27,7 @@ afterEach(() => { vi.useRealTimers(); });
 test('only what is seen is made at once, and the rest in the pauses', () => {
   const changed = vi.fn(), pages = opened(book(400), { changed });
   expect(pages.shown.layout.pages.length).toBeLessThan(4);
-  expect(linesOf(pages).keys().next().value).toBe('Paragraph 0 with some words in it');
+  expect(linesOf(pages).keys().next().value).toBe('Text 0');
   const guess = pages.shown.height;
   changed.mockClear();
   vi.runAllTimers();
@@ -53,7 +53,7 @@ test('the end of the scroll bar is the end of the document', () => {
   const pages = opened(book(400));
   pages.scroll(pages.shown.height - HEIGHT, HEIGHT);
   expect(pages.shown.layout.before).toBeGreaterThan(20);
-  expect([...linesOf(pages).keys()]).toContain('Paragraph 399 with some words in it');
+  expect([...linesOf(pages).keys()]).toContain('Text 399');
   expect(pages.shown.scrolled).toBeLessThanOrEqual(pages.shown.height - HEIGHT);
 });
 
@@ -72,15 +72,23 @@ test('going back from there line by line leaves nothing out', () => {
 
 test('writing goes to the caret if that is far away, and leaves the window alone if not', () => {
   const pages = opened(book(400));
-  pages.update(withBlocks(pages.shown.layout.document, 1, 1, 'other words'), positionOf(pages, 1));
-  expect([pages.shown.scrolled, linesOf(pages).has('other words')]).toEqual([0, true]);
-  const next = withBlocks(pages.shown.layout.document, 380, 1, 'far away');
+  pages.update(withBlocks(pages.shown.layout.document, 1, 1, 'other'), positionOf(pages, 1));
+  expect([pages.shown.scrolled, linesOf(pages).has('other')]).toEqual([0, true]);
+  const next = withBlocks(pages.shown.layout.document, 380, 1, 'far');
   pages.update(next, { path: ['body'], offset: blockStarts(next.body)[380]! });
-  expect(linesOf(pages).get('far away')).toBeCloseTo(HEIGHT / 3);
+  expect(linesOf(pages).get('far')).toBeCloseTo(HEIGHT / 3);
   const { layout, scrolled } = pages.shown;
-  pages.update(withBlocks(next, 380, 1, 'far away, and more'), positionOf(pages, 380));
-  expect([pages.shown.layout.before, pages.shown.scrolled, linesOf(pages).has('far away, and more')]).toEqual([layout.before, scrolled, true]);
+  pages.update(withBlocks(next, 380, 1, 'far, more'), positionOf(pages, 380));
+  expect([pages.shown.layout.before, pages.shown.scrolled, linesOf(pages).has('far, more')]).toEqual([layout.before, scrolled, true]);
   expect(pages.shown.layout.pages.length).toBeLessThan(10);
+});
+
+test('so does the caret alone, in the same document', () => {
+  const pages = opened(book(400)), { document } = pages.shown.layout;
+  pages.update(document, positionOf(pages, 399));
+  expect([...linesOf(pages).keys()]).toContain('Text 399');
+  pages.update(document, positionOf(pages, 0));
+  expect([linesOf(pages).get('Text 0') !== undefined, pages.shown.layout.before]).toEqual([true, 0]);
 });
 
 test('what others write before it does not move what is seen', () => {

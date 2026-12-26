@@ -2,6 +2,7 @@
 // by the local names of their elements, which are the same everywhere; for writing one says whose words to use.
 import { entryOf } from '../../entries.ts';
 import { withBackdrop } from '../backdrop.ts';
+import { digestOf } from '../diagram-shapes.ts';
 import { frameInParent, NO_FRAME } from '../geometry/transform.ts';
 import { pictureOfInk, reaching } from '../ink.ts';
 import type { Connector, Drawing, Geometry, Group, InkDrawing, ObjectFrame, Picture, Shape } from '../model.ts';
@@ -49,7 +50,7 @@ export function readDrawings(parent: XmlElement | undefined, context: ReadContex
 }
 
 // The first choice that is understood, else the fallback. Either may be there for the other: ink and unknown objects (the
-// slicers of a sheet, a 3D model) are shown as their fallback, a picture or a shape.
+// slicers of a sheet, a 3D model) are shown as their fallback, a picture or a shape. A chart has a picture there for older programs.
 export function readAlternates(element: XmlElement, context: ReadContext): Drawing[] {
   const fallback = child(element, 'mc:Fallback');
   const choices = [...elements(element, 'mc:Choice')];
@@ -57,10 +58,11 @@ export function readAlternates(element: XmlElement, context: ReadContext): Drawi
   const understood = choices.find((choice) => requires(choice).every((prefix) => UNDERSTOOD.has(prefix)));
   const chosen = readDrawings(understood, context);
   const unseen = (drawing: Drawing): drawing is InkDrawing | ObjectFrame => drawing.type === 'ink' || (drawing.type === 'object' && drawing.extra !== undefined && !drawing.image);
-  if (chosen.length && !chosen.some(unseen)) return chosen;
+  if (chosen.length && !chosen.some((drawing) => unseen(drawing) || drawing.type === 'chart')) return chosen;
   const instead = readDrawings(fallback, context);
   const [seen] = instead;
   const shown = (drawing: Drawing): Drawing => {
+    if (drawing.type === 'chart' && seen?.type === 'picture') return { ...drawing, standIn: { image: seen.image, of: digestOf(drawing.chart) } };
     if (!unseen(drawing)) return drawing;
     if (seen?.type === 'picture') return { ...drawing, image: { ...seen.image, ...(drawing.type === 'ink' && reaching(seen.frame, drawing.frame)) } };
     return drawing.type === 'object' && seen?.type === 'shape' ? { ...drawing, instead: seen } : drawing;
@@ -238,7 +240,7 @@ const isMathematical = (drawing: Drawing): boolean =>
 
 // Without formulas, or as a picture, or as an empty box.
 function standIn(drawing: Drawing): Drawing {
-  const { id, name = '', frame } = drawing, geometry: Geometry = { preset: 'rect' };
+  const { id, name = '', frame } = drawing, geometry: Geometry = { preset: 'rect' }, box: Shape = { type: 'shape', id, name, geometry, ...(frame?.width && { frame }) };
   switch (drawing.type) {
     case 'shape': return { ...drawing, text: withoutMath(drawing.text ?? EMPTY_TEXT) };
     case 'table': return { ...drawing, table: { ...drawing.table, rows: drawing.table.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, text: withoutMath(cell.text) })) })) } };
@@ -246,7 +248,9 @@ function standIn(drawing: Drawing): Drawing {
       if (drawing.image) return { type: 'picture', id, name, ...(frame && { frame }), image: drawing.image, geometry };
       return { geometry, name: '', ...drawing.instead, type: 'shape', id, ...(frame?.width && { frame }) };
     case 'ink': return pictureOfInk(drawing) ?? { type: 'shape', id, name, geometry, ...(frame && { frame }) };
-    default: return { type: 'shape', id, name, geometry, ...(frame?.width && { frame }) };
+    case 'chart': // its picture, for as long as it is the chart's
+      return drawing.standIn?.of === digestOf(drawing.chart) ? { type: 'picture', id, name, ...(frame && { frame }), image: drawing.standIn.image, geometry } : box;
+    default: return box;
   }
 }
 

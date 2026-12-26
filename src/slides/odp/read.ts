@@ -114,7 +114,7 @@ class PresentationReader {
     const classes = all.map((element) => element.attributes['presentation:class'] ?? '').filter(Boolean), layout = this.#masters.layoutOf(master, attributes['presentation:presentation-page-layout-name'], classes);
     const own = readShapes(all, reader, new Places(entryOf(this.#masters.layouts, layout)!, master)), hidesMaster = look['presentation:background-objects-visible'] === 'false';
     const shapes = reader.joined([...(hidesMaster ? [] : readFooters(page, look, this.#declarations, master.patterns, () => reader.newId())), ...own]);
-    const { timing, transition: filter } = readTiming(page, shapes, reader), transition = readTransition(look, this.#styles.merged(style, PAGE), filter?.attributes, reader.input);
+    const { timing, begins } = readTiming(page, shapes, reader), transition = readTransition(look, this.#styles.merged(style, PAGE), begins, reader.input);
     const background = this.#masters.background(page, undefined, this.#styles, reader, master.size) ?? (look['presentation:background-visible'] === 'false' ? { fill: { type: 'solid', color: { rgb: 'FFFFFF' } } } as const : undefined);
     const notesPage = child(page, 'presentation:notes'), notesHere = notesPage && this.#notes(notesPage, notes, master), comments = this.#comments.read(page);
     const forms = [...elements(page, 'office:forms')].filter((element) => [...elements(element)].length);

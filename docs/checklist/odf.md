@@ -139,14 +139,15 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Slides, notes, masters and the arrangements of placeholders on them ↔ our masters and layouts; sizes, backgrounds, hidden slides, names
 - [x] Placeholders take their text's look from the master's styles, level by level; what a placeholder says itself is only what differs
 - [x] Headers, footers, dates and numbers, on the master and by slide; those with a look or a place of their own on a slide keep both
-- [~] Dates have the formats that LibreOffice knows for them
-- [x] Transitions, with those of PowerPoint that LibreOffice has names for, times and sounds. `[~]` Sounds are left out of flat files
+- [~] Dates have the formats that LibreOffice knows for them, in the language of their text
+- [x] Transitions, with those of PowerPoint that LibreOffice has names for, and times: where a page only says fast or slow, or nothing, as many seconds as LibreOffice takes for that
+- [x] Sounds of transitions, once, on and on, and the end of those that play (`anim:audio`, `stop-audio`). `[~]` They are left out of flat files
 - [x] Animations: entrances, exits, emphasis, motion paths, text by paragraph, word or letter, triggers, repeats, sounds, media; presets keep their names; what becomes of a
   shape after its effect (hidden, or in another color)
 - [~] `smil:keySplines` (in one document of the corpus), filters of times, effects that follow physics (`libo-physics-…`), and the old `presentation:animations` of
   OpenOffice 1 (in none): not played
-- [x] Films and sounds that no effect is about begin with their slide, as LibreOffice plays them (seen in the states of its players); `Loop`, `Mute` and `VolumeDB` both ways. A film of
-  ours that waits for a click is written with an effect that does
+- [x] Films and sounds begin with their slide, as LibreOffice plays them (seen in the states of its players); `Loop`, `Mute` and `VolumeDB` both ways. Here those with an effect that
+  starts them wait for it, and one of ours that waits for a click is written with such an effect; LibreOffice does not wait
 - [~] Compared with recordings of LibreOffice's shows, one slide for each effect and transition it offers: see "Shows beside LibreOffice's" below
 - [x] Tables with styles (`table:table-template`), merged cells and borders. `[~]` Styles have one part for a cell: looks at the corners and the outer lines of a style come out nearly. A style that goes by the theme is written once for each theme that it is used with
 - [x] Pictures with cropping, tiles and mirroring, and changes of color, video and sound with their settings, links and actions, comments, custom shows, how the show runs
@@ -159,6 +160,28 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] What a presentation has and OpenDocument has no words for is said when it is saved (`core/odf/losses.ts`, `slides/odp/losses.ts`): sections, the number of the first slide, guides of masters, prompts in words of one's own, slides that do not go on at a click, transitions without a name here,
   letters on top of each other, tiles that are mirrored, links for the mouse above a shape
 - [x] All layouts are written, each as a master page like in LibreOffice, whether a slide uses them or not. `[-]` Styles of tables that nothing uses are left out
+
+### Shows beside LibreOffice's
+
+One slide for each of the 88 transitions, 112 entrances, 92 exits, 34 emphases and 64 motion paths that LibreOffice 26.8 offers (`share/config/soffice.cfg/simpress`), its show recorded
+at 25 frames a second and laid beside ours, moment by moment; those that differ most were looked at. What moves goes the same way, over the same path and in the same shape. What stays:
+
+- [~] LibreOffice pushes, covers and uncovers at an even pace, ours go at PowerPoint's; its combs have more teeth; a fade through white is white sooner here; `fourBoxWipe` grows from
+  four corners there and as one plus here
+- [-] Snake and spiral wipes of slides, which its own menu does not offer: a fade. Those of shapes play
+- [~] The transitions that it draws with OpenGL could not be recorded: they go by their names, in depth
+- [~] Effects on the letters of a shape (`anim:iterate` with a shape for its target): ours leave the shape where it is, LibreOffice moves it too. On those of a paragraph both do the same
+- [~] Three exits (box and splits, outward) last their time here; there the shape is gone at once. Colors that change by hue go wrong there
+- [x] Sounds of transitions, by the states of LibreOffice's players: they begin with the slide, go on over the next ones and end where one says so, in ours too. `[~]` How loud they are was not measured
+
+### What makes pages differ from LibreOffice's
+
+Of 198 presentations, templates and flat files 100 are as good as the same, 71 near and 27 clearly different, which is by:
+
+- [-] The last LibreOffice against what the file says: bullets of OpenOffice 2, color profiles, insets larger than their shape, a file without any styles (it has its own)
+- [~] The first frame of films (it plays them, we show their picture or none), buttons of forms with pictures, tables whose rows it stretches to the frame, templates for tables from Lotus Symphony
+- [~] Fonts for scripts that are not at hand there or here; space between letters after the last one; equations a little wider; legends of charts a little closer
+- [~] Centered blocks whose first line hangs, lists aligned by Calligra
 
 ## Shapes and charts, wherever they are (§10, §11)
 
@@ -195,4 +218,4 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 ## Where what we write is not as the schema has it, on purpose
 
 LibreOffice writes and reads these, and there is no other way to say it: `draw:display` on shapes, `anim:animateMotion` without `smil:attributeName`, `vertical-outline` among the kinds of placeholders, `draw:fill` and what goes with it for pages, headers and footers,
-headings in shapes, lists that begin at 0
+headings in shapes, lists that begin at 0, `style:hyperlink` for links of cells with numbers

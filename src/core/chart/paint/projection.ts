@@ -19,13 +19,12 @@ const radians = (degrees: number): number => (degrees * Math.PI) / 180;
 
 // Fits a box into a rectangle; `depth` is a multiple of its width. At right angles the front stays a rectangle and the
 // depth goes up and aside; otherwise the box is turned, and seen in perspective.
-export function project(view: View3D, depth: number, area: Rect): Projection {
+export function project(view: View3D, depth: number, area: Rect, slant = Math.sin): Projection {
   const up = radians(view.rotationX ?? 15), around = radians(view.rotationY ?? 20);
-  return view.rightAngles ? oblique(view, up, around, depth, area) : turnedView(view, up, around, depth, area);
+  return view.rightAngles ? oblique(view, slant(Math.min(Math.max(up, 0), Math.PI / 2)), slant(around), depth, area) : turnedView(view, up, around, depth, area);
 }
 
-function oblique({ height }: View3D, up: number, around: number, depth: number, area: Rect): Projection {
-  const aside = Math.sin(around), above = Math.sin(Math.min(Math.max(up, 0), Math.PI / 2));
+function oblique({ height }: View3D, above: number, aside: number, depth: number, area: Rect): Projection {
   let width = area.width / (1 + depth * Math.abs(aside)), tall = area.height - depth * width * above;
   const least = area.height * 0.25;
   if (tall < least) { // a deep box on a low chart: all of it gets smaller

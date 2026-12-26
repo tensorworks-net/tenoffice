@@ -310,7 +310,7 @@ class ChartWriter {
       }, this.#auto.lines, trend),
     }, trend.showEquation || trend.showRSquared ? xml('chart:equation', { ...this.#equation(trend.label), 'chart:display-equation': toBoolean(trend.showEquation ?? false), 'chart:display-r-square': toBoolean(trend.showRSquared ?? false) }) : undefined));
     return xml('chart:series', {
-      'chart:style-name': style, 'chart:values-cell-range-address': values, 'chart:label-cell-address': label, 'loext:label-string': label === undefined && header !== undefined ? `"${header.replaceAll('"', '""')}"` : undefined, 'loext:hide-legend': this.#hidden.has(series.index) ? 'true' : undefined, 'chart:class': this.#class(plot), 'chart:attached-axis': secondary ? 'secondary-y' : axes.length ? 'primary-y' : undefined,
+      'chart:style-name': style, 'chart:values-cell-range-address': values, 'chart:label-cell-address': label, 'loext:label-string': label === undefined && header !== undefined ? `"${header.replaceAll('"', '""')}"` : undefined, 'loext:hide-legend': this.#hidden.has(series.index) ? 'true' : undefined, 'chart:class': type === 'doughnut' ? 'chart:circle' : this.#class(plot), 'chart:attached-axis': secondary ? 'secondary-y' : axes.length ? 'primary-y' : undefined,
     }, type === 'bubble' ? [this.#cells(series.values), x].map((address) => address && xml('chart:domain', { 'table:cell-range-address': address })) : x && xml('chart:domain', { 'table:cell-range-address': x }), curves, errors, this.#points(series, plot, isLine));
   }
 

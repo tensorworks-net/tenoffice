@@ -24,6 +24,7 @@ const FORMATS = {
   slk: async () => (await import('./slk/index.ts')).slk,
   dif: async () => (await import('./dif/index.ts')).dif,
   dbf: async () => (await import('./dbf/index.ts')).dbf,
+  numbers: async () => (await import('./numbers/index.ts')).numbers,
 } satisfies Record<string, () => Promise<Format<Workbook>>>;
 
 export type WorkbookFormat = keyof typeof FORMATS;

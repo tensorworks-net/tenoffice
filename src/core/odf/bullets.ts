@@ -34,7 +34,7 @@ export function readBullet(level: XmlElement | undefined, input: Pick<OdfInput, 
   let bullet: Bullet = { type: 'none' };
   if (level.name === 'text:list-level-style-bullet') {
     const text = withoutBats(attributes['text:bullet-char'], font);
-    if (text) bullet = defined<Bullet>({ type: 'character', text, ...common });
+    if (text) bullet = defined<Bullet>({ type: 'character', text, ...common, font: common.font ?? symbolFont(text) });
   } else if (level.name === 'text:list-level-style-image') {
     const picture = input.media.add(input.file, attributes['xlink:href'], level);
     if (picture) {
@@ -53,6 +53,9 @@ export function readBullet(level: XmlElement | undefined, input: Pick<OdfInput, 
 // The signs of StarBats, which went with StarOffice, are those of Windows' Latin letters where it is about bullets.
 const withoutBats = (text: string | undefined, font: string | undefined): string | undefined =>
   (font?.toLowerCase() === 'starbats' ? text?.replace(/[\uf080-\uf0ff]/g, (sign) => new TextDecoder('windows-1252').decode(Uint8Array.of(sign.charCodeAt(0) & 0xff))) : text);
+
+// Where nothing says of what font a sign is that only fonts of symbols have, LibreOffice takes its own one of these.
+export const symbolFont = (text: string | undefined): string | undefined => (text && /^[\uf020-\uf0ff]/.test(text) ? 'Symbol' : undefined);
 
 export interface LevelLook {
   readonly bullet: Bullet | undefined;

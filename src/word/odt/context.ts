@@ -22,6 +22,7 @@ export interface OdtShared {
   readonly count: (what: string) => number; // for ids: 1, 2, 3…
   readonly repeats: { left: number };      // cells that are only there because the file says "so many times"
   readonly marksNumbers: boolean;          // numbers are formatted as the ends of their paragraphs are
+  readonly gapAfterNotes: boolean;         // the number of a note is as wide as the first line hangs over
   readonly countsFrom: AnchorPosition['above']; // what drawings are placed in a paragraph by
   readonly room: () => number;             // how wide the text is on the first page
 }

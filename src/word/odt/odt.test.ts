@@ -437,6 +437,15 @@ test('a grid with room for ruby, and fewer lines than fit', async () => {
   }
 });
 
+test('grids are of the kind that Word has, unless the file has the other', async () => {
+  const standard = async (document: WordDocument): Promise<unknown> => /<style:default-page-layout><style:page-layout-properties style:layout-grid-standard-mode="(\w+)"/.exec(new TextDecoder().decode(await fodt.write!(document)))?.[1];
+  const start = withBody([paragraph('a')]), grid = { type: 'lines', linePitch: 18 } as const;
+  expect([await standard(start), await standard({ ...start, section: { ...start.section, grid } })]).toEqual([undefined, 'true']);
+  const file = (styles = ''): Promise<WordDocument> | WordDocument => flat('<text:p>x</text:p>', { styles, automatic: '<style:page-layout style:name="p1"><style:page-layout-properties style:layout-grid-mode="line" style:layout-grid-base-height="20pt"/></style:page-layout>', masters: '<style:master-page style:name="Standard" style:page-layout-name="p1"/>' });
+  const layout = '<style:default-page-layout><style:page-layout-properties style:layout-grid-standard-mode="true"/></style:default-page-layout>';
+  expect([await standard(await file()), await standard(await file(layout))]).toEqual(['false', 'true']);
+});
+
 test('a style without borders has none of the room that the style it is based on has for its own', async () => {
   const styles = { Boxed: { type: 'paragraph', name: 'Boxed', paragraph: { borderTop: { style: 'single', width: 1, space: 8 } } }, Plain: { type: 'paragraph', name: 'Plain', basedOn: 'Boxed', paragraph: { borderTop: { style: 'none', width: 0 } } } } as const, start = withBody([paragraph('a', { style: 'Plain' })]);
   const back = await again({ ...start, styles: { ...start.styles, ...styles } });
@@ -552,4 +561,19 @@ test('tab stops count from the indent, the regular ones and those that are set',
   expect(await positions(20)).toEqual(['50pt', '50pt']);
   expect(await positions(30)).toEqual(['50pt', '50pt', '40pt']);
   expect(await positions(30, false)).toEqual(['50pt', '70pt']);
+});
+
+test('a formula keeps the room beside it, which is that of its frame', async () => {
+  const styles = '<style:style style:name="Formula" style:family="graphic"><style:graphic-properties fo:margin-left="6pt" fo:margin-right="4pt"/></style:style>';
+  const document = await flat('<text:p>a<draw:frame draw:style-name="Formula" text:anchor-type="as-char"><draw:object><math:math xmlns:math="http://www.w3.org/1998/Math/MathML"><math:mi>x</math:mi></math:math></draw:object></draw:frame></text:p>', { styles });
+  const embedOf = ({ body }: WordDocument): unknown => (body.blocks[0] as Paragraph).content[1]!.embed;
+  expect(embedOf(document)).toMatchObject({ type: 'math', margin: { left: 6, right: 4 } });
+  expect(embedOf(await fodt.read!(await fodt.write!(document)))).toMatchObject({ type: 'math', margin: { left: 6, right: 4 } });
+});
+
+test('how far letters are raised goes by the size of the text around them', async () => {
+  const styles = '<style:style style:name="Standard" style:family="paragraph"><style:text-properties fo:font-size="20pt"/></style:style>';
+  const automatic = '<style:style style:name="T1" style:family="text"><style:text-properties style:text-position="-10% 100%"/></style:style><style:style style:name="T2" style:family="text"><style:text-properties style:text-position="-33% 80%"/></style:style>';
+  const { body } = await flat('<text:p><text:span text:style-name="T1">a</text:span><text:span text:style-name="T2">b</text:span></text:p>', { styles, automatic });
+  expect((body.blocks[0] as Paragraph).content.map(({ props }) => props)).toEqual([{ raise: -2 }, { raise: -6.6, size: 16 }]);
 });

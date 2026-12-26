@@ -36,7 +36,7 @@ const forMail = (node: XmlNode, base: Css): XmlNode => (!isElement(node) ? node
 // `width` is that of the text, in points. `base`: what the text of a page looks like if it says nothing.
 export function mailBody(nodes: readonly XmlNode[], base: Css, width: number, background?: string): XmlElement {
   const { 'font-family': family, 'font-size': size, color } = base, font: Css = { ...(family && { 'font-family': family }), ...(size && { 'font-size': size }), ...(color && { color }) }, wide = String(Math.round(width / PIXEL));
-  const cell = (attributes: Readonly<Record<string, string>>, children: readonly XmlNode[]): XmlElement => html('tr', null, html('td', attributes, children));
+  const cell = (attributes: Readonly<Record<string, string>>, children: readonly XmlNode[]): XmlElement => html('tbody', null, html('tr', null, html('td', attributes, children)));
   const text = html('table', { ...LAYOUT, role: 'presentation', width: wide, style: `width:${wide}px;max-width:100%` }, cell({ align: 'left', style: written({ 'text-align': 'left', ...base }) }, nodes.map((node) => forMail(node, font)).flatMap((node) => ['\n', node])));
   return html('body', { style: written({ margin: '0', padding: '0', ...(background && { 'background-color': background }) }) },
     '\n', html('table', { ...LAYOUT, role: 'presentation', width: '100%', ...(background && { bgcolor: background }) }, cell({ align: 'center', style: `padding:${MARGIN}` }, [text])), '\n');

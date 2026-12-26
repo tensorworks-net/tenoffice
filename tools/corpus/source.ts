@@ -17,8 +17,8 @@ export const LAB = process.env.LAB ?? join(homedir(), 'tenoffice');
 export const AGENT = process.env.AGENT ?? 'Mozilla/5.0 (compatible; fetch-client/1.0)';
 
 export const OFFICE_EXTENSIONS =
-  'docx,docm,dotx,dotm,doc,dot,rtf,odt,ott,fodt,xlsx,xlsm,xltx,xltm,xlsb,xls,xlt,ods,ots,fods,csv,tsv,slk,dif,' +
-  'pptx,pptm,potx,potm,ppsx,ppsm,ppt,pot,pps,odp,otp,fodp';
+  'docx,docm,dotx,dotm,doc,dot,rtf,odt,ott,fodt,epub,pages,xlsx,xlsm,xltx,xltm,xlsb,xls,xlt,ods,ots,fods,csv,tsv,slk,dif,numbers,' +
+  'pptx,pptm,potx,potm,ppsx,ppsm,ppt,pot,pps,odp,otp,fodp,key';
 
 export const OFFICE_FILES = `**/*.{${OFFICE_EXTENSIONS}}`;
 

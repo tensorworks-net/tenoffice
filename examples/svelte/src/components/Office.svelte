@@ -8,7 +8,7 @@
 
   let opened = $state.raw<Opened>(), formats = $state.raw<readonly SavedAs[]>([]), chosen = $state(0);
   let says = $state('Open a document, a workbook or a presentation, or drop one here.'), can = $state.raw({ undo: false, redo: false });
-  let height = $state<number>(), room = '', leave = (): void => {};
+  let height = $state<number>(), chooser: HTMLInputElement, room = '', leave = (): void => {};
 
   const failed = (error: unknown): void => { says = error instanceof Error ? error.message : String(error); };
 
@@ -41,6 +41,7 @@
   onMount(() => {
     const asked = new URLSearchParams(location.search), url = asked.get('url'), shared = asked.get('with');
     if (url) void open(url.split('/').at(-1)!, fetch(url).then((answer) => answer.arrayBuffer()));
+    openFile(chooser.files?.[0]);          // a page that comes from a server can be used before all of this is there
     if (shared) void fileIn(shared).then(({ name, data }) => open(name, Promise.resolve(data.buffer), shared));
     // The keyboard on a screen covers a part of the page, which is therefore only as high as what is seen of it.
     const view = visualViewport!, resize = (): void => { height = view.height; }, ending = new AbortController();
@@ -55,7 +56,7 @@
 
 <div class="office" style:height={height ? `${height}px` : '100dvh'}>
   <header>
-    <input type="file" aria-label="Open" onchange={({ currentTarget }) => { openFile(currentTarget.files?.[0]); }}>
+    <input type="file" aria-label="Open" bind:this={chooser} onchange={({ currentTarget }) => { openFile(currentTarget.files?.[0]); }}>
     {#if opened}
       <!-- What is selected stays so, and the keyboard on a screen stays up. -->
       <span role="presentation" onmousedown={(event) => { event.preventDefault(); }}>

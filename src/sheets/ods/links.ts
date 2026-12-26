@@ -2,6 +2,9 @@
 import { parseAddress, quoteSheet, splitAddresses, toAddresses } from '../../core/odf/addresses.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 
+// What a cell's style has it in, where the cell is no text: LibreOffice reads the second one since it has a name of its own.
+export const LINKS = ['style:hyperlink', 'loext:hyperlink'] as const;
+
 const decode = (text: string): string => {
   try {
     return decodeURIComponent(text);

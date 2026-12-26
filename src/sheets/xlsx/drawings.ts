@@ -7,6 +7,8 @@ import { emu, fromEmu } from '../../core/units.ts';
 import type { CellPoint, SheetAnchor, SheetDrawing } from '../model.ts';
 import { cellName, parseCell } from '../refs.ts';
 import { isYes } from './fields.ts';
+import { asNeeded, drawingOf, type SheetSlicers } from './slicers-write.ts';
+import { withoutSlicers } from './slicers.ts';
 
 // Excel puts this workbook before the name of a macro, unless the name of a module is there: '[0]!Refresh', 'Module1.Refresh'.
 export const macroName = (reference: string | undefined): string | undefined => reference?.replace(/^\[0\]!/, '');
@@ -45,9 +47,12 @@ function readAnchored(element: XmlElement, context: ReadContext, controls: Reado
       }
     : element;
   const editAs = attribute(element, 'editAs'), anchor = readAnchor(element);
-  return readDrawings(plain, context).map((drawing) => ({
-    anchor,
-    drawing: withFrame(drawing),
+  const placed = readDrawings(plain, context).flatMap((drawing): Pick<SheetDrawing, 'anchor' | 'drawing'>[] => {
+    const { rest, slicers } = withoutSlicers(drawing);
+    return [...(rest ? [{ anchor, drawing: withFrame(rest) }] : []), ...slicers];
+  });
+  return placed.map((one) => ({
+    ...one,
     ...((editAs === 'oneCell' || editAs === 'absolute') && { move: editAs }),
     ...(attribute(data, 'fPrintsWithSheet') !== undefined && !isYes(attribute(data, 'fPrintsWithSheet')) && { printed: false }),
     ...(macro && { macro }), ...(control && { control }),
@@ -95,12 +100,12 @@ export function writePoint(name: string, { cell, dx, dy }: CellPoint): XmlElemen
   return xml(name, null, part('col', column), part('colOff', fromEmu(dx)), part('row', row), part('rowOff', fromEmu(dy)));
 }
 
-export const writeSheetDrawings = (drawings: readonly SheetDrawing[], context: WriteContext): XmlElement =>
+export const writeSheetDrawings = (drawings: readonly SheetDrawing[], context: WriteContext, slicers: SheetSlicers = new Map()): XmlElement =>
   xml(
     'xdr:wsDr', null,
-    drawings.map((one) => {
-      const { anchor, drawing, move, printed, macro, control } = one;
-      const written = writeDrawing(drawing, 'xdr', context),
+    drawings.filter((one) => !one.slicer || slicers.has(one)).map((one) => {
+      const { anchor, drawing, move, printed, macro, control } = one, slicer = slicers.get(one);
+      const written = slicer ? asNeeded(writeDrawing(drawingOf(drawing, slicer), 'xdr', context), slicer) : writeDrawing(drawing, 'xdr', context),
         data = xml('xdr:clientData', printed === false ? { fPrintsWithSheet: false } : null);
       const holder =
         macro && written.name !== 'mc:AlternateContent' && written.name !== 'xdr:contentPart'

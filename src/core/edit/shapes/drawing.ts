@@ -14,15 +14,20 @@ import { COLOR, COUNT, FONT_LOOKS, INTEGER, LEVEL, LINK, NUMBER } from './text.t
 // ---- fills and lines ----
 
 export const INSETS = objectOf<Insets>({ left: NUMBER, top: NUMBER, right: NUMBER, bottom: NUMBER }, {});
-const NOTHING = objectOf<object>({}, {}), HIDDEN = { hidden: only(true) };
+const NOTHING = objectOf<object>({}, {}), HIDDEN = { hidden: only(true) }, MARK = tupleOf(NUMBER, NUMBER, NUMBER, NUMBER);
+// What is computed into pictures.
+const PICTURE_EFFECT = byType<PictureEffect>({
+  light: objectOf<OfType<PictureEffect, 'light'>>({ brightness: NUMBER, contrast: NUMBER }, HIDDEN),
+  temperature: objectOf<OfType<PictureEffect, 'temperature'>>({ kelvin: NUMBER }, HIDDEN),
+  saturation: objectOf<OfType<PictureEffect, 'saturation'>>({ amount: NUMBER }, HIDDEN),
+  sharpness: objectOf<OfType<PictureEffect, 'sharpness'>>({ amount: NUMBER }, HIDDEN),
+  artistic: objectOf<OfType<PictureEffect, 'artistic'>>({ name: only(...Object.keys(ARTISTIC_EFFECTS) as ArtisticName[]) }, { amount: NUMBER, transparency: NUMBER, ...HIDDEN }),
+  background: objectOf<OfType<PictureEffect, 'background'>>({ box: INSETS }, { keep: listOf(MARK), drop: listOf(MARK), ...HIDDEN }),
+  other: objectOf<OfType<PictureEffect, 'other'>>({ extra: XML }, HIDDEN),
+});
 export const IMAGE = objectOf<Omit<ImageFill, 'type'>>({}, {
   media: TEXT, url: TEXT, svg: TEXT, crop: INSETS, stretch: INSETS, opacity: NUMBER, dpi: NUMBER, extra: XML,
-  layer: objectOf<Exclude<ImageFill['layer'], undefined>>({ effects: listOf(byType<PictureEffect>({
-    light: objectOf<OfType<PictureEffect, 'light'>>({ brightness: NUMBER, contrast: NUMBER }, HIDDEN), temperature: objectOf<OfType<PictureEffect, 'temperature'>>({ kelvin: NUMBER }, HIDDEN),
-    saturation: objectOf<OfType<PictureEffect, 'saturation'>>({ amount: NUMBER }, HIDDEN), sharpness: objectOf<OfType<PictureEffect, 'sharpness'>>({ amount: NUMBER }, HIDDEN),
-    artistic: objectOf<OfType<PictureEffect, 'artistic'>>({ name: only(...Object.keys(ARTISTIC_EFFECTS) as ArtisticName[]) }, { amount: NUMBER, transparency: NUMBER, ...HIDDEN }),
-    other: objectOf<OfType<PictureEffect, 'other'>>({ extra: XML }, HIDDEN),
-  })) }, { media: TEXT }),
+  layer: objectOf<Exclude<ImageFill['layer'], undefined>>({ effects: listOf(PICTURE_EFFECT) }, { media: TEXT }),
   tile: objectOf<Exclude<ImageFill['tile'], undefined>>({}, { x: NUMBER, y: NUMBER, scaleX: NUMBER, scaleY: NUMBER, align: WORD, flip: WORD }),
   changes: listOf(byType<ImageChange>({
     grayscale: NOTHING, threshold: objectOf<{ at: number }>({ at: NUMBER }, {}), duotone: objectOf<OfType<ImageChange, 'duotone'>>({ colors: listOf(COLOR) }, {}),

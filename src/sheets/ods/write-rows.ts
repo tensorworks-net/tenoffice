@@ -131,7 +131,7 @@ function writeCells(row: number, stretches: readonly Stretch[], list: readonly (
   };
   const put = (to: number, stretch: Stretch | undefined, cell: Cell | undefined, held: HeldThings | undefined): void => {
     const name = stretch?.covered ? 'table:covered-table-cell' : 'table:table-cell', { style, validation, merge } = stretch ?? {};
-    const own = cell ? cells.cell(cell, row, column) : undefined, look = cell ? cells.style(cell.format, style !== undefined) : stretch?.isColumns ? undefined : style;
+    const own = cell ? cells.cell(cell, row, column) : undefined, look = cell ? cells.styleOf(cell, row, column, style !== undefined) : stretch?.isColumns ? undefined : style;
     const tag = `<${name}${look === undefined ? '' : ` table:style-name="${look}"`}${validation === undefined ? '' : ` table:content-validation-name="${validation}"`}${merge ? spans(merge) : ''}${own?.attributes ?? ''}`;
     const content = `${held?.before.map(serialize).join('') ?? ''}${own?.content ?? ''}${held?.after.map(serialize).join('') ?? ''}`;
     add(to - column + 1, tag, content ? `>${content}</${name}>` : '/>', held !== undefined || cell?.array !== undefined);

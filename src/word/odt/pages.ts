@@ -62,6 +62,7 @@ export function fitColumns(columns: SectionProps['columns'], room: number): Sect
   return { ...columns, widths: own.map(({ width, gap, inset = 0 }) => ({ width: round(width * room - inset, 2), gap })) };
 }
 
+export const STANDARD_GRID = 'style:layout-grid-standard-mode';
 const GRIDS: Readonly<Record<string, NonNullable<SectionProps['grid']>['type']>> = { line: 'lines', both: 'linesAndCharacters' };
 
 const USUAL_MARGIN = 56.7;                 // where a page does not say, as LibreOffice has it: 2 cm
@@ -84,7 +85,9 @@ function readLayout(element: XmlElement | undefined, gutterAtTop: boolean, input
     return own && { attributes: own.attributes, ...(fill && { fill }) };
   };
   const fill = properties && readGround({ ...properties, attributes }, input, { width, height });
-  const kept = Object.fromEntries(Object.entries(attributes).filter(([name]) => !READ.test(name) && !isGround(name))), children = [...elements(properties)].filter(({ name }) => name !== 'style:columns' && !isGround(name));
+  // In LibreOffice's own kind of grid paragraphs begin at its lines, which is not so here. What a file is, is said for all pages.
+  const isSquared = grid && child(input.styles.default('style:default-page-layout'), LAYOUT)?.attributes[STANDARD_GRID] !== 'true';
+  const kept = { ...Object.fromEntries(Object.entries(attributes).filter(([name]) => !READ.test(name) && !isGround(name))), ...(isSquared && { [STANDARD_GRID]: 'false' }) }, children = [...elements(properties)].filter(({ name }) => name !== 'style:columns' && !isGround(name));
   const looks = (['header', 'footer'] as const).flatMap((kind) => {
     const rest = Object.fromEntries(Object.entries(area(kind)?.attributes ?? {}).filter(([name]) => !isGround(name)));
     const inner = [...elements(child(child(element, `style:${kind}-style`), AREA))].filter(({ name }) => !isGround(name));

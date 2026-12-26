@@ -66,4 +66,8 @@ test('a cover page comes, is replaced and goes', () => {
   expect(plainText(second.body, () => '')).toBe('Mine\n\f\ntext');
   const none = done(second, setCoverPage(second, at(second, '|text'), null)).document;
   expect([shown(none), none.section]).toEqual(['text', start.section]);
+
+  // One that is around all there is leaves a paragraph.
+  const all = { ...first, body: { blocks: first.body.blocks.slice(0, -1) } }, home = { anchor: { path: ['body'], offset: 0 }, focus: { path: ['body'], offset: 0 } };
+  expect(done(all, setCoverPage(all, home, null)).document.body).toEqual({ blocks: [paragraph('')] });
 });

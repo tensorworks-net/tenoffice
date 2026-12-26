@@ -124,3 +124,10 @@ test('a drawing whose painter has not been loaded yet is an empty frame of its s
   expect(frames).toContainEqual([undefined, [[70, 20], [110, 20], [110, 40]]]); // the one beside the text
   expect([...drawn(without.withOptions(painters).finish()).keys()].toSorted()).toEqual(names);
 });
+
+test('a text direction that does not exist is as if none were said', () => {
+  const texts = ({ items }: GroupItem): unknown[] => items.flatMap((item) => (item.type === 'group' ? texts(item) : item.type === 'text' ? [[item.text, item.x, item.y]] : []));
+  const page = (body: object): unknown[] => texts(drawn(lay(wordDocument([paragraph([placed({ ...shape('a'), body } as Drawing)])]))).get('a')!.item);
+  expect(page({ direction: 'vertical' })).toEqual(page({}));
+  expect(page({})).toHaveLength(1);
+});

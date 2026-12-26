@@ -16,6 +16,7 @@ import { endsOnly, type ShapeChoice } from './shapes.ts';
 
 export { artBorders, borderChoices, type BorderChoice } from './borders.ts';
 export type { Choice } from './choice.ts';
+export { ARTISTIC, BRIGHTNESSES, RECOLORS, SATURATIONS, SHARPNESSES, TEMPERATURES, type EffectChoice, type RecolorChoice } from './corrections.ts';
 export { LETTER_STYLES, type LetterChoice, type LetterLooks } from './letters.ts';
 export { PICTURE_STYLES, type PictureChoice } from './pictures.ts';
 export { LINE_STYLES, SHAPE_STYLES, type ShapeChoice } from './shapes.ts';

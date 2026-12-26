@@ -7,6 +7,7 @@ import { child, elements, serialize, xml, type XmlElement } from '../../core/pac
 import { characterReader } from '../../core/odf/text.ts';
 import { keptElement } from '../../core/odf/codec.ts';
 import { readCharacter, writeCharacter, type CharacterWriter } from '../../core/odf/character.ts';
+import { symbolFont } from '../../core/odf/bullets.ts';
 import type { OdfMediaReader } from '../../core/odf/media.ts';
 import type { OdfFile } from '../../core/odf/package.ts';
 import type { OdfStyles } from '../../core/odf/styles.ts';
@@ -43,7 +44,8 @@ function readLevel(element: XmlElement, source: ListSource): LevelPlace {
   const start = aligned ? length(aligned['fo:margin-left']) : before + width, first = aligned ? length(aligned['fo:text-indent']) : -lead, tab = length(aligned?.['text:list-tab-stop-position']);
   const paragraph = defined<ParagraphProps>({ indentStart: start === undefined ? undefined : round(start), indentFirst: first === undefined ? undefined : round(first), tabs: tab === undefined ? undefined : [{ at: tab }] satisfies TabStop[] });
   const look = child(element, 'style:text-properties'), { extra: _, ...own } = readCharacter(look, characterReader(source, undefined, false)), style = source.characterStyle(attributes['text:style-name']);
-  const character: CharacterProps = { ...(style && { style }), ...own };
+  const named = source.styles.attributes(source.styles.find('text', attributes['text:style-name']), 'style:text-properties', 'text'), symbol = own.font || named['style:font-name'] || named['fo:font-family'] ? undefined : symbolFont(attributes['text:bullet-char']);
+  const character: CharacterProps = { ...(style && { style }), ...own, ...(symbol && { font: { latin: symbol } }) };
   const rest = Object.fromEntries(Object.entries(attributes).filter(([name]) => !KNOWN.has(name)));
   const common = defined<Omit<ListLevel, 'format' | 'text'>>({
     align, follow: aligned ? usual(FOLLOW.read(aligned['text:label-followed-by'])) : width ? undefined : distance ? 'space' : 'nothing', distance: distance ?? (!aligned && width ? 0 : undefined),

@@ -14,9 +14,9 @@ import { digest, isUnchanged } from './unchanged.ts';
 
 type Sides = { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
 
-const readSides = ({ attributes }: XmlElement, top: string, right: string, bottom: string, left: string): Sides | undefined => {
+const readSides = ({ attributes }: XmlElement, top: string, right: string, bottom: string, left: string, always = false): Sides | undefined => {
   const sides = { top: length(entryOf(attributes, top)) ?? 0, right: length(entryOf(attributes, right)) ?? 0, bottom: length(entryOf(attributes, bottom)) ?? 0, left: length(entryOf(attributes, left)) ?? 0 };
-  return Object.values(sides).some(Boolean) ? sides : undefined;
+  return always || Object.values(sides).some(Boolean) ? sides : undefined;
 };
 
 // ---- reading ----
@@ -36,7 +36,7 @@ export function readWordDrawing(element: XmlElement, context: ReadContext): Inli
     drawing,
     anchor: holder.name === 'wp:anchor' ? readAnchor(holder) : undefined,
     margin: readSides(holder, 'distT', 'distR', 'distB', 'distL'),
-    overhang: effects && readSides(effects, 't', 'r', 'b', 'l'),
+    overhang: effects && readSides(effects, 't', 'r', 'b', 'l', Boolean(drawing.frame?.rotation)), // of one that is turned none is an answer too
     canvas: child(graphic, 'a:graphicData', 'lc:lockedCanvas') && { xml: keepRaw(graphic, context), of: digest(onCanvas(drawing), true) },
   });
 }
@@ -87,6 +87,8 @@ function readAnchor(element: XmlElement): Anchor {
 
 function readPosition(element: XmlElement | undefined, otherwise: AnchorPosition['relativeTo']): AnchorPosition {
   const relativeTo = (attribute(element, 'relativeFrom') ?? otherwise) as AnchorPosition['relativeTo'];
+  const both = child(element, 'mc:AlternateContent'), choice = child(both, 'mc:Choice'), fallback = child(both, 'mc:Fallback'); // some put it in here
+  if (both) return { ...(choice && fallback && { offset: readPosition(fallback, relativeTo).offset ?? 0 }), ...readPosition(choice ?? fallback, relativeTo) };
   for (const inner of elements(element)) {
     const text = textContent(inner).trim();
     if (inner.name === 'wp:align') return { relativeTo, align: text as NonNullable<AnchorPosition['align']> };

@@ -1,47 +1,64 @@
 // Which formulas are to be calculated, and when. A formula that changed makes those that use it dirty, and so on. Each
 // counts how many of the cells and ranges it uses are dirty as well, and its turn comes when none is left.
-import type { Formula, Graph } from './graph.ts';
+import { eachUser, type Formula, type Graph, type RangeNode } from './graph.ts';
+import type { CellAddress } from './moves.ts';
 
 export class Schedule {
-  readonly dirty = new Set<Formula>();
   readonly #graph: Graph;
   readonly #onDirty: (formula: Formula) => void;
+  #count = 0;                              // of the formulas that are dirty
+  #list: Formula[] = [];                   // those and some that were, in the order in which they became so
   #ready: Formula[] = [];                  // may be done now; `next` looks again
+  #partly: RangeNode[] = [];               // ranges that have dirty cells, or had some
   #round = 1;
+  #notes: CellAddress[] | undefined;       // while suspended: cells that have another value
 
   constructor(graph: Graph, onDirty: (formula: Formula) => void) {
     this.#graph = graph;
     this.#onDirty = onDirty;
   }
 
+  get size(): number {
+    return this.#count;
+  }
+  // Also those that are added meanwhile.
+  *dirty(): Generator<Formula> {
+    for (let i = 0; i < this.#list.length; i++) if (this.#list[i]!.dirty) yield this.#list[i]!;
+  }
+
   // This formula has to be calculated, and all that use it.
   mark(formula: Formula): void {
     if (formula.dirty) return;
-    const queue: Formula[] = [];
-    const add = (one: Formula): void => {
-      if (one.dirty) return;
-      one.dirty = true;
-      this.dirty.add(one);
-      this.#onDirty(one);
-      queue.push(one);
+    if (!this.#count) [this.#list, this.#partly] = [[], []];
+    const list = this.#list, start = list.length;
+    this.#add(formula);
+    const user = (one: Formula): void => {
+      one.pending++;
+      if (!one.dirty) this.#add(one);
     };
-    add(formula);
-    for (const one of queue) { // grows
-      this.#uses(one, (user) => {
-        user.pending++;
-        add(user);
-      }, 1);
-    }
-    for (const one of queue) if (one.pending === 0) this.#ready.push(one);
+    const range = (node: RangeNode): void => {
+      if (node.pending++) return;
+      this.#partly.push(node);
+      eachUser(node.users, user);
+    };
+    for (let i = start; i < list.length; i++) this.#uses(list[i]!, user, range); // grows
+    for (let i = start; i < list.length; i++) if (list[i]!.pending === 0) this.#ready.push(list[i]!);
+  }
+  #add(formula: Formula): void {
+    formula.dirty = true;
+    this.#count++;
+    this.#list.push(formula);
+    this.#onDirty(formula);
   }
 
   // A cell has another value. Call `newRound` before each batch of them: a range tells its users once in a round.
   touch(sheet: number, row: number, column: number): void {
+    if (this.#notes) return void this.#notes.push({ sheet, row, column });
     this.#graph.direct(sheet, row, column, (user) => this.mark(user));
     this.#graph.ranges(sheet, row, column, (range) => {
       if (range.touched === this.#round) return;
       range.touched = this.#round;
-      for (const user of range.dependents) this.mark(user);
+      eachUser(range.users, (user) => this.mark(user));
     });
   }
   newRound(): void {
@@ -51,15 +68,18 @@ export class Schedule {
   // The formula has its value.
   complete(formula: Formula): void {
     formula.dirty = false;
-    this.dirty.delete(formula);
-    const done = (user: Formula): void => {
-      if (--user.pending === 0 && user.dirty) this.#ready.push(user);
-    };
-    this.#uses(formula, done, -1);
+    this.#count--;
+    this.#uses(formula, this.#done, this.#lessPending);
     const { waiting } = formula;
     formula.waiting = undefined;
-    waiting?.forEach(done);
+    waiting?.forEach(this.#done);
   }
+  readonly #done = (user: Formula): void => {
+    if (--user.pending === 0 && user.dirty) this.#ready.push(user);
+  };
+  readonly #lessPending = (node: RangeNode): void => {
+    if (--node.pending === 0) eachUser(node.users, this.#done);
+  };
 
   // While calculating it, a formula turned out to need others that are dirty.
   wait(formula: Formula, others: readonly Formula[]): void {
@@ -75,24 +95,45 @@ export class Schedule {
     }
   }
 
-  // Takes everything off the list and gives it back, to be marked again when the graph has been changed.
+  // Takes everything off the list, so that the graph can be changed. From now on cells that are touched are only noted. Gives what
+  // was dirty, for `resume`.
   suspend(): Formula[] {
-    const list = [...this.dirty];
-    for (const formula of list) this.complete(formula);
-    this.#ready = [];
+    const list = [...this.dirty()];
+    for (const formula of list) {
+      formula.dirty = false;
+      formula.pending = 0;
+      formula.waiting = undefined;
+    }
+    for (const node of this.#partly) node.pending = 0;
+    this.#count = 0;
+    [this.#list, this.#ready, this.#partly, this.#notes] = [[], [], [], []];
     return list;
   }
+  // The cells noted so far, to be touched where they are by now.
+  notes(): readonly CellAddress[] {
+    return this.#notes!.splice(0);
+  }
+  resume(formulas: Iterable<Formula>): void {
+    const notes = this.#notes!;
+    this.#notes = undefined;
+    this.newRound();
+    for (const { sheet, row, column } of notes) this.touch(sheet, row, column);
+    for (const formula of formulas) this.mark(formula);
+  }
 
-  // Visits those who use the cells of a formula: once for each cell, and once for each range that begins (`by` is 1) or
-  // ceases (-1) to have dirty cells.
-  #uses({ area: { sheet, top, left, bottom, right } }: Formula, visit: (user: Formula) => void, by: 1 | -1): void {
-    for (let row = top; row <= bottom; row++) {
-      for (let column = left; column <= right; column++) {
-        this.#graph.direct(sheet, row, column, visit);
-        this.#graph.ranges(sheet, row, column, (range) => {
-          range.pending += by;
-          if (range.pending === (by === 1 ? 1 : 0)) range.dependents.forEach(visit);
-        });
+  // Visits those who use the cells of a formula, and the ranges that these are in: once for each cell.
+  #uses(formula: Formula, user: (user: Formula) => void, range: (node: RangeNode) => void): void {
+    const { sheet, row, column, several } = formula;
+    if (!several) {
+      this.#graph.direct(sheet, row, column, user);
+      this.#graph.ranges(sheet, row, column, range);
+      return;
+    }
+    const { top, left, bottom, right } = several.area;
+    for (let r = top; r <= bottom; r++) {
+      for (let c = left; c <= right; c++) {
+        this.#graph.direct(sheet, r, c, user);
+        this.#graph.ranges(sheet, r, c, range);
       }
     }
   }

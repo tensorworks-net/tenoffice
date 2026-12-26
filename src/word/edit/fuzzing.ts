@@ -28,6 +28,7 @@ const inline = (type: string, more: object = {}) => embedded(marker(type, more))
 const line = (text: string): RichText => ({ blocks: [{ ...paragraph(text), open: true }] });
 const block = (type: string, more: object = {}): Block => marker(type, more, true) as Block;
 
+const box = (): Inline[] => [inline('fieldStart', { instruction: 'FORMCHECKBOX', form: { type: 'checkbox' } } satisfies Partial<FieldStart>), inline('fieldEnd')];
 export const STARTS: readonly (() => WordDocument)[] = [
   () => document(''),
   () => document('One two\nthree four, five.\n\nsix'),
@@ -48,6 +49,8 @@ export const STARTS: readonly (() => WordDocument)[] = [
     paragraph([run('one '), run('red', { color: { rgb: 'FF0000' } })], { align: 'center' }, { bold: true }), paragraph('ends', { section: { ...document('').section, columns: { count: 2, gap: 20 } } }, { italic: true }),
     paragraph('two', { indentStart: 20 }, { size: 20 }), paragraph('', { spaceAfter: 9 }, { size: 8 }), paragraph([run('three', { bold: true })], { align: 'end', section: document('').section }), paragraph('last', { spaceBefore: 5 }, { italic: true }),
   ]),
+  // Boxes of an old form, which are fields that show nothing.
+  () => document([paragraph([...box(), run(' yes')]), table([[{ blocks: [paragraph(box())] }, 'no'], ['x', { blocks: [paragraph([run('or '), ...box()])] }]]), paragraph(box())]),
 ];
 
 // One of everything that a selection can begin or end in, or go over.
@@ -243,9 +246,9 @@ export function difference(one: WordDocument, other: WordDocument, by: 'looks' |
   return `text ${at}: ${part(a)} for ${part(b)}`;
 }
 
-// Each text by itself, a line to a paragraph and object, without what no program records as a change: comments, and bookmarks,
+// Each text by itself, a line to a paragraph and object, without what no program records as a change: comments, permissions and bookmarks,
 // which may be left with nothing in them when their text goes. What is made gets another id each time.
-const PLACES = new Set(['bookmarkStart', 'bookmarkEnd', 'commentStart', 'commentEnd']);
+const PLACES = new Set(['bookmarkStart', 'bookmarkEnd', 'commentStart', 'commentEnd', 'permissionStart', 'permissionEnd']);
 function linesOf(document: WordDocument, describe: (block: Block) => string): string[][] {
   const lists: string[] = [], number = (_: string, id: string): string => {
     if (!lists.includes(id)) lists.push(id);
@@ -260,14 +263,17 @@ const signOf = ({ type, instruction }: { readonly type: string; readonly instruc
 const wordsIn = (block: Block): string => (isParagraph(block) ? `${inlinesOf(block).map(({ text, embed }) => text ?? signOf(embed!)).join('')}¶`
   : block.type === 'table' ? `[${(block as Table).rows.map(({ cells }) => cells.length).join('/')}]` : signOf(block));
 
+// Properties say the same in any order.
+const inOrder = (value: unknown): string => JSON.stringify(value, (_, one: unknown) => (typeof one === 'object' && one !== null && !Array.isArray(one) ? Object.fromEntries(Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1))) : one));
+
 function looksIn(block: Block): string {
-  if (!isParagraph(block)) return block.type === 'table' ? JSON.stringify({ ...block, rows: (block as Table).rows.map(({ props, cells }) => [props, cells.map(({ props }) => props)]) }) : signOf(block);
+  if (!isParagraph(block)) return block.type === 'table' ? inOrder({ ...block, rows: (block as Table).rows.map(({ props, cells }) => [props, cells.map(({ props }) => props)]) }) : signOf(block);
   let line = '';
   const inlines = inlinesOf(block);
   for (const [i, { text, embed, props }] of inlines.entries()) line += (text ?? signOf(embed!)) + (text !== undefined && inlines[i + 1]?.text !== undefined && equal(inlines[i + 1]!.props, props) ? '' : listed(props));
   return `${line}¶${listed(block.mark ?? {})}${listed(block.props)}`;
 }
-const listed = (props: object): string => { const all = Object.entries(props).sort(([a], [b]) => (a < b ? -1 : 1)); return all.length ? JSON.stringify(Object.fromEntries(all)) : ''; };
+const listed = (props: object): string => (Object.keys(props).length ? inOrder(props) : '');
 
 // ---- what tracked changes come to ----
 
@@ -278,7 +284,7 @@ export function misrecorded(name: string, { anchor, focus }: TextSelection, { be
   const text = get(before, focus.path) as RichText, last = text.blocks.at(-1), isWithinOne = samePath(anchor.path, focus.path) && locate(text, anchor.offset).index === locate(text, focus.offset).index;
   // Where several paragraphs go and new ones come, theirs may be the look of another. A break may have got a paragraph of its own.
   // Text without a mark at its end keeps the one it has got.
-  const kept = difference(accepted, meant, isWithinOne && !['replace', 'section', 'inColumns', 'index'].includes(name) ? 'looks' : 'words, loosely'), 
+  const kept = difference(accepted, meant, isWithinOne && !['replace', 'replaceAll', 'section', 'inColumns', 'index'].includes(name) ? 'looks' : 'words, loosely'), 
     back = Object.hasOwn(APART, name) ? undefined : difference(rejected, was, isParagraph(last) && last.open ? 'words, loosely' : 'looks');
   return [...(kept ? [`accepted, ${kept}`] : []), ...(back ? [`rejected, ${back}`] : [])];
 }

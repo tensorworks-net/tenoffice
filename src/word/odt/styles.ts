@@ -5,7 +5,7 @@
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { roomIn } from '../../core/odf/borders.ts';
 import { eastAsianProps } from '../../core/odf/asian.ts';
-import { readCharacter } from '../../core/odf/character.ts';
+import { readCharacter, readPosition } from '../../core/odf/character.ts';
 import type { OdfFile } from '../../core/odf/package.ts';
 import { readParagraph, readTabs } from '../../core/odf/paragraph.ts';
 import type { OdfStyle, OdfStyles } from '../../core/odf/styles.ts';
@@ -43,7 +43,7 @@ export interface ParagraphLook {
 interface SpanLook { readonly style?: string; readonly named: CharacterProps; readonly own: CharacterProps; readonly attributes: Attributes }
 
 const TOGGLES = ['bold', 'boldComplex', 'italic', 'italicComplex', 'emboss', 'engrave', 'shadow', 'hidden'] as const;
-const DROPPED = new Set(['style:name', 'style:display-name', 'style:family', 'style:parent-style-name', 'style:next-style-name', 'style:linked-style-name', 'style:default-outline-level', 'style:list-style-name', 'style:list-level', 'style:master-page-name', 'loext:linked-style-name', 'loext:hidden']);
+const DROPPED = new Set(['style:name', 'style:display-name', 'style:family', 'style:parent-style-name', 'style:next-style-name', 'style:linked-style-name', 'style:default-outline-level', 'style:list-style-name', 'style:list-level', 'style:master-page-name', 'loext:linked-style-name', 'loext:hidden', 'style:hidden']);
 
 const BORDERS = ['borderTop', 'borderBottom', 'borderStart', 'borderEnd'] as const, BOX = /^(fo|loext):(border|padding)|^style:border-line-width/;
 const isBoxed = (attributes: Attributes): boolean => Object.keys(attributes).some((name) => BOX.test(name));
@@ -185,7 +185,7 @@ export class StyleReader {
   // are the named styles of the spans around it.
   span(name: string | undefined, props: CharacterProps, below: CharacterProps): CharacterProps {
     if (!name) return props;
-    const { style, named, own } = this.#span(name);
+    const { style, named, own, attributes: { 'style:text-position': position } } = this.#span(name);
     let result = props;
     if (style !== undefined && style !== props.style) {
       const outer = props.style === undefined ? undefined : this.#namedById(props.style), kept: Mutable<CharacterProps> = { ...outer, ...props };
@@ -201,7 +201,11 @@ export class StyleReader {
       if (named.strike === 'single' && below.strike === 'single') kept.strike = 'single';
       result = { ...kept, style };
     }
-    if (!isEmpty(own)) result = { ...mergeCharacter(result, own) };  // one of its own, for `origins`
+    if (!isEmpty(own)) {
+      const { script, raise, ...others } = own, isRaised = (raise ?? script) !== undefined;
+      const at = isRaised && own.size === undefined && position ? readPosition(position, named.size ?? props.size ?? below.size) : { ...(script && { script }), ...(raise !== undefined && { raise }) };
+      result = { ...mergeCharacter(result, { ...others, ...at }) };  // one of its own, for `origins`
+    }
     if (result !== props) this.#origins.set(result, { below: props, attributes: () => this.#span(name).attributes });
     return result;
   }
@@ -295,7 +299,7 @@ export class StyleReader {
     const rest = Object.fromEntries([...Object.entries(attributes).filter(([name]) => !DROPPED.has(name) && !name.startsWith('xmlns')), ...(isOwn ? [['style:display-name', style.displayName]] : [])]), maps = [...elements(style.element, 'style:map')];
     return defined<Style>({
       type: family === 'text' ? 'character' : 'paragraph', name: isOwn ? this.#nameOfOwn(family, given) : given, basedOn: below && characterId(family, below.name, this.#styles), next: next && next !== style.name && this.#styles.find('paragraph', next) ? next : undefined,
-      linked: linked && this.#styles.find(other, linked) ? characterId(other, linked, this.#styles) : undefined, hidden: attributes['loext:hidden'] === 'true' ? true : undefined,
+      linked: linked && this.#styles.find(other, linked) ? characterId(other, linked, this.#styles) : undefined, hidden: (attributes['loext:hidden'] ?? attributes['style:hidden']) === 'true' ? true : undefined,
       character: isEmpty(character) ? undefined : character, paragraph: paragraph && !isEmpty(paragraph) ? paragraph : undefined,
       extra: Object.keys(rest).length || maps.length ? serialize(xml('style:style', rest, maps)) : undefined,
     });

@@ -20,18 +20,18 @@ heights and widths that Excel saved, and the scales it saved for sheets fitted t
 
 ## Compared with LibreOffice's pages
 
-These scores are from December 25, 2026. Since the 26th workbooks that change with the time of day or with random numbers are left out,
-and `TODAY()` is the day of the reference, so newer scores are not comparable with them.
+200 files of each format up to 500 KB, on December 26, 2026, without those that change with the time of day or with random numbers. `TODAY()` is the day
+of the reference.
 
-- 100 xlsx files, after the comparison took LibreOffice's own widths of columns and words by their lines: 77.7 points of 100 (70.8 before), as
-  many pages in 97 %, 23 as good as the same, 51 near, 26 clearly wrong. Of the worst that were looked at most differ for a reason
-  below, or because LibreOffice computes a formula anew
-- 100 xls files: 70.3 points, as many pages in 88 %, 92 % of the words on the right page and the middle one 0.9 pt off, which is how much higher
-  LibreOffice has text there; 8 as good as the same, 57 near, 35 clearly wrong. The worst were looked at one by one: random numbers, empty
-  cells with borders that LibreOffice does not print, scales and heights of rows that it works out anew, and the reasons below
-- 15 ods files: 86.4 points, as many pages in all
-- From the 26th, documents up to 500 KB: 77.3 points for 100 of all formats (xlsx 79, xls 69, ods 86, fods 96; two left out for random numbers),
-  73.0 for 40 xls files (two left out)
+- xlsx: 80.6 points of 100, as many pages in 99 %; 47 as good as the same, 100 near, 51 clearly wrong
+- xls: 76.7 points, as many pages in 94 %
+- ods: 89.1 points, as many pages in 99 %; 93 as good as the same, 67 near, 33 clearly wrong
+- Pages that are more or fewer, by cause: rows that LibreOffice measures anew or that are higher in its fonts (xls and ods, most of them), a scale to fit
+  that comes out one percent apart, damaged files of which each reads another part, sheets of macros, rows that it lets be higher than 409.5 pt.
+  In an xlsx or an xls whose Excel left its count or its widths in the file, ours are those
+- Looks that are clearly wrong, by cause: what the next section lists; functions that LibreOffice does not know or works out anew; fonts that are missing
+  there and here, with other stand-ins; charts in three dimensions and the room around a plot; East Asian rows; dates whose order hangs on the country;
+  shapes that are skewed and lines with measures in OpenDocument (`core/odf`)
 - [x] Pivot tables that Excel computes when it opens the file (`refreshOnLoad`), whose cells are not in it: the readers work them out
 
 ## Where Excel and LibreOffice differ, and this follows Excel
@@ -44,6 +44,8 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - **Row heights on paper.** Excel's rows shrink with the default font, by 3 % in Calibri 11 and Arial 10. LibreOffice's are those of the file,
   in xlsx cut to whole pixels if they were not set by hand (16 pt are 15.75). The comparison uses these too
 - **Text at the bottom of a cell** is 1 pt higher in LibreOffice. In 96 thumbnails by Excel it is where it is here
+- **Letters in cells** do not move closer to each other in Excel and are never joined: in 154 thumbnails that it wrote as WMF each has the same advance whatever
+  follows it. LibreOffice does both, and so do we for OpenDocument files
 - **Row heights in the file** hold even if `customHeight` is not set. LibreOffice measures such rows again
 - **A sheet without `defaultRowHeight`** has rows as high as its default font needs. LibreOffice takes 12.8 pt
 - **`showZeros="0"`** holds in print too; **`applyFill`, `applyAlignment`…** say nothing about whether the cell's own format counts
@@ -76,7 +78,7 @@ the rest of a column is, and are not printed for their own sake (`empty-cells.ts
 footer shrink with it.
 
 - [x] What else is LibreOffice's way in these files: a number that does not fit is always `###`; one in the format General has all the digits that there
-  is room for, and at most the decimals that the usual style of the file says; links are navy and underlined; open notes are printed where they are;
+  is room for, and at most the decimals that the usual style of the file says (one file of some 150 shows more there, `64K_Chart1.ods`); links are navy and underlined; open notes are printed where they are;
   controls that are not to be printed are not; text boxes that name no common style have no room around their text; a cell that is a link and
   nothing else is one line high
 - [~] LibreOffice shows headers and footers only if the page style has properties for them. We show their text anyway

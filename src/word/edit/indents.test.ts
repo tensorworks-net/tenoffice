@@ -37,6 +37,12 @@ test('an item of a list stands as its list says', () => {
   expect(after(start({}), (from) => toggleList(from, all(from), 'number')).props.indentFirstChars).toBeUndefined();
 });
 
+test('Tab and the steps of indents go by the tabs of the document', () => {
+  const from = start({}, { settings: { ...document('').settings, defaultTabSize: 21 } });
+  expect(after(from, (from) => tab(from, at(from, '|ab'))).seen).toEqual([21, 0]);
+  expect(after(from, (from) => indentParagraphs(from, all(from), 1)).seen).toEqual([0, 21]);
+});
+
 test('Tab and Backspace at the start of a paragraph', () => {
   expect(after(start({}), (from) => tab(from, at(from, '|ab'))).seen).toEqual([36, 0]);
   const both = start({ indentFirst: 20, indentFirstChars: 2, indentStart: 10, indentStartChars: 1 }), first = after(both, (from) => backspace(from, at(from, '|ab')));

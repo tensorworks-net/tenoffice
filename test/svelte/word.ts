@@ -3,6 +3,7 @@ import { movePicture } from './picture.ts';
 import { click, compose, profiled, scroll, type Trial } from './trial.ts';
 
 export async function tryWord(trial: Trial): Promise<void> {
+  await jump(trial);
   const { name, check, say, picture } = trial, page = await trial.open('book.docx');
   const text = async (): Promise<string> => await page.locator('.page').first().textContent() ?? '';
   const says = async (what: string, words: string, isThere = true): Promise<void> => {
@@ -73,3 +74,30 @@ export async function tryWord(trial: Trial): Promise<void> {
   say(`       ${name}: a letter on the last page takes ${Math.round(times.toSorted((a, b) => a - b)[6]!)} ms, at most ${Math.round(Math.max(...times))}`);
   await page.close();
 }
+
+// To the end as soon as the first page is there, when hardly any of the others are, and then on with them.
+async function jump(trial: Trial): Promise<void> {
+  const { name, check, say, picture, open } = trial;
+  const page = await open('long.docx'), there = (words: string): Promise<boolean> =>
+    page.waitForFunction((words) => [...document.querySelectorAll('.page')].some((page) => page.textContent!.includes(words)), words, { timeout: 60_000 }).then(() => true, () => false);
+  const heightOf = (): Promise<number> => page.evaluate(() => document.querySelector('.all')!.clientHeight), lineAt = (): Promise<number | undefined> => page.evaluate(() => document.querySelector('.caret')?.getBoundingClientRect().top);
+  await page.locator('.page').first().click({ position: { x: 300, y: 300 } });
+  const before = await heightOf(), start = performance.now();
+  const isThere = await profiled(trial, page, async () => {
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('Zebra');
+    return there('Zebra');
+  }), took = Math.round(performance.now() - start);
+  check(`${name}: to the end of ${LONG} pages at once, and one writes there`, isThere && took < 5000, took);
+  say(`       ${name}: Ctrl+End and a word there take ${took} ms`);
+  await picture(page, 'word-jumped');
+  // The pages before it come, and nobody notices.
+  const line = await lineAt(), waited = performance.now();
+  await page.waitForFunction((height) => document.querySelector('.all')!.clientHeight !== height, await heightOf(), { timeout: 200_000 }).catch(() => undefined);
+  await page.waitForTimeout(500);
+  const now = await lineAt();
+  check(`${name}: and it stays where it is when all pages are there`, line !== undefined && now !== undefined && Math.abs(line - now) < 2 && await there('Zebra'), [line, now, before, await heightOf()]);
+  say(`       ${name}: which takes ${Math.round((performance.now() - waited) / 1000)} s`);
+  await page.close();
+}
+const LONG = 3000;                         // about

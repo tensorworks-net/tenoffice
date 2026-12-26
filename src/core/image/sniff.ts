@@ -65,7 +65,7 @@ const KINDS: readonly Kind[] = [
   ['image/tiff', starts(0x4d, 0x4d, 0, 42), (data) => tags(data, 0x100, 0x101)],
   ['image/tiff', starts(0x49, 0x49, 43, 0, 8, 0), (data) => tags(data, 0x100, 0x101)], // larger than 4 GB, or could be
   ['image/tiff', starts(0x4d, 0x4d, 0, 43, 0, 8), (data) => tags(data, 0x100, 0x101)],
-  ['image/vnd.ms-photo', starts(0x49, 0x49, 0xbc), (data) => tags(data, 0xbc80, 0xbc81)],
+  ['image/vnd.ms-photo', starts(0x49, 0x49, 0xbc), (data) => ({ ...tags(data, 0xbc80, 0xbc81), ...photoDensity(data) })],
   ['image/avif', (data) => has(4, 'ftypavi')(data), heif],
   ['image/heic', (data) => has(4, 'ftyp')(data) && /^(hei|hev|mif|msf)/.test(ascii(data, 8, 3)), heif],
   ['image/x-emf', isEmf, (data) => drawing(readEmfHeader(data))],
@@ -124,6 +124,11 @@ function webp(data: Uint8Array): Partial<PictureInfo> {
 function tags(data: Uint8Array, width: number, height: number): Partial<PictureInfo> {
   const directory = readDirectory(data), { dpi, orientation } = resolutionOf(directory);
   return { width: directory.value(width, 0), height: directory.value(height, 0), dpi: dpi && plausible(...dpi), orientation };
+}
+
+function photoDensity(data: Uint8Array): Partial<PictureInfo> {
+  const directory = readDirectory(data);
+  return { dpi: plausible(directory.value(0xbc82, 0), directory.value(0xbc83, 0)) };
 }
 
 // Boxes within boxes, of which one has the size. Large pictures are made of tiles that have one as well, but smaller.

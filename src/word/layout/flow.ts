@@ -6,15 +6,15 @@
 import type { Drawing } from '../../core/drawing/model.ts';
 import { invertMatrix, type Rect } from '../../core/paint/scene.ts';
 import { equal } from '../../core/equal.ts';
-import type { Line, ParagraphLayout } from '../../core/text/layout.ts';
+import { caretAt, type Line, type ParagraphLayout } from '../../core/text/layout.ts';
 import type { FrameProps } from '../model.ts';
-import { anchoredSize, needsLine, pageAround, placeAnchored, turnedSurroundings, type Positions, type Surroundings } from './anchors.ts';
+import { anchoredSize, followsText, needsLine, pageAround, placeAnchored, turnedSurroundings, type Positions, type Surroundings } from './anchors.ts';
 import { breakableAt, breaksBefore, breaksHere, firstLine, isDivided, keepsWithNext, onlyMark, reachesUp, restIsEmpty, TOLERANCE } from './breaks.ts';
 import { withDrawingsOnPage } from './cell-drawings.ts';
 import type { Context, Vertical } from './context.ts';
 import type { BlockFormat, PageFacts, ParagraphBorders, ParagraphFormat, Story, TableFormat } from './format.ts';
 import type { NoteArea, NoteReference } from './notes.ts';
-import { aroundDrawing, grown, Obstacles, turnedObstacle, type Obstacle } from './obstacles.ts';
+import { aroundDrawing, grown, Obstacles, overhangOf, turnedObstacle, type Obstacle } from './obstacles.ts';
 import { tableLines } from './borders.ts';
 import { isVisible, roomOfBorder, thicknessOf } from '../../core/text/strokes.ts';
 import { shadowOf } from './paragraph.ts';
@@ -293,11 +293,12 @@ class Flow {
     return last < 0 || table.rows[last]!.repeated ? undefined : table.rows[last + 1]!.y;
   }
 
-  // A floating table stays with the text beside it, if there is room for any.
+  // A floating table stays with the text beside it, if there is room for any. In a cell Word keeps no paragraph with the next: rows are
+  // broken between such, whatever the mode (0596-docx.docx, 0626-docx.docx).
   #keepsWithNext(index: number): boolean {
-    const table = this.#story.format(index).kind === 'table'
-      ? this.#floats.find((float) => float.block === index - this.#from.block) : undefined;
-    return keepsWithNext(this.#story.format(index)) && (!table || table.width <= this.#room.width - NARROW);
+    const format = this.#story.format(index);
+    const table = format.kind === 'table' ? this.#floats.find((float) => float.block === index - this.#from.block) : undefined;
+    return keepsWithNext(format) && !(this.#room.isCell && format.kind === 'paragraph') && (!table || table.width <= this.#room.width - NARROW);
   }
 
   #done(next?: Cursor, stop: Stop = 'full'): Flowed {
@@ -356,21 +357,23 @@ class Flow {
     const below = joinsBelow ? 0 : roomOfBorder(borders?.bottom) + shade.bottom;
     const textTop = top + above;
 
-    let laid = this.#lines(format, text, offset, textTop), count = 0, stop: Stop | undefined;
+    const space = context.document.settings.textRules === 'writer' ? 0 : this.#ownSpace(gap);
+    let laid = this.#lines(format, text, offset, textTop, space), count = 0, stop: Stop | undefined;
     for (;;) {
       const floats = format.floats.filter((float) => float.offset >= offset && float.offset < until);
       const lowest = context.countsMargins ? laid.layout.lines.at(-1) : undefined, height = lowest ? lowest.top + lowest.height - laid.origin : 0;
       const placed = this.#floating(index, floats, format.turn, laid, { x: this.#room.x, y: this.#room.y + top, width, height }, textTop, gap);
       if (placed === 'again') return 'again';
-      if (placed) laid = this.#lines(format, text, offset, textTop);
+      if (placed) laid = this.#lines(format, text, offset, textTop, space);
       if (this.#occupied && (this.#lowest() > this.#room.height + TOLERANCE || (!offset && this.#floatsHangOver()))) { count = laid.first; break; }
       const end = this.#room.isParted && !following && !format.automaticAfter ? this.#cellEnd(format.after, 0) : 0;
       ({ count, stop } = this.#fit(index, format, laid, offset > 0, textTop, below + end));
-      const next = laid.layout.lines[count]?.start;
+      // Those of lines that do not go in go on with them. If none does, it may be because of those of the first (word-floats2.docx G12).
+      const next = laid.layout.lines[Math.max(count, laid.first + 1)]?.start;
       if (next === undefined || !floats.some((float) => float.offset >= next)) break;
       this.#undoFloats();
       until = next;
-      laid = this.#lines(format, text, offset, textTop);
+      laid = this.#lines(format, text, offset, textTop, space);
     }
 
     const { layout, first, origin } = laid, { lines } = layout;
@@ -423,19 +426,27 @@ class Flow {
     return context.addsSpacing ? after + own : Math.max(after, own);
   }
 
-  // `top` is where the first of the lines goes.
-  #lines({ clears }: ParagraphFormat, text: ReturnType<ParagraphFormat['text']>, offset: number, top: number): Lines {
+  // The part of it that belongs to the paragraph below: what its space above is more than that below the one before.
+  #ownSpace(gap: number): number { return this.#above.paragraph ? Math.max(gap - this.#above.after, 0) : gap; }
+
+  // `top` is where the first of the lines goes. Around what floats this has its `space` above it with it: it goes below something
+  // that takes all the width with that space again (word-floats.docx F37), and is as narrow as beside something that ends in it.
+  #lines({ clears }: ParagraphFormat, text: ReturnType<ParagraphFormat['text']>, offset: number, top: number, space: number): Lines {
     const { context, obstacles, x, y, width, vertical } = this.#room;
     const free = context.lines(text, width, offset, vertical), first = firstLine(free, offset), origin = free.lines[first]!.top;
-    if (!obstacles.near(x, width, y + top, free.height - origin)) return { layout: free, first, origin };
+    if (!obstacles.near(x, width, y + top - space, free.height - origin + space)) return { layout: free, first, origin };
     const empty = free.lines.length === 1 && onlyMark(free.lines[0]!);
     const closed: { readonly from: number; readonly to: number }[] = []; // below breaks that clear what floats
-    const lay = (): ParagraphLayout => context.linesAround(text, width, offset, y + top, (lineTop, height) => {
-      const over = closed.find(({ from, to }) => lineTop >= from - 0.01 && lineTop < to - 0.01);
-      if (over) return { spans: [], next: over.to };
-      const { spans, next } = obstacles.free(x, width, lineTop, height, context.narrowestGap, empty);
-      return { spans: spans.map((span) => ({ x: span.x - x, width: span.width })), ...(next !== undefined && { next }) };
-    });
+    const lay = (): ParagraphLayout => {
+      let start = y + top;                 // of the first line, as far down as it has been looked for
+      return context.linesAround(text, width, offset, start, (lineTop, height) => {
+        const over = closed.find(({ from, to }) => lineTop >= from - 0.01 && lineTop < to - 0.01), above = Math.abs(lineTop - start) < 0.01 ? space : 0;
+        if (over) return { spans: [], next: over.to };
+        const { spans, next } = obstacles.free(x, width, lineTop - above, height + above, context.narrowestGap, empty);
+        if (above && next !== undefined) start = next + above;
+        return { spans: spans.map((span) => ({ x: span.x - x, width: span.width })), ...(next !== undefined && { next: next + above }) };
+      });
+    };
     let layout = lay();
     for (const { offset: at, side } of clears) {
       const line = layout.lines.find((candidate) => at >= candidate.start && at < candidate.end);
@@ -489,15 +500,16 @@ class Flow {
     const { context, facts, obstacles } = this.#room;
     const sized = floats.map((float) => ({ ...float, own: context.drawingSize(float.drawing, facts, this.#room.width) }));
     const seen = turn && turnMatrix(turn, 0, 0), back = seen && invertMatrix(seen);
-    const above = { gap, space: this.#above.paragraph ? Math.max(gap - this.#above.after, 0) : gap };
+    // Word counts from the top of the space above a paragraph, OpenDocument says from where (word-floats.docx F15, word-floats2.docx G7, G23).
+    const above = { gap, space: this.#ownSpace(gap) }, usual = context.document.settings.textRules === 'writer' ? undefined : 'space';
     const page = pageAround(sized.map(({ drawing, own }) => ({ y: drawing.anchor!.y, height: own.height })), this.#surroundings(paragraph));
     const placed = sized.map(({ offset: at, drawing, own }) => {
-      const anchor = drawing.anchor!, higher = anchor.y?.above && above[anchor.y.above];
+      const anchor = drawing.anchor!, from = anchor.y?.above ?? usual, higher = from && above[from];
       const inText = needsLine(anchor) ? { ...page, ...this.#lineAt(lines, at, textTop) } : higher ? { ...page, paragraph: { ...paragraph, y: paragraph.y - higher } } : page;
       const surroundings = seen ? turnedSurroundings(inText, seen) : inText;
       // Without pages there is other text beside it than its document was made for, which it would cover.
       const covers = facts.endless === true && anchor.wrap === 'none' && !anchor.behind && !isHollow(drawing.drawing);
-      const box = placeAnchored(anchor, anchoredSize(anchor, own, surroundings), surroundings, context.countsMargins ? drawing.margin : undefined);
+      const box = placeAnchored(anchor, anchoredSize(anchor, own, surroundings), surroundings, context.countsMargins ? drawing.margin : overhangOf(drawing));
       return { offset: at, drawing, covers, box: back ? turnedRect(back, box) : box,
         ...(covers && { line: this.#textAt(lines, at, textTop) }) };
     });
@@ -548,12 +560,13 @@ class Flow {
     return { x: this.#room.x + x, y: this.#room.y + textTop + top - origin, width, height };
   }
 
+  // For Word the letter is the one before the drawing, unless that begins a line (word-floats2.docx G19, word-stops-drawings.docx DR3).
   #lineAt({ layout, origin }: Lines, offset: number, textTop: number): Pick<Surroundings, 'line' | 'character'> {
-    const line = lineOf(layout, offset);
-    const fragment = line.fragments.find((candidate) => candidate.end > offset) ?? line.fragments.at(-1);
+    const line = lineOf(layout, offset), { fonts, document } = this.#room.context;
+    const letter = document.settings.textRules === 'writer' || offset === line.start ? offset : offset - 1;
     return {
       line: { x: this.#room.x, y: this.#room.y + textTop + line.top - origin, width: this.#room.width, height: line.height },
-      character: this.#room.x + (fragment?.x ?? line.x),
+      character: this.#room.x + caretAt(layout, letter, fonts).x,
     };
   }
 

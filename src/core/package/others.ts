@@ -12,7 +12,7 @@ export const OTHERS = {
   visio: 'a Visio drawing', publisher: 'a Publisher document', project: 'a Project plan', onenote: 'a OneNote notebook', access: 'an Access database', outlook: 'an Outlook message',
   odg: 'an OpenDocument drawing', 'odf-formula': 'an OpenDocument formula', 'odf-chart': 'an OpenDocument chart', odb: 'an OpenDocument database', autocad: 'an AutoCAD drawing',
   // Texts, tables and presentations of other programs
-  pages: 'a Pages document', numbers: 'a Numbers spreadsheet', key: 'a Keynote presentation', works: 'a Microsoft Works document', write: 'a Windows Write document',
+  works: 'a Microsoft Works document', write: 'a Windows Write document',
   wordperfect: 'a WordPerfect document', wordpro: 'a Lotus Word Pro document', lotus: 'a Lotus 1-2-3 spreadsheet', quattro: 'a Quattro Pro spreadsheet', hwp: 'a Hangul document',
   staroffice: 'a StarOffice document', sxw: 'an OpenOffice.org 1 text document', sxc: 'an OpenOffice.org 1 spreadsheet', sxi: 'an OpenOffice.org 1 presentation', sxd: 'an OpenOffice.org 1 drawing',
   abiword: 'an AbiWord document', gnumeric: 'a Gnumeric spreadsheet', uof: 'a Unified Office Format document', docbook: 'a DocBook document', latex: 'a LaTeX document',
@@ -64,16 +64,12 @@ const TYPES: readonly (readonly [type: RegExp, format: OtherFormat])[] = [
   [/opendocument\.graphics/, 'odg'], [/opendocument\.formula/, 'odf-formula'], [/opendocument\.chart/, 'odf-chart'], [/opendocument\.(?:base|database)/, 'odb'],
   [/sun\.xml\.writer/, 'sxw'], [/sun\.xml\.calc/, 'sxc'], [/sun\.xml\.impress/, 'sxi'], [/sun\.xml\.draw/, 'sxd'], [/sun\.xml\.math/, 'odf-formula'], [/hwp\+zip/, 'hwp'], [/ms-visio\./, 'visio'], [/package\.xps|oxps|ms-package\.xps/, 'xps'],
 ];
-const PARTS: readonly (readonly [name: RegExp, format: OtherFormat])[] = [
-  [/^visio\//i, 'visio'], [/\.fdseq$/i, 'xps'], [/^Contents\/section0\.xml$/, 'hwp'], [/^index\.apxl(?:\.gz)?$/, 'key'], [/^(?:Index\/)?Presentation\.iwa$|^Index\/Slide/, 'key'], [/^Index\/CalculationEngine\.iwa$/, 'numbers'], [/^uof\.xml$/, 'uof'],
-];
-export function otherZip(data: Uint8Array, extension: string): OtherFormat {
+const PARTS: readonly (readonly [name: RegExp, format: OtherFormat])[] = [[/^visio\//i, 'visio'], [/\.fdseq$/i, 'xps'], [/^Contents\/section0\.xml$/, 'hwp'], [/^uof\.xml$/, 'uof']];
+export function otherZip(data: Uint8Array): OtherFormat {
   const entries = readZip(data), said = ['mimetype', 'META-INF/manifest.xml', '[Content_Types].xml', 'Contents/content.hpf'].map((name) => {
     try { return new TextDecoder().decode(entries.get(name)?.read()); } catch (error) { if (error instanceof DocumentError) return ''; throw error; }
   }).join('\n');
-  const type = TYPES.find(([type]) => type.test(said))?.[1] ?? PARTS.find(([part]) => [...entries.keys()].some((name) => part.test(name)))?.[1];
-  // Pages and Numbers keep the same parts. The names of the files say which it is, as those of Apple always do.
-  return type === 'numbers' && extension === 'pages' ? 'pages' : type ?? 'archive';
+  return TYPES.find(([type]) => type.test(said))?.[1] ?? PARTS.find(([part]) => [...entries.keys()].some((name) => part.test(name)))?.[1] ?? 'archive';
 }
 
 // ---- by the first element ----

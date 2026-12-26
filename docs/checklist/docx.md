@@ -70,7 +70,9 @@ Time of the processor on a server that was busy with other work, so rather less 
 - [x] Files that are put into the text (`w:altChunk`: HTML, MHT, RTF, plain text, Word documents, one within the other) come in where they belong when the
   file is opened, with their styles, lists, pictures, notes and comments, and are ordinary text from then on (`chunks.ts`). `w:matchSrc` says whose styles
   count. Fonts, sizes and spacing are what Word 365 made of each kind; RTF without any size is 12 pt here and the document's in Word. What cannot be
-  read stays as it is, with a warning. All 25 files of the corpus that have any
+  read stays as it is, with a warning. All 25 files of the corpus that have any. Plain text has CR and LF for a paragraph each there, as Word does it
+- [x] Boxes of web pages that were pasted (`w:divId`, `w:divs`): paragraphs in one are indented and framed by it, and have that themselves from then on
+- [-] Tables in such boxes stand where they would without
 - [~] Not known of Word, and decided here: the last section of such a file does not count, those before it do; of two bookmarks with one name the first
   stays; a file at the very end of the text has an empty paragraph after it. What comes in gets new ids each time the file is read
 - [x] Sub-documents are kept. `[-]` not read into the text: they are files of their own
@@ -82,6 +84,7 @@ Time of the processor on a server that was busy with other work, so rather less 
 - [x] Tracked changes of the properties of runs, paragraphs, sections, tables, rows and cells, and of numbering
 - [x] Comments with initials, answers, resolved state, UTC dates and lasting ids; comments without a range
 - [x] Footnotes and endnotes with marks of their own, and the separators where they are not the usual ones
+- [x] A note within a note, a comment or a text box, which other formats have and Word does not: what it says stands in brackets where it was
 
 ## Tables (§17.4)
 
@@ -103,6 +106,7 @@ Time of the processor on a server that was busy with other work, so rather less 
 
 - [x] All of `w:sectPr`; headers and footers, those that are the same as before stay so
 - [x] Settings that change how a document looks or behaves; all others are kept as they are. A file without settings gets none
+- [x] What comes from doc, rtf and odt has the flag (`w:useFELayout`) that Word gives its own documents
 - [x] Compatibility settings and flags, protection (with its password, kept), document variables
 - [x] Theme, color map, font table, embedded fonts, which are scrambled in the file and plain in the document
 

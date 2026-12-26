@@ -33,7 +33,7 @@ export interface Carried {
 // At one place or at several, from the first to the last, counted before anything comes or goes: a filter hides thousands of
 // stretches, and those between them are deleted.
 type Where = { readonly at: number; readonly count: number } | { readonly stretches: Places };
-type Places = readonly (readonly [at: number, count: number])[];
+export type Places = readonly (readonly [at: number, count: number])[];
 
 export const placesOf = (where: Where): Places => ('stretches' in where ? where.stretches : [[where.at, where.count]]);
 export const whereOf = (stretches: Places): Where => {
@@ -207,11 +207,11 @@ export class Grid implements Editable<GridEdit> {
       const back = (): CellEdits => edit.cells.map(([row, column]) => [row, column, this.cell(row, column) ?? null]);
       return edit[HOW] ? followingEdit({ before: this }, back) : { cells: back() };
     }
-    if ('delete' in edit) return { insert: edit.delete, ...whereOf(placesOf(edit)), back: this };
+    let before = 0;                        // so many lines went or came at the places before each
+    if ('delete' in edit) return { insert: edit.delete, ...whereOf(placesOf(edit).map(([at, count]) => [at - (before += count) + count, count])), back: this };
     if (!('insert' in edit)) return undefined;
     const places = placesOf(edit), isRows = edit.insert === 'rows', { rows, columns } = this.#parts, last = (isRows ? rows : columns).at(-1);
     const end = Math.max(((isRows ? this.used?.bottom : this.used?.right) ?? -1) + 1, last ? last.at + last.count : 0);
-    let before = 0;
     if (end + places.reduce((sum, [, count]) => sum + count, 0) > (isRows ? MAX_ROWS : MAX_COLUMNS)) return undefined;
     return { delete: edit.insert, ...whereOf(places.map(([at, count]) => [at + (before += count) - count, count])) };
   }

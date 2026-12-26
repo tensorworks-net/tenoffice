@@ -33,6 +33,7 @@ export type SetEquations = (inlines: readonly LayoutInline[], around: EquationsA
 interface MathEmbed extends Embed {
   readonly omml: string;
   readonly display?: Justify | boolean;
+  readonly margin?: { readonly left: number; readonly right: number }; // kept free beside it
 }
 const mathOf = (inline: LayoutInline | undefined): MathEmbed | undefined =>
   (inline && 'shows' in inline && inline.embed.type === 'math' ? inline.embed as MathEmbed : undefined);
@@ -51,21 +52,27 @@ export const setEquations: SetEquations = (inlines, { fonts, width, settings: so
     for (let i = from + 1; i < inlines.length && (mathOf(inlines[i]) || isNothing(inlines[i]!)); i++) if (mathOf(inlines[i])) to = i;
     const members = inlines.slice(from, to + 1).flatMap((inline) => mathOf(inline) ?? []);
     const display = hasOwnLine(inlines, from, to) ? members.find((member) => member.display)?.display : undefined;
-    const equation = together(members), { style } = inlines[from]!;
+    const equation = together(members), { style } = inlines[from]!, left = members[0]!.margin?.left ?? 0, right = members.at(-1)!.margin?.right ?? 0;
     const laid = layoutEquation(equation, {
       fonts, style, settings, ...(styleOf && { styleOf }),
-      ...(display && { display: true, ...(width !== undefined && { width }), ...(typeof display === 'string' && { justify: display }) }),
+      ...(display && { display: true, ...(width !== undefined && { width: Math.max(0, width - left - right) }), ...(typeof display === 'string' && { justify: display }) }),
     });
     for (const piece of laid.pieces ?? [laid as EquationPiece]) shown.set(piece.scene, { equation, members, piece });
     for (let i = from; i <= to; i++) if (mathOf(inlines[i])) result[i] = { embed: mathOf(inlines[i])!, style };
     const { ascent, descent, scene, pieces, rtl } = laid;
-    result[from] = { embed: members[0]!, style, width: laid.width, ascent, descent, scene, ...(pieces && { pieces }), ...(rtl && { rtl }) };
+    const [before, after] = rtl ? [right, left] : [left, right], last = (pieces?.length ?? 0) - 1;
+    result[from] = { embed: members[0]!, style, ascent, descent, ...withRoom({ width: laid.width, scene }, left, right),
+      ...(pieces && { pieces: pieces.map((piece, i) => { const own = [i ? 0 : before, i < last ? 0 : after] as const; return withRoom(piece, own[rtl ? 1 : 0], own[rtl ? 0 : 1]); }) }), ...(rtl && { rtl }) };
     if (display) placed = true;
     else others = true;
     from = to;
   }
   return { inlines: result, ...(placed && { placed, ...(!others && { alone: true }) }) };
 };
+
+// With room beside it, where the scene has its place within a group.
+const withRoom = <T extends { readonly width: number; readonly scene: Scene }>(piece: T, left: number, right: number): T =>
+  (left || right ? { ...piece, width: piece.width + left + right, ...(left && { scene: [{ type: 'group', transform: [1, 0, 0, 1, left, 0], items: piece.scene }] }) } : piece);
 
 // Whether there is nothing beside it up to a break of the line on either side.
 function hasOwnLine(inlines: readonly LayoutInline[], from: number, to: number): boolean {
@@ -115,8 +122,8 @@ function spotsOf({ lines }: Layout): Spot[] {
   return lines.flatMap(({ fragments, top }) => fragments.flatMap(({ scene, x, y, start }): Spot[] => {
     const [group] = scene ?? [], shrunk = group?.type === 'group' ? shown.get(group.items) : undefined, known = (scene && shown.get(scene)) ?? shrunk;
     if (!known) return [];
-    const scale = known === shrunk ? (group as { transform?: readonly number[] }).transform?.[0] ?? 1 : 1, first = starts.indexOf(Math.floor(start));
-    return [{ ...known, x, y: top + y, scale, offsets: starts.slice(first, first + known.members.length) }];
+    const [scale = 1, , , , aside = 0] = (known === shrunk ? (group as { transform?: readonly number[] }).transform : undefined) ?? [], first = starts.indexOf(Math.floor(start));
+    return [{ ...known, x: x + aside, y: top + y, scale, offsets: starts.slice(first, first + known.members.length) }];
   }));
 }
 

@@ -271,6 +271,16 @@ test('betas of Excel 2007 have a zero in front of the number of a sheet, and few
   expect(sheets[0]!.grid.cell(0, 0)).toMatchObject({ value: 3, formula: 'Two!A1' });
 });
 
+// OnlyOffice does that.
+test('columns count without the records that begin and end their list', async () => {
+  const file = Package.read(await xlsb.write!(book((grid) => { grid.cell(0, 0, { value: 3 }); grid.columns(1, 3, { width: 20, custom: true }); }), strict));
+  const part = '/xl/worksheets/sheet1.bin', records = new Records(file.data(part)!), out = new RecordWriter();
+  while (records.move()) if (![390, 391].includes(records.type)) out.record(records.type, (to) => to.bytes(records.data.slice(records.at, records.end)));
+  file.set(part, file.type(part), out.out.copy());
+  const { sheets } = await xlsb.read!(file.write(), strict);
+  expect([...sheets[0]!.grid.columns()]).toEqual([[1, 3, { width: 20, custom: true }]]);
+});
+
 test('any damage is a refusal or a warning', async () => {
   const file = Package.read(await xlsb.write!(book((grid) => {
     for (let i = 0; i < 40; i++) {

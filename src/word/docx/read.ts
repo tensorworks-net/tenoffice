@@ -12,6 +12,7 @@ import { WORD_THEME } from '../defaults.ts';
 import type { Note, NoteSeparators, SectionProps, WordDocument } from '../model.ts';
 import type { Within } from './chunks.ts';
 import { readContext, type DrawingReaders, type ReadContext } from './context.ts';
+import { withDivisions } from './divisions.ts';
 import { readFonts } from './fonts.ts';
 import { NoteReader, readComments } from './notes.ts';
 import { readNumbering } from './numbering.ts';
@@ -138,7 +139,7 @@ export function readParts(file: Package, options: ReadOptions, drawings: Drawing
     ...(fonts && { fonts }), ...readBackground(child(root, 'w:background'), context), ...(Object.keys(separators).length && { noteSeparators: separators }), ...(sources && { bibliography: sources.bibliography }),
     media: context.media.media, properties, ...(Object.keys(kept).length && { kept: { format: 'docx', parts: kept } }),
   };
-  return { document, hasChunks: shared.hasChunks };
+  return { document: withDivisions(document, () => loader.load(file.related(main, 'webSettings'))), hasChunks: shared.hasChunks };
 }
 
 const NOTHING: XmlElement = { name: 'w:hdr', attributes: {}, children: [] };

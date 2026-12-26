@@ -12,7 +12,7 @@ import { configItem, keptPart, keptParts, writeSettings, type SettingValue } fro
 import { writeShapeText } from '../../core/odf/text-write.ts';
 import { writeTheme } from '../../core/odf/theme.ts';
 import { toLength } from '../../core/odf/values.ts';
-import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
+import { elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isEmpty, isParagraph, type RichText } from '../../core/text/text.ts';
 import { findDiagrams } from '../diagrams.ts';
 import { frameOf, type BookmarkEnd, type BookmarkStart, type FrameProps, type InlineDrawing, type Note, type SectionProps, type WordDocument } from '../model.ts';
@@ -52,12 +52,12 @@ export async function write(document: WordDocument, { kind, flat }: OdtKind, { p
       numbering: new Numbering(shared.lists, inText), marks: { open: 0 }, room: 0,
     };
   };
-  const content = target(out.content, true), master = target(out.master, false), { body, masters } = writePages(document, content, master);
+  const content = target(out.content, true), master = target(out.master, false), { body, masters, grid } = writePages(document, content, master);
 
   const { names, noteStyles, lists } = shared, common = content.look.common(), characterStyle = (id: string | undefined): string | undefined => names.of('character', id);
   const notes = (['footnote', 'endnote'] as const).map((type) => writeNotesConfiguration(type, settings[`${type}s`] ?? document.section[`${type}s`], { anchor: characterStyle(noteStyles[type].anchor), symbol: characterStyle(noteStyles[type].symbol) }, document.noteSeparators?.[type]?.notice));
   const styles = [
-    ...(fromOdf && theme === OFFICE_THEME ? [] : [writeTheme(theme, out.rgb.bind(out))]), ...common, ...lists.styles(out, out.content, names), ...notes, lineNumbering(document.section),
+    ...(fromOdf && theme === OFFICE_THEME ? [] : [writeTheme(theme, out.rgb.bind(out))]), ...common, ...(grid ? [grid] : []), ...lists.styles(out, out.content, names), ...notes, lineNumbering(document.section),
   ];
   const forms = keptPart(document, 'office:forms'), text = xml('office:text', kind === 'text-master' ? { 'text:global': 'true' } : null, forms, content.changes.element(settings.trackChanges), declarations(document, shared), body);
   return out.write({
@@ -98,7 +98,7 @@ function share(document: WordDocument, fromOdf: boolean): SharedOutput {
   visit(document.body);
   Object.values(document.headers).forEach(visit);
   return {
-    document, fromOdf, names, frames: framesOf(document), lists: new ListWriter(document, fromOdf), count, notes, noteIds, noteStyles: anchors, bookmarks, answered: new Set(Object.values(document.comments).flatMap(({ parent }) => parent ?? [])), begun: new Set(), sequences: new Set(), variables: new Map(),
+    document, fromOdf, gapAfterNotes: fromOdf && ![...elements(keptPart(document, 'office:settings'))].some((item) => item.attributes['config:name'] === 'NoGapAfterNoteNumber' && textContent(item) === 'true'), names, frames: framesOf(document), lists: new ListWriter(document, fromOdf), count, notes, noteIds, noteStyles: anchors, bookmarks, answered: new Set(Object.values(document.comments).flatMap(({ parent }) => parent ?? [])), begun: new Set(), sequences: new Set(), variables: new Map(),
     uniqueName: (what, wanted) => {
       let names_ = taken.get(what), name = wanted;
       if (!names_) taken.set(what, (names_ = new Set()));

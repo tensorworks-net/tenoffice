@@ -44,7 +44,7 @@ export function sit(sheets: SheetProps | readonly SheetProps[] = {}, at = 'A1', 
   const cells = () => editor.selection as SheetSelection;
   const rectOf = (range: string) => visibleParts(view().window, parseRange(range)!)[0]!.rect;
   return {
-    writing, editor, view, input,
+    writing, editor, view, input, calculation,
     type: (text: string) => done(commands.type(editor.document, editor.selection!, { from: 0, to: 0, text, select: [0, 0] })),
     press: (press: Press) => done(commands.press(editor.document, editor.selection!, press)),
     // 'ctrl+shift+1', as they are called in keys.ts, on an American keyboard.

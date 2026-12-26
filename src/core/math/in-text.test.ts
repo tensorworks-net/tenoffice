@@ -71,3 +71,16 @@ describe('the caret in them', () => {
     expect([next(0, 0), next(0, 1), next(1, 1)]).toEqual([{ offset: 0, place: { row: [0], offset: 1 } }, { offset: 1, place: { row: [0], offset: 0 } }, undefined]);
   });
 });
+
+test('room kept free beside an equation moves it and what follows, and the caret finds it there', () => {
+  const at = (letters: string, margin?: object): readonly number[] => {
+    const formula = math(letters) as LayoutInline & { embed: object }, own = margin ? { ...formula, embed: { ...formula.embed, margin } } : formula;
+    const paragraph = layoutParagraph({ inlines: set(text('x'), own as LayoutInline, text('y')).inlines, mark: style }, { width: 200, fonts }), carets = [0, 1].map((offset) => equationCaret(paragraph, { offset: 1, place: { row: [0], offset } })!);
+    expect(equationPlaceAt(paragraph, carets[1]!.x, carets[1]!.y + 2)).toEqual({ offset: 1, place: { row: [0], offset: 1 } });
+    return [carets[0]!.x, paragraph.lines[0]!.fragments.at(-1)!.x];
+  };
+  for (const letters of ['ab', 'a+b=c']) {
+    const [caret, next] = at(letters) as [number, number];
+    expect(at(letters, { left: 5, right: 8 }).map(Math.round)).toEqual([caret + 5, next + 13].map(Math.round));
+  }
+});

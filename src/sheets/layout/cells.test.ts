@@ -123,3 +123,11 @@ test('links in OpenDocument workbooks look like links: the whole text of a cell,
   expect(blue('opendocument')).toEqual(['all', 'here', 'b']);
   expect(blue()).toEqual([]);
 });
+
+test('letters neither move closer nor join in Excel, in one line or in several; in an OpenDocument they do both', () => {
+  const cells = { A1: 'Ta fi', A2: { value: 'Ta fi', format: { align: { wrap: true } } } };
+  const features = (rest: Partial<Workbook> = {}) => leaves(paintCells(workbookOf({ cells }, rest), 0, parseRange('A1:A2')!, environment, PAPER))
+    .flatMap((item) => (item.type === 'text' ? [item.features] : []));
+  expect(features()).toEqual(features().map(() => ['-kern', '-liga', '-clig']));
+  expect(features({ dialect: 'opendocument' }).every((list) => list?.join() === 'liga')).toBe(true);
+});

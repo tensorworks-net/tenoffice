@@ -28,7 +28,7 @@ test('what is too small to be drawn on a map has no name there', () => {
 });
 
 test('without what draws maps nothing is there, but whoever writes a file has it', () => {
-  const chart = map(regionsOf({ A: COAST }), 1, 2), { maps: _, ...without } = environment, paths = (paint: typeof paintChart): number => [...everyItem(paint({ ...chart }, 400, 300, without))].filter(({ source }) => source?.element === 'series').length;
+  const chart = map(regionsOf({ A: COAST }), 1, 2), { maps: _, ...without } = environment, paths = (paint: typeof paintChart): number => [...everyItem(paint({ ...chart }, 400, 300, without))].filter(({ source }) => JSON.stringify(source)?.includes('"series"')).length;
   expect(paths(paintChart)).toBe(0);
   expect(paths(paintAnyChart)).toBeGreaterThan(0);
 });

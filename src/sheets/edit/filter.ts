@@ -81,7 +81,7 @@ export function reapplyFilter(workbook: Workbook, selection: SheetSelection, con
   return here ? applyFilter(workbook, selection, here, here.filter.columns ?? {}, context) : nothing(selection);
 }
 
-function applyFilter(
+export function applyFilter(
   workbook: Workbook, selection: SheetSelection, here: FilterHere, columns: Readonly<Record<number, FilterColumn>>,
   context: EditContext,
 ): SheetCommand {

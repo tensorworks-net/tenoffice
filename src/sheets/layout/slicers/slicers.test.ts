@@ -97,7 +97,7 @@ test('the periods of a timeline are chosen by their days, and it stays where it 
 test('what a slicer of pivot tables lets through is what these do not hide', () => {
   const list = [{ text: 'a', chosen: true }, { text: '1', value: 1 }, { text: '(blank)', value: null, chosen: true }];
   const slicer: Slicer = { items: { from: 'pivot', list, field: 'Kind', pivots: [{ sheet: 'sheet1', name: 'P' }] } };
-  const workbook = workbookOf({ pivots: [{ name: 'P', range: 'A1:B2', fields: { Kind: { hidden: [null, 'A'] } } }] });
+  const workbook = workbookOf({ pivots: [{ name: 'P', cache: 'c', range: 'A1:B2', fields: { Kind: { hidden: [null, 'A'] } } }] }, { pivotCaches: { c: { fields: [{ name: 'Kind' }] } } });
   expect(buttonsOf(slicer, cellsFor(workbook, 0, undefined, environment)).map(({ chosen = false }) => chosen)).toEqual([false, true, false]);
   expect(buttonsOf(slicer, cellsFor(workbookOf({}), 0, undefined, environment))).toBe(list);
 });

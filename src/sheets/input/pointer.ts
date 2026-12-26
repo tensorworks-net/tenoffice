@@ -16,6 +16,7 @@ import type { SheetDrawing, Workbook } from '../model.ts';
 import type { Place } from '../refs.ts';
 import { knobAt } from './fingers.ts';
 import { pointTo } from './moving.ts';
+import { draggedTo, takenAt, writtenPlaces, type Taken } from './places.ts';
 import { areCells, sheetOf, type WorkbookSelection } from './selection.ts';
 import { fitTo, sizeTo } from './sizing.ts';
 import type { Held, SheetInputOptions, SheetState } from './state.ts';
@@ -98,6 +99,23 @@ export function sheetPointer(options: SheetInputOptions, input: SheetState, writ
     return writing.pick(document, selection, cells, isMore && !from) ?? stay(selection);
   }
 
+  // The places that the formula names which is being written can be dragged by their edges and corners.
+  const placeTaken = (document: Workbook, selection: WorkbookSelection | undefined, event: MouseEvent, near?: number): Taken | undefined =>
+    (input.editing && pointAt(event) ? takenAt(writtenPlaces(document, selection, input, context), input.sheet(document, selection), view().window, ...placeAt(event), near) : undefined);
+  function drag(selection: SheetSelection, taken: Taken, event: MouseEvent): SheetCommand {
+    const { place: { at, end }, range } = taken, begun = cellAt(event), from = begun && { row: within(begun.row, range.top, range.bottom), column: within(begun.column, range.left, range.right) };
+    let written = input.editing!.text.slice(at, end);
+    dragged = (document, pointer) => {
+      const cell = cellAt(pointer.event), cells = editor.selection;
+      if (!from || !cell || !isAway(pointer) || !cells || !areCells(cells) || !input.editing?.text.startsWith(written, at)) return undefined;
+      const { range: next, name } = draggedTo(taken, from, cell), old = [at, at + written.length] as const;
+      if (name === written) return undefined;
+      written = name;
+      return writing.rename(cells, old, name, select(input.sheet(document, cells), next));
+    };
+    return stay(selection);
+  }
+
   // The edge of a heading goes along with the pointer, and so does the line between two panes.
   const pull = (at: (moved: Point) => NonNullable<SheetState['trying']>): Dragging => (document, pointer) => {
     const { event, phase, down } = pointer, [x, y] = pointAt(event) ?? [0, 0], [fromX, fromY] = pointAt(down) ?? [x, y], { zoom } = view().window;
@@ -174,6 +192,8 @@ export function sheetPointer(options: SheetInputOptions, input: SheetState, writ
       dragged = extending(knob.from, knob.hit);
       return stay(selection);
     }
+    const taken = placeTaken(document, all, event, touch && 9);
+    if (taken && selection) return drag(selection, taken, event);
     if (all && areCells(all) && selection && writing.canPick() && now?.type !== 'headingEdge' && now?.type !== 'divider') return pick(document, selection, now, pointer);
     const press = (document: Workbook, all: WorkbookSelection | undefined): Edit<WorkbookSelection> | undefined => {
       const edit = beside.point(document, all, pointer, placeAt(event));
@@ -195,8 +215,8 @@ export function sheetPointer(options: SheetInputOptions, input: SheetState, writ
       return own.edit;
     };
     // What a selected drawing is taken by may lie beside it, over the cells.
-    const taken = beside.isDrawing() || (all && !areCells(all) && now?.type !== 'drawing') ? draw() : undefined;
-    if (taken || !now || ask?.(now, pointer)) return taken;
+    const drawn = beside.isDrawing() || (all && !areCells(all) && now?.type !== 'drawing') ? draw() : undefined;
+    if (drawn || !now || ask?.(now, pointer)) return drawn;
     // Whoever holds Ctrl, or a finger down, wants to have the drawing itself, and so does who has it already.
     if (now.type === 'drawing') return first(isMore || touch === 'hold' || beside.isSelected(document, all, now.item) ? press : work(now));
     const index = input.sheet(document, all);
@@ -245,6 +265,7 @@ export function sheetPointer(options: SheetInputOptions, input: SheetState, writ
       input.isFinger = true;
       if (!selection || beside.grabs(document, selection, at)) return selection !== undefined;
       if (!areCells(selection)) return false;
+      if (placeTaken(document, selection, event, 9)) return true;
       if (knobAt(input.knobs(document, selection), at, input.zoom)) return true;
       const hit = hitAt(document, selection, event, 'drag');
       if (hit?.type === 'drawing') return hit.press !== undefined && 'drags' in hit.press;
@@ -263,6 +284,8 @@ export function sheetPointer(options: SheetInputOptions, input: SheetState, writ
     // For CSS.
     cursor(document: Workbook, selection: WorkbookSelection | undefined, event: MouseEvent): string | undefined {
       const drawn = selection && !areCells(selection) ? beside.cursor(document, selection, placeAt(event)) : undefined, now = drawn ? undefined : hitAt(document, selection, event);
+      const taken = placeTaken(document, selection, event);
+      if (taken) return taken.leans ? `${taken.leans}-resize` : 'move';
       if (drawn || !now) return drawn;
       if (now.type === 'drawing' && now.press && !event.ctrlKey && !event.metaKey && !beside.isSelected(document, selection, now.item)) return 'pointer';
       if (now.type === 'drawing') return beside.cursor(document, selection, placeAt(event)) ?? 'move';

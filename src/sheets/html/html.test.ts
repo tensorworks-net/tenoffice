@@ -307,7 +307,7 @@ test('a text of several looks keeps its spaces, and stays a text if it looks lik
 test('cells that hold only space are not empty, and spaces before the end of a line stay', () => {
   const cells = [' ', '\xa0', '\n', 'a\n', 'a \r\nb'].map((value) => ({ value }));
   expect([...sheetOf(writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [cells] }] }))).grid.cells()].map(([, , { value }]) => value))
-    .toEqual(cells.map(({ value }) => value));
+    .toEqual([' ', '\xa0', '\n', 'a\n', 'a \nb']);
 });
 
 test('texts that look like numbers or days stay texts', () => {

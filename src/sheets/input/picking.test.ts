@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
 import { select } from '../edit/selection.ts';
+import { cellRect } from '../layout/geometry.ts';
+import { parseCell } from '../refs.ts';
 import { gapAt, turnReferences } from './picking.ts';
 import { sit } from './testing.ts';
 
@@ -92,7 +94,7 @@ test('the places of a formula are painted in the colors that they have in its te
   const { places } = at.input;
   expect(places.map(({ at, end, areas: [area] }) => [at, end, area!.sheet])).toEqual([[1, 3, 0], [4, 9, 0], [10, 12, 0], [13, 22, 1]]);
   expect(new Set(places.map(({ color }) => color)).size).toBe(3);
-  expect(at.input.marks()).toHaveLength(3); // on this sheet
+  expect(at.input.marks()).toHaveLength(3 * 5); // on this sheet, each with its corners
 });
 
 test('cells of a table are picked by the names of its columns', () => {
@@ -115,4 +117,40 @@ test('cells of a table are picked by the names of its columns', () => {
     '=Sales[@[Unit price]:[Count]]|', '=Sales[@]|', '=D3:D4|', '=D5:E5|',
   ]);
   expect([picked('D4', ['C4']), picked('D4', ['C3', 'C5'])]).toEqual(['=[@[Unit price]]|', '=[Unit price]|']);
+});
+
+test('a place of a formula goes elsewhere by its edge and is sized by its corners, and keeps its $ signs', () => {
+  const at = sit([{}, {}], 'E9');
+  at.type('=SUM($B$2:C3)*A1');
+  const { window: { cells, geometry } } = at.view(), [left, y] = at.edge('B2:C3'), [right] = at.edge('B2:C3', 'right'), low = cells.y + geometry.rows.end(2);
+  const cursor = ([clientX, clientY]: readonly [number, number]) => at.input.cursor({ clientX, clientY } as MouseEvent);
+  expect([cursor([left, y]), cursor([right, low]), cursor([left, low]), cursor(at.middle('B2'))]).toEqual(['move', 'nwse-resize', 'nesw-resize', 'cell']);
+  expect(at.grabs([left, y])).toBe(true);
+  at.drag([[left, y], 'C4', 'D5']);
+  expect(at.text()).toBe('=SUM($D$5:E6)*A1|');
+  at.enter();
+  expect(at.value('E9')).toBe('=SUM($D$5:E6)*A1');
+});
+
+test('a corner of a place reaches down to one cell, whole columns stay whole, and names are left alone', () => {
+  const at = sit({ cells: { A1: 1 } }, 'F9'), corner = (name: string): readonly [number, number] => {
+    const { window: { cells, geometry } } = at.view(), { row, column } = parseCell(name)!, { x, y, width, height } = cellRect(geometry, row, column);
+    return [cells.x + x + width, cells.y + y + height];
+  };
+  at.type('=B2:C3+1');
+  at.drag([corner('C3'), 'D5']);
+  expect(at.text()).toBe('=B2:D5+1|');
+  at.drag([corner('D5'), 'B2']);
+  expect(at.text()).toBe('=B2+1|');
+  at.press({ does: 'escape' });
+  at.type('=SUM(B:C');
+  at.drag([[corner('A3')[0], corner('A3')[1] - 5], 'D7', 'E9']);
+  expect(at.text()).toMatch(/^=SUM\([C-E]:[D-F]\|$/);
+  at.press({ does: 'escape' });
+  at.type('=B2+');
+  at.drag(['D4']);                         // picked, so another takes its place, but by its edge it is the same one that goes
+  at.drag([at.edge('D4'), 'E6']);
+  expect(at.text()).toBe('=B2+E6|');
+  at.drag(['C3']);
+  expect(at.text()).toBe('=B2+C3|');
 });

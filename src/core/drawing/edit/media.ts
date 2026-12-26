@@ -7,7 +7,7 @@ import type { Draft } from './draft.ts';
 import { newNumber } from './ids.ts';
 
 const EXTENSION = /\.\w{1,5}$/;
-const NAMES: Readonly<Record<string, string>> = { 'image/jpeg': 'jpg', 'image/svg+xml': 'svg', 'image/x-emf': 'emf', 'image/x-wmf': 'wmf', 'audio/mpeg': 'mp3', 'audio/x-wav': 'wav', 'audio/mp4': 'm4a', 'video/quicktime': 'mov' };
+const NAMES: Readonly<Record<string, string>> = { 'image/jpeg': 'jpg', 'image/vnd.ms-photo': 'wdp', 'image/svg+xml': 'svg', 'image/x-emf': 'emf', 'image/x-wmf': 'wmf', 'audio/mpeg': 'mp3', 'audio/x-wav': 'wav', 'audio/mp4': 'm4a', 'video/quicktime': 'mov' };
 
 // Puts a file in, and gives its id. If the document has the same file already, that is used.
 export function addMedia(draft: Draft<unknown>, media: Media): string {

@@ -1,5 +1,6 @@
 // What text has to go around, and the room it leaves. Everything here is in the coordinates of the page (or of the
 // table cell that the objects stand in).
+import { reachFrom } from '../../core/drawing/geometry/reach.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import type { Painters } from '../../core/drawing/paint/load.ts';
 import { transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
@@ -25,7 +26,7 @@ export function aroundDrawing(drawing: InlineDrawing, box: Rect, wrap: Obstacle[
   const { wrapSide: side, wrapPolygon = wrap === 'tight' || wrap === 'through' ? ownOutline(drawing.drawing, painters) : undefined } = drawing.anchor!;
   const turn = drawing.drawing.frame?.rotation ?? 0;
   return {
-    owner: drawing, wrap, itself: box, box: grown(turnedBox(box, turn), keptFree(drawing, turn)), ...(side && { side }),
+    owner: drawing, wrap, itself: box, box: grown(box, keptFree(drawing)), ...(side && { side }),
     ...((wrap === 'tight' || wrap === 'through') && wrapPolygon && { outline: wrapPolygon.map((point) => turnedPoint(box, point, turn)), ...(drawing.margin && { margin: drawing.margin }) }),
   };
 }
@@ -47,25 +48,19 @@ function ownOutline(drawing: Drawing, { drawings, presets }: Painters): Anchor['
 }
 const ROUGHLY = 0.5;
 
-// Its margins, and what its line, shadow or glow need. That says as well how far a drawing reaches because it is turned,
-// which is worked out here anyway.
-export function keptFree({ margin = NOTHING, overhang = NOTHING }: InlineDrawing, turn: number): Sides {
-  return turn ? margin : { top: margin.top + overhang.top, right: margin.right + overhang.right,
-    bottom: margin.bottom + overhang.bottom, left: margin.left + overhang.left };
+// How far a drawing is seen beyond its box: what the file says that its line, its effects and its turn need, all of it if it says
+// so (word-floats.docx F38), or else what the turn takes.
+export const overhangOf = ({ overhang, drawing: { frame } }: InlineDrawing): Sides => (frame ? reachFrom(frame, overhang) : overhang) ?? NOTHING;
+// And with its margins.
+export function keptFree(drawing: InlineDrawing): Sides {
+  const { margin = NOTHING } = drawing, { top, right, bottom, left } = overhangOf(drawing);
+  return { top: margin.top + top, right: margin.right + right, bottom: margin.bottom + bottom, left: margin.left + left };
 }
 type Sides = NonNullable<InlineDrawing['margin']>;
 const NOTHING: Sides = { top: 0, right: 0, bottom: 0, left: 0 };
 
 export const grown = (box: Rect, by: Sides): Rect =>
   ({ x: box.x - by.left, y: box.y - by.top, width: box.width + by.left + by.right, height: box.height + by.top + by.bottom });
-
-// The upright box around one that is turned about its middle.
-function turnedBox(box: Rect, degrees: number): Rect {
-  if (!degrees) return box;
-  const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => turnedPoint(box, [x!, y!], degrees));
-  const across = corners.map(([x]) => x), down = corners.map(([, y]) => y), x = Math.min(...across), y = Math.min(...down);
-  return { x, y, width: Math.max(...across) - x, height: Math.max(...down) - y };
-}
 
 // Where a point of a drawing is, given in parts of its size, if the drawing is turned about its middle.
 function turnedPoint({ x, y, width, height }: Rect, [across, down]: readonly [number, number], degrees: number): readonly [number, number] {
@@ -146,8 +141,7 @@ export class Obstacles {
 
   // Gaps under `narrowest` are left empty. Paragraphs with nothing in them make do with less.
   free(x: number, width: number, top: number, height: number, narrowest: number, empty = false): ReturnType<typeof freeSpans> {
-    return empty ? freeSpans(this.#inForce.filter(({ overEmpty }) => !overEmpty), x, width, top, height,
-      Math.min(narrowest, NARROWEST_EMPTY))
+    return empty ? freeSpans(this.#inForce.filter(({ overEmpty }) => !overEmpty), x, width, top, height, Math.min(narrowest, NARROWEST_EMPTY))
       : freeSpans(this.#inForce, x, width, top, height, narrowest);
   }
 
@@ -198,7 +192,7 @@ const sameBox = (a: Rect, b: Rect): boolean => Math.abs(a.x - b.x) < 0.1 && Math
 export const overlaps = (a: Rect, b: Rect): boolean => overlapsVertically(a, b.y, b.height) && a.x < b.x + b.width - 0.01
   && a.x + a.width > b.x + 0.01;
 
-const NARROWEST_EMPTY = 18;                // 25 are enough for Word
+const NARROWEST_EMPTY = 18;
 const MOST_STEPS = 1000;                   // down along an outline, however high it is
 
 const bottomOf = (box: Rect): number => box.y + box.height;

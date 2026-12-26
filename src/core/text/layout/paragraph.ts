@@ -119,9 +119,11 @@ class ParagraphLayouter {
       for (const [i, span] of spans.entries()) {
         const goesOn = i < spans.length - 1;
         const indent = filler.inUnits((paragraph.indentStart ?? 0) + (first ? paragraph.indentFirst ?? 0 : 0));
+        // Word indents a first line from what stands at its side (word-floats.docx F30c).
+        const further = first && !segments.length && this.mode === 'word' ? Math.min(Math.max(span.x - filler.inUnits(paragraph.indentStart ?? 0), 0), filler.inUnits(Math.max(paragraph.indentFirst ?? 0, 0))) : 0;
         // An indent may be negative and lead out of the text area, where nothing else is in the way.
         const right = width - filler.inUnits(paragraph.indentEnd ?? 0), spanEnd = span.x + span.width;
-        let start = indent < 0 && span.x <= 0 ? indent : Math.max(indent, span.x);
+        let start = indent < 0 && span.x <= 0 ? indent : Math.max(indent, span.x) + further;
         const limit = right > width && spanEnd >= width ? right : Math.min(spanEnd, right);
         if (first && !segments.length) { label = this.placeLabel(start, limit); start = label.at(-1)?.end ?? start; }
         const movable = goesOn || segments.length ? Infinity : canMove ? right - indent : undefined; // below it has the whole line
@@ -289,7 +291,10 @@ class ParagraphLayouter {
       const limit = paragraph.wrap === false ? options.width - (paragraph.indentEnd ?? 0) : allowed;
       const parts = this.partsOf(filled, from, limit, ends);
       const used = this.endOf(filled) - from, room = limit - from - used;
-      const shift = this.shiftOf(room, parts.justified);
+      // In a justified line a word that is alone beside something stands at the end of its room, as if the space before it had been
+      // stretched (word-floats.docx F14).
+      const isLast = index > 0 && !parts.justified && room > 0 && this.mode === 'word' && this.stretchOf(ends) !== undefined;
+      const shift = isLast ? room : this.shiftOf(room, parts.justified);
       // it stays beside its text
       if (!index) for (const { x, end: labelEnd, part } of label) groups.push([at(part, physical(x + shift, labelEnd + shift))]);
       const widths = parts.list.reduce((sum, part) => sum + part.fragment.width + (part.lead ?? 0), 0);

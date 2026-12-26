@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { commonFormat } from '../edit/formats.ts';
-import type { SheetSelection } from '../edit/selection.ts';
+import { select, type SheetSelection } from '../edit/selection.ts';
 import { nameOf } from './keys.ts';
 import { sit } from './testing.ts';
 
@@ -123,4 +123,37 @@ test('while something is written the keys for cells do nothing', () => {
   const at = sit(NUMBERS, 'A3');
   at.type('x');
   expect([at.key('ctrl+d'), at.key('ctrl+-'), at.text()]).toEqual([false, false, 'x|']);
+});
+
+test('from a formula to the cells that it uses and back, directly and all the way', async () => {
+  const cells = { A1: 1, A2: 2, B1: { formula: 'SUM(A1:A2)' }, C1: { formula: 'B1+A1' }, D1: { formula: 'C1' }, E1: { formula: 'Sheet2!B3' }, F1: 5 };
+  const at = sit([{ cells }, { cells: { B3: 7 } }], 'C1');
+  await at.calculation.finish();
+  const pressed = (from: string, key: string): string => {
+    at.editor.selection = select(0, from);
+    return at.key(key) ? at.selected() : 'nothing';
+  };
+  expect([pressed('C1', 'ctrl+['), pressed('C1', 'ctrl+{'), pressed('A1', 'ctrl+]'), pressed('A1', 'ctrl+}')]).toEqual(['A1:B1 A1', 'B1 A1:A2 B1', 'B1:C1 B1', 'B1:D1 B1']);
+  expect([pressed('F1', 'ctrl+['), pressed('F1', 'ctrl+]')]).toEqual(['nothing', 'nothing']);
+  expect([pressed('E1', 'ctrl+['), at.input.sheet]).toEqual(['B3 B3', 1]);
+});
+
+test('F9 works out what is selected of a formula, or all of it', () => {
+  const at = sit({ cells: { A1: 2, A2: 3 } }, 'C1');
+  const pressed = (text: string, from: number, to: number): string => {
+    at.input.write({ text, from, to });
+    at.key('F9');
+    return at.text();
+  };
+  expect([pressed('=A1*(A2+1)', 4, 10), pressed('=SUM(A1:A2)', 5, 10), pressed('=A1+A2', 6, 6), pressed('="a"&A1', 7, 7)])
+    .toEqual(['=A1*[4]', '=SUM([{2;3}])', '5|', '="a2"|']);
+  expect([pressed('=A1*(A2+1)', 3, 5), pressed('text', 0, 4)]).toEqual(['=A1[*(]A2+1)', '[text]']);
+});
+
+test('formulas are shown instead of their results, and not any more', () => {
+  const at = sit();
+  at.key('ctrl+`');
+  expect(at.editor.document.sheets[0]!.view?.formulas).toBe(true);
+  at.key('ctrl+`');
+  expect(at.editor.document.sheets[0]!.view?.formulas).toBeUndefined();
 });

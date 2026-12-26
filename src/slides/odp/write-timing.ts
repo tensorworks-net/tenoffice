@@ -9,10 +9,11 @@ import type { PlayedAs } from '../../core/odf/context.ts';
 import type { OdfOutput } from '../../core/odf/output.ts';
 import { round, toPercent } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
+import { transitionSeconds } from '../animate/transition.ts';
 import type { TimeCondition, TimeNode, TimeTarget, TimeValue, Timing, Transition } from '../model.ts';
 import { fromFormula, nameOfAttribute, nameOfEffect } from './effects.ts';
 import { writePreset } from './presets.ts';
-import { ADDITIVES, commandsIn, EVENTS, FILLS, ITERATES, MASTER, NODE_TYPES, RESTARTS, STEPS } from './timing.ts';
+import { ADDITIVES, EVENTS, FILLS, ITERATES, MASTER, NODE_TYPES, RESTARTS, startedIn, STEPS } from './timing.ts';
 import { writeTime } from './times.ts';
 import { namesOf } from './transitions.ts';
 import { allOf } from './write-pages.ts';
@@ -46,9 +47,10 @@ export function targetsOf({ root }: Timing, drawings: readonly Drawing[]): Itera
   return found;
 }
 
-// Films and sounds that nothing plays but a click on them: LibreOffice would play them by themselves if that were not said.
+// Films and sounds that nothing plays but a click on them: read again, they would play by themselves if that were not said, as in
+// LibreOffice, which does so in any case.
 export function withClicks(timing: Timing | undefined, drawings: readonly Drawing[]): Timing | undefined {
-  const root: TimeNode = timing?.root ?? { type: 'parallel', nodeType: 'tmRoot' }, commanded = new Set(commandsIn(root)), waiting = allOf(drawings).filter((one) => one.type === 'picture' && one.media && !commanded.has(one.id));
+  const root: TimeNode = timing?.root ?? { type: 'parallel', nodeType: 'tmRoot' }, started = new Set(startedIn(root)), waiting = allOf(drawings).filter((one) => one.type === 'picture' && one.media && !started.has(one.id));
   if (!waiting.length) return timing;
   const now = (children: readonly TimeNode[], more: Partial<TimeNode> = {}): TimeNode => ({ type: 'parallel', fill: 'hold', start: [{ delay: 0 }], ...more, children });
   const clicks = waiting.map(({ id: shape }): TimeNode => ({
@@ -68,21 +70,26 @@ export function playersIn(timing: Timing | undefined): (drawing: string) => Play
 export interface TimingTarget {
   readonly out: OdfOutput;
   readonly page: string;                   // its id
+  readonly sound?: string;                 // where that of its transition is
   readonly drawings: readonly Drawing[];
   readonly ids: ReadonlyMap<string, string>; // by the keys above
   readonly newId: () => string;
 }
 
 export function writeTiming(timing: Timing | undefined, transition: Transition | undefined, target: TimingTarget): XmlElement | undefined {
-  const root = timing?.root && new TimingWriter(target).root(timing.root), comesIn = transition?.duration === undefined ? undefined : transitionFilter(transition, target.page);
+  const root = timing?.root && new TimingWriter(target).root(timing.root), comesIn = transition && writeBeginning(transition, target);
   if (!root && !comesIn) return undefined;
   return xml('anim:par', { 'presentation:node-type': 'timing-root', 'smil:dur': 'indefinite', 'smil:restart': 'never' }, comesIn, root);
 }
 
-// How long the page takes to come in: its style only knows slow, medium and fast.
-function transitionFilter({ type, options, duration, extra }: Transition, page: string): XmlElement | undefined {
+// How long the page takes to come in, for its style only knows slow, medium and fast; and its sound, which in the style only
+// plays once.
+function writeBeginning(transition: Transition, { page, sound: href }: TimingTarget): XmlElement | undefined {
+  const { type, options, extra, sound } = transition;
   const names = parseKept(extra ?? '')[0]?.attributes ?? namesOf({ type, ...(options && { options }) });
-  return names['smil:type'] === undefined ? undefined : xml('anim:par', { 'smil:begin': `${page}.begin` }, xml('anim:transitionFilter', { 'smil:dur': writeTime(duration!), ...names }));
+  const filter = names['smil:type'] === undefined ? undefined : xml('anim:transitionFilter', { 'smil:dur': writeTime(transitionSeconds(transition)), ...names });
+  const heard = sound === 'stop' ? xml('anim:command', { 'anim:command': 'stop-audio' }) : href === undefined ? undefined : xml('anim:audio', { 'xlink:href': href, 'smil:repeatCount': sound?.loop ? 'indefinite' : undefined });
+  return filter || heard ? xml('anim:par', { 'smil:begin': `${page}.begin` }, filter, heard) : undefined;
 }
 
 const ELEMENTS: Readonly<Partial<Record<TimeNode['type'], string>>> = {

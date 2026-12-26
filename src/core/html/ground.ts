@@ -28,7 +28,7 @@ export function withoutGround<T extends XmlElement>(root: T, { isOffice = false,
   const count = (styled: Styled, ground: Rgb, isInCell: boolean): void => {
     const own = rgbOf(styled.own['background-color']), isCell = own ? CELL.test(styled.element.name) : isInCell, behind = own ?? ground, text = rgbOf(styled.style.color), key = `${text} ${behind} ${isCell}`;
     for (const node of styled.element.children) {
-      if (isElement(node)) { if (!HIDDEN.test(node.name)) count(styles.of(node, styled), behind, isCell); continue; }
+      if (isElement(node)) { if (!HIDDEN.test(node.name)) count(styles.of(node, styled), isCaption(node) ? ground : behind, isCell); continue; }
       const size = typeof node === 'string' ? node.replace(/\s+/g, '').length : 0;
       if (!size) continue;
       let letters = known.get(key);
@@ -43,20 +43,24 @@ export function withoutGround<T extends XmlElement>(root: T, { isOffice = false,
   const usual = mostOf('text', all.filter((letters) => letters.ground === ground)), isPlain = usual !== undefined && (isOffice ? usual === '000000' : isGray(usual) && contrast(usual, ground ?? WHITE) >= CLEAR);
   if (keepsCode && isDark && known.size > 1 && code > totalOf(all) / 2) return root;
   if (!ground && !isPlain) return root;
-  const goes = (text: Rgb): boolean => text !== undefined && ((isPlain && text === usual) || (isDark && contrast(text, WHITE) < FAINT));
+  // What is clearer still than most of the text, as headings are often, is no color either.
+  const plain = isPlain && !isOffice ? contrast(usual, ground ?? WHITE) : Infinity;
+  const goes = (text: Rgb): boolean =>
+    text !== undefined && ((isPlain && text === usual) || (isGray(text) && contrast(text, ground ?? WHITE) > plain) || (isDark && contrast(text, WHITE) < FAINT));
 
   // What has a ground of its own has the color that can be read there.
   const change = (styled: Styled, isOnPage: boolean): XmlElement => {
     const { element, own } = styled, behind = rgbOf(own['background-color']), isOn = behind ? behind === ground : isOnPage, said: string[] = [];
     if (behind && isOn) said.push('background-color:transparent!important');
-    if (own.color !== undefined && isOn && goes(rgbOf(own.color))) said.push(`color:${element.name === 'a' ? LINK : 'windowtext'}!important`);
+    if ((own.color !== undefined || isCaption(element)) && isOn && goes(rgbOf(styled.style.color))) said.push(`color:${element.name === 'a' ? LINK : 'windowtext'}!important`);
     else if (behind && !isOn && own.color === undefined && goes(rgbOf(styled.style.color))) said.push(`color:${styled.style.color}`);
-    const children = element.children.map((node) => (isElement(node) && !HIDDEN.test(node.name) ? change(styles.of(node, styled), isOn) : node));
+    const children = element.children.map((node) => (isElement(node) && !HIDDEN.test(node.name) ? change(styles.of(node, styled), isCaption(node) ? isOnPage : isOn) : node));
     return { ...element, children, ...(said.length && { attributes: { ...element.attributes, style: [element.attributes.style, ...said].filter(Boolean).join(';') } }) };
   };
-  return change(styles.of(root), ground === undefined) as T;
+  return change(styles.of(root), !isDark) as T; // what says no ground is on paper
 }
 
+const isCaption = (element: XmlElement): boolean => element.name === 'caption'; // which stands outside of its table's ground
 const totalOf = (all: readonly Letters[]): number => all.reduce((sum, { count }) => sum + count, 0);
 // What most of the letters have.
 function mostOf(key: 'text' | 'ground', all: readonly Letters[]): Rgb {

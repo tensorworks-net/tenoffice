@@ -131,6 +131,16 @@ describe('where lines stand', () => {
     expect(edges(result)).toEqual([[0, 34], [0, 20]]);
     expect(places(result)).toEqual([['中文', 0], ['字', 24]]);
   });
+  test('a first line is indented from what stands at its side, in Word', () => {
+    const beside = (indentStart: number, lineHeight?: 'writer') => layoutParagraph(para('one two three four', { indentStart, indentFirst: 10, ...(lineHeight && { compatibility: { lineHeight } }) }),
+      { fonts, width: 80, region: () => ({ spans: [{ x: 30, width: 50 }] }) }).lines.slice(0, 2).map(({ x }) => x);
+    expect([beside(0), beside(25), beside(40), beside(0, 'writer')]).toEqual([[40, 30], [40, 30], [50, 40], [30, 30]]);
+  });
+  test('a word that is alone beside something is at the end of its room in a justified line, in Word', () => {
+    const second = (rest: Rest) => layoutParagraph(para('one two three four five', { align: 'justify', ...rest }),
+      { fonts, width: 100, region: () => ({ spans: [{ x: 0, width: 40 }, { x: 60, width: 30 }] }) }).lines[0]!.fragments.find(({ text }) => text === 'three')!.x;
+    expect([second({}), second({ compatibility: { lineHeight: 'writer' } }), second({ align: 'start' })]).toEqual([65, 60, 60]);
+  });
   test('around something in the middle', () => {
     const region = (top: number) =>
       (top < 15 ? { spans: [{ x: 0, width: 30 }, { x: 60, width: 40 }] } : { spans: [{ x: 0, width: 100 }] });
@@ -161,7 +171,7 @@ describe('where lines stand', () => {
 
 describe('tabs', () => {
   test('regular stops that count from the indent', () => expect(places(layout('a\tb\tc', 200, { defaultTabSize: 20, indentStart: 30, indentFirst: -10, compatibility: { tabsFromIndent: true } })))
-    .toEqual([['a', 20], ['b', 50], ['c', 70]]));
+    .toEqual([['a', 20], ['b', 30], ['c', 50]]));
   test('regular stops', () => expect(places(layout('a\tb\t\tc', 200, { defaultTabSize: 20 }))).toEqual([['a', 0], ['b', 20],
     ['c', 60]]));
   test('stops that are set come first, the regular ones follow after the last', () => {

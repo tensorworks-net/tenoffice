@@ -2,7 +2,7 @@
 // the way Excel does. White space and the marks around the parts of IF, which are worked out only if needed, say nothing.
 import type { Message } from '../../core/iwa/message.ts';
 import { cellName, columnName } from '../refs.ts';
-import { callOf } from './functions.ts';
+import { callOf, isNamed } from './functions.ts';
 
 // What there is to know about the table that a formula refers to.
 export interface FormulaTable {
@@ -40,18 +40,18 @@ export function formulaText(formula: Message, context: FormulaContext): string |
     else if (type === 13) push(`-${pop()}`);
     else if (type === 14) push(`+${pop()}`);
     else if (type === 15) push(`${pop()}%`);
-    else if (type === 16) push(callOf(node.number(2) ?? 0, take(node.number(3) ?? 0), context.ownNames));
+    else if (type === 16) { if (!isNamed(node.number(2) ?? 0)) return undefined; push(callOf(node.number(2) ?? 0, take(node.number(3) ?? 0), context.ownNames)); }
     else if (type === 17) push(String(node.float(4) ?? 0));
     else if (type === 18) push(node.flag(5) ? 'TRUE' : 'FALSE');
     else if (type === 19) push(`"${(node.text(6) ?? '').replaceAll('"', '""')}"`);
     else if (type === 20) push(dateText(node.float(7) ?? 0));
     else if (type === 21) push(`${node.float(8) ?? 0}/${DAY}`);
-    else if (type === 22) push('');
-    else if (type === 23) push(node.flag(10) ? 'TRUE' : 'FALSE');
+    else if (type === 22 || type === 23) push(''); // an argument that is left out
     else if (type === 24) push(arrayText(take((node.number(11) ?? 0) * (node.number(12) ?? 0)), node.number(11) ?? 1));
     else if (type === 25) push(`(${take(node.number(13) ?? 1).join(',')})`);
     else if (type === 29 || type === 45) { const to = stack.pop(), from = stack.pop(); push(rangeText(from, to)); }
     else if (type === 36) stack.push(reference(node, context));
+    else if (type === 63) push(cellName(context.row, context.column)); // in a rule: the cell itself
     else if (type === 67) push(area(node, context));
     else if (type === 46 || type === 66) push(REF_ERROR);
     else return undefined;

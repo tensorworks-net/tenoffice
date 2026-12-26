@@ -19,7 +19,8 @@ const { outputFiles } = await build({
 const scripts = new Map(outputFiles.map(({ path, contents }) => [path, contents]));
 const server = createServer(({ url = '/' }, response) => {
   const script = scripts.get(url);
-  if (script) response.setHeader('content-type', 'text/javascript').end(script);
+  // What writes in equations comes late, as over a slow network.
+  if (script) setTimeout(() => { response.setHeader('content-type', 'text/javascript').end(script); }, url.startsWith('/writing-') ? 600 : 0);
   else response.setHeader('content-type', 'text/html').end('<!doctype html><meta charset=utf-8><body><script type=module src=/app.js></script>');
 }).listen(0, '127.0.0.1');
 await new Promise((done) => server.once('listening', done));
@@ -48,8 +49,10 @@ try {
     if (held) await keyboard.up(held);
   };
   let pictured = 0;
+  // Until it is as it should be: what is pasted has to be read first, and what is wanted for the first time loaded.
   const check = async (what: string, wanted: unknown, code: string): Promise<void> => {
-    const is = await ask(code);
+    let is = await ask(code);
+    for (let i = 0; i < 30 && !equal(is, wanted); i++) { await page.waitForTimeout(100); is = await ask(code); }
     tried++;
     if (!equal(is, wanted)) failed++;
     if (log || !equal(is, wanted)) console.log(equal(is, wanted) ? 'as it should be' : 'WRONG', what, '\n  wanted', JSON.stringify(wanted), '\n  is    ', JSON.stringify(is));
@@ -78,17 +81,31 @@ try {
   await check('and is dragged behind the other', 'slide Hello', `shapes()[0].split(': ')[1]`);
 
   // ---- what is typed while something else is still being loaded or read ----
-  await ask(`open('blank')`);
-  await ask('draw()');
-  await drag(at(100, 100), at(400, 160));
-  await press('Alt+=');
-  await keyboard.type('a/2 +b');
-  await press('ArrowRight');
-  await keyboard.type(' is it');
+  const write = async (): Promise<void> => {
+    await page.goto(address);
+    await page.waitForFunction('globalThis.app');
+    await ask(`open('blank')`);
+    await ask('draw()');
+    await drag(at(100, 100), at(400, 160));
+    await press('Alt+=');
+    await keyboard.type('a/2 +b');
+    await press('ArrowRight');
+    await keyboard.type(' is it');
+  };
+  await write();
   await check('an equation is begun, and written in at once', 'a/2+b is it', 'words()');
   await press('Control+a', 'Control+c', 'End', 'Control+v');
   await keyboard.type(' too');
   await check('what is typed right after pasting comes after it', 'a/2+b is ita/2+b is it too', 'words()');
+  await write();
+  await press('Control+a', 'Control+c', 'End', 'Control+v');
+  await check('what is copied before anything of it is there is all of it', 'a/2+b is ita/2+b is it', 'words()');
+  await write();
+  await press('Control+a', 'Control+x', 'Control+v');
+  await keyboard.type(' too');
+  await check('and so it is with what is cut', 'a/2+b is it too', 'words()');
+  await press('Control+a', 'Delete', 'Control+v');
+  await check('the clipboard of the browser has it then as well', 'a/2+b is it', 'words()');
 
   // ---- shapes ----
   await ask(`open('shapes')`);

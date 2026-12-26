@@ -37,8 +37,10 @@ export function setCoverPage(document: WordDocument, selection: TextSelection, c
   const styles = cover ? ['Title', 'Subtitle', 'PlaceholderText'].flatMap((id) => builtInStyle(document, id).ops) : [];
   // A section that ends on the cover does not go with it.
   const blocks = (cover ?? []).map((block) => (isParagraph(block) ? { ...block, props: omit(block.props, 'section') } : block));
+  // The control may be around all there is, and a text is not without a paragraph.
+  const isAll = old && !body.blocks.some((block, i) => isParagraph(block) && (starts[i]! < old.start || starts[i]! > old.end));
   return keeping(document, selection, wholeOps(document, [
     ...styles, ...setSectionProps(document, { anchor: { path: ['body'], offset: 0 }, focus: { path: ['body'], offset: 0 } }, { firstPageDiffers: used || null }).ops,
-    ...edited(['body'], [...(old ? [{ at: old.start, delete: old.end + 1 - old.start }] : []), ...(cover ? [{ at: from, insert: toDelta({ blocks: inGallery('Cover Pages', [...blocks, paragraph(PAGE_BREAK)]) }) as Insertion[] }] : [])]),
+    ...edited(['body'], [...(old ? [{ at: old.start, delete: old.end + 1 - old.start }] : []), ...(cover ? [{ at: from, insert: toDelta({ blocks: inGallery('Cover Pages', [...blocks, paragraph(PAGE_BREAK)]) }) as Insertion[] }] : isAll ? [{ at: old.end + 1, insert: [{ insert: '\n' }] }] : [])]),
   ]));
 }

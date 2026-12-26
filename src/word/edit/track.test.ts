@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest';
 import { applyAll, chain, get } from '../../core/document/op.ts';
 import { select, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
-import { embedded, paragraph, richText, run, type Embed, type Paragraph } from '../../core/text/text.ts';
+import { embedded, paragraph, richText, run, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
 import { sectionOf, type Table, type WordDocument } from '../model.ts';
 import { validate } from './check.ts';
 import { insertControl } from './controls.ts';
 import { setCoverPage } from './cover.ts';
+import { unlinkFields } from './fields.ts';
 import { formatParagraphs, formatText } from './format.ts';
 import { acceptRevisions, nextRevision, rejectRevisions, revisionsAt, revisionsIn } from './revisions.ts';
 import { insertSectionBreak, sectionsOf, setColumns, setOrientation } from './sections.ts';
@@ -239,4 +240,20 @@ test('headers stay where nothing goes but what the same edit has put in', () => 
   const section = { ...document('').section, footers: { even: 'f' } }, start = document([paragraph('one two', { section }), paragraph('three')], { headers: { f: richText('foot') } }), here = at(start, 'one| two');
   const edit = chain(start, here, (document, selection) => typeText(document, selection, 'long enough to reach the end'), (document, { focus }) => deleteSelection(document, select(['body'], 4, focus.offset)));
   expect(track(start, here, edit).document.section).toEqual(start.section);
+});
+
+test('the box of an old form, which shows nothing, is deleted and comes back as text does', () => {
+  const box = (): Inline[] => [embedded({ type: 'fieldStart', instruction: 'FORMCHECKBOX' } as Embed), embedded({ type: 'fieldEnd' })];
+  const alone = document([paragraph(box()), paragraph('end')]), inCells = document([table([[{ blocks: [paragraph(box())] }, 'b']]), paragraph('end')]);
+  for (const [start, selection] of [[alone, select(['body'], 0, 2)], [inCells, select(['body', 0, 'rows', 0, 'cells', 0, 'content'], 0, 2)]] as const) expect(shown(check(start, selection, deleteSelection(start, selection)))).toBe(shown(start));
+  // To make it text only takes its ends away.
+  const shows = document([paragraph([embedded({ type: 'fieldStart', instruction: 'PAGE' } as Embed), run('3'), embedded({ type: 'fieldEnd' })])]), all = select(['body'], 0, 3);
+  expect(shown(track(shows, all, unlinkFields(shows, all)).document)).toBe('3');
+});
+
+test('a cover page that is all there is, replaced', () => {
+  const start = document('text'), here = select(['body'], 0), first = done(start, setCoverPage(start, here, [paragraph('First')])).document;
+  const cover = { ...first, body: { blocks: first.body.blocks.slice(0, -1) } }, both = track(cover, here, setCoverPage(cover, here, [paragraph('Second')])).document;
+  expect(validate(both)).toEqual([]);
+  expect(shown(applyAll(both, acceptRevisions(both, here).ops))).toBe(shown(done(cover, setCoverPage(cover, here, [paragraph('Second')])).document));
 });

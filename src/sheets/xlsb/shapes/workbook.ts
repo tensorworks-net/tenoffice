@@ -5,6 +5,7 @@ import {
 } from '../fields.ts';
 import { RECORD } from '../records.ts';
 import { many, one, type Shape } from '../tree.ts';
+import { SINCE_2013 } from './slicers.ts';
 
 // Where a window begins and ends on the screen; the attributes say how large it is.
 const side = (start: string, size: string): Field => custom(
@@ -32,6 +33,7 @@ const EXTENSION = {
   settings14: '{79F54976-1DA5-4618-B147-4CDE4B953A38}', settings15: '{140A7094-0E35-4892-8432-C4D2E57EDEB5}',
   slicers: '{BBE1A952-AA13-448e-AADC-164F8A28A991}',
   slicerPivots: '{876F7934-8845-4945-9796-88D515C7AA90}', tableSlicers: '{46BE6895-7355-4a93-B00E-2C351335B9C9}',
+  timelines: '{D0CA8CA8-9F24-4464-BF8E-62219DCF47F9}', timelinePivots: '{A2CB5862-8E78-49c6-8D9D-AF26E26ADB89}',
 };
 
 export const WORKBOOK: readonly Shape[] = [
@@ -100,6 +102,10 @@ export const WORKBOOK: readonly Shape[] = [
   many(1133, 1134, 'x:pivotCache', [header({ rel: 'r:id' }), u32('cacheId')], { inside: 'x14:pivotCaches' }),
   many(1070, 1071, 'x14:slicerCaches', [], { uri: EXTENSION.slicers }),
   many(1072, 1073, 'x14:slicerCache', [header({ rel: 'r:id' })], { inside: 'x14:slicerCaches' }),
-  many(2075, RECORD.FRTEnd, 'x15:slicerCaches', [], { uri: EXTENSION.tableSlicers }),
+  many(2080, 2081, 'x15:timelineCachePivotCaches', [], { uri: EXTENSION.timelinePivots, version: SINCE_2013 }),
+  one(2082, 'x:pivotCache', [header({ rel: 'r:id' }), u32('cacheId')], { inside: 'x15:timelineCachePivotCaches' }),
+  many(2083, 2084, 'x15:timelineCacheRefs', [], { uri: EXTENSION.timelines, version: SINCE_2013 }),
+  many(2085, 2086, 'x15:timelineCacheRef', [header({ rel: 'r:id' })]),
+  many(2075, RECORD.FRTEnd, 'x15:slicerCaches', [], { uri: EXTENSION.tableSlicers, version: SINCE_2013 }),
   one(2076, 'x14:slicerCache', [header({ rel: 'r:id' })], { inside: 'x15:slicerCaches' }),
 ];

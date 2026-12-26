@@ -138,8 +138,9 @@ export function readImageFill(element: XmlElement, context: ReadContext): ImageF
 }
 
 export function writeImageFill(fill: ImageFill, name: string, context: WriteContext): XmlElement {
-  const svg = relateMedia(fill.svg, context), extensions = [writeLayer(fill.layer, context), svg && xml('a:ext', { uri: SVG }, xml('asvg:svgBlip', { 'r:embed': svg }))].filter((one) => one !== undefined && one !== '');
-  const blip = xml('a:blip', { 'r:embed': relateMedia(fill.media, context), 'r:link': relateUrl(fill.url, context) },
+  const embed = relateMedia(fill.media, context), layer = writeLayer(fill.layer, context), svg = relateMedia(fill.svg, context);
+  const extensions = [...(layer ? [layer] : []), ...(svg ? [xml('a:ext', { uri: SVG }, xml('asvg:svgBlip', { 'r:embed': svg }))] : [])];
+  const blip = xml('a:blip', { 'r:embed': embed, 'r:link': relateUrl(fill.url, context) },
     fill.opacity !== undefined && xml('a:alphaModFix', { amt: toFraction(fill.opacity) }),
     fill.changes?.map(writeChange),
     extensions.length > 0 && xml('a:extLst', null, extensions));

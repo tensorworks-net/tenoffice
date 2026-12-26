@@ -23,7 +23,7 @@ Firefox and WebKit.
 
 ## Paragraphs, styles, lists
 
-- [x] Paragraph formatting, indenting by steps, larger and smaller text in Word's steps
+- [x] Paragraph formatting, larger and smaller text in Word's steps. Indents go by the tab size of the document: LibreOffice says so of its button, Microsoft only of `TabIndent`; not compared with Word's button
 - [x] Indents in characters, as East Asian documents have them: one that is set in points takes their place, also where a style has them, and in new items of lists (`indents.ts`)
 - [x] Styles: apply (paragraph, character, table, linked ones), create from the selection, change, update from the selection, remove
 - [x] Lists: bullets, numbers, outlines on and off, going on with the list next to it, levels in and out, start again, continue, change of a level's format

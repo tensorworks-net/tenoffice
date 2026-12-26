@@ -1,6 +1,7 @@
 // Random hands on a workbook, while somebody else changes it too: never an error, what is selected is there, what can be asked while
 // it is shown has an answer, the workbook stays valid, and all of it can be taken back.
 import { expect, test } from 'vitest';
+import { sessions } from '../../../test/sessions.ts';
 import { get } from '../../core/document/op.ts';
 import { createChart } from '../../core/chart/create.ts';
 import { paintChart } from '../../core/chart/paint/paint.ts';
@@ -150,7 +151,7 @@ async function begin(): Promise<Desk> {
 }
 
 test(`${RUNS} random hands on a workbook`, async () => {
-  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
+  for (const seed of sessions(FIRST, RUNS)) {
     const dice = random(seed), desk = await begin(), kept = {}, done: string[] = [], { editor, input } = desk;
     for (let step = 0; step < 40; step++) {
       try {
@@ -169,7 +170,7 @@ test(`${RUNS} random hands on a workbook`, async () => {
 }, 600_000);
 
 test('all that hands do to a workbook can be taken back', async () => {
-  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
+  for (const seed of sessions(FIRST, RUNS)) {
     const dice = random(seed + 5000), desk = await begin(), start = plain(desk.editor.document), kept = {}, done: string[] = [];
     for (let step = 0; step < 25 && !isLarge(desk.editor.document); step++) done.push(await act(desk, dice, kept));
     if (done.some((what) => what.endsWith('somebody else'))) continue; // which stays

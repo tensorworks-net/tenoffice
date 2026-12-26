@@ -1,7 +1,7 @@
 // Tables: a part of its own for each, /xl/tables/table1.xml.
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CellFormat, SheetTable } from '../model.ts';
-import { keepText, leftover, mergeExtra, sorted } from './extra.ts';
+import { keepText, leftover, mergeExtra, parseExtra, sorted } from './extra.ts';
 import {
   attributesOf, escape, escapeInline, flag, isYes, plain, readFields, refs, text, unescape, unless, writeFields, type Codec,
   type Fields,
@@ -108,6 +108,21 @@ function leftoverOf(root: XmlElement, columns: readonly XmlElement[]): XmlElemen
   };
 }
 
+// The numbers that queries and slicers know the columns by. New columns get those that are free.
+export const columnIds = (table: SheetTable): readonly number[] =>
+  idsOf(table, [...elements(child(parseExtra(table.extra), 'x:table', 'x:tableColumns'), 'x:tableColumn')]);
+
+function idsOf({ columns }: SheetTable, kept: readonly XmlElement[]): readonly number[] {
+  const known = new Map(kept.map(({ attributes: { name = '', id } }) => [unescape(name), Number(id ?? 0)])), used = new Set(known.values());
+  let free = 0;
+  return columns.map(({ name }) => {
+    const own = known.get(name);
+    if (own) return own;
+    do free++; while (used.has(free));
+    return free;
+  });
+}
+
 // `extra` is that of the table, parsed.
 export function writeTable(
   table: SheetTable, id: number,
@@ -116,21 +131,17 @@ export function writeTable(
 ): XmlElement {
   const kept = child(extra, 'x:table'),
     keptColumns = [...elements(child(kept, 'x:tableColumns'), 'x:tableColumn')];
-  const used = new Set(keptColumns.map((column) => Number(attribute(column, 'id'))));
-  let free = 0;
-  const columns = table.columns.map((column) => {
+  const ids = idsOf(table, keptColumns);
+  const columns = table.columns.map((column, i) => {
     const { name, formula, totalsFormula, formats = {} } = column,
       rest = keptColumns.find((one) => unescape(attribute(one, 'name') ?? '') === name);
-    if (rest?.attributes['id'] === undefined)
-      do free++;
-      while (used.has(free));
     const numbers = Object.entries(FORMATS).map(([part, attributeName]) => {
       const format = formats[part as keyof typeof FORMATS];
       return [attributeName, format && differential(format)];
     });
     const element = xml(
       'x:tableColumn',
-      { id: rest?.attributes['id'] ?? free, ...writeFields(column, COLUMN), ...Object.fromEntries(numbers) },
+      { id: ids[i], ...writeFields(column, COLUMN), ...Object.fromEntries(numbers) },
       formula !== undefined && xml('x:calculatedColumnFormula', null, escape(writeFormula(formula, table.name))),
       totalsFormula !== undefined && xml('x:totalsRowFormula', null, escape(writeFormula(totalsFormula, table.name))),
     );

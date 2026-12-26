@@ -5,7 +5,7 @@ import type { Table, WordDocument } from '../model.ts';
 import { listOf } from '../resolve/paragraph.ts';
 import { cellsAround, contentPath, rangesOf } from './cells.ts';
 import { WORD } from './context.ts';
-import { formatParagraphs } from './format.ts';
+import { formatParagraphs, tabStep } from './format.ts';
 import { indentList } from './lists.ts';
 import { edge, places } from './move.ts';
 import { insertRows } from './tables/rows.ts';
@@ -33,7 +33,7 @@ export function tab(document: WordDocument, selection: TextSelection, back = fal
   if (!at.paragraph.content.length) return back ? nothing(selection) : typeText(document, selection, '\t');
   if (!back && indentFirst > 0) return indentList(document, selection, 1);
   if (back && indentFirst <= 0) return indentList(document, selection, -1);
-  return formatParagraphs(document, selection, { indentFirst: back ? null : 36 });
+  return formatParagraphs(document, selection, { indentFirst: back ? null : tabStep(document) });
 }
 
 // Whether the selection has all of a paragraph.

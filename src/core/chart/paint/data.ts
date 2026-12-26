@@ -1,7 +1,7 @@
 // The numbers of a chart as they are drawn: where each point goes, what it stands on, what stands for missing ones.
 import type { Axis, Chart, ChartData, DataValue, Plot, PlotType, Series } from '../model.ts';
 import { isDay } from '../scale.ts';
-import { isNewer } from './elements.ts';
+import { isDrawn, isNewer } from './elements.ts';
 import { newerView } from './newer.ts';
 import { GENERAL, isDate, numberText } from './number.ts';
 import type { ChartEnvironment } from './environment.ts';
@@ -57,7 +57,7 @@ export function plotViews(chart: Chart): PlotView[] {
     return own?.hidden && first && first.type === own.type && !plot.horizontal === !main?.horizontal ? first : own;
   };
   return chart.plots.map((plot) => {
-    const shown = chart.series.map((series, index) => ({ series, index })).filter(({ series }) => series.plot === plot.id && !series.hidden);
+    const shown = chart.series.map((series, index) => ({ series, index })).filter(({ series }) => series.plot === plot.id && isDrawn(series, chart));
     if (isNewer(plot)) return newerView(chart, plot, shown);
     const [categoryAxis, valueAxis, depthAxis] = [0, 1, 2].map((i) => axis(plot, i));
     const categories = categoriesOf(shown.map(({ series }) => series), categoryAxis);

@@ -5,8 +5,8 @@ import type { PackedCell } from './cell.ts';
 import type { Message } from './message.ts';
 
 export const FORMAT = {
-  general: 1, decimal: 256, currency: 257, percent: 258, scientific: 259, text: 260, date: 261, fraction: 262, checkbox: 263, stepper: 264, slider: 265, rating: 266,
-  menu: 267, duration: 268, base: 269, custom: 270, customText: 271, customDate: 272, customCurrency: 274,
+  general: 1, decimal: 256, currency: 257, percent: 258, scientific: 259, text: 260, date: 261, fraction: 262, checkbox: 263, stepper: 264, slider: 265, menu: 266,
+  rating: 267, duration: 268, base: 269, custom: 270, customText: 271, customDate: 272, customCurrency: 274,
 } as const;
 const CUSTOM_FORMATS = 222, AUTOMATIC = 253, DAY = 86_400_000, EPOCH = Date.UTC(2001, 0, 1);
 

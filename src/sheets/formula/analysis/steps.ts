@@ -25,9 +25,9 @@ type Result = Value | Matrix | Reference;
 export function* stepsOf(calculation: Calculation, cell: CellAddress): Generator<Step, void> {
   const formula = calculation.formulaIn(cell.sheet, cell.row, cell.column);
   if (!formula || formula.table) return;
-  const at: CellAddress = { sheet: formula.sheet, row: formula.row, column: formula.column }, root = tryParse(formula.text);
+  const at: CellAddress = { sheet: formula.sheet, row: formula.row, column: formula.column }, text = calculation.formulaAt(at.sheet, at.row, at.column) ?? '', root = tryParse(text);
   // What is not calculated here has the result that the file has.
-  if (!root || formula.program?.foreign) yield { text: formula.text, from: 0, to: formula.text.length, result: shown(calculation.value(at.sheet, at.row, at.column) ?? null) };
+  if (!root || formula.program?.foreign) yield { text, from: 0, to: text.length, result: shown(calculation.value(at.sheet, at.row, at.column) ?? null) };
   else yield* new Stepper(calculation, at, root).reduce(root, formula.kind !== 'cell', false);
 }
 

@@ -3,6 +3,7 @@
 // other at random. What a command does to a plain workbook it does here; in the end all have the same; and taking
 // everything back gives the workbook of the beginning.
 import { expect, test } from 'vitest';
+import { sessions } from '../../../test/sessions.ts';
 import { applyAll, type Op } from '../../core/document/op.ts';
 import type { ChangeOp } from '../../core/edit/change.ts';
 import { strangers } from '../../core/edit/testing.ts';
@@ -276,7 +277,7 @@ function commandIfAny(book: Workbook, dice: Dice): Op[] {
 }
 
 test(`${RUNS} random sessions with changes that come damaged`, () => {
-  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
+  for (const seed of sessions(FIRST, RUNS)) {
     strangers({
       dice: random(seed),
       make: (client) => new SharedWorkbook(START, client),
@@ -288,7 +289,7 @@ test(`${RUNS} random sessions with changes that come damaged`, () => {
 
 test(`${RUNS} random sessions converge`, () => {
   const start = plain(START);
-  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
+  for (const seed of sessions(FIRST, RUNS)) {
     const dice = random(seed);
     const people = Array.from({ length: 2 + dice(2) }, (_, i) => new SharedWorkbook(START, { client: i + 1, piece: 2 + dice(20) }));
     const own = people.map(() => new Map<number, { readonly count: number; off: boolean }>()), strays = new Set(['Missing']);

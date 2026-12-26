@@ -4,7 +4,7 @@
 //
 //   const pages = new ScrolledPages(document, { fonts, changed: () => draw(pages.shown) });
 //   pages.scroll(view.scrollTop, view.clientHeight);         whenever that is another
-//   pages.update(input.shown.document, isOwn ? textAt(input.shown.selection).focus : undefined);
+//   pages.update(input.shown.document, input.isOwn ? textAt(input.shown.selection).focus : undefined);
 //   pages.stop();
 //
 // In CSS pixels from the top of all pages, but for places on a page.
@@ -55,7 +55,6 @@ export class ScrolledPages {
     this.#changed = changed;
     this.#real = layoutDocument(document, options);
     this.#restack();
-    this.#work();
   }
 
   get shown(): ShownPages {
@@ -74,17 +73,21 @@ export class ScrolledPages {
   // Where the window has been scrolled to, and how high it is.
   scroll(scrolled: number, height: number): void {
     if (scrolled === this.#scrolled && height === this.#height) return;
+    const isEnd = this.#pages.length > 0 && scrolled > 0 && scrolled + height >= this.shown.height - 1;
     this.#scrolled = scrolled;
     this.#height = height;
+    if (isEnd && !this.#layout.complete) this.#goToEnd();
     this.#makeSeen();
+    this.#work();
     this.#tell();
   }
 
-  // Another version of the document. `caret`: where the one who wrote it is now, which is made in any case, and gone to if that is
-  // far away. Without it, what is seen stays where it is, whatever others have put in before it.
+  // Another version of the document, or the same after the caret has moved. `caret`: where the one who did that is now, which is made
+  // in any case, and gone to if it is far away. Without it, what is seen stays where it is, whatever others have put in before it.
   update(document: WordDocument, caret?: TextPosition): void {
-    const kept = this.#kept(), block = kept && this.#real.document.body.blocks[kept.place.block], shown = this.#layout.document;
-    if (document === shown) return;
+    const old = this.#layout.document;
+    if (document === old && !caret) return;
+    const kept = this.#kept(), block = kept && old.body.blocks[kept.place.block];
     this.#real = this.#real.update(document);
     this.#far = this.#far?.update(document);
     const { body } = document, own = caret && (caret.path[0] === 'body' ? { block: locate(body, (caret.path[1] ?? caret.offset) as number).index } : undefined);
@@ -151,6 +154,10 @@ export class ScrolledPages {
 
   #makeSeen(): void {
     if (!this.#height) return;
+    if (!this.#pages.length) {             // nobody knows yet how high one is
+      this.#layout.pageAt(0);
+      this.#restack();
+    }
     // With each page that is made, others may be in sight.
     for (let turns = 0; turns < FEW * 2; turns++) {
       const layout = this.#layout, from = this.#scrolled - this.#top, first = this.#pageAt(from), last = this.#pageAt(from + this.#height), there = layout.pages.length;
@@ -192,6 +199,15 @@ export class ScrolledPages {
       if (Math.abs(off) < FEW * this.#each) this.#top = Math.max(0, this.#top - off);
     }
     this.#scrolled = Math.max(0, this.#top + at);
+  }
+
+  // The end of the scroll bar is that of the document, wherever that is thought to be.
+  #goToEnd(): void {
+    this.#goTo(this.#real.placeOf(this.#real.count - 1), 0);
+    const layout = this.#layout;
+    for (let more = 0; more < FEW * 2 && !layout.complete; more++) layout.pageAt(layout.pages.length);
+    this.#restack();
+    if (layout.complete) this.#scrolled = Math.max(0, this.#top + this.#stack.height - this.#height);
   }
 
   // How far down in the stack a place is.

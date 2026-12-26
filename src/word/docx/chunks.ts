@@ -70,7 +70,14 @@ const WORD: Kind = { read: async (data, options, within) => (await import('./rea
 const XML_2003: Kind = { read: async (data, options) => (await import('../wordml/read.ts')).read(data, options) };
 const HTML: Kind = { read: async (data, options) => (await import('../html/read.ts')).read(data, options), look: 'plain' };
 const RTF: Kind = { read: async (data, options) => (await import('../rtf/read.ts')).read(data, options), look: 'plain' };
-const TEXT: Kind = { read: async (data, options) => (await import('../text/read.ts')).read(data, options), look: 'typewriter' };
+// Word takes CR and LF for a paragraph each, and has an empty one after the last (its PDF of word-imported-text.docx).
+const TEXT: Kind = {
+  async read(data, options) {
+    const [{ read }, { decodeFile }] = await Promise.all([import('../text/read.ts'), import('../../core/package/encoding.ts')]);
+    return read(new TextEncoder().encode(`\ufeff${decodeFile(data).text.replace(/\r\n/g, '\n\n').replace(/\n$/, '\n\n')}`), options);
+  },
+  look: 'typewriter',
+};
 
 const BY_TYPE: Readonly<Record<string, Kind>> = { 'text/html': HTML, 'application/xhtml+xml': HTML, 'message/rfc822': HTML, 'text/plain': TEXT, 'application/rtf': RTF, 'text/rtf': RTF };
 const BY_CONTENT: Readonly<Record<string, Kind>> = { docx: WORD, docm: WORD, dotx: WORD, dotm: WORD, 'flat-docx': WORD, 'xml-word2003': XML_2003, html: HTML, mht: HTML, rtf: RTF, txt: TEXT };

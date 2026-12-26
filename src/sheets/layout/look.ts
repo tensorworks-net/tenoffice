@@ -1,9 +1,10 @@
 // Formats of cells made ready to draw: colors are paint, fonts have a size, nothing is left to inherit. Many cells share a
 // format, so each is prepared once.
 import { type ColorContext, resolveColor } from '../../core/color.ts';
-import type { Fonts } from '../../core/fonts/fonts.ts';
+import type { Fonts, TextOptions } from '../../core/fonts/fonts.ts';
 import { type Font, type Paint, solid } from '../../core/paint/scene.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
+import { settingOf } from '../../core/text/layout/setting.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { pixels } from '../../core/units.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
@@ -20,6 +21,7 @@ export interface Look {
   readonly code: string;                   // the number format
   readonly text: TextStyle;
   readonly font: Font;
+  readonly options: TextOptions;           // that its letters are measured and painted with
   readonly line: LineSize;
   readonly fill: FillPaint;
   readonly borders: { readonly [K in Side]?: BorderPaint } & { readonly diagonalUp?: BorderPaint; readonly diagonalDown?: BorderPaint } | undefined;
@@ -91,7 +93,7 @@ const makeLooks = memoize((
       ...((props.bold ?? base?.bold) && { bold: true }), ...((props.italic ?? base?.italic) && { italic: true }),
       ...(underline && underline !== 'none' && { underline: { style: underline, ...(props.underlineColor && { paint: paintOf(props.underlineColor) }) } }), ...(strike && strike !== 'none' && { strike }),
       ...(props.spacing && { spacing: props.spacing }), ...(props.emphasis && { emphasis: props.emphasis }), ...(props.caps && props.caps !== 'none' && { caps: props.caps }),
-      ...(script === undefined ? base?.shift && { shift: base.shift } : script !== 'normal' && { shift: SHIFTS[script](size) }),
+      ...rules.letters, ...(script === undefined ? base?.shift && { shift: base.shift } : script !== 'normal' && { shift: SHIFTS[script](size) }),
     };
   };
   const borderOf = (border: CellBorder | undefined): BorderPaint | undefined =>
@@ -107,7 +109,7 @@ const makeLooks = memoize((
     const own = fontOf(cellFont), text = style(cellFont);
     const breaks = align.wrap === true || horizontal === 'justify' || horizontal === 'distributed' || vertical === 'justify' || vertical === 'distributed';
     return {
-      format, code: format.number ?? 'General', text, font: text.shift ? { ...own, size: own.size * text.shift.scale } : own, line: line(own),
+      format, code: format.number ?? 'General', text, font: text.shift ? { ...own, size: own.size * text.shift.scale } : own, options: settingOf(text).options, line: line(own),
       fill: fillPaintOf(format.fill, colors), borders: Object.keys(all).length ? all : undefined,
       horizontal, vertical, wrap: breaks, shrink: align.shrink === true && !breaks,
       rotation, room: rules.room(align.padding, digit.pixels), indent: (align.indent ?? 0) * step,

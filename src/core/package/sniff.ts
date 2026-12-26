@@ -4,6 +4,7 @@
 // As little as possible is read: the directory of a container and a small part of it, or the first few kilobytes.
 import { entryOf } from '../entries.ts';
 import { DocumentError } from '../error.ts';
+import { sniffApple } from './apple.ts';
 import { isCfb, isEncryptedOoxml, readCfb, readStream, type CfbStorage } from './cfb.ts';
 import { byMark, decode, withoutMark } from './encoding.ts';
 import { APPS, extensionOf, found, isOoxml, mainType, ODF_TYPES, odfType, sniffZip, type FileFormat, type Sniffed } from './kinds.ts';
@@ -19,7 +20,7 @@ const other = (format: OtherFormat | undefined): Sniffed | undefined => format &
 export function sniff(data: Uint8Array, name = ''): Sniffed | undefined {
   const extension = extensionOf(name);
   try {
-    if (isZip(data)) return sniffZip(data) ?? other(otherZip(data, extension));
+    if (isZip(data)) return sniffZip(data) ?? sniffApple(data, extension) ?? other(otherZip(data));
     if (isCfb(data)) return sniffCfb(readCfb(data), extension);
     return sniffBytes(data) ?? sniffText(data, extension) ?? other(otherBytes(data));
   } catch (error) {

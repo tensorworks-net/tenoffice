@@ -395,7 +395,7 @@ test('macros stay in files that may have them, and only there', async () => {
 test('parts are kept for the format they are written in, and not those that are stale at the first change', async () => {
   const part = (type: string, source: string) => ({ type, data: new Uint8Array(), from: { source, id: 'rId7', type: 'x' } });
   const parts = {
-    '/xl/slicerCaches/a.xml': part('application/vnd.ms-excel.slicerCache+xml', '/xl/workbook.xml'),
+    '/xl/queryTables/a.xml': part('application/vnd.openxmlformats-officedocument.spreadsheetml.queryTable+xml', '/xl/workbook.xml'),
     '/xl/persons/b.xml': part('application/vnd.ms-excel.person+xml', '/xl/workbook.xml'),
   };
   const file = await writePackage(
@@ -403,7 +403,7 @@ test('parts are kept for the format they are written in, and not those that are 
     { type: 'x', macros: true },
     { extension: 'bin', read: () => undefined, put() {}, sheet() {}, strings() {} },
   );
-  expect([file.has('/xl/slicerCaches/a.xml'), file.has('/xl/persons/b.xml')]).toEqual([false, true]);
+  expect([file.has('/xl/queryTables/a.xml'), file.has('/xl/persons/b.xml')]).toEqual([false, true]);
   const book = await read({ more: (file) => {
     file.set('/xl/worksheets/binaryIndex1.bin', 'application/vnd.ms-excel.binIndexWs', new Uint8Array(4));
     file.relate('/xl/worksheets/sheet1.xml', 'xlBinaryIndex', '/xl/worksheets/binaryIndex1.bin');

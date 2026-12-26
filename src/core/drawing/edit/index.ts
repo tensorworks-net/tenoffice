@@ -1,6 +1,6 @@
 // Editing drawings, wherever they are: on slides, on sheets, in texts. Commands take a document and what is selected in it,
-// and give operations and what is selected afterwards; see "Editing" in docs/architecture.md. Merging shapes is in edit/merge, to be loaded
-// when it is wanted.
+// and give operations and what is selected afterwards; see "Editing" in docs/architecture.md. Merging shapes is in edit/merge, and what is
+// computed into pictures in edit/effects.ts, to be loaded when they are wanted.
 export { adjust, adjusted, handlesOf } from './adjust.ts';
 export { align, distribute, type AlignOptions, type AlignTo } from './align.ts';
 export {
@@ -20,7 +20,9 @@ export {
   applyFormat, formatOf, setBody, setGeometry, setLook, setProperties, type DrawingProperties, type Format, type LookChange, type LookOptions,
 } from './look.ts';
 export { addMedia, pictureFrom, sizeOf } from './media.ts';
-export { crop, cropToAspect, cropToFit, fitPicture, panPicture, replacePicture, resetPicture, setPicture, wholePicture } from './picture.ts';
+export {
+  crop, cropToAspect, cropToFit, fitPicture, panPicture, recolorPicture, replacePicture, resetPicture, setPicture, setTransparentColor, wholePicture,
+} from './picture.ts';
 export { drawingAt, everyPlaced, isLocked, listAround, placedIn, selectedIn, slotOf, type DrawingOptions, type DrawingSelection, type Place, type Placed } from './places.ts';
 export {
   addPoint, contoursOf, drawn, editPoints, moveControl, movePoint, pathOf, removePoint, setClosed, setSegment, type Contour, type Node, type NodePlace, type PointChange,

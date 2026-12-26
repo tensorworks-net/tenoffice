@@ -1,4 +1,5 @@
 // The charts by which our layout of OpenDocument's is held against LibreOffice's: each rule of paint/libreoffice in a few sizes.
+import { writeView } from '../../src/core/odf/chart-view.ts';
 import type { Probe, ProbeSeries } from './probes.ts';
 
 type Named = readonly [name: string, probe: Probe];
@@ -13,6 +14,13 @@ const NAMES = {
 };
 const RANGES: readonly (readonly number[])[] = [[3, 7], [0.02, 0.031], [980, 1000], [-4, 9], [-33, -31], [1200, 45_000], [5, 5], [0, 0], [10, 20], [19.9, 40]];
 const legend = (position: string, count: number): Probe => ({ ...TWO, series: Array.from({ length: count }, (_, i) => ({ values: [i + 1, i + 3] })), legend: { 'chart:legend-position': position, 'style:legend-expansion': position === 'top' || position === 'bottom' ? 'wide' : 'high' } });
+
+const seen = (rotationX: number, rotationY: number, rightAngles: boolean, pie = false): string => Object.entries(writeView({ rotationX, rotationY, rightAngles }, pie)).map(([name, value]) => ` ${name}="${value}"`).join('');
+const BOX: Probe = { scene: seen(15, 20, true), ...TWO, categories: ['aa', 'bb'], plot: { 'chart:three-dimensional': 'true' } }, SLICES: Probe = { kind: 'circle', series: [{ values: [3, 5, 2], look: labelled('outside') }], plot: BOX.plot!, scene: seen(35, 0, false, true) };
+const DEEP: Readonly<Record<string, Probe>> = {
+  bar: BOX, 'bar turned': { ...BOX, scene: seen(15, 20, false), plot: { ...BOX.plot, 'chart:right-angled-axes': 'false' } }, deep: { ...BOX, plot: { ...BOX.plot, 'chart:deep': 'true' }, z: {} }, lying: { ...BOX, plot: { ...BOX.plot, 'chart:vertical': 'true' } },
+  lines: { ...BOX, kind: 'line', plot: { ...BOX.plot, 'chart:deep': 'true' }, z: {} }, pie: SLICES,
+};
 
 export const SUITE: readonly Named[] = [
   ...everywhere('bare', TWO), ...everywhere('lying', { ...TWO, plot: { 'chart:vertical': 'true' } }),
@@ -31,6 +39,7 @@ export const SUITE: readonly Named[] = [
   ...['center', 'inside', 'outside', 'avoid-overlap'].flatMap((position) => [[1, 2, 3], [123_456, 234_567, 345_678], [10, 1, 1, 1, 10]].flatMap((values, i) => everywhere(`pie ${position} ${i + 1}`, { kind: 'circle', series: [{ values, look: labelled(position) }] }))),
   ...everywhere('pie', { kind: 'circle', categories: ['one', 'two', 'three'], series: [{ values: [1, 2, 3] }], legend: { 'chart:legend-position': 'end' }, title: 'A pie' }), ...everywhere('ring', { kind: 'ring', series: [{ values: [1, 2, 3], look: labelled() }, { values: [3, 2, 3], look: labelled() }] }),
   ...['radar', 'filled-radar'].flatMap((kind) => everywhere(kind, { kind, categories: ['speed', 'force', 'reliability', 'price', 'looks'], series: [{ values: [3, 5, 2, 4, 1] }] })),
+  ...Object.entries(DEEP).flatMap(([name, probe]) => everywhere(`3-D ${name}`, probe)),
   ...everywhere('two axes', { kind: 'bar', y2: {}, series: [{ values: [1, 2] }, { values: [100, 250], secondary: true }] }),
   ...everywhere('stock', { kind: 'stock', categories: ['Mon', 'Tue', 'Wed'], series: [{ values: [10, 11, 9] }, { values: [14, 15, 13] }, { values: [12, 14, 10] }] }),
 ];

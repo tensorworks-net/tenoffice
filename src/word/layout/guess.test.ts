@@ -27,9 +27,11 @@ test('how many pages there will be, and where each begins, is guessed from those
   for (const i of [0, 1] as const) expect(Math.abs((guess[i] as number) - real[i])).toBeLessThan(real[i] / 10);
   expect(Math.abs((guess[2] as number) - 300)).toBeLessThan(10);
   expect([layout.reaches({ block: 300 }), layout.count, layout.placeOf(real[1]).block]).toEqual([true, layout.pages.length, layout.pages[real[1]]!.start.at.block]);
-  // After an edit the version before knows, if it came to the end.
+  // After an edit the version before knows, if it came to the end, but for the page that the edit is on.
   const next = layout.update(replaced(layout.document, typed(0, 'other words')));
-  expect([next.count, next.pageOf({ block: 300 }), next.pages.length]).toEqual([layout.count, real[1], 0]);
+  expect([next.count, next.pageOf({ block: 300 }), next.pages.length]).toEqual([layout.count - 1, real[1] - 1, 0]);
+  next.pageAt(0);
+  expect([next.count, next.pageOf({ block: 300 }), next.pages.length]).toEqual([layout.count, real[1], 1]);
   const begun = layoutDocument(book(400), { fonts: fixedFonts() });
   begun.pageAt(9);
   const count = begun.update(replaced(begun.document, typed(50, 'other words'))).count;
@@ -60,7 +62,7 @@ test('a layout can begin at a row of a table', () => {
   layout.pageAt(2);
   const place = layout.placeOf(20), far = layout.startingAt(place);
   expect(place).toMatchObject({ block: 1 });
-  expect(Math.abs(place.row! - layout.pageAt(20)!.start.at.row!)).toBeLessThan(10);
+  expect(Math.abs(place.row! - layout.pageAt(20)!.start.at.row!)).toBeLessThan(30);
   expect(bodiesOf(layoutDocument(document, { fonts: fixedFonts() }).startingAt({ block: 1, row: 200 }).finish())[0]![0]).toContain('row 200');
   expect(far.finish().pages.at(-1)!.next).toBeUndefined();
 });

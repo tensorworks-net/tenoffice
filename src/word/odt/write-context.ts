@@ -14,6 +14,7 @@ export interface NoteId { readonly id: string; readonly type: Note['type'] }
 export interface SharedOutput {
   readonly document: WordDocument;
   readonly fromOdf: boolean;               // the document was read from OpenDocument, whose names are its ids
+  readonly gapAfterNotes: boolean;         // LibreOffice shows the number of a note as wide as the first line hangs over
   readonly names: StyleNames;
   readonly frames: ReadonlyMap<string, FrameProps>;     // by the styles that put their paragraphs into one
   readonly lists: ListWriter;

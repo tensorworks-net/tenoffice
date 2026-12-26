@@ -52,7 +52,7 @@ export class OdfStyles {
           const name = attributes['style:name'] ?? '', above = attributes['style:parent-style-name'];
           into.set(`${family} ${name}`, { name, displayName: attributes['style:display-name'] ?? decodeName(name), family, ...(above && { parent: above }), automatic, element });
         } else {
-          const name = attributes['style:name'] ?? attributes['draw:name'] ?? attributes['table:name'];
+          const name = attributes['style:name'] ?? attributes['draw:name'] ?? attributes['table:name'] ?? (element.name === 'table:table-template' ? attributes['text:style-name'] : undefined); // the last in old files
           if (name !== undefined && element.name !== 'text:outline-style') own.set(`${element.name} ${name}`, element);
           else defaults.set(element.name, element);
         }

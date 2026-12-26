@@ -10,6 +10,7 @@
 // lost comes back when the rows do. `canonical` is the way back, for what someone writes.
 import type { ObjectId } from '../../core/edit/change.ts';
 import { BASE, type Id } from '../../core/edit/sequence.ts';
+import { withControlFormulas } from '../control-formulas.ts';
 import { referencesIn, renumbered, withReferences, type Reference } from '../formula/references.ts';
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import {
@@ -31,7 +32,8 @@ export type Kind =
   | 'points'                               // as ranges, with the same patience
   | 'corner'                               // a cell that is always as far from another one, which `ranges` says
   | 'place'                                // a cell by its name, whatever moves
-  | 'title';                               // the name of a sheet
+  | 'title'                                // the name of a sheet
+  | 'control';                             // the settings of a form control, with formulas in them
 
 export interface Where {
   readonly sheet?: ObjectId;               // the one the text is in
@@ -81,6 +83,7 @@ export function originOf(kind: Kind, { ranges }: Where): Origin | undefined {
 
 export function shown(text: string, kind: Kind, where: Where, structure: Structure): string {
   if (kind === 'title' || kind === 'place') return text;
+  if (kind === 'control') return withControlFormulas(text, (formula) => shown(formula, 'formula', where, structure));
   if (text.startsWith(NOTE)) {
     const { way, text: own } = read(text);
     return resolved(own, kind, where, structure, way);
@@ -267,6 +270,7 @@ interface Part {
 export function canonical(text: string, kind: Kind, where: Where, structure: Structure): string {
   for (const mark of [MARK, NOTE]) if (text.includes(mark)) text = text.replaceAll(mark, '');
   if (kind === 'title' || kind === 'place') return text;
+  if (kind === 'control') return withControlFormulas(text, (formula) => canonical(formula, 'formula', where, structure));
   const parts: Part[] = [], origin = originOf(kind, where);
   if (isRanges(kind)) {
     for (const { 0: name, index: at } of isList(kind) ? text.matchAll(/[^\s,]+/g) : [Object.assign([text], { index: 0 })]) {

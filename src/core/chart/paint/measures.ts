@@ -7,6 +7,7 @@ export interface Measures {
   readonly titleWidth: number;             // the most it takes of the chart's
   readonly belowTitle: number;             // from there to the plot area
   readonly cornerWidth: number;            // of the names around a radar: of the chart's width
+  readonly aroundCube: number;             // room beside a chart in three dimensions
   readonly majorTick: number;              // the length of ticks
   readonly minorTick: number;
   readonly margin: number;                 // around the plot area with its axes, and between it and the legend
@@ -29,11 +30,11 @@ export interface Measures {
 }
 
 export const USUAL: Measures = {
-  titleTop: 6, titlePadding: [3, 2, 1], cornerWidth: 0.2, majorTick: 3, minorTick: 2, titleWidth: 0.8, belowTitle: 11, margin: 11, slack: 6, labelEdge: 6.5, labelPadding: 1.5, besideAxis: 0.76, belowAxis: 0.52,
+  titleTop: 6, titlePadding: [3, 2, 1], cornerWidth: 0.2, aroundCube: 9, majorTick: 3, minorTick: 2, titleWidth: 0.8, belowTitle: 11, margin: 11, slack: 6, labelEdge: 6.5, labelPadding: 1.5, besideAxis: 0.76, belowAxis: 0.52,
   legendMargin: 6, legendRight: 6, legendWidth: 0.9, rowGap: 5.9, keyLead: 0.225, key: 0.45, keyGap: 0.225, betweenEntries: 'even', inset: true, besideMark: 3,
 };
 
 export const NEWER: Measures = {
-  titleTop: 5, titlePadding: [3, 2, 1], cornerWidth: 0.2, majorTick: 3, minorTick: 2, titleWidth: 0.92, belowTitle: 6, margin: 6.3, slack: 3.3, labelEdge: 5.3, labelPadding: 2, besideAxis: 0.57, belowAxis: 0.64,
+  titleTop: 5, titlePadding: [3, 2, 1], cornerWidth: 0.2, aroundCube: 9, majorTick: 3, minorTick: 2, titleWidth: 0.92, belowTitle: 6, margin: 6.3, slack: 3.3, labelEdge: 5.3, labelPadding: 2, besideAxis: 0.57, belowAxis: 0.64,
   legendMargin: 7, legendRight: 6, legendWidth: 0.95, rowGap: 7.3, keyLead: 0, key: 0.55, keyGap: 0.37, betweenEntries: 7.5, inset: false, besideMark: 0,
 };

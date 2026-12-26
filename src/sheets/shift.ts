@@ -3,6 +3,7 @@
 // pointing at what they pointed at, as Excel does: ranges grow and shrink with what is in them, and what is gone is #REF!.
 import type { Op, Path } from '../core/document/op.ts';
 import type { Drawing } from '../core/drawing/model.ts';
+import { withControlFormulas } from './control-formulas.ts';
 import { entryOf } from '../core/entries.ts';
 import { equal } from '../core/equal.ts';
 import { followingEdit, MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit, type How } from './grid.ts';
@@ -179,7 +180,9 @@ const shiftDrawing: Shifter<SheetDrawing> = (item, shift) => {
   const anchor = item.move === 'absolute' ? item.anchor : shiftAnchor(item.anchor, shift, item.move !== 'oneCell');
   if (!anchor) return undefined;
   const drawing = shiftContent(item.drawing, shift);
-  return anchor === item.anchor && drawing === item.drawing ? item : { ...item, anchor, drawing };
+  const control = item.control && withControlFormulas(item.control, (text) => shift.formula(text));
+  if (anchor === item.anchor && drawing === item.drawing && control === item.control) return item;
+  return { ...item, anchor, drawing, ...(control !== undefined && { control }) };
 };
 
 // The data of charts, and the cells whose text shapes show.

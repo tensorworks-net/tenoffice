@@ -448,6 +448,7 @@ describe('changes of strangers', () => {
     ['a formula that is none', cell({ content: { formula: 5 } })],
     ['a cell that is none', cell({ content: [1] })],
     ['a cell of a row after the last', { object: '/sheets#0/grid', cells: [[[0, 2 ** 40], [0, 0], { content: { value: 1 } }]] }],
+    ['more rows that go elsewhere than anybody moves at once', { object: '/sheets#0/grid', carry: [[[0, 0, 200_000], [0, 0, 9], [0, 1, 200_000], [0, 0, 9]]] }],
     ['more rows than there can be', { object: '/sheets#0/grid/rows', after: null, before: [0, 0], add: 2 ** 40 }],
   ])('%s', (_, op) => {
     const book = workbook([sheet('S', { A1: 1 })]), [me] = people(book);

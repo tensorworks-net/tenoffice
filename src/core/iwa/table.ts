@@ -3,10 +3,11 @@
 import { DamagedError } from '../error.ts';
 import type { IwaPackage } from './archive.ts';
 import { cellsIn, readCell, type PackedCell } from './cell.ts';
+import { FORMAT } from './format.ts';
 import type { Message } from './message.ts';
 
 export const TABLE_INFO = 6000, TABLE_MODEL = 6001;
-const TILE = 6002, HEADERS = 6006, LIST = 6005, LIST_SEGMENT = 6011, MERGES = 6144, RICH_TEXT = 6218, STROKES = 6305, STROKE_LAYER = 6306;
+const TILE = 6002, HEADERS = 6006, LIST = 6005, LIST_SEGMENT = 6011, MERGES = 6144, MENU = 6206, RICH_TEXT = 6218, STROKES = 6305, STROKE_LAYER = 6306;
 const MOST_ROWS = 1_000_000, MOST_COLUMNS = 16_384; // Numbers has 1000 columns at most
 
 export interface TableCell extends PackedCell {
@@ -19,8 +20,8 @@ export interface Header { readonly size?: number; readonly hidden?: boolean }
 export interface Stroke { readonly at: number; readonly from: number; readonly count: number; readonly stroke: Message; readonly order: number }
 export type StrokeSide = 'left' | 'right' | 'top' | 'bottom';
 
-type ListName = 'string' | 'style' | 'formula' | 'oldFormat' | 'error' | 'rich' | 'condition' | 'comment' | 'control' | 'format';
-const LISTS: Readonly<Record<ListName, number>> = { string: 4, style: 5, formula: 6, oldFormat: 11, error: 12, rich: 17, condition: 18, comment: 19, control: 21, format: 22 };
+type ListName = 'string' | 'style' | 'formula' | 'oldFormat' | 'error' | 'rich' | 'condition' | 'comment' | 'control' | 'format' | 'menu';
+const LISTS: Readonly<Record<ListName, number>> = { string: 4, style: 5, formula: 6, oldFormat: 11, error: 12, rich: 17, condition: 18, comment: 19, control: 21, format: 22, menu: 16 };
 
 export class IwaTable {
   readonly model: Message;
@@ -74,6 +75,13 @@ export class IwaTable {
     return list.get(key);
   }
   textOf(cell: PackedCell): string | undefined { return this.entry('string', cell.string)?.text(3); }
+  // What can be chosen in a cell. The first item is mostly that there is nothing.
+  choices(cell: PackedCell): (string | undefined)[] | undefined {
+    const menu = this.entry('control', cell.control)?.message(12)?.reference(6) ?? this.entry('menu', this.formatOf(cell)?.number(38))?.reference(4);
+    return this.#file.get(menu, MENU)?.messages(2).map((item) => item.message(5)?.text(1) ?? item.message(4)?.float(1)?.toString());
+  }
+  // Files of 2013 have only the number of the item that is chosen.
+  chosen(cell: PackedCell): string | undefined { return cell.number !== undefined && this.formatOf(cell)?.number(1) === FORMAT.menu ? this.choices(cell)?.[cell.number] ?? '' : undefined; }
   // The message of the text of a cell with more than one format in it.
   storageOf(cell: PackedCell): Message | undefined { return this.#file.get(this.#file.get(this.entry('rich', cell.rich)?.reference(9), RICH_TEXT)?.reference(1)); }
   formatOf(cell: PackedCell): Message | undefined { return (this.entry('format', cell.format) ?? this.entry('oldFormat', cell.format))?.message(6); }

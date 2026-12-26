@@ -63,6 +63,7 @@ test('layouts that lost all masters get one', () => {
 test('the sections have all slides in their order', () => {
   const { sections } = mended({ ...deck(slide('256'), slide('257'), slide('258')), sections: [{ id: '{A}', name: 'A', slides: ['257', '9'] }, { id: '{B}', name: 'B', slides: ['258'] }] }, 'the sections');
   expect(sections!.map((section) => section.slides)).toEqual([['256', '257'], ['258']]);
+  expect([...validate({ ...deck(slide('256')), sections: [] })]).toEqual([]); // none is what it says
 });
 
 test('a show has only slides that are there', () => {

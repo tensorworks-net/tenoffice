@@ -1,6 +1,6 @@
 // A chart: the document in a frame whose body is <office:chart> (§11) → `Chart`. How it is drawn is in attributes of
 // styles; its data are cells of the sheet, or of a table inside the chart.
-import type { Axis, Chart, ChartData, ChartLook, ChartShape, ChartTitle, DataLabel, DataLabels, DataPoint, DataTable, DataValue, DisplayUnits, ErrorBars, LabelFit, Legend, ManualLayout, Marker, Plot, PlotType, Series, TextLook, Trendline } from '../chart/model.ts';
+import type { Axis, Chart, ChartData, ChartLook, ChartShape, ChartTitle, DataLabel, DataLabels, DataPoint, DataTable, DataValue, DisplayUnits, ErrorBars, LabelFit, Legend, ManualLayout, Marker, Plot, PlotType, Series, TextLook, Trendline, View3D } from '../chart/model.ts';
 import { child, elements, textContent, type XmlElement } from '../package/xml.ts';
 import { entriesOf } from '../chart/paint/elements.ts';
 import type { CharacterProps } from '../text/properties.ts';
@@ -85,6 +85,12 @@ function standing(axis: Axis, { axes, plots, series }: Chart): Axis {
   if ((scale?.min ?? -1) >= 0 || !series.some(({ plot, values }) => on.has(plot) && values?.values.some((value) => typeof value === 'number' && value < 0))) return axis;
   const { crossesAt: _, ...rest } = axis;
   return { ...rest, labels: axis.labels ?? 'low' };
+}
+
+// A line or an area is a fifth as deep as the chart is wide, whatever the number of names. In the model it is as deep as a name is wide.
+function depthOf(plots: readonly Plot[], series: readonly Series[]): Pick<View3D, 'depth'> {
+  if (!plots.every(({ type }) => type === 'line' || type === 'area')) return {};
+  return { depth: Math.max(20 * (maxOf(series.map(({ values }) => values?.values.length ?? 0)) - 1), 20) };
 }
 
 class ChartReader {
@@ -201,7 +207,7 @@ class ChartReader {
     const found = [...elements(area, 'chart:series')];
     // Bars with a line: by the class of each series, or as the older files say, the last ones are lines.
     found.forEach((element, index) => {
-      const type = element.attributes['chart:class'] ?? main, secondary = element.attributes['chart:attached-axis']?.startsWith('secondary') ?? false;
+      const own = element.attributes['chart:class'], type = own === undefined || (main === 'chart:ring' && own === 'chart:circle') ? main : own, secondary = element.attributes['chart:attached-axis']?.startsWith('secondary') ?? false;
       const key = `${type}${secondary ? ' secondary' : ''}`;
       let plot = plots.find(({ id }) => id === key);
       if (!plot) plots.push((plot = this.#plot(key, type, secondary, properties, axes)));
@@ -218,7 +224,7 @@ class ChartReader {
       plots: apart ?? stock ? plots.map((plot) => ({ ...plot, ...(plot.type === 'stock' && stock), ...(plot.type === 'pie' && apart) })) : plots, series, axes: axes.map(({ axis }) => axis),
       area: this.#look(this.#chart, { look: AREA }), plotArea: defined({ ...this.#look(wall ?? area, { look: { line: NO_LINE } }), layout }),
       title: title ? this.#title(title, TITLE, subtitle) : this.#title(subtitle, SUBTITLE), noAutoTitle: title || subtitle ? undefined : true, legend: legend && this.#legend(legend), ...this.#text(this.#chart, { font: { latin: 'Liberation Sans' }, ...LABEL }),
-      view: threeD ? { ...readView(area!.attributes, properties['chart:right-angled-axes'] === 'true', pie), ...(pie && { rotationY: plots[0]!.firstAngle ?? 0 }) } : undefined,
+      view: threeD ? { ...readView(area!.attributes, properties['chart:right-angled-axes'] === 'true', pie), ...(pie && { rotationY: plots[0]!.firstAngle ?? 0 }), ...depthOf(plots, series) } : undefined,
       floor: threeD && floor ? this.#look(floor) : undefined, backWall: threeD && wall ? this.#look(wall) : undefined, sideWall: threeD && wall ? this.#look(wall) : undefined,
       rules: 'libreOffice', blanks: ({ 'use-zero': 'zero', 'leave-gap': 'gap', ignore: 'span' } as const)[properties['chart:treat-empty-cells'] ?? ''] ?? 'gap',
       visibleOnly: properties['chart:include-hidden-cells'] === 'true' ? false : undefined, dataTable: table && this.#dataTable(table), shapes: this.#shapes(),
@@ -273,7 +279,7 @@ class ChartReader {
       id, type: kind, axes: pie ? undefined : [x, y, z].filter((axis) => axis !== undefined), threeD: threeD ? true : undefined,
       grouping: canStack ? stacked ?? (kind === 'bar' && !(properties['chart:deep'] === 'true') ? 'clustered' : 'standard') : undefined,
       varyColors: pie ? true : undefined, horizontal: kind === 'bar' && properties['chart:vertical'] === 'true' ? true : undefined,
-      gapWidth: kind === 'bar' ? integer(properties['chart:gap-width'] ?? scale['chart:gap-width']) ?? 100 : undefined, overlap: kind === 'bar' ? integer(properties['chart:overlap'] ?? scale['chart:overlap']) ?? (stacked ? 100 : 0) : undefined,
+      gapWidth: kind === 'bar' ? integer(properties['chart:gap-width'] ?? scale['chart:gap-width']) ?? 100 : undefined, gapDepth: kind === 'bar' && threeD ? integer(properties['chart:gap-width'] ?? scale['chart:gap-width']) ?? 100 : undefined, overlap: kind === 'bar' ? integer(properties['chart:overlap'] ?? scale['chart:overlap']) ?? (stacked ? 100 : 0) : undefined,
       shape: kind === 'bar' && threeD ? SHAPES.read(properties['chart:solid-type']) : undefined,
       markers: kind === 'line' ? true : undefined, scatterStyle: kind === 'scatter' ? 'lineMarker' : undefined,
       radarStyle: kind === 'radar' ? (type === 'chart:filled-radar' ? 'filled' : 'marker') : undefined,
@@ -330,6 +336,7 @@ class ChartReader {
       if (other) one.axis.crosses = other.axis.id;
       // Where an axis stands is said of itself, except here: the model has it of the one that is crossed.
       if (one.name === 'secondary-y' && one.axis.crossesAt === undefined) one.axis.crossesAt = 'max';
+      if (other?.axis.logBase !== undefined) one.axis.crossesAt ??= 'min'; // where Excel has it at 1
     }
     return axes;
   }

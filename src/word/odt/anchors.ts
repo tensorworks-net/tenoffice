@@ -44,7 +44,7 @@ export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: 
     ...(SIDES.includes(across) ? { align: across as NonNullable<AnchorPosition['align']> } : { offset: x }),
   };
   const align = HEIGHTS.read(down), relation = style['loext:vertical-rel'] ?? style['style:vertical-rel'] ?? 'paragraph', below = DOWN.read(relation), isAbove = !onPage && below === 'paragraph' && relation !== 'paragraph-content';
-  const stays = style['style:flow-with-text'] === 'true' && !onPage, ofPage = below === 'page' || below === 'margin', free = area && area.height - height;
+  const stays = (style['style:flow-with-text'] ?? style['draw:flow-with-text']) === 'true' && !onPage, ofPage = below === 'page' || below === 'margin', free = area && area.height - height;
   const vertical: AnchorPosition = stays && ofPage && area ? { relativeTo: 'page', offset: round(area.top + (align === 'bottom' ? free! - margin.bottom : align === 'center' ? free! / 2 : align === 'top' ? margin.top : y)) }
     : { relativeTo: onPage ? onPageOnly(below) : stays && ofPage ? 'margin' : below ?? 'paragraph', ...(align ? { align } : { offset: y }), ...(isAbove && above && { above }) };
   const { wrap, wrapSide } = entryOf(WRAPS, style['style:wrap'] ?? (isShape ? 'run-through' : 'parallel')) ?? WRAPS['parallel']!, close = wrap === 'square' && style['style:wrap-contour'] === 'true';
@@ -113,7 +113,7 @@ export function writeAnchor({ anchor, margin: given }: Pick<InlineDrawing, 'anch
     },
     style: {
       ...margins, 'style:horizontal-pos': across, 'style:horizontal-rel': RELATIONS[x.relativeTo] ?? 'paragraph', 'style:vertical-pos': down,
-      ...(MARGINS[y.relativeTo] ? { 'loext:vertical-rel': MARGINS[y.relativeTo] } : { 'style:vertical-rel': HEIGHT_RELATIONS[y.relativeTo] ?? (y.above ? 'paragraph' : 'paragraph-content') }),
+      ...(MARGINS[y.relativeTo] ? { 'loext:vertical-rel': MARGINS[y.relativeTo] } : { 'style:vertical-rel': HEIGHT_RELATIONS[y.relativeTo] ?? (y.above || !fromOdf ? 'paragraph' : 'paragraph-content') }), // Word counts from above the space over it
       'style:wrap': wrap === 'topAndBottom' ? 'none' : wrap === 'none' ? 'run-through' : wrapSide === 'left' || wrapSide === 'right' ? wrapSide : wrapSide === 'largest' ? 'biggest' : 'parallel',
       'style:run-through': behind ? 'background' : 'foreground', 'style:number-wrapped-paragraphs': wrap === 'none' || wrap === 'topAndBottom' ? undefined : 'no-limit',
       ...(close && { 'style:wrap-contour': 'true', 'style:wrap-contour-mode': wrap === 'tight' ? 'outside' : 'full' }),

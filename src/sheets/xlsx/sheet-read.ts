@@ -20,7 +20,7 @@ import { readHeaderPictures } from './header-pictures.ts';
 import { knownOfPage, readPage } from './page.ts';
 import { readPivotTable, withSliced } from './pivots.ts';
 import type { PartSource } from './read.ts';
-import { readSlicers, withSlicers } from './slicers.ts';
+import { inCapitals, IN_SHEET, readSlicers, withSlicers } from './slicers.ts';
 import { readSparklines, SPARKLINES } from './sparklines.ts';
 import { readTable } from './tables.ts';
 import { readValidations, VALIDATIONS } from './validations.ts';
@@ -40,7 +40,7 @@ export interface SheetContext {
   readonly tableId: (wanted: string | undefined) => string; // gives each table a number of its own
   readonly slicerCaches: ReadonlyMap<string, SlicerItems>;
   readonly oldControls: typeof import('./old-controls.ts') | undefined; // if there is VML
-  readonly slicedFields: ReadonlyMap<string, readonly string[]> | undefined; // of pivot tables: by `id of the sheet!name`
+  readonly slicedFields: ReadonlyMap<string, readonly string[]>; // of pivot tables: by `id of the sheet!name`
   // Reads something that may be damaged, which is then told and left out.
   readonly attempt: <T>(what: string, part: string, read: () => T) => T | undefined;
   readonly load: (what: string, part: string | undefined) => XmlElement | undefined;
@@ -54,7 +54,7 @@ const OUTLINE: Fields<NonNullable<Sheet['outline']>> = {
 
 const KNOWN: Known = {
   attributes: ['mc:Ignorable'],
-  extensions: [CONDITIONS, VALIDATIONS, SPARKLINES],
+  extensions: [CONDITIONS, VALIDATIONS, SPARKLINES, ...inCapitals(IN_SHEET)],
   children: {
     ...KNOWN_OF_VIEW,
     'x:sheetPr': {
@@ -74,7 +74,7 @@ const KNOWN: Known = {
 // Relationships of a sheet that lead to what the model has, or to what is stale once anything changes.
 const MODELED: ReadonlySet<string> = new Set([
   'comments', 'threadedComment', 'vmlDrawing', 'drawing', 'table', 'pivotTable', 'hyperlink', 'image', 'wsSortMap',
-  'xlBinaryIndex',
+  'xlBinaryIndex', 'slicer', 'timeline',
 ]);
 
 export function readSheet(basics: Basics, part: string, context: SheetContext): Sheet {
@@ -133,7 +133,7 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
       context.code,
       cache?.fields ?? [],
     );
-    return [withSliced(read, context.slicedFields?.get(`${basics.id}!${read.name}`))];
+    return [withSliced(read, context.slicedFields.get(`${basics.id}!${read.name}`))];
   });
 
   const vmlPart = ofReference(child(root, 'x:legacyDrawing')),
@@ -165,10 +165,8 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
     (vmlPart !== undefined &&
       attempt('controls', vmlPart, () => context.oldControls?.withOldControls(listed, vml, controls, forPart(drawing, vmlPart)))) ||
     listed;
-  const drawings = context.slicerCaches.size
-    ? (attempt('slicers', part, () => withSlicers(withControls, readSlicers(file, part, load, context.slicerCaches))) ??
-      withControls)
-    : withControls;
+  const onLost = (name: string): void => context.drawing.warn?.({ message: `The slicer ${name} is left out: the file does not say what it filters`, where: part });
+  const drawings = withSlicers(withControls, readSlicers(file, part, load, context.slicerCaches), onLost);
   const background = readTarget(attribute(child(root, 'x:picture'), 'r:id'), drawing).media;
 
   const picturesPart = ofReference(child(root, 'x:legacyDrawingHF')),

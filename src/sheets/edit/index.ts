@@ -86,3 +86,11 @@ export { addComment, changeComment, removeComment, replyToComment, resolveCommen
 export {
   addSparklines, anchorOf, editDrawings, insertChart, insertDrawings, removeSparklines, setAnchoring, type NewChart,
 } from './drawings.ts';
+export { setControl } from './controls.ts';
+
+// ---- slicers and timelines ----
+
+export {
+  changeSlicer, connectionsOf, connectSlicer, insertSlicers, insertTimelines, removeSlicers, setSlicer, slicerFields, type Connection, type SlicerChange,
+  type SlicerChoice, type SlicerContext, type SlicerEdit, type SlicerField, type SlicerProblem,
+} from './slicers.ts';

@@ -85,7 +85,7 @@ function makeLine(value: Scalar, shown: FormattedValue, look: Look, looks: Looks
     return { ...about, width: layout.lines[0]!.width, pieces: [], layout };
   }
   const { pads = [], fill } = shown;
-  const widthOf = kind === 'text' ? (part: string) => fonts.width(part, look.font) : (part: string) => charactersWidth(part, look, fonts);
+  const widthOf = kind === 'text' ? (part: string) => fonts.width(part, look.font, look.options) : (part: string) => charactersWidth(part, look, fonts);
   if (!pads.length && !fill) {
     const width = widthOf(text);
     return { ...about, width, pieces: text ? [{ text, x: 0, width }] : [] };
@@ -151,10 +151,10 @@ export const readsRightToLeft = (text: string): boolean => hasRightToLeft(text) 
 export function paintLine(
   line: TextLine, look: Look, fonts: Fonts, x: number, baseline: number, room = line.width, underlineTo?: readonly [number, number],
 ): Scene {
-  const { text: style, font } = look, paint = line.paint ?? style.fill;
+  const { text: style, font, options: { features } } = look, paint = line.paint ?? style.fill;
   if (line.layout) return paintLines(line.layout, x, baseline - line.layout.lines[0]!.baseline);
   const y = baseline - (style.shift?.raise ?? 0), { fill } = line, gap = fill ? Math.max(0, room - line.width) : 0;
-  const write = (text: string, x: number, width: number): Item => ({ type: 'text', x, y, text, font, fill: paint, width });
+  const write = (text: string, x: number, width: number): Item => ({ type: 'text', x, y, text, font, fill: paint, width, ...(features && { features }) });
   const items = line.pieces.map(({ text, x: at, width }, i) => write(text, x + at + (fill && i >= fill.after ? gap : 0), width));
   if (fill && fill.width > 0 && /\S/.test(fill.text)) {
     const count = Math.floor(gap / fill.width + 1e-6), first = line.pieces[fill.after], start = first ? first.x : line.width;

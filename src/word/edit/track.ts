@@ -253,8 +253,8 @@ class Tracker {
 
   // Where the paragraph begins of which there is nothing but gaps, if there is one.
   #lineStart(path: Path, from: number, end: number): number {
-    const start = end - blockAt(textOf(this.#document, path), end).offset;
-    return start < from ? end : start;
+    const text = textOf(this.#document, path), { index, offset } = blockAt(text, end), start = end - offset;
+    return start < from || !isParagraph(text.blocks[index]) ? end : start;
   }
 
   // A table is between paragraphs. If all of the one before it is only deleted, it goes before that, and the gaps are behind it.
@@ -405,7 +405,8 @@ const layoutOf = <P extends object>(props: P): P => omit(props, ...REVISIONS, 'h
 // Bookmarks, comments and the like are places, which no one deletes by deleting text. Fields are text.
 const isPlace = (embed: Embed): boolean => isMarker(embed) && !embed.type.startsWith('field') && !embed.type.startsWith('control');
 
-// Whether an edit only puts in or takes out such places, or makes a field its text, which is nothing to record.
+// Whether an edit only puts in or takes out such places, or makes a field its text, which is nothing to record. A field that shows
+// nothing, such as the box of an old form, is no less than others: with both of its ends it goes itself.
 function isAboutMarkers(delta: readonly DeltaItem[], piecesOf: (from: number, to: number) => readonly Piece[]): boolean {
   let at = 0, any = false;
   for (const [i, item] of delta.entries()) {
@@ -414,7 +415,8 @@ function isAboutMarkers(delta: readonly DeltaItem[], piecesOf: (from: number, to
       if (typeof item.insert === 'string' || !(isPlace(item.insert) || item.insert.type.startsWith('control'))) return false;
       any = true;
     } else if ('delete' in item) {
-      if (!piecesOf(at, at + item.delete).every(({ embed }) => embed && isMarker(embed))) return false;
+      const pieces = piecesOf(at, at + item.delete), start = pieces.findIndex(({ embed }) => embed?.type === 'fieldStart');
+      if (!pieces.every(({ embed }) => embed && isMarker(embed)) || (start >= 0 && pieces.slice(start).some(({ embed }) => embed?.type === 'fieldEnd'))) return false;
       any = true;
     }
     at += 'delete' in item ? item.delete : 'retain' in item ? item.retain : 0;

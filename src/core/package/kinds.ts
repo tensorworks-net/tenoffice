@@ -13,11 +13,11 @@ export type App = 'word' | 'sheets' | 'slides';
 // OOXML packages written as one XML file. `ooxml` has a password, and only behind that can be seen what it is.
 export const APPS = {
   docx: 'word', docm: 'word', dotx: 'word', dotm: 'word', doc: 'word', dot: 'word', rtf: 'word', odt: 'word', ott: 'word', fodt: 'word',
-  'xml-word2003': 'word', 'flat-docx': 'word', html: 'word', mht: 'word', epub: 'word', md: 'word', txt: 'word',
+  'xml-word2003': 'word', 'flat-docx': 'word', html: 'word', mht: 'word', epub: 'word', pages: 'word', md: 'word', txt: 'word',
   xlsx: 'sheets', xlsm: 'sheets', xltx: 'sheets', xltm: 'sheets', xlsb: 'sheets', xls: 'sheets', xlt: 'sheets', ods: 'sheets', ots: 'sheets', fods: 'sheets',
-  'xml-excel2003': 'sheets', 'flat-xlsx': 'sheets', csv: 'sheets', tsv: 'sheets', slk: 'sheets', dif: 'sheets', dbf: 'sheets',
+  'xml-excel2003': 'sheets', 'flat-xlsx': 'sheets', csv: 'sheets', tsv: 'sheets', slk: 'sheets', dif: 'sheets', dbf: 'sheets', numbers: 'sheets',
   pptx: 'slides', pptm: 'slides', potx: 'slides', potm: 'slides', ppsx: 'slides', ppsm: 'slides', ppt: 'slides', pot: 'slides', pps: 'slides',
-  odp: 'slides', otp: 'slides', fodp: 'slides', 'flat-pptx': 'slides',
+  odp: 'slides', otp: 'slides', fodp: 'slides', 'flat-pptx': 'slides', key: 'slides',
   ooxml: undefined,
 } as const satisfies Record<string, App | undefined>;
 

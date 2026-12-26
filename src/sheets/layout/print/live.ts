@@ -15,7 +15,8 @@ import type { CellComment, Sheet, SheetDrawing, Workbook } from '../../model.ts'
 import { cellName, parseCell } from '../../refs.ts';
 import { withCells } from '../chart-data.ts';
 import { controlEntries } from '../controls/press.ts';
-import { checkedIn, controlState, isChosen, optionsBeside } from '../controls/state.ts';
+import { optionsBeside } from '../controls/settings.ts';
+import { checkedIn, controlState, isChosen } from '../controls/state.ts';
 import { cellsFor, drawingsIn, formatterFor, paintDrawings, type PlacedDrawing } from '../drawings.ts';
 import type { SheetEnvironment } from '../environment.ts';
 import { rangeRect, type SheetGeometry } from '../geometry.ts';

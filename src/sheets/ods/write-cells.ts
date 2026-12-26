@@ -40,6 +40,8 @@ const linked = (link: Hyperlink | undefined, nodes: readonly XmlNode[]): readonl
   return href && nodes.length ? [xml('text:a', { 'xlink:href': href, 'xlink:type': 'simple', 'office:title': link.tooltip }, nodes)] : nodes;
 };
 
+const isTyped = ({ value, formula }: Cell): boolean => formula === undefined && value !== '' && (typeof value === 'string' || (typeof value === 'object' && !('error' in value)));
+
 export interface CellTarget {
   readonly workbook: Workbook;
   readonly sheet: number;
@@ -63,13 +65,18 @@ export class CellWriter {
   }
 
   // The name of a cell's style, or nothing if it need not be said: `isSaid`, if without one it would have that of its column.
-  style(format: CellFormat | undefined, isSaid = true): string | undefined {
-    const name = this.#target.formats.cell(format);
+  style(format: CellFormat | undefined, isSaid = true, link?: Hyperlink): string | undefined {
+    const name = this.#target.formats.cell(format, link);
     return name === DEFAULT && !isSaid ? undefined : name;
   }
+  // LibreOffice has links in texts that were typed in. All other cells have theirs in the style.
+  styleOf(cell: Cell, row: number, column: number, isSaid: boolean): string | undefined {
+    return this.style(cell.format, isSaid, isTyped(cell) ? undefined : this.#linkAt(row, column));
+  }
+  #linkAt = (row: number, column: number): Hyperlink | undefined => (this.#target.links.size ? this.#target.links.get(cellName(row, column)) : undefined);
 
   cell(cell: Cell, row: number, column: number): { readonly attributes: string; readonly content: string } {
-    const { formula, array } = cell, value = cell.picture && formula === undefined ? undefined : cell.value, link = this.#target.links.size ? this.#target.links.get(cellName(row, column)) : undefined, table = this.#dataTable(cell, row, column);
+    const { formula, array } = cell, value = cell.picture && formula === undefined ? undefined : cell.value, link = isTyped(cell) ? this.#linkAt(row, column) : undefined, table = this.#dataTable(cell, row, column);
     let attributes = '', content = '';
     if (formula !== undefined || table) attributes += ` table:formula="${escapeAttribute(table ?? toOpenFormula(formula!, { ...this.#place, row, column }))}"`;
     const range = array === undefined ? undefined : parseRange(array);
@@ -90,7 +97,7 @@ export class CellWriter {
     } else {
       const shown = this.#shownAs(cell.format);
       attributes += this.#number(value, shown);
-      content = this.#paragraphs(this.#textOf(value, shown.code), undefined, link);
+      content = this.#paragraphs(this.#textOf(value, shown.code), undefined, undefined);
     }
     return { attributes, content };
   }

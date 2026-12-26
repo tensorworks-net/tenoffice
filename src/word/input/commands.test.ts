@@ -1,14 +1,14 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { get, type Path } from '../../core/document/op.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
-import { select, type TextEdit } from '../../core/text/edit/index.ts';
+import { rangeOf, select, type TextEdit } from '../../core/text/edit/index.ts';
 import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { deleteSelection, editDocument, typeText } from '../edit/index.ts';
 import { deleteTable, mergeCells } from '../edit/tables/index.ts';
 import { table } from '../edit/testing.ts';
 import { wordDocument } from '../layout/testing.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
-import { keepsPlace, onText, type WordSelection } from './selection.ts';
+import { keepsPlace, onText, textAt, type WordSelection } from './selection.ts';
 import { box, drawn, FIRST, floats, holding, letter, SECOND, sit } from './testing.ts';
 
 const ARROW = { does: 'move', to: 'right', extend: false } as const;
@@ -127,6 +127,15 @@ test('a finger drags the drawing that is selected, two make it larger, and over 
   expect(drawing().frame!.width).toBeCloseTo(40);
   editor.selection = select(['body'], 0);
   expect(grabs(50, 40)).toBe(false);
+});
+
+test('a knob goes from letter to letter, also right after the tap that has selected a word', async () => {
+  const { drag, editor, commands, fingers, layout } = await sit(wordDocument([paragraph('one two three'), paragraph('four')]), select(['body'], 4, 7)), at = (clientX: number, clientY: number) => ({ clientX, clientY }) as MouseEvent;
+  commands.grabs(editor.document, editor.selection!, at(0, 0));
+  await vi.waitFor(() => { expect(fingers.marks(editor.selection!, 0, {})).not.toEqual([]); });
+  const [, end] = (await import('./knobs.ts')).knobsOf(layout(), editor.selection!, 1), [x, y] = end!.at, letter = 5;
+  drag([[x, y], [x + 2 * letter, y]], { clicks: 2, touch: 'drag' });
+  expect(rangeOf(editor.document, textAt(editor.selection!))).toMatchObject({ from: 4, to: 9 });
 });
 
 test('when somebody else deletes the drawing that is selected, the caret is where it was', () => {

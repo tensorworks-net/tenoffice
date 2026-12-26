@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest';
 import type { CarryOp } from '../../core/edit/change.ts';
 import type { Applied } from '../../core/edit/history.ts';
-import { Carries, Places } from './places.ts';
+import { Carries, exchange, Places } from './places.ts';
 import { random, type Dice } from './testing.ts';
 
 const SIZE = 6;
@@ -17,7 +17,7 @@ test('exchanged stretches are as if each cell had been exchanged for itself', ()
       const [row, other, column, to] = [dice(SIZE), dice(SIZE), dice(SIZE), dice(SIZE)], apart = row === other ? Math.abs(column - to) : SIZE;
       const length = Math.min(1 + dice(3), SIZE - column, SIZE - to, apart);
       if (!length) continue;
-      places.swap(cell(row, column), cell(other, to), length);
+      places.move(exchange(cell(row, column), cell(other, to), length));
       for (let i = 0; i < length; i++) {
         const [a, b] = [`${row},${column + i}`, `${other},${to + i}`], [first, second] = [plain.get(a)!, plain.get(b)!];
         plain.set(a, second).set(b, first);
@@ -28,6 +28,43 @@ test('exchanged stretches are as if each cell had been exchanged for itself', ()
       }
     }
   }
+});
+
+// Each content for itself, one after the other, to where it is to be, and what is there to where that was.
+const oneByOne = (carry: CarryOp['carry'], at: Map<string, string>): void => {
+  for (const [[, row, rows], [, column, columns], [, toRow], [, toColumn]] of carry) {
+    for (let i = 0; i < rows; i++) for (let j = 0; j < columns; j++) {
+      const home = `${row + i},${column + j}`, from = [...at].find(([, one]) => one === home)?.[0] ?? home, to = `${toRow + i},${toColumn + j}`, other = at.get(to) ?? to;
+      at.set(to, home).set(from, other);
+    }
+  }
+};
+
+test('what is carried by less than its own length is as if each cell had been exchanged for itself', () => {
+  for (let seed = 1; seed <= 300; seed++) {
+    const dice = random(seed), carries = new Carries(), plain = new Map<string, string>(), ops: { by: { off: boolean }; op: CarryOp }[] = [];
+    for (let i = 0; i < 4; i++) {
+      const [row, to, column, toColumn] = [dice(2), dice(2), dice(5), dice(5)], op: CarryOp = { object: '', carry: [[[0, row, 1], [0, column, 2 + dice(7)], [0, to, 1], [0, toColumn, 1]]] };
+      const [[rows, columns, toRows, toColumns]] = op.carry as [CarryOp['carry'][number]], whole: CarryOp = { object: '', carry: [[rows, columns, toRows, [toColumns[0], toColumns[1], columns[2]]]] };
+      const by = { client: i + 1, seq: 1, time: i, off: false };
+      carries.add(by as unknown as Applied, [i + 1, 1], whole);
+      oneByOne(whole.carry, plain);
+      ops.push({ by, op: whole });
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 14; c++) expect(nameOf(carries.now.homeOf(cell(r, c))), `seed ${seed}, ${i}: ${r},${c}`).toBe(plain.get(`${r},${c}`) ?? `${r},${c}`);
+    }
+    for (const { by, op } of ops.toReversed()) {
+      by.off = true;
+      carries.settle(op);
+    }
+    expect(carries.now.isEmpty, `seed ${seed}`).toBe(true);
+  }
+});
+
+test('a whole row that moves on by one cell is done at once', () => {
+  const WIDE = 16_383, carry: CarryOp['carry'] = [[[0, 0, 1], [0, 0, WIDE], [0, 0, 1], [0, 1, WIDE]]], carries = new Carries();
+  carries.add({ client: 1, seq: 1, time: 0, off: false } as unknown as Applied, [1, 1], { object: '', carry });
+  expect([...carries.now.stretches(cell(0, 0), cell(1, 0), WIDE + 1)].map(({ home, length }) => [home[1][1], length])).toEqual([[WIDE, 1], [0, WIDE]]);
+  expect(exchange(cell(0, 0), cell(0, 1), WIDE)).toHaveLength(2);
 });
 
 const sorted = (dice: Dice): CarryOp => {

@@ -198,6 +198,7 @@ export interface MathEmbed extends Embed {
   readonly type: 'math';
   readonly omml: string;                   // an m:oMath element
   readonly display?: 'center' | 'left' | 'right' | 'centerGroup'; // on a line of its own
+  readonly margin?: { readonly left: number; readonly right: number }; // kept free beside it: in OpenDocument it is in a frame
 }
 
 export interface Ruby extends Embed {

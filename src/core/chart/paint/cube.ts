@@ -82,7 +82,7 @@ export function layoutCube(plots: readonly PlotView[], { free }: Arrangement, ki
   const usable = plots.filter(({ categoryAxis, valueAxis }) => categoryAxis && valueAxis);
   if (!usable.length) return undefined;
   const { layout } = kit.chart.plotArea ?? {}, set = layout?.width !== undefined && layout.height !== undefined;
-  const outer = set ? moved(free, layout, kit) : free, margin = set ? 0 : MARGIN;
+  const outer = set ? moved(free, layout, kit) : free, margin = set ? 0 : kit.auto.measures.aroundCube;
   let cube = cubeIn(within(outer, { left: margin, right: margin, top: margin, bottom: margin }), usable, kit);
   if (set && layout.inner) return cube;
   let sides = { left: margin, right: margin, top: margin, bottom: margin };
@@ -97,7 +97,6 @@ export function layoutCube(plots: readonly PlotView[], { free }: Arrangement, ki
   }
   return cube;
 }
-const MARGIN = 9;
 
 function boxOf({ at, size: [width, height, depth] }: Projection): Rect {
   const corners = [0, width].flatMap((x) => [0, height].flatMap((y) => [0, depth].map((z) => at([x, y, z]))));
@@ -120,7 +119,7 @@ function cubeIn(area: Rect, plots: readonly PlotView[], kit: Kit): Cube {
   const rows = rowsOf(plots), surface = first.plot.type === 'surface', deep = surface ? Math.max(rows.length - 1, 1) : rows.length;
   const length = lying ? Math.min(area.height / area.width, 1) : 1;
   const depth = Math.min(Math.max(deep * length * rowDepth(rows, guess.band, view.depth ?? 100), SHALLOWEST), DEEPEST);
-  const projection = project(view, depth, area), { size: [width, height, back], eye, at } = projection;
+  const projection = project(view, depth, area, kit.rules.slant), { size: [width, height, back], eye, at } = projection;
 
   const edge = (from: Point3, to: Point3): number => { const [a, b] = [at(from), at(to)]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
   const lengths = { x: edge([0, 0, 0], [width, 0, 0]), y: edge([0, 0, 0], [0, height, 0]) };

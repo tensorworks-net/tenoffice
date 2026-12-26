@@ -10,7 +10,7 @@
 import type { Editing } from '../../../edit/editing.ts';
 import type { Edit } from '../../../document/op.ts';
 import type { LoadPicture } from '../../../html/pictures.ts';
-import { listenToClipboard, type Clipboard } from './clipboard.ts';
+import { listenToClipboard, writeClipboard, type Clipboard } from './clipboard.ts';
 import { pressOf, type KeyPress, type Press } from './keys.ts';
 import type { Input } from './kinds.ts';
 import { Order } from './order.ts';
@@ -78,6 +78,7 @@ export class EditorInput<D, S> {
   #isOwn = false;                          // the last change came from here, so the caret is to be seen
   #held = 0;                               // counts the keys that went down
   readonly #order = new Order();
+  #late: { readonly copied: Promise<Clipboard | undefined>; isWritten: boolean } | undefined; // the last that was copied, if it had to wait
 
   constructor(options: EditorInputOptions<D, S>, commands: Commands<D, S>) {
     this.#options = options;
@@ -104,6 +105,8 @@ export class EditorInput<D, S> {
   undo(): void { this.#isOwn = this.#options.editor.canUndo; this.#options.editor.undo(); }
   redo(): void { this.#isOwn = this.#options.editor.canRedo; this.#options.editor.redo(); }
   focus(): void { this.#field?.focus(); }
+  // For `changed`: it is the one who works here who has changed something, or selected it, and wants to see the caret.
+  get isOwn(): boolean { return this.#isOwn; }
   // What has the focus while one works here, for `AccessLayer.follow`. Undefined while nobody listens.
   get field(): HTMLElement | undefined { return this.#field?.element; }
 
@@ -167,12 +170,15 @@ export class EditorInput<D, S> {
     }
     if (commands.point) listenToTouch(element, this.#touched(element, signal), signal);
     listenToClipboard(field.element, {
-      copy: () => (editor.selection === undefined ? undefined : commands.copy?.(editor.document, editor.selection)),
-      cut: () => { this.#do({ does: 'cut' }); },
+      copy: () => {
+        if (this.#isWaiting) return this.#copyInTurn();
+        this.#late = undefined;
+        return this.#copy();
+      },
+      cut: () => { this.#inOrder(() => this.#do({ does: 'cut' })); },
       paste: (clipboard, files) => {
-        const { picture } = this.#options, html = clipboard['text/html'];
-        const pasting = picture && html && commands.paste ? import('../../../html/pictures.ts').then(async ({ withPictures }) => commands.paste!({ ...clipboard, 'text/html': await withPictures(html, picture) }, files))
-          : commands.paste?.(clipboard, files); // which has to look at the files at once
+        const { copied, isWritten } = this.#late ?? {}, isOwn = (own: Clipboard): boolean => !isWritten || own['text/plain'] === clipboard['text/plain'];
+        const pasting = copied ? copied.then((own) => (own && isOwn(own) ? this.#paste(own, []) : this.#paste(clipboard, files))) : this.#paste(clipboard, files); // which has to look at the files at once
         this.#order.do(() => pasting?.then((command) => command && this.run(command)));
       },
     }, signal);
@@ -194,6 +200,22 @@ export class EditorInput<D, S> {
   #inOrder(work: () => void): void {
     this.#order.do(() => this.#loading());
     this.#order.do(() => { work(); });
+  }
+
+  #copy(): Clipboard | undefined {
+    const { document, selection } = this.#options.editor;
+    return selection === undefined ? undefined : this.#commands.copy?.(document, selection);
+  }
+  // Somebody types, selects it and copies it, all before the first letter could be done: what is copied is what is selected then. The
+  // browser's own clipboard has it a little later, and WebKit's without what says that it is from here: so it is also remembered.
+  #copyInTurn(): Promise<unknown> {
+    const copied = new Promise<Clipboard | undefined>((done) => { this.#inOrder(() => { done(new Promise((now) => { now(this.#copy()); })); }); }), late = this.#late = { copied, isWritten: false };
+    return copied.then((clipboard) => clipboard && writeClipboard(clipboard)).finally(() => { late.isWritten = true; });
+  }
+  #paste(clipboard: Clipboard, files: readonly File[]): Promise<Command<D, S> | undefined> | undefined {
+    const { picture } = this.#options, { paste } = this.#commands, html = clipboard['text/html'];
+    if (!picture || !html || !paste) return paste?.(clipboard, files);
+    return import('../../../html/pictures.ts').then(async ({ withPictures }) => paste({ ...clipboard, 'text/html': await withPictures(html, picture) }, files));
   }
 
   #do(input: Input): boolean {

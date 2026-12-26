@@ -332,7 +332,8 @@ Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store c
   in the scene, which layout keeps for what has not changed.
   `stackPages` says where the pages of a document are below each other, and which are in sight: only they are laid out at once and
   drawn, and `layout.finishLater` does the rest in the pauses. After a change `layout.expected` has the pages from before it until
-  the new ones are there, so that the scroll bar does not jump with every letter. A sheet has no pages: `paintWindow` of `sheets/layout` draws what a window shows of it, and
+  the new ones are there, so that the scroll bar does not jump with every letter. `ScrolledPages` of `word/input` does all of this for a window that
+  scrolls, and shows the end of a long document at once: with pages of its own until those before it are laid out. A sheet has no pages: `paintWindow` of `sheets/layout` draws what a window shows of it, and
   `extentOf` and `scrollAt` let the browser scroll it.
 - **Working in it.** `EditorInput` of `core/text/edit/input` has the browser in it, and the `Commands` it is given have none.
   `word/input`, `sheets/input` and `slides/input` are such commands, and `slides/input/overview` those for the list of the slides beside one,

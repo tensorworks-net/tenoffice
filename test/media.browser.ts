@@ -122,7 +122,9 @@ async function perform(name: BrowserName): Promise<boolean> {
       await page.mouse.click(640, 250);
       await expect(`a film at a click, ${where}`, (seen) => seen.heard.length === 1 && seen.heard[0]!.goes && isNear(seen.heard[0]!.volume, 0.8, 0.01) && seen.heard[0]!.at > 1.2 && shows(seen, 1), 4);
       await page.mouse.click(640, 250);
-      const stands = await expect(`it stands at the next, ${where}`, ({ heard }) => heard.length === 1 && !heard[0]!.goes);
+      await expect(`it stands at the next, ${where}`, ({ heard }) => heard.length === 1 && !heard[0]!.goes);
+      await page.waitForTimeout(400); // a busy browser may still have a picture under way
+      const stands = await expect(`with a picture, ${where}`, ({ heard }) => heard.length === 1 && !heard[0]!.goes);
       await page.waitForTimeout(700);
       await expect(`it still does, ${where}`, ({ heard, light }) => heard[0]?.at === stands.heard[0]?.at && light === stands.light, 0);
       await page.mouse.click(640, 250);

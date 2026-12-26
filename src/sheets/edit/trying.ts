@@ -50,6 +50,12 @@ const oneOf = <T>(list: readonly T[] = [], dice: Dice, command: (at: number, one
   return list.length ? command(at, list[at]!) : NONE;
 };
 
+// A box to tick, as it comes in files.
+const insertBox = (sheet: number, at: number): readonly Op[] => [{ path: ['sheets', sheet, 'drawings'], at, remove: 0, insert: [{
+  anchor: { x: 150, y: 10, width: 60, height: 20 }, control: '<x14:formControlPr objectType="CheckBox" fmlaLink="$B$2"/>',
+  drawing: { type: 'shape', id: `box${sheet}`, name: 'Box', geometry: { preset: 'rect' } },
+}] }];
+
 const COMMANDS: Readonly<Record<string, Command>> = {
   enterText: (book, on, dice, context) => edit.enterText(
     book, on, pick(dice, TEXTS), { ...context, ...(!dice(3) && { all: true }), ...(!dice(9) && { array: true }) },
@@ -165,6 +171,10 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const drawings = (book.sheets[index]!.drawings ?? []).map((_, i) => ({ path: ['sheets', index, 'drawings', i, 'drawing'] }));
     return { ops: edit.editDrawings(book, index, { drawings }, fonts, (page, own) => moveDrawings(page, own, [15, 7])).ops };
   },
+  setControl: (book, on, dice) => {
+    const index = on.path[1] as number, drawings = book.sheets[index]!.drawings ?? [], at = drawings.findIndex(({ control }) => control !== undefined);
+    return at < 0 ? { ops: insertBox(index, drawings.length) } : { ops: edit.setControl(book, on, ['sheets', index, 'drawings', at], { value: !dice(2) }).ops };
+  },
   addSparklines: (book, on, dice) => edit.addSparklines(book, on, anyRange(dice, parseCell(on.active))),
 };
 
@@ -176,7 +186,7 @@ export function* problems(book: Workbook): Generator<string> {
   for (const [i, sheet] of book.sheets.entries()) {
     const { name, grid, merges = [] } = sheet;
     for (const { path, text, kind } of textsIn(sheet, ['sheets', i])) {
-      const isRead = kind === 'title' ? true
+      const isRead = kind === 'title' || kind === 'control' ? true
         : kind === 'range' || kind === 'ranges' ? parseRanges(text).length > 0 && text.split(' ').every((part) => parseRange(part))
         : kind === 'point' || kind === 'corner' || kind === 'place' ? parseCell(text)
         : tryParse(text);

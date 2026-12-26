@@ -1,4 +1,4 @@
-// Where the values of a chart are: Numbers keeps formulas for the values, the names of the series and those of the categories.
+// Where the values of a chart are: Numbers keeps formulas for the values of each series, for the names of the rows and for those of the columns.
 import type { ChartPlaces } from '../../core/iwa/chart.ts';
 import type { IwaPackage } from '../../core/iwa/archive.ts';
 import type { Message } from '../../core/iwa/message.ts';
@@ -17,8 +17,14 @@ export function chartPlaces(file: IwaPackage, chart: Message, known: ReadonlyMap
     const text = formulaText(formula, context), inside = text && (WRAPPED.exec(text)?.[1] ?? text);
     return inside && parseArea(inside) ? fixed(inside) : undefined;
   });
-  const [values, categories, names] = [places(1), places(3), places(4)], [all, allValues, allNames] = [joined(categories), joined(values), joined(names)];
+  const values = places(1), [names, categories] = areRows(values) ? [places(3), places(4)] : [places(4), places(3)], [all, allValues, allNames] = [joined(categories), joined(values), joined(names)];
   return { values, names, ...(all && { categories: all }), ...(allValues && { allValues }), ...(allNames && { allNames }) };
+}
+
+// Whether every series is a row.
+function areRows([first, second]: readonly (string | undefined)[]): boolean {
+  const [a, b] = [first, second].map((place) => { const area = place === undefined ? undefined : parseArea(place); return area && rangeOf(area); });
+  return a !== undefined && (b ? a.left === b.left && a.top !== b.top : a.right - a.left > a.bottom - a.top);
 }
 
 function fixed(place: string): string { const area = parseArea(place)!; return areaName(areaOf(rangeOf(area), true, area.sheet)); }

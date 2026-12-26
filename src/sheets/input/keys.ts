@@ -10,6 +10,7 @@ import { toggleFilter } from '../edit/filter.ts';
 import { formatCells, toggleText } from '../edit/formats.ts';
 import { linesOf, wholeLines, type Axis } from '../edit/lines.ts';
 import { groupLines } from '../edit/outline.ts';
+import { setView } from '../edit/page.ts';
 import { cellRange, heightOf, isIn, select, selected, valuesOf, widthOf, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
 import { hideLines, showLines } from '../edit/sizes.ts';
 import { deleteCells, deleteLines, insertCells, insertLines } from '../edit/structure.ts';
@@ -21,6 +22,7 @@ import { buttonAt, hasList, validationAt } from '../layout/extras.ts';
 import type { Workbook } from '../model.ts';
 import { formatValue, shortDateCode } from '../number/index.ts';
 import { contains, rangeName } from '../refs.ts';
+import { followed, workedOut } from './asking.ts';
 import { moveTo, selectLines, selectMore } from './moving.ts';
 import { sheetOf } from './selection.ts';
 import type { SheetInputOptions, SheetState } from './state.ts';
@@ -59,6 +61,10 @@ export function sheetKeys(
     const { formula: _, ...rest } = cell;
     return writing.begin(textOfCell(document, isFormula ? cell : { ...rest, ...(value != null && { value }) }, locale), selection);
   };
+  const follow = (way: 'uses' | 'usedBy', isAll: boolean): Command => (document, selection) => {
+    const cells = followed(document, selection, way, isAll, context);
+    return cells && stay(cells);
+  };
   const today = (what: 'date' | 'time'): Command => (_, selection) => {
     const now = context.now ?? new Date();
     const text = what === 'date' ? formatValue(toSerial(now.getFullYear(), now.getMonth() + 1, now.getDate()), shortDateCode(locale), { locale }).text
@@ -69,6 +75,10 @@ export function sheetKeys(
   // What stands there is for the caret, but these work in a text as well.
   const inText: Keys = {
     'F4': (_, selection) => writing.turn(selection),
+    'F9': (document, selection) => {
+      const { editing } = input, now = editing && workedOut(document, selection, editing, context);
+      return now && writing.write({ isNew: false, ...now }, selection);
+    },
     'ctrl+;': today('date'), 'ctrl+:': today('time'),
     'ctrl+shift+Enter': (document, selection) => writing.enter(document, selection, (now) => now, { array: true }),
     ...bothWays('PageUp', show(-1)), ...bothWays('PageDown', show(1)),
@@ -106,6 +116,8 @@ export function sheetKeys(
     'ctrl+shift+l': (document, selection) => toggleFilter(document, selection, context),
     'alt+shift+ArrowRight': (document, selection) => groupLines(document, selection, axisOf(document, selection)),
     'alt+shift+ArrowLeft': (document, selection) => groupLines(document, selection, axisOf(document, selection), -1),
+    'ctrl+[': follow('uses', false), 'ctrl+{': follow('uses', true), 'ctrl+]': follow('usedBy', false), 'ctrl+}': follow('usedBy', true),
+    'ctrl+`': (document, selection) => setView(document, selection, { formulas: selected(document, selection).sheet.view?.formulas ? null : true }),
     'ctrl+\'': above(true), 'ctrl+"': above(false),
     'alt+=': (document, selection) => {
       const { index, ranges: [range] } = selected(document, selection);

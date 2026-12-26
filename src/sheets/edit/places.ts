@@ -19,6 +19,7 @@ export interface Stretch {
   readonly place: CellId;
   readonly length: number;
 }
+type Moved = readonly [from: CellId, to: CellId, length: number];
 type Side = 'home' | 'place';
 const other = { home: 'place', place: 'home' } as const;
 
@@ -85,17 +86,11 @@ export class Places {
     }
   }
 
-  // Exchanges what is in some cells beside each other with what is in others.
-  swap(a: CellId, b: CellId, length: number): void {
-    for (let done = 0; done < length; ) {
-      const from = along(a, done), to = along(b, done);
-      const first = this.look('place', from, length - done), second = this.look('place', to, first.length), count = second.length;
-      this.#cut(from, count);
-      this.#cut(to, count);
-      this.#add({ home: first.cell, place: to, length: count });
-      this.#add({ home: second.cell, place: from, length: count });
-      done += count;
-    }
+  // All moves at once: what some cells hold goes to the others, and each cell that something leaves is one that something comes to.
+  move(moves: readonly Moved[]): void {
+    const all = moves.flatMap((one) => [...this.stretches(...one)]);
+    for (const [from, , length] of moves) this.#cut(from, length);
+    for (const one of all) this.#add(one);
   }
 
   #cut(place: CellId, length: number): void {
@@ -116,8 +111,16 @@ export class Places {
     else all.splice(all.indexOf(stretch), 1);
   }
 
+  // Together with those that it goes on from.
   #add(stretch: Stretch): void {
     if (isSameCell(stretch.home, stretch.place)) return;
+    for (const one of this.#by.home.get(keyOf(stretch.home[0])) ?? []) {
+      const [first, second] = one.home[1][1] < stretch.home[1][1] ? [one, stretch] : [stretch, one], { length } = first;
+      if (!isSameCell(along(first.home, length), second.home) || !isSameCell(along(first.place, length), second.place)) continue;
+      this.#remove('home', one);
+      this.#remove('place', one);
+      return this.#add({ ...first, length: length + second.length });
+    }
     for (const side of ['home', 'place'] as const) {
       const key = keyOf(stretch[side][0]), all = this.#by[side].get(key);
       if (all) all.push(stretch);
@@ -130,7 +133,7 @@ interface Done {
   readonly id: Id;
   readonly by: Applied;
   readonly op: CarryOp;
-  swaps?: (readonly [a: CellId, b: CellId, length: number])[]; // while it is in force
+  moves?: (readonly Moved[])[];            // while it is in force
 }
 const comesAfter = (a: Done, b: Done): boolean => (!a.op.goes === !b.op.goes ? isLater(a, b) : a.op.goes === true);
 
@@ -177,10 +180,7 @@ export class Carries {
       isSame(row, at) && whose === client && counter >= first && counter < first + length;
     let [at] = cell;
     for (let i = this.#all.length - 1; this.#all[i]?.op.goes; i--) {
-      for (const [a, b, length] of this.#all[i]!.swaps?.toReversed() ?? []) {
-        if (isIn(a, length)) [at] = b;
-        else if (isIn(b, length)) [at] = a;
-      }
+      for (const moves of this.#all[i]!.moves?.toReversed() ?? []) at = moves.find(([, to, length]) => isIn(to, length))?.[0][0] ?? at;
     }
     return at;
   }
@@ -200,14 +200,14 @@ export class Carries {
 
   #do(entry: Done): void {
     if (entry.by.off) return;
-    entry.swaps = [];
+    entry.moves = [];
     for (const { home, place, length } of stretchesOf(entry.op.carry, this.#now)) {
       for (let done = 0; done < length; ) {
-        const to = along(place, done), { cell: from, length: together } = this.#now.look('home', along(home, done), length - done);
-        const apart = distance(from, to), count = Math.min(together, apart || together);
-        if (apart) {
-          this.#swap(from, to, count);
-          entry.swaps.push([from, to, count]);
+        const to = along(place, done), { cell: from, length: count } = this.#now.look('home', along(home, done), length - done);
+        if (!isSameCell(from, to)) {
+          const moves = exchange(from, to, count);
+          this.#move(moves);
+          entry.moves.push(moves);
         }
         done += count;
       }
@@ -217,18 +217,34 @@ export class Carries {
   #backTo(index: number): void {
     for (; this.#current > index; this.#current--) {
       const entry = this.#all[this.#current - 1]!;
-      for (const swap of entry.swaps?.reverse() ?? []) this.#swap(...swap);
-      delete entry.swaps;
+      for (const moves of entry.moves?.reverse() ?? []) this.#move(moves.map(([from, to, length]) => [to, from, length]));
+      delete entry.moves;
     }
   }
 
-  #swap(a: CellId, b: CellId, length: number): void {
-    this.#now.swap(a, b, length);
-    this.#since.swap(a, b, length);
+  #move(moves: readonly Moved[]): void {
+    this.#now.move(moves);
+    this.#since.move(moves);
   }
 }
 
+// What is in some cells beside each other goes to others, and what is there to where that came from. If they overlap, for something
+// goes on by less than its own length, that is all as if one cell after the other had been exchanged for itself.
+export function exchange(from: CellId, to: CellId, length: number): readonly Moved[] {
+  const apart = distance(from, to), rest = length % apart;
+  if (apart >= length) return [[from, to, length], [to, from, length]];
+  const isOn = to[1][1] > from[1][1];
+  const others: readonly Moved[] = isOn
+    ? [[along(from, length), along(from, rest), apart - rest], [along(from, length + apart - rest), from, rest]]
+    : [[along(to, rest), along(to, length), apart - rest], [to, along(to, length + apart - rest), rest]];
+  return [[from, to, length], ...others.filter(([, , count]) => count > 0)];
+}
+
 const start = ([client, counter]: IdRange, by = 0): Id => [client, counter + by];
+
+// So many rows are gone through one by one. Of what is to be where it was at first those are not, of which nothing is elsewhere.
+export const rowsCarried = (carry: CarryOp['carry']): number => carry.reduce((sum, [rows, columns, toRows, toColumns]) =>
+  sum + (isSameCell([start(rows), start(columns)], [start(toRows), start(toColumns)]) ? 0 : rows[2]), 0);
 
 // What is to be where it was at first is there, but for that of rows of which something is elsewhere.
 function* stretchesOf(carry: CarryOp['carry'], now?: Places): Generator<Stretch> {

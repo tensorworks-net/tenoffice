@@ -2,7 +2,7 @@
 // head of the row, and another that at the head of the column. LibreOffice has a function for each cell instead.
 import { parseCell } from '../refs.ts';
 import { PENDING, type SheetValues, type Stored } from './cells.ts';
-import type { Program } from './compile.ts';
+import { EMPTY, type Program } from './compile.ts';
 import { eachCell } from './formulas.ts';
 import { type Formula, Needs } from './graph.ts';
 import { type Area, Matrix, REF, VALUE, type Value } from './values.ts';
@@ -30,8 +30,9 @@ export function tableProgram(formula: Formula, host: WhatIfHost): Program {
   const edges: Area[] = [{ sheet, top: top - 1, left: left - 1, bottom: top - 1, right }, { sheet, top: top - 1, left: left - 1, bottom, right: left - 1 }];
   const areas = [...edges, row, column].filter((area) => area !== undefined && area.top >= 0 && area.left >= 0) as Area[];
   return {
+    ...EMPTY,
     run: () => (isLost ? REF : top < 1 || left < 1 || !(row || column) ? VALUE : whatIf(formula, row, column, host)),
-    precedents: [() => areas], volatile: false, foreign: false, position: false, functions: new Set(),
+    precedents: [() => areas],
   };
 }
 

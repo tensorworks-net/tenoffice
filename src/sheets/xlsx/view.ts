@@ -106,18 +106,18 @@ export const readDefaults = (sheet: XmlElement): Sheet['defaults'] => some(readF
 const usualWidth = (defaults: Sheet['defaults']): number => defaults?.columnWidth ?? 9.140625;
 
 export function readColumns(sheet: XmlElement, grid: GridBuilder, formats: readonly (CellFormat | undefined)[]): void {
-  const usual = usualWidth(readDefaults(sheet));
+  const defaults = readDefaults(sheet), usual = usualWidth(defaults);
   if (formats[0]) grid.columns(0, MAX_COLUMNS, { format: formats[0] }); // cells that are not there look like the first format
   for (const column of elements(child(sheet, 'x:cols'), 'x:col')) {
     const from = Number(attribute(column, 'min')) - 1,
       to = Math.min(Number(attribute(column, 'max')), MAX_COLUMNS),
       format = formats[Number(attribute(column, 'style') ?? 0)];
-    const { width, ...rest } = readFields(column, COLUMN);
-    const info: ColumnInfo = {
-      ...(width !== undefined && (rest.custom || rest.bestFit || width !== usual) && { width }),
-      ...rest,
-      ...(format && { format }),
-    };
+    const { width, ...rest } = readFields(column, COLUMN), others = { ...rest, ...(format && { format }) };
+    // Where the sheet has no width for all, and nothing else is said of the column, somebody did choose it: programs differ
+    // in what they take without it
+    const isOnlyWidth = defaults?.columnWidth === undefined && !Object.keys(others).length;
+    const isChosen = rest.custom || rest.bestFit || width !== usual || isOnlyWidth;
+    const info: ColumnInfo = { ...(width !== undefined && isChosen && { width }), ...others };
     if (from >= 0 && to > from && Object.keys(info).length) grid.columns(from, to - from, info);
   }
 }

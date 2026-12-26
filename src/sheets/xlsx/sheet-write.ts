@@ -19,6 +19,7 @@ import { fitsPage, writePage } from './page.ts';
 import { writeHeaderPictures } from './header-pictures.ts';
 import { splitDrawings, withoutControls } from './old-controls.ts';
 import { writePivotTable } from './pivot-write.ts';
+import { writeViews, type SheetSlicers } from './slicers-write.ts';
 import { SPARKLINES, writeSparklines } from './sparklines.ts';
 import type { StyleWriter } from './styles.ts';
 import { writeTable } from './tables.ts';
@@ -41,6 +42,7 @@ export interface SheetWriteContext {
     pivot: PivotTable,
   ) => { readonly cacheId: number; readonly cachePart: string; readonly part: string; readonly cache: PivotCache } | undefined;
   readonly restore: (extra: string | undefined, source: string) => XmlElement | undefined;
+  readonly slicers: SheetSlicers;
   readonly onWarning?: ((warning: Warning) => void) | undefined;
 }
 
@@ -75,6 +77,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void | Pro
     extensions = writeExtensions([
       [CONDITIONS, conditions.extension],
       [SPARKLINES, writeSparklines(sheet.sparklines)],
+      ...writeViews(file, part, context.slicers, target, free),
     ]);
   const isFiltered = Object.values(filter?.columns ?? {}).some((column) => column.type !== 'none');
   const outline = {
@@ -185,7 +188,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void | Pro
   function writeDrawings(): string {
     const name = free('drawings/drawing', 'xml'), ids = new ShapeNumbers(allIds(drawings.map((one) => one.drawing)));
     file.set(name, TYPES.drawing, ''); // takes the name: the charts are written first
-    file.set(name, TYPES.drawing, writeXml(writeSheetDrawings(drawings, { ...forPart(drawing, name), ids })));
+    file.set(name, TYPES.drawing, writeXml(writeSheetDrawings(drawings, { ...forPart(drawing, name), ids }, context.slicers)));
     return file.relate(part, 'drawing', name);
   }
 

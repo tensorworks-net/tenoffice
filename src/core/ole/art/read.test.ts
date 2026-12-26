@@ -301,6 +301,14 @@ test('the same package beside several shapes is read for each, and its pictures 
   expect(Object.keys(pictures.media)).toEqual(['image1.png']);
 });
 
+test('a picture that the DrawingML leaves out is the one of the old properties', () => {
+  const picture = writeRecord(0xf01e, concat([new Uint8Array(17), Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 1, 2, 3])]), { instance: 0x6e0 }), frame = { x: 10, y: 20, width: 100, height: 50 };
+  const beside = (known: Drawing): ArtProps => ({ metroBlob: writeMetro(known, {})! }), line = { fill: { type: 'solid', color: { rgb: 'BFBFBF' } }, width: 0.75 } as const;
+  expect(read({ type: 75, props: { ...beside({ type: 'picture', id: '1025', frame, line, image: { type: 'image' } }), pib: picture } })).toMatchObject({ type: 'picture', line, image: { media: 'image1.png' } });
+  const filled = beside({ type: 'shape', id: '1025', frame, geometry: { preset: 'rect' }, fill: { type: 'image', opacity: 0.5 } });
+  expect(read({ type: 1, props: { ...filled, fillType: 3, fillBlip: picture } }).fill).toMatchObject({ type: 'image', opacity: 0.5, media: 'image1.png' });
+});
+
 test('of text that is not there nothing is said about how it lies', () => {
   const props = { cdirFont: 2 };
   expect(read({ type: 1, props }, { turnsText: true }).body).toBeUndefined();

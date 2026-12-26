@@ -16,7 +16,7 @@ import { writeNumberFormat } from './numbers.ts';
 import type { OdtTarget } from './write-context.ts';
 import { readRoom, type Kind } from './areas.ts';
 import { isOnlyEnd } from './ends.ts';
-import { isStandIn } from './pages.ts';
+import { isStandIn, STANDARD_GRID } from './pages.ts';
 import { ChangeWriter } from './write-changes.ts';
 import { TextWriter, writeStory, type FirstBlock } from './write-text.ts';
 
@@ -121,7 +121,7 @@ const CONTROL_END = { type: 'controlEnd', block: true } as unknown as Block;
 
 // ---- writing ----
 
-export interface WrittenPages { readonly body: readonly XmlElement[]; readonly masters: readonly XmlElement[] }
+export interface WrittenPages { readonly body: readonly XmlElement[]; readonly masters: readonly XmlElement[]; readonly grid: XmlElement | undefined }
 
 export function writePages(document: WordDocument, target: OdtTarget, master: OdtTarget): WrittenPages {
   const masters = new MasterWriter(document, master), all = pagesOf(document), controls = new Controls();
@@ -136,7 +136,7 @@ export function writePages(document: WordDocument, target: OdtTarget, master: Od
       return shell || !equal(own, columns) || start || end ? [writeSection(part.props, shell, { start, end }, room, elements, target)] : elements;
     });
   });
-  return { body, masters: masters.elements() };
+  return { body, masters: masters.elements(), grid: masters.grid() };
 }
 
 const roomOf = ({ width, marginLeft, marginRight, gutter = 0 }: SectionProps): number => Math.max(width - marginLeft - marginRight - gutter, 10);
@@ -180,6 +180,7 @@ class MasterWriter {
   readonly #document: WordDocument;
   readonly #target: OdtTarget;
   readonly #masters: Master[] = [];
+  readonly #grids = new Set<string>();
   readonly #stories = new Map<string, XmlElement>(); // what is written: a thousand sections can have the same header
 
   constructor(document: WordDocument, target: OdtTarget) {
@@ -241,12 +242,18 @@ class MasterWriter {
     }, content));
   }
 
+  // Which kind the grids are of, which is said for all pages: that of Word, unless the file had LibreOffice's own.
+  grid(): XmlElement | undefined {
+    return this.#grids.size ? xml('style:default-page-layout', null, xml(LAYOUT, { [STANDARD_GRID]: `${!this.#grids.has('false')}` })) : undefined;
+  }
+
   // `usual`: what most pages of the section have. If a first one has no header, its text begins where theirs stands.
   #layout(name: string, props: SectionProps, kept: readonly XmlElement[], stories: Stories, usual: Stories, usage: Usage | undefined): XmlElement {
     const { width, height, landscape, marginTop, marginBottom, marginLeft, marginRight, headerDistance, footerDistance, headerRoom, footerRoom, gutter, gutterSide, borders, pageNumbers, grid, rtl, direction } = props, { out } = this.#target, { background, backgroundFill, settings } = this.#document;
     const own = kept.find((element) => element.name === LAYOUT), attributes: Record<string, string | undefined> = { ...own?.attributes }, children: XmlElement[] = own?.children.filter(isElement) ?? [];
     const edges = { top: Object.keys({ ...stories.header, ...usual.header }).length ? headerDistance : Math.abs(marginTop), bottom: Object.keys({ ...stories.footer, ...usual.footer }).length ? footerDistance : Math.abs(marginBottom), left: marginLeft, right: marginRight };
     edges[settings.gutterAtTop && !settings.mirrorMargins ? 'top' : gutterSide === 'right' || (rtl && !settings.mirrorMargins) ? 'right' : 'left'] += gutter ?? 0; // part of a margin here
+    if (grid?.type) this.#grids.add(attributes[STANDARD_GRID] ?? 'true');
     const lines: Partial<Record<Side, BorderLine>> = {};
     for (const side of SIDES) {
       const line = borders?.[side], edge = edges[side];

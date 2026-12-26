@@ -9,10 +9,11 @@ import { mergeLayers, type OdfStyle, type OdfStyles } from '../../core/odf/style
 import { characterReader } from '../../core/odf/text.ts';
 import { angle, color, complexColor, encodeName, length, words, type Attributes, type Mutable } from '../../core/odf/values.ts';
 import { child, type XmlElement } from '../../core/package/xml.ts';
-import type { CharacterProps } from '../../core/text/properties.ts';
+import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { formatOver, internFormat, NORMAL } from '../format.ts';
 import type { CellAlign, CellBorder, CellBorders, CellFill, CellFont, CellFormat, NamedStyle } from '../model.ts';
 import { indentStep } from './indent.ts';
+import { linkOf, LINKS } from './links.ts';
 
 export const DEFAULT = 'Default';
 const FAMILY = 'table-cell', CELL = 'style:table-cell-properties', TEXT = 'style:text-properties', PARAGRAPH = 'style:paragraph-properties';
@@ -58,6 +59,16 @@ export class FormatReader {
     const named = this.#styles.chain(style).findLast((one) => this.#names.has(one)), base = named && this.#names.get(named)!;
     return internFormat({ ...(base !== undefined && { style: base }), ...(style.automatic && formatOver(entryOf(this.styles, base ?? NORMAL)!.format, this.#full(style))) });
   }
+
+  // A link that cells have by their style: those with numbers and formulas, and empty ones.
+  link(name: string): Hyperlink | undefined {
+    if (!this.#links.has(name)) {
+      const elements = this.#styles.chain(this.#styles.find(FAMILY, name)).flatMap(({ element }) => LINKS.flatMap((kind) => child(child(element, CELL), kind) ?? [])), { 'xlink:href': href, 'office:title': title } = elements.at(-1)?.attributes ?? {};
+      this.#links.set(name, href ? linkOf(href, title) : undefined);
+    }
+    return this.#links.get(name);
+  }
+  readonly #links = new Map<string, Hyperlink | undefined>();
 
   // Whether cells of the style look different under conditions that the style itself has (style:map).
   hasConditions(name: string): boolean {
@@ -195,7 +206,7 @@ function readAlign(cell: Attributes, paragraph: Attributes, normal: CellFont | u
   else if (source === 'value-type') result.horizontal = 'general';
   else if (side) result.horizontal = side === 'justify' && paragraph['css3t:text-justify'] === 'distribute' ? 'distributed' : side;
   const vertical = VERTICAL.read(cell['style:vertical-align']);
-  if (vertical) result.vertical = vertical === 'justify' && cell['loext:vertical-justify'] === 'distribute' ? 'distributed' : vertical;
+  if (vertical) result.vertical = vertical === 'justify' && (cell['loext:vertical-justify'] ?? cell['style:vertical-justify']) === 'distribute' ? 'distributed' : vertical;
   if (cell['fo:wrap-option']) result.wrap = cell['fo:wrap-option'] === 'wrap';
   if (cell['style:shrink-to-fit']) result.shrink = cell['style:shrink-to-fit'] === 'true';
   const turned = angle(cell['style:rotation-angle']);

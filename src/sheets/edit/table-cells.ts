@@ -13,7 +13,7 @@ import { formatValue } from '../number/format.ts';
 import { intersection, parseRange, rangeName, sameName } from '../refs.ts';
 import { escaped, tablesOf, totalIn, TOTALS, type TableHere, type TotalFunction } from '../tables.ts';
 import { cellWith, isIn, putCells, type CellChange, type Place, type SheetCommand } from './selection.ts';
-import { textsIn } from './texts.ts';
+import { textsIn, withFormulas } from './texts.ts';
 
 export { escaped, tablesOf, totalIn, type TableHere };
 
@@ -292,9 +292,9 @@ export interface FormulaPlace {
 export function rewriteFormulas(workbook: Workbook, change: (formula: string, at: FormulaPlace) => string): Op[] {
   const ops: Op[] = [];
   for (const { path, text, kind } of textsIn(workbook, [])) {
-    if (kind !== 'formula' && kind !== 'name' && kind !== 'relative') continue;
+    if (kind !== 'formula' && kind !== 'name' && kind !== 'relative' && kind !== 'control') continue;
     const [first, sheet, list, item] = path as (string | number)[], at = first === 'sheets' ? { sheet: sheet as number } : {};
-    const now = change(text, { column: -1, ...at, ...(list === 'tables' && { table: item as number }) });
+    const now = withFormulas(text, kind, (formula) => change(formula, { column: -1, ...at, ...(list === 'tables' && { table: item as number }) }));
     if (now !== text) ops.push({ path, set: now });
   }
   workbook.sheets.forEach((sheet, index) => {

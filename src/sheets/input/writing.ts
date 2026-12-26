@@ -10,7 +10,7 @@ import { withMerges } from '../layout/navigate.ts';
 import type { Workbook } from '../model.ts';
 import { rangeName } from '../refs.ts';
 import { moveOn, moveTo, type SheetView } from './moving.ts';
-import { gapAt, isFormula, referenceTo, separatorOf, turnReferences } from './picking.ts';
+import { gapAt, isFormula, referenceTo, separatorOf, turnReferences, type Span } from './picking.ts';
 import { tableReferenceTo } from './table-picking.ts';
 import { sheetOf } from './selection.ts';
 import type { Editing, SheetInputOptions, SheetState } from './state.ts';
@@ -94,6 +94,14 @@ export function writingIn({ view, context = {}, completes = true }: Pick<SheetIn
         : gap?.[0] !== gap?.[1] || !gap ? undefined
         : index === sheetOf(selection) ? select(index, cellRange(selected(document, selection).active)) : select(index, cellRange({ row, column }));
       return from && pick(document, selection, moveTo(document, from, press, view()));
+    },
+
+    // Another name in the place of the one from `at` to `end`, whose cells have been dragged. The caret stays behind what it is behind.
+    rename(selection: SheetSelection, [at, end]: Span, name: string, cells: SheetSelection): SheetCommand {
+      const { picked, problem: _, ...old } = input.editing!, now = at + name.length;
+      const along = (index: number): number => (index >= end ? index + now - end : index > at ? now : index);
+      const again = picked && (picked.at === at ? { at, end: now, cells } : { ...picked, at: along(picked.at), end: along(picked.end) });
+      return write({ ...old, text: old.text.slice(0, at) + name + old.text.slice(end), from: along(old.from), to: along(old.to), ...(again && { picked: again }) }, selection);
     },
 
     turn(selection: SheetSelection): SheetCommand | undefined { // F4

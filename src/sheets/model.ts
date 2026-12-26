@@ -348,28 +348,40 @@ export interface Slicer {
   readonly columns?: number;
   readonly rowHeight?: number;             // points
   readonly first?: number;                 // of the rows of buttons that are in sight, from 0
+  readonly locked?: boolean;               // cannot be moved or sized
+  readonly cache?: string;                 // 'Slicer_City', a name as formulas have them: those with the same one filter as one
   readonly items: SlicerItems;
 }
 export type SlicerItems =
-  | { readonly from: 'table'; readonly table: string; readonly column: number; readonly descending?: boolean } // the id of the table, whose filter says what is chosen
+  // `table` is an id. Its filter says what is chosen
+  | { readonly from: 'table'; readonly table: string; readonly column: number } & SlicerOrder
   | {
     readonly from: 'pivot';
     // `empty`: nothing is left of it by other filters. `value`: the item of the field, if that is not the text
     readonly list: readonly { readonly text: string; readonly value?: PivotValue; readonly chosen?: boolean; readonly empty?: boolean }[];
-    readonly field?: string;               // of the pivot tables' data, whose `hidden` items there say what is chosen
-    readonly pivots?: readonly SlicedPivot[];
-  }
+    readonly gone?: false;                 // without those that the data has no longer
+    readonly cube?: string;                // XML of one of a cube, which is written as it was
+  } & SlicedField & SlicerOrder
   | {
     readonly from: 'dates';
     readonly level: 'years' | 'quarters' | 'months' | 'days';
-    readonly start: string;                // the first and the last day there are, as 'yyyy-mm-dd'
+    readonly start: string;                // the first day there is and the one after the last, as 'yyyy-mm-dd'
     readonly end: string;
-    readonly chosen?: { readonly start: string; readonly end: string };
+    readonly chosen?: { readonly start: string; readonly end: string }; // the first and the last one
     readonly scroll?: string;              // the day at the left edge
     readonly hides?: readonly ('selection' | 'level' | 'scrollbar')[];
-    readonly field?: string;               // of the pivot tables' data
-    readonly pivots?: readonly SlicedPivot[];
-  };
+  } & SlicedField;
+interface SlicerOrder {
+  readonly descending?: boolean;
+  readonly listOrder?: false;              // days and months are texts like others
+  readonly noData?: 'inPlace' | 'plain' | 'hidden'; // buttons of which other filters leave nothing. Absent: they are pale, and the last
+}
+// What pivot tables say of it is what counts: a slicer's `hidden` items, a timeline's filter 'dateBetween'.
+interface SlicedField {
+  readonly field?: string;                 // of the pivot tables' data
+  readonly pivots?: readonly SlicedPivot[];
+  readonly data?: string;                  // key in `pivotCaches`, for when there are no `pivots`
+}
 export interface SlicedPivot {
   readonly sheet: string;                  // its id
   readonly name: string;

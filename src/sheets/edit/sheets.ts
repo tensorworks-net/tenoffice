@@ -12,7 +12,7 @@ import { prefixName, sameName } from '../refs.ts';
 import { renameInFormula, shiftReferences } from '../shift.ts';
 import { nothing, type CellChange, type SheetCommand, type SheetSelection } from './selection.ts';
 import { freeTableName } from './table-cells.ts';
-import { textsIn } from './texts.ts';
+import { textsIn, withFormulas } from './texts.ts';
 
 const first = (sheet: number): SheetSelection => ({ path: ['sheets', sheet], ranges: 'A1', active: 'A1' });
 const indexOf = ({ path }: SheetSelection): number => path[1] as number;
@@ -156,7 +156,10 @@ export function duplicateSheet(
     }
   });
   const texts = [...textsIn(sheet, ['sheets', index])]
-    .flatMap(({ path, text, kind }): Op[] => (kind !== 'title' && own(text) !== text ? [{ path: path.slice(2), set: own(text) }] : []));
+    .flatMap(({ path, text, kind }): Op[] => {
+      const now = kind === 'title' ? text : withFormulas(text, kind, own);
+      return now === text ? [] : [{ path: path.slice(2), set: now }];
+    });
   const ids = new Map((sheet.comments ?? []).map((comment) => [comment.id, newGuid()])), copy = applyAll(sheet, texts);
   const drawings = copies((copy.drawings ?? []).map(({ drawing }) => drawing)).drawings;
   const made: Sheet = {

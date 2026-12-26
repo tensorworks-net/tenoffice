@@ -19,7 +19,7 @@ import { areaName, areaOf, parseRange } from '../refs.ts';
 import { writeRows, type CellSource } from './cells.ts';
 import { BAGS, writeBags } from './checkboxes.ts';
 import { writePeople } from './comments.ts';
-import { mergeExtra, parseExtra, sorted } from './extra.ts';
+import { mergeExtra, parseExtra, sorted, writeExtensions } from './extra.ts';
 import { writeExternal } from './externals.ts';
 import { escape, escapeInline, writeFields } from './fields.ts';
 import { writeFormula } from './formula.ts';
@@ -31,6 +31,7 @@ import { restoreCodes, restoreFonts } from './codes.ts';
 import { completed, writePivotCache } from './pivot-cache-write.ts';
 import { CALCULATION, FILTER_NAME, NAME, PROTECTION } from './read.ts';
 import { writeSheet } from './sheet-write.ts';
+import { slicerWriter } from './slicers-write.ts';
 import { completeText, withFontIds, writeText } from './strings.ts';
 import { StyleWriter } from './styles.ts';
 
@@ -50,7 +51,7 @@ export interface SharedString {
 const XML_TARGET: PartTarget = {
   extension: 'xml',
   read: (file, part) => file.xml(part),
-  put: (file, part, type, element) => file.set(part, type, writeXml(element, { prefix: 'x' })),
+  put: (file, part, type, element) => file.set(part, type, writeXml(element, { prefix: /^x1\d(?=:)/.exec(element.name)?.[0] ?? 'x' })),
   sheet(file, part, type, element, cells) {
     const text = writeXml(element, { prefix: 'x' }), at = text.indexOf('<sheetData/>'), { grid } = cells;
     if (at < 0 || (!grid.used && !grid.rowInfos.length)) return file.set(part, type, text);
@@ -218,6 +219,7 @@ export async function writePackage(
 
   // ---- sheets ----
 
+  const slicers = slicerWriter(workbook, extension, onWarning);
   const sheetIds = sheets.map((sheet) => {
     const { relationship, uri } = SHEETS[sheet.type ?? 'worksheet'];
     return file.relate(workbookPart, relationship, partOf(sheet), uri ? { uri } : {});
@@ -240,6 +242,7 @@ export async function writePackage(
         attributes: { ...definition.attributes, 'r:id': file.relate(part, 'pivotCacheRecords', name) },
       };
     }
+    definition = slicers.known(key, number, definition);
     return [{ key, number, part, cache, id: relate(part, 'pivotCacheDefinition', TYPES.pivotCache, definition) }];
   });
   let pivots = 0;
@@ -263,7 +266,7 @@ export async function writePackage(
       isActive: i === activeSheet,
       normal,
       tableNumber: (id) => tableNumbers.get(id)!,
-      pivot, restore, onWarning,
+      pivot, restore, onWarning, slicers: slicers.views(i),
     });
 
   // ---- the workbook ----
@@ -317,9 +320,11 @@ export async function writePackage(
     return xml('x:externalReference', { 'r:id': relate(part, 'externalLink', TYPES.external, element ?? xml('x:externalLink')) });
   });
 
+  const places = { sheet: (id: string) => numbers.get(id), table: (id: string) => tableNumbers.get(id) };
+  const cacheLists = slicers.lists(caches, slicers.writeCaches(file, workbookPart, target, places));
   const { calculation, protection } = workbook,
     calculating = writeFields(calculation, CALCULATION),
-    definedNames = writeNames(workbook);
+    definedNames = [...writeNames(workbook), ...slicers.names];
   target.put(
     file, workbookPart, type,
     mergeExtra(
@@ -343,11 +348,8 @@ export async function writePackage(
           externals.length > 0 && xml('x:externalReferences', null, externals),
           definedNames.length > 0 && xml('x:definedNames', null, definedNames),
           xml('x:calcPr', calculating),
-          caches.length > 0 &&
-            xml(
-              'x:pivotCaches', null,
-              caches.map(({ number, id }) => xml('x:pivotCache', { 'cacheId': number, 'r:id': id })),
-            ),
+          cacheLists.pivots,
+          writeExtensions(cacheLists.extensions),
         ),
       ),
       extra,
@@ -373,7 +375,7 @@ export function numbered(ids: readonly string[], least = 1): Map<string, number>
   return result;
 }
 
-const PARTS_OF_ONE = /^application\/vnd\.ms-excel\.(?!.*\+xml$)|\.spreadsheetml\.(?!printerSettings)|\.slicer(?:Cache)?\+xml$/;
+const PARTS_OF_ONE = /^application\/vnd\.ms-excel\.(?!.*\+xml$)|\.spreadsheetml\.(?!printerSettings)/;
 const EMBEDDED =
   /\.spreadsheetml\.(?:sheet|template)$|^application\/vnd\.ms-excel\.(?:sheet|template|addin)\.(?:binary\.)?macroEnabled(?:\.12)?$/i;
 

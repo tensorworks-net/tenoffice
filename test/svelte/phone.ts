@@ -76,7 +76,7 @@ async function letter(phone: OnPhone, trial: Trial): Promise<void> {
 
 async function budget(phone: OnPhone, trial: Trial): Promise<void> {
   const { page, fingers, says } = phone;
-  await fingers.tap([60, 465]);            // below the table
+  await fingers.tap([60, (await page.locator('.window').boundingBox())!.y + 342]); // between the table and the chart
   await page.waitForTimeout(200);
   await trial.picture(page, 'phone-sheet');
   await withKeyboard(phone, async () => {
@@ -104,7 +104,9 @@ async function company({ page, fingers, says }: OnPhone, trial: Trial): Promise<
 async function scrolls({ page, fingers, says }: OnPhone, { browser }: Trial): Promise<void> {
   if (browser !== 'chromium') return;
   const top = (): Promise<number> => page.evaluate(() => document.querySelector('.window')!.scrollTop), before = await top();
-  await fingers.drag([[200, 420]], [[200, 180]]);
+  const isFar = await page.evaluate(() => { const { scrollTop, scrollHeight, clientHeight } = document.querySelector('.window')!; return scrollTop > (scrollHeight - clientHeight) / 2; });
+  const [from, to] = isFar ? [180, 420] : [420, 180]; // to where there is more
+  await fingers.drag([[200, from]], [[200, to]]);
   await page.waitForTimeout(500);
   const after = await top();
   says('a finger scrolls', after !== before && Math.abs(after - before) > 50, [before, after]);

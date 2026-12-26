@@ -189,19 +189,22 @@ function placeInside(slice: Slice, label: PointLabel['label']): Point | undefine
   const { from, to, outer, squash = 1 } = slice, half = (to - from) / 2, angle = (from + to) / 2, [dx, dy] = onCircle([0, 0], 1, angle), rim = outer - 1;
   if (half >= WIDE && Math.abs(dx) > Math.abs(dy)) {
     const level = dy * rim, x = Math.sqrt(rim ** 2 - (Math.abs(level) + label.height / 2 / squash) ** 2) - label.width / 2, at: Point = [Math.sign(dx) * x, level * squash];
-    if (x > 0 && isWithin(slice, label, at)) return at;
+    if (x > 0 && isTextWithin(slice, label, at)) return at;
   }
   for (let off = 0; off < half; off += ASIDE) for (const turned of off ? [angle + off, angle - off] : [angle]) {
     const middle = farthestIn(slice, label, turned), [x, y] = onCircle([0, 0], middle, turned), at: Point = [x, y * squash];
-    if (middle > 0 && isWithin(slice, label, at)) return at;
+    if (middle > 0 && isTextWithin(slice, label, at)) return at;
   }
   return undefined;
 }
 
-// Whether the text of a label is within its slice there.
-function isWithin({ from, to, squash = 1 }: Slice, { width, height }: PointLabel['label'], [x, y]: Point): boolean {
-  const half = (to - from) / 2, w = width / 2 - INSETS.insetLeft, h = height / 2 - INSETS.insetTop;
-  return half >= 90 || [[x - w, y - h], [x + w, y - h], [x - w, y + h], [x + w, y + h]].every(([cx, cy]) => Math.abs(((Math.atan2(cx!, -cy! / squash) * 180) / Math.PI - (from + to) / 2 + 900) % 360 - 180) <= half + 0.3);
+const isTextWithin = (slice: Slice, { width, height }: PointLabel['label'], at: Point): boolean => isWithin(slice, at, width / 2 - INSETS.insetLeft, height / 2 - INSETS.insetTop, 0.3);
+
+// Whether the corners of a box are between the sides of a slice: that of half this width and height around a point as seen from
+// the center. They may be `beyond` them by some degrees.
+export function isWithin({ from, to, squash = 1 }: Slice, [x, y]: Point, w: number, h: number, beyond = 0): boolean {
+  const half = (to - from) / 2, middle = (from + to) / 2;
+  return half >= 90 || [[x - w, y - h], [x + w, y - h], [x - w, y + h], [x + w, y + h]].every(([cx, cy]) => Math.abs((((Math.atan2(cx!, -cy! / squash) * 180) / Math.PI - middle) % 360 + 540) % 360 - 180) <= half + beyond);
 }
 
 const STEP = 1, FARTHEST = 60, ROUNDS = 120;  // degrees

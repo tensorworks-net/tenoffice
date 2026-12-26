@@ -1,7 +1,8 @@
 // Where the parts of form controls are: what is painted there, and what a click there is on.
 import type { Rect } from '../../../core/paint/scene.ts';
 import { PIXEL } from '../sizes.ts';
-import { type ControlState, isOn, numberIn, whole } from './state.ts';
+import { isOn, whole } from './settings.ts';
+import { type ControlState, numberIn } from './state.ts';
 
 const BUTTON = 16 * PIXEL;
 

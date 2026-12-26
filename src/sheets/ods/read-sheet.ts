@@ -57,6 +57,7 @@ export class SheetReader {
   readonly conditions = new Map<string, RangeCollector>(); // by the cell style that has them
   readonly merges: string[] = [];
   readonly #merged = new Int32Array(MAX_COLUMNS).fill(-1); // the last row that a merged cell has in each column
+  readonly linked = new Map<string, RangeCollector>(); // by the cell style that has a link
   readonly links: { readonly range: string; readonly link: Hyperlink }[] = [];
   readonly held: { readonly element: XmlElement; readonly row: number; readonly column: number }[] = []; // notes and drawings in cells
   readonly rowBreaks: number[] = [];
@@ -173,6 +174,7 @@ export class SheetReader {
       column = to + 1;
       const name = attributes['table:style-name'], own = name === undefined ? usual : formats.of(name) ?? usual;
       if (name !== undefined && formats.hasConditions(name)) this.#collect(this.conditions, name, at, from, count, to - from + 1);
+      if (name !== undefined && formats.link(name)) this.#collect(this.linked, name, at, from, count, to - from + 1);
       const validation = attributes['table:content-validation-name'];
       if (validation !== undefined) this.#collect(this.validations, validation, at, from, count, to - from + 1);
       const across = attributes['table:number-columns-spanned'], down = attributes['table:number-rows-spanned'];

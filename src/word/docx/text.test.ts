@@ -295,6 +295,10 @@ test('a place in percent has one in points with it, for others', () => {
   const at = '<mc:AlternateContent><mc:Choice Requires="wp14"><wp:positionH relativeFrom="page"><wp14:pctPosHOffset>50000</wp14:pctPosHOffset></wp:positionH></mc:Choice><mc:Fallback><wp:positionH relativeFrom="page"><wp:posOffset>127000</wp:posOffset></wp:positionH></mc:Fallback></mc:AlternateContent>';
   const document = documentOf(p(`<w:r>${picture(graphic).replace('<wp:inline', '<wp:anchor').replace('</wp:inline>', '</wp:anchor>').replace('<wp:extent', `${at}<wp:extent`)}</w:r>`), { image1: new Uint8Array([1]) });
   expect(embedOf(document, 'drawing')).toMatchObject({ anchor: { x: { relativeTo: 'page', percent: 0.5, offset: 10 } } });
+  // Some have both within the one position, which Word reads as well (word-floats.docx F39).
+  const inside = '<wp:positionH relativeFrom="page"><mc:AlternateContent><mc:Choice Requires="wp14"><wp14:pctPosHOffset>50000</wp14:pctPosHOffset></mc:Choice><mc:Fallback><wp:posOffset>127000</wp:posOffset></mc:Fallback></mc:AlternateContent></wp:positionH>';
+  const other = documentOf(p(`<w:r>${picture(graphic).replace('<wp:inline', '<wp:anchor').replace('</wp:inline>', '</wp:anchor>').replace('<wp:extent', `${inside}<wp:extent`)}</w:r>`), { image1: new Uint8Array([1]) });
+  expect(embedOf(other, 'drawing')).toMatchObject({ anchor: { x: { relativeTo: 'page', percent: 0.5, offset: 10 } } });
   expect(bodyOf(document)).toContain(at);
 });
 

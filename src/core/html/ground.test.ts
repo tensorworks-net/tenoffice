@@ -28,6 +28,16 @@ test('nearly black on white is no color either, but what stands out is', () => {
   expect(colors(on(plain, 'most of the text') + on(`${plain};color:#c00`, 'red') + on(`${plain};color:#6b7280`, 'remark'))).toEqual(['most of the text: none on none', 'red: CC0000 on none', 'remark: 6B7280 on none']);
 });
 
+test('a heading that is clearer than the text has no color either', () => {
+  expect(colors('<div style="background:#fff;color:#202122"><h2 style="color:#101418">Title</h2><p>much more text</p></div>')).toEqual(['Title: none on none', 'much more text: none on none']);
+});
+
+test('the caption of a table stands outside of its ground', () => {
+  const table = '<table style="background:#f8f9fa;color:#202122"><caption>Sizes</caption><tr><td>A5</td></tr></table>';
+  expect(colors(`<div style="background:#fff;color:#202122"><p>much text around it</p>${table}</div>`)).toEqual(['much text around it: none on none', 'Sizes: none on F8F9FA', 'A5: 202122 on F8F9FA']);
+  expect(colors(`<p style="background:#fff;color:#202122">much text before it</p>${table}`)).toEqual(['much text before it: none on none', 'Sizes: none on F8F9FA', 'A5: 202122 on F8F9FA']);
+});
+
 test('what has a ground of its own keeps it with the color that is read there', () => {
   expect(colors(`<div style="background:#111;color:#eee"><p>much text that is light</p><p style="background:#fde68a;color:#111">note</p></div>`)).toEqual(['much text that is light: none on none', 'note: 111111 on FDE68A']);
 });

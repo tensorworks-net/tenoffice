@@ -1,6 +1,5 @@
 // What stands in a line like a letter: how much room pictures, equations, text with ruby and the line above notes take.
 import { layoutParagraph, type LayoutParagraph, type ObjectPiece, type ParagraphLayout, type TextStyle } from '../../core/text/layout.ts';
-import { reachFrom } from '../../core/drawing/geometry/reach.ts';
 import type { Rect } from '../../core/paint/scene.ts';
 import { graphemes, letterCount } from '../../core/text/layout/characters.ts';
 import { isParagraph, plainText, type RichText } from '../../core/text/text.ts';
@@ -8,6 +7,7 @@ import type { InlineDrawing, Ruby, WordEmbed } from '../model.ts';
 import { paintLines } from '../../core/text/layout/paint.ts';
 import type { Context } from './context.ts';
 import type { Extents, PageFacts } from './format.ts';
+import { keptFree, overhangOf } from './obstacles.ts';
 import { turnedSides, type Turn } from './turn.ts';
 
 const RULE_LENGTH = 144;                   // of the line above notes: two inches
@@ -28,13 +28,8 @@ export function sizeOfObject(context: Context, embed: WordEmbed, style: TextStyl
   }
 }
 
-const NONE = { top: 0, right: 0, bottom: 0, left: 0 };
-const overhangOf = ({ overhang, drawing: { frame } }: InlineDrawing): NonNullable<InlineDrawing['overhang']> => (frame ? reachFrom(frame, overhang) : overhang) ?? NONE;
 // In Writer the margins of a drawing count in a line, too.
-function sidesOf({ countsMargins }: Context, embed: InlineDrawing): NonNullable<InlineDrawing['overhang']> {
-  const sides = overhangOf(embed), { margin } = embed;
-  return countsMargins && margin ? { top: sides.top + margin.top, right: sides.right + margin.right, bottom: sides.bottom + margin.bottom, left: sides.left + margin.left } : sides;
-}
+const sidesOf = ({ countsMargins }: Context, embed: InlineDrawing): NonNullable<InlineDrawing['overhang']> => (countsMargins ? keptFree : overhangOf)(embed);
 
 // A rule takes all of the line, wherever in it it is drawn.
 function drawingExtents(context: Context, embed: InlineDrawing, column: number, facts: PageFacts): Extents {

@@ -54,7 +54,7 @@ const RIGHT: ReadonlySet<TableCell['kind']> = new Set(['number', 'currency', 'da
 function textOf(reading: Reading, table: IwaTable, cell: TableCell | undefined, style: number | undefined): RichText {
   const storage = cell?.kind === 'rich' ? table.storageOf(cell) : undefined;
   if (storage) return storyText(reading, storage, style);
-  const { character, paragraph: look } = textLook(reading, style), text = !cell ? '' : cell.kind === 'text' ? table.textOf(cell) ?? '' : cell.kind === 'error' ? ERROR : shownValue(cell, reading.formatOf(table.formatOf(cell)));
+  const { character, paragraph: look } = textLook(reading, style), text = !cell ? '' : cell.kind === 'text' ? table.textOf(cell) ?? '' : cell.kind === 'error' ? ERROR : table.chosen(cell) ?? shownValue(cell, reading.formatOf(table.formatOf(cell)));
   // What is a number stands at the right if nobody has said where.
   const props: ParagraphProps = cell && RIGHT.has(cell.kind) && (look.align ?? 'start') === 'start' ? { ...look, align: 'right' } : look;
   return { blocks: visible(text).split('\n').map((line) => paragraph(line ? [run(line, character)] : [], props, character)) };

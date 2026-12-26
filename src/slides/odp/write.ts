@@ -92,18 +92,18 @@ class SlideWriter {
     const { presentation, out, nameOf, newId } = this.#shared, { page: master, arrangement } = this.#masters.of(slide.layout), sheet = sheetOf(presentation, slide), { transition, hidden, showMasterShapes } = slide;
     const footers = this.footers.page(slide.shapes, sheet, showMasterShapes === false ? new Map() : master.edges, master.sheet, this.#fromOdf), timing = withClicks(slide.timing, footers.own), ids = idsFor(footers.own, newId, timing ? targetsOf(timing, footers.own) : []);
     const writer = new PageWriter(this.#shared, sheet, footers.own, { book: out.content, styles: master.styles, ids, diagram: this.#diagrams?.(slide), playedAs: playersIn(timing) }), shapes = footers.own.map((drawing) => writer.write(drawing));
-    const page = newId(), animations = writeTiming(timing, transition, { out, page, drawings: footers.own, ids, newId });
+    const page = newId(), sound = this.#sound(transition), animations = writeTiming(timing, transition, { out, page, drawings: footers.own, ids, newId, ...(sound !== undefined && { sound }) });
     const style = pageStyle(fillOfBackground(slide.background, sheet.theme), {
       'presentation:background-visible': 'true', 'presentation:background-objects-visible': showMasterShapes === false ? 'false' : 'true', ...footers.look, 'presentation:visibility': hidden ? 'hidden' : undefined, ...(transition && writeTransition(transition, (message) => out.warn(message))),
-    }, [this.#sound(transition)], out.content, this.#shared, presentation);
+    }, [sound === undefined ? undefined : xml('presentation:sound', { 'xlink:href': sound, 'xlink:type': 'simple', 'xlink:show': 'new', 'xlink:actuate': 'onRequest' })], out.content, this.#shared, presentation);
     return xml('draw:page', {
       'draw:name': nameOf(slide.id), 'draw:style-name': style, 'draw:master-page-name': master.name, 'presentation:presentation-page-layout-name': arrangement, ...(animations && { 'draw:id': page, 'xml:id': page }), ...footers.attributes,
     }, restoreElements(slide.extra, out.content, (name) => name === 'office:forms'), shapes, animations, this.#notes(slide, number, master.styles), writeComments(slide.comments, presentation.commentAuthors));
   }
 
-  #sound(transition: Transition | undefined): XmlElement | undefined {
-    const sound = transition?.sound, path = typeof sound === 'object' && !this.#shared.out.flat ? this.#shared.out.media.path(sound.media, 'Media') : undefined;
-    return path === undefined ? undefined : xml('presentation:sound', { 'xlink:href': path, 'xlink:type': 'simple', 'xlink:show': 'new', 'xlink:actuate': 'onRequest' });
+  #sound(transition: Transition | undefined): string | undefined {
+    const sound = transition?.sound;
+    return typeof sound === 'object' && !this.#shared.out.flat ? this.#shared.out.media.path(sound.media, 'Media') : undefined;
   }
 
   // Where there is a master for notes, every slide has a page for them.

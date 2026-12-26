@@ -108,7 +108,8 @@ An application paints on every keystroke, with mostly the same objects in the sc
 - [~] Without that an item of a list is a paragraph that begins with its number or bullet
 - [x] The language of the document and of what is in another (14.9.2); the title in the window's title bar
 - [x] PDF/A-2 and, with files inside, PDF/A-3, levels a, b and u (`archive`; ISO 19005-2 and -3). It needs `fonts` from files.
-  veraPDF passes level 3a for the first five pages of all 537 documents tried, 96 of them found by comments in their names, 84 by controls
+  veraPDF passes level 3a for the first five pages of all 537 documents tried (96 of them have comments in their names and 84 controls;
+  some may be in two of the samples)
 - [~] PDF/UA-1 (`accessible`; ISO 14289-1): levels of headings are made regular, rows equally long, notes and fields are in the tree.
   veraPDF passes 461 of the same 537 documents. The other 76 have pictures that nobody has described
   What only a person can say is told to `onWarning`, with the pages: pictures without a description, no language, no title. Then the file
@@ -127,8 +128,8 @@ a photo of two million pixels on each in 1 s, 18 MB, with 80 MB for it, for phot
 - [x] Nothing of the browser's around it: no margins, date or address
 - [x] The fonts come along, only the glyphs that are needed, so what is printed has the same letters as the canvas
 - [x] Afterwards the frame, the addresses of the pictures and the title are as before
-- [x] Chromium: each sheet as large as its page, also of several sizes and turned. In 18 documents of all applications
-  nothing is where it should not be, but for shadows (1.8 % of one page)
+- [x] Chromium: each sheet as large as its page, also of several sizes and turned. Beside our PDF, 19 documents of
+  all applications differ in at most 0.4 % of a page, but for one with 1.1 %, along its edges, where nobody can see it
 - [~] Firefox: the sheets have the size of the paper that is chosen, and pages of another size are made smaller to fit, or turned
 - [~] Safari has one size of paper for all, so pages that lie among standing ones are turned. Tried with WebKitGTK, which is Safari's engine but not its
   dialog; and nobody has tried an iPhone
@@ -141,8 +142,8 @@ a photo of two million pixels on each in 1 s, 18 MB, with 80 MB for it, for phot
 - [x] PNG, JPEG and SVG everywhere; WebP where the canvas can write it (not in Safari)
 - [x] As wide or high as wanted, or at a density, which is noted in PNG and JPEG; with paper of any color, or none
 - [x] SVG with its fonts inside, as many glyphs as it needs, or with its letters as shapes, or with only the names of the fonts.
-  In Chromium, Firefox and WebKit without any of the fonts the first pages of 30 documents and 7 scenes differ from our PNG in 0.2 % of their area, with fonts
-  and with shapes. The one above 2 % has borders thinner than a pixel, which are a whole pixel in a PNG as on the screen
+  In Chromium, Firefox and WebKit without any of the fonts the first pages of 30 documents and 7 scenes differ from our PNG in 0.2 % of their
+  area on average, with fonts and with shapes. The one above 2 % has borders thinner than a pixel, which are a whole pixel in a PNG as on the screen
 - [~] Small capitals that a font does not have are drawn by the browser, but are left as small letters where they are shapes
 - [x] Emoji are pictures in both, for their fonts are large and not known to all programs
 - [x] One larger than any canvas is made in strips

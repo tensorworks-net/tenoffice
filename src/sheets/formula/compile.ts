@@ -5,11 +5,12 @@
 // it from a range where the range crosses the formula's row or column ("implicit intersection"). In the others it computes
 // with all values. `array` says which, and arguments that take arrays switch it on for what is inside of them.
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import type { DefinedName, SheetTable, Workbook } from '../model.ts';
+import type { DefinedName, Workbook } from '../model.ts';
 import type { Place, SheetPrefix } from '../refs.ts';
 import { type AreaNode, type BinaryOperator, type CallNode, chain, joinsPlaces, type Node, type TableNode } from './ast.ts';
 import { caller, type Run } from './call.ts';
 import { compare, orNothing, sameText, toNumber, toText } from './coerce.ts';
+import type { Directory } from './directory.ts';
 import { isForeignFunction } from './functions/index.ts';
 import { ARITHMETIC, arithmetic, combine, COMPARISONS, crossing, each } from './operators.ts';
 import { type At, type Definition, dereference, fewestArguments, mostArguments, paramAt, type Scope } from './signature.ts';
@@ -19,9 +20,22 @@ import { type Area, contains, intersect, isError, isTooMuch, Lambda, Matrix, NAM
 // Where a place in a formula is for the cell the formula stands in; undefined if it is off the sheet.
 export type Locate = (sheet: number, row: number, column: number) => readonly Area[] | undefined;
 
+// A place that a formula names. What is not fixed is how far it is from the formula's cell. Without a sheet it is on the formula's.
+export interface Spot {
+  readonly sheet: number | undefined;
+  readonly from: Place;
+  readonly to: Place | undefined;
+  readonly whole: 'rows' | 'columns' | undefined;
+}
+
 export interface Program {
   readonly run: Run;
   readonly precedents: readonly Locate[];  // the places whose values may matter
+  readonly spots: readonly Spot[];         // all that are named, also where only the place matters
+  readonly loose: boolean;                 // `precedents` has some that follow from more than `spots`
+  readonly named: boolean;                 // what it does depends on names, tables or the workbook as they were when it was compiled
+  readonly lost: boolean;                  // there is a #REF! in it
+  readonly everywhere: boolean;            // it means the same from whatever cell
   readonly volatile: boolean;
   readonly foreign: boolean;               // it needs what is not here: functions in VBA, a database, another workbook
   readonly position: boolean;              // see `Definition.position`
@@ -31,11 +45,7 @@ export interface Program {
 // What the compiler asks of the workbook.
 export interface Context {
   readonly workbook: Workbook;
-  readonly sheetCount: number;             // without those of other workbooks
-  sheetIndex(name: string, book?: string): number | undefined;
-  findName(name: string, from: number | undefined, prefix?: SheetPrefix): { readonly definition: DefinedName; readonly node: Node } | undefined;
-  findTable(name: string): { readonly sheet: number; readonly table: SheetTable; readonly area: Area } | undefined;
-  tableAt(sheet: number, row: number, column: number): { readonly sheet: number; readonly table: SheetTable; readonly area: Area } | undefined;
+  readonly directory: Pick<Directory, 'hasSheetNames' | 'sheetIndex' | 'findName' | 'findTable' | 'tableAt'>;
   findFunction(name: string): Definition | undefined;
   spill(sheet: number, row: number, column: number): Area | undefined; // what the formula of a cell fills
 }
@@ -43,7 +53,7 @@ export interface Context {
 // `base`: the cell that relative places are seen from. Without one all places are those that they name, as if each had its $.
 // Without a node: of a formula that cannot be read.
 export function compile(node: Node | undefined, base: Base | undefined, sheet: number | undefined, array: boolean, context: Context): Program {
-  if (!node) return { run: constant(NAME), precedents: [], volatile: false, foreign: true, position: false, functions: new Set() };
+  if (!node) return { ...EMPTY, run: constant(NAME), foreign: true, everywhere: !base };
   const compiler = new Compiler(base, sheet, context);
   let run: Run;
   try {
@@ -53,15 +63,22 @@ export function compile(node: Node | undefined, base: Base | undefined, sheet: n
     if (!isTooMuch(problem)) throw problem;
     run = constant(NUM);
   }
-  const { precedents, volatile, foreign, position, functions } = compiler;
-  return { run, precedents, volatile: volatile && !foreign, foreign, position: position && !foreign, functions };
+  const { precedents, spots, loose, named, lost, volatile, foreign, position, functions } = compiler;
+  return { run, precedents, spots, loose, named, lost, everywhere: !base, volatile: volatile && !foreign, foreign, position: position && !foreign, functions };
 }
+export const EMPTY: Omit<Program, 'run'> = {
+  precedents: [], spots: [], loose: false, named: false, lost: false, everywhere: false, volatile: false, foreign: false, position: false, functions: new Set(),
+};
 
 interface Base { readonly row: number; readonly column: number }
 
 class Compiler {
   readonly precedents: Locate[] = [];
+  readonly spots: Spot[] = [];
   readonly functions = new Set<string>();
+  loose = false;
+  named = false;
+  lost = false;
   volatile = false;
   foreign = false;
   position = false;
@@ -81,7 +98,9 @@ class Compiler {
   compile(node: Node, array: boolean): Run {
     switch (node.type) {
       case 'number': case 'text': case 'logical': return constant(node.value);
-      case 'error': return constant({ error: node.value });
+      case 'error':
+        this.lost ||= node.value === '#REF!';
+        return constant({ error: node.value });
       case 'missing': return constant(undefined);
       case 'array': return constant(Matrix.from(node.rows));
       case 'area': return this.#area(node);
@@ -98,9 +117,10 @@ class Compiler {
   // The result as one value, or as a matrix.
   value(node: Node, array: boolean): Run {
     if (node.type === 'area' && !node.to && !node.sheet) { // by far the most common
-      const locate = this.#place(node.from);
+      const locate = this.#place(node.from), from = this.#fromBase(node.from);
       this.precedents.push((sheet, row, column) => [locate(sheet, row, column)]);
-      const { row, column, fixedRow, fixedColumn } = this.#fromBase(node.from); // taken apart, as it is so common
+      this.spots.push({ sheet: undefined, from, to: undefined, whole: undefined });
+      const { row, column, fixedRow, fixedColumn } = from; // taken apart, as it is so common
       return (at) => at.book.read(at.sheet, wrap(fixedRow ? row : at.row + row, MAX_ROWS), wrap(fixedColumn ? column : at.column + column, MAX_COLUMNS));
     }
     if (!array) this.crosses(node);
@@ -127,8 +147,8 @@ class Compiler {
         return BRANCHES.has(name) && node.args.some((arg) => this.#isRange(arg, depth));
       }
       case 'name': {
-        const found = depth < 9 ? this.#context.findName(node.name, this.#sheet, node.sheet) : undefined;
-        return found ? this.#isRange(found.node, depth + 1) : !node.sheet && this.#context.findTable(node.name) !== undefined;
+        const { directory } = this.#context, found = depth < 9 ? directory.findName(node.name, this.#sheet, node.sheet) : undefined;
+        return found ? this.#isRange(found.node, depth + 1) : !node.sheet && directory.findTable(node.name) !== undefined;
       }
       default: return false;
     }
@@ -163,9 +183,12 @@ class Compiler {
     const whole = node.whole;
     const sheets = this.#sheets(node.sheet);
     if (sheets === null) {
+      this.lost = true;
       this.foreign ||= node.sheet?.book !== undefined;
       return constant(REF);
     }
+    if (sheets && sheets.length > 1) this.loose = true; // Excel leaves these as they are, whatever comes or goes in the sheets
+    for (const sheet of sheets ?? [undefined]) this.spots.push({ sheet, from: this.#fromBase(node.from), to: node.to && this.#fromBase(node.to), whole });
     const locate = (sheet: number, row: number, column: number): Area => {
       const first = from(sheet, row, column);
       if (!to) return first;
@@ -180,19 +203,20 @@ class Compiler {
   // undefined: the sheet the formula is on. null: there is no such sheet.
   #sheets(prefix: SheetPrefix | undefined): readonly number[] | undefined | null {
     if (!prefix || (prefix.sheet === undefined && prefix.book === undefined)) return undefined;
-    const first = this.#context.sheetIndex(prefix.sheet ?? '', prefix.book);
+    const { directory } = this.#context, first = directory.sheetIndex(prefix.sheet ?? '', prefix.book);
     if (first === undefined) return null;
     if (prefix.last === undefined) return [first];
-    const last = this.#context.sheetIndex(prefix.last, prefix.book);
+    const last = directory.sheetIndex(prefix.last, prefix.book);
     if (last === undefined) return null;
     return Array.from({ length: Math.abs(last - first) + 1 }, (_, i) => Math.min(first, last) + i);
   }
 
   #table(node: TableNode): Run {
-    const named = node.table === undefined ? undefined : this.#context.findTable(node.table);
+    const { directory } = this.#context, named = node.table === undefined ? undefined : directory.findTable(node.table);
+    this.named = this.loose = true;
     if (node.table !== undefined && !named) return constant(REF);
     const locate: Locate = (sheet, row, column) => {
-      const found = named ?? this.#context.tableAt(sheet, row, column);
+      const found = named ?? directory.tableAt(sheet, row, column);
       const area = found && tableArea(node, found.table, found.area, row);
       return area && [area];
     };
@@ -211,14 +235,16 @@ class Compiler {
       const local = this.#locals.find((other) => sameText(other, name));
       if (local !== undefined) return (at) => lookUp(at.scope, local);
     }
-    const sheet = prefix?.sheet === undefined ? this.#sheet : this.#context.sheetIndex(prefix.sheet, prefix.book);
-    const found = this.#context.findName(name, this.#sheet, prefix);
+    const { directory } = this.#context;
+    this.named = true;
+    const sheet = prefix?.sheet === undefined ? this.#sheet : directory.sheetIndex(prefix.sheet, prefix.book);
+    const found = directory.findName(name, this.#sheet, prefix);
     if (!found) {
       if (prefix) {
         this.foreign ||= prefix.book !== undefined;
         return constant(prefix.sheet !== undefined && sheet === undefined ? REF : NAME);
       }
-      if (this.#context.findTable(name)) return this.#table({ type: 'table', table: name, parts: [] });
+      if (directory.findTable(name)) return this.#table({ type: 'table', table: name, parts: [] });
       const definition = this.#context.findFunction(name);
       this.functions.add(name.toUpperCase());
       this.foreign ||= isForeignFunction(name);
@@ -252,6 +278,9 @@ class Compiler {
 
   #include(inner: Compiler): void {
     this.precedents.push(...inner.precedents);
+    this.spots.push(...inner.spots);
+    this.loose ||= inner.loose;
+    this.lost ||= inner.lost;
     for (const name of inner.functions) this.functions.add(name);
     this.volatile ||= inner.volatile;
     this.foreign ||= inner.foreign;
@@ -329,9 +358,10 @@ class Compiler {
     const left = this.compile(leftNode, array), right = this.compile(rightNode, array);
     if (operator === ':') { // what lies between the two matters as well
       const ends = this.precedents.slice(count);
+      this.loose = true;
       this.precedents.push((sheet, row, column) => {
         const areas = ends.flatMap((locate) => locate(sheet, row, column) ?? []);
-        return areas.length ? [areas.reduce((a, b) => (a.sheet === b.sheet ? span(a, b) : a))] : undefined;
+        return areas.length ? [areas.reduce((a, b) => span(a, { ...b, sheet: a.sheet }))] : undefined; // see below
       });
     }
     return (at) => {
@@ -368,9 +398,10 @@ class Compiler {
     }
     this.functions.add(name);
     const definition = this.#context.findFunction(name);
-    if (!definition && this.#context.findName(name, this.#sheet)) return this.#apply(this.#name(name), node.args, array);
+    if (!definition && this.#context.directory.findName(name, this.#sheet)) return this.#apply(this.#name(name), node.args, array);
     this.foreign ||= isForeignFunction(name);
     if (!definition) {
+      this.named = true;                   // there may be such a name some day
       for (const arg of node.args) this.compile(arg, true); // to know what it uses
       return constant(NAME);
     }
@@ -387,6 +418,7 @@ class Compiler {
       return !array && takes === 'value' && ONCE.has(name) ? firstValue(run) : run;
     });
     if (reaches) {
+      this.named = this.loose = true;
       const { workbook } = this.#context; // as it is now: once it has changed, it is still asked what was used before
       this.precedents.push((sheet, row, column) => reaches(places.map((list) => list.flatMap((locate) => locate(sheet, row, column) ?? [])), workbook)
         .filter((area) => !contains(area, sheet, row, column)));

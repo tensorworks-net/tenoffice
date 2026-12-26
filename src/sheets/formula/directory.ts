@@ -18,12 +18,14 @@ export class Directory {
   readonly #names = new Map<string, DefinedName>(); // 'total', and for those of one sheet '3!total'
   readonly #parsed = new Map<DefinedName, Node>();
   readonly #tables = new Map<string, FoundTable>();
-  readonly #external = new Map<ExternalBook, number>(); // where the sheets of another workbook begin
+  readonly #external: Map<ExternalBook, number>; // where the sheets of another workbook begin
   readonly #addSheet: (values: SheetValues) => number;
 
-  constructor(workbook: Workbook, addSheet: (values: SheetValues) => number) {
+  // `before`: that of the same workbook before an edit, if the values of others are already there.
+  constructor(workbook: Workbook, addSheet: (values: SheetValues) => number, before?: Directory) {
     this.#workbook = workbook;
     this.#addSheet = addSheet;
+    this.#external = before ? before.#external : new Map();
     this.hasSheetNames = workbook.names.some((name) => name.sheet !== undefined);
     const ids = new Map(workbook.sheets.map((sheet, index) => [sheet.id, index]));
     for (const [index, sheet] of workbook.sheets.entries()) {

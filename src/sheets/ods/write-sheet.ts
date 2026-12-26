@@ -5,8 +5,8 @@ import { parseKept, restoreElements } from '../../core/odf/kept.ts';
 import { toLength, writeComplexColor } from '../../core/odf/values.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
-import { MAX_COLUMNS, type CellRange } from '../grid.ts';
-import type { ColumnInfo, DefinedName, RowInfo, Sheet, Workbook } from '../model.ts';
+import { MAX_COLUMNS, type CellRange, type Grid } from '../grid.ts';
+import type { Cell, ColumnInfo, DefinedName, RowInfo, Sheet, Workbook } from '../model.ts';
 import { cellName, parseRange, parseRanges, sameName } from '../refs.ts';
 import { pointsOfWidth, USUAL_COLUMN } from '../widths.ts';
 import { writeConditions } from './conditions.ts';
@@ -33,8 +33,9 @@ export interface SheetTarget {
 
 export function writeSheet(sheet: Sheet, target: SheetTarget): XmlElement {
   const { workbook, drawing, formats } = target, { book, out } = drawing, { name, defaults } = sheet, index = workbook.sheets.indexOf(sheet), rgb = out.rgb.bind(out), hex = (color: NonNullable<Sheet['tabColor']>): string => `#${rgb(color).toLowerCase()}`;
-  const cells = new CellWriter({ workbook, sheet: index, book, formats, links: linksOf(sheet, out) }), places = new Places(sheet), { held, shapes } = writeDrawings(sheet, workbook, drawing, places, cells);
-  const titles = titlesOf(workbook.names, sheet), merges = (sheet.merges ?? []).flatMap((range) => parseRange(range) ?? []).filter(({ top, left, bottom, right }) => bottom > top || right > left);
+  const merges = (sheet.merges ?? []).flatMap((range) => parseRange(range) ?? []).filter(({ top, left, bottom, right }) => bottom > top || right > left), { links, grid } = linksOf(sheet, merges, out);
+  const cells = new CellWriter({ workbook, sheet: index, book, formats, links }), places = new Places(sheet), { held, shapes } = writeDrawings(sheet, workbook, drawing, places, cells);
+  const titles = titlesOf(workbook.names, sheet);
   const rowHeight = defaults?.rowHeight ?? 15, columnWidth = defaults?.columnWidth, columnBreaks = new Set(sheet.page?.columnBreaks);
 
   const styleOfRow = remembered((info: RowInfo) => String(info.height), (info, breaks) => book.style('table-row', [xml('style:table-row-properties', {
@@ -50,7 +51,7 @@ export function writeSheet(sheet: Sheet, target: SheetTarget): XmlElement {
     }),
   }));
   const filter = sheet.filter?.columns && Object.keys(sheet.filter.columns).length ? parseRange(sheet.filter.range) : undefined;
-  const rows = [...writeRows({ sheet: { ...sheet, grid: gatherBorders(sheet.grid, merges, workbook) }, cells, merges, validations: target.validations, held, rowStyle: styleOfRow, ...(filter && { filtered: filter }) }, titles.rows)].map(({ at, count, info, node }) => ({ at, count, level: info.level ?? 0, hidden: info.hidden === true, element: node }));
+  const rows = [...writeRows({ sheet: { ...sheet, grid: gatherBorders(grid, merges, workbook) }, cells, merges, validations: target.validations, held, rowStyle: styleOfRow, ...(filter && { filtered: filter }) }, titles.rows)].map(({ at, count, info, node }) => ({ at, count, level: info.level ?? 0, hidden: info.hidden === true, element: node }));
 
   const { tabColor, state, view, protection } = sheet, style = xml('style:table-properties', {
     'table:display': state === 'hidden' || state === 'veryHidden' ? 'false' : 'true', 'style:writing-mode': view?.rtl ? 'rl-tb' : 'lr-tb', 'table:tab-color': tabColor && hex(tabColor),
@@ -78,21 +79,24 @@ function remembered(keyOf: (info: RowInfo) => string, make: (info: RowInfo, brea
   };
 }
 
-// Links are in text here. An empty cell has none, and its address in it would be a value that was not there.
-function linksOf({ links = [], grid }: Sheet, out: OdfOutput): ReadonlyMap<string, Hyperlink> {
-  const result = new Map<string, Hyperlink>();
+// The links of the cells, and the grid with those too that are there only for theirs. In cells that are joined it is that of
+// the first one.
+function linksOf({ links = [], grid }: Sheet, merges: readonly CellRange[], out: OdfOutput): { readonly links: ReadonlyMap<string, Hyperlink>; readonly grid: Grid } {
+  const result = new Map<string, Hyperlink>(), added: (readonly [number, number, Cell])[] = [];
   for (const { range, link } of links) {
     const area = parseRange(range);
     if (!area) continue;
-    let count = 0, isWritten = false;
-    for (let row = area.top; row <= area.bottom && count < MOST_LINKS; row++) for (let column = area.left; column <= area.right && count < MOST_LINKS; column++, count++) {
-      if ((grid.cell(row, column)?.value ?? '') === '') continue;
-      result.set(cellName(row, column), link);
-      isWritten = true;
+    const joined = merges.filter(({ top, left, bottom, right }) => top <= area.bottom && bottom >= area.top && left <= area.right && right >= area.left), { top, left, bottom, right } = area;
+    if ((bottom - top + 1) * (right - left + 1) > MOST_LINKS) out.warn('A link that very many cells have is left out in most of them');
+    let count = 0;
+    for (let row = top; row <= bottom && count < MOST_LINKS; row++) for (let column = left; column <= right && count < MOST_LINKS; column++, count++) {
+      if (joined.some((one) => row >= one.top && row <= one.bottom && column >= one.left && column <= one.right && (row > one.top || column > one.left))) continue;
+      const name = cellName(row, column), format = grid.row(row)?.format ?? grid.column(column)?.format ?? {}; // a cell with nothing would be none
+      if (!grid.cell(row, column) && !result.has(name)) added.push([row, column, { format }]);
+      result.set(name, link);
     }
-    if (!isWritten) out.warn('Links of empty cells are left out');
   }
-  return result;
+  return { links: result, grid: added.length ? grid.edited({ cells: added }) : grid };
 }
 
 // ---- columns ----

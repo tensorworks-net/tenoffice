@@ -1,160 +1,146 @@
-// What it costs that we do not have the fonts of Office, and what would stand in for them best: our slides against the
-// pictures that PowerPoint put into the same files (tools/drawing/pairs.ts), where there is text in such a font.
+// Which free font looks most like each of Office's, for the table in src/core/fonts/substitutes.ts. Word made PDFs of trials in
+// which each letter stands ten times in a row in all of its fonts (tools/reference/word.ts). Words are put together from pictures
+// of these, and compared with the same words in the lab's fonts, as wide as those: so we draw them when the true font is not there.
 //
-//   ./dev small node tools/fonts/stand-ins.ts                                      which fonts cost most
-//   ./dev small node tools/fonts/stand-ins.ts 'Corbel=Lato|Carlito' 'Tw Cen MT=…'      which of these would cost least
+//   ./dev light node tools/fonts/stand-ins.ts                      the best for each, and what stands in now
+//   ./dev light node tools/fonts/stand-ins.ts Aptos 'Corbel bold' --try 'Lato,Source Sans 3 Light'
+//   ./dev light node tools/fonts/stand-ins.ts Aptos --sizes 0.88,0.94,1     and if they were drawn smaller
 //
-// A cost is the share of the ink of a slide that is not as in PowerPoint's picture, near the text in that font. Ours is made
-// as small first, and as poor. What a font costs in any case, for text is never quite in the same place, tell the ones we have.
-import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+// Like is what share of the ink is the same, at 144 dots to the inch: that depends on how high x is, how heavy the letters are,
+// and how wide each of them is. What they are like otherwise a person has to see: --show writes a picture of the best.
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadImage } from '@napi-rs/canvas';
 import type { FileFonts } from '../../src/core/fonts/files/index.ts';
-import { isCfb } from '../../src/core/package/cfb.ts';
-import { Package } from '../../src/core/package/opc.ts';
-import { isZip } from '../../src/core/package/zip.ts';
-import { rectPath, type Item, type Page, type Scene } from '../../src/core/paint/scene.ts';
-import { likeness, losses, type Pixels } from '../compare/pictures.ts';
-import { openDocument, pagesOf } from '../documents.ts';
-import { changeOf, writtenLater } from '../drawing/changed.ts';
-import { asThumbnail, filesOf, isPlain, officePicture, painted, root, thumbnailOf, type Drawable } from '../drawing/pairs.ts';
-import { canvas, fontsOf } from '../environment.ts';
-import { labFonts } from '../lab-fonts.ts';
+import { paintScene } from '../../src/core/paint/canvas.ts';
+import type { Font } from '../../src/core/paint/scene.ts';
+import { canvas, newCanvas } from '../environment.ts';
+import { findDocuments } from '../documents.ts';
+import { index, labFonts } from '../lab-fonts.ts';
+import { unescapeXml } from '../reference/render.ts';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-  every: { type: 'string', default: '1' }, minutes: { type: 'string', default: '17' }, show: { type: 'string', default: '40' }, only: { type: 'string', multiple: true },
+  try: { type: 'string' }, best: { type: 'string', default: '6' }, sizes: { type: 'string', default: '1' }, show: { type: 'string' },
 } });
-const WIDTH = 300, SHARP = 2, REACH = 2, LARGE = 3e6;
+const TRIALS = ['word-stops-font-widths.docx'], sizes = values.sizes.split(',').map(Number);
+const TEXT = 'Thank you for your order The oak has arrived from the forest and is as fine as we had hoped so that we can begin with the frames this week Total Quarterly Results 2026 Management Review Budget 14750'.split(' ');
+const DOTS = 144, SHARP = 2, SCALE = (DOTS * SHARP) / 72, AROUND = 2;
 
-const fontsWith = (substitutes: Readonly<Record<string, readonly string[]>> = {}): FileFonts => labFonts({ likeOffice: true, lineMeasures: 'windows', substitutes });
-const usual = fontsWith();
-// By family in small letters, what is to be tried for it.
-const trials = new Map(positionals.map((each) => {
-  const [family, others] = each.split('=') as [string, string];
-  return [family.toLowerCase(), others.split('|').map((name) => ({ name, fonts: fontsWith({ [family.toLowerCase()]: name.split('+') }) }))] as const;
-}));
+interface Letter { readonly x: number; readonly y: number; readonly width: number; readonly page: number }
+interface Trial { readonly file: string; readonly size: number; readonly letters: ReadonlyMap<string, Letter> }
+interface Word { readonly text: string; readonly width: number; readonly size: number }
 
-interface Cost { sum: number; readonly slides: Map<string, number>; readonly shownIn: string }
-const costs = new Map<string, Cost>();
-const tried = new Map<string, Map<string, number[]>>();
-let slides = 0, everything = 0, alike = 0;
-
-const familiesIn = (scene: Scene): string[] => [...new Set(scene.flatMap((item): string[] => (item.type === 'group' ? familiesIn(item.items)
-  : item.type === 'text' && item.text.trim() ? [item.font.family] : [])))];
-
-// A box for each text, in a color that says which of the families it is in.
-const boxes = (scene: Scene, families: readonly string[]): Scene => scene.flatMap((item): Item[] => {
-  if (item.type === 'group') return [{ type: 'group', items: boxes(item.items, families), ...(item.transform && { transform: item.transform }), ...(item.clip && { clip: item.clip }) }];
-  if (item.type !== 'text' || !item.text.trim()) return [];
-  const { x, y, width, font: { family, size } } = item;
-  return [{ type: 'path', path: rectPath({ x, y: y - size * 0.8, width, height: size }), fill: { type: 'solid', color: [10 * families.indexOf(family) + 5, 128, 0, 1] } }];
-});
-
-// The family of each pixel of a picture half as large, or -1. Text shines a little around it, for so far the measure blurs it.
-function placesOf({ width, height, data }: Pixels): Int8Array {
-  const across = width >> 1, down = height >> 1, result = new Int8Array(across * down).fill(-1);
-  for (let y = 0; y < 2 * down; y++) for (let x = 0; x < 2 * across; x++) {
-    const at = 4 * (y * width + x), family = (data[at]! - 5) / 10;
-    if (data[at + 1] === 128 && Number.isInteger(family)) result[(y >> 1) * across + (x >> 1)] = family;
-  }
-  const spread = result.slice();
-  for (let y = 0; y < down; y++) for (let x = 0; x < across; x++) if (result[y * across + x]! < 0) {
-    for (let dy = -REACH; dy <= REACH; dy++) for (let dx = -REACH; dx <= REACH; dx++) {
-      const other = result[Math.min(down - 1, Math.max(0, y + dy)) * across + Math.min(across - 1, Math.max(0, x + dx))]!;
-      if (other >= 0) spread[y * across + x] = other;
-    }
-  }
-  return spread;
+// The names in a PDF are without spaces and with their style: Aptos-Narrow-Bold, TrebuchetMS-Italic, SegoeUISymbol.
+function nameOf(name: string): string {
+  const bold = /Bold|Demi/.test(name), italic = /Italic|Oblique/.test(name);
+  const family = name.replace(/^[A-Z]{6}\+/, '').replace(/(Regular|Bold|Italic|Oblique|PSMT|[-,])/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').trim();
+  return `${family}${bold ? ' bold' : ''}${italic ? ' italic' : ''}`;
 }
 
-const seen = new Set<string>();
-const isNew = (data: Uint8Array): boolean => {
-  const hash = createHash('sha1').update(data).digest('hex');
-  return !seen.has(hash) && !!seen.add(hash);
+// By font, what stands between two others of its kind: so its cell has all of it that belongs there.
+const CHARACTER = /^<char quad="[^"]*" x="([^"]*)" y="([^"]*)".* c="([^"]*)"/;
+function readTrial(file: string): Map<string, Trial> {
+  const { stdout } = spawnSync('mutool', ['draw', '-q', '-F', 'stext', file], { encoding: 'utf8', maxBuffer: 2 ** 30 }), trials = new Map<string, Trial>();
+  let name = '', size = 0, page = 0, row: { readonly char: string; readonly x: number; readonly y: number }[] = [];
+  for (const line of stdout.split('\n')) {
+    if (line.startsWith('<page')) page++;
+    if (line.startsWith('<font')) {
+      size = Number(/ size="([\d.]+)"/.exec(line)?.[1] ?? 0);
+      name = nameOf(/ name="([^"]*)"/.exec(line)?.[1] ?? '');
+    }
+    if (!line.startsWith('<char')) { row = []; continue; }
+    const [, x, y, c = ''] = CHARACTER.exec(line) ?? [], char = unescapeXml(c), last = row.at(-1);
+    row = last && last.char === char && last.y === Number(y) ? [...row, { char, x: Number(x), y: last.y }] : [{ char, x: Number(x), y: Number(y) }];
+    if (row.length !== 4 || !/^[A-Za-z0-9]$/.test(char)) continue;
+    const trial = trials.get(name) ?? { file, size, letters: new Map<string, Letter>() }, [, second, third] = row;
+    trials.set(name, trial);
+    if (!trial.letters.has(char)) (trial.letters as Map<string, Letter>).set(char, { x: second!.x, y: second!.y, width: third!.x - second!.x, page });
+  }
+  return trials;
+}
+
+type Sheet = Parameters<ReturnType<typeof canvas>['context']['drawImage']>[0]; // an image of the canvas package, which the browser's types do not know
+async function sheetsOf({ file, letters }: Trial): Promise<Map<number, Sheet>> {
+  const sheets = new Map<number, Sheet>();
+  for (const { page } of letters.values()) if (!sheets.has(page)) {
+    const { stdout } = spawnSync('mutool', ['draw', '-q', '-r', String(DOTS * SHARP), '-F', 'png', '-o', '-', file, String(page)], { maxBuffer: 2 ** 30 });
+    sheets.set(page, await loadImage(stdout) as unknown as Sheet);
+  }
+  return sheets;
+}
+
+interface Ink { readonly width: number; readonly height: number; readonly data: Float32Array }
+const sizeOf = ({ width, size }: Word): readonly [number, number] => [Math.ceil((width + 2 * AROUND) * SCALE), Math.ceil(1.6 * size * SCALE)];
+type Draw = (context: ReturnType<typeof canvas>['context']) => void;
+function inkOf(word: Word, draw: Draw): Ink {
+  const [across, down] = sizeOf(word), { context } = canvas(across, down);
+  draw(context);
+  const { data } = context.getImageData(0, 0, across, down), width = Math.floor(across / SHARP), height = Math.floor(down / SHARP), ink = new Float32Array(width * height);
+  for (let y = 0; y < height * SHARP; y++) for (let x = 0; x < width * SHARP; x++) ink[Math.floor(y / SHARP) * width + Math.floor(x / SHARP)]! += (255 - data[4 * (y * across + x) + 1]!) / 255 / SHARP ** 2;
+  return { width, height, data: ink };
+}
+const likeness = (one: Ink, other: Ink): number => {
+  let apart = 0, all = 0;
+  for (const [i, value] of one.data.entries()) { apart += Math.abs(value - other.data[i]!); all += Math.max(value, other.data[i]!); }
+  return all ? 1 - apart / all : 0;
 };
 
-// Whether its design or its first slide names one of the fonts to be tried: much faster than to lay it out.
-function mayHave(data: Uint8Array): boolean {
-  const source = Package.read(data), parts = source.names.filter((part) => /\/(theme\d*|slides\/slide1|slideMaster\d*|slideLayout\d*)\.xml$/.test(part));
-  const text = parts.map((part) => new TextDecoder().decode(source.data(part))).join('').toLowerCase();
-  return [...trials.keys()].some((family) => text.includes(`typeface="${family}"`));
-}
+const drawTrue = (word: Word, { letters }: Trial, sheets: ReadonlyMap<number, Sheet>): Draw => (context) => {
+  let across = AROUND;
+  for (const char of word.text) {
+    const { x, y, width, page } = letters.get(char)!, high = 1.6 * word.size;
+    context.drawImage(sheets.get(page)!, x * SCALE, (y - 1.1 * word.size) * SCALE, width * SCALE, high * SCALE, across * SCALE, 0, width * SCALE, high * SCALE);
+    across += width;
+  }
+};
+const drawAs = (word: Word, font: Font, fonts: FileFonts): Draw => (context) => {
+  context.scale(SCALE, SCALE);
+  paintScene(context as unknown as CanvasRenderingContext2D, [{ type: 'text', text: word.text, x: AROUND, y: 1.1 * word.size, width: word.width, font, fill: { type: 'solid', color: [0, 0, 0, 1] } }],
+    { fonts, createCanvas: newCanvas });
+};
 
-async function measure(name: string): Promise<void> {
-  if (statSync(join(root, name)).size > LARGE) return;
-  const data = new Uint8Array(readFileSync(join(root, name)));
-  if ((!isZip(data) && !isCfb(data)) || !isNew(data)) return;
-  const thumbnail = thumbnailOf(data);
-  if (!thumbnail || !isNew(thumbnail.data) || (trials.size && !mayHave(data))) return;
-  const { document, ...opened } = await openDocument(data, name);
-  const drawn = async (fonts: FileFonts): Promise<readonly [Page, ReturnType<typeof fontsOf>] | undefined> => {
-    const own = fontsOf(document, fonts), [page] = await pagesOf({ document, ...opened }, { fonts: own, fileName: basename(name) });
-    return page && [page, own];
-  };
-  const first = await drawn(usual);
-  if (!first) return;
-  const [page, own] = first, families = familiesIn(page.scene), missing = families.filter((family) => own.resolve(family).toLowerCase() !== family.toLowerCase());
-  if (trials.size && !missing.some((family) => trials.has(family.toLowerCase()))) return;
+const usual = labFonts({ likeOffice: true, substitutes: {} }), plain = labFonts({ substitutes: {} });
+// Every family with Latin letters, and its other weights by their own names.
+const OTHERS = /^Noto (Sans|Serif) .|CJK|Symbol|D050000L|Emoji|Naskh|Kufi|Nastaliq|Math|CLM|Amiri|Alef|IPA|Tinos|Arimo|Cousine|Condensed(?!$)/;
+const candidates = values.try?.split(',') ?? [...new Set(Object.entries(index.families).filter(([family]) => !OTHERS.test(family)).flatMap(([family, { faces }]) =>
+  [family, ...faces.filter(({ style, weight, stretch = 100 }) => style === 'normal' && stretch === 100 && weight !== 400 && weight !== 700).flatMap(({ names = [] }) => names.slice(0, 1))]))].filter((name) => name !== undefined);
 
-  const ours = await painted(page, document.media, SHARP * WIDTH, own), height = Math.round(ours.height / SHARP), { context } = canvas(WIDTH, height);
-  const pixels = (image: Drawable): Pixels => {
-    context.drawImage(image as unknown as Parameters<typeof context.drawImage>[0], 0, 0, WIDTH, height);
-    return context.getImageData(0, 0, WIDTH, height);
-  };
-  const office = await officePicture(thumbnail, ours, own, 'slides'), here = pixels(ours), theirs = pixels(office.picture);
-  const isBlank = isPlain(theirs) && !isPlain(here), about = isZip(data) && { source: Package.read(data), later: writtenLater(data) };
-  if (office.scene || changeOf({ name: basename(name).replace(/\.\w+$/, ''), document, page: page.scene, isBlank, ...about })) return;
+const mean = (list: readonly number[]): number => list.reduce((sum, value) => sum + value, 0) / (list.length || 1);
+const shown: { readonly word: Word; readonly draw: Draw; readonly label: string }[] = [], SHOWN = 'Management', wanted = positionals.map((one) => one.toLowerCase());
 
-  const image = await loadImage(thumbnail.data);
-  const lossesOf = async ([drawing, fonts]: NonNullable<Awaited<ReturnType<typeof drawn>>>): Promise<[byFamily: number[], likeness: number, rest: number]> => {
-    const small = pixels((await officePicture(await asThumbnail(drawing, document.media, fonts, image, 85), ours, fonts, 'slides')).picture);
-    const { lost, all } = losses(small, theirs), blank = canvas(WIDTH, height);
-    blank.context.fillStyle = 'white';
-    blank.context.fillRect(0, 0, WIDTH, height);
-    const places = placesOf(pixels(await painted({ ...drawing, scene: boxes(drawing.scene, families) }, {}, WIDTH, fonts))), sums = families.map(() => 0);
-    let rest = 0;
-    for (const [i, value] of lost.entries()) if (places[i]! >= 0) sums[places[i]!]! += value / all; else rest += value / all;
-    return [sums, likeness(small, theirs), rest];
-  };
-  const [before, like] = await lossesOf(first);
-  slides++;
-  alike += like;
-  for (const [i, family] of families.entries()) {
-    const key = family.toLowerCase(), cost = costs.get(key) ?? { sum: 0, slides: new Map<string, number>(), shownIn: own.resolve(family) };
-    costs.set(key, cost);
-    cost.sum += before[i]!;
-    cost.slides.set(name, before[i]!);
-    everything += before[i]!;
-    for (const { name: other, fonts } of missing.includes(family) ? trials.get(key) ?? [] : []) {
-      const again = await drawn(fonts);
-      if (!again) continue;
-      const all = tried.get(key) ?? new Map<string, number[]>(), results = all.get(other) ?? [], [, better] = await lossesOf(again);
-      tried.set(key, all.set(other, results));
-      results.push(better - like);           // of the whole slide: what moves in the one place may be seen in another
+for (const trialName of TRIALS) for (const { sha256 } of (await findDocuments(trialName)).slice(0, 1)) {
+  for (const [name, trial] of readTrial(join(homedir(), 'tenoffice/reference-word', sha256, 'doc.pdf'))) {
+    const [, family = '', bold, italic] = /^(.*?)( bold)?( italic)?$/.exec(name) ?? [], { size, letters } = trial;
+    if (wanted.length ? !wanted.includes(name.toLowerCase()) : bold || italic) continue;
+    const words = TEXT.filter((text) => Array.from(text).every((char) => letters.has(char))).map((text) => ({ text, size, width: Array.from(text, (char) => letters.get(char)!.width).reduce((sum, width) => sum + width, 0) }));
+    if (words.length < TEXT.length / 2) continue;
+    const sheets = await sheetsOf(trial), theirs = words.map((word) => inkOf(word, drawTrue(word, trial, sheets)));
+    const fontOf = (stand: string, times = 1): Font => ({ family: stand, size: size * times, ...(bold && { bold: true }), ...(italic && { italic: true }) });
+    const score = (stand: string, times = 1): number => mean(words.map((word, i) => likeness(theirs[i]!, inkOf(word, drawAs(word, fontOf(stand, times), plain)))));
+    const now = usual.resolve(family), best = candidates.flatMap((stand) => sizes.map((times) => [times === 1 ? stand : `${stand} × ${times}`, score(stand, times)] as const)).toSorted((a, b) => b[1] - a[1]).slice(0, Number(values.best));
+    console.log(`${name}, now ${now} ${score(now).toFixed(3)}: ${best.map(([stand, like]) => `${stand} ${like.toFixed(3)}`).join(', ')}`);
+    const word = words.find(({ text }) => text === SHOWN);
+    if (!values.show || !word) continue;
+    shown.push({ word, draw: drawTrue(word, trial, sheets), label: name });
+    for (const stand of new Set([now, ...best.slice(0, 3).map(([one]) => one)])) {
+      const [other = '', times = '1'] = stand.split(' × ');
+      shown.push({ word, draw: drawAs(word, fontOf(other, Number(times)), plain), label: `   ${stand}` });
     }
   }
 }
 
-const start = performance.now();
-for (const name of values.only ?? filesOf('slides', [], Number(values.every))) {
-  if (performance.now() - start > Number(values.minutes) * 60e3) { console.log('stopped for want of time'); break; }
-  try { await measure(name); } catch (error) { console.log('failed', name, String(error).slice(0, 160)); }
-}
-
-const mean = (list: readonly number[]): number => list.reduce((sum, value) => sum + value, 0) / (list.length || 1);
-console.log(`${slides} slides, alike ${(alike / slides).toFixed(3)}, lost near text ${(everything / slides).toFixed(4)} of each`);
-if (!trials.size) {
-  console.log('  of all slides  where it is  slides  family → shown in');
-  for (const [family, { sum, slides: on, shownIn }] of [...costs].toSorted(([, a], [, b]) => b.sum - a.sum).slice(0, Number(values.show))) {
-    const isHere = family === shownIn.toLowerCase(), [worst] = [...on].toSorted(([, a], [, b]) => b - a);
-    console.log(`  ${(sum / slides).toFixed(5)}        ${(sum / on.size).toFixed(3)}        ${String(on.size).padStart(4)}    ${family}${isHere ? '' : ` → ${shownIn}`}   ${worst?.[0]}`);
+if (values.show) {
+  const ROW = 44, { canvas: sheet, context } = canvas(1000, ROW * shown.length);
+  for (const [i, { word, draw, label }] of shown.entries()) {
+    const [across, down] = sizeOf(word), piece = canvas(across, down);
+    draw(piece.context);
+    context.drawImage(piece.canvas as unknown as Sheet, 260, i * ROW, (across * ROW) / down, ROW);
+    context.fillStyle = 'black';
+    context.font = '14px "Liberation Sans"';
+    context.fillText(label, 8, i * ROW + 26);
   }
-}
-for (const [family, others] of tried) {
-  console.log(`${family}, now ${costs.get(family)?.shownIn}: more alike by`);
-  for (const [other, gains] of [...others].toSorted(([, a], [, b]) => mean(b) - mean(a))) {
-    console.log(`  ${mean(gains).toFixed(4).padStart(8)}  ${other}, better on ${gains.filter((gain) => gain > 0.002).length} and worse on ${gains.filter((gain) => gain < -0.002).length} of ${gains.length}`);
-  }
+  writeFileSync(values.show, sheet.toBuffer('image/png'));
 }

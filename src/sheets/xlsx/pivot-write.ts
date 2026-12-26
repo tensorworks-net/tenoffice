@@ -419,6 +419,8 @@ const OPERATORS: readonly (readonly [end: RegExp, ...operators: readonly string[
   [/^(caption|value|date)/, 'equal'],
 ];
 const FIRST_ONES = ['count', 'percent', 'sum'];
+// Excel says so of all filters for dates, and timelines need it.
+const WHOLE_DAYS = xml('x:extLst', null, xml('x:ext', { uri: '{0605FD5F-26C8-4aeb-8148-2DB25E43C511}' }, xml('x15:pivotFilter', { useWholeDay: 1 })));
 
 function writeFilter({ type, values = [], data, bottom }: PivotFilter, field: number, id: number): XmlElement {
   const isCaption = type.startsWith('caption'), [, ...operators] = OPERATORS.find(([end]) => end.test(type)) ?? [];
@@ -451,5 +453,6 @@ function writeFilter({ type, values = [], data, bottom }: PivotFilter, field: nu
     'x:filter',
     { fld: field, type, evalOrder: '-1', id, iMeasureFld: data, stringValue1: first, stringValue2: second },
     xml('x:autoFilter', { ref: 'A1' }, xml('x:filterColumn', { colId: '0' }, test)),
+    type.startsWith('date') && WHOLE_DAYS,
   );
 }

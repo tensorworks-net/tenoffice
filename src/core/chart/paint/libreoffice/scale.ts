@@ -19,8 +19,8 @@ export function scaleOf(use: AxisUse, final: number, font: CharacterProps, kit: 
   const { axis, plots, vertical, x } = use, isAmount = !x || axis.type === 'value' || plots.some(({ plot }) => isXY(plot));
   if (!isAmount) return excelScale(use, length, font, kit);
   if ((axis.logBase ?? 0) > 1) return excelScale({ ...use, axis: { ...axis, ...decades(axis, dataRange(use)) } }, length, font, kit);
-  const percent = !x && plots.length > 0 && plots.every(({ plot }) => isPercent(plot)), isRadar = plots.some(({ plot }) => plot.type === 'radar');
-  const data = dataRange(use), scale = (most: number): Scale => linearScale(axis, data, { most, toZero: !x, loose: !percent && !isRadar });
+  const percent = !x && plots.length > 0 && plots.every(({ plot }) => isPercent(plot)), isRadar = plots.some(({ plot }) => plot.type === 'radar'), isDeep = plots.some(({ plot }) => plot.threeD);
+  const data = dataRange(use), scale = (most: number): Scale => linearScale(axis, data, { most, toZero: !x, loose: !percent && !isRadar && !isDeep });
   if (isRadar) return scale(IN_RADARS);
   const format = axisFormat(use), line = lineOf(font, kit), angle = angleOf(axis) ?? 0, across = (width: number) => turnedSize({ width, height: line }, angle);
   let most = MOST, widest = 0;

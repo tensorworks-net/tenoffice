@@ -260,7 +260,7 @@ export interface ImageFill {
   readonly opacity?: number;
   readonly changes?: readonly ImageChange[];
   // What was computed into `media`, in this order, and the picture before it. Changing this alone changes nothing that is seen: see
-  // edit/effects.
+  // edit/effects.ts.
   readonly layer?: { readonly media?: string; readonly effects: readonly PictureEffect[] };
   readonly dpi?: number;
   readonly extra?: string;
@@ -279,7 +279,10 @@ export type PictureEffect = { readonly hidden?: true } & (
   | { readonly type: 'saturation'; readonly amount: number }                           // 0–4: 1 changes nothing
   | { readonly type: 'sharpness'; readonly amount: number }                            // -1–1: softer below 0
   | { readonly type: 'artistic'; readonly name: ArtisticName; readonly amount?: number; readonly transparency?: number } // see picture-effects.ts
-  | { readonly type: 'other'; readonly extra: string });                               // such as a background that was removed
+  // The background is gone, and all outside of the box. The lines that somebody drew over what has to stay or to go: their ends, 0–1.
+  | { readonly type: 'background'; readonly box: Insets; readonly keep?: readonly PictureMark[]; readonly drop?: readonly PictureMark[] }
+  | { readonly type: 'other'; readonly extra: string });
+export type PictureMark = readonly [x1: number, y1: number, x2: number, y2: number];
 
 export interface Line {
   readonly fill?: Fill;

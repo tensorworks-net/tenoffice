@@ -137,3 +137,7 @@ that differ clearly were looked at, and the values checked in the file itself.
   formatting, values and places of all modifications, ends of cells and rows, styles, lists, notes, fields, bookmarks, drawings, sectors. A rule is there if Word's own files keep it:
   `test/doc-strict.corpus.ts --by Microsoft`, and `--ours` for what we write. Each test of the writer checks its file with it
 - [~] What is written was opened in LibreOffice. No Word was there to open it
+- [x] What LibreOffice draws of our file beside what it draws of the original (`tools/compare/converted.ts`), 60 files each. Corrected by it: the code of fields that only mark something (XE, TC) is
+  marked as Word does (sprmCFFldVanish), or it is shown as text; a line thinner than an eighth of a point is one of an eighth, as none at all is drawn thicker; lines that are at least 0 high stay so
+- [x] Read from doc, a document asks for the size and alignment of Normal in tables if no style of a table has its own (`src/word/resolve/strict.ts`): doc has no such setting, and in a docx LibreOffice
+  takes 10 points without it

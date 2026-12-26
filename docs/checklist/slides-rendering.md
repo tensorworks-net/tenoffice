@@ -103,6 +103,7 @@ three (on one or two slides of each), and 130 ms in `transition_no_orientation.p
 - [x] A second window needs nothing but the state, which is plain data: `test/show.browser.ts` has two that follow each other, through steps, black screens and pointing
 - [~] Films in other formats than the browser knows (avi, wmv, asf) stay pictures. Links to programs, macros and other files are the application's to refuse
 - [-] Pens, recording, subtitles: an application's affair
+- [-] Sounds that a click on a link or a shape makes besides what it does (`a:snd`, `presentation:action="sound"`; three files of the corpus): kept, not played
 
 ## Where we go by PowerPoint and not by LibreOffice
 

@@ -6,6 +6,7 @@ import type { CharacterProps } from '../../text/properties.ts';
 import { categoryScale, dateScale, rangeOf, valueScale, type Range, type Scale } from '../scale.ts';
 import { categoryLabels, NO_LABELS, valueLabels, valueTextWidth, type AxisLabels, type Placement, type Spans } from './axis-labels.ts';
 import { isFloating, isPercent, isXY, nameOf, type Categories, type PlotView } from './data.ts';
+import { isNewer } from './elements.ts';
 import { errorSpans, isAcross } from './errors.ts';
 import type { Kit } from './look.ts';
 import { GENERAL } from './number.ts';
@@ -54,7 +55,7 @@ export const seriesNames = ({ series }: Pick<PlotView, 'series'>): Categories =>
 
 // ---- scales ----
 
-const TIGHT: ReadonlySet<PlotType> = new Set<PlotType>(['radar', 'surface']);
+const TIGHT: ReadonlySet<PlotType> = new Set<PlotType>(['radar', 'surface']); // with those of 2016, where 24 is below a limit of 25
 const BANDS: ReadonlySet<PlotType> = new Set<PlotType>(['bar', 'stock', 'waterfall', 'histogram', 'boxWhisker', 'funnel']);
 const MOST_UNITS = 10; // Excel would rather have few lines than all there is room for
 const MARGIN_UNITS = 2, UNIT_WIDTH = 3.8;  // what lines keep free of the height, and how far apart they are across: of the size of the letters, whatever the labels say
@@ -94,7 +95,7 @@ export function scaleOf(use: AxisUse, length: number, font: CharacterProps, kit:
   if (!x || axis.type === 'value' || plots.some(({ plot }) => isXY(plot))) {
     const format = axisFormat(use), sizeOf = (ticks: readonly number[]): Pick<Rect, 'width' | 'height'> => turnedSize({ width: valueTextWidth(axis, ticks, format, font, kit), height }, angleOf(axis) ?? 0);
     return valueScale(axis, valueRange(use), {
-      tight: plots.some(({ plot }) => plot.threeD || TIGHT.has(plot.type)),
+      tight: plots.some(({ plot }) => plot.threeD || TIGHT.has(plot.type) || isNewer(plot)),
       percent: !x && plots.length > 0 && plots.every(({ plot }) => isPercent(plot)),
       fits: (ticks) => {
         const units = ticks.length - 1;

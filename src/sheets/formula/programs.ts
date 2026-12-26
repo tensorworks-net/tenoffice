@@ -9,6 +9,11 @@ import type { Definition } from './signature.ts';
 
 const MOST_TEXTS = 10_000;                 // to be kept: INDIRECT can make any number
 const MOST_PARSED = 500;
+const MOST_KEPT = 200_000;
+
+// Where a formula is, and what it is to give.
+type Stands = Pick<Formula, 'sheet' | 'row' | 'column' | 'kind'>;
+const everywhereKey = (prefix: string, text: string): string => `\x03${prefix}${text}`;
 
 export class Programs {
   readonly missing = new Set<string>();    // functions that are used and not loaded
@@ -22,11 +27,11 @@ export class Programs {
     this.#context = context;
   }
 
-  // `hasSheetNames`: a name may mean something else on another sheet. Some programs write the very same text into cell after
+  // A name may mean something else on another sheet, then each has its own. Some programs write the very same text into cell after
   // cell, a million times 'A1+1' with no $. What means something else in each cell does so only by its relative places: so if a
   // text comes again and none was relative to the cell in the same way, it is compiled for the places that it names.
-  of({ text, sheet, row, column, kind }: Formula, hasSheetNames: boolean): Program {
-    const prefix = `${kind === 'cell' ? '' : '{'}${hasSheetNames ? `${sheet}!` : ''}`;
+  of(text: string, { sheet, row, column, kind }: Stands): Program {
+    const prefix = this.#prefix(sheet, kind);
     if (this.#repeated?.text === text && this.#repeated.prefix === prefix) return this.#repeated.program;
     const key = prefix + relativeKey(text, row, column), known = this.#ofCells.get(key);
     if (known) return known;
@@ -35,11 +40,32 @@ export class Programs {
       if (this.#parsed.size >= MOST_PARSED) this.#parsed.clear();
       this.#parsed.set(text, node);
     }
-    const name = isAgain ? `\x03${prefix}${text}` : key;
+    const name = isAgain ? everywhereKey(prefix, text) : key;
     let program = this.#ofCells.get(name);
     if (!program) this.#ofCells.set(name, (program = compile(node, isAgain ? undefined : { row, column }, sheet, kind !== 'cell', this.#context)));
     if (isAgain) this.#repeated = { text, prefix, program };
     return program;
+  }
+
+  #prefix(sheet: number, kind: Formula['kind']): string {
+    return `${kind === 'cell' ? '' : '{'}${this.#context.directory.hasSheetNames ? `${sheet}!` : ''}`;
+  }
+
+  // For all formulas that shared a program before some lines came or went, by what one of them says now.
+  after(program: Program, text: string, { sheet, row, column, kind }: Stands): Program {
+    const { everywhere } = program, prefix = this.#prefix(sheet, kind);
+    const key = everywhere ? everywhereKey(prefix, text) : prefix + relativeKey(text, row, column);
+    let next = this.#ofCells.get(key);
+    if (!next) this.#ofCells.set(key, (next = compile(tryParse(text), everywhere ? undefined : { row, column }, sheet, kind !== 'cell', this.#context)));
+    return next;
+  }
+
+  // Forgets what has another meaning now that names, tables or the workbook changed.
+  dropNamed(): void {
+    this.#repeated = undefined;
+    this.#ofTexts.clear();
+    if (this.#ofCells.size > MOST_KEPT) this.#ofCells.clear(); // those in use stay with their formulas
+    else for (const [key, { named }] of this.#ofCells) if (named) this.#ofCells.delete(key);
   }
 
   // Of a formula that is in no cell. Its places are as seen from `base`.
@@ -62,7 +88,7 @@ export class Programs {
 
   find(name: string): Definition | undefined {
     const found = findFunction(name);
-    if (!found && isKnownFunction(name)) this.missing.add(name);
+    if (!found && isKnownFunction(name)) this.missing.add(name.toUpperCase());
     return found;
   }
 

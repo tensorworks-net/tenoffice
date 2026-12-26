@@ -44,54 +44,76 @@ const FEW = 3;                             // up to this a real bell curve, beyo
 // As from a brush of that standard deviation. Transparent pixels do not count.
 export function blurred(image: Raster, deviation: number): Raster {
   if (!(deviation > 0.1)) return image;
-  const { width, height, data } = image, result = sameSize(image), isOpaque = data.every((value, i) => (i & 3) !== 3 || value === 255);
-  const alpha = isOpaque ? undefined : planeOf(width, height, (_x, _y, i) => data[4 * i + 3]! / 255), veil = alpha && blur(alpha, deviation);
+  const { width, height, data } = image, result = sameSize(image), count = width * height, isOpaque = data.every((value, i) => (i & 3) !== 3 || value === 255);
+  const alpha = isOpaque ? undefined : channel(image, 3), veil = alpha && blur({ width, height, data: alpha }, deviation).data;
   for (let k = 0; k < 3; k++) {
-    const { data: soft } = blur(planeOf(width, height, (_x, _y, i) => (data[4 * i + k]! / 255) * (alpha?.data[i] ?? 1)), deviation);
-    for (let i = 0; i < soft.length; i++) result.data[4 * i + k] = veil && !veil.data[i] ? data[4 * i + k]! : byte(soft[i]! / (veil?.data[i] ?? 1));
+    const plane = channel(image, k);
+    if (alpha) for (let i = 0; i < count; i++) plane[i]! *= alpha[i]!;
+    const { data: soft } = blur({ width, height, data: plane }, deviation);
+    if (!veil) for (let i = 0; i < count; i++) result.data[4 * i + k] = soft[i]! * 255 + 0.5;
+    else for (let i = 0; i < count; i++) result.data[4 * i + k] = veil[i] ? byte(soft[i]! / veil[i]!) : data[4 * i + k]!;
   }
-  for (let i = 0; i < width * height; i++) result.data[4 * i + 3] = veil ? byte(veil.data[i]!) : 255;
+  for (let i = 0; i < count; i++) result.data[4 * i + 3] = veil ? byte(veil[i]!) : 255;
   return result;
+}
+
+// One of red, green, blue and alpha, 0–1.
+function channel({ width, height, data }: Raster, k: number): Float32Array<ArrayBuffer> {
+  const plane = new Float32Array(width * height);
+  for (let i = 0, at = k; i < plane.length; i++, at += 4) plane[i] = data[at]! / 255;
+  return plane;
 }
 
 export function blur(plane: Plane, deviation: number): Plane {
   if (!(deviation > 0.1)) return plane;
-  let now = plane;
   if (deviation < FEW) {
-    const reach = Math.ceil(3 * deviation), weights = Array.from({ length: 2 * reach + 1 }, (_, i) => Math.exp(-((i - reach) ** 2) / (2 * deviation ** 2))), sum = weights.reduce((a, b) => a + b, 0);
-    for (const across of [true, false]) now = along(now, across, (line, out) => {
-      for (let i = 0; i < line.length; i++) {
-        let value = 0;
-        for (let k = -reach; k <= reach; k++) value += weights[k + reach]! * line[clamp(i + k, 0, line.length - 1)]!;
-        out[i] = value / sum;
-      }
-    });
-    return now;
+    const reach = Math.ceil(3 * deviation), bell = Array.from({ length: 2 * reach + 1 }, (_, i) => Math.exp(-((i - reach) ** 2) / (2 * deviation ** 2))), sum = bell.reduce((a, b) => a + b, 0);
+    return weighed(plane, Float64Array.from(bell, (weight) => weight / sum), reach);
   }
-  const wide = Math.sqrt((12 * deviation ** 2) / 3 + 1);
-  for (const across of [true, false]) for (let turn = 0; turn < 3; turn++) now = box(now, Math.round((wide - 1) / 2), across);
-  return now;
+  const reach = Math.round((Math.sqrt((12 * deviation ** 2) / 3 + 1) - 1) / 2);
+  return box(box(box(plane, reach), reach), reach);
 }
 
-// The mean of so many to either side.
-function box(plane: Plane, reach: number, across: boolean): Plane {
-  return along(plane, across, (line, out) => {
-    const { length } = line, last = length - 1;
-    let sum = (reach + 1) * line[0]!;
-    for (let k = 1; k <= reach; k++) sum += line[Math.min(k, last)]!;
-    for (let i = 0; i < length; i++) {
-      out[i] = sum / (2 * reach + 1);
-      sum += line[Math.min(i + reach + 1, last)]! - line[Math.max(i - reach, 0)]!;
+// Both ways, from left to right and from top to bottom. What is beyond the edge is like the edge.
+function weighed({ width, height, data }: Plane, weights: Float64Array, reach: number): Plane {
+  const across = new Float32Array(data.length), result = new Float32Array(data.length);
+  for (let y = 0; y < height; y++) {
+    const first = y * width, last = first + width - 1;
+    for (let i = first; i <= last; i++) {
+      let value = 0;
+      if (i - reach >= first && i + reach <= last) for (let k = 0, from = i - reach; k < weights.length; k++, from++) value += weights[k]! * data[from]!;
+      else for (let k = 0, from = i - reach; k < weights.length; k++, from++) value += weights[k]! * data[from < first ? first : from > last ? last : from]!;
+      across[i] = value;
     }
-  });
+  }
+  for (let y = 0; y < height; y++) {
+    for (let k = 0; k < weights.length; k++) {
+      const weight = weights[k]!, from = clamp(y + k - reach, 0, height - 1) * width - y * width;
+      for (let i = y * width; i < (y + 1) * width; i++) result[i]! += weight * across[i + from]!;
+    }
+  }
+  return { width, height, data: result };
 }
 
-function along({ width, height, data }: Plane, across: boolean, change: (line: Float32Array, out: Float32Array) => void): Plane {
-  const result = new Float32Array(data.length), [lines, length, step, next] = across ? [height, width, 1, width] : [width, height, width, 1], line = new Float32Array(length), out = new Float32Array(length);
-  for (let n = 0; n < lines; n++) {
-    for (let i = 0; i < length; i++) line[i] = data[n * next + i * step]!;
-    change(line, out);
-    for (let i = 0; i < length; i++) result[n * next + i * step] = out[i]!;
+// The mean of so many to either side, both ways.
+function box({ width, height, data }: Plane, reach: number): Plane {
+  const across = new Float32Array(data.length), result = new Float32Array(data.length), share = 1 / (2 * reach + 1), sums = new Float64Array(width);
+  for (let y = 0; y < height; y++) {
+    const first = y * width, last = first + width - 1;
+    let sum = (reach + 1) * data[first]!;
+    for (let k = 1; k <= reach; k++) sum += data[Math.min(first + k, last)]!;
+    for (let i = first; i <= last; i++) {
+      across[i] = sum * share;
+      sum += data[i + reach + 1 > last ? last : i + reach + 1]! - data[i - reach < first ? first : i - reach]!;
+    }
+  }
+  const row = (y: number): number => clamp(y, 0, height - 1) * width;
+  for (let k = -reach; k <= reach; k++) for (let x = 0, from = row(k); x < width; x++, from++) sums[x]! += across[from]!;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0, to = y * width, next = row(y + reach + 1), before = row(y - reach); x < width; x++, to++, next++, before++) {
+      result[to] = sums[x]! * share;
+      sums[x]! += across[next]! - across[before]!;
+    }
   }
   return { width, height, data: result };
 }
@@ -138,16 +160,21 @@ export function smeared(image: Raster, length: number, breadth: number, { rise =
 // Patches of one color with clear edges, as paint makes them: each pixel gets the mean of that place around it that has the least in it.
 // Several times over they grow, and get rounder than by going far at once.
 export function patches(image: Raster, reach: number, times = 1): Raster {
-  const size = Math.max(1, Math.round(reach)), { width, height, data } = image, gray = grayOf(image), mean = (plane: Plane): Plane => box(box(plane, size, true), size, false);
-  const light = mean(gray), square = mean(planeOf(width, height, (_x, _y, i) => gray.data[i]! ** 2)), colors = [0, 1, 2].map((k) => mean(planeOf(width, height, (_x, _y, i) => data[4 * i + k]!))), result = sameSize(image);
-  for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) {
-    let best = i, least = Infinity;
-    for (const [dx, dy] of AROUND) {
-      const from = clamp(Math.round(y + dy * size), 0, height - 1) * width + clamp(Math.round(x + dx * size), 0, width - 1), stray = square.data[from]! - light.data[from]! ** 2;
-      if (stray < least) [best, least] = [from, stray];
+  const size = Math.max(1, Math.round(reach)), { width, height, data } = image, gray = grayOf(image), { data: light } = box(gray, size), { data: stray } = box({ width, height, data: gray.data.map((value) => value ** 2) }, size);
+  for (let i = 0; i < stray.length; i++) stray[i]! -= light[i]! ** 2;
+  const colors = [0, 1, 2].map((k) => box({ width, height, data: channel(image, k) }, size).data);
+  const around = AROUND.map(([dx, dy]) => [Math.round(dx * size), Math.round(dy * size)] as const), result = sameSize(image);
+  for (let y = 0, i = 0; y < height; y++) {
+    const rows = around.map(([, dy]) => clamp(y + dy, 0, height - 1) * width);
+    for (let x = 0; x < width; x++, i++) {
+      let best = i, least = Infinity;
+      for (let n = 0; n < around.length; n++) {
+        const beside = x + around[n]![0], from = rows[n]! + (beside < 0 ? 0 : beside >= width ? width - 1 : beside), here = stray[from]!;
+        if (here < least) { least = here; best = from; }
+      }
+      for (let k = 0; k < 3; k++) result.data[4 * i + k] = colors[k]![best]! * 255 + 0.5;
+      result.data[4 * i + 3] = data[4 * i + 3]!;
     }
-    for (let k = 0; k < 3; k++) result.data[4 * i + k] = Math.round(colors[k]!.data[best]!);
-    result.data[4 * i + 3] = data[4 * i + 3]!;
   }
   return times > 1 ? patches(result, reach, times - 1) : result;
 }

@@ -17,14 +17,14 @@ import { rangeName, parseRange } from '../refs.ts';
 import { readSheet as readCells, type CellSink } from './cells.ts';
 import { BAGS, readBags } from './checkboxes.ts';
 import { readPeople } from './comments.ts';
-import { keepText, leftover, type Known } from './extra.ts';
+import { extension, keepText, leftover, type Known } from './extra.ts';
 import { readExternal } from './externals.ts';
 import { flag, integer, isYes, number, readFields, text, unescape, unless, words, type Fields } from './fields.ts';
 import { readFormula } from './formula.ts';
 import { readMetadata } from './metadata.ts';
 import { readErrors, readPictures, type PictureLists } from './rich-values.ts';
 import { cachePart, SHEETS, sheetPart, WORKBOOK } from './names.ts';
-import { readSlicedFields, readSlicerCaches } from './slicers.ts';
+import { inCapitals, IN_WORKBOOK, isNameOfCache, readSlicerCaches, slicedFields, withColumns } from './slicers.ts';
 import { keepCodes } from './codes.ts';
 import { readPivotCache } from './pivots.ts';
 import { readSheet, type SheetContext } from './sheet-read.ts';
@@ -72,6 +72,7 @@ export const FILTER_NAME = '_xlnm._FilterDatabase';
 
 const KNOWN: Known = {
   attributes: ['conformance'],
+  extensions: inCapitals(IN_WORKBOOK),
   children: {
     'x:fileVersion': true,
     'x:workbookPr': { attributes: ['date1904', 'dateCompatibility'] },
@@ -90,7 +91,7 @@ const KNOWN: Known = {
 const MODELED: ReadonlySet<string> = new Set([
   ...Object.values(SHEETS).map(({ relationship }) => relationship),
   'xlIntlMacrosheet', 'styles', 'theme', 'sharedStrings', 'calcChain', 'pivotCacheDefinition', 'externalLink', 'person',
-  'revisionHeaders', 'usernames', 'sheetMetadata',
+  'revisionHeaders', 'usernames', 'sheetMetadata', 'slicerCache', 'timelineCache',
   BAGS.relationship,
 ]);
 const MODELED_BY_FILE: ReadonlySet<string> = new Set(['officeDocument', ...PROPERTY_RELATIONSHIPS, 'origin']); // origin: of signatures, which a change breaks
@@ -141,7 +142,12 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
       part: found?.target,
     };
   });
-  const caches = listed('x:pivotCaches', 'x:pivotCache').flatMap((element) => {
+  // Slicers and timelines have lists of their own for data that no pivot table shows.
+  const cacheLists = [
+    child(workbook, 'x:pivotCaches'), child(extension(workbook, IN_WORKBOOK.pivots.toUpperCase()), 'x14:pivotCaches'),
+    child(extension(workbook, IN_WORKBOOK.timelinePivots.toUpperCase()), 'x15:timelineCachePivotCaches'),
+  ];
+  const caches = cacheLists.flatMap((list) => elements(list, 'x:pivotCache')).flatMap((element) => {
     const target = targetOf(element)?.target;
     return target ? [{ id: claimCache(attribute(element, 'cacheId')), part: target }] : [];
   });
@@ -215,8 +221,7 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
       );
   }
 
-  const slicerCaches = readSlicerCaches(file, part, load, Object.values(pivotCaches)),
-    slicedFields = slicerCaches.size ? readSlicedFields(file, part, load) : undefined;
+  const slicerCaches = readSlicerCaches(file, part, load, pivotCaches);
   const context: SheetContext = {
     source, drawing, keeper, attempt, load, differentials: styles.differentials,
     sink: {
@@ -232,7 +237,7 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
       return id === undefined ? undefined : { id, fields: found?.fields ?? [] };
     },
     tableId: claimer(),
-    slicerCaches, slicedFields, oldControls,
+    slicerCaches, slicedFields: slicedFields(slicerCaches.values()), oldControls,
   };
   const activeSheet = Number(attribute(child(workbook, 'x:bookViews', 'x:workbookView'), 'activeTab') ?? 0);
   const read = sheets.map((one, i): Sheet => {
@@ -311,8 +316,8 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
     ]),
   ].some((kept) => /[dD]xfId=/.test(kept));
   return {
-    kind: 'sheets', sheets: read,
-    names: readNames(listed('x:definedNames', 'x:definedName'), read),
+    kind: 'sheets', sheets: withColumns(read),
+    names: readNames(listed('x:definedNames', 'x:definedName'), read).filter((one) => !isNameOfCache(one, slicerCaches)),
     styles: styles.styles,
     ...(isNumbered && styles.differentials.length && { differentials: styles.differentials }),
     ...(styles.tableStyles && { tableStyles: styles.tableStyles }),

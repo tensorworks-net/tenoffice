@@ -93,6 +93,8 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 ## Shapes (2.7)
 
 - [x] Placeholders of all kinds, with what they take from layout and master, also on notes and handouts
+- [x] The DrawingML of PowerPoint calls some of them placeholders without a place on the layout, for it has to be understood without one: a title is the layout's all the
+  same (30 in 125 files), others stand where their anchor says `[r]`
 - [x] Headers and footers: of the document, of notes, of single slides, with what the master's own text says around the marks; the footer of the master where no one says what is shown
 - [x] Tables: groups of rectangles and lines become tables with merged cells, borders, fills, and are written as both. Table styles beside them
 - [x] Tables from right to left: their first column is the rectangles on the right. Only one file of the corpus has such a table (`complex_100p.ppt`), and its cells are empty

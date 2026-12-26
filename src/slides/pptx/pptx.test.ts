@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
-import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
+import { newChart } from '../../core/chart/edit/data.ts';
+import { digestOf, drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import { addPoint, insertDiagram, removePoints, selectPoints } from '../../core/drawing/edit/diagram/index.ts';
 import type { DiagramFrame, Drawing, Group, Shape } from '../../core/drawing/model.ts';
 import { little, u16, u32, u8, type Part } from '../../core/image/testing.ts';
@@ -465,4 +466,15 @@ test('cells keep list styles of their own, and objects what their program calls 
   const [cells, sheet] = (await back(withSlide({ shapes: [table, object] }, { media }))).slides[0]!.shapes;
   expect(cells).toMatchObject({ table: { rows: [{ cells: [{ listStyle: { levels: [{ paragraph: { align: 'center' }, character: { size: 30, bold: true } }] } }] }] } });
   expect(sheet).toMatchObject({ name: 'Object 8', label: 'Worksheet', follows: 'scheme' });
+});
+
+test('a chart that older programs do not know keeps its picture for them until it is changed', async () => {
+  const chart = newChart('waterfall'), drawing: Drawing = { type: 'chart', id: '2', name: 'Chart', frame: { x: 10, y: 20, width: 300, height: 200 }, chart, standIn: { image: { type: 'image', media: 'pic' }, of: '' } };
+  const read = async (shape: Drawing): Promise<Presentation> => back(withSlide({ shapes: [shape] }, { media: { pic: { type: 'image/png', data: Uint8Array.of(1, 2) } } }));
+  const kept = await read({ ...drawing, standIn: { ...drawing.standIn!, of: digestOf(chart) } }), [shown] = kept.slides[0]!.shapes;
+  if (shown?.type !== 'chart') throw new Error('no chart');
+  expect(kept.media![shown.standIn!.image.media!]!.data).toEqual(Uint8Array.of(1, 2));
+  expect(xmlOf(await parts(kept), '/ppt/slides/slide1.xml')).toMatch(/<mc:Fallback[^>]*><p:pic>/);
+  const changed = { ...kept, slides: [{ ...kept.slides[0]!, shapes: [{ ...shown, chart: { ...shown.chart, roundedCorners: true } }] }] };
+  expect(xmlOf(await parts(changed), '/ppt/slides/slide1.xml')).toMatch(/<mc:Fallback[^>]*><p:sp>/);
 });

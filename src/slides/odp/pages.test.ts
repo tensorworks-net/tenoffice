@@ -4,7 +4,7 @@ import type { Drawing, TextField } from '../../core/drawing/model.ts';
 import { readZip, writeZip } from '../../core/package/zip.ts';
 import { paragraph, plainText, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
-import type { Presentation, Slide, TimeNode } from '../model.ts';
+import type { Presentation, Slide, TimeNode, Transition } from '../model.ts';
 import { click, playing, startShow } from '../show/index.ts';
 import { fodp, odp } from './index.ts';
 
@@ -104,11 +104,14 @@ test('transitions go where LibreOffice lets them go', async () => {
     'type="slideWipe" smil:subtype="fromLeft"', 'type="slideWipe" smil:subtype="fromRight" smil:direction="reverse"', 'type="pushWipe" smil:subtype="fromBottom"', 'type="slideWipe" smil:subtype="fromTopRight"',
     'type="fade" smil:subtype="fadeOverColor" smil:fadeColor="#FFFFFF"', 'type="clockWipe" smil:subtype="clockwiseTwelve" smil:direction="reverse"', 'type="miscShapeWipe" smil:subtype="topToBottom"',
   ];
-  const styles = said.map((one, i) => `<style:style style:name="p${i}" style:family="drawing-page"><style:drawing-page-properties smil:${one}/></style:style>`), pages = said.map((_, i) => `<draw:page draw:style-name="p${i}" draw:master-page-name="M"/>`);
+  const speeds = ['slow', 'medium', 'fast'].map((speed) => `presentation:transition-speed="${speed}"`);
+  const styles = said.map((one, i) => `<style:style style:name="p${i}" style:family="drawing-page"><style:drawing-page-properties ${speeds[i] ?? ''} smil:${one}/></style:style>`), pages = said.map((_, i) => `<draw:page draw:style-name="p${i}" draw:master-page-name="M"/>`);
   const names = ['office', 'style', 'draw:drawing', 'presentation', 'smil:smil-compatible'].map((name) => name.split(':')).map(([prefix, name = prefix]) => `xmlns:${prefix}="urn:oasis:names:tc:opendocument:xmlns:${name}:1.0"`).join(' ');
   const { slides } = await fodp.read!(new TextEncoder().encode(`<office:document ${names} office:mimetype="application/vnd.oasis.opendocument.presentation" office:version="1.3"><office:automatic-styles>${styles.join('')}</office:automatic-styles>
     <office:master-styles><style:master-page style:name="M"/></office:master-styles><office:body><office:presentation>${pages.join('')}</office:presentation></office:body></office:document>`));
   expect(slides.map(({ transition: { type, options } = { type: 'none' } }) => [type, ...Object.values(options ?? {})].join(' '))).toEqual(['cover r', 'pull l', 'push u', 'cover ld', 'flash', 'wheelReverse 1', 'flip']);
+  // How long they take when only the style says something: as LibreOffice writes it when it has opened such a file
+  expect(slides.map(({ transition }) => transition!.duration)).toEqual([3, 2, 1, 2, 2, 2, 2]);
 });
 
 const film = (id: string): Drawing => ({ type: 'picture', id, frame: BOX, image: { type: 'image' }, media: { kind: 'video', media: 'film' } });
@@ -122,11 +125,23 @@ test('how films are played: again and again, silent, or not as loud as they are'
   expect(own.map(({ target, repeat, media }) => [shapes.findIndex(({ id }) => id === target!.shape), repeat, media])).toEqual([[0, 'indefinite', {}], [1, undefined, { muted: true }], [2, undefined, { volume: 0.5 }]]);
 });
 
-test('films that no effect is about play by themselves, as in LibreOffice, and those of ours wait for a click there too', async () => {
+test('films that no effect starts play by themselves, as in LibreOffice, and those of ours wait for a click there too', async () => {
   const waits = await again(showing([film('1')], [])), one = startShow(waits, 0), shape = waits.slides[0]!.shapes[0]!.id;
   expect([playing(waits, one, 1), playing(waits, click(waits, one, { shape }, 1), 3)]).toMatchObject([[], [{ at: 2, isPaused: false }]]);
   // LibreOffice writes nothing about them
   const without = [...readZip(await odp.write!(waits))].map(([name, entry]) => ({ name, data: name === 'content.xml' ? new TextEncoder().encode(new TextDecoder().decode(entry.read()).replace(/<anim:par[^]*<\/anim:par>/, '')) : entry.read() }));
   const itself = await odp.read!(writeZip(without));
   for (const one of [itself, await again(itself)]) expect(playing(one, startShow(one, 0), 1)).toMatchObject([{ at: 1, isPaused: false }]);
+});
+
+test('a transition that says nothing about its time keeps that of PowerPoint', async () => {
+  const { slides } = await again(withSlides([{ transition: { type: 'fade' } }, { transition: { type: 'fade', speed: 'slow' } }]));
+  expect(slides.map(({ transition }) => transition!.duration)).toEqual([0.5, 1]);
+});
+
+test('sounds of transitions that go on and on, and those that end what plays', async () => {
+  const from = withSlides([{ sound: { media: 'a', loop: true } }, { sound: 'stop' }, { sound: { media: 'a' } }].map(({ sound }): Partial<Slide> => ({ transition: { type: 'fade', sound: sound as NonNullable<Transition['sound']> } })), { media: { a: { type: 'audio/wav', data: Uint8Array.of(1) } } });
+  const { slides } = await again(from), [first, , third] = slides.map(({ transition }) => transition!.sound);
+  expect([first, slides[1]!.transition!.sound, third]).toMatchObject([{ loop: true }, 'stop', { media: expect.any(String) }]);
+  expect(third).not.toHaveProperty('loop');
 });

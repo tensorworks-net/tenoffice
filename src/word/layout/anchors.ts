@@ -67,7 +67,8 @@ export interface Positions {
   readonly y?: AnchorPosition;
 }
 
-// `margin`: what is kept free around it, where that is what is aligned.
+// `margin`: what is kept free around it, where that is what is aligned: in Writer its margins, in Word how far its line, its effects
+// and its turn reach beyond it (word-floats.docx F38).
 export function placeAnchored({ x, y }: Positions, size: { readonly width: number; readonly height: number }, at: Surroundings,
   margin?: InlineDrawing['margin']): Rect {
   if (margin && (x?.align || y?.align)) {

@@ -51,8 +51,9 @@ export function resizeText(document: WordDocument, selection: TextSelection, dir
 export const formatParagraphs = (document: WordDocument, selection: TextSelection, change: Patch<ParagraphProps> | ((at: ParagraphAt, range: TextRange) => Patch<ParagraphProps>)): TextEdit =>
   onParagraphs(document, selection, WORD, (at, range) => inPoints(document, range.path, at.paragraph, typeof change === 'function' ? change(at, range) : change));
 
-// Moves paragraphs in or out by a step, to the next multiple of it.
-export function indentParagraphs(document: WordDocument, selection: TextSelection, direction: -1 | 1, step = 36): TextEdit {
+// Moves paragraphs in or out by a step, to the next multiple of it: where the document's tabs stop by themselves.
+export const tabStep = ({ settings: { defaultTabSize } }: WordDocument): number => (defaultTabSize > 0 ? defaultTabSize : 36);
+export function indentParagraphs(document: WordDocument, selection: TextSelection, direction: -1 | 1, step = tabStep(document)): TextEdit {
   return formatParagraphs(document, selection, ({ paragraph }, { path }) => {
     const { indentStart = 0 } = WORD.paragraph(document, path, paragraph);
     const to = direction > 0 ? Math.floor(indentStart / step + 1.001) * step : Math.max(0, Math.ceil(indentStart / step - 1.001) * step);

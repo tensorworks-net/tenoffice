@@ -1,13 +1,14 @@
 // Pictures in their frames. What is cut off a picture is given as shares of it, so cutting changes the frame and the
 // shares together, and the picture stays where it is.
 import { entryOf } from '../../entries.ts';
-import type { Drawing, Frame, ImageFill, Insets, Picture } from '../model.ts';
+import type { Drawing, Frame, ImageChange, ImageFill, Insets, Picture } from '../model.ts';
 import type { Media } from '../../document/document.ts';
 import type { Edit, Path } from '../../document/op.ts';
 import type { Rect } from '../../paint/scene.ts';
 import type { Patch } from '../../text/delta.ts';
 import { HANDLES, resizeFrame, settle, type Handle, type ResizeOptions } from './arrange.ts';
 import { Draft } from './draft.ts';
+import { lookingIn } from './look.ts';
 import { addMedia, sizeOf } from './media.ts';
 import { placedIn, selectedIn, setFrame, type DrawingOptions, type DrawingSelection } from './places.ts';
 import { around, middle, turn, type Point } from './transform.ts';
@@ -105,7 +106,7 @@ export function replacePicture<D>(document: D, selection: DrawingSelection, medi
   if (!placed.length) return { ops: [], selection };
   const id = addMedia(draft, media), size = sizeOf(media);
   for (const { path, drawing, frame } of placed) {
-    draft.patch([...path, 'image'], { media: id, url: undefined, svg: undefined, crop: undefined, extra: undefined });
+    draft.patch([...path, 'image'], { media: id, url: undefined, svg: undefined, crop: undefined, layer: undefined, extra: undefined });
     if (drawing.description) draft.set([...path, 'description'], undefined); // it was about the other picture
     if (!size) continue;
     const scale = Math.min(frame.width / size.width, frame.height / size.height);
@@ -123,7 +124,28 @@ export function setPicture<D>(document: D, selection: DrawingSelection, change: 
   return { ops: draft.ops, selection };
 }
 
-// As it was inserted: without changes to its looks and, if wanted, whole and in its own size.
+// The picture in other colors, or in its own if there are no changes: one of RECOLORS in the gallery. A color that is transparent stays so.
+export const recolorPicture = <D>(document: D, selection: DrawingSelection, changes: readonly ImageChange[]): Edit<DrawingSelection> =>
+  changeColors(document, selection, (before) => [...before.filter(({ type }) => type === 'recolor'), ...changes]);
+
+// One color of the picture, and nothing that is nearly like it, becomes transparent; or none any more. `colorAt` in effects.ts finds the color.
+export const setTransparentColor = <D>(document: D, selection: DrawingSelection, rgb: string | undefined): Edit<DrawingSelection> =>
+  changeColors(document, selection, (before) => [
+    ...(rgb ? [{ type: 'recolor', from: { rgb }, to: { rgb, changes: [['alpha', 0]] } } as const] : []), ...before.filter(({ type }) => type !== 'recolor'),
+  ]);
+
+function changeColors<D>(document: D, selection: DrawingSelection, change: (before: readonly ImageChange[]) => readonly ImageChange[]): Edit<DrawingSelection> {
+  const draft = new Draft<unknown>(document);
+  for (const { path, drawing } of lookingIn(selectedIn(document, selection))) {
+    if (drawing.type !== 'picture') continue;
+    const changes = change(drawing.image.changes ?? []);
+    draft.set([...path, 'image', 'changes'], changes.length ? changes : undefined);
+  }
+  return { ops: draft.ops, selection };
+}
+
+// As it was inserted: without changes to its looks and, if wanted, whole and in its own size. What Office or effects.ts computed into it
+// stays; `resetPictures` there takes that back as well.
 export function resetPicture<D>(document: D, selection: DrawingSelection, options: DrawingOptions & { readonly size?: boolean } = {}): Edit<DrawingSelection> {
   const draft = new Draft<unknown>(document);
   for (const { path, drawing, frame } of pictures(document, selection, options)) {

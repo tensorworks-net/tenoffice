@@ -146,16 +146,19 @@ const COMMENT = objectOf<CellComment>({ id: TEXT, cell: TEXT, text }, { author: 
 type Items<K> = Extract<SlicerItems, { from: K }>;
 const PERIOD = { start: TEXT, end: TEXT };
 const PIVOT_VALUE: Shape<PivotValue> = either(SCALAR, only(null)), PIVOT_VALUES = listOf(PIVOT_VALUE);
-const SLICED = { field: TEXT, pivots: listOf(objectOf<SlicedPivot>({ sheet: TEXT, name: TEXT }, {})) };
+const SLICED = { field: TEXT, pivots: listOf(objectOf<SlicedPivot>({ sheet: TEXT, name: TEXT }, {})), data: TEXT };
+const BUTTONS = { noData: WORD };
 const SLICER = objectOf<Slicer>({
   items: either(
-    objectOf<Items<'table'>>({ from: only('table'), table: TEXT, column: COUNT }, {}),
-    objectOf<Items<'pivot'>>({ from: only('pivot'), list: listOf(objectOf<Items<'pivot'>['list'][number]>({ text: TEXT }, { value: PIVOT_VALUE })) }, SLICED),
+    objectOf<Items<'table'>>({ from: only('table'), table: TEXT, column: COUNT }, BUTTONS),
+    objectOf<Items<'pivot'>>({
+      from: only('pivot'), list: listOf(objectOf<Items<'pivot'>['list'][number]>({ text: TEXT }, { value: PIVOT_VALUE })),
+    }, { ...SLICED, ...BUTTONS, cube: KEPT }),
     objectOf<Items<'dates'>>({ from: only('dates'), level: WORD, ...PERIOD }, {
       chosen: objectOf<At<Items<'dates'>, 'chosen'>>(PERIOD, {}), scroll: TEXT, hides: WORDS, ...SLICED,
     }),
   ),
-}, { caption: TEXT, style: TEXT, columns: COUNT, rowHeight: NUMBER, first: COUNT });
+}, { caption: TEXT, style: TEXT, columns: COUNT, rowHeight: NUMBER, first: COUNT, cache: TEXT });
 const DRAWING = objectOf<SheetDrawing>({ anchor: ANCHOR, drawing: drawingsOf(IN_DRAWINGS, chartsOf(IN_DRAWINGS)) }, {
   move: WORD, macro: TEXT, control: KEPT, image: IMAGE, slicer: SLICER,
 });

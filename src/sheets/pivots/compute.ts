@@ -2,8 +2,9 @@
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { PivotCache, PivotDataField, PivotField, PivotFunction, PivotLine, PivotTable, PivotValue, Scalar } from '../model.ts';
 import { calculatedField, type CalculateFormula, withCalculatedItems } from './calculated.ts';
+import { leftOut } from './counted.ts';
 import { axesOf, captionOf, settingsOf, USUAL } from './fields.ts';
-import { filterTest, firstOf } from './filters.ts';
+import { firstOf } from './filters.ts';
 import type { GroupOptions } from './groups.ts';
 import { ItemsOfFields, orderOf } from './items.ts';
 import { sharesOf } from './shares.ts';
@@ -47,28 +48,7 @@ export function computePivot(pivot: PivotTable, cache: PivotCache, given: PivotD
   // ---- what is counted ----
 
   const settings = (field: number): PivotField => settingsOf(pivot, fields, field);
-  const isOut = new Uint8Array(count), onAxis = new Set(placed);
-  const leaveOut = (codes: Int32Array, isShown: (item: number) => boolean): void => {
-    for (let i = 0; i < count; i++) if (!isShown(codes[i]!)) isOut[i] = 1;
-  };
-  fields.forEach((field, i) => {
-    const { selected, filters = [], ...own } = settings(i),
-      hidden = onAxis.has(i) || own.sliced ? (own.hidden ?? []) : [],
-      one = pageFields.includes(i) ? selected : undefined;
-    const tests = filters.flatMap((filter) => filterTest(filter, context) ?? []);
-    if (one === undefined && !hidden.length && !tests.length) return;
-    const { items: list, codes } = items.of(i),
-      out = new Set(hidden.map(itemKey)),
-      wanted = one === undefined ? undefined : itemKey(one);
-    const shown = list.map((item) => {
-      const key = itemKey(item);
-      return (
-        (wanted === undefined ? !out.has(key) : key === wanted) &&
-        tests.every((test) => test(item, () => captionOf(item, settings(i), field, context)))
-      );
-    });
-    leaveOut(codes, (item) => shown[item]!);
-  });
+  const isOut = leftOut(pivot, fields, items, count, context);
 
   // ---- the items of rows and columns ----
 

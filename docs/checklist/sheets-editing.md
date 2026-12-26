@@ -9,9 +9,10 @@ sheet, into a part of an array formula, into a table.
 (references that can be read, no overlaps, tables that say what their headers say…), whether a shared workbook comes to the
 same, and whether undo gives back what was there. A second part has two people do them at once, and repairs what they came to.
 `shared.fuzz.test.ts` does the same for several people and single operations. `test/sheets-editing.corpus.ts` does all commands
-(`trying.ts`) to the workbooks of the corpus.
+(`trying.ts`) to the workbooks of the corpus: 792 files, 9,006 commands, none that crashed or left something wrong.
+`test/cells-kept.corpus.ts` does one of each to a file, saves it, opens it again and looks what is still there ("In files" below).
 
-## Together (`shared.ts`, `canonical.ts`, `axis.ts`, `cells.ts`, `texts.ts`)
+## Together (`shared.ts`, `canonical.ts`, `ends.ts`, `axis.ts`, `cells.ts`, `texts.ts`)
 
 - [x] Rows, columns and sheets that come, go and move, cells, sizes, and everything else of a workbook, by several people in any
   order
@@ -21,7 +22,10 @@ same, and whether undo gives back what was there. A second part has two people d
 - [x] What is lost with a deleted row, column or sheet, or pushed over the end of the sheet, is there again when that is undone,
   whatever others did meanwhile
 - [x] Relative references of names, conditions and validations, whole rows and columns, ranges over several sheets
+- [x] A range whose last row was deleted ends at the row before. If a new row comes in there it is not in the range, as in Excel,
+  and if the old one comes back it is
 - [x] Pictures and notes: sized with their cells, only moved with them, or neither
+- [x] What is sorted goes along as whole rows: what others write in one of them meanwhile is in the same row afterwards
 - [x] Two sheets that get the same name at once: the newer one is `Name (2)` for all
 - [x] What makes no sense in others' changes is refused: anything that is not what the model says (`fits.ts`, held against the
   corpus by `test/fits.corpus.ts`). References that mean nothing are `#REF!`
@@ -38,6 +42,8 @@ same, and whether undo gives back what was there. A second part has two people d
   `repair` when it likes, best before it writes a file; what is opened is repaired by `editWorkbook`
 - [~] Two pivot tables over each other: said when they are refreshed, not repaired
 - [~] A relative formula given to a condition whose cells are all deleted is `#REF!` until they are back
+- [~] If one changes a formula while another puts rows in beside the end that its range has lost, one of both versions wins
+- [~] A formula written for a sheet that did not exist, and then somebody makes one of that name: it does not follow its new names
 - [ ] Taking back what an editor has forgotten: the log grows until the document is written out and started over from
 
 ## Typing (`enter.ts`, `formulas.ts`)
@@ -128,8 +134,8 @@ same, and whether undo gives back what was there. A second part has two people d
 - [x] Tables: made, resized, renamed, styled, header and totals on and off, any function or formula for totals, calculated
   columns, back to cells
 - [~] `resizeTable` does nothing while there is a totals row: take it off and put it on again, it comes back as it was
-- [ ] Advanced filter with a range of criteria, consolidating several ranges, slicers and timelines
-- [ ] Data tables, scenarios, goal seek, forecasts
+- [ ] Scenarios, forecast sheets
+- [x] Data tables and goal seek: `insertDataTable` and `seekGoal` in `sheets/formula/analysis`
 - [x] Pivot tables are moved along with their cells, and like array formulas not torn apart. Making and refreshing them:
   `sheets/pivots`
 
@@ -145,11 +151,13 @@ same, and whether undo gives back what was there. A second part has two people d
 - [x] Charts from a selection or the list around a cell, with series by rows or columns as Excel guesses
 - [x] Pictures and shapes: all commands of `core/drawing/edit`, hanging on cells in any of the three ways
 - [x] Sparklines; [~] their settings are plain properties
-- [~] Form controls: kept, moved and copied, not made
+- [~] Form controls: worked (`setControl`), kept, moved and copied, not made. The cell and the list they are linked with follow like
+  other references. Those of ActiveX are pictures
 
 ## Sheets, window and page (`sheets.ts`, `page.ts`)
 
 - [x] New, renamed, moved, hidden (never the last), deleted, colored. Formulas follow, and are `#REF!` where a sheet is gone
+- [x] The sheet that is open first when the file is opened stays the same one, wherever it goes
 - [x] A copy stands on its own: its formulas mean the copy, tables and names of its own
 - [~] A copy into another workbook: only by copying its cells
 - [x] Frozen panes, print areas, titles, page breaks, page setup, headers and footers, settings of the view
@@ -158,6 +166,40 @@ same, and whether undo gives back what was there. A second part has two people d
 - [x] Protection with what is still allowed, and whether cells may be changed. Commands do not ask; the interface does before
   calling them
 - [~] Passwords of protection are kept, not checked and not made. Protecting the workbook is a plain property
+
+## Keys, pointer, clipboard (`sheets/input`)
+
+Plain events in, commands out, nothing drawn. `input.fuzz.test.ts` has hands do anything at random, alone and with somebody else at
+the same workbook, and takes all of it back. `test/sheets-input.browser.ts` does the most usual in Chromium, Firefox and WebKit.
+
+- [x] Moving and selecting with all keys of Excel (End, F8, Shift+F8, Ctrl+., current region…), over hidden rows and merged cells, from
+  right to left too
+- [x] Its keys for commands: fill, insert, delete, hide, number formats, borders, fonts, filter, groups, sum, date and time, what is
+  above, boxes. Those that open a dialog go to the application
+- [x] To the cells that a formula uses and to those that use a cell (Ctrl+[ and Ctrl+], with Shift all the way), F9 for the value of a
+  part of a formula, Ctrl+` for formulas instead of results
+- [x] Typing over a cell or into it, completed from the column; Enter, Tab and back to where the row began; a formula that cannot
+  be read stays open and says why
+- [x] References picked by pointer and arrows, whole rows and columns, several, on other sheets, in tables by the names of the columns;
+  F4; each place in its color, dragged by its edge and sized by its corners
+- [x] Selecting, dragging cells, the fill handle and its double click, sizes of rows and columns and their double click, groups, lines
+  between panes, past the edge of the window with the sheet going along. Escape or a lost pointer calls it off
+- [x] Drawings, parts of charts, text in shapes with equations: as on a slide (`core/drawing/edit/pointer`, `core/chart/edit/pointer`,
+  `core/text/edit/input`)
+- [x] Form controls: ticked, chosen, arrows held, thumbs dragged; with Ctrl they are taken as drawings
+- [x] Fingers: a tap selects, a second one writes, knobs for more cells, shapes and headings once they are selected, two fingers size
+- [x] Clipboard: cells as text, HTML and with everything inside of the library; drawings between sheets, texts, slides and other
+  programs; pictures and files
+- [~] Slicers arrive elsewhere as pictures only
+- [ ] Ctrl+B on a selected part of a chart, lists and links in the text of shapes
+
+## In files
+
+What `test/cells-kept.corpus.ts` found gone after saving and opening again, December 2026, in samples:
+
+- xlsx (576 files) and xlsb (245): nothing. xls (413): only what the format cannot hold, each with a warning. ods (300): see
+  odf.md
+- From one format to another, only what the other cannot hold, and it is said through `onWarning`. csv has the values of one sheet
 
 ## Speed
 

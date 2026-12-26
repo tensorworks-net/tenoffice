@@ -9,7 +9,7 @@ import { fodt } from './index.ts';
 const encoder = new TextEncoder(), PREFIXES = ['office', 'style', 'text'].map((prefix) => `xmlns:${prefix}="${namespaces[prefix as keyof typeof namespaces]}"`).join(' ');
 const styleNamed = (name: string, suffix: string): string =>
   `<text:list-style style:name="${name}">${[1, 2].map((level) => `<text:list-level-style-number text:level="${level}" style:num-format="1" style:num-suffix="${suffix}" text:display-levels="${level}"/>`).join('')}</text:list-style>`;
-const open = async (body: string): Promise<WordDocument> => await fodt.read!(encoder.encode(`<office:document ${PREFIXES} office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text"><office:automatic-styles>${
+const open = async (body: string, styles = ''): Promise<WordDocument> => await fodt.read!(encoder.encode(`<office:document ${PREFIXES} office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text"><office:automatic-styles>${styles}${
   styleNamed('A', ')')}${styleNamed('B', ']')}</office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document>`)) as WordDocument;
 const numbers = (document: WordDocument): readonly string[] => [...labelsOf(document, document.body).paragraphs.values()].map(({ text }) => text);
 const again = async (document: WordDocument): Promise<WordDocument> => await fodt.read!(await fodt.write!(document)) as WordDocument;
@@ -79,4 +79,13 @@ test('a level whose numbers are all decimal is one afterwards', async () => {
 test('percent signs around a number are not taken for the place of one', async () => {
   const levels: ListLevel[] = [{ format: 'decimal', text: '(%)%1[%]', start: 1 }], document = { ...createDocument([paragraph('a', { list: { id: '1', level: 0 } })]), listDefinitions: { d: { levels } }, lists: { 1: { definition: 'd' } } };
   expect(numbers(await again(document))).toEqual(['(%)1[%]']);
+});
+
+test('a bullet that only fonts of symbols have is of one if the file names none', async () => {
+  const fontOf = async (sign: string, attributes = '', named = ''): Promise<unknown> => {
+    const { listDefinitions } = await open(list(item(), 'text:style-name="S"'), `<style:style style:name="T" style:family="text">${named}</style:style><text:list-style style:name="S"><text:list-level-style-bullet text:level="1" text:bullet-char="${sign}" ${attributes}/></text:list-style>`);
+    return Object.values(listDefinitions)[0]!.levels[0]!.character?.font;
+  };
+  expect([await fontOf('\uf0b7'), await fontOf('\uf0b7', 'text:style-name="T"'), await fontOf('•'), await fontOf('\uf0b7', 'text:style-name="T"', '<style:text-properties style:font-name="Wingdings"/>')])
+    .toEqual([{ latin: 'Symbol' }, { latin: 'Symbol' }, undefined, undefined]);
 });

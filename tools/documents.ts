@@ -16,16 +16,16 @@ export type App = 'word' | 'sheets' | 'slides';
 export const APPS: readonly App[] = ['word', 'sheets', 'slides'];
 
 const FORMATS: Readonly<Record<App, readonly string[]>> = {
-  word: ['docx', 'docm', 'dotx', 'dotm', 'doc', 'dot', 'odt', 'ott', 'fodt', 'rtf'],
-  sheets: ['xlsx', 'xlsm', 'xltx', 'xltm', 'xlsb', 'xls', 'xlt', 'ods', 'ots', 'fods', 'csv', 'tsv', 'slk', 'dif'],
-  slides: ['pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'ppt', 'pot', 'pps', 'odp', 'otp', 'fodp'],
+  word: ['docx', 'docm', 'dotx', 'dotm', 'doc', 'dot', 'odt', 'ott', 'fodt', 'rtf', 'epub', 'pages'],
+  sheets: ['xlsx', 'xlsm', 'xltx', 'xltm', 'xlsb', 'xls', 'xlt', 'ods', 'ots', 'fods', 'csv', 'tsv', 'slk', 'dif', 'numbers'],
+  slides: ['pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'ppt', 'pot', 'pps', 'odp', 'otp', 'fodp', 'key'],
 };
 
 // Which directory of the application reads a format. Those not listed are read by the one of their own name.
 const READERS: Readonly<Record<string, string>> = {
   docm: 'docx', dotx: 'docx', dotm: 'docx', 'flat-docx': 'docx', 'xml-word2003': 'wordml', dot: 'doc', ott: 'odt', fodt: 'odt',
   xlsm: 'xlsx', xltx: 'xlsx', xltm: 'xlsx', 'flat-xlsx': 'xlsx', xlt: 'xls', 'xml-excel2003': 'spreadsheetml', ots: 'ods', fods: 'ods', tsv: 'csv',
-  pptm: 'pptx', potx: 'pptx', potm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', 'flat-pptx': 'pptx', pot: 'ppt', pps: 'ppt', otp: 'odp', fodp: 'odp',
+  pptm: 'pptx', potx: 'pptx', potm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', 'flat-pptx': 'pptx', pot: 'ppt', pps: 'ppt', otp: 'odp', fodp: 'odp', key: 'keynote',
 };
 
 export class NotThere extends Error {

@@ -17,6 +17,7 @@ import {
   type BitField, type Book, type Field, type Source,
 } from '../fields.ts';
 import { many, more, one, type Shape } from '../tree.ts';
+import { SINCE_2013 } from './slicers.ts';
 
 // SpreadsheetML says of these too how many there are in them.
 const counted = (item: string): Field => ({
@@ -128,6 +129,7 @@ const RULES: readonly Shape[] = [
 
 // ---- what Excel 2010 added ----
 
+const FILTER_15 = '{0605FD5F-26C8-4aeb-8148-2DB25E43C511}';
 const [FIELD_14, DATA_14, CACHE_14] = [
   '{2946ED86-A175-432a-8AC1-64E0C546D7DE}', '{E15A36E0-9728-4e99-A89B-3F7291B0FE68}', '{725AE2AE-9491-48be-B2B4-4EB974FC3084}',
 ];
@@ -199,6 +201,7 @@ export const PIVOT_TABLE_SHAPES: readonly Shape[] = [
     word('u32', 'allocationMethod', ['equalAllocation', 'equalIncrement', 'weightedAllocation', 'weightedIncrement'],
       'equalAllocation'), ...['altText', 'altTextSummary', 'weightExpression'].map(nullable),
   ], { uri: VIEW_14 }),
+  one(2079, 'x15:pivotFilter', [flags(4, 'useWholeDay', 31)], { uri: FILTER_15, version: SINCE_2013 }),
   one(1061, 'x14:pivotField', [skip(4), yes('u32', 'fillDownLabels'), yes('u32', 'ignore')], { uri: FIELD_14 }),
   one(1044, 'x14:dataField', [
     skip(4), word('u32', 'pivotShowAs', DATA_AS, 'normal'), i32('sourceField', { none: -1 }), flags(1, '?uniqueName', 7),

@@ -53,7 +53,7 @@ export function* validate(presentation: Presentation): Generator<string> {
     if (twice(master.layouts).length || master.layouts.some((layout) => entryOf(layouts, layout)?.master !== id)) yield `the master ${id} lists other layouts than it has`;
   }
   if (twice(masterOrder).length || masterOrder.length !== Object.keys(masters).length || masterOrder.some((id) => !entryOf(masters, id))) yield 'the order of the masters is not of those there are';
-  if (sections && sections.flatMap((section) => section.slides).join() !== ids.join()) yield 'the sections have other slides, or in another order';
+  if (sections?.length && sections.flatMap((section) => section.slides).join() !== ids.join()) yield 'the sections have other slides, or in another order';
   for (const show of customShows) if (show.slides.some((id) => !known.has(id))) yield `the show ${show.name} has a slide that is not there`;
   for (const { path, sheet } of sheetsOf(presentation)) for (const fault of faultsOfSheet(sheet, commentAuthors)) yield `${path.join('/')}: ${fault}`;
   for (const { path, text } of textsIn({ ...presentation, media: {} })) for (const { message } of textProblems(text)) yield `${path.join('/')}: ${message}`;

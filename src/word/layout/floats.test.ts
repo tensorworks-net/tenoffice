@@ -5,6 +5,7 @@ import { transformPoint, type Item } from '../../core/paint/scene.ts';
 import type { Anchor, AnchorPosition, InlineDrawing, WordDocument } from '../model.ts';
 import { areasOf, drawingsOf } from './areas.ts';
 import { paintPage } from './paint.ts';
+import type { ParagraphFragment } from './types.ts';
 import { bodiesOf, bodyOf, lay, wordDocument } from './testing.ts';
 
 const AT = (relativeTo: Anchor['x']['relativeTo'], offset = 0) => ({ relativeTo, offset });
@@ -51,18 +52,17 @@ test('text goes around what floats at its left, and below it is as before', () =
 });
 
 test('a place in a paragraph may count from the space above it, or from all there is above', () => {
-  const at = (above?: 'space' | 'gap'): number => {
-    const float = embedded(drawing(20, 5, { y: { ...AT('paragraph'), ...(above && { above }) }, wrap: 'none' })), { pages: [page] } = lay(wordDocument([paragraph('a', { spaceAfter: 10 }), paragraph([float, run('b')], { spaceBefore: 15 })]));
+  const at = (above?: 'space' | 'gap', settings = {}): number => {
+    const float = embedded(drawing(20, 5, { y: { ...AT('paragraph'), ...(above && { above }) }, wrap: 'none' })), { pages: [page] } = lay(wordDocument([paragraph('a', { spaceAfter: 10 }), paragraph([float, run('b')], { spaceBefore: 15 })], { settings }));
     return page!.bands.flatMap(({ columns }) => columns.flatMap(({ floats }) => floats)).map(({ y }) => y)[0]!;
   };
-  expect([at(), at('space'), at('gap')]).toEqual([25, 20, 10]);
+  expect([at(), at('space'), at('gap'), at(undefined, { textRules: 'writer' })].map(Math.round)).toEqual([20, 20, 10, 25]); // word-floats.docx F15, word-floats2.docx G7
 });
 
-test('text does not go into a gap that is too narrow for it', () => {
-  const beside = (mode: string, width: number, more = {}) => bodiesOf(lay(wordDocument([paragraph([embedded(drawing(width, 15, {})), run('one')])],
-    { settings: { compatibility: { compatibilityMode: mode }, ...more } })));
-  expect([beside('15', 47), beside('14', 47), beside('14', 71)]).toEqual([[['10,25 one']], [['57,10 one']], [['10,25 one']]]);
-  expect(beside('15', 85, { textRules: 'writer' })).toEqual([['95,10 one']]);
+test('text goes into every gap that has room for a word, but without pages only into those that can be read', () => { // word-floats.docx F13, F14
+  const beside = (width: number, options = {}) => bodiesOf(lay(wordDocument([paragraph([embedded(drawing(width, 15, {})), run('one')])]), options))[0];
+  expect([beside(84), beside(86)]).toEqual([['94,10 one'], ['10,25 one']]);
+  expect(beside(60, { pageless: { width: 100 } })).toEqual(['0,15 one']);
   expect(places(paragraph([embedded(drawing(47, 15, {}))]), paragraph(''))).toEqual([['57,10', '57,20']]);
 });
 
@@ -106,12 +106,33 @@ test('an outline turns with its drawing', () => {
       run('one two three four five')]));
   };
   expect([0, 90, 180].map((degrees) => turned(degrees)[0]!)).toEqual([['30,10 one two three', '30,20 four five'],
-    ['50,10 one two', '50,20 three four', '10,30 five'], ['50,10 one two', '50,20 three four', '50,30 five']]);
+    ['50,10 one two', '50,20 three four', '10,30 five'], ['10,10 one two three', '10,20 four five']]);
 });
 
 test('text keeps out of the line and the glow of a drawing too', () => {
   const own = drawing(40, 15, { wrap: 'topAndBottom' });
   expect(places(paragraph([embedded({ ...own, overhang: { top: 0, right: 0, bottom: 4, left: 0 } } as never), run('one')]))).toEqual([['10,29 one']]);
+});
+
+test('the space above a paragraph goes with its first line around what floats', () => { // word-floats.docx F37
+  const pushed = (settings = {}) => bodiesOf(lay(wordDocument([paragraph('a'), paragraph([embedded(drawing(100, 15, { wrap: 'topAndBottom' })), run('one')], { spaceBefore: 5 })], { settings })))[0];
+  expect(pushed()).toEqual(['10,10 a', '10,40 one']);
+  const beside = (height: number) => places(paragraph([embedded(drawing(20, height, {})), run('a')]), paragraph('one', { spaceBefore: 5 }))[0];
+  expect([beside(10), beside(12)]).toEqual([['30,10 a', '10,25 one'], ['30,10 a', '30,25 one']]);
+});
+
+test('a drawing at the right edge is there with all that it reaches beyond its box', () => { // word-floats.docx F38
+  const own = drawing(20, 15, { x: { relativeTo: 'column', align: 'right' } }), side = 6;
+  const { floats, blocks } = lay(wordDocument([paragraph([embedded({ ...own, overhang: { top: 0, right: side, bottom: 0, left: side } } as never), run('one two three four')])])).pages[0]!.bands[0]!.columns[0]!;
+  expect(floats.map(({ x }) => x)).toEqual([74]);
+  expect((blocks[0] as ParagraphFragment).layout.lines.map(({ width }) => width)).toEqual([65, 20]);
+});
+
+test('a paragraph below a drawing goes to the next page with it if it has no room for a line', () => { // word-floats2.docx G12
+  const above = Array.from({ length: 7 }, (_, i) => paragraph(`${i}`));
+  const pages = lay(wordDocument([...above, paragraph([embedded(drawing(40, 25, { wrap: 'topAndBottom' })), run('x')])])).pages;
+  expect(pages.map((page) => bodyOf(page).length)).toEqual([7, 1]);
+  expect(pages.map(({ bands }) => bands[0]!.columns[0]!.floats.length)).toEqual([0, 1]);
 });
 
 test('text that stands above and below only', () => {
@@ -178,7 +199,7 @@ test.each<[string, Partial<Anchor>, [number, number]]>([
   ['in the middle and at the bottom of the margins', { x: { relativeTo: 'margin', align: 'center' },
     y: { relativeTo: 'margin', align: 'bottom' } }, [50, 100]],
   ['by a share of the page', { x: { relativeTo: 'page', percent: 0.5 }, y: { relativeTo: 'page', percent: 0.25 } }, [60, 30]],
-  ['to a letter and a line', { x: AT('character', 1), y: AT('line', 2) }, [21, 22]],
+  ['to a letter and a line', { x: AT('character', 1), y: AT('line', 2) }, [16, 22]], // the one before it
   ['in the left and the bottom margin', { x: AT('leftMargin', 2), y: AT('bottomMargin', 0) }, [2, 110]],
   ['inside, which is left on odd pages', { x: { relativeTo: 'margin', align: 'inside' }, y: AT('page', 50) }, [10, 50]],
 ])('a place by its distance %s', (_, anchor, expected) => {
@@ -290,6 +311,13 @@ test('a drawing that may not cover others does not go out of its own way', () =>
   const [page] = lay(wordDocument([paragraph('one\vtwo'),
     paragraph([embedded(drawing(100, 20, { y: AT('page', 15), wrap: 'topAndBottom', overlap: false })), run('x')])])).pages;
   expect(page!.bands[0]!.columns[0]!.floats.map(({ y }) => y + 10)).toEqual([15]);
+});
+
+test('a paragraph goes to the next page with a drawing that would hang into the margin below', () => { // word-floats.docx F20, word-floats2.docx G11, G16
+  const above = Array.from({ length: 8 }, (_, i) => paragraph(`${i}`)), texts = (height: number, anchor: Partial<Anchor> = {}) =>
+    bodiesOf(lay(wordDocument([...above, paragraph([embedded(drawing(20, height, anchor)), run('x')])]))).map((page) => page.length);
+  expect([texts(20), texts(21), texts(200)]).toEqual([[9], [8, 1], [8, 1]]);
+  expect([texts(21, { wrap: 'none' }), texts(21, { y: AT('page', 90) })]).toEqual([[9], [9]]); // over the text, and placed on the page
 });
 
 test('a drawing that may not cover others goes beside them, at the same height', () => { // word-stops-drawings.docx DR2, word-floats2.docx G3

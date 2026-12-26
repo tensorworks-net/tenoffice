@@ -120,6 +120,11 @@ describe('dates', () => {
     const mixed = painted(chart({}, [series(0, 'Ann', data(45413, 45292, 45323), data(3, 1, 2))], { axes }));
     expect(bar(mixed, 0, 1).x).toBeCloseTo(bar(layout, 0, 0).x);
   });
+  test('but not of rows that have neither a date nor a value', () => { // ShapeCrawler's 003 chart.pptx
+    const alone = painted(chart({}, [series(0, 'Ann', data(null, 45292, null), data(null, 1, null))], { axes })), { x, width } = bar(alone, 0, 1);
+    expect(width).toBeGreaterThan(50);
+    expect(x + width / 2).toBeGreaterThan(150);
+  });
 });
 
 test('the axes say what is where', () => {
@@ -469,4 +474,16 @@ test('everything that can be selected can be listed, and all of it is somewhere'
   expect(all.filter((element) => element.element === 'series').slice(0, 3)).toEqual([{ element: 'series', series: 0 }, { element: 'series', series: 0, point: 0 }, { element: 'series', series: 0, point: 1 }]);
   expect(all).toEqual(expect.arrayContaining([{ element: 'chart' }, { element: 'legend' }, { element: 'legendEntry', entry: 1 }, { element: 'axis', axis: 'v' }, { element: 'majorGridlines', axis: 'v' }]));
   expect(all.every((element) => boundsOfElement(layout, element))).toBe(true);
+});
+
+test('the table of values is below the labels of lying bars, whose names stay beside them', () => {
+  const layout = painted(chart({ horizontal: true }, undefined, { dataTable: { keys: true, outline: true } })), at = (text: string): number[] => [...everyItem(layout.scene)].flatMap((item) => (item.type === 'text' && item.text === text ? [item.y] : []));
+  expect(at('North')).toHaveLength(2);
+  expect(Math.max(...at('North'))).toBeGreaterThan(at('30')[0]!);
+});
+
+test('a series of hidden columns, of which a file says only where they are, is not there', () => { // 0076-pptx.pptx
+  const hidden: Series = series(0, 'Hidden', undefined, { formula: 'Sheet1!$B$2:$B$4', values: [] }), other = series(1, 'Shown', data('a', 'b'), { formula: 'Sheet1!$C$2:$C$4', values: [1, 2] });
+  const names = (all: Series[], more: Partial<Chart> = {}): string[] => textsIn(painted(chart({}, all, { legend: {}, ...more }))).filter((text) => text === 'Hidden' || text === 'Shown');
+  expect([names([hidden, other]), names([hidden, other], { visibleOnly: false }), names([hidden])]).toEqual([['Shown'], ['Hidden', 'Shown'], ['Hidden']]);
 });

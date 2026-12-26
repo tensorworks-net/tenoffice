@@ -77,7 +77,7 @@ export class Source {
   }
   // What a shape holds.
   textOf(shape: Drawing, text: RichText): Story {
-    const { style, body } = shape.type === 'shape' ? shape : NO_SHAPE, color = style?.font?.color, given = IN_SHAPES[body?.direction ?? 'horizontal'];
+    const { style, body } = shape.type === 'shape' ? shape : NO_SHAPE, color = style?.font?.color, given = entryOf(IN_SHAPES, body?.direction ?? 'horizontal') ?? ACROSS; // others may send any word for it
     return this.story(text, undefined, color && placeWith(color), () => given);
   }
   // Notes stand in the grid of their section, as headers and shapes do not.

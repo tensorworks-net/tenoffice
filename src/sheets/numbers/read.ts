@@ -57,10 +57,10 @@ const areaOf = (name: string, { rows, columns, headerRows, headerColumns, footer
   ({ sheet: prefixName({ sheet: name }), bodyTop: headerRows, bodyBottom: Math.max(headerRows, rows - footerRows - 1), bodyLeft: headerColumns, bodyRight: Math.max(headerColumns, columns - 1) });
 
 function pageOf(file: Reading['file'], sheet: Message): NewSheet['page'] {
-  const margins = sheet.message(10), scale = sheet.float(7) ?? 0, isLandscape = sheet.flag(6) ?? false, [header, footer] = [18, 19].map((field) => lineOf(sheet.references(field).map((id) => file.get(id, STORAGE))));
+  const margins = sheet.message(10), fits = sheet.flag(6) ?? false, scale = sheet.float(7) ?? 1, [header, footer] = [18, 19].map((field) => lineOf(sheet.references(field).map((id) => file.get(id, STORAGE))));
   return {
-    ...(isLandscape && { landscape: true }), ...(scale > 0.1 && scale <= 4 && scale !== 1 && { scale }), ...(header && { header }), ...(footer && { footer }),
-    ...(margins && { margins: { top: margins.float(1) ?? 36, left: margins.float(2) ?? 36, bottom: margins.float(3) ?? 36, right: margins.float(4) ?? 36 } }),
+    ...(sheet.flag(3) === false && { landscape: true }), ...(fits ? { fitWidth: 1, fitHeight: 0 } : scale > 0.1 && scale <= 4 && scale !== 1 && { scale }), ...(sheet.flag(11) && { firstPage: sheet.number(12) ?? 1 }), ...(header && { header }), ...(footer && { footer }),
+    ...(margins && { margins: { top: margins.float(1) ?? 36, left: margins.float(2) ?? 36, bottom: margins.float(3) ?? 36, right: margins.float(4) ?? 36, header: sheet.float(13) ?? 18, footer: sheet.float(14) ?? 18 } }),
   };
 
   // What stands at the left, in the middle and at the right, in Excel's codes.

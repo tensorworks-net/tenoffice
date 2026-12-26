@@ -12,7 +12,8 @@ import { buttonAt, commentAt, hasList, linksIn, validationAt } from './extras.ts
 import { cellRect, rangeRect, type SheetGeometry } from './geometry.ts';
 import { levelButtonRects, outlineButtonRect, type OutlineGroup, outlineGroups } from './headings.ts';
 import { checkboxRect, filterButtonRect, type FilterState, listButtonRect } from './marks.ts';
-import { controlAt, type ControlPress, isBesideBox } from './controls/press.ts';
+import type { ControlPress } from './controls/change.ts';
+import { controlAt, isBesideBox } from './controls/press.ts';
 import { cellAtPoint, type Pane, type PaneName, paneAt, type SheetWindow, toSheet, visibleParts } from './panes.ts';
 import { PIXEL } from './sizes.ts';
 import { slicerAt, type SlicerPress } from './slicers/press.ts';

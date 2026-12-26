@@ -13,24 +13,25 @@
 import type { Op } from '../../core/document/op.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
 import { formatAt } from '../format.ts';
-import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import type { CellValue, Scalar, Workbook } from '../model.ts';
-import { parseRange, type SheetPrefix } from '../refs.ts';
+import { type CellRange, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET } from '../grid.ts';
+import type { Cell, CellValue, Scalar, Workbook } from '../model.ts';
+import { parseRange } from '../refs.ts';
 import type { Node } from './ast.ts';
 import { PENDING, type SheetValues } from './cells.ts';
-import { type Changes, type CellEdits, changesOf } from './changes.ts';
+import { type Changes, changesOf } from './changes.ts';
 import { follow, iterate, type Steps } from './circles.ts';
 import { compile, type Context } from './compile.ts';
-import { Directory, type FoundName, type FoundTable } from './directory.ts';
+import { Directory } from './directory.ts';
 import { eachCell, Formulas } from './formulas.ts';
-import { type Formula, Needs, NOTHING, precedentsOf } from './graph.ts';
-import { type CellAddress, LastResults } from './moves.ts';
+import { eachUser, type Formula, Needs, precedentsOf } from './graph.ts';
+import { type CellAddress, LastResults, type Moves, textOf } from './moves.ts';
 import { crossing } from './operators.ts';
 import { Programs } from './programs.ts';
+import { rearranged } from './rearrange.ts';
 import { Schedule } from './schedule.ts';
 import { roundAsShown } from './shown.ts';
 import type { At, Book, Definition } from './signature.ts';
-import { type Area, areaSize, CALC, contains, isCell, isTooMuch, Lambda, Matrix, NUM, Reference, type Result, roomFor, SPILL, VALUE, type Value } from './values.ts';
+import { type Area, areaSize, CALC, contains, intersect, isCell, isTooMuch, Lambda, Matrix, NUM, Reference, type Result, roomFor, SPILL, VALUE, type Value } from './values.ts';
 import { supposing, tableProgram, type WhatIfHost } from './whatif.ts';
 
 export type { CellAddress } from './moves.ts';
@@ -51,7 +52,9 @@ const MOST_SPILLS = 20;                    // of one formula in one go: it may b
 export class Calculation implements Book, Context, WhatIfHost {
   workbook: Workbook;
   readonly circular = new Set<Formula>();  // they depend on themselves: 0, unless the workbook iterates
-  #directory: Directory;
+  // What is looked at: cells there get their values before the others. It is asked again and again, as somebody may scroll.
+  sight: (() => readonly Area[]) | undefined;
+  directory: Directory;                    // what sheets, names and tables there are. It is another one after an edit of those
   #schedule!: Schedule;
   #formulas: Formulas;
   readonly #programs = new Programs(this);
@@ -65,6 +68,8 @@ export class Calculation implements Book, Context, WhatIfHost {
   #touched: CellAddress[] = [];            // edits from before everything was set up
   #last: LastResults | undefined;          // of before the workbook was rearranged, until everything is set up again
   #until = Infinity;                       // when to leave the rest of the work for later
+  #slices = 0;                             // how often there was time to work
+  #sights = 0;                             // how often what is looked at got its values before the rest had them
   #work: Generator<void, void> | undefined;
   #placed = false;                         // all formulas are there, but may still wait for their functions
   #built = false;
@@ -75,7 +80,7 @@ export class Calculation implements Book, Context, WhatIfHost {
   constructor(workbook: Workbook, { all = false }: { readonly all?: boolean } = {}) {
     this.workbook = workbook;
     this.#formulas = this.#noFormulas();
-    this.#directory = this.#newDirectory();  // for `isForSeveral`, which may be asked before anything is calculated
+    this.directory = this.#newDirectory();  // for `isForSeveral`, which may be asked before anything is calculated
     this.#all = all || workbook.calculation.fullOnLoad === true;
   }
 
@@ -98,22 +103,32 @@ export class Calculation implements Book, Context, WhatIfHost {
   }
 
   get done(): boolean {
-    return this.#built && !this.#work && !this.#schedule.dirty.size;
+    return this.#built && !this.#work && !this.#schedule.size;
   }
 
-  // Works until everything is calculated or the time is up, and says whether it is done. As long as formulas need functions
+  // Works until everything is calculated or the time is up, and says whether it is done. It ends earlier once, when what is looked at
+  // has its values, so that these can be shown. As long as formulas need functions
   // that are not loaded nothing is calculated, and values stay as they are: ask `load` after this.
   calculate(milliseconds = Infinity): boolean {
     this.#work ??= this.#run();
+    this.#slices++;
     this.#until = performance.now() + milliseconds;
     while (!this.#work.next().done) if (performance.now() >= this.#until) return false;
     this.#work = undefined;
     return true;
   }
 
-  // Calculates to the end, loading the functions it needs, and lets others work every few milliseconds.
-  async finish(pause: () => Promise<unknown> = () => new Promise((resolve) => setTimeout(resolve))): Promise<void> {
-    do while (!this.calculate(12)) await pause(); while (await this.load());
+  // Calculates to the end, loading the functions it needs, and lets others work every few milliseconds. `show` is called when what is
+  // looked at (see `sight`) has its values and the rest does not.
+  async finish(pause: () => Promise<unknown> = () => new Promise((resolve) => setTimeout(resolve)), show?: () => void): Promise<void> {
+    let shown = this.#sights;
+    do {
+      while (!this.calculate(12)) {
+        if (shown !== this.#sights) show?.();
+        shown = this.#sights;
+        await pause();
+      }
+    } while (await this.load());
   }
 
   // Loads the functions that formulas use and that are not there yet. Says whether there were any: then there may be more to
@@ -122,7 +137,10 @@ export class Calculation implements Book, Context, WhatIfHost {
     if (!this.#programs.missing.size) return false;
     const names = await this.#programs.load();
     const affected = [...this.#formulas].filter(({ program }) => program && names.some((name) => program.functions.has(name)));
-    if (this.#built) this.#relink(() => affected);
+    if (this.#built) this.#meanwhile(() => {
+      for (const formula of affected) this.#formulas.relink(formula);
+      return affected;
+    });
     else for (const formula of affected) formula.program = undefined;
     this.#work = undefined;
     return true;
@@ -205,7 +223,7 @@ export class Calculation implements Book, Context, WhatIfHost {
   usersOf(sheet: number, row: number, column: number): Set<Formula> {
     const found = new Set<Formula>();
     this.#formulas.graph.direct(sheet, row, column, (formula) => void found.add(formula));
-    this.#formulas.graph.ranges(sheet, row, column, (range) => range.dependents.forEach((formula) => found.add(formula)));
+    this.#formulas.graph.ranges(sheet, row, column, (range) => eachUser(range.users, (formula) => void found.add(formula)));
     return found;
   }
 
@@ -216,9 +234,6 @@ export class Calculation implements Book, Context, WhatIfHost {
   }
   get date1904(): boolean {
     return this.workbook.calculation.date1904 === true;
-  }
-  get sheetCount(): number {
-    return this.workbook.sheets.length;
   }
 
   read(sheet: number, row: number, column: number): Value {
@@ -257,17 +272,8 @@ export class Calculation implements Book, Context, WhatIfHost {
     return value;
   }
 
-  sheetIndex(name: string, book?: string): number | undefined {
-    return this.#directory.sheetIndex(name, book);
-  }
-  findName(name: string, from: number | undefined, prefix?: SheetPrefix): FoundName | undefined {
-    return this.#directory.findName(name, from, prefix);
-  }
-  findTable(name: string): FoundTable | undefined {
-    return this.#directory.findTable(name);
-  }
-  tableAt(sheet: number, row: number, column: number): FoundTable | undefined {
-    return this.#directory.tableAt(sheet, row, column);
+  sheetIndex(name: string): number | undefined {
+    return this.directory.sheetIndex(name);
   }
   findFunction(name: string): Definition | undefined {
     return this.#programs.find(name);
@@ -278,7 +284,7 @@ export class Calculation implements Book, Context, WhatIfHost {
   }
   formulaAt(sheet: number, row: number, column: number): string | undefined {
     const formula = this.#formulas.at(sheet, row, column);
-    return formula?.kind === 'spill' && formula !== this.#formulas.in(sheet, row, column) ? undefined : formula?.text;
+    return !formula || (formula.kind === 'spill' && formula !== this.#formulas.in(sheet, row, column)) ? undefined : textOf(formula, this.workbook);
   }
   hidden(sheet: number, row: number, filtered: boolean): boolean {
     const { grid, filter, tables = [] } = this.workbook.sheets[sheet] ?? {};
@@ -292,30 +298,40 @@ export class Calculation implements Book, Context, WhatIfHost {
 
   // `workbook` is the document after `ops`.
   update(workbook: Workbook, ops: readonly Op[]): void {
-    const before = this.workbook, changes = changesOf(before, workbook, ops);
+    const before = this.workbook, changes = changesOf(before, workbook, ops), { touched, lines, places, layout } = changes;
     this.workbook = workbook;
     this.#work = undefined;
-    if (changes.rebuild) this.#rearrange(ops, changes);
+    if (changes.anew || (!this.#built && (lines || places))) this.#setAside(before, ops, changes);
     if (!this.#built) {
       this.#placed = false;
-      this.#touched = [...this.#touched.flatMap((cell) => changes.moves.cell(cell) ?? []), ...changes.touched];
-      for (const cell of changes.touched) if (workbook.sheets[cell.sheet]!.grid.cell(cell.row, cell.column)?.value !== undefined) this.#typed.add(keyOf(cell));
+      this.#touched = [...this.#touched.flatMap((cell) => changes.moves.cell(cell) ?? []), ...touched];
+      for (const cell of touched) if (workbook.sheets[cell.sheet]!.grid.cell(cell.row, cell.column)?.value !== undefined) this.#typed.add(keyOf(cell));
       return;
     }
-    this.#relink(() => {
-      const list = changes.edits.flatMap(({ sheet, cells }) => this.#edit(before, sheet, cells));
-      if (changes.layout) for (const formula of this.#formulas) if (formula.program?.position) list.push(formula); // a new one is in the list
-      return [...list, ...this.#formulas.volatile];
+    const { volatile } = this.#formulas, edited = lines ? touched : touched.filter((cell) => this.#isEdited(before, cell));
+    if (!lines && !places && !layout && !volatile.size && !this.#blocked.size && edited.every((cell) => this.#isValue(cell))) {
+      this.#schedule.newRound();           // nothing uses other cells than before
+      for (const cell of edited) this.#edit(cell);
+      return;
+    }
+    this.#meanwhile(() => {
+      const list = lines || places ? this.#rearrange(changes) : [];
+      for (const cell of edited) list.push(...this.#edit(cell));
+      if (layout) this.#formulas.each((formula) => void (formula.program?.position && list.push(formula))); // a new one is in the list
+      return [...list, ...volatile];
     });
   }
 
   // Everything will be set up anew when there is time. What is known already goes along.
-  #rearrange(ops: readonly Op[], { hold, tables, names, moves }: Changes): void {
-    if (this.#built) this.#last = new LastResults(this.#formulas, new Set([...this.circular, ...this.#blocked]));
+  #setAside(before: Workbook, ops: readonly Op[], { hold, tables, names, moves }: Changes): void {
+    if (this.#built) this.#last = new LastResults(this.#formulas, before, new Set([...this.circular, ...this.#blocked]));
     else if (!this.#last) this.#all = true; // the results that the file has are of other places
     this.#last?.add(ops, hold, tables);
     this.#isSameElsewhere = names && (this.#built || this.#isSameElsewhere);
     this.#built = this.#placed = false;
+    this.#moveNotes(moves);
+  }
+  #moveNotes(moves: Moves): void {
     for (const cells of [this.#changed, this.#typed]) {
       const moved = Array.from(cells, (key) => moves.cell(cellOf(key)));
       cells.clear();
@@ -324,42 +340,104 @@ export class Calculation implements Book, Context, WhatIfHost {
   }
 
   // Changes formulas while nothing is waiting for its turn. `change` gives those that have to be calculated.
-  #relink(change: () => readonly Formula[]): void {
+  #meanwhile(change: () => Iterable<Formula>): void {
     const waiting = this.#schedule.suspend();
-    this.#schedule.newRound();
-    const list = change();
-    for (const formula of list) if (this.#formulas.has(formula)) this.#formulas.relink(formula);
-    for (const formula of [...waiting, ...list]) if (this.#formulas.has(formula)) this.#schedule.mark(formula);
+    this.#schedule.resume([...waiting, ...change()].filter((formula) => this.#formulas.has(formula)));
   }
 
-  #edit(before: Workbook, sheet: number, cells: CellEdits): Formula[] {
-    const list: Formula[] = [];
-    for (const [row, column] of cells) {
-      const cell = this.workbook.sheets[sheet]!.grid.cell(row, column), old = before.sheets[sheet]!.grid.cell(row, column);
-      if (cell?.formula === old?.formula && cell?.value === old?.value && cell?.array === old?.array && cell?.table === old?.table) continue;
-      const formula = this.#formulas.at(sheet, row, column);
-      if (formula && formula === this.#formulas.in(sheet, row, column)) this.#remove(formula);
-      else if (formula) { // typed over what another formula spilled
-        if (cell?.value === undefined && cell?.formula === undefined) continue;
-        this.#formulas.free(sheet, row, column);
-        this.#typed.add(keyOf({ sheet, row, column }));
-        list.push(formula);
+  // Rows or columns came or went, or names and tables changed. See rearrange.ts.
+  #rearrange({ lines, moves, touched, isBack, places, pivots, hold }: Changes): Formula[] {
+    const { sheets } = this.workbook, list: Formula[] = [];
+    this.directory = this.#newDirectory(this.directory);
+    this.#programs.dropNamed();
+    this.#remembered.clear();
+    const apart = new Set(lines ? touched.flatMap((cell) => {
+      const from = moves.origin(cell);
+      return (from && this.#formulas.in(from.sheet, from.row, from.column)) ?? [];
+    }) : []);
+    const { anew, calculate } = rearranged(this.#formulas, apart, {
+      lines, isBack, places, hold: hold && pivots,
+      programOf: (formula, row, column) => {
+        const text = formula.table ? undefined : sheets[formula.sheet]!.grid.cell(row, column)?.formula;
+        return text === undefined ? undefined : this.#programs.after(formula.program!, text, { ...formula, row, column });
+      },
+    });
+    const known = anew.map(({ sheet, row, column }) => this.#formulas.value(sheet, row, column));
+    for (const formula of anew) this.#remove(formula); // what is blocked is tried again anyway
+    if (lines) {
+      const freed = this.#schedule.notes();
+      for (const formula of this.#formulas.move(lines)) if (this.#formulas.has(formula)) this.#formulas.graph.add(formula);
+      for (const cell of freed) {
+        const now = moves.cell(cell);
+        if (now) this.#schedule.touch(now.sheet, now.row, now.column);
       }
-      if (cell?.formula !== undefined || cell?.table) list.push(this.#formulas.place(sheet, row, column, cell));
-      else this.sheets[sheet]!.set(row, column, plain(cell?.value));
-      this.#schedule.touch(sheet, row, column);
-      this.#noteChange(sheet, row, column);
-      for (const other of this.#blocked) if (contains(other.wanted!, sheet, row, column)) list.push(other);
+      this.#moveNotes(moves);
     }
+    const put = (sheet: number, row: number, column: number, cell: Cell | undefined, value: Value | undefined): void => {
+      this.sheets[sheet]!.set(row, column, value);
+      if (cell?.formula !== undefined || cell?.table) list.push(this.#place(sheet, row, column, cell));
+    };
+    for (const [i, { sheet, row, column }] of anew.entries()) {
+      const cell = moves.cell({ sheet, row, column });
+      if (cell) put(sheet, cell.row, cell.column, sheets[sheet]!.grid.cell(cell.row, cell.column), known[i]);
+    }
+    for (const [first, last] of lines?.news() ?? []) {
+      const { sheet, isRows } = lines!, range = isRows ? { ...WHOLE_SHEET, top: first, bottom: last } : { ...WHOLE_SHEET, left: first, right: last };
+      for (const [row, column, cell] of sheets[sheet]!.grid.cells(range)) if (cell.value !== undefined || cell.formula !== undefined || cell.table) {
+        put(sheet, row, column, cell, plain(cell.value));
+        this.#schedule.touch(sheet, row, column);
+      }
+    }
+    return [...list, ...calculate, ...this.circular, ...this.#blocked];
+  }
+
+  // Whether more than the format of a cell is another now.
+  #isEdited(before: Workbook, { sheet, row, column }: CellAddress): boolean {
+    const cell = this.workbook.sheets[sheet]!.grid.cell(row, column), old = before.sheets[sheet]!.grid.cell(row, column);
+    return cell?.formula !== old?.formula || cell?.value !== old?.value || cell?.array !== old?.array || cell?.table !== old?.table;
+  }
+  // Whether there is a value and there was one, or nothing.
+  #isValue({ sheet, row, column }: CellAddress): boolean {
+    const cell = this.workbook.sheets[sheet]!.grid.cell(row, column);
+    return cell?.formula === undefined && !cell?.table && !this.#formulas.at(sheet, row, column);
+  }
+
+  // Gives the formulas that have to be calculated for it.
+  #edit({ sheet, row, column }: CellAddress): Formula[] {
+    const list: Formula[] = [], cell = this.workbook.sheets[sheet]!.grid.cell(row, column), formula = this.#formulas.at(sheet, row, column);
+    if (formula && formula === this.#formulas.in(sheet, row, column)) list.push(...this.#remove(formula));
+    else if (formula) {                    // typed over what another formula spilled
+      if (cell?.value === undefined && cell?.formula === undefined) return list;
+      this.#formulas.free(sheet, row, column);
+      this.#typed.add(keyOf({ sheet, row, column }));
+      list.push(formula);
+    }
+    if (cell?.formula !== undefined || cell?.table) list.push(this.#place(sheet, row, column, cell));
+    else this.sheets[sheet]!.set(row, column, plain(cell?.value));
+    this.#schedule.touch(sheet, row, column);
+    this.#noteChange(sheet, row, column);
+    for (const other of this.#blocked) if (contains(other.several!.wanted!, sheet, row, column)) list.push(other);
     return list;
   }
 
-  #remove(formula: Formula): void {
+  #place(sheet: number, row: number, column: number, cell: Cell): Formula {
+    const formula = this.#formulas.place(sheet, row, column, cell);
+    this.#formulas.link(formula);
+    return formula;
+  }
+
+  // Gives those that may have room now for all their values.
+  #remove(formula: Formula): readonly Formula[] {
     this.#formulas.unlink(formula);
     for (const set of [this.#blocked, this.circular]) set.delete(formula);
     eachCell(formula.area, (row, column) => this.#release(formula, row, column));
-    this.#noteArea(formula.area);
-    this.#formulas.spread(formula, { sheet: formula.sheet, top: formula.row, left: formula.column, bottom: formula.row, right: formula.column });
+    const { area, sheet, row, column } = formula;
+    this.#noteArea(area);
+    this.#formulas.spread(formula, { sheet, top: row, left: column, bottom: row, right: column });
+    return this.#blockedIn(area);
+  }
+  #blockedIn(area: Area): readonly Formula[] {
+    return this.#blocked.size ? [...this.#blocked].filter(({ several }) => intersect(several!.wanted!, area)) : [];
   }
 
   // A cell that a formula no longer fills is empty again.
@@ -381,16 +459,16 @@ export class Calculation implements Book, Context, WhatIfHost {
   // ---- setting up ----
 
   #noFormulas(): Formulas {
-    return new Formulas(this.workbook, (formula) => (formula.table ? tableProgram(formula, this) : this.#programs.of(formula, this.#directory.hasSheetNames)));
+    return new Formulas(this.workbook, (formula) => (formula.table ? tableProgram(formula, this) : this.#programs.of(textOf(formula, this.workbook), formula)));
   }
 
-  #newDirectory(): Directory {
-    return new Directory(this.workbook, (values) => this.#formulas.sheets.push(values) - 1);
+  #newDirectory(before?: Directory): Directory {
+    return new Directory(this.workbook, (values) => this.#formulas.sheets.push(values) - 1, before);
   }
 
-  *#place(): Generator<void, void> {
+  *#placeAll(): Generator<void, void> {
     this.#formulas = this.#noFormulas();
-    this.#directory = this.#newDirectory();
+    this.directory = this.#newDirectory();
     this.#schedule = new Schedule(this.#formulas.graph, (formula) => {
       this.circular.delete(formula);
       this.#formulas.hide(formula);
@@ -462,26 +540,26 @@ export class Calculation implements Book, Context, WhatIfHost {
     eachCell(formula.area, (r, c) => {
       if (this.#formulas.at(sheet, r, c) === formula) values.set(r, c, this.#last!.value(sheet, r, c));
     });
-    return mayKeep && this.#last.holdsFor(formula);
+    return mayKeep && this.#last.holdsFor(formula, this.workbook);
   }
 
   // ---- calculating ----
 
   *#run(): Generator<void, void> {
-    if (!this.#placed) yield* this.#place();
+    if (!this.#placed) yield* this.#placeAll();
     if (!this.#built) yield* this.#build();
     if (this.#programs.missing.size) return;
     this.#spills.clear();
     for (let round = 1; ; round++) {
       yield* this.#inOrder();
-      for (const left of this.#schedule.dirty) { // those that wait for each other, also what is added to them meanwhile
+      for (const left of this.#schedule.dirty()) { // those that wait for each other, also what is added to them meanwhile
         yield* follow(left, this.#steps);
         yield* this.#inOrder();
       }
       if (!this.#spread || round >= MOST_SPILLS) break;
       // OFFSET and INDIRECT may have looked at cells that got their values later: nobody knew that these would be filled.
       this.#spread = false;
-      this.#relink(() => [...this.#formulas.volatile].filter(({ program }) => LATE.some((name) => program!.functions.has(name))));
+      this.#meanwhile(() => [...this.#formulas.volatile].filter(({ program }) => LATE.some((name) => program!.functions.has(name))));
     }
     if (!this.circular.size || !this.workbook.calculation.iterate) return;
     for (const { sheet, row, column } of iterate(this.circular, this.workbook.calculation, this)) {
@@ -492,13 +570,39 @@ export class Calculation implements Book, Context, WhatIfHost {
 
   // Calculates what needs nothing that is still to be calculated, until there is no such formula.
   *#inOrder(): Generator<void, void> {
-    let formula: Formula | undefined;
+    yield* this.#inSight();
+    let formula: Formula | undefined, slice = this.#slices;
     for (let count = 1; (formula = this.#schedule.next()); count++) {
-      const result = this.#calculate(formula);
-      if (result instanceof Needs) this.#schedule.wait(formula, result.formulas);
-      else this.#finish(formula, result);
-      if (this.#isDue(count)) yield;
+      this.#try(formula);
+      if (!this.#isDue(count)) continue;
+      yield;
+      if (slice !== this.#slices) yield* this.#inSight();
+      slice = this.#slices;
     }
+  }
+  // Says whether the formula has its value now, or has to wait for others.
+  #try(formula: Formula): boolean {
+    const result = this.#calculate(formula);
+    if (result instanceof Needs) this.#schedule.wait(formula, result.formulas);
+    else this.#finish(formula, result);
+    return !(result instanceof Needs);
+  }
+
+  // Calculates what is looked at, and what that takes.
+  *#inSight(): Generator<void, void> {
+    const found = new Set<Formula>();
+    for (const { sheet, top, left, bottom, right } of this.sight?.() ?? []) this.sheets[sheet]?.each(top, left, bottom, right, (value, row, column) => {
+      if (value === PENDING) found.add(this.#formulas.at(sheet, row, column)!);
+    });
+    if (!found.size) return;
+    let count = 0;
+    for (const formula of found) {
+      if (formula.dirty && this.#try(formula)) found.delete(formula);
+      if (this.#isDue(++count)) yield;
+    }
+    for (const formula of found) yield* follow(formula, this.#steps);
+    this.#sights++;
+    this.#until = 0;
   }
 
   #isDue(count: number): boolean {
@@ -532,7 +636,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     calculate: (formula) => this.#calculate(formula),
     finish: (formula, result) => this.#finish(formula, result),
     finishCircular: (formula) => {
-      this.#finish(formula, this.workbook.calculation.iterate ? formula.previous[0] ?? 0 : 0);
+      this.#finish(formula, this.workbook.calculation.iterate ? (formula.several ? formula.several.previous[0] : formula.previous) ?? 0 : 0);
       this.circular.add(formula);
     },
     isDue: (count) => this.#isDue(count),
@@ -548,8 +652,8 @@ export class Calculation implements Book, Context, WhatIfHost {
       const value = this.#shown(formula, single(result));
       values.set(row, column, value);
       this.#schedule.complete(formula);
-      if (value !== formula.previous[0]) this.#noteChange(sheet, row, column);
-      formula.previous = NOTHING;
+      if (value !== formula.previous) this.#noteChange(sheet, row, column);
+      formula.previous = undefined;
       return;
     }
     const value = this.#fitted(formula, result);
@@ -583,10 +687,10 @@ export class Calculation implements Book, Context, WhatIfHost {
     let area: Area = { sheet, top: row, left: column, bottom: row + matrix.rows - 1, right: column + matrix.columns - 1 };
     let value = this.#fitted(formula, matrix);
     this.#blocked.delete(formula);
-    formula.wanted = undefined;
+    formula.several!.wanted = undefined;
     if (matrix.size === 0) [area, value] = [{ ...area, bottom: row, right: column }, () => CALC];
     else if (area.bottom >= MAX_ROWS || area.right >= MAX_COLUMNS || areaSize(area) > LARGEST_SPILL || !this.#formulas.mayFill(formula, area) || !this.#isFree(formula, area)) {
-      formula.wanted = area;
+      formula.several!.wanted = area;
       this.#blocked.add(formula);
       [area, value] = [{ ...area, bottom: row, right: column }, () => SPILL];
     }
@@ -608,6 +712,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     });
     this.#noteArea(old);
     this.#noteArea(area);
+    if ((old.bottom > area.bottom || old.right > area.right) && spills < MOST_SPILLS) for (const other of this.#blockedIn(old)) if (other !== formula) this.#schedule.mark(other);
   }
 
   // Whether there is nothing else where a formula wants to put its values. The values that the file had there are its own.

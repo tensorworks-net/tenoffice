@@ -1,7 +1,7 @@
 // What the parts of a chart are called, and which come first.
 import { append } from '../../lists.ts';
 import type { Item, Rect } from '../../paint/scene.ts';
-import type { Chart, ExtendedPlotType, Plot, PlotType } from '../model.ts';
+import type { Chart, ExtendedPlotType, Plot, PlotType, Series } from '../model.ts';
 
 // The kinds of Office 2016, which are written in a format of their own (cx:chartSpace).
 const NEWER: ReadonlySet<PlotType> = new Set<PlotType>(['waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map'] satisfies ExtendedPlotType[]);
@@ -34,11 +34,17 @@ export function inBox(item: Item, box: Rect): Item {
 
 const ROUND: ReadonlySet<string> = new Set(['pie', 'doughnut', 'ofPie']), OWN_ENTRIES: ReadonlySet<string> = new Set(['surface', 'waterfall', 'treemap', 'sunburst', 'map', 'paretoLine']);
 
+// Whether a series is drawn: a filter may hide it, or its cells are in hidden columns. Then Office writes where they are, but not what
+// is in them, while the others have their values.
+export const isDrawn = ({ hidden, values }: Series, { series, visibleOnly = true }: Pick<Chart, 'series' | 'visibleOnly'>): boolean =>
+  !hidden && !(visibleOnly && values?.formula !== undefined && !values.values.length && series.some((other) => other.values?.values.length));
+
 // What the legend lists, in the order in which its entries are counted: names that stay the same when things move.
-export function entriesOf({ plots, series }: Chart): readonly string[] {
+export function entriesOf(chart: Chart): readonly string[] {
+  const { plots, series } = chart;
   const entries: string[] = [], lines: string[] = [];
   for (const { id, type, varyColors } of plots.toSorted((a, b) => placeInOrder(a.type) - placeInOrder(b.type))) {
-    const own = series.filter(({ plot, hidden }) => plot === id && !hidden);
+    const own = series.filter((one) => one.plot === id && isDrawn(one, chart));
     if (OWN_ENTRIES.has(type)) return [];
     if (varyColors && own[0] && (ROUND.has(type) || own.length === 1)) append(entries, Array.from({ length: Math.max(own[0].values?.values.length ?? 0, own[0].categories?.values.length ?? 0) }, (_, i) => `${id}:${i}`));
     else for (const { index, trendlines = [] } of own) { entries.push(`${index}`); append(lines, trendlines.map((_, i) => `${index}/${i}`)); }

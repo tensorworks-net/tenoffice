@@ -48,11 +48,12 @@ const settle = (document: WordDocument, how: typeof acceptRevisions): { readonly
 const isClear = (document: WordDocument, { anchor, focus }: TextSelection): boolean => [anchor, focus].every(({ path, offset }) =>
   path.every((key, i) => key !== 'cells' || !(get(document, path.slice(0, i)) as TableRow).props.deleted) && [...piecesIn(get(document, path) as RichText, offset - 1, offset + 1)].every(({ props }) => !props.deleted));
 
-const formats = values.formats.split(','), all = (await corpus()).filter(({ format, path, size }) => formats.includes(format) && path.includes(wanted) && size < Number(values.largest) * 1000)
+const formats = values.formats.split(','), all = (await corpus()).filter(({ format, path, size }) => formats.includes(format) && size < Number(values.largest) * 1000)
   .sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1)), every = Math.max(1, Math.floor(all.length / Number(values.files)));
 let isStopped = false, files = 0;
 process.on('SIGTERM', () => { isStopped = true; });
 for (const [index, { path }] of all.filter((_, i) => i % every === 0).slice(0, Number(values.files)).entries()) {
+  if (!path.includes(wanted)) continue;      // here, for the dice go by the place among all
   await new Promise(setImmediate);         // for the signal to stop
   if (isStopped) break;
   let document: WordDocument, selection = HOME;

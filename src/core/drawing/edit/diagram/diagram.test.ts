@@ -125,5 +125,5 @@ test('places in the text of a shape and in the points it shows lead to each othe
 test('nothing happens to what is not a diagram', () => {
   const page: Page = { media: {}, shapes: [{ ...textBox(FRAME, 'a'), id: '7' }] }, selection: DiagramSelection = { diagram: { path: ['shapes', 0] }, points: [] };
   for (const edit of [addPoint(page, selection), setLayout(page, selection, 'default'), setReversed(page, selection, true), resetDiagram(page, selection), textFromDiagram(page, selection)]) expect(edit.ops).toEqual([]);
-  expect(setLayout(inserted('default', 'A').page, selection, 'nonsense').ops).toEqual([]);
+  expect(() => setLayout(inserted('default', 'A').page, selection, 'nonsense')).toThrow("There is no layout 'nonsense'");
 });

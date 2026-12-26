@@ -31,7 +31,7 @@ async function* pages(path: string): AsyncGenerator<readonly [kind: string, html
 }
 
 // As browsers write it: what has no value has an empty one, and blanks between the parts of the page do not count.
-const usual = (html: string): string => html.replace(/^<!DOCTYPE html>/i, '').replace(/<[a-z][^>\s]*(?:\s+[^\s=>"]+(?:="[^"]*")?)*\s*>/gi, (tag) => tag.replace(/("[^"]*")|(\s[^\s=>"]+)(?=[\s>])/g, (all, quoted?: string, name?: string) => (quoted ? all : `${name}=""`)))
+const usual = (html: string): string => html.replace(/^<!DOCTYPE html>\s*/i, '').replace(/<[a-z][^>\s]*(?:\s+[^\s=>"]+(?:="[^"]*")?)*\s*>/gi, (tag) => tag.replace(/("[^"]*")|(\s[^\s=>"]+)(?=[\s>])/g, (all, quoted?: string, name?: string) => (quoted ? all : `${name}=""`)))
   .replace(/>\s+(?=<\/?(?:html|head|body|meta|title|style)\b)/g, '>').replace(/(<body[^>]*>)\s+/, '$1').replace(/\s*<\/body>\s*<\/html>\s*$/, '');
 
 const browser = await openBrowser(), context = await browser.newContext({ offline: true }), tab = await context.newPage();

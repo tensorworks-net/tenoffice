@@ -60,8 +60,8 @@ export function isEnough(drawing: Drawing, old: OldShape, { pictures, scheme, bo
 }
 
 // What Office notes in pictures for itself: their ids, how far they were made smaller, what their fill and line would look
-// like if they had them. It is not worth a second copy of the picture, as it would be in the DrawingML. PowerPoint has none
-// beside any picture.
+// like if they had them. It is not worth a second copy of the picture, as it would be in the DrawingML. PowerPoint has one
+// beside few of its pictures, those with two tones, soft edges, a turn in space and other things that can be seen.
 const NOTES = new RegExp(`<a:ext uri="\\{(${[
   '28A0092B-C50C-407E-A947-70E740481C1C', '909E8E84-426E-40DD-AFC4-6F175D3DCCD1', '91240B29-F687-4F45-9708-019B960494DF', 'AF507438-7753-43E0-B8FC-AC1667EBCBE1', 'FF2B5EF4-FFF2-40B4-BE49-F238E27FC236',
 ].join('|')})\\}">.*?</a:ext>| (cstate|preferRelativeResize|isPhoto|userDrawn)="[^"]*"`, 'gs');

@@ -65,25 +65,27 @@ const PROPERTIES = 'style:drawing-page-properties';
 
 // ---- reading ----
 
-// `look` is what the page's style says, `properties` the element with it, for the sound in there, and `filter` what the
-// animations say.
-export function readTransition(style: Attributes, properties: XmlElement | undefined, filter: Attributes | undefined, input: OdfInput): Transition | undefined {
+// `style` is what the page's style says, `properties` the element with it, for the sound in there, and `begins` what the
+// animations say about the page: that a sound goes on and on, or that the one that plays ends, only they do.
+export function readTransition(style: Attributes, properties: XmlElement | undefined, begins: XmlElement | undefined, input: OdfInput): Transition | undefined {
+  const filter = child(begins, 'anim:transitionFilter')?.attributes, audio = child(begins, 'anim:audio'), ends = child(begins, 'anim:command')?.attributes['anim:command'] === 'stop-audio';
   const look = { ...(style['smil:type'] === undefined && Object.fromEntries(NAMES.flatMap((name) => (filter?.[name] === undefined ? [] : [[name, filter[name]]])))), ...style }, seconds = readTime(filter?.['smil:dur']);
   const [type, subtype, direction, color] = NAMES.map((name, i) => (i === 3 ? look[name]?.toLowerCase() : look[name])), old = look['presentation:transition-style'];
   const name = [type, subtype, direction === 'reverse' && 'reverse'].filter(Boolean).join(' '), known = type ? BY_NAME.get(name) ?? BY_NAME.get(`${name} ${color ?? '#000000'}`) ?? entryOf(ALIKE, name) : readOld(old);
   const kind: Kind = known ?? (type || (old && old !== 'none') ? { type: 'fade' } : { type: 'none' });
   const speed = SPEEDS.get(look['presentation:transition-speed'] ?? '');
   const after = look['presentation:transition-type'] === 'automatic' ? duration(look['presentation:duration']) ?? 0 : undefined;
-  const sound = readSound(child(properties, 'presentation:sound'), input);
+  const file = readSound(child(properties, 'presentation:sound') ?? audio, input), sound = ends ? 'stop' : file && audio?.attributes['smil:repeatCount'] === 'indefinite' ? { ...file, loop: true } : file;
   if (kind.type === 'none' && after === undefined && !sound) return undefined;
   // What the table would say otherwise when it is written
   const said = Object.fromEntries(NAMES.flatMap((attribute) => (look[attribute] ? [[attribute, look[attribute]]] : [])));
   const differs = type && JSON.stringify(namesOf(kind)) !== JSON.stringify(said);
   return {
-    type: kind.type, ...(kind.options && { options: kind.options }), ...(typeof seconds === 'number' && kind.type !== 'none' && { duration: seconds }), ...(speed && kind.type !== 'none' && { speed }), ...(after !== undefined && { after }), ...(sound && { sound }),
+    type: kind.type, ...(kind.options && { options: kind.options }), ...(kind.type !== 'none' && { duration: typeof seconds === 'number' ? seconds : TAKES[speed ?? 'medium'] }), ...(speed && kind.type !== 'none' && { speed }), ...(after !== undefined && { after }), ...(sound && { sound }),
     ...(differs && { extra: serialize(xml(PROPERTIES, said)) }),
   };
 }
+const TAKES = { slow: 3, medium: 2, fast: 1 } as const; // seconds, where the animations do not say: LibreOffice's
 const SPEEDS = new Map([['slow', 'slow'], ['medium', 'medium'], ['fast', 'fast']] as const) as ReadonlyMap<string, NonNullable<Transition['speed']>>;
 
 const SIDES: Readonly<Record<string, string>> = { left: 'r', right: 'l', top: 'd', bottom: 'u', upperleft: 'rd', upperright: 'ld', lowerleft: 'ru', lowerright: 'lu' };
@@ -103,7 +105,7 @@ const OLD: Readonly<Record<string, Kind>> = {
   'horizontal-checkerboard': { type: 'checker', options: { dir: 'horz' } }, 'fly-away': { type: 'newsflash' }, melt: { type: 'dissolve' },
 };
 
-export function readSound(element: XmlElement | undefined, input: OdfInput): Exclude<Transition['sound'], 'stop'> {
+function readSound(element: XmlElement | undefined, input: OdfInput): Exclude<Transition['sound'], 'stop'> {
   const href = element?.attributes['xlink:href'], media = href ? input.media.add(input.file, href) : undefined;
   if (href && !media) input.warn({ message: `The sound ${href} is not in the file and is left out`, where: 'content.xml' });
   return media ? { media } : undefined;

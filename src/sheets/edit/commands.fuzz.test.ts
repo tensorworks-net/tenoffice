@@ -2,6 +2,7 @@
 // the same to a shared workbook as to a plain one, and be gone when it is undone. And two people who do such things at the
 // same time end up with the same. test/sheets-editing.corpus.ts does it to real workbooks.
 import { expect, test } from 'vitest';
+import { sessions } from '../../../test/sessions.ts';
 import { applyAll } from '../../core/document/op.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { Workbook } from '../model.ts';
@@ -33,7 +34,7 @@ const plain = (book: Workbook): unknown => JSON.parse(JSON.stringify(book));
 
 test(`${RUNS} random sessions leave workbooks that are right`, () => {
   const found = new Map<string, string>(); // the first of each kind
-  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
+  for (const seed of sessions(FIRST, RUNS)) {
     const dice = random(seed), done: string[] = [];
     let book: Workbook = START;
     for (let step = 0; step < 25; step++) {
@@ -56,7 +57,7 @@ test(`${RUNS} random sessions leave workbooks that are right`, () => {
 
 test(`${RUNS} random sessions of two people end the same`, () => {
   const start = plain(START);
-  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
+  for (const seed of sessions(FIRST, RUNS)) {
     const dice = random(seed), people = [1, 2].map((client) => editWorkbook<SheetSelection>(START, { client })), done: string[] = [];
     for (let step = 0; step < 30; step++) {
       const who = dice(2), me = people[who]!;

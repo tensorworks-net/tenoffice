@@ -2,7 +2,7 @@
 import type { Edit, Path } from '../../core/document/op.ts';
 import type { Command, Pointer } from '../../core/text/edit/input/index.ts';
 import { setControl } from '../edit/controls.ts';
-import { settingsOf } from '../layout/controls/state.ts';
+import { settingsOf } from '../layout/controls/settings.ts';
 import { drawingAt, draggedTo, type DrawingPress, type SheetHit } from '../layout/hit.ts';
 import type { SheetDrawing, Workbook } from '../model.ts';
 import type { WorkbookSelection } from './selection.ts';

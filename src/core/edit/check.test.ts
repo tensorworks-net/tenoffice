@@ -60,6 +60,8 @@ describe('refused are', () => {
     ['moving a stretch that ends before it begins', { object: '/body', after: null, before: [0, 0], bring: [[0, 2], [0, 1]] }],
     ['moving a stretch to nowhere', { object: '/body', after: [0, 99], before: null, bring: [[0, 0], [0, 1]] }],
     ['moving a stretch of a list', { object: '/list', after: null, before: [0, 0], bring: [[0, 0], [0, 1]] }],
+    ['cells that are carried within a list', { object: '/list', carry: [[[0, 0, 1], [0, 0, 1], [0, 1, 1], [0, 0, 1]]] }],
+    ['two rows of cells carried into one', { object: '/list', carry: [[[0, 0, 2], [0, 0, 1], [0, 1, 1], [0, 0, 1]]] }],
     ['letters for a list', { object: '/list', after: null, before: [0, 0], write: [{ insert: 'x' }] }],
     ['half of a text', { object: '/body', key: 'blocks', set: [] }],
     ['the inside of a text', { object: '/body/blocks', delete: [[0, 0, 1]] }],

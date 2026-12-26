@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 import { layoutChart } from '../../src/core/chart/paint/paint.ts';
 import { LAB } from '../corpus/source.ts';
 import { corpus } from '../documents.ts';
+import { varied } from '../compare/sample.ts';
 import { odfChartsIn, odfDeck, type OdfChart } from './decks.ts';
 import { chartsOfDeck } from './pairs.ts';
 import { drawnPages, probeChart, type DrawnText } from './probes.ts';
@@ -28,7 +29,7 @@ const shown = all.filter(({ name }) => !positionals.length || positionals.some((
 
 async function ofCorpus(count: number): Promise<{ readonly name: string; readonly chart: OdfChart }[]> {
   const found: { name: string; chart: OdfChart }[] = [];
-  for (const { path, format, flags } of await corpus()) {
+  for (const { path, format, flags } of varied(await corpus())) {
     if (found.length >= count) break;
     if (flags.length || !/^o[dt][tsp]$/.test(format)) continue;
     try {
@@ -56,7 +57,7 @@ for (let i = 0; i < shown.length; i += AT_ONCE) {
   for (const [at, { name, chart }] of some.entries()) {
     const drawn = JSON.parse(readFileSync(keptAt(chart), 'utf8')) as readonly DrawnText[], own = read[at] && [...textsIn(layoutChart(read[at].chart, chart.width, chart.height, await chartEnvironment(read[at])).scene)];
     const left = new Set(own), off: Off[] = [], lost: string[] = [];
-    for (const { text, x, y } of drawn.filter(({ text }) => text.trim())) {
+    for (const { text, x, y } of drawn.filter(({ text, x, y }) => text.trim() && Number.isFinite(x) && Number.isFinite(y))) {
       const [nearest] = [...left].filter((one) => one.text === text.trim()).toSorted((one, other) => Math.hypot(one.x - x, one.y - y) - Math.hypot(other.x - x, other.y - y));
       if (!nearest) { lost.push(`${text} (${x.toFixed(1)} ${y.toFixed(1)})`); continue; }
       left.delete(nearest);

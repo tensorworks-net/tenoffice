@@ -1,10 +1,11 @@
 // One table of Numbers as a sheet: values, formulas, and what cells look like.
+import { resolveColor, toHex, type Color } from '../../core/color.ts';
 import type { Message } from '../../core/iwa/message.ts';
 import type { Reading } from '../../core/iwa/reading.ts';
 import { storyText } from '../../core/iwa/shape-text.ts';
 import { ALIGNMENTS, ANCHORS, characterOf, fillOf, lineOf, paddingOf } from '../../core/iwa/style.ts';
 import { FORMAT, kindOf, type ValueFormat } from '../../core/iwa/format.ts';
-import type { IwaTable, TableCell } from '../../core/iwa/table.ts';
+import type { Header, IwaTable, TableCell } from '../../core/iwa/table.ts';
 import { CELL, TableLook, type TablePart } from '../../core/iwa/table-look.ts';
 import type { Fill } from '../../core/drawing/model.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
@@ -17,6 +18,7 @@ import { cellName, rangeName } from '../refs.ts';
 import { widthOfPoints } from '../widths.ts';
 import { formulaText, tableIdOf, type FormulaTable } from './formula.ts';
 import { codeOf } from './format.ts';
+import { conditionsOf, Places } from './rules.ts';
 
 type Known = ReadonlyMap<string, FormulaTable>;
 const EPOCH = 36_892, DAY = 86_400;        // 1 January 2001 as a serial number
@@ -24,7 +26,7 @@ const MOST_EMPTY = 100_000;                // cells without a value that are wri
 const SIDES = ['left', 'right', 'top', 'bottom'] as const;
 
 export function sheetOf(reading: Reading, table: IwaTable, known: Known): Omit<NewSheet, 'name'> {
-  const grid = new GridBuilder(), looks = new CellLooks(reading, table), comments: CellComment[] = [], menus = new Map<string, string[]>(), cells = new Map<number, true>(), { merges } = table;
+  const grid = new GridBuilder(), looks = new CellLooks(reading, table), comments: CellComment[] = [], menus = new Places<string>(), rules = new Places<number>(), cells = new Map<number, true>(), { merges } = table;
   const spans = new Map(merges.map(({ row, column, rows, columns }) => [`${row} ${column}`, [rows, columns] as const])), isSmall = table.rows * table.columns <= MOST_EMPTY;
   // A formula is used in the table that it is in, whose places need no name.
   const own = known.get(ownId(table)), here = own && { ...own, sheet: '' }, tableOf = (id: string | undefined): FormulaTable | undefined => (id === undefined ? here : own && known.get(id) === own ? here : known.get(id));
@@ -34,8 +36,9 @@ export function sheetOf(reading: Reading, table: IwaTable, known: Known): Omit<N
     if (value !== undefined || formula !== undefined || format) grid.cell(row, column, { ...(value !== undefined && { value }), ...(formula !== undefined && { formula }), ...(format && { format }) } satisfies Cell);
     if (isSmall) cells.set(row * table.columns + column, true);
     comments.push(...commentsOf(reading, table.entry('comment', cell.comment)?.reference(10), cellName(row, column), comments.length));
-    const choices = cell.control === undefined ? undefined : choicesOf(reading, table.entry('control', cell.control)?.message(12));
-    if (choices) { const key = JSON.stringify(choices); menus.set(key, [...(menus.get(key) ?? []), cellName(row, column)]); }
+    const choices = table.choices(cell)?.filter((choice) => choice?.trim());
+    if (choices?.length) menus.add(JSON.stringify(choices), cell);
+    if (cell.condition !== undefined) rules.add(cell.condition, cell);
   }
   if (isSmall) for (let row = 0; row < table.rows; row++) for (let column = 0; column < table.columns; column++) {
     const format = cells.has(row * table.columns + column) ? undefined : looks.of(row, column, undefined, spans.get(`${row} ${column}`));
@@ -47,14 +50,15 @@ export function sheetOf(reading: Reading, table: IwaTable, known: Known): Omit<N
   const isFrozen = (field: number): boolean => table.model.flag(field) ?? true, view: SheetView = {
     gridLines: false, ...(table.headerRows && isFrozen(12) && { frozenRows: table.headerRows }), ...(table.headerColumns && isFrozen(13) && { frozenColumns: table.headerColumns }),
   };
-  const validations = [...menus].flatMap(([key, places]): Validation[] => {
+  const validations = [...menus].flatMap(([key, ranges]): Validation[] => {
     const list = (JSON.parse(key) as string[]).map((item) => (/[",]/.test(item) ? `"${item.replaceAll('"', '""')}"` : item)).join(',');
-    return list.length > 255 ? [] : [{ ranges: places.join(' '), type: 'list', formulas: [`"${list.replaceAll('"', '""')}"`], allowBlank: true }];
+    return list.length > 255 ? [] : [{ ranges, type: 'list', formulas: [`"${list.replaceAll('"', '""')}"`], allowBlank: true }];
   });
+  const conditions = conditionsOf(reading, table, rules, tableOf);
   return {
     grid: grid.build(), view, defaults: { rowHeight: table.defaultHeight, columnWidth: widthOfPoints(table.defaultWidth) },
     ...(merges.length && { merges: merges.map(({ row, column, rows, columns }) => rangeName({ top: row, left: column, bottom: row + rows - 1, right: column + columns - 1 })) }),
-    ...(comments.length && { comments }), ...(validations.length && { validations }),
+    ...(comments.length && { comments }), ...(conditions.length && { conditions }), ...(validations.length && { validations }),
   };
 }
 const ownId = (table: IwaTable): string => tableIdOf(table.model.text(1) ?? '');
@@ -62,6 +66,8 @@ const ownId = (table: IwaTable): string => tableIdOf(table.model.text(1) ?? '');
 function valueOf(reading: Reading, table: IwaTable, cell: TableCell): CellValue | undefined {
   const { kind, number } = cell;
   if (kind === 'text') return table.textOf(cell);
+  const chosen = table.chosen(cell);
+  if (chosen !== undefined) return chosen || undefined;
   if (kind === 'rich') {
     const storage = table.storageOf(cell), text = storage && storyText(reading, storage);
     if (!text) return undefined;
@@ -72,12 +78,6 @@ function valueOf(reading: Reading, table: IwaTable, cell: TableCell): CellValue 
   if (kind === 'error') return { error: '#VALUE!' };
   if (number === undefined) return undefined;
   return kind === 'boolean' ? number !== 0 : kind === 'date' ? number / DAY + EPOCH : kind === 'duration' ? number / DAY : number;
-}
-
-// What can be chosen from a menu.
-function choicesOf({ file }: Reading, control: Message | undefined): string[] | undefined {
-  const items = file.get(control?.reference(6))?.messages(1).map((item) => item.message(4)?.text(1) ?? item.message(1)?.text(1) ?? '').filter(Boolean);
-  return items?.length ? items : undefined;
 }
 
 function commentsOf({ file }: Reading, id: number | undefined, cell: string, count: number): CellComment[] {
@@ -100,8 +100,9 @@ class CellLooks {
   readonly #look: TableLook;
   readonly #made = new Map<string, CellFormat | undefined>();
   readonly #numbers = new Map<Message, number>();
+  readonly #heights: ReadonlyMap<number, Header>;
 
-  constructor(reading: Reading, table: IwaTable) { [this.#reading, this.#table, this.#look] = [reading, table, new TableLook(table, reading.styles)]; }
+  constructor(reading: Reading, table: IwaTable) { [this.#reading, this.#table, this.#look] = [reading, table, new TableLook(table, reading.styles)]; this.#heights = table.rowHeaders; }
 
   #numberOf(message: Message | undefined): number {
     if (!message) return 0;
@@ -112,21 +113,23 @@ class CellLooks {
 
   of(row: number, column: number, cell: TableCell | undefined, [rows, columns]: readonly [number, number] = [1, 1]): CellFormat | undefined {
     const part = this.#look.partOf(row, column), format = cell && this.#reading.formatOf(this.#table.formatOf(cell)), number = cell && codeOf(cell, format), isBox = cell?.kind === 'boolean' && kindOf(format?.format) === FORMAT.checkbox;
-    const edges = this.#look.edges(row, column, rows, columns), fill = this.#look.fill(cell, row, part);
-    const key = [part, cell?.cellStyle, cell?.textStyle, number, isBox, this.#numberOf(fill), ...SIDES.map((side) => this.#numberOf(edges[side]))].join('|');
+    const edges = this.#look.edges(row, column, rows, columns), fill = this.#look.fill(cell, row, part), height = rows > 1 ? Infinity : this.#heights.get(row)?.size ?? this.#table.defaultHeight;
+    const key = [part, cell?.cellStyle, cell?.textStyle, number, isBox, height, this.#numberOf(fill), ...SIDES.map((side) => this.#numberOf(edges[side]))].join('|');
     if (this.#made.has(key)) return this.#made.get(key);
-    const made = this.#make(part, cell, number, isBox, fill, edges);
+    const made = this.#make(part, cell, number, isBox, fill, edges, height);
     this.#made.set(key, made);
     return made;
   }
 
-  #make(part: TablePart, cell: TableCell | undefined, number: string | undefined, isBox: boolean, colors: Message | undefined, edges: ReturnType<TableLook['edges']>): CellFormat | undefined {
+  #make(part: TablePart, cell: TableCell | undefined, number: string | undefined, isBox: boolean, colors: Message | undefined, edges: ReturnType<TableLook['edges']>, height: number): CellFormat | undefined {
     const { styles, pictureOf } = this.#reading, look = this.#look.cellStyle(cell, part), style = this.#look.textStyle(cell, part), paragraph = styles.look(style, 12);
     const horizontal = ALIGNMENTS[paragraph.number(1) ?? 4], vertical = ANCHORS[look.number(CELL.anchor) ?? 0], fill = cellFill(fillOf(colors, pictureOf)), font = fontOf(characterOf(styles.look(style, 11)));
-    const borders = Object.fromEntries(SIDES.flatMap((side) => { const border = borderOf(edges[side]); return border ? [[side, border]] : []; })), { insetLeft } = paddingOf(look.message(CELL.padding)), indent = (paragraph.float(11) ?? 0) > 6 ? Math.round(paragraph.float(11)! / 9) : 0;
+    const borders = Object.fromEntries(SIDES.flatMap((side) => { const border = borderOf(edges[side]); return border ? [[side, border]] : []; })), { insetLeft, insetTop, insetBottom } = paddingOf(look.message(CELL.padding)), indent = (paragraph.float(11) ?? 0) > 6 ? Math.round(paragraph.float(11)! / 9) : 0;
+    // Cells have no room above their text here. In a row that is just high enough for a line it is the same as if it stood in the middle.
+    const isOneLine = height < insetTop + insetBottom + 2 * 1.2 * (font.size ?? 10);
     return internFormat({
       ...(number && number !== 'General' && { number }), font, ...(fill && { fill }), ...(Object.keys(borders).length && { borders }), ...(isBox && { checkbox: true }),
-      align: { ...(horizontal && horizontal !== 'start' && { horizontal }), vertical: vertical === undefined ? 'top' : vertical, ...(look.flag(CELL.wrap) && { wrap: true }), ...(indent && { indent }), ...(insetLeft && { padding: insetLeft }) },
+      align: { ...(horizontal && horizontal !== 'start' && { horizontal }), vertical: isOneLine ? 'center' : vertical ?? 'top', ...(look.flag(CELL.wrap) && { wrap: true }), ...(indent && { indent }), ...(insetLeft && { padding: insetLeft }) },
     });
   }
 }
@@ -145,5 +148,11 @@ function borderOf(stroke: Message | undefined): CellBorder | undefined {
   const line = lineOf(stroke), width = line?.width ?? 1, color = line?.fill?.type === 'solid' ? line.fill.color : undefined;
   if (!color) return undefined;
   const dash = Array.isArray(line!.dash) ? (Number(line!.dash[0]) < 1.5 ? 'dotted' : width > 1 ? 'mediumDashed' : 'dashed') : undefined;
-  return { style: dash ?? (width > 2 ? 'thick' : width > 1.1 ? 'medium' : 'thin'), color };
+  return { style: dash ?? (width > 2 ? 'thick' : width > 1.1 ? 'medium' : 'thin'), color: width < THIN ? paler(color, width / THIN) : color };
 }
+// A line that is thinner than any here looks as if its color were paler.
+const THIN = 0.75;
+const paler = (color: Color, part: number): Color => {
+  const [r, g, b] = resolveColor(color, {}).slice(0, 3).map((value) => 255 - (255 - value) * part) as [number, number, number];
+  return { rgb: toHex([r, g, b, 1]) };
+};

@@ -13,6 +13,7 @@ import type { Spacing } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, ListLevel, NoteSeparator, SectionProps, Settings, WordDocument } from '../model.ts';
 import { themeFont } from '../resolve/character.ts';
+import { withPlainLevels } from '../resolve/levels.ts';
 import { definitionOf, styleSheet } from '../resolve/styles.ts';
 import { colorMapData, themeData } from '../rtf/theme.ts';
 import { PICTURE_BULLETS } from './anchored.ts';
@@ -43,7 +44,7 @@ const NOTHING: RichText = { blocks: [] };
 const isOther = (space: Spacing | undefined): boolean => space !== undefined && typeof space !== 'number';
 
 export function write(given: WordDocument, isTemplate = false, { password, onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
-  const document = withDefaultStyle(given), { body, section, headers, settings, properties } = document, lock = password ? newRc4(password) : undefined;
+  const document = withPlainLevels(withDefaultStyle(given)), { body, section, headers, settings, properties } = document, lock = password ? newRc4(password) : undefined;
   const losses = new Set<string>(), lost = (what: string): void => {
     if (!losses.has(what)) onWarning?.({ message: `${what} cannot be written in this format` });
     losses.add(what);

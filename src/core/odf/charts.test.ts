@@ -215,3 +215,15 @@ test('the corners of a radar go to the left, unless the axis of the names is rev
   expect([radar(), turned].map(({ plots, axes }) => [plots[0]!.counterclockwise, axes[0]!.reversed])).toEqual([[true, undefined], [undefined, undefined]]);
   expect([radar(), turned].map((chart) => again(chart).plots[0]!.counterclockwise)).toEqual([true, undefined]);
 });
+
+test('the series of a ring are circles, or LibreOffice draws nothing', () => {
+  const ring = chartWith({ type: 'ring', series: `${SERIES} chart:class="chart:circle"` }), out = new OdfOutput({ media: {} }), target: OdfTarget = { out, book: new StyleBook(), text: () => [], idOf: () => undefined };
+  expect(ring.plots).toMatchObject([{ type: 'doughnut' }]);
+  expect(serialize(xml('office:document', null, writeChart(ring, { width: 400, height: 200 }, target).content.children))).toMatch(/<chart:chart [^>]*chart:class="chart:ring".*<chart:series [^>]*chart:class="chart:circle"/s);
+  expect(again(ring).plots).toMatchObject([{ type: 'doughnut' }]);
+});
+
+test('on a logarithmic scale all stands on its lowest line', () => {
+  const { axes } = chartWith({ styles: style('y', 'chart:logarithmic="true"'), axes: '<chart:axis chart:dimension="x" chart:name="primary-x"/><chart:axis chart:dimension="y" chart:name="primary-y" chart:style-name="y"/>' });
+  expect(axes.map(({ type, crossesAt }) => [type, crossesAt])).toEqual([['category', 'min'], ['value', undefined]]);
+});

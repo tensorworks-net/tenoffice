@@ -31,8 +31,10 @@ export function drawingOf(reading: Reading, id: number | undefined, options: Dra
   if (type === GROUP) return groupOf(reading, message, options, depth);
   if (type === TABLE_INFO) return tableFrameOf(reading, message, baseOf(reading, message.message(1)));
   if (type === CHART) {
-    const chart = chartOf(reading.file, message, reading.isPresentation, options.places?.(message), reading.pictureOf);
-    return chart && { ...baseOf(reading, message.message(1)), type: 'chart', chart };
+    const base = baseOf(reading, message.message(1)), { frame } = base, placed = chartOf(reading.file, message, frame, reading.isPresentation, options.places?.(message), reading.pictureOf);
+    if (!placed) return undefined;
+    const { chart, around: { left, top, right, bottom } } = placed;
+    return { ...base, type: 'chart', chart, frame: { ...frame, x: frame.x - left, y: frame.y - top, width: left + frame.width + right, height: top + frame.height + bottom } };
   }
   reading.missing.add('Some drawings');
   return undefined;

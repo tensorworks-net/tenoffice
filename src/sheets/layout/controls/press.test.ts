@@ -4,7 +4,8 @@ import type { SheetDrawing, Workbook } from '../../model.ts';
 import { geometryOf } from '../geometry.ts';
 import { draggedTo, drawingAt } from '../hit.ts';
 import { environment, type SheetInput, workbookOf } from '../testing.ts';
-import { controlChange, controlEntries, type ControlPress } from './press.ts';
+import { controlChange, type ControlPress } from './change.ts';
+import { controlEntries } from './press.ts';
 
 const drawing: Shape = { type: 'shape', id: '1', name: 'one', geometry: { preset: 'rect' } };
 const control = (settings: string, box = { x: 0, y: 0, width: 100, height: 100 }): SheetDrawing => ({ anchor: box, drawing, control: `<x14:formControlPr ${settings}/>` });

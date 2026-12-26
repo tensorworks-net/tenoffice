@@ -60,6 +60,7 @@ export class Fingers {
   readonly #options: Pick<WordInputOptions, 'layout' | 'zoom'>;
   #knobs: typeof import('./knobs.ts') | undefined;
   #isFinger = false;                       // the last that has gone down was one
+  isHolding = false;                       // a knob, which goes from letter to letter even if there was a tap just before
   #lift: readonly [x: number, y: number] = [0, 0]; // from the finger on a knob to the letters that it is for
 
   constructor(options: Pick<WordInputOptions, 'layout' | 'zoom'>) { this.#options = options; }
@@ -77,6 +78,7 @@ export class Fingers {
     this.#isFinger = touch !== undefined;
     const held = touch === 'drag' && place && selection ? this.#knobs?.knobAt(this.#options.layout(), selection, place, this.#zoom) : undefined;
     this.#lift = held?.lift ?? [0, 0];
+    this.isHolding = held !== undefined;
     return held?.knob.selection;
   }
   lifted(place: PagePoint | undefined): PagePoint | undefined { return place && { ...place, x: place.x + this.#lift[0], y: place.y + this.#lift[1] }; }
@@ -202,7 +204,7 @@ export function wordCommands({ editor, layout, pointAt, recording }: WordInputOp
       const edit = phase === 'down' || isDrawing ? drawn.pointer?.point(document, selection, pointer, place) : undefined;
       if (phase === 'down') isDrawing = edit !== undefined;
       if (isDrawing || !place || phase === 'up') return edit;
-      const from = phase === 'drag' ? editor.restore(begun) : event.shiftKey ? selection : undefined, text = from && !isDrawn(from) ? from : undefined, next = pointTo(layout(), place, clicks, text, undefined, equations.now);
+      const from = phase === 'drag' ? editor.restore(begun) : event.shiftKey ? selection : undefined, text = from && !isDrawn(from) ? from : undefined, next = pointTo(layout(), place, fingers.isHolding ? 1 : clicks, text, undefined, equations.now);
       if (phase === 'down') begun = next && editor.keep(text ?? next);
       return moved(next);
     },

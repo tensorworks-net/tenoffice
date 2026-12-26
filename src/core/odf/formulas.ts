@@ -17,12 +17,14 @@ import { MIME, type OdfFile } from './package.ts';
 import { VERSION, type OdfOutput } from './output.ts';
 import { configItem, readConfiguration, writeSettings } from './settings.ts';
 
+const HUNDREDTHS = 2540 / 72; // of a millimeter in a point
 const USUAL_SIZE = 12; // points, of formulas that do not say theirs
 
 export interface Formula {
   readonly omml: string;
   readonly size: number;                   // of its letters
   readonly isDisplay: boolean;             // set with large signs, as by itself, and not as within a line
+  readonly margin?: { readonly left: number; readonly right: number }; // within its object
 }
 
 // That of a <draw:object>, if it is one.
@@ -31,7 +33,8 @@ export function readFormula(object: XmlElement, file: OdfFile): Formula | undefi
   const root = inner ?? (part && (part.isFlat ? child(child(part.xml('content.xml'), 'office:body'), 'math:math') : part.xml('content.xml')));
   if (root?.name !== 'math:math') return undefined;
   const settings = part && readConfiguration(part), size = Number(settings?.get('BaseFontHeight')) || USUAL_SIZE;
-  return { omml: serialize(fromMathML(root)), size, isDisplay: (root.attributes['display'] ?? root.attributes['math:display']) === 'block' && settings?.get('IsTextMode') !== true };
+  const [left = 0, right = 0] = ['LeftMargin', 'RightMargin'].map((name) => (Number(settings?.get(name)) || 0) / HUNDREDTHS);
+  return { omml: serialize(fromMathML(root)), size, isDisplay: (root.attributes['display'] ?? root.attributes['math:display']) === 'block' && settings?.get('IsTextMode') !== true, ...((left || right) && { margin: { left, right } }) };
 }
 
 export function writeFormula({ omml, size, isDisplay }: Formula, out: OdfOutput): XmlElement {

@@ -16,7 +16,7 @@ export interface Sniffed {
 export type Flag = 'encrypted' | 'macro' | 'strict' | 'corrupt' | 'legacy';
 
 const APPS: Record<App, string[]> = {
-  word: ['docx', 'docm', 'dotx', 'dotm', 'doc', 'dot', 'rtf', 'odt', 'ott', 'fodt', 'xml-word2003', 'flat-docx'],
+  word: ['docx', 'docm', 'dotx', 'dotm', 'doc', 'dot', 'rtf', 'odt', 'ott', 'fodt', 'xml-word2003', 'flat-docx', 'epub', 'pages'],
   sheets: [
     'xlsx',
     'xlsm',
@@ -35,8 +35,9 @@ const APPS: Record<App, string[]> = {
     'dif',
     'xml-excel2003',
     'flat-xlsx',
+    'numbers',
   ],
-  slides: ['pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'ppam', 'ppt', 'pot', 'pps', 'odp', 'otp', 'fodp', 'flat-pptx'],
+  slides: ['pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'ppam', 'ppt', 'pot', 'pps', 'odp', 'otp', 'fodp', 'flat-pptx', 'key'],
 };
 
 export const APP_OF = new Map(
@@ -233,6 +234,10 @@ function sniffZip(data: Buffer, extension: string): Sniffed | undefined {
     return sniffed(format, damaged, macro && 'macro', manifest.includes('encryption-data') && 'encrypted');
   }
 
+  if (mimetype.startsWith('application/epub+zip') || text('META-INF/container.xml').includes('oebps-package')) return sniffed('epub', damaged);
+  const apple = sniffApple(entries, extension);
+  if (apple) return sniffed(apple, damaged, find('.iwph') && 'encrypted');
+
   const types = text('[Content_Types].xml');
   if (types || find('_rels/.rels')) {
     const rels = text('_rels/.rels');
@@ -250,6 +255,14 @@ function sniffZip(data: Buffer, extension: string): Sniffed | undefined {
     return sniffed(format, main ? damaged : 'corrupt', strict && 'strict', macro && 'macro');
   }
   return undefined;
+}
+
+/** Pages, Numbers and Keynote: objects of Apple's in `.iwa` files since 2013, XML before. The first two differ in nothing but what is in the objects, so their names count. */
+function sniffApple(entries: readonly ZipEntry[], extension: string): string | undefined {
+  const has = (name: RegExp) => entries.some((entry) => name.test(entry.name));
+  if (has(/(^|\/)index\.apxl(\.gz)?$/) || has(/(^|\/)Index\/(Presentation|Slide)[^/]*\.iwa$/)) return 'key';
+  if (!has(/(^|\/)Index(\/Document\.iwa|\.zip)$/) && !(has(/^index\.xml(\.gz)?$/) && has(/^(QuickLook\/|buildVersionHistory\.plist$)/))) return undefined;
+  return ['pages', 'numbers', 'key'].includes(extension) ? extension : undefined;
 }
 
 /** Walks BIFF records from the start of a workbook stream. */

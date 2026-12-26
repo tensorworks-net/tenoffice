@@ -15,6 +15,8 @@
 //   });
 //   const stop = input.listen(element);
 //
+// `ScrolledPages` keeps the layout and the stack for documents of any length.
+//
 // What is selected is text, or drawings (`isDrawn`), which have no caret. The commands of word/edit for buttons are for text:
 // `input.run(onText((document, selection) => toggleText(document, selection, 'bold'), true))`.
 import type { ChartSelection } from '../../core/chart/edit/context.ts';
@@ -35,6 +37,7 @@ import { chartAround, isDrawn, keepsPlace, textAt, type WordSelection } from './
 export type { ChartCommand } from '../../core/chart/edit/pointer/selected.ts';
 export type { WordInputOptions } from './commands.ts';
 export { moveTo, placeOf, pointTo, selectedRects, sideOf, type Moved } from './moving.ts';
+export { ScrolledPages, type ScrolledOptions, type ShownPages } from './scrolled.ts';
 export { isDrawn, onText, textAt, type WordSelection } from './selection.ts';
 
 export class WordInput extends EditorInput<WordDocument, WordSelection> implements EquationCommands<WordDocument, WordSelection> {

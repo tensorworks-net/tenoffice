@@ -51,8 +51,8 @@ function looksAtSeveral(node: Node, sheet: number, context: Context): boolean {
       case 'name': {
         const local = locals.get(part.name.toLowerCase());
         if (local !== undefined && !part.sheet) return local;
-        const found = context.findName(part.name, sheet, part.sheet);
-        if (!found) return context.findTable(part.name) !== undefined;
+        const found = context.directory.findName(part.name, sheet, part.sheet);
+        if (!found) return context.directory.findTable(part.name) !== undefined;
         if (names.includes(found.node)) return false;
         names.push(found.node);
         const before = needed, result = several(found.node, new Map());
@@ -81,7 +81,7 @@ function looksAtSeveral(node: Node, sheet: number, context: Context): boolean {
     const definition = [...locals.keys()].some((local) => sameText(local, name)) ? undefined : context.findFunction(name);
     if (!definition) {
       for (const arg of part.args) several(arg, locals);
-      return part.callee !== undefined || locals.has(name.toLowerCase()) || context.findName(name, sheet) !== undefined; // a LAMBDA
+      return part.callee !== undefined || locals.has(name.toLowerCase()) || context.directory.findName(name, sheet) !== undefined; // a LAMBDA
     }
     let result = ARRAYS.has(name);
     part.args.forEach((arg, i) => {

@@ -17,7 +17,7 @@ import { insertColumns, insertRows } from '../tables/rows.ts';
 import { isPlain, nothing, paragraphAt, takePlaceholder, typeText } from '../text.ts';
 import { insertFragment, whole } from '../whole.ts';
 import { adapt } from './adapt.ts';
-import { rewrite } from './content.ts';
+import { onlyNeeded, rewrite } from './content.ts';
 import type { Fragment } from './copy.ts';
 
 // keepLook     as it looked where it comes from: styles that are others here come along
@@ -45,12 +45,12 @@ function pasteAll(document: WordDocument, selection: TextSelection, fragment: Wo
   if (mode === 'text' || (held && isPlain(held))) return typeText(document, selection, plain(fragment.body));
   return chain(document, selection, takePlaceholder,
     (document, selection) => {
-      const { from, joined } = mode === 'keepLook' ? { from: fragment } : intoList(document, selection, fragment), { body, ops } = adapt(document, from, mode === 'keepLook', joined && { joined });
+      const said = suited(selection.focus.path, fragment), { from, joined } = mode === 'keepLook' ? { from: said } : intoList(document, selection, said), { body, ops } = adapt(document, from, mode === 'keepLook', joined && { joined });
       if (!body.blocks.length) return nothing(selection);
       return chain(document, selection,
         () => ({ ops, selection }),
         (document, selection) => {
-          const { path } = selection.focus, blank = isCaret(selection) && !paragraphAt(document, selection)?.paragraph.content.length, fitting = allowedAt(path, mode === 'merge' ? likeThere(document, selection, body) : body);
+          const { path } = selection.focus, blank = isCaret(selection) && !paragraphAt(document, selection)?.paragraph.content.length, fitting = mode === 'merge' ? likeThere(document, selection, body) : body;
           const into = selectedCells(document, selection), cells = asCells(fitting);
           return (into && cells && intoCells(document, selection, into, cells)) ?? chain(document, selection, (document, selection) => insertFragment(document, selection, fitting), (document, selection) => likeLast(document, selection, blank, fitting));
         });
@@ -107,6 +107,12 @@ export function allowedAt(path: Path, body: RichText): RichText {
   }) as RichText;
   // Only the paragraphs of the body itself can end a section.
   return { blocks: body.blocks.map((block) => (inText && isParagraph(block) ? block : strip({ blocks: [block] }, false).blocks[0]!)) };
+}
+
+// With no more headers and comments than what is allowed there needs.
+function suited(path: Path, fragment: WordDocument): WordDocument {
+  const allowed = { ...fragment, body: allowedAt(path, fragment.body) };
+  return path[0] === 'body' && path.length === 1 ? allowed : onlyNeeded(allowed);
 }
 
 // ---- like the text around it ----
@@ -168,14 +174,15 @@ function intoCells(document: WordDocument, selection: TextSelection, { several, 
 
 // The rows of a table that has been copied as new rows of the one with the selection.
 export function pasteRows(document: WordDocument, selection: TextSelection, fragment: WordDocument, where: 'above' | 'below' = 'above', mode: Exclude<PasteMode, 'merge' | 'text'> = 'useStyles'): TextEdit {
-  const cells = selectedCells(document, selection), { body, ops } = adapt(document, fragment, mode === 'keepLook'), table = body.blocks.find((block) => block.type === 'table');
-  if (!cells || !table) return nothing(selection);
-  const { path, rect } = cells, at = where === 'above' ? rect.top : rect.bottom, [fitting] = allowedAt(contentPath({ table: path, row: 0, cell: 0 }), { blocks: [table] }).blocks;
+  const cells = selectedCells(document, selection);
+  if (!cells) return nothing(selection);
+  const { path, rect } = cells, at = where === 'above' ? rect.top : rect.bottom, { body, ops } = adapt(document, suited(contentPath({ table: path, row: 0, cell: 0 }), fragment), mode === 'keepLook');
+  const table = body.blocks.find((block) => block.type === 'table') as Table | undefined;
   // Not into the middle of a merged cell.
-  if (cells.grid[at]?.some(({ rows }) => rows === 0)) return nothing(selection);
+  if (!table || cells.grid[at]?.some(({ rows }) => rows === 0)) return nothing(selection);
   return chain(document, selection,
     () => ({ ops, selection }),
-    (document) => whole(document, { ops: takeRows(document, path, cells.table, at, fitting as Table), selection: caret(contentPath({ table: path, row: at, cell: 0 }), 0) }));
+    (document) => whole(document, { ops: takeRows(document, path, cells.table, at, table), selection: caret(contentPath({ table: path, row: at, cell: 0 }), 0) }));
 }
 
 const ended = (items: Insertion[]): Insertion[] => (items.at(-1)?.insert === '\n' ? items : [...items, { insert: '\n' }]);

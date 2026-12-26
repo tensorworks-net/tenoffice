@@ -2,7 +2,7 @@
 // in Numbers there are also formulas that say where that is. Kinds that only Apple has, such as those with a slider, become the closest.
 import { createChart, solid, type ChartKind } from '../chart/create.ts';
 import type { ChartSource } from '../chart/cells.ts';
-import type { Axis, Chart, ChartData, DataPoint, Series } from '../chart/model.ts';
+import type { Axis, Chart, ChartData, DataPoint, ManualLayout, Series } from '../chart/model.ts';
 import type { Fill } from '../drawing/model.ts';
 import { richText } from '../text/text.ts';
 import type { IwaPackage } from './archive.ts';
@@ -24,7 +24,11 @@ const MOST_SERIES = 1000;
 // Where the values are from, as formulas: of each series, of its names, and of the names of what they are values of.
 export interface ChartPlaces { readonly values: readonly (string | undefined)[]; readonly names: readonly (string | undefined)[]; readonly categories?: string; readonly allValues?: string; readonly allNames?: string }
 
-export function chartOf(file: IwaPackage, drawn: Message, onSlide = false, places?: ChartPlaces, mediaOf?: MediaOf): Chart | undefined {
+export interface PlacedChart { readonly chart: Chart; readonly around: Around }
+// How much of a chart is outside of the box of its values, which is what the file has the place and the size of.
+export interface Around { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+
+export function chartOf(file: IwaPackage, drawn: Message, box: { readonly width: number; readonly height: number }, onSlide = false, places?: ChartPlaces, mediaOf?: MediaOf): PlacedChart | undefined {
   const body = drawn.message(BODY), grid = body?.message(7);
   if (!body || !grid) return undefined;
   const kind = KINDS[body.number(1) ?? 1] ?? 'column', names = grid.texts(1), categories = grid.texts(2);
@@ -35,11 +39,28 @@ export function chartOf(file: IwaPackage, drawn: Message, onSlide = false, place
   const chart = createChart(kind, isRound ? slices(rows, names, places) : sourceOf(kind, rows, names, categories, places), { onSlide, ...(title !== undefined && { title }) });
   const fills = rows.map((_, i) => seriesFill(file, body, i, mediaOf)), shift = kind === 'scatter' ? 1 : 0;
   const { title: _, legend, noAutoTitle: _1, ...rest } = chart;
-  return {
-    ...rest, ...(title === undefined ? { noAutoTitle: true } : chart.title && { title: chart.title }), ...(looks?.flag(21) !== false && { legend: legend ?? { position: 'bottom' } }),
+  const longest = Math.min(40, Math.max(0, ...categories.map((name) => name.length))), hole = looks?.float(27);
+  return placed({
+    ...rest, visibleOnly: false, area: { fill: { type: 'none' }, line: { fill: { type: 'none' } } }, ...(title === undefined ? { noAutoTitle: true } : chart.title && { title: chart.title }), ...(looks?.flag(21) !== false && { legend: legend ?? { position: 'bottom' } }),
     series: chart.series.map((series, i): Series => (isRound ? { ...series, points: sliceLooks(fills) } : painted(series, fills[i + shift]))),
-    ...(chart.axes && { axes: withTitles(chart.axes, file, body) }),
+    ...(chart.axes && { axes: withTitles(chart.axes, file, body).map((axis) => (axis.id === '1' && LYING.has(kind) ? { ...axis, reversed: true } : axis)) }),
+    ...(hole && kind === 'doughnut' && { plots: chart.plots.map((plot) => ({ ...plot, holeSize: Math.round(hole * 100) })) }),
+  }, body.message(3), box, title !== undefined, isRound || kind === 'radar' ? 'round' : LYING.has(kind) ? 'lying' : 'standing', longest * LETTER, Math.max(1, categories.length));
+}
+
+// What is around the values: the names of what they are values of, numbers, the title, and the legend, which is where somebody has put it,
+// counted from the middle.
+const LYING: ReadonlySet<ChartKind> = new Set(['bar', 'barStacked', 'bar3D', 'bar3DStacked']), LETTER = 5.5, LINE = 24, NUMBERS = 48;
+function placed(chart: Chart, legend: Message | undefined, { width, height }: { readonly width: number; readonly height: number }, hasTitle: boolean, shape: 'round' | 'lying' | 'standing', longest: number, count: number): PlacedChart {
+  const [at, size] = [legend?.message(1), legend?.message(2)], isSeen = chart.legend !== undefined && at !== undefined && (size?.float(1) ?? 0) > 0;
+  const [left, top, wide, high] = [width / 2 + (at?.float(1) ?? 0), height / 2 + (at?.float(2) ?? 0), size?.float(1) ?? 0, (size?.float(2) ?? 0) + 6];
+  const side = shape === 'round' ? 12 : shape === 'lying' ? Math.min(longest + 10, width * 0.6) : NUMBERS, below = shape === 'round' ? 6 : shape === 'standing' && longest > width / count ? longest + 12 : LINE;
+  const around: Around = {
+    left: Math.max(side, isSeen ? -left : 0), right: Math.max(side, isSeen ? left + wide - width : 0), top: Math.max(hasTitle ? 32 : 10, isSeen ? -top : 0), bottom: Math.max(below, isSeen ? top + high - height : 0),
   };
+  const [all, tall] = [around.left + width + around.right, around.top + height + around.bottom];
+  const layout = (x: number, y: number, width: number, height: number): ManualLayout => ({ x: (x + around.left) / all, y: (y + around.top) / tall, width: width / all, height: height / tall, xEdge: true, yEdge: true });
+  return { around, chart: { ...chart, plotArea: { ...chart.plotArea, layout: { ...layout(0, 0, width, height), inner: true } }, ...(isSeen && { legend: { ...chart.legend, layout: layout(left, top, wide, high) } }) } };
 }
 
 const named = (values: readonly string[], formula?: string): ChartData => ({ values, ...(formula !== undefined && { formula }) });

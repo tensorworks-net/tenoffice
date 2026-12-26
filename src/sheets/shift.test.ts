@@ -261,8 +261,9 @@ test('chart series follow their cells', () => {
     sheet('S'),
   ]);
   const ops = shiftReferences(book, 'S', { insert: 'rows', at: 4, count: 1 });
-  expect(ops).toEqual([
+  expect(ops).toMatchObject([
     { path: ['sheets', 0, 'drawings', 0, 'drawing', 'chart', 'series', 0, 'values', 'formula'], set: 'S!$B$2:$B$10' },
+    { path: ['sheets', 1, 'grid'], edit: { cells: [], follows: true } },
   ]);
 });
 
@@ -272,8 +273,9 @@ test('a shape goes on showing the text of its cell, inside a group too', () => {
   const book = workbook([
     sheet('S', {}, { drawings: [{ anchor: { x: 0, y: 0, width: 1, height: 1 }, drawing: group as never }] }),
   ]);
-  expect(shiftReferences(book, 'S', { insert: 'rows', at: 0, count: 1 })).toEqual([
+  expect(shiftReferences(book, 'S', { insert: 'rows', at: 0, count: 1 })).toMatchObject([
     { path: ['sheets', 0, 'drawings', 0, 'drawing', 'children', 0, 'formula'], set: 'S!$B$3' },
+    { path: ['sheets', 0, 'grid'], edit: { cells: [], follows: true } },
   ]);
 });
 
@@ -365,10 +367,10 @@ test('an edit that nothing refers to asks for no operations', () => {
     [sheet('S', { A1: 'B1' }, { page: { rowBreaks: [3] }, view: { frozenRows: 1 }, filter: { range: 'A1:B2' } })],
     { names: [{ name: 'n', formula: 'S!$A$1' }] },
   );
-  // But for the formulas, which are only looked through when somebody asks for them.
-  expect(shiftReferences(book, 'S', { insert: 'rows', at: 99, count: 1 })).toEqual([{ path: ['sheets', 0, 'grid'], edit: { cells: [], follows: true } }]);
+  // But for the formulas of the sheet, which are only looked through when somebody asks for them.
+  expect(shiftReferences(book, 'S', { insert: 'rows', at: 99, count: 1 })).toMatchObject([{ path: ['sheets', 0, 'grid'], edit: { cells: [], follows: true } }]);
   const alone = workbook([sheet('S'), sheet('T', { A1: 'B1' })]);
-  expect(shiftReferences(alone, 'S', { insert: 'rows', at: 0, count: 1 })).toEqual([]);
+  expect(shiftReferences(alone, 'S', { insert: 'rows', at: 0, count: 1 })).toMatchObject([{ path: ['sheets', 0, 'grid'], edit: { cells: [], follows: true } }]);
 });
 
 test('tables and names by a new name', () => {

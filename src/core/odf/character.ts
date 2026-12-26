@@ -196,23 +196,23 @@ const background: TextCodec = {
 
 // ---- above and below the line ----
 
+// It is said in parts of the size, which may be that of what is around the text.
+export function readPosition(text: string, size: number | undefined, sizeComplex?: number): Pick<CharacterProps, 'script' | 'raise' | 'size' | 'sizeComplex'> {
+  const [first, second] = text.trim().split(/\s+/), height = percent(second) ?? 1, raise = percent(first);
+  if (first === 'super' || first === 'sub') return { script: first };
+  if (!raise) return first ? { script: 'normal' } : {};
+  if (height > 0.9) return { raise: round(raise * (size ?? 12), 1) };
+  if (Math.abs(height - 0.6) < 0.08 || !size) return { script: raise > 0 ? 'super' : 'sub' };
+  // Not as small as such letters are here, which have one size: the same in words that say it.
+  return { raise: round(raise * size, 1), size: round(size * height, 1), ...(sizeComplex && { sizeComplex: round(sizeComplex * height, 1) }) };
+}
+
 const position: TextCodec = {
   names: ['style:text-position'],
   read(attributes, props, context) {
-    const [first, second] = (attributes['style:text-position'] ?? '').trim().split(/\s+/);
-    if (!first) return;
-    const height = percent(second) ?? 1, raise = percent(first), size = props.size ?? context.size;
-    if (first === 'super' || first === 'sub') props.script = first;
-    else if (!raise) props.script = 'normal';
-    else if (context.drawing) props.baseline = raise;
-    else if (height > 0.9) props.raise = round(raise * (props.size ?? context.size ?? 12), 1);
-    else if (Math.abs(height - 0.6) < 0.08 || !size) props.script = raise > 0 ? 'super' : 'sub';
-    else {
-      // Not as small as such letters are here, which have one size: the same in words that say it.
-      props.raise = round(raise * size, 1);
-      props.size = round(size * height, 1);
-      if (props.sizeComplex) props.sizeComplex = round(props.sizeComplex * height, 1);
-    }
+    const text = attributes['style:text-position'] ?? '', raise = context.drawing && percent(text.trim().split(/\s+/)[0]);
+    if (raise) props.baseline = raise;
+    else Object.assign(props, readPosition(text, props.size ?? context.size, props.sizeComplex));
   },
   write({ script, raise, baseline }, out, { size }) {
     if (script === 'super' || script === 'sub') out['style:text-position'] = `${script} 58%`;

@@ -9,5 +9,5 @@ import { scaleOf } from './scale.ts';
 import { MEASURES } from './units.ts';
 
 export const LIBREOFFICE: Rules = {
-  measures: MEASURES, text: { fonts: inPixels, share: (size) => (size > 0 ? wholePixels(size) / size : 1) }, arrange, cartesianPlotArea, plainPlotArea, titlePlaces, scaleOf, labelsOf, placeLabel, circleFor, drawRound,
+  measures: MEASURES, text: { fonts: inPixels, share: (size) => (size > 0 ? wholePixels(size) / size : 1) }, arrange, cartesianPlotArea, plainPlotArea, titlePlaces, scaleOf, labelsOf, placeLabel, circleFor, drawRound, slant: (angle) => angle,
 };

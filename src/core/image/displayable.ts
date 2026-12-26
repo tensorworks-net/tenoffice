@@ -26,7 +26,7 @@ const CONVERTERS: Readonly<Record<string, (data: Uint8Array, fonts: Fonts | unde
     return pixels instanceof Uint8Array ? { type: '', data: pixels } : pixels;
   },
   'application/gzip': async (data) => ({ type: '', data: (await import('../package/inflate.ts')).gunzip(data) }),
-  'image/vnd.ms-photo': async () => undefined, // Office always keeps a PNG or JPEG of these as well
+  'image/vnd.ms-photo': async (data) => (await import('./jxr/index.ts')).decodeJxr(data),
 };
 
 // The picture itself if browsers can show it, else a converted one or a drawing, or nothing if there is no way to show it.

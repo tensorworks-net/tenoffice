@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { Package } from '../../package/opc.ts';
-import { parseXml, serialize, type XmlElement } from '../../package/xml.ts';
+import { parseXml, serialize, xml, type XmlElement } from '../../package/xml.ts';
 import { namespaces } from '../../package/namespaces.ts';
 import type { Geometry } from '../model.ts';
 import { MediaReader, MediaWriter, type ReadContext, type WriteContext } from './context.ts';
@@ -64,6 +64,19 @@ describe('fills', () => {
     expect(back).toContain('<a:blip cstate="print" r:embed="rId1"><a:alphaModFix amt="40000"/><a:extLst>');
     expect(written.relationship(PART, /imgLayer r:embed="(\w+)"/.exec(back)![1])).toMatchObject({ target: '/ppt/media/hd.wdp', type: 'hdphoto' });
     expect(written.data('/ppt/media/image1.png')).toEqual(new Uint8Array([1]));
+  });
+
+  test('what was computed into a picture, with the picture before it', () => {
+    const effects = '<a14:imgEffect><a14:backgroundRemoval t="10000" b="90000" l="5000" r="100000"><a14:foregroundMark x1="1000" y1="2000" x2="3000" y2="4000"/><a14:backgroundMark x1="50000" y1="0" x2="50000" y2="100000"/></a14:backgroundRemoval></a14:imgEffect>'
+      + '<a14:imgEffect><a14:artisticBlur radius="20"/></a14:imgEffect><a14:imgEffect><a14:artisticLineDrawing trans="50000" pencilSize="4"/></a14:imgEffect><a14:imgEffect visible="0"><a14:sharpenSoften amount="-25000"/></a14:imgEffect>'
+      + '<a14:imgEffect><a14:colorTemperature colorTemp="4700"/></a14:imgEffect><a14:imgEffect><a14:saturation sat="300000"/></a14:imgEffect><a14:imgEffect><a14:brightnessContrast bright="-20000"/></a14:imgEffect><a14:imgEffect><a14:unheardOf by="3"/></a14:imgEffect>';
+    const fill = same(`<x><a:blipFill><a:blip><a:extLst><a:ext uri="{BEBA8EAE-BF5A-486C-A8C5-ECC9F3942E4B}"><a14:imgProps><a14:imgLayer>${effects}</a14:imgLayer></a14:imgProps></a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></a:blipFill></x>`,
+      (element, context) => readFill(element, context)!, (value, context) => xml('x', null, writeFill(value, context)));
+    expect(fill).toMatchObject({ layer: { effects: [
+      { type: 'background', box: { left: 0.05, top: 0.1, right: 0, bottom: 0.1 }, keep: [[0.01, 0.02, 0.03, 0.04]], drop: [[0.5, 0, 0.5, 1]] }, { type: 'artistic', name: 'artisticBlur', amount: 20 },
+      { type: 'artistic', name: 'artisticLineDrawing', amount: 4, transparency: 0.5 }, { type: 'sharpness', amount: -0.25, hidden: true }, { type: 'temperature', kelvin: 4700 }, { type: 'saturation', amount: 3 },
+      { type: 'light', brightness: -0.2, contrast: 0 }, { type: 'other' },
+    ] } });
   });
 });
 

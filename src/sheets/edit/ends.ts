@@ -3,6 +3,7 @@
 // would be in the range; for Excel, which has forgotten that row, they are below it. So whoever puts them in says of such a range
 // where it ends meanwhile. If its own end comes back, it ends there again.
 import { BASE, type Id } from '../../core/edit/sequence.ts';
+import { withControlFormulas } from '../control-formulas.ts';
 import { referencesIn } from '../formula/references.ts';
 import type { Area, Place } from '../refs.ts';
 import { canonical, isFixed, isRanges, originOf, rangeArea, shown, shownArea, type Kind, type Structure, type Where } from './canonical.ts';
@@ -11,6 +12,14 @@ import { MARK, pack, REFERENCE, unpack, type Coordinate, type Corner, type Marke
 
 // What a canonical text is instead, so that it is shown as `now`. No row or column that it knows is forgotten.
 export function meanwhile(was: string, now: string, kind: Kind, where: Where, structure: Structure): string {
+  if (kind === 'control') {
+    const known: string[] = [];
+    withControlFormulas(was, (formula) => (known.push(formula), formula));
+    return withControlFormulas(now, (formula) => {
+      const old = known.shift();
+      return old === undefined ? canonical(formula, 'formula', where, structure) : meanwhile(old, formula, 'formula', where, structure);
+    });
+  }
   const { text, way } = read(was), wanted = areasIn(now, kind, structure), origin = originOf(kind, where);
   let next = 0, result = was.slice(0, was.length - text.length) + MARK;
   for (const part of partsOf(text, kind, structure)) {

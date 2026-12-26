@@ -2,6 +2,7 @@
 // these things when rows come and go (a merge of one cell is no merge) is for shift.ts.
 import { get, type Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
+import { withControlFormulas } from '../control-formulas.ts';
 import type { SheetDrawing, Workbook } from '../model.ts';
 import type { Kind } from './canonical.ts';
 
@@ -21,9 +22,10 @@ ANYWHERE['*'] = ANYWHERE;
 
 // Pictures that move with their cells and are sized with them, only move, or neither.
 const POINT: Schema = { cell: 'point' }, FAR: Schema = { cell: 'corner' }, PLACE: Schema = { cell: 'place' };
-const SIZED: Schema = { anchor: { from: POINT, to: POINT }, drawing: DRAWING };
-const MOVED: Schema = { anchor: { from: POINT, to: FAR }, drawing: DRAWING };
-const FIXED: Schema = { anchor: { from: PLACE, to: PLACE }, drawing: DRAWING };
+const ON_SHEET: { readonly [key: string]: Schema } = { drawing: DRAWING, control: 'control' };
+const SIZED: Schema = { anchor: { from: POINT, to: POINT }, ...ON_SHEET };
+const MOVED: Schema = { anchor: { from: POINT, to: FAR }, ...ON_SHEET };
+const FIXED: Schema = { anchor: { from: PLACE, to: PLACE }, ...ON_SHEET };
 const placed = (item: unknown): Schema => {
   const { move } = (item ?? {}) as Partial<SheetDrawing>;
   return move === 'oneCell' ? MOVED : move === 'absolute' ? FIXED : SIZED;
@@ -59,6 +61,10 @@ export interface Text {
   readonly text: string;
   readonly kind: Kind;
 }
+
+// A text with each formula in it changed: most are one themselves.
+export const withFormulas = (text: string, kind: Kind, change: (formula: string) => string): string =>
+  (kind === 'control' ? withControlFormulas(text, change) : change(text));
 
 // Some things count from another place in the same thing: the formulas of a condition from its ranges, and the end of a
 // picture that keeps its size from its beginning. This is where that is said for something at a path; undefined if there

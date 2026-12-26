@@ -7,12 +7,14 @@ import {
   writeParsed, writeRange, yes, type BitField, type Field,
 } from '../fields.ts';
 import { many, one, type Shape } from '../tree.ts';
+import { SINCE_2013 } from './slicers.ts';
 import { STATES } from './workbook.ts';
 
 const PANES = ['bottomRight', 'topRight', 'bottomLeft', 'topLeft'] as const;
 const LEVELS = ['0', '1', '2', '3', '4', '5', '6', '7'] as const;
 export const EXTENSION = {
   slicers: '{A8765BA9-456A-4dab-B4F3-ACF838C121DE}', tableSlicers: '{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}',
+  timelines: '{7E03D99C-DC04-49d9-9315-930204A7B6E9}',
   ignored: '{01252117-D84E-4E92-8308-4BE1C098FCBB}',
 };
 
@@ -205,6 +207,11 @@ const IGNORED = flags(4, 'evalError', 'emptyCellReference', 'numberStoredAsText'
   'unlockedFormula', 'listDataValidation',
   'calculatedColumn');
 
+const COLUMN: readonly Field[] = [
+  u32('min', { plus: 1 }), u32('max', { plus: 1 }), u32('width', { per: 256 }), u32('style', { usual: 0 }),
+  flags(2, 'hidden', 'customWidth', 'bestFit', 'phonetic', 4, [3, 'outlineLevel', LEVELS], 1, 'collapsed'),
+];
+
 export const SHEET: readonly Shape[] = [
   many(129, 130, 'x:worksheet'),
   many(129, 130, 'x:chartsheet'),
@@ -226,10 +233,8 @@ export const SHEET: readonly Shape[] = [
     u8('outlineLevelRow', { usual: 0 }), u8('outlineLevelCol', { usual: 0 }),
   ]),
   many(390, 391, 'x:cols'),
-  one(60, 'x:col', [
-    u32('min', { plus: 1 }), u32('max', { plus: 1 }), u32('width', { per: 256 }), u32('style', { usual: 0 }),
-    flags(2, 'hidden', 'customWidth', 'bestFit', 'phonetic', 4, [3, 'outlineLevel', LEVELS], 1, 'collapsed'),
-  ]),
+  one(60, 'x:col', COLUMN, { inside: 'x:cols' }),
+  one(60, 'x:col', COLUMN, { group: 'x:cols', only: 'reading' }), // some programs leave out what begins the list and ends it
   one(663, 'x:sheetCalcPr', [flags(1, 'fullCalcOnLoad')]),
   one(679, 'x:sheetProtection', [u32('spinCount', { usual: 0 }), yes('u32', 'content'), yes('u32', 'objects'), iso()], {
     inside: 'x:chartsheet', extra: 'hashValue',
@@ -280,7 +285,10 @@ export const SHEET: readonly Shape[] = [
   many(660, 662, 'x:tableParts', [count('x:tablePart')]),
   one(661, 'x:tablePart', [rel()]),
   many(1079, 1080, 'x14:slicerList', [], { uri: EXTENSION.slicers }),
+  many(1079, 1080, 'x14:slicerList', [], { uri: EXTENSION.tableSlicers, version: SINCE_2013, only: 'reading' }), // says no more than the version
   many(1081, 1082, 'x14:slicer', [header({ rel: 'r:id' })]),
+  many(2087, 2088, 'x15:timelineRefs', [], { uri: EXTENSION.timelines, version: SINCE_2013 }),
+  many(2089, 2090, 'x15:timelineRef', [header({ rel: 'r:id' })]),
   many(1169, 1170, 'x14:ignoredErrors', [], { uri: EXTENSION.ignored }),
   one(1105, 'x14:ignoredError', [header({ ranges: 'xm:sqref' }), IGNORED]),
 ];

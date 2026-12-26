@@ -23,13 +23,14 @@ import { cut, type Stretches } from '../stretches.ts';
 import { Axis, axisOf } from './axis.ts';
 import { fitsCell } from './fits.ts';
 import { LineEdits } from './lines.ts';
-import { Carries, idOf, keyOf, placesNow, together, type Key, type Places } from './places.ts';
+import { Carries, idOf, keyOf, placesNow, rowsCarried, together, type Key, type Places } from './places.ts';
 import { carriedText, isSameCell, seenFrom, type CellId } from './carried.ts';
 import { PLAIN } from './selection.ts';
 
 type What = 'rows' | 'columns';
 
 const LIMITS = { rows: MAX_ROWS, columns: MAX_COLUMNS };
+const MOST_CARRIED = 100_000;              // rows of one change, or half a second. An editor makes it a thousand at most (core/edit/pieces.ts)
 const NONE = Object.freeze({});
 
 export interface CellRegister {
@@ -346,7 +347,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): SheetGri
       const areRows = areThere('rows'), areColumns = areThere('columns');
       if ('carry' in op) {
         // Nobody has more than that in a sheet, and it is done row by row.
-        if (op.carry.reduce((sum, [rows]) => sum + rows[2], 0) > MAX_ROWS || op.carry.some(([, columns]) => columns[2] > MAX_COLUMNS)) return 'It carries more than there can be';
+        if (rowsCarried(op.carry) > MOST_CARRIED || op.carry.reduce((sum, [rows]) => sum + rows[2], 0) > MAX_ROWS || op.carry.some(([, columns]) => columns[2] > MAX_COLUMNS)) return 'It carries more than there can be';
         const areAll = op.carry.every(([rows, columns, toRows, toColumns]) => [rows, toRows].every(areRows) && [columns, toColumns].every(areColumns));
         return areAll ? undefined : 'It carries what is not there';
       }

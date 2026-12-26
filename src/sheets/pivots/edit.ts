@@ -22,6 +22,7 @@ import { describePivot } from './describe.ts';
 import { type NewPlace, opsInto, type PivotProblem, problemOf } from './into-sheet.ts';
 import { refreshCache, refreshPivot as refreshTable } from './refresh.ts';
 import { readRecords, readSource, sourcePlace, type PivotData, type SourcePlace } from './source.ts';
+import { renewSlicers, slicersOf, withoutGone } from './slicers.ts';
 import { PivotTooLarge } from './tree.ts';
 
 export type { PivotProblem } from './into-sheet.ts';
@@ -175,6 +176,7 @@ function refreshData(
 ): PivotCommand {
   const cache = entryOf(workbook.pivotCaches ?? {}, key),
     here = tablesOf(workbook, key),
+    slicers = slicersOf(workbook, key),
     { calculation, locale, now = new Date() } = context,
     { date1904 = false } = workbook.calculation;
   if (!cache || !here.length) return nothing(selection);
@@ -186,19 +188,21 @@ function refreshData(
     ...(locale && { locale }),
     ...(calculation && { calculate: calculateWith(calculation) }),
   };
-  const needed = new Set(
-    here.flatMap(({ pivot: { rowFields = [], columnFields = [], pageFields = [] } }) => [
+  const needed = new Set([
+    ...here.flatMap(({ pivot: { rowFields = [], columnFields = [], pageFields = [] } }) => [
       ...rowFields,
       ...columnFields,
       ...pageFields,
     ]),
-  );
+    ...slicers.map(({ sliced: { place } }) => place),
+  ]);
   const next = refreshCache(cache, data, needed, about), ops: Op[] = [], made: NewPlace[] = [];
   for (const one of here) {
     const range = parseRange(one.pivot.range) ?? { top: 0, left: 0, bottom: 0, right: 0 },
       isChanged = one.sheet === changed?.sheet && one.item === changed.item,
       words = isChanged ? changed.words : wordsIn(workbook, one, cache, context);
-    const result = unlessTooLarge(() => refreshTable(one.pivot, cache, next, data, words, about));
+    const filtered = slicers.flatMap(({ sliced: { field, tables } }) => (tables.some(({ pivot }) => pivot === one.pivot) ? [field.name] : []));
+    const result = unlessTooLarge(() => refreshTable(withoutGone(one.pivot, cache, new Set(filtered)), cache, next, data, words, about));
     if (!result) return { ...nothing(selection), problem: 'size' };
     const { pivot, shape, cells } = result;
     if (!shape.rows || !shape.columns) return { ...nothing(selection), problem: 'empty' };
@@ -213,9 +217,10 @@ function refreshData(
     ops.push(...opsInto(workbook.sheets[index]!, index, tables, cache.fields, next.cache.fields));
   for (const { sheet, item, old, pivot } of made) ops.push(...setPivot(sheet, item, old, pivot));
   if (!equal(next.cache, cache)) ops.push(...changedKeys(['pivotCaches', key], cache, next.cache));
-  return context.fonts && ops.length
-    ? fitted(workbook, selection, ops, made, { ...context, fonts: context.fonts })
-    : { ops, selection };
+  const done = context.fonts && ops.length ? fitted(workbook, selection, ops, made, { ...context, fonts: context.fonts }) : { ops, selection };
+  return slicers.length
+    ? chain(workbook, selection, () => done, (now, where) => ({ ops: renewSlicers(now, key, data, about), selection: where }))
+    : done;
 }
 
 // Columns as wide as what is in them now, for the tables that want that.
@@ -241,7 +246,7 @@ export function tablesOf(workbook: Workbook, key: string): PivotHere[] {
 }
 
 // From the cells it is in, or else the records that the file has. Where no column has a name there is no data any more.
-function dataOf(workbook: Workbook, cache: PivotCache, context: PivotEditContext): PivotData | undefined {
+export function dataOf(workbook: Workbook, cache: PivotCache, context: PivotEditContext): PivotData | undefined {
   const place = placeOf(workbook, cache.source, context);
   if (place) return hasNames(workbook, place) ? read(workbook, place, context) : undefined;
   return cache.records === undefined || cache.xml === undefined

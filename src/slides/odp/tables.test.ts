@@ -43,6 +43,13 @@ test('a cell has one part of the style of its table, stripes begin with the even
   expect(looks(await fodp.read!(fileWith('table:template-name="T"')))).toEqual([['CCCCCC', true], ['CCCCCC', true], ['CCCCCC', true]]);
 });
 
+test('the style of a table has its name where old files of OpenOffice put it', async () => {
+  const file = new TextDecoder().decode(fileWith('table:template-name="T" table:use-banding-rows-styles="true"'));
+  const old = file.replace('<table:table-template table:name="T">', '<table:table-template text:style-name="T">').replace(/<(table:(?:body|even-rows|odd-rows)) table:style-name/g, '<$1 text:style-name');
+  expect(old).not.toBe(file);
+  expect(looks(await fodp.read!(new TextEncoder().encode(old)))).toEqual([['FFAA55', false], ['00FFFF', false], ['FFAA55', false]]);
+});
+
 test('the parts of a style that lie on top of each other become whole ones', async () => {
   const start = createPresentation(), solid = (rgb: string) => ({ type: 'solid', color: { rgb } }) as const;
   const table: DrawingTable = { columns: [{ id: 'a', width: 100 }], rows: ['r', 's', 't'].map((id) => ({ id, height: 20, cells: [{ text: richText(id) }] })), style: 'mine', parts: { firstRow: true, bandedRows: true } };

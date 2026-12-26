@@ -9,7 +9,7 @@ import type { Drawing } from '../../core/drawing/model.ts';
 import { child, elements, isElement, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isEmpty, isParagraph, paragraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
-import { boolean, defined, length } from '../../core/odf/values.ts';
+import { boolean, defined, length, round } from '../../core/odf/values.ts';
 import type { BookmarkEnd, BookmarkStart, ClearingBreak, Comment, CommentEnd, CommentStart, FieldStart, InlineDrawing, MathEmbed, Note, Ruby } from '../model.ts';
 import { readAnchor, readRaise } from './anchors.ts';
 import { toWordDate, type ChangeMark } from './changes.ts';
@@ -154,7 +154,7 @@ function readNote(element: XmlElement, props: CharacterProps, reader: InlineRead
   const mark: Inline = label === undefined ? { embed: { type: 'noteMark' }, props: symbol ? { style: symbol } : {} } : { text: label, props: symbol ? { style: symbol } : {} };
   // In a first line that hangs it is as wide as that hangs over, and with us followed by a tab.
   const [opener] = elements(body), indent = opener && styles.attributes(styles.find('paragraph', opener.attributes['text:style-name']), PARAGRAPH)['fo:text-indent'], hangs = (length(indent) ?? 0) < 0;
-  const content = isParagraph(first) ? [{ ...first, content: [mark, ...(hangs ? [{ text: '\t', props: NO_PROPS }] : []), ...first.content] }, ...blocks.slice(1)] : [paragraph([mark]), ...blocks], note = shared.notes.has(id);
+  const content = isParagraph(first) ? [{ ...first, content: [mark, ...(hangs && shared.gapAfterNotes ? [{ text: '\t', props: NO_PROPS }] : []), ...first.content] }, ...blocks.slice(1)] : [paragraph([mark]), ...blocks], note = shared.notes.has(id);
   if (note) reader.mark(start(`note:${id}`, id), NO_PROPS);
   reader.embed({ type, content: { blocks: content }, ...(label !== undefined && { mark: label }) } as Note, anchor ? look.span(anchor, props, {}) : props);
   if (note) reader.mark(end(`note:${id}`), NO_PROPS);
@@ -194,7 +194,9 @@ export function closeComments(text: RichText): RichText {
 function readDrawings(element: XmlElement, props: CharacterProps, reader: InlineReader, text: TextReader): void {
   const { input } = text, object = child(element, 'draw:object'), formula = object && readFormula(object, input.file);
   if (formula) {
-    const { omml, size, isDisplay } = formula, math: MathEmbed = { type: 'math', omml, ...(isDisplay && { display: 'center' }) };
+    const { omml, size, isDisplay, margin: within } = formula, look = graphicOf(styleOf(element, input), input).attributes;
+    const [left = 0, right = 0] = (['left', 'right'] as const).map((side) => round((length(look[`fo:margin-${side}`] ?? look['fo:margin']) ?? 0) + (within?.[side] ?? 0)));
+    const math: MathEmbed = { type: 'math', omml, ...(isDisplay && { display: 'center' }), ...((left || right) && { margin: { left, right } }) };
     return reader.embed(math, { ...props, size });
   }
   const drawing = readDrawing(element, { ...input, text: text.shapeText });

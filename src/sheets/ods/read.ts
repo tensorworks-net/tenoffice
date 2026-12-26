@@ -111,7 +111,8 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
     const view: SheetView = { ...views.of(name), ...(look['style:writing-mode']?.startsWith('rl') && { rtl: true }) };
     if (Object.keys(view).length) sheet.view = view;
     if (reader.merges.length) sheet.merges = reader.merges;
-    if (reader.links.length) sheet.links = reader.links;
+    const links = [...reader.links, ...[...reader.linked].flatMap(([style, cells]) => cells.ranges().map((range) => ({ range: rangeName(range), link: formats.link(style)! })))];
+    if (links.length) sheet.links = links;
     const conditions = readConditions(table, formats);
     if (!hasOwnConditions) for (const [name, cells] of reader.conditions) append(conditions, readMaps(formats.maps(name)!, cells.ranges(), formats, conditions.length + 1));
     if (conditions.length) sheet.conditions = conditions;

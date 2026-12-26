@@ -94,7 +94,7 @@ async function copy(app: string): Promise<void> {
   if (app === 'vite') await writeFile(join(place, 'tsconfig.json'), (await readFile(join(place, 'tsconfig.json'), 'utf8')).replace('"customConditions": ["source"], ', '')); // which are not in the package
   const files = join(place, STATIC[app]!);
   await mkdir(files, { recursive: true });
-  await Promise.all(Object.entries({ 'letter.docx': write(letter), 'secret.docx': write(letter, 'docx', { password: 'secret' }), 'budget.xlsx': write(budget), 'book.docx': write(book(300)), 'sales.xlsx': write(sheetOfSales(50_000)), 'company.pptx': write(company) })
+  await Promise.all(Object.entries({ 'letter.docx': write(letter), 'secret.docx': write(letter, 'docx', { password: 'secret' }), 'budget.xlsx': write(budget), 'book.docx': write(book(300)), 'long.docx': write(book(1600)), 'sales.xlsx': write(sheetOfSales(50_000)), 'company.pptx': write(company) })
     .map(async ([name, data]) => writeFile(join(files, name), await data)));
 }
 

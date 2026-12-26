@@ -7,7 +7,7 @@
 // `--format`: what LibreOffice reads, which is how it gets the functions that it does not know by the names in xlsx. `--own` shows
 // what is otherwise left out, `--errors` also where both have an error, but not the same. `--json` writes down
 // everything that differs. `--nested` is the share of formulas made of several functions.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -67,9 +67,11 @@ async function theirsOf(book: Workbook, seconds: number): Promise<Workbook | und
   rmSync(out, { recursive: true, force: true });
   const env = { ...process.env, TMPDIR: directory, HOME: directory, SAL_USE_VCLPLUGIN: 'svp', LC_ALL: 'en_US.UTF-8' };
   try {
-    // `timeout` ends all that the script has started as well.
-    execFileSync('timeout', ['-s', 'KILL', String(seconds), 'soffice', `-env:UserInstallation=file://${profile}`, '--headless', '--norestore', '--convert-to', 'xlsx', '--outdir', out, join(directory, `asked.${format}`)], { env, stdio: 'pipe' });
-  } catch { /* what is missing then is seen */ }
+    execFileSync('timeout', ['-s', 'KILL', String(seconds), 'soffice', `-env:UserInstallation=file://${profile}`, '--headless', '--norestore', '--convert-to', 'xlsx', '--outdir', out, join(directory, `asked.${format}`)], { env, stdio: 'ignore' });
+  } catch {
+    // What is missing then is seen. What the script has started goes on without it.
+    spawnSync('pkill', ['-KILL', '-f', directory]);
+  }
   return existsSync(join(out, 'asked.xlsx')) ? read(readFileSync(join(out, 'asked.xlsx'))) : undefined;
 }
 

@@ -8,11 +8,12 @@ import { StyleBook, type OdfOutput } from '../../core/odf/output.ts';
 import { encodeName, toLength, writeComplexColor } from '../../core/odf/values.ts';
 import { SIDES } from '../../core/odf/borders.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
-import type { CharacterProps } from '../../core/text/properties.ts';
+import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { NORMAL, styleFormat } from '../format.ts';
 import type { CellAlign, CellBorder, CellFill, CellFont, CellFormat, Workbook } from '../model.ts';
 import { DEFAULT, HORIZONTAL, LINES, READING, VERTICAL } from './formats.ts';
 import { indentStep } from './indent.ts';
+import { hrefOf, LINKS } from './links.ts';
 
 const FAMILY = 'table-cell';
 // How much of a pattern is its own color; the rest is the background's. OpenDocument only has plain fills.
@@ -35,15 +36,17 @@ export class FormatWriter {
     this.#normal = styleFormat(workbook.styles).font ?? {};
   }
 
-  // The style of a cell.
-  cell(format: CellFormat | undefined): string {
+  // The style of a cell. `link`: where the text of the cell cannot have it.
+  cell(format: CellFormat | undefined, link?: Hyperlink): string {
+    if (link) return this.#cell(format ?? {}, link);
     if (!format) return DEFAULT;
     let name = this.#cells.get(format);
-    if (name === undefined) {
-      const { style, ...own } = format, parent = style === undefined || style === NORMAL || !(Object.hasOwn(this.#workbook.styles, style)) ? DEFAULT : encodeName(style);
-      this.#cells.set(format, (name = this.#out.content.style(FAMILY, this.#properties(own), { parent, 'style:data-style-name': this.#code(own.number, this.#out.content) }) ?? parent));
-    }
+    if (name === undefined) this.#cells.set(format, (name = this.#cell(format)));
     return name;
+  }
+  #cell({ style, ...own }: CellFormat, link?: Hyperlink): string {
+    const parent = style === undefined || style === NORMAL || !(Object.hasOwn(this.#workbook.styles, style)) ? DEFAULT : encodeName(style);
+    return this.#out.content.style(FAMILY, this.#properties(own, link), { parent, 'style:data-style-name': this.#code(own.number, this.#out.content) }) ?? parent;
   }
 
   // The style for what a condition changes.
@@ -79,7 +82,7 @@ export class FormatWriter {
     return number === undefined ? undefined : book.add('N', (name) => writeDataStyle(number, name));
   }
 
-  #properties({ font, fill, borders, align, locked, formulaHidden }: CellFormat): XmlElement[] {
+  #properties({ font, fill, borders, align, locked, formulaHidden }: CellFormat, link?: Hyperlink): XmlElement[] {
     const cell: Record<string, string | undefined> = {}, paragraph: Record<string, string | undefined> = {}, themed: (XmlElement | undefined)[] = [];
     if (fill) {
       const color = this.#fillColor(fill);
@@ -101,8 +104,9 @@ export class FormatWriter {
     if (locked !== undefined || formulaHidden !== undefined) cell['style:cell-protect'] = [locked === false ? '' : 'protected', formulaHidden ? 'formula-hidden' : ''].filter(Boolean).join(' ') || 'none';
     if (align) this.#align(align, cell, paragraph);
     const properties = (name: string, attributes: Record<string, string | undefined>, children: readonly (XmlElement | undefined)[] = []): XmlElement[] =>
-      (Object.values(attributes).some((value) => value !== undefined) ? [xml(name, attributes, children)] : []);
-    const text = font && this.text(font);
+      (Object.values(attributes).some((value) => value !== undefined) || children.some(Boolean) ? [xml(name, attributes, children)] : []);
+    const text = font && this.text(font), href = link && hrefOf(link);
+    if (href) themed.push(...LINKS.map((name) => xml(name, { 'xlink:href': href, 'xlink:type': 'simple', 'office:title': name === 'loext:hyperlink' ? link.tooltip : undefined })));
     return [...properties('style:table-cell-properties', cell, themed), ...properties('style:paragraph-properties', paragraph), ...(text ? [text] : [])];
   }
 

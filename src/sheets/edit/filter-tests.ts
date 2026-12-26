@@ -1,15 +1,12 @@
 // Which values pass the criteria of a filter's column.
-import { numberText } from '../formula/coerce.ts';
-import { fromSerial, timeOf, toSerial, weekday } from '../formula/dates.ts';
+import { isBlank, isChosen, type ShownValue } from '../chosen.ts';
+import { fromSerial, toSerial, weekday } from '../formula/dates.ts';
 import { criterion, wildcards } from '../formula/functions/criteria.ts';
 import { readNumber } from '../formula/input.ts';
-import type { Comparison, FilterColumn, Scalar } from '../model.ts';
+import type { Comparison, FilterColumn } from '../model.ts';
 import { colorsOf, type CellColors } from './colors.ts';
 
-export interface FilterCell {
-  readonly value: Scalar | undefined;
-  readonly text: () => string;             // as it is shown
-  readonly isDate: () => boolean;          // it has the format of one
+export interface FilterCell extends ShownValue {
   readonly colors: () => CellColors;
 }
 
@@ -22,12 +19,12 @@ export interface Judged {
 
 export type FilterTest = (cell: FilterCell) => boolean;
 
-export const isBlank = (value: Scalar | undefined): boolean => value === undefined || value === '';
+export { isBlank };
 
 export function testOf(column: FilterColumn, judged: Judged): FilterTest {
   switch (column.type) {
     case 'none': return () => true;
-    case 'values': return isChosen(column, judged);
+    case 'values': return isChosen(column, judged.date1904);
     case 'custom': {
       const tests = column.conditions.map(({ operator, value }) => comparison(operator, value, judged.date1904));
       return (cell) => (column.and ? tests.every((test) => test(cell)) : tests.some((test) => test(cell)));
@@ -61,23 +58,6 @@ export function testOf(column: FilterColumn, judged: Judged): FilterTest {
     };
   }
 }
-
-function isChosen({ values, blanks = false, dates = [] }: FilterColumn & { readonly type: 'values' }, { date1904 }: Judged): FilterTest {
-  const texts = new Set(values.map((value) => value.trim().toLowerCase())), stamps = new Set(dates.map(stampOf));
-  const groups = [...new Set(dates.map(({ group }) => group))];
-  return ({ value, text, isDate }) => {
-    if (isBlank(value)) return blanks;
-    if (texts.has(text().trim().toLowerCase()) || (typeof value === 'number' && texts.has(numberText(value).toLowerCase()))) return true;
-    if (!groups.length || typeof value !== 'number' || !isDate()) return false;
-    const parts = { ...fromSerial(value, date1904), ...timeOf(value) };
-    return groups.some((group) => stamps.has(stampOf({ ...parts, group })));
-  };
-}
-
-const UNITS = ['year', 'month', 'day', 'hour', 'minute', 'second'] as const;
-type DateGroup = NonNullable<(FilterColumn & { readonly type: 'values' })['dates']>[number];
-const stampOf = (date: DateGroup): string =>
-  UNITS.slice(0, UNITS.findIndex((unit) => unit === date.group) + 1).map((unit) => date[unit]).join('/');
 
 const SIGNS: Readonly<Partial<Record<Comparison, string>>> = {
   lessThan: '<', lessThanOrEqual: '<=', greaterThanOrEqual: '>=', greaterThan: '>',

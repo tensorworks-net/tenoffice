@@ -193,3 +193,11 @@ test('a paragraph without an end of its own makes an empty one like itself', () 
   expect(pasted(document(''), '|', two).body.blocks).toEqual([paragraph('a'), paragraph('b', { align: 'center' })]);
   expect(shown(pasted(document('xy'), 'x|y', two))).toBe('xa\nby');
 });
+
+test('the end of a section and a comment that go into a header leave nothing of theirs behind', () => {
+  const { section } = document(''), start = document([paragraph('one', { section: { ...section, headers: { default: 'h' } } }), paragraph('two')], { headers: { h: { blocks: [paragraph('header')] } } });
+  const noted = done(start, addComment(start, at(start, '[one]'), { author: 'Ann', text: 'why' })).document;
+  const pasted = done(noted, paste(noted, select(['headers', 'h'], 0), copy(noted, select(['body'], 0, 7))!)).document;
+  expect([Object.keys(pasted.headers), Object.keys(pasted.comments).length]).toEqual([['h'], 1]);
+  expect(validate(pasted)).toEqual([]);
+});

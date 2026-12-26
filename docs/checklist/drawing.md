@@ -30,9 +30,10 @@ Word's metafiles (163 documents, without the frame that Word draws around the pa
 - [x] Changes: `tint`, `shade`, `comp`, `inv`, `gray`, `gamma`, `invGamma`, and `hue`, `sat`, `lum`, `red`, `green`, `blue`, `alpha` with `Mod` and `Off`; in the order in
   which they are written. `tint` and `shade` count light, the others HSL
 - [x] The tint of spreadsheets, Word's `themeTint` and `themeShade` (`core/color-shades.ts`), rounded as each application does it, which nothing documents. PowerPoint
-  goes to the nearest of the exact values. Excel counts as Windows' color dialog does, with 240 steps each for hue, luminance and saturation: all 85 shades of its galleries.
-  Word has 1530 steps and cuts off: 219 of 219 shades that it wrote beside `w:themeTint` and `w:themeShade` in the corpus, where the nearest was right for 46
-- [~] `lumMod` and `lumOff` go to the nearest in all documents. Word seems to cut them off too (3 of 3 colors that it wrote for old versions beside its drawings), by 1 of 255
+  goes to the nearest of the exact values (of the plain colors in a sample of its files that tell the three apart, 11 files have these, 2 Word's, none Excel's). Excel counts as Windows' color dialog does, with 240 steps each for hue, luminance
+  and saturation: all 85 shades of its galleries that are known, and most of its files with such colors in that sample (25 of 47).
+  Word has 1530 steps and cuts off: all 482 shades that it wrote beside `w:themeTint` and `w:themeShade` in the corpus, where the nearest was right for 97
+- [~] `lumMod` and `lumOff` go to the nearest in all documents. Word has its own way for them too, at least in what it writes for old versions beside its drawings (20 of 20 colors): a difference of 1 of 255
 - [~] A system color is what the file last saw (`lastClr`), else that of a plain Windows; the colors of the reader's own system are not asked for
 - [~] scRGB and HSL are read, and written as RGB
 
@@ -78,6 +79,7 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] Slicers, timelines and other objects that we do not know: kept, drawn as what the file has for older versions, a picture or a shape
 - [x] ActiveX controls on slides: kept, drawn from their pictures, on top of the shapes
 - [x] Alternate content: the first choice that is understood, else the fallback; written again with a fallback where older versions need one
+- [x] The picture that a chart of the newer kinds (waterfall, funnel…) has for older programs is written again for as long as the chart is not changed; without one they get an empty box
 - [x] What is not understood, extensions first of all, is kept with the parts that it refers to and goes back to its place
 - [~] A change to an object leaves what is kept of it as it was, even if that no longer fits
 

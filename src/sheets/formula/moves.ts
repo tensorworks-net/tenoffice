@@ -2,8 +2,9 @@
 // taken along: a formula that refers to the same cells as before still has the same result, wherever they are now.
 import { mapPath, type Op, type Path } from '../../core/document/op.ts';
 import { type GridEdit, MAX_COLUMNS, MAX_ROWS, placesOf } from '../grid.ts';
+import type { Workbook } from '../model.ts';
 import { eachCell, type Formulas } from './formulas.ts';
-import { type Formula, precedentsOf } from './graph.ts';
+import { type Formula, precedentsOf, sameArea } from './graph.ts';
 import { withReferences } from './references.ts';
 import { type Area, isCell, type Value } from './values.ts';
 
@@ -92,14 +93,16 @@ function stepOfLines(sheet: Path[number] | undefined, what: 'rows' | 'columns', 
 // The last calculation, seen from where things are now.
 export class LastResults {
   readonly #formulas: Formulas;
+  readonly #workbook: Workbook;            // as it was then
   readonly #unsure: ReadonlySet<Formula>;
   readonly #moves = new Moves();
   #hold = true;
   #tables = true;
 
   // `unsure` are formulas whose results are not only up to the cells they use.
-  constructor(formulas: Formulas, unsure: ReadonlySet<Formula>) {
+  constructor(formulas: Formulas, workbook: Workbook, unsure: ReadonlySet<Formula>) {
     this.#formulas = formulas;
+    this.#workbook = workbook;
     this.#unsure = unsure;
   }
 
@@ -135,24 +138,25 @@ export class LastResults {
   }
 
   // Whether a formula has what it had, so that its result need not be calculated.
-  holdsFor(formula: Formula): boolean {
-    const { sheet, row, column, text, kind, program, area } = formula;
-    if (!this.#hold || program!.volatile || program!.position || kind === 'table' || (!this.#tables && text.includes('['))) return false;
+  holdsFor(formula: Formula, workbook: Workbook): boolean {
+    const { sheet, row, column, kind, area } = formula, program = formula.program!;
+    if (!this.#hold || program.volatile || program.position || kind === 'table' || (!this.#tables && program.named)) return false;
     const last = this.#formulaAt(sheet, row, column);
     if (!last || last.dirty || last.kind !== kind || this.#unsure.has(last)) return false;
     const filled = this.#moves.area(last.area);
-    if (!filled || filled.top !== row || filled.left !== column || (kind === 'array' && !same(filled, area))) return false;
+    if (!filled || filled.top !== row || filled.left !== column || (kind === 'array' && !sameArea(filled, area))) return false;
     const uses = precedentsOf(formula), used = precedentsOf(last);
-    for (;;) {
-      const now = uses.next().value, then = used.next().value;
-      if (!now || !then) return !now && !then && (program === last.program || saysTheSame(text, last.text));
-      const moved = this.#moves.area(then);
-      if (!moved || !same(moved, now)) return false;
+    if (uses.length !== used.length) return false;
+    for (const [i, area] of used.entries()) {
+      const moved = this.#moves.area(area);
+      if (!moved || !sameArea(moved, uses[i]!)) return false;
     }
+    return program === last.program || saysTheSame(textOf(formula, workbook), textOf(last, this.#workbook));
   }
 }
 
-const same = (a: Area, b: Area): boolean => a.sheet === b.sheet && a.top === b.top && a.left === b.left && a.bottom === b.bottom && a.right === b.right;
+// What a formula says, in the workbook that it is of.
+export const textOf = ({ sheet, row, column }: Formula, { sheets }: Workbook): string => sheets[sheet]?.grid.cell(row, column)?.formula ?? '';
 
 // Whether two formulas differ in their places only.
 export const saysTheSame = (a: string, b: string): boolean => a === b || withoutPlaces(a) === withoutPlaces(b);

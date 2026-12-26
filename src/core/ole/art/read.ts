@@ -4,7 +4,7 @@ import { withBackdrop } from '../../drawing/backdrop.ts';
 import { equal } from '../../equal.ts';
 import { CONNECTORS } from '../../drawing/geometry/old-shapes.ts';
 import { isSideways } from '../../drawing/geometry/transform.ts';
-import type { Connector, Drawing, Frame, Group, Picture, Shape, ShapeLook } from '../../drawing/model.ts';
+import type { Connector, Drawing, Fill, Frame, Group, ImageFill, Picture, Shape, ShapeLook } from '../../drawing/model.ts';
 import { isParagraph } from '../../text/text.ts';
 import { findRecord, records, type OleRecord } from '../records.ts';
 import type { ArtPictures } from './blips.ts';
@@ -122,7 +122,7 @@ function readOne(shape: ArtShape, box: Box | undefined, reading: Reading, within
   const { host } = reading, props = allProperties(shape, host);
   const frame = box && toFrame(box, shape, props);
   const known = !host.plain && shape.props.metroBlob ? readMetro(shape.props.metroBlob, host.pictures) : within;
-  const drawing = known && known.type !== 'group' ? withKnown(withLines(known, shape.props), shape, known.frame ? frame : readShape(shape, frame, props, reading).frame, reading)
+  const drawing = known && known.type !== 'group' ? withKnown(withPicture(withLines(known, shape.props), props, host), shape, known.frame ? frame : readShape(shape, frame, props, reading).frame, reading)
     : shape.children ? readGroup(shape, frame, props, reading, known?.type === 'group' ? known : undefined) : readShape(shape, frame, props, reading);
   return host.finish ? host.finish(drawing, drawing.type === 'shape' && shape.children ? withTextOf(shape, shape.children) : shape, known) : drawing;
 }
@@ -132,6 +132,17 @@ function withLines(known: Drawing, { gtextUNICODE, gtextFShrinkFit }: ArtProps):
   if (known.type !== 'shape' || !known.body?.warp || !known.text || gtextUNICODE === undefined || gtextFShrinkFit !== false) return known;
   return { ...known, body: { ...known.body, fullLines: true }, text: { blocks: known.text.blocks.map((block) => (isParagraph(block) ? { ...block, props: { ...block.props, lineHeight: 'fonts' } } : block)) } };
 }
+
+// PowerPoint leaves a picture out of the DrawingML if the old properties have it just as it is.
+function withPicture(known: Drawing, props: ArtProps, host: ArtHost): Drawing {
+  const isMissing = (image: ImageFill | undefined): boolean => image?.media === undefined && image?.url === undefined;
+  if (known.type === 'picture' && isMissing(known.image)) {
+    const { media, url } = readImage(props, host);
+    return { ...known, image: { ...known.image, ...(media !== undefined && { media }), ...(url !== undefined && { url }) } };
+  }
+  return known.type === 'shape' && known.fill?.type === 'image' && isMissing(known.fill) ? { ...known, fill: withFillOf(known.fill, readFill(props, host)) } : known;
+}
+const withFillOf = (known: ImageFill, old: Fill): ImageFill => (old.type === 'image' && old.media !== undefined ? { ...known, media: old.media } : known);
 
 // A shape that older versions could not draw is a group for them, of a picture of it and a text box with its text.
 function withTextOf(shape: ArtShape, children: readonly ArtShape[]): ArtShape {

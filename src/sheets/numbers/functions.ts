@@ -18,9 +18,11 @@ const FROM: readonly (readonly [first: number, names: string])[] = [
   [298, 'STOCK STOCKH CURRENCY CURRENCYH CURRENCYCONVERT CURRENCYCODE ISNUMBER ISTEXT ISDATE'], [309, 'MAXIFS MINIFS XIRR XNPV IFS XLOOKUP'],
   [316, 'SUBTOTAL COUNTMATCHES TEXTBEFORE TEXTBETWEEN TEXTAFTER REGEX'], [323, 'FORMULATEXT'], [328, 'TEXTJOIN'],
 ];
+const ONLY_IN_CHARTS = 175;                // around the places of a chart's values
 const NAMES: ReadonlyMap<number, string> = new Map(FROM.flatMap(([first, names]) => names.split(' ').map((name, i) => [first + i, name] as const)));
 
-export const functionName = (id: number): string => NAMES.get(id) ?? `FUNCTION${id}`;
+export const isNamed = (id: number): boolean => NAMES.has(id) || id === ONLY_IN_CHARTS;
+export const functionName = (id: number): string => NAMES.get(id) ?? 'CHART';
 
 // Excel has some of them under another name, or none but a way to say the same: there a duration is a number of days.
 const days = (parts: readonly string[], sizes: readonly string[]): string => parts.map((part, i) => (part && part !== '0' ? `${part}${sizes[i] ?? ''}` : '')).filter(Boolean).join('+') || '0';

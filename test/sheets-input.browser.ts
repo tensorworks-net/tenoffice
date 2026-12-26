@@ -56,6 +56,20 @@ try {
   const intoText = async (): Promise<void> => { const { x, y, width } = (await page.locator('#word canvas').first().boundingBox())!; await mouse.click(x + width / 2, y + 152); await press('Control+End'); };
   const ontoSlide = async (): Promise<void> => { const { x, y } = (await page.locator('#slide canvas').first().boundingBox())!; await mouse.click(x + 3, y + 3); };
 
+  // ---- form controls ----
+  await click(280, 129);
+  await check('a click ticks a box', 'linked()', /^\[true,null\]$/);
+  await mouse.move(...await ask<[number, number]>('place(259, 150)'));
+  await mouse.down();
+  await page.waitForTimeout(900);
+  await mouse.up();
+  const [, held] = await ask<[boolean, number]>('linked()');
+  await check('an arrow that is held goes on', 'linked()', /^\[true,1[2-9]\]$|^\[true,[2-9]\d\]$/);
+  await page.waitForTimeout(200);
+  await check('until it is let go of', 'linked()', new RegExp(`^\\[true,${held}\\]$`));
+  await press('Control+z', 'Control+z', 'Control+z');
+  await check('and all of it is taken back', 'linked()', /^\[null,null\]$/);
+
   // ---- writing ----
   await click(180, 140);
   await keyboard.type('Hello', { delay: 5 });
@@ -116,20 +130,6 @@ try {
   await press('Escape', 'Delete');
   await check('it is taken away, and the chart is there', 'drawings.sheet()', /chart 200x120/);
   await check('and has none', 'titles()', /^\[""\]$/);
-
-  // ---- form controls ----
-  await click(280, 129);
-  await check('a click ticks a box', 'linked()', /^\[true,null\]$/);
-  await mouse.move(...await ask<[number, number]>('place(259, 150)'));
-  await mouse.down();
-  await page.waitForTimeout(900);
-  await mouse.up();
-  const [, held] = await ask<[boolean, number]>('linked()');
-  await check('an arrow that is held goes on', 'linked()', /^\[true,1[2-9]\]$|^\[true,[2-9]\d\]$/);
-  await page.waitForTimeout(200);
-  await check('until it is let go of', 'linked()', new RegExp(`^\\[true,${held}\\]$`));
-  await press('Control+z', 'Control+z', 'Control+z');
-  await check('and all of it is taken back', 'linked()', /^\[null,null\]$/);
 
   // ---- fingers ----
   const touching = await browser.newContext({ viewport: { width: 1500, height: 700 }, hasTouch: true });

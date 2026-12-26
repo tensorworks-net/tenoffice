@@ -29,7 +29,7 @@ test('pages, RTF, text and Word documents come in where they belong, and are ord
   const document = await open(`${p('before')}${['a', 'b', 'c', 'd'].map((id) => chunk(id)).join('')}${p('after')}`, {
     a: ['text/html', '<p>page</p>'], b: ['application/rtf', '{\\rtf1\\ansi rich\\par}'], c: ['text/plain', 'one\r\ntwo\r\n'], d: [DOCX, bytes(p('word'), {})],
   });
-  expect(textsOf(document.body)).toEqual(['before', 'page', 'rich', 'one', 'two', 'word', 'after']);
+  expect(textsOf(document.body)).toEqual(['before', 'page', 'rich', 'one', '', 'two', '', '', 'word', 'after']);
   expect(document.kept).toBeUndefined();
   expect(bodyOf(document)).not.toContain('altChunk');
   expect(written(document).names.filter((name) => name.endsWith('.bin'))).toEqual([]);

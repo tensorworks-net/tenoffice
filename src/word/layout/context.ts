@@ -38,9 +38,9 @@ export type Vertical = LayoutOptions['vertical'];
 export const emptyMemory = (): Memory => ({ lines: new WeakMap(), widths: new WeakMap(), cells: new WeakMap(), rows: new WeakMap(),
   tables: new WeakMap() });
 
-// Word's own numbers are not known. Since 2013 it uses gaps of 58 points, not of 48; in older documents it uses 34. Writer
-// uses all of them: 6 is the least that was tried.
-const NARROWEST = 54, NARROWEST_ONCE = 30, NARROWEST_IN_WRITER = 6;
+// Gaps beside what floats. Word and Writer use all in which a word goes: 18 points are the least that Word was tried with
+// (word-floats.docx F13, F14), 6 with Writer. Without pages, in a window that nobody has made the document for, they are to be readable.
+const NARROWEST = 6, READABLE = 54;
 const SMALL = 48;
 const REMEMBERED = 4; // layouts of one paragraph: columns of different widths, the rest of it on the next page
 
@@ -91,7 +91,7 @@ export class Context {
     this.breakTakesMark = compatibility.splitPgBreakAndParaMark === true;
     const older = isOlder(source.document.settings);
     this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = this.rowsLeaveOutMargins = older;
-    this.narrowestGap = textRules === 'writer' ? NARROWEST_IN_WRITER : older ? NARROWEST_ONCE : NARROWEST;
+    this.narrowestGap = source.options.pageless ? READABLE : NARROWEST;
     this.addsBelowBoxes = this.countsMargins = textRules === 'writer';
     this.spacesColumns = textRules === 'writer';
     this.spacesAfterBreaks = older || this.spacesColumns;

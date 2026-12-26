@@ -30,8 +30,8 @@ export function writeFragment(document: WordDocument, text: RichText): Uint8Arra
   return writeFile(document, false, (writer) => writer.text(text));
 }
 
-function writeFile(document: WordDocument, isWhole: boolean, writeBody: (writer: TextWriter) => void): Uint8Array<ArrayBuffer> {
-  const numbers = new Numbers(document, isWhole), body = new Output(), drawings = new DrawingWriter(numbers), { settings, defaults, noteSeparators = {}, theme } = document;
+function writeFile(given: WordDocument, isWhole: boolean, writeBody: (writer: TextWriter) => void): Uint8Array<ArrayBuffer> {
+  const document = withPlainLevels(given), numbers = new Numbers(document, isWhole), body = new Output(), drawings = new DrawingWriter(numbers), { settings, defaults, noteSeparators = {}, theme } = document;
   const normal = completeRun(defaults.character), name = normal.font?.latin ?? 'Times New Roman', { language, languageEastAsian } = normal;
   const plain: Plain = {
     character: { ...PLAIN, font: { latin: name, other: name }, ...(language && { language }), ...(languageEastAsian && { languageEastAsian }) },

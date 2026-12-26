@@ -390,11 +390,14 @@ test('that a comment has colors of its own is said, for they are not kept', asyn
   expect([await said('draw:fill-color="#ffffe1"'), await said(''), await said('draw:fill="solid" draw:fill-color="#33cccc"'), await said('draw:fill="gradient"')]).toEqual([0, 0, 1, 1]);
 });
 
-test('the link of an empty cell is left out, and that is said', async () => {
-  const said: string[] = [], links = [{ range: 'A1', link: { url: 'https://example.com/' } }, { range: 'B1:B2', link: { url: 'https://example.com/b' } }];
-  const [sheet] = (await ods.read!(await ods.write!(withGrid((grid) => grid.cell(0, 1, { value: 'here' }), { links }), { onWarning: ({ message }) => { said.push(message); } }))).sheets;
-  expect([sheet!.grid.cell(0, 0)?.value, sheet!.links]).toEqual([undefined, [{ range: 'B1', link: { url: 'https://example.com/b' } }]]);
-  expect(said).toEqual(['Links of empty cells are left out']);
+test('the links of cells without a text are in their style, where LibreOffice looks for them', async () => {
+  const link = (name: string) => ({ url: `https://example.com/${name}` }), links = [{ range: 'A1', link: link('empty') }, { range: 'B1:B4', link: { ...link('b'), tooltip: 'Go' } }, { range: 'D2:E3', link: link('joined') }, { range: 'G1', link: { anchor: 'One!A1' } }];
+  const start = withGrid((grid) => { for (const [i, cell] of ([{ value: 'here' }, { value: 1 }, { value: 'x', formula: '"x"' }, { value: true, format: { font: { bold: true } } }] as const).entries()) grid.cell(i, 1, cell); }, { links, merges: ['D2:E3'] });
+  const { sheets: [sheet] } = await again(start);
+  expect([sheet!.grid.cell(0, 0)?.value, sheet!.grid.cell(3, 1)?.format?.font?.bold]).toEqual([undefined, true]);
+  expect([...sheet!.links!].sort((a, b) => (a.range < b.range ? -1 : 1))).toEqual([links[0], { range: 'B1', link: links[1]!.link }, { range: 'B2:B3', link: links[1]!.link }, { range: 'B4', link: links[1]!.link }, { range: 'D2', link: link('joined') }, links[3]]);
+  const root = await xmlOf(start), linked = JSON.stringify(root).match(/"text:a"/g);
+  expect(linked).toHaveLength(1);
 });
 
 test('comments, links, frozen panes', async () => {

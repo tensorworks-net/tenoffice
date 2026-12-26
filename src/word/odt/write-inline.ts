@@ -4,7 +4,7 @@ import { writeFormula } from '../../core/odf/formulas.ts';
 import { lastCharacter, writeText } from '../../core/odf/inline.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import { frameStyle, writeDrawing } from '../../core/odf/shapes-write.ts';
-import { defined } from '../../core/odf/values.ts';
+import { defined, toLength } from '../../core/odf/values.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { equal } from '../../core/equal.ts';
 import { append } from '../../core/lists.ts';
@@ -19,7 +19,7 @@ import { writeAnchor } from './anchors.ts';
 import { toOdfDate } from './changes.ts';
 import { readFieldMark, writeControl, writeDropDown, writeFieldMark } from './controls.ts';
 import { writeField } from './write-fields.ts';
-import type { OdtTarget } from './write-context.ts';
+import type { OdtTarget, SharedOutput } from './write-context.ts';
 import { isFloating, type WrittenParagraph } from './write-styles.ts';
 
 export type StoryWriter = (text: RichText, target: OdtTarget) => XmlElement[];
@@ -133,9 +133,9 @@ export class InlineWriter {
   }
 
   // LibreOffice works out how large it is.
-  #formula({ omml, display }: MathEmbed, props: CharacterProps): XmlElement {
+  #formula({ omml, display, margin }: MathEmbed, props: CharacterProps): XmlElement {
     const { out, book, shared } = this.#target, { size = 12 } = resolveRun(shared.document, props, this.#look.resolved).style;
-    const style = book.style('graphic', [xml('style:graphic-properties', { 'style:vertical-pos': 'middle', 'style:vertical-rel': 'text' })], { parent: frameStyle('Formula', out) });
+    const style = book.style('graphic', [xml('style:graphic-properties', { ...(margin && { 'fo:margin-left': toLength(margin.left), 'fo:margin-right': toLength(margin.right) }), 'style:vertical-pos': 'middle', 'style:vertical-rel': 'text' })], { parent: frameStyle('Formula', out) });
     return xml('draw:frame', { 'draw:style-name': style, 'text:anchor-type': 'as-char' }, writeFormula({ omml, size, isDisplay: display !== undefined }, out));
   }
 
@@ -185,7 +185,7 @@ export class InlineWriter {
 
   #note(note: Note, props: CharacterProps): XmlNode[] {
     const { shared, changes } = this.#target, { type, content, mark } = note, count = shared.count(type), settings = shared.document.settings[type === 'footnote' ? 'footnotes' : 'endnotes'], start = (settings?.start ?? 1) - 1;
-    const label = mark === undefined ? formatNumber(start + count, settings?.format ?? (type === 'footnote' ? 'decimal' : 'lowerRoman')) : mark, body = changes.aside(() => this.#story(withoutMark(content, mark, shared.document), { ...this.#target, marks: { open: 0 }, numbering: this.#target.numbering.another() }));
+    const label = mark === undefined ? formatNumber(start + count, settings?.format ?? (type === 'footnote' ? 'decimal' : 'lowerRoman')) : mark, body = changes.aside(() => this.#story(withoutMark(content, mark, shared), { ...this.#target, marks: { open: 0 }, numbering: this.#target.numbering.another() }));
     const element = xml('text:note', { 'text:id': shared.noteIds.get(note), 'text:note-class': type }, xml('text:note-citation', { 'text:label': mark || undefined }, label), xml('text:note-body', null, body));
     // The style of its number is said once for all of them.
     return props.style !== undefined && props.style === shared.noteStyles[type].anchor ? this.#styled([element], without(props, 'style')) : this.#styled([element], props);
@@ -202,7 +202,7 @@ export class InlineWriter {
 
   #drawing(given: InlineDrawing, raise?: number): XmlNode[] {
     const { section, inCell, inBox } = this.#target, embed = section && !inCell && !inBox ? inLengths(given, section) : given; // in a cell or a box the shares are of that
-    const { drawing, anchor, overhang } = embed, margin = anchor && overhang ? keptFree(embed, drawing.frame?.rotation ?? 0) : embed.margin; // there is one distance, for both
+    const { drawing, anchor, overhang } = embed, margin = anchor && overhang && !drawing.frame?.rotation ? keptFree(embed) : embed.margin; // there is one distance, for both
     const { attributes, style, place } = writeAnchor({ ...(anchor && { anchor: inCell ? withinCell(anchor, this.#target.shared.fromOdf) : anchor }), ...(margin && { margin }) }, anchor?.z, { raise, height: drawing.frame?.height, fromOdf: this.#target.shared.fromOdf });
     const element = writeDrawing({ ...withLetters(this.#target.shared.document, drawing), ...(drawing.frame && { frame: { ...drawing.frame, x: place.x, y: place.y } }) }, this.#target, { attributes, style, inFlow: true });
     return element ? [element] : [];
@@ -276,13 +276,14 @@ function flatten(instruction: string): string {
   return text.replace(/[\x13-\x15]/g, '');
 }
 
-// The number at the start of a note is shown there anyway, and in a first line that hangs also the room up to the others.
-function withoutMark({ blocks }: RichText, label: string | undefined, document: WordDocument): RichText {
+// The number at the start of a note is shown there anyway, and in a first line that hangs also the room up to the others, if
+// LibreOffice does not have it as in Word.
+function withoutMark({ blocks }: RichText, label: string | undefined, { document, gapAfterNotes }: SharedOutput): RichText {
   const [first, ...others] = blocks;
   if (!isParagraph(first)) return { blocks };
   const at = first.content.findIndex(({ embed, text }) => embed?.type === 'noteMark' || (label && text === label));
   if (at < 0 || first.content.slice(0, at).some(({ text }) => text?.trim())) return { blocks };
-  const after = first.content.slice(at + 1), [next, ...more] = after, tabbed = next?.text?.startsWith('\t') && (resolveParagraph(document, first.props).props.indentFirst ?? 0) < 0 ? next : undefined;
+  const after = first.content.slice(at + 1), [next, ...more] = after, tabbed = gapAfterNotes && next?.text?.startsWith('\t') && (resolveParagraph(document, first.props).props.indentFirst ?? 0) < 0 ? next : undefined;
   const rest = tabbed ? [...(tabbed.text!.length > 1 ? [{ ...tabbed, text: tabbed.text!.slice(1) }] : []), ...more] : after;
   return { blocks: [{ ...first, content: [...first.content.slice(0, at), ...rest] }, ...others] };
 }

@@ -33,7 +33,7 @@ export const MASTER = 'presentation:master-element'; // the effect that somethin
 
 export interface PageAnimations {
   readonly timing?: Timing;
-  readonly transition?: XmlElement;        // the <anim:transitionFilter> that is the page's own
+  readonly begins?: XmlElement;            // what happens as the page comes in: its transition, a sound
 }
 
 export function readTiming(page: XmlElement, drawings: readonly Drawing[], reader: PageReader): PageAnimations {
@@ -42,11 +42,12 @@ export function readTiming(page: XmlElement, drawings: readonly Drawing[], reade
   return { ...rest, timing: { ...timing, root: withFilms(timing?.root ?? { type: 'parallel', id: '1', duration: 'indefinite', restart: 'never', nodeType: 'tmRoot' }, films, reader.played) } };
 }
 
-// Films and sounds that no effect is about play in LibreOffice as soon as their slide is there: ours need an effect for that. How
-// they are played, if not once and as loud as they are, ours say beside the sequences.
+// Films and sounds play in LibreOffice as soon as their slide is there, whatever effects they have: ours need an effect for that,
+// and those that have one that starts them wait for it. How they are played, if not once and as loud as they are, ours say
+// beside the sequences.
 function withFilms(root: TimeNode, films: readonly Picture[], played: ReadonlyMap<string, PlayedAs>): TimeNode {
   let last = lastId(root);
-  const id = (): string => String(++last), { children = [] } = root, commanded = new Set(commandsIn(root)), starting = films.filter((film) => !commanded.has(film.id));
+  const id = (): string => String(++last), { children = [] } = root, waiting = new Set(startedIn(root)), starting = films.filter((film) => !waiting.has(film.id));
   const known = children.find(({ nodeType }) => nodeType === 'mainSeq'), main: TimeNode = known ?? { type: 'sequence', id: id(), duration: 'indefinite', concurrent: true, nodeType: 'mainSeq', ...TURNS };
   const starts = starting.map((film, i): TimeNode => ({
     type: 'parallel', id: id(), fill: 'hold', start: [{ delay: 0 }], preset: { class: 'mediacall', id: 1, subtype: 0 }, nodeType: i ? 'withEffect' : 'afterEffect',
@@ -61,17 +62,21 @@ function withFilms(root: TimeNode, films: readonly Picture[], played: ReadonlyMa
   return { ...root, children: [...sequences, ...players] };
 }
 const lastId = ({ id, children = [], followers = [] }: TimeNode): number => Math.max(Number(id) || 0, ...[...children, ...followers].map(lastId));
-export const commandsIn = ({ type, target, children = [] }: TimeNode): readonly string[] => [...(type === 'command' && target?.shape !== undefined ? [target.shape] : []), ...children.flatMap(commandsIn)];
+export const startedIn = ({ command, target, children = [] }: TimeNode): readonly string[] =>
+  [...(command && target?.shape !== undefined && /^(playFrom|togglePause|resume)/.test(command.text) ? [target.shape] : []), ...children.flatMap(startedIn)];
 
 function readAnimations(page: XmlElement, drawings: readonly Drawing[], reader: PageReader): PageAnimations {
   const root = [...elements(page, 'anim:par')].find(({ attributes }) => attributes[NODE_TYPE] === NODES) ?? child(page, 'anim:par');
   if (!root) return {};
   const own = [page.attributes['draw:id'], page.attributes['xml:id']].filter((id) => id !== undefined), isOwn = ({ name, attributes }: XmlElement): boolean => name === 'anim:par' && /\.begin$/.test(attributes['smil:begin'] ?? '') && own.includes(attributes['smil:begin']!.slice(0, -6));
-  const comesIn = [...elements(root)].find((element) => child(element, 'anim:transitionFilter') && (isOwn(element) || !child(element, 'anim:transitionFilter')!.attributes['smil:targetElement'])), transition = child(comesIn, 'anim:transitionFilter');
-  const sequences = [...elements(root)].filter((element) => element !== comesIn && element.name === 'anim:seq' && [...elements(element)].some(({ name }) => Object.hasOwn(TYPES, name)));
-  if (!sequences.length) return { ...(transition && { transition }) };
+  const begins = [...elements(root)].find((element) => {
+    const filter = child(element, 'anim:transitionFilter');
+    return isOwn(element) || (filter && filter.attributes['smil:targetElement'] === undefined);
+  });
+  const sequences = [...elements(root)].filter((element) => element !== begins && element.name === 'anim:seq' && [...elements(element)].some(({ name }) => Object.hasOwn(TYPES, name)));
+  if (!sequences.length) return { ...(begins && { begins }) };
   const read = new TimingReader(drawings, reader), node = read.root({ ...root, children: sequences }), builds = node ? buildsOf(node, new Map(allOf(drawings).map((drawing) => [drawing.id, drawing]))) : [];
-  return { ...(node && { timing: { root: node, ...(builds.length && { builds }) } }), ...(transition && { transition }) };
+  return { ...(node && { timing: { root: node, ...(builds.length && { builds }) } }), ...(begins && { begins }) };
 }
 const allOf = (drawings: readonly Drawing[]): readonly Drawing[] => drawings.flatMap((drawing) => (drawing.type === 'group' ? [drawing, ...allOf(drawing.children)] : [drawing]));
 

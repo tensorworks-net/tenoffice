@@ -6,13 +6,15 @@ import { writeFileSync } from 'node:fs';
 import { paintBorderArt } from '../../src/core/drawing/border-art/index.ts';
 import { DIAGRAM_STYLES, insertDiagram, pointsOfText, type DiagramChoice } from '../../src/core/drawing/edit/diagram/index.ts';
 import { table } from '../../src/core/drawing/edit/index.ts';
-import { borderChoices } from '../../src/core/drawing/edit/gallery/index.ts';
+import { changeEffects, type EffectChange, type Finished } from '../../src/core/drawing/edit/effects.ts';
 import {
-  BACKGROUND_STYLES, COLOR_SCHEMES, FONT_SCHEMES, LETTER_STYLES, LINE_STYLES, PICTURE_STYLES, setLetterStyle, setPictureStyle, setShapeStyle, SHAPE_STYLES, tableStyles,
+  ARTISTIC, BACKGROUND_STYLES, borderChoices, BRIGHTNESSES, COLOR_SCHEMES, FONT_SCHEMES, LETTER_STYLES, LINE_STYLES, PICTURE_STYLES, RECOLORS, SATURATIONS, setLetterStyle, setPictureStyle, setShapeStyle,
+  SHAPE_STYLES, SHARPNESSES, tableStyles, TEMPERATURES,
 } from '../../src/core/drawing/edit/gallery/index.ts';
 import { insert, line, shape, textBox, type NewDrawing } from '../../src/core/drawing/edit/insert.ts';
 import { setTableStyle } from '../../src/core/drawing/edit/table.ts';
 import type { DrawingSelection } from '../../src/core/drawing/edit/places.ts';
+import { recolorPicture } from '../../src/core/drawing/edit/picture.ts';
 import type { Frame } from '../../src/core/drawing/model.ts';
 import { applyAll, type Edit } from '../../src/core/document/op.ts';
 import { paintScene } from '../../src/core/paint/canvas.ts';
@@ -40,10 +42,11 @@ interface Sample {
   readonly diagram?: DiagramChoice;        // instead
   readonly name?: string;
   readonly command?: Command;
+  readonly effects?: EffectChange;         // computed into it
 }
 
 // Samples in rows, each with its name below.
-function sheet(document: Presentation, slide: number, samples: readonly Sample[], across: number, { room = 14, gap = 14, size = 6 } = {}): Presentation {
+async function sheet(document: Presentation, slide: number, samples: readonly Sample[], across: number, { room = 14, gap = 14, size = 6 } = {}): Promise<Presentation> {
   const rows = Math.ceil(samples.length / across), width = (WIDTH - 2 * MARGIN + gap) / across - gap, height = (HEIGHT - 2 * MARGIN + gap) / rows - gap - room;
   let now = document;
   const list = ['slides', slide, 'shapes'], put = (drawing: NewDrawing): DrawingSelection => {
@@ -51,11 +54,13 @@ function sheet(document: Presentation, slide: number, samples: readonly Sample[]
     now = applyAll(now, ops);
     return selection;
   };
-  for (const [i, { drawing, diagram, name, command }] of samples.entries()) {
+  for (const [i, { drawing, diagram, name, command, effects }] of samples.entries()) {
     const frame = { x: MARGIN + (i % across) * (width + gap), y: MARGIN + Math.floor(i / across) * (height + room + gap), width, height };
     if (diagram) now = applyAll(now, insertDiagram(now, list, frame, diagram, pointsOfText({ blocks: ['One', 'Two', 'Three'].map((text) => paragraph(text)) })).ops);
     const selection = drawing && put(typeof drawing === 'function' ? drawing(frame) : drawing);
     if (selection && command) now = applyAll(now, command(now, selection).ops);
+    const finished: Finished | undefined = selection && effects && await changeEffects(now, selection, effects);
+    if (finished) now = applyAll(now, finished(now).ops);
     if (name) put(textBox({ ...frame, y: frame.y + height + 1, height: room }, [paragraph(run(name, { size }), { align: 'center' })], { body: { wrap: true, insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0, fit: { type: 'none' } } }));
   }
   return now;
@@ -77,7 +82,8 @@ export function borderSheet(scale: number): Buffer {
   return sheet.toBuffer('image/png');
 }
 
-const NAMES = ['shape-styles', 'line-styles', 'picture-styles', 'letter-styles', 'table-styles', 'diagram-styles', 'colors', 'fonts'] as const;
+const photo = (frame: Frame): NewDrawing => ({ type: 'picture', image: { type: 'image', media: 'photo' }, frame });
+const NAMES = ['shape-styles', 'line-styles', 'picture-styles', 'corrections', 'recolors', 'artistic-effects', 'letter-styles', 'table-styles', 'diagram-styles', 'colors', 'fonts'] as const;
 
 export async function galleries(): Promise<{ readonly presentation: Presentation; readonly names: readonly string[] }> {
   const media = { photo: { type: 'image/png', data: photograph() } }, blank = { layout: 'Blank' };
@@ -91,6 +97,9 @@ export async function galleries(): Promise<{ readonly presentation: Presentation
       name: choice.name, command: (document, selection) => setPictureStyle(document, selection, choice),
       drawing: ({ x, y, width }) => ({ type: 'picture', image: { type: 'image', media: 'photo' }, frame: { x: x + 38, y: y + 32, width: width - 76, height: (width - 76) * 0.75 } }), // room for a line of 35 points
     }))],
+    corrections: [9, [...SHARPNESSES, ...SATURATIONS, ...TEMPERATURES, ...BRIGHTNESSES].map(({ name, change }) => ({ name, effects: change, drawing: photo }))],
+    recolors: [7, RECOLORS.map(({ name, changes }) => ({ name, drawing: photo, command: (document, selection) => recolorPicture(document, selection, changes) }))],
+    'artistic-effects': [6, ARTISTIC.map(({ name, change }) => ({ name, effects: change, drawing: photo }))],
     'letter-styles': [5, LETTER_STYLES.map((choice) => ({
       name: choice.name, command: (document, selection) => setLetterStyle(document, selection, choice),
       drawing: (frame) => textBox(frame, [paragraph(run('Abc', { size: 54 }), { align: 'center' })], { body: { wrap: true, anchor: 'center', fit: { type: 'none' } } }),
@@ -115,7 +124,7 @@ export async function galleries(): Promise<{ readonly presentation: Presentation
   };
   for (const [i, name] of NAMES.entries()) {
     const [across, samples, how] = contents[name];
-    now = sheet(now, i, samples, across, how);
+    now = await sheet(now, i, samples, across, how);
   }
   for (const [i, choice] of BACKGROUND_STYLES.entries()) now = applyAll(now, setBackgroundStyle(now, { slides: [{ path: ['slides', NAMES.length + i] }] }, choice).ops);
   return { presentation: now, names: [...NAMES, ...BACKGROUND_STYLES.map((_, i) => `background-${i + 1}`)] };
