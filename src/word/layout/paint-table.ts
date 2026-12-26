@@ -38,7 +38,7 @@ function sharedBorders({ format, grid: { edges }, rows, width, partedAbove, part
   };
   for (const [i, { row, y, height }] of rows.entries()) {
     if (!height) continue;
-    horizontal(!i && partedAbove ? opening(row).lines : across(row), y, down(row));
+    horizontal(!i && partedAbove ? opening(row).lines : across(row, rows[i - 1]?.repeated ? rows[i - 1]!.row : undefined), y, down(row));
     if (i < rows.length - 1) continue;
     const isEnd = row === format.rows.length - 1;
     horizontal(partedBelow ? closing(row).lines : across(row + 1), y + height - (!isEnd ? 0 : partedBelow ? closing(row).room : above(row + 1)), down(row));

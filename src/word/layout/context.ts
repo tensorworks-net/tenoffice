@@ -70,6 +70,7 @@ export class Context {
   readonly rowsLeaveOutMargins: boolean;   // the heights that rows are given
   readonly narrowestGap: number;           // that text goes into, beside what floats
   readonly leastBesideFrames: number;      // and beside frames, but for drop caps
+  readonly headersKeepLine: boolean;       // where header rows are repeated their lower line takes room above the next row
   readonly breaksHighHeaders: boolean;     // header rows that would take half of a page are rows like any others
   readonly breaksFloatingTables: boolean;
   readonly addsBelowBoxes: boolean;        // what a multiple of the line height adds to the last line of a paragraph is below its borders, as Writer has it
@@ -96,7 +97,7 @@ export class Context {
     this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = this.rowsLeaveOutMargins = older;
     this.narrowestGap = source.options.pageless ? READABLE : textRules === 'writer' ? WRITERS_NARROWEST : NARROWEST;
     this.leastBesideFrames = older && textRules !== 'writer' ? BESIDE_OLDER_FRAMES : 0;
-    this.breaksHighHeaders = older;
+    this.headersKeepLine = this.breaksHighHeaders = older;
     this.addsBelowBoxes = this.countsMargins = textRules === 'writer';
     this.spacesColumns = textRules === 'writer';
     this.spacesAfterBreaks = older || this.spacesColumns;

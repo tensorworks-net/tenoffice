@@ -66,7 +66,9 @@ class TableFlow {
   readonly #rests: ReadonlyMap<string, CellRest>; // of the cells that were begun before
   readonly #placed: PlacedRow[] = [];
   readonly #lines: TableLines;
+  #repeated = 0;                           // how many header rows stand here again
   #isParted = false;                       // above its first row here, which then has other lines than between two rows
+  #opening: number | undefined;            // how thick the line above its first row here is, if other than between two rows
   #y = 0;
 
   constructor(room: TableRoom) {
@@ -80,8 +82,8 @@ class TableFlow {
 
   // How thick the lines above a row are on this page, also of one that has begun before.
   #above(row: number): number {
-    const at = Math.max(row, this.#start);
-    return this.#isParted && at === this.#start ? lineRoom(this.#room.context, this.#lines.opening(at).room) : this.#room.measured.edges[at]!;
+    const at = row < this.#repeated ? row : Math.max(row, this.#start);
+    return (at === this.#start ? this.#opening : undefined) ?? this.#room.measured.edges[at]!;
   }
   // Below it there has to be room for the line there if the page ends with it. That of the table's last row is in its height.
   #foot(row: number): number {
@@ -91,12 +93,15 @@ class TableFlow {
   #lastLine(row: number): number { return row === this.#format.rows.length - 1 ? this.#room.measured.edges.at(-1)! : 0; }
 
   run(): LaidTable | undefined {
-    const { measured, from, height: limit, enough } = this.#room, start = this.#start, count = this.#format.rows.length;
+    const { context, measured, from, height: limit, enough } = this.#room, start = this.#start, count = this.#format.rows.length, isSpaced = spacingOf(this.#format, start) > 0;
     this.#repeatHeaders();
-    const repeated = this.#placed.length;
-    if (!repeated && (start || from.cells) && enough === undefined) {
-      if (spacingOf(this.#format, start)) this.#y = thicknessOf(this.#format.props.borders?.top); // around what is on the page
-      else this.#isParted = true;
+    const repeated = this.#repeated;
+    if (repeated) {
+      // Below repeated headers is their lower line or that of the row, but since Word 2013 there is only as much room as that of the row takes (asked with 16 tables).
+      if (!isSpaced) this.#opening = lineRoom(context, this.#lines.above(start, context.headersKeepLine ? repeated - 1 : -1));
+    } else if ((start || from.cells) && enough === undefined) {
+      if (isSpaced) this.#y = thicknessOf(this.#format.props.borders?.top); // around what is on the page
+      else [this.#isParted, this.#opening] = [true, lineRoom(context, this.#lines.opening(start).room)];
     }
     let next: LaidTable['next'], stop: Stop | undefined;
     for (let row = start; row < count; row++) {
@@ -150,6 +155,7 @@ class TableFlow {
   #repeatHeaders(): void {
     const { context, facts, measured: { rows }, from, repeatsHeaders } = this.#room, grid = this.#grid, headerRows = repeatsHeaders ? this.#headers : 0;
     if (!headerRows || this.#start < headerRows || (this.#start === 0 && !from.cells)) return;
+    this.#repeated = headerRows;
     for (let row = 0; row < headerRows; row++) this.#place(row, rows[row]!, this.#whole(row, false).cells, { repeated: true });
     for (const [r, { cells, y }] of this.#placed.entries()) {
       for (const [c, { rows: covered }] of grid.cells[r]!.entries()) {

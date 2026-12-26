@@ -63,7 +63,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] The space below the last paragraph of a cell has to go in too where a row is broken
 - [x] Cell margins, cell spacing, vertical alignment, shading, conditional formats
 - [x] Which border wins between two cells, by the corrected rules of [MS-OI29500] 2.1.169; diagonal borders as plain lines
-- [x] Header rows on every page, together at least where they begin; rows that break across pages, and that may not. Header rows higher than half of a page are kept together since Word 2013 (tdf58944-repeating-table-header.docx), and are rows like any others before (0794-doc.doc; that it is half of a page is a guess). Widow control in cells from Word 2013 on
+- [x] Header rows on every page with their own lines, together at least where they begin; rows that break across pages, and that may not. Header rows higher than half of a page are kept together since Word 2013 (tdf58944-repeating-table-header.docx), and are rows like any others before (0794-doc.doc; that it is half of a page is a guess). Widow control in cells from Word 2013 on
 - [x] Tables in cells, alignment, indents, right-to-left tables
 - [x] Below compatibility mode 15 tables stand out by the margins of their cells on both sides, and percentages are of that width (so in 114 of 117 grids that Word saved); tables in cells do not. LibreOffice leaves some of them (Aspose's Tables.docx) where newer ones are
 - [x] Tables that float, in headers too, with their footnotes, and across pages: the next part is at the top of the page, unless `doNotBreakWrappedTables`. In mode 15 their borders stand within their place, below that half of the outer ones reaches out of it

@@ -399,3 +399,14 @@ test('space between paragraphs of one style is left out before and after a table
   expect(around('N', 'A')).toEqual(['10,15 a', '10.5,30 b', '10,45 c']);
   expect(around('A', 'N')).toEqual(['10,15 a', '10.5,25 b', '10,35 c']); // a row ends with a mark in the default style
 });
+
+test('repeated header rows have their own lines on every page, and below them there is room for the line there', () => { // asked Word with 16 tables
+  const line = (width: number) => ({ style: 'single', width }) as const, header = { cells: [{ text: 'head', props: { borders: { top: line(1), bottom: line(4) } } }], props: { header: true } };
+  const second = (mode: string, own: number) => {
+    const rows = Array.from({ length: 12 }, (_, i) => [{ text: `r${i}`, props: { borders: { top: line(own) } } }]);
+    return places([table([100], [header, ...rows])], { settings: { compatibility: { compatibilityMode: mode } } })[1]!.slice(0, 3).map((place) => Number(/,(\S+)/.exec(place)![1]));
+  };
+  expect(second('12', 1)).toEqual([11, 25, 36]);
+  expect(second('15', 1)).toEqual([11, 22, 33]); // in modern documents its text stands over the header's line
+  expect([second('12', 6), second('15', 6)]).toEqual([[11, 27, 43], [11, 27, 43]]);
+});

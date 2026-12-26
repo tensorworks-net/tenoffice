@@ -12,8 +12,9 @@ import { isVisible, thicknessOf } from '../../core/text/strokes.ts';
 type Lines = readonly (BorderLine | undefined)[];
 // Those above a row, or below the last, by column, and those in it, before each column and after the last.
 export interface TableLines {
-  readonly across: (row: number) => Lines;
-  readonly above: (row: number) => number; // how much room those above a row take
+  // `over`: the row that stands above it, which is not the one before if header rows are repeated. Without any (-1) only the row itself counts.
+  readonly across: (row: number, over?: number) => Lines;
+  readonly above: (row: number, over?: number) => number; // how much room those above a row take
   readonly down: (row: number) => Lines;
   readonly opening: (row: number) => Across; // instead of those above it if a page begins with the row,
   readonly closing: (row: number) => Across; // and what is below it if one ends there
@@ -83,8 +84,9 @@ export function tableLines(format: TableFormat, colors: ColorContext = {}): Tabl
     });
     return { lines, room };
   };
-  const across = (r: number): Across => {
-    const above = linesOf(r - 1), own = linesOf(r);
+  const across = (r: number, over = r - 1): Across => {
+    const above = linesOf(over), own = linesOf(r);
+    if (over !== r - 1) return between(above, own);
     if (!own) {
       const last = rows[r - 1], known = last && below.get(last);
       if (known?.lines.length === count) return known;
@@ -100,7 +102,7 @@ export function tableLines(format: TableFormat, colors: ColorContext = {}): Tabl
     return { lines, room: lines.reduce((most, line) => Math.max(most, roomOf(line)), 0) };
   };
   return {
-    down: (r) => linesOf(r)!.down, across: (r) => across(r).lines, above: (r) => across(r).room,
+    down: (r) => linesOf(r)!.down, across: (r, over) => across(r, over).lines, above: (r, over) => across(r, over).room,
     opening(r) { const own = linesOf(r)!; return own.opening ??= parted(own, 'top'); },
     closing(r) { const own = linesOf(r)!; return own.closing ??= parted(own, 'bottom'); },
   };
