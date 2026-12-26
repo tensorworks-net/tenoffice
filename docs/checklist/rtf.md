@@ -82,6 +82,7 @@ as many in 121, LibreOffice in 118.
 - [x] All of the model that RTF has a word for: 772 words are in our tables, those of paragraphs, sections, tables and the document included
 - [x] Text of other scripts: `\ltrch`, `\rtlch`, `\loch`, `\hich`, `\dbch`, with `\af`, `\afs`, `\ab`, `\ai`, `\alang`. `\dbch\f1` says that the text is East Asian, `\dbch\af1` only what
   font such text would have
+  In text that is right to left or of a complex script the words with an `a` are about the other scripts, as Word 2021 writes and reads it: `\ltrch\fcs1\af0\afs18\rtlch\fcs0\f4\fs60`
 - [-] The other words for them (`\acaps`, `\aul`, `\astrike` …): Word has one setting for all scripts and writes them for completeness
 - [-] Moving text (`\animtext`), `\protect`
 

@@ -240,7 +240,7 @@ export class Reader implements ReadContext {
 
   get fontNumber(): number | undefined {
     const { slot, textScript, fontScript, fonts } = this.group.character;
-    return fonts?.[slot === 'complex' ? slot : fontScript ?? textScript ?? 'latin'] ?? fonts?.latin ?? this.document.defaultFont;
+    return fonts?.[slot && slot !== 'ltr' ? 'complex' : fontScript ?? textScript ?? 'latin'] ?? fonts?.latin ?? this.document.defaultFont;
   }
 
   #codepage(): number {

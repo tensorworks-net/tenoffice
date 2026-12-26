@@ -444,3 +444,16 @@ test('cells that all end where they begin are as wide as those that say nothing'
   for (const row of ['\\trowd\\cellx \\cellx ', '\\trowd\\trgaph100\\cellx0\\cellx0']) expect(columns(row)).toEqual([72, 72]);
   expect(columns('\\trowd\\cellx500\\cellx500')).toEqual([25, 0.05]); // but not beside another
 });
+
+test('in text of complex scripts, words with an a are about the other scripts', () => {
+  const right = { font: { latin: 'Times', other: 'Times', complex: 'David' }, bold: true, italicComplex: true, size: 9, sizeComplex: 30, language: 'de-DE', languageComplex: 'he-IL' };
+  const [about, own] = ['\\ab\\af1\\afs18\\alang1031 ', '\\b0\\i\\f4\\fs60\\lang1037 a'];
+  expect(props(`\\ltrch\\fcs1 ${about}\\rtlch\\fcs0 ${own}`)).toEqual({ ...right, rtl: true });        // Word 2021 for w:rtl
+  expect(props(`\\rtlch\\fcs0 ${about}\\ltrch\\fcs1 ${own}`)).toEqual({ ...right, complex: true });    // for w:cs
+  expect(props(`\\ltrch ${about}\\rtlch ${own}`)).toEqual({ ...right, rtl: true });                    // as the specification has it
+  // What we wrote until December 2026.
+  expect(props('\\ltrch\\fcs0\\b\\fs18\\lang1031\\f1\\rtlch\\fcs1\\af4\\ab0\\ai\\afs60\\alang1037 a')).toEqual({ ...right, rtl: true });
+  // Text of Latin letters, and bytes in the character set of the font that shows them.
+  expect(props('\\rtlch\\fcs1 \\ab\\af4\\afs60 \\ltrch\\fcs0 \\fs18\\f1 a')).toEqual({ font: { latin: 'Times', other: 'Times', complex: 'David' }, boldComplex: true, size: 9, sizeComplex: 30 });
+  expect(texts(read("{\\ltrch\\fcs1 \\af0 \\rtlch\\fcs0 \\f4 \\'f9\\'ec}").body)).toEqual(['של']);
+});

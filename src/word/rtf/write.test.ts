@@ -396,3 +396,14 @@ test('an answer to a comment says how many comments before it that one is', () =
   const document = createDocument([paragraph(['1', '2', '3'].flatMap((id) => [of({ type: 'commentStart', id }), of({ type: 'commentEnd', id })]))]), comment = (parent?: string) => ({ author: 'A', content: text(paragraph('x')), ...(parent && { parent }) });
   expect(textIn(write({ ...document, comments: { 1: comment(), 2: comment(), 3: comment('1') } }))).toContain('{\\*\\atnparent -2}');
 });
+
+test('text of complex scripts has what is about it last and without an a, or Word takes it for bold and in small capitals', () => {
+  const look: CharacterProps = { font: { latin: 'Georgia', other: 'Georgia', complex: 'David' }, bold: true, size: 9, sizeComplex: 30 };
+  const wordsOf = (props: CharacterProps): string | undefined => /\{([^{}]*) x\}/.exec(textIn(write(createDocument([paragraph([run('x', props)])]))))?.[1]?.replace(/f\d+(?!\d)/g, (word) => word.replace(/\d+/, '#'));
+  expect(wordsOf({ ...look, rtl: true })).toBe('\\ltrch\\fcs1\\ab\\afs18\\af#\\rtlch\\fcs0\\f#\\fs60');
+  expect(wordsOf({ ...look, complex: true })).toBe('\\rtlch\\fcs0\\ab\\afs18\\af#\\ltrch\\fcs1\\f#\\fs60');
+  for (const mark of [{ rtl: true }, { complex: true }, {}]) {
+    const all: CharacterProps = { ...look, ...mark, italicComplex: true, language: 'de-DE', languageComplex: 'he-IL', underline: 'single', caps: 'small', color: { rgb: 'FF0000' } };
+    expect(contentAgain(run('x', all))[0]!.props).toEqual(all);
+  }
+});

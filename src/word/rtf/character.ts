@@ -13,7 +13,7 @@ import { border, shading, tidyLine, tidyShading } from './values.ts';
 
 // What the file has said since \plain. Slot 'ltr' is Latin letters of both kinds.
 export interface RawCharacter extends CharacterProps {
-  readonly slot?: 'complex' | 'ltr';
+  readonly slot?: 'complex' | 'ltr' | 'turned'; // what words are about: see `twice`
   readonly textScript?: Script;
   readonly fontScript?: Script;            // what the next font is for
   readonly fonts?: Readonly<Partial<Record<Slot, number>>>; // their numbers, for by them the text is decoded
@@ -38,14 +38,16 @@ type Script = Exclude<Slot, 'complex' | 'symbol'>;
 
 const NO_PROOFING = 0x400;
 
-// Associated words, which begin with an a, are about the other of the two directions: complex scripts, but in text of these.
+// Words are about complex scripts after \rtlch\fcs1 and about all others after \ltrch\fcs0, with an a before them or without.
+// In text of complex scripts Word has these pairs the other way round, \ltrch\fcs1 or \rtlch\fcs0 ('turned'): there those with an
+// a are about the others, and those without about what the text is in.
 function twice(word: string, plain: ReadWord<RawCharacter>, complex: ReadWord<RawCharacter>): Codec<RawCharacter> {
   return reading<RawCharacter>({
     [word]: (props, value, context) => {
-      if (props.slot !== 'complex') plain(props, value, context);
-      if (props.slot === 'complex' || !props.slot) complex(props, value, context);
+      if (!props.slot || props.slot === 'ltr') plain(props, value, context);
+      if (props.slot !== 'ltr') complex(props, value, context);
     },
-    [`a${word}`]: (props, value, context) => (props.slot === 'ltr' ? plain : complex)(props, value, context),
+    [`a${word}`]: (props, value, context) => (!props.slot || props.slot === 'complex' ? complex : plain)(props, value, context),
   });
 }
 
@@ -67,7 +69,7 @@ function plainFont(props: Raw, value = 0, context: ReadContext): void {
 }
 const fontOf = (isText: boolean): ReadWord<RawCharacter> => (props, value = 0, context) => {
   const { slot, fontScript } = props;
-  if (!fontScript && (slot === 'complex' || (!isText && !slot))) { setFont(props, value, ['complex'], context); return; }
+  if (!fontScript && (slot === 'complex' || slot === (isText ? 'turned' : undefined))) { setFont(props, value, ['complex'], context); return; }
   delete props.fontScript;
   if (isText) props.textScript = fontScript;
   if (fontScript) setFont(props, value, [fontScript], context);
@@ -96,7 +98,7 @@ const TWICE: readonly Codec<RawCharacter>[] = [
     af: fontOf(false),
     rtlch: (props) => { props.slot = 'complex'; props.rtl = true; },
     ltrch: (props) => { props.slot = 'ltr'; props.rtl = false; },
-    fcs: (props, value) => { props.slot = value ? 'complex' : 'ltr'; props.complex = !!value; },
+    fcs: (props, value) => { props.slot = props.rtl === !value ? 'turned' : value ? 'complex' : 'ltr'; props.complex = !!value; },
     cchs: (props, value) => { props.charset = value; },
     loch: nextIs('latin'), hich: nextIs('other'), dbch: nextIs('eastAsian'),
     langfe: language('languageEastAsian'),
@@ -109,31 +111,28 @@ const TWICE: readonly Codec<RawCharacter>[] = [
   twice('lang', language('language'), (props, value, context) => { if (props.slot || COMPLEX_LANGUAGES.test(languageTag(value ?? 0) ?? '')) language('languageComplex')(props, value, context); }),
 ];
 
-function writePlain({ bold, italic, size, language, languageEastAsian }: CharacterProps): string {
-  const tag = (word: string, language: string | undefined): string => {
-    const id = language === undefined ? undefined : languageId(language);
-    return id === undefined ? '' : `\\${word}${id}`;
-  };
-  return `${onOff('b', bold)}${onOff('i', italic)}${size === undefined ? '' : `\\fs${Math.round(size * 2)}`}${tag('lang', language)}${tag('langfe', languageEastAsian)}`;
+// Of one direction, with `a` before each word where it is not that of the text.
+function writeSide(a: '' | 'a', bold: boolean | undefined, italic: boolean | undefined, size: number | undefined, language: string | undefined): string {
+  return `${onOff(`${a}b`, bold)}${onOff(`${a}i`, italic)}${size === undefined ? '' : `\\${a}fs${Math.round(size * 2)}`}${languageWord(`${a}lang`, language)}`;
 }
-function writeComplex({ font, boldComplex, italicComplex, sizeComplex, languageComplex }: CharacterProps, context: WriteContext): string {
-  const id = languageComplex === undefined ? undefined : languageId(languageComplex);
-  return `${font?.complex ? `\\af${context.font(font.complex, 'complex')}` : ''}${onOff('ab', boldComplex)}${onOff('ai', italicComplex)}`
-    + `${sizeComplex === undefined ? '' : `\\afs${Math.round(sizeComplex * 2)}`}${id === undefined ? '' : `\\alang${id}`}`;
+function languageWord(word: string, language: string | undefined): string {
+  const id = language === undefined ? undefined : languageId(language);
+  return id === undefined ? '' : `\\${word}${id}`;
 }
 const onOff = (word: string, value: boolean | undefined): string => (value === undefined ? '' : `\\${word}${value ? '' : '0'}`);
 
 // The words that say which font which characters are in. The last of them is the one for the text that follows.
-export function fontWords(font: FontNames | undefined, context: WriteContext, text: 'latin' | 'eastAsian' = 'latin'): string {
+export function fontWords(font: FontNames | undefined, context: WriteContext, text: 'latin' | 'eastAsian' | 'complex' = 'latin'): string {
   const { latin, other = latin, eastAsian, symbol } = font ?? {};
   if (symbol !== undefined) return `\\f${context.font(symbol, 'symbol')}`;
-  if (eastAsian === undefined && other === latin) return latin === undefined ? '' : `\\f${context.font(latin, 'latin')}`;
+  const own = text === 'complex' ? 'af' : 'f';
+  if (eastAsian === undefined && other === latin) return latin === undefined ? '' : `\\${own}${context.font(latin, 'latin')}`;
   const words: Partial<Record<'loch' | 'hich' | 'dbch', number>> = {
     ...(latin !== undefined && { loch: context.font(latin, 'latin') }), ...(other !== undefined && { hich: context.font(other, 'other') }),
     ...(eastAsian !== undefined && { dbch: context.font(eastAsian, 'eastAsian') }),
   };
   const last = text === 'eastAsian' ? 'dbch' : 'loch';
-  const say = (word: keyof typeof words): string => (words[word] === undefined ? '' : `\\${word}\\${word === last ? 'f' : 'af'}${words[word]}`);
+  const say = (word: keyof typeof words): string => (words[word] === undefined ? '' : `\\${word}\\${word === last ? own : 'af'}${words[word]}`);
   return (['loch', 'hich', 'dbch'] as const).filter((word) => word !== last).map(say).join('') + say(last);
 }
 
@@ -292,14 +291,18 @@ const BY_DIRECTION = ['font', 'bold', 'italic', 'size', 'language'] as const sat
 
 // All of it but the fonts of the characters themselves, which depend on what they are: `fontWords`.
 export function writeCharacter(props: CharacterProps, context: WriteContext, text?: 'latin' | 'eastAsian'): string {
-  const { style, rtl, complex } = props;
-  const number = style === undefined ? undefined : context.style(style);
-  const plain = writePlain(props) + writeProps(props as RawCharacter, ONCE, context) + writeTracked(props, context) + fontWords(props.font, context, text);
-  const other = writeComplex(props, context);
-  const start = number === undefined ? '' : `\\cs${number}`, isBoth = BY_DIRECTION.some((key) => props[key] !== undefined) && props.font?.symbol === undefined;
-  if (rtl) return `${start}\\ltrch\\fcs0${plain}\\rtlch\\fcs1${other}`;
-  if (complex) return `${start}\\ltrch\\fcs0${plain}\\ltrch\\fcs1${other}`;
-  return `${start}${other && `\\rtlch\\fcs1${other}`}${isBoth || other || rtl === false ? '\\ltrch\\fcs0' : ''}${plain}`;
+  const { style, rtl, complex, font, bold, italic, size, language, boldComplex, italicComplex, sizeComplex, languageComplex } = props, isComplex = rtl || complex;
+  const number = style === undefined ? undefined : context.style(style), start = number === undefined ? '' : `\\cs${number}`;
+  const latin = writeSide(isComplex ? 'a' : '', bold, italic, size, language), family = font?.complex && `\\${isComplex ? '' : 'a'}f${context.font(font.complex, 'complex')}`;
+  const other = `${family ?? ''}${writeSide(isComplex ? '' : 'a', boldComplex, italicComplex, sizeComplex, languageComplex)}`;
+  const rest = languageWord('langfe', props.languageEastAsian) + writeProps(props as RawCharacter, ONCE, context) + writeTracked(props, context);
+  if (isComplex) {
+    // Word 2021 takes it for bold, small capitals and more if the words of the direction it is in have an a. Those come last, without.
+    const [before, own] = rtl ? ['\\ltrch\\fcs1', '\\rtlch\\fcs0'] : ['\\rtlch\\fcs0', '\\ltrch\\fcs1'], isSymbol = font?.symbol !== undefined;
+    return `${start}${before}${latin}${isSymbol ? '' : fontWords(font, context, 'complex')}${own}${other}${rest}${isSymbol ? fontWords(font, context) : ''}`;
+  }
+  const isBoth = BY_DIRECTION.some((key) => props[key] !== undefined) && font?.symbol === undefined;
+  return `${start}${other && `\\rtlch\\fcs1${other}`}${isBoth || other || rtl === false ? '\\ltrch\\fcs0' : ''}${latin}${rest}${fontWords(font, context, text)}`;
 }
 
 function writeTracked({ inserted, deleted, movedFrom, movedTo, formatChange }: CharacterProps, context: WriteContext): string {

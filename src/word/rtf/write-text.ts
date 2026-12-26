@@ -193,7 +193,7 @@ export class TextWriter {
       return;
     }
     const look = this.#difference(props, here);
-    const font = EAST_ASIAN.test(text) ? resolveRun(this.document, props, here.resolved).props.font : undefined, isMixed = font?.eastAsian !== undefined && font.eastAsian !== font.latin;
+    const font = EAST_ASIAN.test(text) && !props.rtl && !props.complex ? resolveRun(this.document, props, here.resolved).props.font : undefined, isMixed = font?.eastAsian !== undefined && font.eastAsian !== font.latin;
     if (!isMixed) out.add(`{${lead(look)}${escapeRtf(text)}}`);
     else text.split(EAST_ASIAN).forEach((part, i) => { if (part) out.add(`{${lead(look + (i % 2 ? fontWords(font, this.numbers, 'eastAsian') : ''))}${escapeRtf(part)}}`); });
   }
