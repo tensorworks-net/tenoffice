@@ -57,7 +57,7 @@ export function writeSheet(target: SheetTarget, plain: Sheet, index: number): vo
   const [rowLevels, columnLevels] = cells.levels, gutter = (levels: number): number => (levels ? levels + 1 : 0);
   records.record(RECORD.Guts, (out) => out.u32(0).u16(gutter(rowLevels)).u16(gutter(columnLevels)));
   records.record(RECORD.DefaultRowHeight, (out) => {
-    out.u16((defaults.rowHeight === undefined ? 0 : 1) | (defaults.zeroHeight ? 2 : 0))
+    out.u16((defaults.custom ? 1 : 0) | (defaults.zeroHeight ? 2 : 0))
       .u16(Math.round((defaults.rowHeight ?? usualHeight(styles.normal)) * 20));
   });
   records.value(RECORD.WsBool,

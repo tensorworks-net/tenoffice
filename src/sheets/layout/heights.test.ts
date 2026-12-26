@@ -91,6 +91,17 @@ test('where another font stands in for the usual one, a line is as high as the f
   expect(heights(8)).toEqual([LINE, 2 * LINE]);             // nothing to do with the font
 });
 
+// Of 25 workbooks in Excel 2021, .xlsx and .xlsb: 24|24|24 without a height in any row, 15|26.25|60 as soon as one row had one.
+test('a height that was chosen for all rows holds for those with text until one of them has a height of its own', () => {
+  const large = { cells: { A1: { value: 'a', format: { font: { size: 30 } } } } }, chosen = { rowHeight: 24, custom: true };
+  expect(heightsOf({ ...large, defaults: chosen })).toEqual([24, 24, 24]);
+  expect(heightsOf({ ...large, defaults: { rowHeight: 24 } })[0]).toBeGreaterThan(30);
+  const cells = { A1: { value: 'a', format: { font: { size: 30 } } }, A3: 'a' };
+  const [first, ...others] = heightsOf({ cells, defaults: chosen, rows: { 2: { height: 30 }, 4: { level: 1 } } }, 5);
+  expect(first).toBeGreaterThan(30);
+  expect(others).toEqual([30, LINE, LINE, 24]);             // the last is not in the file
+});
+
 test('in an OpenDocument every row is measured again that was not set by hand', () => {
   const text = { value: 'one two three four five', format: WRAP }, large: CellFormat = { font: { size: 20 } };
   const [small, one, four] = [13.78, 24.43, 46.23]; // lines of 11 and 20 points, in hundredths of a millimeter

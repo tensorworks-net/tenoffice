@@ -153,6 +153,17 @@ export interface ColumnInfo {
 
 // ---- sheets ----
 
+// Of rows and columns that say nothing.
+export interface SheetDefaults {
+  readonly rowHeight?: number;             // points
+  // Somebody chose `rowHeight`: rows have it whatever is in them, but if one row has a height of its own, only those of which the
+  // grid says nothing. Otherwise it is what the default font took where the file was written, and Excel measures that again.
+  readonly custom?: boolean;
+  readonly columnWidth?: number;
+  readonly baseColumnWidth?: number;
+  readonly zeroHeight?: boolean;           // rows are hidden, but for those that the grid says something of, be it only `{}`
+}
+
 export interface Sheet {
   readonly id: string;                     // stays when the sheet is renamed or moved
   readonly name: string;
@@ -160,8 +171,7 @@ export interface Sheet {
   readonly state?: 'visible' | 'hidden' | 'veryHidden';
   readonly tabColor?: Color;
   readonly grid: Grid;
-  // `zeroHeight`: rows are hidden, but for those that the grid says something of, be it only `{}`
-  readonly defaults?: { readonly rowHeight?: number; readonly columnWidth?: number; readonly baseColumnWidth?: number; readonly zeroHeight?: boolean };
+  readonly defaults?: SheetDefaults;
   readonly view?: SheetView;
   readonly otherViews?: string;
   readonly merges?: readonly string[];     // ranges

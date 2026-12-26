@@ -87,6 +87,7 @@ const DEFAULTS: Fields<NonNullable<Sheet['defaults']>> = {
   baseColumnWidth: ['baseColWidth', integer],
   columnWidth: ['defaultColWidth', number],
   rowHeight: ['defaultRowHeight', number],
+  custom: ['customHeight', flag],
   zeroHeight: ['zeroHeight', flag],
 };
 const COLUMN: Fields<ColumnInfo> = {

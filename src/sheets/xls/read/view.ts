@@ -152,7 +152,7 @@ export function viewHandlers(sheet: SheetDraft, context: Context): Handlers & { 
     [RECORD.DxGCol]: (reader) => { sheet.defaults = { ...sheet.defaults, columnWidth: reader.u16() / 256 }; },
     [RECORD.DefaultRowHeight]: (reader) => {
       const flags = biff === 2 ? 0 : reader.u16(), height = reader.u16() & 0x7fff;
-      if (height) sheet.defaults = { ...sheet.defaults, rowHeight: height / 20, ...(flags & 2 && { zeroHeight: true }) };
+      if (height) sheet.defaults = { ...sheet.defaults, rowHeight: height / 20, ...(flags & 1 && { custom: true }), ...(flags & 2 && { zeroHeight: true }) };
     },
     [RECORD.CodeName]: (reader) => { sheet.code = context.text.long(reader); },
 

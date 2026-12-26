@@ -35,17 +35,23 @@ const columnsOf = memoize((infos: Stretches<ColumnInfo>, defaults: NonNullable<S
 const doubled = memoize((columns: Axis): Axis =>
   axisOf(MAX_COLUMNS, 0, Array.from({ length: MAX_COLUMNS }, (_, i) => [i, 1, 2 * columns.size(i)] as const)));
 
+// A height that was chosen for all rows holds for those that are not in the file, and for the others only as long as none of them has
+// a height of its own: so in Excel 2021, in 25 workbooks.
+const holdsForAll = memoize((infos: Stretches<RowInfo>, { custom }: NonNullable<Sheet['defaults']>): boolean =>
+  custom === true && infos.map(({ info }) => info.height).every((height) => height === undefined));
+
 // Before anything is measured.
 const rowsOf = memoize((infos: Stretches<RowInfo>, defaults: NonNullable<Sheet['defaults']>, usual: { readonly height: number }): Axis => {
   const height = defaults.rowHeight ?? usual.height;
-  const size = (info: RowInfo): number => (info.hidden ? 0 : info.height ?? height);
+  const own = defaults.custom && !holdsForAll(infos, defaults) ? usual.height : height;
+  const size = (info: RowInfo): number => (info.hidden ? 0 : info.height ?? own);
   return axisOf(MAX_ROWS, defaults.zeroHeight ? 0 : height, infos.map(({ at, count, info }) => [at, count, size(info)] as const));
 });
 
 // Whether a row's height follows its text.
-export const isAutomatic = ({ grid, defaults }: Pick<Sheet, 'grid' | 'defaults'>, row: number, { measuresAgain }: CellRules): boolean => {
-  const info = grid.row(row);
-  return info ? !info.hidden && (info.height === undefined || (measuresAgain && !info.custom)) : !defaults?.zeroHeight;
+export const isAutomatic = ({ grid, defaults = NO_DEFAULTS }: Pick<Sheet, 'grid' | 'defaults'>, row: number, { measuresAgain }: CellRules): boolean => {
+  const info = grid.row(row), isMeasured = !holdsForAll(grid.rowInfos, defaults);
+  return info ? !info.hidden && (info.height === undefined ? isMeasured : measuresAgain && !info.custom) : !defaults.zeroHeight && isMeasured;
 };
 
 // The last geometry of each sheet of a workbook, by its id, for what was measured to be known after an edit.

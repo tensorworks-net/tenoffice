@@ -22,7 +22,9 @@ const WIDTHS: ReadonlySet<number> = new Set([256, 1024, MAX_COLUMNS]); // the co
 // is more to be trusted than the measures of the one that stands in for it, unless the two have nothing to do with each
 // other: other programs write the same height whatever the font is. What needs no more than `line` has the `usual` height.
 function usualHeights(workbook: Workbook, sheet: Sheet, { normal: { height: measured }, fonts, rules, of, resolved }: Looks) {
-  const { family } = normalFont(workbook), usual = sheet.defaults?.rowHeight ?? measured;
+  const { rowHeight, custom } = sheet.defaults ?? {};
+  // A height that somebody chose for all rows is none that a line takes.
+  const { family } = normalFont(workbook), usual = custom ? measured : rowHeight ?? measured;
   // In an OpenDocument the cells count that are not there. Its columns may be formatted up to the last one that the program
   // had which wrote it; otherwise the rest has the usual format.
   const last = sheet.grid.columnInfos.at(-1), end = last ? last.at + last.count : 0;
