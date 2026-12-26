@@ -4,6 +4,7 @@
 import type { Media } from '../../../document/document.ts';
 import type { Edit, Path } from '../../../document/op.ts';
 import { entryOf } from '../../../entries.ts';
+import { thereIs } from '../../../error.ts';
 import { elements, parseXml, writeXml, xml } from '../../../package/xml.ts';
 import { isParagraph, paragraph, type Paragraph, type RichText } from '../../../text/text.ts';
 import type { DiagramFrame, DiagramPoint, Frame, Shape } from '../../model.ts';
@@ -48,16 +49,13 @@ export function looksOf(document: { readonly media: Readonly<Record<string, Medi
   return Object.fromEntries((['layout', 'colors', 'style'] as const).flatMap((part) => { const name = nameIn(entryOf(document.media, parts[part] ?? '')); return name === undefined ? [] : [[part, name]]; }));
 }
 
-const partFor = (draft: Draft<unknown>, part: Part, id: string): string | undefined => {
-  const data = PARTS[part].of(id);
-  return data && addMedia(draft, { type: PARTS[part].type, data });
-};
+const partFor = (draft: Draft<unknown>, part: Part, id: string): string =>
+  addMedia(draft, { type: PARTS[part].type, data: thereIs(PARTS[part].of(id), `${part} '${id}'`) });
 
 function setPart<D>(document: D, selection: DiagramSelection, part: Part, id: string): Edit<DiagramSelection> {
   const draft = new Draft<unknown>(document), diagram = diagramIn(document, selection);
   if (!diagram || nameIn(draft.get<Media>(['media', diagram.parts[part] ?? ''])) === id) return { ops: [], selection };
-  const media = partFor(draft, part, id);
-  if (media !== undefined) draft.set([...selection.diagram.path, 'parts', part], media);
+  draft.set([...selection.diagram.path, 'parts', part], partFor(draft, part, id));
   return { ops: draft.ops, selection };
 }
 export const setLayout = <D>(document: D, selection: DiagramSelection, id: string) => setPart(document, selection, 'layout', id);
@@ -119,8 +117,8 @@ const EMPTY_DATA = new TextEncoder().encode(writeXml(xml('dgm:dataModel', null,
   xml('dgm:ptLst', null, xml('dgm:pt', { modelId: '{00000000-0000-4000-A000-000000000001}', type: 'doc' }, xml('dgm:prSet'), xml('dgm:spPr'))), xml('dgm:cxnLst'), xml('dgm:bg'), xml('dgm:whole'))));
 
 function diagramOf(draft: Draft<unknown>, frame: Frame, { layout = 'default', colors = 'accent1_2', style = 'simple1' }: DiagramChoice, points?: readonly DiagramPoint[]): Omit<DiagramFrame, 'id'> {
-  const found = LAYOUTS.find(({ id }) => id === layout) ?? LAYOUTS[0]!, start = entryOf(START, found.id) ?? entryOf(START, found.category) ?? (() => [blank(0), blank(0), blank(0)]);
-  const parts = Object.fromEntries((Object.entries({ layout: found.id, colors, style }) as [Part, string][]).flatMap(([part, id]) => { const media = partFor(draft, part, id); return media === undefined ? [] : [[part, media]]; }));
+  const found = thereIs(LAYOUTS.find(({ id }) => id === layout), `layout '${layout}'`), start = entryOf(START, found.id) ?? entryOf(START, found.category) ?? (() => [blank(0), blank(0), blank(0)]);
+  const parts = Object.fromEntries((Object.entries({ layout: found.id, colors, style }) as [Part, string][]).map(([part, id]) => [part, partFor(draft, part, id)]));
   // It has not been drawn from anything yet.
   return {
     type: 'diagram', name: 'Diagram', frame, content: { points: points ?? start() }, drawn: { parts: {}, content: '' },

@@ -69,7 +69,7 @@ An application paints on every keystroke, with mostly the same objects in the sc
 - [x] A path of thousands of separate parts, as of a hatch or many strokes, is given to Chromium in pieces: what it does at the end of each part takes longer the more there were before
 - [x] An object that layout makes anew counts as the one before at its place if it looks the same (`paintNext`)
 - [x] What is painted again wherever it goes (`GroupItem.isLasting`), as the tiles of a sheet that is scrolled, has a picture of its own, if there is
-  enough on it (`canvas/lasting.ts`). None is made of what flies past, nor for a first painting, which is there sooner without
+  enough on it (`canvas/lasting.ts`). None is made of what flies past
 - [~] But not for `paintScene`, which knows of no picture before: there its shadows and blurs are worked out again
 
 ## PDF (ISO 32000-1)

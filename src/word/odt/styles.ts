@@ -17,7 +17,7 @@ import { isEmpty } from '../../core/text/text.ts';
 import type { Style, WordDocument } from '../model.ts';
 import { mergeCharacter } from '../resolve/merge.ts';
 import { ListBook, OUTLINE } from './lists.ts';
-import { toWordName } from './names.ts';
+import { numbered, toOdfName, toWordName } from './names.ts';
 import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from '../../core/odf/plain.ts';
 
 export const PARAGRAPH = 'style:paragraph-properties', TEXT = 'style:text-properties', STANDARD = 'Standard';
@@ -240,7 +240,7 @@ export class StyleReader {
   }
 
   read(): Pick<WordDocument, 'styles' | 'defaults'> {
-    const styles = this.#styles, result: Record<string, Style> = {}, outline = this.lists.define(numbered(styles.default('text:outline-style')), true);
+    const styles = this.#styles, result: Record<string, Style> = {}, outline = this.lists.define(withNumbers(styles.default('text:outline-style')), true);
     const fallback = styles.default('paragraph'), base = readParagraph(child(fallback, PARAGRAPH)), hyphens = this.#hyphenates ? child(fallback, TEXT)?.attributes['fo:hyphenate'] !== 'true' : undefined;
     for (const style of styles.common('paragraph')) {
       const { attributes } = style.element, own = readParagraph(child(style.element, PARAGRAPH)), below = this.#styles.find('paragraph', style.parent), props: Mutable<ParagraphProps> = own;
@@ -280,12 +280,21 @@ export class StyleReader {
     this.#known = styles;
   }
 
+  // A file may have a style of its own that is called like one that every application has, but by the name it has in Word:
+  // Normal, beside Standard. Then it has another name here, for in Word they would be one.
+  #nameOfOwn(family: string, name: string): string {
+    const names = new Set([...this.#styles.common(family)].map(({ displayName }) => displayName)), theirs = toOdfName(family, name);
+    if (!names.has(theirs) && theirs !== STANDARD) return name;
+    for (let n = 2; ; n++) if (!names.has(numbered(name, n))) return numbered(name, n);
+  }
+
   #style(style: OdfStyle, family: 'paragraph' | 'text', paragraph?: ParagraphProps): Style {
     const { attributes } = style.element, { 'style:next-style-name': next, 'style:linked-style-name': linked = attributes['loext:linked-style-name'] } = attributes, below = this.#styles.find(family, style.parent);
     const character = this.character(child(style.element, TEXT), length(this.#styles.attributes(below, TEXT, family)['fo:font-size'])), other = family === 'text' ? 'paragraph' : 'text';
-    const rest = Object.fromEntries(Object.entries(attributes).filter(([name]) => !DROPPED.has(name) && !name.startsWith('xmlns'))), maps = [...elements(style.element, 'style:map')];
+    const given = toWordName(family, style.displayName), isOwn = toOdfName(family, given) !== style.displayName;
+    const rest = Object.fromEntries([...Object.entries(attributes).filter(([name]) => !DROPPED.has(name) && !name.startsWith('xmlns')), ...(isOwn ? [['style:display-name', style.displayName]] : [])]), maps = [...elements(style.element, 'style:map')];
     return defined<Style>({
-      type: family === 'text' ? 'character' : 'paragraph', name: toWordName(family, style.displayName), basedOn: below && characterId(family, below.name, this.#styles), next: next && next !== style.name && this.#styles.find('paragraph', next) ? next : undefined,
+      type: family === 'text' ? 'character' : 'paragraph', name: isOwn ? this.#nameOfOwn(family, given) : given, basedOn: below && characterId(family, below.name, this.#styles), next: next && next !== style.name && this.#styles.find('paragraph', next) ? next : undefined,
       linked: linked && this.#styles.find(other, linked) ? characterId(other, linked, this.#styles) : undefined, hidden: attributes['loext:hidden'] === 'true' ? true : undefined,
       character: isEmpty(character) ? undefined : character, paragraph: paragraph && !isEmpty(paragraph) ? paragraph : undefined,
       extra: Object.keys(rest).length || maps.length ? serialize(xml('style:style', rest, maps)) : undefined,
@@ -296,7 +305,7 @@ export class StyleReader {
 const characterId = (family: string, name: string, styles: OdfStyles): string => (family === 'text' && styles.find('paragraph', name) ? `${name}-text` : name);
 
 // The outline's list style, if headings have numbers at all.
-function numbered(style: XmlElement | undefined): XmlElement | undefined {
+function withNumbers(style: XmlElement | undefined): XmlElement | undefined {
   for (const { attributes } of elements(style)) if (attributes['style:num-format'] || attributes['style:num-prefix'] || attributes['style:num-suffix'] || attributes['loext:num-list-format']) return style;
   return undefined;
 }

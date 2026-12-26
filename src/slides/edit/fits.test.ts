@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
+import type { SetOp } from '../../core/document/op.ts';
 import { createPresentation } from '../index.ts';
-import { fits } from './index.ts';
+import { fits, setProperties, stampProperties } from './index.ts';
 
 const misfit = (place: string, value: unknown): boolean => !fits(place ? place.split('/') : [], value);
 
@@ -8,6 +9,11 @@ test('a new presentation fits as it is, and so does all of it at its place', () 
   const presentation = createPresentation();
   expect(misfit('', presentation)).toBe(false);
   for (const [key, value] of Object.entries(presentation)) expect(misfit(key, value), key).toBe(false);
+});
+
+test('so does what is said about it', () => {
+  const presentation = createPresentation(), { ops } = setProperties(presentation, undefined, { title: 'Plan', custom: { Room: 5 } });
+  for (const { path, set } of [...ops, ...stampProperties(presentation, undefined, 'Ann').ops] as readonly SetOp[]) expect(misfit(path.join('/'), set), path.join('/')).toBe(false);
 });
 
 test('slides can be taken away, but what every slide has cannot', () => {

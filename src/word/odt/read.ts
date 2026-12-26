@@ -85,7 +85,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
     evenAndOddHeaders: pages.hasLeft(sections) || undefined, mirrorMargins: pages.isMirrored() || undefined, gutterAtTop: configuration.get('GutterAtTop') === true || undefined,
     trackChanges: changes && changes.attributes['text:track-changes'] !== 'false' ? true : undefined, hidesChanges: readView(file).get('ShowRedlineChanges') === false || undefined, zoom: zoomOf(readView(file).get('ZoomFactor')),
     hyphenation, footnotes: noteProps(notes, 'footnote'), endnotes: noteProps(notes, 'endnote'), showBackground: ground ? true : undefined,
-    shrinkSpaces: configuration.get('JustifyLinesWithShrinking') === true, textRules: 'writer',
+    shrinkSpaces: configuration.get('JustifyLinesWithShrinking') === true, textRules: 'writer', tabsFromIndent: reading.relativeTabs || undefined,
     olderSpacing: olderSpacing(configuration), plainEastAsianLines: configuration.get('MsWordCompGridMetrics') === true ? 'inGrid' : true, // files that were a docx once have it
     variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15', useFELayout: true, ...(addsSpacing && { doNotUseHTMLParagraphAutoSpacing: true }), ...(isSolid(configuration, file.isFlat) && { noLeading: true }) },
   });

@@ -11,6 +11,7 @@ import { clearPageBreaks, freezePanes, isEditable, protectSheet, setPage, setPri
 import {
   addSheet, deleteSheets, duplicateSheet, moveSheet, renameSheet, setTabColor, sheetNameProblem, showSheets,
 } from './sheets.ts';
+import type { SheetCommand } from './selection.ts';
 import { after, at, cellsOf, sheet, workbook } from './testing.ts';
 
 const { fonts } = environment;
@@ -36,9 +37,11 @@ describe('sheets', () => {
       'empty', 'taken', 'character', 'character', 'long', undefined,
     ]);
     expect(renameSheet(book, on(1), 'b').ops).toHaveLength(4);
+    expect(() => renameSheet(book, on(1), 'a')).toThrow("A sheet cannot be called 'a': there is one already");
+    expect(() => renameSheet(book, on(1), 'z', 7)).toThrow('There is no sheet 7');
   });
   test('order', () => {
-    const edit = moveSheet(book, on(0), 2);
+    const edit = moveSheet(book, on(0), 3);
     expect(names(after(book, edit))).toEqual(['B', 'C', 'A']);
     expect(edit.selection.path).toEqual(['sheets', 2]);
     expect(moveSheet(book, on(1), 0, 2).selection.path).toEqual(['sheets', 2]);
@@ -62,11 +65,11 @@ describe('sheets', () => {
     const second = { ...book, activeSheet: 1 }, third = { ...book, activeSheet: 2 };
     const active = (from: Workbook, command: SheetCommand): number | undefined => after(from, command).activeSheet;
     expect(active(second, addSheet(second, on(0)))).toBe(2);
-    expect(active(second, moveSheet(second, on(0), 2, 1))).toBe(2);
+    expect(active(second, moveSheet(second, on(0), 3, 1))).toBe(2);
     expect(active(third, deleteSheets(third, on(0), [0]))).toBe(1);
     expect(active(third, deleteSheets(third, on(0), [2]))).toBe(1); // gone: the nearest
     expect(active(second, deleteSheets(second, on(2), [2]))).toBe(1);
-    expect(active(book, moveSheet(book, on(0), 2))).toBeUndefined();
+    expect(active(book, moveSheet(book, on(0), 3))).toBeUndefined();
   });
   test('a color', () => {
     const red = { rgb: 'FF0000' }, { sheets } = after(book, setTabColor(book, on(0), red, [0, 1]));

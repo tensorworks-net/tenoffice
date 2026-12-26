@@ -117,6 +117,20 @@ try {
   await check('it is taken away, and the chart is there', 'drawings.sheet()', /chart 200x120/);
   await check('and has none', 'titles()', /^\[""\]$/);
 
+  // ---- form controls ----
+  await click(280, 129);
+  await check('a click ticks a box', 'linked()', /^\[true,null\]$/);
+  await mouse.move(...await ask<[number, number]>('place(259, 150)'));
+  await mouse.down();
+  await page.waitForTimeout(900);
+  await mouse.up();
+  const [, held] = await ask<[boolean, number]>('linked()');
+  await check('an arrow that is held goes on', 'linked()', /^\[true,1[2-9]\]$|^\[true,[2-9]\d\]$/);
+  await page.waitForTimeout(200);
+  await check('until it is let go of', 'linked()', new RegExp(`^\\[true,${held}\\]$`));
+  await press('Control+z', 'Control+z', 'Control+z');
+  await check('and all of it is taken back', 'linked()', /^\[null,null\]$/);
+
   // ---- fingers ----
   const touching = await browser.newContext({ viewport: { width: 1500, height: 700 }, hasTouch: true });
   page = await touching.newPage();
@@ -139,6 +153,9 @@ try {
     await fingers.tap(await at(65, 140));
     await fingers.drag([await at(65, 140)], [await at(95, 160)]);
     await check('a shape goes along once it is selected', 'places()', /^\["50 140"/);
+    await fingers.tap(await at(280, 129));
+    await check('a tap ticks a box', 'linked()', /^\[true/);
+    await fingers.tap(await at(95, 160));
     await fingers.drag([await at(75, 160), await at(115, 160)], [await at(55, 160), await at(135, 160)]);
     await check('and is sized by two fingers', 'drawings.sheet()', /roundRect 1[678]\d?x[78]\d: in a shape/);
     if (name === 'chromium') {

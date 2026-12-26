@@ -75,7 +75,7 @@ function intoList(document: WordDocument, selection: TextSelection, from: WordDo
   const item = (block: Block): Block => {
     if (!isParagraph(block) || !block.props.list || !joined.has(block.props.list.id)) return block;
     const { list: { id, level }, ...props } = block.props as ParagraphProps & { readonly list: NonNullable<ParagraphProps['list']> };
-    return { ...block, props: { ...omit(props, 'indentStart', 'indentFirst'), list: { id, level: Math.min(8, level + by) } } };
+    return { ...block, props: { ...omit(props, 'indentStart', 'indentFirst', 'indentStartChars', 'indentFirstChars'), list: { id, level: Math.min(8, level + by) } } };
   };
   return { from: { ...from, body: { blocks: from.body.blocks.map(item) } }, joined };
 }

@@ -4,7 +4,7 @@
 // How the cells are kept is in chunks.ts, the properties of rows and columns in stretches.ts.
 import type { Editable } from '../core/document/op.ts';
 import { equal } from '../core/equal.ts';
-import { type CellEdits, CHUNK, type Chunk, chunkBefore, chunksOf, Column, columnFor, type ColumnLists, cutChunks, endOf, isBlank, joinChunks, place, withCells, withColumnsMoved } from './chunks.ts';
+import { type CellEdits, CHUNK, type Chunk, chunkBefore, chunksBefore, chunksOf, Column, columnFor, type ColumnLists, cutChunks, endOf, followedChunks, type Following, isBlank, joinChunks, place, withCells, withColumnsMoved } from './chunks.ts';
 import type { Cell, CellFormat, CellValue, ColumnInfo, RowInfo } from './model.ts';
 import { append, changed, cut, infoAt, join, type Stretch, type Stretches } from './stretches.ts';
 
@@ -14,13 +14,18 @@ export type GridEdit =
   // Cells to replace; null empties one. `follows`: they are only what comes of the rows or columns that came or went just before, in
   // formulas. A shared workbook finds that by itself. `carried`: where what is in them was before, as after sorting. So many cells
   // come to a range as go from it. In a shared workbook what others are entering there meanwhile goes along.
-  | { readonly cells: CellEdits; readonly follows?: true; readonly carried?: readonly Carried[] }
+  | { readonly cells: CellEdits; readonly follows?: true; readonly [HOW]?: How; readonly carried?: readonly Carried[] }
   // Rows or columns come in before the one at `at` or go, and those after them move. What is moved past the last one is gone.
-  | { readonly insert: 'rows' | 'columns' } & Where
+  // `back`: they were deleted, and this is how the sheet was with them.
+  | { readonly insert: 'rows' | 'columns'; readonly back?: Grid } & Where
   | { readonly delete: 'rows' | 'columns' } & Where
   // Properties for `count` of them from `at`; a property that is null is taken away.
   | { readonly rows: { readonly [K in keyof RowInfo]?: RowInfo[K] | null } } & Where
   | { readonly columns: { readonly [K in keyof ColumnInfo]?: ColumnInfo[K] | null } } & Where;
+// How cells follow, for those who need not see a million of them: by the same change to every formula, or by being what they were
+// before that. It goes with an edit in this program only: a copy of the edit has just the cells.
+export const HOW: unique symbol = Symbol('how');
+export type How = Following | { readonly before: Grid };
 export interface Carried {
   readonly from: CellRange;
   readonly to: { readonly row: number; readonly column: number };
@@ -129,6 +134,14 @@ export class Grid implements Editable<GridEdit> {
     }
   }
 
+  // Whether there are formulas, and whether some may be about other sheets.
+  get hasFormulas(): boolean {
+    return this.#parts.chunks.some(({ cells }) => cells.some((column) => column.hasFormulas));
+  }
+  get leadsElsewhere(): boolean {
+    return this.#parts.chunks.some(({ cells }) => cells.some((column) => column.leadsElsewhere));
+  }
+
   // Goes through the cells that have a formula, or that one of them fills. Other columns cost nothing.
   eachFormula(visit: (row: number, column: number, cell: Cell) => void): void {
     for (const { at, height, columns, cells } of this.#parts.chunks) {
@@ -173,19 +186,34 @@ export class Grid implements Editable<GridEdit> {
 
   edited(edit: GridEdit): Grid {
     const parts = this.#parts;
+    if ('cells' in edit && edit[HOW]) {
+      const how = edit[HOW];
+      return new Grid({ ...parts, chunks: 'before' in how ? chunksBefore(parts.chunks, how.before.#parts.chunks, MAX_ROWS) : followedChunks(parts.chunks, how) });
+    }
     if ('cells' in edit) return edit.cells.length ? new Grid({ ...parts, chunks: withCells(parts.chunks, inRows(edit.cells), MAX_ROWS) }) : this;
     const where = placesOf(edit).filter(([, count]) => count > 0);
     if (!where.length) return this;
     if ('rows' in edit) return new Grid({ ...parts, rows: changed(parts.rows, where, (info) => merged(info, edit.rows)) });
     if ('columns' in edit) return new Grid({ ...parts, columns: changed(parts.columns, where, (info) => merged(info, edit.columns)) });
+    if ('insert' in edit && edit.back) return edit.back;
     // The last place first, so that each is still where it was.
     return where.reduceRight<Grid>((grid, [at, count]) =>
       ('insert' in edit ? grid.#moved(edit.insert, at, at, count) : grid.#moved(edit.delete, at, at + count, -count)), this);
   }
 
-  // For cells, for these are what is mostly edited. What moves lines may push some off the sheet.
+  // For cells and for lines, unless some of these are pushed off the sheet, or only their properties change.
   inverse(edit: GridEdit): GridEdit | undefined {
-    return 'cells' in edit ? { cells: edit.cells.map(([row, column]) => [row, column, this.cell(row, column) ?? null]) } : undefined;
+    if ('cells' in edit) {
+      const back = (): CellEdits => edit.cells.map(([row, column]) => [row, column, this.cell(row, column) ?? null]);
+      return edit[HOW] ? followingEdit({ before: this }, back) : { cells: back() };
+    }
+    if ('delete' in edit) return { insert: edit.delete, ...whereOf(placesOf(edit)), back: this };
+    if (!('insert' in edit)) return undefined;
+    const places = placesOf(edit), isRows = edit.insert === 'rows', { rows, columns } = this.#parts, last = (isRows ? rows : columns).at(-1);
+    const end = Math.max(((isRows ? this.used?.bottom : this.used?.right) ?? -1) + 1, last ? last.at + last.count : 0);
+    let before = 0;
+    if (end + places.reduce((sum, [, count]) => sum + count, 0) > (isRows ? MAX_ROWS : MAX_COLUMNS)) return undefined;
+    return { delete: edit.insert, ...whereOf(places.map(([at, count]) => [at + (before += count) - count, count])) };
   }
 
   // What is before `at` stays, and what is from `from` on moves.
@@ -226,6 +254,12 @@ export class Grid implements Editable<GridEdit> {
   toJSON(): GridData {
     return { cells: [...this.cells()], rows: [...this.rows()], columns: [...this.columns()] };
   }
+}
+
+// `find` gives the cells, if somebody asks for them after all.
+export function followingEdit(how: How, find: () => CellEdits): GridEdit {
+  let cells: CellEdits | undefined;
+  return { follows: true, [HOW]: how, get cells() { return (cells ??= find()); } };
 }
 
 export const EMPTY_GRID: Grid = new Grid({ chunks: [], rows: [], columns: [] });

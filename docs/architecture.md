@@ -193,12 +193,27 @@ editor.apply(ops, { selection });
 ```
 
 - **No operations** means that there is nothing to do, or that only the selection moves. A command that does not apply
-  where the selection is gives back the selection it got, so a button is enabled if its command has operations.
+  where the selection is gives back the selection it got, so a button is enabled if its command has operations. It is the same if
+  the document may not come to be so: its last sheet deleted, a layout removed that slides stand on.
+- **An error** (`RangeError`, `FormulaError` for a formula) is what a command throws that is told to do something with what is not
+  there, or what cannot be: a style, comment, section, sheet or layout that the document does not have (`thereIs`), a name that is taken, a
+  formula that cannot be read. A dialog asks first: `nameProblem`, `sheetNameProblem`, `isBookmarkName`, `readFormula`.
+- **Undefined** instead of an edit says that somebody else may have a try: the text of a shape that has none (`openText`), a key
+  that is not for this (`doInput`, `pressDrawings`, `inputRule`).
+- **What a command changes** is what is selected, or has a place or id of its own as the argument after the selection
+  (`removeComment(document, selection, id)`). Then the selection that it gives is the one it got, at the same things. Only what puts something
+  at a place, and what opens something, takes the place instead of the selection: `insertSlides(document, index, …)`, `openHeader(document, place)`.
+- **The same thing has the same name** in all three applications, and the same arguments in the same order: `formatText`, `toggleText(…, 'bold')`,
+  `isOn`, `resizeText(…, 1)`, `formatParagraphs`, `find`, `findNext(document, selection, query, direction)`, `replace`, `replaceAll`, `setLink`,
+  `linkAt`, `addComment`, `replyToComment`, `resolveComment`, `removeComment`, `setProperties`. One deletes what a document is made of (rows, slides,
+  sheets, drawings) and removes what is attached to it (comments, names, sections, layouts). `null` takes away, in a change as in `setLink`.
+  `to` of what moves is the one before which it shall be, by its place now.
 - **Several commands at once**: `chain(document, selection, …steps)` runs each on what the ones before leave.
 - **Say what was meant, and no more**, for that is what merges with what others do at the same time. Making a paragraph
   centered retains all of the paragraph, not only its mark, so that it holds for both halves if someone splits it. One
   property of an object is one `set` on that property (`setProps` in `core/document/patch.ts`), never the whole object.
-  Text is never written again to change how it looks, and a row that goes elsewhere is moved (`{ move, count, to }`).
+  Text is never written again to change how it looks, and a row or a stretch of text that goes elsewhere is moved
+  (`{ path, move, count, to }`). `inLetters` writes such a move of text as letters, for who only knows these, as `settled` does.
 - **Questions** take a document and a selection as well, and give plain data: `formattingOf`, `rangesOf`, `linkAt`…
 - **Selections** are plain data of the application's own choosing. Places in them are objects with a `path` and perhaps an
   `offset`, which the editor keeps pointing at the same things.

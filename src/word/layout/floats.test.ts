@@ -2,10 +2,10 @@ import { expect, test } from 'vitest';
 import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
 import type { CustomGeometry } from '../../core/drawing/model.ts';
 import { transformPoint, type Item } from '../../core/paint/scene.ts';
-import type { Anchor, InlineDrawing, WordDocument } from '../model.ts';
+import type { Anchor, AnchorPosition, InlineDrawing, WordDocument } from '../model.ts';
 import { areasOf, drawingsOf } from './areas.ts';
 import { paintPage } from './paint.ts';
-import { bodiesOf, lay, wordDocument } from './testing.ts';
+import { bodiesOf, bodyOf, lay, wordDocument } from './testing.ts';
 
 const AT = (relativeTo: Anchor['x']['relativeTo'], offset = 0) => ({ relativeTo, offset });
 const drawing = (width: number, height: number, anchor?: Partial<Anchor>): InlineDrawing => ({
@@ -290,6 +290,21 @@ test('a drawing that may not cover others does not go out of its own way', () =>
   const [page] = lay(wordDocument([paragraph('one\vtwo'),
     paragraph([embedded(drawing(100, 20, { y: AT('page', 15), wrap: 'topAndBottom', overlap: false })), run('x')])])).pages;
   expect(page!.bands[0]!.columns[0]!.floats.map(({ y }) => y + 10)).toEqual([15]);
+});
+
+test('a drawing that may not cover others goes beside them, at the same height', () => { // word-stops-drawings.docx DR2, word-floats2.docx G3
+  const at = (x: AnchorPosition) => ({ x, y: AT('paragraph', 0), overlap: false }), column = (offset: number) => at({ relativeTo: 'column', offset });
+  const floats = (...each: Block[]) => lay(wordDocument(each)).pages[0]!.bands[0]!.columns[0]!.floats.map(({ x, y }) => [x, y]);
+  const pair = (one: object, other: object) => floats(paragraph([embedded(drawing(30, 20, one)), embedded(drawing(20, 10, other)), run('x')]));
+  expect(pair(column(10), column(20))).toEqual([[10, 0], [40, 0]]);
+  expect(pair(at({ relativeTo: 'column', align: 'right' }), at({ relativeTo: 'column', align: 'right' }))).toEqual([[70, 0], [50, 0]]);
+  expect(pair(column(70), column(80))[1]).toEqual([80, 20]); // no room up to the edge of the page
+});
+
+test('a drawing that pushes down the lines above its paragraph stays where it was, the paragraph goes down', () => { // word-floats2.docx G4
+  const [page] = lay(wordDocument([paragraph('one\vtwo'), paragraph([embedded(drawing(100, 20, { y: AT('paragraph', -5), wrap: 'topAndBottom' })), run('x')])])).pages;
+  expect(bodyOf(page!)).toEqual(['10,10 one', '10,45 two', '10,55 x']);
+  expect(page!.bands[0]!.columns[0]!.floats.map(({ y }) => y + 10)).toEqual([25]);
 });
 
 test('what floats from after a page break does not disturb the text before it', () => {

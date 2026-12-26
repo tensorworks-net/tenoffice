@@ -143,7 +143,11 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Transitions, with those of PowerPoint that LibreOffice has names for, times and sounds. `[~]` Sounds are left out of flat files
 - [x] Animations: entrances, exits, emphasis, motion paths, text by paragraph, word or letter, triggers, repeats, sounds, media; presets keep their names; what becomes of a
   shape after its effect (hidden, or in another color)
-- [~] `smil:keySplines`, filters of times, and the old `presentation:animations` of OpenOffice 1: not played
+- [~] `smil:keySplines` (in one document of the corpus), filters of times, effects that follow physics (`libo-physics-…`), and the old `presentation:animations` of
+  OpenOffice 1 (in none): not played
+- [x] Films and sounds that no effect is about begin with their slide, as LibreOffice plays them (seen in the states of its players); `Loop`, `Mute` and `VolumeDB` both ways. A film of
+  ours that waits for a click is written with an effect that does
+- [~] Compared with recordings of LibreOffice's shows, one slide for each effect and transition it offers: see "Shows beside LibreOffice's" below
 - [x] Tables with styles (`table:table-template`), merged cells and borders. `[~]` Styles have one part for a cell: looks at the corners and the outer lines of a style come out nearly. A style that goes by the theme is written once for each theme that it is used with
 - [x] Pictures with cropping, tiles and mirroring, and changes of color, video and sound with their settings, links and actions, comments, custom shows, how the show runs
 - [x] Text in shapes: columns, autofit, vertical text, insets, bullets, hyphenation, automatic color by what is behind it; fitted and curved text (Fontwork)
@@ -158,7 +162,7 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 
 ## Shapes and charts, wherever they are (§10, §11)
 
-- [x] Rectangles, ellipses and their parts, lines, polylines, polygons, paths, regular polygons, connectors with glue points, captions, measures, custom shapes with their formulas
+- [x] Rectangles, ellipses and their parts, lines, polylines, polygons, paths, regular polygons, connectors with glue points, captions, measures (written as paths), custom shapes with their formulas
   (`draw:enhanced-geometry`), groups, frames, page thumbnails; turned, sheared and mirrored; names, titles and descriptions
 - [~] Handles and guides of custom shapes that are none of the presets are not read: such a shape keeps its form when it is edited
 - [x] Depth of custom shapes (`draw:extrusion…`) with its direction, turning, color, light and material. `[-]` Bevels, contours and the newer lights and materials: there are no words for
@@ -190,4 +194,5 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 
 ## Where what we write is not as the schema has it, on purpose
 
-LibreOffice writes and reads these, and there is no other way to say it: `draw:display` on shapes, `anim:animateMotion` without `smil:attributeName`, `vertical-outline` among the kinds of placeholders, `draw:fill` and what goes with it for pages, headers and footers
+LibreOffice writes and reads these, and there is no other way to say it: `draw:display` on shapes, `anim:animateMotion` without `smil:attributeName`, `vertical-outline` among the kinds of placeholders, `draw:fill` and what goes with it for pages, headers and footers,
+headings in shapes, lists that begin at 0

@@ -4,6 +4,7 @@ import { newId } from '../../core/document/patch.ts';
 import { equal } from '../../core/equal.ts';
 import type { Color } from '../../core/color.ts';
 import { copies, newGuid } from '../../core/drawing/edit/ids.ts';
+import { thereIs } from '../../core/error.ts';
 import { createSheet, sheetName } from '../create.ts';
 import { withReferences } from '../formula/references.ts';
 import type { DefinedName, Sheet, Workbook } from '../model.ts';
@@ -41,6 +42,9 @@ export function addSheet(
 const idFor = ({ sheets }: Workbook): string => newId('s', Object.fromEntries(sheets.map(({ id }) => [id, true])));
 
 export type SheetNameProblem = 'empty' | 'long' | 'character' | 'taken';
+const REASONS: Readonly<Record<SheetNameProblem, string>> = {
+  empty: 'it is empty', long: 'it has more than 31 letters', character: 'none of \\ / ? * [ ] : can be in it, nor \' at its ends', taken: 'there is one already',
+};
 
 export function sheetNameProblem({ sheets }: Pick<Workbook, 'sheets'>, name: string, except?: number): SheetNameProblem | undefined {
   if (name.trim() === '') return 'empty';
@@ -49,16 +53,20 @@ export function sheetNameProblem({ sheets }: Pick<Workbook, 'sheets'>, name: str
   return sheets.some((sheet, i) => i !== except && sameName(sheet.name, name)) ? 'taken' : undefined;
 }
 
+const sheetAt = ({ sheets }: Workbook, index: number): Sheet => thereIs(sheets[index], `sheet ${index}`);
+
 // Formulas follow.
 export function renameSheet(workbook: Workbook, selection: SheetSelection, name: string, index = indexOf(selection)): SheetCommand {
-  const sheet = workbook.sheets[index]!;
-  if (name === sheet.name || sheetNameProblem(workbook, name, index)) return nothing(selection);
+  const sheet = sheetAt(workbook, index), problem = name === sheet.name ? undefined : sheetNameProblem(workbook, name, index);
+  if (problem) throw new RangeError(`A sheet cannot be called '${name}': ${REASONS[problem]}`);
+  if (name === sheet.name) return nothing(selection);
   return { ops: [{ path: ['sheets', index, 'name'], set: name }, ...shiftReferences(workbook, sheet.id, { rename: name })], selection };
 }
 
-// `to`: the place among the other sheets.
+// Before the sheet that is at `to` now.
 export function moveSheet(workbook: Workbook, selection: SheetSelection, to: number, index = indexOf(selection)): SheetCommand {
-  const { sheets } = workbook, own = indexOf(selection), place = Math.min(Math.max(0, to), sheets.length - 1);
+  const { sheets } = workbook, own = indexOf(selection), before = Math.min(Math.max(0, to), sheets.length), place = before > index ? before - 1 : before;
+  sheetAt(workbook, index);
   if (place === index) return nothing(selection);
   const now = own === index ? place : own - Number(own > index) + Number(own - Number(own > index) >= place);
   return withActive(workbook, {
@@ -68,7 +76,7 @@ export function moveSheet(workbook: Workbook, selection: SheetSelection, to: num
 
 // Hides sheets, or shows them. One always has to be there to be seen.
 export function showSheets(workbook: Workbook, selection: SheetSelection, indexes: readonly number[], isVisible: boolean): SheetCommand {
-  const changed = indexes.filter((index) => isShown(workbook.sheets[index]!) !== isVisible);
+  const changed = indexes.filter((index) => isShown(sheetAt(workbook, index)) !== isVisible);
   if (!isVisible && workbook.sheets.every((sheet, i) => !isShown(sheet) || changed.includes(i))) return nothing(selection);
   const now = applyAll(workbook, changed.map((index) => ({ path: ['sheets', index, 'state'], set: isVisible ? undefined : 'hidden' })));
   return {
@@ -88,7 +96,7 @@ function seen({ sheets }: Workbook, selection: SheetSelection): SheetSelection {
 export function setTabColor(
   workbook: Workbook, selection: SheetSelection, color: Color | null, indexes: readonly number[] = [indexOf(selection)],
 ): SheetCommand {
-  const set = color ?? undefined, changed = indexes.filter((index) => !equal(workbook.sheets[index]!.tabColor, set));
+  const set = color ?? undefined, changed = indexes.filter((index) => !equal(sheetAt(workbook, index).tabColor, set));
   return { ops: changed.map((index) => ({ path: ['sheets', index, 'tabColor'], set })), selection };
 }
 
@@ -96,7 +104,8 @@ export function setTabColor(
 export function deleteSheets(
   workbook: Workbook, selection: SheetSelection, indexes: readonly number[] = [indexOf(selection)],
 ): SheetCommand {
-  const gone = [...new Set(indexes)].filter((index) => workbook.sheets[index]).sort((a, b) => b - a);
+  const gone = [...new Set(indexes)].sort((a, b) => b - a);
+  for (const index of gone) sheetAt(workbook, index);
   if (!gone.length || workbook.sheets.every((sheet, i) => !isShown(sheet) || gone.includes(i))) return nothing(selection);
   let book = workbook;
   const ops: Op[] = [];
@@ -128,7 +137,7 @@ export function duplicateSheet(
   workbook: Workbook, selection: SheetSelection,
   { index = indexOf(selection), at = index + 1, name }: { readonly index?: number; readonly at?: number; readonly name?: string } = {},
 ): SheetCommand {
-  const sheet = workbook.sheets[index]!;
+  const sheet = sheetAt(workbook, index);
   const called = sheetName(name ?? sheet.name.replace(/ \(\d+\)$/, ''), workbook.sheets.map((other) => other.name));
   const id = idFor(workbook), tables = new Map<string, string>();
   for (const { name: old } of sheet.tables ?? []) tables.set(old, freeTableName(workbook, old, [...tables.values()]));

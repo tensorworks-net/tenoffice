@@ -125,7 +125,7 @@ export function writeDrawingTable(frame: TableFrame, target: OdfTarget): XmlElem
     'table:style-name': book.style('table-column', [xml('style:table-column-properties', { 'style:column-width': toLength(width), 'style:use-optimal-column-width': 'false' })]),
   }));
   const rows = table.rows.map(({ height, cells }, row) => xml('table:table-row', {
-    'table:style-name': book.style('table-row', [xml('style:table-row-properties', { 'style:row-height': toLength(height), 'style:use-optimal-row-height': 'false' })]),
+    'table:style-name': book.style('table-row', [xml('style:table-row-properties', { 'style:row-height': height ? toLength(height) : undefined, 'style:use-optimal-row-height': height ? 'false' : 'true' })]),
   }, table.columns.map((_, column) => {
     const cell = cells[column];
     if (!cell) return xml('table:table-cell');

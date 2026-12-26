@@ -1,6 +1,7 @@
 // Content controls: places to fill in. And the fields of forms from before there were any.
 import type { Op, Path } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
+import { thereIs } from '../../core/error.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import {
   deletion, edited, insertion, isCaret, keeping, markersIn, newText, paragraphsIn, piecesIn, rangeOf, select, settle, textOf, withoutMarker, type Pair, type Splice, type TextEdit, type TextSelection,
@@ -73,17 +74,19 @@ function put(document: WordDocument, selection: TextSelection, start: ControlSta
 }
 
 export const setControl = (document: WordDocument, selection: TextSelection, path: Path, change: Patch<ControlStart>): TextEdit =>
-  ({ ops: setProps<ControlStart>(document, path, change), selection });
+  ({ ops: setProps<ControlStart>(document, find(document, path).path, change), selection });
 
-function find(document: WordDocument, path: Path): ControlPlace | undefined {
+// `kinds`: the control has to be one of these.
+function find(document: WordDocument, path: Path, ...kinds: readonly ControlStart['kind'][]): ControlPlace {
   const holder = path.slice(0, -1), start = path.at(-1) as number, pair = markersIn(textOf(document, holder)).pairs.find((one) => one.start === start);
-  return pair?.embed.type === 'controlStart' ? placeOf(holder, pair) : undefined;
+  const place = pair?.embed.type === 'controlStart' ? placeOf(holder, pair) : undefined;
+  return thereIs(place && (!kinds.length || kinds.includes(place.control.kind)) ? place : undefined, `${kinds.join(' or ') || 'content control'} at ${path.join('/')}`);
 }
 
 // What fills in a place: changes of the control or field itself, then those of the text that it is in.
 export interface Filling { readonly ops: readonly Op[]; readonly holder: Path; readonly splices: readonly Splice[] }
-const filled = (document: WordDocument, selection: TextSelection, filling: Filling | undefined): TextEdit =>
-  keeping(document, selection, filling ? wholeOps(document, [...filling.ops, ...edited(filling.holder, filling.splices)]) : []);
+const filled = (document: WordDocument, selection: TextSelection, { ops, holder, splices }: Filling): TextEdit =>
+  keeping(document, selection, wholeOps(document, [...ops, ...edited(holder, splices)]));
 
 // How text looks that is there, for another in its place.
 function lookIn(text: RichText, from: number, to: number): CharacterProps {
@@ -103,33 +106,31 @@ export const tickControl = (document: WordDocument, place: ControlPlace, checked
   return fillControl(document, place, insert, { checked }, props);
 };
 export function toggleCheckbox(document: WordDocument, selection: TextSelection, path: Path): TextEdit {
-  const place = find(document, path);
-  return filled(document, selection, place?.control.kind === 'checkbox' ? tickControl(document, place, !place.control.checked) : undefined);
+  const place = find(document, path, 'checkbox');
+  return filled(document, selection, tickControl(document, place, !place.control.checked));
 }
 
 // Chooses an entry of a list by its value. A combo box takes any text besides.
 export function chooseItem(document: WordDocument, selection: TextSelection, path: Path, value: string): TextEdit {
-  const place = find(document, path), item = place?.control.items?.find((one) => one.value === value);
-  return filled(document, selection, place && (item || place.control.kind === 'comboBox') ? fillControl(document, place, item?.text ?? value) : undefined);
+  const place = find(document, path, 'dropdown', 'comboBox'), { kind, items } = place.control, item = items?.find((one) => one.value === value);
+  return filled(document, selection, fillControl(document, place, thereIs(item?.text ?? (kind === 'comboBox' ? value : undefined), `item '${value}' in the list`)));
 }
 
 // `text` is the date as the control's format says it; `date` is ISO 8601.
 export function setControlDate(document: WordDocument, selection: TextSelection, path: Path, date: string, text: string): TextEdit {
-  const place = find(document, path);
-  return filled(document, selection, place?.control.kind === 'date' ? fillControl(document, place, text, { date: { ...place.control.date, value: date } }) : undefined);
+  const place = find(document, path, 'date');
+  return filled(document, selection, fillControl(document, place, text, { date: { ...place.control.date, value: date } }));
 }
 
 // Takes a control away, with what is in it or without.
 export function removeControl(document: WordDocument, selection: TextSelection, path: Path, content = false): TextEdit {
-  const found = find(document, path);
-  if (!found) return { ops: [], selection };
-  const { holder, from, to } = found, text = textOf(document, holder);
+  const { holder, from, to } = find(document, path), text = textOf(document, holder);
   return keeping(document, selection, wholeOps(document, edited(holder, content ? deletion(text, from - 1, to + 1) : [from - 1, to].flatMap((at) => withoutMarker(text, at)))));
 }
 
 // Fills in a field of an old form: ticks it, chooses an entry, or writes a text.
 export const setFormField = (document: WordDocument, selection: TextSelection, path: Path, value: boolean | number | string): TextEdit =>
-  filled(document, selection, fillField(document, path, value));
+  filled(document, selection, thereIs(fillField(document, path, value), `field of a form at ${path.join('/')}`));
 
 export function fillField(document: WordDocument, path: Path, value: boolean | number | string): Filling | undefined {
   const holder = path.slice(0, -1), text = textOf(document, holder), pair = markersIn(text).pairs.find(({ start }) => start === path.at(-1)), form = (pair?.embed as FieldStart | undefined)?.form;

@@ -4,11 +4,14 @@ import type { Typing } from '../../core/text/edit/input/typing.ts';
 import type { Press } from '../../core/text/edit/input/index.ts';
 import { editableText, enterText, type EnterOptions } from '../edit/enter.ts';
 import { cellRange, select, selected, type EditContext, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
+import { toLocal } from '../formula/locales/index.ts';
+import { FormulaError } from '../formula/parse.ts';
 import { withMerges } from '../layout/navigate.ts';
 import type { Workbook } from '../model.ts';
 import { rangeName } from '../refs.ts';
 import { moveOn, moveTo, type SheetView } from './moving.ts';
 import { gapAt, isFormula, referenceTo, separatorOf, turnReferences } from './picking.ts';
+import { tableReferenceTo } from './table-picking.ts';
 import { sheetOf } from './selection.ts';
 import type { Editing, SheetInputOptions, SheetState } from './state.ts';
 
@@ -29,8 +32,15 @@ export function writingIn({ view, context = {}, completes = true }: Pick<SheetIn
   function enter(
     document: Workbook, selection: SheetSelection, next: (selection: SheetSelection, view: SheetView) => SheetSelection, how: Pick<EnterOptions, 'all' | 'array'> = {},
   ): SheetCommand {
-    const { editing } = input, { ops } = editing ? enterText(document, selection, editing.text, { ...context, ...how }) : { ops: [] };
-    // It was refused, being a formula that nobody can read, say. Then it stays as it was written, to be put right.
+    const { editing } = input;
+    let ops: SheetCommand['ops'] = [];
+    // What is refused stays as it was written, to be put right.
+    try {
+      if (editing) ({ ops } = enterText(document, selection, editing.text, { ...context, ...how }));
+    } catch (error) {
+      if (!(error instanceof FormulaError)) throw error;
+      return write({ ...editing!, problem: error }, selection);
+    }
     if (editing && !ops.length && editing.text !== editableText(document, selection, context)) return write(editing, selection);
     const seen = input.viewOf(document, sheetOf(selection));
     input.editing = undefined;
@@ -53,7 +63,9 @@ export function writingIn({ view, context = {}, completes = true }: Pick<SheetIn
     const { editing } = input, gap = editing && (editing.picked ? [editing.picked.at, editing.picked.end] as const : gapAt(editing, locale));
     if (!editing || !gap) return undefined;
     const { index, sheet, ranges, active } = selected(document, cells), range = ranges.at(-1)!, one = cellRange(active), isMore = adds && editing.picked !== undefined;
-    const name = referenceTo(rangeName(range) === rangeName(withMerges(sheet, one)) ? one : range, index === sheetOf(selection) ? undefined : sheet);
+    const meant = rangeName(range) === rangeName(withMerges(sheet, one)) ? one : range, isHere = index === sheetOf(selection);
+    const inTable = tableReferenceTo(meant, sheet, isHere ? selected(document, selection).active : undefined);
+    const name = inTable === undefined ? referenceTo(meant, isHere ? undefined : sheet) : toLocal(inTable, locale);
     const at = isMore ? gap[1] : gap[0], between = isMore ? separatorOf(locale) : '', begins = at + between.length, end = begins + name.length;
     const text = editing.text.slice(0, at) + between + name + editing.text.slice(gap[1]);
     return write({ ...editing, text, from: end, to: end, picked: { at: begins, end, cells } }, selection);
@@ -65,7 +77,7 @@ export function writingIn({ view, context = {}, completes = true }: Pick<SheetIn
     open: (document: Workbook, selection: SheetSelection): SheetCommand => begin(editableText(document, selection, context), selection, false),
 
     type(document: Workbook, selection: SheetSelection, { from, to, text, select: [first, last] }: Typing): SheetCommand {
-      const { picked: _, ...old } = input.editing ?? { text: '', from: 0, to: 0, isNew: true }, start = Math.max(0, old.from + from), at = start + text.length;
+      const { picked: _, problem: __, ...old } = input.editing ?? { text: '', from: 0, to: 0, isNew: true }, start = Math.max(0, old.from + from), at = start + text.length;
       const written = old.text.slice(0, start) + text + old.text.slice(old.to + to);
       const isAtEnd = at === written.length && !first && !last, more = completes && old.isNew && text && isAtEnd ? completion(document, selection, written) : '';
       return write({ ...old, text: written + more, from: at + first, to: at + last + more.length }, selection);
@@ -92,7 +104,7 @@ export function writingIn({ view, context = {}, completes = true }: Pick<SheetIn
     },
 
     put: (selection: SheetSelection, text: string): SheetCommand => { // at the caret, or into the empty cell
-      const { picked: _, ...old } = input.editing ?? { text: '', from: 0, to: 0, isNew: true }, at = old.from + text.length;
+      const { picked: _, problem: __, ...old } = input.editing ?? { text: '', from: 0, to: 0, isNew: true }, at = old.from + text.length;
       return write({ ...old, text: old.text.slice(0, old.from) + text + old.text.slice(old.to), from: at, to: at }, selection);
     },
 

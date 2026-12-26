@@ -1,7 +1,5 @@
-// PowerPoint's "Merge Shapes" for buttons. To be loaded when somebody wants it:
-//
-//   const { merging } = await import('tenoffice/slides/input/merge');
-//   input.run(merging('union', environment));                          // the one in which the slide is painted
+// PowerPoint's "Merge Shapes" for buttons, to be loaded when somebody wants it: `input.run(merging('union', environment))`, with the
+// environment in which the slide is painted.
 import { mergeShapes, type Merging } from '../../../core/drawing/edit/merge/index.ts';
 import type { Command } from '../../../core/text/edit/input/index.ts';
 import { lettersOf, type SlideEnvironment } from '../../layout/index.ts';

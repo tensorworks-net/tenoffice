@@ -1,6 +1,7 @@
 // Styles: giving them to text, and making, changing and removing them.
 import type { Op } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
+import { thereIs } from '../../core/error.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import {
@@ -20,8 +21,7 @@ import { formattingOf, formatText } from './format.ts';
 // if only a part of a paragraph is selected and there is a character style linked to it.
 export function applyStyle(document: WordDocument, selection: TextSelection, wanted: string): TextEdit {
   const { id, ops: made } = entryOf(document.styles, wanted) ? { id: wanted, ops: [] } : builtInStyle(document, wanted);
-  const style = entryOf(document.styles, id) ?? (made.findLast(({ path }) => path[1] === id) as { set: Style } | undefined)?.set;
-  if (!style) return { ops: [], selection };
+  const style = thereIs(entryOf(document.styles, id) ?? (made.findLast(({ path }) => path[1] === id) as { set: Style } | undefined)?.set, `style '${wanted}'`);
   const { ops, selection: after } = give(document, selection, id, style);
   return { ops: ops.length || after !== selection ? [...made, ...ops] : [], selection: after };
 }
@@ -146,10 +146,10 @@ const drop = <P extends object>(props: P, plain: (props: P) => object): P => {
 };
 
 // Changes a style. What of its formatting is null goes.
-export const modifyStyle = (document: WordDocument, selection: TextSelection, id: string, change: StyleChange): TextEdit =>
-  ({ ops: entryOf(document.styles, id) ? changed(document, id, change) : [], selection });
+export const modifyStyle = (document: WordDocument, selection: TextSelection, id: string, change: StyleChange): TextEdit => ({ ops: changed(document, id, change), selection });
 
 function changed(document: WordDocument, id: string, { character, paragraph, ...rest }: StyleChange): Op[] {
+  thereIs(entryOf(document.styles, id), `style '${id}'`);
   return [
     ...setProps<Style>(document, ['styles', id], rest),
     ...(character ? setProps<CharacterProps>(document, ['styles', id, 'character'], character) : []),
@@ -159,17 +159,17 @@ function changed(document: WordDocument, id: string, { character, paragraph, ...
 
 // Makes a style what the selection looks like, and takes away there what the style now says.
 export function updateStyle(document: WordDocument, selection: TextSelection, id: string): TextEdit {
-  const style = entryOf(document.styles, id);
-  if (!style || (style.type !== 'paragraph' && style.type !== 'character')) return { ops: [], selection };
+  const { type } = thereIs(entryOf(document.styles, id), `style '${id}'`);
+  if (type !== 'paragraph' && type !== 'character') return { ops: [], selection };
   const own = ownFormatting(document, selection);
-  const ops = changed(document, id, { character: without(own.character, 'style'), ...(style.type === 'paragraph' && { paragraph: without(own.paragraph, 'style') }) });
+  const ops = changed(document, id, { character: without(own.character, 'style'), ...(type === 'paragraph' && { paragraph: without(own.paragraph, 'style') }) });
   if (!ops.length) return { ops, selection };
   const ranges = rangesOf(document, selection).map((range) => (range.from === range.to ? wholeOf(document, range) : range));
   const taken = removeAll(own.character, ['style']);
   return {
     ops: [
       ...ops,
-      ...(style.type === 'paragraph' ? formatParagraphRanges(document, ranges, () => removeAll(own.paragraph, ['style'])) : []),
+      ...(type === 'paragraph' ? formatParagraphRanges(document, ranges, () => removeAll(own.paragraph, ['style'])) : []),
       ...(isEmpty(taken) ? [] : formatRanges(document, ranges, () => taken)),
     ],
     selection,
@@ -178,8 +178,8 @@ export function updateStyle(document: WordDocument, selection: TextSelection, id
 
 // Removes a style. What has it gets the one it is based on, and so do the styles based on it. The default one stays.
 export function removeStyle(document: WordDocument, selection: TextSelection, id: string): TextEdit {
-  const style = entryOf(document.styles, id);
-  if (!style || style.default) return { ops: [], selection };
+  const style = thereIs(entryOf(document.styles, id), `style '${id}'`);
+  if (style.default) return { ops: [], selection };
   const parent = style.basedOn !== undefined && entryOf(document.styles, style.basedOn) ? style.basedOn : null, isDefault = parent !== null && entryOf(document.styles, parent)!.default;
   const instead = isDefault ? null : parent;
   const ops: Op[] = [];

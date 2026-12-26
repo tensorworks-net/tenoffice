@@ -11,6 +11,7 @@ export { applyAll } from '../../core/document/op.ts';
 
 // What holds in every workbook. Edits of several people can come to something else, and `repair` to what puts it right.
 export { repair, validate } from './check.ts';
+export { setProperties, stampProperties, type PropertyChange } from '../../core/document/properties.ts';
 
 // ---- cells ----
 

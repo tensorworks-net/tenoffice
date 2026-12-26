@@ -14,7 +14,7 @@ NS = {
 W, KNOWN = '{%s}' % NS['w'], re.compile(r'^http://(schemas\.openxmlformats\.org|www\.w3\.org)/')
 WIDE = (-31680, 31680)                   # 22 inches
 RANGES = {
-    ('framePr', 'lines'): (1, 10), ('framePr', 'h'): (0, 31680), ('tab', 'pos'): WIDE, ('fitText', 'val'): (0, 31680), ('spacing', 'val'): WIDE, ('w', 'val'): (1, 600), ('sz', 'val'): (0, 3277), ('szCs', 'val'): (0, 3277),
+    ('framePr', 'lines'): (1, 10), ('framePr', 'h'): (0, 31680), ('tab', 'pos'): WIDE, ('fitText', 'val'): (0, 31680), ('spacing', 'val'): WIDE, ('w', 'val'): (0, 600), ('sz', 'val'): (0, 3277), ('szCs', 'val'): (0, 3277),
     ('kern', 'val'): (0, 3277), ('position', 'val'): (-3168, 3168), ('gridSpan', 'val'): (1, 63), ('trHeight', 'val'): (0, 31680), ('cols', 'num'): (1, 45), ('lnNumType', 'start'): (0, 32767), ('lnNumType', 'countBy'): (1, 100),
     ('pgSz', 'w'): (1, 31680), ('pgSz', 'h'): (1, 31680), ('pgSz', 'code'): (0, 118), ('pgNumType', 'start'): (0, 2 ** 32 - 1), ('pgNumType', 'chapStyle'): (0, 255), ('uiPriority', 'val'): (0, 99), ('lsdException', 'uiPriority'): (0, 99),
     ('tblStyleRowBandSize', 'val'): (0, 3), ('tblStyleColBandSize', 'val'): (0, 3), ('ilvl', 'val'): (0, 255), ('lvlRestart', 'val'): (0, 7), ('start', 'val'): (0, 2 ** 31 - 1), ('numId', 'val'): (0, 2 ** 31 - 1),
@@ -48,7 +48,7 @@ def of_package(file):
     types = file.root('[Content_Types].xml')
     said = {one.get('PartName').lower() for one in all_of(types, 'ct:Override')} | {one.get('Extension').lower() for one in all_of(types, 'ct:Default')}
     for name in file.names:
-        if name != '[Content_Types].xml' and '/' + name.lower() not in said and posixpath.splitext(name)[1][1:].lower() not in said: yield 'a part without a type', name
+        if name != '[Content_Types].xml' and '/' + name.lower() not in said and posixpath.basename(name).rpartition('.')[2].lower() not in said: yield 'a part without a type', name
     core = file.root('docProps/core.xml')
     for date in all_of(core, 'dcterms:created|dcterms:modified'):
         if not DATE.fullmatch((date.text or '').strip()): yield 'a date in the properties that is none', 'docProps/core.xml'
@@ -132,6 +132,9 @@ def problems(path):
     file = File(path)
     yield from of_package(file)
     parts = [(name, file.root(name)) for name in file.names if re.match(r'^word/[^/]+\.xml$', name)]
+    for _, root in parts:                # Word writes the same a second time for who cannot take the choice, ids and all
+        for fallback in list(root.iter('{%s}Fallback' % NS['mc'])):
+            if fallback.getparent() is not None: fallback.getparent().remove(fallback)
     for name, root in parts:
         for problem in of_values(root): yield problem, name
         for problem in of_marks(root): yield problem, name

@@ -111,13 +111,15 @@ test('a slide gets a notes page with its first notes, and the presentation a mas
   const edit = openNotes(blank, 0, 'Say this'), document = after(blank, edit), { notes } = document.slides[0]!;
   expect(kinds(notes!.shapes)).toBe('slideImage body slideNumber');
   expect(plainText(notesOf(document.slides[0]!)!)).toBe('Say this');
-  expect(edit.selection!.focus.path).toEqual(['slides', 0, 'notes', 'shapes', 1, 'text']);
+  expect(edit.selection.focus.path).toEqual(['slides', 0, 'notes', 'shapes', 1, 'text']);
   expect(document.notesMaster).toBeDefined();
   expect(openNotes(document, 0).ops).toEqual([]);
   expect(plainText(notesOf(after(document, setNotes(document, undefined, 0, 'Or that')).slides[0]!)!)).toBe('Or that');
   const headed = after(document, setNotesFooters(document, undefined, { header: 'Talk', slideNumber: false }));
   expect(kinds(headed.slides[0]!.notes!.shapes)).toBe('slideImage body header');
   expect(setNotes(blank, undefined, 0, '').ops).toEqual([]);
+  const bare = { ...blank, notesMaster: { ...document.notesMaster!, shapes: [] } }; // which has no place for them
+  expect(plainText(notesOf(after(bare, setNotes(bare, undefined, 0, 'Say this')).slides[0]!)!)).toBe('Say this');
 });
 
 // ---- size ----

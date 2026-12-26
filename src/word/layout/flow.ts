@@ -321,6 +321,14 @@ class Flow {
     return belowCellText === undefined ? after : (belowCellText === 'space' ? after : 0) - lines;
   }
 
+  // Whether a drawing that text goes around and that is placed by its paragraph would end below the text's room, if only in the margin
+  // of the page. Then the paragraph goes to the next page or column with it (word-floats.docx F20, word-floats2.docx G11, G12, G17).
+  #floatsHangOver(): boolean {
+    const { floats } = this.#marks.at(-1)!, { height, isCell, breaks } = this.#room;
+    return !isCell && breaks === true && this.#floats.slice(floats).some(({ drawing, y, height: own }) =>
+      drawing !== undefined && drawing.anchor!.wrap !== 'none' && followsText(drawing.anchor!.y) && y + own > height + TOLERANCE);
+  }
+
   // How far down a cell has to reach for what floats in it.
   #lowest(): number {
     if (!this.#room.holdsFloats) return 0;
@@ -355,7 +363,7 @@ class Flow {
       const placed = this.#floating(index, floats, format.turn, laid, { x: this.#room.x, y: this.#room.y + top, width, height }, textTop, gap);
       if (placed === 'again') return 'again';
       if (placed) laid = this.#lines(format, text, offset, textTop);
-      if (this.#occupied && this.#lowest() > this.#room.height + TOLERANCE) { count = laid.first; break; }
+      if (this.#occupied && (this.#lowest() > this.#room.height + TOLERANCE || (!offset && this.#floatsHangOver()))) { count = laid.first; break; }
       const end = this.#room.isParted && !following && !format.automaticAfter ? this.#cellEnd(format.after, 0) : 0;
       ({ count, stop } = this.#fit(index, format, laid, offset > 0, textTop, below + end));
       const next = laid.layout.lines[count]?.start;
@@ -497,7 +505,8 @@ class Flow {
     let around = false;
     for (const [i, { offset: at, drawing, covers }] of placed.entries()) {
       const anchor = drawing.anchor!, wrap = covers ? 'square' : anchor.wrap;
-      const box = anchor.overlap === false ? obstacles.clearOf(boxes[i]!, drawing) : boxes[i]!;
+      const wanted = (!facts.endless && obstacles.stays(drawing)) || boxes[i]!;
+      const box = anchor.overlap === false ? obstacles.besideOthers(wanted, drawing, page.page, anchor.x?.align === 'right') : wanted;
       this.#float({ ...box, block: index - this.#from.block, offset: at, z: anchor.z ?? 0, drawing, ...(turn && { turn }),
         ...(anchor.behind && { behind: true }) });
       if (wrap === 'none') continue;

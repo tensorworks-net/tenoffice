@@ -117,6 +117,12 @@ test('what is on a layer that is not shown is hidden', async () => {
   expect(said).toEqual([expect.stringContaining('Layers')]);
 });
 
+test('a row without a height is as high as its text', async () => {
+  const table: Drawing = { type: 'table', id: '1', frame: BOX, table: { columns: [{ id: 'a', width: 400 }], rows: [{ id: 'r', height: 0, cells: [{ text: richText('A') }] }] } }, start = withSlide({ shapes: [table] });
+  expect(new TextDecoder().decode(await fodp.write!(start))).toMatch(/<style:table-row-properties style:use-optimal-row-height="true"\/>/);
+  expect((await again(start)).slides[0]!.shapes).toMatchObject([{ table: { rows: [{ height: 0 }] } }]);
+});
+
 test('the text of a shape in a chart has its style in the file of the chart', async () => {
   const shapes = [{ from: [0, 0], to: [0.5, 0.5], drawing: { type: 'shape', id: '1', geometry: { preset: 'rect' }, text: { blocks: [paragraph([run('in it', { bold: true })])] } } }];
   const chart = { plots: [{ id: 'a', type: 'pie' }], axes: [], series: [{ plot: 'a', index: 0, values: { values: [1, 2] } }], shapes } as const;

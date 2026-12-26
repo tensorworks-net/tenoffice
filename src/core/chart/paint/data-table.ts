@@ -1,4 +1,5 @@
-// The table of values that may stand below a plot, in place of the labels of its categories.
+// The table of values that may stand below a plot, in place of the labels of its categories. Below lying bars it follows the
+// labels of the values, and the categories have theirs beside the plot as well.
 import { rectPath, type Item, type Rect } from '../../paint/scene.ts';
 import type { DataTable } from '../model.ts';
 import { largest } from '../scale.ts';

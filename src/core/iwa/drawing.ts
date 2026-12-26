@@ -7,7 +7,7 @@ import type { Message } from './message.ts';
 import type { Reading } from './reading.ts';
 import { storyText } from './shape-text.ts';
 import { STORAGE } from './story.ts';
-import { effectsOf, endOf, fillOf, lineOf, NO_LOOK, type Look } from './style.ts';
+import { ANCHORS, effectsOf, endOf, fillOf, lineOf, NO_LOOK, paddingOf, type Look } from './style.ts';
 import { TABLE_INFO } from './table.ts';
 import { tableFrameOf } from './table-drawing.ts';
 
@@ -81,16 +81,14 @@ function shapeOf(reading: Reading, message: Message, { withoutText }: DrawingOpt
   return {
     ...base, type: 'shape', frame: { ...base.frame, ...(path?.flag(1) && { flipH: true }), ...(path?.flag(2) && { flipV: true }) }, geometry: outline.geometry, fill: fill ?? { type: 'none' },
     line: line ? { ...line, ...(head && { head }), ...(tail && { tail }) } : { fill: { type: 'none' } }, ...(effects && { effects }),
-    ...(message.flag(6) && { textBox: true }), ...(text && { text, body: bodyOf(inside, message.flag(6) ?? false, base.frame) }),
+    ...(message.flag(6) && { textBox: true }), ...(text && { text, body: bodyOf(inside, base.frame) }),
   };
 }
 
-const ANCHORS = ['top', 'center', 'bottom', 'justify'] as const;
-export function bodyOf(look: Look, _isTextBox: boolean, { height }: Frame): TextBody {
-  const padding = look.message(6), [left, top, right, bottom] = [1, 2, 3, 4].map((field) => padding?.float(field) ?? 0) as [number, number, number, number], anchor = ANCHORS[look.number(2) ?? 0] ?? 'top';
-  const equal = look.message(4)?.message(1), columns = Math.min(16, equal?.number(1) ?? 1);
+function bodyOf(look: Look, { height }: Frame): TextBody {
+  const anchor = ANCHORS[look.number(2) ?? 0] ?? 'top', equal = look.message(4)?.message(1), columns = Math.min(16, equal?.number(1) ?? 1);
   return {
-    insetLeft: left, insetRight: right, insetTop: Math.min(top, height / 2), insetBottom: Math.min(bottom, height / 2), anchor, wrap: true,
+    ...paddingOf(look.message(6), height), anchor, wrap: true,
     ...(columns > 1 && { columns, columnGap: gapOf(equal?.float(2) ?? 0) }), ...(look.flag(1) ? { fit: { type: 'text', isOpen: true } } : {}),
   };
 }

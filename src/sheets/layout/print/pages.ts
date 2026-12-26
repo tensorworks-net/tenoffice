@@ -50,7 +50,7 @@ export function* pages(workbook: Workbook, given: SheetEnvironment & { readonly 
   const count = (): number | string => environment.pageCount ?? printed.reduce((sum, index) => sum + lengthOf(plansOf(index)), 0);
   let number = 0;
   // There is always a page: nothing can be made of none.
-  if (!printed.some((index) => !isEmpty(plansOf(index)))) return yield emptyPage(workbook.sheets[printed[0] ?? 0], workbook, environment);
+  if (!printed.some((index) => !isEmpty(plansOf(index)))) return yield onlyPage(workbook, printed[0], environment);
   for (const index of printed) {
     const { page: { firstPage } = {} } = workbook.sheets[index]!;
     if (firstPage !== undefined) number = firstPage - 1;
@@ -61,9 +61,13 @@ export function* pages(workbook: Workbook, given: SheetEnvironment & { readonly 
   }
 }
 
-function emptyPage(sheet: Sheet | undefined, workbook: Workbook, environment: SheetEnvironment): Page {
-  const size = pageSize(sheet?.page, environment.locale), { width, height } = size;
-  return sheet ? finish({ sheet, size, scale: 1, first: true, paint: () => [] }, 1, () => 1, workbook, environment) : { width, height, scene: [] };
+// If no page of any sheet has something on it: the first one of the first sheet, with the fills that alone make no page worth printing.
+function onlyPage(workbook: Workbook, index: number | undefined, environment: PrintEnvironment): Page {
+  const sheet = workbook.sheets[index ?? 0], { width, height } = pageSize(sheet?.page, environment.locale);
+  if (!sheet) return { width, height, scene: [] };
+  const [filled] = index === undefined ? [] : planSheet(workbook, index, { ...environment, emptyPages: true });
+  const { size, scale } = filled ?? layoutOf(workbook, index ?? 0, environment);
+  return finish(filled ?? { sheet, size, scale, first: true, paint: () => [] }, 1, () => 1, workbook, environment);
 }
 
 function finish(plan: Plan, number: number, count: () => number | string, workbook: Workbook, environment: SheetEnvironment, parts?: PagePart[]): Page {

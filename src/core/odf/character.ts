@@ -201,12 +201,18 @@ const position: TextCodec = {
   read(attributes, props, context) {
     const [first, second] = (attributes['style:text-position'] ?? '').trim().split(/\s+/);
     if (!first) return;
-    const height = percent(second) ?? 1, raise = percent(first);
+    const height = percent(second) ?? 1, raise = percent(first), size = props.size ?? context.size;
     if (first === 'super' || first === 'sub') props.script = first;
     else if (!raise) props.script = 'normal';
     else if (context.drawing) props.baseline = raise;
     else if (height > 0.9) props.raise = round(raise * (props.size ?? context.size ?? 12), 1);
-    else props.script = raise > 0 ? 'super' : 'sub';
+    else if (Math.abs(height - 0.6) < 0.08 || !size) props.script = raise > 0 ? 'super' : 'sub';
+    else {
+      // Not as small as such letters are here, which have one size: the same in words that say it.
+      props.raise = round(raise * size, 1);
+      props.size = round(size * height, 1);
+      if (props.sizeComplex) props.sizeComplex = round(props.sizeComplex * height, 1);
+    }
   },
   write({ script, raise, baseline }, out, { size }) {
     if (script === 'super' || script === 'sub') out['style:text-position'] = `${script} 58%`;

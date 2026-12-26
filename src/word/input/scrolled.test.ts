@@ -1,0 +1,120 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import { blockStarts, paragraph, richText } from '../../core/text/text.ts';
+import { bodyOf, wordDocument } from '../layout/testing.ts';
+import type { WordDocument } from '../model.ts';
+import { ScrolledPages, type ScrolledOptions } from './scrolled.ts';
+
+const HEIGHT = 300;
+const book = (count: number): WordDocument => wordDocument(Array.from({ length: count }, (_, i) => paragraph(`Paragraph ${i} with some words in it`, i % 7 ? {} : { spaceBefore: 5 })));
+const withBlocks = (document: WordDocument, at: number, gone: number, ...texts: readonly string[]): WordDocument =>
+  ({ ...document, body: richText(document.body.blocks.toSpliced(at, gone, ...texts.map((text) => paragraph(text)))) });
+const opened = (document: WordDocument, options: Partial<ScrolledOptions> = {}): ScrolledPages => {
+  const pages = new ScrolledPages(document, { fonts: fixedFonts(), scale: 1, gap: 10, ...options });
+  pages.scroll(0, HEIGHT);
+  return pages;
+};
+const positionOf = ({ shown: { layout: { document: { body } } } }: ScrolledPages, block: number) => ({ path: ['body'] as const, offset: blockStarts(body)[block]! });
+// The lines that are seen, each with how far it is below the edge of the window.
+const linesOf = ({ shown: { seen, scrolled, place } }: ScrolledPages): ReadonlyMap<string, number> => new Map(seen.flatMap((page) => bodyOf(page).flatMap((line) => {
+  const [at, ...words] = line.split(' '), y = place({ page: page.index, x: 0, y: Number(at!.split(',')[1]) })[1] - scrolled;
+  return y > -20 && y < HEIGHT ? [[words.join(' '), y] as const] : [];
+})));
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+afterEach(() => { vi.useRealTimers(); });
+
+test('only what is seen is made at once, and the rest in the pauses', () => {
+  const changed = vi.fn(), pages = opened(book(400), { changed });
+  expect(pages.shown.layout.pages.length).toBeLessThan(4);
+  expect(linesOf(pages).keys().next().value).toBe('Paragraph 0 with some words in it');
+  const guess = pages.shown.height;
+  changed.mockClear();
+  vi.runAllTimers();
+  expect(changed).toHaveBeenCalled();
+  const { layout, height } = pages.shown;
+  expect(layout.complete).toBe(true);
+  expect(Math.abs(guess - height) / height).toBeLessThan(0.2);
+});
+
+test('whoever scrolls far ahead sees pages from there, which the real ones follow without a jump', () => {
+  const pages = opened(book(400)), { height } = pages.shown;
+  pages.scroll(height / 2, HEIGHT);
+  const { layout, scrolled } = pages.shown, before = linesOf(pages);
+  expect([layout.before > 10, layout.pages.length < 8, scrolled]).toEqual([true, true, height / 2]);
+  expect(before.size).toBeGreaterThan(3);
+  vi.runAllTimers();
+  expect([pages.shown.layout.before, pages.shown.layout.complete]).toEqual([0, true]);
+  const after = linesOf(pages), stayed = [...before].filter(([line, y]) => Math.abs((after.get(line) ?? NaN) - y) < 0.01);
+  expect(stayed.length).toBeGreaterThan(before.size / 3); // another page may end between them
+});
+
+test('the end of the scroll bar is the end of the document', () => {
+  const pages = opened(book(400));
+  pages.scroll(pages.shown.height - HEIGHT, HEIGHT);
+  expect(pages.shown.layout.before).toBeGreaterThan(20);
+  expect([...linesOf(pages).keys()]).toContain('Paragraph 399 with some words in it');
+  expect(pages.shown.scrolled).toBeLessThanOrEqual(pages.shown.height - HEIGHT);
+});
+
+test('going back from there line by line leaves nothing out', () => {
+  const pages = opened(book(400));
+  pages.scroll(pages.shown.height / 2, HEIGHT);
+  let last = linesOf(pages);
+  for (let i = 0; i < 60; i++) {
+    pages.scroll(pages.shown.scrolled - 60, HEIGHT);
+    const now = linesOf(pages), numbers = [...now.keys()].map((line) => Number(line.split(' ')[1]));
+    expect(numbers).toEqual(numbers.map((_, j) => numbers[0]! + j));
+    expect([...now.keys()].some((line) => last.has(line))).toBe(true);
+    last = now;
+  }
+});
+
+test('writing goes to the caret if that is far away, and leaves the window alone if not', () => {
+  const pages = opened(book(400));
+  pages.update(withBlocks(pages.shown.layout.document, 1, 1, 'other words'), positionOf(pages, 1));
+  expect([pages.shown.scrolled, linesOf(pages).has('other words')]).toEqual([0, true]);
+  const next = withBlocks(pages.shown.layout.document, 380, 1, 'far away');
+  pages.update(next, { path: ['body'], offset: blockStarts(next.body)[380]! });
+  expect(linesOf(pages).get('far away')).toBeCloseTo(HEIGHT / 3);
+  const { layout, scrolled } = pages.shown;
+  pages.update(withBlocks(next, 380, 1, 'far away, and more'), positionOf(pages, 380));
+  expect([pages.shown.layout.before, pages.shown.scrolled, linesOf(pages).has('far away, and more')]).toEqual([layout.before, scrolled, true]);
+  expect(pages.shown.layout.pages.length).toBeLessThan(10);
+});
+
+test('what others write before it does not move what is seen', () => {
+  for (const isDone of [false, true]) {
+    const pages = opened(book(400));
+    if (isDone) vi.runAllTimers();
+    pages.scroll(pages.shown.height / 2, HEIGHT);
+    const [[line, y]] = [...linesOf(pages)].filter(([, y]) => y > 0) as [[string, number]];
+    pages.update(withBlocks(pages.shown.layout.document, 3, 0, 'one', 'two', 'three'));
+    expect(linesOf(pages).get(line)).toBeCloseTo(y);
+  }
+});
+
+test('with other fonts what is seen is still seen', () => {
+  const pages = opened(book(400));
+  vi.runAllTimers();
+  pages.scroll(pages.shown.height / 2, HEIGHT);
+  const [[line, y]] = [...linesOf(pages)].filter(([, y]) => y > 0) as [[string, number]];
+  pages.withOptions({ fonts: fixedFonts() });
+  expect(linesOf(pages).get(line)).toBeCloseTo(y);
+  expect(pages.shown.layout.pages.length).toBeLessThan(10);
+});
+
+test('a document without pages has none before or after', () => {
+  const pages = opened(book(400), { pageless: { width: 300, margin: 10 } });
+  pages.scroll(pages.shown.height / 2, HEIGHT);
+  expect(linesOf(pages).size).toBeGreaterThan(3);
+  vi.runAllTimers();
+  expect(linesOf(pages).size).toBeGreaterThan(3);
+});
+
+test('stopped, it makes nothing more', () => {
+  const pages = opened(book(400)), { length } = pages.shown.layout.pages;
+  pages.stop();
+  vi.runAllTimers();
+  expect(pages.shown.layout.pages.length).toBe(length);
+});

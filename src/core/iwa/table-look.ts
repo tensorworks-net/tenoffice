@@ -1,6 +1,5 @@
 // What a table looks like: its style says how each of its parts is, the headers, the footers and the body, and cells may have styles of
 // their own. Lines come from the style too, unless somebody has drawn others along the edges of cells.
-import type { IwaPackage } from './archive.ts';
 import type { PackedCell } from './cell.ts';
 import type { Message } from './message.ts';
 import type { Look, Styles } from './style.ts';
@@ -20,6 +19,8 @@ const LINES: Readonly<Record<TablePart, { readonly border: number; readonly rows
 // Whether they are to be seen.
 const SHOWS = { bodyColumns: 33, bodyRows: 34, headerRow: 35, headerColumn: 36, footerRow: 37, border: 38, headerColumnRows: 42, headerRowColumns: 43, footerRowColumns: 44 } as const;
 const BANDED = 1, BAND = 2;
+// The properties of a cell's style.
+export const CELL = { fill: 1, wrap: 3, anchor: 8, padding: 9 } as const;
 
 export class TableLook {
   readonly #table: IwaTable;
@@ -28,7 +29,7 @@ export class TableLook {
   readonly #drawn: Readonly<Record<'across' | 'down', ReadonlyMap<string, Message>>>; // by the row and the column that a line is above or to the left of
   readonly #isBanded: boolean;
 
-  constructor(_file: IwaPackage, table: IwaTable, styles: Styles) {
+  constructor(table: IwaTable, styles: Styles) {
     [this.#table, this.#styles, this.#look] = [table, styles, styles.look(table.model.reference(3), 11)];
     this.#isBanded = this.#look.flag(BANDED) ?? false;
     this.#drawn = { across: drawn(table, ['top', 'bottom']), down: drawn(table, ['left', 'right']) };
@@ -43,7 +44,7 @@ export class TableLook {
 
   // Every second row of the body has a color of its own, where the cells have none.
   fill(cell: PackedCell | undefined, row: number, part: TablePart): Message | undefined {
-    const own = this.cellStyle(cell, part).message(1), isNothing = !own || [...own.fields].length === 0;
+    const own = this.cellStyle(cell, part).message(CELL.fill), isNothing = !own || [...own.fields].length === 0;
     return isNothing && part === 'body' && this.#isBanded && (row - this.#table.headerRows) % 2 === 1 ? this.#look.message(BAND) : own;
   }
 

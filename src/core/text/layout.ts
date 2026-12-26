@@ -154,6 +154,7 @@ export interface LineCompatibility {
   readonly expandBrokenLines?: boolean;    // justify also lines that end in a line break: Word unless told otherwise
   readonly tabsPastMargin?: boolean;       // tab stops beyond the end of the line count: Word up to 2010. `false`: text that would end or be centered at one ends with the line
   readonly tabsFillLine?: boolean;         // a tab to a stop beyond the end of the line takes the rest of it, and only what follows goes on in the next: Writer
+  readonly tabsFromIndent?: boolean;       // the regular stops count from the indent: Writer
   // Tabs as Word has them: a word that does not fit behind one takes it along to the next line.
   readonly wordTabs?: boolean;
   readonly wordBlanks?: boolean;           // in a paragraph that runs right to left, spaces after English words run with them if the words are not marked `rtl`

@@ -37,3 +37,10 @@ test('a size and a width of nothing, as files of Word have them, are not written
   expect(writeCharacter({ size: 0, sizeComplex: 0, scale: 0 }, writer)?.attributes ?? {}).toEqual({});
   expect(writeCharacter({ sizeComplex: 9, scale: 0.8 }, writer)!.attributes).toEqual({ 'style:font-size-complex': '9pt', 'style:text-scale': '80%' });
 });
+
+test('letters above or below the line, of the usual size for that and of another one', () => {
+  expect(read({ 'style:text-position': '33% 58%' })).toEqual({ script: 'super' });
+  expect(read({ 'fo:font-size': '10pt', 'style:text-position': '-33% 80%' })).toEqual({ size: 8, raise: -3.3 });
+  expect(writeCharacter({ size: 8, raise: -3.3 }, writer)!.attributes).toMatchObject({ 'fo:font-size': '8pt', 'style:text-position': '-41.25% 100%' });
+  expect(read({ 'style:text-position': '-33% 80%' })).toEqual({ script: 'sub' });
+});

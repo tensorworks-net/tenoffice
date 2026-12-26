@@ -61,7 +61,7 @@ const withoutEmpty = (text: string): string => text.replace(/^\n+/, '').replace(
 
 // What a command does on text without a mark is what it does on the same with those marks.
 // Where these go depends on how long the texts are, they see the marks, or they take either side of one for the same place.
-const PLACED = new Set(['paint', 'duplicate', 'drop', 'replace', 'control']);
+const PLACED = new Set(['paint', 'duplicate', 'drop', 'replaceAll', 'control']);
 test(`${RUNS * 10} commands on what several people have left`, () => {
   for (let seed = FIRST; seed < FIRST + RUNS * 10; seed++) {
     const roll = dice(seed), left = pick(roll, LEFT)(), ops = repair(left), mended = applyAll(left, ops);

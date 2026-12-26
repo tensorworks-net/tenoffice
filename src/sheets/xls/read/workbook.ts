@@ -1,7 +1,7 @@
 // Finds the records of a workbook in whatever is around them, reads what holds for all of it, and then each sheet.
 import type { ReadOptions } from '../../../core/document/document.ts';
 import type { KeptPart } from '../../../core/document/document.ts';
-import { DOCUMENT_SUMMARY, readOleProperties, SUMMARY } from '../../../core/document/ole-properties.ts';
+import { DOCUMENT_SUMMARY, readMacroSignature, readOleProperties, SUMMARY } from '../../../core/document/ole-properties.ts';
 import { setEntry } from '../../../core/entries.ts';
 import { DocumentError } from '../../../core/error.ts';
 import { findStorage, isCfb, readCfb, readStream, type CfbStorage, type CfbStream } from '../../../core/package/cfb.ts';
@@ -37,9 +37,10 @@ export function readWorkbook(data: Uint8Array, options: ReadOptions = {}): Workb
   if (!stream || !isBof(new Records(stream).following)) throw new DocumentError('unsupported', 'This is not an Excel workbook');
   const decrypt = openWorkbook(stream, options.password);
   const inside = storage && decrypt ? withOpenPivots(storage, decrypt) : storage;
+  const [summary, more] = storage ? summariesOf(storage, decrypt?.cipher) : [];
   return {
-    ...new WorkbookReader(decrypt ? decrypt(stream) : stream, inside, data.length, options).read(),
-    properties: storage ? propertiesOf(storage, decrypt?.cipher) : {},
+    ...new WorkbookReader(decrypt ? decrypt(stream) : stream, inside, data.length, options, readMacroSignature(more)).read(),
+    properties: readOleProperties(summary, more),
   };
 }
 
@@ -54,11 +55,11 @@ function withOpenPivots(storage: CfbStorage, decrypt: OpenWorkbook): CfbStorage 
 }
 
 // Those of a file with a password are in a stream of their own, unless they were not to be hidden.
-function propertiesOf(storage: CfbStorage, cipher: Rc4Cipher | undefined): Workbook['properties'] {
+function summariesOf(storage: CfbStorage, cipher: Rc4Cipher | undefined): readonly [summary: Uint8Array | undefined, more: Uint8Array | undefined] {
   const hidden = cipher && readStream(storage, HIDDEN_PROPERTIES);
   const found = hidden && cipher ? readEncryptedSummary(hidden, cipher) : undefined;
-  return readOleProperties(...([SUMMARY, DOCUMENT_SUMMARY] as const).map((name) =>
-    found?.get(name) ?? readStream(storage, name)) as [Uint8Array | undefined, Uint8Array | undefined]);
+  const one = (name: string): Uint8Array | undefined => found?.get(name) ?? readStream(storage, name);
+  return [one(SUMMARY), one(DOCUMENT_SUMMARY)];
 }
 
 function mainStream(storage: CfbStorage): Uint8Array | undefined {
@@ -87,6 +88,7 @@ class WorkbookReader {
   readonly #sheetCalculation: Handlers;
   readonly #storage: CfbStorage | undefined;
   readonly #fileSize: number;
+  readonly #signature: Uint8Array | undefined; // of the macros
   readonly #headerPictures = new HeaderPictureReader();
   readonly #keeper = new RecordKeeper('workbook');
   readonly #kept: Record<string, KeptPart> = {};               // what the model has no place for
@@ -99,9 +101,10 @@ class WorkbookReader {
   readonly #differentials: CellFormat[] = []; // those of pivot tables, which are known by number
   #protection: { structure?: boolean; windows?: boolean } = {};
 
-  constructor(data: Uint8Array, storage: CfbStorage | undefined, fileSize: number, { onWarning }: ReadOptions) {
+  constructor(data: Uint8Array, storage: CfbStorage | undefined, fileSize: number, { onWarning }: ReadOptions, signature?: Uint8Array) {
     this.#storage = storage;
     this.#fileSize = fileSize;
+    this.#signature = signature;
     this.#records = new Records(data);
     this.#context = {
       biff: 8, text: UNICODE, warn: (message, where) => onWarning?.({ message, ...(where !== undefined && { where }) }),
@@ -277,7 +280,7 @@ class WorkbookReader {
     const active = Math.max(0, read.findIndex(({ id }) => id === String(this.#active + 1)));
     const sheets = read.map((sheet, i) => (i === active ? unselected(sheet) : sheet));
     if (this.#context.biff === 8) {
-      const kept = [...this.#keeper.parts(), ...keptStreams(this.#storage), ...keptMacros(this.#storage)];
+      const kept = [...this.#keeper.parts(), ...keptStreams(this.#storage), ...keptMacros(this.#storage, this.#signature)];
       for (const [name, part] of kept) setEntry(this.#kept, name, part);
     }
     const pivotCaches = this.#pivotCaches, differentials = this.#differentials;

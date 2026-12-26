@@ -29,8 +29,8 @@ export interface EnterOptions extends EditContext {
   readonly tables?: boolean;               // default true: a table grows with what is typed beside it, and fills its columns with formulas
 }
 
-// Enters text as if it was typed: a number, date, formula… in the active cell. Nothing happens if a formula cannot be read
-// (`readFormula` says why) or if only a part of an array formula would change.
+// Enters text as if it was typed: a number, date, formula… in the active cell. Throws a FormulaError, which says why and where, if
+// a formula cannot be read. Nothing happens if only a part of an array formula would change.
 export function enterText(workbook: Workbook, selection: SheetSelection, text: string, options: EnterOptions = {}): SheetCommand {
   const { index, sheet, ranges, active: chosen } = selected(workbook, selection), active = cellAround(sheet, chosen);
   const { locale, calculation, all = false, array = false, tables = true } = options;
@@ -42,13 +42,7 @@ export function enterText(workbook: Workbook, selection: SheetSelection, text: s
   if (!all && !array && old && isKept && textOfCell(workbook, old, locale) === text) return nothing(selection);
   const { number } = resolveFormat(workbook, formatOf(sheet, active.row, active.column)), date1904 = workbook.calculation.date1904 === true;
   let input: CellInput = parseInput(text, { ...(locale && { locale }), date1904, ...(number !== undefined && { number }) });
-  if (input.formula !== undefined) {
-    try {
-      input = { ...input, formula: readFormula(input.formula, workbook, locale) };
-    } catch {
-      return nothing(selection);
-    }
-  }
+  if (input.formula !== undefined) input = { ...input, formula: readFormula(input.formula, workbook, locale) };
   const { formula } = input;
   if (array) {
     if (formula === undefined || tablesOf(sheet).some(({ range }) => intersection(range, target[0]!))) return nothing(selection);

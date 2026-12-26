@@ -7,6 +7,7 @@ import { newId } from '../../core/document/patch.ts';
 import type { Edit } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
+import { thereIs } from '../../core/error.ts';
 import { embedded, paragraph, richText, type RichText } from '../../core/text/text.ts';
 import type { Background, HeaderFooter, Layout, Master, Presentation } from '../model.ts';
 import { slidesIn, type SlideSelection } from './context.ts';
@@ -70,10 +71,12 @@ export function setTheme(document: Presentation, selection: SlideSelection, chan
 
 export const masterNumber = (): string => newNumber(2 ** 31, 2 ** 32);
 
+const masterOf = ({ masters }: Presentation, id: string): Master => thereIs(entryOf(masters, id), `master '${id}'`);
+const layoutOf = ({ layouts }: Presentation, id: string): Layout => thereIs(entryOf(layouts, id), `layout '${id}'`);
+
 // A copy with layouts and a theme of its own.
-export function duplicateMaster<S>(document: Presentation, selection: S, id: string): Edit<S> & { readonly master?: string } {
-  const original = entryOf(document.masters, id), draft = new Draft(document);
-  if (!original) return { ops: [], selection };
+export function duplicateMaster<S>(document: Presentation, selection: S, id: string): Edit<S> & { readonly master: string } {
+  const original = masterOf(document, id), draft = new Draft(document);
   const master = masterNumber(), theme = newId('theme', document.themes), layouts = original.layouts.flatMap((old) => entryOf(document.layouts, old) ?? []).map((layout) => ({ id: masterNumber(), layout }));
   draft.set(['themes', theme], entryOf(document.themes, original.theme));
   draft.set(['masters', master], { ...original, theme, layouts: layouts.map((layout) => layout.id) });
@@ -88,7 +91,8 @@ export const usesOf = ({ slides, layouts }: Presentation, { layout, master }: { 
 // Only a master that no slide stands on, and not the last one.
 export function removeMaster<S>(document: Presentation, selection: S, id: string): Edit<S> {
   const draft = new Draft(document);
-  if (entryOf(document.masters, id) && document.masterOrder.length > 1 && !usesOf(document, { master: id })) dropMaster(draft, id);
+  masterOf(document, id);
+  if (document.masterOrder.length > 1 && !usesOf(document, { master: id })) dropMaster(draft, id);
   return { ops: draft.ops, selection };
 }
 
@@ -102,18 +106,16 @@ export function dropMaster(draft: Draft<Presentation>, id: string): void {
 }
 
 export function renameMaster<S>(document: Presentation, selection: S, id: string, name: string): Edit<S> {
-  const draft = new Draft(document), theme = entryOf(document.masters, id)?.theme;
-  if (theme !== undefined && entryOf(document.themes, theme)) draft.set(['themes', theme, 'name'], name); // a master is called what its theme is
+  const draft = new Draft(document), { theme } = masterOf(document, id);
+  if (entryOf(document.themes, theme)) draft.set(['themes', theme, 'name'], name); // a master is called what its theme is
   return { ops: draft.ops, selection };
 }
 
 // ---- layouts ----
 
 // A new layout of a master, at the end or after another: with a title and what stands at the edges, as PowerPoint makes it.
-export function addLayout<S>(document: Presentation, selection: S, master: string, { name = 'Custom Layout', after }: { readonly name?: string; readonly after?: string } = {}): Edit<S> & { readonly layout?: string } {
-  const own = entryOf(document.masters, master);
-  if (!own) return { ops: [], selection };
-  const shapes = own.shapes.filter(isHolder).filter(({ placeholder }) => placeholder.type !== 'body').map((pattern, i): Drawing => {
+export function addLayout<S>(document: Presentation, selection: S, master: string, { name = 'Custom Layout', after }: { readonly name?: string; readonly after?: string } = {}): Edit<S> & { readonly layout: string } {
+  const shapes = masterOf(document, master).shapes.filter(isHolder).filter(({ placeholder }) => placeholder.type !== 'body').map((pattern, i): Drawing => {
     const { frame: _, listStyle: __, ...shape } = pattern as Shape & typeof pattern;
     return { ...shape, id: String(i + 2), body: {}, ...(!isTitle(pattern.placeholder) && { placeholder: { ...pattern.placeholder, index: 9 + i } }) };
   });
@@ -127,16 +129,14 @@ function putLayout<S>(draft: Draft<Presentation>, selection: S, layout: Layout, 
   return { ops: draft.ops, selection, layout: id };
 }
 
-export function duplicateLayout<S>(document: Presentation, selection: S, id: string): Edit<S> & { readonly layout?: string } {
-  const own = entryOf(document.layouts, id);
-  if (!own || !entryOf(document.masters, own.master)) return { ops: [], selection };
-  const { type: _, ...rest } = own;       // there is only one of each type
-  return putLayout(new Draft(document), selection, { ...rest, name: `1_${own.name ?? 'Layout'}` }, id);
+export function duplicateLayout<S>(document: Presentation, selection: S, id: string): Edit<S> & { readonly layout: string } {
+  const { type: _, ...rest } = layoutOf(document, id);       // there is only one of each type
+  return putLayout(new Draft(document), selection, { ...rest, name: `1_${rest.name ?? 'Layout'}` }, id);
 }
 
 export function removeLayout<S>(document: Presentation, selection: S, id: string): Edit<S> {
-  const draft = new Draft(document), own = entryOf(document.layouts, id), list = entryOf(document.masters, own?.master ?? '')?.layouts ?? [];
-  if (own && list.length > 1 && !usesOf(document, { layout: id })) {
+  const draft = new Draft(document), own = layoutOf(document, id), list = entryOf(document.masters, own.master)?.layouts ?? [];
+  if (list.length > 1 && !usesOf(document, { layout: id })) {
     draft.remove(['masters', own.master, 'layouts'], list.indexOf(id), list.includes(id) ? 1 : 0);
     draft.set(['layouts', id], undefined);
   }
@@ -145,13 +145,14 @@ export function removeLayout<S>(document: Presentation, selection: S, id: string
 
 export function renameLayout<S>(document: Presentation, selection: S, id: string, name: string): Edit<S> {
   const draft = new Draft(document);
-  if (entryOf(document.layouts, id)) draft.set(['layouts', id, 'name'], name);
+  layoutOf(document, id);
+  draft.set(['layouts', id, 'name'], name);
   return { ops: draft.ops, selection };
 }
 
 // Before the layout that is at `to` now.
 export function moveLayout<S>(document: Presentation, selection: S, id: string, to: number): Edit<S> {
-  const draft = new Draft(document), master = entryOf(document.layouts, id)?.master ?? '', list = entryOf(document.masters, master)?.layouts ?? [], from = list.indexOf(id);
+  const draft = new Draft(document), { master } = layoutOf(document, id), list = entryOf(document.masters, master)?.layouts ?? [], from = list.indexOf(id);
   if (from >= 0) draft.move(['masters', master, 'layouts'], from, 1, Math.max(0, Math.min(list.length - 1, to > from ? to - 1 : to)));
   return { ops: draft.ops, selection };
 }
@@ -168,9 +169,7 @@ const NAMES: Readonly<Record<Placeholder['type'], string>> = {
 
 // A new place on a layout, which slides that are made after it get. Its index is one that nobody else can have chosen.
 export function insertPlaceholder(document: Presentation, layout: string, type: Placeholder['type'], frame: Frame, { vertical }: { readonly vertical?: boolean } = {}): Edit<DrawingSelection> {
-  const own = entryOf(document.layouts, layout), path = ['layouts', layout, 'shapes'];
-  if (!own) return { ops: [], selection: { drawings: [] } };
-  const draft = new Draft(document), at = own.shapes.length;
+  const path = ['layouts', layout, 'shapes'], draft = new Draft(document), at = layoutOf(document, layout).shapes.length;
   const made: Shape = {
     type: 'shape', id: newNumber(), name: `${vertical ? 'Vertical ' : ''}${NAMES[type]} ${at + 1}`, locks: ['group'], frame, body: vertical ? { direction: 'eastAsian' } : {},
     placeholder: { type, index: Number(newNumber(100, 2 ** 31)), size: 'quarter', ...(vertical && { vertical }) }, text: type === 'body' || type === 'object' ? levels() : richText(),
@@ -182,8 +181,7 @@ export function insertPlaceholder(document: Presentation, layout: string, type: 
 // Shows or takes away the title of a layout, or what stands at its edges; on a master, brings back what was deleted there.
 export function setPlaceholders<S>(document: Presentation, selection: S, sheet: { readonly layout: string } | { readonly master: string }, which: 'title' | 'body' | Edge, shown: boolean): Edit<S> {
   const draft = new Draft(document), path = 'layout' in sheet ? ['layouts', sheet.layout] : ['masters', sheet.master];
-  const own = draft.get<Layout | Master>(path), matches = (drawing: Drawing): boolean => drawing.placeholder !== undefined && (which === 'title' ? isTitle(drawing.placeholder) : drawing.placeholder.type === which);
-  if (!own) return { ops: [], selection };
+  const own = 'layout' in sheet ? layoutOf(document, sheet.layout) : masterOf(document, sheet.master), matches = (drawing: Drawing): boolean => drawing.placeholder !== undefined && (which === 'title' ? isTitle(drawing.placeholder) : drawing.placeholder.type === which);
   const there = own.shapes.flatMap((drawing, i) => (matches(drawing) ? i : []));
   if (!shown) for (const index of there.reverse()) draft.remove([...path, 'shapes'], index);
   else if (!there.length) {
@@ -217,10 +215,9 @@ function standard({ width, height }: Presentation, which: 'title' | 'body' | Edg
 
 // Which of what stands at the edges new slides get.
 export function setHeaderFooterDefaults<S>(document: Presentation, selection: S, path: readonly ['masters' | 'layouts', string], change: HeaderFooter | null): Edit<S> {
-  const draft = new Draft(document);
-  if (draft.get(path)) {
-    if (change) draft.patch([...path, 'headerFooter'], change);
-    else draft.set([...path, 'headerFooter'], undefined);
-  }
+  const draft = new Draft(document), [kind, id] = path;
+  (kind === 'layouts' ? layoutOf : masterOf)(document, id);
+  if (change) draft.patch([...path, 'headerFooter'], change);
+  else draft.set([...path, 'headerFooter'], undefined);
   return { ops: draft.ops, selection };
 }

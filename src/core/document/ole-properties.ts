@@ -24,10 +24,10 @@ const IN_SUMMARY: Readonly<Record<number, TextKey>> = {
 };
 const IN_DOCUMENT: Readonly<Record<number, TextKey>> = { 2: 'category', 14: 'manager', 15: 'company', 27: 'status', 28: 'language' };
 const DATES: ReadonlySet<string> = new Set<TextKey>(['printed', 'created', 'modified']);
-const DICTIONARY = 0, CODEPAGE = 1, REVISION = 9, EDIT_TIME = 10;
+const DICTIONARY = 0, CODEPAGE = 1, REVISION = 9, EDIT_TIME = 10, MACRO_SIGNATURE = 24;
 
 const I2 = 2, I4 = 3, R4 = 4, R8 = 5, CURRENCY = 6, DATE = 7, BSTR = 8, BOOL = 11, I1 = 16, UI1 = 17, UI2 = 18, UI4 = 19, I8 = 20, UI8 = 21,
-  INT = 22, UINT = 23, LPSTR = 30, LPWSTR = 31, FILETIME = 64;
+  INT = 22, UINT = 23, LPSTR = 30, LPWSTR = 31, FILETIME = 64, BLOB = 65;
 const UTF16 = 1200, UTF8 = 65001;
 
 // ---- reading ----
@@ -55,6 +55,11 @@ export function readOleProperties(summary: Uint8Array | undefined, documentSumma
   }
   return { ...result, ...(Object.keys(custom).length > 0 && { custom }) };
 }
+
+// What signs the macros, which is with the properties of the document though it is none of it (MS-OSHARED, VtDigSig). In OOXML
+// the same bytes are a part of their own.
+export const readMacroSignature = (documentSummary: Uint8Array | undefined): Uint8Array | undefined =>
+  readSets(documentSummary).get(DOCUMENT_SET)?.blob(MACRO_SIGNATURE);
 
 function readSets(data: Uint8Array | undefined): Map<string, PropertySet> {
   const sets = new Map<string, PropertySet>();
@@ -91,6 +96,13 @@ class PropertySet {
   // In minutes: a time that says how long, not when.
   duration(id: number): number | undefined {
     return this.#at(id, (at) => (this.#view.getUint16(at, true) === FILETIME ? Math.round(Number(this.#view.getBigUint64(at + 4, true)) / 6e8) : undefined));
+  }
+
+  blob(id: number): Uint8Array | undefined {
+    return this.#at(id, (at) => {
+      const end = at + 8 + this.#view.getUint32(at + 4, true);
+      return this.#view.getUint16(at, true) === BLOB && end <= this.#data.length ? this.#data.slice(at + 8, end) : undefined;
+    });
   }
 
   // The names of custom properties, by their numbers.
@@ -158,7 +170,7 @@ function isoDate(milliseconds: number): string | undefined {
 // ---- writing ----
 
 // The two streams with their names, as `writeCfb` takes them.
-export function writeOleProperties(properties: DocumentProperties): [name: string, data: Uint8Array<ArrayBuffer>][] {
+export function writeOleProperties(properties: DocumentProperties, macroSignature?: Uint8Array): [name: string, data: Uint8Array<ArrayBuffer>][] {
   const known = (names: Readonly<Record<number, TextKey>>): Property[] => Object.entries(names).flatMap(([id, key]): Property[] => {
     const text = properties[key], value = text && (DATES.has(key) ? fileTime(text) : typed(LPSTR, text));
     return value ? [[Number(id), value]] : [];
@@ -168,12 +180,15 @@ export function writeOleProperties(properties: DocumentProperties): [name: strin
   if (properties.revision !== undefined) summary.push([REVISION, typed(LPSTR, String(properties.revision))]);
   if (minutes > 0) summary.push([EDIT_TIME, bytes(12, (view) => { view.setUint32(0, FILETIME, true); view.setBigUint64(4, BigInt(Math.round(minutes)) * 600_000_000n, true); })]);
 
+  const more = known(IN_DOCUMENT);
+  if (macroSignature) more.push([MACRO_SIGNATURE, blob(macroSignature)]);
+
   const custom = Object.entries(properties.custom ?? {});
   const named: Property[] = custom.map(([, value], i) => [i + 2, writeValue(value)]);
   if (custom.length) named.unshift([DICTIONARY, dictionary(custom.map(([name]) => name))]);
   return [
     [SUMMARY, writeSets([[SUMMARY_SET, summary]])],
-    [DOCUMENT_SUMMARY, writeSets([[DOCUMENT_SET, known(IN_DOCUMENT)], ...(custom.length ? [[CUSTOM_SET, named] as const] : [])])],
+    [DOCUMENT_SUMMARY, writeSets([[DOCUMENT_SET, more], ...(custom.length ? [[CUSTOM_SET, named] as const] : [])])],
   ];
 }
 
@@ -182,6 +197,12 @@ type Property = readonly [id: number, value: Uint8Array];
 function bytes(length: number, fill: (view: DataView) => void): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(length);
   fill(new DataView(out.buffer));
+  return out;
+}
+
+function blob(data: Uint8Array): Uint8Array<ArrayBuffer> {
+  const out = bytes(8 + data.length, (view) => { view.setUint32(0, BLOB, true); view.setUint32(4, data.length, true); });
+  out.set(data, 8);
   return out;
 }
 

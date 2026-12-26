@@ -67,7 +67,8 @@ async function theirsOf(book: Workbook, seconds: number): Promise<Workbook | und
   rmSync(out, { recursive: true, force: true });
   const env = { ...process.env, TMPDIR: directory, HOME: directory, SAL_USE_VCLPLUGIN: 'svp', LC_ALL: 'en_US.UTF-8' };
   try {
-    execFileSync('soffice', [`-env:UserInstallation=file://${profile}`, '--headless', '--norestore', '--convert-to', 'xlsx', '--outdir', out, join(directory, `asked.${format}`)], { env, timeout: seconds * 1000, killSignal: 'SIGKILL', stdio: 'pipe' });
+    // `timeout` ends all that the script has started as well.
+    execFileSync('timeout', ['-s', 'KILL', String(seconds), 'soffice', `-env:UserInstallation=file://${profile}`, '--headless', '--norestore', '--convert-to', 'xlsx', '--outdir', out, join(directory, `asked.${format}`)], { env, stdio: 'pipe' });
   } catch { /* what is missing then is seen */ }
   return existsSync(join(out, 'asked.xlsx')) ? read(readFileSync(join(out, 'asked.xlsx'))) : undefined;
 }
@@ -91,13 +92,13 @@ function same(a: Answer, b: Answer): boolean {
 
 interface Tally { right: number; own: number; wrong: number; readonly examples: string[] }
 const tallies = new Map<string, Tally>(), ways = new Map<string, number>(), lines: string[] = [];
-const AT_ONCE = 1000, FEWEST = 32;          // formulas in a workbook, also after halving one that LibreOffice does not finish
+const AT_ONCE = 1000, FEWEST = 2;           // formulas in a workbook, also after halving one that LibreOffice does not finish
 const endless: string[] = [];
 async function compareAll(piece: readonly Asked[]): Promise<void> {
-  const book = workbook(piece), theirs = await theirsOf(book, piece.length < AT_ONCE ? 20 : 60);
+  const book = workbook(piece), theirs = await theirsOf(book, piece.length < AT_ONCE / 2 ? 12 : 30);
   if (!theirs) {
     const half = piece.length >> 1;
-    if (half < FEWEST) return void endless.push(...piece.map(({ formula }) => formula));
+    if (piece.length < FEWEST) return void endless.push(...piece.map(({ formula }) => formula));
     await compareAll(piece.slice(0, half));
     return compareAll(piece.slice(half));
   }
@@ -135,6 +136,6 @@ for (const [name, { right, own, wrong, examples }] of [...tallies].filter(([, { 
   for (const example of examples.slice(0, Number(options.examples))) console.log(`    ${example}`);
 }
 console.log([...ways].sort((a, b) => b[1] - a[1]).map(([way, times]) => `${times}  ${way}`).join('\n'));
-if (endless.length) console.log(`${endless.length} formulas among which LibreOffice does not come to an end: ${endless.slice(0, 3).join('  ')}…`);
+if (endless.length) console.log(`LibreOffice does not come to an end with ${endless.join('  ')}`);
 console.log(`${asked.size} formulas of ${tallies.size} functions, seed ${options.seed}: ${totals.right} agree, ${totals.own} LibreOffice's own ways, ${totals.wrong} differ`);
 if (options.json) writeFileSync(options.json, lines.join('\n'));

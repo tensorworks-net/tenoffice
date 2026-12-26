@@ -16,7 +16,7 @@ import type { Markup } from './inlines.ts';
 import { editedTable } from './edited-table.ts';
 import { quoteOf } from './facts.ts';
 import type { SourceOptions } from './formatter.ts';
-import { allLines, LINES, linesTo, placeAfter, type Place } from './guess.ts';
+import { allLines, linesOn, linesTo, placeAfter, type Place } from './guess.ts';
 import { firstPage, layPage } from './pages.ts';
 import type { Sections } from './sections.ts';
 import { Source } from './source.ts';
@@ -92,25 +92,24 @@ export class WordLayout {
   // ---- what is not laid out yet ----
 
   // How many pages there will be, with those before the first one here. A guess until all are there.
-  get count(): number { return this.before + (this.complete ? this.#pages.length : this.#guessed(allLines(this.document.body))); }
+  get count(): number { return this.before + (this.#goesOnFrom ? Math.ceil(this.#guessed(allLines(this.document.body)) - ROUNDED) : this.expected.length); }
   // How many pages are before the first one here: none, but in what `startingAt` makes.
   get before(): number { return this.#from?.before ?? 0; }
   // Whether the pages that there are go as far as that.
-  reaches({ block, row = 0 }: Place): boolean {
+  reaches(place: Place): boolean {
     const next = this.#pages.at(-1)?.next?.at;
-    return this.complete || (next !== undefined && (next.block > block || (next.block === block && (next.row ?? next.offset ?? 0) > row)));
+    return this.complete || (next !== undefined && isBefore(place, next));
   }
   // The page that something is on, and where a page begins: guesses as long as it is not there, as good as that of `count`.
   pageOf(place: Place): number {
-    if (!this.reaches(place)) return Math.min(this.before + this.#guessed(linesTo(this.document.body, place)), this.count) - 1;
-    const after = this.#pages.findIndex(({ start: { at } }) => at.block > place.block || (at.block === place.block && (at.row ?? 0) > (place.row ?? 0)));
-    return this.before + Math.max(0, (after < 0 ? this.#pages.length : after) - 1);
+    const { expected } = this, after = expected.findIndex(({ start: { at } }) => isBefore(place, at));
+    if (after >= 0 || !this.#goesOnFrom || this.reaches(place)) return this.before + Math.max(0, (after < 0 ? expected.length : after) - 1);
+    return Math.min(this.before + Math.floor(this.#guessed(linesTo(this.document.body, place)) + ROUNDED), this.count - 1);
   }
   placeOf(page: number): Place {
-    const there = this.#pages[page - this.before], { body } = this.document, last = this.#pages.at(-1)?.next;
-    if (there) return { block: there.start.at.block, ...(there.start.at.row && { row: there.start.at.row }) };
-    const lines = last ? linesTo(body, last.at) + (page - this.before - this.#pages.length) * this.#perPage : (page - this.before) * this.#perPage + this.#linesBefore;
-    return placeAfter(body, Math.max(0, lines));
+    const { expected, document: { body } } = this, { block, row } = expected[page - this.before]?.start.at ?? {};
+    if (block !== undefined) return { block: Math.min(block, body.blocks.length - 1), ...(row && { row }) };
+    return placeAfter(body, this.#linesThere + Math.max(0, page - this.before - expected.length) * this.#perPage);
   }
 
   // Another layout of the same document, for whoever goes to a place far ahead and cannot wait for the pages before it. It begins
@@ -124,19 +123,20 @@ export class WordLayout {
     return new WordLayout(this.context, { totals: this.#totals, from: { at, before, number } });
   }
 
-  get #linesBefore(): number { return this.#from ? linesTo(this.document.body, this.#from.at) : 0; }
-  // Lines on a page, as many as there were so far.
+  // Where the pages that are known end, those of an earlier version included; undefined if that is the end of the document.
+  get #goesOnFrom(): Place | undefined {
+    const last = this.expected.at(-1);
+    return last ? last.next?.at : this.#from?.at ?? { block: 0 };
+  }
+  // How many lines of the document they have, and how many go on one. The first pages are often emptier than the others, so a
+  // full one is counted with them.
+  get #linesThere(): number { return linesTo(this.document.body, this.#goesOnFrom ?? { block: this.document.body.blocks.length }); }
   get #perPage(): number {
-    const { body } = this.document, last = this.#pages.at(-1), until = last?.next ? linesTo(body, last.next.at) : allLines(body);
-    return last ? Math.max(1, (until - this.#linesBefore) / this.#pages.length) : LINES;
+    const begun = this.#from ? linesTo(this.document.body, this.#from.at) : 0;
+    return Math.max(1, (this.#linesThere - begun + linesOn(this.context.source.sections.list[0]!.props)) / (this.expected.length + 1));
   }
-  // So many pages for so many lines of the document. An earlier version knows better than that.
-  #guessed(lines: number): number {
-    const { body } = this.document, last = this.#pages.at(-1), all = allLines(body), former = this.expected.length;
-    if (former > this.#pages.length) return Math.max(1, Math.round((former * (lines - this.#linesBefore)) / Math.max(1, all - this.#linesBefore)));
-    const from = last?.next ? linesTo(body, last.next.at) : this.#linesBefore;
-    return this.#pages.length + Math.max(1, Math.ceil((lines - from) / this.#perPage));
-  }
+  // So many pages from the first one here to that line, with a part of the last.
+  #guessed(lines: number): number { return this.expected.length + Math.max(0, lines - this.#linesThere) / this.#perPage; }
 
   // ---- making pages ----
 
@@ -300,6 +300,9 @@ export class WordLayout {
 }
 
 const MOST_RECOUNTS = 3;
+const ROUNDED = 1e-6;                      // so much of a page is none
+const isBefore = (one: Place, other: Cursor): boolean =>
+  one.block < other.block || (one.block === other.block && (other.row ? (one.row ?? 0) < other.row : other.offset !== undefined && !one.row));
 const SHARED = ['headers', 'section', 'settings', 'media', 'noteSeparators'] as const; // beside the styles, which the formatter goes by
 
 // The section that a block is in.

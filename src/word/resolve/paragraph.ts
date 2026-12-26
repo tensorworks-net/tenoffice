@@ -159,8 +159,8 @@ function resolve(sheet: StyleSheet, place: Place, style: string | undefined, bel
   const { indentFirstChars: firstChars } = result;
   result = inPoints(result, below.character.size ?? 10);
   // Word has no use for these in a table ([MS-OI29500] 2.1.46, 2.1.49, 2.1.66), except that since Word 2013 rows break
-  // only where widow control lets them.
-  if (place.table) result = { ...result, keepLines: false, mirrorIndents: false, ...(isOlder(sheet.document.settings) && { widowControl: false }) };
+  // only where widow control and lines that are kept together let them (word-rules2.docx Q3a, Q3b).
+  if (place.table) result = { ...result, mirrorIndents: false, ...(isOlder(sheet.document.settings) && { widowControl: false, keepLines: false }) };
   const heading = /^heading ([1-9])$/i.exec((style !== undefined && entryOf(sheet.document.styles, style)?.name) || '');
   if (heading) result = { ...result, outlineLevel: Number(heading[1]) - 1 };
 

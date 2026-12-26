@@ -13,11 +13,13 @@ How several people edit one document, and how undo works. The code is `src/core/
 | `history.ts`, `known.ts`, `inbox.ts` | the changes that were taken in, what their makers knew, and those that wait for others |
 | `check.ts` | which changes are refused |
 | `sequence.ts`, `elements.ts` | order, and what the elements of a sequence are in a value: characters, items, rows, columns |
+| `orders.ts`, `arrangement.ts` | the texts, lists and lines of a document that changes have gone to, and stretches of text that were moved |
 | `state.ts`, `grids.ts` | what is remembered of the values that changes have gone to, and what an application gives for a grid |
 | `taking-back.ts` | what is undone of something that others have gone on with |
 | `pieces.ts` | a large edit as several changes, so that nobody has to wait long while one is taken in |
 | `versions.ts` | the versions of a document, and what has changed from one to another, by whom |
 | `carry-over.ts` | what someone did who was away while the history was shortened |
+| `reuniting.ts` | putting right what comes of two who have worked apart |
 | `binary/` | changes as bytes |
 | `presence.ts` | who else is here, and what they have selected |
 
@@ -28,6 +30,7 @@ things are stored:
 | --- | --- |
 | `room.ts` | the side of the server: takes changes, refuses, stores, tells the others |
 | `link.ts` | the side of the browser: connects, keeps and sends what one writes, comes back after a day |
+| `line.ts` | its connection, which is made again whenever it is lost |
 | `connection.ts`, `storage.ts` | the two interfaces that an application fills in, each with one for memory |
 | `indexed-db.ts` | the storage of a browser |
 | `journal.ts`, `message.ts` | how a document and its changes are stored, and what is sent |
@@ -41,8 +44,8 @@ things are stored:
 `examples/together` is all of it at work: a server without packages, and a page with two editors, for a document, a workbook or a
 presentation.
 
-What only workbooks need is in `src/sheets/edit`: `shared.ts`, `canonical.ts`, `marks.ts`, `axis.ts`, `cells.ts`, `places.ts`,
-`carried.ts`, `texts.ts`, `fits.ts`.
+What only workbooks need is in `src/sheets/edit`: `shared.ts`, `canonical.ts`, `marks.ts`, `ends.ts`, `axis.ts`, `cells.ts`, `places.ts`,
+`carried.ts`, `apart.ts`, `texts.ts`, `fits.ts`.
 
 ## The idea
 
@@ -67,16 +70,23 @@ order:
 | property | the latest wins: the one whose maker knew of the most changes, then the higher client |
 | list, text | all insertions stay, in the same order for all; an element is there unless a deletion of it is on |
 | moving in a list | the element is where the latest move that is on put it, once, and edits inside it follow it there |
+| moving a stretch of text | it is where the latest move put it, once, and what others write, format or delete in it follows it there |
 | formatting | each property of each character is a register. Text typed into a stretch that someone else is formatting is formatted too |
 | cell | its content is a register, and so is each property of its format: one person's value and another's color are both there |
 | sorting cells, moving rows | what somebody enters goes along with its row. Of two who sort the same rows the later one has their way |
 
 What two people write at the same place is never mixed, forward or backward. `sequence.ts` keeps the tree that settles it.
 
-## What is moved into another list
+## What is moved
 
-Within a list, what is moved stays what it is. From one list to another (a shape into a group or onto another slide, a
-paragraph into a cell) it is taken out here and put in there, as something new. What somebody else does to it at the same
+Within a list, what is moved stays what it is, and so does a stretch within a text: a paragraph that is dragged elsewhere or pushed up
+with Alt+Shift+arrow, a chapter, paragraphs that are sorted. The operation is `{ path, move, count, to }` for both. In a text its letters keep
+their places in the tree, and only a place is put in where they go (`arrangement.ts`); they are shown behind that, with all that comes
+in among them later. Of two who move overlapping stretches at once the later one has all of theirs, the other one what is left.
+Cutting and pasting is not moving: these are two commands, and nobody knows at the first what the second will be.
+
+From one list or text to another (a shape into a group or onto another slide, a paragraph into a cell) it is taken out here and put in
+there, as something new. What somebody else does to it at the same
 moment, without having heard of the move yet, goes to the old one. It is not seen, though it is there again if the move is
 undone. While people are connected that is a letter or two; it matters to those who work apart for a while.
 
@@ -87,8 +97,7 @@ and leave out each that would put something into itself. But then whether a move
 other lists too. One that is undone, or comes late, can bring another one into force somewhere else in the document, and all
 of them have to be gone through again. Everything that follows operations, from the selection to the tracked changes of Word
 and the references of a workbook, would have to know one that takes from one place and gives to another. And it would not
-help with a paragraph, which is no item but a stretch of letters: what is typed into its middle has to go where the
-stretch has gone, also when two people have moved two that overlap. We know of no good answer to that. So it is left as it is.
+help with a paragraph that goes into a cell: what `arrangement.ts` does holds within one tree, and there are two. So it is left as it is.
 
 ## What a change says
 
@@ -160,7 +169,8 @@ means nothing. Three commands do: sorting, removing duplicates, and moving rows,
 - Who deletes a row deletes what they saw in it, also if somebody else has sorted meanwhile and something else stands there now.
 - What stays as it is: rows that are moved are new rows with the old contents. If two people move the same one at once, it is
   in one of the two places, and there is an empty row at the other. If one deletes an article, and another one sorts and then
-  deletes the same article, both not having heard of the first, two rows are gone, and with the second whatever stands there.
+  deletes the same article, both not having heard of the first, two rows are gone, and with the second whatever stands there. Between
+  people who are connected that takes the same second. After days apart it is put right (Days apart, below).
 
 References are harder: when a row comes in, `=A5` has to become `=A6`, everywhere, for everyone, in any order of arrival.
 So there are two workbooks.
@@ -342,6 +352,37 @@ Against a server that says what makes sense and is not true nobody can do anythi
 A connection over HTTP takes one of the six that a browser opens to a server. With HTTP/2 there are as many as one likes, and
 with a WebSocket it does not matter.
 
+## Days apart
+
+Merging sees to it that all have the same document and that nothing is lost. After a flight on which one has made two thousand edits, while
+ten others made five thousand, that is not all a person would call right. `editor.reunite(known)` looks at what has come of it, `known`
+being the version that both had, and corrects what neither side meant (`reuniting.ts`, for sheets `apart.ts`). `Link` does so whenever
+somebody comes back with changes of their own, and `carry` when the history was begun anew meanwhile. It is an ordinary edit of whoever
+comes back: one step to undo, and nothing that the others have to know of.
+
+| One of them | and the other | what comes of it |
+| --- | --- | --- |
+| deletes a paragraph | writes in it | what was written is a paragraph of its own, and does not stick to the next one |
+| writes a paragraph behind another | does so too, behind the same | two paragraphs, each whole, one after the other |
+| writes entries in the next empty rows of a sheet | does so too | the rows of whoever comes back are put below, whole |
+| sorts a sheet, or moves rows | deletes some of them, or enters something | every row is whole, there once, and those that were deleted are gone |
+| deletes a slide | puts a shape on it | the slide is gone, and the shape with it, unless the deletion is undone |
+| replaces a word | replaces the same word | both words stand there: nobody can know which one is meant |
+
+`test/apart.test.ts` does that at random with plausible work in all three applications (chapters moved, sheets sorted, slides copied), and
+looks whether a person would find words glued together, paragraphs or rows that are there twice, torn or empty. With 200 edits against
+500, in 40 rounds for sheets and 30 for texts and for slides, nothing of the kind was left but two words where both had replaced the same
+one. With 800 against 2,000 in a sheet one round of six had one empty row: somebody had sorted content away from a row that was new.
+
+2,000 edits against 5,000 (`test/apart.speed.ts`, on a server that had 24 other things to do, so half of it is to be expected elsewhere):
+
+| | text | sheet | slides |
+| --- | --- | --- | --- |
+| what the one and the others send | 58 KB, 146 KB | 218 KB, 776 KB | 81 KB, 203 KB |
+| whoever comes back takes in what the others did | 1.3 s | 2.5 s | 0.6 s |
+| and puts right what does not fit | 0.07 s | 2.2 s | 0.03 s |
+| the room takes in theirs | 1.1 s, in slices | 2.3 s, in slices | 0.2 s |
+
 ## Without a room
 
 `core/edit` can be had alone. Give every participant the same original document, pass `editor.changes(since)` around, call
@@ -385,9 +426,9 @@ something, others go on, and then I undo. `test/undo.test.ts` has a test for eac
 | I replace all of something, they change one of them | all others are back, theirs stays |
 | I sort, they change one of the values | all is in the old order, and the value is with what it belongs to |
 
-One thing one may not expect: text that is dragged elsewhere is taken out here and put in there, so what others write in it stays at
-the new place when that is undone. The table says what we take a person to expect. It has not been compared with Google Docs and
-Word by trying each row there.
+One thing one may not expect: text that is dragged into another text, such as a cell, or cut and pasted, is taken out here and put in
+there, so what others write in it stays at the new place when that is undone. The table says what we take a person to expect. It has not
+been compared with Google Docs and Word by trying each row there.
 
 How: `Replica.undo` switches the changes of a step off, as `toggle` does. If something that the step brought in holds work of
 others (letters or things that are still there, a value that is in force, an answer), `taking-back.ts` leaves the step on and
@@ -506,3 +547,22 @@ Until somebody else has a letter it takes 72 ms, and with 95 of 100 no longer th
 whoever wrote it, for there is one every 50 ms (`every`), and up to 50. Then the room collects what comes for as long as that, and
 stores it, which takes 1.4 ms or, once in a while, 27. To take it in takes 1.5 ms. A smaller `every` makes all of that shorter
 and the server busier.
+
+**One large edit** is many changes, one step to undo, and the room answers others between any two of them; so does a page that takes it
+in. Ann types while Bob does something large, and Cathy looks on (`test/huge.speed.ts`, on a server that had 24 other things to do), in
+milliseconds:
+
+| What Bob does | Ann's longest letter until Cathy has it, half of them within | longest block of the room | longest frame of Ann's page, of Cathy's |
+| --- | --- | --- | --- |
+| nothing | 216, 37 | 23 | 24, 18 |
+| pastes 300 pages | 630, 68 | 33 | 74, 73 |
+| replaces every "the" in them | 2,119, 124 | 109 | 102, 78 |
+| makes all of it bold | 734, 54 | 126 | 137, 132 |
+| pastes 50,000 cells | 713, 105 | 56 | 134, 132 |
+| sorts 50,000 cells | 1,158, 100 | 82 | 164, 88 |
+| pastes 200,000 cells | 799, 145 | 19 | 144, 18 |
+| pastes 100 slides | 58, 17 | 53 | 44, 30 |
+
+On a quieter server the letters beside 300 pages took 353 ms at most and half of them 29. So a letter usually keeps within the 100 ms, and
+the one that meets the largest piece does not: it waits for the message before it, for the disk (`fsync`), and for whatever else the machine does.
+The room itself is never busy for longer than about a tenth of a second.

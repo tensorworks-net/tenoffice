@@ -11,7 +11,7 @@
 //   const stop = input.listen(element);
 //
 // While somebody writes in a cell, `input.editing` says what stands there and where the caret is, and nothing is in the workbook
-// until Enter; it stays open if it is a formula that cannot be read (`readFormula` says why). The application shows it over the cell;
+// until Enter; it stays open if it is a formula that cannot be read, and `editing.problem` says why. The application shows it over the cell;
 // `editing` of `paintWindow` leaves that free. In a formula the arrows and the pointer pick references, on other sheets too:
 // `input.show(index)` goes there. `input.places` are those it has, in the colors in which `marks` paints them.
 //
@@ -63,7 +63,7 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> impleme
   constructor(options: SheetInputOptions, state = new SheetState(options)) {
     const writing = writingIn(options, state), begun = state.prepare(options.editor.document); // now, for the first click may be the first that happens here
     begun.catch(() => {});                 // and when somebody clicks it is tried again
-    const commands = sheetCommands(options, state, writing, (command) => { state.prepare(options.editor.document).then(() => { this.run(command); }).catch(() => {}); });
+    const commands = sheetCommands(options, state, writing, (command, join) => { state.prepare(options.editor.document).then(() => { this.run(command, join); }).catch(() => {}); });
     super({ ...options, changed: () => { state.settle(); options.changed?.(); } }, commands);
     this.#state = state;
     this.#options = options;

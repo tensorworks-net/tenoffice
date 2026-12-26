@@ -67,7 +67,7 @@ def named(roots, files, base):
                 if name in styles[(id(root), element.getparent().tag, element.get(NS['style'] + 'family'))]: yield f'two styles {element.get(NS["style"] + "family")} with one name'
                 styles[(id(root), element.getparent().tag, element.get(NS['style'] + 'family'))].add(name)
                 styles[element.get(NS['style'] + 'family')].add(name)
-            elif tag == 'text:list-style': lists.add(name)
+            elif tag in ('text:list-style', 'text:outline-style'): lists.add(name or 'Outline')
             elif tag == 'style:master-page': pages.add(name)
             elif tag == 'style:page-layout': layouts.add(name)
             elif tag.startswith('draw:') and element.get(NS['draw'] + 'name') is not None: others.add((tag, element.get(NS['draw'] + 'name')))
@@ -83,6 +83,7 @@ def named(roots, files, base):
                 if key == 'text:style-name': families = None if tag.startswith('text:list') and tag != 'text:list-item' or tag in ('text:outline-style',) else ('section',) if tag in ('text:section', 'text:table-of-content', 'text:index-title', 'text:alphabetical-index', 'text:table-index', 'text:illustration-index', 'text:object-index', 'text:user-index', 'text:bibliography') else ('ruby',) if tag == 'text:ruby' else ('text',) if tag in ('text:span', 'text:a', 'text:ruby-text', 'text:linenumbering-configuration', 'text:notes-configuration', 'text:index-entry-text', 'text:index-entry-page-number', 'text:index-entry-span', 'text:index-entry-chapter', 'text:index-entry-tab-stop', 'text:index-entry-link-start', 'text:index-entry-link-end', 'text:index-entry-bibliography') or tag.startswith('text:list-level') or tag == 'text:outline-level-style' else ('paragraph',)
                 if key == 'table:style-name': families = (TABLE.get(local),) if TABLE.get(local) else None
                 if key == 'draw:text-style-name' or key == 'draw:text-style-name': families = ('paragraph',)
+                if tag.endswith('-template') and tag.startswith('text:'): families = None # LibreOffice names those of its own there, and has them
                 if families and not any(value in styles[family] for family in families): yield f'{tag} @{key} is not there ({"/".join(families)})'
                 if key == 'style:parent-style-name' and value not in styles[element.get(NS['style'] + 'family')]: yield f'{key} is not there ({element.get(NS["style"] + "family")})'
                 if key == 'text:style-name' and tag == 'text:list' and value not in lists or key == 'style:list-style-name' and value not in lists: yield f'{tag} @{key} is not there (list)'

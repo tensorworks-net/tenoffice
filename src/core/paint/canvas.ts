@@ -11,7 +11,7 @@ import { applyEffects } from './canvas/effects.ts';
 import { filteredImage } from './canvas/filters.ts';
 import { drawLasting, newPainting } from './canvas/lasting.ts';
 import { composite, createLayer, layerOf } from './canvas/layer.ts';
-import { type Context, inParts, matrixOf, type Painter, type PaintOptions, placed, scaleOf, strokeWith, trace } from './canvas/painter.ts';
+import { type Context, inParts, matrixOf, type Painter, type PaintOptions, placed, prepareForTexts, scaleOf, strokeWith, trace } from './canvas/painter.ts';
 import { cutThemselves, drawSprite, isOnePicture } from './canvas/sprites.ts';
 import { paintAfter, type Shown } from './canvas/still.ts';
 import { fillWith, styleOf, withMask } from './canvas/style.ts';
@@ -34,6 +34,7 @@ export function paintBehind(context: Context, group: GroupItem, options: PaintOp
 
 function painterOf(context: Context, options: PaintOptions): Painter {
   const { width, height } = context.canvas;
+  prepareForTexts(context);
   const visible = transformRect(invertMatrix(matrixOf(context)), { x: 0, y: 0, width, height });
   return {
     ...options,

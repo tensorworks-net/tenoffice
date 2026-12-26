@@ -42,7 +42,7 @@ export function drawCartesian(plots: readonly PlotView[], arrangement: Arrangeme
     ...axes.flatMap(({ view }) => axisLine(view, inner, kit)),
     ...drawn.flatMap(({ items }) => items),
     ...axes.flatMap(({ view }) => axisLabels(view, inner, kit)),
-    ...(table?.paint(inner) ?? []),
+    ...(table?.paint({ ...inner, height: inner.height + Math.max(0, ...axes.map(({ side, labels }) => (side === 'bottom' ? labels : 0))) }) ?? []),
     ...drawLabels(drawn.flatMap(({ marks }) => marks), kit),
     ...axes.flatMap((one) => axisTitles(one, plotting, kit)),
   ];

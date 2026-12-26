@@ -1,10 +1,11 @@
 // Names for cells, values and formulas.
 import type { Op } from '../../core/document/op.ts';
+import { thereIs } from '../../core/error.ts';
 import { copyFormula } from '../formula/rewrite.ts';
 import { rewrite } from '../formula/tokens.ts';
 import type { DefinedName, Workbook } from '../model.ts';
 import { formatValue } from '../number/format.ts';
-import { nameProblem, type NameProblem } from '../names.ts';
+import { checkName, nameProblem, type NameProblem } from '../names.ts';
 import { areaName, areaOf, parseArea, sameName, scanPrefix, type SheetPrefix } from '../refs.ts';
 import { readFormula } from './formulas.ts';
 import { nothing, selected, usedPart, valuesOf, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';
@@ -23,9 +24,8 @@ export function addName(
   workbook: Workbook, selection: SheetSelection, { name, formula, scope, comment }: NewName,
   { locale }: Pick<EditContext, 'locale'> = {},
 ): SheetCommand {
-  if (nameProblem(workbook, name, scope === undefined ? {} : { scope })) return nothing(selection);
+  checkName(workbook, name, scope === undefined ? {} : { scope });
   const text = formula === undefined ? placesOf(workbook, selection) : anchored(workbook, selection, formula, locale);
-  if (text === undefined) return nothing(selection);
   const made = { name, formula: text, ...(scope !== undefined && { sheet: scope }), ...(comment && { comment }) };
   return { ops: [inserted(workbook, [made])], selection };
 }
@@ -38,23 +38,19 @@ function placesOf(workbook: Workbook, selection: SheetSelection): string {
 }
 
 // Relative places in names count from A1. Those without a sheet are on the one where the name is made.
-function anchored(workbook: Workbook, selection: SheetSelection, text: string, locale: string | undefined): string | undefined {
+function anchored(workbook: Workbook, selection: SheetSelection, text: string, locale: string | undefined): string {
   const { sheet, active: { row, column } } = selected(workbook, selection);
-  try {
-    const formula = readFormula(text.replace(/^\s*=/, ''), workbook, locale), prefix: SheetPrefix = { sheet: sheet.name };
-    return copyFormula(rewrite(formula, ({ type, text: part }) => {
-      const area = type === 'area' ? parseArea(part) : undefined;
-      return area && !area.sheet ? areaName({ ...area, sheet: prefix }) : part;
-    }), -row, -column, true);
-  } catch {
-    return undefined;
-  }
+  const formula = readFormula(text.replace(/^\s*=/, ''), workbook, locale), prefix: SheetPrefix = { sheet: sheet.name };
+  return copyFormula(rewrite(formula, ({ type, text: part }) => {
+    const area = type === 'area' ? parseArea(part) : undefined;
+    return area && !area.sheet ? areaName({ ...area, sheet: prefix }) : part;
+  }), -row, -column, true);
 }
 
 // The formula of a name as it is meant from the active cell: what the dialog shows.
 export function nameFormula(workbook: Workbook, selection: SheetSelection, item: number): string {
   const { active: { row, column } } = selected(workbook, selection);
-  return copyFormula(workbook.names[item]!.formula, row, column, true);
+  return copyFormula(thereIs(workbook.names[item], `name ${item}`).formula, row, column, true);
 }
 
 // Formulas follow a name that is changed.
@@ -62,11 +58,8 @@ export function changeName(
   workbook: Workbook, selection: SheetSelection, item: number, { name, formula, comment }: Partial<Omit<NewName, 'scope'>>,
   { locale }: Pick<EditContext, 'locale'> = {},
 ): SheetCommand {
-  const old = workbook.names[item], text = formula === undefined ? undefined : anchored(workbook, selection, formula, locale);
-  if (
-    !old || (formula !== undefined && text === undefined) ||
-    (name !== undefined && nameProblem(workbook, name, { ...(old.sheet !== undefined && { scope: old.sheet }), except: old.name }))
-  ) return nothing(selection);
+  const old = thereIs(workbook.names[item], `name ${item}`), text = formula === undefined ? undefined : anchored(workbook, selection, formula, locale);
+  if (name !== undefined) checkName(workbook, name, { ...(old.sheet !== undefined && { scope: old.sheet }), except: old.name });
   const path = ['names', item], isNew = name !== undefined && name !== old.name;
   return {
     ops: [
@@ -96,8 +89,10 @@ function renamed({ names, ...workbook }: Workbook, old: DefinedName, to: string)
   }));
 }
 
-export const removeName = (workbook: Workbook, selection: SheetSelection, item: number): SheetCommand =>
-  (workbook.names[item] ? { ops: [{ path: ['names'], at: item, remove: 1, insert: [] }], selection } : nothing(selection));
+export function removeName(workbook: Workbook, selection: SheetSelection, item: number): SheetCommand {
+  thereIs(workbook.names[item], `name ${item}`);
+  return { ops: [{ path: ['names'], at: item, remove: 1, insert: [] }], selection };
+}
 
 // Names each row or column of the selection by the text at its edge. What cannot be in a name becomes _.
 export function namesFromEdges(

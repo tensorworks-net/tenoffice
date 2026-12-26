@@ -1,6 +1,6 @@
 // The commands on text for slides: those of core/text/edit with what slides know of styles, and a few that only
 // slides have. Selections are of text, or from one cell of a table to another.
-import { drawingAt, type Place } from '../../core/drawing/edit/index.ts';
+import { drawingAt } from '../../core/drawing/edit/index.ts';
 import { get, type Edit, type Op, type Path } from '../../core/document/op.ts';
 import * as common from '../../core/text/edit/index.ts';
 import type { TextContext, TextEdit, TextSelection } from '../../core/text/edit/index.ts';
@@ -32,10 +32,10 @@ export function onTexts(document: Presentation, texts: readonly Path[], command:
   return first ? command(common.select(first, 0, textLength(common.textOf(document, first))), textOfAll(filled)).ops : [];
 }
 
-// Puts the caret into a shape. One that had no text yet can have some then.
-export function openText(document: Presentation, { path }: Place): Edit<TextSelection | undefined> {
+// Puts the caret into a shape. One that had no text yet can have some then. Undefined: nobody can write in it.
+export function openText(document: Presentation, path: Path): TextEdit | undefined {
   const drawing = drawingAt(document, path), at = [...path, 'text'];
-  if (drawing?.type !== 'shape' || drawing.connector || drawing.locks?.includes('text')) return { ops: [], selection: undefined };
+  if (drawing?.type !== 'shape' || drawing.connector || drawing.locks?.includes('text')) return undefined;
   return { ops: drawing.text ? [] : [{ path: at, set: EMPTY_TEXT }], selection: common.caret(at, drawing.text ? common.paragraphEnd(drawing.text, drawing.text.blocks.length - 1) : 0) };
 }
 

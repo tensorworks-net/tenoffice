@@ -215,9 +215,9 @@ function writeLevel(level: ListLevel, index: number, outline: boolean, out: OdfO
   if (link) return xml(kind, { ...common, 'text:style-name': undefined, ...link.attributes }, link.children, place);
   if (level.format === 'bullet' && !outline) return xml('text:list-level-style-bullet', { ...common, 'text:bullet-char': [...level.text][0] ?? ' ' }, place, writeCharacter(look, writer));
   // The parts before and after the numbers, for programs that do not know the pattern.
-  const [, before = level.text, numbers = '', after = ''] = /^(.*?)(%\d(?:.*%\d)?)(.*)$/s.exec(level.text) ?? [], shown = (numbers.match(/%\d/g) ?? []).length;
+  const [, before = level.text, numbers = '', after = ''] = /^(.*?)(%\d(?:.*%\d)?)(.*)$/s.exec(level.text) ?? [], shown = (numbers.match(/%\d/g) ?? []).length, start = level.start ?? 0;
   return xml(kind, {
     ...common, 'loext:is-legal': toBoolean(level.legal || undefined), 'loext:num-list-format': level.text.replace(/%(\d+)/g, '%$1%'), 'style:num-prefix': before || undefined, 'style:num-suffix': after || undefined, 'style:num-format': !shown ? '' : level.format === 'custom' && isCustom(level.customFormat) ? level.customFormat : writeNumberFormat(level.format),
-    'text:start-value': (level.start ?? 0) !== 1 ? level.start ?? 0 : undefined, 'text:display-levels': shown > 1 ? Math.min(shown, index + 1) : undefined,
+    'text:start-value': start !== 1 && (start || level.format !== 'none') ? start : undefined, 'text:display-levels': shown > 1 ? Math.min(shown, index + 1) : undefined,
   }, place, writeCharacter(look, writer));
 }

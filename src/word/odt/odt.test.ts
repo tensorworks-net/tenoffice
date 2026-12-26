@@ -518,3 +518,38 @@ test('the text of a shape in a chart has its style in the file of the chart', as
   const [, style] = /<text:p text:style-name="([^"]*)">(?:<text:span[^>]*>)?in it/.exec(inner)!;
   expect(inner).toContain(`style:name="${style}"`);
 });
+
+test('there is one style called Standard, whether the document has a default style or only one that is called Normal', async () => {
+  const of = async (styles: WordDocument['styles']): Promise<number> => new TextDecoder().decode(await fodt.write!(withBody([paragraph([text('a')])], { styles }))).split('style:name="Standard" style:family="paragraph"').length - 1;
+  const normal = { type: 'paragraph', name: 'Normal' } as const;
+  expect([await of({}), await of({ Normal: normal }), await of({ Normal: { ...normal, default: true } })]).toEqual([1, 1, 1]);
+});
+
+test('a style of the file that is called Normal, beside Standard, stays another one', async () => {
+  const styles = '<style:style style:name="Standard" style:family="paragraph"/><style:style style:name="Normal" style:family="paragraph" style:parent-style-name="Standard"><style:text-properties fo:font-size="20pt"/></style:style><style:style style:name="Hyperlink" style:family="text"/>';
+  const document = await flat('<text:p text:style-name="Normal">a</text:p>', { styles }), names = ({ styles: all }: WordDocument): string[] => Object.values(all).map(({ name }) => name);
+  expect(names(document)).toEqual(['Normal', 'Normal (2)', 'Hyperlink']);
+  const written = new TextDecoder().decode(await fodt.write!(document)), said = [...written.matchAll(/<style:style style:name="(?:Standard|Normal|Hyperlink)"[^>]*>/g)].map(([element]) => /display-name="([^"]*)/.exec(element)?.[1]);
+  expect(said).toEqual([undefined, undefined, undefined]);
+  expect(names(await fodt.read!(new TextEncoder().encode(written)))).toEqual(names(document));
+});
+
+test('two styles of a document that LibreOffice would call alike have two names', async () => {
+  const styles: WordDocument['styles'] = { a: { type: 'paragraph', name: 'Normal', default: true }, b: { type: 'paragraph', name: 'Standard' }, c: { type: 'paragraph', name: 'Text body' }, d: { type: 'paragraph', name: 'Body Text' } };
+  const written = new TextDecoder().decode(await fodt.write!(withBody([paragraph([text('a')])], { styles })));
+  expect([...written.matchAll(/<style:style style:name="([^"]*)"(?: style:display-name="([^"]*)")? style:family="paragraph"/g)].slice(0, 4).map(([, name, shown]) => shown ?? name)).toEqual(['Standard', 'Standard (2)', 'Text body', 'Text body (2)']);
+});
+
+test('tab stops count from the indent, the regular ones and those that are set', async () => {
+  const styles = '<style:style style:name="Standard" style:family="paragraph"><style:paragraph-properties><style:tab-stops><style:tab-stop style:position="50pt"/></style:tab-stops></style:paragraph-properties></style:style>'
+    + '<style:style style:name="In" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-left="20pt"/></style:style>';
+  const document = await flat('<text:p text:style-name="In">a</text:p>', { styles }), { settings, styles: read } = document;
+  expect([settings.tabsFromIndent, read['In']!.paragraph?.tabs]).toEqual([true, [{ at: 50, align: 'clear' }, { at: 70 }]]);
+  const positions = async (indentStart: number, tabsFromIndent = true): Promise<unknown> => {
+    const written = new TextDecoder().decode(await fodt.write!({ ...document, settings: { ...settings, tabsFromIndent }, body: { blocks: [paragraph([text('a')], { style: 'In', indentStart })] } }));
+    return [...written.matchAll(/style:position="([^"]*)"/g)].map(([, at]) => at);
+  };
+  expect(await positions(20)).toEqual(['50pt', '50pt']);
+  expect(await positions(30)).toEqual(['50pt', '50pt', '40pt']);
+  expect(await positions(30, false)).toEqual(['50pt', '70pt']);
+});

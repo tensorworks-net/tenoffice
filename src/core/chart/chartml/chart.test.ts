@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Package } from '../../package/opc.ts';
 import { plainText } from '../../text/text.ts';
-import type { Chart } from '../model.ts';
+import type { Chart, LabelPosition, Plot, PlotType } from '../model.ts';
 import { chartOf, open, packed, written } from '../testing.ts';
 
 const numbers = (formula: string, ...values: number[]): string =>
@@ -162,4 +162,13 @@ describe('written the same', () => {
 test('a pie is written without the axes it may still have from what it was before', () => {
   const { xml } = written({ chart: { plots: [{ id: '1', type: 'pie', axes: ['c', 'v'] }], series: [], axes: [{ id: 'c', type: 'category', crosses: 'v' }, { id: 'v', type: 'value', crosses: 'c' }] }, media: {} });
   expect(xml).not.toMatch(/axId|catAx|valAx/);
+});
+
+test('labels are not said to be where Excel does not know them, for it takes the file for damaged', () => {
+  const placed = (type: PlotType, position: LabelPosition, grouping?: Plot['grouping']): string | undefined => written({ chart: {
+    plots: [{ id: '1', type, axes: ['c', 'v'], ...(grouping && { grouping }) }], axes: [{ id: 'c', type: 'category', crosses: 'v' }, { id: 'v', type: 'value', crosses: 'c' }],
+    series: [{ plot: '1', index: 0, values: { values: [1, 2] }, labels: { showValue: true, position, points: { 1: { position } } } }],
+  }, media: {} }).xml.match(/dLblPos val="\w+"/g)?.join(' ');
+  expect([placed('bar', 'top', 'clustered'), placed('bar', 'outsideEnd', 'stacked'), placed('area', 'top')]).toEqual([undefined, undefined, undefined]);
+  expect([placed('bar', 'outsideEnd', 'clustered'), placed('line', 'top')]).toEqual(['dLblPos val="outEnd" dLblPos val="outEnd"', 'dLblPos val="t" dLblPos val="t"']);
 });

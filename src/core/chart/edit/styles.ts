@@ -5,6 +5,7 @@ import { Draft } from '../../drawing/edit/draft.ts';
 import { addMedia } from '../../drawing/edit/media.ts';
 import type { Fill, Line } from '../../drawing/model.ts';
 import { entryOf } from '../../entries.ts';
+import { thereIs } from '../../error.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import { writeColorSheet } from '../chartml/color-sheet.ts';
 import { createChart, gray, solid, WHITE, type ChartKind } from '../create.ts';
@@ -25,7 +26,7 @@ import { countOf, isLined, isVaried, paintPoints, plotOf } from './points.ts';
 // A color for every series, or for every point where these are colored one by one. The newer kinds of charts color themselves
 // by a rule that is beside them; for surfaces it is the bands between two lines of the grid that have colors.
 export function setColors(document: unknown, selection: ChartSelection, palette: string | readonly Color[]): Edit<ChartSelection> {
-  const listed = typeof palette === 'string' ? entryOf(CHART_COLORS, palette) : palette.length ? (index: number): Color => palette[index % palette.length]! : undefined;
+  const listed = typeof palette === 'string' ? thereIs(entryOf(CHART_COLORS, palette), `palette '${palette}'`) : palette.length ? (index: number): Color => palette[index % palette.length]! : undefined;
   return onChart(document, selection, (draft, at, chart) => {
     if (!listed) return;
     if (chart.plots.some(isNewer)) return setRule(draft, at, chart, colorRule(palette)!);
@@ -111,9 +112,8 @@ export const CHART_STYLES: Readonly<Record<string, ChartStyle>> = {
 
 // Gives all parts the looks of a style; the colors of the series stay, and so does what is shown at all.
 export function setStyle(document: unknown, selection: ChartSelection, name: string): Edit<ChartSelection> {
-  const style = entryOf(CHART_STYLES, name);
+  const style = thereIs(entryOf(CHART_STYLES, name), `style '${name}'`);
   return onChart(document, selection, (draft, at, chart) => {
-    if (!style) return;
     const { area, plotArea, ink, title = {}, letters = {}, gridlines, fill, line, gapWidth, down = gray(0.65) } = style, isModern = chart.plots.some(isNewer);
     const look = (path: Path, values: ChartLook): void => { if (draft.get([...at, ...path]) || path.length === 1) draft.patch([...at, ...path], { fill: undefined, line: undefined, effects: undefined, ...values }); };
     const write = (path: Path, own: CharacterProps): void => { if (draft.get([...at, ...path])) setLetters(draft, [...at, ...path], { font: { size: 9, bold: false, caps: null, ...own } }); };

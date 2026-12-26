@@ -96,9 +96,9 @@ const borderType = ({ style }: BorderLine, isOfPage: boolean): number => {
 export const lineOfType = (type: number): string | undefined => LINES[type];
 
 function borderBytes(line: BorderLine, isOfPage: boolean): readonly [width: number, type: number, flags: number] {
-  const type = borderType(line, isOfPage);
+  const type = borderType(line, isOfPage), thinnest = line.width > 0 ? 1 : 0; // no width is not a thin line in LibreOffice, but a usual one
   return [
-    Math.min(255, Math.round(type < ART ? line.width * 8 : line.width)), type,
+    Math.min(255, Math.max(thinnest, Math.round(type < ART ? line.width * 8 : line.width))), type,
     Math.min(31, Math.round(line.space ?? 0)) | (line.shadow ? 32 : 0) | (line.frame ? 64 : 0),
   ];
 }

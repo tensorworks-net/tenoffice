@@ -360,7 +360,7 @@ test('a thing that moves is painted once, and from then on drawn where it is', (
 test('a group that will be there again is drawn once on a canvas of its own, and copied wherever it is moved', () => {
   const tile: Item = { type: 'group', items: [box(0, 0, 10, 10), box(5, 0, 10, 10, solid(GREEN))], clip: rectPath({ x: 0, y: 0, width: 12, height: 8 }), isLasting: true };
   const still = { moving: false }, at = (x: number) => moved(tile, x);
-  expect(frames([at(0)], still).made).toBe(0); // the first painting is there sooner without
+  expect(frames([at(0)], still).made).toBe(1); // the next painting is likely to show most of it again
   const { made, at: pixel } = frames([at(0), at(2), at(20.1)], still);
   expect(made).toBe(0);
   expect([pixel(21, 2), pixel(30, 2), pixel(33, 2)[3], pixel(21, 9)[3]]).toEqual([[255, 0, 0, 255], [0, 128, 0, 255], 0, 0]);

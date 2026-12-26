@@ -27,7 +27,7 @@ test('a page that would need more pixels than a canvas may have is less sharp', 
 });
 
 test('what was asked for last is what is shown, also if an earlier page has pictures to wait for', async () => {
-  const { canvas, calls } = canvasOf(), image = { type: 'image', x: 0, y: 0, width: 5, height: 5, media: 'gone' } as unknown as Page['scene'][number];
+  const { canvas, calls } = canvasOf(), image = { type: 'image', bounds: { x: 0, y: 0, width: 5, height: 5 }, image: 'gone' } as const;
   const first = showPage(canvas, page(10, 10, [image]), { density: 1, scale: 1 });
   await showPage(canvas, page(20, 20), { density: 1, scale: 1 });
   await first;

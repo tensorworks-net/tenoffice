@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { select } from '../edit/selection.ts';
 import { gapAt, turnReferences } from './picking.ts';
 import { sit } from './testing.ts';
 
@@ -92,4 +93,26 @@ test('the places of a formula are painted in the colors that they have in its te
   expect(places.map(({ at, end, areas: [area] }) => [at, end, area!.sheet])).toEqual([[1, 3, 0], [4, 9, 0], [10, 12, 0], [13, 22, 1]]);
   expect(new Set(places.map(({ color }) => color)).size).toBe(3);
   expect(at.input.marks()).toHaveLength(3); // on this sheet
+});
+
+test('cells of a table are picked by the names of its columns', () => {
+  const table = { id: 't', name: 'Sales', range: 'B2:D6', totals: true, columns: [{ name: 'Item' }, { name: 'Unit price' }, { name: 'Count' }] };
+  const cells = { B2: 'Item', C2: 'Unit price', D2: 'Count', B3: 'a', B4: 'b', B5: 'c', D3: 1, D4: 2, D5: 3 }, at = sit([{ cells, tables: [table] }, {}], 'F4');
+  const picked = (from: string, places: readonly string[]): string => {
+    at.editor.selection = select(0, from);
+    at.type('=');
+    at.drag(places);
+    const text = at.text();
+    at.press({ does: 'escape' });
+    return text;
+  };
+  expect(['D4', 'C4', 'D3', 'D2', 'D6', 'D8'].map((name) => picked('F4', [name]))).toEqual([
+    '=Sales[@Count]|', '=Sales[@[Unit price]]|', '=D3|', '=Sales[[#Headers],[Count]]|', '=Sales[[#Totals],[Count]]|', '=D8|',
+  ]);
+  const ranges = [['D3', 'D5'], ['C3', 'D5'], ['B3', 'D5'], ['B2', 'D6'], ['D2', 'D5'], ['C4', 'D4'], ['B4', 'D4'], ['D3', 'D4'], ['D5', 'E5']];
+  expect(ranges.map((places) => picked('F4', places))).toEqual([
+    '=Sales[Count]|', '=Sales[[Unit price]:[Count]]|', '=Sales|', '=Sales[#All]|', '=Sales[[#Headers],[#Data],[Count]]|',
+    '=Sales[@[Unit price]:[Count]]|', '=Sales[@]|', '=D3:D4|', '=D5:E5|',
+  ]);
+  expect([picked('D4', ['C4']), picked('D4', ['C3', 'C5'])]).toEqual(['=[@[Unit price]]|', '=[Unit price]|']);
 });

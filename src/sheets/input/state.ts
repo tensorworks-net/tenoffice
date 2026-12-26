@@ -3,6 +3,7 @@ import { applyAll, type Op } from '../../core/document/op.ts';
 import { PIXELS_PER_POINT } from '../../core/paint/show.ts';
 import type { EditorInputOptions, Pointer } from '../../core/text/edit/input/index.ts';
 import { select, type EditContext, type SheetSelection } from '../edit/selection.ts';
+import type { FormulaError } from '../formula/parse.ts';
 import { geometryOf } from '../layout/geometry.ts';
 import type { SheetHit } from '../layout/hit.ts';
 import type { Workbook } from '../model.ts';
@@ -16,6 +17,7 @@ export interface Editing extends Written {
   readonly isNew: boolean;                 // it began with typing over the cell, so that the arrows lead out of it
   readonly picked?: Picked;
   readonly sheet?: string;                 // the id of the sheet that is looked at for references, if it is not the one of the cell
+  readonly problem?: FormulaError;         // it was to be entered, and this is why it could not be, until something else is written
 }
 
 // The reference that was pointed at last: another takes its place until something is typed.

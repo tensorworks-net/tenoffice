@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { DocumentProperties } from './document.ts';
-import { readOleProperties, writeOleProperties } from './ole-properties.ts';
+import { readMacroSignature, readOleProperties, writeOleProperties } from './ole-properties.ts';
 
 const full: DocumentProperties = {
   title: 'Q&A', subject: 'Größe', author: 'Ann', lastAuthor: '山田', keywords: 'a, b', description: 'd', category: 'c', status: 'Draft', language: 'en-US',
@@ -13,6 +13,13 @@ const streams = (properties: DocumentProperties) => writeOleProperties(propertie
 
 test('all properties come back', () => {
   expect(readOleProperties(...streams(full))).toEqual(full);
+});
+
+test('what signs macros is beside the properties', () => {
+  const signature = Uint8Array.of(1, 2, 3, 4, 5), [[, summary], [, more]] = writeOleProperties(full, signature) as [[string, Uint8Array], [string, Uint8Array]];
+  expect(readMacroSignature(more)).toEqual(signature);
+  expect(readOleProperties(summary, more)).toEqual(full);
+  expect(readMacroSignature(streams(full)[1])).toBeUndefined();
 });
 
 test('either stream may be missing', () => {

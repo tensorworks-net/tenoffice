@@ -3,7 +3,7 @@
 // scripts whole.
 import { cssFamilies, type FontNames } from '../../fonts/css.ts';
 import type { Font, Paint, TextItem } from '../scene.ts';
-import { type Context, type Painter, setStroke } from './painter.ts';
+import { canSpace, type Context, type Painter, set, setStroke } from './painter.ts';
 import { styleOf, withMask } from './style.ts';
 
 export function drawText(painter: Painter, item: TextItem): void {
@@ -52,17 +52,17 @@ function place(context: Context, item: TextItem, fonts?: FontNames): Glyphs {
   const { text: said, font, width, rtl, spacing = 0, wordSpacing = 0, scale = 1, features = [], language } = item;
   const text = fonts?.written?.(said, font, { features }) ?? said;
   context.font = cssFont(font, fonts, said);
-  context.textAlign = 'left';
-  context.textBaseline = 'alphabetic';
-  context.direction = rtl ? 'rtl' : 'ltr';
+  set(context, 'textAlign', 'left');
+  set(context, 'textBaseline', 'alphabetic');
+  set(context, 'direction', rtl ? 'rtl' : 'ltr');
   if ('lang' in context && context.lang !== (language ?? 'inherit')) context.lang = language ?? 'inherit';
-  const spaced = 'letterSpacing' in context;
+  const spaced = canSpace(context);
   if (spaced) {
-    context.letterSpacing = `${spacing / scale || (features.includes('-liga') ? NO_LIGATURES : 0)}px`;
-    context.wordSpacing = `${wordSpacing / scale}px`;
-    context.fontKerning = features.includes('-kern') ? 'none' : 'normal';
-    context.fontVariantCaps = features.includes('smcp') ? (features.includes('c2sc') ? 'all-small-caps' : 'small-caps') : 'normal';
-    context.textRendering = 'geometricPrecision'; // the same proportions at every zoom
+    set(context, 'letterSpacing', `${spacing / scale || (features.includes('-liga') ? NO_LIGATURES : 0)}px`);
+    set(context, 'wordSpacing', `${wordSpacing / scale}px`);
+    set(context, 'fontKerning', features.includes('-kern') ? 'none' : 'normal');
+    set(context, 'fontVariantCaps', features.includes('smcp') ? (features.includes('c2sc') ? 'all-small-caps' : 'small-caps') : 'normal');
+    set(context, 'textRendering', 'geometricPrecision'); // the same proportions at every zoom
   }
   const known = fonts && measured.get(item);
   if (known && known.fonts === fonts) return known.glyphs;

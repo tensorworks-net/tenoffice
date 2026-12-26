@@ -72,7 +72,7 @@ const COMMANDS: Readonly<Record<string, (chart: Chart, roll: Dice) => Command>> 
   removePart: () => charts.removePart,
   placePart: (_, roll) => (document, selection) => { const from = { x: roll(200), y: roll(100), width: 100, height: 40 }; return charts.placePart(document, selection, from, { ...from, x: roll(200), y: roll(100), width: 40 + roll(100) }, { width: 400, height: 300 }); },
   unplacePart: () => charts.unplacePart,
-  setTitle: (_, roll) => (document, selection) => charts.setTitle(document, selection, pick(roll, [undefined, ...WORDS]), { overlay: some(roll, true) }),
+  setTitle: (_, roll) => (document, selection) => charts.setTitle(document, selection, pick(roll, [null, ...WORDS]), { overlay: some(roll, true) }),
   setAxis: (chart, roll) => (document, selection) => charts.setAxis(document, selection, chart.axes[roll(chart.axes.length + 1)]?.id ?? '', pick(roll, [
     { min: some(roll, roll(20)) }, { max: some(roll, roll(20)) }, { logBase: some(roll, roll(12)) }, { reversed: yes(roll) }, { hidden: yes(roll) }, { displayUnits: some(roll, 'thousands' as const) }, { majorUnit: some(roll, roll(5)) },
     { format: some(roll, '0.00') }, { betweenCategories: yes(roll) }, { labels: pick(roll, ['low', 'high', 'none', 'nextTo'] as const) }, { majorTicks: 'cross', minorTicks: 'inside' },
@@ -91,7 +91,7 @@ const COMMANDS: Readonly<Record<string, (chart: Chart, roll: Dice) => Command>> 
   setView: (_, roll) => (document, selection) => charts.setView(document, selection, { rotationX: roll(90), rotationY: some(roll, roll(360)) }),
   setElements: (chart, roll) => (document, selection) => charts.setElements(document, selection, pick(roll, [...Object.values(charts.quickLayouts(chart)), { errorBars: yes(roll), trendline: yes(roll) }, { dropLines: yes(roll), highLowLines: yes(roll), upDownBars: yes(roll) }])),
   resetPart: () => charts.resetPart,
-  setLabelText: (_, roll) => (document, selection) => charts.setLabelText(document, selection, pick(roll, [undefined, ...WORDS])),
+  setLabelText: (_, roll) => (document, selection) => charts.setLabelText(document, selection, pick(roll, [null, ...WORDS])),
   insertShape: (_, roll) => (document, selection) => charts.insertShape(document, selection, { type: 'shape', id: '1', geometry: { preset: 'rect' }, fill: { type: 'solid', color: pick(roll, COLORS) }, text: { blocks: [paragraph(pick(roll, WORDS))] } }, { x: roll(200), y: roll(100), width: 20 + roll(100), height: 20 + roll(50) }, { width: 400, height: 300 }),
   setColors: (_, roll) => (document, selection) => charts.setColors(document, selection, pick(roll, Object.keys(charts.CHART_COLORS))),
   setStyle: (_, roll) => (document, selection) => charts.setStyle(document, selection, pick(roll, Object.keys(charts.CHART_STYLES))),

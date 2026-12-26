@@ -36,7 +36,7 @@ export function writeHtml(workbook: Workbook, options: HtmlWriteOptions = {}): s
   const tables = sheets
     .map((sheet) => ({ name: sheet.name, table: tableOf(workbook, sheet, looks, options, notes) }))
     .filter(({ table }) => table !== undefined);
-  const body = tables.flatMap(({ name, table }) => (tables.length > 1 ? [html('h2', {}, name), table!] : [table!]));
+  const body = tables.flatMap(({ name, table }) => (tables.length > 1 ? [html('h2', holds(name, name), name), table!] : [table!]));
   if (notes.length)
     body.push(html('div', { style: 'mso-element:comment-list' }, notes.map((note, i) => noteOf(note, i + 1, looks))));
   const { title = '', author, subject, keywords, description } = workbook.properties,
@@ -243,7 +243,7 @@ function holds(value: Scalar | undefined, text: string): Record<string, string> 
   if (typeof value === 'object') return { 'x:err': value.error };
   if (value === undefined) return {};
   // Its format may put words around it, or hide it
-  if (value !== text || /^\s|\s$/.test(value) || value.split('\n').some((line) => SPACES.test(line))) return { 'x:str': value };
+  if (value !== text || /^\s|\s$/.test(value) || value.split(/\r\n?|\n/).some((line) => SPACES.test(line))) return { 'x:str': value };
   return /\d|^[-+=.$(@'#]|^(?:true|false)$/i.test(value) ? { 'x:str': '' } : {}; // else it might be taken for a number, or a day
 }
 

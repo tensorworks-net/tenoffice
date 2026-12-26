@@ -270,8 +270,8 @@ export class SlidePointer {
         return { ops: [], selection: next };
       }
       const path = clicks === 2 && !adds && touch !== 'hold' ? this.#hit(document, at)?.path : undefined, isAlone = path && own.drawings.length === 1 && samePath(own.drawings[0]!.path, path);
-      const opened = isAlone ? openText(document, { path }) : undefined;
-      if (opened?.selection) return { ops: opened.ops, selection: opened.selection };
+      const opened = isAlone ? openText(document, path) : undefined;
+      if (opened) return opened;
     }
     this.#does = 'drawings';
     return this.#onDrawings(document, selection, at, 'down', event);
@@ -320,8 +320,8 @@ export class SlidePointer {
   // Into a text box that has just been drawn one goes on to write.
   #opened(document: Presentation, edit: Edit<DrawingSelection>, made: DrawingSelection['drawings'][number]): PresentationEdit {
     return chain<Presentation, PresentationSelection>(document, edit.selection, () => edit, (document, selection) => {
-      const drawing = drawingAt(document, made.path), { ops, selection: caret } = drawing?.type === 'shape' && drawing.textBox ? openText(document, made) : { ops: [], selection: undefined };
-      return { ops, selection: caret ?? selection };
+      const drawing = drawingAt(document, made.path);
+      return (drawing?.type === 'shape' && drawing.textBox && openText(document, made.path)) || { ops: [], selection };
     });
   }
 

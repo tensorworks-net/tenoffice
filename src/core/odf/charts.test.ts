@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { Chart, View3D } from '../chart/model.ts';
+import type { Chart, LabelFit, View3D } from '../chart/model.ts';
 import { OFFICE_THEME } from '../drawing/office-theme.ts';
 import { namespaces } from '../package/namespaces.ts';
 import { parseXml, serialize, xml } from '../package/xml.ts';
@@ -178,4 +178,40 @@ test('a title without words says what it does in the chart: the name of the only
   expect(words(again(bar))).toEqual(['S', undefined]);
   expect(words(again(barChart({ noAutoTitle: true })))).toEqual([undefined, undefined]);
   expect(words(again({ ...two, series: [only!, { ...only!, index: 1 }], axes: bar.axes.map((axis) => ({ ...axis, title: {} })) }))).toEqual(['Chart Title', 'Axis Title']);
+});
+
+const ownRules = (chart: Chart): Chart => again({ ...chart, rules: 'libreOffice' });
+
+test('what names may do where there is little room comes back, also where it is what LibreOffice does anyway', () => {
+  const back = (labelFit?: LabelFit): LabelFit | undefined => ownRules(barChart({ axes: [{ ...AXES[0]!, labelFit }, AXES[1]!] })).axes.find(({ type }) => type === 'category')!.labelFit;
+  for (const fit of [{ breaks: true }, { overlaps: true, staggered: 'odd' }, { breaks: true, staggered: 'auto' }] satisfies LabelFit[]) expect(back(fit)).toMatchObject(fit);
+});
+
+test('markers of shapes that only OpenDocument has are drawn as the nearest and come back as they were', () => {
+  const chart = chartWith({ type: 'line', series: `${SERIES} chart:style-name="s"`, styles: style('s', 'chart:symbol-type="named-symbol" chart:symbol-name="hourglass"') }), marker = chart.series[0]!.marker!;
+  expect(marker).toMatchObject({ shape: 'hourglass' });
+  expect(marker.symbol).toBeDefined();
+  expect(again(chart).series[0]!.marker).toMatchObject({ shape: 'hourglass', symbol: marker.symbol });
+});
+
+test('a pie with a second one comes back, with the last slices in that', () => {
+  const pie: Chart = { plots: [{ id: 'p', type: 'ofPie', second: 'bar', splitBy: 'position', splitAt: 3 }], axes: [], series: [{ plot: 'p', index: 0, values: { values: [5, 4, 3, 2, 1] } }] };
+  expect(again(pie).plots[0]).toMatchObject({ type: 'ofPie', second: 'bar', splitBy: 'position', splitAt: 3 });
+});
+
+test('amounts begin beside the first name where there are bars, and else at it', () => {
+  const between = (type: string): boolean | undefined => chartWith({ type, axes: '<chart:axis chart:dimension="x"/><chart:axis chart:dimension="y"/>' }).axes.find((axis) => axis.betweenCategories !== undefined)?.betweenCategories;
+  expect([between('bar'), between('line')]).toEqual([true, false]);
+});
+
+test('the value that a bubble shows is its size', () => {
+  const chart = chartWith({ type: 'bubble', series: `${SERIES} chart:style-name="s"`, inside: '<chart:domain table:cell-range-address="local-table.$B$2:.$B$3"/>', styles: style('s', 'chart:data-label-number="value"') });
+  expect(chart.series[0]!.labels).toMatchObject({ showValue: false, showSize: true });
+  expect(again(chart).series[0]!.labels).toMatchObject({ showValue: false, showSize: true });
+});
+
+test('the corners of a radar go to the left, unless the axis of the names is reversed', () => {
+  const radar = (x = ''): Chart => chartWith({ type: 'radar', styles: style('x', x), axes: '<chart:axis chart:dimension="x" chart:style-name="x"/><chart:axis chart:dimension="y"/>' }), turned = radar('chart:reverse-direction="true"');
+  expect([radar(), turned].map(({ plots, axes }) => [plots[0]!.counterclockwise, axes[0]!.reversed])).toEqual([[true, undefined], [undefined, undefined]]);
+  expect([radar(), turned].map((chart) => again(chart).plots[0]!.counterclockwise)).toEqual([true, undefined]);
 });

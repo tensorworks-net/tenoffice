@@ -7,7 +7,7 @@ import { LAB } from '../corpus/source.ts';
 import { odfDeck, type OdfChart } from './decks.ts';
 
 type Attributes = Readonly<Record<string, string | number>>;
-export interface ProbeSeries { readonly name?: string; readonly values: readonly (number | null)[]; readonly x?: readonly number[]; readonly sizes?: readonly number[]; readonly look?: Attributes; readonly graphic?: Attributes; readonly secondary?: boolean; readonly class?: string; readonly inner?: string; readonly points?: string }
+export interface ProbeSeries { readonly name?: string; readonly values: readonly (number | null)[]; readonly x?: readonly number[]; readonly sizes?: readonly number[]; readonly look?: Attributes; readonly graphic?: Attributes; readonly secondary?: boolean; readonly class?: string; readonly inner?: string; readonly points?: string; readonly looks?: Readonly<Record<number, Attributes>> } // of single points
 export interface Probe {
   readonly kind: string;                   // bar, line, area, scatter, bubble, circle, ring, radar, filled-radar, stock
   readonly width?: number;                 // centimeters
@@ -54,10 +54,10 @@ export function probeChart(probe: Probe): OdfChart {
   ]);
   const column = (role: string, of: number): string => letters(1 + columns.findIndex((one) => one.role === role && one.of === of)), range = (letter: string): string => `local-table.$${letter}$2:.$${letter}$${rows + 1}`;
   const listed = series.map((one, i) => {
-    const { values, look = {}, graphic = {}, secondary, sizes, inner = '', points = '' } = one, color = `#${COLORS[i % COLORS.length]}`, isLine = ['line', 'scatter', 'radar', 'stock'].includes(one.class ?? kind);
+    const { values, look = {}, graphic = {}, secondary, sizes, inner = '', looks } = one, points = one.points ?? (looks ? values.map((_, i) => `<chart:data-point${looks[i] ? ` chart:style-name="${style(looks[i], {})}"` : ''}/>`).join('') : ''), color = `#${COLORS[i % COLORS.length]}`, isLine = ['line', 'scatter', 'radar', 'stock'].includes(one.class ?? kind);
     const name = style({ ...(isLine && { 'chart:symbol-type': 'none' }), 'chart:link-data-style-to-source': 'true', ...look }, { ...(isLine ? { 'svg:stroke-width': '0.08cm', 'svg:stroke-color': color } : { 'draw:stroke': 'none' }), 'draw:fill-color': color, ...graphic });
     const domains = xy ? `${sizes ? `<chart:domain table:cell-range-address="${range(column('values', i))}"/>` : ''}<chart:domain table:cell-range-address="${range(column('x', i))}"/>` : '', valued = column(sizes ? 'sizes' : 'values', i);
-    return `<chart:series chart:style-name="${name}" chart:values-cell-range-address="${range(valued)}" chart:label-cell-address="local-table.$${column('values', i)}$1" chart:class="chart:${one.class ?? kind}"${secondary ? ' chart:attached-axis="secondary-y"' : ''}>${domains}${inner}${points || `<chart:data-point chart:repeated="${values.length}"/>`}</chart:series>`;
+    return `<chart:series chart:style-name="${name}" chart:values-cell-range-address="${range(valued)}" chart:label-cell-address="local-table.$${column('values', i)}$1" chart:class="chart:${one.class ?? (kind === 'ring' ? 'circle' : kind)}"${secondary ? ' chart:attached-axis="secondary-y"' : ''}>${domains}${inner}${points || `<chart:data-point chart:repeated="${values.length}"/>`}</chart:series>`;
   }).join('');
   const cell = (value: string | number | null | undefined): string => (typeof value === 'number' ? `<table:table-cell office:value-type="float" office:value="${value}"><text:p>${value}</text:p></table:table-cell>`
     : value === null || value === undefined ? '<table:table-cell office:value-type="float" office:value="NaN"><text:p>NaN</text:p></table:table-cell>' : `<table:table-cell office:value-type="string"><text:p>${escaped(value)}</text:p></table:table-cell>`);

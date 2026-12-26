@@ -24,6 +24,7 @@ Firefox and WebKit.
 ## Paragraphs, styles, lists
 
 - [x] Paragraph formatting, indenting by steps, larger and smaller text in Word's steps
+- [x] Indents in characters, as East Asian documents have them: one that is set in points takes their place, also where a style has them, and in new items of lists (`indents.ts`)
 - [x] Styles: apply (paragraph, character, table, linked ones), create from the selection, change, update from the selection, remove
 - [x] Lists: bullets, numbers, outlines on and off, going on with the list next to it, levels in and out, start again, continue, change of a level's format
 - [ ] Indenting a whole list by dragging its first item: `indentList` with the whole list selected does the same
@@ -196,7 +197,7 @@ What a button would call. Where nothing is said of it, a function is in `word/ed
 | Alignment, indents, line spacing, shading, borders, tabs, all of the Paragraph dialog | `formatParagraphs`, `indentParagraphs`, `indentList` |
 | Sort | `sort` (T) |
 | Styles: apply, new, change, update to match, delete; what is in force | `applyStyle`, `createStyle`, `modifyStyle`, `updateStyle`, `removeStyle`, `stylesOf`, `formattingOf` |
-| Find, go to, replace, select text with similar formatting | `find`, `findNext`, `replace`, `similarText` with `formatRanges` |
+| Find, go to, replace, select text with similar formatting | `find`, `findNext`, `replace`, `replaceAll`, `similarText` with `formatRanges` |
 | Move a paragraph up or down (Alt+Shift+arrows) | `moveParagraphs` (D) |
 
 | Insert | |
@@ -233,7 +234,7 @@ What a button would call. Where nothing is said of it, a function is in `word/ed
 | Review | |
 |---|---|
 | Word count | `statisticsOf` (D) |
-| Comments: new, reply, resolve, delete, next | `addComment`, `answerComment`, `resolveComment`, `deleteComments`, `nextComment` |
+| Comments: new, reply, resolve, delete, next | `addComment`, `replyToComment`, `resolveComment`, `removeComment`, `nextComment` |
 | Track changes; accept and reject, next and previous | `tracked`, `acceptRevisions`, `rejectRevisions`, `nextRevision` |
 | Compare | `compareDocuments` (C) |
 | Restrict editing | `setSettings` (D), `canEdit`, `guarded` |
@@ -246,7 +247,7 @@ What a button would call. Where nothing is said of it, a function is in `word/ed
 | Merge and split cells, split the table, join tables | `mergeCells`, `splitCell`, `unmergeCells`, `splitTable`, `joinTables` (T) |
 | Paste rows as new rows | `pasteRows` (T) |
 | Style and its options, shading, borders, margins, alignment, direction | `applyStyle`, `setTableProps`, `setRowProps`, `setCellProps`, `setBorders` (T) |
-| Height, width, distribute, fit | `setColumnWidth`, `moveColumnEdge`, `distributeColumns`, `distributeRows`, `autoFit` (T) |
+| Height, width, distribute, fit | `setColumnWidth`, `resizeColumn`, `distributeColumns`, `distributeRows`, `autoFit` (T) |
 | Move rows and columns | `moveRows`, `moveColumns` (T) |
 | Repeat header rows, sort, convert to text, formula | `setRowProps`, `sort`, `tableToText` (T), `insertFormula` (F) |
 
@@ -259,9 +260,9 @@ Not there:
 
 - [ ] Themes, and other sets of styles: `setProps` on `theme` and `modifyStyle` do it, there is no list of sets to choose from
 - [ ] Combining what several reviewers have done to copies of one document: `compareDocuments` with each in turn marks everything as one author's
-- [ ] Repeating sections: another item put in
+- [ ] Repeating sections: another item put in, as Word's plus button does. Not done yet: `insertRows` and `paste` put in what is in one, but not as an item of its own
 - [ ] Ranges that some people may edit in a protected document: kept and obeyed by `canEdit`, not made
-- [ ] Removing what tells of a person (names in properties, comments, changes)
+- [ ] Removing what tells of a person (names in properties, comments, changes): not done yet, Word's Document Inspector does it when asked
 - [ ] The guide above East Asian text (ruby): shown and kept, not made by a command
 - [ ] Combined characters, two lines in one: by `formatText` with `eastAsianLayout`, without a command of its own
 - [-] Galleries of cover pages, headers, quick parts: Word's templates. What is in one is a document that can be pasted

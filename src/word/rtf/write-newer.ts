@@ -1,6 +1,6 @@
 // What is newer than the shapes of RTF: looks from the theme, effects, charts, diagrams. They are written in the nearest way
 // that those have, and in full as DrawingML beside them (`metroBlob`), as Word does.
-import { paintChart } from '../../core/chart/paint/paint.ts';
+import { paintAnyChart } from '../../core/chart/paint/complete.ts';
 import type { Color } from '../../core/color.ts';
 import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { Drawing, Frame, Shape } from '../../core/drawing/model.ts';
@@ -28,7 +28,7 @@ export class Newer {
   constructor({ document, colors }: Numbers) {
     const { theme, media } = document;
     this.#document = document;
-    this.#environment = { fonts: writtenFonts, theme, colors, images: (id) => sizeOf(entryOf(media, id)), chart: paintChart };
+    this.#environment = { fonts: writtenFonts, theme, colors, images: (id) => sizeOf(entryOf(media, id)), chart: paintAnyChart };
   }
 
   // Charts and diagrams as their picture, or else drawn as shapes.

@@ -145,7 +145,7 @@ function needsOfLooks(media: Readonly<Record<string, Media>> = {}, isNew: boolea
   }
   return isNew ? needs.made : needs.drawn;
 }
-const TURNED = /:camera\b[^>]*(?:\bprst="(?!orthographicFront")|[^/]>)/;
+const TURNED = /<\w+:camera\b[^<>]*(?:\bprst="(?!orthographicFront")|[^/]>)/;
 const looks = new WeakMap<object, { readonly drawn: number; readonly made: number }>();
 const hasPictures = (media: Readonly<Record<string, Media>> = {}): boolean => Object.values(media).some(({ type }) => type.startsWith('image/'));
 

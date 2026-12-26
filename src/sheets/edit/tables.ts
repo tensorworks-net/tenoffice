@@ -12,7 +12,7 @@ import { areaName, areaOf, intersection, parseRange, rangeName, sameName } from 
 import { renameInFormula } from '../shift.ts';
 import { meets, unmerge } from './attached.ts';
 import { readFormula } from './formulas.ts';
-import { nameProblem } from './names.ts';
+import { checkName } from '../names.ts';
 import { regionOf } from './region.ts';
 import {
   cellWith, contentOf, heightOf, isIn, nothing, putCells, select, selected, valuesOf, wholesIn, widthOf, type CellChange,
@@ -40,7 +40,8 @@ export function createTable(
 ): SheetCommand {
   const { index, sheet } = selected(workbook, selection), { range, header: guessed } = regionOf(workbook, selection, context);
   const blocked = [...tablesOf(sheet).map((here) => here.range), ...wholesIn(sheet)];
-  if (blocked.some((other) => intersection(other, range)) || (name !== undefined && nameProblem(workbook, name))) return nothing(selection);
+  if (name !== undefined) checkName(workbook, name);
+  if (blocked.some((other) => intersection(other, range))) return nothing(selection);
   const isNamed = header ?? guessed, isSingle = isNamed && range.top === range.bottom;
   const whole = isNamed && !isSingle ? range : { ...range, bottom: range.bottom + 1 };
   const filter = parseRange(sheet.filter?.range ?? '');
@@ -177,12 +178,7 @@ export function setTotal(
 ): SheetCommand {
   const { index, sheet, active } = selected(workbook, selection), here = tableAt(sheet, active);
   if (!here?.table.totals || active.row !== here.range.bottom) return nothing(selection);
-  let formula: string | undefined;
-  try {
-    formula = 'formula' in total ? readFormula(total.formula.replace(/^\s*=/, ''), workbook, locale) : undefined;
-  } catch {
-    return nothing(selection);
-  }
+  const formula = 'formula' in total ? readFormula(total.formula.replace(/^\s*=/, ''), workbook, locale) : undefined;
   const { name } = here.table.columns[active.column - here.range.left]!;
   const content = formula !== undefined ? { formula }
     : 'label' in total ? { value: total.label }
@@ -243,7 +239,8 @@ export function setTableStyle(workbook: Workbook, selection: SheetSelection, sty
 // Formulas follow the name.
 export function renameTable(workbook: Workbook, selection: SheetSelection, name: string): SheetCommand {
   const { index, sheet, active } = selected(workbook, selection), here = tableAt(sheet, active);
-  if (!here || name === here.table.name || nameProblem(workbook, name, { except: here.table.name })) return nothing(selection);
+  if (!here || name === here.table.name) return nothing(selection);
+  checkName(workbook, name, { except: here.table.name });
   return {
     ops: [
       { path: tablePath(index, here, 'name'), set: name },

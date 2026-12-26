@@ -2,6 +2,7 @@
 import { chain, samePath, type Op } from '../../core/document/op.ts';
 import { newId } from '../../core/document/patch.ts';
 import { equal } from '../../core/equal.ts';
+import { thereIs } from '../../core/error.ts';
 import {
   edited, formatRanges, isCaret, isMarker, keeping, linkAt as linkOnText, markersIn, piecesIn, rangeOf, select, settle, textOf, textsIn, typeText, withoutMarker, type LinkAt as LinkOnText, type Splice, type TextEdit, type TextRange, type TextSelection,
 } from '../../core/text/edit/index.ts';
@@ -126,11 +127,11 @@ export function addBookmark(document: WordDocument, selection: TextSelection, na
   if (!isBookmarkName(name)) throw new RangeError(`Not a name for a bookmark: ${name}`);
   const id = newId('b'), start: BookmarkStart = { type: 'bookmarkStart', id, name }, end: BookmarkEnd = { type: 'bookmarkEnd', id };
   return chain(document, selection,
-    (document, selection) => removeBookmark(document, selection, name),
+    (document, selection) => (findBookmark(document, name) ? removeBookmark(document, selection, name) : { ops: [], selection }),
     (document, selection) => keeping(document, selection, surround(document, selection, start, end)));
 }
 
 export function removeBookmark(document: WordDocument, selection: TextSelection, name: string): TextEdit {
-  const known = findBookmark(document, name);
-  return keeping(document, selection, known ? removeMarkers(document, (embed) => embed.type.startsWith('bookmark') && (embed as BookmarkStart).id === known.id) : []);
+  const { id } = thereIs(findBookmark(document, name), `bookmark '${name}'`);
+  return keeping(document, selection, removeMarkers(document, (embed) => embed.type.startsWith('bookmark') && (embed as BookmarkStart).id === id));
 }

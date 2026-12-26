@@ -14,7 +14,7 @@ import type { CharacterProps, ParagraphProps, TabStop } from '../../core/text/pr
 import { isEmpty, isParagraph, type Block, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
 import type { InlineDrawing, Settings, WordDocument } from '../model.ts';
 import { resolveParagraph, resolveRun, styleSheet, type Place, type ResolvedParagraph } from '../resolve/index.ts';
-import { displayName, type SharedOutput } from './write-context.ts';
+import type { SharedOutput } from './write-context.ts';
 import { beyond, PLAIN, PLAIN_PARAGRAPH } from '../../core/odf/plain.ts';
 import { PARAGRAPH, TEXT } from './styles.ts';
 
@@ -67,9 +67,9 @@ export class StyleWriter {
     const { style: _, list: __, section: ___, frame: ____, formatChange: _____, conditional: ______, pageBreakBefore: _______, tabs: own, ...direct } = props;
     const all: Mutable<ParagraphProps> = { ...around?.paragraph, ...direct, ...this.#indents(props, resolved) };
     Object.assign(all, this.#together(all, resolved), beside && this.#automatic(resolved, beside));
+    const stops = tabs ?? mergeTabs(this.#tabsOf(id), own ?? []), indent = this.#indentOf(id, all);
+    if (tabs || own || (stops.length && (inShape || indent !== this.#indentOf(id)))) all.tabs = fromIndent(stops, indent);
     Object.assign(all, this.#within(all, resolved, id));
-    const stops = inShape ? this.#tabsOf(id) : [];
-    if (tabs ?? own ?? stops.length) all.tabs = tabs ?? mergeTabs(this.#tabsOf(id), own ?? []);
     const common = around ? { ...around.character, ...shared } : shared;
     const properties = withMore(this.#paragraphOf(all), paragraph, dropCap);
     const style = this.#book.style('paragraph', [properties, this.#text(common, props.suppressHyphens)], { parent: inShape && isDefault(document, id) ? undefined : names.of('paragraph', id), ...attributes });
@@ -151,6 +151,14 @@ export class StyleWriter {
     return tabs;
   }
 
+  // What LibreOffice counts tab stops from, where a list does not say it.
+  #indentOf(id: string | undefined, own?: ParagraphProps): number {
+    const { document } = this.#shared, { settings: { tabsFromIndent, olderSpacing }, defaults } = document;
+    if (!tabsFromIndent) return 0;
+    const { indentStart = 0, borderStart }: ParagraphProps = Object.assign({}, defaults.paragraph, ...styleSheet(document).chain(id).map(({ paragraph }) => paragraph), own);
+    return indentStart - (olderSpacing?.emptySides ? roomIn(borderStart) : 0);
+  }
+
   #text(props: CharacterProps, suppressHyphens?: boolean): XmlElement | undefined {
     const element = writeCharacter(props, this.#writer);
     if (suppressHyphens === undefined || !this.#shared.document.settings.hyphenation?.auto) return element;
@@ -198,19 +206,20 @@ export class StyleWriter {
     result.push(xml('style:default-style', { 'style:family': 'paragraph' }, paragraph, withMore(writeCharacter(usual, this.#writer) ?? xml(TEXT), hyphens)));
     result.push(xml('style:default-style', { 'style:family': 'table' }, xml('style:table-properties', { 'table:border-model': 'collapsing' })), xml('style:default-style', { 'style:family': 'table-row' }, xml('style:table-row-properties', { 'fo:keep-together': 'auto' })));
 
-    const sheet = styleSheet(document), base = names.defaultParagraph;
-    if (base === undefined) result.push(xml('style:style', { 'style:name': 'Standard', 'style:family': 'paragraph' }));
+    const sheet = styleSheet(document);
+    if (!names.has('paragraph', 'Standard')) result.push(xml('style:style', { 'style:name': 'Standard', 'style:family': 'paragraph' }));
     for (const [id, style] of Object.entries(styles)) {
       const type = style.type === 'paragraph' || style.type === 'character' ? style.type : undefined, name = type && names.of(type, id);
       if (!type || name === undefined) continue;
-      const shown = displayName(style), kept = keptElement(style.extra, 'style:style'), chained = sheet.chain(id).length > 1;
+      const shown = names.shown(id), kept = keptElement(style.extra, 'style:style'), chained = sheet.chain(id).length > 1;
       const { list, tabs, ...props } = style.paragraph ?? {}, outline = type === 'paragraph' ? props.outlineLevel ?? (fromOdf ? undefined : headingOf(style.name)) : undefined, numbered = type === 'paragraph' ? lists.ofStyle(style, outline) : undefined;
+      const indent = type === 'paragraph' ? this.#indentOf(id) : 0, stops = tabs || indent !== this.#indentOf(chained ? style.basedOn : undefined) ? fromIndent(this.#tabsOf(id), indent) : [];
       result.push(xml('style:style', {
         ...kept?.attributes, 'style:name': name, 'style:display-name': shown === name ? undefined : shown, 'style:family': type === 'character' ? 'text' : 'paragraph', 'style:parent-style-name': chained ? names.of(type, style.basedOn) : undefined,
         'style:next-style-name': type === 'paragraph' ? names.of('paragraph', style.next) : undefined, 'loext:linked-style-name': names.of(type === 'paragraph' ? 'character' : 'paragraph', style.linked),
         'style:default-outline-level': outline === undefined ? undefined : outline < 9 ? outline + 1 : '', ...numbered, 'loext:hidden': style.hidden ? 'true' : undefined,
       },
-      type === 'paragraph' && this.#paragraphOf({ ...props, ...this.#together(props, resolveParagraph(document, { style: id })), ...this.#within(props, resolveParagraph(document, { style: id }), chained ? style.basedOn : undefined), ...(tabs && { tabs: this.#tabsOf(id) }) }), this.#text(style.character ?? {}, props.suppressHyphens), kept?.children));
+      type === 'paragraph' && this.#paragraphOf({ ...props, ...this.#together(props, resolveParagraph(document, { style: id })), ...this.#within(props, resolveParagraph(document, { style: id }), chained ? style.basedOn : undefined), ...((tabs || stops.length) && { tabs: stops }) }), this.#text(style.character ?? {}, props.suppressHyphens), kept?.children));
     }
     return result;
   }
@@ -219,6 +228,7 @@ export class StyleWriter {
 const hyphensOf = ({ hyphenation: { zone, caps, before = 2, after = 2, word, lastWord } = {} }: Settings): Record<string, string> => ({ 'fo:hyphenation-remain-char-count': `${before}`, 'fo:hyphenation-push-char-count': `${after}`,
   ...(word && { 'loext:hyphenation-word-char-count': `${word}` }),
   ...(zone && { 'loext:hyphenation-zone': `${zone}pt` }), ...(caps === false && { 'loext:hyphenation-no-caps': 'true' }), ...(lastWord === false && { 'loext:hyphenation-no-last-word': 'true' }) });
+const fromIndent = (tabs: readonly TabStop[], indent: number): readonly TabStop[] => (indent ? tabs.map((tab) => ({ ...tab, at: round(tab.at - indent) })) : tabs);
 const headingOf = (name: string): number | undefined => {
   const level = /^heading ([1-9])$/i.exec(name)?.[1];
   return level === undefined ? undefined : Number(level) - 1;

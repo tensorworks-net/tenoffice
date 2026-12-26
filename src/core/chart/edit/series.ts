@@ -87,11 +87,11 @@ export function removeSeries(document: unknown, selection: ChartSelection, which
   return ops.length ? { ops, selection: { path: selection.path } } : { ops, selection };
 }
 
-// `to` counts without those that are moved.
+// Before the one that is at `to` now.
 export function moveSeries(document: unknown, selection: ChartSelection, from: number, count: number, to: number): Edit<ChartSelection> {
   return onChart(document, selection, (draft, at, chart) => {
-    const all = chart.series.filter(isMain).length, many = Math.min(count, all - from), place = Math.max(0, Math.min(to, all - many));
-    if (from < 0 || many <= 0 || place === from) return undefined;
+    const all = chart.series.filter(isMain).length, many = Math.min(count, all - from), before = Math.max(0, Math.min(to, all)), place = before > from ? before - many : before;
+    if (from < 0 || many <= 0 || (before >= from && before <= from + many)) return undefined;
     draft.move([...at, 'series'], from, many, place);
     follow(draft, at, (index) => { const other = index < from ? index : index - many; return index >= from && index < from + many ? index - from + place : other < place ? other : other + many; });
     followLegend(draft, at, chart);

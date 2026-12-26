@@ -26,12 +26,12 @@ const between = (value: number, [least, most]: readonly [number, number]): numbe
 
 // ---- titles ----
 
-// The title of the chart, or that of the selected axis. Without a text it is taken away; an empty text leaves an automatic one,
+// The title of the chart, or that of the selected axis. Null takes it away; an empty text leaves an automatic one,
 // which is the name of the only series. What is said goes on in the letters that the old title began with.
-export function setTitle(document: unknown, selection: ChartSelection, text: string | RichText | undefined, more: Change<Pick<ChartTitle, 'overlay' | 'source'>> = {}): Edit<ChartSelection> {
+export function setTitle(document: unknown, selection: ChartSelection, text: string | RichText | null, more: Change<Pick<ChartTitle, 'overlay' | 'source'>> = {}): Edit<ChartSelection> {
   const { element } = selection, axis = element && 'axis' in element && element.element !== 'axisUnits' ? element.axis : undefined, isUnits = element?.element === 'axisUnits';
   const part = isUnits ? element : axis === undefined ? { element: 'title' } as const : { element: 'axisTitle', axis } as const;
-  if (text === undefined) return onChart(document, selection, (draft) => draft.add(removePart(document, { ...selection, element: part }).ops));
+  if (text === null) return onChart(document, selection, (draft) => draft.add(removePart(document, { ...selection, element: part }).ops));
   return onChart(document, selection, (draft, at, chart) => {
     const path = pathOf(chart, part);
     if (!path || (isUnits && !draft.get([...at, ...path.slice(0, -1)]))) return;
@@ -159,14 +159,14 @@ export function setLabels(document: unknown, selection: ChartSelection, change: 
 
 // What one label says instead of what it would say by itself: a text, which can have fields in it, or what is in a cell. The
 // same for the label of a trendline. Without either, it says that again.
-export function setLabelText(document: unknown, selection: ChartSelection, text: string | RichText | undefined, source?: ChartData): Edit<ChartSelection> {
+export function setLabelText(document: unknown, selection: ChartSelection, text: string | RichText | null, source?: ChartData): Edit<ChartSelection> {
   return onChart(document, selection, (draft, at, chart) => {
     const { element } = selection;
     if (element?.element !== 'label' && element?.element !== 'trendlineLabel') return;
     const path = pathOf(chart, element);
     if (!path) return;
     if (element.element === 'label') ownLabel(draft, at, chart, element.series, element.point);
-    const old = draft.get<ChartTitle>([...at, ...path])?.text, said = typeof text === 'string' ? saidLike(text, old) : text;
+    const old = draft.get<ChartTitle>([...at, ...path])?.text, said = typeof text === 'string' ? saidLike(text, old) : text ?? undefined;
     if (!old || !said || source || typeof text !== 'string' || plainText(old) !== text) draft.patch([...at, ...path], { text: said, source });
     if (element.element === 'label') draft.set([...at, ...path, 'hidden'], undefined);
     else if (said && !draft.get([...at, ...path.slice(0, -1), 'showRSquared'])) draft.set([...at, ...path.slice(0, -1), 'showEquation'], true); // there is no label without
@@ -337,10 +337,10 @@ export function setElements(document: unknown, { path }: ChartSelection, wanted:
   return onChart(document, all, (draft, at, chart) => {
     const say = (command: (document: unknown) => Edit<ChartSelection>): void => draft.add(command(draft.document).ops), { title, axisTitles, axes, majorGridlines, minorGridlines, crossGridlines, legend, labels, dataTable, errorBars, trendline, ...lines } = wanted;
     const main = chart.plots.find((plot) => plot.axes)?.axes ?? [], shown = chart.axes.filter(({ id, type }) => type !== 'series' && chart.plots.some((plot) => plot.axes?.includes(id)));
-    if (title !== undefined && (Boolean(title) !== Boolean(chart.title) || title)) say((now) => setTitle(now, all, title ? (chart.title ? (chart.title.text ?? '') : chart.series.length === 1 ? '' : words.chart) : undefined, title ? { overlay: title === 'over' || null } : {}));
+    if (title !== undefined && (Boolean(title) !== Boolean(chart.title) || title)) say((now) => setTitle(now, all, title ? (chart.title ? (chart.title.text ?? '') : chart.series.length === 1 ? '' : words.chart) : null, title ? { overlay: title === 'over' || null } : {}));
     for (const axis of shown) {
       const own: ChartSelection = { path, element: { element: 'axis', axis: axis.id } };
-      if (axisTitles !== undefined && axisTitles !== Boolean(axis.title) && !(axisTitles && axis.hidden)) say((now) => setTitle(now, own, axisTitles ? words.axis : undefined));
+      if (axisTitles !== undefined && axisTitles !== Boolean(axis.title) && !(axisTitles && axis.hidden)) say((now) => setTitle(now, own, axisTitles ? words.axis : null));
       if (axes !== undefined && main.includes(axis.id)) say((now) => setAxis(now, all, axis.id, { hidden: !axes }));
     }
     const major = (id: string | undefined, lines: Parameters<typeof setGridlines>[3]): void => { if (id !== undefined) say((now) => setGridlines(now, all, id, lines)); };

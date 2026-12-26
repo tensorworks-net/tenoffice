@@ -29,11 +29,24 @@ export interface ColumnLists {
   readonly formats?: readonly Format[] | undefined;
 }
 
+// What becomes of formulas when rows or columns come or go: of the text of one, and of a cell that is kept as an object.
+export interface Following {
+  readonly formula: (text: string) => string;
+  readonly cell: (cell: Cell) => Cell;
+}
+const NOTHING: readonly Following[] = [];
+
 // Some rows of a column. Its lists may end before the rows do.
+//
+// When a row comes in above a million formulas, each has to be written anew, but a window shows fifty: so the columns only note
+// what is to be done, and do it for all their formulas when somebody asks for one.
 export class Column {
   count = 0;                               // of cells
   #values: Kept[] = [];
   #formulas: (string | undefined)[] | undefined; // '' for a cell that has none, but an array or a table that fills it
+  #behind = NOTHING;                       // what is still to be done to them
+  #origin: Column | undefined;             // what this was before the last of that
+  #leads: boolean | undefined;             // see `leadsElsewhere`
   #format: Format;                         // of every cell that is not kept as such, unless there is a list
   #formats: Format[] | undefined;
   #filling: readonly number[] | undefined;
@@ -49,7 +62,7 @@ export class Column {
   }
 
   get lists(): ColumnLists {
-    return { count: this.count, values: this.#values, formulas: this.#formulas, format: this.#format, formats: this.#formats };
+    return { count: this.count, values: this.#values, formulas: this.#written(), format: this.#format, formats: this.#formats };
   }
 
   has(row: number): boolean {
@@ -62,6 +75,47 @@ export class Column {
 
   hasFormula(row: number): boolean {
     return this.#formulas?.[row] !== undefined;
+  }
+
+  // Whether a formula may be about another sheet, or is a table's, that has more than its text.
+  get leadsElsewhere(): boolean {
+    return (this.#leads ??= this.#formulas?.some((formula, row) => {
+      const kept = this.#values[row];
+      return formula !== undefined && (formula.includes('!') || (typeof kept === 'object' && kept?.table !== undefined));
+    }) ?? false);
+  }
+
+  // The formulas as they read now.
+  #written(): readonly (string | undefined)[] | undefined {
+    if (this.#behind.length) {
+      this.#formulas = this.#formulas!.map((formula) => formula && this.#behind.reduce((text, { formula: change }) => change(text), formula));
+      this.#behind = NOTHING;
+    }
+    return this.#formulas;
+  }
+
+  followed(change: Following): Column {
+    if (!this.#formulas) return this;
+    const next = new Column();
+    next.count = this.count;
+    next.#values = this.#values;
+    next.#format = this.#format;
+    next.#formats = this.#formats;
+    next.#formulas = this.#formulas;
+    next.#behind = [...this.#behind, change];
+    next.#origin = this;
+    next.#leads = this.#leads;
+    for (const [row, formula] of this.#formulas.entries()) {
+      const kept = formula === undefined ? undefined : this.#values[row];
+      if (typeof kept !== 'object' || !kept) continue;
+      if (next.#values === this.#values) next.#values = this.#values.slice();
+      next.#values[row] = change.cell(kept);
+    }
+    return next;
+  }
+  // Whether that is all that has happened since.
+  isFrom(before: Column): boolean {
+    return this === before || this.#origin === before;
   }
 
   // The rows whose formulas say what they fill (`array`, `table`). Remembered, for a column is in many versions of a grid.
@@ -77,7 +131,7 @@ export class Column {
   cell(row: number): Cell | undefined {
     const kept = this.#values[row];
     if (kept === undefined || (typeof kept === 'object' && kept)) return kept;
-    const cell: Mutable<Cell> = {}, formula = this.#formulas?.[row], format = this.#formats ? this.#formats[row] : this.#format;
+    const cell: Mutable<Cell> = {}, formula = this.#written()?.[row], format = this.#formats ? this.#formats[row] : this.#format;
     if (kept !== null) cell.value = kept;
     if (formula !== undefined) cell.formula = formula;
     if (format) cell.format = format;
@@ -95,12 +149,13 @@ export class Column {
   }
   formula(row: number): string | undefined {
     const kept = this.#values[row];
-    return typeof kept === 'object' && kept ? kept.formula : this.#formulas?.[row];
+    return typeof kept === 'object' && kept ? kept.formula : this.#written()?.[row];
   }
 
   // Only of a column that is in no grid yet.
   put(row: number, cell: Cell | null): void {
-    this.#filling = undefined;
+    this.#written();
+    this.#filling = this.#origin = this.#leads = undefined;
     if (this.has(row)) this.count--;
     if (!cell) {
       if (row < this.#values.length) this.#values[row] = undefined;
@@ -122,7 +177,7 @@ export class Column {
     const part = new Column();
     part.#values = this.#values.slice(from, to);
     const formulas = this.#formulas?.slice(from, to);
-    if (formulas?.some((formula) => formula !== undefined)) part.#formulas = formulas;
+    if (formulas?.some((formula) => formula !== undefined)) [part.#formulas, part.#behind] = [formulas, this.#behind];
     part.#format = this.#format;
     part.#formats = this.#formats?.slice(from, to);
     part.count = this.count;
@@ -139,7 +194,7 @@ export class Column {
       return all.concat(second ?? []);
     };
     both.#values = list(top.#values, this.#values);
-    if (top.#formulas ?? this.#formulas) both.#formulas = list(top.#formulas, this.#formulas);
+    if (top.#formulas ?? this.#formulas) both.#formulas = list(top.#written(), this.#written());
     both.#format = this.#format;
     if ((top.#formats ?? this.#formats) || (top.count && top.#format !== this.#format)) {
       const all = (column: Column): Format[] => column.#formats ?? Array<Format>(column.#values.length).fill(column.#format);
@@ -233,6 +288,26 @@ export function cutChunks(chunks: readonly Chunk[], from: number, to: number, by
     }
   }
   return out;
+}
+
+const hasFormulas = (chunk: Chunk): boolean => chunk.cells.some((column) => column.hasFormulas);
+
+// What has become of the formulas.
+export const followedChunks = (chunks: readonly Chunk[], change: Following): readonly Chunk[] =>
+  chunks.map((chunk) => (hasFormulas(chunk) ? { ...chunk, cells: chunk.cells.map((column) => column.followed(change)) } : chunk));
+
+// And back to what they were `before`. Where nothing else has happened since the chunks are the same, else the cells are put back.
+export function chunksBefore(chunks: readonly Chunk[], before: readonly Chunk[], rows: number): readonly Chunk[] {
+  const old = new Map(before.map((chunk) => [chunk.at, chunk]));
+  const back = chunks.map((chunk) => {
+    const was = old.get(chunk.at);
+    if (!was || was.height !== chunk.height || was.cells.length !== chunk.cells.length || !chunk.cells.every((column, i) => column.isFrom(was.cells[i]!))) return chunk;
+    old.delete(chunk.at);
+    return was;
+  });
+  const others = [...old.values()].flatMap(({ at, height, columns, cells }) => Array.from({ length: height }, (_, row) => row)
+    .flatMap((row) => cells.flatMap((column, i) => (column.hasFormula(row) ? [[at + row, columns[i]!, column.cell(row)!] as const] : []))));
+  return others.length ? withCells(back, others, rows) : back;
 }
 
 // Two lists after each other, with the chunks where they meet made one if that is not too large.

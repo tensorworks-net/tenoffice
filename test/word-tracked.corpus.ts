@@ -50,11 +50,16 @@ const isClear = (document: WordDocument, { anchor, focus }: TextSelection): bool
 
 const formats = values.formats.split(','), all = (await corpus()).filter(({ format, path, size }) => formats.includes(format) && path.includes(wanted) && size < Number(values.largest) * 1000)
   .sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1)), every = Math.max(1, Math.floor(all.length / Number(values.files)));
+let isStopped = false, files = 0;
+process.on('SIGTERM', () => { isStopped = true; });
 for (const [index, { path }] of all.filter((_, i) => i % every === 0).slice(0, Number(values.files)).entries()) {
+  await new Promise(setImmediate);         // for the signal to stop
+  if (isStopped) break;
   let document: WordDocument, selection = HOME;
   try { document = await read(readFileSync(join(LAB, 'corpus', path))); } catch { continue; }
   if ([...textsIn(document)].reduce((sum, { text }) => sum + textLength(text), 0) > 200_000) continue;
   document = applyAll(document, repair(document));
+  files++;
   if (!values.on) ({ document } = settle(document, acceptRevisions));
   const roll = dice(Number(values.seed) * 100_003 + index);
   let accepted = settle(document, acceptRevisions), rejected = settle(document, rejectRevisions).document;
@@ -83,6 +88,7 @@ for (const [index, { path }] of all.filter((_, i) => i % every === 0).slice(0, N
   }
 }
 const columns: readonly Outcome[] = ['done', 'not recorded', 'accepted', 'rejected', 'fails'];
+console.log(`${files} documents${isStopped ? ', stopped before the end' : ''}`);
 console.log(`${''.padEnd(16)}${columns.map((name) => name.padStart(16)).join('')}`);
 for (const [name, row] of [...table].sort(([a], [b]) => (a < b ? -1 : 1))) console.log(`${name.padEnd(16)}${columns.map((column) => String(row[column] ?? '').padStart(16)).join('')}`);
 console.log(`Not looked at after rejecting: ${Object.entries(APART).map(([name, why]) => `${name} (${why})`).join(', ')}`);

@@ -101,12 +101,14 @@ function thinned(points: readonly PointView[], isXY: boolean): readonly PointVie
   return kept;
 }
 
+const isMissing = (value: DataValue | undefined): boolean => value === null || value === undefined;
+
 // Those of the first series that has any. Dates are used as such only where all are days of the calendar.
 function categoriesOf(series: readonly Series[], axis: Axis | undefined): Categories {
   const data = series.find(({ categories }) => categories?.values.length)?.categories;
   const count = Math.max(0, ...series.map(({ values, categories }) => Math.max(values?.values.length ?? 0, categories?.values.length ?? 0)));
   const dates = axis?.type === 'date' && data?.values.some((value) => typeof value === 'number') && data.values.every((value) => typeof value !== 'string' && isDay(asNumber(value)))
-    ? Array.from({ length: count }, (_, i) => asNumber(data.values[i])) : undefined;
+    ? Array.from({ length: count }, (_, i) => (isMissing(data.values[i]) && series.every(({ values }) => isMissing(values?.values[i])) ? NaN : asNumber(data.values[i]))) : undefined; // a row without anything has no place among dates
   return { count, ...(data && { data }), ...(dates && { dates }) };
 }
 
@@ -126,7 +128,7 @@ function pointsOf(chart: Chart, plot: Plot, { values, categories, sizes }: Serie
   let joined = false;
   for (const [index, given] of (values?.values ?? []).entries()) {
     const missing = missingAs(chart, plot, given);
-    if (missing === 'span') continue;
+    if (missing === 'span' || Number.isNaN(xs?.[index])) continue;
     if (missing === 'gap') { joined = false; continue; }
     const value = asNumber(given), size = sizes ? asNumber(sizes.values[index]) : undefined;
     points.push({ index, at: xs?.[index] ?? index, value, from: 0, to: value, joined, ...(size !== undefined && { size }) });
@@ -157,7 +159,7 @@ function stacked(chart: Chart, plot: Plot, all: readonly Series[], { count, date
       const share = isPercent(plot) ? (totals[index] ? value / totals[index]! : 0) : value;
       pile[index] = from + share;
       if (missing === 'gap') joined = false;
-      if (missing === 'gap' || missing === 'span') continue;
+      if (missing === 'gap' || missing === 'span' || Number.isNaN(dates?.[index])) continue;
       points.push({ index, at: dates?.[index] ?? index, value, from, to: from + share, joined });
       joined = true;
     }

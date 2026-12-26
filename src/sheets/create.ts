@@ -28,7 +28,7 @@ import type {
   ConditionalFormat, ConditionalRule, DefinedName, NamedStyle, PageSetup, PivotTable, Scalar, Sheet, SheetDrawing, SheetTable,
   Validation, Workbook,
 } from './model.ts';
-import { nameProblem } from './names.ts';
+import { checkName } from './names.ts';
 import { makePivot, type NewPivot } from './pivots/create.ts';
 import { type PivotData, readSource, sourcePlace } from './pivots/source.ts';
 import { areaName, areaOf, cellName, parseArea, parseCell, parseRange, rangeOf, rangesName, sameName } from './refs.ts';
@@ -417,8 +417,7 @@ function withNames(
 ): Workbook {
   const names: DefinedName[] = isListOfNames(wanted) ? [...wanted] : [];
   const add = (name: string, formula: string): void => {
-    const problem = nameProblem({ ...workbook, names }, name);
-    if (problem) throw new RangeError(problem === 'taken' ? `There is more than one '${name}'` : `'${name}' cannot be a name`);
+    checkName({ ...workbook, names }, name);
     names.push({ name, formula });
   };
   ofCells.forEach((list, sheet) => {

@@ -35,7 +35,7 @@ test('the caret stays where it is, or goes to where the comment was that it was 
   const { document, selection } = done(answered.document, removeComment(answered.document, answered.selection, first.id));
   expect(selection).toEqual(at(document, 'thr|ee'));
   expect(removeComment(one, caret(['comments', first.id, 'content'], 1), first.id).selection).toEqual(at(start, 'one |two'));
-  expect(replyToComment(one, three, 'nobody', said('So'))).toEqual({ id: '', ops: [], selection: three });
+  for (const command of [() => replyToComment(one, three, 'no', said('So')), () => resolveComment(one, three, 'no'), () => removeComment(one, three, 'no')]) expect(command).toThrow("There is no comment 'no'");
 });
 
 test('what is said of deleted text is not listed', () => {

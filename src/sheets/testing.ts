@@ -27,8 +27,9 @@ export function lostValue(before: Workbook, after: Workbook, format: string): st
     sheets = ONE_SHEET.has(format)
       ? [before.sheets[before.activeSheet ?? 0]!]
       : before.sheets.filter(
-          ({ type = 'worksheet', state = 'visible', grid }) =>
-            (type === 'worksheet' || format !== 'xml-excel2003') && (!isPage || (state === 'visible' && grid.used)),
+          (sheet) =>
+            ((sheet.type ?? 'worksheet') === 'worksheet' || format !== 'xml-excel2003') &&
+            (!isPage || ((sheet.state ?? 'visible') === 'visible' && isOnPage(sheet))),
         );
   const as = (value: string): string => (WORDLESS[format] ?? String)(value.replace(/\r\n?/g, '\n')); // a line end is one
   if (isPage && sheets.length > 1) {
@@ -62,10 +63,14 @@ const mergedAt = (ranges: readonly CellRange[], row: number, column: number): Ce
 const isBehind = (range: CellRange | undefined, row: number, column: number): boolean =>
   range !== undefined && (row > range.top || column > range.left);
 
+// Also a sheet with no more than a picture has a table there, and with two tables both have a heading.
+const isOnPage = ({ grid, merges = [], comments = [], drawings = [] }: Sheet): boolean =>
+  grid.used !== undefined || merges.length > 0 || comments.length > 0 || drawings.some(({ drawing }) => drawing.type === 'picture');
+
 // A page leaves out what is hidden, and what is behind merged cells. What these hold is in the first of them that is seen.
 function onPage({ grid, merges }: Sheet): Map<string, string> {
   const values: (readonly [row: number, column: number, value: string])[] = [];
-  const ranges = rangesOf(merges), { bottom, right } = grid.used!;
+  const ranges = rangesOf(merges), { bottom, right } = grid.used ?? { bottom: -1, right: -1 };
   const rows = shown(Math.max(bottom, ...ranges.map((range) => range.bottom)), (at) => grid.row(at)?.hidden),
     columns = shown(Math.max(right, ...ranges.map((range) => range.right)), (at) => grid.column(at)?.hidden);
   for (const [row, column, { value }] of grid.cells()) {

@@ -41,7 +41,8 @@ test('choosing an item and a date', () => {
   const list = controlled({ kind: 'dropdown', items: [{ text: 'One', value: '1' }], placeholder: true });
   const chosen = applyAll(list, chooseItem(list, here, path, '1').ops);
   expect([shown(chosen), startOf(chosen).placeholder]).toEqual(['a<controlStart>One<controlEnd>b', undefined]);
-  expect(chooseItem(list, here, path, '2').ops).toEqual([]);
+  expect(() => chooseItem(list, here, path, '2')).toThrow("There is no item '2' in the list");
+  expect(() => toggleCheckbox(list, here, path)).toThrow('There is no checkbox at body/1');
   const date = controlled({ kind: 'date', date: { format: 'd.M.yyyy' } }), set = applyAll(date, setControlDate(date, here, path, '2024-05-06', '6.5.2024').ops);
   expect([shown(set), startOf(set).date]).toEqual(['a<controlStart>6.5.2024<controlEnd>b', { format: 'd.M.yyyy', value: '2024-05-06' }]);
   expect((set.body.blocks[0] as Paragraph).content[2]!.props).toEqual({ bold: true });

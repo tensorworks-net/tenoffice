@@ -304,10 +304,10 @@ test('a text of several looks keeps its spaces, and stays a text if it looks lik
   expect([...sheetOf(written).grid.cells()].map(([, , { value }]) => value)).toEqual(texts);
 });
 
-test('cells that hold only space are not empty', () => {
-  const cells = [' ', '\xa0', '\n', 'a\n'].map((value) => ({ value }));
+test('cells that hold only space are not empty, and spaces before the end of a line stay', () => {
+  const cells = [' ', '\xa0', '\n', 'a\n', 'a \r\nb'].map((value) => ({ value }));
   expect([...sheetOf(writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [cells] }] }))).grid.cells()].map(([, , { value }]) => value))
-    .toEqual([' ', '\xa0', '\n', 'a\n']);
+    .toEqual(cells.map(({ value }) => value));
 });
 
 test('texts that look like numbers or days stay texts', () => {
@@ -372,4 +372,9 @@ describe('for the clipboard', () => {
   test('and it comes back as it was', () => {
     expect([...sheetOf(written).grid.cells()].map(([, , { value, format }]) => [value, format?.number])).toEqual([[1234.5, '#,##0.00'], [46017, 'yyyy-mm-dd'], [true, undefined], ['007', undefined], ['word', undefined]]);
   });
+});
+
+test('the name of a sheet that looks like a day stays a text', () => {
+  const written = writeHtml(createWorkbook({ sheets: ['Dec01', 'Jan02'].map((name) => ({ name, rows: [['a']] })) }));
+  expect(valuesOf(written).map(([, , value]) => value)).toEqual(['Dec01', 'a', 'Jan02', 'a']);
 });

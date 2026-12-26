@@ -1,12 +1,13 @@
 // What the writers of a text share: of the whole file, and of the part of it they write to.
 import { entryOf } from '../../core/entries.ts';
 import type { OdfTarget } from '../../core/odf/context.ts';
+import { keptElement } from '../../core/odf/codec.ts';
 import { encodeName, isName } from '../../core/odf/values.ts';
 import type { FrameProps, Note, SectionProps, Style, WordDocument } from '../model.ts';
 import type { ChangeWriter } from './write-changes.ts';
 import type { ListWriter, Numbering } from './write-lists.ts';
 import type { StyleWriter } from './write-styles.ts';
-import { toOdfName } from './names.ts';
+import { numbered, toOdfName, toWordName, withoutNumber } from './names.ts';
 
 export interface NoteId { readonly id: string; readonly type: Note['type'] }
 
@@ -44,6 +45,8 @@ export interface OdtTarget extends OdfTarget {
 // The names of styles in the file. The styles that all applications have go by LibreOffice's names.
 export class StyleNames {
   readonly #names = new Map<string, string>();
+  readonly #shown = new Map<string, string>();        // LibreOffice puts two styles that are shown by one name together
+  readonly #isShown = new Set<string>();
   readonly #used = new Map<string, Set<string>>();
   readonly #document: WordDocument;
   readonly defaultParagraph: string | undefined;
@@ -52,15 +55,22 @@ export class StyleNames {
     this.#document = document;
     const { styles } = document;
     this.defaultParagraph = Object.keys(styles).findLast((id) => entryOf(styles, id)!.type === 'paragraph' && entryOf(styles, id)!.default);
-    if (this.defaultParagraph !== undefined) this.#take(this.defaultParagraph, 'paragraph', 'Standard');
+    if (this.defaultParagraph !== undefined) this.#take(this.defaultParagraph, 'paragraph', 'Standard', 'Standard');
     for (const [id, style] of Object.entries(styles)) {
       if (this.#names.has(id) || (style.type !== 'paragraph' && style.type !== 'character')) continue;
-      const own = fromOdf && isName(id) ? (style.type === 'character' && entryOf(styles, id.replace(/-text$/, ''))?.type === 'paragraph' ? id.replace(/-text$/, '') : id) : encodeName(displayName(style));
-      this.#take(id, style.type, own);
+      const shown = displayName(style), own = fromOdf && isName(id) ? (style.type === 'character' && entryOf(styles, id.replace(/-text$/, ''))?.type === 'paragraph' ? id.replace(/-text$/, '') : id) : encodeName(shown);
+      this.#take(id, style.type, own, shown);
     }
   }
-  #take(id: string, type: string, wanted: string): void {
+  #take(id: string, type: string, wanted: string, shown: string): void {
     this.#names.set(id, this.free(type, wanted));
+    let name = shown;
+    for (let n = 2; this.#isShown.has(`${type} ${name}`); n++) name = numbered(shown, n);
+    this.#isShown.add(`${type} ${name}`);
+    this.#shown.set(id, name);
+  }
+  shown(id: string): string {
+    return this.#shown.get(id) ?? '';
   }
   // The wanted name, unless a style of this type has it: what is given is taken.
   free(type: string, wanted: string): string {
@@ -72,10 +82,17 @@ export class StyleNames {
     return name;
   }
 
+  has(type: string, name: string): boolean {
+    return this.#used.get(type)?.has(name) === true;
+  }
   // Undefined if there is no such style of this type.
   of(type: 'paragraph' | 'character', id: string | undefined): string | undefined {
     return id !== undefined && entryOf(this.#document.styles, id)?.type === type ? this.#names.get(id) : undefined;
   }
 }
 
-export const displayName = ({ type, name }: Style): string => toOdfName(type === 'character' ? 'text' : 'paragraph', name);
+// What a style is called in the file. One that has been called so in its own file, and not only like one of LibreOffice's, says that.
+const displayName = ({ type, name, extra }: Style): string => {
+  const family = type === 'character' ? 'text' : 'paragraph', own = extra?.includes('style:display-name') ? keptElement(extra, 'style:style')?.attributes['style:display-name'] : undefined;
+  return own !== undefined && withoutNumber(name) === toWordName(family, own) ? own : toOdfName(family, name);
+};

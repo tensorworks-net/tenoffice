@@ -425,8 +425,8 @@ export class Filler {
     const indent = paragraph.indentStart ?? 0, hangs = first && (paragraph.indentFirst ?? 0) < 0 && indent > x + BEHIND;
     if (hangs && (!set || indent <= set.at)) return { at: indent };
     if (set) return set;
-    const size = paragraph.defaultTabSize || DEFAULT_TAB;
-    return { at: (Math.floor((x + BEHIND) / size) + 1) * size };
+    const size = paragraph.defaultTabSize || DEFAULT_TAB, from = paragraph.compatibility?.tabsFromIndent ? indent : 0;
+    return { at: from + (Math.floor((x - from + BEHIND) / size) + 1) * size };
   }
 
   // How wide the text up to the next tab or the end of the line is, or up to a place in it.

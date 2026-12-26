@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { embedded, paragraph, richText, run, type Block, type Embed } from '../../core/text/text.ts';
+import { embedded, LINE_BREAK, paragraph, richText, run, type Block, type Embed } from '../../core/text/text.ts';
 import type { CellProps, RowProps, Table, TableProps } from '../model.ts';
 import { bodiesOf, bodyOf, lay, textsOf, wordDocument, type Parts } from './testing.ts';
 import type { TableFragment } from './types.ts';
@@ -215,6 +215,19 @@ test('a floating table goes on at the top of the next page, and the text after i
   const [first, second] = places([paragraph(lines(7)), table([40], rowsOf(4), { floating: IN_TEXT }), paragraph('one two three four')]);
   expect(first!.slice(7)).toEqual(['70,85 r0', '70,95 r1']);
   expect(second).toEqual(['10,10 one two', '10,20 three four', '70,10 r2', '70,20 r3']);
+});
+
+test('header rows that would take half of a page are rows like any others', () => { // 0794-doc.doc, by the pages that Word counted
+  const headers = Array.from({ length: 12 }, (_, i) => ({ cells: [`h${i}`], props: { header: true } })), above = paragraph(['1', '2', '3', '4', '5', '6', '7'].join(LINE_BREAK));
+  expect(textsOf(layBlocks([above, table([100], [...headers, ['row']]), end]))).toEqual([
+    ['1', '2', '3', '4', '5', '6', '7', 'h0', 'h1', 'h2'], ['h3', 'h4', 'h5', 'h6', 'h7', 'h8', 'h9', 'h10', 'h11', 'row'], ['end']]);
+});
+
+test('lines that are kept together take their row to the next page, since Word 2013', () => { // word-rules2.docx Q3a
+  const above = paragraph(['1', '2', '3', '4', '5', '6', '7'].join(LINE_BREAK)), kept = [paragraph(['a', 'b', 'c', 'd'].join(LINE_BREAK), { keepLines: true, widowControl: false })];
+  const pages = (mode: string) => textsOf(layBlocks([above, table([100], [[kept]]), end], { settings: { compatibility: { compatibilityMode: mode } } }));
+  expect(pages('15').map((page) => page.length)).toEqual([7, 5]);
+  expect(pages('14').map((page) => page.length)).toEqual([10, 2]);
 });
 
 test('header rows are repeated in tables that float too', () => {

@@ -115,6 +115,14 @@ test('a sheet that is not to be printed is left out, unless it is asked for or t
   expect([...pages({ ...both, sheets: [both.sheets[0]!] }, environment)].map(({ scene }) => wordsIn(scene).join())).toEqual(['one']);
 });
 
+test('if no page has more than fills, the first is printed with them, at the scale of the sheet', () => {
+  const red: { format: CellFormat } = { format: { fill: { type: 'pattern', pattern: 'solid', color: { rgb: 'FF0000' } } } }, book = { dialect: 'opendocument' } as const;
+  const filled = print({ cells: { A1: red, A30: red } }, book);
+  expect(filled.map(({ scene }) => fillsIn(scene).length)).toEqual([1]);
+  const [footer] = print({ cells: {}, page: { scale: 0.5, headerFooter: { oddFooter: '&Clow' } } }, book);
+  expect(leaves(footer!.scene).find(({ type }) => type === 'text')?.matrix[0]).toBe(0.5);
+});
+
 test('there is a page even if there is nothing to print', () => {
   expect(print({})).toHaveLength(1);
 });

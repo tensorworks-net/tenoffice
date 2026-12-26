@@ -10,6 +10,13 @@ export class DocumentError extends Error {
   }
 }
 
+// For commands, what they are to change has to be there: a style, a layout, a comment. Where nothing can be done with what is
+// selected they do nothing, but not when they are called for something that is not there.
+export function thereIs<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new RangeError(`There is no ${what}`);
+  return value;
+}
+
 // What the parsers of one kind of container or markup throw.
 export class DamagedError extends DocumentError {
   constructor(message: string, options?: ErrorOptions) {

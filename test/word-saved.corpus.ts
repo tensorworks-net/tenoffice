@@ -3,7 +3,7 @@
 // Then the text of all their parts is compared, and what checks files against their specifications has a look at them. The
 // same is done with the files as they are, saved without a change: only what is worse in the edited one comes from editing.
 //
-//   ./dev node test/word-saved.corpus.ts [part of a path] [--formats docx,doc,rtf,odt] [--files 300] [--steps 10] [--seed 1]
+//   ./dev node test/word-saved.corpus.ts [part of a path] [--formats docx,doc,rtf,odt] [--files 75 (of each)] [--steps 10] [--seed 1]
 //     [--show 3] [--keep] [--largest 500]
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,7 +23,7 @@ import { dice, pick } from './dice.ts';
 import { strictFile } from './strict/doc.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: {
-  formats: { type: 'string', default: 'docx,doc,rtf,odt' }, files: { type: 'string', default: '300' }, steps: { type: 'string', default: '10' }, seed: { type: 'string', default: '1' },
+  formats: { type: 'string', default: 'docx,doc,rtf,odt' }, files: { type: 'string', default: '75' }, steps: { type: 'string', default: '10' }, seed: { type: 'string', default: '1' },
   show: { type: 'string', default: '3' }, keep: { type: 'boolean' }, largest: { type: 'string', default: '500' },
 } });
 const work = mkdtempSync(join(LAB, 'tmp/word-saved-')), KINDS = ['plain', 'edited'] as const, who = { author: 'A', date: '2024-01-01T00:00:00Z' };
@@ -143,7 +143,8 @@ for (const format of values.formats.split(',') as WordFormat[]) {
     for (const [problem, { count, example }] of edited) if (count > (plain.get(problem)?.count ?? 0)) note(`${format}: ${count - (plain.get(problem)?.count ?? 0)} more × ${problem}`, `${example} ${texts.get(example.slice(0, 12))?.done ?? ''}`);
   }
   console.log(format, counts);
+  for (const [problem, { count, examples }] of [...problems].sort((a, b) => b[1].count - a[1].count)) console.log(`${count} × ${problem}\n    ${examples.join('\n    ')}`);
+  problems.clear();                        // said by format, for a long run may be stopped
 }
-for (const [problem, { count, examples }] of [...problems].sort((a, b) => b[1].count - a[1].count)) console.log(`${count} × ${problem}\n    ${examples.join('\n    ')}`);
 if (values.keep) console.log(`the files are in ${work}`);
 else rmSync(work, { recursive: true, force: true });

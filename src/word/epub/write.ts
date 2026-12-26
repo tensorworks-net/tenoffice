@@ -24,7 +24,7 @@ export interface WriteEpubOptions extends WriteOptions {
 }
 
 export async function write(document: WordDocument, { plain = false, fonts, onWarning, cover, chapterLevel }: WriteEpubOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
-  tellLosses(document, onWarning, [...(plain ? ['looks'] as const : []), ...(fonts ? [] : ['shapes'] as const), 'comments', 'headers', 'sections', 'revisions', 'controls', 'fields', 'objects', 'unknown', 'parts']);
+  tellLosses(document, onWarning, [...(plain ? ['looks'] as const : []), ...(fonts ? [] : ['shapes'] as const), 'hidden', 'comments', 'headers', 'sections', 'revisions', 'controls', 'fields', 'objects', 'unknown', 'parts']);
   const { body, background, properties, defaults, section } = document, base = plain ? {} : baseCss(document), size = Number.parseFloat(base['font-size'] ?? '') || 12;
   const page = new Page(document, body, base, plain, { picture: addressOf });
   if (fonts) await page.pictures.prepare([body, ...notesIn(body)], fonts);

@@ -14,7 +14,7 @@ import { frameOf, paragraphOf, sheetOf } from '../resolve/index.ts';
 import { onSlides, textsOfDrawings } from './context.ts';
 import { duplicateDrawings, insertDrawing, insertMedia, insertPictureOn, deleteDrawings } from './drawings.ts';
 import { fitEverything, settled } from './settle.ts';
-import { find, findNext, formattingOf, indentParagraphs, onTexts, openText, replaceAll, resizeText, toggleBullets, toggleText } from './text.ts';
+import { find, findNext, formattingOf, indentParagraphs, isOn, linkAt, onTexts, openText, replaceAll, resizeText, setLink, toggleBullets, toggleText } from './text.ts';
 
 const fit = fitting({ fonts: fixedFonts(), presets: await loadPresets() });
 const blank = createPresentation(), after = <D>(document: D, { ops }: Pick<Edit<unknown>, 'ops'>): D => applyAll(document, ops);
@@ -124,11 +124,19 @@ test('levels go from 0 to 8, and bullets on and off as the level has them', () =
   expect(props(after(bulleted, toggleBullets(bulleted, free, { type: 'number', scheme: 'arabicPeriod' })), 1).bullet!.type).toBe('number');
 });
 
+test('what is on is asked as it is toggled, and a word gets a link and loses it', () => {
+  const document = on('Blank', box('2', 'one two')), word = select([...list, 0, 'text'], 4, 7), bold = after(document, toggleText(document, word, 'bold'));
+  expect([isOn(document, word, 'bold'), isOn(bold, word, 'bold'), isOn(bold, select(word.focus.path, 0, 7), 'bold')]).toEqual([false, true, false]);
+  const linked = after(document, setLink(document, word, { url: 'https://b' }));
+  expect(linkAt(linked, caret(word.focus.path, 5))).toMatchObject({ link: { url: 'https://b' } });
+  expect(after(linked, setLink(linked, caret(word.focus.path, 5), null))).toEqual(document);
+});
+
 test('a shape without text gets some when it is opened', () => {
-  const document = on('Blank', { type: 'shape', id: '2' }), edit = openText(document, at(0).drawings[0]!);
+  const document = on('Blank', { type: 'shape', id: '2' }), edit = openText(document, [...list, 0])!;
   expect(edit.selection).toEqual(caret([...list, 0, 'text'], 0));
   expect(says(after(document, edit))).toBe('');
-  expect(openText(on('Blank', box('2', 'abc')), at(0).drawings[0]!)).toEqual({ ops: [], selection: caret([...list, 0, 'text'], 3) });
+  expect(openText(on('Blank', box('2', 'abc')), [...list, 0])).toEqual({ ops: [], selection: caret([...list, 0, 'text'], 3) });
 });
 
 test('words are found on all slides in order, in groups, tables and notes, and replaced', () => {

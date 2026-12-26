@@ -74,7 +74,7 @@ type Shape = Extract<Presentation['slides'][number]['shapes'][number], { type: '
 const said = (text: RichText | undefined): string => plainText(text ?? { blocks: [] });
 const titles = ({ slides: all }: Presentation): string[] => all.map(({ shapes }) => shapes.map((one) => said((one as Shape).text)).filter(Boolean).join('+'));
 const typesOn = (slide: number, index: number, letters: string): Command<Presentation> => (document) => {
-  const path = ['slides', slide, 'shapes', index], opened = slides.openText(document, { path });
+  const path = ['slides', slide, 'shapes', index], opened = slides.openText(document, path)!;
   return { ops: [...opened.ops, ...typeInto(document, selectText([...path, 'text'], 0), letters).ops] };
 };
 const boxOn = (slide: number, text = ''): Command<Presentation> => (document) =>

@@ -6,11 +6,10 @@ import type { Base } from './drawing.ts';
 import { shownValue } from './format.ts';
 import type { Message } from './message.ts';
 import type { Reading } from './reading.ts';
-import { bodyOf } from './drawing.ts';
 import { storyText, textLook, visible } from './shape-text.ts';
-import { fillOf, lineOf } from './style.ts';
+import { ANCHORS, fillOf, lineOf, paddingOf } from './style.ts';
 import { IwaTable, TABLE_MODEL, type StrokeSide, type TableCell } from './table.ts';
-import { TableLook } from './table-look.ts';
+import { CELL, TableLook } from './table-look.ts';
 
 const MOST_CELLS = 200_000, ERROR = '\u26a0';
 
@@ -73,9 +72,9 @@ export const total = (sizes: readonly number[]): number => sizes.reduce((sum, si
 
 function drawnCell({ pictureOf }: Reading, { text, look, fill: colors, edges, rows, columns, isCovered }: ShownCell, height: number): DrawingTableCell {
   const fill = fillOf(colors, pictureOf), borders: CellBorders = Object.fromEntries((['left', 'right', 'top', 'bottom'] as const).flatMap((side) => { const line = lineOf(edges[side]); return line ? [[side, line]] : []; }));
-  const { insetLeft, insetRight, insetTop, insetBottom, anchor } = bodyOf(cellLook(look), false, { x: 0, y: 0, width: 0, height });
+  const anchor = ANCHORS[look.number(CELL.anchor) ?? 0] ?? 'top';
   return {
-    text: isCovered ? { blocks: [paragraph()] } : text, body: { insetLeft, insetRight, insetTop, insetBottom, anchor: anchor === 'justify' ? 'top' : anchor } as DrawingTableCell['body'] & object,
+    text: isCovered ? { blocks: [paragraph()] } : text, body: { ...paddingOf(look.message(CELL.padding), height), anchor },
     fill: fill ?? { type: 'none' }, borders, ...(rows > 1 && { rowSpan: rows }), ...(columns > 1 && { columnSpan: columns }), ...(isCovered && { merged: isCovered }),
   };
 }

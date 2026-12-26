@@ -137,7 +137,7 @@ export function cartesianPlotArea(plots: readonly PlotView[], arrangement: Arran
 // `room` is the plot area with its labels.
 export function plottingIn(inner: Rect, plots: readonly PlotView[], kit: Kit, room?: Rect, spans?: Spans): Plotting {
   const { chart } = kit, uses = axisUses(plots);
-  const table = chart.dataTable && layoutTable(chart.dataTable, plots.filter(({ plot }) => !plot.horizontal), inner.width, kit);
+  const table = chart.dataTable && layoutTable(chart.dataTable, plots, inner.width, kit);
   const scales = new Map<string, Scale>(uses.map((use) => {
     const side = use.vertical ? 'height' : 'width';
     return [use.axis.id, kit.rules.scaleOf(use, inner[side], axisFont(use.axis, kit), kit, room?.[side])];

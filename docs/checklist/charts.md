@@ -11,12 +11,14 @@ at two sizes; by `test/charts.fuzz.ts`, which paints charts made at random; and 
   where Excel has them to a tenth of a point in nine of ten, labels of points to one and a half
 - `tools/charts/office-texts.ts` compares where Word and PowerPoint drew the texts of such charts: within 0.6 points in nine of ten
 - `tools/charts/show.ts` draws them beside Excel's pictures (39 charts of XlsxWriter's documentation), the pictures that Word and
-  PowerPoint saved with the newer kinds, and LibreOffice's; `tools/charts/compare.ts` cuts the charts of real documents out of the pages
-  and lists them by how different LibreOffice's are; `tools/charts/speed.ts` takes the time
-- `tools/charts/previews.ts` draws charts that are embedded in old documents beside the pictures that Excel or Microsoft Graph saved
-  with them; with `--texts` it says which texts only one of the two has (95 of 100 texts of Office's are in ours)
+  PowerPoint saved with the newer kinds, and LibreOffice's; `tools/charts/speed.ts` takes the time
+- `tools/charts/compare.ts` draws every chart of real documents alone and beside the picture that the file itself has of it (Office's own,
+  or LibreOffice's in OpenDocument), else beside LibreOffice's page, and lists them by how different they are; with `--texts` also which
+  texts only one of the two has, and with `--written odp` beside what LibreOffice makes of the file that we write
+- `tools/charts/libreoffice.ts` compares the place of every text with LibreOffice's drawing of some 700 charts of OpenDocument, one for
+  each rule and size, or with those of the corpus (`--corpus 300`)
 
-Where LibreOffice and Excel differ, Excel is followed. The differences that show most:
+Where LibreOffice and Excel differ, Excel is followed, except in charts of OpenDocument (see below). The differences that show most:
 
 - What a file leaves out: Office 2007 means "off" by a missing boolean, later versions "on"; its axes have ticks outside, and gaps for
   missing values. Lines without `c:smooth` are straight, and there are no minor ticks unless a file asks for them
@@ -39,6 +41,9 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 - [x] `createChart` makes any of 60 kinds (all of Excel's gallery) from a table of cells or from ready series, `sourceFromCells` finds out
   which row or column has the names
 - [x] `hitTest` and `boundsOfElement`: which part of a chart is at a point, and where a part is
+- [x] `touch/`: what the pointer, the keys and a reader of screens share, as data: the parts of a chart as a tree of names and values
+  (`core/access` reads the same), the part under the pointer with what to show there, what a first and a second click select, where the
+  arrow keys go, and a chart with one series or point highlighted and the rest dimmed
 
 ## ChartML: read and written
 
@@ -81,7 +86,9 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
   of single points are counted over branches and leaves, as in the file. `[~]` Values without any names are numbered: what Excel does
   then is not known
 - [~] Treemaps: Office sometimes puts the leaves of a branch in other rows than here; sizes, colors and labels are the same
-- [~] Maps: drawn from the shapes in the file, in all projections. Without these, which only Bing has, the places are tiles with their names
+- [~] Maps: drawn from the shapes in the file, in all projections. Without these, which only Bing has, the places are tiles with their names.
+  What draws them is loaded only for documents that have one, and their outlines are read beforehand in steps that block for less than
+  a tenth of a second; then the first picture takes 10 to 50 ms
 - [x] Three dimensions: box, cylinder, cone, pyramid, also cut off; lines, areas, pies, surfaces; turned, in perspective or oblique; walls,
   floor and their gridlines. Faces are drawn from back to front, shaded by where they face
 - [~] In three dimensions: the thickness of walls (one chart in four hundred has it) and pictures piled up on bars are not drawn, nor bevels and

@@ -96,8 +96,7 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
     if (drawing.type === 'table') return to(selectAll(document, caret([...cellPath(first.path, 0, 0), 'text'], 0)));
     if (drawing.type === 'diagram') return desk.diagrams && drawing.content?.points.length ? to(selectAll(document, caret([...first.path, 'content', 'points', 0, 'text'], 0))) : undefined;
     if (drawing.type === 'chart' || drawing.type === 'object') return pointer.write(document, selection);
-    const opened = openText(document, first);
-    return opened.selection && { ops: opened.ops, selection: opened.selection };
+    return openText(document, first.path);
   };
 
   return {
@@ -208,11 +207,10 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
   }
 
   // Into the next shape that has text, or a place for some.
-  function nextText(document: Presentation, selection: TextSelection): PresentationEdit {
+  function nextText(document: Presentation, selection: TextSelection): PresentationEdit | undefined {
     const all = drawingsIn(document, desk.list() ?? []), own = drawnIn(document, selection).drawings[0]?.path[(desk.list() ?? []).length], at = all.findIndex((path) => path.at(-1) === own);
     const next = all.slice(at + 1).find((path) => { const drawing = drawingAt(document, path); return drawing?.type === 'shape' && (drawing.text || drawing.placeholder); });
-    const { ops, selection: caret } = next ? openText(document, { path: next }) : { ops: [], selection: undefined };
-    return caret && { ops, selection: caret };
+    return next && openText(document, next);
   }
 
   // ---- drawings ----

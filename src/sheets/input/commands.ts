@@ -2,7 +2,7 @@
 // for the drawings that lie on them.
 import { chain, type Edit } from '../../core/document/op.ts';
 import { isEquationKey, type EquationCommands } from '../../core/math/edit/insert.ts';
-import type { Command, Commands, Input, Press } from '../../core/text/edit/input/index.ts';
+import type { Commands, Input, Press } from '../../core/text/edit/input/index.ts';
 import { clear } from '../edit/clear.ts';
 import { toggleText } from '../edit/formats.ts';
 import { select, selected, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
@@ -11,6 +11,7 @@ import { moveTo, selectMore } from './moving.ts';
 import type { Beside } from './pointer.ts';
 import { areCells, isDrawn, isText, sheetOf, type WorkbookSelection } from './selection.ts';
 import type { Actions, SheetInputOptions, SheetState } from './state.ts';
+import type { Run } from './working.ts';
 import { stay, writingIn, type Writing } from './writing.ts';
 
 type Drawn = Exclude<WorkbookSelection, SheetSelection>;
@@ -19,7 +20,7 @@ const FONTS: ReadonlySet<string> = new Set(['bold', 'italic', 'underline', 'stri
 
 export function sheetCommands(
   options: SheetInputOptions, input: SheetState, writing: Writing = writingIn(options, input),
-  later: (command: Command<Workbook, WorkbookSelection>) => void = () => {}, // does it once all is loaded that the pointer needs
+  later: Run = () => {},                   // does it once all is loaded that the pointer needs
 ): Commands<Workbook, WorkbookSelection> & EquationCommands<Workbook, WorkbookSelection> & Pick<ReturnType<Actions['sheetPointer']>, 'cursor'> {
   const { editor, view } = options;
   let parts: ReturnType<typeof partsOf> | undefined;
@@ -116,7 +117,10 @@ export function sheetCommands(
 
   const beside: Beside = {
     cellsOf,
+    run: later,
     isDrawing: () => input.drawings?.pointer.tool !== undefined,
+    isSelected: ({ sheets }, selection, item) => selection !== undefined && isDrawn(selection) && selection.drawings.some(({ path }) =>
+      sheets[path[1] as number]?.drawings?.[path[3] as number] === item),
     point: (document, selection, { event, phase, clicks, touch }, at) =>
       drawn(input.drawings?.point(document, input.sheet(document, selection), own(selection), { at, phase, clicks, event, ...(touch && { touch }) }), selection),
     grabs: (document, selection, at) => input.drawings?.grabs(document, input.sheet(document, selection), own(selection), at) ?? false,

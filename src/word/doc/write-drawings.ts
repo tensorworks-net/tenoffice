@@ -1,6 +1,6 @@
 // Writes drawings: pictures in the lines go into the Data stream one by one, all others into a drawing for the main text
 // and one for the headers, with their places beside them ([MS-DOC] 2.9.190 PICF, 2.9.253 Spa, 2.9.104 FTXBXS).
-import { paintChart } from '../../core/chart/paint/paint.ts';
+import { paintAnyChart } from '../../core/chart/paint/complete.ts';
 import type { ColorContext } from '../../core/color.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
@@ -68,7 +68,7 @@ export class DrawingWriter implements DrawingsWriter {
     this.#isLocked = isLocked;
     this.#document = document;
     this.#colors = colors;
-    this.#environment = { fonts: writtenFonts, theme, colors, images: (id) => sizeOf(entryOf(media, id)), chart: paintChart };
+    this.#environment = { fonts: writtenFonts, theme, colors, images: (id) => sizeOf(entryOf(media, id)), chart: paintAnyChart };
     this.#pictures = this.#store();
   }
 

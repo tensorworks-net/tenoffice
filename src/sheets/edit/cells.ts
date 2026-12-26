@@ -23,7 +23,7 @@ import { cut, type Stretches } from '../stretches.ts';
 import { Axis, axisOf } from './axis.ts';
 import { fitsCell } from './fits.ts';
 import { LineEdits } from './lines.ts';
-import { Carries, cellsOf, idOf, keyOf, together, type Key, type Places } from './places.ts';
+import { Carries, idOf, keyOf, placesNow, together, type Key, type Places } from './places.ts';
 import { carriedText, isSameCell, seenFrom, type CellId } from './carried.ts';
 import { PLAIN } from './selection.ts';
 
@@ -217,12 +217,18 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): SheetGri
     return row === undefined || column === undefined ? undefined : { row, column };
   };
 
-  // Where in rows or columns that somebody has brought in there is something from elsewhere now, of what was carried.
-  const carriedInto = function* ({ object, carry }: CarryOp): Generator<readonly [Id, Id]> {
-    const { now } = stateOf(object).carries, value = gridAt(object) as Grid;
-    for (const { home, place } of cellsOf(carry, now)) {
-      const isNew = place.some((id, i) => id[0] !== BASE && keyOf(id) !== keyOf(home[i]!)), at = isNew ? placeOf(object, ...home) : undefined;
-      if (at && value.cell(at.row, at.column)) yield place;
+  // Where in rows or columns that somebody has brought in there is something from elsewhere now, of what was carried. Whole rows are,
+  // when they are deleted, so only the cells that have something are looked at.
+  const carriedInto = function* ({ object, carry, goes }: CarryOp): Generator<readonly [Id, Id]> {
+    if (goes) return;
+    const { now } = stateOf(object).carries, value = gridAt(object) as Grid, rows = axis(object, 'rows'), columns = axis(object, 'columns');
+    for (const { home, place: [row, [client, counter]], length } of placesNow(carry, now)) {
+      const isNew = [row, [client, counter] as Id].some((id, i) => id[0] !== BASE && keyOf(id) !== keyOf(home[i]!));
+      const at = isNew ? indexOf(rows, row, 'rows') : undefined;
+      for (const [, from] of at === undefined ? [] : value.cells({ ...WHOLE_SHEET, top: at, bottom: at })) {
+        const column = idIn(columns, from), offset = column[1] - counter;
+        if (column[0] === client && offset >= 0 && offset < length) yield [row, column];
+      }
     }
   };
 

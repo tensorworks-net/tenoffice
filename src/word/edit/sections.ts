@@ -3,6 +3,7 @@
 import { chain, inLetters, type Op, type TextOp } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
 import { entryOf } from '../../core/entries.ts';
+import { thereIs } from '../../core/error.ts';
 import { mapOffset, patch, type Patch } from '../../core/text/delta.ts';
 import { caret, difference, edited, isUnmarkedEnd, keeping, newMark, omit, paragraphsIn, rangeOf, select, splitParagraph, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { isParagraph, locate, paragraph, richText, textLength, type RichText } from '../../core/text/text.ts';
@@ -174,10 +175,11 @@ export function headerOf(document: WordDocument, { section, kind, variant }: Hea
   return id === undefined ? undefined : { id, linked: sections[section]?.props[kind]?.[variant] === undefined };
 }
 
+const sectionAt = (document: WordDocument, { section }: HeaderPlace): SectionAt => thereIs(sectionsOf(document)[section], `section ${section}`);
+
 // The caret goes into a header or footer, which is made if there is none.
 export function openHeader(document: WordDocument, place: HeaderPlace): TextEdit {
-  const known = headerOf(document, place), at = sectionsOf(document)[place.section];
-  if (!at) return { ops: [], selection: caret(['body'], 0) };
+  const known = headerOf(document, place), at = sectionAt(document, place);
   // A first page or even pages of their own have to be switched on.
   const shown: Patch<SectionProps> = place.variant === 'first' && !at.props.firstPageDiffers ? { firstPageDiffers: true } : {};
   const settings: Op[] = place.variant === 'even' && !document.settings.evenAndOddHeaders ? [{ path: ['settings', 'evenAndOddHeaders'], set: true }] : [];
@@ -199,16 +201,16 @@ function newHeader(document: WordDocument, at: SectionAt, place: HeaderPlace, te
 
 // The same header as the section before, or one of its own, which begins as a copy.
 export function linkHeader(document: WordDocument, selection: TextSelection, place: HeaderPlace, linked: boolean): TextEdit {
-  const known = headerOf(document, place), at = sectionsOf(document)[place.section];
-  if (!at || place.section === 0 || (known?.linked ?? true) === linked) return { ops: [], selection };
+  const known = headerOf(document, place), at = sectionAt(document, place);
+  if (place.section === 0 || (known?.linked ?? true) === linked) return { ops: [], selection };
   const own = (): Op[] => newHeader(document, at, place, (known && entryOf(document.headers, known.id)) ?? richText());
   return keeping(document, selection, linked ? change(document, at, withHeader(at, place, null)) : own());
 }
 
 // Takes a header away. In a later section that means an empty one, or that of the section before would show.
 export function removeHeader(document: WordDocument, selection: TextSelection, place: HeaderPlace): TextEdit {
-  const known = headerOf(document, place), at = sectionsOf(document)[place.section];
-  if (!known || !at) return { ops: [], selection };
+  const known = headerOf(document, place), at = sectionAt(document, place);
+  if (!known) return { ops: [], selection };
   const inherits = place.section > 0 && headerId(sectionsOf(document), place.section - 1, place.kind, place.variant) !== undefined;
   return keeping(document, selection, inherits ? newHeader(document, at, place, richText()) : change(document, at, withHeader(at, place, null)));
 }

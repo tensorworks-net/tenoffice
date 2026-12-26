@@ -1,6 +1,7 @@
 // Sections: names for stretches of slides. Each lists its slides, and together they list all of them in order.
 import { Draft, newGuid, type DrawingSelection } from '../../core/drawing/edit/index.ts';
 import type { Edit } from '../../core/document/op.ts';
+import { thereIs } from '../../core/error.ts';
 import type { Presentation, Section } from '../model.ts';
 import { selectSlides, slidesIn, type SlideSelection } from './context.ts';
 
@@ -25,6 +26,7 @@ export function follow(draft: Draft<Presentation>, wanted?: ReadonlyMap<string, 
   for (const [i, { slides }] of customShows.entries()) for (const [j, id] of [...slides.entries()].reverse()) if (!known.has(id)) draft.remove(['customShows', i, 'slides'], j);
 }
 
+const sectionAt = ({ sections = [] }: Presentation, index: number): Section => thereIs(sections[index], `section ${index}`);
 export const sectionOf = ({ sections = [] }: Presentation, slide: string): number => sections.findIndex(({ slides }) => slides.includes(slide));
 
 // A section from the first of the selected slides on, up to where the next one begins. The slides before, if they were in
@@ -45,14 +47,14 @@ export function addSection(document: Presentation, selection: SlideSelection, na
 
 export function renameSection<S = DrawingSelection>(document: Presentation, selection: S, section: number, name: string): Edit<S> {
   const draft = new Draft(document);
-  if (document.sections?.[section]) draft.set(['sections', section, 'name'], name);
+  sectionAt(document, section);
+  draft.set(['sections', section, 'name'], name);
   return { ops: draft.ops, selection };
 }
 
 // The slides stay, and are then in the section before it; those of the first in the next. `slides` takes them away too.
 export function removeSection(document: Presentation, selection: SlideSelection, section: number, slides = false): Edit<SlideSelection> {
-  const draft = new Draft(document), { sections = [] } = document, gone = sections[section];
-  if (!gone) return { ops: [], selection };
+  const draft = new Draft(document), { sections = [] } = document, gone = sectionAt(document, section);
   if (slides) {
     const ids = new Set(gone.slides), indexes = document.slides.flatMap(({ id }, i) => (ids.has(id) ? i : []));
     for (const index of indexes.reverse()) draft.remove(['slides'], index);
@@ -73,8 +75,8 @@ export function removeAllSections<S>(document: Presentation, selection: S): Edit
 
 // Moves a section with its slides, before the one that is at `to` now.
 export function moveSection(document: Presentation, selection: SlideSelection, section: number, to: number): Edit<SlideSelection> {
-  const { sections = [], slides } = document, moved = sections[section], target = to > section ? to - 1 : to;
-  if (!moved || target === section || target < 0 || target >= sections.length) return { ops: [], selection };
+  const { sections = [], slides } = document, moved = sectionAt(document, section), target = to > section ? to - 1 : to;
+  if (target === section || target < 0 || target >= sections.length) return { ops: [], selection };
   const draft = new Draft(document), order = sections.toSpliced(section, 1).toSpliced(target, 0, moved);
   const from = slides.findIndex(({ id }) => id === moved.slides[0]), before = order.slice(0, target).reduce((sum, { slides: ids }) => sum + ids.length, 0);
   if (from >= 0) draft.move(['slides'], from, moved.slides.length, before);

@@ -15,6 +15,7 @@ import { definitionOf, styleSheet } from '../resolve/styles.ts';
 import { rangesOf } from './cells.ts';
 import { builtInStyle, defaultStyle } from './context.ts';
 import { indentParagraphs } from './format.ts';
+import { inPoints } from './indents.ts';
 import { unlisted } from './text.ts';
 
 export { bulletLevels, numberLevels, outlineLevels };
@@ -75,7 +76,7 @@ export function toggleList(document: WordDocument, selection: TextSelection, kin
 
 function format(document: WordDocument, selection: TextSelection, change: (at: ParagraphAt) => Patch<ParagraphProps>): Op[] {
   const chosen = new Set(selected(document, selection).map(({ paragraph }) => paragraph));
-  return formatParagraphRanges(document, rangesOf(document, selection), (at) => (chosen.has(at.paragraph) ? change(at) : {}));
+  return formatParagraphRanges(document, rangesOf(document, selection), (at, { path }) => (chosen.has(at.paragraph) ? inPoints(document, path, at.paragraph, change(at)) : {}));
 }
 
 function besideList(document: WordDocument, paragraphs: readonly (ParagraphAt & { readonly path: Path })[], kind: ListKind): string | undefined {

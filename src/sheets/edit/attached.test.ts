@@ -3,6 +3,7 @@ import { plainText } from '../../core/text/text.ts';
 import { Calculation } from '../formula/calculation.ts';
 import type { ConditionalFormat, Workbook } from '../model.ts';
 import { parseRanges } from '../refs.ts';
+import { FormulaError } from '../formula/parse.ts';
 import { addComment, changeComment, removeComment, replyToComment, resolveComment } from './comments.ts';
 import {
   addCondition, changeCondition, clearConditions, conditionsAt, invalidCells, isValid, listOf, orderConditions, removeCondition,
@@ -22,7 +23,7 @@ describe('conditional formats', () => {
     expect(conditionsAt(one, at('D9'))).toEqual([]);
     expect(conditionsAt(one, at('B4:D9', 'B4'))[0]!.value.rule).toEqual(rule('B4>$A$1'));
   });
-  test('a formula that cannot be read changes nothing', () => expect(addCondition(book, at('A1'), { rule: rule('1+*2') }).ops).toEqual([]));
+  test('a formula that cannot be read is an error', () => expect(() => addCondition(book, at('A1'), { rule: rule('1+*2') })).toThrow(FormulaError));
   test('the last one added is the first in order, which can be changed', () => {
     const two = after(one, addCondition(one, at('B2'), { rule: { type: 'duplicates' } }));
     const order = (from: Workbook) => conditionsAt(from, at('B2')).map(({ item }) => item);

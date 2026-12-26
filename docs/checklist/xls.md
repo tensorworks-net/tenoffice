@@ -22,7 +22,8 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
   Written with CryptoAPI and a key of 128 bits, the best that the format has, which is little today. Macros cannot be encrypted, of which the writer warns
 - [x] Properties (summary streams, custom ones)
 - [x] Macros: the storage as it is, which is the same in xls, xlsm and xlsb, so they go from each to each; with the code names of workbook and sheets, and what shapes and names call
-- [-] Signatures of macros, which are a property of the document here (`VtDigSig`): 1 of 592 workbooks with macros has one
+- [x] Signatures of macros, which are a property of the document here (`VtDigSig`) and a part in xlsm and xlsb: they are about the macros
+  alone, so they stay, in all directions. Those that later versions of Office add (agile, V3) have no place here, which is said `[w]`
 - [-] `Revision Log` and `User Names` of shared workbooks (2.2.11): any change would make them wrong. Signatures for the same reason
 - [x] `Ctls`, `MsoDataStore`, `_SX_DB_CUR`: kept
 - [x] `write` tells what does not fit (`onWarning`): cells beyond row 65,536 and column IV, and each kind of thing below that BIFF cannot say

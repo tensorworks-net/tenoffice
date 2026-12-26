@@ -10,7 +10,7 @@ import { GridBuilder } from '../../grid.ts';
 import type { SheetTable, Workbook } from '../../model.ts';
 import { writeEmbedded } from '../embedded.ts';
 import { HeaderPictureWriter } from '../header-pictures.ts';
-import { codeNameOf, macrosOf } from '../macros.ts';
+import { codeNameOf, hasNewerSignature, macrosOf, macroSignatureOf } from '../macros.ts';
 import { HIDDEN_PROPERTIES } from '../names.ts';
 import { GLOBALS, RECORD, RecordWriter, writeBof } from '../../../core/ole/biff/records.ts';
 import { writeLong, writeShort } from '../../../core/ole/biff/text.ts';
@@ -51,16 +51,17 @@ export function writeWorkbook(given: Workbook, { password, onWarning }: WriteOpt
     embedded.push([`MBD${(embedded.length + 1).toString(16).toUpperCase().padStart(8, '0')}`, writeEmbedded(data, program)]);
     return embedded.length;
   });
-  if (lock && macrosOf(workbook.kept)) losses.add('macros');
+  const { kept, properties } = workbook, macros = macrosOf(kept), signature = macros && macroSignatureOf(kept);
+  if (lock && macros) losses.add('macros');
+  if (macros && hasNewerSignature(kept)) losses.add('signatures');
   if (onWarning) losses.tell(onWarning);
-  const properties = lock ? writeHiddenProperties(workbook.properties, HIDDEN_PROPERTIES, lock.cipher)
-    : writeOleProperties(workbook.properties);
+  const summaries = lock ? writeHiddenProperties(properties, HIDDEN_PROPERTIES, lock.cipher, signature) : writeOleProperties(properties, signature);
   const seal = (data: Uint8Array): Uint8Array => (lock ? sealWorkbook(data, lock.cipher) : data);
   const pivots = pivotStreams.map(([name, data]) => [name, seal(data)] as const);
   return writeCfb({
     clsid: EXCEL,
     entries: [
-      ['Workbook', seal(stream)], ...embedded, ...storages, ...properties,
+      ['Workbook', seal(stream)], ...embedded, ...storages, ...summaries,
       ...(pivots.length ? [[STORAGE[8], { entries: pivots }] as const] : []),
     ],
   });

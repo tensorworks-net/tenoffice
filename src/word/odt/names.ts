@@ -18,5 +18,9 @@ const CHARACTERS = new Map<string, string>([
 const TABLES: Readonly<Record<string, ReadonlyMap<string, string>>> = { paragraph: PARAGRAPHS, text: CHARACTERS };
 const back = new Map([...Object.entries(TABLES)].map(([family, table]) => [family, new Map([...table].map(([theirs, ours]) => [ours.toLowerCase(), theirs]))]));
 
+// What a style is called whose name another one has already.
+export const numbered = (name: string, n: number): string => `${name} (${n})`;
+export const withoutNumber = (name: string): string => name.replace(/ \(\d+\)$/, '');
+
 export const toWordName = (family: string, name: string): string => entryOf(TABLES, family)?.get(name) ?? name;
 export const toOdfName = (family: string, name: string): string => back.get(family)?.get(name.toLowerCase()) ?? name;

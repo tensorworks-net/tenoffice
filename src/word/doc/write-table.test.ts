@@ -47,6 +47,10 @@ it('keeps what a table style says against the defaults of the document, which go
   expect([...cell, below].map(({ props }) => props.spaceAfter)).toEqual([0, 3, undefined]);
   expect([cell[0]!, below].map(({ content }) => content[0]!.props.size)).toEqual([9, undefined]);
 });
+it('writes the thinnest line there is for one that is thinner', () => {
+  const border = (width: number): unknown => tableOf(trip([table([[cell('a', { borders: { top: { style: 'single', width } } })]])])).rows[0]!.cells[0]!.props.borders!.top;
+  expect([border(0.05), border(0)]).toMatchObject([{ width: 0.125 }, { width: 0 }]);
+});
 it('asks for the size of Normal in tables unless a table style has its own', () => {
   const styled = (character: object): unknown => trip(['a'], { styles: { ...createDocument().styles, Dense: { type: 'table', name: 'Dense', conditions: { firstRow: { character } } } } }).settings.compatibility['overrideTableStyleFontSizeAndJustification'];
   expect([styled({ bold: true }), styled({ size: 9 })]).toEqual(['1', undefined]);

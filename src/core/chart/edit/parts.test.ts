@@ -22,7 +22,7 @@ test('a title is given, changed in its own letters, and taken away', () => {
   expect([plainText(titled.title!.text!).trim(), titled.title!.font!.size, titled.noAutoTitle]).toEqual(['Sales', 14, undefined]);
   const bold: Chart = { ...titled, title: { ...titled.title!, text: { blocks: [paragraph([{ text: 'Sales', props: { bold: true } }])] } } };
   expect(edited(bold, (document, selection) => setTitle(document, selection, 'Costs')).title!.text!.blocks[0]).toMatchObject({ content: [{ text: 'Costs', props: { bold: true } }] });
-  const without = edited(titled, (document, selection) => setTitle(document, selection, undefined));
+  const without = edited(titled, (document, selection) => setTitle(document, selection, null));
   expect([without.title, without.noAutoTitle]).toEqual([undefined, true]);
   expect(edited(chart(), (document, selection) => setTitle(document, selection, 'Euro'), { element: 'axis', axis: '2' }).axes[1]!.title!.font!.size).toBe(10);
 });
@@ -158,7 +158,7 @@ test('the newer kinds keep telling their branches and steps apart, whatever thei
   // The first branch has two groups' numbers after it; rows that come before it change them.
   const red2 = edited(newChart('treemap'), (document, selection) => setColor(document, selection, red), { element: 'series', series: 0, point: 0 });
   expect(Object.keys(red2.series[0]!.points!).map(Number)).toEqual([0, 1, 2, 3]);
-  const moved = edited(red2, (document, selection) => moveCategories(document, selection, 0, 3, 3));
+  const moved = edited(red2, (document, selection) => moveCategories(document, selection, 0, 3, 6));
   expect(Object.keys(moved.series[0]!.points!)).toHaveLength(4);
 });
 
@@ -188,9 +188,9 @@ test('one label says something else, and stops doing so', () => {
   const element = { element: 'label', series: 0, point: 1 } as const, said = edited(chart(), (document, selection) => setLabelText(document, selection, 'The most'), element);
   expect(plainText(said.series[0]!.labels!.points![1]!.text!)).toBe('The most');
   expect(JSON.stringify(painted(said).scene)).toContain('most');
-  expect(edited(said, (document, selection) => setLabelText(document, selection, undefined), element).series[0]!.labels!.points![1]!.text).toBeUndefined();
+  expect(edited(said, (document, selection) => setLabelText(document, selection, null), element).series[0]!.labels!.points![1]!.text).toBeUndefined();
   const cell = { formula: 'Sheet1!$F$2', values: ['From a cell'] };
-  expect(edited(chart(), (document, selection) => setLabelText(document, selection, undefined, cell), element).series[0]!.labels!.points![1]!.source).toEqual(cell);
+  expect(edited(chart(), (document, selection) => setLabelText(document, selection, null, cell), element).series[0]!.labels!.points![1]!.source).toEqual(cell);
   const line = edited(chart(), (document, selection) => setTrendline(document, selection, {}), { element: 'series', series: 0 });
   const trend = { element: 'trendlineLabel', series: 0, index: 0 } as const, equation = edited(line, (document, selection) => setLabelText(document, selection, 'y = x'), trend);
   expect(equation.series[0]!.trendlines![0]).toMatchObject({ showEquation: true, label: { text: { blocks: [{ content: [{ text: 'y = x' }] }] } } });

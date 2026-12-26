@@ -2,6 +2,7 @@
 // same place, that names the first one of its thread. The commands are the same as for sheets and slides.
 import type { Op, Path } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
+import { thereIs } from '../../core/error.ts';
 import { entryOf } from '../../core/entries.ts';
 import { edited, isCaret, keeping, mapSelection, select, selectWord, textsIn, type TextEdit, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
 import { embeds, richText, type RichText } from '../../core/text/text.ts';
@@ -93,7 +94,12 @@ export interface NewComment {
 
 const startOf = (id: string): CommentStart => ({ type: 'commentStart', id }), endOf = (id: string): CommentEnd => ({ type: 'commentEnd', id });
 
-export interface CommentEdit extends TextEdit { readonly id: string } // of the comment; '' if there is none
+export interface CommentEdit extends TextEdit { readonly id: string } // of the comment; '' if there can be none there
+
+function known(document: WordDocument, id: string): string {
+  thereIs(entryOf(document.comments, id), `comment '${id}'`);
+  return id;
+}
 
 // Says something about the selection, or the word at the caret.
 export function addComment(document: WordDocument, selection: TextSelection, { author, date, text }: NewComment): CommentEdit {
@@ -106,8 +112,7 @@ export function addComment(document: WordDocument, selection: TextSelection, { a
 
 // Answers a comment, or another answer to it.
 export function replyToComment(document: WordDocument, selection: TextSelection, to: string, { author, date, text }: NewComment): CommentEdit {
-  const parent = rootOf(document, to), place = placesOf(document).get(parent), id = newId('c', document.comments);
-  if (!entryOf(document.comments, parent) || !place) return { id: '', ops: [], selection };
+  const parent = rootOf(document, known(document, to)), id = newId('c', document.comments), place = thereIs(placesOf(document).get(parent), `text with the comment '${to}'`);
   const { content, ops } = contentOf(document, text), { path, from, to: end } = place;
   // The end of the first one is at `end`, that of the answer goes behind it.
   const markers = edited(path, [{ at: from, insert: [{ insert: startOf(id) }] }, { at: end + 1, insert: [{ insert: endOf(id) }] }]);
@@ -116,13 +121,14 @@ export function replyToComment(document: WordDocument, selection: TextSelection,
 
 // Settles the thread that a comment is in, or opens it again.
 export function resolveComment(document: WordDocument, selection: TextSelection, id: string, resolved = true): CommentEdit {
-  if (!entryOf(document.comments, id)) return { id: '', ops: [], selection };
-  return { id, ops: setProps<Comment>(document, ['comments', rootOf(document, id)], { resolved: resolved || null }), selection };
+  return { id, ops: setProps<Comment>(document, ['comments', rootOf(document, known(document, id))], { resolved: resolved || null }), selection };
 }
 
 // With its answers, if it is the one they are given to.
-export const removeComment = (document: WordDocument, selection: TextSelection, id: string): TextEdit =>
-  without(document, selection, (one) => one === id || rootOf(document, one) === id);
+export function removeComment(document: WordDocument, selection: TextSelection, id: string): TextEdit {
+  known(document, id);
+  return without(document, selection, (one) => one === id || rootOf(document, one) === id);
+}
 
 export const removeAllComments = (document: WordDocument, selection: TextSelection): TextEdit => without(document, selection, () => true);
 

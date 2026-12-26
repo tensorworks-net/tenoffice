@@ -63,6 +63,14 @@ test('pictures are files, and the first is the cover if there is no text before 
   expect((await written(await page(`<p>Text ${picture}</p>`))).get('EPUB/package.opf')).not.toContain('cover-image');
 });
 
+test('hidden text is not in the book, and that is said', async () => {
+  const told: string[] = [], onWarning = ({ message }: { readonly message: string }): number => told.push(message);
+  const files = await written(await page('<p>seen <span style="mso-hide: all">unseen</span></p>'), { onWarning });
+  expect(files.get('EPUB/chapter1.xhtml')).toMatch(/seen/);
+  expect(files.get('EPUB/chapter1.xhtml')).not.toContain('unseen');
+  expect(told.join()).toContain('Hidden text');
+});
+
 test('the same document is the same book, and one that was read keeps its name', async () => {
   const document = createDocument('Hello'), idOf = (files: Map<string, string>) => /<dc:identifier[^>]*>([^<]*)/.exec(files.get('EPUB/package.opf')!)![1];
   expect(idOf(await written(document))).toBe(idOf(await written(document)));

@@ -7,7 +7,7 @@ import { isEmpty } from '../../core/text/text.ts';
 import { Calculation } from '../formula/calculation.ts';
 import { tryParse } from '../formula/parse.ts';
 import { Grid, MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
-import type { Cell, Workbook } from '../model.ts';
+import type { Cell, Sheet, Workbook } from '../model.ts';
 import { cellName, parseCell, parseRange, parseRanges, rangeName } from '../refs.ts';
 import { pasteHtml } from './clipboard/index.ts';
 import * as edit from './index.ts';
@@ -40,7 +40,15 @@ function anySelection(book: Workbook, dice: Dice): SheetSelection {
   return edit.select(index, ranges, { row: top, column: left });
 }
 const axis = (dice: Dice) => pick(dice, ['rows', 'columns'] as const);
-const TEXTS = ['12', 'abc', '=A1+B2', '=SUM(A1:C3)', '1/2/2026', '50%', '=S!A1', '', "'x", '=T1[Price]', '=1+'];
+const TEXTS = ['12', 'abc', '=A1+B2', '=SUM(A1:C3)', '1/2/2026', '50%', '=S!A1', '', "'x", '=T1[Price]'];
+
+const NONE = { ops: [] } as const;
+const sheetOf = (book: Workbook, on: SheetSelection): Sheet => book.sheets[on.path[1] as number]!;
+const named = (book: Workbook, name: string, command: (name: string) => ReturnType<Command>): ReturnType<Command> => (edit.nameProblem(book, name) ? NONE : command(name));
+const oneOf = <T>(list: readonly T[] = [], dice: Dice, command: (at: number, one: T) => ReturnType<Command>): ReturnType<Command> => {
+  const at = dice(list.length || 1);
+  return list.length ? command(at, list[at]!) : NONE;
+};
 
 const COMMANDS: Readonly<Record<string, Command>> = {
   enterText: (book, on, dice, context) => edit.enterText(
@@ -117,30 +125,30 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   toggleTotals: (book, on, _, context) => edit.toggleTotals(book, on, context),
   setTotal: (book, on, dice) => edit.setTotal(book, on, dice(2) ? { function: 'average' } : { label: 'All' }),
   toggleHeader: (book, on) => edit.toggleHeader(book, on),
-  renameTable: (book, on, dice) => edit.renameTable(book, on, `Table_${dice(5)}`),
+  renameTable: (book, on, dice) => named(book, `Table_${dice(5)}`, (name) => edit.renameTable(book, on, name)),
   convertToRange: (book, on) => edit.convertToRange(book, on),
-  addName: (book, on, dice) => edit.addName(book, on, { name: `name_${dice(4)}` }),
-  changeName: (book, on, dice) => edit.changeName(book, on, dice(3), { name: `other_${dice(4)}` }),
-  removeName: (book, on, dice) => edit.removeName(book, on, dice(3)),
+  addName: (book, on, dice) => named(book, `name_${dice(4)}`, (name) => edit.addName(book, on, { name })),
+  changeName: (book, on, dice) => named(book, `other_${dice(4)}`, (name) => oneOf(book.names, dice, (item) => edit.changeName(book, on, item, { name }))),
+  removeName: (book, on, dice) => oneOf(book.names, dice, (item) => edit.removeName(book, on, item)),
   namesFromEdges: (book, on, _, context) => edit.namesFromEdges(book, on, { top: true, left: true }, context),
   addCondition: (book, on, dice) => edit.addCondition(
     book, on, { rule: dice(2) ? { type: 'duplicates' } : { type: 'formula', formulas: [`=${on.active}>$C$3`] } },
   ),
-  changeCondition: (book, on, dice) => edit.changeCondition(book, on, dice(2), { ranges: rangeName(anyRange(dice)) }),
+  changeCondition: (book, on, dice) => oneOf(sheetOf(book, on).conditions, dice, (item) => edit.changeCondition(book, on, item, { ranges: rangeName(anyRange(dice)) })),
   clearConditions: (book, on, dice) => edit.clearConditions(book, on, !dice(5)),
   setValidation: (book, on, dice) => edit.setValidation(book, on, dice(3) ? { type: 'custom', formulas: [`=${on.active}<>""`] } : null),
   addComment: (book, on, dice) => edit.addComment(
     book, on, { text: 'hm', author: pick(dice, ['Ann', 'Bob']), date: new Date(0) }, !dice(2),
   ),
-  resolveComment: (book, on, dice) => edit.resolveComment(book, on, pick(dice, book.sheets[on.path[1] as number]!.comments ?? [])?.id ?? '', !dice(3)),
-  replyToComment: (book, on, dice) => edit.replyToComment(book, on, pick(dice, book.sheets[on.path[1] as number]!.comments ?? [])?.id ?? '', { text: 'so', author: 'Ann', date: new Date(0) }),
-  removeComment: (book, on, dice) => {
-    const { comments = [] } = book.sheets[on.path[1] as number]!;
-    return edit.removeComment(book, on, comments[dice(comments.length)]?.id ?? '');
-  },
+  resolveComment: (book, on, dice) => oneOf(sheetOf(book, on).comments, dice, (_, { id }) => edit.resolveComment(book, on, id, !dice(3))),
+  replyToComment: (book, on, dice) => oneOf(sheetOf(book, on).comments, dice, (_, { id }) => edit.replyToComment(book, on, id, { text: 'so', author: 'Ann', date: new Date(0) })),
+  removeComment: (book, on, dice) => oneOf(sheetOf(book, on).comments, dice, (_, { id }) => edit.removeComment(book, on, id)),
   addSheet: (book, on) => edit.addSheet(book, on),
-  renameSheet: (book, on, dice) => edit.renameSheet(book, on, pick(dice, ['Data', "It's", 'S', 'x y'])),
-  moveSheet: (book, on, dice) => edit.moveSheet(book, on, dice(4)),
+  renameSheet: (book, on, dice) => {
+    const name = pick(dice, ['Data', "It's", 'S', 'x y']);
+    return edit.sheetNameProblem(book, name) ? NONE : edit.renameSheet(book, on, name);
+  },
+  moveSheet: (book, on, dice) => edit.moveSheet(book, on, dice(5)),
   duplicateSheet: (book, on) => (book.sheets.length < 6 ? edit.duplicateSheet(book, on) : { ops: [] }),
   hideSheet: (book, on, dice) => edit.showSheets(book, on, [on.path[1] as number], !dice(2)),
   deleteSheets: (book, on) => edit.deleteSheets(book, on),

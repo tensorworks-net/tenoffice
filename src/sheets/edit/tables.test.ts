@@ -109,7 +109,7 @@ describe('changing a table', () => {
   test('name and style', () => {
     const named = after(book, renameTable(book, at('A2'), 'Sales')).sheets[0]!;
     expect(cellsOf(named)).toMatchObject({ D1: '=SUM(Sales[v])', D2: '=Sales[@v]' });
-    expect(renameTable(book, at('A2'), 'A1').ops).toEqual([]);
+    expect(() => renameTable(book, at('A2'), 'A1')).toThrow("'A1' cannot be a name: it is a place in a sheet");
     expect(setTableStyle(book, at('A2'), { rowStripes: false, firstColumn: true }).ops).toEqual([
       { path: ['sheets', 0, 'tables', 0, 'style', 'rowStripes'], set: undefined }, {
         path: ['sheets', 0, 'tables', 0, 'style', 'firstColumn'], set: true,

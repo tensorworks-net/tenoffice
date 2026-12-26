@@ -162,7 +162,7 @@ footer shrink with it.
 - [x] ActiveX controls and embedded objects as they looked last, by the picture in the file
 - [x] What a press on one does (`controls/press.ts`): a box, an option button, an entry of a list or of a drop-down, the arrows, the bar and the thumb of a
   spinner or a scroll bar, between their limits. `controlChange` says what is to be written, into the linked cell and into the control
-- [~] No command writes that yet (`sheets/edit`)
+- [x] `setControl` (`sheets/edit/controls.ts`) writes it, and the pointer works them (`sheets/input/working.ts`)
 - [ ] Controls in groups are painted as the shapes they are, without their state: the settings of a control belong to a drawing of the sheet, and a
   group is one. 8 of 10,114 workbooks have any
 - [x] Slicers of tables and pivot tables, and timelines (`slicers/`): caption, buttons with their states, columns, scroll bar, the built-in
@@ -176,12 +176,12 @@ footer shrink with it.
 - [x] Rows before the frozen ones that show are out of reach, as in Excel, whose files count the frozen ones from the first that shows (`frozen.ts`)
 - [x] Sheets from right to left, looked at beside LibreOffice's window and its pages: headings and the corner on the right, scrolling to the left, frozen panes,
   the frame of a selection with its handle on the left, texts, pages that begin at the right margin
-- [x] Tiles of 16 rows by 8 columns that keep their very scene while nothing in them changes, so that a picture of them can be kept. `ahead`
-  paints those around the window one by one, for the time that is left in a frame
+- [x] Tiles of 16 rows by 8 columns that keep their very scene while nothing in them changes, so that a picture of them can be kept. `paintAhead`
+  paints those beside the window one by one, for the time that is left in a frame, first where one is scrolling to
 - [x] Lines are whole pixels thick and on whole pixels at any zoom and resolution, from tile to tile without gaps: looked at from 25 % to
   400 %, with 1.33, 1.5 and 2 pixels to a point, frozen, from right to left, with hidden rows and outlines
 - [x] A tile is the same item for as long as it looks the same (`isLasting`), and so are the headings in groups (`heading-tiles.ts`): a canvas keeps
-  a picture of each. At 50 % a tile has four times the cells, at 200 % a quarter
+  a picture of each. At 200 % a tile has a quarter of the cells
 - [x] Headings with their states, outline symbols and buttons of the levels, all as scenes of their own
 - [x] Sheets longer than an element of a browser can be (`ScrollTrack`): a million rows at 200 % are 42 million pixels, and Firefox has 17.9, Chromium 33.6.
   The bar reaches the last row, and small steps are as large as ever

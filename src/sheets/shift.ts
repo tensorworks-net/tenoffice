@@ -5,7 +5,7 @@ import type { Op, Path } from '../core/document/op.ts';
 import type { Drawing } from '../core/drawing/model.ts';
 import { entryOf } from '../core/entries.ts';
 import { equal } from '../core/equal.ts';
-import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from './grid.ts';
+import { followingEdit, MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit, type How } from './grid.ts';
 import { tokenize } from './formula/tokens.ts';
 import type {
   AutoFilter, Cell, CellComment, CellPoint, ConditionalFormat, ConditionalRule, DefinedName, FilterColumn, PageSetup, PivotCache,
@@ -323,26 +323,17 @@ export function shiftReferences(workbook: Workbook, sheetId: string, edit: Sheet
     if (index === removed) return;
     const find = () => shiftCellFormulas(home, new Shift(workbook, sheet, home, edit), workbook);
     if (isOfLines) {
-      if (mayName(home, sheet)) ops.push({ path: ['sheets', index, 'grid'], edit: following(() => find().get(undefined) ?? []) });
+      // Of the sheet itself that is always said, for then it is known that what has to follow is all there. With a hundred thousand
+      // formulas it takes a while to write each anew, and hardly anybody asks for all of them.
+      if (home !== sheet && !home.grid.leadsElsewhere) return;
+      const shift = new Shift(workbook, sheet, home, edit);
+      const how: How = { formula: (text) => shift.formula(text), cell: (cell) => shiftedCell(cell, shift) };
+      ops.push({ path: ['sheets', index, 'grid'], edit: followingEdit(how, () => find().get(undefined) ?? []) });
     } else for (const [target, cells] of find()) {
       if (cells.length) ops.push({ path: ['sheets', at(target ?? index), 'grid'], edit: { cells } satisfies GridEdit });
     }
   });
   return ops;
-}
-
-// Whether a sheet may have formulas that lead to another. Of the one itself that is always said, for then it is known that what has to
-// follow is all there.
-function mayName(home: Sheet, other: Sheet): boolean {
-  let found = home === other;
-  if (!found) home.grid.eachFormula((_row, _column, { formula, table }) => { found ||= table !== undefined || formula?.includes('!') === true; });
-  return found;
-}
-
-// Found when somebody asks, for with a hundred thousand formulas it takes a while, and not everybody does.
-function following(find: () => CellEdits): GridEdit {
-  let cells: CellEdits | undefined;
-  return { follows: true, get cells() { return (cells ??= find()); } };
 }
 
 function visit(value: unknown, steps: readonly string[], path: Path, shifter: AnyShifter, shift: Shift, ops: Op[]): void {
@@ -386,26 +377,31 @@ function shiftCellFormulas(home: Sheet, shift: Shift, workbook: Workbook): Map<n
     if (!place) return;
     const target =
       'sheet' in place && place.sheet !== undefined ? workbook.sheets.findIndex(({ id }) => id === place.sheet) : undefined;
-    let formula = cell.formula === undefined ? undefined : shift.formula(cell.formula);
-    if (formula !== undefined && target !== undefined) formula = forOtherSheet(formula, home.name, workbook.sheets[target]!.name);
-    const isAlone = target === undefined && !cell.array && !cell.table;
-    if (isAlone && formula === cell.formula) return;
-    const changed: Cell = isAlone ? { ...cell, formula: formula! } : {
-      ...cell,
-      ...(formula !== undefined && { formula }),
-      ...(cell.array && { array: cell.dynamic && 'move' in edit ? spilledFrom(place, cell.array) : shiftOwn(cell.array, shift) }),
-      ...(cell.table && { table: {
-        range: shiftOwn(cell.table.range, shift),
-        ...(cell.table.rowInput && { rowInput: shift.formula(cell.table.rowInput) }),
-        ...(cell.table.columnInput && { columnInput: shift.formula(cell.table.columnInput) }),
-      } }),
-    };
-    if (!isAlone && equal(changed, cell)) return;
+    let changed = shiftedCell(cell, shift, place);
+    if (target !== undefined && changed.formula !== undefined) changed = { ...changed, formula: forOtherSheet(changed.formula, home.name, workbook.sheets[target]!.name) };
+    if (changed === cell && target === undefined) return;
     let list = result.get(target);
     if (!list) result.set(target, (list = []));
     list.push([place.top, place.left, changed]);
   });
   return result;
+}
+
+// The same cell if nothing about it changes. `place` is where it goes, if it does not only follow its row or column.
+function shiftedCell(cell: Cell, shift: Shift, place?: Pick<CellRange, 'top' | 'left'>): Cell {
+  const formula = cell.formula === undefined ? undefined : shift.formula(cell.formula);
+  if (!cell.array && !cell.table) return formula === cell.formula ? cell : { ...cell, formula: formula! };
+  const changed: Cell = {
+    ...cell,
+    ...(formula !== undefined && { formula }),
+    ...(cell.array && { array: place && cell.dynamic && 'move' in shift.edit ? spilledFrom(place, cell.array) : shiftOwn(cell.array, shift) }),
+    ...(cell.table && { table: {
+      range: shiftOwn(cell.table.range, shift),
+      ...(cell.table.rowInput && { rowInput: shift.formula(cell.table.rowInput) }),
+      ...(cell.table.columnInput && { columnInput: shift.formula(cell.table.columnInput) }),
+    } }),
+  };
+  return equal(changed, cell) ? cell : changed;
 }
 
 // What a formula fills goes where the formula goes, to another sheet too.

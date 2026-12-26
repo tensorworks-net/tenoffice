@@ -15,6 +15,7 @@ export { repair, validate } from './check.ts';
 export { copyDrawings, copySlides, presentationOf, type Clip } from './clip.ts';
 export { insertSlides } from './compose.ts';
 export { addComment, commentText, removeComment, replyToComment, resolveComment, threadOf, type CommentEdit, type NewComment } from './comments.ts';
+export { setProperties, stampProperties, type PropertyChange } from '../../core/document/properties.ts';
 export { PIECES, type Pieces, type PiecesBy } from './pieces.ts';
 export { lengthOf, type Trigger } from './timing.ts';
 export { isSlideSelection, onSlides, ownerOf, selectSlides, sheetAt, slidesIn, TEXT, textOfAll, textsOf, textsOfCells, textsOfDrawings, type SlideSelection, type SlideText } from './context.ts';

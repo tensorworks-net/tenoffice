@@ -9,6 +9,7 @@ import type { PresentationSelection } from '@tensorworks-net/tenoffice/slides/in
 import { editWorkbook, insertDrawings } from '@tensorworks-net/tenoffice/sheets/edit';
 import type { WorkbookSelection } from '@tensorworks-net/tenoffice/sheets/input';
 import { frameOfDrawing, geometryOf, windowOf } from '@tensorworks-net/tenoffice/sheets/layout';
+import type { SheetDrawing } from '@tensorworks-net/tenoffice/sheets';
 import { plainText } from '@tensorworks-net/tenoffice/word';
 import { editDocument } from '@tensorworks-net/tenoffice/word/edit';
 import type { WordSelection } from '@tensorworks-net/tenoffice/word/input';
@@ -31,6 +32,13 @@ const DRAWN: readonly NewDrawing[] = [
 
 const book = editWorkbook<WorkbookSelection>(sheets.begin());
 book.apply(insertDrawings(book.document, 0, DRAWN, canvasFonts()).ops);
+// And form controls, as they come in files.
+const control = (id: string, settings: string, anchor: ReturnType<typeof at>): SheetDrawing =>
+  ({ anchor, control: `<x14:formControlPr ${settings}/>`, drawing: { type: 'shape', id, name: id, hidden: true, geometry: { preset: 'rect' } } });
+book.apply([{ path: ['sheets', 0, 'drawings'], at: DRAWN.length, remove: 0, insert: [
+  control('box', 'objectType="CheckBox" fmlaLink="$Z$1"', at(250, 120, 60, 18)),
+  control('spinner', 'objectType="Spin" min="0" max="100" val="10" fmlaLink="$Z$2"', at(250, 145, 18, 36)),
+] }]);
 const text = editDocument<WordSelection>(word.begin()), show = editPresentation<PresentationSelection>(slides.begin());
 await Promise.all([
   showSheets(section('sheet'), book, undefined), showWord(section('word'), text, undefined),
@@ -56,6 +64,7 @@ const app = {
   text: () => plainText(text.document.body),
   titles: () => book.document.sheets[0]!.drawings!.flatMap(({ drawing }) => (drawing.type === 'chart' ? [plainText(drawing.chart.title?.text ?? { blocks: [] })] : [])),
   places: () => book.document.sheets[0]!.drawings!.map((item) => { const { x, y } = frameOfDrawing(item, geometry()); return `${Math.round(x)} ${Math.round(y)}`; }),
+  linked: () => [0, 1].map((row) => book.document.sheets[0]!.grid.cell(row, 25)?.value ?? null),
   cell: () => [geometry().columns.size(0), geometry().rows.size(0)],
   selected: () => JSON.stringify(book.selection),
   keyboard: () => (document.activeElement as HTMLElement | null)?.inputMode,

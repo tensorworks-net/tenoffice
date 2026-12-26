@@ -21,10 +21,15 @@ test('more saturation than there is goes on beyond the full, and only the channe
   expect(hex({ rgb: '4472C4', changes: [['satMod', 1e15], ['satMod', 1e6], ['lumMod', 1]] })).toBe('0000FF');
 });
 
-test("SpreadsheetML's tint and Word's tints do the same in their own numbers", () => {
-  expect(hex({ rgb: '4472C4', changes: [['tintShade', -0.25]] })).toBe('2F5597');
-  expect(hex({ rgb: '4472C4', changes: [['tintShade', 0.6]] })).toBe('B4C7E7');
-  expect(hex({ rgb: '4472C4', changes: [['themeTint', 0.4]] })).toBe('B4C7E7');
+test("Excel's and Word's shades are their own", () => {
+  expect(hex({ rgb: '4472C4', changes: [['tintShade', 0.6]] })).toBe('B4C6E7');
+  expect(hex({ rgb: '4472C4', changes: [['tintShade', -0.25]] })).toBe('305496');
+  expect(hex({ rgb: '4472C4', changes: [['themeTint', 0.4]] })).toBe('B4C6E7');
+  expect(hex({ rgb: '4472C4', changes: [['themeShade', 0xbf / 255]] })).toBe('2F5496');
+});
+
+test('a tint that says no change leaves the color', () => {
+  expect(hex({ rgb: '4473C5', changes: [['tintShade', 0], ['themeTint', 1], ['themeShade', 1]] })).toBe('4473C5');
 });
 
 test('theme colors go through the color map', () => {

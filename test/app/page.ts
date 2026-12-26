@@ -141,9 +141,9 @@ async function slides(url: string): Promise<object> {
   await timed('slides: first slide', show);
   const { width, height } = opened, sheet = sheetOf(opened, opened.slides[0]!);
   const hits = Array.from({ length: 400 }, (_, i) => layouts.hitTest(sheet, ((i % 20) + 0.5) * width / 20, (Math.floor(i / 20) + 0.5) * height / 20, environment));
-  const hit = hits.find((one) => one && edits.openText(opened, one).selection);
+  const hit = hits.find((one) => one && edits.openText(opened, one.path));
   if (!hit) return { problem: 'nothing with text in it', hits: hits.filter(Boolean).length };
-  ann.selection = edits.openText(ann.document, hit).selection;
+  ann.selection = edits.openText(ann.document, hit.path)!.selection;
   for (const letter of 'Ann was here. ') {
     await timed('slides: a letter', () => { run(ann, (document, selection) => edits.settled(document, text.typeText(document, selection, letter), fitting), 'typing'); return show(); });
   }

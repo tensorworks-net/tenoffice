@@ -2,6 +2,7 @@
 import { Draft, newGuid, newNumber } from '../../core/drawing/edit/index.ts';
 import type { Edit } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
+import { thereIs } from '../../core/error.ts';
 import type { Presentation, Slide, SlideComment } from '../model.ts';
 import { selectSlides, slidesIn, type SlideSelection } from './context.ts';
 import { clear, relayout, shapesFor } from './placeholders.ts';
@@ -22,7 +23,8 @@ export function nextLayout({ slides, layouts, masters, masterOrder }: Presentati
 export const addSlide: Command<[options?: { readonly layout?: string; readonly at?: number; readonly slide?: Partial<Slide> }]> = (document, selection, { layout, at, slide } = {}) => {
   const last = slidesIn(document, selection).at(-1)?.index ?? document.slides.length - 1, index = Math.min(at ?? last + 1, document.slides.length);
   const under = layout ?? nextLayout(document, index - 1);
-  if (under === undefined || !entryOf(document.layouts, under)) return { ops: [], selection };
+  if (under === undefined) return { ops: [], selection };
+  thereIs(entryOf(document.layouts, under), `layout '${under}'`);
   return bring(new Draft(document), index, [{ id: newNumber(), layout: under, shapes: shapesFor(document, under), ...slide }]);
 };
 
@@ -100,6 +102,7 @@ export const renameSlide: Command<[name: string]> = (document, selection, name) 
 // Gives them a layout, or the one they have anew: then everything is where it belongs again.
 export const setSlideLayout: Command<[layout: string]> = (document, selection, layout) => {
   const draft = new Draft(document);
+  thereIs(entryOf(document.layouts, layout), `layout '${layout}'`);
   for (const { path } of slidesIn(document, selection)) relayout(draft, path, layout);
   return { ops: draft.ops, selection };
 };

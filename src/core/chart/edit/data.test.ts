@@ -91,7 +91,7 @@ test('hidden categories go along with their rows, and one is always left', () =>
   const some = hide(newChart('column'), [2, 0]);
   expect(some.hiddenCategories).toEqual([0, 2]);
   expect(edited(some, (document, selection) => insertCategories(document, selection, 1, 2)).hiddenCategories).toEqual([0, 4]);
-  expect(edited(some, (document, selection) => moveCategories(document, selection, 0, 1, 3)).hiddenCategories).toEqual([1, 3]);
+  expect(edited(some, (document, selection) => moveCategories(document, selection, 0, 1, 4)).hiddenCategories).toEqual([1, 3]);
   expect(edited(some, (document, selection) => removeCategories(document, selection, 0)).hiddenCategories).toEqual([1]);
   expect(hide(some, [1, 3]).hiddenCategories).toEqual([0, 2]);
   expect(hide(some, [0, 2], false).hiddenCategories).toBeUndefined();

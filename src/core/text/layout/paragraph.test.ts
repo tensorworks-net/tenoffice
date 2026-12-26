@@ -160,6 +160,8 @@ describe('where lines stand', () => {
 });
 
 describe('tabs', () => {
+  test('regular stops that count from the indent', () => expect(places(layout('a\tb\tc', 200, { defaultTabSize: 20, indentStart: 30, indentFirst: -10, compatibility: { tabsFromIndent: true } })))
+    .toEqual([['a', 20], ['b', 50], ['c', 70]]));
   test('regular stops', () => expect(places(layout('a\tb\t\tc', 200, { defaultTabSize: 20 }))).toEqual([['a', 0], ['b', 20],
     ['c', 60]]));
   test('stops that are set come first, the regular ones follow after the last', () => {

@@ -12,6 +12,7 @@ import { setImmediate } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { resolveColor, toHex, type Color } from '../src/core/color.ts';
 import { applyAll, type Op } from '../src/core/document/op.ts';
+import { equal } from '../src/core/equal.ts';
 import { DocumentError } from '../src/core/error.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { shape } from '../src/core/drawing/edit/index.ts';
@@ -164,10 +165,11 @@ const TRIALS: readonly Trial[] = [
     does: (_, room) => [{ path: ['sheets', room.own, 'grid'], edit: { cells: [[row(room, 1) - 1, 0, {
       value: { blocks: [{ type: 'paragraph', props: {}, content: [{ type: 'text', text: 'plain ', props: {} }, { type: 'text', text: 'bold', props: { bold: true, color: RED } }] }] },
     }]] } }],
-    looks: ({ sheets }, room) => {
-      const value = cellAt(sheets[room.own], inRow(room, 1, 1)[0]!)?.value;
+    looks: (book, room) => {
+      const [name] = inRow(room, 1, 1), value = cellAt(book.sheets[room.own], name!)?.value, own = formatAt(book, room.own, name!).font?.bold ?? false;
       return typeof value === 'object' && 'blocks' in value
-        ? value.blocks.flatMap((block) => ('content' in block ? block.content.map((one) => ('text' in one ? { text: one.text, bold: one.props?.bold ?? false, color: one.props?.bold && one.props.color } : one)) : []))
+        ? value.blocks.flatMap((block) => ('content' in block ? block.content : []))
+          .map((one) => ('text' in one ? { text: one.text, bold: one.props?.bold ?? own, isRed: equal(one.props?.color, RED) } : one))
         : value;
     },
   }, {
@@ -234,7 +236,7 @@ const TRIALS: readonly Trial[] = [
       now, edit.select(room.own, `${letter(i)}${row(room, 13)}:${letter(i)}${row(room, 16)}`), { rule, ...(!['scale', 'bar', 'icons'].includes(rule.type) && { format: { font: { bold: true, color: RED } } }) },
     ))),
     looks: ({ sheets }, room) => Object.fromEntries(RULES.map((rule, i) => [rule.type, (sheets[room.own]?.conditions ?? [])
-      .filter(({ ranges }) => covers(ranges, `${letter(i)}${row(room, 14)}`)).map((one) => ({ rule: lookOf(one.rule), format: one.format && { font: only({ bold: true, color: RED }, one.format.font ?? {}) } }))])),
+      .filter(({ ranges }) => covers(ranges, `${letter(i)}${row(room, 14)}`)).toSorted((a, b) => a.priority - b.priority).map((one) => ({ rule: lookOf(one.rule), format: one.format && { font: only({ bold: true, color: RED }, one.format.font ?? {}) } }))])),
   }, {
     name: 'height, width and what is hidden', said: /height|width|hidden|row|column/i,
     does: (book, room) => all(book, [

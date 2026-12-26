@@ -554,6 +554,7 @@ export interface Settings {
   readonly variables?: Readonly<Record<string, string>>;
   readonly latentStyles?: string;          // XML: what Word shows of its built-in styles that are not in the document
   readonly shrinkSpaces?: boolean;         // of justified lines, where one more word would nearly fit. Absent: as Word does by `compatibilityMode`
+  readonly tabsFromIndent?: boolean;       // the regular tab stops count from the indent, as in LibreOffice. Absent: from the edge of the text, as in Word
   readonly textRules?: 'writer';           // where lines end, and no room beside Hangul: as in LibreOffice Writer. Absent: as in Word
   readonly olderSpacing?: OlderSpacing;
   // Lines in fonts of East Asia are as high as the fonts say, or only in the grid, as in LibreOffice. Absent: higher, as in Word.

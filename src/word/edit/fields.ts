@@ -1,6 +1,7 @@
 // Fields: putting them in, changing what they ask for, and bringing up to date what they say, which word/fields works out.
 import { chain, get, type Op, type Path } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
+import { thereIs } from '../../core/error.ts';
 import {
   caret, edited, insertedLength, insertion, isCaret, isUnmarkedEnd, mapSelection, markersIn, newMark, piecesIn, rangeOf, Splices, textOf, textsIn,
   type Insertion, type Pair, type TextEdit, type TextSelection,
@@ -137,8 +138,11 @@ export function insertCaption(document: WordDocument, selection: TextSelection, 
 
 // ---- what they are ----
 
-export const setInstruction = (document: WordDocument, selection: TextSelection, path: Path, instruction: string): TextEdit =>
-  ({ ops: setProps<FieldStart>(document, path, { instruction, code: null }), selection });
+export function setInstruction(document: WordDocument, selection: TextSelection, path: Path, instruction: string): TextEdit {
+  const there = get(document, path) as FieldStart | undefined;
+  thereIs(there?.type === 'fieldStart' ? there : undefined, `field at ${path.join('/')}`);
+  return { ops: setProps<FieldStart>(document, path, { instruction, code: null }), selection };
+}
 
 export const lockFields = (document: WordDocument, selection: TextSelection, locked: boolean): TextEdit =>
   ({ ops: fieldsOf(document, selection).flatMap(({ path }) => setProps<FieldStart>(document, path, { locked: locked || null })), selection });

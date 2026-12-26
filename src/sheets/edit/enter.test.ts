@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { richText } from '../../core/text/text.ts';
 import { Calculation } from '../formula/calculation.ts';
+import { FormulaError } from '../formula/parse.ts';
 import type { Cell, Workbook } from '../model.ts';
 import { editableText, enterText, enterValue, toggleBoxes, type EnterOptions } from './enter.ts';
 import { readFormula, toLocal } from './formulas.ts';
@@ -34,7 +35,7 @@ describe('what is typed becomes', () => {
 });
 
 test('a formula that cannot be read is not entered', () => {
-  expect(enterText(book, at('A5'), '=1+*2').ops).toEqual([]);
+  expect(() => enterText(book, at('A5'), '=1+*2')).toThrow(FormulaError);
   expect(() => readFormula('1+*2', book)).toThrow();
 });
 

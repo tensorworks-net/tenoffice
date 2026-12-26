@@ -184,7 +184,7 @@ function settingsOf(document: WordDocument, fromOdf: boolean): XmlElement {
     AddExternalLeading: noLeading !== true, UnxForceZeroExtLeading: noLeading ? undefined : false, AddParaTableSpacing: settings.compatibility.doNotUseHTMLParagraphAutoSpacing === true, AddParaTableSpacingAtStart: !noneAtStart,
     AddParaSpacingToTableCells: belowCellText !== 'nothing', AddParaLineSpacingToTableCells: belowCellText === undefined, UseFormerLineSpacing: linesAbove === true, PropLineSpacingShrinksFirstLine: !fullFirstLines, InvertBorderSpacing: !emptySides, HeaderSpacingBelowLastPara: !noneBelowHeaders, TabOverflow: !tabsBreakLines, CollapseEmptyCellPara: !lineAtCellEnd, ...(fromOdf && { TabOverMargin: tabsPastMargin === true }),
   };
-  return writeSettings({ ...usual, ...spacing, TabsRelativeToIndent: false, ...(settings.shrinkSpaces !== undefined && { JustifyLinesWithShrinking: settings.shrinkSpaces }), ...(settings.gutterAtTop && { GutterAtTop: true }) }, kept, view);
+  return writeSettings({ ...usual, ...spacing, TabsRelativeToIndent: settings.tabsFromIndent === true, ...(settings.shrinkSpaces !== undefined && { JustifyLinesWithShrinking: settings.shrinkSpaces }), ...(settings.gutterAtTop && { GutterAtTop: true }) }, kept, view);
 }
 // These changed with Word 2013.
 const BY_AGE = [['AddFrameOffsets', false], ['HiddenParagraphMarkPerLineProperties', true], ['JustifyLinesWithShrinking', true], ['MsWordCompMinLineHeightByFly', true], ['TabOverMargin', false]] as const;

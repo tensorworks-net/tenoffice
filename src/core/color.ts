@@ -2,6 +2,7 @@
 // one into what is painted.
 import type { ColorMap, ThemeSlot } from './drawing/theme.ts';
 import { INDEXED_COLORS, PRESET_COLORS, SYSTEM_COLORS } from './color-names.ts';
+import { excelTint, wordShade, wordTint } from './color-shades.ts';
 import { entryOf } from './entries.ts';
 
 export type Rgba = readonly [red: number, green: number, blue: number, alpha: number]; // 0–255, alpha 0–1
@@ -93,6 +94,9 @@ const onHsl = (change: (hsl: Triple, value: number) => Triple) => (rgb: Triple, 
   const [h, s, l] = change(toHsl(rgb), value);
   return fromHsl([h, Math.min(100, Math.max(0, s)), unit(l)]);
 };
+// Changes that Office makes to whole numbers. `none` is the value that changes nothing.
+const inBytes = (change: (rgb: Triple, value: number) => Triple, none: number) => (rgb: Triple, value: number): Triple =>
+  value === none ? rgb : change(rgb.map((channel) => byte(channel * 255)) as unknown as Triple, value).map((channel) => channel / 255) as unknown as Triple;
 const primary = (index: number, change: (channel: number, value: number) => number) =>
   inLight((channel, value, i) => (i === index ? change(channel, value) : channel));
 
@@ -120,9 +124,9 @@ const CHANGES: Readonly<Record<string, (rgb: Triple, value: number) => Triple>> 
   red: primary(0, set), redMod: primary(0, scale), redOff: primary(0, add),
   green: primary(1, set), greenMod: primary(1, scale), greenOff: primary(1, add),
   blue: primary(2, set), blueMod: primary(2, scale), blueOff: primary(2, add),
-  tintShade: onHsl(([h, s, l], value) => [h, s, value < 0 ? l * (1 + value) : l * (1 - value) + value]),
-  themeTint: onHsl(([h, s, l], value) => [h, s, l * value + 1 - value]),
-  themeShade: onHsl(([h, s, l], value) => [h, s, l * value]),
+  tintShade: inBytes(excelTint, 0),
+  themeTint: inBytes(wordTint, 1),
+  themeShade: inBytes(wordShade, 1),
 };
 
 const ALPHA: Readonly<Record<string, (old: number, value: number) => number>> = { alpha: set, alphaMod: scale, alphaOff: add };

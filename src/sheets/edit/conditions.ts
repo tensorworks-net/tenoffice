@@ -1,6 +1,7 @@
 // Conditional formats and validations. People write their formulas for the active cell; in the workbook they are for the
 // first of all cells they apply to.
 import { applyAll, type Op } from '../../core/document/op.ts';
+import { thereIs } from '../../core/error.ts';
 import { equal } from '../../core/equal.ts';
 import { isError, Matrix } from '../formula/values.ts';
 import type { CellRange } from '../grid.ts';
@@ -17,19 +18,15 @@ import { textsIn } from './texts.ts';
 
 type Locale = Pick<EditContext, 'locale'>;
 
-// The value with its formulas read as typed, and written for another cell. Undefined if one cannot be read.
-function forCell<T extends object>(workbook: Workbook, value: T, from: Place, to: Place, { locale }: Locale): T | undefined {
-  try {
-    const read = applyAll(
-      value,
-      formulasIn(value).map(({ path, text }) => ({
-        path: path.slice(FAKE), set: readFormula(text.replace(/^\s*=/, ''), workbook, locale),
-      })),
-    );
-    return moved(read, to.row - from.row, to.column - from.column);
-  } catch {
-    return undefined;
-  }
+// The value with its formulas read as typed, and written for another cell. Throws a FormulaError if one cannot be read.
+function forCell<T extends object>(workbook: Workbook, value: T, from: Place, to: Place, { locale }: Locale): T {
+  const read = applyAll(
+    value,
+    formulasIn(value).map(({ path, text }) => ({
+      path: path.slice(FAKE), set: readFormula(text.replace(/^\s*=/, ''), workbook, locale),
+    })),
+  );
+  return moved(read, to.row - from.row, to.column - from.column);
 }
 // Formulas are found by where they are in a workbook.
 const PATHS = { condition: ['sheets', 0, 'conditions', 0], validation: ['sheets', 0, 'validations', 0] }, FAKE = 4;
@@ -54,7 +51,6 @@ export function addCondition(workbook: Workbook, selection: SheetSelection, cond
   const made = forCell(workbook, { ...condition, ranges: rangesName(all), priority: 1 }, active, firstOf(all), locale);
   const { conditions = [] } = sheet;
   const inOrder = conditions.map((_, i) => i).sort((a, b) => conditions[a]!.priority - conditions[b]!.priority);
-  if (!made) return nothing(selection);
   return {
     ops: [
       ...prioritized(index, conditions, inOrder, 2),
@@ -100,12 +96,10 @@ export function changeCondition(
   workbook: Workbook, selection: SheetSelection, item: number,
   { ranges, ...change }: Partial<Omit<ConditionalFormat, 'priority'>>, locale: Locale = {},
 ): SheetCommand {
-  const { index, sheet, active } = selected(workbook, selection), old = sheet.conditions?.[item];
-  if (!old) return nothing(selection);
+  const { index, sheet, active } = selected(workbook, selection), old = thereIs(sheet.conditions?.[item], `condition ${item}`);
   const cells = parseRanges(ranges ?? old.ranges), path = ['sheets', index, 'conditions', item];
   if (!cells.length) return nothing(selection);
   const now = change.rule ? forCell(workbook, { ...old, ...change }, active, firstOf(cells), locale) : { ...old, ...change };
-  if (!now) return nothing(selection);
   const said = (Object.keys(change) as (keyof typeof change)[]).filter((key) => !equal(now[key], old[key]));
   return {
     ops: [
@@ -131,17 +125,15 @@ export function clearConditions(workbook: Workbook, selection: SheetSelection, a
 
 export function removeCondition(workbook: Workbook, selection: SheetSelection, item: number): SheetCommand {
   const { index, sheet } = selected(workbook, selection);
-  return sheet.conditions?.[item]
-    ? { ops: [{ path: ['sheets', index, 'conditions'], at: item, remove: 1, insert: [] }], selection }
-    : nothing(selection);
+  thereIs(sheet.conditions?.[item], `condition ${item}`);
+  return { ops: [{ path: ['sheets', index, 'conditions'], at: item, remove: 1, insert: [] }], selection };
 }
 
 // Puts the conditions in this order of importance: all of the sheet's, by their places in its list.
 export function orderConditions(workbook: Workbook, selection: SheetSelection, items: readonly number[]): SheetCommand {
   const { index, sheet: { conditions = [] } } = selected(workbook, selection);
-  return new Set(items).size === conditions.length && items.every((item) => conditions[item])
-    ? { ops: prioritized(index, conditions, items), selection }
-    : nothing(selection);
+  if (new Set(items).size !== conditions.length || !items.every((item) => conditions[item])) throw new RangeError(`These are not all ${conditions.length} conditions of the sheet`);
+  return { ops: prioritized(index, conditions, items), selection };
 }
 
 // ---- validations ----
@@ -158,7 +150,6 @@ export function setValidation(
   const cut = cutConditions(index, sheet, 'validations', all);
   if (!validation) return { ops: cut, selection };
   const made = forCell(workbook, { ...validation, ranges: rangesName(all) }, active, firstOf(all), locale);
-  if (!made) return nothing(selection);
   const left: Sheet = applyAll({ sheets: { [index]: sheet } }, cut).sheets[index]!, { validations = [] } = left;
   const same = validations.findIndex((old) => {
     const own = parseRanges(old.ranges);

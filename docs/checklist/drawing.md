@@ -29,7 +29,10 @@ Word's metafiles (163 documents, without the frame that Word draws around the pa
 - [x] The indexed palette of spreadsheets, and one of the file's own; colors that Excel 2010 and later write for old ones, with their number and the changes already made
 - [x] Changes: `tint`, `shade`, `comp`, `inv`, `gray`, `gamma`, `invGamma`, and `hue`, `sat`, `lum`, `red`, `green`, `blue`, `alpha` with `Mod` and `Off`; in the order in
   which they are written. `tint` and `shade` count light, the others HSL
-- [x] The tint of spreadsheets, Word's `themeTint` and `themeShade`
+- [x] The tint of spreadsheets, Word's `themeTint` and `themeShade` (`core/color-shades.ts`), rounded as each application does it, which nothing documents. PowerPoint
+  goes to the nearest of the exact values. Excel counts as Windows' color dialog does, with 240 steps each for hue, luminance and saturation: all 85 shades of its galleries.
+  Word has 1530 steps and cuts off: 219 of 219 shades that it wrote beside `w:themeTint` and `w:themeShade` in the corpus, where the nearest was right for 46
+- [~] `lumMod` and `lumOff` go to the nearest in all documents. Word seems to cut them off too (3 of 3 colors that it wrote for old versions beside its drawings), by 1 of 255
 - [~] A system color is what the file last saw (`lastClr`), else that of a plain Windows; the colors of the reader's own system are not asked for
 - [~] scRGB and HSL are read, and written as RGB
 

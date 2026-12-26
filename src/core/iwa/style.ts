@@ -150,6 +150,16 @@ export function effectsOf(shadow: Message | undefined, reflection?: Message): Ef
   return effects.outerShadow || effects.reflection ? effects : undefined;
 }
 
+// ---- how text stands in a shape or a cell ----
+
+export const ANCHORS = ['top', 'center', 'bottom', 'justify'] as const;
+export interface Padding { readonly insetLeft: number; readonly insetTop: number; readonly insetRight: number; readonly insetBottom: number }
+// In something that is not high there is never more room above and below than there is height.
+export function paddingOf(message: Message | undefined, height = Infinity): Padding {
+  const [left, top, right, bottom] = [1, 2, 3, 4].map((field) => Math.max(0, message?.float(field) ?? 0)) as [number, number, number, number];
+  return { insetLeft: left, insetTop: Math.min(top, height / 2), insetRight: right, insetBottom: Math.min(bottom, height / 2) };
+}
+
 // ---- text ----
 
 const BOLD = /(?:^|[^a-z])(?:Semi|Demi|Extra|Ultra)?(?:Bold|Heavy|Black)|(?:Semi|Demi)bold/i, SLANTED = /(?:Italic|Oblique|It$|Obl$)/;

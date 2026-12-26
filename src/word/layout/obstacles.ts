@@ -11,6 +11,7 @@ import { turnedRect, turnedSides, type Turn } from './turn.ts';
 export interface Obstacle {
   readonly owner: object;                  // the block or embed it is there for
   readonly box: Rect;                      // with the margins kept free around it
+  readonly itself?: Rect;                  // without them, if it is a drawing
   readonly wrap: 'square' | 'tight' | 'through' | 'topAndBottom';
   readonly side?: Anchor['wrapSide'];
   readonly overEmpty?: boolean;            // paragraphs with nothing in them may be under it
@@ -24,14 +25,14 @@ export function aroundDrawing(drawing: InlineDrawing, box: Rect, wrap: Obstacle[
   const { wrapSide: side, wrapPolygon = wrap === 'tight' || wrap === 'through' ? ownOutline(drawing.drawing, painters) : undefined } = drawing.anchor!;
   const turn = drawing.drawing.frame?.rotation ?? 0;
   return {
-    owner: drawing, wrap, box: grown(turnedBox(box, turn), keptFree(drawing, turn)), ...(side && { side }),
+    owner: drawing, wrap, itself: box, box: grown(turnedBox(box, turn), keptFree(drawing, turn)), ...(side && { side }),
     ...((wrap === 'tight' || wrap === 'through') && wrapPolygon && { outline: wrapPolygon.map((point) => turnedPoint(box, point, turn)), ...(drawing.margin && { margin: drawing.margin }) }),
   };
 }
 
 // The same as text sees it that is turned and goes around it.
-export const turnedObstacle = ({ box, outline, margin, ...obstacle }: Obstacle, turn: Turn, matrix: Matrix): Obstacle => ({
-  ...obstacle, box: turnedRect(matrix, box), ...(outline && { outline: outline.map(([x, y]) => transformPoint(matrix, x, y)) }), ...(margin && { margin: turnedSides(turn, margin) }),
+export const turnedObstacle = ({ box, itself, outline, margin, ...obstacle }: Obstacle, turn: Turn, matrix: Matrix): Obstacle => ({
+  ...obstacle, box: turnedRect(matrix, box), ...(itself && { itself: turnedRect(matrix, itself) }), ...(outline && { outline: outline.map(([x, y]) => transformPoint(matrix, x, y)) }), ...(margin && { margin: turnedSides(turn, margin) }),
 });
 
 // What a shape itself shows, where the file does not say what text goes around: OpenDocument has no words for that.
@@ -82,6 +83,7 @@ export class Obstacles {
   #found: Obstacle[] = [];                 // in this attempt
   #text: Rect[] = [];                      // earlier columns, where there is text already
   #attempts = 0;
+  #blamed: object | undefined;             // the owner because of which the last attempt was given up
 
   constructor(fixed: readonly Obstacle[] = []) {
     this.#fixed = fixed;
@@ -104,9 +106,16 @@ export class Obstacles {
     const settled = this.#attempts > MOST_ATTEMPTS || (known ? sameBox(known.box, obstacle.box)
       : !placed.some((area) => overlaps(obstacle.box, area)));
     if (settled) this.#found.push(obstacle);
-    else this.#known.set(obstacle.owner, obstacle);
+    else {
+      this.#known.set(obstacle.owner, obstacle);
+      this.#blamed = obstacle.owner;
+    }
     return settled;
   }
+
+  // Where a drawing stays although the paragraph it is anchored in is lower now, because the lines above that made way for the
+  // drawing itself (word-floats2.docx G4).
+  stays(owner: object): Rect | undefined { return this.#blamed === owner ? this.#known.get(owner)?.itself : undefined; }
 
   // Whether text went around something whose anchor has moved to the next page because of that. Then the page is to be
   // laid out once more, without it and without the paragraph it is anchored in.
@@ -158,7 +167,21 @@ export class Obstacles {
 
   // A place for a box where it covers nothing of others: further down, if it has to be.
   clearOf(box: Rect, owner: object): Rect { return clearOf(box, this.#inForce.filter((other) => other.owner !== owner)); }
-  // The same, but only of those that come before it in the text.
+  // A place for a drawing that may not cover others: at the same height, to the right of what is there already or, if it is aligned
+  // to the right, to the left of it. They touch, whatever margins text keeps (word-stops-drawings.docx DR2, word-floats2.docx G3).
+  // That it goes below them where there is no room on the page is a guess.
+  besideOthers(box: Rect, owner: object, page: Rect, toLeft: boolean): Rect {
+    const others = [...this.#fixed, ...this.#found].map(({ itself, box: whole }) => itself ?? whole);
+    let beside = box;
+    for (let steps = others.length; steps >= 0; steps--) {
+      const other = others.find((one) => overlaps(beside, one));
+      if (!other) return beside;
+      beside = { ...beside, x: toLeft ? other.x - box.width : other.x + other.width };
+      if (beside.x < page.x || beside.x + box.width > page.x + page.width) break;
+    }
+    return this.clearOf(box, owner);
+  }
+  // The same as `clearOf`, but only of those that come before it in the text.
   clearOfEarlier(box: Rect): Rect { return clearOf(box, this.#found); }
 }
 

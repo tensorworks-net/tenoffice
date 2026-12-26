@@ -27,6 +27,7 @@ const LOSSES = {
   pivots: 'Pivot tables, of which only the cells are written',
   replies: 'Replies to comments, written as part of a note',
   macros: 'Macros, which are not encrypted in this format: they can be read without the password',
+  signatures: 'Signatures of macros by later versions of Office, which this format does not have',
 } as const;
 export type Loss = keyof typeof LOSSES;
 

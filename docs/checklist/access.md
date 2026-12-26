@@ -87,7 +87,7 @@ to call these.
 | drawing by hand, with a pen | `[-]` a freeform of given points is `insert` |
 | **Charts**: choosing a part | `nextPart`: up and down from kind to kind, left and right through all |
 | moving and sizing a title, legend, plot area, label | `stepPart` |
-| **Tables**: widths and heights | Word: `setColumnWidth`, `moveColumnEdge`, `setRowProps`; slides: `resizeColumn`, `resizeRow`, `setColumnWidth`, `setRowHeight` |
+| **Tables**: widths and heights | Word: `setColumnWidth`, `resizeColumn`, `setRowProps`; slides: `resizeColumn`, `resizeRow`, `setColumnWidth`, `setRowHeight` |
 | choosing rows, columns, all | Word: `selectCell`, `selectRows`, `selectColumns`, `selectTable` |
 | moving rows and columns | `moveRows`, `moveColumns` |
 | **Text**: dragging it elsewhere | cut and paste, `moveParagraphs` |
@@ -101,7 +101,8 @@ to call these.
 | the arrow of a filter, and of a list | `filterChoices` and `filterColumn` of `filterAt`; `Validation` of the cell |
 | boxes in cells, groups of rows | `toggleBoxes`, `foldHere`, `showLevels` |
 | frozen panes, page breaks | `freezePanes`, `togglePageBreak` |
-| form controls and slicers on a sheet | `[ ]` told, but there is no command yet that does what they do, with a pointer neither |
+| form controls on a sheet | `setControl` with the `press` of the hit |
+| slicers and timelines | `[ ]` told, but there is no command yet that filters by them |
 | **Slides**: their order | `moveSlides` |
 
 The inputs give these keys to the commands on drawings by themselves: a selection is of text or cells, or of drawings (`isDrawn`). Ctrl+Alt+5 leads from

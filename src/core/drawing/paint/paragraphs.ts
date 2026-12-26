@@ -12,7 +12,7 @@ import { solid, type Paint, type Rect } from '../../paint/scene.ts';
 import { LEAST_WORD } from '../../text/hyphenation.ts';
 import type { BlockParagraph, LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../text/layout.ts';
 import type { Bullet, CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../text/properties.ts';
-import { graphemes } from '../../text/layout/characters.ts';
+import { fontRole, graphemes } from '../../text/layout/characters.ts';
 import { isEmpty, isParagraph, OPTIONAL_HYPHEN, type Embed, type Inline, type Paragraph, type RichText } from '../../text/text.ts';
 import type { DrawingEnvironment } from './environment.ts';
 import { letterLook } from './letters.ts';
@@ -181,7 +181,9 @@ function labelOf(
   if (!content.length) return undefined;   // no bullet before nothing, and it is not counted
   const number = count(level, bullet);
   if (!bullet?.type || bullet.type === 'none') return undefined;
-  const size = !bullet.size ? text.size : 'points' in bullet.size ? bullet.size.points : text.size * bullet.size.relative;
+  // As large as the letters it stands before, which may have a size of their own in Arabic, Thai or Khmer
+  const letters = text.sizeComplex !== undefined && fontRole(content[0]!.text?.codePointAt(0) ?? 0) === 'complex' ? text.sizeComplex : text.size;
+  const size = !bullet.size ? letters : 'points' in bullet.size ? bullet.size.points : letters * bullet.size.relative;
   const { underline: _, strike: __, background: ___, link: ____, shift: _____, caps: ______, ...plain } = text;
   const style: TextStyle = {
     ...plain, size,

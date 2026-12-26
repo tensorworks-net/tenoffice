@@ -1,11 +1,12 @@
 // About how far into a document something is, before the pages there are laid out: in lines of an ordinary width, by the
 // length of the text. How many of them go on a page is known from the pages there are.
 import { inlineLength, isParagraph, type Block, type RichText } from '../../core/text/text.ts';
-import type { Table, TableRow, WordEmbed } from '../model.ts';
+import type { SectionProps, Table, TableRow, WordEmbed } from '../model.ts';
 import type { Cursor } from './types.ts';
 
 const LETTERS = 80, POINTS = 14;           // in a line, and its height
-export const LINES = 45;                   // on a page, before there is one
+// On a page of a section, before there is one.
+export const linesOn = ({ height, marginTop, marginBottom }: SectionProps): number => Math.max(1, (height - Math.abs(marginTop) - Math.abs(marginBottom)) / POINTS);
 export type Place = Pick<Cursor, 'block' | 'row'>;
 
 const known = new WeakMap<Block | TableRow, number>();

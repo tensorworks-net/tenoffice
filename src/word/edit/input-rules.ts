@@ -92,6 +92,6 @@ export const INPUT_RULES: readonly InputRule[] = [
   { name: 'numbers', typed: /[ \t]/, match: /^(\(?)(\d{1,3}|[aAiI])([.)])[ \t]$/, apply: numbered },
   { name: 'line', typed: /\n/, match: /^(?:-{3,}|_{3,}|={3,}|\*{3,}|~{3,}|#{3,})\n$/, apply: ruled },
   ...LETTER_RULES,
-  { name: 'beginning of the next item', typed: /\n/, match: /\S[^]*\n$/, apply: led },
+  { name: 'beginning of the next item', typed: /\n/, match: /\S\s*\n$/, apply: led },
   { name: 'end of its beginning', typed: /[.:\u2013\u2014-]/, match: /[.:\u2013\u2014-]$/, apply: ledTo },
 ];

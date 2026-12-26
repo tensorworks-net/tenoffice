@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import type { Chart, Regions } from '../model.ts';
-import { data, everyItem, painted, polygon, series, stored, textsIn } from '../testing.ts';
+import { data, environment, everyItem, painted, polygon, series, stored, textsIn } from '../testing.ts';
+import { paintAnyChart } from './complete.ts';
+import { paintChart } from './paint.ts';
 
 const regionsOf = (outlines: Readonly<Record<string, string>>): Regions => {
   const all = Object.entries(outlines).map(([name, outline]) => `<cx:geoDataEntityQueryResult><cx:geoData entityName="${name}" entityId="${name}"><cx:geoPolygons>${outline}</cx:geoPolygons></cx:geoData></cx:geoDataEntityQueryResult>`);
@@ -23,4 +25,10 @@ test('what is too small to be drawn on a map has no name there', () => {
   const chart = map(regionsOf({ A: COAST, B: polygon([0, 0], [1, 0], [1, 1]) }), 1, 2); // a thousandth of a degree, and one half a world away
   expect(textsIn(painted(chart))).not.toContain('A');
   expect(JSON.stringify(painted(chart).scene)).not.toMatch(/null/); // which is what NaN and Infinity become
+});
+
+test('without what draws maps nothing is there, but whoever writes a file has it', () => {
+  const chart = map(regionsOf({ A: COAST }), 1, 2), { maps: _, ...without } = environment, paths = (paint: typeof paintChart): number => [...everyItem(paint({ ...chart }, 400, 300, without))].filter(({ source }) => source?.element === 'series').length;
+  expect(paths(paintChart)).toBe(0);
+  expect(paths(paintAnyChart)).toBeGreaterThan(0);
 });

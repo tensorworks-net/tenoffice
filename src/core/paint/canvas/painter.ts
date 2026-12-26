@@ -28,6 +28,22 @@ export interface Painter extends PaintOptions {
   readonly isUncut?: boolean;              // `visible` is where a clip ends that has not been set: whoever draws keeps to it
 }
 
+type TextSettings = Pick<CanvasRenderingContext2D, 'textAlign' | 'textBaseline' | 'direction' | 'letterSpacing' | 'wordSpacing' | 'fontKerning' | 'fontVariantCaps' | 'textRendering'>;
+export const canSpace = (context: Context): boolean => 'letterSpacing' in context;
+// To ask takes a tenth of the time of setting the same once more, as nearly every one of ten thousand texts would.
+export function set<K extends keyof TextSettings>(context: TextSettings, name: K, value: TextSettings[K]): void {
+  if (context[name] !== value) context[name] = value;
+}
+
+// What nearly all texts have, for a context that is new, or before anything is saved on it: then it is there again whenever that is restored.
+export function prepareForTexts(context: Context): void {
+  set(context, 'textAlign', 'left');
+  set(context, 'direction', 'ltr');
+  if (!canSpace(context)) return;
+  set(context, 'fontKerning', 'normal');
+  set(context, 'textRendering', 'geometricPrecision');
+}
+
 // Goes on in the coordinates that a transform leads to, until the context is restored.
 export function placed(painter: Painter, transform: Matrix): Painter {
   painter.context.transform(...transform);

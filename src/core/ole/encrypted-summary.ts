@@ -22,5 +22,7 @@ function writeEncryptedSummary(streams: readonly (readonly [name: string, data: 
 }
 
 // All the streams about the document that a file with a password has: the usual one of them has to be there, with nothing in it.
-export const writeHiddenProperties = (properties: DocumentProperties, name: string, cipher: Rc4Cipher): [name: string, data: Uint8Array<ArrayBuffer>][] =>
-  [[name, writeEncryptedSummary(writeOleProperties(properties), cipher)], ...writeOleProperties({}).filter(([stream]) => stream === DOCUMENT_SUMMARY)];
+export const writeHiddenProperties = (
+  properties: DocumentProperties, name: string, cipher: Rc4Cipher, macroSignature?: Uint8Array,
+): [name: string, data: Uint8Array<ArrayBuffer>][] =>
+  [[name, writeEncryptedSummary(writeOleProperties(properties, macroSignature), cipher)], ...writeOleProperties({}).filter(([stream]) => stream === DOCUMENT_SUMMARY)];

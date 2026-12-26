@@ -156,10 +156,10 @@ const onRows = (document: unknown, selection: ChartSelection, rows: (count: numb
 export const insertCategories = (document: unknown, selection: ChartSelection, at: number, count = 1): Edit<ChartSelection> => onRows(document, selection, (all) => (at < 0 || at > all ? undefined : { at, remove: 0, insert: count }));
 export const removeCategories = (document: unknown, selection: ChartSelection, at: number, count = 1): Edit<ChartSelection> => onRows(document, selection, (all) => (at < 0 || at >= all || count < 1 ? undefined : { at, remove: count, insert: 0 }));
 
-// `to` counts without those that are moved.
+// Before the one that is at `to` now.
 export const moveCategories = (document: unknown, selection: ChartSelection, from: number, count: number, to: number): Edit<ChartSelection> => onRows(document, selection, (all) => {
-  const many = Math.min(count, all - from), place = Math.max(0, Math.min(to, all - many));
-  return from < 0 || many <= 0 || place === from ? undefined : { move: from, count: many, to: place };
+  const many = Math.min(count, all - from), before = Math.max(0, Math.min(to, all));
+  return from < 0 || many <= 0 || (before >= from && before <= from + many) ? undefined : { move: from, count: many, to: before > from ? before - many : before };
 });
 
 // Hidden categories stay in the table, and are not drawn: the filter of a chart. The newer kinds have none, and one is always left.

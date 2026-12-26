@@ -2,7 +2,7 @@
 import { inflate, intersection, transformRect } from '../bounds.ts';
 import { memory, numberOf } from '../memory.ts';
 import { imagesIn, type Rect, type Scene } from '../scene.ts';
-import { type Context, matrixOf, type Painter } from './painter.ts';
+import { type Context, matrixOf, type Painter, prepareForTexts } from './painter.ts';
 
 export type Canvas = HTMLCanvasElement | OffscreenCanvas;
 export type NewCanvas = (width: number, height: number) => Canvas;
@@ -53,6 +53,7 @@ export function newLayer(createCanvas: NewCanvas, area: Rect, prepare?: (context
   const canvas = createCanvas(scaled(width, scale), scaled(height, scale));
   const context = contextOf(canvas);
   context.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
+  prepareForTexts(context);
   prepare?.(context);
   return { canvas, context, x, y, scale };
 }

@@ -32,7 +32,7 @@ export function sit(sheets: SheetProps | readonly SheetProps[] = {}, at = 'A1', 
   const options = { editor, view, pointAt: ({ clientX, clientY }: MouseEvent) => [clientX, clientY] as const, scale: () => 1, context: { calculation, ...context }, ...other };
   const writing: SheetState = Object.assign(new SheetState(options), { actions }), input = new SheetInput(options, writing);
   editor.on(() => { writing.settle(); });
-  const commands = sheetCommands(options, writing) as Required<Commands<Workbook, WorkbookSelection>>;
+  const commands = sheetCommands(options, writing, undefined, (command, join) => { input.run(command, join); }) as Required<Commands<Workbook, WorkbookSelection>>;
   const done = (edit: ReturnType<typeof commands.press>): boolean => {
     if (edit) editor.apply(edit.ops, { selection: edit.selection });
     return edit !== undefined;

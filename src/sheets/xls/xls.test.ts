@@ -11,6 +11,7 @@ import { C, TITLE } from '../../core/ole/chart/records.ts';
 import { DELETED } from '../../core/ole/chart/titles.ts';
 import { DocumentError } from '../../core/error.ts';
 import { createWorkbook } from '../create.ts';
+import type { KeptPart } from '../../core/document/document.ts';
 import { GridBuilder } from '../grid.ts';
 import type { CellFont, ConditionalFormat, Sheet, Workbook } from '../model.ts';
 import { strictXls } from '../../../test/strict/xls.ts';
@@ -18,7 +19,7 @@ import { xls } from './index.ts';
 import { xlsb } from '../xlsb/index.ts';
 import { xlsm, xlsx } from '../xlsx/index.ts';
 import { keptRecords, renumberFont, withFont } from './kept.ts';
-import { codeNameOf, codeNameXml, MACROS, macrosOf } from './macros.ts';
+import { codeNameOf, codeNameXml, MACROS, macrosOf, macroSignatureOf } from './macros.ts';
 import { shortNames } from './write/workbook.ts';
 import { RECORD, Records, RecordWriter } from '../../core/ole/biff/records.ts';
 import { UNICODE } from '../../core/ole/biff/text.ts';
@@ -625,6 +626,27 @@ test('macros stay as they go from one of the formats to another', async () => {
   }
   expect(macrosOf((await xlsx.read!(await xlsx.write!(await xls.read!(await xls.write!(workbook))))).kept)).toBeUndefined();
   expect(codeNameOf((await again(book(() => {}, {}, { extra: codeNameXml('NoMacros') }))).extra)).toBe('NoMacros');
+});
+
+test('what signs macros goes along with them, but for the kinds that are newer than the format', async () => {
+  const project = writeCfb({ entries: [['PROJECT', new Uint8Array([1])]] }), signature = new Uint8Array([9, 8, 7, 6, 5]);
+  const signed = (id: string, kind = ''): KeptPart => ({
+    type: `application/vnd.ms-office.vbaProjectSignature${kind}`, data: signature,
+    from: { source: '/xl/vbaProject.bin', id, type: `vbaProjectSignature${kind}` },
+  });
+  const parts = {
+    '/xl/vbaProject.bin': { type: MACROS, data: project, from: { source: '/xl/workbook.xml', id: 'rId9', type: 'vbaProject' } },
+    '/xl/vbaProjectSignature.bin': signed('rId1'), '/xl/vbaProjectSignatureAgile.bin': signed('rId2', 'Agile'),
+  };
+  let workbook = book(() => {}, {}, { kept: { format: 'xlsx', parts } });
+  const warnings: string[] = [];
+  for (const { write, read } of [xlsm, xls, xls, xlsb, xls, xlsm]) {
+    workbook = await read!(await write!(workbook, { onWarning: ({ message }) => { warnings.push(message); } }));
+    expect(macroSignatureOf(workbook.kept)).toEqual(signature);
+  }
+  expect(warnings).toEqual(['Signatures of macros by later versions of Office, which this format does not have: 1']);
+  const hidden = await xls.read!(await xls.write!(workbook, { password: 'x' }), { password: 'x' });
+  expect(macroSignatureOf(hidden.kept)).toEqual(signature);
 });
 
 test('the font of what is above the characters of a sheet has another number in the next file, and is the same', async () => {

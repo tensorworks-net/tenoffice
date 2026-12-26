@@ -17,6 +17,7 @@ import { cellsAround, cellsIn, contentPath, selectedCells } from './cells.ts';
 import { builtInStyle, defaultStyle, WORD } from './context.ts';
 import { controlsAt, toggleCheckbox, type ControlPlace } from './controls.ts';
 import { fitting, tickedBy } from './filling.ts';
+import { inPoints } from './indents.ts';
 import { enterTable } from './move.ts';
 import { deleteColumns, deleteRows } from './tables/rows.ts';
 import { whole } from './whole.ts';
@@ -183,9 +184,10 @@ export function backspace(document: WordDocument, selection: TextSelection, unit
     const { props } = here.paragraph;
     if (listOf(document, props)) {
       const { indentStart } = WORD.paragraph(document, path, here.paragraph);
-      return reformat(path, here, { ...unlisted(document, props), indentFirst: null, indentStart: indentStart || null }, selection);
+      return reformat(path, here, inPoints(document, path, here.paragraph, { ...unlisted(document, props), indentFirst: null, indentStart: indentStart || null }), selection);
     }
-    if (props.indentFirst || props.indentStart) return reformat(path, here, props.indentFirst ? { indentFirst: null } : { indentStart: null }, selection);
+    const isFirst = props.indentFirst || props.indentFirstChars;
+    if (isFirst || props.indentStart || props.indentStartChars) return reformat(path, here, inPoints(document, path, here.paragraph, isFirst ? { indentFirst: null } : { indentStart: null }), selection);
   }
   if (!step) return nothing(selection);
   const field = fieldEndingAt(text, step.from, step.to);

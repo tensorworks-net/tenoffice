@@ -397,6 +397,12 @@ test('insets wider than the shape leave the place midway between them', () => {
   expect(matrix.slice(4)).toEqual([-10, 3]);
 });
 
+test('a bullet is as large as the letters after it, also those with a size of their own', () => { // prs-novelty.otp in Khmer
+  const props = { bullet: { type: 'character', text: '-', size: { relative: 0.75 } } } as const;
+  const sizeBefore = (text: string): number => shapeParagraphs(richText([paragraph([run(text, { size: 24, sizeComplex: 32 })], props)]), { styles: [] }, environment)[0]!.paragraph.label!.style.size;
+  expect(['a', '\u1796'].map(sizeBefore)).toEqual([18, 24]);
+});
+
 test('quotation marks go along with the Hebrew between them', () => {
   const words = (language: string): string[] => {
     const text = richText([paragraph([run('"\u05d0\u05d1 \u05d2"', { language })])]), line = textLayout(shape({ text }), environment)!.block.parts[0]!.layout.lines[0]!;

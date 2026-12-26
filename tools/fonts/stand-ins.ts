@@ -7,7 +7,7 @@
 // A cost is the share of the ink of a slide that is not as in PowerPoint's picture, near the text in that font. Ours is made
 // as small first, and as poor. What a font costs in any case, for text is never quite in the same place, tell the ones we have.
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadImage } from '@napi-rs/canvas';
@@ -26,7 +26,7 @@ import { labFonts } from '../lab-fonts.ts';
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   every: { type: 'string', default: '1' }, minutes: { type: 'string', default: '17' }, show: { type: 'string', default: '40' }, only: { type: 'string', multiple: true },
 } });
-const WIDTH = 300, SHARP = 2, REACH = 2;
+const WIDTH = 300, SHARP = 2, REACH = 2, LARGE = 3e6;
 
 const fontsWith = (substitutes: Readonly<Record<string, readonly string[]>> = {}): FileFonts => labFonts({ likeOffice: true, lineMeasures: 'windows', substitutes });
 const usual = fontsWith();
@@ -75,11 +75,19 @@ const isNew = (data: Uint8Array): boolean => {
   return !seen.has(hash) && !!seen.add(hash);
 };
 
+// Whether its design or its first slide names one of the fonts to be tried: much faster than to lay it out.
+function mayHave(data: Uint8Array): boolean {
+  const source = Package.read(data), parts = source.names.filter((part) => /\/(theme\d*|slides\/slide1|slideMaster\d*|slideLayout\d*)\.xml$/.test(part));
+  const text = parts.map((part) => new TextDecoder().decode(source.data(part))).join('').toLowerCase();
+  return [...trials.keys()].some((family) => text.includes(`typeface="${family}"`));
+}
+
 async function measure(name: string): Promise<void> {
+  if (statSync(join(root, name)).size > LARGE) return;
   const data = new Uint8Array(readFileSync(join(root, name)));
   if ((!isZip(data) && !isCfb(data)) || !isNew(data)) return;
   const thumbnail = thumbnailOf(data);
-  if (!thumbnail || !isNew(thumbnail.data)) return;
+  if (!thumbnail || !isNew(thumbnail.data) || (trials.size && !mayHave(data))) return;
   const { document, ...opened } = await openDocument(data, name);
   const drawn = async (fonts: FileFonts): Promise<readonly [Page, ReturnType<typeof fontsOf>] | undefined> => {
     const own = fontsOf(document, fonts), [page] = await pagesOf({ document, ...opened }, { fonts: own, fileName: basename(name) });

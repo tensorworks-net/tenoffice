@@ -243,9 +243,15 @@ function* stretchesOf(carry: CarryOp['carry'], now?: Places): Generator<Stretch>
 // Row by row, which contents were carried to where.
 export const rowsOf = (carry: CarryOp['carry']): Generator<Stretch> => stretchesOf(carry);
 
-// Where each content that was carried is now.
-export function* cellsOf(carry: CarryOp['carry'], now: Places): Generator<{ readonly home: CellId; readonly place: CellId }> {
-  for (const { home, length } of stretchesOf(carry)) for (let i = 0; i < length; i++) yield { home: along(home, i), place: now.placeOf(along(home, i)) };
+// Where all that was carried is now, as far as it is together.
+export function* placesNow(carry: CarryOp['carry'], now: Places): Generator<Stretch> {
+  for (const { home, length } of stretchesOf(carry)) {
+    for (let done = 0; done < length; ) {
+      const { cell: place, length: count } = now.look('home', along(home, done), length - done);
+      yield { home: along(home, done), place, length: count };
+      done += count;
+    }
+  }
 }
 
 // ---- what somebody has carried, for others ----
