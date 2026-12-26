@@ -9,7 +9,7 @@ import { AMOUNTS, CATEGORIES, NAME, SHAPES, SIZES, TRENDS, VALUES, WHOLE } from 
 import type { AxisTarget } from './write-axes.ts';
 import { colorOf, over, spelled, writeArea, writeLine, writeMarker, writeNode } from './write-looks.ts';
 import { writeOwnLook, writeOwnText } from './write-newer.ts';
-import { chartFont, writeAttached, writeName, writeSource, writeText } from './write-titles.ts';
+import { chartFont, isRound, writeAttached, writeName, writeSource, writeText } from './write-titles.ts';
 
 export interface PlacedSeries {
   readonly series: Series;
@@ -19,9 +19,7 @@ export interface PlacedSeries {
 }
 
 const NUMBERS = 1, TEXTS = 3, MOST_POINTS = 31_999, MOST_COLORED = 1000;
-const ROUND: ReadonlySet<Plot['type']> = new Set(['pie', 'doughnut', 'ofPie']);
 const DRAWN_AS_LINES: ReadonlySet<Plot['type']> = new Set(['line', 'scatter', 'radar', 'stock']);
-export const isRound = ({ type }: Plot): boolean => ROUND.has(type);
 const isLines = ({ type, radarStyle }: Plot): boolean => DRAWN_AS_LINES.has(type) && radarStyle !== 'filled';
 const BLACK: Color = { rgb: '000000' };
 
@@ -77,13 +75,14 @@ interface FormatParts extends Looks {
   readonly order: number;
   readonly point?: number;
   readonly own: DataPoint & Pick<Series, 'smooth' | 'labels'>;
+  readonly plot?: Plot;                    // of a series
   readonly shape?: Plot['shape'];
   readonly automaticFill?: boolean;
 }
 
 function writeFormat(
   target: AxisTarget,
-  { series, index = series, order, point = WHOLE, own, look, marker, color, shape, automaticFill = false }: FormatParts,
+  { series, index = series, order, point = WHOLE, own, look, marker, color, shape, plot, automaticFill = false }: FormatParts,
 ): void {
   const { records } = target, { explosion = 0, smooth, bubble3D, invertIfNegative, picture, labels } = own;
   writeNode(records, C.DataFormat, (out) => out.u16(point).u16(series).u16(order).u16(0), (start) => {
@@ -99,7 +98,7 @@ function writeFormat(
     if (smooth || bubble3D) records.record(C.SerFmt, (out) => out.u16((smooth ? 1 : 0) | (bubble3D ? 2 : 0)));
     rest();
     if (marker) writeMarker(target, marker, color, index, series);
-    if (labels && !labels.hidden && point === WHOLE) writeAttached(target, labels);
+    if (plot && labels && !labels.hidden && point === WHOLE) writeAttached(target, labels, plot);
     writeOwnLook(target, start, own);
     if (marker) writeOwnLook(target, start, marker, MARKER);
   });
@@ -115,7 +114,7 @@ export function writeSeries(
   writeData(target, series, () => {
     const whole = looksOf(target, plot, series, undefined, automatic.color(series.index, Math.max(count, series.index + 1)));
     writeFormat(target, {
-      series: at, index: series.index, order: series.index, own: given, ...whole, ...(shape && { shape }),
+      series: at, index: series.index, order: series.index, own: given, plot, ...whole, ...(shape && { shape }),
       automaticFill: varies && !series.fill,
     });
     const colored = varies && !series.fill ? Math.min(known, MOST_COLORED) : 0;

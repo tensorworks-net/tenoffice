@@ -27,6 +27,8 @@ const withShared = (own: Node | undefined, all: Node | undefined): Node | undefi
   ? { ...own, children: [...own.children, ...all.children.filter(({ type }) => SHARED.has(type) && !inside(own, type))] }
   : own ?? all);
 
+export const isAreaPlot = (format: Node | undefined): boolean => (inside(format, C.Area) ?? inside(format, C.RadarArea)) !== undefined;
+
 // `plots` are the formats of the plots by their number.
 export function readSeries(nodes: readonly Node[], plots: readonly Node[], needs: TextNeeds, cache: Cache): SeriesParts[] {
   const parts = nodes.map((node, position) => ({ node, position, parent: inside(node, C.SerParent)?.data().u16() })), numbers = new Set<number>();
@@ -53,7 +55,7 @@ export function readSeries(nodes: readonly Node[], plots: readonly Node[], needs
       return read?.formula || values.length ? { ...read, values: filledUp(values, count) } : undefined;
     };
     const name = data(NAME), values = data(VALUES), categories = data(CATEGORIES), sizes = data(SIZES);
-    const looks = whole ? readPoint(whole, needs) : {}, attached = readAttached(whole), { usualFont } = needs;
+    const looks = whole ? readPoint(whole, needs) : {}, attached = readAttached(whole, isAreaPlot(plots[group])), { usualFont } = needs;
     // The specification takes this number for the order of the series. That is the order they are in, though, and the
     // number is what automatic colors go by: it stays with a series that is moved.
     const number = said?.data().skip(4).u16() ?? position, index = numbers.has(number) ? position : number;

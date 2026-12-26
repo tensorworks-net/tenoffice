@@ -16,7 +16,7 @@ import { newerLook, newerProperties, newerText, piecesOf, PLOT_LOOKS, PROPERTIES
 import {
   allInside, C, CATEGORY_AXIS, ChartTree, inside, POINTS, SERIES_AXIS, TITLE, UNITS, VALUE_AXIS, type Node,
 } from './records.ts';
-import { readSeries, readShape, WHOLE, withoutMarkers, type SeriesParts } from './series.ts';
+import { isAreaPlot, readSeries, readShape, WHOLE, withoutMarkers, type SeriesParts } from './series.ts';
 import { fontOf, readLabel, readLegend, readTitle, readTrendLabel, withRoomForLegend, type TextNeeds } from './titles.ts';
 
 // The version of the format that the records are of, and how text is written in it.
@@ -187,7 +187,8 @@ function toChart(
     (plots.find(({ node }) => node === formats[group]) ?? plots[0])?.plot;
   const slices = new Map(space?.kind === 'pie' ? found.map((one) => [one.position, anglesOf(one.series.values, plotOf(one)?.firstAngle)]) : []);
   const angle = (series: number, point: number): number | undefined => slices.get(series)?.[point];
-  const texts = allInside(root, C.Text), labels = readLabels(texts, { ...around, angle }, formatOf);
+  const texts = allInside(root, C.Text), areas = new Set(found.flatMap(({ position, group }) => (isAreaPlot(formats[group]) ? [position] : [])));
+  const labels = readLabels(texts, { ...around, angle }, formatOf, areas);
   const series = found.flatMap((one): Series[] => {
     const plot = plotOf(one);
     if (!plot) return [];
@@ -309,13 +310,13 @@ function isOfSeries(text: Node, position: number): boolean {
 
 // Labels are pieces of text of the whole chart; each says of which series and point it is.
 function readLabels(
-  texts: readonly Node[], needs: TextNeeds, format: (node: Node) => string | undefined,
+  texts: readonly Node[], needs: TextNeeds, format: (node: Node) => string | undefined, areas: ReadonlySet<number>,
 ): Map<number, DataLabels> {
   const labels = new Map<number, DataLabels>();
   for (const text of texts) {
     const link = inside(text, C.ObjectLink)?.data();
     if (link?.u16() !== POINTS) continue;
-    const series = link.u16(), point = link.u16(), label = readLabel(text, needs, format), known = labels.get(series);
+    const series = link.u16(), point = link.u16(), label = readLabel(text, needs, format, areas.has(series)), known = labels.get(series);
     if (point === WHOLE) {
       const { text: _, source: __, layout: ___, ...all } = label;
       labels.set(series, { ...known, ...all });

@@ -1,5 +1,5 @@
 // Titles, labels and the legend as records: the opposite of titles.ts.
-import type { ChartData, ChartTitle, DataLabel, LabelLook, Legend } from '../../../core/chart/model.ts';
+import type { ChartData, ChartTitle, DataLabel, LabelLook, Legend, Plot } from '../../../core/chart/model.ts';
 import type { CharacterProps } from '../../../core/text/properties.ts';
 import type { RichText } from '../../../core/text/text.ts';
 import type { Theme } from '../../../core/drawing/theme.ts';
@@ -58,7 +58,7 @@ interface TextParts {
   readonly position?: number;
   readonly format?: string | undefined;
   readonly link?: readonly [what: number, first?: number, second?: number];
-  readonly contents?: LabelLook;
+  readonly contents?: { readonly bits: number; readonly separator?: string | undefined };
   readonly text?: RichText | undefined;
 }
 
@@ -89,9 +89,7 @@ export function writeText(
     if (fill || line) writeFrame(target, look, look);
     if (link) records.record(C.ObjectLink, (out) => out.u16(link[0]).u16(link[1] ?? 0).u16(link[2] ?? 0));
     if (contents) {
-      const { showSeries, showCategory, showValue, showPercent, showSize, separator = '' } = contents;
-      const bits = (showSeries ? 1 : 0) | (showCategory ? 2 : 0) | (showValue ? 4 : 0) | (showPercent ? 8 : 0)
-        | (showSize ? 16 : 0);
+      const { bits, separator = '' } = contents;
       future(records, C.DataLabExtContents, (out) => (separator ? writeLong(out.u16(bits), separator) : out.u16(bits).u16(0)));
     }
     if (layout) {
@@ -103,33 +101,46 @@ export function writeText(
   });
 }
 
+const ROUND: ReadonlySet<Plot['type']> = new Set(['pie', 'doughnut', 'ofPie']);
+export const isRound = ({ type }: Plot): boolean => ROUND.has(type);
+const isArea = ({ type, radarStyle }: Plot): boolean => type === 'area' || (type === 'radar' && radarStyle === 'filled');
+
+// What labels show, three times, as Excel 2021 writes it. `flags` are for the oldest programs, which show one thing, or category and percent
+// of a pie; Excel goes by them where `contents` do not say more. `attached` has a bit for each, and one more for that pair: without the
+// bit for percent beside it the file is not opened. Percent is of pies only, elsewhere it is the value; and the name that an area shows
+// is that of the series.
+interface Shown { readonly flags: number; readonly attached: number; readonly contents: number; readonly isSaid: boolean }
+function shownOf(look: LabelLook, plot: Plot): Shown {
+  const { showCategory: category = false, showSeries: series = false } = look, round = isRound(plot), area = isArea(plot);
+  const percent = round && look.showPercent === true, value = look.showValue === true || (!round && look.showPercent === true);
+  const size = plot.type === 'bubble' && look.showSize === true, name = area ? series : category;
+  const isPair = percent && category && !value && !series, count = [category, series, value, percent, size].filter(Boolean).length;
+  const flags = isPair ? LABEL | PERCENT | LABEL_AND_PERCENT : percent ? PERCENT : value ? SHOW_VALUE : name ? LABEL : size ? SIZES : 0;
+  return {
+    flags, isSaid: !count || isPair || (count === 1 && flags !== 0),
+    attached: (value ? 1 : 0) | (percent ? 2 : 0) | (percent && category ? 4 : 0) | (name ? 0x10 : 0) | (size ? 0x20 : 0) | (series && !area ? 0x40 : 0),
+    contents: (series ? 1 : 0) | (category ? 2 : 0) | (value ? 4 : 0) | (percent ? 8 : 0) | (size ? 16 : 0),
+  };
+}
+
 // The labels of a series or, at `point`, of one of its points.
 export function writeLabel(
-  target: TextTarget, label: DataLabel, link: readonly [what: number, series: number, point: number], usual: LabelLook = {},
+  target: TextTarget, plot: Plot, label: DataLabel, link: readonly [what: number, series: number, point: number], usual: LabelLook = {},
 ): void {
   const all = { ...usual, ...label }, { hidden } = label;
-  const {
-    showValue, showCategory, showPercent, showSize, showLegendKey, position, format, formatLinked, showSeries, separator,
-  } = all;
-  const flags = (hidden ? DELETED : 0) | (showLegendKey ? SHOW_KEY : 0) | (showValue ? SHOW_VALUE : 0)
-    | (showCategory ? LABEL : 0) | (showPercent ? PERCENT : 0) | (showSize ? SIZES : 0)
-    | (showCategory && showPercent ? LABEL_AND_PERCENT : 0);
+  const { showLegendKey, position, format, formatLinked, separator } = all, shown = shownOf(all, plot);
+  const flags = (hidden ? DELETED : 0) | (showLegendKey ? SHOW_KEY : 0) | shown.flags;
   writeText(target, {
     look: all, font: chartFont(target, all.font), flags, position: position ? POSITIONS.indexOf(position) : 0,
     format: formatLinked ? undefined : format, link,
-    ...((showSeries || separator !== undefined) && { contents: all }),
+    ...((!shown.isSaid || separator !== undefined) && { contents: { bits: shown.contents, separator } }),
   });
 }
 
-// In a series' look: which labels there are, for programs that go by that. Category and percent have a bit for each and one for both, or
-// Excel does not open the file.
-export function writeAttached(
-  { records }: LookTarget, { showValue, showPercent, showCategory, showSize, showSeries }: LabelLook,
-): void {
-  records.record(C.AttachedLabel, (out) => out.u16(
-    (showValue ? 1 : 0) | (showPercent ? 2 : 0) | (showPercent && showCategory ? 4 : 0)
-      | (showCategory ? 0x10 : 0) | (showSize ? 0x20 : 0) | (showSeries ? 0x40 : 0),
-  ));
+// In a series' look: which labels there are, for programs that go by that.
+export function writeAttached({ records }: LookTarget, labels: LabelLook, plot: Plot): void {
+  const { attached } = shownOf(labels, plot);
+  if (attached) records.record(C.AttachedLabel, (out) => out.u16(attached));
 }
 
 export function writeLegend(target: TextTarget, legend: Legend, inTable = false): void {

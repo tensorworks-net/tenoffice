@@ -6,6 +6,7 @@ import type { XlsRecord } from './xls.ts';
 
 const LISTS: ReadonlySet<number> = new Set([0, 1, 3, 5, 6, 7, 9]); // what a list can be: of a sheet, of a page field, a filter …
 const ICONS = [3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5]; // how many each set has
+const ONE_SHOWN: ReadonlySet<number> = new Set([0, 4, 0x1000, 0x2000, 0x4000, 0x5800]); // value, percent, size, name, or name and percent
 const HEAD = 12, OF_LIST = 0x13, ICON_RULE = 6, TEXT = 6;
 
 // The number that says what kind of list an object is, if it is one.
@@ -33,6 +34,7 @@ export function checkRefused(records: readonly XlsRecord[], tell: Tell): void {
     if (name === 'List12') part = u16(data, HEAD);
     if (name === 'DXF' && !(data[HEAD]! & 1)) tell('A look of a table style or a sort lacks the first bit, and Excel does not open the file');
     else if (name === 'Legend' && !(u16(data, 18) & 2)) tell('A legend lacks its second bit, and Excel does not open the file');
+    else if (name === 'Text' && !ONE_SHOWN.has(u16(data, 24) & 0x7804)) tell('A label shows two things at once, of which Excel finds one', u16(data, 24));
     else if (name === 'AttachedLabel' && (u16(data) & 6) === 4) tell('Labels show category and percent but not percent, and Excel does not open the file');
     else if (name === 'Obj') {
       const list = listOf(data);

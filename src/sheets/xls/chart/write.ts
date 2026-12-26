@@ -17,8 +17,8 @@ import { writeAxis, writeAxisTitle, type AxisTarget } from './write-axes.ts';
 import { over, spelled, writeFrame, writeLayout, writeNode } from './write-looks.ts';
 import { writeOwnText } from './write-newer.ts';
 import { writePlot } from './write-plots.ts';
-import { isRound, writeExtras, writeSeries, type PlacedSeries } from './write-series.ts';
-import { chartFont, writeLabel, writeLegend, writePlace, writeText } from './write-titles.ts';
+import { writeExtras, writeSeries, type PlacedSeries } from './write-series.ts';
+import { chartFont, isRound, writeLabel, writeLegend, writePlace, writeText } from './write-titles.ts';
 
 const USUAL_SIZE = 10, WHOLE = 0xffff, MOST_GROUPS = 9;
 
@@ -105,8 +105,8 @@ export function writeChart(
       const labels = series.labels ?? plot.labels;
       if (!labels) continue;
       const { points = {}, leaderLines: _, range: __, ...all } = labels;
-      if (Object.keys(all).length) writeLabel(target, all, [POINTS, at, WHOLE]);
-      for (const [point, label] of Object.entries(points)) writeLabel(target, label, [POINTS, at, Number(point)], all);
+      if (Object.keys(all).length) writeLabel(target, plot, all, [POINTS, at, WHOLE]);
+      for (const [point, label] of Object.entries(points)) writeLabel(target, plot, label, [POINTS, at, Number(point)], all);
     }
     for (const [at, { label, showEquation, showRSquared }] of trends) {
       if (label || showEquation || showRSquared) {

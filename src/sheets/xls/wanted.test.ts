@@ -141,14 +141,27 @@ test('a legend that stands freely has the bit that is to be ignored', async () =
   expect(await flagsOf({ x: 0.6, y: 0.3 })).toBe('07011200');
 });
 
-test('labels with category and percent have a bit for each and one for both', async () => {
-  const workbook = book({ charts: [{ kind: 'pie', data: 'A1:B3', at: 'E1:L16' }] }), [sheet] = workbook.sheets, [placed] = sheet!.drawings!;
-  const bitsOf = async (labels: object): Promise<string[]> => {
+test('what labels show is said for old programs as one thing, and beside that in full', async () => {
+  const chartOf = (kind: 'pie' | 'column' | 'area', labels: object): Workbook => {
+    const workbook = book({ charts: [{ kind, data: 'A1:B3', at: 'E1:L16' }] }), [sheet] = workbook.sheets, [placed] = sheet!.drawings!;
     const drawing = placed!.drawing as Extract<Drawing, { type: 'chart' }>, series = drawing.chart.series.map((one) => ({ ...one, labels }));
-    return [...new Set(await recordsOf({ ...workbook, sheets: [{ ...sheet!, drawings: [{ ...placed!, drawing: { ...drawing, chart: { ...drawing.chart, series } } }] }] }, C.AttachedLabel))];
+    return { ...workbook, sheets: [{ ...sheet!, drawings: [{ ...placed!, drawing: { ...drawing, chart: { ...drawing.chart, series } } }] }] };
   };
-  expect(await bitsOf({ showPercent: true })).toEqual(['0200']);
-  expect(await bitsOf({ showPercent: true, showCategory: true })).toEqual(['1600']);
+  const value = { showValue: true }, category = { showCategory: true }, percent = { showPercent: true }, name = { showSeries: true };
+  // As Excel writes it: the flags of the text (with 0x10 for one that is automatic), what is shown in full, and the look of the series
+  const table: readonly (readonly ['pie' | 'column' | 'area', object, string, string | undefined, string | undefined])[] = [
+    ['pie', { ...category, ...percent }, '1058', undefined, '1600'], ['pie', { ...value, ...percent }, '1010', '0c00', '0300'], ['pie', { ...value, ...category, ...percent, ...name }, '1010', '0f00', '5700'],
+    ['column', value, '1400', undefined, '0100'], ['column', percent, '1400', undefined, '0100'], ['column', { ...value, ...category }, '1400', '0600', '1100'], ['column', { ...category, ...name }, '1040', '0300', '5000'],
+    ['area', name, '1040', undefined, '1000'], ['area', category, '1000', '0200', undefined], ['area', { ...category, ...name }, '1040', '0300', '1000'],
+  ];
+  for (const [kind, labels, flags, contents, attached] of table) {
+    const workbook = chartOf(kind, labels), what = `${kind} ${Object.keys(labels).join()}`;
+    expect((await recordsOf(workbook, C.Text)).map((text) => text.slice(48, 52)), what).toContain(flags);
+    expect((await recordsOf(workbook, C.DataLabExtContents))[0]?.slice(24, 28), what).toBe(contents);
+    expect((await recordsOf(workbook, C.AttachedLabel))[0], what).toBe(attached);
+    const { drawing } = (await again(workbook)).drawings![0]!, wanted = kind === 'pie' || !('showPercent' in labels) ? labels : value;
+    expect((drawing as Extract<Drawing, { type: 'chart' }>).chart.series[0]!.labels, what).toMatchObject({ showValue: false, showCategory: false, showPercent: false, showSeries: false, ...wanted });
+  }
 });
 
 test('rows that nobody has set say how high they are by the font of the sheet, for LibreOffice goes by that', async () => {

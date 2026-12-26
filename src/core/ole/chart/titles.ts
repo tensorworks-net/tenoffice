@@ -85,13 +85,14 @@ export function readTitle(node: Node, needs: TextNeeds): ChartTitle | undefined 
   return { ...look, ...(source ? { source } : text && !(flags & AUTO_TEXT) ? { text } : {}) };
 }
 
-export function readLabel(node: Node, needs: TextNeeds, format?: (node: Node) => string | undefined): DataLabel {
+// The name that labels of an area show is that of the series, where nothing newer says what they show.
+export function readLabel(node: Node, needs: TextNeeds, format?: (node: Node) => string | undefined, isArea = false): DataLabel {
   const { flags, position, text, source, look: { overlay: _, ...look } } = readParts(node, needs), place = POSITIONS[position];
   const own = inside(node, C.DataLabExtContents);
   if (flags & DELETED) return { hidden: true };
   const ai = inside(node, C.BRAI), code = ai && format?.(ai), shows = own ? readContents(own) : {
-    showValue: (flags & SHOW_VALUE) !== 0, showCategory: (flags & (LABEL | LABEL_AND_PERCENT)) !== 0,
-    showPercent: (flags & (PERCENT | LABEL_AND_PERCENT)) !== 0, showSize: (flags & SIZES) !== 0, showSeries: false,
+    showValue: (flags & SHOW_VALUE) !== 0, showCategory: !isArea && (flags & (LABEL | LABEL_AND_PERCENT)) !== 0,
+    showPercent: (flags & (PERCENT | LABEL_AND_PERCENT)) !== 0, showSize: (flags & SIZES) !== 0, showSeries: isArea && (flags & LABEL) !== 0,
   };
   return {
     ...look, ...shows, showLegendKey: (flags & SHOW_KEY) !== 0, ...(place && { position: place }), ...(code && { format: code }),
@@ -108,14 +109,14 @@ function readContents(node: Node): LabelLook {
 }
 
 // What a series' or point's look says about its labels, where nothing more is said of them.
-export function readAttached(node: Node | undefined): LabelLook | undefined {
+export function readAttached(node: Node | undefined, isArea = false): LabelLook | undefined {
   const found = inside(node, C.AttachedLabel);
   if (!found) return undefined;
   const flags = found.data().u16();
   if (!(flags & 0x77)) return undefined;
   return {
-    showValue: (flags & 1) !== 0, showPercent: (flags & 6) !== 0, showCategory: (flags & 0x14) !== 0,
-    showSize: (flags & 0x20) !== 0, showSeries: (flags & 0x40) !== 0, showLegendKey: false,
+    showValue: (flags & 1) !== 0, showPercent: (flags & 6) !== 0, showCategory: !isArea && (flags & 0x14) !== 0,
+    showSize: (flags & 0x20) !== 0, showSeries: (flags & (isArea ? 0x50 : 0x40)) !== 0, showLegendKey: false,
   };
 }
 
