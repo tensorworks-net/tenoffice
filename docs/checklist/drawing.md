@@ -135,17 +135,17 @@ Checked by rendering all presets, at their defaults and with every handle at bot
   translucent as well, as in PowerPoint, but not over bodies with bevels)
 - [-] Another direction for a reflection to fade in than downward (`fadeDir`): in no file, and nothing in PowerPoint's window sets it
 - [x] Groups: fills and effects of the whole, mirrored and turned
-- [x] 3D (`paint/depth/`), measured in PowerPoint's thumbnails: the 62 cameras, those with a perspective too (what is nearer is larger, letters and pictures
-  included); extrusions in their color, contours, bevels above; materials by how much they shine; the light rigs `threePt`, `twoPt`, `harsh`, `contrasting`, `balanced`, `glow`,
-  `morning` and `flat` with their direction and turning. For shapes, lines, pictures and text, WordArt too. Old files (`legacy…`) have the slant that new versions of PowerPoint give
-  them, their two lights, and no lines around their bodies
+- [x] 3D (`paint/depth/`): the 62 cameras, measured in PowerPoint's thumbnails, those with a perspective too (what is nearer is larger, letters and pictures
+  included); extrusions in their color, contours, bevels above. For shapes, lines, pictures and text, WordArt too
+- [x] All 27 light rigs, 15 materials and 12 bevels, measured in PowerPoint 2021 with gray and black half spheres, which face everywhere at once (47 looks differ by 3.0 of 255 on average,
+  before by 14.0). All materials take the light alike and differ in their shine, their edge (`metal`, `softEdge` and the powders go over into white, `dkEdge` into black), the white in them
+  (`powder`) and what shows through (`clear`, `translucentPowder`)
+- [x] Old bodies (`legacy…`) as PowerPoint 2021 shows them: lights that stand about the viewer, half of the depth beside the shape, no lines around them. Their faces can be darker or brighter
+  than in the thumbnails that old versions left. Of the lights in .doc, .ppt and VML it knows only the three strengths and nine places of the old dialogs, and takes all else for one from the front
 - [x] What stands in space together (`paint/depth/stage.ts`): the members of a group that has a camera (`Group.scene3d`), and the shapes of a diagram before the camera of its
   style or the one that somebody chose for it (Flat, Sunset and Bird's Eye Scene; how near it is, is fitted to the only two thumbnails that tell, `Preservation.pptx` and
   `autoshape-case001.pptx`: the corners are 3 and 4 points from PowerPoint's on average, the farthest 6). They are hit where they are seen. The one group of the corpus with a camera
   (`393622.pptx`, an oblique one) has members without depth, so how PowerPoint shows such a group is not proven. `zoom` counts. In .ppt, .odp and .doc files each shape has only what it says itself
-- [~] The lights of old bodies (.doc, .ppt, VML) shine from above or below, as Office has them since 2007: older versions had them wherever the file says, which
-  their dialogs could not set (`tdf145700_3D_*.doc`)
-- [~] The other light rigs count as `threePt`, and `legacyNormal` is a guess: no thumbnail shows them. So are the profiles of bevels but `circle` and `relaxedInset`
 - [~] In a perspective, gradients, widths of lines and effects are those of the nearest plain slant, because a scene's items have one matrix each
 - [~] Hit testing and handles know the face of a body, not its sides
 - [-] Bodies that pierce one another or themselves, shadows of a body on itself, mirrored surroundings: everything is painted as flat pieces from back to front.
@@ -278,5 +278,5 @@ Compared by the first pages of 134 Word files with drawings, written in each for
   of old versions, have none, as in what Word makes of such files
 - [x] One that is turned and lies on its side: what the file says is counted from the box that it lies in, but in files of Word 2007 from its box as it was before
 - [~] A turned picture in the line has the room of the box around it. In .doc and .rtf it has its own box there, and not the one it covers as a shape with an anchor does (as LibreOffice reads .rtf; no file of Word's shows it)
-- [-] Bevels in .odt, which has no words for them on shapes. Its depth is seen by Office's cameras, which slant 0.31 of it where LibreOffice slants half, and
+- [-] Bevels in .odt, which has no words for them on shapes. Its depth is seen by Office's cameras, which
   look straight at a shape where LibreOffice's perspective has a place of its own to look from (compared in the 14 files of the corpus that have depth)

@@ -30,6 +30,7 @@ const paint = (scene3d: string, props: Partial<Shape> = {}): Item[] =>
   flat(paintDrawing({ type: 'shape', id: '1', frame: box, fill: { type: 'solid', color: { rgb: '4F81BD' } }, scene3d, ...props }, environment));
 const paths = (items: readonly Item[]): PathItem[] => items.filter((item) => item.type === 'path');
 const colors = (items: readonly Item[]): unknown[] => paths(items).map(({ fill }) => (fill?.type === 'solid' ? fill.color.slice(0, 3) : fill?.type));
+const LIGHT_ON_FACES = { threePt: [106, 106, 106], balanced: [100, 100, 100], soft: [96, 96, 96], harsh: [80, 80, 80], flood: [82, 82, 82], contrasting: [96, 96, 96], morning: [83, 81, 73], sunrise: [81, 75, 64], sunset: [82, 66, 51], chilly: [95, 95, 100], freezing: [63, 71, 83], flat: [96, 96, 96], twoPt: [101, 101, 101], glow: [99, 99, 99], brightRoom: [100, 100, 100], legacyFlat1: [177, 177, 177], legacyNormal1: [157, 157, 157], legacyHarsh1: [154, 154, 154], legacyFlat2: [70, 70, 70], legacyFlat3: [72, 72, 72], legacyFlat4: [69, 69, 69], legacyNormal2: [44, 44, 44], legacyNormal3: [48, 48, 48], legacyNormal4: [43, 43, 43], legacyHarsh2: [20, 20, 20], legacyHarsh3: [24, 24, 24], legacyHarsh4: [20, 20, 20] };
 const RED = { line: { fill: { type: 'solid', color: { rgb: 'FF0000' } }, width: 2 } } as const;
 
 describe('light', () => {
@@ -40,23 +41,35 @@ describe('light', () => {
     expect(found.every((value, i) => Math.abs(value - [86, 140, 202][i]!) <= 5), String(found)).toBe(true);
   });
 
+  // The middle, seven degrees around it, of half spheres in pictures of PowerPoint 2021, whose color is 606060.
+  test('has the color of the time of day', () => {
+    const face = (rig: string): number[] => colorIn(spaceOf(placed('orthographicFront', BEVEL, `rig="${rig}" dir="t"`), box)!.light([0, 0, 1]), [96, 96, 96, 1]).slice(0, 3);
+    for (const [rig, there] of Object.entries(LIGHT_ON_FACES)) expect(face(rig).every((value, i) => Math.abs(value - there[i]!) <= 8), `${rig} ${face(rig).map(Math.round)}`).toBe(true);
+  });
+
+  test('is taken by powder with white in it, and goes through what is clear', () => {
+    const seen = (material: string) => colorIn(spaceOf(placed('orthographicFront', body(`prstMaterial="${material}"`, '<a:bevelT/>')), box)!.light([0, 0, 1]), [0, 0, 0, 1]);
+    expect(Math.abs(seen('powder')[0] - 179)).toBeLessThan(6);
+    expect([seen('clear'), seen('translucentPowder'), seen('metal')].map(([, , , alpha]) => Math.round(alpha * 100))).toEqual([10, 70, 100]);
+  });
+
   test('leaves flat material and what is in flat light as they are', () => {
     expect(lit(placed('orthographicFront', body('prstMaterial="flat"', '<a:bevelT/>')), [0, 0, 1])).toEqual(BLUE);
     expect(lit(placed('orthographicFront', BEVEL, 'rig="flat" dir="t"'), [0, 0, 1])).toEqual(BLUE);
   });
 
   test('on a material with dark edges is weaker the more a side turns away, and not on what looks at the viewer', () => {
-    const share = (material: string, normal: readonly [number, number, number]) => spaceOf(placed('orthographicFront', body(`prstMaterial="${material}"`, '<a:bevelT/>')), box)!.light(normal).share;
+    const share = (material: string, normal: readonly [number, number, number]) => spaceOf(placed('orthographicFront', body(`prstMaterial="${material}"`, '<a:bevelT/>')), box)!.light(normal).share[0];
     expect(share('dkEdge', [0, 0, 1])).toBeCloseTo(share('warmMatte', [0, 0, 1]));
-    expect(share('dkEdge', [0, -0.8, 0.6]) / share('warmMatte', [0, -0.8, 0.6])).toBeCloseTo(0.9, 1);
-    expect(share('dkEdge', [0, -0.98, 0.2]) / share('warmMatte', [0, -0.98, 0.2])).toBeCloseTo(0.43, 1);
+    expect(share('dkEdge', [0, -0.8, 0.6]) / share('warmMatte', [0, -0.8, 0.6])).toBeCloseTo(0.84, 1);
+    expect(share('dkEdge', [0, -0.98, 0.2]) / share('warmMatte', [0, -0.98, 0.2])).toBeCloseTo(0.36, 1);
   });
 
   test('from both sides leaves a face as it is and makes the edges at the sides bright', () => {
-    const space = spaceOf(placed('orthographicFront', body('prstMaterial="metal"', '<a:bevelT/>'), 'rig="contrasting" dir="t"'), box)!, [face, left, right, above] = ([[0, 0, 1], [-0.7, 0, 0.7], [0.7, 0, 0.7], [0, -0.7, 0.7]] as const).map((normal) => space.light(normal).share);
-    expect(face).toBeCloseTo(1, 1);
+    const space = spaceOf(placed('orthographicFront', body('prstMaterial="metal"', '<a:bevelT/>'), 'rig="contrasting" dir="t"'), box)!, [face, left, right, above] = ([[0, 0, 1], [-0.7, 0, 0.7], [0.7, 0, 0.7], [0, -0.7, 0.7]] as const).map((normal) => colorIn(space.light(normal), [...BLUE, 1])[0]);
+    expect(face).toBeCloseTo(BLUE[0], 0);
     expect(left).toBeCloseTo(right!);
-    expect(left).toBeGreaterThan(above! + 0.2);
+    expect(left).toBeGreaterThan(above! + 50);
   });
 
   test('comes from where it is said to', () => {
@@ -65,7 +78,7 @@ describe('light', () => {
   });
 
   test('turns with the shape', () => {
-    const at = (rotation: number, normal: readonly [number, number, number]) => spaceOf(placed('orthographicFront', BEVEL), { ...box, rotation })!.light(normal).share;
+    const at = (rotation: number, normal: readonly [number, number, number]) => spaceOf(placed('orthographicFront', BEVEL), { ...box, rotation })!.light(normal).share[0];
     expect(at(90, [1, 0, 0])).toBeCloseTo(at(0, [0, -1, 0]));
   });
 });
@@ -84,8 +97,8 @@ describe('a body', () => {
   });
 
   test('has its sides behind the face, in the color of the line', () => {
-    expect(colors(paint(placed('obliqueTopRight', body('extrusionH="508000" prstMaterial="flat"')), RED)).slice(0, 3)).toEqual([[255, 0, 0], [255, 0, 0], BLUE]);
-    expect(colors(paint(placed('obliqueTopRight', body('extrusionH="508000" prstMaterial="flat"', '<a:extrusionClr><a:srgbClr val="00FF00"/></a:extrusionClr>')), RED))[0]).toEqual([0, 255, 0]);
+    const sides = (more = ''): unknown[] => colors(paint(placed('obliqueTopRight', body('extrusionH="508000" prstMaterial="matte"', more), 'rig="flat" dir="t"'), RED)).slice(0, 3);
+    expect([sides(), sides('<a:extrusionClr><a:srgbClr val="00FF00"/></a:extrusionClr>')[0]]).toEqual([[[255, 0, 0], [255, 0, 0], BLUE], [0, 255, 0]]);
   });
 
   test('is behind its face where it cannot be seen', () => {
@@ -118,11 +131,11 @@ describe('a body', () => {
 describe('a body from an old file', () => {
   const old = placed('legacyObliqueTopRight', body('extrusionH="508000" prstMaterial="legacyMatte"'), 'rig="legacyHarsh3" dir="b"');
 
-  test('has a face in its own color, sides that are all as dark, and no line', () => {
-    const [one, other, face, ...more] = colors(paint(old, RED)) as number[][];
-    expect(face!.every((value, i) => Math.abs(value - BLUE[i]!) <= 3), String(face)).toBe(true);
-    expect([one, more]).toEqual([other, []]);
-    expect(one![0]! / 255).toBeCloseTo(0.6, 1);              // the line gives them its color though it is not drawn
+  test('has a dark face, one side in the light, in the color of the line, and no line', () => {
+    const [one, other, face, ...more] = colors(paint(old, RED)) as number[][], sides = [one![0]!, other![0]!].sort((a, b) => a - b);
+    expect([face!.map((value, i) => Math.round((value / BLUE[i]!) * 10) / 10), more]).toEqual([[0.3, 0.3, 0.3], []]);
+    expect(sides[0]).toBeLessThan(20);
+    expect(sides[1]).toBeGreaterThan(200);
   });
 
   test('is seen from ten inches away in perspective', () => {
@@ -143,6 +156,12 @@ describe('a beveled edge', () => {
   test('is no wider than half of the shape', () => {
     const inner = edges({}, '<a:bevelT w="12700000" h="127000"/>').map(({ path }) => pathBounds(path));
     expect(inner.every(({ width, height }) => Math.min(width, height) <= 51)).toBe(true);
+  });
+
+  test('has the slopes of its kind, sharp where they are', () => {
+    const slopes = (preset: string): number => { const [edge] = edges({}, `<a:bevelT w="254000" h="254000" prst="${preset}"/>`); return edge?.fill?.type === 'linear' ? new Set(edge.fill.stops.map(({ color }) => Math.round(color[2]))).size : 0; };
+    expect(slopes('angle')).toBe(1);
+    expect(slopes('hardEdge')).toBeGreaterThan(5);
   });
 
   test('is not there on a shape that is only a line', () => {

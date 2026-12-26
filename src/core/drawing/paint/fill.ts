@@ -7,7 +7,7 @@ import { themedId } from '../../paint/themed.ts';
 import { ellipticalArc } from '../geometry/arc.ts';
 import { transformPath } from '../geometry/transform.ts';
 import type { Fill, GradientFill, ImageFill, Insets } from '../model.ts';
-import { rectPath, rotation, solid, translation, type GradientPaint, type GradientStop, type ImageFilter, type ImageItem, type Item, type Matrix, type Paint, type PathData, type PatternPaint, type Rect } from '../../paint/scene.ts';
+import { rectPath, rotation, solid, translation, type GradientPaint, type GradientStop, type ImageFilter, type ImageItem, type Item, type Matrix, type Paint, type PathData, type PatternPaint, type Rect, type Scene } from '../../paint/scene.ts';
 import type { PaintEnvironment } from './environment.ts';
 import { patternPaint } from './patterns.ts';
 
@@ -230,7 +230,17 @@ function repeated(item: Item, { width, height }: Pick<Rect, 'width' | 'height'>,
 }
 
 // One color to stand for a paint where only one can be used.
-export const averageColor = (paint: Paint): Rgba | undefined =>
+const averageColor = (paint: Paint): Rgba | undefined =>
   (paint.type === 'solid' ? paint.color : paint.type === 'pattern' ? undefined : mean(paint.stops.map(({ color }) => color)));
 export const mean = (colors: readonly Rgba[]): Rgba | undefined =>
   (colors.length ? [0, 1, 2, 3].map((i) => colors.reduce((sum, color) => sum + color[i]!, 0) / colors.length) as unknown as Rgba : undefined);
+
+// The first color there is, that of a gradient being the mean of it.
+export function firstColor(items: Scene): Rgba | undefined {
+  for (const item of items) {
+    const fill = item.type === 'path' || item.type === 'text' ? item.fill : undefined;
+    const found = item.type === 'group' ? firstColor(item.items) : fill && averageColor(fill);
+    if (found) return found;
+  }
+  return undefined;
+}

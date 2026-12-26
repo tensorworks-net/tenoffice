@@ -10,6 +10,7 @@ import type { RichText } from '../../text/text.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
 import { frameMatrix, isSideways, transformPath } from '../geometry/transform.ts';
 import type { DrawingEnvironment, TextOwner } from './environment.ts';
+import { firstColor } from './fill.ts';
 import { filledOutlines } from './glyphs.ts';
 import { resolveLook } from './look.ts';
 import { isAlike } from './moved.ts';
@@ -196,7 +197,7 @@ export function standing(written: GroupItem, text: Rect, { scene3d }: TextBody, 
   const items = space.isOld ? withoutLines(written.items) : written.items;
   const outlines = space.isSolid ? filledOutlines(items, environment.fonts) : [];
   const face = { ...written, items: space.face(items, outlines, matrix) };
-  return space.place([face], outlines.map((path) => transformPath(path, matrix)), undefined, environment);
+  return space.place([face], outlines.map((path) => transformPath(path, matrix)), firstColor(items), environment);
 }
 
 const withoutLines = (items: Scene): Item[] => items.map((item) => {

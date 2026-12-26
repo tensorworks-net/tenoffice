@@ -120,7 +120,7 @@ const RENDER = oneOf('solid wireframe boundingcube');
 
 function depthProps(source: Source): Loose {
   const depth = partOf(source, 'o:extrusion'), type = depth('type')?.toLowerCase(), skew = fraction(depth('skewamt'));
-  const [viewX, viewY] = pair(depth('viewpoint'), length), [originX, originY] = pair(depth('viewpointorigin'), fraction), [turnX, turnY] = pair(depth('rotationangle'), degrees);
+  const [viewX, viewY] = pair(depth('viewpoint'), length), [originX, originY] = pair(depth('viewpointorigin'), fraction), [turnX, turnY] = pair(depth('rotationangle'), degrees), [keyX, keyY] = list(depth('lightposition')), [fillX, fillY] = list(depth('lightposition2'));
   return {
     f3D: truth(depth('on')), fc3DParallel: type === undefined ? undefined : type !== 'perspective', c3DRenderMode: RENDER(depth('render')),
     c3DExtrudeForward: whole(length(depth('foredepth'))), c3DExtrudeBackward: whole(length(depth('backdepth'))), c3DExtrusionColor: readColor(depth('color')),
@@ -128,7 +128,7 @@ function depthProps(source: Source): Loose {
     c3DSkewAngle: degrees(depth('skewangle')), c3DSkewAmount: skew && Math.round(skew * 100),
     fc3DMetallic: truth(depth('metal')), c3DSpecularAmt: fraction(depth('specularity')),
     c3DAmbientIntensity: fraction(depth('brightness')), c3DKeyIntensity: fraction(depth('lightlevel')), c3DFillIntensity: fraction(depth('lightlevel2')),
-    c3DKeyX: number(list(depth('lightposition'))[0]), c3DFillX: number(list(depth('lightposition2'))[0]),
+    c3DKeyX: number(keyX), c3DKeyY: number(keyY), c3DFillX: number(fillX), c3DFillY: number(fillY),
   };
 }
 

@@ -166,12 +166,12 @@ test('the sides of a body have their own color if one is stated, whatever is sai
   expect([sides({ c3DExtrusionColor: 0x0066ff, fc3DUseExtrusionColor: false }), sides({}), sides({ fillType: 7 })]).toEqual(['FF6600', 'FF0000', undefined]);
 });
 
-test('the lights of an extrusion are weak, usual or harsh, and the usual ones may be stated', () => {
-  const rig = (props: ArtProps) => /rig="(\w+)"/.exec(read({ props: { f3D: true, ...props } }).scene3d ?? '')?.[1];
-  expect(rig({})).toBe('legacyFlat3');
-  expect(rig({ c3DKeyIntensity: 38_000 / 65_536, c3DAmbientIntensity: 20_000 / 65_536 })).toBe('legacyFlat3');
-  expect(rig({ c3DAmbientIntensity: 8_000 / 65_536 })).toBe('legacyHarsh3');
-  expect(rig({ c3DKeyIntensity: 30_000 / 65_536 })).toBe('legacyNormal3');
+test('the lights of an extrusion are the ones that PowerPoint 2021 makes of them', () => {
+  const light = (props: ArtProps) => /rig="legacy(\w+)" dir="(\w+)"/.exec(read({ props: { f3D: true, ...props } }).scene3d ?? '')?.slice(1).join(' ');
+  const strong = (ambient: number, key: number, fill: number): ArtProps => ({ c3DAmbientIntensity: ambient / 65_536, c3DKeyIntensity: key / 65_536, c3DFillIntensity: fill / 65_536 }), from = ([x, y]: readonly [number, number]): ArtProps => ({ c3DKeyX: x * 50_000, c3DKeyY: y * 50_000 });
+  expect([light({}), light(strong(20_000, 38_000, 38_000)), light(strong(10_000, 44_000, 24_000)), light(strong(4_000, 52_000, 14_000))]).toEqual(['Flat3 b', 'Flat3 b', 'Normal3 b', 'Harsh3 b']);
+  expect([light({ c3DAmbientIntensity: 0.1 }), light({ c3DKeyIntensity: 0.5 }), light({ c3DFillIntensity: 0.5 })]).toEqual(['Flat1 r', 'Flat1 r', 'Flat1 r']); // no light of old versions
+  expect(([[0, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]] as const).map((place) => light(from(place)))).toEqual(['Flat1 t', 'Flat2 b', 'Flat3 l', 'Flat4 t', 'Flat3 t', 'Flat2 t', 'Flat3 r', 'Flat4 b']);
 });
 
 test('a color that refers to itself is no endless loop', () => {

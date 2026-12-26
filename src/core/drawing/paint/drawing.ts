@@ -15,7 +15,7 @@ import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
 import { frameInParent, frameMatrix, NO_FRAME, transformPath } from '../geometry/transform.ts';
 import { innerEffects, outerEffects } from './effects.ts';
 import type { DrawingEnvironment, SharedFill } from './environment.ts';
-import { fillItem, imageItem } from './fill.ts';
+import { fillItem, firstColor, imageItem } from './fill.ts';
 import { textOutlines } from './glyphs.ts';
 import { resolveLook, shadeColor, type ResolvedLook } from './look.ts';
 import { lineItems } from './outline.ts';
@@ -178,6 +178,7 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
   // The shadow inside is on the fill, and the line on top of it is as light as ever.
   const shadows = items.length ? inner.filter(({ type }) => type === 'innerShadow') : [];
   if (shadows.length) inner = inner.filter(({ type }) => type !== 'innerShadow');
+  const color = space && (lineColor(line) ?? firstColor(items));
   if (space?.depth.bevel && items.length) items = [solidBody(items, shadows, (opaque) => space.face(opaque, edges, matrix, drawn.length ? line?.value.width : 0))];
   else {
     if (space) items = space.face(items, edges, matrix);
@@ -190,7 +191,7 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
   if (!all.length) return all;
   const turning = effects ? outerEffects(effects.value, reach, effects.environment, true) : [];
   if (turning.length) all = [{ type: 'group', items: [{ type: 'group', items: all, transform: invertMatrix(matrix) }], transform: matrix, effects: turning }];
-  if (space) all = space.place(all, outlined.map((path) => transformPath(path, matrix)), lineColor(line), environment);
+  if (space) all = space.place(all, outlined.map((path) => transformPath(path, matrix)), color, environment);
   const upright = effects ? outerEffects(effects.value, space ? sceneBounds(all) : transformRect(matrix, reach), effects.environment, false) : [];
   return upright.length ? [{ type: 'group', items: all, effects: upright }] : all;
 }

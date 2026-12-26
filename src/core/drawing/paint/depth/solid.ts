@@ -94,21 +94,31 @@ const isCorner = (before: Point, [x, y]: Point, after: Point): boolean => {
 
 // ---- bevels ----
 
-// How far the edge leans outwards at equal steps from the outside to the face, in degrees, for one as high as it is wide.
-// Made after the pictures that menus show of them; "circle" and "relaxedInset" after thumbnails too.
-const PROFILES: Readonly<Record<string, readonly number[]>> = {
-  circle: [80, 49, 30, 14, 0], softRound: [60, 50, 38, 20, 0], relaxedInset: [40, 25, -35, -35, 0], angle: [45, 45, 45, 45, 45], slope: [30, 55, 60, 45, 10], convex: [10, 20, 35, 55, 75],
-  coolSlant: [63, 63, 20, 20, 20], cross: [80, 10, 0, 60, 10], divot: [80, 0, -60, -20, 0], riblet: [70, 0, -60, 60, 0], hardEdge: [80, 80, 10, 5, 0], artDeco: [60, 15, 60, 15, 60],
+// How far the edge leans outwards on its way from the outside, 0, to the face, 1: in degrees, for one as high as it is wide.
+// Measured in PowerPoint 2021 with one light from the front and one from the side. It goes on evenly from place to place.
+type Profile = readonly (readonly [at: number, lean: number])[];
+const arc = (from: number, to: number, end = to): Profile => [0.02, 0.08, 0.2, 0.4, 0.7, 1].map((at) => [from + (to - from) * at, (Math.asin(1 - at) * 180) / Math.PI] as const).filter(([at]) => at <= end); // a quarter of a circle
+const PROFILES: Readonly<Record<string, Profile>> = {
+  circle: arc(0, 1), angle: [[0, 45], [1, 45]], artDeco: [...arc(0, 0.33), ...arc(0.33, 1)], coolSlant: [[0, 80], [0.07, 67], [0.27, 63], [0.59, 0]],
+  relaxedInset: [...arc(0, 1, 0.4), [0.5, 29], [0.5, -49], [0.68, -48], [0.77, -37], [0.87, -17], [1, 0]],
+  cross: [[0, 65], [0.1, 0], [0.4, 0], [0.47, 44], [0.5, 80], [0.53, 42], [0.6, 0]],
+  softRound: [[0, 85], [0.09, 74], [0.13, 59], [0.15, 0], [0.17, -36], [0.2, -50], [0.24, -59], [0.38, -53], [0.87, 0]],
+  convex: [[0, 65], [0.02, 39], [0.06, 10], [0.11, 0], [0.33, 27], [0.81, 58], [0.88, 69], [0.9, 83], [0.92, 41], [0.97, 0]],
+  slope: [[0, 80], [0.12, 78], [0.16, 66], [0.31, 0], [0.57, 0], [0.62, -19], [0.75, -76], [0.87, -76], [0.95, -22], [1, 0]],
+  divot: [[0, 80], [0.17, 60], [0.3, 41], [0.55, 0], [0.85, 0], [0.86, 79], [0.88, 31], [0.92, 10], [1, 0]],
+  riblet: [[0, 80], [0.14, 57], [0.46, 39], [0.65, 0], [0.87, 0], [0.9, 24], [0.92, 71], [0.97, 9], [1, 0]],
+  hardEdge: [[0, 80], [0.16, 76], [0.2, 27], [0.24, 0], [0.62, 0], [0.64, -31], [0.66, -64], [0.7, -42], [0.77, -25], [0.92, 0]],
 };
-const STEPS = 4;
 // Pieces of a round edge are no longer than the light on them stays nearly the same, but not of less than a point.
 const TURN = (4 * Math.PI) / 180, SHORTEST = 1;
 const MANY = 1500;                         // edges, beyond which nobody waits for them
 
-// The lean at a distance from the outside, given as a share of the width of the bevel.
-function leanAt(profile: readonly number[], at: number): number {
-  const place = Math.min(1, at) * STEPS, i = Math.min(STEPS - 1, Math.floor(place)), [from, to] = [profile[i]!, profile[i + 1]!];
-  return at > 1 ? 0 : from + (to - from) * (place - i);
+// The profile up to a place, which is 1 from now on.
+function cut(profile: Profile, end: number): Profile {
+  const next = profile.findIndex(([at]) => at > end);
+  if (next < 1) return profile.map(([at, lean]) => [at / end, lean]);
+  const [[from, lean], [to, other]] = [profile[next - 1]!, profile[next]!];
+  return [...profile.slice(0, next).map(([at, lean]) => [at / end, lean] as const), [1, lean + ((other - lean) * (end - from)) / (to - from)]];
 }
 
 // The edges of a face, in its own coordinates, which `matrix` turns as they are on the page. `color` is what the face is
@@ -123,7 +133,7 @@ export function bevelItems(
   const area = Math.abs(rims.reduce((sum, rim) => sum + Math.abs(areaOf(rim.line.points)) * (areaOf(rim.line.points) >= 0 === rim.side > 0 ? 1 : -1), 0));
   const all = Math.min(width, (area / length) * (1 + (4 * Math.PI * area) / length ** 2) + line / 2), wide = isLine ? line : all, profile = entryOf(PROFILES, preset) ?? PROFILES['circle']!;
   if (!(all > 0) || !(width > 0)) return []; // a face that is only a line
-  const leans = Array.from({ length: STEPS + 1 }, (_, i) => Math.atan((Math.tan((leanAt(profile, (i * wide) / STEPS / all) * Math.PI) / 180) * height) / width));
+  const leans = cut(profile, wide / all).map(([at, lean]) => [at, Math.atan((Math.tan((lean * Math.PI) / 180) * height) / width)] as const);
   const items = rims.flatMap(({ line: { points }, side }) => {
     const beside = (by: number): Point[] => (by ? offsetPolyline({ points, closed: true }, by * side).flatMap((command) => (command[0] === 'Z' ? [] : [command.slice(1) as unknown as Point])) : [...points]);
     const outer = beside(-line / 2), inner = beside(wide - line / 2);
@@ -136,9 +146,9 @@ export function bevelItems(
         const from = part / count, to = (part + 1) / count, at = (from + to) / 2, [x, y] = on(outer, from);
         const [nx, ny] = count > 1 ? unit([start[0] + (end[0] - start[0]) * at, start[1] + (end[1] - start[1]) * at, 0]) : normals[i]!;
         const [px, py] = [matrix[0] * nx + matrix[2] * ny, matrix[1] * nx + matrix[3] * ny];
-        const stops = leans.map((lean, step) => {
+        const stops = leans.map(([at, lean]) => {
           const lit = light([px * Math.sin(lean), py * Math.sin(lean), Math.cos(lean)]);
-          return { at: step / STEPS, color: isPlain ? colorIn(lit, color) : veil(lit, color) };
+          return { at, color: isPlain ? colorIn(lit, color) : veil(lit, color) };
         });
         const paint: GradientPaint = { type: 'linear', from: [x, y], to: [x - nx * wide, y - ny * wide], stops };
         const path: PathData = [['M', x, y], ['L', ...on(outer, to)], ['L', ...on(inner, to)], ['L', ...on(inner, from)], ['Z']];

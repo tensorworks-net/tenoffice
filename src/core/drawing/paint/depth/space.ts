@@ -6,7 +6,7 @@ import type { Fonts } from '../../../fonts/fonts.ts';
 import { solid, type Item, type Matrix, type Paint, type PathData, type Scene } from '../../../paint/scene.ts';
 import type { Frame } from '../../model.ts';
 import type { PaintEnvironment, Stage } from '../environment.ts';
-import { averageColor, mean } from '../fill.ts';
+import { firstColor, mean } from '../fill.ts';
 import { viewOf, type Vector, type View } from './camera.ts';
 import { colorIn, lightingOf, veil, type Lit } from './light.ts';
 import { movePath, seenBy } from './perspective.ts';
@@ -26,7 +26,7 @@ export interface Space {
   // The line around a face. `items` are what draws it on the page, whole outlines of one color and width if it can be beveled.
   line(items: readonly Item[], matrix: Matrix): Item[];
   // The scene, which lies on the page, as it is seen in space, with the body that these outlines have behind it. `color` is
-  // that of its sides unless they have their own.
+  // that of its sides, before any light, unless they have their own.
   place(scene: Scene, outlines: readonly PathData[], color: Rgba | undefined, environment: Seen): Scene;
 }
 type Seen = Pick<PaintEnvironment, 'colors'> & { readonly fonts: Fonts };
@@ -50,7 +50,7 @@ export function spaceOf(scene3d: string | undefined, frame: Frame, stage?: Stage
 
 function litFace(space: Space, items: readonly Item[], outlines: readonly PathData[], matrix: Matrix, line = 0): Item[] {
   if (!items.length) return [];
-  const { depth: { bevel }, light, isTurnedAway } = space, straight = facing(space), lit = items.map((item) => recolored(item, straight)), color = colorOf(items) ?? GRAY;
+  const { depth: { bevel }, light, isTurnedAway } = space, straight = facing(space), lit = items.map((item) => recolored(item, straight)), color = firstColor(items) ?? GRAY;
   const only = items.length === 1 ? items[0] : undefined, isPlain = only?.type === 'path' && only.fill?.type === 'solid';
   const shades = lit.includes(undefined) ? outlines.map((path): Item => ({ type: 'path', path, fill: solid(veil(straight, color)) })) : [];
   const edges = bevel && !isTurnedAway ? outlines.flatMap((outline) => bevelItems(outline, bevel, matrix, isPlain ? light : (normal) => relative(light(normal), straight), { color, isPlain, line })) : [];
@@ -72,7 +72,10 @@ function litLine(space: Space, items: readonly Item[], matrix: Matrix): Item[] {
 
 const GRAY: Rgba = [128, 128, 128, 1];
 // What an edge has more or less of than the face, whose own light is there already.
-const relative = ({ share, shine }: Lit, { share: usual, shine: there }: Lit): Lit => ({ share: share / Math.max(0.05, usual), shine: Math.max(0, (shine - there) / Math.max(0.05, 1 - there)) });
+const relative = ({ share, shine, opacity }: Lit, { share: usual, shine: there }: Lit): Lit => {
+  const each = (of: (channel: 0 | 1 | 2) => number): Lit['share'] => [of(0), of(1), of(2)];
+  return { share: each((i) => share[i] / Math.max(0.05, usual[i])), shine: each((i) => Math.max(0, (shine[i] - there[i]) / Math.max(0.05, 1 - there[i]))), opacity };
+};
 
 const paintIn = (paint: Paint, lit: Lit): Paint => {
   if (paint.type === 'pattern') return paint;
@@ -91,29 +94,19 @@ function recolored(item: Item, lit: Lit): Item | undefined {
   return { ...item, ...(fill && { fill: paintIn(fill, lit) }), ...(stroke && { stroke: { ...stroke, paint: paintIn(stroke.paint, lit) } }) };
 }
 
-// The first color there is, that of a gradient being the mean of it.
-function colorOf(items: Scene): Rgba | undefined {
-  for (const item of items) {
-    const fill = item.type === 'path' || item.type === 'text' ? item.fill : undefined;
-    const found = item.type === 'group' ? colorOf(item.items) : fill && averageColor(fill);
-    if (found) return found;
-  }
-  return undefined;
-}
-
 // ---- the body ----
 
-const WIRE = 0.75;
+const WIRE = 0.75, BLACK: Rgba = [0, 0, 0, 1];
 const MANY = 4;                            // as many sides are flat ones, usually
 
 function inSpace({ depth, view, isTurnedAway, light }: Space, scene: Scene, outlines: readonly PathData[], color: Rgba | undefined, { colors, fonts }: Seen): Scene {
-  const { extrusion, contour, material } = depth, own = depth.extrusionColor ? resolveColor(depth.extrusionColor, colors) : color ?? colorOf(scene) ?? GRAY;
+  const { extrusion, contour, material } = depth, own = depth.extrusionColor ? resolveColor(depth.extrusionColor, colors) : color ?? firstColor(scene) ?? GRAY;
   const opaque: Rgba = [own[0], own[1], own[2], 1], back = isTurnedAway ? extrusion : 0;
-  if (material === 'legacyWireframe') return outlines.length ? [{ type: 'path', path: wires(outlines, extrusion, view), stroke: { paint: solid(opaque), width: WIRE } }] : scene;
+  if (material === 'legacyWireframe') return outlines.length ? [{ type: 'path', path: wires(outlines, extrusion, view), stroke: { paint: solid(depth.contourColor ? resolveColor(depth.contourColor, colors) : BLACK), width: Math.max(WIRE, contour) } }] : scene;
   const sides = extrusion && !view.isStraight ? sidesOf(outlines, extrusion, view) : [], face = view.isStraight ? scene : seenBy(view, scene, fonts, back);
   const items: Item[] = sides.map((side) => paintSide(side, light, opaque));
   // Where the pieces of a round side meet, something of what is below shows at the edges of pixels: a color like theirs.
-  if (items.length > MANY) items.unshift({ type: 'path', path: sides.flatMap(sidePath), fill: solid(mean(items.map((item) => colorOf([item]) ?? opaque))!) });
+  if (items.length > MANY) items.unshift({ type: 'path', path: sides.flatMap(sidePath), fill: solid(mean(items.map((item) => firstColor([item]) ?? opaque))!) });
   const body: Scene = own[3] < 1 && items.length ? [{ type: 'group', items, opacity: own[3] }] : items;
   if (!contour || !outlines.length) return [...body, ...face];
   const paint = solid(depth.contourColor ? resolveColor(depth.contourColor, colors) : own);

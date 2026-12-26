@@ -38,25 +38,25 @@ export const turnOf = ({ camera, turn }: Depth): Turn => turn ?? entryOf(TURNS, 
 
 const FIELD = 45, WIDE_FIELD = 80;         // degrees
 // Measured in PowerPoint's pictures: how much of the depth an oblique camera sees beside the shape, and how far away one
-// is that is near, for the size of the shape and half its field of view.
-const SLANT = 0.31, FAR = 1.63;
+// is that is near, for the size of the shape and half its field of view. Old ones see half of it, as their files say (c3DSkewAmount).
+const SLANT = 0.31, OLD_SLANT = 0.5, FAR = 1.63;
 const STAGE_FAR = 0.8;                     // for a diagram, in the two files of whose thumbnails one can tell
 const OLD_FAR = 9_000_000 / 12_700;        // points, for shapes of any size
 
 // How a shape in this frame is seen, about its middle, or several of them (`isStage`) that stand in it together. It is
 // rotated on the page after the camera has looked at it.
 //
-// The lights stand about the shape and turn with it, but new ones with an old camera about the viewer. Turning in the
+// The lights stand about the shape and turn with it, but with an old camera about the viewer. Turning in the
 // plane takes these along as well.
 export function viewOf(depth: Depth, box: Frame, isStage = false): View {
-  const { camera, light, height, extrusion, zoom, fieldOfView = camera.includes('HeroicExtreme') ? WIDE_FIELD : FIELD } = depth, turn = turnOf(depth);
+  const { camera, height, extrusion, zoom, fieldOfView = camera.includes('HeroicExtreme') ? WIDE_FIELD : FIELD } = depth, turn = turnOf(depth);
   const isTurned = turn.some((angle) => angle % 360 !== 0), isOblique = /^(legacyO|o)blique/.test(camera);
   const across = !isOblique ? 0 : camera.endsWith('Left') ? -1 : camera.endsWith('Right') ? 1 : 0, down = !isOblique ? 0 : camera.includes('Top') ? -1 : camera.includes('Bottom') ? 1 : 0;
-  const slant = SLANT / (Math.hypot(across, down) || 1), half = (Math.min(170, Math.max(1, fieldOfView)) * Math.PI) / 360;
+  const slant = (camera.startsWith('legacy') ? OLD_SLANT : SLANT) / (Math.hypot(across, down) || 1), half = (Math.min(170, Math.max(1, fieldOfView)) * Math.PI) / 360;
   return view(turn, box, {
     slant: [-across * slant, -down * slant], isStraight: !isTurned && !across && !down && zoom === 1, zoom,
     distance: !isTurned ? 0 : camera.startsWith('perspective') ? ((isStage ? STAGE_FAR : FAR) * Math.hypot(box.width, box.height, isStage ? 0 : extrusion)) / Math.tan(half) : camera.startsWith('legacyP') ? OLD_FAR : 0,
-    height, lights: axes(camera.startsWith('legacy') && !light.startsWith('legacy') ? [turn[0], turn[1], 0] : STRAIGHT),
+    height, lights: axes(camera.startsWith('legacy') ? [turn[0], turn[1], 0] : STRAIGHT),
   });
 }
 
