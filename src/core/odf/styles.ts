@@ -73,7 +73,12 @@ export class OdfStyles {
     const lists = [...named.values()].filter(({ name }) => name === 'text:list-style');
     const view = (own: ReadonlyMap<string, OdfStyle>, others: ReadonlyMap<string, OdfStyle>, ownNamed: ReadonlyMap<string, XmlElement>, otherNamed: ReadonlyMap<string, XmlElement>): OdfStyles =>
       new OdfStyles(own, others, common, defaults, new Map([...otherNamed, ...named, ...ownNamed]), fonts, lists);
-    return { content: view(inContent, inStyles, namedContent, namedStyles), master: view(inStyles, inContent, namedStyles, namedContent) };
+    const views = () => ({ content: view(inContent, inStyles, namedContent, namedStyles), master: view(inStyles, inContent, namedStyles, namedContent) });
+    if (!meansSides(file.generator) || ![common, inContent, inStyles].some((styles) => [...styles.values()].some(({ element }) => isRtl(child(element, PARAGRAPH)?.attributes)))) return views();
+    const { content, master } = views();
+    for (const [styles, changed] of [[common, bySides(common, content)], [inContent, bySides(inContent, content)], [inStyles, bySides(inStyles, master)]] as const)
+      for (const [key, style] of changed) styles.set(key, style);
+    return views();
   }
 
   find(family: string, name: string | undefined): OdfStyle | undefined {
@@ -172,6 +177,30 @@ export class OdfStyles {
   properties(style: OdfStyle | undefined, properties: string, family = style?.family ?? ''): readonly XmlElement[] {
     return [child(this.#defaults.get(family), properties), ...this.chain(style).map(({ element }) => child(element, properties))].filter((element) => element !== undefined);
   }
+}
+
+// ---- start and end ----
+
+// LibreOffice before 26.2, and OpenOffice, mean left by "start" and right by "end", in text from right to left as well.
+const PARAGRAPH = 'style:paragraph-properties', RELATIVE_SINCE = 26.2;
+function meansSides(generator: string): boolean {
+  const [, version] = /^(?:LibreOffice|Collabora)\D*(\d+\.\d+)/.exec(generator) ?? [];
+  return version ? Number(version) < RELATIVE_SINCE : /(?:Open|Star|Neo|Br)Office/.test(generator);
+}
+const isRtl = (attributes: Attributes | undefined): boolean => /^rl(?:-tb)?$/.test(attributes?.['style:writing-mode'] ?? '');
+
+// The styles that have to say it the other way round, or at all, for their paragraphs to be on the side that was meant.
+function bySides(styles: ReadonlyMap<string, OdfStyle>, all: OdfStyles): readonly (readonly [key: string, style: OdfStyle])[] {
+  return [...styles].flatMap(([key, style]) => {
+    const own = child(style.element, PARAGRAPH), { 'fo:text-align': side, 'style:writing-mode': direction } = own?.attributes ?? {};
+    if (!own || (side === undefined && direction === undefined)) return [];
+    const look = all.attributes(style, PARAGRAPH), meant = look['fo:text-align'];
+    if (meant !== 'start' && meant !== 'end') return [];
+    const said = isRtl(look) ? (meant === 'start' ? 'end' : 'start') : meant;
+    if (said === side) return [];
+    const changed = { ...own, attributes: { ...own.attributes, 'fo:text-align': said } };
+    return [[key, { ...style, element: { ...style.element, children: style.element.children.map((one) => (one === own ? changed : one)) } }] as const];
+  });
 }
 
 // Attributes over attributes. Some say the same thing in other words: there what is said above holds, whichever it is.

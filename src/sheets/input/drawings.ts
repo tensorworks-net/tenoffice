@@ -1,12 +1,12 @@
 // What keys and the pointer do to the drawings on a sheet, by the commands of core/drawing/edit, which `editDrawings` shows them to as
 // plain drawings with frames. This is loaded when there are drawings.
-import { applyAll, type Edit, type Path } from '../../core/document/op.ts';
+import { applyAll, chain, samePath, type Edit, type Path } from '../../core/document/op.ts';
 import { drawingsIn, nextDrawing } from '../../core/drawing/edit/keys.ts';
 import { insertPicture } from '../../core/drawing/edit/insert.ts';
 import { remove } from '../../core/drawing/edit/lists.ts';
 import { pictureFrom } from '../../core/drawing/edit/media.ts';
 import { drawingAt as drawingOf, type DrawingSelection } from '../../core/drawing/edit/places.ts';
-import { DrawingPointer, paintGrips, type GripLook } from '../../core/drawing/edit/pointer/index.ts';
+import { DrawingPointer, paintGrips, type DrawingPress, type GripLook } from '../../core/drawing/edit/pointer/index.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
 import { pressDrawings, turnDrawings } from '../../core/drawing/edit/press.ts';
 import { boundsOf, type Point } from '../../core/drawing/edit/transform.ts';
@@ -24,15 +24,28 @@ import { drawingAt } from '../layout/hit.ts';
 import type { SheetDrawing, Workbook } from '../model.ts';
 import type { Place } from '../refs.ts';
 import type { SheetView } from './moving.ts';
-import { sheetOf } from './selection.ts';
+import { isText, sheetOf, type WorkbookSelection } from './selection.ts';
+import { shapeOf, ShapeText } from './shape-text.ts';
 
 type DrawingEdit = Edit<DrawingSelection>;
 type Page = Workbook & { readonly drawings: readonly Drawing[] };
 const NONE: DrawingSelection = { drawings: [] }, LIST: Path = ['drawings'], ASIDE = 12; // points that a copy is beside what it is of
 
+type Drawn = Exclude<WorkbookSelection, SheetSelection>;
+type DrawnPress = DrawingPress & { readonly clicks: number };
+const BLUE = [38, 110, 230, 1] as const;
+
+const drawnIn = (selection: Drawn | undefined): DrawingSelection => (!selection ? NONE : isText(selection) ? shapeOf(selection) : selection);
+
+export interface DrawnOptions {
+  readonly view: () => SheetView;
+  readonly zoom: () => number;             // CSS pixels for a point
+  readonly editor: { keep(selection: WorkbookSelection): unknown; restore(kept: unknown): WorkbookSelection | undefined };
+}
+
 export interface SheetShown {
   readonly document: Workbook;
-  readonly selection: DrawingSelection;
+  readonly selection: Drawn;
 }
 
 interface Copied {
@@ -43,17 +56,17 @@ interface Copied {
 }
 
 export class SheetDrawings {
-  readonly #view: () => SheetView;
-  readonly #zoom: () => number;
+  readonly #options: DrawnOptions;
+  readonly text: ShapeText;                // what is done in a shape that somebody writes in
   readonly pointer: DrawingPointer<Page>;  // for tools that draw something new, and to edit the points of a shape or the crop of a picture
   #index = 0;                              // the sheet that this is about
-  #isDown = false;                         // the button, on a drawing
+  #down: { readonly does: 'write'; readonly from: unknown } | { readonly does: 'drag'; readonly opens: boolean } | undefined; // while the button is. `opens`: a click goes into the text
   #copied: Copied | undefined;
   #last: { readonly of: readonly unknown[]; readonly shown: SheetShown | undefined } | undefined;
 
-  constructor(view: () => SheetView, zoom: () => number) {
-    this.#view = view;
-    this.#zoom = zoom;
+  constructor(options: DrawnOptions) {
+    const { view, zoom } = this.#options = options;
+    this.text = new ShapeText(view);
     this.pointer = new DrawingPointer<Page>({
       hit: (page, at) => this.#hit(page, at),
       list: () => LIST,
@@ -62,8 +75,11 @@ export class SheetDrawings {
     });
   }
 
+  #view(): SheetView { return this.#options.view(); }
+  #zoom(): number { return this.#options.zoom(); }
+
   // From the outermost group to what is hit in it.
-  #hit(page: Page, [x, y]: Point): Path[] {
+  #hit(page: Workbook, [x, y]: Point): Path[] {
     const { window: { geometry }, environment } = this.#view(), { item, hits = [] } = drawingAt(page, this.#index, geometry, x, y, environment, 3 / this.#zoom()) ?? {};
     if (!item) return [];
     let path: Path = [...LIST, page.sheets[this.#index]!.drawings!.indexOf(item)];
@@ -108,41 +124,101 @@ export class SheetDrawings {
   // ---- the pointer ----
 
   // `at` is on the sheet. Undefined: it is about the cells.
-  point(document: Workbook, index: number, selection: DrawingSelection | undefined, press: Parameters<DrawingPointer<Page>['point']>[2]): DrawingEdit | undefined {
+  point(document: Workbook, index: number, selection: Drawn | undefined, press: DrawnPress): Edit<Drawn> | undefined {
+    const { at, phase, clicks } = press, { editor } = this.#options, down = this.#down;
     this.#index = index;
     this.#last = undefined;
-    const edit = this.#edit(document, selection ?? NONE, (page, own) => this.pointer.point(page, own, press));
-    this.#isDown = press.phase !== 'up' && edit !== undefined;
-    return edit;
+    if (phase === 'down') return this.#pressed(document, selection, press);
+    if (phase === 'up') this.#down = undefined;
+    if (down?.does === 'write') { // on to the letter that the pointer is over
+      const from = phase === 'drag' ? editor.restore(down.from) : undefined, next = from && isText(from) ? this.text.placeAt(document, from.focus.path, at, clicks, from) : undefined;
+      return next && { ops: [], selection: next };
+    }
+    const { tool } = this.pointer, isMoved = this.#dragged(document, selection) !== undefined, edit = this.#onDrawings(document, selection, press);
+    if (phase === 'drag' || !edit) return edit;
+    if (down?.opens && !isMoved && !edit.ops.length && !isText(edit.selection)) return this.text.open(document, edit.selection, at) ?? edit;
+    const [made] = tool && edit.ops.length && !isText(edit.selection) ? edit.selection.drawings : [];
+    return made ? this.#opened(document, edit, made.path) : edit;
+  }
+
+  #pressed(document: Workbook, selection: Drawn | undefined, press: DrawnPress): Edit<Drawn> | undefined {
+    const { at, event, clicks } = press, { editor } = this.#options, own = drawnIn(selection), isBusy = this.pointer.tool !== undefined || this.pointer.mode !== undefined;
+    const [path, on] = isBusy || this.#gripAt(document, own, at) ? [] : this.#under(document, at), adds = event.ctrlKey || event.metaKey || event.shiftKey;
+    const isAlone = path !== undefined && own.drawings.length === 1 && samePath(own.drawings[0]!.path, path), old = selection && isText(selection) && isAlone ? selection : undefined;
+    const drawing = path && drawingOf(document, path), isLetters = on === 'text' && drawing?.type === 'shape' && drawing.textBox === true;
+    let edit: Edit<Drawn> | undefined;
+    if (old) {
+      const next = this.text.placeAt(document, old.focus.path, at, clicks, event.shiftKey ? old : undefined);
+      edit = next && { ops: [], selection: next };
+    } else if (path && !adds && (isLetters || (clicks === 2 && isAlone))) edit = this.text.open(document, { drawings: [{ path }] }, at, clicks);
+    if (edit) {
+      this.#down = { does: 'write', from: editor.keep(old && event.shiftKey ? old : edit.selection) };
+      return edit;
+    }
+    this.#down = { does: 'drag', opens: isAlone && on === 'text' && !adds };
+    return this.#onDrawings(document, selection, press);
+  }
+
+  // Who takes the shape by its grips goes on writing in it.
+  #onDrawings(document: Workbook, selection: Drawn | undefined, press: DrawnPress): Edit<Drawn> | undefined {
+    const own = drawnIn(selection), isGrip = press.phase !== 'down' || this.#gripAt(document, own, press.at), edit = this.#edit(document, own, (page, own) => this.pointer.point(page, own, press));
+    if (!edit) this.#down = undefined;
+    return edit && selection && isText(selection) && isGrip ? { ops: edit.ops, selection: { ...selection } } : edit;
+  }
+
+  // In a text box that has just been drawn one goes on to write.
+  #opened(document: Workbook, edit: Edit<Drawn>, path: Path): Edit<Drawn> {
+    return chain<Workbook, Drawn>(document, edit.selection, () => edit, (now, selection) => {
+      const drawing = drawingOf(now, path);
+      return (drawing?.type === 'shape' && drawing.textBox ? this.text.open(now, { drawings: [{ path }] }) : undefined) ?? { ops: [], selection };
+    });
+  }
+
+  // The innermost drawing at a point, and what of it is there.
+  #under(document: Workbook, [x, y]: Point): readonly [path?: Path, on?: 'line' | 'fill' | 'text'] {
+    const { environment, window: { geometry } } = this.#view(), path = this.#hit(document, [x, y]).at(-1);
+    return path ? [['sheets', this.#index, 'drawings', path[1]!, 'drawing', ...path.slice(2)], drawingAt(document, this.#index, geometry, x, y, environment, 3 / this.#zoom())?.hits?.at(-1)?.on] : [];
+  }
+  #gripAt(document: Workbook, own: DrawingSelection, at: Point): boolean {
+    let isGrip = false;
+    this.#edit(document, own, (page, own) => { isGrip = this.pointer.gripAt(page, own, at) !== undefined; return undefined; });
+    return isGrip;
+  }
+  #dragged(document: Workbook, selection: Drawn | undefined): DrawingEdit | undefined {
+    return this.#edit(document, drawnIn(selection), (page, own) => this.pointer.dragged(page, own)?.edit);
   }
 
   // As it would be if what is dragged were let go of now.
-  shown(document: Workbook, selection: DrawingSelection | undefined): SheetShown | undefined {
-    if (!this.#isDown) return undefined;
+  shown(document: Workbook, selection: Drawn | undefined): SheetShown | undefined {
+    if (this.#down?.does !== 'drag') return undefined;
     const of = [document, selection];
     if (!this.#last || this.#last.of.some((one, i) => one !== of[i])) {
-      const edit = this.#edit(document, selection ?? NONE, (page, own) => this.pointer.dragged(page, own)?.edit);
-      this.#last = { of, shown: edit && { document: applyAll(document, edit.ops), selection: edit.selection } };
+      const edit = this.#dragged(document, selection);
+      this.#last = { of, shown: edit && { document: applyAll(document, edit.ops), selection: selection && isText(selection) ? selection : edit.selection } };
     }
     return this.#last.shown;
   }
 
   // What is to be drawn over the sheet. `dragged`: where they would be.
-  marks(document: Workbook, selection: DrawingSelection, dragged: SheetShown | undefined, look: GripLook): Scene {
-    let scene: Scene = [];
-    this.#edit(document, selection, (page, own) => {
+  marks(document: Workbook, selection: Drawn, dragged: SheetShown | undefined, { color = BLUE, ...look }: GripLook): Scene {
+    const how = { zoom: this.#zoom(), color, ...look }, now = dragged ?? { document, selection }, letters = isText(now.selection) ? this.text.marks(now.document, now.selection, color) : [];
+    let grips: Scene = [];
+    this.#edit(document, drawnIn(selection), (page, own) => {
       const moved = this.pointer.dragged(page, own);
-      if (!moved) scene = paintGrips(this.pointer.grips(page, own), undefined, { zoom: this.#zoom(), ...look });
-      if (moved && dragged) this.#edit(dragged.document, dragged.selection, (page, own) => { scene = paintGrips(this.pointer.grips(page, own), moved, { zoom: this.#zoom(), ...look }); return undefined; });
+      if (!moved) grips = paintGrips(this.pointer.grips(page, own), undefined, how);
+      if (moved && dragged) this.#edit(dragged.document, drawnIn(dragged.selection), (page, own) => { grips = paintGrips(this.pointer.grips(page, own), moved, how); return undefined; });
       return undefined;
     });
-    return scene;
+    return [...letters, ...grips];
   }
 
-  cursor(document: Workbook, index: number, selection: DrawingSelection | undefined, at: Point): string | undefined {
+  cursor(document: Workbook, index: number, selection: Drawn | undefined, at: Point): string | undefined {
     let cursor: string | undefined;
     this.#index = index;
-    this.#edit(document, selection ?? NONE, (page, own) => { cursor = this.pointer.cursor(page, own, at); return undefined; });
+    if (this.#down?.does === 'write') return 'text';
+    const own = drawnIn(selection), isGrip = this.#gripAt(document, own, at), [path, on] = isGrip || this.pointer.tool ? [] : this.#under(document, at), drawing = path && drawingOf(document, path);
+    if (on === 'text' && drawing?.type === 'shape' && (drawing.textBox || (selection && isText(selection) && samePath(own.drawings[0]!.path, path!)))) return 'text';
+    this.#edit(document, own, (page, own) => { cursor = this.pointer.cursor(page, own, at); return undefined; });
     return cursor;
   }
 

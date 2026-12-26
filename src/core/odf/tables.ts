@@ -145,7 +145,7 @@ export function writeDrawingTable(frame: TableFrame, target: OdfTarget): XmlElem
     }, text);
   })));
   return xml('table:table', {
-    'table:template-name': templateName(table),
+    'table:template-name': (target.templateOf ?? templateName)(table),
     ...Object.fromEntries((['firstRow', 'lastRow', 'firstColumn', 'lastColumn', 'bandedRows', 'bandedColumns'] as const).map((key) => [`table:use-${USES[key]}-styles`, toBoolean(parts[key])])),
     'table:style-name': table.rtl ? book.style('table', [xml('style:table-properties', { 'style:writing-mode': 'rl-tb' })]) : undefined,
   }, columns, rows);

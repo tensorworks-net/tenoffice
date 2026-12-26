@@ -74,6 +74,9 @@ const changed = (name: string, rows: boolean, columns: boolean): string => {
 export const templateName = ({ style, parts = {} }: Pick<DrawingTable, 'style' | 'parts'>): string | undefined =>
   style && changed(style, parts.bandedRows === true && !parts.firstRow, parts.bandedColumns === true && !parts.firstColumn);
 
+// A name for the same style in the colors of another theme
+export const numberedName = (name: string, number: number): string => STRIPES.exec(name)!.slice(1).map((part = '', i) => (i ? part : `${part}~${number}`)).join('');
+
 // The style with that name, if need be made from the one it is the other of.
 function styleNamed(name: string, find: (name: string) => DrawingTableStyle | undefined): DrawingTableStyle | undefined {
   for (const [rows, columns] of [[false, false], [true, false], [false, true], [true, true]] as const) {
@@ -148,38 +151,35 @@ function readTemplate(template: XmlElement, name: string, input: OdfInput): Draw
 // The element, if there is something in it.
 export const some = (element: XmlElement): XmlElement | undefined => (Object.keys(element.attributes).length || element.children.length ? element : undefined);
 
-// The styles of cells and the templates for these names, for the common styles.
-export function writeTableStyles(used: Iterable<string>, target: OdfTarget): XmlElement[] {
-  const { out, theme } = target;
-  return [...new Set(used)].flatMap((id) => {
-    const style = styleNamed(id, (name) => target.tableStyle?.(name) ?? builtInTableStyle(name));
-    if (!style) return [];
-    const name = encodeName(id), cells: XmlElement[] = [], places: XmlElement[] = [], { whole } = style.parts;
-    const lineIn = (look: Part | undefined, side: keyof CellBorders): Line | undefined => {
-      const reference = look?.borderStyles?.[side], themed = reference && theme?.lines[reference.index - 1];
-      return look?.borders?.[side] ?? (themed && { ...themed, ...(themed.fill && { fill: fillFrom(themed.fill, reference.color)! }) });
+// The styles of cells and the template for a style, `id`, for the common styles.
+export function writeTableStyle(id: string, templateName: string, target: OdfTarget): XmlElement[] {
+  const { out, theme } = target, style = styleNamed(id, (name) => target.tableStyle?.(name) ?? builtInTableStyle(name));
+  if (!style) return [];
+  const name = encodeName(templateName), cells: XmlElement[] = [], places: XmlElement[] = [], { whole } = style.parts;
+  const lineIn = (look: Part | undefined, side: keyof CellBorders): Line | undefined => {
+    const reference = look?.borderStyles?.[side], themed = reference && theme?.lines[reference.index - 1];
+    return look?.borders?.[side] ?? (themed && { ...themed, ...(themed.fill && { fill: fillFrom(themed.fill, reference.color)! }) });
+  };
+  for (const [place, part] of Object.entries(PARTS)) {
+    const look = style.parts[part];
+    if (!look && part !== 'whole') continue;
+    const attributes: Record<string, string | undefined> = {}, children: XmlElement[] = [], lines: Record<string, string | undefined> = {};
+    const from = look?.fill || look?.fillStyle ? look : whole;
+    writeFill(from?.fill ?? (from?.fillStyle && fillFrom(theme?.fills[from.fillStyle.index - 1], from.fillStyle.color)) ?? { type: 'none' }, attributes, out, children);
+    // A row has other rows above and below itself, a column has other columns beside it.
+    const isRow = /Row|Horizontal/.test(part), isColumn = /Column|Vertical/.test(part);
+    const line = (side: 'top' | 'bottom' | 'left' | 'right'): Line | undefined => {
+      const isAcross = side === 'top' || side === 'bottom', between = isAcross ? 'insideHorizontal' : 'insideVertical', isEdge = isAcross ? isRow : isColumn;
+      return (part === 'whole' ? undefined : isEdge ? lineIn(look, side) : lineIn(look, between) ?? lineIn(look, side)) ?? lineIn(whole, between) ?? lineIn(whole, side);
     };
-    for (const [place, part] of Object.entries(PARTS)) {
-      const look = style.parts[part];
-      if (!look && part !== 'whole') continue;
-      const attributes: Record<string, string | undefined> = {}, children: XmlElement[] = [], lines: Record<string, string | undefined> = {};
-      const from = look?.fill || look?.fillStyle ? look : whole;
-      writeFill(from?.fill ?? (from?.fillStyle && fillFrom(theme?.fills[from.fillStyle.index - 1], from.fillStyle.color)) ?? { type: 'none' }, attributes, out, children);
-      // A row has other rows above and below itself, a column has other columns beside it.
-      const isRow = /Row|Horizontal/.test(part), isColumn = /Column|Vertical/.test(part);
-      const line = (side: 'top' | 'bottom' | 'left' | 'right'): Line | undefined => {
-        const isAcross = side === 'top' || side === 'bottom', between = isAcross ? 'insideHorizontal' : 'insideVertical', isEdge = isAcross ? isRow : isColumn;
-        return (part === 'whole' ? undefined : isEdge ? lineIn(look, side) : lineIn(look, between) ?? lineIn(look, side)) ?? lineIn(whole, between) ?? lineIn(whole, side);
-      };
-      writeBorders(linesOf(defined<CellBorders>({ top: line('top'), bottom: line('bottom'), left: line('left'), right: line('right') })), lines, out.rgb.bind(out));
-      for (const key of Object.keys(lines)) if (key.startsWith('fo:padding')) delete lines[key];
-      const cell = `${name}-${place.slice(6)}`, text: CharacterProps = { ...whole?.text, ...look?.text };
-      cells.push(xml('style:style', { 'style:name': cell, 'style:family': 'table-cell' },
-        some(xml('loext:graphic-properties', attributes, children)), some(xml('style:paragraph-properties', lines)),
-        writeCharacter(text, { font: (family) => out.font(family), rgb: out.rgb.bind(out) })));
-      places.push(xml(place, { 'table:style-name': cell }));
-    }
-    const range = { 'table:first-row-start-column': 'row', 'table:first-row-end-column': 'row', 'table:last-row-start-column': 'row', 'table:last-row-end-column': 'row' };
-    return [...cells, xml('table:table-template', { 'table:name': id, ...range }, places)];
-  });
+    writeBorders(linesOf(defined<CellBorders>({ top: line('top'), bottom: line('bottom'), left: line('left'), right: line('right') })), lines, out.rgb.bind(out));
+    for (const key of Object.keys(lines)) if (key.startsWith('fo:padding')) delete lines[key];
+    const cell = `${name}-${place.slice(6)}`, text: CharacterProps = { ...whole?.text, ...look?.text };
+    cells.push(xml('style:style', { 'style:name': cell, 'style:family': 'table-cell' },
+      some(xml('loext:graphic-properties', attributes, children)), some(xml('style:paragraph-properties', lines)),
+      writeCharacter(text, { font: (family) => out.font(family), rgb: out.rgb.bind(out) })));
+    places.push(xml(place, { 'table:style-name': cell }));
+  }
+  const range = { 'table:first-row-start-column': 'row', 'table:first-row-end-column': 'row', 'table:last-row-start-column': 'row', 'table:last-row-end-column': 'row' };
+  return [...cells, xml('table:table-template', { 'table:name': templateName, ...range }, places)];
 }

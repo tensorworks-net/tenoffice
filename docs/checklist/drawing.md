@@ -116,7 +116,8 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [x] Text turned with the shape, against it, by itself, or upright; never upside down where PowerPoint does not have it so
 - [x] Text turned by its shape's camera, about the middle of its own lines, WordArt too; or flat in front of it (`a:flatTx`)
 - [x] Vertical text in seven directions; stacked letters with PowerPoint's distances
-- [x] Shrinking on overflow: the scale of the file, or found anew in PowerPoint's steps; shapes that grow with their text
+- [x] Shrinking on overflow: the scale of the file, or found anew in PowerPoint's steps; shapes that grow with their text, to the height that
+  PowerPoint gives them (369332 EMU for a line of 18 points)
 - [-] The dots of `vertOverflow="ellipsis"`: clipped without them. In the corpus it is charts that say it, whose texts have no box to overflow
 - [x] `spcFirstLastPara`, in points and percent
 - [x] An optional hyphen is seen wherever it stands, as PowerPoint's thumbnails have it (`testOptionalHyphen.pptx`). In Excel's text it is not, about which nothing is known
@@ -139,6 +140,8 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 
 ## Tables
 
+- [x] Rows are as high as PowerPoint made them, measured in its tables (`tools/drawing/table-rows.ts`): a line is 1.2 times its largest letters whatever its
+  fonts. A trace that is missing in files from before 2007, which counted in whole 576ths of an inch, makes no row higher and breaks no line
 - [x] Rows that grow with their text, spanned cells, the part of a style for each cell, borders where two cells meet, diagonals, the background and shadow of the table
 - [x] The 74 styles that PowerPoint knows without the file saying what they are
 - [x] A table that names no style has PowerPoint's plain grid

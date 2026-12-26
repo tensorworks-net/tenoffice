@@ -2,6 +2,7 @@
 import type { Chart } from '../../../core/chart/model.ts';
 import type { Frame } from '../../../core/drawing/model.ts';
 import type { Sheet } from '../../model.ts';
+import { PROPERTY_OF, writeNewer } from '../chart/write-looks.ts';
 import { writeChart } from '../chart/write.ts';
 import { CHART, RECORD, writeBof } from '../../../core/ole/biff/records.ts';
 import { writeLong } from '../../../core/ole/biff/text.ts';
@@ -10,6 +11,7 @@ import { writeChartShapes, type DrawingTarget } from './drawings.ts';
 import type { SheetTarget } from './sheet.ts';
 import { writeHeaderFooter, writePage, writeProtection, writeTab, writeView } from './view.ts';
 
+const USUAL_STYLE = 2;
 const PAGE_FULL = 3;                       // how large to print it
 const USUAL_SIZE = { width: 720, height: 450 };
 const EMPTY: Chart = { plots: [{ id: '1', type: 'bar' }], series: [], axes: [] };
@@ -33,6 +35,7 @@ export function writeChartStream(
     writeView(records, sheet.view ?? {}, isActive, true);
     if (sheet.code) records.record(RECORD.CodeName, (out) => writeLong(out, sheet.code!));
   }
+  if (chart.style !== USUAL_STYLE) writeNewer(records, PROPERTY_OF.chartSheet, { style: chart.style });
   records.record(RECORD.EOF);
 }
 

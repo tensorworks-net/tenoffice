@@ -159,7 +159,8 @@ export function placeText(cell: CellView, box: Rect, looks: Looks, options: Line
 function seenOf(content: Content, whole: number, { rules: { needed } }: Looks): Content {
   const { vertical } = content.look;
   if (!('block' in content) || content.height <= whole || (vertical !== 'bottom' && vertical !== 'center')) return content;
-  const { block, block: { lines } } = content, count = Math.max(1, lines.findLastIndex(({ top, height }) => top + needed * height < whole) + 1);
+  const { block, block: { lines } } = content; // those without a `line` are how the one below is pronounced
+  const count = Math.max(lines.findIndex(({ line }) => line), lines.findLastIndex(({ line, top, height }) => line && top + needed * height < whole)) + 1;
   if (count === lines.length) return content;
   const last = lines[count - 1]!, height = last.top + last.height;
   return { ...content, height, block: { ...block, height, lines: lines.slice(0, count) } };

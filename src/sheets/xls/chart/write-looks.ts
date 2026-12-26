@@ -14,9 +14,9 @@ import { placeOfLine } from '../../../core/ole/chart/automatic.ts';
 import { EDGE, GRAYS, NO_LINE, PATTERNS, PICTURE_FORMATS, SYMBOLS } from '../../../core/ole/chart/looks.ts';
 import { PROPERTIES } from '../../../core/ole/chart/newer.ts';
 import { C } from '../../../core/ole/chart/records.ts';
+import { writeOwnLook, type NewerTarget } from './write-newer.ts';
 
-export interface LookTarget {
-  readonly records: RecordWriter;
+export interface LookTarget extends Pick<NewerTarget, 'records' | 'media'> {
   readonly palette: Palette;
   readonly pictures: ArtPictureStore;
 }
@@ -25,13 +25,14 @@ const TEXT = 0x4d, BACKGROUND = 0x4e;      // the numbers of the window's colors
 const BLACK: Color = { rgb: '000000' }, WHITE: Color = { rgb: 'FFFFFF' };
 const TERTIARY = 0xf122;                   // a second table of properties
 
-// A record with others in it.
+// A record with others in it, which are told where it begins.
 export function writeNode(
-  records: RecordWriter, type: number, write: ((out: Writer) => void) | undefined, inside: () => void,
+  records: RecordWriter, type: number, write: ((out: Writer) => void) | undefined, inside: (start: number) => void,
 ): void {
+  const start = records.out.length;
   records.record(type, write);
   records.record(C.Begin);
-  inside();
+  inside(start);
   records.record(C.End);
 }
 
@@ -55,13 +56,14 @@ export function writeWrapped(records: RecordWriter, write: (inner: RecordWriter)
 }
 
 // The opposite of `newerProperties`: what the records have no place for, all of a kind of thing. Excel writes four bytes more.
-export const PROPERTY_OF = { valueAxis: 0x01, categoryAxis: 0x04, legend: 0x0f, text: 0x19, view: 0x37 } as const;
-const SWITCH = 2, DOUBLE = 3;
+export const PROPERTY_OF = { valueAxis: 0x01, chartSheet: 0x02, categoryAxis: 0x04, legend: 0x0f, text: 0x19, view: 0x37 } as const;
+const SWITCH = 2, DOUBLE = 3, WHOLE_NUMBER = 4;
 export function writeNewer(records: RecordWriter, of: number, values: Partial<Record<keyof typeof PROPERTIES, boolean | number | undefined>>): void {
   const chain = new Writer().u16(0).u16(of), known = Object.entries(values).filter(([, value]) => value !== undefined && value !== false);
   for (const [name, value] of known) {
-    chain.u8(typeof value === 'number' ? DOUBLE : SWITCH).u8(0).u16(PROPERTIES[name as keyof typeof PROPERTIES]);
-    if (typeof value === 'number') chain.u32(0).f64(value);
+    chain.u8(name === 'style' ? WHOLE_NUMBER : typeof value === 'number' ? DOUBLE : SWITCH).u8(0).u16(PROPERTIES[name as keyof typeof PROPERTIES]);
+    if (name === 'style') chain.u32(Number(value));
+    else if (typeof value === 'number') chain.u32(0).f64(value);
     else chain.u16(1);
   }
   if (known.length) future(records, C.CrtMlFrt, (out) => out.u32(chain.length).bytes(chain.copy()).u32(0));
@@ -126,10 +128,12 @@ export function writeArea(
   };
 }
 
-export function writeFrame(target: LookTarget, look: ChartLook, automaticPlace = true): void {
-  writeNode(target.records, C.Frame, (out) => out.u16(look.effects ? 4 : 0).u16(automaticPlace ? 3 : 0), () => {
+// `own` is what of the look is not automatic.
+export function writeFrame(target: LookTarget, look: ChartLook, own: ChartLook | undefined, automaticPlace = true): void {
+  writeNode(target.records, C.Frame, (out) => out.u16(look.effects ? 4 : 0).u16(automaticPlace ? 3 : 0), (start) => {
     writeLine(target, look.line ?? NONE);
     writeArea(target, look.fill)();
+    writeOwnLook(target, start, own);
   });
 }
 const NONE: Line = { fill: { type: 'none' } };

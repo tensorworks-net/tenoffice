@@ -7,7 +7,7 @@ import { textNodes, type TextLooks } from '../../../core/drawing/edit/text-html.
 import type { Drawing, Shape } from '../../../core/drawing/model.ts';
 import { mergeCharacter } from '../../../core/drawing/list-style.ts';
 import { resolveLook } from '../../../core/drawing/paint/look.ts';
-import { asListStyle, cascadeCharacter, cascadeParagraph } from '../../../core/drawing/paint/paragraphs.ts';
+import { cascadeCharacter, cascadeParagraph } from '../../../core/drawing/paint/paragraphs.ts';
 import { clipOf, withDrawings, type DrawingClip } from '../../../core/edit/clipboard.ts';
 import { entryOf } from '../../../core/entries.ts';
 import { html, writeHtml } from '../../../core/html/write.ts';
@@ -23,6 +23,7 @@ import { cellsFor, drawingEnvironment, FORMAT_TEXTS, paintDrawings, type PlacedD
 import type { SheetEnvironment } from '../../layout/environment.ts';
 import { geometryOf } from '../../layout/geometry.ts';
 import type { SheetDrawing, Workbook } from '../../model.ts';
+import { stylesOf } from '../shape-text.ts';
 
 const PIXEL = 0.75;                        // points
 const SEEN = /^image\/(?:png|jpeg|gif|webp|svg\+xml)$/; // by any program that shows pages
@@ -68,7 +69,7 @@ export function copyDrawings(workbook: Workbook, index: number, items: readonly 
     return [html('p', null, html('img', { src, alt: drawing.description ?? '', width: Math.round(picture.width / PIXEL), height: Math.round(picture.height / PIXEL) }))];
   }
   function looksOf(shape: Shape): TextLooks {
-    const styles = [FORMAT_TEXTS, asListStyle(resolveLook(shape, by).text), shape.listStyle];
+    const styles = stylesOf(shape);
     return {
       paragraph: ({ props }) => cascadeParagraph(styles, props.level ?? 0, props), character: ({ props: { level = 0 } }, own) => mergeCharacter(cascadeCharacter(styles, level), own),
       theme: workbook.theme, colors: by.colors ?? {},

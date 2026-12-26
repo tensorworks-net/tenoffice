@@ -2,7 +2,10 @@
 // it is shown has an answer, the workbook stays valid, and all of it can be taken back.
 import { expect, test } from 'vitest';
 import { get } from '../../core/document/op.ts';
-import type { Clipboard } from '../../core/text/edit/input/index.ts';
+import type { Shape } from '../../core/drawing/model.ts';
+import { settle } from '../../core/text/edit/selection.ts';
+import type { Clipboard, Input } from '../../core/text/edit/input/index.ts';
+import { paragraph, richText, type RichText } from '../../core/text/text.ts';
 import { validate } from '../edit/index.ts';
 import { selected, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
 import { pick, random, type Dice } from '../edit/testing.ts';
@@ -10,18 +13,19 @@ import { anyCommand, isLarge } from '../edit/trying.ts';
 import type { SheetInput as SheetProps } from '../layout/testing.ts';
 import type { SheetDrawing, Workbook } from '../model.ts';
 import { cellName } from '../refs.ts';
-import { isDrawn, sheetOf, type WorkbookSelection } from './index.ts';
+import { areCells, isDrawn, isText, sheetOf, type WorkbookSelection } from './index.ts';
 import { sit } from './testing.ts';
 
 const RUNS = Number(process.env['FUZZ'] ?? 6), FIRST = Number(process.env['SEED'] ?? 1);
 
-const box = (x: number, y: number): SheetDrawing => {
+const box = (x: number, y: number, more: Partial<Shape> = {}): SheetDrawing => {
   const frame = { x, y, width: 40, height: 30 };
-  return { anchor: frame, drawing: { type: 'shape', id: `${x}`, frame, fill: { type: 'solid', color: { rgb: 'FF0000' } } } } as SheetDrawing;
+  return { anchor: frame, drawing: { type: 'shape', id: `${x}`, frame, fill: { type: 'solid', color: { rgb: 'FF0000' } }, ...more } } as SheetDrawing;
 };
+const WRITTEN: Partial<Shape> = { textBox: true, body: { fit: { type: 'shape' } }, text: richText([paragraph('some words'), paragraph('and more')]) };
 const START: readonly SheetProps[] = [{
   cells: { A1: 'Name', B1: 'Area', C1: 'Sales', A2: 'x', B2: 'east', C2: 3, A3: 'y', B3: 'west', C3: 1, A4: 'z', B4: 'east', C4: { formula: 'C2+C3' }, D2: true, F9: 'end' },
-  merges: ['D5:E6'], filter: { range: 'A1:C4' }, rows: { 3: { level: 1 }, 4: { level: 1 } }, drawings: [box(200, 60), box(300, 90)],
+  merges: ['D5:E6'], filter: { range: 'A1:C4' }, rows: { 3: { level: 1 }, 4: { level: 1 } }, drawings: [box(200, 60), box(300, 90), box(350, 20, WRITTEN)],
   validations: [{ ranges: 'B2:B9', type: 'list', formulas: ['"east,west"'] }], comments: [{ id: 'c', cell: 'C3', text: { blocks: [] } }],
 }, { name: 'Other one', cells: { A1: 1, B2: { formula: 'Sheet1!C2*2' } }, view: { frozenRows: 1, frozenColumns: 1 } }];
 
@@ -44,9 +48,9 @@ function place(desk: Desk, dice: Dice): Place {
       case 0: return [dice(640) - 20, dice(340) - 20];
       case 1: return [dice(600), 6];
       case 2: return [4, dice(300)];
-      case 3: if (!isDrawn(selection!) && input.sheet === selection!.path[1]) return handle(selected(document, selection!).ranges.length ? selection!.ranges.split(' ')[0]! : 'A1'); break;
+      case 3: if (areCells(selection!) && input.sheet === selection!.path[1]) return handle(selected(document, selection!).ranges.length ? selection!.ranges.split(' ')[0]! : 'A1'); break;
       case 4: return edge(cell);
-      case 5: return pick<Place>(dice, [[230, 90], [240, 100], [330, 120], [340, 130]]);
+      case 5: return pick<Place>(dice, [[230, 90], [240, 100], [330, 120], [340, 130], [385, 45], [395, 50], [400, 60]]);
       default:
     }
   } catch { /* it is out of sight */ }
@@ -82,7 +86,14 @@ async function act(desk: Desk, dice: Dice, kept: { clipboard?: Clipboard }): Pro
       desk.press(press);
       return JSON.stringify(press);
     }
-    case 12: desk.enter(); return 'enter';
+    case 12: {
+      const input = pick<Input>(dice, [
+        { does: 'enter' }, { does: 'enter' }, { does: 'lineBreak' }, { does: 'toggle', what: 'bold' }, { does: 'align', to: 'center' }, { does: 'clear' }, { does: 'font', value: 'Arial' },
+        { does: 'delete', unit: 'letter', direction: -1 }, { does: 'delete', unit: 'word', direction: 1 }, { does: 'delete', unit: 'line', direction: -1 },
+      ]);
+      desk.does(input);
+      return JSON.stringify(input);
+    }
     case 13: { const isCut = !dice(3), clipboard = isCut ? desk.cut() : desk.copy(); if (clipboard) kept.clipboard = clipboard; return isCut ? 'cut' : 'copy'; }
     default: if (kept.clipboard) await desk.paste(kept.clipboard); return 'paste';
   }
@@ -90,7 +101,11 @@ async function act(desk: Desk, dice: Dice, kept: { clipboard?: Clipboard }): Pro
 
 function* nowhere({ sheets }: Workbook, document: Workbook, selection: WorkbookSelection): Generator<string> {
   if (isDrawn(selection)) for (const { path } of selection.drawings) { if (get(document, path) === undefined) yield `${path.join('/')} is selected`; }
-  else if (!sheets[sheetOf(selection)]) yield `${selection.path.join('/')} is selected`;
+  else if (isText(selection)) {
+    const { path, offset } = selection.focus, text = get(document, path) as RichText | undefined;
+    if (!text) yield `${path.join('/')} is written in`;
+    else if (settle(text, offset) !== offset) yield `the caret is at ${offset} of ${path.join('/')}`;
+  } else if (!sheets[sheetOf(selection)]) yield `${selection.path.join('/')} is selected`;
 }
 const plain = (book: Workbook): unknown => JSON.parse(JSON.stringify(book));
 
@@ -111,7 +126,7 @@ test(`${RUNS} random hands on a workbook`, async () => {
         desk.focus();
         const { shown, sheet } = input;
         expect(shown.document.sheets[sheet]).toBeDefined();
-        void [input.marks(), input.places, input.cell, input.cursor({ clientX: dice(600), clientY: dice(300) } as MouseEvent)];
+        void [input.marks(), input.places, input.cell, input.caret, input.cursor({ clientX: dice(600), clientY: dice(300) } as MouseEvent)];
         if (isLarge(editor.document)) break; // whole columns of it take too long to copy a thousand times
         expect([...nowhere(editor.document, editor.document, editor.selection!), ...validate(editor.document)]).toEqual([]);
       } catch (error) { throw new Error(`seed ${seed}, step ${step}: ${done.slice(-6).join('; ')}`, { cause: error }); }

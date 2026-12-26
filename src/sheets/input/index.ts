@@ -15,12 +15,15 @@
 // `editing` of `paintWindow` leaves that free. In a formula the arrows and the pointer pick references, on other sheets too:
 // `input.show(index)` goes there. `input.places` are those it has, in the colors in which `marks` paints them.
 //
-// What is selected is cells, or drawings (`isDrawn`). Commands of sheets/edit for buttons are for cells: `onCells(command)`.
+// What is selected is cells (`areCells`), drawings (`isDrawn`) or text in one of them (`isText`; `input.caret` is the line that blinks
+// there). Commands of sheets/edit for buttons are for cells: `onCells(command)`.
 import type { DrawingPointer, GripLook } from '../../core/drawing/edit/pointer/index.ts';
 import type { Editing as Edited } from '../../core/edit/editing.ts';
-import type { Scene } from '../../core/paint/scene.ts';
+import type { TextCaret } from '../../core/drawing/paint/text-places.ts';
+import type { Rect, Scene } from '../../core/paint/scene.ts';
 import { EditorInput, type Command } from '../../core/text/edit/input/index.ts';
 import { select, selected, type SheetSelection } from '../edit/selection.ts';
+import { toWindow } from '../layout/panes.ts';
 import type { Workbook } from '../model.ts';
 import type { Place } from '../refs.ts';
 import { sheetCommands } from './commands.ts';
@@ -28,18 +31,18 @@ import type { SheetShown } from './drawings.ts';
 import { endOf } from './moving.ts';
 import type { Written } from './picking.ts';
 import { paintPlaces, writtenPlaces, type WrittenPlace } from './places.ts';
-import { isDrawn, type WorkbookSelection } from './selection.ts';
+import { areCells, isText, type WorkbookSelection } from './selection.ts';
 import { SheetState, type Editing, type SheetInputOptions } from './state.ts';
 import { writingIn, type Writing } from './writing.ts';
 
 export { moveOn, moveTo, pointTo, selectLines, selectMore, type SheetView } from './moving.ts';
 export type { WrittenPlace } from './places.ts';
-export { isDrawn, sheetOf, type WorkbookSelection } from './selection.ts';
+export { areCells, isDrawn, isText, sheetOf, type WorkbookSelection } from './selection.ts';
 export type { Editing, SheetInputOptions } from './state.ts';
 
 // A command on cells for a button: `input.run(onCells((workbook, selection) => …))`. While drawings are selected it does nothing.
 export const onCells = (command: Command<Workbook, SheetSelection>): Command<Workbook, WorkbookSelection> =>
-  (workbook, selection) => (isDrawn(selection) ? undefined : command(workbook, selection));
+  (workbook, selection) => (areCells(selection) ? command(workbook, selection) : undefined);
 
 export interface WorkbookShown {
   readonly document: Workbook;
@@ -73,7 +76,7 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> {
     return this.#dragged ?? { document: this.#state.shown(document), selection };
   }
   get #dragged(): SheetShown | undefined { return this.#state.drawings?.shown(this.#editor.document, this.#drawn); }
-  get #drawn() { const { selection } = this.#editor; return selection && isDrawn(selection) ? selection : undefined; }
+  get #drawn() { const { selection } = this.#editor; return selection && !areCells(selection) ? selection : undefined; }
 
   // Which sheet: that of the selection, but for the one where references are picked.
   get sheet(): number { return this.#state.sheet(this.#editor.document, this.#editor.selection); }
@@ -81,9 +84,17 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> {
   // The cell that is to be in sight: the active one, or the end that moves while cells are selected or picked.
   get cell(): Place | undefined {
     const { document, selection } = this.#editor, { editing, extended } = this.#state, picked = editing?.picked?.cells;
-    if (!selection || isDrawn(selection)) return undefined;
+    if (!selection || !areCells(selection)) return undefined;
     if (picked && document.sheets[this.sheet] && picked.path[1] === this.sheet) return endOf(document, picked);
     return !editing && extended === selection ? endOf(document, selection) : selected(document, selection).active;
+  }
+
+  // Where somebody writes in a shape, in the window: to be drawn blinking, and the field to be put there. Undefined: in no shape.
+  get caret(): TextCaret | undefined {
+    const { document, selection } = this.shown, caret = isText(selection) ? this.#state.drawings?.text.caret(document, selection) : undefined, { window } = this.#options.view();
+    if (!caret) return undefined;
+    const pane = window.panes.findLast((pane) => isWithin(pane.rect, toWindow(pane, window.zoom, ...caret.from))) ?? window.panes.at(-1)!;
+    return { ...caret, from: toWindow(pane, window.zoom, ...caret.from), to: toWindow(pane, window.zoom, ...caret.to) };
   }
 
   // What is painted over the sheet, for `over` of `paintWindow`: around the drawings that are selected, which they are taken by, and
@@ -109,10 +120,12 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> {
   }
 
   // Another sheet, by its position: to work there, or to pick references for the formula that is being written.
-  show(index: number): void { this.run((document, selection) => this.#writing.show(document, isDrawn(selection) ? select(this.sheet, 'A1') : selection, index)); }
+  show(index: number): void { this.run((document, selection) => this.#writing.show(document, areCells(selection) ? selection : select(this.sheet, 'A1'), index)); }
 
   // `(await input.drawings()).draw(tool)`: the next drag draws something new.
   async drawings(): Promise<DrawingPointer<Workbook>> { return (await this.#state.load()).pointer as DrawingPointer<Workbook>; }
 }
+
+const isWithin = ({ x, y, width, height }: Rect, [px, py]: readonly [number, number]): boolean => px >= x && px < x + width && py >= y && py < y + height;
 
 export const sheetInput = (options: SheetInputOptions): SheetInput => new SheetInput(options);

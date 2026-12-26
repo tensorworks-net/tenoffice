@@ -12,6 +12,7 @@ import type { PlotSpace } from '../../../core/ole/chart/moves.ts';
 import { C, CATEGORY_AXIS, POINTS, SERIES_AXIS, TITLE, VALUE_AXIS } from '../../../core/ole/chart/records.ts';
 import { writeAxis, writeAxisTitle, type AxisTarget } from './write-axes.ts';
 import { over, spelled, writeFrame, writeLayout, writeNode } from './write-looks.ts';
+import { writeOwnText } from './write-newer.ts';
 import { writePlot } from './write-plots.ts';
 import { isRound, writeExtras, writeSeries, type PlacedSeries } from './write-series.ts';
 import { chartFont, writeLabel, writeLegend, writePlace, writeText } from './write-titles.ts';
@@ -22,7 +23,7 @@ const USUAL_SIZE = 10, WHOLE = 0xffff, MOST_GROUPS = 9;
 export function writeChart(
   drawing: DrawingTarget, chart: Chart, { width, height }: Pick<Frame, 'width' | 'height'>, sheet: number,
 ): void {
-  const { records, styles, palette, links, workbook: { theme }, art } = drawing, looks = automatic(chart.style, theme);
+  const { records, styles, palette, links, workbook: { theme, media }, art } = drawing, looks = automatic(chart.style, theme);
   const { size: _, ...normal } = styles.normal;
   const groups = groupsOf(chart), plots = groups.flat(), placed = seriesOf(chart, plots);
   const { area, plotArea, title, blanks = 'zero', visibleOnly = true, dataTable, legend } = chart;
@@ -37,7 +38,7 @@ export function writeChart(
       : plots.some(({ horizontal }) => horizontal) ? 'lying' : 'upright',
   };
   const usual: AxisTarget = {
-    size: { width, height }, space, records, styles, palette, theme, pictures: art.pictures, automatic: looks,
+    size: { width, height }, space, records, styles, palette, theme, media, pictures: art.pictures, automatic: looks,
     font: { ...normal, size: USUAL_SIZE },
     reference: (data) => {
       const { formula } = data ?? {};
@@ -46,6 +47,7 @@ export function writeChart(
   };
   const target: AxisTarget = { ...usual, font: chartFont(usual, looks.fonts.all, chart.font) };
 
+  const own = chart.font ? { font: chart.font } : {};
   const all: ValuesOf[] = placed.map(({ series }) => series); // and what they have of their own, as series
   records.value(C.Units, 0);
   writeNode(records, C.Chart, (out) => {
@@ -53,14 +55,14 @@ export function writeChart(
   }, () => {
     records.record(RECORD.Scl, (out) => out.u16(1).u16(1));
     records.record(C.PlotGrowth, (out) => out.u32(0x10000).u32(0x10000));
-    writeFrame(target, over(spelled(looks.area), area));
+    writeFrame(target, over(spelled(looks.area), area), area);
     for (const one of placed) writeSeries(target, one, placed.filter(({ plot }) => plot === one.plot).length, legend?.entries);
     for (const { series, at } of placed) all.push(...writeExtras(target, series, at, all.length));
     records.record(C.ShtProps,
       (out) => out.u16((visibleOnly ? 2 : 0) | 4 | (isPlaced ? 0x18 : 0)).u8(['gap', 'zero', 'span'].indexOf(blanks)).u8(0));
     for (const id of [2, 3]) {
       records.value(C.DefaultText, id);
-      writeText(target, { look: {}, font: target.font });
+      writeText(target, { look: own, font: target.font });
     }
     records.value(C.AxesUsed, groups.length);
     let next = 0;
@@ -70,7 +72,7 @@ export function writeChart(
         writeAxes(i ? { ...target, space: { ...space, isFar: true } } : target, chart, group[0]!);
         if (i === 0) {
           records.record(C.PlotArea);
-          writeFrame(target, over(spelled(looks.plotArea), plotArea));
+          writeFrame(target, over(spelled(looks.plotArea), plotArea), plotArea);
         }
         for (const plot of group) writePlot(target, plot, next, chart, next++ === 0);
       });
@@ -97,6 +99,7 @@ export function writeChart(
       if (Object.keys(all).length) writeLabel(target, all, [POINTS, at, WHOLE]);
       for (const [point, label] of Object.entries(points)) writeLabel(target, label, [POINTS, at, Number(point)], all);
     }
+    writeOwnText(target, undefined, own, target.font);
   });
   writeValues(records, all);
 }

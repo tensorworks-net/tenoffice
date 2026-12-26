@@ -334,7 +334,7 @@ export class Filler {
   // The beginnings of a word that may stand before a hyphen, from the shortest.
   private divisions(piece: Piece): readonly { readonly part: Piece; readonly end: number }[] {
     const { hyphenate, hyphenation } = this.paragraph;
-    if (!hyphenate || piece.item.kind !== 'text' || piece.item.shows !== undefined) return [];
+    if (!hyphenate || piece.item.kind !== 'text' || piece.item.shows !== undefined || piece.item.style.undivided) return [];
     const [word] = /^[\p{L}\p{M}]+/u.exec(this.analysis.shown.slice(piece.start, Math.min(piece.end, piece.start + 4 * LONGEST_WORD)).replace(/^\P{L}+/u, '')) ?? [];
     const { before = 0, after = 0, word: least = 0 } = hyphenation ?? {};
     if (!word || word.length > LONGEST_WORD || word.length < least) return [];

@@ -44,6 +44,7 @@ export interface TextStyle {
   readonly complex?: boolean;
   readonly language?: string;
   readonly languageEastAsian?: string;     // of the letters of East Asia, where that is another
+  readonly undivided?: boolean;            // no hyphens in its words, though the paragraph has them
   readonly offGrid?: boolean;              // not in the units of the paragraph's grid
   readonly emphasis?: string;
   // All letters take one place in the line: in two lines of small ones, between `brackets` if there are ('()'), or, where

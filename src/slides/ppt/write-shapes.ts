@@ -5,6 +5,7 @@ import type { Warning } from '../../core/document/document.ts';
 import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import type { Drawing, Fill, Frame, Group, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { forOffice } from '../../core/drawing/object-charts.ts';
+import type { FindDiagram, LayOut } from '../../core/drawing/ooxml/diagrams.ts';
 import { fontOf, themeFill } from '../../core/drawing/paint/look.ts';
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, closeGroup, fillGroup, fillOf, sceneShapes, withColor, writeDrawings, writePart, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
@@ -28,6 +29,7 @@ import { writeText, type WrittenText } from './write-text.ts';
 // What holds in all of the presentation.
 export interface WriteDeck {
   readonly environment: SlideEnvironment;
+  readonly layOut?: LayOut | undefined;                        // draws the diagrams that were edited
   readonly objects: ObjectWriter;
   readonly pictures: ArtPictureStore;
   readonly numbers: ArtNumbers;
@@ -49,6 +51,7 @@ export interface WrittenPage {
   readonly drawing: Uint8Array;
   readonly shapes: ReadonlyMap<string, number>;                // the numbers of the shapes, by their ids
   readonly texts: ReadonlyMap<string, readonly number[]>;      // where the paragraphs of their texts end
+  readonly diagram: FindDiagram | undefined;
 }
 
 export const colorsOn = ({ theme, colorMap }: Sheet): ColorContext => ({ theme: theme.colors, map: colorMap });
@@ -61,11 +64,11 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
   const drawings = given.map(forOffice);
   if (drawings.some((drawing, i) => drawing !== given[i])) deck.warn({ message: 'A chart of Microsoft Graph or Excel that was edited becomes one of PowerPoint itself' });
   const { sheet, kind } = page, { theme } = sheet, colors = colorsOn(sheet), cells = new Map<Shape, CharacterProps>(), texts = new Map<string, readonly number[]>();
-  const environment = environmentFor(sheet, deck.environment);
+  const environment = environmentFor(sheet, deck.environment), diagram = deck.layOut?.(environment);
   const onMaster = kind !== 'slide' && kind !== 'notes';
   let position = kind === 'master' ? PLACES.length : 0;
   const host: ArtWriteHost = {
-    pictures: deck.pictures, numbers: deck.numbers, colors, theme, turnsText: true,
+    pictures: deck.pictures, numbers: deck.numbers, colors, theme, turnsText: true, diagram,
     scheme: (color) => {
       const { theme: slot } = 'theme' in color ? color : {}, index = SCHEME.findIndex((name) => name === slot);
       const mapped = index < 0 ? SCHEME.findIndex((name) => sheet.colorMap[name as keyof ColorMap] === slot) : index; // 'lt1' is what 'bg1' stands for
@@ -136,7 +139,7 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
   const fill = background && fillOfBackground(background, sheet);
   const behind = { ...(fill ? fillOf(fill, host) : { fFilled: false }), ...(background && !isPlain(background) && { metroBlob: metroOf(background) }) };
   const { container, ids } = writeDrawings(drawings.map((drawing) => (drawing.type === 'group' ? closeGroup(drawing) : drawing)), host, behind);
-  return { drawing: writeContainer(T.Drawing, [container]), shapes: ids, texts };
+  return { drawing: writeContainer(T.Drawing, [container]), shapes: ids, texts, diagram };
 }
 
 const NOWHERE = -1;

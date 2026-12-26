@@ -7,7 +7,7 @@ import { describeFonts } from '../../core/odf/fonts.ts';
 import { parseKept, restoreElements } from '../../core/odf/kept.ts';
 import { OdfOutput } from '../../core/odf/output.ts';
 import { keptPart, keptParts, writeSettings } from '../../core/odf/settings.ts';
-import { writeTableStyles } from '../../core/odf/table-styles.ts';
+import { writeTableStyle } from '../../core/odf/table-styles.ts';
 import { toLength } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import { findDiagrams } from '../pptx/diagrams.ts';
@@ -31,15 +31,15 @@ export async function write(presentation: Presentation, { kind, flat }: OdpKind,
   useColors(out, first);
   describeFonts(presentation.fonts, out);
   const standard = plainStyle({ name: 'standard', display: 'standard' }, [defaultText], { fill: NONE, line: NO_LINE, body: BODY }, texts, out, 'graphic');
-  const shared: Shared = { presentation, out, texts, standard: standard.style, tableStyles: new Set(), nameOf: (id) => names.get(id) ?? id, newId: () => `id${++count}`, common };
+  const shared: Shared = { presentation, out, texts, standard: standard.style, tableStyles: new Map(), nameOf: (id) => names.get(id) ?? id, newId: () => `id${++count}`, common };
   const masters = new MasterWriter(shared, { sizes: pageLayouts(presentation, out), diagrams, fromOdf }), writer = new SlideWriter(shared, masters, diagrams, fromOdf);
   const pages = slides.map((slide, i) => writer.write(slide, i + 1)), handout = masters.handout();
   if (sections?.length) out.warn('Sections of slides are left out');
 
-  const { target } = new PageWriter(shared, first, [], { book: out.master, styles: masters.styles });
+  const tableStyles = [...shared.tableStyles].flatMap(([name, { id, sheet }]) => writeTableStyle(id, name, new PageWriter(shared, sheet, [], { book: out.master, styles: masters.styles }).target));
   return out.write({
     kind, meta: writeOdfProperties(presentation.properties), ...scriptsOf(presentation), settings: writeSettings({ ParagraphSummation: presentation.paragraphSpace !== 'larger' }, keptPart(presentation, 'office:settings')),
-    styles: [xml('style:default-style', { 'style:family': 'graphic' }), ...standard.elements, ...[...Map.groupBy(common, ({ name }) => name).values()].flat(), ...writeTableStyles(shared.tableStyles, target)], master: [layers(), handout, ...masters.pages].filter((element) => element !== undefined),
+    styles: [xml('style:default-style', { 'style:family': 'graphic' }), ...standard.elements, ...[...Map.groupBy(common, ({ name }) => name).values()].flat(), ...tableStyles], master: [layers(), handout, ...masters.pages].filter((element) => element !== undefined),
     body: xml('office:presentation', null, writer.footers.declarations, pages, writeShow(presentation, shared.nameOf)),
   }, keptParts(presentation, (message) => { out.warn(message); }), password);
 }

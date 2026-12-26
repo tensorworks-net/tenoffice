@@ -15,6 +15,8 @@ const LOSSES: readonly (readonly [message: string, has: (presentation: Presentat
     slides.some(({ showMasterAnimations, layout }) => showMasterAnimations === false && entryOf(masters, entryOf(layouts, layout)?.master ?? '')?.timing !== undefined)],
   ['Transitions are slow, medium or fast: other durations are left out', ({ slides }) => slides.some(({ transition }) => transition?.duration !== undefined)],
   ['Drawings in ink become pictures', (_, all) => all.some(({ type }) => type === 'ink')],
+  ['Comments do not say any more what they are about and that they are resolved', ({ slides }) => slides.some(({ comments = [] }) => comments.some(({ shape, resolved }) => shape !== undefined || resolved))],
+  ['Titles of groups and embedded objects are left out, and that they are only decoration', (_, all) => all.some(({ type, title, decorative }) => (type === 'group' || type === 'object') && (title !== undefined || decorative))],
   ['Answers to comments become comments', ({ slides }) => slides.some(({ comments = [] }: Slide) => comments.some(({ parent }) => parent !== undefined))],
   ['Formulas are only text to PowerPoint 2007 and older', (_, all) => all.some((drawing) => drawing.type === 'shape'
     && drawing.text?.blocks.some((block) => 'content' in block && block.content.some(({ embed }) => embed?.type === 'math')))],

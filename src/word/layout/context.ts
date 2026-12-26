@@ -10,7 +10,8 @@ import {
   contentWidth, layoutParagraph, type ContentWidth, type LayoutOptions, type LayoutParagraph, type LineRegion,
   type ParagraphLayout, type TextStyle,
 } from '../../core/text/layout.ts';
-import { embedded, paragraph, plainText, richText, type RichText } from '../../core/text/text.ts';
+import type { ParagraphProps } from '../../core/text/properties.ts';
+import { embedded, isParagraph, paragraph, plainText, richText, type RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, OlderSpacing, Separator, WordDocument, WordEmbed } from '../model.ts';
 import { layStory, type Flowed } from './flow.ts';
 import type { Extents, PageFacts, RowFormat, Story, TableFormat } from './format.ts';
@@ -167,10 +168,12 @@ export class Context {
     return shapeSize(this, drawing, facts, this.pageless ? (room > 0 ? room : SMALL) : Infinity);
   }
 
-  // What stands between the text and the notes: a line, unless the document has something of its own there.
+  // What stands between the text and the notes: a line, unless the document has something of its own there. Above endnotes
+  // Word shows no more of that than the line, as high as one of the document's text (word-continued-endnotes3.docx to 5).
   separator(type: 'footnote' | 'endnote', continued: boolean, width: number, facts: PageFacts): StoryFragment {
     const own = this.document.noteSeparators?.[type]?.[continued ? 'continued' : 'first'];
-    return this.cell(this.source.story(own ?? (continued ? CONTINUED : SEPARATOR)), width, facts).fragment;
+    const text = own && type === 'endnote' && this.document.settings.textRules !== 'writer' ? onlyLine(own, continued) : own;
+    return this.cell(this.source.story(text ?? (continued ? CONTINUED : SEPARATOR)), width, facts).fragment;
   }
 
   // What a document says below notes that go on on the next page. Word writes an empty one into every file.
@@ -180,7 +183,16 @@ export class Context {
   }
 }
 
-const separator = (continued: boolean): RichText =>
+const separator = (continued: boolean, props: Pick<ParagraphProps, 'align' | 'rtl'> = {}): RichText =>
   richText([paragraph([embedded({ type: 'separator', ...(continued && { continued }) } as Separator)],
-  { spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 } })]);
+  { ...props, spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 } })]);
 const SEPARATOR = separator(false), CONTINUED = separator(true);
+
+const lines = new WeakMap<RichText, RichText>();
+function onlyLine(own: RichText, continued: boolean): RichText {
+  const [first] = own.blocks, known = lines.get(own);
+  if (known || !isParagraph(first!) || !first.content.some(({ embed }) => embed?.type === 'separator')) return known ?? own;
+  const { align, rtl } = first.props, line = separator(continued, { ...(align && { align }), ...(rtl && { rtl }) });
+  lines.set(own, line);
+  return line;
+}

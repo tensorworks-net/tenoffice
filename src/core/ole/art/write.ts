@@ -3,6 +3,7 @@
 import type { Color, ColorContext } from '../../color.ts';
 import { textApart, withBackdrop } from '../../drawing/backdrop.ts';
 import type { Drawing, Fill, Frame, Group, TextBody } from '../../drawing/model.ts';
+import type { FindDiagram } from '../../drawing/ooxml/diagrams.ts';
 import type { Theme } from '../../drawing/theme.ts';
 import { fromEmu } from '../../units.ts';
 import { bytes, concat, writeContainer, writeRecord } from '../records.ts';
@@ -29,6 +30,7 @@ export interface ArtWriteHost {
   readonly theme?: Theme;                                      // for the looks that styles take from it
   // Puts DrawingML beside the shapes: that of the drawing it gives, or what it has written itself.
   metro?(drawing: Drawing): Drawing | Uint8Array | undefined;
+  readonly diagram?: FindDiagram | undefined;                  // lays out diagrams that were edited, for the DrawingML
   // With this only beside those of which the old properties do not say everything: what the numbers of the scheme mean,
   // and whether the application's records say all of a shape's text and, if it is no child, its place. `body` is what its
   // texts are like without anything saying so.
@@ -174,7 +176,7 @@ const filled = (drawing: Drawing, fill: Fill | undefined): Drawing =>
 // `given` is what is shown as a group, when that is something else.
 function writeGroup(group: Group, given: Drawing, frame: Frame, id: number, writing: Writing, child: boolean): Uint8Array {
   const { host } = writing, { type: _, props } = propertiesOf(group, host), turned = turn(frame, frame.flipV), anchor = toAnchor(frame, turned), { inner } = group;
-  const metro = given.type !== 'group' ? metroOf(host, given, (known) => writeMetro(known, host.pictures.media)) : undefined;
+  const metro = given.type !== 'group' ? metroOf(host, given, (known) => writeMetro(known, host.pictures.media, undefined, host.diagram)) : undefined;
   const own = writeContainer(SP_CONTAINER, [
     writeRecord(SPGR, bytes('i4', ...sides(inner.width && inner.height ? inner : frame)), { version: 1 }),
     shapeRecord(id, 0, ['group', child && 'child', frame.flipH && 'flipH', frame.flipV && 'flipV', 'anchored']),

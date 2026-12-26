@@ -18,16 +18,36 @@ export interface HtmlPage {
 
 // `conditions` are those of Word's conditional comments, `<!--[if supportFields]>…<![endif]-->`, whose contents are wanted.
 export function openPage(source: string | Uint8Array, conditions: readonly string[] = []): HtmlPage {
-  const hidden = new RegExp(`<!--\\[if (?:${conditions.join('|')})\\]>([^]*?)<!\\[endif\\]-->`, 'gi');
-  const open = (text: string, parts: readonly Part[] = [], base?: string): HtmlPage => pageOf(conditions.length ? text.replace(hidden, '$1') : text, parts, base);
+  const open = (text: string, parts: readonly Part[] = [], base?: string): HtmlPage => pageOf(conditions.length ? withConditions(text, conditions) : text, parts, base);
   if (typeof source === 'string') return open(source);
   const head = String.fromCharCode(...source.subarray(0, 2000));
-  if (/^(?:[\w-]+:[^\n]*\r?\n(?:[ \t]+[^\n]*\r?\n)*)*?(?:mime-version|content-type):/i.test(head.trimStart())) {
+  if (isMessage(head)) {
     const parts = readMessage(source);
     const page = parts.find(({ type }) => type === 'text/html') ?? parts.find(({ type }) => type.startsWith('text/'));
     if (page) return open(decodeHtml(page.data, page.charset), parts, page.location);
   }
   return open(decodeHtml(source));
+}
+
+function withConditions(text: string, conditions: readonly string[]): string {
+  const opening = new RegExp(`<!--\\[if (?:${conditions.join('|')})\\]>`, 'gi'), closing = '<![endif]-->';
+  let result = '', from = 0;
+  for (let found = opening.exec(text); found; found = opening.exec(text)) {
+    const start = opening.lastIndex, end = text.indexOf(closing, start);
+    if (end < 0) break;
+    result += text.slice(from, found.index) + text.slice(start, end);
+    from = opening.lastIndex = end + closing.length;
+  }
+  return result + text.slice(from);
+}
+
+// A mail or an archive begins with headers, one of which says so. A line with a space before it goes on with the last.
+function isMessage(head: string): boolean {
+  for (const line of head.trimStart().split('\n')) {
+    if (/^(?:mime-version|content-type):/i.test(line)) return true;
+    if (!/^(?:[\w-]+:|[ \t])/.test(line)) return false;
+  }
+  return false;
 }
 
 function pageOf(text: string, parts: readonly Part[], base?: string): HtmlPage {

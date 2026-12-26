@@ -1,6 +1,6 @@
 // What an application does so that those can use it who do not see its canvas: opens a file, shows its pages on canvases with
 // the elements of core/access above them. test/access.browser.ts looks at what comes of it.
-import { read } from '@tensorworks-net/tenoffice';
+import { DocumentError, read } from '@tensorworks-net/tenoffice';
 import { AccessLayer, Announcer, nodesIn, positionOf, trailTo, type AccessNode } from '@tensorworks-net/tenoffice/core/access';
 import { applyAll, type Op } from '@tensorworks-net/tenoffice/core/edit';
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
@@ -84,13 +84,17 @@ async function sheets(document: Workbook, most: number): Promise<Sheetful[]> {
 }
 
 // Opens a file and says what it took, in milliseconds, page by page: for the tree, for its elements, and to paint it.
-async function open(url: string, most: number): Promise<object> {
+async function open(url: string, most: number, password?: string): Promise<object> {
   for (const { layer } of shown) layer.close();
   shown = [];
   document.body.replaceChildren();
   document.title = 'A document';
   document.documentElement.lang = 'en';
-  const opened = await read(new Uint8Array(await (await fetch(url)).arrayBuffer()), { name: url });
+  const opened = await read(new Uint8Array(await (await fetch(url)).arrayBuffer()), { name: url, password }).catch((error: unknown) => {
+    if (error instanceof DocumentError && error.reason === 'password') return undefined;
+    throw error;
+  });
+  if (!opened) return { skipped: 'nobody knows its password' };
   const main = document.body.appendChild(document.createElement('main')), times: object[] = [];
   const pages = opened.kind === 'word' ? await word(opened, most) : opened.kind === 'slides' ? await slides(opened, most) : await sheets(opened, most);
   for (const { node, scene, width, height, treeTime, write } of pages) {

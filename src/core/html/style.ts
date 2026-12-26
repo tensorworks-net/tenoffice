@@ -115,7 +115,6 @@ export class Styles {
 
   #inOrder(rules: readonly Placed[], hints: readonly Declaration[], style: string): Declaration[] {
     const found = rules.toSorted((a, b) => Number(a.order >= 0) - Number(b.order >= 0) || a.rule.selector.weight - b.rule.selector.weight || a.order - b.order);
-
     const inline = style ? this.#parse(style) : [];
     const first = found.findIndex(({ order }) => order >= 0);
     const all = [

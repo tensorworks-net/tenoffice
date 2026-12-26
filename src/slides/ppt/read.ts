@@ -8,7 +8,7 @@ import { maxOf } from '../../core/lists.ts';
 import { ArtPictures } from '../../core/ole/art/index.ts';
 import { findRecord, records, recordAt, type OleRecord } from '../../core/ole/records.ts';
 import type { RichText } from '../../core/text/text.ts';
-import type { Layout, Master, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
+import type { Layout, Master, Notes, NotesMaster, Presentation, Slide, TimeNode, Timing } from '../model.ts';
 import { alikeIn } from './alike.ts';
 import { readAnimations } from './animation.ts';
 import { Authors, readComments } from './comments.ts';
@@ -19,7 +19,7 @@ import { combined, footerText, indexOf, nameOf, readMasters, readMasterStyles, s
 import { points, T, TEXT } from './names.ts';
 import { readObjects } from './objects.ts';
 import { FOOTERS } from './placeholders.ts';
-import { readFooterDefaults, readRoundTripMap, readRoundTripOverride, readRoundTripStyles, readRoundTripTableStyles, readRoundTripTheme } from './roundtrip.ts';
+import { readFooterDefaults, readRoundTripMap, readRoundTripOverride, readRoundTripStyles, readRoundTripTableStyles, readRoundTripTheme, readRoundTripTiming } from './roundtrip.ts';
 import { onLayout, onMaster } from '../resolve/index.ts';
 import { colorsOf, DEFAULT_SCHEME, mapOf, readScheme, sameScheme, themeOf } from './scheme.ts';
 import { GUIDES_OF, readCustomShows, readGuides, readShow } from './settings.ts';
@@ -81,7 +81,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     const shown = readPageShapes(list, page, deck), since2002 = added(listOfTags(list), 10), info = readShowInfo(list, objects);
     const showFooters = own.masterShapes && !under?.master.fixed && !(atom.omitTitle && layout?.type === 'title');
     const shapes = showFooters ? [...shown.shapes, ...footerShapes(slideFooters, layout, shown, number, (type) => { const client = under?.clients.get(type); return client && textFromMaster(client, page, deck); })] : shown.shapes;
-    const theme = readRoundTripOverride(list, pictures), map = readRoundTripMap(list), timing = readAnimations(since2002, shown, objects), comments = readComments(since2002, authors);
+    const theme = readRoundTripOverride(list, pictures), map = readRoundTripMap(list), timing = readTimings(list, since2002, shown), comments = readComments(since2002, authors);
     const notes = own.notes ? readNotes(file, notesParts.get(own.notes)) : undefined, name = stringAt(list, 3);
     return {
       id: String(id), layout: under?.id ?? '', ...(name && { name }), ...(info.hidden && { hidden: true }), ...(!own.masterShapes && { showMasterShapes: false }),
@@ -90,6 +90,13 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
       ...(map && { colorMap: map }), ...(info.transition && { transition: info.transition }), ...(timing && { timing }), ...(notes && { notes }),
       ...(comments.length && { comments }),
     };
+  }
+
+  // The tree counts, and what stands beside it where both have the same nodes: that says more of their targets.
+  function readTimings(list: readonly OleRecord[], since2002: readonly OleRecord[], page: PageShapes): Timing | undefined {
+    const tree = readAnimations(since2002, page, objects), beside = tree?.root && readRoundTripTiming(list, pictures, (number) => page.ids.get(Number(number)) ?? number);
+    const nodesOf = ({ type, children = [], followers = [] }: TimeNode): string => `${type}(${[...children, ...followers].map(nodesOf).join()})`;
+    return beside?.root && nodesOf(beside.root) === nodesOf(tree!.root!) ? beside : tree;
   }
 
   // ---- notes ----

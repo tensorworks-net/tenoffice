@@ -120,7 +120,7 @@ function olderSpacing(configuration: ReadonlyMap<string, unknown>): Settings['ol
   if (!configuration.size) return { ...below, ...emptySides };
   const found: NonNullable<Settings['olderSpacing']> = {
     ...below, ...emptySides,
-    ...(configuration.get('AddParaTableSpacingAtStart') === false && { noneAtStart: true }), ...(is('TabOverMargin') && { tabsPastMargin: true }), ...(!is('TabOverflow') && { tabsBreakLines: true }), ...(!is('PropLineSpacingShrinksFirstLine') && { fullFirstLines: true }),
+    ...(configuration.get('AddParaTableSpacingAtStart') === false && { noneAtStart: true }), ...(is('TabOverMargin') && { tabsPastMargin: true }), ...(!is('TabOverflow') && { tabsBreakLines: true }), ...(!is('CollapseEmptyCellPara') && { lineAtCellEnd: true }), ...(!is('PropLineSpacingShrinksFirstLine') && { fullFirstLines: true }),
     ...(!is('AddParaSpacingToTableCells') ? { belowCellText: 'nothing' } : !is('AddParaLineSpacingToTableCells') && { belowCellText: 'space' }), ...(configuration.get('UseFormerLineSpacing') !== false && { linesAbove: true }),
   };
   return Object.keys(found).length ? found : undefined;

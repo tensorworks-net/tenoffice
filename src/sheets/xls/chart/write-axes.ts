@@ -5,6 +5,8 @@ import type { Automatic } from '../../../core/chart/paint/automatic.ts';
 import type { StyleTable } from '../write/styles.ts';
 import { countOf, DISPLAY_UNITS, LABELS, LINES, TICKS, TIME_UNITS } from '../../../core/ole/chart/axes.ts';
 import { C, UNITS } from '../../../core/ole/chart/records.ts';
+import { AXIS_LOOKS } from '../../../core/ole/chart/newer.ts';
+import { writeOwnLook, writeOwnText } from './write-newer.ts';
 import { over, PROPERTY_OF, rgbNumber, spelled, turnOf, writeArea, writeLine, writeNewer, writeNode, writeWrapped } from './write-looks.ts';
 import { chartFont, writeText, type TextTarget } from './write-titles.ts';
 
@@ -24,7 +26,7 @@ export function writeAxis(target: AxisTarget, axis: Axis, kind: number, other: A
     hidden, majorGridlines, minorGridlines, majorTicks = 'cross', minorTicks = 'none', labels = 'nextTo', format, formatLinked,
     body,
   } = axis;
-  writeNode(records, C.Axis, (out) => out.u16(kind).zeros(16), () => {
+  writeNode(records, C.Axis, (out) => out.u16(kind).zeros(16), (start) => {
     if (axis.type === 'value') writeValues(target, axis, other);
     else writeCategories(target, axis, kind, other);
     if (format && !formatLinked) records.record(C.IFmtRecord, (out) => out.u16(styles.code(format)));
@@ -51,6 +53,11 @@ export function writeAxis(target: AxisTarget, axis: Axis, kind: number, other: A
       line('wall', { line: { fill: { type: 'none' } }, ...look });
       writeArea(target, look.fill)();
     }
+    writeOwnLook(target, start, axis);
+    if (majorGridlines) writeOwnLook(target, start, majorGridlines, AXIS_LOOKS.majorGridlines);
+    if (minorGridlines) writeOwnLook(target, start, minorGridlines, AXIS_LOOKS.minorGridlines);
+    if (wall) writeOwnLook(target, start, wall, AXIS_LOOKS.wall);
+    writeOwnText(target, start, axis, font);
     if (axis.type === 'value') writeNewer(records, PROPERTY_OF.valueAxis, { logBase: axis.logBase === 10 ? undefined : axis.logBase });
     else writeNewer(records, PROPERTY_OF.categoryAxis, { singleLevel: axis.singleLevel });
   });

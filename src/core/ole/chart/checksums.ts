@@ -86,29 +86,30 @@ export const shapeChecksum = (node: Node, of: number): number => checksum(shapeD
 
 // ---- text ----
 
-// How the text of a node is placed, which only some of them say: a text of its own does, an axis for its labels, and for the
-// legend and the whole chart it is nothing.
-function placeOfText(node: Node): readonly [turn: number, across: number, down: number] {
-  if (node.type === C.Text) {
+// How text is placed counts for a Text of its own and for the labels of an Axis, but not for the legend and the whole chart.
+function placeOfText(node: Node | undefined): readonly [turn: number, across: number, down: number] {
+  if (node?.type === C.Text) {
     const reader = node.data(), across = reader.u8(), down = reader.u8();
     return [reader.skip(28).u16() & 0xff, across, down];
   }
-  const tick = node.type === C.Axis ? inside(node, C.Tick)?.data() : undefined;
+  const tick = node?.type === C.Axis ? inside(node, C.Tick)?.data() : undefined;
   if (!tick) return [0, 0, 0];
   const isAutomatic = (tick.skip(24).u16() & 0x20) !== 0;
   return [tick.skip(2).u16() & 0xff, isAutomatic ? 0 : CENTERED, 0];
 }
-const CENTERED = 2, TRANSPARENT = 0x10d, WIDE = 1, ITALIC = 2;
+const CENTERED = 2, TRANSPARENT = 0x10d, WIDE = 1, ITALIC = 2, STRUCK = 8, STRUCK_HERE = 0x80;
 
-// `font` is the content of the record Font that the text has, and `color` what the number of its color stands for. That the
-// font is bold is only in its weight.
-export function textData(node: Node, font: Uint8Array, color: number): Uint8Array {
+// `node` is the Text or the Axis, `font` the content of the record Font that it has, and `color` what the number of its color
+// stands for. That the font is bold is only in its weight.
+export function textData(node: Node | undefined, font: Uint8Array, color: number): Uint8Array {
   return bytesOf((out) => {
     const reader = new Reader(font), height = reader.u16(), flags = reader.u16(), weight = reader.skip(2).u16(), script = reader.u16();
     const underline = reader.u8(), family = reader.u8(), charset = reader.u8(), count = reader.skip(1).u8(), isWide = (reader.u8() & WIDE) !== 0;
     for (let i = 0; i < count && reader.left; i++) out.u16(isWide ? reader.u16() : reader.u8());
     const [turn, across, down] = placeOfText(node);
-    out.u32(height).u32(flags & ITALIC).u16(weight).u16(script).u8(underline).u8(family).u8(charset).u8(0).u32(color);
+    out.u32(height).u32((flags & ITALIC) | (flags & STRUCK ? STRUCK_HERE : 0)).u16(weight).u16(script).u8(underline).u8(family).u8(charset).u8(0).u32(color);
     out.u32(TRANSPARENT).u8(turn).u32(across).u32(down).u8(0);
   });
 }
+
+export const textChecksum = (node: Node | undefined, font: Uint8Array, color: number): number => checksum(textData(node, font, color));

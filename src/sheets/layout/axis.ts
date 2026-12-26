@@ -27,7 +27,7 @@ export class Axis {
     this.count = sizes.from.at(-1)!;
     this.#sizes = sizes;
     this.#changes = new Map(changes ? changes.#changes : []);
-    changes?.#own.clear();
+    if (changes) changes.#own.clear();
     this.#sums = changes ? changes.#sums.slice() : new Float64Array(Math.ceil(this.count / BLOCK) + 1);
   }
 

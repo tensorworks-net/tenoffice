@@ -8,7 +8,7 @@ import { readColorMap, readSchemes, readTheme } from '../../core/drawing/ooxml/t
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
 import { openPart, type ArtPictures, type OpenedPart } from '../../core/ole/art/index.ts';
 import { findRecord, type OleRecord } from '../../core/ole/records.ts';
-import { child, parseXml } from '../../core/package/xml.ts';
+import { child, parseXml, type XmlElement } from '../../core/package/xml.ts';
 import type { Layout, Timing } from '../model.ts';
 import { readLayoutElement } from '../pptx/read.ts';
 import { readTiming } from '../pptx/timing.ts';
@@ -70,9 +70,21 @@ export function readRoundTripLayouts(list: Records, pictures: ArtPictures): Roun
   });
 }
 
-export function readRoundTripTiming(list: Records, pictures: ArtPictures): Timing | undefined {
+// The shapes that a part without any speaks of are those of the records: `idOf` gives the id of one by its number.
+class OutsideIds extends ShapeIds {
+  readonly #idOf: (number: string) => string;
+
+  constructor(root: XmlElement, idOf: (number: string) => string) {
+    super(root);
+    this.#idOf = idOf;
+  }
+
+  override refer(id: string): string { return this.#idOf(id); }
+}
+
+export function readRoundTripTiming(list: Records, pictures: ArtPictures, idOf = (number: string): string => number): Timing | undefined {
   const opened = open(list, T.RoundTripAnimation, pictures, /\/timingInfo\d*\.xml$/i);
-  return opened?.root.name === 'p:timing' ? readTiming(opened.root, opened.context) : undefined;
+  return opened?.root.name === 'p:timing' ? readTiming(opened.root, { ...opened.context, ids: new OutsideIds(opened.root, idOf) }) : undefined;
 }
 
 export function readRoundTripTableStyles(list: Records, pictures: ArtPictures): { readonly styles: Readonly<Record<string, DrawingTableStyle>>; readonly default?: string } {

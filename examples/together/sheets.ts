@@ -1,4 +1,4 @@
-import { isDrawingSelection } from '@tensorworks-net/tenoffice/core/edit';
+import { isDrawingSelection, isTextSelection } from '@tensorworks-net/tenoffice/core/edit';
 import { createWorkbook, write, type Workbook } from '@tensorworks-net/tenoffice/sheets';
 import { isSheetSelection, workbooks } from '@tensorworks-net/tenoffice/sheets/edit';
 import type { WorkbookSelection } from '@tensorworks-net/tenoffice/sheets/input';
@@ -21,5 +21,5 @@ export const sheets: Kind<Workbook, WorkbookSelection> = {
     { name: 'Notes', rows: [['What one writes in a cell is in the other window at once.'], ['If a row comes in above, the formulas of both go along.']] },
   ] }),
   write: (workbook) => write(workbook),
-  isSelection: (value) => isSheetSelection(value) || isDrawingSelection(value),
+  isSelection: (value) => isSheetSelection(value) || isDrawingSelection(value) || isTextSelection(value),
 };

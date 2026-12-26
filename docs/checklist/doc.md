@@ -113,6 +113,17 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [~] A chart or shape can only be in the main text and in headers. Of those in notes, comments and text boxes (one in two hundred documents, none of them a doc) the text is written, in the line where the shape was, and all of a picture
 - [x] The color or fill of the pages
 
+## How it looks beside LibreOffice
+
+150 files at random, 100 of Word 97 and later and 50 of Word 6 and 95 (`tools/compare/run.ts`), the weak ones looked at and the values checked in the file itself (still open: the last 62 of Word 97 and later).
+
+- [x] What was read wrongly is corrected: the drawn objects of Word 6 and 95, the entry chosen in a form's list, fonts that are in the file
+- [x] Where LibreOffice differs and the file is with us: in Word 6 and 95 it loses headers, footers, side lines and direct formatting, moves the last item of a list one level in and
+  shows numbers that are not there; an empty paragraph gets the size of the mark before it; pages centered from top to bottom, mirrored margins of sections that begin on an even page, and blank
+  pages are not followed; shapes that go beyond the right edge of the page are pushed back; a page without a size is not Word's (Letter, 1.25 inches at the sides)
+- [ ] What is left for the layout: header rows too high for the rest of the page, the place of shapes beside a wrapped picture, automatic space at the edges of cells
+- [x] The number of pages against the one that Word left in the file, for files with the fonts we have: `test/doc-pages.corpus.ts`. Two of three are the same; of eight others looked at singly, LibreOffice has our number in seven
+
 ## Writing
 
 - [x] What the format cannot say is told with a warning, once for each kind of thing: equations, content controls, notes outside the main text, charts, resolved comments…

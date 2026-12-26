@@ -504,6 +504,7 @@ export interface OlderSpacing {
   readonly noneBelowHeaders?: boolean;     // the space below the last paragraph of a header or footer does not count
   readonly emptySides?: boolean;           // the room for text in the borders of a paragraph holds at sides that have no line, too
   readonly fullFirstLines?: boolean;       // multiples of less than one do not make the first line of a paragraph lower
+  readonly lineAtCellEnd?: boolean;        // the empty paragraph that a cell ends with has a line after a table, too
   readonly tabsPastMargin?: boolean;       // tab stops beyond the end of the line count
   readonly tabsBreakLines?: boolean;       // a tab to such a stop goes to the next line, not only what follows it
 }

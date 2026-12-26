@@ -1,7 +1,6 @@
 // What keys, typing, the pointer and the clipboard do to a workbook, as commands without a browser in them: those for cells, and those
 // for the drawings that lie on them.
 import type { Edit } from '../../core/document/op.ts';
-import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
 import type { Command, Commands, Input, Press } from '../../core/text/edit/input/index.ts';
 import { clear } from '../edit/clear.ts';
 import { toggleFont } from '../edit/formats.ts';
@@ -9,10 +8,11 @@ import { select, selected, type SheetCommand, type SheetSelection } from '../edi
 import type { Workbook } from '../model.ts';
 import { moveTo, selectMore } from './moving.ts';
 import type { Beside } from './pointer.ts';
-import { isDrawn, sheetOf, type WorkbookSelection } from './selection.ts';
+import { areCells, isDrawn, isText, sheetOf, type WorkbookSelection } from './selection.ts';
 import type { Actions, SheetInputOptions, SheetState } from './state.ts';
 import { stay, writingIn, type Writing } from './writing.ts';
 
+type Drawn = Exclude<WorkbookSelection, SheetSelection>;
 const NO_TEXT = { text: '', from: 0, to: 0 };
 const FONTS: ReadonlySet<string> = new Set(['bold', 'italic', 'underline', 'strike']);
 
@@ -78,29 +78,45 @@ export function sheetCommands(
   // The cells to go back to from the drawings, kept through what others change meanwhile.
   let left: unknown;
   const leave = <S extends WorkbookSelection>(cells: WorkbookSelection | undefined, next: S): S => {
-    if (cells && !isDrawn(cells)) left = editor.keep(cells);
+    if (cells && areCells(cells)) left = editor.keep(cells);
     return next;
   };
   const cellsOf = (selection: WorkbookSelection): SheetSelection => {
-    if (!isDrawn(selection)) return selection;
+    if (areCells(selection)) return selection;
     const index = sheetOf(selection), old = left === undefined ? undefined : editor.restore(left), { top: row, left: column } = view().window.panes.at(-1)!.cells;
-    return old && !isDrawn(old) && old.path[1] === index ? old : select(index, { top: row, bottom: row, left: column, right: column });
+    return old && areCells(old) && old.path[1] === index ? old : select(index, { top: row, bottom: row, left: column, right: column });
   };
   // Beside the drawings that are selected there are cells, once there are none.
-  const drawn = (edit: Edit<DrawingSelection> | undefined, before: WorkbookSelection | undefined): Edit<WorkbookSelection> | undefined => edit && {
-    ops: edit.ops, selection: edit.selection.drawings.length || !before ? leave(before, edit.selection) : cellsOf(before),
+  const drawn = (edit: Edit<Drawn> | undefined, before: WorkbookSelection | undefined): Edit<WorkbookSelection> | undefined => edit && {
+    ops: edit.ops, selection: isText(edit.selection) || edit.selection.drawings.length || !before ? leave(before, edit.selection) : cellsOf(before),
   };
-  const own = (selection: WorkbookSelection | undefined): DrawingSelection | undefined => (selection && isDrawn(selection) ? selection : undefined);
+  const own = (selection: WorkbookSelection | undefined): Drawn | undefined => (selection && !areCells(selection) ? selection : undefined);
+
+  function inputDrawn(document: Workbook, selection: Drawn, what: Input): Edit<WorkbookSelection> | undefined {
+    const { drawings } = input;
+    if (isText(selection)) return drawings?.text.input(document, selection, what);
+    switch (what.does) {
+      case 'cut': case 'delete': return drawn(drawings?.press(document, selection, { does: 'delete', back: false }), selection);
+      case 'enter': return pressDrawn(document, selection, { does: 'edit' });
+      default: return drawings?.text.format(document, selection, what);
+    }
+  }
+  function pressDrawn(document: Workbook, selection: Drawn, key: Press): Edit<WorkbookSelection> | undefined {
+    const { drawings } = input;
+    if (isText(selection)) return drawings?.text.press(document, selection, key);
+    const opened = key.does === 'edit' || key.does === 'enter' ? drawings?.text.open(document, selection) : undefined; // to write in it, or into the group
+    return opened ?? drawn(drawings?.press(document, selection, key), selection) ?? (key.does === 'escape' ? { ops: [], selection: cellsOf(selection) } : undefined);
+  }
 
   const beside: Beside = {
     cellsOf,
     isDrawing: () => input.drawings?.pointer.tool !== undefined,
-    point: (document, selection, { event, phase }, at) =>
-      drawn(input.drawings?.point(document, input.sheet(document, selection), own(selection), { at, phase, event }), selection),
+    point: (document, selection, { event, phase, clicks }, at) =>
+      drawn(input.drawings?.point(document, input.sheet(document, selection), own(selection), { at, phase, clicks, event }), selection),
     cursor: (document, selection, at) => input.drawings?.cursor(document, input.sheet(document, selection), own(selection), at),
   };
 
-  // While drawings are selected nothing is written: the keys are for them.
+  // While drawings are selected the keys are for them, or for the text in one of them.
   return {
     point(document, selection, pointer) {
       const now = actions();
@@ -111,33 +127,30 @@ export function sheetCommands(
     field(document, selection) {
       if (document.sheets.some(({ drawings }) => drawings?.length)) input.load().catch(() => {});
       input.begin().then(() => actions()!.clipboard.load()).catch(() => {});
-      return (isDrawn(selection) ? undefined : input.editing) ?? NO_TEXT;
+      return (isText(selection) ? input.drawings?.text.field(document, selection) : areCells(selection) ? input.editing : undefined) ?? NO_TEXT;
     },
-    type: (document, selection, typing) => (isDrawn(selection) ? undefined : writing.type(document, selection, typing)),
-    input(document, selection, what) {
-      if (!isDrawn(selection)) return enter(document, selection, what);
-      if (what.does === 'cut' || what.does === 'delete') return drawn(input.drawings?.press(document, selection, { does: 'delete', back: false }), selection);
-      return what.does === 'enter' ? drawn(input.drawings?.press(document, selection, { does: 'edit' }), selection) : undefined;
+    type: (document, selection, typing) => (areCells(selection) ? writing.type(document, selection, typing) : input.drawings?.text.type(document, selection, typing)),
+    input: (document, selection, what) => (areCells(selection) ? enter(document, selection, what) : inputDrawn(document, selection, what)),
+    key(document, selection, event) {
+      if (areCells(selection)) return actions()?.key(document, selection, event);
+      return isDrawn(selection) ? input.drawings?.turn(document, selection, event) : undefined;
     },
-    key: (document, selection, event) => (isDrawn(selection) ? input.drawings?.turn(document, selection, event) : actions()?.key(document, selection, event)),
     press(document, selection, key) {
       if (key.does === 'escape' && input.drawings?.pointer.cancel()) return { ops: [], selection: { ...selection } };
-      if (isDrawn(selection)) {
-        return drawn(input.drawings?.press(document, selection, key), selection) ?? (key.does === 'escape' ? { ops: [], selection: cellsOf(selection) } : undefined);
-      }
+      if (!areCells(selection)) return pressDrawn(document, selection, key);
       const first = key.does === 'drawings' ? input.drawings?.first(document, sheetOf(selection)) : undefined;
       return first ? { ops: [], selection: leave(selection, first) } : press(document, selection, key);
     },
     copy(document, selection) {
-      if (!isDrawn(selection)) return actions()?.clipboard.copy(document, selection);
-      return input.drawings?.copy(document, selection);
+      if (areCells(selection)) return actions()?.clipboard.copy(document, selection);
+      return isText(selection) ? input.drawings?.text.copy(document, selection) : input.drawings?.copy(document, selection);
     },
     async paste(all, files) {
       const picture = files.find(({ type }) => type.startsWith('image/')), page = all['text/html'], clip = await (await import('../../core/edit/clipboard.ts')).drawingsFrom(all);
       if (clip && !input.editing) {
         const drawings = await input.load();
         return (document, selection) => {
-          const index = sheetOf(selection), isBeside = isDrawn(selection) && drawings.isBeside(clip, index);
+          const index = sheetOf(selection), isBeside = !areCells(selection) && drawings.isBeside(clip, index);
           return drawn(drawings.paste(document, index, isBeside ? undefined : selected(document, cellsOf(selection)).active, clip), selection);
         };
       }
@@ -147,7 +160,7 @@ export function sheetCommands(
       }
       await input.begin();
       const command = await actions()!.clipboard.paste(all);
-      return (document, selection) => command(document, cellsOf(selection));
+      return (document, selection) => (isText(selection) ? input.drawings?.text.paste(document, selection, all) : command(document, cellsOf(selection)));
     },
   };
 }

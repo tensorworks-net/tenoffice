@@ -15,7 +15,7 @@ import { cellAtPoint, paneAt, toSheet, type SheetWindow } from '../layout/panes.
 import type { Workbook } from '../model.ts';
 import type { Place } from '../refs.ts';
 import { pointTo } from './moving.ts';
-import { isDrawn, sheetOf, type WorkbookSelection } from './selection.ts';
+import { areCells, sheetOf, type WorkbookSelection } from './selection.ts';
 import { fitTo, sizeTo } from './sizing.ts';
 import type { Held, SheetInputOptions, SheetState } from './state.ts';
 import { stay, type Writing } from './writing.ts';
@@ -39,7 +39,7 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
 
   const hitAt = (document: Workbook, selection: WorkbookSelection | undefined, event: MouseEvent): SheetHit | undefined => {
     const point = pointAt(event), { window, environment } = view(), index = input.sheet(document, selection);
-    const own = selection && !isDrawn(selection) && index === sheetOf(selection) ? selected(document, selection) : undefined;
+    const own = selection && areCells(selection) && index === sheetOf(selection) ? selected(document, selection) : undefined;
     return point && sheetHit(document, index, window, ...point, environment, own && { selection: own.ranges, active: own.active });
   };
 
@@ -76,7 +76,7 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
     dragged = (now, { event: at, phase }) => {
       const there = phase === 'drag' ? reached(hit, at) : undefined, begun = held(), cell = editor.selection;
       const next = there && begun && pointTo(now, sheetOf(begun), there, { from: begun });
-      return next && cell && !isDrawn(cell) && input.editing ? writing.pick(now, cell, next) : undefined;
+      return next && cell && areCells(cell) && input.editing ? writing.pick(now, cell, next) : undefined;
     };
     return writing.pick(document, selection, cells, isMore && !from) ?? stay(selection);
   }
@@ -140,14 +140,14 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
   function down(document: Workbook, all: WorkbookSelection | undefined, pointer: Press): Edit<WorkbookSelection> | undefined {
     const { event, clicks } = pointer, now = hitAt(document, all, event), selection = all && beside.cellsOf(all), isMore = event.ctrlKey || event.metaKey;
     dragged = input.trying = input.tabbed = undefined;
-    if (selection && !isDrawn(all) && writing.canPick() && now?.type !== 'headingEdge' && now?.type !== 'divider') return pick(document, selection, now, pointer);
+    if (all && areCells(all) && selection && writing.canPick() && now?.type !== 'headingEdge' && now?.type !== 'divider') return pick(document, selection, now, pointer);
     // What a selected drawing is taken by may lie beside it, over the cells.
     const draw = (): Edit<WorkbookSelection> | undefined => {
       const edit = beside.point(document, all, pointer, placeAt(event));
       if (edit) dragged = (next, moved) => beside.point(next, editor.selection, moved, placeAt(moved.event));
       return edit;
     };
-    const taken = beside.isDrawing() || (all && isDrawn(all) && now?.type !== 'drawing') ? draw() : undefined;
+    const taken = beside.isDrawing() || (all && !areCells(all) && now?.type !== 'drawing') ? draw() : undefined;
     if (taken || !now || ask?.(now, pointer)) return taken;
     if (now.type === 'drawing') {
       const next = draw();
@@ -193,7 +193,7 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
     },
     // For CSS.
     cursor(document: Workbook, selection: WorkbookSelection | undefined, event: MouseEvent): string | undefined {
-      const drawn = selection && isDrawn(selection) ? beside.cursor(document, selection, placeAt(event)) : undefined, now = drawn ? undefined : hitAt(document, selection, event);
+      const drawn = selection && !areCells(selection) ? beside.cursor(document, selection, placeAt(event)) : undefined, now = drawn ? undefined : hitAt(document, selection, event);
       if (drawn || !now) return drawn;
       if (now.type === 'drawing') return beside.cursor(document, selection, placeAt(event)) ?? 'move';
       if (now.type === 'headingEdge') return now.kind === 'rows' ? 'row-resize' : 'col-resize';

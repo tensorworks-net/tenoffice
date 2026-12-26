@@ -6,7 +6,7 @@ import type { Edit, Op, Path } from '../../document/op.ts';
 import { entryOf } from '../../entries.ts';
 import { textOf, type Blocks } from '../../text/content.ts';
 import { isParagraph, richText, type RichText } from '../../text/text.ts';
-import type { ChartFrame, DiagramFrame, Drawing, DrawingTable, Frame, Geometry, LineEnd, Picture, Shape, ShapeStyle, TableFrame } from '../model.ts';
+import type { ChartFrame, DiagramFrame, Drawing, DrawingTable, Frame, Geometry, InkDrawing, LineEnd, Picture, Shape, ShapeStyle, TableFrame } from '../model.ts';
 import { refit, settle } from './arrange.ts';
 import { endsOf, lead, route, siteAt, type ConnectorEnd, type SitePlace } from './connect.ts';
 import { Draft } from './draft.ts';
@@ -16,7 +16,7 @@ import { everyPlaced, listAround, placedIn, type DrawingOptions, type DrawingSel
 import { around, fromPage, groupsAround, middle, tidy, type Point } from './transform.ts';
 
 type New<T extends Drawing> = Omit<T, 'id'>;
-export type NewDrawing = New<Shape> | New<Picture> | New<ChartFrame> | New<TableFrame> | New<Extract<Drawing, { type: 'group' }>> | New<Extract<Drawing, { type: 'object' }>> | New<DiagramFrame>;
+export type NewDrawing = New<Shape> | New<Picture> | New<ChartFrame> | New<TableFrame> | New<Extract<Drawing, { type: 'group' }>> | New<Extract<Drawing, { type: 'object' }>> | New<DiagramFrame> | New<InkDrawing>;
 
 // ---- making them ----
 

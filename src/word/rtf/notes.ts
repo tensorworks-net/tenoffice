@@ -8,11 +8,16 @@ import type { Mutable } from './codec.ts';
 import { capture, type Destination } from './destination.ts';
 import { timeOf } from './header.ts';
 import type { Reader } from './reader.ts';
-import { newStory } from './text.ts';
+import { body, newStory } from './text.ts';
 
 // ---- notes ----
 
 export function note(reader: Reader): Destination {
+  // No note has notes of its own, in Word and in its other files. What a file says as one goes on in the one around it.
+  if (reader.inNote) {
+    const text = body(reader);
+    return { ...text, word: (name, value) => name === 'ftnalt' || name === 'chftn' || text.word!(name, value) };
+  }
   const { story } = reader.group, at = reader.look, { notesAtEnd } = reader.document;
   let type: Note['type'] = notesAtEnd ? 'endnote' : 'footnote';
   const text = newStory(reader, (content) => {
@@ -48,6 +53,7 @@ export function header(reader: Reader, name: string): Destination {
   const [, kind, side = ''] = /^(header|footer)([lrf]?)$/.exec(name) as unknown as [string, 'header' | 'footer', string];
   const which = entryOf(WHICH, side)!, key = kind === 'header' ? 'headers' : 'footers';
   return newStory(reader, (content) => {
+    if (!reader.isBody) return; // a note may talk of sections, but it has none
     // One without a side is for all pages. A section may have one twice, of which the last counts.
     const { [which]: before, ...others }: PageVariants = reader[key], { even, ...odd } = others as PageVariants, isForAll = side === '' && reader.document.evenAndOddHeaders && (even === undefined || even === before), rest = isForAll ? odd : others;
     const id = before !== undefined && !Object.values(rest).includes(before) ? before : `${kind}${Object.keys(reader.stories).length + 1}`;

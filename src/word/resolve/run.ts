@@ -105,6 +105,7 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba, le
     ...(props.complex && { complex: true }),
     ...(props.language && { language: props.rtl || props.complex ? props.languageComplex ?? props.language : props.language }),
     ...(props.languageEastAsian && props.languageEastAsian !== props.language && { languageEastAsian: props.languageEastAsian }),
+    ...(props.noProof && document.settings.hyphenation?.auto && { undivided: true }),
     ...(props.emphasis && props.emphasis !== 'none' && { emphasis: props.emphasis }),
     ...(props.snapToGrid === false && { offGrid: true }),
     ...togetherOf(props.eastAsianLayout), ...(props.fitText && { fit: props.fitText }),

@@ -28,19 +28,23 @@ export class NoteArea {
   readonly #pieces: Piece[] = [];
   readonly #continued: boolean;
   readonly #vertical: Vertical;
+  readonly #inColumns: boolean;
   #height = 0;                             // of the line above, the notes and the notice below
 
-  constructor(context: Context, facts: PageFacts, width: number, room: number, rests: readonly NoteRest[], vertical?: Vertical) {
+  constructor(context: Context, facts: PageFacts, width: number, room: number, rests: readonly NoteRest[], vertical?: Vertical,
+    inColumns = false) {
     this.#context = context;
     this.#facts = facts;
     this.#width = width;
     this.#room = room;
     this.#continued = rests.length > 0;
     this.#vertical = vertical;
+    this.#inColumns = inColumns;
     // What is left of the notes of the page before comes first. A line of text has to remain possible.
     for (const { note, place, from } of rests) this.#add({ note, place }, from, room - this.#height - this.#separator.height - LINE, true);
   }
 
+  get rests(): readonly NoteRest[] { return this.#pieces.flatMap(({ note, place, flowed: { next } }) => (next ? [{ note, place, from: next }] : [])); }
   get count(): number { return this.#pieces.length; }
   get height(): number { return this.#height - this.#spaceBelow; }
   // The space after the last paragraph takes no room at the bottom of a page, as in the text.
@@ -82,7 +86,8 @@ export class NoteArea {
     let flowed = from ? lay(Infinity) : this.#context.cell(story, this.#width, this.#facts, this.#vertical);
     if (flowed.bottom > height + TOLERANCE) {
       const first = firstLineHeight(flowed);
-      if (first > height + TOLERANCE && !forced) return false;
+      // In columns the line goes on to the next with all of its note (word-watertight-stops.docx SP1).
+      if ((this.#inColumns || first > height + TOLERANCE) && !forced) return false;
       flowed = lay(Math.max(height - this.#noticeHeight, first));
       if (flowed.next && !this.#goesOn) this.#height += this.#noticeHeight;
     }
@@ -95,14 +100,13 @@ export class NoteArea {
   // Everything where it is on the page, from the bottom of the column upwards, or right below the text.
   settle(x: number, bottom: number): { readonly notes: readonly NoteFragment[]; readonly separators: readonly StoryFragment[];
     readonly rests: readonly NoteRest[] } {
-    const notes: NoteFragment[] = [], rests: NoteRest[] = [];
+    const notes: NoteFragment[] = [], { rests } = this;
     if (!this.#pieces.length) return { notes, rests, separators: [] };
     const separator = { ...this.#separator, x, y: bottom - this.height };
     let y = separator.y + separator.height;
     for (const { note, place, flowed } of this.#pieces) {
       // One whose lines may not be parted there goes to the next page as a whole.
       if (flowed.fragment.blocks.length) notes.push({ note, place, content: { ...flowed.fragment, x, y } });
-      if (flowed.next) rests.push({ note, place, from: flowed.next });
       y += flowed.fragment.height;
     }
     const notice = rests.length ? this.#notice : undefined;

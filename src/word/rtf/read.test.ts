@@ -218,6 +218,11 @@ test('notes and comments', () => {
   expect(texts(Object.values(document.comments)[0]!.content)).toEqual(['why']);
 });
 
+test('a note has no notes and no headers of its own', () => {
+  const document = read('a{\\super\\chftn}{\\footnote\\pard\\plain{\\super\\chftn} one{\\super\\chftn}{\\footnote\\ftnalt\\pard\\plain{\\super\\chftn} two\\par three}{\\header gone} four}'), [note] = paragraphs(document.body)[0]!.content.flatMap(({ embed }) => (embed?.type === 'footnote' ? [embed as Note] : []));
+  expect([texts(note!.content), document.headers]).toEqual([['<noteMark> one<noteMark> two', 'three four'], {}]);
+});
+
 const PNG = '89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c020000000b4944415478da6364600000000600023081d02f0000000049454e44ae426082';
 test('a picture, cut and scaled, once though it comes in two forms', () => {
   const document = read(`{\\*\\shppict{\\pict\\picscalex50\\picscaley100\\piccropl100\\picwgoal1000\\pichgoal500\\pngblip ${PNG}}}{\\nonshppict{\\pict\\wmetafile8 0102}}`), { drawing } = paragraphs(document.body)[0]!.content[0]!.embed as InlineDrawing;

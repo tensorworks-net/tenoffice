@@ -59,6 +59,7 @@ const LOCKS: Readonly<Record<string, keyof ArtProps>> = {
   group: 'fLockAgainstGrouping', aspect: 'fLockAspectRatio', move: 'fLockPosition', rotate: 'fLockRotation', select: 'fLockAgainstSelect', text: 'fLockText',
   points: 'fLockVertices', adjust: 'fLockAdjustHandles', shapeType: 'fLockShapeType', crop: 'fLockCropping', ungroup: 'fLockAgainstUngrouping',
 };
+export const isKnownLock = (lock: string): boolean => entryOf(LOCKS, lock) !== undefined;
 const locksOf = (locks: readonly string[] = []): ArtProps => Object.fromEntries(locks.flatMap((lock) => (entryOf(LOCKS, lock) ? [[entryOf(LOCKS, lock), true]] : [])));
 
 // ---- outlines ----

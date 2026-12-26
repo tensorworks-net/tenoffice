@@ -196,7 +196,7 @@ class Flow {
   // So it is in Writer, unless there is a bookmark in it.
   #endsCell(index: number, format: ParagraphFormat): boolean {
     const { isCell, context: { document: { settings } } } = this.#room, { length } = this.#story.text.blocks;
-    if (!isCell || !index || index !== length - 1 || (settings.textRules === 'writer' && format.block.content.length)) return false;
+    if (!isCell || !index || index !== length - 1 || settings.olderSpacing?.lineAtCellEnd || (settings.textRules === 'writer' && format.block.content.length)) return false;
     const before = this.#story.format(index - 1);
     if (before.kind !== 'table' || before.props.floating || !this.#withoutRoom(format)) return false;
     this.#above = { after: 0, paragraph: format };

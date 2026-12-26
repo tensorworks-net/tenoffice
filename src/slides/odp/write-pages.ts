@@ -1,6 +1,6 @@
 // The drawings of one page, whichever it is: a slide, the notes for it, or a master page. A placeholder is written with all
 // that it takes from the layout and the master, but for what the common style says that it is based on.
-import type { DiagramFrame, Drawing, ListStyle, Shape, TextBody } from '../../core/drawing/model.ts';
+import type { DiagramFrame, Drawing, DrawingTable, ListStyle, Shape, TextBody } from '../../core/drawing/model.ts';
 import { cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
@@ -10,7 +10,7 @@ import type { OdfOutput, StyleBook } from '../../core/odf/output.ts';
 import { plainLook } from '../../core/odf/resolve.ts';
 import { writeDrawing, type Place } from '../../core/odf/shapes-write.ts';
 import { writeShapeText } from '../../core/odf/text-write.ts';
-import { templateName } from '../../core/odf/table-styles.ts';
+import { numberedName, templateName } from '../../core/odf/table-styles.ts';
 import { themeFonts } from '../../core/odf/theme.ts';
 import type { XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
@@ -27,7 +27,7 @@ export interface Shared {
   readonly out: OdfOutput;
   readonly texts: TextWriter;
   readonly standard: NamedStyle;           // of shapes that are no placeholders
-  readonly tableStyles: Set<string>;       // that are used
+  readonly tableStyles: Map<string, { readonly id: string; readonly sheet: Sheet }>; // by name, those that are used, and where first: in another theme they look different
   readonly nameOf: (slide: string) => string;
   readonly newId: () => string;
   readonly common: XmlElement[];           // styles for all of the file
@@ -78,17 +78,25 @@ export class PageWriter {
     this.#drawings = new Map(allOf(drawings).map((drawing) => [drawing.id, drawing]));
     useColors(out, sheet);
     this.target = {
-      out, book, theme, idOf: (id) => ids?.get(id), drawing: (id) => this.#drawings.get(id), anchorOf: nameOf, tableStyle: (id) => entryOf(presentation.tableStyles, id), text: (text, _target, owner) => this.#text(text, owner),
+      out, book, theme, idOf: (id) => ids?.get(id), drawing: (id) => this.#drawings.get(id), anchorOf: nameOf, tableStyle: (id) => entryOf(presentation.tableStyles, id), templateOf: (table) => this.#templateOf(table), text: (text, _target, owner) => this.#text(text, owner),
       lineHeight: (shape) => this.#lineHeight(shape), ...(diagram && { diagram }),
     };
   }
 
   write(drawing: Drawing): XmlElement | undefined {
     const { layer = 'layout' } = this.#options, { placeholder } = drawing, at = { 'draw:layer': layer }, sheet = this.#sheet;
-    const template = drawing.type === 'table' && templateName(drawing.table);
-    if (template) this.#shared.tableStyles.add(template);
     if (!placeholder) return writeDrawing(resolveDrawing(drawing, sheet), this.target, { parent: this.#shared.standard.name, attributes: at });
     return drawing.type === 'shape' ? this.#placeholder(drawing, at) : writeDrawing(resolveDrawing(drawing, sheet), this.target, { parent: this.#shared.standard.name, attributes: { ...at, 'presentation:class': OBJECTS[drawing.type] ?? 'object', 'presentation:user-transformed': 'true' } });
+  }
+
+  #templateOf(table: DrawingTable): string | undefined {
+    const { theme, colorMap } = this.#sheet, { tableStyles } = this.#shared, id = templateName(table);
+    if (!id) return undefined;
+    for (let name = id, n = 2; ; name = numberedName(id, n++)) {
+      const there = tableStyles.get(name);
+      if (!there) tableStyles.set(name, { id, sheet: this.#sheet });
+      if (!there || (there.id === id && equal(there.sheet.theme, theme) && equal(there.sheet.colorMap, colorMap))) return name;
+    }
   }
 
   // One that the page only shows by a master's words becomes a box of its own if it says something else.

@@ -49,7 +49,7 @@ const steps: (Step & { readonly path: string })[] = [];
 const fault = (what: string, path: string): void => { faults.set(what, [...(faults.get(what) ?? []), path]); };
 let browser = await openBrowser(name);
 try {
-  for (const { path, app, format } of documents) {
+  for (const { path, password, app, format } of documents) {
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 } }), url = `/file.${format}`;
     try {
       page.on('pageerror', (error) => { fault(`error in the page: ${error.message}`, path); });
@@ -57,8 +57,8 @@ try {
       await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
       await page.waitForFunction('globalThis.app');
       const late = new Promise<never>((_, fail) => { setTimeout(fail, 60_000, new Error('not done after a minute')).unref(); });
-      const opened = await Promise.race([late, page.evaluate(`app.open(${JSON.stringify(url)}, ${Number(most)})`) as Promise<Opened>]);
-      if (!opened.pages) continue;
+      const opened = await Promise.race([late, page.evaluate(`app.open(${JSON.stringify(url)}, ${Number(most)}, ${JSON.stringify(password)})`) as Promise<Opened>]);
+      if (!opened.pages) { console.log(`${path} is left out: ${opened.skipped!}`); continue; }
       all.push(...opened.pages.map((times) => ({ ...times, app, path })));
       const found = await page.evaluate('app.places()') as Places, lost = await page.evaluate('app.lost()') as string[];
       places.push({ ...found, path });

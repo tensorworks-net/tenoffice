@@ -4,7 +4,7 @@ import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
 import { PIXELS_PER_POINT, showPage } from '@tensorworks-net/tenoffice/core/paint';
 import { parseCell, parseRanges, type Workbook } from '@tensorworks-net/tenoffice/sheets';
 import { addSums, select, toggleFont } from '@tensorworks-net/tenoffice/sheets/edit';
-import { isDrawn, onCells, sheetInput, sheetOf, type WorkbookSelection } from '@tensorworks-net/tenoffice/sheets/input';
+import { areCells, onCells, sheetInput, sheetOf, type WorkbookSelection } from '@tensorworks-net/tenoffice/sheets/input';
 import {
   cellRect, extentOf, geometryOf, loadPainters, paintWindow, prepare, scrollAt, SheetTiles, visibleParts, windowOf, type SheetWindow,
 } from '@tensorworks-net/tenoffice/sheets/layout';
@@ -31,8 +31,8 @@ export const showSheets: Show<Workbook, WorkbookSelection> = async (parent, edit
   const draw = (): void => {
     frame = 0;
     look();
-    const { shown: { document, selection }, sheet: index, editing, cell } = input, sheet = document.sheets[index]!, extent = extentOf(sheet, window);
-    const chosen = isDrawn(selection) || sheetOf(selection) !== index ? undefined : selection, active = chosen && parseCell(chosen.active)!;
+    const { shown: { document, selection }, sheet: index, editing, cell, caret } = input, sheet = document.sheets[index]!, extent = extentOf(sheet, window);
+    const chosen = areCells(selection) && sheetOf(selection) === index ? selection : undefined, active = chosen && parseCell(chosen.active)!;
     Object.assign(all.style, { width: `${extent.width * SCALE}px`, height: `${extent.height * SCALE}px` });
     const page = paintWindow(document, index, window, environment, {
       tiles, over: input.marks(), ...(chosen && { active: active!, selection: parseRanges(chosen.ranges) }), ...(active && editing && { editing: active }),
@@ -41,13 +41,14 @@ export const showSheets: Show<Workbook, WorkbookSelection> = async (parent, edit
 
     marks.replaceChildren();
     for (const { color, name, selection } of presence?.others ?? []) {
-      if (!selection || isDrawn(selection) || sheetOf(selection) !== index) continue;
+      if (!selection || !areCells(selection) || sheetOf(selection) !== index) continue;
       for (const [i, { rect }] of parseRanges(selection.ranges).flatMap((range) => visibleParts(window, range)).entries()) {
         const place = inPixels(rect);
         selectedMark(marks, [place], color);
         if (!i) caretMark(marks, { x: place.x, y: place.y, height: 0 }, color, name);
       }
     }
+    if (caret) caretMark(marks, { x: caret.from[0] * SCALE, y: caret.from[1] * SCALE, height: (caret.to[1] - caret.from[1]) * SCALE });
     // A cell that is written in is not in the workbook yet, so it is shown over it.
     if (editing && active) for (const { rect } of visibleParts(window, { top: active.row, bottom: active.row, left: active.column, right: active.column })) {
       const { x, y, width, height } = inPixels(rect), box = element('div', 'cell', marks);
@@ -56,6 +57,7 @@ export const showSheets: Show<Workbook, WorkbookSelection> = async (parent, edit
     }
     showTabs(tabs, document.sheets.map(({ name }) => name), index, (index) => { input.show(index); view.scrollTo(0, 0); });
     // The field that takes the keys is where the cell is on the sheet, so the browser scrolls there when that is out of sight.
+    if (caret) input.place(view.scrollLeft + caret.from[0] * SCALE, view.scrollTop + caret.from[1] * SCALE, (caret.to[1] - caret.from[1]) * SCALE);
     if (cell) {
       const at = cellRect(window.geometry, cell.row, cell.column), { x, y } = window.cells, main = window.panes.at(-1)!.rect;
       input.place((x + at.x) * SCALE, (y + at.y) * SCALE, at.height * SCALE, { left: main.x * SCALE, top: main.y * SCALE, right: at.width * SCALE + 20, bottom: 20 });

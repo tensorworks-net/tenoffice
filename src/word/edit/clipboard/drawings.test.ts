@@ -12,10 +12,10 @@ import { at, document } from '../testing.ts';
 import { selectOf } from '../../../core/text/edit/index.ts';
 import { drawingsClip, pasteDrawings } from './drawings.ts';
 
-const frame = { x: 0, y: 0, width: 100, height: 50 }, box = (more: Partial<Shape> = {}): Drawing => ({ type: 'shape', id: '7', frame, geometry: { preset: 'rect' }, ...more });
+const frame = { x: 0, y: 0, width: 100, height: 50 }, box = (more: Partial<Shape> = {}): Shape => ({ type: 'shape', id: '7', frame, geometry: { preset: 'rect' }, ...more });
 const styles = { Normal: { type: 'paragraph', name: 'Normal', default: true, character: { size: 11 }, paragraph: { spaceAfter: 8 } }, Big: { type: 'paragraph', name: 'Big', basedOn: 'Normal', character: { size: 30, bold: true } } } as const;
 const start = document([paragraph('ab')], { styles });
-const drawingsIn = ({ body }: WordDocument): InlineDrawing[] => body.blocks.flatMap((block) => ('content' in block ? (block.content as { readonly embed?: InlineDrawing }[]).flatMap(({ embed }) => (embed?.type === 'drawing' ? [embed] : [])) : []));
+const drawingsIn = ({ body }: WordDocument): InlineDrawing[] => body.blocks.flatMap((block) => ('content' in block ? (block.content as readonly { readonly embed?: InlineDrawing }[]).flatMap(({ embed }) => (embed?.type === 'drawing' ? [embed] : [])) : []));
 function pasted(...drawings: Drawing[]) {
   const edit = pasteDrawings(start, at(start, 'a|b'), clipOf(drawings, { 'a.png': { type: 'image/png', data: new Uint8Array([1]) } })), after = applyAll(start, edit.ops);
   expect(validate(after)).toEqual([]);

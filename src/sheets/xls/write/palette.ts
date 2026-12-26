@@ -49,6 +49,9 @@ export class Palette {
   readonly has = (color: Color): boolean =>
     'rgb' in color && !color.changes?.length && this.#colors[this.number(color)] === color.rgb;
 
+  // What a number stands for, as records say it.
+  readonly value = (number: number): number => (number < this.#colors.length ? rgbValue(this.#colors[number]!) : 0);
+
   #place(rgb: string): number {
     const known = this.#known.get(rgb);
     if (known !== undefined) return known;

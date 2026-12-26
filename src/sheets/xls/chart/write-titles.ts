@@ -14,6 +14,7 @@ import { LINKED } from '../../../core/ole/chart/read.ts';
 import {
   AUTO_COLOR, AUTO_TEXT, DELETED, FREE, LABEL, LABEL_AND_PERCENT, PERCENT, POSITIONS, SHOW_KEY, SHOW_VALUE, SIDES, SIZES,
 } from '../../../core/ole/chart/titles.ts';
+import { writeOwnText } from './write-newer.ts';
 import { PROPERTY_OF, rgbNumber, turnOf, writeFrame, writeLayout, writeNewer, writeNode, type LookTarget } from './write-looks.ts';
 
 export interface TextTarget extends LookTarget {
@@ -75,7 +76,7 @@ export function writeText(
     out.u8(across).u8(2).u16(1).u32(rgbNumber(color, target)).zeros(16).u16(flags | (font.color ? 0 : AUTO_COLOR)
       | (own || source ? 0 : AUTO_TEXT));
     out.u16(target.palette.number(font.color, 0x4d)).u16(isMoved ? BY_HAND : position).u16(turn ?? 0);
-  }, () => {
+  }, (start) => {
     writePlace(target, [...moved, 0, 0]);
     records.record(C.FontX, (out) => out.u16(styles.font(font)));
     if (runs.length) {
@@ -85,7 +86,7 @@ export function writeText(
     }
     writeSource(target, 0, source, format);
     writeName(target, own?.text ?? (cached === undefined ? '' : String(cached)));
-    if (fill || line) writeFrame(target, look);
+    if (fill || line) writeFrame(target, look, look);
     if (link) records.record(C.ObjectLink, (out) => out.u16(link[0]).u16(link[1] ?? 0).u16(link[2] ?? 0));
     if (contents) {
       const { showSeries, showCategory, showValue, showPercent, showSize, separator = '' } = contents;
@@ -97,6 +98,7 @@ export function writeText(
       future(records, C.CrtLayout12,
         (out) => writeLayout(out.u32((moved[0] ^ moved[1] ^ (isMoved ? 1 : 0)) >>> 0).u16(0), layout));
     }
+    writeOwnText(target, start, look, font);
     writeNewer(records, PROPERTY_OF.text, { overlay: 'overlay' in look && look.overlay });
   });
 }
@@ -143,8 +145,9 @@ export function writeLegend(target: TextTarget, legend: Legend, inTable = false)
     out.u8(isFree ? FREE : side).u8(1).u16((isFree ? 0 : 0x0f) | (isTall ? 0x10 : 0) | (inTable ? 0x20 : 0));
   }, () => {
     writePlace(target, [place[0], place[1], 0, 0], OF_CHART);
-    writeText(target, { look: {}, font: chartFont(target, font), flags: 0x20 });
-    writeFrame(target, legend, !isFree);
+    const own = font && { font }, shown = chartFont(target, font);
+    writeText(target, { look: own ?? {}, font: shown, flags: 0x20 });
+    writeFrame(target, legend, legend, !isFree);
     // It is believed only if this fits what is above
     const pixels = (size: number, part: number): number => Math.trunc((part / PARTS) * Math.trunc((size * 96) / 72));
     if (isFree) {
@@ -152,6 +155,7 @@ export function writeLegend(target: TextTarget, legend: Legend, inTable = false)
         (out) => writeLayout(out.u32((place[0] ^ place[1] ^ pixels(target.size.width, place[2]) ^ pixels(target.size.height,
           place[3])) >>> 0).u16(side << 1), layout));
     }
+    writeOwnText(target, undefined, own ?? {}, shown);
     writeNewer(records, PROPERTY_OF.legend, { overlay: legend.overlay });
   });
 }

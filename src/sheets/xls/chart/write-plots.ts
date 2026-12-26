@@ -1,10 +1,12 @@
 // Plots as records (chart groups), the opposite of `PLOTS` in read.ts. The kinds of charts that came after this format are
 // bars, or slices of a pie, which show the same numbers.
 import type { Chart, ChartLook, Plot } from '../../../core/chart/model.ts';
+import { PLOT_LOOKS } from '../../../core/ole/chart/newer.ts';
 import { C } from '../../../core/ole/chart/records.ts';
 import { SPLITS } from '../../../core/ole/chart/read.ts';
 import type { AxisTarget } from './write-axes.ts';
 import { over, PROPERTY_OF, spelled, writeArea, writeLine, writeNewer, writeNode } from './write-looks.ts';
+import { writeOwnLook } from './write-newer.ts';
 import { writeLegend } from './write-titles.ts';
 
 const stacked = ({ grouping }: Plot): number => (grouping === 'percentStacked' ? 3 : grouping === 'stacked' ? 1 : 0);
@@ -57,7 +59,7 @@ export function writePlot(target: AxisTarget, plot: Plot, number: number, chart:
   const { records, automatic } = target;
   const { type, varyColors, threeD, grouping, gapDepth = 150, dropLines, highLowLines, seriesLines, upDownBars } = plot;
   const isPie = type === 'pie' || type === 'ofPie', isThick = threeD || type === 'surface';
-  writeNode(records, C.ChartFormat, (out) => out.zeros(16).u16(varyColors ? 1 : 0).u16(number), () => {
+  writeNode(records, C.ChartFormat, (out) => out.zeros(16).u16(varyColors ? 1 : 0).u16(number), (start) => {
     (WRITERS[type] ?? writeBar)(target, plot, chart);
     records.record(C.CrtLink, (out) => out.zeros(10));
     if (isThick) {
@@ -72,11 +74,12 @@ export function writePlot(target: AxisTarget, plot: Plot, number: number, chart:
     if (upDownBars) {
       const { gapWidth = 150, up, down } = upDownBars;
       for (const [look, usual] of [[up, automatic.upBars], [down, automatic.downBars]] as const) {
-        writeNode(records, C.DropBar, (out) => out.u16(limited(gapWidth, 0, 500)), () => {
-        const all = over(spelled(usual), look);
-        writeLine(target, all.line);
-        writeArea(target, all.fill)();
-      });
+        writeNode(records, C.DropBar, (out) => out.u16(limited(gapWidth, 0, 500)), (bar) => {
+          const all = over(spelled(usual), look);
+          writeLine(target, all.line);
+          writeArea(target, all.fill)();
+          writeOwnLook(target, bar, look);
+        });
       }
     }
     [dropLines, highLowLines, seriesLines].forEach((look: ChartLook | undefined, i) => {
@@ -84,6 +87,9 @@ export function writePlot(target: AxisTarget, plot: Plot, number: number, chart:
       records.record(C.CrtLine, (out) => out.u16(i));
       writeLine(target, over(spelled(automatic.lines), look).line);
     });
+    if (dropLines) writeOwnLook(target, start, dropLines, PLOT_LOOKS.dropLines);
+    if (highLowLines) writeOwnLook(target, start, highLowLines, PLOT_LOOKS.highLowLines);
+    if (seriesLines) writeOwnLook(target, start, seriesLines, PLOT_LOOKS.seriesLines);
     // The one above does not count where it is automatic
     if (isThick && !isPie && chart.view?.height === undefined) writeNewer(records, PROPERTY_OF.view, { automaticHeight: 100 });
   });

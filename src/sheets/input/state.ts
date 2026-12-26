@@ -9,7 +9,7 @@ import type { Workbook } from '../model.ts';
 import type { SheetDrawings } from './drawings.ts';
 import type { SheetView } from './moving.ts';
 import type { Written } from './picking.ts';
-import { isDrawn, sheetOf, type WorkbookSelection } from './selection.ts';
+import { areCells, sheetOf, type WorkbookSelection } from './selection.ts';
 
 export interface Editing extends Written {
   readonly isNew: boolean;                 // it began with typing over the cell, so that the arrows lead out of it
@@ -58,9 +58,9 @@ export class SheetState {
   constructor(options: Pick<SheetInputOptions, 'editor' | 'view' | 'scale'>) { this.#options = options; }
 
   load(): Promise<SheetDrawings> {
-    const { view, scale = () => PIXELS_PER_POINT } = this.#options;
+    const { editor, view, scale = () => PIXELS_PER_POINT } = this.#options;
     return (this.#loading ??= import('./drawings.ts').then(({ SheetDrawings }) =>
-      (this.drawings = new SheetDrawings(view, () => view().window.zoom * scale()))).catch((problem: unknown) => {
+      (this.drawings = new SheetDrawings({ editor, view, zoom: () => view().window.zoom * scale() }))).catch((problem: unknown) => {
       this.#loading = undefined;           // without a network the next time tries again
       throw problem;
     }));
@@ -77,7 +77,7 @@ export class SheetState {
     const { editor } = this.#options, { document } = editor, kept = editor.keep(selection);
     return () => {
       const now = editor.document === document ? selection : editor.restore(kept);
-      return now && !isDrawn(now) ? now : undefined;
+      return now && areCells(now) ? now : undefined;
     };
   }
 

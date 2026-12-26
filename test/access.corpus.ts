@@ -27,9 +27,13 @@ function* shownIn(scene: Scene): Generator<Shown> {
   for (const item of scene) {
     if (item.type !== 'group' || item.tag?.role === 'Artifact') continue;
     if (item.tag) yield { tag: item.tag, says: hasLetters(item.items) };
-    yield* shownIn(item.items);
+    if (!isDiagram(item.source)) yield* shownIn(item.items); // its texts are told in their order, not by their places
   }
 }
+const isDiagram = (source: unknown): boolean => typeof source === 'object' && source !== null && 'type' in source && source.type === 'diagram';
+// The letters of what is decoration in a PDF and told all the same: heads of tables that are repeated, numbers and dates of slides.
+const lettersAside = (scene: Scene, isAside = false): string => scene.map((item) => (item.type === 'group' ? lettersAside(item.items, isAside || item.tag?.role === 'Artifact')
+  : item.type === 'text' && isAside ? item.text : '')).join('').replace(/\s/g, '');
 const hasLetters = (scene: Scene): boolean => scene.some((item) => (item.type === 'text' ? item.text.trim() !== '' : item.type === 'group' && item.tag?.role !== 'Artifact' && hasLetters(item.items)));
 
 const counts = { pages: 0, told: 0, shown: 0 }, faults = new Map<string, string[]>();
@@ -37,18 +41,19 @@ const fault = (what: string, where: string): void => { faults.set(what, [...(fau
 // The first of a name on the page belongs to the first that is told by that name, and so on.
 function compare({ scene, access }: Page, where: string): void {
   const shown = [...shownIn(scene)], aside = new Set(access!.children!.filter(({ role }) => role === 'header' || role === 'footer').flatMap((node) => [...nodesIn(node)])); // told, but no part of what a PDF has as its text
-  const told = [...nodesIn(access!)].filter((node): node is AccessNode & { readonly tag: string } => node.tag !== undefined && !aside.has(node));
+  const beside = lettersAside(scene), told = [...nodesIn(access!)].filter((node): node is AccessNode & { readonly tag: string } => node.tag !== undefined && !aside.has(node));
   const named = Map.groupBy(shown, ({ tag }) => tag.id), byName = Map.groupBy(told, ({ tag }) => tag);
   counts.pages++;
   counts.told += told.length;
   counts.shown += shown.length;
   for (const [tag, nodes] of byName) {
     const own = named.get(tag) ?? [], [{ role, name = '' }] = nodes as [AccessNode];
-    if (!own.length) { if (nodes.some((node) => textIn(node).trim())) fault(`told and not shown: ${role}`, `${where} ${name}`); continue; }
+    // A shape is told by its name; in a PDF one that nobody has described is decoration.
+    if (!own.length) { if (role !== 'picture' && nodes.some((node) => !beside.includes(textIn(node).replace(/\s/g, '')))) fault(`told and not shown: ${role}`, `${where} ${name}`); continue; }
     if (own.length !== nodes.length) fault(`shown another number of times than told: ${own[0]!.tag.role} and ${role}`, `${where} ${own.length} for ${nodes.length}`);
     else for (const [i, { continued = false }] of nodes.entries()) if ((own[i]!.tag.continued ?? false) !== continued) fault(`one of the two goes on: ${role}`, where);
   }
-  for (const { tag: { id, role }, says } of shown) if (says && role !== 'Lbl' && (id === undefined || !byName.has(id))) fault(`shown and not told: ${role}${id === undefined ? ', without a name' : ''}`, where);
+  for (const { tag: { id, role }, says } of shown) if (says && role !== 'Lbl' && role !== 'Formula' && (id === undefined || !byName.has(id))) fault(`shown and not told: ${role}${id === undefined ? ', without a name' : ''}`, where);
 }
 
 for (const { path, password, app } of documents) {

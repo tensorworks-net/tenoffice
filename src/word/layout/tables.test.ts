@@ -309,7 +309,8 @@ test('the footnotes of a floating table are at the bottom of its page', () => {
 
 test('the empty paragraph that ends a cell takes no room after a table, but one with a bookmark does in Writer', () => {
   const heightWith = (last: Block, settings: Parts['settings']) => tableOf([table([60], [[[table([50], [['a']]), last]]]), end], 0, { settings }).height, marked = paragraph([embedded({ type: 'bookmarkStart', id: '1', name: 'x' })]);
-  expect([undefined, { textRules: 'writer' } as const].map((settings) => [heightWith(paragraph(), settings), heightWith(marked, settings)])).toEqual([[10, 10], [10, 20]]);
+  expect([undefined, { textRules: 'writer' } as const].map((settings) => [heightWith(paragraph(), settings), heightWith(marked, settings)])).toEqual([[10, 10], [9.95, 19.9]]); // in Writer in dots of a printer
+  expect(heightWith(paragraph(), { olderSpacing: { lineAtCellEnd: true } })).toBe(20);
 });
 
 test('text goes around a floating table in the footer', () => {

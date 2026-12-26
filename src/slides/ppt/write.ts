@@ -1,6 +1,7 @@
 // Writes a .ppt (MS-PPT) the way PowerPoint 2007 and later do: for older versions everything is there as they know it, and
 // beside it, in DrawingML, what only newer ones can say.
 import type { WriteOptions } from '../../core/document/document.ts';
+import { loadDiagrams, settleDiagrams } from '../../core/drawing/ooxml/diagrams.ts';
 import { loadPainters } from '../../core/drawing/paint/load.ts';
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { entryOf } from '../../core/entries.ts';
@@ -9,15 +10,16 @@ import { bytes, concat, recordAt, utf16, writeContainer, writeRecord } from '../
 import { languageId } from '../../core/text/languages.ts';
 import type { Background, NotesMaster, Presentation, Slide } from '../model.ts';
 import { defaultNotesMaster } from '../blank.ts';
+import { withBoxIds } from '../pptx/diagrams.ts';
 import { backgroundOf, sheetOf, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
 import { lossesOf } from './losses.ts';
 import { isPlayed, type OldRecord } from './animation-hash.ts';
-import { writeAnimations } from './write-animation.ts';
+import { isBeyondTree, livingTiming, writeAnimations } from './write-animation.ts';
 import { writeFile, Parts } from './write-file.ts';
 import { baseOf, lookOn, writeMasterStyle, writeMasters, writeMasterText, writeScheme } from './write-masters.ts';
 import { ObjectWriter } from './write-objects.ts';
 import { writeOldAnimations } from './write-old-animation.ts';
-import { writeFooterDefaults, writeRoundTripMap, writeRoundTripOverride, writeRoundTripOwnMap, writeRoundTripStyles, writeRoundTripTableStyles, writeRoundTripTheme } from './write-roundtrip.ts';
+import { writeFooterDefaults, writeRoundTripMap, writeRoundTripOverride, writeRoundTripOwnMap, writeRoundTripStyles, writeRoundTripTableStyles, writeRoundTripTheme, writeRoundTripTiming } from './write-roundtrip.ts';
 import { colorsOn, writePageShapes, writeTag, type WriteDeck } from './write-shapes.ts';
 import { Fonts } from './write-style.ts';
 import { writeComments } from './comments.ts';
@@ -67,7 +69,8 @@ class Bullets {
   }
 }
 
-export async function write(presentation: Presentation, { password, onWarning: warn = () => {} }: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
+export async function write(given: Presentation, options: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
+  const { password, onWarning: warn = () => {} } = options, presentation = await settleDiagrams(given, options);
   for (const message of lossesOf(presentation)) warn({ message });
   const { media, slides, customShows = [], guides = [], notesGuides = [] } = presentation, parts = new Parts(), numbers = numberSlides(slides), positions = new Map(slides.map(({ id }, i) => [id, i + 1]));
   const missed = new Set<string>(), lost = (type: string): void => {
@@ -77,7 +80,7 @@ export async function write(presentation: Presentation, { password, onWarning: w
   const target = (id: string) => (numbers.has(id) ? { number: numbers.get(id)!, position: positions.get(id)! } : undefined);
   const objects = new ObjectWriter({ parts, media, shows: customShows, slide: target, warn }), bullets = new Bullets(media, lost);
   const environment = { fonts: writtenFonts, ...await loadPainters(presentation) }; // charts and diagrams are written as they are drawn
-  const deck: WriteDeck = { environment, objects, pictures: new ArtPictureStore(media, lost), numbers: new ArtNumbers(), fonts: new Fonts(presentation.fonts, media, warn), bullet: (id) => bullets.number(id), warn };
+  const deck: WriteDeck = { environment, layOut: await loadDiagrams(presentation), objects, pictures: new ArtPictureStore(media, lost), numbers: new ArtNumbers(), fonts: new Fonts(presentation.fonts, media, warn), bullet: (id) => bullets.number(id), warn };
 
   const first = sheetOfMaster(presentation, presentation.masterOrder[0] ?? ''), general = baseOf([first.master?.otherStyle, presentation.defaultText], lookOn(first, deck));
   const masters = writeMasters({ presentation, media, parts, objects, deck, general });
@@ -93,24 +96,25 @@ export async function write(presentation: Presentation, { password, onWarning: w
   });
 
   function writeSlide(slide: Slide, notesId: number): Uint8Array {
-    const sheet = sheetOf(presentation, slide), under = masters.layouts.get(slide.layout), { comments = [], theme, colorMap, transition, hidden, name, timing, shapes } = slide;
-    const animated = { colors: colorsOn(sheet), sound: (sound: string, named?: string) => objects.sound(sound, named) }, animations = timing ? writeOldAnimations(timing, shapes, animated) : undefined;
+    const sheet = sheetOf(presentation, slide), under = masters.layouts.get(slide.layout), { comments = [], theme, colorMap, transition, hidden, name, shapes } = slide;
+    const animated = { colors: colorsOn(sheet), sound: (sound: string, named?: string) => objects.sound(sound, named) }, animations = slide.timing && writeOldAnimations(slide.timing, shapes, animated);
     const page = writePageShapes(shapes, {
       kind: 'slide', sheet, base: (under?.text ?? notesText).base, ...(under && { layoutNumber: (placeholder) => under.number(placeholder) }), ...(animations && { animations }),
-    }, deck, backgroundOf(sheet));
+    }, deck, backgroundOf(sheet)), timing = slide.timing && livingTiming(slide.timing, page.shapes);
     const old = shapes.flatMap((shape): OldRecord[] => {
       const data = animations?.get(shape.id), number = page.shapes.get(shape.id);
       return number !== undefined && (data || isPlayed(shape)) ? [{ shape: number, data }] : [];
     });
     const added = [
-      ...writeAnimations(timing, { ...animated, shapes: page.shapes, texts: page.texts, old, warn }),
+      ...(timing ? writeAnimations(timing, { ...animated, shapes: page.shapes, texts: page.texts, old, warn }) : []),
       ...writeComments(comments, presentation.commentAuthors ?? {}),
     ];
     const flags = (slide.showMasterShapes === false ? 0 : OF_MASTER.shapes) | (theme || colorMap ? 0 : OF_MASTER.scheme) | (slide.background ? 0 : OF_MASTER.background);
     return writeContainer(T.Slide, [
       writeRecord(T.SlideAtom, bytes('u4 u4 u4 u4 u4 u2 u2', ANY_LAYOUT, 0, 0, under?.master ?? masters.listed[0]!.id, notesId, flags, 0), { version: 2 }),
       writeShowInfo(transition, hidden, (sound, named) => objects.sound(sound, named)), page.drawing, writeScheme(sheet), ...(name ? [writeRecord(T.String, utf16(name), { instance: SLIDE_NAME })] : []),
-      ...(added.length ? [writeTag(10, added)] : []), ...(theme ? [writeRoundTripOverride(theme, media)] : []), ...(colorMap ? [writeRoundTripOwnMap(colorMap)] : []), under?.reference,
+      ...(added.length ? [writeTag(10, added)] : []), ...(theme ? [writeRoundTripOverride(theme, media)] : []), ...(colorMap ? [writeRoundTripOwnMap(colorMap)] : []),
+      ...(timing && isBeyondTree(timing, page.texts) ? [writeRoundTripTiming(withBoxIds(timing, shapes, page.diagram), media, { write: (shape) => page.shapes.get(shape) ?? 0 })] : []), under?.reference,
     ]);
   }
 

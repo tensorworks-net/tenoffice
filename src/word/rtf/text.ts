@@ -195,7 +195,7 @@ export function newStory(reader: Reader, done: (content: RichText) => void, opti
     reader.setCharacter({});
     reader.setParagraph({});
   }
-  [reader.row, reader.cell, reader.inNote, reader.number, reader.nested] = [{ ...NEW_ROW, cells: [] }, {}, options.note ?? false, undefined, false];
+  [reader.row, reader.cell, reader.inNote, reader.number, reader.nested] = [{ ...NEW_ROW, cells: [] }, {}, options.note ?? inNote, undefined, false];
   // It may talk of sections, but it has none.
   Object.assign(reader, { shape: undefined, takePicture: undefined, object: undefined, section: {}, headers: {}, footers: {}, isBody: false });
   return {

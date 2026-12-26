@@ -95,7 +95,8 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 - [x] Categories in levels, with lines between groups; `[~]` as plain text in front of the names if so asked (`c:noMultiLvlLbl`), by the
   words of the specification and from memory, for there was no picture to compare. Legends and labels always have them like that
 - [x] Major and minor gridlines and ticks, for categories halfway between; display units with their label, titles turned or upright
-- [x] Automatic titles of axes and of the chart, moved ones, and those that lie over the plot
+- [x] Automatic titles of axes and of the chart, moved ones, and those that lie over the plot. Titles of deleted axes are drawn: a
+  picture by an old Excel shows one, and today's switches them on and off apart; there was no picture by today's to compare
 
 ## Drawing: the rest
 

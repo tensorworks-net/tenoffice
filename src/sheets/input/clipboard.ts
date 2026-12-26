@@ -6,7 +6,7 @@ import { moveCells } from '../edit/move.ts';
 import { paste } from '../edit/paste.ts';
 import type { SheetSelection } from '../edit/selection.ts';
 import type { Workbook } from '../model.ts';
-import { isDrawn } from './selection.ts';
+import { areCells } from './selection.ts';
 import type { SheetInputOptions, SheetState } from './state.ts';
 import type { Writing } from './writing.ts';
 
@@ -35,7 +35,7 @@ export function cellClipboard({ editor, context = {} }: SheetInputOptions, input
         if (input.editing) return writing.put(selection, text.replace(/\r\n?/g, '\n').replace(/\n$/, ''));
         if (!isOwn) return page ? html!.pasteHtml(document, selection, page, context) : pasteText(document, selection, text, context);
         const { cut, clip } = own!, from = cut === undefined ? undefined : editor.restore(cut); // which others may have moved meanwhile, or deleted
-        if (!from || isDrawn(from)) return paste(document, selection, clip, onlyValues ? { what: 'values' } : {});
+        if (!from || !areCells(from)) return paste(document, selection, clip, onlyValues ? { what: 'values' } : {});
         own = undefined;
         return moveCells(document, from, selection);
       };

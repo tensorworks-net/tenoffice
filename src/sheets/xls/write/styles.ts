@@ -14,7 +14,7 @@ import {
 import { writeFormatProperties } from '../../biff/properties.ts';
 import { checksum } from '../../../core/ole/checksum.ts';
 import { writeAdditions } from '../look.ts';
-import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
+import { MOST, RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 import { writeLong, writeShort } from '../../../core/ole/biff/text.ts';
 import type { Losses } from './losses.ts';
 import type { Palette } from './palette.ts';
@@ -134,6 +134,12 @@ export class StyleTable {
     const at = this.#differentials.findIndex((one) => one === format || equal(one, format));
     return at >= 0 ? at : this.#differentials.push(format) - 1;
   }
+
+  // The content of the record that a font has.
+  fontRecord = (font: CellFont): Uint8Array => {
+    const number = this.font(font);
+    return this.#fonts[number > 4 ? number - 1 : number]!;
+  };
 
   // The number of a color, for all that comes with such numbers.
   readonly color = (color: NonNullable<CellFont['color']>): number => this.#palette.number(color);
@@ -294,3 +300,11 @@ function categoryOf(builtin: number | undefined): number {
 export function future(records: RecordWriter, type: number, write: (out: Writer) => unknown): void {
   records.record(type, (out) => { write(out.u16(type).zeros(10)); });
 }
+// One that may be longer than a record can be, and goes on in others that begin like it.
+export function longFuture(records: RecordWriter, type: number, content: Uint8Array): void {
+  const most = MOST - FUTURE_HEADER;
+  for (let at = 0; at < content.length; at += most) {
+    future(records, at ? RECORD.ContinueFrt12 : type, (out) => out.bytes(content.subarray(at, at + most)));
+  }
+}
+const FUTURE_HEADER = 12;

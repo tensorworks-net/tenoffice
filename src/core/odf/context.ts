@@ -46,6 +46,7 @@ export interface OdfTarget {
   readonly text: (text: RichText, target: OdfTarget, owner: TextOwner) => readonly XmlElement[]; // the paragraphs of a shape or cell
   readonly theme?: Theme;                  // for looks that styles of shapes take from it; the colors are in `out`
   readonly tableStyle?: (id: string) => DrawingTableStyle | undefined;
+  readonly templateOf?: (table: DrawingTable) => string | undefined; // what the style of a table is called where it is written; else as `templateName` says
   readonly idOf: (id: string) => string | undefined; // the xml:id by which other elements refer to a drawing, if any do
   readonly drawing?: (id: string) => Drawing | undefined; // one that a connector is joined to
   readonly diagram?: ((diagram: DiagramFrame) => { readonly shapes: readonly Drawing[] } | undefined) | undefined; // one that was edited, as it is now

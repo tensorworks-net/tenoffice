@@ -4,9 +4,11 @@ import type {
 } from '../../../core/chart/model.ts';
 import type { Color } from '../../../core/color.ts';
 import { C } from '../../../core/ole/chart/records.ts';
+import { MARKER } from '../../../core/ole/chart/newer.ts';
 import { AMOUNTS, CATEGORIES, NAME, SHAPES, SIZES, TRENDS, VALUES, WHOLE } from '../../../core/ole/chart/series.ts';
 import type { AxisTarget } from './write-axes.ts';
 import { colorOf, over, spelled, writeArea, writeLine, writeMarker, writeNode } from './write-looks.ts';
+import { writeOwnLook } from './write-newer.ts';
 import { writeAttached, writeName, writeSource } from './write-titles.ts';
 
 export interface PlacedSeries {
@@ -56,13 +58,14 @@ function looksOf({ automatic }: AxisTarget, plot: Plot, own: Series, point: Data
   const lines = isLines(plot);
   const usual: ChartLook = lines ? { line: { ...automatic.line(0, 1).line, fill: { type: 'solid', color } } }
     : { fill: { type: 'solid', color }, ...spelledLine(automatic.filled(0, 1)) };
-  const hidden: ChartLook = plot.type === 'stock' || plot.scatterStyle === 'marker' || plot.scatterStyle === 'none'
-    ? { line: { fill: { type: 'none' } } } : {};
-  const look = over(over(over(usual, hidden), own), point);
+  const look = over(over(over(usual, unseen(plot)), own), point);
   const marker = point?.marker ?? own.marker
     ?? (lines ? (hasMarkers(plot) ? { symbol: 'auto' as const } : { symbol: 'none' as const }) : undefined);
   return { look, ...(marker && { marker }), color: (lines ? colorOf(look.line?.fill) : colorOf(look.fill)) ?? color };
 }
+// Plots whose lines are not drawn unless a series says so, which this format has no word for.
+const unseen = ({ type, scatterStyle }: Plot): ChartLook =>
+  (type === 'stock' || scatterStyle === 'marker' || scatterStyle === 'none' ? { line: { fill: { type: 'none' } } } : {});
 const spelledLine = (look: Parameters<typeof spelled>[0]): ChartLook => {
   const { line } = spelled(look);
   return line ? { line } : {};
@@ -83,7 +86,7 @@ function writeFormat(
   { series, index = series, order, point = WHOLE, own, look, marker, color, shape, automaticFill = false }: FormatParts,
 ): void {
   const { records } = target, { explosion = 0, smooth, bubble3D, invertIfNegative, picture, labels } = own;
-  writeNode(records, C.DataFormat, (out) => out.u16(point).u16(series).u16(order).u16(0), () => {
+  writeNode(records, C.DataFormat, (out) => out.u16(point).u16(series).u16(order).u16(0), (start) => {
     if (shape) {
       const base = SHAPES.findIndex((shapes) => shapes.includes(shape));
       records.record(C.Chart3DBarShape, (out) => out.u8(Math.max(0, base)).u8(Math.max(0, SHAPES[base]?.indexOf(shape) ?? 0)));
@@ -97,6 +100,8 @@ function writeFormat(
     rest();
     if (marker) writeMarker(target, marker, color, index, series);
     if (labels && !labels.hidden && point === WHOLE) writeAttached(target, labels);
+    writeOwnLook(target, start, own);
+    if (marker) writeOwnLook(target, start, marker, MARKER);
   });
 }
 
@@ -105,7 +110,7 @@ export function writeSeries(
 ): void {
   const { automatic, records } = target;
   const { points = {}, labels = plot.labels, smooth = plot.smooth ?? false, shape = plot.shape } = series;
-  const given = { ...series, smooth, ...(labels && { labels }) };
+  const given = { ...unseen(plot), ...series, smooth, ...(labels && { labels }) };
   const varies = plot.varyColors === true && (isRound(plot) || count === 1), known = countOf(series.values);
   writeData(target, series, () => {
     const whole = looksOf(target, plot, series, undefined, automatic.color(series.index, Math.max(count, series.index + 1)));
@@ -120,7 +125,7 @@ export function writeSeries(
       if (!own && point >= colored) continue;
       const looks = looksOf(target, plot, series, own, varies ? automatic.color(point, Math.max(known, point + 1)) : whole.color);
       writeFormat(target, {
-        series: at, index: series.index, order: series.index, point, own: { ...own, explosion: own?.explosion ?? series.explosion ?? 0 },
+        series: at, index: series.index, order: series.index, point, own: { ...(!series.line && unseen(plot)), ...own, explosion: own?.explosion ?? series.explosion ?? 0 },
         ...looks,
       });
     }
@@ -145,7 +150,7 @@ export function writeExtras(
     const number = at + written.push(data) - 1;
     writeData(target, data, () => {
       writeFormat(target, {
-        series: number, order: number, own: {}, look: over(spelled(target.automatic.lines), look), marker: { symbol: 'none' },
+        series: number, order: number, own: look, look: over(spelled(target.automatic.lines), look), marker: { symbol: 'none' },
         color: BLACK,
       });
       target.records.record(C.SerParent, (out) => out.u16(parent + 1));

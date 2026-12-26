@@ -304,6 +304,17 @@ test('animations: what happens on a click, by paragraph, along a path, with a co
   expect(slide!.timing).toMatchObject(JSON.parse(JSON.stringify(named).replaceAll('"media":"bell.wav"', `"media":"${sound}"`)) as object);
 });
 
+test('a picture keeps what only DrawingML can say, and of a group and of comments it is said that it is lost', async () => {
+  const messages: string[] = [], media = { 'p.png': { type: 'image/png', data: PNG } }, image = { type: 'image', media: 'p.png' } as const;
+  const picture: Picture = { type: 'picture', id: '2', frame, image, title: 'A title', decorative: true, locks: ['aspect', 'resize'] };
+  const group: Group = { type: 'group', id: '3', title: 'Lost', frame, inner: frame, children: [box('4')] };
+  const deck = withSlide({ shapes: [picture, group], comments: [{ id: '1.1', author: '1', text: richText('done'), resolved: true }] }, { media, commentAuthors: { 1: { name: 'Ann' } } });
+  const [read] = readPictures((await back(deck)).slides[0]!.shapes);
+  expect(read).toMatchObject({ title: 'A title', decorative: true, locks: ['aspect', 'resize'] });
+  await write(deck, { onWarning: ({ message }) => messages.push(message) });
+  expect(messages).toEqual([expect.stringContaining('Comments do not say any more'), expect.stringContaining('Titles of groups')]);
+});
+
 test('a sound that is somewhere else has no place in an animation, and that is said', async () => {
   const messages: string[] = [], play: TimeNode = { type: 'audio', target: { sound: { url: 'http://example.com/bell.wav' } } };
   await write(withSlide({ timing: { root: { type: 'parallel', children: [play] } } }), { onWarning: ({ message }) => messages.push(message) });

@@ -9,6 +9,7 @@ import { entryOf } from '../../entries.ts';
 import { Package } from '../../package/opc.ts';
 import { elements, writeXml, xml, type XmlElement } from '../../package/xml.ts';
 import { localName } from '../../drawing/ooxml/values.ts';
+import { isKnownLock } from './properties-of.ts';
 import type { ArtProps } from './properties.ts';
 
 const RELATIONSHIPS = 'http://schemas.microsoft.com/office/2006/relationships/';
@@ -20,14 +21,15 @@ const KINDS: Partial<Readonly<Record<Drawing['type'] | 'connector', readonly [ty
 // The types of these parts, by the relationship that leads to them.
 const TYPES: Readonly<Record<string, string>> = { shapeXml: 'DrsShape', connectorXml: 'DrsConnector', pictureXml: 'DrsPicture', graphicFrameDoc: 'DrsE2oDoc' };
 
-// Undefined where the old properties say all there is, or where nothing is known that would read it. `props` are these.
-export function writeMetro(drawing: Drawing, media: Readonly<Record<string, Media>>, props?: ArtProps): Uint8Array | undefined {
+// Undefined where the old properties say all there is, or where nothing is known that would read it. `props` are these, and
+// `diagram` lays out the diagrams that were edited.
+export function writeMetro(drawing: Drawing, media: Readonly<Record<string, Media>>, props?: ArtProps, diagram?: WriteContext['diagram']): Uint8Array | undefined {
   const kind = KINDS[drawing.type === 'shape' && drawing.connector ? 'connector' : drawing.type];
   if (!kind || (drawing.type === 'picture' && props?.pib !== undefined && isPlain(drawing))) return undefined;
   const [relationship, part] = kind, { link: _, hoverLink: __, ...rest } = drawing; // these are the application's
   const ids = { write: (id: string) => Number(/(?<!\d)\d+$/.exec(id)?.[0] ?? 1) % 0x7fffffff || 1 };
   return writePart({ part, relationship, uri: RELATIONSHIPS + relationship }, media, (context) => {
-    const written = writeDrawing(rest as Drawing, 'p', { ...context, ids });
+    const written = writeDrawing(rest as Drawing, 'p', { ...context, ids, ...(diagram && { diagram }) });
     // PowerPoint has other names for these two here.
     return written.name === 'p:graphicFrame' ? { ...written, name: 'p:E2oFrame' } : written.name === 'p:cxnSp' ? { ...written, name: 'p:sp' } : written;
   });
@@ -64,5 +66,5 @@ const numberIn = (content: XmlElement): string | undefined => {
 const isExact = (color: Color | undefined): boolean => !color?.changes?.length;
 const isPlain = (drawing: Extract<Drawing, { type: 'picture' }>): boolean =>
   (!drawing.line?.fill || (drawing.line.fill.type === 'solid' ? isExact(drawing.line.fill.color) : drawing.line.fill.type === 'none')) && !drawing.fill &&
-  !drawing.placeholder && !drawing.image.changes?.length && !drawing.style && !drawing.scene3d && !drawing.extra && !drawing.effects && !drawing.image.svg && drawing.image.opacity === undefined
+  drawing.title === undefined && !drawing.decorative && (drawing.locks ?? []).every(isKnownLock) && !drawing.placeholder && !drawing.image.changes?.length && !drawing.style && !drawing.scene3d && !drawing.extra && !drawing.effects && !drawing.image.svg && drawing.image.opacity === undefined
   && !drawing.media?.media && (!drawing.geometry || ('preset' in drawing.geometry && drawing.geometry.preset === 'rect'));

@@ -338,7 +338,7 @@ test('a chart, on a sheet and as one', async () => {
       },
     ]);
     expect(chart.axes).toMatchObject([{ type: 'category' }, { type: 'value', min: 0, max: 20 }]);
-    expect(chart.legend).toMatchObject({ position: 'right', fill: { type: 'none' }, line: { fill: { type: 'none' } } });
+    expect(chart.legend).toEqual({ position: 'right' }); // nothing of its own
   }
   expect(sheets[1]!.type).toBe('chartsheet');
 });
@@ -372,6 +372,33 @@ test('what the records of a chart have no place for is said behind them', async 
   expect([title!.overlay, legend!.overlay]).toEqual([true, true]);
   expect(view).toEqual({ rotationX: 10, rotationY: 30, rightAngles: true });
   expect((await chartAgain({ ...CHART, plots: [{ ...plot!, threeD: true }], view: { height: 70 } })).view!.height).toBe(70);
+});
+
+test('looks of a chart are as exact as in newer files: colors of the theme, widths, effects, fonts, and what is automatic', async () => {
+  const accent = { type: 'solid', color: { theme: 'accent2', changes: [['lumMod', 0.6]] } } as const, line = { fill: accent, width: 2.25, cap: 'round' } as const;
+  const gradient = { type: 'gradient', stops: [{ at: 0, color: { theme: 'accent1' } }, { at: 1, color: { theme: 'accent3' } }], angle: 90 } as const;
+  const font = { size: 9, color: { theme: 'dk1', changes: [['lumMod', 0.65], ['lumOff', 0.35]] }, font: { latin: '+mn-lt' } } as const;
+  const [first, second] = CHART.series, [across, up] = CHART.axes, [plot] = CHART.plots;
+  const chart: Chart = {
+    ...CHART, style: 10, font, area: { fill: gradient, line }, plotArea: { fill: { type: 'none' } }, legend: { position: 'right', font, line },
+    series: [{ ...first!, fill: accent, line, points: { 1: { fill: gradient } } }, { ...second!, trendlines: [{ type: 'linear', line }] }],
+    axes: [{ ...across!, font, line }, { ...up!, majorGridlines: { line }, minorGridlines: {} }],
+  };
+  const found = await chartAgain(chart), [one, two] = found.series;
+  expect(found).toMatchObject({ style: 10, font, area: chart.area, plotArea: chart.plotArea, legend: chart.legend });
+  expect(found.area).toEqual(chart.area);
+  expect(one).toMatchObject({ fill: accent, line, points: { 1: { fill: gradient } } });
+  expect([two!.fill, two!.line]).toEqual([undefined, undefined]);
+  expect(two!.trendlines).toMatchObject([{ line }]);
+  expect(found.axes).toMatchObject([{ font, line }, { majorGridlines: { line }, minorGridlines: {} }]);
+  expect([found.axes[1]!.line, found.axes[1]!.font]).toEqual([undefined, undefined]);
+  const lines: Chart = {
+    ...CHART, plots: [{ ...plot!, type: 'line', grouping: 'standard', dropLines: { line }, upDownBars: { up: { fill: accent }, down: {} } }],
+    series: [{ ...first!, marker: { symbol: 'diamond', size: 7, fill: accent, line } }],
+  };
+  const drawn = await chartAgain(lines);
+  expect(drawn.plots[0]).toMatchObject({ dropLines: { line }, upDownBars: { up: { fill: accent }, down: {} } });
+  expect(drawn.series[0]!.marker).toEqual({ symbol: 'diamond', size: 7, fill: accent, line });
 });
 
 test('an axis that is not shown is there all the same, and the units of one have a label', async () => {

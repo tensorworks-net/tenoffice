@@ -37,15 +37,28 @@ function numbersOf(root: TimeNode): Map<string, number> {
 }
 
 // Goes with what later versions have added to the slide.
-export function writeAnimations(timing: Timing | undefined, given: AnimationContext): Uint8Array[] {
-  const { shapes, old } = given, root = timing?.root && withoutGone(timing.root, shapes), builds = timing?.builds?.filter(({ shape }) => shapes.has(shape)) ?? [];
+export function writeAnimations({ root, builds = [] }: Timing, given: AnimationContext): Uint8Array[] {
   const context: Context = { ...given, nodes: root ? numbersOf(root) : new Map() };
-  return root || builds.length ? [
-    writeRecord(T.HashCode, bytes('u4', animationHash(old))), ...(root ? [writeNode(root, context)] : []), writeContainer(T.BuildList, builds.flatMap((build) => writeBuild(build, context) ?? [])),
-  ] : [];
+  return [
+    writeRecord(T.HashCode, bytes('u4', animationHash(given.old))), ...(root ? [writeNode(root, context)] : []), writeContainer(T.BuildList, builds.flatMap((build) => writeBuild(build, context) ?? [])),
+  ];
+}
+
+// The tree has no words for parts of SmartArt, for a single point of a chart, and for the lines of WordArt, which has no text
+// for old versions. PowerPoint 2007 and later have the animations beside it as they are in their own files.
+export function isBeyondTree({ root, builds = [] }: Timing, texts: AnimationContext['texts']): boolean {
+  const isBeyond = ({ target: { shape = '', part, paragraphs, characters } = {}, children = [], followers = [] }: TimeNode): boolean =>
+    (part !== undefined && ('diagram' in part || 'shape' in part || (part.series !== undefined && part.category !== undefined)))
+    || ((paragraphs ?? characters) !== undefined && !texts.get(shape)?.length) || [...children, ...followers].some(isBeyond);
+  return builds.some(({ type }) => type === 'graphic') || (root !== undefined && isBeyond(root));
 }
 
 // Animations can outlive the shapes that they were for. Then they end here, with all that has nothing left to do.
+export function livingTiming({ root, builds, ...rest }: Timing, shapes: AnimationContext['shapes']): Timing | undefined {
+  const tree = root && withoutGone(root, shapes), left = builds?.filter(({ shape }) => shapes.has(shape));
+  return tree || left?.length ? { ...rest, ...(tree && { root: tree }), ...(left?.length && { builds: left }) } : undefined;
+}
+
 function withoutGone(node: TimeNode, shapes: AnimationContext['shapes']): TimeNode | undefined {
   const isGone = (target: TimeTarget | undefined): boolean => target?.shape !== undefined && !shapes.has(target.shape);
   if (isGone(node.target) || node.start?.some(({ target }) => isGone(target))) return undefined;
@@ -141,8 +154,8 @@ function writeTarget(target: TimeTarget, context: Context, whole: number = TARGE
   const id = shape === undefined ? undefined : context.shapes.get(shape) ?? NO_SHAPE;
   if (id === undefined) return writeContainer(TM.Target, [writeRecord(T.VisualPage, bytes('u4', 1))]);
   if (background) return visual(TARGET.background, OF_SHAPE, id);
-  if (characters) return visual(TARGET.text, OF_SHAPE, id, ...characters);
-  if (paragraphs) return visual(TARGET.text, OF_SHAPE, id, (ends[paragraphs[0] - 1] ?? -1) + 1, (ends[Math.min(paragraphs[1], ends.length - 1)] ?? 0) + 1);
+  if (characters && ends.length) return visual(TARGET.text, OF_SHAPE, id, ...characters);
+  if (paragraphs && ends.length) return visual(TARGET.text, OF_SHAPE, id, (ends[paragraphs[0] - 1] ?? -1) + 1, (ends[Math.min(paragraphs[1], ends.length - 1)] ?? 0) + 1);
   if (part && !('diagram' in part) && !('shape' in part)) return visual(TARGET.chart, OF_SHAPE, id, numberOf(CHART_STEPS as readonly (string | undefined)[], part.step), (part.series ?? part.category ?? -1) + 1);
   return visual(whole, OF_SHAPE, id);
 }

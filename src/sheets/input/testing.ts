@@ -1,5 +1,5 @@
 // Somebody at a sheet, for tests of what keys, the pointer and the clipboard do.
-import type { Clipboard, Commands, Goal, Pointer, Press } from '../../core/text/edit/input/index.ts';
+import type { Clipboard, Commands, Goal, Input, Pointer, Press } from '../../core/text/edit/input/index.ts';
 import { editWorkbook } from '../edit/index.ts';
 import { select, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
 import { Calculation } from '../formula/calculation.ts';
@@ -57,6 +57,7 @@ export function sit(sheets: SheetProps | readonly SheetProps[] = {}, at = 'A1', 
       const { text, from, to } = writing.editing ?? { text: '', from: 0, to: 0 };
       return `${text.slice(0, from)}${from === to ? '|' : `[${text.slice(from, to)}]`}${text.slice(to)}`;
     },
+    does: (input: Input) => done(commands.input(editor.document, editor.selection!, input)),
     enter: () => done(commands.input(editor.document, editor.selection!, { does: 'enter' })),
     // From one place to others, and let go of at the last. A place is a cell, or a point.
     drag(places: readonly (string | readonly [number, number])[], { clicks = 1, step, ...keys }: { readonly clicks?: number; readonly step?: () => void; readonly shiftKey?: boolean; readonly ctrlKey?: boolean } = {}) {
