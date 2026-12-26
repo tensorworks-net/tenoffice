@@ -95,6 +95,14 @@ test('Excel prints a thick line around the grid and between headings, as thick i
   expect(widths({})).toEqual([]);
 });
 
+test('Excel prints empty pages between others, and none after the last with something on it', () => { // as asked with eight workbooks
+  const cells = { A1: 'A1', C12: 'C12', A22: 'A22', E1: 'E1' }, columns = Object.fromEntries('ABCDE'.split('').map((name) => [name, { width: 14 }]));
+  const on = (page: object, more: SheetInput['cells'] = {}): string[] => print({ cells: { ...cells, ...more }, columns, page: { ...PAPER, ...page } }).map(({ scene }) => wordsIn(scene).join('+'));
+  expect(on({})).toEqual(['A1', '', '', 'A22', '', 'C12', '', '', 'E1']);
+  expect(on({ order: 'overThenDown' })).toEqual(['A1', '', 'E1', '', 'C12', '', '', '', '', 'A22']);
+  expect(on({}, { E22: ' ' })).toHaveLength(12);
+});
+
 test('all columns on one page', () => {
   const wide = { cells: { A1: 1, H1: 8 } };
   expect(print(wide)).toHaveLength(3);

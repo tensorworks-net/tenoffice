@@ -19,7 +19,7 @@ import { RangeIndex } from '../ranges.ts';
 import { PIXEL } from '../sizes.ts';
 import { mergesOf } from '../merges.ts';
 import { type AreaView, viewOf } from '../view.ts';
-import type { ShownPages } from './breaks.ts';
+import type { Ends, PageStretch, ShownPages } from './breaks.ts';
 import { EmptyCells } from './empty-cells.ts';
 
 const GOES_ON: ReadonlySet<Look['horizontal']> = new Set(['general', 'left', 'center', 'right']); // over the cells beside it
@@ -31,7 +31,7 @@ const BARE = { pixel: 0, marks: false, gridLines: false, plain: true };
 
 export const printsEmptyPages = ({ dialect }: Workbook, { emptyPages = dialect !== 'opendocument' }: SheetEnvironment): boolean => emptyPages;
 
-export class SheetContents implements ShownPages {
+export class SheetContents implements ShownPages, Ends {
   readonly #workbook: Workbook;
   readonly #index: number;
   readonly #sheet: Sheet;
@@ -40,6 +40,7 @@ export class SheetContents implements ShownPages {
   readonly #view: AreaView;
   readonly #rows = new Uint8Array(MAX_ROWS); // 1: there may be something in it
   readonly #columns = new Uint8Array(MAX_COLUMNS);
+  readonly #added: CellRange[] = [];       // what makes the sheet longer, but for single cells
   readonly #surely: CellRange[] = [];
   readonly #lined: CellRange[] = [];       // columns that have lines where they have no cells
   readonly #perhaps: CellRange[] = [];
@@ -91,6 +92,22 @@ export class SheetContents implements ShownPages {
     return this.#possible.in(page).length > 0 && hasMoreThanLines(paintCells(this.#workbook, this.#index, page, this.#environment, BARE, geometry));
   }
 
+  bottomOf({ from: left, to: right }: PageStretch): number {
+    return maxOf(this.#endsIn({ top: 0, left, bottom: this.#bottom, right }).map(({ bottom }) => bottom), 0);
+  }
+  rightOf({ from: top, to: bottom }: PageStretch): number {
+    return maxOf(this.#endsIn({ top, left: 0, bottom, right: this.#right }).map(({ right }) => right), 0);
+  }
+  // What asks for pages in an area.
+  #endsIn(area: CellRange): Pick<CellRange, 'bottom' | 'right'>[] {
+    const { rows, columns } = this.#geometry, found: Pick<CellRange, 'bottom' | 'right'>[] = this.#added.filter((range) =>
+      range.top <= area.bottom && range.bottom >= area.top && range.left <= area.right && range.right >= area.left);
+    for (const [row, column, { value, formula, format }] of this.#sheet.grid.cells(area)) {
+      if ((formula !== undefined || (value !== undefined && value !== '') || this.#shows(format)) && rows.size(row) && columns.size(column)) found.push({ bottom: row, right: column });
+    }
+    return found;
+  }
+
   // ---- collecting ----
 
   // Something that is there if there is a page for it.
@@ -102,6 +119,7 @@ export class SheetContents implements ShownPages {
   // Something that asks for pages.
   #add(list: CellRange[], range: CellRange): void {
     this.#mark(list, range);
+    this.#added.push(range);
     this.#bottom = Math.max(this.#bottom, range.bottom);
     this.#right = Math.max(this.#right, range.right);
   }

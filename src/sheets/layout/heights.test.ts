@@ -101,6 +101,13 @@ test('rows are measured again if they had other heights where the file was saved
   expect(heightsOf(sheet(LINE), 6)).toEqual([12, 36, 36, 24, 9, LINE]);
 });
 
+test('a row is measured again if the file gives it one line for a text that takes several', () => {
+  const text = { value: 'one two three four five', format: WRAP }, rows = { 1: { height: LINE }, 2: { height: LINE, custom: true }, 3: { height: LINE }, 4: { height: 1.5 * LINE } };
+  const sheet = (value: string): SheetInput => ({ cells: { A1: { ...text, value }, A2: text, A3: text.value, A4: text }, rows, defaults: { rowHeight: LINE } });
+  expect(heightsOf(sheet(text.value), 4)).toEqual([4 * LINE, LINE, LINE, 1.5 * LINE]);
+  expect(heightsOf(sheet('one'), 4)[0]).toBe(LINE);
+});
+
 // Of 25 workbooks in Excel 2021, .xlsx and .xlsb: 24|24|24 without a height in any row, 15|26.25|60 as soon as one row had one.
 test('a height that was chosen for all rows holds for those with text until one of them has a height of its own', () => {
   const large = { cells: { A1: { value: 'a', format: { font: { size: 30 } } } } }, chosen = { rowHeight: 24, custom: true };

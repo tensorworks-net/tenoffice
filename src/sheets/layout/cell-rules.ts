@@ -10,6 +10,7 @@ export interface Room {                    // points that are kept free
   readonly after: number;                  // on the right
   readonly above: number;                  // and below, beside what lines have of it themselves
   readonly middle?: number;                // how far to the right of the middle text is that is centered
+  readonly longer?: number;                // how much longer lines may be that are broken
 }
 
 export interface CellRules {

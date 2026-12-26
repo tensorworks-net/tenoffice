@@ -81,7 +81,7 @@ test('a row on paper is as high as Excel prints it in that default font', () => 
 
 test('the room beside text on paper is a quarter of a digit in whole dots, and what does not grow with the sheet', () => {
   const digit = digitOf(calibri, { family: 'Calibri', size: 11 }), dots = (scale: number) => Object.values(printedRoom(digit, scale)).map((length) => Math.round((length * scale * 600) / 7.2) / 10);
-  expect([1, 0.5, 1.5].map(dots)).toEqual([[15.5, 16.5, 3.7], [9.5, 10.5, 3.7], [21.5, 22.5, 3.7]]);
+  expect([1, 0.5, 1.5].map(dots)).toEqual([[15.5, 16.5, 3.7, 3], [9.5, 10.5, 3.7, 2.7], [21.5, 22.5, 3.7, 3.3]]);
 });
 
 test('the same baseline whether a font has its room as a gap or in its ascent', () => {

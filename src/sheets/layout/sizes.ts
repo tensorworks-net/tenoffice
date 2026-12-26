@@ -213,10 +213,11 @@ export const EDGES = 10 * DOT;
 export const OUTER_LINE = 8 * DOT;
 
 // The room beside text there, as on the screen a quarter of a digit, but in whole dots. All to a tenth of a dot on the left in 60
-// workbooks with other fonts, each in three sizes; on the right and in the middle it goes with how Excel rounds letters.
-export function printedRoom({ pixels, points }: Digit, scale: number): { readonly before: number; readonly after: number; readonly middle: number } {
-  const dot = DOT / scale, quarter = Math.ceil((pixels * points) / dot / 4 - 1e-6);
-  return { before: (quarter + 3.5) * dot, after: (quarter + 4.5) * dot, middle: 3.7 * dot };
+// workbooks with other fonts, each in three sizes; on the right and in the middle it goes with how Excel rounds letters. Lines that
+// are broken may be longer: all but half a digit and 5.5 dots of the column (asked with words of all lengths in 12 workbooks).
+export function printedRoom({ pixels, points }: Digit, scale: number): { readonly before: number; readonly after: number; readonly middle: number; readonly longer: number } {
+  const dot = DOT / scale, digit = (pixels * points) / dot, quarter = Math.ceil(digit / 4 - 1e-6);
+  return { before: (quarter + 3.5) * dot, after: (quarter + 4.5) * dot, middle: 3.7 * dot, longer: (2 * quarter + 2.5 - digit / 2) * dot };
 }
 
 // So many whole units.

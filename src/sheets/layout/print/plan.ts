@@ -79,7 +79,7 @@ function planOf(workbook: Workbook, index: number, isFitted: boolean, environmen
     const isLong = ({ bottom, right }: CellRange): boolean => (down.end(bottom) / room.height) * (across.end(right) / room.width) * scale ** 2 > MOST_EMPTY;
     const shown = !emptyPages || ranges.some(isLong) ? contents : undefined;
     function* cells(): Generator<PageCells> {
-      for (const area of areas) yield* pagesOfArea(area, room, scale, isFitted, page.order, shown);
+      for (const area of areas) yield* pagesOfArea(area, room, scale, isFitted, page.order, shown, emptyPages && !chosen.length ? contents : undefined);
     }
     return { cells: { [Symbol.iterator]: cells }, size: { ...paper, margins: marginsAt(scale) }, scale, geometry, heads, room: innerAt(scale), environment };
   }

@@ -90,10 +90,11 @@ function contentOf(cell: CellView, look: Look, looks: Looks, align: Side | Sprea
   if (isWord(value) && (look.wrap || rich || keeps || above)) {
     const shown = rich ? undefined : lineOf(value, look, looks, options), text = rich ?? shown!.shown.text;
     const more = { ...(shown?.paint && { paint: shown.paint }), ...above };
-    if (look.wrap && (rich || above || shown!.width > width || /[\r\n]/.test(text as string) || align === 'distributed')) {
+    const most = width + (look.room.longer ?? 0);
+    if (look.wrap && (rich || above || shown!.width > most || /[\r\n]/.test(text as string) || align === 'distributed')) {
       const justifyLast = align === 'distributed' || (align === 'justify' && look.format.align?.justifyLastLine === true);
-      const block = blockOf(text, look, looks, { width: Math.max(width, 1), align, ...(justifyLast && { justifyLast }), ...more });
-      return { block, look, width: look.rotation === 0 || align !== 'left' ? width : block.width, height: block.height };
+      const block = blockOf(text, look, looks, { width: Math.max(most, 1), align, ...(justifyLast && { justifyLast }), ...more });
+      return { block, look, width: look.rotation === 0 || align !== 'left' ? most : block.width, height: block.height };
     }
     if (keeps) {
       const natural = blockOf(text, look, looks, more);

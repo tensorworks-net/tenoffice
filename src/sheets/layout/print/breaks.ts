@@ -106,16 +106,28 @@ export interface ShownPages {
   hasColumns(from: number, to: number): boolean;
   hasPage(range: CellRange): boolean;
 }
+// How far down there is something in some columns, and how far across in some rows. Excel prints no empty pages after the last that
+// has something on it, but all before.
+export interface Ends {
+  bottomOf(columns: PageStretch): number;
+  rightOf(rows: PageStretch): number;
+}
 
 export const rangeOfPage = ({ rows, columns }: PageCells): CellRange => ({ top: rows.from, left: columns.from, bottom: rows.to, right: columns.to });
 
-export function* pagesOfArea(area: Area, room: Room, scale: number, fitted: boolean, order: PageSetup['order'], shown?: ShownPages): Generator<PageCells> {
+export function* pagesOfArea(area: Area, room: Room, scale: number, fitted: boolean, order: PageSetup['order'], shown?: ShownPages, ends?: Ends): Generator<PageCells> {
   const rows = kept(filtered(down(area, room, scale, !fitted), ({ from, to }) => shown?.hasRows(from, to) ?? true));
   const columns = kept(filtered(across(area, room, scale, !fitted), ({ from, to }) => shown?.hasColumns(from, to) ?? true));
   const isShown = (page: PageCells): boolean => shown?.hasPage(rangeOfPage(page)) ?? true;
   if (order === 'overThenDown') {
-    for (const down of rows) for (const across of columns) if (isShown({ rows: down, columns: across })) yield { rows: down, columns: across };
+    for (const down of rows) {
+      const end = down.to === area.range.bottom ? ends?.rightOf(down) ?? Infinity : Infinity;
+      for (const across of columns) if (across.from <= end && isShown({ rows: down, columns: across })) yield { rows: down, columns: across };
+    }
   } else {
-    for (const across of columns) for (const down of rows) if (isShown({ rows: down, columns: across })) yield { rows: down, columns: across };
+    for (const across of columns) {
+      const end = across.to === area.range.right ? ends?.bottomOf(across) ?? Infinity : Infinity;
+      for (const down of rows) if (down.from <= end && isShown({ rows: down, columns: across })) yield { rows: down, columns: across };
+    }
   }
 }

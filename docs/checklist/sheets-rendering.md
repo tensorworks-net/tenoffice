@@ -52,6 +52,9 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
   if it is centered. It keeps 10 dots of each page free for the lines at the edges: that follows from the scales it saved in 1,733 sheets fitted to one page
 - **Letters on paper** take whole dots each, in a size of whole dots: a line of Arial 10 is 0.7 % shorter than its letters are. Lines may so end at another word than
   on the screen, in Excel as here (`print/in-dots.ts`). The outline of a printed grid and the lines of printed headings are 8 dots thick in every size
+- **Empty pages** are printed between others, but not after the last that has something on it: a fill, a border, a space or a formula is something
+- **Lines that are broken** may take all of a column on paper but half a digit and 5.5 dots
+- **A row of one line with a text that takes several** is measured again though the file gives it a height, for Excel measures all rows again that nobody set by hand
 - **To fit a sheet to its pages**, Excel keeps room for repeated rows and columns on every page, also on the one they are from
 - **Text at the bottom of a cell** is 1 pt higher in LibreOffice. In 96 thumbnails by Excel it is where it is here
 - **Letters in cells** do not move closer to each other in Excel and are never joined: in 154 thumbnails that it wrote as WMF each has the same advance whatever
