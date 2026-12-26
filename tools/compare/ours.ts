@@ -53,6 +53,8 @@ async function laidOut(opened: OpenedDocument, most: number, { likeLibreOffice, 
   if (against() && opened.app === 'sheets') opened = { ...opened, document: onLetter(opened.document as Workbook) };
   if (like) opened = { ...opened, document: asInLibreOffice(opened.document as Workbook, own, opened.format) };
   if (likeLibreOffice && opened.app === 'word' && !against()) opened = { ...opened, document: linesAsInLibreOffice(opened.document as WordDocument) };
+  // Word makes its PDFs of the content without its markup (tools/office/check.ps1), and so tracked changes are in them as if accepted.
+  if (against() && opened.app === 'word') opened = { ...opened, document: withoutMarkup(opened.document as WordDocument) };
   for (const page of await pagesOf(opened, asThere as PageEnvironment)) {
     pages.push(page);
     ofPages.set(page, own);
@@ -60,6 +62,8 @@ async function laidOut(opened: OpenedDocument, most: number, { likeLibreOffice, 
   }
   return pages;
 }
+
+const withoutMarkup = (document: WordDocument): WordDocument => ({ ...document, settings: { ...document.settings, hidesChanges: true } });
 
 export const picturesOf = ({ document }: OpenedDocument, pages: readonly Page[]): Promise<Images> =>
   loadImages(document.media, new Set(pages.flatMap(({ scene }) => [...imagesIn(scene)])), { decode: decodeImage, fonts: fontsOf(document) });
