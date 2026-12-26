@@ -11,6 +11,7 @@ export interface FontHint {
   readonly alternatives?: readonly string[];
   readonly kind?: FontKind;
   readonly script?: EastAsianScript;       // that it was made for
+  readonly instead?: string;               // if nobody knows it: goes before that for all fonts
 }
 export type EastAsianScript = 'Jpan' | 'Hang' | 'Hans' | 'Hant';
 
@@ -124,6 +125,19 @@ const BY_NAME: ReadonlyMap<string, readonly string[]> = new Map(Object.entries(T
   name.toLowerCase(), others.split(', '),
 ]));
 
+// Those of our table that come neither with Windows nor with Office.
+const ELSEWHERE = new Set(`Arimo, Tinos, Cousine, Liberation Sans Narrow, Nimbus Sans L, Nimbus Roman No9 L, Nimbus Mono L,
+DejaVu Sans Condensed, DejaVu Serif Condensed, Apple Color Emoji, Menlo, Monaco, Optima, Adobe Garamond Pro, Myriad Pro, Source Sans Pro,
+Source Serif Pro, Minion Pro, Droid Sans, Droid Serif, Bitstream Vera Sans, Bitstream Vera Serif, Bitstream Vera Sans Mono,
+Linux Libertine, Linux Biolinum, Zapf Dingbats, StarSymbol, STSong, PingFang SC, PingFang TC, Hiragino Kaku Gothic Pro,
+Hiragino Mincho Pro, TH Sarabun New, TH SarabunPSK`.toLowerCase().split(/,\s/));
+const hasOffice = (name: string): boolean => BY_NAME.has(name) && !ELSEWHERE.has(name);
+
+// The font that Office takes because the document names it beside one that is not there. It goes before all that we think is like that
+// one (Word 2021: "Gill Sans" with the alternative Segoe UI is Segoe UI, though Gill Sans MT is there).
+const namedInstead = (family: string, hint: FontHint | undefined): string | undefined =>
+  (hasOffice(plain(family)) ? undefined : hint?.alternatives?.find((name) => hasOffice(canonicalName(name))));
+
 const OF_KIND: Readonly<Record<FontKind, readonly string[]>> = {
   sans: `${ARIMO}, DejaVu Sans, Noto Sans, Roboto`.split(', '), serif: `${TINOS}, DejaVu Serif, Noto Serif`.split(', '),
   mono: `${COUSINE}, DejaVu Sans Mono, Menlo, Consolas`.split(', '),
@@ -213,21 +227,21 @@ function alike(family: string, { substitutes }: SubstituteOptions): string[] {
   })];
 }
 
-// Whether it is one for which the application has a font of its own.
-function isUnknown(family: string, { hints, instead }: SubstituteOptions): boolean {
-  const { script, kind } = hints?.get(plain(family)) ?? {};
-  return instead !== undefined && !script && !scriptOfName(family) && kind !== 'symbol' && !BY_NAME.has(canonicalName(family));
+// What the application takes for a font that nobody knows.
+function insteadOf(family: string, { hints, instead }: SubstituteOptions): string | undefined {
+  const { script, kind, instead: own = instead } = hints?.get(plain(family)) ?? {};
+  return script || scriptOfName(family) || kind === 'symbol' || BY_NAME.has(canonicalName(family)) ? undefined : own;
 }
 
 // Families to try for one that a document names, the best first. The first is the font itself.
 export function candidates(family: string, options: SubstituteOptions = {}): string[] {
   const hint = options.hints?.get(plain(family)) ?? {}, { alternatives = [], kind: said } = hint, [usual, others] = forScript(family, hint) ?? [];
   const listed = BY_NAME.get(canonicalName(family)) ?? BY_NAME.get(plain(family));
-  const kind = said ?? kindByName(listed?.join() ?? family), script = usual || listed ? undefined : scriptOfName(family);
-  return [...new Set([...alike(family, options), ...alternatives.flatMap((name) => alike(name, options)),
+  const kind = said ?? kindByName(listed?.join() ?? family), script = usual || listed ? undefined : scriptOfName(family), named = namedInstead(family, hint), instead = insteadOf(family, options);
+  return [...new Set([...(named ? [family, ...alike(named, options)] : []), ...alike(family, options), ...alternatives.flatMap((name) => alike(name, options)),
     ...(usual ? alike(usual, options) : []), ...(others?.split(', ') ?? []),
     ...(script ? OF_SCRIPT[script][kind === 'sans' ? 'sans' : 'serif'][1].split(', ') : []),
-    ...(isUnknown(family, options) ? alike(options.instead!, options) : []),
+    ...(instead ? alike(instead, options) : []),
     ...((HEAVY_NAMES.test(family) && OF_HEAVY[kind]) || []), ...OF_KIND[kind]])];
 }
 
@@ -267,9 +281,11 @@ export class Substitutes {
 
   // The font whose measures text is to have, in small letters: what Office would take, though it is not here.
   measuredAs(family: string): string {
-    const { by, own } = this.choose(family), hint = own && by === 'guess' ? this.document?.hints.get(plain(family)) : undefined;
-    if (own && by === 'guess' && !hint?.alternatives && isUnknown(family, this.document!)) return canonicalName(this.document!.instead!);
-    return canonicalName(hint && !hint.alternatives ? forScript(family, hint)?.[0] ?? family : family);
+    const { by, own } = this.choose(family);
+    const usual = canonicalName([family, ...writtenNames(family)].find((name) => hasOffice(canonicalName(name))) ?? family);
+    if (!own) return usual;
+    const hint = this.document!.hints.get(plain(family)), named = namedInstead(family, hint) ?? (by === 'guess' ? insteadOf(family, this.document!) : undefined);
+    return canonicalName(named ?? (by === 'guess' && hint && !hint.alternatives ? forScript(family, hint)?.[0] : undefined) ?? usual);
   }
 
   private choose(family: string): Choice {
@@ -295,6 +311,6 @@ export class Substitutes {
     if (usual.by === 'name') return usual;
     const own = embedded.get(name)?.[0]?.family;
     if (own !== undefined && this.isThere(own)) return { family: own, by: 'name', own: true };
-    return usual.by === 'table' || !(hints.has(name) || instead) ? usual : { ...shared.find(family, { ...this.options, hints, ...(instead && { instead }) }), own: true };
+    return (usual.by === 'table' && !namedInstead(family, hints.get(name))) || !(hints.has(name) || instead) ? usual : { ...shared.find(family, { ...this.options, hints, ...(instead && { instead }) }), own: true };
   }
 }

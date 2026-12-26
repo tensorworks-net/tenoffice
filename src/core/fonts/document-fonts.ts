@@ -28,10 +28,23 @@ export interface EmbeddedFace {
   readonly isPacked: boolean;
 }
 
-type Source = Pick<OfficeDocument, 'fonts' | 'media'> & { readonly slides?: unknown };
+type Source = Pick<OfficeDocument, 'fonts' | 'media'> & { readonly slides?: unknown; readonly kind?: string; readonly settings?: object };
 
 // PowerPoint 2021 takes Calibri for every font that is not there, whatever kind the file says it is (asked with 14 names, 7 kinds each).
 const FOR_SLIDES: DocumentFonts = { hints: new Map(), embedded: new Map(), instead: 'Calibri' };
+
+// Word 2021 takes Cambria for one that is not there if the file says that it is roman or does not list it, and Calibri for all others,
+// whatever their pitch and PANOSE are. Some it knows by their names. (Asked with 118 names of up to five kinds in .docx and .rtf, each
+// file with a fresh Word: it keeps to what it has once chosen.)
+const FOR_WORD: DocumentFonts = { hints: new Map(), embedded: new Map(), instead: 'Cambria' };
+const NAMES_IN_WORD: readonly (readonly [RegExp, string])[] = [
+  [/^(arial|helv|geneva$)/, 'Arial'], [/^(times ?new|new york$|cg times)/, 'Times New Roman'],
+  [/^(courier|american typewriter$|apple chancery$)/, 'Courier New'], [/^(lucida grande|droid sans|myriad pro)/, 'Segoe UI'],
+  [/^futura/, 'Century Gothic'], [/^cg omega/, 'Candara'], [/^baskerville$/, 'Baskerville Old Face'], [/^proxima nova/, 'Tahoma'],
+  [/^skia$/, 'Verdana'], [/^adobe garamond pro/, 'Garamond'],
+];
+// Documents of OpenDocument are Writer's, which looks for something alike.
+const isOfWord = ({ kind, settings }: Source): boolean => kind === 'word' && (settings as { textRules?: string } | undefined)?.textRules !== 'writer';
 
 // `Fonts` for one document. They share what they know with those for all, and are the same object if the document says
 // nothing, or nothing new since the last time.
@@ -52,20 +65,20 @@ export async function addDocumentFonts(document: Source, faces: FaceSet | undefi
 }
 const added = new WeakSet<EmbeddedFace>();
 
-const known = new WeakMap<object, { readonly own: DocumentFonts | undefined }>();
+const known = new WeakMap<object, { readonly usual: DocumentFonts | undefined; readonly own: DocumentFonts | undefined }>();
 
-export function documentFonts({ fonts, media, slides }: Source): DocumentFonts | undefined {
-  const usual = slides ? FOR_SLIDES : undefined;
+export function documentFonts(document: Source): DocumentFonts | undefined {
+  const { fonts, media, slides } = document, usual = slides ? FOR_SLIDES : isOfWord(document) ? FOR_WORD : undefined;
   if (!fonts) return usual;
   let found = known.get(fonts);
-  if (!found) known.set(fonts, (found = { own: collect(fonts, media, usual) }));
+  if (found?.usual !== usual || !found) known.set(fonts, (found = { usual, own: collect(fonts, media, usual) }));
   return found.own;
 }
 
 function collect(fonts: Readonly<Record<string, FontInfo>>, media: Source['media'], usual: DocumentFonts | undefined): DocumentFonts | undefined {
   const hints = new Map<string, FontHint>(), embedded = new Map<string, readonly EmbeddedFace[]>();
   for (const [name, info] of Object.entries(fonts)) {
-    const hint = hintOf(name, info), faces = facesOf(name, info, media);
+    const hint = usual === FOR_WORD ? hintInWord(name, info) : hintOf(name, info), faces = facesOf(name, info, media);
     if (hint) hints.set(plain(name), hint);
     if (faces.length) embedded.set(plain(name), faces);
   }
@@ -95,6 +108,11 @@ function hintOf(name: string, { alternative, panose = '', charset, family, pitch
     ?? (isMono ? 'mono' : family && KINDS[family]);
   return alternatives.length || kind || script
     ? { ...(alternatives.length && { alternatives }), ...(kind && { kind }), ...(script && { script }) } : undefined;
+}
+
+function hintInWord(name: string, info: FontInfo): FontHint {
+  const known = NAMES_IN_WORD.find(([names]) => names.test(plain(name)))?.[1], hint = hintOf(name, info), alternatives = [...hint?.alternatives ?? [], ...(known ? [known] : [])];
+  return { ...hint, ...(alternatives.length && { alternatives }), instead: info.family === 'roman' ? 'Cambria' : 'Calibri' };
 }
 
 // ---- fonts in the file ----

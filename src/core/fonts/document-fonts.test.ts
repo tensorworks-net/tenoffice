@@ -38,6 +38,20 @@ describe('what a document says about its fonts', () => {
       .toEqual(['Carlito', 'Carlito', 'Carlito', 'Gelasio', 'Liberation Serif', all.resolve('Verdana')]);
     expect(fontsFor({ media: {}, slides: [] }, all).resolve('Nobody')).toBe('Carlito');
   });
+  test('in a document of Word Cambria for a roman one that nobody knows and Calibri for others, but first what the file itself names', () => { // asked of Word 2021
+    const here = fileFonts(['Caladea', 'Carlito', 'Selawik', 'Liberation Sans', 'Liberation Serif', 'Liberation Mono', 'DejaVu Sans'].flatMap((family, i) => readFonts(tinyFont({ family, wider: 10 * i }))));
+    const said = { ...documentWith({ Nobody: { family: 'roman' }, Typed: { family: 'modern', pitch: 'fixed' }, Slim: { panose: '02020603050405020304' }, 'Gill Sans': { alternative: 'Segoe UI', family: 'swiss' },
+      'Courier 12cpi': { family: 'modern' }, 'Verdana, arial': { alternative: 'Times New Roman', family: 'swiss' }, Arial: { alternative: 'Courier New' } }), kind: 'word' };
+    const names = [...Object.keys(said.fonts!), 'Not in the table'], word = fontsFor({ ...said, settings: {} }, here);
+    expect(names.map(word.resolve.bind(word))).toEqual(['Caladea', 'Carlito', 'Carlito', 'Selawik', 'Liberation Mono', 'Liberation Serif', 'Liberation Sans', 'Caladea']);
+    expect(['Nobody', 'Slim', 'Gill Sans'].map((name) => word.metrics(at(name)).ascent)).toEqual(['Cambria', 'Calibri', 'Segoe UI'].map((name) => here.metrics(at(name)).ascent));
+    const writer = fontsFor({ ...said, settings: { textRules: 'writer' } }, here);
+    expect(['Nobody', 'Slim'].map(writer.resolve.bind(writer))).toEqual(['Liberation Serif', 'Liberation Serif']);
+  });
+  test('one of several names in a row has its own measures', () => {
+    const here = fileFonts(readFonts(tinyFont({ family: 'DejaVu Sans' })));
+    expect(here.width('Hello', at('Verdana, arial'))).toBe(here.width('Hello', at('Verdana')));
+  });
   test('nothing said, nothing new', () => {
     expect(fontsFor({ media: {} }, all)).toBe(all);
     expect(fontsFor(documentWith({ Arial: {}, Foo: { family: 'auto', pitch: 'variable', charset: '00', alternative: 'foo' } }), all)).toBe(all);
