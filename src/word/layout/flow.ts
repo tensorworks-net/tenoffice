@@ -437,8 +437,8 @@ class Flow {
     return Math.max(this.#between({ after: before.after, paragraph: before }, format, line) - before.after, 0);
   }
 
-  // The space above a paragraph at the top of a page counts in a new section only, since Word 2013 no longer after a break
-  // (word-rules.docx P2a, P2b, word-rules2.docx Q2c).
+  // The space above a paragraph at the top of a page counts in a new section only, until Word 2010 also if the paragraph has
+  // begun the page itself (word-rules.docx P2a, P2b, word-rules2.docx Q2c, and 104 documents asked in four modes).
   // The space between the paragraph before and this one: that below the one before, and what that above this one is more than
   // it. That is less also by a space below that is not there, as between paragraphs of the same style (word-rules2.docx Q1).
   #gap(format: ParagraphFormat, line: () => Line): number {

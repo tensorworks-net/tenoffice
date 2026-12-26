@@ -6,7 +6,7 @@ import { invertMatrix, type Rect } from '../../core/paint/scene.ts';
 import type { HeaderRoom, SectionProps } from '../model.ts';
 import { thicknessOf } from '../../core/text/strokes.ts';
 import type { Surroundings } from './anchors.ts';
-import { TOLERANCE } from './breaks.ts';
+import { breaksBefore, TOLERANCE } from './breaks.ts';
 import type { Context, Vertical } from './context.ts';
 import { Facts, quoteOf } from './facts.ts';
 import { flow, layStory, type Above, type Flowed, type Room, type Stop } from './flow.ts';
@@ -190,7 +190,7 @@ class PageFiller {
         broken = laid.next !== undefined && laid.next.block >= to && following !== undefined;
         if (laid.next && !broken) {
           return this.#goOn(index, { section: index, at: laid.next,
-            ...(laid.stop !== 'full' && this.#context.spacesAfterBreaks && { hard: true, ...this.#taken(before, laid.next.block) }) });
+            ...(laid.stop !== 'full' && this.#spacesAfterBreak(laid.next) && { hard: true, ...this.#taken(before, laid.next.block) }) });
         }
         if (this.#tables.length && !goesOn) return this.#goOn(index, { section: index, at: { block: to } });
         above = boxes.length === 1 || this.#context.spacesColumns ? before : undefined;
@@ -254,6 +254,11 @@ class PageFiller {
       : this.#asText(marginBox(section.props, this.#start.number, this.#context.document.settings));
   }
 
+  #spacesAfterBreak({ block }: Cursor): boolean {
+    const { spacesAfterBreaks, spacesColumns, source } = this.#context;
+    return spacesColumns || (spacesAfterBreaks && breaksBefore(source.body.format(block)));
+  }
+
   // ---- columns ----
 
   #columns(section: Section, boxes: readonly ColumnBox[], at: Cursor, to: number, lead: Lead | undefined,
@@ -287,7 +292,7 @@ class PageFiller {
         surroundings: { page: this.#asText({ x: 0, y: 0, width: section.props.width, height: section.props.height }),
           margin: this.#body, column: { x, y: this.#body.y, width, height: this.#body.height }, mirrored: this.#mirrored, headers: section.props },
         ...(this.#vertical && { vertical: this.#vertical }), ...((i ? isFull : occupied || notes.isContinued) && { occupied: true }), ...(!i && lead),
-        ...((stop ? stop === 'column' && this.#context.spacesAfterBreaks : !i && this.#start.hard && !this.#bands.length || (occupied && (boxes.length === 1 || !this.#context.spacesColumns))) && { spaceAbove: true }),
+        ...((stop ? stop === 'column' && this.#context.spacesColumns : !i && this.#start.hard && !this.#bands.length || (occupied && (boxes.length === 1 || !this.#context.spacesColumns))) && { spaceAbove: true }),
         ...(tables.length && { tables }),
       }, story, from, to);
       if (!flowed) return undefined;

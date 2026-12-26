@@ -89,11 +89,11 @@ test('paragraphs of one style can leave out the space between them', () => {
     { styles })[0]).toEqual(['10,15 a', '10,25 b', '10,40 c']);
 });
 
-test('space above is dropped at the top of a page, in older documents not after a break', () => {
+test('space above is dropped at the top of a page, in older documents not where the paragraph begins the page itself', () => {
   const next = paragraph('next', { spaceBefore: 7 }), second = (blocks: Parameters<typeof wordDocument>[0]) =>
     ['15', '14'].map((mode) => places(blocks, { settings: { compatibility: { compatibilityMode: mode } } })[1]![0]);
   expect(second([paragraph(lines(10)), next])).toEqual(['10,10 next', '10,10 next']);
-  expect(second([paragraph(`a${PAGE_BREAK}`), next])).toEqual(['10,10 next', '10,17 next']);
+  expect(second([paragraph(`a${PAGE_BREAK}`), next])).toEqual(['10,10 next', '10,10 next']);
   expect(second([paragraph('a'), paragraph('next', { spaceBefore: 7, pageBreakBefore: true })])).toEqual(['10,10 next', '10,17 next']);
   expect(second([paragraph('a', { section: SECTION }), paragraph('next', { spaceBefore: 7, pageBreakBefore: true })])).toEqual(['10,17 next', '10,17 next']);
 });

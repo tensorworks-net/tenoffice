@@ -26,7 +26,9 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 - [x] Space above and below: the larger of the two between paragraphs, both of them with `doNotUseHTMLParagraphAutoSpacing`; automatic (none between items of a list); in lines; contextual, also before and after a table
 - [x] Automatic space vanishes at the edges of cells and at the top of pages, but up to mode 14 not after `pageBreakBefore`. With `doNotUseHTMLParagraphAutoSpacing` it is 5 points everywhere, in lists as well (0794-doc.doc). Word goes by the number beside it then, which we do not keep; it writes 5 itself
-- [x] Space above is dropped at the top of a page, since Word 2013 also after a break; it counts at the start of a section, less the space below the text before it. In older documents it counts after a break too (word-rules.docx P2a, P2b)
+- [x] Space above is dropped at the top of a page, also after a break; it counts at the start of a section, less the space below the text before it, and until Word 2010 with `pageBreakBefore` (word-rules.docx P2a, P2b, and 104 documents asked in four modes)
+- [x] A paragraph that begins with page or column breaks begins behind them: its number, first indent, space and border above are on the new page (asked with 220 documents). The line of a column break
+  alone makes its section no higher until Word 2010
 - [ ] `pageBreakBefore` with a space above of 72 points: Word leaves 62 of it, ours nothing (word-probes.docx U7a, U7c, pages 123 and 127)
 - [ ] A line of nothing but large blanks and a page break stays on a full page in Word; ours takes it to a page of its own (word-probes.docx U8a7, page 135)
 - [x] Keep with next (chains too, up to a page), keep lines together, widow and orphan control, page break before. In cells no paragraph is kept with the next: rows are broken between such in 6 places of the marked files in mode 15 and 2 in older ones. Lines are kept together in them since Word 2013 only
