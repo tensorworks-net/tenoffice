@@ -1,7 +1,7 @@
 // Records as a tree of SpreadsheetML elements, and back. A `Shape` says which record is which element; some elements begin
 // with one record and end with another, and have others inside. What no shape names is left out.
 import { entryOf } from '../../core/entries.ts';
-import { elements, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { elements, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { Reader } from '../../core/ole/biff/bytes.ts';
 import { add, childOf, type Book, type Building, type Field, type Frame, type Source } from './fields.ts';
 import { RECORD, type Records, type RecordWriter } from './records.ts';
@@ -15,6 +15,7 @@ export interface Shape {
   readonly group?: string;                 // an element around all of them, which has no record
   readonly front?: number;                 // an empty record that stands in front of it
   readonly back?: number;                  // and one behind its end
+  readonly first?: string;                 // the element that begins it, of which there is a record even where there is none
   readonly uri?: string;                   // of the extension it is in
   readonly version?: number;               // of the Excel that first had this extension
   readonly extra?: string;                 // the attribute it is written for, in front of the element's usual record
@@ -23,7 +24,7 @@ export interface Shape {
   readonly only?: 'reading' | 'writing';   // for the other way there is another shape
   readonly isMore?: true;                  // no element: it says more of the one that it is in, whose name it has
 }
-type Options = Partial<Pick<Shape, 'inside' | 'group' | 'front' | 'back' | 'uri' | 'version' | 'extra' | 'as' | 'when' | 'only'>>;
+type Options = Partial<Pick<Shape, 'inside' | 'group' | 'front' | 'back' | 'first' | 'uri' | 'version' | 'extra' | 'as' | 'when' | 'only'>>;
 
 export const one = (record: number, name: string, fields: readonly Field[] = [], options: Options = {}): Shape => ({
   record, name, fields, ...options,
@@ -69,6 +70,7 @@ export class Shapes {
   }
 
   moreOf(name: string): readonly Shape[] { return this.#more.get(name) ?? []; }
+  isFirst(name: string, parent: string): boolean { return this.ofName(parent, undefined, undefined).some(({ first }) => first === name); }
   isGroup(name: string): boolean { return this.#groups.has(name); }
   versionOf(uri = ''): number { return this.#versions.get(uri.toUpperCase()) ?? VERSION; }
 }
@@ -114,6 +116,10 @@ export function readTree(
       damaged(type);
     }
     if (shape.isMore) continue;
+    if (top && !element.children.length && shapes.isFirst(shape.name, top.frame.element.name)) {
+      top.frame.element.children.splice(top.frame.element.children.indexOf(element), 1);
+      continue;
+    }
     if (shape.end !== undefined || !top) stack.push({ frame, end: shape.end });
     // What older programs know of the same follows
     else if (shape.extra !== undefined
@@ -145,11 +151,12 @@ export function writeTree(records: RecordWriter, root: XmlElement, shapes: Shape
       else if (/^x\d*:extLst$/.test(name)) for (const extension of elements(element, 'x:ext')) writeExtension(extension, parent);
       return;
     }
-    for (const { record, end, front, back, fields, extra, when } of found) {
+    for (const { record, end, front, back, first, fields, extra, when } of found) {
       if ((extra !== undefined && entryOf(attributes, extra) === undefined) || when?.(source) === false) continue;
       if (front !== undefined) records.record(front);
       records.record(record, (out) => { for (const field of fields) field.write(out, source, book); });
       if (end === undefined) continue;
+      if (first && !elements(element, first).length) for (const { record, fields } of shapes.ofName(first, name, root.name)) records.record(record, (out) => { for (const field of fields) field.write(out, { element: xml(first), parent: source }, book); });
       for (const { record, end, fields, when } of shapes.moreOf(name)) {
         if (when?.(source) === false) continue;
         records.record(record, (out) => { for (const field of fields) field.write(out, source, book); });

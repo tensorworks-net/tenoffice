@@ -4,6 +4,7 @@
 import { entryOf } from '../../core/entries.ts';
 import { isKnownFunction } from '../formula/functions/index.ts';
 import { tokenize, type Token } from '../formula/tokens.ts';
+import { parseArea } from '../refs.ts';
 import { fullReference } from '../tables.ts';
 
 const FUTURE = new Set(
@@ -90,6 +91,7 @@ export function writeFormula(formula: string, table?: string): string {
     // Behind the #REF! of a sheet that is gone we have what was looked for there. Excel shows that too, but does not open a file with it.
     if (type === 'error') return text.startsWith('#REF!') ? '#REF!' : text;
     if (type !== 'table') return text;
+    if (parseArea(text.slice(0, text.indexOf('[')))) return '#REF!'; // no table can have the name of a cell, and Excel does not open a file with this
     const optional = OPTIONAL.exec(text)?.[1];
     return optional !== undefined && parameters.has(optional.toUpperCase()) ? `_xlop.${optional}` : fullReference(text, table);
   });

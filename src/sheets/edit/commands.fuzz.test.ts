@@ -25,8 +25,8 @@ const START = workbook([
     validations: [{ ranges: 'B2:B9', type: 'list', formulas: ['"east,west"'] }],
     comments: [{ id: 'c', cell: 'C3', text: { blocks: [] } }], links: [{ range: 'A2', link: { url: 'https://example.com' } }],
   }),
-  sheet('T', { A1: 'Item', B1: 'Price', A2: 'pen', B2: 2, A3: 'ink', B3: '=T1[@Item]', C3: '=SUM(T1[Price])', A6: '=S!C2', F1: 'hidden' }, {
-    tables: [{ id: 't', name: 'T1', range: 'A1:B3', columns: [{ name: 'Item' }, { name: 'Price' }], filter: { range: 'A1:B3' } }],
+  sheet('T', { A1: 'Item', B1: 'Price', A2: 'pen', B2: 2, A3: 'ink', B3: '=Pens[@Item]', C3: '=SUM(Pens[Price])', A6: '=S!C2', F1: 'hidden' }, {
+    tables: [{ id: 't', name: 'Pens', range: 'A1:B3', columns: [{ name: 'Item' }, { name: 'Price' }], filter: { range: 'A1:B3' } }],
   }),
 ], { names: [{ name: 'Rate', formula: 'S!$C$2' }], theme: OFFICE_THEME, styles: { Normal: { format: {} } } });
 

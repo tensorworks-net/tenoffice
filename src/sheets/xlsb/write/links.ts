@@ -44,13 +44,15 @@ export class LinkWriter {
     return this.registry.formula(text, sheet, options);
   }
 
-  // Records for the names. Their formulas are written now, for they may add to the lists.
-  names(failed: (name: string) => void): (records: RecordWriter) => void {
+  // Records for the names. Their formulas are written now, for they may add to the lists. `all` has some at the end that no
+  // formula knows: those of slicers, without which Excel does not open the workbook.
+  names(all: readonly XmlElement[], failed: (name: string) => void): (records: RecordWriter) => void {
     const { names } = this.registry, written: ((records: RecordWriter) => void)[] = [];
     for (let i = 0; i < names.length; i++) {
       const element = this.#elements[i];
       written.push(element ? this.#name(element, failed) : added(names[i]!));
     }
+    for (const element of all.slice(this.#elements.length)) written.push(this.#name(element, failed));
     return (records) => { for (const write of written) write(records); };
   }
 

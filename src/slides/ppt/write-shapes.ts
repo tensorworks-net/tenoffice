@@ -97,7 +97,7 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
       }
     },
     props: (drawing) => (drawing.type === 'table' ? tableProps(drawing) : drawing.type === 'object' ? { pictureId: objectOf(drawing) } : isLoose(resolveDrawing(drawing, sheet), sheet, environment) ? { fFitShapeToText: false } : undefined),
-    metro: blotted, enough: { scheme: schemeColor, text: (drawing, child) => isTextEnough(drawing, child) && deck.objects.saysAll(drawing) && !(drawing.placeholder && onMaster) && !(drawing.type === 'shape' && shrinking(bodyOf(drawing, sheet))) && (theme.minor.latin === deck.plainFont || !leavesFont(drawing)) },
+    metro: (drawing) => blotted(placed(drawing, sheet)), enough: { scheme: schemeColor, text: (drawing, child) => isTextEnough(drawing, child) && deck.objects.saysAll(drawing) && !(drawing.placeholder && onMaster) && !(drawing.type === 'shape' && shrinking(bodyOf(drawing, sheet))) && (theme.minor.latin === deck.plainFont || !leavesFont(drawing)) },
     records: (drawing, frame, child) => {
       const written = textOf(drawing), data = clientData(drawing, written?.nine);
       return [
@@ -223,12 +223,16 @@ const leavesFont = (drawing: Drawing): boolean =>
 const isEmpty = (text: RichText | undefined): boolean =>
   !text || (text.blocks.length < 2 && text.blocks.every((block) => isParagraph(block) && !block.content.length && !block.mark && !Object.keys(block.props).length));
 
-// PowerPoint hides what is written in the DrawingML, for old versions change only the records.
+// Where a placeholder is that has it from the layout. PowerPoint looks there only for shapes that name the one they were made
+// from (hspMaster); others whose DrawingML has no place have no size, whatever their anchor says.
+function placed(drawing: Drawing, sheet: Sheet): Drawing {
+  const frame = drawing.placeholder && !drawing.frame ? resolveDrawing(drawing, sheet).frame : undefined;
+  return frame ? { ...drawing, frame } : drawing;
+}
+
+// PowerPoint hides what is written in the DrawingML, for old versions change only the records. Not so in tables: there it is
+// what PowerPoint shows.
 function blotted(drawing: Drawing): Drawing {
-  if (drawing.type === 'table') {
-    const { table } = drawing;
-    return { ...drawing, table: { ...table, rows: table.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, text: blot(cell.text) })) })) } };
-  }
   return drawing.type === 'shape' && drawing.text && !isWordArt(drawing) ? { ...drawing, text: blot(drawing.text) } : drawing;
 }
 

@@ -43,7 +43,7 @@ function anySelection(book: Workbook, dice: Dice): SheetSelection {
   return edit.select(index, ranges, { row: top, column: left });
 }
 const axis = (dice: Dice) => pick(dice, ['rows', 'columns'] as const);
-const TEXTS = ['12', 'abc', '=A1+B2', '=SUM(A1:C3)', '1/2/2026', '50%', '=S!A1', '', "'x", '=T1[Price]'];
+const TEXTS = ['12', 'abc', '=A1+B2', '=SUM(A1:C3)', '1/2/2026', '50%', '=S!A1', '', "'x", '=Pens[Price]'];
 
 const NONE = { ops: [] } as const;
 // A cell in each table and pivot table.

@@ -91,7 +91,7 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
       list.forEach((one, i) => { if (!numbers.has(serialize(one))) numbers.set(serialize(one), i); });
     }
     for (const { part, type, write: how } of waiting) write(file, part, type, how);
-    const names = links.names((name) => warn({ message: `The formula of the name ${name} cannot be written in this format` }));
+    const names = links.names([...elements(child(root, 'x:definedNames'), 'x:definedName')], (name) => warn({ message: `The formula of the name ${name} cannot be written in this format` }));
     const others = externalsOf(root), { books } = links.registry;
     books.slice(others.length).forEach(({ target = '' }) => {
       const own = `${EXTERNAL}${externals.length + 1}.bin`;

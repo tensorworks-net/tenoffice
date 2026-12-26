@@ -52,7 +52,7 @@ const parents = (isShort: boolean): readonly Field[] => [
 const MOST_PARENTS = 127;
 
 export const SLICER_CACHE_SHAPES: readonly Shape[] = [
-  many(1077, 1078, 'x14:slicerCacheDefinition', [text('name'), text('sourceName')], { front: 1075, back: 1076 }),
+  many(1077, 1078, 'x14:slicerCacheDefinition', [text('name'), text('sourceName')], { front: 1075, back: 1076, first: 'x14:pivotTables' }), // which Excel misses in the slicers of tables
   one(1085, 'x14:pivotTables', [several('x14:pivotTable', [u32('tabId'), text('name')])]),
   many(1100, 1101, 'x14:tabular', [skip(4), u32('pivotCacheId'), flags(1, SORTED, CROSS, '+customListSort', '+showMissing', 2)], { group: 'x14:data' }),
   one(1102, 'x14:items', [several('x14:i', [u32('x'), flags(1, 's', 'nd', 6)])]),

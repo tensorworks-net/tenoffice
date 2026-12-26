@@ -105,6 +105,13 @@ test('the text is only in the old records: in the DrawingML beside them it is bl
   expect(seen.some((xml) => xml.includes('secret'))).toBe(false);
 });
 
+test('but not in tables, where PowerPoint shows what is there', async () => {
+  const table = { columns: [{ id: 'a', width: 100 }], rows: [{ id: 'b', height: 20, cells: [{ text: richText('Grit') }] }] };
+  const [slide] = openFile(await write(withSlide({ shapes: [{ type: 'table', id: '2', frame: { x: 0, y: 0, width: 100, height: 20 }, table }] })), {}).all(T.Slide);
+  const { shapes } = readShapes(records(findRecord(records(slide!), T.Drawing)!)[0]!);
+  expect([...readZip(shapes[0]!.props.metroBlob!).values()].some((entry) => new TextDecoder().decode(entry.read()).includes('<a:t>Grit</a:t>'))).toBe(true);
+});
+
 test('levels of a list that say nothing stay where they are', async () => {
   const [shape] = await shapes(box('2', { listStyle: { levels: [{}, {}, { character: { bold: true } }, {}] }, text: richText([paragraph('deep', { level: 2 })]) }));
   expect(shape).toMatchObject({ listStyle: { levels: [{}, {}, { character: { bold: true } }] } });
