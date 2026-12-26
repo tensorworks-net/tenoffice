@@ -3,10 +3,10 @@
 # With -Record it also says every text, value and place, and saves each document in its own format to <To>\saved: what record.ts makes
 # the files in test/office of, which stand in for Office where there is none.
 #
-#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File check.ps1 -App word -From <directory> -To <directory> [-Match edited-*] [-Look] [-Record]
+#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File check.ps1 -App word -From <directory> -To <directory> [-Match edited-*] [-Look or -Pdf] [-Record]
 #
 # One line of JSON for each document goes to <To>\<App>.jsonl at once, so that nothing is lost if a program has to be ended.
-param([Parameter(Mandatory)][ValidateSet('word', 'excel', 'powerpoint')][string]$App, [Parameter(Mandatory)][string]$From, [Parameter(Mandatory)][string]$To, [string]$Match = '*', [switch]$Look, [switch]$Record, [int]$Width = 960)
+param([Parameter(Mandatory)][ValidateSet('word', 'excel', 'powerpoint')][string]$App, [Parameter(Mandatory)][string]$From, [Parameter(Mandatory)][string]$To, [string]$Match = '*', [switch]$Look, [switch]$Pdf, [switch]$Record, [int]$Width = 960)
 $ErrorActionPreference = 'Stop'
 $kinds = @{ word = 'docx', 'doc', 'rtf', 'odt'; excel = 'xlsx', 'xlsb', 'xls', 'ods'; powerpoint = 'pptx', 'ppt', 'odp' }[$App]
 $process = @{ word = 'winword'; excel = 'excel'; powerpoint = 'powerpnt' }[$App]
@@ -52,7 +52,7 @@ try {
           $document = $program.Documents.Open($file.FullName, $false, $true, $false, 'none', 'none', $false, '', '', 0, [Type]::Missing, $false, $false, [Type]::Missing, $true)
           $about.opened = $true; $about.pages = $document.ComputeStatistics(2); $about.words = $document.ComputeStatistics(0); $about.tables = $document.Tables.Count; $about.changes = $document.Revisions.Count
           $about.shapes = $document.Shapes.Count; $about.inline = $document.InlineShapes.Count; $about.fields = $document.Fields.Count; $about.mode = $document.CompatibilityMode
-          if ($Look) { $document.ExportAsFixedFormat("$target.pdf", 17) }
+          if ($Look -or $Pdf) { $document.ExportAsFixedFormat("$target.pdf", 17) }
           # The path has to be a string of its own: with what Join-Path gives Word waits for ever.
           if ($Record) { $about.text = $document.Content.Text; $document.SaveAs2("$saved\$($file.Name)", $format[$file.Extension.TrimStart('.')], $false, [Type]::Missing, $false) }
           $document.Close(0)
@@ -82,7 +82,7 @@ try {
           }
           $about.examples = @($wrong)
           if ($Record) { $document.SaveAs((Join-Path $saved $file.Name), $format[$file.Extension.TrimStart('.')]) }
-          if ($Look) { try { $document.ExportAsFixedFormat(0, "$target.pdf") } catch { $about.look = $_.Exception.Message } }
+          if ($Look -or $Pdf) { try { $document.ExportAsFixedFormat(0, "$target.pdf") } catch { $about.look = $_.Exception.Message } }
           $document.Close($false)
         }
         'powerpoint' {
@@ -94,6 +94,7 @@ try {
             if ($Look) { $slide.Export("$target-$($slide.SlideIndex).png", 'PNG', $Width, [int]($Width * $document.PageSetup.SlideHeight / $document.PageSetup.SlideWidth)) }
           }
           $about.passages = @($about.passages | Select-Object -Unique)
+          if ($Pdf) { $document.SaveAs("$target.pdf", 32) }
           if ($Record) {
             $about.places = @(foreach ($slide in $document.Slides) { , @(foreach ($shape in $slide.Shapes) {
               $text = if ($shape.HasTextFrame) { $shape.TextFrame2.TextRange.Text } else { '' }

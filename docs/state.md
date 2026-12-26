@@ -22,8 +22,12 @@ Of 12 million formulas in real workbooks 99.4 % give what the file says. Documen
 that anybody would see, as far as `test/losses.corpus.ts` has looked (300 of each kind).
 
 **Word, Excel and PowerPoint 2021 open what we write** (2026-12-26, on Evan's computer, see "In real Office" in `development.md`): 96 examples in
-11 formats, and 36 real documents of the corpus, each as it was and after random edits. Before that they refused every .doc, half of the .xls and
+11 formats; real documents of the corpus, each as it was and after 25 random edits (seeds 7001 to 7004); each kind of edit by itself; and all 60
+kinds of charts with one to three series in .pptx, .ppt, .docx, .doc, .xlsx, .xlsb and .xls. Before that they refused every .doc, half of the .xls and
 .ppt, and some of each other format but .rtf, .odt and .ods. What they made of the examples is in `test/office`, and the tests hold us to it without them.
+
+**Charts look as in PowerPoint 2021**, compared picture by picture: the kinds since 2016, flat ones, pies of pies (to half a point), 3-D ones (their
+corners 3 to 9 points off), surfaces and contours (also their light). Open: the connecting lines of a waterfall are a little darker there.
 What they still show otherwise:
 
 - .odp in PowerPoint: a slide with a background of its own has that of its master. PowerPoint and LibreOffice mean opposite things by
@@ -32,7 +36,7 @@ What they still show otherwise:
 - .ppt in PowerPoint: text has no glow (`neon`), and a round gradient of a background is a straight one (`planets`).
 - Real documents were only opened and counted, not looked at.
 
-The last complete run of the suite, on 2026-12-26: all 7,906 tests passed; no type errors.
+The last complete run of the suite, on 2026-12-26: all 7,986 tests passed; no type errors. Every commit since the repo is on GitHub had such a run.
 
 ## Known faults
 

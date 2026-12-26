@@ -22,7 +22,7 @@ for (const [family, { faces }] of Object.entries(index.families)) {
 }
 
 // With the measures of Office's fonts where it is Word's own pages that ours are compared with.
-export const fonts: FileFonts = labFonts(process.env.AGAINST === 'word' ? { likeOffice: true, lineMeasures: 'windows', fallbacks: [] } : {});
+export const fonts: FileFonts = labFonts(process.env.AGAINST ? { likeOffice: true, lineMeasures: 'windows', fallbacks: [] } : {});
 
 // The same with what a document says about its fonts. Those in its file are loaded, as a page has to do it, too.
 // DOCUMENT_FONTS=no goes without, to see what that brings.

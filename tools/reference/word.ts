@@ -20,6 +20,25 @@ async function fetched(url: string): Promise<Response> {
   return response;
 }
 
+// Lays out what a program made of a document as a reference: its PDF, the words in it, and pictures of the first pages. False: it was there.
+export async function keepPdf({ sha256, path, format }: Pick<CorpusDocument, 'sha256' | 'path' | 'format'>, among: string, program: string, data: () => Promise<Uint8Array>): Promise<boolean> {
+  const target = join(LAB, among, sha256), pdf = join(target, 'doc.pdf'), started = Date.now();
+  if (existsSync(join(target, 'meta.json'))) return false;
+  await mkdir(target, { recursive: true });
+  await writeFile(pdf, await data());
+  const info = await run('pdfinfo', [pdf], { timeout: 60_000 }), pages = Number(/^Pages:\s+(\d+)/m.exec(info.stdout)?.[1] ?? 0), saved = /^CreationDate:\s+(.*)$/m.exec(info.stdout)?.[1];
+  const text = await run('pdftotext', ['-bbox-layout', pdf, '-'], { timeout: 60_000 });
+  await run('pdftoppm', ['-png', '-r', String(DPI), '-l', String(PICTURES), pdf, join(target, 'page')], { timeout: 300_000 });
+  for (const name of await readdir(target)) {
+    const number = /^page-(\d+)\.png$/.exec(name)?.[1];
+    if (number) await rename(join(target, name), join(target, `page-${String(Number(number)).padStart(3, '0')}.png`));
+  }
+  await writeFile(join(target, 'text.json'), JSON.stringify(parseBoxes(text.stdout)));
+  const meta: ReferenceMeta = { sha256, path, format, status: 'ok', pages, dpi: DPI, libreoffice: `none: ${program}`, milliseconds: Date.now() - started, rendered: new Date(saved ?? started).toISOString() };
+  await writeFile(join(target, 'meta.json'), JSON.stringify(meta, null, '\t'));
+  return true;
+}
+
 async function main(): Promise<void> {
   const { sources }: { sources: { name: string; git?: { url: string; commit: string } }[] } = JSON.parse(await readFile(join(import.meta.dirname, '../corpus/sources.json'), 'utf8'));
   const { url, commit } = sources.find(({ name }) => name === SOURCE)!.git!, repository = new URL(url).pathname.slice(1);
@@ -27,23 +46,8 @@ async function main(): Promise<void> {
   const there = new Set(tree.map(({ path }) => path)), pdfOf = (path: string) => path.replace(/^[^/]*\//, '').replace(/\.docx$/, '.pdf');
   const documents = (await readIndex()).documents.filter(({ source, path }) => source === SOURCE && path.endsWith('.docx') && there.has(pdfOf(path)));
   let count = 0;
-  const fetchOne = async ({ sha256, path, format }: CorpusDocument): Promise<void> => {
-    const target = join(LAB, 'reference-word', sha256), pdf = join(target, 'doc.pdf'), started = Date.now();
-    if (existsSync(join(target, 'meta.json'))) return;
-    await mkdir(target, { recursive: true });
-    const data = await (await fetched(`https://raw.githubusercontent.com/${repository}/${commit}/${pdfOf(path)}`)).arrayBuffer();
-    await writeFile(pdf, new Uint8Array(data));
-    const info = await run('pdfinfo', [pdf], { timeout: 60_000 }), pages = Number(/^Pages:\s+(\d+)/m.exec(info.stdout)?.[1] ?? 0), saved = /^CreationDate:\s+(.*)$/m.exec(info.stdout)?.[1];
-    const text = await run('pdftotext', ['-bbox-layout', pdf, '-'], { timeout: 60_000 });
-    await run('pdftoppm', ['-png', '-r', String(DPI), '-l', String(PICTURES), pdf, join(target, 'page')], { timeout: 300_000 });
-    for (const name of await readdir(target)) {
-      const number = /^page-(\d+)\.png$/.exec(name)?.[1];
-      if (number) await rename(join(target, name), join(target, `page-${String(Number(number)).padStart(3, '0')}.png`));
-    }
-    await writeFile(join(target, 'text.json'), JSON.stringify(parseBoxes(text.stdout)));
-    const meta: ReferenceMeta = { sha256, path, format, status: 'ok', pages, dpi: DPI, libreoffice: 'none: Word 16 for Mac', milliseconds: Date.now() - started, rendered: new Date(saved ?? started).toISOString() };
-    await writeFile(join(target, 'meta.json'), JSON.stringify(meta, null, '\t'));
-    count++;
+  const fetchOne = async (document: CorpusDocument): Promise<void> => {
+    if (await keepPdf(document, 'reference-word', 'Word 16 for Mac', async () => new Uint8Array(await (await fetched(`https://raw.githubusercontent.com/${repository}/${commit}/${pdfOf(document.path)}`)).arrayBuffer()))) count++;
   };
   await pool(documents, 3, (document) => fetchOne(document).catch((error: unknown) => console.log(document.path, String(error).split('\n')[0])));
   console.log(`${count} new, ${documents.length} in all`);

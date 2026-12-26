@@ -8,6 +8,8 @@
 //                                                             each kind by itself; for all applications or the one that is named
 //   ./dev node tools/compare/run.ts --word                    against Word instead, with some 230 documents that there are PDFs of by
 //                                                             Word; also with --only and --show (tools/reference/word.ts fetches them)
+//   ./dev small node tools/compare/run.ts slides --office     against PowerPoint, Word or Excel for Windows, with those that
+//                                                             tools/reference/office.ts has laid out
 //   ./dev node tools/compare/run.ts --show tdf12345 --page 2  one page: reference, ours and both, in one PNG to pull (--height 1000)
 //
 // More than a few documents wait for one of the places for long jobs on the server by themselves. What LibreOffice has not
@@ -58,6 +60,7 @@ async function main(): Promise<void> {
       only: { type: 'string', multiple: true },
       written: { type: 'string', multiple: true },
       word: { type: 'boolean' },
+      office: { type: 'boolean' },
       show: { type: 'string' },
       page: { type: 'string', default: '1' },
       height: { type: 'string', default: '1000' },
@@ -73,7 +76,7 @@ async function main(): Promise<void> {
     progress: (done, of) => { if (process.stderr.isTTY || done % 100 === 0) process.stderr.write(`${done} of ${of}\r`); },
   };
   const app = positionals[0] as App;
-  if (values.word) process.env.AGAINST = 'word';
+  if (values.word || values.office) process.env.AGAINST = values.office ? 'office' : 'word';
   if (!APPS.includes(app) && !values.only && !values.word && !values.written && !values.show) throw new Error(`Say which: ${APPS.join(', ')}, or --only, --written or --show a document`);
 
   if (values.show) {
@@ -115,9 +118,10 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (values.word) {
+  if (values.word || values.office) {
     if (await ranInQueue()) return;
-    await report((await corpus()).filter(({ sha256 }) => hasReference(sha256)), join(LAB, 'compare/against-word'));
+    const documents = (await corpus()).filter((document) => hasReference(document.sha256) && (!app || document.app === app) && (!values.format || values.format.includes(document.format)));
+    await report(documents, join(LAB, `compare/against-${process.env.AGAINST}`, app ?? ''));
     return;
   }
 

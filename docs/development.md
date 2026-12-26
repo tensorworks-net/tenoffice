@@ -49,6 +49,12 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   it anywhere. No test can say whether Office opens a file that is written otherwise than it was then. For that, after a change to how files
   are written: `samples.ts <directory> --only made --changed` gives those that are, and `check.ps1` opens them. A file that Office refuses goes
   to `test/office/refused`, with a rule in `test/strict` that finds why.
+  `--only edited --edited 9 --steps 25 --seed 7005` makes real documents after random edits, `--only commands` the largest example after each kind of
+  edit by itself, `--only charts` every kind of chart. `--trace <id or name>` writes one of the edited ones after each of its edits: opened in turn, they
+  show which edit broke it. `pairs.sh <picture.png> <file.pptx…>` puts PowerPoint's drawing and ours side by side.
+- **How far we are from Office itself**: `samples.ts <dir> --only real --edited 30 --seed 1` picks harmless documents of the corpus, `check.ps1 -Pdf` has
+  Office save a PDF of each, `node tools/reference/office.ts <directory of the PDFs>` lays these out as references on the server, and
+  `./dev small node tools/compare/run.ts slides --office` (or `word`, `sheets`) measures us against them, with a list of the worst. Take other seeds for more.
 - **What Excel calculates**: `test/office/formulas.json` has formulas with Excel's answers, and `test/formulas-excel.test.ts` holds us to them. For new
   ones: `test/formulas-random.corpus.ts --ask <dir>` writes workbooks, `tools/office/calculate.ps1` has Excel calculate them, `--answers <dir>`
   (same `--each`, with `--errors`) compares, `--record` keeps what agrees. Count with a seed that nobody has corrected anything by. `calculate.ps1`
