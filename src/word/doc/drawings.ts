@@ -16,7 +16,7 @@ import { Bytes } from './bytes.ts';
 import { recordAt, records, type OleRecord } from '../../core/ole/records.ts';
 import { DamagedError } from '../../core/error.ts';
 import { findStorage, hasStream, isCfb, readCfb, readStream, writeCfb, type CfbStorage } from '../../core/package/cfb.ts';
-import { unzlib } from '../../core/package/inflate.ts';
+import type { Room } from '../../core/package/room.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
 import { emu } from '../../core/units.ts';
@@ -32,6 +32,7 @@ export interface DrawingSources {
   readonly headersFrom: number;            // the characters that are headers
   readonly headersTo: number;
   readonly file: CfbStorage | undefined;
+  readonly size: number;                   // of the whole file
   readonly text: (isHeader: boolean, index: number) => RichText | undefined; // of a text box
   readonly textOf: (isHeader: boolean, shape: number) => number | undefined; // which one a shape has
   readonly theme: () => Theme | undefined;
@@ -64,7 +65,7 @@ export class Drawings {
   constructor(sources: DrawingSources) {
     this.#sources = sources;
     const { group } = sources, first = group && recordAt(group, 0);
-    this.pictures = new ArtPictures(first, sources.main, ({ message }) => sources.warn(message));
+    this.pictures = new ArtPictures(first, sources.main, ({ message }) => sources.warn(message), undefined, sources.size);
     // After what holds for all come the drawings, each behind a byte that says whose it is.
     const parts = new Map<number, OleRecord>();
     for (let at = first ? 8 + first.data.length : Infinity; at + 9 <= (group?.length ?? 0);) {
@@ -204,7 +205,7 @@ export class Drawings {
   // Each is a storage of its own, with a number for a name. What it looks like is the picture in the text, or before Word 97
   // in the storage.
   object(instruction: string, number: number, picture: InlineDrawing | undefined): InlineDrawing | undefined {
-    const { file, data: stream } = this.#sources, storage = file && (findStorage(file, `ObjectPool/_${number}`) ?? lockedObject(stream, number));
+    const { file, data: stream } = this.#sources, storage = file && (findStorage(file, `ObjectPool/_${number}`) ?? lockedObject(stream, number, this.pictures.room));
     if (!storage) return undefined;
     const program = /^\w+\s+([^\s\\]\S*)/.exec(instruction)?.[1], info = readStream(storage, '\x03ObjInfo'), embedded = readStream(storage, 'Package');
     const type = Object.entries(PACKAGES).find(([name]) => program?.startsWith(name))?.[1];
@@ -244,12 +245,12 @@ function objectOf(picture: Picture, text: RichText | undefined): Drawing {
 }
 
 // FOBJH (2.9.94): in a file with a password, an object is a file in the Data stream.
-function lockedObject(stream: Uint8Array, at: number): CfbStorage | undefined {
+function lockedObject(stream: Uint8Array, at: number, room: Room): CfbStorage | undefined {
   if (at < 0 || at + 8 > stream.length) return undefined;
   const reader = new Reader(stream, at), head = reader.u16(), isCompressed = (reader.u16() & 1) !== 0, size = reader.u32() - 8;
   if (head !== 8 || size <= 0 || size > reader.left) return undefined;
   try {
-    const data = reader.bytes(size), file = isCompressed ? unzlib(data) : data;
+    const data = reader.bytes(size), file = isCompressed ? room.unzlib(data) : data;
     return isCfb(file) ? readCfb(file) : undefined;
   } catch (error) {
     if (error instanceof DamagedError) return undefined;

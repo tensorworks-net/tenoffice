@@ -46,19 +46,19 @@ export const onSlides = (presentation: Presentation, presets?: Presets): LookOpt
 
 // ---- text ----
 
-// The drawing whose text is at a path, and in which cell of it.
+// The drawing whose text is at a path, and in which cell of it. The titles and labels of a chart are texts as well.
 export function ownerOf(document: unknown, path: Path): { readonly drawing: Drawing; readonly path: Path; readonly cell?: { readonly row: number; readonly column: number } } | undefined {
   if (path.at(-1) !== 'text') return undefined;
   const cell = path.at(-3) === 'cells' ? { row: path.at(-4) as number, column: path.at(-2) as number } : undefined, isPoint = path.at(-3) === 'points' && path.at(-4) === 'content';
-  const at = path.slice(0, cell ? -6 : isPoint ? -4 : -1), drawing = drawingAt(document, at);
+  const chart = path.lastIndexOf('chart'), at = path.slice(0, chart > 0 ? chart : cell ? -6 : isPoint ? -4 : -1), drawing = drawingAt(document, at);
   return drawing && { drawing, path: at, ...(cell && { cell }) };
 }
 
 // The formatting of a level in a text, before what its paragraphs and characters say themselves.
 function levelAt(presentation: Presentation, path: Path, props: ParagraphProps): { readonly paragraph: ParagraphProps; readonly character: CharacterProps } {
   const owner = ownerOf(presentation, path), sheet = owner && sheetAt(presentation, path);
-  // How a diagram shows its texts, the layout finds out: see `inDiagrams` of slides/layout/diagram.
-  if (!sheet || owner.drawing.type === 'diagram') return { paragraph: props, character: {} };
+  // How a diagram or a chart shows its texts, the layout finds out: `inDiagrams` of slides/layout/diagram, `inCharts` of slides/layout.
+  if (!sheet || owner.drawing.type === 'diagram' || owner.drawing.type === 'chart' || owner.drawing.type === 'object') return { paragraph: props, character: {} };
   if (owner.drawing.type === 'shape') {
     const { paragraph = props, character = {} } = paragraphOf(owner.drawing, props, sheet);
     return { paragraph, character };

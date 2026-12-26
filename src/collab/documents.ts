@@ -4,6 +4,7 @@
 import { decodeDocument, encodeDocument } from '../core/edit/binary/index.ts';
 import type { Change } from '../core/edit/change.ts';
 import { Editor, type EditorOptions, type Session } from '../core/edit/editor.ts';
+import { lastSeqOf } from '../core/edit/typing.ts';
 import { joined } from './storage.ts';
 
 export interface Documents<D, S = unknown> {
@@ -80,12 +81,15 @@ export interface Opening {
   readonly waits?: boolean;
 }
 
+// Throws if one of the changes does not go with what came before it. Whoever went on without it would store what is left.
 export function editorOf<D, S>({ edit, mayUndo }: Documents<D, S>, document: D, { people, ...options }: Opening): Editor<D, S> {
-  return (edit ?? ((document, options) => new Editor<D, S>(document, options)))(document, {
+  const editor = (edit ?? ((document, options) => new Editor<D, S>(document, options)))(document, {
     ...options,
     mayUndo: (client, other) => {
       const who = people.of(client), whose = people.of(other);
       return client === SERVER || (who !== undefined && whose !== undefined && (who === whose || (mayUndo?.(who, whose) ?? false)));
     },
-  });
+  }), { version } = editor;
+  if (options.changes.some((change) => lastSeqOf(change) > (version[change.client] ?? 0))) throw new Error('These changes do not go with this document');
+  return editor;
 }

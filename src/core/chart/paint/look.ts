@@ -11,6 +11,7 @@ import type { Chart } from '../model.ts';
 import type { Automatic } from './automatic.ts';
 import type { ChartElement } from './elements.ts';
 import type { Environment } from './environment.ts';
+import { sameText } from './texts.ts';
 
 // What the parts of a chart share while it is being painted.
 export interface Kit {
@@ -85,7 +86,7 @@ function plainly({ fill, line, effects }: ResolvedLook): Known['plain'] {
 // Says what items were drawn for.
 export function tagged(items: readonly Item[], source: ChartElement | undefined): Item[] {
   if (!source || !items.length) return [...items];
-  return items.length === 1 ? [{ ...items[0]!, source }] : [together(items, source)];
+  return items.length === 1 ? [sameText({ ...items[0]!, source }, items[0]!)] : [together(items, source)];
 }
 
 export const together = (items: readonly Item[], source?: ChartElement, more: Partial<GroupItem> = {}): Item => ({ type: 'group', items, ...(source && { source }), ...more });

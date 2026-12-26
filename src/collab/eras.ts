@@ -3,7 +3,7 @@ import { decodeChanges } from '../core/edit/binary/index.ts';
 import type { Change, Version } from '../core/edit/change.ts';
 import type { Copy } from '../core/edit/editor.ts';
 import { newClient } from '../core/edit/replica.ts';
-import { countOf } from '../core/edit/typing.ts';
+import { lastSeqOf } from '../core/edit/typing.ts';
 import type { Moment } from '../core/edit/versions.ts';
 import { editorOf, People, unpackDocument, type Documents, type Owners } from './documents.ts';
 import type { Message } from './message.ts';
@@ -45,7 +45,7 @@ export function readLog(epoch: number, entries: readonly Message[]): Log {
     else if (stored.size > 1 && moments.isDue(time)) moments.add(last, stored);
     for (const change of parts('changes').flatMap(decodeChanges)) {
       changes.push(change);
-      stored.set(change.client, Math.max(change.seq + countOf(change) - 1, stored.get(change.client) ?? 0));
+      stored.set(change.client, Math.max(lastSeqOf(change), stored.get(change.client) ?? 0));
     }
     if (name === undefined) last = time;
   }

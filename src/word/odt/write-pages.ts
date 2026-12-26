@@ -150,6 +150,7 @@ class MasterWriter {
   readonly #document: WordDocument;
   readonly #target: OdtTarget;
   readonly #masters: Master[] = [];
+  readonly #stories = new Map<string, XmlElement>(); // what is written: a thousand sections can have the same header
   readonly #background: Color | undefined; // of the first pages in the file it was read from
 
   constructor(document: WordDocument, target: OdtTarget) {
@@ -166,7 +167,7 @@ class MasterWriter {
     const { laterPages, ...first } = props, { extra, ...margins } = laterPages ?? {};
     const later = { props: { ...first, ...margins }, kept: extra === undefined ? kept : [...kept.filter((element) => element.name === 'style:master-page'), ...parseKept(extra)] };
     const add = (wanted: string, of: Stories, more: Partial<Pick<Master, 'shown' | 'next' | 'guessed'>> = {}, side?: Usage, usual = of, { props, kept: known } = { props: first, kept }): string =>
-      this.#add({ name: wanted, shown: undefined, next: undefined, guessed: false, ...more, content: this.#stories(of, props), layout: (own) => this.#layout(own, props, known, of, usual, side) });
+      this.#add({ name: wanted, shown: undefined, next: undefined, guessed: false, ...more, content: this.#storiesOf(of, props), layout: (own) => this.#layout(own, props, known, of, usual, side) });
     // One page style and another for the pages after, if the file had it like that.
     if (next && props.firstPageDiffers && (laterPages || KINDS.some((kind) => 'first' in stories[kind]))) {
       const others = both(({ first: _, ...rest }) => rest, stories), ones = both((of) => (of.first === undefined ? {} : { default: of.first }), stories);
@@ -176,15 +177,19 @@ class MasterWriter {
     return usage ? add(encodeName(`${decodeName(main)} ${usage}`), stories, { next: main }, usage) : main;
   }
 
-  #stories(stories: Stories, section: SectionProps): XmlElement[] {
+  #storiesOf(stories: Stories, section: SectionProps): XmlElement[] {
     return KINDS.flatMap((kind) => {
       const own = stories[kind];
       if (!Object.keys(own).length) return [];
       return TAGS.flatMap(([variant, tag]) => {
         if (!(variant in own) && variant !== 'default') return [];
+        const key = JSON.stringify([kind, tag, own[variant], section]), known = this.#stories.get(key);
+        if (known) return [known];
         const changes = new ChangeWriter(() => `ct${this.#target.shared.count('change')}`); // each has a list of its own
         const story = writeStory(entryOf(this.#document.headers, own[variant] ?? '') ?? NOTHING, { ...this.#target, room: roomOf(section), section, changes });
-        return [xml(`style:${kind}${tag}`, null, changes.element(), story)];
+        const list = changes.element(), element = xml(`style:${kind}${tag}`, null, list, story);
+        if (!list) this.#stories.set(key, element);
+        return [element];
       });
     });
   }
@@ -237,7 +242,7 @@ class MasterWriter {
       const look = child(kept.find((element) => element.name === `style:${kind}-style`), AREA), room = Math.max(round(Math.abs(margin) - distance), 0), toText = kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top';
       if (!Object.keys(stories[kind]).length) return xml(`style:${kind}-style`);
       if (own && look && equal(readRoom(kind, look.attributes), own)) return xml(`style:${kind}-style`, null, look); // as it was
-      return xml(`style:${kind}-style`, null, xml(AREA, { ...look?.attributes, ...(own ? { 'fo:min-height': toLength(own.least), [toText]: toLength(own.gap) } : margin < 0 ? { 'svg:height': toLength(room), [toText]: '0pt' }
+      return xml(`style:${kind}-style`, null, xml(AREA, { ...look?.attributes, ...(own ? { [own.exact ? 'svg:height' : 'fo:min-height']: toLength(own.least), [toText]: toLength(own.gap) } : margin < 0 ? { 'svg:height': toLength(room), [toText]: '0pt' }
         : { 'fo:min-height': toLength(room), [toText]: toLength(Math.max(0, room - GAP)), 'style:dynamic-spacing': 'true' }) }, look?.children));
     };
     return xml('style:page-layout', { 'style:name': name, 'style:page-usage': usage ?? (settings.mirrorMargins ? 'mirrored' : undefined) }, properties, area('header', marginTop, headerDistance, headerRoom), area('footer', marginBottom, footerDistance, footerRoom));

@@ -4,8 +4,7 @@
 //   ./dev node tools/size.ts                  all entry points
 //   ./dev node tools/size.ts word sheets/edit [--why core/chart]    these; and which files bring that part in at once
 //   ./dev node tools/size.ts word sheets/edit --parts               and what they consist of, minified but not compressed
-//   ./dev node tools/size.ts core/edit --only editAlone --later Editor    what is left for a page that imports only this from it,
-//                                                                         and that when it is needed
+//   ./dev node tools/size.ts word/edit --only editDocumentAlone,toggleText    what is left for a page that imports only these from it
 import { build, type Metafile } from 'esbuild';
 import { readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -28,16 +27,11 @@ export const entryPoints = (): string[] =>
     .map((name) => name.replace(/\/?index\.ts$/, ''))
     .sort();
 
-// Of a page with all of it, or with these names only, and others in a part that it loads when it needs them.
-export async function entrySize(entry: string, only?: string, later?: string): Promise<EntrySize & { readonly metafile: Metafile }> {
-  const part = (names: string): { readonly contents: string; readonly resolveDir: string } => ({ contents: `export { ${names} } from './${entry}/index.ts';`, resolveDir: source });
-  const page = only && { ...part(only), contents: part(only).contents + (later ? `export const load = () => import('later:');` : '') };
+// Of all of it, or of these names only.
+export async function entrySize(entry: string, only?: string): Promise<EntrySize & { readonly metafile: Metafile }> {
+  const page = only && { contents: `export { ${only} } from './${entry}/index.ts';`, resolveDir: source };
   const { outputFiles, metafile } = await build({
     ...(page ? { stdin: page } : { entryPoints: { entry: join(source, entry, 'index.ts') } }),
-    plugins: later ? [{ name: 'later', setup: (build) => {
-      build.onResolve({ filter: /^later:$/ }, () => ({ path: 'part', namespace: 'later' }));
-      build.onLoad({ filter: /./, namespace: 'later' }, () => part(later));
-    } }] : [],
     bundle: true, minify: true, splitting: true, metafile: true, write: false,
     format: 'esm', platform: 'browser', target: 'es2023', outdir: 'out', logLevel: 'silent', absWorkingDir: source,
   });
@@ -81,12 +75,12 @@ export function partsOf(metafile: Metafile, files: readonly string[]): [director
 }
 
 if (import.meta.main) {
-  const { values: { why, parts, only, later: names }, positionals: wanted } = parseArgs({ allowPositionals: true, options: { why: { type: 'string' }, parts: { type: 'boolean' }, only: { type: 'string' }, later: { type: 'string' } } });
+  const { values: { why, parts, only }, positionals: wanted } = parseArgs({ allowPositionals: true, options: { why: { type: 'string' }, parts: { type: 'boolean' }, only: { type: 'string' } } });
   const kilobytes = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`.padStart(10);
   console.log(`${'entry point'.padEnd(34)}${'at once'.padStart(10)}${'later'.padStart(10)}`);
   for (const entry of wanted.length ? wanted : entryPoints()) {
     try {
-      const { initial, later, files, metafile } = await entrySize(entry, only, names);
+      const { initial, later, files, metafile } = await entrySize(entry, only);
       console.log(`${(entry || '(anything)').padEnd(34)}${kilobytes(initial)}${kilobytes(later)}`);
       if (why) console.log(`    ${chainTo(metafile, entry, why)?.join(' → ') ?? `nothing of ${why}`}`);
       if (parts) for (const [directory, bytes] of partsOf(metafile, files).slice(0, 15)) console.log(`    ${directory.padEnd(30)}${kilobytes(bytes)}`);

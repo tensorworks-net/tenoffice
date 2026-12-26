@@ -52,6 +52,11 @@ describe.each(FORMATS)('%s', (_, format, path, made) => {
     expect(textsOf(get(await saved(format, changed), path) as Drawing)).toEqual(['One', 'so', 'Two', 'And three']);
   });
 
+  test('a text, though the file that the shapes are from is not there', async () => {
+    const { after } = await at((shapes, all) => ({ path: [...shapes, box(all, 'Two'), 'text'], delta: [{ insert: 'Not t' }, { delete: 1 }] } as Op), (shapes) => ({ path: [...shapes.slice(0, -1), 'parts', 'drawing'], set: undefined }));
+    expect([after.type, textsOf(after)]).toEqual(['group', ['One', 'Not two', 'Three']]);
+  });
+
   test('a size of letters, which is said to be chosen, or PowerPoint would find one that fits', async () => {
     const { after, document } = await at((shapes, all) => ({ path: [...shapes, box(all, 'Two'), 'text'], delta: [{ retain: 3, props: { size: 9 } }] } as Op));
     const data = new TextDecoder().decode((document as { media: Record<string, { data: Uint8Array }> }).media[(after as DiagramFrame).parts.data!]!.data);

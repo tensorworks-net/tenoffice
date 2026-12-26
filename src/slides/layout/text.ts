@@ -6,9 +6,11 @@ import type { TableLayout } from '../../core/drawing/paint/table.ts';
 import { textOutlines } from '../../core/drawing/paint/glyphs.ts';
 import { grownFrame, paintText, shrinkToFit, textLayout, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { frameInParent, frameMatrix } from '../../core/drawing/geometry/transform.ts';
+import type { Path } from '../../core/document/op.ts';
 import { multiply, type Matrix, type PathData } from '../../core/paint/scene.ts';
 import { frameOf, resolveDrawing, type Sheet } from '../resolve/index.ts';
 import { Memory, remember } from '../resolve/remember.ts';
+import { textInChart } from './chart-text.ts';
 import { environmentFor, isNumbered, type SlideEnvironment } from './environment.ts';
 import { numberOf } from './paint.ts';
 
@@ -59,6 +61,7 @@ export interface TextPlace {
   readonly drawing: Drawing;
   readonly groups?: readonly Drawing[];
   readonly cell?: { readonly row: number; readonly column: number };
+  readonly chart?: Path;                   // the text of one of its parts, from there: ['title', 'text']
   readonly shown?: true;                   // it is a shape of a diagram, the last of the groups: nothing on the slide is said for it
 }
 
@@ -75,11 +78,12 @@ const NO_CELLS: TableLayout = { columns: [], rows: [], cells: [] };
 
 // The text laid out as it is painted, with the way from it to the slide. In a group it is scaled as the group is.
 export function textAt(place: TextPlace, sheet: Sheet, environment: SlideEnvironment): TextLayout | undefined {
-  const { drawing, cell, shown } = place, frame = placeOf(place, sheet), own = environmentOf(drawing, sheet, environment);
+  const { drawing, cell, chart, shown } = place, frame = placeOf(place, sheet), own = environmentOf(drawing, sheet, environment);
   if (!frame) return undefined;
   const { x, y, width, height, rotation, flipH, flipV } = frame;
-  return layouts.get([drawing, own, cell?.row, cell?.column, x, y, width, height, rotation, flipH, flipV], () => {
+  return layouts.get([drawing, own, cell?.row, cell?.column, chart?.join(), x, y, width, height, rotation, flipH, flipV], () => {
     if (drawing.type === 'shape') return textLayout(shown ? drawing : resolveDrawing(drawing, sheet), own, frame);
+    if (chart) return textInChart(drawing, chart, frame, own);
     if (drawing.type !== 'table' || !cell) return undefined;
     const found = tableLayout(drawing, own).cells.find(({ row, column }) => row === cell.row && column === cell.column)?.text;
     return found && { ...found, matrix: multiply(tableMatrix(frame), found.matrix) };

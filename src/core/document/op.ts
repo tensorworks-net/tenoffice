@@ -14,7 +14,7 @@
 // drawn for a part can be kept for as long as that part is the same object.
 import { spliced } from '../lists.ts';
 import { applyDelta, mapOffset, type Delta } from '../text/delta.ts';
-import { embedAt, isRichText, replaceEmbed, type Embed } from '../text/text.ts';
+import { changeEmbeds, embedAt, isRichText, type Embed } from '../text/text.ts';
 
 export type Path = readonly (string | number)[];
 
@@ -53,8 +53,7 @@ function updateChild(value: unknown, path: Path, depth: number, change: (child: 
   const key = path[depth]!;
   if (typeof value !== 'object' || value === null) throw new TypeError(`There is nothing at ${path.slice(0, depth).join('/')}`);
   if (isRichText(value) && typeof key === 'number') {
-    const embed = embedAt(value, key), changed = change(embed);
-    return changed === embed ? value : replaceEmbed(value, key, changed as Embed);
+    return changeEmbeds(value, [[key, change as (embed: Embed) => Embed]]);
   }
   if (Array.isArray(value)) {
     if (typeof key !== 'number' || key < 0 || key >= value.length) throw new RangeError(`There is no ${path.slice(0, depth + 1).join('/')}`);
@@ -97,17 +96,34 @@ export const applyAll = <T>(document: T, ops: readonly Op[], before?: (value: un
 
 function performAll(value: unknown, ops: readonly Op[], depth: number, before: ((value: unknown, op: Op) => void) | undefined): unknown {
   let own: unknown[] | undefined; // the value, if it is a list that was copied here: further items can go right into it
+  // Those from here on that are about the same part.
+  const together = (first: number): readonly Op[] => {
+    let end = first + 1;
+    while (end < ops.length && ops[end]!.path.length > depth && ops[end]!.path[depth] === ops[first]!.path[depth]) end++;
+    return ops.slice(first, end);
+  };
   for (let i = 0; i < ops.length; ) {
-    const op = ops[i]!, { path } = op, first = i++;
+    const op = ops[i]!, { path } = op;
     if (path.length === depth) {
+      i++;
       before?.(value, op);
       value = perform(value, op);
       own = undefined;
       continue;
     }
-    while (i < ops.length && ops[i]!.path.length > depth && ops[i]!.path[depth] === path[depth]) i++;
-    const run = ops.slice(first, i);
-    const key = path[depth]!, change = (child: unknown): unknown => performAll(child, run, depth + 1, before);
+    if (isRichText(value) && typeof path[depth] === 'number') {
+      const changes = function* (): Generator<readonly [number, (embed: Embed) => Embed]> {
+        for (; typeof ops[i]?.path[depth] === 'number'; ) {
+          const run = together(i);
+          i += run.length;
+          yield [run[0]!.path[depth] as number, (embed) => performAll(embed, run, depth + 1, before) as Embed];
+        }
+      };
+      value = changeEmbeds(value, changes());
+      continue;
+    }
+    const run = together(i), key = path[depth]!, change = (child: unknown): unknown => performAll(child, run, depth + 1, before);
+    i += run.length;
     if (own && typeof key === 'number' && key >= 0 && key < own.length) {
       own[key] = change(own[key]);
       continue;

@@ -15,7 +15,7 @@ it('shows an object with the picture in its own storage, where Word 95 has it', 
   const sizes = new Bytes().u32(76, 0).u16(0, 8).u32(3528, 1764, 2000, 1000, 0, 0, 0, 0, 500, 500).zeros(24).take(), picture = new Bytes().u16(8, 3528, 1764, 0).bytes(METAFILE).take();
   const file = readCfb(writeCfb({ entries: [['ObjectPool', { entries: [['_5', { entries: [['\x03PIC', sizes], ['\x03META', picture]] }]] }]] }));
   const drawings = new Drawings({
-    main: new Uint8Array(), data: new Uint8Array(), group: undefined, shapes: [NOTHING, NOTHING], headersFrom: 0, headersTo: 0, file, text: () => undefined, textOf: () => undefined, theme: () => undefined, warn: () => {},
+    main: new Uint8Array(), data: new Uint8Array(), group: undefined, shapes: [NOTHING, NOTHING], headersFrom: 0, headersTo: 0, file, size: 0, text: () => undefined, textOf: () => undefined, theme: () => undefined, warn: () => {},
   });
   expect(drawings.object('EMBED Word.Picture.6', 5, undefined)?.drawing).toMatchObject({ type: 'object', program: 'Word.Picture.6', frame: { width: 50, height: 25 }, image: { type: 'image' } });
 });

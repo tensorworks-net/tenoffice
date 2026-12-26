@@ -64,8 +64,8 @@ export function narrowedEdges(format: TableFormat, edges: readonly number[], roo
 // How wide a table is at least, and if it has all the room it wants.
 export function widthOfTable(format: TableFormat, needsOf: NeedsOf): ContentWidth {
   if (format.props.layout === 'fixed') { const width = fixedEdges(format, 0).at(-1)!; return { min: width, max: width }; }
-  const { min, wanted } = columnNeeds(format, 0, needsOf), least = sum(min);
-  return { min: least, max: Math.max(least, tableWidth(format, 0) ?? sum(wanted)) };
+  const { min, wanted } = columnNeeds(format, 0, needsOf), own = tableWidth(format, 0), least = Math.max(sum(min), own ?? 0);
+  return { min: least, max: Math.max(least, own ?? sum(wanted)) };
 }
 
 interface ColumnNeeds {
@@ -107,10 +107,12 @@ function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf = () =
       if (sum(of(wanted)) < needs.max) set(wanted, shared(needs.max, of(wanted), of(wanted)));
       continue;
     }
-    // Columns that nobody has asked a width for share what the others leave, else the last one gets what is missing.
+    // Columns that nobody has asked a width for share what the others leave, else the last one gets what is missing. Those
+    // that have no cell of their own are as wide as they were the last time.
     const open = columns.filter((column) => asked[column] === undefined), rest = own - sum(of(wanted)) + sum(open.map((column) => wanted[column]!));
     if (open.length) {
-      const widths = shared(rest, open.map((column) => wanted[column]!), open.map((column) => min[column]!));
+      const has = open.map((column) => wanted[column]!), weights = sum(has) ? has : open.map((column) => table.columns[column] ?? 0);
+      const widths = shared(rest, weights, open.map((column) => min[column]!));
       open.forEach((column, i) => { asked[column] = wanted[column] = widths[i]!; });
     } else if (rest > 0) asked[columns.at(-1)!] = wanted[columns.at(-1)!]! += rest;
   }

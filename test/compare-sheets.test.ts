@@ -16,6 +16,8 @@ test('LibreOffice prints columns of whole twips a digit, and 5 pixels more if no
   const { columnUnit, sheets: [sheet] } = asInLibreOffice(workbookOf(), calibri);
   expect(columnUnit).toBe(111 / 20);
   expect(sheet!.defaults!.columnWidth! * columnUnit!).toBeCloseTo((8 * 111) / 20 + 3.75);
+  const old = asInLibreOffice(workbookOf(), calibri, 'xls');
+  expect(old.sheets[0]!.defaults!.columnWidth! * columnUnit!).toBeCloseTo(49.8, 1);
   const heightIn = (format: string, custom = false) =>
     asInLibreOffice(workbookOf({ rows: { 2: { height: 16, ...(custom && { custom }) } } }), calibri, format).sheets[0]!.grid.row(1)!.height;
   expect(heightIn('xlsx')).toBeCloseTo(15.73, 2);

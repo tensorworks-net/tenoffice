@@ -12,7 +12,7 @@ import type {
   Sheet, SheetAnchor, SheetDrawing, SheetTable, SheetView, SortState, SparklineGroup, Threshold, Validation, Workbook,
 } from './model.ts';
 import { areaName, cellName, parseArea, parseRange, rangeName, sameName, scanPrefix, without } from './refs.ts';
-import { landing, Shift, shiftRange } from './shift-places.ts';
+import { landing, moverOf, Shift, shiftRange } from './shift-places.ts';
 
 type Pieces = readonly (readonly [first: number, last: number])[];
 
@@ -317,13 +317,30 @@ export function shiftReferences(workbook: Workbook, sheetId: string, edit: Sheet
       });
     } else visit(workbook, [first, ...rest], [], shifter, new Shift(workbook, sheet, undefined, edit), ops);
   }
+  const isOfLines = moverOf(edit) !== undefined;
   workbook.sheets.forEach((home, index) => {
     if (index === removed) return;
-    for (const [target, cells] of shiftCellFormulas(home, new Shift(workbook, sheet, home, edit), workbook)) {
+    const find = () => shiftCellFormulas(home, new Shift(workbook, sheet, home, edit), workbook);
+    if (isOfLines) {
+      if (mayName(home, sheet)) ops.push({ path: ['sheets', index, 'grid'], edit: following(() => find().get(undefined) ?? []) });
+    } else for (const [target, cells] of find()) {
       if (cells.length) ops.push({ path: ['sheets', at(target ?? index), 'grid'], edit: { cells } satisfies GridEdit });
     }
   });
   return ops;
+}
+
+// Whether a sheet has formulas that may lead to another, or itself.
+function mayName({ grid }: Sheet, other: Sheet): boolean {
+  let found = false;
+  grid.eachFormula((_row, _column, { formula, table }) => { found ||= grid === other.grid || table !== undefined || formula?.includes('!') === true; });
+  return found;
+}
+
+// Found when somebody asks, for with a hundred thousand formulas it takes a while, and not everybody does.
+function following(find: () => CellEdits): GridEdit {
+  let cells: CellEdits | undefined;
+  return { follows: true, get cells() { return (cells ??= find()); } };
 }
 
 function visit(value: unknown, steps: readonly string[], path: Path, shifter: AnyShifter, shift: Shift, ops: Op[]): void {

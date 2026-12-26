@@ -38,7 +38,7 @@ export function readWorkbook(data: Uint8Array, options: ReadOptions = {}): Workb
   const decrypt = openWorkbook(stream, options.password);
   const inside = storage && decrypt ? withOpenPivots(storage, decrypt) : storage;
   return {
-    ...new WorkbookReader(decrypt ? decrypt(stream) : stream, inside, options).read(),
+    ...new WorkbookReader(decrypt ? decrypt(stream) : stream, inside, data.length, options).read(),
     properties: storage ? propertiesOf(storage, decrypt?.cipher) : {},
   };
 }
@@ -86,6 +86,7 @@ class WorkbookReader {
   readonly #calculation: { -readonly [K in keyof CalculationSettings]: CalculationSettings[K] } = {};
   readonly #sheetCalculation: Handlers;
   readonly #storage: CfbStorage | undefined;
+  readonly #fileSize: number;
   readonly #headerPictures = new HeaderPictureReader();
   readonly #keeper = new RecordKeeper('workbook');
   readonly #kept: Record<string, KeptPart> = {};               // what the model has no place for
@@ -98,8 +99,9 @@ class WorkbookReader {
   readonly #differentials: CellFormat[] = []; // those of pivot tables, which are known by number
   #protection: { structure?: boolean; windows?: boolean } = {};
 
-  constructor(data: Uint8Array, storage: CfbStorage | undefined, { onWarning }: ReadOptions) {
+  constructor(data: Uint8Array, storage: CfbStorage | undefined, fileSize: number, { onWarning }: ReadOptions) {
     this.#storage = storage;
+    this.#fileSize = fileSize;
     this.#records = new Records(data);
     this.#context = {
       biff: 8, text: UNICODE, warn: (message, where) => onWarning?.({ message, ...(where !== undefined && { where }) }),
@@ -186,7 +188,7 @@ class WorkbookReader {
 
   #drawingNeeds(): DrawingNeeds {
     const art = this.#art.length ? recordAt(concat(this.#art), 0) : undefined, styles = this.#styles;
-    this.#pictures = new ArtPictures(art, undefined, ({ message }) => this.#context.warn(message));
+    this.#pictures = new ArtPictures(art, undefined, ({ message }) => this.#context.warn(message), undefined, this.#fileSize);
     const { palette } = styles.finish(), font = (index: number) => drawnProps(styles.font(index), palette);
     return {
       pictures: this.#pictures, palette, font, code: (id) => styles.code(id), storage: this.#storage,

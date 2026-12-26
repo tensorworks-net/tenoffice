@@ -3,7 +3,7 @@
 import type { TextBody } from '../../drawing/model.ts';
 import { asListStyle, cascadeCharacter, shapeParagraphs, textStyle, type ParagraphOptions } from '../../drawing/paint/paragraphs.ts';
 import { maxOf } from '../../lists.ts';
-import { layoutBlock, paintBlock, type BlockParagraph, type TextStyle } from '../../text/layout.ts';
+import { layoutBlock, paintBlock, type BlockLayout, type BlockParagraph, type TextStyle } from '../../text/layout.ts';
 import { fontExtent } from '../../text/layout/height.ts';
 import type { Alignment, CharacterProps, ParagraphProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
@@ -15,6 +15,7 @@ export interface Label {
   readonly width: number;
   readonly height: number;
   paint(x: number, y: number): Scene;      // with its top left there
+  readonly block?: BlockLayout;            // what is painted, if it was laid out on its own
 }
 
 export const EMPTY: Label = { width: 0, height: 0, paint: () => [] };
@@ -61,12 +62,12 @@ export function layoutLabel(text: string | RichText, font: CharacterProps, envir
   if (stacked) {
     const { width: across, height } = layoutBlock(paragraphs.map(toLeft), { fonts, width: UNLIMITED, height: width, direction: stacked });
     const block = layoutBlock(paragraphs, { fonts, width: across, height, direction: stacked });
-    return { width: block.width, height: block.height, paint: (x, y) => paintBlock(block, x, y) };
+    return { width: block.width, height: block.height, block, paint: (x, y) => paintBlock(block, x, y) };
   }
   // Measured from the left first: without a width there is nothing to center in.
   let block = layoutBlock(paragraphs.map(toLeft), { fonts, width });
   if (block.parts.length > 1 || block.parts.some(({ lines }) => lines.length > 1)) block = layoutBlock(paragraphs, { fonts, width: Math.ceil(block.width * 100) / 100 });
-  return { width: block.width, height: block.height, paint: (x, y) => paintBlock(block, x, y) };
+  return { width: block.width, height: block.height, block, paint: (x, y) => paintBlock(block, x, y) };
 }
 
 // A line of letters that every font has is like any other such line, but for the letters and how wide they are. Charts

@@ -255,7 +255,7 @@ export class TextWriter {
   // A text box without a look of its own
   #box(anchor: Anchor, margin: { readonly top?: number; readonly bottom?: number; readonly start?: number; readonly end?: number } | undefined, content: readonly XmlElement[], { width, height }: Pick<FrameProps, 'width' | 'height'>, more: Readonly<Record<string, string>> = {}): XmlElement {
     const { out, book, shared } = this.#target, room = margin && { top: margin.top ?? 0, bottom: margin.bottom ?? 0, left: margin.start ?? 0, right: margin.end ?? 0 }, { x, y } = anchor;
-    const { attributes, style, place } = writeAnchor({ anchor, ...(room && { margin: room }) }, shared.count('z')), exactly = height?.rule === 'exactly';
+    const { attributes, style, place } = writeAnchor({ anchor, ...(room && { margin: room }) }, shared.count('z'), shared), exactly = height?.rule === 'exactly';
     const { graphic } = writeGraphicStyle({ fill: { type: 'none' } }, out, { ...style, 'fo:border': 'none', 'fo:padding': '0pt' });
     return xml('draw:frame', {
       ...attributes, 'draw:style-name': book.style('graphic', [graphic], { parent: frameStyle('Frame', out) }), 'draw:name': `Frame${shared.count('frame')}`, 'svg:x': x.align ? undefined : toLength(place.x), 'svg:y': y.align ? undefined : toLength(place.y), 'svg:width': width === undefined ? undefined : toLength(width),

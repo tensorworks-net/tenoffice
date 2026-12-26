@@ -5,7 +5,7 @@ import { equal } from '../../core/equal.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { NORMAL } from '../format.ts';
 import type { Calculation } from '../formula/calculation.ts';
-import { type CellRange, type Grid, type GridEdit, MAX_COLUMNS } from '../grid.ts';
+import { type CellRange, type Grid, type GridEdit, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import { cellsOf, type CellSource } from '../layout/environment.ts';
 import { memoize } from '../layout/memo.ts';
 import { mergeAt } from '../layout/view.ts';
@@ -86,11 +86,17 @@ export const usedPart = ({ grid }: Pick<Sheet, 'grid'>, range: CellRange): CellR
 export const filledPart = (sheet: Pick<Sheet, 'grid'>, range: CellRange): CellRange | undefined =>
   (heightOf(range) * widthOf(range) > MOST ? usedPart(sheet, range) : range);
 
-// All cells of some ranges that can have something of their own: of merged cells the first one.
+// A sheet may be used down to its last row, and then whole columns are more cells than a browser has room for. Nothing is done rather
+// than a part of it.
+export const isTooMuch = (ranges: readonly CellRange[]): boolean =>
+  ranges.reduce((sum, range) => sum + heightOf(range) * widthOf(range), 0) > 2 * MAX_ROWS;
+
+// All cells of some ranges that can have something of their own: of merged cells the first one. None if it is too much.
 export function placesIn(sheet: Sheet, ranges: readonly CellRange[]): (readonly [number, number])[] {
   const result: (readonly [number, number])[] = [], seen = new Set<string>();
-  for (const range of ranges) {
-    const { top, left, bottom, right } = filledPart(sheet, range) ?? cellRange({ row: range.top, column: range.left });
+  const parts = ranges.map((range) => filledPart(sheet, range) ?? cellRange({ row: range.top, column: range.left }));
+  if (isTooMuch(parts)) return [];
+  for (const { top, left, bottom, right } of parts) {
     for (let row = top; row <= bottom; row++) {
       for (let column = left; column <= right; column++) {
         const key = `${row}:${column}`;

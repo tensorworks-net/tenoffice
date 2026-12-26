@@ -1,6 +1,5 @@
 // What formulas refer to beyond their own sheet, as records of the workbook: a list of places in this and other workbooks,
 // and the names. Functions that Excel 2007 did not have are among the names.
-import { entryOf } from '../../../core/entries.ts';
 import type { XmlElement } from '../../../core/package/xml.ts';
 import { textContent } from '../../../core/package/xml.ts';
 import { LinkRegistry, type LinkName } from '../../biff/links.ts';
@@ -9,11 +8,11 @@ import type { Workbook } from '../../model.ts';
 import { isYes, unescape } from '../../xlsx/fields.ts';
 import { numbered, writeNames } from '../../xlsx/write.ts';
 import { NONE, writeNullable, writeText } from '../fields.ts';
+import { IS_MACRO, nameBits, OF_VISUAL_BASIC, XLSB_NAMES } from '../../biff/macro-names.ts';
 import { placeOf } from '../../biff/pivot-names.ts';
 import { RECORD, type RecordWriter } from '../records.ts';
 
-const HIDDEN = 1, FUNCTION = 2, VISUAL_BASIC = 4, PROCEDURE = 8, BUILTIN = 0x20, GROUP = 6, PUBLISHED = 0x8000;
-const PARAMETER = 0x10000, FUTURE = 0x20000;
+const HIDDEN = 1, BUILTIN = 0x20, FUTURE = 0x20000;
 const NAME_ERROR = '#NAME?', LOST = Uint8Array.of(0x1c, 0x17), UNKNOWN = Uint8Array.of(0x1c, 0x1d), NOTHING = new Uint8Array(0);
 
 export class LinkWriter {
@@ -58,22 +57,18 @@ export class LinkWriter {
   #name(element: XmlElement, failed: (name: string) => void): (records: RecordWriter) => void {
     const { attributes } = element;
     const {
-      name = '', localSheetId, functionGroupId, shortcutKey, comment, customMenu, description, help, statusBar,
+      name = '', localSheetId, hidden, comment, customMenu, description, help, statusBar,
     } = attributes;
-    const yes = (key: string, flag: number): number => (isYes(entryOf(attributes, key)) ? flag : 0), own = unescape(name);
-    const text = unescape(textContent(element));
-    const isMacro = isYes(attributes['function']) || isYes(attributes['vbProcedure']) || isYes(attributes['xlm']);
+    const own = unescape(name), text = unescape(textContent(element));
+    const { flags: kinds, shortcut } = nameBits(attributes, XLSB_NAMES), isMacro = (kinds & IS_MACRO) !== 0;
     const sheet = localSheetId === undefined ? undefined : Number(localSheetId);
     const tokens = isMacro && text === NAME_ERROR ? { tokens: NOTHING, extra: NOTHING }
       : this.formula(text, sheet ?? Math.max(0, this.#sheets.length ? 0 : -1), { as: 'R' });
     if (!tokens) failed(own);
-    const flags = yes('hidden', HIDDEN) | yes('function', FUNCTION) | yes('vbProcedure', VISUAL_BASIC) | (isMacro ? PROCEDURE : 0)
-      | (/^_xlnm\./i.test(own) ? BUILTIN : 0)
-      | (isMacro ? (Number(functionGroupId ?? 0) & 0x1ff) << GROUP : 0) | yes('publishToServer', PUBLISHED)
-      | yes('workbookParameter', PARAMETER);
+    const flags = kinds | (isYes(hidden) ? HIDDEN : 0) | (/^_xlnm\./i.test(own) ? BUILTIN : 0);
     const texts = isMacro ? [customMenu, description, help, statusBar] : [];
     return (records) => records.record(RECORD.Name, (out) => {
-      writeText(out.u32(flags).u8(isMacro ? (shortcutKey?.charCodeAt(0) ?? 0) & 0xff : 0).u32(sheet ?? NONE), own);
+      writeText(out.u32(flags).u8(shortcut).u32(sheet ?? NONE), own);
       const { tokens: content, extra } = tokens ?? { tokens: LOST, extra: NOTHING };
       out.u32(content.length).bytes(content).u32(extra.length).bytes(extra);
       for (const one of [comment, ...texts]) writeNullable(out, one === undefined ? undefined : unescape(one));
@@ -97,7 +92,7 @@ export class LinkWriter {
 
 // A function without a number, and what is not defined at all.
 const added = ({ name, macro, isFuture }: LinkName) => (records: RecordWriter): void => records.record(RECORD.Name, (out) => {
-  const flags = isFuture ? HIDDEN | FUNCTION | PROCEDURE | FUTURE : macro ? HIDDEN | FUNCTION | VISUAL_BASIC | PROCEDURE : HIDDEN;
+  const flags = HIDDEN | (isFuture ? IS_MACRO | FUTURE : macro ? OF_VISUAL_BASIC : 0);
   const tokens = macro && !isFuture ? NOTHING : UNKNOWN;
   writeText(out.u32(flags).u8(0).u32(NONE), name).u32(tokens.length).bytes(tokens).u32(0).u32(NONE);
   if (macro) out.u32(NONE).u32(NONE).u32(NONE).u32(NONE);

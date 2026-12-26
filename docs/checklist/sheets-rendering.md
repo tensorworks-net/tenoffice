@@ -26,7 +26,10 @@ and `TODAY()` is the day of the reference, so newer scores are not comparable wi
 - 100 xlsx files, after the comparison took LibreOffice's own widths of columns and words by their lines: 77.7 points of 100 (70.8 before), as
   many pages in 97 %, 23 as good as the same, 51 near, 26 clearly wrong. Of the worst that were looked at most differ for a reason
   below, or because LibreOffice computes a formula anew
-- 15 ods files: 86.4 points, as many pages in all. 15 xls files: 66.1 points, as many pages in 87 %
+- 100 xls files: 70.3 points, as many pages in 88 %, 92 % of the words on the right page and the middle one 0.9 pt off, which is how much higher
+  LibreOffice has text there; 8 as good as the same, 57 near, 35 clearly wrong. The worst were looked at one by one: random numbers, empty
+  cells with borders that LibreOffice does not print, scales and heights of rows that it works out anew, and the reasons below
+- 15 ods files: 86.4 points, as many pages in all
 - [x] Pivot tables that Excel computes when it opens the file (`refreshOnLoad`), whose cells are not in it: the readers work them out
 
 ## Where Excel and LibreOffice differ, and this follows Excel
@@ -35,7 +38,7 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 
 - **Column widths on paper.** Excel counts widths in digits of the default font on the screen, whole pixels, and prints as many digits of
   whole dots of a printer: a default column in Calibri 11 is 0.72 in on paper. In LibreOffice a digit takes whole twips, and a column without a
-  width is 5 pixels wider than its digits: 0.67 in. The comparison uses LibreOffice's (`asInLibreOffice`)
+  width is 5 pixels wider than its digits: 0.67 in, or 0.69 in from an xls. The comparison uses LibreOffice's (`asInLibreOffice`)
 - **Row heights on paper.** Excel's rows shrink with the default font, by 3 % in Calibri 11 and Arial 10. LibreOffice's are those of the file,
   in xlsx cut to whole pixels if they were not set by hand (16 pt are 15.75). The comparison uses these too
 - **Text at the bottom of a cell** is 1 pt higher in LibreOffice. In 96 thumbnails by Excel it is where it is here
@@ -43,6 +46,8 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - **A sheet without `defaultRowHeight`** has rows as high as its default font needs. LibreOffice takes 12.8 pt
 - **`showZeros="0"`** holds in print too; **`applyFill`, `applyAlignment`…** say nothing about whether the cell's own format counts
 - **Orientation** holds even with `usePrinterDefaults`
+- **Printed grid lines** end at cells with a fill, as on the screen: [Microsoft says](https://support.microsoft.com/en-us/Excel/show-or-hide-gridlines-on-a-worksheet) that
+  one has to take the fill away to see or print them. LibreOffice prints them over it
 - **A sheet that is a chart** fills its page up to the margins, which is how large Excel says it is in old files. LibreOffice's is smaller
 - **Text beside the edge of a cell** has 2 pixels of room on the left and 3 on the right
 - **Manual page breaks** do not count when a sheet is fitted to pages
@@ -165,7 +170,8 @@ footer shrink with it.
 - [x] Sheets that are charts; links in PDF
 - [x] In a PDF the cells are a table with rows, heads and merged cells, which goes on over pages; what is repeated is no content (`tags.ts`)
 - [x] Sheets that are not to be printed, unless they are asked for or there are no others
-- [-] Dialog and macro sheets are not printed
+- [x] Macro sheets that are not hidden, with their formulas, as worksheets are
+- [-] Dialog sheets are not printed
 - [x] Without a print area (`contents.ts`): up to the last cell that shows something, also what text, merged cells and drawings reach. Pages
   without anything are left out, without painting them: one cell at the end of the sheet costs nothing
 - [~] Every row of a sheet is measured before its first page is there, to know how many pages there are. That is quick unless tens of

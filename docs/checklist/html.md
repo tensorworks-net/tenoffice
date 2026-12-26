@@ -17,7 +17,8 @@ before and after they went through a document, and compares where each letter st
 - [x] Very deep, very long and damaged pages take no more than their time, also where a selector looks at thousands of elements beside each other
 - [x] Style sheets: cascade with specificity and `!important`, inheritance, `style`, the attributes of old HTML, variables, short forms, `@media` for screens, `@page`
 - [x] Selectors: elements, classes, ids, attributes, all combinators, `:not`, `:is`, `:nth-…`, `:first-…`, `:root`, `:empty`, `:link`
-- [-] `calc()` and its like, `:has`, `::before` and `::after`, style sheets elsewhere (`@import`, `<link>`): nothing is fetched
+- [x] Lengths in all units, `calc()`, `min()`, `max()`, `clamp()`; colors as names, `rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()` and `color()`, the same as Chromium's
+- [-] `color-mix()`, `:has`, `::before` and `::after`, style sheets elsewhere (`@import`, `<link>`): nothing is fetched
 
 ## Reading HTML
 

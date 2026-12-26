@@ -15,6 +15,7 @@ import { Fields } from './fields.ts';
 import { collapse, Flow, spaced, type Around } from './flow.ts';
 import { HANG, LEVELS, levelOf, Lists, STEP, type OpenList } from './lists.ts';
 import { characterOf, isForced, languageOf, lineOf, marginOf, paragraphOf, shadingOf, type Mutable } from './look.ts';
+import { nameOfLink } from './links.ts';
 import { PageNotes } from './notes.ts';
 import { Pictures } from './pictures.ts';
 import { Sections } from './sections.ts';
@@ -168,7 +169,11 @@ export class PageWalker {
     const { 'mso-tab-count': tabs, 'mso-spacerun': spaces, 'mso-special-character': special } = own;
     let character = this.#character(styled, state.character);
     const style = CODE.has(name) && !state.around.splits ? this.named.use('HTMLCode') : this.named.word(styled);
-    if (style !== undefined && entryOf(this.named.styles, style)?.type === 'character') character = { ...character, style };
+    if (style !== undefined && entryOf(this.named.styles, style)?.type === 'character') {
+      // A text has one such style. What that of the link around it says, it goes on to say itself.
+      const outer = character.style !== undefined && character.style !== style ? entryOf(this.named.styles, character.style)?.character : undefined;
+      character = { ...outer, ...character, style };
+    }
     if ((name === 'ins' || name === 'del') && (attributes.datetime || /^mailto:/i.test(attributes.cite ?? ''))) character = { ...state.character, [name === 'ins' ? 'inserted' : 'deleted']: revisionOf(attributes) };
     const inner = { ...state, styled, character }, isSeen = !this.#fields.isTaking;
     if (tabs && isSeen) { flow.around = state.around; flow.characters('\t'.repeat(Math.max(1, Math.min(20, Number.parseInt(tabs, 10) || 1))), character); return; }
@@ -335,11 +340,11 @@ export class PageWalker {
     const caption = child(element, 'caption'), isBelow = caption && this.styles.of(caption, styled).own['caption-side'] === 'bottom';
     const captioned = (): void => { if (caption) this.block(this.styles.of(caption, styled), { ...state, character: this.#character({ ...styled, own: withoutBox(own) }, state.character) }); };
     if (!isBelow) captioned();
-    const from = flow.blocks.length, width = Math.max(STEP, state.width - start - (props.indentEnd ?? 0)), isCentered = /^(?:center|div)$/.test(styled.parent?.element.name ?? '') && (styled.parent!.element.name === 'center' || styled.parent!.element.attributes.align !== undefined);
+    const from = flow.blocks.length, width = Math.max(STEP, state.width - start - (props.indentEnd ?? 0)), isMoved = styled.parent?.style['text-align']?.startsWith('-') ?? false; // the table, and not what is in it
     const table = readTable(styled, {
       styles: this.styles, width, isRtl: props.rtl ?? false,
       styleOf: (table) => { const id = this.named.word(table); return id !== undefined && entryOf(this.named.styles, id)?.type === 'table' ? id : undefined; },
-      content: (cell, width, row) => this.#cell(cell, row, state, width, isCentered),
+      content: (cell, width, row) => this.#cell(cell, row, state, width, isMoved),
     });
     if (table) {
       const { indent = 0, align } = table.props;
@@ -351,11 +356,11 @@ export class PageWalker {
     flow.around = state.around;
   }
 
-  #cell(cell: Styled, row: Styled, { character: outer, around: { props: before } }: State, width: number, isCentered: boolean): RichText {
+  #cell(cell: Styled, row: Styled, { character: outer, around: { props: before } }: State, width: number, isMoved: boolean): RichText {
     const chain: Styled[] = [cell];
     for (let each: Styled | undefined = row; each; each = each.parent) { chain.unshift(each); if (each.element.name === 'table') break; }
     const character = chain.reduce((props, each) => this.#character({ ...each, own: withoutBox(each.own) }, props), outer);
-    const { rtl, align, lineSpacing } = before, inherited = { ...START, ...(rtl !== undefined && { rtl }), ...(align !== undefined && !isCentered && { align }), ...(lineSpacing && { lineSpacing }) };
+    const { rtl, align, lineSpacing } = before, inherited = { ...START, ...(rtl !== undefined && { rtl }), ...(align !== undefined && !isMoved && { align }), ...(lineSpacing && { lineSpacing }) };
     const props = chain.reduce<ParagraphProps>((all, { own }) => { const { pageBreakBefore: _, keepLines: _1, keepWithNext: _2, ...said } = paragraphOf(own, all.rtl ?? false); return { ...all, ...said }; }, inherited);
     const state: State = { styled: cell, character, around: { props, space: 'collapse', character }, width };
     return this.#within(state, () => { this.#name(cell.element.attributes.id, 'id'); this.#children(cell.element, state); });
@@ -554,7 +559,6 @@ const ELEMENTS: Readonly<Record<string, Reader>> = {
 const QUOTE = 30, FARTHEST = 72, SPACE_SAID = /margin/i; // what is further out of its place is out of sight
 const SPACES: Readonly<Record<string, Around['space']>> = { pre: 'keep', 'pre-wrap': 'keep', 'break-spaces': 'keep', 'pre-line': 'lines' };
 const withoutBox = (own: Styled['own']): Styled['own'] => Object.fromEntries(Object.entries(own).filter(([name]) => !BOX.test(name)));
-const nameOfLink = (href: string): string => { const name = href.slice(1); try { return decodeURIComponent(name); } catch { return name; } };
 function* options(element: XmlElement): Generator<XmlElement> {
   for (const inner of elements(element)) if (inner.name === 'option') yield inner; else yield* options(inner);
 }

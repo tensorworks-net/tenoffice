@@ -47,10 +47,10 @@ function lettersOf(): Letter[] {
       if (!block && !own.display.startsWith('inline') && own.display !== 'contents' && !own.display.startsWith('ruby')) block = at;
       if (own.display.startsWith('inline-') || own.float !== 'none') inBox = true;
     }
-    const align = block ? getComputedStyle(block).textAlign : '';
+    const { textAlign, direction } = getComputedStyle(block ?? element), align = textAlign.replace('-webkit-', ''), [start, end] = direction === 'rtl' ? ['right', 'left'] : ['left', 'right'];
     const found = {
       bold: Number(style.fontWeight) >= 600, italic: style.fontStyle !== 'normal', size: Math.round(parseFloat(style.fontSize) * 2) / 2, color: isClear(style.color) ? 'none' : style.color, shading: shading === 'rgb(255, 255, 255)' ? '' : shading,
-      underline: lines.has('underline'), strike: lines.has('line-through'), script, font: style.fontFamily.split(',')[0]!.replace(/["']/g, '').toLowerCase(), align: /start|auto|^left/.test(align) ? 'left' : align.replace('-webkit-', '').replace('end', 'right'),
+      underline: lines.has('underline'), strike: lines.has('line-through'), script, font: style.fontFamily.split(',')[0]!.replace(/["']/g, '').toLowerCase(), align: align === 'end' ? end : /start|auto/.test(align) ? start : align,
       isHidden: style.visibility !== 'visible' || style.fontSize === '0px' || !!element.closest('[style*="mso-list:Ignore" i], [style*="mso-list: Ignore" i]'), inCell: !!element.closest('td, th'), item: element.closest('li') ? 'item' : '',
     };
     looks.set(element, found);

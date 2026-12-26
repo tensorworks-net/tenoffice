@@ -64,7 +64,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   });
 
   const theme = readTheme(content.default('loext:theme')), only = { styles, defaults, listDefinitions: {}, lists: {}, settings: { compatibility: { compatibilityMode: '15' } }, theme } as unknown as WordDocument;
-  const pages = new PageBook(file, master, only, (element) => new TextReader(input('master')).read(element), configuration.get('GutterAtTop') === true);
+  const pages = new PageBook(file, master, only, (element, area) => new TextReader(input('master'), { area }).read(element), configuration.get('GutterAtTop') === true);
   let flow: PageFlow | undefined;
   const text = new TextReader(input('content'), { flow: (blocks) => (flow = new PageFlow(pages, blocks, configuration.get('TreatSingleColumnBreakAsPageBreak') === true)) }).read(root);
   const last = flow!.finish(), { sections } = flow!, even: readonly Variant[] = pages.hasLeft(sections) ? ['even'] : [], before = { header: new Set(even), footer: new Set(even) }, lineNumbers = readLineNumbers(file);
@@ -86,7 +86,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
     hyphenation, footnotes: noteProps(notes, 'footnote'), endnotes: noteProps(notes, 'endnote'), showBackground: background || fill ? true : undefined,
     shrinkSpaces: configuration.get('JustifyLinesWithShrinking') === true, textRules: 'writer',
     olderSpacing: olderSpacing(configuration), plainEastAsianLines: configuration.get('MsWordCompGridMetrics') !== true || undefined, // files that were a docx once have it
-    variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15', ...(addsSpacing && { doNotUseHTMLParagraphAutoSpacing: true }), ...(isSolid(configuration) && { noLeading: true }) },
+    variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15', ...(addsSpacing && { doNotUseHTMLParagraphAutoSpacing: true }), ...(isSolid(configuration, file.isFlat) && { noLeading: true }) },
   });
   const used = new Set([...complete.values()].flatMap(({ headers = {}, footers = {} }) => [...Object.values(headers), ...Object.values(footers)]));
   const properties = readOdfProperties(file.section('meta.xml', 'office:meta')), fonts = readFonts(content.fonts, file, media);
@@ -109,9 +109,9 @@ function filled(document: WordDocument, empty: ReadonlySet<FieldStart>): WordDoc
 const OF_THE_DOCUMENT: ReadonlySet<string> = new Set(['TITLE', 'SUBJECT', 'KEYWORDS', 'COMMENTS', 'AUTHOR', 'LASTSAVEDBY', 'REVNUM']);
 
 // Whether lines go without the leading of their font. LibreOffice leaves it out on Linux and macOS also where it is asked for,
-// if the file wants the same lines on all printers and does not say that it was made without this fault.
-const isSolid = (configuration: ReadonlyMap<string, unknown>): boolean => configuration.size > 0 && (configuration.get('AddExternalLeading') !== true
-  || (configuration.get('PrinterIndependentLayout') === 'high-resolution' && configuration.get('UnxForceZeroExtLeading') !== false));
+// if the file wants the same lines on all printers and does not say that it was made without this fault, but in flat files.
+const isSolid = (configuration: ReadonlyMap<string, unknown>, isFlat: boolean): boolean => configuration.size > 0 && (configuration.get('AddExternalLeading') !== true
+  || (!isFlat && configuration.get('PrinterIndependentLayout') === 'high-resolution' && configuration.get('UnxForceZeroExtLeading') !== false));
 
 // What a file does not say although it says other things did not exist when it was made, so it is the old way: but for one.
 function olderSpacing(configuration: ReadonlyMap<string, unknown>): Settings['olderSpacing'] {

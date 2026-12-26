@@ -21,7 +21,8 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [x] Encryption (2.2.10): XOR, RC4, RC4 with CryptoAPI `[r]`, also of the properties; Excel's own password for protected workbooks (`VelvetSweatshop`).
   Written with CryptoAPI and a key of 128 bits, the best that the format has, which is little today. Macros cannot be encrypted, of which the writer warns
 - [x] Properties (summary streams, custom ones)
-- [x] Macros: kept as the storage they are, with the code names of sheets, also from an xlsm. An xlsm made from an xls has none, for the way back is not written
+- [x] Macros: the storage as it is, which is the same in xls, xlsm and xlsb, so they go from each to each; with the code names of workbook and sheets, and what shapes and names call
+- [-] Signatures of macros, which are a property of the document here (`VtDigSig`): 1 of 592 workbooks with macros has one
 - [-] `Revision Log` and `User Names` of shared workbooks (2.2.11): any change would make them wrong. Signatures for the same reason
 - [x] `Ctls`, `MsoDataStore`, `_SX_DB_CUR`: kept
 - [x] `write` tells what does not fit (`onWarning`): cells beyond row 65,536 and column IV, and each kind of thing below that BIFF cannot say
@@ -30,7 +31,7 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 
 - [x] Sheets: worksheets, charts, dialogs, macro sheets; order, names, visibility, tabs' colors, code names. Names of more than 31 characters are cut
 - [-] Modules of Excel 5 and 95, which are sheets there: left out, for their code is compiled
-- [x] Defined names, also of one sheet, built-in, hidden, of functions and macros, with comments
+- [x] Defined names, also of one sheet, built-in, hidden, with comments; of macros of both kinds, with their shortcut and their group among the functions
 - [x] Calculation settings, 1904 dates, precision as displayed, active sheet, protection of structure and windows
 - [~] Several windows: the first
 - [x] The theme that Excel 2007 puts beside the palette. Without one, colors and fonts are those of 2003
@@ -81,7 +82,7 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [~] Of data bars as 2010 has them (axis, negative colors, borders, without gradient) what 2007 knew
 - [x] Validations with messages and lists
 - [x] AutoFilter: values, two conditions, top 10; and what 2007 adds: lists of values, dates, colors, icons, dynamic ones
-- [x] Tables (Feature11 and 12, List12): columns, header and total rows, their formulas, styles, filters
+- [x] Tables (Feature11 and 12, List12): columns, header and total rows, their formulas, styles, filters. Of a calculated column the format only says that it is one: its formula is that of most of its cells
 - [~] Tables linked to a SharePoint list or a query: the table, without its source
 - [x] Sort settings (`SortData`), also by color and icon. `[-]` The older `Sort`, which only fills in the dialog
 - [x] Ignored errors

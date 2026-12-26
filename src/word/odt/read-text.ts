@@ -15,13 +15,14 @@ import { child, elements, isElement, type XmlElement } from '../../core/package/
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { COLUMN_BREAK, isEmpty, isParagraph, paragraph, type Block, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import type { AnchorPosition, CellMargins, ControlStart, FieldStart, InlineDrawing, Table, TableProps } from '../model.ts';
+import type { Area } from './anchors.ts';
 import { ChangeReader } from './changes.ts';
 import { withDropCap } from './drop-caps.ts';
 import { END as LAST } from './ends.ts';
 import { placeEquations, readInline } from './read-inline.ts';
 import type { OdtInput } from './context.ts';
 import { readColumns, type PageFlow } from './pages.ts';
-import { OUTLINE, type ListRun } from './lists.ts';
+import { OUTLINE, USUAL_LIST, type ListRun } from './lists.ts';
 import { readTable } from './read-table.ts';
 import type { ParagraphLook } from './styles.ts';
 
@@ -39,6 +40,7 @@ export class TextReader {
   readonly #flow: PageFlow | undefined;
   readonly #base: CharacterProps | undefined;
   readonly #inShape: boolean;              // where no style holds
+  readonly area: Area | undefined;         // that a header or footer has on the page
   readonly #room: number | undefined;      // how wide the text is, if that is not the page's
   readonly #inline: InlineReader;
   readonly #changes: ChangeReader;
@@ -51,11 +53,12 @@ export class TextReader {
   #depth = 0;
 
   // `base` is formatting that all of the text has from around it: that of a shape.
-  constructor(input: OdtInput, options: { readonly flow?: (blocks: Block[]) => PageFlow; readonly base?: CharacterProps | undefined; readonly inShape?: boolean; readonly room?: number } = {}) {
+  constructor(input: OdtInput, options: { readonly flow?: (blocks: Block[]) => PageFlow; readonly base?: CharacterProps | undefined; readonly inShape?: boolean; readonly room?: number; readonly area?: Area } = {}) {
     this.input = input;
     this.#flow = options.flow?.(this.blocks);
     this.#base = options.base;
     this.#inShape = options.inShape ?? false;
+    this.area = options.area;
     this.#room = options.room;
     this.#changes = new ChangeReader(input.shared.changes, (content) => { const reader = new TextReader(input); return { ...reader.read(content), character: reader.#character }; });
     this.#inline = new InlineReader({
@@ -109,7 +112,7 @@ export class TextReader {
 
   #paragraph(element: XmlElement, list: ListPlace | undefined): void {
     const { attributes } = element, { look: styles } = this.input, name = attributes['text:style-name'] ?? attributes['text:cond-style-name'], look = this.#inShape ? styles.inShape(name, this.#base) : styles.look(name);
-    const props: Mutable<ParagraphProps> = { ...(look.style !== undefined && { style: look.style }), ...look.props }, before = this.#flow?.enter(look), outer = this.#look;
+    const props: Mutable<ParagraphProps> = { ...(look.style !== undefined && { style: look.style }), ...look.props }, before = this.#flow?.enter(look, this.#hidden > 0), outer = this.#look;
     if (before === 'page') props.pageBreakBefore = true;
     this.#number(element, look, list, props);
     let character: CharacterProps = this.#inShape ? look.character : { ...this.#base, ...look.character };
@@ -190,19 +193,14 @@ export class TextReader {
 
   #list(element: XmlElement, outer: ListPlace | undefined): void {
     const { styles, shared: { lists } } = this.input, name = element.attributes['text:style-name'], level = Math.min(outer ? outer.level + 1 : 0, 9);
-    const style = (name === OUTLINE ? styles.default('text:outline-style') : styles.named('text:list-style', name)) ?? outer?.style ?? this.#styleWithin(element), definition = lists.define(style);
-    if (!style || definition === undefined) return this.#items(element, undefined);
+    const style = (name === OUTLINE ? styles.default('text:outline-style') : styles.named('text:list-style', name)) ?? outer?.style ?? this.#styleWithin(element) ?? USUAL_LIST, definition = lists.define(style)!;
     this.#items(element, { style, level, numbered: false, run: outer?.run.definition === definition ? outer.run : name === OUTLINE ? { definition, list: OUTLINE } : lists.open(definition, element) });
   }
 
-  #items(list: XmlElement, place: ListPlace | undefined): void {
+  #items(list: XmlElement, place: ListPlace): void {
     const { styles, shared: { lists } } = this.input;
     for (const item of elements(list)) {
       if (item.name !== 'text:list-item' && item.name !== 'text:list-header') continue;
-      if (!place) {
-        this.#blocks(item, undefined);
-        continue;
-      }
       const start = integer(item.attributes['text:start-value']), own = lists.define(styles.named('text:list-style', item.attributes['text:style-override']));
       const run = own === undefined ? place.run : lists.continue(own);
       if (start !== undefined) lists.startAt(run, place.level, start);
@@ -221,9 +219,8 @@ export class TextReader {
   }
 
   #numbered(element: XmlElement): void {
-    const { attributes } = element, { styles, shared: { lists } } = this.input, style = styles.named('text:list-style', attributes['text:style-name']), definition = lists.define(style), start = integer(attributes['text:start-value']);
+    const { attributes } = element, { styles, shared: { lists } } = this.input, style = styles.named('text:list-style', attributes['text:style-name']) ?? USUAL_LIST, definition = lists.define(style)!, start = integer(attributes['text:start-value']);
     const level = Math.min(Math.max((integer(attributes['text:level']) ?? 1) - 1, 0), 9);
-    if (!style || definition === undefined) return this.#blocks(element, undefined);
     const run = lists.continue(definition);
     if (start !== undefined) lists.startAt(run, level, start);
     this.#blocks(element, { style, level, numbered: true, run });
@@ -234,7 +231,7 @@ export class TextReader {
   #table(element: XmlElement): void {
     const { styles } = this.input, style = styles.find('table', element.attributes['table:style-name']), attributes = styles.attributes(style, 'style:table-properties'), masterPage = style?.element.attributes['style:master-page-name'];
     const number = integer(attributes['style:page-number']);
-    const before = this.#flow?.enter(defined({ masterPage: masterPage || undefined, pageNumber: number, breakBefore: attributes['fo:break-before'], breakAfter: attributes['fo:break-after'] }));
+    const before = this.#flow?.enter(defined({ masterPage: masterPage || undefined, pageNumber: number, breakBefore: attributes['fo:break-before'], breakAfter: attributes['fo:break-after'] }), this.#hidden > 0);
     append(this.blocks, this.#prefix.flatMap(({ embed }) => (embed ? [{ ...embed, block: true } as const] : [])));
     this.#prefix = [];
     this.#startsSection = false;
@@ -257,7 +254,7 @@ export class TextReader {
     const hidden = attributes['text:display'] === 'none' || attributes['text:is-hidden'] === 'true', shell = keepElement({ ...element, children: [...elements(element, 'text:section-source')] }, styles, COLUMNS);
     if (hidden) this.#hidden++;
     this.#startsSection = true;
-    if (columns && this.#flow && !list) {
+    if (columns && this.#flow && !list && !hidden) {
       const outer = this.#flow.current;
       this.#flow.columns(columns, shell);
       this.#blocks(element, list);

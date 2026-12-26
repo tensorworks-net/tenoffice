@@ -2,9 +2,11 @@
 // functions of add-ins. Since Excel 97 there is one list of these for the workbook; before, each sheet had its own, with
 // a record for every sheet that is referred to.
 import { setEntry } from '../../../core/entries.ts';
+import { serialize, xml } from '../../../core/package/xml.ts';
 import type { DefinedName, ExternalBook, Scalar, Sheet } from '../../model.ts';
 import { cellName, parseCell, prefixName, sameName } from '../../refs.ts';
 import { Reader } from '../../../core/ole/biff/bytes.ts';
+import { IS_MACRO, nameAttributes, XLS_NAMES } from '../../biff/macro-names.ts';
 import { nameAt } from '../../biff/pivot-names.ts';
 import { OWN_BOOK, plainName, readFormula, type Cell, type Links } from '../../biff/formula/read.ts';
 import { cellError } from '../../../core/ole/biff/values.ts';
@@ -50,6 +52,7 @@ interface NameRecord {
   readonly sheet: number;                  // from 1; 0: known everywhere
   readonly reader: LinkReader;             // that of its sheet, which knows what its formula refers to
   readonly flags: number;
+  readonly shortcut: number;               // of a macro
   readonly formula: (links: Links) => string;
   comment?: string;
 }
@@ -57,7 +60,7 @@ interface NameRecord {
 // In Excel 3 and 4, formulas with a link to a cell go through hidden names that begin with this and are for that cell.
 const LINK = '\x01';
 const FILTER = '_xlnm._FilterDatabase';
-const HIDDEN = 1, FUNCTION = 2, PROCEDURE = 8, BUILTIN = 0x20;
+const HIDDEN = 1, BUILTIN = 0x20;
 
 export class LinkReader {
   readonly #context: Context;
@@ -194,17 +197,20 @@ export class LinkReader {
   names(sheets: readonly Pick<Sheet, 'id' | 'name'>[]): DefinedName[] {
     const isOld = this.#context.biff < 5, isBound = isOld && sheets.length > 1; // each sheet was a file once
     return this.#names.flatMap((record): DefinedName[] => {
-      const { name, flags, comment, reader } = record, number = isBound ? reader.#home + 1 : record.sheet;
+      const { name, flags, shortcut, comment, reader } = record, number = isBound ? reader.#home + 1 : record.sheet;
       const sheet = sheets[number - 1]?.id;
       if (!name || name.startsWith(LINK) || (number > 0 && sheet === undefined)) return [];
+      if (flags & IS_MACRO && plainName(name) !== name) return []; // a function that is newer than the format
       const links = reader.links(number - 1);
       const formula = attempt(this.#context, 'The formula of a name is damaged', name, () =>
         inName(record.formula(links), isOld ? sheets[isBound ? reader.#home : 0]?.name : undefined));
+      const more = isOld ? {} : nameAttributes(flags, shortcut, XLS_NAMES);
       return [{
         name, formula: formula || (formula === undefined || flags & BUILTIN ? LOST : '#NAME?'),
         ...(sheet !== undefined && { sheet }),
         ...(flags & HIDDEN && { hidden: true }), ...(comment && { comment }),
-        ...(flags & (FUNCTION | PROCEDURE) && { macro: true }),
+        ...(flags & IS_MACRO && { macro: true }),
+        ...(Object.values(more).some(Boolean) && { extra: serialize(xml('x:definedName', more)) }),
       }];
     });
   }
@@ -335,16 +341,16 @@ export class LinkReader {
 
   #readName(reader: Reader): NameRecord {
     const { biff, text } = this.#context;
-    const flags = biff === 2 ? (reader.sub(2).u8() & 2 ? PROCEDURE : 0) : reader.u16();
-    const length = reader.skip(1).u8(), size = biff === 2 ? reader.u8() : reader.u16();
+    const flags = biff === 2 ? (reader.sub(2).u8() & 2 ? IS_MACRO : 0) : reader.u16();
+    const shortcut = reader.u8(), length = reader.u8(), size = biff === 2 ? reader.u8() : reader.u16();
     const sheet = biff < 5 ? 0 : reader.skip(2).u16();
     if (biff >= 5) reader.skip(4);
     const given = text.characters(reader, length);
     // In the wider sheets of today a name such as TAX2024 is a cell. Excel puts a line in front of it too.
     const name = flags & BUILTIN && given.length === 1 ? builtinName(given)
-      : !(flags & (FUNCTION | PROCEDURE)) && parseCell(given) ? `_${given}` : given;
+      : !(flags & IS_MACRO) && parseCell(given) ? `_${given}` : given;
     return {
-      name, sheet, reader: this, flags,
+      name, sheet, reader: this, flags, shortcut,
       formula: (links) => (size ? this.formula(new Reader(reader.data, reader.at, reader.end), size, links) : ''),
     };
   }

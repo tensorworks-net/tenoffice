@@ -66,6 +66,11 @@ test('short forms', () => {
     'background-color': 'rgb(1, 2, 3)', 'background-image': 'url(a;b.png)' });
 });
 
+test('a font that is said wrongly is none', () => {
+  const said = (font: string): unknown => styleOf(`<p id=x style="font: ${font}">`).own['font-size'];
+  expect(['calibri 11pt normal', '11pt', 'bold Arial', 'normal normal 11pt a', 'semi-condensed 700 11pt a'].map(said)).toEqual([undefined, undefined, undefined, '11pt', '11pt']);
+});
+
 test('old attributes', () => {
   expect(styleOf('<font id=x size=+1 color=red face=Arial>').own).toEqual({ 'font-size': '13.5pt', color: 'red', 'font-family': 'Arial' });
   expect(styleOf('<table><td id=x width=50% height=10 nowrap valign=top>').own).toEqual({ width: '50%', height: '10px', 'white-space': 'nowrap', 'vertical-align': 'top' });
@@ -93,7 +98,11 @@ test('colors of newer style sheets, as Chromium shows them', () => {
   for (const [text, rgb] of Object.entries(all)) expect(cssColor(text), text).toEqual({ rgb });
   expect(cssColor('oklch(1 0 0 / 50%)')).toEqual({ rgb: 'FFFFFF', changes: [['alpha', 0.5]] });
   expect(cssColor('color(srgb 0 0 0 / 0.25)')).toEqual({ rgb: '000000', changes: [['alpha', 0.25]] });
-  expect(['oklch(0.5 0.1)', 'color(what 1 1 1)', 'color(toString 1 1 1)', 'lab(a b c)', 'oklch(0 0 0 / 0)'].map(cssColor)).toEqual(Array(5).fill(undefined));
+  expect(['oklch(0.5 0.1)', 'color(what 1 1 1)', 'lab(a b c)', 'oklch(0 0 0 / 0)'].map(cssColor)).toEqual(Array(4).fill(undefined));
+  for (const name of ['constructor', 'toString', '__proto__', 'valueOf']) {
+    expect([`color(${name} 1 1 1)`, `${name}(1 1 1)`, `oklch(1 1 1${name})`, name].map(cssColor), name).toEqual(Array(4).fill(undefined));
+    expect([`calc(${name}(1pt))`, `calc(1${name})`, `${name}(1pt)`, `1${name}`].map((text) => cssLength(text)), name).toEqual(Array(4).fill(undefined));
+  }
   expect(['oklch(0 0 0 / 0)', 'rgb(0 0 0 / 0%)', 'rgba(0, 0, 0, 0)', 'rgb(255, 0, 0)', 'oklch(0 0 0)'].map(isTransparent)).toEqual([true, true, true, false, false]);
 });
 

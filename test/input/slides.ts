@@ -18,7 +18,10 @@ document.body.style.margin = '0';
 document.body.innerHTML = '<div id=list style="position:absolute;left:0;top:0;width:100px"></div><div id=slide style="position:absolute;left:120px;top:0"><canvas></canvas><i style="position:absolute;width:1px;background:black"></i></div>';
 const list = document.querySelector<HTMLElement>('#list')!, all = document.querySelector<HTMLElement>('#slide')!, canvas = all.querySelector('canvas')!, bar = all.querySelector('i')!;
 
+if (location.search === '?tall') document.body.style.height = '2000px';
+
 const first = await loadPainters(createPresentation());
+const told: string[] = [];               // what fingers have asked for
 
 function start(presentation: Presentation) {
   const editor = editPresentation<PresentationSelection>(presentation);
@@ -54,6 +57,11 @@ function start(presentation: Presentation) {
     sheet: () => (editor.document.slides.length ? ['slides', index] : undefined),
     environment: () => environment,
     pointAt,
+    menu: () => { told.push('menu'); },
+    pinched({ phase, from, to }) {
+      const far = ([a, b]: typeof from): number => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      if (phase === 'up') told.push(`zoom ${(far(to) / far(from)).toFixed(2)}`);
+    },
   });
   const overview = overviewInput({
     editor, label: 'Slides', current: () => index, environment: () => environment, changed: () => { show(); },
@@ -117,6 +125,7 @@ const app = {
   focus(): void { now.input.focus(); },
   steps(): number { let count = 0; while (now.editor.canUndo) { now.editor.undo(); count++; } return count; },
   loading: () => now.loading,
+  told: () => told.splice(0),
 };
 export type SlidesApp = typeof app;
 Object.assign(globalThis, { app });

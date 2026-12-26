@@ -57,12 +57,26 @@ export class Person {
   drag(points: readonly Point[], { clicks = 1, ...keys }: Keys & { readonly clicks?: number } = {}): void {
     this.hold(points, { clicks, ...keys })();
   }
+  // The same with a finger. False: it scrolls.
+  finger(points: readonly Point[], touch: 'tap' | 'drag' | 'hold' = points.length > 1 ? 'drag' : 'tap', clicks = touch === 'hold' ? 2 : 1): boolean {
+    const isOurs = this.commands.grabs(this.document, this.selection, { ...UP, clientX: points[0]![0], clientY: points[0]![1] } as MouseEvent);
+    if (touch !== 'drag' || isOurs) this.hold(points, { touch, clicks })();
+    return isOurs;
+  }
+  pinch(from: readonly [Point, Point], to: readonly [Point, Point], look?: () => void): boolean {
+    const event = ([clientX, clientY]: Point): MouseEvent => ({ ...UP, clientX, clientY }) as MouseEvent, pair = ([a, b]: readonly [Point, Point]): readonly [MouseEvent, MouseEvent] => [event(a), event(b)];
+    const tell = (phase: 'down' | 'drag' | 'up', now: readonly [Point, Point]): boolean => this.done(this.commands.pinch(this.document, this.selection, { phase, from: pair(from), to: pair(now) }));
+    if (!tell('down', from)) return false;
+    tell('drag', to);
+    look?.();
+    return tell('up', to);
+  }
   click(at: Point, keys: Keys & { readonly clicks?: number } = {}): void { this.drag([at], keys); }
   doubleClick(at: Point): void { this.click(at); this.click(at, { clicks: 2 }); }
   // The same, but the button is held until what comes back is called.
-  hold(points: readonly Point[], { clicks = 1, ...keys }: Keys & { readonly clicks?: number } = {}): () => void {
+  hold(points: readonly Point[], { clicks = 1, touch, ...keys }: Keys & { readonly clicks?: number; readonly touch?: Pointer<unknown>['touch'] } = {}): () => void {
     const before = this.editor.selection, eventAt = ([clientX, clientY]: Point): MouseEvent => ({ ...UP, clientX, clientY, ...keys }) as MouseEvent, down = eventAt(points[0]!);
-    const tell = (at: Point, phase: Pointer<PresentationSelection>['phase']): void => { this.done(this.commands.point(this.document, this.selection, { event: eventAt(at), phase, clicks, down, before })); };
+    const tell = (at: Point, phase: Pointer<PresentationSelection>['phase']): void => { this.done(this.commands.point(this.document, this.selection, { event: eventAt(at), phase, clicks, down, before, ...(touch && { touch }) })); };
     tell(points[0]!, 'down');
     for (const at of points.slice(1)) tell(at, 'drag');
     return () => { tell(points.at(-1)!, 'up'); };

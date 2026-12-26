@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { dice, pick } from '../../../test/dice.ts';
 import { applyDelta, mapOffset, offsetsAfter, patch, sliceText, toDelta, type Delta } from './delta.ts';
 import type { CharacterProps } from './properties.ts';
-import { blockStarts, embedAt, embedded, embeds, locate, paragraph, plainText, replaceEmbed, richText, run, textLength, type Embed, type RichText } from './text.ts';
+import { blockStarts, embedAt, embedded, embeds, locate, paragraph, plainText, changeEmbeds, richText, run, textLength, type Embed, type RichText } from './text.ts';
 
 const table = { type: 'table', block: true } as const;
 const image: Embed = { type: 'image' };
@@ -28,10 +28,12 @@ describe('positions', () => {
     expect(embedAt(richText([paragraph([run(''), embedded(image)])]), 0)).toBe(image);
     expect([...embeds(mixed)].map((found) => found.offset)).toEqual([5, 7]);
     const other = { type: 'image', width: 3 };
-    const replaced = replaceEmbed(mixed, 7, other);
+    const replaced = changeEmbeds(mixed, [[7, () => other]]);
     expect(embedAt(replaced, 7)).toBe(other);
     expect(replaced.blocks[0]).toBe(mixed.blocks[0]);
-    expect(() => replaceEmbed(mixed, 6, other)).toThrow(RangeError);
+    expect(changeEmbeds(mixed, [[5, (table) => ({ ...table, rows: 1 })], [7, () => other], [5, (table) => ({ ...table, columns: 2 })]]).blocks[1]).toEqual({ ...table, rows: 1, columns: 2 });
+    expect(changeEmbeds(mixed, [[5, (table) => table], [7, (image) => image]])).toBe(mixed);
+    expect(() => changeEmbeds(mixed, [[6, () => other]])).toThrow(RangeError);
   });
 
   test('plain text', () => {

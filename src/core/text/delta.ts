@@ -2,7 +2,7 @@
 // to format what it keeps. It is the same form Quill and Yjs use, with a paragraph mark's own properties kept apart.
 import { equal } from '../equal.ts';
 import type { CharacterProps, ParagraphProps } from './properties.ts';
-import { blockLength, blockStarts, isEmpty, isParagraph, knowStarts, locate, textLength, type Block, type Embed, type Inline, type Paragraph, type RichText } from './text.ts';
+import { blockLength, blockStarts, inlineLength, isEmpty, isParagraph, knowStarts, locate, textLength, type Block, type Embed, type Inline, type Paragraph, type RichText } from './text.ts';
 
 // Properties to change: one that is null is taken away.
 export type Patch<P> = { readonly [K in keyof P]?: P[K] | null };
@@ -227,9 +227,24 @@ const pastEnd = (): never => {
 // What is between two offsets, as a text of its own. Its last paragraph is open unless its mark is included.
 export function sliceText(text: RichText, from: number, to: number): RichText {
   if (from < 0 || from > to || to > textLength(text)) pastEnd();
-  const first = locate(text, from), last = locate(text, Math.max(from, to - 1));
-  const blocks = text.blocks.slice(first.index, last.index + 1), start = from - first.offset;
-  return applyDelta({ blocks }, [{ delete: from - start }, { retain: to - from }, { delete: textLength({ blocks }) - (to - start) }]);
+  if (from === to) return { blocks: [] };
+  const first = locate(text, from), last = locate(text, to - 1), blocks = text.blocks.slice(first.index, last.index + 1);
+  // The last one first, for it may be the same.
+  blocks.push(cutBlock(blocks.pop()!, 0, last.offset + 1));
+  blocks[0] = cutBlock(blocks[0]!, first.offset, Infinity);
+  return { blocks };
+}
+
+function cutBlock(block: Block, from: number, to: number): Block {
+  if (!isParagraph(block) || (from <= 0 && to >= blockLength(block) && !block.open)) return block;
+  const content: Inline[] = [];
+  let at = 0;
+  for (const inline of block.content) {
+    const start = Math.max(0, from - at), end = Math.min(inlineLength(inline), to - at);
+    if (end > start) content.push(inline.text === undefined || end - start === inline.text.length ? inline : { text: inline.text.slice(start, end), props: inline.props });
+    at += inlineLength(inline);
+  }
+  return block.open || at >= to ? { type: 'paragraph', props: NONE, content, open: true } : { ...block, content };
 }
 
 // A text as the edit that writes it, for putting one into another.

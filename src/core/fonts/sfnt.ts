@@ -1,7 +1,7 @@
 // Font files as containers of tables: TrueType and OpenType, collections of them (.ttc), and the wrappings of the web
 // (WOFF) and of PowerPoint (EOT). WOFF2 is not read: it needs a Brotli decoder with its dictionary, larger than all of
 // the rest, and documents do not embed it.
-import { unzlib } from '../package/inflate.ts';
+import { Room } from '../package/room.ts';
 import { extra } from './extras.ts';
 
 export class FontError extends Error {
@@ -57,9 +57,10 @@ function openWoff(data: Uint8Array, view: DataView): Sfnt {
   const places = new Map<string, readonly [start: number, packed: number, length: number]>();
   for (let i = 0, at = 44; i < view.getUint16(12) && at + 20 <= data.length; i++, at += 20)
     places.set(tagAt(view, at), [view.getUint32(at + 4), view.getUint32(at + 8), view.getUint32(at + 12)]);
+  const room = new Room(data.length);
   return tables(places.has('CFF '), places, ([from, packed, length]) => {
     const part = data.subarray(from, from + packed);
-    return packed < length ? unzlib(part, length) : part;
+    return packed < length ? room.unzlib(part, length) : part;
   });
 }
 

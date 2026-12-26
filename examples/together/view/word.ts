@@ -49,7 +49,7 @@ export const showWord: Show<WordDocument, WordSelection> = async (parent, editor
       const { x, y } = stack.places[page]!;
       selectedMark(marks, rects, name && color, { at: [x, y], scale: PIXELS_PER_POINT, matrix });
     }
-    const at = placeOf(layout, selection);
+    const at = placeOf(layout, selection, name ? seen : undefined);
     if (!at) return;
     const [x, y] = stack.place(at), height = at.height * PIXELS_PER_POINT;
     if (name || !isDrawn(selection)) caretMark(marks, { x, y, height, angle: at.angle }, color, name); // drawings have handles

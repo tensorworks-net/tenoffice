@@ -2,7 +2,7 @@
 // had everything. In it is a journal, and next to that what one can undo.
 import { decodeChanges } from '../core/edit/binary/index.ts';
 import type { Change } from '../core/edit/change.ts';
-import { countOf } from '../core/edit/typing.ts';
+import { lastSeqOf } from '../core/edit/typing.ts';
 import { People, type Owners } from './documents.ts';
 import type { Journal } from './journal.ts';
 import type { Storage } from './storage.ts';
@@ -65,11 +65,9 @@ export async function readSeat(journal: Journal) {
     for (const [client, count] of entry.stored ?? []) stored.set(client, count);
     for (const change of parts('changes').flatMap(decodeChanges)) {
       changes.push(change);
-      counts.set(change.client, Math.max(lastOf(change), counts.get(change.client) ?? 0));
+      counts.set(change.client, Math.max(lastSeqOf(change), counts.get(change.client) ?? 0));
     }
   }
   const unsent = own.some((client) => (counts.get(client) ?? 0) > (stored.get(client) ?? 0));
   return { me, own, people, changes, stored, unsent, records: entries.length };
 }
-
-export const lastOf = (change: Change): number => change.seq + countOf(change) - 1;

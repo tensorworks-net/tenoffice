@@ -1,4 +1,5 @@
-// The lines of text on a document's pages beside those of its reference, where they differ. Best for the trials whose pages
+// The lines of text on a document's pages beside those of its reference, where their text differs or begins or ends more than
+// a point away. Best for the trials whose pages
 // Word itself saved (tools/reference/word.ts): there a line that begins elsewhere is a rule of Word's that we do not know.
 //
 //   ./dev node tools/compare/lines.ts <part of a path, or hash> [pages, such as 3-5] [--word] [--all]
@@ -11,7 +12,7 @@ if (word) process.env.AGAINST = 'word';                      // read by what is 
 const { layOut, pdfOf, picturesOf } = await import('./ours.ts'), { wordsInFile, wordsOfPdf } = await import('./pdf-words.ts'), { referenceOf } = await import('./reference.ts');
 
 interface Line { readonly page: number; readonly y: number; readonly x: number; readonly right: number; readonly text: string }
-const ONE_LINE = 3, AHEAD = 12;                              // points, and lines in which one is looked for again
+const ONE_LINE = 3, APART = 1, AHEAD = 12;                   // points, and lines in which one is looked for again
 
 function linesOf(words: readonly Word[], from: number): Line[] {
   const lines: { page: number; y: number; words: Word[] }[] = [];
@@ -44,9 +45,9 @@ for (const file of files.slice(0, 5)) {
   for (let i = 0, k = 0; i < theirs.length || k < ours.length;) {
     const down = same(theirs[i], ours, k), up = same(ours[k], theirs, i);
     if (down === 0) {
-      if (all) say('', theirs[i]);
-      i++;
-      k++;
+      const one = theirs[i++]!, other = ours[k++]!, isApart = Math.abs(one.x - other.x) > APART || Math.abs(one.right - other.right) > APART;
+      if (all || isApart) say(isApart ? 'theirs' : '', one);
+      if (isApart) say('ours', other);
     } else if (down <= up && down < Infinity) say('ours', ours[k++]);
     else if (up < Infinity) say('theirs', theirs[i++]);
     else {

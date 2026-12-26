@@ -109,8 +109,9 @@ interface Found {
   readonly line: Line;
 }
 
-export function caret(layout: WordLayout, position: TextPosition, side: -1 | 1 = 1, page?: number): CaretPlace | undefined {
-  const found = find(layout, position, side, page);
+// On one of these pages only, if some are given: whether it is there is known without a layout of those before it.
+export function caret(layout: WordLayout, position: TextPosition, side: -1 | 1 = 1, page?: number, pages?: readonly LaidPage[]): CaretPlace | undefined {
+  const found = find(layout, position, side, page, pages);
   if (!found) return undefined;
   const { area, paragraph, start } = found, { layout: lines } = paragraph;
   const { x, y, height, rtl } = caretAt(lines, position.offset - start, layout.context.fonts, side);
@@ -122,8 +123,8 @@ export function caret(layout: WordLayout, position: TextPosition, side: -1 | 1 =
 const topOf = (paragraph: ParagraphFragment): number => paragraph.y + paragraph.textTop - paragraph.layout.lines[paragraph.first]!.top;
 
 // `page`: which one to look at first, for a header is on many.
-function find(layout: WordLayout, { path, offset }: TextPosition, side: -1 | 1, preferred?: number): Found | undefined {
-  for (const page of pagesWith(layout, path, offset, preferred)) {
+function find(layout: WordLayout, { path, offset }: TextPosition, side: -1 | 1, preferred?: number, pages: Iterable<LaidPage> = pagesWith(layout, path, offset, preferred)): Found | undefined {
+  for (const page of pages) {
     for (const area of areasOf(layout.context, page)) {
       if (!samePath(area.path, path)) continue;
       const paragraph = paragraphAt(area, offset, side);

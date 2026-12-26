@@ -173,10 +173,10 @@ test('a row that is higher than a page goes on until it is done', () => {
   expect(layout.pages.map((page) => bodyOf(page).length)).toEqual([10, 10, 6]);
 });
 
-test('turned text wraps to the height of its row, which only text that is not turned makes higher', () => {
+test('turned text wraps to the height of its row, which only other text makes higher than one line', () => { // word-table-formats.docx VT1 to VT3
   const turned = { text: 'abcd ef', props: { direction: 'up' } } as const;
   const { rows } = tableOf([table([50, 50], [[turned, 'one two three'], [turned, turned]]), end]);
-  expect(rows.map(({ height }) => Math.round(height))).toEqual([20, 35]);
+  expect(rows.map(({ height }) => height)).toEqual([20, 10.35]);
   expect(rows[0]!.cells[0]!.content.blocks[0]).toMatchObject({ layout: { lines: [{ start: 0 }, { start: 5 }] } });
 });
 
@@ -262,12 +262,43 @@ test('a floating table that is not to be broken goes to the next page whole, and
   expect(rows(13)).toEqual([0, 13]); // do-not-break-wrapped-tables.docx
 });
 
+test('the margins above and below the text are the largest of the row, also those of a merged cell that goes on in it', () => { // word-merged-cell-margins.docx
+  const with_ = (text: string, top: number, bottom: number, props: object = {}) => ({ text, props: { margins: { top, bottom }, ...props } });
+  const { rows } = tableOf([table([50, 50], [[with_('a', 7, 0), with_('b', 0, 3)], [with_('c', 4, 0, { merge: 'start' }), 'd'], [with_('', 6, 6, { merge: 'continue' }), 'e']]), end]);
+  expect(rows.map(({ height }) => height)).toEqual([20, 14, 22]);
+  expect(rows[0]!.cells.map(({ content }) => content.y)).toEqual([7, 7]);
+});
+
+test('text stands beside a thick border, not under half of it', () => { // word-table-formats.docx BC7 and BC8
+  const border = { style: 'single', width: 6 }, props = { borders: { start: border, end: border }, margins: { start: 2, end: 4 } };
+  expect(tableOf([table([50], [[{ text: 'a', props }]]), end]).rows[0]!.cells[0]!.content).toMatchObject({ x: 3, width: 43 });
+});
+
+test('with space between them cells have their borders inside, on top of the margins', () => { // word-stops-table-borders.docx TB5
+  const line = { style: 'single', width: 2 }, borders = { top: line, bottom: line, start: line, end: line };
+  const { rows } = tableOf([table([50], [[{ text: 'a', props: { borders, margins: { start: 3, end: 3 } } }]], { cellSpacing: 1, borders }), end]);
+  expect(rows[0]!.height).toBe(10 + 2 * 2 + 2 * (2 + 2)); // the text, the cell's own lines, and the table's with the space beside it
+  expect(rows[0]!.cells[0]).toMatchObject({ x: 2, y: 4, content: { x: 5, y: 2 } });
+});
+
+test('a row has room for the thickest border a cell asks for, also if another one is drawn', () => { // word-stops-table-borders.docx TB3d
+  const plain = { style: 'single', width: 1 }, dotted = { style: 'dotted', width: 3 };
+  const { rows } = tableOf([table([50], [[{ text: 'a', props: { borders: { bottom: plain } } }], [{ text: 'b', props: { borders: { top: dotted } } }]]), end]);
+  expect(rows.map(({ height }) => height)).toEqual([10, 13]);
+});
+
+test('the mark at the end of a cell counts for nothing if the cell says so', () => { // word-table-formats.docx HM1 and HM3
+  const cell = (text: string) => ({ text, props: { hideMark: true, margins: { top: 2, bottom: 1 } } });
+  const { rows } = tableOf([table([50], [[cell('')], [cell('a')]]), end]);
+  expect(rows.map(({ height }) => height)).toEqual([3, 13]);
+});
+
 test('from Word 2013 on the borders of a floating table stand within its place', () => { // floating-table-caption.docx
   const start = { style: 'single', width: 3 }, cell = { text: 'r', props: { borders: { start } } };
   const across = (compatibilityMode: string) => places([table([40], [[cell]], { floating: { ...IN_TEXT, x: { relativeTo: 'margin', offset: 20 } } }), paragraph('')],
     { settings: { compatibility: { compatibilityMode } } })[0]!.filter((line) => line.includes('r'));
-  expect(across('15')).toEqual(['31.5,15 r']);
-  expect(across('14')).toEqual(['30,15 r']);
+  expect(across('15')).toEqual(['33,15 r']); // and the text beside the border, which is wider than the cell's margin
+  expect(across('14')).toEqual(['31.5,15 r']);
 });
 
 test('the footnotes of a floating table are at the bottom of its page', () => {

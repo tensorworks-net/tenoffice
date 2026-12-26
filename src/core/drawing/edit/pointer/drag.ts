@@ -2,9 +2,10 @@
 // draw beside it. Nothing is remembered from one step to the next, so what others do meanwhile is in it.
 import type { Edit, Path } from '../../../document/op.ts';
 import { union } from '../../../paint/bounds.ts';
+import { pinchOf } from '../../../text/edit/input/touch.ts';
 import type { Rect } from '../../../paint/scene.ts';
 import { adjust } from '../adjust.ts';
-import { HANDLES, around, move, resize, resizeFrames, rotate, type Handle, type ResizeOptions } from '../arrange.ts';
+import { HANDLES, around, move, pinch, resize, resizeFrames, rotate, type Handle, type ResizeOptions } from '../arrange.ts';
 import { endsOf, isConnector, nearestSite, sitesOf } from '../connect.ts';
 import { insert, insertConnector, line, setConnectorEnd, type EndPlace, type NewDrawing } from '../insert.ts';
 import { drawingsIn } from '../keys.ts';
@@ -120,6 +121,20 @@ function sizing<D>(document: D, selection: DrawingSelection, handle: Handle, by:
   const scale = across ? (next.width + x * dx * times) / old.width : (next.height + y * dy * times) / old.height;
   if (wide < 0 || high < 0) return { edit: result(by) };
   return { edit: result([(x * old.width * (scale - 1)) / times, (y * old.height * (scale - 1)) / times]), lines: near.lines.filter(({ axis }) => (axis === 'x') === across) };
+}
+
+// ---- two fingers ----
+
+export type Pair = readonly [Point, Point];
+const LOOSE = 7, UPRIGHT = 4;              // degrees: before it begins to turn at all, and how near to upright it is upright
+
+export function pinching<D>(document: D, selection: DrawingSelection, from: Pair, to: Pair, options: DragOptions<D>): Dragged {
+  const placed = placedIn(document, selection, options, 'move'), [first] = placed;
+  if (!first) return { edit: { ops: [], selection } };
+  const inside = into(options, first.path), here = ([a, b]: Pair): Pair => [inside(a), inside(b)], by = pinchOf(here(from), here(to));
+  const old = placed.length === 1 ? first.frame.rotation ?? 0 : 0, near = Math.round((old + by.degrees) / 90) * 90;
+  const degrees = Math.abs(by.degrees) < LOOSE ? 0 : Math.abs(old + by.degrees - near) < UPRIGHT ? near - old : by.degrees;
+  return { edit: pinch(document, selection, { ...by, degrees }, options) };
 }
 
 // ---- turning ----

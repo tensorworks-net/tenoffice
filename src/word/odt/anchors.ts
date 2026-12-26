@@ -24,10 +24,16 @@ const WRAPS: Readonly<Record<string, Pick<Anchor, 'wrap' | 'wrapSide'>>> = {
 const onPageOnly = (relation: Relation | undefined): Relation => (relation === undefined || /^(column|character|paragraph|line)$/.test(relation) ? 'page' : relation);
 
 export interface Place { readonly x: number; readonly y: number }
+export interface Area { readonly top: number; readonly height: number }      // of a header or footer, on the page
+export interface Surroundings {
+  readonly above?: AnchorPosition['above'];                                  // from where a place in a paragraph counts, in documents of this age
+  readonly area?: Area | undefined;                                          // that the text is in
+  readonly height?: number | undefined;                                      // of the drawing
+}
 
 // `style` are the graphic properties that hold for the drawing. A drawing without an anchor stands in the line.
-// `above`: from where a place in a paragraph counts, in documents of this age.
-export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: Place, isShape: boolean, above?: AnchorPosition['above']): Pick<InlineDrawing, 'anchor' | 'margin'> {
+// If it is to stay with its text (`style:flow-with-text`), the page is what the text has of it: the body, a header, a footer.
+export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: Place, isShape: boolean, { above, area, height = 0 }: Surroundings = {}): Pick<InlineDrawing, 'anchor' | 'margin'> {
   const type = attributes['text:anchor-type'] ?? style['text:anchor-type'] ?? 'paragraph';
   const side = (name: string): number => length(style[`fo:margin-${name}`] ?? style[`fo_:margin-${name}`] ?? style['fo:margin']) ?? 0;
   const margin = { top: side('top'), right: side('right'), bottom: side('bottom'), left: side('left') }, kept = Object.values(margin).some(Boolean) ? { margin } : {};
@@ -38,7 +44,9 @@ export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: 
     ...(SIDES.includes(across) ? { align: across as NonNullable<AnchorPosition['align']> } : { offset: x }),
   };
   const align = HEIGHTS.read(down), relation = style['loext:vertical-rel'] ?? style['style:vertical-rel'] ?? 'paragraph', below = DOWN.read(relation), isAbove = !onPage && below === 'paragraph' && relation !== 'paragraph-content';
-  const vertical: AnchorPosition = { relativeTo: onPage ? onPageOnly(below) : below ?? 'paragraph', ...(align ? { align } : { offset: y }), ...(isAbove && above && { above }) };
+  const stays = style['style:flow-with-text'] === 'true' && !onPage, ofPage = below === 'page' || below === 'margin', free = area && area.height - height;
+  const vertical: AnchorPosition = stays && ofPage && area ? { relativeTo: 'page', offset: round(area.top + (align === 'bottom' ? free! - margin.bottom : align === 'center' ? free! / 2 : align === 'top' ? margin.top : y)) }
+    : { relativeTo: onPage ? onPageOnly(below) : stays && ofPage ? 'margin' : below ?? 'paragraph', ...(align ? { align } : { offset: y }), ...(isAbove && above && { above }) };
   const { wrap, wrapSide } = entryOf(WRAPS, style['style:wrap'] ?? (isShape ? 'run-through' : 'parallel')) ?? WRAPS['parallel']!, close = wrap === 'square' && style['style:wrap-contour'] === 'true';
   const wide = percent(attributes['style:rel-width']), high = percent(attributes['style:rel-height']);
   return {
@@ -46,7 +54,7 @@ export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: 
     anchor: defined<Anchor>({
       x: horizontal, y: vertical, wrap: close ? (style['style:wrap-contour-mode'] === 'outside' ? 'tight' : 'through') : wrap, wrapSide,
       behind: style['style:run-through'] === 'background' || undefined, z: integer(attributes['draw:z-index']), overlap: style['loext:allow-overlap'] === 'false' ? false : undefined,
-      inCell: style['style:flow-with-text'] === 'false' ? false : undefined, width: wide ? { relativeTo: relative(style['loext:rel-width-rel']), percent: wide } : undefined, height: high ? { relativeTo: relative(style['loext:rel-height-rel']), percent: high } : undefined,
+      inCell: stays && !(ofPage && area) ? undefined : false, width: wide ? { relativeTo: relative(style['loext:rel-width-rel']), percent: wide } : undefined, height: high ? { relativeTo: relative(style['loext:rel-height-rel']), percent: high } : undefined,
     }),
   };
 }
@@ -81,7 +89,8 @@ export interface WrittenAnchor {
   readonly place: Place;
 }
 
-export function writeAnchor({ anchor, margin }: Pick<InlineDrawing, 'anchor' | 'margin'>, z: number | undefined, raise = 0, tall = 0): WrittenAnchor {
+// `raise` and `height` are of a drawing in the line.
+export function writeAnchor({ anchor, margin }: Pick<InlineDrawing, 'anchor' | 'margin'>, z: number | undefined, { raise = 0, height: tall = 0, fromOdf }: { readonly raise?: number | undefined; readonly height?: number | undefined; readonly fromOdf: boolean }): WrittenAnchor {
   const room = { 'fo:margin-top': margin?.top, 'fo:margin-right': margin?.right, 'fo:margin-bottom': margin?.bottom, 'fo:margin-left': margin?.left };
   const margins = margin ? Object.fromEntries(Object.entries(room).map(([name, value]) => [name, toLength(value ?? 0)])) : {};
   if (!anchor) {
@@ -104,7 +113,7 @@ export function writeAnchor({ anchor, margin }: Pick<InlineDrawing, 'anchor' | '
       'style:wrap': wrap === 'topAndBottom' ? 'none' : wrap === 'none' ? 'run-through' : wrapSide === 'left' || wrapSide === 'right' ? wrapSide : wrapSide === 'largest' ? 'biggest' : 'parallel',
       'style:run-through': behind ? 'background' : 'foreground', 'style:number-wrapped-paragraphs': wrap === 'none' || wrap === 'topAndBottom' ? undefined : 'no-limit',
       ...(close && { 'style:wrap-contour': 'true', 'style:wrap-contour-mode': wrap === 'tight' ? 'outside' : 'full' }),
-      'loext:allow-overlap': overlap === false ? 'false' : undefined, 'style:flow-with-text': inCell === false ? 'false' : inCell ? 'true' : undefined,
+      'loext:allow-overlap': overlap === false ? 'false' : undefined, 'style:flow-with-text': inCell === false || (fromOdf && y.relativeTo === 'page') ? 'false' : inCell || fromOdf ? 'true' : undefined,
       'loext:rel-width-rel': width && entryOf(SHARED, width.relativeTo), 'loext:rel-height-rel': height && entryOf(SHARED, height.relativeTo),
     },
     place: { x: round(x.offset ?? 0), y: round(y.offset ?? 0) },

@@ -101,7 +101,7 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba, le
     ...(props.languageEastAsian && props.languageEastAsian !== props.language && { languageEastAsian: props.languageEastAsian }),
     ...(props.emphasis && props.emphasis !== 'none' && { emphasis: props.emphasis }),
     ...(props.snapToGrid === false && { offGrid: true }),
-    ...togetherOf(props.eastAsianLayout),
+    ...togetherOf(props.eastAsianLayout), ...(props.fitText && { fit: props.fitText }),
     ...((props.link?.url ?? props.link?.anchor) !== undefined && { link: { ...(props.link!.url && { url: props.link!.url }), ...(props.link!.anchor && { anchor: props.link!.anchor }) } }),
   };
 }

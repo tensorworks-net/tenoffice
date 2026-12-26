@@ -41,6 +41,7 @@ test('the text begins below the header and a gap that stays, where a document sa
   const room = { headerRoom: { least: 20, gap: 4 }, footerRoom: { least: 20, gap: 4 } };
   expect(bodyOf(1, room)).toMatchObject({ body: { y: 25 }, footer: { content: { y: SECTION.height - 5 - 16 } } });
   expect(bodyOf(3, room).body.y).toBe(39);
+  expect(bodyOf(3, { headerRoom: { ...room.headerRoom, exact: true } }).body.y).toBe(25);
   const withSpace = (olderSpacing: object) => lay(wordDocument([paragraph('1')], { headers: { a: richText([paragraph('a', { spaceAfter: 9 })]) }, section: { headers: { default: 'a' }, headerDistance: 5, marginTop: 1 }, settings: { ...settings, olderSpacing } })).pages[0]!.body.y;
   expect([withSpace({}), withSpace({ noneBelowHeaders: true })]).toEqual([24, 15]);
 });

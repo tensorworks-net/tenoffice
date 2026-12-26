@@ -2,7 +2,7 @@
 // for the drawings that lie on them.
 import type { Edit } from '../../core/document/op.ts';
 import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
-import type { Commands, Input, Press } from '../../core/text/edit/input/index.ts';
+import type { Command, Commands, Input, Press } from '../../core/text/edit/input/index.ts';
 import { clear } from '../edit/clear.ts';
 import { toggleFont } from '../edit/formats.ts';
 import { select, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
@@ -19,6 +19,7 @@ const FONTS: ReadonlySet<string> = new Set(['bold', 'italic', 'underline', 'stri
 
 export function sheetCommands(
   options: SheetInputOptions, input: SheetState, writing: Writing = writingIn(options, input),
+  later: (command: Command<Workbook, WorkbookSelection>) => void = () => {}, // does it once the actions are loaded
 ): Commands<Workbook, WorkbookSelection> & Pick<ReturnType<Actions['sheetPointer']>, 'cursor'> {
   const { editor, view } = options;
   let parts: ReturnType<typeof partsOf> | undefined;
@@ -52,7 +53,7 @@ export function sheetCommands(
         }
         const how = input.extends ? { ...key, extend: true } : key;
         return writing.enter(document, selection, (now, seen) => {
-          const next = moveTo(document, now, how, seen, input.adding);
+          const next = moveTo(document, now, how, seen, input.adding?.());
           if (how.extend) input.extended = next;
           return next;
         });
@@ -102,7 +103,11 @@ export function sheetCommands(
 
   // While drawings are selected nothing is written: the keys are for them.
   return {
-    point: (document, selection, pointer) => actions()?.pointer.point(document, selection, pointer),
+    point(document, selection, pointer) {
+      const now = actions();
+      if (!now) later((document, selection) => actions()!.pointer.point(document, selection, pointer));
+      return now?.pointer.point(document, selection, pointer);
+    },
     cursor: (document, selection, event) => actions()?.pointer.cursor(document, selection, event),
     field(document, selection) {
       if (document.sheets.some(({ drawings }) => drawings?.length)) input.load().catch(() => {});

@@ -13,10 +13,10 @@ import { isMac } from '../../../text/edit/input/keys.ts';
 import { drawingAt, isLocked, placedIn, type DrawingOptions, type DrawingSelection } from '../places.ts';
 import type { SnapOptions } from '../snap.ts';
 import { groupsAround, type Point } from '../transform.ts';
-import { drag, inSteps, type Dragged, type DragOptions, type Taken, type Tool } from './drag.ts';
-import { cursorOf, distance, gripAt, gripsOf, into, type Grip, type Grips, type Held, type Mode } from './grips.ts';
+import { drag, inSteps, pinching, type Dragged, type DragOptions, type Pair, type Taken, type Tool } from './drag.ts';
+import { boxOf, cursorOf, distance, gripAt, gripsOf, into, type Grip, type Grips, type Held, type Mode } from './grips.ts';
 
-export { paintGrips, type GripLook } from './paint.ts';
+export { paintGrips, paintKnob, type GripLook } from './paint.ts';
 export type { Dragged, Tool } from './drag.ts';
 export type { Grip, Grips, Mode, Outline, PlacedGrip } from './grips.ts';
 
@@ -48,6 +48,7 @@ const isIn = (path: Path, group: Path): boolean => path.length > group.length &&
 export class DrawingPointer<D> {
   readonly #options: PointerOptions<D>;
   #taken: { readonly what: Taken; readonly from: Point; readonly to: Point; readonly held: Held; readonly isMoved: boolean; readonly wasSelected?: boolean } | undefined;
+  #pinched: { readonly from: Pair; readonly to: Pair } | undefined;
   #isCalledOff = false;                    // and the button is still down
   #tool: Tool | undefined;
   #points: readonly Point[] = [];          // that were clicked with a tool that goes from click to click
@@ -89,10 +90,13 @@ export class DrawingPointer<D> {
     return drag(document, selection, { does: 'draw', tool, way }, way[0]!, way.at(-1)!, STILL, this.#how(document));
   }
 
+  get isBusy(): boolean { return this.#taken !== undefined || this.#pinched !== undefined; } // something is being dragged
+
   // What Escape does first. False: there was nothing to call off.
   cancel(): boolean {
-    const isBegun = this.#points.length > 0;
+    const isBegun = this.#points.length > 0 || this.#pinched !== undefined;
     this.#points = [];
+    this.#pinched = undefined;
     if (this.#taken) {
       this.#taken = undefined;
       this.#isCalledOff = true;
@@ -214,13 +218,28 @@ export class DrawingPointer<D> {
     return samePath(next, target) ? selection : { drawings: [{ path: next }] };
   }
 
+  // Two fingers size, turn and move what is selected, if they come down on it or around it. Undefined: they do not, and it is for
+  // others to know what they mean.
+  pinch(document: D, selection: DrawingSelection | undefined, phase: 'down' | 'drag' | 'up', from: Pair, to: Pair): Edit<DrawingSelection> | undefined {
+    const now = selection ?? NONE, how = this.#how(document);
+    if (phase === 'down') {
+      const boxes = placedIn(document, now, how, 'move').map((one) => boxOf(one, how)), middle: Point = [(from[0][0] + from[1][0]) / 2, (from[0][1] + from[1][1]) / 2];
+      const isOn = ([x, y]: Point): boolean => boxes.some((box) => x >= box.x && y >= box.y && x <= box.x + box.width && y <= box.y + box.height);
+      this.#pinched = this.#taken = undefined;
+      if (![...from, middle].some(isOn)) return undefined;
+    }
+    this.#pinched = phase === 'up' ? undefined : { from, to };
+    return phase === 'up' ? pinching(document, now, from, to, how).edit : { ops: [], selection: { ...now } };
+  }
+
   // What it would come to if it were let go of now. Undefined: nothing is being dragged.
   dragged(document: D, selection: DrawingSelection | undefined): Dragged | undefined {
     const taken = this.#taken, points = this.#points, tool = points.length ? clicked(this.#tool) : undefined;
-    if (!tool && !taken?.isMoved) return undefined;
-    const of = [document, selection, taken, points, this.#over];
+    const pinched = this.#pinched;
+    if (!tool && !taken?.isMoved && !pinched) return undefined;
+    const of = [document, selection, taken ?? pinched, points, this.#over];
     if (!this.#last || of.some((one, i) => one !== this.#last!.of[i])) {
-      const dragged = tool ? this.#drawn(document, selection ?? NONE, tool, [...points, ...(this.#over ? [this.#over] : [])])
+      const dragged = pinched ? pinching(document, selection ?? NONE, pinched.from, pinched.to, this.#how(document)) : tool ? this.#drawn(document, selection ?? NONE, tool, [...points, ...(this.#over ? [this.#over] : [])])
         : drag(document, selection ?? NONE, taken!.what, taken!.from, taken!.to, taken!.held, this.#how(document));
       this.#last = { of, dragged };
     }

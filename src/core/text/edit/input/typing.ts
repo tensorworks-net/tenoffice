@@ -17,6 +17,7 @@ export interface Field {
   readonly to: number;
   // Where lines end on the page without a sign that says so. Who has the text read aloud line by line hears those of the page then.
   readonly lines?: readonly number[];
+  readonly quiet?: true;                   // a shape or a cell is selected, and nothing is written in: the keyboard on the screen stays away
 }
 
 const REACH = 500;                         // letters on each side, and as many again to the edge of a paragraph

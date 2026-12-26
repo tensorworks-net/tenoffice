@@ -130,24 +130,29 @@ export function embedAt(text: RichText, offset: number): Embed | undefined {
   return undefined;
 }
 
-// The same text with the object at an offset replaced. Nothing around it changes, not even in identity.
-export function replaceEmbed(text: RichText, offset: number, embed: Embed): RichText {
-  const at = locate(text, offset);
-  const block = text.blocks[at.index];
-  let replaced: Block | undefined;
-  if (isParagraph(block)) {
-    let start = 0;
-    const index = block.content.findIndex((inline) => {
-      const here = start === at.offset && inline.embed !== undefined;
-      start += inlineLength(inline);
-      return here;
-    });
-    if (index >= 0) replaced = { ...block, content: block.content.with(index, { ...block.content[index]!, embed }) };
-  } else if (block && at.offset === 0) replaced = embed as Block;
-  if (!replaced) throw new RangeError(`There is no object at ${offset}`);
-  const blocks = text.blocks.with(at.index, replaced);
+// The same text with objects in it replaced by what `change` makes of them. Nothing around them changes, not even in identity.
+export function changeEmbeds(text: RichText, changes: Iterable<readonly [offset: number, change: (embed: Embed) => Embed]>): RichText {
+  let blocks: Block[] | undefined;
+  for (const [offset, change] of changes) {
+    const at = locate(text, offset), block = (blocks ?? text.blocks)[at.index], changed = changeEmbed(block, at.offset, change);
+    if (!changed) throw new RangeError(`There is no object at ${offset}`);
+    if (changed !== block) (blocks ??= [...text.blocks])[at.index] = changed;
+  }
+  if (!blocks) return text;
   knowStarts(blocks, blockStarts(text));
   return { ...text, blocks };
+}
+function changeEmbed(block: Block | undefined, offset: number, change: (embed: Embed) => Embed): Block | undefined {
+  if (!isParagraph(block)) return block && !offset ? (change(block) as Block) : undefined;
+  let start = 0;
+  const index = block.content.findIndex((inline) => {
+    const here = start === offset && inline.embed !== undefined;
+    start += inlineLength(inline);
+    return here;
+  });
+  if (index < 0) return undefined;
+  const inline = block.content[index]!, embed = change(inline.embed!);
+  return embed === inline.embed ? block : { ...block, content: block.content.with(index, { ...inline, embed }) };
 }
 
 // All embeds with their offsets, not looking inside them.

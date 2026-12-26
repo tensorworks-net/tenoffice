@@ -10,3 +10,4 @@ export type { ChartElement } from './elements.ts';
 export type { ChartEnvironment } from './environment.ts';
 export { boundsOfElement, elementsIn, hitTest } from './hit.ts';
 export { layoutChart, type ChartLayout } from './paint.ts';
+export { textIn, type PartText } from './texts.ts';

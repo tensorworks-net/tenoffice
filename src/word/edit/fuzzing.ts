@@ -2,8 +2,9 @@
 import { applyAll, get, samePath, type Op } from '../../core/document/op.ts';
 import { pick, type Dice } from '../../../test/dice.ts';
 import { caret, isCaret, mapSelection, select, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
-import { embedded, paragraph, richText, run, textLength, type Block, type Embed, type RichText } from '../../core/text/text.ts';
-import type { ControlStart, FieldStart, Note, Ruby, WordDocument } from '../model.ts';
+import { equal } from '../../core/equal.ts';
+import { embedded, isParagraph, locate, paragraph, richText, run, textLength, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
+import type { ControlStart, FieldStart, Note, Ruby, Table, WordDocument } from '../model.ts';
 import * as whole from './document/index.ts';
 import * as fields from './fields/index.ts';
 import * as writing from './index.ts';
@@ -37,6 +38,11 @@ export const STARTS: readonly (() => WordDocument)[] = [
     paragraph([run('link', { link: { url: 'http://a' } }), inline('controlStart', { kind: 'text', id: '6' }), run('to fill'), inline('controlEnd')], { list: { id: 'l', level: 1 } }), paragraph('end', { section: document('').section }), paragraph('last'),
   ], { lists: { l: { definition: 'd' } }, listDefinitions: { d: { levels: edit.numberLevels() } } }),
   () => document([paragraph([run('so '), inline('ruby', { base: line('base'), text: line('over it') } satisfies Partial<Ruby>), inline('fieldStart', { instruction: 'TC x', code: line('TC x') } satisfies Partial<FieldStart>), inline('fieldEnd')]), paragraph('and')]),
+  // Every paragraph and mark with a look of its own, and three sections.
+  () => document([
+    paragraph([run('one '), run('red', { color: { rgb: 'FF0000' } })], { align: 'center' }, { bold: true }), paragraph('ends', { section: { ...document('').section, columns: { count: 2, gap: 20 } } }, { italic: true }),
+    paragraph('two', { indentStart: 20 }, { size: 20 }), paragraph('', { spaceAfter: 9 }, { size: 8 }), paragraph([run('three', { bold: true })], { align: 'end', section: document('').section }), paragraph('last', { spaceBefore: 5 }, { italic: true }),
+  ]),
 ];
 
 // As several people may leave them: with text that has no mark of its own before a table, or at the end of a body or a cell.
@@ -167,4 +173,67 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
     const { fragment, edit: gone } = edit.cut(document, selection);
     return fragment ? gone : still(selection);
   },
+};
+
+// ---- what a document says, and what it looks like ----
+
+// How one document differs from another, by an example, or not at all. Loosely: empty paragraphs do not count.
+export function difference(one: WordDocument, other: WordDocument, by: 'looks' | 'words' | 'words, loosely' = 'looks'): string | undefined {
+  const [is, was] = [one, other].map((document) => {
+    const lines = linesOf(document, by === 'looks' ? looksIn : wordsIn);
+    return (by === 'words, loosely' ? lines.map((line) => line.filter((one) => one !== '¶')) : lines).map((line) => line.join('\n'));
+  }) as [string[], string[]];
+  const at = Array.from({ length: Math.max(is.length, was.length) }).findIndex((_, i) => is[i] !== was[i]);
+  if (at < 0) return undefined;
+  const [a = '(no such text)', b = '(no such text)'] = [is[at], was[at]];
+  let from = 0;
+  while (from < a.length && a[from] === b[from]) from++;
+  const part = (line: string): string => JSON.stringify(line.slice(Math.max(0, from - 40), from + 60));
+  return `text ${at}: ${part(a)} for ${part(b)}`;
+}
+
+// Each text by itself, a line to a paragraph and object, without what no program records as a change: comments, and bookmarks,
+// which may be left with nothing in them when their text goes. What is made gets another id each time.
+const PLACES = new Set(['bookmarkStart', 'bookmarkEnd', 'commentStart', 'commentEnd']);
+function linesOf(document: WordDocument, describe: (block: Block) => string): string[][] {
+  const lists: string[] = [], number = (_: string, id: string): string => {
+    if (!lists.includes(id)) lists.push(id);
+    return `"list":{"id":"${lists.indexOf(id)}"`;
+  };
+  return [...textsIn(document)].filter(({ path }) => path[0] !== 'styles' && path[0] !== 'comments').map(({ text }) =>
+    text.blocks.filter(({ type }) => !PLACES.has(type)).map((block) => describe(block).replace(/"header\w{5,7}"/g, '"a header"').replace(/"list":\{"id":"([^"]*)"/g, number)));
+}
+
+const inlinesOf = ({ content }: Paragraph): Inline[] => content.filter(({ embed }) => !embed || !PLACES.has(embed.type));
+const signOf = ({ type, instruction }: { readonly type: string; readonly instruction?: unknown }): string => `<${type}${typeof instruction === 'string' ? ` ${instruction}` : ''}>`;
+const wordsIn = (block: Block): string => (isParagraph(block) ? `${inlinesOf(block).map(({ text, embed }) => text ?? signOf(embed!)).join('')}¶`
+  : block.type === 'table' ? `[${(block as Table).rows.map(({ cells }) => cells.length).join('/')}]` : signOf(block));
+
+function looksIn(block: Block): string {
+  if (!isParagraph(block)) return block.type === 'table' ? JSON.stringify({ ...block, rows: (block as Table).rows.map(({ props, cells }) => [props, cells.map(({ props }) => props)]) }) : signOf(block);
+  let line = '';
+  const inlines = inlinesOf(block);
+  for (const [i, { text, embed, props }] of inlines.entries()) line += (text ?? signOf(embed!)) + (text !== undefined && inlines[i + 1]?.text !== undefined && equal(inlines[i + 1]!.props, props) ? '' : told(props));
+  return `${line}¶${told(block.mark ?? {})}${told(block.props)}`;
+}
+const told = (props: object): string => { const all = Object.entries(props).sort(([a], [b]) => (a < b ? -1 : 1)); return all.length ? JSON.stringify(Object.fromEntries(all)) : ''; };
+
+// ---- what tracked changes come to ----
+
+// What is not as it should be once they are accepted, where it has to be `meant`, or rejected. `before` is what the command was
+// done to, at a selection.
+export function misrecorded(name: string, { anchor, focus }: TextSelection, { before, meant, accepted, rejected }: Readonly<Record<'before' | 'meant' | 'accepted' | 'rejected', WordDocument>>): readonly string[] {
+  const text = get(before, focus.path) as RichText, last = text.blocks.at(-1), isWithinOne = samePath(anchor.path, focus.path) && locate(text, anchor.offset).index === locate(text, focus.offset).index;
+  // Where several paragraphs go and new ones come, theirs may be the look of another. A break may have got a paragraph of its own.
+  // Text without a mark at its end keeps the one it has got.
+  const kept = difference(accepted, meant, isWithinOne && !['replace', 'section', 'inColumns', 'index'].includes(name) ? 'looks' : 'words, loosely'), 
+    back = name in APART ? undefined : difference(rejected, before, isParagraph(last) && last.open ? 'words, loosely' : 'looks');
+  return [...(kept ? [`accepted, ${kept}`] : []), ...(back ? [`rejected, ${back}`] : [])];
+}
+
+// Commands of which rejecting does not take back everything, for neither do files have a word for it nor does Word record it.
+export const APART: Readonly<Record<string, string>> = {
+  header: 'headers that are made or removed', noHeader: 'the same', watermark: 'the same, for it is in the header', cover: 'a cover page is in a control',
+  control: 'the edges of controls', noControl: 'the same', unlink: 'fields that become text', distribute: 'widths of columns', width: 'the same', refresh: 'what fields say, which they would say again',
+  notes: 'whether notes are at the foot or at the end', noSection: 'that a section ends with a paragraph that stays',
 };

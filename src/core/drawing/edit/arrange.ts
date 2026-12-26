@@ -9,7 +9,8 @@ import type { Rect } from '../../paint/scene.ts';
 import { followConnectors } from './connect.ts';
 import { Draft } from './draft.ts';
 import { drawingAt, isLocked, listAround, placedIn, setFrame, type DrawingOptions, type DrawingSelection, type Placed } from './places.ts';
-import { boundsOf, groupsAround, middle, rectOf, tidy, turn, wholeUnits, type Point } from './transform.ts';
+import type { Pinch } from '../../text/edit/input/touch.ts';
+import { around as boxAround, boundsOf, groupsAround, middle, rectOf, tidy, turn, wholeUnits, type Point } from './transform.ts';
 
 // ---- frames ----
 
@@ -120,6 +121,16 @@ export const place: Command<[to: Placement, options?: DrawingOptions]> = (docume
 // Tables, charts and the like stay upright: files have no place for anything else.
 const staysUpright = ({ type }: Drawing): boolean => type === 'table' || type === 'chart' || type === 'diagram' || type === 'object';
 export const canTurn = (drawing: Drawing): boolean => !isLocked(drawing, 'rotate') && !staysUpright(drawing);
+
+// What two fingers do: sized and turned about a place, all at once, and moved with them. In proportion, for fingers know no other way.
+export const pinch: Command<[by: Pinch, options?: DrawingOptions]> = (document, selection, { about: [x, y], by: [dx, dy], scale, degrees }, options = {}) => {
+  const placed = placedIn(document, selection, options, 'move');
+  return rearrange(document, selection, placed, (frames) => frames.map((frame, i) => {
+    const { drawing } = placed[i]!, size = isLocked(drawing, 'resize') ? 1 : scale, angle = canTurn(drawing) ? degrees : 0;
+    const [cx, cy] = middle(frame), [u, v] = turn([(cx - x) * size, (cy - y) * size], angle);
+    return { ...frame, ...boxAround([x + dx + u, y + dy + v], frame.width * size, frame.height * size), ...(angle && { rotation: (frame.rotation ?? 0) + angle }) };
+  }), options);
+};
 
 // Each about its own middle, or all together about the middle of them all.
 export const rotate: Command<[degrees: number, options?: DrawingOptions & { readonly together?: boolean }]> = (document, selection, degrees, options = {}) =>

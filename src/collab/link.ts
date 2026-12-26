@@ -16,6 +16,7 @@ import type { Editor, Session } from '../core/edit/editor.ts';
 import { isSign, Presence, type Person, type PresenceOptions } from '../core/edit/presence.ts';
 import { Pulse } from '../core/edit/pulse.ts';
 import { newClient } from '../core/edit/replica.ts';
+import { lastSeqOf } from '../core/edit/typing.ts';
 import { carry, type Past } from './carry.ts';
 import type { Connection } from './connection.ts';
 import { editorOf, People, unpackDocument, type Documents, type Owners } from './documents.ts';
@@ -23,7 +24,7 @@ import { eraOf, type Era } from './eras.ts';
 import { Journal } from './journal.ts';
 import { pack, unpack, type Blobs, type Message } from './message.ts';
 import { Moments } from './moments.ts';
-import { claimSeat, emptySeat, lastOf, newSeat, readSeat, takeSeat, usedSeats, type JournalHead, type Seat } from './seats.ts';
+import { claimSeat, emptySeat, newSeat, readSeat, takeSeat, usedSeats, type JournalHead, type Seat } from './seats.ts';
 import type { Storage } from './storage.ts';
 import { difference, fromRoom, speaks, type Counts, type FromRoom, type ToRoom } from './words.ts';
 
@@ -616,7 +617,7 @@ const unsentOf = <D, S>({ editor, own, stored }: Epoch<D, S>): Change[] =>
 // was written here.
 function mustBeStored<D, S>({ own, stored }: Epoch<D, S>, said: Counts, changes: readonly Change[]): void {
   const counts = new Map([...stored, ...said]);
-  if (changes.some((change) => own.includes(change.client) && lastOf(change) > (counts.get(change.client) ?? 0))) {
+  if (changes.some((change) => own.includes(change.client) && lastSeqOf(change) > (counts.get(change.client) ?? 0))) {
     throw new TypeError('These changes are not from here');
   }
 }

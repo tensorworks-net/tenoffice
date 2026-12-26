@@ -9,7 +9,7 @@ import { isContour } from './axes.ts';
 import { drawCartesian, isCartesian } from './cartesian.ts';
 import { drawCube, isCube } from './cube-plots.ts';
 import { plotViews, type PlotView } from './data.ts';
-import { elementOf, isNewer, type ChartElement } from './elements.ts';
+import { boxOf, elementOf, inBox, isNewer, type ChartElement } from './elements.ts';
 import { environmentOf, type ChartEnvironment } from './environment.ts';
 import { drawSunburst, drawTreemap } from './hierarchy.ts';
 import { combine, draw, type Kit } from './look.ts';
@@ -20,6 +20,7 @@ import { isRound } from './series-look.ts';
 import { drawContour } from './surface.ts';
 import { drawShapes } from './shapes.ts';
 import { fontOf } from './text.ts';
+import { sameText } from './texts.ts';
 import { paintTitle } from './titles.ts';
 
 export interface ChartLayout {
@@ -92,13 +93,13 @@ export function layoutChart(chart: Chart, width: number, height: number, given: 
 // Drawn without the categories that are hidden, but what was drawn for a point says which of all it is.
 function filtered(chart: Chart, left: readonly number[], drawn: (shown: Chart) => ChartLayout): ChartLayout {
   const shown = withoutHidden(chart, left), layout = drawn(shown), entries = entriesInto(chart, shown, (index) => left[index]);
-  const named = (source: ChartElement): ChartElement => {
+  const renamed = (source: ChartElement): ChartElement => {
     if (source.element === 'legendEntry') return { ...source, entry: entries(source.entry) ?? source.entry };
     return 'point' in source && source.point !== undefined ? { ...source, point: left[source.point] ?? source.point } : source;
   };
   const again = (items: Scene): Scene => items.map((item): Item => {
-    const source = elementOf(item), own = source ? { ...item, source: named(source) } : item;
-    return own.type === 'group' ? { ...own, items: again(own.items) } : own;
+    const source = elementOf(item), box = boxOf(item), named = source ? { ...item, source: renamed(source) } : item, own = named.type === 'group' ? { ...named, items: again(named.items) } : named;
+    return own === item ? item : sameText(box ? inBox(own, box) : own, item);
   });
   return { ...layout, scene: again(layout.scene) };
 }

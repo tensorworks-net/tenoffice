@@ -1,4 +1,5 @@
 // What calc(), min(), max() and clamp() come to, where everything in them is known.
+import { entryOf } from '../entries.ts';
 
 const MOST_DEEP = 20;                      // brackets in each other
 const VALUE = /\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?(?:[a-z]+|%)?)/iy, OPEN = /\s*(calc|min|max|clamp|)\(/iy, SIGN = /\s*([-+*/,)])/y;
@@ -38,7 +39,7 @@ export function calculated(text: string, lengthOf: (text: string) => number | un
       values.push(sum + term);
     } while (sign === ',');
     if (sign === undefined) return Number.NaN;
-    return name && name !== 'calc' ? CHOICES[name]!(values) : values.length === 1 ? values[0]! : Number.NaN;
+    return entryOf(CHOICES, name)?.(values) ?? (values.length === 1 ? values[0]! : Number.NaN);
   };
   const result = value(0);
   return Number.isFinite(result) && !text.slice(at).trim() ? result : undefined;

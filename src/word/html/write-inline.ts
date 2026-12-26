@@ -13,6 +13,7 @@ import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts
 import { linkOf } from '../fields/instruction.ts';
 import type { BookmarkStart, FieldStart, InlineDrawing, MathEmbed, Note, Ruby, WordEmbed } from '../model.ts';
 import { resolveRun, type ResolvedParagraph, type ResolvedRun } from '../resolve/index.ts';
+import { hrefOf } from './links.ts';
 import type { Page } from './write.ts';
 import { behindCss, characterCss, different, fontOfCode, underlineCss, USUAL_TEXT, written, type Css } from './write-look.ts';
 
@@ -78,10 +79,10 @@ export class InlineWriter {
     const name = props.style === undefined ? undefined : entryOf(document.styles, props.style)?.name, code = !isCode && name !== undefined && CODE_RUN.test(name);
 
     if (link) {
-      const href = link.url === undefined ? `#${link.anchor ?? ''}` : link.url + (link.anchor ? `#${link.anchor}` : '');
+      const href = hrefOf(link);
       // Browsers have a color of their own for links, and a line below.
       const look: Css = isPlain || isDrawing ? {} : { ...(color !== undefined && color !== '#0000ff' ? { color } : color === undefined ? { color: around['color'] ?? '#000000' } : {}), ...(!isUnderlined && { 'text-decoration': 'none' }) };
-      if (href !== '#' && safeLink(href) !== undefined) result.push(wrapper('a', { href, ...(link.tooltip && { title: link.tooltip }), ...(link.target && { target: link.target, ...(link.target === '_blank' && { rel: 'noopener' }) }), ...styled(look) }));
+      if (href && safeLink(href) !== undefined) result.push(wrapper('a', { href, ...(link.tooltip && { title: link.tooltip }), ...(link.target && { target: link.target, ...(link.target === '_blank' && { rel: 'noopener' }) }), ...styled(look) }));
     }
     for (const [tag, change] of [['ins', own.inserted ?? own.movedTo], ['del', own.deleted ?? own.movedFrom]] as const) if (change) result.push(wrapper(tag, revisionOf(change)));
     if (isDrawing) return result;

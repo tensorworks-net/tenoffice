@@ -61,27 +61,29 @@ export function renumbered(formula: string, rowAt: (row: number) => number, colu
       at++;
       continue;
     }
-    if (type === PLAIN || type === OTHER) {
+    if (type <= PLAIN) {
       if (code !== QUOTE || isSecond) return undefined;
       at = formula.indexOf('"', at + 1) + 1;
       if (!at) return undefined;
       continue;
     }
-    // As `placeIn` reads it, which is asked about what is no cell here.
-    const start = at, end = wordEnd(formula, at), next = formula.charCodeAt(end), letters = type === DOLLAR ? at + 1 : at;
-    let i = letters, column = 0, row = 0, isSmall = false;
-    for (; classAt(formula, i) === LETTER; i++) {
-      column = column * 26 + (formula.charCodeAt(i) & 31);
-      isSmall ||= formula.charCodeAt(i) > 90;
-    }
-    const lettersEnd = i, digits = classAt(formula, i) === DOLLAR ? i + 1 : i;
-    for (i = digits; classAt(formula, i) === DIGIT; i++) row = row * 10 + formula.charCodeAt(i) - 48;
-    at = end;
-    const isCell = i === end && i > digits && i - digits <= 7 && lettersEnd > letters && lettersEnd - letters <= 3 && next !== PARENTHESIS;
-    if (!isCell || isSmall || row < 1 || row >= MAX_ROWS || column >= MAX_COLUMNS || next === EXCLAMATION) {
+    // A cell, or else `placeIn` says what it is. At the end of the text the code is NaN, which is in no class.
+    const start = at, letters = type === DOLLAR ? at + 1 : at;
+    let end = letters, next = formula.charCodeAt(end), column = 0, row = 0;
+    for (; next >= 65 && next <= 90; next = formula.charCodeAt(++end)) column = column * 26 + next - 64;
+    const lettersEnd = end, digits = next === 36 ? end + 1 : end;
+    for (next = formula.charCodeAt((end = digits)); next >= 48 && next <= 57; next = formula.charCodeAt(++end)) row = row * 10 + next - 48;
+    if (
+      (next < 128 && CLASSES[next]! >= LETTER) || next === PARENTHESIS || next === EXCLAMATION || end - digits > 7 || row < 1 || row >= MAX_ROWS ||
+      lettersEnd === letters || lettersEnd - letters > 3 || column >= MAX_COLUMNS
+    ) {
+      end = wordEnd(formula, start);
+      next = formula.charCodeAt(end);
       if (isSecond || next === COLON || next === EXCLAMATION || placeIn(formula, start, end) !== undefined) return undefined;
+      at = end;
       continue;
     }
+    at = end;
     if (next === COLON) {
       if (isSecond || end + 1 >= length) return undefined;
       second = end + 1;

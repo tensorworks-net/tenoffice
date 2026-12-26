@@ -46,12 +46,13 @@ const WHICH: Readonly<Record<string, keyof PageVariants>> = { '': 'default', r: 
 
 export function header(reader: Reader, name: string): Destination {
   const [, kind, side = ''] = /^(header|footer)([lrf]?)$/.exec(name) as unknown as [string, 'header' | 'footer', string];
-  const id = `${kind}${Object.keys(reader.stories).length + 1}`, which = entryOf(WHICH, side)!;
+  const which = entryOf(WHICH, side)!, key = kind === 'header' ? 'headers' : 'footers';
   return newStory(reader, (content) => {
+    // One without a side is for all pages. A section may have one twice, of which the last counts.
+    const { [which]: before, ...others } = reader[key], { even, ...odd } = others, isForAll = side === '' && reader.document.evenAndOddHeaders && (even === undefined || even === before), rest = isForAll ? odd : others;
+    const id = before !== undefined && !Object.values(rest).includes(before) ? before : `${kind}${Object.keys(reader.stories).length + 1}`;
     setEntry(reader.stories, id, content);
-    const key = kind === 'header' ? 'headers' : 'footers', now = reader[key];
-    // One without a side is for all pages.
-    reader[key] = { ...now, [which]: id, ...(side === '' && !now.even && reader.document.evenAndOddHeaders && { even: id }) };
+    reader[key] = { ...rest, [which]: id, ...(isForAll && { even: id }) };
   });
 }
 

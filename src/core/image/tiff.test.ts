@@ -132,3 +132,14 @@ test('JPEG that holds red, green and blue as they are says so', () => {
 test('sizes that cannot be are refused before there is memory for them', () => {
   expect(() => readTiff(tiff({ 256: 65535, 257: 65535, 258: 8, 262: 1 }, [strip(u8(1))]))).toThrow(RangeError);
 });
+
+test('strips that would unpack to more than there is in a strip, all in one place, and tiles much larger than the picture', () => {
+  const packed = zlib(new Uint8Array(3e7).fill(200)), rows = 1000, whole = tiff({ 256: 1, 257: rows, 258: 8, 259: 8, 262: 1, 277: 1, 278: 1 }, [packed, ...Array.from({ length: rows - 1 }, () => new Uint8Array())]);
+  // The empty ones begin where the first ends: here all begin where it does.
+  const view = new DataView(whole.buffer), end = 8 + packed.length;
+  for (let at = whole.length - rows * 8; at < whole.length; at += 4) if (view.getUint32(at, true) === end) view.setUint32(at, 8, true); else if (!view.getUint32(at, true)) view.setUint32(at, packed.length, true);
+  const start = performance.now();
+  expect(grays(whole).every((gray) => gray === 200)).toBe(true);
+  expect(performance.now() - start).toBeLessThan(5000);
+  expect(() => readTiff(tiff({ 256: 10_000, 257: 1, 258: 8, 259: 8, 262: 1, 277: 1, 322: 1, 323: 60_000 }, [packed]))).toThrow(RangeError);
+});

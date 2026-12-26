@@ -35,7 +35,7 @@ interface Plan {
 
 type PrintEnvironment = SheetEnvironment & Required<Pick<SheetEnvironment, 'paper'>>;
 
-const isPrinted = ({ state = 'visible', type = 'worksheet' }: Sheet): boolean => state === 'visible' && (type === 'worksheet' || type === 'chartsheet');
+const isPrinted = ({ state = 'visible', type }: Sheet): boolean => state === 'visible' && type !== 'dialog';
 
 // If all sheets say that they are not to be printed, that is no choice among them, and all are.
 function printedByItself({ sheets }: Workbook): readonly number[] {

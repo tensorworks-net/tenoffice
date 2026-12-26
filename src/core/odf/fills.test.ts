@@ -20,7 +20,7 @@ test('a gradient with the opacity of another one', () => {
 });
 
 test('an opacity that goes the other way counts from the other end', () => {
-  expect(looks(gradient('<draw:opacity draw:name="O" draw:style="linear" draw:start="100%" draw:end="0%" draw:angle="180"/>'))).toEqual([[0, clear('000000', 0)], [1, { rgb: 'FFFFFF' }]]);
+  expect(looks(gradient('<draw:opacity draw:name="O" draw:style="linear" draw:start="100%" draw:end="0%" draw:angle="180deg"/>'))).toEqual([[0, clear('000000', 0)], [1, { rgb: 'FFFFFF' }]]);
 });
 
 test('an opacity that begins later than the colors has a stop of its own', () => {

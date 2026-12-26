@@ -18,7 +18,7 @@ import { duplicateDrawings, removeDrawings } from '../edit/drawings.ts';
 import { inputRule, type InputRule } from '../edit/input-rules.ts';
 import { onTexts, openText } from '../edit/text.ts';
 import { chartEnvironmentFor, environmentFor } from '../layout/environment.ts';
-import { lineEdges, lineStarts, type SlideEnvironment } from '../layout/index.ts';
+import { inCharts, lineEdges, lineStarts, type SlideEnvironment } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
 import { laid, moveTo, type SlideView } from './moving.ts';
 import { SlidePointer } from './pointer.ts';
@@ -83,7 +83,7 @@ export class Desk {
   }
 }
 
-const NO_TEXT = { text: '', from: 0, to: 0 };
+const NO_TEXT = { text: '', from: 0, to: 0 } as const, NOT_WRITING = { ...NO_TEXT, quiet: true } as const;
 
 export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions, 'editor' | 'pointAt' | 'rules'>, desk: Desk): PresentationCommands {
   const { pointer } = desk, to = (selection: PresentationSelection | undefined) => selection && { ops: [], selection };
@@ -91,17 +91,19 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
 
   const contextOf = (document: Presentation, selection: PresentationSelection) => {
     const view = desk.view(document), [first] = drawnIn(document, selection).drawings;
+    if (view && isText(selection) && selection.focus.path.includes('chart')) return inCharts(view.environment);
     return view?.diagrams && first && drawingAt(document, first.path)?.type === 'diagram' ? view.diagrams.inDiagrams(view.environment) : TEXT;
   };
 
   // To the end of what is written in a shape, into the first cell of a table, to the first point of a diagram.
-  const open = (document: Presentation, { drawings: [first, ...more] }: DrawingSelection): PresentationEdit => {
-    const drawing = first && !more.length ? drawingAt(document, first.path) : undefined;
+  const open = (document: Presentation, selection: DrawingSelection): PresentationEdit => {
+    const { drawings: [first, ...more] } = selection, drawing = first && !more.length ? drawingAt(document, first.path) : undefined;
     if (!first || !drawing) return undefined;
     if (drawing.type === 'table') return to(selectAll(document, caret([...cellPath(first.path, 0, 0), 'text'], 0)));
     if (drawing.type === 'diagram') return desk.diagrams && drawing.content?.points.length ? to(selectAll(document, caret([...first.path, 'content', 'points', 0, 'text'], 0))) : undefined;
-    const { ops, selection } = openText(document, first);
-    return selection && { ops, selection };
+    if (drawing.type === 'chart' || drawing.type === 'object') return pointer.write(document, selection);
+    const opened = openText(document, first);
+    return opened.selection && { ops: opened.ops, selection: opened.selection };
   };
 
   return {
@@ -110,7 +112,8 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
       if (view && hasDiagram(document, desk.list()!)) void desk.loadDiagrams();
       if (!isText(selection) ? !isDrawn(selection) || drawn.drawings.length : !isCaret(selection)) desk.loadClipboard().catch(() => {});
       if (isDrawn(selection) && pointer.chart(document, selection)) void desk.loadCharts();
-      if (!isText(selection) || areCells(selection)) return NO_TEXT;
+      if (!isText(selection)) return NOT_WRITING;
+      if (areCells(selection)) return NO_TEXT;
       const linesOf = (path: Path, from: number, to: number): readonly number[] => (view ? lineStarts(view.sheet, path, from, to, view.environment) : []);
       const isShownAsIs = view && laid(view, selection.focus).path === selection.focus.path; // but in a diagram
       return fieldOf(document, selection, undefined, isShownAsIs ? linesOf : undefined);
@@ -142,6 +145,9 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
       return isText(selection) ? pressText(document, selection, press) : isDrawn(selection) ? pressDrawn(document, selection, press) : undefined;
     },
     point: (document, selection, pressed) => pointer.point(document, selection, pressed, pointAt(pressed.event)),
+    grabs: (document, selection, at) => pointer.grabs(document, selection, pointAt(at)),
+    pinch: (document, selection, { phase, from, to }) => pointer.pinch(document, selection, phase, from.map(pointAt), to.map(pointAt)),
+    cancel: (_, selection) => (pointer.leave() ? to(selection && { ...selection }) : undefined),
     copy: (document, selection) => desk.clipboard?.copied(document, selection, desk.view(document)!.environment, editor),
     paste: async (clipboard, files) => (await desk.loadClipboard()).pasted(clipboard, files, () => desk.list(), editor),
   };

@@ -10,6 +10,9 @@ import { mergeCell, mergeCharacter, mergeParagraph, mergeRow, mergeTable, NONE }
 // Whether a document follows the rules of a Word before 2013: they all say whose, and those that do not are Word 2007's.
 export const isOlder = ({ compatibility }: Settings): boolean => Number(compatibility.compatibilityMode ?? 12) < 15;
 
+// Whether a setting for compatibility is on. Word's newer ones are text, the older ones flags.
+export const isOn = (setting: string | boolean | undefined): boolean => setting === true || setting === '1' || setting === 'true';
+
 export interface StyleSheet {
   readonly document: WordDocument;         // of which only what is not text is used
   readonly colors: ColorContext;

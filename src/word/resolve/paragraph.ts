@@ -8,7 +8,7 @@ import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/te
 import type { ListLevel, WordDocument } from '../model.ts';
 import { mergeCharacter, mergeParagraph, NONE, toggleCharacter } from './merge.ts';
 import { shadingColor } from './color.ts';
-import { isOlder, styleSheet, type StyleSheet } from './styles.ts';
+import { isOlder, isOn, styleSheet, type StyleSheet } from './styles.ts';
 
 // Where a text stands, as far as that changes its looks: in a cell, or on something dark. `resolveTable` gives those of its
 // cells, `placeWith` that of a shape. The same place has to be the same object, for what is resolved is remembered by it.
@@ -85,7 +85,8 @@ function applyStyles(sheet: StyleSheet, place: Place, style: string | undefined,
   const { defaults } = sheet.document;
   const chain = sheet.chain(style);
   let paragraph = mergeParagraph(defaults.paragraph, place.paragraph);
-  const inTable = mergeCharacter(defaults.character, place.character);
+  const from = countsSize(sheet, place) ? place.character : without(place.character!, 'size');
+  const inTable = mergeCharacter(defaults.character, from);
   let own: CharacterProps = NONE;
   // The first style from which the list is not replaced again: its indents are counted from the list's.
   const naming = listed ? chain.findLastIndex((one) => one.paragraph?.list !== undefined && one.paragraph.list?.id !== '') : -1;
@@ -117,10 +118,14 @@ function levelOfStyle(sheet: StyleSheet, list: string, styles: WordDocument['sty
 
 // Unless a document asks to be treated by the book, some of what Normal says does not count against a table style: a size of
 // 11 or 12 points, and alignment to the left ([MS-DOCX] 2.3.1).
+const isStrict = ({ document }: StyleSheet): boolean => isOn(document.settings.compatibility['overrideTableStyleFontSizeAndJustification']);
+// And a table style's own size of 10 points counts for nothing, as word-table-formats.docx CF4 shows: that is what Word has
+// where nobody says a size.
+const countsSize = (sheet: StyleSheet, { table, character }: Place): boolean => !table || character?.size !== 10 || isStrict(sheet);
+
 function yieldToTable(sheet: StyleSheet, place: Place, paragraph: ParagraphProps, character: CharacterProps): [ParagraphProps, CharacterProps] {
-  const strict = sheet.document.settings.compatibility['overrideTableStyleFontSizeAndJustification'];
-  if (strict === true || strict === '1' || strict === 'true') return [paragraph, character];
-  if (place.character?.size !== undefined && (character.size === 11 || character.size === 12)) character = without(character, 'size');
+  if (isStrict(sheet)) return [paragraph, character];
+  if (place.character?.size !== undefined && countsSize(sheet, place) && (character.size === 11 || character.size === 12)) character = without(character, 'size');
   if (place.paragraph?.align !== undefined && paragraph.align === 'start') paragraph = without(paragraph, 'align');
   return [paragraph, character];
 }

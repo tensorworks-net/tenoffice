@@ -4,6 +4,7 @@ import type { Edit } from '../../core/document/op.ts';
 import type { Pointer } from '../../core/text/edit/input/index.ts';
 import { toggleBoxes } from '../edit/enter.ts';
 import { fillExtent, fillTo } from '../edit/fill.ts';
+import { linesOf, wholeLines } from '../edit/lines.ts';
 import { moveCells } from '../edit/move.ts';
 import { foldGroup, showLevels } from '../edit/outline.ts';
 import { setView } from '../edit/page.ts';
@@ -16,7 +17,7 @@ import type { Place } from '../refs.ts';
 import { pointTo } from './moving.ts';
 import { isDrawn, sheetOf, type WorkbookSelection } from './selection.ts';
 import { fitTo, sizeTo } from './sizing.ts';
-import type { SheetInputOptions, SheetState } from './state.ts';
+import type { Held, SheetInputOptions, SheetState } from './state.ts';
 import { stay, type Writing } from './writing.ts';
 
 type Point = readonly [x: number, y: number];
@@ -71,9 +72,11 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
     const from = event.shiftKey && picked && document.sheets[sheetOf(picked.cells)] ? picked.cells : undefined;
     const cells = hit && pointTo(document, index, hit, from && { from });
     if (!cells) return stay(selection);
+    const held = input.hold(cells);
     dragged = (now, { event: at, phase }) => {
-      const there = phase === 'drag' ? reached(hit, at) : undefined, next = there && pointTo(now, index, there, { from: cells });
-      return next && writing.pick(now, selection, next);
+      const there = phase === 'drag' ? reached(hit, at) : undefined, begun = held(), cell = editor.selection;
+      const next = there && begun && pointTo(now, sheetOf(begun), there, { from: begun });
+      return next && cell && !isDrawn(cell) && input.editing ? writing.pick(now, cell, next) : undefined;
     };
     return writing.pick(document, selection, cells, isMore && !from) ?? stay(selection);
   }
@@ -88,38 +91,48 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
   function size(document: Workbook, selection: SheetSelection, { kind, index }: Hit<'headingEdge'>, clicks: number): SheetCommand {
     const { window: { geometry }, environment } = view(), { fonts } = environment, edge = { kind, index }, before = geometry[kind].size(index);
     if (clicks === 2) return { ops: fitTo(document, selection, edge, { ...context, fonts }), selection };
-    dragged = pull(([x, y]) => (now) => sizeTo(now, selection, edge, before + (kind === 'rows' ? y : geometry.rtl ? -x : x), fonts));
+    const held = input.hold(selection), line = input.hold(select(sheetOf(selection), wholeLines(kind, index, index)));
+    dragged = pull(([x, y]) => (now) => {
+      const here = held(), place = line(), range = place && selected(now, place).ranges[0];
+      return here && range ? sizeTo(now, here, { kind, index: linesOf(kind, range)[0] }, before + (kind === 'rows' ? y : geometry.rtl ? -x : x), fonts) : [];
+    });
     return stay(selection);
   }
   function split(selection: SheetSelection, { x: isX, y: isY }: Hit<'divider'>): SheetCommand {
     const { divider: { x = 0, y = 0 }, cells, zoom } = view().window, before = [(x - cells.x) / zoom, (y - cells.y) / zoom] as const;
+    const held = input.hold(selection);
     dragged = pull(([dx, dy]) => (now) => {
-      const old = now.sheets[sheetOf(selection)]!.view?.split, to = { ...(isX && { x: before[0] + dx }), ...(isY && { y: before[1] + dy }) };
+      const here = held();
+      if (!here) return [];
+      const old = now.sheets[sheetOf(here)]!.view?.split, to = { ...(isX && { x: before[0] + dx }), ...(isY && { y: before[1] + dy }) };
       const { x: left, y: top } = { ...old, ...to }, next = { ...(left && left > 0 && { x: left }), ...(top && top > 0 && { y: top }) };
-      return setView(now, selection, { split: next.x || next.y ? next : null }).ops;
+      return setView(now, here, { split: next.x || next.y ? next : null }).ops;
     });
     return stay(selection);
   }
 
   // The handle and the edge do something once they are let go of, and until then what will come of it is what is selected.
-  const take = (goal: (document: Workbook, before: SheetSelection, cell: Place) => SheetSelection | undefined, done: (document: Workbook, before: SheetSelection, goal: SheetSelection) => SheetCommand): Dragging =>
+  const take = (held: Held, goal: (document: Workbook, before: SheetSelection, cell: Place) => SheetSelection | undefined, done: (document: Workbook, before: SheetSelection, goal: SheetSelection) => SheetCommand): Dragging =>
     (document, pointer) => {
-      const before = pointer.before && beside.cellsOf(pointer.before), cell = cellAt(pointer.event);
+      const before = held(), cell = cellAt(pointer.event);
       if (!before || !cell) return undefined;
       const next = isAway(pointer) ? goal(document, before, cell) : undefined;
       return !next ? stay(before) : pointer.phase === 'up' ? done(document, before, next) : (input.extended = next, stay(next));
     };
-  const fills = take(
+  const fills = (selection: SheetSelection): Dragging => take(
+    input.hold(selection),
     (document, before, cell) => { const { index, ranges: [range], active } = selected(document, before); return select(index, filled(range!, cell, view().window), active); },
     (document, before, goal) => fillTo(document, before, selected(document, goal).ranges[0]!, context),
   );
   const moves = (document: Workbook, selection: SheetSelection, down: MouseEvent): Dragging | undefined => {
     const { ranges: [range] } = selected(document, selection), at = hitAt(document, undefined, down), { top, bottom, left, right } = range!;
     if (at?.type !== 'cell') return undefined;
-    const held = { row: within(at.row, top, bottom), column: within(at.column, left, right) }; // the edge is half over the cell beside
-    return take((now, before, cell) => {
-      const { index, ranges: [from] } = selected(now, before), rows = cell.row - held.row, columns = cell.column - held.column;
-      if (!from || (!rows && !columns) || from.top + rows < 0 || from.left + columns < 0) return undefined;
+    const heldRow = within(at.row, top, bottom) - top, heldColumn = within(at.column, left, right) - left; // the edge is half over the cell beside
+    return take(input.hold(selection), (now, before, cell) => {
+      const { index, ranges: [from] } = selected(now, before);
+      if (!from) return undefined;
+      const rows = cell.row - from.top - heldRow, columns = cell.column - from.left - heldColumn;
+      if ((!rows && !columns) || from.top + rows < 0 || from.left + columns < 0) return undefined;
       return select(index, { top: from.top + rows, bottom: from.bottom + rows, left: from.left + columns, right: from.right + columns });
     }, (now, before, goal) => moveCells(now, before, goal));
   };
@@ -151,18 +164,19 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
           const extent = fillExtent(document, selection, context);
           return extent && fillTo(document, selection, extent, context);
         }
-        dragged = fills;
+        dragged = fills(selection);
         return stay(selection);
       case 'selectionEdge': dragged = moves(document, selection, event); return stay(selection);
       default:
     }
-    const others = isMore ? selection : input.adding, extending = event.shiftKey || input.extends ? selection : undefined;
+    const others = isMore ? selection : input.adding?.(), extending = event.shiftKey || input.extends ? selection : undefined;
     const next = pointTo(document, index, now, { ...(extending ? { from: extending } : others && { adds: others }) });
     if (!next) return undefined;
     const from = extending ?? pointTo(document, index, now)!;
+    const held = input.hold(from), more = others && !extending ? input.hold(others) : undefined;
     dragged = (book, { event: at, phase }) => {
-      const there = phase === 'drag' ? reached(now, at) : undefined;
-      const wider = there && pointTo(book, index, there, { from, ...(others && !extending && { adds: others }) });
+      const there = phase === 'drag' ? reached(now, at) : undefined, begun = held(), adds = more?.();
+      const wider = there && begun && pointTo(book, sheetOf(begun), there, { from: begun, ...(adds && { adds }) });
       return wider && { ops: [], selection: (input.extended = wider) };
     };
     if (now.type === 'checkbox') return toggleBoxes(document, next);

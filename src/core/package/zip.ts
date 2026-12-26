@@ -7,6 +7,7 @@ import { DamagedError } from '../error.ts';
 import { crc32 } from './checksum.ts';
 import { deflate, Deflater, type Effort } from './deflate.ts';
 import { BEST_RATIO, ExcessError, InflateError, Inflater, mostFrom } from './inflate.ts';
+import { Repeats } from './room.ts';
 
 export interface ZipEntry {
   readonly name: string;
@@ -34,13 +35,14 @@ interface Archive {
   readonly data: Uint8Array;
   readonly view: DataView;
   room: number;                            // what its entries may still come to, each counted once: they may lie over each other
+  readonly repeats: Repeats;
   stored: number;                          // and those that are not compressed, which cannot be more than the archive if each has its own place
 }
 
 
 // The entries by name, in the order of the archive's directory. A later entry replaces an earlier one of its name.
 export function readZip(data: Uint8Array): Map<string, ZipEntry> {
-  const archive: Archive = { data, view: new DataView(data.buffer, data.byteOffset, data.byteLength), room: mostFrom(data.length), stored: 4 * data.length };
+  const archive: Archive = { data, view: new DataView(data.buffer, data.byteOffset, data.byteLength), room: mostFrom(data.length), stored: 4 * data.length, repeats: new Repeats() };
   const entries = readDirectory(archive) ?? readLocalHeaders(archive);
   if (!entries) throw new ZipError('Not a zip archive, or one that is damaged');
   return entries;
@@ -112,7 +114,7 @@ interface Header {
 }
 
 function reading(archive: Archive, header: Header): Pick<Required<ZipEntry>, 'read' | 'pieces'> {
-  let counted = 0, stored = header.method === STORED ? header.packed : 0;
+  let counted = 0, stored = header.method === STORED ? header.packed : 0, isAgain = false;
   const place = (): void => {
     archive.stored -= stored;
     if (archive.stored < 0) throw unreadable(header, new ExcessError('In the place of others'));
@@ -123,6 +125,9 @@ function reading(archive: Archive, header: Header): Pick<Required<ZipEntry>, 're
       throw unreadable(header, new ExcessError('By its own account'));
     }
   };
+  const repeat = (length: number): void => {
+    try { archive.repeats.count(length, isAgain); } catch (error) { throw error instanceof ExcessError ? unreadable(header, error) : error; }
+  };
   const count = (length: number): void => {
     archive.room -= Math.max(0, length - counted);
     counted = Math.max(length, counted);
@@ -132,15 +137,20 @@ function reading(archive: Archive, header: Header): Pick<Required<ZipEntry>, 're
       place();
       const result = readEntry(archive, header, archive.room + counted);
       count(result.length);
+      repeat(result.length);
+      isAgain = true;
       return result;
     },
     *pieces() {
       place();
       let given = 0;
-      for (const piece of readPieces(archive, header, archive.room + counted)) {
-        count(given += piece.length);
-        yield piece;
-      }
+      try {
+        for (const piece of readPieces(archive, header, archive.room + counted)) {
+          count(given += piece.length);
+          repeat(piece.length);
+          yield piece;
+        }
+      } finally { isAgain = true; }
     },
   };
 }

@@ -7,10 +7,12 @@
 //   ./dev node test/slides-kept.corpus.ts [part of a path] [--every 1] [--from 0] [--formats pptx,ppt,odp] [--as pptx,ppt,odp]
 //     [--only insert,align] [--commands 12] [--seed 1] [--show 3] [--minutes 18]
 //   --own: only our own slide, each command on it as often as --commands says. That is quick: ./dev node test/slides-kept.corpus.ts --own
+//   --folder: the presentations in a folder instead of the corpus
 //   --exact: each difference by itself, with its file and place, what was expected and what is there
 //   --more: also of what is lost without a command, but became more by it
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { extname, join, relative } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { loadPresets } from '../src/core/drawing/geometry/presets.ts';
@@ -32,7 +34,7 @@ const { values, positionals: [wanted = ''] } = parseArgs({
   options: {
     every: { type: 'string', default: '1' }, from: { type: 'string', default: '0' }, show: { type: 'string', default: '3' }, formats: { type: 'string', default: 'pptx,pptm,potx,ppsx,ppt,pps,odp' },
     as: { type: 'string', default: 'pptx,ppt,odp' }, only: { type: 'string', default: '' }, commands: { type: 'string' }, seed: { type: 'string', default: '1' }, minutes: { type: 'string', default: '18' },
-    own: { type: 'boolean', default: false }, exact: { type: 'boolean', default: false }, more: { type: 'boolean', default: false },
+    folder: { type: 'string', default: '' }, own: { type: 'boolean', default: false }, exact: { type: 'boolean', default: false }, more: { type: 'boolean', default: false },
   },
 });
 const environment = { fonts: fixedFonts(), presets: await loadPresets() };
@@ -132,6 +134,12 @@ function trimmed(document: Presentation): Presentation | undefined {
 
 // ---- running ----
 
+const filesIn = (folder: string): Pick<Awaited<ReturnType<typeof corpus>>[number], 'path' | 'format' | 'sha256' | 'flags'>[] =>
+  readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map(({ parentPath, name }) => {
+    const path = relative(folder, join(parentPath, name));
+    return { path, format: extname(name).slice(1).toLowerCase(), sha256: createHash('sha256').update(path).digest('hex'), flags: [] };
+  });
+
 let files = 0, leftOut = 0;
 if (values.own) {
   const restore = seedIds(dice(1)), start = oneOfEverything(undefined, environment);
@@ -139,11 +147,11 @@ if (values.own) {
   for (let round = 0; round < Number(values.commands ?? 1); round++) await check(start, 'our own', chosen.length, Number(values.seed) + round);
   files++;
 } else {
-  const formats = values.formats.split(','), documents = (await corpus()).filter(({ path, format, flags }) => formats.includes(format) && path.includes(wanted) && !flags?.length).filter((_, i) => i % Number(values.every) === Number(values.from));
+  const formats = values.formats.split(','), folder = values.folder || join(LAB, 'corpus'), documents = (values.folder ? filesIn(values.folder) : await corpus()).filter(({ path, format, flags }) => formats.includes(format) && path.includes(wanted) && !flags?.length).filter((_, i) => i % Number(values.every) === Number(values.from));
   for (const { path, format, sha256 } of documents) {
     if (isStopped || performance.now() > end) { console.log('It was stopped before the last file.'); break; }
     try {
-      const document = await read(new Uint8Array(readFileSync(join(LAB, 'corpus', path))), { name: path }), start = trimmed(document);
+      const document = await read(new Uint8Array(readFileSync(join(folder, path))), { name: path }), start = trimmed(document);
       if (!start) { leftOut++; continue; }
       files++;
       await check(start, path, Number(values.commands ?? 12), Number(values.seed) * 1e6 + Number.parseInt(sha256.slice(0, 6), 16));

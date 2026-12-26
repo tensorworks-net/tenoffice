@@ -5,7 +5,7 @@ import { child, elements, textContent, type XmlElement } from '../package/xml.ts
 import { entriesOf } from '../chart/paint/elements.ts';
 import type { CharacterProps } from '../text/properties.ts';
 import type { Line } from '../drawing/model.ts';
-import { maxOf } from '../lists.ts';
+import { append, maxOf } from '../lists.ts';
 import { isEmpty, type RichText } from '../text/text.ts';
 import { parseAddress, splitAddresses, toFormula } from './addresses.ts';
 import { columnOf, sourcesOf, type ChartSources } from './chart-sources.ts';
@@ -160,7 +160,7 @@ class ChartReader {
       const range = parseAddress(part);
       if (!range) continue;
       if (!this.#isOwn(range.sheet)) local = false;
-      else values.push(...this.#local(range.cells));
+      else append(values, this.#local(range.cells));
     }
     if (local) return values.length ? { values } : undefined;
     // The names of tables in a text mean nothing to others.

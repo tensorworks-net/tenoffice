@@ -5,10 +5,10 @@
 // places in a text, or a table's rows, without these gaps, and is moved past them.
 import { apply, get, mapPath, samePath, type Op, type Path, type SetOp, type TextOp } from '../../core/document/op.ts';
 import { equal } from '../../core/equal.ts';
-import { applyDelta, mapOffset, offsetsAfter, patch, type DeltaItem, type Patch } from '../../core/text/delta.ts';
-import { blockAt, deltaOf, edited, insertedLength, isCaret, isMarker, markersIn, omit, piecesIn, textOf, type Insertion, type Piece, type Splice, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { applyDelta, mapOffset, offsetsAfter, patch, toDelta, type DeltaItem, type Patch } from '../../core/text/delta.ts';
+import { blockAt, deltaOf, edited, insertedLength, isCaret, isMarker, markersIn, newMark, omit, piecesIn, textOf, type Insertion, type Piece, type Splice, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps, Revision } from '../../core/text/properties.ts';
-import { blockStarts, isParagraph, type Embed } from '../../core/text/text.ts';
+import { blockStarts, isParagraph, textLength, type Embed } from '../../core/text/text.ts';
 import { sectionOf, type SectionProps, type Table, type TableCell, type TableRow, type WordDocument } from '../model.ts';
 import { by } from './comments.ts';
 import { REVISIONS } from './revisions.ts';
@@ -50,6 +50,44 @@ class Gaps {
   past = (offset: number, there: boolean): number => offset + this.#sums[this.before(offset, there)]!;
 }
 
+// `mapPath` for many: where what is in an object of a text is afterwards. Undefined if the object is gone.
+function inText(path: Path, depth: number, after: (offset: number, side?: -1 | 1) => number): Path | undefined {
+  const key = path[depth];
+  if (typeof key !== 'number') return path;
+  const now = after(key);
+  return after(key + 1, -1) <= now ? undefined : now === key ? path : path.with(depth, now);
+}
+
+// Those of all texts and lists, by the path that the command has for them. A document may have them in thousands of cells.
+class AllGaps {
+  readonly #gaps = new Map<string, Gaps>();
+  readonly #within = new Map<string, Set<string>>(); // the paths of those in something
+
+  get size(): number { return this.#gaps.size; }
+  get = (path: Path): Gaps | undefined => (this.#gaps.size ? this.#gaps.get(path.join('/')) : undefined);
+
+  set(gaps: Gaps): void {
+    const key = gaps.path.join('/');
+    this.#gaps.set(key, gaps);
+    gaps.path.forEach((_, i) => {
+      const around = gaps.path.slice(0, i + 1).join('/'), known = this.#within.get(around);
+      if (known) known.add(key);
+      else this.#within.set(around, new Set([key]));
+    });
+  }
+
+  // Those of what is at a path and of all that is in it, which are no longer here.
+  takeWithin(path: Path): Gaps[] {
+    const keys = [...this.#within.get(path.join('/')) ?? []];
+    return keys.map((key) => {
+      const gaps = this.#gaps.get(key)!;
+      this.#gaps.delete(key);
+      gaps.path.forEach((_, i) => this.#within.get(gaps.path.slice(0, i + 1).join('/'))!.delete(key));
+      return gaps;
+    });
+  }
+}
+
 export function tracked(document: WordDocument, selection: TextSelection, edit: TextEdit, revision: Revision): TextEdit {
   const { ops, selection: after } = edit;
   if (edit.untracked || !isTrackable(ops)) return edit;
@@ -65,6 +103,7 @@ export function tracked(document: WordDocument, selection: TextSelection, edit: 
 // Cells that are merged or split are not recorded, in Word neither, as text that becomes a table is not: only whole columns
 // that come or go.
 function isTrackable(ops: readonly Op[]): boolean {
+  if (ops.some((op) => 'set' in op && op.path.at(-1) === 'merge')) return false;
   const lists = ops.filter((op) => 'insert' in op || 'move' in op), on = (key: string): Op[] => lists.filter(({ path }) => path.at(-1) === key);
   if (!on('cells').length) return !on('columns').length;
   const columns = on('columns'), kinds = new Set([...columns, ...on('cells')].map((op) => ('move' in op ? 'move' : 'at' in op && op.remove && op.insert.length ? 'both' : 'at' in op && op.remove ? 'remove' : 'insert')));
@@ -76,7 +115,7 @@ const GRID = new Set(['span', 'width', 'columnsBefore', 'columnsAfter']);
 
 class Tracker {
   readonly ops: Op[] = [];
-  readonly #gaps = new Map<string, Gaps>();
+  readonly #gaps = new AllGaps();
   #document: WordDocument;
   readonly #revision: Revision;
   readonly #author: string | undefined;
@@ -102,7 +141,7 @@ class Tracker {
 
   // An offset in the document for one that the command means. `there`: behind a gap that is right there.
   past(path: Path, offset: number, there = true): number {
-    return this.#gaps.size ? this.#gaps.get(path.join('/'))?.past(offset, there) ?? offset : offset;
+    return this.#gaps.get(path)?.past(offset, there) ?? offset;
   }
 
   there(path: Path): Path {
@@ -111,25 +150,23 @@ class Tracker {
   }
 
   gapsAt(path: Path, offset: number): readonly Gap[] {
-    const gaps = this.#gaps.get(path.join('/'));
+    const gaps = this.#gaps.get(path);
     return gaps ? gaps.list.slice(gaps.before(offset, false), gaps.before(offset, true)) : [];
   }
 
   // After an operation, the gaps that there were are where the command would now say they are. Those it made itself are already.
   #forget(op: Op): void {
-    const old = [...this.#gaps.values()], made = this.#made;
-    if (!old.length && !made.length) return;
+    const made = this.#made, old = this.#gaps.takeWithin(op.path);
     this.#made = [];
-    this.#gaps.clear();
-    const after = 'delta' in op ? offsetsAfter(op.delta) : undefined;
+    const after = 'delta' in op && old.length ? offsetsAfter(op.delta) : undefined;
     for (const gaps of old) {
-      const path = mapPath(gaps.path, op), here = path && samePath(path, op.path);
+      const path = after ? inText(gaps.path, op.path.length, after) : mapPath(gaps.path, op), here = path && samePath(path, op.path);
       const moved = here && after ? gaps.list.map((gap) => ({ ...gap, offset: this.#moved.get(gap) ?? after(gap.offset, -1) }))
         : here && 'insert' in op ? gaps.list.map((gap) => ({ ...gap, offset: gap.offset <= op.at ? gap.offset : Math.max(op.at, gap.offset - op.remove) + op.insert.length })) : gaps.list;
-      if (path) this.#gaps.set(path.join('/'), path === gaps.path && moved === gaps.list ? gaps : new Gaps(path, moved));
+      if (path) this.#gaps.set(path === gaps.path && moved === gaps.list ? gaps : new Gaps(path, moved));
     }
     this.#moved.clear();
-    if (made.length) this.#gaps.set(op.path.join('/'), new Gaps(op.path, [...this.#gaps.get(op.path.join('/'))?.list ?? [], ...made]));
+    if (made.length) this.#gaps.set(new Gaps(op.path, [...this.#gaps.get(op.path)?.list ?? [], ...made]));
   }
   #made: Gap[] = [];                       // by the present operation, where it is
   readonly #moved = new Map<Gap, number>(); // by it, and where to
@@ -177,8 +214,9 @@ class Tracker {
           this.#made.push({ offset: now, length: piece.length, start: piece.offset });
         } else if (!(joined && item.retain === 1 && piece.mark)) {
           // The end of the paragraph that another runs on into looks like that one's, but only once they are one.
-          const splice = this.#formatted(piece, item);
+          const isBreak = item.retain === 1 && this.#endsSection(piece, item, said, at + 1), splice = isBreak || this.#formatted(piece, item);
           if (splice) splices.push(splice);
+          if (isBreak && 'insert' in isBreak) this.#made.push({ offset: now + 1, length: 1 });
         }
       }
       if ('retain' in item && !(item.retain === 1 && item.paragraph)) joined = false;
@@ -187,6 +225,15 @@ class Tracker {
     }
     this.#keepMarks(path, splices, own);
     this.#do(...edited(path, splices));
+  }
+
+  // That a section ends with a paragraph that was there before cannot be recorded. So it gets one of its own after it, with nothing
+  // in it: that is what Word does with a break before a paragraph. What the command says of the section later is about that one.
+  #endsSection({ offset, props, paragraph, mark }: Piece, { paragraph: by }: Extract<DeltaItem, { retain: number }>, said: Path, next: number): Splice | undefined {
+    if (!mark || !by?.section || sectionOf(paragraph!.props) || this.#isOwn(props)) return undefined;
+    const at = offset + 1, [after] = this.gapsAt(said, next).length ? piecesIn(textOf(this.#document, this.there(said)), at, at + 1) : [];
+    return after?.mark && this.#isOwn(after.props) && sectionOf(after.paragraph!.props) ? { at, retain: 1, paragraph: { section: by.section } }
+      : { at, insert: signed([newMark({ section: by.section })], this.#revision) };
   }
 
   // A mark that one has put in oneself has to stay if there is text of others before it that does, and no paragraph after it.
@@ -223,7 +270,7 @@ class Tracker {
 
   // What is in the document where the command means a stretch of the text.
   #pieces(said: Path, path: Path, from: number, to: number): Piece[] {
-    const text = textOf(this.#document, path), gaps = this.#gaps.get(said.join('/')), edges = [from, ...(gaps ? gaps.list.slice(gaps.before(from, true), gaps.before(to, false)).map(({ offset }) => offset) : []), to];
+    const text = textOf(this.#document, path), gaps = this.#gaps.get(said), edges = [from, ...(gaps ? gaps.list.slice(gaps.before(from, true), gaps.before(to, false)).map(({ offset }) => offset) : []), to];
     return edges.slice(1).flatMap((end, i) => [...piecesIn(text, this.past(said, edges[i]!), this.past(said, end, false))]);
   }
 
@@ -259,7 +306,7 @@ class Tracker {
     if (!paragraph) return undefined;
     const section = sectionOf(paragraph.props), next = by.paragraph?.section as SectionProps | null | undefined;
     if (section && next && !next.formatChange && !equal(layoutOf(section), layoutOf(next))) {
-      by = { ...by, paragraph: { ...by.paragraph, section: { ...next, formatChange: { ...this.#revision, before: layoutOf(section) } } } };
+      by = { ...by, paragraph: { ...by.paragraph, section: { ...next, formatChange: { ...this.#revision, before: section.formatChange?.before ?? layoutOf(section) } } } };
     }
     const characters = by.props && this.#change<CharacterProps>(props, by.props, this.#isOwn(props));
     const paragraphs = mark && by.paragraph ? this.#change<ParagraphProps>(paragraph.props, by.paragraph, this.#isOwn(props), ['section']) : undefined;
@@ -315,6 +362,7 @@ class Tracker {
   // ---- properties ----
 
   #set(op: SetOp, path: Path): void {
+    if (path.at(-2) === 'cells' && this.gapsAt(op.path.slice(0, -3), op.path.at(-3) as number).length) return this.#takeOver(op.path, path, op.set as TableCell);
     const holder = this.#holderOf(path);
     if (!holder) return this.#do({ ...op, path });
     const { at, key } = holder, props = (get(this.#document, at) ?? {}) as TableCell['props'];
@@ -324,6 +372,14 @@ class Tracker {
     const before = layoutOf(props), done: Op = { ...op, path };
     this.#do(done);
     this.#do({ path: [...at, 'formatChange'], set: { ...this.#revision, before } });
+  }
+
+  // A merged cell that begins in rows that go begins below them then, with what is in it. For as long as they are only marked as
+  // deleted it still begins there, and what goes into the cell below is new text that nobody sees, for that cell is covered.
+  #takeOver(said: Path, path: Path, { props: { merge: _, ...props }, content }: TableCell): void {
+    const { props: { merge, ...old }, content: covered } = get(this.#document, path) as TableCell;
+    if (!equal(props, old)) this.#do({ path: [...path, 'props'], set: { ...props, ...(merge && { merge }), formatChange: { ...this.#revision, before: layoutOf({ ...old, ...(merge && { merge }) }) } } });
+    this.#text({ path: [...said, 'content'], delta: [...toDelta(content), { delete: textLength(covered) }] }, [...path, 'content']);
   }
 
   // The properties that know what they were before: of a table, row or cell, and of the last section.

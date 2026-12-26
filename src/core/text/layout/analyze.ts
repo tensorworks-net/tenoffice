@@ -33,6 +33,7 @@ export interface Item {
   readonly upright: boolean;
   readonly eastAsian: boolean;
   readonly spacing?: number;               // instead of the style's
+  readonly fitted?: true;                  // part of a text that fills a width: never divided
   readonly part?: ObjectPiece;            // of an object in several pieces
   readonly unit?: number;                 // of the grid its letters stand in, one in each
 }
@@ -78,7 +79,7 @@ const EAST_ASIAN_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}
 export const HANGS = /^[、。，．､｡,.]$/;  // punctuation that may stand in the margin after a letter of East Asia
 const FULL_WIDTH = /[\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/;  // what a space may be balanced with
 const HANGUL = /\p{Script=Hangul}/u;
-const SCRIPT_GAP = 0.2;                    // of the size, as in LibreOffice
+const SCRIPT_GAP = 0.2, GAP_IN_WORD = 0.25;  // of the size
 // Full-width punctuation is drawn in one half of its square. Between a mark that closes and any other, and between two
 // that open, there is an empty half too much.
 const CLOSES = /[、。，．」』”’）〕］｝〉》】〗〙〛]/, OPENS = /[「『“‘（〔［｛〈《【〖〘〚]/; // with an empty half after them, or before
@@ -157,8 +158,10 @@ class Analyzer {
     const bidi = baseLevel || hasRightToLeft(this.text)
       || paragraph.inlines.some((inline) => ('shows' in inline && hasRightToLeft(inline.shows)) || ('width' in inline && inline.rtl === true));
     this.itemize(bidi ? bidiLevels(this.text, baseLevel ? 'rtl' : 'ltr', { classOf: this.directionOf }).levels : undefined);
-    const pieces = this.cut(officeBreaks(this.text, paragraph,
-      paragraph.inlines.every((inline) => 'text' in inline && !inline.hidden) ? undefined : this.breakClassOf, this.languageAt));
+    const breaks = officeBreaks(this.text, paragraph,
+      paragraph.inlines.every((inline) => 'text' in inline && !inline.hidden) ? undefined : this.breakClassOf, this.languageAt);
+    if (paragraph.inlines.some(({ style }) => style.fit)) this.fit(breaks);
+    const pieces = this.cut(breaks);
     return {
       text: this.text, shown: this.shown, pieces, baseLevel, measure: this.measure, measureText: this.measureText,
       letterWidths: this.letterWidths, emptyIn: this.emptyIn,
@@ -316,19 +319,46 @@ class Analyzer {
     if (item.end > start) this.items.push({ ...item, start, end: item.end });
   }
 
+  // Text that fills a width, as Word's does: too short a one has all letters but the last further apart, runs of any size by
+  // the same, one that is too long has narrower letters.
+  private fit(breaks: Uint8Array): void {
+    const { items } = this, fitOf = (item: Item | undefined) => (item?.kind === 'text' && !item.whole ? item.style.fit : undefined);
+    for (let from = 0; from < items.length; from++) {
+      const fit = fitOf(items[from]);
+      if (!fit) continue;
+      let to = from + 1;
+      for (let now = fitOf(items[to]); now && (now === fit || (now.id !== undefined && now.id === fit.id)); now = fitOf(items[to])) to++;
+      const parts = items.slice(from, to), last = parts.pop()!, text = this.shown.slice(last.start, last.end);
+      const end = last.end - (last.shows === undefined ? [...graphemes(text)].at(-1)!.length : last.end - last.start);
+      if (end > last.start) parts.push({ ...last, end });
+      parts.push({ ...last, start: end });
+      const width = parts.reduce((sum, item) => sum + this.measure(item, item.start, item.end), 0), scale = fit.width / width;
+      const letters = parts.reduce((sum, item) => sum + letterCount(item.shows ?? this.shown.slice(item.start, item.end)), 0);
+      const apart = (fit.width - width) / Math.max(letters - 1, 1);
+      items.splice(from, to - from, ...parts.map((item, i): Item => {
+        const { style } = item, spacing = item.spacing ?? style.spacing ?? 0;
+        return apart >= 0 || width <= 0 ? { ...item, fitted: true, spacing: spacing + (letters > 1 && i === parts.length - 1 ? 0 : Math.max(apart, 0)) }
+          : { ...item, fitted: true, spacing: spacing * scale, style: { ...style, scale: (style.scale ?? 1) * scale } };
+      }));
+      breaks.fill(0, parts[0]!.start + 1, last.end);
+      from += parts.length - 1;
+    }
+  }
+
   private cut(breaks: Uint8Array): Piece[] {
     const pieces: Piece[] = [];
+    let last: Item | undefined;
     for (const item of this.items) {
       const pairs = pairsOf(this.fonts, item.font);
       let start = item.start, space = false;
       const add = (end: number): void => {
         const join = start > item.start && !item.upright ? this.kern(item, start, pairs) : 0;
-        pieces.push({ item, start, end, space, join, gap: this.gapBefore(item, start), width: this.measure(item, start, end),
+        pieces.push({ item, start, end, space, join, gap: this.gapBefore(item, start, last), width: this.measure(item, start, end),
           breakBefore: start > 0 && (!Number.isInteger(start) || (breaks[start] !== 0 && breaks[start] !== LATE_BREAK)),
           breakLate: breaks[start] === LATE_BREAK });
         start = end;
       };
-      if (item.kind === 'text' && item.shows === undefined) {
+      if (item.kind === 'text' && item.shows === undefined && !item.fitted) {
         space = this.text.charCodeAt(start) === SPACE;
         const single = hasEmphasis(item), compress = this.paragraph.compressPunctuation === true && item.eastAsian,
           hangs = this.paragraph.hangingPunctuation === true && item.eastAsian;
@@ -342,6 +372,7 @@ class Analyzer {
         }
       }
       add(item.end);
+      last = item;
     }
     return pieces;
   }
@@ -357,18 +388,19 @@ class Analyzer {
   }
 
   // Between East Asian letters and Latin ones or digits there is some room, if the paragraph wants it.
-  private gapBefore(item: Item, at: number): number {
+  private gapBefore(item: Item, at: number, last: Item | undefined): number {
     if (item.part) return item.part.gap ?? 0;
     const { autoSpaceLatin, autoSpaceNumbers, grid, compatibility } = this.paragraph;
     if (grid?.characters) return 0;
     if (at !== item.start || !at || item.kind !== 'text' || (!autoSpaceLatin && !autoSpaceNumbers)) return 0;
-    const before = this.inlineAt[at - 1]!;
-    if (!('text' in before) || before.hidden || item.shows !== undefined) return 0;
+    const inline = this.inlineAt[at - 1]!;
+    if (!('text' in inline) || inline.hidden || item.shows !== undefined) return 0;
     const a = scriptBefore(this.text, at), b = this.text.codePointAt(at)!;
     if (compatibility?.gapBesideHangul === false && (HANGUL.test(a) || HANGUL.test(String.fromCodePoint(b)))) return 0;
-    const other = EAST_ASIAN_LETTER.test(a) ? String.fromCodePoint(b) : EAST_ASIAN_LETTER.test(String.fromCodePoint(b)) ? a : '';
-    return (autoSpaceLatin && /\p{L}/u.test(other) && !EAST_ASIAN_LETTER.test(other))
-      || (autoSpaceNumbers && /\p{Nd}/u.test(other)) ? item.font.size * SCRIPT_GAP : 0;
+    const isFirst = EAST_ASIAN_LETTER.test(a), other = isFirst ? String.fromCodePoint(b) : EAST_ASIAN_LETTER.test(String.fromCodePoint(b)) ? a : '';
+    if (!(autoSpaceLatin && /\p{L}/u.test(other) && !EAST_ASIAN_LETTER.test(other)) && !(autoSpaceNumbers && /\p{Nd}/u.test(other))) return 0;
+    const before = last?.font.size ?? item.font.size;
+    return compatibility?.gapOfLettersBefore ? before * GAP_IN_WORD : (isFirst ? before : item.font.size) * SCRIPT_GAP;
   }
 
   // How much closer two letters at the edges of pieces stand than each on its own would.
@@ -378,11 +410,11 @@ class Analyzer {
     let kern = pairs.get(key);
     if (kern === undefined) {
       const { fonts } = this, pair = this.shown.slice(at - 1, at + 1), apart = fonts.width(pair[0]!, font, options) + fonts.width(pair[1]!, font, options);
-      kern = (fonts.width(pair, font, options) - apart) * (style.scale ?? 1);
+      kern = fonts.width(pair, font, options) - apart;
       if (Math.abs(kern) < 1e-6) kern = 0;
       pairs.set(key, kern);
     }
-    return kern;
+    return kern * (style.scale ?? 1);
   }
 
   private readonly measure = (item: Item, start: number, end: number): number => {

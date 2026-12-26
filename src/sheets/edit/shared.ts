@@ -201,7 +201,8 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
         this.#structure ??= this.#look();
         if (op.remove) yield { ...op, insert: [] };
         if (op.insert.length) yield this.#translateSheets({ ...op, remove: 0 });
-      } else yield this.#translateOp(op);
+      } else if ('edit' in op && 'follows' in (op.edit as GridEdit)) continue; // that is what `#differences` are
+      else yield this.#translateOp(op);
       if (movesLines(op) && following && movesLines(following)) continue;
       done.push(...this.#follow(this.#replica.done()));
       // Where a condition is has changed, but not what it says: that is said once more, for it counts from there. The same

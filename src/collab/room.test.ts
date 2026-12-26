@@ -161,3 +161,13 @@ test('one document has one room', async () => {
   expect(await room.closed).toBeUndefined();
   expect((await open({ storage })).room.document).toEqual(START);
 });
+
+test('if this version would refuse what another has stored, the room does not open, and leaves it as it is', async () => {
+  const storage = memoryStorage(), { room } = await open({ storage });
+  room.editor.apply(list('x'));
+  await room.close();
+  const before = await Promise.all((await storage.names()).map((name) => storage.read(name)));
+  await expect(open({ storage, edit: (document, options) => new Editor(document, { ...options, fits: () => false }) })).rejects.toThrow('do not go with this document');
+  expect(await Promise.all((await storage.names()).map((name) => storage.read(name)))).toEqual(before);
+  expect((await open({ storage })).room.document).toEqual(room.document);
+});

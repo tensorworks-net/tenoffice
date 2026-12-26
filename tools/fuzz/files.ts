@@ -2,7 +2,7 @@
 import { deflateSync } from 'node:zlib';
 import { readCfb, writeCfb } from '../../src/core/package/cfb.ts';
 import { crc32 } from '../../src/core/package/checksum.ts';
-import { writeZip } from '../../src/core/package/zip.ts';
+import { writeZip, type ZipFile } from '../../src/core/package/zip.ts';
 
 export const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 export const times = (count: number, make: (i: number) => string): string => Array.from({ length: count }, (_, i) => make(i)).join('');
@@ -43,8 +43,8 @@ export const GRID = (columns: number): string => `<w:tblGrid>${times(columns, ()
 export const table = (rows: number, columns: number, cell = '<w:tc><w:p/></w:tc>'): string => `<w:tbl><w:tblPr/>${GRID(columns)}${times(rows, () => `<w:tr>${cell.repeat(columns)}</w:tr>`)}</w:tbl>${p()}`;
 
 const X = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
-export const xlsx = (sheet: string, { names = '', ...more }: { names?: string; styles?: string } = {}): Uint8Array => ooxml(
-  { name: 'xl/workbook.xml', type: `${OOXML}.spreadsheetml.sheet.main+xml`, data: `<workbook ${X}><sheets><sheet name="A" sheetId="1" r:id="r1"/></sheets>${names && `<definedNames>${names}</definedNames>`}</workbook>` },
+export const xlsx = (sheet: string, { names = '', sheets = 1, ...more }: { names?: string; styles?: string; sheets?: number } = {}): Uint8Array => ooxml(
+  { name: 'xl/workbook.xml', type: `${OOXML}.spreadsheetml.sheet.main+xml`, data: `<workbook ${X}><sheets>${times(sheets, (i) => `<sheet name="A${i || ''}" sheetId="${i + 1}" r:id="r1"/>`)}</sheets>${names && `<definedNames>${names}</definedNames>`}</workbook>` },
   { name: 'xl/worksheets/sheet1.xml', type: `${OOXML}.spreadsheetml.worksheet+xml`, rel: 'worksheet', data: `<worksheet ${X}>${sheet}</worksheet>` },
   ...(more.styles ? [{ name: 'xl/styles.xml', type: `${OOXML}.spreadsheetml.styles+xml`, rel: 'styles', data: `<styleSheet ${X}>${more.styles}</styleSheet>` }] : []),
 );
@@ -52,24 +52,27 @@ export const rows = (count: number, row: (i: number) => string): string => `<she
 export const formula = (text: string): Uint8Array => xlsx(rows(1, () => `<c r="A1"><f>${text}</f></c>`));
 
 const SHEET = `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`;
-export const pptx = (tree: string, ...more: Part[]): Uint8Array => {
+export const pptx = (tree: string, ...more: Part[]): Uint8Array => presentation(1, tree, ...more);
+// All slides are the same part.
+export function presentation(slides: number, tree: string, ...more: Part[]): Uint8Array {
   const type = (name: string): string => `${OOXML}.presentationml.${name}+xml`, name = (what: string): string => `ppt/${what}s/${what}1.xml`;
   return ooxml(
-    { name: 'ppt/presentation.xml', type: type('presentation.main'), data: `<p:presentation ${NAMESPACES}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="r1"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id="256" r:id="r3"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>` },
+    { name: 'ppt/presentation.xml', type: type('presentation.main'), data: `<p:presentation ${NAMESPACES}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="r1"/></p:sldMasterIdLst><p:sldIdLst>${times(slides, (i) => `<p:sldId id="${256 + i}" r:id="r3"/>`)}</p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>` },
     { name: name('slideMaster'), type: type('slideMaster'), rel: 'slideMaster', data: `<p:sldMaster ${NAMESPACES}><p:cSld><p:spTree>${SHEET}</p:spTree></p:cSld><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="r2"/></p:sldLayoutIdLst></p:sldMaster>` },
     { name: name('slideLayout'), type: type('slideLayout'), rel: 'slideLayout', of: name('slideMaster'), data: `<p:sldLayout ${NAMESPACES}><p:cSld><p:spTree>${SHEET}</p:spTree></p:cSld></p:sldLayout>` },
     { name: name('slide'), type: type('slide'), rel: 'slide', data: `<p:sld ${NAMESPACES}><p:cSld><p:spTree>${SHEET}${tree}</p:spTree></p:cSld></p:sld>` },
     ...more.map((part) => ({ of: name('slide'), ...part })),
   );
-};
+}
 export const shape = (geometry: string, look = '', text = ''): string => `<p:sp><p:nvSpPr><p:cNvPr id="2" name="x"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5000000" cy="5000000"/></a:xfrm>${geometry}${look}</p:spPr>${text && `<p:txBody>${text}</p:txBody>`}</p:sp>`;
 export const RECT = '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>', INK = '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>';
 
 const ODF = ['office', 'table', 'text', 'style', 'drawing'].map((name) => `xmlns:${name === 'drawing' ? 'draw' : name}="urn:oasis:names:tc:opendocument:xmlns:${name}:1.0"`).join(' ');
-export const odf = (kind: 'text' | 'spreadsheet' | 'presentation', body: string, look = ''): Uint8Array => writeZip([
+export const odf = (kind: 'text' | 'spreadsheet' | 'presentation', body: string, look = '', more: readonly ZipFile[] = []): Uint8Array => writeZip([
   { name: 'mimetype', data: bytes(`application/vnd.oasis.opendocument.${kind}`), store: true },
   { name: 'content.xml', data: bytes(`<office:document-content ${ODF} office:version="1.3"><office:automatic-styles>${look}</office:automatic-styles><office:body><office:${kind}>${body}</office:${kind}></office:body></office:document-content>`) },
-  { name: 'META-INF/manifest.xml', data: bytes(`<m:manifest xmlns:m="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><m:file-entry m:full-path="/" m:media-type="application/vnd.oasis.opendocument.${kind}"/><m:file-entry m:full-path="content.xml" m:media-type="text/xml"/></m:manifest>`) },
+  { name: 'META-INF/manifest.xml', data: bytes(`<m:manifest xmlns:m="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><m:file-entry m:full-path="/" m:media-type="application/vnd.oasis.opendocument.${kind}"/><m:file-entry m:full-path="content.xml" m:media-type="text/xml"/>${more.map(({ name }) => `<m:file-entry m:full-path="${name}"/>`).join('')}</m:manifest>`) },
+  ...more,
 ]);
 
 // ---- containers that say more than they hold ----
@@ -125,4 +128,4 @@ export const PICTURES: Readonly<Record<string, Uint8Array>> = {
 export const picture = (id: string): string => drawing(`<pic:pic><pic:nvPicPr><pic:cNvPr id="0" name=""/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>${BOX}${RECT}</pic:spPr></pic:pic>`);
 
 // A slide with a chart.
-export const chart = (data: string): Uint8Array => pptx(`<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="c"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="5000000" cy="5000000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart r:id="c1"/></a:graphicData></a:graphic></p:graphicFrame>`, { name: 'ppt/charts/chart1.xml', type: `${OOXML}.drawingml.chart+xml`, rel: 'chart', id: 'c1', data });
+export const chart = (data: string, times = 1): Uint8Array => pptx(`<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="c"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="5000000" cy="5000000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart r:id="c1"/></a:graphicData></a:graphic></p:graphicFrame>`.repeat(times), { name: 'ppt/charts/chart1.xml', type: `${OOXML}.drawingml.chart+xml`, rel: 'chart', id: 'c1', data });

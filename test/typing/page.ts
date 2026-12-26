@@ -1,13 +1,14 @@
 // The page of test/typing.browser.ts: a long document in the view of examples/together, and somebody else who writes in it.
 import { decodeChanges, encodeChanges } from '@tensorworks-net/tenoffice/core/edit/binary';
+import type { Op } from '@tensorworks-net/tenoffice/core/document';
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
 import { stackPages } from '@tensorworks-net/tenoffice/core/paint';
-import { textsIn } from '@tensorworks-net/tenoffice/core/text/edit';
+import { textsIn, type TextSelection } from '@tensorworks-net/tenoffice/core/text/edit';
 import { read, type WordDocument } from '@tensorworks-net/tenoffice/word';
 import { editDocument, revisionBy, select, tracked, typeText } from '@tensorworks-net/tenoffice/word/edit';
 import { placeOf, type WordSelection } from '@tensorworks-net/tenoffice/word/input';
 import { layoutDocument, loadPainters } from '@tensorworks-net/tenoffice/word/layout';
-import { showDocument } from '../../examples/together/view.ts';
+import { showWord } from '../../examples/together/view/word.ts';
 import { book } from '../long-document.ts';
 
 export interface Case {
@@ -43,7 +44,14 @@ async function open(given: Case): Promise<object> {
   const document = given.url ? await read(new Uint8Array(await (await fetch(given.url)).arrayBuffer())) as WordDocument   : book(given.pages, given), editor = editDocument<WordSelection>(document, { client: 1 });
   editor.selection = placeIn(editor.document, given.in, given.share);
   const start = performance.now();
-  await showDocument(window.document.body, editor, undefined, given.tracked ? { through: (document, selection, edit) => tracked(document, selection, edit, revisionBy('Ann')) } : {});
+  if (given.tracked) {
+    const apply = editor.apply.bind(editor);
+    editor.apply = (ops, options = {}) => {
+      const edit = tracked(editor.document, editor.selection as TextSelection, { ops: [ops].flat() as readonly Op[], selection: (options.selection ?? editor.selection) as TextSelection }, revisionBy('Ann'));
+      apply(edit.ops, { ...options, selection: edit.selection });
+    };
+  }
+  await showWord(window.document.body, editor, undefined);
   // Where that is on the pages, by another layout of the same.
   const layout = layoutDocument(editor.document, { fonts: canvasFonts(), ...await loadPainters(editor.document) }).finish(), place = placeOf(layout, editor.selection)!;
   const view = window.document.querySelector<HTMLElement>('.window')!, [, y] = stackPages(layout.expected).place(place);

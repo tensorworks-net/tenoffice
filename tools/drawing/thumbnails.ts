@@ -3,6 +3,7 @@
 // [--app slides] [--every 1] [--width 300] [--worst 48] [--out ../tmp/thumbnails.jpg]` says how alike they are, the least
 // first, and draws so many of these pairs, ours on the left, 24 in a picture: thumbnails.jpg, thumbnails-2.jpg… Programs that
 // change a file later leave its thumbnail as it was: what changed.ts finds to be so is listed by itself, or shown with --changed.
+// After --minutes 15 it says what it has, a fair sample since the files are in no order, and where to go on: --from 1200.
 //
 // `--app word` and `--app sheets` do it with the first pages of theirs. There are fewer, but many of them are metafiles,
 // in which every line of text stands where Word has put it. `--app ppt`, `doc` and `xls` do it with the old formats.
@@ -30,7 +31,7 @@ import { changeOf } from './changed.ts';
 import { fontsFor } from '../../src/core/fonts/index.ts';
 
 const { values, positionals: names } = parseArgs({ allowPositionals: true, options: {
-  app: { type: 'string', default: 'slides' }, every: { type: 'string', default: '1' }, width: { type: 'string', default: '300' }, worst: { type: 'string', default: '48' }, changed: { type: 'boolean' }, out: { type: 'string', default: '../tmp/thumbnails.jpg' },
+  app: { type: 'string', default: 'slides' }, every: { type: 'string', default: '1' }, from: { type: 'string', default: '0' }, minutes: { type: 'string', default: '15' }, width: { type: 'string', default: '300' }, worst: { type: 'string', default: '48' }, changed: { type: 'boolean' }, out: { type: 'string', default: '../tmp/thumbnails.jpg' },
 } });
 const root = join(homedir(), 'tenoffice/corpus'), width = Number(values.width), GAP = 4, LABEL = 14, SHARP = 2, PER_SHEET = 24;
 const fonts = labFonts({ likeOffice: true, lineMeasures: 'windows', substitutes: {} }); // these pictures have Office's lines and fonts, not LibreOffice's
@@ -79,7 +80,8 @@ function oldThumbnail(summary: Uint8Array | undefined): Media | undefined {
 }
 
 async function firstPage(data: Uint8Array, name: string) {
-  const { document, ...opened } = await openDocument(data, name), own = fontsFor(document, fonts), [page] = await pagesOf({ document, ...opened }, { fonts: own, fileName: basename(name) });
+  const { document: whole, ...opened } = await openDocument(data, name), document = whole.kind === 'word' ? { ...whole, background: undefined, backgroundFill: undefined } as typeof whole : whole; // Word leaves it out
+  const own = fontsFor(document, fonts), [page] = await pagesOf({ document, ...opened }, { fonts: own, fileName: basename(name) });
   return page && { document, page: page.scene, ours: await painted(page, document.media, SHARP * width, own) };
 }
 
@@ -91,6 +93,15 @@ async function painted({ width, height, scene }: Page, media: Readonly<Record<st
   return sheet;
 }
 
+// Whether it has one color all over, but for the frame that some programs draw around it.
+function isPlain({ width: across, height, data }: { readonly width: number; readonly height: number; readonly data: ArrayLike<number> }): boolean {
+  const FRAME = 4, middle = 4 * (across * (height >> 1) + (across >> 1));
+  for (let y = FRAME; y < height - FRAME; y++) for (let x = FRAME; x < across - FRAME; x++) {
+    for (let k = 0; k < 3; k++) if (Math.abs(data[4 * (across * y + x) + k]! - data[middle + k]!) > 24) return false;
+  }
+  return true;
+}
+
 const seen = new Set<string>();            // the corpus has some files several times
 async function pairOf(name: string): Promise<Pair | undefined> {
   const data = new Uint8Array(readFileSync(join(root, name))), hash = createHash('sha1').update(data).digest('hex');
@@ -99,14 +110,15 @@ async function pairOf(name: string): Promise<Pair | undefined> {
   const thumbnail = thumbnailOf(data), first = thumbnail && await firstPage(data, name);
   if (!first) return undefined;
   const { ours, document, page } = first, shown = await toDisplayable(thumbnail, fonts), metafile = shown && 'scene' in shown ? shown.scene : undefined;
-  const change = changeOf({ name: basename(name).replace(/\.\w+$/, ''), document, page, ...(isZip(data) && { source: Package.read(data) }), ...(metafile && { picture: metafile }) });
   const height = Math.round(ours.height / SHARP), { canvas: picture, context } = canvas(2 * width + GAP, height + LABEL);
   const put = (image: unknown, x: number) => {
     context.drawImage(image as Parameters<typeof context.drawImage>[0], x, LABEL, width, height);
     return context.getImageData(x, LABEL, width, height);
   };
   const size = { width: ours.width, height: ours.height }, scene = [{ type: 'image', image: 'thumbnail', bounds: { x: 0, y: 0, ...size } }] as const;
-  const like = likeness(put(ours, 0), put(await painted({ ...size, scene }, { thumbnail }, ours.width), width + GAP));
+  const [here, theirs] = [put(ours, 0), put(await painted({ ...size, scene }, { thumbnail }, ours.width), width + GAP)], isBlank = isPlain(theirs) && !isPlain(here);
+  const change = changeOf({ name: basename(name).replace(/\.\w+$/, ''), document, page, isBlank, ...(isZip(data) && { source: Package.read(data) }), ...(metafile && { picture: metafile }) });
+  const like = likeness(here, theirs);
   context.fillStyle = 'black';
   context.font = '11px sans-serif';
   context.fillText(`${basename(name)} ${like.toFixed(3)}`, 0, LABEL - 3);
@@ -115,11 +127,14 @@ async function pairOf(name: string): Promise<Pair | undefined> {
   return { name, like, isMetafile: metafile !== undefined, ...(change && { change }), picture: picture.toBuffer('image/png') };
 }
 
+const mixed = (name: string): string => createHash('sha1').update(name).digest('hex');
 const pairs: Pair[] = [];
 const files = readdirSync(root, { recursive: true, encoding: 'utf8' })
   .filter((name) => FILES[values.app]?.test(name) && (!names.length || names.some((some) => name.includes(some))))
-  .sort().filter((_, i) => i % Number(values.every) === 0);
-for (const name of files) {
+  .toSorted((a, b) => (mixed(a) < mixed(b) ? -1 : 1)).filter((_, i) => i % Number(values.every) === 0);
+let at = Number(values.from);
+for (; at < files.length && performance.now() < Number(values.minutes) * 60e3; at++) {
+  const name = files[at]!;
   try {
     const pair = await pairOf(name);
     if (pair) pairs.push(pair);
@@ -131,6 +146,7 @@ for (const { name, like, change } of changed) console.log(like.toFixed(3), name,
 console.log(`Changed since: ${average(changed)}\n`);
 for (const { name, like, isMetafile } of same) console.log(like.toFixed(3), name, isMetafile ? 'metafile' : '');
 console.log(average(same));
+console.log(`Files ${values.from} to ${at} of ${files.length}`);
 
 // Two pairs beside each other, as many rows as it takes.
 async function sheet(some: readonly Pair[], file: string): Promise<void> {

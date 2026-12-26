@@ -1,12 +1,13 @@
 // How wide the columns of a table are and how high its rows, as if there were no pages. This is remembered; `tables.ts` then
 // puts the rows into the room there is.
 import type { ContentWidth } from '../../core/text/layout.ts';
-import { tableLines, thickest } from './borders.ts';
+import { tableLines } from './borders.ts';
 import type { Context } from './context.ts';
 import type { Flowed } from './flow.ts';
 import type { CellFormat, Edges, PageFacts, RowFormat, Story, TableFormat } from './format.ts';
 import { fittedEdges, fixedEdges, narrowedEdges, widthOfTable, type CellNeeds } from './columns.ts';
 import { columnCount, gridCells, type GridCell, type TableGrid } from './grid.ts';
+import { thicknessOf } from './strokes.ts';
 import { turnOf } from './turn.ts';
 import type { StoryFragment } from './types.ts';
 
@@ -39,6 +40,7 @@ interface RowNeeds {
 // between its cells, which is another in the first row and the last.
 export interface MeasuredRow {
   widths?: readonly ContentWidth[];
+  insets?: { readonly props: TableFormat['props']; readonly places: readonly GridCell[]; readonly all: readonly Edges[] };
   needs?: RowNeeds;
 }
 
@@ -54,11 +56,11 @@ export const sameEdges = (a: readonly number[], b: readonly number[]): boolean =
 // Stops after every row, for a large table takes long and this has to be done before its first row can be placed. After an
 // edit in some rows it has only those to look at.
 export function* measuring(context: Context, format: TableFormat, available: number, facts: PageFacts): Generator<void, MeasuredTable> {
-  const cells = gridCells(format.table), { left, right } = overhang(context, format), room = available + left + right;
+  const cells = gridCells(format.table), beyond = overhang(context, format), room = available + beyond.left + beyond.right;
   const before = format.edited?.before.deref(), known = before && context.memory.tables.get(before);
   const old = known?.available === available && !known.measured.dynamic ? known.measured : undefined;
   const isFixed = format.props.layout === 'fixed', { indent = 0, align = 'start' } = format.props;
-  const widths = isFixed && !context.pageless ? undefined : yield* contentWidths(context, format, facts, old), needsOf = widths && needsIn(format, cells, widths);
+  const widths = isFixed && !context.pageless ? undefined : yield* contentWidths(context, format, facts, old), needsOf = widths && needsIn(context, format, cells, widths);
   let grid: TableGrid = { edges: isFixed ? fixedEdges(format, room) : fittedEdges(format, align === 'start' ? room - indent : room, room, needsOf!), cells };
   if (context.pageless && grid.edges.at(-1)! > room) grid = { edges: narrowedEdges(format, grid.edges, room, needsOf!), cells };
   const width = grid.edges.at(-1)!, edges = old?.edges ?? (yield* lineWidths(context, format)), unchanged = old && sameEdges(old.grid.edges, grid.edges);
@@ -66,7 +68,7 @@ export function* measuring(context: Context, format: TableFormat, available: num
   const needs = yield* byRow(format, unchanged ? old.needs : undefined, (r) => rowNeeds(context, format, grid, r, edges, facts));
   const others = unchanged ? format.edited!.rows : [...needs.keys()], isAsHigh = (r: number): boolean => needs[r]!.height === old!.needs[r]!.height
     && needs[r]!.given === old!.needs[r]!.given && !needs[r]!.merged.length && !old!.needs[r]!.merged.length;
-  return { format, grid, x: tableLeft(context, format, available, width, left), width, edges,
+  return { format, grid, x: tableLeft(context, format, available, width, beyond), width, edges,
     rows: unchanged && others.every(isAsHigh) ? old.rows : rowHeights(format, needs),
     headerRows: old?.headerRows ?? countHeaders(format), dynamic: others.some((r) => needs[r]!.dynamic), needs, ...(widths && { widths }) };
 }
@@ -81,20 +83,23 @@ function* byRow<T>({ rows, edited }: TableFormat, old: readonly T[] | undefined,
   return all;
 }
 
-// Until Word 2010 it was the text in a table that lined up with the text around it, not the borders, which stand out by
-// the margins of the cells. Not so in tables in cells.
-function overhang({ tableTextLinesUp, pageless }: Context, { rows, nested }: TableFormat): Pick<Edges, 'left' | 'right'> {
-  const cells = tableTextLinesUp && !nested && !pageless ? rows[0]?.cells : undefined;
-  return { left: cells?.[0]?.margins.left ?? 0, right: cells?.at(-1)?.margins.right ?? 0 };
+// How far a table stands out of its room. Until Word 2010 it was the text in a table that lined up with the text around it,
+// so the borders stand out by the margins of the cells, but not in tables in cells. Since then the borders are just inside.
+function overhang(context: Context, format: TableFormat): Pick<Edges, 'left' | 'right'> {
+  const { tableTextLinesUp, pageless, document, source } = context, first = format.rows[0];
+  if (!first || pageless || document.settings.textRules === 'writer' || (tableTextLinesUp && format.nested)) return NO_SPACE;
+  if (tableTextLinesUp) return { left: first.cells[0]?.margins.left ?? 0, right: first.cells.at(-1)?.margins.right ?? 0 };
+  const lines = tableLines(format, source.formatter.sheet.colors).down(0);
+  return { left: -thicknessOf(lines[0]) / 2, right: -thicknessOf(lines.at(-1)) / 2 };
 }
 
-function tableLeft({ pageless }: Context, { props, rows }: TableFormat, available: number, width: number, overhang: number): number {
+function tableLeft({ pageless }: Context, { props, rows }: TableFormat, available: number, width: number, { left, right }: Pick<Edges, 'left' | 'right'>): number {
   const align = rows[0]?.props.align ?? props.align ?? 'start';
   if (pageless) return Math.max(0, Math.min(align === 'center' ? (available - width) / 2 : props.indent ?? 0, available - width));
   if (align === 'center') return (available - width) / 2;
-  if ((align === 'end') !== (props.rtl === true)) return available - width - (props.rtl ? props.indent ?? 0 : 0);
+  if ((align === 'end') !== (props.rtl === true)) return available - width + Math.min(right, 0) - (props.rtl ? props.indent ?? 0 : 0);
   if (props.rtl) return 0;
-  return (props.indent ?? 0) - overhang;
+  return (props.indent ?? 0) - left;
 }
 
 // If all rows are headers none is repeated, but they stay together all the same.
@@ -108,12 +113,14 @@ const countHeaders = ({ rows }: TableFormat): number => {
 export const cellWidth = (grid: TableGrid, { column, span }: GridCell): number =>
   grid.edges[Math.min(column + span, grid.edges.length - 1)]! - grid.edges[column]!;
 
-// The space around a cell. Between two cells it is that of both, and at the edges of the table Word leaves as much.
-function spaceAround({ rows, props }: TableFormat, { column, span, rows: covered }: GridCell, row: number, columns: number): Edges {
-  const one = rows[row]!.props.cellSpacing ?? props.cellSpacing ?? 0, two = 2 * one;
+// The space around a cell. Between two cells it is that of both, and at the edges of the table Word leaves as much, beside
+// the table's own line.
+const spacingOf = ({ rows, props }: TableFormat, row: number): number => rows[row]?.props.cellSpacing ?? props.cellSpacing ?? 0;
+function spaceAround(format: TableFormat, { column, span, rows: covered }: GridCell, row: number, columns: number): Edges {
+  const { rows, props } = format, one = spacingOf(format, row), two = 2 * one;
   if (!one) return NO_SPACE;
   const start = column ? one : two, end = column + span < columns ? one : two;
-  return { top: row ? one : two, bottom: row + covered < rows.length ? one : two,
+  return { top: row ? one : two + thicknessOf(props.borders?.top), bottom: row + covered < rows.length ? one : two + thicknessOf(props.borders?.bottom),
     left: props.rtl ? end : start, right: props.rtl ? start : end };
 }
 const NO_SPACE: Edges = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -121,23 +128,43 @@ const NO_SPACE: Edges = { top: 0, right: 0, bottom: 0, left: 0 };
 export const spaceIn = (format: TableFormat, grid: TableGrid, row: number, cell: number): Edges =>
   spaceAround(format, grid.cells[row]![cell]!, row, grid.edges.length - 1);
 
+// The room between the sides of a cell and its text. Above and below it is the largest margin in the row, also of merged
+// cells that go on in it. Beside it is the cell's own margin, or half of a line that is thicker than two of them; but cells
+// with space between them have lines of their own, all inside.
+export function insetsIn(context: Context, format: TableFormat, { cells }: TableGrid, r: number): readonly Edges[] {
+  const row = format.rows[r]!, { props } = format, places = cells[r]!, memory = memoryOf(context, row), known = memory.insets;
+  if (known?.props === props && known.places === places) return known.all;
+  const margins = row.cells.map((cell) => cell.margins), most = (side: 'top' | 'bottom'): number => Math.max(0, ...margins.map((own) => own[side]));
+  const top = most('top'), bottom = most('bottom'), isSpaced = spacingOf(format, r) > 0;
+  const lines = isSpaced ? [] : tableLines(format, context.source.formatter.sheet.colors).down(r);
+  const all = context.document.settings.textRules === 'writer' ? margins : margins.map(({ left, right }, c): Edges => {
+    const { column, span } = places[c]!, { borders = {} } = row.cells[c]!.props;
+    const sides = (isSpaced ? [borders.start, borders.end] : [lines[column], lines[column + span]]).map(thicknessOf), [before = 0, after = 0] = props.rtl ? sides.reverse() : sides;
+    return isSpaced ? { top: top + thicknessOf(borders.top), bottom: bottom + thicknessOf(borders.bottom), left: left + before, right: right + after }
+      : { top, bottom, left: Math.max(left, before / 2), right: Math.max(right, after / 2) };
+  });
+  memory.insets = { props, places, all };
+  return all;
+}
+
 export const sumOf = (heights: readonly number[]): number => heights.reduce((sum, height) => sum + height, 0);
 
-// The width text has in a cell. Turned text runs along the height of the rows: `heights`, once they are known. It makes
-// them no higher itself, unless there is no other text in a row.
+// The width text has in a cell. Turned text runs along the height of the cell: `heights` are those of the table's rows, once
+// they are known, or is that of what is here of the cell.
+type Heights = readonly number[] | number;
 export function textWidth(context: Context, format: TableFormat, grid: TableGrid, row: number, cell: number, facts: PageFacts,
-  heights?: readonly number[]): number {
-  const own = format.rows[row]!.cells[cell]!, { margins } = own, place = grid.cells[row]![cell]!;
+  heights?: Heights): number {
+  const own = format.rows[row]!.cells[cell]!, margins = insetsIn(context, format, grid, row)[cell]!, place = grid.cells[row]![cell]!;
   const space = spaceIn(format, grid, row, cell);
   if (!turnOf(own.props.direction)) {
     return Math.max(cellWidth(grid, place) - margins.left - margins.right - space.left - space.right, 1);
   }
-  if (heights) return Math.max(sumOf(heights.slice(row, row + place.rows)) - margins.top - margins.bottom - space.top - space.bottom, 1);
+  if (heights !== undefined) return Math.max((typeof heights === 'number' ? heights : sumOf(heights.slice(row, row + place.rows))) - margins.top - margins.bottom - space.top - space.bottom, 1);
   return storyWidth(context, own.story, facts).max + 0.1;
 }
 
 export const contentOf = (context: Context, format: TableFormat, grid: TableGrid, row: number, cell: number, facts: PageFacts,
-  heights?: readonly number[]): Flowed =>
+  heights?: Heights): Flowed =>
   context.cell(format.rows[row]!.cells[cell]!.story, textWidth(context, format, grid, row, cell, facts, heights), facts,
     format.rows[row]!.cells[cell]!.vertical, true);
 
@@ -153,10 +180,10 @@ export function givenHeight(context: Context, { props: { height }, cells }: Tabl
 // How thick the lines above each row are, and below the last. For Word one that is thinner than half a point takes no height
 // (732704.docx and 510523.docx, by their pictures).
 function* lineWidths(context: Context, format: TableFormat): Generator<void, number[]> {
-  const { across } = tableLines(format, context.source.formatter.sheet.colors), widths: number[] = [];
+  const { above } = tableLines(format, context.source.formatter.sheet.colors), widths: number[] = [];
   const least = context.document.settings.textRules === 'writer' ? 0 : 0.5;
   for (let r = 0; r <= format.rows.length; r++) {
-    const thick = thickest(across(r));
+    const thick = spacingOf(format, Math.min(r, format.rows.length - 1)) ? 0 : above(r); // see `spaceAround`
     widths.push(thick < least ? 0 : thick);
     yield;
   }
@@ -187,13 +214,14 @@ function rowNeeds(context: Context, format: TableFormat, grid: TableGrid, r: num
   const given = givenHeight(context, row, edges[r]!);
   if (needs?.cells === places && needs.around === around && needs.given === given && sameEdges(needs.columns, grid.edges)) return needs;
   const merged: { rows: number; height: number }[] = [], upright = cells.some((cell, c) => places[c]!.rows === 1 && !turnOf(cell.props.direction));
+  const insets = insetsIn(context, format, grid, r);
   let height = 0;
   for (const [c, cell] of props.hidden ? [] : cells.entries()) {
     const { rows } = places[c]!;
     if (!rows || (props.height?.rule === 'exactly' && rows === 1)
       || (turnOf(cell.props.direction) && (upright || props.height || rows > 1))) continue;
     const { top, bottom } = spaceIn(format, grid, r, c);
-    const need = neededHeight(cell, contentOf(context, format, grid, r, c, facts).fragment) + top + bottom + around;
+    const need = neededHeight(context, cell, insets[c]!, contentOf(context, format, grid, r, c, facts).fragment) + top + bottom + around;
     if (rows > 1) merged.push({ rows, height: need });
     else height = Math.max(height, need);
   }
@@ -202,10 +230,18 @@ function rowNeeds(context: Context, format: TableFormat, grid: TableGrid, r: num
   return found;
 }
 
-export function neededHeight(cell: CellFormat, content: StoryFragment): number {
-  const { top, bottom } = cell.margins;
-  return top + bottom + (turnOf(cell.props.direction) ? content.width : content.height);
+// A cell may say that the mark at its end does not count, if there is no text before it in the paragraph. And in Word turned text, which only counts where a row has
+// no other, makes it as high as the mark at its end.
+export function neededHeight(context: Context, { props }: CellFormat, { top, bottom }: Edges, content: StoryFragment): number {
+  const last = content.blocks.at(-1), text = last?.type === 'paragraph' ? last.layout.paragraph : undefined, around = top + bottom;
+  if (props.hideMark && text && !text.inlines.length) {
+    return around + Math.max(0, ...content.blocks.slice(0, -1).map((block) => (block.type === 'empty' ? 0 : block.y + block.height)));
+  }
+  if (!turnOf(props.direction)) return around + content.height;
+  const isWriter = context.document.settings.textRules === 'writer';
+  return around + (isWriter || !text ? content.width : context.lines({ ...text, inlines: [] }, content.width, 0).height + BESIDE_TURNED);
 }
+const BESIDE_TURNED = 0.35;                // Word leaves seven twips beside lines of turned text
 
 // ---- fitting columns to content ----
 
@@ -217,10 +253,10 @@ function contentWidths(context: Context, format: TableFormat, facts: PageFacts, 
   });
 }
 
-const needsIn = (format: TableFormat, cells: TableGrid['cells'], widths: Widths) => {
-  const columns = columnCount(format.table, cells);
+const needsIn = (context: Context, format: TableFormat, cells: TableGrid['cells'], widths: Widths) => {
+  const columns = columnCount(format.table, cells), grid = { edges: [], cells };
   return (row: number, cell: number): CellNeeds => {
-    const { margins, props } = format.rows[row]!.cells[cell]!, { min, max } = widths[row]![cell]!;
+    const { props } = format.rows[row]!.cells[cell]!, margins = insetsIn(context, format, grid, row)[cell]!, { min, max } = widths[row]![cell]!;
     const { left, right } = spaceAround(format, cells[row]![cell]!, row, columns), space = left + right, around = margins.left + margins.right + space;
     return { min: (props.noWrap ? max : min) + around, max: max + around, around, space };
   };
@@ -230,7 +266,7 @@ function contentWidth(context: Context, { story, vertical, props }: CellFormat, 
   const width = storyWidth(context, story, facts);
   if (!turnOf(props.direction)) return width;
   const lines = context.cell(story, width.max + 0.1, facts, vertical, true).fragment.height; // they stand side by side
-  return { min: lines, max: lines };
+  return { min: lines + BESIDE_TURNED, max: lines + BESIDE_TURNED };
 }
 
 export function storyWidth(context: Context, story: Story, facts: PageFacts): ContentWidth {
@@ -238,10 +274,15 @@ export function storyWidth(context: Context, story: Story, facts: PageFacts): Co
   for (let i = 0; i < story.text.blocks.length; i++) {
     const format = story.format(i);
     if (format.kind === 'empty') continue;
-    const widths = format.kind === 'paragraph' ? context.paragraphWidths(format.text(facts, 0))
-      : widthOfTable(format, needsIn(format, gridCells(format.table), done(contentWidths(context, format, facts))));
-    min = Math.max(min, widths.min);
-    max = Math.max(max, widths.max);
+    if (format.kind === 'paragraph') {
+      const widths = context.paragraphWidths(format.text(facts, 0));
+      min = Math.max(min, widths.min);
+      max = Math.max(max, widths.max);
+    } else {
+      const widths = widthOfTable(format, needsIn(context, format, gridCells(format.table), done(contentWidths(context, format, facts)))), { left, right } = overhang(context, format);
+      min = Math.max(min, widths.min - left - right);
+      max = Math.max(max, widths.max - left - right);
+    }
   }
   return { min, max };
 }

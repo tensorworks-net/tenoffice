@@ -191,11 +191,26 @@ describe('found by comparing with LibreOffice', () => {
     expect(places(layout('one\ttwo', 100, { tabs: [{ at: 90, align: 'end' }], indentEnd: 40 }))).toEqual([['one', 0], ['two', 75]]);
     expect(places(layout('one\ttwo', 100, { tabs: [{ at: 110, align: 'end' }] }))).toEqual([['one', 0], ['two', 95]]);
   });
+  test('in Word what stands at a stop beyond the margin ends where the line does', () => {
+    const word = (text: string, align: 'center' | 'end' | 'decimal', more: Omit<Partial<LayoutParagraph>, 'inlines'> = {}) =>
+      places(layout(text, 100, { tabs: [{ at: 110, align }], compatibility: { wordTabs: true }, ...more }));
+    for (const align of ['center', 'end', 'decimal'] as const) expect(word('one\ttwo', align)).toEqual([['one', 0], ['two', 85]]);
+    expect(word('one\ttwo', 'end', { indentEnd: 20 })).toEqual([['one', 0], ['two', 65]]);
+    expect(word('one\ttwo', 'end', { compatibility: { wordTabs: true, tabsPastMargin: true } })).toEqual([['one', 0], ['two', 95]]);
+  });
+  test('in Word a word that does not fit behind a tab takes it along, and is broken if it does not fit there either', () => {
+    const lines = (compatibility: LayoutParagraph['compatibility']) => texts(layout('a\tlonger word', 60, { tabs: [{ at: 45 }], compatibility }));
+    expect(lines({ wordTabs: true })).toEqual(['a', 'lon', 'ger word']);
+    expect(lines({})).toEqual(['a', 'longer word']);
+  });
   test('negative indents lead out of the text area', () => {
     const result = layout('one two three four', 60, { indentStart: -10, indentEnd: -10 });
     expect(texts(result)).toEqual(['one two three', 'four']);
     expect(result.lines[0]!.x).toBe(-10);
   });
+  test.each([['12.5%', 2], ['$1,234.50', 6], ['a.b', 1], ['1.2.3', 1], ['12%', 2], ['12, 34', 3], ['e.g. 7', 1], ['1 234.5', 1], ['x 1.5', 3],
+    ['.75', 0], ['abc', 3], ['-', 1]])('at a decimal stop, as in Word: %s', (text, before) =>
+    expect(places(layout(`\t${text}`, 200, { tabs: [{ at: 100, align: 'decimal' }] }))[0]![1]).toBe(100 - 5 * before));
   test('the decimal point is the one of the language', () => {
     const decimal = (text: string, language: string) =>
       places(layout([{ text, style: { ...style, language } }], 200, { tabs: [{ at: 100, align: 'decimal' }] }))[0]![1];
@@ -238,6 +253,11 @@ describe('between scripts', () => {
     expect(places(layout('日1', 200, { autoSpaceLatin: true }))).toEqual([['日', 0], ['1', 10]]);
     expect(places(layout('日 a、b', 200, props))).toEqual([['日', 0], [' a', 10], ['、', 20], ['b', 30]]);
   });
+  test('in Word a quarter of the size of what stands before, in Writer a fifth of that of the East Asian letters', () => {
+    const at = (gapOfLettersBefore: boolean) => places(layout([{ text: '日', style: { ...style, size: 20 } }, { text: 'a', style }, { text: '日', style: { ...style, size: 20 } }], 200,
+      { autoSpaceLatin: true, compatibility: { gapOfLettersBefore } })).map(([, x]) => x);
+    expect([at(true), at(false)]).toEqual([[0, 25, 32.5], [0, 24, 33]]);
+  });
   test('and Hangul, where that is not switched off', () => {
     const at = (text: string, gapBesideHangul?: boolean) => places(layout(text, 200, { autoSpaceLatin: true, autoSpaceNumbers: true,
       compatibility: { ...(gapBesideHangul !== undefined && { gapBesideHangul }) } })).at(-1)![1];
@@ -253,6 +273,17 @@ describe('between scripts', () => {
     expect(texts(result)).toEqual(['日日', 'ab']);
     expect(result.lines[1]!.fragments[0]!.x).toBe(0);
   });
+});
+
+test('justified lines have room between letters of East Asia, or in spaces only', () => {
+  const ends = (stretchesEastAsian: boolean) => edges(layout('日日日日 日日日日日日日', 48, { align: 'justify', compatibility: { stretchesEastAsian } })).map(([, end]) => end);
+  expect([ends(true), ends(false)]).toEqual([[48, 48, 30], [40, 40, 30]]);
+});
+
+test('punctuation does not hang where a line may begin with it, as in text of no language in Word', () => {
+  const lines = (languageEastAsian?: string) => texts(layout([{ text: '日日。日', style: { ...style, ...(languageEastAsian && { languageEastAsian }) } }], 20,
+    { hangingPunctuation: true, lineBreakRules: { byLanguage: true } }));
+  expect([lines(), lines('ja-JP')]).toEqual([['日日', '。日'], ['日日。', '日']]);
 });
 
 test('punctuation hangs in the margin after letters of East Asia only', () => {
@@ -576,6 +607,25 @@ describe('found by trying at random (layout.fuzz.test.ts)', () => {
   test('an accent stays with its small capital', () => {
     const { fragments } = layout([{ text: 'e\u0301', style: { ...style, caps: 'small' } }]).lines[0]!;
     expect(fragments).toMatchObject([{ text: 'E\u0301', start: 0, end: 2, font: { size: 8 } }]);
+  });
+  describe('text that fills a width, as in Word', () => {
+    const fitted = (width: number, id?: string) => ({ ...style, fit: { width, ...(id !== undefined && { id }) } });
+    const xs = (inlines: readonly LayoutInline[], width = 200) => layout(inlines, width).lines.map(({ fragments }) =>
+      fragments.map(({ text, x, width: wide }) => [text, x, wide]));
+    test('wider: room between its letters, none after the last', () => expect(xs([{ text: 'a ', style }, { text: 'b cd', style: fitted(50) },
+      { text: ' e', style }])).toEqual([[['a ', 0, 10], ['b c', 10, 45], ['d', 55, 5], [' e', 60, 10]]]));
+    test('narrower: narrower letters', () => {
+      const [line] = layout([{ text: 'a ', style }, { text: 'b cd', style: fitted(10) }, { text: ' e', style }]).lines;
+      expect(line!.width).toBe(30);
+      expect(line!.fragments[1]!.style.scale).toBe(0.5);
+    });
+    test('runs of one id fill it together', () => {
+      const [line] = xs([{ text: 'ab', style: fitted(50, '1') }, { text: 'cd', style: { ...fitted(50, '1'), size: 20 } }, { text: 'e', style: fitted(8, '2') }]);
+      expect(line).toEqual([['ab', 0, 10 + 40 / 3], ['c', 10 + 40 / 3, 10 + 20 / 3], ['d', 40, 10], ['e', 50, 8]].map(([text, ...rest]) =>
+        [text, ...rest.map((value) => expect.closeTo(Number(value), 6))]));
+    });
+    test('it is never divided, not even if a line is too short for it', () =>
+      expect(texts(layout([{ text: 'a ', style }, { text: 'b cd', style: fitted(80) }, { text: ' e', style }], 40))).toEqual(['a', 'b cd', 'e']));
   });
   test('letters that are moved together by more than their width lie on one another', () => {
     const piled = (spacing: number) => layout([{ text: 'abc', style: { ...style, spacing } }, { text: 'd', style }]);

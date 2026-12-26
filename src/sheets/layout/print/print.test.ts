@@ -89,6 +89,10 @@ test('pages are numbered through all sheets', () => {
   expect(all.map(({ scene }) => wordsIn(scene).join(''))).toEqual(['1/2 Sheet1x', '2/2 Sheet3x']);
 });
 
+test('a macro sheet is printed as a worksheet is, with its formulas', () => {
+  expect(print({ type: 'macro', cells: { A1: { value: 3, formula: '1+2' } }, view: { formulas: true } }).map(({ scene }) => wordsIn(scene).join())).toEqual(['=1+2']);
+});
+
 test('a sheet that is not to be printed is left out, unless it is asked for or there is no other', () => {
   const [first] = workbookOf({ cells: { A1: 'one' } }).sheets, book = workbookOf({ cells: { A1: 'two' } });
   const both = { ...book, sheets: [{ ...first!, page: { skip: true } }, ...book.sheets] };

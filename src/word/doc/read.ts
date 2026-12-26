@@ -70,7 +70,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
     return start === undefined || end === undefined || end > lengths[story] ? undefined : reader.text(starts[story] + start, beforeGuard(characters.text, starts[story] + start, starts[story] + end));
   };
   const drawings = new Drawings({
-    ...streams, group: part('drawings'), shapes: [readPlc(part('shapes'), 26), readPlc(part('headerShapes'), 26)], headersFrom: starts.headers, headersTo: starts.headers + lengths.headers, file, warn,
+    ...streams, group: part('drawings'), shapes: [readPlc(part('shapes'), 26), readPlc(part('headerShapes'), 26)], headersFrom: starts.headers, headersTo: starts.headers + lengths.headers, file, size: data.length, warn,
     textOf: (isHeader, shape) => boxes[isHeader ? 1 : 0]!.shapes.get(shape),
     text: textIn, theme: () => theme,
   });

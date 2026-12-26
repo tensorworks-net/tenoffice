@@ -29,7 +29,7 @@ test('things are the elements that they are', () => {
     '<h1>a</h1><p>b <strong>c <em>d</em></strong> <code>e</code></p>', '<ol><li>a<ul><li>b</li></ul></li><li>c</li></ol>', '<ol start="3"><li>a</li></ol><ol start="9"><li>b</li></ol>', '<ol type="a"><li>a</li></ol>',
     '<blockquote><p>a</p><p>b</p></blockquote>', '<pre><code>a\n  b</code></pre>', '<p>a</p><hr><p>b</p>', '<p>H<sub>2</sub>O <s>x</s> <u>y</u></p>', '<p><a href="https://a.org/" title="t">a</a></p>',
     '<table><thead><tr><th scope="col">a</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table>', '<table><tbody><tr><td rowspan="2">a</td><td colspan="2">b</td></tr><tr><td>c</td><td>d</td></tr></tbody></table>',
-    '<p>a<br>b</p>', '<p><ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp></ruby></p>', '<p><a href="#x">a</a></p><h2 id="x">b</h2>',
+    '<p>a<br>b</p>', '<p><ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp></ruby></p>', '<p><a href="#x">a</a></p><h2 id="x">b</h2>', '<p><a href="#">to the top</a></p>', '<p><a href="#a%2541">a</a></p><h2 id="a%41">b</h2>',
   ]) expect(again(source).replace(/\n(?=<)/g, ''), source).toBe(source);
 });
 

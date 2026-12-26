@@ -41,10 +41,10 @@ export function deleteRows(document: WordDocument, selection: TextSelection): Te
       if (start < top) continue;
       const goesOn = grid[bottom + 1]?.some((other) => other.column === column && other.rows === 0);
       const { props, content } = table.rows[start]!.cells[index(start)]!;
-      ops.push({ path: cellPath({ table: path, row: bottom, cell }), set: { props: { ...omit(props, 'merge'), ...(goesOn && { merge: 'start' }) }, content } satisfies TableCell });
+      ops.push({ path: cellPath({ table: path, row: top, cell }), set: { props: { ...omit(props, 'merge'), ...(goesOn && { merge: 'start' }) }, content } satisfies TableCell });
     }
     const row = bottom < table.rows.length ? top : top - 1;
-    return { ops: [...ops, { path: [...path, 'rows'], at: top, remove: bottom - top, insert: [] }], selection: inCell(path, row, 0) };
+    return { ops: [{ path: [...path, 'rows'], at: top, remove: bottom - top, insert: [] }, ...ops], selection: inCell(path, row, 0) };
   });
 }
 

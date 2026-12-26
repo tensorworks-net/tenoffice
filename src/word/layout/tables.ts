@@ -10,7 +10,7 @@ import type { Context } from './context.ts';
 import { layStory, type Flowed, type Stop } from './flow.ts';
 import type { PageFacts, TableFormat } from './format.ts';
 import type { TableGrid } from './grid.ts';
-import { cellWidth, contentOf, givenHeight, neededHeight, spaceIn, sumOf, textWidth, type MeasuredTable } from './measure-table.ts';
+import { cellWidth, contentOf, givenHeight, insetsIn, neededHeight, spaceIn, sumOf, textWidth, type MeasuredTable } from './measure-table.ts';
 import { turnMatrix, turnOf } from './turn.ts';
 import type { CellFragment, CellRest, Cursor, RowFragment, StoryFragment } from './types.ts';
 
@@ -161,7 +161,7 @@ class TableFlow {
         : contentOf(context, format, grid, row, cell, facts, rows);
       cells.push({ cell, content });
       const own = format.rows[row]!.cells[cell]!, space = spaceIn(format, grid, row, cell);
-      if (!turnOf(own.props.direction)) height = Math.max(height, neededHeight(own, content) + space.top + space.bottom);
+      if (!turnOf(own.props.direction)) height = Math.max(height, neededHeight(context, own, insetsIn(context, format, grid, row)[cell]!, content) + space.top + space.bottom);
     }
     return { cells, height: continued ? height + edges[row]! + (row === format.rows.length - 1 ? edges.at(-1)! : 0) : rows[row]! };
   }
@@ -172,13 +172,14 @@ class TableFlow {
     if (props.height?.rule === 'exactly' || ((props.cantSplit || !Number.isFinite(room)) && !forced)) return false;
     const least = continued ? 0 : givenHeight(this.#room.context, this.#format.rows[row]!, edge);
     if (!forced && least > room + TOLERANCE) return false; // at least that much stays together
-    const parts: CellContent[] = [], rests: CellRest[] = [];
+    const parts: CellContent[] = [], rests: CellRest[] = [], insets = insetsIn(this.#room.context, this.#format, this.#grid, row);
+    const turned: number[] = [];               // they do not go on below, and stand in what the others have filled
     let height = 0;
     for (const [cell, { rows }] of this.#grid.cells[row]!.entries()) {
       if (rows !== 1) continue;
-      const rest = continued ? this.#rests.get(key(row, cell)) : undefined, { margins, props: { direction } } = cells[cell]!;
+      const rest = continued ? this.#rests.get(key(row, cell)) : undefined, margins = insets[cell]!, { props: { direction } } = cells[cell]!;
       if (rest && !rest.from) { rests.push(rest); parts.push({ cell, content: this.#nothing(row, cell) }); continue; }
-      if (turnOf(direction)) return false;
+      if (turnOf(direction)) { turned.push(cell); rests.push({ row, cell }); continue; }
       const space = spaceIn(this.#format, this.#grid, row, cell), around = margins.top + margins.bottom + space.top + space.bottom;
       const own = room - edge - around, { fragment, bottom, next } = this.#cell(row, cell, Math.max(own, 0), rest?.from, !forced);
       const empty = fragment.blocks.every((block) => block.type === 'empty');
@@ -188,8 +189,10 @@ class TableFlow {
       height = Math.max(height, bottom + around);
     }
     if (!rests.some((rest) => rest.from)) return false;
-    height += edge;
-    this.#place(row, Math.min(Math.max(height, least), Math.max(room, height)), parts, { rests });
+    height = Math.min(Math.max(height + edge, least), Math.max(room, height + edge));
+    const { context, facts } = this.#room;
+    for (const cell of turned) parts.push({ cell, content: contentOf(context, this.#format, this.#grid, row, cell, facts, height).fragment });
+    this.#place(row, height, parts, { rests });
     return true;
   }
 
@@ -203,9 +206,10 @@ class TableFlow {
         if (rows < 2 || r + rows <= start) continue;
         const own = this.#placed.filter(({ repeated, row }) => !repeated && row >= r && row < r + rows);
         if (!own.length) continue;
-        const top = own[0]!.y, height = own.at(-1)!.y + own.at(-1)!.height - top, { margins } = format.rows[r]!.cells[c]!;
+        const top = own[0]!.y, height = own.at(-1)!.y + own.at(-1)!.height - top, margins = insetsIn(context, format, grid, r)[c]!;
         const rest = r < start ? this.#rests.get(key(r, c)) : undefined, goesOn = next !== undefined && next < r + rows;
         const flowed = rest && !rest.from ? undefined
+          : goesOn && turnOf(format.rows[r]!.cells[c]!.props.direction) ? contentOf(context, format, grid, r, c, facts, height)
           : goesOn ? this.#cell(r, c, height - margins.top - margins.bottom - measured.edges[r]!, rest?.from)
             : rest?.from ? this.#cell(r, c, Infinity, rest.from) : contentOf(context, format, grid, r, c, facts, measured.rows);
         own[0]!.cells.push(this.#cellAt(r, c, top, height, flowed?.fragment ?? this.#nothing(r, c)));
@@ -232,8 +236,8 @@ class TableFlow {
   }
 
   #cellAt(row: number, cell: number, top: number, height: number, content: StoryFragment): CellFragment {
-    const { measured } = this.#room, format = this.#format, grid = this.#grid;
-    const { margins, props } = format.rows[row]!.cells[cell]!, place = grid.cells[row]![cell]!, width = cellWidth(grid, place);
+    const { context, measured } = this.#room, format = this.#format, grid = this.#grid;
+    const { props } = format.rows[row]!.cells[cell]!, margins = insetsIn(context, format, grid, row)[cell]!, place = grid.cells[row]![cell]!, width = cellWidth(grid, place);
     const space = spaceIn(format, grid, row, cell), edge = grid.edges[place.column]!;
     const left = format.props.rtl ? measured.width - edge - width : edge, turn = turnOf(props.direction);
     const box = { x: left + space.left, y: top + space.top,

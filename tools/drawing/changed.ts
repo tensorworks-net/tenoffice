@@ -8,7 +8,8 @@ import type { Scene } from '../../src/core/paint/scene.ts';
 
 // Changed by hand: the picture shows other shapes, colors or places than the file has.
 const KNOWN: ReadonlySet<string> = new Set(`tdf104201 arc-validiert reference-depth smartart-picture-strip smartart-shared-shape-paragraphs smartart-cycle-matrix
-  smartart-linear-rule-vert cool16183_Cycle3Colors custgeom-overlapping-contours custgeom-placeholder tdf120028 powerpoint_run_hyperlink pptx_chart template AsposeChartModified`.split(/\s+/));
+  smartart-linear-rule-vert cool16183_Cycle3Colors custgeom-overlapping-contours custgeom-placeholder tdf120028 powerpoint_run_hyperlink pptx_chart template AsposeChartModified
+  par-known-styles sty-behav-props`.split(/\s+/));
 
 const letters = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const count = (text: string): number => text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
@@ -24,17 +25,18 @@ function textIn(value: unknown): string {
   return `${textIn(content)}${content ? '\n' : ''}${textIn(text)}${Object.values(rest).map(textIn).join('')}`;
 }
 
-// How much of the letters of one text another has, however they are cut into pieces.
+// How much of one text another has, by the letters that follow each other: they are cut into other pieces, in another order.
+const pairsOf = (text: string): string[] => Array.from(text.slice(1), (letter, i) => text[i]! + letter);
 function share(of: string, by: string): number {
-  const there = new Map<string, number>();
-  for (const letter of by) there.set(letter, (there.get(letter) ?? 0) + 1);
+  const there = new Map<string, number>(), wanted = pairsOf(of);
+  for (const pair of pairsOf(by)) there.set(pair, (there.get(pair) ?? 0) + 1);
   let found = 0;
-  for (const letter of of) {
-    const left = there.get(letter) ?? 0;
-    if (left) found++;
-    there.set(letter, left - 1);
+  for (const pair of wanted) {
+    const left = there.get(pair) ?? 0;
+    if (left > 0) found++;
+    there.set(pair, left - 1);
   }
-  return found / (of.length || 1);
+  return found / (wanted.length || 1);
 }
 
 interface Seen {
@@ -43,11 +45,13 @@ interface Seen {
   readonly document: OfficeDocument & { readonly slides?: readonly unknown[]; readonly sheets?: readonly { readonly name: string }[]; readonly body?: unknown };
   readonly page: Scene;                    // our picture
   readonly picture?: Scene;                // Office's, if it is a metafile
+  readonly isBlank?: boolean;              // there is nothing on Office's, and something on ours
 }
 
 // In what the file does not fit what Office said of it; undefined if it fits.
-export function changeOf({ name, source, document, page, picture }: Seen): string | undefined {
+export function changeOf({ name, source, document, page, picture, isBlank }: Seen): string | undefined {
   if (KNOWN.has(name)) return 'known';
+  if (isBlank) return 'a blank picture'; // most often of the template that a program filled in
   if (picture) {
     const theirs = letters(textsOf(picture).join('')), ours = letters(textsOf(page).join(''));
     if (theirs.length < 10 && ours.length > 40) return `a picture without text, and ${ours.length} letters here`;

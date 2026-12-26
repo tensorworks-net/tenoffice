@@ -1,7 +1,7 @@
 // Small files that ask for much: by numbers they give, by going round in circles, by being deeper than any call goes.
 // `./dev node tools/fuzz.ts bombs [--files <part of a name>]` sends each through the whole library.
 import {
-  BOX, bytes, chart, docx, drawing, field, formula, GRID, INK, joined, NAMESPACES, nested, odf, ooxml, OOXML, overlapping, p, picture, PICTURES, png, pptx, RECT, rows, saying, shape, sharing, styles, table, times, xlsx,
+  BOX, bytes, chart, docx, drawing, field, formula, GRID, INK, joined, NAMESPACES, nested, odf, ooxml, OOXML, overlapping, p, picture, PICTURES, png, pptx, presentation, RECT, rows, saying, shape, sharing, styles, table, times, xlsx,
   type Part,
 } from './files.ts';
 import { paragraph } from '../../src/core/text/text.ts';
@@ -36,6 +36,15 @@ export const BOMBS: Readonly<Record<string, readonly [format: string, make: () =
   'xml-attributes': ['docx', () => docx(`<w:p ${times(300_000, (i) => `a${i}="1" `)}/>`)],
   'xml-namespaces': ['docx', () => docx(`<w:p ${times(20_000, (i) => `xmlns:n${i}="urn:${i}" `)}>${times(20_000, (i) => `<n:a xmlns:n="urn:x${i}"/>`)}</w:p>`)],
   'xml-text': ['docx', () => docx(p('x'.repeat(2e7)))],
+
+  // One part that stands for many
+  'shared-sheet': ['xlsx', () => xlsx(rows(3000, (row) => times(5, () => `<c><v>${row}</v></c>`)), { sheets: 3000 })],
+  'shared-slide': ['pptx', () => presentation(3000, times(300, () => shape(RECT, INK, '<a:bodyPr/><a:p><a:r><a:t>x</a:t></a:r></a:p>')))],
+  'shared-chart': ['pptx', () => chart(`<c:chartSpace ${NAMESPACES}><c:chart><c:plotArea><c:layout/><c:barChart><c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numLit><c:ptCount val="10000"/>${times(10_000, (i) => `<c:pt idx="${i}"><c:v>${i}</c:v></c:pt>`)}</c:numLit></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:scaling/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:scaling/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>`, 3000)],
+  'shared-header': ['docx', () => docx(p('x', '<w:sectPr><w:headerReference w:type="default" r:id="h"/></w:sectPr>').repeat(3000), { name: 'word/header1.xml', type: `${OOXML}.wordprocessingml.header+xml`, rel: 'header', id: 'h', data: `<w:hdr ${NAMESPACES}>${p().repeat(3000)}</w:hdr>` })],
+  'shared-chunk': ['docx', () => docx('<w:altChunk r:id="c"/>'.repeat(3000), { name: 'word/chunk.docx', type: `${OOXML}.wordprocessingml.document.main+xml`, rel: 'aFChunk', id: 'c', data: docx(p().repeat(3000)) })],
+  'shared-object': ['odt', () => odf('text', `<text:p>${'<draw:frame svg:width="5cm" svg:height="5cm" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"><draw:object xlink:href="./Object 1" xmlns:xlink="http://www.w3.org/1999/xlink"/></draw:frame>'.repeat(3000)}</text:p>`, '', [
+    { name: 'Object 1/content.xml', data: bytes(`<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><office:body><office:chart><chart:chart chart:class="chart:bar"><chart:plot-area/><table:table table:name="local-table"><table:table-rows>${'<table:table-row><table:table-cell/></table:table-row>'.repeat(10_000)}</table:table-rows></table:table></chart:chart></office:chart></office:body></office:document-content>`) }])],
 
   // Word
   'table-columns': ['docx', () => docx(table(3, LONG))],

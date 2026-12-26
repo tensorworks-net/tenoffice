@@ -2,7 +2,7 @@
 import { resolveColor, type ColorContext } from '../../core/color.ts';
 import { rectPath, solid, type Item, type Scene } from '../../core/paint/scene.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
-import { tableLines, thickest } from './borders.ts';
+import { tableLines } from './borders.ts';
 import { isVisible, strokeSide, thicknessOf } from './strokes.ts';
 import type { TableFragment } from './types.ts';
 
@@ -23,7 +23,7 @@ export function paintBorders(table: TableFragment, colors: ColorContext): Scene 
 }
 
 function sharedBorders({ format, grid: { edges }, rows, width }: TableFragment, colors: ColorContext): Scene {
-  const { across, down } = tableLines(format, colors), items: Item[] = [];
+  const { across, above, down } = tableLines(format, colors), items: Item[] = [];
   const x = (column: number): number => (format.props.rtl ? width - edges[column]! : edges[column]!);
 
   const horizontal = (lines: readonly (BorderLine | undefined)[], y: number, beside: readonly (BorderLine | undefined)[]): void => {
@@ -41,8 +41,8 @@ function sharedBorders({ format, grid: { edges }, rows, width }: TableFragment, 
     horizontal(across(row), y, down(row));
     const last = i === rows.length - 1;
     if (last) {
-      const lines = across(row + 1), end = row === format.rows.length - 1;
-      horizontal(lines, y + height - (end ? thickest(lines) : 0), down(row));
+      const end = row === format.rows.length - 1;
+      horizontal(across(row + 1), y + height - (end ? above(row + 1) : 0), down(row));
     }
   }
   // Upright lines are centered on the edges of the columns, and drawn in one through as many rows as have the same.
@@ -70,8 +70,10 @@ function separateBorders({ format, rows, width, height }: TableFragment, colors:
   ];
   const { rtl, borders = {} } = format.props;
   const sided = <T>(start: T, end: T) => (rtl ? { left: end, right: start } : { left: start, right: end });
+  // The outer one stands on the edges of the table, as one that the cells share does.
+  const outer = sided(borders.start, borders.end), [left, right] = [thicknessOf(outer.left) / 2, thicknessOf(outer.right) / 2];
   return [
-    ...box(0, 0, width, height, { top: borders.top, bottom: borders.bottom, ...sided(borders.start, borders.end) }),
+    ...box(-left, 0, width + left + right, height, { top: borders.top, bottom: borders.bottom, ...outer }),
     ...rows.flatMap((row) => row.cells.flatMap(({ row: r, cell, x, y, width: w, height: h }) => {
       const own = format.rows[r]!.cells[cell]!.props.borders ?? {};
       return box(x, y, w, h, { top: own.top, bottom: own.bottom, ...sided(own.start, own.end) });

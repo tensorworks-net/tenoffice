@@ -37,7 +37,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   const document = records(file.document), atom = readDocumentAtom(document);
   const environment = listOf(document, T.Environment), info = listOf(document, T.List), later = { 9: added(info, 9), 10: added(info, 10) };
   const container = findRecord(document, T.DrawingGroup), group = container && records(container)[0];
-  const pictures = new ArtPictures(group, file.pictures, warn), style = readStyleContext(environment, later, pictures);
+  const pictures = new ArtPictures(group, file.pictures, warn, undefined, data.length), style = readStyleContext(environment, later, pictures);
   const fonts = readFontInfos([...listOf(environment, T.FontCollection), ...listOf(later[10], T.FontCollection10)], (font) => pictures.put(font, 'font'));
   const objects = readObjects(document, file, pictures, warn);
 

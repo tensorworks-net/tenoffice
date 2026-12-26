@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
 import { equal } from '../src/core/equal.ts';
 import { isBrowser, openBrowser } from '../tools/browser.ts';
+import { fingersOn } from './fingers.ts';
 
 const { values: { browser: name, log, pictures } } = parseArgs({ options: { browser: { type: 'string', default: 'chromium' }, log: { type: 'boolean', default: false }, pictures: { type: 'string' } } });
 if (!isBrowser(name)) throw new Error(`There is no browser ${name}`);
@@ -27,9 +28,12 @@ if (pictures) await mkdir(pictures, { recursive: true });
 const browser = await openBrowser(name);
 let failed = 0, tried = 0;
 try {
-  const context = await browser.newContext({ viewport: { width: 900, height: 480 }, ...(name === 'chromium' && { permissions: ['clipboard-read', 'clipboard-write'] }) }), page = await context.newPage(), { keyboard, mouse } = page;
+  const context = await browser.newContext({ viewport: { width: 900, height: 480 }, ...(name === 'chromium' && { permissions: ['clipboard-read', 'clipboard-write'] }) });
+  let page = await context.newPage();
+  const { keyboard, mouse } = page;
   page.on('pageerror', (error) => { failed++; console.log('error in the page:', error.stack ?? error.message); });
-  await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+  const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  await page.goto(address);
   await page.waitForFunction('globalThis.app');
   const ask = <T>(code: string): Promise<T> => page.evaluate(code.startsWith('[') ? code : `app.${code}`) as Promise<T>;
   const press = async (...keys: readonly string[]): Promise<void> => { for (const key of keys) await keyboard.press(key); };
@@ -180,6 +184,43 @@ try {
   await ask('loading()');
   await check('a button for the slide that is seen', 1, 'shapes().length');
   await check('every step can be taken back', 4, `steps() && app.order().length`);
+
+  // ---- fingers ----
+  const touching = await browser.newContext({ viewport: { width: 900, height: 480 }, hasTouch: true });
+  page = await touching.newPage();
+  page.on('pageerror', (error) => { failed++; console.log('error in the page:', error.stack ?? error.message); });
+  await page.goto(`${address}?tall`);
+  await page.waitForFunction('globalThis.app');
+  const hasFingers = name === 'chromium' || await page.evaluate(`typeof TouchEvent === 'function' && typeof Touch === 'function'`);
+  if (!hasFingers) console.log(`${name} has no fingers here`);
+  else {
+    const fingers = await fingersOn(page, name), scrolled = '[Math.round(scrollY) > 50, app.selected()]';
+    await ask(`open('shapes')`);
+    await fingers.tap(at(200, 150));
+    await check('a tap takes a shape', 'drawings 0', 'selected()');
+    await check('and no keyboard opens', 'none', '[document.activeElement.inputMode].join()');
+    await fingers.drag([at(200, 150)], [at(260, 170)]);
+    await check('which goes along then', 'shape 160 120 200 100', 'shapes()[0]');
+    await fingers.drag([at(210, 170), at(310, 170)], [at(160, 170), at(360, 170)]);
+    await check('and is sized by two fingers', 'shape 60 70 400 200', 'shapes()[0]');
+    await ask(`open('shapes')`);
+    await fingers.tap(at(450, 120));
+    await check('a tap on text takes its shape', 'drawings 1', 'selected()');
+    await fingers.tap(at(450, 120));
+    await check('and the next writes in it, with a keyboard', [true, 'text'], `[app.selected().startsWith('text 1 '), document.activeElement.inputMode]`);
+    await fingers.down(at(450, 120));
+    await page.waitForTimeout(650);
+    await fingers.up();
+    await check('a finger that is held takes a word, and there is a menu', ['text 1 4-8', ['menu']], '[app.selected(), app.told()]');
+    await fingers.drag([at(300, 40), at(400, 40)], [at(250, 40), at(450, 40)]);
+    await check('two fingers beside it are for zooming', ['zoom 2.00'], 'told()');
+    if (name === 'chromium') {
+      await ask(`open('shapes')`);
+      await fingers.drag([at(200, 170)], [at(200, 20)]);
+      await page.waitForTimeout(300);
+      await check('what is not selected scrolls', [true, 'drawings'], scrolled);
+    }
+  }
 } finally {
   await browser.close();
   server.close();

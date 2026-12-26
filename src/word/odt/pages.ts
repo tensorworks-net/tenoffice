@@ -11,6 +11,7 @@ import { boolean, defined, integer, length, round, type Attributes, type Mutable
 import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isParagraph, paragraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { HeaderRoom, PageMargins, PageVariants, SectionProps, WordDocument } from '../model.ts';
+import type { Area } from './anchors.ts';
 import { heightOf, readRoom, roomWith, type Kind } from './areas.ts';
 import { END } from './ends.ts';
 import { readNumberFormat } from './numbers.ts';
@@ -104,7 +105,7 @@ export const isStandIn = (id: string, headers: WordDocument['headers']): boolean
 
 const isBlank = ({ blocks }: RichText): boolean => blocks.every((block, i) => i === 0 && isParagraph(block) && !block.content.length);
 
-export type StoryReader = (element: XmlElement) => RichText;
+export type StoryReader = (element: XmlElement, area: Area) => RichText;
 
 export class PageBook {
   readonly headers: Record<string, RichText> = {};
@@ -144,25 +145,26 @@ export class PageBook {
   }
 
   #read(name: string, element: XmlElement = xml('style:master-page')): MasterPage {
-    const stories: Record<Kind, Mutable<PageVariants>> = { header: {}, footer: {} };
+    const stories: Record<Kind, Mutable<PageVariants>> = { header: {}, footer: {} }, layout = this.#layoutOf(element);
     for (const kind of ['header', 'footer'] as const) {
+      const { least: height } = readRoom(kind, layout.areas[kind]), { page } = layout, area = { top: kind === 'header' ? page.marginTop : round(page.height - page.marginBottom - height), height };
       for (const [variant, tag] of ELEMENTS[kind]) {
         const own = child(element, tag);
         if (!own || own.attributes['style:display'] === 'false') continue;
-        const id = `${name || 'page'}-${kind}${variant === 'default' ? '' : `-${variant}`}`, story = this.#story(own);
+        const id = `${name || 'page'}-${kind}${variant === 'default' ? '' : `-${variant}`}`, story = this.#story(own, area);
         setEntry(this.headers, id, story);
         if (variant !== 'default' && isBlank(story)) this.#empty.add(id);
         stories[kind][variant] = id;
       }
     }
     const next = element.attributes['style:next-style-name'];
-    return { name, ...(next && next !== name && this.#elements.has(next) && { next }), layout: this.#layoutOf(element), stories, element };
+    return { name, ...(next && next !== name && this.#elements.has(next) && { next }), layout, stories, element };
   }
 
   // Each has its own, for somebody may write into one. It takes no room from the text if there is none in the margins.
   empty(master: string, kind: Kind, variant: Variant, { marginTop, marginBottom, laterPages = {} }: PageMargins & Pick<SectionProps, 'laterPages'>): string {
     const id = `${STAND_IN}${master}-${kind}-${variant}`, [own, later = own] = kind === 'header' ? [marginTop, laterPages.marginTop] : [marginBottom, laterPages.marginBottom], line = this.#line(kind);
-    setEntry(this.headers, id, { blocks: [Math.min(own, later) >= this.#lineHeight(kind) ? line : { ...line, props: { ...line.props, ...END.props } }] });
+    setEntry(this.headers, id, { blocks: [Math.min(Math.abs(own), Math.abs(later)) >= this.#lineHeight(kind) ? line : { ...line, props: { ...line.props, ...END.props } }] });
     this.#empty.add(id);
     return id;
   }
@@ -180,7 +182,7 @@ export class PageBook {
   #frame({ layout: { page, areas }, stories }: MasterPage): PageMargins {
     const area = (kind: Kind, margin: number): readonly [margin: number, distance: number, room?: HeaderRoom] => {
       const ids = Object.values(stories[kind]) as string[], room = readRoom(kind, areas[kind]);
-      return ids.length ? [round(margin + roomWith(room, ids.map((id) => entryOf(this.headers, id)!), this.#looks), 2), margin, room] : [margin, round(Math.max(0, Math.min(margin - this.#lineHeight(kind), INCH / 2)), 2)];
+      return ids.length ? [round((margin + roomWith(room, ids.map((id) => entryOf(this.headers, id)!), this.#looks)) * (room.exact ? -1 : 1), 2), margin, room] : [margin, round(Math.max(0, Math.min(margin - this.#lineHeight(kind), INCH / 2)), 2)];
     };
     const [marginTop, headerDistance, headerRoom] = area('header', page.marginTop), [marginBottom, footerDistance, footerRoom] = area('footer', page.marginBottom);
     return { marginTop, marginBottom, marginLeft: page.marginLeft, marginRight: page.marginRight, headerDistance, footerDistance, ...(headerRoom && { headerRoom }), ...(footerRoom && { footerRoom }) };
@@ -188,7 +190,7 @@ export class PageBook {
   // What is different on the pages of the other one.
   #laterPages(first: MasterPage, next: MasterPage): SectionProps['laterPages'] {
     const [one, other] = [this.#frame(first), this.#frame(next)], [own, theirs] = [first, next].map(({ layout }) => layout.extra.map((element) => serialize(element)).join(''));
-    const later: PageMargins = { ...other, ...(one.headerRoom && !other.headerRoom && { headerRoom: { least: round(other.marginTop - other.headerDistance), gap: 0 } }), ...(one.footerRoom && !other.footerRoom && { footerRoom: { least: round(other.marginBottom - other.footerDistance), gap: 0 } }) };
+    const later: PageMargins = { ...other, ...(one.headerRoom && !other.headerRoom && { headerRoom: { least: round(Math.abs(other.marginTop) - other.headerDistance), gap: 0 } }), ...(one.footerRoom && !other.footerRoom && { footerRoom: { least: round(Math.abs(other.marginBottom) - other.footerDistance), gap: 0 } }) };
     const margins = Object.fromEntries(Object.entries(later).filter(([key, value]) => !equal(value, one[key as keyof PageMargins])));
     return Object.keys(margins).length ? { ...margins, ...(own !== theirs && { extra: theirs! }) } : undefined;
   }
@@ -209,7 +211,7 @@ export class PageBook {
       const found = defined<PageVariants>({ default: stories[kind].default, first, even: turns ? left!.stories[kind].default ?? this.empty(left!.name, kind, 'even', frame) : stories[kind].even });
       return Object.values(found).some((id) => !this.#empty.has(id)) ? found : undefined;
     };
-    const headers = variants('header'), footers = variants('footer'), room = page.direction === 'down' ? page.width - page.marginLeft - page.marginRight : page.height - frame.marginTop - frame.marginBottom;
+    const headers = variants('header'), footers = variants('footer'), room = page.direction === 'down' ? page.width - page.marginLeft - page.marginRight : page.height - Math.abs(frame.marginTop) - Math.abs(frame.marginBottom);
     return defined<SectionProps>({
       ...page, ...frame, ...(lines && room > 0 && { grid: { ...page.grid, linePitch: round(room / lines, 2) } }), columns: fitColumns(page.columns, page.width - page.marginLeft - page.marginRight), headers, footers, firstPageDiffers: differs || headers?.first || footers?.first ? true : undefined,
       pageNumbers: format ? { format } : undefined, extra: serialize(name) + extra.filter((element) => !(element.name === 'style:header-style' && !headers) && !(element.name === 'style:footer-style' && !footers)).map((element) => serialize(element)).join(''),
@@ -261,8 +263,10 @@ export class PageFlow {
     this.#breaksPages = breaksPages;
   }
 
-  // Before a paragraph or table is added: ends the section if a new one begins there. What it says is left to do.
-  enter(breaks: Breaks): 'page' | 'column' | undefined {
+  // Before a paragraph or table is added: ends the section if a new one begins there. What it says is left to do. What is
+  // hidden is on no page.
+  enter(breaks: Breaks, isHidden: boolean): 'page' | 'column' | undefined {
+    if (isHidden) return undefined;
     const { masterPage, pageNumber: said } = breaks, number = said && said > 0 ? said : undefined, before = breaks.breakBefore === 'auto' ? undefined : breaks.breakBefore, kind = before ?? this.#after;
     this.#after = breaks.breakAfter === 'auto' ? undefined : breaks.breakAfter;
     const known = masterPage && this.#book.has(masterPage) ? masterPage : undefined;

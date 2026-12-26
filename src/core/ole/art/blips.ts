@@ -10,7 +10,7 @@ import { readBmp, readDib } from '../../image/dib.ts';
 import { sniff } from '../../image/sniff.ts';
 import { md5 } from '../../package/crypto/hash.ts';
 import { zlib } from '../../package/deflate.ts';
-import { unzlib } from '../../package/inflate.ts';
+import { Room } from '../../package/room.ts';
 import { fromEmu } from '../../units.ts';
 import { bytes, concat, findRecord, recordAt, records, writeContainer, writeRecord, type OleRecord } from '../records.ts';
 
@@ -52,17 +52,20 @@ export class ArtPictures {
   readonly #warn: ((warning: Warning) => void) | undefined;
   readonly #into: ArtPictures | undefined;
   readonly #ids = new Map<number | string, string | undefined>();
+  readonly room: Room;                     // for these and for whatever else is compressed in the file
   #count = 0;
 
   // `group` is the content of the drawing group (the Dgg container); `elsewhere` the stream that offsets in it lead into.
-  // For a document within another, `into` has the media of the outer one, where its own go too.
-  constructor(group?: OleRecord, elsewhere?: Uint8Array, warn?: (warning: Warning) => void, into?: ArtPictures) {
+  // For a document within another, `into` has the media of the outer one, where its own go too. `fileSize` tells how much all
+  // of the pictures may come to.
+  constructor(group?: OleRecord, elsewhere?: Uint8Array, warn?: (warning: Warning) => void, into?: ArtPictures, fileSize?: number) {
     const store = group && (group.type === STORE ? group : findRecord(records(group), STORE));
     this.#store = store ? records(store) : [];
     this.#elsewhere = elsewhere;
     this.#warn = warn;
     this.#into = into;
     this.media = into?.media ?? {};
+    this.room = into?.room ?? new Room(fileSize);
   }
 
   // The id in the document's media of what a property (pib, fillBlip…) refers to: by its number, or with its data.
@@ -83,11 +86,12 @@ export class ArtPictures {
   // A picture's own record, or an entry of the store with the picture in it.
   add(record: OleRecord): string | undefined {
     const blip = record.type === ENTRY ? blipOf(record, this.#elsewhere) : record;
-    const medium = blip && readBlip(blip);
-    if (!blip || !medium) return undefined;
+    if (!blip) return undefined;
     const uid = Array.from(blip.data.subarray(0, UID), (byte) => byte.toString(16).padStart(2, '0')).join('') + blip.data.length;
     const known = this.#ids.get(uid);
     if (known !== undefined) return known;
+    const medium = readBlip(blip, this.room);
+    if (!medium) return undefined;
     const id = this.put(medium);
     this.#ids.set(uid, id);
     return id;
@@ -96,6 +100,7 @@ export class ArtPictures {
   // Any other medium that is part of the document.
   put(medium: Media, name = 'image'): string {
     if (this.#into) return this.#into.put(medium, name);
+    this.room.take(medium.data.length);
     const extension = EXTENSIONS.get(medium.type) ?? /^\w+\/(?:x-)?(\w{1,5})$/.exec(medium.type)?.[1] ?? 'bin';
     const id = `${name}${++this.#count}.${extension}`;
     setEntry(this.media, id, medium);
@@ -115,7 +120,7 @@ function blipOf(entry: OleRecord, elsewhere: Uint8Array | undefined): OleRecord 
   return found && KINDS[found.type] ? found : undefined;
 }
 
-function readBlip({ type, instance, data }: OleRecord): Media | undefined {
+function readBlip({ type, instance, data }: OleRecord, room: Room): Media | undefined {
   const kind = KINDS[type];
   if (!kind) return undefined;
   const start = SECOND_UID.has(instance) ? 2 * UID : UID;
@@ -125,7 +130,7 @@ function readBlip({ type, instance, data }: OleRecord): Media | undefined {
     const head = new DataView(data.buffer, data.byteOffset + start, METAFILE_HEAD);
     content = data.subarray(start + METAFILE_HEAD, start + METAFILE_HEAD + (head.getUint32(28, true) || data.length));
     try {
-      if (data[start + 32] === 0) content = unzlib(content, Math.min(head.getUint32(0, true), 1 << 28));
+      if (data[start + 32] === 0) content = room.unzlib(content, Math.min(head.getUint32(0, true), 1 << 28));
       content = kind.wrap?.(content, head) ?? content;
     } catch {
       return undefined;

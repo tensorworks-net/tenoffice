@@ -1,6 +1,7 @@
 // The colors of newer style sheets as red, green and blue from 0 to 1, by the formulas of CSS Color 4. Browsers put colors on
 // the clipboard as a page gave them, and many pages now give all of theirs as oklch(). What no screen can show is brought to the nearest.
 import { fromHsl } from '../color.ts';
+import { entryOf } from '../entries.ts';
 
 type Triple = readonly [number, number, number];
 type Matrix = readonly [Triple, Triple, Triple];
@@ -43,11 +44,11 @@ const TURNS: Readonly<Record<string, number>> = { deg: 1, grad: 0.9, rad: 180 / 
 
 // 'oklch' with ['0.7', '0.1', '30deg'], or 'color' with ['srgb', '1', '0', '0'].
 export function colorIn(kind: string, parts: readonly string[]): Triple | undefined {
-  const [name, given] = kind === 'color' ? [parts[0], parts.slice(1, 4)] : [kind, parts.slice(0, 3)], space = name !== undefined && Object.hasOwn(SPACES, name) ? SPACES[name] : undefined;
+  const [name, given] = kind === 'color' ? [parts[0], parts.slice(1, 4)] : [kind, parts.slice(0, 3)], space = entryOf(SPACES, name ?? '');
   if (!space || given.length < 3) return undefined;
   const numbers = given.map((part, i) => {
     const [, number = '', unit = ''] = /^([+-]?[\d.]+(?:e[+-]?\d+)?)(%|[a-z]*)$/.exec(part) ?? [], value = Number(number || Number.NaN);
-    return unit === '%' ? (value / 100) * space.whole[i]! : value * (unit ? (Object.hasOwn(TURNS, unit) ? TURNS[unit]! : Number.NaN) : kind === 'hwb' && i ? 0.01 : 1);
+    return unit === '%' ? (value / 100) * space.whole[i]! : value * (unit ? entryOf(TURNS, unit) ?? Number.NaN : kind === 'hwb' && i ? 0.01 : 1);
   }) as unknown as Triple;
   return numbers.every(Number.isFinite) ? space.toRgb(numbers).map((v) => Math.min(1, Math.max(0, v))) as unknown as Triple : undefined;
 }

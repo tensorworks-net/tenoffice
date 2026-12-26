@@ -304,7 +304,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     }
     this.#relink(() => {
       const list = changes.edits.flatMap(({ sheet, cells }) => this.#edit(before, sheet, cells));
-      if (changes.layout) for (const formula of this.#formulas) if (formula.program!.position) list.push(formula);
+      if (changes.layout) for (const formula of this.#formulas) if (formula.program?.position) list.push(formula); // a new one is in the list
       return [...list, ...this.#formulas.volatile];
     });
   }

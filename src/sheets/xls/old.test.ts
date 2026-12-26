@@ -100,6 +100,27 @@ test('Excel 95: an object says all of itself in one record', async () => {
   expect([found!.printed, found!.move]).toEqual([undefined, 'absolute']);
 });
 
+test('Excel 95: a picture is the file behind what Windows had of it in memory, and objects have shadows and round corners', async () => {
+  const wmf = [1, 0, 9, 0, 0, 3, 12, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0];
+  const object = (kind: number, id: number, more: (out: Writer) => void): TestRecord => [0x5d, (out) => {
+    out.u32(id).u16(kind).u16(id).u16(0x0614);
+    for (const part of [1, 0, 2, 0, 3, 0, 4, 0]) out.u16(part);
+    more(out.u16(0).zeros(6).bytes([8, 24, 1, 0]).bytes([0x40, 0, 0, 1]));
+  }];
+  const { media, sheets: [sheet] } = await five(
+    object(8, 1, (out) => out.u16(2).zeros(16)),
+    [0x7f, (out) => out.u16(2).u16(1).u32(8 + wmf.length).bytes([8, 0, 0x2b, 5, 0x2b, 5, 0x16, 9]).bytes(wmf)],
+    object(9, 2, (out) => out.u16(2).u16(0x100).zeros(20)),
+    [0xa9, (out) => { for (const point of [0, 0, 16384, 0, 0, 16384]) out.u16(point); }],
+    object(2, 3, (out) => out.u16(8 << 2)),
+  );
+  const shadow = { effects: { outerShadow: { distance: 3 } } };
+  expect(sheet!.drawings!.map(({ drawing }) => drawing)).toMatchObject([
+    { type: 'picture', ...shadow }, { type: 'shape', ...shadow }, { type: 'shape', geometry: { preset: 'roundRect' } },
+  ]);
+  expect(Object.values(media).map(({ type, data }) => [type, [...data]])).toEqual([['image/x-wmf', wmf]]);
+});
+
 test('Excel 95: a chart without a frame has the background of its object', async () => {
   const node = (type: number, write: (out: Writer) => void, ...inside: readonly TestRecord[]): readonly TestRecord[] =>
     [[type, write], ...(inside.length ? [[C.Begin, () => {}], ...inside, [C.End, () => {}]] as const : [])];

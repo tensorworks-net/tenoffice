@@ -318,14 +318,17 @@ test('a table takes nothing of what is around it in a page without a doctype', (
   };
   expect(page('')).toEqual(['center', 'start', 12, false]);
   expect(page('<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2//EN">')).toEqual(page(''));
-  expect(page('<!DOCTYPE html>')).toEqual(['center', 'center', 9, true]);
-  expect(page('', '<!--StartFragment-->')).toEqual(['center', 'center', 9, true]); // the clipboard's, of any page
+  expect(page('<!DOCTYPE html>')).toEqual(['center', 'start', 9, true]);
+  expect(page('', '<!--StartFragment-->')).toEqual(['center', 'start', 9, true]); // the clipboard's, of any page
 });
 
 test('what moves blocks aside moves the tables in it, what only aligns text does not', () => {
   const at = (before: string): unknown => tableIn(read(`<!DOCTYPE html>${before}<table><tr><td>a</table>`)).props.align;
   expect(['<center><font size=2>', '<div align=center><div>', '<div align=right>', '<div align=middle>', '<div style="text-align:-webkit-center"><p></p>'].map(at)).toEqual(['center', 'center', 'end', 'center', 'center']);
   expect(['<div style="text-align:center">', '<div align=center style="text-align:left">', '<center><div style="text-align:left">', '<div align=justify>'].map(at)).toEqual([undefined, undefined, undefined, undefined]);
+  // What is in the table begins anew then.
+  const inside = (before: string): unknown => paragraphs(tableIn(read(`<!DOCTYPE html>${before}<table><tr><td>a</table>`)).rows[0]!.cells[0]!.content)[0]!.props.align;
+  expect(['<center>', '<div align=right><b>', '<div style="text-align:center">', '<table align=center><tr align=center><td>'].map(inside)).toEqual([undefined, undefined, 'center', undefined]);
 });
 
 test('an archive has its pictures with it', () => {

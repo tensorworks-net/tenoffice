@@ -8,6 +8,7 @@ import type { Shading } from '../../core/text/properties.ts';
 import { isParagraph, richText, type RichText } from '../../core/text/text.ts';
 import type { CellProps, RowProps, Table, TableCell, TableProps, TableRow, TextDirection } from '../model.ts';
 import type { OdtInput } from './context.ts';
+import { isDivided, joinParts } from './sub-tables.ts';
 
 const MOST_COLUMNS = 1024;
 export const ALIGNS = words<NonNullable<TableProps['align']>>({ left: 'start', center: 'center', right: 'end' });
@@ -48,17 +49,19 @@ export function readTable(element: XmlElement, input: OdtInput, read: (cell: Xml
   }
   const columns = fitted(widths, shares, total);
 
-  const rows: TableRow[] = [], open: (Spread | undefined)[] = [], { repeats } = input.shared;
+  const rows: TableRow[] = [], open: (Spread | undefined)[] = [], parts = new Map<TableCell, Table>(), { repeats } = input.shared;
   for (const { element: row, header } of rowsOf(element)) {
     for (let left = integer(row.attributes['table:number-rows-repeated']) ?? 1, isFirst = true; left > 0 && (isFirst || repeats.left > 0); left--, isFirst = false) {
-      const one = readRow(row, header, { columns, usual, open, input, read });
+      const one = readRow(row, header, { columns, usual, open, parts, input, read });
       if (!isFirst) repeats.left -= 1 + one.cells.length;
       rows.push(one);
     }
   }
-  const [first] = rows, cell = first?.cells[0];
-  if (onNewPage && cell) rows[0] = { ...first!, cells: [{ ...cell, content: { blocks: cell.content.blocks.map((block, i) => (i === 0 && isParagraph(block) ? { ...block, props: { ...block.props, pageBreakBefore: true } } : block)) } }, ...first!.cells.slice(1)] };
-  return { type: 'table', block: true, props: tableProps(element, look, style), columns, rows };
+  const whole: Table = { type: 'table', block: true, props: tableProps(element, look, style), columns, rows }, table = parts.size ? joinParts(whole, parts, MOST_COLUMNS) : whole;
+  const [first, ...others] = table.rows, cell = first?.cells[0];
+  if (!onNewPage || !cell) return table;
+  const start = { ...first!, cells: [{ ...cell, content: { blocks: cell.content.blocks.map((block, i) => (i === 0 && isParagraph(block) ? { ...block, props: { ...block.props, pageBreakBefore: true } } : block)) } }, ...first!.cells.slice(1)] };
+  return { ...table, rows: [start, ...others] };
 }
 
 // A table between the margins has their distance, whatever width is said besides.
@@ -101,6 +104,7 @@ interface Place {
   readonly columns: readonly number[];
   readonly usual: readonly (string | undefined)[];
   readonly open: (Spread | undefined)[];
+  readonly parts: Map<TableCell, Table>;   // the tables that cells are divided by
   readonly input: OdtInput;
   readonly read: (cell: XmlElement, width: number) => RichText;
 }
@@ -116,7 +120,9 @@ function readRow(row: XmlElement, header: boolean, place: Place): TableRow {
       const above = place.open[column];
       if (cell.name === 'table:table-cell') {
         const { props, down } = cellProps(cell, column, place), span = props.span ?? 1;
-        cells.push({ props: shading && !props.shading ? { ...props, shading } : props, content: place.read(cell, props.width as number) });
+        const one: TableCell = { props: shading && !props.shading ? { ...props, shading } : props, content: place.read(cell, props.width as number) }, [inner] = one.content.blocks;
+        if (inner?.type === 'table' && isDivided(cell)) place.parts.set(one, inner as Table);
+        cells.push(one);
         place.open[column] = down > 1 ? { left: down - 1, span, props } : undefined;
         covered = column + span;
       } else if (column >= covered) {

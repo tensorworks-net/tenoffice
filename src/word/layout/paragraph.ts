@@ -9,6 +9,11 @@ import type { Grid } from './given.ts';
 import { isVisible } from './strokes.ts';
 
 const EAST_ASIAN = { hangingPunctuation: true, autoSpaceLatin: true, autoSpaceNumbers: true }; // unless the file says otherwise
+// Word 2010 and later lay out the text of East Asia by its own rules only in documents that say so, as those do of every Word
+// that is set up for one of its languages. In others there is no room between scripts, punctuation neither hangs nor gives up
+// room, and justified lines get theirs in spaces only (word-stops-fe-layout and word-justify J17 in tools/reference/word.ts).
+const isPlain = ({ textRules, compatibility: { compatibilityMode, useFELayout } }: Settings): boolean =>
+  textRules !== 'writer' && Number(compatibilityMode ?? 0) >= 14 && useFELayout !== true;
 // So much may stay empty at the end of a line before a word is divided, in the modes up to Word 2010. Word 2013's ignores the
 // zone, whatever the document says: it divides wherever two letters fit (tools/reference/word.ts: word-hyphenation-zone).
 const ZONE = 18;
@@ -17,16 +22,16 @@ export function baseOf(
   props: ParagraphProps, { settings, defaults }: WordDocument, mark: TextStyle, label: LayoutLabel | undefined,
   { pitch = 0, unit }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
 ): Omit<LayoutParagraph, 'inlines'> {
-  const { compatibility, hyphenation, lineBreakRules } = settings, modern = !isOlder(settings);
+  const { compatibility, hyphenation, lineBreakRules } = settings, modern = !isOlder(settings), plain = isPlain(settings);
   return {
     mark,
     defaultTabSize: settings.defaultTabSize,
     ...pick(props, ['align', 'rtl', 'indentStart', 'indentEnd', 'indentFirst', 'lineSpacing', 'tabs', 'wordWrap',
       'eastAsianLineBreak', 'verticalAlign']),
     lineBreakRules: { ...lineBreakRules, ...(settings.textRules !== 'writer' && { byLanguage: true }) },
-    ...EAST_ASIAN, ...pick(props, ['hangingPunctuation', 'autoSpaceLatin', 'autoSpaceNumbers']),
+    ...(!plain && { ...EAST_ASIAN, ...pick(props, ['hangingPunctuation', 'autoSpaceLatin', 'autoSpaceNumbers']) }),
     // Going by one file, Word does not do it in a document whose own language is another.
-    ...((settings.characterSpacing ?? 'none') !== 'none' && /^(zh|ja|ko)/i.test(defaults.character.languageEastAsian ?? 'zh')
+    ...(!plain && (settings.characterSpacing ?? 'none') !== 'none' && /^(zh|ja|ko)/i.test(defaults.character.languageEastAsian ?? 'zh')
       && { compressPunctuation: true }),
     ...(label && { label }),
     ...((pitch || unit) && { grid: { pitch, ...(unit && { characters: unit }) } }),
@@ -36,9 +41,9 @@ export function baseOf(
     }),
     compatibility: { lineHeight: compatibility.noLeading === true ? 'solid' : settings.plainEastAsianLines ? 'writer' : 'word',
       ...(settings.olderSpacing?.fullFirstLines && { fullFirstLine: true }),
-      ...(settings.textRules === 'writer' && { breaks: 'unicode', gapBesideHangul: false }), shrinkSpaces: settings.shrinkSpaces ?? modern,
+      ...(settings.textRules === 'writer' ? { breaks: 'unicode', gapBesideHangul: false } : { gapOfLettersBefore: true }), ...(plain && { stretchesEastAsian: false }), shrinkSpaces: settings.shrinkSpaces ?? modern,
       expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
-      tabsPastMargin: !modern, ...(compatibility.balanceSingleByteDoubleByteWidth === true && { balanceSpaces: true }) },
+      tabsPastMargin: !modern, wordTabs: settings.textRules !== 'writer', ...(compatibility.balanceSingleByteDoubleByteWidth === true && { balanceSpaces: true }) },
   };
 }
 

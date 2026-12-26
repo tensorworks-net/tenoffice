@@ -9,6 +9,7 @@ import { entryOf } from '../../entries.ts';
 import { DocumentError } from '../../error.ts';
 import { deflate } from '../deflate.ts';
 import { Inflater, mostFrom } from '../inflate.ts';
+import { Repeats } from '../room.ts';
 import { child, elements, isElement, parseXml, writeXml, xml, type XmlElement } from '../xml.ts';
 import { isZip, readZip, ZipError, type ZipEntry, type ZipFile } from '../zip.ts';
 import { Aes } from './aes.ts';
@@ -49,6 +50,7 @@ export async function decryptOdf(entries: ReadonlyMap<string, ZipEntry>, passwor
   if ([...derivations.values()].reduce((sum, { work }) => sum + work, 0) > MOST_WORK) throw new DocumentError('unsupported', 'The password would take too long to try');
 
   // What the parts come to, all together: no more than if they had not been encrypted.
+  const repeats = new Repeats();
   let packed = 0, unpacked = 0;
   const unpack = (data: Uint8Array, size: number, counted = 0): Uint8Array<ArrayBuffer> => {
     const result = new Inflater(data, 0, size, mostFrom(packed) - unpacked + counted).run();
@@ -79,6 +81,7 @@ export async function decryptOdf(entries: ReadonlyMap<string, ZipEntry>, passwor
       let counted = 0;
       const read = (): Uint8Array<ArrayBuffer> => {
         const result = unpack(decrypt(data), each.size, counted);
+        repeats.count(result.length, counted > 0);
         counted = Math.max(counted, result.length);
         return result;
       };

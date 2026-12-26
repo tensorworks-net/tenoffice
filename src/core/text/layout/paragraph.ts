@@ -383,7 +383,8 @@ class ParagraphLayouter {
   }
 
   private stretchesLetters = ({ piece: { item } }: Placed, stretch: 'spaces' | 'letters'): boolean =>
-    item.kind === 'text' && (stretch === 'letters' || item.eastAsian);
+    item.kind === 'text' && (stretch === 'letters' || this.isStretched(item));
+  private isStretched = ({ eastAsian }: Item): boolean => eastAsian && this.paragraph.compatibility?.stretchesEastAsian !== false;
 
   // Nothing is added after the last letter, so it must not be in one part with those before it.
   private withLastLetterAlone(placed: readonly Placed[], index: number): readonly Placed[] {
@@ -415,7 +416,7 @@ class ParagraphLayouter {
   private spreadOver(item: Item, start: number, end: number, { each, letters }: Spread): Extra | undefined {
     if (item.kind !== 'text') return undefined;
     const text = this.analysis.shown.slice(start, end);
-    if (letters || item.eastAsian) return { spacing: each, width: each * letterCount(text) };
+    if (letters || this.isStretched(item)) return { spacing: each, width: each * letterCount(text) };
     const spaces = countSpaces(text);
     return spaces ? { wordSpacing: each, width: each * spaces } : undefined;
   }

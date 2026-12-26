@@ -147,9 +147,9 @@ class Painter implements DrawingPainter {
   #cell(cell: CellFragment, { format, grid }: TableFragment): Scene {
     const items = this.story(cell.content), { x, y, width, height, content, turn } = cell, matrix = cellMatrix(cell);
     if (!items.length) return [];
-    // Only what a row of fixed height has no room for is cut off.
+    // Only what a row of fixed height has no room for is cut off, and turned text, which makes no room for itself.
     const { rows } = format, { span: columns = 1, rows: down = 1 } = grid.cells[cell.row]?.[cell.cell] ?? {};
-    const clipped = rows[cell.row]!.props.height?.rule === 'exactly' && content.y + content.height > (turn ? width : height) + 0.5;
+    const clipped = (turn || rows[cell.row]!.props.height?.rule === 'exactly') && content.y + content.height > (turn ? width : height) + 0.5;
     const text: GroupItem = {
       type: 'group', items, transform: matrix === IDENTITY ? translation(x, y) : multiply(translation(x, y), matrix),
       tag: {

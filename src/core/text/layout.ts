@@ -48,6 +48,8 @@ export interface TextStyle {
   // All letters take one place in the line: in two lines of small ones, between `brackets` if there are ('()'), or, where
   // lines run down, beside each other as one that stands upright, `squeezed` to the width of a letter.
   readonly together?: { readonly lines: true; readonly brackets?: string } | { readonly upright: true; readonly squeezed?: boolean };
+  // Text that fills this width, and is on one line: letters stand apart for it or are narrower. Runs of one id fill it together.
+  readonly fit?: { readonly width: number; readonly id?: string };
   readonly effects?: readonly Effect[] | ((place: Rect) => readonly Effect[]); // a function where they depend on where the text is
   readonly link?: { readonly url?: string; readonly anchor?: string };
 }
@@ -134,10 +136,17 @@ export interface LineCompatibility {
   readonly fullFirstLine?: boolean;        // multiples of less than one do not make the first line of a paragraph lower
   readonly trailingSpaces?: 'hang' | 'count'; // at the end of a paragraph: outside of its line (default), or part of its width
   readonly breaks?: 'word' | 'unicode';    // after which characters a line may end: see layout/breaks.ts. ODF documents: 'unicode'
+  // The room between scripts is a quarter of the size of what stands before it (Word), and not a fifth of that of the East
+  // Asian letters (Writer).
+  readonly gapOfLettersBefore?: boolean;
+  readonly stretchesEastAsian?: boolean;   // justified lines have room between East Asian letters too, not only in spaces: unless false
   readonly gapBesideHangul?: boolean;      // `autoSpaceLatin` and `autoSpaceNumbers` are also for Korean: Word unless told otherwise
   readonly shrinkSpaces?: boolean;         // justified lines may squeeze their spaces to take in one more word (Word 2013 on)
   readonly expandBrokenLines?: boolean;    // justify also lines that end in a line break: Word unless told otherwise
   readonly tabsPastMargin?: boolean;       // tab stops beyond the end of the line count: Word up to 2010
+  // Tabs as Word has them: a word that does not fit behind one takes it along to the next line, and a stop beyond the margin
+  // is at the end of the line, unless `tabsPastMargin`.
+  readonly wordTabs?: boolean;
   readonly balanceSpaces?: boolean;        // a space beside a letter of East Asia is half as wide as such a letter
 }
 

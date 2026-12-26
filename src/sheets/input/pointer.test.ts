@@ -1,5 +1,10 @@
 import { expect, test } from 'vitest';
+import type { Command } from '../../core/text/edit/input/index.ts';
 import { PIXEL } from '../layout/sizes.ts';
+import type { Workbook } from '../model.ts';
+import { sheetCommands } from './commands.ts';
+import type { WorkbookSelection } from './selection.ts';
+import { SheetState } from './state.ts';
 import { sit } from './testing.ts';
 
 type At = ReturnType<typeof sit>;
@@ -63,4 +68,14 @@ test('the pointer looks like what it would do', () => {
   const at = sit({ cells: { A1: 1 } }, 'A1:A2'), look = ([clientX, clientY]: readonly [number, number]): string | undefined => at.input.cursor({ clientX, clientY } as MouseEvent);
   expect([look(at.middle('C3')), look(edgeOf(at, 1)), look([at.middle('B1')[0], 5]), look(at.handle('A1:A2')), look(at.edge('A1:A2'))])
     .toEqual(['cell', 'col-resize', 'default', 'crosshair', 'move']);
+});
+
+test('a click before the pointer is loaded is done once it is', async () => {
+  const { editor, view, middle } = sit(), late: Command<Workbook, WorkbookSelection>[] = [];
+  const options = { editor, view, pointAt: ({ clientX, clientY }: MouseEvent) => [clientX, clientY] as const }, state = new SheetState(options);
+  const commands = sheetCommands(options, state, undefined, (command) => { late.push(command); }), [clientX, clientY] = middle('C3');
+  const down = { clientX, clientY } as MouseEvent, { document, selection } = editor;
+  expect(commands.point!(document, selection, { event: down, down, phase: 'down', clicks: 1, before: selection })).toBeUndefined();
+  await state.begin();
+  expect(late.map((command) => command(document, selection!)?.selection)).toMatchObject([{ ranges: 'C3', active: 'C3' }]);
 });

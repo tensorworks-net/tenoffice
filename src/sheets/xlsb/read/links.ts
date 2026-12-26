@@ -11,6 +11,7 @@ import { escape } from '../../xlsx/fields.ts';
 import { inName } from '../../formula/rewrite.ts';
 import { writeFormula } from '../../xlsx/formula.ts';
 import { NONE, readNullable, readSheetId, readText } from '../fields.ts';
+import { IS_MACRO, nameAttributes, XLSB_NAMES } from '../../biff/macro-names.ts';
 import { nameAt } from '../../biff/pivot-names.ts';
 import { RECORD, Records } from '../records.ts';
 
@@ -36,8 +37,7 @@ interface OuterBook {
 }
 interface Table { readonly name: string; readonly columns: readonly string[] }
 
-const HIDDEN = 1, FUNCTION = 2, VISUAL_BASIC = 4, PROCEDURE = 8, GROUP = 6, PUBLISHED = 0x8000, PARAMETER = 0x10000;
-const FUTURE = 0x20000;
+const HIDDEN = 1, FUTURE = 0x20000;
 
 export class LinkReader {
   readonly #file: Package;
@@ -129,14 +129,9 @@ export class LinkReader {
         damaged(name);
       }
       const text = (value: string | undefined): string | undefined => (value ? escape(value) : undefined);
-      const group = (flags >> GROUP) & 0x1ff;
       return xml('x:definedName', {
         name: escape(name), localSheetId: sheet, hidden: Boolean(flags & HIDDEN) || undefined,
-        function: Boolean(flags & FUNCTION) || undefined, vbProcedure: Boolean(flags & VISUAL_BASIC) || undefined,
-        xlm: Boolean(flags & PROCEDURE && !(flags & VISUAL_BASIC)) || undefined, functionGroupId: group || undefined,
-        shortcutKey: shortcut ? String.fromCharCode(shortcut) : undefined,
-        publishToServer: Boolean(flags & PUBLISHED) || undefined, workbookParameter: Boolean(flags & PARAMETER) || undefined,
-        comment: text(comment), customMenu: text(customMenu),
+        ...nameAttributes(flags, shortcut, XLSB_NAMES), comment: text(comment), customMenu: text(customMenu),
         description: text(description), help: text(help), statusBar: text(statusBar),
       }, escape(formula));
     });
@@ -242,7 +237,7 @@ function readName(reader: Reader): Name {
   const flags = reader.u32(), shortcut = reader.u8(), sheet = reader.u32(), name = readText(reader);
   const tokens = reader.sub(reader.u32()), extra = reader.sub(reader.u32());
   const rest = (): string | undefined => (reader.left >= 4 ? readNullable(reader) : undefined);
-  const comment = rest(), isMacro = (flags & PROCEDURE) !== 0, texts = isMacro ? [rest(), rest(), rest(), rest()] : [];
+  const comment = rest(), isMacro = (flags & IS_MACRO) !== 0, texts = isMacro ? [rest(), rest(), rest(), rest()] : [];
   return { name, sheet: sheet === NONE ? undefined : sheet, flags, shortcut, comment, texts, tokens, extra };
 }
 

@@ -27,6 +27,7 @@ export interface LinkName {
   readonly hidden?: boolean;
   readonly macro?: boolean;
   readonly comment?: string;
+  readonly extra?: string;
   readonly isFuture?: boolean;             // a function that came after the format
 }
 export interface OuterBook {

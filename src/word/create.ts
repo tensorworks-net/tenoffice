@@ -19,6 +19,7 @@ const SETTINGS: Settings = {
   compatibility: {
     compatibilityMode: '15', overrideTableStyleFontSizeAndJustification: '1', enableOpenTypeFeatures: '1', doNotFlipMirrorIndents: '1', differentiateMultirowTableHeaders: '1',
     useWord2013TrackBottomHyphenation: '0',
+    useFELayout: true,                     // without it Word sets East Asian text as it does Latin; nothing else goes by it
   },
 };
 

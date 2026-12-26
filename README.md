@@ -61,6 +61,8 @@ editor.apply(toggleText(editor.document, select(['body'], 0, 4), 'bold').ops);
 editor.undo();
 ```
 
+`editDocumentAlone` is the same for a document that nobody else is editing at that moment, and much less to load.
+
 For keys, the pointer, input methods and the clipboard there are `word/input`, `sheets/input` and `slides/input`, which turn what
 happens in the browser into these commands. [test/svelte/components](test/svelte/components) shows a document of any length and a sheet, both to
 write in, and a slide, each as a component of about a hundred lines.
@@ -118,14 +120,14 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/word/input` | 130 | keys, pointer, input methods and clipboard |
 | `/sheets/layout` | 148 | the window of a sheet, and its pages on paper |
 | `/sheets/edit` | 224 | commands on cells, rows, tables, charts and pivot tables |
-| `/sheets/input` | 138 | keys, writing in cells, pointer and clipboard |
+| `/sheets/input` | 80 | keys, writing in cells, pointer and clipboard |
 | `/sheets/formula` | 66 | calculates; functions are loaded as they are needed |
 | `/slides/layout` | 88 | slides as pictures, and what is where on them |
 | `/slides/edit` | 108 | commands on slides, designs and animations; those on shapes are in `/core/drawing/edit` |
 | `/slides/input` | 163 | keys, pointer and clipboard on a slide; `/slides/input/overview` for the list of the slides |
 | `/slides/show` | 112 | plays a presentation, with transitions and animations |
 | `/worker` | 1 | opens and saves in a worker |
-| `/collab` | 31 | a room for a document on your server, and the link to it in every page |
+| `/collab` | 35 | a room for a document on your server, and the link to it in every page |
 | `/core/paint` | 16 | draws pages on a canvas or as SVG |
 | `/core/paint/pdf` | 40 | writes them as PDF |
 | `/core/fonts`, `/core/fonts/web` | 34, 39 | the fonts of the computer, or those of your server |
@@ -133,7 +135,9 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/core/edit` | 25 | the editor below the three, for data of your own |
 
 Nothing happens on import, and nothing asks for a window or a document before it is used, so all of it can be imported on a
-server and in a worker. In a bundler `import()` makes chunks of the parts that are loaded later.
+server and in a worker. In a bundler `import()` makes chunks of the parts that are loaded later. For Vite put
+`optimizeDeps: { exclude: ['@tensorworks-net/tenoffice'] }` into its configuration, or while you develop it loads the page
+again whenever it comes to a part of the package that it has not seen yet.
 
 ## What it cannot do
 

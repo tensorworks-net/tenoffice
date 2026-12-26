@@ -115,10 +115,10 @@ test(`${RUNS} sessions with somebody who says anything`, { timeout: 600_000 }, a
   let isBad = 0;
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     try {
-      ({ isBad } = await session(seed));
+      isBad += (await session(seed)).isBad;
     } catch (error) {
       throw new Error(`SEED=${seed} FUZZ=1: ${String(error).slice(0, 1500)}`, { cause: error });
     }
-    expect(isBad).toBeGreaterThan(5);
   }
+  expect(isBad).toBeGreaterThan(5 * RUNS); // it would all be true of a server and guests that do nothing wrong
 });

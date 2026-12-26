@@ -50,8 +50,21 @@ remote() {
   return $code
 }
 limits="-p MemoryMax=${TENOFFICE_MEMORY:-4G} -p RuntimeMaxSec=${TENOFFICE_MINUTES:-20}m"
+# What waits for its turn goes on at the server if the connection is lost (tools/job.sh), and is found again by its number.
 # Waiting does not count, so the queue sets the limits when a job begins.
-queued() { local limits=''; remote env TENOFFICE_MINUTES="${TENOFFICE_MINUTES:-20}" TENOFFICE_MEMORY="${TENOFFICE_MEMORY:-4G}" tools/queue.sh "$@"; }
+queued() {
+  local limits='' id code attempt
+  id=$(date +%s)-$$-$RANDOM
+  for attempt in {1..60}; do
+    code=0; remote env TENOFFICE_QUEUE="${queue:-long}" VITEST_MAX_WORKERS=3 TENOFFICE_MINUTES="${TENOFFICE_MINUTES:-20}" \
+      TENOFFICE_MEMORY="${TENOFFICE_MEMORY:-4G}" tools/job.sh "$id" tools/queue.sh "$@" || code=$?
+    [ "$code" = 255 ] || return "$code"
+    echo "$host was not reached; the job goes on there (~/tenoffice/logs/jobs/$id), looking for it again" >&2
+    sleep $((attempt < 6 ? attempt * 5 : 30))
+  done
+  echo "NOT FOLLOWED: $host cannot be reached. The output is there, in ~/tenoffice/logs/jobs/$id" >&2
+  return 255
+}
 reach() { # for commands that may simply be run again if the server could not be reached, which ssh reports as 255
   local attempt code
   for attempt in 1 2 3 4; do
@@ -64,10 +77,7 @@ reach() { # for commands that may simply be run again if the server could not be
 }
 
 # Tests and other short work take turns: many at once need more memory than either server has to spare.
-short() {
-  local limits=''
-  reach env TENOFFICE_QUEUE=short VITEST_MAX_WORKERS=3 TENOFFICE_MINUTES="${TENOFFICE_MINUTES:-20}" TENOFFICE_MEMORY="${TENOFFICE_MEMORY:-4G}" tools/queue.sh "$@"
-}
+short() { local queue=short; queued "$@"; }
 
 case ${1:-help} in
   help|pull) ;;

@@ -317,10 +317,11 @@ Against a server that says what makes sense and is not true nobody can do anythi
 A connection over HTTP takes one of the six that a browser opens to a server. With HTTP/2 there are as many as one likes, and
 with a WebSocket it does not matter.
 
-## What an application has to do
+## Without a room
 
-This is for those who do without a room. Give every participant the same original document, pass `editor.changes(since)` around, call `editor.merge`. Any transport
-will do; order and duplicates do not matter. A server that keeps the original and the list of changes can admit someone new.
+`core/edit` can be had alone. Give every participant the same original document, pass `editor.changes(since)` around, call
+`editor.merge`. Any transport will do; order and duplicates do not matter. A server that keeps the original and the list of
+changes can admit someone new. Everybody has to have the same version of the library, see "Pages from yesterday".
 
 - **Client numbers** are random by default, and that is best. One that has made changes must not be used again, unless by
   a copy that has all of them. Two tabs are two clients.
@@ -359,7 +360,7 @@ identity of things and does not compare texts, so nothing in it is guessed. `mar
 in the texts of a document, with what was deleted back in its place. How that looks is up to the application, which can
 also have it look like changes that Word tracks (`inserted`, `deleted`).
 
-## Shortening a history
+## Beginning a history anew
 
 Everything that was ever done stays in the history, for someone may still undo it or refer to it. Once in a while it can be
 begun anew: take the document as it is, choose a new `epoch` (any number that no client has), and let everybody begin
@@ -369,6 +370,35 @@ Whoever was away and still has the old document cannot do harm: their changes ar
 epoch. To bring over what they did, someone has to have kept the old history. `carryOver(late, old, fresh)` makes one change
 of it for the new one: `old` is a replica with the old history, `fresh` one of the document that was written out. If the old
 history is gone, so are changes that nobody had heard of.
+
+## What a page has to load
+
+Whoever only looks loads none of this. Whoever edits alone should not notice that others could join in, so all that is only for
+several is in what `editAlone` does not touch:
+
+| | KB, compressed |
+| --- | --- |
+| `editAlone`, for any data | 5 |
+| `editDocumentAlone`, and a command on the look of text | 34 |
+| `editWorkbookAlone`, and one on the font of cells | 45 |
+| `editPresentationAlone`, and one on the look of text | 32 |
+| more for `editDocument`, `editWorkbook`, `editPresentation` | 18, 32, 20 |
+| and for a `Link` with the storage of a browser | 10 |
+
+The aim is that somebody alone loads no more than 5 KB of editor, whatever is added for several, and that these find what they need
+in 50. `test/alone.size.test.ts` sees to the first. A page that has both keeps the second in a file of its own:
+
+```ts
+// shared.ts
+export { Link, indexedDbStorage } from '@tensorworks-net/tenoffice/collab';
+export { editDocument } from '@tensorworks-net/tenoffice/word/edit';
+
+// the page
+const { Link, indexedDbStorage, editDocument } = await import('./shared.ts'); // when somebody shares the document
+```
+
+That is enough for Vite and Rollup. esbuild (0.28) puts what two parts of a page have from the same entry point into one that both
+load, needed or not. Both kinds of editor are an `Editing`: commands, input and views need not know which it is.
 
 ## What it costs
 
@@ -388,17 +418,19 @@ take 0.02 ms each to open. How long things take grows with how much there is to 
 of times at the very same place. `test/edit.speed.ts` measures it. A server without a room should still limit how much one
 person can send, for nothing in `core/edit` does.
 
-50 people who write in a document of 300 pages, together about 200 letters a second, with the server and the connections of
-`examples/together`, everything on one machine of 8 processors that had four times as much to do (`test/together.speed.ts`):
+50 people who write in a document of 296 pages, together 249 letters a second, with the server and the connections of
+`examples/together`, everything on one machine of 12 processors (`test/together.speed.ts`):
 
 | | |
 | --- | --- |
-| the server, for each letter | 0.9 ms, or 17 % of a processor for all of them. Most of it is sending |
-| a browser, for each letter of anybody | 0.2 ms, or 4 % of a processor |
-| a browser that shows a page in the middle, with everybody's carets | 27 % of a processor. A drawing takes 34 ms, for the changed pages before it are laid out as well |
-| sent by each | 140 bytes a second, 36 for a letter |
-| sent to each | 6 KB a second, 31 for a letter |
-| stored | 30 bytes for a letter, and 3 after 20,000 messages or when the room is opened again |
+| the server, for each letter | 1.0 ms, or 26 % of a processor for all of them. Most of it is sending |
+| a browser, for each letter of anybody | 0.23 ms, or 6 % of a processor |
+| a browser that shows a page in the middle, with the carets on it | 43 % of a processor, 19 drawings a second of 17 ms. Most of it is the layout of the pages before it that have changed |
+| sent by each | 400 bytes a second, 80 for a letter |
+| sent to each | 15.6 KB a second, 63 for a letter |
+| stored | 63 bytes for a letter, and 3 after 20,000 messages or when the room is opened again |
 
-A letter is with the others after the 50 ms in which the room collects what comes (`every`), the time of the network and that of
-the storage. How long that was cannot be said of a machine as busy as that one.
+Until somebody else has a letter it takes 72 ms, and with 95 of 100 no longer than 148. 25 of these it waits for the next message of
+whoever wrote it, for there is one every 50 ms (`every`), and up to 50. Then the room collects what comes for as long as that, and
+stores it, which takes 1.4 ms or, once in a while, 27. To take it in takes 1.5 ms. A smaller `every` makes all of that shorter
+and the server busier.

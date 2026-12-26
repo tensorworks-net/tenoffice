@@ -10,7 +10,7 @@ import { textLength } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { repair, validate } from './check.ts';
 import { fits } from './fits.ts';
-import { COMMANDS, LEFT, STARTS } from './fuzzing.ts';
+import { COMMANDS, LEFT, misrecorded, STARTS } from './fuzzing.ts';
 import { acceptRevisions, rejectRevisions, revisionsAt, revisionsIn } from './revisions.ts';
 import { shown } from './testing.ts';
 import { tracked } from './track.ts';
@@ -33,12 +33,12 @@ const isThere = (document: WordDocument, { anchor, focus }: TextSelection): bool
 });
 const told = ({ anchor, focus }: TextSelection): string => `${anchor.path.join('/')}:${anchor.offset} to ${focus.path.join('/')}:${focus.offset}`;
 
-function step(editor: Editing, roll: Dice, seed: number, at: number): { readonly label: string; readonly edit: ReturnType<(typeof COMMANDS)[string]> } {
+function step(editor: Editing, roll: Dice, seed: number, at: number): { readonly name: string; readonly label: string; readonly edit: ReturnType<(typeof COMMANDS)[string]> } {
   // A selection in something that others have deleted is gone.
   const { document } = editor, selection = editor.selection ?? HOME, name = sizeOf(document) > 400 ? 'erase' : pick(roll, Object.keys(COMMANDS));
   const label = `seed ${seed}, step ${at}: ${name} at ${told(selection)} of ${JSON.stringify(shown(document))}`;
   try {
-    return { label, edit: COMMANDS[name]!(document, selection, roll) };
+    return { name, label, edit: COMMANDS[name]!(document, selection, roll) };
   } catch (error) {
     throw new Error(label, { cause: error });
   }
@@ -90,18 +90,12 @@ test(`${RUNS * 10} commands on what several people have left`, () => {
   }
 }, TIME);
 
-// That a bookmark goes with its text cannot be recorded: it is left with nothing in it, perhaps in a paragraph of its own.
-const isSame = (accepted: WordDocument, meant: WordDocument): boolean => {
-  const EMPTY = '<bookmarkStart><bookmarkEnd>', forms = (document: WordDocument): string[] => [shown(document).replaceAll(EMPTY, ''), shown(document).replaceAll(`${EMPTY}\n`, '').replaceAll(EMPTY, '')];
-  return forms(accepted).some((form) => forms(meant).includes(form));
-};
-
 test(`${RUNS} random changes, tracked`, () => {
   const who = { author: 'A', date: '2024-01-01T00:00:00Z' };
   for (let seed = FIRST; seed < FIRST + RUNS * 5; seed++) {
     const roll = dice(seed), document = pick(roll, STARTS)(), editor = start(document);
     editor.apply([], { selection: COMMANDS['anywhere']!(document, editor.selection!, roll).selection });
-    const { label, edit } = step(editor, roll, seed, 0);
+    const { name, label, edit } = step(editor, roll, seed, 0);
     let recorded: typeof edit, after: WordDocument;
     try {
       recorded = tracked(document, editor.selection!, edit, who);
@@ -111,7 +105,7 @@ test(`${RUNS} random changes, tracked`, () => {
     expect(isThere(after, recorded.selection), `${label}, tracked: caret at ${told(recorded.selection)} of ${JSON.stringify(shown(after))}`).toBe(true);
     const accepted = applyAll(after, acceptRevisions(after, recorded.selection).ops), rejected = applyAll(after, rejectRevisions(after, recorded.selection).ops);
     const meant = applyAll(document, edit.ops);
-    if (!isSame(accepted, meant)) expect(shown(accepted), `${label}, accepted`).toBe(shown(meant));
+    if (recorded !== edit) expect(misrecorded(name, editor.selection!, { before: document, meant, accepted, rejected }), label).toEqual([]);
     expect(problems(accepted), `${label}, accepted`).toEqual([]);
     expect(problems(rejected), `${label}, rejected`).toEqual([]);
   }

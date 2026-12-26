@@ -359,7 +359,10 @@ test('an edit that nothing refers to asks for no operations', () => {
     [sheet('S', { A1: 'B1' }, { page: { rowBreaks: [3] }, view: { frozenRows: 1 }, filter: { range: 'A1:B2' } })],
     { names: [{ name: 'n', formula: 'S!$A$1' }] },
   );
-  expect(shiftReferences(book, 'S', { insert: 'rows', at: 99, count: 1 })).toEqual([]);
+  // But for the formulas, which are only looked through when somebody asks for them.
+  expect(shiftReferences(book, 'S', { insert: 'rows', at: 99, count: 1 })).toEqual([{ path: ['sheets', 0, 'grid'], edit: { cells: [], follows: true } }]);
+  const alone = workbook([sheet('S'), sheet('T', { A1: 'B1' })]);
+  expect(shiftReferences(alone, 'S', { insert: 'rows', at: 0, count: 1 })).toEqual([]);
 });
 
 test('tables and names by a new name', () => {

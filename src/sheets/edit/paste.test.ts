@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { Calculation } from '../formula/calculation.ts';
 import type { Sheet, Workbook } from '../model.ts';
 import { copy } from './clip.ts';
+import { fill } from './fill.ts';
 import { moveCells, moveLines } from './move.ts';
 import { paste, type PasteOptions } from './paste.ts';
 import type { SheetSelection } from './selection.ts';
@@ -59,6 +60,13 @@ describe('pasting', () => {
     const { ops } = paste(book, at('F:G'), copy(book, at('A1'))!, { what: 'formats' });
     expect(ops).toEqual([{ path: ['sheets', 0, 'grid'], edit: { columns: { format: bold }, at: 5, count: 2 } }]);
   });
+  test('what would be more cells than there is room for is not done', () => {
+    const cells = { A1: 'x', B1: 'y', E1048576: 'last' }, used = workbook([sheet('S', cells)]);
+    expect(cellsOf(copied(used, at('A1:B1'), at('A:F', 'A1')))).toEqual(cells);
+    expect(cellsOf(copied(used, at('A1'), at('A:F', 'A1')))).toEqual(cells);
+    expect(cellsOf(after(used, fill(used, at('A:F', 'A1'), 'down')).sheets[0]!)).toEqual(cells);
+  });
+
   test('whole columns come with their widths', () => {
     const grid = book.sheets[0]!.grid.edited({ columns: { width: 20, custom: true }, at: 0, count: 1 });
     const wide = workbook([{ ...book.sheets[0]!, grid }]);

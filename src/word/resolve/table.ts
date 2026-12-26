@@ -48,6 +48,7 @@ interface Part {
   readonly id: string | undefined;         // of the style
   readonly style: TableStyle;
   readonly props: TableProps;
+  readonly looks: Looks;
   readonly tables: WeakMap<Table, ResolvedTable>;
   readonly rows: WeakMap<TableRow, { readonly columns: number; readonly place: string; readonly resolved: ResolvedRow }>;
 }
@@ -69,22 +70,37 @@ function findPart(sheet: StyleSheet, own: TableProps): Part {
   const id = own.style !== undefined && sheet.chain(own.style).length ? own.style : sheet.tableStyle;
   const known = sheet.table(id), style: TableStyle = known ?? { conditions: {} };
   const base = mergeTable(known ? { cellMargins: DEFAULT_MARGINS } : sheet.document.settings.textRules === 'writer' ? NONE : UNSTYLED, mergeTable(style.table ?? NONE, style.conditions.whole?.table));
-  return { id, style, props: mergeTable(base, own), tables: new WeakMap(), rows: new WeakMap() };
+  const props = mergeTable(base, own);
+  return { id, style, props, looks: looksOf(props, style), tables: new WeakMap(), rows: new WeakMap() };
 }
 
+// Which parts of its style a table takes. If it does not say, Word takes the first row, the first column and bands of rows.
+// Bands are counted from the row below the header, or the column beside the first, but only if the style has something for
+// that (both from word-table-formats2.docx CF14, and word-table-formats.docx CF2, as Word shows them).
+interface Looks {
+  readonly look: NonNullable<TableProps['look']>;
+  readonly headers: boolean;
+  readonly side: boolean;
+  readonly rowBandSize?: number | undefined;
+  readonly columnBandSize?: number | undefined;
+}
+const PLAIN_LOOK = { firstRow: true, firstColumn: true, bandedRows: true };
+const looksOf = ({ look = PLAIN_LOOK, rowBandSize, columnBandSize }: TableProps, { conditions }: TableStyle): Looks =>
+  ({ look, headers: !!(look.firstRow && conditions.firstRow), side: !!(look.firstColumn && conditions.firstColumn), rowBandSize, columnBandSize });
+
 export function tableRows(document: WordDocument, table: Table, around: Place = NOWHERE): TableRows {
-  const { id, style, props, rows } = partOf(document, table.props, around), sheet = styleSheet(document), count = table.rows.length;
-  const { columns, headers } = shapeOf(table), { rowBandSize = 1 } = props, bandFrom = props.look?.firstRow ? 1 : 0;
+  const { id, style, props, looks, rows } = partOf(document, table.props, around), sheet = styleSheet(document), count = table.rows.length;
+  const { columns, headers } = shapeOf(table), { rowBandSize = 1 } = props, bandFrom = looks.headers ? 1 : 0;
 
   const resolve = (row: TableRow, r: number, inRow: readonly TableCondition[], spans: readonly number[]): ResolvedRow => {
     const own = mergeTable(props, row.props.exceptions);
     const rowProps = mergeRow(inRow.reduce<RowProps>((below, name) => mergeRow(below, style.conditions[name]!.row), mergeRow(style.row ?? NONE, style.conditions.whole?.row)), row.props);
     const cells = row.cells.map((cell, c): ResolvedCell => {
       const { start, end } = spansOf(row)[c]!, span = spans[c]!;
-      const names = conditions(props, count, columns, r, start, end, inRow).filter((name) => style.conditions[name]);
+      const names = conditions(looks, count, columns, r, start, end, inRow).filter((name) => style.conditions[name]);
       const edges: Edges = { top: r === 0, bottom: r + span >= count, start: start === 0, end: end >= columns };
       return {
-        props: cellProps(style, names, inRow, own, cell.props, edges, conditionEdges(names, count, columns, r, r + span - 1, start, end, props)),
+        props: cellProps(style, names, inRow, own, cell.props, edges, conditionEdges(names, count, columns, r, r + span - 1, start, end, looks)),
         place: placeOf(sheet, id, style, names, around, cell.props, own),
       };
     });
@@ -93,7 +109,7 @@ export function tableRows(document: WordDocument, table: Table, around: Place = 
   return {
     props,
     row(r) {
-      const row = table.rows[r]!, inRow = rowConditions(count, headers, r, props).filter((name) => style.conditions[name]);
+      const row = table.rows[r]!, inRow = rowConditions(count, headers, r, looks).filter((name) => style.conditions[name]);
       const spans = row.cells.map(({ props: { merge } }, c) => (merge === 'start' ? mergedRows(table, r, spansOf(row)[c]!.start) : 1));
       // All that the place of a row in its table decides, in what is above: its conditions, and which edges it is at.
       const at = (index: number): string => `${index === 0} ${index >= count - 1} ${inBand(index, bandFrom, rowBandSize)}`;
@@ -147,25 +163,24 @@ function shapeOf(table: Table): Shape {
 
 // ---- conditions ----
 
-// Those of the row, in the order in which each goes over the one before ([MS-OI29500] 2.1.252). Bands are counted from below
-// the header; without a size there are none.
-function rowConditions(rows: number, headerRows: number, row: number, { look = {}, rowBandSize = 0 }: TableProps): TableCondition[] {
+// Those of the row, in the order in which each goes over the one before ([MS-OI29500] 2.1.252). Without a size there are no
+// bands.
+function rowConditions(rows: number, headerRows: number, row: number, { look, headers: hasHeaders, rowBandSize = 0 }: Looks): TableCondition[] {
   const last = look.lastRow && row === rows - 1 && rows > 1;
-  const headers = look.firstRow ? headerRows : 0;
-  if (look.firstRow && row < headers) return ['firstRow'];
+  const headers = hasHeaders ? headerRows : 0;
+  if (row < headers) return ['firstRow'];
   if (last) return ['lastRow'];
   if (!look.bandedRows || rowBandSize <= 0) return [];
   return [Math.floor((row - headers) / rowBandSize) % 2 ? 'evenRows' : 'oddRows'];
 }
 
-function conditions(props: TableProps, rows: number, columns: number, row: number, start: number, end: number, inRow: readonly TableCondition[]): TableCondition[] {
-  const { look = {}, columnBandSize = 0 } = props;
+function conditions({ look, side, columnBandSize = 0 }: Looks, rows: number, columns: number, row: number, start: number, end: number, inRow: readonly TableCondition[]): TableCondition[] {
   const first = look.firstColumn && start === 0, last = look.lastColumn && end >= columns && !first;
   const result: TableCondition[] = [];
   const band = inRow.find((name) => name === 'oddRows' || name === 'evenRows');
   if (band) result.push(band);
-  if (look.bandedColumns && columnBandSize > 0 && !first && !last) {
-    result.push(Math.floor((start - (look.firstColumn ? 1 : 0)) / columnBandSize) % 2 ? 'evenColumns' : 'oddColumns');
+  if (look.bandedColumns && columnBandSize > 0 && !(first && side) && !last) {
+    result.push(Math.floor((start - (side ? 1 : 0)) / columnBandSize) % 2 ? 'evenColumns' : 'oddColumns');
   }
   if (first) result.push('firstColumn');
   if (last) result.push('lastColumn');
@@ -185,10 +200,8 @@ interface Edges { readonly top: boolean; readonly bottom: boolean; readonly star
 
 const inBand = (at: number, from: number, size: number): number => (((at - from) % size) + size) % size;
 
-function conditionEdges(names: readonly TableCondition[], rows: number, columns: number, row: number, lastRow: number, start: number, end: number, props: TableProps): ReadonlyMap<TableCondition, Edges> {
-  const result = new Map<TableCondition, Edges>();
-  const { look = {}, rowBandSize = 1, columnBandSize = 1 } = props;
-  const header = look.firstRow ? 1 : 0, side = look.firstColumn ? 1 : 0;
+function conditionEdges(names: readonly TableCondition[], rows: number, columns: number, row: number, lastRow: number, start: number, end: number, { headers, side: beside, rowBandSize = 1, columnBandSize = 1 }: Looks): ReadonlyMap<TableCondition, Edges> {
+  const result = new Map<TableCondition, Edges>(), header = headers ? 1 : 0, side = beside ? 1 : 0;
   for (const name of names) {
     const across = { start: start === 0, end: end >= columns }, down = { top: row === 0, bottom: lastRow >= rows - 1 };
     const all = { top: true, bottom: true, start: true, end: true };

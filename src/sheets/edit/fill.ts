@@ -11,8 +11,8 @@ import { copy } from './clip.ts';
 import { infoAt, LineEdits } from './lines.ts';
 import { attach, FILL } from './paste.ts';
 import {
-  cellWith, contentOf, cutsWhole, filledPart, heightOf, isCovered, nothing, putCells, select, selected, usedPart, valuesOf,
-  widthOf, type CellChange, type EditContext, type Place, type SheetCommand, type SheetSelection,
+  cellWith, contentOf, cutsWhole, filledPart, heightOf, isCovered, isTooMuch, nothing, putCells, select, selected, usedPart,
+  valuesOf, widthOf, type CellChange, type EditContext, type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { continued, later, type DateUnit, type SeriesCell, type SeriesOptions } from './series.ts';
 import { withTables } from './table-cells.ts';
@@ -72,6 +72,7 @@ export function fillTo(workbook: Workbook, selection: SheetSelection, to: CellRa
   // Of whole columns and rows, as far as there is anything.
   const part = whole ? usedPart(sheet, source) : source;
   const lines = !part ? [0, -1] as const : isDown ? [part.left, part.right] as const : [part.top, part.bottom] as const;
+  if (part && isTooMuch([{ ...area, ...(isDown ? { left: lines[0], right: lines[1] } : { top: lines[0], bottom: lines[1] }) }])) return nothing(selection);
   const axis = isDown ? 'rows' : 'columns', formats = new LineEdits(axis);
   if (whole && options.only !== 'contents') for (let at = first; at <= last; at++) {
     const origin = start + ((((at - start) % size) + size) % size);

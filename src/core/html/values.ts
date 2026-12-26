@@ -115,10 +115,12 @@ function lineOf(name: string, value: string): [string, string][] {
   return [[`${name}-width`, width], [`${name}-style`, style], [`${name}-color`, color]];
 }
 
-// 'italic bold 12pt/1.5 "Times New Roman", serif'
+// 'italic bold 12pt/1.5 "Times New Roman", serif'. With another word before the size it says nothing.
+const BEFORE_SIZE = /^(?:normal|italic|oblique|small-caps|bold|bolder|lighter|\d+|(?:(?:ultra|extra|semi)-)?(?:condensed|expanded))$/i;
+
 function fontOf(value: string): [string, string][] {
   const match = /^((?:[a-z][a-z-]*\s+|[1-9]\d*\s+)*?)([\d.]+(?:[a-z]+|%)|(?:xx?-|xxx-)?(?:small|large)|medium|smaller|larger)(?:\s*\/\s*([\w.%]+))?\s+([^]+)$/i.exec(value.trim());
-  if (!match) return [];
+  if (!match || !wordsOf(match[1]!).every((word) => BEFORE_SIZE.test(word))) return [];
   const [, before = '', size = '', line = 'normal', family = ''] = match;
   const named = (test: RegExp): string => wordsOf(before).find((word) => test.test(word)) ?? 'normal';
   return [

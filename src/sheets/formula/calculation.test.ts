@@ -315,6 +315,12 @@ test('OFFSET and INDIRECT see what is spilled later', async () => {
   expect(bench.range('E1', 'E3')).toEqual([[4], [5], [9]]);
 });
 
+test('a formula that comes together with a row that is hidden', async () => {
+  const bench = await Bench.of([sheetOf('One', { A1: 1, A2: 2, B1: '=SUBTOTAL(109,A1:A2)' })]), path = ['sheets', 0, 'grid'];
+  await bench.apply({ path, edit: { cells: [[0, 2, { formula: 'SUBTOTAL(109,A1:A2)*2' }]] } }, { path, edit: { rows: { hidden: true }, at: 1, count: 1 } });
+  expect([bench.at('B1'), bench.at('C1')]).toEqual([1, 2]);
+});
+
 test('hidden rows count or not', async () => {
   const bench = await Bench.of({ Sheet1: { A1: 1, A2: 2, A3: 4, B1: '=SUBTOTAL(9,A1:A3)', B2: '=SUBTOTAL(109,A1:A3)', B3: '=AGGREGATE(9,5,A1:A3)', B4: '=AGGREGATE(9,4,A1:A3)' } });
   await bench.apply({ path: ['sheets', 0, 'grid'], edit: { rows: { hidden: true }, at: 1, count: 1 } });

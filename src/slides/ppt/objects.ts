@@ -5,7 +5,7 @@ import { urlOf } from '../../core/ole/addresses.ts';
 import { ArtPictures } from '../../core/ole/art/index.ts';
 import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
 import { isCfb, readCfb, readStream } from '../../core/package/cfb.ts';
-import { unzlib } from '../../core/package/inflate.ts';
+import { Room } from '../../core/package/room.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import type { PptFile } from './file.ts';
 import { T } from './names.ts';
@@ -148,18 +148,18 @@ const PACKAGES: readonly (readonly [program: RegExp, type: string])[] = [
   [/^PowerPoint\.Show\.12/, 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
 ];
 
-export function readStorage(record: OleRecord | undefined): Uint8Array | undefined {
+export function readStorage(record: OleRecord | undefined, room = new Room()): Uint8Array | undefined {
   if (!record) return undefined;
   if (record.instance === 0) return record.data;
   const size = u32(record, 0);
-  return unzlib(record.data.subarray(4), Math.min(size, 1 << 28));
+  return room.unzlib(record.data.subarray(4), Math.min(size, 1 << 28));
 }
 
 function readEmbedded(type: number, parts: readonly OleRecord[], atom: OleRecord, file: PptFile, pictures: ArtPictures, warn: (warning: Warning) => void): EmbeddedObject {
   const program = stringAt(parts, 2), label = stringAt(parts, 1);
   let storage: Uint8Array | undefined, medium: Media | undefined;
   try {
-    storage = readStorage(file.part(u32(atom, 16), T.ExOleObjStg));
+    storage = readStorage(file.part(u32(atom, 16), T.ExOleObjStg), pictures.room);
     if (storage) medium = mediumOf(storage, program);
   } catch (error) {
     if (!(error instanceof Error)) throw error;

@@ -4,12 +4,15 @@
 import { applyAll, chain, samePath, type Edit, type Path } from '../../core/document/op.ts';
 import type { ChartSelection } from '../../core/chart/edit/context.ts';
 import type { PartEditing } from '../../core/chart/edit/pointer/index.ts';
+import { isWritten, openPart } from '../../core/chart/edit/text.ts';
+import type { ChartElement } from '../../core/chart/paint/elements.ts';
 import { DrawingPointer, paintGrips, type Dragged, type GripLook } from '../../core/drawing/edit/pointer/index.ts';
 import { drawingAt, isLocked, placedIn, type DrawingSelection } from '../../core/drawing/edit/places.ts';
 import type { SnapOptions } from '../../core/drawing/edit/snap.ts';
 import { resizeColumn, resizeRow, selectCells } from '../../core/drawing/edit/table.ts';
 import { groupsAround, type Point } from '../../core/drawing/edit/transform.ts';
 import type { Editing } from '../../core/edit/editing.ts';
+import { equal } from '../../core/equal.ts';
 import type { Rgba } from '../../core/color.ts';
 import { rectPath, solid, type Scene } from '../../core/paint/scene.ts';
 import type { TextSelection } from '../../core/text/edit/index.ts';
@@ -19,8 +22,9 @@ import { duplicateDrawings, insertDrawing } from '../edit/drawings.ts';
 import { dropText } from '../edit/paste-in.ts';
 import { settled } from '../edit/settle.ts';
 import { openText } from '../edit/text.ts';
-import { fitting, hitTest, offsetAt, sizeOfSheet, tableEdges, type Hit } from '../layout/index.ts';
+import { fitting, hitTest, offsetAt, shownPart, sizeOfSheet, tableEdges, type Hit } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
+import { knobsOf, paintKnobs, type Knob } from './knobs.ts';
 import { laid, said, selectedRects, type SlideView } from './moving.ts';
 import { drawnIn, isDrawn, isText, type PresentationSelection } from './selection.ts';
 
@@ -55,9 +59,11 @@ interface Carried {
   readonly from: Point;
   readonly to?: TextSelection['focus'] | undefined;
   readonly isMoved: boolean;
+  readonly isHeld: boolean;                // by a finger, which gets a menu for the text if it stays where it is
 }
 
-const REACH = 5;                           // pixels
+const REACH = 5, FINGER = 16;              // pixels: how near is on something, for a mouse and for a finger
+const LARGE = 1.6;                         // times: what a finger takes drawings by
 const SELECTED = 0.25;                     // how much of the color is over selected text
 
 export class SlidePointer {
@@ -65,9 +71,12 @@ export class SlidePointer {
   readonly #options: SlidePointerOptions;
   #parts: PartEditing | undefined;         // of the chart that is selected
   #does: 'text' | 'carry' | 'edge' | 'drawings' | undefined; // while the button is down
+  #opens = false;                          // the text of the part of a chart that was pressed on, unless it is dragged
   #begun: unknown;                         // what was selected where it was pressed, kept through what others change
   #edge: Pulled | undefined;
   #carried: Carried | undefined;
+  #isFinger = false;                       // the last that has gone down was one
+  #lift: Point = [0, 0];                   // from the knob at the end of a selection to the letters that it is for
   #shown: { readonly of: readonly unknown[]; readonly shown: SlideShown } | undefined;
 
   constructor(options: SlidePointerOptions) {
@@ -78,14 +87,17 @@ export class SlidePointer {
       options: (document) => onSlides(document, view(document)?.environment.presets),
       list: (document) => (view(document) ? listOf(document) : undefined),
       rectangle: true,
-      snap: (document) => { const own = view(document); return snap ? snap(document) : own && standard(own); },
-      tolerance: () => REACH / zoom(),
+      snap: (document) => {
+        const own = view(document), to = snap ? snap(document) : own && standard(own);
+        return to && { tolerance: REACH / zoom(), ...to }; // for a finger as well, or everything would stick
+      },
+      tolerance: () => this.#reach,
       duplicate: duplicateDrawings,
       insert: (document, drawing) => insertDrawing(document, listOf(document), drawing),
     });
   }
 
-  get #reach(): number { return REACH / this.#options.zoom(); }
+  get #reach(): number { return (this.#isFinger ? FINGER : REACH) / this.#options.zoom(); }
 
   #hit(document: Presentation, [x, y]: Point): Hit | undefined {
     const view = this.#options.view(document);
@@ -96,7 +108,8 @@ export class SlidePointer {
 
   // The text at a point. A table is taken by its outer edge, and what is locked is not written in.
   #textAt(document: Presentation, at: Point): TextSelection['focus'] | undefined {
-    const view = this.#options.view(document), hit = this.#hit(document, at);
+    const view = this.#options.view(document), hit = this.#hit(document, at), now = this.#options.editor.selection;
+    if (view && now && isText(now) && this.#isOnWritten(document, now, at)) return offsetAt(view.sheet, now.focus.path, ...at, view.environment);
     if (!view || !hit?.text || hit.part !== 'text') return undefined;
     const drawing = drawingAt(document, hit.path);
     if (!drawing || isLocked(drawing, 'text') || (drawing.type === 'table' && this.#isAtBorder(view, hit.path, at))) return undefined;
@@ -124,9 +137,9 @@ export class SlidePointer {
 
   // ---- charts ----
 
-  // As long as a chart is all that is selected, its parts can be chosen, unless something else is edited.
+  // As long as a chart is all that is selected, or somebody writes in it, its parts can be chosen, unless something else is edited.
   #partsOf(document: Presentation, selection: PresentationSelection | undefined): PartEditing | undefined {
-    const isChart = selection && isDrawn(selection) && chartOf(document, selection) !== undefined, { mode } = this.drawings;
+    const isChart = chartOf(document, drawnIn(document, selection)) !== undefined, { mode } = this.drawings;
     if (isChart && !mode) this.drawings.edit(this.#parts = this.#options.parts?.());
     else if (!isChart && this.#parts) {
       if (mode === this.#parts) this.drawings.edit(undefined);
@@ -137,7 +150,30 @@ export class SlidePointer {
 
   // The chart that is selected, with the part of it that is.
   chart(document: Presentation, selection: PresentationSelection): ChartSelection | undefined {
-    return isDrawn(selection) ? this.#partsOf(document, selection)?.within(document, selection) ?? chartOf(document, selection) : undefined;
+    const drawn = drawnIn(document, selection);
+    return this.#partsOf(document, selection)?.within(document, drawn) ?? chartOf(document, drawn);
+  }
+
+  // Into the text of the part that is selected, all of which is selected then. Undefined: it has none.
+  write(document: Presentation, selection: PresentationSelection): Edit<TextSelection> | undefined {
+    const chart = this.chart(document, selection), view = this.#options.view(document);
+    if (!chart?.element || !view || !isWritten(chart.element)) return undefined;
+    return openPart(document, chart, shownPart(document, chart.path, chart.element as ChartElement, view.environment));
+  }
+
+  // The selected part of a chart, if it is one with a text and that is what is there.
+  #isOnWritten(document: Presentation, selection: PresentationSelection | undefined, at: Point): boolean {
+    const element = selection && this.chart(document, selection)?.element, grip = element && isWritten(element) ? this.drawings.gripAt(document, drawnIn(document, selection), at) : undefined;
+    return grip?.does === 'part' && !grip.handle && equal(grip.part, element);
+  }
+
+  // The caret goes where the click was, which with a second one takes the word.
+  #writtenAt(document: Presentation, selection: PresentationSelection, [x, y]: Point, clicks: number): PresentationEdit | undefined {
+    const opened = this.write(document, selection);
+    return opened && chain<Presentation, PresentationSelection>(document, opened.selection, () => opened, (now) => {
+      const view = this.#options.view(now), place = view && offsetAt(view.sheet, opened.selection.focus.path, x, y, view.environment);
+      return { ops: [], selection: place ? selectTo(now, place, clicks) : opened.selection };
+    });
   }
 
   onChart(document: Presentation, selection: PresentationSelection, command: ChartCommand): PresentationEdit | undefined {
@@ -165,18 +201,52 @@ export class SlidePointer {
     return this.drawings.cursor(document, own, at);
   }
 
+  // ---- fingers ----
+
+  // What is selected goes along with a finger, and so does what it can be taken by. All else scrolls, also the text that one writes in.
+  grabs(document: Presentation, selection: PresentationSelection | undefined, at: Point | undefined): boolean {
+    this.#isFinger = true;
+    this.#partsOf(document, selection);
+    const own = drawnIn(document, selection);
+    if (!at || !this.#options.view(document)) return false;
+    if (this.drawings.tool || this.#knobAt(document, selection, at) || this.drawings.gripAt(document, own, at)) return true;
+    const path = selection && isDrawn(selection) ? this.#hit(document, at)?.path : undefined, mine = path && own.drawings.find((one) => one.path.every((key, i) => key === path[i])), drawing = mine && drawingAt(document, mine.path);
+    return drawing !== undefined && !isLocked(drawing, 'move');
+  }
+
+  pinch(document: Presentation, selection: PresentationSelection | undefined, phase: Pointer<unknown>['phase'], from: readonly (Point | undefined)[], to: readonly (Point | undefined)[]): PresentationEdit | undefined {
+    const [a, b, c, d] = [...from, ...to];
+    if (!a || !b || !c || !d) return undefined;
+    const own = drawnIn(document, selection), edit = this.drawings.pinch(document, own, phase, [a, b], [c, d]);
+    return edit && { ops: edit.ops, selection: selection && isText(selection) ? { ...selection } : edit.selection };
+  }
+
+  #knobAt(document: Presentation, selection: PresentationSelection | undefined, [x, y]: Point): Knob | undefined {
+    const near = this.#reach * 1.5, away = ({ at }: Knob): number => Math.hypot(at[0] - x, at[1] - y);
+    return this.#knobsOf(document, selection).filter((knob) => away(knob) <= near).sort((a, b) => away(a) - away(b))[0];
+  }
+  #knobsOf(document: Presentation, selection: PresentationSelection | undefined): readonly Knob[] {
+    const view = this.#options.view(document);
+    return this.#isFinger && view && selection && isText(selection) ? knobsOf(view, document, selection, this.#options.zoom()) : [];
+  }
+
   // ---- what is done ----
 
-  point(document: Presentation, selection: PresentationSelection | undefined, { event, phase, clicks }: Pointer<PresentationSelection>, at: Point | undefined): PresentationEdit | undefined {
-    if (phase === 'down') this.#does = this.#edge = this.#carried = undefined;
+  point(document: Presentation, selection: PresentationSelection | undefined, { event, phase, clicks, touch }: Pointer<PresentationSelection>, at: Point | undefined): PresentationEdit | undefined {
+    if (phase === 'down') {
+      this.#does = this.#edge = this.#carried = undefined;
+      this.#opens = false;
+      this.#isFinger = touch !== undefined;
+      this.#lift = [0, 0];
+    }
     if (!at) {
       if (phase === 'up' && this.#does) this.cancel();
       return undefined;
     }
-    if (phase === 'down') return this.#press(document, selection, at, event, clicks);
+    if (phase === 'down') return this.#press(document, selection, at, event, clicks, touch);
     const does = this.#does;
     if (phase === 'up') this.#does = undefined;
-    if (does === 'text') return phase === 'drag' ? this.#select(document, at, clicks) : undefined;
+    if (does === 'text') return phase === 'drag' ? this.#select(document, [at[0] + this.#lift[0], at[1] + this.#lift[1]], clicks) : undefined;
     if (does === 'carry' && this.#carried) return this.#carry(document, this.#carried, at, phase, isMac() ? event.altKey : event.ctrlKey);
     if (does === 'edge' && this.#edge) {
       const edge = this.#edge = { ...this.#edge, to: at }, now: PresentationSelection = selection ?? { drawings: [] };
@@ -184,25 +254,38 @@ export class SlidePointer {
       this.#edge = undefined;
       return { ops: this.#resized(document, edge), selection: now };
     }
-    return does === 'drawings' ? this.#onDrawings(document, selection, at, phase, event) : undefined;
+    const isOpened = phase === 'up' && this.#opens && selection && !this.drawings.dragged(document, drawnIn(document, selection)), edit = does === 'drawings' ? this.#onDrawings(document, selection, at, phase, event) : undefined;
+    return isOpened ? this.#writtenAt(document, selection, at, clicks) ?? edit : edit;
   }
 
-  #press(document: Presentation, selection: PresentationSelection | undefined, at: Point, event: MouseEvent, clicks: number): PresentationEdit | undefined {
+  #press(document: Presentation, selection: PresentationSelection | undefined, at: Point, event: MouseEvent, clicks: number, touch: Pointer<unknown>['touch']): PresentationEdit | undefined {
     const { editor } = this.#options, own = drawnIn(document, selection), adds = event.shiftKey || event.ctrlKey || event.metaKey;
     const isEdited = !this.#partsOf(document, selection) && this.drawings.mode !== undefined;
-    if (!this.drawings.tool && !isEdited && !this.drawings.gripAt(document, own, at)) {
-      const edge = adds ? undefined : this.#edgeAt(document, at);
+    const knob = touch === 'drag' ? this.#knobAt(document, selection, at) : undefined;
+    if (knob) {
+      const [[, top], [, foot]] = knob.line;
+      this.#does = 'text';
+      this.#begun = editor.keep(knob.selection);
+      this.#lift = [knob.line[1][0] - at[0], (top + foot) / 2 - at[1]];
+      return { ops: [], selection: knob.selection };
+    }
+    const isWriting = selection !== undefined && isText(selection), isOnWritten = !this.drawings.tool && !isEdited && this.#isOnWritten(document, selection, at);
+    this.#opens = isOnWritten && !isWriting && touch !== 'hold';
+    if (!this.drawings.tool && !isEdited && ((isOnWritten && isWriting) || !this.drawings.gripAt(document, own, at))) {
+      const edge = adds || (touch && !own.drawings.length) ? undefined : this.#edgeAt(document, at);
       if (edge) {
         this.#does = 'edge';
         this.#edge = { at: edge, kept: editor.keep({ drawings: [{ path: edge.path }] }), from: at, to: at };
         return { ops: [], selection: selection ?? { drawings: [] } };
       }
-      const place = this.#textAt(document, at), old = selection && isText(selection) ? selection : undefined;
+      // A finger takes a shape first, and only then what is written in it.
+      const hit = touch && this.#hit(document, at)?.path, isTaken = hit && own.drawings.some(({ path }) => samePath(path, hit));
+      const place = touch === 'drag' || (touch && !isTaken) ? undefined : this.#textAt(document, at), old = selection && isText(selection) ? selection : undefined;
       const isSame = place && old && samePath(drawnIn(document, old).drawings[0]?.path ?? [], this.#hit(document, at)!.path);
       if (place && (!adds || isSame)) {
-        if (old && !event.shiftKey && clicks === 1 && isWithin(place, old)) {
+        if (old && !event.shiftKey && (clicks === 1 || touch === 'hold') && isWithin(place, old)) {
           this.#does = 'carry';
-          this.#carried = { kept: editor.keep(old), from: at, isMoved: false };
+          this.#carried = { kept: editor.keep(old), from: at, isMoved: false, isHeld: touch === 'hold' };
           return { ops: [], selection: old };
         }
         const next = selectTo(document, place, clicks, event.shiftKey ? old : undefined);
@@ -210,7 +293,7 @@ export class SlidePointer {
         this.#begun = editor.keep(event.shiftKey && old ? old : next);
         return { ops: [], selection: next };
       }
-      const path = clicks === 2 && !adds ? this.#hit(document, at)?.path : undefined, isAlone = path && own.drawings.length === 1 && samePath(own.drawings[0]!.path, path);
+      const path = clicks === 2 && !adds && touch !== 'hold' ? this.#hit(document, at)?.path : undefined, isAlone = path && own.drawings.length === 1 && samePath(own.drawings[0]!.path, path);
       const opened = isAlone ? openText(document, { path }) : undefined;
       if (opened?.selection) return { ops: opened.ops, selection: opened.selection };
     }
@@ -224,7 +307,7 @@ export class SlidePointer {
     this.#carried = phase === 'drag' ? { ...carried, isMoved, to } : undefined;
     if (!text || !isText(text)) return undefined;
     if (phase === 'drag') return { ops: [], selection: { ...text } };
-    if (!isMoved) return to && { ops: [], selection: selectTo(document, to, 1) };
+    if (!isMoved) return carried.isHeld ? { ops: [], selection: text } : to && { ops: [], selection: selectTo(document, to, 1) };
     return to ? dropText(document, text, to, copies) : { ops: [], selection: { ...text } };
   }
 
@@ -284,6 +367,13 @@ export class SlidePointer {
     return isCalledOff;
   }
 
+  // Something else has come between: what was being dragged stays where it was. The tool, or what is edited, remains.
+  leave(): boolean {
+    if (this.#edge || this.#carried || this.drawings.isBusy) return this.cancel();
+    this.#does = undefined;
+    return false;
+  }
+
   // ---- what is seen ----
 
   #dragged(document: Presentation, selection: PresentationSelection): Dragged | undefined {
@@ -312,7 +402,8 @@ export class SlidePointer {
     const letters: Scene = isText(now.selection) ? selectedRects(view, now.selection).map(({ rects, matrix }) => ({
       type: 'group', transform: matrix, items: rects.map((rect) => ({ type: 'path', fill, path: rectPath(rect) })),
     })) : [];
-    return [...letters, ...paintGrips(this.drawings.grips(now.document, drawnIn(now.document, now.selection)), dragged, { zoom: this.#options.zoom(), ...look })];
+    const zoom = this.#options.zoom(), knobs = paintKnobs(this.#knobsOf(now.document, now.selection), zoom, color);
+    return [...letters, ...paintGrips(this.drawings.grips(now.document, drawnIn(now.document, now.selection)), dragged, { zoom, ...(this.#isFinger && { size: LARGE }), ...look }), ...knobs];
   }
 }
 

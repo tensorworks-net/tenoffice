@@ -190,8 +190,10 @@ test('sections with their pages, columns and headers', () => {
   expect(texts(document.headers[section.headers!.default!]!)).toEqual(['top']);
   expect(texts(document.headers[section.footers!.first!]!)).toEqual(['last']);
   // Word says a header again before the section ends. Nobody would see the first.
-  const twice = read('\\sectd{\\headerr old\\par}a\\sectd{\\headerr new\\par}\\sect\\sectd b');
-  expect(Object.values(twice.headers).map(texts)).toEqual([['new']]);
+  const headersOf = (words: string): unknown => { const { headers, body } = read(`\\facingp\\sectd${words}a\\sect\\sectd b`), { default: right = '', even = '' } = paragraphs(body)[0]!.props.section!.headers!; return [Object.keys(headers).length, texts(headers[right]!), texts(headers[even]!)]; };
+  expect(headersOf('{\\headerl left\\par}{\\headerr old\\par}a\\sectd{\\headerr new\\par}')).toEqual([2, ['new'], ['left']]);
+  expect(headersOf('{\\header old\\par}{\\header new\\par}')).toEqual([1, ['new'], ['new']]);
+  expect(headersOf('{\\header old\\par}{\\headerl left\\par}{\\headerr right\\par}')).toEqual([2, ['right'], ['left']]);
   expect(document.section).toMatchObject({ width: 792, height: 612, landscape: true });
   expect(two!.props.section).toBeUndefined();
 });

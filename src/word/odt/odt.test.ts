@@ -223,20 +223,22 @@ test('a column break where there are no columns does nothing', async () => {
 });
 
 test('settings say how a document of another age has its room between lines and paragraphs', async () => {
-  const spacing = async (...items: string[]) => {
+  const spacing = async (items: readonly string[], isFlat = true) => {
     const said = items.map((item) => `<config:config-item config:name="${item.split('=')[0]}" config:type="${/true|false/.test(item) ? 'boolean' : 'string'}">${item.split('=')[1]}</config:config-item>`).join('');
     const settings = said && `<office:settings><config:config-item-set config:name="ooo:configuration-settings">${said}</config:config-item-set></office:settings>`;
-    const document = await flat('<text:p>a</text:p>', { before: settings }), back = await again(document);
+    const parts = { mimetype: 'application/vnd.oasis.opendocument.text', 'content.xml': `<office:document-content ${NAMESPACES}><office:body><office:text/></office:body></office:document-content>`, 'settings.xml': `<office:document-settings ${NAMESPACES}>${settings}</office:document-settings>` };
+    const document = isFlat ? await flat('<text:p>a</text:p>', { before: settings }) : await odt.read!(await writeZip(Object.entries(parts).map(([name, part]) => ({ name, data: new TextEncoder().encode(part) })))), back = await again(document);
     const [one, two] = [document, back].map(({ settings: { olderSpacing, compatibility: { noLeading, doNotUseHTMLParagraphAutoSpacing: adds } } }) => ({ olderSpacing, noLeading, adds }));
     expect(two).toEqual(one);
     return one;
   };
-  expect(await spacing()).toEqual({ adds: true, olderSpacing: { emptySides: true, noneBelowHeaders: true } });
-  expect(await spacing('ChartAutoUpdate=true')).toEqual({ adds: true, noLeading: true, olderSpacing: { emptySides: true, noneBelowHeaders: true, belowCellText: 'nothing', linesAbove: true, fullFirstLines: true } });
+  expect(await spacing([])).toEqual({ adds: true, olderSpacing: { emptySides: true, noneBelowHeaders: true } });
+  expect(await spacing(['ChartAutoUpdate=true'])).toEqual({ adds: true, noLeading: true, olderSpacing: { emptySides: true, noneBelowHeaders: true, belowCellText: 'nothing', linesAbove: true, fullFirstLines: true } });
   const usual = ['InvertBorderSpacing=true', 'HeaderSpacingBelowLastPara=true', 'AddExternalLeading=true', 'AddParaSpacingToTableCells=true', 'AddParaLineSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true', 'PrinterIndependentLayout=high-resolution'];
-  expect(await spacing(...usual)).toEqual({ adds: true, noLeading: true });
-  expect(await spacing(...usual, 'UnxForceZeroExtLeading=false')).toEqual({ adds: true });
-  expect(await spacing('InvertBorderSpacing=true', 'HeaderSpacingBelowLastPara=true', 'AddExternalLeading=true', 'AddParaTableSpacing=false', 'AddParaTableSpacingAtStart=false', 'AddParaSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true'))
+  expect(await spacing(usual, false)).toEqual({ adds: true, noLeading: true });
+  expect(await spacing(usual)).toEqual({ adds: true }); // in one flat file it is as it was meant
+  expect(await spacing([...usual, 'UnxForceZeroExtLeading=false'], false)).toEqual({ adds: true });
+  expect(await spacing(['InvertBorderSpacing=true', 'HeaderSpacingBelowLastPara=true', 'AddExternalLeading=true', 'AddParaTableSpacing=false', 'AddParaTableSpacingAtStart=false', 'AddParaSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true']))
     .toEqual({ olderSpacing: { noneAtStart: true, belowCellText: 'space' } });
 });
 
@@ -342,6 +344,12 @@ test('a grid that only says how many lines a page has', async () => {
   expect(section.grid).toEqual({ type: 'lines', linePitch: 20 });
 });
 
+test('what is hidden is on no page, whatever page it asks for', async () => {
+  const styles = '<style:style style:name="P" style:family="paragraph" style:master-page-name="First"/>', masters = '<style:master-page style:name="First" style:page-layout-name="p"/><style:master-page style:name="Standard" style:page-layout-name="p"/>';
+  const { body } = await flat('<text:section text:name="S" text:display="none"><text:p text:style-name="P">a</text:p></text:section><text:p text:style-name="P">b</text:p>', { automatic: styles, masters });
+  expect(body.blocks.filter(isParagraph).map(({ props }) => props.section)).toEqual([undefined, undefined]);
+});
+
 test('a hidden section hides its tables, too', async () => {
   const document = await flat('<text:section text:name="S" text:display="none"><table:table><table:table-column/><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell></table:table-row></table:table></text:section><text:p>b</text:p>');
   const tables = ({ body }: WordDocument) => body.blocks.filter((block) => block.type === 'table') as unknown as Table[];
@@ -354,4 +362,29 @@ test('fields that are there without what they show show what the document says',
     + '<text:p><text:user-field-get text:name="Company"/>, <text:user-field-get text:name="Nothing"/>, <text:title/></text:p>');
   expect(plainText(document.body)).toBe('Acme, , ');
   expect(plainText((await again(document)).body)).toBe('Acme, , ');
+});
+
+test('a cell that is divided by a table in it makes rows and columns of the table', async () => {
+  const cell = (content: string): string => `<table:table-cell>${content}</table:table-cell>`, text = (content: string): string => cell(`<text:p>${content}</text:p>`), row = (...cells: string[]): string => `<table:table-row>${cells.join('')}</table:table-row>`;
+  const column = '<table:table-column table:number-columns-repeated="2"/>', part = `<table:table table:is-sub-table="true">${column}${row(text('1'), text('2'))}${row(text('3'), text('4'))}</table:table>`;
+  const document = await flat(`<table:table>${column}${row(text('a'), cell(part))}${row(text('b'), text('c'))}</table:table>`), [table] = document.body.blocks as unknown as Table[];
+  expect(table!.columns).toEqual([240.95, 120.475, 120.475]);
+  expect(table!.rows.map(({ cells }) => cells.map(({ props: { span = 1, merge }, content }) => [plainText(content), span, merge]))).toEqual([
+    [['a', 1, 'start'], ['1', 1, undefined], ['2', 1, undefined]], [['', 1, 'continue'], ['3', 1, undefined], ['4', 1, undefined]], [['b', 1, undefined], ['c', 2, undefined]],
+  ]);
+  expect((await again(document)).body.blocks).toEqual(document.body.blocks);
+});
+
+test('a header with a height that is said keeps it, with the gap below it', async () => {
+  const automatic = '<style:page-layout style:name="p"><style:page-layout-properties fo:margin="50pt"/><style:header-style><style:header-footer-properties svg:height="40pt" fo:margin-bottom="14pt"/></style:header-style></style:page-layout>';
+  const document = await flat('<text:p>b</text:p>', { automatic, masters: '<style:master-page style:name="Standard" style:page-layout-name="p"><style:header><text:p>a</text:p></style:header></style:master-page>' });
+  expect(document.section).toMatchObject({ marginTop: -90, headerDistance: 50, headerRoom: { least: 40, gap: 14, exact: true } });
+  expect((await again(document)).section).toEqual(document.section);
+});
+
+test('a list that names no style has bullets', async () => {
+  const document = await flat('<text:list><text:list-item><text:p>a</text:p><text:list><text:list-item><text:p>b</text:p></text:list-item></text:list></text:list-item></text:list>');
+  expect(paragraphs(document).map(({ props }) => props.list)).toEqual([{ id: 'List', level: 0 }, { id: 'List', level: 1 }]);
+  expect(document.listDefinitions['List']!.levels[1]).toMatchObject({ format: 'bullet', text: '•', paragraph: { indentStart: 54, indentFirst: -18 } });
+  expect((await again(document)).listDefinitions).toEqual(document.listDefinitions);
 });

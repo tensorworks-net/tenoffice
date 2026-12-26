@@ -344,7 +344,7 @@ export type TextDirection = 'horizontal' | 'down' | 'up' | 'eastAsian' | 'horizo
 
 // OpenDocument says where the text begins by what is above it: a header of at least that height, together with the gap
 // between it and the text, which stays however high the header becomes.
-export interface HeaderRoom { readonly least: number; readonly gap: number }
+export interface HeaderRoom { readonly least: number; readonly gap: number; readonly exact?: boolean } // exact: it never becomes higher
 export type PageMargins = Pick<SectionProps, 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'headerDistance' | 'footerDistance' | 'headerRoom' | 'footerRoom'>;
 export interface SectionProps {
   readonly start?: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage' | 'nextColumn';

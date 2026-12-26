@@ -2,14 +2,14 @@
 import { applyAll, type Op } from '../../core/document/op.ts';
 import { PIXELS_PER_POINT } from '../../core/paint/show.ts';
 import type { EditorInputOptions, Pointer } from '../../core/text/edit/input/index.ts';
-import type { EditContext, SheetSelection } from '../edit/selection.ts';
+import { select, type EditContext, type SheetSelection } from '../edit/selection.ts';
 import { geometryOf } from '../layout/geometry.ts';
 import type { SheetHit } from '../layout/hit.ts';
 import type { Workbook } from '../model.ts';
 import type { SheetDrawings } from './drawings.ts';
 import type { SheetView } from './moving.ts';
 import type { Written } from './picking.ts';
-import { sheetOf, type WorkbookSelection } from './selection.ts';
+import { isDrawn, sheetOf, type WorkbookSelection } from './selection.ts';
 
 export interface Editing extends Written {
   readonly isNew: boolean;                 // it began with typing over the cell, so that the arrows lead out of it
@@ -35,10 +35,13 @@ export interface SheetInputOptions extends EditorInputOptions<Workbook, Workbook
   readonly completes?: boolean;            // what is typed, by what stands in the column already. Default true
 }
 
+// A selection that is needed again later, when others have changed something: where it is then, or undefined if its sheet is gone.
+export type Held = () => SheetSelection | undefined;
+
 export type Actions = typeof import('./actions.ts');
 
 export class SheetState {
-  readonly #options: Pick<SheetInputOptions, 'view' | 'scale'>;
+  readonly #options: Pick<SheetInputOptions, 'editor' | 'view' | 'scale'>;
   #loading: Promise<SheetDrawings> | undefined;
   #begun: Promise<void> | undefined;
   #tried: { readonly of: Workbook; readonly trying: SheetState['trying']; readonly shown: Workbook } | undefined;
@@ -47,12 +50,12 @@ export class SheetState {
   actions: Actions | undefined;            // loaded when somebody begins to work here
   trying: ((document: Workbook) => readonly Op[]) | undefined; // what comes of dragging if it ends here: the size of a column
   extends = false;                         // F8: the arrows select as with Shift
-  adding: SheetSelection | undefined;      // Shift+F8: what stays selected beside what is selected next
+  adding: Held | undefined;                // Shift+F8: what stays selected beside what is selected next
   extended: SheetSelection | undefined;    // what was made larger last, for that end of it to be seen
   tabbed: { readonly column: number; readonly to: SheetSelection } | undefined; // where Tab began, for Enter goes back below that
   onlyValues = false;                      // Ctrl+Shift+V is on its way
 
-  constructor(options: Pick<SheetInputOptions, 'view' | 'scale'>) { this.#options = options; }
+  constructor(options: Pick<SheetInputOptions, 'editor' | 'view' | 'scale'>) { this.#options = options; }
 
   load(): Promise<SheetDrawings> {
     const { view, scale = () => PIXELS_PER_POINT } = this.#options;
@@ -68,6 +71,23 @@ export class SheetState {
       this.#begun = undefined;
       throw problem;
     });
+  }
+
+  hold(selection: SheetSelection): Held {
+    const { editor } = this.#options, { document } = editor, kept = editor.keep(selection);
+    return () => {
+      const now = editor.document === document ? selection : editor.restore(kept);
+      return now && !isDrawn(now) ? now : undefined;
+    };
+  }
+
+  // Somebody else may have deleted the sheet in which this one worked, and what was being written there with it. Then it goes on in
+  // the first that is to be seen.
+  settle(): void {
+    const { editor } = this.#options, { sheets } = editor.document;
+    if (editor.selection || !sheets.length) return;
+    this.editing = this.trying = undefined;
+    editor.selection = select(Math.max(0, sheets.findIndex(({ state = 'visible' }) => state === 'visible')), 'A1');
   }
 
   // Which sheet is looked at.

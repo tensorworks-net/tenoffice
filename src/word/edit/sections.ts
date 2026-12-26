@@ -117,8 +117,8 @@ function keepHeaders(document: WordDocument, gone: readonly number[]): Op[] {
 
 // What it takes besides, if operations delete the ends of sections.
 export function headersKept(document: WordDocument, ops: readonly Op[]): Op[] {
-  const inBody = ops.filter((op): op is TextOp => 'delta' in op && op.path.length === 1 && op.path[0] === 'body' && op.delta.some((item) => 'delete' in item));
-  if (!inBody.length) return [];
+  const inBody = ops.filter((op): op is TextOp => 'delta' in op && op.path.length === 1 && op.path[0] === 'body');
+  if (!inBody.some(({ delta }) => delta.some((item) => 'delete' in item))) return [];
   const goes = ({ to, last }: SectionAt): boolean => !last && inBody.reduce<number | undefined>((at, { delta }) => (at === undefined ? at : mapOffset(delta, at, 1, true)), to - 1) === undefined;
   return keepHeaders(document, sectionsOf(document).filter(goes).map(({ index }) => index));
 }

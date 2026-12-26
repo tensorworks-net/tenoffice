@@ -13,16 +13,26 @@ import { listenToClipboard, type Clipboard } from './clipboard.ts';
 import { pressOf, type KeyPress, type Press } from './keys.ts';
 import type { Input } from './kinds.ts';
 import { TextField } from './text-field.ts';
+import type { Pair, Phase, Touch, TouchUser } from './touch.ts';
+import { asMouse, listenToTouch } from './touching.ts';
 import type { Field, Typing } from './typing.ts';
 
 export type Command<D, S> = (document: D, selection: S) => Edit<S> | undefined; // undefined: it is not up to this
 
 export interface Pointer<S> {
   readonly event: MouseEvent;
-  readonly phase: 'down' | 'drag' | 'up';  // 'drag' again and again while the button is held beyond the edge of what is seen
+  readonly phase: Phase;                   // 'drag' again and again while the button is held beyond the edge of what is seen
   readonly clicks: number;                 // 2 for a double click, also while it is dragged on from there
   readonly down: MouseEvent;               // where the button was pressed
   readonly before: S | undefined;          // what was selected before that
+  readonly touch?: Exclude<Touch, 'pen'>;  // it is a finger. A pen is as good as a mouse
+}
+
+// Two fingers, where each came down and where it is now. `pinchOf` says what that comes to.
+export interface Pinching {
+  readonly phase: Phase;
+  readonly from: readonly [MouseEvent, MouseEvent];
+  readonly to: readonly [MouseEvent, MouseEvent];
 }
 
 // All but `field` and `type` may be left to nobody.
@@ -34,6 +44,10 @@ export interface Commands<D, S> {
   readonly key?: (document: D, selection: S, event: KeyPress) => Edit<S> | undefined; // asked before `press`, for what a key means only here
   readonly press?: (document: D, selection: S, press: Press) => Edit<S> | undefined;
   readonly point?: (document: D, selection: S | undefined, pointer: Pointer<S>) => Edit<S> | undefined;
+  // Whether a finger that goes down there takes something along as soon as it moves. Absent, or false: it scrolls.
+  readonly grabs?: (document: D, selection: S | undefined, at: MouseEvent) => boolean;
+  readonly pinch?: (document: D, selection: S | undefined, pinching: Pinching) => Edit<S> | undefined; // undefined for 'down': two fingers there are not for what is selected
+  readonly cancel?: (document: D, selection: S | undefined) => Edit<S> | undefined; // of `point` or `pinch`: something else has come between
   readonly copy?: (document: D, selection: S) => Clipboard | undefined;
   readonly paste?: (clipboard: Clipboard, files: readonly File[]) => Promise<Command<D, S> | undefined>;
 }
@@ -45,6 +59,8 @@ export interface EditorInputOptions<D, S> {
   readonly label?: string;                 // what the text is called for those who do not see it: 'Document'
   // What every edit goes through before it is done: `tracked` in Word, `settled` on slides.
   readonly through?: (document: D, selection: S, edit: Edit<S>) => Edit<S>;
+  readonly menu?: (at: MouseEvent) => void; // a finger or a pen was held down there, and what is there is selected now
+  readonly pinched?: (pinching: Pinching) => void; // by two fingers that no command wants: the page is to be zoomed. Absent: the browser does that
 }
 
 export class EditorInput<D, S> {
@@ -130,6 +146,7 @@ export class EditorInput<D, S> {
       if (this.#ask((document, selection) => commands.key?.(document, selection, event)) || (press && this.#press(press))) event.preventDefault();
     }, { signal });
     element.addEventListener('mousedown', (event) => { this.#point(event, element, signal); }, { signal });
+    if (commands.point) listenToTouch(element, this.#touched(element, signal), signal);
     listenToClipboard(field.element, {
       copy: () => (editor.selection === undefined ? undefined : commands.copy?.(editor.document, editor.selection)),
       cut: () => { this.#do({ does: 'cut' }); },
@@ -171,31 +188,49 @@ export class EditorInput<D, S> {
     return isKnown;
   }
 
-  #point(down: MouseEvent, element: HTMLElement, signal: AbortSignal): void {
-    const { point } = this.#commands, { editor } = this.#options;
-    if (!point || down.button !== 0) return;
-    down.preventDefault();                 // or the browser takes the focus away, and selects something itself
-    const before = editor.selection, clicks = Math.max(1, down.detail);
-    const tell = (event: MouseEvent, phase: Pointer<S>['phase']): void => {
-      const edit = point(editor.document, editor.selection, { event, phase, clicks, down, before });
-      if (!edit) return;
-      if (edit.ops.length) this.run(() => edit);
-      else this.select(edit.selection);
+  #done(edit: Edit<S> | undefined): boolean {
+    if (edit?.ops.length) this.run(() => edit);
+    else if (edit) this.select(edit.selection);
+    return edit !== undefined;
+  }
+
+  // What is to be told of a button or a finger that has gone down there. `tell` answers whether the document is another now.
+  #taken(down: MouseEvent, element: HTMLElement, clicks: number, touch?: Pointer<S>['touch']): { readonly tell: (event: MouseEvent, phase: Phase) => boolean; readonly stop: () => void } {
+    const { editor } = this.#options, before = editor.selection, scroller = scrollerOf(element);
+    let timer: ReturnType<typeof setTimeout> | undefined, isOver = false;
+    const tell = (event: MouseEvent, phase: Phase): boolean => {
+      clearTimeout(timer);
+      const { scrollLeft, scrollTop } = scroller, old = editor.document;
+      this.#done(this.#commands.point!(old, editor.selection, { event, phase, clicks, down, before, ...(touch && { touch }) }));
+      const [x, y] = phase === 'drag' && !isOver ? beyond(element, event) : [0, 0];
+      // What is selected there scrolls the element, so that something else is under the pointer then. But in the margin of a page it is
+      // the same line all the time.
+      if (x || y) {
+        timer = setTimeout(() => {
+          if (scroller.scrollLeft === scrollLeft && scroller.scrollTop === scrollTop) scroller.scrollBy(x * STEP, y * STEP);
+          tell(event, phase);
+        }, 50);
+      }
+      return editor.document !== old;
     };
+    return { tell, stop: () => { isOver = true; clearTimeout(timer); } };
+  }
+
+  #point(down: MouseEvent, element: HTMLElement, signal: AbortSignal): void {
+    if (!this.#commands.point || down.button !== 0) return;
+    down.preventDefault();                 // or the browser takes the focus away, and selects something itself
+    const { tell, stop } = this.#taken(down, element, Math.max(1, down.detail));
     tell(down, 'down');
     this.focus();
     const released = new AbortController(), over = AbortSignal.any([signal, released.signal]), options = { signal: over }, page = element.ownerDocument;
-    let last = down, timer: ReturnType<typeof setTimeout> | undefined;
-    const drag = (event: MouseEvent): void => {
-      last = event;
-      clearTimeout(timer);
-      tell(event, 'drag');
-      // What it selected there has scrolled the element, so that something else is under the pointer now.
-      if (!over.aborted && isBeyond(element, event)) timer = setTimeout(drag, 50, event);
-    };
-    over.addEventListener('abort', () => { clearTimeout(timer); });
+    let last = down;
+    over.addEventListener('abort', stop);
     page.addEventListener('mousemove', (event) => {
-      if (event.buttons & 1) return drag(event);
+      if (event.buttons & 1) {
+        last = event;
+        tell(event, 'drag');
+        return;
+      }
       released.abort();                    // it was let go of where nobody told us
       tell(last, 'up');
     }, options);
@@ -205,16 +240,57 @@ export class EditorInput<D, S> {
       tell(event, 'up');
     }, options);
   }
+
+  // Fingers and pens. The focus, and with it the keyboard on the screen, waits until something was done.
+  #touched(element: HTMLElement, signal: AbortSignal): TouchUser {
+    const { editor, menu, pinched } = this.#options, { grabs, pinch, cancel } = this.#commands, page = element.ownerDocument;
+    let taken: { readonly tell: (event: MouseEvent, phase: Phase) => boolean; readonly stop: () => void } | undefined, hasChanged = false, isOurs = false;
+    const leave = (): void => { taken?.stop(); taken = undefined; };
+    signal.addEventListener('abort', leave);
+    return {
+      grabs: (at) => grabs?.(editor.document, editor.selection, asMouse(at, page)) ?? false,
+      press: (at, phase, clicks, touch) => {
+        const event = asMouse(at, page, clicks);
+        if (phase === 'down') taken = this.#taken(event, element, clicks, touch === 'pen' ? undefined : touch);
+        const { tell } = taken!;
+        if (phase === 'up') leave();
+        hasChanged = tell(event, phase);
+        if (phase === 'up') this.focus();
+      },
+      held: (at) => { if (!hasChanged) menu?.(asMouse(at, page)); },
+      cancel: () => {
+        leave();
+        this.#done(cancel?.(editor.document, editor.selection));
+      },
+      pinch: (phase, from, to) => {
+        const mouse = ([a, b]: Pair): Pinching['from'] => [asMouse(a, page), asMouse(b, page)], pinching = { phase, from: mouse(from), to: mouse(to) };
+        const isWanted = (phase === 'down' || isOurs) && this.#done(pinch?.(editor.document, editor.selection, pinching));
+        if (phase === 'down') isOurs = isWanted;
+        if (!isOurs) pinched?.(pinching);
+        return isOurs || pinched !== undefined;
+      },
+    };
+  }
 }
 
-// Whether a point is outside of what is seen of an element, which others around it may scroll.
-function isBeyond(element: HTMLElement, { clientX: x, clientY: y }: MouseEvent): boolean {
+const STEP = 40;
+
+// On which sides a point is outside of what is seen of an element, which others around it may scroll: -1 to the left or above, 1 to the
+// right or below.
+function beyond(element: HTMLElement, { clientX, clientY }: MouseEvent): readonly [x: number, y: number] {
   const { innerWidth, innerHeight } = element.ownerDocument.defaultView!;
-  if (x <= 0 || y <= 0 || x >= innerWidth - 1 || y >= innerHeight - 1) return true; // where the window ends the pointer may not get any further
+  let left = 1, top = 1, right = innerWidth - 1, bottom = innerHeight - 1; // where the window ends the pointer may not get any further
   for (let around: HTMLElement | null = element; around; around = around.parentElement) {
     if (getComputedStyle(around).overflow === 'visible') continue;
-    const { left, right, top, bottom } = around.getBoundingClientRect();
-    if (x < left || x > right || y < top || y > bottom) return true;
+    const box = around.getBoundingClientRect();
+    [left, top, right, bottom] = [Math.max(left, box.left), Math.max(top, box.top), Math.min(right, box.right), Math.min(bottom, box.bottom)];
   }
-  return false;
+  return [clientX < left ? -1 : clientX >= right ? 1 : 0, clientY < top ? -1 : clientY >= bottom ? 1 : 0];
+}
+
+function scrollerOf(element: HTMLElement): Element {
+  for (let around: HTMLElement | null = element; around; around = around.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(around).overflow) && (around.scrollHeight > around.clientHeight || around.scrollWidth > around.clientWidth)) return around;
+  }
+  return element.ownerDocument.scrollingElement ?? element;
 }

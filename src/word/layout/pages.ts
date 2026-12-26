@@ -69,7 +69,7 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
   };
 }
 
-const roomOf = ({ least, gap }: HeaderRoom, content: number): number => Math.max(least, content + gap);
+const roomOf = ({ least, gap, exact }: HeaderRoom, content: number): number => (exact ? least : Math.max(least, content + gap));
 
 // With what floats in it, for the text of the page to go around.
 function layHeader(

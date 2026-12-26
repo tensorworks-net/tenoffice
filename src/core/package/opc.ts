@@ -1,6 +1,7 @@
 // Open Packaging Conventions: the zip of parts, content types and relationships that every OOXML file is.
 import { isFlat, readFlat, writeFlat } from './flat.ts';
 import { inflate } from './inflate.ts';
+import { Repeats } from './room.ts';
 import { child, decodePieces, elements, parseXml, writeXml, xml, XmlError, type XmlElement } from './xml.ts';
 import { isZip, type PackedFile, packText, readZip, writeZip, type ZipEntry } from './zip.ts';
 
@@ -21,16 +22,21 @@ const STRICT_RELATIONSHIPS = 'http://purl.oclc.org/ooxml/officeDocument/relation
 // part is inflated when first read.
 export class Package {
   readonly #parts = new Map<string, Part>();
-  readonly #relationships = new Map<string, Relationship[]>();
+  readonly #relationships = new Map<string, Relationships>();
 
   // A zip, or a package in one XML file.
-  static read(data: Uint8Array): Package {
+  static read(file: Uint8Array): Package {
     const result = new Package();
-    if (!isZip(data) && isFlat(data)) {
-      for (const part of readFlat(data)) result.set(decodeName(part.name), part.type, part.data);
+    if (!isZip(file) && isFlat(file)) {
+      const repeats = new Repeats();
+      for (const { name, type, data } of readFlat(file)) {
+        let isAgain = false;
+        const read = (): Uint8Array => { repeats.count(data.length, isAgain); isAgain = true; return data; }, key = decodeName(name);
+        result.#parts.set(key.toLowerCase(), { name: key, type, source: { read } });
+      }
       return result;
     }
-    const entries = readZip(data);
+    const entries = readZip(file);
     const defaults = new Map<string, string>(), overrides = new Map<string, string>();
     const types = [...entries.values()].find((entry) => entry.name.toLowerCase() === '[content_types].xml');
     if (types) {
@@ -95,16 +101,20 @@ export class Package {
 
   // The relationships of a part, or of the package itself with ''.
   relationships(source: string): readonly Relationship[] {
+    return this.#related(source).all;
+  }
+
+  #related(source: string): Relationships {
     const key = source.toLowerCase();
     let found = this.#relationships.get(key);
     if (!found) {
-      this.#relationships.set(key, (found = []));
+      this.#relationships.set(key, (found = new Relationships()));
       for (const element of this.#relationshipsIn(relationshipsOf(source))) {
         const { Id = '', Type = '', Target = '', TargetMode } = element.attributes;
         const type = Type.slice(Type.lastIndexOf('/') + 1);
         const external = TargetMode === 'External';
         const common = Type.startsWith(RELATIONSHIPS) || Type.startsWith(STRICT_RELATIONSHIPS) || Type.startsWith(PACKAGE_RELATIONSHIPS);
-        found.push({
+        found.add({
           id: Id,
           type,
           target: external ? Target : resolveTarget(source, Target),
@@ -128,7 +138,7 @@ export class Package {
   }
 
   relationship(source: string, id: string | undefined): Relationship | undefined {
-    return id === undefined ? undefined : this.relationships(source).find((relationship) => relationship.id === id);
+    return id === undefined ? undefined : this.#related(source).withId(id);
   }
 
   // The part a source refers to by a type of relationship, e.g. related('/word/document.xml', 'styles').
@@ -138,17 +148,18 @@ export class Package {
 
   // Adds a relationship, or finds the one there is, and returns its id.
   relate(source: string, type: string, target: string, options: { external?: boolean; uri?: string; id?: string } = {}): string {
-    const existing = this.relationships(source) as Relationship[];
-    const same = existing.find((r) => r.type === type && r.target === target && !r.external === !options.external);
+    const existing = this.#related(source), same = existing.to(type, target, options.external);
     if (same && (options.id === undefined || same.id === options.id)) return same.id;
-    let id = options.id;
-    for (let i = existing.length + 1; id === undefined; i++) if (!existing.some((r) => r.id === `rId${i}`)) id = `rId${i}`;
-    existing.push({ id, type, target, ...(options.external && { external: true }), ...(options.uri && { uri: options.uri }) });
+    let { id } = options;
+    for (let i = existing.all.length + 1; id === undefined; i++) if (!existing.withId(`rId${i}`)) id = `rId${i}`;
+    existing.add({ id, type, target, ...(options.external && { external: true }), ...(options.uri && { uri: options.uri }) });
     return id;
   }
 
   unrelate(source: string, id: string): void {
-    this.#relationships.set(source.toLowerCase(), this.relationships(source).filter((relationship) => relationship.id !== id));
+    const rest = new Relationships();
+    for (const relationship of this.relationships(source)) if (relationship.id !== id) rest.add(relationship);
+    this.#relationships.set(source.toLowerCase(), rest);
   }
 
   write(): Uint8Array<ArrayBuffer> {
@@ -194,7 +205,25 @@ export class Package {
 
 const RELS = 'application/vnd.openxmlformats-package.relationships+xml';
 
-type Part = { readonly name: string; readonly type: string } & ({ readonly source: ZipEntry } | { readonly data: Uint8Array } | PackedFile);
+// Those of one part. Every picture and every link in it has one, so there may be many. Of two that are the same the first counts.
+class Relationships {
+  readonly all: Relationship[] = [];
+  readonly #byId = new Map<string, Relationship>();
+  readonly #byTarget = new Map<string, Relationship>();
+
+  add(one: Relationship): void {
+    const key = keyOf(one.type, one.target, one.external);
+    this.all.push(one);
+    if (!this.#byId.has(one.id)) this.#byId.set(one.id, one);
+    if (!this.#byTarget.has(key)) this.#byTarget.set(key, one);
+  }
+
+  withId(id: string): Relationship | undefined { return this.#byId.get(id); }
+  to(type: string, target: string, external?: boolean): Relationship | undefined { return this.#byTarget.get(keyOf(type, target, external)); }
+}
+const keyOf = (type: string, target: string, external = false): string => `${type}\n${external}\n${target}`;
+
+type Part = { readonly name: string; readonly type: string } & ({ readonly source: Pick<ZipEntry, 'pieces'> & { read(): Uint8Array } } | { readonly data: Uint8Array } | PackedFile);
 
 const contentOf = (part: Part): Uint8Array => ('data' in part ? part.data : 'body' in part ? inflate(part.body, part.size) : part.source.read());
 

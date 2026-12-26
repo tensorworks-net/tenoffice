@@ -1,7 +1,7 @@
 // Documents with drawings of many parts, and how long they take to open, to lay out and to paint:
 // `./dev long node tools/drawing/slowest.ts [part of a path] [--least 400] [--every 1] [--most 10] [--app word]`. Of those with
 // so many things to paint on one page or sheet, the slowest of each application, by the page that takes longest. In processor
-// time, for the servers are never idle; pictures are not decoded.
+// time, for the servers are never idle; pictures are not decoded. slowest.browser.ts opens some of them in Chromium.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -39,7 +39,7 @@ async function timed<T>(work: () => T | Promise<T>): Promise<readonly [T, number
   return [result, (user + system) / 1000];
 }
 
-interface Taken { readonly app: string; readonly path: string; readonly drawings: number; readonly commands: number; readonly pages: number; readonly open: number; readonly layout: number; readonly paint: number; readonly items: number }
+interface Taken { readonly app: string; readonly path: string; readonly drawings: number; readonly commands: number; readonly pages: number; readonly open: number; readonly layout: number; readonly paint: number; readonly items: number; readonly fullest: number }
 const all: Taken[] = [];
 let files = 0, isStopped = false;
 process.on('SIGTERM', () => { isStopped = true; });
@@ -54,7 +54,7 @@ for (const { path } of (await corpus()).filter(({ path: name, app }) => name.inc
     if (drawings < Number(least) && commands < 20 * Number(least)) continue;
     // Slides are laid out one by one; documents before the first page is there.
     const [iterator, before] = await timed(async () => (await pagesOf(opened, { fonts: fontsOf(opened.document) }))[Symbol.iterator]());
-    let paint = 0, items = 0, layout = 0, pages = 0;
+    let paint = 0, items = 0, layout = 0, pages = 0, fullest = 0;
     for (; pages < MOST_PAGES && !isStopped; pages++) {
       const [{ done, value: page }, time] = await timed(() => iterator.next());
       if (done) break;
@@ -62,10 +62,10 @@ for (const { path } of (await corpus()).filter(({ path: name, app }) => name.inc
       layout = Math.max(layout, time + (pages ? 0 : before));
       if (count < items / 2) continue;
       paint = Math.max(paint, (await timed(() => paintScene(canvas(page.width, page.height).context, page.scene, paintOptions)))[1]);
-      items = Math.max(items, count);
+      if (count > items) [items, fullest] = [count, pages + 1];
     }
     if (items < Number(least)) continue;
-    all.push({ app: opened.app, path, drawings, commands, pages, open, layout, paint, items });
+    all.push({ app: opened.app, path, drawings, commands, pages, open, layout, paint, items, fullest });
     console.error(JSON.stringify(all.at(-1)));
   } catch { /* the other scripts say what cannot be read */ }
 }
@@ -74,6 +74,6 @@ console.log(`${files} files, ${all.length} with at least ${least} things on a pa
 for (const app of APPS) for (const part of ['open', 'layout', 'paint'] as const) {
   console.log(`\n${app}, ${part}`);
   for (const one of all.filter((each) => each.app === app).sort((a, b) => b[part] - a[part]).slice(0, Number(most))) {
-    console.log(`  ${Math.round(one[part])} ms  ${one.path}: ${one.drawings} drawings, ${one.commands} commands of outlines, ${one.items} items on the fullest of ${one.pages} pages`);
+    console.log(`  ${Math.round(one[part])} ms  ${one.path}: ${one.drawings} drawings, ${one.commands} commands of outlines, ${one.items} items on page ${one.fullest} of ${one.pages}`);
   }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { newChart, setLegend, type ChartSelection } from '../../core/chart/edit/index.ts';
-import { layoutChart } from '../../core/chart/paint/index.ts';
+import { newChart, setLabels, setLegend, setTitle, type ChartSelection } from '../../core/chart/edit/index.ts';
+import { boundsOfElement, layoutChart, type ChartElement } from '../../core/chart/paint/index.ts';
+import { paintChart } from '../../core/chart/paint/paint.ts';
 import type { ChartFrame, Drawing, Group, Shape, TableFrame } from '../../core/drawing/model.ts';
 import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { insertDiagram, pointsOfText } from '../../core/drawing/edit/diagram/index.ts';
@@ -10,7 +11,7 @@ import type { Point } from '../../core/drawing/edit/transform.ts';
 import { painters } from '../../core/drawing/paint/testing.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { encodePng } from '../../core/image/png.ts';
-import { typeText, caret as caretAt } from '../../core/text/edit/index.ts';
+import { typeText, caret as caretAt, type TextSelection } from '../../core/text/edit/index.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
@@ -380,6 +381,76 @@ describe('in a chart', () => {
     me.press({ does: 'escape' });
     release();
     expect([me.shown, chart(me)!.element]).toEqual([me.document, { element: 'legend' }]);
+  });
+
+  // A chart with a title of its own, an automatic one on its first axis, and a label on each point.
+  const written = async (): Promise<Person> => {
+    const at = { path: ['shapes', 0] }, blankChart = { shapes: [{ type: 'chart', id: 'c', frame: { x: 100, y: 100, width: 400, height: 300 }, chart: newChart('column') } as ChartFrame] };
+    let page = after(blankChart, setTitle(blankChart, at, 'Sales in May'));
+    const { id } = page.shapes[0]!.chart.axes[0]!;
+    page = after(page, { ops: [{ path: ['shapes', 0, 'chart', 'axes', 0, 'title'], set: {} }] });
+    page = after(page, setLabels(page, { ...at, element: { element: 'labels', series: 0 } }, { showValue: true }));
+    const me = new Person(on(page.shapes[0]!), withCharts);
+    expect(id).toBe(page.shapes[0]!.chart.axes[0]!.id);
+    me.click([110, 110]);
+    me.commands.field(me.document, me.selection);
+    await me.desk.loadCharts();
+    return me;
+  };
+  const withCharts: SlideEnvironment = { ...environment, charts: paintChart };
+  const shownIn = (me: Person): ChartFrame['chart'] => (me.document.slides[0]!.shapes[0] as ChartFrame).chart;
+  const middleOf = (me: Person, element: ChartElement): Point => {
+    const { sheet } = me.desk.view(me.document)!, { x, y, width, height } = boundsOfElement(layoutChart(shownIn(me), 400, 300, chartEnvironmentFor(sheet, withCharts)), element)!;
+    return [100 + x + width / 2, 100 + y + height / 2];
+  };
+
+  test('a second click on its title goes into it', async () => {
+    const me = await written(), at = middleOf(me, { element: 'title' });
+    me.click(at);
+    expect([chart(me)!.element, me.selected]).toEqual([{ element: 'title' }, '0']);
+    me.click(at);
+    expect(me.selected).toMatch(/^0\.chart\.title: [56789]$/);
+    expect(chart(me)!.element).toEqual({ element: 'title' }); // whose box is still to be seen
+    expect(caretOf(me.desk.view(me.document)!, me.selection as TextSelection)!.from[1]).toBeCloseTo(at[1] - (caretOf(me.desk.view(me.document)!, me.selection as TextSelection)!.to[1] - at[1]), 0);
+    me.press({ does: 'move', to: 'home', extend: false });
+    me.type('Our ');
+    expect(plainText(shownIn(me).title!.text!)).toBe('Our Sales in May\n');
+    me.click(middleOf(me, { element: 'title' }), { clicks: 2 });
+    me.type('x');
+    expect(plainText(shownIn(me).title!.text!)).toMatch(/^Our (x in May|Sales x May|Sales in x)\n$/);
+    me.press({ does: 'escape' });
+    expect([me.selected, chart(me)!.element]).toEqual(['0', { element: 'title' }]);
+    me.press({ does: 'escape' });
+    expect([me.selected, chart(me)!.element]).toEqual(['0', undefined]);
+  });
+
+  test('typing with a part selected replaces its words, also those that it had by itself', async () => {
+    const me = await written(), id = shownIn(me).axes[0]!.id, axisTitle = { element: 'axisTitle', axis: id } as const, label = { element: 'label', series: 0, point: 1 } as const;
+    me.click(middleOf(me, axisTitle));
+    expect(chart(me)!.element).toEqual(axisTitle);
+    me.type('Weeks');
+    expect([plainText(shownIn(me).axes[0]!.title!.text!), me.selected]).toEqual(['Weeks\n', '0.chart.axes.0.title: 5']);
+    me.press({ does: 'escape' });
+    me.click(middleOf(me, label));
+    me.press({ does: 'edit' });
+    expect(me.selected).toBe('0.chart.series.0.labels.points.1: 0-3');
+    me.input({ does: 'toggle', what: 'bold' });
+    expect(shownIn(me).series[0]!.labels!.points![1]!.text!.blocks[0]).toMatchObject({ content: [{ text: '2.5', props: { bold: true } }] });
+    me.type('best');
+    expect([plainText(shownIn(me).series[0]!.labels!.points![1]!.text!), shownIn(me).series[0]!.labels!.points![2]]).toEqual(['best\n', undefined]);
+  });
+
+  test('a title is dragged, not written in, and who empties it writes on in its place', async () => {
+    const me = await written(), at = middleOf(me, { element: 'title' });
+    me.click(at);
+    me.drag([at, [at[0] - 50, at[1] + 20]]);
+    expect([me.selected, shownIn(me).title!.layout]).toEqual(['0', expect.objectContaining({ x: expect.any(Number) })]);
+    me.press({ does: 'edit' });
+    expect(me.selected).toBe('0.chart.title: 0-12');
+    me.input({ does: 'delete', unit: 'letter', direction: -1 });
+    expect(caretOf(me.desk.view(me.document)!, me.selection as TextSelection)).toBeDefined();
+    me.type('New');
+    expect(plainText(shownIn(me).title!.text!)).toBe('New\n');
   });
 });
 

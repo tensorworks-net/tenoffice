@@ -53,8 +53,10 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> {
   readonly #cursor: ReturnType<typeof sheetCommands>['cursor'];
 
   constructor(options: SheetInputOptions, state = new SheetState(options)) {
-    const writing = writingIn(options, state), commands = sheetCommands(options, state, writing);
-    super(options, commands);
+    const writing = writingIn(options, state), begun = state.begin(); // now, for the first click may be the first that happens here
+    begun.catch(() => {});                 // and when somebody clicks it is tried again
+    const commands = sheetCommands(options, state, writing, (command) => { state.begin().then(() => { this.run(command); }).catch(() => {}); });
+    super({ ...options, changed: () => { state.settle(); options.changed?.(); } }, commands);
     this.#state = state;
     this.#options = options;
     this.#writing = writing;

@@ -3,7 +3,7 @@
 import { fromLight } from '../color.ts';
 import type { Media } from '../document/document.ts';
 import { rectPath, type Item } from '../paint/scene.ts';
-import { InflateError, unzlib } from '../package/inflate.ts';
+import { InflateError, unzlibSome } from '../package/inflate.ts';
 import { decodeFax } from './fax.ts';
 import { checkSize, createRaster, turnRaster, type Raster } from './raster.ts';
 import { Recorder, type RawPicture } from './recorder.ts';
@@ -66,6 +66,7 @@ function readLayout(data: Uint8Array, directory: Directory): Layout {
   const separate = directory.value(PLANES, 1) === 2, tiled = directory.values(TILES).length > 0;
   const across = tiled ? directory.value(TILE_WIDTH, width) : width, down = tiled ? directory.value(TILE_HEIGHT, height) : Math.min(height, directory.value(ROWS_PER_STRIP, height) || height);
   checkSize(across, down);
+  checkSize(across * Math.ceil(width / across), down * Math.ceil(height / down)); // tiles can be 1 wide, and each higher than all of the picture
   const offsets = directory.values(tiled ? TILES : STRIPS), lengths = directory.values(tiled ? TILE_LENGTHS : STRIP_LENGTHS);
   // Without a length, or with one of 0, a block goes on to the next one or the end.
   const part = (i: number): Uint8Array => {
@@ -105,8 +106,8 @@ const COMPRESSIONS: Readonly<Record<number, Unpack>> = {
   3: (data, _, { columns, rows, options }) => decodeFax(data, { columns, rows, scheme: options & 1 ? 'g3-mixed' : 'g3' }),
   4: (data, _, { columns, rows }) => decodeFax(data, { columns, rows, scheme: 'g4' }),
   5: lzw,
-  8: unzlib,
-  32946: unzlib,
+  8: unzlibSome,
+  32946: unzlibSome,
   32773: (data, length) => packBits(data, length),
 };
 

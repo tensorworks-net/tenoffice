@@ -8,7 +8,8 @@ import { bodiesOf, lay, wordDocument, type Parts } from './testing.ts';
 const cell = (text: string | readonly Block[], props: CellProps = {}) => ({ props, content: richText(text) });
 const tableOf = (rows: readonly TableRow[], props: TableProps = {}, columns: readonly number[] = [50, 50]): Block =>
   ({ type: 'table', block: true, columns, props, rows }) as unknown as Block;
-const rowsOf = (count: number): TableRow[] => Array.from({ length: count }, (_, i) => ({ props: {}, cells: [cell(`${i}`), cell('text')] }));
+// The columns ask for their width: else they would become others with their text, and every row with them.
+const rowsOf = (count: number): TableRow[] => Array.from({ length: count }, (_, i) => ({ props: {}, cells: [cell(`${i}`, { width: 50 }), cell('text', { width: 50 })] }));
 const line = { style: 'single', width: 1 };
 
 const edited = (document: WordDocument, change: (rows: TableRow[]) => void): WordDocument => {
@@ -98,4 +99,11 @@ test.each(Object.keys(KINDS))('after random edits a table looks as if laid out a
     layout.finish();
     expect(sceneOf(layout), `edit ${i}`).toEqual(sceneOf(lay(structuredClone(layout.document))));
   }
+});
+
+test('columns that go by their text become wider with it, in all rows', () => {
+  const rows = (text: string) => ['a', text].map((one) => ({ props: {}, cells: [cell(one), cell('b')] })), document = wordDocument([paragraph('before'), tableOf(rows('b')), paragraph('after')]);
+  const layout = lay(document), next = layout.update(edited(document, typedIn(1, 'a word', 0))).finish(), edgesOf = (one: WordLayout) => one.context.table(formatOf(one), 100, one.context.anywhere).grid.edges;
+  expect(edgesOf(next)[1]).toBeGreaterThan(edgesOf(layout)[1]!);
+  expect(edgesOf(next)).toEqual(edgesOf(lay(structuredClone(next.document))));
 });

@@ -7,6 +7,7 @@ import type { Grip, Grips } from './grips.ts';
 export interface GripLook {
   readonly zoom?: number;                  // pixels for a unit
   readonly color?: Rgba;
+  readonly size?: number;                  // of the grips, in times what a mouse needs
 }
 
 type At = readonly [x: number, y: number];
@@ -29,7 +30,12 @@ const LOOKS: Readonly<Record<Grip['does'], readonly [form: typeof circle, radius
 };
 const HELD: Partial<Record<Grip['does'], Rgba>> = { end: GREEN, point: RED };
 
-export function paintGrips({ outlines, grips }: Grips, dragged?: Dragged, { zoom = 1, color = BLUE }: GripLook = {}): Scene {
+// What a finger takes one end of a selection by.
+export const paintKnob = (at: At, [from, to]: readonly [At, At], radius: number, color: Rgba): Scene => [
+  { type: 'path', path: line(from, to), stroke: { paint: solid(color), width: radius / 4 } }, { type: 'path', path: circle(at, radius), fill: solid(color) },
+];
+
+export function paintGrips({ outlines, grips }: Grips, dragged?: Dragged, { zoom = 1, color = BLUE, size = 1 }: GripLook = {}): Scene {
   const pixel = 1 / zoom, stroke = (of: Rgba, more: Partial<Stroke> = {}): Stroke => ({ paint: solid(of), width: pixel, ...more }), dash = [3 * pixel, 3 * pixel];
   const draw = (path: PathData, more: Partial<PathItem>): Item => ({ type: 'path', path, ...more });
   const isShown = ({ does }: Grip): boolean => !dragged || does === 'end' || does === 'point' || does === 'crop'; // the others would only hide what comes of it
@@ -39,7 +45,7 @@ export function paintGrips({ outlines, grips }: Grips, dragged?: Dragged, { zoom
     ...shown.flatMap(({ at, from }) => (from ? draw(line(from, at), { stroke: stroke(color) }) : [])),
     ...shown.flatMap(({ grip, at, isHeld }) => {
       const [form, radius, fill] = LOOKS[grip.does], isControl = grip.does === 'point' && grip.side;
-      return fill ? draw(form(at, radius * pixel), { fill: solid((isHeld && HELD[grip.does]) || (isControl ? WHITE : fill)), stroke: stroke(isControl ? BLACK : color) }) : [];
+      return fill ? draw(form(at, radius * size * pixel), { fill: solid((isHeld && HELD[grip.does]) || (isControl ? WHITE : fill)), stroke: stroke(isControl ? BLACK : color) }) : [];
     }),
     ...sites.map((at) => draw(circle(at, 3 * pixel), { fill: solid(BLACK), stroke: stroke(WHITE) })),
     ...lines.map(({ axis, at, from, to }) => draw(axis === 'x' ? line([at, from], [at, to]) : line([from, at], [to, at]), { stroke: stroke(RED, { dash }) })),

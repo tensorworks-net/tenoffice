@@ -167,6 +167,11 @@ export class ListBook {
   }
 }
 
+// What lists are that name no style: bullets, each level a quarter of an inch further in.
+export const USUAL_LIST: XmlElement = xml('text:list-style', { 'style:name': 'List' }, Array.from({ length: 10 }, (_, i) =>
+  xml('text:list-level-style-bullet', { 'text:level': i + 1, 'text:bullet-char': '•' },
+    xml('style:list-level-properties', { 'text:space-before': `${18 * (i + 1)}pt`, 'text:min-label-width': '18pt' }), xml('style:text-properties', { 'fo:font-family': 'OpenSymbol' }))));
+
 // ---- writing ----
 
 export function writeListStyle(definition: ListDefinition, name: string | undefined, out: OdfOutput, label: (look: CharacterProps) => string | undefined): XmlElement {

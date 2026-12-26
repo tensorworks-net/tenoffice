@@ -99,7 +99,7 @@ try {
   const box = (await slide(0).boundingBox())!, at = (x: number, y: number) => ({ position: { x: box.width * x, y: box.height * y } });
   await page.getByRole('button', { name: 'Shape' }).first().click();
   await until(page, 'a shape of Ann is with Bob', SHAPES, [3, 3]);
-  await slide(1).click(at(0.5, 0.35));
+  await slide(1).click(at(0.5, 0.43)); // in the title
   await page.keyboard.type('Hey! ');
   await until(page, 'what Bob writes is with Ann', `links.map(({ editor }) => JSON.stringify(editor.document.slides[0].shapes).includes('Hey! '))`, [true, true]);
   await until(page, 'and she sees him there', NAMES, ['Bob']);

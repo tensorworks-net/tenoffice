@@ -76,6 +76,8 @@ export class Styles {
       else if (value.includes('em') && !name.startsWith('--') && name !== 'font-family') value = absolute(value, size);
       setEntry(own, name, setEntry(style, name, value));
     }
+    // A table is moved by what is around it, its cells are not.
+    if (element.name === 'table' && style['text-align']?.startsWith('-')) delete style['text-align'];
     const names = parent?.names.has(element.name) ? parent.names : new Set([...parent?.names ?? [], element.name]);
     return { element, ...(parent && { parent }), own, style, size, names };
   }

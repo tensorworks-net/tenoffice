@@ -5,7 +5,8 @@ import { solid, type Item, type Paint, type PathData } from '../../core/paint/sc
 import type { Rgba } from '../../core/color.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 
-const THIN = 0.75, SMALL_GAP = 0.75, LARGE_LINE = 1.5;
+const THIN = 0.75, SMALL_GAP = 0.75, LARGE_LINE = 1.5, LARGE_FROM = 3;
+const edge = (w: number): number => (w < LARGE_FROM ? THIN : LARGE_LINE);
 
 // Widths of strokes and of the gaps between them in turn, from the outside to the text, for a line of width `w`.
 const STYLES: Readonly<Record<string, (w: number) => readonly number[]>> = {
@@ -20,12 +21,14 @@ const STYLES: Readonly<Record<string, (w: number) => readonly number[]>> = {
   thinThickLargeGap: (w) => [LARGE_LINE, w, THIN],
   thickThinLargeGap: (w) => [THIN, w, LARGE_LINE],
   thinThickThinLargeGap: (w) => [THIN, w, LARGE_LINE, w, THIN],
-  doubleWave: (w) => [w, w * 2, w],
-  threeDEmboss: (w) => [w / 2, w, w / 2],
-  threeDEngrave: (w) => [w / 2, w, w / 2],
-  outset: (w) => [THIN, w, w],
-  inset: (w) => [w, w, THIN],
+  threeDEmboss: (w) => [edge(w), w, edge(w)],
+  threeDEngrave: (w) => [edge(w), w, edge(w)],
+  dashDotStroked: () => [3],
 };
+// Waves have sizes of their own: one is as thick as it says only if that is a point and a half.
+interface Waves { readonly takes: number; readonly width: number; readonly at: readonly number[] }
+const wavesOf = ({ style, width }: BorderLine): Waves | undefined => (style === 'doubleWave' ? { takes: 5.25, width: THIN, at: [1.5, 3.75] }
+  : style !== 'wave' ? undefined : width === 1.5 ? { takes: 3.75, width, at: [1.875] } : { takes: 3, width: THIN, at: [1.5] });
 
 // Dashes and gaps, as multiples of the width.
 const DASHES: Readonly<Record<string, readonly number[]>> = {
@@ -39,19 +42,19 @@ export const isVisible = (line: BorderLine | undefined): line is BorderLine => l
 
 // How much room a line takes across.
 export const thicknessOf = (line: BorderLine | undefined): number =>
-  (isVisible(line) ? partsOf(line).reduce((sum, part) => sum + part, 0) : 0);
+  (isVisible(line) ? wavesOf(line)?.takes ?? partsOf(line).reduce((sum, part) => sum + part, 0) : 0);
 
 // A line along one side of a box. (x, y) is where its outer edge begins, `inward` which way the box is from it.
 export function strokeSide(line: BorderLine, color: Rgba, x: number, y: number, length: number, inward: 'down' | 'up' | 'right'
   | 'left'): Item[] {
   const items: Item[] = [], upright = inward === 'left' || inward === 'right', sign = inward === 'down' || inward === 'right' ? 1 : -1;
-  const dash = entryOf(DASHES, line.style), waves = line.style === 'wave' || line.style === 'doubleWave';
+  const dash = entryOf(DASHES, line.style), waves = wavesOf(line);
+  if (waves) return waves.at.map((at) => wave(x, y, length, sign * at, upright, waves.width, solid(color)));
   let across = 0;
   for (const [i, part] of partsOf(line).entries()) {
     if (i % 2 === 0) {
       const near = sign * across, paint = solid(shade(line.style, color, inward, i));
-      if (waves) items.push(wave(x, y, length, near + (sign * part) / 2, upright, part, paint));
-      else if (dash) {
+      if (dash) {
         const at = near + (sign * part) / 2, path: PathData = upright ? [['M', x + at, y], ['L', x + at, y + length]]
           : [['M', x, y + at], ['L', x + length, y + at]];
         items.push({ type: 'path', path, stroke: { paint, width: part, dash: dash.map((step) => step * part) } });
@@ -90,4 +93,4 @@ function shade(style: string, color: Rgba, inward: 'down' | 'up' | 'right' | 'le
 
 // Page borders may also be made of little pictures (apples, hearts…), which the file only names.
 export const drawnStyle = (style: string): boolean => Object.hasOwn(STYLES, style) || Object.hasOwn(DASHES, style) || PLAIN.has(style);
-const PLAIN: ReadonlySet<string> = new Set(['single', 'thick', 'wave']);
+const PLAIN: ReadonlySet<string> = new Set(['single', 'thick', 'wave', 'doubleWave', 'outset', 'inset']);

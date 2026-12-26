@@ -10,7 +10,7 @@ import { boundsOf, loadPainters, needsPainters, paintSlide, type SlideEnvironmen
 import type { Show } from '../kinds.ts';
 import { caretMark, element, selectedMark, showTabs } from './marks.ts';
 
-const fonts = canvasFonts();
+const fonts = canvasFonts(), MARGIN = 16;  // around the slide, in pixels
 
 export const showSlides: Show<Presentation, PresentationSelection> = async (parent, editor, presence) => {
   let environment: SlideEnvironment = { fonts, ...await loadPainters(editor.document) }, id = editor.document.slides[0]?.id, scale = 1, frame = 0;
@@ -22,8 +22,8 @@ export const showSlides: Show<Presentation, PresentationSelection> = async (pare
   const draw = (): void => {
     frame = 0;
     const { shown: { document }, caret } = input, { width, height } = document, now = index(), slide = document.slides[now], path = ['slides', now];
-    scale = Math.max(0.1, Math.min((view.clientWidth - 32) / width, (view.clientHeight - 32) / height));
-    Object.assign(all.style, { width: `${width * scale}px`, height: `${height * scale}px` });
+    scale = Math.max(0.1, Math.min((view.clientWidth - 2 * MARGIN) / width, (view.clientHeight - 2 * MARGIN) / height));
+    Object.assign(all.style, { width: `${width * scale}px`, height: `${height * scale}px`, margin: `${MARGIN}px auto` });
     if (needsPainters(document, environment)) void loadPainters(document).then((painters) => { environment = { ...environment, ...painters }; soon(); });
     const sheet = slide && sheetAt(document, path);
     if (slide) void showPage(canvas, { width, height, scene: [...paintSlide(document, slide, environment), ...input.marks()] }, { scale, fonts, media: document.media });

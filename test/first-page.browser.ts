@@ -24,6 +24,7 @@ import { openBrowser } from '../tools/browser.ts';
 // edit it. The report has pictures, shapes and a chart in it.
 const MOST: Readonly<Record<string, { readonly show: number; readonly edit: number }>> = { letter: { show: 240, edit: 306 }, invoice: { show: 240, edit: 306 }, report: { show: 295, edit: 362 } };
 const { values: { why, modules, fonts = join(homedir(), 'tenoffice/font-pack') } } = parseArgs({ options: { why: { type: 'string' }, modules: { type: 'boolean' }, fonts: { type: 'string' } } });
+if (!existsSync(join(fonts, 'index.json'))) throw new Error(`No fonts in ${fonts}: without them no page is laid out, and what is loaded until then says nothing`);
 const HERE = join(import.meta.dirname, 'first-page'), named = (id: string): string => relative(join(import.meta.dirname, '..'), id).replace(/^src\//, '');
 
 const imported = new Map<string, readonly string[]>();

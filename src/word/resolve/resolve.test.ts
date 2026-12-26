@@ -121,6 +121,27 @@ test('a table style with its conditions, where the look of the table asks for th
   expect(resolveRun(document, {}, first).style.fill).not.toEqual(resolveRun(document, {}, other).style.fill);
 });
 
+test('a table that does not say which parts of its style it takes has the first row, the first column and bands', () => {
+  const document = documentWith({ Grid: GRID }), asked = { firstRow: true, firstColumn: true, bandedRows: true };
+  const [silent, said] = [{ style: 'Grid' }, { style: 'Grid', look: asked }].map((props) => resolveTable(document, table(props)).rows.map((row) => row.cells.map((each) => [each.props, each.place.character])));
+  expect(silent).toEqual(said);
+});
+
+test('bands are counted from the first row if the style has nothing for headers', () => { // word-table-formats2.docx CF14
+  const { firstRow: _, ...conditions } = GRID.conditions!, document = documentWith({ Bands: { ...GRID, conditions } });
+  const { rows } = resolveTable(document, table({ style: 'Bands', look: { firstRow: true, bandedRows: true } }));
+  expect(rows.map((row) => !!row.cells[0]!.props.shading)).toEqual([true, false, true]);
+});
+
+test('that a table style asks for 10 points does not count, unless the document goes by the book', () => { // word-table-formats.docx CF4
+  const sizeIn = (size: number, compatibility: Record<string, string>): number => {
+    const document = { ...documentWith({ Grid: { ...GRID, character: { size } } }), defaults: { character: { size: 11 }, paragraph: {} } };
+    const own = { ...document, settings: { ...document.settings, compatibility } };
+    return resolveRun(own, {}, resolveParagraph(own, {}, resolveTable(own, table({ style: 'Grid' })).rows[1]!.cells[1]!.place)).style.size;
+  };
+  expect([sizeIn(9, {}), sizeIn(10, {}), sizeIn(10, { overrideTableStyleFontSizeAndJustification: '1' })]).toEqual([9, 11, 10]);
+});
+
 test('lines between cells and around the table, and those of a cell over both', () => {
   const document = documentWith({ Grid: GRID }), plain = table({ style: 'Grid' }, 2, 1);
   const own: Table = { ...plain, rows: [plain.rows[0]!, { props: {}, cells: [cell({ borders: { bottom: thick } })] }] };

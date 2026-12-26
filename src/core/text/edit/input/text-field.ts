@@ -49,7 +49,11 @@ export class TextField {
   }
 
   focus(): void {
-    this.element.focus({ preventScroll: true });
+    const { element } = this, { ownerDocument: page, inputMode } = element;
+    this.refresh();
+    // The keyboard on a screen only comes and goes with the focus.
+    if (inputMode !== element.inputMode && page.activeElement === element && page.defaultView!.navigator.maxTouchPoints > 0) element.blur();
+    element.focus({ preventScroll: true });
     this.refresh();
   }
 
@@ -62,7 +66,9 @@ export class TextField {
   refresh(): void {
     if (this.#composing) return;
     this.#field = this.#options.read() ?? NOTHING;
-    const { element } = this, { text, from, to, lines = NO_LINES } = this.#field, now = this.#read(), page = element.ownerDocument;
+    const { element } = this, { text, from, to, lines = NO_LINES, quiet } = this.#field, mode = quiet ? 'none' : 'text';
+    if (element.inputMode !== mode) element.inputMode = mode;
+    const now = this.#read(), page = element.ownerDocument;
     const starts = [0, ...lines], said = starts.map((start, i) => text.slice(start, starts[i + 1]));
     // What is as it should be is left alone, for keyboards and those who read aloud notice every other node.
     const isSame = element.childNodes.length === said.length && said.every((line, i) => {

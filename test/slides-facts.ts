@@ -112,7 +112,7 @@ class Looks {
   }
 
   drawing(own: Drawing, around: readonly Drawing[]): Facts {
-    const drawing = resolveDrawing(own, this.#sheet), frame = own.frame ?? frameOf(own, this.#sheet), { name, title, description, hidden = false, decorative = false, link, hoverLink, locks = [], placeholder } = own;
+    const drawing = resolveDrawing(own, this.#sheet), frame = own.frame ?? frameOf(own, this.#sheet), name = nameOf(own), { title, description, hidden = false, decorative = false, link, hoverLink, locks = [], placeholder } = own;
     const common = {
       type: own.type, name, title, description, hidden, decorative, link: this.link(link), hoverLink: this.link(hoverLink), locks: locks.filter((lock) => lock !== 'group').sort().join(' '), placeholder: placeholder?.type, frame: frame && frameFacts(frame),
     };
@@ -247,7 +247,7 @@ class Looks {
 
   // Rows are at least as high as their texts, whatever the file says, and the table as high as its rows.
   table(own: TableFrame, frame: Facts | undefined): Facts {
-    const { table } = own, environment = environmentFor(this.#sheet, this.#environment), { rows: edges } = layoutTable(own, environment);
+    const { table } = own, environment = environmentFor(this.#sheet, this.#environment), { rows: edges } = layoutTable(asWritten(own), environment);
     return {
       columns: table.columns.map(({ width }) => width), rows: edges.slice(1).map((edge, i) => edge - edges[i]!), frame: { ...frame, height: edges.at(-1) }, rtl: table.rtl ?? false,
       cells: table.rows.map(({ cells }, row) => cells.map(({ merged, rowSpan = 1, columnSpan = 1, body = {}, text }, column) => {
@@ -277,6 +277,18 @@ class Looks {
     }));
   }
 }
+
+// OpenDocument has the lines as high as a font says, all others as PowerPoint does: that is no difference here.
+const asWritten = (own: TableFrame): TableFrame => ({
+  ...own, table: { ...own.table, rows: own.table.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, text: { blocks: cell.text.blocks.map((block) => {
+    if (!isParagraph(block)) return block;
+    const { lineHeight: _, ...props } = block.props;
+    return { ...block, props };
+  }) } })) })) },
+});
+// What footers are called is made up by whoever reads OpenDocument.
+const FOOTERS: ReadonlySet<string | undefined> = new Set(['date', 'footer', 'slideNumber', 'header']);
+const nameOf = ({ name, placeholder }: Drawing): string | undefined => (FOOTERS.has(placeholder?.type) ? placeholder!.type : name);
 
 const insets = ({ left, top, right, bottom }: { left: number; top: number; right: number; bottom: number }): Facts => ({ left: percent(left), top: percent(top), right: percent(right), bottom: percent(bottom) });
 const frameFacts = ({ x, y, width, height, rotation = 0, flipH = false, flipV = false }: Frame): Facts => ({ x, y, width, height, rotation: ((rotation % 360) + 360) % 360, flipH, flipV });

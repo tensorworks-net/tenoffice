@@ -90,6 +90,24 @@ test('names that have become cells since, and names that nobody defined', async 
   expect(names).toMatchObject([{ name: '_TAX2024', formula: 'One!$A$1' }, { name: 'nothing', formula: '#NAME?' }]);
 });
 
+test('names of macros say what kind of macro it is, in every format', async () => {
+  const kind = (attributes: string): string => `<x:definedName ${attributes}/>`;
+  const names = [
+    { name: 'Go', formula: '#NAME?', hidden: true, macro: true, extra: kind('vbProcedure="1"') },
+    { name: 'Sum_up', formula: '#NAME?', macro: true, extra: kind('function="1" vbProcedure="1" functionGroupId="14"') },
+    { name: 'Old', formula: 'One!$A$1', macro: true, extra: kind('xlm="1" shortcutKey="M"') },
+  ];
+  let workbook = book((grid) => grid.cell(0, 0, { value: 1 }), {}, { names });
+  for (const { write, read } of [xls, xlsm, xlsb, xls]) {
+    workbook = await read!(await write!(workbook));
+    expect(workbook.names).toEqual(names);
+  }
+  const plain = names.map(({ extra, ...name }) => name);       // as somebody makes them who knows nothing of kinds
+  expect((await again(book(() => {}, {}, { names: plain }))).names.map(({ extra }) => extra)).toEqual([
+    kind('function="1" vbProcedure="1"'), kind('function="1" vbProcedure="1"'), kind('function="1" xlm="1"'),
+  ]);
+});
+
 test('array formulas and data tables', async () => {
   const { grid } = await sheetAgain((grid) => {
     for (let i = 0; i < 3; i++) grid.cell(i, 0, { value: i, ...(i === 0 && { formula: 'B1:B3*2', array: 'A1:A3' }) });

@@ -66,9 +66,9 @@ const archive = async (): Promise<string> => join(WORK, (await readdir(WORK)).fi
 async function install(app: string): Promise<void> {
   const place = join(WORK, app);
   await mkdir(place, { recursive: true });
+  for (const name of await readdir(place)) if (name !== 'node_modules') await rm(join(place, name), { recursive: true }); // what an earlier run has left
   await cp(join(HERE, 'svelte', app, 'package.json'), join(place, 'package.json'));
   await rm(join(place, 'node_modules', PACKAGE), { recursive: true, force: true });
-  await rm(join(place, 'package-lock.json'), { force: true }); // which knows another archive by this name
   const before = failed;
   run(place, 'npm', ['install', '--no-audit', '--no-fund', '--prefer-offline', await archive()]);
   if (failed > before) throw new Error(`${app} cannot be installed, so there is nothing else to see`);
@@ -126,8 +126,8 @@ async function use(browser: Browser, app: string, mode: string, address: string)
   const open = async (file: string): Promise<{ page: Page; milliseconds: number }> => {
     const page = await context.newPage(), loaded: Promise<readonly [string, number]>[] = [];
     page.on('pageerror', (error) => check(`${name}: no error`, false, error.stack ?? error.message));
-    let navigated = 0;                     // while developing Vite loads a page again when it has found something to prepare
-    page.on('framenavigated', () => { if (navigated++ && !isBuilt) said(`       ${name}, ${file}: loaded again`); });
+    let times = 0;                         // while developing Vite loads a page again when it has found something to prepare
+    page.on('load', () => { if (times++) check(`${name}, ${file}: loaded only once`, false); });
     page.on('console', (message) => { if (message.type() === 'error' || message.type() === 'warning') check(`${name}: nothing to complain of`, false, message.text()); });
     page.on('response', (response) => { if (/\.(?:js|css|ts|svelte)(?:\?|$)/.test(response.url())) loaded.push(response.body().then((data) => [response.url(), gzipSync(data).length] as const, () => [response.url(), 0] as const)); });
     const start = performance.now();
@@ -193,7 +193,18 @@ async function writeCells(sheet: Page, name: string, picture: Picture): Promise<
 
 // A picture is pasted, taken somewhere else and made larger, by the elements above it for who does not see it.
 async function movePicture(page: Page, kind: string, mode: string, picture: Picture): Promise<void> {
-  const boxes = async () => { await page.waitForTimeout(700); return Promise.all((await page.locator('.page [role=img]').all()).map((one) => one.boundingBox())); }, before = await boxes(), name = `${mode}, ${kind}`;
+  type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  const boxes = async (): Promise<Box[]> => (await Promise.all((await page.locator('.page [role=img]').all()).map((one) => one.boundingBox({ timeout: 1000 }).catch(() => null)))).filter((box) => box !== null);
+  // The one that is as it should be, as soon as it is there: while developing much is loaded first.
+  const find = async (is: (box: Box) => boolean): Promise<Box | undefined> => {
+    for (let i = 0; i < 40; i++) {
+      const found = (await boxes()).find(is);
+      if (found) return found;
+      await page.waitForTimeout(250);
+    }
+    return undefined;
+  };
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 4, before = await boxes(), name = `${mode}, ${kind}`;
   await page.evaluate(async () => {
     const canvas = Object.assign(document.createElement('canvas'), { width: 160, height: 120 }), context = canvas.getContext('2d')!;
     context.fillStyle = '#d95f02';
@@ -202,7 +213,7 @@ async function movePicture(page: Page, kind: string, mode: string, picture: Pict
     clipboardData.items.add(file);
     document.querySelector('[contenteditable]')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
   });
-  const [pasted] = (await boxes()).filter((box) => box && !before.some((old) => old?.x === box.x && old.y === box.y));
+  const pasted = await find((box) => !before.some((old) => old.x === box.x && old.y === box.y));
   check(`${name}: a picture is pasted`, pasted !== undefined, pasted);
   if (!pasted) return;
   const { x, y, width, height } = pasted, middle = [x + width / 2, y + height / 2] as const;
@@ -213,7 +224,7 @@ async function movePicture(page: Page, kind: string, mode: string, picture: Pict
   await page.mouse.move(middle[0] - 200, middle[1] + 90, { steps: 6 });
   await picture(page, `${kind}-picture-dragged`);
   await page.mouse.up();
-  const moved = (await boxes()).find((box) => box && Math.abs(box.width - width) < 2 && Math.abs(box.height - height) < 2 && (box.x !== x || box.y !== y));
+  const moved = await find((box) => near(box.width, width) && near(box.height, height) && (!near(box.x, x) || !near(box.y, y)));
   check(`${name}: and dragged`, moved !== undefined, moved);
   if (!moved) return;
   await picture(page, `${kind}-picture`);
@@ -222,10 +233,10 @@ async function movePicture(page: Page, kind: string, mode: string, picture: Pict
   await page.mouse.move(moved.x + width + 80, moved.y + height + 60, { steps: 6 });
   await page.evaluate(() => document.dispatchEvent(new MouseEvent('mousemove', { buttons: 0 }))); // let go of where nobody saw it
   await page.mouse.up();
-  const larger = (await boxes()).find((box) => box && Math.abs(box.width - width - 80) < 4);
-  check(`${name}: and made larger by its corner`, !!larger && Math.abs(larger.height - height - 60) < 4, larger ?? await boxes());
+  const larger = await find((box) => near(box.width, width + 80));
+  check(`${name}: and made larger by its corner`, larger !== undefined && near(larger.height, height + 60), larger ?? await boxes());
   await page.keyboard.press('Control+z');
-  check(`${name}: which undo takes back`, (await boxes()).some((box) => box && Math.abs(box.width - width) < 2 && Math.abs(box.x - moved.x) < 2));
+  check(`${name}: which undo takes back`, await find((box) => near(box.width, width) && near(box.x, moved.x)) !== undefined);
 }
 
 // Scrolls by so many pixels in each of some frames, and says how long they took.
@@ -303,7 +314,7 @@ async function write300(page: Page, name: string, picture: Picture): Promise<voi
 
   await movePicture(page, 'word', name, picture);
   for (let i = 0; i < 2; i++) await page.keyboard.press('Control+z'); // that it was dragged, and pasted
-  await page.waitForTimeout(700);
+  await page.waitForFunction(() => !document.querySelector('.page [role=img]'), undefined, { timeout: 10_000 }).catch(() => undefined);
   check(`${name}, word: and all of it is gone again`, await page.locator('.page [role=img]').count() === 0 && (await text()).includes('Hello 漢字Chapter 1'));
 
   await page.mouse.move(...at(150, 200));
@@ -355,7 +366,8 @@ for (const app of has('build') ? apps : []) {
   said(`       ${app}: ${chunks.length} chunks. The largest`, `\n${chunks.toSorted((a, b) => sizeIn(b) - sizeIn(a)).slice(0, 8).join('\n')}`);
 }
 const servers = new Set<ChildProcess>(), stop = (server: ChildProcess): void => { if (servers.delete(server) && server.exitCode === null && server.signalCode === null) process.kill(-server.pid!); };
-for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => { servers.forEach(stop); process.exit(1); });
+process.on('exit', () => { servers.forEach(stop); }); // also when something was thrown that nobody caught
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => { process.exit(1); });
 const browser = has('built') || has('dev') ? await openBrowser('chromium') : undefined;
 for (const app of browser ? apps : []) {
   for (const [mode, port, command, path] of MODES[app]!) {

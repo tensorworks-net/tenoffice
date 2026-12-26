@@ -1,6 +1,6 @@
 // The page that server.ts serves: opens a document and shows a page of it at a time. `?file=` names one of the corpus,
 // `?page=` the page to begin with; `?scenes` shows those of test/scenes.ts, with `&worker` painted in one. What became of it is in
-// `document.body.dataset`, for test/viewer.browser.ts.
+// `document.body.dataset`, for test/viewer.browser.ts and, with the milliseconds it took, for tools/drawing/slowest.browser.ts.
 import type { Format, OfficeDocument } from '../../src/core/document/document.ts';
 import { canvasFonts } from '../../src/core/fonts/canvas-fonts.ts';
 import { addDocumentFonts, fontsFor } from '../../src/core/fonts/document-fonts.ts';
@@ -69,14 +69,17 @@ async function open(data: Uint8Array, name: string, page = 0): Promise<void> {
     const layout = app && layouts[app];
     if (!read || !layout) throw new Error(`Nothing reads or lays out ${name} yet`);
     const format = Object.values(await read()).find((value): value is Format<OfficeDocument> => typeof (value as Format<OfficeDocument>)?.read === 'function')!;
-    const opened = await format.read!(data);
+    const started = performance.now(), opened = await format.read!(data);
+    state.opened = String(performance.now() - started);
     const module = await layout();
     imagesOf = ({ scene }) => loadImages(opened.media, imagesIn(scene), { fonts: own });
     await addDocumentFonts(opened);
     // Which fonts it takes is known when it is laid out, and with them it is laid out again.
     do {
       own = fontsFor(opened, fonts);
+      const before = performance.now();
       pages = [...await layOutWith(module, opened, { fonts: own }) ?? []];
+      state.laidOut = String(performance.now() - before);
     } while (await loadFonts());
     if (!pages.length) throw new Error(`${name} has no pages`);
     await show(Math.min(page, pages.length - 1));
@@ -100,8 +103,10 @@ async function show(number: number): Promise<void> {
   context.scale(scale, scale);
   const start = performance.now();
   paintScene(context, page.scene, { images, fonts: own, crisp: true });
-  say(`Page ${number + 1} of ${pages.length}, painted in ${(performance.now() - start).toFixed(1)} ms`);
-  Object.assign(state, { status: 'ready', page: number + 1, pages: pages.length });
+  context.getImageData(0, 0, 1, 1); // Until somebody looks, it may only have written down what to paint.
+  const painted = performance.now() - start;
+  say(`Page ${number + 1} of ${pages.length}, painted in ${painted.toFixed(1)} ms`);
+  Object.assign(state, { status: 'ready', page: number + 1, pages: pages.length, painted });
 }
 
 // The scenes of test/scenes.ts, each a page.

@@ -16,7 +16,10 @@ import { addComment } from './comments.ts';
 import { EFFECTS } from './effects/index.ts';
 import { onSlides, selectSlides, settled } from './index.ts';
 import { setNotes } from './notes.ts';
+import { addSection } from './sections.ts';
+import { setShow } from './shows.ts';
 import { addSlide } from './slides.ts';
+import { setTransition } from './transitions.ts';
 
 const RED = { rgb: 'FF0000' }, ACCENT = { theme: 'accent3', changes: [['lumMod', 0.75]] } as const, HALF = { rgb: '0000FF', changes: [['alpha', 0.5]] } as const;
 const DRAWINGML = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
@@ -72,12 +75,14 @@ export const TRANSITIONS: readonly Transition[] = [
 const MATH: TextMath = { type: 'math', omml: '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><m:r><a:rPr lang="en-US" i="1"><a:latin typeface="Cambria Math"/></a:rPr><m:t>a=</m:t></m:r><m:f><m:fPr><m:ctrlPr><a:rPr lang="en-US" i="1"><a:latin typeface="Cambria Math"/></a:rPr></m:ctrlPr></m:fPr><m:num><m:r><a:rPr lang="en-US" i="1"><a:latin typeface="Cambria Math"/></a:rPr><m:t>x</m:t></m:r></m:num><m:den><m:r><a:rPr lang="en-US" i="1"><a:latin typeface="Cambria Math"/></a:rPr><m:t>2</m:t></m:r></m:den></m:f></m:oMath>' };
 
 // A slide at the end, with one of everything: shapes with text of several paragraphs, an equation, a picture, a table, a chart,
-// SmartArt, a group, a connector, animations, comments, notes and a transition.
+// SmartArt, a group, a connector, animations, comments, notes, a transition, a section and a custom show. The title was moved and
+// formatted, two cells are merged, and the picture is cropped, so that there is something to take back as well.
 export function oneOfEverything(document: Presentation = createPresentation(), environment: SlideEnvironment): Presentation {
   const step = ({ ops }: { readonly ops: readonly Op[] }): void => { document = applyAll(document, settled(document, { ops, selection: undefined }, fitting(environment)).ops); };
   const data = new Uint8Array(24 * 16 * 4).map((_, i) => (i % 4 === 3 ? 255 : (i * 37) % 256));
   document = { ...document, media: { ...document.media, 'p.png': { type: 'image/png', data: encodePng({ width: 24, height: 16, data }), name: '/ppt/media/kept-p.png' } } };
-  const titled = Object.entries(document.layouts).find(([, { shapes }]) => shapes.some(({ placeholder }) => placeholder?.type === 'title'))?.[0];
+  const having = (...types: readonly string[]) => Object.entries(document.layouts).find(([, { shapes }]) => types.every((type) => shapes.some(({ placeholder }) => placeholder?.type === type)))?.[0];
+  const titled = having('title', 'object') ?? having('title', 'body') ?? having('title');
   step(addSlide(document, selectSlides(document.slides.length - 1), titled === undefined ? {} : { layout: titled }));
   const slide = document.slides.length - 1, list: Path = ['slides', slide, 'shapes'], from = document.slides[slide]!.shapes.length, at = (i: number) => ({ path: [...list, from + i] }), options = onSlides(document, environment.presets);
   step(drawing.insert(document, list, [
@@ -102,5 +107,18 @@ export function oneOfEverything(document: Presentation = createPresentation(), e
   step(addAnimation(document, { drawings: [at(1)] }, { effect: EFFECTS.entrance.fly, trigger: 'after', delay: 0.5, pieces: { by: 'paragraph', level: 1 } }));
   step(addComment(document, at(0), { author: { name: 'Ann' }, text: 'a comment', date: new Date('2026-03-01T10:00:00.000Z') }));
   step(setNotes(document, slide, 'What to say\nand more'));
+  const merged = { anchor: { path: cell(2, 0), offset: 0 }, focus: { path: cell(2, 1), offset: 0 } };
+  step(drawing.mergeCells(document, merged));
+  step(drawing.resizeColumn(document, merged, 0, 30));
+  step(drawing.resizeRow(document, merged, 0, 12));
+  step(drawing.setPicture(document, { drawings: [at(3)] }, { crop: { left: 0.1, top: 0, right: 0.1, bottom: 0.2 } }));
+  for (const [i, { placeholder }] of document.slides[slide]!.shapes.slice(0, from).entries()) {
+    const path = [...list, i], isTitle = placeholder?.type === 'title', texts = isTitle ? [paragraph([run('The title', { color: RED, size: 30 })], { align: 'right' })] : [paragraph('First'), paragraph('second', { level: 1 }), paragraph('third')];
+    if (!isTitle && placeholder?.type !== 'object' && placeholder?.type !== 'body') continue;
+    step({ ops: [{ path: [...path, 'text'], set: { blocks: texts } }, ...(isTitle ? [{ path: [...path, 'frame'], set: { x: 60, y: 460, width: 300, height: 50 } }] : [])] });
+  }
+  step(setTransition(document, selectSlides(slide), { type: 'wipe', options: { dir: 'r' }, duration: 1.5 }));
+  step(addSection(document, selectSlides(slide), 'Ours'));
+  step(setShow(document, undefined, { name: 'Short', slides: [document.slides[slide]!.id] }));
   return document;
 }

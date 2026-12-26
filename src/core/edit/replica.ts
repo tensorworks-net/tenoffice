@@ -15,7 +15,7 @@
 // Sequences are ahead of the document: changes only touch the runs concerned, and `#update` then brings the document up
 // to date with all of them at once, however many there were.
 import { equal } from '../equal.ts';
-import { apply, get, type Op, type Path } from '../document/op.ts';
+import { applyAll, get, samePath, type Op, type Path } from '../document/op.ts';
 import { isRichText, textLength, type RichText } from '../text/text.ts';
 import { opLength, parseId, propertyId, type Change, type ChangeOp, type ChangeRange, type ObjectId, type Version } from './change.ts';
 import { isId, malformedOp, misfit, misfitOp, type Past, type Place, type Refused } from './check.ts';
@@ -85,6 +85,7 @@ export class Replica<D> {
   };
   #history: History;
   #grids: Grids | undefined;
+  #waiting: { holder: Holder; readonly ops: Op[] }; // while the document is brought up to date: what is still to be done to it
   #done: Op[] = [];            // what has been done to the document since someone last asked
 
   constructor(document: D, options: ReplicaOptions | number = {}) {
@@ -92,6 +93,7 @@ export class Replica<D> {
     this.client = this.#options.client ?? newClient();
     this.#origin = document;
     this.#root = { value: document };
+    this.#waiting = { holder: this.#root, ops: [] };
     this.#names = new Names({
       root: this.#root, orders: this.#orders, registers: this.#registers, history: () => this.#history, grids: () => this.#grids,
     });
@@ -201,6 +203,7 @@ export class Replica<D> {
 
   #beginAgain(changes: readonly Change[]): void {
     for (const part of [this.#orders, this.#registers, this.#behind]) part.clear();
+    this.#waiting.ops.length = 0;
     this.#history = new History(this.#options.epoch);
     this.#root.value = this.#origin;
     this.#begin();
@@ -369,10 +372,35 @@ export class Replica<D> {
   // ---- doing it ----
 
   // Every change to a value goes through here, whether it is in the document or put away.
-  #apply({ holder, path }: Location, op: Op): void {
+  #apply(location: Location, op: Op): void {
+    this.#applyLater(location, op);
+    this.#catchUp();
+  }
+
+  // Those about parts that have nothing to do with each other, such as the cells of a table, are done together.
+  #applyLater({ holder, path }: Location, op: Op): void {
     const placed: Op = { ...op, path: [...path, ...op.path] };
-    holder.value = apply(holder.value, placed);
+    this.#meet(holder, placed.path);
+    this.#waiting.holder = holder;
+    this.#waiting.ops.push(placed);
     if (holder === this.#root) this.#done.push(placed);
+  }
+
+  // What is somewhere, now that all is done that may have to do with it.
+  #valueAt({ holder, path }: Location): unknown {
+    this.#meet(holder, path);
+    return get(holder.value, path);
+  }
+
+  // Of paths that are as long as each other none is within another. Only the last may be the same.
+  #meet(holder: Holder, path: Path): void {
+    const last = this.#waiting.ops.at(-1);
+    if (last && (this.#waiting.holder !== holder || last.path.length !== path.length || samePath(last.path, path))) this.#catchUp();
+  }
+
+  #catchUp(): void {
+    const { holder, ops } = this.#waiting;
+    if (ops.length) holder.value = applyAll(holder.value, ops.splice(0));
   }
 
   #perform(by: Applied, id: Id, op: ChangeOp): void {
@@ -550,6 +578,7 @@ export class Replica<D> {
 
   #update(): void {
     for (const order of this.#behind) this.#updateOrder(order);
+    this.#catchUp();
     this.#behind.clear();
     this.#grids?.update();
   }
@@ -561,7 +590,7 @@ export class Replica<D> {
     moved.clear();
     const outside = elements.limit === undefined ? undefined : this.#outside(sequence, elements.limit);
 
-    const value = get(location.holder.value, location.path);
+    const value = this.#valueAt(location);
     const steps: Step<unknown>[] = [], shown: ItemRun[] = [], formatting = unshownFormats();
     for (const { run, index } of sequence.takeTouched()) {
       const there = this.#isThere(run) && !outside?.has(run), formats = formatting(run), step = { run, at: index, count: run.length };
@@ -584,9 +613,9 @@ export class Replica<D> {
       if (visible) elementOf(run).value = undefined;
       if (visible) shown.push(run);
     }
-    for (const op of elements.ops(steps, value)) this.#apply(location, op);
+    for (const op of elements.ops(steps, value)) this.#applyLater(location, op);
     for (const run of shown.reverse()) sequence.join(run); // from the end, where a list is cut quickly
-    if (wasAbsent && (get(location.holder.value, location.path) === undefined) !== !order.insertions) {
+    if (wasAbsent && (this.#valueAt(location) === undefined) !== !order.insertions) {
       this.#apply(location, { path: [], set: order.insertions ? [] : undefined });
     }
   }

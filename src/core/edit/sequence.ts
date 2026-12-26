@@ -10,6 +10,8 @@
 // one after it if that was itself put right after the one before it, else on the one before it. That makes a tree, in which
 // only those that hang on the same side of the same element have to be compared, however much is around them.
 
+import { ByCounter } from './by-counter.ts';
+
 export type Id = readonly [client: number, counter: number];
 export type IdRange = readonly [client: number, counter: number, length: number];
 
@@ -48,7 +50,8 @@ const CHUNK = 64;              // runs in one at least before it is divided
 export class Sequence<S> {
   revision = 0;                // another one whenever elements come, go, or get another place, hidden ones too
   readonly #chunks: Chunk<S>[] = [{ runs: [], length: 0, visible: 0, touched: false }];
-  readonly #clients = new Map<number, Run<S>[]>(); // each in the order of counters
+  readonly #clients = new Map<number, ByCounter<Run<S>>>();
+  #near: { readonly run: Run<S>; readonly index: number } | undefined; // the last run that was looked for, as long as its index is right
   readonly #roots: Run<S>[] = []; // what was put at the beginning, and hangs on nothing
   readonly #splitValue: (value: unknown, offset: number) => readonly [unknown, unknown];
 
@@ -76,34 +79,41 @@ export class Sequence<S> {
   // ---- finding ----
 
   find([client, counter]: Id): Place<S> {
-    const runs = this.#clients.get(client) ?? [];
-    const run = runs[lastBefore(runs, counter)];
+    const run = this.#clients.get(client)?.before(counter);
     if (!run || counter >= run.counter + run.length) throw new RangeError(`There is no element ${client}.${counter}`);
     return { run, offset: counter - run.counter };
   }
 
   // Whether all of a range is here, in runs that are as they should be.
   has([client, counter, length]: IdRange, isFit: (run: Run<S>) => boolean = () => true): boolean {
-    const runs = this.#clients.get(client) ?? [], end = counter + length;
-    for (let i = lastBefore(runs, counter); counter < end; i++) {
-      const run = runs[i];
-      if (!run || run.counter > counter || counter >= run.counter + run.length || !isFit(run)) return false;
+    const end = counter + length;
+    if (length > 0) for (const run of this.#clients.get(client)?.from(counter) ?? []) {
+      if (run.counter > counter || counter >= run.counter + run.length || !isFit(run)) return false;
       counter = run.counter + run.length;
+      if (counter >= end) return true;
     }
-    return true;
+    return counter >= end;
   }
 
-  // The visible element at an index.
+  // The visible element at an index. Who asks for many asks for one after the other, so it looks from the last one on.
   at(index: number): Place<S> {
-    for (const chunk of this.#chunks) {
-      if (index >= chunk.visible) {
-        index -= chunk.visible;
+    const near = this.#near && index >= this.#near.index ? this.#near : undefined;
+    let chunk = near ? this.#chunks.indexOf(near.run.chunk) : 0, before = near ? near.index : 0;
+    let i = near ? near.run.chunk.runs.indexOf(near.run) : 0;
+    for (; chunk < this.#chunks.length; chunk++, i = 0) {
+      const { runs, visible } = this.#chunks[chunk]!;
+      if (!i && index >= before + visible) {
+        before += visible;
         continue;
       }
-      for (const run of chunk.runs) {
+      for (; i < runs.length; i++) {
+        const run = runs[i]!;
         if (!run.visible) continue;
-        if (index < run.length) return { run, offset: index };
-        index -= run.length;
+        if (index < before + run.length) {
+          this.#near = { run, index: before };
+          return { run, offset: index - before };
+        }
+        before += run.length;
       }
     }
     throw new RangeError('There is no such element');
@@ -116,7 +126,31 @@ export class Sequence<S> {
 
   // How many visible elements come before a run.
   indexOf(run: Run<S>): number {
-    return this.#before(run, (item) => item.visible, (item) => (item.visible ? item.length : 0));
+    return this.#before(run, (item) => item.visible, seen);
+  }
+
+  // The same, looked for from the last place on, for who asks for one after the other.
+  #indexNear(run: Run<S>): number {
+    const index = this.#ahead(run) ?? this.indexOf(run);
+    this.#near = { run, index };
+    return index;
+  }
+
+  #ahead(run: Run<S>): number | undefined {
+    if (!this.#near) return undefined;
+    let { run: { chunk }, index } = this.#near, i = chunk.runs.indexOf(this.#near.run);
+    if (chunk !== run.chunk) {
+      const from = this.#chunks.indexOf(chunk), to = this.#chunks.indexOf(run.chunk, from);
+      if (to < 0) return undefined;
+      for (; i < chunk.runs.length; i++) index += seen(chunk.runs[i]!);
+      for (let between = from + 1; between < to; between++) index += this.#chunks[between]!.visible;
+      [chunk, i] = [run.chunk, 0];
+    }
+    for (const { runs } = chunk; i < runs.length; i++) {
+      if (runs[i] === run) return index;
+      index += seen(runs[i]!);
+    }
+    return undefined;
   }
 
   // Where an element is among all of them, hidden ones included.
@@ -237,13 +271,12 @@ export class Sequence<S> {
   // The runs from one element to another, in order, hidden ones included, split so that they hold nothing else. There may be
   // many such pairs, as `arePairs` has it. With the index that a run has, or would have.
   *between(pairs: readonly Id[]): Generator<{ readonly run: Run<S>; readonly index: number }> {
-    const walk = new Walk(this.#chunks);
     for (let i = 0; i < pairs.length; i += 2) {
       let run: Run<S> | undefined = this.#startingWith(pairs[i]!);
       const last = this.#endingWith(pairs[i + 1]!);
       while (run) {
         const next: Run<S> | undefined = run === last ? undefined : this.next(run); // before the caller can split it
-        yield { run, index: walk.to(run) };
+        yield { run, index: this.#indexNear(run) };
         run = next;
       }
     }
@@ -264,10 +297,12 @@ export class Sequence<S> {
 
   // The first and the last element of each of some stretches of visible ones, which go from the beginning to the end.
   endsOf(stretches: Iterable<readonly [index: number, count: number]>): Id[] {
-    const walk = new Walk(this.#chunks), result: Id[] = [];
-    for (const [index, count] of stretches) for (const at of [index, index + count - 1]) {
-      const { run, offset } = walk.at(at);
-      result.push([run.client, run.counter + offset]);
+    const result: Id[] = [];
+    let last = -1;
+    for (const [index, count] of stretches) {
+      if (index <= last || count < 1) throw new RangeError('It is before the last one');
+      last = index + count - 1;
+      result.push(this.idAt(index), this.idAt(last));
     }
     return result;
   }
@@ -306,6 +341,7 @@ export class Sequence<S> {
   setVisible(run: Run<S>, visible: boolean): void {
     if (run.visible === visible) return;
     this.revision++;
+    this.#near = undefined;
     run.visible = visible;
     run.chunk.visible += visible ? run.length : -run.length;
   }
@@ -344,11 +380,11 @@ export class Sequence<S> {
       !previous.visible || !run.visible || previous.touched || run.touched || previous.state !== run.state ||
       previous.after?.length !== 1 || previous.after[0] !== run || !sameId(previous.right, run.right)
     ) return;
+    this.#near = undefined;
     previous.length += run.length;
     previous.after = run.after;
     run.chunk.runs.splice(at, 1);
-    const runs = this.#clients.get(run.client)!;
-    runs.splice(lastBefore(runs, run.counter), 1);
+    this.#clients.get(run.client)!.remove(run);
   }
 
   #startingWith(id: Id): Run<S> {
@@ -375,8 +411,8 @@ export class Sequence<S> {
 
   #index(run: Run<S>): void {
     let runs = this.#clients.get(run.client);
-    if (!runs) this.#clients.set(run.client, (runs = []));
-    runs.splice(lastBefore(runs, run.counter) + 1, 0, run);
+    if (!runs) this.#clients.set(run.client, (runs = new ByCounter()));
+    runs.add(run);
   }
 
   // Chunks get longer as they get more, so that looking through both stays quick with very many runs.
@@ -395,50 +431,6 @@ export class Sequence<S> {
   }
 }
 
-// Finds one place after another without looking through all that comes before it each time. The runs behind the last place
-// may be split meanwhile, but none may come or go before it.
-class Walk<S> {
-  readonly #chunks: readonly Chunk<S>[];
-  #chunk = 0;
-  #start = 0;                  // the index of the first element of the chunk
-  #run = 0;                    // in the chunk
-  #before = 0;                 // how many visible elements of the chunk are before that run
-
-  constructor(chunks: readonly Chunk<S>[]) {
-    this.#chunks = chunks;
-  }
-
-  #nextChunk(): void {
-    this.#start += this.#chunks[this.#chunk]!.visible;
-    this.#chunk++;
-    this.#run = this.#before = 0;
-    if (this.#chunk >= this.#chunks.length) throw new RangeError('There is no such element, or it is before the last one');
-  }
-
-  // The index of a run.
-  to(run: Run<S>): number {
-    while (this.#chunks[this.#chunk] !== run.chunk) this.#nextChunk();
-    for (const { runs } = run.chunk; runs[this.#run] !== run; this.#run++) {
-      const other = runs[this.#run];
-      if (!other) throw new RangeError('It is before the last one');
-      if (other.visible) this.#before += other.length;
-    }
-    return this.#start + this.#before;
-  }
-
-  // The visible element at an index.
-  at(index: number): Place<S> {
-    while (index >= this.#start + this.#chunks[this.#chunk]!.visible) this.#nextChunk();
-    for (const { runs } = this.#chunks[this.#chunk]!; ; this.#run++) {
-      const run = runs[this.#run]!, offset = index - this.#start - this.#before;
-      if (offset < 0) throw new RangeError('It is before the last one');
-      if (!run.visible) continue;
-      if (offset < run.length) return { run, offset };
-      this.#before += run.length;
-    }
-  }
-}
-
 // Of an element and all that hangs on it.
 function firstOf<S>(run: Run<S>): Run<S> {
   while (run.before?.length) run = run.before[0]!;
@@ -450,15 +442,5 @@ function lastOf<S>(run: Run<S>): Run<S> {
 }
 
 const firstId = <S>(run: Run<S> | undefined): Id | null => (run ? [run.client, run.counter] : null);
+const seen = (run: Run<unknown>): number => (run.visible ? run.length : 0);
 const sameId = (a: Id | null, b: Id | null): boolean => a === b || (a !== null && b !== null && a[0] === b[0] && a[1] === b[1]);
-
-// Of runs in order, the last that begins at or before a counter; -1 if none does.
-function lastBefore<S>(runs: readonly Run<S>[], counter: number): number {
-  let low = 0, high = runs.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (runs[middle]!.counter <= counter) low = middle + 1;
-    else high = middle;
-  }
-  return low - 1;
-}

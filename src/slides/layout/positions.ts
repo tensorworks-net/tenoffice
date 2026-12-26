@@ -10,6 +10,7 @@ import { transformRect } from '../../core/paint/bounds.ts';
 import { multiply, transformPoint, translation, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import type { TextRange } from '../../core/text/edit/index.ts';
 import * as lines from '../../core/text/layout.ts';
+import { textLength } from '../../core/text/text.ts';
 import type { Sheet } from '../resolve/index.ts';
 import { environmentFor, type SlideEnvironment } from './environment.ts';
 import { ownShapes } from './paint.ts';
@@ -40,6 +41,7 @@ function placeAt(sheet: Sheet, path: Path, environment?: SlideEnvironment): Text
     return shape && { drawing: shape, groups: [...groups, around], shown: true };
   }
   const [, part, , row, , column] = rest;
+  if (drawing && part === 'chart') return { drawing, ...(groups.length && { groups }), chart: rest.slice(2) };
   return drawing && { drawing, ...(groups.length && { groups }), ...(part === 'table' && { cell: { row: row as number, column: column as number } }) };
 }
 
@@ -108,7 +110,8 @@ export function offsetAt(sheet: Sheet, path: Path, x: number, y: number, environ
 
 export function nearestOffset(place: TextPlace, x: number, y: number, sheet: Sheet, environment: SlideEnvironment): lines.TextPoint {
   const layout = textAt(place, sheet, environment);
-  return layout ? lines.blockOffsetAt(layout.block, ...transformPoint(intoText(layout), x, y), environment.fonts) : { offset: 0, side: 1 };
+  const found = layout ? lines.blockOffsetAt(layout.block, ...transformPoint(intoText(layout), x, y), environment.fonts) : { offset: 0, side: 1 } as const;
+  return layout && place.chart ? { ...found, offset: Math.min(found.offset, textLength(layout.text) - 1) } : found; // an empty title shows what it would be called
 }
 
 // The rectangles of selected text in its own coordinates, and the matrix that takes them to the slide.

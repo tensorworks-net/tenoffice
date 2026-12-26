@@ -150,7 +150,7 @@ function ownNeeds(value: Readonly<Record<string, unknown>>): number {
   if (type === 'math') return EQUATIONS;
   if (isObject(value) && value.chart) return withEditedCharts(value) === value ? 0 : CHARTS; // its picture, until it was edited
   if (Array.isArray(effects)) return effects.reduce<number>((sum, effect: Theme['effects'][number], i) => (effect.scene3d ? sum | (USED[i + 1] ?? 0) << DEEP : sum), 0);
-  return (isDiagram(value) ? (drawnShapes(value) ? 0 : DIAGRAMS | SHAPES) | (value.shapes?.length && value.parts?.drawing !== undefined ? DRAWN : 0) : 0)
+  return (isDiagram(value) ? (drawnShapes(value) ? 0 : DIAGRAMS | SHAPES) | (value.shapes?.length && value.parts ? DRAWN : 0) : 0)
     | (typeof preset === 'string' && !PLAIN.has(preset) ? SHAPES : 0)
     | (typeof drawing === 'object' || typeof backgroundFill === 'object' ? DRAWINGS : 0)
     | (type === 'table' && typeof table === 'object' ? TABLES : 0)

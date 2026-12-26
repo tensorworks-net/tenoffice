@@ -73,9 +73,10 @@ export function areaOf(layout: WordLayout, path: Path, page?: number): (DrawingA
   return undefined;
 }
 
-// Where the caret is, or the first of the drawings, for `input.place`.
-export function placeOf(layout: WordLayout, selection: WordSelection): ReturnType<typeof caret> {
-  const at = caret(layout, textAt(selection).focus, sideOf(selection)), path = isDrawn(selection) ? selection.drawings[0]?.path : undefined;
+// Where the caret is, or the first of the drawings, for `input.place`. With `pages` only if it is on one of them, as for the carets of
+// others: to look for each, all pages up to it would be laid out.
+export function placeOf(layout: WordLayout, selection: WordSelection, pages?: readonly LaidPage[]): ReturnType<typeof caret> {
+  const at = caret(layout, textAt(selection).focus, sideOf(selection), undefined, pages), path = isDrawn(selection) ? selection.drawings[0]?.path : undefined;
   const area = path && areaOf(layout, path.slice(0, path.lastIndexOf('drawing') + 1));
   if (!at || !area) return at;
   const { matrix, frame: { width, height }, page } = area, [x, y] = transformPoint(matrix, 0, 0), [, bottom] = transformPoint(matrix, width, height);

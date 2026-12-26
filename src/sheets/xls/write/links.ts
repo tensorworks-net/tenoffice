@@ -1,10 +1,13 @@
 // What formulas refer to beyond their own sheet, as BIFF8 stores it: other sheets and workbooks, names, and functions that
 // Excel 97 did not have.
+import { child } from '../../../core/package/xml.ts';
 import type { ExternalBook, Scalar, Sheet, Workbook } from '../../model.ts';
 import { parseArea, parseCell, parseRange, sameName } from '../../refs.ts';
+import { parseExtra } from '../../xlsx/extra.ts';
 import { writeFormula as fileFormula } from '../../xlsx/formula.ts';
 import type { Writer } from '../../../core/ole/biff/bytes.ts';
 import { LinkRegistry, type LinkName, type OuterBook } from '../../biff/links.ts';
+import { IS_MACRO, nameBits, NEWER_FUNCTION, OF_VISUAL_BASIC, XLS_NAMES } from '../../biff/macro-names.ts';
 import { placeOf } from '../../biff/pivot-names.ts';
 import type { Tokens, WriteFormulaOptions } from '../../biff/formula/write.ts';
 import { errorCode } from '../../../core/ole/biff/values.ts';
@@ -15,7 +18,7 @@ import { writeCharacters, writeLong, writeShort } from '../../../core/ole/biff/t
 import type { Losses } from './losses.ts';
 import { future } from './styles.ts';
 
-const HIDDEN = 1, FUNCTION = 2, VISUAL_BASIC = 4, PROCEDURE = 8, BUILTIN = 0x20;
+const HIDDEN = 1, BUILTIN = 0x20;
 const NAME_ERROR = Uint8Array.of(0x1c, 0x1d); // #NAME?, which is what names of functions stand for
 
 export class LinkTable {
@@ -74,18 +77,19 @@ export class LinkTable {
     for (const write of written) write(records);
   }
 
-  #nameRecord({ name, formula, sheet, hidden, comment, macro, isFuture }: LinkName): (records: RecordWriter) => void {
+  #nameRecord({ name, formula: given, sheet, hidden, comment, macro, isFuture, extra }: LinkName): (records: RecordWriter) => void {
     const builtin = /^_xlnm\./i.test(name) ? BUILTIN_NAMES.findIndex((one) => sameName(one, name.slice(6))) : -1;
-    const home = this.#sheets.findIndex(({ id }) => id === sheet);
+    const home = this.#sheets.findIndex(({ id }) => id === sheet), formula = macro && given === '#NAME?' ? undefined : given;
     const tokens = formula ? this.formula(formula, Math.max(home, 0), { as: 'R' }) : undefined;
     const shown = builtin >= 0 ? String.fromCharCode(builtin) : name.slice(0, 255);
     if (formula && !tokens) this.#losses.add('names');
-    const flags = (hidden ? HIDDEN : 0) | (macro ? FUNCTION | PROCEDURE | (formula ? 0 : VISUAL_BASIC) : 0)
-      | (builtin >= 0 ? BUILTIN : 0);
+    const said = child(parseExtra(extra), 'x:definedName'), kind = said ? nameBits(said.attributes, XLS_NAMES)
+      : { flags: isFuture ? NEWER_FUNCTION : !macro ? 0 : formula ? IS_MACRO : OF_VISUAL_BASIC, shortcut: 0 };
+    const flags = kind.flags | (hidden ? HIDDEN : 0) | (builtin >= 0 ? BUILTIN : 0);
     const content = tokens?.tokens ?? (isFuture || formula ? NAME_ERROR : new Uint8Array(0));
     return (records) => {
       records.record(RECORD.Lbl, (out) => {
-        out.u16(flags).u8(0).u8(shown.length).u16(content.length).u16(0).u16(home + 1).u32(0);
+        out.u16(flags).u8(kind.shortcut).u8(shown.length).u16(content.length).u16(0).u16(home + 1).u32(0);
         writeCharacters(out, shown).bytes(content);
         if (tokens) out.bytes(tokens.extra);
       });

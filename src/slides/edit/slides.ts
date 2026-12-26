@@ -91,7 +91,7 @@ export const hideSlides: Command<[hidden?: boolean]> = (document, selection, hid
 
 export const renameSlide: Command<[name: string]> = (document, selection, name) => {
   const draft = new Draft(document);
-  for (const { path } of slidesIn(document, selection).slice(0, 1)) draft.set([...path, 'name'], name || undefined);
+  for (const { path } of slidesIn(document, selection).slice(0, 1)) draft.set([...path, 'name'], name.replace(/[\x00-\x1f]/g, ' ') || undefined);
   return { ops: draft.ops, selection };
 };
 

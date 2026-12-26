@@ -8,6 +8,7 @@ import type {
 } from '../../../core/drawing/model.ts';
 import type { CharacterProps } from '../../../core/text/properties.ts';
 import { run } from '../../../core/text/text.ts';
+import { isWmf } from '../../../core/image/wmf-header.ts';
 import type { CellComment, SheetDrawing } from '../../model.ts';
 import { cellName } from '../../refs.ts';
 import { richOf } from '../../xlsx/strings.ts';
@@ -39,6 +40,7 @@ const WITH_TEXT: ReadonlySet<number> = new Set([KIND.text, KIND.button, KIND.lab
 const UNFILLED: ReadonlySet<number> = new Set([KIND.groupBox, ...SCROLLS]), UNLINED: ReadonlySet<number> = new Set([KIND.label]);
 const MIDDLE: TextBody = { anchor: 'center' }, SYSTEM_FONT: CharacterProps = { font: { latin: 'Tahoma' }, size: 8 };
 const METAFILE = 2, MACINTOSH = 2, MOST_DEEP = 20;
+const PLACE_IN_MEMORY = 8;                 // how a metafile is scaled and where Windows had it, in front of the file
 
 interface OldObject {
   readonly kind: number;
@@ -125,14 +127,15 @@ export class OldDrawingReader {
       const geometry = quarter(reader.u8());
       this.#objects.push({ ...object, look: { ...object.look, geometry }, ...(reader.skip(1), more()) });
     } else if (kind === KIND.polygon) {
-      const isClosed = (reader.skip(2).u16() & CLOSED) !== 0, parts = (reader.skip(20), more());
+      const { effects } = framed(reader.u16()), isClosed = (reader.u16() & CLOSED) !== 0, parts = (reader.skip(20), more());
       if (records.following === POINTS && records.move()) {
-        this.#objects.push({ ...object, look: { ...object.look, geometry: polygon(records.reader(), isClosed) }, ...parts });
+        this.#objects.push({ ...object, look: { ...object.look, ...effects, geometry: polygon(records.reader(), isClosed) }, ...parts });
       }
     } else if (WITH_TEXT.has(kind)) this.#objects.push(this.#text(reader, object, more));
     else if (kind === KIND.picture) {
-      reader.skip(isOld ? 14 : 18);
-      const picture: OldObject = { ...object, ...more() };
+      const { effects } = framed(reader.u16());
+      reader.skip(isOld ? 12 : 16);
+      const picture: OldObject = { ...object, look: { ...object.look, ...effects }, ...more() };
       this.#objects.push(picture);
       if (records.following === IMAGE_DATA && records.move()) picture.image = this.#image(records.reader());
     } else if (kind === KIND.chart) {
@@ -141,11 +144,10 @@ export class OldDrawingReader {
       this.#objects.push(chart);
       if (isBof(records.following) && records.move()) chart.chart = this.#readChart(records);
     } else {
-      const frame = reader.left >= 2 ? reader.u16() : 0, roundness = (frame >> 2) & 0xff;
-      const geometry: Geometry = { preset: kind === KIND.oval ? 'ellipse' : roundness ? 'roundRect' : 'rect' };
-      const effects = frame & HAS_SHADOW
-        ? { effects: { outerShadow: { color: { rgb: '000000' }, distance: 3, direction: 45, blur: 0 } } } : {};
-      const shape: OldObject = { ...object, look: { ...object.look, geometry, ...effects } };
+      const { geometry, effects } = framed(reader.left >= 2 ? reader.u16() : 0);
+      const shape: OldObject = {
+        ...object, look: { ...object.look, ...effects, geometry: kind === KIND.oval ? { preset: 'ellipse' } : geometry },
+      };
       const { text, ...parts } = readOldControl(kind, reader, this.#formula, this.#context.text.characters, readName) ?? {};
       if (text) {
         this.#objects.push({ ...shape, ...parts, text: { text: alignedText(text, [[0, 0]], () => SYSTEM_FONT), body: MIDDLE } });
@@ -156,7 +158,8 @@ export class OldDrawingReader {
   }
 
   #text(reader: Reader, object: OldObject, more: () => object): OldObject {
-    const isOld = this.#context.biff < 5, { text: format } = this.#context, length = reader.skip(2).u16();
+    const isOld = this.#context.biff < 5, { text: format } = this.#context;
+    const { geometry, effects } = framed(reader.u16()), length = reader.u16();
     const runBytes = reader.skip(2).u16(), flags = reader.skip(4).u16(), turn = reader.u16();
     const linkSize = isOld ? 0 : reader.skip(2).u16();
     reader.skip(8);
@@ -170,7 +173,7 @@ export class OldDrawingReader {
       reader.skip(4);
     }
     return {
-      ...object, look: { ...object.look, geometry: { preset: 'rect' } },
+      ...object, look: { ...object.look, ...effects, geometry },
       text: objectText(text.replaceAll('\r\n', '\n'), runs, this.#needs.font, flags, turn, formula), ...parts,
     };
   }
@@ -198,9 +201,10 @@ export class OldDrawingReader {
     const { pictures } = this.#needs, start = new Reader(reader.data, reader.at, reader.end), kind = reader.u16();
     const from = reader.u16(), size = reader.u32();
     if (kind === METAFILE) {
-      return pictures.put({
-        type: from === MACINTOSH ? 'image/x-pict' : 'image/wmf', data: reader.bytes(Math.min(size, reader.left)).slice(),
-      });
+      const data = reader.bytes(Math.min(size, reader.left));
+      if (from === MACINTOSH) return pictures.put({ type: 'image/x-pict', data: data.slice() });
+      const file = data.subarray(PLACE_IN_MEMORY);
+      return pictures.put({ type: 'image/x-wmf', data: (isWmf(file) ? file : data).slice() });
     }
     const bitmap = readBackground(start);
     return bitmap && pictures.put(bitmap);
@@ -281,6 +285,15 @@ export class OldDrawingReader {
 }
 
 interface Found<P> { readonly object: OldObject; readonly drawing: Drawing; readonly place: P }
+
+// What most kinds say of their box after its colors.
+function framed(flags: number): { readonly geometry: Geometry; readonly effects: Pick<ShapeLook, 'effects'> } {
+  const shadow = { color: { rgb: '000000' }, distance: 3, direction: 45, blur: 0 };
+  return {
+    geometry: { preset: (flags >> 2) & 0xff ? 'roundRect' : 'rect' },
+    effects: flags & HAS_SHADOW ? { effects: { outerShadow: shadow } } : {},
+  };
+}
 
 // A quarter of an ellipse that fills the box, by where it is in the whole.
 const DEGREE = 60_000;

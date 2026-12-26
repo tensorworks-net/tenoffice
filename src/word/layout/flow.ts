@@ -285,7 +285,8 @@ class Flow {
     let laid = this.#lines(format, text, offset, textTop), count = 0, stop: Stop | undefined;
     for (;;) {
       const floats = format.floats.filter((float) => float.offset >= offset && float.offset < until);
-      const placed = this.#floating(index, floats, laid, { x: this.#room.x, y: this.#room.y + top, width, height: 0 }, textTop, gap);
+      const lowest = context.alignsAsWriter ? laid.layout.lines.at(-1) : undefined, height = lowest ? lowest.top + lowest.height - laid.origin : 0;
+      const placed = this.#floating(index, floats, laid, { x: this.#room.x, y: this.#room.y + top, width, height }, textTop, gap);
       if (placed === 'again') return 'again';
       if (placed) laid = this.#lines(format, text, offset, textTop);
       if (this.#occupied && this.#lowest() > this.#room.height + TOLERANCE) { count = laid.first; break; }
@@ -412,7 +413,7 @@ class Flow {
       const surroundings = needsLine(anchor) ? { ...page, ...this.#lineAt(lines, at, textTop) } : higher ? { ...page, paragraph: { ...paragraph, y: paragraph.y - higher } } : page;
       // Without pages there is other text beside it than its document was made for, which it would cover.
       const covers = facts.endless === true && anchor.wrap === 'none' && !anchor.behind && !isHollow(drawing.drawing);
-      return { offset: at, drawing, covers, box: placeAnchored(anchor, anchoredSize(anchor, own, surroundings), surroundings),
+      return { offset: at, drawing, covers, box: placeAnchored(anchor, anchoredSize(anchor, own, surroundings), surroundings, context.alignsAsWriter ? drawing.margin : undefined),
         ...(covers && { line: this.#textAt(lines, at, textTop) }) };
     });
     const boxes = facts.endless ? placeTogether(placed, page, obstacles) : placed.map(({ box }) => box);

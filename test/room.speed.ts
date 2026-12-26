@@ -31,30 +31,31 @@ async function measure<T>(what: string, run: () => T | Promise<T>): Promise<T> {
 
 // ---- a hundred days ----
 
-interface Writer { readonly client: number; seq: number; letters: number; before: readonly [number, number] }
+// `last` is the number of the last letter, for each has one, and each time something was made bold as well.
+interface Writer { readonly client: number; seq: number; last: number; before: readonly [number, number] }
 
 const storage = memoryStorage(), begun = Date.now() - DAYS * DAY, sittings = Math.ceil(COUNT / (2 * WORDS * (WORD + 0.1)));
 const journal = await Journal.create(storage, EPOCH, await packDocument({}, START));
 let known: Version = { [EPOCH]: 1 };
 for (let sitting = 0; sitting < sittings; sitting++) {
-  const pair = [0, 1].map((i): Writer => ({ client: 100 + 2 * sitting + i, seq: 0, letters: 0, before: [0, 0] }));
+  const pair = [0, 1].map((i): Writer => ({ client: 100 + 2 * sitting + i, seq: 0, last: 0, before: [0, 0] }));
   for (let word = 0; word < WORDS; word++) {
     const changes = pair.flatMap((writer, i): Change[] => {
-      const { client, letters } = writer, other = pair[1 - i]!, place = (word * 7919 + sitting * 104_729 + i * 50_000) % (LINE.length * 2000), isElsewhere = word % 10 === 0;
+      const { client, last } = writer, other = pair[1 - i]!, place = (word * 7919 + sitting * 104_729 + i * 50_000) % (LINE.length * 2000), isElsewhere = word % 10 === 0;
       if (isElsewhere) writer.before = [0, place + 1];
       const after = { ...(!writer.seq && known), ...(other.seq && { [other.client]: other.seq }) };
-      const write: ChangeOp = { object: '/body', after: isElsewhere ? [0, place] : [client, letters], before: writer.before, write: [{ insert: 'x' }] } as ChangeOp;
-      const bold: ChangeOp = { object: '/body', format: [[client, letters + 1], [client, letters + WORD]], props: { bold: true } } as ChangeOp;
+      const write: ChangeOp = { object: '/body', after: isElsewhere ? [0, place] : [client, last], before: writer.before, write: [{ insert: 'x' }] } as ChangeOp;
+      const bold: ChangeOp = { object: '/body', format: [[client, last + 1], [client, last + WORD]], props: { bold: true } } as ChangeOp;
       const made: Change[] = [{ client, seq: writer.seq + 1, after, ops: [write], typed: 'y'.repeat(WORD - 1) }];
-      if (word % 10 === 5) made.push({ client, seq: writer.seq + WORD + 1, after: {}, ops: [bold] });
+      if (word % 10 === 9) made.push({ client, seq: writer.seq + WORD + 1, after: {}, ops: [bold] }); // the next one is elsewhere
       writer.seq += WORD + (made.length - 1);
-      writer.letters += WORD;
+      writer.last += WORD + (made.length - 1);
       return made;
     });
     const time = begun + ((sitting * WORDS + word) / (sittings * WORDS)) * DAYS * DAY, people = word ? [] : pair.map(({ client }, i) => [`person-${(sitting + i) % 20}`, client]);
     await journal.append({ time, people }, { changes: [encodeChanges(changes)] });
   }
-  known = Object.fromEntries(pair.map(({ client, seq }) => [client, seq]));
+  known = { [EPOCH]: 1, ...Object.fromEntries(pair.map(({ client, seq }) => [client, seq])) };
 }
 const size = async (): Promise<string> => ((await storage.read(`log.${EPOCH}`))!.length / 1e6).toFixed(1);
 console.log(`${COUNT} changes of ${2 * sittings} client numbers, ${await size()} MB as they came in`);

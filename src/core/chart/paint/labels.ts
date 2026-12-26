@@ -11,6 +11,7 @@ import { combine, draw, ofLook, segment, tagged, type Kit } from './look.ts';
 import { numberText } from './number.ts';
 import { fillLook, lineLook } from './series-look.ts';
 import { angleOf, fontOf, layoutLabel, lineHeight, longestWord, turned, type Label } from './text.ts';
+import { painted } from './texts.ts';
 
 // A point as labels see it: the box it is drawn in, the direction in which its value grows, and where a label goes that
 // does not say.
@@ -79,7 +80,7 @@ export function pointLabel(view: SeriesView, point: PointView, kit: Kit, share?:
     width: text.width + key + inset.insetLeft + inset.insetRight, height: text.height + inset.insetTop + inset.insetBottom,
     paint(x, y) {
       const left = x + inset.insetLeft, side = KEY.side * line, box = { x: left + KEY.before * line, y: y + (this.height - side) / 2, width: side, height: side };
-      return [...(key ? keyOf(view, point, box, kit) : []), ...text.paint(left + key, y + inset.insetTop)];
+      return [...(key ? keyOf(view, point, box, kit) : []), ...painted(text, left + key, y + inset.insetTop, said, font)];
     },
   };
   return { look: merged, label: turned(label, angleOf(merged) ?? 0) };

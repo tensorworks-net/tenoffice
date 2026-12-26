@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { PAGE_BREAK, COLUMN_BREAK, paragraph, richText, run } from '../../core/text/text.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import type { Settings } from '../model.ts';
 import type { WordLayoutOptions } from './layout.ts';
 import { bodiesOf, lay, textsOf, wordDocument, type Parts } from './testing.ts';
 
@@ -170,9 +171,12 @@ test('a line with superscript is as high as one without', () => {
 });
 
 test('room between letters of East Asia and Latin ones, unless the paragraph wants none', () => {
-  const starts = (props?: ParagraphProps) => lay(wordDocument([paragraph('日本a', props)])).pages[0]!.bands[0]!.columns[0]!.blocks
-    .flatMap((block) => (block.type === 'paragraph' ? block.layout.lines[0]!.fragments.map(({ x }) => x) : []));
-  expect([starts(), starts({ autoSpaceLatin: false })]).toEqual([[0, 22], [0, 20]]);
+  const starts = (props?: ParagraphProps, compatibility: Settings['compatibility'] = { compatibilityMode: '15', useFELayout: true }) =>
+    lay(wordDocument([paragraph('日本a', props)], { settings: { compatibility } })).pages[0]!.bands[0]!.columns[0]!.blocks
+      .flatMap((block) => (block.type === 'paragraph' ? block.layout.lines[0]!.fragments.map(({ x }) => x) : []));
+  expect([starts(), starts({ autoSpaceLatin: false })]).toEqual([[0, 22.5], [0, 20]]);
+  // Since Word 2010 only in documents that ask for the layout of East Asia.
+  expect([starts({}, { compatibilityMode: '15' }), starts({}, {})]).toEqual([[0, 20], [0, 22.5]]);
 });
 
 test('lines of documents from LibreOffice Writer follow its rules', () => {

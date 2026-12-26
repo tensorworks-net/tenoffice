@@ -21,8 +21,8 @@ import { changedFormat, restyle } from './formats.ts';
 import { LineEdits } from './lines.ts';
 import { cutOut, joined, meeting } from './ranges.ts';
 import {
-  cellWith, contentOf, cutsWhole, heightOf, isCovered, isIn, MOST, nothing, placesIn, putCells, select, selected, usedPart,
-  widthOf, type CellChange, type Place, type SheetCommand, type SheetSelection,
+  cellWith, contentOf, cutsWhole, heightOf, isCovered, isIn, isTooMuch, MOST, nothing, placesIn, putCells, select, selected,
+  usedPart, widthOf, type CellChange, type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { followPaste, freeTableName, tablesOf } from './table-cells.ts';
 import { seen } from './visible.ts';
@@ -118,6 +118,7 @@ export function landingOf(
 ): { readonly areas: readonly CellRange[]; readonly covered: readonly CellRange[] } | undefined {
   const areas = ranges.map((range) => targetOf(sheet, range, size)), isOne = size[0] === 1 && size[1] === 1;
   if (
+    (!isOne && areas.some((area) => heightOf(area) > size[0] || widthOf(area) > size[1]) && isTooMuch(areas)) || // as it is repeated
     areas.some((range) => range.bottom >= MAX_ROWS || range.right >= MAX_COLUMNS) || (content && cutsWhole(sheet, areas)) ||
     (!isOne && areas.some((range, i) => areas.some((other, j) => j < i && intersection(other, range))))
   ) return undefined;

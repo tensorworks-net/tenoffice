@@ -1,12 +1,13 @@
 // Titles, of the chart and its axes, and the other boxes of text that may have a place of their own.
 import type { Embed, RichText } from '../../text/text.ts';
-import { isParagraph } from '../../text/text.ts';
+import { isParagraph, richText } from '../../text/text.ts';
 import type { TextField } from '../../drawing/model.ts';
 import { rectPath, type Rect, type Scene } from '../../paint/scene.ts';
 import type { ChartTitle, ManualLayout } from '../model.ts';
 import { inBox, type ChartElement } from './elements.ts';
 import { draw, type Kit, together } from './look.ts';
 import { angleOf, fontOf, layoutLabel, stackingOf, turned, type Label } from './text.ts';
+import { painted } from './texts.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 
 const BESIDE = 3, ABOVE = 2, BELOW = 1;     // around the text of a title
@@ -21,13 +22,14 @@ export interface TitleBox {
 
 // `automatic` is what it says if it does not say anything itself.
 export function titleBox(title: ChartTitle, automatic: string, base: CharacterProps, width: number, angle: number, kit: Kit): TitleBox | undefined {
-  const text = hasText(title.text) ? title.text : title.source?.values.filter((value) => value !== null).join(' ') || automatic;
-  if (!text) return undefined;             // a blank one takes its room
+  const own = hasText(title.text) ? title.text : undefined, words = own ?? (title.source?.values.filter((value) => value !== null).join(' ') || automatic);
+  if (!words) return undefined;            // a blank one takes its room
+  const text = title.text && typeof words === 'string' ? richText(words) : words; // so that there is a place for the caret of who has emptied it
   const degrees = angleOf(title) ?? (stackingOf(title) ? 0 : angle);
-  const inner = layoutLabel(text, fontOf(base, title.font), kit.environment, {
+  const font = fontOf(base, title.font), inner = layoutLabel(text, font, kit.environment, {
     width, ...(title.paragraph && { paragraph: title.paragraph }), field: (field) => field.text, stacked: stackingOf(title),
   });
-  const padded: Label = { width: inner.width + 2 * BESIDE, height: inner.height + ABOVE + BELOW, paint: (x, y) => inner.paint(x + BESIDE, y + ABOVE) };
+  const padded: Label = { width: inner.width + 2 * BESIDE, height: inner.height + ABOVE + BELOW, paint: (x, y) => painted(inner, x + BESIDE, y + ABOVE, words, font) };
   return { title, label: turned(padded, degrees) };
 }
 

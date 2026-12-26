@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Drawing, Shape } from '../../drawing/model.ts';
+import { DocumentError } from '../../error.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../records.ts';
 import { ArtPictures } from './blips.ts';
 import { focused } from './fill.ts';
@@ -301,4 +302,15 @@ test('a lock of the text says nothing about an object, which has none', () => {
   const props = { fLockText: true, fLockAspectRatio: true }, OLE = 0x10;
   expect(read({ type: 1, props }).locks).toEqual(['aspect', 'text']);
   expect(read({ type: 1, flags: OLE, props }).locks).toEqual(['aspect']);
+});
+
+test('a thousand pictures that lie in one another are not a thousand times as much', () => {
+  let nested = new Uint8Array(1e5);
+  const offsets: number[] = [];
+  for (let i = 0; i < 1000; i++) nested = writeRecord(0xf01e, [new Uint8Array(16).fill(i % 250, 0, 1).fill(i >> 2, 1, 2), Uint8Array.of(0xff), nested], { instance: 0x6e0 });
+  for (let i = 0; i < 1000; i++) offsets.push(i * 25);
+  const entries = offsets.map((offset) => { const entry = new Uint8Array(36); new DataView(entry.buffer).setUint32(28, offset, true); return writeRecord(0xf007, entry, { instance: 6, version: 2 }); });
+  const store = recordAt(writeRecord(0xf001, entries, { instance: 1000, version: 15 }), 0)!, pictures = new ArtPictures(store, nested, undefined, undefined, nested.length);
+  expect(pictures.id(1000)).toBe('image1.png');
+  expect(() => { for (let i = 1; i < 1000; i++) pictures.id(i); }).toThrow(DocumentError);
 });

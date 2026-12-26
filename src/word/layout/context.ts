@@ -5,6 +5,7 @@ import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts
 import { paintingWith, type Painters } from '../../core/drawing/paint/load.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
+import { inDots } from '../../core/fonts/in-dots.ts';
 import {
   contentWidth, layoutParagraph, type ContentWidth, type LayoutOptions, type LayoutParagraph, type LineRegion,
   type ParagraphLayout, type TextStyle,
@@ -13,7 +14,7 @@ import { embedded, paragraph, plainText, richText, type RichText } from '../../c
 import type { InlineDrawing, OlderSpacing, Separator, WordDocument, WordEmbed } from '../model.ts';
 import { layStory, type Flowed } from './flow.ts';
 import type { Extents, PageFacts, RowFormat, Story, TableFormat } from './format.ts';
-import { isOlder } from '../resolve/index.ts';
+import { isOlder, isOn } from '../resolve/index.ts';
 import type { Formatter } from './formatter.ts';
 import { sizeOfObject } from './objects.ts';
 import { shapeSize, type Size } from './shapes.ts';
@@ -67,6 +68,7 @@ export class Context {
   readonly narrowestGap: number;           // that text goes into, beside what floats
   readonly breaksFloatingTables: boolean;
   readonly addsBelowBoxes: boolean;        // what a multiple of the line height adds to the last line of a paragraph is below its borders, as Writer has it
+  readonly alignsAsWriter: boolean;        // drawings are aligned with their margins, and with all the height of a paragraph, not with its top
   readonly textGoesOnBeside: boolean;      // beside a floating table that is broken: else it is on the page with the last of it
   readonly keepsWordsOnPage: boolean;      // a line that ends in a divided word is not the last on a page
   readonly pageless: boolean;              // see `stretch.ts`
@@ -76,16 +78,16 @@ export class Context {
   constructor(source: Source, memory: Memory) {
     this.source = source;
     this.document = source.document;
-    this.fonts = source.options.fonts;
     this.memory = memory;
     const { compatibility, olderSpacing = {}, textRules } = source.document.settings;
+    this.fonts = textRules === 'writer' ? inDots(source.options.fonts) : source.options.fonts;
     this.olderSpacing = olderSpacing;
     this.addsSpacing = compatibility.doNotUseHTMLParagraphAutoSpacing === true;
     this.breakTakesMark = compatibility.splitPgBreakAndParaMark === true;
     const older = isOlder(source.document.settings);
     this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = this.rowsLeaveOutMargins = older;
     this.narrowestGap = textRules === 'writer' ? NARROWEST_IN_WRITER : older ? NARROWEST_ONCE : NARROWEST;
-    this.addsBelowBoxes = textRules === 'writer';
+    this.addsBelowBoxes = this.alignsAsWriter = textRules === 'writer';
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
     this.pageless = source.options.pageless !== undefined;
     this.keepsWordsOnPage = isOn(compatibility.useWord2013TrackBottomHyphenation) && !isOn(compatibility.allowHyphenationAtTrackBottom);
@@ -173,9 +175,6 @@ export class Context {
     return own && plainText(own).trim() ? this.cell(this.source.story(own), width, facts).fragment : undefined;
   }
 }
-
-// Word's newer settings are text, the older ones flags.
-const isOn = (setting: string | boolean | undefined): boolean => setting === true || setting === '1' || setting === 'true';
 
 const separator = (continued: boolean): RichText =>
   richText([paragraph([embedded({ type: 'separator', ...(continued && { continued }) } as Separator)],

@@ -48,11 +48,11 @@ const lastSpace = ({ blocks }: RichText, document: WordDocument): number => {
 // What style:header-footer-properties says.
 export function readRoom(kind: Kind, attributes: Attributes | undefined): HeaderRoom {
   const own = (name: string): number | undefined => length(entryOf(attributes, name) ?? entryOf(attributes, name.replace('fo:', 'fo_:'))), fixed = own('svg:height'), least = own('fo:min-height') ?? 0;
-  // The room between it and the text is part of the least height, and of what grows in it if it may.
+  // The room between it and the text is part of the height, and of what grows in it if it may.
   const dynamic = attributes?.['style:dynamic-spacing'] === 'true', gap = dynamic ? 0 : own(kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top') ?? 0;
-  return { least: round(fixed === undefined ? least : fixed + gap), gap: fixed === undefined ? round(gap) : 0 };
+  return { least: round(fixed ?? least), gap: round(gap), ...(fixed !== undefined && { exact: true }) };
 }
 
 // How much that is with one of these headers in it, about.
-export const roomWith = ({ least, gap }: HeaderRoom, stories: readonly RichText[], document: WordDocument): number =>
-  Math.max(least, Math.max(0, ...stories.map((story) => heightOf(story, document) - lastSpace(story, document))) + gap);
+export const roomWith = ({ least, gap, exact }: HeaderRoom, stories: readonly RichText[], document: WordDocument): number =>
+  exact ? least : Math.max(least, Math.max(0, ...stories.map((story) => heightOf(story, document) - lastSpace(story, document))) + gap);

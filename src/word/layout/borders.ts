@@ -13,6 +13,7 @@ type Lines = readonly (BorderLine | undefined)[];
 // Those above a row, or below the last, by column, and those in it, before each column and after the last.
 export interface TableLines {
   readonly across: (row: number) => Lines;
+  readonly above: (row: number) => number; // how much room those above a row take
   readonly down: (row: number) => Lines;
 }
 
@@ -50,11 +51,14 @@ interface RowLines {
   readonly spots: readonly (Spot | undefined)[];
   readonly down: Lines;
   above?: RowLines | undefined;            // what `across` was found with
-  across?: Lines;
+  across?: Across;
 }
+// The room is that of the thickest line that a cell asks for, also if another one wins (word-stops-table-borders.docx TB3d),
+// and of the space below it that a file may ask for.
+interface Across { readonly lines: Lines; readonly room: number }
 
 // By the row, so that after an edit only the lines of the edited one are looked for again. What is below the last goes by itself.
-const inRows = new WeakMap<RowFormat, RowLines>(), below = new WeakMap<RowFormat, Lines>();
+const inRows = new WeakMap<RowFormat, RowLines>(), below = new WeakMap<RowFormat, Across>();
 
 export function tableLines(format: TableFormat, colors: ColorContext = {}): TableLines {
   const { rows } = format, cells = gridCells(format.table), count = columnCount(format.table, cells);
@@ -65,27 +69,31 @@ export function tableLines(format: TableFormat, colors: ColorContext = {}): Tabl
     if (lines?.cells !== cells[r] || lines!.spots.length !== count) inRows.set(row, (lines = findRowLines(row, cells[r]!, count, colors)));
     return lines;
   };
-  const between = (above: RowLines | undefined, under: RowLines | undefined): Lines => Array.from({ length: count }, (_, c) => {
-    const one = above?.spots[c], other = under?.spots[c];
-    const same = one && other?.goesOn && above!.spots[other.first] === one;
-    return same ? undefined : strongerLine(one?.borders.bottom, other?.borders.top, colors);
-  });
-  return {
-    down: (r) => linesOf(r)!.down,
-    across(r) {
-      const above = linesOf(r - 1), own = linesOf(r);
-      if (!own) {
-        const last = rows[r - 1], known = last && below.get(last);
-        if (known?.length === count) return known;
-        const found = between(above, undefined);
-        if (last) below.set(last, found);
-        return found;
-      }
-      if (!own.across || own.above !== above) [own.above, own.across] = [above, between(above, own)];
-      return own.across;
-    },
+  const between = (above: RowLines | undefined, under: RowLines | undefined): Across => {
+    let room = 0;
+    const lines = Array.from({ length: count }, (_, c) => {
+      const one = above?.spots[c], other = under?.spots[c];
+      if (one && other?.goesOn && above!.spots[other.first] === one) return undefined;
+      room = Math.max(room, roomOf(one?.borders.bottom), roomOf(other?.borders.top));
+      return strongerLine(one?.borders.bottom, other?.borders.top, colors);
+    });
+    return { lines, room };
   };
+  const across = (r: number): Across => {
+    const above = linesOf(r - 1), own = linesOf(r);
+    if (!own) {
+      const last = rows[r - 1], known = last && below.get(last);
+      if (known?.lines.length === count) return known;
+      const found = between(above, undefined);
+      if (last) below.set(last, found);
+      return found;
+    }
+    if (!own.across || own.above !== above) [own.above, own.across] = [above, between(above, own)];
+    return own.across;
+  };
+  return { down: (r) => linesOf(r)!.down, across: (r) => across(r).lines, above: (r) => across(r).room };
 }
+const roomOf = (line: BorderLine | undefined): number => (isVisible(line) ? thicknessOf(line) + (line.space ?? 0) : 0);
 
 function findRowLines(row: RowFormat, cells: readonly GridCell[], count: number, colors: ColorContext): RowLines {
   const spots = new Array<Spot | undefined>(count).fill(undefined);
@@ -98,5 +106,3 @@ function findRowLines(row: RowFormat, cells: readonly GridCell[], count: number,
   });
   return { cells, spots, down };
 }
-
-export const thickest = (lines: Lines): number => lines.reduce((most, line) => Math.max(most, thicknessOf(line)), 0);

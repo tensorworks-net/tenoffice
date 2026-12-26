@@ -56,5 +56,8 @@ while :; do
     for other in "$tickets"/*; do [ "$other" = "$ticket" ] && break; before=$((before + 1)); done
     echo "all places for $queue jobs are taken here, and $before jobs are waiting before this one (./dev queue)" >&2
   fi
+  if [ -n "${TENOFFICE_JOB:-}" ] && [ $((SECONDS % 60)) = 0 ] && [ -n "$(find "$TENOFFICE_JOB/seen" -mmin +30)" ]; then
+    echo "given up: nobody has looked at it for half an hour" >&2; exit 75
+  fi
   sleep 1
 done

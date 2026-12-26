@@ -90,7 +90,7 @@ export function sheetKeys(
     'alt+PageUp': aside('pageLeft', false), 'alt+PageDown': aside('pageRight', false),
     'alt+shift+PageUp': aside('pageLeft', true), 'alt+shift+PageDown': aside('pageRight', true),
     'F8': (_, selection) => { input.extends = !input.extends; input.adding = undefined; return stay(selection); },
-    'shift+F8': (_, selection) => { input.adding = input.adding ? undefined : selection; input.extends = false; return stay(selection); },
+    'shift+F8': (_, selection) => { input.adding = input.adding ? undefined : input.hold(selection); input.extends = false; return stay(selection); },
 
     'ctrl+d': (document, selection) => fill(document, selection, 'down'),
     'ctrl+r': (document, selection) => fill(document, selection, 'right'),

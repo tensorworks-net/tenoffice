@@ -3,7 +3,7 @@
 // Says how often SmartArt has become ordinary shapes for it, by what was changed, with the first files.
 //
 //   ./dev node test/smartart-shapes.corpus.ts [part of a path] [--every 1] [--show 3]
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Media } from '../src/core/document/document.ts';
@@ -40,10 +40,14 @@ const IS_THERE: Readonly<Record<string, (wanted: Shape, found: Shape) => boolean
   text: (one, other) => !!other.text && plainText(other.text) === plainText(one.text!), color: (one, other) => equal(one.fill, other.fill), place: ({ frame }, { frame: now }) => near(frame?.x, now?.x) && near(frame?.width, now?.width),
 };
 
-let documents = 0, diagrams = 0;
+let documents = 0, diagrams = 0, isStopped = false;
+process.on('SIGTERM', () => { isStopped = true; }); // its time is over: what there is, is said
 for (const { path, format, password } of (await corpus()).filter(({ path, format, flags }) => FORMATS.has(format) && path.includes(wanted) && !flags.includes('corrupt')).filter((_, i) => i % Number(every) === 0)) {
+  if (isStopped) break;
   try {
-    const document = await read(new Uint8Array(readFileSync(join(LAB, 'corpus', path))), { name: path, ...(password && { password }) }), media = document.media as Readonly<Record<string, Media>>;
+    const data = await readFile(join(LAB, 'corpus', path));
+    if (!data.includes('diagrams/')) continue; // the names of the parts are not compressed
+    const document = await read(new Uint8Array(data), { name: path, ...(password && { password }) }), media = document.media as Readonly<Record<string, Media>>;
     if (!hasDrawnDiagrams(document)) continue;
     documents++;
     let isKnown = true;

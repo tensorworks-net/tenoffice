@@ -11,8 +11,9 @@ import { append, changed, cut, infoAt, join, type Stretch, type Stretches } from
 export const MAX_ROWS = 1_048_576, MAX_COLUMNS = 16_384;
 
 export type GridEdit =
-  // Cells to replace; null empties one.
-  | { readonly cells: CellEdits }
+  // Cells to replace; null empties one. `follows`: they are only what comes of the rows or columns that came or went just before, in
+  // formulas. A shared workbook finds that by itself.
+  | { readonly cells: CellEdits; readonly follows?: true }
   // Rows or columns come in before the one at `at` or go, and those after them move. What is moved past the last one is gone.
   | { readonly insert: 'rows' | 'columns' } & Where
   | { readonly delete: 'rows' | 'columns' } & Where

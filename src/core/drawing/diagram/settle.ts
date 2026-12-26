@@ -40,7 +40,8 @@ export function settle(diagram: DiagramFrame, media: AllMedia, { frame = diagram
   const { shapes, parts, drawn } = diagram;
   if (!shapes?.length || (drawn?.shapes !== undefined && drawn.shapes === digestOfShapes(shapes))) return { drawing: diagram };
   const drawing = openPart(parts.drawing, media), id = /^([^/]+)\//.exec(shapes[0]!.id)?.[1] ?? diagram.id; // the id that it had when they got theirs
-  if (!drawing.root) return { drawing: diagram };
+  // Without the file they are from, nobody knows what was changed on them, but that something was.
+  if (!drawing.root) return { drawing: drawn?.shapes !== undefined && !isEdited(diagram) ? ordinary(diagram, shapes, frame, presets) : diagram };
   // The colors and the layout that the shapes were read with: the diagram may have been given others since.
   const open = openDiagram(diagram, media), { layout, colors } = drawn ? openDiagram({ parts: drawn.parts }, media).parts : open.parts;
   const before = readDrawn(drawing.root, { data: open.parts.data, layout, colors }, id, drawing.read);

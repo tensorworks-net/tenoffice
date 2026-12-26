@@ -20,6 +20,7 @@ const LETTERS = /^[^\n\p{Surrogate}]+$/u;
 export const areLetters = (text: string): boolean => LETTERS.test(text);
 
 export const countOf = ({ typed = '' }: Change): number => 1 + typed.length;
+export const lastSeqOf = (change: Change): number => change.seq + countOf(change) - 1;
 
 // What the operations of a change bring in.
 export const lengthOf = (ops: readonly ChangeOp[]): number => ops.reduce((sum, op) => sum + opLength(op), 0);

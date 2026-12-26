@@ -39,7 +39,8 @@ test('shading fills the space between paragraphs that share it', () => {
 test('what a multiple of the line height adds below the last line is in the box of the paragraph in Word, and below it in Writer', () => {
   const blocks = [paragraph('a', { shading: { fill: { rgb: 'ffff00' } }, borderBottom: line, lineSpacing: { multiple: 2 } }), paragraph('b')];
   expect(boxes(scenes(blocks)[0]!)).toEqual([[10, 10, 110, 31], [10, 30, 110, 31]]);
-  expect(boxes(scenes(blocks, { settings: { textRules: 'writer' } })[0]!)).toEqual([[10, 10, 110, 21], [10, 20, 110, 21]]);
+  // 19.95: the heights of a font are whole dots there (in-dots.ts).
+  expect(boxes(scenes(blocks, { settings: { textRules: 'writer' } })[0]!)).toEqual([[10, 10, 110, 20.95], [10, 19.95, 110, 20.95]]);
 });
 
 test('the lines of a table are drawn once, over the full width', () => {
@@ -50,8 +51,8 @@ test('the lines of a table are drawn once, over the full width', () => {
     { props: {}, cells: [cell, cell] }] } as unknown as Block;
   const lines = boxes(scenes([table, paragraph('')])[0]!);
   expect(lines.filter(([left, , right]) => right! - left! === 1).length).toBe(3);
-  expect(lines.filter(([, top, , bottom]) => bottom! - top! === 1)).toEqual([[9.5, 10, 110.5, 11], [9.5, 21, 110.5, 22],
-    [9.5, 32, 110.5, 33]]);
+  expect(lines.filter(([, top, , bottom]) => bottom! - top! === 1)).toEqual([[10, 10, 111, 11], [10, 21, 111, 22], // half of the first upright one is in the room of the table
+    [10, 32, 111, 33]]);
 });
 
 test('bookmarks are anchors for links to them', () => {

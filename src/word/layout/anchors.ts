@@ -7,7 +7,7 @@ export interface Surroundings {
   readonly page: Rect;
   readonly margin: Rect;
   readonly column: Rect;
-  readonly paragraph: Rect;
+  readonly paragraph: Rect;                // without a height where the documents come from Word, which aligns with the top of it
   readonly line?: Rect;                    // the one the anchor stands in,
   readonly character?: number;             // and where in it
   readonly mirrored?: boolean;             // the inside is on the right, as on the left page of a book
@@ -37,7 +37,7 @@ const HORIZONTAL: Readonly<Record<Relation, (at: Surroundings) => Stretch>> = {
 };
 const VERTICAL: Readonly<Record<Relation, (at: Surroundings) => Stretch>> = {
   page: (at) => down(at.page), margin: (at) => down(at.margin), column: (at) => down(at.margin),
-  paragraph: (at) => [at.paragraph.y, 0],
+  paragraph: (at) => down(at.paragraph),
   line: (at) => (at.line ? down(at.line) : [at.paragraph.y, 0]), character: (at) => (at.line ? down(at.line) : [at.paragraph.y, 0]),
   topMargin, bottomMargin, leftMargin: topMargin, rightMargin: bottomMargin,
   insideMargin: topMargin, outsideMargin: bottomMargin,
@@ -60,7 +60,14 @@ export interface Positions {
   readonly y?: AnchorPosition;
 }
 
-export function placeAnchored({ x, y }: Positions, size: { readonly width: number; readonly height: number }, at: Surroundings): Rect {
+// `margin`: what is kept free around it, where that is what is aligned.
+export function placeAnchored({ x, y }: Positions, size: { readonly width: number; readonly height: number }, at: Surroundings,
+  margin?: InlineDrawing['margin']): Rect {
+  if (margin && (x?.align || y?.align)) {
+    const { top, right: after, bottom: below, left: before } = margin, across = x?.align !== undefined && x.align !== 'center', high = y?.align !== undefined && y.align !== 'center';
+    const box = placeAnchored({ ...(x && { x }), ...(y && { y }) }, { width: size.width + (across ? before + after : 0), height: size.height + (high ? top + below : 0) }, at);
+    return { x: box.x + (across ? before : 0), y: box.y + (high ? top : 0), width: size.width, height: size.height };
+  }
   const left = along(x, HORIZONTAL[x?.relativeTo ?? 'column'](at), size.width, at.mirrored);
   if (at.endless) return {
     x: left >= at.page.x && left + size.width <= right(at.page) ? left

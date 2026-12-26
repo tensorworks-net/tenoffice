@@ -107,6 +107,14 @@ test('a page down, to the same place', () => {
   expect(movePage(layout, { path: ['body'], offset: 3 }, -1)).toBeUndefined();
 });
 
+test('a caret on some pages only is found, or not, without a layout of any others', () => {
+  const layout = lay(wordDocument([paragraph(words(300), { widowControl: false })])), first = layout.pageAt(0)!, near = { path: ['body'], offset: 3 };
+  const here = caret(layout, near, 1, undefined, [first]);
+  expect([caret(layout, { path: ['body'], offset: 1500 }, 1, undefined, [first]), layout.pages.length]).toEqual([undefined, 1]);
+  expect(here).toEqual(caret(layout, near));
+  expect(caret(layout, { path: ['body'], offset: 1500 })!.page).toBeGreaterThan(1);
+});
+
 test('a selection over lines, a table and pages', () => {
   const layout = lay(wordDocument([paragraph('one'), table([50, 50], ['a', 'b']),
     paragraph(Array.from({ length: 10 }, (_, i) => `l${i}`).join('\v'), { widowControl: false })]));

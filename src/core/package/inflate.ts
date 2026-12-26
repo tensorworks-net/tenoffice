@@ -372,10 +372,10 @@ export const unzlib = (source: Uint8Array, size?: number): Uint8Array<ArrayBuffe
 // As much of it as is not damaged or missing, and no more than there is use for.
 export const unzlibSome = (source: Uint8Array, most: number): Uint8Array<ArrayBuffer> => zlibInflater(source).some(most);
 
-function zlibInflater(source: Uint8Array, size?: number): Inflater {
+export function zlibInflater(source: Uint8Array, size?: number, most?: number): Inflater {
   const [method = 0, flags = 0] = source;
   if ((method & 15) !== 8 || ((method << 8) | flags) % 31) throw new InflateError('Not zlib data');
-  return new Inflater(source, flags & 32 ? 6 : 2, size);
+  return new Inflater(source, flags & 32 ? 6 : 2, size, most);
 }
 
 export const isGzip = (data: Uint8Array): boolean => data[0] === 0x1f && data[1] === 0x8b && data[2] === 8;
