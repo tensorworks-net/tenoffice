@@ -4,7 +4,7 @@ import { withoutHidden } from '../chart/filter.ts';
 import { frameOf } from '../chart/paint/shapes.ts';
 import { automatic, type Automatic } from '../chart/paint/automatic.ts';
 import { entriesOf } from '../chart/paint/elements.ts';
-import type { Axis, Chart, ChartData, ChartLook, ChartTitle, DataLabel, DataLabels, DataPoint, DataTable, DataValue, ErrorBars, Legend, ManualLayout, Marker, Plot, PlotType, Series, TextLook } from '../chart/model.ts';
+import type { Axis, Chart, ChartData, ChartLook, ChartTitle, DataLabel, DataLabels, DataPoint, DataTable, DataValue, ErrorBars, ExtendedPlotType, Legend, ManualLayout, Marker, Plot, PlotType, Series, TextLook } from '../chart/model.ts';
 import type { Line, ShapeLook, TextField } from '../drawing/model.ts';
 import { OFFICE_THEME } from '../drawing/office-theme.ts';
 import { entryOf } from '../entries.ts';
@@ -32,6 +32,7 @@ interface Size { readonly width: number; readonly height: number }
 export const writeChart = (chart: Chart, size: Size, target: OdfTarget): InnerDocument => new ChartWriter(withoutHidden(chart), size, target).write();
 
 const NONE = { type: 'none' } as const, NO_LINE = { fill: NONE } as const;
+const NEW: ReadonlySet<PlotType> = new Set<ExtendedPlotType>(['waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map']);
 const XY: ReadonlySet<PlotType> = new Set<PlotType>(['scatter', 'bubble']);
 const NO_LABEL: Attributes = { 'chart:data-label-number': 'none', 'chart:data-label-text': 'false', 'chart:data-label-series': 'false', 'chart:data-label-symbol': 'false' };
 const cellName = (column: number, row: number): string => `$${letters(column)}$${row + 1}`;
@@ -161,6 +162,7 @@ class ChartWriter {
 
   #class({ type, radarStyle }: Plot): string {
     if (type === 'radar') return radarStyle === 'filled' ? 'chart:filled-radar' : 'chart:radar';
+    if (NEW.has(type)) this.#target.out.warn('Charts of kinds that Office has had since 2016, such as funnels and waterfalls, are written as columns');
     return CLASSES.write(type)?.replace(/^loext:.*/, type === 'ofPie' ? 'chart:circle' : 'chart:bar') ?? 'chart:bar';
   }
 

@@ -122,5 +122,9 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [x] Shapes inside a chart, pivot charts as charts
 - [-] Filters of charts: the format has none. Hidden series are left out; hidden categories are shown again, with a warning
 - [x] What 2007 adds that is structure (label contents, layout, shapes of bars, missing series)
-- [~] `ShapePropsStream`, `TextPropsStream`, `CrtMlFrt`: DrawingML and XML that repeat the looks in more detail. The records beside them say the same less exactly, and are what is read and written
+- [x] What 2007 adds to the looks: `ShapePropsStream`, `TextPropsStream`, `RichTextStream` (colors of the theme, exact widths, gradients, effects), `CrtMlFrt` (style, perspective, overlay, …). They count only if their checksum is that of the records beside them; how it is made stands in `src/core/ole/chart/checksums.ts`, and gives the sums of Excel's own files, also where the specification is silent
+- [x] `StartBlock`, `EndBlock`, `ChartFrtInfo` around all that is newer: `src/core/ole/chart/blocks.ts` puts them where Excel has them, byte for byte in 1,580 of the corpus' 1,582 charts that have some
+- [x] What is absent on purpose: no title although there is one series, series and entries of the legend that are not shown
+- [-] The looks of the bands of a surface: the format has no place for them, Excel gives them the colors of the theme
+- [-] A side wall that looks different from the back wall: both get the look of the back wall
 - [~] Kinds that are newer (waterfall, tree map, funnel, …): written as the nearest old one, with a warning

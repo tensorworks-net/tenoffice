@@ -14,6 +14,7 @@ import { sheetHit, type SheetHit } from '../layout/hit.ts';
 import { cellAtPoint, paneAt, toSheet, type SheetWindow } from '../layout/panes.ts';
 import type { Workbook } from '../model.ts';
 import type { Place } from '../refs.ts';
+import { knobAt } from './fingers.ts';
 import { pointTo } from './moving.ts';
 import { areCells, sheetOf, type WorkbookSelection } from './selection.ts';
 import { fitTo, sizeTo } from './sizing.ts';
@@ -29,18 +30,21 @@ type Dragging = (document: Workbook, pointer: Press) => Edit<WorkbookSelection> 
 // one as the pointer is.
 export interface Beside {
   readonly point: (document: Workbook, selection: WorkbookSelection | undefined, pointer: Press, at: Point) => Edit<WorkbookSelection> | undefined;
+  readonly grabs: (document: Workbook, selection: WorkbookSelection | undefined, at: Point) => boolean;
   readonly isDrawing: () => boolean;       // something new
   readonly cellsOf: (selection: WorkbookSelection) => SheetSelection;
   readonly cursor: (document: Workbook, selection: WorkbookSelection | undefined, at: Point) => string | undefined;
 }
 
 export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: SheetInputOptions, input: SheetState, writing: Writing, beside: Beside) {
-  let dragged: Dragging | undefined;
+  let dragged: Dragging | undefined, before: Held | undefined; // what is selected again if that is called off
 
-  const hitAt = (document: Workbook, selection: WorkbookSelection | undefined, event: MouseEvent): SheetHit | undefined => {
+  // `touch`: a finger does not hit lines, and takes what is selected by its knobs.
+  const hitAt = (document: Workbook, selection: WorkbookSelection | undefined, event: MouseEvent, touch?: Press['touch']): SheetHit | undefined => {
     const point = pointAt(event), { window, environment } = view(), index = input.sheet(document, selection);
     const own = selection && areCells(selection) && index === sheetOf(selection) ? selected(document, selection) : undefined;
-    return point && sheetHit(document, index, window, ...point, environment, own && { selection: own.ranges, active: own.active });
+    const hit = point && sheetHit(document, index, window, ...point, environment, { ...(own && { selection: touch ? [] : own.ranges, active: own.active }), ...(touch === 'drag' && { tolerance: 10 }) });
+    return hit?.type === 'headingEdge' && touch && touch !== 'drag' ? { type: 'heading', kind: hit.kind, index: hit.index } : hit;
   };
 
   const placeAt = (event: MouseEvent): Point => {
@@ -115,6 +119,16 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
     return stay(selection);
   }
 
+  // On from a cell, a row or a column to where the pointer goes.
+  function extending(from: SheetSelection, hit: SheetHit, others?: SheetSelection): Dragging {
+    const held = input.hold(from), more = others && input.hold(others);
+    return (book, { event: at, phase }) => {
+      const there = phase === 'drag' ? reached(hit, at) : undefined, begun = held(), adds = more?.();
+      const wider = there && begun && pointTo(book, sheetOf(begun), there, { from: begun, ...(adds && { adds }) });
+      return wider && { ops: [], selection: (input.extended = wider) };
+    };
+  }
+
   // The handle and the edge do something once they are let go of, and until then what will come of it is what is selected.
   const take = (held: Held, goal: (document: Workbook, before: SheetSelection, cell: Place) => SheetSelection | undefined, done: (document: Workbook, before: SheetSelection, goal: SheetSelection) => SheetCommand): Dragging =>
     (document, pointer) => {
@@ -142,8 +156,14 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
   };
 
   function down(document: Workbook, all: WorkbookSelection | undefined, pointer: Press): Edit<WorkbookSelection> | undefined {
-    const { event, clicks } = pointer, now = hitAt(document, all, event), selection = all && beside.cellsOf(all), isMore = event.ctrlKey || event.metaKey;
-    dragged = input.trying = input.tabbed = undefined;
+    const { event, touch } = pointer, clicks = touch === 'hold' ? 1 : pointer.clicks, now = hitAt(document, all, event, touch), selection = all && beside.cellsOf(all), isMore = event.ctrlKey || event.metaKey;
+    dragged = before = input.trying = input.tabbed = undefined;
+    input.isFinger = touch !== undefined;
+    const knob = touch === 'drag' ? knobAt(input.knobs(document, all), placeAt(event), input.zoom) : undefined;
+    if (knob && selection) {
+      dragged = extending(knob.from, knob.hit);
+      return stay(selection);
+    }
     if (all && areCells(all) && selection && writing.canPick() && now?.type !== 'headingEdge' && now?.type !== 'divider') return pick(document, selection, now, pointer);
     const press = (document: Workbook, all: WorkbookSelection | undefined): Edit<WorkbookSelection> | undefined => {
       const edit = beside.point(document, all, pointer, placeAt(event));
@@ -172,31 +192,52 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
           return extent && fillTo(document, selection, extent, context);
         }
         dragged = fills(selection);
+        before = input.hold(selection);
         return stay(selection);
-      case 'selectionEdge': dragged = moves(document, selection, event); return stay(selection);
+      case 'selectionEdge':
+        dragged = moves(document, selection, event);
+        before = input.hold(selection);
+        return stay(selection);
       default:
     }
-    const others = isMore ? selection : input.adding?.(), extending = event.shiftKey || input.extends ? selection : undefined;
-    const next = pointTo(document, index, now, { ...(extending ? { from: extending } : others && { adds: others }) });
+    // Who holds a finger down on what is selected wants to do something with it.
+    if (touch === 'hold' && selection && now.type === 'cell' && !input.editing && index === sheetOf(selection) && selected(document, selection).ranges.some((range) => holds(range, now))) return stay(selection);
+    const others = isMore ? selection : input.adding?.(), old = event.shiftKey || input.extends ? selection : undefined;
+    const next = pointTo(document, index, now, { ...(old ? { from: old } : others && { adds: others }) });
     if (!next) return undefined;
-    const from = extending ?? pointTo(document, index, now)!;
-    const held = input.hold(from), more = others && !extending ? input.hold(others) : undefined;
-    dragged = (book, { event: at, phase }) => {
-      const there = phase === 'drag' ? reached(now, at) : undefined, begun = held(), adds = more?.();
-      const wider = there && begun && pointTo(book, sheetOf(begun), there, { from: begun, ...(adds && { adds }) });
-      return wider && { ops: [], selection: (input.extended = wider) };
-    };
+    dragged = extending(old ?? pointTo(document, index, now)!, now, old ? undefined : others);
     if (now.type === 'checkbox') return toggleBoxes(document, next);
     if (clicks === 2 && now.type === 'cell' && !input.editing) return writing.open(document, next);
     return input.editing && selection ? writing.enter(document, selection, () => next) : { ops: [], selection: next };
   }
 
   return {
+    placeAt,
     point(document: Workbook, selection: WorkbookSelection | undefined, pointer: Press): Edit<WorkbookSelection> | undefined {
       if (pointer.phase === 'down') return down(document, selection, pointer);
       const edit = dragged?.(document, pointer);
-      if (pointer.phase === 'up') dragged = undefined;
+      if (pointer.phase === 'up') dragged = before = undefined;
       return edit;
+    },
+    // Whether a finger that goes down there takes something along: a drawing that is selected, a knob, the edge of a heading that is
+    // selected, the line between two panes. All else scrolls.
+    grabs(document: Workbook, selection: WorkbookSelection | undefined, event: MouseEvent): boolean {
+      const at = placeAt(event);
+      input.isFinger = true;
+      if (!selection || beside.grabs(document, selection, at)) return selection !== undefined;
+      if (!areCells(selection)) return false;
+      if (knobAt(input.knobs(document, selection), at, input.zoom)) return true;
+      const hit = hitAt(document, selection, event, 'drag');
+      if (hit?.type !== 'headingEdge') return hit?.type === 'divider';
+      const [first, last] = [wholeLines(hit.kind, hit.index, hit.index)].flatMap(({ top, left, bottom, right }) => [{ row: top, column: left }, { row: bottom, column: right }]);
+      return selected(document, selection).ranges.some((range) => holds(range, first!) && holds(range, last!));
+    },
+    // What is being dragged goes back to where it was. Undefined: nothing is.
+    cancel(): Edit<WorkbookSelection> | undefined {
+      const { selection } = editor, back = before?.() ?? selection;
+      if (!dragged) return undefined;
+      dragged = before = input.trying = undefined;
+      return back && { ops: [], selection: { ...back } };
     },
     // For CSS.
     cursor(document: Workbook, selection: WorkbookSelection | undefined, event: MouseEvent): string | undefined {
@@ -213,6 +254,7 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
 
 const CURSORS: Readonly<Partial<Record<SheetHit['type'], string>>> = { fillHandle: 'crosshair', selectionEdge: 'move' };
 
+const holds = ({ top, bottom, left, right }: CellRange, { row, column }: Place): boolean => row >= top && row <= bottom && column >= left && column <= right;
 const within = (value: number, from: number, to: number): number => Math.min(to, Math.max(from, value));
 
 // A hand that clicks is not quite still.

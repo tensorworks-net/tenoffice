@@ -183,13 +183,16 @@ class Flow {
   // below what is above it is there (word-balance2.docx, word-stops-text.docx PB2). It is on the same page as a page break
   // before it. But after a table, and as all there is of a section, it is a line like any other (word-header-columns.docx).
   #endsSection(index: number, format: BlockFormat): boolean {
-    if (format.kind !== 'paragraph' || !format.props.section || format.frame || this.#room.context.document.settings.textRules === 'writer') return false;
-    const before = index ? this.#story.format(index - 1) : undefined;
-    if (before?.kind !== 'paragraph' || before.props.section) return false;
-    const { paragraph, after } = this.#above, below = paragraph?.props.contextualSpacing && paragraph.style === format.style ? 0 : after;
-    if (!this.#withoutRoom(format, below)) return false;
+    if (!this.#isSectionMark(index, format)) return false;
+    const { paragraph, after } = this.#above;
+    this.#withoutRoom(format, paragraph?.props.contextualSpacing && paragraph.style === format.style ? 0 : after);
     this.#above = { after: 0, gone: format.after, paragraph: { style: format.style, props: {} } };
     return true;
+  }
+  #isSectionMark(index: number, format: BlockFormat): format is ParagraphFormat {
+    if (format.kind !== 'paragraph' || !format.props.section || format.frame || this.#room.context.document.settings.textRules === 'writer') return false;
+    const before = index ? this.#story.format(index - 1) : undefined;
+    return before?.kind === 'paragraph' && !before.props.section && this.#isEmpty(format);
   }
 
   // The paragraph that every cell has to end with takes no room after a table (word-nested-tables.docx, word-stops-tables.docx RW2).
@@ -198,18 +201,22 @@ class Flow {
     const { isCell, context: { document: { settings } } } = this.#room, { length } = this.#story.text.blocks;
     if (!isCell || !index || index !== length - 1 || settings.olderSpacing?.lineAtCellEnd || (settings.textRules === 'writer' && format.block.content.length)) return false;
     const before = this.#story.format(index - 1);
-    if (before.kind !== 'table' || before.props.floating || !this.#withoutRoom(format)) return false;
+    if (before.kind !== 'table' || before.props.floating || !this.#isEmpty(format)) return false;
+    this.#withoutRoom(format);
     this.#above = { after: 0, paragraph: format };
     return true;
   }
 
-  // Places a paragraph without any height if there is nothing in it.
-  #withoutRoom(format: ParagraphFormat, below = 0): boolean {
-    const { context, facts, width } = this.#room, text = format.text(facts, width), layout = context.lines(text, width, 0);
-    if (layout.lines.length > 1 || text.label || format.floats.length || !onlyMark(layout.lines[0]!)) return false;
+  #isEmpty(format: ParagraphFormat): boolean {
+    const { context, facts, width } = this.#room, text = format.text(facts, width), { lines } = context.lines(text, width, 0);
+    return lines.length === 1 && !text.label && !format.floats.length && onlyMark(lines[0]!);
+  }
+
+  // Places a paragraph without any height.
+  #withoutRoom(format: ParagraphFormat, below = 0): void {
+    const { context, facts, width } = this.#room, layout = context.lines(format.text(facts, width), width, 0);
     this.#y += below;
     this.#blocks.push({ type: 'paragraph', format, layout, first: 0, last: 1, x: 0, y: this.#y, width, height: 0, textTop: 0 });
-    return true;
   }
 
   #empty(): number {
@@ -314,9 +321,9 @@ class Flow {
     const isBelow = this.#blocks.length ? this.#blocks.at(-1)!.type === 'paragraph' : this.#room.enough !== undefined;
     const joinsAbove = !offset && isBelow && joined(this.#above.paragraph, format);
     const following = index + 1 < this.#to ? this.#story.format(index + 1) : undefined;
-    const joinsBelow = following?.kind === 'paragraph' && joined(format, following);
+    const joinsBelow = following?.kind === 'paragraph' && joined(format, following) && !this.#isSectionMark(index + 1, following);
     const gap = offset ? 0 : this.#gap(format, () => context.lines(text, width, 0).lines[0]!), top = this.#y + gap;
-    const above = offset ? 0 : joinsAbove ? thickness(borders?.between) : thickness(borders?.top);
+    const above = offset ? 0 : joinsAbove ? roomBetween(this.#above.paragraph?.borders?.between, borders?.between) : thickness(borders?.top);
     const below = joinsBelow ? 0 : thickness(borders?.bottom);
     const textTop = top + above;
 
@@ -650,10 +657,14 @@ const NARROW = 36; // beside a table that leaves less than this there is no text
 
 const thickness = (border: ParagraphBorders['top']): number => thicknessOf(border) + (border?.space ?? 0);
 
-// Paragraphs with the same borders and indents share one box.
+// The line between two paragraphs is that of the upper one, with the space of either (word-stops-text.docx PB1).
+const roomBetween = (upper: ParagraphBorders['between'], lower: ParagraphBorders['between']): number =>
+  thicknessOf(upper) + Math.max(upper?.space ?? 0, lower?.space ?? 0);
+
+// Paragraphs with the same borders around them and the same indents share one box.
 function joined(a: LowerEdge | undefined, b: ParagraphFormat): boolean {
   if (!a?.borders && !a?.shading) return false;
-  return equal(a.borders, b.borders) && equal(a.shading, b.shading) && (a.props.indentStart ?? 0) === (b.props.indentStart ?? 0) &&
+  return equal({ ...a.borders, between: undefined }, { ...b.borders, between: undefined }) && equal(a.shading, b.shading) && (a.props.indentStart ?? 0) === (b.props.indentStart ?? 0) &&
     (a.props.indentEnd ?? 0) === (b.props.indentEnd ?? 0)
       && Math.min(a.props.indentFirst ?? 0, 0) === Math.min(b.props.indentFirst ?? 0, 0) && equal(a.frame, b.frame);
 }

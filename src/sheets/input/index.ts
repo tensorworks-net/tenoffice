@@ -17,6 +17,7 @@
 //
 // What is selected is cells (`areCells`), drawings (`isDrawn`) or text in one of them (`isText`; `input.caret` is the line that blinks
 // there). Commands of sheets/edit for buttons are for cells: `onCells(command)`.
+import type { ChartSelection } from '../../core/chart/edit/context.ts';
 import type { GripLook } from '../../core/drawing/edit/pointer/index.ts';
 import type { Editing as Edited } from '../../core/edit/editing.ts';
 import type { TextCaret } from '../../core/drawing/paint/text-places.ts';
@@ -26,7 +27,7 @@ import { select, selected, type SheetSelection } from '../edit/selection.ts';
 import type { Workbook } from '../model.ts';
 import type { Place } from '../refs.ts';
 import { sheetCommands } from './commands.ts';
-import type { SheetDrawings, SheetShown } from './drawings.ts';
+import type { ChartCommand, SheetDrawings, SheetShown } from './drawings.ts';
 import { endOf } from './moving.ts';
 import type { Written } from './picking.ts';
 import { paintPlaces, writtenPlaces, type WrittenPlace } from './places.ts';
@@ -35,6 +36,7 @@ import { SheetState, type Editing, type SheetInputOptions } from './state.ts';
 import { writingIn, type Writing } from './writing.ts';
 
 export { moveOn, moveTo, pointTo, selectLines, selectMore, type SheetView } from './moving.ts';
+export type { ChartCommand } from './drawings.ts';
 export type { WrittenPlace } from './places.ts';
 export { areCells, isDrawn, isText, sheetOf, type WorkbookSelection } from './selection.ts';
 export type { Editing, SheetInputOptions } from './state.ts';
@@ -95,10 +97,12 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> {
   }
 
   // What is painted over the sheet, for `over` of `paintWindow`: around the drawings that are selected, which they are taken by, and
-  // around the places that the formula names which is being written.
+  // around the places that the formula names which is being written. For a finger also the knobs of the cells that are selected.
   marks(look: GripLook = {}): Scene {
     if (this.#drawn) return this.#state.drawings?.marks(this.#editor.document, this.#drawn, this.#dragged, look) ?? [];
-    return this.#state.editing ? paintPlaces(this.places, this.sheet, this.#options.view().window) : [];
+    if (this.#state.editing) return paintPlaces(this.places, this.sheet, this.#options.view().window);
+    const { document, selection } = this.shown;
+    return this.#state.actions?.paintKnobs(this.#state.knobs(document, selection), this.#state.zoom) ?? [];
   }
   get places(): readonly WrittenPlace[] {
     return writtenPlaces(this.#editor.document, this.#editor.selection, this.#state, this.#options.context ?? {});
@@ -118,6 +122,13 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> {
 
   // Another sheet, by its position: to work there, or to pick references for the formula that is being written.
   show(index: number): void { this.run((document, selection) => this.#writing.show(document, areCells(selection) ? selection : select(this.sheet, 'A1'), index)); }
+
+  // The chart that is selected, with the part of it that was clicked, if one was: `{ path, element }`, as core/chart/edit wants it.
+  get chart(): ChartSelection | undefined { return this.#state.drawings?.chart(this.#editor.document, this.#drawn); }
+  // Commands for buttons on that: `input.run(input.onChart((document, chart) => setLegend(document, chart, { position: 'right' })))`.
+  onChart(command: ChartCommand): Command<Workbook, WorkbookSelection> {
+    return (document, selection) => (areCells(selection) ? undefined : this.#state.drawings?.onChart(document, selection, command));
+  }
 
   // `(await input.drawings()).draw(tool)`: the next drag draws something new.
   async drawings(): Promise<SheetDrawings['pointer']> { return (await this.#state.load()).pointer; }

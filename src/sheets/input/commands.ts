@@ -13,7 +13,7 @@ import type { Actions, SheetInputOptions, SheetState } from './state.ts';
 import { stay, writingIn, type Writing } from './writing.ts';
 
 type Drawn = Exclude<WorkbookSelection, SheetSelection>;
-const NO_TEXT = { text: '', from: 0, to: 0 };
+const NOTHING = { text: '', from: 0, to: 0, quiet: true } as const; // is being written: the keyboard on the screen stays away
 const FONTS: ReadonlySet<string> = new Set(['bold', 'italic', 'underline', 'strike']);
 
 export function sheetCommands(
@@ -96,7 +96,8 @@ export function sheetCommands(
     const { drawings } = input;
     if (isText(selection)) return drawings?.text.input(document, selection, what);
     switch (what.does) {
-      case 'cut': case 'delete': return drawn(drawings?.press(document, selection, { does: 'delete', back: false }), selection);
+      case 'cut': return drawn(drawings?.remove(document, selection), selection);
+      case 'delete': return drawn(drawings?.press(document, selection, { does: 'delete', back: false }), selection);
       case 'enter': return pressDrawn(document, selection, { does: 'edit' });
       default: return drawings?.text.format(document, selection, what);
     }
@@ -104,15 +105,16 @@ export function sheetCommands(
   function pressDrawn(document: Workbook, selection: Drawn, key: Press): Edit<WorkbookSelection> | undefined {
     const { drawings } = input;
     if (isText(selection)) return drawings?.text.press(document, selection, key);
-    const opened = key.does === 'edit' || key.does === 'enter' ? drawings?.text.open(document, selection) : undefined; // to write in it, or into the group
+    const opened = key.does === 'edit' || key.does === 'enter' ? drawings?.finish(document, sheetOf(selection), selection) ?? drawings?.open(document, selection) : undefined; // to write in it, or into the group
     return opened ?? drawn(drawings?.press(document, selection, key), selection) ?? (key.does === 'escape' ? { ops: [], selection: cellsOf(selection) } : undefined);
   }
 
   const beside: Beside = {
     cellsOf,
     isDrawing: () => input.drawings?.pointer.tool !== undefined,
-    point: (document, selection, { event, phase, clicks }, at) =>
-      drawn(input.drawings?.point(document, input.sheet(document, selection), own(selection), { at, phase, clicks, event }), selection),
+    point: (document, selection, { event, phase, clicks, touch }, at) =>
+      drawn(input.drawings?.point(document, input.sheet(document, selection), own(selection), { at, phase, clicks, event, ...(touch && { touch }) }), selection),
+    grabs: (document, selection, at) => input.drawings?.grabs(document, input.sheet(document, selection), own(selection), at) ?? false,
     cursor: (document, selection, at) => input.drawings?.cursor(document, input.sheet(document, selection), own(selection), at),
   };
 
@@ -124,18 +126,29 @@ export function sheetCommands(
       return undefined;
     },
     cursor: (document, selection, event) => actions()?.pointer.cursor(document, selection, event),
+    grabs: (document, selection, event) => actions()?.pointer.grabs(document, selection, event) ?? false,
+    pinch(document, selection, { phase, from, to }) {
+      const { drawings } = input, { pointer } = actions() ?? {}, at = ([a, b]: typeof from) => [pointer!.placeAt(a), pointer!.placeAt(b)] as const;
+      return selection && !areCells(selection) && pointer ? drawings?.pinch(document, selection, phase, at(from), at(to)) : undefined;
+    },
+    cancel(_, selection) {
+      const edit = actions()?.pointer.cancel();
+      return input.drawings?.leave() && selection ? { ops: [], selection: { ...selection } } : edit;
+    },
     field(document, selection) {
       input.prepare(document).then(() => actions()!.clipboard.load()).catch(() => {});
-      return (isText(selection) ? input.drawings?.text.field(document, selection) : areCells(selection) ? input.editing : undefined) ?? NO_TEXT;
+      return (isText(selection) ? input.drawings?.text.field(document, selection) : areCells(selection) ? input.editing : undefined) ?? NOTHING;
     },
-    type: (document, selection, typing) => (areCells(selection) ? writing.type(document, selection, typing) : input.drawings?.text.type(document, selection, typing)),
+    type: (document, selection, typing) => (areCells(selection) ? writing.type(document, selection, typing) : input.drawings?.type(document, selection, typing)),
     input: (document, selection, what) => (areCells(selection) ? enter(document, selection, what) : inputDrawn(document, selection, what)),
     key(document, selection, event) {
       if (areCells(selection)) return actions()?.key(document, selection, event);
       return isDrawn(selection) ? input.drawings?.turn(document, selection, event) : undefined;
     },
     press(document, selection, key) {
-      if (key.does === 'escape' && input.drawings?.pointer.cancel()) return { ops: [], selection: { ...selection } };
+      const calledOff = key.does === 'escape' ? actions()?.pointer.cancel() : undefined;
+      if (key.does === 'escape' && input.drawings?.cancel()) return { ops: [], selection: { ...selection } };
+      if (calledOff) return calledOff;
       if (!areCells(selection)) return pressDrawn(document, selection, key);
       const first = key.does === 'drawings' ? input.drawings?.first(document, sheetOf(selection)) : undefined;
       if (!first) return press(document, selection, key);

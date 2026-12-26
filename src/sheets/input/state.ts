@@ -7,6 +7,7 @@ import { geometryOf } from '../layout/geometry.ts';
 import type { SheetHit } from '../layout/hit.ts';
 import type { Workbook } from '../model.ts';
 import type { SheetDrawings } from './drawings.ts';
+import type { Knob } from './fingers.ts';
 import type { SheetView } from './moving.ts';
 import type { Written } from './picking.ts';
 import { areCells, sheetOf, type WorkbookSelection } from './selection.ts';
@@ -54,16 +55,29 @@ export class SheetState {
   extended: SheetSelection | undefined;    // what was made larger last, for that end of it to be seen
   tabbed: { readonly column: number; readonly to: SheetSelection } | undefined; // where Tab began, for Enter goes back below that
   onlyValues = false;                      // Ctrl+Shift+V is on its way
+  isFinger = false;                        // was the last thing that did something here
 
   constructor(options: Pick<SheetInputOptions, 'editor' | 'view' | 'scale'>) { this.#options = options; }
 
+  // CSS pixels for a point of the sheet.
+  get zoom(): number {
+    const { view, scale = () => PIXELS_PER_POINT } = this.#options;
+    return view().window.zoom * scale();
+  }
+
   load(): Promise<SheetDrawings> {
-    const { editor, view, scale = () => PIXELS_PER_POINT } = this.#options;
+    const { editor, view } = this.#options;
     return (this.#loading ??= import('./drawings.ts').then(({ SheetDrawings }) =>
-      (this.drawings = new SheetDrawings({ editor, view, zoom: () => view().window.zoom * scale() }))).catch((problem: unknown) => {
+      (this.drawings = new SheetDrawings({ editor, view, zoom: () => this.zoom }))).catch((problem: unknown) => {
       this.#loading = undefined;           // without a network the next time tries again
       throw problem;
     }));
+  }
+
+  // By which a finger takes what is selected further. They are there once one has touched it.
+  knobs(document: Workbook, selection: WorkbookSelection | undefined): readonly Knob[] {
+    if (!this.isFinger || !this.actions || this.editing || !selection || !areCells(selection)) return [];
+    return this.actions.knobsOf(document, selection, this.#options.view().window);
   }
 
   begin(): Promise<void> {

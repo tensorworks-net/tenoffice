@@ -169,6 +169,7 @@ class TimingWriter {
   #places(target: TimeTarget | undefined): readonly Place[] {
     if (!target) return [];
     if (target.slide) return [[this.#target.page]];
+    if (target.part) this.#target.out.warn('Animations of the parts of charts and SmartArt are written as those of the whole');
     return keysOf(target, this.#counts).flatMap(([key, part]): Place[] => { const id = this.#target.ids.get(key); return id === undefined ? [] : [[id, part]]; });
   }
 

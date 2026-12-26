@@ -231,8 +231,11 @@ const union = (rects: readonly Rect[]): Rect => ({
   left: Math.min(...rects.map(({ left }) => left)), top: Math.min(...rects.map(({ top }) => top)), right: Math.max(...rects.map(({ right }) => right)), bottom: Math.max(...rects.map(({ bottom }) => bottom)),
 });
 
+// The shapes of a group are in a list, of one kind or the other.
+const membersOf = (group: OldRecord): readonly OldRecord[] => (inside(group, O.Shapes) ?? inside(group, O.List))?.children ?? [];
+
 function boundsOf(record: OldRecord, middle: Middle, deck: OldDeck, depth = 0): Rect[] {
-  if (record.type === O.Group) return depth < DEEPEST ? (inside(record, O.Shapes)?.children ?? []).flatMap((one) => boundsOf(one, middle, deck, depth + 1)) : [];
+  if (record.type === O.Group) return depth < DEEPEST ? membersOf(record).flatMap((one) => boundsOf(one, middle, deck, depth + 1)) : [];
   const rect = KINDS.has(record.type) ? shapeOf(record, middle, deck)?.rect : undefined;
   return rect ? [rect] : [];
 }
@@ -250,7 +253,7 @@ function writeAll(list: readonly OldRecord[], middle: Middle, deck: OldDeck, nex
         writeRecord(depth ? CHILD_ANCHOR : CLIENT_ANCHOR, depth ? bytes('i4', left, top, right, bottom) : bytes('i2', ...[top, left, right, bottom].map(clamp))),
         build && writeContainer(CLIENT_DATA, [build]),
       ]),
-      ...writeAll(inside(record, O.Shapes)?.children ?? [], middle, deck, next, depth + 1),
+      ...writeAll(membersOf(record), middle, deck, next, depth + 1),
     ]);
   });
 }

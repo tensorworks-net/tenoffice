@@ -50,6 +50,19 @@ describe('fills', () => {
   same('a pattern of dots', { type: 'pattern', preset: 'pct20', foreground: red, background: { ...blue, changes: [['alpha', 0.4]] } });
 });
 
+test('whoever saves is told what the file will not have', async () => {
+  const warnings: string[] = [], start = createPresentation(), link = { url: 'https://example.com', tooltip: 'There' }, gradient = { type: 'gradient', stops: [{ at: 0, color: red }, { at: 1, color: blue }] } as const;
+  const write = async (...shapes: Drawing[]): Promise<readonly string[]> => {
+    warnings.length = 0;
+    await odp.write!({ ...start, slides: [{ ...start.slides[0]!, shapes }] }, { onWarning: ({ message }) => { warnings.push(message); } });
+    return [...warnings];
+  };
+  expect(await write(shape({ fill: gradient, line: { fill: { type: 'solid', color: red } }, effects: { glow: { radius: 3, color: red } }, link: { url: 'https://example.com' } }))).toEqual([]);
+  expect(await write(shape({ line: { fill: gradient } }), shape({ line: { fill: gradient } }, '3'))).toEqual(['Gradients, patterns and pictures of lines are written as one color']);
+  expect(await write(shape({ link }))).toEqual(['What the links of shapes show when they are pointed at is left out']);
+  expect(await write({ type: 'group', id: '5', frame: FRAME, inner: FRAME, children: [shape({ text: richText([{ text: 'One', props: { fill: gradient } }]) })] })).toEqual(['Gradients, patterns, glows and reflections of letters are left out']);
+});
+
 test('what is mirrored stays so, and a text upside down is one in LibreOffice too', async () => {
   const flips = async (drawing: Partial<Shape>) => { const [found] = await again(shape({ textBox: true, text: richText('One'), ...drawing })); return found; }, turned = { ...FRAME, flipV: true };
   expect(await flips({ frame: { ...FRAME, flipH: true } })).toMatchObject({ textBox: true, frame: { flipH: true } });

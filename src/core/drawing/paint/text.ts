@@ -52,11 +52,24 @@ function turnInDiagram({ width, height, rotation: own }: Frame, shape: Frame): n
   return own === undefined && isSideways(turned) && (width > height) !== (shape.width > shape.height) ? 0 : turned + (own ?? 0);
 }
 
+// It is remembered, wherever the shape is: whoever drags a thousand of them does not wait for their texts.
 export function textLayout(shape: Shape, environment: DrawingEnvironment, frame = shape.frame, fit = fitOf(shape.body)): TextLayout | undefined {
   if (!shape.text || !frame) return undefined;
-  const { width, height, matrix } = textBox(shape, frame, environment);
-  const { text } = resolveLook(shape, environment);
-  return layoutText(shape.text, shape.body ?? {}, { width, height, matrix }, { drawing: shape, defaults: text }, environment, fit);
+  const { width, height, matrix } = textBox(shape, frame, environment), known = laid.get(shape.text);
+  let layout = known?.layout;
+  if (!known || known.environment !== environment || known.width !== width || known.height !== height || known.fit.scale !== fit.scale || known.fit.spacing !== fit.spacing || !isMoved(known.shape, shape)) {
+    layout = layoutText(shape.text, shape.body ?? {}, { width, height, matrix: IDENTITY }, { drawing: shape, defaults: resolveLook(shape, environment).text }, environment, fit);
+    laid.set(shape.text, { environment, shape, width, height, fit, layout });
+  }
+  return layout && { ...layout, matrix: multiply(matrix, layout.matrix) };
+}
+const laid = new WeakMap<RichText, { readonly environment: DrawingEnvironment; readonly shape: Shape; readonly width: number; readonly height: number; readonly fit: Fit; readonly layout: TextLayout | undefined }>();
+
+// Whether two shapes differ in no more than where they are.
+function isMoved(before: Shape, now: Shape): boolean {
+  if (before === now) return true;
+  const keys = Object.keys(now) as (keyof Shape)[];
+  return keys.length === Object.keys(before).length && keys.every((key) => key === 'frame' || before[key] === now[key]);
 }
 
 interface Fit {
@@ -122,16 +135,24 @@ const isCut = (overflow: TextBody['verticalOverflow']): boolean => overflow === 
 export function paintText(layout: TextLayout | undefined, body: TextBody = {}, environment: Pick<DrawingEnvironment, 'colors' | 'fonts' | 'space'>, role: Tag['role'] = 'P'): Scene {
   if (!layout) return [];
   // What stands in the next column has its lines from there on.
-  const items = paintBlock(layout.block, 0, 0, ({ index, layout: { lines: [first] }, lines: [top] }) =>
-    ({ role, id: paragraphTag(layout.text.blocks[index]!), ...(top !== first && { continued: true }) }));
+  const items = itemsOf(layout, role);
   if (!items.length) return [];
   // "Vertical" is the way the lines go, which in vertical text is across.
   const { width, height } = layout.room, lines = isCut(body.verticalOverflow), letters = body.horizontalOverflow === 'clip';
   const [across, down] = isVertical(body) ? [lines, letters] : [letters, lines];
   const clip = down || across ? rectPath({ x: across ? 0 : -1e5, y: down ? 0 : -1e5, width: across ? width : 2e5, height: down ? height : 2e5 }) : undefined;
-  const written: GroupItem = { type: 'group', items, transform: layout.matrix, ...(clip && { clip }) };
-  return standing(written, transformRect(layout.block.transform ?? IDENTITY, linesOf(layout.block)), body, environment);
+  return standing({ type: 'group', items, transform: layout.matrix, ...(clip && { clip }) }, transformRect(layout.block.transform ?? IDENTITY, linesOf(layout.block)), body, environment);
 }
+
+// The same ones for the same block, of which whoever draws them remembers how large they are.
+function itemsOf({ block, text }: TextLayout, role: Tag['role']): Scene {
+  const known = written.get(block);
+  if (known?.text === text && known.role === role) return known.items;
+  const items = paintBlock(block, 0, 0, ({ index, layout: { lines: [first] }, lines: [top] }) => ({ role, id: paragraphTag(text.blocks[index]!), ...(top !== first && { continued: true }) }));
+  written.set(block, { text, role, items });
+  return items;
+}
+const written = new WeakMap<BlockLayout, { readonly text: RichText; readonly role: Tag['role']; readonly items: Scene }>();
 
 // A text may stand in space by itself, with a camera of its own that looks at its middle and with letters that are bodies.
 export function standing(written: GroupItem, text: Rect, { scene3d }: TextBody, environment: Pick<DrawingEnvironment, 'colors' | 'fonts' | 'space'>): Scene {

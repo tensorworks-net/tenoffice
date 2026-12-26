@@ -163,7 +163,7 @@ function writeAxes(target: AxisTarget, { axes, sideWall, backWall, floor }: Char
     plot.threeD || plot.type === 'surface' ? depth : undefined,
   ];
   const others = [values, across, undefined];
-  const walls: readonly (Wall | undefined)[] = plot.threeD || plot.type === 'surface' ? [sideWall ?? backWall, floor] : [];
+  const walls: readonly (Wall | undefined)[] = plot.threeD || plot.type === 'surface' ? [backWall ?? sideWall, floor] : [];
   list.forEach((axis, kind) => { if (axis) writeAxis(target, axis, kind, others[kind], walls[kind]); });
   list.forEach((axis, kind) => {
     if (axis?.title) {                     // which is there even if the axis is not

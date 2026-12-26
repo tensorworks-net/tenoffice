@@ -34,10 +34,12 @@ const { values: options, positionals: [wanted = ''] } = parseArgs({
 const { format: name } = options, [shard = 1, shards = 1] = options.shard.split('/').map(Number);
 const module = await import(`../src/sheets/${name === 'xlt' ? 'xls' : name}/index.ts`) as Record<string, Format<Workbook>>;
 const format = Object.values(module).find((one) => typeof one.read === 'function')!;
+// By the hash, so that the parts are the same where some documents are not there
+const partOf = (hash: string, parts: number): number => parseInt(hash.slice(0, 8), 16) % parts;
 const documents =
   (await corpus()).filter((one) =>
-    one.format === name && [one.path, one.sha256, ...one.copies ?? []].some((path) => path.includes(wanted))).filter((_, i) =>
-      i % shards === shard - 1);
+    one.format === name && [one.path, one.sha256, ...one.copies ?? []].some((path) => path.includes(wanted))
+    && partOf(one.sha256, shards) === shard - 1);
 
 const problems = new Map<string, { count: number; files: Set<string>; examples: string[] }>();
 const counts: Record<string, number> = {}, times: [ms: number, path: string][] = [];

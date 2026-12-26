@@ -25,6 +25,7 @@ import { pictureSize } from './fills.ts';
 import { formulaOf, writeFormula } from './formulas.ts';
 import { unionOf, writeFrame } from './frames.ts';
 import { restoreElement } from './kept.ts';
+import { tellLosses } from './losses.ts';
 import { CORNER_ROOM, pastCorners, writeGraphicStyle } from './look.ts';
 import { MIME } from './package.ts';
 import { writeParagraph } from './paragraph.ts';
@@ -53,6 +54,7 @@ const HUNDREDTHS = 2540 / 72; // of a millimeter, to the point
 const EMPTY: Frame = { x: 0, y: 0, width: 0, height: 0 };
 
 export function writeDrawing(given: Drawing, target: OdfTarget, place: Place = {}): XmlElement | undefined {
+  tellLosses(given, target);
   const drawing = withEditedCharts(given), element = write(drawing, target, place), { link } = drawing;
   if (!element || !link || !(target.inText || target.inSheets)) return element;
   const href = link.url ?? (link.anchor === undefined ? undefined : `#${link.anchor}`);

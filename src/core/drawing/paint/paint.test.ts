@@ -22,7 +22,7 @@ import { lineItems } from './outline.ts';
 import { asListStyle, shapeParagraphs } from './paragraphs.ts';
 import { cellText, layoutTable, paintTable } from './table.ts';
 import { builtInTableStyle, builtInTableStyles, DEFAULT_TABLE_STYLE } from './table-styles.ts';
-import { grownFrame, layoutText, setDown, shrinkToFit, textLayout } from './text.ts';
+import { grownFrame, layoutText, paintText, setDown, shrinkToFit, textLayout } from './text.ts';
 
 const environment: DrawingEnvironment = {
   ...paintingWith(painters, {}),
@@ -167,6 +167,18 @@ test('a table that is only moved is the same in another place, and one of anothe
   expect(inside(at(30, 90))).not.toBe(inside(before));
   expect(inside(before, { ...environment })).not.toBe(inside(before));
   expect(paintTable(at(30, 60), environment)).toMatchObject([{ transform: translation(30, 0) }]);
+});
+
+test('the text of a shape that is only moved is not laid out again', () => {
+  const asked: string[] = [], own: DrawingEnvironment = { ...environment, paragraphs: (text, owner) => { asked.push(plainText(text)); return environment.paragraphs!(text, owner); } };
+  const frame = { x: 0, y: 0, width: 80, height: 40 }, before = shape({ text: richText('one two'), frame }), first = textLayout(before, own)!;
+  const moved = textLayout({ ...before, frame: { ...frame, x: 30, rotation: 90 } }, own)!;
+  expect(asked).toEqual(['one two']);
+  expect(moved.block).toBe(first.block);
+  expect(moved).toEqual(textLayout({ ...before, frame: { ...frame, x: 30, rotation: 90 } }, { ...own }));
+  expect((paintText(moved, {}, own)[0] as GroupItem).items).toBe((paintText(first, {}, own)[0] as GroupItem).items);
+  for (const more of [{ frame: { ...frame, width: 90 } }, { body: { insetLeft: 9 } }, { textBox: true }]) textLayout({ ...before, ...more }, own);
+  expect(asked).toHaveLength(5);
 });
 
 test('the text of a cell stands where it would in a shape of that height', () => {

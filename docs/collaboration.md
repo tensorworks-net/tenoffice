@@ -378,14 +378,14 @@ several is in what `editAlone` does not touch:
 
 | | KB, compressed |
 | --- | --- |
-| `editAlone`, for any data | 5 |
-| `editDocumentAlone`, and a command on the look of text | 34 |
+| `editAlone`, for any data | 5.5 |
+| `editDocumentAlone`, and a command on the look of text | 30 |
 | `editWorkbookAlone`, and one on the font of cells | 45 |
-| `editPresentationAlone`, and one on the look of text | 32 |
-| more for `editDocument`, `editWorkbook`, `editPresentation` | 18, 32, 20 |
-| and for a `Link` with the storage of a browser | 10 |
+| `editPresentationAlone`, and one on the look of text | 33 |
+| more for `editDocument`, `editWorkbook`, `editPresentation` | 25, 34, 22 |
+| and for a `Link` with the storage of a browser | 11 |
 
-The aim is that somebody alone loads no more than 5 KB of editor, whatever is added for several, and that these find what they need
+The aim is that somebody alone loads no more than 6 KB of editor, whatever is added for several, and that these find what they need
 in 50. `test/alone.size.test.ts` sees to the first. A page that has both keeps the second in a file of its own:
 
 ```ts

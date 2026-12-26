@@ -72,9 +72,10 @@ const butCapitals = (hyphenate: NonNullable<LayoutParagraph['hyphenate']>): type
 export const spaceOf = (space: Spacing | undefined, html: number, pitch: number | undefined): number =>
   space === undefined ? 0 : typeof space === 'number' ? space : space === 'auto' ? html : space.lines * (pitch ?? 12);
 
-// Sides without a line have no room for text either, unless the document counts it (`emptySides`).
+// Sides without a line have no room for text either, unless the document counts it (`emptySides`) or the line is only too thin
+// to be seen (word-stops-text.docx PB4d).
 export function bordersOf(props: ParagraphProps, emptySides = false): ParagraphBorders | undefined {
-  const holds = (line: BorderLine | undefined): boolean => (emptySides && line?.space ? true : isVisible(line));
+  const holds = (line: BorderLine | undefined): boolean => (line?.space && (emptySides || (line.style !== 'none' && line.style !== 'nil')) ? true : isVisible(line));
   const [top, bottom, borderStart, borderEnd, between, bar] = [props.borderTop, props.borderBottom, props.borderStart, props.borderEnd, props.borderBetween, props.borderBar].map((line) => (holds(line) ? line : undefined)), { rtl } = props;
   const left = rtl ? borderEnd : borderStart, right = rtl ? borderStart : borderEnd;
   const all = { ...(top && { top }), ...(bottom && { bottom }), ...(left && { left }), ...(right && { right }),

@@ -35,7 +35,7 @@ const SECTION: Shape<SectionProps> = objectOf<SectionProps>({
   headerRoom: ROOM, footerRoom: ROOM,
   columns: objectOf<At<SectionProps, 'columns'>>({ count: COUNT, gap: NUMBER }, { widths: listOf(objectOf<{ width: number; gap: number }>({ width: NUMBER, gap: NUMBER }, {})) }),
   pageNumbers: objectOf<At<SectionProps, 'pageNumbers'>>({}, { start: INTEGER, format: WORD, chapterStyle: INTEGER, chapterSeparator: WORD }),
-  lineNumbers: objectOf<At<SectionProps, 'lineNumbers'>>({ every: COUNT }, { start: INTEGER, distance: NUMBER, restart: WORD }),
+  noteColumns: COUNT, lineNumbers: objectOf<At<SectionProps, 'lineNumbers'>>({ every: COUNT }, { start: INTEGER, distance: NUMBER, restart: WORD }),
   borders: objectOf<At<SectionProps, 'borders'>>({}, { top: BORDER, bottom: BORDER, left: BORDER, right: BORDER, offsetFrom: WORD, display: WORD }),
   grid: objectOf<At<SectionProps, 'grid'>>({}, { type: WORD, linePitch: NUMBER, characterSpace: NUMBER }), formatChange: changeOf(() => SECTION),
 });

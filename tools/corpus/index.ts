@@ -142,8 +142,10 @@ export async function indexCorpus(root: string, sources: Source[], memory: Memor
   };
 }
 
+/** With TENOFFICE_SMALL (`./dev small`) only what is on every server, so that a sample is the same on each of them. */
 export async function readIndex(path = join(LAB, 'corpus/index.json')): Promise<CorpusIndex> {
-  return JSON.parse(await readFile(path, 'utf8')) as CorpusIndex;
+  const index = JSON.parse(await readFile(path, 'utf8')) as CorpusIndex;
+  return process.env['TENOFFICE_SMALL'] ? { ...index, documents: index.documents.filter(({ size }) => size <= 500_000) } : index;
 }
 
 export async function main(args = process.argv.slice(2)): Promise<void> {

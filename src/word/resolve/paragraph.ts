@@ -170,14 +170,16 @@ function resolve(sheet: StyleSheet, place: Place, style: string | undefined, bel
 }
 
 // Indents in characters win over those in points, unless they are 0 ([MS-OI29500] 2.1.44). A character is as wide as the
-// paragraph's font is high.
+// paragraph's font is high. The indent of the lines after a hanging first one counts from that, also if there is only one in
+// points: with characters for what hangs and none for the indent, the first line begins at the edge (word-paragraph-formats.docx C9,
+// word-stops-text.docx PB5).
 function inPoints(props: ParagraphProps, size: number): ParagraphProps {
   if (!props.indentStartChars && !props.indentEndChars && !props.indentFirstChars) return props;
   const { indentStartChars, indentEndChars, indentFirstChars, ...rest } = props;
-  const hanging = indentFirstChars !== undefined && indentFirstChars < 0 ? -indentFirstChars * size : 0;
+  const hanging = Math.max(0, -(indentFirstChars ? indentFirstChars * size : props.indentFirst ?? 0)), isFromEdge = indentStartChars === undefined && indentFirstChars !== undefined && indentFirstChars < 0;
   return {
     ...rest,
-    ...(indentStartChars && { indentStart: indentStartChars * size + hanging }),
+    ...((indentStartChars || isFromEdge) && { indentStart: (indentStartChars ?? 0) * size + hanging }),
     ...(indentEndChars && { indentEnd: indentEndChars * size }),
     ...(indentFirstChars && { indentFirst: indentFirstChars * size }),
   };

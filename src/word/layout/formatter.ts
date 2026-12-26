@@ -1,5 +1,6 @@
 // Applies the styles of a document to its blocks. This lives as long as the styles stay the same, and knows nothing of the
 // rest of the document. What it makes is remembered by the block, so that after an edit only the edited one is made again.
+import { entryOf } from '../../core/entries.ts';
 import type { Rgba } from '../../core/color.ts';
 import type { Painters } from '../../core/drawing/paint/load.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
@@ -36,7 +37,10 @@ export interface Around {
   readonly given: (index: number) => Given;
   readonly ownNumber?: string;             // of the note it is
   readonly notes?: NoteNumbers;            // of the notes in it
+  readonly beside?: Beside;
 }
+// The styles of the paragraphs before a cell and after it, in the order of the document.
+interface Beside { readonly before: string | undefined; readonly after: string | undefined }
 
 type TableLabels = readonly (readonly (TextLabels | undefined)[])[]; // by row, then by cell
 
@@ -67,7 +71,7 @@ export class Formatter {
   }
 
   story(text: RichText, around: Around): Story {
-    const stamp = [around.ownNumber, around.given(0).key, ...stampsOf(text, around.labels, around.notes)].join('\n');
+    const stamp = [around.ownNumber, around.given(0).key, around.beside?.before, around.beside?.after, ...stampsOf(text, around.labels, around.notes)].join('\n');
     const known = this.#stories.get(text);
     if (known && known.place === around.place && known.stamp === stamp) return known.story;
     const story = new TextStory(this, text, around);
@@ -87,18 +91,31 @@ export class Formatter {
     const given = around.given(index), { place, labels, notes } = around;
     const links = plainLinksOf(this.sheet.document, text);
     const stamps = group.map((one, i) => stampOf(one, index + i, labels) + linksStamp(links, index + i) + notesStamp(one, notes));
-    const stamp = [around.ownNumber, given.key, ...stamps].join('\n');
+    const { before, after } = this.#beside(blocks, index, index + group.length, around.beside);
+    const stamp = [around.ownNumber, given.key, before, after, ...stamps].join('\n');
     let known = this.#formats.get(block);
     if (!known) this.#formats.set(block, (known = []));
     const found = known.find((entry) => entry.place === place && entry.stamp === stamp && entry.group.length === group.length
       && entry.group.every((one, i) => one === group[i]));
     if (found) return found.format;
     const format = isParagraph(block)
-      ? this.#paragraph(group as Paragraph[], index, around, given.grid, links)
-      : this.#table(block as Table, labels?.tables.get(index), around, given, stamp);
+      ? this.#paragraph(group as Paragraph[], index, { ...around, beside: { before, after } }, given.grid, links)
+      : this.#table(block as Table, labels?.tables.get(index), around, given, before, stamp);
     if (known.length >= REMEMBERED) known.shift();
     known.push({ place, stamp, group, format });
     return format;
+  }
+
+  // For contextual spacing a cell's first paragraph is compared with what comes before it in the document, in the first cell the
+  // paragraph before the table, and its last with what comes after it. Every row ends with a mark in the default style
+  // (word-stops-text.docx PB6). A table has to know it for its first cell, others only at the ends of a cell.
+  #beside(blocks: readonly Block[], from: number, to: number, beside: Beside | undefined): Beside {
+    if (this.sheet.document.settings.textRules === 'writer') return ALONE;
+    return { before: from ? blocks[from]!.type === 'table' ? this.#styleOf(blocks[from - 1]) : undefined : beside?.before, after: to === blocks.length ? beside?.after : undefined };
+  }
+  #styleOf(block: Block | undefined): string | undefined {
+    const { document: { styles }, paragraphStyle } = this.sheet, own = isParagraph(block) ? block.props.style : undefined;
+    return own !== undefined && entryOf(styles, own) ? own : paragraphStyle;
   }
 
   // Whether the text of a paragraph goes on in the next one, for its mark is hidden or deleted.
@@ -115,7 +132,7 @@ export class Formatter {
       && (embed ? TAKES_ROOM.has(embed.type) : !!text));
   }
 
-  #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels }: Around, around: Grid | undefined,
+  #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels, beside }: Around, around: Grid | undefined,
     links: PlainLinks): ParagraphFormat {
     const last = group.at(-1)!, label = labels?.paragraphs.get(index + group.length - 1), { sheet, options } = this, { document } = sheet;
     const resolved = resolveParagraph(document, last.props, place), { pageless } = options,
@@ -160,9 +177,10 @@ export class Formatter {
     // What is placed on the page has no place without pages: converted files have every line in such a frame.
     const frame = pageless && own && !own.dropCap && !followsText(own.y) ? undefined : own;
     const marksChanges = options.markup === 'all' || options.markup === 'simple';
+    const isSame = (style: string | undefined): boolean => props.contextualSpacing === true && style !== undefined && style === resolved.style;
     return {
       kind: 'paragraph', block: group[0]!, props, text, dynamic: () => depends !== 'nothing', style: resolved.style ?? '', floats, notes, clears,
-      before: spaceOf(props.spaceBefore, html, pitch), after: spaceOf(props.spaceAfter, html, pitch),
+      before: isSame(beside?.before) ? 0 : spaceOf(props.spaceBefore, html, pitch), after: isSame(beside?.after) ? 0 : spaceOf(props.spaceAfter, html, pitch),
       ...(props.spaceBefore === 'auto' && { automaticBefore: true }), ...(props.spaceAfter === 'auto' && { automaticAfter: true }),
       ...(shading && { shading: solid(shading) }), ...(borders && { borders }), ...(frame && { frame }),
       ...(marksChanges && group.some(hasChanges) && { changed: true }),
@@ -183,10 +201,10 @@ export class Formatter {
     };
   }
 
-  #table(table: Table, labels: TableLabels | undefined, { place, notes }: Around, given: Given, stamp: string): TableFormat {
+  #table(table: Table, labels: TableLabels | undefined, { place, notes }: Around, given: Given, before: string | undefined, stamp: string): TableFormat {
     const { props, row } = tableRows(this.sheet.document, table, place), edit = retyped(table);
     const old = edit && this.#formats.get(edit.before as unknown as Block)?.find((entry) => entry.place === place && entry.stamp === stamp)?.format as TableFormat | undefined;
-    const rowAt = (r: number): RowFormat => this.#row(table.rows[r]!, row(r), props.rtl === true, labels?.[r], notes, given);
+    const rowAt = (r: number): RowFormat => this.#row(table.rows[r]!, row(r), props.rtl === true, labels?.[r], notes, given, r ? this.sheet.paragraphStyle : before);
     return { kind: 'table', table, props, ...(place && { nested: true }), rows: old ? withRows(old.rows, edit!.rows, rowAt) : table.rows.map((_, r) => rowAt(r)),
       ...(old && { edited: { before: new WeakRef(old), rows: edit!.rows } }) };
   }
@@ -203,12 +221,13 @@ export class Formatter {
 
   // The same object for a row that was not edited, in all versions of its table.
   #row(source: TableRow, resolved: ResolvedRow, rtl: boolean, labels: TableLabels[number] | undefined, notes: NoteNumbers | undefined,
-    { key, grid, upright }: Given): RowFormat {
-    const stamp = key + (labels?.some(Boolean) || (notes && notesInRow(source).length)
+    { key, grid, upright }: Given, before: string | undefined): RowFormat {
+    const stamp = `${key}\n${before}\n` + (labels?.some(Boolean) || (notes && notesInRow(source).length)
       ? source.cells.map(({ content }, c) => stampsOf(content, labels?.[c], notes).join('\n')).join('\t') : '');
     const known = this.#rows.get(resolved);
     if (known?.stamp === stamp) return known.format;
     const { props } = resolved, { markup } = this.options, base = this.#linesInCells ? grid : gridInCells(grid);
+    const { cells } = source, styleOf = (c: number, at: 0 | -1): string | undefined => (cells[c] ? this.#styleOf(cells[c].content.blocks.at(at)) : this.sheet.paragraphStyle);
     const format: RowFormat = {
       props: !isShown(props, markup) ? { ...props, hidden: true } : this.#rowProps(props.hidden && this.#showsText(source, resolved) ? { ...props, hidden: false } : props),
       cells: resolved.cells.map((cell, c): CellFormat => {
@@ -219,7 +238,7 @@ export class Formatter {
         const given = givenOf(base, vertical !== undefined);
         return {
           props: cell.props, ...(vertical && { vertical }), story: this.story(source.cells[c]!.content,
-            { place: cell.place, labels: labels?.[c], given: () => given, ...(notes && { notes }) }),
+            { place: cell.place, labels: labels?.[c], given: () => given, ...(notes && { notes }), beside: { before: c ? styleOf(c - 1, -1) : before, after: styleOf(c + 1, 0) } }),
           ...(shading && { shading: solid(shading) }), ...(cell.parted && { parted: cell.parted }),
           margins: { top: margins.top ?? 0, bottom: margins.bottom ?? 0, left: (rtl ? margins.end : margins.start) ?? 0,
             right: (rtl ? margins.start : margins.end) ?? 0 },
@@ -231,16 +250,18 @@ export class Formatter {
   }
 
   // Formats a table row by row, after which `format` has next to nothing to do.
-  *preparing(table: Table, index: number, around: Around): Generator<void, void> {
-    const { props, row } = tableRows(this.sheet.document, table, around.place), labels = around.labels?.tables.get(index);
+  *preparing({ blocks }: RichText, index: number, around: Around): Generator<void, void> {
+    const table = blocks[index] as Table, { props, row } = tableRows(this.sheet.document, table, around.place), labels = around.labels?.tables.get(index);
+    const { before } = this.#beside(blocks, index, index + 1, around.beside);
     for (const [r, own] of table.rows.entries()) {
-      this.#row(own, row(r), props.rtl === true, labels?.[r], around.notes, around.given(index));
+      this.#row(own, row(r), props.rtl === true, labels?.[r], around.notes, around.given(index), r ? this.sheet.paragraphStyle : before);
       yield;
     }
   }
 }
 
 const NONE = Object.freeze({});
+const ALONE: Beside = { before: undefined, after: undefined };
 const INSERTED_CELL: Rgba = [204, 232, 245, 1], DELETED_CELL: Rgba = [250, 215, 222, 1]; // as Word colors them unless told otherwise
 const TAKES_ROOM: ReadonlySet<string> = new Set(['drawing', 'math', 'ruby', 'footnote', 'endnote', 'noteMark', 'positionedTab',
   'clearingBreak', 'separator']);
@@ -287,8 +308,7 @@ export class TextStory implements Story {
 
   // Makes the format of a table in steps of a row.
   *preparing(index: number): Generator<void, void> {
-    const block = this.text.blocks[index];
-    if (block?.type === 'table') yield* this.#formatter.preparing(block as Table, index, this.#around);
+    if (this.text.blocks[index]?.type === 'table') yield* this.#formatter.preparing(this.text, index, this.#around);
   }
 }
 

@@ -194,8 +194,8 @@ class ParagraphLayouter {
   private boxOf(segments: readonly Segment[], label: readonly Placement[], first: boolean): Box {
     let ascent = 0, descent = 0, highest = 0, some = false, isText = true, upper = 0, lower = 0, tallest = NOTHING; // the last three of text alone
     const add = (extent: Extent, raise = 0, text = extent, textRaise = raise, frame = 0): void => {
-      ascent = Math.max(ascent, extent.ascent + raise + frame);
-      descent = Math.max(descent, extent.descent - raise + frame);
+      ascent = Math.max(ascent, frame ? Math.max(0, extent.ascent + raise) + frame : extent.ascent + raise);
+      descent = Math.max(descent, frame ? Math.max(0, extent.descent - raise) + frame : extent.descent - raise);
       upper = Math.max(upper, text.ascent + textRaise);
       lower = Math.max(lower, text.descent - textRaise);
       if (text.ascent + text.descent > tallest.ascent + tallest.descent) tallest = text;
@@ -225,8 +225,9 @@ class ParagraphLayouter {
       }
     }
     if (!some) add(fontExtent((inWord && this.breakOf(segments)) || this.analysis.mark, this.mode));
-    // A bullet that is larger than the text only makes its line higher in Word and Writer.
-    if (this.mode !== 'slides' && this.mode !== 'cells') for (const { extent, part } of label) if (extent !== NOTHING) add(extent, part.raise);
+    // A bullet that is larger than the text only makes its line higher in Word and Writer, in Word only above the baseline
+    // (word-stops-text.docx PB5a).
+    if (this.mode !== 'slides' && this.mode !== 'cells') for (const { extent, part } of label) if (extent !== NOTHING) add(inWord ? { ...extent, descent: 0 } : extent, part.raise);
     // Letters that do not stand on one baseline need only as much room as the highest of them. On slides they never need more,
     // though each font divides it differently: the tables that PowerPoint made higher for their text say so (table-rows.ts).
     if (!ON_BASELINE.has(this.paragraph.verticalAlign ?? 'auto') || (isText && this.mode === 'slides')) descent = Math.max(0, highest - ascent);

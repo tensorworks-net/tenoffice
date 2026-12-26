@@ -115,7 +115,7 @@ case ${1:-help} in
   pull) retry rsync -az -e "ssh ${ssh_options[*]}" "$host:$2" "${3:-.}" ;;
   help) sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;
   long) shift; sync; queued "$@" ;;
-  small) shift; host=${TENOFFICE_HOST:-$(shorter)}; echo "on $host" >&2; sync; queued "$@" ;;
+  small) shift; host=${TENOFFICE_HOST:-$(shorter)}; echo "on $host" >&2; sync; queued env TENOFFICE_SMALL=1 "$@" ;;
   light) shift; sync; short "$@" ;;
   queue) for host in server1 server2; do echo "$host"; remote tools/queue.sh; done ;;
   node) sync; case ${*:2} in *.corpus.ts*|*--sample*) queued "$@" ;; *) remote "$@" ;; esac ;;

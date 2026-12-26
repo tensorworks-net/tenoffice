@@ -129,6 +129,7 @@ def presentation(file):
 # ---- slides, layouts, masters and notes ----
 
 SHAPE = 'self::p:sp or self::p:pic or self::p:graphicFrame or self::p:grpSp or self::p:cxnSp or self::p:contentPart'
+SEEN = './/p:timing[not(ancestor::mc:Fallback)]' # with bounces all of it is there twice
 def sheet(name, root):
     for tree in all_of(root, 'p:cSld/p:spTree'):
         # The pictures of embedded objects all have 0 in files of PowerPoint too.
@@ -143,8 +144,8 @@ def sheet(name, root):
             elif not all_of(root, f'.//p:timing//p:cTn[@grpId="{one.get("grpId")}"]//p:spTgt[@spid="{one.get("spid")}"]'): yield f'a build ({etree.QName(one).localname}) without an animation', name
         # The only group that stands by itself is that of the slide.
         for one in all_of(tree, './/p:grpSp[not(p:sp or p:pic or p:graphicFrame or p:grpSp or p:cxnSp or p:contentPart or mc:AlternateContent)]'): yield 'a group with nothing in it', name
-    if twice((one.tag, one.get('spid'), one.get('grpId')) for one in all_of(root, './/p:timing/p:bldLst/*')): yield 'two builds of one shape', name
-    if twice(one.get('id') for one in all_of(root, './/p:timing//p:cTn[@id]')): yield 'two times of one id', name
+    if twice((one.tag, one.get('spid'), one.get('grpId')) for one in all_of(root, f'{SEEN}/p:bldLst/*')): yield 'two builds of one shape', name
+    if twice(one.get('id') for one in all_of(root, f'{SEEN}//p:cTn[@id]')): yield 'two times of one id', name
     if len(all_of(root, 'p:transition | mc:AlternateContent[.//p:transition]')) > 1: yield 'two transitions', name
     kinds = [(one.get('type', 'obj'), one.get('idx', '0')) for one in all_of(root, 'p:cSld/p:spTree//p:nvPr/p:ph')]
     if name.startswith('ppt/slides/') and twice(kinds): yield 'two placeholders for one place', name

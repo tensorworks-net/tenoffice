@@ -17,7 +17,7 @@ const { values: { ours, anew, format: wantedFormat = 'xls', every = '1', from = 
   allowPositionals: true, options: { ours: { type: 'boolean' }, anew: { type: 'boolean' }, format: { type: 'string' }, every: { type: 'string' }, from: { type: 'string' }, seconds: { type: 'string' }, examples: { type: 'string' }, by: { type: 'string' } },
 });
 const documents = (await corpus()).filter(({ format, path, copies = [] }) => (format === wantedFormat || (wantedFormat === 'xls' && format === 'xlt')) && [path, ...copies].some((name) => name.includes(wanted)))
-  .filter((_, index) => index % Number(every) === Number(from) % Number(every));
+  .filter(({ sha256 }) => parseInt(sha256.slice(0, 8), 16) % Number(every) === Number(from) % Number(every)); // the same on every server
 
 // The program that a file says it is from: the only string in its properties that begins so.
 const program = (data: Uint8Array): string =>

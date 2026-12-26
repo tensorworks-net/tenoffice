@@ -6,7 +6,7 @@ import { equal } from '../../equal.ts';
 import type { Fonts, FontMetrics, TextOptions } from '../../fonts/fonts.ts';
 import type { Font } from '../../paint/scene.ts';
 import type { LayoutInline, LayoutParagraph, ObjectPiece, TextStyle } from '../layout.ts';
-import { roomOfBorder } from '../strokes.ts';
+import { roomOfBorder, thicknessOf } from '../strokes.ts';
 import { bidiClassOf, bidiLevels, classInRightToLeft, hasRightToLeft, L, R } from '../unicode/bidi.ts';
 import { BIDI_CLASS } from '../unicode/data.ts';
 import { LINE_CLASS, lineBreakClassOf } from '../unicode/line-break.ts';
@@ -125,7 +125,8 @@ export function analyze(paragraph: LayoutParagraph, fonts: Fonts, vertical?: Ver
 }
 
 // The room of the border around a text on each of its sides. Text with the same border has one together, but every line its own.
-export const frameOf = ({ style }: Item): number => roomOfBorder(style.border);
+// A shadow takes as much as the line again (word-stops-text3.docx RF24).
+export const frameOf = ({ style: { border } }: Item): number => (border ? roomOfBorder(border) + (border.shadow ? thicknessOf(border) : 0) : 0);
 const frameBetween = (a: Item | undefined, b: Item): number =>
   (!a || (!a.style.border && !b.style.border) || equal(a.style.border, b.style.border) ? 0 : frameOf(a) + frameOf(b));
 
