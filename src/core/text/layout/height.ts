@@ -11,13 +11,15 @@ export type Marks = ReadonlySet<'above' | 'below'>;
 export interface LineBox {
   readonly height: number;
   readonly baseline: number;
-  readonly added?: number;                 // below the text, by a multiple of the line height or a grid
+  // Below the text, by a multiple of the line height or a grid. On slides also less than nothing, where a line is too low for it.
+  readonly added?: number;
 }
 
 type Rules = Pick<LayoutParagraph, 'lineSpacing' | 'compatibility' | 'grid'>;
 
 type Mode = NonNullable<LineCompatibility['lineHeight']>;
 export const isWords = (mode: Mode): boolean => mode === 'word' || mode === 'solid';
+export const isOnSlide = (mode: Mode | undefined): mode is 'slides' | 'charts' => mode === 'slides' || mode === 'charts';
 
 const ROUNDED = 1e-4;                      // of a grid's pitch: what is lost in adding up, for Word takes the next one at once
 const MARKS = 0.25;                        // of a line's height, what Word adds for emphasis marks, unless its line spacing adds as much
@@ -25,13 +27,21 @@ const ABOVE = 0.8;                         // of a line that is given less room 
 
 // PowerPoint gives every font the same room for its size, and the baseline is where the font divides its own. So say the
 // heights of thousands of text boxes that it fitted to their text, and the thumbnails that it made of slides.
-const SLIDES_LINE = 1.2;
+const LINE_OF_SIZE = { slides: 1.2, charts: 1.2207 } as const;
+// A line with other spacing has a quarter of its height below the baseline, whatever the font. One that is lower than usual
+// loses room above only, as long as that leaves the baseline deeper. So in PowerPoint 2021, asked with 5 fonts and 20 spacings:
+// all to 0.1 points.
+const SLIDES_ABOVE = 0.75;
+const onSlide = (height: number, { ascent, descent }: Extent): LineBox => {
+  const less = ascent + descent - height, baseline = Math.max(less > 0 ? ascent - less : 0, SLIDES_ABOVE * height);
+  return { height, baseline, added: height - baseline - descent };
+};
 
 // The room a font asks for above and below the baseline.
 export function fontExtent({ ascent, descent, lineGap, wordGap = lineGap, size }: FontMetrics,
   mode: Mode = 'word'): Extent {
-  if (mode === 'slides' && size !== undefined && ascent + descent > 0) {
-    const share = (SLIDES_LINE * size) / (ascent + descent);
+  if (isOnSlide(mode) && size !== undefined && ascent + descent > 0) {
+    const share = (LINE_OF_SIZE[mode] * size) / (ascent + descent);
     return { ascent: ascent * share, descent: descent * share };
   }
   if (mode === 'cells' || mode === 'solid') return { ascent, descent };
@@ -49,6 +59,10 @@ export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibilit
   const mode = compatibility?.lineHeight ?? 'word';
   let height = ascent + descent, multiplied = text.ascent + text.descent, below = 0;
   const whole = height - multiplied < 0.01;
+  if (isOnSlide(mode) && lineSpacing && !('atLeast' in lineSpacing)) {
+    const spaced = 'exactly' in lineSpacing ? lineSpacing.exactly : height * lineSpacing.multiple;
+    return Math.abs(spaced - height) < 0.01 ? { height, baseline: ascent } : onSlide(spaced, { ascent, descent });
+  }
   if (lineSpacing && 'exactly' in lineSpacing) return { height: lineSpacing.exactly, baseline: mode === 'cells' ? lineSpacing.exactly - descent : ABOVE * lineSpacing.exactly };
   if (grid && grid.pitch > 0) {
     const pitches = Math.ceil(height / grid.pitch - ROUNDED) * grid.pitch, extra = pitches - height;
@@ -65,7 +79,7 @@ export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibilit
     return { height: height + extra, baseline: ascent + extra };
   }
   const { multiple } = lineSpacing;
-  if (mode === 'slides' || (mode === 'cells' && multiple > 1)) return { height: height * multiple, baseline: ascent + height * (multiple - 1) };
+  if (mode === 'cells' && multiple > 1) return { height: height * multiple, baseline: ascent + height * (multiple - 1) };
   const total = height + multiplied * (multiple - 1);
   if (multiple >= 1) return { height: total, baseline: ascent, ...hangs(total - height + below) };
   return { height: total, baseline: isWords(mode) ? ascent - text.ascent * (1 - multiple) : whole ? ABOVE * total : ascent };

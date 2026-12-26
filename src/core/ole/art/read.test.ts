@@ -211,6 +211,9 @@ test('freeforms whose coordinates have no size are as large as their points', ()
   const { geometry } = read({ type: 0, props }), custom = geometry && 'custom' in geometry ? geometry.custom : undefined;
   expect(custom?.paths).toEqual([{ width: 15000, height: 5000, commands: [['moveTo', 0, 0], ['lineTo', 15000, 0], ['lineTo', 15000, 5000], ['lineTo', 0, 5000], ['close']] }]);
   expect(custom?.textRect).toEqual({ left: 0, top: 0, right: 'r', bottom: 'b' });
+  // PowerPoint leaves no room around their text, whatever the file says.
+  expect(read({ type: 0, props: { ...props, dxTextLeft: 91440, dyTextTop: 45720 }, text: true }).body).toMatchObject({ insetLeft: 0, insetTop: 0 });
+  expect(read({ type: 1, props: { dxTextLeft: 91440, dyTextTop: 45720 }, text: true }).body).toMatchObject({ insetLeft: 7.2, insetTop: 3.6 });
 });
 
 test('freeforms with formulas become custom geometry', () => {

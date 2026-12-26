@@ -9,8 +9,8 @@ import type { Stretches } from '../stretches.ts';
 import { type Axis, axisOf } from './axis.ts';
 import { looksOf } from './look.ts';
 import { memoize } from './memo.ts';
-import { type CellRules, cellRulesOf } from './cell-rules.ts';
-import { type Digit, digitOfUnit, type Paper, PIXEL, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { cellRulesOf } from './cell-rules.ts';
+import { type Digit, digitOfUnit, type LineSize, normalFont, type Paper, PIXEL, usualColumnPixels, widthToPoints } from './sizes.ts';
 
 export interface SheetGeometry {
   readonly rows: Axis;
@@ -35,23 +35,46 @@ const columnsOf = memoize((infos: Stretches<ColumnInfo>, defaults: NonNullable<S
 const doubled = memoize((columns: Axis): Axis =>
   axisOf(MAX_COLUMNS, 0, Array.from({ length: MAX_COLUMNS }, (_, i) => [i, 1, 2 * columns.size(i)] as const)));
 
+// ---- heights ----
+
+// What becomes of the heights in a file that were not set by hand.
+export interface HeightRule {
+  readonly again: boolean;                 // they are measured again,
+  readonly usual?: number;                 // and this is the least then, instead of what the sheet has as its default
+  readonly holds?: boolean;                // all rows have the default height, whatever is in them
+}
+const KEPT: HeightRule = { again: false }, AGAIN: HeightRule = { again: true }, HOLDS: HeightRule = { again: false, holds: true };
+
 // A height that was chosen for all rows holds for those that are not in the file, and for the others only as long as none of them has
 // a height of its own: so in Excel 2021, in 25 workbooks.
 const holdsForAll = memoize((infos: Stretches<RowInfo>, { custom }: NonNullable<Sheet['defaults']>): boolean =>
   custom === true && infos.map(({ info }) => info.height).every((height) => height === undefined));
 
+// Excel measures all rows again when it opens a file, but those set by hand (asked with 12 workbooks of ours and 60 real ones).
+// That comes to what the file says, unless this was saved where a row of the default font has another height, as on a screen with
+// other dots, on a Mac, or by a program that names some height. Only if we have the measures of that font: the file knows better
+// than one that stands in for it.
+export const heightRule = (workbook: Workbook, { grid, defaults }: Pick<Sheet, 'grid' | 'defaults'>, fonts: Fonts): HeightRule => {
+  if (defaults && holdsForAll(grid.rowInfos, defaults)) return HOLDS;
+  const { measuresAgain } = cellRulesOf(workbook);
+  if (measuresAgain !== 'elsewhere') return measuresAgain === 'always' ? AGAIN : KEPT;
+  const { normal } = looksOf(workbook, fonts), font = normalFont(workbook);
+  if (!defaults?.rowHeight || Math.abs(defaults.rowHeight - normal.height) < 0.1) return KEPT;
+  return (fonts.knows?.(font) ?? fonts.resolve(font.family) === font.family) ? fromElsewhere(normal) : KEPT;
+};
+const fromElsewhere = memoize(({ height }: LineSize): HeightRule => ({ again: true, usual: height }));
+
 // Before anything is measured.
-const rowsOf = memoize((infos: Stretches<RowInfo>, defaults: NonNullable<Sheet['defaults']>, usual: { readonly height: number }): Axis => {
-  const height = defaults.rowHeight ?? usual.height;
-  const own = defaults.custom && !holdsForAll(infos, defaults) ? usual.height : height;
-  const size = (info: RowInfo): number => (info.hidden ? 0 : info.height ?? own);
-  return axisOf(MAX_ROWS, defaults.zeroHeight ? 0 : height, infos.map(({ at, count, info }) => [at, count, size(info)] as const));
+const rowsOf = memoize((infos: Stretches<RowInfo>, defaults: NonNullable<Sheet['defaults']>, normal: LineSize, { usual }: HeightRule): Axis => {
+  const { rowHeight = normal.height, custom } = defaults, share = custom ? 1 : (usual ?? rowHeight) / rowHeight, absent = custom ? rowHeight : usual ?? rowHeight;
+  const size = (info: RowInfo): number => (info.hidden ? 0 : info.height === undefined ? usual ?? rowHeight : info.custom ? info.height : info.height * share);
+  return axisOf(MAX_ROWS, defaults.zeroHeight ? 0 : absent, infos.map(({ at, count, info }) => [at, count, size(info)] as const));
 });
 
 // Whether a row's height follows its text.
-export const isAutomatic = ({ grid, defaults = NO_DEFAULTS }: Pick<Sheet, 'grid' | 'defaults'>, row: number, { measuresAgain }: CellRules): boolean => {
-  const info = grid.row(row), isMeasured = !holdsForAll(grid.rowInfos, defaults);
-  return info ? !info.hidden && (info.height === undefined ? isMeasured : measuresAgain && !info.custom) : !defaults.zeroHeight && isMeasured;
+export const isAutomatic = ({ grid, defaults }: Pick<Sheet, 'grid' | 'defaults'>, row: number, { again, holds }: HeightRule): boolean => {
+  const info = grid.row(row);
+  return !holds && (info ? !info.hidden && (info.height === undefined || (again && !info.custom)) : !defaults?.zeroHeight);
 };
 
 // The last geometry of each sheet of a workbook, by its id, for what was measured to be known after an edit.
@@ -60,17 +83,17 @@ const latest = memoize((_styles: Workbook['styles'], _fonts: Fonts) => new Map<s
 export const geometryOf = (workbook: Workbook, sheet: Sheet, fonts: Fonts): SheetGeometry => {
   const { digit: usual, normal } = looksOf(workbook, fonts), defaults = sheet.defaults ?? NO_DEFAULTS;
   const digit = workbook.columnUnit ? digitOfUnit(workbook.columnUnit) : usual;
-  const { columnInfos, rowInfos } = sheet.grid;
-  const columns = columnsOf(columnInfos, defaults, digit), base = rowsOf(rowInfos, defaults, normal);
-  return makeGeometry(sheet, digit, latest(workbook.styles, fonts), columns, base, cellRulesOf(workbook));
+  const { columnInfos, rowInfos } = sheet.grid, rule = heightRule(workbook, sheet, fonts);
+  const columns = columnsOf(columnInfos, defaults, digit), base = rowsOf(rowInfos, defaults, normal, rule);
+  return makeGeometry(sheet, digit, latest(workbook.styles, fonts), columns, base, rule);
 };
 
 const makeGeometry = memoize((
-  sheet: Sheet, digit: Digit, known: ReturnType<typeof latest>, columns: Axis, base: Axis, rules: CellRules,
+  sheet: Sheet, digit: Digit, known: ReturnType<typeof latest>, columns: Axis, base: Axis, rule: HeightRule,
 ): SheetGeometry => {
   const before = known.get(sheet.id), rows = (before?.base === base ? before.rows : base).copy();
   if (before && before.base !== base) {
-    for (const [row, height] of before.rows.resized()) if (isAutomatic(sheet, row, rules)) rows.resize(row, height);
+    for (const [row, height] of before.rows.resized()) if (isAutomatic(sheet, row, rule)) rows.resize(row, height);
   }
   known.set(sheet.id, { base, rows });
   return { rows, columns: sheet.view?.formulas ? doubled(columns) : columns, rtl: sheet.view?.rtl === true, digit };

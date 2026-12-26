@@ -95,6 +95,8 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] List styles with nine levels; paragraphs, runs, line breaks (also line ends inside of `a:t`), fields, math (`a14:m`), also with a version for older programs beside it
 - [x] `a:defPPr`: kept and without effect, as in Office ([MS-OI29500] 2.1.1383)
 - [x] All paragraph properties: alignment, indents, spacing in points and percent, tabs, right to left, bullets (character, 41 numberings, picture) with font, size and color
+- [x] Where lines with other spacing stand, as PowerPoint 2021 says (5 fonts, 20 spacings, top, middle and bottom, to 0.1 points): a quarter of such a line is below its baseline, and the last
+  one counts only as far down as its letters reach. Shapes that fit their text are 1034/1024 times as high as text and insets
 - [x] All run properties: fonts for four scripts, sizes, underlines and their color, strikes, capitals, spacing, kerning, baseline, highlight, fill, outline, effects, links
 - [x] The line of an underline (`a:uLn`): its color, how thick it is, its dashes
 - [x] Links in the theme's color, or in the text's own (`hlinkClr`)

@@ -129,6 +129,8 @@ class FontFiles implements FileFonts {
     return this.facesOf(found).length ? found : this.anyFamily() ?? found;
   }
 
+  knows(font: Font): boolean { return this.names.isItself(font.family) || this.choose(font)?.office !== undefined; }
+
   private facesOf(family: string): readonly FaceSource[] {
     return this.byFamily.get(family.toLowerCase()) ?? this.shared?.facesOf(family) ?? [];
   }

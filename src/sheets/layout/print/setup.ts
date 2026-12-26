@@ -29,8 +29,8 @@ const LETTER = 1, A4 = 9;
 // The paper of a sheet that names none is up to the printer. We go by the country.
 const usualPaper = (locale: string | undefined): number => (/-(?:US|CA|MX|PH|CO|VE|CL)\b/i.test(locale ?? '') ? LETTER : A4);
 
-// What Excel has had since its first files, not those of a new sheet.
-const USUAL_MARGINS = { left: 54, right: 54, top: 72, bottom: 72, header: 36, footer: 36 };
+// Those of a new sheet, which Excel 2021 takes too if a file says nothing. (Old files have others for that, and their reader says so.)
+const USUAL_MARGINS = { left: 50.4, right: 50.4, top: 54, bottom: 54, header: 21.6, footer: 21.6 };
 
 export interface PageSize {
   readonly width: number;

@@ -14,7 +14,9 @@ const FLOWS = ['horizontal', 'eastAsian', 'rotated270', 'rotated90', 'horizontal
 // What the properties say about the text's place. What they do not say is as in DrawingML, or inherited.
 export function readBody(props: ArtProps): TextBody {
   const { anchorText, txflTextFlow, cdirFont = 0, WrapText } = props;
-  const inset = (value: number | undefined): number | undefined => (props.fAutoTextMargin ? undefined : value === undefined ? undefined : emu(value));
+  // PowerPoint leaves no room around text if the shape's own coordinates have no extent (Sample_12.ppt of PHPPresentation).
+  const isEmpty = props.pInscribe !== undefined && props.geoRight !== undefined && props.geoRight === (props.geoLeft ?? 0) && props.geoBottom === (props.geoTop ?? 0);
+  const inset = (value: number | undefined): number | undefined => (isEmpty ? 0 : props.fAutoTextMargin || value === undefined ? undefined : emu(value));
   const [left, top, right, bottom] = [props.dxTextLeft, props.dyTextTop, props.dxTextRight, props.dyTextBottom].map(inset);
   const flow = FLOWS[txflTextFlow ?? 0] ?? 'horizontal';
   const direction = flow === 'horizontal' ? ({ 1: 'rotated90', 3: 'rotated270' } as const)[cdirFont] ?? flow : flow;

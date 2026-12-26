@@ -282,21 +282,21 @@ const isVertical = (body: TextBody | undefined): boolean => DIRECTIONS[body?.dir
 const along = (body: TextBody | undefined, width: number, height: number): number => (isVertical(body) ? width : height); // where lines pile up
 const needed = (body: TextBody | undefined, { block }: Pick<TextLayout, 'block'>): number => along(body, block.width, block.height);
 
-// PowerPoint since 2007 gives lines a trace more than they need in a shape that is as high as its text, though not in a table:
-// a line of 18 points makes a box of 369332 EMU, which is 277892 without the insets for 274320 of text.
-const fitted = (lines: number): number => (lines * 1034) / 1024 + 893 / 12700;
+// PowerPoint since 2007 makes a shape that is as high as its text a trace higher than text and insets are together, though
+// not a table: a line of 18 points makes a box of 369332 EMU, for 274320 of text and 91440 of insets.
+const FITTED = 1034 / 1024;
 
 // The frame a shape has to have to take in its text, for shapes that grow with it. It stays where the text is anchored.
 export function grownFrame(shape: Shape, environment: DrawingEnvironment, frame = shape.frame): Frame | undefined {
   if (!frame) return undefined;
-  const { body } = shape, vertical = isVertical(body);
+  const { body } = shape, vertical = isVertical(body), { left, top, right, bottom } = insetsOf(body ?? {}), insets = vertical ? left + right : top + bottom;
   let { width, height } = frame;
   // The room for text is not all of the shape, and in what way it grows with it is up to the geometry: approach it.
   for (let i = 0; i < 6; i++) {
     const layout = textLayout(shape, environment, { ...frame, width, height });
     if (!layout) return frame;
     const { room } = layout, across = body?.wrap === false ? naturalWidth(layout) - (vertical ? room.height : room.width) : 0;
-    const down = fitted(needed(body, layout)) - (vertical ? room.width : room.height);
+    const down = (needed(body, layout) + insets) * FITTED - insets - (vertical ? room.width : room.height);
     const [byWidth, byHeight] = vertical ? [down, across] : [across, down];
     if (Math.abs(byWidth) < 0.05 && Math.abs(byHeight) < 0.005) break;
     width = Math.max(1, width + byWidth);

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
-import { internFormat } from '../format.ts';
+import { internFormat, NORMAL } from '../format.ts';
 import { GridBuilder } from '../grid.ts';
 import type { CellFormat, Workbook } from '../model.ts';
 import { cellName } from '../refs.ts';
@@ -81,14 +81,24 @@ test('measuring a date and painting it go by the same calendar and language', ()
 
 test('where another font stands in for the usual one, a line is as high as the file says', () => {
   const heights = (rowHeight: number, resolve = (_: string): string => 'Other'): readonly number[] => {
-    const workbook = workbookOf({ cells: { A1: 'one line', A2: { value: 'a\nb', format: WRAP } }, defaults: { rowHeight } }), fonts = { ...environment.fonts, resolve };
+    const usual = workbookOf({ cells: { A1: 'one line', A2: { value: 'a\nb', format: WRAP } }, defaults: { rowHeight } }), fonts = { ...environment.fonts, resolve };
+    const workbook = { ...usual, styles: { ...usual.styles, [NORMAL]: { name: NORMAL, format: { font: { font: { latin: 'Nobody' }, size: 10 } } } } };
     const geometry = geometryOf(workbook, workbook.sheets[0]!, fonts);
     measureRows(workbook, 0, geometry, 0, 1, { ...environment, fonts });
     return [geometry.rows.size(0), geometry.rows.size(1)];
   };
-  expect(heights(11.25)).toEqual([11.25, 2 * LINE]);
-  expect(heights(11.25, (family) => family)).toEqual([LINE, 2 * LINE]);
-  expect(heights(8)).toEqual([LINE, 2 * LINE]);             // nothing to do with the font
+  const line = 11.25;                      // of the one that stands in
+  expect(heights(10)).toEqual([10, 2 * line]);
+  expect(heights(10, (family) => family)).toEqual([line, 2 * line]);
+  expect(heights(8)).toEqual([line, 2 * line]);             // nothing to do with the font
+});
+
+test('rows are measured again if they had other heights where the file was saved, as Excel does', () => {
+  const text = { value: 'one two three four five', format: WRAP }, small: CellFormat = { font: { size: 8 } };
+  const rows = { 1: { height: 12 }, 2: { height: 36 }, 3: { height: 36, custom: true }, 4: { height: 24 }, 5: { height: 9, format: small } };
+  const sheet = (rowHeight: number): SheetInput => ({ cells: { A1: 'a', A2: text, A3: 'a', A5: { value: 'a', format: small } }, rows, defaults: { rowHeight } });
+  expect(heightsOf(sheet(12), 6)).toEqual([LINE, 4 * LINE, 36, LINE, 9.75, LINE]); // Excel for the Mac says 12 for Arial 10
+  expect(heightsOf(sheet(LINE), 6)).toEqual([12, 36, 36, 24, 9, LINE]);
 });
 
 // Of 25 workbooks in Excel 2021, .xlsx and .xlsb: 24|24|24 without a height in any row, 15|26.25|60 as soon as one row had one.
@@ -97,7 +107,7 @@ test('a height that was chosen for all rows holds for those with text until one 
   expect(heightsOf({ ...large, defaults: chosen })).toEqual([24, 24, 24]);
   expect(heightsOf({ ...large, defaults: { rowHeight: 24 } })[0]).toBeGreaterThan(30);
   const cells = { A1: { value: 'a', format: { font: { size: 30 } } }, A3: 'a' };
-  const [first, ...others] = heightsOf({ cells, defaults: chosen, rows: { 2: { height: 30 }, 4: { level: 1 } } }, 5);
+  const [first, ...others] = heightsOf({ cells, defaults: chosen, rows: { 2: { height: 30, custom: true }, 4: { level: 1 } } }, 5);
   expect(first).toBeGreaterThan(30);
   expect(others).toEqual([30, LINE, LINE, 24]);             // the last is not in the file
 });

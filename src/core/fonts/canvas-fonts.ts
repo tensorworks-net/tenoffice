@@ -193,6 +193,7 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
     const fonts: Fonts = {
       resolve,
       file: listed,
+      knows: (font) => names.isItself(font.family) || faceOf(font).office !== undefined,
       width: (text, font, options) => known.width(text, font, options),
       written(text, font, { features = [] } = {}) {
         const face = faceOf(font), plain = text.replace(FIRM_HYPHEN, '-');

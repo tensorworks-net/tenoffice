@@ -141,7 +141,8 @@ export interface LineCompatibility {
   // fonts of East Asia have more room. 'writer': the same without that room.
   // 'slides': the same for every font, and multiples move the baseline down. 'cells': as the font says, without its line
   // gap, which is how LibreOffice does it on slides too. 'solid': as 'writer', without the line gap.
-  readonly lineHeight?: 'word' | 'writer' | 'solid' | 'slides' | 'cells';
+  // 'charts': as 'slides', a trace higher.
+  readonly lineHeight?: 'word' | 'writer' | 'solid' | 'slides' | 'charts' | 'cells';
   readonly fullFirstLine?: boolean;        // multiples of less than one do not make the first line of a paragraph lower
   readonly trailingSpaces?: 'hang' | 'count'; // at the end of a paragraph: outside of its line (default), or part of its width
   readonly breaks?: 'word' | 'unicode';    // after which characters a line may end: see layout/breaks.ts. ODF documents: 'unicode'
@@ -194,7 +195,7 @@ export interface Line {
   readonly top: number;                    // from the paragraph's top
   readonly height: number;
   readonly baseline: number;               // from the line's top
-  readonly added?: number;                 // the part of its height that is below the text by a multiple of the line height, or a grid
+  readonly added?: number;                 // the part of its height that is below the text by a multiple of the line height, or a grid (height.ts)
   readonly x: number;                      // where its text starts and how far it goes, without the spaces at its end
   readonly width: number;
   readonly fragments: readonly Fragment[]; // in visual order, left to right

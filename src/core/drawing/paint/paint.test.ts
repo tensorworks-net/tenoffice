@@ -5,7 +5,7 @@ import { pathBounds } from '../../paint/bounds.ts';
 import { IDENTITY, multiply, solid, transformPoint, translation, type GroupItem, type Item, type PathItem, type Scene, type TextItem } from '../../paint/scene.ts';
 import { setEquations } from '../../math/in-text.ts';
 import { layoutParagraph } from '../../text/layout.ts';
-import type { ParagraphProps } from '../../text/properties.ts';
+import type { LineSpacing, ParagraphProps } from '../../text/properties.ts';
 import { embedded, paragraph, plainText, richText, run } from '../../text/text.ts';
 import { loadPresets } from '../geometry/presets.ts';
 import type { Drawing, DrawingTable, Fill, Frame, Group, Shape, TableFrame, TextBody } from '../model.ts';
@@ -143,6 +143,13 @@ test('a shape grows to the height that PowerPoint gives it', () => { // which fi
     .map(({ paragraph, ...rest }) => ({ ...rest, paragraph: { ...paragraph, compatibility: { lineHeight: 'slides' } } }));
   const heights = ['a', 'a\nb'].map((text) => Math.round(grownFrame(shape({ text: richText(text) }), { ...environment, paragraphs })!.height * 12700));
   expect(heights).toEqual([369332, 646331]);
+  // Without insets; and with line spacing, where PowerPoint 2021 counts the last line only as far down as its letters reach.
+  const fits = (lineSpacing: LineSpacing | undefined, lines = 1) => grownFrame(shape({ body: { insetTop: 0, insetBottom: 0 }, text: { blocks: Array.from({ length: lines }, () => ({ type: 'paragraph', props: lineSpacing ? { lineSpacing } : {}, content: [{ text: 'a', props: { size: 20 } }] })) } }), { ...environment, paragraphs })!.height / (1034 / 1024);
+  const natural = 24, { ascent, descent } = environment.fonts.metrics({ family: 'Arial', size: 20 }), below = (natural * descent) / (ascent + descent);
+  expect(fits(undefined)).toBeCloseTo(natural, 1);
+  expect(fits({ multiple: 2 })).toBeCloseTo(0.75 * 2 * natural + below, 1);
+  expect(fits({ multiple: 2 }, 2)).toBeCloseTo(2 * natural + 0.75 * 2 * natural + below, 1);
+  expect(fits({ exactly: 40 })).toBeCloseTo(0.75 * 40 + below, 1);
 });
 
 test('a line too thin to be seen is as thin as the device can draw it', () => {

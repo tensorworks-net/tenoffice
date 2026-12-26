@@ -3,6 +3,8 @@ import { expect, test } from 'vitest';
 import { fixedFonts } from '../../fonts/fixed-fonts.ts';
 import { solid } from '../../paint/scene.ts';
 import { layoutParagraph, type LayoutInline, type LayoutParagraph, type TextStyle } from '../layout.ts';
+import type { LineSpacing } from '../properties.ts';
+import { lineBox } from './height.ts';
 
 // At size 10 every letter is 5 wide, and a line 10 high with its baseline at 8.
 const black = solid([0, 0, 0, 1]), fonts = fixedFonts();
@@ -62,4 +64,19 @@ test('a line with nothing but a small picture is as high as one of text', () => 
 test('of paragraphs shown as one each line is spaced as the one it ends in', () => { // word-stops-hidden2.docx HD16
   const parts = [{ start: 5, lineSpacing: { multiple: 2 } }];
   expect(lines([inline('aaa bbb ccc ddd')], { parts }, 20).map(({ height }) => height)).toEqual([10, 20, 20, 20]);
+});
+
+// Of a page that PowerPoint 2021 drew, letters of 20 points: Arial and Calibri, in parts of the size.
+test('the baseline of a line on a slide is where PowerPoint has it, whatever the spacing', () => {
+  const [arial, calibri] = [0.972, 0.936].map((ascent) => ({ ascent: 20 * ascent, descent: 20 * (1.2 - ascent) }));
+  const at = (extent: typeof arial, lineSpacing: LineSpacing): number => lineBox(extent!, { lineSpacing, compatibility: { lineHeight: 'slides' } }).baseline / 20;
+  const multiples = [[0.6, 0.541, 0.541], [0.7, 0.631, 0.631], [0.8, 0.733, 0.721], [0.9, 0.853, 0.817], [1, 0.973, 0.937], [1.1, 0.991, 0.991], [1.5, 1.351, 1.351], [2, 1.801, 1.801]] as const;
+  for (const [multiple, first, second] of multiples) {
+    expect(at(arial, { multiple })).toBeCloseTo(first, 2);
+    expect(at(calibri, { multiple })).toBeCloseTo(second, 2);
+  }
+  for (const [size, first, second] of [[0.7, 0.525, 0.525], [0.9, 0.675, 0.675], [1, 0.773, 0.75], [1.1, 0.871, 0.835], [1.5, 1.129, 1.129]] as const) {
+    expect(at(arial, { exactly: 20 * size })).toBeCloseTo(first, 1.7);
+    expect(at(calibri, { exactly: 20 * size })).toBeCloseTo(second, 1.7);
+  }
 });

@@ -42,8 +42,8 @@ export function styleOf(font: CharacterProps, environment: Environment): TextSty
   return style;
 }
 
-// Lines in charts are 1.2207 times the size of their letters apart, whatever the font: a little more than on slides.
-const SPACING = { multiple: 1.2207 / 1.2 } as const, OWN_LINES = { lineHeight: 'fonts' } as const;
+// Of others than Office, whose lines in charts are as high for every font (`lineHeight: 'charts'`).
+const OWN_LINES = { lineHeight: 'fonts' } as const;
 
 const UNLIMITED = 1e5;                     // points: layout does its sums with it, which infinity would spoil
 
@@ -73,7 +73,7 @@ export function layoutLabel(text: string | RichText, font: CharacterProps, envir
   const { fonts } = environment;
   const paragraphs = typeof text === 'string'
     ? plain(text, styleOf(font, environment), { ...paragraph, align: paragraph?.align ?? align }, environment)
-    : shapeParagraphs(text, { styles: [{ base: { character: font, paragraph: { align, ...(environment.text ? OWN_LINES : { lineSpacing: SPACING }), ...paragraph } }, levels: [] }], ...(field && { field }) }, environment);
+    : shapeParagraphs(text, { styles: [{ base: { character: font, paragraph: { align, ...(environment.text && OWN_LINES), ...paragraph } }, levels: [] }], inChart: true, ...(field && { field }) }, environment);
   if (stacked) {
     const { width: across, height } = layoutBlock(paragraphs.map(toLeft), { fonts, width: UNLIMITED, height: width, direction: stacked });
     const block = layoutBlock(paragraphs, { fonts, width: across, height, direction: stacked });
@@ -105,7 +105,7 @@ function likeOthers(text: string, style: TextStyle, environment: Environment): L
 const samples = new WeakMap<TextStyle, { readonly height: number; readonly item?: TextItem }>(); // a style belongs to one environment
 
 const plain = (text: string, style: TextStyle, { align }: ParagraphProps, { text: own }: Environment): BlockParagraph[] => text.split('\n').map((line) => ({
-  paragraph: { inlines: [{ text: line, style }], mark: style, ...(own ? { compatibility: { lineHeight: 'cells' } } : { compatibility: { lineHeight: 'slides' }, lineSpacing: SPACING }), ...(align && { align }) },
+  paragraph: { inlines: [{ text: line, style }], mark: style, ...(own ? { compatibility: { lineHeight: 'cells' } } : { compatibility: { lineHeight: 'charts' } }), ...(align && { align }) },
 }));
 
 const toLeft = ({ paragraph: { align: _, ...paragraph }, ...rest }: BlockParagraph): BlockParagraph => ({ ...rest, paragraph });
@@ -122,8 +122,8 @@ export const longestWord = (texts: readonly string[], font: CharacterProps, envi
 
 export function lineHeight(font: CharacterProps, environment: Environment): number {
   const { font: { latin }, size, bold } = styleOf(font, environment), { text } = environment;
-  const { ascent, descent } = fontExtent(environment.fonts.metrics({ family: latin, size, ...(bold && { bold }) }), text ? 'cells' : 'slides');
-  return (ascent + descent) * (text ? 1 : SPACING.multiple);
+  const { ascent, descent } = fontExtent(environment.fonts.metrics({ family: latin, size, ...(bold && { bold }) }), text ? 'cells' : 'charts');
+  return ascent + descent;
 }
 
 // ---- turned text ----

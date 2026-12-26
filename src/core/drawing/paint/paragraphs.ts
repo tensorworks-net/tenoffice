@@ -25,6 +25,7 @@ export interface ParagraphOptions {
   readonly box?: Rect;                     // what gradients and pictures in letters span
   readonly field?: (field: TextField, language?: string) => string; // what it shows now; absent: what it showed when saved
   readonly width?: number;                 // of the lines, for equations that are placed in them. Absent: they have no end
+  readonly inChart?: boolean;              // whose lines are a trace higher
 }
 
 // What holds where no style says anything.
@@ -46,7 +47,7 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
     const { inlines, alone = false } = withEquations(content, props, style, options, environment);
     const mark = style(paragraph.mark), label = labelOf(props, level, paragraph, inlines[0]?.style ?? mark, count, environment);
     return {
-      paragraph: layoutProps(alone ? { ...props, indentFirst: 0 } : props, inlines, mark, label, environment),
+      paragraph: layoutProps(alone ? { ...props, indentFirst: 0 } : props, inlines, mark, label, environment, options.inChart),
       ...(props.spaceBefore !== undefined && { before: props.spaceBefore }),
       ...(props.spaceAfter !== undefined && { after: props.spaceAfter }),
     };
@@ -139,9 +140,9 @@ function withEquations(
 
 // ---- paragraphs ----
 
-const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined, { hyphenate }: DrawingEnvironment): LayoutParagraph => ({
+const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined, { hyphenate }: DrawingEnvironment, inChart?: boolean): LayoutParagraph => ({
   inlines, mark,
-  compatibility: { ...(props.lineHeight === 'fonts' ? { lineHeight: 'cells', breaks: 'unicode' } as const : { lineHeight: 'slides' } as const) },
+  compatibility: { ...(props.lineHeight === 'fonts' ? { lineHeight: 'cells', breaks: 'unicode' } as const : { lineHeight: inChart ? 'charts' : 'slides' } as const) },
   defaultTabSize: props.defaultTabSize ?? DEFAULT_TAB,
   ...(label && { label }),
   ...(props.align && { align: props.align }),

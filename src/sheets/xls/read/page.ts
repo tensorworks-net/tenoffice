@@ -74,9 +74,7 @@ export function pageHandlers(sheet: SheetDraft, context: Context): Handlers & { 
     },
     end: () => {
       if (Object.keys(words).length) page.headerFooter = words;
-      if (Object.keys(margins).length) {
-        page.margins = { left: 54, right: 54, top: 72, bottom: 72, header: 36, footer: 36, ...margins };
-      }
+      page.margins = { left: 54, right: 54, top: 72, bottom: 72, header: 36, footer: 36, ...margins }; // which Excel only writes if they are others
       if (fits) Object.assign(page, { fitWidth, fitHeight });
     },
   };

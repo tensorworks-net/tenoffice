@@ -8,7 +8,7 @@ import { visualOrder } from '../unicode/bidi.ts';
 import { roomOfBorder } from '../strokes.ts';
 import { analyze, frameOf, hangs as hangsAtEnd, hasEmphasis, type Analysis, type Item, type Piece } from './analyze.ts';
 import { Filler, TOLERANCE, type Cursor, type Filled, type Placed } from './fill.ts';
-import { fontExtent, isWords, lineBox, type Extent, type LineBox } from './height.ts';
+import { fontExtent, isOnSlide, isWords, lineBox, type Extent, type LineBox } from './height.ts';
 import { graphemes, letterCount } from './characters.ts';
 import { labelText } from './label.ts';
 import { partJoined } from './joining.ts';
@@ -182,7 +182,7 @@ class ParagraphLayouter {
     if (label.distance !== undefined) end = Math.max(end + label.distance, this.paragraph.indentStart ?? 0);
     else if (label.follow === 'space') end += fonts.width(' ', font, features);
     else if (label.follow !== 'nothing') {
-      const stop: TabStop = label.tab !== undefined ? { at: label.tab } : compatibility?.lineHeight === 'slides'
+      const stop: TabStop = label.tab !== undefined ? { at: label.tab } : isOnSlide(compatibility?.lineHeight)
         ? { at: this.paragraph.indentStart ?? 0 } : this.filler.stopAfter(end);
       if (stop.at > end && stop.at <= limit) end = stop.at;
     }
@@ -208,14 +208,14 @@ class ParagraphLayouter {
     const inWord = isWords(this.mode), marked = new Set<'above' | 'below'>();
     // On slides the size of a line break counts only where nothing else is in the line: boxes that PowerPoint made as high as
     // their text say so, and its pictures of slides.
-    const leavesBreak = this.mode === 'slides' && segments.some(({ filled }) => filled.placed.some(({ piece: { item } }) => item.kind !== 'break' && item.kind !== 'mark'));
+    const leavesBreak = isOnSlide(this.mode) && segments.some(({ filled }) => filled.placed.some(({ piece: { item } }) => item.kind !== 'break' && item.kind !== 'mark'));
     for (const { filled } of segments) {
       let last: Item | undefined;
       for (const { piece } of filled.placed) {
         const { item } = piece;
         if (item === last || item.kind === 'mark' || (inWord && isBetween(piece)) || (leavesBreak && item.kind === 'break')) continue;
         last = item;
-        const extent = extentOf(item, this.mode), { shift, smallCapitals } = item.style, onSlide = shift !== undefined && this.mode === 'slides',
+        const extent = extentOf(item, this.mode), { shift, smallCapitals } = item.style, onSlide = shift !== undefined && isOnSlide(this.mode),
           frame = frameOf(item);
         if (item.kind === 'object') isText = false;
         else hasText = true;
@@ -236,7 +236,7 @@ class ParagraphLayouter {
     else if (inWord && !hasText) descent = Math.max(descent, tallest.ascent + tallest.descent - ascent);
     // A bullet that is larger than the text only makes its line higher in Word and Writer, in Word only above the baseline, and a
     // multiple of the line height is not of it (word-stops-text.docx PB5a, word-stops-lists.docx LI4 and LI5).
-    if (this.mode !== 'slides' && this.mode !== 'cells') for (const { extent, part: { raise, fragment: { style } } } of label) {
+    if (!isOnSlide(this.mode) && this.mode !== 'cells') for (const { extent, part: { raise, fragment: { style } } } of label) {
       if (extent === NOTHING) continue;
       const frame = roomOfBorder(style.border);
       if (inWord) add({ ascent: extent.ascent, descent: frame && Math.min(extent.descent, descent) }, raise, NOTHING, 0, frame);
@@ -245,7 +245,7 @@ class ParagraphLayouter {
     }
     // Letters that do not stand on one baseline need only as much room as the highest of them. On slides they never need more,
     // though each font divides it differently: the tables that PowerPoint made higher for their text say so (table-rows.ts).
-    if (!ON_BASELINE.has(this.paragraph.verticalAlign ?? 'auto') || (isText && this.mode === 'slides')) descent = Math.max(0, highest - ascent);
+    if (!ON_BASELINE.has(this.paragraph.verticalAlign ?? 'auto') || (isText && isOnSlide(this.mode))) descent = Math.max(0, highest - ascent);
     const end = this.paragraph.parts && segments.at(-1)?.filled.placed.at(-1)?.piece.end, part = end !== undefined && this.paragraph.parts?.findLast(({ start }) => start < end),
       { lineSpacing, ...others } = part ? { ...this.paragraph, lineSpacing: part.lineSpacing } : this.paragraph, isLess = lineSpacing && 'multiple' in lineSpacing && lineSpacing.multiple < 1;
     const rules = isLess && first && this.paragraph.compatibility?.fullFirstLine ? others : { ...others, lineSpacing };

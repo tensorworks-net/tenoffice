@@ -48,7 +48,11 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - **Text at the bottom of a cell** is 1 pt higher in LibreOffice. In 96 thumbnails by Excel it is where it is here
 - **Letters in cells** do not move closer to each other in Excel and are never joined: in 154 thumbnails that it wrote as WMF each has the same advance whatever
   follows it. LibreOffice does both, and so do we for OpenDocument files
-- **Row heights in the file** hold even if `customHeight` is not set. LibreOffice measures such rows again
+- **Row heights in the file** only hold in Excel if `customHeight` is set: it measures all others again when it opens a file (asked on 2026-12-26
+  with 12 workbooks of ours and 60 real ones). That comes to the same unless the file was saved where rows of the default font had
+  another height: `defaultRowHeight` is 14.4 with Calibri 11 on a large screen, 12 with Arial 10 on a Mac, and Excel has 15 and 12.75. Only then do we
+  measure again (`heightRule`), and if we have the measures of the font: 3,112 of 3,156 rows are as in Excel, before it were about 2,450. LibreOffice always measures again
+- **Pages without margins in the file** have 0.7, 0.75 and 0.3 in in Excel, those of an .xls 0.75, 1 and 0.5 in
 - **A sheet without `defaultRowHeight`** has rows as high as its default font needs. LibreOffice takes 12.8 pt
 - **`showZeros="0"`** holds in print too; **`applyFill`, `applyAlignment`…** say nothing about whether the cell's own format counts
 - **Text higher than its cell**, in the middle or at the bottom, shows its first lines, and only those that have room for half of

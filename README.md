@@ -127,7 +127,7 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/word/input` | 189 | keys, pointer, input methods and clipboard, and pages that scroll; 133 of it is `/word/layout`, which a page that shows documents has already |
 | `/sheets/layout` | 164 | the window of a sheet, and its pages on paper |
 | `/sheets/edit` | 292 | commands on cells, rows, tables, charts and pivot tables |
-| `/sheets/input` | 100 | keys, writing in cells, pointer and clipboard |
+| `/sheets/input` | 112 | keys, writing in cells, pointer and clipboard |
 | `/sheets/formula` | 74 | calculates; functions are loaded as they are needed |
 | `/slides/layout` | 97 | slides as pictures, and what is where on them |
 | `/slides/edit` | 120 | commands on slides, designs and animations; those on shapes are in `/core/drawing/edit` |

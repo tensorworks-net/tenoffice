@@ -6,7 +6,7 @@ import type { LayoutParagraph, Line, ParagraphLayout } from '../layout.ts';
 import type { Spacing } from '../properties.ts';
 import { settingOf } from './setting.ts';
 import { caretAt, offsetAt, selectionRects, type Caret, type TextPoint } from './caret.ts';
-import { fontExtent } from './height.ts';
+import { fontExtent, isOnSlide } from './height.ts';
 import { paintLines } from './paint.ts';
 import { layoutParagraph } from './paragraph.ts';
 
@@ -60,13 +60,13 @@ export function layoutBlock(paragraphs: readonly BlockParagraph[], options: Bloc
   let column = 0, y = 0, start = 0, gap = 0, highest = 0, widest = 0;
   for (const [index, { paragraph, before, after }] of paragraphs.entries()) {
     const layout = layoutParagraph(paragraph, { fonts, width, ...(vertical && { vertical }) });
-    const own = spaceOf(before, paragraph, fonts);
+    const own = spaceOf(before, paragraph, fonts), onSlides = isOnSlide(paragraph.compatibility?.lineHeight); // where the last line ends with its letters
     if (parts.length ? y > 0 : spaceAround) y += Math.max(gap + own, 0);
     let lines: Line[] = [];
     const finish = (): void => {
       if (lines.length) parts.push({ index, start, layout, lines, x: column * (width + columns.gap), y: y - lines[0]!.top });
       if (lines.length) y += lines.at(-1)!.top + lines.at(-1)!.height - lines[0]!.top;
-      highest = Math.max(highest, y);
+      highest = Math.max(highest, y - (onSlides ? lines.at(-1)?.added ?? 0 : 0));
       lines = [];
     };
     for (const line of layout.lines) {

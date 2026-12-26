@@ -14,7 +14,9 @@ export interface Room {                    // points that are kept free
 export interface CellRules {
   readonly line: LineSizes;
   readonly letters: Pick<TextStyle, 'kerning' | 'features'>; // how they follow each other
-  readonly measuresAgain: boolean;         // heights in the file are only what was measured last
+  // Which heights in the file are only what was measured last, of rows that were not set by hand: all, or those of a file that was
+  // saved where rows had other heights (geometry.ts), or none.
+  readonly measuresAgain: 'always' | 'elsewhere' | 'never';
   readonly link?: CellFont;                // how links look, whatever their cells say
   readonly needed: number;                 // how much of a line has to have room for it to be shown, in the middle and at the bottom of a cell
   empty(size: number): number;             // the height of a row with nothing in it but formats with letters of a size, if it is measured again
@@ -37,7 +39,7 @@ export interface CellRules {
 const EXCEL: CellRules = {
   line: lineSize,
   letters: { kerning: false },             // in the thumbnails that it has drawn each is as wide before any other, and none are joined
-  measuresAgain: false, needed: 0.5, // a quarter is not enough by a thumbnail of Excel; more is our guess, for fonts that are a little lower here
+  measuresAgain: 'elsewhere', needed: 0.5, // a quarter is not enough by a thumbnail of Excel; more is our guess, for fonts that are a little lower here
   empty: () => 0,
   settled: (height) => height,
   room: (_padding, digit) => ({ before: paddingPixels(digit) * PIXEL, after: (paddingPixels(digit) + 1) * PIXEL, above: 0 }),
@@ -63,7 +65,7 @@ const withPadding = (height: number, { above }: Room): number => cut(height + 2 
 const onScreen = (height: number): number => Math.trunc((Math.round(height / TWIP) * TWIP) / PIXEL + 1e-6);
 const single = (size: number): number => cut(1.18 * size, TWIP) + 0.85;
 const OPEN_DOCUMENT: CellRules = {
-  line: openLineSize, letters: { features: ['liga'] }, measuresAgain: true, needed: 0, link: { color: { rgb: '000080' }, underline: 'single' },
+  line: openLineSize, letters: { features: ['liga'] }, measuresAgain: 'always', needed: 0, link: { color: { rgb: '000080' }, underline: 'single' },
   empty: (size) => cut(Math.max(12.8, single(size)), HUNDREDTH),
   // It stays as it was if that makes no difference on the screen.
   settled: (height, inFile) => (onScreen(height) === onScreen(inFile) ? cut(Math.round(inFile / TWIP) * TWIP, HUNDREDTH) : height),
@@ -82,7 +84,7 @@ const OPEN_DOCUMENT: CellRules = {
 
 // Where widths are lengths they have been measured without the pixels that Excel adds, and by a program that sets text as LibreOffice does.
 const { letters, forNumber, forGeneral, characters, mostCharacters, hashes } = OPEN_DOCUMENT;
-const EXCEL_IN_LENGTHS: CellRules = { ...EXCEL, letters, forNumber, forGeneral, characters, mostCharacters, hashes };
+const EXCEL_IN_LENGTHS: CellRules = { ...EXCEL, measuresAgain: 'never', letters, forNumber, forGeneral, characters, mostCharacters, hashes };
 
 export const cellRulesOf = ({ dialect, columnUnit }: Pick<Workbook, 'dialect' | 'columnUnit'>): CellRules =>
   (dialect === 'opendocument' ? OPEN_DOCUMENT : columnUnit ? EXCEL_IN_LENGTHS : EXCEL);

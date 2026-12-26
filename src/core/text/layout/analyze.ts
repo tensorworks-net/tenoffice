@@ -12,7 +12,7 @@ import { BIDI_CLASS } from '../unicode/data.ts';
 import { LINE_CLASS, lineBreakClassOf } from '../unicode/line-break.ts';
 import { isHalfWide } from '../unicode/vertical.ts';
 import { LATE_BREAK, officeBreaks } from './breaks.ts';
-import { fontExtent } from './height.ts';
+import { fontExtent, isOnSlide } from './height.ts';
 import { partJoined } from './joining.ts';
 import { asShown, isSign, settingOf } from './setting.ts';
 import { besideEachOther, twoLines, type Whole } from './whole.ts';
@@ -320,7 +320,7 @@ class Analyzer {
     const item: Item = {
       kind, start, end, inline, style, level, font, options, share, eastAsian: role === 'eastAsian',
       upright: kind === 'text' && (this.vertical === 'stacked' || (this.vertical === 'eastAsian' && role === 'eastAsian' && !isHalfWide(this.shown.charCodeAt(start)))),
-      metrics: this.vertical === 'stacked' && this.paragraph.compatibility?.lineHeight === 'slides'
+      metrics: this.vertical === 'stacked' && isOnSlide(this.paragraph.compatibility?.lineHeight)
         ? loosened(metrics, font.size) : metrics,
       ...(shows !== undefined && { shows }), ...(unit && { unit }),
     };

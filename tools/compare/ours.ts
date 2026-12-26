@@ -42,9 +42,15 @@ export async function layOut(opened: OpenedDocument, most: number, options: LayO
   return likeLibreOffice && now ? heldAt({ now, random }, async () => laidOut(await withPresent(opened), most, options)) : laidOut(opened, most, options);
 }
 
+// Excel lays sheets out on the papers that its printer has, and there it only had this one, for A3 as well.
+const onLetter = (workbook: Workbook): Workbook => ({
+  ...workbook, sheets: workbook.sheets.map((sheet) => ({ ...sheet, page: { ...sheet.page, paper: 1, width: undefined, height: undefined } })),
+});
+
 async function laidOut(opened: OpenedDocument, most: number, { likeLibreOffice, tagged, random: _, ...more }: LayOutOptions): Promise<Page[]> {
   const pages: Page[] = [], own = fontsOf(opened.document), environment = { fonts: own, fileName: `doc.${opened.format}`, ...(against() && { hyphenate: (hyphens ??= labHyphens()), locale: 'en-US' }), ...more };
   const like = likeLibreOffice && !against() && opened.app === 'sheets', asThere = { ...environment, ...(like && { paper: SCREEN, emptyPages: false }), access: tagged ? READERS[opened.app] : undefined };
+  if (against() && opened.app === 'sheets') opened = { ...opened, document: onLetter(opened.document as Workbook) };
   if (like) opened = { ...opened, document: asInLibreOffice(opened.document as Workbook, own, opened.format) };
   if (likeLibreOffice && opened.app === 'word' && !against()) opened = { ...opened, document: linesAsInLibreOffice(opened.document as WordDocument) };
   for (const page of await pagesOf(opened, asThere as PageEnvironment)) {
