@@ -20,14 +20,18 @@ const DATES: Readonly<Record<string, number>> = {
 const MAIN = 0x38, CRITERIA = 0x3c, VALUES = [0x3d, 0x3e];
 const FIELDS: readonly Field[] = [
   skip(6), u32('fld'), u32('mpFld', { none: NONE }), word('u32', 'type', PIVOT_FILTERS), i32('evalOrder', { usual: 0 }),
-  {
+  {                                        // the numbers of filters by names mean nothing, and Excel does not open an .xlsx that has them there
     read(reader, to) {
-      const data = reader.u32();
-      if (isOfData(to.element)) to.element.attributes['iMeasureFld'] = String(data);
+      const data = reader.u32(), hierarchy = reader.u32();
+      if (!isOfData(to.element)) return;
+      to.element.attributes['iMeasureFld'] = String(data);
+      if (hierarchy !== NONE) to.element.attributes['iMeasureHier'] = String(hierarchy);
     },
-    write(out, from) { out.u32(Number(getAttribute(from, 'iMeasureFld') ?? 0) || 0); },
+    write(out, from) {
+      const isBySum = isOfData(from.element);
+      out.u32(Number(getAttribute(from, 'iMeasureFld') ?? 0) || 0).u32(isBySum ? Number(getAttribute(from, 'iMeasureHier') ?? NONE) : 0);
+    },
   },
-  u32('iMeasureHier', { none: NONE }),
 ];
 const TEXTS: readonly (readonly [what: number, name: string, field: Field])[] =
   ([[0x2f, 'name'], [0x39, 'description'], [0x3a, 'stringValue1'], [0x3b, 'stringValue2']] as const)

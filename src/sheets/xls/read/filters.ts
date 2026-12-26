@@ -152,9 +152,10 @@ export function filterHandlers(
     if (total) column.totalsFunction = total;
     if (totals || data) column.formats = { ...(data && { data }), ...(totals && { totals }) };
     if (table.hasFilter) {
-      const size = from.u32();
-      if (size) readOld(from.skip(2).sub(size), table.filters);
+      const size = from.u32(), own: typeof table.filters = {};
+      if (size) readOld(from.skip(2).sub(size), own);
       else from.skip(2);
+      for (const filter of Object.values(own)) table.filters[index] = filter; // it has the number of a column too, but Excel leaves that at 0
     }
     if (flags & 4) skipMap(from);
     if (flags & 8) from.skip(from.u16());

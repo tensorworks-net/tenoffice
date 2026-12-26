@@ -83,10 +83,9 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
       const root = tree(data, part);
       if (root?.name === 'x:styleSheet') {
         fonts = [...elements(child(root, 'x:fonts'), 'x:font')];
-        looks = [
-          ...elements(child([...elements(child(root, 'x:extLst'), 'x:ext')].find((extension) => child(extension, LOOKS_14)),
-            LOOKS_14)),
-        ];
+        // Excel 2021 has no list for the looks of newer rules: they are among the others
+        const own = child([...elements(child(root, 'x:extLst'), 'x:ext')].find((extension) => child(extension, LOOKS_14)), LOOKS_14);
+        looks = [...elements(own ?? child(root, 'x:dxfs'))];
       }
       if (root?.name === 'x:pivotCacheDefinition') {
         const named = withNames(root), data = file.relationship(part, root.attributes['r:id'] ?? '')?.target;

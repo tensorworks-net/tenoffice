@@ -361,6 +361,7 @@ function claimer(): (wanted: string | undefined) => string {
 }
 
 function readNames(list: readonly XmlElement[], sheets: readonly Sheet[]): DefinedName[] {
+  const tables = new Set(sheets.flatMap(({ tables: own = [] }) => own.map(({ name }) => name.toLowerCase())));
   return list.flatMap((element): DefinedName[] => {
     const sheet = sheets[Number(attribute(element, 'localSheetId') ?? -1)], formula = readFormula(unescape(textContent(element)));
     const { xlm, function: isFunction, vbProcedure } = element.attributes,
@@ -368,6 +369,7 @@ function readNames(list: readonly XmlElement[], sheets: readonly Sheet[]): Defin
       rest = leftover(element, { attributes: ['name', 'comment', 'hidden', 'localSheetId'] });
     // Where a filter is, is said by the filter
     if (own.name === FILTER_NAME && sheet?.filter && sameRange(formula, sheet.filter.range)) return [];
+    if (formula === '#NAME?' && tables.has(own.name?.toLowerCase() ?? '')) return []; // Excel's stand-in in an xlsb for a table without brackets
     return [
       {
         name: '',

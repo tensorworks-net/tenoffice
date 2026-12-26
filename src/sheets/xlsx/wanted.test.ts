@@ -70,6 +70,13 @@ test('the name of a table alone has brackets in the formulas of a file', async (
   expect(await partOf(workbook, '/xl/workbook.xml')).toContain('>Fruit[]</definedName>');
 });
 
+test("a name that Excel's xlsb has in place of a table without brackets is none", async () => {
+  const sheet = { name: 'S', cells: { A1: { table: 'Fruit', columns: ['N'], rows: [[1], [2]] } } } as const;
+  const names = { Fruits: '#NAME?', Other: '#NAME?' }, file = Package.read(await write(createWorkbook({ names, sheets: [sheet] }), 'xlsx'));
+  file.set('/xl/workbook.xml', file.type('/xl/workbook.xml'), new TextEncoder().encode(new TextDecoder().decode(file.data('/xl/workbook.xml')).replace('"Fruits"', '"Fruit"')));
+  expect((await read(file.write())).names.map(({ name }) => name)).toEqual(['Other']);
+});
+
 test('slicers never say that their pivot cache is 0, which a workbook may call it', async () => {
   const rows = [['Kind', 'Count'], ['a', 1], ['b', 2]];
   const made = await calculate(createWorkbook({ sheets: [{ name: 'S', rows }, { name: 'P', pivots: [{ source: 'S!A1:B3', at: 'A3', rows: ['Kind'], values: ['Count'] }] }] }));

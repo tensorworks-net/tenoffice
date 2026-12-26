@@ -119,7 +119,7 @@ export class LinkReader {
 
   // For the workbook as SpreadsheetML has it. A name whose formula makes no sense is one of a place that is gone.
   elements(damaged: (name: string) => void): XmlElement[] {
-    const names = this.#names.filter(({ name, flags }) => name && !(flags & FUTURE))
+    const names = this.#names.filter(({ name, flags }) => name && !(flags & FUTURE) && plainName(name) === name)
       .map(({ name, sheet, flags, shortcut, comment, texts: [customMenu, description, help, statusBar], tokens, extra }) => {
       let formula = tokens.left ? LOST : UNKNOWN;                   // a macro has none
       try {

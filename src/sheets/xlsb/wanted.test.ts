@@ -90,3 +90,37 @@ test('the lists of colors do not say how many they have', async () => {
   const records = await recordsOf({ ...book({}), extra: colors }, '/xl/styles.bin'), at = records.findIndex(([type]) => type === 473);
   expect(records.slice(at, at + 8)).toEqual([[473, ''], [565, ''], [475, '01020300'], [566, ''], [569, ''], [572, '05ff000039c19dff'], [570, ''], [474, '']]);
 });
+
+// ---- as Excel writes it, where we would not ----
+
+// The first sheet of a workbook from a file in which some bytes of a record are others, in hexadecimal.
+async function readAs(workbook: Workbook, part: string, type: number, from: string, to: string): Promise<Workbook> {
+  const file = Package.read(await xlsb.write!(workbook)), data = Uint8Array.from(file.data(part)!), records = new Records(data);
+  let any = false;
+  while (records.move()) {
+    if (records.type !== type) continue;
+    const old = Buffer.from(data.subarray(records.at, records.end)).toString('hex'), at = old.indexOf(from);
+    if (at < 0 || at % 2) continue;
+    data.set(Buffer.from(to, 'hex'), records.at + at / 2);
+    any = true;
+  }
+  expect(any).toBe(true);
+  file.set(part, file.type(part), data);
+  return xlsb.read!(file.write());
+}
+
+test('a bar in the words of Excel 2010 has the number of no kind of rule, and a look it does not use', async () => {
+  const workbook = book({ conditions: [{ ranges: 'A1:A2', rule: { type: 'bar', color: { rgb: '4472C4' }, min: { type: 'min' }, max: { type: 'max' }, gradient: false } as ConditionalRule }] });
+  const { sheets: [sheet] } = await readAs(workbook, SHEET, 1048, '0400000003000000ffffffff', '040000000000000000000000');
+  expect(sheet!.conditions).toHaveLength(1);
+  expect(sheet!.conditions![0]).toMatchObject({ rule: { type: 'bar', gradient: false } });
+  expect(sheet!.conditions![0]).not.toHaveProperty('format');
+});
+test('the first set of icons is one too in a filter', async () => {
+  const filter = { range: 'A1:A2', columns: { 0: { type: 'icon', set: '3Arrows', icon: 1 } } } as NewSheet['filter'];
+  expect((await again(book({ filter }))).filter).toEqual(filter);
+});
+test('names of functions that are newer than the format are none of the workbook, nor are those of their parameters', async () => {
+  const names = { Own: 'S!$A$1', abcdefgX: 'S!$A$2' }, hex = (text: string): string => Buffer.from(text, 'utf16le').toString('hex');
+  expect((await readAs(book({}, { names }), '/xl/workbook.bin', 39, hex('abcdefgX'), hex('_xlpm.aX'))).names.map(({ name }) => name)).toEqual(['Own']);
+});

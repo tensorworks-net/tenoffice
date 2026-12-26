@@ -62,6 +62,7 @@ interface NameRecord {
 // In Excel 3 and 4, formulas with a link to a cell go through hidden names that begin with this and are for that cell.
 const LINK = '\x01';
 const FILTER = '_xlnm._FilterDatabase';
+const placeIn = (formula: string): string => formula.slice(formula.lastIndexOf('!') + 1).replaceAll('$', '');
 const HIDDEN = 1, BUILTIN = 0x20;
 
 export class LinkReader {
@@ -198,18 +199,22 @@ export class LinkReader {
     return readFormula(tokens, extra, links, cell, wraps);
   }
 
-  names(sheets: readonly Pick<Sheet, 'id' | 'name'>[]): DefinedName[] {
+  names(sheets: readonly Pick<Sheet, 'id' | 'name' | 'filter' | 'tables'>[]): DefinedName[] {
     const isOld = this.#context.biff < 5, isBound = isOld && sheets.length > 1; // each sheet was a file once
     const seen = new Set<string>();        // formulas would only ever find the first of two
+    const tables = new Set(sheets.flatMap(({ tables: own = [] }) => own.map(({ name }) => name.toLowerCase())));
     return this.#names.flatMap((record): DefinedName[] => {
       const { name, flags, shortcut, comment, reader } = record, number = isBound ? reader.#home + 1 : record.sheet;
       const sheet = sheets[number - 1]?.id;
       if (!name || name.startsWith(LINK) || (number > 0 && sheet === undefined)) return [];
-      if (flags & IS_MACRO && plainName(name) !== name) return []; // a function that is newer than the format
+      if (plainName(name) !== name) return []; // a function that is newer than the format, or what one names
       if (seen.size === seen.add(scoped(name, sheet)).size) return [];
       const links = reader.links(number - 1);
       const formula = attempt(this.#context, 'The formula of a name is damaged', name, () =>
         inName(record.formula(links), isOld ? sheets[isBound ? reader.#home : 0]?.name : undefined));
+      // Where a filter is, is said by the filter
+      if (name === FILTER && formula && placeIn(formula) === sheets[number - 1]?.filter?.range) return [];
+      if (formula === '' && tables.has(name.toLowerCase())) return []; // what Excel puts there for a table without brackets
       const more = isOld ? {} : nameAttributes(flags, shortcut, XLS_NAMES);
       return [{
         name, formula: formula || (formula === undefined || flags & BUILTIN ? LOST : '#NAME?'),
@@ -227,7 +232,7 @@ export class LinkReader {
       ?? this.#names.find((one) => one.sheet === 0 && one.name === FILTER);
     const formula = name
       && attempt(this.#context, 'The range of a filter is damaged', undefined, () => name.formula(this.links(sheet)));
-    return formula ? formula.slice(formula.lastIndexOf('!') + 1).replaceAll('$', '') : undefined;
+    return formula ? placeIn(formula) : undefined;
   }
 
   get externals(): readonly ExternalBook[] { return this.#externals; }

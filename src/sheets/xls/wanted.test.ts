@@ -116,3 +116,46 @@ test('a legend that stands freely has the bit that is to be ignored', async () =
   expect(await flagsOf()).toBe('03011f00');
   expect(await flagsOf({ x: 0.6, y: 0.3 })).toBe('07011200');
 });
+
+// ---- as Excel writes it, where we would not ----
+
+// The first sheet of a file in which the records of a kind have other bytes, in hexadecimal.
+async function readAs(workbook: Workbook, type: number, change: (content: string) => string): Promise<Sheet> {
+  const { entries, ...file } = readCfb(await xls.write!(workbook)), streams = [...entries].map(([name, entry]) => [name, (entry as CfbStream).read()] as const);
+  const changed = streams.map(([name, bytes]) => {
+    const data = Buffer.from(bytes), parts: Buffer[] = [];
+    if (name !== 'Workbook') return [name, bytes] as const;
+    for (let at = 0; at + 4 <= data.length; at += 4 + data.readUInt16LE(at + 2)) {
+      const content = data.subarray(at + 4, at + 4 + data.readUInt16LE(at + 2));
+      const now = data.readUInt16LE(at) === type ? Buffer.from(change(content.toString('hex')), 'hex') : content;
+      expect(now).toHaveLength(content.length);      // or the places of the sheets would be others
+      parts.push(data.subarray(at, at + 4), now);
+    }
+    return [name, Uint8Array.from(Buffer.concat(parts))] as const;
+  });
+  return (await xls.read!(writeCfb({ ...file, entries: changed }))).sheets[0]!;
+}
+
+test('how many are at the top is behind what the template says, where that says nothing', async () => {
+  // Without formulas and a look, active, of the template 5 with 16 empty bytes; then the length, flags for the top and for percent, and 20
+  const rule = `0500${'0000'.repeat(2)}${'00'.repeat(6)}0000` + `01010005001000${''.padEnd(30, '0')}0400000314000000`;
+  const { conditions } = await readAs(withRule(BAR), RECORD.CF12, (content) => (content.slice(0, 24) + rule).padEnd(content.length, '0'));
+  expect(conditions![0]!.rule).toEqual({ type: 'top', rank: 20, percent: true });
+});
+
+test('the field of a table that a filter is in says which column it is of', async () => {
+  const columns = { 1: { type: 'values', values: ['3'] } satisfies FilterColumn }, table = { table: 'T', columns: ['Name', 'Count'], rows: [['a', 1], ['b', 3]] };
+  const workbook = book({ rows: [table] }), [sheet] = workbook.sheets, range = sheet!.tables![0]!.range;
+  const withFilter = { ...workbook, sheets: [{ ...sheet!, tables: [{ ...sheet!.tables![0]!, filter: { range, columns } }] }] };
+  const [own] = await recordsOf(filtered(columns[1]), RECORD.AutoFilter);
+  const { tables } = await readAs(withFilter, RECORD.Feature11, (content) => {
+    expect(content).toContain(own);
+    return content.replace(own!, `0000${own!.slice(4)}`);
+  });
+  expect(tables![0]!.filter!.columns).toEqual(columns);
+});
+
+test('where a filter is, is no name of the workbook, nor are functions that are newer than the format', async () => {
+  const names = (await xls.read!(await xls.write!(book({ filter: { range: 'A1:C3' } }, { names: { Own: "'My sheet'!$A$1" } })))).names;
+  expect(names.map(({ name }) => name)).toEqual(['Own']);
+});

@@ -26,6 +26,7 @@ const TYPES: Readonly<Record<number, string>> = {
 };
 const NUMBERS = new Map(Object.entries(TYPES).map(([number, type]) => [type, Number(number)]));
 const SHOWN: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 4, 4: 6, 5: 5 }, BY_FORMULA = 2;
+const DRAWN: Readonly<Record<number, number>> = { 3: 2, 4: 3, 6: 4 }; // color scales, bars and icons have their template by how they are shown
 const TEXT_TYPES = ['containsText', 'notContainsText', 'beginsWith', 'endsWith'] as const;
 const TEXT_OPERATORS = ['containsText', 'notContains', 'beginsWith', 'endsWith'] as const;
 const PERIOD_OPERATORS = [
@@ -108,12 +109,12 @@ const RULE: Field = custom(
 // Of Excel 2010, with its formulas in front, and with looks of its own (which are in a list of the styles here).
 const RULE_14: Field = custom(
   (reader, to, book) => {
-    const template = reader.skip(4).u32(), look = reader.u32(), priority = reader.i32(), parameter = reader.u32();
-    const bits = reader.skip(8).u16();
+    const drawn = DRAWN[reader.u32()], said = reader.u32(), look = reader.u32(), priority = reader.i32(), parameter = reader.u32();
+    const template = drawn ?? said, bits = reader.skip(8).u16(); // of such a one Excel says 0, and that it has the look 0
     reader.skip(16);
     guid('id').read(reader, to, book);
     reader.skip(4);
-    const value = reader.left ? readNullable(reader) : undefined, dxf = look === NONE ? undefined : book.look(look);
+    const value = reader.left ? readNullable(reader) : undefined, dxf = look === NONE || drawn !== undefined ? undefined : book.look(look);
     setRule(to, { template, parameter, flags: bits, ...(value !== undefined && { text: value }) });
     if (priority >= 0) setAttribute(to, 'priority', String(priority));
     if (dxf) to.element.children.push({ ...dxf, name: 'x14:dxf' });
@@ -346,11 +347,11 @@ export const FILTER_SHAPES: readonly Shape[] = [
   }),
   one(167, 'x:filter', [text('val')], { when: ({ element }) => element.attributes['val'] !== undefined }),
   one(1177, 'x:filter', [text('val')], { only: 'reading' }),
-  one(1181, 'x:iconFilter', [word('u32', 'iconSet', ICON_SETS_14, '3Arrows'), u32('iconId', { none: NONE })], {
+  one(1181, 'x:iconFilter', [word('u32', 'iconSet', ICON_SETS_14), u32('iconId', { none: NONE })], {
     only: 'reading',
   }),
   one(168, 'x:colorFilter', [u32('dxfId', { none: NONE }), yes('u32', 'cellColor', true)]),
-  one(169, 'x:iconFilter', [word('u32', 'iconSet', ICON_SETS_14, '3Arrows'), u32('iconId', { none: NONE })]),
+  one(169, 'x:iconFilter', [word('u32', 'iconSet', ICON_SETS_14), u32('iconId', { none: NONE })]),
   one(170, 'x:top10', [flags(1, '+top', 'percent', '?filterVal'), f64('val'), f64('filterVal', { usual: 0 })]),
   one(171, 'x:dynamicFilter',
     [word('u32', 'type', DYNAMIC, 'null'), flags(1, '?val'), f64('val', { usual: 0 }), f64('maxVal', { usual: 0 })]),

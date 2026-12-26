@@ -82,6 +82,14 @@ test('how fields are sorted, filtered and shown', async () => {
   expect(found).toMatchObject(pivot);
 });
 
+test('a filter by names is by no measure, whatever number is there', async () => {
+  const fields = { Who: { filters: [{ type: 'captionContains', values: ['n'] }] }, Town: { filters: [{ type: 'valueGreaterThan', values: [1], data: 0 }] } };
+  const { pivot } = await again({ rowFields: [0, 1], dataFields: [{ field: 3, name: 'Total' }], fields });
+  expect(pivot.fields).toMatchObject(fields);
+  expect(pivot.fields!['Who']!.filters![0]).not.toHaveProperty('data');
+  expect(JSON.stringify(pivot)).not.toContain('iMeasureHier');
+});
+
 test('whether there is a row for the caption of the data is told by where the data is', async () => {
   const dataFields = [{ field: 3, name: 'N', function: 'count' }, { field: 3, name: 'Total' }], line = { items: ['Ann'] };
   const valuesRows = await Promise.all([1, 2].map(async (top) => {

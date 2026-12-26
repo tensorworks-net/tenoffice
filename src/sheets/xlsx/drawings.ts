@@ -31,11 +31,15 @@ export function readSheetDrawings(root: XmlElement, context: ReadContext, contro
   });
 }
 
+// In an xlsb, Excel puts a frame with nothing in it where a control is, which is in the old drawing.
+const STANDS_IN = 'http://schemas.microsoft.com/office/drawing/2010/compatibility';
+
 function readAnchored(element: XmlElement, context: ReadContext, controls: ReadonlyMap<string, string>): SheetDrawing[] {
   const data = child(element, 'xdr:clientData'),
     holder = [...elements(element)].find(
       ({ name }) => !['xdr:from', 'xdr:to', 'xdr:ext', 'xdr:pos', 'xdr:clientData'].includes(name),
     );
+  if (attribute(child(holder, 'a:graphic', 'a:graphicData'), 'uri') === STANDS_IN) return [];
   const macro = macroName(attribute(holder, 'macro')), control = controls.get(controlled(holder) ?? '');
   // The macro is said here and not in the drawing, which would keep it as something unknown.
   const plain = macro

@@ -60,10 +60,7 @@ export function conditionHandlers(
 
   // What a template says that the formulas do not, or only by the way they are written.
   const fromTemplate = (template: number, parameters: Reader, formulas: readonly string[]): ConditionalRule | undefined => {
-    if (template === FILTER) {
-      const flags = parameters.u8();
-      return { type: 'top', rank: parameters.u16(), ...(flags & 2 && { percent: true }), ...(!(flags & 1) && { bottom: true }) };
-    }
+    if (template === FILTER) return readTop(parameters);
     const own = formulas.length ? { formulas } : {}, first = parameters.u16(), average = AVERAGES[template];
     const plain = PLAIN_TEMPLATES[template];
     if (template === TEXT) return { type: 'text', operator: TEXT_RULES[first] ?? 'contains', text: textIn(formulas[0]), ...own };
@@ -82,11 +79,15 @@ export function conditionHandlers(
     from.skip(from.u16());                 // whether it is active, as a formula
     const flags = from.u8(), priority = from.u16(), template = from.u16(), parameters = from.sub(from.u8());
     const own = type === SCALE ? readScale(from, base) : type === BAR ? readBar(from, base) : type === ICONS
-      ? readIcons(from, base) : undefined;
+      ? readIcons(from, base) : type === FILTER ? readTop(from.skip(3)) : undefined; // where the template's parameters say nothing
     const rule = own ?? (parameters.left >= 5 ? fromTemplate(template, parameters, formulas) : undefined);
     group.rules.push({
       ranges: group.ranges, type, operator, formulas, priority, stop: (flags & 2) !== 0, format, ...(rule && { rule }),
     });
+  };
+  const readTop = (from: Reader): ConditionalRule => {
+    const flags = from.u8();
+    return { type: 'top', rank: from.u16(), ...(flags & 2 && { percent: true }), ...(!(flags & 1) && { bottom: true }) };
   };
   const readScale = (from: Reader, base: Cell): ConditionalRule => {
     const count = from.skip(3).u8(), at: Threshold[] = [];
@@ -197,7 +198,7 @@ export function conditionHandlers(
 }
 
 const COMPARE = 1, SCALE = 3, BAR = 4, ICONS = 6;              // kinds of rules
-const FILTER = 5, TEXT = 8;                                    // templates
+const FILTER = 5, TEXT = 8;                                    // templates; the first is a kind of rule too
 const PLAIN_TEMPLATES: Readonly<Record<number, 'unique' | 'duplicates' | 'blanks' | 'noBlanks' | 'errors' | 'noErrors'>> =
   { 7: 'unique', 0x1b: 'duplicates', 9: 'blanks', 0x0a: 'noBlanks', 0x0b: 'errors', 0x0c: 'noErrors' };
 
