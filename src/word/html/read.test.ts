@@ -413,3 +413,11 @@ test('Wikipedia: a heading in a box with a link to change it', () => {
   const [heading] = paragraphs(read('<div class="mw-heading"><h2 style="display:inline">History</h2><span>[edit]</span></div>').body);
   expect(heading!.props.style).toBe('Heading2');
 });
+
+test('Hebrew and Arabic are marked as running from right to left with the signs and digits in them, which Word would not know', () => {
+  const pieces = (source: string): unknown => first(source).content.map(({ text, props: { rtl } }) => [text, rtl]);
+  expect(pieces('<p>abc שלום, עולם (12)! def</p>')).toEqual([['abc ', undefined], ['שלום, עולם (12)', true], ['! def', undefined]]);
+  expect(pieces('<p dir="rtl">שלום abc 12!</p>')).toEqual([['שלום ', true], ['abc 12', undefined], ['!', true]]);
+  // Pages of Word's own say it of each piece.
+  expect(pieces('<html xmlns:w="urn:schemas-microsoft-com:office:word"><body><p>abc שלום</p></body></html>')).toEqual([['abc שלום', undefined]]);
+});

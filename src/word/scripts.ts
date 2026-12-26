@@ -1,9 +1,10 @@
-// In OpenDocument the letters alone say which of the three fonts, sizes and weights of a style they have, and which way they
-// run. Word goes by marks: Hebrew, Arabic and Thai without one have the font, size and weight that are for Latin letters (Word
-// 2021, .docx to PDF: w:cs, w:szCs and w:bCs count for runs with w:rtl or w:cs alone). So the text gets these marks here.
-import type { Inline } from '../../core/text/text.ts';
-import { fontRole } from '../../core/text/layout/characters.ts';
-import { bidiClassOf, bidiLevels, L } from '../../core/text/unicode/bidi.ts';
+// In OpenDocument, on the web and in plain text the letters alone say which way they run, and in OpenDocument which of the three
+// fonts, sizes and weights of a style they have. Word goes by marks: Hebrew, Arabic and Thai without one have the font, size and
+// weight that are for Latin letters, and signs and digits beside them run from left to right (Word 2021, .docx to PDF: w:cs,
+// w:szCs and w:bCs count for runs with w:rtl or w:cs alone). So text from there gets these marks here.
+import type { Inline } from '../core/text/text.ts';
+import { fontRole } from '../core/text/layout/characters.ts';
+import { bidiClassOf, bidiLevels, L } from '../core/text/unicode/bidi.ts';
 
 const COMPLEX = /[\u0590-\u109f\u1780-\u17ff\u1950-\u1c7f\ua840-\ua95f\ua980-\uab2f\ufb1d-\ufdff\ufe70-\ufeff\ud802\ud803\ud83a\ud83b]/, LETTER = /[\p{L}\p{N}]/u, OBJECT = '\ufffc';
 type Mark = 'rtl' | 'complex';

@@ -36,3 +36,8 @@ test('what is lost is told', async () => {
   await write(createDocument([{ type: 'paragraph', props: { align: 'center' }, content: [] }]), { onWarning: ({ message }) => messages.push(message) });
   expect(messages).toEqual(['Fonts, colors and spacing cannot be written in this format']);
 });
+
+test('lines in Hebrew run from right to left, and so does all in them but Latin words', () => {
+  const { body: { blocks } } = read(utf8('שלום (12) abc!\nplain'));
+  expect(blocks.filter(isParagraph).map((block) => [block.props.rtl, block.content.map(({ text: said, props: { rtl } }) => [said, rtl])])).toEqual([[true, [['שלום (12) ', true], ['abc', undefined], ['!', true]]], [undefined, [['plain', undefined]]]]);
+});

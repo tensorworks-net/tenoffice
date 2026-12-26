@@ -36,7 +36,7 @@ export function readPage(page: HtmlPage): WordDocument {
     section, styles: named.styles, defaults: { character: { ...DEFAULTS, ...language }, paragraph: {} }, listDefinitions, lists, media: pictures.media, properties: propertiesOf(root), ...(background && !isWhite(background) && { background }),
   });
 
-  const settler = new Settler(bare), settle = (text: RichText): RichText => settler.text(text);
+  const settler = new Settler(bare, walker.isWords), settle = (text: RichText): RichText => settler.text(text);
   return {
     ...bare, ...(bare.background && { settings: { ...bare.settings, showBackground: true } }), body: settle(content), headers: Object.fromEntries(Object.entries(headers).map(([id, text]) => [id, settle(text)])),
     comments: Object.fromEntries(Object.entries(comments).map(([id, comment]) => [id, { ...comment, content: settle(comment.content) }])),

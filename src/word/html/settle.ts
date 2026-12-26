@@ -5,6 +5,7 @@ import { equal } from '../../core/equal.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { Note, Ruby, Table, WordDocument } from '../model.ts';
+import { markScripts } from '../scripts.ts';
 import { NOTHING, resolveParagraph, resolveRun, type ResolvedParagraph } from '../resolve/index.ts';
 
 // `below` is what there is without them.
@@ -24,12 +25,17 @@ function fontsOf(own: object, below: object): object | undefined {
   return left.length ? Object.fromEntries(left) : undefined;
 }
 
+const leftToLetters = ({ props: { rtl, ...props }, ...inline }: Inline): Inline => ({ ...inline, props: rtl === false ? { ...props, rtl } : props }) as Inline;
+
 export class Settler {
   readonly #document: WordDocument;
+  readonly #isMarked: boolean;
   readonly #known = new Map<string, { readonly resolved: ResolvedParagraph; readonly runs: Map<string, CharacterProps> }>();
 
-  constructor(document: WordDocument) {
+  // Pages of Word's own say of each piece whether it runs from right to left (`isMarked`), and others leave that to the letters.
+  constructor(document: WordDocument, isMarked = false) {
     this.#document = document;
+    this.#isMarked = isMarked;
   }
 
   text({ blocks }: RichText): RichText {
@@ -55,7 +61,10 @@ export class Settler {
       return style === undefined && !link ? own : { ...(style !== undefined && { style }), ...own, ...(link && { link }) };
     };
     const content: Inline[] = [];
-    for (const { text, embed, props } of block.content) {
+    const isRtl = rest.rtl ?? resolved.props.rtl ?? false;
+    // In a paragraph from right to left every run has inherited that.
+    const pieces = this.#isMarked ? block.content : markScripts(isRtl ? block.content.map(leftToLetters) : block.content, isRtl ? 'rtl' : 'ltr');
+    for (const { text, embed, props } of pieces) {
       const own = character(props), last = content.at(-1);
       if (text === undefined) content.push({ embed: this.#embed(embed!), props: own });
       else if (last?.text !== undefined && equal(last.props, own)) content[content.length - 1] = { text: last.text + text, props: last.props };

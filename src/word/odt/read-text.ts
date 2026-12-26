@@ -25,7 +25,7 @@ import { isHidden, type OdtInput } from './context.ts';
 import { readColumns, type PageFlow } from './pages.ts';
 import { OUTLINE, USUAL_LIST, type ListRun } from './lists.ts';
 import { readTable } from './read-table.ts';
-import { markScripts } from './scripts.ts';
+import { markScripts } from '../scripts.ts';
 import type { ParagraphLook } from './styles.ts';
 
 // The list a paragraph is in. All levels of a list share the `run`, for a number set by hand changes it for what follows.

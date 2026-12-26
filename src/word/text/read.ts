@@ -2,10 +2,11 @@
 import type { ReadOptions } from '../../core/document/document.ts';
 import { decode, decodeFile } from '../../core/package/encoding.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
-import { paragraph } from '../../core/text/text.ts';
+import { paragraph, type Paragraph } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import { TEMPLATE_STYLES } from '../built-in.ts';
 import type { WordDocument } from '../model.ts';
+import { markScripts } from '../scripts.ts';
 import { CODE_STYLES } from './styles.ts';
 
 export interface ReadTextOptions extends ReadOptions {
@@ -17,8 +18,13 @@ const STYLE = 'PlainText', PLAIN: ParagraphProps = { style: STYLE }, RTL: Paragr
 
 export function read(data: Uint8Array, { encoding, wrapped }: ReadTextOptions = {}): WordDocument {
   const lines = linesOf(encoding === undefined ? decodeFile(data).text : decode(data, encoding));
-  const content = (wrapped ? unwrap(lines) : lines).map((line) => paragraph(line, isRtl(line) ? RTL : PLAIN));
+  const content = (wrapped ? unwrap(lines) : lines).map(paragraphOf);
   return createDocument(content, { styles: { ...TEMPLATE_STYLES, [STYLE]: CODE_STYLES.PlainText } });
+}
+
+function paragraphOf(line: string): Paragraph {
+  const plain = paragraph(line, isRtl(line) ? RTL : PLAIN);
+  return { ...plain, content: markScripts(plain.content, plain.props.rtl ? 'rtl' : 'ltr') };
 }
 
 // The end of the last line begins no other. A form feed is a new page, and the other control characters are nothing.
