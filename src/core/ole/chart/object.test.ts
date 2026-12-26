@@ -35,6 +35,10 @@ test('lines that are automatic have the color of text in the window, as the char
   expect(lineOf(readChartObject(graph(), { text: { theme: 'tx1' } })!.chart)).toEqual({ type: 'solid', color: { theme: 'tx1' } });
 });
 
+test('so have those of axes, of which nothing is said', () => {
+  expect(readChartObject(graph())!.chart.axes?.map(({ line }) => line?.fill)).toEqual(Array(2).fill({ type: 'solid', color: { rgb: '070809' } }));
+});
+
 test('a chart shown larger has larger text', () => {
   expect(fitChart(readChartObject(graph())!, { width: 800, height: 600 }).title?.font?.size).toBe(40);
 });

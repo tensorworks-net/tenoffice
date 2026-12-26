@@ -18,7 +18,7 @@ import { writeSheetDrawings, type DrawingTarget } from './drawings.ts';
 import type { Kept } from './kept.ts';
 import type { Losses } from './losses.ts';
 import type { PivotWriter } from './pivots.ts';
-import { fits, writeRange, writeRanges } from './ranges.ts';
+import { fits, isCell, writeRange, writeRanges } from './ranges.ts';
 import type { StringTable } from './strings.ts';
 import { writeFeatures, writeHeaderFooter, writePage, writeProtection, writeTab, writeView } from './view.ts';
 
@@ -87,7 +87,7 @@ export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): vo
   writeView(records, view, index === (workbook.activeSheet ?? 0), false);
   kept.write(records, 'views', id);
   if (defaults.columnWidth !== undefined) records.value(RECORD.DxGCol, Math.round(defaults.columnWidth * 256));
-  const merged = parseRanges(merges.join(' ')).filter(fits);
+  const merged = parseRanges(merges.join(' ')).filter((range) => fits(range) && !isCell(range));
   for (let i = 0; i < merged.length; i += MOST_MERGES) {
     records.record(RECORD.MergeCells, (out) => writeRanges(out, merged.slice(i, i + MOST_MERGES)));
   }

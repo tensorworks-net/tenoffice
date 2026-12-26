@@ -88,7 +88,7 @@ for (const entry of documents) {
         continue;
       }
       const ours = await drawChart({ chart, width, height, media, theme, transparent: true }, SCALE), { canvas: office, context } = canvas(ours.width, ours.height);
-      paintScene(context, [{ type: 'image', image: image.media!, bounds: { x: 0, y: 0, width: ours.width, height: ours.height } }], { ...paintOptions, images });
+      paintScene(context, [{ type: 'image', image: image.media!, bounds: { x: 0, y: 0, width: ours.width, height: ours.height } }], { ...paintOptions, crisp: true, images });
       const pixels = (one: Picture): Pixels => one.getContext('2d').getImageData(0, 0, one.width, one.height);
       pairs.push({ ours, office, like: likeness(pixels(ours), pixels(office)), label: `${sha256.slice(0, 12)} ${program ?? ''} ${chart.plots.map(({ type }) => type).join(', ')} ${path}` });
     }

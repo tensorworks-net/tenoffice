@@ -356,7 +356,7 @@ describe('in a chart', () => {
     expect(chart(me)).toEqual({ path: ['slides', 0, 'shapes', 0] });
     me.click(legendOf(me));
     expect([chart(me)!.element, me.selected]).toEqual([{ element: 'legend' }, '0']);
-    me.done(me.desk.pointer.onChart(me.document, me.selection, (document, selection) => setLegend(document, selection, 'top')));
+    me.done(me.desk.pointer.onChart(me.document, me.selection, (document, selection) => setLegend(document, selection, { position: 'top' })));
     expect([(me.document.slides[0]!.shapes[0] as ChartFrame).chart.legend!.position, chart(me)!.element]).toEqual(['top', { element: 'legend' }]);
     me.input({ does: 'delete', unit: 'letter', direction: 1 });
     expect([(me.document.slides[0]!.shapes[0] as ChartFrame).chart.legend, me.document.slides[0]!.shapes.length]).toEqual([undefined, 2]);

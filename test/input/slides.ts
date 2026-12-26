@@ -1,8 +1,9 @@
 // Presentations as an application has them that draws them itself: the slide to work on, the list of all beside it, and buttons for what
 // has no key. test/slides-input.browser.ts clicks, drags and presses the keys.
+import { newChart, setLegend } from '@tensorworks-net/tenoffice/core/chart/edit';
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
 import { setLook, shape, table, textBox, type DrawingSelection } from '@tensorworks-net/tenoffice/core/drawing/edit';
-import { cropping, PointEditing, scribble } from '@tensorworks-net/tenoffice/core/drawing/edit/pointer/modes';
+import { cropping, PointEditing, pointByPoint, scribble } from '@tensorworks-net/tenoffice/core/drawing/edit/pointer/modes';
 import { showPage } from '@tensorworks-net/tenoffice/core/paint';
 import { createPresentation, plainText, type Presentation } from '@tensorworks-net/tenoffice/slides';
 import { editPresentation, insertDrawing, toggleText } from '@tensorworks-net/tenoffice/slides/edit';
@@ -47,11 +48,12 @@ function start(presentation: Presentation) {
     }
   };
 
+  const pointAt = ({ clientX, clientY }: MouseEvent): [number, number] => { const { left, top } = all.getBoundingClientRect(); return [(clientX - left) / ZOOM, (clientY - top) / ZOOM]; };
   const input = slideInput({
     editor, label: 'Slide', zoom: () => ZOOM, changed: () => { show(); },
     sheet: () => (editor.document.slides.length ? ['slides', index] : undefined),
     environment: () => environment,
-    pointAt({ clientX, clientY }) { const { left, top } = all.getBoundingClientRect(); return [(clientX - left) / ZOOM, (clientY - top) / ZOOM]; },
+    pointAt,
   });
   const overview = overviewInput({
     editor, label: 'Slides', current: () => index, environment: () => environment, changed: () => { show(); },
@@ -60,7 +62,9 @@ function start(presentation: Presentation) {
       return clientX < 100 && at >= 0 && at < editor.document.slides.length ? { index: at, isBehind: clientY % HIGH > HIGH / 2 } : undefined;
     },
   });
-  const stops = [input.listen(all), overview.listen(list), editor.on(show)];
+  const over = (event: MouseEvent): void => { if (input.drawings().over(pointAt(event))) show(); };
+  all.addEventListener('mousemove', over);
+  const stops = [() => { all.removeEventListener('mousemove', over); }, input.listen(all), overview.listen(list), editor.on(show)];
   show();
   input.focus();
   return { editor, input, overview, stop: () => { for (const stop of stops) stop(); }, get index() { return index; }, get loading() { return loading; } };
@@ -69,13 +73,13 @@ function start(presentation: Presentation) {
 let now = start(createPresentation());
 const shapes = () => now.editor.document.slides[now.index]?.shapes ?? [];
 const app = {
-  open(what: 'blank' | 'shapes' | 'slides'): void {
+  open(what: 'blank' | 'shapes' | 'chart' | 'slides'): void {
     now.stop();
     const blank = createPresentation(), named = (name: string): string => Object.keys(blank.layouts).find((id) => blank.layouts[id]!.name === name)!, slide = (id: string, name: string) => ({ id, name, layout: named('Blank'), shapes: [] });
     const at = (x: number, y: number, width = 200, height = 100) => ({ x, y, width, height }), fill = { type: 'solid', color: { theme: 'accent1' } } as const;
     now = start({
       ...blank, slides: what === 'slides' ? ['a', 'b', 'c', 'd'].map((name, i) => slide(String(300 + i), name)) : [{
-        ...slide('300', 'a'), shapes: what === 'blank' ? [] : [
+        ...slide('300', 'a'), shapes: what === 'blank' ? [] : what === 'chart' ? [{ type: 'chart', id: '2', frame: at(100, 50, 400, 300), chart: newChart('column') }] : [
           { ...shape('rect', at(100, 100), { fill }), id: '2' }, { ...textBox(at(400, 100, 200, 40), 'one two three'), id: '3' }, { ...table(2, 2, at(100, 300, 300, 80)), id: '4' },
         ],
       }],
@@ -83,11 +87,15 @@ const app = {
   },
   draw(preset?: string): void { now.input.drawings().draw({ make: (frame) => (preset ? shape(preset, frame) : textBox(frame)) }); },
   scribble(): void { now.input.drawings().draw(scribble()); },
+  polygon(): void { now.input.drawings().draw(pointByPoint()); },
   points(): void { now.input.drawings().edit(new PointEditing()); },
   crop(): void { now.input.drawings().edit(cropping); },
   bold(): void { now.input.run(onText((document, selection, context) => toggleText(document, selection, { bold: true }, context))); },
   red(): void { now.input.run(onDrawn((document, selection: DrawingSelection) => setLook(document, selection, { fill: { type: 'solid', color: { rgb: 'FF0000' } } }))); },
   insertTable(): void { now.input.run((document) => insertDrawing(document, ['slides', now.index, 'shapes'], table(2, 2, { x: 50, y: 50, width: 300, height: 80 }))); },
+  legendOnTop(): void { now.input.run(now.input.onChart((document, chart) => setLegend(document, chart, { position: 'top' }))); },
+  part: () => now.input.chart?.element ?? null,
+  legend(): unknown { const [chart] = shapes(); return (chart?.type === 'chart' && chart.chart.legend?.position) || null; },
   // The kinds of the drawings with where they are, and their text.
   shapes: () => shapes().map((drawing) => {
     const { x = 0, y = 0, width = 0, height = 0, rotation } = drawing.frame ?? {}, text = drawing.type === 'shape' && drawing.text ? plainText(drawing.text).trimEnd() : '';

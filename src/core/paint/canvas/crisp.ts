@@ -1,19 +1,24 @@
-// Lines made crisp: a border of half a point that falls between the pixels of a screen is smeared over two of them in
-// gray. Straight ones are moved to the nearest pixels, and are at least one wide.
+// Lines made crisp, as Office has them on the screen: none is thinner than a pixel. And a border of half a point that falls
+// between the pixels is smeared over two of them in gray, so straight ones are moved to the nearest.
 import { maxOf, minOf } from '../../lists.ts';
-import type { Matrix, PathData, PathItem } from '../scene.ts';
+import { lineOf, type Matrix, type PathData, type PathItem } from '../scene.ts';
+import { type Pen, penFor } from './painter.ts';
 
 // The item with its horizontal and vertical lines on pixels, where it has no others; or else as it is. Thin rectangles
-// count as lines, for many borders are drawn as them.
-export function crisp(item: PathItem, [scaleX, b, c, scaleY, shiftX, shiftY]: Matrix): PathItem {
-  if (b || c || !scaleX || !scaleY || !isUpright(item.path)) return item;
-  const { path, stroke } = item;
+// count as lines, for many borders are drawn as them. With the pen for its lines, unless it is what the canvas would take.
+export function crisp(item: PathItem, matrix: Matrix): PathItem & { readonly pen?: Pen } {
+  const { path, stroke } = item, [scaleX, b, c, scaleY, shiftX, shiftY] = matrix;
+  if (b || c || !scaleX || !scaleY || !isUpright(path)) {
+    const pen = stroke && penFor(matrix, lineOf(stroke).width);
+    return pen ? { ...item, pen } : item;
+  }
   if (stroke) {
-    const width = Math.max(1, Math.round(stroke.width * Math.abs(scaleX)));
-    // The middle of a line of an odd number of pixels is in the middle of one.
-    const middle = (width % 2) / 2;
-    const place = (scale: number, shift: number) => (value: number) => (Math.round(value * scale + shift - middle) + middle - shift) / scale;
-    return { ...item, path: moved(path, place(scaleX, shiftX), place(scaleY, shiftY)), stroke: { ...stroke, width: width / Math.abs(scaleX) } };
+    const { width } = lineOf(stroke), pixels = (scale: number): number => Math.max(1, Math.round(width * Math.abs(scale)));
+    const place = (scale: number, shift: number) => {
+      const middle = (pixels(scale) % 2) / 2; // that of a line of an odd number of pixels is in the middle of one
+      return (value: number) => (Math.round(value * scale + shift - middle) + middle - shift) / scale;
+    };
+    return { ...item, path: moved(path, place(scaleX, shiftX), place(scaleY, shiftY)), pen: { along: pixels(scaleX), across: pixels(scaleY), angle: 0 } };
   }
   if (path.length > 5) return item;
   const corners = path.flatMap((command) => (command[0] === 'M' || command[0] === 'L' ? [command] : []));

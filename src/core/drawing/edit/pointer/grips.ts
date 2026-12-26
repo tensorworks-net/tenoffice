@@ -163,7 +163,7 @@ export function gripAt({ outlines, grips }: Grips, at: Point, tolerance: number)
   let found: Grip | undefined, best = Infinity;
   for (const { grip, at: place } of grips) {
     const away = distance(place, at);
-    if (away > (grip.does === 'resize' ? inside : tolerance) || away >= best) continue;
+    if (away > (grip.does === 'resize' || grip.does === 'part' ? inside : tolerance) || away >= best) continue;
     best = away;
     found = grip;
   }

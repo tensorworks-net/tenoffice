@@ -256,7 +256,8 @@ chart, and which part of it, as `hitTest` of `core/chart/paint` finds it. A char
 inside the file, on slides and in texts, or from cells of the workbook that it is in: `isFromCells(chart)` tells. The former is
 edited as a table (`tableOf`, `setCells`, `insertCategories`…), and what Office shows for "Edit data" is brought in step when the
 file is written; the latter by its references (`setSource`, `addSeries`, `setSeriesData` with formulas), and the values follow
-from the cells. If something is typed into it beyond its cells it lets go of them, and has a table from then on.
+from the cells. If something is typed into it beyond its cells it lets go of them, and has a table from then on. Its parts are
+chosen, dragged and sized with the pointer by `PartEditing` of `core/chart/edit/pointer`, a mode of the pointer for drawings.
 
 **SmartArt** is its outline: `diagram.content.points`, each with a text and a level. Texts in it are edited with the commands for
 texts at `[...diagram, 'content', 'points', 3, 'text']`, the rest by `core/drawing/edit/diagram`, an entry point of its own.
@@ -300,12 +301,12 @@ Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store c
 - **Working in it.** `EditorInput` of `core/text/edit/input` has the browser in it, and the `Commands` it is given have none.
   `word/input`, `sheets/input` and `slides/input` are such commands, and `slides/input/overview` those for the list of the slides beside one,
   with the same editor. In a presentation text, drawings or slides are selected, and the wrappers `onText`, `onDrawn` and `onCells` make
-  a button work on whichever it is.
+  a button work on whichever it is, `input.onChart` on the part of a chart that was clicked (`input.chart`).
 - **Drawings** are selected instead of text or cells, never beside them: a selection has `drawings` or it has not (`isDrawn`). `core/drawing/edit/pointer`
   knows what a click or a drag on them comes to, wherever they are; the inputs tell it what is where and put its edits into the terms of their
   documents: an anchor in a text, cells on a sheet. While one is dragged the document stays as it is, and `input.shown` is what to paint: so undo has
   one step, and others see one change. `input.marks` is what they are taken by, as a scene to paint on top. `input.drawings()` is the pointer itself:
-  `draw(tool)` makes the next drag draw something, `edit(mode)` shows the points of a shape or the crop of a picture. The rarer tools and modes are in
+  `draw(tool)` makes the next drag draw something, or with `pointByPoint` the next clicks, between which `over` is told where the pointer is; `edit(mode)` shows the points of a shape or the crop of a picture. The rarer tools and modes are in
   `core/drawing/edit/pointer/modes`, to be loaded when they are wanted.
 - **For those who do not see it** the canvas says nothing. `…/layout/access` makes of a page a tree of plain data (headings, lists, tables,
   descriptions, equations in words, and where each is on the page and in the document), and the `AccessLayer` of `core/access` keeps

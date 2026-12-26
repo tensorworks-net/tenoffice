@@ -38,7 +38,9 @@ export interface LinkState<D, S = unknown> {
   readonly presence?: Presence<S>;
   readonly isOnline: boolean;
   readonly unsaved: number;                // how many changes the room has not said to be stored. 0: "saved"
-  readonly isKept: boolean;                // whether what is unsaved is at least kept in this browser. False if its storage fails
+  // What is unsaved is at least kept in this browser, within milliseconds of being written: `flush` is done when it is. False if
+  // the storage there fails.
+  readonly isKept: boolean;
   readonly mayWrite: boolean;
 }
 

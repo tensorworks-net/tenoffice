@@ -52,4 +52,5 @@ draws a chart for every command, beside LibreOffice's picture of the file.
 
 - [x] What is where, and the bounds of every part: `hitTest`, `boundsOfElement`, `elementsIn` of `chart/paint`
 - [x] What is selected stays selected when others add, move or remove series (`mapChartSelection`)
+- [x] With the pointer and the keys: `edit/pointer`, a mode of `core/drawing/edit/pointer`. Slides have it, Word and sheets do not use it yet
 - [x] Charts that two people changed at once are put right again (`repairChart`)

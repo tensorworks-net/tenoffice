@@ -30,8 +30,8 @@ export function writeAxis(target: AxisTarget, axis: Axis, kind: number, other: A
     if (format && !formatLinked) records.record(C.IFmtRecord, (out) => out.u16(styles.code(format)));
     const font = chartFont(target, automatic.fonts.axis, axis.font), turn = turnOf(body), color = font.color ?? BLACK;
     records.record(C.Tick, (out) => {
-      out.u8(hidden ? 0 : TICKS.indexOf(majorTicks)).u8(hidden ? 0 : TICKS.indexOf(minorTicks)).u8(hidden ? 0
-        : LABELS.indexOf(labels)).u8(1).u32(rgbNumber(color, target)).zeros(16);
+      out.u8(TICKS.indexOf(majorTicks)).u8(TICKS.indexOf(minorTicks)).u8(LABELS.indexOf(labels)).u8(1).u32(rgbNumber(color, target))
+        .zeros(16);
       out.u16((font.color ? 0 : 1)
         | (turn === undefined ? 0x20 : turn === 255 ? 1 << 2 : turn === 90 ? 2 << 2 : turn === 180 ? 3 << 2 : 0))
         .u16(target.palette.number(font.color, 0x4d)).u16(turn ?? 0);

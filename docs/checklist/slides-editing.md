@@ -122,7 +122,8 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Moving, sizing, turning, the yellow handles, the ends of lines and connectors, with Shift, Ctrl and Alt as in PowerPoint (on a Mac, its keys)
 - [x] Seen while it is dragged as it would be, with the lines it is aligned by; done once, when it is let go of. Escape calls it off, and what others change meanwhile is in it
 - [x] Drawing shapes, text boxes, lines and connectors, from corner to corner or with a click, one or several; by hand (`scribble`)
-- [ ] Drawing point by point, click after click: `drawn` makes the shape, but no tool collects the points
+- [x] From click to click, corners or a curve (`pointByPoint`): closed by a click on the first point, ended with a double click or Enter
+- [x] The parts of a chart: a click takes a series, the next one a point; title, legend, plot area, labels and shapes dragged and sized; the arrows from part to part (`core/chart/edit/pointer`)
 - [x] The points of a shape and their curves, the crop of a picture and the picture behind it (`pointer/modes`)
 - [x] Cursors, turned with the drawing; the grips as a scene, as large at every zoom
 - [~] Fingers: whoever wants them gives `point` what they do as if it were a mouse. Nothing here knows two fingers
@@ -138,7 +139,8 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Copy, cut and paste of text, cells, drawings and slides, of our own and of other programs, pictures too; cells into cells, the table growing
 - [x] Slides: arrows, Shift and Ctrl to select several, Ctrl and arrows or dragging to move them, with Ctrl to copy; Enter, Delete, Ctrl+D
 - [x] Selected text dragged elsewhere, with Ctrl a copy of it (`dropText`)
-- [ ] Parts of a chart chosen with the pointer: `core/chart/edit` has the commands, and `hitTest` finds the chart only
+- [x] Parts of a chart that is selected chosen by the pointer and the arrows, changed by buttons (`onChart`), taken away with Delete
+- [~] Text in charts is changed by commands (`setTitle`, `setLabelText`), not written in on the slide
 - [x] `input.fuzz.test.ts` has random hands work on random presentations while others change them; `test/slides-input.browser.ts` does it in Chromium, Firefox and WebKit
 
 ## Clipboard (HTML, SVG and PNG in `slides/edit/clipboard`, an entry point of its own, for it paints and reads pages)

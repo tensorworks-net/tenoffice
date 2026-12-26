@@ -1,12 +1,14 @@
-// How long editing takes in large documents: ./dev node test/edit.speed.ts [name…]
-// The time is that of the processor, and the best of several, for the server has other things to do as well.
+// How long editing takes in large documents: ./dev light node test/edit.speed.ts [part of a name…]
+// Several runs of each, and of these the median by the clock and by the processor, for the server has other things to do as
+// well: how many, it says at the end. For a number to rely on, name one: then nothing else has happened in the process.
+import { availableParallelism, loadavg } from 'node:os';
 import { applyAll, type Op } from '../src/core/document/op.ts';
 import { decodeChanges, encodeChanges } from '../src/core/edit/binary/index.ts';
 import type { Change } from '../src/core/edit/change.ts';
 import { Replica } from '../src/core/edit/replica.ts';
 import { compare } from '../src/core/edit/versions.ts';
 import { paragraph, plainText, richText } from '../src/core/text/text.ts';
-import { SharedWorkbook } from '../src/sheets/edit/index.ts';
+import { filterColumn, select, SharedWorkbook } from '../src/sheets/edit/index.ts';
 import { workbook } from '../src/sheets/edit/testing.ts';
 import { tokenize } from '../src/sheets/formula/tokens.ts';
 import { gridOf, type GridEdit } from '../src/sheets/grid.ts';
@@ -17,15 +19,20 @@ const wanted = process.argv.slice(2);
 // What `prepare` takes is not counted. `run` returns how many things it did.
 function measure<T>(name: string, prepare: () => T, run: (given: T) => number | void): void {
   if (wanted.length && !wanted.some((part) => name.includes(part))) return;
-  let time = Infinity, count = 1;
-  for (let i = 0; i < 5; i++) {
-    const given = prepare(), start = process.threadCpuUsage();
+  const clock: number[] = [], processor: number[] = [];
+  let count = 1;
+  for (let i = 0; i < 7; i++) {
+    const given = prepare(), start = process.threadCpuUsage(), begin = performance.now();
     count = run(given) ?? 1;
     const { user, system } = process.threadCpuUsage(start);
-    time = Math.min(time, (user + system) / 1000);
+    clock.push(performance.now() - begin);
+    processor.push((user + system) / 1000);
   }
-  console.log(`${name.padEnd(66)} ${time.toFixed(1).padStart(9)} ms${count > 1 ? `   ${((time / count) * 1000).toFixed(1).padStart(8)} µs each` : ''}`);
+  const [real, time] = [clock, processor].map((times) => times.sort((a, b) => a - b)[3]!) as [number, number];
+  console.log(`${name.padEnd(66)} ${real.toFixed(1).padStart(9)} ms ${time.toFixed(1).padStart(9)} ms of the processor` +
+    (count > 1 ? `   ${((time / count) * 1000).toFixed(1).padStart(8)} µs each` : ''));
 }
+process.once('exit', () => console.log(`Load of the server: ${loadavg().map((load) => load.toFixed(1)).join(', ')} on ${availableParallelism()} processors`));
 
 // ---- text: 500 pages of 20 paragraphs of 150 characters ----
 
@@ -155,3 +162,31 @@ measure('a second row among 100,000 formulas', () => {
   me.commit([grid(EDIT)]);
   return me;
 }, (me) => void me.commit([grid(EDIT)]));
+
+// ---- a filter over 100,000 rows, of which it hides every other one ----
+
+const list = (): Workbook => {
+  const cells: [number, number, Cell][] = [[0, 0, { value: 'Area' }], [0, 1, { value: 'Amount' }]];
+  for (let row = 1; row <= 100_000; row++) cells.push([row, 0, { value: row % 2 ? 'east' : 'west' }], [row, 1, { value: row }]);
+  return workbook([{ id: '1', name: 'Data', grid: gridOf({ cells }), filter: { range: 'A1:B100001' } }]);
+};
+const AREA = { type: 'values', values: ['east'] } as const, here = select(0, 'A1');
+measure('finding out what a filter over 100,000 rows hides', list, (plain) => void filterColumn(plain, here, 0, AREA));
+measure('a filter over 100,000 rows, shared', () => {
+  const plain = list();
+  return { me: new SharedWorkbook(plain, 1), ops: filterColumn(plain, here, 0, AREA).ops };
+}, ({ me, ops }) => void me.commit(ops));
+measure('undoing a filter over 100,000 rows', () => {
+  const plain = list(), me = new SharedWorkbook(plain, 1);
+  me.commit(filterColumn(plain, here, 0, AREA).ops);
+  return me;
+}, (me) => void me.toggle([[1, 1, 1]], true));
+measure('somebody else hears of a filter over 100,000 rows', () => {
+  const plain = list();
+  return { you: new SharedWorkbook(plain, 2), change: new SharedWorkbook(plain, 1).commit(filterColumn(plain, here, 0, AREA).ops).change };
+}, ({ you, change }) => void you.merge([change]));
+measure('undoing a row among 100,000 formulas', () => {
+  const me = new SharedWorkbook(book(100_000), 1);
+  me.commit([grid(EDIT)]);
+  return me;
+}, (me) => void me.toggle([[1, 1, 1]], true));

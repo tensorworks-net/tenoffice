@@ -53,6 +53,8 @@ export interface DrawingsWriter {
   // Only the main text and headers can have drawings that are not in a line.
   canFloat(drawing: InlineDrawing, story: StoryName): boolean;
   floating(drawing: InlineDrawing, place: Place): void;
+  // The texts of the shapes in it.
+  texts(drawing: Drawing): readonly RichText[];
 }
 
 const NONE: CharacterProps = {};
@@ -63,7 +65,7 @@ const SIDES = { left: 1, right: 2, all: 3 } as const;
 const REPLACED: Readonly<Record<string, string>> = { '\u2011': '\x1e', '\u00ad': '\x1f', '\n': '\v', '\r': '\v' };
 const TO_REPLACE = /[\u2011\u00ad\x00-\x08\n\r\x0f-\x1f]/g;
 const SYMBOLS = /([\uf000-\uf0ff])/;
-const DRAWINGS = 'Drawings in notes, comments and text boxes';
+const DRAWINGS = 'Drawings in notes, comments and text boxes, but for their text,';
 const HUGE = 0x6646, TABLE_PROPS = 0x646b, STYLE = 0x4600, NO_PRLS = new Uint8Array();
 
 const plain = (url: string): string => { try { return decodeURIComponent(url); } catch { return url; } };
@@ -213,6 +215,16 @@ export class TextWriter {
     });
   }
 
+  // Text that has no other place than within a paragraph, with new lines where its own paragraphs end.
+  #inLine(name: StoryName, blocks: readonly Block[]): void {
+    for (const block of blocks) {
+      if (isParagraph(block) && block.content.length) {
+        this.#content(name, block.content);
+        this.stories[name].put('\v', this.look(NONE));
+      } else if (block.type === 'table') for (const { cells } of (block as unknown as Table).rows) for (const { content } of cells) this.#inLine(name, content.blocks);
+    }
+  }
+
   // ---- what is in paragraphs ----
 
   #content(name: StoryName, content: readonly Inline[]): void {
@@ -314,7 +326,10 @@ export class TextWriter {
           }
           story.put('\x01', this.#special(props, { data: at }));
           if (link) story.endField(this.#special(props));
-        } else if (!canFloat) this.context.lost(DRAWINGS);
+        } else if (!canFloat) {
+          this.context.lost(DRAWINGS);
+          for (const text of this.drawings.texts(drawing.drawing)) this.#inLine(name, text.blocks);
+        }
         else if (!isInLine) this.#float(name, drawing, props);
         else {
           // Only pictures can be in a line. Others are in a field that holds them there.

@@ -4,7 +4,7 @@ import type { Rgba } from '../color.ts';
 import { type Context, paintScene, type PaintOptions } from './canvas.ts';
 import type { NewCanvas } from './canvas/layer.ts';
 import type { LoadedImage } from './images.ts';
-import { type Effect, type Item, type Paint, rectPath, type Scene, solid, type TextItem, translation } from './scene.ts';
+import { type Effect, type Item, type Matrix, type Paint, type PathData, rectPath, type Scene, solid, type Stroke, type TextItem, translation } from './scene.ts';
 
 const RED: Rgba = [255, 0, 0, 1], GREEN: Rgba = [0, 128, 0, 1], BLACK: Rgba = [0, 0, 0, 1];
 const newCanvas: NewCanvas = (width, height) => createCanvas(width, height) as unknown as OffscreenCanvas;
@@ -175,6 +175,38 @@ test('no canvas is larger than an iPhone allows, on however large a page', () =>
   ], { createCanvas: measured, images: new Map([['photo', photo]]) });
   expect(sizes.filter((size) => size > 1 << 23)).toHaveLength(2);
   expect(Math.max(...sizes)).toBeLessThanOrEqual(1 << 24);
+});
+
+// How much ink there is on a line across the canvas, in pixels.
+const inkAlong = (at: (x: number, y: number) => number[], place: (i: number) => readonly [number, number]): number => Array.from({ length: 40 }, (_, i) => at(...place(i))[3]! / 255).reduce((sum, ink) => sum + ink, 0);
+
+test('crisp lines are a pixel wide at least, whichever way they go and however they are squashed', () => {
+  const line = (path: PathData, width = 0.1, more: Partial<Stroke> = {}): Item => ({ type: 'path', path, stroke: { paint: solid(BLACK), width, ...more } });
+  const across = (scene: Scene, crisp: boolean, scale = 1): number => inkAlong(painted(scene, { crisp }, scale), (i) => [20, i]), slanted = line([['M', 0, 0], ['L', 40, 20]]);
+  expect(across([slanted], false)).toBeCloseTo(0.1 * Math.hypot(1, 0.5), 1);
+  expect(across([slanted], true)).toBeCloseTo(Math.hypot(1, 0.5), 1);
+  expect(across([line([['M', 0, 0], ['C', 10, 5, 30, 15, 40, 20]])], true)).toBeCloseTo(Math.hypot(1, 0.5), 1);
+  expect(across([line([['M', 0, 0], ['L', 40, 20]], 3)], true)).toBeCloseTo(3 * Math.hypot(1, 0.5), 1); // as wide as it is
+  expect(across([line([['M', 0, 0], ['L', 80, 40]], 0)], true, 0.5)).toBeCloseTo(Math.hypot(1, 0.5), 1);
+  // Forty times wider, and turned: a pen that is wide enough one way would be a brush the other way.
+  const squashed = (path: PathData, transform: Matrix = [1, 0, 0, 0.025, 0, 0]): Scene => [{ type: 'group', transform, items: [line(path, 1)] }];
+  expect(across(squashed([['M', 0, 0], ['L', 40, 800]]), true)).toBeCloseTo(Math.hypot(1, 0.5), 1);
+  expect(across(squashed([['M', 0, 802], ['L', 40, 802]]), true)).toBe(1);
+  expect(inkAlong(painted(squashed([['M', 20.2, 0], ['L', 20.2, 1600]]), { crisp: true }), (i) => [i, 20])).toBe(1);
+  expect(inkAlong(painted(squashed([['M', 0, 802], ['L', 40, 802]], [0, 1, -0.025, 0, 40, 0]), { crisp: true }), (i) => [i, 20])).toBeCloseTo(1, 1);
+});
+
+test('crisp lines have longer dashes as they are wider, so that these stay dashes', () => {
+  const dashed = (path: PathData): Item => ({ type: 'path', path, stroke: { paint: solid(BLACK), width: 0.25, dash: [0.75, 0.25] } });
+  const row = painted([dashed([['M', 0, 20], ['L', 40, 20]])], { crisp: true });
+  expect(Array.from({ length: 8 }, (_, x) => row(x, 20)[3])).toEqual([255, 255, 255, 0, 255, 255, 255, 0]);
+  expect(inkAlong(painted([dashed([['M', 0, 0], ['L', 40, 40]])], { crisp: true }), (i) => [i, i])).toBeGreaterThan(1.2 * inkAlong(painted([dashed([['M', 0, 0], ['L', 40, 40]])]), (i) => [i, i]));
+});
+
+test('a crisp line with a gradient keeps its colors where they are', () => {
+  const paint: Paint = { type: 'linear', from: [0, 0], to: [40, 0], stops: [{ at: 0, color: RED }, { at: 0.5, color: RED }, { at: 0.5, color: GREEN }, { at: 1, color: GREEN }] };
+  const at = painted([{ type: 'path', path: [['M', 0, 0], ['L', 40, 40]], stroke: { paint, width: 0.2 } }], { crisp: true });
+  expect([at(10, 10), at(30, 30)].map(([red = 0, green = 0, , alpha = 0]) => [red > 200, green > 100, alpha > 100])).toEqual([[true, false, true], [false, true, true]]);
 });
 
 test('crisp borders cover whole pixels, one at least', () => {

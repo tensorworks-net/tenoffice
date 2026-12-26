@@ -118,6 +118,7 @@ export function graph({ inRows = false, sheet = 0 } = {}): Uint8Array {
     }
     records.record(C.AxisParent, (out) => out.zeros(18));
     inside(records, () => {
+      for (const kind of [0, 1]) records.record(C.Axis, (out) => out.u16(kind).zeros(16));
       records.record(C.ChartFormat, (out) => out.zeros(20));
       inside(records, () => records.record(C.Bar, (out) => out.u16(0).u16(150).u16(0)));
     });

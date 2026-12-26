@@ -50,6 +50,11 @@ export class SlideTexts {
   readonly #footers = new Map<string, FullStyle>();
   readonly #known = { tx1: new Map<OdfStyle | undefined, FullStyle>(), bg1: new Map<OdfStyle | undefined, FullStyle>() };
 
+  readonly #named = new Map<OdfStyle | undefined, readonly { readonly ink: Ink; readonly lineHeight: string; readonly full: FullStyle }[]>();
+  readonly #relatives = new Map<FullStyle, Map<string, ListStyle | undefined>>();
+  readonly #ids = new WeakMap<ListStyle, number>();
+  #last = 0;
+
   constructor(input: OdfInput) {
     this.#input = input;
   }
@@ -63,14 +68,32 @@ export class SlideTexts {
       return found;
     }
     let full = this.#known[ink].get(style);
-    if (!full) this.#known[ink].set(style, (full = this.#read(style, ink)));
+    if (!full) this.#known[ink].set(style, (full = this.#alike(style, ink)));
     return full;
+  }
+  // In many files each placeholder has a style of its own, all based on the same few: only these count for the text, but for
+  // two things.
+  #alike(style: OdfStyle | undefined, ink: Ink): FullStyle {
+    const named = textLayers(style, this.#input).at(-1), lineHeight = lineHeightOf(style, this.#input), list = this.#listOf(style), alike = this.#named.get(named) ?? [];
+    let found = alike.find((one) => one.ink === ink && one.lineHeight === lineHeight && one.full.list === list);
+    if (!found) this.#named.set(named, [...alike, (found = { ink, lineHeight, full: this.#read(style, ink) })]);
+    return found.full;
+  }
+  #listOf = (style: OdfStyle | undefined): XmlElement | undefined => [...this.#input.styles.properties(style, 'style:graphic-properties')].flatMap((layer) => child(layer, 'text:list-style') ?? []).at(-1);
+
+  // What a style says over those below, which are the same for the same placeholder of all slides.
+  #relative(full: FullStyle, below: readonly (ListStyle | undefined)[]): ListStyle | undefined {
+    const key = below.map((style) => (style ? this.#ids.get(style) ?? (this.#ids.set(style, ++this.#last), this.#last) : 0)).join(' ');
+    let known = this.#relatives.get(full);
+    if (!known) this.#relatives.set(full, (known = new Map()));
+    if (!known.has(key)) known.set(key, relative(full, below));
+    return known.get(key);
   }
 
   #read(style: OdfStyle | undefined, ink: Ink, words?: readonly OdfStyle[]): FullStyle {
     const { styles } = this.#input, all = words && [...styles.chain(style), ...words], named = all ? undefined : textLayers(style, this.#input).at(-1), lineHeight = lineHeightOf(style, this.#input);
     const isOutline = named?.family === 'presentation' && OUTLINE.test(named.name), count = isOutline ? LEVELS : 1;
-    const defaults = styles.default('graphic'), list = [...styles.properties(style, 'style:graphic-properties')].flatMap((layer) => child(layer, 'text:list-style') ?? []).at(-1);
+    const defaults = styles.default('graphic'), list = this.#listOf(style);
     const plain: ParagraphProps[] = [], numbering: (string | undefined)[] = [], levels = Array.from({ length: count }, (_item, i): Required<TextLevel> => {
       const common = isOutline ? styles.find('presentation', named.name.replace(/\d$/, String(i + 1))) ?? named : named;
       const layers = [defaults, ...(all ?? textLayers(common, this.#input)).map(({ element }) => element)];
@@ -87,7 +110,7 @@ export class SlideTexts {
 
   // The text in an element. `below` is what it takes its formatting from besides its own style, the weakest first.
   read(element: XmlElement, style: OdfStyle | undefined, below: readonly (ListStyle | undefined)[], options: TextOptions = {}): ShapeText {
-    const { fields, ink = 'tx1' } = options, full = this.full(style, options), listStyle = relative(full, below), { plain } = full, at = (level: number): ParagraphProps => plain[Math.min(level, plain.length - 1)]!;
+    const { fields, ink = 'tx1' } = options, full = this.full(style, options), listStyle = this.#relative(full, below), { plain } = full, at = (level: number): ParagraphProps => plain[Math.min(level, plain.length - 1)]!;
     const hasBullets = full.levels.length > 1 || full.levels[0]!.paragraph.bullet?.type !== 'none', { indentStart = 0, indentFirst = 0 } = at(0);
     const reader = new ShapeTextReader(this.#input, {
       size: full.levels[0]!.character.size, underline: full.levels[0]!.character.underline, divides: full.levels.some(({ paragraph }) => paragraph.suppressHyphens === false), list: full.list, indents: at, numbering: (level) => full.numbering[Math.min(level, full.numbering.length - 1)], ...(fields && { fields }), ...(hasBullets && { plain: { indentStart, indentFirst, bullet: { type: 'none' } } }),

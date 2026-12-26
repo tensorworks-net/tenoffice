@@ -156,7 +156,7 @@ test('what Excel demands and the model does not', async () => {
   const { view } = await sheetAgain(() => undefined, { view: { active: 'D22', selection: 'A1:B2' } });
   expect(view).toMatchObject({ active: 'D22', selection: 'A1:B2 D22' });
   const merges = Array.from({ length: 1100 }, (_, i) => `A${i + 1}:B${i + 1}`);
-  expect((await sheetAgain(() => undefined, { merges })).merges).toHaveLength(1100);
+  expect((await sheetAgain(() => undefined, { merges: [...merges, 'IV2000:IX2000'] })).merges).toHaveLength(1100);
   const page = { headerFooter: { oddHeader: '&LAll', firstHeader: '&LFirst', differentFirst: true } };
   const [sheet, chart] = (await again(createWorkbook({
     sheets: [{ name: 'One', page, tabColor: { rgb: 'FF0000' } }, { name: 'Chart', type: 'chartsheet', page, tabColor: { rgb: 'FF0000' } }],
@@ -320,8 +320,9 @@ test('what the records of a chart have no place for is said behind them', async 
 
 test('an axis that is not shown is there all the same, and the units of one have a label', async () => {
   const [across, up] = CHART.axes;
-  const { axes } = await chartAgain({ ...CHART, axes: [{ ...across!, hidden: true }, { ...up!, displayUnits: { unit: 'thousands', label: { text: richText('In thousands') } } }] });
-  expect(axes).toMatchObject([{ hidden: true }, { displayUnits: { unit: 'thousands' } }]);
+  const { axes } = await chartAgain({ ...CHART, axes: [{ ...across!, hidden: true, labels: 'low', title: { text: richText('Left') } }, { ...up!, displayUnits: { unit: 'thousands', label: { text: richText('In thousands') } } }] });
+  expect(axes).toMatchObject([{ hidden: true, labels: 'low' }, { displayUnits: { unit: 'thousands' } }]);
+  expect(plainText(axes[0]!.title!.text!)).toBe('Left');
   expect(axes[1]!.hidden).toBeUndefined();
   const line = { fill: { type: 'none' } } as const, bare = (await chartAgain({ ...CHART, axes: [{ ...across!, line }, up!] })).axes[0]!;
   expect([bare.line, bare.hidden]).toEqual([line, undefined]);

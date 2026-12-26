@@ -56,6 +56,7 @@ try {
   await program.kill();
   await write(0, 'far ');
   await until(page, 'without a server it is kept as well', SAID, ['Saved in this browser', 'Saved']);
+  await page.evaluate('links[0].flush()'); // a few milliseconds. What was written in the last of them would be lost
   await page.close();
   await program.start();
   page = await open();

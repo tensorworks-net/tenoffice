@@ -1,12 +1,15 @@
 import { expect, test } from 'vitest';
 import { addMedia, chart, Draft, pictureFrom, table, textBox } from '../../core/drawing/edit/index.ts';
+import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
+import { insertDiagram } from '../../core/drawing/edit/diagram/index.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
-import type { Drawing, Picture, Shape, TableFrame } from '../../core/drawing/model.ts';
+import type { DiagramFrame, Drawing, Picture, Shape, TableFrame } from '../../core/drawing/model.ts';
 import { applyAll, type Edit } from '../../core/document/op.ts';
 import { encodePng } from '../../core/image/png.ts';
 import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide } from '../model.ts';
+import { pptx } from '../pptx/index.ts';
 import { frameOf, paragraphOf, resolveDrawing, sheetOf } from '../resolve/index.ts';
 import { addAnimation, animationsOf } from './animations.ts';
 import { EFFECTS, effectOf } from './effects/index.ts';
@@ -183,4 +186,14 @@ test('a picture bullet and a picture in a layout come along too', () => {
   expect(Object.keys(pasted.media)).toHaveLength(2);
   expect(plainText((pasted.slides[1]!.shapes[0] as Shape).text!)).toBe('x');
   expect(pasted.media[(pasted.layouts[pasted.slides[1]!.layout]!.background as { fill: { media: string } }).fill.media]).toBeDefined();
+});
+
+test('SmartArt that was pasted with its own design keeps it in the file, and when it is edited there', async () => {
+  const point = (text: string) => ({ id: `{${text}}`, level: 0, text: richText(text) }), start = deck([{}], red), { ops } = insertDiagram(start, list, { x: 50, y: 50, width: 400, height: 200 }, { layout: 'process1' }, [point('One'), point('Two')]);
+  const source = await pptx.read!(await pptx.write!(after(start, { ops }))), target = deck([{}]), saved = async (document: Presentation) => await pptx.read!(await pptx.write!(document));
+  const back = await saved(after(target, pasteDrawings(target, list, copyDrawings(source, at(0))!, { formatting: 'source' }))), path = [...list, 0];
+  const looks = (document: Presentation) => (drawnShapes(document.slides[0]!.shapes[0] as DiagramFrame) as Shape[]).flatMap(({ fill, text }) => (text && plainText(text) ? [[plainText(text), fill]] : []));
+  const ofRed = { type: 'solid', color: expect.objectContaining({ rgb: 'FF0000' }) };
+  expect(looks(back)).toEqual([['One', ofRed], ['Two', ofRed]]);
+  expect(looks(await saved(applyAll(back, [{ path: [...path, 'content', 'points', 1, 'text'], delta: [{ insert: 'And ' }] }])))).toEqual([['One', ofRed], ['And Two', ofRed]]);
 });

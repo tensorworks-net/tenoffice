@@ -115,6 +115,10 @@ export class DrawingWriter implements DrawingsWriter {
   }
 
   canFloat({ drawing }: InlineDrawing, story: Story): boolean { return drawing.frame !== undefined && this.#parts.some(({ name }) => name === story); }
+  texts(drawing: Drawing): RichText[] {
+    const older = drawing.type === 'chart' ? drawing : asOlder(drawing, this.#environment, this.#document.media, this.writer!.context.lost);
+    return older.type === 'group' ? older.children.flatMap((child) => this.texts(child)) : older.type === 'shape' && older.text ? [older.text] : [];
+  }
   floating(given: InlineDrawing, { story, at }: Place): void {
     const inline = lessInsets(given), part = this.#parts.find(({ name }) => name === story)!, { id } = inline.drawing;
     // A header may be that of several sections, and is written for each of them.

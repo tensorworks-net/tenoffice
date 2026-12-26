@@ -345,5 +345,5 @@ test('a table with more lines than a sheet has rows is refused before it is made
   const large = createWorkbook({ sheets: [{ name: 'Pivot' }, { name: 'Data', rows: [['A', 'B', 'C'], ...rows] }] });
   const all = ['A', 'B', 'C'].map((field) => ({ field, showEmpty: true }));
   expect(createPivot(large, at, { source: 'Data!A1:C2001', rows: all, values: ['C'] })).toMatchObject({ ops: [], problem: 'size' });
-  expect(createPivot(large, at, { source: 'Data!A1:C2001', rows: ['A'], columns: ['B'], values: ['C'] }).problem).toBeUndefined();
+  expect(createPivot(large, at, { source: 'Data!A1:C2001', rows: ['A'], values: ['C'] }).problem).toBeUndefined();
 });

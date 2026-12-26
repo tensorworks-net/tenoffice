@@ -31,7 +31,7 @@ try {
   page.on('pageerror', (error) => { failed++; console.log('error in the page:', error.stack ?? error.message); });
   await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
   await page.waitForFunction('globalThis.app');
-  const ask = <T>(code: string): Promise<T> => page.evaluate(`app.${code}`) as Promise<T>;
+  const ask = <T>(code: string): Promise<T> => page.evaluate(code.startsWith('[') ? code : `app.${code}`) as Promise<T>;
   const press = async (...keys: readonly string[]): Promise<void> => { for (const key of keys) await keyboard.press(key); };
   const at = (x: number, y: number): [number, number] => [120 + x * 0.75, y * 0.75]; // from points on the slide
   const drag = async (from: [number, number], to: [number, number], held?: 'Control' | 'Shift' | 'Alt'): Promise<void> => {
@@ -70,6 +70,9 @@ try {
   await page.mouse.dblclick(...at(135, 115));
   await check('a double click takes a word', 'text 0 0-6', 'selected()');
 
+  await drag(at(120, 115), at(215, 115));
+  await check('and is dragged behind the other', 'slideHello', `shapes()[0].split(': ')[1].replace(' ', '')`);
+
   // ---- shapes ----
   await ask(`open('shapes')`);
   await drag(at(200, 150), at(260, 170));
@@ -101,6 +104,30 @@ try {
   for (let i = 0; i <= 60; i++) await mouse.move(...at(200 + 100 * Math.cos(i / 9.55), 200 + 60 * Math.sin(i / 9.55)));
   await mouse.up();
   await check('a ring drawn by hand', 'shape 100 140 200 120', `shapes()[0].replace(/\\d+/g, (value) => Math.round(value / 5) * 5)`);
+
+  await ask(`open('blank')`);
+  await ask('polygon()');
+  for (const point of [at(100, 100), at(300, 100), at(300, 250)]) await mouse.click(...point);
+  await mouse.move(...at(150, 300));
+  await check('from click to click one sees where the next line goes', true, 'dragged()');
+  await mouse.click(...at(100, 250));
+  await mouse.click(...at(101, 101));
+  await check('and a click on the first point closes it', 'shape 100 100 200 150', `shapes()[0].replace(/\\d+/g, (value) => Math.round(value / 5) * 5)`);
+
+  // ---- a chart ----
+  await ask(`open('chart')`);
+  await mouse.click(...at(110, 60));
+  await ask('loading()');
+  await page.waitForTimeout(300);
+  await mouse.click(...at(300, 335));
+  await check('a part of a chart is chosen', { element: 'legend' }, 'part()');
+  await ask('legendOnTop()');
+  await check('and a button changes it', 'top', 'legend()');
+  await ask('focus()');
+  await press('ArrowRight');
+  await check('the arrows go to another', true, `part().element !== 'legend'`);
+  await press('Escape');
+  await check('and Escape leads out', ['drawings 0', null], '[app.selected(), app.part()]');
 
   // ---- a table ----
   await ask(`open('shapes')`);

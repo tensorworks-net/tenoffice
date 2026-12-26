@@ -71,6 +71,14 @@ test('a part goes where it is dragged, and by its handles it is sized', () => {
   expect([hand.shown.frame, hand.part]).toEqual([frame, LEGEND]);
 });
 
+test('an entry of the legend is clicked, but who drags it drags the legend', () => {
+  const hand = new Hand(), entry = { element: 'legendEntry', entry: 1 } as const, at = hand.middle(entry), { x } = hand.box(LEGEND);
+  expect(hand.click(at).part).toEqual(LEGEND);
+  expect(hand.click(at).part).toEqual(entry);
+  hand.drag(at, [at[0] - 30, at[1]]);
+  expect([hand.part, hand.box(LEGEND).x]).toEqual([LEGEND, expect.closeTo(x - 30, 1)]);
+});
+
 test('by its background the chart is moved, and a series stays where it is', () => {
   const hand = new Hand(), at = hand.middle(BAR);
   hand.drag(at, [at[0] + 40, at[1]]);
@@ -93,6 +101,14 @@ test('the keys go into the chart, from part to part, and out again', () => {
   hand.press({ does: 'move', to: 'right', reach: 'far', extend: false });
   expect(hand.box(TITLE).x).toBeCloseTo(x + 1, 1);
   expect([hand.press({ does: 'escape' }), hand.part, hand.press({ does: 'escape' })]).toEqual([true, undefined, false]);
+});
+
+test('a series stays the selected one when others move it', () => {
+  const hand = new Hand().click(new Hand().middle({ element: 'series', series: 2, point: 0 })), { series: [first, ...others] } = hand.shown.chart;
+  hand.page = { shapes: [{ ...hand.shown, chart: { ...chart, series: [...others, first!] } }] };
+  expect(hand.part).toEqual({ element: 'series', series: 1 });
+  hand.page = { shapes: [{ ...hand.shown, chart: { ...chart, series: [first!, others[0]!] } }] };
+  expect(hand.part).toBeUndefined();
 });
 
 test('a part that somebody else took away is not selected any more', () => {

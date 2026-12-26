@@ -44,7 +44,7 @@ export async function drawChart(found: DrawnChart, scale = SCALE) {
   const { chart, width, height, media } = found, { canvas: picture, context } = canvas(width * scale, height * scale);
   const scene = paintChart(chart, width, height, await chartEnvironment(found));
   context.scale(scale, scale);
-  paintScene(context, scene, { ...paintOptions, images: await loadImages(media, imagesIn(scene), { decode: decodeImage, fonts }) });
+  paintScene(context, scene, { ...paintOptions, crisp: true, images: await loadImages(media, imagesIn(scene), { decode: decodeImage, fonts }) });
   return picture;
 }
 

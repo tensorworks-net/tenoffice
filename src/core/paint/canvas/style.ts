@@ -92,6 +92,7 @@ function repeating(context: Context, canvas: Canvas, [a, b, c, d, e, f]: Matrix)
 }
 
 const MOST_PIXELS = 4096;
+const ROOM = 4;                            // pixels: a tile that has fewer would be all lines if they were as wide as one
 
 function tilePattern(painter: Painter, paint: PatternPaint): CanvasPattern | string {
   const { tile, width, height, transform = IDENTITY } = paint;
@@ -103,7 +104,7 @@ function tilePattern(painter: Painter, paint: PatternPaint): CanvasPattern | str
     const canvas = painter.createCanvas(across, down), context = contextOf(canvas);
     weigh(across * down);
     context.scale(across / width, down / height);
-    paintItems({ ...painter, context, visible: { x: 0, y: 0, width, height } }, tile);
+    paintItems({ ...painter, crisp: painter.crisp && Math.min(across, down) >= ROOM, context, visible: { x: 0, y: 0, width, height } }, tile);
     return canvas;
   });
   return repeating(painter.context, canvas, multiply(transform, [width / across, 0, 0, height / down, 0, 0]));

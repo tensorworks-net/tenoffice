@@ -139,3 +139,16 @@ test('a chart has numbers for its values, whatever is in the cells', () => {
   const { drawings } = sheetOf({ rows, charts: [{ kind: 'line', data: 'A1:B5', at: 'D1' }] }), { drawing } = drawings![0]!;
   expect(drawing.type === 'chart' && drawing.chart.series[0]!.values!.values).toEqual([0, '#N/A', 0, 4]);
 });
+
+test('what is made beside given drawings and pivot tables gets ids of its own', () => {
+  const rows = [['A', 'B'], ['x', 1]], cache = { fields: [{ name: 'Q' }] };
+  const chart = { kind: 'pie', data: 'A1:B2', at: 'D1' } as const;
+  const { drawings } = sheetOf({ rows, charts: [chart, chart] }), third = drawings![1]!;
+  expect(third.drawing.id).toBe('3');
+  expect(sheetOf({ rows, drawings: [third], charts: [chart, chart] }).drawings!.map(({ drawing }) => drawing.id)).toEqual(['3', '2', '4']);
+  const { pivotCaches } = createWorkbook({
+    pivotCaches: { 2: cache }, sheets: [{ name: 'One', rows, pivots: [{ at: 'D9', source: 'A1:B2', rows: ['A'], values: ['B'] }] }],
+  });
+  expect(Object.keys(pivotCaches!)).toEqual(['1', '2']);
+  expect(pivotCaches![2]).toBe(cache);
+});

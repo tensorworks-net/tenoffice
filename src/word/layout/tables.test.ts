@@ -193,7 +193,7 @@ test('since Word 2013 a row breaks only where the paragraphs in it may', () => {
 test('a row also breaks for the space below its text, which takes the last line along', () => { // floattable-split.docx
   const cell = (spaceAfter: number) => ['one', 'two'].map((text) => paragraph(text, { spaceAfter }));
   const pages = (spaceAfter: number) => textsOf(layBlocks([paragraph(Array.from({ length: 7 }, (_, i) => `l${i}`).join('\v')),
-    table([50], [[cell(spaceAfter)]]), end])).map((page) => page.slice(page.indexOf('one')));
+    table([50], [[cell(spaceAfter)]]), end])).map((page) => page.filter((line) => !/^l\d/.test(line)));
   expect(pages(4)).toEqual([['one', 'two'], ['end']]);
   expect(pages(6)).toEqual([['one'], ['two', 'end']]);
 });

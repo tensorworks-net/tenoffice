@@ -5,6 +5,7 @@
 //   ./dev node test/cells-kept.corpus.ts [part of a path] [--every 1] [--from 0] [--formats xlsx,ods] [--as ods,xlsx] [--only sort,filter]
 //     [--cells 50000] [--show 3] [--minutes 18]
 //   --exact: each difference by itself, with its file, its place, what was expected and what is there
+//   --new: a small new workbook in each format instead of the corpus. That is quick: ./dev light node test/cells-kept.corpus.ts --new
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -15,6 +16,7 @@ import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { shape } from '../src/core/drawing/edit/index.ts';
 import { plainText, type RichText } from '../src/core/text/text.ts';
 import { read, write, type Workbook, type WorkbookFormat } from '../src/index.ts';
+import { createWorkbook } from '../src/sheets/create.ts';
 import * as edit from '../src/sheets/edit/index.ts';
 import { resolveFormat } from '../src/sheets/format.ts';
 import { plainValue } from '../src/sheets/layout/environment.ts';
@@ -28,7 +30,7 @@ const { values, positionals: [wanted = ''] } = parseArgs({
   options: {
     every: { type: 'string', default: '1' }, from: { type: 'string', default: '0' }, show: { type: 'string', default: '3' },
     formats: { type: 'string', default: 'xlsx,xlsm,xltx,xls,xlsb,ods' }, as: { type: 'string' }, only: { type: 'string' },
-    cells: { type: 'string', default: '50000' }, minutes: { type: 'string', default: '18' }, exact: { type: 'boolean', default: false },
+    cells: { type: 'string', default: '50000' }, minutes: { type: 'string', default: '18' }, exact: { type: 'boolean', default: false }, new: { type: 'boolean', default: false },
   },
 });
 
@@ -146,7 +148,7 @@ const TRIALS: readonly Trial[] = [
   }, {
     name: 'rich text', said: /text|format|run/i,
     does: (_, room) => [{ path: ['sheets', room.own, 'grid'], edit: { cells: [[row(room, 1) - 1, 0, {
-      value: { blocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'plain ' }, { type: 'text', text: 'bold', props: { bold: true, color: RED } }] }] },
+      value: { blocks: [{ type: 'paragraph', props: {}, content: [{ type: 'text', text: 'plain ', props: {} }, { type: 'text', text: 'bold', props: { bold: true, color: RED } }] }] },
     }]] } }],
     looks: ({ sheets }, room) => {
       const value = cellAt(sheets[room.own], inRow(room, 1, 1)[0]!)?.value;
@@ -368,16 +370,18 @@ function roomIn(book: Workbook): Room | undefined {
 
 const trials = TRIALS.filter(({ name }) => !values.only || values.only.split(',').some((part) => name.includes(part)) || name.startsWith('add'));
 const tried = new Map<string, number>();
-async function check(file: string, format: string, password?: string): Promise<boolean> {
-  let start: Workbook;
+async function opened(file: string, password?: string): Promise<Workbook | undefined> {
   try {
-    const opened = await read(new Uint8Array(readFileSync(join(LAB, 'corpus', file))), { name: file, ...(password && { password }) });
-    if (opened.kind !== 'sheets') return false;
-    start = applyAll(opened, edit.repair(opened));
+    const book = await read(new Uint8Array(readFileSync(join(LAB, 'corpus', file))), { name: file, ...(password && { password }) });
+    return book.kind === 'sheets' ? applyAll(book, edit.repair(book)) : undefined;
   } catch (error) {
-    if (error instanceof DocumentError) return false; // whether it opens is for others to check
+    if (error instanceof DocumentError) return undefined; // whether it opens is for others to check
     throw error;
   }
+}
+
+async function check(file: string, format: string, start: Workbook | undefined): Promise<boolean> {
+  if (!start) return false;
   const room = roomIn(start), ways = (values.as ?? format).split(',') as WorkbookFormat[];
   if (!room || start.sheets.reduce((sum, { grid }) => sum + (grid.used ? (grid.used.bottom + 1) * (grid.used.right + 1) : 0), 0) > Number(values.cells) * 20) return false;
   let book = start;
@@ -397,7 +401,7 @@ async function check(file: string, format: string, password?: string): Promise<b
     // What of the file's own cells does not survive saving without any command is not up to this one.
     if (name.startsWith('insert')) {
       untouched ??= (await saved(start, ways)).book;
-      if (![...differences(looks(start, room), looks(untouched, room))].length === false) {
+      if (differences(looks(start, room), looks(untouched, room)).next().done !== true) {
         for (const { place, expected, result } of found) add(before, `${ways.join(' → ')}  ${general(place)}`, file, `${place}: ${brief(expected)} → ${brief(result)}`);
         continue;
       }
@@ -411,7 +415,10 @@ async function check(file: string, format: string, password?: string): Promise<b
   return true;
 }
 
-const formats = values.formats.split(','), files = (await corpus()).filter(({ path, format, flags }) => formats.includes(format) && path.includes(wanted) && !flags.includes('corrupt'))
+const NEW = createWorkbook({ sheets: [{
+  name: 'First', cells: { A1: 'Name', B1: 'Count', C1: 'Twice', A2: 'pen', B2: 3, C2: '=B2*2', A3: 'ink', B3: 4.5, C3: '=B3*2', A4: 'all', B4: '=SUM(B2:B3)', D6: true },
+}] });
+const formats = values.formats.split(','), files = values.new ? formats.map((format) => ({ path: `new.${format}`, format, password: undefined })) : (await corpus()).filter(({ path, format, flags }) => formats.includes(format) && path.includes(wanted) && !flags.includes('corrupt'))
   .filter((_, i) => i % Number(values.every) === Number(values.from));
 const end = performance.now() + Number(values.minutes) * 60_000;
 let workbooks = 0, leftOut = 0, isStopped = false;
@@ -420,7 +427,7 @@ for (const { path, format, password } of files) {
   await setImmediate();                    // lets a signal in
   if (isStopped || performance.now() > end) { console.log('It was stopped before the last file.'); break; }
   try {
-    if (await check(path, format, password)) workbooks++;
+    if (await check(path, format, values.new ? NEW : await opened(path, password))) workbooks++;
     else leftOut++;
   } catch (error) {
     const { message, stack = '' } = error as Error;

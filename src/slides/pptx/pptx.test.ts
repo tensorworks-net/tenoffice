@@ -328,6 +328,17 @@ test('animations of SmartArt name the boxes that are in the file', async () => {
   await check(applyAll(back, settled(back, more, fitting({ fonts: fixedFonts(), ...now })).ops), 4);
 });
 
+test('SmartArt that has become ordinary shapes is animated as a whole', async () => {
+  const start = withSlide({ shapes: [] }), point = (id: string) => ({ id: `{${id}}`, level: 0, text: richText(id) });
+  const { ops, selection: { diagram: { path } } } = insertDiagram(start, ['slides', 0, 'shapes'], { x: 50, y: 50, width: 400, height: 300 }, { layout: 'process1' }, [point('One'), point('Two')]);
+  const made = await back(applyAll(start, ops)), fit = fitting({ fonts: fixedFonts(), ...await loadPainters(made) });
+  const animated = applyAll(made, addAnimation(made, { drawings: [{ path }] }, { effect: EFFECTS.entrance.fade, pieces: { by: 'point' } }, fit).ops);
+  const { shapes: [group], timing } = (await back(applyAll(animated, [{ path: [...path, 'shapes'], at: 0, remove: 1, insert: [] }]))).slides[0]!;
+  expect([group!.type, group!.id]).toEqual(['group', made.slides[0]!.shapes[0]!.id]);
+  expect(JSON.stringify(timing)).toContain(`"target":{"shape":"${group!.id}"}`);
+  expect(JSON.stringify(timing)).not.toContain('diagram');
+});
+
 test('the group that holds all shapes of a slide keeps its name, tags and id, which are not in the model', async () => {
   const file = await parts(withSlide({ shapes: [box('7')] })), slide = '/ppt/slides/slide1.xml', tags = '/ppt/tags/tag1.xml';
   file.set(tags, 'application/vnd.openxmlformats-officedocument.presentationml.tags+xml',

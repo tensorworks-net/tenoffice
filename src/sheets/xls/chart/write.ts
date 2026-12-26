@@ -147,7 +147,7 @@ function writeAxes(target: AxisTarget, { axes, sideWall, backWall, floor }: Char
   const walls: readonly (Wall | undefined)[] = plot.threeD ? [sideWall ?? backWall, floor] : [];
   list.forEach((axis, kind) => { if (axis) writeAxis(target, axis, kind, others[kind], walls[kind]); });
   list.forEach((axis, kind) => {
-    if (axis?.title && !axis.hidden) {
+    if (axis?.title) {                     // which is there even if the axis is not
       writeAxisTitle(target, axis.title, WHAT[kind]!, axis.position === 'left' || axis.position === 'right');
     }
   });

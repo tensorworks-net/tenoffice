@@ -29,7 +29,7 @@ export interface PivotResult {
   value(row: Line, column: Line): Scalar | undefined;
 }
 
-const MOST_CELLS = 20_000_000;             // that a table may have: a sheet has room for more, but no memory does
+const MOST_CELLS = 5_000_000;              // that a table may have: a sheet has room for more, a browser's memory has not
 
 export function computePivot(pivot: PivotTable, cache: PivotCache, given: PivotData, context: PivotContext = {}): PivotResult {
   const { fields } = cache, { calculate } = context;

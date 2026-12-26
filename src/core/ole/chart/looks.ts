@@ -47,11 +47,17 @@ export const DRAWN: Line = { ...THIN, width: 1 };
 export const PAPER = { type: 'solid', color: { rgb: 'FFFFFF' } } as const satisfies Fill;
 export const BOX: ChartLook = { fill: PAPER, line: THIN };
 
+// An automatic line, in the color that the window has for these.
+export function asInWindow(line: Line, needs?: ColorNeeds): Line {
+  const color = needs?.window?.(WINDOW_NEUTRAL);
+  return color ? { ...line, fill: { type: 'solid', color } } : line;
+}
+
 export function readLine(node: Node | undefined, automatic?: Line, needs?: ColorNeeds): Line | undefined {
   if (!node) return undefined;
   const reader = node.data(), rgb = reader.u32(), style = reader.u16(), weight = reader.i16(), flags = reader.u16();
-  const color = colorOf(rgb, reader.u16(), needs), usual = needs?.window?.(WINDOW_NEUTRAL);
-  if (flags & 1) return automatic && usual ? { ...automatic, fill: { type: 'solid', color: usual } } : automatic;
+  const color = colorOf(rgb, reader.u16(), needs);
+  if (flags & 1) return automatic && asInWindow(automatic, needs);
   if (style === NO_LINE) return { fill: { type: 'none' } };
   const dash = DASHES[style], gray = GRAYS[style - 6], width = LINE_WIDTHS[weight + 1] ?? 1;
   return {

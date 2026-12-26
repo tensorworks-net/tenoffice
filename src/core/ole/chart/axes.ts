@@ -4,7 +4,7 @@ import type { Fill } from '../../drawing/model.ts';
 import { AXIS_LOOKS, newerLook, newerProperties, newerText, PROPERTIES } from './newer.ts';
 import { C, inside, type Node } from './records.ts';
 import {
-  colorOf, NO_LINE, PAPER, readArea, readFont, readLine, readPicture, readTurn, THIN, type LookNeeds,
+  asInWindow, colorOf, NO_LINE, PAPER, readArea, readFont, readLine, readPicture, readTurn, THIN, type LookNeeds,
 } from './looks.ts';
 
 export interface AxisNeeds extends LookNeeds {
@@ -54,7 +54,7 @@ export function readAxis(node: Node, id: string, needs: AxisNeeds): AxisParts {
     id, type: kind, ...(kind === 'value' ? readValues(node, newer) : readCategories(node)), ...ticks,
     ...(newer.has(PROPERTIES.labelsHigh) && { labels: 'high' as const }),
     ...(newerText(node, needs.newer) ?? { ...(tickFont && { font: tickFont }), ...(body && { body }) }),
-    ...(newerLook(node, needs.newer) ?? { line: isDeleted ? { fill: { type: 'none' } } : own ?? THIN }),
+    ...(newerLook(node, needs.newer) ?? { line: isDeleted ? { fill: { type: 'none' } } : own ?? asInWindow(THIN, needs) }),
     ...(lines.major && { majorGridlines: grid('major') }), ...(lines.minor && { minorGridlines: grid('minor') }),
     ...(isDeleted && { hidden: true }), ...(code && { format: code }), 
     ...(newer.get(PROPERTIES.singleLevel) && { singleLevel: true }),

@@ -445,6 +445,14 @@ it('writes the text of each box that begins a flow, though a copied box has the 
   const made = inlines(trip([paragraph([box('1', 0, 'one'), box('2', 0, 'two'), box('3', 1)])])).map((own) => (own.embed as unknown as { drawing: { textFlow?: { part: number }; text?: RichText } }).drawing);
   expect(made.map(({ textFlow, text: own }) => [textFlow?.part, own && words(own)])).toEqual([[undefined, ['one']], [0, ['two']], [1, undefined]]);
 });
+it('puts the text of a shape into the line where no shape can be', () => {
+  const box = (id: string, content: RichText): Inline => embed({
+    type: 'drawing', drawing: { type: 'shape', id, frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, text: content },
+    anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'square' },
+  });
+  const [made] = inlines(trip([paragraph([box('1', text(paragraph([run('before '), box('2', text('one', '', 'two')), run('after')])))])]));
+  expect(words((made!.embed as unknown as { drawing: { text: RichText } }).drawing.text)).toEqual(['before one\ntwo\nafter']);
+});
 it('writes the drawings of a header once for each section that has it', () => {
   const headers = { default: 'h' }, { headers: made } = trip([paragraph('one', { section: { ...createDocument().section, width: 400, height: 500, headers } } as never), 'two'], {
     section: { ...createDocument().section, headers }, headers: { h: text(paragraph([embed({ type: 'drawing', drawing: picture('1'), anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none' } })])) }, media,

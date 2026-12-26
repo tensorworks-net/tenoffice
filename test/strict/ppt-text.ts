@@ -7,7 +7,7 @@ export interface Texts { readonly fonts: number; link(record: ArtRecord): void }
 
 const HEADER = 3999, CHARS = 4000, STYLE = 4001, LEVELS = 4002, RULER = 4006, BYTES = 4008, SPECIAL = 4010, PLACE = 4063, ACTION = 4082, MARKS = new Set([4056, 4087, 4088, 4089, 4090, 4117]);
 const DEEPEST = 4, KINDS = 8, MARK = 0x2a, NO_FONT = 0xffff; // which PowerPoint writes too
-const WIDEST = 8064; // twice what [MS-PPT] allows: PowerPoint itself goes beyond that now and then
+const WIDEST = 13824; // 24 inches. [MS-PPT] has no limit for margins; the widest in files of PowerPoint are 13
 
 export function checkText(records: readonly ArtRecord[], texts: Texts, tell: Tell): void {
   const [header] = records, chars = records.find(({ type }) => type === CHARS)?.data, bytes = records.find(({ type }) => type === BYTES)?.data;

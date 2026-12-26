@@ -141,11 +141,11 @@ function checkTableNames({ sheets }: Workbook): void {
 }
 
 function withBelongings(workbook: Workbook, sheet: Sheet, index: number, { conditions, validations, charts }: NewSheet): Sheet {
-  const { drawings = [] } = sheet;
+  const { drawings = [] } = sheet, idOf = freeIds(['1', ...drawings.map(({ drawing }) => drawing.id)]); // 1 is all of them together
   return {
     ...sheet,
     ...(charts?.length && {
-      drawings: [...drawings, ...charts.map((chart, i) => drawingOf(workbook, index, chart, drawings.length + i))],
+      drawings: [...drawings, ...charts.map((chart, i) => drawingOf(workbook, index, chart, `Chart ${drawings.length + i + 1}`, idOf(undefined)))],
     }),
     ...(conditions?.length && { conditions: conditions.map((condition, i) => conditionOf(workbook, index, condition, i + 1)) }),
     ...(validations?.length && { validations: validations.map((validation) => validationOf(workbook, index, validation)) }),
@@ -338,7 +338,7 @@ const CHART_SIZE = { width: 360, height: 216 };
 function drawingOf(
   workbook: Workbook, sheet: number,
   { kind, data, at, title, byRow, change = (chart) => chart }: NewChart,
-  index: number,
+  name: string, id: string,
 ): SheetDrawing {
   const { sheet: source, ranges } = placesOf(workbook, data, sheet, true),
     { grid } = workbook.sheets[source]!,
@@ -355,9 +355,7 @@ function drawingOf(
   return {
     anchor: { from: point(top, left), ...(top === bottom && left === right ? CHART_SIZE : { to: point(bottom + 1, right + 1) }) },
     drawing: {
-      type: 'chart',
-      id: String(index + 2),
-      name: `Chart ${index + 1}`,
+      type: 'chart', id, name,
       chart: change(createChart(kind, found, title === undefined ? {} : { title })),
     },
   };
@@ -373,7 +371,7 @@ function withPivots(workbook: Workbook, given: readonly NewSheet[]): Workbook {
       if ('range' in wanted) pivot = wanted;
       else {
         const place = sourcePlace(whole, wanted.source, index) ?? noPlace(wanted.source);
-        const next = String(Object.keys(pivotCaches).length + 1), source = (): PivotData => readSource(whole, place);
+        const next = freeIds(Object.keys(pivotCaches))(undefined), source = (): PivotData => readSource(whole, place);
         const { key, cache, fields, pivot: made } = makePivot(whole, wanted, place, source, next);
         pivot = { ...made, range: wanted.at };
         caches = { ...pivotCaches, [key]: { ...cache, fields } };

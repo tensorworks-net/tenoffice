@@ -3,11 +3,12 @@
 //
 //   const parts = new PartEditing(() => environment);  // that charts are painted in; the same object as long as nothing is new
 //   pointer.edit(parts);                              // until something else is selected
-//   setSeries(document, parts.within(document, selection)!, { … });   // what a button does, on the part that was clicked
+//   const { ops, selection: next } = setSeries(document, parts.within(document, selection)!, { … }); // a button, on the part that was clicked
+//   parts.select(applyAll(document, ops), next);
 //
 // As in Office a click on a point takes all of its series, and the next one the point alone, so with the entries of a legend. The
 // title, the legend, the plot area, labels and shapes go where they are dragged. The background is the chart itself, which moves.
-import type { Edit } from '../../../document/op.ts';
+import { applyAll, get, type Edit } from '../../../document/op.ts';
 import { HANDLES } from '../../../drawing/edit/arrange.ts';
 import type { Arrow } from '../../../drawing/edit/keys.ts';
 import { drawingAt, type DrawingSelection } from '../../../drawing/edit/places.ts';
@@ -28,6 +29,7 @@ import { placePart, removePart } from '../format.ts';
 import { nextPart, ownerOf, stepPart } from '../keys.ts';
 
 const SIZED: ReadonlySet<ChartPart['element']> = new Set(['legend', 'plotArea', 'shape'] as const);
+const SHOWN: ReadonlySet<ChartPart['element']> = new Set(['legend', 'dataTable', 'axisTitle', 'majorGridlines', 'minorGridlines'] as const); // if the chart has them
 const FINE = 1;                            // points, with Ctrl
 
 // The chart that a drawing shows. The picture of an object that nobody has edited has no parts.
@@ -40,7 +42,8 @@ const isArrow = (to: string): to is Arrow => to === 'left' || to === 'right' || 
 
 export class PartEditing implements Mode {
   readonly #environment: () => ChartEnvironment;
-  #part: { readonly of: string; readonly element: ChartPart } | undefined; // and the id of the drawing that it is in
+  // With the id of the drawing that it is in, and the number of the series, whose place may be another one by now.
+  #part: { readonly of: string; readonly element: ChartPart; readonly series?: number | undefined } | undefined;
   #last: { readonly of: readonly unknown[]; readonly layout: ChartLayout } | undefined;
 
   constructor(environment: () => ChartEnvironment) { this.#environment = environment; }
@@ -51,10 +54,16 @@ export class PartEditing implements Mode {
     return this.#last.layout;
   }
 
+  #keep(drawing: Drawing, element: ChartPart | undefined): void {
+    this.#part = element && element.element !== 'chart' ? { of: drawing.id, element, ...('series' in element && { series: chartOf(drawing)?.chart.series[element.series]?.index }) } : undefined;
+  }
   // The selected part, if it is still there.
   #partOf(drawing: Drawing): ChartPart | undefined {
-    const shown = chartOf(drawing), part = this.#part;
-    return shown && part?.of === drawing.id && pathOf(shown.chart, part.element) ? part.element : undefined;
+    const chart = chartOf(drawing)?.chart, part = this.#part;
+    if (!chart || part?.of !== drawing.id) return undefined;
+    const element = 'series' in part.element ? { ...part.element, series: chart.series.findIndex(({ index }) => index === part.series) } : part.element;
+    const path = pathOf(chart, element);
+    return path && !(SHOWN.has(element.element) && get(chart, path) === undefined) ? element : undefined;
   }
 
   // For the commands of chart/edit: the selected chart with the part that is selected in it. Undefined: no chart, or several drawings.
@@ -65,10 +74,10 @@ export class PartEditing implements Mode {
     return { path: only.path, ...(element && { element }) };
   }
 
-  // Selects another part, also what a command gave. Undefined: all of the chart.
+  // Selects another part, or what a command gives, of the document after it. Without an `element` all of the chart.
   select(document: unknown, { path, element }: ChartSelection): void {
     const drawing = drawingAt(document, path);
-    this.#part = drawing && element && element.element !== 'chart' ? { of: drawing.id, element } : undefined;
+    if (drawing) this.#keep(drawing, element);
   }
 
   // ---- the pointer ----
@@ -94,13 +103,15 @@ export class PartEditing implements Mode {
     return { does: 'part', part };
   };
 
-  readonly taken: Mode['taken'] = (grip, { drawing }) => { this.#part = grip?.does === 'part' ? { of: drawing.id, element: grip.part } : undefined; };
+  readonly taken: Mode['taken'] = (grip, { drawing }) => { this.#keep(drawing, grip?.does === 'part' ? grip.part : undefined); };
 
   readonly drag: Mode['drag'] = (document, selection, { path, drawing, frame }, grip, from, to) => {
-    const shown = chartOf(drawing), layout = shown && this.#layout(shown, frame), box = layout && grip.does === 'part' ? boundsOf(layout, grip.part) : undefined;
-    if (!layout || !box || grip.does !== 'part') return { ops: [], selection };
+    const shown = chartOf(drawing);
+    if (!shown || grip.does !== 'part') return { ops: [], selection };
+    const element = grip.part.element === 'legendEntry' ? ownerOf(grip.part) : grip.part, layout = this.#layout(shown, frame), box = boundsOf(layout, element);
+    if (element !== grip.part) this.#keep(drawing, element); // who pulls at an entry pulls the legend, and has it afterwards
     const [x, y] = local(frame, from), [toX, toY] = local(frame, to);
-    return { ops: placePart(document, { path, element: grip.part }, box, pulled(box, grip, [toX - x, toY - y]), layout).ops, selection };
+    return { ops: box ? placePart(document, { path, element }, box, pulled(box, grip, [toX - x, toY - y]), layout).ops : [], selection };
   };
 
   // ---- the keys ----
@@ -120,7 +131,7 @@ export class PartEditing implements Mode {
     if (press.does === 'escape') return to(undefined);
     if (press.does === 'delete') {
       const edit = removePart(document, at);
-      this.#part = edit.selection.element && this.#part;
+      this.select(applyAll(document, edit.ops), edit.selection);
       return { ops: edit.ops, selection: { ...selection } };
     }
     if (press.does !== 'move' || !isArrow(press.to)) return undefined;

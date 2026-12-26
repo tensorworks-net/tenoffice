@@ -71,6 +71,13 @@ describe.each(FORMATS)('%s', (_, format, path, made) => {
     expect((after as Group).children).toHaveLength(4);
   });
 
+  test('a description, and what SmartArt has no words for', async () => {
+    const { after, before } = await at((shapes, all) => ({ path: [...shapes, box(all, 'One'), 'description'], set: 'The first' } as Op));
+    expect([after.type, shapesOf(after)[box(before, 'One')]!.description]).toEqual(['diagram', 'The first']);
+    const { after: hidden } = await at((shapes, all) => ({ path: [...shapes, box(all, 'One'), 'hidden'], set: true } as Op));
+    expect([hidden.type, shapesOf(hidden)[box(before, 'One')]!.hidden]).toEqual(['group', true]);
+  });
+
   test('what is typed into a point and into its shape at once', async () => {
     const { after } = await at((shapes, all) => ({ path: [...shapes, box(all, 'Two'), 'text'], delta: [{ insert: 'A' }] } as Op), () => ({ path: [...path, 'content', 'points', 1, 'text'], delta: [{ retain: 3 }, { insert: 'B' }] } as Op));
     expect([after.type, said(after), textsOf(after)]).toEqual(['diagram', ['One', 'ATwoB', 'Three'], ['One', 'ATwoB', 'Three']]);

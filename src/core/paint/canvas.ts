@@ -10,7 +10,7 @@ import { crisp } from './canvas/crisp.ts';
 import { applyEffects } from './canvas/effects.ts';
 import { filteredImage } from './canvas/filters.ts';
 import { composite, createLayer, layerOf } from './canvas/layer.ts';
-import { type Context, matrixOf, type Painter, type PaintOptions, placed, scaleOf, setStroke, trace } from './canvas/painter.ts';
+import { type Context, matrixOf, type Painter, type PaintOptions, placed, scaleOf, strokeWith, trace } from './canvas/painter.ts';
 import { drawSprite, isOnePicture } from './canvas/sprites.ts';
 import { fillWith, styleOf, withMask } from './canvas/style.ts';
 import { drawText } from './canvas/text.ts';
@@ -65,20 +65,18 @@ function drawPath(painter: Painter, item: PathItem): void {
 
 function drawPathItself(painter: Painter, item: PathItem): void {
   const { context } = painter;
-  const { path, fill, stroke, rule } = painter.crisp ? crisp(item, matrixOf(context)) : item;
+  const { path, fill, stroke, rule, pen } = painter.crisp ? crisp(item, matrixOf(context)) : { ...item, pen: undefined };
   trace(context, path);
   if (fill) fillWith(painter, fill, rule, path);
   if (!stroke) return;
-  setStroke(context, stroke);
   const style = styleOf(painter, stroke.paint);
   if (style) {
     context.strokeStyle = style;
-    context.stroke();
+    strokeWith(context, stroke, pen);
   } else {
     withMask(painter, item, 'stroke', ({ context }) => {
       trace(context, path);
-      setStroke(context, stroke);
-      context.stroke();
+      strokeWith(context, stroke, pen);
     });
   }
 }

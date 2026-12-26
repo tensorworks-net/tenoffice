@@ -143,7 +143,7 @@ export class SlidePointer {
   onChart(document: Presentation, selection: PresentationSelection, command: ChartCommand): PresentationEdit | undefined {
     const chart = this.chart(document, selection), edit = chart && command(document, chart);
     if (!edit) return undefined;
-    this.#parts?.select(document, edit.selection);
+    this.#parts?.select(applyAll(document, edit.ops), edit.selection);
     return { ops: edit.ops, selection: { ...selection } };
   }
 

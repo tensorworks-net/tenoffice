@@ -1,7 +1,7 @@
 // What strangers do to Word documents of the corpus that are shared: `./dev node test/word-strangers.corpus.ts [part of a path]
-// [--every 10] [--times 30] [--each] [--seed 1] [--largest 200] [--formats docx,odt] [--last <file>]`. Each time one thing
-// somewhere in a file is exchanged for another, see strange.ts; if src/word/edit/fits.ts lets it through, everything has to be
-// laid out, written and put right without an error. With --each every property that any of the files has gets all that is
+// [--every 10] [--times 30] [--each] [--seed 1] [--largest 200] [--formats docx,odt] [--last <file>]`. Each time some
+// things in a file are exchanged for others, see strange.ts; with those that src/word/edit/fits.ts lets through, everything has
+// to be laid out, written and put right without an error. With --each every property that any of the files has gets all that is
 // extreme for it, three times. Says what went wrong, how often, and an example. The file `--last` has what is being tried,
 // for when it never ends.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -25,13 +25,14 @@ const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: tru
 const formats = values.formats?.split(',') as WordFormat[] | undefined, fonts = fixedFonts();
 const files = (await corpus()).filter(({ format, path, size }) => (WORD_FORMATS as readonly string[]).includes(format) && path.includes(wanted) && size < Number(values.largest) * 1000)
   .filter((_, i) => i % Number(values.every) === 0);
-const counts = { files: 0, 'not read': 0, 'troubled before': 0, refused: 0, 'nobody would take': 0, taken: 0, trouble: 0 }, problems = new Map<string, { count: number; example: string }>();
+const counts = { files: 0, 'not read': 0, 'troubled before': 0, tried: 0, taken: 0, trouble: 0 }, problems = new Map<string, { count: number; example: string }>();
 const note = (problem: string, example: string): void => {
   const known = problems.get(problem);
   if (known) known.count++;
   else problems.set(problem, { count: 1, example });
 };
 
+const TOGETHER = 16;                       // changes that are tried at once, and one by one only if something goes wrong
 const tried = new Map<string, number>();
 function* eachOnce(places: Places): Generator<Op> {
   let place = '', count = 0;
@@ -58,18 +59,36 @@ for (const { path, sha256 } of files) {
   counts.files++;
   if (await troubleWith(document, fonts, formats)) { counts['troubled before']++; continue; }
   const roll = dice(Number(values.seed) * 1e6 + Number.parseInt(sha256.slice(0, 6), 16)), places = new Places(document);
-  for (const op of values.each ? eachOnce(places) : Array.from({ length: Number(values.times) }, () => strangeOp(places, roll))) {
-    if (isStopped) break;
-    const stranger = new Editor<WordDocument>(document, { client: 2 }), honest = editDocument(document, { client: 1 }), said = `${path}\n    ${JSON.stringify(op).slice(0, 500)}`;
-    try { stranger.apply([op]); } catch { counts['nobody would take']++; continue; }
-    if (values.last) writeFileSync(values.last, said);
-    if (honest.merge(stranger.changes()).length) { counts.refused++; continue; }
-    counts.taken++;
-    const trouble = await troubleWith(honest.document, fonts, formats);
+  // What a shared document becomes with these changes, and those that got through.
+  const shared = (ops: readonly Op[]): { document: WordDocument; taken: readonly Op[] } => {
+    const honest = editDocument(document, { client: 1 }), taken: Op[] = [];
+    for (const [i, op] of ops.entries()) {
+      const stranger = new Editor<WordDocument>(document, { client: i + 2 });
+      try { stranger.apply([op]); } catch { continue; }
+      if (!honest.merge(stranger.changes()).length) taken.push(op);
+    }
+    return { document: honest.document, taken };
+  };
+  const said = (ops: readonly Op[]): string => `${path}\n    ${ops.map((op) => JSON.stringify(op).slice(0, 500)).join('\n    ')}`;
+  const attempt = async (ops: readonly Op[]): Promise<{ trouble?: string | undefined; taken: readonly Op[] }> => {
+    await new Promise(setImmediate); // for the signal to stop
+    if (values.last) writeFileSync(values.last, said(ops));
+    const { document, taken } = shared(ops);
+    return { trouble: taken.length ? await troubleWith(document, fonts, formats) : undefined, taken };
+  };
+  const all = values.each ? [...eachOnce(places)] : Array.from({ length: Number(values.times) }, () => strangeOp(places, roll));
+  for (let from = 0; from < all.length && !isStopped; from += TOGETHER) {
+    const ops = all.slice(from, from + TOGETHER), { trouble, taken } = await attempt(ops);
+    counts.tried += ops.length;
+    counts.taken += taken.length;
     if (!trouble) continue;
-    counts.trouble++;
-    note(trouble.replace(/\d{3,}/g, '#'), said);
-    await new Promise(setImmediate);
+    let alone = 0;
+    for (const op of taken) {
+      const { trouble } = await attempt([op]);
+      if (trouble) (alone++, note(trouble.replace(/\d{3,}/g, '#'), said([op])));
+    }
+    if (!alone) note(trouble.replace(/\d{3,}/g, '#'), said(taken));
+    counts.trouble += Math.max(alone, 1);
   }
 }
 console.log(counts);

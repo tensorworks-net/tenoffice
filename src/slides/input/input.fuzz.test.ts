@@ -5,7 +5,7 @@ import { dice, pick, type Dice } from '../../../test/dice.ts';
 import { applyAll, get, type Path } from '../../core/document/op.ts';
 import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { shape, textBox } from '../../core/drawing/edit/index.ts';
-import { cropping, PointEditing } from '../../core/drawing/edit/pointer/modes/index.ts';
+import { cropping, PointEditing, pointByPoint, scribble } from '../../core/drawing/edit/pointer/modes/index.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
 import { painters } from '../../core/drawing/paint/testing.ts';
 import { equal } from '../../core/equal.ts';
@@ -31,7 +31,7 @@ const INPUTS: readonly Input[] = [
   { does: 'enter' }, { does: 'lineBreak' }, { does: 'cut' }, { does: 'toggle', what: 'bold' },
   ...(['letter', 'word', 'line'] as const).flatMap((unit): Input[] => [{ does: 'delete', unit, direction: -1 }, { does: 'delete', unit, direction: 1 }]),
 ];
-const TOOLS = [{ make: (frame: Parameters<typeof textBox>[0]) => textBox(frame) }, { make: (frame: Parameters<typeof textBox>[0]) => shape('ellipse', frame) }, { line: {} }];
+const TOOLS = [{ make: (frame: Parameters<typeof textBox>[0]) => textBox(frame) }, { make: (frame: Parameters<typeof textBox>[0]) => shape('ellipse', frame) }, { line: {} }, scribble(), pointByPoint()];
 const HELD: readonly Keys[] = [{}, {}, {}, { shiftKey: true }, { ctrlKey: true }, { altKey: true }];
 
 const point = (roll: Dice): Point => [roll(960), roll(540)];
@@ -52,7 +52,7 @@ async function act(me: Person, roll: Dice, kept: { clipboard?: Clipboard | undef
     case 7: { const input = pick(roll, INPUTS); me.input(input); return JSON.stringify(input); }
     case 8: case 9: { const press = pick(roll, PRESSES); me.press(press); return JSON.stringify(press); }
     case 10: { const key = pick(roll, ['d', 'g', 'G', 'ArrowLeft']); me.key(key, key === 'ArrowLeft' ? { altKey: true } : { ctrlKey: true, shiftKey: key === 'G' }); return `key ${key}`; }
-    case 11: { const tool = roll(3); me.desk.pointer.drawings.draw(TOOLS[tool] as Parameters<typeof me.desk.pointer.drawings.draw>[0]); me.drag(way(roll), keys); return `draw ${tool}`; }
+    case 11: { const tool = roll(TOOLS.length); me.desk.pointer.drawings.draw(TOOLS[tool] as Parameters<typeof me.desk.pointer.drawings.draw>[0]); me.drag(way(roll), keys); return `draw ${tool}`; }
     case 12: kept.clipboard = await me.copy() ?? kept.clipboard; return 'copy';
     default:
       if (roll(3) === 0) { me.desk.pointer.drawings.edit(pick(roll, [new PointEditing(), cropping, undefined])); me.drag([near(me, roll), ...way(roll)], keys); return 'mode'; }
@@ -79,7 +79,7 @@ test(`${RUNS} random hands`, async () => {
     const start = randomPresentation(roll);
     if (!start.slides.length) { restore(); continue; }
     const me = new Person(start, environment, roll(2) ? { snap: undefined as never } : {}), kept = {}, done: string[] = [];
-    await me.desk.loadDiagrams();
+    await Promise.all([me.desk.loadDiagrams(), me.desk.loadCharts()]);
     for (let step = 0; step < 30 && me.document.slides.length; step++) {
       const label = (): string => `seed ${seed}, step ${step}: ${done.join('; ')}`;
       try {

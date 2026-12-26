@@ -11,7 +11,7 @@ export interface PaintOptions {
   readonly images?: Images;                // from `loadImages`. A picture that is not there is not drawn
   readonly fonts?: FontNames;               // new ones after the page has loaded another font, or what is remembered stays as it was
   readonly visible?: Rect;                 // in the scene's coordinates, if less than the canvas needs painting
-  readonly crisp?: boolean;                // for the screen: borders and other straight lines on whole pixels, and at least one wide. Without it very thin ones are too pale to see
+  readonly crisp?: boolean;                // for the screen: no line is thinner than a pixel, and borders are on whole ones. Without it thin lines are too pale to see
   readonly createCanvas?: NewCanvas;       // where there is no OffscreenCanvas
   readonly moving?: boolean;               // for the frames of an animation: fast, and a little less sharp where something is scaled
 }
@@ -49,6 +49,38 @@ export function trace(context: Context, path: PathData): void {
       case 'Z': context.closePath(); break;
     }
   }
+}
+
+// What draws a line, in pixels: how wide it is along `angle`, and across that.
+export interface Pen {
+  readonly along: number;
+  readonly across: number;
+  readonly angle: number;
+}
+
+// One that is nowhere thinner than a pixel, for lines that would be. Where a transform is not uniform they are so in one
+// direction only.
+export function penFor([a, b, c, d]: Matrix, width: number): Pen | undefined {
+  const same = Math.hypot(a + d, b - c) / 2, turned = Math.hypot(a - d, b + c) / 2; // the parts of the transform that only turn, and turn over
+  const along = (same + turned) * width, across = Math.abs(same - turned) * width;
+  if (across >= 1) return undefined;
+  return { along: Math.max(1, along), across: Math.max(1, across), angle: (Math.atan2(b - c, a + d) + Math.atan2(b + c, a - d)) / 2 };
+}
+
+// Strokes the context's present path, which stays where it is while the pen is another. Its dashes are longer by as much as
+// the line is wider. The colors of a gradient would go with the pen, so there it is only as wide as that on average.
+export function strokeWith(context: Context, stroke: Stroke, pen: Pen | undefined): void {
+  setStroke(context, stroke);
+  if (!pen) return context.stroke();
+  const { along, across, angle } = pen, isPlain = typeof context.strokeStyle === 'string', width = isPlain ? 1 : Math.sqrt(along * across) / (scaleOf(matrixOf(context)) || 1);
+  const grown = width / context.lineWidth, dash = context.getLineDash().map((length) => length * grown), offset = context.lineDashOffset * grown;
+  context.save();
+  if (isPlain) context.setTransform(Math.cos(angle) * along, Math.sin(angle) * along, -Math.sin(angle) * across, Math.cos(angle) * across, 0, 0);
+  context.lineWidth = width;
+  context.setLineDash(dash);
+  context.lineDashOffset = offset;
+  context.stroke();
+  context.restore();
 }
 
 export function setStroke(context: Context, stroke: Stroke): void {
