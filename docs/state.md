@@ -22,6 +22,9 @@ that anybody would see, as far as `test/losses.corpus.ts` has looked (300 of eac
 rules of `test/strict`, LibreOffice, and pictures and numbers that Office left in files. The first thing to do with real Office:
 open ten documents of each kind that were edited here, among them slicers, SmartArt, effects of pictures and charts made anew.
 
+The last complete run of the suite, on 2026-12-26: 7,735 of 7,736 tests passed, and the one left was a list in a test that lacked a format
+that is only read; no type errors.
+
 ## Known faults
 
 - Sheets, random sessions: `FUZZ=60 SEED=880000` (`createPivot` throws, probably for a table without a header row) and `FUZZ=1 SEED=614024`
@@ -30,6 +33,11 @@ open ten documents of each kind that were edited here, among them slicers, Smart
 - `LOOKUP` in a range that is not sorted gives something else after rows are deleted: `FUZZ=1 SEED=249`, `src/sheets/formula/rearrange.fuzz.test.ts`.
 - Word, two people at once: seeds 668 and 123 of `src/word/edit/word.fuzz.test.ts` failed once and were not looked into.
 - A shared document, 50 people writing: the slowest letters take 200 to 600 ms to the others, not 100.
+
+- docx: whether a frame without `w:vAnchor` goes by the text (Microsoft's notes) or the margin (the binary format) is not settled.
+- Written odt: styles with the same name twice and names that are too long (`checklist/docx.md`, strict check).
+- Pages: pictures on covers and drawings on later pages are placed by estimate (`checklist/iwork.md`). Neither it nor Numbers and EPUB
+  are in `tools/fuzz.ts` and `test/hostile` yet.
 
 ## Not measured since the last change
 

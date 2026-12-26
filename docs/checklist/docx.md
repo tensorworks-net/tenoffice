@@ -24,8 +24,9 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
 - [x] Any file is opened, looked at, written in, saved in any format and taken back, for all three applications; long documents by `ScrolledPages` of `word/input`
 - [~] Ctrl+End in a document of 3,000 pages took 5 to 20 s in the three browsers: `ScrolledPages.update` passed over a caret that moved without a change, and
   the field for the keys then had all pages laid out to know its line. Corrected; without a browser it takes 0.1 s now. In a browser not measured again
-- [ ] After the last changes not tried again: the caret above the keyboard of a phone in Word (`WordPages.svelte` set the window back where it had been), the
-  start knob of a selection in Firefox, pasting at the end in Firefox (it stayed at the beginning), SvelteKit's `dev`, and `npm start` in a copy of the repository
+- [x] On a phone's screen (390 px) with fingers and the keyboard, in Chromium: all three applications. A sheet goes on under a pointer that is held past its edge
+- [ ] After the last changes not tried again: Firefox (there the start knob of a selection and pasting at the end had failed) and WebKit, SvelteKit's `dev`,
+  and `npm start` in a copy of the repository.
 - [ ] Opening LargeDocument.docx (18,473 pages) was measured only with a generated book of 16,900 pages: first page 4 ms, jump 0.1 s, all of it 49 s
 - [ ] Whether a browser can scroll that far is not checked: elements have a greatest height, in Firefox probably near 15,700 pages
 
@@ -62,6 +63,15 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
   - names of bookmarks longer than 40 characters, and texts of list levels longer than 31, from odt (`OpenDocument-v1.4-part2-packages-WD-04.odt`)
   - 41 of 59 odt had dates without a zone in their properties. That is corrected (`core/document/ooxml-properties.ts`), and not counted again
 - [-] Numbers of editing sessions (`w:rsid…`), paragraph ids and the document id: Word makes new ones
+
+## Against Word's own PDFs (`tools/compare/run.ts --word`, 240 documents)
+
+- [~] 77.8 of 100 on 2026-12-26 at 04:53, after 69.8 the evening before. Not measured since: boxes of web pages, the look of inserted documents, CR and LF in
+  inserted text. Against LibreOffice it was 82.2 the evening before (199 of `--sample 200 --format docx`), and has not been measured since. The worst, by cause:
+  - tracked changes: Word prints balloons beside a smaller page (`word-stops-tracked*`, `word-tracked-*`, `watertight-markup`, some ten at 8 to 16). Another view
+  - fonts that stand in for others, and their widths (`word-*widths`, `more-widths`). Six (`word-stops-font-*`) end by the time limit: 270 pages in 15 s and slower
+  - layout: East Asian punctuation set closer (`compress2`, `compress-kana2`), booklets, `top-spacing3`, `table-widths`
+  - `59708.docx`: everything 11 pt higher than in LibreOffice, not looked into
 
 ## Speed
 

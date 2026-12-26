@@ -3,7 +3,7 @@ import { plainText } from '../core/text/text.ts';
 import { createDocument, read, write, WORD_FORMATS, type WordFormat } from './index.ts';
 
 const document = createDocument('Hello');
-const READ_ONLY: ReadonlySet<WordFormat> = new Set(['xml-word2003', 'html', 'mht']);
+const READ_ONLY: ReadonlySet<WordFormat> = new Set(['xml-word2003', 'html', 'mht', 'pages']);
 const written = WORD_FORMATS.filter((format) => !READ_ONLY.has(format));
 
 test.each(written)('what is written as %s is known by its content', async (format: WordFormat) => {
