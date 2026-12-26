@@ -39,7 +39,7 @@ export { notesOf } from '../resolve/index.ts';
 export { CAPITALS, INPUT_RULES, inputRule, replacing, type InputRule } from './input-rules.ts';
 export { notesPath, openNotes, removeNotes, setNotes } from './notes.ts';
 export { insertOutline, joinSlide, outlineOf, outlineText, setOutline, slidesFromOutline, splitSlide, type OutlineSlide } from './outline.ts';
-export { copyText, pasteIntoText, pastePicture, pasteText } from './paste-in.ts';
+export { copyText, dropText, pasteIntoText, pastePicture, pasteText } from './paste-in.ts';
 export { applyDesign, pasteDrawings, pasteSlides, type PasteOptions } from './paste.ts';
 export { shapesFor } from './placeholders.ts';
 export { addSection, moveSection, removeAllSections, removeSection, renameSection, sectionOf } from './sections.ts';

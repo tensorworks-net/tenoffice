@@ -100,6 +100,10 @@ describe('painting', () => {
     expect(lines).toHaveLength(1);
     expect(ends(lines[0])).toEqual([['M', 10, 29], ['L', 45, 29]]);
   });
+  test('it ends with the last word where a line is broken, but not where the paragraph ends', () => {
+    for (const more of [{ underline: { style: 'single' } }, { strike: 'single' }] as const)
+      expect(of(paint([t('one two ', more)], 20), 'path').map((line) => ends(line)!.map((command) => command[1]))).toEqual([[10, 25], [10, 30]]);
+  });
   test('it changes its color with the text and keeps its height', () => {
     const lines = of(paint([t('one', { underline: { style: 'single' } }),
       t('two', { underline: { style: 'single' }, fill: solid([1, 0, 0, 1]), size: 20 })]), 'path');

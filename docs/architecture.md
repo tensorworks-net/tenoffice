@@ -135,7 +135,8 @@ other, 60 tables in tables in RTF, 200 elements of an equation in one another, 2
 the tables of an OpenDocument text, 1024 columns of such a table, 4 million cells filled by array formulas and spills, 8 million
 points of charts without a value, 1 million cells in a table of HTML. What is shown has its own: 32,767 letters of a cell, 2
 million of a paragraph, shadows of 400 points, 33 million pixels of a drawing within a PDF. Entities that XML declares
-itself are never expanded.
+itself are never expanded. Should an engine run out of stack all the same, or a text become longer than it can have, `read` says that
+the file is damaged, with the engine's error as the `cause`.
 
 Two things may still take their time, because an honest document can ask for them as well: calculating, which works in
 steps for the application to stop (`calculate(ms)`), and layout, which gives page after page.

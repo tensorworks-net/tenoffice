@@ -11,9 +11,10 @@ import type { Editor } from '../../core/edit/editor.ts';
 import type { Rgba } from '../../core/color.ts';
 import { rectPath, solid, type Scene } from '../../core/paint/scene.ts';
 import type { TextSelection } from '../../core/text/edit/index.ts';
-import { selectTo, type Pointer } from '../../core/text/edit/input/index.ts';
+import { isMac, selectTo, type Pointer } from '../../core/text/edit/input/index.ts';
 import { onSlides } from '../edit/context.ts';
 import { duplicateDrawings, insertDrawing } from '../edit/drawings.ts';
+import { dropText } from '../edit/paste-in.ts';
 import { settled } from '../edit/settle.ts';
 import { openText } from '../edit/text.ts';
 import { fitting, hitTest, offsetAt, sizeOfSheet, tableEdges, type Hit } from '../layout/index.ts';
@@ -46,15 +47,23 @@ interface Pulled {
   readonly to: Point;
 }
 
+interface Carried {
+  readonly kept: unknown;                  // the text that is selected
+  readonly from: Point;
+  readonly to?: TextSelection['focus'] | undefined;
+  readonly isMoved: boolean;
+}
+
 const REACH = 5;                           // pixels
 const SELECTED = 0.25;                     // how much of the color is over selected text
 
 export class SlidePointer {
   readonly drawings: DrawingPointer<Presentation>; // for tools that draw something new, and to edit the points of a shape or the crop of a picture
   readonly #options: SlidePointerOptions;
-  #does: 'text' | 'edge' | 'drawings' | undefined; // while the button is down
+  #does: 'text' | 'carry' | 'edge' | 'drawings' | undefined; // while the button is down
   #begun: unknown;                         // what was selected where it was pressed, kept through what others change
   #edge: Pulled | undefined;
+  #carried: Carried | undefined;
   #shown: { readonly of: readonly unknown[]; readonly shown: SlideShown } | undefined;
 
   constructor(options: SlidePointerOptions) {
@@ -124,12 +133,16 @@ export class SlidePointer {
   // ---- what is done ----
 
   point(document: Presentation, selection: PresentationSelection | undefined, { event, phase, clicks }: Pointer<PresentationSelection>, at: Point | undefined): PresentationEdit | undefined {
-    if (phase === 'down') this.#does = undefined;
-    if (!at) return phase === 'up' ? this.#end() : undefined;
+    if (phase === 'down') this.#does = this.#edge = this.#carried = undefined;
+    if (!at) {
+      if (phase === 'up' && this.#does) this.cancel();
+      return undefined;
+    }
     if (phase === 'down') return this.#press(document, selection, at, event, clicks);
     const does = this.#does;
-    if (phase === 'up') this.#end();
+    if (phase === 'up') this.#does = undefined;
     if (does === 'text') return phase === 'drag' ? this.#select(document, at, clicks) : undefined;
+    if (does === 'carry' && this.#carried) return this.#carry(document, this.#carried, at, phase, isMac() ? event.altKey : event.ctrlKey);
     if (does === 'edge' && this.#edge) {
       const edge = this.#edge = { ...this.#edge, to: at }, now: PresentationSelection = selection ?? { drawings: [] };
       if (phase === 'drag') return { ops: [], selection: { ...now } };
@@ -138,8 +151,6 @@ export class SlidePointer {
     }
     return does === 'drawings' ? this.#onDrawings(document, selection, at, phase, event) : undefined;
   }
-
-  #end(): undefined { this.#does = undefined; }
 
   #press(document: Presentation, selection: PresentationSelection | undefined, at: Point, event: MouseEvent, clicks: number): PresentationEdit | undefined {
     const { editor } = this.#options, own = drawnIn(document, selection), adds = event.shiftKey || event.ctrlKey || event.metaKey;
@@ -153,6 +164,11 @@ export class SlidePointer {
       const place = this.#textAt(document, at), old = selection && isText(selection) ? selection : undefined;
       const isSame = place && old && samePath(drawnIn(document, old).drawings[0]?.path ?? [], this.#hit(document, at)!.path);
       if (place && (!adds || isSame)) {
+        if (old && !event.shiftKey && clicks === 1 && isWithin(place, old)) {
+          this.#does = 'carry';
+          this.#carried = { kept: editor.keep(old), from: at, isMoved: false };
+          return { ops: [], selection: old };
+        }
         const next = selectTo(document, place, clicks, event.shiftKey ? old : undefined);
         this.#does = 'text';
         this.#begun = editor.keep(event.shiftKey && old ? old : next);
@@ -165,6 +181,19 @@ export class SlidePointer {
     this.#does = 'drawings';
     return this.#onDrawings(document, selection, at, 'down', event);
   }
+
+  // The selected text goes where it is let go of. A click only takes the caret there.
+  #carry(document: Presentation, carried: Carried, at: Point, phase: 'drag' | 'up', copies: boolean): PresentationEdit | undefined {
+    const text = this.#options.editor.restore(carried.kept), to = this.#textAt(document, at), isMoved = carried.isMoved || Math.hypot(at[0] - carried.from[0], at[1] - carried.from[1]) >= this.#reach / 2;
+    this.#carried = phase === 'drag' ? { ...carried, isMoved, to } : undefined;
+    if (!text || !isText(text)) return undefined;
+    if (phase === 'drag') return { ops: [], selection: { ...text } };
+    if (!isMoved) return to && { ops: [], selection: selectTo(document, to, 1) };
+    return to ? dropText(document, text, to, copies) : { ops: [], selection: { ...text } };
+  }
+
+  // Where a caret is to be shown for text that is dragged.
+  get goal(): TextSelection['focus'] | undefined { return this.#carried?.isMoved ? this.#carried.to : undefined; }
 
   #select(document: Presentation, [x, y]: Point, clicks: number): PresentationEdit | undefined {
     const from = this.#options.editor.restore(this.#begun), view = this.#options.view(document);
@@ -204,10 +233,11 @@ export class SlidePointer {
 
   // What Escape does first. False: nothing is being dragged or drawn.
   cancel(): boolean {
-    if (this.#edge) {
-      this.#edge = this.#does = undefined;
+    if (this.#edge || this.#carried) {
+      this.#edge = this.#carried = this.#does = undefined;
       return true;
     }
+    this.#does = undefined;
     return this.drawings.cancel();
   }
 
@@ -241,6 +271,8 @@ export class SlidePointer {
     return [...letters, ...paintGrips(this.drawings.grips(now.document, drawnIn(now.document, now.selection)), dragged, { zoom: this.#options.zoom(), ...look })];
   }
 }
+const isWithin = (at: TextSelection['focus'], { anchor, focus }: TextSelection): boolean =>
+  samePath(at.path, anchor.path) && samePath(at.path, focus.path) && at.offset > Math.min(anchor.offset, focus.offset) && at.offset < Math.max(anchor.offset, focus.offset);
 const BLUE: Rgba = [38, 110, 230, 1];
 
 // To the slide, and the guides that are on it.

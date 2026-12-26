@@ -282,7 +282,7 @@ class ChartWriter {
 
   #points(series: Series, plot: Plot, isLine: boolean): XmlElement[] {
     const { length } = series.values?.values ?? [], pie = PIES.has(plot.type), varied = plot.varyColors === true && (pie || this.#chart.series.filter((one) => one.plot === plot.id).length === 1);
-    const elements = Array.from({ length }, (_, i): XmlElement => {
+    const elements = Array.from({ length: Math.min(length, MOST_ROWS) }, (_, i): XmlElement => {
       const point: DataPoint | undefined = series.points?.[i], labels = series.labels?.points?.[i];
       if (!point && !varied && !labels) return xml('chart:data-point');
       const look: ChartLook = varied ? (isLine ? this.#auto.line(i, length) : this.#auto.filled(i, length, plot.threeD)) : {}, shown = labels && this.#labels({ ...series.labels, ...labels }, pie), marker = point?.marker && this.#marker({ ...series.marker, ...point.marker }, plot, series, length);

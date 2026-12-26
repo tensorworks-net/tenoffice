@@ -42,7 +42,7 @@ const mainOf = (file: Package): string => file.relationships('').findLast(({ typ
 // ---- drawings ----
 
 const WITH_TEXT: ReadonlySet<string> = new Set(['header', 'footer', 'footnotes', 'endnotes', 'comments']);
-const DRAWINGS = /<(?:[^\s<>/:]+:)?(?:(?:drawing|pict|object)\b|background\b[^>]*[^/>]>\s*<[^/])/;
+const DRAWINGS = /<(?:[^\s<>/:]+:)?(?:(?:drawing|pict|object)\b|background\b[^<>]*[^/<>]>\s*<[^/])/;
 
 // What reads them, if there are any in the text: names of elements stand in a file as they are, whatever else is escaped.
 export async function drawingsOf(file: Package): Promise<DrawingReaders | undefined> {

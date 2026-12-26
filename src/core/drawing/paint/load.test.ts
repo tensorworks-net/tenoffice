@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
+import { createChart } from '../../chart/create.ts';
 import type { OfficeDocument } from '../../document/document.ts';
 import type { DiagramFrame } from '../model.ts';
+import { shownBy } from '../object-charts.ts';
 import type { DrawingEnvironment } from './environment.ts';
 import { loadPainters, needsPainters, paintingWith } from './load.ts';
 
@@ -46,6 +48,12 @@ test('charts are found in groups, and diagrams need shapes of all kinds unless t
   expect(await loaded([{ type: 'group', children: [{ type: 'chart', chart: {} }] }])).toEqual(['charts']);
   expect(await loaded([{ type: 'diagram' }, { type: 'chart', chart: {} }])).toEqual(['charts', 'diagrams', 'presets']);
   expect(await loaded([{ type: 'diagram', shapes: [shape('rect')] }])).toEqual([]);
+});
+
+test('an embedded chart is a picture until it is edited, and has to be painted then', async () => {
+  const chart = createChart('column', { series: [{ values: { values: [1] } }] }), object = { type: 'object', id: '1', ...shownBy(chart) };
+  expect(await loaded([object])).toEqual([]);
+  expect(await loaded([{ ...object, chart: { ...chart, title: {} } }])).toEqual(['charts']);
 });
 
 test('equations are found in the text of shapes', async () => {

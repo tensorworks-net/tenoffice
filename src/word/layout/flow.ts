@@ -9,7 +9,7 @@ import { equal } from '../../core/equal.ts';
 import type { Line, ParagraphLayout } from '../../core/text/layout.ts';
 import type { FrameProps } from '../model.ts';
 import { anchoredSize, needsLine, pageAround, placeAnchored, type Positions, type Surroundings } from './anchors.ts';
-import { breakableAt, breaksBefore, breaksHere, firstLine, keepsWithNext, onlyMark, reachesUp, restIsEmpty, TOLERANCE } from './breaks.ts';
+import { breakableAt, breaksBefore, breaksHere, firstLine, isDivided, keepsWithNext, onlyMark, reachesUp, restIsEmpty, TOLERANCE } from './breaks.ts';
 import { withDrawingsOnPage } from './cell-drawings.ts';
 import type { Context, Vertical } from './context.ts';
 import type { BlockFormat, PageFacts, ParagraphBorders, ParagraphFormat, Story, TableFormat } from './format.ts';
@@ -382,6 +382,7 @@ class Flow {
       if (notes && !notes.take(this.#notesOn(index, format, line), bottom, forced)) break;
       if (ending) return { count: count + 1, stop: line.ends as Stop };
     }
+    if (this.#room.context.keepsWordsOnPage && count < lines.length) while (count > first && isDivided(lines[count - 1]!)) count--;
     const kept = breakableAt(format, lines.length, first, count, continued, this.#occupied);
     if (kept < count) notes?.back(marks[kept - first]!);
     return { count: kept };

@@ -61,8 +61,8 @@ editor.apply(toggleText(editor.document, select(['body'], 0, 4), 'bold').ops);
 editor.undo();
 ```
 
-For keys, the pointer, input methods and the clipboard there are `word/input` and `sheets/input`, which turn what happens in the
-browser into these commands. [test/svelte/components](test/svelte/components) shows a document of any length and a sheet, both to
+For keys, the pointer, input methods and the clipboard there are `word/input`, `sheets/input` and `slides/input`, which turn what
+happens in the browser into these commands. [test/svelte/components](test/svelte/components) shows a document of any length and a sheet, both to
 write in, and a slide, each as a component of a hundred lines at most.
 
 ## Together
@@ -121,6 +121,7 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/sheets/formula` | 65 | calculates; functions are loaded as they are needed |
 | `/slides/layout` | 100 | slides as pictures, and what is where on them |
 | `/slides/edit` | 102 | commands on slides, designs and animations; those on shapes are in `/core/drawing/edit` |
+| `/slides/input` | 155 | keys, pointer and clipboard on a slide; `/slides/input/overview` for the list of the slides |
 | `/slides/show` | 117 | plays a presentation, with transitions and animations |
 | `/worker` | 1 | opens and saves in a worker |
 | `/core/paint` | 16 | draws pages on a canvas or as SVG |

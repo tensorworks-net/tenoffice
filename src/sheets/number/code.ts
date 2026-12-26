@@ -42,13 +42,14 @@ const COLORS: Readonly<Record<string, string>> = {
   yellow: 'FFFF00',
 };
 
+const LONGEST = 10_000;   // letters: Excel allows 255, and of millions `SECTION` could not remember where it had been
 const parsed = new Map<string, NumberCode>();
 
 export function parseNumberCode(code: string): NumberCode {
   let result = parsed.get(code);
   if (!result) {
     if (parsed.size > 5000) parsed.clear();
-    parsed.set(code, (result = { sections: splitSections(code).map(parseSection) }));
+    parsed.set(code, (result = { sections: splitSections(code.slice(0, LONGEST)).map(parseSection) }));
   }
   return result;
 }

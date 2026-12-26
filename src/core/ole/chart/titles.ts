@@ -123,21 +123,22 @@ export const SIDES = ['bottom', 'topRight', 'top', 'right', 'left'] as const, FR
 
 const OWN_SIZE = 1, UPRIGHT = 0x10; // of Pos: it has a size of its own; of Legend: one entry below the other
 
+function placeOfLegend(node: Node, type: number, isNewer: boolean): ChartTitle['layout'] {
+  const pos = inside(node, C.Pos)?.data(), size = node.data().skip(8), mode = pos?.skip(2).u16();
+  const stored = (isNewer ? undefined : placeAt(node.data()))
+    ?? (type === FREE && pos ? { x: pos.i16() / PARTS, y: pos.skip(2).i16() / PARTS, width: size.u32() / PARTS, height: size.u32() / PARTS, xEdge: true, yEdge: true } : undefined);
+  if (!stored) return undefined;
+  // One that was as large as its entries is so again: that is nearly the old box, which today's may be too large for. A row
+  // of them at a free place has to say how wide it is, though.
+  const isAutomatic = mode !== undefined && mode !== OWN_SIZE && (type !== FREE || (node.data().skip(18).u16() & UPRIGHT) !== 0);
+  return isAutomatic || !stored.width || !stored.height ? { x: stored.x, y: stored.y, xEdge: true, yEdge: true } : stored;
+}
+
 export function readLegend(node: Node, needs: TextNeeds): Legend {
-  const size = node.data().skip(8), type = node.data().skip(16).u8(), text = inside(node, C.Text);
+  const type = node.data().skip(16).u8(), text = inside(node, C.Text);
   const newer = needs.newer && readLayout(node), position = SIDES[newer?.side ?? type];
   const own = newerText(node, needs.newer) ?? (text && readParts(text, needs).look);
-  const pos = inside(node, C.Pos), place = pos?.data().skip(4);
-  const old = placeAt(node.data()), [width, height] = [size.u32() / PARTS, size.u32() / PARTS];
-  // One that was as large as its entries is so again: today's are larger, and would lose some in the old box. A row of them
-  // at a free place has to say how wide it is, though.
-  const isAutomatic = pos !== undefined && pos.data().skip(2).u16() !== OWN_SIZE && (type !== FREE || (node.data().skip(18).u16() & UPRIGHT) !== 0);
-  const layout = needs.newer ? newer?.layout : old && isAutomatic ? { x: old.x, y: old.y, xEdge: true, yEdge: true } as const : old;
-  const corner = !layout && !newer && type === FREE && place
-    ? {
-      x: place.i16() / PARTS, y: place.skip(2).i16() / PARTS, xEdge: true, yEdge: true,
-      ...(width > 0 && height > 0 && !isAutomatic && { width, height }),
-    } : undefined, given = layout ?? corner;
+  const given = newer ? newer.layout : placeOfLegend(node, type, needs.newer !== undefined);
   const frame = inside(node, C.Frame);     // also if it says nothing of its frame, it has one
   return {
     ...(frame ? readLook(frame, needs, BOX) : BOX), ...(own?.font && { font: own.font }),

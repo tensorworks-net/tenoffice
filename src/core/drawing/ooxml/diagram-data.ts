@@ -94,7 +94,7 @@ const FORMER = Object.fromEntries(Object.entries(BRANCHES).map(([word, name]) =>
 const settingsOf = (point: XmlElement): Readonly<Record<string, string>> => child(point, 'dgm:prSet')?.attributes ?? {};
 const variableOf = (point: XmlElement, name: string): string | undefined => child(point, 'dgm:prSet', 'dgm:presLayoutVars', name)?.attributes['val'];
 const typeOf = ({ attributes: { type = 'node' } }: XmlElement): string => type;
-const pointsOf = (data: XmlElement | undefined): XmlElement[] => [...elements(child(data, 'dgm:ptLst'), 'dgm:pt')];
+export const pointsOf = (data: XmlElement | undefined): XmlElement[] => [...elements(child(data, 'dgm:ptLst'), 'dgm:pt')];
 
 interface Tie { readonly id: string; readonly from: string; readonly to: string; readonly order: number; readonly ownOrder: number; readonly before?: string; readonly after?: string }
 
@@ -230,4 +230,4 @@ export function withoutRaw(element: XmlElement): XmlElement {
   return { ...element, children: element.children.flatMap((one) => (typeof one !== 'object' ? [one] : 'raw' in one ? parseXml(`<raw>${one.raw}</raw>`).children : [withoutRaw(one)])) };
 }
 
-const onlyGeometry = (look: XmlElement | undefined): XmlElement => xml('dgm:spPr', null, [...elements(look)].filter(({ name }) => /^a:(xfrm|prstGeom|custGeom)$/.test(name)));
+export const onlyGeometry = (look: XmlElement | undefined): XmlElement => xml('dgm:spPr', null, [...elements(look)].filter(({ name }) => /^a:(xfrm|prstGeom|custGeom)$/.test(name)));

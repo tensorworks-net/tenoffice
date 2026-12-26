@@ -1,5 +1,5 @@
 // Writes presentations of the corpus as .ppt, reads what was written and shows what came out otherwise:
-//   ./dev node test/ppt-write.corpus.ts [part of the path] [--from ppt|pptx] [--sample 40] [--seed 1] [--part 1/4] [--most 20] [--show part.of.a.key]
+//   ./dev node test/ppt-write.corpus.ts [part of the path] [--from ppt|pptx] [--sample 40] [--seed 1] [--part 1/4] [--seconds 900] [--most 20] [--show part.of.a.key]
 // `--progress` names each file on stderr before it is its turn: the last one is where the program itself crashed.
 // Ids are not compared, for shapes get new numbers, but what refers to them is.
 import { readFileSync } from 'node:fs';
@@ -16,9 +16,9 @@ import { read as readPptx } from '../src/slides/pptx/read.ts';
 import { corpus } from '../tools/documents.ts';
 import { LAB } from '../tools/corpus/source.ts';
 
-const { values: { from, sample, seed, part, progress, most, show }, positionals: [wanted = ''] } = parseArgs({
+const { values: { from, sample, seed, part, seconds, progress, most, show }, positionals: [wanted = ''] } = parseArgs({
   allowPositionals: true,
-  options: { from: { type: 'string', default: 'ppt' }, sample: { type: 'string', default: '100000' }, seed: { type: 'string', default: '1' }, part: { type: 'string', default: '1/1' }, progress: { type: 'boolean', default: false }, most: { type: 'string', default: '40' }, show: { type: 'string' } },
+  options: { from: { type: 'string', default: 'ppt' }, sample: { type: 'string', default: '100000' }, seed: { type: 'string', default: '1' }, part: { type: 'string', default: '1/1' }, seconds: { type: 'string', default: '1000000' }, progress: { type: 'boolean', default: false }, most: { type: 'string', default: '40' }, show: { type: 'string' } },
 });
 const pattern = from === 'ppt' ? /\.(ppt|pps|pot)$/i : /\.(pptx|pptm|potx|ppsx)$/i;
 let state = Number(seed);
@@ -116,6 +116,7 @@ const differences = new Differences(), outcomes = new Map<string, string[]>(), n
 const note = (map: Map<string, string[]>, key: string, path: string): void => void map.set(key, [...new Set([...map.get(key) ?? [], path])]);
 const [turn = 1, turns = 1] = part.split('/').map(Number);
 for (const { path, password } of documents.filter((_, i) => i % turns === turn - 1)) {
+  if (performance.now() > Number(seconds) * 1000) break; // what was found until then is shown
   if (progress) console.error(path);
   let first: Presentation;
   try {

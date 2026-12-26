@@ -317,9 +317,9 @@ class ParagraphLayouter {
         ? this.spreadOver(item, start, end, spread) : undefined;
       const inUnit = item.unit ? this.besideLetter(item, start, end, width) : 0;
       const lead = inUnit / 2 + placed[i]!.x - (i ? placed[i - 1]!.x + placed[i - 1]!.width : from);
-      list.push({ ...this.partOf(item, start, end, width - inUnit / 2 + (extra?.width ?? 0), hangs ? baseLevel : item.level,
-        inUnit ? { width: 0, spacing: inUnit } : extra, tab),
-        ...(Math.abs(lead) > 0.001 && { lead }) });
+      const part = this.partOf(item, start, end, width - inUnit / 2 + (extra?.width ?? 0), hangs ? baseLevel : item.level,
+        inUnit ? { width: 0, spacing: inUnit } : extra, tab);
+      list.push({ ...part, ...(hangs && !ends && { fragment: { ...part.fragment, hangs } }), ...(Math.abs(lead) > 0.001 && { lead }) });
       if (placed[stop - 1]!.hyphen) {
         const { fragment, ...rest } = list.pop()!, hyphen = this.filler.hyphenWidth(item);
         list.push({ ...rest, fragment: { ...fragment, width: fragment.width - hyphen } });

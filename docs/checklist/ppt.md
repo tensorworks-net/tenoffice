@@ -84,9 +84,11 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [x] Tables: groups of rectangles and lines become tables with merged cells, borders, fills, and are written as both. Table styles beside them
 - [x] Diagrams (SmartArt): kept from .pptx, with the shapes for older programs
 - [x] Links on shapes and text: to addresses, files, slides, shows, the next and the last one, programs, macros; when clicked or, for shapes, pointed at; tips
+- [x] Paths of files: plain in this format, addresses (`file:///C:\My%20files\x.avi`) in the model and in packages, where Office takes a raw space for damage `[r]` `[w]`
 - [~] Links on text when pointed at are not written; sounds of actions neither
 - [x] Embedded documents with their picture, data, program and what that calls them; linked ones by their picture `[r]`
 - [x] Charts: those of Microsoft Graph and Excel are read into our chart model from the data in the object, and drawn from the picture in the file
+- [x] Such a chart once it was edited: the object is given up, with a warning, and it is written like a chart of a .pptx, with a workbook of its own. Untouched ones keep every byte
 - [~] Charts of a .pptx are written as shapes with their DrawingML beside them. PowerPoint 2007 and later see a chart, older versions and LibreOffice the shapes
 - [~] Controls (ActiveX): their picture `[r]`
 - [-] Ink becomes a picture

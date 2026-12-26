@@ -4,7 +4,9 @@ import { isEdited } from '../../core/drawing/diagram-shapes.ts';
 import { everyDrawing } from '../../core/drawing/edit/ids.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { loadDiagrams, type FindDiagram } from '../../core/drawing/ooxml/diagrams.ts';
-import type { Presentation, SlideBase, TimeNode } from '../model.ts';
+import type { Presentation, SlideBase, TimeNode, Timing } from '../model.ts';
+
+export { settleDiagrams } from '../../core/drawing/ooxml/diagrams.ts'; // before they are looked for
 
 export async function findDiagrams(presentation: Presentation): Promise<((base: SlideBase) => FindDiagram | undefined) | undefined> {
   const layOut = await loadDiagrams(presentation);
@@ -21,10 +23,18 @@ export async function findDiagrams(presentation: Presentation): Promise<((base: 
   };
 }
 
-// Animations with the ids that the boxes of these diagrams get in the file. Those of one that nobody has edited are its own.
-export function withBoxIds(node: TimeNode, shapes: readonly Drawing[], diagram: FindDiagram): TimeNode {
-  const { target, children, followers } = node, part = target?.part, all = (nodes: readonly TimeNode[]): TimeNode[] => nodes.map((one) => withBoxIds(one, shapes, diagram));
-  const frame = part && 'diagram' in part ? [...everyDrawing(shapes)].find(({ id }) => id === target!.shape) : undefined;
-  const box = part && 'diagram' in part && frame?.type === 'diagram' && isEdited(frame) ? diagram(frame)?.boxId(part.diagram) : undefined;
-  return { ...node, ...(box !== undefined && { target: { ...target, part: { ...part, diagram: box } } }), ...(children && { children: all(children) }), ...(followers && { followers: all(followers) }) };
+// Animations with the ids that the boxes of these diagrams get in the file. Those of one that nobody has edited are its own, and
+// one that has become a group can only be animated as a whole.
+export function withBoxIds({ root, builds, ...rest }: Timing, shapes: readonly Drawing[], diagram: FindDiagram | undefined): Timing {
+  const drawings = new Map(Array.from(everyDrawing(shapes), (drawing) => [drawing.id, drawing]));
+  const named = (node: TimeNode): TimeNode => {
+    const { target, children, followers } = node, { part, ...whole } = target ?? {}, drawing = part && 'diagram' in part ? drawings.get(target!.shape ?? '') : undefined;
+    const box = drawing?.type === 'diagram' && isEdited(drawing) ? diagram?.(drawing)?.boxId((part as { readonly diagram: string }).diagram) : undefined;
+    return {
+      ...node, ...(drawing?.type === 'group' && { target: whole }), ...(box !== undefined && { target: { ...target, part: { ...part, diagram: box } } }),
+      ...(children && { children: children.map(named) }), ...(followers && { followers: followers.map(named) }),
+    };
+  };
+  const left = builds?.filter(({ type, shape }) => type !== 'diagram' || drawings.get(shape)?.type !== 'group');
+  return { ...rest, ...(root && { root: named(root) }), ...(left?.length && { builds: left }) };
 }

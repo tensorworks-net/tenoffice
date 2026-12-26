@@ -66,6 +66,7 @@ export class Context {
   readonly narrowestGap: number;           // that text goes into, beside what floats
   readonly breaksFloatingTables: boolean;
   readonly textGoesOnBeside: boolean;      // beside a floating table that is broken: else it is on the page with the last of it
+  readonly keepsWordsOnPage: boolean;      // a line that ends in a divided word is not the last on a page
   readonly pageless: boolean;              // see `stretch.ts`
   readonly environment: DrawingEnvironment; // without the text in shapes, which depends on the page
   readonly drawings: Painters['drawings']; // absent: loaded by nobody yet
@@ -84,6 +85,7 @@ export class Context {
     this.narrowestGap = textRules === 'writer' ? NARROWEST_IN_WRITER : isOlder ? NARROWEST_ONCE : NARROWEST;
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
     this.pageless = source.options.pageless !== undefined;
+    this.keepsWordsOnPage = isOn(compatibility.useWord2013TrackBottomHyphenation) && !isOn(compatibility.allowHyphenationAtTrackBottom);
     this.textGoesOnBeside = isOn(compatibility.allowTextAfterFloatingTableBreak);
     this.environment = environmentOf(source);
     this.drawings = source.options.drawings;

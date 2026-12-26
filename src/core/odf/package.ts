@@ -4,7 +4,7 @@ import { fromBase64 } from '../base64.ts';
 import type { ReadOptions } from '../document/document.ts';
 import { DocumentError } from '../error.ts';
 import { unlockOdf } from '../package/unlock.ts';
-import { child, decodeXml, elements, isElement, parseXml, textContent, type XmlElement, type XmlPieces } from '../package/xml.ts';
+import { child, decodePieces, decodeXml, elements, isElement, parseXml, textContent, type XmlElement, type XmlPieces } from '../package/xml.ts';
 import { isZip, readZip, type ZipEntry } from '../package/zip.ts';
 
 export type OdfPart = 'content.xml' | 'styles.xml' | 'settings.xml' | 'meta.xml';
@@ -17,6 +17,8 @@ export interface OdfPieces {
   readonly isPiece: XmlPieces['isPiece'];
   readonly take: (piece: XmlElement, parents: readonly XmlElement[], file: OdfFile) => void;
 }
+
+const LARGE = 2 ** 20;                     // bytes
 
 export class OdfFile {
   readonly #entries: ReadonlyMap<string, ZipEntry>;
@@ -81,8 +83,10 @@ export class OdfFile {
     if (!this.#parts.has(name)) {
       let root: XmlElement | undefined;
       try {
-        const data = this.data(name), pieces = name === 'content.xml' ? this.#pieces : undefined;
-        root = data?.length ? parseXml(data, pieces && {
+        const pieces = name === 'content.xml' ? this.#pieces : undefined, entry = this.#entry(name);
+        // A large part is unpacked as it is read, for there may be no room for all of it.
+        const data = entry?.pieces && entry.size > LARGE ? decodePieces(entry.pieces()) : this.data(name);
+        root = data && (!('length' in data) || data.length) ? parseXml(data, pieces && {
           isPiece: pieces.isPiece,
           take: (piece, parents) => {
             if (!this.#parts.has(name)) this.#parts.set(name, parents[0]);
@@ -114,10 +118,11 @@ export class OdfFile {
     return data && decodeXml(data);
   }
 
+  #entry = (path: string): ZipEntry | undefined => this.#entries.get(this.#base + path) ?? this.#entries.get(path);
+
   data(path: string): Uint8Array | undefined {
-    const entry = this.#entries.get(this.#base + path) ?? this.#entries.get(path);
     try {
-      return entry?.read();
+      return this.#entry(path)?.read();
     } catch (error) {
       if (!(error instanceof DocumentError) || path === 'content.xml') throw error;
       this.#warn({ message: error.message, where: path });

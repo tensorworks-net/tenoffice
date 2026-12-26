@@ -4,8 +4,8 @@ import { Draft, insert, picture, textBox, type DrawingSelection, type NewDrawing
 import type { TableFrame } from '../../core/drawing/model.ts';
 import { DEFAULT_TABLE_STYLE } from '../../core/drawing/paint/table-styles.ts';
 import type { Media } from '../../core/document/document.ts';
-import type { Edit, Path } from '../../core/document/op.ts';
-import { insertFragment, rangeOf, typeText, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { chain, mapPosition, samePath, type Edit, type Path, type TextPosition } from '../../core/document/op.ts';
+import { deleteSelection, insertFragment, mapSelection, rangeOf, typeText, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { sliceText } from '../../core/text/delta.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, richText, type Inline, type RichText } from '../../core/text/text.ts';
@@ -72,6 +72,21 @@ export function copyText(document: Presentation, selection: TextSelection, looks
     const { level, ...rest } = named(TEXT.paragraph(document, path, block), sheet);
     return { ...block, props: { ...rest, ...(level && { level }) }, content: block.content.map((inline): Inline => ({ ...inline, props: own(inline.props) })) };
   }) };
+}
+
+// What is selected goes to another place in a text, there or in another shape, or a copy of it does, and is selected there.
+export function dropText(document: Presentation, selection: TextSelection, at: TextPosition, copying = false): TextEdit {
+  const { path, from, to } = rangeOf(document, selection), text = copyText(document, selection);
+  if (!text.blocks.length || (samePath(path, at.path) && at.offset >= from && at.offset <= to)) return { ops: [], selection };
+  return chain<Presentation, TextSelection>(document, { anchor: at, focus: at },
+    (document, place) => {
+      const { ops } = copying ? { ops: [] } : deleteSelection(document, selection);
+      return { ops, selection: mapSelection(place, ops, document) };
+    },
+    (document, place) => {
+      const { ops, selection: after } = insertFragment(document, place, text), start = ops.reduce<TextPosition | undefined>((at, op) => at && mapPosition(at, op, -1), place.focus);
+      return { ops, selection: start ? { anchor: start, focus: after.focus } : after };
+    });
 }
 
 // Text from here, as `copyText` gave it, or plain from elsewhere, in place of what is selected.

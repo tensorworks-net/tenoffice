@@ -11,6 +11,7 @@ export interface XmlElement {
 // XML that is already text, kept from a file for writing back as it was. Its prefixes are this library's.
 export interface XmlRaw {
   readonly raw: string;
+  readonly prefixes?: readonly string[];   // all that are in it, where that is known: to look for them takes time
 }
 
 export type XmlNode = XmlElement | XmlRaw | string;
@@ -89,7 +90,8 @@ export function writeNode(node: XmlNode, out: string[], strip: string | undefine
     return;
   }
   if ('raw' in node) {
-    for (const [, element, declared, attribute] of node.raw.matchAll(/<\/?([\w-]+):|\s(xmlns:[\w.-]+)\s*=|\s([\w-]+):[\w.-]+\s*=/g)) used.add((element ?? declared ?? attribute)!);
+    if (node.prefixes) for (const prefix of node.prefixes) used.add(prefix);
+    else for (const [, element, declared, attribute] of node.raw.matchAll(/<\/?([\w-]+):|\s(xmlns:[\w.-]+)\s*=|\s([\w-]+):[\w.-]+\s*=/g)) used.add((element ?? declared ?? attribute)!);
     out.push(node.raw);
     return;
   }

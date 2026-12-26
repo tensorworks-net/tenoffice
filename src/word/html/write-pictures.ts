@@ -3,6 +3,7 @@
 import { toBase64 } from '../../core/base64.ts';
 import type { Media } from '../../core/document/document.ts';
 import type { Drawing, ImageFill } from '../../core/drawing/model.ts';
+import { withEditedCharts } from '../../core/drawing/object-charts.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { html } from '../../core/html/write.ts';
@@ -20,7 +21,9 @@ const PIXEL = 0.75;
 
 const dataUrl = ({ type, data }: Media): string => `data:${type};base64,${toBase64(data)}`;
 const svgUrl = (svg: string): string => dataUrl({ type: 'image/svg+xml', data: new TextEncoder().encode(svg) });
-const imageOf = (drawing: Drawing): ImageFill | undefined => (drawing.type === 'picture' || drawing.type === 'object' || drawing.type === 'ink' ? drawing.image : undefined);
+// An embedded chart that was edited looks different from its picture.
+const imageOf = (drawing: Drawing): ImageFill | undefined =>
+  (drawing.type === 'picture' || drawing.type === 'ink' || (drawing.type === 'object' && withEditedCharts(drawing) === drawing) ? drawing.image : undefined);
 
 export class PictureWriter {
   readonly #document: WordDocument;

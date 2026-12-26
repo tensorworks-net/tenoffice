@@ -51,6 +51,19 @@ describe('text', () => {
     expect(me.text(0)).toBe('one xthree');
   });
 
+  test('selected text is dragged elsewhere, with Ctrl a copy of it, and a click in it only places the caret', () => {
+    const me = at(on(box('2', 100, 100, 'one two three'), box('3', 100, 300, 'other')));
+    me.drag([letter(me, [0], 0), letter(me, [0], 4)]);
+    const release = me.hold([letter(me, [0], 1), letter(me, [0], 6), letter(me, [0], 8)]);
+    expect([me.selected, me.desk.pointer.goal?.offset]).toEqual(['0: 0-4', 8]);
+    release();
+    expect([me.text(0), me.selected]).toEqual(['two one three', '0: 4-8']);
+    me.drag([letter(me, [0], 5), letter(me, [1], 0)], { ctrlKey: true });
+    expect([me.text(0), me.text(1), me.selected]).toEqual(['two one three', 'one other', '1: 0-4']);
+    me.click(letter(me, [1], 2));
+    expect(me.selected).toBe('1: 2');
+  });
+
   test('dragging goes on from what others have moved, and out of the shape', () => {
     const me = at(on(box('2', 100, 100, 'one two three')));
     const release = me.hold([letter(me, [0], 1), letter(me, [0], 3)]);

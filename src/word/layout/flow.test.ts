@@ -146,6 +146,13 @@ test('words are divided if the document wants it and it is known where', () => {
   expect(divided({ auto: true, zone: 40 })).toEqual(divided({}));
 });
 
+test('Word 2013 does not end a page with a divided word, unless that is allowed', () => { // tdf160518_….docx
+  const starts = (compatibility: object) => texts([paragraph(lines(7)), paragraph('one two three abcdefgh ABCDEFGH ijkl', { widowControl: false })],
+    { settings: { hyphenation: { auto: true }, compatibility } as never, section: { height: 100 } }, { hyphenate: () => [4] }).map((page) => page[0]);
+  expect(starts({ useWord2013TrackBottomHyphenation: '1' })[1]).toBe('one two three abcd-');
+  expect(starts({ useWord2013TrackBottomHyphenation: '1', allowHyphenationAtTrackBottom: '1' })[1]).toBe('efgh ABCDEFGH ijkl');
+});
+
 test('a line with superscript is as high as one without', () => {
   const next = (props: CharacterProps) => places([paragraph([run('a'), run('b', { script: 'super', ...props })]), paragraph('c')])[0]!.at(-1);
   expect(next({})).toBe('10,20 c');

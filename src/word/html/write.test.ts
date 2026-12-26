@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest';
+import { createChart } from '../../core/chart/create.ts';
+import { shownBy } from '../../core/drawing/object-charts.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
@@ -104,6 +106,17 @@ test('shapes are painted if there are fonts for it, and their text is text', asy
   const document = documentOf(paragraph([box('', '1'), box('words', '2')])), text = new TextDecoder().decode(await write(document, { fonts: fixedFonts() }));
   expect(text).toMatch(/<img src="data:image\/svg\+xml;base64,[^"]+" alt="" width="53" height="27">/);
   expect(text).toContain('words');
+});
+
+test('an embedded chart is its picture until somebody edits it', async () => {
+  const chart = createChart('column', { series: [{ values: { values: [1, 2] } }] }), image = { type: 'image', media: 'a.png' }, media = { 'a.png': { type: 'image/png', data: new Uint8Array([1, 2, 3]) } };
+  const object = { type: 'object', id: '1', frame: { x: 0, y: 0, width: 90, height: 60 }, image, ...shownBy(chart) };
+  const shown = async (drawing: object): Promise<string | undefined> => {
+    const inline = { embed: { type: 'drawing', drawing } as unknown as Embed, props: {} };
+    return /<img src="data:([^;]+)/.exec(new TextDecoder().decode(await write({ ...documentOf(paragraph([inline])), media }, { fonts: fixedFonts() })))?.[1];
+  };
+  expect(await shown(object)).toBe('image/png');
+  expect(await shown({ ...object, chart: { ...chart, series: [{ ...chart.series[0]!, values: { values: [1, 9] } }] } })).toBe('image/svg+xml');
 });
 
 test('what cannot be written is told', async () => {

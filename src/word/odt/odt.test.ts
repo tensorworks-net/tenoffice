@@ -136,7 +136,7 @@ test('the glow of a group is that of its shapes, but not on top of each other', 
 
 test('a diagram keeps the room around its shapes', async () => { // shp-inline-shape-access.docx
   const shapes = [{ type: 'shape', id: '2', frame: { x: 10, y: 20, width: 30, height: 10 }, geometry: { preset: 'rect' } }];
-  const diagram = { type: 'drawing', drawing: { type: 'diagram', id: '1', frame: { x: 0, y: 0, width: 100, height: 50 }, shapes } } as unknown as InlineDrawing;
+  const diagram = { type: 'drawing', drawing: { type: 'diagram', id: '1', frame: { x: 0, y: 0, width: 100, height: 50 }, parts: { data: '' }, shapes } } as unknown as InlineDrawing;
   const back = await again(withBody([paragraph([embed(diagram)])]));
   expect((embedsIn(paragraphs(back)[0])[0] as InlineDrawing).drawing.frame).toMatchObject({ width: 100, height: 50 });
 });

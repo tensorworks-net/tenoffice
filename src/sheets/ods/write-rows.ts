@@ -25,6 +25,7 @@ interface Stretch { readonly from: number; readonly to: number; readonly style?:
 export interface WrittenRow { readonly at: number; readonly count: number; readonly info: RowInfo; readonly node: XmlNode }
 
 const NO_INFO: RowInfo = {};
+const PREFIXES = ['table', 'office', 'calcext', 'text', 'xlink']; // of rows that hold nothing but cells
 
 // `titles`: rows that are printed on every page, and so stand by themselves.
 export function* writeRows(input: RowsInput, titles?: readonly [first: number, last: number]): Generator<WrittenRow> {
@@ -47,7 +48,7 @@ export function* writeRows(input: RowsInput, titles?: readonly [first: number, l
     // Rows that are alike wait here for the next one
     let waiting: { readonly at: number; count: number; readonly content: string } | undefined;
     const flush = function* (): Generator<WrittenRow> {
-      if (waiting) yield { at: waiting.at, count: waiting.count, info, node: { raw: `${open}${waiting.count > 1 ? ` table:number-rows-repeated="${waiting.count}"` : ''}>${waiting.content}</table:table-row>` } };
+      if (waiting) yield { at: waiting.at, count: waiting.count, info, node: { raw: `${open}${waiting.count > 1 ? ` table:number-rows-repeated="${waiting.count}"` : ''}>${waiting.content}</table:table-row>`, ...(!things && { prefixes: PREFIXES }) } };
       waiting = undefined;
     };
     const add = function* (at: number, count: number, content: string, isAlone = false): Generator<WrittenRow> {

@@ -180,6 +180,7 @@ interface Parsed {
   readonly digits?: string;
 }
 
+const LONGEST = 10_000;   // letters: Excel allows 255, and of millions `SECTION` could not remember where it had been
 const SECTION = /(?:"[^"]*(?:"|$)|\[[^\]]*(?:\]|$)|[\\_*][^]|[^;])*/y;
 const TOKEN = /"([^"]*)(?:"|$)|\\([^])|_([^])|\*([^])|\[([^\]]{0,255})\]|(general)|(am\/pm|a\/p)|(e[+-])|(y+|m+|d+|h+|s+|e+|g+|b+|aaaa?)|([0#?])|\/([1-9]\d*)|([.,%/@])|([^])/giu;
 
@@ -390,7 +391,7 @@ const USUAL: Readonly<Record<number, readonly Condition[]>> = {
 // The styles that say what a code does: those for some values first, then the one of that name.
 export function writeDataStyle(code: string, name: string): XmlElement[] {
   if (code === BOOLEAN) return [xml('number:boolean-style', { 'style:name': name }, xml('number:boolean'))];
-  const sections = splitCode(code).map(parseSection), main = sections.at(-1)!, others = sections.slice(0, -1);
+  const sections = splitCode(code.slice(0, LONGEST)).map(parseSection), main = sections.at(-1)!, others = sections.slice(0, -1);
   const isText = main.tokens.some(({ kind }) => kind === 'at') || sections.length === 4;
   const parts = others.map((section, i) => writeSection(section, `${name}P${i}`, { 'style:volatile': 'true' }, [], false));
   const map = ({ operator, value }: Condition, i: number): XmlElement =>

@@ -59,6 +59,7 @@ test('fonts of the theme, and which of them by language', () => {
   const theme = { ...createDocument().theme, minor: { latin: 'Aptos', eastAsian: '', complex: '', scripts: { Jpan: 'Yu Mincho' } } };
   const document = documentWith({}, { theme, settings: { ...createDocument().settings, themeLanguages: { eastAsian: 'ja-JP' } } });
   expect(look(document, { font: { latin: '+mn-lt', eastAsian: '+mn-ea' } }).style.font).toMatchObject({ latin: 'Aptos', eastAsian: 'Yu Mincho' });
+  expect(look(document, { font: { latin: '+mn-lt', complex: '+mn-cs' } }).style.font).toMatchObject({ latin: 'Aptos', complex: 'Times New Roman' }); // no such language: not the theme's Latin font
 });
 
 test('text without a color of its own is white on black', () => {

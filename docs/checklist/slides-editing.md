@@ -137,7 +137,7 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Lists from `* `, `- `, `1. `, `a)`, `(i) `, but not in titles, and the corrections that Word has (`input-rules.ts`)
 - [x] Copy, cut and paste of text, cells, drawings and slides, of our own and of other programs, pictures too; cells into cells, the table growing
 - [x] Slides: arrows, Shift and Ctrl to select several, Ctrl and arrows or dragging to move them, with Ctrl to copy; Enter, Delete, Ctrl+D
-- [ ] Selected text dragged elsewhere with the pointer
+- [x] Selected text dragged elsewhere, with Ctrl a copy of it (`dropText`)
 - [ ] Parts of a chart chosen with the pointer: `core/chart/edit` has the commands, and `hitTest` finds the chart only
 - [x] `input.fuzz.test.ts` has random hands work on random presentations while others change them; `test/slides-input.browser.ts` does it in Chromium, Firefox and WebKit
 

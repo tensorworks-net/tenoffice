@@ -2,7 +2,7 @@
 // loaded for them.
 import { entryOf } from '../entries.ts';
 
-const TEXT = /<m:t(?:\s[^>]*)?>([^<]*)<\/m:t>/g, ENTITY = /&(lt|gt|amp|quot|apos);/g;
+const TEXT = /<m:t(?:\s[^<>]*)?>([^<]*)<\/m:t>/g, ENTITY = /&(lt|gt|amp|quot|apos);/g;
 const ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 
 export const equationLetters = (omml: string): string =>

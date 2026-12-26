@@ -15,9 +15,10 @@ import { overStyle, themeFill } from '../paint/look.ts';
 import type { Box } from './boxes.ts';
 import { within } from './constraints.ts';
 import { DEFAULTS } from './data.ts';
-import { diagramSource } from './index.ts';
 import { placeBoxes } from './layout.ts';
+import { settledDiagram } from './settle.ts';
 import { idOf, isSeen, labelOf, shapesOf } from './shapes.ts';
+import { diagramSource } from './source.ts';
 
 export interface DrawnDiagram {
   readonly shapes: readonly Shape[];
@@ -28,7 +29,7 @@ export interface DrawnDiagram {
 
 // Undefined where there is nothing to lay it out by: Office will do it then.
 export function drawDiagram(diagram: DiagramFrame, media: Readonly<Record<string, Media>>, environment: DrawingEnvironment): DrawnDiagram | undefined {
-  const source = diagramSource(diagram, media), { frame } = diagram, placed = source && frame && placeBoxes(source, frame.width, frame.height, environment);
+  const source = diagramSource(...settledDiagram(diagram, media)), { frame } = diagram, placed = source && frame && placeBoxes(source, frame.width, frame.height, environment);
   if (!placed) return undefined;
   const { root } = placed, shapes = shapesOf(placed, source, environment, ''), ids = idsOf([root, ...within(root)]), byName = new Map([...ids].map(([box, id]) => [idOf(box, ''), id]));
   const layout = source.layout.attributes['uniqueId'] ?? '', isReversed = diagram.content?.reversed === true;

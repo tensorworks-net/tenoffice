@@ -95,7 +95,7 @@ test('the border above a row comes on top of a height it has at least, not of an
 });
 
 test('a line thinner than half a point makes no row higher', () => {
-  const row = (width: number) => ({ cells: [{ text: 'a', props: { borders: { top: { style: 'single', width } } } }] });
+  const row = (width: number) => [{ text: 'a', props: { borders: { top: { style: 'single', width } } } }];
   expect(tableOf([table([100], [row(0.25), row(0.5)]), end]).rows.map(({ height }) => height)).toEqual([10, 10.5]);
 });
 
@@ -248,10 +248,10 @@ test('in older documents a table placed on the page is broken at its edge, not a
 
 test('from Word 2013 on the borders of a floating table stand within its place', () => { // floating-table-caption.docx
   const start = { style: 'single', width: 3 }, cell = { text: 'r', props: { borders: { start } } };
-  const across = (compatibilityMode: string) => places([table([40], [[cell]], { floating: IN_TEXT }), paragraph('')],
+  const across = (compatibilityMode: string) => places([table([40], [[cell]], { floating: { ...IN_TEXT, x: { relativeTo: 'margin', offset: 20 } } }), paragraph('')],
     { settings: { compatibility: { compatibilityMode } } })[0]!.filter((line) => line.includes('r'));
-  expect(across('15')).toEqual(['71.5,15 r']);
-  expect(across('14')).toEqual(['70,15 r']);
+  expect(across('15')).toEqual(['31.5,15 r']);
+  expect(across('14')).toEqual(['30,15 r']);
 });
 
 test('the footnotes of a floating table are at the bottom of its page', () => {

@@ -8,7 +8,8 @@ import type { SetEquations } from '../../math/in-text.ts';
 import { rectPath, solid, type Rect, type Scene } from '../../paint/scene.ts';
 import type { Presets } from '../geometry/presets.ts';
 import { drawnShapes } from '../diagram-shapes.ts';
-import type { DiagramFrame, Shape, ShapeStyle } from '../model.ts';
+import type { DiagramFrame, Drawing, ObjectFrame, Shape, ShapeStyle } from '../model.ts';
+import { withEditedCharts } from '../object-charts.ts';
 import type { Theme } from '../theme.ts';
 import type { DrawingEnvironment } from './environment.ts';
 
@@ -27,7 +28,7 @@ export interface Painters {
   readonly space?: DrawingEnvironment['space']; // absent: what stands in space is flat
 }
 
-const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128;
+const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128, DRAWN = 1 << 16; // the last: diagrams with shapes from a file
 const PARTS: { readonly [Name in keyof Painters]-?: readonly [need: number, load: () => Promise<NonNullable<Painters[Name]>>] } = {
   drawings: [DRAWINGS, () => import('./index.ts')],
   presets: [SHAPES, async () => (await import('../geometry/presets.ts')).loadPresets()],
@@ -89,7 +90,7 @@ export function paintingWith(
 }
 
 const isAlike = (one: DiagramFrame, other: DiagramFrame): boolean =>
-  one.id === other.id && one.parts === other.parts && one.frame?.width === other.frame?.width && one.frame?.height === other.frame?.height;
+  one.id === other.id && one.parts === other.parts && one.shapes === other.shapes && one.frame?.width === other.frame?.width && one.frame?.height === other.frame?.height;
 
 // ---- what is in a document ----
 
@@ -124,13 +125,25 @@ function needsIn(value: unknown): number {
 }
 
 const isDiagram = (value: object): value is DiagramFrame => 'type' in value && value.type === 'diagram';
+const isObject = (value: object): value is ObjectFrame => 'type' in value && value.type === 'object';
+
+export const hasDrawnDiagrams = (value: unknown): boolean => (needsIn(value) & DRAWN) !== 0;
+
+// The document with something else for its diagrams that have shapes from a file, wherever they are in it.
+export function mapDrawnDiagrams<T>(value: T, change: (diagram: DiagramFrame) => Drawing): T {
+  if (typeof value !== 'object' || value === null || !hasDrawnDiagrams(value)) return value;
+  if (isDiagram(value)) return change(value) as T;
+  if (Array.isArray(value)) return value.map((item) => mapDrawnDiagrams(item, change)) as T;
+  return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, ELSEWHERE.has(key) ? inner : mapDrawnDiagrams(inner, change)])) as T;
+}
 
 function ownNeeds(value: Readonly<Record<string, unknown>>): number {
   const { type, preset, drawing, table, warp, scene3d, style, effects, backgroundFill } = value;
   if (type === 'chart') return CHARTS;
   if (type === 'math') return EQUATIONS;
+  if (isObject(value) && value.chart) return withEditedCharts(value) === value ? 0 : CHARTS; // its picture, until it was edited
   if (Array.isArray(effects)) return effects.reduce<number>((sum, effect: Theme['effects'][number], i) => (effect.scene3d ? sum | (USED[i + 1] ?? 0) << DEEP : sum), 0);
-  return (isDiagram(value) && !drawnShapes(value) ? DIAGRAMS | SHAPES : 0)
+  return (isDiagram(value) ? (drawnShapes(value) ? 0 : DIAGRAMS | SHAPES) | (value.shapes?.length && value.parts?.drawing !== undefined ? DRAWN : 0) : 0)
     | (typeof preset === 'string' && !PLAIN.has(preset) ? SHAPES : 0)
     | (typeof drawing === 'object' || typeof backgroundFill === 'object' ? DRAWINGS : 0)
     | (type === 'table' && typeof table === 'object' ? TABLES : 0)

@@ -71,10 +71,10 @@ export class SlideInput extends EditorInput<Presentation, PresentationSelection>
     return selection ? this.#desk.pointer.marks(document, selection, look) : [];
   }
 
-  // Undefined: nobody is writing, or something is selected.
+  // Undefined: nobody is writing, or something is selected. While selected text is dragged, where it would go.
   get caret(): SlideCaret | undefined {
-    const { document, selection } = this.#editor, view = this.#desk.view(document);
-    return view && selection && isText(selection) ? caretOf(view, selection) : undefined;
+    const { document, selection } = this.#editor, view = this.#desk.view(document), { goal } = this.#desk.pointer, at = goal ? { anchor: goal, focus: goal } : selection;
+    return view && at && isText(at) ? caretOf(view, at) : undefined;
   }
 
   // For CSS, over a point of the slide. Undefined: over nothing.

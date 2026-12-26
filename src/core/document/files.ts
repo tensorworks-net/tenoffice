@@ -15,6 +15,8 @@ export interface Files<D extends OfficeDocument, Id extends string> {
   readonly readAs?: Readonly<Record<string, Id>>; // files that go by another name
 }
 
+export const TOO_MUCH = 'has something in it that is too long or too deep';
+
 export async function openFile<D extends OfficeDocument, Id extends string>({ noun, formats, readAs = {} }: Files<D, Id>, data: Uint8Array, options: OpenOptions = {}): Promise<D> {
   // If the content does not say what it is, its name may: the reader for that will tell what is wrong with it.
   const found = (await sniffFile(data, options.name))?.format ?? extensionOf(options.name ?? '');
@@ -22,7 +24,13 @@ export async function openFile<D extends OfficeDocument, Id extends string>({ no
   if (!load) throw new DocumentError('unsupported', found ? `This is no ${noun}, but ${found}` : `This is no ${noun}`);
   const { id, read } = await load();
   if (!read) throw new DocumentError('unsupported', `Files of the format ${id} cannot be read`);
-  return read(data, options);
+  try {
+    return await read(data, options);
+  } catch (error) {
+    // What an engine throws when its stack is full or a text or a list longer than it can have; Firefox has its own name for that.
+    if (error instanceof RangeError || (error instanceof Error && error.name === 'InternalError')) throw new DocumentError('damaged', `This ${noun} ${TOO_MUCH}`, { cause: error });
+    throw error;
+  }
 }
 
 export async function saveFile<D extends OfficeDocument, Id extends string>({ noun, formats }: Files<D, Id>, document: D, format: Id, options: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {

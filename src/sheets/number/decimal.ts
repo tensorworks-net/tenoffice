@@ -26,7 +26,9 @@ export const magnitude = (value: number): number => (value === 0 ? 0 : Number(va
 // Undefined if it cannot be shown in so few.
 export function generalText(value: number, width = 11): string | undefined {
   if (value === 0) return '0';
-  const power = magnitude(value), sign = value < 0 ? '-' : '';
+  const sign = value < 0 ? '-' : '', plain = String(Math.abs(value));
+  if (plain.length <= Math.min(width, 15) && !plain.includes('e')) return sign + plain; // nearly all are
+  const power = magnitude(value);
   // Very small numbers are written out only if that shows all their digits.
   if (power < width && (power >= -4 || shortest(value).length - power <= width - 1)) {
     const { whole, fraction } = toDecimal(value, 0, Math.max(0, Math.min(width - Math.max(power, 0) - 2, 14 - power)));

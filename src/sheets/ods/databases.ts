@@ -91,7 +91,7 @@ function rest(element: XmlElement): { readonly extra?: string } {
   return Object.keys(attributes).length || children.length ? { extra: serialize({ name: element.name, attributes, children }) } : {};
 }
 
-const PLAIN_NAME = /^(?![A-Za-z]{1,3}\d+$|[Rr]\d*[Cc]?\d*$|[Cc]\d*$)[\p{L}_\\][\p{L}\p{N}_.\\]*$/u;
+const PLAIN_NAME = /^(?![A-Za-z]{1,3}\d+$|[Rr]\d*(?:[Cc]\d*)?$|[Cc]\d*$)[\p{L}_\\][\p{L}\p{N}_.\\]*$/u;
 
 // What a name of cells can be. Where it is to be written again its own is in `extra`.
 const asName = (name: string): string => (PLAIN_NAME.test(name) ? name : `_${name.replace(/[^\p{L}\p{N}_.\\]/gu, '_')}`);

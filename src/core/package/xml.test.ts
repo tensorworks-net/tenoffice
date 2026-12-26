@@ -177,3 +177,8 @@ test('elements that were taken do not count towards how many there may be', () =
     setLimits(LIMITS);
   }
 });
+
+test('text that says which prefixes it has is not searched for them', () => {
+  const declared = (prefixes?: readonly string[]) => [...writeXml(xml('table:a', null, { raw: '<text:p x:y="1"/>', ...(prefixes && { prefixes }) })).matchAll(/ xmlns:(\w+)=/g)].map(([, prefix]) => prefix);
+  expect([declared(), declared(['text'])]).toEqual([['table', 'text', 'x'], ['table', 'text']]);
+});

@@ -88,8 +88,9 @@ no code with the reader and that Office's own files keep to (`test/strict/art.ts
 - [x] Charts, diagrams and tables: the whole of it on the group, and what older versions see in the group
 - [x] Canvases of Word (`wpc:wpc`): their background is a rectangle in the group for older versions, and is known as that when it is read again
 - [x] For a file that has no theme (`.doc`) the colors and styles of the theme are laid into it (`withoutTheme`)
-- [-] The checksum by which Office notices that an older version has changed a shape (`drs/downrev.xml`): how it is worked out is not published.
-  It is left out, and none of ours is read
+- [x] The package as [MS-OI29500] 3.1.4 has it: the content types of Office, connectors as `p:sp`, and `drs/downrev.xml`. Its checksum is left empty, for which
+  that says that Office goes by the DrawingML `[w]`
+- [-] The checksum by which Office notices that an older version has changed a shape: how it is worked out is not published. When reading, the DrawingML counts
 
 ## Charts and diagrams as shapes
 

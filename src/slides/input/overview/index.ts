@@ -11,11 +11,10 @@
 import { chain, type Path } from '../../../core/document/op.ts';
 import type { Editor } from '../../../core/edit/editor.ts';
 import { EditorInput, isMac, type Commands, type EditorInputOptions, type Press } from '../../../core/text/edit/input/index.ts';
-import { newGuid } from '../../../core/drawing/edit/ids.ts';
 import { selectSlides, type SlideSelection } from '../../edit/context.ts';
 import { settled } from '../../edit/settle.ts';
 import { addSlide, duplicateSlides, moveSlides, removeSlides } from '../../edit/slides.ts';
-import type { SlideEnvironment } from '../../layout/index.ts';
+import { fitting, type SlideEnvironment } from '../../layout/index.ts';
 import type { Presentation } from '../../model.ts';
 import type { PresentationSelection } from '../selection.ts';
 
@@ -23,7 +22,7 @@ export interface OverviewOptions extends EditorInputOptions<Presentation, Presen
   readonly current: () => number;
   readonly slideAt: (event: MouseEvent) => { readonly index: number; readonly isBehind: boolean } | undefined;
   readonly columns?: () => number;         // how many stand beside each other. Default: 1
-  readonly environment: () => SlideEnvironment; // for pictures of what is copied
+  readonly environment: () => SlideEnvironment; // that the slides are painted in
 }
 
 type SlidesEdit = ReturnType<Required<Commands<Presentation, PresentationSelection>>['press']>;
@@ -35,8 +34,8 @@ const indexesOf = ({ slides }: SlideSelection): number[] => slides.map(({ path }
 // The first of them is where a range began, the last where one is.
 const range = (from: number, to: number): SlideSelection => selectSlides(...Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => (to > from ? from + i : from - i)));
 
-export function overviewCommands({ current, slideAt, columns = () => 1, environment }: Omit<OverviewOptions, 'editor'>, dragging: Dragging): Commands<Presentation, PresentationSelection> {
-  const from = newGuid(), to = (selection: SlideSelection): SlidesEdit => ({ ops: [], selection });
+export function overviewCommands({ editor, current, slideAt, columns = () => 1, environment }: OverviewOptions, dragging: Dragging): Commands<Presentation, PresentationSelection> {
+  const to = (selection: SlideSelection): SlidesEdit => ({ ops: [], selection });
   const chosenIn = (selection: PresentationSelection | undefined): SlideSelection => (selection && 'slides' in selection && selection.slides.length ? selection : selectSlides(current()));
   let clipboard: typeof import('../clipboard.ts') | undefined, loading: Promise<typeof import('../clipboard.ts')> | undefined;
   const load = (): Promise<typeof import('../clipboard.ts')> => (loading ??= import('../clipboard.ts').then((all) => (clipboard = all)).catch((problem: unknown) => {
@@ -108,10 +107,10 @@ export function overviewCommands({ current, slideAt, columns = () => 1, environm
       if (!(event.ctrlKey || event.metaKey)) return to(selectSlides(index));
       return to(all.length > 1 ? selectSlides(...all.filter((other) => other !== index)) : chosen);
     },
-    copy: (document, selection) => clipboard?.copied(document, chosenIn(selection), environment(), from),
+    copy: (document, selection) => clipboard?.copied(document, chosenIn(selection), environment(), editor),
     async paste(items, files) {
       const list = (): Path => ['slides', current(), 'shapes'];
-      return (await load()).pasted(items, files, list, from);
+      return (await load()).pasted(items, files, list, editor);
     },
   };
 }
@@ -129,7 +128,7 @@ export class OverviewInput extends EditorInput<Presentation, PresentationSelecti
 
   constructor(options: OverviewOptions) {
     const dragging: Dragging = { goal: undefined }, { through } = options;
-    super({ ...options, through: (document, selection, edit) => settled(document, through?.(document, selection, edit) ?? edit) }, overviewCommands(options, dragging));
+    super({ ...options, through: (document, selection, edit) => settled(document, through?.(document, selection, edit) ?? edit, fitting(options.environment())) }, overviewCommands(options, dragging));
     this.#editor = options.editor;
     this.#dragging = dragging;
     this.#current = options.current;

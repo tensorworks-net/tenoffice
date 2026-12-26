@@ -134,7 +134,7 @@ is as Excel has it where it saved the same workbook in the old format and in the
 - [x] Series in the order of the file, with the colors that their numbers give them; colors by palette, window or document
 - [x] What is automatic: thin black lines, white areas, the palette's colors, fonts by what they are for
 - [x] Places: of the plot and the legend as the old versions stored them, and as the newer ones do beside these. A legend that was as
-  large as its entries is so again, where Excel keeps the box of its old version, which is too small for the entries of today
+  large as its entries is so again, where Excel keeps the box of its old version: nearly the same, but sometimes too small
 - [x] What Excel 2007 and later say in records of their own: looks and texts as DrawingML, layouts, theme, style, and properties such as
   smooth lines, bases of logarithms, and texts over the plot
 - [x] Excel 5: a chart without a frame has the background and the line of its object

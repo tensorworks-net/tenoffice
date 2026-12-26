@@ -2,7 +2,6 @@
 import { chain, type Path } from '../../core/document/op.ts';
 import { drawingsIn, nextDrawing } from '../../core/drawing/edit/keys.ts';
 import { group, ungroup } from '../../core/drawing/edit/lists.ts';
-import { newGuid } from '../../core/drawing/edit/ids.ts';
 import { drawingAt, type DrawingSelection } from '../../core/drawing/edit/places.ts';
 import { pressDrawings, turnDrawings } from '../../core/drawing/edit/press.ts';
 import type { SnapOptions } from '../../core/drawing/edit/snap.ts';
@@ -38,7 +37,6 @@ type PresentationEdit = ReturnType<Required<PresentationCommands>['press']>;
 export class Desk {
   readonly #options: SlideInputOptions;
   readonly pointer: SlidePointer;
-  readonly from = newGuid();               // the name of this presentation, for what is copied
   diagrams: Diagrams | undefined;
   clipboard: typeof import('./clipboard.ts') | undefined;
   #diagrams: Promise<void> | undefined;
@@ -73,7 +71,7 @@ export class Desk {
 
 const NO_TEXT = { text: '', from: 0, to: 0 };
 
-export function slideCommands({ pointAt, rules }: Pick<SlideInputOptions, 'pointAt' | 'rules'>, desk: Desk): PresentationCommands {
+export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions, 'editor' | 'pointAt' | 'rules'>, desk: Desk): PresentationCommands {
   const { pointer } = desk, to = (selection: PresentationSelection | undefined) => selection && { ops: [], selection };
   let column: { readonly x?: number; readonly selection: TextSelection } | undefined; // that the caret keeps to from line to line
 
@@ -125,8 +123,8 @@ export function slideCommands({ pointAt, rules }: Pick<SlideInputOptions, 'point
       return isText(selection) ? pressText(document, selection, press) : isDrawn(selection) ? pressDrawn(document, selection, press) : undefined;
     },
     point: (document, selection, pressed) => pointer.point(document, selection, pressed, pointAt(pressed.event)),
-    copy: (document, selection) => desk.clipboard?.copied(document, selection, desk.view(document)!.environment, desk.from),
-    paste: async (clipboard, files) => (await desk.loadClipboard()).pasted(clipboard, files, () => desk.list(), desk.from),
+    copy: (document, selection) => desk.clipboard?.copied(document, selection, desk.view(document)!.environment, editor),
+    paste: async (clipboard, files) => (await desk.loadClipboard()).pasted(clipboard, files, () => desk.list(), editor),
   };
 
   function optionsOf(document: Presentation) { return onSlides(document, desk.view(document)?.environment.presets); }

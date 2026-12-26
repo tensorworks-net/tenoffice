@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { applyAll } from '../src/core/document/op.ts';
+import { applyAll, get } from '../src/core/document/op.ts';
 import { caret, textsIn, typeText } from '../src/core/text/edit/index.ts';
 import { blockStarts, isParagraph, plainText, type RichText } from '../src/core/text/text.ts';
 import { read, write, type AnyDocument } from '../src/index.ts';
@@ -33,8 +33,7 @@ const kindOf = (path: readonly (string | number)[]): string => path.map((key, i)
 
 // The object a text is in, without its long parts.
 function around(document: AnyDocument, path: readonly (string | number)[]): string {
-  const holder = path.slice(0, -1).reduce<unknown>((value, key) => (value as Record<string | number, unknown> | undefined)?.[key], document);
-  return JSON.stringify(holder, (key, value: unknown) => (key === 'text' || key === 'content' ? undefined : typeof value === 'string' ? value.slice(0, 60) : value))?.slice(0, 700) ?? '';
+  return JSON.stringify(get(document, path.slice(0, -1)), (key, value: unknown) => (key === 'text' || key === 'content' ? undefined : typeof value === 'string' ? value.slice(0, 60) : value))?.slice(0, 700) ?? '';
 }
 
 interface Lost { count: number; readonly files: Set<string> }
@@ -49,19 +48,21 @@ const add = (to: Map<string, Lost>, what: string, file: string): void => {
 async function check(file: string, format: string, password?: string): Promise<number> {
   let document: AnyDocument;
   try { document = await read(new Uint8Array(readFileSync(join(LAB, 'corpus', file))), { name: file, ...(password && { password }) }); } catch { return 0; } // whether it opens is for others to check
-  const texts = [...textsIn(document)], typed: string[] = [];
+  const texts = [...textsIn(document)], typed: string[] = [], holders: string[] = [];
   // From behind: what is in a text is named by where it stands there.
   for (let i = texts.length - 1; i >= 0; i--) {
     const { path, text } = texts[i]!, at = placeIn(text);
-    if (at === undefined || path.at(-1) === 'code') continue; // nobody types into the instructions of a field
+    // Nobody types into the instructions of a field, or into a cell that is covered by a merged one.
+    if (at === undefined || path.at(-1) === 'code' || path.some((key, i) => key === 'cells' && (get(document, path.slice(0, i + 2)) as { props?: { merge?: string } }).props?.merge === 'continue')) continue;
     document = applyAll(document, typeText(document, caret(path, at), mark(i)).ops);
     typed[i] = kindOf(path);
+    if (values.exact) holders[i] = around(document, path); // now, for what is typed before it moves it
   }
   const warnings: string[] = [], again = await read(await write(document as never, format as never, { onWarning: ({ message }) => { warnings.push(message); } }), { name: `x.${format}` });
   const said = [...textsIn(again)].map(({ text }) => plainText(text)).join('\n');
   typed.forEach((kind, i) => {
     if (said.includes(mark(i))) return;
-    if (values.exact) console.log(`${texts[i]!.path.join('/')}: ${JSON.stringify(plainText(texts[i]!.text).slice(0, 70))}\n    in ${around(document, texts[i]!.path)}`);
+    if (values.exact) console.log(`${texts[i]!.path.join('/')}: ${JSON.stringify(plainText(texts[i]!.text).slice(0, 70))}\n    in ${holders[i]}`);
     add(lost, `${format} ${kind}${warnings.length ? `   (warned: ${[...new Set(warnings)].join('; ').slice(0, 90)})` : ''}`, file);
   });
   return Object.keys(typed).length;

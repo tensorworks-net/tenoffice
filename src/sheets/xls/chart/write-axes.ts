@@ -15,6 +15,7 @@ export interface AxisTarget extends TextTarget {
 
 const START_OBJECT = 0x854, END_OBJECT = 0x855, UNIT_TEXT = 0x10;
 const BLACK = { rgb: '000000' };
+const ON = 4;                              // of the line of an axis: the axis is there, even if its line is not drawn
 
 // `other` is the axis that stands on this one.
 export function writeAxis(target: AxisTarget, axis: Axis, kind: number, other: Axis | undefined, wall: Wall | undefined): void {
@@ -42,8 +43,7 @@ export function writeAxis(target: AxisTarget, axis: Axis, kind: number, other: A
     };
     const own = (look: ShapeLook, given: ChartLook): ChartLook => over(spelled(look), given);
     const shown = hidden ? { line: { fill: { type: 'none' } } } as const : own(automatic.axis, axis);
-    const isShown = shown.line?.fill?.type !== 'none';
-    line('line', shown, isShown ? 4 : 0);
+    line('line', shown, hidden ? 0 : ON);
     if (majorGridlines) line('major', own(automatic.majorGridlines, majorGridlines));
     if (minorGridlines) line('minor', own(automatic.minorGridlines, minorGridlines));
     if (wall) {

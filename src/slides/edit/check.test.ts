@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest';
+import { newChart, setTitle } from '../../core/chart/edit/index.ts';
 import { table } from '../../core/drawing/edit/index.ts';
-import type { Drawing, Group, Shape } from '../../core/drawing/model.ts';
+import type { Drawing, Group, ObjectFrame, Shape } from '../../core/drawing/model.ts';
+import { shownBy } from '../../core/drawing/object-charts.ts';
 import { applyAll } from '../../core/document/op.ts';
-import { richText } from '../../core/text/text.ts';
+import { plainText, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide, SlideComment, TimeNode } from '../model.ts';
 import { addAnimation, animationsOf } from './animations.ts';
@@ -23,6 +25,15 @@ function mended(broken: Presentation, ...faults: string[]): Presentation {
   expect(repair(whole)).toEqual([]);
   return whole;
 }
+
+test('the chart of an embedded object is edited like any other, and only put right from then on', () => {
+  const chart = newChart('column'), { series: [first, ...others] } = chart, broken = { ...chart, series: [first!, { ...others[0]!, index: first!.index }] };
+  const object: Drawing = { type: 'object', id: '2', frame: { x: 0, y: 0, width: 10, height: 10 }, program: 'MSGraph.Chart.8', ...shownBy(broken) }, read = deck(slide('256', object));
+  expect([[...validate(read)], repair(read)]).toEqual([[], []]);
+  const edited = applyAll(read, setTitle(read, { path: ['slides', 0, 'shapes', 0] }, 'Sold').ops);
+  expect(plainText((edited.slides[0]!.shapes[0] as ObjectFrame).chart!.title!.text!)).toBe('Sold\n');
+  mended(edited, 'the chart 2');
+});
 
 test('a new presentation has nothing wrong with it', () => {
   expect([...validate(blank)]).toEqual([]);

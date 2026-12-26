@@ -1,5 +1,6 @@
 // A damaged document on its whole way: read, laid out, painted, drawn as SVG and PDF, written and read again. Runs in a
 // process of its own, for `tools/fuzz.ts` to end it if it does not come back; tells it where it is and what went wrong.
+import { TOO_MUCH } from '../../src/core/document/files.ts';
 import { DocumentError } from '../../src/core/error.ts';
 import type { OfficeDocument } from '../../src/core/document/document.ts';
 import { parseXml } from '../../src/core/package/xml.ts';
@@ -49,7 +50,11 @@ export async function through({ data, app, format, name }: Try, say: (said: Said
     say({ step: name });
     const start = process.cpuUsage(), before = process.memoryUsage.rss();
     let result: T | undefined, wrong: string | undefined;
-    try { result = await run(); } catch (error) { if (!(error instanceof DocumentError && allowed(error))) wrong = where(error); }
+    try { result = await run(); } catch (error) {
+      // What `openFile` made of it is no excuse here: somewhere a limit is missing.
+      if (error instanceof DocumentError && error.message.endsWith(TOO_MUCH)) wrong = where(error.cause);
+      else if (!(error instanceof DocumentError && allowed(error))) wrong = where(error);
+    }
     const { user, system } = process.cpuUsage(start), ms = (user + system) / 1000, mb = (process.memoryUsage.rss() - before) / 2 ** 20;
     say({ step: name, took: `${ms.toFixed(0)} ms, ${mb.toFixed(0)} MB more${wrong ? '' : result === undefined ? ', refused' : ''}` });
     if (wrong) say({ step: name, wrong });

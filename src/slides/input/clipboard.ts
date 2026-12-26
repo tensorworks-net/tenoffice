@@ -22,6 +22,14 @@ import { empty, write } from './text.ts';
 
 type PresentationCommand = Command<Presentation, PresentationSelection>;
 
+// Which presentation something was copied from. What is pasted there again keeps its links to slides.
+const names = new WeakMap<object, string>();
+function nameOf(editor: object): string {
+  const name = names.get(editor) ?? newGuid();
+  names.set(editor, name);
+  return name;
+}
+
 // ---- copying ----
 
 // Some browsers only take along the types that they know, and then what was copied here last is known by a mark in its HTML.
@@ -33,8 +41,8 @@ function clipboardOf(copied: Copied, html: string, text: string): Clipboard {
   return { [CLIP_TYPE]: writeClip(copied), 'text/html': html.replace('<head>', `<head><meta name="tenoffice" content="${mark}">`), 'text/plain': text };
 }
 
-// `from`: which presentation this is. What is pasted there again keeps its links to slides.
-export function copied(document: Presentation, selection: PresentationSelection, environment: SlideEnvironment, from: string): Clipboard | undefined {
+export function copied(document: Presentation, selection: PresentationSelection, environment: SlideEnvironment, editor: object): Clipboard | undefined {
+  const from = nameOf(editor);
   if (isText(selection)) return areCells(selection) ? ofCells(document, selection, environment, from) : ofText(document, selection);
   const clip = isDrawn(selection) ? copyDrawings(document, selection, from) : copySlides(document, selection, from);
   return clip && clipboardOf({ clip }, clipHtml(clip, environment), plainOf(clip));
@@ -63,9 +71,9 @@ const plainOf = ({ content: { slides } }: Clip): string => slides.map(({ shapes 
 
 // `list`: the drawings of the slide that is seen, where all goes that is no text or for which there is none. By the time that the
 // command is run the presentation may be another one than when it was asked for.
-export async function pasted(clipboard: Clipboard, files: readonly File[], list: () => Path | undefined, from: string): Promise<PresentationCommand | undefined> {
+export async function pasted(clipboard: Clipboard, files: readonly File[], list: () => Path | undefined, editor: object): Promise<PresentationCommand | undefined> {
   const { [CLIP_TYPE]: source, 'text/html': html, 'text/plain': text } = clipboard, own = source ? readClip(source) : last && html?.includes(last.mark) ? last.copied : undefined;
-  if (own) return (document, selection) => ofOwn(document, selection, own, list(), from);
+  if (own) return (document, selection) => ofOwn(document, selection, own, list(), nameOf(editor));
   const pictures = files.filter(({ type }) => type.startsWith('image/'));
   if (pictures.length && (!html || isPicture(html))) return ofPictures(await Promise.all(pictures.map(async (file) => pictureFrom(new Uint8Array(await file.arrayBuffer()), file.type, file.name))), list);
   if (html) return (document, selection) => ofHtml(document, selection, html, list());
@@ -76,7 +84,7 @@ export async function pasted(clipboard: Clipboard, files: readonly File[], list:
 const onSlide = <T>(document: Presentation, list: Path | undefined, paste: (list: Path) => T): T | undefined => (list && get(document, list) ? paste(list) : undefined);
 
 // A picture out of a browser comes with a page that only says where it was from.
-const isPicture = (html: string): boolean => /<img\b/i.test(html) && !/[^\s]/.test(html.replace(/<!--.*?-->|<(style|title)\b.*?<\/\1>|<[^>]*>/gis, ''));
+const isPicture = (html: string): boolean => piecesOfHtml(html).every((piece) => 'picture' in piece);
 
 const ofPictures = (pictures: readonly Media[], list: () => Path | undefined): PresentationCommand => (document, selection) => onSlide(document, list(), (list) =>
   chain<Presentation, PresentationSelection>(document, selection, ...pictures.map((media) => (document: Presentation, selection: PresentationSelection) =>

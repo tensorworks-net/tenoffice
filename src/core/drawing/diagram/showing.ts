@@ -6,8 +6,8 @@ import type { DiagramFrame } from '../model.ts';
 import { boxesOf, type Box } from './boxes.ts';
 import { within } from './constraints.ts';
 import { readData } from './data.ts';
-import { diagramSource } from './index.ts';
 import { captionsOf, idOf } from './shapes.ts';
+import { diagramSource } from './source.ts';
 
 export type Shown = ReadonlyMap<string, readonly number[]>; // by the id of the shape: the points in its text, by their places in the outline
 

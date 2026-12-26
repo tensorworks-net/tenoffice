@@ -3,7 +3,9 @@
 import { faultsOfChart, repairChart } from '../../core/chart/edit/check.ts';
 import { faultsOfDiagram, repairDiagram } from '../../core/drawing/edit/diagram/check.ts';
 import { Draft, everyDrawing, faultsOf, repairTable } from '../../core/drawing/edit/index.ts';
+import type { Chart } from '../../core/chart/model.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
+import { withEditedCharts } from '../../core/drawing/object-charts.ts';
 import type { Op, Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
 import { edited, textProblems, textsIn } from '../../core/text/edit/index.ts';
@@ -32,6 +34,10 @@ function twice<T>(items: Iterable<T>): T[] {
   for (const item of items) { if (seen.has(item)) found.push(item); seen.add(item); }
   return found;
 }
+
+// The chart that an embedded object shows is left as it is until somebody edits it: put right, it would no longer be what the object says.
+const chartOf = (drawing: Drawing): Chart | undefined => (drawing.type === 'chart' || (drawing.type === 'object' && withEditedCharts(drawing) !== drawing) ? drawing.chart : undefined);
+
 // Which place an empty placeholder keeps free.
 const placeOf = (drawing: Drawing): string | undefined => (isEmptyPlaceholder(drawing) ? `${drawing.placeholder.type} ${drawing.placeholder.index ?? 0}` : undefined);
 
@@ -65,7 +71,8 @@ function* faultsOfSheet({ shapes, timing, comments = [] }: AnySheet, authors: Pr
     if (frame && !([frame.x, frame.y, frame.width, frame.height, frame.rotation ?? 0].every(Number.isFinite) && frame.width >= 0 && frame.height >= 0)) yield `the shape ${id} has the frame ${JSON.stringify(frame)}`;
     if (drawing.type === 'group' && !drawing.children.length) yield `the group ${id} is empty`;
     if (drawing.type === 'table') for (const fault of faultsOf(drawing.table)) yield `the table ${id} ${fault}`;
-    if (drawing.type === 'chart') for (const fault of faultsOfChart(drawing.chart)) yield `the chart ${id} ${fault}`;
+    const chart = chartOf(drawing);
+    if (chart) for (const fault of faultsOfChart(chart)) yield `the chart ${id} ${fault}`;
     if (drawing.type === 'diagram') for (const fault of faultsOfDiagram(drawing)) yield `the diagram ${id} ${fault}`;
     if (drawing.type === 'shape') for (const end of ends(drawing)) if (!ids.has(drawing.connector![end]!.shape)) yield `the connector ${id} joins a shape that is not there`;
   }
@@ -152,7 +159,7 @@ function repairSheet(draft: Draft<Presentation>, path: Path): void {
       if (drawing.frame?.rotation !== undefined && !Number.isFinite(drawing.frame.rotation)) draft.set([...own, 'frame', 'rotation'], undefined);
       if (drawing.type === 'group') mend([...own, 'children']);
       if (drawing.type === 'table') repairTable(draft, own);
-      if (drawing.type === 'chart') repairChart(draft, [...own, 'chart']);
+      if (chartOf(drawing)) repairChart(draft, [...own, 'chart']);
       if (drawing.type === 'diagram') repairDiagram(draft, own);
     }
   };

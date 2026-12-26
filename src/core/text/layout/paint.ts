@@ -32,7 +32,7 @@ function paintLine(line: Line, x: number, y: number): Item[] {
     const fill = group[0]!.style.fillAt!(around(group, x, y));
     for (const fragment of group) items.push(...withEffects(fragment, content(fragment, line, x, y, fill), x, y));
   }
-  for (const group of stretches(visible, ({ style }) => style.strike, (a, b) => a.style.strike === b.style.strike
+  for (const group of stretches(visible, ({ style, hangs }) => (hangs ? undefined : style.strike), (a, b) => a.style.strike === b.style.strike
     && a.baseline === b.baseline && sizeOf(a) === sizeOf(b) && a.style.fill === b.style.fill)) {
     items.push(...strike(group, x, y));
   }
@@ -181,8 +181,8 @@ const UNDERLINES: Readonly<Record<Exclude<UnderlineStyle, 'none'>, Look>> = {
   wave: { wave: true }, wavyHeavy: { wave: true, weight: 2 }, wavyDouble: { wave: true, double: true },
 };
 
-function underlineOf({ style: { underline }, text, kind }: Fragment): TextStyle['underline'] {
-  if (!underline || underline.style === 'none' || (underline.style === 'words' && (kind !== 'text' || !/\S/.test(text ?? ''))))
+function underlineOf({ style: { underline }, text, kind, hangs }: Fragment): TextStyle['underline'] {
+  if (!underline || hangs || underline.style === 'none' || (underline.style === 'words' && (kind !== 'text' || !/\S/.test(text ?? ''))))
     return undefined;
   return underline;
 }

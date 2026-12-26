@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import type { Chart } from '../../core/chart/model.ts';
 import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
+import { shownBy } from '../../core/drawing/object-charts.ts';
 import { encodePng } from '../../core/image/png.ts';
 import { isRichText, paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { readChartObject } from '../../core/ole/chart/object.ts';
@@ -322,6 +323,8 @@ test('an axis that is not shown is there all the same, and the units of one have
   const { axes } = await chartAgain({ ...CHART, axes: [{ ...across!, hidden: true }, { ...up!, displayUnits: { unit: 'thousands', label: { text: richText('In thousands') } } }] });
   expect(axes).toMatchObject([{ hidden: true }, { displayUnits: { unit: 'thousands' } }]);
   expect(axes[1]!.hidden).toBeUndefined();
+  const line = { fill: { type: 'none' } } as const, bare = (await chartAgain({ ...CHART, axes: [{ ...across!, line }, up!] })).axes[0]!;
+  expect([bare.line, bare.hidden]).toEqual([line, undefined]);
   expect(plainText(axes[1]!.displayUnits!.label!.text!)).toBe('In thousands');
   expect((await chartAgain({ ...CHART, axes: [] })).axes).toMatchObject([{ type: 'category', hidden: true }, { type: 'value', hidden: true }]);
 });
@@ -362,6 +365,14 @@ test('a chart in the file of an embedded object has the number format of its cel
     for (const row of [1, 2, 3]) grid.cell(row, 1, { value: row, format: { number: '#,##0.000' } });
   }, { drawings: [{ anchor: { x: 0, y: 0, width: 600, height: 400 }, drawing: { type: 'chart', id: '1', chart: CHART } }] }));
   expect(readChartObject(file)!.chart.series.map(({ values }) => values?.format)).toEqual(['#,##0.000', undefined]);
+});
+
+test('an embedded object whose chart was edited is a chart', async () => {
+  const object = { type: 'object', id: '1', program: 'Excel.Chart.8', ...shownBy(CHART) } as const, anchor = { x: 0, y: 0, width: 600, height: 400 };
+  const typeOf = async (chart: Chart): Promise<string> =>
+    (await sheetAgain(() => {}, { drawings: [{ anchor, drawing: { ...object, chart } }] })).drawings![0]!.drawing.type;
+  expect(await typeOf({ ...CHART, title: { text: richText('Other') } })).toBe('chart');
+  expect(await typeOf(CHART)).not.toBe('chart');
 });
 
 test('categories that a filter hides are there again, and that is told', async () => {

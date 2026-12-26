@@ -26,7 +26,7 @@ export function readLatent(info: Reader, count: number): string | undefined {
 }
 
 export function writeLatent(latent: string | undefined): { readonly count: number; readonly data: Uint8Array } {
-  const [head = '', ...exceptions] = latent?.match(/<w:(?:latentStyles|lsdException)\b[^>]*>/g) ?? [];
+  const [head = '', ...exceptions] = latent?.match(/<w:(?:latentStyles|lsdException)\b[^<>]*>/g) ?? [];
   const bitsOf = (tag: string, name: 0 | 1, usual: number): number => WORDS.reduce((bits, word) => {
     const [, , shift, mask] = word, value = new RegExp(`\\bw:${word[name]}="([^"]*)"`).exec(tag)?.[1];
     return value === undefined ? bits : (bits & ~(mask << shift)) | (((/^(true|on)$/.test(value) ? 1 : Number.parseInt(value, 10) || 0) & mask) << shift);

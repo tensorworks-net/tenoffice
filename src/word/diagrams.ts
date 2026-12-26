@@ -2,6 +2,8 @@
 import { loadDiagrams, type FindDiagram } from '../core/drawing/ooxml/diagrams.ts';
 import type { WordDocument } from './model.ts';
 
+export { settleDiagrams } from '../core/drawing/ooxml/diagrams.ts'; // before they are looked for
+
 export async function findDiagrams(document: WordDocument): Promise<FindDiagram | undefined> {
   const layOut = await loadDiagrams(document), { theme, settings: { colorMap } } = document;
   if (!layOut) return undefined;

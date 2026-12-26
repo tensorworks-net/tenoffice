@@ -356,7 +356,10 @@ export interface WriteXmlOptions {
 }
 
 // A document: the namespaces it uses are declared on its root.
-export function writeXml(root: XmlElement, options: WriteXmlOptions = {}): string {
+export const writeXml = (root: XmlElement, options?: WriteXmlOptions): string => writeXmlPieces(root, options).join('');
+
+// The same in pieces, for what is too long to be in memory as a whole (see `packText`).
+export function writeXmlPieces(root: XmlElement, options: WriteXmlOptions = {}): readonly string[] {
   const { declaration = true, prefix: bare } = options;
   const used = new Set<string>(options.declare);
   const strip = bare ? `${bare}:` : undefined;
@@ -372,7 +375,8 @@ export function writeXml(root: XmlElement, options: WriteXmlOptions = {}): strin
     if (prefix !== bare || attributesUse(root, prefix)) xmlns += ` xmlns:${prefix}="${uri}"`;
   }
   out[0] += xmlns;
-  return (declaration ? '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' : '') + out.join('');
+  if (declaration) out[0] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${out[0]}`;
+  return out;
 }
 
 // Attributes never have a default namespace, so a bare prefix still has to be declared if an attribute uses it.

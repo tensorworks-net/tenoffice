@@ -57,6 +57,13 @@ test('values, formulas and formats are the same after writing', async () => {
   expect(cells(sheet)).toEqual(cells(workbook.sheets[0]));
 });
 
+test('a sheet that is read in pieces is the same as one that is read at once', async () => {
+  const text = (row: number) => `${row} ${'äß漢😀'.repeat(row % 9)}`, workbook = withGrid((grid) => { for (let row = 0; row < 12_000; row++) { grid.cell(row, 0, { value: text(row) }); grid.cell(row, 1, { value: row / 8 }); } });
+  const written = await ods.write!(workbook), size = readZip(written).get('content.xml')!.size, { grid } = (await ods.read!(written)).sheets[0]!;
+  expect(size).toBeGreaterThan(2 ** 21);
+  expect(Array.from({ length: 12_000 }, (_, row) => row).filter((row) => grid.cell(row, 0)?.value !== text(row) || grid.cell(row, 1)?.value !== row / 8)).toEqual([]);
+});
+
 test('text with several looks in one cell', async () => {
   const value = richText([{ type: 'paragraph', props: {}, content: [{ text: 'plain ', props: {} }, { text: 'bold', props: { bold: true } }] }]);
   const { sheets: [sheet] } = await again(withGrid((grid) => grid.cell(0, 0, { value })));

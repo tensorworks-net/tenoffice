@@ -46,5 +46,7 @@ export function restIsEmpty({ lines }: ParagraphLayout, count: number, takesMark
   return !takesMark && count === lines.length - 1 && onlyMark(lines[count]!);
 }
 
+// With a hyphen that is not in the text.
+export const isDivided = ({ fragments }: Line): boolean => fragments.some(({ text, start, end }) => text === '-' && start === end);
 export const breaksHere = ({ ends }: Line): boolean => ends === 'page' || ends === 'column';
 export const onlyMark = ({ fragments }: Line): boolean => fragments.every((fragment) => fragment.kind === 'mark' || !fragment.width);

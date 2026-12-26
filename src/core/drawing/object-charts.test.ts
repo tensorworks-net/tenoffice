@@ -18,7 +18,9 @@ test('an object whose chart nobody touched stays what it is, also after it was s
 test('an object whose chart was edited becomes the chart, which gets a workbook when it is written', () => {
   const edited = { ...chart, title: { text: richText('Sales by month') } };
   const { id, name, frame } = object, expected = { type: 'chart', id, name, frame, chart: { ...edited, workbook: { edited: true } } };
-  expect(withEditedCharts({ ...object, chart: edited })).toEqual(expected);
+  const changed = { ...object, chart: edited };
+  expect(withEditedCharts(changed)).toEqual(expected);
+  expect(withEditedCharts(changed)).toBe(withEditedCharts(changed));
   const group = (child: ObjectFrame): Group => ({ type: 'group', id: '1', inner: { x: 0, y: 0, width: 1, height: 1 }, children: [child] }), untouched = group(object);
   expect(withEditedCharts(group({ ...object, chart: edited }))).toMatchObject({ children: [expected] });
   expect(withEditedCharts(untouched)).toBe(untouched);

@@ -85,7 +85,7 @@ export function writeLine(target: LookTarget, line: Line | undefined, flags = 0)
   const { records, palette } = target, color = line?.fill?.type === 'none' ? undefined : colorOf(line?.fill) ?? BLACK;
   const width = line?.width ?? 0.75;
   records.record(C.LineFormat, (out) => {
-    if (!color) return out.u32(0).u16(NO_LINE).u16(0xffff).u16(8 | (flags & ~4)).u16(TEXT);
+    if (!color) return out.u32(0).u16(NO_LINE).u16(0xffff).u16(8 | flags).u16(TEXT);
     const gray = line?.fill?.type === 'pattern' ? GRAYS.indexOf(line.fill.preset as (typeof GRAYS)[number]) + 6 : 0;
     const dash = gray > 5 ? gray : (typeof line?.dash === 'string' && entryOf(NUMBERS, line.dash)) || 0;
     const number = palette.number(color, TEXT);

@@ -2,7 +2,7 @@
 // it by what `hitTest` says is there: `{ path: ['slides', 0, 'shapes', 2], element: { element: 'series', series: 1 } }`.
 import type { Edit, Path } from '../../document/op.ts';
 import { Draft } from '../../drawing/edit/draft.ts';
-import type { ChartFrame } from '../../drawing/model.ts';
+import type { ChartFrame, ObjectFrame } from '../../drawing/model.ts';
 import { countOf as categoriesOf } from '../filter.ts';
 import type { Chart, Series } from '../model.ts';
 import { isNewer, type ChartElement } from '../paint/elements.ts';
@@ -17,8 +17,8 @@ export interface ChartSelection {
 export type Change<T> = { readonly [K in keyof T]?: T[K] | null }; // null takes it away: it is automatic again
 
 export function chartIn(document: unknown, { path }: ChartSelection): Chart | undefined {
-  const drawing = new Draft(document).get<ChartFrame>(path);
-  return drawing?.type === 'chart' ? drawing.chart : undefined;
+  const drawing = new Draft(document).get<ChartFrame | ObjectFrame>(path);
+  return drawing?.type === 'chart' || drawing?.type === 'object' ? drawing.chart : undefined; // an embedded object may show one
 }
 
 // Runs a command on the selected chart. `at` leads to the chart. What it gives is selected afterwards, or else

@@ -4,9 +4,9 @@
 import { resolveColor, toHex, type Color, type ColorContext } from '../color.ts';
 import type { KeptPart, Media, WriteOptions } from '../document/document.ts';
 import { entryOf } from '../entries.ts';
-import { serialize, writeXml, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
+import { serialize, writeXml, writeXmlPieces, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
 import { lockOdf } from '../package/unlock.ts';
-import { writeZip, type ZipFile } from '../package/zip.ts';
+import { packText, writeZip, type PackedFile, type ZipFile } from '../package/zip.ts';
 import { writeFontFace } from './character.ts';
 import { OdfMediaWriter } from './media.ts';
 import { MIME } from './package.ts';
@@ -176,8 +176,10 @@ export class OdfOutput {
       return encode(writeXml(xml('office:document', { ...version, 'office:mimetype': MIME + kind }, metadata, settings, scripts, this.#faces, common,
         xml('office:automatic-styles', null, this.master.elements, this.content.elements), masters, inBody), DECLARED));
     }
-    const files: { name: string; type: string; data: Uint8Array }[] = [
-      { name: 'content.xml', type: 'text/xml', data: encodeXml(xml('office:document-content', version, scripts, this.#faces, xml('office:automatic-styles', null, this.content.elements), inBody)) },
+    // The content may be longer than there is room for a second time, so it is compressed as it is written.
+    const content = xml('office:document-content', version, scripts, this.#faces, xml('office:automatic-styles', null, this.content.elements), inBody);
+    const files: ({ readonly type: string } & (ZipFile | PackedFile))[] = [
+      { type: 'text/xml', ...(password ? { name: 'content.xml', data: encodeXml(content) } : packText('content.xml', writeXmlPieces(content, DECLARED))) },
       { name: 'styles.xml', type: 'text/xml', data: encodeXml(xml('office:document-styles', version, this.#faces, common, xml('office:automatic-styles', null, this.master.elements), masters)) },
       { name: 'meta.xml', type: 'text/xml', data: encodeXml(xml('office:document-meta', version, metadata)) },
       { name: 'settings.xml', type: 'text/xml', data: encodeXml(xml('office:document-settings', version, settings ?? xml('office:settings'))) },
@@ -189,12 +191,13 @@ export class OdfOutput {
     });
     const names = new Set(files.map(({ name }) => name));
     for (const [name, { type, data }] of Object.entries(kept)) if (!names.has(name) && !name.startsWith('office:') && name !== 'mimetype') files.push({ name, type, data });
-    return writeZip(await lockOdf(pack(MIME + kind, files, directories), password));
+    const all = pack(MIME + kind, files, directories);
+    return writeZip(password ? await lockOdf(all.filter((file): file is ZipFile => 'data' in file), password) : all);
   }
 }
 
 // All files of a package: its type first, readable without unpacking, and the list of its files last.
-export function pack(type: string, files: readonly { readonly name: string; readonly type: string; readonly data: Uint8Array }[], directories: readonly { readonly path: string; readonly type: string }[] = []): ZipFile[] {
+export function pack(type: string, files: readonly ({ readonly type: string } & (ZipFile | PackedFile))[], directories: readonly { readonly path: string; readonly type: string }[] = []): (ZipFile | PackedFile)[] {
   const entry = (path: string, media: string): XmlElement => xml('manifest:file-entry', { 'manifest:full-path': path, 'manifest:version': path === '/' ? VERSION : undefined, 'manifest:media-type': media });
   const manifest = xml('manifest:manifest', { 'manifest:version': VERSION },
     entry('/', type), directories.map(({ path, type: inner }) => entry(path, inner)), files.filter(({ name }) => !name.startsWith('META-INF/')).map(({ name, type: media }) => entry(name, media)));

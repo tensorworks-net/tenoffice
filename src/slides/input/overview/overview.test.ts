@@ -16,7 +16,7 @@ const named = (...names: readonly string[]): Presentation => ({ ...blank, slides
 function sit(columns = 1) {
   const editor = editPresentation<PresentationSelection>(named('a', 'b', 'c', 'd', 'e')), dragging: Dragging = { goal: undefined };
   const commands = overviewCommands({
-    current: () => 0, columns: () => columns, environment: () => ({ fonts: fixedFonts(), ...painters }),
+    editor, current: () => 0, columns: () => columns, environment: () => ({ fonts: fixedFonts(), ...painters }),
     slideAt: ({ clientY }) => { const index = Math.floor(clientY / 10); return index >= 0 && index < editor.document.slides.length ? { index, isBehind: clientY % 10 >= 5 } : undefined; },
   }, dragging) as Required<Commands<Presentation, PresentationSelection>>;
   const done = (edit: ReturnType<typeof commands.press>): void => { if (edit) editor.apply(edit.ops, { selection: edit.selection }); };

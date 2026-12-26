@@ -291,7 +291,7 @@ test('what the hand draws is a smooth line of few points, and closed where it co
     hand.tell(way[0]!, 'down');
     for (const at of way.slice(1)) hand.tell(at, 'drag');
     hand.tell(way.at(-1)!, 'up');
-    const shape = hand.page.shapes[0] as Shape, commands = shape.geometry && 'custom' in shape.geometry ? shape.geometry.custom.paths[0]!.commands : [];
+    const shape = hand.page.shapes[0] as Shape, commands = shape?.geometry && 'custom' in shape.geometry ? shape.geometry.custom.paths[0]!.commands : [];
     return { shape, points: commands.length };
   };
   const wave = by((share) => [100 + 300 * share, 200 + 50 * Math.sin(share * 4 * Math.PI)]);

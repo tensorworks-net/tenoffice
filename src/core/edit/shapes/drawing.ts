@@ -149,7 +149,7 @@ export function drawingsOf(texts: Texts, charts: (drawings: Shape<Drawing>) => S
       ...BASE, shapes: list, background: backdrop, drawn: objectOf<DiagramDrawn>({ parts, content: TEXT }, { size: objectOf<{ width: number; height: number }>({ width: NUMBER, height: NUMBER }, {}) }),
       content: objectOf<DiagramContent>({ points: listOf(objectOf<DiagramPoint>({ id: TEXT, level: LEVEL, text }, { branch: WORD, look })) }, {}),
     }),
-    object: objectOf<Of<'object'>>(id, { ...BASE, program: TEXT, label: TEXT, data: TEXT, url: TEXT, image: IMAGE, instead: plain, look, chart }),
+    object: objectOf<Of<'object'>>(id, { ...BASE, program: TEXT, label: TEXT, data: TEXT, url: TEXT, image: IMAGE, instead: plain, look, chart, chartMark: TEXT }),
     ink: objectOf<Of<'ink'>>({ ...id, data: TEXT }, { ...BASE, image: IMAGE }),
   });
   return drawings;

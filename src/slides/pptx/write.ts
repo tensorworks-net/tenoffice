@@ -256,10 +256,8 @@ export function writeBackground(background: Background, context: WriteContext): 
     writeFill(background.fill, context), background.effects && writeEffects(background.effects, context)));
 }
 
-function writeMotion({ transition, timing, shapes }: SlideBase, context: WriteContext): (XmlElement | undefined)[] {
-  const root = timing?.root && context.diagram ? withBoxIds(timing.root, shapes, context.diagram) : timing?.root;
-  return [transition && writeTransition(transition, context), timing && writeTiming({ ...timing, ...(root && { root }) }, context)];
-}
+const writeMotion = ({ transition, timing, shapes }: SlideBase, context: WriteContext): (XmlElement | undefined)[] =>
+  [transition && writeTransition(transition, context), timing && writeTiming(withBoxIds(timing, shapes, context.diagram), context)];
 
 const writeColorMapOverride = (map: ColorMap | undefined): XmlElement =>
   xml('p:clrMapOvr', null, map ? writeColorMap(map, 'a:overrideClrMapping') : xml('a:masterClrMapping'));
