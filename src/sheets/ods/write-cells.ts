@@ -9,7 +9,7 @@ import { writeText } from '../../core/odf/inline.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import { NORMAL } from '../format.ts';
-import type { Cell, CellFormat, DataTable, Scalar, Workbook } from '../model.ts';
+import type { Cell, CellFont, CellFormat, DataTable, Scalar, Workbook } from '../model.ts';
 import { formatValue, isDateCode, parseNumberCode } from '../number/index.ts';
 import { cellName, parseCell, parseRange } from '../refs.ts';
 import { styleFormat } from '../format.ts';
@@ -56,6 +56,7 @@ export class CellWriter {
   readonly #target: CellTarget;
   readonly #shown = new Map<string, Shown>();
   readonly #codes = new Map<CellFormat | undefined, string | undefined>();
+  readonly #scripts = new Map<CellFormat | undefined, CellFont['script']>();
   readonly #date1904: boolean;
   readonly #place: Pick<FormulaPlace, 'workbook' | 'sheet'>;
   readonly #tables: { readonly table: DataTable; readonly row: number; readonly column: number }[] = [];
@@ -78,7 +79,7 @@ export class CellWriter {
   #linkAt = (row: number, column: number): Hyperlink | undefined => (this.#target.links.size ? this.#target.links.get(cellName(row, column)) : undefined);
 
   cell(cell: Cell, row: number, column: number): { readonly attributes: string; readonly content: string } {
-    const { formula, array } = cell, value = cell.picture && formula === undefined ? undefined : cell.value, link = isTyped(cell) ? this.#linkAt(row, column) : undefined, table = this.#dataTable(cell, row, column);
+    const { formula, array } = cell, value = cell.picture && formula === undefined ? undefined : cell.value, link = isTyped(cell) ? this.#linkAt(row, column) : undefined, script = isTyped(cell) ? this.#scriptOf(cell.format) : undefined, table = this.#dataTable(cell, row, column);
     let attributes = '', content = '';
     if (formula !== undefined || table) attributes += ` table:formula="${escapeAttribute(table ?? toOpenFormula(formula!, { ...this.#place, row, column }))}"`;
     const range = array === undefined ? undefined : parseRange(array);
@@ -86,7 +87,7 @@ export class CellWriter {
     if (value === undefined) return { attributes, content };
     if (typeof value === 'string') {
       attributes += ` office:value-type="string"${value === '' && formula !== undefined ? ' office:string-value=""' : ''}`;
-      if (value !== '') content = this.#paragraphs(value, undefined, link);
+      if (value !== '') content = this.#paragraphs(value, undefined, link, script);
     } else if (typeof value === 'object') {
       if ('error' in value) {
         // An error that was typed in is a formula, but not in an array: Excel would drop all of it, or end.
@@ -96,7 +97,7 @@ export class CellWriter {
         content = `<text:p>${escapeText(value.error)}</text:p>`;
       } else {
         attributes += ' office:value-type="string"';
-        content = this.#paragraphs('', value, link);
+        content = this.#paragraphs('', value, link, script);
       }
     } else {
       const shown = this.#shownAs(cell.format);
@@ -136,16 +137,26 @@ export class CellWriter {
     return shown;
   }
 
-  #paragraphs(text: string, rich: RichText | undefined, link: Hyperlink | undefined): string {
-    // Nearly all of them are one plain line
-    if (!rich && !link && !/[\n\r\t\v\f\x0e]| {2}|^ | $/.test(text)) return text ? `<text:p>${escapeText(text)}</text:p>` : '';
-    return this.paragraphs(rich ?? text, link).map(serialize).join('');
+  // In LibreOffice only text is raised or lowered, never a cell.
+  #scriptOf(format: CellFormat | undefined): CellFont['script'] {
+    if (!this.#scripts.has(format)) {
+      const script = format?.font?.script ?? styleFormat(this.#target.workbook.styles, format?.style ?? NORMAL).font?.script;
+      this.#scripts.set(format, script === 'normal' ? undefined : script);
+    }
+    return this.#scripts.get(format);
   }
 
-  // A text with its lines as paragraphs.
-  paragraphs(text: string | RichText, link?: Hyperlink): XmlElement[] {
+  #paragraphs(text: string, rich: RichText | undefined, link: Hyperlink | undefined, script?: CellFont['script']): string {
+    // Nearly all of them are one plain line
+    if (!rich && !link && !script && !/[\n\r\t\v\f\x0e]| {2}|^ | $/.test(text)) return text ? `<text:p>${escapeText(text)}</text:p>` : '';
+    return this.paragraphs(rich ?? text, link, script).map(serialize).join('');
+  }
+
+  // A text with its lines as paragraphs. `script`: how the cell has it, if it is raised or lowered.
+  paragraphs(text: string | RichText, link?: Hyperlink, script?: CellFont['script']): XmlElement[] {
     const lines: XmlNode[][] = [[]];
-    for (const { text: run, props: { link: own, ...props } } of typeof text === 'string' ? [{ text, props: {} as CharacterProps }] : runsOf(text)) {
+    for (const { text: run, props: { link: own, ...said } } of typeof text === 'string' ? [{ text, props: {} as CharacterProps }] : runsOf(text)) {
+      const props = script ? { script, ...said } : said;
       const style = Object.keys(props).length ? this.#target.book.style('text', [this.#target.formats.text(props)]) : undefined;
       run.split(/\r\n|\r|\n/).forEach((line, i) => {
         if (i) lines.push([]);

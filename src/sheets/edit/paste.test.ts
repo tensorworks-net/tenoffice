@@ -42,6 +42,7 @@ describe('pasting', () => {
     const merged = workbook([sheet('S', { A1: 1, D1: 5, E1: 6 }, { merges: ['A1:B1'] })]);
     expect(cellsOf(copied(merged, at('A1:B1'), at('D1'), { skipBlanks: true }))).toEqual({ A1: 1, D1: 1 });
     expect(cellsOf(copied(merged, at('A1:B1'), at('D1'), { link: true }))).toEqual({ A1: 1, D1: '=A1' });
+    expect(cellsOf(copied(merged, at('A1:B1'), at('D1'), { operation: '+' }))).toEqual({ A1: 1, D1: 6 });
   });
   test('computing with what is there', () => {
     expect(cellsOf(copied(book, at('A2'), at('D1:D2'), { what: 'values', operation: '*' }))).toMatchObject({ D1: 10, D2: '=(A2)*2' });

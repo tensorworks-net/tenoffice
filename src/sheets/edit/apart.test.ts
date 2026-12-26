@@ -93,3 +93,17 @@ test('an empty row that somebody has put in stays', () => {
   const puts: Doing = (editor) => editor.apply(insertLines(editor.document, select(0, '2:2'), 'rows').ops);
   expect(apart(puts, moves(4, 1)).now).toBe('a 4 =B1*2, d 1 =B2*2, , c 2 =B4*2, b 3 =B5*2');
 });
+
+test('what one writes goes along with the column that another one moves, also below the last row, and one cell far below costs nothing', () => {
+  const start = workbook([sheet('List', { A1: 'a', A3: 'c', B9: 1, A1048576: 'last' })]); // it took 20 seconds and 4 GB
+  for (const [typed, there] of [['A2', 'C2'], ['A3', 'C3'], ['A10', 'C10'], ['A400', 'C400']] as const) {
+    const [one, other] = [1, 2].map((client) => editWorkbook(start, { client })) as [Editor<Workbook>, Editor<Workbook>];
+    one.apply(moveLines(one.document, select(0, 'A:A'), 'columns', 3).ops);
+    other.apply(enterText(other.document, select(0, typed), 'new').ops);
+    one.merge(other.changes(one.version));
+    other.merge(one.changes(other.version));
+    for (const { document } of [one, other]) expect(cellsOf(document.sheets[0]!)).toEqual({ C1: 'a', C3: 'c', A9: 1, C1048576: 'last', [there]: 'new' });
+    one.undo();
+    expect(cellsOf(one.document.sheets[0]!)).toEqual({ A1: 'a', A3: 'c', B9: 1, A1048576: 'last', [typed]: 'new' });
+  }
+});

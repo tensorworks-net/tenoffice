@@ -14,6 +14,7 @@ import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 import { writeLong } from '../../../core/ole/biff/text.ts';
 import type { RichString } from '../text.ts';
 import type { LinkTable } from './links.ts';
+import { usualHeight } from '../../widths.ts';
 import type { Losses } from './losses.ts';
 import { LAST_COLUMN, LAST_ROW } from './ranges.ts';
 import { richString, type StringTable } from './strings.ts';
@@ -49,9 +50,11 @@ export class CellWriter {
   // Arrays and tables that reach the row that is being written, or one after it.
   #filled: { readonly range: CellRange; readonly at: number; readonly token: number }[] = [];
   readonly used: CellRange | undefined;
+  readonly usualRow: number;               // how high a row is that says nothing, in twentieths of a point
 
-  constructor(target: CellTarget, { grid }: Pick<Sheet, 'grid'>, index: number) {
+  constructor(target: CellTarget, { grid, defaults }: Pick<Sheet, 'grid' | 'defaults'>, index: number) {
     this.#target = target;
+    this.usualRow = Math.round((defaults?.rowHeight ?? usualHeight(target.styles.normal)) * 20);
     this.#grid = wholeArrays(grid, { bottom: LAST_ROW, right: LAST_COLUMN, onDropped: () => target.losses.add('formulas') });
     this.#sheet = index;
     for (const [at, count, info] of grid.rows()) {
@@ -143,7 +146,8 @@ export class CellWriter {
     const { records, styles } = this.#target;
     records.record(RECORD.Row, (out) => {
       out.u16(row).u16(cells?.[0]?.[0] ?? 0).u16(cells ? cells.at(-1)![0] + 1 : 0);
-      out.u16(height === undefined ? 0x8000 | DEFAULT_HEIGHT : Math.min(Math.round(height * 20), 8192)).u32(0);
+      // LibreOffice goes by the height also where a bit says that nobody has set it.
+      out.u16(height === undefined ? 0x8000 | this.usualRow : Math.min(Math.round(height * 20), 8192)).u32(0);
       out.u32((Math.min(level, 7) | (collapsed ? 0x10 : 0) | (hidden ? 0x20 : 0) | (custom ? 0x40 : 0) | (format ? 0x80 : 0)
         | 0x100 | ((format ? styles.xf(format) : CELL_DEFAULT) << 16)) >>> 0);
     });
@@ -238,7 +242,7 @@ export class CellWriter {
   }
 }
 
-const DEFAULT_WIDTH = 9.140625, DEFAULT_HEIGHT = 255;              // the latter in twentieths of a point
+const DEFAULT_WIDTH = 9.140625;
 const ROW_SIZE = 20;                       // of a Row record, with its header
 
 const finite = (value: number): number => (Number.isFinite(value) ? value : 0);

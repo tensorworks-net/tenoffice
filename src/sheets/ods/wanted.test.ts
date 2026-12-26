@@ -91,3 +91,14 @@ test('quotes in the items of a list are doubled, whatever Excel forgot', async (
   expect(await formulaOf('"a ""b""";"c"')).toBe('"a ""b"",c"');
   expect(await formulaOf('[.B1]&"b"')).toBe('B1&"b"');
 });
+
+test('raised text of a whole cell is said of the text as well, for a cell of LibreOffice has no such thing', async () => {
+  const raised = { font: { script: 'super' } } as const, bold = { text: 'b', props: { bold: true } }, low = { text: 'c', props: { script: 'sub' } } as const;
+  const rich = { blocks: [{ type: 'paragraph', props: {}, content: [{ text: 'a', props: {} }, bold, low] }] } as const;
+  const workbook = book({ cells: { A1: { value: '1', format: raised }, A2: { value: rich, format: raised }, A3: { value: 1, format: raised }, A4: 'plain' }, rows: [] });
+  const xml = await xmlOf(workbook), looks = new Map([...xml.matchAll(/<style:style style:name="(T\d+)"[^>]*><style:text-properties[^>]*text-position="(\w+)/g)].map(([, name, how]) => [name, how]));
+  const spans = [...xml.matchAll(/<text:span text:style-name="(T\d+)">(\w)</g)].map(([, name, text]) => [text, looks.get(name)]);
+  expect(spans).toEqual([['1', 'super'], ['a', 'super'], ['b', 'super'], ['c', 'sub']]);
+  const { grid } = await read(xml);
+  expect([0, 1, 2, 3].map((row) => grid.cell(row, 0))).toEqual([0, 1, 2, 3].map((row) => workbook.sheets[0]!.grid.cell(row, 0)));
+});

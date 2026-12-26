@@ -117,6 +117,13 @@ test('a legend that stands freely has the bit that is to be ignored', async () =
   expect(await flagsOf({ x: 0.6, y: 0.3 })).toBe('07011200');
 });
 
+test('rows that nobody has set say how high they are by the font of the sheet, for LibreOffice goes by that', async () => {
+  const heights = async (more: Omit<NewSheet, 'name'> = {}): Promise<unknown> => [...new Set((await recordsOf(book(more), RECORD.Row)).map((row) => (parseInt(row.slice(14, 16) + row.slice(12, 14), 16) & 0x7fff) / 20))];
+  expect(await heights()).toEqual([15]);
+  expect(await heights({ defaults: { rowHeight: 20 } })).toEqual([20]);
+  expect((await again(book({}))).grid.row(0)?.height).toBeUndefined();
+});
+
 // ---- as Excel writes it, where we would not ----
 
 // The first sheet of a file in which the records of a kind have other bytes, in hexadecimal.

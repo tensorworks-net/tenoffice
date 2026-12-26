@@ -11,7 +11,6 @@ import { writeHyperlink } from '../hyperlink.ts';
 import { partName, renumberFont } from '../kept.ts';
 import { MACRO_SHEET, RECORD, RecordWriter, WORKSHEET, writeBof } from '../../../core/ole/biff/records.ts';
 import { writeLong } from '../../../core/ole/biff/text.ts';
-import { usualHeight } from '../../widths.ts';
 import { CellWriter } from './cells.ts';
 import { writeChartSheet } from './charts.ts';
 import { writeConditions, writeValidations } from './conditions.ts';
@@ -58,7 +57,7 @@ export function writeSheet(target: SheetTarget, plain: Sheet, index: number): vo
   records.record(RECORD.Guts, (out) => out.u32(0).u16(gutter(rowLevels)).u16(gutter(columnLevels)));
   records.record(RECORD.DefaultRowHeight, (out) => {
     out.u16((defaults.custom ? 1 : 0) | (defaults.zeroHeight ? 2 : 0))
-      .u16(Math.round((defaults.rowHeight ?? usualHeight(styles.normal)) * 20));
+      .u16(own.usualRow);
   });
   records.value(RECORD.WsBool,
     0x401 | (type === 'dialog' ? 0x10 : 0) | (outline.summaryBelow === false ? 0 : 0x40)

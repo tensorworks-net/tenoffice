@@ -214,10 +214,10 @@ export const functions: Functions = toolPak({
   }),
 
   ACCRINTM: fnAt([integer, integer, number, omittable(number), optional(integer)], (at, issue, settlement, rate, par = 1000, basis = 0) =>
-    (!isBasis(basis) || issue < 0 || issue >= settlement || rate <= 0 || par <= 0 ? NUM : par * rate * yearFraction(issue, settlement, basis, at.book.date1904))),
+    (!isBasis(basis) || !isPlace(issue) || !isPlace(settlement) || issue >= settlement || rate <= 0 || par <= 0 ? NUM : par * rate * yearFraction(issue, settlement, basis, at.book.date1904))),
   ACCRINT: fnAt([integer, integer, integer, number, omittable(number), integer, optional(integer), optional(logical)],
     (at, issue, first, settlement, rate, par = 1000, frequency, basis = 0, fromIssue = true) => {
-      if (!isBasis(basis) || !isFrequency(frequency) || issue < 0 || issue >= settlement || rate <= 0 || par <= 0) return NUM;
+      if (!isBasis(basis) || !isFrequency(frequency) || ![issue, first, settlement].every(isPlace) || issue >= settlement || rate <= 0 || par <= 0) return NUM;
       const { date1904 } = at.book, months = 12 / frequency;
       // Excel counts from the coupon dates before the first payment. If interest is counted from the issue, it goes on with
       // those after it; if not, all since `last` is one long period. What is not a whole period is measured by the one
@@ -227,6 +227,7 @@ export const functions: Functions = toolPak({
       let whole = 0, later = 0;
       while (couponDate(-whole - 1) >= issue) whole++;
       if (fromIssue && whole) while (couponDate(later) < settlement) later++;
+      if (couponDate(later) > LAST_DATE) return NUM;
       const last = couponDate(later - 1), before = couponDate(-1);
       const share = (from: number, to: number, start: number, end: number): number => daysBetween(from, to, basis, date1904) / lengthOf(start, end, frequency, basis);
       const earliest = couponDate(-whole);

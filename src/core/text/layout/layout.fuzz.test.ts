@@ -80,7 +80,8 @@ function problems(paragraph: LayoutParagraph, options: LayoutOptions): string[] 
       at = end;
     }
     const isTight = paragraph.compressPunctuation || paragraph.inlines.some(({ style: { spacing = 0 } }) => spacing < 0);
-    for (const [j, { x, width, start }] of line.fragments.entries()) {
+    for (const [j, { x, width, start, hangs }] of line.fragments.entries()) {
+      if (hangs && options.region) continue; // under the text behind what floats, see below
       const next = line.fragments.slice(j + 1).find((other) => other.width > 0);
       if (!isTight && next && next.x < x + width - 0.01)
         found.push(`line ${i} has ${next.start} at ${next.x} over ${start}, which ends at ${x + width}`);

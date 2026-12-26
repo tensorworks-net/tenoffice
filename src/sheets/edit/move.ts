@@ -1,7 +1,7 @@
 // Cells, rows and columns that go somewhere else. Whatever refers to them follows.
 import { applyAll, chain, type Op, type Path } from '../../core/document/op.ts';
 import { isEmpty } from '../../core/text/text.ts';
-import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
+import { MAX_COLUMNS, MAX_ROWS, type CellRange, type Grid, type GridEdit } from '../grid.ts';
 import type { Workbook } from '../model.ts';
 import { contains, intersection, parseRange, without } from '../refs.ts';
 import { shiftReferences } from '../shift.ts';
@@ -54,10 +54,11 @@ export function moveCells(workbook: Workbook, selection: SheetSelection, to: She
   }
   const puts = [...putCells(index, sheet, taken.values()), ...putCells(target, other, put.values())];
   // Where nothing was is an even exchange.
-  const bottom = Math.min(range.bottom, Math.max(sheet.grid.used?.bottom ?? 0, range.top)), used = { ...range, bottom };
   const isExchange = isHere && !intersection(range, area) && [...other.grid.cells(area)].every(([, , { format, ...content }]) => isEmpty(content));
-  const carried = [{ from: used, to: area }, { from: { ...area, bottom: area.top + bottom - range.top }, to: range }]
-    .map(({ from, to }) => ({ from, to: { row: to.top, column: to.left } }));
+  const carried = stretchesIn(sheet.grid, range).flatMap(([top, bottom]) => {
+    const from = { ...range, top, bottom }, to = { ...area, top: top + row - range.top, bottom: bottom + row - range.top };
+    return [{ from, to: { row: to.top, column } }, { from: to, to: { row: top, column: range.left } }];
+  });
   const edit = { move: range, to: { row, column, ...(!isHere && { sheet: other.id }) } };
   // The cells and what follows from it, so that a formula is written once.
   const cells = (book: Workbook): Op[] => {
@@ -79,6 +80,20 @@ export function moveCells(workbook: Workbook, selection: SheetSelection, to: She
       ({ ops: putCells(target, now!, tablesOf(now!).flatMap((table) => headerCells(now!, table))), selection }));
   return { ops, selection: select(target, area) };
 }
+
+// The rows of a range that are near one with something in it, for there others may be writing. Not all: each is carried by itself, and
+// one cell in the last row of a sheet would make a million of them, which no browser gets done.
+function stretchesIn(grid: Grid, { top, bottom }: CellRange): (readonly [top: number, bottom: number])[] {
+  const all: [number, number][] = [[top, top]];
+  grid.scan((row) => {
+    if (row < top || row > bottom) return;
+    const last = all.at(-1)!, end = Math.min(row + NEAR, bottom);
+    if (row > last[1] + 1) all.push([row, end]);
+    else last[1] = end;
+  });
+  return all;
+}
+const NEAR = 500;
 
 // With all that is done to the cells of a sheet in one edit.
 function inOne(ops: readonly Op[]): Op[] {

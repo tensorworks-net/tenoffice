@@ -184,7 +184,7 @@ function* pastedCells(
       const to = transpose ? { row: at.row + across, column: at.column + down } : { row: at.row + down, column: at.column + across };
       const source = from.grid.cell(row, column), old = target.grid.cell(to.row, to.column);
       const isBlank = source?.value === undefined && source?.formula === undefined;
-      const isUnder = parts.merges && (skipBlanks || link) && isCovered(from, row, column); // nothing may be under merged cells
+      const isUnder = parts.merges && (skipBlanks || link || operation) && isCovered(from, row, column); // nothing may be under merged cells
       if (skipBlanks && isBlank && !isUnder) continue;
       let content = contentOf(old);
       if (isUnder) content = {};
