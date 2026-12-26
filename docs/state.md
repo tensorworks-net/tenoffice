@@ -21,12 +21,18 @@ Of these 975 documents none crashed. One holds no presentation, and two took lon
 Of 12 million formulas in real workbooks 99.4 % give what the file says. Documents that are opened and saved unchanged lose nothing
 that anybody would see, as far as `test/losses.corpus.ts` has looked (300 of each kind).
 
-**Nothing that we write has been opened in Microsoft's own programs**, for there are none here. What stands in for that: the schemas and
-rules of `test/strict`, LibreOffice, and pictures and numbers that Office left in files. The first thing to do with real Office:
-open ten documents of each kind that were edited here, among them slicers, SmartArt, effects of pictures and charts made anew.
+**Word, Excel and PowerPoint 2021 open what we write** (2026-12-26, on Evan's computer, see "In real Office" in `development.md`): 96 examples in
+11 formats, and 36 real documents of the corpus, each as it was and after random edits. Before that they refused every .doc, half of the .xls and
+.ppt, and some of each other format but .rtf, .odt and .ods. What they made of the examples is in `test/office`, and the tests hold us to it without them.
+What they still show otherwise:
 
-The last complete run of the suite, on 2026-12-26: 7,735 of 7,736 tests passed, and the one left was a list in a test that lacked a format
-that is only read; no type errors.
+- .odp in PowerPoint: a slide with a background of its own has that of its master. PowerPoint and LibreOffice mean opposite things by
+  `presentation:background-visible`; we write what LibreOffice means. A connector that is tied to shapes is far away, bullets stand close to
+  their text, and of the 24 animations of `neon` one is missing.
+- .ppt in PowerPoint: text has no glow (`neon`), and a round gradient of a background is a straight one (`planets`).
+- Real documents were only opened and counted, not looked at.
+
+The last complete run of the suite, on 2026-12-26: all 7,867 tests passed; no type errors.
 
 ## Known faults
 

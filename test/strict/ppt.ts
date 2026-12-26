@@ -11,7 +11,7 @@ export interface Problem { readonly rule: string; readonly detail?: string }
 export const PPT = {
   document: 1000, documentAtom: 1001, end: 1002, slide: 1006, slideAtom: 1007, notes: 1008, notesAtom: 1009, environment: 1010, persist: 1011, master: 1016, objects: 1033, objectsAtom: 1034, drawingGroup: 1035,
   drawing: 1036, list: 2000, sounds: 2020, sound: 2022, scheme: 2032, fonts: 2005, objectRef: 3009, placeholder: 3011, font: 4023, string: 4026, oleObject: 4035, handout: 4041, slides: 4080, link: 4051, action: 4083,
-  media: 4100, oleData: 4113, userEdit: 4085, currentUser: 4086, tag: 5002, tagData: 5003, macros: 1023, visualShape: 11003, madeOf: 1058, tableStyles: 1064, layout: 1054, places: 6002, masterStyle: 4003,
+  footerDefaults: 1060, comment: 12000, media: 4100, oleData: 4113, userEdit: 4085, currentUser: 4086, tag: 5002, tagData: 5003, macros: 1023, visualShape: 11003, madeOf: 1058, tableStyles: 1064, layout: 1054, places: 6002, masterStyle: 4003,
 } as const;
 // Rules of [MS-ODRAW] that PowerPoint does not keep to in about every fourth file.
 const NOT_POWERPOINTS = new Set(['The number of a shape is in the cluster of another drawing']);
@@ -239,6 +239,13 @@ class Checker {
       if (record.type === PPT.visualShape && record.data.length >= 20 && u32(record.data) <= 1 && !ids.has(u32(record.data, 8))) this.#tell('An animation moves a shape that is not there', u32(record.data, 8));
       record.children.forEach(go);
     };
-    for (const tag of children(child(page, PPT.list) ?? child(page, 5000), PPT.tag)) for (const { data } of children(tag, PPT.tagData)) artRecords(data, this.#tell, 'what a later version added').forEach(go);
+    for (const tag of children(child(page, PPT.list) ?? child(page, 5000), PPT.tag)) for (const { data } of children(tag, PPT.tagData)) {
+      const added = artRecords(data, this.#tell, 'what a later version added');
+      added.forEach(go);
+      // These two PowerPoint does not open, though no specification says so: see test/office.test.ts.
+      const last = added.findLastIndex(({ type }) => type === PPT.comment);
+      if (added.slice(0, Math.max(0, last)).some(({ type }) => type !== PPT.comment)) this.#tell('Comments stand behind something else', added.map(({ type }) => type).join(' '));
+    }
+    if (child(page, PPT.footerDefaults)) this.#tell('A page says what its footers usually are', page.type);
   }
 }

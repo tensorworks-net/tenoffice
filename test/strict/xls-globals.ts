@@ -11,6 +11,8 @@ export interface Globals {
   readonly filtered: ReadonlySet<number>;  // the sheets that have a name for what is filtered
 }
 
+const NUMBER_FORMATS = new Set([0x26, 0x29]);  // among the properties of newer versions: the format itself, and its number
+
 export function checkGlobals({ records }: Part, sheets: readonly Part[], tell: Tell): Globals {
   const all = (name: string): XlsRecord[] => records.filter((one) => one.name === name);
   const listed = all('BoundSheet8'), fonts = all('Font').length, formats = new Set(all('Format').map(({ data }) => u16(data))), looks = all('XF').map(({ data }) => (u16(data, 4) & 4) !== 0);
@@ -24,6 +26,12 @@ export function checkGlobals({ records }: Part, sheets: readonly Part[], tell: T
     if (names.has(name.toLowerCase())) tell('Two sheets have the same name', name);
     names.add(name.toLowerCase());
   });
+  // What Excel does not open, though no specification says so: see test/office.test.ts.
+  for (const [name, from] of [['StyleExt', 18], ['DXF', 14]] as const) for (const { data } of all(name)) {
+    for (let at = from + (name === 'StyleExt' ? 2 * u16(data, 16) : 0) + 4, left = u16(data, at - 2); left > 0 && at + 4 <= data.length; left--, at += u16(data, at + 2)) {
+      if (NUMBER_FORMATS.has(u16(data, at))) tell('A style says its number format a second time', name);
+    }
+  }
   for (const { data } of all('RRTabId')) if (data.length !== 2 * listed.length) tell('The numbers of the sheets are not as many as the sheets', `${data.length / 2} for ${listed.length}`);
   for (const { data } of all('Window1')) {
     if (u16(data, 10) >= listed.length || u16(data, 12) >= listed.length) tell('A window shows a sheet that there is not', u16(data, 10));

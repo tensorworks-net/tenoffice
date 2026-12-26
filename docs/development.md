@@ -42,6 +42,13 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   what we made of it, so our own layout has no part in it. Of the worst it shows as well what LibreOffice's own conversion comes to, or with
   `--pairs`, for documents that the corpus has in both formats, the file beside it, which as a rule Office wrote. What came out
   of it is in `docs/checklist/converted.md`.
+- **In real Office** (`tools/office`, on a Windows computer that has it; the tests need none): `samples.ts` writes the examples in every format,
+  and real documents after random edits; `check.ps1` opens them in Word, Excel or PowerPoint, unseen and without macros, and says what is in
+  them, with `-Look` also as pictures. With `-Record` it keeps every text, value and place, and what Office saves; `record.ts` makes
+  `test/office` of that, without the names of people and folders. `test/office.test.ts` then holds our files, our numbers and our reading against
+  it anywhere. No test can say whether Office opens a file that is written otherwise than it was then. For that, after a change to how files
+  are written: `samples.ts <directory> --only made --changed` gives those that are, and `check.ps1` opens them. A file that Office refuses goes
+  to `test/office/refused`, with a rule in `test/strict` that finds why.
 - **PDFs in other readers** (`test/pdf.corpus.ts`): what qpdf, Poppler and pdf.js find in them, and with `--verapdf` whether they are PDF/A and
   PDF/UA; `node tools/pdf.ts <document> <out.pdf> '{ "forms": true }'` for one, with any options. `test/print.browser.ts` prints documents in browsers.
 - **Shows as films** (`node tools/film.ts deck.pptx film.mp4`, or `sheet.png --stills 1,2.5` to look at some moments): plays a presentation from its

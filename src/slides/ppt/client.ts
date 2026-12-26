@@ -39,11 +39,13 @@ export function readClient(shape: ArtShape): Client {
 
 const optional = <K extends string, V>(name: K, value: V | undefined): { readonly [key in K]?: V } => (value === undefined ? {} : { [name]: value } as { readonly [key in K]: V });
 
-// Top, left, right and bottom, in this order, as short numbers or long ones.
+// Top, left, right and bottom, in this order, as short numbers. Among long ones left is first, whatever [MS-PPT] says: PowerPoint
+// reads and writes them so.
 export function readAnchor(shape: ArtShape): Box | undefined {
   const data = findRecord(shape.host, CLIENT_ANCHOR)?.data;
   if (!data || data.length < 8) return undefined;
   const view = new DataView(data.buffer, data.byteOffset), long = data.length >= 16;
-  const [top, left, right, bottom] = [0, 1, 2, 3].map((i) => points(long ? view.getInt32(i * 4, true) : view.getInt16(i * 2, true))) as [number, number, number, number];
+  const [first, second, right, bottom] = [0, 1, 2, 3].map((i) => points(long ? view.getInt32(i * 4, true) : view.getInt16(i * 2, true))) as [number, number, number, number];
+  const [left, top] = long ? [first, second] : [second, first];
   return { x: Math.min(left, right), y: Math.min(top, bottom), width: Math.abs(right - left), height: Math.abs(bottom - top) };
 }

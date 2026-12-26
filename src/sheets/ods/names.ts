@@ -50,7 +50,7 @@ export function writeNames(names: readonly DefinedName[], sheet: string | undefi
     const { name, formula, hidden, extra } = one, [kept] = extra ? parseKept(extra) : [];
     if (kept?.name === 'table:database-range') return [];
     const range = /^(?:'(?:[^'[]|'')*'|[^'!:,[]+)!\$[A-Z]+\$\d+(?::\$[A-Z]+\$\d+)?$/i.test(formula) ? toAddresses(formula) : undefined, more = { 'loext:hidden': hidden ? 'true' : undefined };
-    if (range === undefined) return [xml('table:named-expression', { 'table:name': name, 'table:base-cell-address': base, 'table:expression': toOpenFormula(formula, { ...place, sheet: index, ...FIRST }).replace(/^of:=/, ''), ...more })];
+    if (range === undefined) return [xml('table:named-expression', { 'table:name': name, 'table:base-cell-address': base, 'table:expression': toOpenFormula(formula, { ...place, sheet: index, ...FIRST }), ...more })]; // without its `of:=` Excel takes it for a text
     return [xml('table:named-range', { 'table:name': name, 'table:base-cell-address': base, 'table:cell-range-address': `$${range.replace(/:(?=\S)/, ':$')}`, 'table:range-usable-as': kept?.name === 'table:named-range' ? kept.attributes['table:range-usable-as'] : undefined, ...more })];
   });
   return written.length ? xml('table:named-expressions', null, written) : undefined;

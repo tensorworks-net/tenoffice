@@ -1,0 +1,107 @@
+// What Word, Excel and PowerPoint do not open, or show wrong, in files that are packages of XML or records, though no specification
+// says anything about it. Each rule was found with a file that they refused (test/office/refused).
+import { readZip } from '../../src/core/package/zip.ts';
+
+export interface Problem { readonly rule: string; readonly detail?: string }
+type Tell = (rule: string, detail?: string) => void;
+type Read = (names: RegExp) => readonly (readonly [name: string, text: string])[];
+
+const attribute = (tag: string, name: string): string | undefined => new RegExp(` ${name}="([^"]*)"`).exec(tag)?.[1];
+
+// ---- all of them ----
+
+function checkCharts(read: Read, tell: Tell): void {
+  for (const [name, text] of read(/\/charts\/chart\d+\.xml$/)) for (const [cache] of text.matchAll(/<c:numCache>.*?<\/c:numCache>/gs)) {
+    for (const [, value = ''] of cache.matchAll(/<c:v>([^<]*)<\/c:v>/g)) if (Number.isNaN(Number(value))) tell('There are words among the numbers of a chart', `${name}: ${value}`);
+  }
+}
+
+// ---- Word ----
+
+function checkDocx(read: Read, tell: Tell): void {
+  for (const [name, text] of read(/^word\/[^/]*\.xml$/)) for (const [shape] of text.matchAll(/<wps:spPr(?: [^>]*)?(?:\/>|>.*?<\/wps:spPr>)/gs)) {
+    if (!/<a:(?:prst|cust)Geom[ >]/.test(shape)) tell('A shape has no outline', name);
+  }
+}
+
+// ---- Excel ----
+
+// As Excel writes them. It knows some of them only so.
+const EXTENSIONS = ['{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}', '{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}', '{78C0D931-6437-407d-A8EE-F0AAD7539E65}', '{05C60535-1F16-4fd2-B633-F4F36F0B64E0}', '{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}'];
+const USUAL = new Map(EXTENSIONS.map((id) => [id.toLowerCase(), id]));
+
+function checkXlsx(read: Read, tell: Tell): void {
+  const names = new Set(read(/^xl\/workbook\.xml$/).flatMap(([, text]) => [...text.matchAll(/<definedName [^>]*>/g)].map(([tag]) => attribute(tag, 'name'))));
+  for (const [part, text] of read(/^xl\/(?:slicerCaches|timelineCaches)\/[^/]*\.xml$/)) {
+    const name = attribute(/<(?:\w+:)?(?:slicer|timeline)CacheDefinition[^>]*>/.exec(text)?.[0] ?? '', 'name');
+    if (name !== undefined && !names.has(name)) tell('A slicer has no name in the workbook', `${part}: ${name}`);
+  }
+  for (const [name, text] of read(/^xl\/.*\.xml$/)) {
+    for (const [, id = ''] of text.matchAll(/ uri="(\{[^"]*\})"/g)) if (id !== (USUAL.get(id.toLowerCase()) ?? id)) tell('An extension has an ID in other letters than those of Excel', `${name}: ${id}`);
+    for (const [, formula = ''] of text.matchAll(/<(?:\w+:)?(?:f|formula|formula1|formula2|definedName)(?: [^>]*)?>([^<]*)</g)) {
+      if (/#REF!\$?[A-Z]/.test(formula)) tell('A reference to nothing names a cell', `${name}: ${formula}`);
+      if (/(?<![\w.\\])[A-Z]{1,3}[1-9]\d*\[/.test(formula)) tell('A table has the name of a cell', `${name}: ${formula}`);
+    }
+  }
+}
+
+// The records of an .xlsb: a number and a length, both in as few bytes as they need.
+function* recordsOf(data: Uint8Array): Generator<readonly [type: number, data: Uint8Array]> {
+  for (let at = 0; at < data.length;) {
+    let type = data[at++]!, size = 0;
+    if (type & 0x80) type = (type & 0x7f) | ((data[at++]! & 0x7f) << 7);
+    for (let shift = 0; shift < 28; shift += 7) { const byte = data[at++]!; size |= (byte & 0x7f) << shift; if (!(byte & 0x80)) break; }
+    yield [type, data.subarray(at, at += size)];
+  }
+}
+const NAME = 39, CACHE = 1077, CACHE_PIVOTS = 1085;
+const wide = (data: Uint8Array, at: number): string => new TextDecoder('utf-16le').decode(data.subarray(at + 4, at + 4 + 2 * new DataView(data.buffer, data.byteOffset).getUint32(at, true)));
+
+function checkXlsb(parts: ReturnType<typeof readZip>, read: Read, tell: Tell): void {
+  const names = new Set([...recordsOf(parts.get('xl/workbook.bin')!.read())].flatMap(([type, data]) => (type === NAME ? [wide(data, 9)] : [])));
+  const caches = read(/^xl\/timelineCaches\/[^/]*\.xml$/).map(([part, text]) => [part, attribute(/<(?:\w+:)?timelineCacheDefinition[^>]*>/.exec(text)?.[0] ?? '', 'name') ?? '']);
+  for (const [part, entry] of parts) if (/^xl\/slicerCaches\/[^/]*\.bin$/.test(part)) {
+    const records = [...recordsOf(entry.read())], begin = records.find(([type]) => type === CACHE);
+    if (begin) caches.push([part, wide(begin[1], 0)]);
+    if (!records.some(([type]) => type === CACHE_PIVOTS)) tell('A slicer does not say which pivot tables it is for, not even that there are none', part);
+  }
+  for (const [part, name] of caches) if (!names.has(name!)) tell('A slicer has no name in the workbook', `${part}: ${name}`);
+}
+
+function checkOds(read: Read, tell: Tell): void {
+  for (const [, text] of read(/^content\.xml$/)) for (const [tag] of text.matchAll(/<table:named-expression [^>]*>/g)) {
+    if (!/^\w+:=/.test(attribute(tag, 'table:expression') ?? '')) tell('A name is a text to Excel, for its formula does not say in which notation it is', tag);
+  }
+}
+
+// ---- PowerPoint ----
+
+const WITH_OPTIONS: Readonly<Record<string, string>> = { morph: 'option', conveyor: 'dir', ferris: 'dir', flip: 'dir', gallery: 'dir', switch: 'dir' };
+
+function checkPptx(read: Read, tell: Tell): void {
+  for (const [name, text] of read(/^ppt\/(?:slides|slideLayouts|slideMasters|notesSlides)\/[^/]*\.xml$/)) {
+    for (const [tag, kind = ''] of text.matchAll(/<p1[45]9?:(\w+)(?: [^>]*)?\/?>/g)) {
+      const needed = Object.hasOwn(WITH_OPTIONS, kind) ? WITH_OPTIONS[kind] : undefined;
+      if (needed && attribute(tag, needed) === undefined) tell('A transition does not say how it goes', `${name}: ${tag}`);
+    }
+    if (/<a:fld [^>]*id="\{0{8}-/.test(text)) tell('A field has a number of zeros only', name);
+  }
+}
+
+function checkOdp(read: Read, tell: Tell): void {
+  for (const [name, text] of read(/^(?:content|styles)\.xml$/)) if (/="[^"]*\blog(?:width|height)\b/.test(text)) tell('A formula speaks of logwidth, which only LibreOffice knows', name);
+}
+
+export function strictPackage(data: Uint8Array): Problem[] {
+  const parts = readZip(data), found = new Map<string, Problem>(), decoder = new TextDecoder();
+  // Each rule once, with the first example.
+  const tell: Tell = (rule, detail) => { if (!found.has(rule)) found.set(rule, { rule, ...(detail !== undefined && { detail }) }); };
+  const read: Read = (names) => [...parts].flatMap(([name, entry]) => (names.test(name) ? [[name, decoder.decode(entry.read())] as const] : []));
+  checkCharts(read, tell);
+  if (parts.has('word/document.xml')) checkDocx(read, tell);
+  if (parts.has('xl/workbook.xml')) checkXlsx(read, tell);
+  if (parts.has('xl/workbook.bin')) checkXlsb(parts, read, tell);
+  if (parts.has('ppt/presentation.xml')) checkPptx(read, tell);
+  if (parts.has('content.xml')) { checkOds(read, tell); checkOdp(read, tell); }
+  return [...found.values()];
+}

@@ -6,7 +6,7 @@ named below. PowerPoint 95 has no public one: its records were worked out from f
 How it was checked: `test/ppt.corpus.ts` reads every file of the corpus; `test/ppt-against-pptx.corpus.ts` compares what we read with our reading of the .pptx that
 LibreOffice makes of the same file; `test/ppt-write.corpus.ts` writes .ppt and .pptx files as .ppt and reads them again; `test/ppt.fuzz.ts` damages real ones.
 `test/ppt-libreoffice.corpus.ts` saves presentations (.ppt, .pptx, .odp) as .ppt and compares what LibreOffice shows of both: its last run is at the end of this page.
-Nothing was opened in PowerPoint itself. In its place stand a small picture that it
+PowerPoint 2021 opened the examples and twelve real files that we had written (`test/office.test.ts`). Beside that stand a small picture that it
 made of the first slide in most of its files (`tools/drawing/thumbnails.ts --app ppt` puts ours beside these), rules from the specification that share no code with our
 reader (`test/strict/ppt.ts`; `test/ppt-strict.corpus.ts` holds PowerPoint's own files and ours against them), and what is in each of 661 files that it wrote itself:
 which records in which order, of what size and with what marks (`src/slides/ppt/like-powerpoint.test.ts`).

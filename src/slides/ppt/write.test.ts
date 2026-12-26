@@ -105,6 +105,22 @@ test('the text is only in the old records: in the DrawingML beside them it is bl
   expect(seen.some((xml) => xml.includes('secret'))).toBe(false);
 });
 
+test('the place of a shape far outside begins with its left side, others with their top', async () => {
+  const sides = async (x: number): Promise<number[]> => {
+    const [slide] = openFile(await write(withSlide({ shapes: [box('2', { frame: { x, y: 40, width: 80, height: 20 } })] })), {}).all(T.Slide);
+    const drawing = findRecord(records(slide!), T.Drawing)!, find = (list: ReturnType<typeof records>): Uint8Array | undefined => {
+      for (const record of list) { if (record.type === 0xf010) return record.data; if (record.version === 15) { const found = find(records(record)); if (found) return found; } }
+      return undefined;
+    };
+    const data = find(records(drawing))!, view = new DataView(data.buffer, data.byteOffset);
+    return [0, 1, 2, 3].map((i) => (data.length === 16 ? view.getInt32(i * 4, true) : view.getInt16(i * 2, true)) / 8);
+  };
+  expect(await sides(100)).toEqual([40, 100, 180, 60]);
+  expect(await sides(9000)).toEqual([9000, 40, 9080, 60]);
+  const [read] = await shapes(box('2', { frame: { x: 9000, y: 40, width: 80, height: 20 } }));
+  expect(read!.frame).toEqual({ x: 9000, y: 40, width: 80, height: 20 });
+});
+
 test('but not in tables, where PowerPoint shows what is there', async () => {
   const table = { columns: [{ id: 'a', width: 100 }], rows: [{ id: 'b', height: 20, cells: [{ text: richText('Grit') }] }] };
   const [slide] = openFile(await write(withSlide({ shapes: [{ type: 'table', id: '2', frame: { x: 0, y: 0, width: 100, height: 20 }, table }] })), {}).all(T.Slide);

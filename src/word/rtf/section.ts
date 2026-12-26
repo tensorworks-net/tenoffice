@@ -76,6 +76,9 @@ export const PAGE_BORDERS: Codec<RawSection> = {
 
 // ---- notes ----
 
+// Where they are if nothing says so.
+const USUAL = { footnotes: 'pageBottom', endnotes: 'documentEnd' } as const;
+
 // The same words with \ftn or \aftn, for the document, and \sftn and \saftn for a section.
 export function noteWords<P extends { readonly footnotes?: NoteProps; readonly endnotes?: NoteProps }>(prefix: '' | 's', positions: Readonly<Record<string, NonNullable<NoteProps['position']>>>, start: 'start'): Codec<P> {
   const all = (key: 'footnotes' | 'endnotes', letters: string): Record<string, ReadWord<P>> => {
@@ -85,7 +88,7 @@ export function noteWords<P extends { readonly footnotes?: NoteProps; readonly e
       [`${letters}${start}`]: (props, value = 1, context) => say({ start: value })(props, value, context),
       [`${letters}rstpg`]: say({ restart: 'page' }), [`${letters}restart`]: say({ restart: 'section' }), [`${letters}rstcont`]: say({ restart: 'continuous' }),
       // Where they are is only said of a section's footnotes.
-      ...(key === 'endnotes' && prefix ? {} : Object.fromEntries(Object.entries(positions).map(([word, position]) => [(key === 'endnotes' ? 'a' : '') + word, say({ position })]))),
+      ...(key === 'endnotes' && prefix ? {} : Object.fromEntries(Object.entries(positions).map(([word, position]) => [(key === 'endnotes' ? 'a' : '') + word, !prefix && position === USUAL[key] ? () => {} : say({ position })]))),
     };
   };
   const write = (notes: NoteProps | undefined, letters: string, positionPrefix: string | undefined): string => {
@@ -95,9 +98,11 @@ export function noteWords<P extends { readonly footnotes?: NoteProps; readonly e
     return `${place && positionPrefix !== undefined ? `\\${positionPrefix}${place}` : ''}${first === undefined ? '' : `\\${letters}${start}${first}`}`
       + `${restart ? `\\${letters}${{ page: 'rstpg', section: 'restart', continuous: 'rstcont' }[restart]}` : ''}${ending ? `\\${letters}n${ending}` : ''}`;
   };
+  // A document says it in any case. Without a word RTF has footnotes at the end of the section, and Word makes endnotes of them.
+  const placed = (key: 'footnotes' | 'endnotes', notes: NoteProps | undefined): NoteProps | undefined => (prefix ? notes : { position: USUAL[key], ...notes });
   return {
     words: { ...all('footnotes', `${prefix}ftn`), ...all('endnotes', `${prefix}aftn`) },
-    write: ({ footnotes, endnotes }) => write(footnotes, `${prefix}ftn`, '') + write(endnotes, `${prefix}aftn`, prefix ? undefined : 'a'),
+    write: ({ footnotes, endnotes }) => write(placed('footnotes', footnotes), `${prefix}ftn`, '') + write(placed('endnotes', endnotes), `${prefix}aftn`, prefix ? undefined : 'a'),
   };
 }
 

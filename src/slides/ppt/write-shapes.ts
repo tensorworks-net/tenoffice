@@ -253,8 +253,9 @@ const SMALL = 0x7fff;
 
 // Top, left, right and bottom, as short numbers where these are enough.
 function writeAnchor({ x, y, width, height }: Frame): Uint8Array {
-  const sides = [y, x, x + width, y + height].map(units);
-  return writeRecord(CLIENT_ANCHOR, bytes(sides.every((side) => Math.abs(side) <= SMALL) ? 'i2' : 'i4', ...sides));
+  const [left, top, right, bottom] = [x, y, x + width, y + height].map(units) as [number, number, number, number];
+  const isSmall = [left, top, right, bottom].every((side) => Math.abs(side) <= SMALL);
+  return writeRecord(CLIENT_ANCHOR, isSmall ? bytes('i2', top, left, right, bottom) : bytes('i4', left, top, right, bottom)); // see `readAnchor`
 }
 
 // That a picture is bare is not said for it if only the layout says so: it would stay bare on another one.

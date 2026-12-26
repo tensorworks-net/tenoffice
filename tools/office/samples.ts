@@ -2,66 +2,52 @@
 // and real documents after random edits. Those have no macros, no objects and nothing that they would load from elsewhere,
 // for they are opened on somebody's own computer.
 //
-//   ./dev light node --conditions=source tools/office/samples.ts <directory> [--edited 6 (of each format)] [--steps 12] [--seed 1] [--only edited|made]
+//   ./dev light node --conditions=source tools/office/samples.ts <directory> [--edited 6 (of each format)] [--steps 12] [--seed 1] [--only edited|made] [--changed]
+//
+// --changed: only the examples that are written otherwise than when Office last opened them (test/office/seen). Whether Office still
+// opens those no test can say.
+import './steady.ts';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { dice } from '../../test/dice.ts';
 import { applyAll } from '../../src/core/document/op.ts';
 import * as sheets from '../../src/sheets/index.ts';
-import { insertChart } from '../../src/sheets/edit/drawings.ts';
 import { repair as repairWorkbook } from '../../src/sheets/edit/check.ts';
-import { select } from '../../src/sheets/edit/selection.ts';
-import { insertSlicers, insertTimelines } from '../../src/sheets/edit/slicers.ts';
 import { random } from '../../src/sheets/edit/testing.ts';
 import { anyCommand } from '../../src/sheets/edit/trying.ts';
-import { createPivot } from '../../src/sheets/pivots/edit.ts';
 import * as slides from '../../src/slides/index.ts';
 import { repair as repairSlides } from '../../src/slides/edit/index.ts';
-import { oneOfEverything, randomEdit } from '../../src/slides/edit/testing.ts';
+import { randomEdit } from '../../src/slides/edit/testing.ts';
 import * as word from '../../src/word/index.ts';
-import { COMMANDS, everything } from '../../src/word/edit/fuzzing.ts';
+import { COMMANDS } from '../../src/word/edit/fuzzing.ts';
 import { repair as repairWord, tracked, type TextSelection } from '../../src/word/edit/index.ts';
 import { LAB } from '../corpus/source.ts';
 import { corpus } from '../documents.ts';
 import { fonts } from '../environment.ts';
+import * as examples from './examples.ts';
 
 const { values, positionals: [target] } = parseArgs({ allowPositionals: true, options: {
-  edited: { type: 'string', default: '6' }, steps: { type: 'string', default: '12' }, seed: { type: 'string', default: '1' }, only: { type: 'string', default: '' },
+  edited: { type: 'string', default: '6' }, steps: { type: 'string', default: '12' }, seed: { type: 'string', default: '1' }, only: { type: 'string', default: '' }, changed: { type: 'boolean', default: false },
 } });
 if (!target) throw new Error('node tools/office/samples.ts <directory>');
 mkdirSync(target, { recursive: true });
 const said: Record<string, string> = {};
-const save = (name: string, data: Uint8Array, about = ''): void => { writeFileSync(join(target, name), data); said[name] = about; };
+const opened = new Set(values.changed ? ['word', 'excel', 'powerpoint'].flatMap((app) =>
+  Object.values(JSON.parse(readFileSync(new URL(`../../test/office/seen/${app}.json`, import.meta.url), 'utf8')) as Record<string, Record<string, { readonly hash: string }>>).flatMap((formats) => Object.values(formats).map(({ hash }) => hash))) : []);
+const save = (name: string, data: Uint8Array, about = ''): void => {
+  if (opened.has(createHash('sha256').update(data).digest('hex'))) return;
+  writeFileSync(join(target, name), data); said[name] = about; };
 const steps = Number(values.steps), seed = Number(values.seed);
 
 // ---- made here ----
 
-function pivots(): sheets.Workbook {
-  const rows = Array.from({ length: 60 }, (_, i) => [['North', 'South', 'East'][i % 3]!, ['Tea', 'Coffee', 'Juice', 'Water'][(i * 7) % 4]!, new Date(2026, i % 12, 1 + (i * 5) % 28), 10 + (i * 37) % 90]);
-  let book = sheets.createWorkbook({ sheets: [{ name: 'Data', rows: [{ table: 'Sales', columns: ['Region', 'Item', 'Date', 'Price'], rows }] }, { name: 'Pivot' }] });
-  const context = { fonts }, then = ({ ops }: { readonly ops: Parameters<typeof applyAll>[1] }): void => { book = applyAll(book, ops); };
-  then(createPivot(book, select(1, 'A3'), { source: 'Sales', rows: ['Item'], columns: ['Region'], values: ['Price'] }, context));
-  then(insertSlicers(book, select(1, 'A4'), ['Region'], context));
-  then(insertTimelines(book, select(1, 'A4'), ['Date'], context));
-  then(insertSlicers(book, select(0, 'A2'), ['Region', 'Item'], context));
-  then(insertChart(book, select(0, 'C1:D13'), 'column', context));
-  return book;
-}
-
-const WORD = ['docx', 'doc', 'rtf', 'odt'] as const, SHEETS = ['xlsx', 'xlsb', 'xls', 'ods'] as const, SLIDES = ['pptx', 'ppt', 'odp'] as const;
-const from = (path: string): Promise<Record<string, unknown>> => import(`../../examples/${path}.ts`) as Promise<Record<string, unknown>>;
 if (values.only !== 'edited') {
-  const [form, invoice, letter, letters, newsletter, report] = await Promise.all(['form', 'invoice', 'letter', 'mail-merge', 'newsletter', 'report'].map((name) => from(`word/${name}`)));
-  const texts = { form: form!['form'], filled: form!['filled'], invoice: invoice!['invoice'], letter: letter!['letter'], letters: letters!['letters'], newsletter: newsletter!['newsletter'], report: (report!['report'] as () => unknown)(), everything: everything() } as Record<string, word.WordDocument>;
-  for (const [name, document] of Object.entries(texts)) for (const format of WORD) save(`made-${name}.${format}`, await word.write(document, format));
-  const [budget, sales, bill, loan, orders, quarter, timesheet] = await Promise.all(['budget', 'export', 'invoice', 'loan', 'orders', 'report', 'timesheet'].map((name) => from(`sheets/${name}`)));
-  const books = { budget: budget!['budget'], sales: (sales!['sheetOfSales'] as () => unknown)(), invoice: bill!['invoice'], loan: loan!['loan'], orders: orders!['openOrders'], report: quarter!['report'], timesheet: timesheet!['timesheet'], pivots: pivots() } as Record<string, sheets.Workbook>;
-  for (const [name, book] of Object.entries(books)) for (const format of SHEETS) save(`made-${name}.${format}`, await sheets.write(book, format));
-  const decks: Record<string, slides.Presentation> = { everything: oneOfEverything(undefined, { fonts }) };
-  for (const name of ['album', 'company', 'pitch', 'report', 'topics']) decks[name] = (await from(`slides/${name}`))[name] as slides.Presentation;
-  for (const name of ['planets', 'zoom', 'layers', 'race', 'neon', 'passages']) decks[name] = (await from(`slides/effects/${name}`))[name] as slides.Presentation;
-  for (const [name, deck] of Object.entries(decks)) for (const format of SLIDES) save(`made-${name}.${format}`, await slides.write(deck, format));
+  const { sheetOfSales } = await import('../../examples/sheets/export.ts');
+  for (const [name, document] of Object.entries(examples.documents())) for (const format of examples.WORD) save(`made-${name}.${format}`, await word.write(document, format));
+  for (const [name, book] of Object.entries({ ...examples.workbooks(), ...(!values.changed && { sales: sheetOfSales() }) })) for (const format of examples.SHEETS) save(`made-${name}.${format}`, await sheets.write(book, format));
+  for (const [name, deck] of Object.entries(examples.presentations())) for (const format of examples.SLIDES) save(`made-${name}.${format}`, await slides.write(deck, format));
 }
 
 // ---- real ones, edited ----

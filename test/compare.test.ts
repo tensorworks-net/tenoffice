@@ -14,6 +14,7 @@ import { compareWords, matchWords, type Word } from '../tools/compare/words.ts';
 import { toPdf } from '../src/core/paint/pdf.ts';
 import type { Page } from '../src/core/paint/scene.ts';
 import { canvas, fonts } from '../tools/environment.ts';
+import { hasLabFonts } from '../tools/lab-fonts.ts';
 
 // Words of 30 points, ten to a line of 12 points, fifty lines to a page, in no order that repeats itself.
 const PROSE = 'the quick brown fox jumps over the lazy dog and the cat sat on the mat while the rain in Spain fell mainly on the plain'.split(' ');
@@ -81,13 +82,13 @@ test('a Hebrew word is the same with its letters in the order of the page', () =
   expect(matchWords([{ ...word!, text: 'שלום' }], [{ ...word!, text: 'םולש' }])).toEqual([[0, 0]]);
 });
 
-test('a word that reaches over the edge of the page is not looked for', () => {
+test.runIf(hasLabFonts)('a word that reaches over the edge of the page is not looked for', () => {
   const at = (x: number, text: string) => ({ type: 'text', x, y: 50, text, width: 40, font: { family: 'Liberation Sans', size: 10 }, fill: { type: 'solid', color: [0, 0, 0, 1] } }) as const;
   const found = wordsOf([{ width: 200, height: 100, scene: [at(20, 'inside'), at(180, 'across'), at(300, 'outside')] }], { fonts, context: canvas(1, 1).context });
   expect(found.map(({ text }) => text)).toEqual(['inside']);
 });
 
-test('words in a PDF are where they were drawn, on the lines they stand on', async () => {
+test.runIf(hasLabFonts)('words in a PDF are where they were drawn, on the lines they stand on', async () => {
   const at = (x: number, y: number, text: string, family = 'Carlito') => ({ type: 'text', x, y, text, width: 40, font: { family, size: 10 }, fill: { type: 'solid', color: [0, 0, 0, 1] } }) as const;
   const page: Page = { width: 200, height: 100, scene: [at(20, 30, 'two words'), at(100, 30, 'R&D', 'Liberation Sans'), { type: 'group', transform: [0, -1, 1, 0, 0, 100], items: [at(20, 30, 'upward')] }] };
   const found = await wordsOfPdf(toPdf([page], { fonts }), 1), expected = wordsOf([page], { fonts, context: canvas(1, 1).context });

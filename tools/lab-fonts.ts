@@ -1,6 +1,6 @@
 // The lab's fonts as `Fonts`, with the same replacements for missing families that LibreOffice was given there, so that
 // a text is as wide here as in the references.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { type FaceSource, type FileFonts, fileFonts, type FileFontsOptions, readFonts } from '../src/core/fonts/files/index.ts';
@@ -9,6 +9,7 @@ import { substitutesOf } from './substitutes.ts';
 
 export const index: FontIndex = JSON.parse(readFileSync(join(import.meta.dirname, 'reference/fonts.json'), 'utf8'));
 export const root = index.root.replace(/^~/, homedir());
+export const hasLabFonts = existsSync(root); // not where there is only the repository
 
 const sources = Object.entries(index.families).flatMap(([family, { faces }]) =>
   faces.map(({ file, index: at, weight, style, stretch, names = [] }): FaceSource => (

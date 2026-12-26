@@ -9,6 +9,7 @@ import type { FieldStart } from '../src/word/model.ts';
 import { summary } from '../tools/compare/report.ts';
 import { another, lookAlike, mayChange } from '../tools/compare/moment.ts';
 import { layOut } from '../tools/compare/ours.ts';
+import { hasLabFonts } from '../tools/lab-fonts.ts';
 import type { OpenedDocument } from '../tools/documents.ts';
 
 const NOW = new Date(2026, 4, 17, 9, 30);
@@ -22,14 +23,14 @@ const said = async (opened: OpenedDocument): Promise<string> => (await layOut(op
 const isChanging = async (opened: OpenedDocument): Promise<boolean> =>
   mayChange(opened) && !lookAlike(await layOut(opened, 2, { now: NOW, likeLibreOffice: true }), await layOut(opened, 2, { ...another(NOW), likeLibreOffice: true }));
 
-test('what is of today is as of the day of the reference, and nothing else is worked out anew', async () => {
+test.runIf(hasLabFonts)('what is of today is as of the day of the reference, and nothing else is worked out anew', async () => {
   expect(await said(sheet({ A1: 'YEAR(TODAY())', A2: 'A1+1', A3: '1+1' }))).toBe('2026 2027 1');
   expect(await said(letter('DATE \\@ "d.M.yyyy"'))).toBe('17.5.2026');
   expect(await said(letter('DATE \\@ "d.M.yyyy"', true))).toBe('old');
   expect(new Date().getTime()).not.toBe(NOW.getTime()); // the clock goes on
 });
 
-test('only pages that change with the time of day or with random numbers are left out', async () => {
+test.runIf(hasLabFonts)('only pages that change with the time of day or with random numbers are left out', async () => {
   expect(await Promise.all([sheet({ A1: '1+1' }), letter('PAGE')].map(mayChange))).toEqual([false, false]);
   const changing: boolean[] = [];
   for (const opened of [sheet({ A1: 'TODAY()' }), sheet({ A1: 'RANDBETWEEN(3,3)' }), letter('DATE \\@ "d MMMM"')]) changing.push(await isChanging(opened));

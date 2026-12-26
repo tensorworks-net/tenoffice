@@ -203,7 +203,7 @@ hand to the canvas. The browser draws every 17 ms.
   rules that PowerPoint goes by, and opened by LibreOffice. 398 as .pptx: editing broke no rule; 200 as .ppt: one, in one file; 200 as .odp: four kinds of
   attributes in nine files that LibreOffice reads all the same. LibreOffice opened all 798, and has fewer words of five: footers, which it takes for settings
   of the page, rows of tables that are merged as a whole, and a title that is WordArt in a .ppt
-- [-] In PowerPoint itself none was opened: there is none here
+- [~] In PowerPoint 2021 six real presentations were opened after random edits, and the examples (`test/office.test.ts`); nobody has looked at each edit there
 
 ## Clipboard (HTML, SVG and PNG in `slides/edit/clipboard`, an entry point of its own, for it paints and reads pages)
 

@@ -1,10 +1,12 @@
 # Opens documents in Word, Excel and PowerPoint, unseen, and says what these make of them: whether they open, whether they had to be
 # mended, what is in them, and as a PDF or pictures how they look. Nothing is saved back, macros are off, links are not followed.
+# With -Record it also says every text, value and place, and saves each document in its own format to <To>\saved: what record.ts makes
+# the files in test/office of, which stand in for Office where there is none.
 #
-#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File check.ps1 -App word -From <directory> -To <directory> [-Match edited-*] [-Look]
+#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File check.ps1 -App word -From <directory> -To <directory> [-Match edited-*] [-Look] [-Record]
 #
 # One line of JSON for each document goes to <To>\<App>.jsonl at once, so that nothing is lost if a program has to be ended.
-param([Parameter(Mandatory)][ValidateSet('word', 'excel', 'powerpoint')][string]$App, [Parameter(Mandatory)][string]$From, [Parameter(Mandatory)][string]$To, [string]$Match = '*', [switch]$Look, [int]$Width = 960)
+param([Parameter(Mandatory)][ValidateSet('word', 'excel', 'powerpoint')][string]$App, [Parameter(Mandatory)][string]$From, [Parameter(Mandatory)][string]$To, [string]$Match = '*', [switch]$Look, [switch]$Record, [int]$Width = 960)
 $ErrorActionPreference = 'Stop'
 $kinds = @{ word = 'docx', 'doc', 'rtf', 'odt'; excel = 'xlsx', 'xlsb', 'xls', 'ods'; powerpoint = 'pptx', 'ppt', 'odp' }[$App]
 $process = @{ word = 'winword'; excel = 'excel'; powerpoint = 'powerpnt' }[$App]
@@ -15,6 +17,16 @@ if (Get-Process $process -ErrorAction SilentlyContinue) { throw "$process is in 
 $done = @{}; if (Test-Path $out) { Get-Content $out | ForEach-Object { $done[($_ | ConvertFrom-Json).name] = $true } }
 $files = Get-ChildItem $From -File | Where-Object { $_.Name -like $Match -and $kinds -contains $_.Extension.TrimStart('.') -and -not $done[$_.Name] } | Sort-Object { $kinds.IndexOf($_.Extension.TrimStart('.')) }, Name
 $no = 0; $yes = -1
+$saved = Join-Path $To 'saved'; if ($Record) { New-Item -ItemType Directory -Force $saved | Out-Null }
+$format = @{ docx = 12; doc = 0; rtf = 6; odt = 23; xlsx = 51; xlsb = 50; xls = 56; ods = 60; pptx = 24; ppt = 1; odp = 35 }
+$failures = @{ -2146826288 = '#NULL!'; -2146826281 = '#DIV/0!'; -2146826273 = '#VALUE!'; -2146826265 = '#REF!'; -2146826259 = '#NAME?'; -2146826252 = '#NUM!'; -2146826246 = '#N/A' }
+function Get-Values($sheet) {                           # by rows, from A1; not of sheets with a lot of data
+  $used = $sheet.UsedRange; $bottom = $used.Row + $used.Rows.Count - 1; $right = $used.Column + $used.Columns.Count - 1
+  if ($bottom * $right -gt 4000 -or $bottom * $right -lt 2) { return $null }
+  $all = $sheet.Range($sheet.Cells.Item(1, 1), $sheet.Cells.Item($bottom, $right)).Value2; $rows = New-Object System.Collections.ArrayList
+  for ($r = 1; $r -le $bottom; $r++) { $row = New-Object System.Collections.ArrayList; for ($c = 1; $c -le $right; $c++) { $value = $all[$r, $c]; if ($value -is [int]) { $value = $failures[$value] }; [void]$row.Add($value) }; [void]$rows.Add($row) }
+  , $rows
+}
 function Start-Office {
   $program = New-Object -ComObject @{ word = 'Word.Application'; excel = 'Excel.Application'; powerpoint = 'PowerPoint.Application' }[$App]
   $program.AutomationSecurity = 3                       # no macros
@@ -30,6 +42,7 @@ Get-Process $process | Select-Object -First 1 -ExpandProperty Id | Set-Content (
 try {
   foreach ($file in $files) {
     $script:began = Get-Date; $about = [ordered]@{ name = $file.Name; opened = $false }; $document = $null
+    if ($Record) { $about.hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower() }
     Set-Content (Join-Path $To "$App.now") $file.Name
     try {
       $target = Join-Path $To $file.Name
@@ -39,6 +52,8 @@ try {
           $about.opened = $true; $about.pages = $document.ComputeStatistics(2); $about.words = $document.ComputeStatistics(0); $about.tables = $document.Tables.Count; $about.changes = $document.Revisions.Count
           $about.shapes = $document.Shapes.Count; $about.inline = $document.InlineShapes.Count; $about.fields = $document.Fields.Count; $about.mode = $document.CompatibilityMode
           if ($Look) { $document.ExportAsFixedFormat("$target.pdf", 17) }
+          # The path has to be a string of its own: with what Join-Path gives Word waits for ever.
+          if ($Record) { $about.text = $document.Content.Text; $document.SaveAs2("$saved\$($file.Name)", $format[$file.Extension.TrimStart('.')], $false, [Type]::Missing, $false) }
           $document.Close(0)
         }
         'excel' {
@@ -52,6 +67,7 @@ try {
             if ($sheet.UsedRange.CountLarge -gt 1 -and $sheet.UsedRange.CountLarge -le 100000) { $before[$sheet.Name] = $sheet.UsedRange.Value2 }
           }
           $program.CalculateFull()
+          if ($Record) { $about.values = [ordered]@{}; foreach ($sheet in $document.Worksheets) { $about.values[$sheet.Name] = Get-Values $sheet } }
           foreach ($sheet in $document.Worksheets) {
             $old = $before[$sheet.Name]; if ($null -ne $old) {
               $used = $sheet.UsedRange; $new = $used.Value2
@@ -64,6 +80,7 @@ try {
             foreach ($pivot in $sheet.PivotTables()) { try { [void]$pivot.RefreshTable(); $about.refreshed = 1 + $about.refreshed } catch { $wrong.Add("pivot $($pivot.Name): $($_.Exception.Message)") } }
           }
           $about.examples = @($wrong)
+          if ($Record) { $document.SaveAs((Join-Path $saved $file.Name), $format[$file.Extension.TrimStart('.')]) }
           if ($Look) { try { $document.ExportAsFixedFormat(0, "$target.pdf") } catch { $about.look = $_.Exception.Message } }
           $document.Close($false)
         }
@@ -76,6 +93,13 @@ try {
             if ($Look) { $slide.Export("$target-$($slide.SlideIndex).png", 'PNG', $Width, [int]($Width * $document.PageSetup.SlideHeight / $document.PageSetup.SlideWidth)) }
           }
           $about.passages = @($about.passages | Select-Object -Unique)
+          if ($Record) {
+            $about.places = @(foreach ($slide in $document.Slides) { , @(foreach ($shape in $slide.Shapes) {
+              $text = if ($shape.HasTextFrame) { $shape.TextFrame2.TextRange.Text } else { '' }
+              [ordered]@{ name = $shape.Name; at = @(($shape.Left, $shape.Top, $shape.Width, $shape.Height) | ForEach-Object { [math]::Round($_, 1) }); text = $text }
+            }) })
+            $document.SaveCopyAs((Join-Path $saved $file.Name), $format[$file.Extension.TrimStart('.')])
+          }
           $document.Close()
         }
       }
@@ -85,7 +109,7 @@ try {
     }
     $repairs = Get-Repairs; if ($repairs.Count) { $about.repairs = $repairs }
     $about.seconds = [math]::Round(((Get-Date) - $script:began).TotalSeconds, 1)
-    Add-Content $out ($about | ConvertTo-Json -Compress -Depth 4) -Encoding UTF8
+    Add-Content $out ($about | ConvertTo-Json -Compress -Depth 8) -Encoding UTF8
     $document = $null
   }
 } finally {

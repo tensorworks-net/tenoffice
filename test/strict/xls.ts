@@ -5,7 +5,7 @@ import { readCfb, readStream } from '../../src/core/package/cfb.ts';
 import { openWorkbook } from '../../src/core/package/crypto/binary.ts';
 import { ART, artRecords, checkDrawing, checkGroup, type ArtGroup, type ArtShape, type Tell } from './art.ts';
 import { checkCfb } from './cfb.ts';
-import { u16 } from './values.ts';
+import { u16, u32 } from './values.ts';
 import { checkCells, checkRanges } from './xls-cells.ts';
 import { checkChart } from './xls-chart.ts';
 import { checkGlobals, type Globals } from './xls-globals.ts';
@@ -116,6 +116,8 @@ function checkSheet(sheet: Part, globals: Globals, art: ArtGroup | undefined, sh
     checkCells(sheet, globals, tell);
     checkRanges(sheet, tell);
   }
+  // What Excel does not open, though [MS-XLS] asks for the length of what follows: see test/office.test.ts.
+  for (const { name, data } of sheet.records) if (/^Feature1[12]$/.test(name) && u32(data, 21) !== 0) tell('A table says how long it is', u32(data, 21));
   checkObjects(sheet, art, shapes, tell);
   for (const chart of sheet.charts) checkSheet(chart, globals, art, shapes, tell);
 }

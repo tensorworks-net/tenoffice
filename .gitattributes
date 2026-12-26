@@ -1,0 +1,3 @@
+# As Office wrote them, to the byte.
+test/office/saved/** -text
+test/office/refused/** -text
