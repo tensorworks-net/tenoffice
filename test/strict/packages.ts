@@ -136,6 +136,10 @@ function checkXlsx(read: Read, tell: Tell): void {
     if (name !== undefined && !names.has(name)) tell('A slicer has no name in the workbook', `${part}: ${name}`);
     if (/ pivotCacheId="0"/.test(text)) tell('A slicer has the pivot cache 0, and Excel does not open the file', part);
   }
+  for (const [part, text] of read(/^xl\/(?:worksheets|tables)\/[^/]*\.xml$/)) {
+    const isSorting = part.startsWith('xl/tables/') ? /<sortState [^>]*columnSort="1"/ : /<autoFilter [^>]*[^/>]>(?:(?!<\/autoFilter>)[^]){0,99999}<sortState [^>]*columnSort="1"/;
+    if (isSorting.test(text)) tell('A filter or a table sorts columns, and Excel does not open the file', part);
+  }
   checkTables(read, tell);
   for (const [part, text] of read(/^xl\/pivotCache\/pivotCacheDefinition[^/]*\.xml$/)) {
     for (const [, head = '', items = ''] of text.matchAll(/<(?:\w+:)?sharedItems( [^>]*[^/>])>([^]*?)<\/(?:\w+:)?sharedItems>/g)) {

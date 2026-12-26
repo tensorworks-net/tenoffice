@@ -184,7 +184,8 @@ function carried(range: CellRange, lines: readonly number[], sorted: readonly nu
     : { from: { ...range, top: line, bottom: line }, to: { row: to[i]!, column: range.left } }));
 }
 
-// How it was sorted is kept with the table, the filter or the sheet, for the dialog and the arrows on the buttons.
+// How it was sorted is kept with the table, the filter or the sheet, for the dialog and the arrows on the buttons. Of columns it is always
+// with the sheet: Excel does not open a file whose filter or table sorts columns.
 function remember(
   { sheets }: Workbook, index: number, range: CellRange, keys: readonly SortKey[],
   { byColumn, caseSensitive }: { readonly byColumn: boolean; readonly caseSensitive: boolean },
@@ -199,7 +200,7 @@ function remember(
     })),
   };
   return [{
-    path: ['sheets', index, ...(table ? ['tables', table.item] : filter && contains(filter, range) ? ['filter'] : []), 'sort'],
+    path: ['sheets', index, ...(byColumn ? [] : table ? ['tables', table.item] : filter && contains(filter, range) ? ['filter'] : []), 'sort'],
     set: state,
   }];
 }

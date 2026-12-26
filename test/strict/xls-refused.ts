@@ -6,7 +6,7 @@ import type { XlsRecord } from './xls.ts';
 
 const LISTS: ReadonlySet<number> = new Set([0, 1, 3, 5, 6, 7, 9]); // what a list can be: of a sheet, of a page field, a filter …
 const ICONS = [3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5]; // how many each set has
-const HEAD = 12, OF_LIST = 0x13, ICON_RULE = 6;
+const HEAD = 12, OF_LIST = 0x13, ICON_RULE = 6, TEXT = 6;
 
 // The number that says what kind of list an object is, if it is one.
 function listOf(data: Uint8Array): number | undefined {
@@ -27,7 +27,10 @@ function iconsOf(data: Uint8Array): readonly [count: number, set: number] | unde
 
 export function checkRefused(records: readonly XlsRecord[], tell: Tell): void {
   const filtered = new Set<number>();
+  let isOfFilter = false, part = 0;
   for (const { name, data } of records) {
+    if (name !== 'ContinueFrt12') isOfFilter = name === 'AutoFilter12';
+    if (name === 'List12') part = u16(data, HEAD);
     if (name === 'DXF' && !(data[HEAD]! & 1)) tell('A look of a table style or a sort lacks the first bit, and Excel does not open the file');
     else if (name === 'Legend' && !(u16(data, 18) & 2)) tell('A legend lacks its second bit, and Excel does not open the file');
     else if (name === 'Obj') {
@@ -39,6 +42,10 @@ export function checkRefused(records: readonly XlsRecord[], tell: Tell): void {
     } else if (name === 'AutoFilter') filtered.add(u16(data));
     else if (name === 'AutoFilter12' && u32(data, HEAD + 28) === 0xffffffff && !filtered.has(u16(data, HEAD))) {
       tell('A filter of a later kind has no old record in front, and Excel leaves it out', u16(data, HEAD));
+    } else if (name === 'AutoFilter12' && u32(data, HEAD + 28) !== 0xffffffff && part) {
+      tell('A filter of a table is not behind the first part of it, and Excel leaves it out');
+    } else if (name === 'ContinueFrt12' && isOfFilter && data[HEAD] === TEXT && !data[HEAD + 2]) {
+      tell('A text in a list of a filter does not say first how long it is, and Excel does not open the file');
     }
   }
 }

@@ -36,12 +36,12 @@ export function filterHandlers(
   const { text } = context, tables: Table[] = [], columns: Record<number, FilterColumn> = {};
   let isFiltered = false, filterSort: SortState | undefined;
 
-  // AFDOper: what a cell is compared with. Where the text itself is depends on the record.
-  const operand = (from: Reader): Condition & { length?: number } => {
+  // AFDOper: what a cell is compared with. Where the text itself is depends on the record, and where its length is.
+  const operand = (from: Reader, isLater = false): Condition & { length?: number } => {
     const type = from.u8(), operator = FILTER_COMPARISONS[from.u8()] ?? 'equal', value = from.sub(8);
     if (type === 2) return { operator, value: fromRk(value.i32()) };
     if (type === 4) return { operator, value: value.f64() };
-    if (type === 6) return { operator, length: value.skip(4).u8(), value: '' };
+    if (type === 6) return { operator, length: value.skip(isLater ? 0 : 4).u8(), value: '' };
     if (type === 8) {
       const code = value.u8();
       return { operator, value: value.u8() ? cellError(code) : code !== 0 };
@@ -88,7 +88,7 @@ export function filterHandlers(
         records.move();
         const part = records.reader(-1).skip(12);
         if (i < criteria) {
-          const { length, ...condition } = operand(part);
+          const { length, ...condition } = operand(part, true);
           conditions.push(length ? { ...condition, value: text.characters(part, length) } : condition);
         } else groups.push(readDate(part));
       }

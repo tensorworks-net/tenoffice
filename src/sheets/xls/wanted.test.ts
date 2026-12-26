@@ -66,6 +66,30 @@ test('a filter of a later kind has an empty record of the old one in front, and 
   }
 });
 
+test('a text in a list of many values says first how long it is, and then nothing, in place of nothing first', async () => {
+  const many: FilterColumn = { type: 'values', values: ['Pear', '*?~', 'Žluť', '12.5'], blanks: true }, workbook = filtered(many);
+  const parts = (await recordsOf(workbook, RECORD.ContinueFrt12)).map((part) => part.slice(24));
+  expect(parts).toEqual([
+    '0602040100000000000000' + '50656172', '0602030100000000000000' + '2a3f7e', '06020401000000000000' + '017d016c0075006501', '0602040100000000000000' + '31322e35', '0c02'.padEnd(20, '0'),
+  ]);
+  expect((await again(workbook)).filter!.columns).toEqual({ 1: many });
+});
+
+test('a filter of a later kind in a table has an empty old one in its field, and comes right behind the first part of the table', async () => {
+  const columns: Record<number, FilterColumn> = { 1: { type: 'dynamic', kind: 'aboveAverage', value: 2 } };
+  const { sheets: [sheet], ...rest } = book({ rows: [{ table: 'T', columns: ['Name', 'Count'], rows: [['a', 1], ['b', 3]] }] });
+  const table = { ...sheet!.tables![0]!, filter: { range: 'A1:B3', columns } }, workbook = { ...rest, sheets: [{ ...sheet!, tables: [table] }] };
+  expect((await recordsOf(workbook, RECORD.Feature11))[0]).toContain('18000000' + '0000' + '0100'.padEnd(48, '0'));
+  const data = Buffer.from((readCfb(await xls.write!(workbook)).entries.get('Workbook') as CfbStream).read()), order: string[] = [];
+  for (let at = 0; at + 4 <= data.length; at += 4 + data.readUInt16LE(at + 2)) {
+    const type = data.readUInt16LE(at);
+    if (type === RECORD.List12) order.push(`part ${data.readUInt16LE(at + 16)}`);
+    else if (type === RECORD.AutoFilter12) order.push('filter');
+  }
+  expect(order.slice(0, 3)).toEqual(['part 0', 'filter', 'part 1']);
+  expect((await again(workbook)).tables![0]!.filter).toEqual(table.filter);
+});
+
 test('a button of a filter that is hidden is there, and hidden', async () => {
   const workbook = filtered({ type: 'none', hiddenButton: true });
   expect(await recordsOf(workbook, RECORD.Obj)).toHaveLength(3);

@@ -66,6 +66,9 @@ describe('sorting', () => {
     expect(cellsOf(after(wide, sortCells(wide, at('A1:B2'), [{ at: 0 }], { byColumn: true })).sheets[0]!)).toEqual({
       A1: 1, B1: 3, A2: 'a', B2: 'c',
     });
+    const filtered = { ...wide, sheets: [{ ...wide.sheets[0]!, filter: { range: 'A1:B2' } }] };
+    const [one] = after(filtered, sortCells(filtered, at('A1:B2'), [{ at: 0 }], { byColumn: true })).sheets;
+    expect([one!.filter, one!.sort?.byColumn]).toEqual([{ range: 'A1:B2' }, true]);
   });
   test('a table leaves its header, and columns of it take their names along', () => {
     const table = { id: '1', name: 'T', range: 'A1:B3', columns: [{ name: 'b' }, { name: 'a' }] };

@@ -113,3 +113,11 @@ test('a table with totals does not say any more that it never had them', async (
   expect(now).toContain('totalsRowCount="1"');
   expect(now).not.toContain('totalsRowShown');
 });
+
+test('a filter or a table that sorts columns does not say so: Excel would not open the file', async () => {
+  const sort = { range: 'A1:B3', byColumn: true, keys: [{ range: 'A2:B2' }] }, rows = [['a', 'b'], [2, 1], [4, 3]];
+  const tables = [{ id: '1', name: 'T', range: 'A1:B3', columns: [{ name: 'a' }, { name: 'b' }], filter: { range: 'A1:B3' }, sort }];
+  expect(await partOf(book({ rows, filter: { range: 'A1:B3', sort } }), SHEET)).toContain('<autoFilter ref="A1:B3"/>');
+  expect(await partOf(book({ rows, tables }), '/xl/tables/table1.xml')).not.toContain('sortState');
+  expect(await partOf(book({ rows, filter: { range: 'A1:B3' }, sort }), SHEET)).toContain('<sortState ref="A1:B3" columnSort="1">');
+});

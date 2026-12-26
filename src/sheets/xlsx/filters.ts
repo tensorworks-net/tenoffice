@@ -134,7 +134,7 @@ export function writeFilter(filter: AutoFilter | undefined, differential: Differ
     columns.map(([colId, column]) =>
       xml('x:filterColumn', { colId, hiddenButton: column.hiddenButton }, writeFilterColumn(column, differential)),
     ),
-    writeSort(filter.sort, differential),
+    writeRowSort(filter.sort, differential),
   );
 }
 
@@ -179,6 +179,10 @@ function writeFilterColumn(column: FilterColumn, differential: DifferentialOf): 
     }
   }
 }
+
+// Of filters and tables, which Excel does not open if they say that they sort columns.
+export const writeRowSort = (sort: SortState | undefined, differential: DifferentialOf): XmlElement | undefined =>
+  (sort?.byColumn ? undefined : writeSort(sort, differential));
 
 // Excel does not open a file that is sorted by what is not in the range, or by the same twice.
 function possibleKeys({ range, byColumn, keys }: SortState): SortState['keys'] {

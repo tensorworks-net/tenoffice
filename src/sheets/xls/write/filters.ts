@@ -26,12 +26,14 @@ interface Condition {
 const EQUAL = 2, NOT_EQUAL = 5;
 const isPattern = (value: Scalar | undefined): boolean => typeof value === 'string' && /[*?]/.test(value);
 
-// AFDOper: ten bytes. A text itself comes behind, in the order of the conditions.
-function writeCondition(out: Writer, condition: Condition | undefined): void {
+// AFDOper: ten bytes. A text itself comes behind, in the order of the conditions. How long it is stands first in the records of Excel 2007,
+// whose texts have no wildcards, and last in the old ones.
+function writeCondition(out: Writer, condition: Condition | undefined, isLater = false): void {
   if (!condition) return void out.zeros(10);
   const { operator, value, kind } = condition, start = (type: number): Writer => out.u8(type).u8(operator);
   if (kind) start(kind).zeros(8);
   else if (typeof value === 'number') start(4).f64(value);
+  else if (typeof value === 'string' && isLater) start(6).u8(Math.min(value.length, 255)).u8(1).zeros(6);
   else if (typeof value === 'string') start(6).u32(0).u8(Math.min(value.length, 255)).u8(isPattern(value) ? 0 : 1).u16(0);
   else if (typeof value === 'boolean') start(8).u8(value ? 1 : 0).u8(0).zeros(6);
   else if (value) start(8).u8(errorCode(value.error)).u8(1).zeros(6);
@@ -47,7 +49,7 @@ const parsed = (text: string): Scalar => (text.trim() !== '' && Number.isFinite(
 function conditionsOf(column: FilterColumn): readonly Condition[] {
   if (column.type === 'values') {
     return [
-      ...column.values.map((value) => ({ operator: EQUAL, value })),
+      ...column.values.map((value) => (value ? { operator: EQUAL, value } : { operator: EQUAL, kind: EMPTY } as const)),
       ...(column.blanks ? [{ operator: EQUAL, kind: EMPTY } as const] : []),
     ];
   }
@@ -107,7 +109,7 @@ function writeNewColumn(
     }
   });
   for (const condition of conditions) {
-    tied(records, RECORD.ContinueFrt12, range, (out) => { writeCondition(out, condition); writeTexts(out, [condition]); });
+    tied(records, RECORD.ContinueFrt12, range, (out) => { writeCondition(out, condition, true); writeTexts(out, [condition]); });
   }
   for (const { group, year, month = 1, day = 1, hour = 0, minute = 0, second = 0 } of dates) {
     const depth = Math.max(0, (DATE_GROUPS as readonly string[]).indexOf(group));
@@ -116,22 +118,23 @@ function writeNewColumn(
   }
 }
 
-// Whether the old record says it all.
-const isOld = (column: FilterColumn): boolean =>
-  !column.hiddenButton && column.type !== 'dynamic' && column.type !== 'color' && column.type !== 'icon';
+// Whether the old record does not say it all.
+const needsMore = (column: FilterColumn, old: Uint8Array | undefined): boolean =>
+  (column.type === 'none' ? column.hiddenButton === true
+    : !old || column.hiddenButton === true || column.type === 'dynamic' || column.type === 'color' || column.type === 'icon');
+// The old record of a column, which can be empty: without one Excel leaves out the new one, of a sheet as of a table.
+function oldOrEmpty(index: number, column: FilterColumn): Uint8Array | undefined {
+  const old = oldColumn(index, column);
+  return old ?? (needsMore(column, old) ? bytesOf((out) => out.u16(index).u16(0).zeros(20)) : undefined);
+}
 
 function writeColumns(
   records: RecordWriter, target: RuleTarget, { columns = {} }: AutoFilter, range: CellRange, table: number,
 ): void {
   for (const [key, column] of Object.entries(columns)) {
-    const index = Number(key), old = table === NO_TABLE ? oldColumn(index, column) : undefined;
-    const isNew = !(isOld(column) && (old || oldColumn(index, column))) && !(column.type === 'none' && !column.hiddenButton);
-    if (old) records.record(RECORD.AutoFilter, (out) => out.bytes(old));
-    // Without an old record, be it empty, Excel leaves out the new one
-    else if (isNew && table === NO_TABLE) records.record(RECORD.AutoFilter, (out) => out.u16(index).u16(0).zeros(20));
-    if (isNew) {
-      writeNewColumn(records, target, index, column, range, table);
-    }
+    const index = Number(key), old = oldOrEmpty(index, column);
+    if (old && table === NO_TABLE) records.record(RECORD.AutoFilter, (out) => out.bytes(old)); // a table has it in its own record
+    if (needsMore(column, oldColumn(index, column))) writeNewColumn(records, target, index, column, range, table);
   }
 }
 
@@ -205,6 +208,7 @@ function writeTable(
   const more = (kind: number, write: (out: Writer) => unknown): void =>
     future(records, RECORD.List12, (out) => write(out.u16(kind).u32(id)));
   more(0, (out) => out.u32(0).u32(NO_STYLE).u32(0).u32(NO_STYLE).u32(0).u32(NO_STYLE).u32(0).u32(0).u32(0));
+  if (filter) writeColumns(records, target, filter, range, id);          // behind the others Excel leaves them out
   if (style) {
     const { firstColumn, lastColumn, rowStripes, columnStripes } = style;
     more(1, (out) =>
@@ -212,7 +216,6 @@ function writeTable(
         style.name ?? ''));
   }
   more(2, (out) => writeLong(writeLong(out, ''), comment ?? ''));
-  if (filter) writeColumns(records, target, filter, range, id);
   if (sort) writeSort(records, target, sort, 1, id, header ? range.top : undefined);
 }
 
@@ -234,7 +237,7 @@ function writeField(
     | (isKept ? CALCULATED : 0)).u32(data.length).u32(NO_STYLE);
   writeLong(writeLong(out, name), name).bytes(totals).bytes(data);
   if (table.filter) {
-    const old = filter && oldColumn(at, filter);
+    const old = filter && oldOrEmpty(at, filter);
     out.u32(old?.length ?? 0).u16(0);
     if (old) out.bytes(old);
   }

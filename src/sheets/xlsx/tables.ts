@@ -6,7 +6,7 @@ import {
   attributesOf, escape, escapeInline, flag, isYes, plain, readFields, refs, text, unescape, unless, writeFields, type Codec,
   type Fields,
 } from './fields.ts';
-import { readFilter, readSort, writeFilter, writeSort, type Differentials } from './filters.ts';
+import { readFilter, readSort, writeFilter, writeRowSort, type Differentials } from './filters.ts';
 import { readFormula, writeReadable } from './formula.ts';
 
 type Column = SheetTable['columns'][number];
@@ -153,7 +153,7 @@ export function writeTable(
       'x:table',
       { id, name: escapeInline(table.name), displayName: escapeInline(table.name), ...writeFields(table, TABLE) },
       writeFilter(table.filter, differential),
-      writeSort(table.sort, differential),
+      writeRowSort(table.sort, differential),
       xml('x:tableColumns', { count: columns.length }, columns),
       table.style && xml('x:tableStyleInfo', writeFields(table.style, STYLE_OUT)),
     ),

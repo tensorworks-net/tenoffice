@@ -25,6 +25,7 @@ import { addSubtotals } from '../../src/sheets/edit/outline.ts';
 import { select } from '../../src/sheets/edit/selection.ts';
 import { insertSlicers, insertTimelines } from '../../src/sheets/edit/slicers.ts';
 import { sortCells } from '../../src/sheets/edit/sort.ts';
+import { createTable } from '../../src/sheets/edit/tables.ts';
 import { calculate } from '../../src/sheets/formula/index.ts';
 
 type Made = Workbook | Promise<Workbook>;
@@ -190,7 +191,7 @@ const VALIDATIONS = (): Record<string, Made> => of('validation', {
 });
 
 const CRITERIA: Readonly<Record<string, readonly [column: number, FilterColumn]>> = {
-  values: [0, { type: 'values', values: ['Pear', 'Fig'] }], blanks: [0, { type: 'values', values: [], blanks: true }], dates: [4, { type: 'values', values: [], dates: [{ group: 'month', year: 2026, month: 3 }, { group: 'day', year: 2026, month: 5, day: 14 }] }],
+  values: [0, { type: 'values', values: ['Pear', 'Fig'] }], many: [0, { type: 'values', values: ['Pear', 'Fig', 'Lime', '12.5', 'Žluť ананас', 'x'.repeat(100), '*?~'], blanks: true }], blanks: [0, { type: 'values', values: [], blanks: true }], dates: [4, { type: 'values', values: [], dates: [{ group: 'month', year: 2026, month: 3 }, { group: 'day', year: 2026, month: 5, day: 14 }] }],
   custom: [2, { type: 'custom', and: true, conditions: [{ operator: 'greaterThan', value: '2' }, { operator: 'lessThanOrEqual', value: '8' }] }], wildcards: [0, { type: 'custom', conditions: [{ operator: 'equal', value: 'P*' }, { operator: 'notEqual', value: '*i*' }] }], one: [2, { type: 'custom', conditions: [{ operator: 'notEqual', value: '7' }] }],
   top: [2, { type: 'top', count: 3 }], 'bottom-percent': [2, { type: 'top', count: 30, percent: true, bottom: true }], average: [2, { type: 'dynamic', kind: 'aboveAverage' }],
   color: [2, { type: 'color', cellColor: true, format: fill(YELLOW) }], 'font-color': [2, { type: 'color', cellColor: false, format: { font: { color: RED } } }], icon: [2, { type: 'icon', set: '3Arrows', icon: 2 }], 'hidden-button': [1, { type: 'none', hiddenButton: true }],
@@ -210,6 +211,7 @@ const FILTERS = (): Record<string, Made> => ({
     };
     return one({ ...COLORED, sort: sorts[name]! });
   })),
+  'sort-by-column-in-filter': edited(one({ filter: { range: RANGE } }), (book) => sortCells(book, select(0, 'A1:F11'), [{ at: 1 }], { ...context, byColumn: true })),
   'sort-in-filter': one({ filter: { range: RANGE, sort: { range: 'A2:F11', keys: [{ range: 'C2:C11' }] } } }),
   ...of('table', {
     plain: one(TABLE()), totals: one(TABLE({ columns: [{ name: 'Name', total: { label: 'All' } }, { name: 'Count', total: 'sum' }, { name: 'Price', total: 'average' }, { name: 'Sum', formula: '[@Count]*[@Price]', total: { formula: 'SUM(Fruit[Sum])*2' } }] })),
@@ -218,6 +220,9 @@ const FILTERS = (): Record<string, Made> => ({
     'strange-names': one(TABLE({ columns: ["A 'b' [c] #1", 'Two\nlines', { name: 'Ünï @', formula: "Fruit[[#This Row],['#A]]" }].slice(0, 2), rows: [[1, 2]] })), filtered: edited(one(TABLE()), (book) => filterColumn(book, select(0, 'A2'), 1, { type: 'values', values: ['2'] }, context)),
     'no-header': one({ rows: [[1, 2], [3, 4]], tables: [{ id: '1', name: 'Bare', range: 'A1:B2', header: false, columns: [{ name: 'Column1' }, { name: 'Column2' }], style: { name: 'TableStyleMedium2', rowStripes: true } }] }),
     sorted: one({ rows: [['a', 'b'], [1, 4], [2, 3]], tables: [{ id: '1', name: 'Sorted', range: 'A1:B3', columns: [{ name: 'a' }, { name: 'b' }], filter: { range: 'A1:B3' }, sort: { range: 'A2:B3', keys: [{ range: 'A2:A3' }] } }] }),
+    ...of('filter', Object.fromEntries(Object.entries(CRITERIA).map(([name, [column, criteria]]) =>
+      [name, edited(one(COLORED), (book) => createTable(book, select(0, 'A1'), {}, context), (book) => filterColumn(book, select(0, 'A2'), column, criteria, context))]))),
+    'filter-both': edited(one(COLORED), (book) => createTable(book, select(0, 'A1'), {}, context), (book) => filterColumn(book, select(0, 'A2'), 0, CRITERIA['many']![1], context), (book) => filterColumn(book, select(0, 'A2'), 2, CRITERIA['average']![1], context)),
     'own-style': one(TABLE({ style: 'Mine' }), { tableStyles: { Mine: { table: true, parts: { wholeTable: { format: { borders: { top: { style: 'thin', color: RED }, bottom: { style: 'thin', color: RED } } } }, headerRow: { format: { font: { bold: true, color: { rgb: 'FFFFFF' } }, ...fill(BLUE) } }, firstRowStripe: { format: fill(PALE), size: 2 }, totalRow: { format: { font: { italic: true } } } } } } }),
     two: one({ rows: [['a', 'b', null, 'c', 'd'], [1, 2, null, 3, 4]], tables: [{ id: '1', name: 'First', range: 'A1:B2', columns: [{ name: 'a' }, { name: 'b' }] }, { id: '2', name: 'Second', range: 'D1:E2', columns: [{ name: 'c' }, { name: 'd' }], comment: 'Says something' }] }),
   }),
