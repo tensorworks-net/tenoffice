@@ -8,7 +8,7 @@ import { invertMatrix, type Rect } from '../../core/paint/scene.ts';
 import { equal } from '../../core/equal.ts';
 import { caretAt, type Line, type ParagraphLayout } from '../../core/text/layout.ts';
 import type { FrameProps } from '../model.ts';
-import { anchoredSize, followsText, needsLine, pageAround, placeAnchored, turnedSurroundings, type Positions, type Surroundings } from './anchors.ts';
+import { anchoredSize, followsText, needsLine, pageAround, placeAnchored, placeBeside, turnedSurroundings, type Positions, type Surroundings } from './anchors.ts';
 import { breakableAt, breaksBefore, breaksHere, firstLine, frameAround, isDivided, keepsWithNext, onlyMark, reachesUp, restIsEmpty, TOLERANCE } from './breaks.ts';
 import { withDrawingsOnPage } from './cell-drawings.ts';
 import type { Context, Vertical } from './context.ts';
@@ -593,7 +593,7 @@ class Flow {
     const marginX = frame.marginX ?? 0, marginY = frame.marginY ?? 0;
     const positions: Positions = frame.dropCap === 'margin' ? { x: { relativeTo: 'column', offset: -own - marginX } }
       : frame.dropCap ? {} : frame;
-    const wants = placeAnchored(positions, { width: own, height }, surroundings), box = facts.endless && !frame.dropCap ? this.#room.obstacles.clearOfEarlier(wants) : wants;
+    const wants = placeBeside(positions, { width: own, height }, surroundings, { left: marginX, right: marginX }), box = facts.endless && !frame.dropCap ? this.#room.obstacles.clearOfEarlier(wants) : wants;
     this.#float({ ...box, block: index - this.#from.block, offset: 0, z: 0, ...(turn ? { turn, content: fragment } : { content: { ...fragment, height } }) });
     for (let i = 0; i < count; i++) {
       if (i) this.#marks.push(this.#marks.at(-1)!);
@@ -674,9 +674,9 @@ class Flow {
     });
     // Before Word 2013 it is the text in a table that is placed, at either side and in the middle, and what stands out of its place does not count.
     // Since then its borders stand within (floating-table-caption.docx).
-    const { left, right } = overhang(context, format);
-    const whole = lay(Infinity)!, placed = placeAnchored(floating, { width: measured.width - left - right, height: inText ? 0 : whole.height },
-      surroundings), inside = { ...placed, x: placed.x - left, width: measured.width };
+    const { left, right } = overhang(context, format), { margin } = floating;
+    const whole = lay(Infinity)!, placed = placeBeside(floating, { width: measured.width - left - right, height: inText ? 0 : whole.height },
+      surroundings, { left: (margin?.start ?? 0) + left, right: (margin?.end ?? 0) + right }), inside = { ...placed, x: placed.x - left, width: measured.width };
     const box = begun ? { ...inside, y } : obstacles.clearOf({ ...inside, height: whole.height }, format.table);
     const end = !Number.isFinite(height) ? Infinity : !inText && context.tablesFillMargin
       ? Math.max(page.y + page.height, y + height) : y + height;

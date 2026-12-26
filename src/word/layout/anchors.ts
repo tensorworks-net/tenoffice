@@ -12,6 +12,7 @@ export interface Surroundings {
   readonly line?: Rect;                    // the one the anchor stands in,
   readonly character?: number;             // and where in it
   readonly mirrored?: boolean;             // the inside is on the right, as on the left page of a book
+  readonly headers?: Pick<SectionProps, 'headerDistance' | 'footerDistance'>; // on this page
   readonly endless?: boolean;              // there is no page: what is placed on one goes where its anchor is, and stays inside
   readonly paper?: Pick<SectionProps, 'width' | 'height' | 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight'>; // what it would be, by the last section
 }
@@ -47,16 +48,24 @@ const VERTICAL: Readonly<Record<Relation, (at: Surroundings) => Stretch>> = {
   paragraph: (at) => down(at.paragraph),
   line: (at) => (at.line ? down(at.line) : [at.paragraph.y, 0]), character: (at) => (at.line ? down(at.line) : [at.paragraph.y, 0]),
   topMargin, bottomMargin, leftMargin: topMargin, rightMargin: bottomMargin,
-  insideMargin: topMargin, outsideMargin: bottomMargin,
+  insideMargin: (at) => (at.mirrored ? bottomMargin(at) : topMargin(at)),
+  outsideMargin: (at) => (at.mirrored ? topMargin(at) : bottomMargin(at)),
 };
 
 // How much of the free room (0–1) is before the object.
 const SHARE: Readonly<Record<NonNullable<AnchorPosition['align']>, number>> = { left: 0, top: 0, inside: 0, center: 0.5, right: 1,
   bottom: 1, outside: 1 };
 
+// Of heights the inside is the top, and on a left page the bottom. On the page that is not its edge, but the middle between that and the header or
+// the footer (asked of Word 2021 with frames, tables and shapes).
+const isBookSide = ({ align }: AnchorPosition): boolean => align === 'inside' || align === 'outside';
+const NO_HEADERS = { headerDistance: 0, footerDistance: 0 };
+const betweenHeaders = ({ page, headers: { headerDistance, footerDistance } = NO_HEADERS }: Surroundings): Stretch =>
+  [page.y + headerDistance / 2, page.height - (headerDistance + footerDistance) / 2];
+
 function along(position: AnchorPosition | undefined, [start, length]: Stretch, size: number, mirrored = false): number {
   if (position?.align) {
-    const turned = mirrored && (position.align === 'inside' || position.align === 'outside');
+    const turned = mirrored && isBookSide(position);
     return start + (length - size) * (turned ? 1 - SHARE[position.align] : SHARE[position.align]);
   }
   return start + (position?.percent === undefined ? position?.offset ?? 0 : position.percent * length);
@@ -83,10 +92,19 @@ export function placeAnchored({ x, y }: Positions, size: { readonly width: numbe
     y: Math.max(at.column.y, followsText(y) || at.page.height ? along(y, VERTICAL[y?.relativeTo ?? 'paragraph'](at), size.height)
       : at.paragraph.y), ...size,
   };
-  let top = along(y, VERTICAL[y?.relativeTo ?? 'paragraph'](at), size.height);
+  let top = along(y, y?.relativeTo === 'page' && isBookSide(y) ? betweenHeaders(at) : VERTICAL[y?.relativeTo ?? 'paragraph'](at), size.height, at.mirrored);
   // What goes with the text is pushed up rather than off the paper. How high a cell will be is not known.
   if (followsText(y) && at.page.height) top = Math.max(Math.min(top, bottom(at.page) - size.height), Math.min(top, at.page.y));
   return { x: left, y: top, width: size.width, height: size.height };
+}
+
+// Frames and tables at a side of the page stand in the margin there, beside the text and as far away from it as they keep it, but not off the paper (asked of
+// Word 2021 with 40 of them).
+export function placeBeside(positions: Positions, size: { readonly width: number; readonly height: number }, at: Surroundings, gaps: { readonly left: number; readonly right: number }): Rect {
+  const { x } = positions, box = placeAnchored(positions, size, at), { page, margin } = at;
+  if (x?.relativeTo !== 'page' || !x.align || x.align === 'center' || at.endless) return box;
+  const isAfter = SHARE[x.align] === (at.mirrored && isBookSide(x) ? 0 : 1);
+  return { ...box, x: isAfter ? Math.min(right(margin) + gaps.left, box.x) : Math.max(margin.x - gaps.right - size.width, page.x) };
 }
 
 // Where there are no pages: a page around a paragraph that several things are anchored in by their places on it, as on a cover.

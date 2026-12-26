@@ -5,6 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import { invertMatrix, type Rect } from '../../core/paint/scene.ts';
 import type { HeaderRoom, SectionProps } from '../model.ts';
 import { thicknessOf } from '../../core/text/strokes.ts';
+import type { Surroundings } from './anchors.ts';
 import { TOLERANCE } from './breaks.ts';
 import type { Context, Vertical } from './context.ts';
 import { Facts, quoteOf } from './facts.ts';
@@ -37,8 +38,8 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
   }
   const page = { x: 0, y: 0, width, height };
   const variant = variantOf(section, start.fresh === true, start.number, settings);
-  const mirrored = settings.mirrorMargins === true && start.number % 2 === 0;
-  const lay = (id: string | undefined, room: HeaderRoom | undefined, top: (height: number) => number) => layHeader(context, facts, id, margins, page, mirrored, room, top);
+  const mirrored = start.number % 2 === 0; // whatever the document says of its margins (asked of Word 2021 with 12)
+  const lay = (id: string | undefined, room: HeaderRoom | undefined, top: (height: number) => number) => layHeader(context, facts, id, { page, margin: margins, mirrored, headers: props }, room, top);
   const layBoth = () => {
     facts.styled = facts.quote;
     const both = [lay(section.headers[variant], props.headerRoom, () => props.headerDistance),
@@ -84,14 +85,14 @@ const roomOf = ({ least, gap, exact }: HeaderRoom, content: number): number => (
 
 // With what floats in it, for the text of the page to go around. `height`: with its borders, which `content` does not have.
 function layHeader(
-  context: Context, facts: PageFacts, id: string | undefined, margins: Rect, page: Rect, mirrored: boolean, room: HeaderRoom | undefined, top: (height: number) => number,
+  context: Context, facts: PageFacts, id: string | undefined, at: Pick<Surroundings, 'page' | 'margin' | 'mirrored' | 'headers'>, room: HeaderRoom | undefined, top: (height: number) => number,
 ): HeaderFragment & { readonly height: number; readonly around: readonly Obstacle[] } | undefined {
   const text = id === undefined ? undefined : entryOf(context.document.headers, id);
   if (!text) return undefined;
   const { borders, fill } = room ?? {}, [above, below, left, right] = [borders?.top, borders?.bottom, borders?.left, borders?.right].map((line) => thicknessOf(line) + (line?.space ?? 0)) as [number, number, number, number];
-  const lay = (y: number) => layStory({
+  const { margin: margins } = at, lay = (y: number) => layStory({
     context, facts, x: margins.x + left, y: y + above, width: Math.max(1, margins.width - left - right), height: Infinity, spaceAbove: true,
-    surroundings: { page, margin: margins, column: { ...margins, y }, mirrored },
+    surroundings: { ...at, column: { ...margins, y } },
   }, context.source.story(text));
   const heightOf = ({ fragment, bottom }: Flowed): number => (context.olderSpacing.noneBelowHeaders ? bottom : fragment.height);
   let laid = lay(top(0));
@@ -284,7 +285,7 @@ class PageFiller {
       const flowed: Flowed | undefined = flow({
         context: this.#context, facts: this.#facts, x, y: this.#y, width, height, breaks: true, notes, obstacles: this.#obstacles,
         surroundings: { page: this.#asText({ x: 0, y: 0, width: section.props.width, height: section.props.height }),
-          margin: this.#body, column: { x, y: this.#body.y, width, height: this.#body.height }, mirrored: this.#mirrored },
+          margin: this.#body, column: { x, y: this.#body.y, width, height: this.#body.height }, mirrored: this.#mirrored, headers: section.props },
         ...(this.#vertical && { vertical: this.#vertical }), ...((i ? isFull : occupied || notes.isContinued) && { occupied: true }), ...(!i && lead),
         ...((stop ? stop === 'column' && this.#context.spacesAfterBreaks : !i && this.#start.hard && !this.#bands.length || (occupied && (boxes.length === 1 || !this.#context.spacesColumns))) && { spaceAbove: true }),
         ...(tables.length && { tables }),

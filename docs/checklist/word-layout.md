@@ -75,7 +75,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 ## What floats (§20.4)
 
-- [x] Anchors relative to page, margin, column, character, paragraph, line and the four margins (inside and outside too), by offset, alignment and percent
+- [x] Anchors relative to page, margin, column, character, paragraph, line and the four margins (inside and outside too), by offset, alignment and percent. On even pages inside and outside are the other way round, whatever the margins do; on the page they are half as far from the edge as the header or the footer for heights, and frames and tables at a side of the page stand in the margin there beside the text (asked of Word with 100 of them, `ask/inside`)
 - [x] Text around: square, tight and through (by the polygon), above and below, none; on both sides, one, or the larger
 - [x] Behind and before the text, by z-order; in headers (the body goes around them), in cells, in notes
 - [x] Objects that must not overlap (`allowOverlap="0"`) go beside each other at the same height, to the left if they are aligned right. That they go below where the page has no room is a guess
@@ -154,7 +154,7 @@ tdf58944-repeating-table-header and floattable-wrap-on-all-pages. Both rules wer
 
 - [ ] Measure again, and look at tdf104492.docx and tdf38575_fullWidthLine.docx, whose second pages begin elsewhere since the changes to what floats
 - [ ] A word alone in the only gap of a justified line, right of an object, stands at its end in Word (word-stops-drawings.docx page 29); ours does so only for the last of several gaps
-- [ ] An object placed above the top of the page's text by its paragraph (DR9), "inside" and "outside" for heights (DR5b, DR5d, DR6a to DR6d), beside notes (DR10c), an indented table beside an object (DR11b), a VML box as high as its text (DR1c)
+- [ ] An object placed above the top of the page's text by its paragraph (DR9), beside notes (DR10c), an indented table beside an object (DR11b), a VML box as high as its text (DR1c)
 - [ ] An object higher than the page (word-floats2.docx G16: one line on the page), word-floats3.docx H9, H10, H14b
 - [ ] Tables with room between their cells stand out by it too below mode 15, twice the spacing on each side: 90 twips for margins and spacing of 15 in paragraph_run_hyperlink.docx, 0071-docx.docx, 023_fdo#59882.docx and tdf106724.docx, 296 in all_gaps_word.docx. `overhang` in `measure-table.ts` takes only the margins, so lines there end earlier than Word's
 - [ ] Other probes: stops-tables RW6 (48 pages for 52), stops-rows2 (33 for 36), rules2 Q5 to Q7 (23 for 24), notes-across-pages (8 for 10), watertight-stops (39 for 42), table-widths TW11 to TW15, KE8b, KE9a, HD4b, HD7 to HD9a, CO1a, GT1, VM4, VM8, VM14, NT21, GR13
