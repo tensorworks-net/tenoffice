@@ -44,6 +44,16 @@ function checkDates(read: Read, tell: Tell): void {
   }
 }
 
+// It is the only part whose type they look at.
+function checkPreview(read: Read, tell: Tell): void {
+  const [[, links] = ['', '']] = read(/^_rels\/\.rels$/), [[, types] = ['', '']] = read(/^\[Content_Types\]\.xml$/);
+  for (const [tag] of links.matchAll(/<Relationship [^>]*\/thumbnail"[^>]*>/g)) {
+    const target = attribute(tag, 'Target')!.replace(/^\/?/, '/'), all = [...types.matchAll(/<(?:Default|Override) [^>]*>/g)].map(([one]) => one);
+    const type = attribute(all.find((one) => attribute(one, 'PartName') === target) ?? all.find((one) => target.endsWith(`.${attribute(one, 'Extension')}`)) ?? '', 'ContentType');
+    if (!/^image\/(?:jpeg|x-emf|x-wmf)$/i.test(type ?? '')) tell('The preview is a picture of a kind that Office does not take for one', type);
+  }
+}
+
 // ---- Word ----
 
 // A control says by an element what it is for, and what may not be in it then.
@@ -200,6 +210,7 @@ export function strictPackage(data: Uint8Array): Problem[] {
   const tell: Tell = (rule, detail) => { if (!found.has(rule)) found.set(rule, { rule, ...(detail !== undefined && { detail }) }); };
   const read: Read = (names) => [...parts].flatMap(([name, entry]) => (names.test(name) ? [[name, decoder.decode(entry.read())] as const] : []));
   checkDates(read, tell);
+  checkPreview(read, tell);
   checkCharts(read, tell);
   checkChartParts(read, tell);
   if (parts.has('word/document.xml')) checkDocx(read, tell);

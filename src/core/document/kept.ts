@@ -5,6 +5,7 @@
 import { entryOf, setEntry } from '../entries.ts';
 import type { KeptPart, Warning } from './document.ts';
 import { DamagedError } from '../error.ts';
+import { isJpeg } from '../image/jpeg.ts';
 import type { Package } from '../package/opc.ts';
 import { keepReferences, restoreReferences } from '../package/references.ts';
 import { serialize, type XmlElement } from '../package/xml.ts';
@@ -58,10 +59,19 @@ export class Keeper {
   }
 }
 
+// The preview is the only part whose type Word, Excel and PowerPoint 2021 look at: they call the file corrupted if it is any
+// other than these, `image/png` and `image/jpg` too, though they do not mind if it is not what is in it.
+const PREVIEWS: ReadonlySet<string> = new Set(['image/jpeg', 'image/x-emf', 'image/x-wmf']);
+const asPreview = (part: KeptPart): KeptPart | undefined => (PREVIEWS.has(part.type.toLowerCase()) ? part : isJpeg(part.data) ? { ...part, type: 'image/jpeg' } : undefined);
+
 // Puts the kept parts back. `place` says where a part of the file that was read is now, or undefined if it is gone.
 export function writeKeptParts(parts: Readonly<Record<string, KeptPart>>, to: Package, place: (part: string) => string | undefined): void {
-  for (const [name, { type, data }] of Object.entries(parts)) to.set(name, type, data);
-  for (const [name, { relationships = [], from }] of Object.entries(parts)) {
+  const known = Object.entries(parts).flatMap(([name, part]) => {
+    const shown = part.from?.type === 'thumbnail' ? asPreview(part) : part;
+    return shown ? [[name, shown] as const] : [];
+  });
+  for (const [name, { type, data }] of known) to.set(name, type, data);
+  for (const [name, { relationships = [], from }] of known) {
     for (const { id, type, target, external, uri } of relationships) {
       const now = external ? target : place(target);
       if (now !== undefined) to.relate(name, type, now, { id, ...(external && { external }), ...(uri && { uri }) });

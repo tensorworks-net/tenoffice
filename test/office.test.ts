@@ -53,6 +53,7 @@ const REFUSED: Readonly<Record<string, readonly string[]>> = {
   'dates.docx': ['A date of the properties is none for Office'],
   'everything.docx': ['A shape has no outline'],
   'linked.docx': ['The text of linked boxes has no number'],
+  'preview.pptx': ['The preview is a picture of a kind that Office does not take for one'],
   'turns.docx': ['A number of an outline has more than 32 bits'],
   'budget.xlsx': ['There are words among the numbers of a chart'],
   'budget.xlsb': ['There are words among the numbers of a chart'],

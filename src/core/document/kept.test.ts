@@ -65,6 +65,15 @@ test('what refers to a part that gets another name is kept with that name', () =
   expect(keeper.parts[BINARY]?.relationships?.[0]?.target).toBe(sheet);
 });
 
+test('a preview is called what Office takes for one, or left out', () => {
+  const preview = (type: string, ...data: number[]) => {
+    const to = new Package();
+    writeKeptParts({ '/docProps/a.jpeg': { type, data: new Uint8Array(data), from: { source: '', id: 'rId4', type: 'thumbnail' } } }, to, same);
+    return [to.has('/docProps/a.jpeg') && to.type('/docProps/a.jpeg'), to.relationships('').length];
+  };
+  expect([preview('image/x-emf', 1), preview('image/jpg', 0xff, 0xd8, 0xff), preview('image/png', 0x89, 0x50)]).toEqual([['image/x-emf', 1], ['image/jpeg', 1], [false, 0]]);
+});
+
 test('a part that is damaged is lost, with a warning, and nothing else is', () => {
   const pkg = file(), lost: string[] = [];
   pkg.data = (name) => { if (name === BINARY) throw new DamagedError('bad'); return Package.prototype.data.call(pkg, name); };
