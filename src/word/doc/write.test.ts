@@ -208,6 +208,14 @@ it('writes symbols, and reads those of Unicode as characters in that font', () =
   data.set([0xc4, 0x03], at);
   expect(inlines(read(data))).toMatchObject([{ text: 'τ', props: { font: { latin: 'Wingdings', other: 'Wingdings' } } }]);
 });
+// Both were files that Word 2021 said have a problem. The rules of test/strict, which every file here has to keep to, know why.
+it('writes a list of one level whose text is of any length, and a thick line as a single one', () => {
+  for (const words of ['%1', '%1.', '(%1)']) {
+    const { listDefinitions } = trip([paragraph('a', { list: { id: '1', level: 0 } })], { lists: { 1: { definition: 'd' } }, listDefinitions: { d: { type: 'single', levels: [{ start: 1, format: 'decimal', text: words }] } } });
+    expect(Object.values(listDefinitions)).toMatchObject([{ type: 'single', levels: [{ text: words }] }]);
+  }
+  expect(trip([paragraph('a', { borderTop: { ...RED, style: 'thick', width: 3 } })]).body.blocks[0]).toMatchObject({ props: { borderTop: { style: 'single', width: 3 } } });
+});
 it('writes the plain list of documents that define none, and reads a list without a definition as none', () => {
   const items = ['One', 'Two'].map((words) => paragraph(words, { list: { id: '7', level: 0 } })), { body, lists, listDefinitions } = trip(items, { lists: {}, listDefinitions: {} });
   const listsOf = (blocks: readonly Block[]): unknown[] => blocks.map((block) => (block as Paragraph).props.list);

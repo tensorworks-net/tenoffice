@@ -88,9 +88,9 @@ export function readBorder80(value: Reader): BorderLine {
   return border(type, width, paletteColor(ico), flags);
 }
 
-// Pictures are only for the borders of pages.
+// Pictures are only for the borders of pages. A thick line is a single one of its width: Word does not open a file in which it has its own number.
 const borderType = ({ style }: BorderLine, isOfPage: boolean): number => {
-  const at = LINES.indexOf(style);
+  const at = LINES.indexOf(style === 'thick' ? 'single' : style);
   return at >= 0 ? at : isOfPage && PICTURES.includes(style) ? ART + PICTURES.indexOf(style) : 1;
 };
 export const lineOfType = (type: number): string | undefined => LINES[type];

@@ -109,6 +109,7 @@ function checkLists(table: Uint8Array, fib: Fib, styles: readonly (Style | undef
     }
     for (let level = 0; level < (flags & 1 ? 1 : 9); level++) at = checkLevel(table, at, level, tell);
   }
+  if (overrides.length && at !== fib.at('listOverrides')) tell('There is something between the levels of the lists and their uses', fib.at('listOverrides') - at);
   const names = strings(fib.part('listNames'), 'listNames', 0, tell).texts.filter(Boolean);
   if (new Set(names).size !== names.length || names.some((name) => name.length > 255)) tell('Two lists have the same name, or one is too long');
   if (!overrides.length) return 0;

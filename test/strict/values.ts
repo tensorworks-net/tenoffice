@@ -64,11 +64,12 @@ const long = (...lengths: readonly number[]): Rule => (value) => lengths.include
 const flag = range(0, 1), toggle = among(0, 1, 0x80, 0x81), length = range(-MOST, MOST), position = range(1 - MOST, MOST + 1), positive = range(0, MOST);
 
 const isDate = (value: number): boolean => (value & 63) <= 59 && ((value >> 6) & 31) <= 23 && ((value >> 16) & 15) <= 12 && value >>> 29 <= 6;
-const isBorder80 = (value: Uint8Array, at = 0): boolean => u32(value, at) === 0xffffffff || (value[at + 1]! < 0x1a && value[at + 2]! <= 16);
+const isLine = (type: number): boolean => type !== 2 && type !== 4; // numbers that the specification leaves out
+const isBorder80 = (value: Uint8Array, at = 0): boolean => u32(value, at) === 0xffffffff || (value[at + 1]! < 0x1a && isLine(value[at + 1]!) && value[at + 2]! <= 16);
 const border80: Rule = (value) => isBorder80(value);
 const isColor = (value: Uint8Array, at = 0): boolean => value[at + 3] === 0 || value[at + 3] === 0xff;
 const isBorder = (value: Uint8Array, at = 0, pages = false): boolean =>
-  value[at + 5] === 0xff || (isColor(value, at) && (value[at + 5]! <= 0x1b || (pages && isIn(0x40, 0xe3)(value[at + 5]!) && value[at + 4]! < 32)));
+  value[at + 5] === 0xff || (isColor(value, at) && ((value[at + 5]! <= 0x1b && isLine(value[at + 5]!)) || (pages && isIn(0x40, 0xe3)(value[at + 5]!) && value[at + 4]! < 32)));
 const border: Rule = (value) => value.length === 8 && isBorder(value), pageBorder: Rule = (value) => value.length === 8 && isBorder(value, 0, true);
 const isPattern = (pattern: number): boolean => pattern <= 0x0d || isIn(0x0e, 0x3e)(pattern) || pattern === 0xffff;
 const isShading = (value: Uint8Array, at = 0): boolean => isColor(value, at) && isColor(value, at + 4) && isPattern(u16(value, at + 8));

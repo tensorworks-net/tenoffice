@@ -136,8 +136,7 @@ export function write(given: WordDocument, isTemplate = false, { password, onWar
   const table = new Bytes().bytes(lock?.header ?? []), parts = new Map<Part, readonly [number, number]>();
   const put = (part: Part, content: Uint8Array | undefined, length = content?.length ?? 0): void => {
     if (!content?.length) return;
-    table.align(4);
-    parts.set(part, [table.length, length]);
+    parts.set(part, [table.length, length]); // nothing between them: Word does not open a file with room after a list of one level
     table.bytes(content);
   };
   // First, for these can be at the very start. To Word, the pages of formatting are not there if that is where their list is, and
