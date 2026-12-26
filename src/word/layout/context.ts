@@ -65,6 +65,7 @@ export class Context {
   readonly addsSpacing: boolean;           // space below one paragraph and above the next: both, instead of the larger
   readonly breakTakesMark: boolean;        // a page break at the end of a paragraph takes the paragraph's mark along
   readonly tableTextLinesUp: boolean;      // the text in a table, not its border, is in line with the text around it
+  readonly spacesNotes: boolean;           // the line above endnotes has the space above it that the document gives it
   readonly tablesFillMargin: boolean;      // tables placed on the page go on to its edge before they are broken
   readonly drawingsLeaveCells: boolean;    // those that say so are placed on the page, not in the cell they are anchored in
   readonly rowsLeaveOutMargins: boolean;   // the heights that rows are given
@@ -97,7 +98,7 @@ export class Context {
     this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = this.rowsLeaveOutMargins = older;
     this.narrowestGap = source.options.pageless ? READABLE : textRules === 'writer' ? WRITERS_NARROWEST : NARROWEST;
     this.leastBesideFrames = older && textRules !== 'writer' ? BESIDE_OLDER_FRAMES : 0;
-    this.headersKeepLine = this.breaksHighHeaders = older;
+    this.spacesNotes = this.headersKeepLine = this.breaksHighHeaders = older;
     this.addsBelowBoxes = this.countsMargins = textRules === 'writer';
     this.spacesColumns = textRules === 'writer';
     this.spacesAfterBreaks = older || this.spacesColumns;
@@ -178,10 +179,11 @@ export class Context {
   }
 
   // What stands between the text and the notes: a line, unless the document has something of its own there. Above endnotes
-  // Word shows no more of that than the line, as high as one of the document's text (word-continued-endnotes3.docx to 5).
+  // Word shows no more of that than the line, as high as one of the document's text in a paragraph like that one (word-continued-endnotes3.docx to 5,
+  // and 20 documents asked of Word 2021), without the space above it since Word 2013.
   separator(type: 'footnote' | 'endnote', continued: boolean, width: number, facts: PageFacts): StoryFragment {
     const own = this.document.noteSeparators?.[type]?.[continued ? 'continued' : 'first'];
-    const text = own && type === 'endnote' && this.document.settings.textRules !== 'writer' ? onlyLine(own, continued) : own;
+    const text = own && type === 'endnote' && this.document.settings.textRules !== 'writer' ? onlyLine(own, continued, this.spacesNotes) : own;
     return this.cell(this.source.story(text ?? (continued ? CONTINUED : SEPARATOR)), width, facts).fragment;
   }
 
@@ -192,16 +194,15 @@ export class Context {
   }
 }
 
-const separator = (continued: boolean, props: Pick<ParagraphProps, 'align' | 'rtl'> = {}): RichText =>
-  richText([paragraph([embedded({ type: 'separator', ...(continued && { continued }) } as Separator)],
-  { ...props, spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 } })]);
+const lineOnly = (continued: boolean) => [embedded({ type: 'separator', ...(continued && { continued }) } as Separator)];
+const separator = (continued: boolean): RichText => richText([paragraph(lineOnly(continued), { spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 } })]);
 const SEPARATOR = separator(false), CONTINUED = separator(true);
 
 const lines = new WeakMap<RichText, RichText>();
-function onlyLine(own: RichText, continued: boolean): RichText {
+function onlyLine(own: RichText, continued: boolean, addsAbove: boolean): RichText {
   const [first] = own.blocks, known = lines.get(own);
   if (known || !isParagraph(first!) || !first.content.some(({ embed }) => embed?.type === 'separator')) return known ?? own;
-  const { align, rtl } = first.props, line = separator(continued, { ...(align && { align }), ...(rtl && { rtl }) });
+  const line = richText([{ ...first, content: lineOnly(continued), props: { ...first.props, ...(!addsAbove && { spaceBefore: 0 }) } }]);
   lines.set(own, line);
   return line;
 }

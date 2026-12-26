@@ -196,7 +196,7 @@ class PageFiller {
         above = boxes.length === 1 || this.#context.spacesColumns ? before : undefined;
         if (above) this.#y -= boxes.length === 1 ? above.after : heightOf(laid) - Math.max(...laid.flows.map(({ bottom }) => bottom));
       }
-      const rest = this.#endnotes(index, boxes, endnotes);
+      const rest = this.#endnotes(index, boxes, endnotes, boxes.length === 1 ? above?.after : undefined);
       if (rest) return this.#goOn(index, { section: index, at: { block: to }, endnotes: rest });
       endnotes = undefined;
       at = { block: to };
@@ -321,9 +321,9 @@ class PageFiller {
   // ---- endnotes ----
 
   // Puts notes where the section, or the document, ends: below its text and in as many columns. Gives where to go on if
-  // they do not all fit.
-  #endnotes(index: number, boxes: readonly ColumnBox[], begun: NoteCursor | undefined): NoteCursor | undefined {
-    const all = this.#context.source.endnotes(index), start = begun ?? { index: 0, from: { block: 0 } }, top = this.#y;
+  // they do not all fit. `gap`: the space below the text, which stays above them, and which what comes after them does not have again.
+  #endnotes(index: number, boxes: readonly ColumnBox[], begun: NoteCursor | undefined, gap = 0): NoteCursor | undefined {
+    const all = this.#context.source.endnotes(index), start = begun ?? { index: 0, from: { block: 0 } }, top = this.#y + gap;
     if (start.index >= all.length) return undefined;
     const goesOn = start.index > 0 || start.from.block > 0 || start.from.offset !== undefined || start.from.row !== undefined;
     const separator = this.#context.separator('endnote', goesOn, boxes[0]!.width, this.#facts), y = top + separator.height;
@@ -335,7 +335,7 @@ class PageFiller {
       occupied: this.#bands.length > 0 && top > this.#body.y + TOLERANCE }, [{ ...first!, ...(goesOn && { from: start.from }) }, ...others]);
     if (notes.length) this.#separators.push({ ...separator, x: boxes[0]!.x, y: top }, ...notice ? [notice] : []);
     this.#notes.push(...notes);
-    this.#y = y + height;
+    this.#y = y + height - gap;
     return rests.length ? { index: all.length - rests.length, from: rests[0]!.from ?? { block: 0 } } : undefined;
   }
 

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
+import type { ParagraphProps } from '../../core/text/properties.ts';
 import type { Note } from '../model.ts';
 import { bodiesOf, lay, linesOf, SECTION, wordDocument, type Parts } from './testing.ts';
 
@@ -182,4 +183,17 @@ test('and it is gone from the notes at the end, also when those have a stretch o
   const layout = lay(wordDocument(blocks), { pageless: { width: 100 } }), after = layout.update({ ...layout.document, body: { blocks: blocks.slice(1) } }).finish();
   const first = ({ pages }: typeof layout) => pages.map(({ notes: [own] }) => (own ? linesOf(own.content)[0]!.replace(/^\S+ /, '') : ''));
   expect([first(layout), first(after)].map((stretches) => stretches.slice(0, 2))).toEqual([['', 'i n0'], ['', 'i n1']]);
+});
+
+test('the space below the text stays above endnotes, and what the paragraph of the line there has too, above it until Word 2010 only', () => { // asked Word with 50 documents
+  const at = (mode: string, spaceAfter: number, props: ParagraphProps = {}) => {
+    const first = richText([paragraph([embedded({ type: 'separator' } as never)], { spaceBefore: 0, spaceAfter: 0, ...props })]);
+    const blocks = [paragraph([run('a'), embedded(note('x', 'endnote'))], { spaceAfter, section: SECTION }), paragraph('b', { spaceBefore: 6 })];
+    const layout = lay(wordDocument(blocks, { noteSeparators: { endnote: { first } }, section: { start: 'continuous' }, settings: { endnotes: { position: 'sectionEnd' }, compatibility: { compatibilityMode: mode } } }));
+    return [...layout.pages[0]!.notes.flatMap(({ content }) => linesOf(content)), bodiesOf(layout)[0]!.at(-1)];
+  };
+  expect(at('15', 0)).toEqual(['10,30 i x', '10,46 b']);
+  expect(at('15', 9)).toEqual(['10,39 i x', '10,49 b']); // the larger of both, less what is above the notes
+  expect([at('12', 0, { spaceBefore: 5 })[0], at('15', 0, { spaceBefore: 5 })[0]]).toEqual(['10,35 i x', '10,30 i x']);
+  expect(at('15', 0, { spaceAfter: 5, lineSpacing: { multiple: 2 } })[0]).toEqual('10,45 i x');
 });
