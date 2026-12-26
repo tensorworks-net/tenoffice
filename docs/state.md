@@ -32,15 +32,17 @@ What they still show otherwise:
 - .ppt in PowerPoint: text has no glow (`neon`), and a round gradient of a background is a straight one (`planets`).
 - Real documents were only opened and counted, not looked at.
 
-The last complete run of the suite, on 2026-12-26: all 7,867 tests passed; no type errors.
+The last complete run of the suite, on 2026-12-26: all 7,895 tests passed; no type errors.
 
 ## Known faults
 
-- Sheets, random sessions: `FUZZ=60 SEED=880000` (`createPivot` throws, probably for a table without a header row) and `FUZZ=1 SEED=614024`
-  (rows put in) of `src/sheets/edit/*.fuzz.test.ts`. The 2,000 sessions planned with the last code have not run.
+- Of 20,000 random formulas 178 give something else than Excel 2021 (seed 77, never used for a correction before it was counted; 1,189 more are
+  left out for a reason that `excelsWay` in `test/formulas-random.corpus.ts` names). Most are which of two errors comes first. Numbers that differ:
+  `ACCRINT` over several periods, `ODDLPRICE`, bonds with dates near 1900, `BINOM.INV` where the sum is exactly the share asked for.
+  `RATE` and `XIRR` find a rate in some cases where Excel gives up with `#NUM!`: that is meant.
+- Whether Excel opens .xls, .xlsb and .ods with formulas that it cannot read is not known; in .xlsx they are written so that it does.
 - ods loses the font of a page's header without a warning (40 of 175 files).
 - `LOOKUP` in a range that is not sorted gives something else after rows are deleted: `FUZZ=1 SEED=249`, `src/sheets/formula/rearrange.fuzz.test.ts`.
-- Word, two people at once: seeds 668 and 123 of `src/word/edit/word.fuzz.test.ts` failed once and were not looked into.
 - A shared document, 50 people writing: the slowest letters take 200 to 600 ms to the others, not 100.
 
 - docx: whether a frame without `w:vAnchor` goes by the text (Microsoft's notes) or the margin (the binary format) is not settled.

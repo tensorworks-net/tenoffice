@@ -201,3 +201,10 @@ test('the end of a section and a comment that go into a header leave nothing of 
   expect([Object.keys(pasted.headers), Object.keys(pasted.comments).length]).toEqual([['h'], 1]);
   expect(validate(pasted)).toEqual([]);
 });
+
+test('half a pair that is copied stays behind also if its other half is in a header', () => {
+  const start = embedded({ type: 'bookmarkStart', id: '1', name: 'here' } as Embed), end = embedded({ type: 'bookmarkEnd', id: '1' } as Embed);
+  const source = document([paragraph([run('one '), end, run('two')])], { headers: { h: { blocks: [paragraph([start, run('above')])] } } });
+  const copied = copy(source, select(['body'], 0, 8))!;
+  expect([shown(copied), copied.headers]).toEqual(['one two…', {}]);
+});

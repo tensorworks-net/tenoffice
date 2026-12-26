@@ -18,6 +18,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] A formula that is read and printed is the same to the letter, white space included. What is wrong is said with its place (`FormulaError`)
 - [x] `_xlfn.`, `_xlws.` and `_xlpm.` in front of names are understood. Files are read without them, by the reader
 - [x] R1C1, in INDIRECT and ADDRESS
+- [x] What Excel cannot read (too few arguments, values where it wants cells, texts over 255 characters) does not get into an .xlsx as it is, for Excel
+  refuses the whole file: `readable.ts` splits texts and writes the rest as `_xludf.DUMMYFUNCTION("…")`, which is the formula again when we read it
 - [x] Sums of thousands of terms, functions within functions far deeper than the 64 of Excel. What is nested too deep to be read is refused as wrong, not a crash
 - [x] Names that mean the sheet they are used in (`!$A$1`), and `[0]!Name` for the workbook's where a sheet has one of its own
 - [ ] LibreOffice's names relative to the sheet, but not on the one they are used in

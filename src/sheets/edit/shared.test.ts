@@ -280,6 +280,15 @@ test('a condition whose cells are all gone has them again when they come back', 
   expect(sync(ann!, bob!).sheets[0]!.conditions).toMatchObject([{ ranges: 'B3', rule: { formulas: ['A2>$C$2'] } }]);
 });
 
+test('a condition that looks above the first row does so again where there is something above', () => {
+  const [ann] = people(workbook([sheet('S', {}, { conditions: [{ ranges: 'B2:C3', priority: 1, rule: { type: 'formula', formulas: ['A1>$A$2'] } }] })]));
+  const conditions = (): unknown => ann!.document.sheets[0]!.conditions;
+  ann!.commit([edit({ delete: 'rows', at: 0, count: 1 })]);
+  expect(conditions()).toMatchObject([{ ranges: 'B1:C2', rule: { formulas: ['#REF!>$A$1'] } }]);
+  ann!.commit([edit({ insert: 'rows', at: 0, count: 2 })]);
+  expect(conditions()).toMatchObject([{ ranges: 'B3:C4', rule: { formulas: ['A2>$A$3'] } }]);
+});
+
 test('pictures and notes that keep their size do so when rows come in below their beginning', () => {
   const anchor = (from: string, to: string) => ({ from: { cell: from, dx: 0, dy: 0 }, to: { cell: to, dx: 0, dy: 0 } });
   const picture = (move: SheetDrawing['move']): SheetDrawing =>

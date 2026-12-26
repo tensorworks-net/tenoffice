@@ -1,5 +1,5 @@
 # Asks Excel what each function takes: with how many arguments it reads a formula at all, and at which places it wants cells. A file with
-# a formula that it does not read is refused as a whole. The answers are in src/sheets/xlsx/accepted.ts.
+# a formula that it does not read is refused as a whole. The answers are in src/sheets/formula/readable.ts.
 #
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File signatures.ps1 -Names <file, a name a line> -To <file>
 #

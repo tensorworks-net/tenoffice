@@ -232,6 +232,24 @@ const NUMBER = / \(\d+\)$/;
 const hasLost = (me: SharedWorkbook, what = /^\/sheets$/): boolean =>
   me.changes().some(({ ops }) => ops.some((op) => ('delete' in op && what.test(op.object)) || ('undo' in op && what === LINES)));
 const LINES = /\/(rows|columns)$/;
+// In a condition or validation B1>0 can mean the cell above, which there is none of in the first row. The shared workbook still
+// knows it when the condition comes to lie further down; the document alone has only #REF!. So where that is what it has now
+// and there was one before, the two are not compared.
+type Ruled = { readonly conditions?: readonly { readonly rule?: unknown }[]; readonly validations?: readonly { readonly formulas?: unknown }[] };
+const rulesOf = ({ sheets }: Workbook): unknown[][] =>
+  (sheets as readonly Ruled[]).map(({ conditions = [], validations = [] }) => [...conditions.map(({ rule }) => rule), ...validations.map(({ formulas }) => formulas)]);
+const isNowhere = (rule: unknown): boolean => JSON.stringify(rule ?? null).includes('#REF!');
+function withoutNowhere(book: Workbook, alone: Workbook): Workbook {
+  const lost = rulesOf(alone).map((rules) => rules.map(isNowhere));
+  return { ...book, sheets: book.sheets.map((sheet, i) => {
+    const { conditions, validations } = sheet, at = conditions?.length ?? 0;
+    return {
+      ...sheet,
+      ...(conditions && { conditions: conditions.map((one, k) => (lost[i]?.[k] ? { ...one, rule: { type: 'formula', formulas: [] } } : one)) }),
+      ...(validations && { validations: validations.map((one, k) => (lost[i]?.[at + k] ? { ...one, formulas: [] } : one)) }),
+    } as typeof sheet;
+  }) };
+}
 const isStructural = (op: Op): boolean =>
   (op.path[0] === 'sheets' && (op.path.length === 1 || op.path[2] === 'name')) ||
     ('edit' in op && ('insert' in (op.edit as object) || 'delete' in (op.edit as object)));
@@ -303,8 +321,10 @@ test(`${RUNS} random sessions converge`, () => {
           : same;
         const { changes, ops: done } = me.commit(ops);
         for (const name of straysIn(before, ops)) strays.add(name);
-        expect(withoutEdge(compared(me.document)), `${label}: ${JSON.stringify(ops)}`)
-          .toEqual(withoutEdge(compared(applyAll(before, ops))));
+        const alone = applyAll(before, ops), hadNowhere = ops.some(isStructural) && rulesOf(before).flat().some(isNowhere);
+        const known = (book: Workbook): Workbook => (hadNowhere ? withoutNowhere(book, alone) : book);
+        expect(withoutEdge(compared(known(me.document))), `${label}: ${JSON.stringify(ops)}`)
+          .toEqual(withoutEdge(compared(known(alone))));
         expect(plain(applyAll(before, done)), `${label}: what is told`).toEqual(plain(me.document));
         if (compared === same && ops.some(isStructural) && !hasLost(me, LINES) && !isExcepted(before, ops, strays)) {
           expect(changes.flatMap((change) => change.ops).filter(saysReferences), `${label}: ${JSON.stringify(ops)}`).toEqual([]);

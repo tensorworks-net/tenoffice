@@ -49,6 +49,10 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   it anywhere. No test can say whether Office opens a file that is written otherwise than it was then. For that, after a change to how files
   are written: `samples.ts <directory> --only made --changed` gives those that are, and `check.ps1` opens them. A file that Office refuses goes
   to `test/office/refused`, with a rule in `test/strict` that finds why.
+- **What Excel calculates**: `test/office/formulas.json` has formulas with Excel's answers, and `test/formulas-excel.test.ts` holds us to them. For new
+  ones: `test/formulas-random.corpus.ts --ask <dir>` writes workbooks, `tools/office/calculate.ps1` has Excel calculate them, `--answers <dir>`
+  (same `--each`, with `--errors`) compares, `--record` keeps what agrees. Count with a seed that nobody has corrected anything by. `calculate.ps1`
+  leaves out a workbook that Excel does not finish: never compare a half calculated one. What Excel accepts at all is asked by `signatures.ps1`.
 - **PDFs in other readers** (`test/pdf.corpus.ts`): what qpdf, Poppler and pdf.js find in them, and with `--verapdf` whether they are PDF/A and
   PDF/UA; `node tools/pdf.ts <document> <out.pdf> '{ "forms": true }'` for one, with any options. `test/print.browser.ts` prints documents in browsers.
 - **Shows as films** (`node tools/film.ts deck.pptx film.mp4`, or `sheet.png --stills 1,2.5` to look at some moments): plays a presentation from its
