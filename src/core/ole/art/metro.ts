@@ -49,10 +49,10 @@ export function openPart(blob: Uint8Array, pictures: ArtPictures, find: (file: P
   }
 }
 
-export function readMetro(blob: Uint8Array, pictures: ArtPictures, textBox?: (content: XmlElement) => RichText): Drawing | undefined {
+export function readMetro(blob: Uint8Array, pictures: ArtPictures, textBox?: (content: XmlElement) => RichText, knows?: (root: XmlElement) => boolean): Drawing | undefined {
   const opened = openMetro(blob, pictures);
   try {
-    return opened && read(opened.root, { ...opened.context, ...(textBox && { textBox }) });
+    return opened && knows?.(opened.root) !== false ? read(opened.root, { ...opened.context, ...(textBox && { textBox }) }) : undefined;
   } catch {
     return undefined;
   }

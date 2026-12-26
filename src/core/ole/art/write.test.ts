@@ -29,7 +29,7 @@ const EMF = concat([bytes('u4', 1, 108, 0, 0, 95, 95, 0, 0, 2540, 2540, 0x464d45
 const media: Record<string, Media> = { 'image1.png': { type: 'image/png', data: PNG }, 'image2.bmp': BMP, 'image3.emf': { type: 'image/x-emf', data: EMF } };
 
 // Written with anchors in EMU, and read again.
-function again(drawings: readonly Drawing[], options: Partial<ArtWriteHost> & { readonly separate?: boolean; readonly plain?: boolean } = {}): { readonly drawings: Drawing[]; readonly media: Record<string, Media> } {
+function again(drawings: readonly Drawing[], options: Partial<ArtWriteHost> & Pick<ArtHost, 'plain' | 'knows'> & { readonly separate?: boolean } = {}): { readonly drawings: Drawing[]; readonly media: Record<string, Media> } {
   const host: ArtWriteHost = {
     pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), colors: {},
     scheme: (color) => { const index = 'theme' in color ? THEME.indexOf(color.theme as 'bg1') : -1; return index < 0 ? undefined : index; },
@@ -38,7 +38,7 @@ function again(drawings: readonly Drawing[], options: Partial<ArtWriteHost> & { 
   const { container } = writeDrawings(drawings, host), group = writeGroupContainer(host, { ...(options.separate && { picturesAt: 100 }) });
   const pictures = new ArtPictures(recordAt(group.container, 0), options.separate ? concat([new Uint8Array(100), group.pictures]) : undefined);
   const reader: ArtHost = {
-    pictures, scheme: (index) => ({ theme: THEME[index]! }), plain: options.plain ?? true, turnsText: options.turnsText ?? false,
+    pictures, scheme: (index) => ({ theme: THEME[index]! }), plain: options.plain ?? true, turnsText: options.turnsText ?? false, ...(options.knows && { knows: options.knows }),
     box: ({ host: [anchor] }) => {
       const view = anchor && new DataView(anchor.data.buffer, anchor.data.byteOffset), [x, y, width, height] = [0, 4, 8, 12].map((at) => (view?.getInt32(at, true) ?? 0) / 12700) as [number, number, number, number];
       return { x, y, width, height };
@@ -298,6 +298,14 @@ test('the DrawingML of a group is for the shapes in it too, and what it does not
   const empty: Drawing = { ...group, children: [] };
   expect(again([empty], { plain: false, props: () => word(empty) }).drawings).toMatchObject([{ type: 'group', children: [] }]);
   expect(again([turned], { plain: false, props: word }).drawings).toMatchObject([{ frame: turned.frame, geometry: turned.geometry }]);
+});
+
+// PowerPoint shows the picture of a chart that was pasted from Word: 0033-ppt.ppt
+test('what another program has put beside a shape is not read if the host does not know it', () => {
+  const props = { metroBlob: writeMetro({ ...full, geometry: { preset: 'heptagon' } }, media)! }, shapeOf = (knows: (name: string) => boolean) =>
+    again([full], { plain: false, props: () => props, knows: ({ name }) => knows(name) }).drawings[0];
+  expect(shapeOf((name) => name === 'p:sp')).toMatchObject({ geometry: { preset: 'heptagon' } });
+  expect(shapeOf((name) => name !== 'p:sp')).toMatchObject({ geometry: full.geometry });
 });
 
 test('numbers of shapes go on in another cluster when one is full', () => {

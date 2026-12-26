@@ -91,6 +91,7 @@ no code with the reader and that Office's own files keep to (`test/strict/art.ts
 
 ## The DrawingML beside a shape (`metroBlob`)
 
+- [x] A chart that was pasted from Word into a .ppt is in Word's own element (`wp:e2oholder`), which PowerPoint does not read: it shows the picture `[r]`
 - [x] Read: preferred when it is there, with its pictures, theme colors and the text of the host's records
 - [x] What older versions see as a picture or a group has a larger box, for lines, shadows and what else stands out (all 17 diagrams in files of PowerPoint, by up to
   15 points on one side): size and place are those of the DrawingML, unless an older version has moved or resized it. Diagrams keep the shapes that Office drew

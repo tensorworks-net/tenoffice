@@ -5,6 +5,7 @@ import { equal } from '../../equal.ts';
 import { CONNECTORS } from '../../drawing/geometry/old-shapes.ts';
 import { isSideways } from '../../drawing/geometry/transform.ts';
 import type { Connector, Drawing, Fill, Frame, Group, ImageFill, Picture, Shape, ShapeLook } from '../../drawing/model.ts';
+import type { XmlElement } from '../../package/xml.ts';
 import { isParagraph } from '../../text/text.ts';
 import { findRecord, records, type OleRecord } from '../records.ts';
 import type { ArtPictures } from './blips.ts';
@@ -40,6 +41,7 @@ export interface ArtHost extends LookContext {
   finish?(drawing: Drawing, shape: ArtShape, known?: Drawing): Drawing | undefined; // `known`: what its DrawingML says by itself
   id?(shape: ArtShape): string;                                // default: the shape's number
   readonly plain?: boolean;                                    // looks at the old properties only, not at the DrawingML beside them
+  readonly knows?: (root: XmlElement) => boolean;              // which DrawingML beside them the program reads: not all that another has put there
   // Whether text is turned over with a shape that is mirrored from top to bottom, as in PowerPoint and in DrawingML. In Word
   // and Excel it stayed as it was.
   readonly turnsText?: boolean;
@@ -121,7 +123,7 @@ function childBox({ childAnchor }: ArtShape, inner: ArtRect, frame: Frame): Box 
 function readOne(shape: ArtShape, box: Box | undefined, reading: Reading, within?: Drawing): Drawing | undefined {
   const { host } = reading, props = allProperties(shape, host);
   const frame = box && toFrame(box, shape, props);
-  const known = !host.plain && shape.props.metroBlob ? readMetro(shape.props.metroBlob, host.pictures) : within;
+  const known = !host.plain && shape.props.metroBlob ? readMetro(shape.props.metroBlob, host.pictures, undefined, host.knows) : within;
   const drawing = known && known.type !== 'group' ? withKnown(withPicture(withLines(known, shape.props), props, host), shape, known.frame ? frame : readShape(shape, frame, props, reading).frame, reading)
     : shape.children ? readGroup(shape, frame, props, reading, known?.type === 'group' ? known : undefined) : readShape(shape, frame, props, reading);
   return host.finish ? host.finish(drawing, drawing.type === 'shape' && shape.children ? withTextOf(shape, shape.children) : shape, known) : drawing;

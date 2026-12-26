@@ -22,6 +22,7 @@ Where LibreOffice and Excel differ, Excel is followed, except in charts of OpenD
 
 - What a file leaves out: Office 2007 means "off" by a missing boolean, later versions "on"; its axes have ticks outside, and gaps for
   missing values. Lines without `c:smooth` are straight, and there are no minor ticks unless a file asks for them
+  The small packages in .doc, .xls and .ppt do not say their version: there a chart without `c:roundedCorners` is taken for one of 2007 (in files that say it, 1,246 of 1,248 are)
 - Scales: Excel's rules for the ends of an axis (zero is left out if the range of the values is less than a sixth of the largest one,
   and then half that range is left below them), 5% of room, of all that is shown and not only of the values (`Format-Axis`), units of 1, 2 or 5
 - In areas that are not stacked later series cover earlier ones; LibreOffice has it the other way round

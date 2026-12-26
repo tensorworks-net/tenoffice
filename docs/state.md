@@ -36,6 +36,8 @@ What they still show otherwise:
 - Not as in PowerPoint yet: text spread over the line, the corners of outlines of bodies, letters filled with a picture.
 - Word documents: 1,051 features one by one in .docx, .doc, .rtf and .odt, and 1,318 documents after random edits: Word 2021 opens all of them. In .docx 964 features are what was meant;
   of the other 87 most are kinds of controls that Word does not count and descriptions that it reads but does not report.
+- An East Asian font that is missing: PowerPoint 2021 goes by the letters in .pptx (simplified Chinese gets Microsoft YaHei, traditional JhengHei, Japanese Yu Gothic, Korean Malgun Gothic) and by the
+  language in .ppt (SimSun, PMingLiU, MS PGothic, Gulim). Ours takes what is alike, so such a line may stand up to 4 pt off (1 of 116 documents).
 - .odt from Word: engraved letters, shadows, kerning and some borders are lost on reading. Hebrew that is typed outside of marked text gets no mark yet, and Word goes by marks.
 
 The last complete run of the suite, on 2026-12-26: all 7,986 tests passed; no type errors. Every commit since the repo is on GitHub had such a run.

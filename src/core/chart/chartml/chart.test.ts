@@ -81,6 +81,12 @@ describe('what is left out', () => {
     expect([chart.noAutoTitle, chart.legend!.overlay]).toEqual([undefined, undefined]);
     expect(chart).toMatchObject({ blanks: 'gap', axes: [{ majorTicks: 'outside' }, { majorTicks: 'outside' }] });
   });
+  // 0059-doc.doc
+  test('is off in a binary file, which does not say its version, if nothing is said of round corners', () => {
+    const own = '/drs/charts/chart1.xml', inBinary = (said: string) =>
+      open(packed(xml.replace('<c:chart>', `${said}<c:chart>`), (pack, part) => pack.set(own, pack.type(part), pack.data(part)!)), own).chart.legend!.overlay;
+    expect([inBinary(''), inBinary('<c:roundedCorners val="0"/>')]).toEqual([undefined, true]);
+  });
 });
 
 describe('written the same', () => {

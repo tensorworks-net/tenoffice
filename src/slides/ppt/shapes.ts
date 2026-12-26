@@ -90,6 +90,7 @@ export function readPageShapes(list: readonly OleRecord[], given: Page, deck: De
   };
   const host: ArtHost = {
     pictures: deck.pictures, scheme: schemeColor, turnsText: true, box: readAnchor, ...(page.id && { id: page.id }),
+    knows: ({ name }) => name !== 'wp:e2oholder',              // what was pasted from Word is a picture for PowerPoint
     master: ({ props: { hspMaster } }) => (hspMaster ? page.master?.(hspMaster) : undefined),
     inherits: (shape) => page.kind !== 'master' && page.kind !== 'notesMaster' && page.kind !== 'handoutMaster' && clientOf(shape).placeholder !== undefined,
     finish: (drawn, shape, known) => {

@@ -109,24 +109,25 @@ export const switchOf = <T extends object>() =>
   });
 
 export const isOn = (element: XmlElement | undefined, context: ReadContext): boolean =>
-  (element ? isYes(attribute(element, 'val')) ?? true : !isOffice2007(context.package));
+  (element ? isYes(attribute(element, 'val')) ?? true : !isOffice2007(context));
 
 // What Office 2007 takes a missing element for, where that is not what the schema says and the model takes it for.
 export const missing2007 = <T extends object, K extends keyof T>(field: Field<T>, key: K, value: NonNullable<T[K]>): Field<T> => ({
   ...field,
   read(parent, into, context) {
-    if (child(parent, field.name) || !isOffice2007(context.package)) field.read(parent, into, context);
+    if (child(parent, field.name) || !isOffice2007(context)) field.read(parent, into, context);
     else into[key] = value;
   },
 });
 
 const written2007 = new WeakMap<Package, boolean>();
 
-function isOffice2007(source: Package): boolean {
+// The small packages in binary files do not say who wrote them. All later versions say whether the corners are round.
+function isOffice2007({ package: source, within: [chart = ''] = [] }: ReadContext): boolean {
   let known = written2007.get(source);
   if (known === undefined) {
     const properties = source.related('', 'extended-properties') ?? '/docProps/app.xml';
-    known = textContent(child(source.xml(properties), 'ep:AppVersion')).trim().startsWith('12.');
+    known = chart.startsWith('/drs/') ? !child(source.xml(chart), 'c:roundedCorners') : textContent(child(source.xml(properties), 'ep:AppVersion')).trim().startsWith('12.');
     written2007.set(source, known);
   }
   return known;
