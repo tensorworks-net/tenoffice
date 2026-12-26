@@ -25,7 +25,7 @@ export function doInput(document: WordDocument, selection: TextSelection, input:
     case 'indent': return indentList(document, selection, input.direction);
     case 'clear': return clearFormatting(document, selection);
     case 'link': return setLink(document, selection, input.value ? { url: input.value } : null);
-    case 'font': return formatText(document, selection, { font: { latin: input.value } });
+    case 'font': return formatText(document, selection, { font: { latin: input.value, other: input.value } });
     case 'color': case 'highlight': case 'rule': case 'undo': case 'redo': case 'paste': case 'drop': return undefined;
   }
 }

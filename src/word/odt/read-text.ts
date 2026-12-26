@@ -25,6 +25,7 @@ import { isHidden, type OdtInput } from './context.ts';
 import { readColumns, type PageFlow } from './pages.ts';
 import { OUTLINE, USUAL_LIST, type ListRun } from './lists.ts';
 import { readTable } from './read-table.ts';
+import { markScripts } from './scripts.ts';
 import type { ParagraphLook } from './styles.ts';
 
 // The list a paragraph is in. All levels of a list share the `run`, for a number set by hand changes it for what follows.
@@ -133,7 +134,8 @@ export class TextReader {
     const mark = this.#markOf(element, look, character, content.length > 0, Boolean(list || element.name === 'text:h' || styles.listOf(look.style)));
     this.#look = outer;
     this.#startsSection = false;
-    const blocks = this.#changes.apply(paragraph(content, props, mark), character);
+    const way = look.paragraph['style:writing-mode'], runsLeft = way && way !== 'page' ? way.startsWith('rl') : this.input.shared.runsLeft();
+    const blocks = this.#changes.apply(paragraph(markScripts(content, runsLeft ? 'rtl' : 'ltr'), props, mark), character);
     append(this.blocks, look.dropCap && blocks.length === 1 ? withDropCap(blocks[0]!, look, styles) : blocks);
   }
 

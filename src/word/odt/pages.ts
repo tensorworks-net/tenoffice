@@ -152,6 +152,7 @@ export class PageBook {
   get first(): string {
     return this.#elements.has('Standard') ? 'Standard' : this.#elements.keys().next().value ?? '';
   }
+  get runsLeft(): boolean { return this.#layoutOf(this.#elements.get(this.first)).page.rtl === true; }
   // How wide the text is on the first page
   get room(): number {
     return roomOn(this.#layoutOf(this.#elements.get(this.first)).page);

@@ -25,6 +25,7 @@ export interface OdtShared {
   readonly gapAfterNotes: boolean;         // the number of a note is as wide as the first line hangs over
   readonly countsFrom: AnchorPosition['above']; // what drawings are placed in a paragraph by
   readonly room: () => number;             // how wide the text is on the first page
+  readonly runsLeft: () => boolean;        // whether text there goes from right to left
 }
 
 // Of one of its parts, for content.xml and styles.xml have automatic styles of their own

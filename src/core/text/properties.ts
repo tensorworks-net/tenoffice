@@ -10,7 +10,7 @@ export interface FontNames {
   readonly eastAsian?: string;
   readonly complex?: string;   // Arabic, Hebrew, Thai, Indic…
   readonly symbol?: string;
-  readonly other?: string;     // Word's hAnsi: Latin letters beyond ASCII. Absent: same as `latin`
+  readonly other?: string;     // Word's hAnsi: é, – and “, Greek, Cyrillic. Absent: in Word what the style or the defaults have, elsewhere the same as `latin`
   readonly hint?: 'eastAsian' | 'complex'; // which takes the characters that could be of either, such as “ and …
   readonly looks?: FontLooks;              // as the file has them, for writing it
 }

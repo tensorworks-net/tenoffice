@@ -169,7 +169,8 @@ Time of the processor on a server that was busy with other work, so rather less 
 - [x] Toggle properties: styles on two levels cancel each other out, own properties do not
 - [x] Table styles against the defaults of the document: Word's rule for size and alignment (`overrideTableStyleFontSizeAndJustification`)
 - [x] Theme fonts by script and language, theme colors through the color map, tints and shades
-- [x] The font for each character: by script, hint and language; complex scripts with their own size and weight
+- [x] The font for each character: by script, hint and language; complex scripts with their own size and weight. In text that is not marked `w:rtl` or `w:cs`
+  Hebrew, Arabic and Thai have the font, size and weight of Latin text, as in Word 2021; in numbers of lists they do not (measured by its PDFs)
 - [x] Automatic color: white on dark shading, also that of cells
 - [x] Indents of lists between those of the style and the paragraph
 - [x] Text in a shape has the color of the shape's style (`wps:style`) where nothing else gives it one

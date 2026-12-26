@@ -75,6 +75,9 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Indexes (§8): contents, illustrations, tables, objects, alphabetical, user-defined, bibliography, with their marks, sources and templates
 - [~] `text:bibliography-configuration` is not read, only kept
 - [x] Content controls, drop-down fields and the form fields of old Word files; formulas (MathML ↔ OMML) in the line and by themselves
+- [x] Files that Word wrote: their default style is `Normal`, for they have no `Standard` `[w]`
+- [x] Hebrew, Arabic, Thai and the like are marked `rtl` or `complex` when read, for Word knows by that alone which font, size and weight is theirs `[w]`; é, – and Greek letters
+  have the font of Latin text there, which Word asks for apart `[w]`
 - [x] Hidden sections (what is in them has no say in pages and columns), sections with columns, protection, links to other files; conditional paragraph styles
 - [x] Sections and their conditions: hidden is one that says so, or whose condition says so and was true when it was saved
 - [~] Sections with a background or indents: the background is kept, not painted. So are pictures behind paragraphs and cells (`style:background-image`)

@@ -88,7 +88,7 @@ test('a bullet that only fonts of symbols have is of one if the file names none'
     return Object.values(listDefinitions)[0]!.levels[0]!.character?.font;
   };
   expect([await fontOf('\uf0b7'), await fontOf('\uf0b7', 'text:style-name="T"'), await fontOf('•'), await fontOf('\uf0b7', 'text:style-name="T"', '<style:text-properties style:font-name="Wingdings"/>')])
-    .toEqual([{ latin: 'Symbol' }, { latin: 'Symbol' }, undefined, undefined]);
+    .toEqual([{ latin: 'Symbol', other: 'Symbol' }, { latin: 'Symbol', other: 'Symbol' }, undefined, undefined]);
 });
 
 test('numbers of all kinds are written as Word or LibreOffice has them, and read from both', () => {

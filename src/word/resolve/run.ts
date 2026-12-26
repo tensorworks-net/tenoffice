@@ -37,7 +37,7 @@ export function resolveRun(document: WordDocument, props: CharacterProps, paragr
     result = runs.byContent.get(content);
     if (!result) {
       const complete = applyRun(sheet, paragraph.text.props, props);
-      runs.byContent.set(content, (result = { props: complete, style: toTextStyle(sheet, complete, paragraph.text.background, letters) }));
+      runs.byContent.set(content, (result = { props: complete, style: toTextStyle(sheet, ofOneScript(complete, document), paragraph.text.background, letters) }));
     }
     runs.byObject.set(props, result);
   }
@@ -49,8 +49,17 @@ export function resolveNumber(document: WordDocument, mark: CharacterProps | und
   const own = paragraph.level?.character;
   const { underline: _, link: _link, ...rest } = mark ?? {}; // Word does not underline a number for the mark's sake
   const sheet = styleSheet(document);
-  const marked = applyRun(sheet, paragraph.text.props, rest), complete = own ? applyRun(sheet, marked, own) : marked;
+  // In a paragraph from right to left all of it is in the font for complex scripts, and else such letters are, marked or not.
+  const marked = { ...applyRun(sheet, paragraph.text.props, rest), rtl: paragraph.props.rtl }, complete = own ? applyRun(sheet, marked, own) : marked;
   return { props: complete, style: toTextStyle(sheet, complete, paragraph.text.background, letters) };
+}
+
+// Word goes by marks and not by letters: the font, size and weight for complex scripts are for text that is `rtl` or `complex`, and
+// Hebrew or Thai without that is in those of Latin text (measured with Word 2021, .docx to PDF). LibreOffice goes by the letters.
+function ofOneScript(props: CharacterProps, { settings }: WordDocument): CharacterProps {
+  if (props.rtl || props.complex || settings.textRules === 'writer') return props;
+  const { complex: _, ...font } = props.font ?? {};
+  return { ...props, font, sizeComplex: props.size, boldComplex: props.bold, italicComplex: props.italic };
 }
 
 // ---- to paint ----

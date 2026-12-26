@@ -45,7 +45,7 @@ function readLevel(element: XmlElement, source: ListSource): LevelPlace {
   const paragraph = defined<ParagraphProps>({ indentStart: start === undefined ? undefined : round(start), indentFirst: first === undefined ? undefined : round(first), tabs: tab === undefined ? undefined : [{ at: tab }] satisfies TabStop[] });
   const look = child(element, 'style:text-properties'), { extra: _, ...own } = readCharacter(look, characterReader(source, undefined, false)), style = source.characterStyle(attributes['text:style-name']);
   const named = source.styles.attributes(source.styles.find('text', attributes['text:style-name']), 'style:text-properties', 'text'), symbol = own.font || named['style:font-name'] || named['fo:font-family'] ? undefined : symbolFont(attributes['text:bullet-char']);
-  const character: CharacterProps = { ...(style && { style }), ...own, ...(symbol && { font: { latin: symbol } }) };
+  const character: CharacterProps = { ...(style && { style }), ...own, ...(symbol && { font: { latin: symbol, other: symbol } }) };
   const rest = Object.fromEntries(Object.entries(attributes).filter(([name]) => !KNOWN.has(name)));
   const common = defined<Omit<ListLevel, 'format' | 'text'>>({
     align, follow: aligned ? usual(FOLLOW.read(aligned['text:label-followed-by'])) : width ? undefined : distance ? 'space' : 'nothing', distance: distance ?? (!aligned && width ? 0 : undefined),

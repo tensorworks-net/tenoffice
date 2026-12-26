@@ -20,7 +20,7 @@ import { ListBook, OUTLINE } from './lists.ts';
 import { numbered, toOdfName, toWordName } from './names.ts';
 import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from '../../core/odf/plain.ts';
 
-export const PARAGRAPH = 'style:paragraph-properties', TEXT = 'style:text-properties', STANDARD = 'Standard';
+export const PARAGRAPH = 'style:paragraph-properties', TEXT = 'style:text-properties', STANDARD = 'Standard', NORMAL = 'Normal';
 
 // All that a paragraph's style comes to.
 export interface ParagraphLook {
@@ -52,6 +52,7 @@ const readBox = (attributes: Attributes, children: XmlElement['children'] = []):
 export class StyleReader {
   readonly lists: ListBook;
   readonly #styles: OdfStyles;             // of this part of the file
+  readonly #standard: typeof STANDARD | typeof NORMAL; // what paragraphs have that name no style. Word's own files have no Standard, but Normal
   readonly #file: OdfFile;
   readonly #relative: boolean;             // tab stops count from the indent
   readonly #hyphenates: boolean;
@@ -63,6 +64,8 @@ export class StyleReader {
   constructor(file: OdfFile, styles: OdfStyles, lists: ListBook, options: { readonly relativeTabs: boolean; readonly hyphenates: boolean; readonly bordersOutside: boolean }) {
     this.#file = file;
     this.#styles = styles;
+    const normal = styles.find('paragraph', NORMAL);
+    this.#standard = normal && normal.parent === undefined && !styles.find('paragraph', STANDARD) ? NORMAL : STANDARD;
     this.lists = lists;
     this.#relative = options.relativeTabs;
     this.#hyphenates = options.hyphenates;
@@ -85,7 +88,7 @@ export class StyleReader {
   // ---- paragraphs ----
 
   look(name: string | undefined): ParagraphLook {
-    const style = this.#styles.find('paragraph', name) ?? this.#styles.find('paragraph', STANDARD);
+    const style = this.#styles.find('paragraph', name) ?? this.#styles.find('paragraph', this.#standard);
     let look = this.#looks.get(style);
     if (!look) this.#looks.set(style, (look = this.#read(style)));
     return look;
@@ -96,7 +99,7 @@ export class StyleReader {
     const look = this.look(name), named = this.#named(this.#styles.find('paragraph', name)), list = named ? undefined : this.listOf(undefined);
     let below = this.#plain.get(look);
     if (!below) {
-      const element = child(this.#styles.default('graphic'), TEXT), defaults = { ...PLAIN, ...this.character(element), ...this.character(child(this.#styles.default('paragraph'), TEXT)) }, standard = named ?? this.#styles.find('paragraph', STANDARD);
+      const element = child(this.#styles.default('graphic'), TEXT), defaults = { ...PLAIN, ...this.character(element), ...this.character(child(this.#styles.default('paragraph'), TEXT)) }, standard = named ?? this.#styles.find('paragraph', this.#standard);
       const usual = { ...PLAIN_PARAGRAPH, ...readParagraph(child(this.#styles.default('paragraph'), PARAGRAPH)) }, paragraph = Object.assign({}, usual, ...this.#styles.chain(standard).map(({ element }) => readParagraph(child(element, PARAGRAPH)))) as ParagraphProps;
       const character = { ...defaults, ...look.below };
       this.#plain.set(look, (below = { character, paragraph, taken: named ? {} : takenBack(character, defaults), takenParagraph: named ? {} : { ...takenBack(paragraph, usual), ...(list && { list: null }) } }));
@@ -122,7 +125,7 @@ export class StyleReader {
     const listStyle = styles.chain(named).map(({ element }) => element.attributes['style:list-style-name']).findLast((list) => list !== undefined);
     const masterPage = last?.element.attributes['style:master-page-name'];
     return {
-      style: named && named.name !== STANDARD ? named.name : undefined, ...(outline !== undefined && { outline }), props, character, below: this.#below(named), attributes: styles.attributes(style, TEXT, 'paragraph'), paragraph, hard,
+      style: named && named.name !== this.#standard ? named.name : undefined, ...(outline !== undefined && { outline }), props, character, below: this.#below(named), attributes: styles.attributes(style, TEXT, 'paragraph'), paragraph, hard,
       ...(masterPage && { masterPage }), ...(number !== undefined && { pageNumber: number }), ...(paragraph['fo:break-before'] && { breakBefore: paragraph['fo:break-before'] }), ...(paragraph['fo:break-after'] && { breakAfter: paragraph['fo:break-after'] }),
       ...(cap && (integer(cap.attributes['style:lines']) ?? 1) > 1 && { dropCap: cap }), ...(listStyle && { listStyle }), ...(room && { room }),
     };
@@ -261,7 +264,7 @@ export class StyleReader {
       else if (level && outline && level <= 10 && this.lists.level(outline, level - 1)) props.list = { id: outline, level: level - 1 };
       setEntry(result, style.name, this.#style(style, 'paragraph', props));
     }
-    result[STANDARD] = { ...(result[STANDARD] ?? { type: 'paragraph', name: 'Normal' }), default: true };
+    result[this.#standard] = { ...(result[this.#standard] ?? { type: 'paragraph', name: 'Normal' }), default: true };
     for (const style of styles.common('text')) setEntry(result, characterId('text', style.name, styles), this.#style(style, 'text'));
     for (const list of styles.commonLists) this.lists.define(list, true);
     const { pageBreakBefore: _, defaultTabSize: __, ...paragraph } = { ...base, ...(hyphens && { suppressHyphens: true }) };
@@ -272,7 +275,7 @@ export class StyleReader {
 
   // The list that a style puts its paragraphs in, if any.
   listOf(id: string | undefined): NonNullable<ParagraphProps['list']> | undefined {
-    for (let style = entryOf(this.#known, id ?? STANDARD), depth = 0; style && depth < 100; style = entryOf(this.#known, style.basedOn ?? ''), depth++) {
+    for (let style = entryOf(this.#known, id ?? this.#standard), depth = 0; style && depth < 100; style = entryOf(this.#known, style.basedOn ?? ''), depth++) {
       const list = style.paragraph?.list;
       if (list !== undefined) return list ?? undefined;
     }
@@ -288,14 +291,14 @@ export class StyleReader {
   // Normal, beside Standard. Then it has another name here, for in Word they would be one.
   #nameOfOwn(family: string, name: string): string {
     const names = new Set([...this.#styles.common(family)].map(({ displayName }) => displayName)), theirs = toOdfName(family, name);
-    if (!names.has(theirs) && theirs !== STANDARD) return name;
+    if (!names.has(theirs) && theirs !== this.#standard) return name;
     for (let n = 2; ; n++) if (!names.has(numbered(name, n))) return numbered(name, n);
   }
 
   #style(style: OdfStyle, family: 'paragraph' | 'text', paragraph?: ParagraphProps): Style {
     const { attributes } = style.element, { 'style:next-style-name': next, 'style:linked-style-name': linked = attributes['loext:linked-style-name'] } = attributes, below = this.#styles.find(family, style.parent);
     const character = this.character(child(style.element, TEXT), length(this.#styles.attributes(below, TEXT, family)['fo:font-size'])), other = family === 'text' ? 'paragraph' : 'text';
-    const given = toWordName(family, style.displayName), isOwn = toOdfName(family, given) !== style.displayName;
+    const given = toWordName(family, style.displayName), isOwn = style.name !== this.#standard && toOdfName(family, given) !== style.displayName;
     const rest = Object.fromEntries([...Object.entries(attributes).filter(([name]) => !DROPPED.has(name) && !name.startsWith('xmlns')), ...(isOwn ? [['style:display-name', style.displayName]] : [])]), maps = [...elements(style.element, 'style:map')];
     return defined<Style>({
       type: family === 'text' ? 'character' : 'paragraph', name: isOwn ? this.#nameOfOwn(family, given) : given, basedOn: below && characterId(family, below.name, this.#styles), next: next && next !== style.name && this.#styles.find('paragraph', next) ? next : undefined,

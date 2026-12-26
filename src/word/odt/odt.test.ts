@@ -51,7 +51,7 @@ test('a span with a font for one script keeps the others of its paragraph', asyn
   const [one] = paragraphs(await flat('<text:p text:style-name="P">a<text:span text:style-name="T">b</text:span><text:span text:style-name="Named">c</text:span></text:p>', {
     automatic: letters('P', 'paragraph', 'style:font-name="Arial" style:font-name-complex="Miriam"') + letters('T', 'text', 'style:font-name-complex="David"'),
     styles: letters('Named', 'text', 'style:font-name-complex="David"') }));
-  expect(one!.content.map(({ props: { font } }) => font)).toEqual([{ latin: 'Arial', complex: 'Miriam' }, { latin: 'Arial', complex: 'David' }, { latin: 'Arial' }]);
+  expect(one!.content.map(({ props: { font } }) => font)).toEqual([{ latin: 'Arial', other: 'Arial', complex: 'Miriam' }, { latin: 'Arial', other: 'Arial', complex: 'David' }, { latin: 'Arial', other: 'Arial' }]);
 });
 
 test('styles keep their names, their formatting and what they are based on', async () => {
@@ -590,4 +590,22 @@ test('text that runs up in a cell is that in a file of Word, too, which has anot
   const document = await flat(body, { automatic: '<style:style style:name="c" style:family="table-cell"><style:table-cell-properties style:glyph-orientation-vertical="0"/></style:style>' });
   expect((document.body.blocks[0] as unknown as Table).rows[0]!.cells[0]!.props.direction).toBe('up');
   expect(new TextDecoder().decode(await fodt.write!(document) as Uint8Array)).toMatch(/<style:table-cell-properties [^>]*loext:writing-mode="bt-lr" style:glyph-orientation-vertical="0"/);
+});
+
+test('the style Normal of files that Word writes is what paragraphs have without one', async () => {
+  const normal = '<style:style style:name="Normal" style:family="paragraph"><style:paragraph-properties fo:margin-top="10pt"/></style:style>', body = '<text:p text:style-name="Normal">a</text:p>';
+  const theirs = await flat(body, { styles: normal });
+  expect([theirs.styles['Normal'], paragraphs(theirs)[0]!.props.style, theirs.styles['Standard']]).toEqual([{ type: 'paragraph', name: 'Normal', default: true, paragraph: { spaceBefore: 10 } }, undefined, undefined]);
+  // Beside Standard it is another.
+  const other = await flat(body, { styles: `<style:style style:name="Standard" style:family="paragraph"/>${normal}` });
+  expect([other.styles['Normal']?.name, paragraphs(other)[0]!.props.style, other.styles['Standard']?.default]).toEqual(['Normal (2)', 'Normal', true]);
+});
+
+test('Hebrew, Arabic and Thai get the marks that Word knows them by', async () => {
+  const marks = async (said: string, look = ''): Promise<unknown> => paragraphs(await flat(`<text:p text:style-name="P">${said}</text:p>`, { automatic: `<style:style style:name="P" style:family="paragraph"><style:paragraph-properties ${look}/></style:style>` }))[0]!.content
+    .map(({ text: part, props: { rtl, complex } }) => [part, rtl ? 'rtl' : complex ? 'complex' : '']);
+  expect(await marks('one (שלום 12 עולם) two')).toEqual([['one (', ''], ['שלום 12 עולם', 'rtl'], [') two', '']]);
+  expect(await marks('(שלום) abc 12', 'style:writing-mode="rl-tb"')).toEqual([['(שלום) ', 'rtl'], ['abc 12', '']]);
+  expect(await marks('Thai สวัสดี, 5')).toEqual([['Thai ', ''], ['สวัสดี, ', 'complex'], ['5', '']]);
+  expect(await marks('plain')).toEqual([['plain', '']]);
 });

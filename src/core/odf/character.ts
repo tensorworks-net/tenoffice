@@ -44,6 +44,7 @@ const fonts: TextCodec = {
       // LibreOffice writes names for the fonts of a theme, '+mn-lt', without saying which these are, and shows its own.
       if (found?.startsWith('+m')) { if (slot === 'latin') font[slot] = 'Liberation Sans'; } else if (found) font[slot] = found;
     }
+    if (font.latin !== undefined && context.drawing === false) font.other = font.latin; // for Word é, – and Greek letters have one of their own, which is Times New Roman where nothing says it
     for (const _ in font) {
       props.font = font;
       break;
