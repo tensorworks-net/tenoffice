@@ -31,7 +31,7 @@ Of the 975 documents of the first table none crashed. One holds no presentation,
 Of 12 million formulas in real workbooks 99.4 % give what the file says. Documents that are opened and saved unchanged lose nothing
 that anybody would see, as far as `test/losses.corpus.ts` has looked (300 of each kind).
 
-**Word, Excel and PowerPoint 2021 open what we write** (2026-12-26, on Evan's computer, see "In real Office" in `development.md`): 96 examples in
+**Word, Excel and PowerPoint 2021 open what we write** (2026-12-26, on a Windows computer, see "In real Office" in `development.md`): 96 examples in
 11 formats; real documents of the corpus, each as it was and after 25 random edits (seeds 7001 to 7004); each kind of edit by itself; and all 60
 kinds of charts with one to three series in .pptx, .ppt, .docx, .doc, .xlsx, .xlsb and .xls. Before that they refused every .doc, half of the .xls and
 .ppt, and some of each other format but .rtf, .odt and .ods. What they made of the examples is in `test/office`, and the tests hold us to it without them.
@@ -43,7 +43,7 @@ What they still show otherwise:
 - .odp in PowerPoint: of 310 kinds of animations 85 are lost, and text along a path, in columns or upright, which PowerPoint's own .odp loses too.
 - .ppt in PowerPoint: text has no glow (`neon`). Letter spacing, capitals and highlighting are lost, for they stand in a part whose checksum we do not know.
 - PowerPoint does not draw PICT pictures (`pictures.ppt`), and without a window no table styles of a presentation's own, so those were not compared picture by picture. With a window it does draw the one that we
-  write: Evan opened `n-own-red.pptx` on 2026-12-26 and its table is orange, as meant. A plain grid in a PDF or picture that PowerPoint made unseen is therefore no fault of the file.
+  write: `n-own-red.pptx` was opened on 2026-12-26 and its table is orange, as meant. A plain grid in a PDF or picture that PowerPoint made unseen is therefore no fault of the file.
 - Not as in PowerPoint yet: text spread over the line, the corners of outlines of bodies, letters filled with a picture.
 - Word documents: 1,051 features one by one in .docx, .doc, .rtf and .odt, and 1,318 documents after random edits: Word 2021 opens all of them. In .docx 964 features are what was meant;
   of the other 87 most are kinds of controls that Word does not count and descriptions that it reads but does not report.
@@ -75,7 +75,7 @@ process was killed on the busy server and two tests did not run; they passed in 
 - Word layout, the worst: `forcepoint-105.rtf` (23 pages for 2), `forcepoint-3.rtf`, `913180.rtf` (a FILENAME field), `0330-doc.doc` (autofit). Two changes wait on the branch
   `open/word-page-bottom` for their measurement: drawings that hang into the bottom margin, and a page break on a full page (`0527-doc.doc` goes from 22 to 89).
 - Sheets, the worst: `kluwer.xls` (Korean font), `jp.xls`, `xls_cov_drawings.xlsb`, `xls_cov_features.xlsb`, `cell-justify-distributed.xls`, `0189-xlsx.xlsx`, `7_gradebook_xls.xls` (16 pages for 22). The letters of columns count for the height of rows in Excel: a first try helps one
-  workbook and harms seven, so it waits on the branch `open/sheets-column-letters`. Documents for paper that the printer of Evan's computer does not have (A3: `0334-xls.xls`) say nothing, nor do functions newer than Excel 2021 (`BYCOL_BYROW.xlsx`).
+  workbook and harms seven, so it waits on the branch `open/sheets-column-letters`. Documents for paper that the printer of that Windows computer does not have (A3: `0334-xls.xls`) say nothing, nor do functions newer than Excel 2021 (`BYCOL_BYROW.xlsx`).
 
 - Lost between formats of sheets: in .ods pivot tables of other programs become plain cells (31 files), titles that repeat in print, filters with more than two values; LAMBDA in .xlsb, LET and LAMBDA in .xls;
   queries between .xlsx and .xlsb. All 1,284 single edits (seeds 3 to 6) open in Excel. Of the edited workbooks with the seeds 7005 to 7036 two were refused; the causes are corrected, but those two whole files were not opened again.
