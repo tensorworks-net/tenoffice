@@ -74,6 +74,10 @@ describe('put right:', () => {
       note('1', 'note'), note('2', 'thread', { threaded: true }), note('3', 'other', { threaded: true }),
       note('4', 'answer', { threaded: true, parent: '3' }), note('5', 'to nothing', { threaded: true, parent: '0' }),
     ] }), ({ sheets: [s] }) => texts(s!), [['1', '2', 'note'], ['2', undefined, 'thread'], ['3', '2', 'other'], ['4', '2', 'answer']]],
+    ['a pivot table over a table', one({ A1: 'a', B1: 'b' }, {
+      tables: [{ id: '1', name: 'Table1', range: 'A1:B4', columns: [{ name: 'a' }, { name: 'b' }] }],
+      pivots: [{ name: 'P1', range: 'B3:C5', cache: '1' }, { name: 'P2', range: 'C1:D3', cache: '1' }, { name: 'P3', range: 'D3:E5', cache: '1' }],
+    }), ({ sheets: [s] }) => s!.pivots!.map(({ name }) => name), ['P2', 'P3']], // over another pivot table Excel opens it
     ['formulas that fill the same cells', one({
       A1: { formula: 'C1:C3', array: 'A1:A3' }, A2: '=1', A3: { formula: 'D1:D3', array: 'A3:A5', value: 7 },
       B4: { formula: 'E1', array: 'B3:B9' },

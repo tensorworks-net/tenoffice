@@ -85,7 +85,8 @@ export function createPivot(
     } = selected(workbook, selection),
     place = placeOf(workbook, wanted.source, context, index);
   if (!place) return { ...nothing(selection), problem: 'source' };
-  if (sheet.grid.cell(row, column)?.value !== undefined || pivotAt(workbook, selection))
+  const isTaken = [...(sheet.tables ?? []).map(({ range }) => range), ...(sheet.merges ?? [])].some((range) => isIn(parseRange(range)!, row, column));
+  if (isTaken || sheet.grid.cell(row, column)?.value !== undefined || pivotAt(workbook, selection))
     return { ...nothing(selection), problem: 'occupied' };
   const { key, cache, fields, pivot } = makePivot(workbook, wanted, place, () => read(workbook, place, context)),
     { pivotCaches: caches } = workbook,

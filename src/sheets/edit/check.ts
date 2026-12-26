@@ -35,6 +35,7 @@ function* faultsOfSheet(workbook: Workbook, index: number): Generator<string> {
   const sheet = workbook.sheets[index]!, { merges = [], tables = [], links = [], comments = [], drawings = [], filter } = sheet;
   for (const i of wrongMerges(sheet)) yield `${merges[i]} cannot be merged`;
   for (const i of wrongTables(sheet)) yield `the table ${tables[i]!.name} cannot be at ${tables[i]!.range}`;
+  for (const i of wrongPivots(sheet)) yield `the pivot table ${sheet.pivots![i]!.name} is over a table`;
   for (const { table, range, data } of tablesOf(sheet)) {
     const { name, columns, filter: own } = table;
     if (columns.length !== widthOf(range)) yield `the table ${name} at ${table.range} has ${columns.length} columns`;
@@ -84,6 +85,12 @@ function again(list: readonly string[]): number[] {
 const overlap = (ranges: readonly CellRange[]): boolean => ranges.length > 1 && meeting(ranges, ranges).some((found) => found.length > 1);
 
 const wrongTables = ({ tables = [] }: Sheet): number[] => (tables.length ? late(tables.map(({ range }) => range)) : []);
+
+// Excel does not open a file with a pivot table over a table; over another pivot table, merged cells or a filter it does.
+function wrongPivots(sheet: Sheet): number[] {
+  const { pivots = [] } = sheet, tables = pivots.length ? tablesOf(sheet) : [];
+  return pivots.flatMap(({ range }, item) => (tables.some((table) => meets(range, table.range)) ? [item] : []));
+}
 
 // One cell is not merged, nor are those of tables.
 function wrongMerges(sheet: Sheet): number[] {
@@ -218,7 +225,7 @@ function repairSheets(draft: Draft<Workbook>): void {
   if (!sheets.some(isVisible)) draft.set(['sheets', 0, 'state'], undefined);
 }
 
-// A table over one that was there before becomes plain cells.
+// A table over one that was there before becomes plain cells, and so does a pivot table over a table.
 function repairTables(draft: Draft<Workbook>, index: number): void {
   const now = (): Sheet => draft.document.sheets[index]!, list = ['sheets', index, 'tables'];
   if (!now().tables?.length) return;
@@ -234,6 +241,7 @@ function repairTables(draft: Draft<Workbook>, index: number): void {
     if (totals && header !== false && heightOf(range) === 1) draft.set([...path, 'totals'], undefined);
     if (filter && !isInside(filter.range, range)) unfilter(draft, index, [...path, 'filter']);
   }
+  for (const item of wrongPivots(now()).reverse()) draft.remove(['sheets', index, 'pivots'], item);
   draft.add(withRows(draft.document, index));
   draft.add(followTables(draft.document, index));
   const { filter } = now();

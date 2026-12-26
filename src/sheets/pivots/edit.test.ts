@@ -249,6 +249,10 @@ test('nothing is overwritten, and the data has to be there', () => {
   expect(createPivot(full, at, { source: 'Sales', rows: ['Region'], values: ['Price'] })).toMatchObject({
     ops: [], problem: 'occupied',
   });
+  const row = applyAll(data, insertLines(data, select(1, 'A3'), 'rows').ops); // an empty one in the table
+  expect(createPivot(row, select(1, 'A3'), { source: 'Sales', rows: ['Region'], values: ['Price'] })).toMatchObject({ ops: [], problem: 'occupied' });
+  const merged = { ...data, sheets: [{ ...data.sheets[0]!, merges: ['A5:B6'] }, ...data.sheets.slice(1)] };
+  expect(createPivot(merged, at, { source: 'Sales', rows: ['Region'], values: ['Price'] })).toMatchObject({ ops: [], problem: 'occupied' });
   expect(createPivot(data, at, { source: 'Nowhere', rows: [] })).toMatchObject({ ops: [], problem: 'source' });
   expect(createPivot(data, at, { source: 'Data!H1:J9', rows: [] })).toMatchObject({ ops: [], problem: 'source' }); // nothing there
   expect(() => createPivot(data, at, { source: 'Sales', rows: ['Color'] })).toThrow(/no field 'Color'.*Region, Item/);
