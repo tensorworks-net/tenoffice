@@ -17,8 +17,8 @@ export const PATTERNS: Readonly<Record<string, string>> = {
   solidDmnd: '10387cfe7c381000', openDmnd: '8244281028448201', dotDmnd: '8000220008002200',
   plaid: 'aa55aa55f0f0f0f0', sphere: '77898f8f7798f8f8', weave: '8854224588142251', divot: '0010081000800180', shingle: '038448300c020101',
   wave: '001825c0001825c0', trellis: 'ff66ff99ff66ff99', zigZag: '8142241881422418',
-  // Not in Office's menus. They come after those of the same look, which are what a bitmap is taken for
-  horz: 'ff000000ff000000', vert: '8888888888888888', cross: 'ff80808080808080',
+  // Not in Office's menus. The cross comes after the one of the same look, which is what a bitmap is taken for
+  horz: 'ff00000000000000', vert: '8080808080808080', cross: 'ff80808080808080',
 };
 
 const PIXEL = 0.75;

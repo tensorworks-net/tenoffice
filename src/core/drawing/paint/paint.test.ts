@@ -542,6 +542,22 @@ test('a pattern does not turn with its shape', () => {
   expect(matrix.slice(0, 4).map(Math.round)).toEqual([0, -1, 1, 0].map((value) => value + 0));
 });
 
+test('patterns begin at the corner of the slide, wherever their shapes are', () => { // all 54 in PowerPoint's picture of a slide, to the pixel
+  const fill = { type: 'pattern', preset: 'narVert', foreground: { rgb: 'FF0000' }, background: { rgb: 'FFFFFF' } } as const;
+  const [item] = paths(paint(shape({ fill }, { x: 20, y: 7 })));
+  expect(item!.fill).toMatchObject({ width: 6, transform: [1, 0, 0, 1, -2, -1] });
+});
+
+test('the corners of arrows and stars are never rounded, those of other shapes are', () => {
+  const join = (preset: string, own?: 'round' | 'bevel') => paths(paint(shape({ geometry: { preset }, line: { fill: red, width: 6, ...(own && { join: own }) } })))[0]!.stroke!.join;
+  expect([join('rightArrow'), join('star5', 'round'), join('star5', 'bevel'), join('leftArrow'), join('rect')]).toEqual(['miter', 'miter', 'bevel', 'round', 'round']);
+});
+
+test('the gradient of a line goes from the outer edge of the line to the other', () => { // measured with lines 1 to 24 points wide
+  const fill: Fill = { type: 'gradient', angle: 0, stops: [{ at: 0, color: { rgb: '000000' } }, { at: 1, color: { rgb: 'FFFFFF' } }] };
+  expect(paths(paint(shape({ line: { fill, width: 10 } })))[0]!.stroke!.paint).toMatchObject({ from: [-5, 25], to: [105, 25] });
+});
+
 test('the fills and borders of a table throw one shadow, its texts none', () => {
   const effects = { outerShadow: { color: { rgb: 'FF0000' }, blur: 0, distance: 10, direction: 0 } } as const;
   const shadowed = paint(table({ effects, style: DEFAULT_TABLE_STYLE })).filter((item) => item.type === 'group' && item.effects?.length);

@@ -9,6 +9,7 @@ import { drawingTag } from '../../paint/tags.ts';
 import { plainText, textLength } from '../../text/text.ts';
 import { drawnShapes } from '../diagram-shapes.ts';
 import { outset } from '../geometry/path.ts';
+import { isPointed } from '../geometry/presets.ts';
 import { DEFAULT_LINE_WIDTH } from '../geometry/reach.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
 import { frameInParent, frameMatrix, NO_FRAME, transformPath } from '../geometry/transform.ts';
@@ -19,6 +20,7 @@ import { textOutlines } from './glyphs.ts';
 import { resolveLook, shadeColor, type ResolvedLook } from './look.ts';
 import { lineItems } from './outline.ts';
 import { asListStyle, shapeParagraphs } from './paragraphs.ts';
+import { PATTERN_SIZE } from './patterns.ts';
 import { paintText, textBox, textLayout } from './text.ts';
 
 const present = (items: readonly (Item | undefined)[]): Item[] => items.filter((item) => item !== undefined);
@@ -171,7 +173,7 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
   const edges = around.paths.filter((path) => path.fill !== 'none').map(({ path }) => path);
   let items = present([...fillItems(look, geometry, resolved, frame, box, environment), ...(image ? [pictureItem(image, look, geometry, box, environment)] : [])]);
   if (effects?.value.overlay && items.length) items = [{ type: 'group', items: [...items, ...overlaid(effects.value.overlay, geometry, frame, box, effects.environment)] }];
-  const outlined = items.length ? edges : [], drawn = space?.isOld ? [] : outlines(line, around, reach, frame);
+  const outlined = items.length ? edges : [], drawn = space?.isOld ? [] : outlines(line, around, reach, frame, isPointed(look.geometry));
   let inner = effects ? innerEffects(effects.value, box, effects.environment) : [];
   // The shadow inside is on the fill, and the line on top of it is as light as ever.
   const shadows = items.length ? inner.filter(({ type }) => type === 'innerShadow') : [];
@@ -234,12 +236,13 @@ function sharedFill(path: PathData, { fill, box, rotation = 0 }: SharedFill, fra
   return item && { type: 'group', clip: path, items: [{ type: 'group', items: [item], transform: matrix }] };
 }
 
-// Some fills stay upright while the shape is turned or mirrored, patterns always. They then fill the upright box around it.
+// Some fills stay upright while the shape is turned or mirrored. They then fill the upright box around it. Patterns always do, and
+// begin at the corner of the slide: those of all shapes fit together.
 function unturned(path: PathData, fill: Fill, frame: Frame, box: Rect, environment: DrawingEnvironment): Item | undefined {
   const turned = frame.rotation || frame.flipH || frame.flipV;
-  if (turned && fill.type === 'pattern') {
-    const item = fillItem(path, fill, box, environment);
-    return item?.type === 'path' && item.fill?.type === 'pattern' ? { ...item, fill: { ...item.fill, transform: invertMatrix(frameMatrix({ ...frame, x: 0, y: 0 })) } } : item;
+  if (fill.type === 'pattern') {
+    const item = fillItem(path, fill, box, environment), transform = turned ? invertMatrix(frameMatrix(frame)) : translation(-frame.x % PATTERN_SIZE, -frame.y % PATTERN_SIZE);
+    return item?.type === 'path' && item.fill?.type === 'pattern' ? { ...item, fill: { ...item.fill, transform } } : item;
   }
   if (!turned || (fill.type !== 'gradient' && fill.type !== 'image') || fill.rotateWithShape !== false) return fillItem(path, fill, box, environment);
   const matrix = frameMatrix({ ...frame, x: 0, y: 0 }), around = transformRect(matrix, box);
@@ -263,11 +266,11 @@ function shaded(item: Item, path: PathData, mode: string): Item {
   return { ...item, fill: paint };
 }
 
-function outlines(line: ResolvedLook['line'], { paths }: ResolvedGeometry, box: Rect, frame: Frame): Item[] {
+function outlines(line: ResolvedLook['line'], { paths }: ResolvedGeometry, box: Rect, frame: Frame, pointed: boolean): Item[] {
   if (!line) return [];
-  const value: Line = line.value, fill = value.fill;
+  const { join = 'round' } = line.value, value: Line = pointed && join === 'round' ? { ...line.value, join: 'miter' } : line.value, fill = value.fill;
   const upright = fill?.type === 'gradient' && fill.rotateWithShape === false ? { ...value, fill: { ...fill, rotateWithShape: true } } : value;
-  return lineItems(paths.filter(({ stroke }) => stroke).map(({ path }) => path), upright, line.environment, box, upright === value && fill?.type !== 'pattern' ? 0 : frame.rotation ?? 0);
+  return lineItems(paths.filter(({ stroke }) => stroke).map(({ path }) => path), upright, line.environment, fill?.type === 'gradient' ? inflate(box, half(line)) : box, upright === value && fill?.type !== 'pattern' ? 0 : frame.rotation ?? 0);
 }
 
 function pictureItem(image: ImageFill, look: ShapeLook, { paths }: ResolvedGeometry, box: Rect, environment: DrawingEnvironment): Item | undefined {

@@ -67,6 +67,19 @@ test('every preset gives finite outlines, at its defaults, at extremes and with 
   }
 });
 
+test('a callout that points into itself has no tip', () => { // in PowerPoint; by the definitions it had a notch
+  const reach = (preset: string, adj1: number, adj2: number) => {
+    const path = resolveGeometry({ preset, adjust: { adj1, adj2 } }, 100, 100, presets).paths[0]!.path, corners = path.filter(([type]) => type === 'M' || type === 'L').map((command) => command.slice(1) as number[]);
+    return Math.min(...corners.map(([x, y]) => Math.max(Math.abs(x! - 50), Math.abs(y! - 50))));
+  };
+  for (const preset of ['wedgeRectCallout', 'wedgeRoundRectCallout']) expect([reach(preset, 0, 0), reach(preset, -30_000, 20_000)].map(Math.round)).toEqual([50, 50]);
+  const start = (adj1: number) => {
+    const [, x, y] = resolveGeometry({ preset: 'wedgeEllipseCallout', adjust: { adj1, adj2: 0 } }, 100, 100, presets).paths[0]!.path[0]! as readonly ['M', number, number];
+    return Math.round(Math.hypot(x - 50, y - 50));
+  };
+  expect([0, -20_000, -70_000].map(start)).toEqual([50, 50, 70]);
+});
+
 test('the text of every preset has its place inside the shape', () => { // the standard has two sides of the pie's exchanged
   for (const name of Object.keys(PRESET_SHAPES)) {
     const { x, y, width, height } = resolveGeometry({ preset: name }, 300, 100, presets).textRect;

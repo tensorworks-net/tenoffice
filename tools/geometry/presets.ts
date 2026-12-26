@@ -35,6 +35,18 @@ const UP_ARROW = 'adj1 50000;adj2 50000|maxAdj2 */ 100000 h ss;a1 pin 0 adj1 100
   + 'x1 +- hc 0 dx1;x2 +- hc dx1 0;dy1 */ x1 dy2 wd2;y1 +- y2 0 dy1|x1 b xy adj1 0 100000 - - -;l y2 xy - - - adj2 0 maxAdj2|3cd4 hc t;cd2 l y2;cd4 hc b;0 r y2|x1 y1 x2 b|'
   + 'norm 1 - - M l y2 L hc t L r y2 L x2 y2 L x2 b L x1 b L x1 y2 Z';
 
+// A callout whose tip is inside of it has none in PowerPoint, where the definitions cut a notch.
+const POINTED_OUTWARD = [['?: dxPos l xPos', 'min l xPos'], ['?: dxPos xPos r', 'max xPos r'], ['?: dyPos t yPos', 'min t yPos'], ['?: dyPos yPos b', 'max yPos b']] as const;
+const WHOLE_ELLIPSE = [
+  ['pang at2 sdx sdy;', 'pang at2 sdx sdy;away mod sdx sdy 0;edge */ w h 2;inside +- edge 0 away;'],
+  ['swAng ?: swAng1 swAng1 swAng2;', 'swAng3 ?: swAng1 swAng1 swAng2;swAng ?: inside 21600000 swAng3;xTip ?: inside x1 xPos;yTip ?: inside y1 yPos;'],
+  ['M xPos yPos L x1', 'M xTip yTip L x1'],
+] as const;
+const CORRECTED: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
+  wedgeRectCallout: POINTED_OUTWARD, wedgeRoundRectCallout: POINTED_OUTWARD, wedgeEllipseCallout: WHOLE_ELLIPSE,
+  pie: [['|il ir it ib|', '|il it ir ib|']], // the text rectangle has two sides exchanged
+};
+
 function shape(element: XmlElement): string {
   const rect = child(element, 'a:rect');
   return [
@@ -54,7 +66,7 @@ for (const [source, target, name, what] of [
   const shapes = new Map([...elements(parseXml(readFileSync(join(directory, source))))].map((element) => [local(element), shape(element)]));
   if (name === 'PRESET_SHAPES') {
     shapes.set('upArrow', UP_ARROW);
-    shapes.set('pie', shapes.get('pie')!.replace('|il ir it ib|', '|il it ir ib|')); // the text rectangle has two sides exchanged
+    for (const [name, changes] of Object.entries(CORRECTED)) shapes.set(name, changes.reduce((text, [wrong, right]) => text.replace(wrong, right), shapes.get(name)!));
   }
   const sorted = [...shapes].sort(([a], [b]) => (a < b ? -1 : 1)), entries = (all: typeof sorted): string => all.map(([key, text]) => `  ${key}: '${text}',\n`).join('');
   const write = (file: string, content: string): void => writeFileSync(resolve(import.meta.dirname, '../../src/core/drawing/geometry', file), content);

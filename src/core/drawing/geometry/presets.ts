@@ -45,6 +45,14 @@ export function toCustom(geometry: Geometry | undefined, presets?: Presets): Cus
   return custom;
 }
 
+// The corners of these are never rounded in PowerPoint, whatever their lines say (all presets were asked, with thick lines).
+const POINTED: ReadonlySet<string> = new Set([
+  'bentUpArrow', 'chevron', 'cube', 'downArrow', 'ellipseRibbon', 'ellipseRibbon2', 'leftArrowCallout', 'leftRightArrowCallout', 'leftUpArrow',
+  'mathEqual', 'mathMinus', 'mathMultiply', 'mathNotEqual', 'mathPlus', 'moon', 'notchedRightArrow', 'plus', 'quadArrowCallout', 'rightArrow',
+  'star4', 'star5', 'star8', 'star10', 'star12', 'star16', 'star24', 'star32', 'stripedRightArrow', 'upArrow', 'upDownArrow', 'upDownArrowCallout',
+]);
+export const isPointed = (geometry: Geometry | undefined): boolean => geometry !== undefined && 'preset' in geometry && POINTED.has(geometry.preset);
+
 // ---- the short form that tools/geometry/presets.ts writes ----
 
 const split = (text: string, by: string): string[] => (text ? text.split(by) : []);
