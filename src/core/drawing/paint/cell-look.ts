@@ -7,9 +7,10 @@ import { fontOf, forReference, themeFill, type Styled } from './look.ts';
 import { builtInTableStyle } from './table-styles.ts';
 
 const NO_STYLE: DrawingTableStyle = { name: '', parts: {} };
+const GRID = '{5940675A-B579-460E-94D1-54222C63F5DA}'; // what PowerPoint takes for a style that it does not find
 
 export const styleOf = ({ style, ownStyle }: DrawingTable, { tableStyle }: Pick<DrawingEnvironment, 'tableStyle'>): DrawingTableStyle =>
-  (style === undefined ? ownStyle : tableStyle?.(style) ?? builtInTableStyle(style)) ?? NO_STYLE;
+  (style === undefined ? ownStyle : tableStyle?.(style) ?? builtInTableStyle(style) ?? builtInTableStyle(GRID)) ?? NO_STYLE;
 
 type Side = keyof CellBorders;
 type StyleEnvironment = PaintEnvironment & Pick<DrawingEnvironment, 'theme' | 'tableStyle'>;
@@ -74,7 +75,10 @@ export function cellLook(table: DrawingTable, row: number, column: number, envir
     take('left', column === columns[0] ? 'left' : 'insideVertical');
     take('right', right === columns[1] ? 'right' : 'insideVertical');
   }
-  for (const side of ['top', 'bottom', 'left', 'right', 'diagonalDown', 'diagonalUp'] as const) if (own[side]) borders[side] = { value: own[side], environment, rank: OWN };
+  // Of two neighbors only the one on the left or above has a say about the line between them, also that there is none.
+  for (const side of ['top', 'bottom', 'left', 'right', 'diagonalDown', 'diagonalUp'] as const) {
+    if (own[side] && !(side === 'top' && row) && !(side === 'left' && column)) borders[side] = { value: own[side], environment, rank: OWN };
+  }
   if (ownFill) fill = { value: ownFill, environment };
   return { ...(fill && { fill }), borders };
 }

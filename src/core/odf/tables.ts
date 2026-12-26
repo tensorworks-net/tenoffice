@@ -1,6 +1,6 @@
 // Tables on slides: <table:table> in a frame (§9), whose cells have the graphic properties of shapes and the borders of
 // paragraphs ↔ `DrawingTable`.
-import type { DrawingTable, DrawingTableCell, DrawingTableRow, Frame, TableFrame } from '../drawing/model.ts';
+import type { CellBorders, DrawingTable, DrawingTableCell, DrawingTableRow, Frame, Line, TableFrame } from '../drawing/model.ts';
 import { cellText } from '../drawing/paint/table.ts';
 import { entryOf } from '../entries.ts';
 import { equal } from '../equal.ts';
@@ -60,7 +60,7 @@ export function readDrawingTable(element: XmlElement, frame: Frame, input: OdfIn
   const style = template && templateName({ style: attributes['table:template-name']!, parts });
   return {
     ...(style && { style }), ...(Object.keys(parts).length && { parts }), ...(writing?.startsWith('rl') && { rtl: true }),
-    columns: Array.from({ length: count }, (_, i) => ({ id: `c${i + 1}`, width: round(columns[i]?.width ?? share) })), rows: cover(rows),
+    columns: Array.from({ length: count }, (_, i) => ({ id: `c${i + 1}`, width: round(columns[i]?.width ?? share) })), rows: shareBorders(cover(rows)),
   };
 }
 
@@ -115,6 +115,21 @@ function cover(rows: readonly DrawingTableRow[]): readonly DrawingTableRow[] {
     const by = covered.get(`${i} ${j}`);
     return by ? { ...cell, merged: by } : cell;
   }) }));
+}
+
+// Here either of two neighbors says what line is between them, and the wider one is seen. In PowerPoint the one on the left or
+// above says it, and a painter that does as it does asks no other.
+function shareBorders(rows: readonly DrawingTableRow[]): readonly DrawingTableRow[] {
+  const wanted = new Map<string, Partial<CellBorders>>(), owner = new Map<string, string>(), widthOf = (line: Line | undefined): number => (!line || line.fill?.type === 'none' ? -1 : line.width ?? 1);
+  rows.forEach(({ cells }, row) => cells.forEach(({ borders, merged, rowSpan = 1, columnSpan = 1 }, column) => {
+    if (merged) return;
+    for (let down = 0; down < rowSpan; down++) for (let across = 0; across < Math.min(columnSpan, MOST_COLUMNS); across++) owner.set(`${row + down} ${column + across}`, `${row} ${column}`);
+    for (const [side, other, key] of [['top', 'bottom', `${row - 1} ${column}`], ['left', 'right', `${row} ${column - 1}`]] as const) {
+      const line = borders?.[side], before = owner.get(key), [r = 0, c = 0] = before?.split(' ').map(Number) ?? [];
+      if (line && before && widthOf(line) > widthOf(rows[r]!.cells[c]!.borders?.[other])) wanted.set(before, { ...wanted.get(before), [other]: line });
+    }
+  }));
+  return wanted.size ? rows.map((row, r) => ({ ...row, cells: row.cells.map((cell, c) => (wanted.has(`${r} ${c}`) ? { ...cell, borders: { ...cell.borders, ...wanted.get(`${r} ${c}`) } } : cell)) })) : rows;
 }
 
 // ---- writing ----

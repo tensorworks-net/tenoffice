@@ -6,7 +6,7 @@ import { customGeometry, type OldCommand, type OldFormula, type OldHandle, type 
 import { readOldShape, readOldWarp, writeOldWarp } from '../drawing/geometry/old-shapes.ts';
 import { parseDefinition, toCustom, type Presets } from '../drawing/geometry/presets.ts';
 import { PRESET_SHAPES } from '../drawing/geometry/preset-shapes.ts';
-import { resolveGeometry } from '../drawing/geometry/shape.ts';
+import { resolveGeometry, type ResolvedGeometry } from '../drawing/geometry/shape.ts';
 import { entryOf } from '../entries.ts';
 import { elements, xml, type XmlElement } from '../package/xml.ts';
 import { alternately } from './paths.ts';
@@ -228,6 +228,13 @@ export function readEnhanced(element: XmlElement, size: { readonly width: number
   return { geometry: { custom: translate(element, size, modifiers) }, ...flips() };
 }
 
+// Where a connector leaves: clockwise from the right in what LibreOffice brings from old files; PowerPoint counts from the top the
+// other way around and writes it below zero.
+const leavingAt = (text: string | undefined): number => {
+  const angle = number(text) ?? 0;
+  return angle < 0 ? (((-angle - 90) % 360) + 360) % 360 : angle;
+};
+
 function translate(element: XmlElement, size: { readonly width: number; readonly height: number }, adjust: readonly (number | undefined)[]): CustomGeometry {
   const { attributes } = element;
   const inner = list(attributes['drawooo:sub-view-size']).map(Number), [x = 0, y = 0, w = 0, h = 0] = list(attributes['svg:viewBox']).map((text) => number(text) ?? 0);
@@ -251,7 +258,7 @@ function translate(element: XmlElement, size: { readonly width: number; readonly
   };
   const areas = list(attributes['draw:text-areas']), rect = areas.length >= 4 ? areas.slice(0, 4).map(onShape) as [OldValue, OldValue, OldValue, OldValue] : undefined;
   const points = list(attributes['draw:glue-points']), leaving = list(attributes['draw:glue-point-leaving-directions']);
-  const sites = Array.from({ length: Math.min(Math.floor(points.length / 2), 200) }, (_, i) => ({ x: onShape(points[i * 2], 0), y: onShape(points[i * 2 + 1], 1), angle: number(leaving[i]) ?? 0 }));
+  const sites = Array.from({ length: Math.min(Math.floor(points.length / 2), 200) }, (_, i) => ({ x: onShape(points[i * 2], 0), y: onShape(points[i * 2 + 1], 1), angle: leavingAt(leaving[i]) }));
   const handles = [...elements(element, 'draw:handle')].flatMap(({ attributes: of }): OldHandle[] => {
     const [hx, hy] = list(of['draw:handle-position']), center = list(of['draw:handle-polar']), isPolar = center.length === 2;
     const range = (axis: 'range-x' | 'range-y' | 'radius-range'): readonly [OldValue, OldValue] | undefined => {
@@ -289,6 +296,8 @@ const WRITTEN: Readonly<Record<string, (x: string, y: string, z: string) => stri
   pin: (x, y, z) => `if(${x}-${y},${x},if(${y}-${z},${z},${y}))`, sin: (x, y) => `${x}*sin(${y}*pi/10800000)`, cos: (x, y) => `${x}*cos(${y}*pi/10800000)`, tan: (x, y) => `${x}*tan(${y}*pi/10800000)`,
   at2: (x, y) => `atan2(${y},${x})*${TURN}`, cat2: (x, y, z) => `${x}*cos(atan2(${z},${y}))`, sat2: (x, y, z) => `${x}*sin(atan2(${z},${y}))`,
 };
+// A negative number, which other formulas take in brackets. PowerPoint shows no slide with a formula that is nothing else.
+const LONE = /^\((-\d+(?:\.\d+)?)\)$/;
 const PAINTS: Readonly<Record<string, string>> = { none: 'F', darken: 'H', darkenLess: 'I', lighten: 'J', lightenLess: 'K' };
 
 // A geometry with its formulas, and beside it the same for this size worked out, for programs that do not know arcs by angles.
@@ -298,10 +307,8 @@ export function writeEnhanced(geometry: Geometry | undefined, size: { readonly w
   const adjust = Object.entries(custom.adjust ?? {});
   adjust.forEach(([name], i) => names.set(name, `$${i}`));
   // Presets are the same in any unit. The formulas of other shapes may have lengths in them, which are EMU.
-  const unit = geometry && 'preset' in geometry ? 1 : 360, sized = (formula: string): string => formula.replaceAll('W', unit === 1 ? 'width' : 'width*360').replaceAll('H', unit === 1 ? 'height' : 'height*360');
-  const equation = (formula: string): string => {
-    return /^(-?\d+(\.\d+)?|\?f\d+|\$\d+)$/.test(formula) ? formula : store(formula);
-  };
+  const unit = geometry && 'preset' in geometry ? 1 : 360, sized = (formula: string): string => formula.replaceAll('W', unit === 1 ? 'right' : 'right*360').replaceAll('H', unit === 1 ? 'bottom' : 'bottom*360');
+  const equation = (formula: string): string => LONE.exec(formula)?.[1] ?? (/^(-?\d+(\.\d+)?|\?f\d+|\$\d+)$/.test(formula) ? formula : store(formula));
   const store = (formula: string): string => {
     let name = known.get(formula);
     if (name === undefined) {
@@ -320,7 +327,8 @@ export function writeEnhanced(geometry: Geometry | undefined, size: { readonly w
   };
   for (const [name, text] of custom.guides ?? []) {
     const [operator = '', x = '0', y = '0', z = '0'] = text.trim().split(/\s+/), value = (word: string): string => operand(Number.isNaN(Number(word)) ? word : Number(word));
-    names.set(name, equation(entryOf(WRITTEN, operator)?.(value(x), value(y), value(z)) ?? '0'));
+    const formula = entryOf(WRITTEN, operator)?.(value(x), value(y), value(z)) ?? '0';
+    names.set(name, LONE.test(formula) ? formula : equation(formula));
   }
   const place = (of: Coordinate, box: number | undefined): string => {
     if (box) return typeof of === 'number' ? plain(of) : equation(operand(of));
@@ -340,8 +348,9 @@ export function writeEnhanced(geometry: Geometry | undefined, size: { readonly w
     }),
     fill && PAINTS[fill], stroke === false && 'S', 'N',
   ].filter(Boolean).join(' ')).join(' ');
-  const boxed = custom.paths.some(({ width, height }) => width && height);
-  const { textRect } = custom, across = (of: Coordinate): string => place(of, undefined), down = across;
+  // What only LibreOffice knows: boxes of paths, arcs by angles and darker faces. PowerPoint shows no slide with these faces.
+  const boxed = custom.paths.some(({ width, height }) => width && height), isWorkedOut = boxed || path.includes('G'), simple = path.replace(/ [HIJK](?= )/g, '');
+  const { textRect } = custom, { paths, sites } = resolveGeometry(geometry, size.width, size.height, shapePresets), across = (of: Coordinate): string => place(of, undefined), down = across;
   const handles = (custom.handles ?? []).filter((handle) => handle.type === 'xy' && (handle.horizontal || handle.vertical)).map((handle) => {
     if (handle.type !== 'xy') return undefined;
     const { horizontal, vertical } = handle, own = (range: typeof horizontal): string | undefined => range && names.get(range.adjust), edge = (of: Coordinate | undefined): string | undefined => (of === undefined ? undefined : equation(operand(of)));
@@ -351,22 +360,22 @@ export function writeEnhanced(geometry: Geometry | undefined, size: { readonly w
     });
   });
   const attributes: Record<string, string | undefined> = {
-    // The size itself, so that `width` in formulas is that. PowerPoint does not know `logwidth`, which LibreOffice has with an empty box,
-    // and shows no slide that says it.
+    // The size itself, so that `right` and `bottom` in formulas are that. PowerPoint takes `width` and `height` for much more than the
+    // box, and shows no slide that says `logwidth`, which LibreOffice has with an empty box.
     'svg:viewBox': `0 0 ${Math.round(size.width * HUNDREDTHS) || 1} ${Math.round(size.height * HUNDREDTHS) || 1}`, 'draw:type': geometry && 'preset' in geometry ? `ooxml-${geometry.preset}` : 'ooxml-non-primitive',
     'draw:mirror-horizontal': flips.flipH ? 'true' : undefined, 'draw:mirror-vertical': flips.flipV ? 'true' : undefined,
     'draw:modifiers': adjust.length ? adjust.map(([, value]) => plain(value)).join(' ') : undefined,
     'draw:text-areas': textRect && [across(textRect.left), down(textRect.top), across(textRect.right), down(textRect.bottom)].join(' '),
     'draw:glue-points': custom.sites?.length ? custom.sites.map(({ x, y }) => `${across(x)} ${down(y)}`).join(' ') : undefined,
-    'draw:enhanced-path': boxed || path.includes('G') ? workedOut(geometry, size) : path, 'drawooo:enhanced-path': boxed || path.includes('G') ? path : undefined,
+    'draw:glue-point-leaving-directions': sites?.length ? sites.map(({ angle }) => plain(-angle - 90)).join(', ') : undefined,
+    'draw:enhanced-path': isWorkedOut ? workedOut(paths) : simple, 'drawooo:enhanced-path': isWorkedOut || simple !== path ? path : undefined,
     'drawooo:sub-view-size': boxed ? custom.paths.map(({ width = size.width * HUNDREDTHS, height = size.height * HUNDREDTHS }) => `${Math.round(width)} ${Math.round(height)}`).join(' ') : undefined,
   };
   return xml('draw:enhanced-geometry', attributes, equations.map((formula, i) => xml('draw:equation', { 'draw:name': `f${i}`, 'draw:formula': formula })), handles);
 }
 const plain = (value: number): string => String(round(value, 4));
 
-function workedOut(geometry: Geometry | undefined, { width, height }: { readonly width: number; readonly height: number }): string {
-  const { paths } = resolveGeometry(geometry, width, height, shapePresets);
+function workedOut(paths: ResolvedGeometry['paths']): string {
   return paths.map(({ path, fill, stroke }) => [
     ...path.map(([letter, ...at]) => (letter === 'Z' ? 'Z' : `${letter} ${at.map((of) => Math.round(of * HUNDREDTHS)).join(' ')}`)), fill === 'none' && 'F', stroke === false && 'S', 'N',
   ].filter(Boolean).join(' ')).join(' ');

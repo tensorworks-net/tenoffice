@@ -52,3 +52,20 @@ test('whatever is remembered of a table, it looks as if it were painted for the 
     }
   }
 });
+
+test('the line between two cells is said by the one on the left or above, as PowerPoint has it', () => {
+  const line = (rgb: string) => ({ width: 3, fill: { type: 'solid', color: { rgb } } }) as const, none = { fill: { type: 'none' } } as const, NO_GRID = '{2D5ABB26-0587-4C30-8999-92F81FD0307C}';
+  const drawn = (first: object, second: object, style: string): string => {
+    const cell = (borders: object) => ({ text: richText(''), borders }), columns = [{ id: 'a', width: 50 }, { id: 'b', width: 50 }];
+    const table = { style, columns, rows: [{ id: 'r', height: 20, cells: [cell(first), cell(second)] }] };
+    const items = itemsOf({ shapes: [{ type: 'table', id: '1', frame: { x: 0, y: 0, width: 100, height: 20 }, table }] });
+    return items.flatMap((item) => (item.type === 'path' && item.stroke && item.path[0]?.[1] === 50 && item.path[1]?.[1] === 50 ? [JSON.stringify(item.stroke.paint)] : [])).join();
+  };
+  const red = drawn({ right: line('FF0000') }, {}, NO_GRID), grid = drawn({}, {}, 'unknown'); // a style that is not there is a grid
+  expect([red, grid].map((found) => found !== '')).toEqual([true, true]);
+  expect(drawn({ right: line('FF0000') }, { left: line('0000FF') }, NO_GRID)).toBe(red);
+  expect(drawn({ right: line('FF0000') }, { left: none }, NO_GRID)).toBe(red);
+  expect(drawn({}, { left: line('0000FF') }, NO_GRID)).toBe('');
+  expect(drawn({}, { left: line('0000FF') }, 'unknown')).toBe(grid);
+  expect(drawn({ right: none }, { left: line('0000FF') }, 'unknown')).toBe('');
+});

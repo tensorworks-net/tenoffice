@@ -164,6 +164,13 @@ function checkPptx(read: Read, tell: Tell): void {
 
 function checkOdp(read: Read, tell: Tell): void {
   for (const [name, text] of read(/^(?:content|styles)\.xml$/)) if (/="[^"]*\blog(?:width|height)\b/.test(text)) tell('A formula speaks of logwidth, which only LibreOffice knows', name);
+  for (const [, text] of read(/^(?:content|styles)\.xml$/)) {
+    for (const [, formula = ''] of text.matchAll(/draw:formula="([^"]*)"/g)) {
+      if (/\b(?:width|height)\b/.test(formula)) tell('A formula speaks of the width or the height, which PowerPoint takes for more than the box: right and bottom are that', formula);
+      if (/^\(-?[\d.]+\)$/.test(formula)) tell('A formula is nothing but a number in brackets', formula);
+    }
+    for (const [path] of text.matchAll(/ draw:enhanced-path="[^"]*"/g)) if (/[ "][GHIJK][ "]/.test(path)) tell('A path has commands that only LibreOffice knows', path);
+  }
 }
 
 export function strictPackage(data: Uint8Array): Problem[] {

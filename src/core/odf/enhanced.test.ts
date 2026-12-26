@@ -4,7 +4,7 @@ import { parseDefinition } from '../drawing/geometry/presets.ts';
 import { resolveGeometry, resolveHandles } from '../drawing/geometry/shape.ts';
 import type { Geometry } from '../drawing/model.ts';
 import { flatten } from '../drawing/geometry/path.ts';
-import { parseXml, xml } from '../package/xml.ts';
+import { elements, parseXml, xml } from '../package/xml.ts';
 import { readEnhanced, writeEnhanced } from './enhanced.ts';
 
 const presets = { shape: (name: string) => parseDefinition(PRESET_SHAPES[name]!), warp: () => undefined };
@@ -36,6 +36,25 @@ test('every preset, written with its formulas, is the same shape when read witho
 test('and with its name is the preset again', () => {
   const geometry = { preset: 'rightArrow', adjust: { adj1: 40000, adj2: 60000 } };
   expect(readEnhanced(writeEnhanced(geometry, size, { flipH: true }), size)).toEqual({ geometry, flipH: true });
+});
+
+test('what PowerPoint cannot read is said beside it, for LibreOffice', () => {
+  const of = (preset: string) => writeEnhanced({ preset }, size, {}), { attributes } = of('cube'), smile = of('smileyFace');
+  expect([/[GHIJK]/.test(attributes['draw:enhanced-path']!), /[HIJK]/.test(attributes['drawooo:enhanced-path']!)]).toEqual([false, true]);
+  expect(of('rect').attributes).toMatchObject({ 'draw:enhanced-path': 'M 0 0 L ?f0 0 L ?f0 ?f1 L 0 ?f1 Z N', 'draw:glue-point-leaving-directions': '-360, -270, -180, -90' });
+  expect(of('rect').attributes['drawooo:enhanced-path']).toBeUndefined();
+  const formulas = [...elements(smile, 'draw:equation')].map((equation) => equation.attributes['draw:formula']!);
+  expect(formulas.filter((formula) => /^\(-?[\d.]+\)$|width|height/.test(formula))).toEqual([]); // but in brackets where another one has it
+  expect(formulas).toContain('if((-4653)-$0,(-4653),if($0-4653,4653,$0))');
+});
+
+test('connectors leave where they did, whoever says it', () => {
+  const written = writeEnhanced({ preset: 'cube' }, size, {}), angles = (leaving?: string): number[] => {
+    const { geometry } = readEnhanced({ ...written, attributes: { ...written.attributes, 'draw:type': 'non-primitive', ...(leaving && { 'draw:glue-point-leaving-directions': leaving }) } }, size);
+    return resolveGeometry(geometry, size.width, size.height, presets).sites.map(({ angle }) => angle);
+  };
+  expect(angles()).toEqual(resolveGeometry({ preset: 'cube' }, size.width, size.height, presets).sites.map(({ angle }) => angle));
+  expect(angles('270, 270, 180, 90, 0, 0')).toEqual(angles()); // as LibreOffice has it from old files
 });
 
 test("LibreOffice's own shapes are presets", () => {
