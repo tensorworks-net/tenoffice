@@ -3,6 +3,7 @@ import { applyAll } from '../../core/document/op.ts';
 import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import { addPoint, insertDiagram, removePoints, selectPoints } from '../../core/drawing/edit/diagram/index.ts';
 import type { DiagramFrame, Drawing, Group, Shape } from '../../core/drawing/model.ts';
+import { little, u16, u32, u8, type Part } from '../../core/image/testing.ts';
 import { writeRecord } from '../../core/ole/records.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, elements, parseXml, serialize } from '../../core/package/xml.ts';
@@ -19,6 +20,9 @@ import { fitting, loadPainters } from '../layout/index.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { frameOf, paragraphOf, sheetOf } from '../resolve/index.ts';
 import { potx, pptm, pptx } from './index.ts';
+
+// What StarOffice's pictures are made of: a version, a length, and that
+const versioned = (version: number, ...parts: Part[]): Uint8Array => { const data = little(...parts); return little(u16(version), u32(data.length), data); };
 
 const blank = createPresentation();
 const box = (id: string): Shape => ({ type: 'shape', id, name: `Box ${id}`, frame: { x: 10, y: 20, width: 100, height: 50 }, geometry: { preset: 'rect' }, text: richText('Text'), body: {} });
@@ -215,6 +219,17 @@ test('what waits for a bookmark in a film waits for a click on it in what is old
   const written = xmlOf(await parts(presentation), '/ppt/slides/slide1.xml'), [, choice, fallback] = /<mc:Choice Requires="p14">(<p:timing>.*)<\/mc:Choice><mc:Fallback>(<p:timing>.*)<\/mc:Fallback>/.exec(written)!;
   expect(choice).toContain('<p:cond evt="onMediaBookmark" delay="0"><p:tgtEl><p14:bmkTgt spid="7" bmkName="There"/></p:tgtEl></p:cond>');
   expect(fallback).toContain('<p:cond evt="onClick" delay="0"><p:tgtEl><p:spTgt spid="7"/></p:tgtEl></p:cond>');
+});
+
+test('what only OpenDocument can say is said as PowerPoint can: lines as high as their font, and pictures of StarOffice', async () => {
+  const mapping = versioned(1, u16(8), u32(0, 0, 1, 1, 1, 1), u8(1)), data = little('VCLMTF', versioned(1, u32(0), mapping, u32(100, 100, 1)), u16(103), versioned(1, u32(10, 20, 30, 40)));
+  const presentation = withSlide({ shapes: [box('7'), { type: 'picture', id: '8', image: { type: 'image', media: 'Pictures/old.svm' } }] }, {
+    defaultText: { base: { paragraph: { lineHeight: 'fonts' }, character: { size: 20 } }, levels: [] }, media: { 'Pictures/old.svm': { type: 'image/x-svm', data, name: 'old.svm' } },
+  });
+  const { slides: [slide], media } = await back(presentation), [shape, picture] = slide!.shapes;
+  expect(shape?.type === 'shape' && shape.text?.blocks[0]).toMatchObject({ props: { lineSpacing: { multiple: expect.any(Number) } } });
+  expect(picture?.type === 'picture' && media[picture.image.media!]).toMatchObject({ type: 'image/x-emf', name: expect.stringMatching(/\.emf$/) });
+  expect(await parts(presentation)).toSatisfy((file: Package) => file.names.every((name) => !name.endsWith('.svm')));
 });
 
 test('a sound that plays may be somewhere else', async () => {

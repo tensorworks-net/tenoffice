@@ -13,7 +13,8 @@ import { colorOf } from './colors.ts';
 import { chosen, onChart, orNothing, type Change, type ChartSelection } from './context.ts';
 import { pathOf } from './elements.ts';
 import { automaticColor, dropFromPoints, dropLabels, ownLabel, paintSeries, removePart } from './format.ts';
-import { canErr, canStand, canTrend } from './kind.ts';
+import { canStand } from '../label-places.ts';
+import { canErr, canTrend } from './kind.ts';
 import { isLined, isVaried, paintPoints } from './points.ts';
 import { followLegend } from './series.ts';
 

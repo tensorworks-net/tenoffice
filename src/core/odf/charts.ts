@@ -1,6 +1,6 @@
 // A chart: the document in a frame whose body is <office:chart> (§11) → `Chart`. How it is drawn is in attributes of
 // styles; its data are cells of the sheet, or of a table inside the chart.
-import type { Axis, Chart, ChartData, ChartLook, ChartShape, ChartTitle, DataLabel, DataLabels, DataPoint, DataTable, DataValue, DisplayUnits, ErrorBars, Legend, ManualLayout, Marker, Plot, PlotType, Series, TextLook, Trendline } from '../chart/model.ts';
+import type { Axis, Chart, ChartData, ChartLook, ChartShape, ChartTitle, DataLabel, DataLabels, DataPoint, DataTable, DataValue, DisplayUnits, ErrorBars, LabelFit, Legend, ManualLayout, Marker, Plot, PlotType, Series, TextLook, Trendline } from '../chart/model.ts';
 import { child, elements, textContent, type XmlElement } from '../package/xml.ts';
 import { entriesOf } from '../chart/paint/elements.ts';
 import type { CharacterProps } from '../text/properties.ts';
@@ -10,9 +10,9 @@ import { isEmpty, type RichText } from '../text/text.ts';
 import { parseAddress, splitAddresses, toFormula } from './addresses.ts';
 import { columnOf, sourcesOf, type ChartSources } from './chart-sources.ts';
 import { readCharacter } from './character.ts';
-import { labelBox, labelText, opaque, withFont, withoutFont } from './chart-looks.ts';
+import { apart, labelBox, labelText, opaque, withFont, withoutFont } from './chart-looks.ts';
 import { readView } from './chart-view.ts';
-import { AUTOMATIC, CLASSES, ERRORS, MOST_CELLS, MOST_ROWS, PIES, POSITIONS, SHAPES, SYMBOLS, TIME_UNITS, TRENDS, UNITS } from './chart-words.ts';
+import { AUTOMATIC, CLASSES, ERRORS, MORE_SYMBOLS, MOST_CELLS, MOST_ROWS, NEAREST, PIES, POSITIONS, SHAPES, SYMBOLS, TIME_UNITS, TRENDS, UNITS } from './chart-words.ts';
 import type { OdfInput } from './context.ts';
 import { formatCode } from './data-styles.ts';
 import { fillOf, graphicOf, lineOf } from './look.ts';
@@ -22,10 +22,11 @@ import { OdfStyles, type OdfStyle } from './styles.ts';
 import { characterReader, ShapeTextReader } from './text.ts';
 import { angle, boolean, defined, integer, length, number, percent, round, type Attributes, type Mutable } from './values.ts';
 
-const PROPERTIES = 'style:chart-properties';
+const PROPERTIES = 'style:chart-properties', BETWEEN: ReadonlySet<PlotType> = new Set<PlotType>(['bar', 'stock']); // which leave half a category on either side
 const hairline = (rgb: string): Line => ({ fill: { type: 'solid', color: { rgb } }, width: 0 });
 const NO_LINE = { fill: { type: 'none' } } as const satisfies Line, LINES: ChartLook = { line: hairline('B3B3B3') }, OUTLINED: ChartLook = { line: hairline('000000') }, AREA: ChartLook = { fill: { type: 'solid', color: { rgb: 'FFFFFF' } }, line: NO_LINE };
 const LABEL: CharacterProps = { size: 10, color: { theme: 'dk1' } }, TITLE: CharacterProps = { ...LABEL, size: 13, bold: false }, AXIS_TITLE: CharacterProps = { ...TITLE, size: 9 }, SUBTITLE: CharacterProps = { ...TITLE, size: 11 };
+const SUBTITLE_AFTER = 7.26; // points: the padding below the title and that above what follows
 
 export function readChart(file: OdfFile, input: OdfInput): Chart {
   const chart = child(file.section('content.xml', 'office:body'), 'office:chart', 'chart:chart');
@@ -40,6 +41,13 @@ interface Cells {
   readonly rows: readonly (readonly DataValue[])[];
   readonly from: ReadonlyMap<string, { readonly row: number; readonly column: number }>;
   readonly groups: ReadonlyMap<number, readonly DataValue[]>; // by rows: a category in groups, with the names of those, the outermost first
+}
+
+// What an axis lets its names do that are too long.
+function labelFit(properties: Attributes): LabelFit | undefined {
+  const arrangement = properties['chart:label-arrangement'], staggered = arrangement === 'stagger-even' ? 'even' : arrangement === 'stagger-odd' ? 'odd' : properties['chart:try-staggering-first'] === 'true' ? 'auto' : undefined;
+  const fit = defined<LabelFit>({ breaks: properties['text:line-break'] === 'true' ? true : undefined, overlaps: properties['chart:text-overlap'] === 'true' ? true : undefined, staggered });
+  return isEmpty(fit) ? undefined : fit;
 }
 
 function readTable(table: XmlElement | undefined): Cells {
@@ -146,7 +154,7 @@ class ChartReader {
     if (!element) return undefined;
     const address = element.attributes['table:cell-range'], { font, ...rest } = this.#text(element, usual), own = withoutFont(new ShapeTextReader(this.#input).read(labelText(element) ?? element), font);
     // The model has no second title. It is more lines of the first.
-    const text = below ? { blocks: [...own.blocks, ...withFont(new ShapeTextReader(this.#input).read(below), this.#text(below, SUBTITLE).font).blocks] } : own;
+    const text = below ? { blocks: [...own.blocks, ...apart(withFont(new ShapeTextReader(this.#input).read(below), this.#text(below, SUBTITLE).font), SUBTITLE_AFTER + this.#size.height * 0.02).blocks] } : own;
     return defined<ChartTitle>({ text, source: address ? this.#data(address) : undefined, layout: this.#layout(element), ...this.#look(element), ...rest, font });
   }
 
@@ -211,7 +219,7 @@ class ChartReader {
       title: title ? this.#title(title, TITLE, subtitle) : this.#title(subtitle, SUBTITLE), noAutoTitle: title || subtitle ? undefined : true, legend: legend && this.#legend(legend), ...this.#text(this.#chart, { font: { latin: 'Liberation Sans' }, ...LABEL }),
       view: threeD ? { ...readView(area!.attributes, properties['chart:right-angled-axes'] === 'true', pie), ...(pie && { rotationY: plots[0]!.firstAngle ?? 0 }) } : undefined,
       floor: threeD && floor ? this.#look(floor) : undefined, backWall: threeD && wall ? this.#look(wall) : undefined, sideWall: threeD && wall ? this.#look(wall) : undefined,
-      blanks: ({ 'use-zero': 'zero', 'leave-gap': 'gap', ignore: 'span' } as const)[properties['chart:treat-empty-cells'] ?? ''] ?? 'gap',
+      rules: 'libreOffice', blanks: ({ 'use-zero': 'zero', 'leave-gap': 'gap', ignore: 'span' } as const)[properties['chart:treat-empty-cells'] ?? ''] ?? 'gap',
       visibleOnly: properties['chart:include-hidden-cells'] === 'true' ? false : undefined, dataTable: table && this.#dataTable(table), shapes: this.#shapes(),
     });
     // Entries that the legend leaves out are said of their series.
@@ -237,7 +245,7 @@ class ChartReader {
     const { 'chart:legend-position': position = 'end', 'chart:legend-align': align } = element.attributes, end = position.split('-')[0];
     return defined<Legend>({
       position: position === 'top-end' ? 'topRight' : ({ start: 'left', end: 'right', top: 'top', bottom: 'bottom' } as const)[end ?? 'end'], align: ({ start: 'start', end: 'end', center: 'center' } as const)[align ?? ''],
-      layout: this.#layout(element), overlay: element.attributes['loext:overlay'] === 'true' ? true : undefined, ...this.#look(element, { line: 'solid', look: this.#sources ? OUTLINED : LINES }), ...this.#text(element),
+      layout: this.#layout(element, element.attributes['style:legend-expansion'] === 'custom'), overlay: element.attributes['loext:overlay'] === 'true' ? true : undefined, ...this.#look(element, { line: 'solid', look: this.#sources ? OUTLINED : LINES }), ...this.#text(element),
     });
   }
 
@@ -283,6 +291,7 @@ class ChartReader {
   #axes(main: string): { readonly name: string; readonly axis: Axis }[] {
     const kind = CLASSES.read(main), numeric = kind === 'scatter' || kind === 'bubble', turned = this.#properties(this.#area)['chart:vertical'] === 'true';
     const axes: { name: string; axis: Mutable<Axis> }[] = [], origin = number(this.#properties(this.#axisElement('primary-x'))['loext:major-origin']);
+    const between = origin !== undefined ? origin !== 0 : [main, ...[...elements(this.#area, 'chart:series')].map(({ attributes }) => attributes['chart:class'] ?? main)].some((type) => BETWEEN.has(CLASSES.read(type) ?? 'bar'));
     for (const element of elements(this.#area, 'chart:axis')) {
       const name = this.#axisName(element), dimension = name.at(-1), secondary = name.startsWith('secondary'), properties = this.#properties(element);
       if (axes.some((axis) => axis.name === name)) continue;
@@ -306,7 +315,7 @@ class ChartReader {
         logBase: properties['chart:logarithmic'] === 'true' ? 10 : undefined, reversed: properties['chart:reverse-direction'] === 'true' ? true : undefined, majorUnit: major,
         minorUnit: major !== undefined && parts ? round(major / parts, 9) : undefined, majorGridlines: grid('major'), minorGridlines: grid('minor'), majorTicks: tick('major'), minorTicks: tick('minor'), labels,
         format, formatLinked: boolean(properties['chart:link-data-style-to-source']) ?? (format ? undefined : true), title: this.#title(child(element, 'chart:title'), AXIS_TITLE), ...look, ...this.#text(element),
-        auto: kindOf === 'auto' ? true : undefined, displayUnits: this.#displayUnits(properties), ...this.#dates(element), betweenCategories: dimension !== 'y' || numeric ? undefined : origin === undefined ? kind !== 'area' || undefined : origin !== 0,
+        auto: kindOf === 'auto' ? true : undefined, displayUnits: this.#displayUnits(properties), ...this.#dates(element), betweenCategories: dimension !== 'y' || numeric ? undefined : between, labelFit: dimension === 'x' && !numeric ? labelFit(properties) : undefined,
       }) });
     }
     for (const one of axes) {
@@ -391,8 +400,8 @@ class ChartReader {
     const type = properties['chart:symbol-type'], size = length(properties['chart:symbol-width']);
     if (type === undefined) return undefined;
     if (type === 'none') return { symbol: 'none' };
-    const symbol = type === 'automatic' ? AUTOMATIC[index % AUTOMATIC.length]! : type === 'image' ? 'picture' : SYMBOLS.read(properties['chart:symbol-name']) ?? 'square';
-    return defined<Marker>({ symbol, size: size ? Math.max(2, Math.round(size)) : undefined, fill: opaque(fill) ?? this.#symbolFill(element) });
+    const name = type === 'automatic' ? AUTOMATIC[index % AUTOMATIC.length] : properties['chart:symbol-name'], shape = type === 'image' ? undefined : MORE_SYMBOLS.read(name);
+    return defined<Marker>({ symbol: type === 'image' ? 'picture' : shape ? NEAREST[shape] : SYMBOLS.read(name) ?? 'square', shape, size: size ? Math.max(2, Math.round(size)) : undefined, fill: opaque(fill) ?? this.#symbolFill(element) });
   }
 
   // Without a fill it has the color of the line. It is not seen through, even if the line is.

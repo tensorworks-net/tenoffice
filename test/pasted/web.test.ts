@@ -19,8 +19,8 @@ test('Notion: headings, lists, tasks, a table, a quotation and code', async () =
       1. Drive north
         1. Stop for lunch
       2. Turn left
-      • [ ] Book the boat
-      • [x] Pay the camp site
+       ☐ Book the boat
+       ☒ Pay the camp site
       | **Day** | **Place** |
       | Monday | [North shore](https://example.com/shore) |
       Do not feed the ducks.
@@ -36,8 +36,8 @@ test('Notion: headings, lists, tasks, a table, a quotation and code', async () =
       A7: Drive north
       A8:   Stop for lunch
       A9: Turn left
-      A10: [ ] Book the boat
-      A11: [x] Pay the camp site
+      A10: ☐ Book the boat
+      A11: ☒ Pay the camp site
       A12: **Day**
       B12: **Place**
       A13: Monday
@@ -55,8 +55,8 @@ test('Notion: headings, lists, tasks, a table, a quotation and code', async () =
       1. Drive north
         1. Stop for lunch
       2. Turn left
-      • [ ] Book the boat
-      • [x] Pay the camp site
+      ☐ Book the boat
+      ☒ Pay the camp site
       ---
       | **Day** | **Place** |
       | Monday | [North shore](https://example.com/shore) |
@@ -262,13 +262,13 @@ const colorsIn = ({ body }: WordDocument): string[] => [...new Set([...textsIn(b
 test('the colors of a page stay there: text has those of the document, and only what stood out has its own', async () => {
   expect(colorsIn(await intoWord(sample('chatgpt-dark')))).toEqual(['0563C1']);
   expect(colorsIn(await intoWord(sample('gmail')))).toEqual(['1155CC']);
-  expect(colorsIn(await intoWord(sample('shop')))).toEqual(['6B7280', 'DC2626']);
+  expect(colorsIn(await intoWord(sample('shop')))).toEqual(['0563C1', '111827', '6B7280', 'DC2626']); // of links, of the head of the table, which has a ground of its own, of remarks and of a new price;
   expect((await intoSheet(sample('chatgpt-dark'))).sheets[0]!.grid.cell(0, 0)?.format?.fill).toBeUndefined();
 });
 
 test('code keeps its colors with the dark ground that they are made for, but in cells it has neither', async () => {
   expect(colorsIn(await intoWord(sample('vscode-dark')))).toContain('1F1F1F');
-  expect((await intoSheet(sample('vscode-dark'))).sheets[0]!.grid.cell(1, 0)?.format).toEqual({ font: { font: { latin: 'Menlo' }, size: 9 } });
+  expect((await intoSheet(sample('vscode-dark'))).sheets[0]!.grid.cell(1, 0)?.format).toEqual({ font: { font: { latin: 'Menlo' }, size: 9, color: { theme: 'dk1' } } });
 });
 
 // ---- without a page ----

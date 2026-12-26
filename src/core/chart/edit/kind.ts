@@ -5,7 +5,8 @@ import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
 import type { Draft } from '../../drawing/edit/draft.ts';
 import { CHART_KINDS, createChart, seriesColor, type ChartKind } from '../create.ts';
-import type { Axis, Chart, DataLabels, LabelPosition, Plot, PlotType, Series } from '../model.ts';
+import { placeable } from '../label-places.ts';
+import type { Axis, Chart, DataLabels, Plot, PlotType, Series } from '../model.ts';
 import { placeInOrder } from '../paint/elements.ts';
 import { isNewer } from '../paint/newer.ts';
 import { colorOf, recolored } from './colors.ts';
@@ -73,19 +74,10 @@ export function lookIn(kind: ChartKind, series: Series, made: Series, isNew = fa
 
 const LOOKS = ['fill', 'line', 'marker', 'smooth', 'shape', 'explosion', 'bubble3D', 'invertIfNegative', 'invertedColor', 'picture', 'parentLabels', 'connectorLines', 'subtotals', 'aggregate', 'bins', 'quartiles', 'meanLine', 'meanMarker', 'innerPoints', 'outliers', 'regions', 'axes', 'owner'] as const;
 
-const POSITIONS: Readonly<Partial<Record<PlotType, readonly LabelPosition[]>>> = {
-  bar: ['center', 'insideBase', 'insideEnd', 'outsideEnd'], line: ['bottom', 'center', 'left', 'right', 'top'], scatter: ['bottom', 'center', 'left', 'right', 'top'], bubble: ['bottom', 'center', 'left', 'right', 'top'],
-  pie: ['bestFit', 'center', 'insideEnd', 'outsideEnd'], ofPie: ['bestFit', 'center', 'insideEnd', 'outsideEnd'], waterfall: ['center', 'insideBase', 'insideEnd', 'outsideEnd'], funnel: ['center', 'insideBase', 'insideEnd', 'outsideEnd'],
-  stock: ['bottom', 'center', 'left', 'right', 'top'], radar: ['outsideEnd'], histogram: ['center', 'insideBase', 'insideEnd', 'outsideEnd'], boxWhisker: ['bottom', 'center', 'left', 'right', 'top'],
-};
-// Office takes a file for damaged that says of a label that it is where labels of this kind cannot be.
-export const canStand = ({ type, grouping, threeD }: Partial<Plot>, position: LabelPosition): boolean => !threeD && (POSITIONS[type!] ?? []).includes(position) && !(position === 'outsideEnd' && type === 'bar' && grouping !== undefined && grouping !== 'clustered');
-
 function fitting(labels: DataLabels | undefined, plot: Plot): DataLabels | undefined {
   if (!labels) return undefined;
-  const right = <T extends { readonly position?: LabelPosition }>({ position, ...rest }: T): Omit<T, 'position'> => (position && canStand(plot, position) ? { position, ...rest } : rest);
-  const { points, ...all } = right(labels), isPie = plot.type === 'pie' || plot.type === 'ofPie' || plot.type === 'doughnut', { showPercent, ...others } = all;
-  return { ...(isPie ? all : { ...others, ...(showPercent && !others.showValue && { showValue: true }) }), ...(points && { points: Object.fromEntries(Object.entries(points).map(([i, one]) => [i, right(one)])) }) };
+  const { points, ...all } = placeable(labels, plot), isPie = plot.type === 'pie' || plot.type === 'ofPie' || plot.type === 'doughnut', { showPercent, ...others } = all;
+  return { ...(isPie ? all : { ...others, ...(showPercent && !others.showValue && { showValue: true }) }), ...(points && { points }) };
 }
 
 const TRENDS: ReadonlySet<PlotType> = new Set<PlotType>(['bar', 'line', 'area', 'scatter', 'bubble', 'stock']);

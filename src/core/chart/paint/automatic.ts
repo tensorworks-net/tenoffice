@@ -10,6 +10,9 @@ import { isEmpty } from '../../text/text.ts';
 import type { StyleSheet } from '../model.ts';
 import { NEWER, USUAL, type Measures } from './measures.ts';
 
+// The markers of series that say none, in turn
+export const AUTOMATIC_SYMBOLS = ['diamond', 'square', 'triangle', 'x', 'star', 'circle', 'plus', 'dot', 'dash'] as const;
+
 export interface Automatic {
   readonly text: Color;
   readonly measures: Measures;

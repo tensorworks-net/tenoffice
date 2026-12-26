@@ -299,7 +299,7 @@ test('a cell far to the right does not push the rows below it out of the page', 
 test('a text of several looks keeps its spaces, and stays a text if it looks like a number', () => {
   const mixed = (first: string, second: string) =>
       richText([paragraph([{ text: first, props: { bold: true } }, { text: second, props: {} }])]),
-    texts = [mixed(' two', '  words '), mixed('1', '/2')];
+    texts = [mixed(' two', '  words '), mixed('two  ', 'words'), mixed('1', '/2')];
   const written = writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [texts.map((value) => ({ value }))] }] }));
   expect([...sheetOf(written).grid.cells()].map(([, , { value }]) => value)).toEqual(texts);
 });
@@ -308,4 +308,9 @@ test('cells that hold only space are not empty', () => {
   const cells = [' ', '\xa0', '\n', 'a\n'].map((value) => ({ value }));
   expect([...sheetOf(writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [cells] }] }))).grid.cells()].map(([, , { value }]) => value))
     .toEqual([' ', '\xa0', '\n', 'a\n']);
+});
+
+test('texts that look like numbers or days stay texts', () => {
+  const texts = ['1/2', 'August 9', 'Friday, 29 May 2015', '50 %', '€ 5', 'true', 'May'];
+  expect(valuesOf(writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [texts] }] })))).toEqual(texts.map((text, i) => [0, i, text]));
 });

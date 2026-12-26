@@ -18,7 +18,7 @@ import { embedsIn, textsIn } from '../walk.ts';
 import { BlockWriter, TYPES } from './write-blocks.ts';
 import { mailBody } from './mail.ts';
 import { InlineWriter } from './write-inline.ts';
-import { characterCss, colorText, inheritedCss, points, type Css } from './write-look.ts';
+import { characterCss, colorText, inheritedCss, points, sides, type Css } from './write-look.ts';
 import { PictureWriter } from './write-pictures.ts';
 
 export interface WriteHtmlOptions extends WriteOptions {
@@ -107,7 +107,7 @@ export async function write(document: WordDocument, { plain = false, for: kind =
   const title = properties.title || headingIn(document) || 'Document', ground = plain || !background || 'auto' in background ? undefined : colorText(background, page.colors), width = section.width - section.marginLeft - section.marginRight;
   if (isMail && !options.picture && page.pictures.isInPage) onWarning?.({ message: 'Pictures are in the page itself, where some programs for mail do not show them' });
   const named = (name: string, content: string | undefined): XmlNode[] => (content ? [html('meta', { name, content })] : []);
-  const { nodes: content, rules } = plain || isMail ? { nodes, rules: [] } : withClasses(nodes, (property) => property.startsWith('mso-'));
+  const { nodes: content, rules } = plain || isMail ? { nodes, rules: [] } : withClasses(nodes, isIdle);
   const look = [pageRule(section), `body { ${ruleText({ 'max-width': points(width), margin: '0 auto', padding: '1em', ...base, ...(ground && { 'background-color': ground }) })} }`, 'img { max-width: 100% }', ...rules];
   const root = html('html', language && language !== 'x-none' ? { lang: language } : null, '\n',
     html('head', null, [
@@ -117,6 +117,8 @@ export async function write(document: WordDocument, { plain = false, for: kind =
     isMail ? mailBody(content, base, width, ground) : html('body', null, content.flatMap((node) => ['\n', node]), '\n'), '\n');
   return new TextEncoder().encode(`<!DOCTYPE html>\n${writeHtml(root)}\n`);
 }
+// Only Word knows it, or it is so anyway.
+const isIdle = (tag: string, property: string, value: string): boolean => property.startsWith('mso-') || (tag === 'li' && property === 'margin' && value === '0');
 const ruleText = (css: Css): string => Object.entries(css).map(([name, value]) => `${name}: ${value}`).join('; ');
 
 // What the text says, as elements without any looks.
@@ -148,7 +150,10 @@ export const baseCss = (document: WordDocument): Css => {
   const paragraph = resolveParagraph(document, {}), { indentFirst: _, ...props } = paragraph.props;
   return { ...characterCss(resolveRun(document, {}, paragraph), styleSheet(document).colors), ...inheritedCss(props) };
 };
-const pageRule = ({ width, height, marginTop, marginRight, marginBottom, marginLeft }: SectionProps): string => `@page { size: ${points(width)} ${points(height)}; margin: ${[marginTop, marginRight, marginBottom, marginLeft].map((each) => points(Math.abs(each))).join(' ')} }`;
+const pageRule = ({ width, height, marginTop, marginRight, marginBottom, marginLeft }: SectionProps): string => {
+  const away = (margin: number): string => points(Math.abs(margin));
+  return `@page { ${ruleText({ size: `${points(width)} ${points(height)}`, ...sides('margin', [away(marginTop), away(marginRight), away(marginBottom), away(marginLeft)]) })} }`;
+};
 
 // ---- what is in a text ----
 

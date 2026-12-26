@@ -4,6 +4,11 @@ ECMA-376 part 1, 18.17, OpenFormula 1.3 and what Excel does beyond them. `sheets
 and compares with the results that Excel or LibreOffice left in them. `test/formulas-edits.corpus.ts` edits them and compares following the edits with
 calculating from scratch.
 
+In December 2026 these were 24,283 workbooks (all up to 14 MB that can be read) with 12.07 million formulas: 99.4 % give the result in the file, 0.2 % another
+one from the same values, 0.4 % depend on those. Three quarters of the other results are in 20 workbooks. What is behind them: files that were never calculated or
+were changed since, by programs or by hand; LibreOffice's own ways (values that are almost equal, regular expressions in criteria, bonds, ETS); old versions of
+Excel with fewer right digits; other workbooks that were closed; circles; and the points marked `[~]` and `[-]` below.
+
 ## Reading and printing (`tokens.ts`, `parse.ts`, `print.ts`, `ast.ts`)
 
 - [x] Operators with their precedence: `-2^2` is 4, `2^3^2` goes from left to right, percent, intersection by a space, unions, ranges between expressions (`INDEX(…):B5`)

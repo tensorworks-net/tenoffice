@@ -7,10 +7,8 @@ import { read, write, type AnyDocument } from '../../src/index.ts';
 import type { Trial } from './trial.ts';
 
 const WORD = 'Zebra';
-// Where a click leads to where something can be written, as parts of the page.
-const FILES: Readonly<Record<string, { readonly at: readonly [x: number, y: number]; readonly clicks: number }>> = {
-  'letter.docx': { at: [0.5, 0.35], clicks: 1 }, 'budget.xlsx': { at: [0.8, 0.8], clicks: 1 }, 'company.pptx': { at: [0.35, 0.45], clicks: 2 },
-};
+// Where something can be written: in a window of 1200 by 900 pixels in a paragraph, in an empty cell beside the table and in the title.
+const FILES: Readonly<Record<string, readonly [x: number, y: number]>> = { 'letter.docx': [600, 500], 'budget.xlsx': [1075, 160], 'company.pptx': [450, 500] };
 
 const textOf = async (document: AnyDocument): Promise<string> => (document.kind === 'sheets' ? new TextDecoder().decode(await write(document, 'csv')) : JSON.stringify(document));
 const shows = (page: Page, text: string, isThere = true): Promise<boolean> =>
@@ -18,13 +16,12 @@ const shows = (page: Page, text: string, isThere = true): Promise<boolean> =>
 
 export async function tryOffice(trial: Trial, directory: string, { everyFormat }: { readonly everyFormat: boolean }): Promise<void> {
   const { name, check, picture } = trial;
-  for (const [file, { at: [x, y], clicks }] of Object.entries(FILES)) {
+  for (const [file, at] of Object.entries(FILES)) {
     const page = await trial.open(), what = `${name}, ${file}`, kind = file.split('.')[0]!;
     await page.setInputFiles('input[type=file]', join(directory, file));
     await page.waitForSelector('.page canvas');
     check(`${what}: a file of one's own is open`, await page.title() === file, await page.title());
-    const box = (await page.locator('.page').first().boundingBox())!;
-    await page.mouse.click(box.x + box.width * x, box.y + box.height * y, { clickCount: clicks });
+    await page.mouse.click(...at);
     await page.keyboard.type(`${WORD} `);
     if (kind === 'budget') await page.keyboard.press('Enter');
     check(`${what}: something is written in it`, await shows(page, WORD));
@@ -38,7 +35,7 @@ export async function tryOffice(trial: Trial, directory: string, { everyFormat }
     const [second] = await Promise.all([page.context().waitForEvent('page'), page.click('text=Second window')]);
     await second.waitForSelector('.page canvas');
     check(`${what}: a second window has what the first has`, await shows(second, WORD));
-    await second.mouse.click(box.x + box.width * x, box.y + box.height * y, { clickCount: clicks });
+    await second.mouse.click(...at);
     if (kind === 'budget') await second.keyboard.press('ArrowRight');
     await second.keyboard.type('Quagga ');
     if (kind === 'budget') await second.keyboard.press('Enter');

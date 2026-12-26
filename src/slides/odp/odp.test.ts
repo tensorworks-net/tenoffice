@@ -3,6 +3,7 @@ import { applyAll } from '../../core/document/op.ts';
 import { insertDiagram, pointPath } from '../../core/drawing/edit/diagram/index.ts';
 import type { Drawing, Fill, Shape, TextLevel, TextMath } from '../../core/drawing/model.ts';
 import { cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
+import { readZip } from '../../core/package/zip.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { embedded, paragraph, plainText, richText, run, type Paragraph } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
@@ -114,6 +115,14 @@ test('what is on a layer that is not shown is hidden', async () => {
   const file = written.replace('</draw:layer-set>', '<draw:layer draw:name="mine" draw:display="none"/></draw:layer-set>').replace(/(<draw:custom-shape[^>]*draw:layer=")layout/, '$1mine'), said: string[] = [];
   expect((await fodp.read!(new TextEncoder().encode(file), { onWarning: ({ message }) => { said.push(message); } })).slides[0]!.shapes).toMatchObject([{ hidden: true }]);
   expect(said).toEqual([expect.stringContaining('Layers')]);
+});
+
+test('the text of a shape in a chart has its style in the file of the chart', async () => {
+  const shapes = [{ from: [0, 0], to: [0.5, 0.5], drawing: { type: 'shape', id: '1', geometry: { preset: 'rect' }, text: { blocks: [paragraph([run('in it', { bold: true })])] } } }];
+  const chart = { plots: [{ id: 'a', type: 'pie' }], axes: [], series: [{ plot: 'a', index: 0, values: { values: [1, 2] } }], shapes } as const;
+  const zip = readZip(await odp.write!(withSlide({ shapes: [{ type: 'chart', id: '1', frame: BOX, chart }] } as unknown as Partial<Slide>))), inner = new TextDecoder().decode(zip.get('Object 1/content.xml')!.read());
+  const [, style] = /<text:p text:style-name="([^"]*)">(?:<text:span[^>]*>)?in it/.exec(inner)!;
+  expect(inner).toContain(`style:name="${style}"`);
 });
 
 test('the lines of a chart title are in one paragraph', async () => {

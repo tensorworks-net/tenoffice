@@ -21,6 +21,7 @@ import { keptRecords, renumberFont, withFont } from './kept.ts';
 import { codeNameOf, codeNameXml, MACROS, macrosOf } from './macros.ts';
 import { shortNames } from './write/workbook.ts';
 import { RECORD, Records, RecordWriter } from '../../core/ole/biff/records.ts';
+import { UNICODE } from '../../core/ole/biff/text.ts';
 
 // Written and read again; what is written has to be as the specification demands.
 const again = async (workbook: Workbook): Promise<Workbook> => {
@@ -95,6 +96,26 @@ test('names that have become cells since, and names that nobody defined', async 
     names,
   } = await again(book(() => {}, {}, { names: [{ name: 'TAX2024', formula: 'One!$A$1' }, { name: 'nothing', formula: '' }] }));
   expect(names).toMatchObject([{ name: '_TAX2024', formula: 'One!$A$1' }, { name: 'nothing', formula: '#NAME?' }]);
+});
+
+test('if the name with a line in front is there too, it gets another one', async () => {
+  const names = ['_ALL19', '__all19', 'all19'].map((name, i) => ({ name, formula: `One!$A$${i + 1}` }));
+  expect((await again(book(() => {}, {}, { names }))).names).toMatchObject([...names.slice(0, 2), { name: '___all19', formula: 'One!$A$3' }]);
+});
+
+test('names of other workbooks and items of programs can be called like a cell, which the file says without a mark', async () => {
+  const externals = [
+    { target: 'Taxes.xls', sheets: [{ name: 'Rates', cells: {} }], names: [{ name: '_xlbgnm.TAX2024', formula: 'Rates!$B$3' }, { name: 'Total', formula: 'Rates!$B$4' }] },
+    { target: 'cmd|/c calc.exe', kind: 'dde', sheets: [], names: [{ name: '_xlbgnm.A1' }] },
+  ] as const, formulas = ['[1]!_xlbgnm.TAX2024*2', '[1]!Total', '[2]!_xlbgnm.A1'];
+  const file = await xls.write!(book((grid) => formulas.forEach((formula, row) => grid.cell(row, 0, { formula, value: 1 })), {}, { externals }));
+  expect(strictXls(file)).toEqual([]);
+  const records = new Records(readStream(readCfb(file), 'Workbook')!), names: string[] = [];
+  while (records.move()) if (records.type === RECORD.ExternName) names.push(UNICODE.short(records.reader().skip(6)));
+  expect(names).toEqual(['TAX2024', 'Total', 'A1']);
+  const { externals: found, sheets: [sheet] } = await xls.read!(file);
+  expect(found).toMatchObject(externals.map(({ target, names }) => ({ target, names })));
+  expect(formulas.map((_, row) => sheet!.grid.cell(row, 0)?.formula)).toEqual(formulas);
 });
 
 test('names of macros say what kind of macro it is, in every format', async () => {

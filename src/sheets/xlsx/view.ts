@@ -1,6 +1,7 @@
 // What a sheet says before and beside its cells: how it is shown, its columns, what is protected, which errors are fine.
 import { entryOf } from '../../core/entries.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
+import { readFrozen, writeFrozen } from '../frozen.ts';
 import type { Grid, GridBuilder } from '../grid.ts';
 import { MAX_COLUMNS } from '../grid.ts';
 import type { CellFont, CellFormat, ColumnInfo, Sheet, SheetView } from '../model.ts';
@@ -43,10 +44,9 @@ export function readView(sheet: XmlElement): Pick<Sheet, 'view' | 'otherViews'> 
   const view: SheetView = {
     ...shown,
     ...(gridColor !== undefined && ['0', 'false'].includes(attribute(first, 'defaultGridColor') ?? '') && { gridColor }),
-    ...(isFrozen && y > 0 && { frozenRows: y }),
-    ...(isFrozen && x > 0 && { frozenColumns: x }),
+    ...(isFrozen && readFrozen({ rows: y, columns: x, topLeft: shown.topLeft ?? 'A1', paneTopLeft })),
     ...(!isFrozen && (x > 0 || y > 0) && { split: { ...(x > 0 && { x: x / 20 }), ...(y > 0 && { y: y / 20 }) } }), // twentieths of a point
-    ...(paneTopLeft && (x > 0 || y > 0) && { paneTopLeft }),
+    ...(!isFrozen && paneTopLeft && (x > 0 || y > 0) && { paneTopLeft }),
     ...(activeCell && activeCell !== 'A1' && { active: activeCell }),
     ...(sqref && sqref !== (activeCell ?? 'A1') && { selection: refs.read(sqref) }),
   };
@@ -57,24 +57,22 @@ export function readView(sheet: XmlElement): Pick<Sheet, 'view' | 'otherViews'> 
 }
 
 export function writeView({ view = {}, otherViews }: Pick<Sheet, 'view' | 'otherViews'>, isActive: boolean): XmlElement {
-  const { frozenRows = 0, frozenColumns = 0, split, paneTopLeft, active = 'A1', selection = active, gridColor } = view;
-  const isFrozen = frozenRows > 0 || frozenColumns > 0,
-    x = isFrozen ? frozenColumns : (split?.x ?? 0) * 20,
-    y = isFrozen ? frozenRows : (split?.y ?? 0) * 20;
+  const { split, active = 'A1', selection = active, gridColor } = view, frozen = writeFrozen(view), isFrozen = frozen.rows > 0 || frozen.columns > 0;
+  const x = isFrozen ? frozen.columns : (split?.x ?? 0) * 20, y = isFrozen ? frozen.rows : (split?.y ?? 0) * 20;
   const pane = x && y ? 'bottomRight' : x ? 'topRight' : y ? 'bottomLeft' : undefined;
   return xml(
     'x:sheetViews', null,
     xml(
       'x:sheetView',
       {
-        ...writeFields(view, VIEW),
+        ...writeFields({ ...view, ...(isFrozen && view.topLeft && { topLeft: frozen.topLeft }) }, VIEW),
         ...(gridColor !== undefined && { defaultGridColor: '0' }),
         ...(isActive && { tabSelected: '1' }),
         workbookViewId: 0,
       },
       pane &&
         xml('x:pane', {
-          xSplit: x || undefined, ySplit: y || undefined, topLeftCell: paneTopLeft, activePane: pane,
+          xSplit: x || undefined, ySplit: y || undefined, topLeftCell: isFrozen ? frozen.paneTopLeft : view.paneTopLeft, activePane: pane,
           state: isFrozen ? 'frozen' : undefined,
         }),
       (pane || active !== 'A1' || selection !== 'A1') && xml('x:selection', { pane, activeCell: active, sqref: refs.write(selection) }),

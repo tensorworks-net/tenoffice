@@ -1,6 +1,6 @@
 // What charts have to be like: core/chart/model.ts.
 import type {
-  Axis, Bins, Chart, ChartData, ChartLook, ChartShape, ChartTitle, ChartWorkbook, DataLabel, DataLabels, DataPoint, DataTable, DisplayUnits, ErrorBars, Legend, LegendEntry, ManualLayout, Marker,
+  Axis, Bins, Chart, ChartData, ChartLook, ChartShape, ChartTitle, ChartWorkbook, DataLabel, DataLabels, DataPoint, DataTable, DisplayUnits, ErrorBars, LabelFit, Legend, LegendEntry, ManualLayout, Marker,
   PictureOptions, Plot, PlotArea, Regions, Series, StyleSheet, TextLook, Trendline, UpDownBars, View3D, Wall,
 } from '../../chart/model.ts';
 import type { ColorChange } from '../../color.ts';
@@ -22,7 +22,7 @@ const PLOTS = only(
   'bar', 'line', 'area', 'pie', 'doughnut', 'ofPie', 'scatter', 'bubble', 'radar', 'stock', 'surface', 'waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map',
 );
 const TRENDS = only('linear', 'exponential', 'logarithmic', 'polynomial', 'power', 'movingAverage');
-const MARKER = objectOf<Marker>({}, { ...PLAIN, symbol: WORD, size: NUMBER });
+const MARKER = objectOf<Marker>({}, { ...PLAIN, symbol: WORD, shape: WORD, size: NUMBER });
 const POINT = { ...PLAIN, marker: MARKER, explosion: NUMBER, invertedColor: COLOR, picture: PICTURE };
 
 export const chartsOf = ({ characters, paragraphs, text }: Texts) => (drawings: Shape<Drawing>): Shape<Chart> => {
@@ -48,7 +48,7 @@ export const chartsOf = ({ characters, paragraphs, text }: Texts) => (drawings: 
   const axis = objectOf<Axis>({ id: TEXT, type: only('category', 'date', 'value', 'series') }, {
     ...labelled, position: WORD, crosses: TEXT, crossesAt: either(AMOUNT, TEXT), min: AMOUNT, max: AMOUNT, logBase: AMOUNT, majorUnit: AMOUNT, minorUnit: AMOUNT, majorGridlines: SURFACE, minorGridlines: SURFACE,
     majorTicks: WORD, minorTicks: WORD, labels: WORD, format: TEXT, title, displayUnits: objectOf<DisplayUnits>({ unit: either(AMOUNT, WORD) }, { label: title }), labelAlign: WORD, labelOffset: NUMBER,
-    labelEvery: COUNT, tickEvery: COUNT, baseTimeUnit: WORD, majorTimeUnit: WORD, minorTimeUnit: WORD, gapWidth: NUMBER,
+    labelEvery: COUNT, labelFit: objectOf<LabelFit>({}, { staggered: WORD }), tickEvery: COUNT, baseTimeUnit: WORD, majorTimeUnit: WORD, minorTimeUnit: WORD, gapWidth: NUMBER,
   });
   const pair = listOf(NUMBER);
   return objectOf<Chart>({ plots: listOf(plot), series: listOf(series), axes: listOf(axis) }, {

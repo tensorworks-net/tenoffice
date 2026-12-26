@@ -186,8 +186,63 @@ test('an item that shows no sign is a paragraph in its place', () => {
 
 test('a drawing that is a line across the page', async () => {
   const rule = (more: object, frame: object): Paragraph => paragraph([{ props: {}, embed: { type: 'drawing', rule: { align: 'center', ...more }, drawing: { type: 'shape', id: '1', frame: { x: 0, y: 0, ...frame }, fill: { type: 'solid', color: { rgb: '112233' } } } } as Embed }]);
-  const [all, half] = (await page(documentOf(rule({}, { width: 0, height: 2 }), rule({ percent: 0.5 }, { width: 0, height: 1 })))).match(/<hr[^>]*>/g)!;
+  const [all, half] = new TextDecoder().decode(await write(documentOf(rule({}, { width: 0, height: 2 }), rule({ percent: 0.5 }, { width: 0, height: 1 })), { for: 'mail' })).match(/<hr[^>]*>/g)!;
   expect(all).toMatch(/border-top: ?2pt solid #112233/);
   expect(all).not.toContain('width');
   expect(half).toMatch(/width: ?50%.*margin-right: ?auto.*margin-left: ?auto/);
+});
+
+// ---- pages that somebody publishes ----
+
+test('looks are rules, and an element only has a class if it differs', async () => {
+  const text = await page(documentOf(paragraph('a', { spaceAfter: 6 }), paragraph('b', { spaceAfter: 6 }), paragraph('c', { spaceAfter: 9 })));
+  expect(text).not.toContain('style=');
+  expect(text).toContain('<p>a</p>\n<p>b</p>\n<p class="p-1">c</p>');
+  expect(text).toMatch(/\np \{ margin: 0 0 6pt \}\n/);
+  expect(text).toMatch(/\np\.p-1 \{ margin: 0 0 9pt \}\n/);
+});
+
+test('a style that somebody made is a class of its name', async () => {
+  const { styles, ...rest } = documentOf(paragraph('a'), paragraph('b', { style: 'Q' }), paragraph('c', { style: 'Q', align: 'end' }));
+  const text = await page({ ...rest, styles: { ...styles, Q: { type: 'paragraph', name: 'Side Note', character: { italic: true }, paragraph: { indentStart: 30 } } } as WordDocument['styles'] });
+  expect(text).toContain('<p class="side-note">b</p>');
+  expect(text).toContain('<p class="side-note p-1">c</p>');
+  expect(text).toMatch(/\np\.side-note \{[^}]*font-style: italic/);
+});
+
+test('nothing in it is only for Word', async () => {
+  const text = await page(documentOf(paragraph([run('a', { hidden: false, spacing: 1 })], { keepWithNext: true, widowControl: false, contextualSpacing: true })));
+  expect(text).not.toContain('mso-');
+});
+
+// ---- mails ----
+
+const mail = async (document: WordDocument, onWarning?: (warning: { readonly message: string }) => void): Promise<string> => new TextDecoder().decode(await write(document, { for: 'mail', ...(onWarning && { onWarning }) }));
+
+test('in a mail everything is said where it is, in a table as wide as the text', async () => {
+  const text = await mail(documentOf(paragraph('a', { spaceAfter: 6 })));
+  expect(text).not.toMatch(/<style|class=/);
+  expect(text).toMatch(/<table [^>]*role="presentation"[^>]*width="6\d\d"/);
+  expect(text).toMatch(/<p style="margin:0 0 6pt">a<\/p>/);
+});
+
+test('in a mail lists are indented by their margin, and a cell says which font it has', async () => {
+  const text = await mail(read('<ul style="padding-left:30pt"><li>a</ul><table><tr><td>b</table>'));
+  expect(text).toMatch(/<ul style="margin:0 0 0 30pt;padding:0/);
+  expect(text).toMatch(/<td style="font-family:[^"]*font-size:[^"]*">b<\/td>/);
+});
+
+test('a mail reads as the document that it was', async () => {
+  const source = '<h1>Garden</h1><p>Plant <b>early</b>.</p><ol><li>Dig<li>Sow</ol><table><tr><td>North<td>12</table>';
+  expect(plain(read(await write(read(source), { for: 'mail' })))).toContain('<ol><li>Dig</li><li>Sow</li></ol>');
+});
+
+// ---- what is left out ----
+
+test('that hidden text is left out is said, whoever hides it', async () => {
+  const told = async (document: WordDocument): Promise<string[]> => { const all: string[] = []; await write(document, { onWarning: ({ message }) => all.push(message) }); return all.filter((message) => message.startsWith('Hidden')); };
+  const own = documentOf(paragraph([run('a', { hidden: true })])), byStyle = documentOf(paragraph('a', { style: 'H' }));
+  expect(await told(own)).toEqual(['Hidden text cannot be written in this format']);
+  expect(await told({ ...byStyle, styles: { ...byStyle.styles, H: { type: 'paragraph', name: 'H', character: { hidden: true } } } as WordDocument['styles'] })).toHaveLength(1);
+  expect(await told(documentOf(paragraph([run('a', { hidden: false })])))).toEqual([]);
 });

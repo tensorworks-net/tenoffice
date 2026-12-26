@@ -19,6 +19,9 @@ export const withFont = ({ blocks }: RichText, font: CharacterProps | undefined)
   blocks: blocks.map((block) => (isParagraph(block) ? { ...block, content: block.content.map((inline) => ('props' in inline ? { ...inline, props: { ...font, ...inline.props } } : inline)) } : block)),
 });
 
+// The same lines, with this much room above the first.
+export const apart = ({ blocks: [first, ...rest] }: RichText, spaceBefore: number): RichText => ({ blocks: first && isParagraph(first) ? [{ ...first, props: { ...first.props, spaceBefore } }, ...rest] : first ? [first, ...rest] : [] });
+
 // The text of something with a font of its own, without what its letters say of that once more.
 export const withoutFont = ({ blocks }: RichText, font: CharacterProps | undefined): RichText => ({
   blocks: blocks.map((block) => {

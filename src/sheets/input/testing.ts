@@ -94,7 +94,7 @@ export function sit(sheets: SheetProps | readonly SheetProps[] = {}, at = 'A1', 
     focus: () => { commands.field(editor.document, editor.selection!); },
     copy: () => commands.copy(editor.document, editor.selection!)!,
     cut: () => { const clipboard = commands.copy(editor.document, editor.selection!)!; commands.input(editor.document, editor.selection!, { does: 'cut' }); return clipboard; },
-    paste: async (clipboard: Clipboard) => { const command = await commands.paste(clipboard, []); done(command?.(editor.document, editor.selection!)); },
+    paste: async (clipboard: Clipboard, files: readonly File[] = []) => { const command = await commands.paste(clipboard, files); done(command?.(editor.document, editor.selection!)); },
     value: (name: string) => { const { row, column } = parseCell(name)!, cell = editor.document.sheets[0]!.grid.cell(row, column); return cell?.formula === undefined ? cell?.value : `=${cell.formula}`; },
     selected: () => `${cells().ranges} ${cells().active}`,
   };

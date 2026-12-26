@@ -4,13 +4,22 @@ import type { Presentation } from '../model.ts';
 import type { Format } from '../../core/document/document.ts';
 import { lockOoxml, unlockOoxml } from '../../core/package/unlock.ts';
 
+// What PowerPoint has no word for, as it can say it: lines as high as their fonts, and StarOffice's pictures. Presentations of
+// OpenDocument have them.
+async function inItsTerms(presentation: Presentation): Promise<Presentation> {
+  const { goesByFonts, withOfficeLines } = await import('../office-lines.ts'), hasOldPictures = Object.values(presentation.media).some(({ type }) => type === 'image/x-svm');
+  if (!hasOldPictures && !goesByFonts(presentation)) return presentation;
+  const { drawnMedia, writtenFonts } = await import('../../core/ole/art/index.ts');
+  return { ...withOfficeLines(presentation, writtenFonts, 1000), ...(hasOldPictures && { media: await drawnMedia(presentation.media, writtenFonts) }) };
+}
+
 const kind = (id: string, type: string, main: string, macros: boolean): Format<Presentation> => ({
   id,
   extensions: [id],
   type,
   read: async (data, options) => (await import('./read.ts')).read(await unlockOoxml(data, options?.password), options),
   write: async (given, options) => {
-    const [{ write }, { findDiagrams, settleDiagrams }] = await Promise.all([import('./write.ts'), import('./diagrams.ts')]), presentation = await settleDiagrams(given, options);
+    const [{ write }, { findDiagrams, settleDiagrams }] = await Promise.all([import('./write.ts'), import('./diagrams.ts')]), presentation = await inItsTerms(await settleDiagrams(given, options));
     return lockOoxml(await write(presentation, { type: main, macros, onWarning: options?.onWarning, diagrams: await findDiagrams(presentation) }), options?.password);
   },
   encrypts: true,

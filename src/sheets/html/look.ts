@@ -138,7 +138,7 @@ export function withoutUsual(format: CellFormat, value?: CellValue): CellFormat 
   if (!result) {
     const { horizontal, ...others } = align ?? {}, isUsual = horizontal === side && !align?.indent && !align?.readingOrder;
     const parts = {
-      font: Object.entries(font ?? {}).filter(([key, said]) => !equal(said, PLAIN[key as keyof CellFont])),
+      font: Object.entries(font ?? {}).filter(([key, said]) => !equal(said, PLAIN[key as keyof CellFont]) && !(key === 'color' && 'auto' in (said as Color))),
       align: Object.entries(isUsual ? others : align ?? {}),
     };
     result = internFormat({

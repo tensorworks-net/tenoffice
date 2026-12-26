@@ -241,7 +241,7 @@ function holds(value: Scalar | undefined, text: string): Record<string, string> 
   if (value === undefined) return {};
   // Its format may put words around it, or hide it
   if (value !== text || /^\s|\s$/.test(value) || value.split('\n').some((line) => SPACES.test(line))) return { 'x:str': value };
-  return /^[-+=\d.$(@'#]|^(?:true|false)$/i.test(value) ? { 'x:str': '' } : {}; // else it might be taken for a number
+  return /\d|^[-+=.$(@'#]|^(?:true|false)$/i.test(value) ? { 'x:str': '' } : {}; // else it might be taken for a number, or a day
 }
 
 function picturesOf(workbook: Workbook, sheet: Sheet): Map<string, XmlNode[]> {

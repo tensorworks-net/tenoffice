@@ -1,13 +1,16 @@
 // What is selected in a Word document: text, or drawings. Beside drawings there is no caret, and the text commands have nothing to work
 // on but what is written in them.
-import { chain, type Edit, type Path } from '../../core/document/op.ts';
+import { chain, get, type Edit, type Path, type TextPosition } from '../../core/document/op.ts';
 import { drawingAt, type DrawingSelection } from '../../core/drawing/edit/places.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import type { Editing } from '../../core/edit/editing.ts';
 import { caret, select, textOf, type TextSelection } from '../../core/text/edit/index.ts';
 import type { Command } from '../../core/text/edit/input/index.ts';
 import { textLength } from '../../core/text/text.ts';
-import type { WordDocument } from '../model.ts';
+import { boxOf, cellsAround, contentPath } from '../edit/cells.ts';
+import { edge } from '../edit/move.ts';
+import { gridCells } from '../layout/grid.ts';
+import type { Table, WordDocument } from '../model.ts';
 
 export type WordSelection = TextSelection | DrawingSelection;
 
@@ -27,14 +30,29 @@ export function chartAround({ focus: { path } }: TextSelection): DrawingSelectio
   return at < 0 ? undefined : { drawings: [{ path: path.slice(0, at) }] };
 }
 
-// To be called after each change: when somebody else has deleted the drawings that are selected, the caret is where they were.
+// To be called after each change: when somebody else has deleted the drawings that are selected, the caret is where they were. And
+// when the cell that it is in has been merged with the one above, it goes there, for nobody would see what is written.
 export function keepsPlace(editor: Editing<WordDocument, WordSelection>): () => void {
   let place: unknown;
   return () => {
     const { selection } = editor;
     if (selection && isDrawn(selection)) place = editor.keep(textAt(selection));
-    else if (!selection && place !== undefined) editor.selection = editor.restore(place) ?? caret(['body'], 0);
+    else if (selection) {
+      const shown = uncovered(editor.document, selection.focus);
+      if (shown) editor.selection = caret(shown.path, shown.offset);
+    }
+    else if (place !== undefined) editor.selection = editor.restore(place) ?? caret(['body'], 0);
   };
+}
+
+function uncovered(document: WordDocument, { path }: TextPosition): TextPosition | undefined {
+  for (const { table: at, row, cell } of cellsAround(document, path)) {
+    const table = get(document, at) as Table;
+    if (table.rows[row]?.cells[cell]?.props.merge !== 'continue') continue;
+    const { top, left } = boxOf(gridCells(table), row, cell);
+    if (top !== row) return edge(document, contentPath({ table: at, row: top, cell: gridCells(table)[top]!.findIndex(({ column }) => column === left) }), -1);
+  }
+  return undefined;
 }
 
 // The texts written in shapes, also in those of a group.

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Chart, View3D } from '../chart/model.ts';
+import { OFFICE_THEME } from '../drawing/office-theme.ts';
 import { namespaces } from '../package/namespaces.ts';
 import { parseXml, serialize, xml } from '../package/xml.ts';
 import { embedded, isParagraph, paragraph, plainText, richText, run, type Inline } from '../text/text.ts';
@@ -132,6 +133,19 @@ test('labels with the words of cells, in a range or for one alone, have these wo
   expect(words({ range, showRange: true })).toEqual(['north', 'south']);
   expect(words({ range, points: { 1: { text: richText([paragraph([embedded(field)])]) } } })).toEqual([undefined, 'south']);
   expect(words({ points: { 0: { source: { formula: 'One!C1', values: ['ten'] }, showValue: true } } })).toEqual(['ten', undefined]);
+});
+
+test('numbers without cells have the format of the data, in their labels and on the axis', () => {
+  const series = { values: { formula: 'One!B1:B2', values: [1000, 2000], format: '#,##0' }, labels: { showValue: true, formatLinked: true } }, formats = ({ axes, series: [first] }: Chart) => [axes[1]!.format, first!.labels!.format];
+  expect(formats(again(barChart({}, series)))).toEqual(['#,##0', '#,##0']);
+  expect(formats(again(barChart({}, series), true))).toEqual([undefined, undefined]);
+});
+
+test('a chart with colors and fonts of its own says what they are, and not which of the theme', () => {
+  const { colors } = OFFICE_THEME, theme = { colors: { ...colors, accent1: { rgb: '123456' } }, minor: { latin: 'Own Font', eastAsian: '', complex: '' } }, fill = { type: 'solid', color: { theme: 'accent1' } } as const;
+  expect(again(barChart({ theme }, { fill })).series[0]).toMatchObject({ fill: { color: { rgb: '123456' } } });
+  expect(again(barChart({}, { fill })).series[0]).toMatchObject({ fill: { color: { theme: 'accent1' } } });
+  expect(again(barChart({ theme, title: { text: richText('One') } })).title!.font!.font!.latin).toBe('Own Font');
 });
 
 test('a title has the letters of its words, in each of its lines', () => {

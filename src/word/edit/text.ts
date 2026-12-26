@@ -3,8 +3,8 @@ import { chain, type Path } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
 import { entryOf } from '../../core/entries.ts';
 import {
-  caret, deleteBackward as backward, deleteForward as forward, deleteSelection as deleteText, deletion, edited, insertion, isCaret, markersIn, pairAround, paragraphEnd, paragraphsIn,
-  piecesIn, select, splitParagraph, stepFrom, textOf, typeText as type, type Pair, type ParagraphAt, type TextEdit, type TextSelection, type Unit,
+  caret, deleteBackward as backward, deleteForward as forward, deleteSelection as deleteText, deletion, edited, insertion, isCaret, markersIn, paragraphEnd, paragraphsIn, piecesIn, rangeOf,
+  select, splitParagraph, stepFrom, textOf, typeText as type, type Pair, type ParagraphAt, type TextEdit, type TextSelection, type Unit,
 } from '../../core/text/edit/index.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import { NO_LIST, type ParagraphProps } from '../../core/text/properties.ts';
@@ -39,6 +39,7 @@ export function typeText(document: WordDocument, selection: TextSelection, text:
     const path = contentPath({ table: cells.path, ...first });
     return whole(document, type(document, select(path, 0, textLength(textOf(document, path))), text));
   }
+  selection = withPrompts(document, selection);
   const ticked = tickedBy(document, selection, text), held = heldBy(document, selection), said = held ? lineIn(held, text) : text;
   if (ticked) return ticked;
   if (held && said === undefined) return held.control.kind === 'checkbox' && text === ' ' ? { ops: toggleCheckbox(document, held.path), selection } : nothing(selection);
@@ -60,13 +61,24 @@ function lineIn(held: ControlPlace, text: string): string | undefined {
 
 // What a content control shows as long as nothing is in it goes as soon as something is.
 export function takePlaceholder(document: WordDocument, selection: TextSelection): TextEdit {
-  const { path, offset } = selection.focus, text = textOf(document, path);
-  const pair = pairAround(text, offset, 'controlStart'), control = pair?.embed as ControlStart | undefined;
-  if (!pair || !control?.placeholder) return nothing(selection);
+  const held = heldBy(document, selection);
+  if (!held?.control.placeholder) return nothing(selection);
+  const { holder, from, to, control } = held;
   return {
-    ops: [...edited(path, deletion(text, pair.start + 1, pair.end, true)), ...setProps<ControlStart>(document, [...path, pair.start], { placeholder: null })],
-    selection: { ...caret(path, pair.start + 1), pending: { ...control.character, ...selection.pending } },
+    ops: [...edited(holder, deletion(textOf(document, holder), from, to, true)), ...setProps<ControlStart>(document, held.path, { placeholder: null })],
+    selection: { ...caret(holder, from), pending: { ...control.character, ...selection.pending } },
   };
+}
+
+// Of what a control shows so, a part means nothing: with one that a selection begins or ends in, all of the control is meant.
+function withPrompts(document: WordDocument, selection: TextSelection): TextSelection {
+  if (isCaret(selection)) return selection;
+  let { path, from, to } = rangeOf(document, selection);
+  const isCut = ({ start, end, embed }: Pair): boolean => (embed as ControlStart).placeholder === true && (start < from && end >= from ? end < to : start >= from && start < to && end >= to);
+  const cut = markersIn(textOf(document, path)).pairs.filter(isCut);
+  if (!cut.length) return selection;
+  for (const { start, end } of cut) [from, to] = [Math.min(from, start), Math.max(to, end + 1)];
+  return { ...selection, ...select(path, from, to) };
 }
 
 // Once there is nothing left in it, it shows that again. Last in an edit, for `tracked` leaves it out: what is only marked as deleted is still there.
@@ -135,7 +147,9 @@ export function unlisted(document: WordDocument, props: ParagraphProps): Patch<P
 
 export function deleteSelection(document: WordDocument, selection: TextSelection): TextEdit {
   const cells = selectedCells(document, selection);
-  if (!cells?.several || selection.anchor.path.length < cells.path.length) return prompted(document, selection, whole(document, deleteText(document, selection))); // text, or a table as a whole
+  if (!cells?.several || selection.anchor.path.length < cells.path.length) {
+    return prompted(document, selection, whole(document, deleteText(document, withPrompts(document, selection)))); // text, or a table as a whole
+  }
   const ops = [...cellsIn(cells)].flatMap(({ row, cell }) => {
     const path = contentPath({ table: cells.path, row, cell }), text = textOf(document, path);
     return edited(path, deletion(text, 0, textLength(text)));

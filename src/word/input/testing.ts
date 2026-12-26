@@ -7,7 +7,7 @@ import { editDocument } from '../edit/index.ts';
 import { lay, wordDocument } from '../layout/testing.ts';
 import type { Anchor, InlineDrawing, WordDocument } from '../model.ts';
 import { Equations } from '../../core/math/edit/insert.ts';
-import { Drawn, wordCommands, type WordInputOptions } from './commands.ts';
+import { Drawn, Fingers, wordCommands, type WordInputOptions } from './commands.ts';
 import { keepsPlace, type WordSelection } from './selection.ts';
 
 export const box = (id: string, more: object = {}): Drawing => ({ type: 'shape', id, frame: { x: 0, y: 0, width: 20, height: 20 }, ...more }) as Drawing;
@@ -22,8 +22,8 @@ export async function sit(document: WordDocument, selection: WordSelection, { re
   const editor = editDocument<WordSelection>(document);
   editor.selection = selection;
   let layout = lay(document, options);
-  const own = { editor, layout: () => layout, pointAt: ({ clientX, clientY }: MouseEvent) => ({ page: 0, x: clientX, y: clientY }), zoom: () => 1, ...(recording && { recording }) }, drawn = new Drawn(own), equations = new Equations();
-  const commands = wordCommands(own, drawn, equations) as Required<ReturnType<typeof wordCommands>>;
+  const own = { editor, layout: () => layout, pointAt: ({ clientX, clientY }: MouseEvent) => ({ page: 0, x: clientX, y: clientY }), zoom: () => 1, ...(recording && { recording }) }, drawn = new Drawn(own), equations = new Equations(), fingers = new Fingers(own);
+  const commands = wordCommands(own, drawn, equations, fingers) as Required<ReturnType<typeof wordCommands>>;
   const done = (edit: ReturnType<typeof commands.press>): boolean => {
     if (!edit) return false;
     if (edit.ops.length) editor.apply(edit.ops, { selection: edit.selection });
@@ -36,7 +36,7 @@ export async function sit(document: WordDocument, selection: WordSelection, { re
   keepPlace();
   await drawn.load();
   return {
-    editor, done, commands, equations, layout: () => layout, pointer: drawn.pointer!,
+    editor, done, commands, equations, fingers, layout: () => layout, pointer: drawn.pointer!,
     over: ([clientX, clientY]: readonly [number, number]) => commands.over(editor.document, editor.selection!, { clientX, clientY } as MouseEvent), // with no button held
     // From one place to others, and let go of at the last. `step` is called while the button is down.
     drag(places: readonly (readonly [x: number, y: number])[], { clicks = 1, touch, step, ...keys }: { readonly clicks?: number; readonly touch?: Pointer<unknown>['touch']; readonly step?: () => void; readonly shiftKey?: boolean; readonly ctrlKey?: boolean; readonly altKey?: boolean } = {}) {

@@ -23,28 +23,36 @@ export function readDif(data: Uint8Array | string): Workbook {
   let row = -1, column = 0;
   while (at + 1 < lines.length) {
     const [, type, number = ''] = /^(-?\d+)\s*,\s*(.*)$/.exec(lines[at]!.trim()) ?? [];
-    let text = lines[at + 1]!;
+    const text = [lines[at + 1]!];
     at += 2;
     if (type === undefined) {
       if (isBlank(lines[at - 2])) at--;
       continue;
     }
     if (type === '-1') {
-      if (/^\s*EOD/i.test(text)) break;
+      if (/^\s*EOD/i.test(text[0]!)) break;
       row++;
       column = 0;
       continue;
     }
-    if (type === '1')
-      while (/^"/.test(text) && !/^"(?:[^"]|"")*"\s*$/.test(text) && at < lines.length && !/^\s*-?\d+,/.test(lines[at]!))
-        text += `\n${lines[at++]!}`; // a line break in it
-    const value = type === '1' ? unquoted(text) : readNumber(Number(number), text.trim().toUpperCase());
+    if (type === '1' && text[0]![0] === '"') {
+      // Until the quotes are closed there are more lines of it, unless the next record begins
+      let quotes = quotesIn(text[0]!);
+      while ((quotes % 2 || !text.at(-1)!.trimEnd().endsWith('"')) && at < lines.length && !isRecord(lines, at)) {
+        quotes += quotesIn(lines[at]!);
+        text.push(lines[at++]!);
+      }
+    }
+    const value = type === '1' ? unquoted(text.join('\n')) : readNumber(Number(number), text[0]!.trim().toUpperCase());
     if (value !== undefined && value !== '' && row >= 0) grid.cell(row, column, { value });
     column++;
   }
   return createWorkbook({ sheets: [{ name: sheetName(name), grid: grid.build() }] });
 }
 
+const quotesIn = (text: string): number => text.split('"').length - 1;
+const isRecord = (lines: readonly string[], at: number): boolean =>
+  /^\s*(?:-?1\s*,\s*0|0\s*,\s*[-+\d.E]+)\s*$/i.test(lines[at]!) && /^\s*(?:"|(?:V|NA|ERROR|TRUE|FALSE|BOT|EOD)\s*$)/i.test(lines[at + 1] ?? '');
 const unquoted = (text: string): string => (/^\s*"[^]*"\s*$/.test(text) ? text.trim().slice(1, -1).replaceAll('""', '"') : text);
 
 function readNumber(value: number, kind: string): Scalar | undefined {

@@ -3,7 +3,8 @@
 import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
 import { entryOf } from '../../entries.ts';
 import { attribute, child, elements, isElement, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
-import type { ChartLook, Plot, PlotType, Series, UpDownBars } from '../model.ts';
+import { placeable } from '../label-places.ts';
+import type { ChartLook, DataLabels, Plot, PlotType, Series, UpDownBars } from '../model.ts';
 import {
   byIndex, choice, extensions, fieldsOf, flag, number, parseNumber, readFields, string, struct, switchOf, whole, type Field,
 } from './codec.ts';
@@ -130,8 +131,9 @@ export const standsOnAxes = ({ type }: Plot): boolean => Object.values(KINDS).so
 export function writePlot(plot: Plot, series: readonly Series[], axis: (id: string) => string, context: WriteContext): XmlElement {
   const [name, { children }] = Object.entries(KINDS).find(([, kind]) => kind.type === plot.type && !kind.threeD === !plot.threeD)
     ?? Object.entries(KINDS).find(([, kind]) => kind.type === plot.type)!;
-  const complete: Plot = plot.grouping || plot.type === 'bar' ? plot : { ...plot, grouping: 'standard' }; // which has to be said, but of bars
-  const own = [...series.entries()].filter(([, { plot: of }]) => of === plot.id);
+  const placed = <T extends { readonly labels?: DataLabels }>(one: T): T => (one.labels ? { ...one, labels: placeable(one.labels, plot) } : one);
+  const complete: Plot = placed(plot.grouping || plot.type === 'bar' ? plot : { ...plot, grouping: 'standard' }); // which has to be said, but of bars
+  const own = [...series.entries()].filter(([, { plot: of }]) => of === plot.id).map(([order, one]) => [order, placed(one)] as const);
   const hidden = own.filter(([, { hidden: is }]) => is);
   const labelled = isPie(plot.type) ? f('c:dLbls', 'labels', labels(true)) : FIELD.get('c:dLbls')!;
   const written = children.split(' ').flatMap((part): readonly (XmlNode | undefined)[] => {

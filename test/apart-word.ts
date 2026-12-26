@@ -103,7 +103,7 @@ export const writing: Trade<WordDocument> = {
       'rows of several': rows.filter((cells) => known(cells.flatMap(readWords)).length > 1).map((cells) => cells.join(' | ')),
       'in rows twice': twice(rows.flat().filter(Boolean)),
       'rows with nothing in some cells': rows.filter((cells) => cells.some((text) => !text)).map((cells) => cells.join(' | ')),
-      'empty paragraphs': blocks.flatMap((block, i) => (isParagraph(block) && !lines[i]!.trim() ? [String(i)] : [])),
+      'empty paragraphs': blocks.flatMap((block, i) => (isParagraph(block) && !lines[i]!.trim() ? [`behind ${lines[i - 1] ?? 'nothing'}`] : [])),
     };
   },
 };

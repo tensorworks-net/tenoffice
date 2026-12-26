@@ -1,7 +1,8 @@
 // How a sheet is shown, and what may be done to it.
 import { xml } from '../../../core/package/xml.ts';
 import type { Sheet, SheetView } from '../../model.ts';
-import { cellName, rangesName } from '../../refs.ts';
+import { readFrozen } from '../../frozen.ts';
+import { cellName, parseCell, rangesName } from '../../refs.ts';
 import { keepText } from '../../xlsx/extra.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { indexedColor, readLongColor } from '../look.ts';
@@ -162,9 +163,9 @@ export function viewHandlers(sheet: SheetDraft, context: Context): Handlers & { 
       if (scale && scale !== 1) view.zoom = scale;
       if (pane) {
         const { x, y, top, left } = pane;
-        if (isFrozen) Object.assign(view, x && { frozenColumns: x }, y && { frozenRows: y });
-        else if (x || y) view.split = { ...(x && { x: x / 20 }), ...(y && { y: y / 20 }) };
-        view.paneTopLeft = cellName(top, left < 256 ? left : isFrozen ? x : 0); // some files say 0x4000
+        const first = parseCell(view.topLeft ?? 'A1')!, paneTopLeft = cellName(top, left < 256 ? left : isFrozen && x ? first.column + x : 0); // some files say 0x4000
+        if (isFrozen) Object.assign(view, readFrozen({ rows: y, columns: x, topLeft: view.topLeft ?? 'A1', paneTopLeft }));
+        else Object.assign(view, { paneTopLeft }, (x || y) && { split: { ...(x && { x: x / 20 }), ...(y && { y: y / 20 }) } });
       }
       const selection = selections.get(activePane) ?? selections.get(3);
       if (selection) {

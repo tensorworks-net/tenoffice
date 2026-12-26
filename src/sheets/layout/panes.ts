@@ -59,7 +59,8 @@ export function windowOf(
 
   // The rows that will be seen get their heights now, which may bring more of them into sight, or fewer.
   const home = parseCell(view.topLeft ?? '') ?? A1, paneRow = scroll.paneRow ?? home.row, paneColumn = scroll.paneColumn ?? home.column;
-  const firstFrozen = Math.min(paneRow, frozenRows), firstColumn = Math.min(paneColumn, frozenColumns);
+  // A window that begins behind what is frozen shows all of that.
+  const firstFrozen = paneRow < frozenRows ? paneRow : 0, firstColumn = paneColumn < frozenColumns ? paneColumn : 0;
   const row = Math.max(scroll.row, frozenRows), column = Math.max(scroll.column, frozenColumns);
   const heads = view.headings === false ? { width: 0, height: 0 } : sizesAt(workbook, geometry, environment, row, height / zoom);
   const headings = { width: heads.width * zoom, height: heads.height * zoom };

@@ -253,8 +253,10 @@ export interface DataPoint extends ChartLook {
 }
 
 export type MarkerSymbol = 'none' | 'auto' | 'circle' | 'dash' | 'diamond' | 'dot' | 'picture' | 'plus' | 'square' | 'star' | 'triangle' | 'x';
+export type MarkerShape = 'arrowDown' | 'arrowLeft' | 'arrowRight' | 'asterisk' | 'bowTie' | 'hourglass' | 'verticalBar';
 export interface Marker extends ChartLook {
   readonly symbol?: MarkerSymbol;
+  readonly shape?: MarkerShape;                     // OpenDocument only: what it really is, where `symbol` is only the nearest
   readonly size?: number;                           // points
 }
 

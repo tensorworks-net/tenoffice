@@ -9,6 +9,12 @@ const open = (sheet: SheetInput, scroll = { row: 0, column: 0 }, zoom = 1) => {
   return { workbook, window, hit: (x: number, y: number, options = {}) => sheetHit(workbook, 0, window, x, y, environment, options) };
 };
 
+test('rows before the frozen ones that show are out of reach', () => {
+  const book = workbookOf({ view: { frozenRows: 8, topLeft: 'A7' } });
+  expect(windowOf(book, 0, { row: 0, column: 0 }, { width: 400, height: 200 }, environment).panes.map(({ cells: { top, bottom } }) => [top, bottom])[0]).toEqual([6, 7]);
+  expect(windowOf(workbookOf({ view: { frozenRows: 1, topLeft: 'A7' } }), 0, { row: 0, column: 0 }, { width: 400, height: 200 }, environment).panes[0]!.cells).toMatchObject({ top: 0, bottom: 0 });
+});
+
 test('frozen rows and columns are panes of their own that stay', () => {
   const { window: { panes, headings, cells } } = open({ view: { frozenRows: 1, frozenColumns: 2 } }, { row: 100, column: 10 });
   expect(panes.map(({ name, cells: { top, left } }) => [name, top, left])).toEqual([['corner', 0, 0], ['top', 0, 10], ['left', 100, 0], ['main', 100, 10]]);

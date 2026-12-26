@@ -1,5 +1,5 @@
 // Lines, areas, markers, text and places of a chart as records: the opposite of looks.ts.
-import { AUTOMATIC_SYMBOLS } from '../../../core/chart/paint/series-look.ts';
+import { AUTOMATIC_SYMBOLS } from '../../../core/chart/paint/automatic.ts';
 import type { ChartLook, ManualLayout, Marker, PictureOptions } from '../../../core/chart/model.ts';
 import { resolveColor, type Color } from '../../../core/color.ts';
 import type { Fill, Line, ShapeLook } from '../../../core/drawing/model.ts';

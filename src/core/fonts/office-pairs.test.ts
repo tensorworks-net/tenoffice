@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest';
-import './files/index.ts';
+import { provideAll } from './all-extras.ts';
 import { DIGITS } from './office-characters.ts';
 import { officeFont } from './office-fonts.ts';
 import { kerningOf, readKerning, writeKerning } from './office-pairs.ts';
+
+provideAll();                              // Verdana is one of the rarer ones
 
 // Letters of 1000 units, A and V closer by 80 and T and o by 200. It has no digits.
 const PAIRS: Readonly<Record<string, number>> = { AV: 80, VA: 80, To: 200, Te: 198, 'Tï': -30 };

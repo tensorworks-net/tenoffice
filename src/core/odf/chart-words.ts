@@ -1,5 +1,5 @@
 // The words of charts (§11, §20.8 to §20.67) for what the model says in others.
-import type { BarShape, BuiltInUnit, ErrorBars, LabelPosition, MarkerSymbol, PlotType, TimeUnit, Trendline } from '../chart/model.ts';
+import type { BarShape, BuiltInUnit, ErrorBars, LabelPosition, MarkerShape, MarkerSymbol, PlotType, TimeUnit, Trendline } from '../chart/model.ts';
 import { words } from './values.ts';
 
 export const CLASSES = words<PlotType>({
@@ -7,12 +7,14 @@ export const CLASSES = words<PlotType>({
   'chart:bubble': 'bubble', 'chart:stock': 'stock', 'chart:surface': 'surface', 'chart:gantt': 'bar', 'loext:ofpie': 'ofPie', 'loext:histogram': 'histogram', 'loext:funnel': 'funnel',
 });
 export const PIES: ReadonlySet<PlotType> = new Set<PlotType>(['pie', 'doughnut', 'ofPie']);
-export const SYMBOLS = words<MarkerSymbol>({
-  square: 'square', diamond: 'diamond', 'arrow-up': 'triangle', circle: 'circle', star: 'star', x: 'x', plus: 'plus', asterisk: 'star', 'horizontal-bar': 'dash', 'vertical-bar': 'dot', 'arrow-down': 'triangle',
-  'arrow-right': 'triangle', 'arrow-left': 'triangle', 'bow-tie': 'diamond', hourglass: 'diamond',
+export const SYMBOLS = words<MarkerSymbol>({ square: 'square', diamond: 'diamond', 'arrow-up': 'triangle', circle: 'circle', star: 'star', x: 'x', plus: 'plus', 'horizontal-bar': 'dash', 'vertical-bar': 'dot' });
+// Those that Office does not have, and what comes nearest to them there
+export const MORE_SYMBOLS = words<MarkerShape>({
+  'arrow-down': 'arrowDown', 'arrow-right': 'arrowRight', 'arrow-left': 'arrowLeft', 'bow-tie': 'bowTie', hourglass: 'hourglass', asterisk: 'asterisk', 'vertical-bar': 'verticalBar',
 });
+export const NEAREST: Readonly<Record<MarkerShape, MarkerSymbol>> = { arrowDown: 'triangle', arrowRight: 'triangle', arrowLeft: 'triangle', bowTie: 'diamond', hourglass: 'diamond', asterisk: 'star', verticalBar: 'dot' };
 // How LibreOffice goes through them when it picks them itself
-export const AUTOMATIC: readonly MarkerSymbol[] = ['square', 'diamond', 'triangle', 'triangle', 'triangle', 'triangle', 'diamond', 'diamond', 'circle', 'star', 'x', 'plus', 'star', 'dash', 'dot'];
+export const AUTOMATIC = ['square', 'diamond', 'arrow-down', 'arrow-up', 'arrow-right', 'arrow-left', 'bow-tie', 'hourglass', 'circle', 'star', 'x', 'plus', 'asterisk', 'horizontal-bar', 'vertical-bar'] as const;
 export const SHAPES = words<BarShape>({ cuboid: 'box', cylinder: 'cylinder', cone: 'cone', pyramid: 'pyramid' });
 export const POSITIONS = words<LabelPosition>({
   'avoid-overlap': 'bestFit', center: 'center', top: 'top', bottom: 'bottom', left: 'left', right: 'right', inside: 'insideEnd', outside: 'outsideEnd', 'near-origin': 'insideBase',

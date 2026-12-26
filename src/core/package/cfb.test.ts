@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { checkCfb } from '../../../test/strict/cfb.ts';
 import { CfbError, findStorage, hasStream, isCfb, readCfb, readStream, writeCfb, type CfbSource } from './cfb.ts';
 
 const fill = (length: number, seed = 1) => Uint8Array.from({ length }, (_, i) => (i * seed + (i >> 8)) & 255);
@@ -25,6 +26,13 @@ test('the same content gives the same bytes, also when it was read', () => {
   expect(writeCfb(sample)).toEqual(writeCfb(sample));
   const sorted = writeCfb(readCfb(writeCfb(sample)));
   expect(writeCfb(readCfb(sorted))).toEqual(sorted);
+});
+
+test('entries are in the order of their letters, of which ß stays one', () => {
+  const names = ['ß1', 'T1', 'ss', 'SÀ'], tell = (what: string): void => { throw new Error(what); };
+  const data = writeCfb({ entries: names.map((name) => [name, fill(9)]) });
+  checkCfb(data, tell);
+  expect([...readCfb(data).entries.keys()].sort()).toEqual(names.sort());
 });
 
 test('the start of a stream', () => {

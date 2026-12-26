@@ -2,13 +2,15 @@
 // them.
 import { chain, type Edit, type Path } from '../../core/document/op.ts';
 import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
+import type { GripLook } from '../../core/drawing/edit/pointer/index.ts';
 import { needsPainters } from '../../core/drawing/paint/load.ts';
 import { PIXELS_PER_POINT } from '../../core/paint/show.ts';
 import type { MathChange } from '../../core/math/edit/rows.ts';
+import type { Scene } from '../../core/paint/scene.ts';
 import type { PagePoint } from '../../core/paint/stack.ts';
 import { Equations, insertEquation, isEquationKey, type EquationCommands } from '../../core/math/edit/insert.ts';
 import { isCaret, selectAll, selectOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
-import { fieldOf, typeOver, type Clipboard, type Command, type Commands, type EditorInputOptions, type Press } from '../../core/text/edit/input/index.ts';
+import { fieldOf, typeOver, type Clipboard, type Command, type Commands, type EditorInputOptions, type Pointer, type Press } from '../../core/text/edit/input/index.ts';
 import type { Revision } from '../../core/text/properties.ts';
 import { PAGE_BREAK } from '../../core/text/text.ts';
 import { isOwnEquation } from '../edit/equations.ts';
@@ -53,9 +55,41 @@ export class Drawn {
   }
 }
 
+// The ends of selected text for whoever touches the screen. What they are is loaded when the first finger comes.
+export class Fingers {
+  readonly #options: Pick<WordInputOptions, 'layout' | 'zoom'>;
+  #knobs: typeof import('./knobs.ts') | undefined;
+  #isFinger = false;                       // the last that has gone down was one
+  #lift: readonly [x: number, y: number] = [0, 0]; // from the finger on a knob to the letters that it is for
+
+  constructor(options: Pick<WordInputOptions, 'layout' | 'zoom'>) { this.#options = options; }
+
+  get #zoom(): number { return this.#options.zoom?.() ?? PIXELS_PER_POINT; }
+
+  grabs(selection: WordSelection | undefined, place: PagePoint | undefined): boolean {
+    this.#isFinger = true;
+    if (!this.#knobs) import('./knobs.ts').then((all) => { this.#knobs = all; }).catch(() => {}); // without them a finger still selects words
+    return place !== undefined && selection !== undefined && this.#knobs?.knobAt(this.#options.layout(), selection, place, this.#zoom) !== undefined;
+  }
+
+  // What is selected with the end that is taken now as its focus, if it is one that has been pressed.
+  press(selection: WordSelection | undefined, place: PagePoint | undefined, touch: Pointer<unknown>['touch']): TextSelection | undefined {
+    this.#isFinger = touch !== undefined;
+    const held = touch === 'drag' && place && selection ? this.#knobs?.knobAt(this.#options.layout(), selection, place, this.#zoom) : undefined;
+    this.#lift = held?.lift ?? [0, 0];
+    return held?.knob.selection;
+  }
+  lifted(place: PagePoint | undefined): PagePoint | undefined { return place && { ...place, x: place.x + this.#lift[0], y: place.y + this.#lift[1] }; }
+
+  marks(selection: WordSelection, page: number, look: GripLook): Scene {
+    const zoom = this.#zoom;
+    return this.#isFinger && this.#knobs ? this.#knobs.paintKnobs(this.#knobs.knobsOf(this.#options.layout(), selection, zoom), page, { zoom, ...look }) : [];
+  }
+}
+
 const NO_TEXT = { text: '', from: 0, to: 0 };
 
-export function wordCommands({ editor, layout, pointAt, recording }: WordInputOptions, drawn: Drawn, equations = new Equations()): Commands<WordDocument, WordSelection> & EquationCommands<WordDocument, WordSelection> {
+export function wordCommands({ editor, layout, pointAt, recording }: WordInputOptions, drawn: Drawn, equations = new Equations(), fingers = new Fingers({ layout })): Commands<WordDocument, WordSelection> & EquationCommands<WordDocument, WordSelection> {
   const moved = (selection: WordSelection | undefined) => selection && { ops: [], selection };
   let column: { readonly x?: number; readonly selection: TextSelection } | undefined; // that the caret keeps to from line to line
   let begun: unknown;                      // what the pointer had selected where it was pressed, kept through what others change
@@ -156,7 +190,12 @@ export function wordCommands({ editor, layout, pointAt, recording }: WordInputOp
       }
     },
     point(document, selection, pointer) {
-      const { event, phase, clicks } = pointer, place = pointAt(event);
+      const { event, phase, clicks, touch } = pointer, at = pointAt(event), end = phase === 'down' ? fingers.press(selection, at, touch) : undefined, place = fingers.lifted(at);
+      if (end) {
+        isDrawing = false;
+        begun = editor.keep(end);
+        return moved(end);
+      }
       const edit = phase === 'down' || isDrawing ? drawn.pointer?.point(document, selection, pointer, place) : undefined;
       if (phase === 'down') isDrawing = edit !== undefined;
       if (isDrawing || !place || phase === 'up') return edit;
@@ -165,7 +204,10 @@ export function wordCommands({ editor, layout, pointAt, recording }: WordInputOp
       return moved(next);
     },
     over: (_document, _selection, at) => drawn.pointer?.over(pointAt(at)) ?? false,
-    grabs: (document, selection, at) => drawn.pointer?.grabs(document, selection, pointAt(at)) ?? false,
+    grabs(document, selection, at) {
+      const place = pointAt(at), isDrawing = drawn.pointer?.grabs(document, selection, place) ?? false; // both are told that it is a finger
+      return fingers.grabs(selection, place) || isDrawing;
+    },
     pinch: (document, selection, { phase, from, to }) => drawn.pointer?.pinch(document, selection, phase, from.map(pointAt), to.map(pointAt)),
     cancel: (_, selection) => (drawn.pointer?.drawings.cancel() ? moved(selection && { ...selection }) : undefined),
     copy(document, selection) {

@@ -195,7 +195,7 @@ export interface SheetView {
   readonly rtl?: boolean;
   readonly zoom?: number;                  // 1 is normal
   readonly gridColor?: number;
-  readonly frozenRows?: number;
+  readonly frozenRows?: number;            // from the first of the sheet on, also if `topLeft` is a later one: those before it are out of reach
   readonly frozenColumns?: number;
   readonly split?: { readonly x?: number; readonly y?: number };   // in points; instead of frozen
   readonly topLeft?: string;               // cell

@@ -1,7 +1,8 @@
 // The look of a series and of its single points: the point's own, over the series', over the automatic one.
 import type { Line, ShapeLook } from '../../drawing/model.ts';
 import type { Item, PathCommand, PathData } from '../../paint/scene.ts';
-import type { Marker, MarkerSymbol, PlotType } from '../model.ts';
+import type { Marker, MarkerShape, MarkerSymbol, PlotType } from '../model.ts';
+import { AUTOMATIC_SYMBOLS } from './automatic.ts';
 import type { PlotView, PointView, SeriesView } from './data.ts';
 import type { ChartElement } from './elements.ts';
 import { combine, draw, type Kit } from './look.ts';
@@ -54,12 +55,11 @@ export const lineLook = (view: SeriesView, point: number | undefined, kit: Kit):
 // ---- markers ----
 
 export interface MarkerView {
-  readonly symbol: Exclude<MarkerSymbol, 'auto' | 'none'>;
+  readonly symbol: Exclude<MarkerSymbol, 'auto' | 'none'> | MarkerShape;
   readonly size: number;
   readonly look: ShapeLook;
 }
 
-export const AUTOMATIC_SYMBOLS = ['diamond', 'square', 'triangle', 'x', 'star', 'circle', 'plus', 'dot', 'dash'] as const;
 const USUAL_SIZE = 7, SIZE = 5, LARGEST = 72; // points
 
 // An automatic marker goes by the width of the series' line, seen or not. In PowerPoint's pictures it has 7 points at a line of
@@ -94,7 +94,7 @@ function ownMarker(view: SeriesView, point: number | undefined, kit: Kit): Marke
   const { series, plot: { plot } } = view, single = point === undefined ? undefined : series.points?.[point]?.marker;
   const wanted = single?.symbol ?? series.marker?.symbol ?? (hasMarkers(plot) ? 'auto' : 'none');
   if (wanted === 'none') return undefined;
-  const symbol = wanted === 'auto' ? AUTOMATIC_SYMBOLS[series.index % AUTOMATIC_SYMBOLS.length]! : wanted;
+  const symbol = wanted === 'auto' ? AUTOMATIC_SYMBOLS[series.index % AUTOMATIC_SYMBOLS.length]! : (single?.symbol ? single : series.marker)?.shape ?? wanted;
   const looks: readonly (Marker | undefined)[] = [series.marker, single];
   return { symbol, size: sizeOf(view, single, kit), look: looks.reduce<ShapeLook>(combine, kit.auto.marker(...colorPlace(view, point, kit))) };
 }
@@ -106,7 +106,7 @@ function hasMarkers({ type, markers, radarStyle, scatterStyle }: PlotView['plot'
 }
 
 // Symbols that are only lines are drawn in the marker's line.
-const OPEN: ReadonlySet<MarkerSymbol> = new Set<MarkerSymbol>(['x', 'star', 'plus']);
+const OPEN: ReadonlySet<MarkerView['symbol']> = new Set<MarkerView['symbol']>(['x', 'star', 'plus', 'asterisk']);
 
 function symbolPath(symbol: MarkerView['symbol'], x: number, y: number, size: number): PathData {
   const r = size / 2, line = (dx: number, dy: number): PathCommand[] => [['M', x - dx, y - dy], ['L', x + dx, y + dy]];
@@ -119,6 +119,13 @@ function symbolPath(symbol: MarkerView['symbol'], x: number, y: number, size: nu
     case 'x': return [...line(r, r), ...line(r, -r)];
     case 'star': return [...line(r, r), ...line(r, -r), ...line(0, r)];
     case 'plus': return [...line(r, 0), ...line(0, r)];
+    case 'arrowDown': return shape([-1, -1], [1, -1], [0, 1]);
+    case 'arrowRight': return shape([-1, -1], [1, 0], [-1, 1]);
+    case 'arrowLeft': return shape([1, -1], [1, 1], [-1, 0]);
+    case 'bowTie': return shape([-1, -1], [1, 1], [1, -1], [-1, 1]);
+    case 'hourglass': return shape([-1, -1], [1, -1], [-1, 1], [1, 1]);
+    case 'asterisk': return [...line(r, r), ...line(r, -r), ...line(0, r), ...line(r, 0)];
+    case 'verticalBar': return shape([-0.2, -1], [0.2, -1], [0.2, 1], [-0.2, 1]);
     case 'dash': return shape([-1, -0.2], [1, -0.2], [1, 0.2], [-1, 0.2]);
     case 'dot': return shape([0, -0.2], [1, -0.2], [1, 0.2], [0, 0.2]);
     default: return shape([-1, -1], [1, -1], [1, 1], [-1, 1]);

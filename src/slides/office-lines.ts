@@ -27,8 +27,8 @@ const OTHER_EAST_ASIAN: Heights = [1.16, 0.288];
 
 type Styles = readonly (ListStyle | undefined)[];
 
-// Whether anything does: the whole presentation, or what was brought into it from another one.
-function goesByFonts({ defaultText, masters, layouts, slides }: Presentation): boolean {
+// Whether anything is so: the whole presentation, or what was brought into it from another one.
+export function goesByFonts({ defaultText, masters, layouts, slides }: Presentation): boolean {
   const says = (style: ListStyle | undefined): boolean => style !== undefined && [style.base, ...style.levels].some((level) => level?.paragraph?.lineHeight === 'fonts');
   const inText = (text: RichText | undefined): boolean => text?.blocks.some((block) => isParagraph(block) && block.props.lineHeight === 'fonts') ?? false;
   const inDrawing = (drawing: Drawing): boolean => (drawing.type === 'group' ? drawing.children.some(inDrawing) : drawing.type === 'shape' ? says(drawing.listStyle) || inText(drawing.text)

@@ -20,3 +20,14 @@ test('what is written is read again', () => {
   const grid = gridOf({ cells: [[0, 1, { value: 'two\nlines, "quoted"' }], [2, 0, { value: -1e-7 }], [2, 2, { value: false }]] });
   expect(readDif(writeDif(createWorkbook({ sheets: [{ name: 'S', grid }] }))).sheets[0]!.grid.toJSON()).toEqual(grid.toJSON());
 });
+
+test('a line of a text may begin like a record', () => {
+  const texts = ['x\n0,9 g/kg', '"\n1,2\n"', 'a\n-1,0\nb', '"', 'end\n'];
+  const read = readDif(writeDif(createWorkbook({ sheets: [{ name: 'S', rows: [texts, ['last']] }] })));
+  expect([...read.sheets[0]!.grid.cells()].map(([, , { value }]) => value)).toEqual([...texts, 'last']);
+});
+
+test('a text whose quotes are never closed ends with the next record', () => {
+  const read = readDif(['TABLE', '0,1', '""', 'DATA', '0,0', '""', '-1,0', 'BOT', '1,0', '"open', '0,5', 'V', '-1,0', 'EOD'].join('\n'));
+  expect([...read.sheets[0]!.grid.cells()].map(([, , { value }]) => value)).toEqual(['"open', 5]);
+});

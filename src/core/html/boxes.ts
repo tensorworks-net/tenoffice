@@ -1,5 +1,5 @@
 // Lists to tick off. Google Docs and others say what is ticked in attributes for those who do not see it, with a picture of
-// a box beside it. Here it is always a box as a form has it, before the text of its item and a blank.
+// a box beside it; Notion writes '[x]'. Here it is always a box as a form has it, before the text of its item and a blank.
 import { elements, isElement, type XmlElement, type XmlNode } from '../package/xml.ts';
 
 const isBox = ({ name, attributes: { type } }: XmlElement): boolean => name === 'input' && type?.toLowerCase() === 'checkbox';
@@ -13,15 +13,25 @@ export function boxOf(item: XmlElement): XmlElement | undefined {
   return undefined;
 }
 
-export const hasBoxes = (source: string): boolean => /aria-checked|\bcheckbox\b/i.test(source);
+const isNotions = (source: string): boolean => source.includes('<!-- notionvc:');
+const WRITTEN = /^\s*\[([ xX])\]\s+/;
+
+export const hasBoxes = (source: string): boolean => /aria-checked|\bcheckbox\b/i.test(source) || isNotions(source);
 export function withBoxes<T extends XmlElement>(element: T): T {
   const children = element.children.map((node) => (isElement(node) ? withBoxes(node) : node)), own = { ...element, children };
   if (element.name !== 'li') return own;
   const { 'aria-checked': ticked } = element.attributes, box = boxOf(own);
   if (box) return { ...own, children: spaced(children, box) };
-  if (ticked === undefined) return own;
+  if (ticked === undefined) return written(own);
   const rest = children.filter((node) => !isElement(node) || node.attributes['aria-roledescription'] !== 'checkbox');
-  return { ...own, children: [{ name: 'input', attributes: { type: 'checkbox', ...(ticked === 'true' && { checked: '' }) }, children: [] } as XmlElement, ' ', ...rest] };
+  return { ...own, children: [newBox(ticked === 'true'), ' ', ...rest] };
+}
+const newBox = (isTicked: boolean): XmlElement => ({ name: 'input', attributes: { type: 'checkbox', ...(isTicked && { checked: '' }) }, children: [] });
+
+// The box is the sign of the item then.
+function written<T extends XmlElement>(item: T): T {
+  const { attributes, children: [first, ...others] } = item, [said, sign] = (typeof first === 'string' && WRITTEN.exec(first)) || [];
+  return said === undefined ? item : { ...item, attributes: { ...attributes, style: `list-style-type:none;${attributes.style ?? ''}` }, children: [newBox(sign !== ' '), ' ', (first as string).slice(said.length), ...others] };
 }
 
 const spaced = (nodes: readonly XmlNode[], box: XmlElement): XmlNode[] => nodes.flatMap((node, i): XmlNode[] => {

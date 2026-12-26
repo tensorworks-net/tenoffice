@@ -9,5 +9,5 @@ export const STRICT = 'overrideTableStyleFontSizeAndJustification';
 export function strictIfSame(settings: Settings, styles: WordDocument['styles']): Settings {
   const looks = Object.values(styles).filter(({ type }) => type === 'table').flatMap((style) => [style, ...Object.values(style.conditions ?? {})]);
   if (looks.some(({ character, paragraph }) => character?.size !== undefined || paragraph?.align !== undefined)) return settings;
-  return { ...settings, compatibility: { ...settings.compatibility, [STRICT]: '1' } };
+  return { ...settings, compatibility: { [STRICT]: '1', ...settings.compatibility } };
 }

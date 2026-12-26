@@ -50,7 +50,7 @@ test('automatic space is switched off only on the side where the styles have it'
     ...start.styles, Web: { type: 'paragraph', name: 'Web', paragraph: { spaceAfter: 'auto' } }, Child: { type: 'paragraph', name: 'Child', basedOn: 'Web', paragraph: { spaceAfter: 6 } },
     Other: { type: 'paragraph', name: 'Other', paragraph: { spaceAfter: 6 } },
   } as const;
-  const space = { spaceBefore: 6, spaceAfter: 6 }, document = { ...start, styles, body: { blocks: [paragraph('', space), ...['Web', 'Child', 'Other'].map((style) => paragraph('', { style, ...space }))] } };
+  const space = { spaceBefore: 6, spaceAfter: 6 }, document = { ...start, styles, body: { blocks: [paragraph('', space), ...['Web', 'Child', 'Other'].map((style) => paragraph('', { style, ...space, list: { id: '1', level: 0 } }))] } };
   const said = (part: string): string[] => partOf(document, part).match(/<w:spacing [^>]*w:after="120"[^>]*>/g)!;
   const plain = '<w:spacing w:before="120" w:after="120"/>', off = '<w:spacing w:before="120" w:after="120" w:afterAutospacing="0"/>';
   expect(said('/word/document.xml')).toEqual([plain, off, plain, plain]);

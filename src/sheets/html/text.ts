@@ -36,14 +36,17 @@ function trimEnd(runs: Inline[], what = /(?<! ) +$/): void {
 export function spacedAs(runs: readonly Inline[], real: string): Inline[] | undefined {
   const result: Inline[] = [];
   let at = 0;
-  for (const { text, props = {} } of runs) {
+  for (const [i, { text, props = {} }] of runs.entries()) {
     const from = at;
     for (const letter of text!.replace(/\s+/g, '')) {
       while (/\s/.test(real[at] ?? '')) at++;
       if (!real.startsWith(letter, at)) return undefined;
       at += letter.length;
     }
-    for (let spaces = text!.length - text!.trimEnd().length; spaces > 0 && /\s/.test(real[at] ?? ''); spaces--) at++;
+    // Of the spaces between two runs, this one has as many as it ends with, or all if the next one begins with none
+    let spaces = text!.length - text!.trimEnd().length;
+    if (spaces && !/^\s/.test(runs[i + 1]?.text ?? '')) spaces = Infinity;
+    for (; spaces > 0 && /\s/.test(real[at] ?? ''); spaces--) at++;
     if (at > from) result.push({ text: real.slice(from, at), props });
   }
   const last = result.at(-1);

@@ -19,7 +19,7 @@ export function codeOf(cell: PackedCell, format: Message | undefined): string | 
     case FORMAT.decimal: return decimals === undefined && !grouped ? undefined : withNegatives(digits(decimals ?? ownDecimals(value)), format);
     case FORMAT.percent: return withNegatives(`${digits(decimals ?? ownDecimals(value * 100))}%`, format);
     case FORMAT.currency: {
-      const sign = currencySign(format.text(3) ?? 'USD'), shown = sign === '$' ? '$' : `[$${sign}]`, number = digits(decimals ?? 2);
+      const shown = currencyCode(format), number = digits(decimals ?? 2);
       return format.flag(6) ? `_(${shown}* ${number}_);_(${shown}* (${number});_(${shown}* "-"??_);_(@_)` : withNegatives(`${shown}${number}`, format);
     }
     case FORMAT.scientific: return `0${(decimals ?? 2) ? `.${'0'.repeat(decimals ?? 2)}` : ''}E+00`;
@@ -31,6 +31,7 @@ export function codeOf(cell: PackedCell, format: Message | undefined): string | 
   }
 }
 
+const currencyCode = (format: Message): string => { const sign = currencySign(format.text(3) ?? 'USD'); return sign === '$' ? '$' : `[$${sign}]`; };
 // As many as the number has: up to ten, beyond which there is only what computers add.
 const ownDecimals = (value: number): number => (Number.isInteger(value) ? 0 : (Math.abs(value).toFixed(10).split('.')[1] ?? '').replace(/(?<!0)0+$/, '').length);
 
@@ -40,14 +41,14 @@ const withNegatives = (code: string, format: Message): string => NEGATIVE[format
 function customCode(format: Message): string | undefined {
   const { before, integer, fraction, after } = numberPattern(format.text(18) ?? ''), scale = format.float(19) ?? 1;
   if (!integer && !fraction) return before ? literal(before) : undefined;
-  const thousands = Math.log10(1 / scale) / 3, isPercent = /%/.test(before + after);
+  const thousands = Math.round(Math.log10(1 / scale) * 1000) / 3000;
   if (format.flag(20)) { const accuracy = (format.number(11) ?? 0) | 0; return `# ${FRACTIONS[accuracy] ?? `${'?'.repeat(Math.min(String(accuracy).length, 9))}/${accuracy}`}`; }
-  // The zeros and the spaces that fill it up are counted beside the pattern, which has # for all of its digits.
-  const count = [...integer].filter((letter) => letter !== ',').length, zeros = format.flag(36) ? count : format.flag(37) || integer.includes('0') ? 1 : 0, spaces = zeros ? 0 : format.number(28) ?? 0;
-  const whole = zeros ? '0'.repeat(zeros) : '?'.repeat(Math.min(spaces, 30)), grouped = format.flag(5) || (integer.includes(',') && format.flag(5) === undefined);
-  const places = '0'.repeat(fraction.length);
-  return `${isPercent ? literal(before.replace('%', '')) + (before.includes('%') ? '%' : '') : literal(before)}${grouped ? withGroups(whole) : whole || '#'}${places && `.${places}`}`
-    + `${Number.isInteger(thousands) && thousands > 0 ? ','.repeat(thousands) : ''}${isPercent && after.includes('%') ? `%${literal(after.replace('%', ''))}` : literal(after)}`;
+  // The pattern has the same letter for a zero and a space that fill the number up. How many there are of both, and of them zeros, is beside it.
+  const count = (field: number, most: number): number => Math.min(format.number(field) ?? most, most, 30), length = integer.replaceAll(',', '').length;
+  const width = count(28, length), zeros = count(29, width), places = count(27, fraction.length), exact = count(30, fraction.length);
+  const whole = '?'.repeat(Math.max(0, width - zeros)) + '0'.repeat(zeros) || (integer ? '0' : '#'), rest = '0'.repeat(exact) + '?'.repeat(Math.max(0, places - exact));
+  const around = (text: string): string => text.split(/([%\xa4])/).map((part) => (part === '%' ? '%' : part === '\xa4' ? currencyCode(format) : literal(part))).join('');
+  return `${around(before)}${format.flag(5) ? withGroups(whole) : whole}${fraction && `.${rest.padEnd(fraction.length, '#')}`}${Number.isInteger(thousands) && thousands > 0 ? ','.repeat(thousands) : ''}${around(after)}`;
 }
 function withGroups(digits: string): string {
   const all = digits.padStart(4, '#');

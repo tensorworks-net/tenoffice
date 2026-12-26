@@ -4,7 +4,7 @@
 import { resolveColor, toHex, type Color, type ColorContext } from '../color.ts';
 import type { KeptPart, Media, WriteOptions } from '../document/document.ts';
 import { entryOf } from '../entries.ts';
-import { elements, serialize, writeXml, writeXmlPieces, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
+import { elements, isElement, serialize, writeXml, writeXmlPieces, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
 import { lockOdf } from '../package/unlock.ts';
 import { packText, writeZip, type PackedFile, type ZipFile } from '../package/zip.ts';
 import { writeFontFace } from './character.ts';
@@ -23,6 +23,8 @@ const PREFIXES: Readonly<Record<string, string>> = {
 };
 
 // The automatic styles of content.xml, or of styles.xml for what is on master pages.
+const FAMILIES = [['style:font-name', 'fo:font-family'], ['style:font-name-asian', 'style:font-family-asian'], ['style:font-name-complex', 'style:font-family-complex']] as const;
+
 export class StyleBook {
   readonly elements: XmlElement[] = [];
   readonly #prefix: string;
@@ -70,6 +72,7 @@ export interface OutputOptions {
   readonly colors?: ColorContext;
   readonly themeFonts?: Readonly<Record<string, string>>; // '+mn-lt': 'Calibri'
   readonly flat?: boolean;
+  readonly hasOwnTheme?: boolean;          // it is a chart with colors of its own, which are not those of the theme around it
   readonly onWarning?: WriteOptions['onWarning'];
 }
 
@@ -85,6 +88,7 @@ export class OdfOutput {
   readonly flat: boolean;
   colors: ColorContext;                     // these two of the page that is being written: slides have them from their master
   themeFonts: Readonly<Record<string, string>>;
+  readonly #hasOwnTheme: boolean;
   readonly #lost = new Set<string>();
   readonly #warn: WriteOptions['onWarning'];
   readonly #fonts = new Map<string, Font>();
@@ -92,8 +96,9 @@ export class OdfOutput {
   readonly #keys = new Map<string, string>();
   readonly #objects: { readonly path: string; readonly type: string; readonly files: ReadonlyMap<string, KeptPart>; readonly inner: readonly Directory[] }[] = [];
 
-  constructor({ media, colors = {}, themeFonts = {}, flat = false, onWarning }: OutputOptions) {
+  constructor({ media, colors = {}, themeFonts = {}, flat = false, hasOwnTheme = false, onWarning }: OutputOptions) {
     this.#warn = onWarning;
+    this.#hasOwnTheme = hasOwnTheme;
     this.media = new OdfMediaWriter(media, flat);
     this.flat = flat;
     this.colors = colors;
@@ -160,9 +165,21 @@ export class OdfOutput {
   document(book: StyleBook, body: XmlElement): InnerDocument {
     const version = { 'office:version': VERSION };
     return {
-      content: xml('office:document-content', version, this.#faces, xml('office:automatic-styles', null, book.elements), body),
+      content: xml('office:document-content', version, this.#faces, xml('office:automatic-styles', null, this.#standingAlone(book.elements)), body),
       styles: xml('office:document-styles', version, xml('office:styles', null, [...this.#definitions.values()])), files: this.media.files,
     };
+  }
+
+  // In the file of a chart LibreOffice looks up no font by its name, and colors of a theme in that of the document. So the
+  // styles there say the family itself as well, and of colors that are in no such theme only what they are.
+  #standingAlone(styles: readonly XmlElement[]): readonly XmlElement[] {
+    const families = new Map([...elements(this.#faces)].map(({ attributes }) => [attributes['style:name'], attributes['svg:font-family']]));
+    const said = (attributes: XmlElement['attributes']) => Object.fromEntries(FAMILIES.flatMap(([font, family]) => { const own = families.get(attributes[font]); return own === undefined ? [] : [[family, own]]; }));
+    const isColor = (node: XmlNode): boolean => isElement(node) && /^loext:.*complex-color$/.test(node.name);
+    const alone = (node: XmlNode): XmlNode => (isElement(node) ? {
+      ...node, ...(node.name === 'style:text-properties' && { attributes: { ...node.attributes, ...said(node.attributes) } }), ...(this.#hasOwnTheme && { children: node.children.filter((child) => !isColor(child)) }),
+    } : node);
+    return styles.map((style) => ({ ...style, children: style.children.map(alone) }));
   }
 
   get #faces(): XmlElement {

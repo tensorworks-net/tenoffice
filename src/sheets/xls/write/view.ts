@@ -1,5 +1,6 @@
 // How a sheet is shown and printed, and what may be done to it.
 import type { PageSetup, Sheet, SheetView } from '../../model.ts';
+import { writeFrozen } from '../../frozen.ts';
 import { parseCell, parseRanges } from '../../refs.ts';
 import { ALLOWED, IGNORED } from '../read/view.ts';
 import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
@@ -18,11 +19,11 @@ const inches = (points: number): number => points / 72;
 export function writeView(records: RecordWriter, view: SheetView, isActive: boolean, isChart: boolean): void {
   const {
     mode = 'normal', gridLines = true, headings = true, zeros = true, formulas, rtl, gridColor, selected, zoom = 1,
-    topLeft = 'A1', split,
+    split,
   } = view;
-  const frozenRows = Math.min(view.frozenRows ?? 0, LAST_ROW), frozenColumns = Math.min(view.frozenColumns ?? 0, LAST_COLUMN);
-  const isFrozen = frozenRows > 0 || frozenColumns > 0;
-  const percent = Math.round(Math.min(Math.max(zoom, 0.1), 4) * 100), first = place(topLeft);
+  const frozen = writeFrozen({ ...view, frozenRows: Math.min(view.frozenRows ?? 0, LAST_ROW), frozenColumns: Math.min(view.frozenColumns ?? 0, LAST_COLUMN) });
+  const isFrozen = frozen.rows > 0 || frozen.columns > 0;
+  const percent = Math.round(Math.min(Math.max(zoom, 0.1), 4) * 100), first = place(frozen.topLeft);
   records.record(RECORD.Window2, (out) => {
     out.u16((formulas ? 1 : 0) | (gridLines ? 2 : 0) | (headings ? 4 : 0) | (isFrozen ? 0x108 : 0) | (zeros ? 0x10 : 0)
       | (gridColor === undefined ? 0x20 : 0)
@@ -35,9 +36,8 @@ export function writeView(records: RecordWriter, view: SheetView, isActive: bool
   if (percent !== 100) records.record(RECORD.Scl, (out) => out.u16(percent).u16(100));
   if (isChart) return;
   if (isFrozen || split) {
-    const { x = 0, y = 0 } = split ?? {}, across = isFrozen ? frozenColumns : twips(x), down = isFrozen ? frozenRows : twips(y);
-    const start = place(view.paneTopLeft ?? 'A1'), active = across ? (down ? 0 : 1) : 2;
-    const row = Math.max(start.row, isFrozen ? frozenRows : 0), column = Math.max(start.column, isFrozen ? frozenColumns : 0);
+    const { x = 0, y = 0 } = split ?? {}, across = isFrozen ? frozen.columns : twips(x), down = isFrozen ? frozen.rows : twips(y);
+    const { row, column } = place(frozen.paneTopLeft), active = across ? (down ? 0 : 1) : 2;
     records.record(RECORD.Pane, (out) => out.u16(across).u16(down).u16(row).u16(column).u16(active));
     // Each part has a selection; the one that is worked in has the real one
     for (const pane of across && down ? [3, 1, 2, 0] : across ? [3, 1] : [3, 2]) writeSelection(records, pane, view);

@@ -65,11 +65,12 @@ export const ordering: Trade<Workbook> = {
   },
   things: (document) => rowsOf(document).slice(1).flatMap(({ texts }) => texts[AT.order] || []),
   odd(document) {
-    const all = rowsOf(document), orders = all.slice(1), told = ({ texts }: Row): string => texts.join(' | ');
+    const all = rowsOf(document), orders = all.slice(1), own = (row: number): string => `=${cellName(row, AT.amount)}*2`;
+    const told = ({ row, texts }: Row): string => texts.map((text) => (text === own(row) ? 'twice that' : text)).join(' | ');
     const isWhole = ({ texts: [name, of, amount, , note] }: Row): boolean => of === `of ${name}` && amount !== '' && (note === '' || note!.endsWith(`/${name}`));
     return {
       'rows of several orders, or not all of one': orders.filter((one) => !isWhole(one)).map(told),
-      'worked out from another row': orders.filter(({ row, texts }) => texts[AT.twice] !== `=${cellName(row, AT.amount)}*2`).map(told),
+      'worked out from another row': orders.filter(({ row, texts }) => texts[AT.twice] !== own(row)).map(told),
       'empty rows between': all.flatMap(({ row }, i) => (i && row !== all[i - 1]!.row + 1 ? `behind ${all[i - 1]!.texts[AT.order]}` : [])),
       'the first row': all[0]!.texts.join() === HEADINGS.join() ? [] : [told(all[0]!)],
       'notes twice': twice(orders.flatMap(({ texts }) => texts[AT.note] || [])),

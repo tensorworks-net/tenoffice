@@ -62,8 +62,8 @@ export function shownValue(cell: PackedCell, format: Message | undefined): strin
   if (kind === 'date') return shownDate(dateOf(value), format?.text(14) || format?.text(18) || 'yyyy-MM-dd');
   if (kind === 'duration') return shownDuration(value, format);
   const decimals = decimalsOf(format), grouped = format?.flag(5) ?? false, plain = Math.abs(value) >= 1e15 || (value !== 0 && Math.abs(value) < 1e-9) ? String(value) : undefined;
-  const digits = (number: number, places = decimals): string => {
-    const text = new Intl.NumberFormat('en-US', { useGrouping: grouped, minimumFractionDigits: places ?? 0, maximumFractionDigits: places ?? 13 }).format(Math.abs(number));
+  const digits = (number: number, places = decimals, least = places ?? 0, whole = 1): string => {
+    const text = new Intl.NumberFormat('en-US', { useGrouping: grouped, minimumIntegerDigits: whole, minimumFractionDigits: least, maximumFractionDigits: places ?? 13 }).format(Math.abs(number));
     return number < 0 && /[1-9]/.test(text) ? ((format?.number(4) ?? 0) >= 2 ? `(${text})` : `-${text}`) : text;
   };
   switch (type) {
@@ -73,8 +73,10 @@ export function shownValue(cell: PackedCell, format: Message | undefined): strin
     case FORMAT.base: return value.toString(Math.min(36, Math.max(2, format?.number(8) ?? 10))).toUpperCase().padStart(Math.min(64, format?.number(9) ?? 0), '0');
     case FORMAT.rating: return '★'.repeat(Math.max(0, Math.min(5, Math.round(value))));
     case FORMAT.custom: {
-      const { before, integer, fraction, after } = numberPattern(format?.text(18) ?? ''), isPercent = /%/.test(before + after);
-      return integer || fraction ? `${before}${digits(isPercent ? value * 100 : value, fraction.length)}${after}` : digits(value);
+      const { before, integer, fraction, after } = numberPattern(format?.text(18) ?? ''), around = `${before}\n${after}`, scaled = value * (format?.float(19) ?? 1) * (around.includes('%') ? 100 : 1);
+      if (!integer && !fraction) return digits(value);
+      const [zeros, exact, places] = [format?.number(29) ?? 1, format?.number(30) ?? 0, Math.min(fraction.length, 30)];
+      return around.replaceAll('\xa4', () => currencySign(format?.text(3) ?? 'USD')).replace('\n', () => digits(scaled, places, Math.min(exact, places), Math.min(Math.max(zeros, 1), 21)));
     }
     default: return plain ?? digits(value);
   }

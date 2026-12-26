@@ -28,7 +28,7 @@ import type { PagePoint } from '../../core/paint/stack.ts';
 import { caret, type TextEdit } from '../../core/text/edit/index.ts';
 import { guarded } from '../edit/guard.ts';
 import type { WordDocument } from '../model.ts';
-import { Drawn, wordCommands, type WordInputOptions } from './commands.ts';
+import { Drawn, Fingers, wordCommands, type WordInputOptions } from './commands.ts';
 import type { WordShown } from './pointer.ts';
 import { chartAround, isDrawn, keepsPlace, textAt, type WordSelection } from './selection.ts';
 
@@ -40,11 +40,12 @@ export { isDrawn, onText, textAt, type WordSelection } from './selection.ts';
 export class WordInput extends EditorInput<WordDocument, WordSelection> implements EquationCommands<WordDocument, WordSelection> {
   readonly #editor: Editing<WordDocument, WordSelection>;
   readonly #drawn: Drawn;
+  readonly #fingers: Fingers;
   readonly newEquation: EquationCommands<WordDocument, WordSelection>['newEquation'];
   readonly onEquation: EquationCommands<WordDocument, WordSelection>['onEquation'];
 
   constructor({ through, ...options }: WordInputOptions) {
-    const drawn = new Drawn(options), commands = wordCommands(options, drawn), keepPlace = keepsPlace(options.editor);
+    const drawn = new Drawn(options), fingers = new Fingers(options), commands = wordCommands(options, drawn, undefined, fingers), keepPlace = keepsPlace(options.editor);
     super({
       ...options,
       changed: () => {
@@ -59,6 +60,7 @@ export class WordInput extends EditorInput<WordDocument, WordSelection> implemen
     }, commands);
     ({ newEquation: this.newEquation, onEquation: this.onEquation } = commands);
     this.#drawn = drawn;
+    this.#fingers = fingers;
     this.#editor = options.editor;
   }
 
@@ -68,10 +70,10 @@ export class WordInput extends EditorInput<WordDocument, WordSelection> implemen
     return this.#drawn.pointer?.shown(document, selection) ?? { document, selection };
   }
 
-  // What is painted over a page around the drawings that are selected, which they are taken by.
+  // What is painted over a page around the drawings that are selected, which they are taken by, and for a finger at the ends of selected text.
   marks(page: number, look: GripLook = {}): Scene {
     const { document, selection } = this.#editor, shown = this.#drawn.pointer?.shown(document, selection);
-    return this.#drawn.pointer?.marks(shown ?? this.shown, page, shown, look) ?? [];
+    return [...this.#drawn.pointer?.marks(shown ?? this.shown, page, shown, look) ?? [], ...(selection ? this.#fingers.marks(selection, page, look) : [])];
   }
 
   // For CSS. Undefined: over no drawing.

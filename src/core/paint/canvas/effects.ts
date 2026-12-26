@@ -3,7 +3,7 @@
 // itself is drawn far out of sight, and its shadow is moved back.
 import type { Rgba } from '../../color.ts';
 import { effectBounds, effectSource, intersection, transformRect, union } from '../bounds.ts';
-import { type Effect, IDENTITY, invertMatrix, type Matrix, multiply, type Rect, translation } from '../scene.ts';
+import { type Effect, invertMatrix, type Matrix, multiply, type Rect } from '../scene.ts';
 import { contextOf, type Layer, newLayer, scaled } from './layer.ts';
 import { type Context, matrixOf, type Painter, scaleOf } from './painter.ts';
 import { cssColor, styleOf } from './style.ts';
@@ -57,26 +57,31 @@ function smaller({ createCanvas }: Painter, layer: Layer, most: number): Layer {
   return small;
 }
 
-// The layer's silhouette in a color. All measures are pixels of the target; `place` moves or skews it there.
-function drawSilhouette(painter: Painter, layer: Layer, color: Rgba, blur: number, place: Matrix = IDENTITY): void {
-  const { context, createCanvas } = painter, { canvas, scale } = layer, most = scaleFor(layer, blur), margin = 2 * blur, [a, b, c, d, e, f] = place;
-  const isUpright = a === 1 && b === 0 && c === 0 && d === 1, x = layer.x - margin, y = layer.y - margin;
-  const soft = most < 1 && isUpright
-    ? newLayer(createCanvas, { x, y, width: canvas.width / scale + 2 * margin, height: canvas.height / scale + 2 * margin }, undefined, most) : undefined;
-  if (!soft) return castSilhouette(context, layer, color, blur, place);
+// The layer as a matrix, in pixels of the target, makes it lie there.
+function lying({ createCanvas }: Painter, { canvas, x, y, scale }: Layer, place: Matrix): Layer | undefined {
+  const width = canvas.width / scale, height = canvas.height / scale, result = newLayer(createCanvas, transformRect(place, { x, y, width, height }));
+  result?.context.transform(...place);
+  result?.context.drawImage(canvas, x, y, width, height);
+  return result;
+}
+
+// The layer's silhouette in a color, moved by so much. All measures are pixels of the target.
+function drawSilhouette(painter: Painter, layer: Layer, color: Rgba, blur: number, dx = 0, dy = 0): void {
+  const { context, createCanvas } = painter, { canvas, scale } = layer, most = scaleFor(layer, blur), margin = 2 * blur, x = layer.x - margin, y = layer.y - margin;
+  const soft = most < 1 ? newLayer(createCanvas, { x, y, width: canvas.width / scale + 2 * margin, height: canvas.height / scale + 2 * margin }, undefined, most) : undefined;
+  if (!soft) return castSilhouette(context, layer, color, blur, dx, dy);
   // In its own pixels: whether a transform moves shadows too, canvases do not agree on.
   const near = smaller(painter, layer, most), by = soft.scale;
   soft.context.setTransform(1, 0, 0, 1, 0, 0);
   castSilhouette(soft.context, { ...near, x: (near.x - soft.x) * by, y: (near.y - soft.y) * by, scale: near.scale / by }, color, blur * by);
-  context.drawImage(soft.canvas, soft.x + e, soft.y + f, soft.canvas.width / soft.scale, soft.canvas.height / soft.scale);
+  context.drawImage(soft.canvas, soft.x + dx, soft.y + dy, soft.canvas.width / soft.scale, soft.canvas.height / soft.scale);
 }
 
-function castSilhouette(context: Context, { canvas, x, y, scale }: Layer, color: Rgba, blur: number, place: Matrix = IDENTITY): void {
-  const [a, b, c, d, e, f] = multiply(translation(-AWAY, 0), place);
+function castSilhouette(context: Context, { canvas, x, y, scale }: Layer, color: Rgba, blur: number, dx = 0, dy = 0): void {
   // Shadows are placed and blurred in the canvas's own pixels, whatever the transform.
   const target = scaleOf(matrixOf(context)) || 1;
   context.save();
-  context.transform(a, b, c, d, e, f);
+  context.translate(dx - AWAY, dy);
   context.shadowColor = cssColor(color);
   context.shadowBlur = blur * target;
   context.shadowOffsetX = AWAY * target;
@@ -108,12 +113,14 @@ function drawSpread(context: Context, { canvas, x, y, scale }: Layer, by: number
 
 // ---- behind the group ----
 
-function drawShadow(painter: Painter, layer: Layer, { dx, dy, blur, color, transform = IDENTITY }: EffectOf<'shadow'>, matrix: Matrix): void {
-  // The transform and the offset are in the group's units; the layer is in pixels.
-  const { context } = painter, place = multiply(multiply(matrix, multiply(translation(dx, dy), transform)), invertMatrix(matrix));
+function drawShadow(painter: Painter, layer: Layer, { dx, dy, blur, color, transform }: EffectOf<'shadow'>, matrix: Matrix): void {
+  // The transform and the offset are in the group's units; the layer is in pixels. The canvas that Node has loses a shadow that is
+  // made narrower while it is cast from far away, so what casts it is made narrower before.
+  const { context } = painter, [a, b, c, d] = matrix, caster = transform ? lying(painter, layer, multiply(multiply(matrix, transform), invertMatrix(matrix))) : layer;
+  if (!caster) return;
   context.save();
   context.setTransform(1, 0, 0, 1, 0, 0);
-  drawSilhouette(painter, layer, color, blur * scaleOf(matrix), place);
+  drawSilhouette(painter, caster, color, blur * scaleOf(matrix), a * dx + c * dy, b * dx + d * dy);
   context.restore();
 }
 
@@ -156,7 +163,7 @@ function addInnerShadow(painter: Painter, layer: Layer, { dx, dy, blur, color }:
   const { context } = layer;
   onLayer(layer, () => {
     context.globalCompositeOperation = 'source-atop';
-    drawSilhouette({ ...painter, context }, outside, color, radius, translation(x, y));
+    drawSilhouette({ ...painter, context }, outside, color, radius, x, y);
   });
 }
 

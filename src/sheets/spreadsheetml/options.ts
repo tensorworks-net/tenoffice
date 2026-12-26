@@ -6,6 +6,7 @@ import { POINTS_PER_INCH } from '../../core/units.ts';
 import { fromR1C1, toR1C1 } from '../formula/rewrite.ts';
 import { formatOfCss } from '../html/look.ts';
 import { internFormat } from '../format.ts';
+import { readFrozen, writeFrozen } from '../frozen.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
 import type {
   AutoFilter, CellFormat, ConditionalFormat, FilterColumn, PageSetup, Sheet, SheetView, Validation,
@@ -84,14 +85,11 @@ export function readView(options: XmlElement | undefined): {
     left = numberOf(options, 'LeftColumnVisible') ?? 0;
   if (top || left) view.topLeft = cellName(top, left);
   if (across || down) {
-    if (has(options, 'FreezePanes')) {
-      if (down) view.frozenRows = down;
-      if (across) view.frozenColumns = across;
-    } else view.split = { ...(across && { x: across / TWIPS }), ...(down && { y: down / TWIPS }) };
     const row = numberOf(options, 'TopRowBottomPane') ?? 0,
-      column = numberOf(options, 'LeftColumnRightPane') ?? 0;
-    const isUsual = view.split ? !row && !column : row === (down && top + down) && column === (across && left + across); // right beside the frozen part
-    if (!isUsual) view.paneTopLeft = cellName(row, column);
+      column = numberOf(options, 'LeftColumnRightPane') ?? 0,
+      paneTopLeft = cellName(row, column);
+    if (has(options, 'FreezePanes')) Object.assign(view, readFrozen({ rows: down, columns: across, topLeft: cellName(top, left), paneTopLeft }));
+    else Object.assign(view, { split: { ...(across && { x: across / TWIPS }), ...(down && { y: down / TWIPS }) } }, (row || column) && { paneTopLeft });
   }
   // The pane one works in; the only one there is has the number 3
   const active = textOf(options, 'ActivePane') ?? '3',
@@ -111,14 +109,13 @@ export function readView(options: XmlElement | undefined): {
 }
 
 export function writeOptions({ view = {}, state, page, protection, tabColor }: Sheet, isActive: boolean): XmlElement {
-  const { frozenRows = 0, frozenColumns = 0, split, zoom, topLeft, paneTopLeft } = view,
-    isFrozen = frozenRows > 0 || frozenColumns > 0,
-    across = isFrozen ? frozenColumns : Math.round((split?.x ?? 0) * TWIPS),
-    down = isFrozen ? frozenRows : Math.round((split?.y ?? 0) * TWIPS);
-  const first = parseCell(topLeft ?? 'A1'),
-    other =
-      parseCell(paneTopLeft ?? '') ??
-      (isFrozen ? { row: (first?.row ?? 0) + frozenRows, column: (first?.column ?? 0) + frozenColumns } : START),
+  const { split, zoom } = view,
+    frozen = writeFrozen(view),
+    isFrozen = frozen.rows > 0 || frozen.columns > 0,
+    across = isFrozen ? frozen.columns : Math.round((split?.x ?? 0) * TWIPS),
+    down = isFrozen ? frozen.rows : Math.round((split?.y ?? 0) * TWIPS);
+  const first = parseCell(frozen.topLeft),
+    other = parseCell((isFrozen ? frozen : view).paneTopLeft ?? '') ?? START,
     active = parseCell(view.active ?? ''),
     pane = down ? (across ? 0 : 2) : across ? 1 : 3;
   return xml(

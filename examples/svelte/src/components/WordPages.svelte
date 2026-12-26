@@ -42,7 +42,7 @@
   }
   function paint(page: LaidPage) {
     const painted = paintPage(layout.context, page);
-    return { ...painted, scene: [...painted.scene, ...(isDrawn(selection) ? input.marks(page.index) : [])] };
+    return { ...painted, scene: selection && [...painted.scene, ...input.marks(page.index)] };
   }
 
   const accessOf = (layout: WordLayout, index: number) => async () => (await import('@tensorworks-net/tenoffice/word/layout/access')).accessPage(layout, index);
@@ -51,6 +51,7 @@
     editor,
     label: 'Document',
     layout: () => layout,
+    zoom: () => scale,
     pointAt({ clientX, clientY }) {
       const { left, top } = all.getBoundingClientRect();
       return stack.at(clientX - left, clientY - top);

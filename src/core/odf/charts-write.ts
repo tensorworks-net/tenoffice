@@ -2,11 +2,12 @@
 // styles and the theme it comes from do not go along.
 import { withoutHidden } from '../chart/filter.ts';
 import { frameOf } from '../chart/paint/shapes.ts';
-import { automatic, type Automatic } from '../chart/paint/automatic.ts';
+import { automatic, AUTOMATIC_SYMBOLS, type Automatic } from '../chart/paint/automatic.ts';
 import { entriesOf } from '../chart/paint/elements.ts';
-import type { Axis, Chart, ChartData, ChartLook, ChartTitle, DataLabel, DataLabels, DataPoint, DataTable, DataValue, ErrorBars, ExtendedPlotType, Legend, ManualLayout, Marker, Plot, PlotType, Series, TextLook } from '../chart/model.ts';
+import type { Axis, Chart, ChartData, ChartLook, ChartTitle, DataLabel, DataLabels, DataPoint, DataTable, DataValue, ErrorBars, ExtendedPlotType, LabelFit, Legend, ManualLayout, Marker, Plot, PlotType, Series, TextLook } from '../chart/model.ts';
 import type { Line, ShapeLook, TextField } from '../drawing/model.ts';
 import { OFFICE_THEME } from '../drawing/office-theme.ts';
+import type { Theme } from '../drawing/theme.ts';
 import { entryOf } from '../entries.ts';
 import { equal } from '../equal.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
@@ -16,7 +17,7 @@ import { toAddresses } from './addresses.ts';
 import { writeCharacter } from './character.ts';
 import { writeLabelBox } from './chart-looks.ts';
 import { writeView } from './chart-view.ts';
-import { AUTOMATIC, CLASSES, ERRORS, MOST_CELLS, MOST_ROWS, PIES, POSITIONS, SHAPES, SYMBOLS, TIME_UNITS, TRENDS, UNITS } from './chart-words.ts';
+import { CLASSES, ERRORS, MORE_SYMBOLS, MOST_CELLS, MOST_ROWS, PIES, POSITIONS, SHAPES, SYMBOLS, TIME_UNITS, TRENDS, UNITS } from './chart-words.ts';
 import type { OdfTarget } from './context.ts';
 import { writeDataStyle } from './data-styles.ts';
 import { writeText } from './inline.ts';
@@ -24,6 +25,7 @@ import { writeGraphicStyle } from './look.ts';
 import { OdfOutput, StyleBook, type InnerDocument } from './output.ts';
 import { plainLook } from './resolve.ts';
 import { writeDrawing } from './shapes-write.ts';
+import { themeFonts } from './theme.ts';
 import { defined, round, toBoolean, toLength, toPercent } from './values.ts';
 
 type Attributes = Record<string, string | undefined>;
@@ -44,6 +46,11 @@ export function writeChart(chart: Chart, size: Size, target: OdfTarget): InnerDo
 const NONE = { type: 'none' } as const, NO_LINE = { fill: NONE } as const;
 const NEW: ReadonlySet<PlotType> = new Set<ExtendedPlotType>(['waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map']);
 const XY: ReadonlySet<PlotType> = new Set<PlotType>(['scatter', 'bubble']);
+// Excel breaks names into lines, and never lays them on each other.
+const writeLabelFit = ({ breaks, overlaps, staggered }: LabelFit = {}, isOwn: boolean): Attributes => ({
+  'text:line-break': toBoolean(isOwn ? breaks ?? false : true), 'chart:text-overlap': overlaps ? 'true' : undefined, 'chart:try-staggering-first': staggered === 'auto' ? 'true' : undefined,
+  'chart:label-arrangement': staggered === 'even' ? 'stagger-even' : staggered === 'odd' ? 'stagger-odd' : undefined,
+});
 const NO_LABEL: Attributes = { 'chart:data-label-number': 'none', 'chart:data-label-text': 'false', 'chart:data-label-series': 'false', 'chart:data-label-symbol': 'false' };
 const cellName = (column: number, row: number): string => `$${letters(column)}$${row + 1}`;
 const letters = (column: number): string => (column >= 26 ? letters(Math.floor(column / 26) - 1) : '') + String.fromCharCode(65 + (column % 26));
@@ -57,6 +64,7 @@ class ChartWriter {
   readonly #target: OdfTarget;
   readonly #out: OdfOutput;                // of the document of the chart
   readonly #book = new StyleBook();
+  readonly #theme: Theme;
   readonly #auto: Automatic;
   readonly #columns: ChartData[] = [];                  // of the chart's own table
   readonly #headers: (string | undefined)[] = [];
@@ -69,14 +77,19 @@ class ChartWriter {
     this.#hidden = new Set(Object.entries(chart.legend?.entries ?? {}).flatMap(([entry, { hidden }]) => (hidden && /^\d+$/.test(names[Number(entry)] ?? '') ? [Number(names[Number(entry)])] : [])));
     this.#size = size.width && size.height ? size : { width: 400, height: 300 };
     this.#target = target;
-    this.#out = new OdfOutput({ media: target.out.media.all, colors: target.out.colors, themeFonts: target.out.themeFonts, flat: target.out.flat });
-    this.#auto = automatic(chart.style, target.theme ?? OFFICE_THEME, !target.inSheets); // only sheets have a background behind charts that say nothing of it
+    const { colors, minor } = chart.theme ?? {}, { out } = target;
+    this.#theme = { ...(target.theme ?? OFFICE_THEME), ...chart.theme };
+    this.#out = new OdfOutput({
+      media: out.media.all, colors: { ...out.colors, ...(colors && { theme: colors }), ...(chart.colorMap && { map: chart.colorMap }) }, themeFonts: minor ? themeFonts(this.#theme) : out.themeFonts, flat: out.flat, hasOwnTheme: colors !== undefined,
+      onWarning: ({ message }) => { out.warn(message); },
+    });
+    this.#auto = automatic(chart.style, this.#theme, !target.inSheets); // only sheets have a background behind charts that say nothing of it
   }
 
   // ---- styles ----
 
   #style(properties: Attributes, automaticLook: ShapeLook | undefined, look: ChartLook | undefined, text?: { readonly look: TextLook | undefined; readonly base: CharacterProps }, more: { readonly format?: string | undefined; readonly children?: readonly XmlElement[] } = {}): string | undefined {
-    const base = automaticLook ? plainLook(automaticLook, this.#target.theme ?? OFFICE_THEME) : undefined, { extra: _, ...own } = look ?? {};
+    const base = automaticLook ? plainLook(automaticLook, this.#theme) : undefined, { extra: _, ...own } = look ?? {};
     const line = own.line ? defined<Line>({ fill: base?.line?.fill, width: base?.line?.width, ...own.line }) : base?.line;
     // What is said nowhere is not painted, but LibreOffice has outlines of its own for that.
     const shown = automaticLook || look ? defined<ShapeLook>({ fill: own.fill ?? base?.fill, line: line ?? (automaticLook && NO_LINE), effects: own.effects }) : {};
@@ -168,7 +181,7 @@ class ChartWriter {
     return (this.#chart.shapes ?? []).map((shape) => writeDrawing({ ...shape.drawing, frame: frameOf(shape, this.#size) }, { ...this.#inside, inText: false, inSheets: false }));
   }
   get #inside(): OdfTarget {
-    return { ...this.#target, out: this.#out, book: this.#book };
+    return { ...this.#target, theme: this.#theme, out: this.#out, book: this.#book };
   }
 
   #class({ type, radarStyle }: Plot): string {
@@ -232,22 +245,28 @@ class ChartWriter {
     return elements.sort((a, b) => order(a) - order(b));
   }
 
+  // In a text or on a slide there are no cells whose format numbers could have, so that of the data is said here.
+  #format({ format, formatLinked = format === undefined }: Pick<DataLabel, 'format' | 'formatLinked'>, data: ChartData | undefined): { readonly format: string | undefined; readonly isLinked: boolean } {
+    const own = formatLinked && !this.#target.inSheets && data?.format !== 'General' ? data?.format : undefined, shown = own ?? format;
+    return { format: shown === 'General' ? undefined : shown, isLinked: formatLinked && own === undefined };
+  }
+
   #axis(axis: Axis, name: string, dimension: string, plot: Plot, categories: string | undefined): XmlElement {
     const ticks = (level: 'major' | 'minor', mark: Axis['majorTicks'] = level === 'major' ? 'cross' : 'none'): Attributes =>
       ({ [`chart:tick-marks-${level}-inner`]: toBoolean(mark === 'inside' || mark === 'cross'), [`chart:tick-marks-${level}-outer`]: toBoolean(mark === 'outside' || mark === 'cross') });
+    const first = this.#chart.series.find((series) => series.plot === plot.id), { format, isLinked } = this.#format(axis, dimension === 'x' ? first?.categories : plot.grouping === 'percentStacked' ? undefined : first?.values);
     const dates = axis.baseTimeUnit !== undefined || axis.majorTimeUnit !== undefined || axis.minorTimeUnit !== undefined, at = axis.crossesAt, [majorUnit, minorUnit] = dates ? [] : [axis.majorUnit, axis.minorUnit], bars = plot.type === 'bar';
     const properties: Attributes = {
       'chart:display-label': toBoolean(axis.labels !== 'none' && !axis.hidden), 'chart:logarithmic': toBoolean(axis.logBase !== undefined), 'chart:reverse-direction': toBoolean(axis.reversed ?? false),
       'chart:minimum': text(axis.min), 'chart:maximum': text(axis.max), 'chart:interval-major': text(majorUnit), 'chart:interval-minor-divisor': majorUnit && minorUnit ? String(Math.max(1, Math.round(majorUnit / minorUnit))) : undefined,
       ...ticks('major', axis.majorTicks), ...ticks('minor', axis.minorTicks), 'chart:axis-position': at === 'min' ? 'start' : at === 'max' ? 'end' : typeof at === 'number' ? String(at) : name === 'secondary-y' ? 'end' : '0',
-      'chart:axis-label-position': axis.labels === 'low' ? 'outside-start' : axis.labels === 'high' ? 'outside-end' : 'near-axis', 'chart:visible': axis.hidden ? 'false' : 'true', 'chart:link-data-style-to-source': toBoolean(axis.formatLinked ?? axis.format === undefined),
+      'chart:axis-label-position': axis.labels === 'low' ? 'outside-start' : axis.labels === 'high' ? 'outside-end' : 'near-axis', 'chart:visible': axis.hidden ? 'false' : 'true', 'chart:link-data-style-to-source': toBoolean(isLinked),
       'chart:gap-width': dimension === 'y' && bars ? String(plot.gapWidth ?? 150) : undefined, 'chart:overlap': dimension === 'y' && bars ? String(plot.overlap ?? (plot.grouping === 'stacked' || plot.grouping === 'percentStacked' ? 100 : 0)) : undefined,
       // The axis of the values says in the model where it crosses, between two categories or in the middle of one.
       'loext:major-origin': dimension === 'x' && axis.type !== 'value' ? (this.#chart.axes.find(({ id }) => id === axis.crosses)?.betweenCategories ? '0.5' : '0') : undefined,
       ...(axis.displayUnits && typeof axis.displayUnits.unit === 'string' && { 'loext:display-units': 'true', 'loext:display-units-built-in-unit': UNITS.write(axis.displayUnits.unit) }),
-      'chart:tick-mark-position': dimension === 'x' ? 'at-axis' : undefined, 'text:line-break': dimension === 'x' ? 'true' : undefined,
+      'chart:tick-mark-position': dimension === 'x' ? 'at-axis' : undefined, ...(dimension === 'x' && axis.type !== 'value' && writeLabelFit(axis.labelFit, this.#chart.rules === 'libreOffice')),
     };
-    const format = axis.format && axis.format !== 'General' ? axis.format : undefined;
     const grid = (level: 'major' | 'minor', look: ChartLook | undefined): XmlElement | undefined => look &&
       xml('chart:grid', { 'chart:style-name': this.#style({}, level === 'major' ? this.#auto.axis : this.#auto.minorGridlines, look), 'chart:class': level });
     return xml('chart:axis', {
@@ -269,7 +288,7 @@ class ChartWriter {
     const label = this.#target.inSheets && series.name?.formula ? toAddresses(series.name.formula) : header === undefined || !values ? undefined : `local-table.${/\$[A-Z]+/.exec(/[^:]*$/.exec(values)?.[0] ?? '')?.[0]}$1`;
     const lineless = type === 'stock' || plot.scatterStyle === 'none' || plot.scatterStyle === 'marker', automaticLook = lineless ? { line: NO_LINE } : isLine ? this.#auto.line(series.index, count) : this.#auto.filled(series.index, count, plot.threeD);
     const smooth = series.smooth ?? plot.smooth ?? /^smooth/.test(plot.scatterStyle ?? ''), marker = this.#marker(series.marker, plot, series, count), line = { ...automaticLook.line, ...series.line };
-    const labels = this.#labels(series.labels ?? plot.labels, pie), secondary = plot.axes?.[1] !== undefined && plot.axes[1] !== primary.axes?.[1] && axes.some(({ id }) => id === plot.axes![1]);
+    const labels = this.#labels(series.labels ?? plot.labels, series, pie), secondary = plot.axes?.[1] !== undefined && plot.axes[1] !== primary.axes?.[1] && axes.some(({ id }) => id === plot.axes![1]);
     const properties: Attributes = {
       ...(isLine && marker.properties), ...(type === 'scatter' && { 'chart:lines': toBoolean(line.fill?.type !== 'none') }), ...(isLine && { 'chart:interpolation': smooth ? 'cubic-spline' : 'none' }),
       'chart:pie-offset': pie && series.explosion ? String(series.explosion) : undefined, ...labels?.properties, 'chart:solid-type': plot.threeD && series.shape ? SHAPES.write(series.shape) : undefined,
@@ -301,7 +320,7 @@ class ChartWriter {
     const elements = Array.from({ length: Math.min(length, MOST_ROWS) }, (_, i): XmlElement => {
       const point: DataPoint | undefined = series.points?.[i], labels = series.labels?.points?.[i] ?? (series.labels?.showRange ? {} : undefined), words = this.#words(series, i);
       if (!point && !varied && !labels) return xml('chart:data-point');
-      const look: ChartLook = varied ? (isLine ? this.#auto.line(i, length) : this.#auto.filled(i, length, plot.threeD)) : {}, shown = labels && this.#labels({ ...series.labels, ...labels }, pie, words !== undefined), marker = point?.marker && this.#marker({ ...series.marker, ...point.marker }, plot, series, length);
+      const look: ChartLook = varied ? (isLine ? this.#auto.line(i, length) : this.#auto.filled(i, length, plot.threeD)) : {}, shown = labels && this.#labels({ ...series.labels, ...labels }, series, pie, words !== undefined), marker = point?.marker && this.#marker({ ...series.marker, ...point.marker }, plot, series, length);
       const { extra: __, ...own } = point ?? {}, { x, y, xEdge } = labels?.layout ?? {};
       const style = this.#style({ ...marker?.properties, 'chart:pie-offset': pie ? text(point?.explosion) : undefined, ...(labels?.hidden ? NO_LABEL : shown?.properties) }, varied ? look : undefined,
         defined<ChartLook>({ fill: isLine ? point?.marker?.fill ?? own.fill ?? (varied ? look.line?.fill : undefined) : own.fill ?? (varied ? series.fill : undefined), line: own.line ?? (varied ? series.line : undefined), effects: own.effects }), shown && { look: shown.text, base: { size: this.#chart.font?.size ?? 10 } }, { format: shown?.format, ...(shown && { children: shown.children }) });
@@ -328,36 +347,36 @@ class ChartWriter {
   }
 
   #labelText(text: RichText, series: Series, index: number, look: TextLook | undefined): XmlElement {
-    const { values, categories, name, labels } = series, known: Readonly<Record<string, ChartData | undefined>> = { VALUE: values, YVALUE: values, XVALUE: categories, CATEGORYNAME: categories, CELLRANGE: labels?.range };
-    const pieces = piecesOf(text, (field) => (field === 'SERIESNAME' ? name?.values[0] : entryOf(known, field)?.values[index]));
-    return xml('text:p', null, this.#spans(pieces, this.#font(look, { size: this.#chart.font?.size ?? 10 })));
+    const { values, categories, name, labels } = series, value = values?.values[index], category = categories?.values[index], ofRange = labels?.range && (labels.range.values[index] ?? '');
+    const known: Readonly<Record<string, DataValue | undefined>> = { VALUE: value, YVALUE: value, XVALUE: category, CATEGORYNAME: category, SERIESNAME: name?.values[0], CELLRANGE: ofRange };
+    return xml('text:p', null, this.#spans(piecesOf(text, (field) => entryOf(known, field)), this.#font(look, { size: this.#chart.font?.size ?? 10 }), true));
   }
 
-  // LibreOffice wants each piece of it in a span whose style says all that its letters are like.
-  #spans(pieces: readonly Piece[], font: CharacterProps): XmlElement[] {
-    return pieces.map(({ text, props }) => text === '\n' ? xml('text:line-break') : xml('text:span', { 'text:style-name': this.#book.style('text', [this.#character({ ...font, ...props })]) }, text));
+  // LibreOffice wants each piece of it in a span whose style says all that its letters are like, and a new line of a label too.
+  #spans(pieces: readonly Piece[], font: CharacterProps, isLabel = false): XmlElement[] {
+    return pieces.map(({ text, props }) => (text === '\n' ? isLabel ? xml('text:span', null, text) : xml('text:line-break') : xml('text:span', { 'text:style-name': this.#book.style('text', [this.#character({ ...font, ...props })]) }, text)));
   }
 
   #marker(marker: Marker | undefined, plot: Plot, series: Series, count: number): { readonly properties: Attributes; readonly fill?: ChartLook['fill'] } {
     const has = plot.type === 'scatter' ? !['line', 'smooth', 'none'].includes(plot.scatterStyle ?? '') : plot.type === 'radar' ? plot.radarStyle === 'marker' : plot.markers ?? false;
     const wanted = marker?.symbol ?? (has ? 'auto' : 'none');
     if (wanted === 'none') return { properties: { 'chart:symbol-type': 'none' } };
-    const symbol = wanted === 'auto' || wanted === 'picture' ? AUTOMATIC[series.index % AUTOMATIC.length]! : wanted, size = toLength(marker?.size ?? 7);
-    const look = plainLook({ ...this.#auto.marker(series.index, count) }, this.#target.theme ?? OFFICE_THEME), fill = marker?.fill ?? look.fill;
-    return { properties: { 'chart:symbol-type': 'named-symbol', 'chart:symbol-name': SYMBOLS.write(symbol), 'chart:symbol-width': size, 'chart:symbol-height': size }, ...(fill && { fill }) };
+    const symbol = wanted === 'auto' || wanted === 'picture' ? AUTOMATIC_SYMBOLS[series.index % AUTOMATIC_SYMBOLS.length]! : wanted, size = toLength(marker?.size ?? 7);
+    const look = plainLook({ ...this.#auto.marker(series.index, count) }, this.#theme), fill = marker?.fill ?? look.fill;
+    return { properties: { 'chart:symbol-type': 'named-symbol', 'chart:symbol-name': MORE_SYMBOLS.write(marker?.shape) ?? SYMBOLS.write(symbol), 'chart:symbol-width': size, 'chart:symbol-height': size }, ...(fill && { fill }) };
   }
 
-  #labels(labels: DataLabel | undefined, pie: boolean, hasWords = false): { readonly properties: Attributes; readonly children: readonly XmlElement[]; readonly text: TextLook; readonly format: string | undefined } | undefined {
+  #labels(labels: DataLabel | undefined, { values }: Series, pie: boolean, hasWords = false): { readonly properties: Attributes; readonly children: readonly XmlElement[]; readonly text: TextLook; readonly format: string | undefined } | undefined {
     if (!labels || labels.hidden) return undefined;
-    const { showValue, showPercent, showCategory, showSeries, showLegendKey, separator, position, format, formatLinked } = labels;
+    const { showValue, showPercent, showCategory, showSeries, showLegendKey, separator, position } = labels, { format, isLinked } = this.#format(labels, showValue && !showPercent ? values : undefined);
     if (!showValue && !showPercent && !showCategory && !showSeries && !hasWords) return undefined;
     const between = separator ?? (pie ? '\n' : ', ');
     return {
       properties: {
         'chart:data-label-number': showValue && showPercent ? 'value-and-percentage' : showPercent ? 'percentage' : showValue ? 'value' : 'none', 'chart:data-label-text': toBoolean(showCategory ?? false), 'chart:data-label-series': toBoolean(showSeries ?? false),
-        'chart:data-label-symbol': toBoolean(showLegendKey ?? false), 'chart:label-position': POSITIONS.write(position), 'chart:link-data-style-to-source': toBoolean(formatLinked ?? format === undefined), ...writeLabelBox(labels, this.#out.rgb.bind(this.#out)),
+        'chart:data-label-symbol': toBoolean(showLegendKey ?? false), 'chart:label-position': POSITIONS.write(position), 'chart:link-data-style-to-source': toBoolean(isLinked), ...writeLabelBox(labels, this.#out.rgb.bind(this.#out)),
       },
-      children: [xml('chart:label-separator', null, xml('text:p', null, between === '\n' ? xml('text:line-break') : between))], text: labels, format: format === 'General' ? undefined : format,
+      children: [xml('chart:label-separator', null, xml('text:p', null, between === '\n' ? xml('text:line-break') : between))], text: labels, format,
     };
   }
 

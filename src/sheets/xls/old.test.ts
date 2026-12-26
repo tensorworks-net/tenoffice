@@ -210,5 +210,6 @@ test('Excel 95: a pane begins in a column that there is', async () => {
   const { sheets: [sheet] } = await five(
     [0x23e, (out) => out.u16(0x0e).u16(0).u16(0).u32(0)], [0x41, (out) => out.u16(0).u16(2).u16(2).u16(0x4000).u16(2)],
   );
-  expect(sheet!.view).toMatchObject({ frozenRows: 2, paneTopLeft: 'A3' });
+  expect(sheet!.view).toMatchObject({ frozenRows: 2 });
+  expect(sheet!.view!.paneTopLeft).toBeUndefined();           // it is right below what is frozen
 });

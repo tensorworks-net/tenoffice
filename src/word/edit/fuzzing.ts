@@ -53,7 +53,7 @@ export const STARTS: readonly (() => WordDocument)[] = [
 // One of everything that a selection can begin or end in, or go over.
 export const everything = (): WordDocument => document([
   paragraph([run('before '), inline('footnote', { content: { blocks: [paragraph([inline('noteMark'), run(' the note')])] } } satisfies Partial<Note>), run(' it '), run('unseen', { hidden: true }), run(' and on')]),
-  table([[{ text: 'wide', props: { span: 2 } }, 'c'], [{ text: 'tall', props: { merge: 'start' } }, 'e', { blocks: [paragraph('deep'), table([['in one', 'in two']]), paragraph('below')] }], [{ props: { merge: 'continue' } }, 'h', 'last']]),
+  table([[{ text: 'wide', props: { span: 2 } }, 'c'], [{ text: 'tall', props: { merge: 'start' } }, 'e', { blocks: [paragraph('deep'), table([['in one', 'in two']]), paragraph('below')] }], [{ props: { merge: 'continue' } }, 'half', 'last']]),
   paragraph([run('fill '), inline('controlStart', { kind: 'text', id: '7' } satisfies Partial<ControlStart>), run('this in'), inline('controlEnd'), run(' or '), inline('controlStart', { kind: 'richText', id: '8', placeholder: true } satisfies Partial<ControlStart>),
     run('choose', { style: 'PlaceholderText' }), inline('controlEnd'), run(' page '), inline('fieldStart', { instruction: 'PAGE' } satisfies Partial<FieldStart>), run('3'), inline('fieldEnd'), run('.')]),
   block('controlStart', { kind: 'richText', id: '9' } satisfies Partial<ControlStart>), paragraph('around'), table([['held']]), paragraph('it'), block('controlEnd'),
