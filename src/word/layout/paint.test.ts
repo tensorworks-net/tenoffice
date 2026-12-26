@@ -153,7 +153,7 @@ test('page borders made of pictures are drawn by what was loaded for them, and s
 });
 
 test('a row of fixed height cuts its text off, and a hidden row is not there if its text is hidden as well', () => { // AcademicLetter_TP10067035.dotx
-  const row = (text: string, props: object, own: object = {}) => ({ props, cells: [{ props: {}, content: richText([paragraph([run(text, own)])]) }] });
+  const row = (text: string, props: object, own: object = {}) => ({ props, cells: [{ props: {}, content: richText([{ ...paragraph([run(text, own)]), mark: own }]) }] });
   const table = { type: 'table', block: true, columns: [30], props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } },
     rows: [row('one two three', { height: { points: 12, rule: 'exactly' } }), row('hidden', { hidden: true }, { hidden: true }),
     row('last', { hidden: true })] } as unknown as Block;
@@ -170,6 +170,17 @@ test('a row of fixed height cuts its text off, and a hidden row is not there if 
   expect(clips).toEqual([['L', 30, 12]]);
   expect(texts.join(' ')).not.toContain('hidden');
   expect(texts.at(-1)).toBe('last');
+});
+
+test('a hidden row stays, empty, if the mark of one of its paragraphs is not hidden', () => { // asked of Word 2021
+  const row = (text: string, props: object, own: object = {}, mark: object = {}) => ({ props, cells: [{ props: {}, content: richText([{ ...paragraph([run(text, own)]), mark }]) }] });
+  const topOfLast = (mark: object): number => {
+    const rows = [row('unseen', { hidden: true, height: { points: 20, rule: 'exactly' } }, { hidden: true }, mark), row('last', {})];
+    const texts = flat(scenes([{ type: 'table', block: true, columns: [90], props: {}, rows } as unknown as Block, paragraph('')])[0]!).flatMap((item) => (item.type === 'text' ? [{ text: item.text, y: item.y + item.at[1] }] : []));
+    expect(texts.map(({ text }) => text)).toEqual(['last']);
+    return texts[0]!.y;
+  };
+  expect(topOfLast({}) - topOfLast({ hidden: true })).toBeCloseTo(20);
 });
 
 const inLine = (drawing: object, more: object = {}) =>

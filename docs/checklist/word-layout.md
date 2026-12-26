@@ -47,6 +47,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Borders and shading, joined for equal neighbors, with a line between, the bar
 - [x] Frames and drop caps, in the text and in the margin, with text around them
 - [x] Hidden text and hidden paragraph marks
+- [x] A hidden row stays if the mark of a paragraph in it is not hidden, as in Word 2021
 - [x] A break that clears what floats (`w:br w:clear`), on the left, the right or both sides
 
 ## Tables (§17.4)

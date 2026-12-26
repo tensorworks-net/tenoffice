@@ -243,12 +243,13 @@ export class Formatter {
       ...(old && { edited: { before: new WeakRef(old), rows: edit!.rows } }) };
   }
 
-  // Word hides a row that is to be hidden only if all text in it is hidden too (AcademicLetter_TP10067035.dotx).
-  #showsText({ cells }: TableRow, resolved: ResolvedRow): boolean {
+  // Word hides a row that is to be hidden only if all text in it is hidden too, and the marks of all its paragraphs (AcademicLetter_TP10067035.dotx,
+  // and asked with seven rows). Without the marks of what was deleted, rows stay whose text is all gone; only one that is itself deleted is not there.
+  #showsAnything({ cells }: TableRow, resolved: ResolvedRow): boolean {
     const { document } = this.sheet, shows = (blocks: readonly Block[], place: Place): boolean => blocks.some((block) => {
       if (!isParagraph(block)) return (block as unknown as Table).rows?.some((row) => row.cells.some(({ content }) => shows(content.blocks, place))) ?? false;
       const around = resolveParagraph(document, block.props, place);
-      return this.#hasVisible({ ...block, content: block.content.filter(({ props }) => !resolveRun(document, props, around).props.hidden) });
+      return this.#markShown(block) || this.#hasVisible({ ...block, content: block.content.filter(({ props }) => !resolveRun(document, props, around).props.hidden) });
     });
     return cells.some(({ content }, c) => shows(content.blocks, resolved.cells[c]!.place));
   }
@@ -263,7 +264,7 @@ export class Formatter {
     const { props } = resolved, { markup } = this.options, base = this.#linesInCells ? grid : gridInCells(grid);
     const { cells } = source, styleOf = (c: number, at: 0 | -1): string | undefined => (cells[c] ? this.#styleOf(cells[c].content.blocks.at(at)) : this.sheet.paragraphStyle);
     const format: RowFormat = {
-      props: !isShown(props, markup) ? { ...props, hidden: true } : this.#rowProps(props.hidden && this.#showsText(source, resolved) ? { ...props, hidden: false } : props),
+      props: !isShown(props, markup) ? { ...props, hidden: true } : this.#rowProps(props.hidden && this.#showsAnything(source, resolved) ? { ...props, hidden: false } : props),
       cells: resolved.cells.map((cell, c): CellFormat => {
         const { margins = {} } = cell.props, gone = props.deleted ?? cell.props.deleted, changed = markup === 'all' ? gone
           ?? props.inserted ?? cell.props.inserted : undefined;
