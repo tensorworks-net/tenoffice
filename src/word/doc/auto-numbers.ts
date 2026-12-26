@@ -157,7 +157,7 @@ export class AutoNumbers {
       // The indents, which the paragraph has as well, make no difference, nor does the number of a font that is not there.
       key: Array.from(value).map((byte, index) => ((index >= INDENTS && index < INDENTS + 4) || (!font && index >= FONT && index < FONT + 2) ? 0 : byte)).join(), includesAbove: (bits & INCLUDES_ABOVE) !== 0, before: isBullet ? '' : text(0, before), after: isBullet ? text(0, Math.max(1, before)) : text(before, after),
       level: {
-        start: word(10), format: isBullet ? 'bullet' : NUMBER_FORMATS.read(format) ?? 'decimal', ...(align && align !== 'start' && { align }), follow: bits & HANGS ? 'tab' : 'space',
+        start: word(10), format: isBullet ? 'bullet' : NUMBER_FORMATS.read(format) ?? 'decimal', ...(align && align !== 'start' && { align }), room: { width: word(INDENTS) / 20, distance: word(INDENTS + 2) / 20 },
         ...(Object.keys(character).length && { character }),
       },
     };

@@ -180,7 +180,7 @@ export function writeLists(definitions: Readonly<Record<string, ListDefinition>>
 const firstOf = (start: number): number => Math.max(0, Math.min(0x7fff, start)); // no list begins with more
 // What numbers of lists cannot be, though those of pages and notes can.
 const NEAREST: Readonly<Record<string, string>> = { decimalHalfWidth: 'decimal', decimalFullWidth2: 'decimalFullWidth', hex: 'decimal', chicago: 'decimal' }, LOST = ['custom', 'hex', 'chicago'];
-function putLevel(to: Bytes, { start = 1, format, text, align = 'start', follow = 'tab', restart, legal, tentative, paragraph = {}, character = {} }: ListLevel, index: number, bullet: number, context: WriteContext): void {
+function putLevel(to: Bytes, { start = 1, format, text, align = 'start', follow = 'tab', room, restart, legal, tentative, paragraph = {}, character = {} }: ListLevel, index: number, bullet: number, context: WriteContext): void {
   // '%1.' is the number of the first level and a point; the places of the numbers are listed as well. None is of a level below.
   const places: number[] = [];
   let letters = '';
@@ -195,7 +195,8 @@ function putLevel(to: Bytes, { start = 1, format, text, align = 'start', follow 
   if (LOST.includes(format)) context.lost('Numbers in a format of their own');
   // A bullet is one letter. More of them are a number that does not count.
   const written = format === 'bullet' && letters.length > 1 ? 'none' : entryOf(NEAREST, format) ?? format;
-  to.u32(firstOf(start)).u8(NUMBER_FORMATS.write(written) ?? 0, ALIGNS.indexOf(align) | (legal ? 4 : 0) | (restart !== undefined ? 8 : 0) | (tentative ? 0x80 : 0));
-  to.u8(...Array.from({ length: MOST_LEVELS }, (_, i) => places[i] ?? 0)).u8(FOLLOWS.indexOf(follow)).u32(0, 0).u8(chpx.length, papx.length, restart ?? 0, 0);
+  to.u32(firstOf(start)).u8(NUMBER_FORMATS.write(written) ?? 0, ALIGNS.indexOf(align) | (legal ? 4 : 0) | (restart !== undefined ? 8 : 0) | (room ? 0x40 : 0) | (tentative ? 0x80 : 0));
+  to.u8(...Array.from({ length: MOST_LEVELS }, (_, i) => places[i] ?? 0)).u8(FOLLOWS.indexOf(follow));
+  to.u32(...[room?.distance ?? 0, room?.width ?? 0].map((points) => Math.max(0, Math.round(points * 20)))).u8(chpx.length, papx.length, restart ?? 0, 0);
   to.bytes(papx).bytes(chpx).u16(letters.length).text(letters);
 }

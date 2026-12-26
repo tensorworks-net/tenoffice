@@ -356,6 +356,8 @@ test('words of a level that have no number, as Word writes them', () => {
   expect(level('\\levellegal\\levelnorestart')).toMatchObject({ legal: true, restart: 0, character: { bold: true, italic: false } });
   expect(level('\\levellegal0\\levelnorestart0')).not.toHaveProperty('legal');
   expect(level('\\levellegal0\\levelnorestart0')).not.toHaveProperty('restart');
+  expect(level('\\levelold\\levelspace120\\levelindent360')).toMatchObject({ room: { width: 18, distance: 6 } });
+  expect(level('\\levelspace120\\levelindent360')).not.toHaveProperty('room');
 });
 
 test('a bullet has no number, though its text has a place for one', () => {
@@ -499,4 +501,14 @@ test('in text of complex scripts, words with an a are about the other scripts', 
   // Text of Latin letters, and bytes in the character set of the font that shows them.
   expect(props('\\rtlch\\fcs1 \\ab\\af4\\afs60 \\ltrch\\fcs0 \\fs18\\f1 a')).toEqual({ font: { latin: 'Times', other: 'Times', complex: 'David' }, boldComplex: true, size: 9, sizeComplex: 30 });
   expect(texts(read("{\\ltrch\\fcs1 \\af0 \\rtlch\\fcs0 \\f4 \\'f9\\'ec}").body)).toEqual(['של']);
+});
+
+test('the numbers of old lists have a room, those of an outline the one that the section says', () => { // asked Word 2021
+  const rooms = (rtf: string): unknown => Object.values(read(rtf).listDefinitions).flatMap(({ levels }) => levels.map(({ text, room }) => [text, room]));
+  const number = (kind: string): string => `\\pard{\\*\\pn\\${kind}\\pndec\\pnstart1{\\pntxta .}}a\\par`, level = '{\\*\\pnseclvl1\\pndec\\pnindent360\\pnsp100{\\pntxta )}}';
+  expect(rooms(number('pnlvlbody\\pnindent720'))).toEqual([['%1.', { width: 36, distance: 0 }]]);
+  expect(rooms(number('pnlvlbody'))).toEqual([['%1.', { width: 0, distance: 0 }]]);
+  expect(rooms(number('pnlvl1'))).toEqual([['%1.', { width: 36, distance: 0 }]]);
+  expect(rooms(`\\sectd${level}${number('pnlvl1\\pnindent1440')}`)).toEqual([['%1)', { width: 18, distance: 5 }]]);
+  expect(rooms(`\\sectd${level}a\\sect\\sectd${number('pnlvl1')}`)).toEqual([['%1.', { width: 36, distance: 0 }]]);
 });

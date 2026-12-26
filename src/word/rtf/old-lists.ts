@@ -17,6 +17,7 @@ export interface OldNumber {
   readonly before: string;
   readonly after: string;
   readonly start: number;
+  readonly room: { readonly width: number; readonly distance: number };
   readonly align?: 'center' | 'end';
   readonly includes?: boolean;             // the numbers of the levels above
   readonly restarts?: boolean;             // only the section does
@@ -28,12 +29,12 @@ const OLD_FORMATS: Readonly<Record<string, string>> = {
   ...Object.fromEntries(Object.entries(NOTE_FORMATS).filter(([ending]) => ending.length > 3).map(([ending, format]) => [`pn${ending}`, format])),
 };
 const OLD_LOOK = /^pn(f|fs|cf|b|i|caps|scaps|strike|ul\w*)$/; // of the number, under the names of the words for text
-const SIMPLE = 10, BULLETS = 11;
+const SIMPLE = 10, BULLETS = 11, OUTLINE_ROOM = 36;
 
 // `done` is told null for a paragraph that shows no number while its list goes on.
 export function oldNumber(reader: Reader, done: (number: OldNumber | null) => void, property: Lookup): Destination {
-  const number: Mutable<OldNumber> = { level: SIMPLE, format: '', before: '', after: '', start: 1, character: {} };
-  let isNone = false;
+  const number: Mutable<Omit<OldNumber, 'room'>> = { level: SIMPLE, format: '', before: '', after: '', start: 1, character: {} };
+  let isNone = false, width: number | undefined, distance = 0;
   const setLevel = (level: number): void => {
     number.level = Math.min(BULLETS, Math.max(1, level));
     if (number.level === BULLETS) [number.isBullet, number.format] = [true, BULLET];
@@ -49,6 +50,8 @@ export function oldNumber(reader: Reader, done: (number: OldNumber | null) => vo
         case 'pntxtb': reader.enter(capture((text) => { number.before = text; }, () => codepageOfLabel(number.format))); break;
         case 'pntxta': reader.enter(capture((text) => { number.after = text; }, () => codepageOfLabel(number.format))); break;
         case 'pnstart': number.start = value ?? 1; break;
+        case 'pnindent': width = (value ?? 0) / 20; break;
+        case 'pnsp': distance = (value ?? 0) / 20; break;
         case 'pnqc': number.align = 'center'; break;
         case 'pnqr': number.align = 'end'; break;
         case 'pnprev': number.includes = true; break;
@@ -63,7 +66,7 @@ export function oldNumber(reader: Reader, done: (number: OldNumber | null) => vo
       return true;
     },
     // Some leave the kind of number out where the bullet is said as if it were what is after one.
-    close: (group) => done(isNone ? null : { ...number, format: number.format || (/[^\s\w().,:;\-]/.test(number.before + number.after) ? 'none' : 'decimal'), character: group.character }),
+    close: (group) => done(isNone ? null : { ...number, room: { width: width ?? (number.level > LEVELS ? 0 : OUTLINE_ROOM), distance }, format: number.format || (/[^\s\w().,:;\-]/.test(number.before + number.after) ? 'none' : 'decimal'), character: group.character }),
   };
 }
 
@@ -92,6 +95,8 @@ interface Place {
 
 // Makes lists of them, as the paragraphs come.
 export class OldLists {
+  // What the section says of the numbers of an outline: that is so, whatever their paragraphs say.
+  readonly outline = new Map<number, OldNumber>();
   readonly #reader: Reader;
   readonly #bullets = new Map<string, string>();
   #numbers: Row | undefined;               // ends at the first paragraph that is in no list
@@ -104,11 +109,12 @@ export class OldLists {
 
   // The list of the next paragraph, which may have none. `saved` is the number that the file shows for programs that cannot
   // count. It tells what no word does: where the count starts anew, and whether the numbers of the levels above are shown.
-  next(number: OldNumber | null | undefined, saved: string): ListOf | undefined {
-    if (!number) {
-      if (number === undefined) this.#numbers = undefined;
+  next(said: OldNumber | null | undefined, saved: string): ListOf | undefined {
+    if (!said) {
+      if (said === undefined) this.#numbers = undefined;
       return undefined;
     }
+    const number = { ...said, ...this.outline.get(said.level), level: said.level };
     if (number.isBullet) return { id: this.#bullet(number), level: 0 };
     const isSimple = number.level > LEVELS, level = isSimple ? 0 : number.level - 1;
     let row = isSimple ? this.#numbers : this.#outline;
@@ -153,10 +159,10 @@ export class OldLists {
     return list;
   }
 
-  #level({ format, before, after, align, character }: OldNumber, front: string, index: number, start?: number): ListLevel {
+  #level({ format, before, after, room, align, character }: OldNumber, front: string, index: number, start?: number): ListLevel {
     const props = characterOf(character, this.#reader), isBullet = format === BULLET, isSymbol = character.fonts?.latin !== undefined && this.#reader.symbolFontOf(character.fonts.latin) !== undefined;
     return {
-      format, text: isBullet ? (isSymbol ? toSymbols(before) : before) || '•' : `${front}%${index + 1}${after}`, ...(start !== undefined && { start }), ...(align && { align }),
+      format, room, text: isBullet ? (isSymbol ? toSymbols(before) : before) || '•' : `${front}%${index + 1}${after}`, ...(start !== undefined && { start }), ...(align && { align }),
       ...(Object.keys(props).length && { character: props }),
     };
   }

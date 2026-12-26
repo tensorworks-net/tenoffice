@@ -205,3 +205,11 @@ test('what reads drawings is loaded where there are any, whoever has them', asyn
   expect(await drawingsOf(ground('<w:background w:color="FF0000"/>'))).toBeUndefined();
   expect(await drawingsOf(ground('<w:background w:color="FF0000">\n<v:background><v:fill/></v:background></w:background>'))).toBeDefined();
 });
+
+test('the room of a number from before Word 97', () => {
+  const file = (legacy: string) => documentOf('<w:p/>', { numbering: `<w:numbering><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/>${legacy}</w:lvl></w:abstractNum></w:numbering>` });
+  const document = file('<w:legacy w:legacy="1" w:legacySpace="120" w:legacyIndent="360"/>');
+  expect(document.listDefinitions['0']!.levels[0]!.room).toEqual({ width: 18, distance: 6 });
+  expect(partOf(document, '/word/numbering.xml')).toContain('<w:legacy w:legacy="1" w:legacySpace="120" w:legacyIndent="360"/>');
+  expect(file('<w:legacy w:legacy="0" w:legacyIndent="360"/>').listDefinitions['0']!.levels[0]).not.toHaveProperty('room');
+});

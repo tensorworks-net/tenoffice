@@ -233,7 +233,7 @@ export class Formatter {
     const part = this.sheet.document.settings.textRules === 'writer' ? 1 : Math.min(1, style.size / Math.max(high, 0.1)), width = own * part, height = high * part;
     return {
       ...(picture === undefined ? { text } : { image: picture, width, height }), style,
-      ...(level.align && { align: level.align }), ...(level.follow && { follow: level.follow }), ...(level.distance !== undefined && { distance: level.distance }),
+      ...(level.align && { align: level.align }), ...(level.follow && { follow: level.follow }), ...(level.distance !== undefined && { distance: level.distance }), ...(level.room && { room: level.room }),
     };
   }
 

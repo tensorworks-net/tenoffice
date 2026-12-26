@@ -67,7 +67,7 @@ it('puts what is said about all text into the styles that are based on nothing',
   expect(styles['Normal']).toMatchObject({ character: { size: 12 }, paragraph: { spaceAfter: 8 } });
 });
 it('writes lists with their levels and what single ones change', () => {
-  const levels = [{ start: 3, format: 'upperRoman', text: '%1.', paragraph: { indentStart: 36, indentFirst: -18 } }, { start: 1, format: 'decimal', text: '%1-%2)', follow: 'space' as const, character: { bold: true } }];
+  const levels = [{ start: 3, format: 'upperRoman', text: '%1.', paragraph: { indentStart: 36, indentFirst: -18 } }, { start: 1, format: 'decimal', text: '%1-%2)', follow: 'space' as const, room: { width: 18, distance: 6 }, character: { bold: true } }];
   const { listDefinitions, lists, body } = trip([paragraph('a', { list: { id: '2', level: 1 } })], {
     listDefinitions: { a: { type: 'multi', levels } }, lists: { 1: { definition: 'a' }, 2: { definition: 'a', overrides: { 0: { start: 5 } } } },
   });

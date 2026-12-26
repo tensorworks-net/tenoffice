@@ -9,7 +9,7 @@ import { readCharacter, writeCharacter } from './character.ts';
 import { flag, ignored, isOn, property, readProps, text, value, word, words, writeChildren, type Codec, type Codecs } from './codec.ts';
 import { numbersFor, type ReadContext, type WriteContext } from './context.ts';
 import { readParagraphProps, writeParagraphProps } from './paragraph.ts';
-import { integer, numberFormat } from './values.ts';
+import { integer, measure, numberFormat, toMeasure } from './values.ts';
 
 type Picture = Pick<ListLevel, 'picture' | 'pictureSize'>;
 type Numbering = Pick<WordDocument, 'listDefinitions' | 'lists'>;
@@ -35,7 +35,9 @@ const LEVEL: Codecs<ListLevel> = {
   'w:suff': word('follow', words({ tab: 'tab', space: 'space', nothing: 'nothing' })),
   'w:lvlText': property('text', ({ attributes }) => attributes['w:val'] ?? '', (inner, name) => xml(name, { 'w:val': LEVEL_TEXT.exec(inner)![0] })),
   'w:lvlPicBulletId': nothing, // below
-  'w:legacy': null,
+  'w:legacy': property('room', ({ attributes: { 'w:legacy': on, 'w:legacySpace': distance, 'w:legacyIndent': width } }) =>
+    (isOn(on) ? { width: measure(width) ?? 0, distance: measure(distance) ?? 0 } : undefined),
+    ({ width, distance }, name) => xml(name, { 'w:legacy': 1, 'w:legacySpace': toMeasure(distance), 'w:legacyIndent': toMeasure(width) })),
   'w:lvlJc': word('align', words({ left: 'start', start: 'start', center: 'center', right: 'end', end: 'end' })),
   'w:pPr': property('paragraph', readParagraphProps, (props, _, context) => writeParagraphProps(props, undefined, context)),
   'w:rPr': property('character', readCharacter, (props, _, context) => writeCharacter(props, context)),

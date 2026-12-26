@@ -484,6 +484,7 @@ export interface ListLevel {
   readonly align?: 'start' | 'center' | 'end';
   readonly follow?: 'tab' | 'space' | 'nothing';
   readonly distance?: number;              // the text starts at its indent, or this far behind a number that is too long for that, whatever `follow` says: OpenOffice before version 3
+  readonly room?: { readonly width: number; readonly distance: number }; // instead of `follow`, as before Word 97: the number has this width, or that of the hanging indent, and at least the distance behind it
   readonly restart?: number;               // after this level (counted from 1); 0: never
   readonly legal?: boolean;                // all numbers in decimal
   readonly style?: string;                 // the paragraph style that goes with it

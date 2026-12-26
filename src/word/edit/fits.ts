@@ -98,7 +98,7 @@ const EMBEDS: Shape = byType<Exclude<WordEmbed, { type: 'math' }> | TextField | 
 
 const LOOKS = { character: CHARACTERS, paragraph: PARAGRAPHS, table: TABLE_PROPS, row: ROW, cell: CELL };
 const LEVEL = objectOf<ListLevel>({ format: WORD, text: TEXT }, {
-  start: INTEGER, customFormat: TEXT, align: WORD, follow: WORD, distance: NUMBER, restart: INTEGER, style: TEXT, picture: TEXT, pictureSize: objectOf<At<ListLevel, 'pictureSize'>>({ width: NUMBER, height: NUMBER }, {}),
+  start: INTEGER, customFormat: TEXT, align: WORD, follow: WORD, distance: NUMBER, room: objectOf<At<ListLevel, 'room'>>({ width: NUMBER, distance: NUMBER }, {}), restart: INTEGER, style: TEXT, picture: TEXT, pictureSize: objectOf<At<ListLevel, 'pictureSize'>>({ width: NUMBER, height: NUMBER }, {}),
   paragraph: PARAGRAPHS, character: CHARACTERS, extra: XML,
 });
 const NOTE_LINES = objectOf<NoteSeparator>({}, { first: CONTENT, continued: CONTENT, notice: CONTENT });

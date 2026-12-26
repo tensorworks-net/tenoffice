@@ -44,10 +44,12 @@ describe('numbers that paragraphs have of their own', () => {
 
   it('become a list, whose levels can include the number above', () => {
     const numbers = new AutoNumbers([]), one = paragraph(10, '', '.', 8), two = paragraph(2, '.', '', 12);
+    (one[0]!.value as Uint8Array).set([104, 1, 40], 12);
     expect([one, two, two, one].map((prls) => numbers.next(prls))).toEqual([0, 1, 1, 0].map((level) => ({ list: { id: '1', level } })));
     const { listDefinitions, lists } = numbers.result();
     expect(lists).toEqual({ 1: { definition: '0' } });
     expect(listDefinitions['0']!.levels.map(({ format, text }) => [format, text])).toEqual([['decimal', '%1.'], ['decimal', '%1.%2']]);
+    expect(listDefinitions['0']!.levels[0]!.room).toEqual({ width: 18, distance: 2 });
   });
   it('bring what stands after the number above, where a level has nothing before its own', () => {
     const numbers = new AutoNumbers([]);

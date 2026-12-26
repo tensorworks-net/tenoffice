@@ -125,7 +125,7 @@ function writeDefinition({ type, name, styleLink, restartAfterBreak, levels: own
 }
 
 // {\leveltext\'02\'00.;}{\levelnumbers\'01;}: the length of the text, where a small number stands for each level's, and where these are.
-function writeLevel({ start = 0, format, text, align = 'start', follow = 'tab', restart, legal, style, picture, tentative, paragraph = {}, character = {} }: ListLevel, numbers: Numbers, pictures: string[]): string {
+function writeLevel({ start = 0, format, text, align = 'start', follow = 'tab', room, restart, legal, style, picture, tentative, paragraph = {}, character = {} }: ListLevel, numbers: Numbers, pictures: string[]): string {
   const number = numberOfFormat(format), jc = Math.max(0, ALIGN.indexOf(align)), places: number[] = [], parts: string[] = [], hex = (value: number): string => `\\'${value.toString(16).padStart(2, '0')}`;
   let length = 0;
   for (const part of text.split(/(%[1-9])/)) {
@@ -142,7 +142,7 @@ function writeLevel({ start = 0, format, text, align = 'start', follow = 'tab', 
   const look = writeCharacter(font?.symbol === undefined ? character : { ...character, font: { symbol: font.symbol } }, numbers);
   if (picture !== undefined && !pictures.includes(picture)) pictures.push(picture);
   return `{\\listlevel\\levelnfc${number}\\levelnfcn${number}\\leveljc${jc}\\leveljcn${jc}\\levelfollow${Math.max(0, FOLLOW.indexOf(follow))}\\levelstartat${start}${tentative ? '\\lvltentative' : ''}`
-    + `${picture === undefined ? '' : `\\levelpicture${pictures.indexOf(picture)}`}${legal ? '\\levellegal1' : ''}${restart === 0 ? '\\levelnorestart1' : ''}\\levelspace0\\levelindent0`
+    + `${picture === undefined ? '' : `\\levelpicture${pictures.indexOf(picture)}`}${legal ? '\\levellegal1' : ''}${restart === 0 ? '\\levelnorestart1' : ''}${room ? '\\levelold1' : ''}\\levelspace${twipsOf(room?.distance ?? 0)}\\levelindent${twipsOf(room?.width ?? 0)}`
     + `{\\leveltext${hex(Math.min(255, length))}${parts.join('')};}{\\levelnumbers${places.map(hex).join('')};}${look}${named === undefined ? '' : `\\s${named}`}${writeParagraph(paragraph, numbers)}}`;
 }
 

@@ -128,6 +128,12 @@ export interface LayoutParagraph {
   readonly compatibility?: LineCompatibility;
 }
 
+// The label stands in a room of its own, and the text begins where that ends: as wide as this, as the hanging indent, or as
+// the label with the distance behind it, whichever is most.
+export interface LabelRoom {
+  readonly width: number;
+  readonly distance: number;
+}
 export interface LayoutLabel {
   readonly text?: string;
   readonly image?: string;
@@ -136,6 +142,7 @@ export interface LayoutLabel {
   readonly follow?: 'tab' | 'space' | 'nothing';
   readonly tab?: number;                   // where the text after the tab starts, if not at the indent
   readonly distance?: number;              // instead of `follow`: the text starts at its indent, or this far behind a label that is too long for that
+  readonly room?: LabelRoom;               // likewise
   readonly width?: number;                 // a picture's
   readonly height?: number;
 }

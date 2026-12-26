@@ -80,6 +80,7 @@ export const DESTINATIONS: Readonly<Record<string, Enter>> = {
   field: fieldGroup, fldinst: fieldCode, fldrslt: fieldResult, datafield: fieldData, formfield: formField,
   xe: indexEntry, tc: (reader) => contentsEntry(reader, true), tcn: (reader) => contentsEntry(reader, false),
   pn: (reader) => oldNumber(reader, (number) => { reader.editParagraph().numbering = number; }, property),
+  pnseclvl: (reader, value) => oldNumber(reader, (number) => { if (number && value) reader.oldLists.outline.set(value, number); }, property),
   ...each('listtext pntext', (reader) => newStory(reader, ({ blocks }) => { reader.number = blocks.flatMap((block) => (block.type === 'paragraph' ? (block as { readonly content: Reader['number'] & {} }).content : [])); }, { piece: true })),
   pict: picture,
   shppict: through,
@@ -115,7 +116,7 @@ export const DESTINATIONS: Readonly<Record<string, Enter>> = {
   },
 
   // What nothing is made of, or what was found beforehand: theme.ts.
-  ...each('themedata colorschememapping nonshppict nonesttables comment shprslt mmathPict generator filetbl rsidtbl pnseclvl latentstyles datastore password xmlnstbl wgrffmtfilter pgptbl '
+  ...each('themedata colorschememapping nonshppict nonesttables comment shprslt mmathPict generator filetbl rsidtbl latentstyles datastore password xmlnstbl wgrffmtfilter pgptbl '
     + 'pgdsctbl private operator1 ebcstart ebcend nextfile objalias objsect objtime objname oleclsid xmlopen xmlclose falt gridtbl keycode', SKIP),
 };
 

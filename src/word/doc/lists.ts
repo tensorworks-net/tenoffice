@@ -33,7 +33,7 @@ export function readLists(data: Uint8Array | undefined, overrides: Uint8Array | 
   const pictures: { position: number; level: Mutable<ListLevel> }[] = [], listDefinitions: Record<string, ListDefinition> = {}, lists: Record<string, List> = {};
   const readLevel = (reader: Reader, index: number, style?: string): ListLevel => {
     const start = reader.i32(), format = NUMBER_FORMATS.read(reader.u8()) ?? 'decimal', bits = reader.u8(), places = reader.bytes(9);
-    const follow = reader.u8(), characterSize = reader.skip(8).u8(), paragraphSize = reader.u8(), restart = reader.u8();
+    const follow = reader.u8(), distance = reader.u32() / 20, width = reader.u32() / 20, characterSize = reader.u8(), paragraphSize = reader.u8(), restart = reader.u8();
     reader.skip(1);
     const { props } = readParagraph(readPrls(reader.bytes(paragraphSize)), context);
     const raw = readCharacter(readPrls(reader.bytes(characterSize)), context, () => false), character = characterProps(raw);
@@ -41,6 +41,7 @@ export function readLists(data: Uint8Array | undefined, overrides: Uint8Array | 
     const level: Mutable<ListLevel> = {
       start, format, text: [...text].map((char, i) => (places.includes(i + 1) && char.charCodeAt(0) < 9 ? `%${char.charCodeAt(0) + 1}` : char)).join(''),
       align: ALIGNS[bits & 3] ?? 'start', ...(FOLLOWS[follow] && follow && { follow: FOLLOWS[follow] }), ...(bits & 4 && { legal: true }),
+      ...(bits & 0x40 && { room: { width, distance } }),
       ...(bits & 8 && restart !== index && { restart }), ...(bits & 0x80 && { tentative: true }), ...(style !== undefined && { style }),
       ...(Object.keys(props).length && { paragraph: props }), ...(Object.keys(character).length && { character }),
     };

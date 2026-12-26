@@ -108,3 +108,8 @@ test('on a narrow screen columns give way as far as their longest words let them
   expect(widthsOf(narrowedEdges(format, [0, 100, 200], 145, needsOf(rows)))).toEqual([65, 80]);
   expect(narrowedEdges(format, [0, 100, 200], 60, needsOf(rows)).at(-1)).toBeCloseTo(60);
 });
+
+test('columns that no row has a cell in take no room', () => {
+  const row: Row = { cells: [[20, 60], [20, 60]], props: { columnsAfter: 1 } };
+  expect(fitted([row, row])).toEqual([...near([60, 60]), 0]);
+});

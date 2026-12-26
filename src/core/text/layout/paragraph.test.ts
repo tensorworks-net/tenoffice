@@ -390,6 +390,12 @@ describe('labels', () => {
       { indentStart: 20, indentFirst: -20, defaultTabSize: 36, label: { text: '10.10.', style } }))).toEqual([['10.10.', 0],
       ['a', 36]]);
   });
+  test('a label may have a room of its own, which the text is behind', () => { // asked Word 2021 with 360 numbers that have w:legacy
+    const of = (width: number, distance: number, more: Partial<LayoutParagraph> = {}, align?: 'center' | 'end'): unknown =>
+      places(layout('a', 200, { ...more, label: { text: '1.', style, room: { width, distance }, ...(align && { align }) } })).filter(([text]) => text).map(([, x]) => x);
+    expect([of(36, 0), of(0, 0), of(36, 30), of(18, 0, { indentStart: 50, indentFirst: -50 })]).toEqual([[0, 36], [0, 10], [0, 40], [0, 50]]);
+    expect([of(36, 0, {}, 'end'), of(36, 10, {}, 'end'), of(36, 0, {}, 'center'), of(18, 6, {}, 'center')]).toEqual([[26, 36], [16, 36], [13, 36], [2, 18]]);
+  });
   test('the indent may be no tab stop, or none after a label that a regular one comes before', () => { // asked of Word 2021 with 11 indents
     const starts = (hangingStop?: 'late' | 'never') => [[54, -36], [54, -18], [15, -15]].map(([indentStart, indentFirst]) =>
       places(layout('a', 200, { indentStart, indentFirst, label, compatibility: { ...(hangingStop && { hangingStop }) } }))[1]![1]);

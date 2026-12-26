@@ -163,7 +163,10 @@ class ParagraphLayouter {
       text = label.text && symbols ? symbolText(symbols, label.text) : label.text;
     const { font, options: features } = settingOf(style), shape = symbols && label.text ? symbolShape(symbols, label.text) : undefined;
     const letters = labelText(text ?? '', style, this.paragraph, fonts), width = label.width ?? (shape ? shape.width * font.size : letters.fragment.width);
-    const frame = roomOfBorder(style.border), x = frame + (label.align === 'end' ? start - width - 2 * frame : label.align === 'center' ? start - width / 2 - frame : start), right = x + width + frame;
+    const frame = roomOfBorder(style.border), whole = width + 2 * frame, indent = this.paragraph.indentStart ?? 0;
+    const room = label.room && Math.max(indent - start, label.room.width, whole + label.room.distance), spare = room === undefined ? 0 : room - label.room!.distance;
+    const x = start + frame + (label.align === 'end' ? spare - whole : label.align === 'center' ? Math.min((room ?? 0) / 2, spare - (room === undefined ? 0 : whole / 2)) - whole / 2 : 0);
+    const right = x + width + frame;
     const extents = letters.heights.map((metrics) => fontExtent(metrics, this.mode)), extent = label.height !== undefined ? { ascent: label.height, descent: 0 }
       : { ascent: Math.max(...extents.map(({ ascent }) => ascent)), descent: Math.max(...extents.map(({ descent }) => descent)) };
     const common = { start: 0, end: 0, style };
@@ -179,11 +182,12 @@ class ParagraphLayouter {
       },
     }];
     let end = right;
-    if (label.distance !== undefined) end = Math.max(end + label.distance, this.paragraph.indentStart ?? 0);
+    if (room !== undefined) end = start + room;
+    else if (label.distance !== undefined) end = Math.max(end + label.distance, indent);
     else if (label.follow === 'space') end += fonts.width(' ', font, features);
     else if (label.follow !== 'nothing') {
       const stop: TabStop = label.tab !== undefined ? { at: label.tab } : isOnSlide(compatibility?.lineHeight)
-        ? { at: this.paragraph.indentStart ?? 0 } : this.filler.stopAfter(end, true, true);
+        ? { at: indent } : this.filler.stopAfter(end, true, true);
       if (stop.at > end && stop.at <= limit) end = stop.at;
     }
     if (end > right) placements.push({ x: right, end, extent: NOTHING,

@@ -23,7 +23,7 @@ function levelText(coded: string): string {
 
 function listLevel(reader: Reader, property: Lookup, done: (level: ListLevel) => void): Destination {
   const level: Mutable<ListLevel> = { start: 1, format: 'decimal', text: '' };
-  let picture: number | undefined;
+  let picture: number | undefined, isOld = false, width = 0, distance = 0;
   reader.setCharacter({});
   reader.setParagraph({});
   return {
@@ -41,7 +41,10 @@ function listLevel(reader: Reader, property: Lookup, done: (level: ListLevel) =>
         case 'levelpicture': picture = value; break;
         case 'leveltext': reader.enter(capture((text) => { level.text = levelText(text); }, () => codepageOfLabel(level.format))); break;
         case 'levelnumbers': reader.enter({ word: () => false }); break;
-        case 'levelold': case 'levelprev': case 'levelprevspace': case 'levelspace': case 'levelindent': case 'levelpicturenosize': break;
+        case 'levelold': isOld = given !== 0; break;
+        case 'levelindent': width = value / 20; break;
+        case 'levelspace': distance = value / 20; break;
+        case 'levelprev': case 'levelprevspace': case 'levelpicturenosize': break;
         default: return property(reader, word, given);
       }
       return true;
@@ -54,7 +57,7 @@ function listLevel(reader: Reader, property: Lookup, done: (level: ListLevel) =>
       if (level.format === 'bullet') level.text = level.text.replace(/%[1-9]/g, ''); // some have a place for a number that there is not
       if (level.format === 'bullet' && font !== undefined && reader.symbolFontOf(font) !== undefined) level.text = toSymbols(level.text);
       const shown = picture === undefined ? undefined : reader.listPictures[picture];
-      done({ ...level, ...(style !== undefined && { style }), ...shown, ...(Object.keys(paragraph).length && { paragraph }), ...(Object.keys(character).length && { character }) });
+      done({ ...level, ...(isOld && { room: { width, distance } }), ...(style !== undefined && { style }), ...shown, ...(Object.keys(paragraph).length && { paragraph }), ...(Object.keys(character).length && { character }) });
     },
   };
 }

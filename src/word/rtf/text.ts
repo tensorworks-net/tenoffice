@@ -119,6 +119,7 @@ export const ACTIONS: Readonly<Record<string, Action>> = {
     if (borders && !reader.sectionBegun && reader.isBody) document.page = { ...document.page, borders };
     reader.sectionBegun = true;
     reader.newSection();
+    reader.oldLists.outline.clear();
   },
   // Tables.
   trowd: newRow,
