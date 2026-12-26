@@ -18,6 +18,8 @@ const cases = (title: string, command: typeof deleteBackward, rows: Record<strin
   });
 
 cases('Backspace', deleteBackward, {
+  'nothing over the start of a control': ['ab\n«|c\n»d\n', 'ab\n«|c\n»d\n'],
+  'nor if the text before that has no mark': ['ab«|c\n»d\n', 'ab«|c\n»d\n'],
   'takes the letter before': ['ab|c\n', 'a|c\n'],
   'takes a letter as a reader counts': ['a👨‍👩‍👧|c\n', 'a|c\n'],
   'takes a word and the spaces after it': ['one two |three\n', 'one |three\n', 'word'],
@@ -41,6 +43,8 @@ cases('Backspace', deleteBackward, {
 });
 
 cases('Delete', deleteForward, {
+  'nothing over the start of a control': ['ab|\n«c\n»d\n', 'ab|\n«c\n»d\n'],
+  'nor if the text before that has no mark': ['ab|«c\n»d\n', 'ab|«c\n»d\n'],
   'takes the letter after': ['a|bc\n', 'a|c\n'],
   'takes a word': ['|one two\n', '|two\n', 'word'],
   'joins paragraphs': ['ab|\ncd\n', 'ab|cd\n'],

@@ -161,6 +161,9 @@ const deleteToward = (document: unknown, selection: TextSelection, unit: Unit, d
   let step = stepFrom(text, offset, unit, direction);
   // At a table, an empty paragraph gives way; the table stays.
   if (step && unit !== 'text' && isBlockAt(text, step.from)) step = isParagraph(here) && !here.content.length ? { from: offset, to: offset + 1 } : undefined;
+  // Text without a mark is apart from what comes after it. Between the two there is nothing to be taken away, and no way to the other.
+  const isApart = step && (direction > 0 ? isParagraph(here) && here.open && step.from >= paragraphEnd(text, index) : step.to < blockStarts(text)[index]! && isUnmarkedEnd(text, step.to));
+  if (isApart && unit !== 'text') step = undefined;
   if (!step) return { ops: [], selection };
   const all = deletion(text, step.from, step.to);
   // If all goes that is behind text without a mark, that needs none to be apart from it.
