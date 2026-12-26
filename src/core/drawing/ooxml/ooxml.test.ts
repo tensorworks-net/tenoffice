@@ -46,6 +46,8 @@ describe('fills', () => {
       .toMatchObject({ angle: 90, scaled: false, rotateWithShape: true, stops: [{ at: 0 }, { at: 1 }] });
     expect(fill('<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs></a:gsLst><a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path></a:gradFill>'))
       .toMatchObject({ path: 'circle', focus: { left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 } });
+    const stops = '<a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs></a:gsLst>', bare = readFill(element(`<x><a:gradFill>${stops}</a:gradFill></x>`), contexts().read);
+    expect(bare).toMatchObject({ angle: 90 }); // where nothing is said, it goes down
   });
 
   test('pictures keep what is not understood, with what it refers to', () => {

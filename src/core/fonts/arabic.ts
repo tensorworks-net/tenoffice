@@ -8,6 +8,16 @@ const RIGHT = 1, LEFT = 2, DUAL = 3, CAUSING = 4, TRANSPARENT = 5; // places in 
 const FORMS = { isol: new Set(['isol']), fina: new Set(['fina']), medi: new Set(['medi']), init: new Set(['init']) } as const;
 export const JOINED_FORMS = ['isol', 'fina', 'medi', 'init'] as const;
 
+// Whether the letters before and after a place in a text join. Marks on them do not part them.
+export function joins(text: string, at: number): boolean {
+  let before = at - 1, after = at;
+  while (before >= 0 && joiningType(text.charCodeAt(before)) === TRANSPARENT) before--;
+  while (after < text.length && joiningType(text.charCodeAt(after)) === TRANSPARENT) after++;
+  if (before < 0 || after >= text.length) return false;
+  const first = joiningType(text.charCodeAt(before)), second = joiningType(text.charCodeAt(after));
+  return (first === DUAL || first === LEFT || first === CAUSING) && (second === DUAL || second === RIGHT || second === CAUSING);
+}
+
 // For each character the feature with its form, or undefined for one that has none.
 export function joinedForms(codes: readonly number[]): (ReadonlySet<string> | undefined)[] {
   const before = new Array<boolean>(codes.length).fill(false), after = new Array<boolean>(codes.length).fill(false);

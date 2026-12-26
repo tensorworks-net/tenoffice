@@ -33,7 +33,7 @@ export interface SheetTarget extends DrawingTarget {
   readonly headerPictures: HeaderPictureWriter;
 }
 
-const MOST_MERGES = 1027;
+const MOST_MERGES = 1026;
 
 // How high a row is that says nothing, in points.
 export const usualHeight = ({ size = 10 }: CellFont): number =>
@@ -66,6 +66,7 @@ export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): vo
       | (outline.summaryRight === false ? 0 : 0x80)
       | (page.fitWidth !== undefined || page.fitHeight !== undefined ? 0x100 : 0));
   writePage(records, page);
+  writeHeaderFooter(records, page);
   const background = sheet.background === undefined ? undefined : entryOf(workbook.media, sheet.background);
   if (background && !writeBitmap(records, background)) losses.add('background');
   writeProtection(records, sheet);
@@ -92,7 +93,7 @@ export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): vo
   }
   kept.write(records, 'queries', id);
   const sounds = kept.get(partName('phonetics', id));
-  if (sounds) records.out.bytes(renumberFont(sounds, (font) => styles.font(font)));
+  if (sounds) records.out.bytes(renumberFont(sounds, (font) => styles.font(font, true)));
   writeConditions(rules, sheet, index);
   for (const { range: text, link } of hyperlinks) {
     const range = parseRange(text);
@@ -109,7 +110,6 @@ export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): vo
   writeTab(records, sheet, palette);
   writeFeatures(records, sheet);
   writeTables(rules, sheet, index, tableNumber);
-  writeHeaderFooter(records, page);
   records.record(RECORD.EOF);
 }
 

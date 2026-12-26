@@ -2,7 +2,7 @@
 // (WOFF) and of PowerPoint (EOT). WOFF2 is not read: it needs a Brotli decoder with its dictionary, larger than all of
 // the rest, and documents do not embed it.
 import { unzlib } from '../package/inflate.ts';
-import { unpackMtx } from './mtx.ts';
+import { extra } from './extras.ts';
 
 export class FontError extends Error {
   override name = 'FontError';
@@ -80,14 +80,18 @@ function tables<P>(isCff: boolean, places: ReadonlyMap<string, P>, read: (place:
 // Embedded OpenType, which PowerPoint calls .fntdata.
 const isEot = (data: Uint8Array): boolean => data.length > 82 && viewOf(data).getUint16(34, true) === EOT_MAGIC;
 const COMPRESSED = 0x4, XORED = 0x10000000;
+// Whether `unwrapFont` needs what extras.ts calls 'unpack'.
+export const isPackedEot = (data: Uint8Array): boolean => isEot(data) && (viewOf(data).getUint32(12, true) & COMPRESSED) !== 0;
 
 function unwrapEot(data: Uint8Array, view: DataView): Uint8Array<ArrayBuffer> {
   const size = view.getUint32(4, true), flags = view.getUint32(12, true), start = data.length - size;
   const font = data.slice(Math.max(0, start), start + size);
   if (flags & XORED) for (let i = 0; i < font.length; i++) font[i]! ^= 0x50;
   if (!(flags & COMPRESSED)) return font;
+  const unpack = extra('unpack');
+  if (!unpack) throw new FontError('What unpacks this font has not been loaded yet');
   try {
-    const tables = unpackMtx(font);
+    const tables = unpack(font);
     return writeSfnt(tables, tables.has('CFF ') ? OPENTYPE : TRUETYPE);
   } catch (error) {
     if (error instanceof RangeError) throw new FontError(`The embedded font is damaged: ${error.message}`);

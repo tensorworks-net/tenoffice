@@ -5,7 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CellFormat, Comparison, ConditionalFormat, ConditionalRule, DataBar, Threshold } from '../model.ts';
 import {
-  escape, escapeInline, flag, flagOn, integer, isYes, readColor, readFields, textElement, unescape, words, writeColor,
+  escape, escapeInline, flag, flagOn, integer, isYes, readColor, readFields, refs, textElement, unescape, words, writeColor,
   writeFields, type Fields,
 } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
@@ -71,7 +71,7 @@ export function readConditions(
         .map((inner) => textContent(child(inner, 'x14:id')).trim())
         .find(Boolean);
       if (id && rule.type === 'bar') bars.set(id.toUpperCase(), result.length);
-      result.push(conditionOf(attribute(group, 'sqref') ?? '', group, element, rule, Number(priority), format));
+      result.push(conditionOf(refs.read(attribute(group, 'sqref') ?? ''), group, element, rule, Number(priority), format));
     }
   }
   for (const group of elements(child(extension, 'x14:conditionalFormattings'), 'x14:conditionalFormatting')) {
@@ -93,7 +93,7 @@ export function readConditions(
       } else if (rule && priority !== undefined) {
         result.push(
           conditionOf(
-            textContent(child(group, 'xm:sqref')).trim(),
+            refs.read(textContent(child(group, 'xm:sqref')).trim()),
             group, element, rule,
             Number(priority),
             dxf && readDifferential(dxf),
@@ -236,7 +236,7 @@ export function writeConditions(
     elements: groups(old).map((group) =>
       xml(
         'x:conditionalFormatting',
-        { sqref: group[0]!.ranges, pivot: group[0]!.pivot },
+        { sqref: refs.write(group[0]!.ranges), pivot: group[0]!.pivot },
         group.map((one) => {
           const { priority, stop, format, rule } = one;
           return writeRule(
@@ -262,7 +262,7 @@ export function writeConditions(
                 format && isNew(one) && writeDifferential(format, 'x14:dxf'),
               );
             }),
-            xml('xm:sqref', null, group[0]!.ranges),
+            xml('xm:sqref', null, refs.write(group[0]!.ranges)),
           ),
         ),
       ),

@@ -22,7 +22,7 @@ export interface DecodedText {
 }
 
 export function decodeBytes(bytes: Uint8Array, charset: number): DecodedText {
-  if (charset === SYMBOL) return { text: String.fromCharCode(...Array.from(bytes, (byte) => (byte < 32 ? byte : 0xf000 + byte))), from: Array.from({ length: bytes.length + 1 }, (_, i) => i) };
+  if (charset === SYMBOL) return { text: Array.from(bytes, (byte) => String.fromCharCode(byte < 32 ? byte : 0xf000 + byte)).join(''), from: Array.from({ length: bytes.length + 1 }, (_, i) => i) };
   const decoder = new TextDecoder(ENCODINGS[charset] ?? 'windows-1252');
   if (!TWO_BYTES.includes(charset)) return { text: decoder.decode(bytes), from: Array.from({ length: bytes.length + 1 }, (_, i) => i) };
   let text = '';

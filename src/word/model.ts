@@ -117,6 +117,7 @@ export interface AnchorPosition {
   readonly relativeTo: 'margin' | 'page' | 'column' | 'character' | 'paragraph' | 'line' | 'leftMargin' | 'rightMargin' | 'insideMargin' | 'outsideMargin' | 'topMargin' | 'bottomMargin';
   readonly offset?: number;
   readonly align?: 'left' | 'center' | 'right' | 'top' | 'bottom' | 'inside' | 'outside';
+  readonly above?: 'space' | 'gap';        // of 'paragraph': counted from the top of the space above it, or of all that is between it and the one before (OpenDocument)
   readonly percent?: number;               // counts before `offset`, which is then for programs that do not know it
 }
 
@@ -275,6 +276,8 @@ export interface TableProps {
   readonly width?: TableWidth;
   readonly align?: 'start' | 'center' | 'end';
   readonly indent?: number;
+  readonly spaceBefore?: number;           // above and below it, as paragraphs have it. Only OpenDocument knows that
+  readonly spaceAfter?: number;
   readonly layout?: 'fixed' | 'auto';
   readonly borders?: TableBorders;
   readonly shading?: Shading;
@@ -339,7 +342,10 @@ export type TextDirection = 'horizontal' | 'down' | 'up' | 'eastAsian' | 'horizo
 
 // ---- sections ----
 
-export type PageMargins = Pick<SectionProps, 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'headerDistance' | 'footerDistance'>;
+// OpenDocument says where the text begins by what is above it: a header of at least that height, together with the gap
+// between it and the text, which stays however high the header becomes.
+export interface HeaderRoom { readonly least: number; readonly gap: number }
+export type PageMargins = Pick<SectionProps, 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'headerDistance' | 'footerDistance' | 'headerRoom' | 'footerRoom'>;
 export interface SectionProps {
   readonly start?: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage' | 'nextColumn';
   readonly width: number;
@@ -351,6 +357,8 @@ export interface SectionProps {
   readonly marginRight: number;
   readonly headerDistance: number;
   readonly footerDistance: number;
+  readonly headerRoom?: HeaderRoom;        // decides instead of `marginTop`, which is what it comes to, about
+  readonly footerRoom?: HeaderRoom;
   readonly gutter?: number;
   readonly gutterSide?: 'left' | 'right' | 'top';
   readonly columns?: {
@@ -493,6 +501,7 @@ export interface OlderSpacing {
   readonly noneAtStart?: boolean;          // no space above the first paragraph of a page, a column or a cell
   readonly belowCellText?: 'space' | 'nothing'; // what counts below the last line of a cell: the space below the paragraph, or nothing. Absent: also what multiples of the line height add
   readonly linesAbove?: boolean;           // what multiples of the line height add is above a paragraph too, and a space like the others: the larger counts, unless spaces are added
+  readonly noneBelowHeaders?: boolean;     // the space below the last paragraph of a header or footer does not count
   readonly emptySides?: boolean;           // the room for text in the borders of a paragraph holds at sides that have no line, too
   readonly fullFirstLines?: boolean;       // multiples of less than one do not make the first line of a paragraph lower
 }

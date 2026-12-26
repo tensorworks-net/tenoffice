@@ -8,7 +8,7 @@ import { patternsOf, slowPatterns } from '../tools/fuzz/patterns.ts';
 const SHORT: Readonly<Record<string, string>> = {
   'src/core/fonts/substitutes.ts': 'names of fonts, of 200 letters at most',
   'src/sheets/formula/functions/text.ts': 'digits of a number that we have written',
-  'src/word/edit/input-rules.ts': 'the last 1000 letters before the caret',
+  'src/core/text/edit/rules.ts': 'the last 1000 letters before the caret',
   'src/word/edit/clipboard/exchange.ts': 'the beginning and the end of what is pasted',
   'src/word/fields/pictures.ts': 'digits of a number that we have written',
 };

@@ -19,11 +19,11 @@ import { company } from '../examples/slides/company.ts';
 import { sheetOfSales } from '../examples/sheets/export.ts';
 import { letter } from '../examples/word/letter.ts';
 import { write } from '../src/index.ts';
-import { createDocument, heading, paragraph, table } from '../src/word/index.ts';
 import { openBrowser } from '../tools/browser.ts';
 import { entryPoints } from '../tools/size.ts';
+import { book } from './book.ts';
 
-const { values: { only, steps = 'pack,install,copy,types,build,built,dev', files: kinds = 'word,sheet,slide', pictures, fonts = join(homedir(), 'tenoffice/font-pack') } } = parseArgs({ options: { only: { type: 'string' }, steps: { type: 'string' }, files: { type: 'string' }, pictures: { type: 'string' }, fonts: { type: 'string' } } });
+const { values: { only, steps = 'pack,install,copy,types,build,built,dev', files: kinds = 'word,sheet,slide', pictures, fonts = join(homedir(), 'tenoffice/font-pack'), profile } } = parseArgs({ options: { profile: { type: 'boolean' }, only: { type: 'string' }, steps: { type: 'string' }, files: { type: 'string' }, pictures: { type: 'string' }, fonts: { type: 'string' } } });
 const has = (step: string): boolean => steps.split(',').includes(step), uses = (kind: string): boolean => kinds.split(',').includes(kind);
 const HERE = import.meta.dirname, ROOT = join(HERE, '..'), WORK = join(homedir(), 'tenoffice/tmp/svelte'), PACKAGE = '@tensorworks-net/tenoffice';
 const { NODE_OPTIONS: _, ...env } = process.env;  // the condition `source` is only for our own tree
@@ -69,7 +69,9 @@ async function install(app: string): Promise<void> {
   await cp(join(HERE, 'svelte', app, 'package.json'), join(place, 'package.json'));
   await rm(join(place, 'node_modules', PACKAGE), { recursive: true, force: true });
   await rm(join(place, 'package-lock.json'), { force: true }); // which knows another archive by this name
+  const before = failed;
   run(place, 'npm', ['install', '--no-audit', '--no-fund', '--prefer-offline', await archive()]);
+  if (failed > before) throw new Error(`${app} cannot be installed, so there is nothing else to see`);
 }
 
 async function copy(app: string): Promise<void> {
@@ -78,10 +80,7 @@ async function copy(app: string): Promise<void> {
   await cp(join(HERE, 'svelte/components'), join(place, 'src/components'), { recursive: true });
   const files = join(place, app === 'kit' ? 'static' : 'public');
   await mkdir(files, { recursive: true });
-  const text = 'The quick brown fox jumps over the lazy dog, and nobody minds as long as the lines are filled. ';
-  const book = createDocument(Array.from({ length: 300 }, (_, i) => [heading(1, `Chapter ${i + 1}`), ...Array.from({ length: 11 }, (_, j) => paragraph(`${i + 1}.${j + 1} ${text.repeat(3 + ((i + j) % 3))}`)),
-    ...(i % 10 ? [] : [table([['Name', 'Number'], ['Fox', String(i)]])])]).flat());
-  await Promise.all(Object.entries({ 'letter.docx': write(letter), 'book.docx': write(book), 'sales.xlsx': write(sheetOfSales(50_000)), 'company.pptx': write(company) })
+  await Promise.all(Object.entries({ 'letter.docx': write(letter), 'book.docx': write(book(300)), 'sales.xlsx': write(sheetOfSales(50_000)), 'company.pptx': write(company) })
     .map(async ([name, data]) => writeFile(join(files, name), await data)));
 }
 
@@ -155,7 +154,9 @@ async function scrollSheet(sheet: Page, name: string, picture: Picture): Promise
   await sheet.waitForTimeout(1000);
   await picture(sheet, 'sheet');
   await writeCells(sheet, name, picture);
-  const frames = await scroll(sheet, 4000, 40);
+  await movePicture(sheet, `${name}, sheet`, picture);
+  await sheet.keyboard.press('Escape');
+  const frames = await profiled(sheet, () => scroll(sheet, 4000, 40));
   check(`${name}: a sheet scrolls`, frames.end > 100_000 && frames.median < 50, frames);
   const shown = await sheet.locator('.page').textContent() ?? '';
   check(`${name}: and shows what is there`, /\d{4,}/.test(shown), shown.slice(0, 80));
@@ -186,6 +187,41 @@ async function writeCells(sheet: Page, name: string, picture: Picture): Promise<
   check(`${name}: redo`, (await text()).includes('42000006'));
 }
 
+// A picture is pasted, taken somewhere else and made larger, by the elements above it for who does not see it.
+async function movePicture(page: Page, name: string, picture: Picture): Promise<void> {
+  const boxes = async () => { await page.waitForTimeout(700); return Promise.all((await page.locator('.page [role=img]').all()).map((one) => one.boundingBox())); }, before = await boxes();
+  await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 160, height: 120 }), context = canvas.getContext('2d')!;
+    context.fillStyle = '#d95f02';
+    context.fillRect(0, 0, 160, 120);
+    const file = new File([await new Promise<Blob>((done) => { canvas.toBlob((blob) => { done(blob!); }); })], 'orange.png', { type: 'image/png' }), clipboardData = new DataTransfer();
+    clipboardData.items.add(file);
+    document.querySelector('[contenteditable]')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  const [pasted] = (await boxes()).filter((box) => box && !before.some((old) => old?.x === box.x && old.y === box.y));
+  check(`${name}: a picture is pasted`, pasted !== undefined, pasted);
+  if (!pasted) return;
+  const { x, y, width, height } = pasted, middle = [x + width / 2, y + height / 2] as const;
+  await page.mouse.click(...middle);
+  await page.mouse.move(...middle);
+  await page.mouse.down();
+  await page.mouse.move(middle[0] + 60, middle[1] + 90, { steps: 6 });
+  await picture(page, 'picture-dragged');
+  await page.mouse.up();
+  const moved = (await boxes()).find((box) => box && Math.abs(box.width - width) < 2 && Math.abs(box.height - height) < 2 && (box.x !== x || box.y !== y));
+  check(`${name}: and dragged`, moved !== undefined, moved);
+  if (!moved) return;
+  await picture(page, 'picture');
+  await page.mouse.move(moved.x + width, moved.y + height);
+  await page.mouse.down();
+  await page.mouse.move(moved.x + width + 80, moved.y + height + 60, { steps: 6 });
+  await page.mouse.up();
+  const larger = (await boxes()).find((box) => box && Math.abs(box.width - width - 80) < 4);
+  check(`${name}: and made larger by its corner`, !!larger && Math.abs(larger.height - height - 60) < 4, larger ?? await boxes());
+  await page.keyboard.press('Control+z');
+  check(`${name}: which undo takes back`, (await boxes()).some((box) => box && Math.abs(box.width - width) < 2 && Math.abs(box.x - moved.x) < 2));
+}
+
 // Scrolls by so many pixels in each of some frames, and says how long they took.
 const scroll = (page: Page, step: number, count: number): Promise<{ median: number; longest: number; end: number; canvases: number }> => page.evaluate(async ([step, count]) => {
   const element = document.querySelector('.window')!, times: number[] = [];
@@ -201,12 +237,36 @@ const scroll = (page: Page, step: number, count: number): Promise<{ median: numb
   return { median: Math.round(times[count >> 1]!), longest: Math.round(times.at(-1)!), end: Math.round(element.scrollTop), canvases };
 }, [step, count] as const);
 
+// With --profile it says as well in which functions the time went, best where they have their names: --steps dev.
+async function profiled<T>(page: Page, work: () => Promise<T>): Promise<T> {
+  if (!profile) return work();
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send('Profiler.enable');
+  await devtools.send('Profiler.start');
+  const result = await work(), { profile: { nodes, samples = [], timeDeltas = [] } } = await devtools.send('Profiler.stop');
+  const own = new Map<number, number>(), parents = new Map(nodes.flatMap(({ id, children = [] }) => children.map((child) => [child, id] as const)));
+  samples.forEach((id, i) => { own.set(id, (own.get(id) ?? 0) + timeDeltas[i]!); });
+  const named = new Map(nodes.map(({ id, callFrame: { functionName, url, lineNumber } }) => [id, `${functionName || '-'} ${url.split('/').at(-1)!.split('?')[0]}:${lineNumber + 1}`]));
+  const times = new Map<string, [total: number, self: number]>();
+  for (const [id, time] of own) {
+    const seen = new Set<string>();
+    for (let at: number | undefined = id; at !== undefined; at = parents.get(at)) {
+      const name = named.get(at)!, entry = times.get(name) ?? [0, 0];
+      if (seen.has(name)) continue;
+      seen.add(name);
+      times.set(name, [entry[0] + time, entry[1] + (at === id ? time : 0)]);
+    }
+  }
+  for (const by of [0, 1] as const) said(`       ${by ? 'by itself' : 'with all it calls'}\n${[...times].toSorted(([, a], [, b]) => b[by] - a[by]).slice(0, 40).map(([name, time]) => `${String(Math.round(time[by] / 1000)).padStart(7)} ms ${name}`).join('\n')}`);
+  return result;
+}
+
 async function write300(page: Page, name: string, picture: Picture): Promise<void> {
-  const text = async (): Promise<string> => await page.locator('.page').first().textContent() ?? '';
+  const text = async (): Promise<string> => { await page.waitForTimeout(300); return await page.locator('.page').first().textContent() ?? ''; };
   const devtools = await page.context().newCDPSession(page);
   await page.waitForFunction(() => document.querySelector('.all')!.clientHeight > 300 * 1000, undefined, { timeout: 120_000 });
   await picture(page, 'word');
-  const frames = await scroll(page, 5000, 80);
+  const frames = await profiled(page, () => scroll(page, 5000, 80));
   check(`${name}: 300 pages scroll, and only those in sight are drawn`, frames.canvases <= 4 && frames.end > 300_000 && frames.median < 50, frames);
   await picture(page, 'word-scrolled');
   await page.evaluate(() => { document.querySelector('.window')!.scrollTop = 0; });
@@ -217,6 +277,7 @@ async function write300(page: Page, name: string, picture: Picture): Promise<voi
   await page.keyboard.press('Home');
   await page.keyboard.type('Hello ');
   check(`${name}: a click and typing`, (await text()).includes('Hello Chapter 1'), (await text()).slice(0, 60));
+  await page.waitForTimeout(1100);         // what is typed within a second is one step
   for (const composed of ['k', 'か', 'かn', 'かん', '漢字']) await devtools.send('Input.imeSetComposition', { text: composed, selectionStart: composed.length, selectionEnd: composed.length });
   await picture(page, 'word-composing');
   await devtools.send('Input.insertText', { text: '漢字' });
@@ -228,6 +289,9 @@ async function write300(page: Page, name: string, picture: Picture): Promise<voi
   await page.keyboard.press('Control+Shift+z');
   await page.keyboard.press('Control+Shift+z');
   check(`${name}: redo`, (await text()).includes('Hello 漢字Chapter 1'), (await text()).slice(0, 60));
+
+  await movePicture(page, `${name}, word`, picture);
+  await page.mouse.click(...at(400, 400)); // away from it
 
   await page.mouse.move(...at(150, 200));
   await page.mouse.down();
@@ -268,7 +332,7 @@ for (const app of has('build') ? apps : []) {
   const place = join(WORK, app), output = run(place, 'npm', ['run', 'build']), chunks = output.split('\n').filter((line) => /\.js\s+[\d.,]+ kB/.test(line));
   said(`       ${app}: ${chunks.length} chunks. The largest`, `\n${chunks.toSorted((a, b) => sizeIn(b) - sizeIn(a)).slice(0, 8).join('\n')}`);
 }
-const servers = new Set<ChildProcess>(), stop = (server: ChildProcess): void => { if (servers.delete(server)) process.kill(-server.pid!); };
+const servers = new Set<ChildProcess>(), stop = (server: ChildProcess): void => { if (servers.delete(server) && server.exitCode === null && server.signalCode === null) process.kill(-server.pid!); };
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => { servers.forEach(stop); process.exit(1); });
 const browser = has('built') || has('dev') ? await openBrowser('chromium') : undefined;
 for (const app of browser ? apps : []) {

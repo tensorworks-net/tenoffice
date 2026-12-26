@@ -3,16 +3,20 @@
 // others, formatting that overlaps, what does not belong in a table. So the tree is the one a browser makes, but for
 // frames, templates and forms, which are nothing to a document.
 import { entryOf, setEntry } from '../entries.ts';
+import { append } from '../lists.ts';
 import type { XmlElement, XmlNode } from '../package/xml.ts';
 import { scanHtml, type HtmlHandler } from './tokens.ts';
 
 export type HtmlElement = XmlElement;
 
 // The root: html, with a head and a body in it whatever the source says.
-export function parseHtml(source: string): HtmlElement {
+export const parseHtml = (source: string): HtmlElement => parsePage(source).root;
+
+// Also whether browsers show it the way they did before there were standards, as a page without a doctype.
+export function parsePage(source: string): { readonly root: HtmlElement; readonly quirks: boolean } {
   const builder = new TreeBuilder();
   scanHtml(source, builder);
-  return builder.html;
+  return { root: builder.html, quirks: builder.quirks };
 }
 
 export const VOID = new Set(['area', 'base', 'basefont', 'bgsound', 'br', 'col', 'embed', 'frame', 'hr', 'img', 'input', 'keygen', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
@@ -61,7 +65,7 @@ class TreeBuilder implements HtmlHandler {
   #reopened = 0;
   #drawing: Building | undefined;          // the svg or math that was opened last
   #inBody = false;
-  #quirks = true;                          // no doctype, as in all of Word's HTML: a table may be in a paragraph
+  quirks = true;                           // no doctype, as in all of Word's HTML: a table may be in a paragraph
   #skipNewline = false;
 
   constructor() {
@@ -74,7 +78,7 @@ class TreeBuilder implements HtmlHandler {
   get foreign(): boolean { return this.#drawing !== undefined && this.#open.includes(this.#drawing); }
 
   doctype(text: string): void {
-    this.#quirks = !/^html\s*(?:$|system|public(?!.*(?:3\.2|4\.0 |4\.01 (?:transitional|frameset)\/\/en"$)))/i.test(text);
+    this.quirks = !/^html\s*(?:$|system|public(?!.*(?:3\.2|4\.0 |4\.01 (?:transitional|frameset)\/\/en"$)))/i.test(text);
   }
 
   text(text: string): void {
@@ -124,7 +128,7 @@ class TreeBuilder implements HtmlHandler {
 
     if (BLOCKS.has(name)) {
       if (name === 'table' && IN_TABLE.has(this.#current.name)) this.#closeTable();
-      if ((name !== 'table' || !this.#quirks) && this.#inScope('p', 'button')) this.#closeParagraph();
+      if ((name !== 'table' || !this.quirks) && this.#inScope('p', 'button')) this.#closeParagraph();
       if (HEADINGS.has(name) && HEADINGS.has(this.#current.name)) this.#open.pop();
       this.#insert(name, attributes);
       if (name === 'hr') this.#open.pop();
@@ -403,7 +407,7 @@ class TreeBuilder implements HtmlHandler {
       else this.#append(ancestor, lastNode);
       const copy = make(element.name, { ...element.attributes });
       for (const child of block.children) if (typeof child !== 'string') this.#parents.set(child as Building, copy);
-      copy.children.push(...block.children.splice(0));
+      append(copy.children, block.children.splice(0));
       this.#append(block, copy);
       const old = this.#formatting.indexOf(element);
       this.#formatting.splice(old, 1);

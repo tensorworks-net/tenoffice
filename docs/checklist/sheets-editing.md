@@ -2,8 +2,8 @@
 
 What the ribbon, menus, dialogs, keys and mouse of Excel and Calc do to a workbook, as functions
 `(workbook, selection, …) => { ops, selection }` ("Editing" in architecture.md), and how several people edit one workbook
-(collaboration.md). No operations means that there is nothing to do, or that it cannot be done there: over the end of the sheet, into a part of an array formula,
-into a table.
+(collaboration.md). No operations means that there is nothing to do, or that it cannot be done there: over the end of the
+sheet, into a part of an array formula, into a table.
 
 `commands.fuzz.test.ts` does all commands at random on small workbooks and looks afterwards whether the workbook is right
 (references that can be read, no overlaps, tables that say what their headers say…), whether a shared workbook comes to the
@@ -103,8 +103,7 @@ same, and whether undo gives back what was there. A second part has two people d
 - [x] Cells: insert and delete, the others moving down, right, up or left. In tables these are whole rows of the table
 - [x] Nothing is pushed over the end of the sheet; merges, tables and arrays are not torn apart
 - [x] Heights and widths, hidden and shown; AutoFit of rows and columns, or for selected cells only
-- [x] Groups in groups: made, taken away, folded by their button, by level or
-  around the active cell, all removed
+- [x] Groups in groups: made, taken away, folded by their button, by level or around the active cell, all removed
 - [x] Subtotals: 11 functions, several beside each other, page breaks, replaced and removed without a trace
 - [x] Merging all, across, centered; apart again
 - [ ] Groups made from formulas ("Auto Outline"); settings of the outline (sums above) are plain properties

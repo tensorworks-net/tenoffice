@@ -10,7 +10,7 @@
 import type { Editor } from '../../../edit/editor.ts';
 import type { Edit } from '../../../document/op.ts';
 import { listenToClipboard, type Clipboard } from './clipboard.ts';
-import { pressOf, type Press } from './keys.ts';
+import { pressOf, type KeyPress, type Press } from './keys.ts';
 import type { Input } from './kinds.ts';
 import { TextField } from './text-field.ts';
 import type { Field, Typing } from './typing.ts';
@@ -31,6 +31,7 @@ export interface Commands<D, S> {
   readonly type: (document: D, selection: S, typing: Typing) => Edit<S> | undefined;
   readonly typed?: Command<D, S>;          // what follows by itself from a letter or Enter, as a step of its own: corrections, lists
   readonly input?: (document: D, selection: S, input: Input) => Edit<S> | undefined;
+  readonly key?: (document: D, selection: S, event: KeyPress) => Edit<S> | undefined; // asked before `press`, for what a key means only here
   readonly press?: (document: D, selection: S, press: Press) => Edit<S> | undefined;
   readonly point?: (document: D, selection: S | undefined, pointer: Pointer<S>) => Edit<S> | undefined;
   readonly copy?: (document: D, selection: S) => Clipboard | undefined;
@@ -51,6 +52,7 @@ export class EditorInput<D, S> {
   readonly #commands: Commands<D, S>;
   #field: TextField | undefined;
   #isOwn = false;                          // the last change came from here, so the caret is to be seen
+  #held = 0;                               // counts the keys that went down
 
   constructor(options: EditorInputOptions<D, S>, commands: Commands<D, S>) {
     this.#options = options;
@@ -122,8 +124,10 @@ export class EditorInput<D, S> {
     element.append(field.element);
 
     field.element.addEventListener('keydown', (event) => {
-      const press = event.isComposing ? undefined : pressOf(event);
-      if (press && this.#press(press)) event.preventDefault();
+      if (event.isComposing) return;
+      if (!event.repeat) this.#held++;
+      const press = pressOf(event);
+      if (this.#ask((document, selection) => commands.key?.(document, selection, event)) || (press && this.#press(press))) event.preventDefault();
     }, { signal });
     element.addEventListener('mousedown', (event) => { this.#point(event, element.ownerDocument, signal); }, { signal });
     listenToClipboard(field.element, {
@@ -153,12 +157,17 @@ export class EditorInput<D, S> {
       this[press.does]();
       return true;
     }
+    return this.#ask((document, selection) => (press.does === 'toggle' ? this.#commands.input?.(document, selection, press) : this.#commands.press?.(document, selection, press)));
+  }
+
+  // What a key does again and again while it is held down is one step for undo.
+  #ask(command: Command<D, S>): boolean {
     let isKnown = false;
     this.run((document, selection) => {
-      const edit = press.does === 'toggle' ? this.#commands.input?.(document, selection, press) : this.#commands.press?.(document, selection, press);
+      const edit = command(document, selection);
       isKnown = edit !== undefined;
       return edit;
-    });
+    }, `key ${this.#held}`);
     return isKnown;
   }
 

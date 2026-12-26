@@ -8,8 +8,8 @@ import type { PivotCache, PivotCacheField, PivotGroup, PivotValue, Workbook } fr
 import { builtinCode } from '../number/index.ts';
 import { coded, type CodedColumn, readSource, sourcePlace, type PivotColumn, type PivotData } from '../pivots/source.ts';
 import { itemKey } from '../pivots/values.ts';
-import { scanPrefix } from '../refs.ts';
-import { escapeInline, isYes } from './fields.ts';
+import { parseRange, scanPrefix } from '../refs.ts';
+import { escapeInline, isYes, refs } from './fields.ts';
 import { serialText } from './pivot-names.ts';
 import { readPivotCache } from './pivots.ts';
 
@@ -98,8 +98,8 @@ function sourceElement(source: string | undefined): XmlElement | undefined {
   const prefix = scanPrefix(source, 0), what = source.slice(prefix?.end ?? 0);
   if (prefix?.sheet.book !== undefined || !what) return undefined;
   return xml('x:worksheetSource', {
-    ...(/^\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?$/i.test(what)
-      ? { ref: what.replaceAll('$', '') }
+    ...(parseRange(what)
+      ? { ref: refs.write(what.replaceAll('$', '').toUpperCase()) }
       : { name: escapeInline(what) }),
     ...(prefix && { sheet: escapeInline(prefix.sheet.sheet ?? '') }),
   });

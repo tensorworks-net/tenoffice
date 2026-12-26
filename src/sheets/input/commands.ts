@@ -1,4 +1,7 @@
 // What keys, typing, the pointer and the clipboard do to a workbook, as commands without a browser in them.
+import type { Edit } from '../../core/document/op.ts';
+import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
+import { PIXELS_PER_POINT } from '../../core/paint/show.ts';
 import type { Clipboard, Commands, EditorInputOptions, Pointer, Press } from '../../core/text/edit/input/index.ts';
 import { clear } from '../edit/clear.ts';
 import { copy, type CellClip } from '../edit/clip.ts';
@@ -12,9 +15,11 @@ import { paste } from '../edit/paste.ts';
 import { select, selected, type EditContext, type Place, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
 import type { CellRange } from '../grid.ts';
 import { sheetHit, type SheetHit } from '../layout/hit.ts';
-import type { SheetWindow } from '../layout/panes.ts';
+import { paneAt, toSheet, type SheetWindow } from '../layout/panes.ts';
 import type { Workbook } from '../model.ts';
+import type { CopiedDrawings, SheetDrawings } from './drawings.ts';
 import { moveOn, moveTo, pointTo, selectMore, type SheetView } from './moving.ts';
+import { isDrawn, sheetOf, type WorkbookSelection } from './selection.ts';
 
 export interface Editing {
   readonly text: string;
@@ -23,18 +28,38 @@ export interface Editing {
   readonly isNew: boolean;                 // it began with typing over the cell, so that the arrows lead out of it
 }
 
-export interface SheetInputOptions extends EditorInputOptions<Workbook, SheetSelection> {
+export interface SheetInputOptions extends EditorInputOptions<Workbook, WorkbookSelection> {
   readonly view: () => SheetView;
   readonly pointAt: (event: MouseEvent) => readonly [x: number, y: number] | undefined;
   readonly context?: EditContext;
-  // What the sheet cannot do by itself: open the menu of a filter, follow a link, size a column, select a drawing. True: it was that.
-  readonly hit?: (hit: SheetHit, pointer: Pointer<SheetSelection>) => boolean | void;
+  // What the sheet cannot do by itself: open the menu of a filter, follow a link, size a column, press a button that is drawn on it.
+  // True: it was that.
+  readonly hit?: (hit: SheetHit, pointer: Pointer<WorkbookSelection>) => boolean | void;
+  readonly scale?: () => number;           // CSS pixels for a point of the window: what drawings are taken by is as large at any. Default: 96 / 72
 }
 
-// What is being written now, which is not in the workbook and so is kept beside it.
-export interface Writing { editing: Editing | undefined }
+// What is being written now, which is not in the workbook and so is kept beside it, and what is done to drawings, loaded when there are
+// some, or somebody wants to draw one.
+export class SheetState {
+  readonly #options: Pick<SheetInputOptions, 'view' | 'scale'>;
+  #loading: Promise<SheetDrawings> | undefined;
+  editing: Editing | undefined;
+  drawings: SheetDrawings | undefined;
 
-export function sheetCommands({ editor, view, pointAt, context = {}, hit: ask }: SheetInputOptions, input: Writing): Commands<Workbook, SheetSelection> {
+  constructor(options: Pick<SheetInputOptions, 'view' | 'scale'>) { this.#options = options; }
+
+  load(): Promise<SheetDrawings> {
+    const { view, scale = () => PIXELS_PER_POINT } = this.#options;
+    return (this.#loading ??= import('./drawings.ts').then(({ SheetDrawings }) => (this.drawings = new SheetDrawings(view, () => view().window.zoom * scale()))).catch((problem: unknown) => {
+      this.#loading = undefined;           // without a network the next time tries again
+      throw problem;
+    }));
+  }
+}
+
+const NO_TEXT = { text: '', from: 0, to: 0 };
+
+export function sheetCommands({ editor, view, pointAt, context = {}, hit: ask }: SheetInputOptions, input: SheetState): Commands<Workbook, WorkbookSelection> {
   const nothing = (selection: SheetSelection): SheetCommand => ({ ops: [], selection: { ...selection } }), to = (selection: SheetSelection): SheetCommand => ({ ops: [], selection });
   let own: { readonly text: string; readonly clip: CellClip; readonly cut?: unknown } | undefined; // what was copied here, which is more than others can say, and where it was cut
   let dragged: { readonly hit: SheetHit; readonly from: SheetSelection; readonly adds?: SheetSelection } | undefined;
@@ -65,10 +90,26 @@ export function sheetCommands({ editor, view, pointAt, context = {}, hit: ask }:
     return point && sheetHit(document, index, window, ...point, environment, { ...(ranges && { selection: ranges }), ...(active && { active }) });
   };
 
+  // The cells to go back to from the drawings, kept through what others change meanwhile.
+  let left: unknown, isDrawing = false, copied: { readonly html: string; readonly drawings: CopiedDrawings } | undefined;
+  const leave = <S extends WorkbookSelection>(cells: WorkbookSelection | undefined, next: S): S => {
+    if (cells && !isDrawn(cells)) left = editor.keep(cells);
+    return next;
+  };
+  const cellsOf = (selection: WorkbookSelection): SheetSelection => {
+    if (!isDrawn(selection)) return selection;
+    const index = sheetOf(selection), old = left === undefined ? undefined : editor.restore(left), { top: row, left: column } = view().window.panes.at(-1)!.cells;
+    return old && !isDrawn(old) && old.path[1] === index ? old : select(index, { top: row, bottom: row, left: column, right: column });
+  };
+  // Beside the drawings that are selected there are cells, once there are none.
+  const drawn = (edit: Edit<DrawingSelection> | undefined, before: WorkbookSelection | undefined): Edit<WorkbookSelection> | undefined => edit && {
+    ops: edit.ops, selection: edit.selection.drawings.length || !before ? leave(before, edit.selection) : cellsOf(before),
+  };
+
   const commands: Commands<Workbook, SheetSelection> = {
     field() {
       void load();
-      return input.editing ?? { text: '', from: 0, to: 0 };
+      return input.editing ?? NO_TEXT;
     },
     type(_, selection, { from, to, text, select: [begin, end] }) {
       const old = input.editing ?? { text: '', from: 0, to: 0, isNew: true }, start = Math.max(0, old.from + from), at = start + text.length;
@@ -84,7 +125,6 @@ export function sheetCommands({ editor, view, pointAt, context = {}, hit: ask }:
       }
     },
     press(document, selection, press) { return pressed(document, selection, press); },
-    point(document, selection, pointer) { return pointed(document, selection, pointer); },
     copy(document, selection) {
       const clip = input.editing ? undefined : copy(document, selection, context);
       if (!clip) return undefined;
@@ -98,7 +138,7 @@ export function sheetCommands({ editor, view, pointAt, context = {}, hit: ask }:
         if (input.editing) return undefined;
         if (!isOwn) return page ? html!.pasteHtml(document, selection, page, context) : pasteText(document, selection, text, context);
         const { cut, clip } = own!, from = cut === undefined ? undefined : editor.restore(cut); // which others may have moved meanwhile, or deleted
-        if (!from) return paste(document, selection, clip);
+        if (!from || isDrawn(from)) return paste(document, selection, clip);
         own = undefined;
         return moveCells(document, from, selection);
       };
@@ -123,13 +163,32 @@ export function sheetCommands({ editor, view, pointAt, context = {}, hit: ask }:
     }
   }
 
-  function pointed(document: Workbook, selection: SheetSelection | undefined, pointer: Pointer<SheetSelection>): SheetCommand | undefined {
-    const { event, phase, clicks, before } = pointer;
+  // Where the pointer is on the sheet. Beside the panes, as far from the last one as it is.
+  const placeAt = (event: MouseEvent): readonly [x: number, y: number] => {
+    const [x, y] = pointAt(event) ?? [0, 0], { window } = view();
+    return toSheet(paneAt(window, x, y) ?? window.panes.at(-1)!, window.zoom, x, y);
+  };
+  const pointDrawing = (document: Workbook, selection: WorkbookSelection | undefined, { event, phase }: Pointer<WorkbookSelection>): Edit<WorkbookSelection> | undefined =>
+    drawn(input.drawings?.point(document, selection ? sheetOf(selection) : 0, selection && isDrawn(selection) ? selection : undefined, { at: placeAt(event), phase, event }), selection);
+
+  function pointed(document: Workbook, all: WorkbookSelection | undefined, pointer: Pointer<WorkbookSelection>): Edit<WorkbookSelection> | undefined {
+    const { event, phase, clicks } = pointer;
+    if (phase !== 'down' && isDrawing) return pointDrawing(document, all, pointer);
     if (phase !== 'down' && !dragged) return undefined;
-    const now = hitAt(document, phase === 'down' ? selection : undefined, event), index = (selection?.path[1] as number | undefined) ?? 0;
+    const selection = all && cellsOf(all), before = pointer.before && cellsOf(pointer.before);
+    const now = hitAt(document, phase === 'down' && all && !isDrawn(all) ? all : undefined, event), index = (selection?.path[1] as number | undefined) ?? 0;
     if (phase === 'down') {
       dragged = undefined;
+      // What a selected drawing is taken by may lie beside it, over the cells.
+      const hasGrips = all && isDrawn(all) && now?.type !== 'drawing', taken = hasGrips ? pointDrawing(document, all, pointer) : undefined;
+      isDrawing = taken !== undefined;
+      if (taken) return taken;
       if (!now || ask?.(now, pointer)) return undefined;
+      if (now.type === 'drawing') {
+        const next = pointDrawing(document, all, pointer);
+        isDrawing = next !== undefined;
+        return next && input.editing && selection ? { ...enter(document, selection, (cells) => cells), selection: next.selection } : next;
+      }
       if (selection && now.type === 'outline') return foldGroup(document, selection, now.kind, now.group, !now.group.collapsed);
       if (selection && now.type === 'fillHandle' && clicks === 2) { const extent = fillExtent(document, selection, context); return extent && fillTo(document, selection, extent); }
       const adds = event.ctrlKey || event.metaKey ? selection : undefined, next = now.type === 'fillHandle' || now.type === 'selectionEdge' ? selection
@@ -165,13 +224,49 @@ export function sheetCommands({ editor, view, pointAt, context = {}, hit: ask }:
     return phase === 'up' ? fillTo(document, before, extent) : to(select(index, extent, active));
   }
 
-  return commands;
+  // While drawings are selected nothing is written: the keys are for them.
+  return {
+    field(document, selection) {
+      if (document.sheets.some(({ drawings }) => drawings?.length)) input.load().catch(() => {});
+      return isDrawn(selection) ? NO_TEXT : commands.field(document, selection);
+    },
+    type: (document, selection, typing) => (isDrawn(selection) ? undefined : commands.type(document, selection, typing)),
+    input(document, selection, what) {
+      if (!isDrawn(selection)) return commands.input!(document, selection, what);
+      if (what.does === 'cut' || what.does === 'delete') return drawn(input.drawings?.press(document, selection, { does: 'delete', back: false }), selection);
+      return what.does === 'enter' ? drawn(input.drawings?.press(document, selection, { does: 'edit' }), selection) : undefined;
+    },
+    key: (document, selection, event) => (isDrawn(selection) ? input.drawings?.turn(document, selection, event) : undefined),
+    press(document, selection, press) {
+      if (press.does === 'escape' && input.drawings?.pointer.cancel()) return { ops: [], selection: { ...selection } };
+      if (isDrawn(selection)) return drawn(input.drawings?.press(document, selection, press), selection) ?? (press.does === 'escape' ? { ops: [], selection: cellsOf(selection) } : undefined);
+      const first = press.does === 'drawings' ? input.drawings?.first(document, sheetOf(selection)) : undefined;
+      return first ? { ops: [], selection: leave(selection, first) } : commands.press!(document, selection, press);
+    },
+    point: pointed,
+    copy(document, selection) {
+      if (!isDrawn(selection)) return commands.copy!(document, selection);
+      if (!input.drawings) return undefined;
+      copied = { html: `<meta name="tenoffice-drawings" content="${crypto.randomUUID()}">`, drawings: input.drawings.copy(document, selection) }; // which others can make nothing of
+      return { 'text/html': copied.html };
+    },
+    async paste(clipboard, files) {
+      const picture = files.find(({ type }) => type.startsWith('image/')), own = clipboard['text/html'], again = copied && own?.includes(copied.html) ? copied.drawings : undefined;
+      if (again) return (document, selection) => drawn(input.drawings!.paste(document, sheetOf(selection), again), selection);
+      if (picture && !own && !clipboard['text/plain']) {
+        const drawings = await input.load(), data = new Uint8Array(await picture.arrayBuffer());
+        return (document, selection) => drawn(drawings.putPicture(document, cellsOf(selection), data, picture.type, picture.name), selection);
+      }
+      const command = await commands.paste!(clipboard, files);
+      return command && ((document, selection) => command(document, cellsOf(selection)));
+    },
+  };
 }
 
 const within = (value: number, from: number, to: number): number => Math.min(to, Math.max(from, value));
 
 // A hand that clicks is not quite still.
-const isAway = ({ event, down }: Pointer<SheetSelection>): boolean => Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) >= 4;
+const isAway = ({ event, down }: Pointer<WorkbookSelection>): boolean => Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) >= 4;
 
 // What there is to fill when the handle is over a cell: further in one direction, the one in which it is more. Over the range itself
 // that is what remains of it.

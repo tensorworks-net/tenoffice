@@ -113,12 +113,14 @@ async function open(url: string, most: number): Promise<object> {
   return { pages: times };
 }
 
-const pen = new OffscreenCanvas(1, 1).getContext('2d')!;
-pen.textRendering = 'geometricPrecision'; // as the elements have it: other letters are a pixel higher or lower
-function ascentOf(element: Element): number {
-  const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(element); // `font` is empty where there is more to say than it can
-  pen.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
-  return Math.round(pen.measureText('x').fontBoundingBoxAscent);
+// Where the browser puts the baseline of an element's letters: something without a height stands on it.
+function baselineOf(element: Element): number {
+  const probe = document.createElement('span');
+  probe.style.cssText = 'display:inline-block;width:0;height:0';
+  element.prepend(probe);
+  const { bottom } = probe.getBoundingClientRect();
+  probe.remove();
+  return bottom;
 }
 
 // How far the letters of the elements are from where they are on the page, in points: only what stands upright.
@@ -135,7 +137,7 @@ function places(): object {
         if (element) {
           const range = document.createRange();
           range.selectNodeContents(element);
-          const { left, right, top } = range.getBoundingClientRect(), base = top + ascentOf(element) * SCALE - origin.top, wanted = own.y + one.box.y + one.baseline!;
+          const { left, right } = range.getBoundingClientRect(), base = baselineOf(element) - origin.top, wanted = own.y + one.box.y + one.baseline!;
           count++;
           off.push({ text: one.text!.slice(0, 40), page, left: (left - origin.left) / SCALE - own.x - one.box.x, top: base / SCALE - wanted,
             right: (right - origin.left) / SCALE - own.x - one.box.x - one.box.width });
@@ -207,6 +209,17 @@ function edits(): object[] {
   });
 }
 
+// Shows each page where the one before was, as an application does that keeps its elements while somebody turns the pages.
+function turned(): string[] {
+  const layer = new AccessLayer({ fonts }), nodes = shown.map(({ node }) => node);
+  return [...nodes, ...nodes.toReversed()].flatMap((node, i) => {
+    const fresh = new AccessLayer({ fonts });
+    layer.show(node, SCALE);
+    fresh.show(node, SCALE);
+    return plain(layer) === plain(fresh) ? [] : [`${i}: ${node.name}`];
+  });
+}
+
 // Whether the browser's own search finds a word of each page, there and nowhere else, and whether the field with the focus can speak
 // for the last thing on a page. What the announcer says has to be there to be heard, and to be another when it is said again.
 async function reached(): Promise<string[]> {
@@ -217,7 +230,8 @@ async function reached(): Promise<string[]> {
     if (word) {
       selection.removeAllRanges();
       const { find } = globalThis as unknown as { find(text: string, exact: boolean, back: boolean, around: boolean): boolean };
-      if (!find(word, true, false, true) || !selection.toString().includes(word) || !document.querySelector('main')!.contains(selection.anchorNode)) wrong.push(`not found: ${word}`);
+      const longest = (): string => { let end = word.length; while (end > 1 && !find(word.slice(0, end), true, false, true)) end--; return word.slice(0, end); };
+      if (!find(word, true, false, true) || !selection.toString().includes(word) || !document.querySelector('main')!.contains(selection.anchorNode)) wrong.push(`not found: ${word}, but ${JSON.stringify([selection.toString().slice(0, 200), longest()])}`);
     }
     const last = [...layer.element.querySelectorAll('*')].at(-1), position = last && positionOf(layer.trailOf(last)), target = position && layer.elementAt(position);
     if (!target) continue;
@@ -244,6 +258,6 @@ function reveal(): void {
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 }
 
-const app = { open, places, lost, edits, reached, reveal };
+const app = { open, places, lost, edits, turned, reached, reveal };
 export type AccessApp = typeof app;
 Object.assign(globalThis, { app });

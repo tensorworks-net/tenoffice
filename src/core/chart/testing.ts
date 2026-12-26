@@ -5,7 +5,7 @@ import type { Media } from '../document/document.ts';
 import { Package } from '../package/opc.ts';
 import { namespaces } from '../package/namespaces.ts';
 import type { Item, Scene, TextItem } from '../paint/scene.ts';
-import { readChart, writeChart } from './chartml/part.ts';
+import * as charts from './chartml/part.ts';
 import type { Chart, ChartData, DataValue, Series } from './model.ts';
 import type { ChartEnvironment } from './paint/environment.ts';
 import { layoutChart, type ChartLayout } from './paint/paint.ts';
@@ -27,7 +27,7 @@ export interface Opened {
 }
 
 export function open(pack: Package, part = PART): Opened {
-  const media = new MediaReader(pack), chart = readChart(part, { package: pack, source: '/', media });
+  const media = new MediaReader(pack), chart = charts.readChart(part, { package: pack, source: '/', media, charts });
   if (!chart) throw new Error('not a chart');
   return { chart, media: media.media };
 }
@@ -37,7 +37,7 @@ export const chartOf = (inner: string, rest = ''): Chart => open(packed(`<c:char
 // The chart written, and read again.
 export function written({ chart, media }: Opened): Opened & { readonly pack: Package; readonly xml: string } {
   const pack = new Package();
-  writeChart(chart, '/xl/charts', { package: pack, source: '/main.xml', media: new MediaWriter(pack, media, '/xl') });
+  charts.writeChart(chart, '/xl/charts', { package: pack, source: '/main.xml', media: new MediaWriter(pack, media, '/xl'), charts });
   const again = Package.read(pack.write()), part = again.names.find((name) => /charts\/chart(Ex)?1\.xml$/.test(name))!;
   return { ...open(again, part), pack: again, xml: new TextDecoder().decode(again.data(part)) };
 }

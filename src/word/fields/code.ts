@@ -29,7 +29,7 @@ export function instructionOf(code: RichText, look: CharacterProps = {}): Pick<F
 export function labelOf(code: RichText): readonly Inline[] {
   const [block] = code.blocks;
   if (!block || !isParagraph(block)) return [];
-  const text = block.content.map(({ text: own }) => own ?? '\ufffc').join(''), name = /^\s*(?:MACRO|GOTO)BUTTON\s+[^\s\\\ufffc][^\s\ufffc]*\s/i.exec(text)?.[0];
+  const text = block.content.map(({ text: own }) => own ?? '\ufffc').join(''), name = /^\s*(?:MACRO|GOTO)BUTTON\s+[^\s\\\ufffc][^\s\ufffc]*\s+/i.exec(text)?.[0];
   const label = name && name.length < text.length ? sliceText({ blocks: [block] }, name.length, text.length).blocks[0] : undefined;
   return label && isParagraph(label) ? label.content : [];
 }

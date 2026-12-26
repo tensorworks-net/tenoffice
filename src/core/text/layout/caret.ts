@@ -5,6 +5,7 @@ import type { Fonts, TextOptions } from '../../fonts/fonts.ts';
 import type { Font, Rect } from '../../paint/scene.ts';
 import type { Fragment, Line, ParagraphLayout } from '../layout.ts';
 import { letterCount } from './characters.ts';
+import { beginningOf } from './joining.ts';
 import { nextLetter } from './words.ts';
 
 export interface TextPoint {
@@ -52,13 +53,13 @@ function widthByWords(text: string, font: Font, options: TextOptions, fonts: Fon
 
 // How far the first `count` characters of a fragment reach, in the direction it runs.
 function advance(fragment: Fragment, count: number, fonts: Fonts): number {
-  const { start, end, width, text, font, style, rtl, features, spacing = 0, wordSpacing = 0 } = fragment;
+  const { start, end, width, text, drawn = text, font, style, rtl, features, spacing = 0, wordSpacing = 0 } = fragment;
   if (count <= 0) return 0;
   if (count >= end - start) return width;
   if (!text || !font || fragment.parts || text.length !== end - start) return (width * count) / (end - start);
   const part = text.slice(0, count);
   if (fragment.upright) return (width * letterCount(part)) / letterCount(text);
-  const own = widthByWords(part, font,
+  const own = widthByWords(beginningOf(drawn!, text, count), font,
     { ...(rtl && { rtl }), ...(features && { features }), ...(style.language && { language: style.language }) },
     fonts) * (style.scale ?? 1);
   return Math.min(width, own + (spacing ? spacing * letterCount(part) : 0)

@@ -1,5 +1,6 @@
 // Writes the style sheet and the lists: the counterpart of styles.ts and lists.ts ([MS-DOC] 2.9.271 STSH, 2.9.150 LSTF,
 // 2.9.131 LFO). What formatting refers to them by is their place in these tables, which is settled first.
+import { entryOf } from '../../core/entries.ts';
 import type { List, ListDefinition, ListLevel, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
 import { styleSheet } from '../resolve/styles.ts';
 import { Bytes } from './bytes.ts';
@@ -9,7 +10,7 @@ import { onDefaults } from './in-tables.ts';
 import { writeLatent } from './latent.ts';
 import { writeParagraph } from './paragraph.ts';
 import { newRow, ROW, writeWidth } from './row.ts';
-import { u16, writePrl, writeProps } from './sprm.ts';
+import { u16, without, writePrl, writeProps } from './sprm.ts';
 import { DEFAULT_FONT, FIXED, NO_LIST, NORMAL, NORMAL_TABLE, STYLE_NUMBERS, USER_STYLE } from './style-names.ts';
 import { CONDITIONAL, CONDITIONS, EXTRAS, HIDDEN, LOCKED, NO_STYLE, QUICK, TYPES, UNHIDE } from './styles.ts';
 import { NUMBER_FORMATS } from './values.ts';
@@ -90,7 +91,7 @@ function writeStyle({ style }: PlacedStyle, istd: number, number: number, places
     const list = paragraph.list && context.list(paragraph.list.id);
     if (list !== undefined && list !== null) writePrl(paragraphs, LIST, u16(list));
   } else writeParagraph(paragraphs, paragraph, context, { isInRtl: base >= 0 && context.isRtl(style.basedOn) });
-  writeCharacter(characters, character, context);
+  writeCharacter(characters, without(character, ['runIn']), context); // which only a mark may be
   if (type === 'table') {
     writeTableLook(tables, style, context);
     for (const [condition, look] of Object.entries(style.conditions ?? {}) as [TableCondition, StyleCondition][]) {
@@ -109,7 +110,7 @@ function writeStyle({ style }: PlacedStyle, istd: number, number: number, places
   const to = new Bytes().u16(number, TYPES.indexOf(type) | ((base < 0 ? NO_STYLE : base) << 4), formatting.length | ((next < 0 ? istd : next) << 4), 0);
   to.u16((style.hidden ? HIDDEN : 0) | (style.locked ? LOCKED : 0) | (style.unhideWhenUsed ? UNHIDE : 0) | (style.quick ? QUICK : 0)
     | EXTRAS.reduce((bits, [bit, element]) => (style.extra?.includes(`<w:${element}/>`) ? bits | bit : bits), 0));
-  to.u16(linked < 0 ? 0 : linked).u32(0).u16((style.priority ?? 0) << 4);
+  to.u16(linked < 0 ? 0 : linked).u32(0).u16(Math.min(99, style.priority ?? 0) << 4);
   const named = style.name || `Style ${istd}`, name = style.aliases ? `${named},${style.aliases}` : named;
   to.u16(name.length).text(name).u16(0);
   for (const part of formatting) to.align(2).u16(part.length).bytes(part.take());
@@ -172,20 +173,24 @@ export function writeLists(definitions: Readonly<Record<string, ListDefinition>>
 }
 
 const firstOf = (start: number): number => Math.max(0, Math.min(0x7fff, start)); // no list begins with more
+// What numbers of lists cannot be, though those of pages and notes can.
+const NEAREST: Readonly<Record<string, string>> = { decimalHalfWidth: 'decimal', decimalFullWidth2: 'decimalFullWidth', hex: 'decimal', chicago: 'decimal' }, LOST = ['custom', 'hex', 'chicago'];
 function putLevel(to: Bytes, { start = 1, format, text, align = 'start', follow = 'tab', restart, legal, tentative, paragraph = {}, character = {} }: ListLevel, index: number, bullet: number, context: WriteContext): void {
-  // '%1.' is the number of the first level and a point; the places of the numbers are listed as well.
-  const places: number[] = [], written = text.replace(/%([1-9])|[^]/g, (piece, level: string | undefined) => (level ? String.fromCharCode(Number(level) - 1) : piece));
-  let at = 0;
-  for (const [piece] of text.matchAll(/%[1-9]|[^]/g)) {
-    at++;
-    if (piece.length === 2 && piece[0] === '%' && places.length < MOST_LEVELS) places.push(at);
+  // '%1.' is the number of the first level and a point; the places of the numbers are listed as well. None is of a level below.
+  const places: number[] = [];
+  let letters = '';
+  for (const [piece, level] of text.slice(0, 255).matchAll(/%([1-9])|[^]/g)) {
+    if (level === undefined) letters += piece;
+    else if (Number(level) <= index + 1 && places.length <= index) places.push((letters += String.fromCharCode(Number(level) - 1)).length);
   }
   const paragraphs = new Bytes(), characters = new Bytes();
   writeParagraph(paragraphs, paragraph, context, { isOfLevel: true, isInRtl: false });
   writeCharacter(characters, { ...character, ...(bullet >= 0 && { bullet, bulletFlags: 1 }) }, context);
   const [papx, chpx] = [paragraphs, characters].map((part) => (part.length > 255 ? new Uint8Array() : part.take())) as [Uint8Array, Uint8Array];
-  if (format === 'custom') context.lost('Numbers in a format of their own');
-  to.u32(firstOf(start)).u8(NUMBER_FORMATS.write(format) ?? 0, ALIGNS.indexOf(align) | (legal ? 4 : 0) | (restart !== undefined ? 8 : 0) | (tentative ? 0x80 : 0));
+  if (LOST.includes(format)) context.lost('Numbers in a format of their own');
+  // A bullet is one letter. More of them are a number that does not count.
+  const written = format === 'bullet' && letters.length > 1 ? 'none' : entryOf(NEAREST, format) ?? format;
+  to.u32(firstOf(start)).u8(NUMBER_FORMATS.write(written) ?? 0, ALIGNS.indexOf(align) | (legal ? 4 : 0) | (restart !== undefined ? 8 : 0) | (tentative ? 0x80 : 0));
   to.u8(...Array.from({ length: MOST_LEVELS }, (_, i) => places[i] ?? 0)).u8(FOLLOWS.indexOf(follow)).u32(0, 0).u8(chpx.length, papx.length, restart ?? 0, 0);
-  to.bytes(papx).bytes(chpx).u16(written.length).text(written);
+  to.bytes(papx).bytes(chpx).u16(letters.length).text(letters);
 }

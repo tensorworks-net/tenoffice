@@ -9,7 +9,7 @@ import { concat } from '../records.ts';
 import { Reader } from './bytes.ts';
 import { RECORD, type Records } from './records.ts';
 import { readCharacters, readRuns, textWithFonts } from './text.ts';
-import { OLD_BODY, ownMargins, readPlace } from './text-place.ts';
+import { oldBody, ownMargins, readPlace } from './text-place.ts';
 
 export interface ObjectText {
   readonly text: RichText | undefined;
@@ -86,9 +86,11 @@ export function endOf({ host }: ArtShape, type: number): number {
 export function objectText(
   text: string, runs: readonly (readonly [at: number, font: number])[], font: FontOf, flags: number, turn: number, formula?: string,
 ): ObjectText {
-  const { align, body } = readPlace(flags, turn);
-  return { text: text ? alignedText(text, runs, font, align) : undefined, body, margins: ownMargins(flags, turn), ...(formula && { formula }) };
+  const { align, body } = readPlace(flags, turn), rich = text ? alignedText(text, runs, font, align) : undefined;
+  return { text: rich, body, margins: ownMargins(flags, turn, rich && firstSize(rich)), ...(formula && { formula }) };
 }
+
+const firstSize = ({ blocks: [first] }: RichText): number | undefined => (first && isParagraph(first) ? (first.content[0]?.props ?? first.mark)?.size : undefined);
 
 export function alignedText(text: string, runs: readonly (readonly [at: number, font: number])[], font: FontOf, align?: ParagraphProps['align']): RichText {
   const rich = textWithFonts(text, runs, font);
@@ -101,6 +103,6 @@ export function alignedText(text: string, runs: readonly (readonly [at: number, 
 export function withText(drawing: Shape, { text, body, margins, formula }: ObjectText, known?: Drawing): Shape {
   const isKnown = known?.type === 'shape', isSame = isKnown && known.text && text && plainText(known.text) === plainText(text);
   return {
-    ...drawing, ...(text && !isSame && { text }), ...(!isKnown && { body: { ...OLD_BODY, ...margins, ...drawing.body, ...body } }), ...(formula && { formula }),
+    ...drawing, ...(text && !isSame && { text }), ...(!isKnown && { body: oldBody({ ...margins, ...drawing.body, ...body }) }), ...(formula && { formula }),
   };
 }

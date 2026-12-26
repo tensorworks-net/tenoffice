@@ -6,40 +6,10 @@ import { entryOf } from '../entries.ts';
 import { DocumentError } from '../error.ts';
 import { isCfb, isEncryptedOoxml, readCfb, readStream, type CfbStorage } from './cfb.ts';
 import { byMark, decode, withoutMark } from './encoding.ts';
-import { isZip, readZip, type ZipEntry } from './zip.ts';
+import { APPS, extensionOf, found, isOoxml, mainType, ODF_TYPES, odfType, sniffZip, type FileFormat, type Sniffed } from './kinds.ts';
+import { isZip } from './zip.ts';
 
-export type App = 'word' | 'sheets' | 'slides';
-
-// The formats, and the application each is for. Those that begin with `xml-` are of Office 2003, those with `flat-`
-// OOXML packages written as one XML file. `ooxml` has a password, and only behind that can be seen what it is.
-const APPS = {
-  docx: 'word', docm: 'word', dotx: 'word', dotm: 'word', doc: 'word', dot: 'word', rtf: 'word', odt: 'word', ott: 'word', fodt: 'word',
-  'xml-word2003': 'word', 'flat-docx': 'word', html: 'word', mht: 'word', md: 'word', txt: 'word',
-  xlsx: 'sheets', xlsm: 'sheets', xltx: 'sheets', xltm: 'sheets', xlsb: 'sheets', xls: 'sheets', xlt: 'sheets', ods: 'sheets', ots: 'sheets', fods: 'sheets',
-  'xml-excel2003': 'sheets', 'flat-xlsx': 'sheets', csv: 'sheets', tsv: 'sheets', slk: 'sheets', dif: 'sheets', dbf: 'sheets',
-  pptx: 'slides', pptm: 'slides', potx: 'slides', potm: 'slides', ppsx: 'slides', ppsm: 'slides', ppt: 'slides', pot: 'slides', pps: 'slides',
-  odp: 'slides', otp: 'slides', fodp: 'slides', 'flat-pptx': 'slides',
-  odg: undefined, pdf: undefined, ooxml: undefined,
-} as const satisfies Record<string, App | undefined>;
-
-export type FileFormat = keyof typeof APPS;
-
-export interface Sniffed {
-  readonly format: FileFormat;
-  readonly app?: App;
-  readonly encrypted?: boolean; // it takes a password
-}
-
-const found = (format: FileFormat, more: Partial<Sniffed> = {}): Sniffed => {
-  const app = APPS[format];
-  return { format, ...(app && { app }), ...more };
-};
-
-// The application for a format, or for an extension, which is mostly the same.
-export const appOf = (format: string): App | undefined => (Object.hasOwn(APPS, format) ? APPS[format as FileFormat] : undefined);
-
-// In lower case, and empty if the name has none.
-export const extensionOf = (name: string): string => (/\.([^./\\]+)$/.exec(name)?.[1] ?? '').toLowerCase();
+export { appOf, extensionOf, type App, type FileFormat, type Sniffed } from './kinds.ts';
 
 // Undefined for what is none of these. `name` is the file's, if it has one.
 export function sniff(data: Uint8Array, name = ''): Sniffed | undefined {
@@ -50,62 +20,6 @@ export function sniff(data: Uint8Array, name = ''): Sniffed | undefined {
     if (error instanceof DocumentError) return undefined;
     throw error;
   }
-}
-
-// ---- packages ----
-
-const MAIN_TYPES: Readonly<Record<string, FileFormat>> = {
-  'openxmlformats-officedocument.wordprocessingml.document.main': 'docx', 'openxmlformats-officedocument.wordprocessingml.template.main': 'dotx',
-  'ms-word.document.macroenabled.main': 'docm', 'ms-word.template.macroenabledtemplate.main': 'dotm',
-  'openxmlformats-officedocument.spreadsheetml.sheet.main': 'xlsx', 'openxmlformats-officedocument.spreadsheetml.template.main': 'xltx',
-  'ms-excel.sheet.macroenabled.main': 'xlsm', 'ms-excel.template.macroenabled.main': 'xltm', 'ms-excel.addin.macroenabled.main': 'xlsm',
-  'ms-excel.sheet.binary.macroenabled.main': 'xlsb',
-  'openxmlformats-officedocument.presentationml.presentation.main': 'pptx', 'openxmlformats-officedocument.presentationml.template.main': 'potx',
-  'openxmlformats-officedocument.presentationml.slideshow.main': 'ppsx', 'ms-powerpoint.presentation.macroenabled.main': 'pptm',
-  'ms-powerpoint.template.macroenabled.main': 'potm', 'ms-powerpoint.slideshow.macroenabled.main': 'ppsm', 'ms-powerpoint.addin.macroenabled.main': 'pptm',
-};
-const OOXML: ReadonlySet<string> = new Set(Object.values(MAIN_TYPES));
-const isOoxml = (name: string): name is FileFormat => OOXML.has(name);
-// Where there are no content types, or strange ones: the parts that Office always names like this.
-const MAIN_PARTS: Readonly<Record<string, FileFormat>> = {
-  'word/document.xml': 'docx', 'xl/workbook.xml': 'xlsx', 'xl/workbook.bin': 'xlsb', 'ppt/presentation.xml': 'pptx',
-};
-
-const ODF_TYPES: Readonly<Record<string, FileFormat>> = {
-  text: 'odt', 'text-template': 'ott', 'text-master': 'odt', 'text-web': 'odt', spreadsheet: 'ods', 'spreadsheet-template': 'ots',
-  presentation: 'odp', 'presentation-template': 'otp', graphics: 'odg', 'graphics-template': 'odg',
-};
-const FLAT: Partial<Record<FileFormat, FileFormat>> = { odt: 'fodt', ott: 'fodt', ods: 'fods', ots: 'fods', odp: 'fodp', otp: 'fodp' };
-
-function mainType(text: string): FileFormat | undefined {
-  for (const [, type] of text.matchAll(/["']application\/vnd\.([\w.-]+)\+?(?:xml)?["']/g)) {
-    const format = entryOf(MAIN_TYPES, type!.toLowerCase());
-    if (format) return format;
-  }
-  return undefined;
-}
-
-const odfType = (text: string): FileFormat | undefined => entryOf(ODF_TYPES, /application\/(?:vnd|x-vnd)\.oasis\.opendocument\.([a-z-]+)/.exec(text)?.[1] ?? '');
-
-function sniffZip(data: Uint8Array): Sniffed | undefined {
-  const entries = readZip(data);
-  const text = (entry: ZipEntry | undefined): string => {
-    try {
-      return entry ? new TextDecoder().decode(entry.read()) : '';
-    } catch (error) {
-      if (error instanceof DocumentError) return ''; // damaged, but the names of the others may tell
-      throw error;
-    }
-  };
-  const names = new Map([...entries.keys()].map((name) => [name.toLowerCase().replace(/^\/+/, ''), name]));
-  const part = (name: string): ZipEntry | undefined => entries.get(names.get(name) ?? '');
-
-  const manifest = part('meta-inf/manifest.xml'), described = text(manifest);
-  const odf = odfType(text(part('mimetype'))) ?? odfType(described);
-  if (odf) return found(odf, described.includes('encryption-data') ? { encrypted: true } : {});
-  const main = Object.keys(MAIN_PARTS).find((name) => names.has(name)) ?? '';
-  const format = mainType(text(part('[content_types].xml'))) ?? entryOf(MAIN_PARTS, main);
-  return format && found(format);
 }
 
 // ---- compound files, and what was there before them ----
@@ -203,6 +117,8 @@ function sniffText(data: Uint8Array, extension: string): Sniffed | undefined {
   if (!data.length || /^\s*<\?xml/.test(text) || /[\x01-\x08\x0e-\x1a]/.test(text)) return undefined;
   return found(guessText(text));
 }
+
+const FLAT: Partial<Record<FileFormat, FileFormat>> = { odt: 'fodt', ott: 'fodt', ods: 'fods', ots: 'fods', odp: 'fodp', otp: 'fodp' };
 
 function sniffXml(text: string): Sniffed | undefined {
   const root = /^<(?:[\w.-]+:)?([\w.-]+)([^>]*)/.exec(skipProlog(text.replace(/^<!DOCTYPE[^>[]*(?:\[[^\]]*\]\s*)?>/i, '')));

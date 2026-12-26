@@ -26,6 +26,10 @@ const INHERITED = new Set([
 ]);
 const isInherited = (name: string): boolean => INHERITED.has(name) || name.startsWith('--');
 
+// What browsers add for a page in the old way (HTML 15.3.11): a table does not look like what is around it.
+export const QUIRKS = `
+table { font-weight: normal; font-style: normal; font-variant: normal; font-size: 12pt; line-height: normal; white-space: normal; text-align: start }`;
+
 export class Styles {
   readonly at: readonly AtRule[];
   readonly #byKey = new Map<string, { readonly rule: Rule; readonly order: number }[]>(); // by what the last part of the selector asks for
@@ -222,7 +226,12 @@ const LIST_TYPES: Readonly<Record<string, string>> = { 1: 'decimal', a: 'lower-a
 
 type Hints = Readonly<Record<string, (value: string) => Declaration[]>>;
 const COMMON: Hints = { bgcolor: say('background-color'), dir: say('direction') };
-const CELL: Hints = { align: say('text-align'), valign: say('vertical-align'), width: size('width'), height: size('height'), nowrap: () => [{ name: 'white-space', value: 'nowrap' }] };
+// What browsers call this moves the blocks in it too, such as tables, which `text-align: center` leaves where they are.
+const moves = (value: string): Declaration[] => {
+  const side = /^\s*(?:(left|right)|(center|middle))\s*$/i.exec(value);
+  return side ? [{ name: 'text-align', value: `-webkit-${side[1]?.toLowerCase() ?? 'center'}` }] : say('text-align')(value);
+};
+const CELL: Hints = { align: moves, valign: say('vertical-align'), width: size('width'), height: size('height'), nowrap: () => [{ name: 'white-space', value: 'nowrap' }] };
 const LIST: Hints = { type: (value) => [{ name: 'list-style-type', value: entryOf(LIST_TYPES, value) ?? value.toLowerCase() }] };
 const ALIGNED: Hints = { align: say('text-align') };
 
@@ -239,7 +248,7 @@ const HINTS: Readonly<Record<string, Hints>> = {
   table: { width: size('width'), height: size('height'), bordercolor: say('border-color') },
   td: CELL, th: CELL, tr: CELL, tbody: CELL, thead: CELL, tfoot: CELL, col: { width: size('width') }, colgroup: { width: size('width') },
   img: { width: size('width'), height: size('height'), hspace: (value) => [...size('margin-left')(value), ...size('margin-right')(value)], vspace: (value) => [...size('margin-top')(value), ...size('margin-bottom')(value)] },
-  p: ALIGNED, div: ALIGNED, h1: ALIGNED, h2: ALIGNED, h3: ALIGNED, h4: ALIGNED, h5: ALIGNED, h6: ALIGNED,
+  p: ALIGNED, div: { align: moves }, h1: ALIGNED, h2: ALIGNED, h3: ALIGNED, h4: ALIGNED, h5: ALIGNED, h6: ALIGNED,
   ul: LIST, ol: LIST, li: LIST,
 };
 
@@ -249,7 +258,7 @@ function hintsOf(element: XmlElement, parent: XmlElement | undefined): Declarati
     const hint = entryOf(own, attribute) ?? entryOf(COMMON, attribute);
     if (hint) hints.push(...hint(entryOf(attributes, attribute)!));
   }
-  if (name === 'center') hints.push({ name: 'text-align', value: 'center' });
+  if (name === 'center') hints.push(...moves('center'));
   if (parent && name === 'img' && /^(?:left|right)$/i.test(attributes.align ?? '')) hints.push({ name: 'float', value: attributes.align!.toLowerCase() });
   return hints;
 }

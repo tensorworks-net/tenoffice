@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import * as charts from '../src/core/chart/chartml/part.ts';
 import type { Drawing } from '../src/core/drawing/model.ts';
 import { MediaReader, MediaWriter, type ReadContext, type WriteContext } from '../src/core/drawing/ooxml/context.ts';
 import { readDrawings, readGraphic, writeDrawings, writeGraphic } from '../src/core/drawing/ooxml/drawing.ts';
@@ -127,14 +128,15 @@ for (const file of files) {
     try {
       const start = performance.now();
       const media = new MediaReader(source);
-      const value = kind.read(read, { package: source, source: part, media, anchor: (name) => name });
+      const value = kind.read(read, { package: source, source: part, media, charts, anchor: (name) => name });
       if (Array.isArray(value)) counts['drawings'] = (counts['drawings'] ?? 0) + value.length;
       const target = new Package();
       target.set(part, 'application/xml', ''); // takes the name: a chart in it may have drawings too
-      const written = kind.write(value as never, { package: target, source: part, media: new MediaWriter(target, media.media, `/${part.split('/')[1]}`), part: (name) => (name.startsWith('/') ? name : undefined) });
+      const written = kind.write(value as never, { package: target, source: part, media: new MediaWriter(target, media.media, `/${part.split('/')[1]}`), charts,
+        part: (name) => (name.startsWith('/') ? name : undefined) });
       target.set(part, 'application/xml', writeXml(written));
       const again = Package.read(target.write());
-      const back = kind.read(again.xml(part)!, { package: again, source: part, media: new MediaReader(again), anchor: (name) => name });
+      const back = kind.read(again.xml(part)!, { package: again, source: part, media: new MediaReader(again), charts, anchor: (name) => name });
       if (performance.now() - start > 1000) { counts['slow']!++; note('slow', where); }
       const missing = lost(read, written);
       if (missing) note(`lost ${missing}`, where);

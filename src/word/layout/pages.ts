@@ -3,6 +3,7 @@
 // one at a time, and an edit costs no more than the pages it changes.
 import { entryOf } from '../../core/entries.ts';
 import { invertMatrix, type Rect } from '../../core/paint/scene.ts';
+import type { HeaderRoom } from '../model.ts';
 import { TOLERANCE } from './breaks.ts';
 import type { Context, Vertical } from './context.ts';
 import { Facts, quoteOf } from './facts.ts';
@@ -39,13 +40,13 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
   const layBoth = () => {
     facts.styled = facts.quote;
     const both = [lay(section.headers[variant], () => props.headerDistance),
-      lay(section.footers[variant], (own) => height - props.footerDistance - own)] as const;
+      lay(section.footers[variant], (own) => height - props.footerDistance - (props.footerRoom ? roomOf(props.footerRoom, own) - props.footerRoom.gap : own))] as const;
     facts.styled = undefined;
     return both;
   };
   const [header, footer] = layBoth();
-  const top = header && props.marginTop >= 0 ? Math.max(margins.y, header.content.y + header.content.height) : margins.y;
-  const lowest = footer && props.marginBottom >= 0 ? Math.min(margins.y + margins.height, footer.content.y) : margins.y + margins.height;
+  const top = props.headerRoom ? props.headerDistance + roomOf(props.headerRoom, header?.content.height ?? 0) : header && props.marginTop >= 0 ? Math.max(margins.y, header.content.y + header.content.height) : margins.y;
+  const lowest = props.footerRoom ? height - props.footerDistance - roomOf(props.footerRoom, footer?.content.height ?? 0) : footer && props.marginBottom >= 0 ? Math.min(margins.y + margins.height, footer.content.y) : margins.y + margins.height;
   const turn = turnOf(props.direction) && turnMatrix(turnOf(props.direction), width, height), asText = (rect: Rect): Rect =>
     (turn ? turnedRect(invertMatrix(turn), rect) : rect);
   const body = asText({ x: margins.x, y: top, width: margins.width, height: Math.max(lowest - top, 1) });
@@ -68,6 +69,8 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
   };
 }
 
+const roomOf = ({ least, gap }: HeaderRoom, content: number): number => Math.max(least, content + gap);
+
 // With what floats in it, for the text of the page to go around.
 function layHeader(
   context: Context, facts: PageFacts, id: string | undefined, margins: Rect, page: Rect, mirrored: boolean, top: (height: number) => number,
@@ -78,10 +81,11 @@ function layHeader(
     context, facts, x: margins.x, y, width: margins.width, height: Infinity, spaceAbove: true,
     surroundings: { page, margin: margins, column: { ...margins, y }, mirrored },
   }, context.source.story(text));
+  const heightOf = ({ fragment, bottom }: Flowed): number => (context.olderSpacing.noneBelowHeaders ? bottom : fragment.height);
   let laid = lay(top(0));
-  const own = top(laid.fragment.height);
+  const own = top(heightOf(laid));
   if (own !== top(0)) laid = lay(own); // a footer's floats go by where it begins
-  return { id: id!, content: laid.fragment, around: laid.around ?? [] };
+  return { id: id!, content: { ...laid.fragment, height: heightOf(laid) }, around: laid.around ?? [] };
 }
 
 type Filled = Pick<LaidPage, 'bands' | 'notes' | 'separators' | 'next' | 'reach'>;

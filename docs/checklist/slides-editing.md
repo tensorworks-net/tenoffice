@@ -1,4 +1,4 @@
-# Editing drawings and presentations (`core/drawing/edit`, `slides/edit`)
+# Editing drawings and presentations (`core/drawing/edit`, `slides/edit`, `slides/input`)
 
 What PowerPoint's own commands do, by its ribbon, its panes and its mouse, as functions that give operations ("Editing" in
 architecture.md). Drawings are edited alike on slides, on sheets and in texts. An application gives its `DrawingOptions`; for
@@ -115,6 +115,31 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] What is on a shape taken into pieces later, and put together again (`setPieces`)
 - [x] Another effect or direction for one that is there, smooth start and end, there and back again, repeated, rewound; dimmed or hidden afterwards, at once or at the next click
 - [x] Transitions with their options, time, sound and going on by itself; for all slides
+
+## The pointer (`core/drawing/edit/pointer`, for all applications)
+
+- [x] A click, Shift or Ctrl for more, a rectangle around them, the same again to go into a group
+- [x] Moving, sizing, turning, the yellow handles, the ends of lines and connectors, with Shift, Ctrl and Alt as in PowerPoint (on a Mac, its keys)
+- [x] Seen while it is dragged as it would be, with the lines it is aligned by; done once, when it is let go of. Escape calls it off, and what others change meanwhile is in it
+- [x] Drawing shapes, text boxes, lines and connectors, from corner to corner or with a click, one or several; by hand (`scribble`)
+- [ ] Drawing point by point, click after click: `drawn` makes the shape, but no tool collects the points
+- [x] The points of a shape and their curves, the crop of a picture and the picture behind it (`pointer/modes`)
+- [x] Cursors, turned with the drawing; the grips as a scene, as large at every zoom
+- [~] Fingers: whoever wants them gives `point` what they do as if it were a mouse. Nothing here knows two fingers
+
+## Working on slides (`slides/input`, the list of slides in `slides/input/overview`)
+
+- [x] The caret by the pointer and by keys, line by line, from cell to cell; words, paragraphs; text, cells or drawings selected
+- [x] Typing into a selected shape, Enter, F2 or a double click to go into its text, Escape out of it, Ctrl+Enter to the next placeholder
+- [x] Tab: the next cell, with a new row at the end; deeper in a list; Backspace takes the bullet first
+- [x] SmartArt written in as it is shown: each text is that of its point, Enter makes a new one
+- [x] Arrows, Tab, Delete, Ctrl+D, Ctrl+G and the others for drawings; edges of rows and columns
+- [x] Lists from `* `, `- `, `1. `, `a)`, `(i) `, but not in titles, and the corrections that Word has (`input-rules.ts`)
+- [x] Copy, cut and paste of text, cells, drawings and slides, of our own and of other programs, pictures too; cells into cells, the table growing
+- [x] Slides: arrows, Shift and Ctrl to select several, Ctrl and arrows or dragging to move them, with Ctrl to copy; Enter, Delete, Ctrl+D
+- [ ] Selected text dragged elsewhere with the pointer
+- [ ] Parts of a chart chosen with the pointer: `core/chart/edit` has the commands, and `hitTest` finds the chart only
+- [x] `input.fuzz.test.ts` has random hands work on random presentations while others change them; `test/slides-input.browser.ts` does it in Chromium, Firefox and WebKit
 
 ## Clipboard (HTML, SVG and PNG in `slides/edit/clipboard`, an entry point of its own, for it paints and reads pages)
 

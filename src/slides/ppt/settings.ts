@@ -61,7 +61,10 @@ export function readGuides(list: readonly OleRecord[], of: number): Guide[] {
   });
 }
 
+// How large and from where the page is shown: all of it, whatever the size of the window.
+const FITTING = concat([bytes('u4', 100, 100, 100, 100), new Uint8Array(24), bytes('i4', 0, 0), bytes('u1', 1, 0, 0, 0)]);
+
 export function writeGuides(guides: readonly Guide[], of: number): Uint8Array {
   const listed = DIRECTIONS.flatMap((direction, i) => guides.filter((guide) => guide.direction === direction).slice(0, MOST_GUIDES).map(({ at }) => bytes('u4 i4', i, units(at))));
-  return writeContainer(T.SlideViewInfo, [writeRecord(T.SlideViewInfoAtom, bytes('u1', 0, 1, 0)), ...listed.map((guide) => writeRecord(T.GuideAtom, guide, { instance: 7 }))], of);
+  return writeContainer(T.SlideViewInfo, [writeRecord(T.SlideViewInfoAtom, bytes('u1', 0, 1, 0)), writeRecord(T.ZoomViewInfoAtom, FITTING), ...listed.map((guide) => writeRecord(T.GuideAtom, guide, { instance: 7 }))], of);
 }

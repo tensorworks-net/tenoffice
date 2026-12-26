@@ -15,7 +15,7 @@ export const FORMAT = 'xls';
 
 // Where records are in the file decides where they go again; each group has one place there.
 export type SheetGroup = 'scenarios' | 'pivots' | 'consolidation' | 'views' | 'queries' | 'phonetics' | 'web';
-export type BookGroup = 'sharing' | 'macros' | 'caches' | 'bookViews' | 'links';
+export type BookGroup = 'sharing' | 'macros' | 'caches' | 'bookViews' | 'links' | 'connections';
 export type Group = SheetGroup | BookGroup;
 
 const { DCon, DConRef, DConName, DConBin, SXAddl, QsiSXTag, DBQueryExt, ExtString, SXString } = RECORD;
@@ -44,7 +44,8 @@ export const IN_BOOK = groupsOf<BookGroup>({
   macros: [RECORD.ObProj, ObNoMacros, RECORD.CodeName],
   caches: [RECORD.SXStreamID, RECORD.SXVS, RECORD.SXTbl, DConRef, DConName, DConBin],
   bookViews: [RECORD.UserBView],
-  links: [RECORD.RealTimeData, RECORD.DConn],
+  links: [RECORD.RealTimeData],
+  connections: [RECORD.DConn],
 });
 // These are of the group that was there before them.
 export const MORE: ReadonlySet<number> = new Set([

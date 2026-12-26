@@ -10,7 +10,7 @@ import type { Context } from './context.ts';
 import { layStory, type Flowed, type Stop } from './flow.ts';
 import type { PageFacts, TableFormat } from './format.ts';
 import type { TableGrid } from './grid.ts';
-import { cellWidth, contentOf, leastHeight, neededHeight, spaceIn, sumOf, textWidth, type MeasuredTable } from './measure-table.ts';
+import { cellWidth, contentOf, givenHeight, neededHeight, spaceIn, sumOf, textWidth, type MeasuredTable } from './measure-table.ts';
 import { turnMatrix, turnOf } from './turn.ts';
 import type { CellFragment, CellRest, Cursor, RowFragment, StoryFragment } from './types.ts';
 
@@ -170,7 +170,7 @@ class TableFlow {
   #part(row: number, continued: boolean, room: number, forced: boolean): boolean {
     const { props, cells } = this.#format.rows[row]!, edge = this.#room.measured.edges[row]!;
     if (props.height?.rule === 'exactly' || ((props.cantSplit || !Number.isFinite(room)) && !forced)) return false;
-    const least = continued ? 0 : leastHeight(props, edge);
+    const least = continued ? 0 : givenHeight(this.#room.context, this.#format.rows[row]!, edge);
     if (!forced && least > room + TOLERANCE) return false; // at least that much stays together
     const parts: CellContent[] = [], rests: CellRest[] = [];
     let height = 0;
@@ -197,7 +197,7 @@ class TableFlow {
   // page begins with the row `next`.
   #placeMerged(next: number | undefined): readonly CellRest[] {
     const { from, context, facts, measured } = this.#room, format = this.#format, grid = this.#grid, start = this.#start;
-    const last = this.#placed.at(-1)?.row ?? start, carried: CellRest[] = [];
+    const last = this.#placed.at(-1)?.row ?? -1, carried: CellRest[] = [];
     for (let r = Math.min(start, ...(from.cells ?? []).map(({ row }) => row)); r <= last; r++) {
       for (const [c, { rows }] of grid.cells[r]!.entries()) {
         if (rows < 2 || r + rows <= start) continue;

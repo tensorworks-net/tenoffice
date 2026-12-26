@@ -3,8 +3,7 @@ import { apply } from '../../core/document/op.ts';
 import { embedded, isParagraph, paragraph, plainText, run, type Inline, type RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, Table, WordDocument, WordEmbed } from '../model.ts';
 import { createDocument } from '../create.ts';
-import { readPackage } from './read.ts';
-import { bodyOf, documentOf, fileOf, partOf } from './testing.ts';
+import { bodyOf, documentOf, fileOf, partOf, readPackage } from './testing.ts';
 
 const p = (content: string, props = ''): string => (props || content ? `<w:p>${props && `<w:pPr>${props}</w:pPr>`}${content}</w:p>` : '<w:p/>');
 const r = (text: string, props = ''): string => `<w:r>${props && `<w:rPr>${props}</w:rPr>`}<w:t>${text}</w:t></w:r>`;
@@ -78,7 +77,7 @@ test('a field has its code on its start, and its result between start and end', 
 test('the text of a button, which has no result, is there where the result would be', () => {
   const document = documentOf(p(`${char('begin')}${code('MACROBUTTON Tick ')}<w:r><w:rPr><w:b/></w:rPr><w:instrText>click</w:instrText></w:r>${char('end')}<w:fldSimple w:instr="GOTOBUTTON Here go"/>`));
   expect(outline(document)).toBe('[fieldStart]click[fieldEnd][fieldStart]go[fieldEnd]');
-  expect(embedOf(document, 'fieldStart')).toMatchObject({ instruction: 'MACROBUTTON Tick click', code: {} });
+  expect(embedOf(document, 'fieldStart')).toMatchObject({ instruction: 'MACROBUTTON Tick  click', code: {} });
   expect(outline(documentOf(bodyOf(document)))).toBe(outline(document));
 });
 

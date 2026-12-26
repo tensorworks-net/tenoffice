@@ -5,7 +5,7 @@ import type { BorderLine, Shading } from '../../core/text/properties.ts';
 import type { CellMargins, CellProps, RowProps, TableBorders, TableProps, TableWidth } from '../model.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { TEXT_FLOWS } from './section.ts';
-import { applyPrls, changesOf, choice, codecs, flag, i16, oneOf, property, u16, type Codec, type Codecs, type Mutable, type Prl } from './sprm.ts';
+import { applyPrls, changesOf, choice, codecs, flag, i16, LONGEST, oneOf, property, u16, type Codec, type Codecs, type Mutable, type Prl } from './sprm.ts';
 import {
   isPlain, lineOfType, NO_BORDER, readBorder, readBorder80, readChange, readColor, readShading, readShading80, writeBorder, writeShading,
 } from './values.ts';
@@ -49,13 +49,13 @@ const part = <K extends 'table' | 'row' | 'cell'>(key: K, codec: Codec<RawRow[K]
 });
 
 // The width of something: a kind of unit, and how many.
-const NONE = 0, AUTO = 1, PERCENT = 2, TWIPS = 3;
+const NONE = 0, AUTO = 1, PERCENT = 2, TWIPS = 3, MOST_PERCENT = 30000;
 function readWidth(value: Reader): TableWidth | undefined {
   const unit = value.u8(), width = value.i16();
   return unit === AUTO ? 'auto' : unit === PERCENT ? { percent: width / 5000 } : unit === TWIPS || unit === 0x13 ? width / 20 : undefined;
 }
-export const writeWidth = (width: TableWidth | undefined): readonly number[] =>
-  (width === undefined ? [NONE, 0, 0] : width === 'auto' ? [AUTO, 0, 0] : typeof width === 'number' ? [TWIPS, ...i16(width * 20)] : [PERCENT, ...i16(width.percent * 5000)]);
+export const writeWidth = (width: TableWidth | undefined, least = 0): readonly number[] =>
+  (width === undefined ? [NONE, 0, 0] : width === 'auto' ? [AUTO, 0, 0] : typeof width === 'number' ? [TWIPS, ...i16(Math.max(least, width * 20))] : [PERCENT, ...i16(Math.max(0, Math.min(MOST_PERCENT, width.percent * 5000)))]);
 
 // ---- cells ----
 
@@ -236,7 +236,7 @@ const fromText = (side: keyof CellMargins): Codec<TableProps> => ({
   },
   write({ floating }) {
     const distance = floating?.margin?.[side];
-    return distance === undefined ? undefined : i16(distance * 20);
+    return distance === undefined ? undefined : i16(Math.max(0, distance * 20));
   },
 });
 
@@ -274,7 +274,7 @@ export const ROW: Codecs<RawRow> = codecs<RawRow>(
   [0x3615, part('table', property('layout', (value) => (value.u8() ? 'auto' : 'fixed'), (layout) => [layout === 'fixed' ? 0 : 1]))],
   [0xf617, part('row', property('widthBefore', readWidth, writeWidth))],
   [0xf618, part('row', property('widthAfter', readWidth, writeWidth))],
-  [0xf661, part('table', property('indent', (value) => { const width = readWidth(value); return typeof width === 'number' ? width : undefined; }, writeWidth))],
+  [0xf661, part('table', property('indent', (value) => { const width = readWidth(value); return typeof width === 'number' ? width : undefined; }, (indent) => writeWidth(indent, -LONGEST)))],
   [0x360d, property('anchors', (value) => value.u8(), (anchors) => [anchors])],
   [0x940e, twips('x')],
   [0x940f, twips('y')],

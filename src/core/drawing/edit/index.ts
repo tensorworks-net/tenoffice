@@ -20,7 +20,7 @@ export {
   applyFormat, formatOf, setBody, setGeometry, setLook, setProperties, type DrawingProperties, type Format, type LookChange, type LookOptions,
 } from './look.ts';
 export { addMedia, pictureFrom, sizeOf } from './media.ts';
-export { crop, cropToAspect, cropToFit, fitPicture, replacePicture, resetPicture, setPicture, wholePicture } from './picture.ts';
+export { crop, cropToAspect, cropToFit, fitPicture, panPicture, replacePicture, resetPicture, setPicture, wholePicture } from './picture.ts';
 export { drawingAt, everyPlaced, isLocked, listAround, placedIn, selectedIn, slotOf, type DrawingOptions, type DrawingSelection, type Place, type Placed } from './places.ts';
 export {
   addPoint, contoursOf, drawn, editPoints, moveControl, movePoint, pathOf, removePoint, setClosed, setSegment, type Contour, type Node, type NodePlace, type PointChange,

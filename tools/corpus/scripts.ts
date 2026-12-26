@@ -2,6 +2,7 @@
 // itself. What has been read is remembered in ~/tenoffice/cache/scripts.json; a run that is stopped goes on from there.
 //
 //   ./dev long node tools/corpus/scripts.ts                   reads what is new, and says how many there are of each
+//   ./dev node tools/corpus/scripts.ts --count                how many there are of each, of those that have been read
 //   ./dev node tools/corpus/scripts.ts --list thai            the documents that are mostly Thai
 //   ./dev node tools/corpus/scripts.ts --list vertical --format docx
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -101,9 +102,14 @@ async function run(): Promise<void> {
     if (++done % 500 === 0) { keep(seen); console.log(`${done} read`); }
   }
   keep(seen);
+  console.log(`${done} read now, ${failed} of them could not be`);
+  tell(seen, documents);
+}
+
+function tell(seen: Record<string, Seen>, documents: readonly CorpusDocument[]): void {
   const tally = new Map<string, Map<string, number>>();
   for (const { sha256, format } of documents) {
-    const { writing, vertical, special = [] } = seen[sha256]!;
+    const { writing, vertical, special = [] } = seen[sha256] ?? {};
     for (const what of [...(writing ? [writing] : []), ...(vertical ? ['vertical'] : []), ...special]) {
       const formats = tally.get(what) ?? new Map<string, number>();
       tally.set(what, formats.set(format, (formats.get(format) ?? 0) + 1));
@@ -112,11 +118,12 @@ async function run(): Promise<void> {
   const sum = (formats: ReadonlyMap<string, number>): number => [...formats.values()].reduce((a, b) => a + b, 0);
   for (const [what, formats] of [...tally].sort(([, a], [, b]) => sum(b) - sum(a)))
     console.log(`${what.padEnd(16)}${String(sum(formats)).padStart(5)}  ${[...formats].sort(([, a], [, b]) => b - a).map(([format, many]) => `${format} ${many}`).join(', ')}`);
-  console.log(`${done} read now, ${failed} of them could not be`);
+  console.log(`${documents.filter(({ sha256 }) => seen[sha256]).length} of ${documents.length} read`);
 }
 
 if (import.meta.main) {
-  const { values: { list, format } } = parseArgs({ options: { list: { type: 'string' }, format: { type: 'string', multiple: true } } });
+  const { values: { list, count, format } } = parseArgs({ options: { list: { type: 'string' }, count: { type: 'boolean' }, format: { type: 'string', multiple: true } } });
   if (list) for (const document of await writtenIn(list)) { if (!format || format.includes(document.format)) console.log(document.sha256.slice(0, 10), document.format, document.path); }
+  else if (count) tell(remembered(), await corpus());
   else await run();
 }

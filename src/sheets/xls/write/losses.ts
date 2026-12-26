@@ -19,6 +19,7 @@ const LOSSES = {
   background: 'Pictures behind a sheet of a kind that this format does not have',
   pictures: 'Pictures of a kind that this format does not have',
   charts: 'Charts of kinds that are newer than this format, written as simpler ones',
+  categories: 'Charts with a filter, which show all their categories in this format',
   sparklines: 'Groups of sparklines, which this format does not have',
   slicers: 'Slicers, which this format does not have',
   pivots: 'Pivot tables, of which only the cells are written',
@@ -67,8 +68,9 @@ export function countLosses(losses: Losses, sheet: Sheet): void {
       const at = 'from' in anchor ? parseCell(anchor.from.cell) : undefined;
       return at && !fits({ top: at.row, bottom: at.row, left: at.column, right: at.column });
     }).length);
-  losses.add('charts',
-    drawings.filter(({ drawing }) => drawing.type === 'chart' && drawing.chart.plots.some(({ type }) => type in NEWER)).length);
+  const charts = drawings.flatMap(({ drawing }) => (drawing.type === 'chart' ? [drawing.chart] : []));
+  losses.add('charts', charts.filter(({ plots }) => plots.some(({ type }) => type in NEWER)).length);
+  losses.add('categories', charts.filter(({ hiddenCategories }) => hiddenCategories?.length).length);
   losses.add('sparklines', sparklines.length);
   losses.add('slicers', slicers ? 1 : 0);
   losses.add('replies', comments.filter(({ parent }) => parent !== undefined).length);

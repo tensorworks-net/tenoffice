@@ -1,13 +1,14 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { Op } from '../../core/document/op.ts';
 import { carryOver } from '../../core/edit/carry-over.ts';
+import { Presence } from '../../core/edit/presence.ts';
 import { compare, rangesBetween } from '../../core/edit/versions.ts';
 import { formatOf, internFormat } from '../format.ts';
 import type { GridEdit } from '../grid.ts';
 import type { Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { parseCell } from '../refs.ts';
 import { shiftReferences, type SheetEdit } from '../shift.ts';
-import { editWorkbook, SharedWorkbook } from './index.ts';
+import { editWorkbook, isSheetSelection, SharedWorkbook, type SheetSelection } from './index.ts';
 import { cellsOf, sheet, workbook, type Cells } from './testing.ts';
 
 const people = (book: Workbook, count = 2) => Array.from({ length: count }, (_, i) => new SharedWorkbook(book, i + 1));
@@ -304,6 +305,25 @@ test('the selection stays on its cells', () => {
   bob.apply({ path: ['sheets', 1, 'grid'], edit: { delete: 'rows', at: 0, count: 6 } });
   ann.merge(bob.changes(ann.version));
   expect(ann.selection).toEqual({ path: ['sheets', 1], ranges: 'D4', active: 'B1' });
+});
+
+test('others see which cells one has selected, and a stranger cannot make them see anything else', async () => {
+  const book = workbook([sheet('S')]), ann = editWorkbook<SheetSelection>(book, { client: 1 }), bob = editWorkbook<SheetSelection>(book, { client: 2 });
+  const seen = new Presence(bob, { name: 'Bob', color: '#000000' }, () => {}, { isSelection: isSheetSelection }), who = { name: 'Ann', color: '#c2185b' };
+  const shown = new Presence(ann, who, (sign) => seen.receive(sign), { every: 0 });
+  ann.selection = { path: ['sheets', 0], ranges: 'B2:B5 D9', active: 'B2' };
+  shown.update();
+  await vi.waitFor(() => expect(seen.others[0]?.selection).toEqual(ann.selection));
+  bob.apply(structural(book, { insert: 'rows', at: 2, count: 1 }));
+  expect(seen.others[0]!.selection).toEqual({ path: ['sheets', 0], ranges: 'B2:B6 D10', active: 'B2' });
+
+  const kept = bob.keep({ path: ['sheets', 0], ranges: 'A1', active: 'A1' }) as { readonly anchor: object; readonly rest: object };
+  [{ ranges: 7 }, { ranges: 'x y' }, { active: '' }, { active: { a: 1 } }].forEach((wrong, i) => {
+    seen.receive({ client: 5, time: i + 1, who, at: { anchor: { ...kept.anchor, ...wrong }, rest: { ...kept.rest, ...wrong } } });
+  });
+  expect(seen.others[1]).toEqual({ client: 5, ...who });
+  shown.close();
+  seen.close();
 });
 
 test('a document that is only typed in is the canonical one, and nothing is made for it', () => {

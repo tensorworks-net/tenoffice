@@ -7,7 +7,6 @@ import { placed } from '../../../core/access/place.ts';
 import { frameInParent, frameMatrix } from '../../../core/drawing/geometry/transform.ts';
 import type { Drawing, Frame } from '../../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../../core/drawing/paint/environment.ts';
-import { textLayout } from '../../../core/drawing/paint/text.ts';
 import { IDENTITY, multiply, translation, type Matrix, type Rect } from '../../../core/paint/scene.ts';
 import { copied } from '../../../core/paint/tags.ts';
 import { plainText, type RichText } from '../../../core/text/text.ts';
@@ -36,6 +35,7 @@ export class DrawingReader {
   readonly #cells: ChartCells;
   readonly #looks: Looks;
   readonly #format: ReturnType<typeof formatterFor>;
+  readonly #painter: SheetEnvironment['drawings'];
 
   constructor(workbook: Workbook, index: number, geometry: SheetGeometry | undefined, environment: SheetEnvironment, options: AccessSheetOptions) {
     const { fonts, locale } = environment;
@@ -46,6 +46,7 @@ export class DrawingReader {
     this.#by = drawingEnvironment(workbook, environment);
     this.#looks = looksOf(workbook, fonts);
     this.#format = formatterFor(locale);
+    this.#painter = environment.drawings;
     this.#cells = {
       workbook, sheet: index, cells: cellsOf(workbook, environment), ...(locale && { locale }),
       geometry: (sheet) => (sheet === index && geometry ? geometry : geometryOf(workbook, workbook.sheets[sheet]!, fonts)),
@@ -73,7 +74,7 @@ export class DrawingReader {
       // A group that is described is one picture, unless there is text in it.
       if (children.length && (!name || children.some(saysAnything))) return linked(drawing, { role: 'group', ...describeDrawing(drawing, words, this.#format), ...at, children });
     }
-    const layout = drawing.type === 'shape' && drawing.text ? textLayout(drawing, this.#by, frame) : undefined;
+    const layout = drawing.type === 'shape' && drawing.text ? this.#painter?.textLayout(drawing, this.#by, frame) : undefined;
     if (!layout) return thingNode(drawing, at, words, this.#format);
     const { block, matrix, room } = layout, { transform = IDENTITY } = block, isTurned = transform !== IDENTITY, { mathWords } = this.#options;
     const size = isTurned ? { width: room.height, height: room.width } : { width: Math.max(room.width, block.width), height: Math.max(room.height, block.height) };

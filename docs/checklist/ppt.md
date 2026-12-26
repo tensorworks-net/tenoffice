@@ -5,8 +5,10 @@ named below. PowerPoint 95 has no public one: its records were worked out from f
 
 How it was checked: `test/ppt.corpus.ts` reads every file of the corpus; `test/ppt-against-pptx.corpus.ts` compares what we read with our reading of the .pptx that
 LibreOffice makes of the same file; `test/ppt-write.corpus.ts` writes .ppt and .pptx files as .ppt and reads them again; `test/ppt.fuzz.ts` damages real ones.
-Written files were opened with LibreOffice and compared with the originals by eye. Nothing was opened in PowerPoint itself, but most of its files hold a small picture
-that it made of the first slide: `tools/drawing/thumbnails.ts --app ppt` puts ours beside these.
+Written files were opened with LibreOffice and compared with the originals by eye. Nothing was opened in PowerPoint itself. In its place stand a small picture that it
+made of the first slide in most of its files (`tools/drawing/thumbnails.ts --app ppt` puts ours beside these), rules from the specification that share no code with our
+reader (`test/strict/ppt.ts`; `test/ppt-strict.corpus.ts` holds PowerPoint's own files and ours against them), and what is in each of 661 files that it wrote itself:
+which records in which order, of what size and with what marks (`src/slides/ppt/like-powerpoint.test.ts`).
 
 ## The file (2.1–2.3)
 
@@ -14,6 +16,8 @@ that it made of the first slide: `tools/drawing/thumbnails.ts --app ppt` puts ou
 - [x] Documents without their list of parts, or with a damaged one: parts are looked for one after another, with a warning
 - [x] A damaged slide costs that slide; damaged pictures, charts, objects and macros cost themselves. All with a warning
 - [x] Formatting whose runs do not add up to the length of their text is damaged: what comes before that stays, with a warning (all others of 63,000 texts add up)
+- [x] What PowerPoint always writes, we write: one level for titles and five for other text on masters, kinds of text that say nothing of their own, how far away slides
+  are seen, how large placeholders of masters are `[w]`
 - [x] Files with a password: RC4 with CryptoAPI, its pictures and properties too `[r]`, 128 bits when written. LibreOffice opens no encrypted .ppt at all, not even
   PowerPoint's: `msoffcrypto-tool` was the judge of ours, and `test/ppt-write.corpus.ts` opens them again
 - [x] Properties of the file, built-in and custom

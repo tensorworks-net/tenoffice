@@ -11,10 +11,11 @@ import { readBorders, readPadding, toLine } from './borders.ts';
 import { readChart } from './charts.ts';
 import type { OdfInput, ShapeText } from './context.ts';
 import { readEnhanced } from './enhanced.ts';
+import { readExtrusion } from './extrusion.ts';
 import { pictureSize } from './fills.ts';
 import { parseTransform, readFrame, transformed, unionOf } from './frames.ts';
 import { readFormulaBox } from './formulas.ts';
-import { fillOf, graphicOf, lineOf, readEffects, withInsets, withoutUsual, type Graphic } from './look.ts';
+import { CORNER_ROOM, fillOf, frameGraphicOf, graphicOf, isTextFrame, lineOf, pastCorners, readEffects, withInsets, withoutUsual, type Graphic } from './look.ts';
 import { writeZip } from '../package/zip.ts';
 import { pack } from './output.ts';
 import { MIME, type OdfFile } from './package.ts';
@@ -81,7 +82,7 @@ function baseOf(element: XmlElement, input: OdfInput): Pick<Shape, 'id' | 'name'
 
 // ---- outlines ----
 
-interface Outline { readonly geometry: Geometry; readonly frame: Frame; readonly connector?: Connector; readonly body?: TextBody; readonly wordArt?: boolean; readonly isLine?: boolean }
+interface Outline { readonly geometry: Geometry; readonly frame: Frame; readonly connector?: Connector; readonly body?: TextBody; readonly wordArt?: boolean; readonly depth?: Attributes; readonly isLine?: boolean }
 
 const line = (attributes: Attributes): { readonly frame: Frame; readonly geometry: Geometry } => {
   const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((name) => length(attributes[`svg:${name}`]) ?? 0) as [number, number, number, number];
@@ -154,6 +155,9 @@ const rounded = (attributes: Attributes, { width, height }: Frame): Geometry => 
   return radius && shorter ? { preset: 'roundRect', adjust: { adj: Math.min(50_000, Math.round((radius / shorter) * CORNER)) } } : { preset: 'rect' };
 };
 
+const inCorners = (body: TextBody, geometry: Geometry | undefined, { width, height }: Frame): TextBody =>
+  (geometry && 'preset' in geometry && geometry.preset === 'roundRect' ? pastCorners(body, ((geometry.adjust?.['adj'] ?? 0) / CORNER) * Math.min(width, height) * -CORNER_ROOM) : body);
+
 const OUTLINES: Readonly<Record<string, (element: XmlElement) => Outline>> = {
   'draw:rect': ({ attributes }) => {
     const frame = readFrame(attributes);
@@ -181,7 +185,7 @@ const OUTLINES: Readonly<Record<string, (element: XmlElement) => Outline>> = {
     const frame = readFrame(element.attributes), enhanced = child(element, 'draw:enhanced-geometry');
     if (!enhanced) return { frame, geometry: { preset: 'rect' } };
     const { geometry, flipH, flipV, warp } = readEnhanced(enhanced, frame);
-    return { geometry, frame: { ...frame, ...(flipH && { flipH }), ...(flipV && { flipV }) }, ...(warp && { body: { warp }, wordArt: true }) };
+    return { geometry, frame: { ...frame, ...(flipH && { flipH }), ...(flipV && { flipV }) }, ...(warp && { body: { warp }, wordArt: true }), depth: enhanced.attributes };
   },
 };
 
@@ -200,28 +204,28 @@ function textOf(shape: XmlElement, element: XmlElement, style: OdfStyle | undefi
   const { base, levels = [], ...rest } = shown.listStyle ?? {}, lineHeight = said === 'true' ? 'size' as const : 'fonts' as const;
   if (lineHeight === 'fonts' && ![base, ...levels].some((level) => level?.paragraph?.lineHeight === 'size')) return shown;
   const saying = (level: TextLevel | undefined): TextLevel => ({ ...level, paragraph: { ...level?.paragraph, lineHeight } });
-  return { ...shown, listStyle: { ...rest, base: saying(base), levels: levels.map((level) => (level?.paragraph?.lineHeight ? saying(level) : level)) } };
+  return { ...shown, listStyle: { ...rest, base: saying(base), levels: levels.map((level) => (level.paragraph?.lineHeight ? saying(level) : level)) } };
 }
 
 // Whether a shape of a text document has a text frame in it, in which styles hold.
 export const holdsText = ({ name }: XmlElement, style: OdfStyle | undefined, styles: OdfStyles): boolean =>
   name === 'draw:custom-shape' && styles.chain(style).some((one) => !one.automatic && one.name === 'Frame');
 
-function readShape(element: XmlElement, { geometry, frame, connector: ends, body: more, wordArt, isLine }: Outline, input: OdfInput): Shape {
+function readShape(element: XmlElement, { geometry, frame, connector: ends, body: more, wordArt, depth, isLine }: Outline, input: OdfInput): Shape {
   const style = styleOf(element, input), graphic = graphicOf(style, input);
   const shown = hasText(element) || more ? textOf(element, element, style, input, frame.width) : undefined;
   const look = defined<Pick<Shape, 'fill' | 'line' | 'effects'>>({
     fill: isLine ? undefined : fillOf(graphic, input, 'solid'), line: lineOf(graphic, input, 'solid'), effects: readEffects(graphic),
-  });
+  }), scene3d = depth && readExtrusion(depth, graphic.attributes, look.fill);
   const shape: Mutable<Shape> = {
     type: 'shape', ...baseOf(element, input), ...(shown && holdsText(element, style, input.styles) && { textBox: true }), frame, geometry, ...look, ...(ends && { connector: ends }), ...(graphic.attributes['loext:fill-use-slide-background'] === 'true' && { backgroundFill: true }),
-    ...(shown && { text: shown.text, body: bodyIn(element, { ...shown.body, ...more }, style, input), ...(shown.listStyle && { listStyle: shown.listStyle }) }),
+    ...(shown && { text: shown.text, body: element.name === 'draw:rect' ? inCorners(bodyIn(element, { ...shown.body, ...more }, style, input), geometry, frame) : bodyIn(element, { ...shown.body, ...more }, style, input), ...(shown.listStyle && { listStyle: shown.listStyle }) }),
   };
-  if (!wordArt) return shape;
+  if (!wordArt) return scene3d ? { ...shape, scene3d } : shape;
   // The letters of WordArt have the look of the shape.
   const { fill, line: outline, ...rest } = shape;
   const letters = { ...(fill && { fill }), ...(outline && outline.fill?.type !== 'none' && { outline }) };
-  return { ...rest, fill: { type: 'none' }, line: { fill: { type: 'none' } }, ...(rest.text && { text: { blocks: rest.text.blocks.map((block) => ('content' in block ? { ...block, content: block.content.map((inline) => ({ ...inline, props: { ...inline.props, ...letters } })) } : block)) } }) };
+  return { ...rest, ...(scene3d && { body: { ...rest.body, scene3d } }), fill: { type: 'none' }, line: { fill: { type: 'none' } }, ...(rest.text && { text: { blocks: rest.text.blocks.map((block) => ('content' in block ? { ...block, content: block.content.map((inline) => ({ ...inline, props: { ...inline.props, ...letters } })) } : block)) } }) };
 }
 
 const DEEPEST = 100;                       // groups in groups
@@ -239,19 +243,20 @@ function readGroup(element: XmlElement, input: OdfInput): Group {
 const NONE = { type: 'none' } as const;
 
 function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undefined {
-  const { attributes } = element, style = styleOf(element, input), graphic = graphicOf(style, input);
+  const { attributes } = element, style = styleOf(element, input), inText = isTextFrame(element, input), graphic = inText ? frameGraphicOf(style, input) : graphicOf(style, input);
   const contents = [...elements(element)], box = contents.find(({ name }) => name === 'draw:text-box');
   const minimum = { ...(!attributes['svg:height'] && { height: length(box?.attributes['fo:min-height'] ?? graphic.attributes['fo:min-height']) ?? 0 }), ...(!attributes['svg:width'] && { width: length(box?.attributes['fo:min-width'] ?? attributes['fo:min-width'] ?? graphic.attributes['fo:min-width']) ?? 0 }) };
-  const frame = readFrame(attributes, minimum), base = { ...baseOf(element, input), frame }, look = frameLook(graphic, input);
+  const frame = readFrame(attributes, minimum), base = { ...baseOf(element, input), frame }, look = frameLook(graphic, input, inText);
   const table = contents.find(({ name }) => name === 'table:table');
   if (table) return { type: 'table', ...base, table: readDrawingTable(table, frame, input) };
   if (box) {
     const shown = textOf(element, box, style, input, frame.width), grows = !attributes['svg:height'] || box.attributes['fo:min-height'] !== undefined;
     // Its lines go on past its width only if that follows them: what fo:wrap-option says is for shapes.
     const { wrap: _, ...said } = shown.body ?? {}, isWide = graphic.attributes['draw:auto-grow-width'] === 'true' || (!attributes['svg:width'] && box.attributes['fo:min-width'] !== undefined);
+    const geometry = rounded(box.attributes, frame);
     return {
-      type: 'shape', ...base, textBox: true, geometry: rounded(box.attributes, frame), ...look, text: shown.text,
-      body: bodyIn(element, { ...(grows && { fit: { type: 'shape' } as const }), ...said, ...(isWide && { wrap: false }) }, style, input), ...(shown.listStyle && { listStyle: shown.listStyle }),
+      type: 'shape', ...base, textBox: true, geometry, ...look, text: shown.text,
+      body: inCorners(bodyIn(element, { ...(grows && { fit: { type: 'shape' } as const }), ...said, ...(isWide && { wrap: false }) }, style, input), geometry, frame), ...(shown.listStyle && { listStyle: shown.listStyle }),
     };
   }
   const images = contents.filter(({ name }) => name === 'draw:image'), object = contents.find(({ name }) => name === 'draw:object' || name === 'draw:object-ole'), plugin = contents.find(({ name }) => name === 'draw:plugin');
@@ -274,10 +279,10 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
 }
 
 // Frames in text have borders, padding and a background where shapes have an outline and a fill.
-function frameLook(graphic: Graphic, input: OdfInput): Pick<Shape, 'fill' | 'line' | 'effects'> {
+function frameLook(graphic: Graphic, input: OdfInput, inText: boolean): Pick<Shape, 'fill' | 'line' | 'effects'> {
   const { attributes } = graphic, sides = Object.values(readBorders(attributes)), border = sides.find(({ style }) => style !== 'none');
   const drawn = lineOf(graphic, input) ?? NONE_LINE, background = attributes['fo:background-color'], behind = color(background);
-  const line = sides.length && (attributes['draw:stroke'] === undefined || border)
+  const line = inText || (sides.length && (attributes['draw:stroke'] === undefined || border))
     ? border ? toLine(border) : NONE_LINE
     : drawn;
   const clear = percent(attributes['style:background-transparency']) ?? 0;

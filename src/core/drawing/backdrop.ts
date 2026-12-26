@@ -1,5 +1,6 @@
-// What is behind the drawings of a canvas or a diagram, for files that only know groups: a rectangle, the first in it.
-import type { Drawing, Frame, Group } from './model.ts';
+// What canvases and diagrams have that groups do not know, for files that only know those: what is behind the drawings is a
+// rectangle, the first of them, and a text that stands apart from its shape has a box of its own.
+import type { Drawing, Frame, Group, Shape } from './model.ts';
 
 type Box = Pick<Frame, 'x' | 'y' | 'width' | 'height'>;
 type BoxOf = (drawing: Drawing) => Box | undefined; // that a file gives for a drawing
@@ -28,3 +29,13 @@ export function withRoom(group: Group, boxOf?: BoxOf): Group {
   return { ...group, children: [{ type: 'shape', id: `${group.id}:room`, frame: group.inner, ...UNSEEN }, ...group.children] };
 }
 export const UNSEEN = { geometry: { preset: 'rect' }, fill: { type: 'none' }, line: { fill: { type: 'none' } }, effects: {} } as const;
+
+// In diagrams text has a place that is not that of its shape. Other shapes know no such thing: it gets a box of its own.
+export function textApart(drawing: Drawing): Drawing[] {
+  if (drawing.type !== 'shape' || !drawing.textFrame || !drawing.text) return [drawing];
+  const { text, body, listStyle, textFrame, ...shape } = drawing, { style, frame } = shape, { rotation = 0, ...place } = textFrame;
+  const box: Shape = {
+    type: 'shape', id: `${drawing.id}:text`, textBox: true, frame: { ...place, rotation: (rotation + (frame?.rotation ?? 0)) % 360 }, ...UNSEEN, text, ...(body && { body }), ...(listStyle && { listStyle }), ...(style && { style }),
+  };
+  return [shape, box];
+}

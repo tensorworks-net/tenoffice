@@ -93,10 +93,10 @@ test('a slice is found by the list, which comes first', async () => {
 });
 
 test('a font of Office with widths of its own is loaded too, though nobody has to measure in what stands in for it', async () => {
-  const web = await webFonts(read, { faces: set }), candara = { family: 'Candara', size: 10 }, width = web.fonts.width('A', candara);
+  const web = await webFonts(read, { faces: set }), aptos = { family: 'Aptos', size: 10 }, width = web.fonts.width('A', aptos);
   await web.load();
   expect(asked.at(-1)).toBe('v1/carlito/r-latin.woff');
-  expect(web.fonts.width('A', candara)).toBe(width);
+  expect(web.fonts.width('A', aptos)).toBe(width);
 });
 
 test('what does not come is asked for again only after a while', async () => {

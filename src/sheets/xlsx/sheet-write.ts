@@ -12,7 +12,7 @@ import { parseVml, writeBoxes, writeNotes, writeThreads, writeVml } from './comm
 import { CONDITIONS, writeConditions } from './conditions.ts';
 import { writeSheetDrawings } from './drawings.ts';
 import { mergeExtra, ORDER, sorted, writeExtensions } from './extra.ts';
-import { escapeInline, writeColor } from './fields.ts';
+import { escapeInline, refs, writeColor } from './fields.ts';
 import { writeFilter, writeSort } from './filters.ts';
 import { SHEETS, sheetPart, tablePart, THREADS_URI, TYPES } from './names.ts';
 import { fitsPage, writePage } from './page.ts';
@@ -126,7 +126,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
   }
   const links = (sheet.links ?? []).map(({ range, link: { url, anchor, tooltip }, text }) =>
     xml('x:hyperlink', {
-      'ref': range,
+      'ref': refs.write(range),
       'r:id': url === undefined ? undefined : file.relate(part, 'hyperlink', url, { external: true }),
       'location': anchor && escapeInline(anchor),
       'tooltip': tooltip && escapeInline(tooltip),
@@ -140,7 +140,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
   const element = xml(
     root, null,
     (Object.keys(properties.attributes).length > 0 || properties.children.length > 0) && properties,
-    xml('x:dimension', { ref: used ? rangeName(used) : 'A1' }),
+    xml('x:dimension', { ref: used ? refs.write(rangeName(used)) : 'A1' }),
     writeView(sheet, context.isActive),
     writeColumns(grid, defaults, (format) => styles.format(format)),
     xml('x:sheetData'),
@@ -153,7 +153,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
       xml(
         'x:mergeCells',
         { count: sheet.merges.length },
-        sheet.merges.map((ref) => xml('x:mergeCell', { ref })),
+        sheet.merges.map((range) => xml('x:mergeCell', { ref: refs.write(range) })),
       ),
     conditions.elements,
     writeValidations(sheet.validations, context.onWarning),

@@ -1,7 +1,7 @@
 // Statistics on lists of numbers: averages, ranks, how lists go together, regressions. Distributions are elsewhere.
 import type { CellError } from '../../model.ts';
 import {
-  arrayNumbers, type At, dereference, eachValue, firstOf, type Functions, fn, integer, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt,
+  arrayNumbers, type At, dereference, eachValue, firstCell, type Functions, fn, integer, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt,
 } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
 import { DIV0, eachPair, isError, Matrix, NA, NUM, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
@@ -91,7 +91,7 @@ function dataOf(ys: Matrix, xs: Matrix | undefined, logarithmic: boolean): Data 
   return { ys: list, xs: rows, variables: rows[0]!.length, down };
 }
 
-const regression = (logarithmic: boolean) => fn([matrix, omittable(matrix), omittable(firstOf(logical)), omittable(firstOf(logical))], (ys, xs, constant = true, details = false) => {
+const regression = (logarithmic: boolean) => fn([matrix, omittable(matrix), omittable(firstCell(logical)), omittable(firstCell(logical))], (ys, xs, constant = true, details = false) => {
   const data = dataOf(ys, xs, logarithmic);
   if (isError(data)) return data;
   const { factors, errors, residual, explained, freedom } = fit(data.ys, data.xs, constant);
@@ -110,7 +110,7 @@ const regression = (logarithmic: boolean) => fn([matrix, omittable(matrix), omit
   ]);
 });
 
-const prediction = (logarithmic: boolean) => fn([matrix, omittable(matrix), omittable(matrix), omittable(logical)], (ys, xs, wanted = xs, constant = true) => {
+const prediction = (logarithmic: boolean) => fn([matrix, omittable(matrix), omittable(matrix), omittable(firstCell(logical))], (ys, xs, wanted = xs, constant = true) => {
   const data = dataOf(ys, xs, logarithmic);
   if (isError(data)) return data;
   const { factors } = fit(data.ys, data.xs, constant);

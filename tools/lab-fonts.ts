@@ -3,8 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { type FaceSource, type FileFonts, fileFonts, type FileFontsOptions } from '../src/core/fonts/file-fonts.ts';
-import { readFonts } from '../src/core/fonts/font-file.ts';
+import { type FaceSource, type FileFonts, fileFonts, type FileFontsOptions, readFonts } from '../src/core/fonts/files/index.ts';
 import type { FontIndex } from './reference/fonts.ts';
 import { substitutesOf } from './substitutes.ts';
 
@@ -16,6 +15,7 @@ const sources = Object.entries(index.families).flatMap(([family, { faces }]) =>
   { families: [family, ...names], weight, stretch, italic: style !== 'normal',
     load: () => readFonts(readFileSync(join(root, file)))[at]! })));
 
-// Measures of Microsoft's fonts are off, for LibreOffice does not have them either, and lines are as high as there.
+// Measures of Microsoft's fonts are off, for LibreOffice does not have them either, and lines are as high as there. Arabic
+// letters that a font lacks come from DejaVu Sans there, though others are nearer to those of Office.
 export const labFonts = ({ only = () => true, ...options }: FileFontsOptions & { only?(face: FaceSource): boolean } = {}): FileFonts =>
-  fileFonts(sources.filter(only), { likeOffice: false, lineMeasures: 'hhea', substitutes: substitutesOf(index), fallbacks: [], ...options });
+  fileFonts(sources.filter(only), { likeOffice: false, lineMeasures: 'hhea', substitutes: substitutesOf(index), fallbacks: (code) => (code >= 0x600 && code < 0x780 ? ['DejaVu Sans'] : []), ...options });

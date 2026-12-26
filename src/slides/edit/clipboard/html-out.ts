@@ -3,6 +3,7 @@
 import { toBase64 } from '../../../core/base64.ts';
 import { resolveColor, toHex, type Color } from '../../../core/color.ts';
 import type { Drawing, DrawingTableCell, Fill, TableFrame } from '../../../core/drawing/model.ts';
+import type { Path } from '../../../core/document/op.ts';
 import { entryOf } from '../../../core/entries.ts';
 import { cssString, html, writeHtml } from '../../../core/html/write.ts';
 import { encodePng } from '../../../core/image/png.ts';
@@ -18,7 +19,7 @@ import { isEmptyPlaceholder, paintShapes, paintSlide, type SlideEnvironment } fr
 import { resolveDrawing, sheetOf, type Sheet } from '../../resolve/index.ts';
 import type { Presentation, Slide } from '../../model.ts';
 import type { Clip } from '../clip.ts';
-import { TEXT } from '../context.ts';
+import { sheetAt, TEXT } from '../context.ts';
 import { isEdge, isTitle } from '../placeholders.ts';
 
 // ---- pictures ----
@@ -57,7 +58,15 @@ export function clipHtml(clip: Clip, environment?: SlideEnvironment): string {
     const nodes = slide.shapes.map((shape, i) => ({ shape, path: ['slides', index, 'shapes', i] })).sort((a, b) => rank(a.shape) - rank(b.shape)).flatMap(({ shape, path }) => drawingNodes(shape, path, { sheet, slide, environment }));
     return clip.kind === 'slides' ? [html('div', { class: 'slide' }, nodes)] : nodes;
   });
-  return `<!DOCTYPE html>${writeHtml(html('html', null, html('head', null, html('meta', { charset: 'utf-8' })), html('body', null, parts.flat())))}`;
+  return page(parts.flat());
+}
+
+const page = (nodes: readonly XmlNode[]): string => `<!DOCTYPE html>${writeHtml(html('html', null, html('head', null, html('meta', { charset: 'utf-8' })), html('body', null, nodes)))}`;
+
+// A piece of the text at a path, as `copyText` gives it.
+export function textHtml(document: Presentation, path: Path, text: RichText): string {
+  const sheet = sheetAt(document, path);
+  return page(sheet ? textNodes(text, path, sheet, 'p') : []);
 }
 
 interface Place {

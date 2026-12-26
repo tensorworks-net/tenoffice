@@ -86,6 +86,25 @@ export async function through({ data, app, format, name }: Try, say: (said: Said
   say({ done: 'read', warned });
 }
 
+// Engines take only so many arguments, Safari 65,536 of them: `list.push(...more)` and `Math.max(...list)` fail for lists that
+// are longer, and documents have such. Here they fail already for some that a small file makes.
+const MOST_ARGUMENTS = 9000;
+function limitArguments<T extends object>(owner: T, ...names: readonly (keyof T & string)[]): void {
+  for (const name of names) {
+    const own = owner[name] as (...values: unknown[]) => unknown;
+    owner[name] = function (this: unknown, first: unknown) {
+      const { length } = arguments;
+      if (length === 1) return own.call(this, first);   // nearly always, and it has to stay quick
+      if (length > MOST_ARGUMENTS) throw new RangeError(`${name} gets ${length} arguments`);
+      return Reflect.apply(own, this, arguments);
+    } as T[typeof name];
+  }
+}
+if (process.argv.includes('--lists')) {
+  limitArguments(Math, 'max', 'min', 'hypot');
+  limitArguments(Array.prototype as unknown[], 'push', 'unshift', 'splice');
+}
+
 if (process.send) {
   process.on('message', (one: Try) => void through(one, (said) => process.send!(said)));
   process.send({ ready: true });

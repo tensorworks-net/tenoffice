@@ -3,6 +3,7 @@
 import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
 import type { FontFile } from './font-file.ts';
+import { extra } from './extras.ts';
 import { OFFICE_DATA } from './office-data.ts';
 
 // All in parts of the font's size, as in `FontMetrics`.
@@ -17,7 +18,7 @@ export interface OfficeFont {
 
 // The characters of which widths are kept. Letters with accents are as wide as those without.
 export const WIDTH_CHARACTERS = `${Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('')}\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u20ac\u00a3\u00a7\u00a9\u00ab\u00ae\u00b0\u00b7\u00bb\u00d7\u00df\u00e6\u00f8\u0131\u2122`;
-const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+export const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const ACCENTS = /[\u0300-\u036f]/g, PLAIN = /^[\x20-\x7e]*$/;
 const SAMPLE = 'abcdefghijklmnopqrstuvwxyz';
 // What fills the whole square in the fonts of East Asia, however wide their letters are. In the one for Japanese menus
@@ -54,17 +55,26 @@ const known = new Map<string, OfficeFont | undefined>();
 type OfficeStyle = Pick<Font, 'family' | 'bold' | 'italic'>;
 export function officeFont({ family, bold = false, italic = false }: OfficeStyle): OfficeFont | undefined {
   const name = family.toLowerCase(), style = (bold ? 1 : 0) + (italic ? 2 : 0), key = `${style}${name}`;
-  if (!known.has(key)) known.set(key, read(name, style));
+  if (!known.has(key)) {
+    const more = dataOf(name) ? OFFICE_DATA : extra('office'); // or it may be one of the rarer ones
+    if (!more) return undefined;
+    known.set(key, read(name, style));
+  }
   return known.get(key);
 }
+
+const dataOf = (name: string): string | undefined => {
+  const like = entryOf(SAME_SQUARE, name) ?? name;
+  return entryOf(OFFICE_DATA, like) ?? entryOf(extra('office') ?? {}, like);
+};
 
 function read(name: string, style: number): OfficeFont | undefined {
   if (Object.hasOwn(SAME_SQUARE, name)) {
     const like = read(entryOf(SAME_SQUARE, name)!, 0);
     return like && OWN_WIDTHS.has(name) ? { ...like, width: () => undefined, average: undefined } : like;
   }
-  if (!Object.hasOwn(OFFICE_DATA, name)) return undefined;
-  const styles = entryOf(OFFICE_DATA, name)!.split('/');
+  const styles = dataOf(name)?.split('/');
+  if (!styles) return undefined;
   // A style the font does not have is made of the nearest one, without changing its widths.
   const part = [style, style & 1, style & 2, 0].map((i) => styles[i]).find(Boolean)!;
   const [heights, widths = ''] = part.split('|'), codes = readWidths(widths, 1 / 2048);

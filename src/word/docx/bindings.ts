@@ -7,7 +7,7 @@ import { entryOf } from '../../core/entries.ts';
 import { namespaces, prefixOf } from '../../core/package/namespaces.ts';
 import type { Package } from '../../core/package/opc.ts';
 import { child, isElement, textContent, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
-import { CHECKED, UNCHECKED } from '../content.ts';
+import { CHECKED, UNCHECKED } from '../defaults.ts';
 import { formatDate, isoDate } from '../fields/pictures.ts';
 import type { ControlStart } from '../model.ts';
 import { isOn } from './codec.ts';

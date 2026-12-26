@@ -2,7 +2,7 @@
 // it says. This is seen from the diagram itself: whoever edits it need not think of them, and when all is undone they are
 // right again.
 import { equal } from '../equal.ts';
-import type { DiagramContent, DiagramDrawn, DiagramFrame, Drawing } from './model.ts';
+import type { DiagramDrawn, DiagramFrame, Drawing } from './model.ts';
 
 type Made = Pick<DiagramFrame, 'frame' | 'parts' | 'content'>;
 
@@ -33,10 +33,10 @@ function isRight(diagram: DiagramFrame, { size, parts, content }: DiagramDrawn):
 
 // ---- digests ----
 
-const digests = new WeakMap<DiagramContent, string>();
+const digests = new WeakMap<object, string>();
 
-// The same for equal content, however its properties are ordered.
-export function digestOf(content: DiagramContent): string {
+// Of plain data: the same for equal content, however its properties are ordered.
+export function digestOf(content: object): string {
   let digest = digests.get(content);
   if (digest === undefined) digests.set(content, digest = hash(plain(content)));
   return digest;

@@ -79,6 +79,9 @@ calculating from scratch.
 578 of them, besides LET and LAMBDA: all that Excel has, and 53 of LibreOffice's. They are loaded by category when a workbook uses them.
 
 - [x] Any function with any arguments gives a value that a cell can hold, and soon (`functions.fuzz.test.ts`)
+- [x] Results of the current Excel: in the 336 small workbooks of ironcalc, made to try out functions, 92,300 of 92,500 are the same. Of the 187 others none is a mistake: a file that
+  LibreOffice calculated, dates in the order of another country, columns that almost depend on others, digits of TAN next to its poles, RATE where Excel gives up
+- [x] Where versions of Excel differ, the current one counts: a text in `AND(1,"x")` is passed over, up to 2013 it was `#VALUE!`
 - [x] Logic, information, math, trigonometry, text, dates and times, databases, lookup, engineering
 - [x] Conditions of databases that are formulas, also with headings used like names (`=Age>14`)
 - [x] Arrays: FILTER, SORT, SORTBY, UNIQUE, TAKE, DROP, HSTACK, VSTACK, WRAPROWS, TOCOL, EXPAND, TRIMRANGE, SEQUENCE, RANDARRAY, GROUPBY, PIVOTBY
@@ -89,6 +92,7 @@ calculating from scratch.
 - [~] For columns that almost depend on others the noise in the last digits is not the same as Excel's
 - [~] With rates next to nothing (`FV(1E-15,…)`) the results are right, Excel's are not
 - [x] Payments, rates, depreciation, bonds and coupons in all five ways of counting days
+- [ ] ODDLPRICE with 30/360 days and the last interest on February 29: 99.548 where Excel has 99.562. Why is not known
 - [x] FORECAST.ETS without seasons: forecasts, how far off they may be and weights are Excel's to 10 digits, in the one series with Excel's own results at hand (`forecast.test.ts`)
 - [~] FORECAST.ETS with seasons: how the seasons go on, the confidence interval, the statistics (over the last season) and months as steps are Excel's; what it starts with and its way
   to the weights are not known. Of four series with Excel's results three are forecast within 1.5%, the fourth, which has hardly any season, is up to 20% off. The interval and

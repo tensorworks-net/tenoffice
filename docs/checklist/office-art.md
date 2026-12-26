@@ -7,7 +7,8 @@ All properties are in one table (`properties.ts`) that serves reading and writin
 
 `test/art.corpus.ts` reads the shapes of all .ppt files twice, from the old properties and from the DrawingML that Office put beside many of them, and compares.
 Many .ppt files hold a small picture that PowerPoint made of their first slide (`tools/drawing/thumbnails.ts` puts ours beside it): the best word there is on how it draws.
-Nothing of this has been opened in Office itself: what is written was checked with LibreOffice and by reading it again.
+Nothing of this has been opened in Office itself: what is written was checked with LibreOffice, by reading it again, and with rules from the specification that share
+no code with the reader and that Office's own files keep to (`test/strict/art.ts`).
 
 ## Records (2.2)
 

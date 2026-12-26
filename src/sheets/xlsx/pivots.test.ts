@@ -169,3 +169,16 @@ test('a table that asks for a refresh and has nothing in its cells is worked out
     'Row Labels', 'Sum of Price', 'North', 10, 'South', 20, '(blank)', 30, 'Grand Total', 60,
   ]);
 });
+
+test('data in whole columns is where Excel looks for it', async () => {
+  const book = await calculate(createWorkbook({
+    sheets: [
+      { name: 'Data', rows: [['Region', 'Price'], ['North', 1], ['South', 2]] },
+      { name: 'Pivot', pivots: [{ at: 'A3', source: 'Data!A:B', rows: ['Region'], values: ['Price'] }] },
+    ],
+  }));
+  expect(textOf(await fileOf(book), CACHE)).toContain('<worksheetSource ref="A1:B1048576" sheet="Data"/>');
+  const { pivotCaches, sheets } = await again(book), values = [...sheets[1]!.grid.cells()].map(([, , { value }]) => value);
+  expect(Object.values(pivotCaches!)[0]!.source).toBe('Data!A:B');
+  expect(values).toEqual(['Row Labels', 'Sum of Price', 'North', 1, 'South', 2, '(blank)', 'Grand Total', 3]);
+});

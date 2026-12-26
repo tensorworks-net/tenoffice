@@ -1,5 +1,5 @@
 // Where shapes are (MS-ODRAW 2.2.38 and 2.2.39): the boxes of turned and mirrored ones, and the coordinates of groups.
-import { unlikeChildren, UNSEEN, withBackdrop, withRoom } from '../../drawing/backdrop.ts';
+import { textApart, unlikeChildren, withBackdrop, withRoom } from '../../drawing/backdrop.ts';
 import { isSideways } from '../../drawing/geometry/transform.ts';
 import type { Drawing, Frame, Group, Shape } from '../../drawing/model.ts';
 import type { ArtProps } from './properties.ts';
@@ -55,14 +55,4 @@ export function closeGroup(group: Group): Group {
 export function fillGroup(group: Group): Group {
   const apart = { ...group, children: group.children.flatMap(textApart) }, filled = withRoom(apart, boxOf);
   return filled === apart ? group : filled;
-}
-
-// In diagrams text has a place that is not that of its shape. Old shapes know no such thing: it gets a box of its own.
-export function textApart(drawing: Drawing): Drawing[] {
-  if (drawing.type !== 'shape' || !drawing.textFrame || !drawing.text) return [drawing];
-  const { text, body, listStyle, textFrame, ...shape } = drawing, { style, frame } = shape, { rotation = 0, ...place } = textFrame;
-  const box: Shape = {
-    type: 'shape', id: `${drawing.id}:text`, textBox: true, frame: { ...place, rotation: (rotation + (frame?.rotation ?? 0)) % 360 }, ...UNSEEN, text, ...(body && { body }), ...(listStyle && { listStyle }), ...(style && { style }),
-  };
-  return [shape, box];
 }

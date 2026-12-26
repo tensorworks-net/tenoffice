@@ -4,14 +4,15 @@ import { DocumentError, type ReadOptions } from '../../core/document/document.ts
 import { entryOf } from '../../core/entries.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, elements, isElement, parseXml, textContent, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
-import { readPackage } from '../docx/read.ts';
+import { drawingsOf, readParts } from '../docx/read.ts';
 import type { WordDocument } from '../model.ts';
 import { attributeName, attributeValue, elementName } from './names.ts';
 
-export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument {
+export async function read(data: Uint8Array, options: ReadOptions = {}): Promise<WordDocument> {
   const root = parseXml(data);
   if (root.name !== 'w03:wordDocument' || !child(root, 'w03:body')) throw new DocumentError('damaged', 'There is no document in the file');
-  return readPackage(new Conversion(root).file, options);
+  const { file } = new Conversion(root);
+  return readParts(file, options, await drawingsOf(file)).document;
 }
 
 const TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';

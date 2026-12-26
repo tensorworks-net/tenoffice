@@ -5,7 +5,7 @@ import { entryOf } from '../../../core/entries.ts';
 import { equal } from '../../../core/equal.ts';
 import { NORMAL, resolveFormat, styleFormat } from '../../format.ts';
 import type { CellBorder, CellFont, CellFormat, NamedStyle, TableStyle, Workbook } from '../../model.ts';
-import { builtinId } from '../../number/builtin.ts';
+import { builtinCode, builtinId } from '../../number/builtin.ts';
 import { bytesOf, type Writer } from '../../../core/ole/biff/bytes.ts';
 import {
   AUTOMATIC, BACKGROUND, FOREGROUND, HORIZONTAL, LINES, PATTERNS, READING_ORDER, rotationCode, SCRIPTS, TABLE_PARTS,
@@ -200,7 +200,8 @@ export class StyleTable {
     const xfs = this.#xfs, styles = Object.entries({ [NORMAL]: { format: {}, builtin: 0 }, ...this.#workbook.styles });
     for (const [name] of styles) if (this.#style(name) === undefined) this.#losses.add('styles');
     for (const font of this.#fonts) records.record(RECORD.Font, (out) => out.bytes(font));
-    for (const [code, number] of [...this.#codes].sort(([, a], [, b]) => a - b)) {
+    const codes = new Map([...ALWAYS_STATED.map((id) => [builtinCode(id)!, id] as const), ...this.#codes]);
+    for (const [code, number] of [...codes].sort(([, a], [, b]) => a - b)) {
       if (number >= FIRST_CODE || LOCAL_CODES.has(number)) {
         records.record(RECORD.Format, (out) => writeLong(out.u16(number), code.slice(0, 255)));
       }
@@ -273,6 +274,8 @@ export class StyleTable {
 const BUILTIN_TABLE_STYLES = 144;
 // Formats whose code depends on the country, so that files state them.
 const LOCAL_CODES: ReadonlySet<number> = new Set([5, 6, 7, 8, 37, 38, 39, 40, 41, 42, 43, 44]);
+// Files have at least the eight of money, whether something uses them or not.
+const ALWAYS_STATED = [5, 6, 7, 8, 41, 42, 43, 44];
 
 // The code of a number's format is written as text is elsewhere in the file.
 const writePropertyText = (out: Writer, text: string, isCode: boolean): Writer =>

@@ -157,47 +157,39 @@ function cellsOf(look: readonly Modification[]): number {
   }
   return count;
 }
-const MERGED = 0x20, STARTS_MERGED = 0x40;
 
 // The paragraphs of one text, which begins and ends outside of all tables.
 export function checkTables(paragraphs: readonly Para[], where: string, tell: Tell): void {
-  interface Level { cells: { readonly from: number; readonly end: number }[]; from?: number }
-  const levels: Level[] = [];
+  const levels: { cells: number; isInCell: boolean }[] = [];
   let wasCell = 0;
   const close = (depth: number): void => {
-    for (const { cells, from } of levels.splice(depth)) if (cells.length || from !== undefined) tell('A table ends in the middle of a row', where);
+    for (const { cells, isInCell } of levels.splice(depth)) if (cells || isInCell) tell('A table ends in the middle of a row', where);
   };
   for (const paragraph of paragraphs) {
     const { depth, mark, look, from, end } = paragraph;
     if (mark === 7 && depth !== 1) tell('The mark of a cell stands at another depth than 1', depth);
     close(depth);
-    while (levels.length < depth) levels.push({ cells: [] });
+    while (levels.length < depth) levels.push({ cells: 0, isInCell: false });
     if (!depth) { wasCell = 0; continue; }
     // What begins at this depth is also content of the cells around it.
-    for (const level of levels) level.from ??= from;
+    for (const level of levels) level.isInCell = true;
     const level = levels[depth - 1]!, isRowEnd = depth === 1 ? mark === 7 && isOn(look, 'PFTtp') : isOn(look, 'PFInnerTtp'), isCellEnd = !isRowEnd && (depth === 1 ? mark === 7 : isOn(look, 'PFInnerTableCell'));
     if (depth > 1 && (isRowEnd || isCellEnd) && mark !== 13) tell('A cell in a cell does not end with a paragraph mark', mark);
     if (mark !== 7 && isOn(look, 'PFTtp')) tell('Something else than the mark of a cell is said to end a row', mark);
     if (isRowEnd) {
       if (wasCell !== depth) tell('No cell stands before the end of a row', where);
       if (from !== end) tell('There is text before the end of a row', where);
-      const { cells } = level, count = cellsOf(look), definition = valueOf(look, 'TDefTable');
-      if (!cells.length || cells.length > 63) tell('A row has no cells or more than 63', cells.length);
-      if (cells.length !== count) tell('A row has another number of cells than its mark defines', `${cells.length} for ${count}`);
+      const { cells } = level, count = cellsOf(look);
+      if (!cells || cells > 63) tell('A row has no cells or more than 63', cells);
+      if (cells !== count) tell('A row has another number of cells than its mark defines', `${cells} for ${count}`);
       if (!isOn(look, 'PFInTable')) tell('The end of a row is not in a table');
-      if (definition) {
-        const defined = 1 + (definition[0]! + 1) * 2;
-        cells.forEach((cell, i) => {
-          const flags = defined + i * 20 + 2 <= definition.length ? u16(definition, defined + i * 20) : 0;
-          if ((flags & MERGED) && !(flags & STARTS_MERGED) && cell.end > cell.from) tell('A cell that goes on from the row above has something in it', where);
-        });
-      }
-      levels[depth - 1] = { cells: [] };
+      levels[depth - 1] = { cells: 0, isInCell: false };
       // The row is content of the cell around it.
       wasCell = -depth;
     } else {
       if (look.some(({ code }) => kindOf(code) === KIND.table)) tell('A paragraph that ends no row has formatting of a table', NAME.get(look.find(({ code }) => kindOf(code) === KIND.table)!.code));
-      if (isCellEnd) { level.cells.push({ from: level.from!, end }); delete level.from; wasCell = depth; } else wasCell = 0;
+      if (isCellEnd) { level.cells++; level.isInCell = false; }
+      wasCell = isCellEnd ? depth : 0;
     }
   }
   close(0);

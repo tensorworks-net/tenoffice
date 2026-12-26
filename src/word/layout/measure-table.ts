@@ -31,6 +31,7 @@ interface RowNeeds {
   readonly cells: readonly GridCell[];
   readonly around: number;                 // the lines above and below it
   readonly height: number;
+  readonly given: number;                  // what the document says
   readonly merged: readonly { readonly rows: number; readonly height: number }[]; // of the cells that go on in the next rows
   readonly dynamic: boolean;
 }
@@ -71,9 +72,9 @@ export function* measuring(context: Context, format: TableFormat, available: num
   if (unchanged) grid = old.grid;
   const needs = yield* byRow(format, unchanged ? old.needs : undefined, (r) => rowNeeds(context, format, grid, r, edges, facts));
   const others = unchanged ? format.edited!.rows : [...needs.keys()], isAsHigh = (r: number): boolean => needs[r]!.height === old!.needs[r]!.height
-    && !needs[r]!.merged.length && !old!.needs[r]!.merged.length;
+    && needs[r]!.given === old!.needs[r]!.given && !needs[r]!.merged.length && !old!.needs[r]!.merged.length;
   return { format, grid, x: tableLeft(context, format, available, width, left), width, edges,
-    rows: unchanged && others.every(isAsHigh) ? old.rows : rowHeights(format, edges, needs),
+    rows: unchanged && others.every(isAsHigh) ? old.rows : rowHeights(format, needs),
     headerRows: old?.headerRows ?? countHeaders(format), dynamic: others.some((r) => needs[r]!.dynamic), needs, ...(widths && { widths }), brokenIn };
 }
 
@@ -147,27 +148,35 @@ export const contentOf = (context: Context, format: TableFormat, grid: TableGrid
   context.cell(format.rows[row]!.cells[cell]!.story, textWidth(context, format, grid, row, cell, facts, heights), facts,
     format.rows[row]!.cells[cell]!.vertical, true);
 
-// A height a row has "at least" leaves out the border above it, an exact one is all there is.
-export const leastHeight = ({ height }: TableFormat['rows'][number]['props'], above: number): number =>
-  (height ? height.points + above : 0);
+// What a row is given. A height it has "at least" leaves out the border above it, and an exact one is all there is; before
+// Word 2013 the first also leaves out the margins of the cells, and the second the lower one (as in Word's own templates:
+// TimeSheet_TP10173388.dotx, Invoice1_TP10072676.dotx, and Resume1_TP10072681.dotx, whose margins differ).
+export function givenHeight(context: Context, { props: { height }, cells }: TableFormat['rows'][number], above: number): number {
+  if (!height) return 0;
+  const isExact = height.rule === 'exactly', margins = cells.map(({ margins: { top, bottom } }) => (isExact ? bottom : top + bottom));
+  return height.points + (isExact ? 0 : above) + (context.rowsLeaveOutMargins ? Math.max(0, ...margins) : 0);
+}
 
-// How thick the lines above each row are, and below the last.
+// How thick the lines above each row are, and below the last. For Word one that is thinner than half a point takes no height
+// (732704.docx and 510523.docx, by their pictures).
 function* lineWidths(context: Context, format: TableFormat): Generator<void, number[]> {
   const { across } = tableLines(format, context.source.formatter.sheet.colors), widths: number[] = [];
+  const least = context.document.settings.textRules === 'writer' ? 0 : 0.5;
   for (let r = 0; r <= format.rows.length; r++) {
-    widths.push(thickest(across(r)));
+    const thick = thickest(across(r));
+    widths.push(thick < least ? 0 : thick);
     yield;
   }
   return widths;
 }
 
-function rowHeights(format: TableFormat, edges: readonly number[], needs: readonly RowNeeds[]): readonly number[] {
+function rowHeights(format: TableFormat, needs: readonly RowNeeds[]): readonly number[] {
   const heights: number[] = [];
   let open: { readonly last: number; readonly first: number; readonly height: number }[] = []; // merged cells that go on
   for (const [r, { props }] of format.rows.entries()) {
     if (props.hidden) { heights.push(0); continue; }
-    const { height, merged } = needs[r]!, isExact = props.height?.rule === 'exactly';
-    heights.push(isExact ? props.height.points : Math.max(height, leastHeight(props, edges[r]!)));
+    const { height, given, merged } = needs[r]!, isExact = props.height?.rule === 'exactly';
+    heights.push(isExact ? given : Math.max(height, given));
     if (merged.length) open.push(...merged.map((cell) => ({ first: r, last: r + cell.rows - 1, height: cell.height })));
     if (!open.length) continue;
     // What a merged cell needs beyond its rows makes the last of them higher.
@@ -182,7 +191,8 @@ function rowHeights(format: TableFormat, edges: readonly number[], needs: readon
 function rowNeeds(context: Context, format: TableFormat, grid: TableGrid, r: number, edges: readonly number[], facts: PageFacts): RowNeeds {
   const row = format.rows[r]!, { props, cells } = row, places = grid.cells[r]!, memory = memoryOf(context, row), { needs } = memory;
   const around = edges[r]! + (r === format.rows.length - 1 ? edges[r + 1]! : 0);
-  if (needs?.cells === places && needs.around === around && sameEdges(needs.columns, grid.edges)) return needs;
+  const given = givenHeight(context, row, edges[r]!);
+  if (needs?.cells === places && needs.around === around && needs.given === given && sameEdges(needs.columns, grid.edges)) return needs;
   const merged: { rows: number; height: number }[] = [], upright = cells.some((cell, c) => places[c]!.rows === 1 && !turnOf(cell.props.direction));
   let height = 0;
   for (const [c, cell] of props.hidden ? [] : cells.entries()) {
@@ -194,7 +204,7 @@ function rowNeeds(context: Context, format: TableFormat, grid: TableGrid, r: num
     if (rows > 1) merged.push({ rows, height: need });
     else height = Math.max(height, need);
   }
-  const found: RowNeeds = { columns: grid.edges, cells: places, around, height, merged, dynamic: isDynamic(row) };
+  const found: RowNeeds = { columns: grid.edges, cells: places, around, height, given, merged, dynamic: isDynamic(row) };
   if (standsAlone(row, format)) memory.needs = found;
   return found;
 }

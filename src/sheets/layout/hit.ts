@@ -1,6 +1,6 @@
 // What is at a point of the window: a cell and what is in it, a heading or the line between two to drag, a drawing, a
 // button.
-import { type Hit as DrawingHit, hitTest } from '../../core/drawing/paint/hit.ts';
+import type { Hit as DrawingHit } from '../../core/drawing/paint/hit.ts';
 import type { Rect } from '../../core/paint/scene.ts';
 import type { CellRange } from '../grid.ts';
 import type { CellComment, Sheet, SheetDrawing, Validation, Workbook } from '../model.ts';
@@ -81,15 +81,24 @@ function inPane(
     if (edges.bottom && (rtl ? edges.left : edges.right) && holds(fillHandleRect(rect, rtl), x, y, tolerance / 2)) return { type: 'fillHandle' };
   }
 
-  const drawings = sheet.drawings ?? [], drawn = drawingEnvironment(workbook, environment);
-  for (const item of drawings.toReversed()) {
-    const frame = frameOfDrawing(item, geometry);
-    if (item.control && holds(frame, sx, sy)) return { type: 'drawing', item, hits: [{ drawing: item.drawing, frame, on: 'fill' }] };
-    const hits = hitTest([{ ...item.drawing, frame }], sx, sy, drawn, near);
-    if (hits.length) return { type: 'drawing', item, hits: hits.map((hit, i) => (i ? hit : { ...hit, drawing: item.drawing })) };
-  }
+  const drawing = drawingAt(workbook, index, geometry, sx, sy, environment, near);
+  if (drawing) return drawing;
   if (single.some(({ rect }) => holds(rect, x, y, tolerance / 2) && !holds(rect, x, y, -tolerance / 2))) return { type: 'selectionEdge' };
   return inCell(workbook, index, pane, geometry, sx, sy, environment);
+}
+
+// The drawing in front at a point of the sheet.
+export function drawingAt(
+  workbook: Workbook, index: number, geometry: SheetGeometry, x: number, y: number, environment: SheetEnvironment, tolerance = 3,
+): Extract<SheetHit, { readonly type: 'drawing' }> | undefined {
+  const { drawings = [] } = workbook.sheets[index]!, drawn = drawingEnvironment(workbook, environment);
+  for (const item of drawings.toReversed()) {
+    const frame = frameOfDrawing(item, geometry);
+    if (item.control && holds(frame, x, y)) return { type: 'drawing', item, hits: [{ drawing: item.drawing, frame, on: 'fill' }] };
+    const hits = environment.drawings?.hitTest([{ ...item.drawing, frame }], x, y, drawn, tolerance) ?? [];
+    if (hits.length) return { type: 'drawing', item, hits: hits.map((hit, i) => (i ? hit : { ...hit, drawing: item.drawing })) };
+  }
+  return undefined;
 }
 
 function inCell(workbook: Workbook, index: number, { name }: Pane, geometry: SheetGeometry, x: number, y: number, environment: SheetEnvironment): SheetHit {

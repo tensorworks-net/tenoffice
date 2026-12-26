@@ -1,4 +1,5 @@
 // About how large an equation is, for those who write files and have no fonts: within a fifth, for what is usual.
+import { maxOf } from '../lists.ts';
 import { classOf } from './characters.ts';
 import { isStructure, partsOf, type Equation, type MathNode, type Row, type Structure } from './model.ts';
 
@@ -39,8 +40,8 @@ function structure(one: Structure): RoughSize {
     }
     case 'delimiter': return wider(beside(one.parts.map(row)), BRACKET * (one.parts.length + 1));
     case 'matrix': {
-      const columns = Math.max(0, ...one.rows.map(({ length }) => length)), cells = one.rows.map((each) => each.map(row));
-      const widths = Array.from({ length: columns }, (_, i) => Math.max(0, ...cells.map((each) => each[i]?.width ?? 0)));
+      const columns = maxOf(one.rows.map(({ length }) => length), 0), cells = one.rows.map((each) => each.map(row));
+      const widths = Array.from({ length: columns }, (_, i) => maxOf(cells.map((each) => each[i]?.width ?? 0), 0));
       return { width: widths.reduce((sum, width) => sum + width, 0) + GAP * Math.max(columns - 1, 0), height: above(cells.map(beside)).height * 1.1 };
     }
     case 'array': return above(one.rows.map(row));

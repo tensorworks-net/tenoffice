@@ -52,16 +52,17 @@ const lettersRects = (layout: TextLayout, from: number, to: number, { fonts }: S
 export const lettersBox = (layout: TextLayout, [from, to]: readonly [number, number], environment: SlideEnvironment): Rect =>
   once(layout, environment, `box ${from} ${to}`, () => transformRect(layout.matrix, lettersRects(layout, from, to, environment).reduce(union, NOWHERE)));
 
-// The lines that the letters stand in, cut off around them. Some letters reach over their own room.
+// The lines that the letters stand in, cut off around them. Some letters reach over their own room. All letters of a line share
+// the scene of it, so that shadows and the like, which take long to paint, are painted once for all of them.
 export const lettersScene = (layout: TextLayout, [from, to]: readonly [number, number], environment: SlideEnvironment): Letters => once(layout, environment, `letters ${from} ${to}`, () => {
   const parts = layout.block.parts.flatMap((part) => {
     const lines = part.lines.filter((line) => part.start + line.start < to && part.start + line.end >= from);
     return lines.length ? [{ ...part, lines }] : [];
   });
-  const paint = (labels: boolean): Scene => {
+  const paint = (labels: boolean): Scene => once(layout, environment, `lines ${labels} ${parts.flatMap(({ start, lines }) => lines.map((line) => start + line.start)).join(' ')}`, () => {
     const own = parts.map((part) => ({ ...part, lines: part.lines.map((line) => ({ ...line, fragments: line.fragments.filter(({ kind }) => (kind === 'label') === labels) })) }));
     return paintText({ ...layout, matrix: [1, 0, 0, 1, 0, 0], block: { ...layout.block, parts: own } }, undefined, environment);
-  };
+  });
   const clip = lettersRects(layout, from, to, environment).flatMap((rect) => rectPath({ ...rect, y: rect.y - rect.height / 4, height: rect.height * 1.5 })), bullet = paint(true);
   return {
     bullet: bullet.length ? [{ type: 'group', items: bullet, transform: layout.matrix }] : [],

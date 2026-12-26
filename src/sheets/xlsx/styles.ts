@@ -3,6 +3,7 @@
 import { defined, entryOf, setEntry } from '../../core/entries.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { INDEXED_COLORS } from '../../core/color-names.ts';
+import { append } from '../../core/lists.ts';
 import { formatOver, internFormat, NORMAL, resolveFormat, styleFormat } from '../format.ts';
 import type { CellFont, CellFormat, NamedStyle, TableStyle, Workbook } from '../model.ts';
 import { builtinCode, builtinId, localeOfCharset } from '../number/builtin.ts';
@@ -213,7 +214,7 @@ class Numbers<T extends object> {
   readonly list: T[] = [];
   // These have their numbers already, though some may be the same.
   start(values: readonly T[]): void {
-    this.list.push(...values);
+    append(this.list, values);
     values.forEach((value, i) => { if (!this.#ids.has(value)) this.#ids.set(value, i); });
   }
   of(value: T): number {

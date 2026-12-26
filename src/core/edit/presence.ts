@@ -3,7 +3,7 @@
 //   const presence = new Presence(editor, { name: 'Ann', color: '#c2185b' }, (sign) => …send it to the others…);
 //   presence.update();                     // whenever something else is selected
 //   presence.receive(sign);                // that somebody has sent
-//   presence.subscribe((others) => …);     // draw what they have selected
+//   presence.subscribe((others) => …);     // draw what they have selected. After an edit `presence.others` is right at once
 //
 // A selection is sent as what it is at, not where that is: it stays at its letters, cells and shapes whatever anybody does,
 // and need only be sent when it is somewhere else. While somebody writes it always is, a letter further on. But that is
@@ -57,7 +57,9 @@ export class Presence<S> {
   readonly #known = new Map<number, Known<S>>();
   readonly #listeners = new Set<(others: readonly Other<S>[]) => void>();
   readonly #pulse: Pulse;
+  readonly #telling: Pulse;
   readonly #stop: () => void;
+  #isMoved = false;                        // there were edits since the selections of the others were found
   #who: Person;
   #last: Sign | undefined;
   #sent = 0;
@@ -71,9 +73,13 @@ export class Presence<S> {
     this.#options = { every, alive, gone, isSelection };
     this.#pulse = new Pulse(every, () => this.#tellThem());
     const timer = setInterval(() => this.#look(), Math.min(alive, gone) / 3);
+    // Whoever draws the document after an edit asks where the others are then. It need not be looked for more often than that.
+    this.#telling = new Pulse(every, () => this.#tellHere());
     const off = editor.on(({ origin }) => {
       if (origin !== 'remote') this.update();
-      if (this.#known.size) this.#find();
+      if (!this.#known.size) return;
+      this.#isMoved = true;
+      this.#telling.ask();
     });
     this.#stop = () => { clearInterval(timer); off(); };
     this.update();
@@ -90,6 +96,8 @@ export class Presence<S> {
 
   // The others, in the order in which they came.
   get others(): readonly Other<S>[] {
+    if (this.#isMoved) for (const [client, known] of this.#known) this.#known.set(client, this.#found(known));
+    this.#isMoved = false;
     return [...this.#known.values()].map(({ other }) => other);
   }
 
@@ -124,6 +132,7 @@ export class Presence<S> {
   close(): void {
     this.#stop();
     this.#pulse.stop();
+    this.#telling.stop();
     this.#send(this.#sign({}));
     this.#known.clear();
     this.#tellHere();
@@ -180,11 +189,6 @@ export class Presence<S> {
     } catch {
       return undefined; // it is no selection at all
     }
-  }
-
-  #find(): void {
-    for (const [client, known] of this.#known) this.#known.set(client, this.#found(known));
-    this.#tellHere();
   }
 
   // Now and then: whether somebody has gone without saying so, and whether they might think that of us.

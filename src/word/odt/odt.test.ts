@@ -59,12 +59,13 @@ test('lists of several levels go on after other text', async () => {
 
 test('tables with merged cells, a repeated row and borders', async () => {
   const line = { style: 'single', width: 1, color: { rgb: '00FF00' } } as const;
-  const table: Table = { type: 'table', block: true, props: { width: 300, borders: { top: line, bottom: line } }, columns: [100, 100, 100], rows: [
+  const table: Table = { type: 'table', block: true, props: { width: 300, borders: { top: line, bottom: line }, spaceBefore: 5, spaceAfter: 7 }, columns: [100, 100, 100], rows: [
     { props: { header: true }, cells: [cell('wide', { span: 2 }), cell('c', { merge: 'start' })] },
     { props: { height: { points: 40, rule: 'atLeast' } }, cells: [cell('a', { shading: { fill: { rgb: 'EEEEEE' } } }), cell('b', { verticalAlign: 'center' }), cell('', { merge: 'continue' })] },
   ] };
   const back = (await again(withBody([table, paragraph('')]))).body.blocks[0] as unknown as Table;
   expect(back.columns.map(Math.round)).toEqual([100, 100, 100]);
+  expect(back.props).toMatchObject({ spaceBefore: 5, spaceAfter: 7 });
   expect(back.rows.map(({ props }) => [props.header ?? false, props.height])).toEqual([[true, undefined], [false, { points: 40, rule: 'atLeast' }]]);
   expect(back.rows.map(({ cells }) => cells.map(({ props, content }) => [plainText(content), props.span ?? 1, props.merge]))).toEqual([[['wide', 2, undefined], ['c', 1, 'start']], [['a', 1, undefined], ['b', 1, undefined], ['', 1, 'continue']]]);
   expect(back.rows[1]!.cells[0]!.props.shading).toMatchObject({ fill: { rgb: 'EEEEEE' } });
@@ -224,12 +225,12 @@ test('settings say how a document of another age has its room between lines and 
     expect(two).toEqual(one);
     return one;
   };
-  expect(await spacing()).toEqual({ adds: true, olderSpacing: { emptySides: true } });
-  expect(await spacing('ChartAutoUpdate=true')).toEqual({ adds: true, noLeading: true, olderSpacing: { emptySides: true, belowCellText: 'nothing', linesAbove: true, fullFirstLines: true } });
-  const usual = ['InvertBorderSpacing=true', 'AddExternalLeading=true', 'AddParaSpacingToTableCells=true', 'AddParaLineSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true', 'PrinterIndependentLayout=high-resolution'];
+  expect(await spacing()).toEqual({ adds: true, olderSpacing: { emptySides: true, noneBelowHeaders: true } });
+  expect(await spacing('ChartAutoUpdate=true')).toEqual({ adds: true, noLeading: true, olderSpacing: { emptySides: true, noneBelowHeaders: true, belowCellText: 'nothing', linesAbove: true, fullFirstLines: true } });
+  const usual = ['InvertBorderSpacing=true', 'HeaderSpacingBelowLastPara=true', 'AddExternalLeading=true', 'AddParaSpacingToTableCells=true', 'AddParaLineSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true', 'PrinterIndependentLayout=high-resolution'];
   expect(await spacing(...usual)).toEqual({ adds: true, noLeading: true });
   expect(await spacing(...usual, 'UnxForceZeroExtLeading=false')).toEqual({ adds: true });
-  expect(await spacing('InvertBorderSpacing=true', 'AddExternalLeading=true', 'AddParaTableSpacing=false', 'AddParaTableSpacingAtStart=false', 'AddParaSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true'))
+  expect(await spacing('InvertBorderSpacing=true', 'HeaderSpacingBelowLastPara=true', 'AddExternalLeading=true', 'AddParaTableSpacing=false', 'AddParaTableSpacingAtStart=false', 'AddParaSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true'))
     .toEqual({ olderSpacing: { noneAtStart: true, belowCellText: 'space' } });
 });
 
@@ -266,8 +267,31 @@ test('a first page with other margins than those after it', async () => {
     <style:page-layout style:name="p2"><style:page-layout-properties fo:margin="50pt" fo:margin-left="70pt"/></style:page-layout>`;
   const masters = '<style:master-page style:name="Standard" style:page-layout-name="p2"/><style:master-page style:name="One" style:page-layout-name="p1" style:next-style-name="Standard"><style:header><text:p>a</text:p></style:header></style:master-page>';
   const document = await flat('<text:p text:style-name="P">b</text:p>', { automatic: `${pages}<style:style style:name="P" style:family="paragraph" style:master-page-name="One"/>`, masters });
-  expect(document.section).toMatchObject({ marginTop: 140, marginLeft: 50, headerDistance: 50, firstPageDiffers: true, laterPages: { marginTop: 50, marginLeft: 70, headerDistance: 36 } });
+  expect(document.section).toMatchObject({ marginTop: 140, marginLeft: 50, headerDistance: 50, firstPageDiffers: true, headerRoom: { least: 90, gap: 10 }, laterPages: { marginTop: 50, marginLeft: 70, headerDistance: 36, headerRoom: { least: 14, gap: 0 } } });
   expect((await again(document)).section).toEqual(document.section);
+});
+
+test('what is written into the empty header of a page that has none in the file is saved, for that page alone', async () => {
+  const layout = (name: string, margin: number) => `<style:page-layout style:name="${name}"><style:page-layout-properties fo:margin="${margin}pt"/><style:header-style><style:header-footer-properties fo:min-height="20pt" fo:margin-bottom="5pt"/></style:header-style></style:page-layout>`;
+  const automatic = `${layout('p', 50)}${layout('q', 5)}${['Cover', 'Later', 'Bare'].map((name) => `<style:style style:name="${name}" style:family="paragraph" style:master-page-name="${name}"/>`).join('')}`;
+  const master = (name: string, content = '', next = '', page = 'p') => `<style:master-page style:name="${name}" style:page-layout-name="${page}"${next && ` style:next-style-name="${next}"`}>${content}</style:master-page>`;
+  const head = (kind: string, text: string) => `<style:${kind}><text:p>${text}</text:p></style:${kind}>`;
+  const masters = [
+    master('Cover', '', 'Inner'), master('Inner', head('header', 'inner') + head('footer', 'foot')), // a cover without any, then pages with both
+    master('Later', head('header', 'most') + head('header-left', 'left') + head('footer', 'below') + head('footer-first', 'first')), master('Bare', '', '', 'q'),
+  ].join('');
+  const document = await flat(['Cover', 'Later', 'Bare'].map((name) => `<text:p text:style-name="${name}">${name}</text:p>`).join(''), { automatic, masters });
+  const shown = ({ headers }: WordDocument) => Object.entries(headers).filter(([, text]) => plainText(text)).map(([id, text]) => `${id}: ${plainText(text)}`).sort();
+  const empty = Object.keys(document.headers).filter((id) => !plainText(document.headers[id]!));
+  expect(empty.sort()).toEqual(['empty:Bare-footer-default', 'empty:Bare-header-default', 'empty:Cover-footer-first', 'empty:Cover-header-first', 'empty:Later-header-first']);
+  expect(document.headers['empty:Cover-header-first']).toEqual({ blocks: [paragraph()] });                // there is room for a line in the margin
+  expect(document.headers['empty:Bare-header-default']).toMatchObject({ blocks: [{ props: { lineSpacing: { exactly: 1 } } }] }); // and here is none
+  expect(shown(await again(document))).toEqual(shown(document));
+  for (const id of empty) {
+    const back = await again({ ...document, headers: { ...document.headers, [id]: { blocks: [{ ...document.headers[id]!.blocks[0]!, content: [text('typed')] } as Paragraph] } } });
+    expect([id, shown(back).filter((line) => !shown(document).includes(line)).map((line) => line.split(': ')[1])]).toEqual([id, ['typed']]);
+    expect(shown(back)).toHaveLength(shown(document).length + 1);
+  }
 });
 
 test('borders and the room inside them are within the margins, each of their attributes inherited for itself', async () => {
@@ -283,4 +307,25 @@ test('borders and the room inside them are within the margins, each of their att
   expect(paragraphs(document).map(({ props }) => props)).toMatchObject([{ style: 'Box' }, { indentStart: 19, borderStart: { ...red, space: 8 }, borderTop: { ...red, space: 5 } }, { indentStart: 3, indentEnd: 3, borderTop: { ...bare, space: 3 } }]);
   const { styles: named, body } = await again(document);
   expect({ named, body }).toEqual({ named: document.styles, body: document.body });
+});
+
+test('frames have borders, and neither strokes nor anything else of the default style of drawings', async () => {
+  const styles = '<style:default-style style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#5b9bd5" draw:stroke="solid" svg:stroke-width="1pt"/></style:default-style>';
+  const automatic = ['none', '1pt solid #ff0000'].map((border, i) => `<style:style style:name="f${i}" style:family="graphic"><style:graphic-properties fo:border="${border}" style:vertical-rel="${i ? 'paragraph' : 'paragraph-content'}"/></style:style>`).join('');
+  const frame = (i: number): string => `<draw:frame draw:style-name="f${i}" text:anchor-type="paragraph" svg:width="50pt" svg:height="20pt"><draw:text-box><text:p>a</text:p></draw:text-box></draw:frame>`;
+  const document = await flat(`<text:p>${frame(0)}${frame(1)}</text:p>`, { styles, automatic }), drawings = (of: WordDocument) => embedsIn(paragraphs(of)[0]) as InlineDrawing[];
+  const [plain, framed] = drawings(document);
+  expect(plain!.drawing).toMatchObject({ fill: { type: 'none' }, line: { fill: { type: 'none' } } });
+  expect(framed!.drawing).toMatchObject({ line: { fill: { type: 'solid', color: { rgb: 'FF0000' } }, width: 1 } });
+  expect([plain, framed].map((one) => one!.anchor!.y.above)).toEqual([undefined, 'space']);
+  expect(drawings(await again(document)).map(({ anchor }) => anchor)).toEqual([plain!.anchor, framed!.anchor]);
+});
+
+test('drawings in the first paragraph of a section are placed by its text, others by the space above it', async () => {
+  const automatic = '<style:style style:name="f" style:family="graphic"><style:graphic-properties style:vertical-rel="paragraph"/></style:style>';
+  const one = '<text:p><draw:frame draw:style-name="f" text:anchor-type="paragraph" svg:width="50pt" svg:height="20pt"><draw:text-box><text:p>a</text:p></draw:text-box></draw:frame></text:p>';
+  const document = await flat(`${one}<text:section text:name="s">${one}${one}</text:section>${one}<text:section text:name="t"/>${one}`, { automatic });
+  const above = (of: WordDocument) => paragraphs(of).flatMap((paragraph) => embedsIn(paragraph) as InlineDrawing[]).map(({ anchor }) => anchor!.y.above);
+  expect(above(document)).toEqual(['space', undefined, 'space', 'space', 'space']);
+  expect(above(await again(document))).toEqual(above(document));
 });

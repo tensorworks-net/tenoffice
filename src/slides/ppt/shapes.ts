@@ -6,6 +6,7 @@ import { fitChart, readChartObject } from '../../core/ole/chart/object.ts';
 import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
 import type { Chart } from '../../core/chart/model.ts';
 import type { Drawing, Frame, Group, ListStyle, ObjectFrame, Picture, Placeholder, Shape, TextLevel } from '../../core/drawing/model.ts';
+import { shownBy } from '../../core/drawing/object-charts.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
 import { isEmpty, isParagraph, paragraph, richText, type Inline, type RichText } from '../../core/text/text.ts';
 import type { Background } from '../model.ts';
@@ -285,7 +286,12 @@ function chartOf({ program = '', storage }: EmbeddedObject, frame: Frame | undef
   }
 }
 
-const recolored = (drawing: Drawing, { recolor: record }: Client, { scheme }: Page): Drawing => ('chart' in drawing && drawing.chart && record ? { ...drawing, chart: recolorChart(drawing.chart, record, scheme) } : drawing);
+// The chart in the colors of the slide. That of an object is known by them when it is written.
+function recolored(drawing: Drawing, { recolor: record }: Client, { scheme }: Page): Drawing {
+  if (!('chart' in drawing) || !drawing.chart) return drawing;
+  const chart = record ? recolorChart(drawing.chart, record, scheme) : drawing.chart;
+  return drawing.type === 'object' ? { ...drawing, ...shownBy(chart) } : { ...drawing, chart };
+}
 
 function showing(drawn: Shape | Picture, number: number, deck: Deck): Drawing {
   const media = deck.objects.media.get(number), object = deck.objects.embedded.get(number);

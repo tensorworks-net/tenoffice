@@ -28,8 +28,8 @@ export function insertSlides(document: Presentation, index: number, slides: read
   const { selection } = bring(draft, index, made);
   for (const [i, { title, content, notes, section }] of slides.entries()) {
     new Composer(draft, index + i).compose(title, partsOf(content));
-    if (notes !== undefined) draft.add(...openNotes(draft.document, index + i, textOf(notes)).ops);
-    if (section !== undefined) draft.add(...addSection(draft.document, selectSlides(index + i), section).ops);
+    if (notes !== undefined) draft.add(openNotes(draft.document, index + i, textOf(notes)).ops);
+    if (section !== undefined) draft.add(addSection(draft.document, selectSlides(index + i), section).ops);
     const at = ['slides', index + i], slide = draft.get<Slide>(at)!, linked = withLinks(slide, names);
     if (linked !== slide) draft.turn(at, linked);
   }
@@ -92,7 +92,7 @@ class Composer {
   compose(title: Blocks | undefined, parts: readonly SlideContent[]): void {
     if (title !== undefined) this.#write(this.#layout.shapes.filter(isHolder).find(({ placeholder }) => isTitle(placeholder)), 'title', title);
     const animations = parts.map((part) => { const [animations, path] = this.#put(part); return { animations, path }; });
-    for (const { animations: own, path } of animations) for (const animation of own) this.#draft.add(...addAnimation(this.#draft.document, { drawings: [{ path }] }, animation).ops);
+    for (const { animations: own, path } of animations) for (const animation of own) this.#draft.add(addAnimation(this.#draft.document, { drawings: [{ path }] }, animation).ops);
   }
 
   #put(part: SlideContent): readonly [readonly (Parameters<typeof addAnimation>[2])[], Path] {
@@ -101,7 +101,7 @@ class Composer {
     const drawing = isPictureOf(part) ? pictureOf(this.#draft, part) : part;
     if (drawing.frame) {
       const { ops, selection } = insert(this.#draft.document, this.#list, [drawing]);
-      this.#draft.add(...ops);
+      this.#draft.add(ops);
       return [[], this.#withPlayer(selection.drawings[0]!.path)];
     }
     const holder = this.#take(drawing.type), path = this.#empty(holder, drawing.type);

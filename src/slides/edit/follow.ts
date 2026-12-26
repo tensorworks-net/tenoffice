@@ -36,7 +36,7 @@ export function followParagraphs(draft: Draft<Presentation>, { path, delta }: Te
     return isParagraph(after.blocks[first]) ? [first, last] : undefined;
   };
   const gone = animationsOf(draft.document, sheet).filter(({ shape, paragraphs }) => shape === owner.drawing.id && paragraphs && !change(paragraphs));
-  if (gone.length) draft.add(...removeAnimations(draft.document, { animations: gone.map((animation) => ({ path: animation.path })) }).ops);
+  if (gone.length) draft.add(removeAnimations(draft.document, { animations: gone.map((animation) => ({ path: animation.path })) }).ops);
   const root = draft.get<TimeNode>([...sheet, 'timing', 'root']);
   if (root) draft.turn([...sheet, 'timing', 'root'], renumbered(root, owner.drawing.id, change));
 }

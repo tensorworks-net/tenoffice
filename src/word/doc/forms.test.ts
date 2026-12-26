@@ -15,3 +15,7 @@ it('reads those that a file has kept from Word 95', () => {
 it('takes nothing for a form field that is not one', () => {
   expect(readForm(bytes(0, 0, 0, 0, 0, 0, 0, 0, 7, 65, 66, 67, 68, 69, 70, 71, 72, 73))).toBeUndefined();
 });
+it('cuts off what is longer than it may be', () => {
+  const entries = Array.from({ length: 30 }, (_, i) => String(i));
+  expect(readForm(writeForm({ type: 'dropdown', name: 'n'.repeat(30), selected: 28, entries }))).toMatchObject({ name: 'n'.repeat(20), selected: 0, entries: entries.slice(0, 25) });
+});

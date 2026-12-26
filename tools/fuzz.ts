@@ -10,6 +10,8 @@
 //   --largest 60               KB
 //   --keep <directory>         writes the damaged files that something was wrong with, to try them again:
 //   --one <file>               sends one file through as it is, damaged by whoever made it
+//   --whole                    sends the largest documents through as they are
+//   --lists                    long lists must not be handed over as arguments, of which there can only be so many: for this alone, it is slow
 //
 //   ./dev long node tools/fuzz.ts bombs [--files table]              small files that ask for much: tools/fuzz/bombs.ts
 //
@@ -36,6 +38,7 @@ const { values, positionals } = parseArgs({
   options: {
     seed: { type: 'string', default: '1' }, number: { type: 'string', default: '200' }, parts: { type: 'string' }, files: { type: 'string', default: '' },
     largest: { type: 'string', default: '60' }, keep: { type: 'string' }, one: { type: 'string' },
+    whole: { type: 'boolean' }, lists: { type: 'boolean' },
   },
 });
 
@@ -44,7 +47,7 @@ const { values, positionals } = parseArgs({
 let child: ChildProcess | undefined;
 
 const start = (): Promise<ChildProcess> => new Promise((resolve, reject) => {
-  const started = fork(join(import.meta.dirname, 'fuzz/through.ts'), { execArgv: ['--max-old-space-size=1000'], serialization: 'advanced', stdio: ['ignore', 'inherit', 'ignore', 'ipc'] });
+  const started = fork(join(import.meta.dirname, 'fuzz/through.ts'), values.lists ? ['--lists'] : [], { execArgv: ['--max-old-space-size=1000'], serialization: 'advanced', stdio: ['ignore', 'inherit', 'ignore', 'ipc'] });
   started.once('message', () => resolve(started));
   started.once('exit', () => reject(new Error('The process does not start')));
 });
@@ -132,6 +135,12 @@ if (positionals[0] === 'bombs') {
   for (const wanted of positionals) {
     const made = entryOf(MADE, wanted), from = made?.from ?? wanted, files = documents.filter(({ format, flags }) => format === from || (from === 'strict' && flags.includes('strict')));
     if (!files.length) { console.log(`There are no ${wanted} files`); continue; }
+    if (values.whole) {
+      for (const { path, format } of files.toSorted((a, b) => b.size - a.size).slice(0, Number(values.number))) {
+        await attempt({ data: new Uint8Array(readFileSync(join(LAB, 'corpus', path))), app: appOf(format), format, name: basename(path) }, path, basename(path));
+      }
+      continue;
+    }
     for (let i = 0, seed = Number(values.seed); i < Number(values.number); i++, seed++) {
       const roll = dice(seed * 7919);
       for (let left = values.parts ? 60 : 3; left > 0; left--) {

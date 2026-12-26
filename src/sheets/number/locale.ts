@@ -58,11 +58,14 @@ const plain = (locale: string): string => (locale.startsWith('en') ? 'en-US' : `
 
 // `withDay`: some languages decline a month that has a day before it.
 export function monthName(month: number, width: 'long' | 'short', locale: string, withDay = false): string {
-  return partOf(
+  const name = partOf(
     dateFormat(plain(locale), { month: width, ...(withDay && { day: 'numeric' }) }),
     new Date(Date.UTC(2001, month - 1, 1)),
     'month',
   );
+  if (width === 'long' || !/^\d+$/.test(name)) return name;
+  // Intl has a number for the short name beside a day in Czech and Finnish, and always in Bulgarian and Lithuanian. Excel has names.
+  return monthName(month, withDay ? 'short' : 'long', locale);
 }
 
 // Sunday is 0.

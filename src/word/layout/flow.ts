@@ -15,6 +15,7 @@ import type { Context, Vertical } from './context.ts';
 import type { BlockFormat, PageFacts, ParagraphBorders, ParagraphFormat, Story, TableFormat } from './format.ts';
 import type { NoteArea, NoteReference } from './notes.ts';
 import { aroundDrawing, grown, Obstacles, type Obstacle } from './obstacles.ts';
+import { tableLines } from './borders.ts';
 import { isVisible, thicknessOf } from './strokes.ts';
 import { layTable, notesInRow } from './tables.ts';
 import { placeTogether } from './together.ts';
@@ -283,7 +284,7 @@ class Flow {
     let laid = this.#lines(format, text, offset, textTop), count = 0, stop: Stop | undefined;
     for (;;) {
       const floats = format.floats.filter((float) => float.offset >= offset && float.offset < until);
-      const placed = this.#floating(index, floats, laid, { x: this.#room.x, y: this.#room.y + top, width, height: 0 }, textTop);
+      const placed = this.#floating(index, floats, laid, { x: this.#room.x, y: this.#room.y + top, width, height: 0 }, textTop, gap);
       if (placed === 'again') return 'again';
       if (placed) laid = this.#lines(format, text, offset, textTop);
       if (this.#occupied && this.#lowest() > this.#room.height + TOLERANCE) { count = laid.first; break; }
@@ -318,12 +319,18 @@ class Flow {
     return { fragment, next: { block: index, offset: lines[count]!.start }, stop: stop ?? 'full' };
   }
 
+  // The space below what is above and that above something else.
+  #together(before: number): number {
+    const { after } = this.#above;
+    return this.#room.context.addsSpacing ? after + before : Math.max(after, before);
+  }
+
   // The space between the paragraph before and this one.
   #gap(format: ParagraphFormat, line: () => Line): number {
     const { above, spaceAbove, spaceTaken = 0, context } = this.#room, { paragraph: before, lines = 0 } = this.#above;
     if (!this.#started && !above) return !context.olderSpacing.noneAtStart && (spaceAbove || format.props.pageBreakBefore) && !format.automaticBefore
       ? Math.max(format.before - spaceTaken, 0) : 0;
-    if (!before) return format.before;
+    if (!before) return this.#together(format.before);
     const alike = before.style === format.style, list = format.props.list?.id, items = list !== undefined && before.props.list?.id === list;
     const after = (alike && before.props.contextualSpacing) || (items && before.automaticAfter) ? 0 : this.#above.after;
     const own = (alike && format.props.contextualSpacing) || (items && format.automaticBefore) ? 0 : format.before;
@@ -388,13 +395,15 @@ class Flow {
   // ---- what floats ----
 
   // Finds places for the drawings anchored in a paragraph. True if its lines have to go around one.
-  #floating(index: number, floats: ParagraphFormat['floats'], lines: Lines, paragraph: Rect, textTop: number): boolean | 'again' {
+  #floating(index: number, floats: ParagraphFormat['floats'], lines: Lines, paragraph: Rect, textTop: number, gap: number): boolean | 'again' {
     if (!floats.length) return false;
     const { context, facts, obstacles } = this.#room;
     const sized = floats.map((float) => ({ ...float, own: context.drawingSize(float.drawing, facts, this.#room.width) }));
+    const above = { gap, space: this.#above.paragraph ? Math.max(gap - this.#above.after, 0) : gap };
     const page = pageAround(sized.map(({ drawing, own }) => ({ y: drawing.anchor!.y, height: own.height })), this.#surroundings(paragraph));
     const placed = sized.map(({ offset: at, drawing, own }) => {
-      const anchor = drawing.anchor!, surroundings = needsLine(anchor) ? { ...page, ...this.#lineAt(lines, at, textTop) } : page;
+      const anchor = drawing.anchor!, higher = anchor.y?.above && above[anchor.y.above];
+      const surroundings = needsLine(anchor) ? { ...page, ...this.#lineAt(lines, at, textTop) } : higher ? { ...page, paragraph: { ...paragraph, y: paragraph.y - higher } } : page;
       // Without pages there is other text beside it than its document was made for, which it would cover.
       const covers = facts.endless === true && anchor.wrap === 'none' && !anchor.behind && !isHollow(drawing.drawing);
       return { offset: at, drawing, covers, box: placeAnchored(anchor, anchoredSize(anchor, own, surroundings), surroundings),
@@ -408,7 +417,7 @@ class Flow {
       this.#float({ ...box, block: index - this.#from.block, offset: at, z: anchor.z ?? 0, drawing,
         ...(anchor.behind && { behind: true }) });
       if (wrap === 'none') continue;
-      const added = this.#avoid({ ...aroundDrawing(drawing, box, wrap, context.environment.presets), ...(covers && { overEmpty: true }) });
+      const added = this.#avoid({ ...aroundDrawing(drawing, box, wrap, context.source.options), ...(covers && { overEmpty: true }) });
       if (added === 'again') return 'again';
       around = true;
     }
@@ -494,7 +503,8 @@ class Flow {
   #table(index: number, format: TableFormat, from: Cursor): Step {
     if (format.props.floating) return this.#floatingTable(index, format, from);
     const { context, facts, x, y, width, height, notes, obstacles, enough } = this.#room;
-    const top = this.#below;
+    const before = from.row === undefined ? format.props.spaceBefore ?? 0 : 0;
+    const top = this.#y + (this.#started || this.#room.above ? this.#together(before) : context.olderSpacing.noneAtStart ? 0 : before);
     const measured = context.table(format, width, facts);
     // A table does not go around things: it moves beside them, or below.
     let left = measured.x, down = top;
@@ -513,7 +523,7 @@ class Flow {
     });
     if (!laid) return 'over';
     this.#y = down + laid.height;
-    this.#above = { after: 0 };
+    this.#above = { after: laid.next ? 0 : format.props.spaceAfter ?? 0 };
     return {
       fragment: { type: 'table', format, grid: measured.grid, x: left, y: down, width: measured.width, height: laid.height,
         rows: this.#withDrawingsOnPage(laid.rows, left, down) },
@@ -535,16 +545,18 @@ class Flow {
     const { context, facts, x, y, width, height, notes, obstacles } = this.#room, floating = format.props.floating!;
     const measured = context.table(format, width, facts), begun = from.row !== undefined,
       inText = (floating.y?.relativeTo ?? 'paragraph') === 'paragraph' || this.#room.enough !== undefined;
-    const top = this.#below;
+    const top = this.#below, lines = tableLines(format, context.source.formatter.sheet.colors).down(0);
     const surroundings = this.#surroundings({ x, y: y + top, width, height: 0 }), { page } = surroundings;
     const lay = (limit: number, down = 0) => layTable({
       measured, from, facts, context, height: limit, forced: !inText || !this.#occupied,
       ...(notes && Number.isFinite(limit)
         && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), inText ? down + bottom : 0, forced) }),
     });
-    const whole = lay(Infinity)!, placed = placeAnchored(floating, { width: measured.width, height: inText ? 0 : whole.height },
-      surroundings);
-    const box = begun ? { ...placed, y } : obstacles.clearOf({ ...placed, height: whole.height }, format.table);
+    // From Word 2013 on its borders stand within its place, half of which would reach out of it (floating-table-caption.docx).
+    const [left, right] = context.tableTextLinesUp ? [0, 0] : [0, -1].map((side) => thicknessOf(lines.at(side)) / 2) as [number, number];
+    const whole = lay(Infinity)!, placed = placeAnchored(floating, { width: measured.width + left + right, height: inText ? 0 : whole.height },
+      surroundings), inside = { ...placed, x: placed.x + left, width: measured.width };
+    const box = begun ? { ...inside, y } : obstacles.clearOf({ ...inside, height: whole.height }, format.table);
     const end = !Number.isFinite(height) ? Infinity : !inText && context.tablesFillMargin
       ? Math.max(page.y + page.height, y + height) : y + height;
     const fits = box.y + whole.height <= end + TOLERANCE;

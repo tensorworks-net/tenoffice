@@ -52,6 +52,7 @@ export interface Param<T> {
   readonly emptyIsAbsent?: boolean;        // F(a,,b) is as if the second were not there, instead of being 0
   readonly errors?: boolean;               // it wants to see errors
   readonly whole?: boolean;                // takes one value, but does by itself what an array asks for
+  readonly each?: boolean;                 // takes a range as it is, but is called for each value of an array
   readonly place?: boolean;                // only where a cell is matters, not what is in it: ROW(A1) does not wait for A1
 }
 export type Lazy = () => Result;
@@ -160,13 +161,26 @@ export const numbersA: Param<number[]> = {
 export const optional = <T>(param: Param<T>): Param<T | undefined> => ({ ...param, optional: true });
 export const omittable = <T>(param: Param<T>): Param<T | undefined> => ({ ...param, optional: true, emptyIsAbsent: true });
 
-// Only the first value of a range or an array, where others would be calculated for each.
-export const firstOf = <T>(param: Param<T>): Param<T> => ({ ...param, whole: true });
+// Of a range only its first cell counts, where others take the one beside the formula or are calculated for each. An array
+// is gone through as anywhere.
+export const firstCell = <T>(param: Param<T>): Param<T> => ({
+  ...param,
+  takes: 'range',
+  each: true,
+  convert: (result, at) => {
+    const area = result instanceof Reference ? result.areas[0] : undefined;
+    return param.convert(area ? at.book.read(area.sheet, area.top, area.left) : result, at);
+  },
+});
+export const noLogical = <T>(param: Param<T>): Param<T> =>
+  ({ ...param, convert: (result, at) => (typeof single(result) === 'boolean' ? VALUE : param.convert(result, at)) });
 
 // Functions that came with the Analysis ToolPak want numbers: a logical value is none, and leaving something out is #N/A.
-export const strict = <T>(param: Param<T>): Param<T> => (param.convert === logical.convert || param.emptyIsAbsent ? param : {
-  ...param, convert: (result, at) => (result === undefined ? NA : typeof single(result) === 'boolean' ? VALUE : param.convert(result, at)),
-});
+export const strict = <T>(param: Param<T>): Param<T> => {
+  if (param.convert === logical.convert || param.emptyIsAbsent) return param;
+  const { convert } = noLogical(param);
+  return { ...param, convert: (result, at) => (result === undefined ? NA : convert(result, at)) };
+};
 export const toolPak = (functions: Functions): Functions => Object.fromEntries(Object.entries(functions).map(([name, definition]) =>
   [name, { ...definition, params: definition.params.map(strict), ...(definition.rest && { rest: definition.rest.map(strict) }) }]));
 

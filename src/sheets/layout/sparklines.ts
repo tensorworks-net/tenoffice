@@ -1,5 +1,6 @@
 // The small charts in cells.
 import { type Color, resolveColor } from '../../core/color.ts';
+import { maxOf, minOf } from '../../core/lists.ts';
 import { type Item, type Paint, type PathCommand, type Rect, rectPath, type Scene, solid } from '../../core/paint/scene.ts';
 import type { CellRange } from '../grid.ts';
 import type { Scalar, SparklineGroup, Workbook } from '../model.ts';
@@ -68,7 +69,7 @@ export function paintSparkline({ group, source }: Sparkline, cell: Rect, data: D
   const paintOf = (color: Color | undefined, usual: string): Paint => solid(resolveColor(color ?? { rgb: usual }, colors));
   const own = group.colors ?? {}, series = paintOf(own.series, '376092'), axis = paintOf(own.axis, '000000');
 
-  const low = Math.min(...numbers), high = Math.max(...numbers), first = values.findIndex((value) => value !== undefined);
+  const low = minOf(numbers), high = maxOf(numbers), first = values.findIndex((value) => value !== undefined);
   const last = values.findLastIndex((value) => value !== undefined);
   // The color of one point, by what is special about it. What is asked for last wins.
   const pointPaint = (value: number, i: number): Paint | undefined => {
@@ -136,7 +137,7 @@ const axisLine = ({ x, width }: Rect, y: number, paint: Paint): Item =>
 function placesInTime(values: Values, group: SparklineGroup, data: Data): readonly number[] {
   const dates = group.dates === undefined ? [] : valuesOf(data, group.dates, { ...group, empty: 'gap' });
   const known = dates.filter((date) => date !== undefined);
-  const from = Math.min(...known), length = Math.max(...known) - from;
+  const from = minOf(known), length = maxOf(known) - from;
   if (known.length >= values.length && length > 0) return values.map((_, i) => ((dates[i] ?? from) - from) / length);
   return values.map((_, i) => (values.length > 1 ? i / (values.length - 1) : 0.5));
 }

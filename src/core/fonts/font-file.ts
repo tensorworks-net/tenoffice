@@ -1,19 +1,19 @@
 // A font read from its file: TrueType or OpenType, also out of a collection or a WOFF.
-import { transformPath } from '../drawing/geometry/path.ts';
 import type { PathData } from '../paint/scene.ts';
-import { readCff, type CffTable } from './cff.ts';
-import { componentsOf, readGlyphs, writeGlyph, type GlyphData } from './glyf.ts';
+import type { CffTable } from './cff.ts';
+import { extra } from './extras.ts';
+import type { GlyphData } from './glyf.ts';
 import { Positioning } from './gpos.ts';
 import { Substitution } from './gsub.ts';
 import { LookupTable, readGlyphClasses, type GlyphClasses } from './lookups.ts';
 import { FontError, openFonts, type Sfnt } from './sfnt.ts';
 import { shape, type Glyph, type Shapeable, type ShapeOptions } from './shape.ts';
-import { subsetCff, type DrawnGlyph } from './subset-cff.ts';
-import { subsetTrueType, type KeptGlyph } from './subset.ts';
-import { allFamilyNames, glyphCountOf, NO_CHARACTERS, readAdvances, readBearings, readCharacterMap, readKerning, readMeasures, readNames,
+import type { MadeGlyph } from './subset-font.ts';
+import { allFamilyNames, glyphCountOf, NO_CHARACTERS, readAdvances, readCharacterMap, readKerning, readMeasures, readNames,
   type CharacterMap, type Measures, type Names } from './tables.ts';
 
 export type { Glyph } from './shape.ts';
+export type { MadeGlyph } from './subset-font.ts';
 export { FontError } from './sfnt.ts';
 
 // The fonts in a file. A collection has several, any other file one. `borrowed`: it came in a document, for whoever reads
@@ -34,12 +34,6 @@ function unlessDamaged<T, E>(read: () => T, otherwise: E): T | E {
     if (error instanceof RangeError || error instanceof FontError) return otherwise;
     throw error;
   }
-}
-
-// A glyph that the font has not got, put together of some that it has: a letter with its accent.
-export interface MadeGlyph {
-  readonly advance: number;
-  readonly parts: readonly { readonly glyph: number; readonly x: number; readonly y: number }[]; // moved so far; at least one
 }
 
 interface Lookups<A> { readonly table: LookupTable; readonly applier: A }
@@ -122,14 +116,15 @@ export class FontFile implements Shapeable {
 
   // ---- outlines ----
 
-  private readonly trueType = once<GlyphData>(() => readGlyphs(this.sfnt, this.glyphCount));
+  private readonly trueType = once<GlyphData>(() => extra('outlines')!.trueType(this.sfnt, this.glyphCount));
   private readonly cff = once<CffTable | undefined>(() => {
     const table = this.sfnt.table('CFF ');
-    return table && unlessDamaged(() => readCff(table), undefined);
+    return table && unlessDamaged(() => extra('outlines')!.cff(table), undefined);
   });
 
-  // In the units of the font, y upwards. Empty for a space, and for pictures in color.
+  // In the units of the font, y upwards. Empty for a space, for pictures in color, and on a page until what reads them is there.
   outline(glyph: number): PathData {
+    if (!extra('outlines')) return [];
     return this.kind === 'cff' ? this.cff()?.outline(glyph) ?? [] : this.trueType().outline(glyph);
   }
 
@@ -137,29 +132,11 @@ export class FontFile implements Shapeable {
   // 'truetype' a TrueType file, for 'cff' a bare CFF table: what PDF embeds. A FontError if the file is too damaged.
   // `made` are glyphs to have besides, by the numbers they shall get, which no other glyph in it may have.
   subset(glyphs: Iterable<number>, made: ReadonlyMap<number, MadeGlyph> = new Map()): Uint8Array<ArrayBuffer> {
-    const part = unlessDamaged(() => this.part(new Set([0, ...glyphs]), new Map(Array.from(made, ([number, glyph]) => [number, this.draw(glyph)]))), undefined);
+    const subset = extra('outlines') && extra('subset'), { sfnt, kind, advance, trueType, cff } = this;
+    if (!subset) throw new Error('Subsets of fonts have not been loaded yet');
+    const part = unlessDamaged(() => subset({ sfnt, kind, advance, trueType, cff, outline: (glyph) => this.outline(glyph) }, glyphs, made), undefined);
     if (!part) throw new FontError('Damaged font');
     return part;
-  }
-
-  private draw({ advance, parts }: MadeGlyph): DrawnGlyph {
-    const path = parts.flatMap(({ glyph, x, y }) => transformPath(this.outline(glyph), [1, 0, 0, 1, x, y]));
-    return { advance, path, like: parts[0]?.glyph ?? 0 };
-  }
-
-  private part(keep: Set<number>, made: ReadonlyMap<number, DrawnGlyph>): Uint8Array<ArrayBuffer> | undefined {
-    if (this.kind === 'cff') {
-      const cff = this.cff();
-      return cff && subsetCff(cff, keep, made);
-    }
-    const { data } = this.trueType(), bearing = readBearings(this.sfnt), kept = new Map<number, KeptGlyph>();
-    for (const glyph of keep) {
-      const own = data(glyph), parts = componentsOf(own), isAlone = parts.some((part) => made.has(part)); // something else is under that number
-      kept.set(glyph, { data: isAlone ? writeGlyph(this.outline(glyph)) : own, advance: this.advance(glyph), bearing: bearing(glyph) });
-      if (!isAlone) for (const part of parts) keep.add(part);
-    }
-    for (const [number, { advance, path }] of made) kept.set(number, { data: writeGlyph(path), advance });
-    return subsetTrueType(this.sfnt, kept);
   }
 
   // A table of the file as it is.

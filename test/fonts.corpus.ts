@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { readFonts, type FontFile } from '../src/core/fonts/font-file.ts';
+import { type FontFile, readFonts } from '../src/core/fonts/files/index.ts';
 
 const LAB = join(homedir(), 'tenoffice');
 const TEXTS: Readonly<Record<string, readonly string[]>> = {

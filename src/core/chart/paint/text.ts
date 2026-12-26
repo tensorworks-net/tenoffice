@@ -2,6 +2,7 @@
 // turned.
 import type { TextBody } from '../../drawing/model.ts';
 import { asListStyle, cascadeCharacter, shapeParagraphs, textStyle, type ParagraphOptions } from '../../drawing/paint/paragraphs.ts';
+import { maxOf } from '../../lists.ts';
 import { layoutBlock, paintBlock, type BlockParagraph, type TextStyle } from '../../text/layout.ts';
 import { fontExtent } from '../../text/layout/height.ts';
 import type { Alignment, CharacterProps, ParagraphProps } from '../../text/properties.ts';
@@ -100,7 +101,7 @@ export function textWidth(text: string, font: CharacterProps, environment: Envir
 }
 
 export const longestWord = (texts: readonly string[], font: CharacterProps, environment: Environment): number =>
-  Math.max(0, ...texts.flatMap((text) => text.split(/\s+/)).map((word) => textWidth(word, font, environment)));
+  maxOf(texts.flatMap((text) => text.split(/\s+/)).map((word) => textWidth(word, font, environment)), 0);
 
 export function lineHeight(font: CharacterProps, environment: Environment): number {
   const { font: { latin }, size, bold } = styleOf(font, environment);

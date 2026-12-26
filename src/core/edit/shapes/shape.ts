@@ -29,6 +29,7 @@ export const WORD = shape<string>((value) => typeof value === 'string' && /^\w+$
 export const BYTES = shape<Uint8Array>((value) => value instanceof Uint8Array);
 export const NEVER = shape<never>(() => false); // it cannot be set by itself
 export const between = (low: number, high: number): Shape<number> => shape((value) => typeof value === 'number' && value >= low && value <= high);
+export const whole = (low: number, high: number): Shape<number> => shape((value) => Number.isInteger(value) && between(low, high).is(value)); // what is counted
 export const only = <const T>(...values: readonly T[]): Shape<T> => shape((value) => values.includes(value as T));
 
 // XML that is kept has to be whole: any number of elements, or one.

@@ -2,7 +2,6 @@
 // embedded object, or something that is only kept.
 import { entryOf } from '../../entries.ts';
 import type { ChartFrame, DiagramFrame, Drawing, Frame, ObjectFrame, TableFrame } from '../model.ts';
-import { isExtended, readChart, writeChart } from '../../chart/chartml/part.ts';
 import { attribute, child, elements, isElement, parseXml, xml, type XmlElement } from '../../package/xml.ts';
 import { parseLength } from '../../units.ts';
 import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
@@ -11,7 +10,7 @@ import { drawnFrom, isEdited } from '../diagram-shapes.ts';
 import { NO_FRAME } from '../geometry/transform.ts';
 import type { DrawnDiagram } from '../diagram/write.ts';
 import { dataOf, openDiagram, readContent } from './diagram-data.ts';
-import { withTextColors } from './diagram-text.ts';
+import { readDrawn } from './diagram-drawing.ts';
 import { readDrawings, writeDrawing, writeProperties, type Vocabulary } from './drawing.ts';
 import { leftover } from './extra.ts';
 import { readImageFill, writeImageFill } from './fill.ts';
@@ -45,7 +44,7 @@ export function readGraphicData(graphic: XmlElement, common: Common, context: Re
     case 'tbl': return { ...common, type: 'table', table: readTable(content, context) };
     case 'chart': {
       const part = context.package.relationship(context.source, attribute(content, 'r:id'))?.target;
-      const chart = part === undefined ? undefined : readChart(part, context);
+      const chart = part === undefined ? undefined : context.charts?.readChart(part, context);
       return chart ? { ...common, type: 'chart', chart } : undefined;
     }
     case 'relIds': {
@@ -92,9 +91,10 @@ function writeGraphicData(drawing: FrameDrawing, context: WriteContext): readonl
   switch (drawing.type) {
     case 'table': return [`${DRAWINGML}table`, writeTable(drawing.table, context)];
     case 'chart': {
-      const root = context.source.split('/')[1] ?? 'ppt';
-      const id = writeChart(drawing.chart, `/${root}/charts`, context);
-      return isExtended(drawing.chart) ? [`${MS}drawing/2014/chartex`, xml('cx:chart', { 'r:id': id })] : [`${DRAWINGML}chart`, xml('c:chart', { 'r:id': id })];
+      const { charts } = context, root = context.source.split('/')[1] ?? 'ppt';
+      if (!charts) throw new Error('A context without `charts` cannot write one');
+      const id = charts.writeChart(drawing.chart, `/${root}/charts`, context);
+      return charts.isExtended(drawing.chart) ? [`${MS}drawing/2014/chartex`, xml('cx:chart', { 'r:id': id })] : [`${DRAWINGML}chart`, xml('c:chart', { 'r:id': id })];
     }
     case 'diagram': return [`${DRAWINGML}diagram`, writeDiagram(drawing, context)];
     case 'object': return drawing.data ?? drawing.url ?? drawing.program
@@ -132,10 +132,7 @@ function readDiagram(element: XmlElement, id: string, context: ReadContext): Pic
   if (drawn !== undefined && drawing) parts['drawing'] = context.media.add(drawn);
   const [layout, colors] = ['r:lo', 'r:cs'].map((name) => context.package.relationship(context.source, attribute(element, name))?.target)
     .map((part) => (drawing && part !== undefined ? tryXml(part, context) : undefined));
-  const tree = child(drawing, 'dsp:spTree');
-  // Its shapes go by the points of the data that they stand for: their numbers are all 0.
-  const names = new Map([...elements(tree, 'dsp:sp')].flatMap((shape) => { const own = child(shape, 'dsp:nvSpPr', 'dsp:cNvPr'), point = attribute(shape, 'modelId'); return own && point ? [[own, point] as const] : []; }));
-  const shapes = drawing && readDrawings(tree && withTextColors(tree, { data, layout, colors }), { ...forPart(context, drawn!), ids: new ShapeIds(drawing, `${id}/`, names) });
+  const shapes = drawing && readDrawn(drawing, { data, layout, colors }, id, forPart(context, drawn!));
   const inData = source === undefined ? context : forPart(context, source);
   const background = data && readBackdrop(child(data, 'dgm:bg'), child(data, 'dgm:whole'), inData);
   return defined({ parts: defined<DiagramFrame['parts']>(parts), shapes, content: data && readContent(data, inData), background: background && unlessEmpty(background) });

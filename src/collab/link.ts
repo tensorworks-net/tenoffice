@@ -18,7 +18,7 @@ import { carry, type Past } from './carry.ts';
 import type { Connection } from './connection.ts';
 import { editorOf, People, type Documents, type Owners } from './documents.ts';
 import { Journal } from './journal.ts';
-import { pack, unpack, type Blobs } from './message.ts';
+import { pack, unpack, type Blobs, type Message } from './message.ts';
 import type { Counts, FormerEpoch, FromRoom, ToRoom } from './room.ts';
 import type { Storage } from './storage.ts';
 
@@ -48,9 +48,10 @@ interface Epoch<D, S> {
   readonly editor: Editor<D, S>;
   readonly people: People;
   readonly stored: Map<number, number>;    // how many changes of each are in the room
+  readonly own: readonly number[];         // the client numbers with which something may have been written here
 }
 
-const SILENCE = 45_000, ALIVE = 15_000, SLOW = 30_000, MANY_RECORDS = 200, MANY_CHANGES = 1000;
+const SILENCE = 45_000, ALIVE = 15_000, SLOW = 30_000, MANY_RECORDS = 200, TOO_MANY_RECORDS = 5000, MANY_CHANGES = 1000;
 
 export class Link<D, S = unknown> {
   readonly ready: Promise<Editor<D, S>>;   // the first editor
@@ -66,15 +67,19 @@ export class Link<D, S = unknown> {
   #presence: Presence<S> | undefined;
   #journal: Journal | undefined;
   #kept: Version = {};                     // what is in the journal
+  #records = 0;                            // in how many pieces
+  #later: ReturnType<typeof setTimeout> | undefined; // when what others did is put there as well
   #news: Counts = [];                      // what the room has said since, for the journal
   #me = '';                                // who one is, says the room
   #mayWrite = true;
   #isKept = true;
+  #failed = 0;                             // when it was not, the last time
   #connection: Connection | undefined;
   #isOnline = false;
   #isClosed = false;
   #asked: Version = {};                    // what the room was told is here
   #sent: number | undefined;               // when something was that has not been answered yet
+  #began = 0;                              // when it was connected
   #heard = 0;                              // when something last came
   #told = 0;                               // and went
   #tries = 0;
@@ -129,9 +134,10 @@ export class Link<D, S = unknown> {
   // Keeps what there is in this browser. To be called when the page is hidden or closed, though there may be no time to wait
   // for it then.
   async flush(): Promise<void> {
+    this.#keeping.ask();
     this.#sessions.ask();
-    await this.#sessions.settle();
-    await this.#turn;
+    await Promise.all([this.#keeping.settle(), this.#sessions.settle()]);
+    await this.#turn; // the document may just have been begun anew
     this.#keeping.ask();
     await this.#keeping.settle();
   }
@@ -142,6 +148,7 @@ export class Link<D, S = unknown> {
     this.#presence?.close();
     clearInterval(this.#timer);
     clearTimeout(this.#again);
+    clearTimeout(this.#later);
     this.#sending.stop();
     this.#connection?.close();
     this.#isOnline = false;
@@ -171,10 +178,13 @@ export class Link<D, S = unknown> {
         this.#me = me;
         const original = await this.#options.open(base), number = this.#journal.epoch, client = newClient();
         people.add(client, me);
-        const editor = editorOf(this.#options, original, { epoch: number, client, people, changes, ...(session && { session: unpack(session).head as unknown as Session }) });
+        const editor = editorOf(this.#options, original, {
+          epoch: number, client, people, changes, ...(session && { session: unpack(session).head as unknown as Session }),
+        });
         this.#use({ number, original, editor, people, stored });
         this.#kept = editor.version;
-        if (records > MANY_RECORDS) await this.#journal.rewrite(this.#head(people.list(), [...stored]), { changes: [encodeChanges(editor.changes())] });
+        this.#records = records;
+        if (records > MANY_RECORDS) await this.#keepAll(this.#journal, this.#epoch!);
       }
     } catch {
       this.#isKept = false; // it cannot be read, or not be opened any more. The room has all but what was never sent
@@ -182,10 +192,11 @@ export class Link<D, S = unknown> {
     void this.#connect();
   }
 
-  #use(epoch: Epoch<D, S>): void {
-    const { editor, stored, number } = epoch;
+  #use(begun: Omit<Epoch<D, S>, 'own'>): void {
+    const { editor, stored, number, people } = begun;
     stored.set(number, 1); // which the epoch counts as, in every version
-    this.#epoch = epoch;
+    const before = Object.keys(editor.version).map(Number).filter((client) => client !== editor.client && people.of(client) === this.#me);
+    const epoch = this.#epoch = { ...begun, own: [editor.client, ...before] };
     editor.on(({ origin }) => {
       if (this.#epoch !== epoch || origin === 'remote') return;
       this.#keeping.ask();
@@ -207,21 +218,38 @@ export class Link<D, S = unknown> {
   async #keep(): Promise<void> {
     const epoch = this.#epoch;
     if (!epoch || !this.#journal || this.#journal.epoch !== epoch.number) return;
-    const { editor, people } = epoch, changes = editor.changes(this.#kept), stored = this.#news, { version } = editor;
-    if (!changes.length && !stored.length) return;
+    const { editor, people } = epoch, { version } = editor, stored = this.#news, wasKept = this.#isKept;
     this.#news = [];
     try {
-      const clients = new Set(changes.filter(({ client }) => !Object.hasOwn(this.#kept, client)).map(({ client }) => client));
-      await this.#journal.append(this.#head(people.list(clients), stored), { changes: changes.length ? [encodeChanges(changes)] : [] });
+      if (wasKept && this.#records < TOO_MANY_RECORDS) {
+        const changes = editor.changes(this.#kept), isNew = ({ client }: Change): boolean => !Object.hasOwn(this.#kept, client);
+        if (!changes.length && !stored.length) return;
+        const owners = people.list(new Set(changes.filter(isNew).map(({ client }) => client)));
+        await this.#journal.append(this.#head(owners, stored), { changes: changes.length ? [encodeChanges(changes)] : [] });
+        this.#records++;
+      } else await this.#keepAll(this.#journal, epoch); // for nobody knows what became of it the last time
       this.#kept = version;
       this.#isKept = true;
     } catch {
       this.#news = [...stored, ...this.#news];
-      if (this.#isKept) {
-        this.#isKept = false;
-        this.#tell();
-      }
+      this.#isKept = false;
+      this.#failed = performance.now();
     }
+    if (this.#isKept !== wasKept) this.#tell();
+  }
+
+  // In one record, which is read ten times as fast as thousands.
+  async #keepAll(journal: Journal, { people, stored, editor }: Epoch<D, S>): Promise<void> {
+    await journal.rewrite(this.#head(people.list(), [...stored]), { changes: [encodeChanges(editor.changes())] });
+    this.#records = 1;
+  }
+
+  // What came from others is in the room, so there is no hurry. It is kept with what is written here, if that is sooner.
+  #keepLater(): void {
+    this.#later ??= setTimeout(() => {
+      this.#later = undefined;
+      this.#keeping.ask();
+    }, 1000);
   }
 
   // What one can undo.
@@ -243,7 +271,7 @@ export class Link<D, S = unknown> {
     }
     if (this.#isClosed || this.#connection) return connection.close();
     this.#connection = connection;
-    this.#heard = performance.now();
+    this.#began = this.#heard = performance.now();
     this.#sent = undefined;
     connection.onclose = () => this.#disconnected(connection);
     connection.onmessage = (message) => {
@@ -261,6 +289,7 @@ export class Link<D, S = unknown> {
     if (this.#connection !== connection) return;
     this.#connection = undefined;
     this.#isOnline = false;
+    if (performance.now() - this.#began > ALIVE) this.#tries = 0; // or it goes well for a moment and then does not, for ever
     this.#tell();
     this.#tryAgain();
   }
@@ -280,7 +309,7 @@ export class Link<D, S = unknown> {
   // Everything the room does not have, a part at a time: the next goes when that is stored.
   #sendChanges(): void {
     const epoch = this.#epoch;
-    if (!epoch || !this.#isOnline || !this.#mayWrite || this.#sent !== undefined) return;
+    if (!epoch || !this.#isOnline || !this.#mayWrite || this.#sent !== undefined || !this.#unsaved()) return;
     const changes = epoch.editor.changes(Object.fromEntries(epoch.stored)).slice(0, MANY_CHANGES);
     if (!changes.length) return;
     this.#sent = performance.now();
@@ -289,6 +318,7 @@ export class Link<D, S = unknown> {
 
   #look(): void {
     const now = performance.now(), connection = this.#connection;
+    if (!this.#isKept && now - this.#failed > ALIVE) this.#keeping.ask();
     if (!connection) return;
     if (now - this.#heard > SILENCE || (this.#sent !== undefined && now - this.#sent > SLOW && now - this.#heard > SLOW)) connection.close();
     else if (now - this.#told > ALIVE) this.#send({});
@@ -297,14 +327,13 @@ export class Link<D, S = unknown> {
   // ---- what the room says ----
 
   async #receive(message: Uint8Array): Promise<void> {
-    const { head, blobs } = unpack(message), { welcome, stored = [], people = [], signs = [], refused, wait } = head as FromRoom;
+    const { head, parts } = unpack(message), { welcome, stored = [], people = [], signs = [], refused, wait } = head as FromRoom;
     if (welcome) {
       this.#me = welcome.person;
       this.#mayWrite = welcome.mayWrite;
-      if (welcome.epoch !== this.#epoch?.number) await this.#move(welcome.epoch, welcome.former ?? [], blobs);
+      if (welcome.epoch !== this.#epoch?.number) await this.#move(welcome.epoch, welcome.former ?? [], parts);
       else for (const [client, count] of Object.entries(this.#asked)) this.#epoch.stored.set(Number(client), count);
       this.#isOnline = true;
-      this.#tries = 0;
       this.#presence?.repeat();
       void this.#rescue();
     }
@@ -319,7 +348,7 @@ export class Link<D, S = unknown> {
       this.#news = [...this.#news, ...stored];
       if (!welcome) this.#sent = undefined;
     }
-    const changes = (blobs['changes'] ?? []).flatMap(decodeChanges);
+    const changes = parts('changes').flatMap(decodeChanges);
     if (changes.length) {
       for (const change of changes) raise(epoch.stored, change);
       if (epoch.editor.merge(changes).length) return this.#lose('The room has changes that cannot be taken in here');
@@ -328,23 +357,23 @@ export class Link<D, S = unknown> {
     if (refused) return this.#lose(refused[0]?.[2] ?? 'The room does not take what was written here');
     for (const sign of signs) this.#presence?.receive(sign);
     if (wait !== undefined) setTimeout(() => { this.#sent = undefined; this.#sending.ask(); }, wait);
-    this.#keeping.ask();
+    this.#keepLater();
     this.#sending.ask();
     this.#tell();
   }
 
   // This is the first time, or the history was begun anew. Then what was written here before is done to the new document as
   // well, if the room still knows what others had done until then.
-  async #move(number: number, former: readonly FormerEpoch[], blobs: Blobs): Promise<void> {
-    const base = blobs['base']?.[0], old = this.#epoch;
+  async #move(number: number, former: readonly FormerEpoch[], parts: Message['parts']): Promise<void> {
+    const base = parts('base')[0], old = this.#epoch;
     if (!base) throw new TypeError('There is no document');
     const original = await this.#options.open(base), pasts: Past<D>[] = [];
     for (const [i, { epoch, people: owners }] of old ? former.entries() : []) {
-      const people = i ? new People() : old!.people, began = blobs[`base.${i}`]?.[0];
+      const people = i ? new People() : old!.people, began = parts(`base.${i}`)[0];
       people.addAll(owners);
       pasts.push({
         epoch, people, original: i && began ? await this.#options.open(began) : old!.original,
-        changes: (blobs[`changes.${i}`] ?? []).flatMap(decodeChanges),
+        changes: parts(`changes.${i}`).flatMap(decodeChanges),
       });
     }
     await this.#keeping.settle();
@@ -369,11 +398,14 @@ export class Link<D, S = unknown> {
     this.#news = [];
     this.#use({ number, original, editor, people, stored: new Map() });
     // Before any of it is sent: or it would be done once more after this page was closed now.
-    const { prefix } = this.#seat, { storage } = this.#options, first = { head: this.#head(people.list(), []), blobs: { changes: [encodeChanges(editor.changes())] } };
+    const { prefix } = this.#seat, { storage } = this.#options;
+    const first = { head: this.#head(people.list(), []), blobs: { changes: [encodeChanges(editor.changes())] } };
     try {
       if (this.#journal) await this.#journal.begin(number, base, first);
       else this.#journal = await Journal.create(storage, number, base, prefix, first);
       this.#isKept = true;
+      this.#records = 1;
+      this.#keeping.ask();                 // what was written meanwhile
     } catch {
       this.#isKept = false;
       this.#journal = undefined;
@@ -383,16 +415,17 @@ export class Link<D, S = unknown> {
 
   // Goes on with the document of the room, as if there had never been anything here.
   #lose(reason: string): void {
-    const { document } = this.#epoch!.editor;
-    this.#epoch = undefined;
+    const { document } = this.#epoch!.editor, unsaved = this.#unsaved();
+    this.#presence?.close();
+    this.#epoch = this.#presence = undefined;
     this.#connection?.close();
-    this.#options.lost?.(document, reason);
+    if (unsaved) this.#options.lost?.(document, reason);
   }
 
+  // Only one's own can be: all others have come from the room.
   #unsaved(): number {
-    const { editor, stored } = this.#epoch ?? {};
-    if (!editor || !stored) return 0;
-    return Object.entries(editor.version).reduce((sum, [client, count]) => sum + Math.max(0, count - (stored.get(Number(client)) ?? 0)), 0);
+    const { editor, stored, own } = this.#epoch ?? {}, history = editor?.at().inside.history;
+    return history ? own!.reduce((sum, client) => sum + Math.max(0, history.known(client) - (stored!.get(client) ?? 0)), 0) : 0;
   }
 
   // ---- what other pages have left behind ----
@@ -413,7 +446,9 @@ export class Link<D, S = unknown> {
     if (journal && (await read(journal)).unsent) {
       const link = (this.#rescued = new Link(options, { ...seat, release: () => {} }));
       await link.#begin();
-      await new Promise<void>((resolve) => void link.subscribe(({ isOnline, unsaved }) => { if (link.#isClosed || (isOnline && !unsaved)) resolve(); }));
+      await new Promise<void>((resolve) => void link.subscribe(({ isOnline, unsaved }) => {
+        if (link.#isClosed || (isOnline && !unsaved)) resolve();
+      }));
       if (link.#isClosed) return;
       await link.close();
     }
@@ -437,12 +472,12 @@ async function read(journal: Journal) {
   const people = new People(), changes: Change[] = [], stored = new Map<number, number>(), counts = new Map<number, number>();
   const entries = await journal.entries();
   let me = '';
-  for (const { head, blobs } of entries) {
+  for (const { head, parts } of entries) {
     const entry = head as unknown as JournalHead;
     me = entry.me;
     people.addAll(entry.people ?? []);
     for (const [client, count] of entry.stored ?? []) stored.set(client, count);
-    for (const change of (blobs['changes'] ?? []).flatMap(decodeChanges)) {
+    for (const change of parts('changes').flatMap(decodeChanges)) {
       changes.push(change);
       raise(counts, change);
     }

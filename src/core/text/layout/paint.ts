@@ -87,7 +87,7 @@ const blank = ({ x: left, baseline, width, style, font = { family: familyFor(sty
   ({ type: 'text', x: x + left, y: y + baseline, text: ' ', font, width, ...(style.language && { language: style.language }) });
 
 function content(fragment: Fragment, line: Line, x: number, y: number, fill = fragment.style.fill): Item[] {
-  const { kind, text, font, style, width, leader } = fragment, left = x + fragment.x, baseline = y + fragment.baseline;
+  const { kind, text, drawn = text, font, style, width, leader } = fragment, left = x + fragment.x, baseline = y + fragment.baseline;
   if (leader && font) return [{ type: 'text', x: left + width - leader.width, y: baseline, text: leader.text, font,
     fill: style.fill, width: leader.width }];
   if (fragment.scene) return [{ type: 'group', items: fragment.scene, transform: translation(left, y + fragment.y) }];
@@ -105,7 +105,7 @@ function content(fragment: Fragment, line: Line, x: number, y: number, fill = fr
   const items: Item[] = fragment.parts ? together(fragment, fragment.parts, common, left, y)
     : fragment.upright ? upright(fragment, common, left, y)
     : [{
-      ...common, x: left, y: baseline, text, ...(fragment.rtl && { rtl: true }),
+      ...common, x: left, y: baseline, text: drawn!, ...(fragment.rtl && { rtl: true }),
       ...(isPiled(fragment) ? { width: -fragment.spacing! } : { width, ...(fragment.spacing && { spacing: fragment.spacing }) }),
       ...(fragment.wordSpacing && { wordSpacing: fragment.wordSpacing }),
     }];

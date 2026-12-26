@@ -130,7 +130,7 @@ export async function write(presentation: Presentation, { password, onWarning: w
   const { handoutMaster } = presentation, notesMaster = presentation.notesMaster ?? (notes.length ? defaultNotesMaster(presentation) : undefined);
   const notesPart = notesMaster ? writeNotesMaster(notesMaster, 'notesMaster') : 0, handoutPart = handoutMaster ? writeNotesMaster(handoutMaster, 'handoutMaster') : 0;
   const macros = objects.macros(presentation.kept), nine = [...bullets.records(), ...objects.tips()];
-  const { container, pictures } = writeGroupContainer(deck, { picturesAt: 0 });
+  const { container, pictures } = writeGroupContainer(deck, { picturesAt: 0, menuColors: MENU_COLORS });
   const document = writeContainer(T.Document, [
     writeDocumentAtom(presentation, notesPart, handoutPart), objects.list(), writeEnvironment(deck.fonts, writeMasterStyle(TEXT.other, general), languageOf(presentation)), objects.sounds(),
     writeContainer(T.DrawingGroup, [container]), writeList(LISTS.masters, masters.listed),
@@ -143,6 +143,7 @@ export async function write(presentation: Presentation, { password, onWarning: w
   return writeFile({ parts, document, lastSlide: written[0]?.id ?? 0, pictures, properties: presentation.properties, password });
 }
 
+const MENU_COLORS = [0x08000004, 0x08000001, 0x08000002, 0x100000f7]; // of fills, lines, shadows and depth: there are 8 colors here
 const OF_MASTER = { shapes: 1, scheme: 2, background: 4 } as const, ANY_LAYOUT = 16, SLIDE_NAME = 3, LISTS = { slides: 0, masters: 1, notes: 2 } as const;
 
 const writeList = (instance: number, entries: readonly { readonly part: number; readonly id: number }[]): Uint8Array =>
@@ -169,5 +170,5 @@ const languageOf = ({ defaultText }: Presentation): number | undefined => {
 const writeEnvironment = (fonts: Fonts, style: Uint8Array, language: number | undefined): Uint8Array => writeContainer(T.Environment, [
   writeContainer(T.Kinsoku, [writeRecord(T.KinsokuAtom, bytes('u4', 0), { instance: 3 })], 2), fonts.record(),
   writeRecord(T.TextCharDefaults, bytes('u4 u4', 0x400080, 0)), writeRecord(T.TextParagraphDefaults, concat([bytes('u2 u4', 0, 0x2e0800), bytes('u2 u4', 0, 2).subarray(0, 6)])),
-  writeRecord(T.TextSpecialInfoDefaults, language === undefined ? bytes('u4 u2', 1, 2) : bytes('u4 u2 u2 u2', 7, 2, language, 0)), style,
+  writeRecord(T.TextSpecialInfoDefaults, bytes('u4 u2 u2 u2', 7, 2, language ?? 0, 0)), style,
 ]);

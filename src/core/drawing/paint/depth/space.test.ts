@@ -7,6 +7,8 @@ import { loadPresets } from '../../geometry/presets.ts';
 import type { Frame, Shape } from '../../model.ts';
 import { OFFICE_THEME } from '../../office-theme.ts';
 import { paintDrawing } from '../drawing.ts';
+import { paintingWith } from '../load.ts';
+import { painters } from '../testing.ts';
 import type { DrawingEnvironment } from '../environment.ts';
 import { asListStyle, shapeParagraphs } from '../paragraphs.ts';
 import { viewOf } from './camera.ts';
@@ -16,6 +18,7 @@ import { sidesOf } from './solid.ts';
 import { spaceOf } from './space.ts';
 
 const environment: DrawingEnvironment = {
+  ...paintingWith(painters, {}),
   fonts: fixedFonts(), theme: OFFICE_THEME, colors: { theme: OFFICE_THEME.colors }, presets: await loadPresets(),
   paragraphs: (text, { defaults, box }) => shapeParagraphs(text, { styles: [asListStyle({ size: 10 }), asListStyle(defaults)], box }, environment),
 };

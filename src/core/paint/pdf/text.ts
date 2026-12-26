@@ -1,6 +1,9 @@
 // Text in PDF: which fonts go into the file, and the operators that show it (ISO 32000-1, chapter 9). With fonts from
 // files the glyphs are placed as shaping has placed them; without, one of the fonts that all readers have stands in.
+import { provide } from '../../fonts/extras.ts';
 import type { FontFace, Fonts, GlyphRun } from '../../fonts/fonts.ts';
+import { OUTLINES } from '../../fonts/outlines.ts';
+import { subsetFont } from '../../fonts/subset-font.ts';
 import { transformPath } from '../../drawing/geometry/path.ts';
 import type { TextItem } from '../scene.ts';
 import type { Content } from './content.ts';
@@ -25,6 +28,7 @@ export class PdfFonts {
   // In an archive no font may be used that is not in the file, but for text that is not seen.
   constructor(file: PdfFile, source: Fonts | undefined, isArchive = false) {
     if (isArchive && !source?.shape) throw new Error('PDF/A has its fonts in it: `fonts` has to be of font files');
+    provide({ outlines: OUTLINES, subset: subsetFont });
     this.#file = file;
     this.source = source;
     this.#isArchive = isArchive;
@@ -97,7 +101,7 @@ function showOutlines(content: Content, { x, y, font: { size }, width }: TextIte
   }
 }
 
-const MARKS = /\p{M}/u;
+const MARKS = /\p{M}/u, JOINER = '\u200d';
 
 interface PlacedRun { readonly run: GlyphRun; readonly font: EmbeddedFont }
 
@@ -115,7 +119,8 @@ function showRuns(content: Content, { x, y, text, font: { size }, width, rtl = f
   const letterStarts = spacing || MARKS.test(text) ? new Set(Array.from(graphemes.segment(text), ({ index }) => index)) : undefined;
   const runs = placed.map((place) => ({ ...place, groups: groupsOf(place.run, rtl, letterStarts) }));
   const starts = runs.flatMap(({ groups }) => groups.map(({ start }) => start)).sort((a, b) => a - b);
-  const ends = new Map(starts.map((start, i) => [start, starts[i + 1] ?? text.length]));
+  const length = text.endsWith(JOINER) ? text.length - 1 : text.length; // it only says that the last letter goes on
+  const ends = new Map(starts.map((start, i) => [start, starts[i + 1] ?? length]));
   // Everything here is in thousandths of the size.
   const extra = (letters: string) => ((spacing + (letters === ' ' || letters === '\u00a0' ? wordSpacing : 0)) / scale / size) * 1000;
   const lines = runs.map(({ run, font, groups }) => new Line(run, font, size, groups.map(({ start, glyphs }) => {

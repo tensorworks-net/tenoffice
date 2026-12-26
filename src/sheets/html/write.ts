@@ -36,7 +36,7 @@ export function writeHtml(workbook: Workbook, options: HtmlWriteOptions = {}): s
     .filter(({ table }) => table !== undefined);
   const body = tables.flatMap(({ name, table }) => (tables.length > 1 ? [html('h2', {}, name), table!] : [table!]));
   if (notes.length)
-    body.push(html('div', { style: 'mso-element:comment-list' }, ...notes.map((note, i) => noteOf(note, i + 1, looks))));
+    body.push(html('div', { style: 'mso-element:comment-list' }, notes.map((note, i) => noteOf(note, i + 1, looks))));
   const { title = '', author, subject, keywords, description } = workbook.properties,
     said = Object.entries({ author, subject, keywords, description }).filter(([, content]) => content);
   return `<!DOCTYPE html>\n${serialize(
@@ -132,7 +132,7 @@ function tableOf(
     html(
       'colgroup',
       {},
-      ...columns.map((column) =>
+      columns.map((column) =>
         html('col', {
           style: `width:${Math.round(fromPixels((sheet.grid.column(column)?.width ?? columnWidth) * columnUnit))}px`,
         }),
@@ -141,12 +141,12 @@ function tableOf(
     html(
       'tbody',
       {},
-      ...rows.map((row) => {
+      rows.map((row) => {
         const height = sheet.grid.row(row)?.height;
         return html(
           'tr',
           { ...(height !== undefined && { style: `height:${height}pt` }) },
-          ...columns.flatMap((column) => cellAt(row, column)),
+          columns.flatMap((column) => cellAt(row, column)),
         );
       }),
     ),

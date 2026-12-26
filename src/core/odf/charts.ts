@@ -5,6 +5,7 @@ import { child, elements, textContent, type XmlElement } from '../package/xml.ts
 import { entriesOf } from '../chart/paint/elements.ts';
 import type { CharacterProps } from '../text/properties.ts';
 import type { Line } from '../drawing/model.ts';
+import { maxOf } from '../lists.ts';
 import { isEmpty, type RichText } from '../text/text.ts';
 import { parseAddress, splitAddresses, toFormula } from './addresses.ts';
 import { columnOf, sourcesOf, type ChartSources } from './chart-sources.ts';
@@ -96,7 +97,7 @@ class ChartReader {
     this.#cells = readTable(table);
     const all = [...elements(this.#area, 'chart:series')], isOld = this.#cells.rows.length > 1 && all.length > 0 && all.every(({ attributes }) => attributes['chart:values-cell-range-address'] === undefined);
     this.#sources = !isOld ? undefined
-      : sourcesOf(this.#area!.attributes, this.#properties(this.#area)['chart:series-source'] === 'rows', { rows: this.#cells.rows.length, columns: Math.max(...this.#cells.rows.map((row) => row.length)) }, input.cells !== undefined);
+      : sourcesOf(this.#area!.attributes, this.#properties(this.#area)['chart:series-source'] === 'rows', { rows: this.#cells.rows.length, columns: maxOf(this.#cells.rows.map((row) => row.length)) }, input.cells !== undefined);
     this.#size = { width: length(chart.attributes['svg:width']) || 1, height: length(chart.attributes['svg:height']) || 1 };
   }
 
@@ -343,7 +344,7 @@ class ChartReader {
   #leveled(address: string): ChartData | undefined {
     const range = parseAddress(address), match = this.#isOwn(range?.sheet) ? /^\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)$/i.exec(range?.cells ?? '') : null, [from, to] = match ? [columnOf(match[1]!), columnOf(match[3]!)] : [0, 0], { groups } = this.#cells;
     if (!match || to - from > 20) return undefined;
-    const top = Number(match[2]) - 1, rows = this.#cells.rows.slice(top, Number(match[4])), depth = Math.max(0, ...rows.map((_, i) => groups.get(top + i)?.length ?? 0));
+    const top = Number(match[2]) - 1, rows = this.#cells.rows.slice(top, Number(match[4])), depth = maxOf(rows.map((_, i) => groups.get(top + i)?.length ?? 0), 0);
     if (from === 0 && to === 0 && depth > 1) {
       const level = (at: number): DataValue[] => rows.map((_, i) => groups.get(top + i)?.[at] ?? null);
       return { values: level(depth - 1), levels: Array.from({ length: depth - 1 }, (_, i) => level(depth - 2 - i)) };

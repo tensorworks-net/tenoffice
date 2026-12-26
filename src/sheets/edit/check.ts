@@ -206,7 +206,7 @@ export function repair(workbook: Workbook): readonly Op[] {
     repairAttached(draft, index);
     repairComments(draft, index);
     const sheet = draft.document.sheets[index]!;
-    draft.add(...putCells(index, sheet, wrongArrays(sheet)));
+    draft.add(putCells(index, sheet, wrongArrays(sheet)));
     for (const [i, { drawing }] of (sheet.drawings ?? []).entries()) {
       repairDrawing(draft, ['sheets', index, 'drawings', i, 'drawing'], drawing);
     }
@@ -236,7 +236,7 @@ function repairTables(draft: Draft<Workbook>, index: number): void {
   for (const item of wrongTables(now()).reverse()) {
     const here = tablesOf(now()).find((one) => one.item === item);
     if (!here) draft.remove(list, item);
-    else draft.add(...unfiltered(index, now(), here.table.filter), ...withoutTable(draft.document, index, here));
+    else draft.add(unfiltered(index, now(), here.table.filter), ...withoutTable(draft.document, index, here));
   }
   for (const { item, range, table: { columns, totals, header, filter } } of tablesOf(now())) {
     const path = [...list, item], more = widthOf(range) - columns.length;
@@ -245,14 +245,14 @@ function repairTables(draft: Draft<Workbook>, index: number): void {
     if (totals && header !== false && heightOf(range) === 1) draft.set([...path, 'totals'], undefined);
     if (filter && !isInside(filter.range, range)) unfilter(draft, index, [...path, 'filter']);
   }
-  draft.add(...withRows(draft.document, index));
-  draft.add(...followTables(draft.document, index));
+  draft.add(withRows(draft.document, index));
+  draft.add(followTables(draft.document, index));
   const { filter } = now();
   if (filter && tablesOf(now()).some(({ range }) => meets(filter.range, range))) unfilter(draft, index, ['sheets', index, 'filter']);
 }
 
 function unfilter(draft: Draft<Workbook>, index: number, path: Path): void {
-  draft.add(...unfiltered(index, draft.document.sheets[index]!, draft.get(path)));
+  draft.add(unfiltered(index, draft.document.sheets[index]!, draft.get(path)));
   draft.set(path, undefined);
 }
 
@@ -270,7 +270,7 @@ function repairNames(draft: Draft<Workbook>): void {
       continue;
     }
     const range = tablesOf(document.sheets[index]!).find((one) => one.item === item)?.range;
-    draft.add(...rewriteFormulas(document, (formula, at) => {
+    draft.add(rewriteFormulas(document, (formula, at) => {
       const isOwn = at.sheet === index && (at.table === item || (range && at.row !== undefined && isIn(range, at.row, at.column)));
       return isOwn ? renameInFormula(formula, name, free) : formula;
     }));
@@ -281,18 +281,18 @@ function repairNames(draft: Draft<Workbook>): void {
 
 function repairAttached(draft: Draft<Workbook>, index: number): void {
   const now = (): Sheet => draft.document.sheets[index]!, wrong = new Set(wrongMerges(now()));
-  draft.add(...replaceItems(['sheets', index, 'merges'], now().merges ?? [], (_, item) => (wrong.has(item) ? [] : undefined)));
+  draft.add(replaceItems(['sheets', index, 'merges'], now().merges ?? [], (_, item) => (wrong.has(item) ? [] : undefined)));
   for (const key of CONDITIONAL) {
     for (const [item, { ranges }] of (now()[key] ?? []).entries()) {
       const own = parseRanges(ranges);
-      if (overlap(own)) draft.add(...setRanges(index, now(), key, item, apart(own)));
+      if (overlap(own)) draft.add(setRanges(index, now(), key, item, apart(own)));
     }
   }
   for (const { item, holes } of doubleValidations(now()).sort((a, b) => b.item - a.item)) {
-    draft.add(...cutConditions(index, now(), 'validations', holes, (one) => one === item));
+    draft.add(cutConditions(index, now(), 'validations', holes, (one) => one === item));
   }
   const links = new Map(doubleLinks(now()).map(({ item, holes }) => [item, holes]));
-  draft.add(...replaceItems(['sheets', index, 'links'], now().links ?? [], (link, item) => {
+  draft.add(replaceItems(['sheets', index, 'links'], now().links ?? [], (link, item) => {
     const holes = links.get(item);
     return holes && cutOut([parseRange(link.range)!], holes).map((range) => ({ ...link, range: rangeName(range) }));
   }));

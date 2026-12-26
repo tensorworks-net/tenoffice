@@ -1,6 +1,9 @@
 import { expect, test } from 'vitest';
 import type { Path } from '../../core/document/op.ts';
+import { newChart } from '../../core/chart/edit/index.ts';
+import { boundsOfElement, hitTest, layoutChart } from '../../core/chart/paint/index.ts';
 import { setEquations } from '../../core/math/in-text.ts';
+import { invertMatrix, transformPoint } from '../../core/paint/index.ts';
 import { embedded, isParagraph, paragraph, richText, run, type Block, type RichText } from '../../core/text/text.ts';
 import type { MathEmbed, Table } from '../model.ts';
 import { caret, enterShape, leaveShape, lineEdges, lineStarts, moveLine, movePage, positionAt, selectionRects } from './positions.ts';
@@ -133,6 +136,15 @@ test('text that is turned in its cell', () => {
   const at = caret(layout, { path, offset: 2 })!;
   expect(at).toMatchObject({ x: 40, y: 20, angle: 90 });
   expect(positionAt(layout, 0, 35, 20.1)).toMatchObject({ path, offset: 2 });
+});
+
+test('which part of a chart is under the pointer', () => {
+  const chart = { type: 'chart', id: '1', frame: { x: 0, y: 0, width: 80, height: 60 }, chart: { ...newChart('column'), title: { text: richText('T') } } };
+  const layout = lay(wordDocument([paragraph('x'), paragraph([embedded({ type: 'drawing', drawing: chart } as never)])])), found = drawingAt(layout, 0, 50, 24)!;
+  expect(found).toMatchObject({ path: ['body', 2, 'drawing'], drawing: { type: 'chart' } });
+  const { frame: { width, height }, matrix } = found, laid = layoutChart(chart.chart, width, height, layout.context.environment);
+  const { x, y, width: across, height: down } = boundsOfElement(laid, { element: 'title' })!, [px, py] = transformPoint(matrix, x + across / 2, y + down / 2);
+  expect(hitTest(laid, ...transformPoint(invertMatrix(matrix), px, py))).toEqual({ element: 'title' });
 });
 
 test('what is under the pointer: a drawing, the edge of a column, of a row', () => {

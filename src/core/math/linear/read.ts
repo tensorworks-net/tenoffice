@@ -2,6 +2,7 @@
 // fraction with a script in it. What is no more than half written stays as it is, so that it can be read again later.
 import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
+import { maxOf } from '../../lists.ts';
 import type { XmlElement } from '../../package/xml.ts';
 import { classOf } from '../characters.ts';
 import { isStructure, type Fraction, type MathNode, type Nary, type Row, type Structure } from '../model.ts';
@@ -271,7 +272,7 @@ class Reader {
     if (hasBrackets()) {
       const fence = entryOf(MATRICES, sign);
       if (sign === MATRIX || fence) {
-        const rows = this.#inside(() => this.#split('@', () => this.#split('&'))), columns = Math.max(...rows.map((row) => row.length));
+        const rows = this.#inside(() => this.#split('@', () => this.#split('&'))), columns = maxOf(rows.map((row) => row.length));
         const matrix = this.#structure({ type: 'matrix', columns: [{ count: columns, align: 'center' }], rows: rows.map((row) => [...row, ...Array.from({ length: columns - row.length }, () => [])]) });
         return fence ? this.#structure({ type: 'delimiter', open: fence[0], close: fence[1], parts: [matrix.nodes] }) : matrix;
       }

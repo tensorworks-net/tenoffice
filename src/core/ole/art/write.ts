@@ -1,14 +1,14 @@
 // From our model to the records of the old drawings: the opposite of read.ts. What these cannot say (looks from the
 // theme, newer shapes, effects) is there in the nearest way they have, and in full in the DrawingML beside it.
 import type { Color, ColorContext } from '../../color.ts';
-import { withBackdrop } from '../../drawing/backdrop.ts';
+import { textApart, withBackdrop } from '../../drawing/backdrop.ts';
 import type { Drawing, Fill, Frame, Group, TextBody } from '../../drawing/model.ts';
 import type { Theme } from '../../drawing/theme.ts';
 import { fromEmu } from '../../units.ts';
 import { bytes, concat, writeContainer, writeRecord } from '../records.ts';
 import type { ArtPictureStore } from './blips.ts';
 import { isEnough } from './enough.ts';
-import { textApart, toAnchor, turn, withText } from './frames.ts';
+import { toAnchor, turn, withText } from './frames.ts';
 import { writeMetro } from './metro-write.ts';
 import { propertiesOf } from './properties-of.ts';
 import { TERTIARY, writeProperties, type ArtProps } from './properties.ts';
@@ -32,7 +32,7 @@ export interface ArtWriteHost {
   // With this only beside those of which the old properties do not say everything: what the numbers of the scheme mean,
   // and whether the application's records say all of a shape's text and, if it is no child, its place. `body` is what its
   // texts are like without anything saying so.
-  readonly enough?: { scheme(index: number): Color | undefined; text(drawing: Drawing, child: boolean): boolean; readonly body?: TextBody };
+  readonly enough?: { scheme(index: number): Color | undefined; text(drawing: Drawing, child: boolean): boolean; readonly body?: (read?: TextBody) => TextBody };
 }
 
 // ---- numbers of shapes ----
@@ -77,11 +77,13 @@ export interface DrawingNumbers {
   record(): Uint8Array<ArrayBuffer>;
 }
 
+const MENU_COLORS = [0x0800000d, 0x0800000c, 0x08000017, 0x100000f7]; // of fills, lines, shadows and depth, as Word and Excel have them
+
 // The drawing group: what the document says for all its drawings. To be made last. The pictures are in it, or, if they
 // are to go into another stream at the offset `picturesAt`, given beside it.
-export function writeGroupContainer(host: Pick<ArtWriteHost, 'numbers' | 'pictures'>, options: { readonly defaults?: ArtProps; readonly picturesAt?: number } = {}): { readonly container: Uint8Array; readonly pictures: Uint8Array } {
+export function writeGroupContainer(host: Pick<ArtWriteHost, 'numbers' | 'pictures'>, options: { readonly defaults?: ArtProps; readonly picturesAt?: number; readonly menuColors?: readonly number[] } = {}): { readonly container: Uint8Array; readonly pictures: Uint8Array } {
   const { store, pictures } = host.pictures.write(options.picturesAt);
-  const colors = writeRecord(SPLIT_COLORS, bytes('u4', 0x0800000d, 0x0800000c, 0x08000017, 0x100000f7), { instance: 4 });
+  const colors = writeRecord(SPLIT_COLORS, bytes('u4', ...options.menuColors ?? MENU_COLORS), { instance: 4 });
   return { container: writeContainer(DGG_CONTAINER, [host.numbers.record(), store, writeProperties(options.defaults ?? {}), colors]), pictures };
 }
 
@@ -104,7 +106,7 @@ export function writeDrawings(drawings: readonly Drawing[], host: ArtWriteHost, 
   const writing: Writing = { host, numbers, ids, joined };
   const shapes = drawings.flatMap((drawing) => writeOne(drawing, writing, false) ?? []);
   const behind = background && writeContainer(SP_CONTAINER, [
-    shapeRecord(numbers.next(false), 1, ['background', 'typed']), writeProperties({ ...background, fBackground: true }),
+    shapeRecord(numbers.next(false), 1, ['background', 'typed']), ...writeTables({ ...background, fBackground: true }),
   ]);
   const rules = joined.flatMap(({ connector, start, end }, i) => {
     const [from, to] = [start && ids.get(start.shape), end && ids.get(end.shape)];

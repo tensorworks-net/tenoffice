@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { tinyTables } from '../../../../test/tiny-font.ts';
-import { fileFonts } from '../../fonts/file-fonts.ts';
-import { FontError, readFonts, type Glyph } from '../../fonts/font-file.ts';
+import { fileFonts, FontError, readFonts } from '../../fonts/files/index.ts';
+import { type Glyph } from '../../fonts/font-file.ts';
 import type { FontFace, Fonts, GlyphRun } from '../../fonts/fonts.ts';
 import { writeSfnt } from '../../fonts/sfnt.ts';
 import { fixedFonts } from '../../fonts/fixed-fonts.ts';

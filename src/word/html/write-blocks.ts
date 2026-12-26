@@ -10,6 +10,7 @@ import { isParagraph, type Block, type Inline, type Paragraph, type RichText } f
 import type { BookmarkStart, InlineDrawing, Table } from '../model.ts';
 import { labelsOf, resolveParagraph, resolveRun, shadingColor, type Label, type Place, type ResolvedParagraph, type TextLabels } from '../resolve/index.ts';
 import { toHex } from '../../core/color.ts';
+import { append, maxOf, minOf } from '../../core/lists.ts';
 import { CODE_RUN } from './write-inline.ts';
 import { characterCss, different, fontOfCode, inheritedCss, lineText, points, sides, spaceOf, written, type Css } from './write-look.ts';
 import { writeTable, type CellText } from './write-table.ts';
@@ -48,7 +49,7 @@ export class BlockWriter {
       for (let next: Block | undefined = block; isParagraph(next); next = blocks[++i]) items.push(this.#item(next, place, labels?.paragraphs.get(i)));
       // The empty paragraph that a document has to have after a table is nothing on a page.
       const isRest = i === blocks.length && items.length === 1 && blocks.length > 1 && !items[0]!.block.content.length;
-      if (!isRest) result.push(...this.#boxes(together(items), around));
+      if (!isRest) append(result, this.#boxes(together(items), around));
     }
     return result;
   }
@@ -75,8 +76,8 @@ export class BlockWriter {
     for (let i = 0; i < items.length;) {
       const from = i, box = boxOf(items[i]!.paragraph.props);
       while (++i < items.length && box && equal(boxOf(items[i]!.paragraph.props), box));
-      const hang = Math.min(0, ...items.slice(from, i).map(({ paragraph: { props } }) => props.indentFirst ?? 0));
-      if (!box || (i - from < 2 && !hang)) { while (i < items.length && !boxOf(items[i]!.paragraph.props)) i++; result.push(...this.#kinds(items.slice(from, i), around)); continue; }
+      const hang = minOf(items.slice(from, i).map(({ paragraph: { props } }) => props.indentFirst ?? 0), 0);
+      if (!box || (i - from < 2 && !hang)) { while (i < items.length && !boxOf(items[i]!.paragraph.props)) i++; append(result, this.#kinds(items.slice(from, i), around)); continue; }
       const { paragraph: { props } } = items[from]!, inner = items.slice(from, i).map((item): Item => ({ ...item, paragraph: { ...item.paragraph, props: { ...unboxed(item.paragraph.props), ...(hang && { indentStart: -hang }) } } }));
       result.push(html('div', { style: written({ ...margins('auto', outside(props, 'End', this.#page), 'auto', outside(props, 'Start', this.#page) + hang, props.rtl), ...boxCss(props, this.#page) }) }, this.#kinds(inner, around)));
     }
@@ -119,7 +120,7 @@ export class BlockWriter {
 
   #quote(items: readonly Item[], around: Css, inset: number): XmlElement {
     // As far in as all of its paragraphs are.
-    const start = Math.min(...items.map(({ paragraph: { props } }) => props.indentStart ?? 0)), end = Math.min(...items.map(({ paragraph: { props } }) => props.indentEnd ?? 0));
+    const start = minOf(items.map(({ paragraph: { props } }) => props.indentStart ?? 0)), end = minOf(items.map(({ paragraph: { props } }) => props.indentEnd ?? 0));
     const inner = items.map((item): Item => { const { indentStart = 0, indentEnd = 0, ...props } = item.paragraph.props; return { ...item, paragraph: { ...item.paragraph, props: { ...props, indentStart: indentStart - start, indentEnd: indentEnd - end } } }; });
     const { rtl } = items[0]!.paragraph.props, near = points(start - inset), far = points(end);
     return html('blockquote', this.#page.isPlain ? null : { style: written(sides('margin', ['0', rtl ? near : far, '0', rtl ? far : near])) }, this.#kinds(inner, around, true));
@@ -142,7 +143,7 @@ export class BlockWriter {
     const { isPlain } = this.#page, { level: { format } } = label, sign = signOf(label), isOrdered = format !== 'bullet' && format !== 'none', first = label.numbers.at(-1) ?? 1, css: Record<string, string> = {}, type = isOrdered ? entryOf(TYPES, format) : undefined;
     if (!isPlain) {
       // Numbers hang before the text, and would be cut off where there is not enough room beside it.
-      const room = isOrdered ? Math.max(...items.map(({ label: { text } }) => text.length * LETTER)) - indent : 0;
+      const room = isOrdered ? maxOf(items.map(({ label: { text } }) => text.length * LETTER)) - indent : 0;
       setEntries(css, { margin: '0', [isRtl ? 'padding-right' : 'padding-left']: points(Math.max(0, step + Math.max(0, room))) });
       if (!isOrdered && sign !== undefined) css['list-style-type'] = sign;
     }

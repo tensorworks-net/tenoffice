@@ -5,7 +5,7 @@ import type { accessPage } from './access/index.ts';
 import { layoutDocument } from './layout.ts';
 import { paintPage } from './paint.ts';
 
-export { loadPainters } from '../../core/drawing/paint/load.ts';
+export { loadPainters, needsPainters } from '../../core/drawing/paint/load.ts';
 export { layoutDocument, type WordLayout, type WordLayoutOptions } from './layout.ts';
 export { paginate, paginationOf } from './pagination.ts';
 export { paintPage } from './paint.ts';
@@ -15,7 +15,7 @@ export type { LaidPage } from './types.ts';
 export { areasOf, type DrawingArea, type TableArea, type TextArea } from './areas.ts';
 export { caret, enterShape, leaveShape, lineEdges, lineStarts, moveLine, movePage, placedParagraph, positionAt, selectionRects, type CaretPlace, type PlacedParagraph, type PlacedPosition,
   type PlacedRects } from './positions.ts';
-export { commentAnchors, commentRects, drawingAt, drawingsOn, tableEdgeAt, tablesOn, type CommentAnchor, type TableHit } from './hits.ts';
+export { commentAnchors, commentRects, drawingAt, drawingsOn, tableEdgeAt, tablesOn, type CommentAnchor, type DrawingHit, type TableHit } from './hits.ts';
 
 const NO_COMMENTS = { comments: false };     // they are not painted either
 

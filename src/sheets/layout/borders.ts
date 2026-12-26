@@ -1,5 +1,6 @@
 // Borders and the lines of the grid. Neighbors share an edge and each may have an opinion on it: the heavier one is drawn.
 // Edges that go on from cell to cell become one line, so that dashes run through.
+import { append } from '../../core/lists.ts';
 import type { Item, PathCommand, Scene } from '../../core/paint/scene.ts';
 import type { CellBorder } from '../model.ts';
 import type { Point, Span } from './frame.ts';
@@ -47,7 +48,7 @@ export class Lines {
     let styles = this.#paths.get(paint);
     if (!styles) this.#paths.set(paint, (styles = new Map()));
     const known = styles.get(style);
-    if (known) known.push(...path);
+    if (known) append(known, path);
     else styles.set(style, [...path]);
   }
 

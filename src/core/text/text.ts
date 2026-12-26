@@ -101,7 +101,8 @@ export interface BlockPosition {
   readonly offset: number;  // into it
 }
 
-// The block an offset is in. The end of a text without a last mark is in its last block.
+// The block an offset is in. The end of a text without a last mark is in its last block. Where an open paragraph ends before a
+// table it is the table; a caret there is in the text (`blockAt` in core/text/edit).
 export function locate(text: RichText, offset: number): BlockPosition {
   const from = blockStarts(text);
   let low = 0, high = Math.max(0, text.blocks.length - 1);

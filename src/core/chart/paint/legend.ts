@@ -107,6 +107,7 @@ const LINE = 19.2, LINE_ROOM = 24;         // the line of a series, and what it 
 const LEAST_PADDING = 1.5;                 // at the sides of a legend beside the plot
 const CLOSER = 1.5;                        // a legend of several rows above or below the plot is less high by so much than its rows
 const NEARLY = 1.3;                        // a word that is too long by less sticks out rather than being broken
+const CROWDED = 1.05;                      // and a row in a box moves together rather than losing an entry
 
 interface Entry {
   readonly label: Label;
@@ -132,7 +133,8 @@ export function layoutLegend(legend: Legend, plots: readonly PlotView[], all: re
   // One row if they fit, and otherwise as few as will do, with columns of the same width. Beside the plot they are in one
   // column, unless a box was drawn for them that has room for more. A box that only has room for one row has them in one.
   const across = Math.min(entries.length, Math.max(1, Math.floor((most.width + between) / (cell + between)))), least = Math.ceil(entries.length / across);
-  const single = !beside && sum + (entries.length - 1) * between <= most.width && (!fixed || least * tallest > most.height + 0.5);
+  const single = fixed ? least * tallest > most.height + 0.5 && sum + (entries.length - 1) * between <= most.width * CROWDED
+    : !beside && sum + (entries.length - 1) * between <= most.width;
   const columns = single ? entries.length : beside && !fixed ? 1 : Math.ceil(entries.length / least), rows = Math.ceil(entries.length / columns);
   const closer = beside || fixed || rows === 1 ? 0 : CLOSER;
   const pitch = Math.max(fixed ? most.height / rows : Math.min(tallest + rowGap, most.height / rows), tallest);

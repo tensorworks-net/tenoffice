@@ -1,6 +1,5 @@
 // A sheet that is a chart has no cells, panes or headings: the chart is there in the shape it is printed in, in the
 // middle of the window.
-import { hitTest } from '../../core/drawing/paint/hit.ts';
 import type { Rect, Scene } from '../../core/paint/scene.ts';
 import type { Sheet, Workbook } from '../model.ts';
 import { drawingEnvironment, drawingsRect, paintDrawings } from './drawings.ts';
@@ -44,7 +43,7 @@ export function chartSheetHit(
 ): SheetHit | undefined {
   const { rect, zoom } = window, drawn = drawingEnvironment(workbook, environment);
   for (const { item, frame } of placed(workbook.sheets[index]!, window).toReversed()) {
-    const hits = hitTest([{ ...item.drawing, frame }], (x - rect.x) / zoom, (y - rect.y) / zoom, drawn, 3 / zoom);
+    const hits = environment.drawings?.hitTest([{ ...item.drawing, frame }], (x - rect.x) / zoom, (y - rect.y) / zoom, drawn, 3 / zoom) ?? [];
     if (hits.length) return { type: 'drawing', item, hits: hits.map((hit, i) => (i ? hit : { ...hit, drawing: item.drawing })) };
   }
   return undefined;

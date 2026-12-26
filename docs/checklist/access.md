@@ -42,7 +42,8 @@ told with what is drawn: no letter may be on a page and not in its tree, or the 
 
 | | |
 | --- | --- |
-| Every piece of text above its letters, for magnifiers, fingers and the marks of the search | [x] within a tenth of a point for nearly all |
+| Every piece of text above its letters, for magnifiers, fingers and the marks of the search | [x] within a tenth of a point for nearly all, in Chromium, Firefox and WebKit |
+| The browser's own search | [x] also what is out of sight. For that the elements have no `content-visibility`, with which Firefox passes over them |
 | Only what has changed is touched | [x] a letter: the pieces of its line, and the places of what it moves |
 | One focus: the field that takes the keys (`core/text/edit/input`), which has the text around the caret, line by line as on the page | [x] so typing, moving and selecting are told by the browser |
 | Into and out of tables, headings, lists, links, notes: `contextChange` with the `Announcer` | [x] |
@@ -88,5 +89,6 @@ to call these.
 | form controls and slicers on a sheet | `[ ]` told, but there is no command yet that does what they do, with a pointer neither |
 | **Slides**: their order | `moveSlides` |
 
-The inputs of Word and of sheets do not select drawings yet, and slides have none: an application has to keep that selection itself and give
-its keys to `pressDrawings`.
+The inputs give these keys to the commands on drawings by themselves: a selection is of text or cells, or of drawings (`isDrawn`). Ctrl+Alt+5 leads from
+the text or the cells to the drawings, as in Office, Escape back, and Enter, F2 or typing into the text of a shape. On a sheet nobody can write in a
+shape yet. What takes a mode of its own (points, cropping, parts of a chart) is up to the application.

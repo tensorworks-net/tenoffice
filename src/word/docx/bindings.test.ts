@@ -3,8 +3,7 @@ import { apply } from '../../core/document/op.ts';
 import { parseXml, serialize } from '../../core/package/xml.ts';
 import { plainText } from '../../core/text/text.ts';
 import type { ControlStart, WordDocument } from '../model.ts';
-import { fileOf, written } from './testing.ts';
-import { readPackage } from './read.ts';
+import { fileOf, readPackage, written } from './testing.ts';
 
 const STORE = '{11111111-2222-3333-4444-555555555555}', CORE = '{6C3C8BC8-F283-45AE-878A-BAB7291924A1}';
 const bound = (path: string, kind: string, text: string, { store = STORE, prefixes = '', more = '' } = {}): string =>

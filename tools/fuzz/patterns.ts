@@ -53,8 +53,15 @@ export function lettersOf(source: string): { letters: Set<string>; words: Set<st
   return { letters, words };
 }
 
-export function attacksOn({ source }: RegExp, isThorough: boolean): Attack[] {
-  const { letters, words } = lettersOf(source), units = [...[...letters].slice(0, 24), ...[...words].filter((word) => word.length < 24).slice(0, 10)];
+// Letters that no part of the pattern tells apart do the same: one of them is enough.
+function different(letters: Iterable<string>, { source, flags }: RegExp): string[] {
+  const parts = [...source.matchAll(TOKEN)].filter(([all, , , , , inside, letter]) => inside !== undefined || letter !== undefined || (all[0] === '\\' && !/^\\[bBk\d]/.test(all)))
+    .map(([all]) => new RegExp(all, flags.replace(/[gy]/g, '')));
+  return [...new Map([...letters].map((letter) => [parts.map((part) => Number(part.test(letter))).join(''), letter])).values()];
+}
+
+export function attacksOn(pattern: RegExp, isThorough: boolean): Attack[] {
+  const { source } = pattern, { letters, words } = lettersOf(source), units = [...different(letters, pattern).slice(0, 24), ...[...words].filter((word) => word.length < 24).slice(0, 10)];
   const ends = ['\u0001', ...(/\.(?!\))|\$/.test(source) ? ['\n\u0001'] : [])];
   const pairs = isThorough ? units.flatMap((a) => units.filter((b) => b !== a).map((b) => a + b)) : [], out: Attack[] = [];
   for (const after of ends) {

@@ -13,7 +13,8 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Pages of formatting (CHPX, PAPX, BTE), also for text that was saved fast, and `sprmPHugePapx` for what is too long
 - [x] Damaged files: `test/doc.fuzz.ts` damages the streams of real ones at random. They are read or refused, never with a crash or a long wait
 - [x] Files with a password (2.2.6): RC4, RC4 with CryptoAPI, encrypted properties, objects in the Data stream `[r]`. Written with CryptoAPI and a key of 128 bits,
-  the best that the format has, which is little today. Macros cannot be encrypted in it, of which the writer warns. LibreOffice opens them with the password and
+  the best that the format has, which is little today. The macros stay readable: the format encrypts no
+  other storage (2.2.6), and Word's own protected file with macros has them so. The writer warns. LibreOffice opens them with the password and
   refuses a wrong one; it shows of embedded objects in them only the picture
 - [x] XOR obfuscation (Word 95 and 97) `[r]`. No file of the corpus has it: tested with one made after the specification, its key worked out apart from our code
 - [x] Properties (summary streams, custom ones), and from the associated strings where an older file has no streams
@@ -30,7 +31,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Fields, one in the other, locked and dirty ones, with formatting in their code; links as HYPERLINK
 - [x] Buttons (MACROBUTTON, GOTOBUTTON): what they show is in their code, and becomes their result
 - [x] Phonetic guides (ruby): the EQ field that Word makes of them
-- [x] Form fields: text, check boxes, lists (FFData), with macros and help
+- [x] Form fields: text, check boxes, lists (FFData), with macros and help, also in the shape that Word 95 gave them and later versions keep. A list has room for 25 entries (told with a warning)
 - [x] Bookmarks, also of columns of a table. Names of more than 40 characters, which other programs have, are cut off, also in the links and fields that refer to them; ranges that may be edited and by whom
 - [x] Smart tags with their properties
 - [~] Custom XML around text (Word 2003): the marks are left out, the text stays. What element it was is not read
@@ -59,7 +60,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Indents, spacing (in points, lines and automatic), tabs that a style has and a paragraph clears, borders, shading, frames and drop caps, East Asian settings
 - [x] Lists (their tab, "list tab", is read as one to the left): definitions with nine levels, their text, picture bullets, single, multilevel and hybrid ones, overrides of start and level, names, levels with styles
 - [x] The automatic numbers of Word 6 and 95 (ANLD) become lists that number the same, also with bullets or paragraphs without a number between them, in headings, and down the columns of a table `[r]`. Headings and bullets have them from their style, as in later files
-- [ ] Those that count across the cells of a row: no file with them was found, and they count down
+- [ ] Those that count across the cells of a row: none of the 2,308 files has them, and they count down
 - [~] What a list can say in other formats and not here: a custom number format such as `001` (told with a warning), and that its levels come from a list style (they are written with the list)
 - [x] The numbers of 4,000 paragraphs of 700 files are those that LibreOffice counts, but for 40, where the file or its own text says otherwise
 - [-] Old numbering (ANLD) that is left in documents of Word 97 and later without a list: in 500 real files it never says a number
@@ -91,7 +92,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Fonts with their other name, family, pitch, character set and signature, by which a program without the font chooses another one. Embedded ones are not possible in this format
 - [x] Settings of all versions of the DOP that our model has, and the compatibility switches of w:compat; document variables
 - [x] The compatibility switches that newer versions of Word turn on in documents of older ones, by the size of the DOP; counted in the files of the corpus
-- [~] The theme that Word 2007 adds, with its color map: read, for shapes whose DrawingML names its colors. Not written, as it needs the longer FIB of 2007: shapes get the colors themselves, as the text does, and charts a theme of their own
+- [x] The theme that Word 2007 adds, with its color map: two of three files have one. It is read and written, with the FIB of 2007 that has room for it. Word itself takes no notice of it: text and shapes have the colors themselves, and charts a theme of their own
 
 ## Drawings (2.9.190, 2.9.253, [MS-ODRAW])
 
@@ -113,4 +114,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 
 - [x] What the format cannot say is told with a warning, once for each kind of thing: equations, content controls, notes outside the main text, charts, resolved comments…
 - [x] The same document gives the same file, except with a password. What was read, written and read again is the same: `test/doc-write.corpus.ts`
-- [~] What is written was opened in LibreOffice, and its structure checked by rules of the specification that Word's own files keep. No Word was there to open it
+- [x] Its structure is checked against what [MS-DOC], [MS-ODRAW] and [MS-CFB] demand, by code that shares nothing with the reader (`test/strict/`): positions, tables of positions, pieces, pages of
+  formatting, values and places of all modifications, ends of cells and rows, styles, lists, notes, fields, bookmarks, drawings, sectors. A rule is there if Word's own files keep it:
+  `test/doc-strict.corpus.ts --by Microsoft`, and `--ours` for what we write. Each test of the writer checks its file with it
+- [~] What is written was opened in LibreOffice. No Word was there to open it

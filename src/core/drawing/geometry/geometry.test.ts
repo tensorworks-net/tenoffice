@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { multiply, transformPoint } from '../../paint/scene.ts';
 import type { Frame } from '../model.ts';
 import { loadPresets, parseDefinition } from './presets.ts';
+import { PRESET_ADJUSTMENTS } from './preset-adjustments.ts';
 import { PRESET_SHAPES } from './preset-shapes.ts';
 import { PRESET_WARPS } from './preset-warps.ts';
 import { resolveGeometry, resolveHandles } from './shape.ts';
@@ -96,4 +97,9 @@ test('ungrouping leaves everything where it is seen', () => {
       }
     }
   }
+});
+
+test('the small table of adjustments says what the definitions say', () => {
+  for (const [name, definition] of Object.entries(PRESET_SHAPES)) expect(PRESET_ADJUSTMENTS[name] ?? '', name).toBe(definition.slice(0, definition.indexOf('|')));
+  expect(Object.keys(PRESET_ADJUSTMENTS).filter((name) => !(name in PRESET_SHAPES))).toEqual([]);
 });

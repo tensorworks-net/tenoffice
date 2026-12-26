@@ -1,0 +1,175 @@
+// Drawings under a pointer: clicked, dragged, sized, turned, and drawn anew, for slides, sheets and texts alike.
+//
+//   const pointer = new DrawingPointer<Presentation>({ hit: (document, at) => …, list: () => ['slides', index, 'shapes'], … });
+//   point: (document, selection, press) => pointer.point(document, selection, press)      // of `Commands`
+//   const dragged = pointer.dragged(document, selection);
+//   show(dragged ? applyAll(document, dragged.edit.ops) : document, paintGrips(pointer.grips(…), dragged));
+//
+// While the button is held the document stays as it is, and `dragged` says what it would become. What is let go of is one
+// edit, so undo takes it back at once and others get it as a whole. There is no DOM in this.
+import { samePath, type Edit, type Path } from '../../../document/op.ts';
+import type { Matrix } from '../../../paint/scene.ts';
+import { isMac } from '../../../text/edit/input/keys.ts';
+import { drawingAt, isLocked, placedIn, type DrawingOptions, type DrawingSelection } from '../places.ts';
+import type { SnapOptions } from '../snap.ts';
+import { groupsAround, type Point } from '../transform.ts';
+import { drag, type Dragged, type DragOptions, type Taken, type Tool } from './drag.ts';
+import { cursorOf, distance, gripAt, gripsOf, into, type Grip, type Grips, type Held, type Mode } from './grips.ts';
+
+export { paintGrips, type GripLook } from './paint.ts';
+export type { Dragged, Tool } from './drag.ts';
+export type { Grip, Grips, Mode, Outline, PlacedGrip } from './grips.ts';
+
+export type HeldKeys = Pick<MouseEvent, 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>;
+export interface DrawingPress {
+  readonly at: Point;
+  readonly phase: 'down' | 'drag' | 'up';
+  readonly event: HeldKeys;
+}
+
+export interface PointerOptions<D> extends Pick<DragOptions<D>, 'move' | 'duplicate' | 'insert'> {
+  // The drawing at a point with the groups that it is in, from the outermost. None: [].
+  readonly hit: (document: D, at: Point) => readonly Path[];
+  readonly options?: (document: D) => DrawingOptions;
+  readonly list?: (document: D) => Path | undefined; // of the drawings on the slide or sheet, where new ones go
+  readonly others?: (document: D) => readonly Path[]; // the drawings one sees, where they are in no list
+  readonly rectangle?: boolean;            // a press beside the drawings selects with a rectangle, and is not for others to know
+  readonly snap?: (document: D) => SnapOptions | undefined; // to the slide, its guides, a grid. None: to nothing, not even to other drawings
+  readonly matrix?: (document: D, path: Path) => Matrix | undefined; // from the space that the frame of a drawing is in to that of `at`. None: the same
+  readonly tolerance?: () => number;       // how near is on something: 5 pixels, in the unit of `at`
+}
+
+const NONE: DrawingSelection = { drawings: [] };
+const isIn = (path: Path, group: Path): boolean => path.length > group.length && group.every((key, i) => key === path[i]);
+
+export class DrawingPointer<D> {
+  readonly #options: PointerOptions<D>;
+  #taken: { readonly what: Taken; readonly from: Point; readonly to: Point; readonly held: Held; readonly isMoved: boolean; readonly wasSelected?: boolean } | undefined;
+  #isCalledOff = false;                    // and the button is still down
+  #tool: Tool | undefined;
+  #mode: Mode | undefined;
+  #last: { readonly of: readonly unknown[]; readonly dragged: Dragged } | undefined;
+
+  constructor(options: PointerOptions<D>) {
+    this.#options = options;
+  }
+
+  // The next drag makes something new. Undefined: no more.
+  draw(tool: Tool | undefined): void { this.#tool = tool; }
+  get tool(): Tool | undefined { return this.#tool; }
+
+  // The points of the selected shape are edited, or its crop, until something else is selected.
+  edit(mode: Mode | undefined): void { this.#mode = mode; }
+  get mode(): Mode | undefined { return this.#mode; }
+
+  // What Escape does first. False: there was nothing to call off.
+  cancel(): boolean {
+    if (this.#taken) {
+      this.#taken = undefined;
+      this.#isCalledOff = true;
+    } else if (this.#tool) this.#tool = undefined;
+    else if (this.#mode) this.#mode = undefined;
+    else return false;
+    return true;
+  }
+
+  #how(document: D): DragOptions<D> & { readonly tolerance: number } {
+    const { options, list, others, snap, matrix, tolerance, move, duplicate, insert } = this.#options, own = list?.(document), beside = others?.(document), near = snap?.(document);
+    return {
+      ...options?.(document), tolerance: tolerance?.() ?? 5, ...(own && { list: own }), ...(beside && { others: beside }), ...(near && { snap: near }), ...(this.#mode && { mode: this.#mode }),
+      ...(matrix && { matrix: (path: Path) => matrix(document, path) }), ...(move && { move }), ...(duplicate && { duplicate }), ...(insert && { insert }),
+    };
+  }
+
+  // What is to be drawn around the selected drawings.
+  grips(document: D, selection: DrawingSelection | undefined): Grips { return gripsOf(document, selection ?? NONE, this.#how(document)); }
+
+  // For CSS, wherever the pointer is. Undefined: over no drawing.
+  cursor(document: D, selection: DrawingSelection | undefined, at: Point): string | undefined {
+    if (this.#tool) return 'crosshair';
+    if (this.#taken?.what.does === 'rotate') return 'grabbing';
+    const grip = this.gripAt(document, selection ?? NONE, at);
+    if (grip) return cursorOf(grip, this.grips(document, selection));
+    const target = this.#targetAt(document, selection ?? NONE, at), drawing = target && drawingAt(document, target);
+    return drawing && (isLocked(drawing, 'move') ? 'default' : 'move');
+  }
+
+  // Undefined: what is there is a drawing, or nothing.
+  gripAt(document: D, selection: DrawingSelection, at: Point): Grip | undefined {
+    const how = this.#how(document), found = gripAt(gripsOf(document, selection, how), at, how.tolerance);
+    if (found || !how.mode?.gripAt) return found;
+    const [first] = selection.drawings.length === 1 ? placedIn(document, selection, how) : [];
+    return first && how.mode.gripAt(first, into(how, first.path)(at), how);
+  }
+
+  // Which drawing a click is for: the outermost group, until something in that is selected, or, for a click on what is
+  // selected already, the next one within it.
+  #targetAt(document: D, { drawings }: DrawingSelection, at: Point, isAgain = false): Path | undefined {
+    const all = this.#options.hit(document, at), outer = all[0] && drawingAt(document, all[0]);
+    if (!outer || isLocked(outer, 'select')) return undefined;
+    const open = all.findLastIndex((path) => drawings.some((own) => isIn(own.path, path) || (isAgain && samePath(own.path, path))));
+    return all[open + 1] ?? all.at(-1);
+  }
+
+  // Undefined: it is not about drawings.
+  point(document: D, selection: DrawingSelection | undefined, { at, phase, event }: DrawingPress): Edit<DrawingSelection> | undefined {
+    const now = selection ?? NONE, { shiftKey: straight, altKey, ctrlKey, metaKey } = event, mac = isMac(), adds = straight || (mac ? metaKey : ctrlKey);
+    const held: Held = { straight, copies: mac ? altKey : ctrlKey, free: mac ? metaKey : altKey };
+    if (phase === 'down') return this.#press(document, now, at, held, adds);
+    if (!this.#taken) return this.#isCalledOff ? { ops: [], selection: now } : undefined;
+    // A hand that clicks is not quite still.
+    const isMoved = this.#taken.isMoved || distance(at, this.#taken.from) >= this.#how(document).tolerance / 2;
+    const { what: begun } = this.#taken, taken = { ...this.#taken, to: at, held, isMoved, what: begun.does === 'draw' && 'trace' in begun.tool ? { ...begun, way: [...begun.way, at] } : begun };
+    this.#taken = phase === 'drag' ? taken : undefined;
+    if (phase === 'drag') return { ops: [], selection: now };
+    const { what, from, wasSelected } = taken;
+    if (what.does === 'draw' && !what.tool.stays) this.#tool = undefined;
+    if (isMoved || what.does === 'draw') return drag(document, now, what, from, at, held, this.#how(document)).edit;
+    return { ops: [], selection: what.does === 'move' && wasSelected ? this.#clickedAgain(document, now, at, adds) : now };
+  }
+
+  #press(document: D, selection: DrawingSelection, at: Point, held: Held, adds: boolean): Edit<DrawingSelection> | undefined {
+    const take = (what: Taken, next = selection, wasSelected = false): Edit<DrawingSelection> => {
+      this.#taken = { what, from: at, to: at, held, isMoved: false, wasSelected };
+      return { ops: [], selection: next };
+    };
+    this.#taken = undefined;
+    this.#isCalledOff = false;
+    if (this.#tool) return take({ does: 'draw', tool: this.#tool, way: [at] });
+    const grip = this.gripAt(document, selection, at);
+    if (grip) {
+      this.#mode?.taken?.(grip);
+      return take(grip);
+    }
+    const target = this.#targetAt(document, selection, at), wasSelected = target && selection.drawings.some(({ path }) => samePath(path, target));
+    if (wasSelected) return take({ does: 'move' }, selection, true);
+    this.#mode = undefined;
+    if (!target) return this.#options.rectangle ? take({ does: 'select', beside: adds ? selection : NONE }, adds ? selection : NONE) : undefined;
+    // Only what is in the same group is selected together.
+    const groupOf = (path: Path): Path => groupsAround(document, path)[0]?.path ?? [], beside = adds ? selection.drawings.filter(({ path }) => samePath(groupOf(path), groupOf(target))) : [];
+    return take({ does: 'move' }, { drawings: [...beside, { path: target }] });
+  }
+
+  // What was selected already is let go of where it was. It is no longer selected if others were to be added; of several it is the
+  // only one from now on, and a group is gone into.
+  #clickedAgain(document: D, selection: DrawingSelection, at: Point, adds: boolean): DrawingSelection {
+    const target = this.#targetAt(document, selection, at);
+    if (!target) return selection;
+    if (adds) return { drawings: selection.drawings.filter(({ path }) => !samePath(path, target)) };
+    if (selection.drawings.length > 1) return { drawings: [{ path: target }] };
+    const next = this.#targetAt(document, selection, at, true)!;
+    if (!samePath(next, target)) this.#mode = undefined;
+    return samePath(next, target) ? selection : { drawings: [{ path: next }] };
+  }
+
+  // What it would come to if it were let go of now. Undefined: nothing is being dragged.
+  dragged(document: D, selection: DrawingSelection | undefined): Dragged | undefined {
+    const taken = this.#taken;
+    if (!taken?.isMoved) return undefined;
+    const of = [document, selection, taken];
+    if (!this.#last || of.some((one, i) => one !== this.#last!.of[i])) {
+      this.#last = { of, dragged: drag(document, selection ?? NONE, taken.what, taken.from, taken.to, taken.held, this.#how(document)) };
+    }
+    return this.#last.dragged;
+  }
+}

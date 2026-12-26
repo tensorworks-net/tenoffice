@@ -149,7 +149,8 @@ export interface ObjectFrame extends DrawingBase {
   readonly image?: ImageFill;
   readonly instead?: Shape;                // what is shown for one that is not known, where that is no picture
   readonly look?: ShapeLook;               // around the picture
-  readonly chart?: Chart;                  // what the data shows, when it is a chart of Microsoft Graph
+  readonly chart?: Chart;                  // what the data shows, when it is a chart of Microsoft Graph or Excel. If it is edited, it counts and not the data
+  readonly chartMark?: string;             // a digest of the chart as it was read (object-charts.ts)
 }
 
 export interface InkDrawing extends DrawingBase {

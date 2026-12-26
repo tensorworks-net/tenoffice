@@ -7,7 +7,7 @@ import { entryOf } from '../../../core/entries.ts';
 import { fillOf, writeProperties, type ArtPictureStore } from '../../../core/ole/art/index.ts';
 import { concat } from '../../../core/ole/records.ts';
 import { Writer } from '../../../core/ole/biff/bytes.ts';
-import type { RecordWriter } from '../../../core/ole/biff/records.ts';
+import { RECORD, Records, RecordWriter } from '../../../core/ole/biff/records.ts';
 import type { Palette } from '../write/palette.ts';
 import { future } from '../write/styles.ts';
 import { placeOfLine } from '../../../core/ole/chart/automatic.ts';
@@ -33,6 +33,25 @@ export function writeNode(
   records.record(C.Begin);
   inside();
   records.record(C.End);
+}
+
+// Records where programs of their time did not expect them: they stand in those of a later version, which are passed over.
+const WRAPPED: ReadonlySet<number> = new Set([
+  RECORD.Font, RECORD.Continue, C.LineFormat, C.AreaFormat, C.SeriesText, C.DefaultText, C.Text, C.FontX, C.ObjectLink, C.Frame, C.Begin,
+  C.End, C.PicF, C.Pos, C.AlRuns, C.BRAI, C.Fbi, C.GelFrame,
+]);
+const LEAST_WRAPPED = 12;                  // bytes that one has at least
+export function writeWrapped(records: RecordWriter, write: (inner: RecordWriter) => void): void {
+  const inner = new RecordWriter();
+  write(inner);
+  for (const all = new Records(inner.out.done); all.move();) {
+    const whole = all.data.subarray(all.at - 4, all.end);
+    if (!WRAPPED.has(all.number)) records.out.bytes(whole);
+    else {
+      records.record(C.FrtWrapper,
+        (out) => out.u16(C.FrtWrapper).u16(0).bytes(whole).zeros(Math.max(0, LEAST_WRAPPED - 4 - whole.length)));
+    }
+  }
 }
 
 // The opposite of `newerProperties`: what the records have no place for, all of a kind of thing. Excel writes four bytes more.

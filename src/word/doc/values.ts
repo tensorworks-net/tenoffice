@@ -88,27 +88,28 @@ export function readBorder80(value: Reader): BorderLine {
   return border(type, width, paletteColor(ico), flags);
 }
 
-const borderType = (line: BorderLine): number => {
-  const at = LINES.indexOf(line.style);
-  return at >= 0 ? at : PICTURES.includes(line.style) ? ART + PICTURES.indexOf(line.style) : 1;
+// Pictures are only for the borders of pages.
+const borderType = ({ style }: BorderLine, isOfPage: boolean): number => {
+  const at = LINES.indexOf(style);
+  return at >= 0 ? at : isOfPage && PICTURES.includes(style) ? ART + PICTURES.indexOf(style) : 1;
 };
 export const lineOfType = (type: number): string | undefined => LINES[type];
 
-function borderBytes(line: BorderLine): readonly [width: number, type: number, flags: number] {
-  const type = borderType(line);
+function borderBytes(line: BorderLine, isOfPage: boolean): readonly [width: number, type: number, flags: number] {
+  const type = borderType(line, isOfPage);
   return [
     Math.min(255, Math.round(type < ART ? line.width * 8 : line.width)), type,
     Math.min(31, Math.round(line.space ?? 0)) | (line.shadow ? 32 : 0) | (line.frame ? 64 : 0),
   ];
 }
-export function writeBorder(line: BorderLine, context: WriteContext): readonly number[] {
+export function writeBorder(line: BorderLine, context: WriteContext, isOfPage = false): readonly number[] {
   if (line.style === 'none') return [0, 0, 0, 255, 0, 0, 0, 0];
-  const [width, type, flags] = borderBytes(line);
+  const [width, type, flags] = borderBytes(line, isOfPage);
   return [...writeColor(line.color ?? AUTO, context), width, type, flags, 0];
 }
-export function writeBorder80(line: BorderLine, context: WriteContext): readonly number[] {
+export function writeBorder80(line: BorderLine, context: WriteContext, isOfPage = false): readonly number[] {
   if (line.style === 'none') return [0, 0, 0, 0];
-  const [width, type, flags] = borderBytes(line);
+  const [width, type, flags] = borderBytes(line, isOfPage);
   return [width, type >= 0x1a && type < ART ? 1 : type, toPalette(line.color, context), flags];
 }
 

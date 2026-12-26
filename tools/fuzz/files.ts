@@ -116,3 +116,6 @@ export const PICTURES: Readonly<Record<string, Uint8Array>> = {
   svg: bytes(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${SIDE}" height="${SIDE}"><defs><g id="a0"><rect width="9" height="9"/></g>${times(30, (i) => `<g id="a${i + 1}"><use xlink:href="#a${i}"/><use xlink:href="#a${i}"/></g>`)}</defs><use xlink:href="#a30"/></svg>`),
 };
 export const picture = (id: string): string => drawing(`<pic:pic><pic:nvPicPr><pic:cNvPr id="0" name=""/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>${BOX}${RECT}</pic:spPr></pic:pic>`);
+
+// A slide with a chart.
+export const chart = (data: string): Uint8Array => pptx(`<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="c"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="5000000" cy="5000000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart r:id="c1"/></a:graphicData></a:graphic></p:graphicFrame>`, { name: 'ppt/charts/chart1.xml', type: `${OOXML}.drawingml.chart+xml`, rel: 'chart', id: 'c1', data });

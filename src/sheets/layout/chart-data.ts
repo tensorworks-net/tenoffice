@@ -1,6 +1,7 @@
 // Charts with what their cells hold now. A file has the values as they were when it was saved, which is what is left where
 // a formula is not a plain range of this workbook.
 import type { Chart, ChartData, ChartTitle, DataLabel, DataLabels, DataValue } from '../../core/chart/model.ts';
+import { append } from '../../core/lists.ts';
 import type { CellRange } from '../grid.ts';
 import type { Scalar, Workbook } from '../model.ts';
 import { formatValue } from '../number/index.ts';
@@ -30,7 +31,7 @@ export function placesOf(formula: string, { workbook, sheet }: Pick<ChartCells, 
       const found = known.find((defined) => defined.sheet === own) ?? known.find((defined) => defined.sheet === undefined);
       const inner = found && depth < 4 ? placesOf(found.formula, { workbook, sheet }, depth + 1) : undefined;
       if (!inner) return undefined;
-      places.push(...inner);
+      append(places, inner);
       continue;
     }
     const { sheet: prefix } = area;

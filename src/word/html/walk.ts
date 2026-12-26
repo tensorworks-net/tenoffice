@@ -2,7 +2,7 @@
 // like is in core/html/style.ts and look.ts, what a paragraph is made of in flow.ts.
 import { entryOf, setEntry } from '../../core/entries.ts';
 import type { HtmlPage } from '../../core/html/page.ts';
-import { Styles, type Styled } from '../../core/html/style.ts';
+import { QUIRKS, Styles, type Styled } from '../../core/html/style.ts';
 import { cssLength } from '../../core/html/values.ts';
 import { fromLatex } from '../../core/math/latex/index.ts';
 import { fromMathML } from '../../core/math/mathml/index.ts';
@@ -62,9 +62,9 @@ export class PageWalker {
   #usual = around({}, 0);                  // of the page: what notes and headers begin with
   #page: string | undefined;               // Word: the section that the text is in
 
-  constructor({ root, resource }: HtmlPage, isWords: boolean) {
+  constructor({ root, quirks, resource }: HtmlPage, isWords: boolean) {
     this.isWords = isWords;
-    this.styles = new Styles(root, DEFAULTS);
+    this.styles = new Styles(root, quirks ? DEFAULTS + QUIRKS : DEFAULTS);
     this.#linkColor = child(root, 'body')?.attributes.link;
     const head = child(root, 'head'), base = child(head, 'base')?.attributes.href;
     this.pictures = new Pictures(resource, base);
@@ -135,11 +135,14 @@ export class PageWalker {
     }
     const styled = this.styles.of(node, state.styled), { own } = styled;
     if ((own.display === 'none' || 'hidden' in node.attributes) && own['mso-hide'] !== 'all') return;
-    if (/^ignore$/i.test(own['mso-list'] ?? '') || isWebMark(node) || SLIDE_SIGN.test(own['mso-special-format'] ?? '')) return;
+    if (/^ignore$/i.test(own['mso-list'] ?? '') || isWebMark(node) || /\b(?:katex-html|MathJax_Preview)\b/.test(node.attributes.class ?? '') || SLIDE_SIGN.test(own['mso-special-format'] ?? '')) return;
     const mso = own['mso-element'];
     if (mso?.startsWith('field-')) { this.#fields.mark(mso, this.flow); return; }
     if (mso === 'header' || mso === 'footer' || mso === 'comment-list' || mso === 'comment') return;
 
+    // MathJax draws formulas, and has them beside that for those who listen.
+    const spoken = node.name === 'mjx-container' || /(?:^|\s)MathJax(?:_\w+)?(?:\s|$)/.test(node.attributes.class ?? '') ? within(node, 'math').next().value as XmlElement | undefined : undefined;
+    if (spoken) { this.#node(spoken, state); return; }
     const special = entryOf(ELEMENTS, node.name);
     if (special) special(this, styled, state);
     else if (own.display ? BLOCK_DISPLAY.test(own.display) || (BLOCKS.has(node.name) && !INLINE_DISPLAY.test(own.display)) : BLOCKS.has(node.name)) this.block(styled, state);
@@ -207,7 +210,7 @@ export class PageWalker {
     };
     flow.around = next.around;
     this.#name(attributes.id, 'id');
-    this.#children(element, next);
+    this.#children((isCode && onlyCode(element)) || element, next);
     flow.around = next.around;
     // An item of a list has its number even if there is nothing else.
     flow.end(name === 'li' && next.around.item?.used === false);
@@ -517,6 +520,18 @@ function latexIn({ name, attributes: { class: classes = '' }, children }: XmlEle
   const [, kind] = name === 'span' ? /^math (inline|display)$/.exec(classes) ?? [] : [], [only] = children;
   return kind && children.length === 1 && typeof only === 'string' ? { text: only.replace(/^\s*\\[([]|\\[)\]]\s*$/g, ''), isDisplay: kind === 'display' } : undefined;
 }
+
+// Those of this name within another, but not in each other.
+function* within(element: XmlElement, name: string): Generator<XmlElement> {
+  for (const inner of elements(element)) if (inner.name === name) yield inner; else yield* within(inner, name);
+}
+const has = (element: XmlElement, name: string): boolean => !within(element, name).next().done;
+
+// Chats and handbooks put bars into their blocks of code, with the name of the language and buttons.
+const onlyCode = (element: XmlElement): XmlElement | undefined => {
+  const code = has(element, 'button') ? [...within(element, 'code')] : [];
+  return code.length ? { ...element, children: code } : undefined;
+};
 
 // ---- elements that are more than their text ----
 

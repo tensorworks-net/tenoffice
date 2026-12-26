@@ -492,3 +492,22 @@ test('spaces at the ends of texts are marked, or others take them away', async (
   expect(text).toContain('<f xml:space="preserve"> A2</f><v xml:space="preserve"> x </v>');
   expect(text).toContain('<oddHeader xml:space="preserve">&amp;C a </oddHeader>');
 });
+
+test('whole columns and rows are written from the first cell to the last, as by Excel', async () => {
+  const format = { font: { bold: true } }, rule = { type: 'duplicates' } as const;
+  const book = createWorkbook({
+    sheets: [{
+      name: 'One', rows: [['a', 'b']], merges: ['5:6'],
+      conditions: [{ ranges: 'B:B D2:D9', rule, format }], validations: [{ ranges: 'C:D', list: ['x'] }],
+      links: [{ range: '9:9', link: { anchor: 'A1' } }], view: { active: 'B1', selection: 'B:B' },
+    }],
+  });
+  const xml = await partOf(book, '/xl/worksheets/sheet1.xml');
+  expect([...xml.matchAll(/(?:ref|sqref)="([^"]*)"/g)].map(([, ref]) => ref)).toEqual([
+    'A1:B1', 'B1:B1048576', 'A5:XFD6', 'B1:B1048576 D2:D9', 'C1:D1048576', 'A9:XFD9',
+  ]);
+  const [{ merges, conditions, validations, links, view }, [one]] = [(await again(book)).sheets[0]!, book.sheets] as const;
+  expect({ merges, conditions, validations, links, view }).toEqual({
+    merges: one!.merges, conditions: one!.conditions, validations: one!.validations, links: one!.links, view: one!.view,
+  });
+});

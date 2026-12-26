@@ -6,7 +6,7 @@
 import { entryOf } from '../../entries.ts';
 import type { Geometry } from '../model.ts';
 import { customGeometry, parseOldFormula, parseOldPath } from './old-geometry.ts';
-import { PRESET_SHAPES } from './preset-shapes.ts';
+import { PRESET_ADJUSTMENTS } from './preset-adjustments.ts';
 
 // preset | the old adjustments a, b, c… where the file has none | the preset's adjustments, each with what the old one
 // is a part of and what the new one is (w: width, h: height, s: the shorter), or `angle`. A ~ is for upside down.
@@ -116,7 +116,7 @@ export function readOldShape(type: number, adjust: Adjustments = [], size?: Size
   if (OUTLINES[type]) return { geometry: { custom: oldOutline(OUTLINES[type], adjust) } };
   const row = SHAPES[type];
   if (row === undefined) return undefined;
-  const { preset, upsideDown } = parseRow(row), converted = convert(row, adjust, size, adjustmentsOf(entryOf(PRESET_SHAPES, preset)));
+  const { preset, upsideDown } = parseRow(row), converted = convert(row, adjust, size, adjustmentsOf(preset));
   return { geometry: { preset, ...(converted && { adjust: converted }) }, ...(upsideDown && { upsideDown }) };
 }
 
@@ -160,7 +160,7 @@ export function writeOldShape(geometry: Extract<Geometry, { preset: string }>, s
   const type = (shapeTypes ??= typesOf(SHAPES)).get(geometry.preset);
   if (type === undefined) return undefined;
   const { upsideDown } = parseRow(SHAPES[type]!);
-  const adjust = convertBack(SHAPES[type]!, { ...adjustmentsOf(entryOf(PRESET_SHAPES, geometry.preset)), ...geometry.adjust }, size);
+  const adjust = convertBack(SHAPES[type]!, { ...adjustmentsOf(geometry.preset), ...geometry.adjust }, size);
   return { type, adjust, ...(upsideDown && { upsideDown }) };
 }
 
@@ -207,11 +207,10 @@ function scale(unit: string, { width, height }: Size = { width: 1, height: 1 }):
   return (100_000 / 21_600) * (Number.isFinite(ratio) && ratio > 0 ? ratio : 1);
 }
 
-const adjustmentsOf = (definition: string | undefined): Record<string, number> =>
-  Object.fromEntries((definition?.slice(0, definition.indexOf('|')) || '').split(';').filter(Boolean).map((text) => {
-    const [name, value] = text.split(' ') as [string, string];
-    return [name, Number(value)];
-  }));
+const adjustmentsOf = (preset: string): Record<string, number> => Object.fromEntries((entryOf(PRESET_ADJUSTMENTS, preset)?.split(';') ?? []).map((text) => {
+  const [name, value] = text.split(' ') as [string, string];
+  return [name, Number(value)];
+}));
 
 // A preset with one adjustment calls it 'adj', and some 'adj1'.
 const nameOf = (index: number, { terms }: Row, known: Readonly<Record<string, number>>): string => (terms.length > 1 || (!('adj' in known) && 'adj1' in known) ? `adj${index + 1}` : 'adj');

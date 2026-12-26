@@ -26,6 +26,14 @@ test('text goes around what floats at its left, and below it is as before', () =
     '50,20 three four', '10,30 five six']]);
 });
 
+test('a place in a paragraph may count from the space above it, or from all there is above', () => {
+  const at = (above?: 'space' | 'gap'): number => {
+    const float = embedded(drawing(20, 5, { y: { ...AT('paragraph'), ...(above && { above }) }, wrap: 'none' })), { pages: [page] } = lay(wordDocument([paragraph('a', { spaceAfter: 10 }), paragraph([float, run('b')], { spaceBefore: 15 })]));
+    return page!.bands.flatMap(({ columns }) => columns.flatMap(({ floats }) => floats)).map(({ y }) => y)[0]!;
+  };
+  expect([at(), at('space'), at('gap')]).toEqual([25, 20, 10]);
+});
+
 test('text does not go into a gap that is too narrow for it', () => {
   const beside = (mode: string, width: number, more = {}) => bodiesOf(lay(wordDocument([paragraph([embedded(drawing(width, 15, {})), run('one')])],
     { settings: { compatibility: { compatibilityMode: mode }, ...more } })));

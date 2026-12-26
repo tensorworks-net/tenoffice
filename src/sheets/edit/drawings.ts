@@ -56,8 +56,8 @@ export function editDrawings(
   const onSheet = (path: Path): Path =>
     (path[0] === LIST[0] ? [...home, ...path.slice(1, 2), ...(path.length > 1 ? ['drawing'] : []), ...path.slice(2)] : path);
   const chosen = selection.drawings.map((place) => ({ ...place, path: inPage(place.path) }));
-  const { ops: made, selection: now } = command(page, { drawings: chosen }, LIST);
-  if (!made.length) return { ops: [], selection };
+  const { ops: made, selection: now } = command(page, { drawings: chosen }, LIST), after = { drawings: now.drawings.map((place) => ({ ...place, path: onSheet(place.path) })) };
+  if (!made.length) return { ops: [], selection: after };
   const held = (drawing: Drawing): SheetDrawing =>
     ({ anchor: anchorOf(drawing.frame ?? { x: 0, y: 0, width: 0, height: 0 }, geometry), drawing });
   // The commands change parts of frames, which have to be there.
@@ -78,7 +78,7 @@ export function editDrawings(
       ? []
       : [{ path: [...home, i, 'anchor'], set: anchorOf(frame, geometry, item.anchor) }];
   });
-  return { ops: [...ops, ...settled], selection: { drawings: now.drawings.map((place) => ({ ...place, path: onSheet(place.path) })) } };
+  return { ops: [...ops, ...settled], selection: after };
 }
 
 const isNear = (a: Rect, b: Rect): boolean => (['x', 'y', 'width', 'height'] as const).every((key) => Math.abs(a[key] - b[key]) < 0.01);

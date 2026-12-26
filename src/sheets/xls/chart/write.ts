@@ -138,21 +138,20 @@ function writeAxes(target: AxisTarget, { axes, sideWall, backWall, floor }: Char
   const values = isScatter ? own[1] : own.find(({ type }) => type === 'value');
   const across = isScatter ? own[0] : own.find(({ type }) => type === 'category' || type === 'date');
   const depth = own.find(({ type }) => type === 'series');
-  const list: readonly (Axis | undefined)[] = [across, values, plot.threeD || plot.type === 'surface' ? depth : undefined];
+  // Both are always there, also those that are not shown
+  const list: readonly (Axis | undefined)[] = [
+    across ?? { id: '', type: isScatter ? 'value' : 'category', hidden: true }, values ?? { id: '', type: 'value', hidden: true },
+    plot.threeD || plot.type === 'surface' ? depth : undefined,
+  ];
   const others = [values, across, undefined];
   const walls: readonly (Wall | undefined)[] = plot.threeD ? [sideWall ?? backWall, floor] : [];
-  list.forEach((axis, kind) => {
-    if (axis && (!axis.hidden || hasScale(axis, others[kind]))) writeAxis(target, axis, kind, others[kind], walls[kind]);
-  });
+  list.forEach((axis, kind) => { if (axis) writeAxis(target, axis, kind, others[kind], walls[kind]); });
   list.forEach((axis, kind) => {
     if (axis?.title && !axis.hidden) {
       writeAxisTitle(target, axis.title, WHAT[kind]!, axis.position === 'left' || axis.position === 'right');
     }
   });
 }
-// An axis that is not shown is left out, unless that would change where things are.
-const hasScale = ({ min, max, logBase, reversed }: Axis, other: Axis | undefined): boolean =>
-  min !== undefined || max !== undefined || logBase !== undefined || reversed === true || (other?.crossesAt ?? 'auto') !== 'auto';
 
 // ---- the values it was drawn from ----
 

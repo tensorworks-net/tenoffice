@@ -3,6 +3,7 @@
 // done once, however many people changed however much.
 import { get, update, type Path } from '../document/op.ts';
 import { equal } from '../equal.ts';
+import { maxOf, minOf } from '../lists.ts';
 import type { Chart, ChartData, DataValue, Series } from './model.ts';
 import { countOf } from './filter.ts';
 import { mainsOf, nameOfSeries } from './table.ts';
@@ -87,7 +88,7 @@ export function updateWorkbook(given: Chart, workbook: Uint8Array | undefined): 
 
   let next: Chart = chart;
   for (const [i, { lines, paths, namePaths, name }] of blocks.entries()) {
-    const { line, start } = places[i]!, length = Math.max(1, ...lines.map((one) => one.length));
+    const { line, start } = places[i]!, length = maxOf(lines.map((one) => one.length), 1);
     for (const path of paths) next = update(next, path, (data) => ({ ...(data as ChartData), formula: grid.formula(line, start, lines.length, length) })) as Chart;
     if (name !== undefined && name !== null && start > 0) for (const path of namePaths) next = update(next, path, (data) => ({ ...(data as ChartData), values: [name], formula: grid.formula(line, start - 1, 1, 1) })) as Chart;
     else for (const path of namePaths) if (get(next, path)) next = update(next, path, (data) => { const { formula: _, ...rest } = data as ChartData; return rest; }) as Chart;
@@ -132,10 +133,10 @@ class Grid {
   together(blocks: readonly Block[], dropped: readonly Span[]): Place[] | undefined {
     const spans = blocks.map((block) => this.#old(block)), old = [...spans.filter((span) => span !== undefined), ...dropped];
     if (!old.length || blocks.some((block, i) => block.old && !spans[i])) return undefined;
-    const start = old[0]!.start, first = Math.min(...old.map(({ line }) => line)), hasNames = blocks.some(({ name }) => name !== undefined && name !== null);
+    const start = old[0]!.start, first = minOf(old.map(({ line }) => line)), hasNames = blocks.some(({ name }) => name !== undefined && name !== null);
     if (old.some((span) => span.start !== start) || (hasNames && start === 0)) return undefined;
     for (const [i, { oldName }] of blocks.entries()) if (oldName) { const name = this.spanOf(oldName); if (!isOn(oldName, this.#sheet) || !spans[i] || name.line !== spans[i].line || name.start + name.length !== start) return undefined; }
-    const end = Math.max(...old.map((span) => span.start + span.length)), behind = Math.max(...old.map(({ line, lines }) => line + lines)), length = Math.max(1, ...blocks.flatMap(({ lines }) => lines.map((one) => one.length)));
+    const end = maxOf(old.map((span) => span.start + span.length)), behind = maxOf(old.map(({ line, lines }) => line + lines)), length = maxOf(blocks.flatMap(({ lines }) => lines.map((one) => one.length)), 1);
     // Between the old ones there may be nothing else.
     for (let line = first; line < behind; line++) if (!old.some((span) => line >= span.line && line < span.line + span.lines) && !this.#isEmpty({ line, start, lines: 1, length: end - start })) return undefined;
     // Names of categories come first; if there are some now and were none before, there has to be room for them.
@@ -152,10 +153,10 @@ class Grid {
   apart(blocks: readonly Block[]): Place[] {
     const { row, column } = this.#sheet.end, olds = blocks.flatMap((block) => this.#old(block) ?? []), start = Math.max(1, olds[0]?.start ?? 1);
     // The cells that data are said to be in may be empty in the workbook.
-    const isEmpty = row === 0, behind = Math.max(0, ...olds.map(({ line, lines }) => line + lines));
+    const isEmpty = row === 0, behind = maxOf(olds.map(({ line, lines }) => line + lines), 0);
     let free = Math.max(behind, isEmpty ? (blocks.some(({ role }) => role === 'categories') ? 0 : 1) : (this.#turned ? row : column) + (olds.length ? 0 : 1));
     return blocks.map((block) => {
-      const old = this.#old(block), length = Math.max(0, ...block.lines.map((line) => line.length));
+      const old = this.#old(block), length = maxOf(block.lines.map((line) => line.length), 0);
       const isFree = old && (length <= old.length || this.#isEmpty({ ...old, start: old.start + old.length, length: length - old.length }));
       const name = block.oldName && this.spanOf(block.oldName), needsName = block.name !== undefined && block.name !== null;
       const canName = !needsName || (name ? isOn(block.oldName!, this.#sheet) && name.line === old?.line && name.start === old.start - 1 && name.length === 1 : old !== undefined && old.start > 0 && this.#isEmpty({ line: old.line, start: old.start - 1, lines: 1, length: 1 }));

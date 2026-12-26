@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { readFonts } from '../src/core/fonts/font-file.ts';
+import { readFonts } from '../src/core/fonts/files/index.ts';
 import { index, root } from '../tools/lab-fonts.ts';
 
 const PYTHON = `

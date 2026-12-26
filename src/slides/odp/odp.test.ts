@@ -147,3 +147,11 @@ test('the text of a list begins where the room of the list and both indents of i
   }));
   expect(places).toEqual([[28, -28], [28, -28]]);
 });
+
+test('round corners leave the text of a box where it is', async () => {
+  const automatic = '<style:style style:name="gr1" style:family="graphic"><style:graphic-properties fo:padding="2pt"/></style:style>';
+  const read = await fodp.read!(file(automatic, '<draw:frame draw:style-name="gr1" svg:x="1cm" svg:y="1cm" svg:width="200pt" svg:height="100pt"><draw:text-box draw:corner-radius="10pt"><text:p>One</text:p></draw:text-box></draw:frame>'));
+  const [box] = read.slides[0]!.shapes, [back] = (await again(read)).slides[0]!.shapes;
+  expect(box).toMatchObject({ geometry: { preset: 'roundRect', adjust: { adj: 10_000 } }, body: { insetLeft: -0.929, insetTop: -0.929 } });
+  expect(back).toMatchObject({ geometry: (box as Shape).geometry, body: (box as Shape).body });
+});

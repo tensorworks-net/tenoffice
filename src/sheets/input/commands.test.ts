@@ -7,16 +7,18 @@ import { cellRect } from '../layout/geometry.ts';
 import { fillHandleRect } from '../layout/hit.ts';
 import { visibleParts, windowOf } from '../layout/panes.ts';
 import { environment, type SheetInput, workbookOf } from '../layout/testing.ts';
-import type { Workbook } from '../model.ts';
+import type { SheetDrawing, Workbook } from '../model.ts';
 import { parseCell, parseRange } from '../refs.ts';
-import { sheetCommands, type Writing } from './commands.ts';
+import { sheetCommands, SheetState } from './commands.ts';
+import type { WorkbookSelection } from './selection.ts';
 
 // Somebody at a sheet: each call does what a key or the button would, and what comes of it is kept.
 function sit(sheet: SheetInput = {}, at = 'A1') {
-  const start = workbookOf(sheet), editor = editWorkbook<SheetSelection>(start);
+  const start = workbookOf(sheet), editor = editWorkbook<WorkbookSelection>(start);
   editor.selection = select(0, at);
-  const writing: Writing = { editing: undefined }, view = () => ({ window: windowOf(editor.document, 0, { row: 0, column: 0 }, { width: 600, height: 300 }, environment), environment });
-  const commands = sheetCommands({ editor, view, pointAt: ({ clientX, clientY }) => [clientX, clientY] }, writing) as Required<Commands<Workbook, SheetSelection>>;
+  const view = () => ({ window: windowOf(editor.document, 0, { row: 0, column: 0 }, { width: 600, height: 300 }, environment), environment });
+  const options = { editor, view, pointAt: ({ clientX, clientY }: MouseEvent) => [clientX, clientY] as const, scale: () => 1 }, writing = new SheetState(options);
+  const commands = sheetCommands(options, writing) as Required<Commands<Workbook, WorkbookSelection>>;
   const done = (edit: ReturnType<typeof commands.press>): boolean => {
     if (edit) editor.apply(edit.ops, { selection: edit.selection });
     return edit !== undefined;
@@ -25,9 +27,10 @@ function sit(sheet: SheetInput = {}, at = 'A1') {
     const { window } = view(), { row, column } = parseCell(name)!, { x, y, width, height } = cellRect(window.geometry, row, column);
     return [window.cells.x + x + width / 2, window.cells.y + y + height / 2];
   };
+  const cells = () => editor.selection as SheetSelection;
   const rectOf = (range: string) => visibleParts(view().window, parseRange(range)!)[0]!.rect;
   return {
-    writing,
+    writing, editor, view,
     type: (text: string) => done(commands.type(editor.document, editor.selection!, { from: 0, to: 0, text, select: [0, 0] })),
     press: (press: Press) => done(commands.press(editor.document, editor.selection!, press)),
     enter: () => done(commands.input(editor.document, editor.selection!, { does: 'enter' })),
@@ -35,9 +38,9 @@ function sit(sheet: SheetInput = {}, at = 'A1') {
     drag(places: readonly (string | readonly [number, number])[], { clicks = 1, ...keys }: { readonly clicks?: number; readonly shiftKey?: boolean; readonly ctrlKey?: boolean } = {}) {
       const before = editor.selection, eventAt = (place: string | readonly [number, number]): MouseEvent => {
         const [clientX, clientY] = typeof place === 'string' ? middle(place) : place;
-        return { shiftKey: false, ctrlKey: false, metaKey: false, clientX, clientY, ...keys } as MouseEvent;
+        return { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, clientX, clientY, ...keys } as MouseEvent;
       };
-      const down = eventAt(places[0]!), tell = (place: string | readonly [number, number], phase: Pointer<SheetSelection>['phase']): void => {
+      const down = eventAt(places[0]!), tell = (place: string | readonly [number, number], phase: Pointer<WorkbookSelection>['phase']): void => {
         done(commands.point(editor.document, editor.selection!, { event: eventAt(place), phase, clicks, down, before }));
       };
       tell(places[0]!, 'down');
@@ -47,7 +50,7 @@ function sit(sheet: SheetInput = {}, at = 'A1') {
     handle: (range: string): readonly [number, number] => { const { x, y, width, height } = fillHandleRect(rectOf(range)); return [x + width / 2, y + height / 2]; },
     edge: (range: string, side: 'left' | 'right' = 'left'): readonly [number, number] => { const { x, y, width, height } = rectOf(range); return [side === 'left' ? x : x + width, y + height / 4]; }, // by the first row
     change: (command: (workbook: Workbook) => SheetCommand) => { // by somebody else
-      const other = editWorkbook<SheetSelection>(start);
+      const other = editWorkbook<WorkbookSelection>(start);
       other.merge(editor.changes(other.version));
       other.apply(command(other.document).ops);
       editor.merge(other.changes(editor.version));
@@ -57,7 +60,7 @@ function sit(sheet: SheetInput = {}, at = 'A1') {
     cut: () => { const clipboard = commands.copy(editor.document, editor.selection!)!; commands.input(editor.document, editor.selection!, { does: 'cut' }); return clipboard; },
     paste: async (clipboard: Clipboard) => { const command = await commands.paste(clipboard, []); done(command?.(editor.document, editor.selection!)); },
     value: (name: string) => { const { row, column } = parseCell(name)!, cell = editor.document.sheets[0]!.grid.cell(row, column); return cell?.formula === undefined ? cell?.value : `=${cell.formula}`; },
-    selected: () => `${editor.selection!.ranges} ${editor.selection!.active}`,
+    selected: () => `${cells().ranges} ${cells().active}`,
   };
 }
 
@@ -173,4 +176,54 @@ test('a copy has the look for other programs as well', async () => {
   at.focus();
   await vi.waitFor(() => { expect(at.copy()['text/html']).toContain('<table'); });
   expect(at.copy()['text/plain']).toBe('1\t2\r\n');
+});
+
+// ---- drawings ----
+
+const frame = (x: number, y: number, width: number, height: number) => ({ anchor: { x, y, width, height }, drawing: { type: 'shape', id: `${x}`, frame: { x, y, width, height }, fill: { type: 'solid', color: { rgb: 'FF0000' } } } }) as SheetDrawing;
+async function sitWithDrawings() {
+  const at = sit({ cells: { A1: 1, B2: 4 }, drawings: [frame(100, 50, 40, 30), frame(200, 50, 40, 30)] }, 'B2');
+  await at.writing.load();
+  const { window } = at.view(), pointAt = (x: number, y: number) => [window.cells.x + x, window.cells.y + y] as const;
+  return { ...at, pointAt, drawings: () => at.editor.document.sheets[0]!.drawings!.map(({ anchor }) => anchor), chosen: () => at.editor.selection };
+}
+const drawn = (...indexes: number[]): WorkbookSelection => ({ drawings: indexes.map((index) => ({ path: ['sheets', 0, 'drawings', index, 'drawing'] })) });
+
+test('a drawing is selected by a click and moved by dragging it, and a cell again by a click there', async () => {
+  const { drag, pointAt, drawings, chosen, editor } = await sitWithDrawings();
+  drag([pointAt(110, 60), pointAt(120, 65), pointAt(130, 70)]);
+  expect(chosen()).toEqual(drawn(0));
+  expect(drawings()).toMatchObject([{ x: 120, y: 60, width: 40, height: 30 }, { x: 200 }]);
+  drag([pointAt(160, 90), pointAt(170, 95), pointAt(180, 100)]);  // by its corner, which lies over the cells
+  expect(drawings()[0]).toMatchObject({ x: 120, y: 60, width: 60, height: 40 });
+  editor.undo();
+  editor.undo();
+  expect(drawings()[0]).toMatchObject({ x: 100, y: 50, width: 40, height: 30 });
+  drag(['A1']);
+  expect(chosen()).toMatchObject({ active: 'A1' });
+});
+
+test('the keys go to the drawings and back to the cells that were selected', async () => {
+  const { press, drawings, chosen } = await sitWithDrawings();
+  press({ does: 'drawings' });
+  press({ does: 'tab', back: false });
+  expect(chosen()).toEqual(drawn(1));
+  press({ does: 'move', to: 'down', extend: false });
+  expect(drawings()[1]).toMatchObject({ x: 200, y: 56 });
+  press({ does: 'delete', back: true });
+  expect([drawings().length, chosen()]).toMatchObject([1, { active: 'B2' }]);
+  press({ does: 'drawings' });
+  press({ does: 'escape' });
+  expect(chosen()).toMatchObject({ active: 'B2' });
+});
+
+test('a drawing is copied, also where text was copied elsewhere since', async () => {
+  const { press, copy, paste, drawings, chosen } = await sitWithDrawings();
+  press({ does: 'drawings' });
+  const clipboard = copy();
+  await paste(clipboard);
+  expect(drawings()[2]).toMatchObject({ from: expect.anything() });
+  expect(chosen()).toEqual(drawn(2));
+  await paste({ 'text/plain': 'x', 'text/html': '<b>x</b>' });
+  expect(drawings()).toHaveLength(3);
 });

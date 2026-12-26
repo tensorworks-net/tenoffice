@@ -21,6 +21,7 @@ export interface WindowPaintOptions extends Pick<PaintOptions, 'pixel' | 'gridLi
   readonly active?: { readonly row: number; readonly column: number };
   readonly color?: readonly [red: number, green: number, blue: number]; // of what is selected
   readonly headings?: Partial<HeadingColors>;
+  readonly over?: Scene;                   // on top of the drawings, in points of the sheet: `marks` of sheets/input
 }
 
 const GREEN = [16, 124, 65] as const, LINE = solid([177, 177, 177, 1]), WHITE = solid([255, 255, 255, 1]);
@@ -36,7 +37,7 @@ export function paintWindow(workbook: Workbook, index: number, window: SheetWind
 const placed = (clip: Rect, transform: Matrix, items: Scene): Item => ({ type: 'group', clip: rectPath(clip), items: [{ type: 'group', transform, items }] });
 
 function paintPane(workbook: Workbook, index: number, window: SheetWindow, pane: Pane, environment: SheetEnvironment, options: WindowPaintOptions): Item {
-  const { tiles = new SheetTiles(), selection = [], active, color = GREEN, headings: _, ...own } = options, { geometry, zoom } = window, { rect, scroll, cells } = pane;
+  const { tiles = new SheetTiles(), selection = [], active, color = GREEN, headings: _, over = [], ...own } = options, { geometry, zoom } = window, { rect, scroll, cells } = pane;
   const sheet = workbook.sheets[index]!, seen: Rect = { ...scroll, width: rect.width / zoom, height: rect.height / zoom };
   const painted = tiles.tiles(workbook, index, cells, geometry, environment, { pixel: PIXEL / zoom, ...own });
   return placed(rect, [zoom, 0, 0, zoom, rect.x - scroll.x * zoom, rect.y - scroll.y * zoom], [
@@ -45,7 +46,7 @@ function paintPane(workbook: Workbook, index: number, window: SheetWindow, pane:
     ...(active ? paintActive(workbook, index, active, geometry, environment) : []),
     // The frame is as wide at every zoom, so it is painted in the measures of the window.
     { type: 'group', transform: [1 / zoom, 0, 0, 1 / zoom, scroll.x - rect.x / zoom, scroll.y - rect.y / zoom], items: paintSelection(sheet, window, pane, selection, active, color) },
-    ...paintDrawings(workbook, index, drawingsIn(sheet, geometry, seen), geometry, environment),
+    ...paintDrawings(workbook, index, drawingsIn(sheet, geometry, seen), geometry, environment), ...over,
     ...paintNotes(workbook, sheet, seen, geometry, environment),
   ]);
 }

@@ -12,6 +12,7 @@
 //
 // Applying one gives a new document that shares everything it did not touch with the old one, so what was laid out or
 // drawn for a part can be kept for as long as that part is the same object.
+import { spliced } from '../lists.ts';
 import { applyDelta, mapOffset, type Delta } from '../text/delta.ts';
 import { embedAt, isRichText, replaceEmbed, type Embed } from '../text/text.ts';
 
@@ -83,10 +84,10 @@ function perform(value: unknown, op: Op): unknown {
   if ('move' in op) {
     const { move, count, to } = op;
     if (move < 0 || count < 0 || to < 0 || Math.max(move, to) + count > list.length) throw new RangeError(`${op.path.join('/')} has no ${move}–${move + count} to move to ${to}`);
-    return move === to || !count ? value : list.toSpliced(move, count).toSpliced(to, 0, ...list.slice(move, move + count));
+    return move === to || !count ? value : spliced(list.toSpliced(move, count), to, 0, list.slice(move, move + count));
   }
   if (op.at < 0 || op.at + op.remove > list.length) throw new RangeError(`${op.path.join('/')} has no ${op.at}–${op.at + op.remove}`);
-  return list.toSpliced(op.at, op.remove, ...op.insert);
+  return spliced(list, op.at, op.remove, op.insert);
 }
 
 // One after the other. Those in a row that are about the same part, such as a table, go into it together, so that what is

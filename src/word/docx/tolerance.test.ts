@@ -3,11 +3,10 @@
 import { expect, test } from 'vitest';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type Paragraph, type RichText } from '../../core/text/text.ts';
-import { WORD_DEFAULTS, WORD_THEME } from '../create.ts';
+import { WORD_DEFAULTS, WORD_THEME } from '../defaults.ts';
 import type { Table, WordDocument } from '../model.ts';
 import { MAIN } from './parts.ts';
-import { readPackage } from './read.ts';
-import { documentOf, fileOf } from './testing.ts';
+import { documentOf, fileOf, readPackage } from './testing.ts';
 
 const p = (content: string, props = ''): string => `<w:p>${props && `<w:pPr>${props}</w:pPr>`}${content}</w:p>`;
 const r = (text: string, props = ''): string => `<w:r>${props && `<w:rPr>${props}</w:rPr>`}<w:t>${text}</w:t></w:r>`;

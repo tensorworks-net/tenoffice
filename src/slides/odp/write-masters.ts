@@ -7,6 +7,7 @@ import type { FindDiagram } from '../../core/drawing/ooxml/diagrams.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
+import { append } from '../../core/lists.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import { writeGraphicStyle, type LookOf } from '../../core/odf/look.ts';
 import { fillFrom, plainLook } from '../../core/odf/resolve.ts';
@@ -145,7 +146,7 @@ export class MasterWriter {
     const drawings = [...(layout?.shapes ?? []), ...(master?.shapes ?? [])], look = (shape: Shape | undefined, on = sheet): LookOf => wholeLook(shape && resolveDrawing(shape, on), on);
     // In OpenDocument what the shape on a master says of its text is its own, and no slide has it.
     const text = (shape: Shape | undefined, usual: ListStyle | undefined, on = sheet): readonly (ListStyle | undefined)[] => (shape && !(this.#options.fromOdf && usual) ? stylesOf(shape, on, plainLook(resolveDrawing(shape, on), theme).text) : [usual]);
-    const add = <T extends { readonly style: unknown; readonly elements: readonly XmlElement[] }>({ style, elements }: T): T['style'] => { common.push(...elements); return style; };
+    const add = <T extends { readonly style: unknown; readonly elements: readonly XmlElement[] }>({ style, elements }: T): T['style'] => { append(common, elements); return style; };
     const title = holderOf(drawings, isTitle), body = mainOf(layout?.shapes ?? []) ?? mainOf(master?.shapes ?? []), on = subtitled === undefined ? undefined : sheetOfLayout(presentation, subtitled), subtitle = on && holderOf(on.layout!.shapes, ({ type }) => type === 'subtitle');
     const target = new PageWriter(this.#shared, sheet, [], { book: out.master, styles: undefined as never }).target;
     const styles = {

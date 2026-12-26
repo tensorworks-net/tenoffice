@@ -6,6 +6,6 @@ import { withPivotsLeft } from '../xlsx/pivots-left.ts';
 import { readPackage } from '../xlsx/read.ts';
 import { binarySource } from './read/source.ts';
 
-export function read(data: Uint8Array, options: ReadOptions = {}): Promise<Workbook> {
-  return withPivotsLeft(readPackage(Package.read(data), options, binarySource(options.onWarning ?? (() => {}))));
+export async function read(data: Uint8Array, options: ReadOptions = {}): Promise<Workbook> {
+  return withPivotsLeft(await readPackage(Package.read(data), options, binarySource(options.onWarning ?? (() => {}))));
 }

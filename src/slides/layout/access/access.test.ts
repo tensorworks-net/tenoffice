@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { nodesIn, textIn, trailTo, type AccessNode, type AccessRole } from '../../../core/access/index.ts';
 import { loadPresets } from '../../../core/drawing/geometry/presets.ts';
+import { painters } from '../../../core/drawing/paint/testing.ts';
 import type { Drawing, Shape } from '../../../core/drawing/model.ts';
 import { fixedFonts } from '../../../core/fonts/fixed-fonts.ts';
 import { embedded, paragraph, richText, run } from '../../../core/text/text.ts';
@@ -10,7 +11,7 @@ import type { Presentation, Slide } from '../../model.ts';
 import { pages, type SlideEnvironment } from '../index.ts';
 import { accessSlide } from './index.ts';
 
-const environment: SlideEnvironment = { fonts: fixedFonts(), presets: await loadPresets() };
+const environment: SlideEnvironment = { fonts: fixedFonts(), ...painters, presets: await loadPresets() };
 const blank = createPresentation(), layout = Object.keys(blank.layouts).find((id) => blank.layouts[id]!.name === 'Title and Content')!;
 const box = (id: string, others: Partial<Shape> = {}): Shape => ({ type: 'shape', id, name: `Rectangle ${id}`, frame: { x: 100, y: 100, width: 200, height: 100 }, geometry: { preset: 'rect' }, ...others });
 const withShapes = (shapes: readonly Drawing[], more: Partial<Slide> = {}): Presentation => ({ ...blank, slides: [{ id: '256', layout, shapes, ...more }] });

@@ -185,7 +185,7 @@ function readDrawings(element: XmlElement, props: CharacterProps, reader: Inline
   const drawing = readDrawing(element, { ...input, text: text.shapeText });
   if (!drawing) return;
   const holder = element.name === 'draw:a' ? [...elements(element)].find(({ name }) => DRAWINGS.has(name)) ?? element : element, isShape = holder.name !== 'draw:frame';
-  const { x = 0, y = 0 } = drawing.frame ?? {}, look = graphicOf(styleOf(holder, input), input).attributes, placed = readAnchor(holder.attributes, look, { x, y }, isShape);
+  const { x = 0, y = 0 } = drawing.frame ?? {}, look = graphicOf(styleOf(holder, input), input).attributes, placed = readAnchor(holder.attributes, look, { x, y }, isShape, text.countsFrom);
   const embed: InlineDrawing = { type: 'drawing', drawing: { ...drawing, ...(drawing.frame && { frame: { ...drawing.frame, x: 0, y: 0 } }) } as Drawing, ...placed };
   if (placed.anchor && holder.attributes['loext:may-break-between-pages'] === 'true' && text.float(embed)) return;
   if (placed.anchor) reader.mark(embed, props);

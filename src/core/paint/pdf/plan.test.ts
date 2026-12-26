@@ -40,11 +40,12 @@ test('lists have items with a bullet and a body, and go on on the next page', ()
   const point = (id: string, continued = false): Item => shows('P', id, [...continued ? [] : [label], said('text')], { continued });
   const pages = [
     page(['a', 'b', 'c'].map((id) => point(id)), told(list(item(paragraph('a')), item(paragraph('b'), list(item(paragraph('c'))))))),
-    page([point('c', true), point('d'), point('e')], told({ ...list(item(list(item(paragraph('c', { continued: true })), item(paragraph('d')))), item(paragraph('e'))), continued: true })),
+    page([point('c', true), point('d'), point('e')], told(list(item(list(item(paragraph('c', { continued: true })), item(paragraph('d')))), item(paragraph('e'))))),
+    page([point('g')], told({ ...list(item(paragraph('g'))), continued: true })),
     page([point('f')], told(list(item(paragraph('f'))))),
   ];
   const plain = 'LI(Lbl, LBody(P))';
-  expect(tree(read(pages))).toBe(`Document(L(${plain}, LI(Lbl, LBody(P, L(${plain}, ${plain}))), ${plain}), L(${plain}))`);
+  expect(tree(read(pages))).toBe(`Document(L(${plain}, LI(Lbl, LBody(P, L(${plain}, ${plain}))), ${plain}, ${plain}), L(${plain}))`);
   expect(tree(read([page([shows('H1', 'a', [label, said('text')])])]))).toBe('Document(H1)');
 });
 

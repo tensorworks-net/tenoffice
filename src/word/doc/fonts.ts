@@ -70,7 +70,7 @@ export function writeFonts(names: readonly string[], fonts: Readonly<Record<stri
   for (const name of names) {
     const { alternative = '', panose, charset, family = 'auto', pitch = 'default', extra = '' } = entryOf(fonts, name) ?? {};
     const entry = new Bytes(), numbers = panose?.match(/[0-9a-f]{2}/gi)?.map((digits) => Number.parseInt(digits, 16)) ?? [];
-    const set = charset ? Number.parseInt(charset, 16) || 0 : /^(symbol|wingdings|webdings|marlett)/i.test(name) ? SYMBOL_CHARSET : entryOf(fonts, name) ? DEFAULT_CHARSET : 0;
+    const wanted = Number.parseInt(charset ?? '', 16) || 0, set = charset ? (CHARSETS.has(wanted) ? wanted : DEFAULT_CHARSET) : /^(symbol|wingdings|webdings|marlett)/i.test(name) ? SYMBOL_CHARSET : entryOf(fonts, name) ? DEFAULT_CHARSET : 0;
     entry.u8(Math.max(0, PITCHES.indexOf(pitch)) | (extra.includes(NOT_TRUE_TYPE) ? 0 : TRUE_TYPE) | (Math.max(0, FAMILIES.indexOf(family)) << 4));
     entry.u16(400);
     entry.u8(set);
@@ -85,6 +85,8 @@ export function writeFonts(names: readonly string[], fonts: Readonly<Record<stri
   return to.take();
 }
 
+// Those of [MS-DOC] 2.9.29, with the ones of the Macintosh.
+const CHARSETS: ReadonlySet<number> = new Set([0, 1, 2, ...Array.from({ length: 13 }, (_, i) => 77 + i), 128, 129, 130, 134, 136, 161, 162, 163, 177, 178, 186, 204, 222, 238, 254, 255]);
 const EAST_ASIAN: ReadonlySet<number> = new Set([128, 129, 130, 134, 136]), FIRST_LEAD = 0x80ff;
 
 // Names from older files are not always Unicode yet: each byte is a character of its own.

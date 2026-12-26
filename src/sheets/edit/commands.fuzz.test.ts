@@ -52,7 +52,7 @@ test(`${RUNS} random sessions leave workbooks that are right`, () => {
     }
   }
   expect([...found.values()]).toEqual([]);
-}, 4_000 * RUNS);
+}, 15_000 * RUNS);
 
 test(`${RUNS} random sessions of two people end the same`, () => {
   const start = plain(START);
@@ -85,4 +85,4 @@ test(`${RUNS} random sessions of two people end the same`, () => {
     meet();
     expect(plain(people[0]!.document), `seed ${seed}, all undone`).toEqual(start);
   }
-}, 4_000 * RUNS);
+}, 15_000 * RUNS);

@@ -11,7 +11,7 @@ const ACROSS = words<Relation>({
   'paragraph-start-margin': 'leftMargin', 'paragraph-end-margin': 'rightMargin', 'frame-start-margin': 'leftMargin', 'frame-end-margin': 'rightMargin',
 });
 const DOWN = words<Relation>({
-  paragraph: 'paragraph', 'paragraph-content': 'paragraph', page: 'page', 'page-content': 'margin', line: 'line', char: 'line', text: 'line', baseline: 'line', frame: 'paragraph', 'frame-content': 'paragraph',
+  paragraph: 'paragraph', 'paragraph-content': 'paragraph', page: 'page', 'page-content': 'margin', line: 'line', char: 'line', text: 'paragraph', baseline: 'paragraph', frame: 'paragraph', 'frame-content': 'paragraph',
   'page-content-top': 'topMargin', 'page-content-bottom': 'bottomMargin',
 });
 const SIDES: readonly string[] = ['left', 'center', 'right', 'inside', 'outside'], HEIGHTS = words<NonNullable<AnchorPosition['align']>>({ top: 'top', middle: 'center', bottom: 'bottom' });
@@ -26,7 +26,8 @@ const onPageOnly = (relation: Relation | undefined): Relation => (relation === u
 export interface Place { readonly x: number; readonly y: number }
 
 // `style` are the graphic properties that hold for the drawing. A drawing without an anchor stands in the line.
-export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: Place, isShape: boolean): Pick<InlineDrawing, 'anchor' | 'margin'> {
+// `above`: from where a place in a paragraph counts, in documents of this age.
+export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: Place, isShape: boolean, above?: AnchorPosition['above']): Pick<InlineDrawing, 'anchor' | 'margin'> {
   const type = attributes['text:anchor-type'] ?? style['text:anchor-type'] ?? 'paragraph';
   const side = (name: string): number => length(style[`fo:margin-${name}`] ?? style[`fo_:margin-${name}`] ?? style['fo:margin']) ?? 0;
   const margin = { top: side('top'), right: side('right'), bottom: side('bottom'), left: side('left') }, kept = Object.values(margin).some(Boolean) ? { margin } : {};
@@ -36,7 +37,8 @@ export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: 
     relativeTo: across.endsWith('-inside') ? 'insideMargin' : onPage ? onPageOnly(ACROSS.read(style['style:horizontal-rel'])) : ACROSS.read(style['style:horizontal-rel']) ?? 'column',
     ...(SIDES.includes(across) ? { align: across as NonNullable<AnchorPosition['align']> } : { offset: x }),
   };
-  const align = HEIGHTS.read(down), below = DOWN.read(style['loext:vertical-rel'] ?? style['style:vertical-rel']), vertical: AnchorPosition = { relativeTo: onPage ? onPageOnly(below) : below ?? 'paragraph', ...(align ? { align } : { offset: y }) };
+  const align = HEIGHTS.read(down), relation = style['loext:vertical-rel'] ?? style['style:vertical-rel'] ?? 'paragraph', below = DOWN.read(relation), isAbove = !onPage && below === 'paragraph' && relation !== 'paragraph-content';
+  const vertical: AnchorPosition = { relativeTo: onPage ? onPageOnly(below) : below ?? 'paragraph', ...(align ? { align } : { offset: y }), ...(isAbove && above && { above }) };
   const { wrap, wrapSide } = entryOf(WRAPS, style['style:wrap'] ?? (isShape ? 'run-through' : 'parallel')) ?? WRAPS['parallel']!, close = wrap === 'square' && style['style:wrap-contour'] === 'true';
   const wide = percent(attributes['style:rel-width']), high = percent(attributes['style:rel-height']);
   return {
@@ -69,7 +71,7 @@ const SHARED: Readonly<Record<string, string>> = { page: 'page', margin: 'paragr
 const RELATIONS: Readonly<Partial<Record<Relation, string>>> = {
   margin: 'page-content', page: 'page', column: 'paragraph', character: 'char', leftMargin: 'page-start-margin', rightMargin: 'page-end-margin', insideMargin: 'page-start-margin', outsideMargin: 'page-end-margin',
 };
-const HEIGHT_RELATIONS: Readonly<Partial<Record<Relation, string>>> = { margin: 'page-content', page: 'page', paragraph: 'paragraph', line: 'line' };
+const HEIGHT_RELATIONS: Readonly<Partial<Record<Relation, string>>> = { margin: 'page-content', page: 'page', line: 'line' };
 // The margins above and below are places that LibreOffice has added.
 const MARGINS: Readonly<Partial<Record<Relation, string>>> = { topMargin: 'page-content-top', bottomMargin: 'page-content-bottom', insideMargin: 'page-content-top', outsideMargin: 'page-content-bottom' };
 
@@ -98,7 +100,7 @@ export function writeAnchor({ anchor, margin }: Pick<InlineDrawing, 'anchor' | '
     },
     style: {
       ...margins, 'style:horizontal-pos': across, 'style:horizontal-rel': RELATIONS[x.relativeTo] ?? 'paragraph', 'style:vertical-pos': down,
-      ...(MARGINS[y.relativeTo] ? { 'loext:vertical-rel': MARGINS[y.relativeTo] } : { 'style:vertical-rel': HEIGHT_RELATIONS[y.relativeTo] ?? 'paragraph' }),
+      ...(MARGINS[y.relativeTo] ? { 'loext:vertical-rel': MARGINS[y.relativeTo] } : { 'style:vertical-rel': HEIGHT_RELATIONS[y.relativeTo] ?? (y.above ? 'paragraph' : 'paragraph-content') }),
       'style:wrap': wrap === 'topAndBottom' ? 'none' : wrap === 'none' ? 'run-through' : wrapSide === 'left' || wrapSide === 'right' ? wrapSide : wrapSide === 'largest' ? 'biggest' : 'parallel',
       'style:run-through': behind ? 'background' : 'foreground', 'style:number-wrapped-paragraphs': wrap === 'none' || wrap === 'topAndBottom' ? undefined : 'no-limit',
       ...(close && { 'style:wrap-contour': 'true', 'style:wrap-contour-mode': wrap === 'tight' ? 'outside' : 'full' }),

@@ -3,7 +3,8 @@
 How we know: `./dev node tools/compare/run.ts slides` lays our pages beside LibreOffice's; `tools/drawing/thumbnails.ts` lays
 first slides beside the thumbnails that PowerPoint itself put in the files, small as they are; heights of text boxes that
 PowerPoint fitted to their text say how high its lines are; `test/diagrams.corpus.ts` compares SmartArt that we lay out with
-the shapes that PowerPoint saved for it; `test/slides.corpus.ts` paints everything there is and looks for crashes and slow slides.
+the shapes that PowerPoint saved for it; `test/slides.corpus.ts` paints everything there is and looks for crashes and slow slides;
+`test/slides-speed.corpus.ts` lists the presentations that take longest to open, to show and to save.
 
 ## What a slide inherits (`resolve/`)
 
@@ -52,14 +53,16 @@ the shapes that PowerPoint saved for it; `test/slides.corpus.ts` paints everythi
 - [x] Animations of the master, then of the layout, then of the slide, their steps in one row (`animate/inherited.ts`). What a pattern's placeholder does the slide's
   own does, text by the levels of its paragraphs, unless the slide says no (`showMasterPhAnim`). Two decks of the corpus have some, neither with a picture of it
 - [-] The templates by level that PowerPoint writes beside them (`p:tmplLst`): they say the same again, and are kept
-- [x] Transitions: all of 2007 as PowerPoint plays them
+- [x] Transitions: all of 2007 as PowerPoint plays them. Circles and wheels are round, whatever the slide's sides
 - [~] Those since 2010 that turn, fold or shatter the slide in depth: a flat one that goes the same way
 - [x] Morph: shapes with the same name, id, picture or text move, grow and turn; where they look different one fades into the other. By word or letter each
   goes from where it was to where it is now, as often as both texts have it
 
 ## The show (`show/`)
 
-`./dev node test/show.browser.ts` plays a deck that has everything in Chromium, and any others with the frames counted.
+`./dev node test/show.browser.ts` plays a deck that has everything in Chromium, and any others with the frames counted. On a server
+without a graphics card six of ten animated decks came to 48 to 60 frames a second; texts of 100 and 200 letters with shadows and
+reflections, each letter flying in by itself, to 41 and 46. Making and painting a frame takes 1 to 6 ms of that.
 
 - [x] Forth and back through steps and slides, first, last, by number, the one seen before; hidden slides are passed over but can be gone to
 - [x] A click ends what still moves; a slide that takes no clicks (`advClick="0"`) still takes them for its animations

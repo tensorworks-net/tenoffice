@@ -13,6 +13,8 @@ import { OFFICE_THEME } from '../office-theme.ts';
 import { viewOf } from './depth/camera.ts';
 import { depthOf } from './depth/scene.ts';
 import { paintDrawing } from './drawing.ts';
+import { paintingWith } from './load.ts';
+import { painters } from './testing.ts';
 import type { DrawingEnvironment } from './environment.ts';
 import { hitTest, selectionHandles } from './hit.ts';
 import { bulletNumber } from './numbering.ts';
@@ -23,6 +25,7 @@ import { builtInTableStyle, builtInTableStyles, DEFAULT_TABLE_STYLE } from './ta
 import { grownFrame, layoutText, setDown, shrinkToFit, textLayout } from './text.ts';
 
 const environment: DrawingEnvironment = {
+  ...paintingWith(painters, {}),
   fonts: fixedFonts(), theme: OFFICE_THEME, colors: { theme: OFFICE_THEME.colors }, presets: await loadPresets(),
   paragraphs: (text, { defaults, box }) => shapeParagraphs(text, { styles: [asListStyle({ size: 10 }), asListStyle(defaults)], box }, environment),
 };

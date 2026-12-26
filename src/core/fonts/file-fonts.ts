@@ -9,6 +9,9 @@ import type { FontFace, FontMetrics, Fonts, GlyphRun, TextOptions } from './font
 import { KnownWidths, type WordWidths } from './known-widths.ts';
 import type { LineMeasure } from './tables.ts';
 import { officeFont } from './office-fonts.ts';
+import { extra } from './extras.ts';
+import { hasLetters, widthWith } from './letterings.ts';
+import type { Letters } from './office-letters.ts';
 import { isIgnorable } from './shape.ts';
 import { canonicalName, Substitutes, type SubstituteOptions } from './substitutes.ts';
 
@@ -38,7 +41,7 @@ export interface FileFontsOptions extends SubstituteOptions {
   // what programs on other systems do, LibreOffice among them.
   readonly lineMeasures?: 'windows' | 'hhea';
   // Families to look for characters in that a font does not have, before those we would look in.
-  readonly fallbacks?: readonly string[];
+  readonly fallbacks?: readonly string[] | ((codePoint: number) => readonly string[]);
 }
 
 export interface FileFonts extends Required<Fonts> {
@@ -71,9 +74,10 @@ interface Chosen {
   readonly bolder: boolean;
   readonly slanted: boolean;
   readonly office: ReturnType<typeof officeFont>; // whose measures it is to have
+  readonly letters: (() => Letters | undefined) | undefined; // and its letters of Hebrew, Arabic and Thai
   readonly ratio: number;                          // to the widths of that one, where a character's is not known
   readonly words: WordWidths;
-  readonly letters: Map<string, Shown>;            // what shows them, of those that were looked for
+  readonly shown: Map<string, Shown>;              // what shows letters, of those that were looked for
 }
 const MOST_LETTERS = 20_000;
 
@@ -136,8 +140,10 @@ class FontFiles implements FileFonts {
 
   width(text: string, font: Font, options?: TextOptions): number { return this.known.width(text, font, options); }
   private readonly known = new KnownWidths((font) => this.choose(font)?.words, (text, font, options) => {
-    const chosen = this.choose(font)!, office = options.features?.includes('smcp') ? undefined : chosen.office?.width(text);
-    if (office === undefined) return this.measure(text, font, options) * chosen.ratio;
+    const chosen = this.choose(font)!, { letters, ratio } = chosen, widthOf = (part: string): number | undefined => (options.features?.includes('smcp') ? undefined : chosen.office?.width(part));
+    const known = letters && hasLetters(text) ? letters() : undefined;
+    const office = widthOf(text) ?? (known ? widthWith(known, text, (part) => widthOf(part) ?? this.measure(part, font, options) * ratio) : undefined);
+    if (office === undefined) return this.measure(text, font, options) * ratio;
     for (const { face, from, to } of this.split(text, font, chosen)) face.needed?.(text.slice(from, to));
     return office;
   });
@@ -157,11 +163,11 @@ class FontFiles implements FileFonts {
     if (!chosen) return scaled([0.8, 0.2, 0, 0.1, 0.05, 0.25, 0.5, 0.7], size);
     const { file, office } = chosen, own = office ? office.heights : this.heightsOf(file),
       gap = !(office ?? file.measures).eastAsian ? 0 : this.options.lineMeasures === 'hhea' ? 0.27 : EAST_ASIAN_GAP;
-    if (!text) return scaled(own, size, gap);
+    if (!text || this.options.lineMeasures === 'hhea') return scaled(own, size, gap);
     let [ascent = 0, descent = 0] = own;
     for (const { source, face, from, to } of this.split(text, font, chosen)) {
       const part = text.slice(from, to);
-      if (source === chosen.source || !part.trim() || office?.width(part) !== undefined) continue; // what it stands in for has them
+      if (source === chosen.source || !part.trim() || (hasLetters(part) && chosen.letters?.()?.has(part)) || office?.width(part) !== undefined) continue; // what it stands in for has them
       const [up = 0, down = 0] = this.heightsOf(face);
       ascent = Math.max(ascent, up);
       descent = Math.max(descent, down);
@@ -231,10 +237,11 @@ class FontFiles implements FileFonts {
     let chosen: Chosen | undefined;
     if (source) {
       const file = this.load(source), isOther = !this.names.isItself(family);
-      const office = isOther && this.options.likeOffice !== false ? officeFont({ family: this.names.measuredAs(family), bold, italic })
-        : undefined;
-      chosen = { source, file, office, ratio: office?.average ? office.average / averageOf(file) : 1, bolder: bold && source.weight < 600,
-        slanted: italic && !source.italic, words: new Map(), letters: new Map() };
+      const measured = isOther && this.options.likeOffice !== false ? { family: this.names.measuredAs(family), bold, italic } : undefined;
+      const office = measured && officeFont(measured), isSerif = this.names.kindOf(family) === 'serif';
+      const letters = office && ((): Letters | undefined => extra('letters')?.(measured, isSerif));
+      chosen = { source, file, office, letters, ratio: office?.average ? office.average / averageOf(file) : 1, bolder: bold && source.weight < 600,
+        slanted: italic && !source.italic, words: new Map(), shown: new Map() };
     }
     this.chosen.set(key, chosen);
     return chosen;
@@ -277,12 +284,12 @@ class FontFiles implements FileFonts {
   }
 
   // What shows a letter. Text of East Asia in a font without it would ask for each of its letters every time.
-  private shownBy(char: string, font: Font, { source, file, letters }: Chosen): Shown {
-    let shown = letters.get(char);
+  private shownBy(char: string, font: Font, { source, file, shown: known }: Chosen): Shown {
+    let shown = known.get(char);
     if (!shown) {
       shown = (!wantsPicture(char) && this.partOf(source, char)) || this.standIn(char, font) || { source, face: file };
-      if (letters.size > MOST_LETTERS) letters.clear();
-      letters.set(char, shown);
+      if (known.size > MOST_LETTERS) known.clear();
+      known.set(char, shown);
     }
     return shown;
   }
@@ -297,7 +304,8 @@ class FontFiles implements FileFonts {
   private standIn(char: string, font: Font): Shown | undefined {
     const { family, bold = false, italic = false } = font;
     if (this.shared && !this.names.isOwn(font.family)) return this.shared.standIn(char, font);
-    for (const name of [...(this.options.fallbacks ?? []), ...fallbackFamilies(char.codePointAt(0)!, this.names.kindOf(family), family)]) {
+    const { fallbacks = [] } = this.options, code = char.codePointAt(0)!;
+    for (const name of [...(typeof fallbacks === 'function' ? fallbacks(code) : fallbacks), ...fallbackFamilies(code, this.names.kindOf(family), family)]) {
       const source = this.faceOf(name, bold, italic), found = source && this.partOf(source, char);
       if (found) return found;
     }

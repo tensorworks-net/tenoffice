@@ -48,7 +48,7 @@ function splicesFor(document: WordDocument, variables: ReadonlySet<string>, keep
     else if (!locked && (names.some((name) => FROM_ROW.has(name) || SILENT.has(name)) || wordsIn(instruction).some((word) => variables.has(word)))) {
       const isSilent = SILENT.has(names[0]!), offsets = isSilent ? Array.from({ length: end + 1 - start }, (_, i) => start + i) : [start, end];
       if (isSilent) silent.add(place);
-      splices.add(path, ...offsets.map((at) => ({ at, delete: 1 })));
+      splices.add(path, offsets.map((at) => ({ at, delete: 1 })));
       cut.set(text, new Set([...(cut.get(text) ?? []), ...offsets]));
     }
   }

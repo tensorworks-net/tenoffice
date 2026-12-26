@@ -1,5 +1,6 @@
 // Writes a SpreadsheetML file. An xlsb has the same parts in a binary form, so how an element becomes a part is said by a
 // `PartTarget`.
+import * as charts from '../../core/chart/chartml/part.ts';
 import type { KeptPart, Warning } from '../../core/document/document.ts';
 import { writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
@@ -114,7 +115,7 @@ export function writePackage(
     media = new MediaWriter(file, workbook.media, '/xl');
   const place = (part: string): string | undefined => names.get(part) ?? (Object.hasOwn(kept, part) ? part : media.place(part));
   const drawing: WriteContext = {
-    package: file, source: workbookPart, media, place,
+    package: file, source: workbookPart, media, place, charts,
     ...(workbook.fonts && { fonts: workbook.fonts }),
     ...(diagram && { diagram }),
   };

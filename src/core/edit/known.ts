@@ -32,13 +32,16 @@ export function together(a: Known, b: Known): Known {
   if (a === b || !b.sum) return a;
   if (!a.sum) return b;
   const chunks = Array.from({ length: Math.max(a.chunks.length, b.chunks.length) }, (_, i) => joined(a.chunks[i] ?? NOBODY, b.chunks[i] ?? NOBODY));
-  return { sum: chunks.reduce((sum, chunk) => sum + chunk.sum, 0), chunks };
+  const sum = chunks.reduce((sum, chunk) => sum + chunk.sum, 0);
+  return sum === a.sum ? a : sum === b.sum ? b : { sum, chunks };
 }
 
 function joined(a: Chunk, b: Chunk): Chunk {
   if (a === b || !b.sum) return a;
   if (!a.sum) return b;
-  const counts = Array.from({ length: Math.max(a.counts.length, b.counts.length) }, (_, i) => Math.max(a.counts[i] ?? 0, b.counts[i] ?? 0));
-  const sum = counts.reduce((all, count) => all + count, 0);
-  return sum === a.sum ? a : sum === b.sum ? b : { sum, counts };
+  // Nearly always one of the two has it all, so nothing is made before that is known.
+  const { counts: ours } = a, { counts: theirs } = b, length = Math.max(ours.length, theirs.length);
+  let sum = 0;
+  for (let i = 0; i < length; i++) sum += Math.max(ours[i] ?? 0, theirs[i] ?? 0);
+  return sum === a.sum ? a : sum === b.sum ? b : { sum, counts: Array.from({ length }, (_, i) => Math.max(ours[i] ?? 0, theirs[i] ?? 0)) };
 }

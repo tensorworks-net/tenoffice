@@ -4,7 +4,7 @@ import type { NoteProps, SectionProps, TextDirection } from '../model.ts';
 import type { Bytes } from './bytes.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import {
-  applyPrls, changesOf, choice, codecs, flag, i16, measure, oneOf, property, u16, u32, writePrl, writeProps, type Codec, type Codecs, type Mutable, type Prl,
+  applyPrls, changesOf, choice, codecs, flag, i16, LONGEST, measure, oneOf, POSITIVE, property, u16, u32, writePrl, writeProps, type Codec, type Codecs, type Mutable, type Prl,
 } from './sprm.ts';
 import { NUMBER_FORMATS, readBorder, readBorder80, readChange, writeBorder, writeBorder80, writeChange } from './values.ts';
 
@@ -44,8 +44,10 @@ export const NOTE_RESTARTS = choice<NonNullable<NoteProps['restart']>>({ 0: 'con
 const SEPARATORS = ['hyphen', 'period', 'colon', 'emDash', 'enDash'];
 
 type NumberKey = 'columnCount' | 'pageStart' | 'chapterStyle' | 'chapterSeparator' | 'lineEvery' | 'lineStart' | 'borderProps' | 'paper';
-const number = (key: NumberKey, size: 1 | 2 | 4): Codec<RawSection> => property<RawSection, NumberKey>(key,
-  (value) => (size === 1 ? value.u8() : size === 2 ? value.u16() : value.u32()), (value) => u32(value).slice(0, size));
+const number = (key: NumberKey, size: 1 | 2 | 4, most = Infinity): Codec<RawSection> => property<RawSection, NumberKey>(key,
+  (value) => (size === 1 ? value.u8() : size === 2 ? value.u16() : value.u32()), (value) => u32(Math.max(0, Math.min(most, value))).slice(0, size));
+// Twips: the smallest and the largest page, and how far a margin may go in or out.
+const PAGE = [144, LONGEST] as const, MARGIN = [-31665, 31665] as const;
 
 const column = (key: 'columnWidths' | 'columnGaps'): Codec<RawSection> => ({
   read(value, props) {
@@ -76,7 +78,7 @@ const border = (side: Side, is80: boolean): Codec<RawSection> => ({
   },
   write(props, context) {
     const line: BorderLine | undefined = props.borders?.[side];
-    return line && (is80 ? writeBorder80 : writeBorder)(line, context);
+    return line && (is80 ? writeBorder80 : writeBorder)(line, context, true);
   },
 });
 
@@ -86,8 +88,8 @@ const SECTION: Codecs<RawSection> = codecs<RawSection>(
   [0x3006, flag('unprotected')],
   [0x3009, oneOf('start', choice({ 0: 'continuous', 1: 'nextColumn', 2: 'nextPage', 3: 'evenPage', 4: 'oddPage' }))],
   [0x300a, flag('firstPageDiffers')],
-  [0x500b, number('columnCount', 2)],
-  [0x900c, measure('columnGap')],
+  [0x500b, number('columnCount', 2, 43)],
+  [0x900c, measure('columnGap', 20, POSITIVE)],
   [0x3005, flag('equalColumns')],
   [0xf203, column('columnWidths')],
   [0xf204, column('columnGaps')],
@@ -95,22 +97,22 @@ const SECTION: Codecs<RawSection> = codecs<RawSection>(
   [0x300e, oneOf('pageFormat', NUMBER_FORMATS)],
   [0x3011, flag('pageRestart')],
   [0x501c, number('pageStart', 2)],
-  [0x7044, number('pageStart', 4)],
+  [0x7044, number('pageStart', 4, 0x7ffffffe)],
   [0x3013, oneOf('lineRestart', choice({ 0: 'page', 1: 'section', 2: 'continuous' }))],
-  [0x5015, number('lineEvery', 2)],
+  [0x5015, number('lineEvery', 2, 100)],
   [0x9016, measure('lineDistance')],
-  [0x501b, number('lineStart', 2)],
-  [0xb017, measure('headerDistance')],
-  [0xb018, measure('footerDistance')],
+  [0x501b, number('lineStart', 2, 32766)],
+  [0xb017, measure('headerDistance', 20, POSITIVE)],
+  [0xb018, measure('footerDistance', 20, POSITIVE)],
   [0x301a, oneOf('verticalAlign', choice({ 0: 'top', 1: 'center', 2: 'justify', 3: 'bottom' }))],
   [0x301d, property('landscape', (value) => value.u8() === 2, (on) => [on ? 2 : 1])],
-  [0xb01f, measure('width')],
-  [0xb020, measure('height')],
-  [0xb021, measure('marginLeft')],
-  [0xb022, measure('marginRight')],
-  [0x9023, measure('marginTop')],
-  [0x9024, measure('marginBottom')],
-  [0xb025, measure('gutter')],
+  [0xb01f, measure('width', 20, PAGE)],
+  [0xb020, measure('height', 20, PAGE)],
+  [0xb021, measure('marginLeft', 20, POSITIVE)],
+  [0xb022, measure('marginRight', 20, POSITIVE)],
+  [0x9023, measure('marginTop', 20, MARGIN)],
+  [0x9024, measure('marginBottom', 20, MARGIN)],
+  [0xb025, measure('gutter', 20, POSITIVE)],
   [0x5026, number('paper', 2)],
   [0x3228, flag('rtl')],
   [0x322a, property('gutterSide', (value) => (value.u8() ? 'right' : undefined), (side) => (side === 'right' ? [1] : undefined))],
@@ -124,15 +126,15 @@ const SECTION: Codecs<RawSection> = codecs<RawSection>(
   [0xd237, border('right', false)],
   [0x522f, number('borderProps', 2)],
   [0x5032, oneOf('gridType', choice({ 0: 'none', 1: 'linesAndCharacters', 2: 'lines', 3: 'snapToCharacters' }), 2)],
-  [0x9031, measure('gridPitch')],
-  [0x7030, property('gridSpace', (value) => value.i32() / 4096, (space) => u32(Math.round(space * 4096)))],
+  [0x9031, measure('gridPitch', 20, [1, LONGEST])],
+  [0x7030, property('gridSpace', (value) => value.i32() / 4096, (space) => u32(Math.max(-670925, Math.min(6488064, Math.round(space * 4096)))))],
   [0x5033, oneOf('direction', TEXT_FLOWS, 2)],
   [0x303b, note('footnotes', 'position', (value) => ({ 1: 'pageBottom', 2: 'beneathText' } as const)[value], (position) => (position === 'beneathText' ? 2 : 1))],
   [0x303c, note('footnotes', 'restart', NOTE_RESTARTS.read, NOTE_RESTARTS.write)],
-  [0x503f, note('footnotes', 'start', same, same, 2)],
+  [0x503f, note('footnotes', 'start', same, (start) => Math.min(16383, start), 2)],
   [0x5040, note('footnotes', 'format', NUMBER_FORMATS.read, NUMBER_FORMATS.write, 2)],
   [0x303e, note('endnotes', 'restart', NOTE_RESTARTS.read, NOTE_RESTARTS.write)],
-  [0x5041, note('endnotes', 'start', same, same, 2)],
+  [0x5041, note('endnotes', 'start', same, (start) => Math.min(16383, start), 2)],
   [0x5042, note('endnotes', 'format', NUMBER_FORMATS.read, NUMBER_FORMATS.write, 2)],
 );
 

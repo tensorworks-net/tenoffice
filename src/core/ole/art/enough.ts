@@ -21,13 +21,13 @@ export interface OldShape {
 const NO_PICTURES = new ArtPictures(undefined);
 
 // `drawing` is as it was given, `old` what is written for it. Text and its list style, but for WordArt's, links and what a
-// line joins are the application's. `body` is what its texts are like without anything saying so.
-export function isEnough(drawing: Drawing, old: OldShape, scheme: (index: number) => Color | undefined, body?: TextBody): boolean {
+// line joins are the application's. `body` adds how its texts are without anything saying so.
+export function isEnough(drawing: Drawing, old: OldShape, scheme: (index: number) => Color | undefined, body?: (read?: TextBody) => TextBody): boolean {
   if ((drawing.type !== 'shape' && drawing.type !== 'picture') || drawing.placeholder || drawing.style || drawing.extra || drawing.fill?.type === 'image' || drawing.fill?.type === 'group') return false;
   const { type, flags, props, box, turnsText = false } = old, text = { type: CLIENT_TEXT, instance: 0, version: 0, data: new Uint8Array(), at: 0 };
   const shape: ArtShape = { id: 1, type, flags: new Set(flags), props, host: drawing.type === 'shape' && drawing.text ? [text] : [], at: 0 };
   const read = readSingle(shape, { pictures: NO_PICTURES, scheme, plain: true, turnsText, box: () => box });
-  if (drawing.type === 'shape') return read?.type === 'shape' && isSame(whole(drawing), whole(drawing.text && body ? { ...read, body: { ...body, ...read.body } } : read));
+  if (drawing.type === 'shape') return read?.type === 'shape' && isSame(whole(drawing), whole(drawing.text && body ? { ...read, body: body(read.body) } : read));
   return read?.type === 'picture' && props.pib !== undefined && isSame(wholePicture(drawing), wholePicture(read));
 }
 

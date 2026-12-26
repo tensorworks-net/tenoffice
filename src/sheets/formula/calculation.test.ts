@@ -83,6 +83,11 @@ test('arrays spill, and move out of the way', async () => {
   expect(bench.range('A1', 'C3')).toEqual([[1, 3, 0], [2, undefined, undefined], [undefined, undefined, undefined]]);
 });
 
+test('only one cell can be asked for what it fills', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: '#=SEQUENCE(3)', B1: '=SUM(A1#)', B2: '=SUM(A1:A3#)', B3: '=SUM((A1,B1)#)', B4: '=SUM(A2#)', B5: '=SUM(INDEX(A1:A3,1)#)' } });
+  expect(bench.range('B1', 'B5')).toEqual([[6], ['#REF!'], ['#REF!'], ['#REF!'], [6]]);
+});
+
 test('formulas of before arrays spilled take the value of their row or column', async () => {
   const cells = { A1: 1, A2: 2, A3: 3, B2: '=A1:A3*10', C2: '=@A1:A3', B9: '=A1:A3', D1: { formula: 'A1:A3*10', array: 'D1:D4' }, E1: { formula: 'SUM(A1:A3*2)', array: 'E1' }, F1: '=SUM(A1:A3*2)' };
   const bench = await Bench.of({ Sheet1: cells });
@@ -294,14 +299,14 @@ test('OFFSET and INDIRECT see what is spilled later', async () => {
 });
 
 test('hidden rows count or not', async () => {
-  const bench = await Bench.of({ Sheet1: { A1: 1, A2: 2, A3: 4, B1: '=SUBTOTAL(9,A1:A3)', B2: '=SUBTOTAL(109,A1:A3)', B3: '=AGGREGATE(9,5,A1:A3)' } });
+  const bench = await Bench.of({ Sheet1: { A1: 1, A2: 2, A3: 4, B1: '=SUBTOTAL(9,A1:A3)', B2: '=SUBTOTAL(109,A1:A3)', B3: '=AGGREGATE(9,5,A1:A3)', B4: '=AGGREGATE(9,4,A1:A3)' } });
   await bench.apply({ path: ['sheets', 0, 'grid'], edit: { rows: { hidden: true }, at: 1, count: 1 } });
-  expect(bench.range('B1', 'B3')).toEqual([[7], [5], [5]]);
+  expect(bench.range('B1', 'B4')).toEqual([[7], [5], [5], [7]]);
   // Where there is a filter, all hidden rows are taken for filtered ones, but not beside it.
   await bench.apply({ path: ['sheets', 0, 'filter'], set: { range: 'D5:D9', columns: { 0: { type: 'values', values: ['x'] } } } });
   expect(bench.range('B1', 'B3')).toEqual([[7], [5], [5]]);
   await bench.apply({ path: ['sheets', 0, 'filter'], set: { range: 'D1:D9', columns: { 0: { type: 'values', values: ['x'] } } } });
-  expect(bench.range('B1', 'B3')).toEqual([[5], [5], [5]]);
+  expect(bench.range('B1', 'B4')).toEqual([[5], [5], [5], [7]]); // AGGREGATE has to be asked to leave them out
 });
 
 test('work is done in slices', async () => {

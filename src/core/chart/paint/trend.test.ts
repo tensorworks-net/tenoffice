@@ -25,6 +25,13 @@ describe('equations', () => {
   });
 });
 
+test('a number format is for the factors and what is in the power, not for the powers of a polynomial', () => {
+  const parts = (line: Trendline, f: (x: number) => number): string[] =>
+    equationParts(trendOf(line, at(f))!, '0.0', { formatNumber: (value) => value.toFixed(1) }).map(({ text }) => text);
+  expect(parts({ type: 'polynomial', order: 2 }, (x) => x * x + 4)).toEqual(['y = ', '1.0x', '2', ' + 4.0']);
+  expect(parts({ type: 'power' }, (x) => 3 * x ** 2)).toEqual(['y = ', '3.0x', '2.0']);
+});
+
 test('how well it fits', () => expect(rSquaredText(trendOf({ type: 'linear' }, [[1, 1], [2, 3], [3, 2]])!, undefined, {})).toBe('R² = 0.25'));
 
 test('a moving average starts when there are enough points', () => {

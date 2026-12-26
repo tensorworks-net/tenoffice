@@ -156,3 +156,24 @@ test('prefixes in the lists of markup compatibility are ours too', () => {
   expect(root.attributes['mc:Ignorable']).toBe('wps new');
   expect(child(root, 'mc:Choice')!.attributes['Requires']).toBe('wps');
 });
+
+test('pieces are taken while a file is read, and are not in the tree', () => {
+  const taken: unknown[] = [], source = '<a><row n="1"><row n="inner"/>x</row><b><row n="2"/></b><c/></a>';
+  const root = parseXml(source, {
+    isPiece: (name, parents) => name === 'row' && parents.length === 1,
+    take: (piece, parents) => { taken.push([piece.attributes['n'], piece.children.length, parents.map(({ name }) => name)]); },
+  });
+  expect(taken).toEqual([['1', 2, ['a']]]);
+  expect(serialize(root)).toBe('<a><b><row n="2"/></b><c/></a>');
+});
+
+test('elements that were taken do not count towards how many there may be', () => {
+  setLimits({ elements: 10 });
+  try {
+    const rows = '<row><c/><c/></row>'.repeat(20);
+    expect(() => parseXml(`<a>${rows}</a>`)).toThrow(XmlError);
+    expect(parseXml(`<a>${rows}</a>`, { isPiece: (name) => name === 'row', take: () => {} }).children).toEqual([]);
+  } finally {
+    setLimits(LIMITS);
+  }
+});

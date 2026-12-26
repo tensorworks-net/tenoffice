@@ -25,7 +25,13 @@ export interface ElementContext {
 
 // How wide a text is in a font, as CSS has it, and how far that goes up and down from the baseline: in this browser, which may well
 // show another font than the one that is asked for.
-export type Measure = (text: string, font: string, features: readonly string[]) => { readonly ascent: number; readonly descent: number; readonly width: number };
+export type Measure = (text: string, font: string, features: readonly string[]) => Letters;
+export interface Letters {
+  readonly ascent: number;
+  readonly descent: number;
+  readonly width: number;
+  readonly onPixels?: boolean;             // the browser has baselines only on whole pixels
+}
 
 // ---- tags and roles ----
 
@@ -179,10 +185,10 @@ function lineStyle({ text = '', look, baseline = 0, box, rtl: isLeftward }: Acce
   ].filter(Boolean).join(';');
 }
 
-// Where a browser puts the baseline in a line of this height: the letters in the middle, all in whole pixels.
-function baselineIn(height: number, letters: Omit<ReturnType<Measure>, 'width'>): number {
-  const ascent = Math.round(letters.ascent), descent = Math.round(letters.descent);
-  return ascent + Math.floor((height - ascent - descent) / 2);
+// Where a browser puts the baseline in a line of this height: the letters are in the middle.
+function baselineIn(height: number, letters: Letters): number {
+  const ascent = Math.round(letters.ascent), descent = Math.round(letters.descent), above = (height - ascent - descent) / 2;
+  return ascent + (letters.onPixels ? Math.floor(above) : above);
 }
 
 // ---- for all of them ----
@@ -193,7 +199,7 @@ export const CLASS = 'tenoffice-access';
 // that finds one marks its place. Not even colors that a user forces on all pages may make them visible, for the page below them
 // is drawn in its own.
 export const RULES = `
-.${CLASS} { position: absolute; left: 0; top: 0; transform-origin: 0 0; content-visibility: auto; }
+.${CLASS} { position: absolute; left: 0; top: 0; transform-origin: 0 0; contain: layout style; }
 .${CLASS}.${CLASS} * { all: unset; tab-size: 0; text-rendering: geometricPrecision; }
 .${CLASS}, .${CLASS}.${CLASS} * { color: transparent; forced-color-adjust: none; text-decoration-color: transparent; }
 .${CLASS}.${CLASS} :is(div, p, ul, ol, li, h1, h2, h3, h4, h5, h6) { display: block; }

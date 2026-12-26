@@ -6,6 +6,8 @@ import type { Presets } from '../../core/drawing/geometry/presets.ts';
 import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
 import { cellText } from '../../core/drawing/paint/table.ts';
 import { get, samePath, type Path } from '../../core/document/op.ts';
+import { PLACE } from '../../core/edit/shapes/selection.ts';
+import { listOf, objectOf } from '../../core/edit/shapes/shape.ts';
 import { entryOf } from '../../core/entries.ts';
 import { rangeOf, type TextContext, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
@@ -19,6 +21,7 @@ export { sheetAt };
 export interface SlideSelection {
   readonly slides: readonly Place[];       // ['slides', 3]
 }
+export const isSlideSelection = objectOf<SlideSelection>({ slides: listOf(PLACE) }, {}).is; // for `Presence`
 export const selectSlides = (...indexes: readonly number[]): SlideSelection => ({ slides: indexes.map((index) => ({ path: ['slides', index] })) });
 
 // The selected slides that there are, in their order.

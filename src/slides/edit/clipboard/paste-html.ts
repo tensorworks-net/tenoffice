@@ -19,7 +19,7 @@ export function pasteHtml(document: Presentation, list: Path, source: string | U
     return wide > 0 && high > 0 ? [{ media: addMedia(draft, piece.picture), width: wide, height: high, ...(piece.description && { description: piece.description }) }] : [];
   });
   const drawings = stacked(document, items, at), { ops, selection } = drawings.length === 1 && drawings[0]!.type === 'table' && !at ? insertDrawing(draft.document, list, drawings[0]!) : insert(draft.document, list, drawings);
-  draft.add(...ops);
+  draft.add(ops);
   return { ops: draft.ops, selection };
 }
 

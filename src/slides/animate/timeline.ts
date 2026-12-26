@@ -145,18 +145,29 @@ const sequences = remember((root: TimeNode, pieces: Pieces): readonly Sequence[]
 
 // ---- playing ----
 
-// All behaviors that say something at a moment, in the order in which they are applied.
-export function* actsAt(timing: Timing | undefined, moment: Moment, pieces: Pieces = whole): Generator<Act> {
+// How many of the first steps are over for good: what they have done stays the same however late it gets.
+export function stepsOver(timing: Timing | undefined, { step }: Moment, pieces: Pieces = whole): number {
+  const { steps } = sequencesOf(timing, pieces)[0]!, going = plansOf(timing)[0]?.steps.findIndex((entries, i) => steps[i]!.endless || entries.some(({ node }) => goesOn(node))) ?? -1;
+  return Math.max(0, Math.min(step, steps.length - 1, going < 0 ? Infinity : going));
+}
+// Films play on, and what follows an effect may wait for the next click.
+const goesOn = remember(({ type, followers, children }: TimeNode): boolean => type === 'command' || !!followers?.length || !!children?.some((child) => goesOn(child)));
+
+// All behaviors that say something at a moment, in the order in which they are applied: those of the slide's own steps `from`
+// one `to` before another and, unless it is given, those of the shapes that were clicked.
+export function* actsAt(timing: Timing | undefined, moment: Moment, pieces: Pieces = whole, from = 0, to = Infinity): Generator<Act> {
   const lengths = sequencesOf(timing, pieces);
   for (const [index, { trigger, steps }] of plansOf(timing).entries()) {
-    const now = trigger === undefined ? moment : entryOf(moment.triggered, trigger);
+    const now = trigger === undefined ? moment : to === Infinity ? entryOf(moment.triggered, trigger) : undefined;
     if (!now) continue;
     const at = (step: number): number => (trigger === undefined || step < 1 ? step : 1 + (step - 1) % (steps.length - 1)), last = trigger === undefined ? Math.min(now.step, steps.length - 1) : now.step;
     // Seconds since each step began. A click ends what is before it, however early it came.
     const since: number[] = [];
     since[last] = now.seconds;
     for (let step = last - 1; step >= 0; step--) since[step] = Math.max(since[step + 1]! + lengths[index]!.steps[at(step)]!.seconds, now.before?.[step] ?? 0);
-    for (let step = 0; step <= last; step++) for (const { node, begin } of steps[at(step)]!) yield* play(node, since[step]! - begin, { pieces, next: since[step + 1] ?? -1 });
+    for (let step = trigger === undefined ? from : 0; step <= last && step < to; step++) {
+      for (const { node, begin } of steps[at(step)]!) yield* play(node, since[step]! - begin, { pieces, next: since[step + 1] ?? -1 });
+    }
   }
 }
 

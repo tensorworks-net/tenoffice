@@ -2,6 +2,7 @@
 // and the documents here keep it. Both are trees of the same few things (fractions, roots, scripts, tables), but OMML
 // says of a sum or a pair of brackets what it is about, which MathML leaves to the order of things.
 import { entryOf } from '../../entries.ts';
+import { maxOf } from '../../lists.ts';
 import { child, elements, textContent, xml, type XmlElement } from '../../package/xml.ts';
 import { SPACES } from '../characters.ts';
 
@@ -212,7 +213,7 @@ function scripts(inner: Nodes, depth: number): XmlElement[] {
 }
 
 function table(rows: Nodes, aligns: readonly string[], depth: number): XmlElement {
-  const cells = rows.map((of) => [...elements(of)].slice(nameOf(of) === 'mlabeledtr' ? 1 : 0)), count = Math.max(1, ...cells.map(({ length }) => length));
+  const cells = rows.map((of) => [...elements(of)].slice(nameOf(of) === 'mlabeledtr' ? 1 : 0)), count = maxOf(cells.map(({ length }) => length), 1);
   const content = (cell: XmlElement | undefined): XmlElement => wrap('m:e', cell ? joined(row([...elements(cell)], depth + 1)) : []);
   if (count === 1) return xml('m:eqArr', null, cells.map(([cell]) => content(cell)));
   // Columns that meet two by two are equations that are lined up: in OMML that is said with an &.
@@ -282,7 +283,7 @@ function back(element: XmlElement, depth: number): XmlElement[] {
     }
     case 'm:m': return [math('mtable', { columnalign: columnsOf(props) }, [...elements(element, 'm:mr')].map((line) => math('mtr', null, [...elements(line, 'm:e')].map((cell) => math('mtd', null, whole(cell, depth))))))];
     case 'm:eqArr': {
-      const lines = [...elements(element, 'm:e')].map((line) => cutAtMarks([...elements(line)].filter(({ name }) => !name.endsWith('Pr')))), count = Math.max(1, ...lines.map(({ length }) => length));
+      const lines = [...elements(element, 'm:e')].map((line) => cutAtMarks([...elements(line)].filter(({ name }) => !name.endsWith('Pr')))), count = maxOf(lines.map(({ length }) => length), 1);
       const columnalign = count > 1 ? Array.from({ length: count }, (_, i) => (i % 2 ? 'left' : 'right')).join(' ') : undefined;
       return [math('mtable', { columnalign }, lines.map((cells) => math('mtr', null, cells.map((cell) => math('mtd', null, whole(wrap('m:e', cell), depth))))))];
     }

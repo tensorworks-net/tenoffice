@@ -2,7 +2,7 @@
 import type { OdfInput } from '../../core/odf/context.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import type { Embed } from '../../core/text/text.ts';
-import type { Comment } from '../model.ts';
+import type { AnchorPosition, Comment } from '../model.ts';
 import type { Change } from './changes.ts';
 import type { FieldSource } from './fields.ts';
 import type { ListBook } from './lists.ts';
@@ -21,6 +21,7 @@ export interface OdtShared {
   readonly count: (what: string) => number; // for ids: 1, 2, 3…
   readonly repeats: { left: number };      // cells that are only there because the file says "so many times"
   readonly marksNumbers: boolean;          // numbers are formatted as the ends of their paragraphs are
+  readonly countsFrom: AnchorPosition['above']; // what drawings are placed in a paragraph by
   readonly room: () => number;             // how wide the text is on the first page
 }
 

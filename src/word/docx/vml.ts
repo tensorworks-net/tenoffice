@@ -2,6 +2,7 @@
 // is in the style of the shape and in w10:wrap, as [MS-OI29500] and the files themselves have it. Shapes that have been
 // changed are written as DrawingML; objects go on being VML, for Word has nothing else for them.
 import type { Drawing, Shape } from '../../core/drawing/model.ts';
+import { withEditedCharts } from '../../core/drawing/object-charts.ts';
 import { VmlReader, writeVmlObject, type VmlDrawing } from '../../core/ole/vml/index.ts';
 import { length, truth } from '../../core/ole/vml/values.ts';
 import { resolveColor, toHex } from '../../core/color.ts';
@@ -139,7 +140,7 @@ export function writePict(embed: InlineDrawing, number: () => number, context: W
     if (isElement(kept)) return withTexts(kept, textsIn(drawing), context);
   }
   if (rule) return xml('w:pict', null, writeRule(drawing, rule));
-  if (drawing.type !== 'object') return undefined;
+  if (drawing.type !== 'object' || withEditedCharts(drawing) !== drawing) return undefined;
   const { width = 0, height = 0 } = drawing.frame ?? {}, content = writeVmlObject(drawing, number(), context);
   return xml('w:object', { 'w:dxaOrig': fromTwips(width), 'w:dyaOrig': fromTwips(height) }, anchor ? content.map((element) => (element.name === 'v:shape' ? placed(element, anchor, margin) : element)) : content);
 }

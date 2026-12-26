@@ -1,8 +1,8 @@
 // Our first slides beside the pictures that PowerPoint itself saved of them in its files: small ones, but the only word we
 // have from it on colors, gradients, effects and WordArt. `./dev long node tools/drawing/thumbnails.ts [part of a path]…
 // [--app slides] [--every 1] [--width 300] [--worst 48] [--out ../tmp/thumbnails.jpg]` says how alike they are, the least
-// first, and draws so many of these pairs, ours on the left, 24 in a picture: thumbnails.jpg, thumbnails-2.jpg… A thumbnail
-// may be older than its file: programs that change a file later leave it as it was.
+// first, and draws so many of these pairs, ours on the left, 24 in a picture: thumbnails.jpg, thumbnails-2.jpg… Programs that
+// change a file later leave its thumbnail as it was: what changed.ts finds to be so is listed by itself, or shown with --changed.
 //
 // `--app word` and `--app sheets` do it with the first pages of theirs. There are fewer, but many of them are metafiles,
 // in which every line of text stands where Word has put it. `--app ppt`, `doc` and `xls` do it with the old formats.
@@ -23,12 +23,14 @@ import { imagesIn, loadImages } from '../../src/core/paint/images.ts';
 import type { Page } from '../../src/core/paint/scene.ts';
 import { likeness } from '../compare/pictures.ts';
 import { openDocument, pagesOf } from '../documents.ts';
+import { toDisplayable } from '../../src/core/image/displayable.ts';
 import { canvas, decodeImage, newCanvas } from '../environment.ts';
 import { labFonts } from '../lab-fonts.ts';
+import { changeOf } from './changed.ts';
 import { fontsFor } from '../../src/core/fonts/index.ts';
 
 const { values, positionals: names } = parseArgs({ allowPositionals: true, options: {
-  app: { type: 'string', default: 'slides' }, every: { type: 'string', default: '1' }, width: { type: 'string', default: '300' }, worst: { type: 'string', default: '48' }, out: { type: 'string', default: '../tmp/thumbnails.jpg' },
+  app: { type: 'string', default: 'slides' }, every: { type: 'string', default: '1' }, width: { type: 'string', default: '300' }, worst: { type: 'string', default: '48' }, changed: { type: 'boolean' }, out: { type: 'string', default: '../tmp/thumbnails.jpg' },
 } });
 const root = join(homedir(), 'tenoffice/corpus'), width = Number(values.width), GAP = 4, LABEL = 14, SHARP = 2, PER_SHEET = 24;
 const fonts = labFonts({ likeOffice: true, lineMeasures: 'windows', substitutes: {} }); // these pictures have Office's lines and fonts, not LibreOffice's
@@ -37,6 +39,8 @@ type Drawable = ReturnType<typeof canvas>['canvas'];
 interface Pair {
   readonly name: string;
   readonly like: number;
+  readonly change?: string;                // see changed.ts
+  readonly isMetafile: boolean;
   readonly picture: Uint8Array;            // not the canvas itself: hundreds of them take too much memory
 }
 
@@ -74,9 +78,9 @@ function oldThumbnail(summary: Uint8Array | undefined): Media | undefined {
   return undefined;
 }
 
-async function firstPage(data: Uint8Array, name: string): Promise<Drawable | undefined> {
-  const opened = await openDocument(data, name), own = fontsFor(opened.document, fonts), [page] = await pagesOf(opened, { fonts: own, fileName: basename(name) });
-  return page && painted(page, opened.document.media, SHARP * width, own);
+async function firstPage(data: Uint8Array, name: string) {
+  const { document, ...opened } = await openDocument(data, name), own = fontsFor(document, fonts), [page] = await pagesOf({ document, ...opened }, { fonts: own, fileName: basename(name) });
+  return page && { document, page: page.scene, ours: await painted(page, document.media, SHARP * width, own) };
 }
 
 async function painted({ width, height, scene }: Page, media: Readonly<Record<string, Media>>, across: number, own: Fonts = fonts): Promise<Drawable> {
@@ -92,21 +96,23 @@ async function pairOf(name: string): Promise<Pair | undefined> {
   const data = new Uint8Array(readFileSync(join(root, name))), hash = createHash('sha1').update(data).digest('hex');
   if ((!isZip(data) && !isCfb(data)) || seen.has(hash)) return undefined;
   seen.add(hash);
-  const thumbnail = thumbnailOf(data), ours = thumbnail && await firstPage(data, name);
-  if (!ours) return undefined;
+  const thumbnail = thumbnailOf(data), first = thumbnail && await firstPage(data, name);
+  if (!first) return undefined;
+  const { ours, document, page } = first, shown = await toDisplayable(thumbnail, fonts), metafile = shown && 'scene' in shown ? shown.scene : undefined;
+  const change = changeOf({ name: basename(name).replace(/\.\w+$/, ''), document, page, ...(isZip(data) && { source: Package.read(data) }), ...(metafile && { picture: metafile }) });
   const height = Math.round(ours.height / SHARP), { canvas: picture, context } = canvas(2 * width + GAP, height + LABEL);
   const put = (image: unknown, x: number) => {
     context.drawImage(image as Parameters<typeof context.drawImage>[0], x, LABEL, width, height);
     return context.getImageData(x, LABEL, width, height);
   };
-  const page = { width: ours.width, height: ours.height }, scene = [{ type: 'image', image: 'thumbnail', bounds: { x: 0, y: 0, ...page } }] as const;
-  const like = likeness(put(ours, 0), put(await painted({ ...page, scene }, { thumbnail }, ours.width), width + GAP));
+  const size = { width: ours.width, height: ours.height }, scene = [{ type: 'image', image: 'thumbnail', bounds: { x: 0, y: 0, ...size } }] as const;
+  const like = likeness(put(ours, 0), put(await painted({ ...size, scene }, { thumbnail }, ours.width), width + GAP));
   context.fillStyle = 'black';
   context.font = '11px sans-serif';
   context.fillText(`${basename(name)} ${like.toFixed(3)}`, 0, LABEL - 3);
   context.strokeStyle = '#ccc';
   for (const x of [0, width + GAP]) context.strokeRect(x, LABEL, width, height);
-  return { name, like, picture: picture.toBuffer('image/png') };
+  return { name, like, isMetafile: metafile !== undefined, ...(change && { change }), picture: picture.toBuffer('image/png') };
 }
 
 const pairs: Pair[] = [];
@@ -119,9 +125,12 @@ for (const name of files) {
     if (pair) pairs.push(pair);
   } catch (error) { console.log('failed', name, String(error).slice(0, 200)); }
 }
-pairs.sort((a, b) => a.like - b.like);
-for (const { name, like } of pairs) console.log(like.toFixed(3), name);
-console.log(`${pairs.length} pairs, on average ${(pairs.reduce((sum, { like }) => sum + like, 0) / (pairs.length || 1)).toFixed(3)}`);
+const average = (some: readonly Pair[]): string => `${some.length} pairs, on average ${(some.reduce((sum, { like }) => sum + like, 0) / (some.length || 1)).toFixed(3)}`;
+const sorted = pairs.toSorted((a, b) => a.like - b.like), changed = sorted.filter(({ change }) => change), same = sorted.filter(({ change }) => !change);
+for (const { name, like, change } of changed) console.log(like.toFixed(3), name, `changed: ${change}`);
+console.log(`Changed since: ${average(changed)}\n`);
+for (const { name, like, isMetafile } of same) console.log(like.toFixed(3), name, isMetafile ? 'metafile' : '');
+console.log(average(same));
 
 // Two pairs beside each other, as many rows as it takes.
 async function sheet(some: readonly Pair[], file: string): Promise<void> {
@@ -137,5 +146,5 @@ async function sheet(some: readonly Pair[], file: string): Promise<void> {
   writeFileSync(file, all.toBuffer('image/jpeg'));
 }
 
-const worst = pairs.slice(0, Number(values.worst));
+const worst = (values.changed ? changed : same).slice(0, Number(values.worst));
 for (let i = 0; i < worst.length; i += PER_SHEET) await sheet(worst.slice(i, i + PER_SHEET), i ? values.out.replace(/(?=\.\w+$)/, `-${i / PER_SHEET + 1}`) : values.out);

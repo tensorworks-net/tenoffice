@@ -1,5 +1,6 @@
 // Drawings as items to paint. `paintDrawing` gives a drawing where its frame says, in the coordinates of what it is in.
 import type { DiagramFrame, Effects, Fill, Frame, Drawing, GradientFill, Group, ImageFill, Line, Shape, ShapeLook } from '../model.ts';
+import { withEditedCharts } from '../object-charts.ts';
 import { resolveColor, type Rgba } from '../../color.ts';
 import { equal } from '../../equal.ts';
 import { sceneBounds, transformRect } from '../../paint/bounds.ts';
@@ -10,17 +11,13 @@ import { drawnShapes } from '../diagram-shapes.ts';
 import { transformPath } from '../geometry/path.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
 import { frameInParent, frameMatrix, NO_FRAME } from '../geometry/transform.ts';
-import { isOld } from './depth/scene.ts';
-import { inSpace, litFace, litLine, spaceOf } from './depth/space.ts';
 import { innerEffects, outerEffects } from './effects.ts';
 import type { DrawingEnvironment, SharedFill } from './environment.ts';
 import { fillItem, imageItem } from './fill.ts';
 import { resolveLook, shadeColor, type ResolvedLook } from './look.ts';
 import { lineItems } from './outline.ts';
 import { asListStyle, shapeParagraphs } from './paragraphs.ts';
-import { paintTable } from './table.ts';
 import { paintText, textBox, textLayout } from './text.ts';
-import { paintWarped } from './warp.ts';
 
 const present = (items: readonly (Item | undefined)[]): Item[] => items.filter((item) => item !== undefined);
 
@@ -40,7 +37,7 @@ export function asGroup(diagram: DiagramFrame, environment: DrawingEnvironment):
 export function paintDrawing(drawing: Drawing, environment: DrawingEnvironment, place = drawing.frame): Scene {
   if (drawing.hidden || !place) return [];
   const frame = place.width >= 0 && place.height >= 0 ? place : { ...place, width: Math.max(0, place.width), height: Math.max(0, place.height) }; // damaged files
-  const items = contentOf(drawing, environment, frame);
+  const items = contentOf(withEditedCharts(drawing), environment, frame);
   if (!items.length) return [];
   const { link, decorative } = drawing, alt = drawing.description?.trim() || drawing.title?.trim(), bounds = transformRect(frameMatrix(frame), { x: 0, y: 0, width: frame.width, height: frame.height });
   const figure = drawing.type === 'shape' || drawing.type === 'group' ? alt && !hasText(drawing) : drawing.type !== 'table';
@@ -67,7 +64,7 @@ function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Fra
     case 'picture': return pictured(drawing.image, drawing);
     case 'group': return paintGroup(drawing, frame, environment);
     case 'chart': return at(environment.chart?.(drawing.chart, width, height, environment) ?? []);
-    case 'table': return paintTable(drawing, environment, frame);
+    case 'table': return environment.tables?.paintTable(drawing, environment, frame) ?? [];
     case 'object': return drawing.instead ? paintShape(drawing.instead, frame, environment) : pictured(drawing.image, drawing.look);
     case 'ink': {
       const item = drawing.image && imageItem(drawing.image, { x: 0, y: 0, width, height }, environment);
@@ -129,7 +126,7 @@ const painted = new WeakMap<Drawing, { readonly environment: DrawingEnvironment;
 function paintShape(shape: Shape, frame: Frame, environment: DrawingEnvironment): Scene {
   const look: ShapeLook = shape.backgroundFill && environment.background ? { ...shape, fill: BACKGROUND } : shape;
   const text = (): Scene => {
-    const warped = shape.body?.warp && paintWarped(shape, frame, environment);
+    const warped = shape.body?.warp && environment.warp?.(shape, frame, environment);
     if (warped) return [{ type: 'group', items: warped, tag: { role: 'Figure', alt: plainText(shape.text!) } }]; // its letters are paths
     if (environment.shapeText && (shape.text || shape.textFlow)) return shapeText(shape, frame, environment, environment.shapeText);
     return paintText(textLayout(shape, environment, frame), shape.body, environment, isTitle(shape) ? 'H1' : 'P');
@@ -150,24 +147,24 @@ const BACKGROUND: Fill = { type: 'group' };  // found in `environment.background
 function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironment, image?: ImageFill, text?: () => Scene): Scene {
   const box: Rect = { x: 0, y: 0, width: frame.width, height: frame.height }, matrix = frameMatrix(frame);
   const geometry = resolveGeometry(look.geometry, frame.width, frame.height, environment.presets), resolved = resolveLook(look, environment);
-  const { effects, line, scene3d } = resolved, space = spaceOf(scene3d, frame), written = space?.isTurnedAway && space.depth.extrusion ? [] : text?.() ?? [];
+  const { effects, line, scene3d } = resolved, space = environment.space?.(scene3d, frame), written = space?.isTurnedAway && space.depth.extrusion ? [] : text?.() ?? [];
   const edges = geometry.paths.filter((path) => path.fill !== 'none').map(({ path }) => path);
   let items = present([...fillItems(look, geometry, resolved, frame, box, environment), ...(image ? [pictureItem(image, look, geometry, box, environment)] : [])]);
   if (effects?.value.overlay && items.length) items = [{ type: 'group', items: [...items, ...overlaid(effects.value.overlay, geometry, frame, box, effects.environment)] }];
-  const outlined = items.length ? edges : [], drawn = space && isOld(space.depth) ? [] : outlines(line, geometry, box, frame);
+  const outlined = items.length ? edges : [], drawn = space?.isOld ? [] : outlines(line, geometry, box, frame);
   let inner = effects ? innerEffects(effects.value, box, effects.environment) : [];
   if (space?.depth.bevel && items.length) {
-    items = [solidBody(items, inner.filter(({ type }) => type === 'innerShadow'), (opaque) => litFace(space, opaque, edges, matrix, drawn.length ? line?.value.width : 0))];
+    items = [solidBody(items, inner.filter(({ type }) => type === 'innerShadow'), (opaque) => space.face(opaque, edges, matrix, drawn.length ? line?.value.width : 0))];
     inner = inner.filter(({ type }) => type !== 'innerShadow');
-  } else if (space) items = litFace(space, items, edges, matrix);
+  } else if (space) items = space.face(items, edges, matrix);
   if (space?.depth.bevel) inner = inner.filter(({ type }) => type !== 'softEdge'); // PowerPoint has none on beveled ones
-  items.push(...(space ? litLine(space, drawn, matrix) : drawn));
+  items.push(...space?.line(drawn, matrix) ?? drawn);
   if (inner.length && items.length) items = [{ type: 'group', items, effects: inner }];
   let all: Scene = [...(items.length ? [{ type: 'group', items, transform: matrix } as const] : []), ...written];
   if (!all.length) return all;
   const turning = effects ? outerEffects(effects.value, box, effects.environment, true) : [];
   if (turning.length) all = [{ type: 'group', items: [{ type: 'group', items: all, transform: invertMatrix(matrix) }], transform: matrix, effects: turning }];
-  if (space) all = inSpace(space, all, outlined.map((path) => transformPath(path, matrix)), lineColor(line), environment);
+  if (space) all = space.place(all, outlined.map((path) => transformPath(path, matrix)), lineColor(line), environment);
   const upright = effects ? outerEffects(effects.value, space ? sceneBounds(all) : transformRect(matrix, box), effects.environment, false) : [];
   return upright.length ? [{ type: 'group', items: all, effects: upright }] : all;
 }

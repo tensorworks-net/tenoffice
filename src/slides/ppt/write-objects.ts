@@ -3,6 +3,7 @@
 import type { Media, OfficeDocument, Warning } from '../../core/document/document.ts';
 import type { MediaPlayback, ObjectFrame } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
+import { pathOf } from '../../core/ole/addresses.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import { isCfb, writeCfb } from '../../core/package/cfb.ts';
 import { zlib } from '../../core/package/deflate.ts';
@@ -57,7 +58,7 @@ export class ObjectWriter {
     const jump = JUMPS.indexOf(jumpOf(action));
     if (jump > 0) return write(ACTION.jump, { jump, to: Object.entries(LINKED_JUMPS).find(([, name]) => name === JUMPS[jump])?.[0] === undefined ? 0xff : jump - 1 });
     if (action.startsWith('ppaction://macro')) return write(ACTION.macro, { name: wanted.get('name') ?? '' });
-    if (action.startsWith('ppaction://program')) return url ? write(ACTION.program, { name: url }) : undefined;
+    if (action.startsWith('ppaction://program')) return url ? write(ACTION.program, { name: pathOf(url) }) : undefined;
     if (action.startsWith('ppaction://ole')) return write(ACTION.ole, { verb: Number(wanted.get('verb')) & 255 });
     if (action.startsWith('ppaction://media')) return write(ACTION.media, {});
     if (action.startsWith('ppaction://customshow')) {
@@ -69,7 +70,7 @@ export class ObjectWriter {
     if (!url && anchor === undefined) return undefined;
     const [target = '', ...rest] = (url ?? '').split('#'), location = url === undefined ? anchor : rest.length ? rest.join('#') : undefined;
     const to = action.startsWith('ppaction://hlinkpres') ? TO.presentation : action.startsWith('ppaction://hlinkfile') ? TO.file : TO.url;
-    return write(ACTION.link, { reference: this.#link({ ...(target && { target }), ...(location !== undefined && { location }), friendly: url ?? anchor! }, link.tooltip), to });
+    return write(ACTION.link, { reference: this.#link({ ...(target && { target: pathOf(target) }), ...(location !== undefined && { location }), friendly: url ?? anchor! }, link.tooltip), to });
   }
 
   #link(names: Partial<Record<keyof typeof LINKED, string>>, tooltip: string | undefined): number {
@@ -106,8 +107,8 @@ export class ObjectWriter {
     if (url === undefined && !sound) return undefined;
     const id = ++this.#last, atom = writeRecord(T.ExMedia, bytes('u4 u2 u2', id, 0, 0));
     if (url === undefined) this.#listed.push(writeContainer(T.ExWavEmbedded, [atom, writeRecord(T.ExWavEmbeddedAtom, bytes('u4', sound, 0), { version: 1, instance: 1 })]));
-    else if (kind === 'video') this.#listed.push(writeContainer(/\.avi$/i.test(url) ? T.ExAviMovie : T.ExMciMovie, [writeContainer(T.ExVideo, [atom, string(0, url)])]));
-    else this.#listed.push(writeContainer(/\.midi?$/i.test(url) ? T.ExMidi : T.ExWavLink, [atom, string(0, url)]));
+    else if (kind === 'video') this.#listed.push(writeContainer(/\.avi$/i.test(url) ? T.ExAviMovie : T.ExMciMovie, [writeContainer(T.ExVideo, [atom, string(0, pathOf(url))])]));
+    else this.#listed.push(writeContainer(/\.midi?$/i.test(url) ? T.ExMidi : T.ExWavLink, [atom, string(0, pathOf(url))]));
     return id;
   }
 

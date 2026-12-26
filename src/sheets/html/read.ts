@@ -12,6 +12,7 @@ import { cssLength } from '../../core/html/values.ts';
 import { elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
 import { type Inline } from '../../core/text/text.ts';
 import { equal } from '../../core/equal.ts';
+import { append, maxOf } from '../../core/lists.ts';
 import { createSheet, createWorkbook, sheetName } from '../create.ts';
 import { internFormat } from '../format.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
@@ -64,7 +65,7 @@ function sheetsOfArchive(page: HtmlPage): { readonly page: HtmlPage; readonly na
       element.name === 'link' && element.attributes.id === 'shLink' && element.attributes.href
         ? page.resource(element.attributes.href)
         : undefined;
-    if (part) found.push({ page: { root: openPage(part.data, NOTES).root, resource: page.resource }, name: '' });
+    if (part) found.push({ page: { ...openPage(part.data, NOTES), resource: page.resource }, name: '' });
     for (const inner of elements(element)) look(inner);
   };
   look(page.root);
@@ -220,7 +221,7 @@ class SheetMaker {
         }
         if (child.name === 'table') {
           end();
-          boxes.push(...this.#table(inner));
+          append(boxes, this.#table(inner));
           continue;
         }
         const link = child.name === 'a' ? child.attributes.href : undefined,
@@ -338,7 +339,7 @@ class SheetMaker {
         else if (element.name === 'thead') look(styled, heads);
         else if (element.name === 'tfoot') look(styled, feet);
         else if (element.name === 'tbody' || element.name === 'form') look(styled, list);
-        else if (element.name === 'caption') boxes.push(...this.boxesIn(styled, false));
+        else if (element.name === 'caption') append(boxes, this.boxesIn(styled, false));
         else if (element.name === 'colgroup') {
           const inner = [...elements(element)].filter(({ name }) => name === 'col');
           if (inner.length) look(styled, list);
@@ -425,7 +426,7 @@ class TableBox implements Box {
     );
     this.#columnStarts = starts(
       width,
-      this.#cells.map(({ column, columns: count, boxes }) => [column, count, Math.max(1, ...boxes.map((box) => box.width))]),
+      this.#cells.map(({ column, columns: count, boxes }) => [column, count, maxOf(boxes.map((box) => box.width), 1)]),
     );
   }
 

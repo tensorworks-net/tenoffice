@@ -2,14 +2,12 @@
 // office documents ask for: features, kerning, marks, joined scripts, and the scripts of India and around it in syllables.
 import { mirrored } from '../text/unicode/bidi.ts';
 import { JOINED_FORMS, joinedForms } from './arabic.ts';
+import { extra } from './extras.ts';
 import type { Positioning } from './gpos.ts';
-import { shapeIndic, splitMatra, SYLLABLE_FORMS } from './indic.ts';
 import type { Substitution } from './gsub.ts';
-import { shapeKhmer, shapeMyanmar, splitKhmer } from './khmer-myanmar.ts';
 import type { FeatureLookups, GlyphClasses, LookupTable, ShapedGlyph } from './lookups.ts';
 import { MARK } from './lookups.ts';
-import { shapeUniversal, splitVowel } from './universal.ts';
-import { languageTag, scriptRuns, type Script } from './scripts.ts';
+import { languageTag, scriptRuns, type Script, SYLLABLE_FORMS } from './scripts.ts';
 
 // A glyph where it is to be drawn, in the units of the font. `x` and `y` move it from where the pen is, `advance` moves
 // the pen. The list is from left to right, whichever way the text runs.
@@ -67,6 +65,7 @@ function shapeRun(font: Shapeable, text: string, start: number, script: Script,
   if (substitution) {
     const { table, applier } = substitution, found = table.featuresFor(script.tags, tag);
     applier.start(glyphs);
+    const inSyllables = script.rules && script.rules !== 'arabic' && script.rules !== 'thai' ? extra('syllables')?.shape[script.rules] : undefined;
     const stage = (names: readonly string[], required = false): void =>
       applyStage(found, names, required, (index, feature) => applier.apply(index, glyphs, feature));
     if (script.rules === 'arabic') {
@@ -76,11 +75,10 @@ function shapeRun(font: Shapeable, text: string, start: number, script: Script,
       for (const form of FORMS) stage(form);
       stage(REQUIRED);
       stage(wanted(AFTER_JOINING));
-    } else if (script.rules && script.rules !== 'thai') {
+    } else if (inSyllables) {
       stage(FIRST, true);
       const asked = new Map<string, boolean>();
-      const shapers = { indic: shapeIndic, khmer: shapeKhmer, myanmar: shapeMyanmar, universal: shapeUniversal };
-      const shaped = shapers[script.rules](glyphs, {
+      const shaped = inSyllables(glyphs, {
         apply: (names, some) => applyStage(found, names, false, (index, feature) => applier.apply(index, some, feature)),
         would: (feature, some) => {
           const key = `${feature} ${some.map(({ glyph }) => glyph).join()}`;
@@ -180,7 +178,7 @@ const marks = new Map<number, boolean>();
 const mayCompose = (code: number): boolean => code >= 0x300 && ((code >= 0x1161 && code < 0x11c3) || isMarkCode(code));
 
 function toGlyphs(font: Shapeable, text: string, start: number, { rules }: Script, rtl: boolean): ShapedGlyph[] {
-  const glyphs: ShapedGlyph[] = [];
+  const glyphs: ShapedGlyph[] = [], partsOf = rules && rules !== 'arabic' && rules !== 'thai' ? extra('syllables')?.split[rules] : undefined;
   const add = (code: number, cluster: number, glyph = font.glyph(code)): void => {
     glyphs.push({ glyph, code, cluster, features: undefined, ligature: 0, component: 0, parts: 1, advance: 0, x: 0, y: 0,
       attached: 0, hangs: 0 });
@@ -199,7 +197,7 @@ function toGlyphs(font: Shapeable, text: string, start: number, { rules }: Scrip
       const special = (code <= 0xfe0f || code >= 0xe0100) && font.variation(last.code, code);
       if (special) { last.glyph = special; continue; }
     }
-    const split = rules === 'indic' ? splitMatra(code) : rules === 'khmer' ? splitKhmer(code) : rules === 'universal' ? splitVowel(code) : undefined;
+    const split = partsOf?.(code);
     if (split?.every((part) => font.glyph(part))) { for (const part of split) add(part, cluster); continue; }
     // one glyph for a letter and its accent, if there is
     if (last && mayCompose(code) && !isIgnorable(code) && !(rules === 'indic' && isMarkCode(last.code))) {

@@ -1,5 +1,6 @@
 // What is selected in a workbook, and what every command begins and ends with.
 import type { Edit, Op, Path } from '../../core/document/op.ts';
+import { isPlainObject } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { NORMAL } from '../format.ts';
@@ -16,6 +17,14 @@ export interface SheetSelection {
   readonly path: Path;                     // ['sheets', 2]
   readonly ranges: string;                 // 'B2:C9 E5'
   readonly active: string;                 // 'B2', in one of them
+}
+
+// Whether something is one that somebody else has sent: for `Presence`.
+export function isSheetSelection(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  const { path, ranges, active } = value as Partial<SheetSelection>;
+  return Array.isArray(path) && path.length === 2 && path[0] === 'sheets' && Number.isSafeInteger(path[1]) &&
+    typeof ranges === 'string' && ranges.length < 10_000 && parseRanges(ranges).length > 0 && typeof active === 'string' && parseCell(active) !== undefined;
 }
 
 export type SheetCommand = Edit<SheetSelection>;
@@ -132,10 +141,9 @@ function withoutSpilled(grid: Grid, changes: readonly CellChange[]): readonly Ce
     return change !== undefined && !says(change[2], grid.cell(row, column));
   };
   for (const { row, column, area } of spills) {
-    const filled = [...grid.cells(area)], isFew = changes.length < heightOf(area) * widthOf(area);
-    const places = isFew ? changes.filter(([r, c]) => isIn(area, r, c)) : filled;
-    if (!places.some(([r, c]) => isChanged(r, c))) continue;
-    for (const [r, c, old] of filled) {
+    const isFew = changes.length < heightOf(area) * widthOf(area);
+    if (!(isFew ? changes.some(([r, c]) => isIn(area, r, c) && isChanged(r, c)) : somewhere(area, isChanged))) continue;
+    for (const [r, c, old] of grid.cells(area)) {
       const now = cells.has(keyOf(r, c)) ? cells.get(keyOf(r, c))![2] : old, isFormula = r === row && c === column;
       if (!now || !says(now, old) || (isFormula ? !now.dynamic : now.formula !== undefined)) continue;
       const { value: _, array: _array, format, ...rest } = now;
@@ -143,6 +151,11 @@ function withoutSpilled(grid: Grid, changes: readonly CellChange[]): readonly Ce
     }
   }
   return [...cells.values()];
+}
+
+function somewhere({ top, left, bottom, right }: CellRange, is: (row: number, column: number) => boolean): boolean {
+  for (let row = top; row <= bottom; row++) for (let column = left; column <= right; column++) if (is(row, column)) return true;
+  return false;
 }
 
 // The same for formulas whose cells are about to go different ways: moved without the others, a typed value beside their new

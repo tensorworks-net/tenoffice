@@ -8,6 +8,7 @@ import { analyze, hasEmphasis, type Analysis, type Item } from './analyze.ts';
 import { Filler, TOLERANCE, type Cursor, type Filled, type Placed } from './fill.ts';
 import { fontExtent, lineBox, type Extent, type LineBox } from './height.ts';
 import { graphemes, letterCount } from './characters.ts';
+import { partJoined } from './joining.ts';
 import { settingOf, symbolFamily } from './setting.ts';
 
 export function layoutParagraph(paragraph: LayoutParagraph, options: LayoutOptions): ParagraphLayout {
@@ -334,9 +335,10 @@ class ParagraphLayouter {
     tab: TabStop | undefined): Part {
     const { style, inline, font, options, part = inline } = item, scene = 'scene' in part ? part.scene : undefined, isText = item.kind === 'text';
     const spacing = (item.spacing ?? style.spacing ?? 0) + (extra?.spacing ?? 0), leader = tab?.leader && LEADERS[tab.leader];
+    const text = isText ? item.shows ?? this.analysis.shown.slice(start, end) : '', drawn = isText && item.shows === undefined ? partJoined(this.analysis.shown, start, end) : text;
     const fragment: Part['fragment'] = {
       kind: item.kind, start, end, width, style,
-      ...(isText && { text: item.shows ?? this.analysis.shown.slice(start, end), features: options.features }),
+      ...(isText && { text, ...(drawn !== text && { drawn }), features: options.features }),
       ...((isText || item.kind === 'tab') && { font, metrics: item.metrics }),
       ...(leader && { leader: this.leaderOf(item, leader, width) }),
       ...(level & 1 && { rtl: true }), ...(spacing && { spacing }), ...(extra?.wordSpacing && { wordSpacing: extra.wordSpacing }),

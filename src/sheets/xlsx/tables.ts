@@ -3,7 +3,7 @@ import { attribute, child, elements, textContent, xml, type XmlElement } from '.
 import type { CellFormat, SheetTable } from '../model.ts';
 import { keepText, leftover, mergeExtra, sorted } from './extra.ts';
 import {
-  attributesOf, escape, escapeInline, flag, isYes, plain, readFields, text, unescape, unless, writeFields, type Codec,
+  attributesOf, escape, escapeInline, flag, isYes, plain, readFields, refs, text, unescape, unless, writeFields, type Codec,
   type Fields,
 } from './fields.ts';
 import { readFilter, readSort, writeFilter, writeSort, type Differentials } from './filters.ts';
@@ -12,7 +12,7 @@ import { readFormula, writeFormula } from './formula.ts';
 type Column = SheetTable['columns'][number];
 
 const TABLE: Fields<SheetTable> = {
-  range: ['ref', plain],
+  range: ['ref', refs],
   comment: ['comment', text],
   header: ['headerRowCount', { read: (value) => (value === '0' ? false : undefined), write: (has) => (has ? undefined : '0') }],
   totals: [

@@ -8,8 +8,7 @@ import { isElement, type XmlElement, type XmlNode } from '../../core/package/xml
 import { labelsOf } from '../resolve/index.ts';
 import { updateFields } from '../fields/index.ts';
 import { MAIN } from './parts.ts';
-import { readPackage } from './read.ts';
-import { fileOf, written } from './testing.ts';
+import { fileOf, readPackage, written } from './testing.ts';
 
 const r = (text: string, props = ''): string => `<w:r>${props && `<w:rPr>${props}</w:rPr>`}<w:t xml:space="preserve">${text}</w:t></w:r>`;
 const p = (content: string, props = ''): string => `<w:p>${props && `<w:pPr>${props}</w:pPr>`}${content}</w:p>`;

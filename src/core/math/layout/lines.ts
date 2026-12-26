@@ -1,6 +1,7 @@
 // An equation as lines. In a line of its own it is broken where it is too wide, in front of an operator, or where the
 // document says, and then its lines are lined up. In a line of text it is cut in pieces, which the line may be broken
 // between: there Word leaves the operator at the end of a line.
+import { maxOf } from '../../lists.ts';
 import type { Equation, Justify } from '../model.ts';
 import { assemble, at, type Box, type Part } from './box.ts';
 import { letterBox } from './glyphs.ts';
@@ -53,7 +54,7 @@ export function displayLines(equation: Equation, setting: Setting, { width: colu
   const { leftMargin, rightMargin, wrapIndent, wrapRight } = settings, room = Math.max(column - leftMargin - rightMargin, size * 3);
   const lines = manualLines(atoms).flatMap((line) => (widthOf(line.atoms) > room ? wrapped(line, room, wrapRight ? 0 : wrapIndent, setting) : [line]));
   const boxes = lines.map((line) => placed(line.atoms, size)), first = operatorPlaces(lines[0]!.atoms), marks = lines.map((line) => markPlace(line.atoms));
-  const most = Math.max(0, ...marks.map((mark) => mark ?? 0));
+  const most = maxOf(marks.map((mark) => mark ?? 0), 0);
   const indents = lines.map(({ under, further }, i) => (further ? (wrapRight ? Math.max(0, room - boxes[i]!.width) : wrapIndent)
     : under !== undefined ? first[under - 1] ?? wrapIndent : marks[i] === undefined ? 0 : most - marks[i]));
   const lined = lines.some(({ further, under }, i) => further || under !== undefined || marks[i] !== undefined);
@@ -118,7 +119,7 @@ const markPlace = (atoms: readonly SpacedAtom[]): number | undefined => placesOf
 
 function justified(boxes: readonly Box[], indents: readonly number[], justify: Justify, column: number, setting: Setting): readonly Box[] {
   const { env: { face, settings: { leftMargin, rightMargin } } } = setting, size = sizeOf(setting), finite = Number.isFinite(column);
-  const widest = Math.max(...boxes.map((box, i) => box.width + indents[i]!)), room = finite ? column - leftMargin - rightMargin : widest;
+  const widest = maxOf(boxes.map((box, i) => box.width + indents[i]!)), room = finite ? column - leftMargin - rightMargin : widest;
   const free = (width: number): number => Math.max(0, room - width), left = finite ? leftMargin : 0;
   const start = (box: Box, indent: number): number => {
     switch (justify) {

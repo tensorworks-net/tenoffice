@@ -7,6 +7,7 @@ import type { Element, Role, Structure } from './structure.ts';
 const ROLES: Partial<Record<AccessRole, Tag['role']>> = {
   paragraph: 'P', table: 'Table', row: 'TR', cell: 'TD', columnHeader: 'TH', rowHeader: 'TH', picture: 'Figure', note: 'Note',
 };
+const HEADINGS = ['H1', 'H2', 'H3', 'H4', 'H5', 'H6'] as const;
 const ASIDE: ReadonlySet<AccessRole> = new Set(['header', 'footer', 'comments']);
 
 // Gives the elements by the tags of the groups that show them, in their order: something may be on a page twice.
@@ -50,11 +51,15 @@ export function planPage(page: AccessNode, structure: Structure): Map<string, El
 }
 
 const isList = ({ role }: Element): boolean => role === 'L';
-const goesOn = ({ continued, children: [item] = [] }: AccessNode): boolean => continued ?? item?.children?.[0]?.continued ?? false;
+// It says so itself where the page ends between two items; else the first paragraph in it does, on whichever level.
+function goesOn({ continued, children: [item] = [] }: AccessNode): boolean {
+  const first = item?.children?.[0];
+  return continued ?? (first?.role === 'list' ? goesOn(first) : first?.continued) ?? false;
+}
 
 // A group that something shows as a whole is a picture with text in it: a diagram.
 function roleOf({ role, level = 1, tag }: AccessNode): Role | undefined {
-  if (role === 'heading') return `H${Math.min(level, 6) as 1 | 2 | 3 | 4 | 5 | 6}`;
+  if (role === 'heading') return HEADINGS[level - 1] ?? 'H6';
   return ROLES[role] ?? (tag === undefined ? undefined : 'Figure');
 }
 

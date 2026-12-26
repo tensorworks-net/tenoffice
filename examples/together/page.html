@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Two people, one page</title>
+<!-- An application has a bundler for this. -->
+<script type="importmap">
+{ "imports": {
+  "@tensorworks-net/tenoffice/collab": "/src/collab/index.ts",
+  "@tensorworks-net/tenoffice/core/edit": "/src/core/edit/index.ts",
+  "@tensorworks-net/tenoffice/core/fonts": "/src/core/fonts/index.ts",
+  "@tensorworks-net/tenoffice/core/paint": "/src/core/paint/index.ts",
+  "@tensorworks-net/tenoffice/word": "/src/word/index.ts",
+  "@tensorworks-net/tenoffice/word/edit": "/src/word/edit/index.ts",
+  "@tensorworks-net/tenoffice/word/input": "/src/word/input/index.ts",
+  "@tensorworks-net/tenoffice/word/layout": "/src/word/layout/index.ts"
+} }
+</script>
+<script type="module" src="/examples/together/page.ts"></script>
+<style>
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: #ccc; font: 14px system-ui, sans-serif; }
+  section { display: grid; grid-template-rows: auto 1fr; min-width: 0; min-height: 0; background: #eee; }
+  header { display: flex; gap: 12px; align-items: center; padding: 8px 16px; background: white; }
+  header output { flex: 1; color: #777; }
+  .window { overflow: auto; }
+  .all { position: relative; margin: 0 auto; cursor: text; }
+  .page { position: absolute; }
+  .marks { position: absolute; transform-origin: 0 0; pointer-events: none; mix-blend-mode: multiply; }
+  .marks i { position: absolute; background: var(--color); opacity: 0.3; }
+  .caret { position: absolute; width: 2px; margin-left: -1px; background: var(--color); transform-origin: 0 0; pointer-events: none; }
+  .caret b { position: absolute; bottom: 100%; padding: 0 4px; font: 11px/16px system-ui, sans-serif; color: white; background: var(--color); white-space: nowrap; }
+</style>
+</html>

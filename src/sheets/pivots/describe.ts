@@ -2,11 +2,11 @@
 // over what there is.
 import { defined, entryOf, setEntry } from '../../core/entries.ts';
 import { dateNumber } from '../content.ts';
-import type { PivotCacheField, PivotDataField, PivotField, PivotGroup, PivotShare, PivotTable } from '../model.ts';
+import type { PivotCacheField, PivotDataField, PivotField, PivotGroup, PivotShare, PivotTable, PivotValue } from '../model.ts';
 import type { NewPivot, PivotItemOf, PivotLevel, PivotMeasure, PivotStep } from './create.ts';
 import { dataNames } from './fields.ts';
 import { withDataAt } from './refresh.ts';
-import { VALUES } from './values.ts';
+import { itemKey, VALUES } from './values.ts';
 
 type Table = Omit<PivotTable, 'range'>;
 export interface Described {
@@ -77,7 +77,8 @@ class Fields {
     return place;
   }
 
-  set(field: number, more: Changes): void {
+  set(field: number, changes: Changes): void {
+    const more = eachOnce(changes);
     const { name } = this.fields[field]!, own = defined({ ...entryOf(this.settings, name), ...more }) as PivotField;
     this.#said.set(name, { ...this.#said.get(name), ...more });
     if (Object.keys(own).length) setEntry(this.settings, name, own);
@@ -141,6 +142,19 @@ class Fields {
     return this.fields.push({ name, group: { of: field, by } }) - 1;
   }
 }
+// 'North' and 'north' are one item: what was said last counts.
+const once = <T>(list: readonly T[], itemOf: (one: T) => PivotValue): T[] =>
+  [...new Map(list.map((one) => [itemKey(itemOf(one)), one])).values()];
+const eachOnce = (own: Changes): Changes => {
+  const { hidden, collapsed, order, captions } = own;
+  return {
+    ...own,
+    ...(hidden && { hidden: once(hidden, (item) => item) }),
+    ...(collapsed && { collapsed: once(collapsed, (item) => item) }),
+    ...(order && { order: once(order, (item) => item) }),
+    ...(captions && { captions: once(captions, ([item]) => item) }),
+  };
+};
 const isList = (group: NonNullable<PivotLevel['group']>): group is readonly PivotStep[] => Array.isArray(group);
 
 // ---- rows, columns and pages ----

@@ -1,0 +1,161 @@
+// Working on slides in a real browser: the pointer, keys, the clipboard and the list of the slides, on the page in test/input/slides.ts.
+//
+//   ./dev node test/slides-input.browser.ts [--browser firefox (or webkit)] [--log] [--pictures directory]
+import { mkdir } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { build } from 'esbuild';
+import { equal } from '../src/core/equal.ts';
+import { isBrowser, openBrowser } from '../tools/browser.ts';
+
+const { values: { browser: name, log, pictures } } = parseArgs({ options: { browser: { type: 'string', default: 'chromium' }, log: { type: 'boolean', default: false }, pictures: { type: 'string' } } });
+if (!isBrowser(name)) throw new Error(`There is no browser ${name}`);
+const { outputFiles } = await build({
+  entryPoints: { app: join(import.meta.dirname, 'input/slides.ts') }, bundle: true, splitting: true, write: false, format: 'esm', platform: 'browser', target: 'es2023', outdir: '/', conditions: ['source'], logLevel: 'error',
+});
+const scripts = new Map(outputFiles.map(({ path, contents }) => [path, contents]));
+const server = createServer(({ url = '/' }, response) => {
+  const script = scripts.get(url);
+  if (script) response.setHeader('content-type', 'text/javascript').end(script);
+  else response.setHeader('content-type', 'text/html').end('<!doctype html><meta charset=utf-8><body><script type=module src=/app.js></script>');
+}).listen(0, '127.0.0.1');
+await new Promise((done) => server.once('listening', done));
+if (pictures) await mkdir(pictures, { recursive: true });
+
+const browser = await openBrowser(name);
+let failed = 0, tried = 0;
+try {
+  const context = await browser.newContext({ viewport: { width: 900, height: 480 }, ...(name === 'chromium' && { permissions: ['clipboard-read', 'clipboard-write'] }) }), page = await context.newPage(), { keyboard, mouse } = page;
+  page.on('pageerror', (error) => { failed++; console.log('error in the page:', error.stack ?? error.message); });
+  await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+  await page.waitForFunction('globalThis.app');
+  const ask = <T>(code: string): Promise<T> => page.evaluate(`app.${code}`) as Promise<T>;
+  const press = async (...keys: readonly string[]): Promise<void> => { for (const key of keys) await keyboard.press(key); };
+  const at = (x: number, y: number): [number, number] => [120 + x * 0.75, y * 0.75]; // from points on the slide
+  const drag = async (from: [number, number], to: [number, number], held?: 'Control' | 'Shift' | 'Alt'): Promise<void> => {
+    await mouse.move(...from);
+    if (held) await keyboard.down(held);
+    await mouse.down();
+    await mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 3 });
+    await mouse.move(...to, { steps: 3 });
+    await mouse.up();
+    if (held) await keyboard.up(held);
+  };
+  let pictured = 0;
+  const check = async (what: string, wanted: unknown, code: string): Promise<void> => {
+    const is = await ask(code);
+    tried++;
+    if (!equal(is, wanted)) failed++;
+    if (log || !equal(is, wanted)) console.log(equal(is, wanted) ? 'as it should be' : 'WRONG', what, '\n  wanted', JSON.stringify(wanted), '\n  is    ', JSON.stringify(is));
+    if (pictures) await page.screenshot({ path: join(pictures, `${String(pictured++).padStart(2, '0')}-${what.replace(/\W+/g, '-')}.png`) });
+  };
+
+  // ---- text ----
+  await ask(`open('blank')`);
+  await ask('draw()');
+  await drag(at(100, 100), at(400, 160));
+  await keyboard.type('Hello slide', { delay: 5 });
+  await check('a text box is drawn and written in', 'text 0 11', 'selected()');
+  await press('Shift+Control+ArrowLeft');
+  await ask('bold()');
+  await ask('focus()');
+  await keyboard.type('world');
+  await check('a word is replaced', 'Hello world', `shapes()[0].split(': ')[1]`);
+  await press('Escape', 'ArrowRight');
+  await check('Escape selects the shape, and an arrow moves it', 'drawings 0', 'selected()');
+  await press('Control+z', 'Control+z');
+  await check('undo is a step for each', 'Hello slide', `shapes()[0].split(': ')[1]`);
+  await page.mouse.dblclick(...at(135, 115));
+  await check('a double click takes a word', 'text 0 0-6', 'selected()');
+
+  // ---- shapes ----
+  await ask(`open('shapes')`);
+  await drag(at(200, 150), at(260, 170));
+  await check('a shape is dragged', 'shape 160 120 200 100', 'shapes()[0]');
+  await drag(at(360, 220), at(400, 240));
+  await check('and sized by its corner', 'shape 160 120 240 120', 'shapes()[0]');
+  await drag(at(280, 180), at(280, 330), 'Control');
+  await check('with Ctrl it is copied', ['shape 160 120 240 120', 'shape 400 100 200 40: one two three', 'table 100 300 300 80', 'shape 160 270 240 120'], 'shapes()');
+  await press('Delete');
+  await ask('red()');
+  await mouse.move(...at(280, 180));
+  await mouse.down();
+  await mouse.move(...at(300, 220), { steps: 4 });
+  await check('while it is dragged the presentation stays', true, 'dragged()');
+  await press('Escape');
+  await mouse.up();
+  await check('and Escape puts it back', 'shape 160 120 240 120', 'shapes()[0]');
+  await drag(at(60, 60), at(660, 260));
+  await check('a frame drawn around them selects them', 'drawings 0 1', 'selected()');
+  await press('Control+g');
+  await check('Ctrl+G makes a group', 'drawings 0', 'selected()');
+  await press('Control+Shift+G', 'Tab');
+  await check('Tab goes from one to the next', true, `selected().startsWith('drawings ')`);
+
+  await ask(`open('blank')`);
+  await ask('scribble()');
+  await mouse.move(...at(300, 200));
+  await mouse.down();
+  for (let i = 0; i <= 60; i++) await mouse.move(...at(200 + 100 * Math.cos(i / 9.55), 200 + 60 * Math.sin(i / 9.55)));
+  await mouse.up();
+  await check('a ring drawn by hand', 'shape 100 140 200 120', `shapes()[0].replace(/\\d+/g, (value) => Math.round(value / 5) * 5)`);
+
+  // ---- a table ----
+  await ask(`open('shapes')`);
+  await mouse.click(...at(150, 320));
+  await keyboard.type('a');
+  await press('Tab');
+  await keyboard.type('b');
+  await press('Tab');
+  await keyboard.type('c');
+  await check('cells are written in', ['a|b', 'c|'], 'cells()');
+  await drag(at(150, 320), at(300, 360));
+  await check('cells are dragged over', 'cells', 'selected()');
+  await press('Control+c');
+  await press('Delete');
+  await check('and emptied', ['|', '|'], 'cells()');
+  await press('Control+v');
+  await page.waitForFunction(`app.cells().join() !== '|,|'`, undefined, { timeout: 5000 }).catch(() => {});
+  await check('and pasted', ['a|b', 'c|'], 'cells()');
+  await check('the arrow over the line between columns', 'col-resize', 'cursor(250, 320)');
+  await drag(at(250, 320), at(280, 320));
+  await check('which moves', 'table 100 300 300 80', 'shapes()[2]');
+
+  // ---- the clipboard ----
+  await ask(`open('shapes')`);
+  await mouse.click(...at(120, 120));
+  await press('Control+c', 'Control+v');
+  await page.waitForFunction('app.shapes().length === 4', undefined, { timeout: 5000 }).catch(() => {});
+  await check('a shape is copied and pasted', 4, 'shapes().length');
+  await press('Control+x');
+  await check('and cut', 3, 'shapes().length');
+  await mouse.click(...at(450, 120));
+  await press('Control+v');
+  await page.waitForFunction('app.shapes().length === 4', undefined, { timeout: 5000 }).catch(() => {});
+  await check('while text is written in, a shape goes beside it', 4, 'shapes().length');
+
+  // ---- the list ----
+  await ask(`open('slides')`);
+  await mouse.click(50, 60);
+  await check('a click chooses a slide', 'slides 1', 'selected()');
+  await press('Shift+ArrowDown');
+  await check('Shift takes the next as well', 'slides 1 2', 'selected()');
+  await drag([50, 60], [50, 155]);
+  await check('they are dragged behind the last', 'adbc', 'order()');
+  await press('Enter');
+  await check('Enter adds a slide', 'adbc-', 'order()');
+  await press('Delete', 'Control+a', 'Control+c', 'End', 'Control+v');
+  await page.waitForFunction('app.order().length === 8', undefined, { timeout: 5000 }).catch(() => {});
+  await check('all are copied', 'adbcadbc', 'order()');
+  await ask('insertTable()');
+  await ask('loading()');
+  await check('a button for the slide that is seen', 1, 'shapes().length');
+  await check('every step can be taken back', 4, `steps() && app.order().length`);
+} finally {
+  await browser.close();
+  server.close();
+}
+console.log(`${name}: ${tried} tried, ${failed} wrong`);
+process.exitCode = failed ? 1 : 0;

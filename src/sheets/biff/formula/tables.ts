@@ -1,4 +1,5 @@
 // Where in the sheet a structured reference is: Table1[[#Totals],[Sales]]. For formats that know places only.
+import { maxOf, minOf } from '../../../core/lists.ts';
 import type { Node, TableNode } from '../../formula/ast.ts';
 import type { CellRange } from '../../grid.ts';
 import type { SheetTable } from '../../model.ts';
@@ -19,8 +20,8 @@ export function tableNode(
   if (from !== undefined && to !== undefined) {
     const ends = [from, to].map((name) => table.columns.findIndex((column) => sameName(column.name, name)));
     if (ends.some((end) => end < 0)) return LOST;
-    right = left + Math.max(...ends);
-    left += Math.min(...ends);
+    right = left + maxOf(ends);
+    left += minOf(ends);
   }
   if ((has('#Headers') && !hasHeader) || (has('#Totals') && !hasTotals)) return LOST;
   const first = top + (hasHeader ? 1 : 0), last = bottom - (hasTotals ? 1 : 0);

@@ -8,6 +8,7 @@ import { resolveGeometry } from '../drawing/geometry/shape.ts';
 import { pictureOfInk } from '../drawing/ink.ts';
 import { drawnShapes } from '../drawing/diagram-shapes.ts';
 import type { CustomGeometry, Drawing, Fill, Frame, Group, ImageFill, Line, ObjectFrame, Picture, Shape, TextBody } from '../drawing/model.ts';
+import { withEditedCharts } from '../drawing/object-charts.ts';
 import { DEFAULT_LINE_WIDTH } from '../drawing/paint/line.ts';
 import { fontOf } from '../drawing/paint/look.ts';
 import { intersects, pathBounds } from '../paint/bounds.ts';
@@ -20,11 +21,12 @@ import { formatBorder, fromLine } from './borders.ts';
 import { writeChart } from './charts-write.ts';
 import type { OdfTarget } from './context.ts';
 import { shapePresets, writeEnhanced, writeWarp } from './enhanced.ts';
+import { writeExtrusion } from './extrusion.ts';
 import { pictureSize } from './fills.ts';
 import { formulaOf, writeFormula } from './formulas.ts';
 import { unionOf, writeFrame } from './frames.ts';
 import { restoreElement } from './kept.ts';
-import { writeGraphicStyle } from './look.ts';
+import { CORNER_ROOM, pastCorners, writeGraphicStyle } from './look.ts';
 import { MIME } from './package.ts';
 import { writeParagraph } from './paragraph.ts';
 import { formatPath } from './paths.ts';
@@ -50,8 +52,8 @@ export const frameStyle = (wanted: string, out: OdfOutput): string => out.define
 const HUNDREDTHS = 2540 / 72; // of a millimeter, to the point
 const EMPTY: Frame = { x: 0, y: 0, width: 0, height: 0 };
 
-export function writeDrawing(drawing: Drawing, target: OdfTarget, place: Place = {}): XmlElement | undefined {
-  const element = write(drawing, target, place), { link } = drawing;
+export function writeDrawing(given: Drawing, target: OdfTarget, place: Place = {}): XmlElement | undefined {
+  const drawing = withEditedCharts(given), element = write(drawing, target, place), { link } = drawing;
   if (!element || !link || !(target.inText || target.inSheets)) return element;
   const href = link.url ?? (link.anchor === undefined ? undefined : `#${link.anchor}`);
   return href === undefined ? element : xml('draw:a', { 'xlink:href': href, 'xlink:type': 'simple', 'office:target-frame-name': link.target, 'office:name': link.tooltip }, element);
@@ -142,7 +144,9 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   if (placeholder?.type === 'slideImage') return xml('draw:page-thumbnail', { ...styleOf(shape, target, place, {}), ...commonAttributes(shape, target, place), ...writeFrame(frame) }, about(shape));
   // What says nothing has nothing: but in OpenDocument it would have the default's, and lines be as thin as can be.
   const look = shape.placeholder && place.parent ? theme : { fill: NOTHING, ...theme, line: { fill: NOTHING, width: DEFAULT_LINE_WIDTH, ...theme.line } };
-  const body = bodyOf(shape), styled: Styled = { look, body, lineHeight: lineHeightOf(shape, target), more: shape.backgroundFill ? { 'loext:fill-use-slide-background': 'true', 'draw:fill': 'none' } : {} };
+  const body = bodyOf(shape), depth = writeExtrusion(theme.scene3d, target.out.rgb.bind(target.out)), styled: Styled = {
+    look, body, lineHeight: lineHeightOf(shape, target), more: { ...(shape.backgroundFill && { 'loext:fill-use-slide-background': 'true', 'draw:fill': 'none' }), ...depth?.graphic },
+  };
   const paragraphs = (inFrame = false): readonly XmlElement[] => (text ? target.text(text, target, { drawing: shape, defaults, ...(inFrame && { inFrame }) }) : []);
   const around = (name: string, more: Attributes, last?: XmlElement, holds = false): XmlElement =>
     xml(name, { ...styleOf(shape, target, holds ? { ...place, parent: frameStyle('Frame', target.out) } : place, styled), ...commonAttributes(shape, target, place), ...more }, about(shape), eventsOf(shape.link, target),
@@ -159,12 +163,12 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   // In text documents, a shape that is based on the style of frames has one for its text, in which styles hold and tables can be.
   // That one does not turn with the shape.
   const hasBlocks = Boolean(text?.blocks.some((block) => !isParagraph(block))), holds = Boolean(target.inText && shown(text) && (hasBlocks || (!frame.rotation && body?.fit?.type !== 'text' && target.holdsText?.(shape))));
-  const isBox = shape.textBox || placeholder || (target.inText && hasBlocks);
+  const isBox = !depth && (shape.textBox || placeholder || (target.inText && hasBlocks));
   if (isBox && boxy && !(target.inText && (frame.rotation || preset === 'roundRect' || (holds && (target.boxesAreShapes || !place.inFlow))))) return textBox(shape, frame, styled, paragraphs(place.inFlow), target, place);
   const outline = geometry && 'custom' in geometry ? plainPath(geometry.custom) : undefined;
-  if (outline && !holds && !frame.flipH && !frame.flipV) return around('draw:path', { ...writeFrame(frame), ...outline });
-  const { flipH, flipV } = frame;
-  return around('draw:custom-shape', writeFrame(frame), writeEnhanced(geometry ?? { preset: 'rect' }, frame, { ...(flipH && { flipH }), ...(flipV && { flipV }) }), holds);
+  if (outline && !depth && !holds && !frame.flipH && !frame.flipV) return around('draw:path', { ...writeFrame(frame), ...outline });
+  const { flipH, flipV } = frame, enhanced = writeEnhanced(geometry ?? { preset: 'rect' }, frame, { ...(flipH && { flipH }), ...(flipV && { flipV }) });
+  return around('draw:custom-shape', writeFrame(frame), depth ? withAttributes(enhanced, depth.geometry) : enhanced, holds);
 }
 
 const lineHeightOf = (shape: Shape, { lineHeight, inText }: OdfTarget): ParagraphProps['lineHeight'] =>
@@ -174,10 +178,10 @@ const shown = (text: RichText | undefined): boolean => Boolean(text?.blocks.some
 // Absent room inside is DrawingML's, not the application's.
 const bodyOf = ({ body, text, placeholder }: Shape): TextBody | undefined => (body || text ? { ...(!placeholder && { insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6, anchor: 'top', wrap: true, fit: { type: 'none' } } as const), ...body } : undefined);
 
-function textBox(shape: Shape, frame: Frame, styled: Styled, paragraphs: readonly XmlElement[], target: OdfTarget, place: Place): XmlElement {
+function textBox(shape: Shape, frame: Frame, around: Styled, paragraphs: readonly XmlElement[], target: OdfTarget, place: Place): XmlElement {
   const { geometry, body } = shape, grows = target.inText && body?.fit?.type === 'shape', adjust = geometry && 'preset' in geometry && geometry.preset === 'roundRect' ? geometry.adjust?.['adj'] ?? 16_667 : undefined;
-  const radius = adjust === undefined ? undefined : toLength((adjust / 100_000) * Math.min(frame.width, frame.height));
-  const box = xml('draw:text-box', { ...place.box, 'draw:corner-radius': radius, 'fo:min-height': grows ? toLength(frame.height) : undefined, 'fo:min-width': grows && body?.wrap === false ? toLength(frame.width) : undefined }, paragraphs);
+  const radius = adjust === undefined ? undefined : (adjust / 100_000) * Math.min(frame.width, frame.height), styled = radius && around.body ? { ...around, body: pastCorners(around.body, radius * CORNER_ROOM) } : around;
+  const box = xml('draw:text-box', { ...place.box, 'draw:corner-radius': radius === undefined ? undefined : toLength(radius), 'fo:min-height': grows ? toLength(frame.height) : undefined, 'fo:min-width': grows && body?.wrap === false ? toLength(frame.width) : undefined }, paragraphs);
   if (!target.inText) return frameOf(shape, target, place, body?.wrap === false ? { ...styled, more: { ...styled.more, 'draw:auto-grow-width': 'true' } } : styled, [box], frame);
   // In text documents, frames have borders.
   const border = styled.look?.line && fromLine(styled.look.line), { line: _, ...look } = styled.look ?? {};
@@ -188,12 +192,14 @@ function textBox(shape: Shape, frame: Frame, styled: Styled, paragraphs: readonl
 function wordArt(shape: Shape, geometry: XmlElement, target: OdfTarget, place: Place, defaults: CharacterProps): XmlElement {
   const first = shape.text!.blocks.filter(isParagraph).flatMap((block) => block.content).find((inline) => inline.text)?.props, frame = shape.frame ?? EMPTY;
   const fill: Fill = first?.fill ?? { type: 'solid', color: first?.color ?? { theme: 'tx1' } }, line: Line = typeof first?.outline === 'object' ? { width: DEFAULT_LINE_WIDTH, ...first.outline } : { fill: NOTHING };
-  const { warp: _, ...body } = shape.body ?? {}, { flipH, flipV } = frame;
-  const mirrored = { ...geometry, attributes: { ...geometry.attributes, ...(flipH && { 'draw:mirror-horizontal': 'true' }), ...(flipV && { 'draw:mirror-vertical': 'true' }) } };
+  const { warp: _, scene3d, ...body } = shape.body ?? {}, { flipH, flipV } = frame, depth = writeExtrusion(scene3d, target.out.rgb.bind(target.out));
+  const mirrored = withAttributes(geometry, { ...(flipH && { 'draw:mirror-horizontal': 'true' }), ...(flipV && { 'draw:mirror-vertical': 'true' }), ...depth?.geometry });
   return xml('draw:custom-shape', {
-    ...styleOf(shape, target, place, { look: { fill, line, ...(shape.effects && { effects: shape.effects }) }, body, lineHeight: lineHeightOf(shape, target) }), ...commonAttributes(shape, target, place), ...writeFrame(frame),
+    ...styleOf(shape, target, place, { look: { fill, line, ...(shape.effects && { effects: shape.effects }) }, body, lineHeight: lineHeightOf(shape, target), ...(depth && { more: depth.graphic }) }), ...commonAttributes(shape, target, place), ...writeFrame(frame),
   }, about(shape), eventsOf(shape.link, target), target.text(shape.text!, target, { drawing: shape, defaults }), mirrored);
 }
+
+const withAttributes = (element: XmlElement, more: XmlElement['attributes']): XmlElement => ({ ...element, attributes: { ...element.attributes, ...more } });
 
 // An outline without formulas and arcs, as svg:d has it.
 const LETTERS: Readonly<Record<string, string>> = { moveTo: 'M', lineTo: 'L', cubicTo: 'C', quadTo: 'Q', close: 'Z' };

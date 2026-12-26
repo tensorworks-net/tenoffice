@@ -14,5 +14,6 @@ export { listenToClipboard, type Clipboard, type ClipboardOptions } from './clip
 export { EditorInput, type Command, type Commands, type EditorInputOptions, type Pointer } from './editor-input.ts';
 export { isMac, pressOf, type Goal, type KeyPress, type Press } from './keys.ts';
 export { inputOf, type Input, type Toggled } from './kinds.ts';
+export { isBefore, selectTo } from './pointing.ts';
 export { TextField, type TextFieldOptions } from './text-field.ts';
 export { fieldOf, isNothing, typeOver, typingOf, walk, type Field, type Typing } from './typing.ts';

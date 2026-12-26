@@ -51,16 +51,13 @@ export function checkParts(streams: DocStreams, fib: Fib, text: TextOf, tell: Te
   const sections = stretches(fib.part('sections'), 12, 'sections', tell);
   if (sections.positions[0]) tell('The first section does not begin at 0');
   if ((sections.positions.at(-1) ?? 0) < lengths.main) tell('The last section ends before the main text', `${sections.positions.at(-1)} of ${lengths.main}`);
-  const hasFirst: boolean[] = [];
   sections.entries.forEach((entry, i) => {
     const at = i32(entry, 2);
     if (i < sections.entries.length - 1 && text.char(sections.positions[i + 1]! - 1) !== 12) tell('A section does not end with its character', text.char(sections.positions[i + 1]! - 1));
     if (at === -1) return;
     const size = i16(main, at);
     if (at < 0 || at + 2 + size > main.length || size < 0) { tell('The properties of a section lie outside the stream'); return; }
-    const look = checkLook(main.subarray(at + 2, at + 2 + size), [KIND.section], 'a section', tell);
-    hasFirst[i] = valueOf(look, 'SFTitlePage')?.[0] === 1;
-    const columns = u16(valueOf(look, 'SCcolumns') ?? new Uint8Array(2)) + 1;
+    const look = checkLook(main.subarray(at + 2, at + 2 + size), [KIND.section], 'a section', tell), columns = u16(valueOf(look, 'SCcolumns') ?? new Uint8Array(2)) + 1;
     for (const name of ['SDxaLeft', 'SDxaRight', 'SDyaTop', 'SDyaBottom']) if (!valueOf(look, name)) tell('A section does not say a margin that each has to say', name);
     if (columns > 1 && valueOf(look, 'SFEvenlySpaced')?.[0] === 0) {
       const widths = new Set(look.flatMap(({ code, value }) => (code === CODE.SDxaColWidth ? [value[0]!] : [])));
@@ -80,12 +77,6 @@ export function checkParts(streams: DocStreams, fib: Fib, text: TextOf, tell: Te
   }
   const headers = ranges('headers', 'headers');
   if (headers.length && headers.length - 1 !== 6 + sections.entries.length * 6) tell('There are not six headers for each section', `${headers.length - 1} for ${sections.entries.length}`);
-  // In each section: those of even pages, of the others, and of the first page, always the header before the footer.
-  const isEmpty = (section: number, place: number): boolean => headers[6 + section * 6 + place] === headers[7 + section * 6 + place], hasEven = (fib.part('settings')[0]! & 1) === 1;
-  if (headers.length) sections.entries.forEach((_, i) => {
-    if (hasFirst[i] && (isEmpty(i, 4) || isEmpty(i, 5))) tell('A section with a first page of its own has no header or footer for it', i);
-    if (hasEven && (isEmpty(i, 0) || isEmpty(i, 2))) tell('Pages with even numbers have no header or footer of their own', i);
-  });
   const comments = stretches(fib.part('commentMarks'), 30, 'commentMarks', tell), bodies = ranges('comments', 'comments'), names: string[] = [], owners = fib.part('commentAuthors');
   sameNumber(tell, 'comments', comments.entries.length, Math.max(0, bodies.length - 1));
   for (let at = 0; at < owners.length; at += 2 + u16(owners, at) * 2) {

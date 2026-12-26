@@ -40,6 +40,23 @@ export function mirrored(codePoint: number): number {
   return mirrors.get(codePoint) ?? codePoint;
 }
 
+// The class of a character in a run that Word marks as right to left (w:rtl): what has no direction of its own runs that way
+// too, so that two English words in it change places, but for the signs within a number: 102.3, 9/4/2014, 50%, and in
+// Hebrew 09-7425733.
+export function classInRightToLeft(text: string, index: number): number {
+  const typeAt = (i: number): number => (i < 0 || i >= text.length ? ON : bidiClassOf(text.codePointAt(i)!)), type = typeAt(index);
+  const isDigit = (i: number): boolean => { const one = typeAt(i); return one === EN || one === AN; };
+  if (type === ET) {
+    let [from, to] = [index - 1, index + 1];
+    while (typeAt(from) === ET) from--;
+    while (typeAt(to) === ET) to++;
+    return isDigit(from) || isDigit(to) ? ET : R;
+  }
+  if (type === CS || type === ES) return isDigit(index - 1) && isDigit(index + 1) && (type === CS || !ARABIC.test(text)) ? type : R;
+  return type === WS || type === ON ? R : type;
+}
+const ARABIC = /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufefc]/;
+
 export interface BidiOptions {
   // Says otherwise what class a character has: Word's runs marked right to left turn neutral characters.
   readonly classOf?: (codePoint: number, index: number) => number;

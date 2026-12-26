@@ -18,10 +18,18 @@ export interface Graphic {
 }
 
 export function graphicOf(style: OdfStyle | undefined, input: Pick<OdfInput, 'styles'>, family = style?.family ?? 'graphic'): Graphic {
-  const { styles } = input, layers = styles.properties(style, GRAPHIC, family);
+  const { styles } = input;
+  // The default style of shapes on slides is that of graphics.
+  return graphic(family === 'presentation' ? { ...styles.attributes(undefined, GRAPHIC, 'graphic'), ...styles.attributes(style, GRAPHIC, family) } : styles.attributes(style, GRAPHIC, family), styles.properties(style, GRAPHIC, family));
+}
+// Of a frame in a text document
+export const isTextFrame = ({ name }: XmlElement, { framesText, depth }: OdfInput): boolean => framesText === true && !depth && (name === 'draw:frame' || name === 'draw:text-box');
+export const frameGraphicOf = (style: OdfStyle | undefined, { styles }: Pick<OdfInput, 'styles'>): Graphic =>
+  graphic(styles.merged(style, GRAPHIC)?.attributes ?? {}, styles.chain(style).flatMap(({ element }) => child(element, GRAPHIC) ?? []));
+
+function graphic(attributes: Attributes, layers: readonly XmlElement[]): Graphic {
   return {
-    // The default style of shapes on slides is that of graphics.
-    attributes: family === 'presentation' ? { ...styles.attributes(undefined, GRAPHIC, 'graphic'), ...styles.attributes(style, GRAPHIC, family) } : styles.attributes(style, GRAPHIC, family),
+    attributes,
     themed: (attribute, element) => {
       const layer = layers.findLast(({ attributes }) => entryOf(attributes, attribute) !== undefined);
       return child(layer, element) ? layer : undefined;
@@ -112,6 +120,10 @@ export function readBody({ attributes }: Graphic, paragraph: Attributes = {}, co
 export const INSETS = { insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6 } as const satisfies TextBody;
 const NO_INSETS = { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } as const satisfies TextBody;
 export const withInsets = (body: TextBody): TextBody => ({ ...NO_INSETS, ...body });
+
+// Round corners leave the text of a box where it is, but a rounded rectangle has its text further in, by `more`.
+export const pastCorners = (body: TextBody, more: number): TextBody => ({ ...body, ...Object.fromEntries(Object.entries(INSETS).map(([side, usual]) => [side, round((body[side as keyof typeof INSETS] ?? usual) + more, 3)])) });
+export const CORNER_ROOM = 1 - Math.SQRT1_2; // of the radius
 
 export function withoutUsual({ anchor, wrap, fit, ...rest }: TextBody): TextBody {
   const own: Mutable<TextBody> = rest;

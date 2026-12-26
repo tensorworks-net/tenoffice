@@ -5,6 +5,7 @@ import { embedded, isParagraph, paragraph, richText, run, type Block } from '../
 import type { MathEmbed, WordDocument } from '../model.ts';
 import type { WordLayout } from './layout.ts';
 import { selectionRects } from './positions.ts';
+import type { ParagraphFragment } from './types.ts';
 import { bodiesOf, lay, linesOf, wordDocument, type Parts } from './testing.ts';
 
 const field = (instruction: string, shown: string) => [embedded({ type: 'fieldStart', id: 'f', instruction } as never),
@@ -109,6 +110,19 @@ test('page numbers, and how many pages there are', () => {
   const count = layout.pages.length;
   expect(count).toBeGreaterThan(2);
   expect(layout.pages.map((page) => linesOf(page.header!.content)[0])).toEqual(layout.pages.map((_, i) => `10,0 ${i + 1} of ${count}`));
+});
+
+test('the box of a form is as large as the letters, and makes the line no higher', () => { // LegacyForms.docx
+  const box = { type: 'fieldStart', instruction: 'FORMCHECKBOX', form: { type: 'checkbox', checked: true } } as never;
+  const layout = lay(wordDocument([paragraph([run('a'), embedded(box), run('old'), embedded({ type: 'fieldEnd' } as never), run('b')]), paragraph('c')]));
+  expect(bodiesOf(layout)).toEqual([['10,10 a#b', '10,20 c']]);
+  const { layout: { lines: [line] } } = layout.pages[0]!.bands[0]!.columns[0]!.blocks[0] as ParagraphFragment;
+  expect(line!.fragments.map(({ x }) => x)).toEqual([0, 5, 18, 18, 18]);
+});
+
+test('a list of a form shows the entry that was chosen, or else the first one meant', () => {
+  const list = (chosen: object) => embedded({ type: 'fieldStart', instruction: 'FORMDROPDOWN', form: { type: 'dropdown', default: 1, entries: ['a', 'b', 'c'], ...chosen } } as never), end = embedded({ type: 'fieldEnd' } as never);
+  expect(bodiesOf(lay(wordDocument([paragraph([list({ selected: 2 }), end]), paragraph([list({}), end])])))).toEqual([['10,10 c', '10,20 b']]);
 });
 
 test('the number of pages in the text follows an edit', () => {

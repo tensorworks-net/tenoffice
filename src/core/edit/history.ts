@@ -1,5 +1,6 @@
 // All changes that a replica has taken in: who made them, what they knew when they did, and which operation it was that
 // brought something in. Letters typed one behind the other are one entry, until some of them are undone.
+import { append } from '../lists.ts';
 import { opLength, type Change, type ChangeOp, type ChangeRange, type Heard, type Version } from './change.ts';
 import { countIn, NOTHING, raised, together, type Known } from './known.ts';
 import type { Id } from './sequence.ts';
@@ -331,7 +332,7 @@ export class History {
   // time are in each other's stretches, so there need not be an order in which these could be taken in one by one.
   between(from: Version, to?: Version): Change[] {
     const found: { readonly at: number; readonly change: Change }[] = [];
-    for (const client of this.#people.keys()) found.push(...this.#part(client, from[client] ?? 0, to ? to[client] ?? 0 : Infinity));
+    for (const client of this.#people.keys()) append(found, this.#part(client, from[client] ?? 0, to ? to[client] ?? 0 : Infinity));
     return found.sort((a, b) => a.at - b.at).map(({ change }) => change);
   }
 

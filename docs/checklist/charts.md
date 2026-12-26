@@ -13,6 +13,8 @@ at two sizes; by `test/charts.fuzz.ts`, which paints charts made at random; and 
 - `tools/charts/show.ts` draws them beside Excel's pictures (39 charts of XlsxWriter's documentation), the pictures that Word and
   PowerPoint saved with the newer kinds, and LibreOffice's; `tools/charts/compare.ts` cuts the charts of real documents out of the pages
   and lists them by how different LibreOffice's are; `tools/charts/speed.ts` takes the time
+- `tools/charts/previews.ts` draws charts that are embedded in old documents beside the pictures that Excel or Microsoft Graph saved
+  with them; with `--texts` it says which texts only one of the two has (95 of 100 texts of Office's are in ours)
 
 Where LibreOffice and Excel differ, Excel is followed. The differences that show most:
 
@@ -49,6 +51,7 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 - [x] `c14`: styles 101–148, the color of inverted bars. `c15`: ranges of labels, series that were filtered out, leader lines, sizes of
   labels, text from cells. `c16r3`: errors as empty cells
 - [x] Extension lists that are not known here, with the parts they refer to
+- [x] Categories and series that were filtered out (`c15:filteredSeries`, `c15:categoryFilterExceptions`)
 - [x] The embedded workbook or the link to one, shapes on the chart (`cdr`), a theme and a color map of its own, style and color parts
 - [x] Pivot charts: the name of the table; `c:pivotFmts` is kept, not used
 - [-] `c:printSettings` and `c:protection` are kept as they are. `c:clrMapOvr` is modeled
@@ -98,7 +101,8 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 
 - [x] Data labels: value, x, y, category, series, share, size, cells, key, own text with fields; all positions; moved, with lines leading to them
 - [x] Labels that go where they fit best are in their slice near the rim if their text fits there, in two lines if need be, and else beside
-  the pie, where they move along the rim until none lies on another. `[~]` Excel moves crowded ones other ways. Others may overlap, as in Excel
+  the pie, where they move along the rim until none lies on another. `[~]` Excel moves crowded ones other ways. Others may overlap, as in Excel.
+  A label that was moved counts from the place beside the pie, and takes no room from it if those of its series are inside
 - [x] Trendlines: linear, exponential, logarithmic, polynomial, power, moving average; carried on, through a point, with equation and R²
 - [x] Error bars: fixed, percentage, standard deviation, standard error, custom; x and y; with or without caps
 - [x] Legend at all sides, moved and sized; columns as many as fit; hidden entries; trendlines; the points of varied plots
@@ -109,16 +113,39 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
   `[~]` No picture by Office was found for the dark plot areas of 41–48; LibreOffice draws them the same
 - [x] Shapes on the chart, by the shared `paintDrawing`
 - [x] A hundred thousand points and more: time grows with their number (150,000 columns take about a second, with labels fifteen). A data
-  table is left out where its columns would be narrower than a point
+  table is left out where its columns would be narrower than a point. Three series of 5,000 points take 10 to 35 ms after a change as
+  columns, bars, lines, areas, bubbles or points; `[~]` 80 to 350 in three dimensions and in the newer kinds, more in a sunburst or a map
 - [x] Numbers of any size, scales and settings that make no sense: everything has a place, and nothing goes on forever. Numbers count up to
   1E+150, dates up to the year 9999
 - [x] Automatic layout by the rules that Excel's numbers show, see above. `[~]` For 3-D charts, radar charts and pies with a second plot
-  there are no numbers, only few pictures
+  there are no numbers, only few pictures. How high a box in perspective is that does not say so, and from where one sees it, is from
+  four small pictures of PowerPoint's
 - [x] A chart that has not changed is not laid out again: `paintChart` remembers its scene for as long as the chart object, its size and
   what it needs from outside are the same
+
+## Charts of the old formats (`core/ole/chart`)
+
+[MS-XLS] 2.4 and [MS-OGRAPH], for sheets, and for the objects in old documents and presentations. What the specifications leave open
+is as Excel has it where it saved the same workbook in the old format and in the new one (OpenOffice's test documents, from the versions
+5 to 2007).
+
+- [x] All types with their series, points, markers, labels, trendlines, error bars, axes, titles, legends, drop and high-low lines
+- [x] Data by reference, by value, and from the sheet of Microsoft Graph, by rows or by columns; the formats of the cells
+- [x] Series in the order of the file, with the colors that their numbers give them; colors by palette, window or document
+- [x] What is automatic: thin black lines, white areas, the palette's colors, fonts by what they are for
+- [x] Places: of the plot and the legend as the old versions stored them, and as the newer ones do beside these. A legend that was as
+  large as its entries is so again, where Excel keeps the box of its old version, which is too small for the entries of today
+- [x] What Excel 2007 and later say in records of their own: looks and texts as DrawingML, layouts, theme, style, and properties such as
+  smooth lines, bases of logarithms, and texts over the plot
+- [x] Excel 5: a chart without a frame has the background and the line of its object
+- [x] Shapes on charts, with their texts, which stay upright, keep Excel's distances from the sides, and are cut off below
+- [x] Embedded charts in another size than they were made in: text and lines are larger or smaller with them
+- [~] The old programs left out labels of axes, broke legends and rounded shares (always to a sum of 100%) in ways that Excel does not have
+  any more; here they are drawn as Excel does it today. Viewers show the saved picture of an object until it is edited
+- [ ] Charts of Excel 3 and 4, whose records [MS-XLS] leaves out: only size and background are read, with a warning
 
 ## Not here
 
 - [-] New values from the cells: `sheets/layout/chart-data.ts` puts them in before painting, and leaves out hidden rows
 - [-] Pivot charts' field buttons, and the filter buttons of newer versions: they belong to the application, not to the chart
-- [-] Charts of the binary formats and of OpenDocument are read and written by their own parts, into this model
+- [-] Charts of `xls`, `xlsb` and OpenDocument are written by the parts for these formats, and those of OpenDocument read, from and into this model

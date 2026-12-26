@@ -2,8 +2,7 @@ import { expect, test } from 'vitest';
 import { plainText } from '../core/text/text.ts';
 import { cell, control, paragraph, table } from './content.ts';
 import { createDocument } from './create.ts';
-import { readPackage } from './docx/read.ts';
-import { bodyOf, documentOf, written } from './docx/testing.ts';
+import { bodyOf, documentOf, readPackage, written } from './docx/testing.ts';
 import { fillForm, formValues } from './form.ts';
 
 const items = [{ text: 'None', value: '0' }, { text: 'A lot', value: '9' }];

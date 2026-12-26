@@ -54,11 +54,11 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   };
   const fields = new Set([...declarations(root, 'text:user-field-decls')].map(({ attributes }) => attributes['text:name'] ?? ''));
   const shared: OdtShared = {
-    repeats: { left: Math.min(MOST_REPEATED, limit('repeated')) }, lists, comments, count, marksNumbers: configuration.get('ApplyParagraphMarkFormatToNumbering') === true, room: () => pages.room, changes: readChanges(changes), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
+    repeats: { left: Math.min(MOST_REPEATED, limit('repeated')) }, lists, comments, count, marksNumbers: configuration.get('ApplyParagraphMarkFormatToNumbering') === true, countsFrom: configuration.size && configuration.get('UseFormerObjectPositioning') !== false ? 'gap' : 'space', room: () => pages.room, changes: readChanges(changes), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
     fields: { format: (style) => formatCode(style, content), isUserField: (name) => fields.has(name) },
   };
   const id = drawingIds(), input = (part: 'content' | 'master'): OdtInput => ({
-    file, media, warn, shared, styles: part === 'content' ? content : master, look: looks[part], id, text: (element, style, own, width) => new TextReader(input(part)).shapeText(element, style, own, width),
+    file, media, warn, shared, framesText: true, styles: part === 'content' ? content : master, look: looks[part], id, text: (element, style, own, width) => new TextReader(input(part)).shapeText(element, style, own, width),
   });
 
   const theme = readTheme(content.default('loext:theme')), only = { styles, defaults, listDefinitions: {}, lists: {}, settings: { compatibility: { compatibilityMode: '15' } }, theme } as unknown as WordDocument;
@@ -102,10 +102,10 @@ const isSolid = (configuration: ReadonlyMap<string, unknown>): boolean => config
 
 // What a file does not say although it says other things did not exist when it was made, so it is the old way: but for one.
 function olderSpacing(configuration: ReadonlyMap<string, unknown>): Settings['olderSpacing'] {
-  const is = (name: string): boolean => configuration.get(name) === true, emptySides = !is('InvertBorderSpacing') && { emptySides: true };
-  if (!configuration.size) return emptySides || undefined;
+  const is = (name: string): boolean => configuration.get(name) === true, emptySides = !is('InvertBorderSpacing') && { emptySides: true }, below = !is('HeaderSpacingBelowLastPara') && { noneBelowHeaders: true };
+  if (!configuration.size) return { ...below, ...emptySides };
   const found: NonNullable<Settings['olderSpacing']> = {
-    ...emptySides,
+    ...below, ...emptySides,
     ...(configuration.get('AddParaTableSpacingAtStart') === false && { noneAtStart: true }), ...(!is('PropLineSpacingShrinksFirstLine') && { fullFirstLines: true }),
     ...(!is('AddParaSpacingToTableCells') ? { belowCellText: 'nothing' } : !is('AddParaLineSpacingToTableCells') && { belowCellText: 'space' }), ...(configuration.get('UseFormerLineSpacing') !== false && { linesAbove: true }),
   };

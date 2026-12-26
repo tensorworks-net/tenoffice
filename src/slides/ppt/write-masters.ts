@@ -36,26 +36,25 @@ export function baseOf(styles: readonly (ListStyle | undefined)[], look: StyleLo
   });
 }
 
-const NUMBERED = 5;                        // the kinds from this one on say for each level which it is
+// Kinds that begin as another one does. They say for each level which it is, and here nothing else.
+const LIKE: Readonly<Record<number, number>> = { [TEXT.centerBody]: TEXT.body, [TEXT.centerTitle]: TEXT.title, [TEXT.halfBody]: TEXT.body, [TEXT.quarterBody]: TEXT.body };
+const levelsOf = (kind: number): number => (kind === TEXT.title || kind === TEXT.centerTitle ? 1 : LEVELS); // that PowerPoint writes, always
 
 // A level has all that the one above it has, and says only what is different: LibreOffice cannot read deeper ones that say
 // it all, as PowerPoint never writes them.
 export const writeMasterStyle = (kind: number, levels: Base): Uint8Array => writeRecord(T.TextMasterStyle, [
-  bytes('u2', levels.length), ...levels.flatMap(({ paragraph, character }, level) => {
+  bytes('u2', levelsOf(kind)), ...levels.slice(0, levelsOf(kind)).flatMap(({ paragraph, character }, level) => {
     const above = levels[level - 1];
-    return [
-      ...(kind >= NUMBERED ? [bytes('u2', level)] : []), writeParagraphFields(above ? differing(paragraph, above.paragraph) : paragraph), writeCharacterFields(above ? differing(character, above.character) : character),
-    ];
+    return [writeParagraphFields(above ? differing(paragraph, above.paragraph) : paragraph), writeCharacterFields(above ? differing(character, above.character) : character)];
   }),
 ], { instance: kind });
+const writeLike = (kind: number): Uint8Array =>
+  writeRecord(T.TextMasterStyle, [bytes('u2', levelsOf(kind)), ...Array.from({ length: levelsOf(kind) }, (_, level) => bytes('u2 u4 u4', level, 0, 0))], { instance: kind });
 
 // Numbers and pictures before paragraphs, where a style has them.
 const PLAIN = JSON.stringify({ picture: 0xffff, numbered: 0 });
 const writeMasterStyle9 = (kind: number, levels: Base): Uint8Array[] => (levels.every(({ nine }) => JSON.stringify(nine) === PLAIN) ? []
-  : [writeRecord(T.TextMasterStyle9, concat([bytes('u2', levels.length), ...levels.flatMap(({ nine }) => [writeNineFields(nine), bytes('u4', 0)])]), { instance: kind })]);
-
-// Kinds that begin as another one does.
-const LIKE: Readonly<Record<number, number>> = { [TEXT.centerBody]: TEXT.body, [TEXT.centerTitle]: TEXT.title, [TEXT.halfBody]: TEXT.body, [TEXT.quarterBody]: TEXT.body };
+  : [writeRecord(T.TextMasterStyle9, concat([bytes('u2', levelsOf(kind)), ...levels.slice(0, levelsOf(kind)).flatMap(({ nine }) => [writeNineFields(nine), bytes('u4', 0)])]), { instance: kind })]);
 
 export interface MasterText {
   readonly records: readonly Uint8Array[];
@@ -66,9 +65,12 @@ export interface MasterText {
 // `general` is what text in no placeholder looks like: the document says it for all masters.
 export function writeMasterText({ titleStyle, bodyStyle, otherStyle }: Partial<Master>, notesStyle: ListStyle | undefined, look: StyleLook, general: Base): MasterText {
   const styles = [[TEXT.title, titleStyle], [TEXT.body, bodyStyle], [TEXT.notes, notesStyle], [TEXT.other, otherStyle]] as const;
-  const own = new Map<number, Base>(styles.map(([kind, style]) => [kind, baseOf([style], look)]));
+  const own = new Map<number, Base>(styles.map(([kind, style]) => {
+    const levels = baseOf([style], look);
+    return [kind, levels.map((level, i) => levels[Math.min(i, levelsOf(kind) - 1)] ?? level)];
+  }));
   return {
-    records: [...[...own].map(([kind, levels]) => writeMasterStyle(kind, levels)), ...Object.keys(LIKE).map((kind) => writeMasterStyle(Number(kind), []))],
+    records: [...[...own].map(([kind, levels]) => writeMasterStyle(kind, levels)), ...Object.keys(LIKE).map((kind) => writeLike(Number(kind)))],
     nine: [...own].flatMap(([kind, levels]) => writeMasterStyle9(kind, levels)),
     base: (kind, level) => (kind === TEXT.other ? general : own.get(LIKE[kind] ?? kind) ?? general)[level]!,
   };

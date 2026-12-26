@@ -133,3 +133,9 @@ test('notes that are given keep their ids, new ones get others', () => {
   const { sheets } = createWorkbook({ sheets: [{ name: 'A', rows: [[{ value: 1, note: 'new' }]], comments }] });
   expect(sheets[0]!.comments!.map(({ id, cell }) => [id, cell])).toEqual([['1', 'B1'], ['2', 'A1']]);
 });
+
+test('a chart has numbers for its values, whatever is in the cells', () => {
+  const rows = [['', 'Sales'], ['a', 'none'], ['b', { value: { error: '#N/A' } }], ['c', { value: { error: '#DIV/0!' } }], ['d', 4]] as const;
+  const { drawings } = sheetOf({ rows, charts: [{ kind: 'line', data: 'A1:B5', at: 'D1' }] }), { drawing } = drawings![0]!;
+  expect(drawing.type === 'chart' && drawing.chart.series[0]!.values!.values).toEqual([0, '#N/A', 0, 4]);
+});

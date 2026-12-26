@@ -52,6 +52,9 @@ const gammaDistribution = (x: number, shape: number, scale: number, cumulative: 
   if (x < 0 || shape <= 0 || scale <= 0) return NUM;
   return cumulative ? gammaShares(shape, x / scale).lower : gammaDensity(x / scale, shape) / scale;
 };
+// The density at 0 would be a number for an exponential distribution, but Excel gives none.
+const gammaFunction = (x: number, shape: number, scale: number, cumulative: boolean): Answer =>
+  (x === 0 && shape === 1 && !cumulative ? NUM : gammaDistribution(x, shape, scale, cumulative));
 const gammaInverse = (p: number, shape: number, scale: number, fromEnd = false): Answer => {
   if (!isShare(p) || shape <= 0 || scale <= 0 || p === (fromEnd ? 0 : 1)) return NUM;
   return scale * solveFromZero(p, fromEnd, (x) => gammaShares(shape, x), (x) => gammaDensity(x, shape), shape);
@@ -108,19 +111,20 @@ const fInverse = (p: number, d1: number, d2: number, fromEnd: boolean): Answer =
 
 // ---- of whole numbers ----
 
+const MOST_TRIALS = 2 ** 31 - 2;
 const binomial = (k: number, n: number, p: number, cumulative: boolean): Answer => {
-  if (k < 0 || k > n || !isShare(p)) return NUM;
+  if (k < 0 || k > n || n > MOST_TRIALS || !isShare(p)) return NUM;
   return !cumulative ? binomialDensity(k, n, p) : k === n ? 1 : betaShares(k + 1, n - k, p).upper;
 };
 const binomialRange = (n: number, p: number, from: number, to = from): Answer => {
-  if (n < 0 || !isShare(p) || from < 0 || from > n || to < from || to > n) return NUM;
+  if (n < 0 || n > MOST_TRIALS || !isShare(p) || from < 0 || from > n || to < from || to > n) return NUM;
   if (to - from > 1000) return (binomial(to, n, p, true) as number) - (from ? (binomial(from - 1, n, p, true) as number) : 0);
   let sum = 0;
   for (let k = from; k <= to; k++) sum += binomialDensity(k, n, p);
   return sum;
 };
 function binomialInverse(n: number, p: number, share: number): Answer {
-  if (n < 0 || p <= 0 || p >= 1 || share <= 0 || share >= 1) return NUM;
+  if (n < 0 || n > MOST_TRIALS || p <= 0 || p >= 1 || share <= 0 || share >= 1) return NUM;
   let low = 0, high = n;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
@@ -196,7 +200,7 @@ function chiSquareTest(actual: Matrix, expected: Matrix): Answer {
   if (actual.size !== expected.size || actual.size < 2) return NA;
   const pairs = pairsOf(actual, expected);
   if (isError(pairs)) return pairs;
-  if (!pairs.y.length || pairs.y.includes(0)) return DIV0;
+  if (pairs.y.includes(0) || ![actual, expected].every(({ values }) => values.some((value) => typeof value === 'number'))) return DIV0;
   const sum = pairs.x.reduce((total, x, i) => total + (x - pairs.y[i]!) ** 2 / pairs.y[i]!, 0);
   const freedom = actual.rows === 1 || actual.columns === 1 ? actual.size - 1 : (actual.rows - 1) * (actual.columns - 1);
   return chiSquareAbove(sum, freedom);
@@ -254,8 +258,8 @@ export const functions: Functions = {
   GAMMA: fn([number], (x) => (x === 0 || (x < 0 && Number.isInteger(x)) ? NUM : gamma(x))),
   GAMMALN: gammaLogarithm,
   'GAMMALN.PRECISE': gammaLogarithm,
-  'GAMMA.DIST': fn(four, gammaDistribution),
-  GAMMADIST: fn([number, number, number, optional(logical)], (x, shape, scale, cumulative = true) => gammaDistribution(x, shape, scale, cumulative)),
+  'GAMMA.DIST': fn(four, gammaFunction),
+  GAMMADIST: fn([number, number, number, optional(logical)], (x, shape, scale, cumulative = true) => gammaFunction(x, shape, scale, cumulative)),
   'GAMMA.INV': fn([number, number, number], (p, shape, scale) => gammaInverse(p, shape, scale)),
   GAMMAINV: fn([number, number, number], (p, shape, scale) => gammaInverse(p, shape, scale)),
   'BETA.DIST': fn([number, number, number, logical, optional(number), optional(number)], betaDistribution),

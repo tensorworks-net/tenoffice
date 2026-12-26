@@ -48,7 +48,7 @@ export function arrange(plots: readonly PlotView[], kit: Kit): Arrangement {
       y: position === 'top' ? top + legendMargin : position === 'bottom' ? height - legendMargin - found.height
         : position === 'topRight' ? top + legendMargin : along(top, bottom, found.height, legend.align),
     };
-    placed = { box: (!scale && sized && layoutLegend(legend, plots, entries, sized, true, kit)) || found, at: sized ?? moved(at, given, kit) };
+    placed = { box: (!scale && sized && layoutLegend(legend, plots, entries, sized, true, kit)) || found, at: sized ?? onChart(moved(at, given, kit), kit) };
     if (!legend.overlay) {
       if (position === 'left') left = at.x + at.width;
       else if (beside) right = at.x;
@@ -59,6 +59,10 @@ export function arrange(plots: readonly PlotView[], kit: Kit): Arrangement {
   }
   return { ...(title && { title }), ...(placed && { legend: placed }), titled: top > 0, free: { x: left, y: top, width: Math.max(right - left, 1), height: Math.max(bottom - top, 1) } };
 }
+
+// Not beyond the edges of the chart: whoever gave a legend a corner may have thought of a smaller one.
+const onChart = (box: Rect, { width, height }: Kit): Rect =>
+  ({ ...box, x: Math.max(0, Math.min(box.x, width - box.width)), y: Math.max(0, Math.min(box.y, height - box.height)) });
 
 // Where something begins that lies between two places: in the middle, or at an end.
 const along = (from: number, to: number, size: number, align: Legend['align'] = 'center'): number =>

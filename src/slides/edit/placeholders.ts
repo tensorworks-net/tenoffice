@@ -148,8 +148,8 @@ export function clear(draft: Draft<Presentation>, path: Path): void {
     if (Object.keys(drawing.body ?? {}).length) draft.set([...at, 'body'], {});
     if (!drawing.text) continue;
     const all = [{ path: [...at, 'text'], from: 0, to: textLength(drawing.text) }];
-    draft.add(...formatRanges(draft.document, all, ({ props }) => plainCharacter(props, 'link', 'language', 'languageEastAsian', 'languageComplex')));
-    draft.add(...formatParagraphRanges(draft.document, all, ({ paragraph }) => plainParagraph(paragraph.props, 'level')));
+    draft.add(formatRanges(draft.document, all, ({ props }) => plainCharacter(props, 'link', 'language', 'languageEastAsian', 'languageComplex')));
+    draft.add(formatParagraphRanges(draft.document, all, ({ paragraph }) => plainParagraph(paragraph.props, 'level')));
   }
 }
 

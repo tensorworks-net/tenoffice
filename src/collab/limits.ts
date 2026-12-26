@@ -7,7 +7,7 @@ export interface Limits {
 }
 export const LIMITS: Limits = { message: 64e6, atOnce: 64e6, perSecond: 1e6 };
 
-const EACH = 100;                          // bytes that a message counts at least, for it has to be looked at
+const EACH = 1000;                         // bytes that a message counts more than it has, for it has to be looked at
 
 export class Allowances {
   readonly #limits: Limits;

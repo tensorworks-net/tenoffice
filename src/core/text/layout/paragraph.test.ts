@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { fixedFonts } from '../../fonts/fixed-fonts.ts';
 import type { Fonts } from '../../fonts/fonts.ts';
 import { solid } from '../../paint/scene.ts';
+import { caretAt } from './caret.ts';
 import { layoutParagraph, type LayoutInline, type LayoutParagraph, type ParagraphLayout, type TextStyle } from '../layout.ts';
 
 // At size 10 every letter is 5 wide, and a line 10 high.
@@ -242,6 +243,11 @@ describe('between scripts', () => {
       compatibility: { ...(gapBesideHangul !== undefined && { gapBesideHangul }) } })).at(-1)![1];
     expect([at('한a'), at('한a', false), at('1한', false), at('日a', false)]).toEqual([12, 10, 5, 12]);
   });
+  test('spaces beside letters of East Asia are half as wide as those, if they are balanced', () => {
+    const narrow: Fonts = { ...fonts, width: (text, font, options) => fonts.width(text, font, options) - 3 * (text.match(/ /g)?.length ?? 0) };
+    const width = (text: string, balanceSpaces: boolean) => layoutParagraph(para(text, { compatibility: { balanceSpaces } }), { fonts: narrow, width: 200 }).lines[0]!.width;
+    expect(['日 日', '日   a', 'a  b', 'ab 日'].map((text) => [width(text, false), width(text, true)])).toEqual([[22, 25], [21, 24], [14, 14], [22, 25]]);
+  });
   test('but not where a line is broken', () => {
     const result = layout('日日ab', 22, { autoSpaceLatin: true });
     expect(texts(result)).toEqual(['日日', 'ab']);
@@ -461,6 +467,22 @@ describe('from right to left', () => {
   });
   test('spaces at the end hang to the left', () => {
     expect(edges(layout('אב גד הו', 30, { rtl: true }))).toEqual([[5, 30], [20, 30]]);
+  });
+  test('letters of one word join though it is in several runs', () => {
+    const drawn = (...runs: string[]) => layout(runs.map((text) => ({ text, style: { ...style } })), 200, { rtl: true }).lines[0]!.fragments.map(({ drawn, text }) => drawn ?? text).reverse();
+    expect(drawn('ال', 'ملا', 'حة')).toEqual(['ال\u200d', '\u200dملا', 'حة']);         // an alef does not go on
+    expect(drawn('ال\u064e', '\u0651م')).toEqual(['ال\u064e\u200d', '\u200d\u0651م']);
+    expect(drawn('של', 'ום')).toEqual(['של', 'ום']);
+    const joined = layout([{ text: 'ال', style }, { text: 'ملا', style: { ...style } }], 200, { rtl: true });
+    expect([0, 1, 2, 3, 4].map((offset) => caretAt(joined, offset, fonts).x)).toEqual([200, 195, 190, 185, 180]);
+  });
+  test('in a run marked so, signs run that way too, but for those within a number', () => {
+    // as it is seen from left to right
+    const seen = (text: string): string => layout([{ text, style: { ...style, rtl: true } }], 400, { rtl: true }).lines[0]!.fragments
+      .toSorted((a, b) => a.x - b.x).map(({ text = '', rtl }) => (rtl ? [...text].reverse().join('') : text)).join('');
+    expect(['first second', 'א 102.3 ב', '9/4/2014', '09-7425733', '1$ = 25%', '+6'].map(seen)).toEqual(
+      ['second first', 'ב 102.3 א', '9/4/2014', '09-7425733', '25% = 1$', '6+']);
+    expect(seen('ا 112-117,5')).toBe('117,5-112 ا');            // not in Arabic
   });
 });
 

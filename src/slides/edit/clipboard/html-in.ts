@@ -8,6 +8,7 @@ import { entryOf } from '../../../core/entries.ts';
 import { openPage, type Resource } from '../../../core/html/page.ts';
 import { Styles, type Styled } from '../../../core/html/style.ts';
 import { cssColor, cssFonts, cssLength } from '../../../core/html/values.ts';
+import { maxOf } from '../../../core/lists.ts';
 import { elements, isElement, textContent, type XmlElement } from '../../../core/package/xml.ts';
 import type { Bullet, CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../../core/text/properties.ts';
 import { isParagraph, paragraph, type Inline, type Paragraph, type RichText } from '../../../core/text/text.ts';
@@ -214,7 +215,7 @@ class Reader {
         column += wide;
       }
     }
-    const count = Math.max(0, ...cells.map((row) => row.length));
+    const count = maxOf(cells.map((row) => row.length), 0);
     if (!count) return;
     const known = widths.filter(Boolean), usual = known.length ? known.reduce((sum, width) => sum + width, 0) / known.length : 100, isHead = rows[0]!.element.children.some((cell) => isElement(cell) && cell.name === 'th');
     this.#pieces.push({ table: {

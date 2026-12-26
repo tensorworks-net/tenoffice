@@ -36,7 +36,7 @@ export function baseOf(
       ...(settings.olderSpacing?.fullFirstLines && { fullFirstLine: true }),
       ...(settings.textRules === 'writer' && { breaks: 'unicode', gapBesideHangul: false }), shrinkSpaces: settings.shrinkSpaces ?? modern,
       expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
-      tabsPastMargin: !modern },
+      tabsPastMargin: !modern, ...(compatibility.balanceSingleByteDoubleByteWidth === true && { balanceSpaces: true }) },
   };
 }
 

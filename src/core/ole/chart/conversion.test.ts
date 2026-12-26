@@ -30,6 +30,10 @@ test('parts stay where an old file says they were, and newer files say where the
   expect(old.title?.layout).toEqual(layout);
   expect(chartOf([group(columns(third(0x14)))]).plotArea?.layout).toEqual({ ...layout, ...size }); // with all there is around it
 
+  const sized = (mode: number, flags: number) => chartOf([axes(columns(record(C.Legend, (out) => RECT(out).u8(7).u8(1).u16(flags),
+    record(C.Pos, (out) => out.u16(5).u16(mode).zeros(16)))))]).legend!.layout; // not if it is as large as its entries, unless they are in a row
+  expect([sized(2, 0x12), sized(1, 0x12), sized(2, 0x02)]).toEqual([layout, { ...layout, ...size }, { ...layout, ...size }]);
+
   const newer = chartOf([title, group(columns(legend()))], [], { isNewer: true });
   expect([newer.plotArea?.layout, newer.legend?.layout, newer.title?.layout]).toEqual([undefined, undefined, undefined]);
   const nowhere = record(C.CrtLayout12, (out) => out.zeros(16).u16(4 << 1).zeros(42));

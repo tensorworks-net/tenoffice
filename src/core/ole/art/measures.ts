@@ -1,6 +1,8 @@
 // Fonts for what has to be laid out to be written, where nobody has given any: a chart becomes shapes, and the cells of a
 // table are as high as their text makes them. Good for the fonts that Office comes with, whose measures are known here,
 // and near enough for others.
+import { provide } from '../../fonts/extras.ts';
+import { OFFICE_DATA_MORE } from '../../fonts/office-data-more.ts';
 import { officeFont } from '../../fonts/office-fonts.ts';
 import type { FontMetrics, Fonts } from '../../fonts/fonts.ts';
 import { standardFont } from '../../paint/pdf/standard-fonts.ts';
@@ -8,7 +10,10 @@ import type { Font } from '../../paint/scene.ts';
 import { isWide } from '../../text/unicode/line-break.ts';
 
 const USUAL = 'Arial', INVISIBLE = /[\p{Mn}\p{Me}\p{Cf}]/u;
-const measured = (font: Font) => officeFont(font) ?? officeFont({ ...font, family: USUAL })!;
+const measured = (font: Font) => {
+  provide({ office: OFFICE_DATA_MORE });
+  return officeFont(font) ?? officeFont({ ...font, family: USUAL })!;
+};
 
 // How much narrower or wider than Helvetica, Times or Courier a font is of which only the heights are known.
 const NARROW = [[/narrow|condensed/i, 0.82], [/^calibri/i, 0.91], [/^cambria/i, 1.06]] as const, LATIN = 0x250;

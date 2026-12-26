@@ -1,10 +1,11 @@
 // The text of an OpenDocument file: paragraphs, headings, lists around them, tables, sections and indexes (§5).
 import { entryOf } from '../../core/entries.ts';
+import { append } from '../../core/lists.ts';
 import { DRAWINGS, framePadding, holdsText } from '../../core/odf/shapes.ts';
 import type { OdfInput, ShapeText } from '../../core/odf/context.ts';
 import { InlineReader } from '../../core/odf/inline.ts';
 import { keepElement } from '../../core/odf/kept.ts';
-import { graphicOf, readBody } from '../../core/odf/look.ts';
+import { frameGraphicOf, graphicOf, isTextFrame, readBody } from '../../core/odf/look.ts';
 import type { OdfStyle } from '../../core/odf/styles.ts';
 import { renameTables } from '../../core/odf/tables.ts';
 import { characterReader } from '../../core/odf/text.ts';
@@ -13,7 +14,7 @@ import { readCharacter } from '../../core/odf/character.ts';
 import { child, elements, isElement, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { COLUMN_BREAK, isEmpty, isParagraph, paragraph, type Block, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
-import type { CellMargins, ControlStart, FieldStart, InlineDrawing, Table, TableProps } from '../model.ts';
+import type { AnchorPosition, CellMargins, ControlStart, FieldStart, InlineDrawing, Table, TableProps } from '../model.ts';
 import { ChangeReader } from './changes.ts';
 import { withDropCap } from './drop-caps.ts';
 import { END as LAST } from './ends.ts';
@@ -45,6 +46,7 @@ export class TextReader {
   #look: ParagraphLook | undefined;        // of the paragraph that is being read
   #character: CharacterProps = {};         // what the last paragraph says for all of its text
   #floats = false;                         // a table may stand before the paragraph that is being read
+  #startsSection = false;
   #hidden = 0;
   #depth = 0;
 
@@ -61,6 +63,11 @@ export class TextReader {
       eastAsian: (props) => input.look.eastAsian(props),
       element: (element, props, reader) => readInline(element, props, reader, this),
     });
+  }
+
+  // What drawings are placed in the paragraph by. In the first one of a section the space above it never counts.
+  get countsFrom(): AnchorPosition['above'] {
+    return this.#startsSection ? undefined : this.input.shared.countsFrom;
   }
 
   read(parent: XmlElement): RichText {
@@ -95,7 +102,7 @@ export class TextReader {
     else if (Object.hasOwn(INDEXES, name)) this.#index(element);
     else if (name === 'text:index-title') this.#blocks(element, list);
     else if (name === 'text:numbered-paragraph') this.#numbered(element);
-    else if (name === 'text:change') this.blocks.push(...this.#changes.between(attributes['text:change-id'] ?? ''));
+    else if (name === 'text:change') append(this.blocks, this.#changes.between(attributes['text:change-id'] ?? ''));
     else if (name === 'text:change-start' || name === 'text:change-end') this.#changes.mark(name === 'text:change-start' ? 'start' : 'end', attributes['text:change-id'] ?? '');
     else if (DRAWINGS.has(name)) this.#onPage(element);
   }
@@ -116,13 +123,14 @@ export class TextReader {
     this.#inline.take();
     this.#inline.read(element, character);
     let content = placeEquations(this.#inline.take(), look.paragraph['fo:text-align']);
-    if (this.closing.length) content.push(...this.closing.splice(0));
+    if (this.closing.length) append(content, this.closing.splice(0));
     if (before === 'column') content.unshift({ text: COLUMN_BREAK, props: {} });
     if (prefix.length) content = [...prefix, ...content];
     const mark = this.#markOf(element, look, character, content.length > 0, Boolean(list || element.name === 'text:h' || styles.listOf(look.style)));
     this.#look = outer;
+    this.#startsSection = false;
     const blocks = this.#changes.apply(paragraph(content, props, mark), character);
-    this.blocks.push(...(look.dropCap && blocks.length === 1 ? withDropCap(blocks[0]!, look, styles) : blocks));
+    append(this.blocks, look.dropCap && blocks.length === 1 ? withDropCap(blocks[0]!, look, styles) : blocks);
   }
 
   // How the end of a paragraph is formatted. Numbers go by that if the settings say so. Else they are as the paragraph is,
@@ -227,8 +235,9 @@ export class TextReader {
     const { styles } = this.input, style = styles.find('table', element.attributes['table:style-name']), attributes = styles.attributes(style, 'style:table-properties'), masterPage = style?.element.attributes['style:master-page-name'];
     const number = integer(attributes['style:page-number']);
     const before = this.#flow?.enter(defined({ masterPage: masterPage || undefined, pageNumber: number, breakBefore: attributes['fo:break-before'], breakAfter: attributes['fo:break-after'] }));
-    this.blocks.push(...this.#prefix.flatMap(({ embed }) => (embed ? [{ ...embed, block: true } as const] : [])));
+    append(this.blocks, this.#prefix.flatMap(({ embed }) => (embed ? [{ ...embed, block: true } as const] : [])));
     this.#prefix = [];
+    this.#startsSection = false;
     const table = readTable(element, this.input, (cell, width) => this.nested(undefined, width).read(cell), before === 'page', this.#flow?.room ?? this.#room ?? this.input.shared.room());
     if (table.rows.length) this.blocks.push(table);
   }
@@ -247,6 +256,7 @@ export class TextReader {
     const { styles } = this.input, { attributes } = element, style = styles.find('section', attributes['text:style-name']), columns = readColumns(child(child(style?.element, 'style:section-properties'), 'style:columns'));
     const hidden = attributes['text:display'] === 'none' || attributes['text:is-hidden'] === 'true', shell = keepElement({ ...element, children: [...elements(element, 'text:section-source')] }, styles, COLUMNS);
     if (hidden) this.#hidden++;
+    this.#startsSection = true;
     if (columns && this.#flow && !list) {
       const outer = this.#flow.current;
       this.#flow.columns(columns, shell);
@@ -260,6 +270,7 @@ export class TextReader {
       if (this.blocks.at(-1)?.type === 'controlStart') this.blocks.push(paragraph());
       this.blocks.push(CONTROL_END);
     }
+    this.#startsSection = false;
     if (hidden) this.#hidden--;
   }
 
@@ -300,10 +311,10 @@ export class TextReader {
   #onPage(element: XmlElement): void {
     const content: Inline[] = [], reader = new InlineReader({ span: (_, props) => props, element: () => true });
     readInline(element, {}, reader, this);
-    content.push(...reader.take());
+    append(content, reader.take());
     const page = integer(element.attributes['text:anchor-page-number'] ?? child(element, 'draw:frame')?.attributes['text:anchor-page-number']) ?? 1;
     if (this.#flow) for (const { embed } of content) if (embed) this.input.shared.onPages.push({ page, embed });
-    if (!this.#flow) this.#prefix.push(...content);
+    if (!this.#flow) append(this.#prefix, content);
   }
 
   // A box that goes on on the next page with nothing but a table in it is a table that floats, which stands before the
@@ -321,7 +332,7 @@ export class TextReader {
 
   // The text in a shape or a frame, for core/odf.
   shapeText = (element: XmlElement, style: OdfStyle | undefined, input: OdfInput, width = 0): ShapeText => {
-    const graphic = graphicOf(style, input), isBox = element.name === 'draw:text-box', columns = input.styles.properties(style, 'style:graphic-properties').flatMap((layer) => [...elements(layer, 'style:columns')]).at(-1);
+    const isBox = element.name === 'draw:text-box', graphic = isTextFrame(element, input) ? frameGraphicOf(style, input) : graphicOf(style, input), columns = input.styles.properties(style, 'style:graphic-properties').flatMap((layer) => [...elements(layer, 'style:columns')]).at(-1);
     const { extra: _, ...own } = isBox ? {} as CharacterProps : readCharacter(input.styles.merged(style, 'style:text-properties'), characterReader(input, undefined, false));
     const base = isBox || holdsText(element, style, input.styles) || isEmpty(own) ? undefined : own, body = readBody(graphic, input.styles.attributes(style, 'style:paragraph-properties'), columns);
     const inset = isBox && framePadding(graphic) === undefined ? { insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0 } : {};

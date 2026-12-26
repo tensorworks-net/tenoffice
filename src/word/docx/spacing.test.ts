@@ -3,8 +3,7 @@ import type { ParagraphProps, Spacing } from '../../core/text/properties.ts';
 import { isParagraph } from '../../core/text/text.ts';
 import { paragraph } from '../content.ts';
 import { createDocument } from '../create.ts';
-import { readPackage } from './read.ts';
-import { bodyOf, documentOf, written } from './testing.ts';
+import { bodyOf, documentOf, readPackage, written } from './testing.ts';
 
 const STYLES = `<w:styles><w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:after="160"/></w:pPr></w:pPrDefault></w:docDefaults>
   <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:before="40"/></w:pPr></w:style>

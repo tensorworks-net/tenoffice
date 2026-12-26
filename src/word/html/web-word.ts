@@ -1,5 +1,6 @@
 // Word on the web copies pages that look right, with the lists taken apart: every item is in one of its own. What it knows
 // about them is in attributes beside that, as pairs of the numbers that it has for its properties.
+import { entryOf } from '../../core/entries.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { textContent, type XmlElement } from '../../core/package/xml.ts';
 import type { ListLevel } from '../model.ts';
@@ -13,9 +14,9 @@ const BEFORE_AUTO = '134233117', AFTER_AUTO = '134233118';
 type Known = Readonly<Record<string, unknown>>;
 function parse(text: string | undefined): Known | undefined {
   if (!text?.startsWith('{')) return undefined;
-  try { return JSON.parse(text) as Known; } catch { return undefined; }
+  try { return JSON.parse(text) as Known; } catch { return undefined; } // it begins with a brace, so it is an object
 }
-const numberIn = (known: Known, key: string): number | undefined => (typeof known[key] === 'number' ? known[key] : undefined);
+const numberIn = (known: Known, key: string): number | undefined => { const value = entryOf(known, key); return typeof value === 'number' && Number.isFinite(value) ? value : undefined; };
 
 export interface WebItem {
   readonly list: string;

@@ -1,4 +1,5 @@
 // Matrices, and equations under each other with their operators lined up.
+import { maxOf } from '../../lists.ts';
 import type { EquationArray, Matrix, RowPath, VerticalPlace } from '../model.ts';
 import { assemble, at, EMPTY, type Box, type Part } from './box.ts';
 import { atomsOf, join, joinPlaced, joinSpaced, spaced, type Atom, type Spaced } from './row.ts';
@@ -32,10 +33,10 @@ export function layMatrix(matrix: Matrix, setting: Setting, path: RowPath): Buil
   let index = 0;
   const cells = rows.map((row) => row.map(() => part(matrix, index++, matrix.hidePlaceholders ? withoutPlaceholders(setting) : setting, path)));
   const aligns = columns.flatMap(({ count = 1, align = 'center' }) => Array.from({ length: Math.min(count, 64) }, () => align));
-  const widths = Array.from({ length: Math.max(0, ...rows.map((row) => row.length)) }, (_, i) => Math.max(columnWidth / 20, ...cells.map((row) => row[i]?.width ?? 0)));
+  const widths = Array.from({ length: maxOf(rows.map((row) => row.length), 0) }, (_, i) => maxOf(cells.map((row) => row[i]?.width ?? 0), columnWidth / 20));
   const gap = columnRule === 3 ? columnSpacing / 20 : (columnRule === 4 ? columnSpacing / 2 : [1, 1.5, 2][columnRule] ?? 1) * size;
 
-  const heights = cells.map((row) => ({ ascent: Math.max(0, ...row.map(({ ascent }) => ascent)), descent: Math.max(0, ...row.map(({ descent }) => descent)) }));
+  const heights = cells.map((row) => ({ ascent: maxOf(row.map(({ ascent }) => ascent), 0), descent: maxOf(row.map(({ descent }) => descent), 0) }));
   const places = rowPlaces(heights, rowRule, rowSpacing, size), parts: Part[] = [];
   cells.forEach((row, r) => {
     let x = 0;
@@ -97,9 +98,9 @@ export function layArray(array: EquationArray, setting: Setting, path: RowPath):
     return { inner, path: [...path, i], pieces: piecesOf(hash < 0 ? atoms : atoms.slice(0, hash), inner), number: hash < 0 ? [] : atoms.slice(hash + 1), empty: !atoms.length };
   });
 
-  const aligned = lines.filter(({ pieces }) => pieces.length > 1), count = Math.max(0, ...aligned.map(({ pieces }) => pieces.length));
-  const widths = Array.from({ length: count }, (_, i) => Math.max(0, ...aligned.map(({ pieces }) => pieces[i]?.width ?? 0))), sum = widths.reduce((total, width) => total + width, 0);
-  const width = Math.max(column, sum, ...lines.map(({ pieces }) => (pieces.length === 1 ? pieces[0]!.width : 0)));
+  const aligned = lines.filter(({ pieces }) => pieces.length > 1), count = maxOf(aligned.map(({ pieces }) => pieces.length), 0);
+  const widths = Array.from({ length: count }, (_, i) => maxOf(aligned.map(({ pieces }) => pieces[i]?.width ?? 0), 0)), sum = widths.reduce((total, width) => total + width, 0);
+  const width = maxOf(lines.map(({ pieces }) => (pieces.length === 1 ? pieces[0]!.width : 0)), Math.max(column, sum));
   const pairs = Math.ceil(count / 2), between = column && array.spread ? (width - sum) / (pairs + 1) : 0;
   const starts: number[] = [];
   let x = between || (width - sum) / 2;

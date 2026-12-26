@@ -23,13 +23,20 @@ function table(columns: readonly number[],
 const end = paragraph('end');
 const layBlocks = (blocks: readonly Block[], parts?: Parts) => lay(wordDocument(blocks, parts));
 const places = (blocks: readonly Block[], parts?: Parts): string[][] => bodiesOf(layBlocks(blocks, parts));
-const tableOf = (blocks: readonly Block[], page = 0): TableFragment =>
-  layBlocks(blocks).pages[page]!.bands[0]!.columns[0]!.blocks.find((block) => block.type === 'table')!;
+const tableOf = (blocks: readonly Block[], page = 0, parts?: Parts): TableFragment =>
+  layBlocks(blocks, parts).pages[page]!.bands[0]!.columns[0]!.blocks.find((block) => block.type === 'table')!;
 const rowsOf = (count: number, from = 0): string[][] => Array.from({ length: count }, (_, i) => [`r${from + i}`]);
 
 test('cells stand side by side, rows are as high as their highest cell', () => {
   expect(places([table([40, 60], [['a', 'one two three four'], ['b', 'c']]), end])).toEqual([['10,10 a', '50,10 one two',
     '50,20 three four', '10,30 b', '50,30 c', '10,40 end']]);
+});
+
+test('tables have space above and below them if they say so, which goes together with that of paragraphs', () => {
+  const blocks = [paragraph('a', { spaceAfter: 5 }), table([50], [['b']], { spaceBefore: 8, spaceAfter: 6 }), paragraph('c', { spaceBefore: 2 })];
+  const topsWith = (compatibility: Record<string, boolean>): number[] => layBlocks(blocks, { settings: { defaultTabSize: 36, compatibility } }).pages[0]!.bands[0]!.columns[0]!.blocks.map(({ y }) => y);
+  expect(topsWith({})).toEqual([0, 18, 34]);
+  expect(topsWith({ doNotUseHTMLParagraphAutoSpacing: true })).toEqual([0, 23, 41]);
 });
 
 test('cell margins keep the text off the edge of the cell', () => {
@@ -85,6 +92,19 @@ test('the border above a row comes on top of a height it has at least, not of an
   const borders = { top: { style: 'single', width: 4 } }, row = (rule: 'atLeast' | 'exactly') =>
     ({ cells: [{ text: 'a', props: { borders } }], props: { height: { points: 25, rule } } });
   expect(tableOf([table([100], [row('atLeast'), row('exactly')]), end]).rows.map(({ height }) => height)).toEqual([29, 25]);
+});
+
+test('a line thinner than half a point makes no row higher', () => {
+  const row = (width: number) => ({ cells: [{ text: 'a', props: { borders: { top: { style: 'single', width } } } }] });
+  expect(tableOf([table([100], [row(0.25), row(0.5)]), end]).rows.map(({ height }) => height)).toEqual([10, 10.5]);
+});
+
+test('before Word 2013 the margins of the cells come on top of a height a row has at least, and the lower ones of an exact one', () => {
+  const rows = (compatibilityMode: string) => tableOf([table([100], (['atLeast', 'exactly'] as const).map((rule) =>
+    ({ cells: [{ text: 'a', props: { margins: { top: 3, bottom: 2 } } }], props: { height: { points: 25, rule } } }))), end], 0,
+  { settings: { compatibility: { compatibilityMode } } }).rows.map(({ height }) => height);
+  expect(rows('14')).toEqual([30, 27]);
+  expect(rows('15')).toEqual([25, 25]);
 });
 
 test('a merged cell reaches over the rows below, which grow for it if need be', () => {
@@ -226,6 +246,14 @@ test('in older documents a table placed on the page is broken at its edge, not a
   expect(rows('14')).toEqual([3, 1]);
 });
 
+test('from Word 2013 on the borders of a floating table stand within its place', () => { // floating-table-caption.docx
+  const start = { style: 'single', width: 3 }, cell = { text: 'r', props: { borders: { start } } };
+  const across = (compatibilityMode: string) => places([table([40], [[cell]], { floating: IN_TEXT }), paragraph('')],
+    { settings: { compatibility: { compatibilityMode } } })[0]!.filter((line) => line.includes('r'));
+  expect(across('15')).toEqual(['71.5,15 r']);
+  expect(across('14')).toEqual(['70,15 r']);
+});
+
 test('the footnotes of a floating table are at the bottom of its page', () => {
   const note = embedded({ type: 'footnote', id: '1', content: richText('note') } as never);
   const { pages } = layBlocks([table([40], [[[paragraph([run('x'), note])]]], { floating: IN_TEXT }), end]);
@@ -261,7 +289,9 @@ test('letters of East Asia stand upright in cells that run down, and in all cell
   expect([upright(), upright('down'), upright(undefined, 'down')]).toEqual([undefined, 'eastAsian', 'eastAsian']);
 });
 
-test('a cell without a paragraph, as no file has it, is empty', () => { // what a stranger may put into a shared document
+test('a table without rows takes no room, and a cell without a paragraph is empty', () => { // what a stranger may put into a shared document
+  const none: Table = { ...(table([40], [['a']]) as Table), rows: [] };
+  expect(places([none, end])).toEqual([['10,10 end']]);
   const whole = table([40, 60], [['a', 'b'], ['c', 'd']]) as Table, [first, second] = whole.rows;
   const rows = [first!, { ...second!, cells: [{ ...second!.cells[0]!, content: { blocks: [] } }, second!.cells[1]!] }];
   expect(places([{ ...whole, rows } as Table, end])).toEqual([['10,10 a', '50,10 b', '50,20 d', '10,30 end']]);

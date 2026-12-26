@@ -14,8 +14,9 @@ import { bodyOf, fillOf } from './properties-of.ts';
 import { withoutTheme } from './themed.ts';
 import { ArtNumbers, writeDrawings, writeGroupContainer, writeSingle, type ArtWriteHost } from './write.ts';
 import { writeGraphic } from '../../drawing/ooxml/drawing.ts';
-import { xml } from '../../package/xml.ts';
-import { writePart } from './metro-write.ts';
+import { Package } from '../../package/opc.ts';
+import { parseXml, xml } from '../../package/xml.ts';
+import { writeMetro, writePart } from './metro-write.ts';
 import type { ArtProps } from './properties.ts';
 import { PATTERNS } from '../../drawing/paint/patterns.ts';
 import type { Media } from '../../document/document.ts';
@@ -234,6 +235,17 @@ test('with DrawingML beside the shapes nothing is lost', () => {
     text: richText([paragraph('Text')]), locks: ['aspect'],
   };
   expect(again([rich], { metro: (drawing) => drawing, plain: false }).drawings).toEqual([rich]);
+});
+
+// What Office demands of the package ([MS-OI29500] 3.1.4), and that PowerPoint calls a connector `p:sp`.
+test('the DrawingML beside a shape says of which kind it is, and that it counts', () => {
+  const line: Shape = { type: 'shape', id: '1025', name: 'Line', frame: FRAME, geometry: { preset: 'line' }, connector: {}, line: { fill: { type: 'solid', color: { theme: 'accent1' } }, width: 2 }, effects: { glow: { radius: 5, color: { theme: 'accent6' } } } };
+  for (const [drawing, type, relationship, name] of [[line, 'DrsConnector', 'connectorXml', 'p:sp'], [{ ...full, id: '1025' }, 'DrsShape', 'shapeXml', 'p:sp']] as const) {
+    const file = Package.read(writeMetro(drawing, media)!), [main, down] = file.relationships(''), root = parseXml(file.data(main!.target)!);
+    expect([main!.type, root.name, file.type(main!.target)]).toEqual([relationship, name, `application/vnd.ms-office.${type}+xml`]);
+    expect([down!.type, file.type(down!.target), parseXml(file.data(down!.target)!)]).toMatchObject(['downRev', 'application/vnd.ms-office.DrsDownRev+xml', { name: 'a:downRevStg', attributes: { shapeCheckSum: '', shapeId: '1025', ver: '1' } }]);
+  }
+  expect(again([line], { metro: (drawing) => drawing, plain: false }).drawings).toMatchObject([{ connector: {}, geometry: line.geometry, effects: line.effects }]);
 });
 
 // Word has one for a whole group, and says no size in that of a shape.

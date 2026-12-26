@@ -1,11 +1,13 @@
 // Rows, columns and cells that come and go, with everything that refers to them.
 import { applyAll, chain, type Op } from '../../core/document/op.ts';
+import { append } from '../../core/lists.ts';
 import { MAX_COLUMNS, MAX_ROWS, whereOf, type CellRange, type GridEdit } from '../grid.ts';
 import type { Cell, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
 import { contains, intersection, parseRange, parseRanges, rangeName, rangesName } from '../refs.ts';
 import { shiftReferences } from '../shift.ts';
 import {
-  spillsOf, wholesIn, heightOf, nothing, putCells, select, selected, widthOf, type CellChange, type SheetCommand, type SheetSelection,
+  heightOf, nothing, putCells, select, selected, spillsOf, unspill, wholesIn, widthOf, type CellChange, type SheetCommand,
+  type SheetSelection,
 } from './selection.ts';
 import { meets, unmerge } from './attached.ts';
 import { infoAt, limitOf, LineEdits, linesIn, linesOf, seenAs, wholeLines, type Axis, type Lines } from './lines.ts';
@@ -159,7 +161,7 @@ export function withRows(workbook: Workbook, index: number): Op[] {
       !tablesOf(sheet).some((other) => other.item !== item && intersection(other.range, row));
     const room = isFree ? [] : insertedCells(book, index, row, 'rows') ?? unmerge(index, sheet, [row]);
     const next = [...room, ...setTableRange(index, here, { ...range, bottom: range.bottom + 1 })];
-    ops.push(...next);
+    append(ops, next);
     book = applyAll(book, next);
   }
   return ops;
@@ -188,10 +190,10 @@ function shiftCells(workbook: Workbook, selection: SheetSelection, axis: Axis, i
   for (const range of ordered) {
     const next = isInsert ? insertedCells(book, index, range, axis) : deletedCells(book, index, range, axis);
     if (!next) return nothing(selection);
-    ops.push(...next);
+    append(ops, next);
     book = applyAll(book, next);
   }
-  if (!isInsert) ops.push(...withRows(book, index));
+  if (!isInsert) append(ops, withRows(book, index));
   return { ops, selection: wide.every((range, i) => range === ranges[i]) ? selection : select(index, wide) };
 }
 
@@ -229,7 +231,20 @@ function comesApart(sheet: Sheet, range: CellRange, axis: Axis, isInsert: boolea
     tablesOf(sheet).some((table) => isTorn(table.range, false) && !isAcross(table.range));
 }
 
-function insertedCells(workbook: Workbook, index: number, range: CellRange, axis: Axis): Op[] | undefined {
+type Shifted = (workbook: Workbook, index: number, range: CellRange, axis: Axis) => Op[] | undefined;
+
+// A formula whose results would come apart is as if just entered before the cells move.
+const withSpills = (shifted: Shifted): Shifted => (workbook, index, range, axis) => {
+  const band = bandOf(range, axis), across = axis === 'rows' ? 'columns' : 'rows', [low, high] = linesOf(across, range);
+  const spilling = unspill(index, workbook.sheets[index]!, (area) => {
+    const [from, to] = linesOf(across, area);
+    return intersection(area, band) !== undefined && (from < low || to > high);
+  });
+  const ops = shifted(spilling.length ? applyAll(workbook, spilling) : workbook, index, range, axis);
+  return ops && [...spilling, ...ops];
+};
+
+const insertedCells = withSpills((workbook, index, range, axis) => {
   const sheet = workbook.sheets[index]!, isRows = axis === 'rows', count = isRows ? heightOf(range) : widthOf(range);
   const [at] = linesOf(axis, range), { used } = sheet.grid;
   if (comesApart(sheet, range, axis, true)) return undefined;
@@ -242,14 +257,12 @@ function insertedCells(workbook: Workbook, index: number, range: CellRange, axis
       if (format) for (let i = 0; i < count; i++) cells.push(isRows ? [at + i, column, { format }] : [row, at + i, { format }]);
     }
   }
-  ops.push(
-    ...putCells(index, after, cells),
-    ...shiftReferences(workbook, sheet.id, { insert: axis, at, count, within: linesOf(isRows ? 'columns' : 'rows', range) }),
-  );
+  append(ops, putCells(index, after, cells));
+  append(ops, shiftReferences(workbook, sheet.id, { insert: axis, at, count, within: linesOf(isRows ? 'columns' : 'rows', range) }));
   return [...ops, ...inTables(applyAll(workbook, ops), index, sheet, isRows ? [[range.top, range.bottom]] : [])];
-}
+});
 
-function deletedCells(workbook: Workbook, index: number, range: CellRange, axis: Axis): Op[] | undefined {
+const deletedCells = withSpills((workbook, index, range, axis) => {
   const sheet = workbook.sheets[index]!, isRows = axis === 'rows', count = isRows ? heightOf(range) : widthOf(range);
   const [at, last] = linesOf(axis, range);
   if (comesApart(sheet, range, axis, false)) return undefined;
@@ -257,10 +270,10 @@ function deletedCells(workbook: Workbook, index: number, range: CellRange, axis:
   const ops: Op[] = putCells(index, sheet, cleared);
   if (last < limitOf(axis) - 1) {
     const behind = isRows ? { ...bandOf(range, axis), top: last + 1 } : { ...bandOf(range, axis), left: last + 1 };
-    ops.push(...movedBand(index, applyAll(workbook, ops).sheets[index]!, behind, isRows ? -count : 0, isRows ? 0 : -count));
+    append(ops, movedBand(index, applyAll(workbook, ops).sheets[index]!, behind, isRows ? -count : 0, isRows ? 0 : -count));
   }
   return [...ops, ...shiftReferences(workbook, sheet.id, { delete: axis, at, count, within: linesOf(isRows ? 'columns' : 'rows', range) })];
-}
+});
 
 // The cells of a range so many rows and columns further. What was in their way is gone.
 function movedBand(index: number, sheet: Sheet, from: CellRange, rows: number, columns: number): Op[] {

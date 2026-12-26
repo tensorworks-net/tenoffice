@@ -4,6 +4,7 @@ import { toHex } from '../../core/color.ts';
 import { type GroupItem, IDENTITY, type Item, type Matrix, multiply, type PathData, type Rect, type Scene, transformPoint } from '../../core/paint/scene.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
+import { painters } from '../../core/drawing/paint/testing.ts';
 import { internFormat } from '../format.ts';
 import { GridBuilder } from '../grid.ts';
 import type { Cell, CellFormat, CellValue, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
@@ -39,7 +40,7 @@ export const workbookOf = (sheets: SheetInput | readonly SheetInput[] = {}, rest
   ...rest, sheets: [sheets].flat().map(sheetOf),
 });
 
-export const environment: SheetEnvironment = { fonts: fixedFonts() };
+export const environment: SheetEnvironment = { fonts: fixedFonts(), ...painters };
 
 // ---- looking at scenes ----
 

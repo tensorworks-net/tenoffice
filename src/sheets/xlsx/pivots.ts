@@ -9,7 +9,7 @@ import type {
 import { compareItems, VALUES } from '../pivots/values.ts';
 import type { RecordsReader } from '../pivots/source.ts';
 import { prefixName } from '../refs.ts';
-import { type Codec, flag, flagOn, isYes, number, readFields, text, unescape, unless, type Fields } from './fields.ts';
+import { type Codec, flag, flagOn, isYes, number, readFields, refs, text, unescape, unless, type Fields } from './fields.ts';
 import { FUNCTION_OF, serialOf, SUBTOTALS } from './pivot-names.ts';
 
 export const STYLE: Fields<NonNullable<PivotTable['style']>> = {
@@ -358,7 +358,7 @@ export function readPivotCache(
   const place =
     book !== undefined || (name === undefined && ref === undefined)
       ? undefined
-      : (sheet === undefined ? '' : prefixName({ sheet: unescape(sheet) })) + (ref ?? unescape(name!));
+      : (sheet === undefined ? '' : prefixName({ sheet: unescape(sheet) })) + (ref === undefined ? unescape(name!) : refs.read(ref));
   const fields = [...elements(child(root, 'x:cacheFields'), 'x:cacheField')].map((field, i) =>
     readCacheField(field, i, code, date1904),
   );

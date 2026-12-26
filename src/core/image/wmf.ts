@@ -64,7 +64,7 @@ function trimmed(picture: RawPicture): RawPicture {
 }
 
 // An EMF file that was turned into a WMF may be in it still, in pieces, for those who can do better.
-function embedded(data: Uint8Array): Uint8Array | undefined {
+export function embedded(data: Uint8Array): Uint8Array | undefined {
   const COMMENT = 15, SIGNATURE = 0x43464d57, HEADER = 34;
   const parts: Uint8Array[] = [];
   for (const { type, reader } of records(data)) {

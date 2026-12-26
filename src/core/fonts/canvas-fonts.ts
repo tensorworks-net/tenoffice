@@ -8,7 +8,11 @@ import type { FontFile } from './font-file.ts';
 import type { FontMetrics, Fonts } from './fonts.ts';
 import { EAST_ASIAN_GAP, heightsOf, scaled } from './file-fonts.ts';
 import { KnownWidths, type WordWidths } from './known-widths.ts';
+import { provide } from './extras.ts';
+import { OFFICE_DATA_MORE } from './office-data-more.ts';
 import { officeFont, type OfficeFont } from './office-fonts.ts';
+import { hasLetters, widthWith } from './letterings.ts';
+import { type Letters, lettersOf } from './office-letters.ts';
 import { FontError, openFonts } from './sfnt.ts';
 import { canonicalName, Substitutes, type SubstituteOptions } from './substitutes.ts';
 import { type Measures, readCharacterMap, readMeasures } from './tables.ts';
@@ -42,6 +46,7 @@ const EAST_ASIAN = /CJK|hiragino|pingfang|songti|heiti|kaiti|source han|\b(SC|TC
 
 // The context is for this alone: one of a canvas that nobody draws on. A browser has one without being given it.
 export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getContext('2d')!, options: CanvasFontsOptions = {}): Fonts {
+  provide({ office: OFFICE_DATA_MORE });
   const files = new Map<string, FontFile[]>();
   for (const file of options.files ?? []) for (const name of new Set([...file.families, file.names.typographicFamily]))
     files.set(name.toLowerCase(), [...(files.get(name.toLowerCase()) ?? []), file]);
@@ -81,6 +86,7 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
   interface Face {
     readonly css: string;
     readonly office: ReturnType<typeof officeFont>;
+    readonly letters: Letters | undefined;
     ratio: number | undefined;
     readonly words: WordWidths;
     measures: Heights | undefined;
@@ -88,6 +94,7 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
   const measure = (face: Face, text: string, features: readonly string[], rtl: boolean): number => {
     const own = features.includes('smcp') ? undefined : face.office?.width(text);
     if (own !== undefined) return own;
+    if (face.letters && hasLetters(text)) return widthWith(face.letters, text, (part) => measure({ ...face, letters: undefined }, part, features, rtl));
     if (face.ratio === undefined) {
       setMode([], false);
       face.ratio = face.office?.average
@@ -135,9 +142,9 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
       let face = faces.get(key);
       if (!face) {
         const css = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${SIZE}px ${cssName(resolve(family))}, sans-serif`;
-        const office = !names.isItself(family) && options.likeOffice !== false
-          ? officeFont({ ...font, family: names.measuredAs(family) }) : undefined;
-        faces.set(key, (face = { css, office, ratio: undefined, words: new Map(), measures: undefined }));
+        const measured = !names.isItself(family) && options.likeOffice !== false ? { ...font, family: names.measuredAs(family) } : undefined;
+        const office = measured && officeFont(measured), letters = office && lettersOf(measured, names.kindOf(family) === 'serif');
+        faces.set(key, (face = { css, office, letters, ratio: undefined, words: new Map(), measures: undefined }));
       }
       return face;
     };

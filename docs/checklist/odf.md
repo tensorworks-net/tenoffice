@@ -1,0 +1,149 @@
+# OpenDocument (`core/odf`, `word/odt`, `sheets/ods`, `slides/odp`)
+
+OpenDocument 1.4 (OASIS), parts 2 (packages), 3 (schema) and 4 (formulas), with the extensions that LibreOffice writes (`loext`, `calcext`, `officeooo`,
+`drawooo`, `field`), as LibreOffice 26.8 does it. Read, written and read again by `test/odf.corpus.ts`; what is written is checked against the schema by
+`test/odf.validate.py`; it is looked at beside LibreOffice by `tools/compare`; and documents of Microsoft's formats are written as OpenDocument, opened in LibreOffice
+and compared with what that makes of the originals (`test/odt.pairs.ts`, `test/ods.pairs.ts`, `test/odf.write.ts`).
+
+Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for that is what most programs read.
+
+## Packages (part 2) and the document as a whole (part 3 §3)
+
+- [x] odt, ott, odm, fodt; ods, ots, fods; odp, otp, fodp: read and written. `mimetype` is first in the zip and not compressed; `META-INF/manifest.xml` names every part
+- [x] Flat files (one XML file) with pictures and other documents inside as base64
+- [x] Files of OpenOffice.org 1 to 4, StarOffice, KOffice, Calligra, AbiWord, Gnumeric, Google and Microsoft Office are read, with what each of them does differently
+  where that is known: values of old kinds (`fo_:` names, inches without units, `style:enable-numbering`), defaults that depend on the program
+- [x] Files with a password: AES-256 with Argon2id or PBKDF2, the older AES and Blowfish kinds, and LibreOffice's encrypted package in a package. Saved with one as well
+- [-] Flat files have no passwords, by the standard
+- [-] Digital signatures: any change breaks them, so they are left out
+- [x] Properties: title, subject, keywords, description, people, dates, statistics, template, custom ones of every kind (`core/document/odf-properties.ts`)
+- [x] Settings of the application are kept; those that change the layout are known and count (see below). The state of the window and of the printer goes
+- [x] Macros, forms, toolbars, event listeners of the document and RDF metadata are kept as they are. Thumbnails and the layout cache are left out, as they would be out of date
+- [x] Fonts: `office:font-face-decls` with generic families and pitches; fonts in the file are read and written
+- [x] Damaged files: what can be read is, with a warning. Endless repeats, groups in groups and styles based on each other have limits
+
+## Styles (§16) and formatting (§17, §20)
+
+- [x] Common, default and automatic styles, based on each other; names with characters that XML does not allow; `loext:theme` and colors that go by it
+- [x] `style:text-properties`: fonts (Western, East Asian and complex ones), size, weight, slant, colors, underline, overline and strikethrough with their kinds and
+  colors, capitals, position, spacing, kerning, scale, rotation, relief, outline, shadow, background, borders, languages, hidden text, hyphenation
+- [~] Text that has a look of its own for East Asian script is split by script, for a run has one size and weight here
+- [x] `style:paragraph-properties`: margins, indents, alignment, line height and its kinds, space above and below, tab stops with leaders, borders and the room inside them,
+  background, breaks, keeping together, widows, drop caps, hyphenation, writing direction, grid
+- [~] `style:line-spacing` (0.1 % of the files) and `style:register-true` are kept, and not laid out
+- [x] Borders: single, double, dotted, dashed, dash-dot, thick-thin in all of Word's widths, 3-D ones. `[~]` Those of three lines are written as two
+- [x] Borders of paragraphs are within the margins, as the standard has it, and beyond them in Word: indents are changed on the way in and out. Room inside counts at
+  sides without a line, too
+- [x] Data styles (§16.29) ↔ number format codes: numbers, scientific, fractions, percentages, currencies, dates, times, durations, booleans, text, conditions by `style:map`,
+  colors, literal text in the middle of digits, other calendars and digits
+- [x] Fill: solid, gradients of all kinds with several colors and transparency (`draw:gradient`, `draw:opacity`, `loext:gradient-stop`), hatches, pictures (stretched, tiled, placed),
+  patterns
+- [~] Patterns of DrawingML that are not lines become pictures of 8 × 8 pixels. Reading them again gives a picture
+- [x] Lines: width, dashes, arrowheads, ends and joints, transparency; shadows, glow, soft edges
+- [x] Bullets and numbers (§16.30): both ways of placing them (`label-width-and-position`, `label-alignment`), characters, pictures, numbers with levels
+
+## Text documents (`word/odt`): text (§5, §6)
+
+- [x] Paragraphs, headings with outline levels, spans, links, line breaks, tabs, repeated spaces, soft hyphens and hyphens that do not break
+- [x] Lists: nested, continued (`text:continue-list`, `continue-numbering`), restarted, overridden at an item, headers without a number, `text:numbered-paragraph`,
+  the numbering of headings
+- [~] Paragraphs in an item that have no number of their own stand below its text; that they belong to it is not known afterwards
+- [-] Levels that restart after another than the one above them, and Word's "legal" numbers: there are no words for them here
+- [x] Tracked changes: insertions, deletions with the text back in its place, changes of formatting, by whom and when
+- [~] Changes of formatting do not say what it was before. Rows that were inserted or deleted as a whole are written without a mark
+- [x] Footnotes and endnotes with their settings, comments with ranges, answers and "resolved", bookmarks, reference marks, ruby
+- [x] Fields (§7): page, pages, dates and times with their formats, document properties, author and sender, chapters, file, template, statistics, variables, sequences, references to
+  bookmarks, marks, notes and numbers, conditional and hidden text and paragraphs, databases, macros, scripts, placeholders. What Word has no field for keeps its element
+- [~] Fields within the instruction of a field that OpenDocument does not know are written as text. Several looks within the result of one become one
+- [x] Indexes (§8): contents, illustrations, tables, objects, alphabetical, user-defined, bibliography, with their marks, sources and templates
+- [~] `text:bibliography-configuration` is not read, only kept
+- [x] Content controls, drop-down fields and the form fields of old Word files; formulas (MathML ↔ OMML) in the line and by themselves
+- [x] Hidden sections, sections with columns, protection, links to other files; conditional paragraph styles
+- [~] Sections with a background or indents: the background is kept, not painted
+
+## Text documents: pages (§16.5, §16.9)
+
+- [x] Page styles as sections: size, margins, borders, background, columns with a line between them, gutter, numbering, footnote lines, grid, line numbers, right-to-left and vertical text
+- [x] Headers and footers for all pages, left ones, first ones; a first page with a page style of its own, also with other margins; left and right pages by turns
+- [x] Headers are as high as what is in them, at least as high as they say, with the gap to the text that they say
+- [~] A first page of another size, or with other columns, is a section of its own: text that runs on from it does not change to the second by itself
+- [-] Page styles that no page uses are left out
+- [~] Gradients and pictures behind headers and footers are kept, not painted. The background is that of the first page for all
+- [x] What changes the layout in the settings counts: how spaces between paragraphs add up, space at the top of pages and in cells, tab stops, lines of older documents, room within borders,
+  numbers that look like the end of their paragraph, where drawings are counted from, justified lines that may shrink
+
+## Text documents: tables (§9) and drawings (§10)
+
+- [x] Tables: widths fixed, relative or between the margins; space above and below; merged cells; tables in cells; repeated headings; rows that may not break; borders, backgrounds, padding,
+  vertical alignment, direction; breaks before; `table:table-template` names kept
+- [~] The looks that Word's table styles give are written to the cells, for text documents have no such styles that programs would read
+- [~] `table:border-model="separating"` is kept; neighbors share their lines in the layout
+- [x] Pictures, text frames, shapes, groups, connectors, charts, formulas, embedded objects; anchored to the page, a paragraph, a character or as one; all kinds of wrapping
+- [x] Frames that hold one floating table are Word's floating tables, and the other way round, also over several pages
+- [x] Drawings are placed by the paragraph's text or by the space above it, whichever the file says, also in the older way of counting
+- [~] Whether a drawing is anchored to a paragraph or to a character in it is not known afterwards. Text frames that run on into another (`draw:chain-next-name`) do not
+- [-] Applets and frames with web pages: a box, with the element kept
+
+## Spreadsheets (`sheets/ods`)
+
+- [x] Values of all kinds, text with formatting in part of it, links, errors; repeated rows and cells without making cells of them (a million rows that are only formatted are one entry)
+- [x] Formulas (part 4) through `sheets/formula/openformula.ts`: OpenFormula and the older `oooc:` ones; array formulas; other workbooks with what they last held
+- [~] Formulas that spill are written as array formulas of the size they had
+- [x] Rows and columns: sizes, hidden, filtered, grouped, breaks, default styles; rows without a height of their own are measured
+- [x] Cell formats: fonts, fills, borders with diagonals, alignment, wrapping, shrinking, rotation, stacked text, protection, number formats
+- [~] Indents are rounded to steps of the program they come from. The room inside a cell is one for all sides. Fills with a pattern or a gradient are one color
+- [-] Capitals, relief, spacing and languages of the text of cells: the model of sheets has no place for them
+- [x] Merged cells; named styles; conditional formats (`calcext`, and `style:map` in older files): comparisons, formulas, dates, texts, top and bottom, averages, duplicates, color scales, data bars, icons
+- [~] Rules about averages with standard deviations, and icons in reverse order: written as the nearest that there is
+- [x] Names (of the workbook and of sheets), print ranges, repeated rows and columns, database ranges with filters and sort order, tables, validations with messages, sparklines
+- [x] Page styles with headers and footers, scaling, order, grid, centering; sheets with different ones
+- [x] Comments with their place and look, drawings and charts on cells, sizes that go with the cells; views: frozen and split panes, zoom, grid, tabs with colors, hidden sheets
+- [~] Pivot tables: the cells are there, and the definitions are kept as they are, so they go on to be ones in OpenDocument and are none in other formats
+- [~] Protection of sheets: what is allowed is read and written; password hashes that only Excel knows are left out
+- [-] Tracked changes, scenarios, arrows of the detective, consolidation, areas linked to other files: kept where they are elements of the document, else left out
+- [-] Answers to comments become text in the comment
+
+## Presentations (`slides/odp`)
+
+- [x] Slides, notes, masters and the arrangements of placeholders on them ↔ our masters and layouts; sizes, backgrounds, hidden slides, names, sections as warnings
+- [x] Placeholders take their text's look from the master's styles, level by level; what a placeholder says itself is only what differs
+- [x] Headers, footers, dates and numbers, on the master and by slide
+- [x] Transitions, with those of PowerPoint that LibreOffice has names for, times and sounds. `[~]` Sounds are left out of flat files
+- [x] Animations: entrances, exits, emphasis, motion paths, text by paragraph, word or letter, triggers, repeats, sounds, media; presets keep their names
+- [~] `smil:keySplines`, filters of times, and the old `presentation:animations` of OpenOffice 1: not played
+- [x] Tables with styles (`table:table-template`), merged cells and borders. `[~]` Styles have one part for a cell: looks at the corners and the outer lines of a style come out nearly
+- [x] Pictures with cropping and changes of color, video and sound with their settings, links and actions, comments, custom shows, how the show runs
+- [x] Text in shapes: columns, autofit, vertical text, insets, bullets, hyphenation, automatic color by what is behind it; fitted and curved text (Fontwork)
+- [~] Hanging paragraphs in lists of LibreOffice's kind, equations within a line of text (written as linear text), counts of pages and names as fields: text
+- [-] Named graphic styles: shapes get what they say. User layers and guides are lost
+- [-] Handout pages are kept, not shown
+
+## Shapes and charts, wherever they are (§10, §11)
+
+- [x] Rectangles, ellipses and their parts, lines, polylines, polygons, paths, regular polygons, connectors with glue points, captions, measures, custom shapes with their formulas
+  (`draw:enhanced-geometry`), groups, frames, page thumbnails; turned, sheared and mirrored; names, titles and descriptions
+- [~] Handles and guides of custom shapes that are none of the presets are not read: such a shape keeps its form when it is edited
+- [x] Depth of custom shapes (`draw:extrusion…`) with its direction, turning, color, light and material. `[-]` Bevels, contours and the newer lights and materials: there are no words for
+  them here, so of a body its depth stays and of a shape with nothing but bevels the shape
+- [~] Shapes in three dimensions (`dr3d`): kept, and shown as LibreOffice's picture of them where there is one
+- [x] SmartArt is written as the shapes it is made of
+- [x] Charts: bars, lines, areas, pies, rings, points, bubbles, nets, stocks, combinations, 3-D views; axes, two of each; titles, legends, labels, trend lines, error bars, data tables, drop lines; formats of
+  numbers; data in the chart and in the sheet
+- [x] Charts of files before OpenOffice 3, whose series are only said by a range
+- [~] Not taken over: `chart:symbol-image`, `chart:mean-value`, steps between points, `chart:group-bars-per-axis`, series without a name where LibreOffice makes one up; axes with 'auto' whose
+  dates are texts; a subtitle is a second line of the title
+- [x] Formulas: MathML, and the StarMath text beside it that LibreOffice wants
+
+## Where we differ from LibreOffice, on purpose
+
+- Files that OpenOffice 2 wrote have bullets where its styles say so (`text:enable-numbering`); LibreOffice 26.8 shows none
+- Color profiles (ICC) in pictures count. LibreOffice passes over them
+- `fo:padding` for all sides, list styles among the common ones for lists in shapes, and list levels with `label-alignment` in shapes hold as the standard says
+- Documents of Word, written as text documents, are laid out as Word does it where LibreOffice's own import is known to do something else: the space above a paragraph after a page break, the
+  larger one of two spaces, the edge of tables in documents of Word 2010, the size of fields' results
+- Templates are opened as documents: dates stay, and placeholders are shown
+
+</content>
+</invoke>
+<invoke name="Bash">
+<parameter name="command">S=/tmp/claude-1000/s/711476358261/scratchpad/odf; sleep 75; cat $S/sc1.txt; grep -v mux $S/chk.txt | head;  $S/r 'uptime'

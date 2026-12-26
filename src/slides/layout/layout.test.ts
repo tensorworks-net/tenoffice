@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Drawing, Shape, TableFrame } from '../../core/drawing/model.ts';
 import { loadPresets } from '../../core/drawing/geometry/presets.ts';
+import { painters } from '../../core/drawing/paint/testing.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { GroupItem, Item, Scene } from '../../core/paint/scene.ts';
 import { embedded, paragraph, richText } from '../../core/text/text.ts';
@@ -14,7 +15,7 @@ import {
   type PlacedPosition, type SlideEnvironment,
 } from './index.ts';
 
-const environment: SlideEnvironment = { fonts: fixedFonts(), presets: await loadPresets() };
+const environment: SlideEnvironment = { fonts: fixedFonts(), ...painters, presets: await loadPresets() };
 const blank = createPresentation();
 const layoutNamed = (name: string): string => Object.keys(blank.layouts).find((id) => blank.layouts[id]!.name === name)!;
 const red = { type: 'solid', color: { rgb: 'FF0000' } } as const;

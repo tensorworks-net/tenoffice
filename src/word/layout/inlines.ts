@@ -4,7 +4,7 @@ import type { Rgba } from '../../core/color.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { EquationsSet } from '../../core/math/in-text.ts';
 import { equationLetters } from '../../core/math/letters.ts';
-import { solid } from '../../core/paint/scene.ts';
+import { rectPath, solid, type PathData } from '../../core/paint/scene.ts';
 import type { LayoutInline, TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, Revision, TabStop } from '../../core/text/properties.ts';
 import { inlineLength, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
@@ -70,6 +70,12 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
         continue;
       }
       const embed = inline.embed as WordEmbed;
+      if (embed.type === 'fieldStart' && embed.form?.type === 'checkbox' && !hidden && !context.fieldCodes) {
+        open.push({ replaced: true, link: leads });
+        covered++;
+        inlines.push(tickBox(embed, embed.form, style));
+        continue;
+      }
       if (embed.type === 'fieldStart') {
         const shown = hidden ? undefined : fieldText(embed, context, facts, numbers?.get(place));
         open.push({ replaced: shown?.replaces === true, link: linkIn(embed) ?? leads });
@@ -135,7 +141,7 @@ function oldLook({ instruction }: FieldStart, after: readonly Inline[]): Charact
 
 function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, number: string | undefined): FieldText | undefined {
   if (context.fieldCodes) return { text: `{ ${field.instruction.trim()} }`, replaces: true };
-  if (field.form && field.form.type !== 'text') return { text: formText(field.form), replaces: true };
+  if (field.form && field.form.type !== 'text') return { text: chosen(field.form), replaces: true };
   if (number !== undefined) return { text: number, replaces: true };
   const depends = entryOf(PAGED, fieldName(field.instruction));
   if (!depends || facts.endless || (depends === 'text' && !facts.styled)) return undefined;
@@ -146,9 +152,18 @@ const PAGED: Readonly<Record<string, Dependence>> = { PAGE: 'page', SECTION: 'pa
   STYLEREF: 'text' };
 const RANK: Readonly<Record<Dependence, number>> = { nothing: 0, page: 1, totals: 2, text: 3 };
 
-function formText({ type, checked, default: initial, entries = [] }: FormField): string {
-  if (type === 'checkbox') return checked ?? initial === true ? '\u2612' : '\u2610';
-  return entries[typeof initial === 'number' ? initial : 0] ?? '';
+const chosen = ({ selected, default: initial, entries = [] }: FormField): string => entries[selected ?? (typeof initial === 'number' ? initial : 0)] ?? '';
+
+// The box of a form, as large as the letters or as the field says, and with some room at both sides. It is not a letter of
+// a font, and does not make its line higher: so Word's own pictures show it (LegacyForms.docx, 0935-docx.docx).
+const BESIDE = 0.15, HIGH = 0.75;          // of its size: the room, and how high the line has to be for it
+export const tickOf = ({ checked, default: initial }: FormField): string => (checked ?? initial === true ? '\u2612' : '\u2610');
+function tickBox(embed: FieldStart, form: FormField, style: TextStyle): LayoutInline {
+  const tick = tickOf(form), size = form.size ?? style.size, left = BESIDE * size, right = left + size, top = (HIGH - 1) * size, bottom = HIGH * size;
+  const cross: PathData = [['M', left, top], ['L', right, bottom], ['M', right, top], ['L', left, bottom]];
+  const path: PathData = [...rectPath({ x: left, y: top, width: size, height: size }), ...(tick === '\u2612' ? cross : [])];
+  return { embed, style, width: right + left, ascent: HIGH * size, descent: 0,
+    scene: [{ type: 'group', items: [{ type: 'path', path, stroke: { paint: style.fill, width: 0.75 } }], tag: { role: 'Figure', alt: tick } }] };
 }
 
 // ---- links ----

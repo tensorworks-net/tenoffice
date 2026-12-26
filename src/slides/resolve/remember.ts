@@ -6,16 +6,23 @@ const KEPT = 8; // for one first key: those used last
 export class Memory<T> {
   readonly #entries = new WeakMap<object, { readonly keys: Keys; readonly value: T }[]>();
 
-  // What was made for the same keys, or what `make` makes for them now.
+  // What was made for the same keys, or what `make` makes for them now. Most often it is what was asked for last.
   get(keys: Keys, make: () => T): T {
-    const known = this.#entries.get(keys[0]) ?? [];
-    const at = known.findIndex((entry) => entry.keys.every((key, i) => key === keys[i]));
+    let known = this.#entries.get(keys[0]);
+    if (!known) this.#entries.set(keys[0], known = []);
+    let at = known.length - 1;
+    while (at >= 0 && !isSame(known[at]!.keys, keys)) at--;
+    if (at >= 0 && at === known.length - 1) return known[at]!.value;
     const entry = at < 0 ? { keys, value: make() } : known.splice(at, 1)[0]!;
     if (at < 0 && known.length === KEPT) known.shift();
     known.push(entry);
-    this.#entries.set(keys[0], known);
     return entry.value;
   }
+}
+
+function isSame(a: Keys, b: Keys): boolean {
+  for (let i = a.length - 1; i > 0; i--) if (a[i] !== b[i]) return false; // the first is, or there would be no list
+  return true;
 }
 
 export function remember<K extends Keys, T>(make: (...keys: K) => T): (...keys: K) => T {

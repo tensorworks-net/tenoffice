@@ -4,6 +4,7 @@ import { resolveColor, toHex, type Color } from '../../core/color.ts';
 import { keepXml, MediaReader, MediaWriter, type ReadContext as DrawingReader, type WriteContext as DrawingWriter } from '../../core/drawing/ooxml/context.ts';
 import type { DocumentProperties, ReadOptions } from '../../core/document/document.ts';
 import { Keeper, restore } from '../../core/document/kept.ts';
+import { maxOf } from '../../core/lists.ts';
 import { isOffice } from '../../core/package/namespaces.ts';
 import type { Package } from '../../core/package/opc.ts';
 import { isElement, parseXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
@@ -15,7 +16,10 @@ import { NONE } from './flow.ts';
 import { otherSpaces, StyleSpaces, type OtherSpaces, type Spaces } from './spacing.ts';
 import { integer } from './values.ts';
 
+export type DrawingReaders = typeof import('./read-drawings.ts') & Pick<DrawingReader, 'charts'>;
+
 export interface ReadContext extends DrawingReader {
+  readonly drawings?: DrawingReaders;       // if there are any
   // The same object for equal properties, so that what is worked out for them is worked out once.
   readonly shared: <P extends object>(props: P) => P;
   // What an element of properties says, read once however many say the same: in most files these are few.
@@ -40,7 +44,7 @@ export interface WriteContext extends DrawingWriter {
 }
 
 // `read` holds the parts, in small letters, that the model has a place for.
-export function readContext(file: Package, source: string, read: ReadonlySet<string>, properties: DocumentProperties, options: ReadOptions, styles?: XmlElement): ReadContext {
+export function readContext(file: Package, source: string, read: ReadonlySet<string>, properties: DocumentProperties, options: ReadOptions, styles?: XmlElement, drawings?: DrawingReaders): ReadContext {
   const byProps = new Map<string, object>([['{}', NONE]]), byElement = new Map<string, Map<string, object>>();
   const shared = <P extends object>(props: P): P => {
     const key = JSON.stringify(props), same = byProps.get(key);
@@ -53,6 +57,7 @@ export function readContext(file: Package, source: string, read: ReadonlySet<str
     source,
     media,
     ...(options.onWarning && { warn: options.onWarning }),
+    ...(drawings && { drawings, ...(drawings.charts && { charts: drawings.charts }) }),
     // Pictures that kept XML leads to go with the others.
     keep: (part) => {
       if (/^image\//.test(file.type(part))) media.add(part);
@@ -76,7 +81,7 @@ export function readContext(file: Package, source: string, read: ReadonlySet<str
 }
 
 // `kept`: the parts that are put back as they were.
-export function writeContext(file: Package, source: string, document: WordDocument, kept: ReadonlySet<string>, diagram?: DrawingWriter['diagram']): WriteContext {
+export function writeContext(file: Package, source: string, document: WordDocument, kept: ReadonlySet<string>, drawings: Pick<DrawingWriter, 'charts' | 'diagram'>): WriteContext {
   const media = new MediaWriter(file, document.media, '/word');
   const colors = { theme: document.theme.colors, ...(document.settings.colorMap && { map: document.settings.colorMap }) };
   const { type, linePitch } = document.section.grid ?? {};
@@ -86,7 +91,7 @@ export function writeContext(file: Package, source: string, document: WordDocume
     package: file,
     source,
     media,
-    ...(diagram && { diagram }),
+    ...drawings,
     place: (part) => (part === source || kept.has(part) ? part : media.place(part)),
     rgb: (color) => toHex(resolveColor(color, colors)),
     nextId: () => ++id,
@@ -105,7 +110,7 @@ export function writeContext(file: Package, source: string, document: WordDocume
 // Numbers for ids that may be any text, from `first` on: those that are such numbers already stay.
 export function numbersFor(ids: readonly string[], first: number): Record<string, number> {
   const isNumber = (id: string): boolean => /^(0|[1-9]\d{0,9})$/.test(id) && Number(id) >= first && Number(id) < 0x7fff0000;
-  let next = Math.max(first - 1, ...ids.filter(isNumber).map(Number));
+  let next = maxOf(ids.filter(isNumber).map(Number), first - 1);
   return Object.fromEntries(ids.map((id) => [id, isNumber(id) ? Number(id) : ++next]));
 }
 

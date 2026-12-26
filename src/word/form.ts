@@ -2,6 +2,7 @@
 // none, and the fields of older forms by their name.
 import { applyAll, get, type Op, type Path } from '../core/document/op.ts';
 import { entryOf } from '../core/entries.ts';
+import { append } from '../core/lists.ts';
 import { markersIn, settle, Splices, textOf as textAt, textsIn } from '../core/text/edit/index.ts';
 import { LINE_BREAK, textLength, type RichText } from '../core/text/text.ts';
 import { promptOf } from './content.ts';
@@ -43,8 +44,8 @@ export function fillForm(document: WordDocument, values: Readonly<Record<string,
     if (value === undefined || filled.some(({ holder, from, to }) => isWithin(path, holder, from, to))) continue;
     const filling = place!.fill(value);
     if (!filling) continue;
-    ops.push(...filling.ops);
-    splices.add(filling.holder, ...filling.splices);
+    append(ops, filling.ops);
+    splices.add(filling.holder, filling.splices);
     filled.push({ ...place!, holder: filling.holder });
   }
   return applyAll(document, wholeOps(document, [...ops, ...splices.ops]));

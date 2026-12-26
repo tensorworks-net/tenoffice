@@ -324,3 +324,9 @@ test('items with equal totals stay where they are', () => {
   ]);
   expect(refreshPivot(before, at).ops).toEqual([]);
 });
+
+test('an item in two spellings is one', () => {
+  const { fields } = made({ rows: [{ field: 'Region', hidden: ['south', 'South'], captions: [['north', 'A'], ['North', 'B']] }] })
+    .sheets[0]!.pivots![0]!;
+  expect(fields).toEqual({ Region: { hidden: ['South'], captions: [['North', 'B']] } });
+});

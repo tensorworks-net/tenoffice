@@ -1,5 +1,10 @@
+// What a presentation is when it was written and read again. Everything written here is also held against the specification
+// (test/strict); what files of PowerPoint itself always have, like-powerpoint.test.ts is for.
 import { expect, test } from 'vitest';
+import { strictFile } from '../../../test/strict/ppt.ts';
 import type { ChartFrame, Drawing, Fill, Group, ObjectFrame, Picture, Shape, TableFrame, TextMath } from '../../core/drawing/model.ts';
+import { createChart } from '../../core/chart/create.ts';
+import { shownBy } from '../../core/drawing/object-charts.ts';
 import { readZip } from '../../core/package/zip.ts';
 import { writeCfb } from '../../core/package/cfb.ts';
 import { readShapes } from '../../core/ole/art/index.ts';
@@ -15,7 +20,11 @@ import { write } from './write.ts';
 
 const blank = createPresentation();
 const withSlide = (changes: Partial<Slide>, others: Partial<Presentation> = {}): Presentation => ({ ...blank, ...others, slides: [{ ...blank.slides[0]!, ...changes }] });
-const back = async (presentation: Presentation): Promise<Presentation> => read(await write(presentation));
+async function back(presentation: Presentation): Promise<Presentation> {
+  const file = await write(presentation);
+  expect(strictFile(file)).toEqual([]);
+  return read(file);
+}
 const frame = { x: 72, y: 144, width: 216, height: 108 };
 const box = (id: string, changes: Partial<Shape> = {}): Shape => ({ type: 'shape', id, name: `Box ${id}`, frame, geometry: { preset: 'rect' }, ...changes });
 const shapes = async (...drawings: Drawing[]): Promise<readonly Drawing[]> => (await back(withSlide({ shapes: drawings }))).slides[0]!.shapes;
@@ -88,6 +97,11 @@ test('the text is only in the old records: in the DrawingML beside them it is bl
   const { shapes } = readShapes(records(findRecord(records(slide!), T.Drawing)!)[0]!), seen = [...readZip(shapes[0]!.props.metroBlob!).values()].map((entry) => new TextDecoder().decode(entry.read()));
   expect(seen.some((xml) => xml.includes('___ ______'))).toBe(true);
   expect(seen.some((xml) => xml.includes('secret'))).toBe(false);
+});
+
+test('levels of a list that say nothing stay where they are', async () => {
+  const [shape] = await shapes(box('2', { listStyle: { levels: [{}, {}, { character: { bold: true } }, {}] }, text: richText([paragraph('deep', { level: 2 })]) }));
+  expect(shape).toMatchObject({ listStyle: { levels: [{}, {}, { character: { bold: true } }] } });
 });
 
 test('groups, connectors and what they lead to', async () => {
@@ -172,6 +186,20 @@ test('embedded documents keep their data, their program and what it calls them',
   ] }, { media }));
   const found = again.slides[0]!.shapes.flatMap((shape) => (shape.type === 'object' ? [[shape.program, shape.label, shape.icon, again.media[shape.data!]?.data]] : []));
   expect(found).toEqual([['Excel.Sheet.12', 'Arkusz', true, workbook], ['Equation.3', 'Equation', undefined, equation], ['Some.Thing', 'Thing', undefined, equation]]);
+});
+
+test('an embedded chart keeps its data until somebody edits it, and is a chart of its own then', async () => {
+  const chart = createChart('column', { series: [{ name: { values: ['Sold'] }, values: { values: [1, 2, 3] } }], categories: { values: ['a', 'b', 'c'] } }), told: string[] = [];
+  const data = writeCfb({ entries: [['Workbook', new Uint8Array(100).fill(1)]] }), media = { ...blank.media, object: { type: 'application/vnd.openxmlformats-officedocument.oleObject', data } };
+  const object: ObjectFrame = { type: 'object', id: '2', frame, program: 'MSGraph.Chart.8', data: 'object', ...shownBy(chart) };
+  const saved = async (changes: Partial<ObjectFrame>): Promise<Presentation> => read(await write(withSlide({ shapes: [{ ...object, ...changes }] }, { media }), { onWarning: ({ message }) => told.push(message) }));
+  const same = await saved({}), [kept] = same.slides[0]!.shapes;
+  expect(kept).toMatchObject({ type: 'object', program: 'MSGraph.Chart.8' });
+  expect(same.media[(kept as ObjectFrame).data!]!.data).toEqual(data);
+  expect(told).toEqual([]);
+  const [made] = (await saved({ chart: { ...chart, title: { text: richText('By month') } } })).slides[0]!.shapes;
+  expect(made).toMatchObject({ type: 'chart', chart: { title: { text: { blocks: [{ content: [{ text: 'By month' }] }] } }, series: [{ values: { values: [1, 2, 3] } }], workbook: { media: expect.any(String) } } });
+  expect(told).toEqual(['A chart of Microsoft Graph or Excel that was edited becomes one of PowerPoint itself']);
 });
 
 test('macros stay, whichever format they come from', async () => {

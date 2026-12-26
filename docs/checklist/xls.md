@@ -7,7 +7,9 @@ themselves and charts with Word and PowerPoint (`src/core/ole/biff`, `src/core/o
 
 Checked with `test/xls.corpus.ts`: every file of the corpus is read and held against LibreOffice's conversion of it to xlsx, value by value, formula by formula,
 look by look; written, read again and compared; what was written is opened by LibreOffice and compared once more. `test/xls.fuzz.ts` damages real files record by
-record.
+record. For want of Excel, `test/strict/xls.ts` holds what we write against [MS-XLS] itself, with code that shares nothing with the reader: its grammar of which record
+may follow which, their lengths, and whether positions, looks, strings, names, sheets, shapes, shared formulas and the parts of charts are there that others point at.
+A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "Microsoft Excel"`; `--ours` for what we write); each test of the writer checks its file.
 
 ## The file (2.1)
 
@@ -52,7 +54,7 @@ record.
 - [x] Functions by number, with fixed and any number of arguments; add-in functions; those of 2007 and later by name (`_xlfn.`); macro functions
 - [x] Shared formulas `[r]` (each cell gets its own), array formulas, what-if tables with one and two inputs, also with inputs that were deleted
 - [x] Labels in formulas ("natural language", PtgElf…) become the places that they stand for `[r]`
-- [x] Other workbooks: their paths in Excel's own notation, sheets, names, last values; add-ins; DDE and OLE links
+- [x] Other workbooks: their paths in Excel's own notation, sheets (also that one was not found the last time), names, last values; add-ins; DDE and OLE links
 - [x] The same in BIFF2 to 4, where tokens between two marks are of another sheet, and hidden names stand for the cells of a link `[r]`
 - [~] References to tables: as the ranges they are, which is what Excel writes too
 - [x] A formula that cannot be written leaves its value, and a warning: with rows beyond the end, more than 30 arguments, functions as values
@@ -116,6 +118,7 @@ record.
 - [x] Titles, legend, data labels, data table, with rich text, links to cells, places set by hand
 - [x] Automatic looks: which color, line and marker a series has when the file says "automatic"
 - [x] Shapes inside a chart, pivot charts as charts
+- [-] Filters of charts: the format has none. Hidden series are left out; hidden categories are shown again, with a warning
 - [x] What 2007 adds that is structure (label contents, layout, shapes of bars, missing series)
 - [~] `ShapePropsStream`, `TextPropsStream`, `CrtMlFrt`: DrawingML and XML that repeat the looks in more detail. The records beside them say the same less exactly, and are what is read and written
 - [~] Kinds that are newer (waterfall, tree map, funnel, …): written as the nearest old one, with a warning

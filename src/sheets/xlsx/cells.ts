@@ -11,7 +11,7 @@ import { copier } from '../formula/rewrite.ts';
 import type { Grid, GridBuilder } from '../grid.ts';
 import type { Cell, CellFont, CellFormat, CellPicture, CellValue, DataTable, ErrorCode, RowInfo } from '../model.ts';
 import { cellName, columnName, parseCell } from '../refs.ts';
-import { escape, flag, isYes, needsSpace, number, readFields, unescape, writeFields, type Fields } from './fields.ts';
+import { escape, flag, isYes, needsSpace, number, readFields, refs, unescape, writeFields, type Fields } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
 import { QuickCell } from './quick-cell.ts';
 import { readPhonetics, readText } from './strings.ts';
@@ -402,7 +402,7 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
   else if (formula !== undefined) {
     const text = escape(writeFormula(formula, source.tableAt(row, column))),
       filled = array ?? (cell.dynamic ? cellName(row, column) : undefined);
-    content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(filled)}"`}${spaceOf(text)}>${escapeText(text)}</f>`;
+    content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(refs.write(filled))}"`}${spaceOf(text)}>${escapeText(text)}</f>`;
     if (isRichText(value)) value = plainText(value);
   }
   const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : '';
@@ -436,7 +436,7 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
 }
 
 function writeDataTable({ range, rowInput, columnInput }: DataTable): string {
-  const start = ` t="dataTable" ref="${escapeAttribute(range)}"`;
+  const start = ` t="dataTable" ref="${escapeAttribute(refs.write(range))}"`;
   const place = (number: 1 | 2, name = '#REF!'): string =>
     parseCell(name) ? ` r${number}="${escapeAttribute(name)}"` : ` del${number}="1" r${number}="A1"`;
   if (rowInput === undefined) return `${start}${place(1, columnInput)}`;

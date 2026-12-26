@@ -1,4 +1,5 @@
 // Writes a WordprocessingML file, the way Word itself would name and arrange its parts.
+import * as charts from '../../core/chart/chartml/part.ts';
 import { writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { forPart } from '../../core/drawing/ooxml/context.ts';
@@ -33,7 +34,7 @@ const MACROS = /vbaProject|vbaData|\.macroEnabled|keyMapCustomizations|attachedT
 export function writePackage(document: WordDocument, { type, macros, diagram }: Target): Package {
   const file = new Package();
   const parts = document.kept?.format === 'docx' ? Object.fromEntries(Object.entries(document.kept.parts).filter(([, part]) => macros || !MACROS.test(part.type))) : {};
-  const context = writeContext(file, MAIN, document, new Set(Object.keys(parts)), diagram);
+  const context = writeContext(file, MAIN, document, new Set(Object.keys(parts)), { charts, ...(diagram && { diagram }) });
   file.relate('', 'officeDocument', MAIN);
   writeKeptParts(parts, file, context.place);
   if (document.bibliography) writeSources(document.bibliography, file);

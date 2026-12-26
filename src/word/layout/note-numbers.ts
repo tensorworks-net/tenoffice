@@ -33,7 +33,7 @@ export class NoteNumbers {
         }
       }
     }
-    this.#endnotes[0]!.unshift(...footnotes);
+    this.#endnotes[0] = [...footnotes, ...this.#endnotes[0]!];
   }
 
   numberOf(note: Note): string { return note.mark ?? this.#numbers.get(note) ?? ''; }

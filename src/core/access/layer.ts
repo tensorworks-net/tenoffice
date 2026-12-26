@@ -33,11 +33,12 @@ interface Mounted {
 }
 
 let count = 0;
-let pen: OffscreenCanvasRenderingContext2D | undefined, inHand = '';
+// Not an `OffscreenCanvas`, and told of a font only when it is another: Firefox and Safari take far longer for either.
+let pen: CanvasRenderingContext2D | undefined, inHand = '';
 const measure: Measure = (text, font, features) => {
-  pen ??= new OffscreenCanvas(1, 1).getContext('2d')!;
+  pen ??= document.createElement('canvas').getContext('2d')!;
   const wanted = `${font} ${features.join()}`;
-  if (wanted !== inHand) {                 // a font takes longer to choose than a line to measure
+  if (inHand !== wanted) {
     inHand = wanted;
     pen.font = font;
     pen.fontKerning = features.includes('-kern') ? 'none' : 'normal';
@@ -45,7 +46,7 @@ const measure: Measure = (text, font, features) => {
     pen.textRendering = 'geometricPrecision';
   }
   const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent, width } = pen.measureText(text);
-  return { ascent, descent, width };
+  return { ascent, descent, width, onPixels: /Chrom(?:e|ium)\//.test(navigator.userAgent) }; // Firefox and Safari have them anywhere
 };
 
 const known = new WeakMap<Document, CSSStyleSheet>();
@@ -77,7 +78,7 @@ export class AccessLayer {
 
   // Shows a tree, or what is new in it since the last time. `scale` is how many pixels a point has.
   show(node: AccessNode | undefined, scale = 1): void {
-    const { element } = this, { width = 0, height = 0 } = node?.box ?? {}, style = `width:${width}px;height:${height}px;contain-intrinsic-size:${width}px ${height}px;transform:scale(${scale})`;
+    const { element } = this, { width = 0, height = 0 } = node?.box ?? {}, style = `width:${width}px;height:${height}px;transform:scale(${scale})`;
     if (element.style.cssText !== style) element.style.cssText = style;
     const root = this.#root;
     if (root?.node === node) return;

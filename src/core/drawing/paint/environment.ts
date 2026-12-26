@@ -9,8 +9,11 @@ import type { BlockParagraph } from '../../text/layout.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
 import type { Presets } from '../geometry/presets.ts';
-import type { DiagramFrame, DrawingTableStyle, Fill, Shape, TableFrame } from '../model.ts';
+import type { DiagramFrame, DrawingTableStyle, Fill, Frame, Shape, TableFrame } from '../model.ts';
 import type { Theme } from '../theme.ts';
+import type { SpaceOf } from './depth/space.ts';
+
+export type TablePainter = Pick<typeof import('./table.ts'), 'layoutTable' | 'paintTable'>;
 
 // For fills and lines alone.
 export interface PaintEnvironment {
@@ -33,6 +36,9 @@ export interface DrawingEnvironment extends PaintEnvironment {
   readonly chart?: (chart: Chart, width: number, height: number, environment: DrawingEnvironment) => Scene;
   readonly diagram?: (diagram: DiagramFrame, environment: DrawingEnvironment) => readonly Shape[]; // of one whose file has no drawing of it: see ../diagram/
   readonly equations?: SetEquations;       // in the text of shapes. Absent: their letters in a line
+  readonly tables?: TablePainter;          // absent: nothing is where a table is
+  readonly warp?: (shape: Shape, frame: Frame, environment: DrawingEnvironment) => Scene | undefined; // WordArt. Absent: it stands in lines
+  readonly space?: SpaceOf;                // absent: all is as flat as the page
   readonly paragraphSpace?: 'larger';      // see `Presentation.paragraphSpace`
   readonly background?: SharedFill;        // the slide's, for shapes that are filled with it
   readonly group?: SharedFill;             // that of the group being painted: set on the way

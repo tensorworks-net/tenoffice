@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { TextBody } from '../../drawing/model.ts';
 import type { ParagraphProps } from '../../text/properties.ts';
-import { ownMargins, readPlace, writePlace } from './text-place.ts';
+import { oldBody, ownMargins, readPlace, writePlace } from './text-place.ts';
 
 const LEFT = 1, CENTER = 2, RIGHT = 3, JUSTIFY = 4, TOP = 1, BOTTOM = 3;
 const flags = (across: number, down: number): number => (across << 1) | (down << 4);
@@ -24,6 +24,13 @@ test('lines that go up and are justified are in the middle from side to side', (
 
 test('text keeps a distance only from the sides that it is at', () => {
   expect(ownMargins(flags(LEFT, TOP), 0)).toEqual({ insetLeft: 2.16, insetTop: 1.8, insetRight: 0, insetBottom: 0 });
+  expect(ownMargins(flags(LEFT, TOP), 0, 14)).toEqual({ insetLeft: 2.88, insetTop: 2.16, insetRight: 0, insetBottom: 0 });
   expect(ownMargins(flags(CENTER, BOTTOM), 0)).toEqual({ insetLeft: 2.16, insetTop: 0, insetRight: 2.16, insetBottom: 1.8 });
   expect(ownMargins(flags(RIGHT, TOP), 1)).toEqual({ insetLeft: 0, insetTop: 0, insetRight: 2.16, insetBottom: 0 });
+});
+
+test('what texts of old files are like, and that a box as large as its text breaks no line', () => {
+  expect(oldBody()).toEqual({ upright: true, verticalOverflow: 'clip' });
+  expect(oldBody({ wrap: true, upright: false })).toMatchObject({ wrap: true, upright: false });
+  expect(oldBody({ wrap: true, fit: { type: 'shape' } })).toMatchObject({ wrap: false, fit: { type: 'shape' } });
 });

@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readFonts } from '../src/core/fonts/font-file.ts';
+import { readFonts } from '../src/core/fonts/files/index.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { root } from '../tools/lab-fonts.ts';
 

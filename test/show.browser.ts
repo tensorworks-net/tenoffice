@@ -54,13 +54,12 @@ const play = (page: Page, key: string, most = 6): Promise<Played> => page.evalua
   playing.frames.length = 0;
   const start = await frame(), gaps: number[] = [];
   playing.press(key);
-  let last = start, count = 0;
-  while (last - start < most * 1000) {
-    const now = await frame();
+  let last = start, count = 0, still = 0;
+  while (last - start < most * 1000 && still < 3) { // a slide that goes on by itself paints nothing in the frame in which it does
+    const now = await frame(), { length } = playing.frames;
+    if (length === count) { still++; continue; }
     gaps.push(now - last);
-    last = now;
-    if (playing.frames.length === count) break; // nothing was painted since the last one
-    count = playing.frames.length;
+    [last, count, still] = [now, length, 0];
   }
   return { frames: gaps.length, seconds: (last - start) / 1000, paint: [...playing.frames], worst: Math.max(...gaps) };
 }, [key, most] as const);

@@ -10,13 +10,18 @@ import { DocumentError } from '../../core/error.ts';
 import { createWorkbook } from '../create.ts';
 import { GridBuilder } from '../grid.ts';
 import type { CellFont, ConditionalFormat, Sheet, Workbook } from '../model.ts';
+import { strictXls } from '../../../test/strict/xls.ts';
 import { xls } from './index.ts';
 import { keptRecords, renumberFont, withFont } from './kept.ts';
 import { shortNames } from './write/workbook.ts';
 import { RECORD, Records, RecordWriter } from '../../core/ole/biff/records.ts';
 
-const again = async (workbook: Workbook): Promise<Workbook> =>
-  xls.read!(await xls.write!(workbook), { onWarning: ({ message }) => { throw new Error(message); } });
+// Written and read again; what is written has to be as the specification demands.
+const again = async (workbook: Workbook): Promise<Workbook> => {
+  const file = await xls.write!(workbook);
+  expect(strictXls(file)).toEqual([]);
+  return xls.read!(file, { onWarning: ({ message }) => { throw new Error(message); } });
+};
 const book = (fill: (grid: GridBuilder) => void, rest: Partial<Sheet> = {}, more: Partial<Workbook> = {}): Workbook => {
   const grid = new GridBuilder();
   fill(grid);
@@ -144,6 +149,20 @@ test('in a sheet that hides its rows, those that the file has show', async () =>
   expect([...sheet!.grid.rows()]).toEqual([[1, 2, {}]]);
 });
 
+test('what Excel demands and the model does not', async () => {
+  const without = await again({ ...createWorkbook(), sheets: [], activeSheet: 3 });
+  expect(without.sheets.map(({ name }) => name)).toEqual(['Sheet1']);
+  const { view } = await sheetAgain(() => undefined, { view: { active: 'D22', selection: 'A1:B2' } });
+  expect(view).toMatchObject({ active: 'D22', selection: 'A1:B2 D22' });
+  const merges = Array.from({ length: 1100 }, (_, i) => `A${i + 1}:B${i + 1}`);
+  expect((await sheetAgain(() => undefined, { merges })).merges).toHaveLength(1100);
+  const page = { headerFooter: { oddHeader: '&LAll', firstHeader: '&LFirst', differentFirst: true } };
+  const [sheet, chart] = (await again(createWorkbook({
+    sheets: [{ name: 'One', page, tabColor: { rgb: 'FF0000' } }, { name: 'Chart', type: 'chartsheet', page, tabColor: { rgb: 'FF0000' } }],
+  }))).sheets;
+  for (const one of [sheet, chart]) expect(one).toMatchObject({ page, tabColor: { rgb: 'FF0000' } });
+});
+
 test('cells beyond what fits are left out', async () => {
   const {
     grid,
@@ -203,10 +222,14 @@ test('what is newer than the format in a drawing stands beside its shape, and Sm
 
 test('pictures in the header and behind the sheet', async () => {
   const page = { headerFooter: { oddHeader: '&L&G', pictures: { LH: { media: 'dot', width: 30, height: 15 } } } };
-  const { sheets: [sheet], media } = await again(book(() => {}, { page, background: 'dot' }, { media: { dot: PIXEL } }));
-  const { LH } = sheet!.page!.headerFooter!.pictures!;
-  expect(LH).toMatchObject({ width: 30, height: 15 });
-  expect(media[LH!.media]).toEqual(PIXEL);
+  const { sheets: [sheet, chart], media } = await again(createWorkbook({
+    sheets: [{ name: 'One', page, background: 'dot' }, { name: 'Chart', type: 'chartsheet', page }], media: { dot: PIXEL },
+  }));
+  for (const one of [sheet, chart]) {
+    const { LH } = one!.page!.headerFooter!.pictures!;
+    expect(LH).toMatchObject({ width: 30, height: 15 });
+    expect(media[LH!.media]).toEqual(PIXEL);
+  }
   expect(media[sheet!.background!]!.type).toBe('image/bmp');
 });
 
@@ -294,6 +317,22 @@ test('what the records of a chart have no place for is said behind them', async 
   expect((await chartAgain({ ...CHART, plots: [{ ...plot!, threeD: true }], view: { height: 70 } })).view!.height).toBe(70);
 });
 
+test('an axis that is not shown is there all the same, and the units of one have a label', async () => {
+  const [across, up] = CHART.axes;
+  const { axes } = await chartAgain({ ...CHART, axes: [{ ...across!, hidden: true }, { ...up!, displayUnits: { unit: 'thousands', label: { text: richText('In thousands') } } }] });
+  expect(axes).toMatchObject([{ hidden: true }, { displayUnits: { unit: 'thousands' } }]);
+  expect(axes[1]!.hidden).toBeUndefined();
+  expect(plainText(axes[1]!.displayUnits!.label!.text!)).toBe('In thousands');
+  expect((await chartAgain({ ...CHART, axes: [] })).axes).toMatchObject([{ type: 'category', hidden: true }, { type: 'value', hidden: true }]);
+});
+
+test('charts of every kind', async () => {
+  for (const type of ['bar', 'line', 'area', 'pie', 'doughnut', 'scatter', 'bubble', 'radar', 'surface'] as const) {
+    const plot = { id: 'a', type, axes: ['1', '2'] } as Chart['plots'][number], axes = type === 'pie' || type === 'doughnut' ? [] : CHART.axes;
+    expect((await chartAgain({ ...CHART, plots: [plot], axes, series: CHART.series.slice(0, 1) })).plots[0]!.type).toBe(type);
+  }
+});
+
 test('axes of months cross at a day', async () => {
   const [across, up] = CHART.axes, first = 40_269; // the first of April 2010
   const { axes } = await chartAgain({ ...CHART, axes: [{ ...across!, type: 'date', baseTimeUnit: 'months', min: first }, { ...up!, crossesAt: first + 30 }] });
@@ -318,12 +357,37 @@ test('a chart in the file of an embedded object has what is drawn on it', async 
   expect(plainText((shape!.drawing as Extract<Drawing, { type: 'shape' }>).text!)).toBe('Here');
 });
 
+test('a chart in the file of an embedded object has the number format of its cells', async () => {
+  const file = await xls.write!(book((grid) => {
+    for (const row of [1, 2, 3]) grid.cell(row, 1, { value: row, format: { number: '#,##0.000' } });
+  }, { drawings: [{ anchor: { x: 0, y: 0, width: 600, height: 400 }, drawing: { type: 'chart', id: '1', chart: CHART } }] }));
+  expect(readChartObject(file)!.chart.series.map(({ values }) => values?.format)).toEqual(['#,##0.000', undefined]);
+});
+
+test('categories that a filter hides are there again, and that is told', async () => {
+  const anchor = { x: 0, y: 0, width: 600, height: 400 }, chart: Chart = { ...CHART, hiddenCategories: [1] }, warnings: string[] = [];
+  const file = await xls.write!(book(() => {}, { drawings: [{ anchor, drawing: { type: 'chart', id: '1', chart } }] }), {
+    onWarning: ({ message }) => warnings.push(message),
+  });
+  expect(warnings).toEqual(['Charts with a filter, which show all their categories in this format: 1']);
+  const found = (await xls.read!(file)).sheets[0]!.drawings![0]!.drawing as Extract<Drawing, { type: 'chart' }>;
+  expect(found.chart.series[0]!.categories!.values).toEqual(['x', 'y', 'z']);
+});
+
 test('how a sheet sums up others is kept, also without a pivot table', async () => {
   const out = new RecordWriter();
   out.record(RECORD.DCon, (to) => to.u16(8).u16(1).u16(0).u16(0));
   const workbook = book(() => {}), part = `sheet ${workbook.sheets[0]!.id}/consolidation`;
   const { kept } = await again({ ...workbook, kept: { format: 'xls', parts: { [part]: keptRecords(out.out.copy()) } } });
   expect(Object.entries(kept!.parts).find(([name]) => name.endsWith('/consolidation'))?.[1].data).toEqual(out.out.copy());
+});
+
+test('sheets of another workbook that were not found the last time', async () => {
+  const sheets = [{ name: 'Gone', cells: { A1: 5, C1: { error: '#REF!' } }, lost: true }, { name: 'There', cells: { B2: 'x' } }] as const;
+  const { externals } = await again(book((grid) => grid.cell(0, 0, { value: 5, formula: '[1]Gone!A1' }), {}, {
+    externals: [{ target: 'other.xls', sheets }],
+  }));
+  expect(externals![0]!.sheets).toEqual(sheets);
 });
 
 test('what the model has no place for goes back where it was', async () => {

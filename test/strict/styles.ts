@@ -9,7 +9,7 @@ const OLD_NUMBERS = 2047;                  // those of Word 6, which a paragraph
 const NONE = 0xfff, OWN = 0xffe, FIXED = 15, KINDS = { paragraph: 1, character: 2, table: 3, list: 4 } as const;
 // Which modifications a style may not have, by its kind and what they modify.
 const NOT_FOR_CHARACTERS = ['CFSpecVanish', 'CIstd', 'CIstdPermute', 'CPlain', 'CMajority', 'CDispFldRMark', 'CIdslRMarkDel', 'CLbcCRJ', 'CPbiIBullet', 'CPbiGrf'];
-const NOT_FOR_PARAGRAPHS = ['PIstd', 'PIstdPermute', 'PIncLvl', 'PNest80', 'PDcs', 'PHugePapx', 'PFInnerTtp', 'PFOpenTch', 'PNest', 'PFNoAllowOverlap', 'PIstdListPermute', 'PTableProps', 'PTIstdInfo'];
+const NOT_FOR_PARAGRAPHS = ['PIstd', 'PIstdPermute', 'PIncLvl', 'PNest80', 'PDcs', 'PHugePapx', 'PFInnerTtp', 'PFOpenTch', 'PNest', 'PIstdListPermute', 'PTableProps', 'PTIstdInfo'];
 const NOT_FOR_TABLES = ['TDxaLeft', 'TDefTable', 'TDefTableShd80', 'TDefTableShd3rd', 'TDefTableShd', 'TDefTableShd2nd', 'TWidthAfter', 'TFKeepFollow', 'TBrcTopCv', 'TBrcLeftCv', 'TBrcBottomCv', 'TBrcRightCv', 'TSetBrc80', 'TInsert', 'TDelete', 'TDxaCol', 'TMerge', 'TSplit'];
 const isBad = (look: readonly Modification[], names: readonly string[]): string | undefined => names.find((name) => look.some(({ code }) => code === CODE[name]));
 

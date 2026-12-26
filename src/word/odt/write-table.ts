@@ -1,6 +1,7 @@
 // Word's tables → tables whose cells all are there (§9.1): those that a merged one covers as covered cells. What the
 // style of a table says is given to each cell, as text documents have no such styles.
 import { equal } from '../../core/equal.ts';
+import { maxOf } from '../../core/lists.ts';
 import { writeBorders } from '../../core/odf/borders.ts';
 import { keptElement } from '../../core/odf/codec.ts';
 import { writeShading } from '../../core/odf/shading.ts';
@@ -36,6 +37,7 @@ export function writeTable(table: Table, target: OdtTarget, place: Place, write:
   const whole = typeof props.width === 'object' && align === 'start' && !indent && Math.abs(props.width.percent - 1) < 0.001, children: XmlElement[] = [...(kept?.children.filter((node): node is XmlElement => typeof node === 'object' && 'name' in node) ?? [])], breaks = breakBefore(table);
   const properties = xml('style:table-properties', {
     ...kept?.attributes, 'style:width': toLength(width), 'table:align': whole ? 'margins' : ALIGNS.write(align === 'start' && props.rtl ? 'end' : align), ...(!whole && !inBox && align === 'start' && indent && { [`fo:margin-${start}`]: toLength(indent) }),
+    'fo:margin-top': props.spaceBefore ? toLength(props.spaceBefore) : undefined, 'fo:margin-bottom': props.spaceAfter ? toLength(props.spaceAfter) : undefined,
     'style:rel-width': typeof props.width === 'object' && !whole ? toPercent(props.width.percent) : undefined, 'fo:background-color': writeShading(props.shading, out.rgb.bind(out), 'loext:background-complex-color', children), 'style:writing-mode': props.rtl ? 'rl-tb' : undefined,
     'fo:break-before': breaks && !extras.attributes ? 'page' : undefined, ...extras.paragraph,
   }, children);
@@ -67,10 +69,10 @@ function gridOf(table: Table, rows: readonly ResolvedRow[]): readonly (readonly 
 
 // The widths that the columns had last, or if there are none, those that cells ask for.
 function columnsOf(table: Table, grid: readonly (readonly GridCell[])[], room: number, whole: number | undefined): readonly number[] {
-  const count = Math.max(0, ...grid.map((cells, r) => (cells.at(-1) ? cells.at(-1)!.column + cells.at(-1)!.span : 0) + (table.rows[r]!.props.columnsAfter ?? 0)));
+  const count = maxOf(grid.map((cells, r) => (cells.at(-1) ? cells.at(-1)!.column + cells.at(-1)!.span : 0) + (table.rows[r]!.props.columnsAfter ?? 0)), 0);
   let widths = Array.from({ length: count }, (_, i) => table.columns[i] ?? 0);
   if (widths.some((width) => !(width > 0))) {
-    const asked = Array.from({ length: count }, (_, i) => Math.max(0, ...grid.flatMap((cells) => cells.filter(({ column, span }) => column === i && span === 1).map(({ cell }) => points(cell.props.width, whole ?? room) ?? 0))));
+    const asked = Array.from({ length: count }, (_, i) => maxOf(grid.flatMap((cells) => cells.filter(({ column, span }) => column === i && span === 1).map(({ cell }) => points(cell.props.width, whole ?? room) ?? 0)), 0));
     const open = asked.filter((width) => !width).length, rest = Math.max((whole ?? room) - sum(asked), open * 10);
     widths = asked.map((width) => width || rest / open);
   }

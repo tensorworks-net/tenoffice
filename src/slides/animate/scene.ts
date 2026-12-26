@@ -17,7 +17,7 @@ import { chartPartBox, paintChartParts, paintPictureParts } from './chart.ts';
 import { partBox, shapeNames } from './diagram.ts';
 import { drawingNamed, nameOn, timingOf } from './inherited.ts';
 import { shown } from './shown.ts';
-import { AT_REST, isAtRest, partKey, stateAt, type Box, type ColorShift, type FontShift, type Look, type ShapeState, type SlideState } from './state.ts';
+import { AT_REST, isAtRest, partKey, stateAt, type Box, type ColorShift, type FontShift, type Look, type ShapeState, type SlideState, type StateOptions } from './state.ts';
 import { lettersBox, lettersScene, paragraphBox, paragraphScene, piecesIn } from './letters.ts';
 import { sequencesOf, type Moment, type Pieces, type Sequence } from './timeline.ts';
 
@@ -30,9 +30,9 @@ export function slideAt(presentation: Presentation, slide: Slide, step: number, 
   return stateOf(presentation, slide, { step, seconds, ...(triggered && { triggered }) }, environment);
 }
 export function stateOf(presentation: Presentation, slide: Slide, moment: Moment, environment?: SlideEnvironment): SlideState {
-  const sheet = sheetOf(presentation, slide);
-  return stateAt(presentation, timingOf(slide, presentation), moment, { boxOf: (target) => boxOf(target, sheet, environment), pieces: piecesOf(sheet) });
+  return stateAt(presentation, timingOf(slide, presentation), moment, optionsFor(sheetOf(presentation, slide), environment));
 }
+const optionsFor = remember((sheet: Sheet, environment: SlideEnvironment | undefined): StateOptions => ({ boxOf: (target) => boxOf(target, sheet, environment), pieces: piecesOf(sheet) }));
 
 export function paintSlideAt(presentation: Presentation, slide: Slide, step: number, seconds: number, environment: SlideEnvironment, triggered?: Moment['triggered']): Scene {
   return paintState(presentation, slide, slideAt(presentation, slide, step, seconds, environment, triggered), environment);
@@ -49,14 +49,14 @@ export function paintState(presentation: Presentation, slide: Slide, { shapes }:
 
 // ---- places ----
 
-function boxOf(target: TimeTarget, sheet: Sheet, environment: SlideEnvironment | undefined): Box | undefined {
+const boxOf = remember((target: TimeTarget, sheet: Sheet, environment: SlideEnvironment | undefined): Box | undefined => {
   const drawing = drawingNamed(sheet, target.shape), frame = drawing && placeOf({ drawing }, sheet), range = target.characters ?? target.paragraphs;
   if (target.part && environment && drawing && frame) return boxOfPart(target, drawing, frame, sheet, environment) ?? frame;
   if (!range || !environment || drawing?.type !== 'shape') return frame;
   const layout = textAt({ drawing }, sheet, environment);
   const box = layout && (target.characters ? lettersBox(layout, target.characters, environment) : paragraphBox(layout, range[0], environment));
   return box && !isNowhere(box) ? box : frame;
-}
+});
 
 function boxOfPart(target: TimeTarget, drawing: Drawing, { x, y }: Box, sheet: Sheet, environment: SlideEnvironment): Box | undefined {
   const part = partKey(target) ?? '';

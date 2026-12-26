@@ -1,9 +1,10 @@
 import { describe, expect, test, vi } from 'vitest';
 import { tinyFont } from '../../../test/tiny-font.ts';
 import type { FontInfo, OfficeDocument } from '../document/document.ts';
+import { fileFonts, readFonts } from './files/index.ts';
 import { addDocumentFonts, documentFonts, fontsFor } from './document-fonts.ts';
-import { fileFonts, heightsOf } from './file-fonts.ts';
-import { FontFile, readFonts } from './font-file.ts';
+import { heightsOf } from './file-fonts.ts';
+import { FontFile } from './font-file.ts';
 import { isItself } from './substitutes.ts';
 
 const documentWith = (fonts: Record<string, FontInfo>, files: Record<string, Uint8Array> = {}): Pick<OfficeDocument, 'fonts' | 'media'> =>

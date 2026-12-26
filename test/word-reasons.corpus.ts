@@ -109,8 +109,8 @@ const ruleOf = ({ props: { lineSpacing } }: ParagraphFormat): string => (!lineSp
 
 const linesOn = (page: LaidPage): LineOf[] => allOn(page).flatMap(({ block, inTable }) => (block.type !== 'paragraph' ? []
   : block.layout.lines.slice(block.first, block.last).map((line): LineOf => {
-    const letters = line.fragments.filter(({ kind }) => kind !== 'object'), { style } = letters.toSorted((a, b) => b.height - a.height)[0] ?? line.fragments[0]!;
-    return [line.height, Math.max(0, ...line.fragments.map(({ height }) => height)), ruleOf(block.format), style.font.latin, style.size, inTable ? 1 : 0];
+    const letters = line.fragments.filter(({ kind }) => kind !== 'object'), style = (letters.toSorted((a, b) => b.height - a.height)[0] ?? line.fragments[0])?.style;
+    return [line.height, Math.max(0, ...line.fragments.map(({ height }) => height)), ruleOf(block.format), style?.font.latin ?? '', style?.size ?? 0, inTable ? 1 : 0];
   })));
 
 // The first that holds, from the surest to the vaguest.

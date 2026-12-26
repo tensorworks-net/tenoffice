@@ -10,15 +10,27 @@ import { averageColor, mean } from '../fill.ts';
 import { viewOf, type Vector, type View } from './camera.ts';
 import { colorIn, lightingOf, veil, type Lit } from './light.ts';
 import { movePath, seenBy } from './perspective.ts';
-import { depthOf, isSolid, type Depth } from './scene.ts';
+import { depthOf, isOld, isSolid, type Depth } from './scene.ts';
 import { bevelItems, paintSide, sidePath, sidesOf, wires } from './solid.ts';
 
 export interface Space {
   readonly depth: Depth;
   readonly view: View;
   readonly isTurnedAway: boolean;          // one sees its back
+  readonly isSolid: boolean;               // a body, on which light falls, or as flat as the page
+  readonly isOld: boolean;                 // from an old file: there a line around a body was kept, but not drawn
   light(normal: Vector, toward?: Vector): Lit; // directions on the page; without `toward`, seen from where its middle is seen
+  // The fill of outlines with light on it and with its edges beveled, all in coordinates that `matrix` puts on the page. The
+  // line around it, `line` wide, has a part of the edges.
+  face(items: readonly Item[], outlines: readonly PathData[], matrix: Matrix, line?: number): Item[];
+  // The line around a face. `items` are what draws it on the page, whole outlines of one color and width if it can be beveled.
+  line(items: readonly Item[], matrix: Matrix): Item[];
+  // The scene, which lies on the page, as it is seen in space, with the body that these outlines have behind it. `color` is
+  // that of its sides unless they have their own.
+  place(scene: Scene, outlines: readonly PathData[], color: Rgba | undefined, environment: Seen): Scene;
 }
+type Seen = Pick<PaintEnvironment, 'colors'> & { readonly fonts: Fonts };
+export type SpaceOf = typeof spaceOf;
 
 // Undefined for what is as flat as the page.
 export function spaceOf(scene3d: string | undefined, frame: Frame): Space | undefined {
@@ -27,14 +39,16 @@ export function spaceOf(scene3d: string | undefined, frame: Frame): Space | unde
   const view = viewOf(depth, frame);
   if (view.isStraight && !isSolid(depth)) return undefined;
   const lighting = lightingOf(depth, view), middle = view.toward(frame.x + frame.width / 2, frame.y + frame.height / 2, 0);
-  return { depth, view, isTurnedAway: middle[2] < 0, light: (normal, toward = middle) => lighting(normal, toward) };
+  const space: Space = {
+    depth, view, isTurnedAway: middle[2] < 0, isSolid: isSolid(depth), isOld: isOld(depth), light: (normal, toward = middle) => lighting(normal, toward),
+    face: (...face) => litFace(space, ...face), line: (...line) => litLine(space, ...line), place: (...scene) => inSpace(space, ...scene),
+  };
+  return space;
 }
 
 // ---- the face ----
 
-// The fill of outlines with light on it and with its edges beveled, all in coordinates that `matrix` puts on the page. The
-// line around it, `line` wide, has a part of the edges.
-export function litFace(space: Space, items: readonly Item[], outlines: readonly PathData[], matrix: Matrix, line = 0): Item[] {
+function litFace(space: Space, items: readonly Item[], outlines: readonly PathData[], matrix: Matrix, line = 0): Item[] {
   if (!items.length) return [];
   const { depth: { bevel }, light, isTurnedAway } = space, straight = facing(space), lit = items.map((item) => recolored(item, straight)), color = colorOf(items) ?? GRAY;
   const only = items.length === 1 ? items[0] : undefined, isPlain = only?.type === 'path' && only.fill?.type === 'solid';
@@ -45,8 +59,7 @@ export function litFace(space: Space, items: readonly Item[], outlines: readonly
 
 const facing = ({ light, isTurnedAway }: Space): Lit => light([0, 0, isTurnedAway ? -1 : 1]);
 
-// The line around a face. `items` are what draws it on the page, whole outlines of one color and width if it can be beveled.
-export function litLine(space: Space, items: readonly Item[], matrix: Matrix): Item[] {
+function litLine(space: Space, items: readonly Item[], matrix: Matrix): Item[] {
   const { depth: { bevel }, light, isTurnedAway } = space;
   return items.flatMap((item): readonly Item[] => {
     const stroke = item.type === 'path' && !item.fill && !item.stroke?.dash ? item.stroke : undefined, isWhole = item.type === 'path' && item.path.filter(([kind]) => kind === 'M').length === item.path.filter(([kind]) => kind === 'Z').length;
@@ -92,9 +105,7 @@ function colorOf(items: Scene): Rgba | undefined {
 const WIRE = 0.75;
 const MANY = 4;                            // as many sides are flat ones, usually
 
-// The scene, which lies on the page, as it is seen in space, with the body that these outlines have behind it. `color` is
-// that of its sides unless they have their own.
-export function inSpace({ depth, view, isTurnedAway, light }: Space, scene: Scene, outlines: readonly PathData[], color: Rgba | undefined, { colors, fonts }: Pick<PaintEnvironment, 'colors'> & { readonly fonts: Fonts }): Scene {
+function inSpace({ depth, view, isTurnedAway, light }: Space, scene: Scene, outlines: readonly PathData[], color: Rgba | undefined, { colors, fonts }: Seen): Scene {
   const { extrusion, contour, material } = depth, own = depth.extrusionColor ? resolveColor(depth.extrusionColor, colors) : color ?? colorOf(scene) ?? GRAY;
   const opaque: Rgba = [own[0], own[1], own[2], 1], back = isTurnedAway ? extrusion : 0;
   if (material === 'legacyWireframe') return outlines.length ? [{ type: 'path', path: wires(outlines, extrusion, view), stroke: { paint: solid(opaque), width: WIRE } }] : scene;

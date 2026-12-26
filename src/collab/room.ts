@@ -67,6 +67,7 @@ interface Seat extends Guest {
   readonly connection: Connection;
   readonly clients: Set<number>;           // whose changes they send
   isIn: boolean;                           // they have said what they have, and got the rest
+  isExpected: boolean;                     // they have not said it yet
   heard: number;                           // when something last came from them, and when something was sent
   told: number;
   refused: number;                         // how many of their changes
@@ -80,7 +81,8 @@ interface Batch {
   readonly changes: Uint8Array;
 }
 
-const DAY = 86_400_000, SILENCE = 45_000, ALIVE = 15_000, MANY_RECORDS = 500, MOST_REFUSED = 20;
+const DAY = 86_400_000, SILENCE = 45_000, ALIVE = 15_000, MANY_RECORDS = 500, TOO_MANY_RECORDS = 20_000, MOST_REFUSED = 20;
+const LETTER = 100;                        // bytes that a change counts at least, for a thousand letters are a few bytes and a lot to do
 
 export class Room<D> {
   readonly closed: Promise<unknown>;       // fulfilled when it is over: with an error, if that is why. It can be opened again then
@@ -171,29 +173,31 @@ export class Room<D> {
     this.#moments = [];
     this.#records = entries.length;
     const changes: Change[] = [];
-    for (const { head, blobs } of entries) {
+    for (const { head, parts } of entries) {
       const { time, name, people = [], moments } = head as unknown as RecordHead;
       if (moments) this.#moments = [...moments];
       this.#people.addAll(people);
       if (name === undefined) this.#note(time);
-      for (const change of (blobs['changes'] ?? []).flatMap(decodeChanges)) {
+      for (const change of parts('changes').flatMap(decodeChanges)) {
         changes.push(change);
         this.#count(change.client, change.seq + countOf(change) - 1);
       }
       if (name === undefined) this.#time = time;
       else this.#note(time, name);
     }
-    this.#editor = editorOf<D, unknown>(this.#options, document, { epoch: this.#journal.epoch, people: this.#people, changes, client: SERVER, waits: false });
+    this.#editor = editorOf<D, unknown>(this.#options, document, {
+      epoch: this.#journal.epoch, people: this.#people, changes, client: SERVER, waits: false,
+    });
     this.#own = this.#stored.get(SERVER) ?? 0;
     this.#editor.on(({ origin }) => { if (origin !== 'remote') this.#takeOwn(); });
     if (this.#records > MANY_RECORDS) await this.#rewrite();
     this.#state = 'open';
   }
 
-  // As one record, which is read ten times as fast and is a tenth as long.
+  // What is stored, as one record, which is read ten times as fast and is a tenth as long.
   async #rewrite(): Promise<void> {
     const { time, people, moments }: RecordHead = { time: this.#time, people: this.#people.list(this.#stored.keys()), moments: this.#moments };
-    await this.#journal.rewrite({ time, people, moments }, { changes: [encodeChanges(this.#history.between({}))] });
+    await this.#journal.rewrite({ time, people, moments }, { changes: this.#since({}).changes });
     this.#records = 1;
   }
 
@@ -254,7 +258,8 @@ export class Room<D> {
   // Lets somebody in. Who that is, and whether they may, is for the application to find out before.
   join(connection: Connection, guest: Guest): void {
     if (this.#state !== 'open') return connection.close();
-    const now = performance.now(), seat: Seat = { ...guest, connection, clients: new Set(), isIn: false, heard: now, told: now, refused: 0 };
+    const now = performance.now();
+    const seat: Seat = { ...guest, connection, clients: new Set(), isIn: false, isExpected: true, heard: now, told: now, refused: 0 };
     this.#seats.add(seat);
     connection.onmessage = (message) => {
       if (this.#state !== 'open' || !this.#seats.has(seat)) return;
@@ -277,11 +282,18 @@ export class Room<D> {
     seat.heard = performance.now();
     if (message.length > (this.#options.limits?.message ?? LIMITS.message)) return seat.connection.close();
     const wait = this.#allowances.take(seat.person, message.length);
-    if (wait) return this.#send(seat, { wait });
-    const { head, blobs } = unpack(message), { hello, sign } = head as ToRoom, changes = blobs['changes'] ?? [];
-    if (hello) await this.#welcome(seat, hello);
+    if (wait) return this.#say(seat, { wait });
+    const { head, parts } = unpack(message), { hello, sign } = head as ToRoom, changes = parts('changes').flatMap(decodeChanges);
+    if (hello && seat.isExpected) {
+      seat.isExpected = false;
+      await this.#welcome(seat, hello);
+    }
     if (!seat.isIn) return;
-    if (changes.length) this.#take(seat, changes.flatMap(decodeChanges));
+    if (changes.length) {
+      const wait = this.#allowances.take(seat.person, LETTER * changes.reduce((sum, change) => sum + countOf(change), 0));
+      if (wait) return this.#say(seat, { wait });
+      this.#take(seat, changes);
+    }
     if (isSign(sign) && message.length < 10_000 && this.#mayUse(seat, sign.client)) {
       seat.sign = seat.who && sign.who ? { ...sign, who: seat.who } : sign;
       this.#signs.add(seat);
@@ -297,16 +309,16 @@ export class Room<D> {
   // bring over what they did themselves (carry.ts).
   async #welcome(seat: Seat, { epoch, version = {} }: NonNullable<ToRoom['hello']>): Promise<void> {
     if (!Object.values(version).every(Number.isSafeInteger)) return seat.connection.close();
-    const { person, mayWrite = true } = seat, now = this.#journal.epoch, blobs: Record<string, Uint8Array[]> = {};
+    const { person, mayWrite = true } = seat, now = this.#journal.epoch, blobs = new Map<string, readonly Uint8Array[]>();
     const former: FormerEpoch[] = [];
     let stored: Counts = [];
     if (epoch !== now) {
-      blobs['base'] = [await this.#journal.base()];
+      blobs.set('base', [await this.#journal.base()]);
       const all = this.#journal.former, first = all.findIndex((one) => one.epoch === epoch); // the last one is the first there
       for (let i = first; i >= 0; i--) {
         const { epoch } = all[i]!, entries = await this.#journal.entries(epoch);
-        if (i < first) blobs[`base.${former.length}`] = [await this.#journal.base(epoch)];
-        blobs[`changes.${former.length}`] = entries.flatMap(({ blobs }) => blobs['changes'] ?? []);
+        if (i < first) blobs.set(`base.${former.length}`, [await this.#journal.base(epoch)]);
+        blobs.set(`changes.${former.length}`, entries.flatMap(({ parts }) => parts('changes')));
         former.push({ epoch, people: entries.flatMap(({ head }) => (head as unknown as RecordHead).people ?? []) });
       }
       if (this.#state !== 'open' || this.#journal.epoch !== now) return;
@@ -315,9 +327,14 @@ export class Room<D> {
       stored = known.filter(({ own, count }) => own < count).map(({ client, own }) => [client, own]);
     }
     const { changes, people } = this.#since(epoch === now ? version : {});
-    const signs = [...this.#seats].flatMap(({ sign }) => sign ?? []);
+    const signs = this.#allSigns;
     seat.isIn = true;
-    this.#send(seat, { welcome: { epoch: now, person, mayWrite, ...(former.length && { former }) }, stored, people, signs }, { ...blobs, changes });
+    const welcome = { epoch: now, person, mayWrite, ...(former.length && { former }) };
+    this.#say(seat, { welcome, stored, people, signs }, { ...Object.fromEntries(blobs), changes });
+  }
+
+  get #allSigns(): Sign[] {
+    return [...this.#seats].flatMap(({ sign }) => sign ?? []);
   }
 
   // The changes in the storage that somebody lacks, and whose they are.
@@ -351,7 +368,7 @@ export class Room<D> {
     }
     if (refused.length) {
       this.#options.refused?.(person, refused);
-      this.#send(seat, { refused: refused.slice(0, 10).map(({ change: { client, seq }, reason }) => [client, seq, reason]) });
+      this.#say(seat, { refused: refused.slice(0, 10).map(({ change: { client, seq }, reason }) => [client, seq, reason]) });
       if ((seat.refused += refused.length) > MOST_REFUSED) seat.connection.close();
     }
     // Something may come twice, because it was not told in time that it is there.
@@ -386,28 +403,45 @@ export class Room<D> {
       this.#note(time);
       this.#time = time;
       for (const [client, count] of counts) if (count) this.#count(client, count);
+      if (this.#records > TOO_MANY_RECORDS) await this.#rewrite();
     }
-    const shown = [...signs].flatMap((seat) => (seat.sign ? [{ seat, sign: seat.sign }] : []));
-    for (const seat of this.#seats) if (seat.isIn) this.#tell(seat, batch, news, people, shown.flatMap((one) => (one.seat === seat ? [] : one.sign)), before);
+    // Those who had no part in it all get the same.
+    const involved = new Set<Seat | undefined>([...signs, ...batch.map(({ seat }) => seat)]);
+    const same = this.#newsFor(undefined, batch, news, people, signs);
+    for (const seat of this.#seats) {
+      if (!seat.isIn) continue;
+      if (before && seat.connection.isBusy) seat.since ??= before;
+      const message = seat.since ? undefined : involved.has(seat) ? this.#newsFor(seat, batch, news, people, signs) : same;
+      if (message) this.#send(seat, message);
+    }
   }
 
-  #tell(seat: Seat, batch: readonly Batch[], news: readonly Batch[], people: Owners, signs: readonly Sign[], before: Version | undefined): void {
-    const own = new Set(batch.filter((one) => one.seat === seat).flatMap(({ clients }) => clients));
-    if (before && seat.connection.isBusy) seat.since ??= before;
-    if (seat.since) return;
+  // What somebody did not do themselves, and how much of what they did is stored.
+  #newsFor(
+    seat: Seat | undefined, batch: readonly Batch[], news: readonly Batch[], people: Owners, showing: ReadonlySet<Seat>,
+  ): Uint8Array | undefined {
+    const own = new Set(seat && batch.filter((one) => one.seat === seat).flatMap(({ clients }) => clients));
     const stored = [...own].map((client) => [client, this.#stored.get(client) ?? 0] as const);
-    const changes = news.filter((one) => one.seat !== seat).map(({ changes }) => changes);
-    if (!stored.length && !changes.length && !signs.length) return;
-    this.#send(seat, { ...(stored.length && { stored }), ...(changes.length && people.length && { people }), ...(signs.length && { signs }) }, { changes });
+    const changes = news.filter((one) => !seat || one.seat !== seat).map(({ changes }) => changes);
+    const signs = [...showing].flatMap((one) => (one === seat ? [] : one.sign ?? []));
+    if (!stored.length && !changes.length && !signs.length) return undefined;
+    const head: FromRoom = {
+      ...(stored.length && { stored }), ...(changes.length && people.length && { people }), ...(signs.length && { signs }),
+    };
+    return pack(head, { changes });
   }
 
-  #send(seat: Seat, head: FromRoom, blobs: Blobs = {}): void {
+  #send(seat: Seat, message: Uint8Array): void {
     seat.told = performance.now();
-    seat.connection.send(pack(head, blobs));
+    seat.connection.send(message);
+  }
+
+  #say(seat: Seat, head: FromRoom, blobs?: Blobs): void {
+    this.#send(seat, pack(head, blobs));
   }
 
   #tellAll(head: FromRoom): void {
-    for (const seat of this.#seats) if (seat.isIn) this.#send(seat, head);
+    for (const seat of this.#seats) if (seat.isIn) this.#say(seat, head);
   }
 
   #count(client: number, count: number): void {
@@ -418,7 +452,8 @@ export class Room<D> {
   #note(time: number, name?: string): void {
     const last = this.#moments.at(-1);
     if (name === undefined && (this.#stored.size < 2 || (last && time - last.time < 600_000))) return;
-    this.#moments = remember(this.#moments, { time: name === undefined ? this.#time : time, version: Object.fromEntries(this.#stored), ...(name !== undefined && { name }) }, 0);
+    const version = Object.fromEntries(this.#stored);
+    this.#moments = remember(this.#moments, name === undefined ? { time: this.#time, version } : { time, version, name }, 0);
   }
 
   // Every second: who can be told more now, who has gone without saying so, and who might think that of us.
@@ -430,8 +465,9 @@ export class Room<D> {
       else if (seat.since && !seat.connection.isBusy) {
         const { since } = seat, { changes, people } = this.#since(since);
         seat.since = undefined;
-        this.#send(seat, { stored: [...seat.clients].map((client) => [client, this.#stored.get(client) ?? 0]), people, signs: [...this.#seats].flatMap(({ sign }) => sign ?? []) }, { changes });
-      } else if (now - seat.told > ALIVE) this.#send(seat, {});
+        const stored = [...seat.clients].map((client) => [client, this.#stored.get(client) ?? 0] as const);
+        this.#say(seat, { stored, people, signs: this.#allSigns }, { changes });
+      } else if (now - seat.told > ALIVE) this.#say(seat, {});
     }
   }
 }

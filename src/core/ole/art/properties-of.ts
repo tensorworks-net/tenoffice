@@ -9,6 +9,7 @@ import { writeOldShape, writeOldWarp } from '../../drawing/geometry/old-shapes.t
 import type { Drawing, Effects, Fill, Geometry, ImageFill, Line, LineEnd, Shape, TextBody } from '../../drawing/model.ts';
 import { isParagraph } from '../../text/text.ts';
 import { fromEmu } from '../../units.ts';
+import { pathOf } from '../addresses.ts';
 import { bytes, concat } from '../records.ts';
 import { ADJUSTMENTS, artArray, type ArtProps } from './properties.ts';
 import { ALIGNS, CAPS, COMPOUNDS, DASHES, END_SIZES, ENDS, JOINS, PATTERN_LINE } from './line.ts';
@@ -283,7 +284,7 @@ export function imageOf(image: ImageFill, host: Host): ArtProps {
   const seeThrough = changes.find((change) => change.type === 'recolor' && change.to.changes?.some(([kind, value]) => kind === 'alpha' && value === 0));
   return {
     ...(seeThrough?.type === 'recolor' && colorOf('pictureTransparent', seeThrough.from, host)), ...(duotone?.type === 'duotone' && colorOf('pictureRecolor', duotone.colors[1], host)),
-    ...(media !== undefined && { pib: media }), ...(image.url && { pibName: image.url, pibFlags: 0x0a }),
+    ...(media !== undefined && { pib: media }), ...(image.url && { pibName: pathOf(image.url), pibFlags: 0x0a }),
     ...(crop && { cropFromLeft: crop.left, cropFromTop: crop.top, cropFromRight: crop.right, cropFromBottom: crop.bottom }),
     ...(changes.some(({ type }) => type === 'grayscale') && { fPictureGray: true }), ...(changes.some(({ type }) => type === 'threshold') && { fPictureBiLevel: true }),
     ...(light?.type === 'luminance' && {

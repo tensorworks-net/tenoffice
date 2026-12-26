@@ -1,9 +1,8 @@
 // What everything in a layout shares: the document with its styles applied, the fonts, how this document wants things
 // done, and the memory of what has been measured. The memory is keyed by the objects that were measured, so it stays
 // good from one version of a document to the next, where all but what was edited are the same objects.
-import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
-import { paintingWith } from '../../core/drawing/paint/load.ts';
+import { paintingWith, type Painters } from '../../core/drawing/paint/load.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import {
@@ -46,8 +45,8 @@ const environments = new WeakMap<Formatter, Pick<WordDocument, 'theme' | 'media'
 function environmentOf({ document: { theme, media }, options, formatter }: Source): DrawingEnvironment {
   const known = environments.get(formatter);
   if (known && known.theme === theme && known.media === media) return known.environment;
-  const environment: DrawingEnvironment = { fonts: options.fonts, theme, colors: formatter.sheet.colors, images: (id) => sizeOf(entryOf(media, id)),
-    ...paintingWith(options, media, { transparentCharts: true }) };
+  const { fonts, drawings } = options, environment: DrawingEnvironment = { fonts, theme, colors: formatter.sheet.colors,
+    ...(drawings && { images: (id) => drawings.sizeOf(entryOf(media, id)) }), ...paintingWith(options, media, { transparentCharts: true }) };
   environments.set(formatter, { theme, media, environment });
   return environment;
 }
@@ -63,11 +62,13 @@ export class Context {
   readonly tableTextLinesUp: boolean;      // the text in a table, not its border, is in line with the text around it
   readonly tablesFillMargin: boolean;      // tables placed on the page go on to its edge before they are broken
   readonly drawingsLeaveCells: boolean;    // those that say so are placed on the page, not in the cell they are anchored in
+  readonly rowsLeaveOutMargins: boolean;   // the heights that rows are given
   readonly narrowestGap: number;           // that text goes into, beside what floats
   readonly breaksFloatingTables: boolean;
   readonly textGoesOnBeside: boolean;      // beside a floating table that is broken: else it is on the page with the last of it
   readonly pageless: boolean;              // see `stretch.ts`
   readonly environment: DrawingEnvironment; // without the text in shapes, which depends on the page
+  readonly drawings: Painters['drawings']; // absent: loaded by nobody yet
 
   constructor(source: Source, memory: Memory) {
     this.source = source;
@@ -79,12 +80,13 @@ export class Context {
     this.addsSpacing = compatibility.doNotUseHTMLParagraphAutoSpacing === true;
     this.breakTakesMark = compatibility.splitPgBreakAndParaMark === true;
     const isOlder = Number(compatibility.compatibilityMode ?? 12) < 15;
-    this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = isOlder;
+    this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = this.rowsLeaveOutMargins = isOlder;
     this.narrowestGap = textRules === 'writer' ? NARROWEST_IN_WRITER : isOlder ? NARROWEST_ONCE : NARROWEST;
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
     this.pageless = source.options.pageless !== undefined;
     this.textGoesOnBeside = isOn(compatibility.allowTextAfterFloatingTableBreak);
     this.environment = environmentOf(source);
+    this.drawings = source.options.drawings;
   }
 
   // The lines of a paragraph in a column of its own, from an offset where a line begins.

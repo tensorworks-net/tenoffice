@@ -38,6 +38,7 @@ describe('typing', () => {
     ['', 'x', 'x|\n'],
     ['#|', 'x', '#x|\n'],
     ['a|', 'x', 'ax|'],
+    ['a|', '\n', 'a\n|\n'],
   ])('%j and %j is %j', (before, letters, after) => expect(run(before, typing(letters))).toBe(after));
 
   test('nothing over a selection deletes it', () => expect(run('a[b]c\n', typing(''))).toBe('a|c\n'));

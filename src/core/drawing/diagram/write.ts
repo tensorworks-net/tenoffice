@@ -9,9 +9,7 @@ import type { DiagramFrame, Frame, Shape } from '../model.ts';
 import type { WriteContext } from '../ooxml/context.ts';
 import { idFor } from '../diagram-outline.ts';
 import { withSettings } from '../ooxml/diagram-data.ts';
-import { writeFrame } from '../ooxml/geometry.ts';
-import { writeLook, writeStyle } from '../ooxml/look.ts';
-import { writeText } from '../ooxml/text.ts';
+import { writeDrawn, writeDrawnShape } from '../ooxml/diagram-drawing.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
 import { overStyle, themeFill } from '../paint/look.ts';
 import type { Box } from './boxes.ts';
@@ -91,18 +89,8 @@ const isShape = ({ shape }: Box): boolean => !!shape?.attributes['type'];
 
 // ---- the drawing ----
 
-function writeDrawing(shapes: readonly Shape[], modelId: (id: string) => string, environment: DrawingEnvironment, context: WriteContext): XmlElement {
-  const nameless = xml('dsp:cNvPr', { id: 0, name: '' });
-  return xml('dsp:drawing', null, xml('dsp:spTree', null, xml('dsp:nvGrpSpPr', null, nameless, xml('dsp:cNvGrpSpPr')), xml('dsp:grpSpPr'), shapes.map((shape) => {
-    const text = shape.text && textFrameOf(shape, environment);
-    return xml('dsp:sp', { modelId: modelId(shape.id) },
-      xml('dsp:nvSpPr', null, nameless, xml('dsp:cNvSpPr')),
-      writeLook(withLooks(shape, environment), 'dsp:spPr', context, shape.frame),
-      writeStyle(shape.style ?? {}, 'dsp:style'),
-      shape.text && writeText(shape, 'dsp:txBody', context),
-      text && writeFrame(text, 'dsp:txXfrm'));
-  })));
-}
+const writeDrawing = (shapes: readonly Shape[], modelId: (id: string) => string, environment: DrawingEnvironment, context: WriteContext): XmlElement =>
+  writeDrawn(shapes.map((shape) => writeDrawnShape(withLooks(shape, environment), modelId(shape.id), shape.text && textFrameOf(shape, environment), context)));
 
 // A shape there says itself what it takes from the theme: programs that show it do not all look that up.
 function withLooks(shape: Shape, environment: DrawingEnvironment): Shape {

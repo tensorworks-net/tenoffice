@@ -6,6 +6,7 @@ import { writeHiddenProperties } from '../../../core/ole/encrypted-summary.ts';
 import { writeCfb, type CfbSource } from '../../../core/package/cfb.ts';
 import { newRc4, sealWorkbook } from '../../../core/package/crypto/binary.ts';
 import { ArtNumbers, ArtPictureStore, writeGroupContainer } from '../../../core/ole/art/index.ts';
+import { GridBuilder } from '../../grid.ts';
 import type { SheetTable, Workbook } from '../../model.ts';
 import { writeEmbedded } from '../embedded.ts';
 import { HeaderPictureWriter } from '../header-pictures.ts';
@@ -32,8 +33,17 @@ const STATES = ['visible', 'hidden', 'veryHidden'];
 // What macros call the workbook.
 const codeName = ({ extra = '' }: Workbook): string => /codeName="([^"]+)"/.exec(extra)?.[1] ?? 'ThisWorkbook';
 
-export function writeWorkbook(workbook: Workbook, { password, onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
-  const lock = password ? newRc4(password) : undefined, losses = new Losses();
+// Excel opens no workbook without a sheet, or with one shown that is not there.
+function whole(workbook: Workbook): Workbook {
+  const { sheets, activeSheet = 0 } = workbook;
+  return {
+    ...workbook, sheets: sheets.length ? sheets : [{ id: 'sheet1', name: 'Sheet1', grid: new GridBuilder().build() }],
+    activeSheet: sheets[activeSheet] ? activeSheet : 0,
+  };
+}
+
+export function writeWorkbook(given: Workbook, { password, onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
+  const workbook = whole(given), lock = password ? newRc4(password) : undefined, losses = new Losses();
   const embedded: [name: string, content: CfbSource][] = [];
   const { stream, storages, pivotStreams } = writeStream(workbook, losses, lock?.header, (data, program) => {
     embedded.push([`MBD${(embedded.length + 1).toString(16).toUpperCase().padStart(8, '0')}`, writeEmbedded(data, program)]);
@@ -139,6 +149,7 @@ function writeStream(
     records.pieces(RECORD.MsoDrawingGroup, writeGroupContainer({ numbers, pictures }, { defaults: ART_DEFAULTS }).container);
   }
   strings.write(records);
+  kept.write(records, 'connections');
   writeThemeRecord(records, workbook);
   records.record(RECORD.EOF);
 

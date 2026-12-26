@@ -18,6 +18,7 @@ const LOST = '#REF!';
 interface OuterSheet {
   readonly name: string;
   readonly cells: Record<string, Scalar>;
+  lost?: boolean;
 }
 interface OuterName {
   readonly name: string;
@@ -99,7 +100,7 @@ export class LinkReader {
       }
     },
     [RECORD.ExternName]: (reader) => {
-      const book = this.#context.biff < 8 ? this.#targets.at(-1)?.book : this.#books.at(-1);
+      const book = this.#recent();
       if (!book) return;
       const name = this.#readOuterName(reader, book);
       book.names.push(name);
@@ -108,12 +109,14 @@ export class LinkReader {
       if (!names.some((one) => one.name === name.name && one.sheet === name.sheet)) names.push(name);
     },
     [RECORD.XCT]: (reader) => {
-      reader.skip(2);
+      const isLost = reader.i16() < 0;
       this.#current = reader.left >= 2 ? reader.u16() : this.#targets.at(-1)?.first ?? -1;
+      const sheet = this.#recent()?.sheets[this.#current];
+      if (isLost && sheet) sheet.lost = true;
     },
     [RECORD.CRN]: (reader) => {
       const last = reader.u8(), first = reader.u8(), row = reader.u16();
-      const cells = (this.#context.biff < 8 ? this.#targets.at(-1)?.book : this.#books.at(-1))?.sheets[this.#current]?.cells;
+      const cells = this.#recent()?.sheets[this.#current]?.cells;
       for (let column = first; column <= last && cells; column++) {
         const value = this.#readValue(reader);
         if (value !== undefined) setEntry(cells, cellName(row, column), value);
@@ -238,6 +241,9 @@ export class LinkReader {
   }
 
   // Before Excel 97: a sheet of this or of another workbook.
+  // The book that the records now are about.
+  #recent(): Book | undefined { return this.#context.biff < 8 ? this.#targets.at(-1)?.book : this.#books.at(-1); }
+
   #readOldTarget(reader: Reader): void {
     const { biff, text } = this.#context, length = reader.u8(), kind = reader.left ? reader.data[reader.at] : 0;
     if (kind === 3) { // its length does not count what marks it

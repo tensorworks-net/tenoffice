@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { byType, either, ELEMENT, fitsIn, later, listOf, NEVER, objectOf, oneOf, only, recordOf, TEXT, tupleOf, WORD, XML, type Shape } from './shape.ts';
+import { byType, either, ELEMENT, fitsIn, later, listOf, NEVER, objectOf, oneOf, only, recordOf, TEXT, tupleOf, whole, WORD, XML, type Shape } from './shape.ts';
 import { NUMBER } from './text.ts';
 
 interface Leaf { readonly type: 'leaf'; readonly size: number; readonly note?: string }
@@ -69,6 +69,10 @@ test('a point is one value: it is put elsewhere as a whole', () => {
   const points = fitsIn(listOf(tupleOf(NUMBER, NUMBER)));
   expect([[[1, 2]], [[1]], [[1, 2, 3]], [[1, 'x']]].map((value) => points([], value))).toEqual([true, false, false, false]);
   expect([points(['*'], [3, 4]), points(['*'], undefined), points(['*', '*'], 5), points(['*', '*'], undefined)]).toEqual([true, true, false, false]);
+});
+
+test('what is counted is a whole number', () => {
+  expect([0, 3, 0.5, -1, 5, NaN, '1'].map((value) => fitsIn(whole(0, 4))([], value))).toEqual([true, true, false, false, false, false, false]);
 });
 
 test('where a word stands for something there may be a new one, but none that every object knows', () => {

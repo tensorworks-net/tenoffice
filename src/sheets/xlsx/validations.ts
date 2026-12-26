@@ -3,7 +3,7 @@ import type { Warning } from '../../core/document/document.ts';
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Validation } from '../model.ts';
 import { COMPARISONS } from './conditions.ts';
-import { flag, plain, readFields, text, textElement, unescape, unless, words, writeFields, type Fields } from './fields.ts';
+import { flag, plain, readFields, refs, text, textElement, unescape, unless, words, writeFields, type Fields } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
 
 export const VALIDATIONS = '{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}';
@@ -49,10 +49,10 @@ export function readValidations(sheet: XmlElement, extension: XmlElement | undef
   };
   return [
     ...[...elements(child(sheet, 'x:dataValidations'), 'x:dataValidation')].map((element) =>
-      read(element, attribute(element, 'sqref') ?? '', [child(element, 'x:formula1'), child(element, 'x:formula2')]),
+      read(element, refs.read(attribute(element, 'sqref') ?? ''), [child(element, 'x:formula1'), child(element, 'x:formula2')]),
     ),
     ...[...elements(child(extension, 'x14:dataValidations'), 'x14:dataValidation')].map((element) =>
-      read(element, textContent(child(element, 'xm:sqref')).trim(), [
+      read(element, refs.read(textContent(child(element, 'xm:sqref')).trim()), [
         child(element, 'x14:formula1', 'xm:f'),
         child(element, 'x14:formula2', 'xm:f'),
       ]),
@@ -88,7 +88,7 @@ export function writeValidations(
           ...(type === 'any' && { type: undefined }),
           ...(error && writeFields(cut(error, validation), ERROR)),
           ...(prompt && writeFields(cut(prompt, validation), PROMPT)),
-          sqref: ranges,
+          sqref: refs.write(ranges),
         },
         first !== undefined && textElement('x:formula1', first),
         second !== undefined && textElement('x:formula2', second),

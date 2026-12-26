@@ -10,6 +10,8 @@ import { loadPresets } from '../geometry/presets.ts';
 import type { Shape, TextBody } from '../model.ts';
 import { OFFICE_THEME } from '../office-theme.ts';
 import { paintDrawing } from './drawing.ts';
+import { paintingWith } from './load.ts';
+import { painters } from './testing.ts';
 import type { DrawingEnvironment } from './environment.ts';
 import { asListStyle, shapeParagraphs } from './paragraphs.ts';
 
@@ -17,6 +19,7 @@ import { asListStyle, shapeParagraphs } from './paragraphs.ts';
 const face = { measures: { unitsPerEm: 1000 }, outline: (glyph: number) => (glyph === 0 ? [] : [['M', 0, 0], ['L', 500, 0], ['L', 500, 500], ['L', 0, 500], ['Z']]) } as unknown as FontFace;
 const fonts: Fonts = { ...fixedFonts(), shape: (text) => [{ face, glyphs: [...text].map((letter, i) => ({ glyph: letter === ' ' ? 0 : 1, advance: 500, x: 0, y: 0, cluster: i, code: letter.codePointAt(0)! })) }] as never };
 const environment: DrawingEnvironment = {
+  ...paintingWith(painters, {}),
   fonts, theme: OFFICE_THEME, colors: { theme: OFFICE_THEME.colors }, presets: await loadPresets(),
   paragraphs: (text, { defaults, box }) => shapeParagraphs(text, { styles: [asListStyle({ size: 10 }), asListStyle(defaults)], box }, environment),
 };

@@ -6,7 +6,8 @@
 //   canvas.setAttribute('aria-hidden', 'true');
 //   canvas.after(layer.element);                              // both in an element with `position: relative`
 //   document.body.append(announcer.element);                  // one is enough
-//   layer.show(accessPage(layout, 0), pixelsPerPoint);        // again after each change: only that is touched
+//   layer.show(accessPage(layout, 0), pixelsPerPoint);        // again after each change: only that is touched. It may wait until
+//                                                             // the page is painted, or a sheet is no longer scrolled
 //   announcer.say(contextChange(before, after));              // when the caret has moved
 //
 // There is one focus, the text field of core/text/edit/input. It tells a screen reader what is typed and where the caret goes; the

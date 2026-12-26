@@ -1,10 +1,12 @@
 // The parts beside the text: what is in the model comes back from the file, and what is only in the file is kept.
 import { expect, test } from 'vitest';
+import type { Package } from '../../core/package/opc.ts';
 import { paragraph, richText, run, type Paragraph } from '../../core/text/text.ts';
 import { createDocument, LETTER } from '../create.ts';
 import type { Bibliography, ListDefinition, SectionProps, Settings, Style, WordDocument } from '../model.ts';
-import { readPackage } from './read.ts';
-import { documentOf, partOf, written } from './testing.ts';
+import { MAIN } from './parts.ts';
+import { drawingsOf } from './read.ts';
+import { documentOf, fileOf, partOf, readPackage, written } from './testing.ts';
 
 const again = (parts: Parameters<typeof createDocument>[1]): WordDocument => readPackage(written(createDocument('x', parts)));
 const P = '<w:p/>';
@@ -175,4 +177,20 @@ test('the sources of citations, and their style', () => {
   expect(again({ bibliography }).bibliography).toEqual(bibliography);
   const other: Bibliography = { style: { name: 'GB7714', file: '\\GB.XSL' }, sources: [] };
   expect(again({ bibliography: other }).bibliography).toEqual(other);
+});
+
+test('what reads drawings is loaded where there are any, whoever has them', async () => {
+  const has = async (...file: Parameters<typeof fileOf>): Promise<boolean> => (await drawingsOf(fileOf(...file))) !== undefined;
+  expect(await has('<w:p><w:r><w:t>a drawing, a w:pict and an object</w:t></w:r></w:p>', { styles: '<w:styles><w:pict/></w:styles>' })).toBe(false);
+  expect(await has('<w:p><w:r><w:drawing/></w:r></w:p>')).toBe(true);
+  for (const [type, root] of [['header', 'hdr'], ['footer', 'ftr'], ['footnotes', 'footnotes'], ['endnotes', 'endnotes'], ['comments', 'comments']] as const) {
+    expect(await has('<w:p/>', { [type]: `<w:${root}><w:p><w:r><w:pict/></w:r></w:p></w:${root}>` })).toBe(true);
+  }
+  const ground = (inside: string): Package => {
+    const file = fileOf('<w:p/>');
+    file.set(MAIN, file.type(MAIN), `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml">${inside}<w:body><w:p/></w:body></w:document>`);
+    return file;
+  };
+  expect(await drawingsOf(ground('<w:background w:color="FF0000"/>'))).toBeUndefined();
+  expect(await drawingsOf(ground('<w:background w:color="FF0000">\n<v:background><v:fill/></v:background></w:background>'))).toBeDefined();
 });

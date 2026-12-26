@@ -1,6 +1,7 @@
 // What of a sheet is printed if nobody chose: from the first cell to the last that has something to see, a drawing's end
 // included, and as far as text goes on over empty cells; without the pages in between that have nothing on them. One cell
 // at the very end of a sheet makes millions of those, and so a page is painted to find out only if there is no other way.
+import { maxOf, minOf } from '../../../core/lists.ts';
 import type { Rect } from '../../../core/paint/scene.ts';
 import { type CellRange, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET } from '../../grid.ts';
 import type { Cell, CellFormat, CellValue, ConditionalRule, RowInfo, Sheet, Workbook } from '../../model.ts';
@@ -206,7 +207,7 @@ export class SheetContents implements ShownPages {
   // Where a box on the sheet is.
   #cellsIn({ x, y, width, height }: Rect): CellRange {
     const { rows } = this.#geometry, ends = [columnAt(this.#geometry, x + 0.01), columnAt(this.#geometry, x + width - 0.01)];
-    return { top: rows.at(y), left: Math.min(...ends), bottom: rows.at(y + height - 0.01), right: Math.max(...ends) };
+    return { top: rows.at(y), left: minOf(ends), bottom: rows.at(y + height - 0.01), right: maxOf(ends) };
   }
 }
 

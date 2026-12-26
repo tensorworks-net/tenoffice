@@ -76,7 +76,7 @@ function fitted(widths: readonly number[], shares: readonly number[], total: num
   return by.map((one) => round((one / sum) * total));
 }
 
-const KNOWN_TABLE = /^(style:(width|rel-width|page-number|writing-mode)|table:align|fo_?:(margin-left|break-before|break-after|background-color))$/;
+const KNOWN_TABLE = /^(style:(width|rel-width|page-number|writing-mode)|table:align|fo_?:(margin-left|margin-top|margin-bottom|break-before|break-after|background-color))$/;
 // Lines of neighbors come together for us, and stay by themselves here if nothing is said.
 const besides = ({ 'table:border-model': model = 'separating', ...look }: Attributes): string =>
   keep('style:table-properties', model === 'collapsing' ? look : { ...look, 'table:border-model': model }, KNOWN_TABLE);
@@ -84,8 +84,9 @@ const besides = ({ 'table:border-model': model = 'separating', ...look }: Attrib
 function tableProps(element: XmlElement, look: Attributes, style: OdfStyle | undefined): TableProps {
   const { attributes } = element, width = length(look['style:width']), relative = percent(look['style:rel-width']), align = look['table:align'], margin = length(look['fo:margin-left'] ?? look['fo_:margin-left']);
   const properties = child(style?.element, 'style:table-properties'), side = ALIGNS.read(align), between = align === undefined || align === 'margins';
+  const [spaceBefore, spaceAfter] = ['top', 'bottom'].map((side) => length(look[`fo:margin-${side}`] ?? look[`fo_:margin-${side}`] ?? look['fo:margin']) || undefined);
   return defined<TableProps>({
-    width: relative ? { percent: relative } : between ? (width === undefined || !margin ? { percent: 1 } : width) : width, align: side === 'start' ? undefined : side,
+    spaceBefore, spaceAfter, width: relative ? { percent: relative } : between ? (width === undefined || !margin ? { percent: 1 } : width) : width, align: side === 'start' ? undefined : side,
     indent: margin && side !== 'center' && side !== 'end' ? margin : undefined, layout: 'fixed', cellMargins: { top: 0, start: 0, bottom: 0, end: 0 },
     shading: properties && shadingOf(look['fo:background-color'], properties, 'loext:background-complex-color'), rtl: look['style:writing-mode'] === 'rl-tb' || undefined,
     title: textContent(child(element, 'table:title')) || undefined, description: textContent(child(element, 'table:desc')) || undefined,

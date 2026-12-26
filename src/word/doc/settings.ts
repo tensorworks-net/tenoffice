@@ -171,6 +171,10 @@ export function writeSettings({ settings, mathFont, dates }: { readonly settings
   word(54, word16(view, 54) | (endnotes.position === 'sectionEnd' ? 0 : 3));
   word(NOTE_FORMATS, NUMBER_FORMATS.write(footnotes.format) ?? 0);
   word(NOTE_FORMATS + 2, NUMBER_FORMATS.write(endnotes.format) ?? 2);
+  // That there may be tentative levels in lists, fitted text, East Asian layout and lengths in characters and lines. Without
+  // these bits there may not (2.7.5), and Word need not look for them.
+  data[504]! |= 0x0c;
+  data[507]! |= 0x60;
   // What Word 2007 added: what is tracked and how styles are sorted, and how equations are set, all as it is without a choice.
   for (const [at, value] of [[620, 0x0421], [640, 0x1c10], [644, mathFont], [654, 120], [658, 120], [670, 1440]] as const) word(at, value);
   return data;

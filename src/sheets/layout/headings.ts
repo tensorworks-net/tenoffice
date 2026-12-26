@@ -2,6 +2,7 @@
 // scrolls in one direction only.
 import { type Item, type Paint, type PathCommand, type Rect, rectPath, type Scene, solid } from '../../core/paint/scene.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
+import { maxOf } from '../../core/lists.ts';
 import type { CellRange } from '../grid.ts';
 import type { Sheet, Workbook } from '../model.ts';
 import { columnName } from '../refs.ts';
@@ -155,7 +156,7 @@ export interface OutlineGroup {
 export function outlineGroups({ grid, outline = {} }: Sheet, kind: 'rows' | 'columns', first: number, last: number): OutlineGroup[] {
   const infos = kind === 'rows' ? grid.rowInfos : grid.columnInfos;
   const after = (kind === 'rows' ? outline.summaryBelow : outline.summaryRight) !== false;
-  const levels = infos.filter(({ info }) => info.level), deepest = Math.max(0, ...levels.map(({ info }) => info.level!));
+  const levels = infos.filter(({ info }) => info.level), deepest = maxOf(levels.map(({ info }) => info.level!), 0);
   const groups: OutlineGroup[] = [];
   for (let level = 1; level <= deepest; level++) {
     let from = -1, to = -1, hidden = true;
@@ -180,7 +181,7 @@ export function outlineGroups({ grid, outline = {} }: Sheet, kind: 'rows' | 'col
 
 // How wide the strip beside the row numbers is, or how high the one above the column letters.
 export function outlineSize({ grid }: Sheet, kind: 'rows' | 'columns'): number {
-  const deepest = Math.max(0, ...(kind === 'rows' ? grid.rowInfos : grid.columnInfos).map(({ info }) => info.level ?? 0));
+  const deepest = maxOf((kind === 'rows' ? grid.rowInfos : grid.columnInfos).map(({ info }) => info.level ?? 0), 0);
   return deepest ? (deepest + 1) * STEP + 2 * PIXEL : 0;
 }
 

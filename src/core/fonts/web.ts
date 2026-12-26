@@ -11,12 +11,14 @@
 // Before a font is there, text is drawn in one of the browser's own, as wide as it will be: for the fonts of Office widths
 // are known without them, and lines stay as they are. A PDF is to be made when there is nothing left to load.
 import { entryOf } from '../entries.ts';
+import { countExtras, extra, loadExtra, missingExtras } from './extras.ts';
 import { addFace, facesHere, type FaceSet } from './faces.ts';
 import { fileFonts, type FaceFile, type FaceSource, type FileFonts, type FileFontsOptions, hasAll, hasWhole } from './file-fonts.ts';
 import { type FontFile, type Glyph, readFonts } from './font-file.ts';
 import { type HyphenationPatterns, type Hyphenate, hyphenation } from '../text/hyphenation.ts';
 import { baseLetter, isSquare, readWidths } from './office-fonts.ts';
 import { type CharacterSet, type FaceStyle, fileOf, type FontPack, hyphensFile, type PackedFace, readSets, readSlices, slicesFile, unicodeRange } from './pack.ts';
+import { hasSyllables } from './scripts.ts';
 import type { Measures } from './tables.ts';
 
 export interface WebFontsOptions extends FileFontsOptions {
@@ -67,6 +69,7 @@ class Loader implements WebFonts {
   private readonly patterns = new Map<string, HyphenationPatterns | undefined>(); // those asked for, by file
   private readonly failed = new Map<string, number>();     // when, by path
   private readonly coming = new Map<string, Promise<boolean>>();
+  private extras = countExtras();          // when `fonts` was made
 
   constructor(pack: FontPack, read: Read, options: WebFontsOptions) {
     this.pack = pack;
@@ -95,18 +98,23 @@ class Loader implements WebFonts {
       Promise.all([...this.patterns].filter(([, patterns]) => !patterns).map(([file]) => this.get(hyphensFile(this.pack, file), (data) => {
         this.patterns.set(file, { patterns: textOf(data) });
       }))),
+      Promise.all(missingExtras().map((name) => this.once(`extra ${name}`, () => loadExtra(name)))),
     ]);
-    if (fonts.includes(true)) this.fonts = fileFonts(this.faces, this.options);
+    const extras = countExtras(), hasMore = fonts.includes(true) || extras > this.extras; // another loader may have brought them
+    if (hasMore) [this.fonts, this.extras] = [fileFonts(this.faces, this.options), extras];
     if (words.includes(true)) this.hyphenate = (word, language) => this.divide(word, language);
-    return fonts.includes(true) || words.includes(true);
+    return hasMore || words.includes(true);
   }
 
   // Whether it has come. What is on its way is not asked for twice.
   private get(path: string, use: (data: Uint8Array<ArrayBuffer>) => void | Promise<void>): Promise<boolean> {
+    return this.once(path, () => this.read(path).then(use));
+  }
+  private once(path: string, load: () => Promise<void>): Promise<boolean> {
     if (Date.now() - (this.failed.get(path) ?? -Infinity) < PATIENCE) return Promise.resolve(false);
     let coming = this.coming.get(path);
     if (!coming) {
-      coming = this.read(path).then(use).then(() => true, (error: unknown) => {
+      coming = load().then(() => true, (error: unknown) => {
         this.failed.set(path, Date.now());
         console.warn('Fonts or patterns for hyphens did not load; it goes on without them.', error);
         return false;
@@ -263,7 +271,10 @@ class Sketch implements FaceFile {
     return options?.rtl ? glyphs.reverse() : glyphs;
   }
 
-  needed(text: string): void { for (const char of text) this.wanted.add(char); }
+  needed(text: string): void {
+    for (const char of text) this.wanted.add(char);
+    if (hasSyllables(text)) extra('syllables');  // along with the font, which will need it
+  }
 
   outline(): [] { return []; }
   subset(): never { throw new Error('This font has not been loaded yet'); }

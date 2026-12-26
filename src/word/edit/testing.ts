@@ -1,11 +1,12 @@
 // For the tests of editing: small documents, places in them by what stands there, and what became of them in words.
 import { applyAll, get, type Path, type TextPosition } from '../../core/document/op.ts';
+import { Editor } from '../../core/edit/editor.ts';
 import { equal } from '../../core/equal.ts';
 import { textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { isParagraph, paragraph, plainText, richText, type Block, type Embed, type RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import type { CellProps, RowProps, Table, TableProps, WordDocument } from '../model.ts';
-import { editDocument } from './index.ts';
+import { fits } from './fits.ts';
 
 export const document = (content: string | readonly Block[], parts: Partial<Omit<WordDocument, 'kind' | 'body'>> = {}): WordDocument =>
   createDocument(typeof content === 'string' ? content : [...content, ...(isParagraph(content.at(-1)) ? [] : [paragraph('')])], parts);
@@ -66,7 +67,7 @@ export interface Done {
 }
 // A command carried out, and by an editor too: what it does is never refused there, and comes to the same.
 export function done(document: WordDocument, { ops, selection }: TextEdit): Done {
-  const after = applyAll(document, ops), editor = editDocument(document);
+  const after = applyAll(document, ops), editor = new Editor<WordDocument, TextSelection>(document, { fits });
   editor.apply(ops);
   if (!equal(editor.document, after)) throw new Error('An editor makes something else of it');
   return { document: after, selection, text: shown(after) };

@@ -6,7 +6,7 @@ const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => exp
 test('choices', () => check({
   'IF(A1>1,"yes","no")': 'yes', 'IF(0,1)': false, 'IF(1,)': 0, 'IF("x",1,2)': '#VALUE!', 'IF({1,0},{1,2},9)': [[1, 9]], 'IFS(FALSE,1,TRUE,2)': 2, 'IFS(FALSE,1)': '#N/A', 'SWITCH(2,1,"a",2,"b","c")': 'b', 'SWITCH(9,1,"a","c")': 'c',
   'SWITCH(9,1,"a")': '#N/A', 'CHOOSE(2,"a","b")': 'b', 'CHOOSE(3,"a","b")': '#VALUE!', 'SUM(CHOOSE(2,A1,A1:A2))': 5, 'ISBLANK(VLOOKUP(2,A1:B2,2,FALSE))': true, 'IFERROR(1/0,"none")': 'none', 'IFNA(NA(),1)': 1, 'IFNA(1/0,1)': '#DIV/0!',
-  'AND(A1:A4)': true, 'AND(1,"x")': '#VALUE!', 'AND(1,"true")': true, 'AND("x")': '#VALUE!', 'AND(A3)': '#VALUE!', 'OR(FALSE,0,1)': true, 'XOR(TRUE,TRUE,TRUE)': true, 'NOT(0)': true, 'TRUE()': true,
+  'AND(A1:A4)': true, 'AND(1,"x")': true, 'OR("",FALSE)': false, 'AND(FALSE,"x",1/0)': '#DIV/0!', 'AND(1,"true")': true, 'AND("x")': '#VALUE!', 'AND(A3)': '#VALUE!', 'OR(FALSE,0,1)': true, 'XOR(TRUE,TRUE,TRUE)': true, 'NOT(0)': true, 'TRUE()': true,
 }, { A1: 2, A2: 3, A3: 'x', A4: true }));
 
 test('only the part that is chosen is calculated', () => check({ 'IF(TRUE,1,1/0)': 1, 'CHOOSE(1,1,1/0)': 1, 'IFERROR(1,1/0)': 1, 'SWITCH(1,1,2,1/0,3)': 2, 'IFS(TRUE,1,1/0,2)': 1 }));

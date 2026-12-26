@@ -2,9 +2,8 @@
 // core/drawing/paint's; what it needs from here is where they are and the text in them, which is laid out as Word does.
 import { equal } from '../../core/equal.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
-import { paintDrawing } from '../../core/drawing/paint/drawing.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
-import { standing } from '../../core/drawing/paint/text.ts';
+import { emptyFrame, type Painters } from '../../core/drawing/paint/load.ts';
 import { isNowhere, NOWHERE, union } from '../../core/paint/bounds.ts';
 import { rectPath, translation, type Rect, type Scene } from '../../core/paint/scene.ts';
 import { paintLines, type TextStyle } from '../../core/text/layout.ts';
@@ -41,12 +40,14 @@ const REMEMBERED = 4; // of one drawing, which may be on several pages with thei
 // A drawing where it belongs. What is drawn is the same items as before if nothing in it has changed, also when it has moved:
 // whoever draws them keeps shadows, charts and the like by these objects.
 export function paintPlaced(painter: DrawingPainter, drawing: Drawing, { x, y, width, height }: Rect): Scene {
-  const { context, facts, texts: around } = painter, { environment } = context, all = known.get(drawing) ?? [];
+  const { context, facts, texts: around } = painter, { environment, drawings } = context;
+  if (!drawings) return emptyFrame({ x, y, width, height });
+  const all = known.get(drawing) ?? [];
   let painted = all.find((one) => one.environment === environment && one.width === width && one.height === height
     && one.texts.every(({ look, saw }) => equal(look(context, facts), saw)));
   if (!painted) {
     const texts: TextUse[] = painter.texts = [];
-    const items = paintDrawing(drawing, withText(painter, texts), framed(drawing, { x: 0, y: 0, width, height }));
+    const items = drawings.paintDrawing(drawing, withText(painter, drawings, texts), framed(drawing, { x: 0, y: 0, width, height }));
     painted = { environment, width, height, texts, items };
     painter.texts = around;
     known.set(drawing, [...all.slice(1 - REMEMBERED), painted]);
@@ -55,7 +56,7 @@ export function paintPlaced(painter: DrawingPainter, drawing: Drawing, { x, y, w
   return painted.items.length ? [{ type: 'group', items: painted.items, transform: translation(x, y) }] : [];
 }
 
-function withText(painter: DrawingPainter, texts: TextUse[]): DrawingEnvironment {
+function withText(painter: DrawingPainter, { standing }: NonNullable<Painters['drawings']>, texts: TextUse[]): DrawingEnvironment {
   const { context, facts } = painter;
   const use = <Seen>(look: (context: Context, facts: PageFacts) => Seen): Seen => {
     const saw = look(context, facts);

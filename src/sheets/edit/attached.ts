@@ -1,6 +1,7 @@
 // What is attached to cells without being in them: merges, conditional formats, validations, links and comments. Each is
 // for some ranges; when cells are cleared, pasted over or given something else, these are cut out of them.
 import type { Op, Path } from '../../core/document/op.ts';
+import { append } from '../../core/lists.ts';
 import { copyFormula } from '../formula/rewrite.ts';
 import type { CellRange } from '../grid.ts';
 import type { Sheet } from '../model.ts';
@@ -17,7 +18,7 @@ export function replaceItems<T>(path: Path, list: readonly T[], change: (item: T
     if (!now) continue;
     if (last && last.at + last.remove === at) {
       last.remove++;
-      last.insert.push(...now);
+      append(last.insert, now);
     } else ops.push({ path, at, remove: 1, insert: [...now] });
   }
   return ops.reverse();
@@ -52,7 +53,7 @@ export function cutConditions(
     const old = parseRanges(list[i]!.ranges);
     if (!meeting(old, holes).some((found) => found.length)) continue;
     const left = cutOut(old, holes);
-    if (left.length) ops.push(...setRanges(index, sheet, key, i, left));
+    if (left.length) append(ops, setRanges(index, sheet, key, i, left));
     else ops.push({ path: ['sheets', index, key], at: i, remove: 1, insert: [] });
   }
   return ops;
@@ -64,7 +65,7 @@ export function setRanges(index: number, sheet: Sheet, key: Conditional, item: n
   const to = bounds(ranges)!, name = rangesName(ranges);
   if (name === value.ranges) return [];
   const ops: Op[] = [{ path: [...path, 'ranges'], set: name }];
-  if (from && (from.top !== to.top || from.left !== to.left)) ops.push(...rebased(value, path, to.top - from.top, to.left - from.left));
+  if (from && (from.top !== to.top || from.left !== to.left)) append(ops, rebased(value, path, to.top - from.top, to.left - from.left));
   return ops;
 }
 

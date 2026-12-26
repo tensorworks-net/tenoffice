@@ -1,6 +1,7 @@
 // The changes that have been tracked: which there are, going from one to the next, and accepting or rejecting them.
 import { applyAll, type Op, type Path } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
+import { append } from '../../core/lists.ts';
 import { applyDelta, mapOffset, offsetsAfter, type Delta, type Patch } from '../../core/text/delta.ts';
 import {
   deletion, deltaOf, difference, isCaret, isMarker, lastMark, lookOf, mapSelection, markersIn, paragraphEnd, piecesIn, select, textOf, textsIn,
@@ -53,7 +54,7 @@ export function revisionsIn(document: WordDocument): RevisionAt[] {
       if (mark) add('paragraph', paragraph!.props as Marked, piece);
       if (mark && sectionOf(paragraph!.props)) add('section', sectionOf(paragraph!.props) as Marked, piece);
       if (embed?.type === 'table') for (const one of inTable(path, offset, embed as Table)) found.push(one);
-      if (embed?.type === 'math') found.push(...mathRevisions((embed as MathEmbed).omml).map((one): RevisionAt => ({ path, from: offset, to: offset + 1, of: 'equation', ...one })));
+      if (embed?.type === 'math') append(found, mathRevisions((embed as MathEmbed).omml).map((one): RevisionAt => ({ path, from: offset, to: offset + 1, of: 'equation', ...one })));
     }
   }
   if (document.section.formatChange) {
@@ -157,18 +158,18 @@ function inText(document: WordDocument, path: Path, list: readonly RevisionAt[],
   for (const one of list) {
     const holders = one.of === 'equation' ? equations : one.of === 'table' || one.of === 'row' || one.of === 'cell' ? tables : undefined;
     if (holders) holders.set(one.from, [...(holders.get(one.from) ?? []), one]);
-    else if (one.of === 'section' && one.from === end) ops.push(...lastSection(document, accept));
+    else if (one.of === 'section' && one.from === end) append(ops, lastSection(document, accept));
   }
   for (const [offset, its] of tables) {
     const done = inOneTable(embedAt(text, offset) as Table, its, accept);
-    if (done) ops.push(...done.map((op) => ({ ...op, path: [...path, offset, ...op.path] })));
+    if (done) append(ops, done.map((op) => ({ ...op, path: [...path, offset, ...op.path] })));
     else gone.push({ path, from: offset, to: offset + 1 });
   }
 
   for (const [offset, its] of equations) {
     const omml = settleMath((embedAt(text, offset) as MathEmbed).omml, accept, its.map(({ kind, revision }) => ({ kind: kind as MathRevisionKind, revision })));
     if (omml === undefined) gone.push({ path, from: offset, to: offset + 1 });
-    else ops.push(...setProps<MathEmbed>(document, [...path, offset], { omml }));
+    else append(ops, setProps<MathEmbed>(document, [...path, offset], { omml }));
   }
 
   // One kind after the other, for they may overlap. Offsets stay the same until something goes.
@@ -367,12 +368,12 @@ function inOneTable(table: Table, list: readonly RevisionAt[], accept: boolean):
     const at = of === 'table' ? ['props'] : of === 'row' ? ['rows', row!, 'props'] : ['rows', row!, 'cells', cell!, 'props'];
     const props = of === 'table' ? table.props : of === 'row' ? table.rows[row!]!.props : table.rows[row!]!.cells[cell!]!.props;
     type Any = TableProps & RowProps & CellProps & { readonly formatChange?: Revision & { readonly before: Any } };
-    ops.push(...setProps<Any>(table, at, kind === 'formatChange' ? settled<Any>(props as Any, accept) : { [kind]: null }));
+    append(ops, setProps<Any>(table, at, kind === 'formatChange' ? settled<Any>(props as Any, accept) : { [kind]: null }));
   }
   for (const [row, its] of cells.entries()) if (its.size && its.size === table.rows[row]!.cells.length) rows.add(row);
   if (rows.size === table.rows.length) return undefined;
 
-  if (cells.some(({ size }) => size)) ops.push(...withoutColumns(table, rows, cells));
+  if (cells.some(({ size }) => size)) append(ops, withoutColumns(table, rows, cells));
   for (let row = table.rows.length - 1; row >= 0; row--) {
     if (rows.has(row)) ops.push({ path: ['rows'], at: row, remove: 1, insert: [] });
     else for (const cell of [...cells[row]!].sort((a, b) => b - a)) ops.push({ path: ['rows', row, 'cells'], at: cell, remove: 1, insert: [] });
@@ -381,7 +382,7 @@ function inOneTable(table: Table, list: readonly RevisionAt[], accept: boolean):
   const after = applyAll(table, ops);
   for (const [row, places] of gridCells(after).entries()) {
     for (const [cell, { rows: height }] of places.entries()) {
-      if (height && after.rows[row]!.cells[cell]!.props.merge === 'continue') ops.push(...setCell(after, [], row, cell, { merge: height > 1 ? 'start' : null }));
+      if (height && after.rows[row]!.cells[cell]!.props.merge === 'continue') append(ops, setCell(after, [], row, cell, { merge: height > 1 ? 'start' : null }));
     }
   }
   return ops;
@@ -407,11 +408,11 @@ function withoutColumns(table: Table, rows: ReadonlySet<number>, cells: readonly
     const gone = goneIn(column, column + span), { width, formatChange } = table.rows[row]!.cells[cell]!.props;
     if (!gone.length) continue;
     const less = gone.reduce((sum, one) => sum + (table.columns[one] ?? 0), 0);
-    ops.push(...setCell(table, [], row, cell, { ...spanPatch(span - gone.length), ...(typeof width === 'number' && !formatChange && { width: widthBetween(table, column, column + span) - less }) }));
+    append(ops, setCell(table, [], row, cell, { ...spanPatch(span - gone.length), ...(typeof width === 'number' && !formatChange && { width: widthBetween(table, column, column + span) - less }) }));
   }
   for (const [row, { props: { columnsBefore = 0, columnsAfter = 0 } }] of table.rows.entries()) {
     const last = gridCells(table)[row]!.at(-1), end = last ? last.column + last.span : columnsBefore, before = goneIn(0, columnsBefore).length, after = goneIn(end, end + columnsAfter).length;
-    if (!rows.has(row)) ops.push(...setRow(table, [], row, { ...(before && { columnsBefore: columnsBefore - before || null }), ...(after && { columnsAfter: columnsAfter - after || null }) }));
+    if (!rows.has(row)) append(ops, setRow(table, [], row, { ...(before && { columnsBefore: columnsBefore - before || null }), ...(after && { columnsAfter: columnsAfter - after || null }) }));
   }
   const unused = goneIn(0, table.columns.length).sort((a, b) => b - a);
   return [...ops, ...unused.map((at): Op => ({ path: ['columns'], at, remove: 1, insert: [] }))];

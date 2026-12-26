@@ -2,9 +2,10 @@ import { expect, test } from 'vitest';
 import type { OfficeDocument } from '../../document/document.ts';
 import type { DiagramFrame } from '../model.ts';
 import type { DrawingEnvironment } from './environment.ts';
-import { loadPainters, paintingWith } from './load.ts';
+import { loadPainters, needsPainters, paintingWith } from './load.ts';
 
-const loaded = async (content: unknown): Promise<string[]> => Object.keys(await loadPainters({ content } as unknown as OfficeDocument)).sort();
+const made = (content: unknown): OfficeDocument => ({ content }) as unknown as OfficeDocument;
+const loaded = async (content: unknown): Promise<string[]> => Object.keys(await loadPainters(made(content))).sort();
 const shape = (preset: string) => ({ type: 'shape', geometry: { preset } });
 
 test('a document without drawings needs nothing', async () => {
@@ -14,7 +15,31 @@ test('a document without drawings needs nothing', async () => {
 test('rectangles and lines need no definitions, other shapes do', async () => {
   expect(await loaded([shape('rect'), shape('line')])).toEqual([]);
   expect(await loaded([shape('rect'), shape('roundRect')])).toEqual(['presets']);
-  expect(await loaded([{ type: 'shape', text: { warp: { preset: 'textArchUp' } } }])).toEqual(['presets']);
+  expect(await loaded([{ type: 'shape', body: { warp: { preset: 'textArchUp' } } }])).toEqual(['presets', 'warp']);
+});
+
+test('what paints drawings at all is for the documents of Word and the sheets that have some, and tables are those of slides', async () => {
+  expect(await loaded([{ type: 'drawing', drawing: shape('rect') }])).toEqual(['drawings']);
+  expect(await loaded({ backgroundFill: { type: 'gradient', stops: [] } })).toEqual(['drawings']);
+  expect(await loaded([{ ...shape('rect'), backgroundFill: true }])).toEqual([]);
+  expect(await loaded([{ type: 'table', table: { rows: [] } }])).toEqual(['tables']);
+  expect(await loaded([{ type: 'table', rows: [] }])).toEqual([]);
+});
+
+test('what stands in space needs a camera, also if the theme puts it there, but not if nothing has that style', async () => {
+  const scene3d = '<a:scene3d/>', theme = { effects: [{}, {}, { scene3d }] }, styled = (index: number) => ({ ...shape('rect'), style: { effect: { index } } });
+  expect(await loaded([{ ...shape('rect'), scene3d }])).toEqual(['space']);
+  expect(await loaded([{ ...shape('rect'), body: { scene3d } }])).toEqual(['space']);
+  expect(await loaded({ theme, shapes: [styled(3)] })).toEqual(['space']);
+  expect(await loaded({ theme, shapes: [styled(0), styled(2)] })).toEqual([]);
+});
+
+test('it is known at once whether an edit has brought in something new', async () => {
+  const before = made([shape('rect')]), after = made([shape('rect'), shape('star5')]), painters = await loadPainters(before);
+  expect(needsPainters(before, painters)).toBe(false);
+  expect(needsPainters(after, painters)).toBe(true);
+  expect(needsPainters(after, await loadPainters(after))).toBe(false);
+  expect(await loadPainters(made([shape('star5')]))).toBe(await loadPainters(after));
 });
 
 test('charts are found in groups, and diagrams need shapes of all kinds unless they have been drawn', async () => {
@@ -47,4 +72,9 @@ test('a diagram is laid out again when its size or its words change, and not whe
   expect(layOut({ ...first, frame: { x: 30, y: 9, width: 100, height: 50 } })).toBe(1);
   expect(layOut({ ...first, frame: { x: 30, y: 9, width: 90, height: 50 } })).toBe(2);
   expect(layOut({ ...first, content: { points: [] } })).toBe(3);
+});
+
+test('a Word style for tables is no table on a slide', async () => {
+  const letter = { kind: 'word', body: { blocks: [] }, styles: { TableGrid: { type: 'table', name: 'Table Grid', table: { spacing: 1 } } } } as never;
+  expect(await loadPainters(letter)).toEqual({});
 });

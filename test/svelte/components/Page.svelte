@@ -1,20 +1,28 @@
 <script lang="ts">
   // A page, a slide or the window of a sheet: a canvas for the eyes, and above it elements for everybody else.
   import type { Snippet } from 'svelte';
-  import { AccessLayer, type AccessNode, type positionOf } from '@tensorworks-net/tenoffice/core/access';
+  import type { AccessLayer, AccessNode, positionOf } from '@tensorworks-net/tenoffice/core/access';
   import { showPage, type Page, type ShowOptions } from '@tensorworks-net/tenoffice/core/paint';
 
-  interface Props extends ShowOptions { page: Page; access?: AccessNode | undefined; follow?: { field: HTMLElement; place: ReturnType<typeof positionOf> | undefined } | undefined; children?: Snippet }
+  interface Props extends ShowOptions { page: Page; access: () => Promise<AccessNode | undefined>; follow?: { field: HTMLElement; place: ReturnType<typeof positionOf> | undefined } | undefined; children?: Snippet }
   const { page, access, follow, children, ...options }: Props = $props();
 
+  // Nobody hears a page before it is painted, or while it is scrolled, so what they hear is loaded and made in a quiet moment.
   function speak(element: HTMLElement) {
-    const layer = new AccessLayer(options.fonts ? { fonts: options.fonts } : {});
-    element.append(layer.element);
+    let layer: AccessLayer | undefined;
     $effect(() => {
-      layer.show(access, options.scale);
-      if (follow) layer.follow(follow.field, follow.place); // the field speaks for what is selected
+      const make = access, at = follow, { scale, fonts } = options;
+      let isOver = false;
+      const timer = setTimeout(async () => {
+        const [{ AccessLayer }, node] = await Promise.all([import('@tensorworks-net/tenoffice/core/access'), make()]);
+        if (isOver) return;
+        if (!layer) element.append((layer = new AccessLayer(fonts ? { fonts } : {})).element);
+        layer.show(node, scale);
+        if (at) layer.follow(at.field, at.place); // the field speaks for what is selected
+      }, 50);
+      return () => { isOver = true; clearTimeout(timer); };
     });
-    return () => layer.close();
+    return () => layer?.close();
   }
 </script>
 

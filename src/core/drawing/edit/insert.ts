@@ -117,7 +117,7 @@ export function insertConnector<D>(document: D, list: Path, from: EndPlace, to: 
   const made = { ...line(ends[0]!.at, ends[1]!.at, { ...look, preset }), ...route(ends[0]!, ends[1]!, { preset }) };
   // Glued after it is in, for a connector that comes in as a copy does not hold on to what it did not bring.
   const { ops, selection } = insert(document, list, [made]), draft = new Draft<unknown>(document);
-  draft.add(...ops);
+  draft.add(ops);
   for (const [side, place] of [['start', from], ['end', to]] as const) if (isSite(place)) draft.set([...selection.drawings[0]!.path, 'connector', side], { shape: place.shape, site: place.site });
   return { ops: joined(ops, draft), selection };
 }

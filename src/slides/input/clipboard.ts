@@ -1,0 +1,111 @@
+// Copying and pasting on slides, loaded when something is selected that could be copied, for a copy event does not wait.
+import type { Media } from '../../core/document/document.ts';
+import { applyAll, chain, get, type Path } from '../../core/document/op.ts';
+import { newGuid } from '../../core/drawing/edit/ids.ts';
+import { pictureFrom } from '../../core/drawing/edit/media.ts';
+import { blockOf } from '../../core/drawing/edit/table.ts';
+import type { DrawingTable } from '../../core/drawing/model.ts';
+import { insertFragment, isCaret, type TextSelection } from '../../core/text/edit/index.ts';
+import type { Clipboard, Command } from '../../core/text/edit/input/index.ts';
+import { plainText, type RichText } from '../../core/text/text.ts';
+import { cellsOnly, pasteCells } from '../edit/cells.ts';
+import { copyDrawings, copySlides, type Clip } from '../edit/clip.ts';
+import { CLIP_TYPE, clipHtml, pasteHtml, pasteHtmlIntoText, piecesOfHtml, readClip, textHtml, writeClip, type Copied } from '../edit/clipboard/index.ts';
+import { ownerOf, textsOf } from '../edit/context.ts';
+import { insertDrawing } from '../edit/drawings.ts';
+import { copyText, pastePicture, pasteText, stacked } from '../edit/paste-in.ts';
+import { pasteDrawings, pasteSlides } from '../edit/paste.ts';
+import type { SlideEnvironment } from '../layout/index.ts';
+import type { Presentation } from '../model.ts';
+import { areCells, cellsOf, isDrawn, isText, textOfCells, type PresentationSelection } from './selection.ts';
+import { empty, write } from './text.ts';
+
+type PresentationCommand = Command<Presentation, PresentationSelection>;
+
+// ---- copying ----
+
+// Some browsers only take along the types that they know, and then what was copied here last is known by a mark in its HTML.
+let last: { readonly mark: string; readonly copied: Copied } | undefined;
+
+function clipboardOf(copied: Copied, html: string, text: string): Clipboard {
+  const mark = newGuid();
+  last = { mark, copied };
+  return { [CLIP_TYPE]: writeClip(copied), 'text/html': html.replace('<head>', `<head><meta name="tenoffice" content="${mark}">`), 'text/plain': text };
+}
+
+// `from`: which presentation this is. What is pasted there again keeps its links to slides.
+export function copied(document: Presentation, selection: PresentationSelection, environment: SlideEnvironment, from: string): Clipboard | undefined {
+  if (isText(selection)) return areCells(selection) ? ofCells(document, selection, environment, from) : ofText(document, selection);
+  const clip = isDrawn(selection) ? copyDrawings(document, selection, from) : copySlides(document, selection, from);
+  return clip && clipboardOf({ clip }, clipHtml(clip, environment), plainOf(clip));
+}
+
+function ofText(document: Presentation, selection: TextSelection): Clipboard | undefined {
+  if (isCaret(selection)) return undefined;
+  const text = copyText(document, selection);
+  return clipboardOf({ text }, textHtml(document, selection.focus.path, text), plain(text));
+}
+
+// The cells are copied as a table that has no others.
+function ofCells(document: Presentation, selection: TextSelection, environment: SlideEnvironment, from: string): Clipboard | undefined {
+  const own = cellsOf(document, selection), block = own && blockOf(document, own), owner = ownerOf(document, selection.focus.path);
+  if (!block || owner?.drawing.type !== 'table') return undefined;
+  const { path } = owner, cells = cellsOnly(owner.drawing.table, block), clip = copyDrawings(applyAll(document, [{ path: [...path, 'table'], set: cells }]), { drawings: [{ path }] }, from);
+  return clip && clipboardOf({ clip, cells }, clipHtml(clip, environment), tabbed(cells));
+}
+
+const plain = (text: RichText): string => plainText(text).replace(/\n$/, '').replaceAll('\v', '\n');
+const tabbed = ({ rows }: DrawingTable): string => rows.map(({ cells }) => cells.map(({ text, merged }) => (merged ? '' : plain(text).replace(/[\t\n]+/g, ' '))).join('\t')).join('\n');
+const plainOf = ({ content: { slides } }: Clip): string => slides.map(({ shapes }) => shapes.flatMap((shape, i) =>
+  (shape.type === 'table' ? [tabbed(shape.table)] : Array.from(textsOf(shape, [i]), ({ text }) => plain(text)))).filter(Boolean).join('\n')).join('\n\n');
+
+// ---- pasting ----
+
+// `list`: the drawings of the slide that is seen, where all goes that is no text or for which there is none. By the time that the
+// command is run the presentation may be another one than when it was asked for.
+export async function pasted(clipboard: Clipboard, files: readonly File[], list: () => Path | undefined, from: string): Promise<PresentationCommand | undefined> {
+  const { [CLIP_TYPE]: source, 'text/html': html, 'text/plain': text } = clipboard, own = source ? readClip(source) : last && html?.includes(last.mark) ? last.copied : undefined;
+  if (own) return (document, selection) => ofOwn(document, selection, own, list(), from);
+  const pictures = files.filter(({ type }) => type.startsWith('image/'));
+  if (pictures.length && (!html || isPicture(html))) return ofPictures(await Promise.all(pictures.map(async (file) => pictureFrom(new Uint8Array(await file.arrayBuffer()), file.type, file.name))), list);
+  if (html) return (document, selection) => ofHtml(document, selection, html, list());
+  return text ? (document, selection) => (isText(selection) ? write(document, selection, text.replace(/\r\n?/g, '\n')) : onSlide(document, list(), (list) => pasteText(document, list, text))) : undefined;
+}
+
+// Somebody else may have deleted the slide meanwhile.
+const onSlide = <T>(document: Presentation, list: Path | undefined, paste: (list: Path) => T): T | undefined => (list && get(document, list) ? paste(list) : undefined);
+
+// A picture out of a browser comes with a page that only says where it was from.
+const isPicture = (html: string): boolean => /<img\b/i.test(html) && !/[^\s]/.test(html.replace(/<!--.*?-->|<(style|title)\b.*?<\/\1>|<[^>]*>/gis, ''));
+
+const ofPictures = (pictures: readonly Media[], list: () => Path | undefined): PresentationCommand => (document, selection) => onSlide(document, list(), (list) =>
+  chain<Presentation, PresentationSelection>(document, selection, ...pictures.map((media) => (document: Presentation, selection: PresentationSelection) =>
+    pastePicture(document, list, media, isDrawn(selection) ? { selection } : {}))));
+
+function ofOwn(document: Presentation, selection: PresentationSelection, own: Copied, list: Path | undefined, from: string): ReturnType<PresentationCommand> {
+  if ('text' in own) {
+    if (!isText(selection)) return onSlide(document, list, (list) => boxes(document, list, own.text));
+    return own.text.blocks.length ? chain<Presentation, TextSelection>(document, selection, ...(areCells(selection) ? [(document: Presentation, selection: TextSelection) => write(document, selection, '')] : []),
+      (document, selection) => insertFragment(document, selection, own.text)) : undefined;
+  }
+  const { clip } = own, cells = 'cells' in own && isText(selection) ? cellsOf(document, selection) : undefined;
+  if (cells && 'cells' in own) return into(pasteCells(document, cells, own.cells));
+  if (clip.kind === 'drawings') return onSlide(document, list, (list) => pasteDrawings(document, list, clip, { into: from }));
+  const after = 'slides' in selection ? selection : { slides: list?.[0] === 'slides' ? [{ path: list.slice(0, 2) }] : [] };
+  return pasteSlides(document, after, clip, { into: from });
+}
+
+const into = ({ ops, selection }: ReturnType<typeof pasteCells>): ReturnType<PresentationCommand> => ({ ops, selection: textOfCells(selection) });
+
+function boxes(document: Presentation, list: Path, text: RichText): ReturnType<PresentationCommand> {
+  return chain<Presentation, PresentationSelection>(document, { drawings: [] }, ...stacked(document, [{ text }]).map((drawing) => (document: Presentation) => insertDrawing(document, list, drawing)));
+}
+
+function ofHtml(document: Presentation, selection: PresentationSelection, html: string, list: Path | undefined): ReturnType<PresentationCommand> {
+  if (!isText(selection)) return onSlide(document, list, (list) => pasteHtml(document, list, html));
+  // A table goes into the cells of a table one by one, which spreadsheets have nothing else to give than.
+  const cells = cellsOf(document, selection), pieces = cells ? piecesOfHtml(html) : [], [only] = pieces;
+  if (cells && only && pieces.length === 1 && 'table' in only) return into(pasteCells(document, cells, only.table));
+  return chain<Presentation, TextSelection>(document, selection, (document, selection) => (areCells(selection) ? empty(document, selection) : { ops: [], selection }),
+    (document, selection) => pasteHtmlIntoText(document, selection, html));
+}

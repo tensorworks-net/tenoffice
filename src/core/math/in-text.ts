@@ -2,6 +2,7 @@
 // puts how they look. Equations next to each other are one formula, as in Word, and one that has a line to itself and says
 // so is set as large as it needs and placed in the column.
 import type { Fonts } from '../fonts/fonts.ts';
+import { maxOf, minOf } from '../lists.ts';
 import { union } from '../paint/bounds.ts';
 import type { Rect, Scene } from '../paint/scene.ts';
 import type { Fragment, LayoutInline, ParagraphLayout, TextStyle } from '../text/layout.ts';
@@ -138,7 +139,7 @@ export function equationPlaceAt(layout: Layout, x: number, y: number): EquationP
   for (const spot of spotsOf(layout)) {
     const { piece, scale } = spot, left = (x - spot.x) / scale, top = (y - spot.y) / scale;
     const [first, ...others] = piece.rows, from = first && (first.rtl ? first.x - first.width : first.x); // the room beside it is of the line
-    const start = Math.min(...others.map((row) => row.x), from ?? 0), end = Math.max(...piece.rows.map((row) => (row.rtl ? row.x : row.x + row.width)));
+    const start = minOf(others.map((row) => row.x), from ?? 0), end = maxOf(piece.rows.map((row) => (row.rtl ? row.x : row.x + row.width)));
     if (left < start - 1 || left > end + 1 || top < 0 || top > piece.ascent + piece.descent) continue;
     const place = placeAt(piece, left, top);
     if (place) return memberAt(spot, place);

@@ -1,6 +1,6 @@
 // The parts of the tool that makes fonts for the web: how fonts are divided, what may be passed on, how files are written.
 import { expect, test } from 'vitest';
-import { readFonts } from '../src/core/fonts/font-file.ts';
+import { readFonts } from '../src/core/fonts/files/index.ts';
 import { readSets } from '../src/core/fonts/pack.ts';
 import { openFonts } from '../src/core/fonts/sfnt.ts';
 import { licenseIn } from '../tools/fonts/hyphens.ts';

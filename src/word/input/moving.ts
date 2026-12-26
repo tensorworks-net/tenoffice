@@ -1,18 +1,22 @@
 // Where keys and the pointer take the caret in a document that has been laid out: up and down go by lines, Home and End to the
 // ends of one, a click to the nearest letter.
-import { type TextPosition } from '../../core/document/op.ts';
+import { samePath, type Path, type TextPosition } from '../../core/document/op.ts';
+import { transformPoint } from '../../core/paint/scene.ts';
 import type { PagePoint } from '../../core/paint/stack.ts';
-import type { Press } from '../../core/text/edit/input/index.ts';
-import { isCaret, rangeOf, selectParagraphs, selectWord, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
+import { selectTo, type Press } from '../../core/text/edit/input/index.ts';
+import { isCaret, rangeOf, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
 import { rangesOf } from '../edit/cells.ts';
 import { endsOf, move } from '../edit/move.ts';
 import { caret, lineEdges, moveLine, movePage, positionAt, selectionRects, type PlacedRects } from '../layout/positions.ts';
+import type { DrawingArea } from '../layout/areas.ts';
+import { drawingsOn } from '../layout/hits.ts';
 import type { WordLayout } from '../layout/layout.ts';
 import type { LaidPage } from '../layout/types.ts';
+import { isDrawn, textAt, type WordSelection } from './selection.ts';
 
 // A selection of which it is known at the end of which line its caret is, where a line ends and another begins.
 type Placed = TextPosition & { readonly side?: -1 | 1 };
-export const sideOf = ({ focus }: TextSelection): -1 | 1 => (focus as Placed).side ?? 1;
+export const sideOf = (selection: WordSelection): -1 | 1 => (isDrawn(selection) ? 1 : (selection.focus as Placed).side ?? 1);
 
 export interface Moved {
   readonly selection: TextSelection;
@@ -49,23 +53,31 @@ const endOf = ({ path, from, to }: TextRange, direction: -1 | 1): TextPosition =
 // What a click selects, a second one the word there and a third the paragraph. `from`: what was selected where the button was
 // pressed, if it has been dragged to here since, or what is selected if Shift is held.
 export function pointTo(layout: WordLayout, { page, x, y }: PagePoint, clicks = 1, from?: TextSelection): TextSelection | undefined {
-  const { document } = layout, place = positionAt(layout, page, x, y);
+  const place = positionAt(layout, page, x, y);
   if (!place) return undefined;
   const { path, offset, side } = place, there: Placed = { path, offset, ...(side === -1 && { side }) };
-  if (clicks === 1) return { anchor: from?.anchor ?? there, focus: there };
-  const here = { anchor: there, focus: there }, { anchor, focus } = clicks === 2 ? selectWord(document, here, true) : selectParagraphs(document, here);
-  if (!from) return { anchor, focus };
-  // By words and paragraphs a selection grows to either side, and what it began with stays in it.
-  const [first, last] = isBefore(from.anchor, from.focus) ? [from.anchor, from.focus] : [from.focus, from.anchor];
-  return isBefore(anchor, first) ? { anchor: last, focus: anchor } : { anchor: first, focus };
+  return selectTo(layout.document, there, clicks, from);
 }
 
-// Whether a place comes before another, or is the same. What is in an object comes after the place where that stands.
-function isBefore(a: TextPosition, b: TextPosition): boolean {
-  const first = [...a.path, a.offset], second = [...b.path, b.offset], at = first.findIndex((key, i) => key !== second[i]);
-  return at < 0 || first[at]! < second[at]!;
-}
-
-// Everything that is selected, page by page, or only what is on some of the pages. Nothing for a caret.
-export const selectedRects = (layout: WordLayout, selection: TextSelection, pages?: readonly LaidPage[]): PlacedRects[] => (isCaret(selection) ? []
+// Everything that is selected, page by page, or only what is on some of the pages. Nothing for a caret and for drawings, which have `marks`.
+export const selectedRects = (layout: WordLayout, selection: WordSelection, pages?: readonly LaidPage[]): PlacedRects[] => (isDrawn(selection) || isCaret(selection) ? []
   : rangesOf(layout.document, selection).flatMap(({ path, from, to }) => selectionRects(layout, path, from, to, pages)));
+
+// Where one is that is in no group: on a page, or else on that where the text is that holds it.
+export function areaOf(layout: WordLayout, path: Path, page?: number): (DrawingArea & { readonly page: number }) | undefined {
+  const holder = caret(layout, { path: path.slice(0, -2), offset: path.at(-2) as number })?.page;
+  for (const on of new Set([page, holder])) {
+    const area = on === undefined ? undefined : [...drawingsOn(layout, on)].find((one) => samePath(one.path, path));
+    if (area) return { ...area, page: on! };
+  }
+  return undefined;
+}
+
+// Where the caret is, or the first of the drawings, for `input.place`.
+export function placeOf(layout: WordLayout, selection: WordSelection): ReturnType<typeof caret> {
+  const at = caret(layout, textAt(selection).focus, sideOf(selection)), path = isDrawn(selection) ? selection.drawings[0]?.path : undefined;
+  const area = path && areaOf(layout, path.slice(0, path.lastIndexOf('drawing') + 1));
+  if (!at || !area) return at;
+  const { matrix, frame: { width, height }, page } = area, [x, y] = transformPoint(matrix, 0, 0), [, bottom] = transformPoint(matrix, width, height);
+  return { ...at, page, x, y: Math.min(y, bottom), height: Math.max(1, Math.abs(bottom - y)) };
+}

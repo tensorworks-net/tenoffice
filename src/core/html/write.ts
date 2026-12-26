@@ -2,6 +2,7 @@
 // would run something are left out here, for all who write HTML, and text that goes into CSS comes through `cssString`.
 import { entryOf } from '../entries.ts';
 import { safeLink, safeSource } from '../links.ts';
+import { append } from '../lists.ts';
 import { xml, type XmlNode } from '../package/xml.ts';
 import { VOID } from './parse.ts';
 
@@ -26,7 +27,7 @@ function write(node: XmlNode, out: string[]): void {
   }
   out.push(`${tag}>`);
   if (VOID.has(node.name)) return;
-  if (VERBATIM.has(node.name)) out.push(...node.children.map((child) => (typeof child === 'string' ? child.replace(/<(?=\/)/g, '<\\') : '')));
+  if (VERBATIM.has(node.name)) append(out, node.children.map((child) => (typeof child === 'string' ? child.replace(/<(?=\/)/g, '<\\') : '')));
   else for (const child of node.children) write(child, out);
   out.push(`</${node.name}>`);
 }

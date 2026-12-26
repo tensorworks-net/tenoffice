@@ -1,7 +1,6 @@
 // Draws a page that has been laid out. Nothing is decided here about where things are; what is drawn when, from the
 // back to the front, is: the page's color, headers, what floats behind the text, the text, what floats before it.
 import { resolveColor, type ColorContext } from '../../core/color.ts';
-import { fillItem } from '../../core/drawing/paint/fill.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { IDENTITY, multiply, rectPath, solid, transformPoint, translation, type GroupItem, type Item, type Page, type Rect,
   type Scene, type Tag } from '../../core/paint/scene.ts';
@@ -167,7 +166,7 @@ class Painter implements DrawingPainter {
     const { background, backgroundFill } = this.context.document, { width, height } = this.#page, box = { x: 0, y: 0, width, height };
     const color = background ? { type: 'path', path: rectPath(box), fill: solid(resolveColor(background, this.#colors)) } as const
       : undefined;
-    const item = (backgroundFill && fillItem(rectPath(box), backgroundFill, box, this.context.environment)) ?? color;
+    const item = (backgroundFill && this.context.drawings?.fillItem(rectPath(box), backgroundFill, box, this.context.environment)) ?? color;
     return item ? [{ type: 'group', items: [item], tag: { role: 'Artifact' } }] : [];
   }
 

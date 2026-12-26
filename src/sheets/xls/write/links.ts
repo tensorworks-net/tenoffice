@@ -117,7 +117,7 @@ function writeBook(records: RecordWriter, { target = '', kind, sheets, names }: 
       if (!isProgram) writePlace(out, formula, sheets);
     });
   }
-  sheets.forEach(({ cells }, i) => writeCache(records, cells, i));
+  sheets.forEach(({ cells, lost }, i) => writeCache(records, cells, i, lost));
 }
 
 // The place an outer name stands for, if it is one place.
@@ -133,8 +133,9 @@ function writePlace(out: Writer, formula: string | undefined, sheets: OuterBook[
   }
 }
 
-// The values that cells of another workbook had: a record for each stretch of a row.
-function writeCache(records: RecordWriter, cells: Readonly<Record<string, Scalar>>, sheet: number): void {
+// The values that cells of another workbook had: a record for each stretch of a row. A count below zero says that the sheet
+// was not found the last time.
+function writeCache(records: RecordWriter, cells: Readonly<Record<string, Scalar>>, sheet: number, isLost = false): void {
   const known = Object.entries(cells).flatMap(([name, value]) => {
     const at = parseCell(name);
     return at && at.row < 0x10000 && at.column < 0x100 ? [{ ...at, value }] : [];
@@ -146,7 +147,7 @@ function writeCache(records: RecordWriter, cells: Readonly<Record<string, Scalar
     else stretches.push([cell]);
   }
   if (!stretches.length) return;
-  records.record(RECORD.XCT, (out) => out.u16(stretches.length).u16(sheet));
+  records.record(RECORD.XCT, (out) => out.u16((isLost ? -stretches.length : stretches.length) & 0xffff).u16(sheet));
   for (const stretch of stretches) {
     records.record(RECORD.CRN, (out) => {
       out.u8(stretch.at(-1)!.column).u8(stretch[0]!.column).u16(stretch[0]!.row);

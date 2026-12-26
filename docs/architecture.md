@@ -51,6 +51,7 @@ A module may import from its own layer and those above it in this list. `test/la
 | `core/edit` | the editor, history, collaboration |
 | `word`, `sheets`, `slides` | the applications. None imports another |
 | `worker` | the three in a worker |
+| `collab` | a room for a document on a server, and the links to it from browsers |
 | `index.ts` | opens anything, by loading what it needs |
 
 In each application:
@@ -142,7 +143,9 @@ steps for the application to stop (`calculate(ms)`), and layout, which gives pag
 **Names.** A style, a font or a sheet can be called `constructor` or `__proto__`. Objects that are filled with names from
 files are read with `entryOf` and written with `setEntry` (`core/entries.ts`), or are a `Map`; `test/entries.test.ts` finds
 every place that does otherwise. **Patterns.** A regular expression may need no more than time in proportion to the text:
-`test/patterns.test.ts` tries all there are with texts made to be slow for them.
+`test/patterns.test.ts` tries all there are with texts made to be slow for them. **Lists.** Engines take only so many arguments,
+Safari 65,536: whatever a file can have any number of is not handed over with `push(...more)` or `Math.max(...list)` but with
+`append` and `maxOf` (`core/lists.ts`); `tools/fuzz.ts --lists` finds where it is.
 
 **What we write for a page.** HTML and SVG hold no scripts, no handlers of events and no `javascript:`, whatever the texts
 and names of the document are; they are made as trees, and only the writer of the tree puts in quotation marks. Links go
@@ -163,7 +166,8 @@ What is left for the application:
   program finds the apostrophe in the text.
 - The ids and class names in HTML that we write come from the document: show such a page in a frame of its own, or a
   bookmark could have the name of something in yours.
-- Changes that come from other people are checked before they are applied (`core/edit/check.ts`).
+- Changes that come from other people are checked before they are applied (`core/edit/check.ts`), also whether what they set
+  is something that can stand there (`edit/fits.ts` of each application).
 
 `./dev long node tools/fuzz.ts docx` damages documents of the corpus and sends them through everything, `… bombs` tries small
 files that ask for much, and `node test/harmless.browser.ts` shows in Chromium what we write of documents that have
@@ -198,6 +202,9 @@ of one text alone, such as that of a spreadsheet's cell, the document is the tex
 - Commands on formatting take a `TextContext` as well: what a selection covers, which may be cells or shapes, and what is in
   force once styles are applied. Each application has one, and exports the commands bound to it.
 - An application wraps a command where it knows more: Backspace at the start of a list item is Word's own, then the common one.
+- What several people did may have left text without a mark before a table (`open`). It ends where the table begins, so `locate` gives
+  the table for that offset and `blockAt` the text, which is where a caret is. What is to follow such text needs a mark first
+  (`isUnmarkedEnd`, `endedItems`), and so does what follows a marker that is taken away (`withoutMarker`).
 - Objects whose type ends in `Start` or `End` are markers: they take up no room and come in pairs, by `id` if they have one, else
   nested. Deleting never leaves half of a pair.
 
@@ -205,7 +212,12 @@ of one text alone, such as that of a spreadsheet's cell, the document is the tex
 letters around the caret in it (`fieldOf`). The browser and its input methods change that as they like, and what came of it is told to the
 application as a `Typing`, which `typeOver(document, selection, typing, typeText)` does to the document. So corrections, Japanese and the
 keyboards of phones need no code of their own. What is more than letters, such as Enter, Ctrl+B or a paste, is kept from the field and
-comes as data (`Input`); in Word `doInput` does it. `test/input/page.ts` is a whole example, with the clipboard.
+comes as data (`Input`); in Word `doInput` does it. `test/input/page.ts` is a whole example, with the clipboard, and `test/input/slides.ts`
+one of a presentation with the list of its slides.
+
+What typing turns into by itself (dashes, quotes, links, a capital, a word in place of another) are rules in `core/text/edit/rules.ts`, tried
+after each letter by `inputRule`. How a rule writes, formats and links is up to the application (`RuleHands`), and so are the rules that make
+lists: `word/edit/input-rules.ts`, `slides/edit/input-rules.ts`.
 
 **Word's commands** are in several entry points, for they come to more than anybody loads who only wants to write: `word/edit` has what
 is needed for that, and what is behind a menu is in `word/edit/tables`, `objects`, `fields`, `pages`, `document` and `compare`. Which command is
@@ -285,7 +297,15 @@ Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store c
   the new ones are there, so that the scroll bar does not jump with every letter. A sheet has no pages: `paintWindow` of `sheets/layout` draws what a window shows of it, and
   `extentOf` and `scrollAt` let the browser scroll it.
 - **Working in it.** `EditorInput` of `core/text/edit/input` has the browser in it, and the `Commands` it is given have none.
-  `word/input` and `sheets/input` are such commands. Slides have none yet.
+  `word/input`, `sheets/input` and `slides/input` are such commands, and `slides/input/overview` those for the list of the slides beside one,
+  with the same editor. In a presentation text, drawings or slides are selected, and the wrappers `onText`, `onDrawn` and `onCells` make
+  a button work on whichever it is.
+- **Drawings** are selected instead of text or cells, never beside them: a selection has `drawings` or it has not (`isDrawn`). `core/drawing/edit/pointer`
+  knows what a click or a drag on them comes to, wherever they are; the inputs tell it what is where and put its edits into the terms of their
+  documents: an anchor in a text, cells on a sheet. While one is dragged the document stays as it is, and `input.shown` is what to paint: so undo has
+  one step, and others see one change. `input.marks` is what they are taken by, as a scene to paint on top. `input.drawings()` is the pointer itself:
+  `draw(tool)` makes the next drag draw something, `edit(mode)` shows the points of a shape or the crop of a picture. The rarer tools and modes are in
+  `core/drawing/edit/pointer/modes`, to be loaded when they are wanted.
 - **For those who do not see it** the canvas says nothing. `…/layout/access` makes of a page a tree of plain data (headings, lists, tables,
   descriptions, equations in words, and where each is on the page and in the document), and the `AccessLayer` of `core/access` keeps
   unseen elements of it above the canvas, touching only what has changed: for screen readers that wander about, fingers, the browser's

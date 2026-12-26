@@ -43,7 +43,7 @@ function* piecesOf(item: TextItem, matrix: Matrix, { fonts, context }: Measure):
     let from = (advance(index) / natural) * width, to = (advance(index + word.length) / natural) * width;
     if (rtl) [from, to] = [width - to, width - from];
     const [start, line] = transformPoint(matrix, x + from, y), [end] = transformPoint(matrix, x + to, y), [a, b, c, d] = matrix;
-    yield { text: word, x: Math.min(start, end), right: Math.max(start, end), y: line, size: font.size * Math.sqrt(Math.abs(a * d - b * c)), upright: b === 0 };
+    yield { text: word.replace(/^\u200d|\u200d$/g, ''), x: Math.min(start, end), right: Math.max(start, end), y: line, size: font.size * Math.sqrt(Math.abs(a * d - b * c)), upright: b === 0 };
   }
 }
 

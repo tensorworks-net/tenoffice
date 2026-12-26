@@ -1,7 +1,8 @@
 // The text in shapes and table cells: how large it is, how it is made to fit, and where it is on the slide.
-import type { DiagramFrame, Drawing, Frame, Shape } from '../../core/drawing/model.ts';
+import type { DiagramFrame, Drawing, Frame, Shape, TableFrame } from '../../core/drawing/model.ts';
 import { shapesIn } from '../../core/drawing/paint/drawing.ts';
-import { layoutTable } from '../../core/drawing/paint/table.ts';
+import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
+import type { TableLayout } from '../../core/drawing/paint/table.ts';
 import { textOutlines } from '../../core/drawing/paint/glyphs.ts';
 import { grownFrame, paintText, shrinkToFit, textLayout, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { frameInParent, frameMatrix } from '../../core/drawing/geometry/transform.ts';
@@ -69,7 +70,8 @@ export function placeOf({ drawing, groups = [] }: TextPlace, sheet: Sheet): Fram
 
 const layouts = new Memory<TextLayout | undefined>();
 // Of a table as a whole: laying out one cell takes all of them.
-export const tableLayout = remember(layoutTable);
+export const tableLayout = remember((table: TableFrame, own: DrawingEnvironment): TableLayout => own.tables?.layoutTable(table, own) ?? NO_CELLS);
+const NO_CELLS: TableLayout = { columns: [], rows: [], cells: [] };
 
 // The text laid out as it is painted, with the way from it to the slide. In a group it is scaled as the group is.
 export function textAt(place: TextPlace, sheet: Sheet, environment: SlideEnvironment): TextLayout | undefined {

@@ -200,13 +200,20 @@ test('a hidden series is not drawn, and the others keep their colors', () => {
   expect(color(one)).toEqual(color(painted(chart())));
 });
 
-test('a box that is as high as a row has all entries in it, also where one is longer than the others', () => {
+test.each(['top', undefined] as const)('a box that is as high as a row has all entries in it, also where one is longer than the others: %s', (position) => {
   const names = ['Ann', 'Bob', 'All of the others together'], layout = { x: 0.1, y: 0.02, width: 0.8, height: 0.07, xEdge: true, yEdge: true };
-  const all = painted(chart({}, names.map((name, i) => series(i, name, NAMES, data(1, 2, 3))), { legend: { position: 'top', layout } }), 400, 300);
+  const all = painted(chart({}, names.map((name, i) => series(i, name, NAMES, data(1, 2, 3))), { legend: { ...(position && { position }), layout } }), 400, 300);
   expect(textsIn(all)).toEqual(expect.arrayContaining(names));
   const boxes = names.map((_, entry) => boundsOf(all, { element: 'legendEntry', entry })), box = boundsOf(all, { element: 'legend' });
   expect(new Set(boxes.map(({ y, height }) => Math.round(y + height / 2))).size).toBe(1);
   expect(boxes[2]!.x + boxes[2]!.width).toBeLessThanOrEqual(box.x + box.width);
+});
+
+test('a legend at a corner that somebody gave is as large as its entries, and stays on the chart', () => {
+  const box = boundsOf(painted(chart({}, undefined, { legend: { layout: { x: 0.98, y: 0.4, xEdge: true, yEdge: true } } }), 400, 300), { element: 'legend' });
+  expect(box.x + box.width).toBeLessThanOrEqual(400);
+  expect(box.width).toBeGreaterThan(20);
+  expect(box.y).toBeCloseTo(120);
 });
 
 describe('the legend lists series', () => {
@@ -434,6 +441,11 @@ test('shapes on a chart are where their corners say', () => {
   const layout = painted(chart({}, undefined, { shapes: [{ from: [0.25, 0.5], to: [0.75, 1], drawing: { type: 'shape', id: '1', geometry: { type: 'preset', name: 'rect' }, fill: { type: 'solid', color: { rgb: 'FF0000' } } } as never }] }));
   const { x, y, width, height } = boundsOf(layout, { element: 'shape', shape: 0 });
   expect([x, y, width, height].map(Math.round)).toEqual([100, 150, 200, 150]);
+});
+
+test('the text of shapes on a chart is drawn, also where nobody says how that of shapes is', () => {
+  const drawing = { type: 'shape', id: '1', geometry: { type: 'preset', name: 'rect' }, text: richText('Note') } as never;
+  expect(textsIn(painted(chart({}, undefined, { shapes: [{ from: [0.25, 0.5], to: [0.75, 1], drawing }] })))).toContain('Note');
 });
 
 test('everything that can be selected can be listed, and all of it is somewhere', () => {

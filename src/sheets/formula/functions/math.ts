@@ -187,7 +187,7 @@ const BY_RANK: readonly ((list: readonly number[], k: number) => number | CellEr
 ];
 
 interface Visible { readonly list: number[]; readonly count: number; readonly failure?: CellError }
-interface Leaving { readonly hidden: boolean; readonly nested: boolean; readonly errors: boolean }
+interface Leaving { readonly hidden: 'all' | 'filtered' | 'none'; readonly nested: boolean; readonly errors: boolean }
 
 // The numbers in ranges, and how many values there are, leaving out other subtotals and what cannot be seen.
 function visible(args: readonly Result[], at: At, leave: Leaving): Visible {
@@ -205,7 +205,7 @@ function visible(args: readonly Result[], at: At, leave: Leaving): Visible {
     if (arg instanceof Reference) {
       for (const area of arg.areas) {
         at.book.each(area, (value, row, column) => {
-          if (at.book.hidden(area.sheet, row, !leave.hidden)) return;
+          if (leave.hidden !== 'none' && at.book.hidden(area.sheet, row, leave.hidden === 'filtered')) return;
           if (leave.nested && /\b(?:SUBTOTAL|AGGREGATE)\(/i.test(at.book.formulaAt(area.sheet, row, column) ?? '')) return;
           add(value);
         });
@@ -259,14 +259,15 @@ export const functions: Functions = {
 
   ROUND: fn([number, optional(integer)], (x, digits = 0) => roundTo(x, digits)),
   ROUNDDOWN: fn([number, optional(integer)], (x, digits = 0) => down(x, digits)),
-  ROUNDUP: fn([number, optional(integer)], (x, digits = 0) => up(x, digits)),
+  ROUNDUP: fn([number, optional(integer)], (x, digits = 0) => (digits < -308 && x !== 0 ? NUM : up(x, digits))),
   ROUNDSIG: fn([number, integer], (x, digits) => (digits < 1 ? NUM : x === 0 ? 0 : roundTo(x, digits - 1 - Math.floor(Math.log10(Math.abs(x)))))),
   TRUNC: fn([number, optional(integer)], (x, digits = 0) => down(x, digits)),
   INT: real(Math.floor),
   MOD: fn([number, number], (x, y) => {
     if (y === 0) return DIV0;
-    const times = Math.floor(x / y);
-    return Math.abs(times) >= 2 ** 50 ? NUM : Number.isInteger(x) && Number.isInteger(y) ? ((x % y) + y) % y : x - y * times;
+    if (Math.abs(x / y) >= 2 ** 50) return NUM;
+    const rest = x % y;
+    return rest !== 0 && rest < 0 !== y < 0 ? rest + y : rest;
   }),
   EVEN: real(awayToEven),
   ODD: real(awayToOdd),
@@ -301,12 +302,12 @@ export const functions: Functions = {
 
   SUBTOTAL: variadicAt([integer], reference, (at, code, ...references) => {
     if (code < 1 || code % 100 < 1 || code % 100 > 11 || code > 111) return VALUE;
-    const found = visible(references, at, { hidden: code > 100, nested: true, errors: false });
+    const found = visible(references, at, { hidden: code > 100 ? 'all' : 'filtered', nested: true, errors: false });
     return summarize(code % 100, found);
   }, { position: true }),
   AGGREGATE: variadicAt([integer, integer, rawArray], optional(raw), (at, code, option, ...args) => {
     if (code < 1 || code > 19 || option < 0 || option > 7) return VALUE;
-    const leave = { hidden: option % 2 === 1, nested: option < 4, errors: [2, 3, 6, 7].includes(option) };
+    const leave: Leaving = { hidden: option % 2 === 1 ? 'all' : 'none', nested: option < 4, errors: [2, 3, 6, 7].includes(option) };
     const byRank = BY_RANK[code - 14];
     const found = visible(byRank ? args.slice(0, 1) : args, at, leave);
     if (!byRank) return args.find(isError) ?? (args.every((arg) => arg instanceof Reference) ? summarize(code, found) : VALUE);

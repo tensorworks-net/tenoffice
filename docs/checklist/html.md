@@ -5,11 +5,13 @@ for all applications. Markdown and the notes, lists and tables of plain text go 
 
 How it is tested: `test/html.corpus.ts` writes Word documents of the corpus as HTML (or with `--markdown`) and reads them again, letter by letter with their looks;
 `--theirs` reads the HTML that LibreOffice makes of them. `test/markdown.cases.ts` runs the examples of the CommonMark and GitHub specifications,
-and `test/word-texts.fuzz.ts --format html|markdown|text` damages files at random.
+and `test/word-texts.fuzz.ts --format html|markdown|text` damages files at random. `test/html.browser.ts <directory>` shows real pages in Chromium
+before and after they went through a document, and compares where each letter stands and how it looks.
 
 ## The page (`src/core/html/`)
 
 - [x] Tokens and tree after the HTML standard (13.2): tags that are left out, overlapping formatting, what does not belong in a table, entities, comments, scripts, SVG and MathML
+- [x] Pages without a doctype are shown the old way: a table takes nothing of what is around it, and may be in a paragraph
 - [-] Frames, templates, and what the standard does with forms in forms: nothing to a document
 - [x] Encoding by BOM, `meta`, and else worked out. MHT archives with their pictures. The head that the Windows clipboard puts first
 - [x] Very deep, very long and damaged pages take no more than their time, also where a selector looks at thousands of elements beside each other
@@ -26,12 +28,14 @@ and `test/word-texts.fuzz.ts --format html|markdown|text` damages files at rando
 - [x] Tables: cells over several columns and rows, widths, borders, padding, head rows, captions, tables in tables, tables beside text
 - [x] Links and the places they lead to, pictures (`data:`, of the archive, SVG), floating pictures, ruby, MathML, check boxes
 - [x] Footnotes: Word's, LibreOffice's, and those of the web (`role="doc-noteref"` or a list of notes at the end)
-- [~] Pictures elsewhere: their address is kept, they are not fetched
+- [x] Nothing is fetched. Pictures elsewhere keep their address, which the application may ask for. Links to scripts and to pages in themselves (`javascript:`, `data:`) are not read
+- [x] Pages of chats and documentation: formulas of KaTeX and MathJax and those between `\(…\)`, code blocks without their buttons, headings and items that are so only by role
 - [-] Positioned and flowing layout (`position`, flex, grid, columns of blocks): their text comes one after the other
 
 From other programs:
 
 - [x] Word: styles from its style sheet, lists by `mso-list`, tabs, fields, tracked changes, comments, notes, sections with headers and footers, page numbers
+- [x] Word on the web: lists by `data-listid` and `data-aria-level`, with the numbers and signs of `data-list-defn-props`; spacing and styles of `data-ccp-props`
 - [x] Google Docs: the bold element around everything, lists with their levels, headings
 - [x] LibreOffice: notes, page styles, tables
 - [x] PowerPoint: the signs and numbers of its lists, which it has as text
@@ -45,6 +49,8 @@ From other programs:
 - [x] Headings, lists, quotations, code, tables with `scope` and `colgroup`, links, notes with ARIA roles, ruby, MathML, direction, language, descriptions of pictures
 - [x] Numbers that HTML does not know are given as text (`list-style-type:'Article I. '`), with room for them
 - [x] Shapes and charts painted as SVG if fonts are given, with their text also as text
+- [x] Nothing of a document gets out as a script, an event, an address that runs or loads something, or out of its attribute: `src/word/markdown/harmless.test.ts` puts harm into every text, name and address. Pictures elsewhere are named (`data-src`), and shown only if asked for (`linked`)
+- [x] Formulas as MathML, or as LaTeX between dollar signs (`formulas: 'latex'`)
 - [x] `plain`: only elements, for programs that have looks of their own; Markdown is made of this
 - [-] Comments, headers and footers, sections, content controls, how fields are computed: left out, of which the writer warns
 - [x] A paragraph has the look that most of its text has, and the number of an item that of its first paragraph
@@ -53,14 +59,18 @@ From other programs:
 
 ## Markdown
 
+The dialect is CommonMark 0.31 with what GitHub adds to it: tables, task lists, strikethrough, footnotes, plain addresses, and formulas between dollar signs, which
+its specification does not have but its pages do. Front matter is read too. Of the older GitHub specification (0.29) only the examples of its extensions are run, for CommonMark has corrected others since.
+
 - [x] Reading by CommonMark 0.31: all 652 examples of the specification
 - [x] GitHub's tables, task lists, strikethrough, plain addresses, footnotes, and tags that are made harmless: all 22 examples
-- [x] Front matter with title, author and so on `[r]`
+- [x] Front matter with title, author and so on, also lists and text over several lines; written if asked for (`frontMatter`)
+- [x] Formulas: `$…$`, `` $`…`$ ``, `$$…$$` and blocks of `math`; a dollar sign that could begin one is escaped
 - [x] Writing: headings, emphasis, code, links, pictures, lists, quotations with lists in them, tables, notes, rules; signs in the text are escaped where they would mean something, also beside marks
 - [x] A table with only one row has an empty head; else its first row is the head, which every table has in Markdown
 - [x] Tables with spanning cells or blocks in them are written as HTML, which Markdown allows
 - [~] Letters and Roman numbers of lists become numbers
-- [~] Equations are written as MathML, which Markdown allows and not every reader shows. Those between dollar signs are read as text: no specification has them
+- [-] Colors, fonts, alignment, underlines other than as `<ins>`: Markdown has no word for them
 
 ## Plain text
 

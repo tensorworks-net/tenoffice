@@ -4,6 +4,7 @@ import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
+import { withEditedCharts } from '../../core/drawing/object-charts.ts';
 import { equal } from '../../core/equal.ts';
 import { toLinear } from '../../core/math/linear/write.ts';
 import { equationIn } from '../../core/math/omml.ts';
@@ -18,7 +19,7 @@ import type { WriteContext } from './context.ts';
 import type { Story as StoryName } from './fib.ts';
 import { fieldType } from './field-types.ts';
 import { linkCode } from '../rtf/fields-write.ts';
-import { wrapBinary, writeForm } from './forms.ts';
+import { MOST_ENTRIES, wrapBinary, writeForm } from './forms.ts';
 import { LONGEST_CHARACTER, LONGEST_PARAGRAPH } from './pages.ts';
 import { firstProps, writeParagraph, type RawParagraph } from './paragraph.ts';
 import { asWritten, sayInTable } from './in-tables.ts';
@@ -269,6 +270,7 @@ export class TextWriter {
         const { instruction, form, ...field } = embed as FieldStart;
         this.#field(name, instruction, field, props);
         if (form) {
+          if ((form.entries?.length ?? 0) > MOST_ENTRIES) this.context.lost(`Entries after the ${MOST_ENTRIES}th of a list to choose from`);
           const at = this.#keep(wrapBinary(writeForm(form)));
           story.put('\x01', this.#special(props, { data: at, isForm: true }));
         }
@@ -295,7 +297,7 @@ export class TextWriter {
         return;
       case 'drawing': {
         // Where nothing can stand beside the text, pictures stand in it.
-        const drawing = embed as InlineDrawing, canFloat = this.drawings.canFloat(drawing, name), isInLine = !drawing.anchor || !canFloat;
+        const inline = embed as InlineDrawing, drawing = { ...inline, drawing: withEditedCharts(inline.drawing) }, canFloat = this.drawings.canFloat(drawing, name), isInLine = !drawing.anchor || !canFloat;
         const at = isInLine ? this.drawings.inline(drawing) : undefined, object = isInLine ? this.drawings.object(drawing.drawing) : undefined;
         if (object) {
           // An embedded document: its number stands at the separator, its picture after it.

@@ -3,8 +3,8 @@ import type { Warning } from '../../core/document/document.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
 import type { SectionProps, WordDocument } from '../model.ts';
 import { withChunks, type Within } from './chunks.ts';
-import { read, readPackage } from './read.ts';
-import { bodyOf, fileOf, partOf, written } from './testing.ts';
+import { read } from './read.ts';
+import { bodyOf, fileOf, partOf, readPackage, written } from './testing.ts';
 
 const p = (text: string, props = '') => `<w:p>${props && `<w:pPr>${props}</w:pPr>`}<w:r><w:t>${text}</w:t></w:r></w:p>`;
 const chunk = (id: string, matchSrc = '') => `<w:altChunk r:id="${id}">${matchSrc}</w:altChunk>`;

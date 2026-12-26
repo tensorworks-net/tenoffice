@@ -1,6 +1,7 @@
 // Going through a stretch of text piece by piece, and putting together the edit that changes some of them.
 import type { Path, TextOp } from '../../document/op.ts';
 import { equal } from '../../equal.ts';
+import { append } from '../../lists.ts';
 import { toDelta, type Delta, type DeltaItem, type Patch } from '../delta.ts';
 import type { CharacterProps, ParagraphProps } from '../properties.ts';
 import { blockLength, blockStarts, inlineLength, isEmpty, isParagraph, locate, type Embed, type Paragraph, type RichText } from '../text.ts';
@@ -136,10 +137,10 @@ export function deltaOf(splices: readonly Splice[]): Delta {
 export class Splices {
   readonly #texts = new Map<string, { readonly path: Path; readonly splices: Splice[] }>();
 
-  add(path: Path, ...splices: readonly Splice[]): void {
-    const key = JSON.stringify(path), known = this.#texts.get(key);
-    if (known) for (const splice of splices) known.splices.push(splice);
-    else this.#texts.set(key, { path, splices: [...splices] });
+  add(path: Path, ...more: readonly (Splice | readonly Splice[])[]): void {
+    const key = JSON.stringify(path), known = this.#texts.get(key), splices = more.flat();
+    if (known) append(known.splices, splices);
+    else this.#texts.set(key, { path, splices });
   }
 
   get ops(): TextOp[] {

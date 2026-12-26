@@ -10,6 +10,7 @@ import type { Drawing } from '../../core/drawing/model.ts';
 import { writeColor } from '../../core/drawing/ooxml/color.ts';
 import { forPart, MediaWriter, type WriteContext } from '../../core/drawing/ooxml/context.ts';
 import { isControl, writeControls } from '../../core/drawing/ooxml/controls.ts';
+import * as charts from '../../core/chart/chartml/part.ts';
 import { writeDrawings } from '../../core/drawing/ooxml/drawing.ts';
 import { writeEffects } from '../../core/drawing/ooxml/effects.ts';
 import { writeFill } from '../../core/drawing/ooxml/fill.ts';
@@ -18,6 +19,7 @@ import { writeTableStyles } from '../../core/drawing/ooxml/table.ts';
 import { writeListStyle } from '../../core/drawing/ooxml/text.ts';
 import { writeColorMap, writeTheme, writeThemeOverride } from '../../core/drawing/ooxml/theme.ts';
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
+import { append } from '../../core/lists.ts';
 import { Package } from '../../core/package/opc.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import { writeAttributes } from './attributes.ts';
@@ -58,7 +60,7 @@ export function write(presentation: Presentation, { type, macros, onWarning, dia
   const kept = Object.fromEntries(Object.entries(presentation.kept?.parts ?? {}).filter(([, part]) => macros || part.type !== MACROS));
   const place = (part: string): string | undefined => (Object.hasOwn(kept, part) || part === PRESENTATION_PART ? part : undefined);
   const part = (anchor: string): string | undefined => slideParts.get(anchor);
-  const context: WriteContext = { package: file, source: PRESENTATION_PART, ...(presentation.fonts && { fonts: presentation.fonts }), media: new MediaWriter(file, presentation.media, '/ppt', part), place, part };
+  const context: WriteContext = { package: file, source: PRESENTATION_PART, charts, ...(presentation.fonts && { fonts: presentation.fonts }), media: new MediaWriter(file, presentation.media, '/ppt', part), place, part };
   writeKeptParts(kept, file, place); // first, so that their relationships keep their ids
 
   // ---- pieces that several parts have ----
@@ -146,7 +148,7 @@ export function write(presentation: Presentation, { type, macros, onWarning, dia
       writeContent(slide, own), writeColorMapOverride(slide.colorMap), writeMotion(slide, own), extensions), slide.extra, own);
     let root: XmlElement | undefined;
     const old = slide.comments?.filter(({ author }) => isNumbered(author)) ?? [], present = slide.comments?.filter(({ author }) => !isNumbered(author)) ?? [];
-    comments.push(...old, ...present);
+    append(comments, [...old, ...present]);
     if (old.length) {
       const target = `/ppt/comments/comment${++commentParts}.xml`;
       file.set(target, typeOf('comments'), writeNumberedComments(old, forPart(own, target)));

@@ -42,16 +42,21 @@ export const isPlace = (align: ParagraphProps['align']): boolean => HORIZONTAL.s
 
 // ---- what goes without saying ----
 
-// Text stays upright in a shape that is turned, and what has no room below is not seen.
-export const OLD_BODY = { upright: true, verticalOverflow: 'clip' } as const satisfies TextBody;
+// Text stays upright in a shape that is turned, and what has no room below is not seen. In a shape that is as large as its
+// text no line is broken, whatever the shape says.
+export const oldBody = (body: TextBody = {}): TextBody =>
+  ({ upright: true, verticalOverflow: 'clip', ...body, ...(body.fit?.type === 'shape' && { wrap: false }) });
 
-const BESIDE = 2.16, ABOVE = 1.8;                                // points
+// Points beside and above a text, by the size of its letters: what most texts have in the files that Excel converted. A third
+// of a point goes by the font, too.
+const MARGINS = [[30, 5.04, 3.6], [20, 3.6, 3.24], [18, 3.6, 2.88], [16, 2.88, 2.52], [12, 2.88, 2.16], [8, 2.16, 1.8], [0, 2.16, 1.44]] as const;
 
 // The distances from the sides that Excel gives a text by itself: none from those that the text is not at.
-export function ownMargins(flags: number, turn: number): TextBody {
+export function ownMargins(flags: number, turn: number, size = 10): TextBody {
+  const [, beside, above] = MARGINS.find(([least]) => size >= least) ?? MARGINS[5];
   const across = HORIZONTAL[(flags >> 1) & 7] ?? 'left', down = VERTICAL[(flags >> 4) & 7] ?? 'top', isStacked = TURNS[turn & 3] === 'stacked';
   return {
-    insetLeft: across === 'right' ? 0 : BESIDE, insetRight: across === 'left' ? 0 : BESIDE,
-    insetTop: isStacked || down === 'bottom' ? 0 : ABOVE, insetBottom: isStacked || down === 'top' ? 0 : ABOVE,
+    insetLeft: across === 'right' ? 0 : beside, insetRight: across === 'left' ? 0 : beside,
+    insetTop: isStacked || down === 'bottom' ? 0 : above, insetBottom: isStacked || down === 'top' ? 0 : above,
   };
 }

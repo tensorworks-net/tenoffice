@@ -1,1 +1,1 @@
-{ "extends": "./.svelte-kit/tsconfig.json", "compilerOptions": { "strict": true, "skipLibCheck": false } }
+{ "extends": "$app/tsconfig", "include": ["src"], "compilerOptions": { "strict": true, "skipLibCheck": false } }

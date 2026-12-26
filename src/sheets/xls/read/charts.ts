@@ -12,6 +12,9 @@ const cellsOf = (formula: string): number =>
   parseRanges(formula.split(',').map((part) => part.replace(/^.*!/, '').replaceAll('$', '')).join(' '))
     .reduce((sum, { top, bottom, left, right }) => sum + (bottom - top + 1) * (right - left + 1), 0);
 
+// Of the sheet that a chart is, though their numbers are among those of charts.
+const OF_SHEET: ReadonlySet<number> = new Set([RECORD.SheetExt, RECORD.HFPicture]);
+
 export interface ChartNeeds extends DrawingNeeds { readonly formula: ReadFormula }
 
 // `records` is on its BOF, and afterwards on its EOF. What is not of the chart itself is given to `other`.
@@ -26,11 +29,14 @@ export function readChart(
   while (records.move() && records.type !== RECORD.EOF) {
     if (isBof(records.number)) records.leave();
     else if (!drawings.read(records)) {
-      attempt(context, 'A record of a chart is damaged', undefined, () => { if (!reader.read(records)) other?.(records); });
+      attempt(context, 'A record of a chart is damaged', undefined, () => {
+        if (OF_SHEET.has(records.type) || !reader.read(records)) other?.(records);
+      });
     }
   }
   return attempt(context, 'A chart is damaged', undefined, () => {
     const found = reader.finish(), shapes = found && drawings.shapes(found.width, found.height);
+    if (context.biff < 5) context.warn('A chart of Excel 4 or earlier is shown without its series'); // whose records nobody has described
     return found && shapes?.length ? { ...found, chart: { ...found.chart, shapes } } : found;
   });
 }

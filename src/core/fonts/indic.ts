@@ -4,6 +4,7 @@
 // are made for ("Developing OpenType Fonts for Devanagari Script" and its siblings).
 import { entryOf } from '../entries.ts';
 import type { ShapedGlyph } from './lookups.ts';
+import { SYLLABLE_FORMS } from './scripts.ts';
 
 // Applies features to a syllable, one after another. Of `MASKED` only letters that have them take part.
 export type ApplyFeatures = (names: readonly string[], glyphs: ShapedGlyph[]) => void;
@@ -13,8 +14,6 @@ export interface SyllableShaper {
   // Whether a feature would do something to these glyphs on their own.
   would(feature: string, glyphs: readonly ShapedGlyph[]): boolean;
 }
-
-export const SYLLABLE_FORMS: ReadonlySet<string> = new Set(['rphf', 'pref', 'blwf', 'abvf', 'half', 'pstf', 'cfar', 'init']);
 
 // Where a letter goes, in the order in which they are seen.
 const REPH = 1, PRE_MATRA = 2, PRE = 3, BASE = 4, AFTER_MAIN = 5, BEFORE_SUB = 7, BELOW = 8, AFTER_SUB = 9, BEFORE_POST = 10,

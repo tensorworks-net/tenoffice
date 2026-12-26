@@ -5,7 +5,9 @@ import type { Sheet } from '../../model.ts';
 import { writeChart } from '../chart/write.ts';
 import { CHART, RECORD, writeBof } from '../../../core/ole/biff/records.ts';
 import { writeLong } from '../../../core/ole/biff/text.ts';
+import type { HeaderPictureWriter } from '../header-pictures.ts';
 import { writeChartShapes, type DrawingTarget } from './drawings.ts';
+import type { SheetTarget } from './sheet.ts';
 import { writeHeaderFooter, writePage, writeProtection, writeTab, writeView } from './view.ts';
 
 const PAGE_FULL = 3;                       // how large to print it
@@ -15,27 +17,28 @@ const EMPTY: Chart = { plots: [{ id: '1', type: 'bar' }], series: [], axes: [] }
 type Size = Pick<Frame, 'width' | 'height'>;
 
 export function writeChartStream(
-  target: DrawingTarget, chart: Chart, size: Size, index: number, sheet?: Sheet, isActive = false,
+  target: DrawingTarget, chart: Chart, size: Size, index: number, sheet?: Sheet, isActive = false, headerPictures?: HeaderPictureWriter,
 ): void {
   const { records, palette } = target, page = sheet?.page ?? {};
   writeBof(records, CHART);
+  if (sheet) writeTab(records, sheet, palette);
+  headerPictures?.writeSheet(records, page.headerFooter?.pictures ?? {});
   writePage(records, page);
   records.value(RECORD.PrintSize, PAGE_FULL);
+  writeHeaderFooter(records, page);
   if (sheet) writeProtection(records, sheet);
   if (chart.shapes?.length) writeChartShapes(target, chart.shapes, size, index);
   writeChart(target, chart, size, index);
   if (sheet) {
     writeView(records, sheet.view ?? {}, isActive, true);
     if (sheet.code) records.record(RECORD.CodeName, (out) => writeLong(out, sheet.code!));
-    writeTab(records, sheet, palette);
-    writeHeaderFooter(records, page);
   }
   records.record(RECORD.EOF);
 }
 
-export function writeChartSheet(target: DrawingTarget, sheet: Sheet, index: number, isActive: boolean): void {
+export function writeChartSheet(target: SheetTarget, sheet: Sheet, index: number, isActive: boolean): void {
   const found = sheet.drawings?.find(({ drawing }) => drawing.type === 'chart'), { drawing, anchor } = found ?? {};
   const size = anchor && 'width' in anchor && anchor.width && anchor.height ? anchor : drawing?.frame?.width ? drawing.frame
     : USUAL_SIZE;
-  writeChartStream(target, drawing?.type === 'chart' ? drawing.chart : EMPTY, size, index, sheet, isActive);
+  writeChartStream(target, drawing?.type === 'chart' ? drawing.chart : EMPTY, size, index, sheet, isActive, target.headerPictures);
 }

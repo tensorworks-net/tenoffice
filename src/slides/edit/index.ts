@@ -18,13 +18,14 @@ export const editPresentation = <S = unknown>(presentation: Presentation, option
 export {
   addAnimation, animationsOf, moveAnimations, paintAnimations, removeAnimations, setAnimations, setPieces, type Animation, type AnimationChange, type AnimationSelection, type NewAnimation,
 } from './animations.ts';
+export { cellsOnly, pasteCells } from './cells.ts';
 export { repair, validate } from './check.ts';
 export { copyDrawings, copySlides, presentationOf, type Clip } from './clip.ts';
 export { insertSlides } from './compose.ts';
 export { addComment, commentText, removeComment, replyToComment, resolveComment, threadOf, type CommentSelection, type NewComment } from './comments.ts';
 export { PIECES, type Pieces, type PiecesBy } from './pieces.ts';
 export { lengthOf, type Trigger } from './timing.ts';
-export { onSlides, ownerOf, selectSlides, sheetAt, slidesIn, TEXT, textOfAll, textsOf, textsOfCells, textsOfDrawings, type SlideSelection, type SlideText } from './context.ts';
+export { isSlideSelection, onSlides, ownerOf, selectSlides, sheetAt, slidesIn, TEXT, textOfAll, textsOf, textsOfCells, textsOfDrawings, type SlideSelection, type SlideText } from './context.ts';
 export {
   addLayout, backgroundFrom, duplicateLayout, duplicateMaster, insertPlaceholder, mastersOf, moveLayout, removeLayout, removeMaster, renameLayout, renameMaster, setBackground, setHeaderFooterDefaults, setPlaceholders,
   setTheme, usesOf, type ThemeChange,
@@ -35,6 +36,7 @@ export { explicit } from './explicit.ts';
 export { fits } from './fits.ts';
 export { footersOf, setFooters, setNotesFooters, type FooterChange } from './footers.ts';
 export { notesOf } from '../resolve/index.ts';
+export { CAPITALS, INPUT_RULES, inputRule, replacing, type InputRule } from './input-rules.ts';
 export { notesPath, openNotes, removeNotes, setNotes } from './notes.ts';
 export { insertOutline, joinSlide, outlineOf, outlineText, setOutline, slidesFromOutline, splitSlide, type OutlineSlide } from './outline.ts';
 export { copyText, pasteIntoText, pastePicture, pasteText } from './paste-in.ts';

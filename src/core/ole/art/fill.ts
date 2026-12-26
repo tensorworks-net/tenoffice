@@ -2,6 +2,7 @@
 import type { Fill, ImageChange, ImageFill, Insets } from '../../drawing/model.ts';
 import { entryOf } from '../../entries.ts';
 import { sniff } from '../../image/sniff.ts';
+import { urlOf } from '../addresses.ts';
 import { patternBits, type ArtPictures } from './blips.ts';
 import { colorOf, readColor, withOpacity, type SchemeColor } from './color.ts';
 import { presetOfPattern } from './patterns.ts';
@@ -109,7 +110,7 @@ export function readImage(props: ArtProps, { pictures, scheme }: LookContext): I
   const crop: Insets = { left: round(props.cropFromLeft ?? 0), top: round(props.cropFromTop ?? 0), right: round(props.cropFromRight ?? 0), bottom: round(props.cropFromBottom ?? 0) };
   const changes = readChanges(props, scheme);
   return {
-    type: 'image', ...(media !== undefined && { media }), ...(linked && { url: linked }),
+    type: 'image', ...(media !== undefined && { media }), ...(linked && { url: urlOf(linked) }),
     ...((crop.left || crop.top || crop.right || crop.bottom) && { crop }),
     ...(props.fillOpacity !== undefined && props.pib !== undefined && props.fFilled !== true && props.fillOpacity < 1 && { opacity: props.fillOpacity }),
     ...(changes.length && { changes }),

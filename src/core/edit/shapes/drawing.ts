@@ -8,7 +8,7 @@ import type { ColorMap, EffectStyle, Theme, ThemeFont } from '../../drawing/them
 import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
 import { byType, either, ELEMENT, later, listOf, objectOf, oneOf, only, recordOf, TEXT, tupleOf, WORD, XML, type OfType, type Shape } from './shape.ts';
-import { COLOR, COUNT, FONT_LOOKS, LEVEL, LINK, NUMBER } from './text.ts';
+import { COLOR, COUNT, FONT_LOOKS, INTEGER, LEVEL, LINK, NUMBER } from './text.ts';
 
 // ---- fills and lines ----
 
@@ -125,7 +125,7 @@ export function drawingsOf(texts: Texts, charts: (drawings: Shape<Drawing>) => S
 
   const BASE = {
     name: TEXT, title: TEXT, description: TEXT, frame: FRAME, link: LINK, hoverLink: LINK, locks: listOf(TEXT), extra: XML,
-    placeholder: objectOf<Placeholder>({ type: WORD }, { index: NUMBER, size: WORD }),
+    placeholder: objectOf<Placeholder>({ type: WORD }, { index: INTEGER, size: WORD }),
   };
   const id = { id: TEXT }, site = objectOf<{ shape: string; site: number }>({ shape: TEXT, site: COUNT }, {}), backdrop = objectOf<Backdrop>({}, { fill: FILL, line: LINE, effects: EFFECTS });
   type Of<K> = OfType<Drawing, K>;

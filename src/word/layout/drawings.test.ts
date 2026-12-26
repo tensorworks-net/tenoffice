@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Drawing, Shape } from '../../core/drawing/model.ts';
+import { painters } from '../../core/drawing/paint/testing.ts';
 import { rectPath, type GroupItem, type Scene, type TextItem } from '../../core/paint/scene.ts';
 import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
 import type { WordLayout } from './layout.ts';
@@ -110,4 +111,16 @@ test('text without a color has that of the style of its shape', () => { // fdo83
   const [white, ...rest] = fills(textIn({}, text, 60, { style }));
   expect(rest).toEqual([red, plain]);
   expect(white).not.toEqual(plain);
+});
+
+test('a drawing whose painter has not been loaded yet is an empty frame of its size, and drawn as soon as there is one', () => {
+  const without = lay(wordDocument(BLOCKS), { drawings: undefined }), frames: unknown[] = [];
+  const look = (scene: Scene): void => {
+    for (const item of scene) if (item.type === 'group') look(item.items); else if (item.type === 'path') frames.push([item.fill, item.path.slice(0, 3).map(([, ...at]) => at)]);
+  };
+  expect(drawn(without).size).toBe(0);
+  look(paintPage(without.context, without.pages[0]!).scene);
+  expect(frames).toHaveLength(4);
+  expect(frames).toContainEqual([undefined, [[70, 20], [110, 20], [110, 40]]]); // the one beside the text
+  expect([...drawn(without.withOptions(painters).finish()).keys()].toSorted()).toEqual(names);
 });

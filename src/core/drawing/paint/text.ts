@@ -10,8 +10,6 @@ import type { RichText } from '../../text/text.ts';
 import { transformPath } from '../geometry/path.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
 import { frameMatrix, isSideways } from '../geometry/transform.ts';
-import { isOld, isSolid } from './depth/scene.ts';
-import { inSpace, litFace, spaceOf } from './depth/space.ts';
 import type { DrawingEnvironment, TextOwner } from './environment.ts';
 import { filledOutlines } from './glyphs.ts';
 import { resolveLook } from './look.ts';
@@ -122,7 +120,7 @@ const linesOf = ({ parts }: BlockLayout): Rect =>
 
 const isCut = (overflow: TextBody['verticalOverflow']): boolean => overflow === 'clip' || overflow === 'ellipsis';
 
-export function paintText(layout: TextLayout | undefined, body: TextBody = {}, environment: Pick<DrawingEnvironment, 'colors' | 'fonts'>, role: Tag['role'] = 'P'): Scene {
+export function paintText(layout: TextLayout | undefined, body: TextBody = {}, environment: Pick<DrawingEnvironment, 'colors' | 'fonts' | 'space'>, role: Tag['role'] = 'P'): Scene {
   if (!layout) return [];
   // What stands in the next column has its lines from there on.
   const items = paintBlock(layout.block, 0, 0, ({ index, layout: { lines: [first] }, lines: [top] }) =>
@@ -137,15 +135,15 @@ export function paintText(layout: TextLayout | undefined, body: TextBody = {}, e
 }
 
 // A text may stand in space by itself, with a camera of its own that looks at its middle and with letters that are bodies.
-export function standing(written: GroupItem, text: Rect, { scene3d }: TextBody, environment: Pick<DrawingEnvironment, 'colors' | 'fonts'>): Scene {
+export function standing(written: GroupItem, text: Rect, { scene3d }: TextBody, environment: Pick<DrawingEnvironment, 'colors' | 'fonts' | 'space'>): Scene {
   if (!scene3d || isNowhere(text)) return [written];
   const { transform: matrix = IDENTITY } = written, [x, y] = transformPoint(matrix, text.x + text.width / 2, text.y + text.height / 2), { width, height } = text;
-  const space = spaceOf(scene3d, { x: x - width / 2, y: y - height / 2, width, height, rotation: (Math.atan2(matrix[1], matrix[0]) * 180) / Math.PI });
+  const space = environment.space?.(scene3d, { x: x - width / 2, y: y - height / 2, width, height, rotation: (Math.atan2(matrix[1], matrix[0]) * 180) / Math.PI });
   if (!space) return [written];
-  const items = isOld(space.depth) ? withoutLines(written.items) : written.items;
-  const outlines = isSolid(space.depth) ? filledOutlines(items, environment.fonts) : [];
-  const face = { ...written, items: litFace(space, items, outlines, matrix) };
-  return inSpace(space, [face], outlines.map((path) => transformPath(path, matrix)), undefined, environment);
+  const items = space.isOld ? withoutLines(written.items) : written.items;
+  const outlines = space.isSolid ? filledOutlines(items, environment.fonts) : [];
+  const face = { ...written, items: space.face(items, outlines, matrix) };
+  return space.place([face], outlines.map((path) => transformPath(path, matrix)), undefined, environment);
 }
 
 const withoutLines = (items: Scene): Item[] => items.map((item) => {

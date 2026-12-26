@@ -4,7 +4,6 @@
 import type { Path } from '../../core/document/op.ts';
 import { frameInParent, frameMatrix } from '../../core/drawing/geometry/transform.ts';
 import type { Drawing, Frame } from '../../core/drawing/model.ts';
-import { textBox } from '../../core/drawing/paint/text.ts';
 import { IDENTITY, multiply, translation, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import { blockStarts } from '../../core/text/text.ts';
 import type { InlineDrawing } from '../model.ts';
@@ -89,8 +88,8 @@ function* childrenOf(context: Context, page: LaidPage, area: TextArea): Generato
 
 // The text in a drawing, if it is a shape with one.
 export function shapeArea(context: Context, page: LaidPage, { drawing, path, frame, area }: DrawingArea): TextArea | undefined {
-  if (drawing.type !== 'shape') return undefined;
-  const room = textBox(drawing, frame, context.environment), text = shapeText(context, drawing, room, page.facts);
+  const room = drawing.type === 'shape' ? context.drawings?.textBox(drawing, frame, context.environment) : undefined;
+  const text = drawing.type === 'shape' && room && shapeText(context, drawing, room, page.facts);
   if (!text) return undefined;
   const { content } = text, turned = text.matrix[0] === 0, matrix = multiply(area.matrix, multiply(room.matrix, text.matrix));
   const boxes = context.source.linked(drawing), part = boxes.findIndex(({ shape }) => shape === drawing);

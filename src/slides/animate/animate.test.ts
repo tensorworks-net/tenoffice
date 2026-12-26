@@ -12,6 +12,7 @@ import type { Presentation, Slide, TimeNode, Timing } from '../model.ts';
 import { parseFormula } from './formula.ts';
 import { paintPassage, paintSlideAt, slideAt, stepsOf } from './index.ts';
 import { MASKS, without, type Mask } from './masks.ts';
+import { stateAt } from './state.ts';
 import { alongMotion } from './motion.ts';
 import { eased } from './timeline.ts';
 
@@ -97,6 +98,7 @@ test('steps are clicks; what follows by itself belongs to the click before', () 
 test('fly in: hidden, on its way from below, there', () => {
   const timing = single(...flyIn);
   expect(look(timing, 0, 5)).toMatchObject({ visible: false });
+  expect(look(timing, -1, 0)).toMatchObject({ visible: false });
   expect(look(timing, 1, 0)).toMatchObject({ visible: true, x: 0, y: 440 }); // its top at the lower edge of the slide
   expect(look(timing, 1, 0.25)!.y).toBeCloseTo(220);
   expect(look(timing, 1, 60)).toMatchObject({ visible: true, y: 0 });
@@ -248,6 +250,21 @@ test('between slides that push each other no black shines through', () => {
     const at = (seconds: number): Scene => paintPassage({ ...blank, slides }, slides[0], { ...slides[1]!, transition: { type, duration: 1 } }, seconds, environment);
     expect(at(0.5)[0], type).toEqual(at(0)[0]); // the old slide stands behind both
   }
+});
+
+test('what is over is worked out once, unless something of it goes on', () => {
+  const shapes = ['2', '3', '4'].map((id): Shape => ({ ...box, id }));
+  const on = (shape: string, more: Partial<TimeNode> = {}) => click([0, effect('clickEffect', flyIn.map((node) => ({ ...node, target: { shape } })), more)]);
+  const asked = (first: Partial<TimeNode>) => {
+    let boxes = 0;
+    const timing = main(on('2', first), on('3'), on('4')), all = withTiming(timing, ...shapes), options = { boxOf: () => { boxes++; return { x: 0, y: 0, width: 100, height: 100 }; } };
+    const frames = [0, 0.1, 0.6].map((seconds) => { boxes = 0; return { state: stateAt(all, timing, { step: 3, seconds }, options), boxes }; });
+    expect(frames.map(({ state }) => state)).toEqual([0, 0.1, 0.6].map((seconds) => stateAt(all, timing, { step: 3, seconds }, { boxOf: options.boxOf })));
+    return frames.map(({ boxes }) => boxes);
+  };
+  expect(asked({})).toEqual([9, 3, 3]);
+  expect(asked({ repeat: 'indefinite' })).toEqual([9, 9, 9]);
+  expect(asked({ followers: [{ ...appear(), to: 'hidden', follows: 'nextClick' }] }).slice(1)).not.toContain(3);
 });
 
 test('morph carries a shape from its old place to the new one', () => {

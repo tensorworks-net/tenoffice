@@ -1,5 +1,6 @@
 // Reckoning with many ranges. A filter can leave thousands of them one below the other, so they are gone through from top to
 // bottom, and each is compared only with those that are beside it.
+import { append } from '../../core/lists.ts';
 import type { CellRange } from '../grid.ts';
 import { intersection, without } from '../refs.ts';
 
@@ -34,7 +35,7 @@ function cut(range: CellRange, holes: readonly CellRange[]): CellRange[] {
     const rest: CellRange[] = [];
     for (const part of parts) {
       if (part.bottom < hole.top) done.push(part);
-      else rest.push(...without(part, hole));
+      else append(rest, without(part, hole));
     }
     parts = rest;
   }

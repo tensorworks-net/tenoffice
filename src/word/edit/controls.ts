@@ -7,7 +7,8 @@ import {
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
-import { CHECKED, promptOf, symbolProps, UNCHECKED } from '../content.ts';
+import { promptOf, symbolProps } from '../content.ts';
+import { CHECKED, UNCHECKED } from '../defaults.ts';
 import type { ControlEnd, ControlStart, FieldStart, FormField, WordDocument } from '../model.ts';
 import { selectedCells } from './cells.ts';
 import { isNested } from './check.ts';

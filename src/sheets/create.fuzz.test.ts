@@ -92,7 +92,7 @@ const cellOf = (dice: Dice, canSpan: boolean): NewCell => ({
   ])(),
   ...maybe(dice, 60, () => ({ format: formatOf(dice) })),
   ...maybe(dice, 10, () => ({
-    link: one(dice, ['https://example.com/?a=1&b="2"', '#A1', { url: 'mailto:a@example.com', tooltip: 'a & b' }]),
+    link: one(dice, ["https://example.com/?a=1&b='2'", '#A1', { url: 'mailto:a@example.com', tooltip: 'a & b' }]),
   })),
   ...maybe(dice, 10, () => ({ note: one(dice, ['short', 'two\nlines', ' <i>&']) })),
   ...(canSpan && maybe(dice, 8, () => ({ span: 1 + dice(3) }))),
@@ -168,7 +168,7 @@ const conditionOf = (dice: Dice): NewCondition => ({
 });
 
 const validationOf = (dice: Dice): NewValidation => ({
-  ranges: one(dice, ['F1:F9', 'G1 G3']),
+  ranges: one(dice, ['F1:F9', 'G1 G3', 'H:I']),
   ...one<Partial<NewValidation>>(dice, [
     { list: ['a', 'b c', '"q"', 'x,y'] }, { list: 'A1:A3' }, { type: 'whole', formulas: ['1', '10'] },
     { type: 'custom', formulas: ['LEN(F1)<"5"'] },

@@ -5,7 +5,7 @@ import type { Media } from '../../core/document/document.ts';
 import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import { diagramShapes } from '../../core/drawing/diagram/index.ts';
 import { writeOldWarp } from '../../core/drawing/geometry/old-shapes.ts';
-import type { Drawing, Shape } from '../../core/drawing/model.ts';
+import type { Drawing, Group, Shape } from '../../core/drawing/model.ts';
 import { writeGraphic } from '../../core/drawing/ooxml/drawing.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { fillGroup, sceneShapes, writePart } from '../../core/ole/art/index.ts';
@@ -18,13 +18,21 @@ import { resolveParagraph, resolveRun } from '../resolve/index.ts';
 export const isWordArt = ({ body, frame }: Shape): boolean => body?.warp !== undefined && writeOldWarp(body.warp, frame) !== undefined;
 
 // Its letters fill all of the shape, where those of new WordArt leave the insets free, so the shape is written that much smaller.
-// In a line of text it keeps its size, which is the room it has there, and where that is a share of the page.
+// In a line of text, and where the size is a share of the page, the room it has is that of a group around it.
 export function lessInsets(embed: InlineDrawing): InlineDrawing {
-  const { drawing, anchor } = embed, less = drawing.type === 'group' || (anchor && !anchor.width && !anchor.height) ? shrunk(drawing) : drawing;
+  const { drawing, anchor } = embed, keepsRoom = drawing.type === 'shape' && (!anchor || anchor.width !== undefined || anchor.height !== undefined);
+  const less = keepsRoom ? grouped(drawing) : shrunk(drawing);
   if (less === drawing) return embed;
-  if (!anchor || !less.frame || !drawing.frame) return { ...embed, drawing: less };
+  if (keepsRoom || !anchor || !less.frame || !drawing.frame) return { ...embed, drawing: less };
   const { x, y } = drawing.frame, moved = (position: AnchorPosition, by: number): AnchorPosition => (position.offset === undefined ? position : { ...position, offset: position.offset + by });
   return { ...embed, anchor: { ...anchor, x: moved(anchor.x, less.frame.x - x), y: moved(anchor.y, less.frame.y - y) }, drawing: { ...less, frame: { ...less.frame, x, y } } };
+}
+function grouped(shape: Shape): Shape | Group {
+  const { id, name, title, description, hidden, link, frame, ...own } = shape;
+  if (!frame) return shape;
+  const inner = { x: 0, y: 0, width: frame.width, height: frame.height }, letters: Shape = { ...own, id: `${id}:letters`, frame: inner }, less = shrunk(letters);
+  if (less === letters) return shape;
+  return { type: 'group', id, ...(name && { name }), ...(title && { title }), ...(description && { description }), ...(hidden && { hidden }), ...(link && { link }), frame, inner, children: [less] };
 }
 function shrunk<D extends Drawing>(drawing: D): D {
   if (drawing.type === 'group') {

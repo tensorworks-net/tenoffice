@@ -2,8 +2,8 @@
 import { describe, expect, test } from 'vitest';
 import { zlib } from '../package/deflate.ts';
 import { readCff } from './cff.ts';
-import { fileFonts, hasAll } from './file-fonts.ts';
-import { FontError, readFonts, type FontFile } from './font-file.ts';
+import { hasAll } from './file-fonts.ts';
+import { fileFonts, FontError, type FontFile, readFonts } from './files/index.ts';
 import { tag, tinyFont, tinyTables, u16, u32 } from '../../../test/tiny-font.ts';
 import { writeSfnt } from './sfnt.ts';
 

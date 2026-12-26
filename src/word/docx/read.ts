@@ -2,17 +2,16 @@
 // that the model has no place for are kept.
 import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
 import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
-import { forPart } from '../../core/drawing/ooxml/context.ts';
+import { chartsOf, forPart } from '../../core/drawing/ooxml/context.ts';
 import { readTheme } from '../../core/drawing/ooxml/theme.ts';
 import { setEntry } from '../../core/entries.ts';
 import { Package } from '../../core/package/opc.ts';
-import { child, elements, type XmlElement } from '../../core/package/xml.ts';
+import { child, decodeXml, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
-import { WORD_THEME } from '../create.ts';
+import { WORD_THEME } from '../defaults.ts';
 import type { Note, NoteSeparators, SectionProps, WordDocument } from '../model.ts';
-import { readBackground } from './background.ts';
 import type { Within } from './chunks.ts';
-import { readContext, type ReadContext } from './context.ts';
+import { readContext, type DrawingReaders, type ReadContext } from './context.ts';
 import { readFonts } from './fonts.ts';
 import { NoteReader, readComments } from './notes.ts';
 import { readNumbering } from './numbering.ts';
@@ -22,6 +21,7 @@ import { lastSection, readSection } from './section.ts';
 import { readSettings } from './settings.ts';
 import { readSources } from './sources.ts';
 import { readStyles } from './styles.ts';
+import { readColor } from './values.ts';
 
 // What the main part refers to by an id in its text, which brings it along, and what only says how it was edited.
 const REFERRED: ReadonlySet<string> = new Set([
@@ -32,15 +32,47 @@ const BY_FILE: ReadonlySet<string> = new Set(['officeDocument', ...PROPERTY_RELA
 
 // `within`: the files that this one lies in.
 export async function read(data: Uint8Array, options: ReadOptions = {}, within?: Within): Promise<WordDocument> {
-  const { document, hasChunks } = readParts(Package.read(data), options);
+  const file = Package.read(data), { document, hasChunks } = readParts(file, options, await drawingsOf(file));
   return hasChunks ? (await import('./chunks.ts')).withChunks(document, options, within) : document;
 }
 
-// Without the files that are to be put into the text: they stay as they are.
-export const readPackage = (file: Package, options: ReadOptions = {}): WordDocument => readParts(file, options).document;
+const mainOf = (file: Package): string => file.relationships('').findLast(({ type }) => type === 'officeDocument')?.target
+  ?? file.names.find((name) => /wordprocessingml\.(document|template)\.main\+xml$|ms-word\.\w+\.macroEnabled\w*\.main\+xml$/.test(file.type(name))) ?? MAIN;
 
-function readParts(file: Package, options: ReadOptions): { readonly document: WordDocument; readonly hasChunks: boolean } {
-  const main = file.relationships('').findLast(({ type }) => type === 'officeDocument')?.target ?? file.names.find((name) => /wordprocessingml\.(document|template)\.main\+xml$|ms-word\.\w+\.macroEnabled\w*\.main\+xml$/.test(file.type(name))) ?? MAIN;
+// ---- drawings ----
+
+const WITH_TEXT: ReadonlySet<string> = new Set(['header', 'footer', 'footnotes', 'endnotes', 'comments']);
+const DRAWINGS = /<(?:[^\s<>/:]+:)?(?:(?:drawing|pict|object)\b|background\b[^>]*[^/>]>\s*<[^/])/;
+
+// What reads them, if there are any in the text: names of elements stand in a file as they are, whatever else is escaped.
+export async function drawingsOf(file: Package): Promise<DrawingReaders | undefined> {
+  const main = mainOf(file), parts = [main, ...file.relationships(main).flatMap(({ type, target, external }) => (WITH_TEXT.has(type) && !external ? [target] : []))];
+  if (!parts.some((part) => DRAWINGS.test(textOf(file, part)))) return undefined;
+  const [readers, charts] = await Promise.all([import('./read-drawings.ts'), chartsOf(file)]);
+  return { ...readers, ...(charts && { charts }) };
+}
+
+function textOf(file: Package, part: string): string {
+  try {
+    return decodeXml(file.data(part) ?? new Uint8Array());
+  } catch (error) {
+    if (error instanceof DocumentError) return ''; // which the reader comes upon as well, and tells
+    throw error;
+  }
+}
+
+function readBackground(element: XmlElement | undefined, context: ReadContext): Pick<WordDocument, 'background' | 'backgroundFill'> {
+  if (!element) return {};
+  const color = readColor({ ...element, attributes: { ...element.attributes, 'w:val': element.attributes['w:color'] ?? '' } }), filled = child(element, 'v:background');
+  const fill = filled && context.drawings?.readBackgroundFill(filled, context);
+  return { ...(color && { background: color }), ...(fill && { backgroundFill: fill }) };
+}
+
+// ---- the document ----
+
+// The files that are to be put into the text (`hasChunks`) stay in it as they are.
+export function readParts(file: Package, options: ReadOptions, drawings: DrawingReaders | undefined): { readonly document: WordDocument; readonly hasChunks: boolean } {
+  const main = mainOf(file);
   const loader = new Loader(file, main, options.onWarning ?? (() => {}));
   const loaded = loader.load(main);
   if (!loaded || !/^(w|mc):/.test(loaded.name)) throw new DocumentError('damaged', 'There is no document in the file');
@@ -50,7 +82,7 @@ function readParts(file: Package, options: ReadOptions): { readonly document: Wo
   const sources = readSources(file, main);
   const read = new Set([main, ...parts.values(), ...(sources?.parts ?? [])].flatMap((name) => (name === undefined ? [] : [name.toLowerCase()])));
   const stylesRoot = loader.definitions(parts.get('styles'));
-  const properties = readProperties(file, options.onWarning), context = readContext(file, main, read, properties, options, stylesRoot);
+  const properties = readProperties(file, options.onWarning), context = readContext(file, main, read, properties, options, stylesRoot, drawings);
   // One of the parts beside the main one: its root, and the context for reading it.
   const beside = (key: keyof typeof PARTS, load: (name: string | undefined) => XmlElement | undefined = (name) => loader.definitions(name)): [XmlElement | undefined, ReadContext] =>
     [load(parts.get(key)), forPart(context, parts.get(key) ?? main)];

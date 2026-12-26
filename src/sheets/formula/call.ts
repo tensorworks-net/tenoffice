@@ -47,22 +47,24 @@ export function caller(definition: Definition, params: readonly Param<unknown>[]
       const param = params[i]!;
       if (param.takes === 'lazy') continue;
       const result = (results[i] = args[i]!(at));
-      if (result instanceof Matrix && ((param.takes === 'value' && !param.whole) || result instanceof References)) several = true;
+      if (result instanceof Matrix && (isForOne(param) || result instanceof References)) several = true;
     }
     return several ? callForEach(params, results, call, at) : call(results, at);
   };
 }
 
+const isForOne = ({ takes, whole, each }: Param<unknown>): boolean => each ?? (takes === 'value' && !whole);
+
 // Calls a function that takes one value for each value of the arrays it was given.
 function callForEach(params: readonly Param<unknown>[], results: readonly Result[], call: (results: readonly Result[], at: At) => Result, at: At): Result {
   const lifted = results.map((result, i) => {
     if (!(result instanceof Matrix) || params[i]!.whole) return undefined;
-    return params[i]!.takes === 'value' || result instanceof References ? result : undefined;
+    return isForOne(params[i]!) || result instanceof References ? result : undefined;
   });
   const { rows, columns, height, width, items, rest } = overlay(lifted.filter((matrix) => matrix !== undefined), (row, column) => call(results.map((other, i) => {
     const matrix = lifted[i];
     if (!matrix) return other;
-    if (matrix instanceof References && params[i]!.takes !== 'value') {
+    if (matrix instanceof References && !isForOne(params[i]!)) {
       return matrix.items[(matrix.rows === 1 ? 0 : row) * matrix.columns + (matrix.columns === 1 ? 0 : column)] ?? REF;
     }
     return matrix.spread(row, column);

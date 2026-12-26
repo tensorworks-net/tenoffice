@@ -11,7 +11,7 @@ import type { Story as StoryName } from './fib.ts';
 import { frameNumbers } from './paragraph.ts';
 import { insetOf, newRow, ROW, TABLE_CHANGE, TABLE_WALL, USUAL_MARGIN, writeWidth, type RawRow } from './row.ts';
 import { TEXT_FLOWS } from './section.ts';
-import { i16, u16, writePrl, writeProps } from './sprm.ts';
+import { i16, LONGEST, u16, writePrl, writeProps } from './sprm.ts';
 import { writeBorder, writeBorder80, writeChange, writeShading } from './values.ts';
 import type { TextWriter } from './write-text.ts';
 
@@ -151,7 +151,7 @@ function edgesOf(columns: readonly number[], { columnsBefore = 0 }: RowProps, ce
   let column = columnsBefore;
   const edges = [sum(columns.slice(0, column))];
   for (const { span = 1 } of cells) edges.push(edges.at(-1)! + sum(columns.slice(column, column += span)));
-  return edges.map((edge) => Math.max(-0x8000, Math.min(0x7fff, Math.round((edge + left) * TWIPS))));
+  return edges.map((edge) => Math.max(-LONGEST, Math.min(LONGEST, Math.round((edge + left) * TWIPS))));
 }
 
 // ---- cells ----

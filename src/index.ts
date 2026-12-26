@@ -3,7 +3,7 @@
 import type { WriteOptions } from './core/document/document.ts';
 import type { OpenOptions } from './core/document/files.ts';
 import { DocumentError } from './core/error.ts';
-import { appOf, extensionOf, sniff } from './core/package/sniff.ts';
+import { appOf, extensionOf, sniffFile } from './core/package/kinds.ts';
 import { unlockOoxml } from './core/package/unlock.ts';
 import type { Fonts } from './core/fonts/fonts.ts';
 import type { Page } from './core/paint/scene.ts';
@@ -14,7 +14,8 @@ import type { WordDocument, WordFormat } from './word/index.ts';
 // For files from strangers: see docs/architecture.md
 export { LIMITS, setLimits, type Limits } from './core/limits.ts';
 export { safeLink } from './core/links.ts';
-export { DocumentError, sniff };
+export { sniff } from './core/package/sniff.ts';
+export { DocumentError };
 export type { OpenOptions, Presentation, PresentationFormat, WordDocument, WordFormat, Workbook, WorkbookFormat, WriteOptions };
 
 export type AnyDocument = WordDocument | Workbook | Presentation; // `kind` tells which
@@ -28,10 +29,10 @@ const APPS = {
 
 export async function read(data: Uint8Array, options: OpenOptions = {}): Promise<AnyDocument> {
   const { name = '', password } = options;
-  let found = sniff(data, name);
+  let found = await sniffFile(data, name);
   if (found?.format === 'ooxml') { // behind a password, which hides what it is
     data = await unlockOoxml(data, password);
-    found = sniff(data, name);
+    found = await sniffFile(data, name);
   }
   const app = found?.app ?? appOf(extensionOf(name));
   if (!app) throw new DocumentError('unsupported', found ? `Files of the format ${found.format} cannot be opened` : 'This is no office document');

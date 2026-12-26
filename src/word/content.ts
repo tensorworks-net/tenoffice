@@ -12,9 +12,11 @@ import type { Media } from '../core/document/document.ts';
 import type { Picture } from '../core/drawing/model.ts';
 import { newNumber } from '../core/drawing/edit/ids.ts';
 import { sizeOf } from '../core/drawing/edit/media.ts';
+import { maxOf } from '../core/lists.ts';
 import type { CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../core/text/properties.ts';
 import { inlinesOf, paragraph, run, textOf, type Blocks, type Content } from '../core/text/content.ts';
 import { embedded, isParagraph, type Block, type Inline, type Paragraph } from '../core/text/text.ts';
+import { CHECKED, UNCHECKED } from './defaults.ts';
 import type {
   Anchor, CellProps, ControlEnd, ControlStart, ControlSymbol, Note, RowProps, SectionProps, Table, TableCell, TableProps, TableRow, WordEmbed,
 } from './model.ts';
@@ -158,7 +160,7 @@ export interface TableOptions extends TableProps {
 // Rows of cells: what is in them, or `cell` for one with properties, and `row` for a row with some.
 export function table(rows: readonly (readonly (Blocks | TableCell)[] | TableRow)[], { columns, headerRows = 0, look, ...props }: TableOptions = {}): Table {
   const made = rows.map((cells) => ('cells' in cells ? cells : row(cells)));
-  const count = Math.max(columns?.length ?? 1, ...made.map(({ cells }) => cells.reduce((sum, { props: { span = 1 } }) => sum + span, 0)));
+  const count = maxOf(made.map(({ cells }) => cells.reduce((sum, { props: { span = 1 } }) => sum + span, 0)), columns?.length ?? 1);
   const widths = Array.from({ length: count }, (_, i) => { const column = columns?.[i]; return typeof column === 'object' ? column.width : column ?? ROOM / count; });
   return {
     type: 'table', block: true, columns: widths,
@@ -184,7 +186,6 @@ const isCell = (content: Blocks | TableCell): content is TableCell => typeof con
 
 // ---- forms ----
 
-export const CHECKED: ControlSymbol = { text: '\u2612', font: 'MS Gothic' }, UNCHECKED: ControlSymbol = { text: '\u2610', font: 'MS Gothic' };
 const PROMPTS: Readonly<Partial<Record<ControlStart['kind'], string>>> = {
   dropdown: 'Choose an item.', comboBox: 'Choose an item.', date: 'Click or tap to enter a date.',
 };

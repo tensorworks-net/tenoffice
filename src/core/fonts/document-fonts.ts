@@ -8,7 +8,8 @@ import { entryOf } from '../entries.ts';
 import { crc32 } from '../package/checksum.ts';
 import { addFace, facesHere, type FaceSet } from './faces.ts';
 import type { Fonts } from './fonts.ts';
-import { FontError, unwrapFont } from './sfnt.ts';
+import { extra, loadExtra } from './extras.ts';
+import { FontError, isPackedEot, unwrapFont } from './sfnt.ts';
 import { canonicalName, type EastAsianScript, type FontHint, type FontKind, kindByPanose, plain } from './substitutes.ts';
 
 export interface DocumentFonts {
@@ -21,7 +22,9 @@ export interface EmbeddedFace {
   readonly family: string;
   readonly weight: 'normal' | 'bold';
   readonly style: 'normal' | 'italic';
-  readonly data: Uint8Array<ArrayBuffer>;    // unpacked when it is first asked for; empty if it is damaged
+  // Unpacked when it is first asked for. Empty if it is damaged, or if what unpacks it has not been loaded yet.
+  readonly data: Uint8Array<ArrayBuffer>;
+  readonly isPacked: boolean;
 }
 
 type Source = Pick<OfficeDocument, 'fonts' | 'media'>;
@@ -38,6 +41,7 @@ export async function addDocumentFonts(document: Source, faces: FaceSet | undefi
   await Promise.all([...documentFonts(document)?.embedded.values() ?? []].flat().map(async (face) => {
     if (!faces || added.has(face)) return;
     added.add(face);
+    if (face.isPacked) await loadExtra('unpack');
     const { family, data, weight, style } = face;
     try { await addFace(faces, family, data, { weight, style }); } catch (error) { console.warn(`The browser refuses ${family}`, error); }
   }));
@@ -100,7 +104,8 @@ function facesOf(name: string, { embedded = {} }: FontInfo, media: Source['media
   const mark = files.reduce((sum, { file }) => (sum ^ crc32(file)) >>> 0, 0).toString(16).padStart(8, '0');
   return files.map(({ weight, style, file }) => {
     let data: Uint8Array<ArrayBuffer> | undefined;
-    return { family: `${name} ${mark}`, weight, style, get data() { return (data ??= unpacked(file)); } };
+    const isPacked = isPackedEot(file);
+    return { family: `${name} ${mark}`, weight, style, isPacked, get data() { return data ?? (isPacked && !extra('unpack') ? new Uint8Array() : (data = unpacked(file))); } };
   });
 }
 

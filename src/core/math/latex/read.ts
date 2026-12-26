@@ -1,5 +1,6 @@
 // Reads formulas in LaTeX, as people write them with amsmath. Commands that are not known stay as they are, as text.
 import { entryOf } from '../../entries.ts';
+import { maxOf } from '../../lists.ts';
 import { classOf, isIntegral, plainLetter, TYPED } from '../characters.ts';
 import type { Delimiter, Equation, MathNode, MathRun, Matrix, Row, Structure } from '../model.ts';
 import { ACCENTS, characterNamed } from '../linear/symbols.ts';
@@ -444,7 +445,7 @@ class Reader {
       finish();
       return [{ type: 'delimiter', open: environment.open!, close: environment.close!, parts: [[{ type: 'array', rows }]] }];
     }
-    const rows = this.#grid(['\\end']), count = Math.max(...rows.map((row) => row.length));
+    const rows = this.#grid(['\\end']), count = maxOf(rows.map((row) => row.length));
     finish();
     const columns: Matrix['columns'] = /[lr]/.test(aligns) ? Array.from(aligns, (align) => ({ count: 1, align: align === 'l' ? 'left' : align === 'r' ? 'right' : 'center' })) : [{ count, align: 'center' }];
     const matrix: Matrix = { type: 'matrix', columns, rows: rows.map((row) => [...row, ...Array.from({ length: count - row.length }, (): Row => [])]) };

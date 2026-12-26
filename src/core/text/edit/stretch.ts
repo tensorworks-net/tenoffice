@@ -1,4 +1,5 @@
 // Whole paragraphs, and what stands between paragraphs, put elsewhere in their text.
+import { append } from '../../lists.ts';
 import { applyDelta, mapOffset, sliceText, toDelta, type Delta } from '../delta.ts';
 import { blockStarts, isParagraph, locate, textLength, type Block, type RichText } from '../text.ts';
 import { textProblems } from './check.ts';
@@ -22,7 +23,7 @@ export function moveStretch(text: RichText, from: number, to: number, at: number
   for (const end of [...stay, to]) {
     if (end > begin) {
       splices.push({ at: begin, delete: end - begin });
-      insert.push(...(toDelta(sliceText(text, begin, end)) as Insertion[]));
+      append(insert, toDelta(sliceText(text, begin, end)) as Insertion[]);
     }
     begin = end + 1;
   }

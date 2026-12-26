@@ -4,7 +4,7 @@ import { DocumentError, type FontInfo, type ReadOptions, type Warning } from '..
 import { Keeper } from '../../core/document/kept.ts';
 import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
-import { forPart, MediaReader, type ReadContext } from '../../core/drawing/ooxml/context.ts';
+import { chartsOf, forPart, hasVml, MediaReader, type ReadContext } from '../../core/drawing/ooxml/context.ts';
 import { readTheme } from '../../core/drawing/ooxml/theme.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { DamagedError } from '../../core/error.ts';
@@ -100,7 +100,8 @@ const SHEET_TYPES = new Map<string, NonNullable<Sheet['type']>>([
 ]);
 const MEDIA = /^(image|audio|video)\//;
 
-export function readPackage(file: Package, options: ReadOptions = {}, source: PartSource = XML_SOURCE): Workbook {
+export async function readPackage(file: Package, options: ReadOptions = {}, source: PartSource = XML_SOURCE): Promise<Workbook> {
+  const [charts, oldControls] = await Promise.all([chartsOf(file), hasVml(file) ? import('./old-controls.ts') : undefined]);
   const part = file.related('', 'officeDocument') ?? WORKBOOK, warn = options.onWarning ?? ((_: Warning) => {});
   const attempt = <T>(what: string, where: string, read: () => T): T | undefined => {
     try {
@@ -158,7 +159,7 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
     );
   const fonts: Record<string, FontInfo> = {},
     drawing: ReadContext = {
-      package: file, source: part, media, warn, fonts,
+      package: file, source: part, media, warn, fonts, ...(charts && { charts }),
       keep: (name) => {
         if (MEDIA.test(file.type(name))) media.add(name);
         else keeper.part(name);
@@ -231,7 +232,7 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
       return id === undefined ? undefined : { id, fields: found?.fields ?? [] };
     },
     tableId: claimer(),
-    slicerCaches, slicedFields,
+    slicerCaches, slicedFields, oldControls,
   };
   const activeSheet = Number(attribute(child(workbook, 'x:bookViews', 'x:workbookView'), 'activeTab') ?? 0);
   const read = sheets.map((one, i): Sheet => {

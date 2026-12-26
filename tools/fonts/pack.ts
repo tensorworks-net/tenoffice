@@ -14,7 +14,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
-import { FontError, type FontFile, readFonts } from '../../src/core/fonts/font-file.ts';
+import { FontError, type FontFile, readFonts } from '../../src/core/fonts/files/index.ts';
 import { writeWidths } from '../../src/core/fonts/office-fonts.ts';
 import { type FaceStyle, fileOf, type FontPack, hyphensFile, type PackedFace, slicesFile, writeSlices } from '../../src/core/fonts/pack.ts';
 import { fetchSource, LAB, type Source } from '../corpus/source.ts';

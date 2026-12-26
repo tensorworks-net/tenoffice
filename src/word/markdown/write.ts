@@ -4,6 +4,7 @@ import type { Media, WriteOptions } from '../../core/document/document.ts';
 import { entryOf } from '../../core/entries.ts';
 import { html, writeHtml } from '../../core/html/write.ts';
 import { safeLink, safeSource } from '../../core/links.ts';
+import { append, maxOf } from '../../core/lists.ts';
 import { isElement, textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { writeFrontMatter } from '../../core/markdown/front-matter.ts';
 import { plainNodes } from '../html/write.ts';
@@ -44,7 +45,7 @@ const isBlock = (node: XmlNode): boolean => isElement(node) && BLOCKS.has(node.n
 function blocks(nodes: readonly XmlNode[], isTight = false): string[] {
   const lines: string[] = [];
   let before: XmlNode | undefined, isOther = false; // the other sign, for a list right after a list
-  const add = (own: readonly string[]): void => { if (own.length) lines.push(...(lines.length && !isTight ? [''] : []), ...own); };
+  const add = (own: readonly string[]): void => { if (own.length) { if (lines.length && !isTight) lines.push(''); append(lines, own); } };
   for (let i = 0; i < nodes.length;) {
     const node = nodes[i]!;
     if (!isBlock(node)) {
@@ -89,7 +90,7 @@ const atStart = (line: string): string =>
   line.replace(/^[ \t]+/, '').replace(/^(#{1,6}(?=\s|$)|>|[-+*](?=\s|$)|=+\s*$|-+\s*$|_{3,}\s*$|\*{3,}\s*$|~{3,}|`{3,}(?=[^`]*$)|\|)/, '\\$1').replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2').replace(/^\[(?=(?:[^\]\\]|\\.)*\]:)/, '\\[');
 
 function code(text: string): string[] {
-  const lines = text.replace(/\n$/, '').split('\n'), longest = Math.max(0, ...(text.match(/`+/g) ?? []).map(({ length }) => length)), fence = '`'.repeat(Math.max(3, longest + 1));
+  const lines = text.replace(/\n$/, '').split('\n'), longest = maxOf((text.match(/`+/g) ?? []).map(({ length }) => length), 0), fence = '`'.repeat(Math.max(3, longest + 1));
   return [fence, ...lines, fence];
 }
 
@@ -123,7 +124,7 @@ const withoutBack = (node: XmlNode): XmlNode => {
 
 function table(element: XmlElement): string[] {
   const rows = element.children.filter(isElement).flatMap((part) => (part.name === 'tr' ? [part] : part.children.filter(isElement).filter(({ name }) => name === 'tr'))), [head] = rows;
-  const cells = rows.map((row) => row.children.filter(isElement)), count = Math.max(0, ...cells.map(({ length }) => length));
+  const cells = rows.map((row) => row.children.filter(isElement)), count = maxOf(cells.map(({ length }) => length), 0);
   const isSimple = cells.flat().every(({ attributes, children }) => !attributes.colspan && !attributes.rowspan && children.every((child) => !isBlock(child) || (child as XmlElement).name === 'p'));
   // An empty line would end the HTML.
   if (!isSimple) return [writeHtml(element).replace(/\n/g, '&#10;')];
@@ -201,11 +202,11 @@ function piece(node: XmlNode, options: InlineOptions): string {
   }
 }
 
-// '$x$' is no formula right behind a word or before a number, where it could be a price. GitHub has a second way to write it.
+// '$x$' is no formula beside a letter or number, where it could be a price. GitHub has a second way to write it.
 function formula(text: string, before: string, after: string): string {
   const latex = text.slice(2, -2).replace(/\s+/g, ' ').replaceAll('\\|', '\\Vert ').trim(); // a bar with a backslash is one alone in a table
   if (text.startsWith('\\[')) return `$$${latex}$$`;
-  return /[\p{L}\p{N}$]/u.test(before) || /[\d$]/.test(after) ? `$\`${latex}\`$` : `$${latex}$`;
+  return /[\p{L}\p{N}$]/u.test(before) || /[\p{L}\p{N}$]/u.test(after) ? `$\`${latex}\`$` : `$${latex}$`;
 }
 
 function link({ attributes: { href, title, id }, children }: XmlElement, text: string): string {
@@ -221,7 +222,7 @@ const titleOf = (title: string | undefined): string => (title ? ` "${title.repla
 function codeSpan(content: string): string {
   const text = content.replace(/\n/g, ' ');
   if (!text.trim()) return text;
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map(({ length }) => length)), ticks = '`'.repeat(longest === 0 ? 1 : longest === 1 ? 2 : longest + 1), needsSpace = /^`|`$|^ +[^ ].* $/.test(text);
+  const longest = maxOf((text.match(/`+/g) ?? []).map(({ length }) => length), 0), ticks = '`'.repeat(longest === 0 ? 1 : longest === 1 ? 2 : longest + 1), needsSpace = /^`|`$|^ +[^ ].* $/.test(text);
   return `${ticks}${needsSpace ? ` ${text} ` : text}${ticks}`;
 }
 
@@ -240,7 +241,7 @@ function escapeText(text: string, { before = '', after = '', follower, isLinked 
       // marks and backslashes too.
       case ':': case '.': return isLinked || (isEnd ? ADDRESS_ALONE : ADDRESS_BEFORE).test(rest) ? sign : `\\${sign}`;
       case '<': return /^<[a-zA-Z/!?]/.test(rest) || rest === '<' ? '\\<' : sign;
-      case '$': return (next === '$' || !isSpace(next)) && !/[\p{L}\p{N}]/u.test(last) && (follower !== undefined || /[^\s]\$(?!\d)/.test(rest)) ? '\\$' : sign;
+      case '$': return (next === '$' || !isSpace(next)) && !/[\p{L}\p{N}]/u.test(last) && (follower !== undefined || /[^\s]\$(?![\p{L}\p{N}])/u.test(rest)) ? '\\$' : sign;
       case '&': return /^&(?:#[xX]?[\da-fA-F]+|[a-zA-Z][a-zA-Z\d]*);/.test(rest) ? '\\&' : sign;
       default: return '\\`';
     }

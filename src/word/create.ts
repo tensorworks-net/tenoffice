@@ -1,14 +1,12 @@
 // New documents, as Word makes them today. What goes into them is in content.ts.
-import { OFFICE_THEME_2023 } from '../core/drawing/office-theme.ts';
 import { entryOf, setEntry } from '../core/entries.ts';
 import type { ParagraphProps } from '../core/text/properties.ts';
 import { isEmpty, type RichText } from '../core/text/text.ts';
 import { BUILT_IN_STYLES, bulletLevels, numberLevels, TEMPLATE_STYLES } from './built-in.ts';
 import { textOf, type Blocks } from './content.ts';
+import { WORD_DEFAULTS, WORD_THEME } from './defaults.ts';
 import type { SectionProps, Settings, Style, WordDocument } from './model.ts';
 import { withFirstSection } from './sections.ts';
-
-export const WORD_THEME = OFFICE_THEME_2023;
 
 // A letter page with an inch around the text, and A4 for the rest of the world.
 export const LETTER: SectionProps = {
@@ -22,15 +20,6 @@ const SETTINGS: Settings = {
     compatibilityMode: '15', overrideTableStyleFontSizeAndJustification: '1', enableOpenTypeFeatures: '1', doNotFlipMirrorIndents: '1', differentiateMultirowTableHeaders: '1',
     useWord2013TrackBottomHyphenation: '0',
   },
-};
-
-// What the present Word takes a text to look like unless something says otherwise, also in files that do not say.
-export const WORD_DEFAULTS: WordDocument['defaults'] = {
-  character: {
-    font: { latin: '+mn-lt', other: '+mn-lt', eastAsian: '+mn-lt', complex: '+mn-cs' }, size: 12, sizeComplex: 12, kerning: 1, language: 'en-US', languageEastAsian: 'en-US', languageComplex: 'ar-SA',
-    ligatures: 'standardContextual',
-  },
-  paragraph: { spaceAfter: 8, lineSpacing: { multiple: 278 / 240 } },
 };
 
 export interface NewDocument extends Partial<Omit<WordDocument, 'kind' | 'body' | 'settings'>> {

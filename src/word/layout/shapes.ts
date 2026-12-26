@@ -2,8 +2,6 @@
 // margins, and may be turned.
 import type { Drawing, Frame, Shape, TextBody } from '../../core/drawing/model.ts';
 import { DEFAULT_LINE_WIDTH } from '../../core/drawing/paint/line.ts';
-import { resolveLook } from '../../core/drawing/paint/look.ts';
-import { textBox } from '../../core/drawing/paint/text.ts';
 import { IDENTITY, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { Context, Vertical } from './context.ts';
@@ -33,9 +31,9 @@ const VERTICALS: Readonly<Record<string, Vertical>> = { eastAsian: 'eastAsian', 
 
 // Word measures the margins from the inside of the outline, half of which is in the shape, also if the outline is
 // invisible: then as wide as the file says, and nothing if it does not.
-function insets(context: Context, shape: Shape) {
+function insets({ drawings, environment }: Context, shape: Shape) {
   const { insetLeft = SIDE, insetTop = ABOVE, insetRight = SIDE, insetBottom = ABOVE } = shape.body ?? {};
-  const line = resolveLook(shape, context.environment).line?.value;
+  const line = drawings?.resolveLook(shape, environment).line?.value;
   const half = (line?.width ?? (line?.fill && line.fill.type !== 'none' ? DEFAULT_LINE_WIDTH : 0)) / 2;
   return { left: insetLeft + half, top: insetTop + half, right: insetRight + half, bottom: insetBottom + half };
 }
@@ -48,14 +46,16 @@ export function shapeSize(context: Context, drawing: Drawing, facts: PageFacts, 
   if (drawing.type !== 'shape' || !drawing.text) return { width, height: width < own ? (height * width) / own : height };
   const fits = drawing.body?.fit?.type === 'shape';
   if (drawing.textFlow || !(fits || width < own) || turnOf(drawing.body ?? {}) !== 'across') return { width, height };
-  const { top, right, bottom, left } = insets(context, drawing),
-    room = textBox(drawing, { x: 0, y: 0, width, height }, context.environment);
+  const { top, right, bottom, left } = insets(context, drawing), room = roomIn(context, drawing, { width, height });
   const story = context.source.textOf(drawing, drawing.text);
   const inside = room.width - left - right, line = lineWidth(context, drawing.body, story, inside, facts);
   const needed = context.cell(story, line, facts).fragment.height + top + bottom + (height - room.height);
   const grows = fits && drawing.body?.wrap === false;
   return { width: grows ? Math.min(most, width + Math.max(0, line - inside)) : width, height: fits ? needed : Math.max(needed, height) };
 }
+
+// What the outline of a shape leaves of it for text.
+const roomIn = ({ drawings, environment }: Context, shape: Shape, size: Size): Size => drawings?.textBox(shape, { x: 0, y: 0, ...size }, environment) ?? size;
 
 // The frame of a drawing where it is placed, turned and mirrored as it is.
 export const framed = ({ frame }: Drawing, { x, y, width, height }: Rect): Frame => ({ ...frame, x, y, width, height });
@@ -106,7 +106,7 @@ function linkedParts(context: Context, boxes: readonly LinkedBox[], text: RichTe
     for (const [i, { shape }] of boxes.entries()) {
       if (!from) break;
       const { width = 0, height = 0 } = shape.frame ?? {};
-      const { along, across, vertical } = roomFor(context, shape, textBox(shape, { x: 0, y: 0, width, height }, context.environment));
+      const { along, across, vertical } = roomFor(context, shape, roomIn(context, shape, { width, height }));
       const flowed = layStory({ context, facts, x: 0, y: 0, width: Math.max(along, 1), height: i === boxes.length - 1 ? Infinity : Math.max(across, 1),
         spaceAbove: !i, ...(vertical && { vertical }) }, story, from);
       found.push(flowed);

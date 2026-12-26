@@ -345,8 +345,9 @@ const isPlace = (embed: Embed): boolean => isMarker(embed) && !embed.type.starts
 // Whether an edit only puts in or takes out such places, or makes a field its text, which is nothing to record.
 function isAboutMarkers(delta: readonly DeltaItem[], piecesOf: (from: number, to: number) => readonly Piece[]): boolean {
   let at = 0, any = false;
-  for (const item of delta) {
+  for (const [i, item] of delta.entries()) {
     if ('insert' in item) {
+      if (item.insert === '\n' && 'delete' in (delta[i + 1] ?? {})) continue; // text had no mark, only the marker to end it
       if (typeof item.insert === 'string' || !(isPlace(item.insert) || item.insert.type.startsWith('control'))) return false;
       any = true;
     } else if ('delete' in item) {

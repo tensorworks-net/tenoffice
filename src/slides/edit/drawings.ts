@@ -53,7 +53,7 @@ export const kindOf = ({ slide, layout, notesMaster }: Sheet): 'slide' | 'layout
 export function duplicateDrawings(document: Presentation, selection: DrawingSelection, by?: readonly [x: number, y: number]): Edit<DrawingSelection> {
   const { ops, selection: made, ids } = duplicate(document, selection, { ...onSlides(document), ...(by && { by }) }), at = sheetOfDrawing(selection.drawings[0]?.path ?? []);
   const draft = new Draft(document);
-  draft.add(...ops);
+  draft.add(ops);
   const all = new Set((at ? draft.get<readonly Drawing[]>([...at, 'shapes']) ?? [] : []).flatMap(({ placeholder }) => (placeholder ? placeOf(placeholder) : [])));
   for (const { path } of made.drawings) {
     const drawing = drawingAt(draft.document, path), sheet = sheetAt(draft.document, path);
@@ -61,7 +61,7 @@ export function duplicateDrawings(document: Presentation, selection: DrawingSele
   }
   // Put in as they are in the end, and then what they do in the show.
   const last = new Draft(document);
-  last.add(...ops.map((op) => ('insert' in op ? { ...op, insert: op.insert.map((_, i) => draft.get([...op.path, op.at + i])) } : op)));
+  last.add(ops.map((op) => ('insert' in op ? { ...op, insert: op.insert.map((_, i) => draft.get([...op.path, op.at + i])) } : op)));
   if (at) copyAnimations(last, at, draft.get<Slide>(at)?.timing, ids);
   return { selection: made, ops: last.ops };
 }
@@ -81,7 +81,7 @@ export function removeDrawings(document: Presentation, selection: DrawingSelecti
     }
   }
   const { ops } = remove(draft.document, { drawings: gone }, onSlides(draft.document));
-  draft.add(...ops);
+  draft.add(ops);
   const left = emptied.flatMap((path) => { const now = ops.reduce<Path | undefined>((at, op) => at && mapPath(at, op), path); return now ? { path: now } : []; });
   return { ops: draft.ops, selection: { drawings: left } };
 }
@@ -111,7 +111,7 @@ export function insertDrawing(document: Presentation, list: Path, given: NewDraw
     return made;
   }
   const { ops, selection: made } = insert(draft.document, list, [drawing]);
-  draft.add(...ops);
+  draft.add(ops);
   for (const { path } of made.drawings) addPlayerOf(draft, path);
   if (!drawing.frame) for (const { path } of made.drawings) fill(draft, path, draft.get<Drawing>(path)!, usualRoom(document), 'object');
   return { ops: draft.ops, selection: made };
@@ -140,11 +140,11 @@ export function insertPictureOn(document: Presentation, list: Path, media: Media
 // play in turn with the animations there is `addAnimation` with `EFFECTS.media.play`.
 export function insertMedia(document: Presentation, list: Path, file: Media, poster: Media, options: { readonly at?: readonly [x: number, y: number]; readonly description?: string } = {}): Edit<DrawingSelection> {
   const { ops, selection } = insertPicture(document, list, poster, { x: 0, y: 0, width: document.width, height: document.height }, options), draft = new Draft(document);
-  draft.add(...ops);
+  draft.add(ops);
   const [place] = selection.drawings, sheet = place && sheetOfDrawing(place.path);
   if (!place || !sheet) return { ops: [], selection };
   const made = draft.get<Drawing>(place.path)!, whole = new Draft(document), plays = playing(whole, file);
-  whole.add(...ops.map((op) => ('insert' in op ? { ...op, insert: [{ ...made, ...plays }] } : op)));
+  whole.add(ops.map((op) => ('insert' in op ? { ...op, insert: [{ ...made, ...plays }] } : op)));
   addPlayerOf(whole, place.path);
   return { ops: whole.ops, selection };
 }

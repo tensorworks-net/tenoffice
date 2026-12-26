@@ -7,15 +7,15 @@ import { Package } from '../src/core/package/opc.ts';
 import { scanXml } from '../src/core/package/xml.ts';
 import { readPackage } from '../src/sheets/xlsx/read.ts';
 import { writePackage } from '../src/sheets/xlsx/write.ts';
-import { time } from '../tools/bench/time.ts';
+import { time, timeOf } from '../tools/bench/time.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus } from '../tools/documents.ts';
 
 const TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml', wanted = process.argv.slice(2);
 
-function measure(name: string, data: Uint8Array): void {
+async function measure(name: string, data: Uint8Array): Promise<void> {
   const whole = Package.read(data),
-    workbook = readPackage(whole),
+    workbook = await readPackage(whole),
     { names } = whole,
     bytes = names.reduce((sum, part) => sum + (whole.data(part)?.length ?? 0), 0);
   const isXml = (file: Package, part: string): boolean => /xml$/.test(file.type(part));
@@ -28,7 +28,7 @@ function measure(name: string, data: Uint8Array): void {
       const file = Package.read(data);
       for (const part of names) if (isXml(file, part)) scanXml(file.text(part), { open() {}, close() {} });
     }, 3),
-    read: time(() => readPackage(Package.read(data)), 3),
+    read: await timeOf(() => readPackage(Package.read(data)), 3),
     make: time(() => writePackage(workbook, { type: TYPE, macros: true }), 3),
     write: time(() => writePackage(workbook, { type: TYPE, macros: true }).write(), 3),
   };
@@ -42,11 +42,11 @@ function measure(name: string, data: Uint8Array): void {
 }
 
 console.log(['MB', 'inflated', 'cells', 'inflate', '+scan', 'read', 'make', 'write'].map((text) => text.padStart(8)).join(''));
-if (!wanted.length) measure('100,000 rows', writePackage(sheetOfSales(), { type: TYPE, macros: false }).write());
+if (!wanted.length) await measure('100,000 rows', writePackage(sheetOfSales(), { type: TYPE, macros: false }).write());
 const paths = wanted.some((name) => !existsSync(name)) ? (await corpus()).map(({ path }) => path) : [];
 for (const one of wanted) {
-  if (existsSync(one)) measure(basename(one), readFileSync(one));
+  if (existsSync(one)) await measure(basename(one), readFileSync(one));
   else
     for (const path of paths.filter((path) => path.includes(one)).slice(0, 5))
-      measure(path, readFileSync(join(LAB, 'corpus', path)));
+      await measure(path, readFileSync(join(LAB, 'corpus', path)));
 }

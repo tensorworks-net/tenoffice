@@ -1,5 +1,6 @@
 // One text of a document as it is read: the body, a header, a note, a text box. Which table a paragraph is in is known only
 // when it ends, for then it says how deep it is: so there is a list of blocks for every depth.
+import { append } from '../../core/lists.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { embedded, isParagraph, paragraph, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { RawCharacter } from './character.ts';
@@ -60,7 +61,7 @@ export class Story {
 
   // Everything since the last paragraph, put before it: the number of a list that is not one.
   prepend(content: readonly Inline[]): void {
-    this.#content.unshift(...content);
+    this.#content = [...content, ...this.#content];
     this.#hasText ||= content.length > 0;
   }
 
@@ -102,7 +103,7 @@ export class Story {
     const level = this.#levels.pop()!, below = this.#levels.at(-1)!;
     if (level.cells.length) level.rows.push({ definition: level.rows.at(-1)?.definition ?? { cells: [], row: {}, table: {} }, cells: level.cells, mark: {} });
     this.#finishTable(level, below);
-    below.blocks.push(...level.blocks);
+    append(below.blocks, level.blocks);
   }
 
   // The text ends with a paragraph, whether or not the file ended it. One that it did not is `open` in a fragment, and so is the

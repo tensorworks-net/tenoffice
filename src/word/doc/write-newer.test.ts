@@ -19,7 +19,17 @@ test('one that is turned moves with its middle', () => {
   expect([moved!.x.offset, moved!.y.offset]).toEqual([20, 40]); // its middle was at 60, 55 and is 10 further down
 });
 
-test('it keeps its size in a line or if that is a share of the page, and what fills its shape or is no WordArt stays as it is', () => {
-  const same: InlineDrawing[] = [{ type: 'drawing', drawing: wordArt() }, { type: 'drawing', drawing: wordArt(), anchor: { ...anchor!, height: { relativeTo: 'page', percent: 0.5 } } }, { type: 'drawing', drawing: wordArt({ body: { warp: { preset: 'textPlain' }, fromWordArt: true } }), anchor: anchor! }, { type: 'drawing', drawing: wordArt({ body: {} }), anchor: anchor! }];
+test('in a line, or if its size is a share of the page, a group keeps the room it has', () => { // tdf152840_WordArt_non_accent_color.docx
+  const turned = wordArt({ name: 'Letters', frame: { x: 0, y: 0, width: 100, height: 50, rotation: 30, flipH: true } }), { body, text } = turned;
+  const group = { type: 'group', id: '1', name: 'Letters', frame: turned.frame, inner: { x: 0, y: 0, width: 100, height: 50 }, children: [
+    { type: 'shape', id: '1:letters', frame: { x: expect.closeTo(7.2), y: expect.closeTo(3.6), width: 85.6, height: 42.8 }, body: { ...body, insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 }, text }] };
+  expect(lessInsets({ type: 'drawing', drawing: turned })).toEqual({ type: 'drawing', drawing: group });
+  const share = { ...anchor!, height: { relativeTo: 'page', percent: 0.5 } } as const;
+  expect(lessInsets({ type: 'drawing', drawing: turned, anchor: share })).toEqual({ type: 'drawing', drawing: group, anchor: share });
+});
+
+test('what fills its shape or is no WordArt stays as it is', () => {
+  const same: InlineDrawing[] = [{ type: 'drawing', drawing: wordArt({ body: { warp: { preset: 'textPlain' }, fromWordArt: true } }) },
+    { type: 'drawing', drawing: wordArt({ body: {} }) }, { type: 'drawing', drawing: wordArt({ body: {} }), anchor }];
   for (const embed of same) expect(lessInsets(embed)).toBe(embed);
 });

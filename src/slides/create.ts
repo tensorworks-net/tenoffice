@@ -44,10 +44,10 @@ export function createPresentation({ slides, theme, design, date, footer, slideN
   const start = { ...blank, ...parts, slides: [] }, { sections: _, ...empty }: Presentation = start; // those of a template have its slides
   const draft = new Draft<Presentation>({ ...empty, ...(theme && parts.masters && { themes: { ...empty.themes, [entryOf(parts.masters, empty.masterOrder[0]!)!.theme]: theme } }) });
   if (design) redesign(draft, design);
-  if (slides) draft.add(...insertSlides(draft.document, 0, slides, (i) => String(256 + i)).ops);
+  if (slides) draft.add(insertSlides(draft.document, 0, slides, (i) => String(256 + i)).ops);
   else { const layout = entryOf(draft.document.masters, draft.document.masterOrder[0]!)!.layouts[0]!; draft.insert(['slides'], 0, [{ id: '256', layout, shapes: shapesFor(draft.document, layout) }]); }
   const edges = { ...(date !== undefined && { date }), ...(footer !== undefined && { footer }), ...(slideNumber !== undefined && { slideNumber }) };
-  if (Object.keys(edges).length) draft.add(...setFooters(draft.document, { slides: [] }, { date: null, footer: null, slideNumber: false, ...edges }, { all: true, notOnTitle: parts.hideTitleFooters ?? false }).ops);
+  if (Object.keys(edges).length) draft.add(setFooters(draft.document, { slides: [] }, { date: null, footer: null, slideNumber: false, ...edges }, { all: true, notOnTitle: parts.hideTitleFooters ?? false }).ops);
   return draft.document;
 }
 
@@ -86,7 +86,7 @@ function change(draft: Draft<Presentation>, path: readonly ['masters' | 'layouts
     if (own?.anchor) draft.set([...shapes, i, 'body', 'anchor'], own.anchor);
     if (own && list === 'layouts' && (own.character || own.paragraph || own.levels)) draft.set([...shapes, i, 'listStyle'], restyled((holder as Shape).listStyle, own));
   }
-  draft.add(...insert(draft.document, shapes, drawings.map((drawing) => (isPictureOf(drawing) ? pictureOf(draft, drawing) : drawing)), 0).ops);
+  draft.add(insert(draft.document, shapes, drawings.map((drawing) => (isPictureOf(drawing) ? pictureOf(draft, drawing) : drawing)), 0).ops);
 }
 
 const restyled = (style: ListStyle | undefined, { character, paragraph, levels = [] }: PlaceDesign): ListStyle => ({

@@ -1,4 +1,5 @@
 // What there is to say about a list of numbers. Functions of several categories share these.
+import { maxOf } from '../../../core/lists.ts';
 import type { CellError } from '../../model.ts';
 import { DIV0, NUM, NA } from '../values.ts';
 
@@ -64,7 +65,7 @@ export function median(list: readonly number[]): Answer {
 export function modes(list: readonly number[]): number[] {
   const counts = new Map<number, number>();
   for (const value of list) counts.set(value, (counts.get(value) ?? 0) + 1);
-  const most = Math.max(1, ...counts.values());
+  const most = maxOf(counts.values(), 1);
   return most === 1 ? [] : [...counts].filter(([, count]) => count === most).map(([value]) => value);
 }
 export const mode = (list: readonly number[]): Answer => modes(list)[0] ?? NA;

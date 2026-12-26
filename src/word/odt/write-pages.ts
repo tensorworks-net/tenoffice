@@ -11,13 +11,13 @@ import { color, decodeName, encodeName, round, toLength } from '../../core/odf/v
 import { child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import { isParagraph, PAGE_BREAK, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
-import type { PageVariants, SectionProps, WordDocument } from '../model.ts';
+import type { HeaderRoom, PageVariants, SectionProps, WordDocument } from '../model.ts';
 import { resolveParagraph } from '../resolve/index.ts';
 import { writeNumberFormat } from './numbers.ts';
 import type { OdtTarget } from './write-context.ts';
-import { roomFor, sameRoom, type Kind } from './areas.ts';
+import { readRoom, type Kind } from './areas.ts';
 import { isOnlyEnd } from './ends.ts';
-import { EMPTY } from './pages.ts';
+import { isStandIn } from './pages.ts';
 import { TextWriter, writeStory, type FirstBlock } from './write-text.ts';
 
 type Variant = keyof PageVariants;
@@ -34,13 +34,13 @@ const GAP = 2.8346; // a millimeter: what LibreOffice leaves between a header an
 
 // ---- which sections share their pages ----
 
-function sectionsOf({ body, section, settings, kept }: WordDocument): Section[] {
+function sectionsOf({ body, section, settings, headers, kept }: WordDocument): Section[] {
   const fromOdf = kept?.format === 'odf', sections: Section[] = [], known: Record<Kind, Partial<Record<Variant, string>>> = { header: {}, footer: {} };
   const add = (props: SectionProps, blocks: readonly Block[]): void => {
     const stories = { header: {}, footer: {} } as Record<Kind, Partial<Record<Variant, string | undefined>>>;
     for (const kind of KINDS) {
       Object.assign(known[kind], props[kind === 'header' ? 'headers' : 'footers']);
-      const [main, even, first] = VARIANTS.map((variant) => (fromOdf && known[kind][variant] === EMPTY ? undefined : known[kind][variant]));
+      const [main, even, first] = VARIANTS.map((variant) => known[kind][variant]).map((id) => (fromOdf && id !== undefined && isStandIn(id, headers) ? undefined : id));
       if (main !== undefined) stories[kind].default = main;
       if (settings.evenAndOddHeaders && even !== main && (even ?? main) !== undefined) stories[kind].even = even;
       if (props.firstPageDiffers) stories[kind].first = first;
@@ -63,7 +63,7 @@ function sectionsOf({ body, section, settings, kept }: WordDocument): Section[] 
   return sections;
 }
 
-const FRAME = ['width', 'height', 'landscape', 'marginTop', 'marginBottom', 'headerDistance', 'footerDistance', 'gutter', 'borders', 'pageNumbers'] as const;
+const FRAME = ['width', 'height', 'landscape', 'marginTop', 'marginBottom', 'headerDistance', 'footerDistance', 'headerRoom', 'footerRoom', 'laterPages', 'gutter', 'borders', 'pageNumbers'] as const;
 const samePages = (a: Section, b: Section): boolean => FRAME.every((key) => equal(key === 'pageNumbers' ? a.props.pageNumbers?.format : a.props[key], key === 'pageNumbers' ? b.props.pageNumbers?.format : b.props[key])) && equal(a.stories, b.stories);
 
 function pagesOf(document: WordDocument): Pages[] {
@@ -205,7 +205,7 @@ class MasterWriter {
 
   // `usual`: what most pages of the section have. If a first one has no header, its text begins where theirs stands.
   #layout(name: string, props: SectionProps, kept: readonly XmlElement[], stories: Stories, usual: Stories, usage: Usage | undefined): XmlElement {
-    const { width, height, landscape, marginTop, marginBottom, marginLeft, marginRight, headerDistance, footerDistance, gutter, gutterSide, borders, pageNumbers, grid, rtl, direction } = props, { out } = this.#target, { background, backgroundFill, settings } = this.#document;
+    const { width, height, landscape, marginTop, marginBottom, marginLeft, marginRight, headerDistance, footerDistance, headerRoom, footerRoom, gutter, gutterSide, borders, pageNumbers, grid, rtl, direction } = props, { out } = this.#target, { background, backgroundFill, settings } = this.#document;
     const own = kept.find((element) => element.name === LAYOUT), attributes: Record<string, string | undefined> = { ...own?.attributes }, children: XmlElement[] = own?.children.filter(isElement) ?? [];
     const edges = { top: Object.keys({ ...stories.header, ...usual.header }).length ? headerDistance : Math.abs(marginTop), bottom: Object.keys({ ...stories.footer, ...usual.footer }).length ? footerDistance : Math.abs(marginBottom), left: marginLeft, right: marginRight };
     edges[settings.gutterAtTop && !settings.mirrorMargins ? 'top' : gutterSide === 'right' || (rtl && !settings.mirrorMargins) ? 'right' : 'left'] += gutter ?? 0; // part of a margin here
@@ -227,18 +227,14 @@ class MasterWriter {
       ...attributes, 'fo:page-width': toLength(width), 'fo:page-height': toLength(height), 'style:print-orientation': landscape ? 'landscape' : 'portrait', 'style:num-format': writeNumberFormat(pageNumbers?.format), 'loext:margin-gutter': gutter ? toLength(gutter) : undefined,
       'style:writing-mode': direction === 'down' ? 'tb-rl' : rtl ? 'rl-tb' : attributes['style:writing-mode'], ...(grid?.type && { 'style:layout-grid-mode': grid.type === 'lines' ? 'line' : 'both', 'style:layout-grid-base-height': grid.linePitch ? toLength(grid.linePitch) : undefined, 'style:layout-grid-ruby-height': '0pt' }),
     }, children.filter((node) => node.name === 'style:background-image'), writeColumns(props.columns, roomOf(props)), children.filter((node) => node.name !== 'style:background-image'));
-    const area = (kind: Kind, margin: number, distance: number): XmlElement => {
-      const look = child(kept.find((element) => element.name === `style:${kind}-style`), AREA), room = round(Math.abs(margin) - distance), toText = kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top';
-      // As it was in the file that this is from, if that still comes to the same.
-      const isSame = look !== undefined && [usual, stories].some((of) => {
-        const texts = Object.values(of[kind]).flatMap((id) => entryOf(this.#document.headers, id ?? '') ?? []);
-        return texts.length > 0 && sameRoom(roomFor(kind, look.attributes, texts, this.#document), room);
-      });
-      if (isSame && Object.keys(stories[kind]).length) return xml(`style:${kind}-style`, null, look);
-      return xml(`style:${kind}-style`, null, Object.keys(stories[kind]).length > 0 && xml(AREA, margin < 0 ? { ...look?.attributes, 'svg:height': toLength(Math.max(room, 0)), [toText]: '0pt' }
-        : { ...look?.attributes, 'fo:min-height': toLength(Math.max(room, 0)), [toText]: toLength(Math.max(0, room - GAP)), 'style:dynamic-spacing': 'true' }, look?.children));
+    const area = (kind: Kind, margin: number, distance: number, own: HeaderRoom | undefined): XmlElement => {
+      const look = child(kept.find((element) => element.name === `style:${kind}-style`), AREA), room = Math.max(round(Math.abs(margin) - distance), 0), toText = kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top';
+      if (!Object.keys(stories[kind]).length) return xml(`style:${kind}-style`);
+      if (own && look && equal(readRoom(kind, look.attributes), own)) return xml(`style:${kind}-style`, null, look); // as it was
+      return xml(`style:${kind}-style`, null, xml(AREA, { ...look?.attributes, ...(own ? { 'fo:min-height': toLength(own.least), [toText]: toLength(own.gap) } : margin < 0 ? { 'svg:height': toLength(room), [toText]: '0pt' }
+        : { 'fo:min-height': toLength(room), [toText]: toLength(Math.max(0, room - GAP)), 'style:dynamic-spacing': 'true' }) }, look?.children));
     };
-    return xml('style:page-layout', { 'style:name': name, 'style:page-usage': usage ?? (settings.mirrorMargins ? 'mirrored' : undefined) }, properties, area('header', marginTop, headerDistance), area('footer', marginBottom, footerDistance));
+    return xml('style:page-layout', { 'style:name': name, 'style:page-usage': usage ?? (settings.mirrorMargins ? 'mirrored' : undefined) }, properties, area('header', marginTop, headerDistance, headerRoom), area('footer', marginBottom, footerDistance, footerRoom));
   }
 }
 

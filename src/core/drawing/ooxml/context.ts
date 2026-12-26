@@ -17,6 +17,7 @@ export interface ReadContext {
   readonly source: string;                                   // the part the XML is in
   readonly media: MediaReader;
   readonly ids?: ShapeIds;                                   // of the drawings in this part; not needed for fills, text and the like
+  readonly charts?: ChartCodec;                              // see `chartsOf`: absent if the package has none
   readonly warn?: (warning: Warning) => void;
   readonly fonts?: Record<string, FontInfo>;                 // gets what is said about each font that is named
   readonly anchor?: (part: string) => string | undefined;    // what links call another part: a slide's id
@@ -30,6 +31,7 @@ export interface WriteContext {
   readonly package: Package;
   readonly source: string;
   readonly media: MediaWriter;
+  readonly charts?: ChartCodec;                              // where a drawing may be a chart
   readonly fonts?: Readonly<Record<string, FontInfo>>;       // the document's
   readonly ids?: { write(id: string): number };              // numbers for the ids of drawings, see `ShapeNumbers`
   readonly part?: (anchor: string) => string | undefined;    // the part that an anchor means, when it is not a place in one
@@ -37,6 +39,15 @@ export interface WriteContext {
   readonly place?: (part: string) => string | undefined;     // where a part is now that kept XML leads to; default: among the media
   readonly diagram?: (diagram: DiagramFrame) => DrawnDiagram | undefined; // lays out those that were edited; without it Office does when it opens the file
 }
+
+// Charts are as much to read as all other drawings together, and most files have none. A reader waits for nothing, so this
+// comes before it.
+export type ChartCodec = Pick<typeof import('../../chart/chartml/part.ts'), 'isExtended' | 'readChart' | 'writeChart'>;
+export const chartsOf = async (file: Package): Promise<ChartCodec | undefined> =>
+  (file.names.some((name) => /chart/i.test(name) || file.type(name).includes('chart')) ? import('../../chart/chartml/part.ts') : undefined);
+
+// The drawings of old versions, which newer ones write beside their own for controls, objects and the boxes of notes.
+export const hasVml = (file: Package): boolean => file.names.some((name) => name.endsWith('.vml') || file.type(name).includes('vmlDrawing'));
 
 export const forPart = <C extends ReadContext | WriteContext>(context: C, source: string): C => ({ ...context, source });
 

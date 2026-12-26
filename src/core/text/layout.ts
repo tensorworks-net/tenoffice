@@ -136,6 +136,7 @@ export interface LineCompatibility {
   readonly shrinkSpaces?: boolean;         // justified lines may squeeze their spaces to take in one more word (Word 2013 on)
   readonly expandBrokenLines?: boolean;    // justify also lines that end in a line break: Word unless told otherwise
   readonly tabsPastMargin?: boolean;       // tab stops beyond the end of the line count: Word up to 2010
+  readonly balanceSpaces?: boolean;        // a space beside a letter of East Asia is half as wide as such a letter
 }
 
 // Where a line may go, if not everywhere from 0 to the width. Asked for the top of the next line and how high it will be,
@@ -186,6 +187,7 @@ export interface Fragment extends Rect {   // x is from the edge of the text are
   readonly baseline: number;               // from the line's top, with super- and subscript applied
   // as shown, capitals and symbols applied: one for each in the document, or any number for a single one
   readonly text?: string;
+  readonly drawn?: string;                 // instead of `text`, where that joins with the letters beside it
   readonly font?: Font;                    // what it is set in, at the size it finally has
   readonly metrics?: FontMetrics;
   readonly rtl?: boolean;

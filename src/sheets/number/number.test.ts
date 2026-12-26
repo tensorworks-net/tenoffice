@@ -104,6 +104,8 @@ test('dates in the 1904 system, where they may be negative', () => {
 test('other languages, calendars and digits', () => {
   expect(show(45356, '[$-407]d. mmmm yyyy')).toBe('5. März 2024');
   expect(show(45356, '[$-419]d mmmm')).toBe('5 марта');
+  expect(show(45356, '[$-405]d. mmm yyyy')).toBe('5. bře 2024');
+  expect(show(45356, '[$-402]d mmm yyyy')).toBe('5 март 2024');
   expect(show(43831, '[$-411]ggge"年"')).toBe('令和2年');
   expect(show(45356, '[$-107041E]yyyy')).toBe('2567');
   expect(show(123, '[$-D00041E]0')).toBe('๑๒๓');

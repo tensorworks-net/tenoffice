@@ -1,4 +1,5 @@
 // What the parts of a chart are called, and which come first.
+import { append } from '../../lists.ts';
 import type { Item, Rect } from '../../paint/scene.ts';
 import type { Chart, ExtendedPlotType, Plot, PlotType } from '../model.ts';
 
@@ -39,8 +40,8 @@ export function entriesOf({ plots, series }: Chart): readonly string[] {
   for (const { id, type, varyColors } of plots.toSorted((a, b) => placeInOrder(a.type) - placeInOrder(b.type))) {
     const own = series.filter(({ plot, hidden }) => plot === id && !hidden);
     if (OWN_ENTRIES.has(type)) return [];
-    if (varyColors && own[0] && (ROUND.has(type) || own.length === 1)) entries.push(...Array.from({ length: Math.max(own[0].values?.values.length ?? 0, own[0].categories?.values.length ?? 0) }, (_, i) => `${id}:${i}`));
-    else for (const { index, trendlines = [] } of own) { entries.push(`${index}`); lines.push(...trendlines.map((_, i) => `${index}/${i}`)); }
+    if (varyColors && own[0] && (ROUND.has(type) || own.length === 1)) append(entries, Array.from({ length: Math.max(own[0].values?.values.length ?? 0, own[0].categories?.values.length ?? 0) }, (_, i) => `${id}:${i}`));
+    else for (const { index, trendlines = [] } of own) { entries.push(`${index}`); append(lines, trendlines.map((_, i) => `${index}/${i}`)); }
   }
   return [...entries, ...lines];
 }

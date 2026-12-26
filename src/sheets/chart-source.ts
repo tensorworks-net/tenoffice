@@ -45,10 +45,9 @@ export function chartSource(workbook: Workbook, { sheet: index, ranges, kind, by
   };
 }
 
-// Text among the values of a series counts as 0, errors stay what they are.
-const ERROR = /^#[A-Z\d_/]+[!?]?$/;
+// Texts among the values of a series count as 0, and so do errors but for #N/A, which leaves a gap.
 const numbersOf = (data: ChartData): ChartData => ({
-  ...data, values: data.values.map((value) => (typeof value === 'string' && !ERROR.test(value) ? 0 : value)),
+  ...data, values: data.values.map((value) => (typeof value === 'string' && value !== '#N/A' ? 0 : value)),
 });
 
 const plain = (value: Scalar | undefined): SourceCell['value'] =>

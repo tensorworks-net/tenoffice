@@ -6,40 +6,44 @@
   import { PIXELS_PER_POINT, stackPages } from '@tensorworks-net/tenoffice/core/paint';
   import type { WordDocument } from '@tensorworks-net/tenoffice/word';
   import { editDocument, select } from '@tensorworks-net/tenoffice/word/edit';
-  import { selectedRects, sideOf, wordInput } from '@tensorworks-net/tenoffice/word/input';
-  import { caret, layoutDocument, paintPage, type WordLayout, type WordLayoutOptions } from '@tensorworks-net/tenoffice/word/layout';
-  import { accessPage } from '@tensorworks-net/tenoffice/word/layout/access';
+  import { isDrawn, placeOf, selectedRects, wordInput, type WordSelection } from '@tensorworks-net/tenoffice/word/input';
+  import { layoutDocument, loadPainters, needsPainters, paintPage, type LaidPage, type WordLayout, type WordLayoutOptions } from '@tensorworks-net/tenoffice/word/layout';
   import Page from './Page.svelte';
 
   interface Props { document: WordDocument; web: WebFonts; painters: Omit<WordLayoutOptions, 'fonts'>; scale?: number }
-  const { document, web, painters, scale = PIXELS_PER_POINT }: Props = $props();
+  const { document, web, painters: first, scale = PIXELS_PER_POINT }: Props = $props();
 
-  const editor = untrack(() => editDocument(document));
+  const editor = untrack(() => editDocument<WordSelection>(document));
   editor.selection = select(['body'], 0);
-  const options = (): WordLayoutOptions => ({ fonts: web.fonts, hyphenate: web.hyphenate, ...painters });
-  let used = untrack(options);
+  let painters = untrack(() => first), used = untrack(() => ({ fonts: web.fonts, hyphenate: web.hyphenate, painters }));
 
   // A layout grows in place, so what it is made of is kept beside it.
-  let layout = $state.raw(untrack(() => layoutDocument(document, used)));
-  let pages = $state.raw(untrack(() => layout.expected)), selection = $state.raw(editor.selection);
+  let layout = $state.raw(untrack(() => layoutDocument(document, { ...used, ...painters })));
+  let pages = $state.raw(untrack(() => layout.expected)), selection = $state.raw<WordSelection>(editor.selection);
   let scrolled = $state(0), height = $state(0), all: HTMLElement;
 
   const stack = $derived(stackPages(pages, { scale }));
   const seen = $derived(stack.seen(scrolled, scrolled + height).flatMap((i) => layout.pageAt(i) ?? []));
   const marks = $derived(selectedRects(layout, selection, seen));
   const at = $derived.by(() => {
-    const place = caret(layout, selection.focus, sideOf(selection)), [x, y] = place ? stack.place(place) : [0, 0];
+    const place = placeOf(layout, selection), [x, y] = place ? stack.place(place) : [0, 0];
     return place && { x, y, height: place.height * scale, angle: place.angle };
   });
 
   // Pages that are to be seen are made at once.
   function show(next: WordLayout): void {
     next.pageAt(seen.at(-1)?.index ?? 0);
-    caret(next, editor.selection!.focus);
+    placeOf(next, input.shown.selection);
     layout = next;
     pages = [...next.expected];
-    selection = editor.selection!;
+    ({ selection } = input.shown);
   }
+  function paint(page: LaidPage) {
+    const painted = paintPage(layout.context, page);
+    return { ...painted, scene: [...painted.scene, ...(isDrawn(selection) ? input.marks(page.index) : [])] };
+  }
+
+  const accessOf = (layout: WordLayout, index: number) => async () => (await import('@tensorworks-net/tenoffice/word/layout/access')).accessPage(layout, index);
 
   const input = wordInput({
     editor,
@@ -49,24 +53,29 @@
       const { left, top } = all.getBoundingClientRect();
       return stack.at(clientX - left, clientY - top);
     },
-    changed: () => { show(layout.update(editor.document)); },
+    changed: () => { show(layout.update(input.shown.document)); }, // with what is being dragged where the pointer has it
   });
 
   $effect(() => {
     const current = layout;
     return current.finishLater(() => { pages = [...current.expected]; });
   });
-  // The fonts for what has been laid out come after it. With them it is laid out again, and is shown when that is as far as this.
-  $effect(() => {
-    void pages;
-    void web.load().then(() => {
-      if (web.fonts === used.fonts && web.hyphenate === used.hyphenate) return;
-      const next = layout.withOptions(used = options()), stop = next.finishLater(() => {
-        if (!next.complete && next.pages.length <= (seen.at(-1)?.index ?? 0)) return;
-        stop();
-        show(next.update(editor.document));
-      });
+  // The fonts for what has been laid out come after it, and so does what paints a chart that was pasted. With them it is laid
+  // out again, and is shown when that is as far as this.
+  async function load(): Promise<void> {
+    if (needsPainters(editor.document, painters)) painters = await loadPainters(editor.document);
+    await web.load();
+    if (web.fonts === used.fonts && web.hyphenate === used.hyphenate && painters === used.painters) return;
+    used = { fonts: web.fonts, hyphenate: web.hyphenate, painters };
+    const next = layout.withOptions({ ...used, ...painters }), stop = next.finishLater(() => {
+      if (!next.complete && next.pages.length <= (seen.at(-1)?.index ?? 0)) return;
+      stop();
+      show(next.update(editor.document));
     });
+  }
+  $effect(() => {
+    void [pages, seen]; // painting asks for fonts as well
+    void load();
   });
   $effect(() => { if (at) input.place(at.x, at.y, at.height); });
 </script>
@@ -74,9 +83,8 @@
 <div class="window" bind:clientHeight={height} onscroll={({ currentTarget }) => { scrolled = currentTarget.scrollTop; }}>
   <div class="all" bind:this={all} style:width="{stack.width}px" style:height="{stack.height}px" {@attach input.listen}>
     {#each seen as page (page.index)}
-      {@const { x, y } = stack.places[page.index]!}
-      <div class="place" style:left="{x}px" style:top="{y}px">
-        <Page page={paintPage(layout.context, page)} access={accessPage(layout, page.index)} media={layout.document.media} fonts={layout.context.fonts} {scale}>
+      <div class="place" style:left="{stack.places[page.index]!.x}px" style:top="{stack.places[page.index]!.y}px">
+        <Page page={paint(page)} access={accessOf(layout, page.index)} media={layout.document.media} fonts={layout.context.fonts} {scale}>
           {#each marks.filter((mark) => mark.page === page.index) as { matrix, rects }}
             <div class="marks" style:transform="scale({scale}) matrix({matrix.join()})">
               {#each rects as { x, y, width, height }}<i style:left="{x}px" style:top="{y}px" style:width="{width}px" style:height="{height}px"></i>{/each}
@@ -85,7 +93,7 @@
         </Page>
       </div>
     {/each}
-    {#if at}{#key at}<div class="caret" style:left="{at.x}px" style:top="{at.y}px" style:height="{at.height}px" style:rotate="{at.angle}deg"></div>{/key}{/if}
+    {#if at && !isDrawn(selection)}{#key at}<div class="caret" style:left="{at.x}px" style:top="{at.y}px" style:height="{at.height}px" style:rotate="{at.angle}deg"></div>{/key}{/if}
   </div>
 </div>
 

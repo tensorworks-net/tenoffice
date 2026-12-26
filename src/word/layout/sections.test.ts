@@ -36,6 +36,15 @@ test('headers for the first page, for even ones, and from the section before', (
     'all', 'even', 'all']);
 });
 
+test('the text begins below the header and a gap that stays, where a document says so', () => {
+  const bodyOf = (lines: number, props: Partial<SectionProps>) => lay(wordDocument([paragraph('1')], { headers: { a: richText(Array(lines).fill('l').join('\n')) }, section: { headers: { default: 'a' }, footers: { default: 'a' }, headerDistance: 5, footerDistance: 5, ...props } })).pages[0]!;
+  const room = { headerRoom: { least: 20, gap: 4 }, footerRoom: { least: 20, gap: 4 } };
+  expect(bodyOf(1, room)).toMatchObject({ body: { y: 25 }, footer: { content: { y: SECTION.height - 5 - 16 } } });
+  expect(bodyOf(3, room).body.y).toBe(39);
+  const withSpace = (olderSpacing: object) => lay(wordDocument([paragraph('1')], { headers: { a: richText([paragraph('a', { spaceAfter: 9 })]) }, section: { headers: { default: 'a' }, headerDistance: 5, marginTop: 1 }, settings: { ...settings, olderSpacing } })).pages[0]!.body.y;
+  expect([withSpace({}), withSpace({ noneBelowHeaders: true })]).toEqual([24, 15]);
+});
+
 test('the pages after the first may have other margins', () => {
   const { pages } = lay(wordDocument([paragraph('1'), paragraph('2', broken), paragraph('3', broken)], { section: { laterPages: { marginTop: 25 } } }));
   expect(pages.map(({ body }) => body.y)).toEqual([10, 25, 25]);

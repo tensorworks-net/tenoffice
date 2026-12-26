@@ -181,7 +181,7 @@ export class Package {
       const root = xml('rel:Relationships', null, relationships.map((r) => xml('rel:Relationship', {
         Id: r.id,
         Type: r.uri ?? (r.type === 'core-properties' || r.type === 'thumbnail' ? PACKAGE_RELATIONSHIPS : RELATIONSHIPS) + r.type,
-        Target: r.external ? r.target : encodeName(relativeTarget(source, r.target)),
+        Target: r.external ? encodeAddress(r.target) : encodeName(relativeTarget(source, r.target)),
         TargetMode: r.external ? 'External' : undefined,
       })));
       return [{ name: relationshipsOf(source), type: RELS, data: new TextEncoder().encode(writeXml(root, { prefix: 'rel' })) }];
@@ -224,6 +224,8 @@ function decodeName(name: string): string {
   }
 }
 
+// Office has no spaces and the like in addresses, and takes a file that has some for a damaged one.
+const encodeAddress = (address: string): string => address.replace(/[\s"<>^`{|}]/g, encodeURIComponent);
 const encodeName = (name: string): string => (name.startsWith('#') ? name : encodeURI(name).replace(/[#?]/g, encodeURIComponent));
 
 function relativeTarget(source: string, target: string): string {

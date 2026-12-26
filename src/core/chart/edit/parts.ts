@@ -30,7 +30,7 @@ const between = (value: number, [least, most]: readonly [number, number]): numbe
 export function setTitle(document: unknown, selection: ChartSelection, text: string | RichText | undefined, more: Change<Pick<ChartTitle, 'overlay' | 'source'>> = {}): Edit<ChartSelection> {
   const { element } = selection, axis = element && 'axis' in element && element.element !== 'axisUnits' ? element.axis : undefined, isUnits = element?.element === 'axisUnits';
   const part = isUnits ? element : axis === undefined ? { element: 'title' } as const : { element: 'axisTitle', axis } as const;
-  if (text === undefined) return onChart(document, selection, (draft) => draft.add(...removePart(document, { ...selection, element: part }).ops));
+  if (text === undefined) return onChart(document, selection, (draft) => draft.add(removePart(document, { ...selection, element: part }).ops));
   return onChart(document, selection, (draft, at, chart) => {
     const path = pathOf(chart, part);
     if (!path || (isUnits && !draft.get([...at, ...path.slice(0, -1)]))) return;
@@ -129,7 +129,7 @@ const SHOWS = ['showValue', 'showCategory', 'showSeries', 'showPercent', 'showSi
 export function setLabels(document: unknown, selection: ChartSelection, change: LabelChange | null): Edit<ChartSelection> {
   const { element } = selection, point = element?.element === 'label' || element?.element === 'series' ? element.point : undefined;
   if (change === null) {
-    if (point !== undefined && element && 'series' in element) return onChart(document, selection, (draft) => draft.add(...removePart(document, { path: selection.path, element: { element: 'label', series: element.series, point } }).ops));
+    if (point !== undefined && element && 'series' in element) return onChart(document, selection, (draft) => draft.add(removePart(document, { path: selection.path, element: { element: 'label', series: element.series, point } }).ops));
     return onChart(document, selection, (draft, at, chart) => dropLabels(draft, at, chart, chosen(chart, element)));
   }
   return onChart(document, selection, (draft, at, chart) => {
@@ -332,7 +332,7 @@ export interface Elements {
 export function setElements(document: unknown, { path }: ChartSelection, wanted: Elements, words = { chart: 'Chart Title', axis: 'Axis Title' }): Edit<ChartSelection> {
   const all: ChartSelection = { path };
   return onChart(document, all, (draft, at, chart) => {
-    const say = (command: (document: unknown) => Edit<ChartSelection>): void => draft.add(...command(draft.document).ops), { title, axisTitles, axes, majorGridlines, minorGridlines, crossGridlines, legend, labels, dataTable, errorBars, trendline, ...lines } = wanted;
+    const say = (command: (document: unknown) => Edit<ChartSelection>): void => draft.add(command(draft.document).ops), { title, axisTitles, axes, majorGridlines, minorGridlines, crossGridlines, legend, labels, dataTable, errorBars, trendline, ...lines } = wanted;
     const main = chart.plots.find((plot) => plot.axes)?.axes ?? [], shown = chart.axes.filter(({ id, type }) => type !== 'series' && chart.plots.some((plot) => plot.axes?.includes(id)));
     if (title !== undefined && (Boolean(title) !== Boolean(chart.title) || title)) say((now) => setTitle(now, all, title ? (chart.title ? (chart.title.text ?? '') : chart.series.length === 1 ? '' : words.chart) : undefined, title ? { overlay: title === 'over' || null } : {}));
     for (const axis of shown) {

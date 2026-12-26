@@ -2,6 +2,7 @@
 // Scenes count from the top, PDF from the bottom, so a page starts by turning everything over; the matrix here has that
 // in it.
 import { safeLink } from '../../links.ts';
+import { append } from '../../lists.ts';
 import { effectsBounds, inflate, intersection, isNowhere, itemBounds, pathBounds, transformRect } from '../bounds.ts';
 import type { NewCanvas } from '../canvas/layer.ts';
 import { blendsInside, fadesAsOne } from '../fading.ts';
@@ -300,7 +301,7 @@ export class Content {
   #form(scene: Scene, bounds: Rect, group?: Matrix): Ref {
     const content = new Content(this.#shared);
     content.draw(scene, { matrix: IDENTITY, opacity: 1, alone: group !== undefined });
-    if (group) this.links.push(...content.links.map((link) => ({ ...link, bounds: transformRect(group, link.bounds) })));
+    if (group) append(this.links, content.links.map((link) => ({ ...link, bounds: transformRect(group, link.bounds) })));
     return this.#shared.file.stream({
       Type: name('XObject'), Subtype: name('Form'), BBox: rectangle(bounds), Resources: content.resources,
       Group: group ? { S: name('Transparency'), I: true } : undefined,

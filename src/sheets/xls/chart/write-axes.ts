@@ -5,7 +5,7 @@ import type { Automatic } from '../../../core/chart/paint/automatic.ts';
 import type { StyleTable } from '../write/styles.ts';
 import { countOf, DISPLAY_UNITS, LABELS, LINES, TICKS, TIME_UNITS } from '../../../core/ole/chart/axes.ts';
 import { C, UNITS } from '../../../core/ole/chart/records.ts';
-import { over, PROPERTY_OF, rgbNumber, spelled, turnOf, writeArea, writeLine, writeNewer, writeNode } from './write-looks.ts';
+import { over, PROPERTY_OF, rgbNumber, spelled, turnOf, writeArea, writeLine, writeNewer, writeNode, writeWrapped } from './write-looks.ts';
 import { chartFont, writeText, type TextTarget } from './write-titles.ts';
 
 export interface AxisTarget extends TextTarget {
@@ -74,7 +74,8 @@ function writeValues(
     (out) => out.u16(C.YMult).u16(0).u16((place > 0 ? place : 0xffff)).f64(typeof unit === 'number' ? unit : place > 0
       ? DIVISORS[place]! : 1).u16(label ? 2 : 0));
   records.record(START_OBJECT, (out) => out.u16(START_OBJECT).u16(0).u16(UNIT_TEXT).u16(0).u16(0).u16(0));
-  writeText(target, { look: label ?? {}, font: chartFont(target, target.automatic.fonts.axisTitle, label?.font), link: [UNITS] });
+  const font = chartFont(target, target.automatic.fonts.axisTitle, label?.font);
+  writeWrapped(records, (inner) => writeText({ ...target, records: inner }, { look: label ?? {}, font, link: [UNITS] }));
   records.record(END_OBJECT, (out) => out.u16(END_OBJECT).u16(0).u16(UNIT_TEXT).zeros(6));
 }
 const DIVISORS = [1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e12];

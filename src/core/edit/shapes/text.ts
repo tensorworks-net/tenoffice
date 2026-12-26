@@ -5,9 +5,9 @@ import type {
   BorderLine, Bullet, CharacterProps, EastAsianLayout, FontLook, FontLooks, FontNames, Hyperlink, LineSpacing, ParagraphProps, Revision, Shading, Spacing, TabStop,
 } from '../../text/properties.ts';
 import { isParagraph, isRichText, type Embed, type Inline, type RichText } from '../../text/text.ts';
-import { between, either, later, listOf, objectOf, oneOf, only, TEXT, tupleOf, WORD, XML, type Shape } from './shape.ts';
+import { between, either, later, listOf, objectOf, oneOf, only, TEXT, tupleOf, whole, WORD, XML, type Shape } from './shape.ts';
 
-export const NUMBER = between(-1e10, 1e10), COUNT = between(0, 1e4), LEVEL = between(0, 100); // lists in lists are written one inside the other
+export const NUMBER = between(-1e10, 1e10), INTEGER = whole(-1e10, 1e10), COUNT = whole(0, 1e4), LEVEL = whole(0, 100); // lists in lists are written one inside the other
 
 export const COLOR = oneOf<Color>(
   { rgb: TEXT, theme: WORD, system: WORD, preset: WORD, indexed: NUMBER, auto: only(true) },
@@ -38,7 +38,7 @@ export const charactersOf = (fill: Shape<Fill>, line: Shape<Line>, effects: Shap
 
 const SPACING: Shape<Spacing> = either(NUMBER, objectOf<{ lines: number }>({ lines: NUMBER }, {}), only('auto'));
 const BULLET = objectOf<Bullet>({}, {
-  type: WORD, text: TEXT, scheme: WORD, start: NUMBER, picture: TEXT, font: TEXT, fontLook: FONT_LOOK, color: either(COLOR, only('text')), size: oneOf<Exclude<Bullet['size'], undefined>>({ relative: NUMBER, points: NUMBER }, {}),
+  type: WORD, text: TEXT, scheme: WORD, start: INTEGER, picture: TEXT, font: TEXT, fontLook: FONT_LOOK, color: either(COLOR, only('text')), size: oneOf<Exclude<Bullet['size'], undefined>>({ relative: NUMBER, points: NUMBER }, {}),
 });
 
 // `frame` and `section` are what an application has there.

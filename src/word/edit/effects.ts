@@ -84,7 +84,7 @@ export function setWatermark(document: WordDocument, mark: Watermark | null): re
   const draft = new Draft<WordDocument>(document);
   for (const id in document.headers) {
     const text = entryOf(document.headers, id)!, gone = [...embeds(text)].filter(({ embed }) => embed.type === 'drawing' && isWatermark((embed as InlineDrawing).drawing));
-    draft.add(...edited(['headers', id], gone.map(({ offset }) => ({ at: offset, delete: 1 }))));
+    draft.add(edited(['headers', id], gone.map(({ offset }) => ({ at: offset, delete: 1 }))));
   }
   if (!mark) return draft.ops;
   const media = 'media' in mark ? addMedia(draft, mark.media) : undefined, done = new Set<string>();
@@ -102,11 +102,11 @@ export function setWatermark(document: WordDocument, mark: Watermark | null): re
       if (id === undefined) {
         made[variant] = own;
         draft.add({ path: ['headers', own], set: { blocks: [paragraph([{ embed, props: {} }])] } });
-      } else draft.add(...edited(['headers', own], [{ at: startOf(draft.document, own), insert: [insertion(embed, {})] }]));
+      } else draft.add(edited(['headers', own], [{ at: startOf(draft.document, own), insert: [insertion(embed, {})] }]));
     }
     if (!Object.keys(made).length) continue;
     const section = { ...props, headers: { ...headers, ...made } } satisfies SectionProps;
-    draft.add(...(last ? setProps(draft.document, ['section'], { headers: section.headers }) : edited(['body'], [{ at: to - 1, retain: 1, paragraph: { section } }])));
+    draft.add((last ? setProps(draft.document, ['section'], { headers: section.headers }) : edited(['body'], [{ at: to - 1, retain: 1, paragraph: { section } }])));
   }
   return draft.ops;
 }

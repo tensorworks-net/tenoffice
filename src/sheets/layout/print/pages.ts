@@ -1,5 +1,6 @@
 // A workbook on paper: `pages` gives one after the other, for PDF, the preview and the printer.
 import { entryOf } from '../../../core/entries.ts';
+import { maxOf, minOf } from '../../../core/lists.ts';
 import { type Item, type Page, type Rect, rectPath, type Scene } from '../../../core/paint/scene.ts';
 import type { CellRange } from '../../grid.ts';
 import type { PageSetup, Sheet, Workbook } from '../../model.ts';
@@ -109,7 +110,7 @@ function planSheet(workbook: Workbook, index: number, environment: PrintEnvironm
   const measured = geometryOf(workbook, sheet, environment.fonts);
   const chosen = printAreas(workbook, sheet);
   const { used } = sheet.grid;
-  const [from, to] = chosen.length ? [Math.min(...chosen.map(({ top }) => top)), Math.max(...chosen.map(({ bottom }) => bottom))] : [0, used?.bottom ?? 0];
+  const [from, to] = chosen.length ? [minOf(chosen.map(({ top }) => top)), maxOf(chosen.map(({ bottom }) => bottom))] : [0, used?.bottom ?? 0];
   if (used) measureRows(workbook, index, measured, from, to, { ...environment, paper: SCREEN });
   const geometry = onPaper(measured, environment.paper);
   const contents = chosen.length && !chosen.some(isEndless) ? undefined : new SheetContents(workbook, index, geometry, environment);
@@ -118,7 +119,7 @@ function planSheet(workbook: Workbook, index: number, environment: PrintEnvironm
   const areas = ranges.map((range): Area => ({ rows: geometry.rows, columns: geometry.columns, range, titles, breaks }));
 
   // Headings take a little of the room, in proportion.
-  const { width: beside, height: above } = headingSizes(workbook, environment.fonts, Math.max(0, ...ranges.map(({ bottom }) => bottom)));
+  const { width: beside, height: above } = headingSizes(workbook, environment.fonts, maxOf(ranges.map(({ bottom }) => bottom), 0));
   const heads = page.headings ? { width: beside, height: above * environment.paper.rows } : { width: 0, height: 0 };
   const isFitted = page.fitWidth !== undefined || page.fitHeight !== undefined, shrinks = isFitted && workbook.dialect === 'opendocument';
   const marginsAt = (scale: number): Margins => (shrinks ? withSmallerHeader(paper.margins, page, scale) : paper.margins);

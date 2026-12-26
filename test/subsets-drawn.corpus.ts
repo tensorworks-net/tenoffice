@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import type { FontFace, Fonts } from '../src/core/fonts/fonts.ts';
-import { readFonts, type FontFile } from '../src/core/fonts/font-file.ts';
+import { type FontFile, readFonts } from '../src/core/fonts/files/index.ts';
 import { toPdf } from '../src/core/paint/pdf.ts';
 import { solid, type TextItem } from '../src/core/paint/scene.ts';
 import { index, root } from '../tools/lab-fonts.ts';

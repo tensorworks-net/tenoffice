@@ -44,7 +44,7 @@ const SLOW: Readonly<Record<string, (n: number) => string>> = {
   images: (n) => `${'!['.repeat(n / 10)}a${'](b)'.repeat(n / 10)}`, references: (n) => Array.from({ length: n / 10 }, (_, i) => `[${i}]: /u\n`).join('\n'), names: (n) => '[a] '.repeat(n), addresses: (n) => 'www.a.b '.repeat(n / 5), mails: (n) => 'a@'.repeat(n), notes: (n) => `${'[^a]'.repeat(n / 10)}\n\n[^a]: b`,
   lines: (n) => 'a  \n'.repeat(n / 5), titles: (n) => '[a](b "'.repeat(n / 5), angles: (n) => '[a](<b'.repeat(n / 5), escapes: (n) => '\\['.repeat(n),
 };
-const time = (text: string): number => { const start = performance.now(); markdownToHtml(text); return performance.now() - start; };
+const time = (text: string): number => { const start = process.threadCpuUsage(); markdownToHtml(text); return process.threadCpuUsage(start).user / 1000; }; // not the time that passes, for others may be at work
 for (const [name, make] of Object.entries(SLOW)) {
   const [small, large] = [time(make(20_000)), time(make(80_000))];
   if (large > 300 && large > small * 8) console.log(`slow: ${name}, ${small.toFixed(0)} ms for 20,000 and ${large.toFixed(0)} ms for 80,000`);

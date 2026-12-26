@@ -23,6 +23,7 @@ import type { Ruby, WordEmbed } from '../../model.ts';
 import { cellsOf, drawingsOf, frameArea, rootsOf, shapeArea, type DrawingArea, type TextArea } from '../areas.ts';
 import type { Story } from '../format.ts';
 import { headsOf } from '../heads.ts';
+import { tickOf } from '../inlines.ts';
 import type { WordLayout } from '../layout.ts';
 import { isBegun, isRowBegun, isTableBegun, type LaidPage, type ParagraphFragment, type TableFragment } from '../types.ts';
 import { commentId, marksOf, pairsOf } from './marks.ts';
@@ -159,6 +160,7 @@ class Reader {
       case 'noteMark': return null;        // the note is called by its number already
       case 'math': return equationNode(one, at, box, this.#words, this.#options.mathWords);
       case 'ruby': return textOfRuby(one, box, at);
+      case 'fieldStart': return one.form?.type === 'checkbox' ? { role: 'text', text: tickOf(one.form), start: at, box, look: { family: 'sans-serif', size: box.height } } : undefined;
       case 'drawing': {
         const place = drawings.find(({ inline, offset, path }) => inline && offset === start + at && path.length === area.path.length + 2);
         return (place && this.#drawing(place, drawings, origin, at)) ?? null;

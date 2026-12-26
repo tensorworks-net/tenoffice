@@ -86,7 +86,7 @@ export function writeText(text: RichText, look: TextLook): WrittenText {
   // Levels that no paragraph has now, but the shape says something of.
   for (const [level, says] of (look.own?.levels ?? []).slice(0, LEVELS).entries()) {
     const { paragraph: fields } = paragraphFields(cascadeParagraph(styles, level, {}), look);
-    if (says?.paragraph) ruler[level] ??= Object.fromEntries(Object.entries(needed(fields, look.base(level).paragraph, ownFields(says.paragraph))).filter(([name]) => RULED.has(name)));
+    if (says.paragraph) ruler[level] ??= Object.fromEntries(Object.entries(needed(fields, look.base(level).paragraph, ownFields(says.paragraph))).filter(([name]) => RULED.has(name)));
   }
   const narrow = /^[\x00-\x7f\xa0-\xff]*$/.test(characters), indents = writeRuler(ruler);
   return {

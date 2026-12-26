@@ -4,6 +4,7 @@ import type { DataValue } from '../../core/chart/model.ts';
 import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
 import { readOdfProperties } from '../../core/document/odf-properties.ts';
 import { limit } from '../../core/limits.ts';
+import { append } from '../../core/lists.ts';
 import { parseAddress } from '../../core/odf/addresses.ts';
 import { drawingIds, type OdfInput } from '../../core/odf/context.ts';
 import { readFonts } from '../../core/odf/fonts.ts';
@@ -108,7 +109,7 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
     if (reader.merges.length) sheet.merges = reader.merges;
     if (reader.links.length) sheet.links = reader.links;
     const conditions = readConditions(table, formats);
-    if (!hasOwnConditions) for (const [name, cells] of reader.conditions) conditions.push(...readMaps(formats.maps(name)!, cells.ranges(), formats, conditions.length + 1));
+    if (!hasOwnConditions) for (const [name, cells] of reader.conditions) append(conditions, readMaps(formats.maps(name)!, cells.ranges(), formats, conditions.length + 1));
     if (conditions.length) sheet.conditions = conditions;
     const checked = [...reader.validations].flatMap(([name, cells]) => { const element = validations.get(name); return element ? [readValidation(element, cells.ranges())] : []; });
     if (checked.length) sheet.validations = checked;
@@ -144,14 +145,13 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
   const text = (sheet: string, row: number, column: number): string => { const value = sheets.find(({ name }) => name === sheet)?.grid.cell(row, column)?.value; return value === undefined ? '' : typeof value === 'object' && 'error' in value ? value.error : String(plainValue(value)); };
   const databases = readDatabases(child(body, 'table:database-ranges'), sheets, text), pivots = readPivots(child(body, 'table:data-pilot-tables'));
   for (const sheet of sheets) Object.assign(sheet, databases.sheets.get(sheet.name), pivots.has(sheet.name) && { pivots: pivots.get(sheet.name) });
-  names.unshift(...readNames(body, books));
-  names.push(...databases.names);
+  const allNames = [...readNames(body, books), ...names, ...databases.names];
 
   if (child(body, 'table:tracked-changes')) warn({ message: 'The list of tracked changes is left out; the sheets are as they were last', where: 'table:tracked-changes' });
   const { active } = views, activeSheet = sheets.findIndex(({ name }) => name === active), externals = books.result();
   const fonts = readFonts(styles.fonts, file, media), kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')), { 'office:declarations': readKept(body) });
   return {
-    kind: 'sheets', sheets, names, columnUnit: COLUMN_UNIT, dialect: 'opendocument', styles: formats.styles, theme: readTheme(styles.default('loext:theme')), calculation: readCalculation(child(body, 'table:calculation-settings')), ...(fonts && { fonts }), media: media.media,
+    kind: 'sheets', sheets, names: allNames, columnUnit: COLUMN_UNIT, dialect: 'opendocument', styles: formats.styles, theme: readTheme(styles.default('loext:theme')), calculation: readCalculation(child(body, 'table:calculation-settings')), ...(fonts && { fonts }), media: media.media,
     properties: readOdfProperties(file.section('meta.xml', 'office:meta')), ...(externals.length && { externals }), ...(activeSheet > 0 && { activeSheet }),
     ...(body.attributes['table:structure-protected'] === 'true' && { protection: { structure: true, ...keyOf(body) } }), ...(kept && { kept }),
   };

@@ -1,7 +1,7 @@
 // Opening and saving, for the three applications: which format a file has, and whether one can do what is asked of it. Each
 // format's code is loaded when it is first needed.
 import { entryOf } from '../entries.ts';
-import { extensionOf, sniff } from '../package/sniff.ts';
+import { extensionOf, sniffFile } from '../package/kinds.ts';
 import { DocumentError, type Format, type OfficeDocument, type ReadOptions, type WriteOptions } from './document.ts';
 
 export interface OpenOptions extends ReadOptions {
@@ -17,7 +17,7 @@ export interface Files<D extends OfficeDocument, Id extends string> {
 
 export async function openFile<D extends OfficeDocument, Id extends string>({ noun, formats, readAs = {} }: Files<D, Id>, data: Uint8Array, options: OpenOptions = {}): Promise<D> {
   // If the content does not say what it is, its name may: the reader for that will tell what is wrong with it.
-  const found = sniff(data, options.name)?.format ?? extensionOf(options.name ?? '');
+  const found = (await sniffFile(data, options.name))?.format ?? extensionOf(options.name ?? '');
   const load = entryOf(formats, entryOf(readAs, found) ?? found);
   if (!load) throw new DocumentError('unsupported', found ? `This is no ${noun}, but ${found}` : `This is no ${noun}`);
   const { id, read } = await load();

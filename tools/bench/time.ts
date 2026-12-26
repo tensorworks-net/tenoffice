@@ -10,6 +10,17 @@ export function time(work: () => unknown, times = 5): number {
   return best;
 }
 
+// The same of what has to be waited for.
+export async function timeOf(work: () => Promise<unknown>, times = 5): Promise<number> {
+  let best = Infinity;
+  for (let i = 0; i < times; i++) {
+    const start = process.cpuUsage();
+    await work();
+    best = Math.min(best, process.cpuUsage(start).user / 1000);
+  }
+  return best;
+}
+
 // Plain work that never changes: 100 MB of bytes, one after the other.
 export function reference(): number {
   const bytes = new Uint8Array(100e6).fill(1);

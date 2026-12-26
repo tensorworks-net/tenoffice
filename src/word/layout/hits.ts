@@ -1,7 +1,6 @@
 // What is under a point of a page besides text: drawings, and the lines of tables, which can be dragged. And where
 // drawings and comments are, to draw handles and balloons at.
 import { samePath, type Path } from '../../core/document/op.ts';
-import { hitTest } from '../../core/drawing/paint/hit.ts';
 import { invertMatrix, transformPoint, type Matrix } from '../../core/paint/scene.ts';
 import type { RichText } from '../../core/text/text.ts';
 import { areasOf, drawingsOf, tablesOf, type DrawingArea, type TableArea } from './areas.ts';
@@ -11,11 +10,21 @@ import { withPaths } from './within.ts';
 
 const NEAR = 3; // points from a line that still count as on it
 
+export interface DrawingHit extends DrawingArea {
+  readonly on: 'line' | 'fill' | 'text';   // its outline, what is within, or the text in it
+}
+
 // The drawing in front at a point. One in a group comes with the path through its group. A shape without a fill is only
 // hit on its line and its text.
-export function drawingAt(layout: WordLayout, page: number, x: number, y: number): DrawingArea | undefined {
-  return [...drawingsOn(layout, page)].findLast(({ area, frame, drawing }) => drawing.type !== 'group'
-    && hitTest([{ ...drawing, frame }], ...transformPoint(invertMatrix(area.matrix), x, y), layout.context.environment, NEAR).length > 0);
+export function drawingAt(layout: WordLayout, page: number, x: number, y: number): DrawingHit | undefined {
+  const { drawings, environment } = layout.context;
+  for (const place of drawings ? [...drawingsOn(layout, page)].reverse() : []) {
+    const { area, frame, drawing } = place;
+    if (drawing.type === 'group') continue;
+    const hit = drawings!.hitTest([{ ...drawing, frame }], ...transformPoint(invertMatrix(area.matrix), x, y), environment, NEAR).at(-1);
+    if (hit) return { ...place, on: hit.on };
+  }
+  return undefined;
 }
 
 export function* drawingsOn(layout: WordLayout, page: number): Generator<DrawingArea> {

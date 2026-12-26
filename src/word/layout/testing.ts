@@ -1,5 +1,6 @@
 // Small documents for the tests, and what came of them in words. A letter is 5 points wide and a line 10 high; a page
 // holds ten lines of twenty letters, with 10 points of margin around them.
+import { painters } from '../../core/drawing/paint/testing.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { richText, type Block } from '../../core/text/text.ts';
 import type { SectionProps, Settings, WordDocument } from '../model.ts';
@@ -26,7 +27,7 @@ export function wordDocument(body: string | readonly Block[], { section, setting
 }
 
 export const lay = (document: WordDocument, options: Partial<WordLayoutOptions> = {}): WordLayout =>
-  layoutDocument(document, { fonts: fixedFonts(), ...options }).finish();
+  layoutDocument(document, { fonts: fixedFonts(), ...painters, ...options }).finish();
 
 // The lines of a story with where they are on the page: '10,20 text'. Tables and floats are gone into.
 export function linesOf(story: StoryFragment, x = 0, y = 0): string[] {

@@ -15,7 +15,7 @@ or by looks of its own for headings.
 - [x] Control words, symbols, groups, `\bin`, hexadecimal data, `\*` destinations that are not known; groups, notes, shapes and formulas in each other without end; files that are cut off or damaged; what comes
   after the end of the outermost group is not read
 - [x] Character sets: `\ansi`, `\mac`, `\pc`, `\pca`, `\ansicpg`, `\fcharset`, `\cpg`, `\cchs`, also those with two bytes a character, whose second byte may be a brace
-- [x] Unicode: `\u` with `\uc`, `\upr`, and letters beyond the first 65536
+- [x] Unicode: `\u` with `\uc`, `\upr`, and letters beyond the first 65536, whose halves may be in two groups; a half without the other shows as an unknown letter
 - [x] Symbols of fonts such as Wingdings; Word's special characters (dashes, quotes, spaces, marks of direction, optional breaks)
 - [x] Breaks: lines, also those that clear what is beside them (`\lbr`), pages, columns, sections
 - [-] `\urtf`, `\fromhtml`, `\htmltag`, `\htmlrtf`: Outlook's HTML in RTF is read as the RTF that it is too

@@ -42,6 +42,8 @@ test('text in the code pages of its fonts', () => {
 
 test('Unicode with what stands in for it', () => {
   expect(texts(read("\\u1055?\\u8364\\'80{\\uc0\\u65 b}{\\uc2\\u-10179 xx\\u-8704 xxc}\\uc1{\\upr{no}{\\*\\ud{yes}}}").body)).toEqual(['П€Ab😀cyes']);
+  // A half without the other, and one whose other half is in a group of its own.
+  expect(texts(read('\\uc1\\u-10187 ?a {\\u-10179 ?}{\\u-8704 ?}').body)).toEqual(['\ufffda 😀']);
 });
 
 test('signs and breaks', () => {

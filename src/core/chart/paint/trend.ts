@@ -22,7 +22,7 @@ export interface Trend {
 interface Term {
   readonly factor: number;
   readonly of: string;
-  readonly power?: number;                 // shown raised, behind `of`
+  readonly power?: number | string;        // shown raised, behind `of`: a number in the format of the others, a text as it is
   readonly powerOf?: string;               // and what follows it there
 }
 
@@ -84,7 +84,7 @@ function polynomial(data: readonly Point[], order: number, intercept: number | u
   const fit = leastSquares(data, Math.min(order, data.length - (intercept === undefined ? 1 : 0)), intercept);
   if (!fit) return undefined;
   const { factors, rSquared, at } = fit;
-  const terms = factors.map((factor, power): Term => ({ factor, of: power ? 'x' : '', ...(power > 1 && { power }) })).toReversed();
+  const terms = factors.map((factor, power): Term => ({ factor, of: power ? 'x' : '', ...(power > 1 && { power: String(power) }) })).toReversed();
   return { terms, rSquared, at };
 }
 
@@ -157,7 +157,7 @@ export function equationParts({ terms = [] }: Trend, format: string | undefined,
     const text = shown(Math.abs(factor));
     if (Number(text) === 0 && begun) continue;
     parts.push({ text: `${begun ? (factor < 0 ? ' - ' : ' + ') : factor < 0 ? '-' : ''}${text === '1' && of ? '' : text}${of}` });
-    if (power !== undefined) parts.push({ text: `${shown(power)}${powerOf}`, raised: true });
+    if (power !== undefined) parts.push({ text: `${typeof power === 'string' ? power : shown(power)}${powerOf}`, raised: true });
     begun = true;
   }
   return parts;

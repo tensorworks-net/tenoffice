@@ -11,21 +11,19 @@ export function formatDate(
   value: number, section: Section, locale: string, date1904: boolean,
 ): { readonly sign: string; readonly parts: readonly (string | undefined)[] } | undefined {
   const { parts } = section;
-  const isElapsed = parts.some(({ type }) => type === 'elapsed');
   // Negative times are something only in the 1904 system.
   if (value >= LAST_DAY || (value < 0 && !date1904)) return undefined;
   const size = Math.abs(value);
 
-  // Time is rounded to what is shown of it, before it is cut into parts.
+  // Time is rounded to seconds, or to what is shown of them, before it is cut into parts, even if only the day is shown.
   const places = Math.max(0, ...parts.map(({ type, text }) => (type === 'subseconds' ? text.length : 0)));
-  const showsTime =
-    isElapsed || places > 0 || parts.some(({ type, text }) => type === 'half' || (type === 'date' && 'hns'.includes(text[0]!)));
   const unit = 10 ** Math.min(places, 9);
-  const ticks = showsTime ? Math.round(Number((size * 86_400 * unit).toPrecision(15))) : Math.floor(size + 1e-9) * 86_400 * unit;
+  const ticks = Math.round(Number((size * 86_400 * unit).toPrecision(15)));
   const seconds = Math.floor(ticks / unit),
     subseconds = String(ticks - seconds * unit).padStart(places, '0');
   const days = Math.floor(seconds / 86_400),
     clock = seconds - days * 86_400;
+  if (days >= LAST_DAY) return undefined;
   const hour = Math.floor(clock / 3600),
     minute = Math.floor(clock / 60) % 60,
     second = clock % 60;

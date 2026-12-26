@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { writeCfb } from './cfb.ts';
+import { sniffFile } from './kinds.ts';
 import { sniff } from './sniff.ts';
 import { writeZip } from './zip.ts';
 
@@ -93,4 +94,10 @@ test('text that does not: by its name, or by how it looks', () => {
   expect(kind('Dear all,\n\nthis is a letter.\n')).toBe('txt');
   expect(kind(Uint8Array.of(1, 2, 3, 0, 5), 'x.csv')).toBeUndefined();
   expect(kind('')).toBeUndefined();
+});
+
+test('without loading what tells the others apart, if it is a package', async () => {
+  for (const data of [zip({ 'xl/workbook.xml': '<x/>' }), zip({ 'readme.txt': 'x' }), cfb({ WordDocument: new Uint8Array(40) }), bytes('{\\rtf1'), bytes('PK\x03\x04 is no package'), bytes('')]) {
+    expect(await sniffFile(data, 'a.csv')).toEqual(sniff(data, 'a.csv'));
+  }
 });

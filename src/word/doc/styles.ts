@@ -140,7 +140,7 @@ export function readStyles({ heads, fonts }: StyleHeads, context: ReadContext, {
     if (entryOf(styles, head.id)) return;
     const base = head.base === NO_STYLE ? undefined : heads[head.base], next = heads[head.next], linked = head.link ? heads[head.link] : undefined;
     const own = setEntry(styles, head.id, {
-      ...head.style, ...(base && base !== head && { basedOn: base.id }), ...(next && next !== head && head.style.type !== 'character' && { next: next.id }),
+      ...head.style, ...(base && base !== head && base.style.type === head.style.type && { basedOn: base.id }), ...(next && next !== head && head.style.type !== 'character' && { next: next.id }),
       ...(linked && linked !== head && { linked: linked.id }),
     } as Mutable<Style>);
     if (base) read(base);

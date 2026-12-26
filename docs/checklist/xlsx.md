@@ -64,6 +64,7 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 
 ## Sheets
 
+- [x] Whole columns and rows: `B:B` in the model and in formulas, `B1:B1048576` in all `ref` and `sqref` attributes, as Excel writes them
 - [x] Views: frozen and split panes, zoom, selections, grid lines, headings, zeros, formulas, right to left, page modes; more views than one are kept
 - [x] Merged cells, hyperlinks with tips and texts, background pictures, tab colors
 - [x] Conditional formats: all rules of 2007 and 2010, data bars with axes, borders and negative colors, own sets of icons, priorities and stopping
@@ -92,6 +93,7 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [~] Calculated items: kept with what they last gave, and worked out where their formula names items of one field
 - [ ] Data from cubes and connections, several ranges as one source: shown and kept, not computed
 - [-] Slicers and timelines follow a refresh here only in what they show
+- [-] That a table without any line was worked out: the lists of lines may not be empty, so it is worked out again when it is read
 
 ## SpreadsheetML 2003 (`sheets/spreadsheetml/`)
 

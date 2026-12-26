@@ -16,6 +16,22 @@ How several people edit one document, and how undo works. The code is `src/core/
 | `versions.ts` | the versions of a document, and what has changed from one to another, by whom |
 | `carry-over.ts` | what someone did who was away while the history was shortened |
 | `binary/` | changes as bytes |
+| `presence.ts` | who else is here, and what they have selected |
+
+`src/collab` has what is around it, for an application with a server. It says nothing of how messages get there or where
+things are stored:
+
+| | |
+| --- | --- |
+| `room.ts` | the side of the server: takes changes, refuses, stores, tells the others |
+| `link.ts` | the side of the browser: connects, keeps and sends what one writes, comes back after a day |
+| `connection.ts`, `storage.ts` | the two interfaces that an application fills in, each with one for memory |
+| `indexed-db.ts` | the storage of a browser |
+| `journal.ts`, `message.ts` | how a document and its changes are stored, and what is sent |
+| `documents.ts`, `limits.ts` | whose client number it is and who may undo what; how much one person may send |
+| `carry.ts` | what was written by somebody who was away while the history was begun anew, once or several times |
+
+`examples/together` is all of it at work: a server without packages, and a page with two editors.
 
 What only workbooks need is in `src/sheets/edit`: `shared.ts`, `canonical.ts`, `axis.ts`, `cells.ts`, `texts.ts`, `fits.ts`.
 
@@ -142,9 +158,95 @@ So there are two workbooks.
 What merging cannot know: two people who make a table or name `Sales` at once have two of them, and two who each delete one of
 the last two sheets have none left. An application that cares looks after a merge, and corrects it with an edit.
 
+## Who else is here
+
+`Presence` sends where one is and knows where the others are. A sign is plain data: the client number, a time, the name and
+color, and the selection as anchors (`editor.keep`). So it is at the same letters, cells or shapes for everybody, whatever
+anybody does meanwhile, and what comes too late or twice says nothing. One is sent when something else is selected, at most ten
+times a second, and every 15 seconds if nothing happens. While somebody writes, their caret is behind the last letter they
+wrote. Everyone who has got the letter knows that, so nothing is sent for it.
+
+Whoever closes the page says so, and whoever has not been heard of for 40 seconds is gone. If somebody has selected what is
+gone, or what has not come yet, they stay where they were.
+
+A stranger can send anything: a color is six digits, a name has an end, and what does not come to a selection of the
+application is none (`isSelection`). `presence.others` has their selections as they are in the document now. To draw them:
+
+| | selection | `isSelection` | what to draw |
+| --- | --- | --- | --- |
+| Word | a range of text, or drawings | `isTextSelection`, `isDrawingSelection`: either | `selectedRects`, `placeOf` (`word/input`) |
+| sheets | ranges of cells, the active one, and by its path the sheet | `isSheetSelection` | `rangeRect`, `cellRect` (`sheets/layout`) |
+| slides | text, shapes, cells of a table or whole slides. The path says which slide | `isTextSelection`, `isDrawingSelection`, `isCellSelection`, `isSlideSelection`: either | `selectionRects`, `caretAt`, `boundsOf` (`slides/layout`) |
+
+## A room and its links
+
+On the server a `Room` for each document, in each page a `Link`. Between them are messages (`message.ts`): bytes, whole and in
+order, or the connection is closed. The application gives them a `Connection`, and has let in only whom it knows: `room.join(connection,
+{ person, who, mayWrite })`.
+
+```
+write ──▶ kept in the browser ──▶ room: judged ──▶ stored ──▶ confirmed to whoever wrote it
+                                                          └──▶ told to the others
+```
+
+**What is confirmed when.** Nothing is told to anybody before it is stored, neither to the others nor to whoever wrote it.
+
+| | what one can rely on | `link.state` |
+| --- | --- | --- |
+| written | is lost if the page dies in the next milliseconds | `unsaved > 0` |
+| kept | is in the storage of the browser. The next page that opens the document there sends it, whatever becomes of this one | `unsaved > 0`, `isKept`, once `flush()` is done |
+| confirmed | is in the storage of the server, as sure as `Storage.append` is. "Saved" | `unsaved === 0` |
+| seen by others | was confirmed before | |
+
+- **The server stops**, at any moment, killed or without power. What was being stored may be there, half of it, or not at all.
+  A record has a length and a checksum, so half of one is cut off when the room is opened again. Nobody was told of it, and
+  whoever wrote it sends it once more. What is there already is not taken twice. If what is damaged is not the end, it was not
+  that: the room does not open, and leaves everything as it is.
+- **Storing fails.** Then nobody knows what is in the storage, so the room closes (`closed` says why) and everybody comes
+  back to one that is opened anew. There can only be one room for a document at a time: `claim` sees to it, and if there are
+  several servers it has to hold between all of them.
+- **The network is gone**, for a second or a day. One goes on writing, and closes and opens the page if one likes: the document
+  is kept in the browser with everything that was done to it. `Link` tries again, first after a quarter of a second and at
+  last twice a minute; `retry()` tries now, for when the browser says it is online. Then each tells the other how many changes of
+  everyone it has, and gets the rest.
+- **The page is closed in the middle of a word.** What was kept is sent by the next page in this browser. Call `flush()` when the
+  page is hidden; there is no time for more when it is closed.
+- **Two tabs of the same person** are like two people. Each has a seat in the storage of the browser (`claim`, which is a lock that
+  the browser gives back when the page is gone, however that happened), and a client number that nobody has had before. As the room
+  knows that both are the same person, each can undo what the other did with `editor.revert`, and what one did before closing the
+  page can still be undone after opening it again.
+- **Somebody is slow.** While `connection.isBusy` they are sent nothing, and then all of it once.
+- **Something is refused.** Whoever sent it is told, and after twenty such changes has to go. As `Link` refuses here what the
+  room would refuse, that happens to those who use something else, or another version. What one had written then goes to `lost`.
+
+**Client numbers** belong to the person who first used them. The room takes a change only from that person, and tells everybody
+whose number it is, with the first change made with it. `mayUndo` is asked by person: one's own always, and the server everything.
+
+**The server edits as well**, with `room.editor`: to put something in, to correct what `repair` finds, to go back to a version
+(`room.moments` has one every ten minutes, and `room.name` gives one a name).
+
+**Beginning anew.** After half a million changes (`longest`), when nobody is there, the room writes the document out and begins a new
+history (`shorten`). The old one is kept for thirty days (`keepFor`). Whoever comes back within that time gets what was done in it,
+sees what is new in what they did themselves, and does it to the new document. After that it is lost, and `lost` gets the document
+as they had it, to be saved as a file.
+
+After restoring a backup, open the room and call `shorten` before anybody comes: the server would otherwise give numbers to its own
+changes that some have seen on others.
+
+**How much one may send**: `limits` has the bytes of one message, those at once and those per second, for each person
+together. Whoever sends more is told to wait, and `Link` does. Small changes count as a hundred bytes, for they are more to do
+than to send.
+
+What is left to the application: who somebody is, and whether they may read or write. That everybody has the same version of this
+library, for all have to come to the same document: a page that is older than the server should be loaded again. And a name for the
+storage of the browser that has the document and the person in it, and is deleted when they sign out.
+
+A connection over HTTP takes one of the six that a browser opens to a server. With HTTP/2 there are as many as one likes, and
+with a WebSocket it does not matter.
+
 ## What an application has to do
 
-Give every participant the same original document, pass `editor.changes(since)` around, call `editor.merge`. Any transport
+This is for those who do without a room. Give every participant the same original document, pass `editor.changes(since)` around, call `editor.merge`. Any transport
 will do; order and duplicates do not matter. A server that keeps the original and the list of changes can admit someone new.
 
 - **Client numbers** are random by default, and that is best. One that has made changes must not be used again, unless by
@@ -210,5 +312,20 @@ For two people who type into a document of 150,000 characters and hear of each o
 
 So it is worth beginning anew once a history has a million letters, or some hundred thousand changes of other kinds, which
 take 0.02 ms each to open. How long things take grows with how much there is to do, also when several people write thousands
-of times at the very same place. `test/edit.speed.ts` measures it. A server should still limit how much one person can send,
-for nothing here does.
+of times at the very same place. `test/edit.speed.ts` measures it. A server without a room should still limit how much one
+person can send, for nothing in `core/edit` does.
+
+50 people who write in a document of 300 pages, together about 200 letters a second, with the server and the connections of
+`examples/together`, everything on one machine of 8 processors that had four times as much to do (`test/together.speed.ts`):
+
+| | |
+| --- | --- |
+| the server, for each letter | 0.9 ms, or 17 % of a processor for all of them. Most of it is sending |
+| a browser, for each letter of anybody | 0.2 ms, or 4 % of a processor |
+| a browser that shows a page in the middle, with everybody's carets | 27 % of a processor. A drawing takes 34 ms, for the changed pages before it are laid out as well |
+| sent by each | 140 bytes a second, 36 for a letter |
+| sent to each | 6 KB a second, 31 for a letter |
+| stored | 30 bytes for a letter, and 3 after 20,000 messages or when the room is opened again |
+
+A letter is with the others after the 50 ms in which the room collects what comes (`every`), the time of the network and that of
+the storage. How long that was cannot be said of a machine as busy as that one.

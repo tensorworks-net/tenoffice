@@ -1,4 +1,4 @@
-// Makes src/core/drawing/geometry/{preset-shapes,preset-warps}.ts from the definitions that come with ECMA-376 part 1
+// Makes src/core/drawing/geometry/{preset-shapes,preset-adjustments,preset-warps}.ts from the definitions that come with ECMA-376 part 1
 // (OfficeOpenXML-DrawingMLGeometries.zip), in the short form that geometry/presets.ts reads.
 //
 //   ./dev node tools/geometry/presets.ts <directory of the two XML files>
@@ -56,10 +56,16 @@ for (const [source, target, name, what] of [
     shapes.set('upArrow', UP_ARROW);
     shapes.set('pie', shapes.get('pie')!.replace('|il ir it ib|', '|il it ir ib|')); // the text rectangle has two sides exchanged
   }
-  const lines = [...shapes].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, text]) => `  ${key}: '${text}',\n`);
-  writeFileSync(resolve(import.meta.dirname, '../../src/core/drawing/geometry', target),
-    `// ${what} of DrawingML, made by tools/geometry/presets.ts from the definitions in ECMA-376 part 1. Do not edit.\n` +
+  const sorted = [...shapes].sort(([a], [b]) => (a < b ? -1 : 1)), entries = (all: typeof sorted): string => all.map(([key, text]) => `  ${key}: '${text}',\n`).join('');
+  const write = (file: string, content: string): void => writeFileSync(resolve(import.meta.dirname, '../../src/core/drawing/geometry', file), content);
+  write(target, `// ${what} of DrawingML, made by tools/geometry/presets.ts from the definitions in ECMA-376 part 1. Do not edit.\n` +
     `// Read by presets.ts: adjustments | guides | handles | connection sites | text rectangle | paths.\n` +
-    `export const ${name}: Readonly<Record<string, string>> = {\n${lines.join('')}};\n`);
+    `export const ${name}: Readonly<Record<string, string>> = {\n${entries(sorted)}};\n`);
+  if (name === 'PRESET_SHAPES') {
+    const adjustments = sorted.map(([key, text]) => [key, text.slice(0, text.indexOf('|'))] as [string, string]).filter(([, text]) => text);
+    write('preset-adjustments.ts', '// The adjustments that the preset shapes of DrawingML have of their own, made by tools/geometry/presets.ts from the definitions in ECMA-376\n' +
+      '// part 1. Do not edit. They are in preset-shapes.ts as well, twenty times as large and only loaded where something is drawn.\n' +
+      `export const PRESET_ADJUSTMENTS: Readonly<Record<string, string>> = {\n${entries(adjustments)}};\n`);
+  }
   console.log(target, shapes.size);
 }

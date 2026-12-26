@@ -1,6 +1,7 @@
 // Where in tables something is, and which cells are selected. A selection from one cell to another covers the rectangle
 // between them, with all of every merged cell that it touches.
 import { get, samePath, type Path } from '../../core/document/op.ts';
+import { maxOf, minOf } from '../../core/lists.ts';
 import { rangeOf, select, textOf, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
 import { blockStarts, isParagraph, locate, textLength, type RichText } from '../../core/text/text.ts';
 import { gridCells, type GridCell } from '../layout/grid.ts';
@@ -44,7 +45,7 @@ export interface SelectedCells {
 }
 
 export const gridWidth = (table: Table): number =>
-  Math.max(table.columns.length, ...gridCells(table).map((row, r) => (row.at(-1) ? row.at(-1)!.column + row.at(-1)!.span : 0) + (table.rows[r]!.props.columnsAfter ?? 0)));
+  maxOf(gridCells(table).map((row, r) => (row.at(-1) ? row.at(-1)!.column + row.at(-1)!.span : 0) + (table.rows[r]!.props.columnsAfter ?? 0)), table.columns.length);
 
 // The cells that a selection is in or covers, in the innermost table that has them all. Undefined outside of tables.
 export function selectedCells(document: WordDocument, selection: TextSelection): SelectedCells | undefined {
@@ -64,8 +65,8 @@ function cellsBetween(document: WordDocument, path: Path, a: Omit<CellPlace, 'ta
   const table = get(document, path) as Table, grid = gridCells(table);
   const boxes = [a, b].map(({ row, cell }) => boxOf(grid, row, cell));
   const rect = {
-    top: Math.min(...boxes.map(({ top }) => top)), bottom: Math.max(...boxes.map(({ bottom }) => bottom)),
-    left: Math.min(...boxes.map(({ left }) => left)), right: Math.max(...boxes.map(({ right }) => right)),
+    top: minOf(boxes.map(({ top }) => top)), bottom: maxOf(boxes.map(({ bottom }) => bottom)),
+    left: minOf(boxes.map(({ left }) => left)), right: maxOf(boxes.map(({ right }) => right)),
   };
   return { path, table, grid, width: gridWidth(table), rect: wholeCells(grid, rect), several: a.row !== b.row || a.cell !== b.cell };
 }

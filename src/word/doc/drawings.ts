@@ -5,6 +5,7 @@ import type { Chart } from '../../core/chart/model.ts';
 import { sniff } from '../../core/image/sniff.ts';
 import { Reader } from '../../core/image/reader.ts';
 import type { Drawing, Frame, ImageFill, Line, ObjectFrame, Picture } from '../../core/drawing/model.ts';
+import { shownBy } from '../../core/drawing/object-charts.ts';
 import {
   ArtPictures, CLIENT_TEXT, DG_CONTAINER, readDrawings, readLook, readShape, readShapes, readSingle, type ArtHost, type ArtProps, type ArtShape, artArray, type ArtArray,
 } from '../../core/ole/art/index.ts';
@@ -200,7 +201,7 @@ export class Drawings {
     const data = this.pictures.put(content, 'object'), chart = CHART.test(program ?? '') ? this.#chart(content.data, drawing?.frame) : undefined;
     const object: ObjectFrame = {
       type: 'object', id: picture?.drawing.id ?? this.#newId(), ...(drawing?.frame && { frame: drawing.frame }), ...(program && { program }), data,
-      ...(info && (info[0] ?? 0) & 0x40 && { icon: true }), ...(image && { image }), ...(chart && { chart }),
+      ...(info && (info[0] ?? 0) & 0x40 && { icon: true }), ...(image && { image }), ...(chart && shownBy(chart)),
     };
     return { type: 'drawing', ...picture, drawing: object };
   }

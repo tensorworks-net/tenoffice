@@ -13,7 +13,7 @@ import * as sheets from '../src/sheets/index.ts';
 import * as slides from '../src/slides/index.ts';
 import * as word from '../src/word/index.ts';
 import { type App, pagesOf } from '../tools/documents.ts';
-import { bytes, docx, drawing, BOX, INK, nested, odf, p, pptx, RECT, rows, shape, times, xlsx } from '../tools/fuzz/files.ts';
+import { bytes, docx, drawing, BOX, INK, nested, odf, p, pptx, RECT, rows, shape, table, times, xlsx } from '../tools/fuzz/files.ts';
 
 const LIBRARIES = { word, sheets, slides } as const;
 
@@ -55,6 +55,10 @@ describe('text documents', () => {
     const { document } = await through<word.WordDocument>('word', 'x.docx', docx(p('x', '<w:pStyle w:val="s499"/>') + p('y', '<w:pStyle w:val="b"/>'),
       { name: 'word/styles.xml', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml', rel: 'styles', data: `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${times(500, (i) => style(`s${i}`, `s${i - 1}`))}${style('a', 'a')}${style('b', 'c')}${style('c', 'b')}</w:styles>` }), ['rtf', 'odt', 'doc']);
     expect(plainText(document.body)).toBe('x\ny');
+  });
+
+  test('a table of thousands of rows, each cell of which is a text by itself', async () => {
+    await through('word', 'x.docx', docx(table(1500, 2)), ['html', 'md']);
   });
 
   test('an equation of fractions in fractions, in the linear form and in MathML', async () => {

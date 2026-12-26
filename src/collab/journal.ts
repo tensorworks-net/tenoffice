@@ -15,7 +15,11 @@ interface Head {
   readonly epoch: number;
   readonly former: readonly Former[];
 }
-export type Entry = Message<Readonly<Record<string, unknown>>>;
+
+interface First {
+  readonly head: object;
+  readonly blobs: Blobs;
+}
 
 export class Journal {
   readonly #storage: Storage;
@@ -37,7 +41,7 @@ export class Journal {
     return journal;
   }
 
-  static async create(storage: Storage, epoch: number, base: Uint8Array, prefix = '', first?: Entry): Promise<Journal> {
+  static async create(storage: Storage, epoch: number, base: Uint8Array, prefix = '', first?: First): Promise<Journal> {
     const journal = new Journal(storage, prefix, { epoch, former: [] });
     await journal.begin(epoch, base, first);
     return journal;
@@ -57,10 +61,13 @@ export class Journal {
     return base;
   }
 
-  async entries(epoch = this.epoch): Promise<Entry[]> {
+  async entries(epoch = this.epoch): Promise<Message[]> {
     const name = this.#name('log', epoch), bytes = (await this.#storage.read(name)) ?? new Uint8Array(), { entries, end } = whole(bytes);
-    // What is added behind a half record could not be read.
-    if (end < bytes.length && epoch === this.epoch) await this.#storage.write(name, bytes.subarray(0, end));
+    if (end < bytes.length && epoch === this.epoch) {
+      // What follows was once said to be safe, so this is for somebody to look at.
+      if (goesOn(bytes, end + 1)) throw new Error('What is stored is damaged in the middle');
+      await this.#storage.write(name, bytes.subarray(0, end)); // what is added behind a half record could not be read
+    }
     return entries;
   }
 
@@ -74,7 +81,7 @@ export class Journal {
   }
 
   // Goes on with another document, or the same with nothing behind it, and keeps the ones before if `former` says so.
-  async begin(epoch: number, base: Uint8Array, first?: Entry, former: readonly Former[] = []): Promise<void> {
+  async begin(epoch: number, base: Uint8Array, first?: First, former: readonly Former[] = []): Promise<void> {
     await this.#storage.write(this.#name('base', epoch), base);
     await this.#storage.write(this.#name('log', epoch), first ? record(first.head, first.blobs) : new Uint8Array());
     const head: Head = { epoch, former };
@@ -87,7 +94,8 @@ export class Journal {
   async #clean(): Promise<void> {
     const kept = new Set([this.#head, ...this.#head.former].flatMap(({ epoch }) => [this.#name('base', epoch), this.#name('log', epoch)]));
     for (const name of await this.#storage.names()) {
-      if (/^(base|log)\.\d+$/.test(name.slice(this.#prefix.length)) && name.startsWith(this.#prefix) && !kept.has(name)) await this.#storage.remove(name);
+      const isOurs = name.startsWith(this.#prefix) && /^(base|log)\.\d+$/.test(name.slice(this.#prefix.length));
+      if (isOurs && !kept.has(name)) await this.#storage.remove(name);
     }
   }
 
@@ -106,14 +114,22 @@ function record(head: object, blobs: Blobs): Uint8Array {
 }
 
 // The records up to the first that is not as it was written, and where that begins.
-function whole(bytes: Uint8Array): { readonly entries: Entry[]; readonly end: number } {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length), entries: Entry[] = [];
+function whole(bytes: Uint8Array): { readonly entries: Message[]; readonly end: number } {
+  const entries: Message[] = [];
   let end = 0;
-  while (end + 8 <= bytes.length) {
-    const length = view.getUint32(end), message = bytes.subarray(end + 8, end + 8 + length);
-    if (!length || message.length < length || crc32(message) !== view.getUint32(end + 4)) break;
-    entries.push(unpack(message));
-    end += 8 + length;
-  }
+  for (let message; (message = recordAt(bytes, end)); end += 8 + message.length) entries.push(unpack(message));
   return { entries, end };
+}
+
+function recordAt(bytes: Uint8Array, at: number): Uint8Array | undefined {
+  if (at + 8 > bytes.length) return undefined;
+  const view = new DataView(bytes.buffer, bytes.byteOffset + at, 8), length = view.getUint32(0), message = bytes.subarray(at + 8, at + 8 + length);
+  return length && message.length === length && message[4] === BRACE && crc32(message) === view.getUint32(4) ? message : undefined;
+}
+const BRACE = 0x7b;                        // which the words of a message begin with, so that hardly anything else has to be summed up
+
+// Whether there is a record anywhere behind a place.
+function goesOn(bytes: Uint8Array, from: number): boolean {
+  for (let at = from; at + 8 < bytes.length; at++) if (recordAt(bytes, at)) return true;
+  return false;
 }

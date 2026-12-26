@@ -1,4 +1,5 @@
 // Puts a rich text together from paragraphs, tables and what stands in and between them, in the order they are met.
+import { append } from '../../core/lists.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { embedded, isParagraph, paragraph, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 
@@ -15,7 +16,7 @@ export class Flow {
 
   begin(): void {
     this.#content ??= [];
-    this.#content.push(...this.take());
+    append(this.#content, this.take());
   }
 
   end(props: ParagraphProps, mark?: CharacterProps): void {

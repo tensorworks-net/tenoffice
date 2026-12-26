@@ -12,14 +12,13 @@ import { childProps, REVISION_KINDS } from './character.ts';
 import { isOn, single, STANDARD } from './codec.ts';
 import { keepRaw, type ReadContext } from './context.ts';
 import { isControl, readControl } from './controls.ts';
-import { readAlternative, readWordDrawing } from './drawings.ts';
 import { Flow, NONE } from './flow.ts';
 import { readForm } from './forms.ts';
 import { outlineOf, type Outline } from './outline.ts';
 import { readMarkOf, readParagraphProps } from './paragraph.ts';
 import { readTable } from './read-table.ts';
 import { halfPoints, integer, readRevision } from './values.ts';
-import { PictReader } from './vml.ts';
+import type { PictReader } from './vml.ts';
 
 // What the text of one part shares with that of the others.
 export interface Shared {
@@ -46,7 +45,7 @@ export class TextReader {
   readonly context: ReadContext;
   readonly shared: Shared;
   readonly outline: Outline;
-  readonly #picts: PictReader;
+  readonly #picts: PictReader | undefined;
   flow = new Flow();
   around: CharacterProps = NONE;           // of the link and the tracked change that one is in
   #fields: OpenField[] = [];
@@ -58,7 +57,7 @@ export class TextReader {
     this.context = { ...context, ids: new ShapeIds(root, scope), textBox: (content) => this.text(content) };
     this.shared = shared;
     this.outline = outlineOf(root);
-    this.#picts = new PictReader(this.context, this.outline.shapeTypes);
+    this.#picts = context.drawings && new context.drawings.PictReader(this.context, this.outline.shapeTypes);
     this.#preserve = root.attributes['xml:space'] === 'preserve';
   }
 
@@ -166,8 +165,8 @@ export class TextReader {
 
   // w:drawing, or VML, in which there may be several.
   drawings(element: XmlElement): InlineDrawing[] {
-    if (element.name !== 'w:drawing') return this.#picts.read(element);
-    const drawing = readWordDrawing(element, this.context);
+    if (element.name !== 'w:drawing') return this.#picts?.read(element) ?? [];
+    const drawing = this.context.drawings?.readWordDrawing(element, this.context);
     return drawing ? [drawing] : [];
   }
 
@@ -448,7 +447,7 @@ const CONTENTS: Handlers = {
   },
   'mc:AlternateContent': (reader, element, props) => {
     const { content, understood, fallback: instead, unknown } = chooseContent(element), fallback = innermost(instead);
-    const found = [understood, fallback, unknown].some((choice) => child(choice, 'w:drawing')) && readAlternative(understood, fallback, unknown, reader.context, (inner) => (DRAWINGS.has(inner.name) ? reader.drawings(inner)[0] : undefined));
+    const found = [understood, fallback, unknown].some((choice) => child(choice, 'w:drawing')) && reader.context.drawings?.readAlternative(understood, fallback, unknown, reader.context, (inner) => (DRAWINGS.has(inner.name) ? reader.drawings(inner)[0] : undefined));
     if (found) reader.embed(found, props);
     else reader.contents(content, props);
   },

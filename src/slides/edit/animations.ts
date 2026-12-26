@@ -144,7 +144,7 @@ export function paintAnimations(document: Presentation, from: Place, selection: 
   const targets = selection.drawings.flatMap(({ path }) => { const drawing = drawingAt(document, path); return sheet && drawing && drawing.id !== model?.id && sheetOfDrawing(path)?.join('/') === sheet.join('/') ? { path, drawing } : []; });
   if (!sheet || !model || !targets.length) return { ops: [], selection: { animations: [] } };
   const at = [...sheet, 'timing'], timing = draft.get<Timing>(at), isTheirs = ({ shape }: Animation): boolean => targets.some(({ drawing }) => drawing.id === shape), old = animationsOf(document, sheet).filter(isTheirs);
-  if (old.length) draft.add(...removeAnimations(document, { animations: old.map(({ path }) => ({ path })) }).ops);
+  if (old.length) draft.add(removeAnimations(document, { animations: old.map(({ path }) => ({ path })) }).ops);
   for (const { path, drawing } of targets) {
     const drawn = shapesFor(document, path, drawing, fitting), groups = new Map<number | undefined, number>();
     for (const { node: sequence } of sequencesIn(timing, [])) {

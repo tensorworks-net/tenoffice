@@ -22,7 +22,7 @@ export { repair, validate } from './check.ts';
 
 // ---- cells ----
 
-export { select, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';
+export { isSheetSelection, select, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';
 export { editableText, enterText, enterValue, toggleBoxes, type EnterOptions } from './enter.ts';
 export { readFormula, toLocal } from './formulas.ts';
 export { clear, type Clearing } from './clear.ts';

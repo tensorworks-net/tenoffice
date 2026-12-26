@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { documentFonts } from '../src/core/fonts/document-fonts.ts';
-import { readFonts } from '../src/core/fonts/font-file.ts';
+import { readFonts } from '../src/core/fonts/files/index.ts';
 import { openFonts, viewOf } from '../src/core/fonts/sfnt.ts';
 import { isZip, readZip } from '../src/core/package/zip.ts';
 import { LAB } from '../tools/corpus/source.ts';

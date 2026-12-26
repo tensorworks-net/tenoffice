@@ -1,6 +1,7 @@
 // What stands in the text at certain characters: where bookmarks, comments and permissions begin and end, the notes, the
 // fields ([MS-DOC] 2.8).
 import { Reader } from '../../core/image/reader.ts';
+import { append } from '../../core/lists.ts';
 import type { Embed } from '../../core/text/text.ts';
 import type { BookmarkEnd, BookmarkStart, CommentEnd, CommentStart, Note, PermissionEnd, PermissionStart } from '../model.ts';
 import { STORIES, type Fib, type Part, type Story } from './fib.ts';
@@ -79,7 +80,7 @@ export function readPermissions(part: PartOf, count: { next: number }): Range[] 
 export function marksOf(ranges: readonly Range[]): Marks {
   const at = new Map<number, Embed[]>(), put = (position: number, ...marks: readonly Embed[]): void => {
     const list = at.get(position);
-    if (list) list.push(...marks);
+    if (list) append(list, marks);
     else at.set(position, [...marks]);
   };
   const full = ranges.filter(({ start, end }) => end > start), inOrder = [...full].sort((a, b) => a.start - b.start || b.end - a.end);

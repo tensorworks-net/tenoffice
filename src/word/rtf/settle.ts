@@ -165,7 +165,8 @@ export class Settler {
       if (last?.text !== undefined && equal(last.props, props)) result[result.length - 1] = { text: last.text + inline.text, props };
       else result.push({ text: inline.text, props });
     }
-    return result;
+    // Half of a character that was given in two numbers shows as one that is not known, as LibreOffice does it: no other format can say it.
+    return result.map((inline) => (inline.text === undefined || inline.text.isWellFormed() ? inline : { ...inline, text: inline.text.toWellFormed() }));
   }
 
   // ---- what stands in the text ----

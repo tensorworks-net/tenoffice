@@ -1,4 +1,5 @@
 // Least squares, for LINEST and TREND. Solved by Householder's reflections, which lose less than the normal equations do.
+import { maxOf } from '../../../core/lists.ts';
 import { type Grid, transpose } from './linear.ts';
 
 const TINY = 1e-8;                        // what is left of a variable, for it to say something new
@@ -20,16 +21,17 @@ export function fit(ys: readonly number[], xs: Grid, constant: boolean): Fit {
   const centers = columns.map((column) => (constant ? average(column) : 0)), center = constant ? average(ys) : 0;
   const a = columns.map((column, i) => column.map((value) => value - centers[i]!));
   const b = ys.map((value) => value - center);
-  const sizes = a.map((column) => Math.hypot(...column));
+  const lengthOf = (column: readonly number[], from: number): number => { let sum = 0; for (let i = from; i < column.length; i++) sum = Math.hypot(sum, column[i]!); return sum; };
+  const sizes = a.map((column) => lengthOf(column, 0));
 
   // QR: after this the upper part of `a` is R, with its diagonal in `diagonal`.
   const diagonal: number[] = [];
   const used: number[] = [];               // the variables, in the order of the rows of R
   while (used.length < Math.min(count, variables)) {
     const row = used.length;
-    const rest = a.map((column, i) => (used.includes(i) ? 0 : Math.hypot(...column.slice(row))));
+    const rest = a.map((column, i) => (used.includes(i) ? 0 : lengthOf(column, row)));
     rest.forEach((size, i) => void (rest[i] = size <= sizes[i]! * TINY ? 0 : size));
-    const i = rest.indexOf(Math.max(...rest)), size = rest[i]!, column = a[i]!;
+    const i = rest.indexOf(maxOf(rest)), size = rest[i]!, column = a[i]!;
     if (size === 0) break;
     const alpha = column[row]! > 0 ? -size : size;
     const reflector = column.slice(row);

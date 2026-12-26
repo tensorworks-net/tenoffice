@@ -6,7 +6,7 @@ import { MAX_COLUMNS } from '../grid.ts';
 import type { CellFormat, ColumnInfo, Sheet, SheetView } from '../model.ts';
 import { isUnknown, keepText, mergeExtra, type Known } from './extra.ts';
 import {
-  attributesOf, escapeInline, flag, flagOn, integer, isYes, number, percent, plain, readFields, unescape, unless, words,
+  attributesOf, escapeInline, flag, flagOn, integer, isYes, number, percent, plain, readFields, refs, unescape, unless, words,
   writeFields, type Fields,
 } from './fields.ts';
 
@@ -47,7 +47,7 @@ export function readView(sheet: XmlElement): Pick<Sheet, 'view' | 'otherViews'> 
     ...(!isFrozen && (x > 0 || y > 0) && { split: { ...(x > 0 && { x: x / 20 }), ...(y > 0 && { y: y / 20 }) } }), // twentieths of a point
     ...(paneTopLeft && (x > 0 || y > 0) && { paneTopLeft }),
     ...(activeCell && activeCell !== 'A1' && { active: activeCell }),
-    ...(sqref && sqref !== (activeCell ?? 'A1') && { selection: sqref }),
+    ...(sqref && sqref !== (activeCell ?? 'A1') && { selection: refs.read(sqref) }),
   };
   return {
     ...(some(view) && { view }),
@@ -76,7 +76,7 @@ export function writeView({ view = {}, otherViews }: Pick<Sheet, 'view' | 'other
           xSplit: x || undefined, ySplit: y || undefined, topLeftCell: paneTopLeft, activePane: pane,
           state: isFrozen ? 'frozen' : undefined,
         }),
-      (pane || active !== 'A1' || selection !== 'A1') && xml('x:selection', { pane, activeCell: active, sqref: selection }),
+      (pane || active !== 'A1' || selection !== 'A1') && xml('x:selection', { pane, activeCell: active, sqref: refs.write(selection) }),
     ),
     otherViews !== undefined && { raw: otherViews },
   );
@@ -195,7 +195,7 @@ export function readProtectedRanges(sheet: XmlElement): Sheet['protectedRanges']
     const { name = '', sqref = '', ...rest } = element.attributes;
     return {
       name: unescape(name),
-      ranges: sqref,
+      ranges: refs.read(sqref),
       ...((Object.keys(rest).length > 0 || element.children.length > 0) && keepText({ ...element, attributes: rest })),
     };
   });
@@ -207,7 +207,7 @@ export const writeProtectedRanges = (list: Sheet['protectedRanges']): XmlElement
     ? xml(
         'x:protectedRanges', null,
         list.map(({ name, ranges, extra }) =>
-          mergeExtra(xml('x:protectedRange', { sqref: ranges, name: escapeInline(name) }), extra),
+          mergeExtra(xml('x:protectedRange', { sqref: refs.write(ranges), name: escapeInline(name) }), extra),
         ),
       )
     : undefined;
@@ -217,7 +217,7 @@ export const writeProtectedRanges = (list: Sheet['protectedRanges']): XmlElement
 export function readIgnoredErrors(sheet: XmlElement): Sheet['ignoredErrors'] {
   const errors = [...elements(child(sheet, 'x:ignoredErrors'), 'x:ignoredError')].map(
     ({ attributes: { sqref = '', ...kinds } }) => ({
-      ranges: sqref,
+      ranges: refs.read(sqref),
       kinds: Object.keys(kinds).filter((kind) => isYes(entryOf(kinds, kind)) && !isUnknown(kind)),
     }),
   );
@@ -229,7 +229,7 @@ export const writeIgnoredErrors = (list: Sheet['ignoredErrors']): XmlElement | u
     ? xml(
         'x:ignoredErrors', null,
         list.map(({ ranges, kinds }) =>
-          xml('x:ignoredError', { sqref: ranges, ...Object.fromEntries(kinds.map((kind) => [kind, true])) }),
+          xml('x:ignoredError', { sqref: refs.write(ranges), ...Object.fromEntries(kinds.map((kind) => [kind, true])) }),
         ),
       )
     : undefined;

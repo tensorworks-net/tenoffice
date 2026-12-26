@@ -11,15 +11,15 @@ export const ART = {
   text: 0xf00d, childAnchor: 0xf00f, anchor: 0xf010, client: 0xf011, moreOptions: 0xf121, lastOptions: 0xf122,
 } as const;
 
-// The records in some data, which they have to fill.
-export function artRecords(data: Uint8Array, tell: Tell, where = 'the drawings'): ArtRecord[] {
+// The records in some data, which they have to fill. `leaves`: kinds that hold no records, though their version says so.
+export function artRecords(data: Uint8Array, tell: Tell, where = 'the drawings', leaves?: ReadonlySet<number>): ArtRecord[] {
   const found: ArtRecord[] = [];
   let at = 0;
   while (at < data.length) {
     const length = u32(data, at + 4), type = u16(data, at + 2), first = u16(data, at), version = first & 15;
     if (at + HEAD + length > data.length) { tell('A record is longer than what it is in', `0x${type.toString(16)} in ${where}: ${length} of ${data.length - at - HEAD}`); break; }
     const own = data.subarray(at + HEAD, at + HEAD + length);
-    found.push({ type, version, instance: first >> 4, data: own, children: version === CONTAINER ? artRecords(own, tell, `0x${type.toString(16)}`) : [] });
+    found.push({ type, version, instance: first >> 4, data: own, children: version === CONTAINER && !leaves?.has(type) ? artRecords(own, tell, `0x${type.toString(16)}`, leaves) : [] });
     at += HEAD + length;
   }
   return found;

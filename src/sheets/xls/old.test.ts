@@ -121,6 +121,16 @@ test('Excel 95: a chart without a frame has the background of its object', async
   } } } }]);
 });
 
+test('Excel 3: a chart has its background, and a warning that its series are missing', async () => {
+  const warnings: string[] = [], { sheets: [sheet] } = await xls.read!(stream(
+    [0x209, (out) => out.u16(0).u16(0x20).u16(0)],
+    [C.Chart, (out) => out.u32(0).u32(0).u32(400 * 65536).u32(300 * 65536)], [C.Begin, () => {}], [C.End, () => {}],
+    END,
+  ), { onWarning: ({ message }) => warnings.push(message) });
+  expect(sheet!.drawings).toMatchObject([{ drawing: { type: 'chart', chart: { plots: [], series: [] } } }]);
+  expect(warnings).toEqual(['A chart of Excel 4 or earlier is shown without its series']);
+});
+
 test('Excel 95: a long note goes on in more records, which have no place', async () => {
   const note = (row: number, column: number, length: number, text: string): TestRecord =>
     [0x1c, (out) => out.u16(row).u16(column).u16(length).latin(text)];

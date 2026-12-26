@@ -176,7 +176,7 @@ export function resetLooks(document: unknown, selection: ChartSelection): Edit<C
     }
     for (const path of lettered(chart)) draft.patch([...at, ...path], { ...(path[0] !== 'axes' || path.length > 2 ? plain : { fill: undefined, effects: undefined }), paragraph: undefined, body: undefined });
     for (const path of [['title'], ['legend'], ['plotArea'], ...chart.axes.map((_, i) => ['axes', i, 'title'])]) if (draft.get([...at, ...path, 'layout'])) draft.set([...at, ...path, 'layout'], undefined);
-    draft.add(...setStyle(draft.document, { path: selection.path }, 'plain').ops);
+    draft.add(setStyle(draft.document, { path: selection.path }, 'plain').ops);
   });
 }
 
@@ -187,7 +187,7 @@ export function resetPart(document: unknown, selection: ChartSelection): Edit<Ch
   const { element, path } = selection;
   if (!element || element.element === 'shape') return element ? { ops: [], selection } : resetLooks(document, selection);
   const fresh = new Draft(document);
-  fresh.add(...resetLooks(document, { path }).ops);
+  fresh.add(resetLooks(document, { path }).ops);
   return onChart(document, selection, (draft, at, chart) => {
     const own = pathOf(chart, element), now = own && draft.get<object>([...at, ...own]), next: Readonly<Record<string, unknown>> = (own && fresh.get<object>([...at, ...own]) as Readonly<Record<string, unknown>> | undefined) ?? {};
     if (!own || !now) return;

@@ -62,8 +62,11 @@ export function deletion(text: RichText, from: number, to: number, filled = fals
   if (follower && !isParagraph(follower) && next.offset === 0) meet(follower, to, isUnmarkedEnd(text, to)); // text without a mark leaves an empty paragraph, as with one
   else if (joins && isParagraph(follower) && !follower.open) become(paragraphEnd(text, next.index));
   for (const offset of emptied) if (offset < from || offset >= to) splices.push({ at: offset, delete: 1 });
-  // Text that only a table has kept apart from what comes next stays apart from it, even if that is nothing any more.
-  return splices.length && isUnmarkedEnd(text, from) ? [{ at: from, insert: to === textLength(text) ? [newMark(), newMark()] : [newMark()] }, ...splices] : splices;
+  if (!splices.length) return splices;
+  // Where all of a last paragraph without a mark goes, it leaves an empty one, unless it was the only one.
+  if (from > 0 && !dangling && !kept.size && to === textLength(text) && isUnmarkedEnd(text, to)) splices.push({ at: to, insert: [newMark()] });
+  // Text that only a table has kept apart from what comes next stays apart from it.
+  return isUnmarkedEnd(text, from) ? [{ at: from, insert: [newMark()] }, ...splices] : splices;
 }
 
 // Takes out only the marker at an offset. Text that it has kept apart from what comes next stays apart from it.
@@ -159,7 +162,9 @@ const deleteToward = (document: unknown, selection: TextSelection, unit: Unit, d
   // At a table, an empty paragraph gives way; the table stays.
   if (step && unit !== 'text' && isBlockAt(text, step.from)) step = isParagraph(here) && !here.content.length ? { from: offset, to: offset + 1 } : undefined;
   if (!step) return { ops: [], selection };
-  const splices = deletion(text, step.from, step.to);
+  const all = deletion(text, step.from, step.to);
+  // If all goes that is behind text without a mark, that needs none to be apart from it.
+  const splices = unit === 'text' && direction > 0 && isUnmarkedEnd(text, offset) ? all.slice(1) : all;
   return splices.length ? after(path, text, splices, direction < 0 ? step.from : offset) : { ops: [], selection };
 };
 export const deleteBackward = (document: unknown, selection: TextSelection, unit: Unit = 'letter'): TextEdit => deleteToward(document, selection, unit, -1);

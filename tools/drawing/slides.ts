@@ -1,9 +1,10 @@
 // The drawings of a presentation's slides and nothing else of them: enough to look at how shapes are drawn without the
 // slides application. No layouts, no masters, no placeholders.
+import * as charts from '../../src/core/chart/chartml/part.ts';
 import { attribute, child, type XmlElement } from '../../src/core/package/xml.ts';
 import { Package } from '../../src/core/package/opc.ts';
+import type { OfficeDocument } from '../../src/core/document/document.ts';
 import type { Drawing, ListStyle, TextField } from '../../src/core/drawing/model.ts';
-import { loadPresets } from '../../src/core/drawing/geometry/presets.ts';
 import { OFFICE_THEME } from '../../src/core/drawing/office-theme.ts';
 import { MediaReader } from '../../src/core/drawing/ooxml/context.ts';
 import { readDrawings } from '../../src/core/drawing/ooxml/drawing.ts';
@@ -15,6 +16,7 @@ import type { Theme } from '../../src/core/drawing/theme.ts';
 import type { DrawingEnvironment } from '../../src/core/drawing/paint/environment.ts';
 import { asListStyle, shapeParagraphs } from '../../src/core/drawing/paint/paragraphs.ts';
 import { paintDrawings } from '../../src/core/drawing/paint/drawing.ts';
+import { loadPainters, paintingWith } from '../../src/core/drawing/paint/load.ts';
 import { paintScene, type Context } from '../../src/core/paint/canvas.ts';
 import type { Images, LoadedImage } from '../../src/core/paint/images.ts';
 import { decodeImage, fonts, paintOptions } from '../environment.ts';
@@ -28,9 +30,9 @@ export interface PlainSlide {
 }
 
 export async function readSlides(data: Uint8Array): Promise<PlainSlide[]> {
-  const source = Package.read(data), presets = await loadPresets(), main = '/ppt/presentation.xml', presentation = source.xml(main)!;
+  const source = Package.read(data), main = '/ppt/presentation.xml', presentation = source.xml(main)!;
   const size = child(presentation, 'p:sldSz'), emu = (name: string): number => Number(attribute(size, name)) / 12700;
-  const media = new MediaReader(source), context = (part: string) => ({ package: source, source: part, media });
+  const media = new MediaReader(source), context = (part: string) => ({ package: source, source: part, media, charts });
   const list = (parent: XmlElement, part: string): ListStyle | undefined => { const found = child(parent, 'p:defaultTextStyle'); return found && readListStyle(found, context(part)); };
   const defaults = list(presentation, main);
   const themePart = source.names.find((name) => /^\/ppt\/theme\/theme\d+\.xml$/.test(name)), theme: Theme = themePart ? readTheme(source.xml(themePart)!, context(themePart)) : OFFICE_THEME;
@@ -51,8 +53,9 @@ export async function readSlides(data: Uint8Array): Promise<PlainSlide[]> {
       images.set(id, { width: image.width, height: image.height, media: { type, data: bytes }, source: image as never });
     } catch { /* damaged pictures are left out */ }
   }
+  const painters = await loadPainters({ content: { slides, theme } } as unknown as OfficeDocument);
   const environment: DrawingEnvironment = {
-    fonts, theme, presets, colors: { theme: theme.colors },
+    fonts, theme, ...paintingWith(painters, media.media), colors: { theme: theme.colors },
     images: (id) => { const image = images.get(id); return image && { width: image.width * 0.75, height: image.height * 0.75 }; },
     tableStyle: (id) => tables[id],
     paragraphs: (text, { drawing, defaults: own, box, width }) => shapeParagraphs(text, {

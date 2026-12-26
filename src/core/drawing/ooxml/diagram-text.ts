@@ -39,7 +39,8 @@ export function withTextColors(shapes: XmlElement, { data, layout, colors }: Dia
   });
 }
 
-const changed = (parent: XmlElement, name: string, change: (element: XmlElement) => XmlElement): XmlElement =>
+// The same element with its children of a name changed.
+export const changed = (parent: XmlElement, name: string, change: (element: XmlElement) => XmlElement): XmlElement =>
   ({ ...parent, children: parent.children.map((node) => (isElement(node) && node.name === name ? change(node) : node)) });
 
 // The names of the boxes that a layout fills with text.

@@ -11,6 +11,7 @@
 // same as if one had.
 import { applyAll, get, type Op, type Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
+import { append } from '../../core/lists.ts';
 import { isMarker, Splices, textProblems, textsIn, type Splice } from '../../core/text/edit/index.ts';
 import { NO_LIST } from '../../core/text/properties.ts';
 import { blockStarts, embedAt, embeds, isParagraph, textLength, type Embed } from '../../core/text/text.ts';
@@ -35,10 +36,10 @@ export function repair(document: WordDocument, isMeant: (problem: Problem) => bo
     if (!problems.length) break;
     const splices = new Splices(), done: Op[] = [];
     for (const { path, fix } of problems) {
-      if ('ops' in fix) done.push(...fix.ops);
-      else splices.add(path, ...fix.splices);
+      if ('ops' in fix) append(done, fix.ops);
+      else splices.add(path, fix.splices);
     }
-    done.push(...splices.ops); // what is set stays where it is
+    append(done, splices.ops); // what is set stays where it is
     document = applyAll(document, done);
     for (const op of done) ops.push(op); // there may be more than a call takes
   }

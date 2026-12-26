@@ -10,6 +10,7 @@ export type Press =
   | { readonly does: 'tab' | 'delete'; readonly back: boolean } // 'delete' and Enter only for who does not leave them to the field
   | { readonly does: 'enter'; readonly held: 'command' | 'alt' }
   | { readonly does: 'escape' | 'all' | 'undo' | 'redo' | 'edit' }
+  | { readonly does: 'drawings' }          // Ctrl+Alt+5, as in Office: to the first drawing there is, and from there on with Tab
   | Extract<Input, { readonly does: 'toggle' }>;
 
 export type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>;
@@ -35,6 +36,7 @@ export function pressOf({ key, code, shiftKey, ctrlKey, altKey, metaKey }: KeyPr
   if (key === 'Enter' && (command || altKey)) return { does: 'enter', held: command ? 'command' : 'alt' };
   if (key === 'Escape') return { does: 'escape' };
   if (key === 'F2') return { does: 'edit' };
+  if (altKey && (mac ? code === 'Digit5' && metaKey : key === '5' && ctrlKey)) return { does: 'drawings' }; // where AltGr types another sign with it, it does that
   if (!command || altKey) return undefined;  // Ctrl and Alt together are AltGr, which types
   // On a keyboard for another script the key says a letter of that, and only its place which one of these it is.
   const letter = /^[a-z]$/i.test(key) ? key.toLowerCase() : /^Key([A-Z])$/.exec(code)?.[1]?.toLowerCase() ?? '';

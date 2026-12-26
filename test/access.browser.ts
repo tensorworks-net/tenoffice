@@ -67,6 +67,7 @@ try {
       const { violations, incomplete } = await page.evaluate('axe.run(document, { resultTypes: ["violations", "incomplete"], rules: { "color-contrast": { enabled: false } } })') as AxeResults;
       for (const { id, help, nodes } of violations) if (!AUTHORS.has(id)) fault(`${id}: ${help}`, `${path}: ${nodes.length}, ${nodes[0]!.html.slice(0, 200)} ${nodes[0]!.any.concat(nodes[0]!.all, nodes[0]!.none).map(({ message }) => message).join(' ')}`);
       for (const what of await page.evaluate('app.reached()') as string[]) fault('is not reached', `${path}: ${what}`);
+      for (const what of await page.evaluate('app.turned()') as string[]) fault('is not the same after another page', `${path}: ${what}`);
       const written = await page.evaluate('app.edits()') as Step[];
       steps.push(...written.map((step) => ({ ...step, path })));
       for (const { wrong } of written) if (wrong) { fault('after writing the elements are others than they would be', `${path}: ${wrong}`); break; }

@@ -7,6 +7,7 @@ import { frameStyle, writeDrawing } from '../../core/odf/shapes-write.ts';
 import { defined } from '../../core/odf/values.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { equal } from '../../core/equal.ts';
+import { append } from '../../core/lists.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';
 import type { Anchor, AnchorPosition, ClearingBreak, Comment, CommentStart, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, RawEmbed, Ruby, WordEmbed } from '../model.ts';
@@ -156,7 +157,7 @@ export class InlineWriter {
       marks.open++;
       return at + 1;
     }
-    nodes.push(...this.write(inner, nodes), xml('field:fieldmark-end'));
+    append(nodes, [...this.write(inner, nodes), xml('field:fieldmark-end')]);
     return end + 1;
   }
 
@@ -167,7 +168,7 @@ export class InlineWriter {
     if (end < 0 || control.kind === 'customXml' || control.kind === 'smartTag') return at + 1;
     const inner = content.slice(at + 1, end), [kept] = control.extra ? parseKept(control.extra) : [];
     if (kept?.name === 'text:drop-down') nodes.push(...this.#styled([writeDropDown(control, kept.attributes, shownText(inner))], inner[0]?.props ?? {}));
-    else if (kept?.name === 'field:fieldmark-start') nodes.push(kept, ...this.write(inner, nodes), xml('field:fieldmark-end'));
+    else if (kept?.name === 'field:fieldmark-start') append(nodes, [kept, ...this.write(inner, nodes), xml('field:fieldmark-end')]);
     else if (kept?.name === 'field:fieldmark') nodes.push(kept);
     else {
       const element = writeControl(control, kept?.name === 'loext:content-control' ? kept.attributes : {});

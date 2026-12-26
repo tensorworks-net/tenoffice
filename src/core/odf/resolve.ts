@@ -18,16 +18,16 @@ const recolored = <T>(value: T, color: Color): T => {
 
 export const fillFrom = (fill: Fill | undefined, color?: Color): Fill | undefined => (fill && color ? recolored(fill, color) : fill);
 
-export interface PlainLook { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects; readonly text: CharacterProps }
+export interface PlainLook { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects; readonly scene3d?: string; readonly text: CharacterProps }
 
-export function plainLook({ style, fill, line, effects }: ShapeLook, theme: Theme | undefined): PlainLook {
+export function plainLook({ style, fill, line, effects, scene3d }: ShapeLook, theme: Theme | undefined): PlainLook {
   const taken = <T>(value: T | undefined, color: Color | undefined): T | undefined => (value && color ? recolored(value, color) : value);
   const from = style?.fill && (style.fill.index > 1000 ? theme?.backgrounds[style.fill.index - 1001] : theme?.fills[style.fill.index - 1]);
   const styleFill = taken(from, style?.fill?.color), styleLine = taken(style?.line && theme?.lines[style.line.index - 1], style?.line?.color);
   const styleEffects = taken(style?.effect && theme?.effects[style.effect.index - 1], style?.effect?.color);
-  const shown = { fill: overStyle(fill, styleFill), line: styleLine || line ? { ...styleLine, ...line } : undefined, effects: effects ?? styleEffects };
+  const shown = { fill: overStyle(fill, styleFill), line: styleLine || line ? { ...styleLine, ...line } : undefined, effects: effects ?? styleEffects, scene3d: scene3d ?? styleEffects?.scene3d };
   return {
-    ...(shown.fill && { fill: shown.fill }), ...(shown.line && { line: shown.line }), ...(shown.effects && { effects: shown.effects }),
+    ...(shown.fill && { fill: shown.fill }), ...(shown.line && { line: shown.line }), ...(shown.effects && { effects: shown.effects }), ...(shown.scene3d && { scene3d: shown.scene3d }),
     text: style?.font ? { ...fontOf(style.font.role), ...(style.font.color && { color: style.font.color }) } : {},
   };
 }

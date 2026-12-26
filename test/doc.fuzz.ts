@@ -1,6 +1,7 @@
 // Damages binary Word documents of the corpus at random and reads them: `./dev node test/doc.fuzz.ts [part of a path]
-// [--format docx] [--seed <n>] [--seconds <n>]`. Those of another format are written as .doc first. Whatever is in a file, it is read, refused with a `DocumentError`, or has a warning; it is
-// written again if it was read; and none of it takes long.
+// [--format docx] [--seed <n>] [--seconds <n>]`. Those of another format are written as .doc first. Whatever is in a file, it is
+// read, refused with a `DocumentError`, or has a warning; if it was read it is written again, as a file that is as it should be
+// (test/strict/); and none of it takes long.
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -11,6 +12,7 @@ import type { WordDocument } from '../src/word/model.ts';
 import { write } from '../src/word/doc/write.ts';
 import { corpus, openDocument } from '../tools/documents.ts';
 import { LAB } from '../tools/corpus/source.ts';
+import { strictFile } from './strict/doc.ts';
 
 const { values: { format: wantedFormat = 'doc', seed = '1', seconds = '15' }, positionals: [wanted = ''] } = parseArgs({
   allowPositionals: true, options: { format: { type: 'string' }, seed: { type: 'string' }, seconds: { type: 'string' } },
@@ -53,7 +55,7 @@ async function dataOf(path: string): Promise<Uint8Array> {
 }
 while (performance.now() < end && files.length) {
   const { path } = some[random(some.length)]!, before = state, start = process.cpuUsage();
-  let damaged: Uint8Array, warned = false, step = 'reading';
+  let damaged: Uint8Array, written: Uint8Array | undefined, warned = false, step = 'reading';
   try { damaged = damage(await dataOf(path)); } catch { continue; } // it was damaged before
   counts.tried++;
   try {
@@ -61,7 +63,7 @@ while (performance.now() < end && files.length) {
     counts.read++;
     if (warned) counts.warned++;
     step = 'writing';
-    const written = write(document);
+    written = write(document);
     step = 'reading again';
     read(written);
   } catch (error) {
@@ -74,6 +76,7 @@ while (performance.now() < end && files.length) {
   }
   const { user, system } = process.cpuUsage(start), time = (user + system) / 1000; // the machine may be busy with other things
   if (time > SLOW) failures.set(`slow while ${step}: ${Math.round(time)} ms`, `${path} state ${before}`);
+  for (const { rule, detail } of written ? strictFile(written) : []) if (!failures.has(rule)) failures.set(rule, `${path} state ${before}: ${detail}`);
 }
 console.log(counts);
 for (const [problem, example] of failures) console.log(`${problem}\n    ${example}`);

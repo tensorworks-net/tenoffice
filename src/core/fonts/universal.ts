@@ -1,8 +1,9 @@
 // Shaping scripts whose syllables need no more than two things: features that make forms of the letters below and beside
 // each other, and vowels that are typed after the letter and stand before it. Tibetan, Javanese and their relatives.
 import { entryOf } from '../entries.ts';
-import { SYLLABLE_FORMS, type SyllableShaper } from './indic.ts';
+import type { SyllableShaper } from './indic.ts';
 import type { ShapedGlyph } from './lookups.ts';
+import { SYLLABLE_FORMS } from './scripts.ts';
 
 interface Rules { readonly starts: readonly (readonly [first: number, last: number])[]; readonly joiner?: number; readonly before: ReadonlySet<number> }
 

@@ -52,9 +52,10 @@ const place = (name: string): { readonly row: number; readonly column: number } 
 function writeSelection(records: RecordWriter, pane: number, { active = 'A1', selection }: SheetView): void {
   const { row, column } = place(active);
   const given = parseRanges(selection ?? active).filter(({ top, left }) => top <= LAST_ROW && left <= LAST_COLUMN).slice(0, 1300);
-  const ranges = given.length ? given : [{ top: row, bottom: row, left: column, right: column }];
-  const at = Math.max(0,
-    ranges.findIndex(({ top, bottom, left, right }) => row >= top && row <= bottom && column >= left && column <= right));
+  const found = given.findIndex(({ top, bottom, left, right }) => row >= top && row <= bottom && column >= left && column <= right);
+  // The active cell has to be in one of the ranges
+  const ranges = found >= 0 ? given : [...given, { top: row, bottom: row, left: column, right: column }];
+  const at = found >= 0 ? found : given.length;
   records.record(RECORD.Selection, (out) => {
     out.u8(pane).u16(row).u16(column).u16(at).u16(ranges.length);
     for (const { top, bottom, left, right } of ranges) {
@@ -104,7 +105,7 @@ export function writePage(records: RecordWriter, page: PageSetup): void {
   });
 }
 
-// What Excel 2007 added to headers and footers; it goes near the end of the sheet.
+// What Excel 2007 added to headers and footers.
 export function writeHeaderFooter(records: RecordWriter, { headerFooter }: PageSetup): void {
   if (!headerFooter) return;
   const {

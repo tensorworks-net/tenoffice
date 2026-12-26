@@ -4,7 +4,7 @@ import { entryOf } from '../../core/entries.ts';
 import { length, round, type Attributes } from '../../core/odf/values.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Paragraph, type RichText } from '../../core/text/text.ts';
-import type { Table, WordDocument, WordEmbed } from '../model.ts';
+import type { HeaderRoom, Table, WordDocument, WordEmbed } from '../model.ts';
 import { resolveParagraph } from '../resolve/index.ts';
 
 export type Kind = 'header' | 'footer';
@@ -30,7 +30,7 @@ function paragraphHeight(block: Paragraph, document: WordDocument): number {
   return Math.max(line, tall) + spacing(resolved.props.spaceBefore, line) + spacing(resolved.props.spaceAfter, line);
 }
 
-function heightOf({ blocks }: RichText, document: WordDocument): number {
+export function heightOf({ blocks }: RichText, document: WordDocument): number {
   let height = 0;
   for (const block of blocks) {
     if (isParagraph(block)) height += paragraphHeight(block, document);
@@ -39,13 +39,20 @@ function heightOf({ blocks }: RichText, document: WordDocument): number {
   return height;
 }
 
-// How much there is between the margin of the page and its text, by what style:header-footer-properties says.
-export function roomFor(kind: Kind, attributes: Attributes | undefined, stories: readonly RichText[], document: WordDocument): number {
+// The space below the last paragraph does not count.
+const lastSpace = ({ blocks }: RichText, document: WordDocument): number => {
+  const last = blocks.at(-1);
+  return isParagraph(last) ? spacing(resolveParagraph(document, last.props).props.spaceAfter, 12) : 0;
+};
+
+// What style:header-footer-properties says.
+export function readRoom(kind: Kind, attributes: Attributes | undefined): HeaderRoom {
   const own = (name: string): number | undefined => length(entryOf(attributes, name) ?? entryOf(attributes, name.replace('fo:', 'fo_:'))), fixed = own('svg:height'), least = own('fo:min-height') ?? 0;
   // The room between it and the text is part of the least height, and of what grows in it if it may.
   const dynamic = attributes?.['style:dynamic-spacing'] === 'true', gap = dynamic ? 0 : own(kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top') ?? 0;
-  if (fixed !== undefined) return fixed + gap;
-  return dynamic ? least : Math.max(least, Math.max(0, ...stories.map((story) => heightOf(story, document))) + gap);
+  return { least: round(fixed === undefined ? least : fixed + gap), gap: fixed === undefined ? round(gap) : 0 };
 }
 
-export const sameRoom = (a: number, b: number): boolean => Math.abs(round(a, 2) - round(b, 2)) < 0.02;
+// How much that is with one of these headers in it, about.
+export const roomWith = ({ least, gap }: HeaderRoom, stories: readonly RichText[], document: WordDocument): number =>
+  Math.max(least, Math.max(0, ...stories.map((story) => heightOf(story, document) - lastSpace(story, document))) + gap);

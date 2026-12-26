@@ -6,7 +6,7 @@ import { toNumber, toText } from '../coerce.ts';
 import { readNumber } from '../input.ts';
 import { roundTo } from '../shown.ts';
 import {
-  any, type At, eachValue, type Functions, fn, fnAt, integer, logical, matrix, number, omittable, optional, range, raw, scalar, strict, text, toMatrix, variadic, variadicAt,
+  any, type At, eachValue, type Functions, fn, fnAt, integer, logical, matrix, noLogical, number, omittable, optional, range, raw, scalar, text, toMatrix, variadic, variadicAt,
 } from '../signature.ts';
 import { CALC, isError, Matrix, NA, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { hasWildcards, wildcards } from './criteria.ts';
@@ -216,7 +216,7 @@ export const functions: Functions = {
     (start < 1 || count < 0 ? VALUE : fitting(source.slice(0, start - 1) + other + source.slice(start - 1 + count)))),
   REPLACEB: fn([text, integer, integer, text], (source, start, count, other) =>
     (start < 1 || count < 0 ? VALUE : byteSlice(source, 0, start - 1) + other + byteSlice(source, start - 1 + count, Math.max(start - 1 + count, bytesOf(source))))),
-  SUBSTITUTE: fn([text, text, text, optional(strict(integer))], (source, old, other, instance) => {
+  SUBSTITUTE: fn([text, text, text, optional(noLogical(integer))], (source, old, other, instance) => {
     if (instance !== undefined && instance < 1) return VALUE;
     if (old === '') return source;
     if (instance === undefined) return fitting(source.replaceAll(old, () => other));
@@ -246,7 +246,10 @@ export const functions: Functions = {
   JIS: fn([text], toFull),
   PHONETIC: fn([text], (source) => source),
   ROT13: fn([text], (source) => source.replace(/[a-z]/gi, (char) => String.fromCharCode(char.charCodeAt(0) + (/[a-m]/i.test(char) ? 13 : -13)))),
-  ENCODEURL: fn([text], (source) => fitting(encodeURIComponent(source.toWellFormed()).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`))),
+  ENCODEURL: fn([text], (source) => {
+    const result = encodeURIComponent(source.toWellFormed()).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+    return result.length < LONGEST ? result : VALUE; // one less than elsewhere
+  }),
 
   VALUE: fnAt([any], (at, value) => {
     if (typeof value === 'boolean') return VALUE;
@@ -282,7 +285,7 @@ export const functions: Functions = {
       result += (count ? between[(count - 1) % between.length] ?? '' : '') + part;
       count++;
     });
-    return failure ?? fitting(result);
+    return failure ?? (result.length > LONGEST ? CALC : result);
   }),
   TEXTBEFORE: beside(true),
   TEXTAFTER: beside(false),

@@ -4,31 +4,46 @@
 import { findStorage } from '../../src/core/package/cfb.ts';
 import { open } from '../../src/word/doc/open.ts';
 import { ART, artRecords, checkDrawing, checkEntries, checkGroup, FLAG } from './art.ts';
+import { checkCfb } from './cfb.ts';
 import { checkFib, type DocStreams, type Fib, type Tell } from './fib.ts';
 import { checkAnchors, checkParts, type Shapes } from './parts.ts';
 import { checkStylesAndLists } from './styles.ts';
 import { checkText, isOn, valueOf, type TextOf } from './text.ts';
-import { i16, i32, u16, u32, type Modification } from './values.ts';
-
-export function strictFile(data: Uint8Array, password?: string): Problem[] {
-  const { file, streams } = open(data, password === undefined ? {} : { password }), pool = file && findStorage(file, 'ObjectPool');
-  return strictDoc({ ...streams, ...(pool && { objects: new Set(pool.entries.keys()) }) });
-}
+import { CODE, i16, i32, u16, u32, type Modification } from './values.ts';
 
 export interface Problem { readonly rule: string; readonly detail?: string }
 
-export function strictDoc(streams: DocStreams): Problem[] {
-  const found = new Map<string, Problem>();
+export function strictFile(data: Uint8Array, password?: string): Problem[] {
+  const { file, streams } = open(data, password === undefined ? {} : { password }), pool = file && findStorage(file, 'ObjectPool'), found = new Map<string, Problem>();
   // Each rule once, with the first example.
   const tell: Tell = (rule, detail) => { if (!found.has(rule)) found.set(rule, { rule, ...(detail !== undefined && { detail: String(detail) }) }); };
+  checkCfb(data, tell);
+  checkDoc({ ...streams, ...(pool && { objects: new Set(pool.entries.keys()) }) }, tell);
+  return [...found.values()];
+}
+
+function checkDoc(streams: DocStreams, tell: Tell): void {
   const fib = checkFib(streams, tell);
-  if (!fib) return [...found.values()];
+  if (!fib) return;
   const text = checkText(streams, fib, tell), counts = checkParts(streams, fib, text, tell), looks = new Set<readonly Modification[]>();
   for (let at = 0; at < text.length; at++) looks.add(text.look(at));
   checkStylesAndLists(streams.table, fib, text, looks, counts, tell);
+  checkSettings(fib, [...looks, ...text.paragraphs.map(({ look }) => look)], tell);
   checkAnchors(fib, text, checkDrawings(streams, fib, tell), tell);
   checkData(streams, text, tell);
-  return [...found.values()];
+}
+
+// What the settings say that the document may have, by the bit that has to be set for each modification ([MS-DOC] 2.7.5).
+const MAY_HAVE = [
+  [504 * 8 + 3, 'fMaybeFitText', ['CFitText']], [504 * 8 + 29, 'fMaybeFEL', ['CFELayout']], [504 * 8 + 30, 'fCharLineUnits', ['PDxcLeft', 'PDxcLeft1', 'PDxcRight', 'PDylBefore', 'PDylAfter']],
+] as const;
+function checkSettings(fib: Fib, looks: readonly (readonly Modification[])[], tell: Tell): void {
+  const settings = fib.part('settings'), codes = new Set(looks.flatMap((look) => look.flatMap(({ code, value }) => (value.some(Boolean) ? [code] : []))));
+  if (settings.length < 544) return;
+  for (const [bit, name, users] of MAY_HAVE) {
+    const used = users.find((user) => codes.has(CODE[user]!));
+    if (used && !(settings[bit >> 3]! & (1 << (bit & 7)))) tell('The settings say that the document does not have what it has', `${name}: ${used}`);
+  }
 }
 
 const NO_SHAPES: Shapes = { shapes: new Set(), boxes: new Map() }, TEXT_ID = 0x80;

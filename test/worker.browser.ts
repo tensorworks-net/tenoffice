@@ -1,8 +1,9 @@
 // Whether everything runs in a worker of a browser, and what it saves the page: for how long at a time that can do nothing
 // else while a file is opened, laid out and saved.
 //
-//   ./dev long node test/worker.browser.ts                       the ten documents that take longest to read, and 100,000 rows
-//   ./dev node test/worker.browser.ts <parts of paths>           others
+//   ./dev light node test/worker.browser.ts sales.xlsx book.docx   100,000 rows and 1,000 pages that are made for it
+//   ./dev long node test/worker.browser.ts                         the ten documents that take longest to read, and those
+//   ./dev node test/worker.browser.ts <parts of paths>             others
 //   … --browser firefox (or webkit)
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -14,6 +15,7 @@ import { sheetOfSales } from '../examples/sheets/export.ts';
 import { write } from '../src/index.ts';
 import { isBrowser, openBrowser } from '../tools/browser.ts';
 import { findDocuments } from '../tools/documents.ts';
+import { book } from './book.ts';
 
 const SLOWEST = ['word-stops-font-italic-widths', 'word-stops-font-widths', 'LargeDocument', 'bug65649', 'word-stops-more-widths-office', 'tdf122780', 'Find-and-Replace Template', '0087-docx', 'word-italic-widths', 'word-character-widths'];
 
@@ -36,12 +38,12 @@ const browser = await openBrowser(name);
 let failed = false;
 console.log('milliseconds: how long it took, and for how long at a time the page could do nothing else');
 console.log(['read in a worker', 'laid out in pauses', 'saved in a worker', '| read on the page', 'saved there', 'copying', 'and a letter', 'pages', 'KB'].map((title) => title.padStart(19)).join(''));
-const ROWS = 'sales.xlsx';
-for (const wanted of positionals.length ? positionals : [...SLOWEST, ROWS]) {
-  const [found] = wanted === ROWS ? [{ path: ROWS }] : await findDocuments(wanted);
+const MADE = new Map([['sales.xlsx', () => write(sheetOfSales())], ['book.docx', () => write(book(1000))]]);
+for (const wanted of positionals.length ? positionals : [...SLOWEST, ...MADE.keys()]) {
+  const make = MADE.get(wanted), [found] = make ? [{ path: wanted }] : await findDocuments(wanted);
   if (!found) { failed = true; console.log('not there:', wanted); continue; }
   const url = `/${encodeURIComponent(found.path.split('/').at(-1)!)}`, page = await browser.newPage();
-  files.set(url, () => (wanted === ROWS ? write(sheetOfSales()) : readFile(found.path)));
+  files.set(url, () => make?.() ?? readFile(found.path));
   page.on('pageerror', (error) => { failed = true; console.log(error.stack); });
   await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
   await page.waitForFunction('globalThis.app');

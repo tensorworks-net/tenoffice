@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type Paragraph } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
-import type { Note, Table, WordDocument } from '../model.ts';
+import type { MathEmbed, Note, Table, WordDocument } from '../model.ts';
 import { labelsOf } from '../resolve/index.ts';
 import { markdownToHtml } from '../../core/markdown/html.ts';
 import { escapeText } from '../../core/markdown/inlines.ts';
@@ -173,7 +173,8 @@ test('text never becomes a link, a picture or HTML by what is around it', async 
 test('formulas stand between dollar signs, prices do not', () => {
   const html = (source: string): string => markdownToHtml(source, { math: true }).trim(), inline = (latex: string): string => `<span class="math inline">\\(${latex}\\)</span>`, display = (latex: string): string => `<span class="math display">\\[${latex}\\]</span>`;
   expect(html('a $x_1*y*z$, $\\$5$ and $`a<b`$.')).toBe(`<p>a ${inline('x_1*y*z')}, ${inline('\\$5')} and ${inline('a&lt;b')}.</p>`);
-  expect(html('$5 and $6, US$5 or US$x, $ x $, \\$a$')).toBe('<p>$5 and $6, US$5 or US$x, $ x $, $a$</p>');
+  expect(html('$5 and $6, US$5 or US$x')).toBe('<p>$5 and $6, US$5 or US$x</p>');
+  expect(html('$ x $\n\n\\$a$')).toBe('<p>$ x $</p>\n<p>$a$</p>');
   expect(html('so $$\\sum x$$ is')).toBe(`<p>so ${display('\\sum x')} is</p>`);
   expect(html('text\n$$\na\n\n- b\n=\n$$\nmore')).toBe(`<p>text</p>\n<p>${display('a\n\n- b\n=')}</p>\n<p>more</p>`);
   expect(html('$$ x\n+ y $$')).toBe(`<p>${display('x\n+ y')}</p>`);
@@ -184,7 +185,7 @@ test('formulas stand between dollar signs, prices do not', () => {
 
 test('formulas are equations of the document, and formulas again', async () => {
   const document = read('Let $a^2$ be\n\n$$\n\\frac{a}{b}\n$$');
-  expect(paragraphs(document).flatMap(({ content }) => content).filter(({ embed }) => embed?.type === 'math').map(({ embed }) => embed!.display)).toEqual([undefined, 'center']);
+  expect(paragraphs(document).flatMap(({ content }) => content).filter(({ embed }) => embed?.type === 'math').map(({ embed }) => (embed as MathEmbed).display)).toEqual([undefined, 'center']);
   const source = 'Let $a^{2}$ be $\\frac{a}{b}$. Not $`x`$2, and \\$5 or \\$x\\$.\n\n$$\\sum_{i = 0}^{n} i$$\n\n| $\\left| x \\right|$ | b |\n| --- | --- |\n| c | d |\n';
   const once = await again(source);
   expect(await again(once)).toBe(once);

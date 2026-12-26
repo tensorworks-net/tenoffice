@@ -4,11 +4,11 @@ import type { Color } from '../../core/color.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import type { PathData } from '../../core/paint/scene.ts';
 import type { Presentation, TimeNode, TimeTarget, TimeValue, Timing } from '../model.ts';
-import { remember } from '../resolve/remember.ts';
+import { Memory, remember } from '../resolve/remember.ts';
 import { aspectOf, MASKS, wheel, without, type Mask } from './masks.ts';
 import { parseFormula } from './formula.ts';
 import { alongMotion } from './motion.ts';
-import { actsAt, behaviorsOf, pieceOf, type Act, type Moment, type Pieces } from './timeline.ts';
+import { actsAt, behaviorsOf, pieceOf, stepsOver, type Act, type Moment, type Pieces } from './timeline.ts';
 
 export interface Look {
   readonly visible: boolean;
@@ -71,55 +71,80 @@ export const isAtRest = ({ visible, opacity, x, y, scaleX, scaleY, rotation, mas
 
 type Draft = { -readonly [K in keyof Look]: Look[K] } & { path?: readonly [number, number]; center?: { x?: number; y?: number } };
 
-export function stateAt(presentation: Presentation, timing: Timing | undefined, moment: Moment, { boxOf, pieces }: StateOptions): SlideState {
-  const drafts = new Map<string, { readonly target: TimeTarget; readonly look: Draft }>(), media: Record<string, MediaState> = {}, commands: Act[] = [];
-  const draftOf = (target: TimeTarget): Draft => {
-    const key = keyOf(target);
-    let found = drafts.get(key);
-    if (!found) drafts.set(key, found = { target, look: { ...AT_REST } });
-    return found.look;
-  };
-  for (const target of enteringOf(timing)) for (const one of eachOf(target)) draftOf(one).visible = false;
-  // Where letters or words take their turns each has a look of its own, within that of the whole. Those that wait are there
-  // or not as the whole was.
-  const inTurns = new Map<Draft, { readonly among: readonly TimeTarget[]; readonly keys: ReadonlySet<string> }>();
-  const isThere = (keys: ReadonlySet<string>): boolean => [...keys].some((key) => drafts.get(key)?.look.visible);
-  const takeTurns = (whole: TimeTarget, among: readonly TimeTarget[]): void => {
-    for (const look of eachOf(whole).map(draftOf)) {
-      const before = inTurns.get(look);
-      if (before?.among === among) continue;
-      const wasThere = before ? isThere(before.keys) : look.visible, { targets, keys } = turnsOf(among, whole);
-      for (const key of before?.keys ?? []) if (!keys.has(key)) drafts.delete(key);
-      for (const piece of targets) if (!drafts.has(keyOf(piece))) draftOf(piece).visible = wasThere;
-      inTurns.set(look, { among, keys });
-      look.visible = true;
-    }
-  };
-  for (const act of actsAt(timing, moment, pieces)) {
-    const { target, node, among } = act;
-    if (target?.shape === undefined) continue;
-    if (among && node.target) takeTurns(node.target, among);
-    if (node.type === 'command') { commands.push(act); continue; }
-    for (const one of eachOf(target)) {
-      const box = boxOf(one) ?? { x: 0, y: 0, width: 0, height: 0 }, look = draftOf(one);
-      // Shown or hidden as a whole again.
-      if (node.type === 'set' && node.attribute?.includes('style.visibility')) {
-        for (const key of inTurns.get(look)?.keys ?? []) drafts.delete(key);
-        inTurns.delete(look);
-      }
-      apply(act, look, box, presentation);
-    }
-  }
-  for (const [whole, { keys }] of inTurns) if (!isThere(keys)) whole.visible = false;
+// Everything's look while it is being worked out, by keyOf.
+interface Stage {
+  readonly looks: Map<string, { readonly target: TimeTarget; readonly look: Draft }>;
+  // Where letters or words take their turns each has a look of its own, within that of the whole, which is the key here.
+  readonly turns: Map<string, { readonly among: readonly TimeTarget[]; readonly keys: ReadonlySet<string> }>;
+}
+
+export function stateAt(presentation: Presentation, timing: Timing | undefined, moment: Moment, options: StateOptions): SlideState {
+  const { pieces } = options, over = stepsOver(timing, moment, pieces);
+  const play = (stage: Stage, from: number, to?: number): readonly Act[] => playOn(stage, actsAt(timing, moment, pieces, from, to), presentation, options);
+  const afterwards = (): Stage => { const stage = stageFor(timing); play(stage, 0, over); return stage; };
+  // What is over is worked out once, however many frames there are after it.
+  const stage = timing && over ? copied(stagesOver.get([options, timing, over, presentation], afterwards)) : stageFor(timing);
+  const commands = play(stage, over), media: Record<string, MediaState> = {}, shapes: Record<string, ShapeDraft> = {};
+  for (const [whole, { keys }] of stage.turns) { const all = stage.looks.get(whole); if (all && !isThere(stage, keys)) all.look.visible = false; }
   // The click on a film may have come before one on the slide.
-  for (const { node, target, since } of commands.sort((a, b) => b.since - a.since)) { const shape = target!.shape!; setEntry(media, shape, played(entryOf(media, shape), node, since)); }
-  const shapes: Record<string, ShapeDraft> = {};
-  for (const { target, look: { path, center: _, ...look } } of drafts.values()) {
+  for (const { node, target, since } of commands.toSorted((a, b) => b.since - a.since)) { const shape = target!.shape!; setEntry(media, shape, played(entryOf(media, shape), node, since)); }
+  for (const { target, look: { path, center: _, ...look } } of stage.looks.values()) {
     const done: Look = path ? { ...look, x: look.x + path[0], y: look.y + path[1] } : look;
     place(entryOf(shapes, target.shape!) ?? setEntry(shapes, target.shape!, { ...AT_REST }), target, done);
   }
   return { shapes, media };
 }
+
+const stagesOver = new Memory<Stage>();
+const copied = ({ looks, turns }: Stage): Stage => ({ looks: new Map(Array.from(looks, ([key, { target, look }]) => [key, { target, look: { ...look } }])), turns: new Map(turns) });
+
+function stageFor(timing: Timing | undefined): Stage {
+  const stage: Stage = { looks: new Map(), turns: new Map() };
+  for (const target of enteringOf(timing)) for (const one of eachOf(target)) lookOf(stage, one).visible = false;
+  return stage;
+}
+
+function lookOf({ looks }: Stage, target: TimeTarget): Draft {
+  const key = keyOf(target);
+  let found = looks.get(key);
+  if (!found) looks.set(key, found = { target, look: { ...AT_REST } });
+  return found.look;
+}
+const isThere = ({ looks }: Stage, keys: ReadonlySet<string>): boolean => [...keys].some((key) => looks.get(key)?.look.visible);
+
+// Those that wait for their turn are there or not as the whole was.
+function takeTurns(stage: Stage, whole: TimeTarget, among: readonly TimeTarget[]): void {
+  for (const one of eachOf(whole)) {
+    const before = stage.turns.get(keyOf(one));
+    if (before?.among === among) continue;
+    const look = lookOf(stage, one), wasThere = before ? isThere(stage, before.keys) : look.visible, { targets, keys } = turnsOf(among, whole);
+    for (const key of before?.keys ?? []) if (!keys.has(key)) stage.looks.delete(key);
+    for (const piece of targets) if (!stage.looks.has(keyOf(piece))) lookOf(stage, piece).visible = wasThere;
+    stage.turns.set(keyOf(one), { among, keys });
+    look.visible = true;
+  }
+}
+
+// Gives back what is to happen to films and sounds, which depends on all that has.
+function playOn(stage: Stage, acts: Iterable<Act>, presentation: Presentation, { boxOf }: StateOptions): readonly Act[] {
+  const commands: Act[] = [];
+  for (const act of acts) {
+    const { target, node, among } = act;
+    if (target?.shape === undefined) continue;
+    if (among && node.target) takeTurns(stage, node.target, among);
+    if (node.type === 'command') { commands.push(act); continue; }
+    for (const one of eachOf(target)) {
+      // Shown or hidden as a whole again.
+      if (node.type === 'set' && node.attribute?.includes('style.visibility')) {
+        for (const key of stage.turns.get(keyOf(one))?.keys ?? []) stage.looks.delete(key);
+        stage.turns.delete(keyOf(one));
+      }
+      apply(act, lookOf(stage, one), boxOf(one) ?? NO_BOX, presentation);
+    }
+  }
+  return commands;
+}
+const NO_BOX: Box = { x: 0, y: 0, width: 0, height: 0 };
 
 // ---- targets ----
 

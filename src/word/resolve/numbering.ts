@@ -70,6 +70,7 @@ function carryOver(document: WordDocument, { text, labels }: Counted, { blocks }
     const counts = ({ rows }: Table): boolean => edit.rows.some((r) => countsIn(document, rows[r]!));
     if (!counts(edit.before) && !counts(blocks[from] as Table)) return labels;
   }
+  if (!from && !same) return undefined;    // another text, such as that of one cell of it
 
   const [before, after] = [counting(document, old, from, until), counting(document, blocks, from, until + moved)];
   if (before.length !== after.length || before.some(({ what }, i) => what !== after[i]!.what)) return undefined;

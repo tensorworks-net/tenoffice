@@ -1,6 +1,7 @@
 // Single cells that come and go, while others move over to where they were or make room for them. Where that would tear
 // merged cells apart, nothing is done. Like merging, it is not tracked.
 import type { Op } from '../../../core/document/op.ts';
+import { maxOf } from '../../../core/lists.ts';
 import type { TextEdit, TextSelection } from '../../../core/text/edit/index.ts';
 import type { GridCell } from '../../layout/grid.ts';
 import type { TableCell, TableRow, WordDocument } from '../../model.ts';
@@ -32,7 +33,7 @@ export function insertCells(document: WordDocument, selection: TextSelection, sh
     const { path, table, grid, width, rect: { top, bottom, left, right } } = cells, first = indexAt(grid[top]!, left);
     if (shift === 'down') return { untracked: true, ops: isEven(cells) ? moveColumn(cells, bottom - top, table.rows.length + bottom - top) : [], selection: inCell(path, top, first) };
     if (isTorn(cells)) return [];
-    const wider = Math.max(width, ...grid.slice(top, bottom).map((places) => endOf(places) + right - left));
+    const wider = maxOf(grid.slice(top, bottom).map((places) => endOf(places) + right - left), width);
     const ops: Op[] = wider > table.columns.length ? [{ path: [...path, 'columns'], at: table.columns.length, remove: 0, insert: Array.from({ length: wider - table.columns.length }, (_, i) => table.columns[left + (i % (right - left))] ?? 36) }] : [];
     for (const [r, places] of grid.entries()) {
       const isIn = r >= top && r < bottom, from = indexAt(places, left), chosen = isIn ? table.rows[r]!.cells.slice(from, indexAt(places, right)) : [];

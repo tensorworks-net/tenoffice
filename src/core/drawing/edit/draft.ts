@@ -22,8 +22,8 @@ export class Draft<D> {
     return get(this.#document, path) as T | undefined;
   }
 
-  add(...ops: readonly Op[]): void {
-    for (const op of ops) {
+  add(...ops: readonly (Op | readonly Op[])[]): void {
+    for (const op of ops.flat()) {
       this.#document = apply(this.#document, op);
       this.ops.push(op);
     }
@@ -60,7 +60,7 @@ export class Draft<D> {
   turn(path: Path, next: unknown): void {
     const old = this.get<unknown>(path);
     if (equal(old, next)) return;
-    if (isRichText(old) && isRichText(next)) return this.add(...reformat(path, old, next));
+    if (isRichText(old) && isRichText(next)) return this.add(reformat(path, old, next));
     if (Array.isArray(old) && Array.isArray(next)) return this.become(path, next);
     if (!isPlain(old) || !isPlain(next) || isAnother(old, next)) return this.set(path, next);
     for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) this.turn([...path, key], entryOf(next, key));

@@ -4,6 +4,7 @@ import type { DrawingTable, DrawingTableCell, DrawingTableRow, Frame, TableFrame
 import { cellText } from '../drawing/paint/table.ts';
 import { entryOf } from '../entries.ts';
 import { equal } from '../equal.ts';
+import { maxOf } from '../lists.ts';
 import { elements, isElement, xml, type XmlElement } from '../package/xml.ts';
 import type { CharacterProps } from '../text/properties.ts';
 import { isParagraph, type RichText } from '../text/text.ts';
@@ -45,7 +46,7 @@ export function readDrawingTable(element: XmlElement, frame: Frame, input: OdfIn
     const height = length(look['style:row-height'] ?? look['style:min-row-height']) ?? 0;
     for (let i = Math.min(integer(attributes['table:number-rows-repeated']) ?? 1, MOST_ROWS - found.length); i > 0; i--) found.push({ height, cells });
   }
-  const count = Math.max(columns.length, ...found.map(({ cells }) => cells.length), 1), known = columns.reduce((sum, { width }) => sum + (width ?? 0), 0), open = count - columns.filter(({ width }) => width !== undefined).length;
+  const count = maxOf(found.map(({ cells }) => cells.length), Math.max(columns.length, 1)), known = columns.reduce((sum, { width }) => sum + (width ?? 0), 0), open = count - columns.filter(({ width }) => width !== undefined).length;
   const share = open ? Math.max(0, frame.width - known) / open : 0, { attributes } = element;
   const flag = (name: string): true | undefined => (attributes[`table:use-${name}-styles`] === 'true' ? true : undefined);
   const parts = defined<NonNullable<DrawingTable['parts']>>({

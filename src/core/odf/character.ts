@@ -286,7 +286,8 @@ const combine: TextCodec = {
   write({ eastAsianLayout: layout }, out) {
     if (!layout) return;
     out['style:text-combine'] = layout.combine ? 'lines' : layout.upright ? 'letters' : 'none';
-    if (layout.combine && layout.combine !== 'none') [out['style:text-combine-start-char'], out['style:text-combine-end-char']] = BRACKETS[layout.combine];
+    const [start, end] = entryOf(BRACKETS, layout.combine ?? 'none') ?? BRACKETS.none;
+    if (start) [out['style:text-combine-start-char'], out['style:text-combine-end-char']] = [start, end];
   },
 };
 

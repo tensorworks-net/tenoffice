@@ -1,6 +1,7 @@
 // What a presentation has besides text and shapes (MS-PPT 2.10 and 2.4.16): embedded documents, controls, links, videos
 // and sounds. They are in lists of the document; shapes and texts refer to them by number.
 import type { Media, Warning } from '../../core/document/document.ts';
+import { urlOf } from '../../core/ole/addresses.ts';
 import { ArtPictures } from '../../core/ole/art/index.ts';
 import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
 import { isCfb, readCfb, readStream } from '../../core/package/cfb.ts';
@@ -74,7 +75,7 @@ function readLink(parts: readonly OleRecord[]): Hyperlink & { readonly slide?: n
   const target = stringAt(parts, 1) ?? (stringAt(parts, 3) ? undefined : addressIn(stringAt(parts, 0))), location = stringAt(parts, 3), slide = SLIDE.exec(location ?? '');
   if (!target && slide) return { slide: Number(slide[1]) };
   if (!target) return location ? { anchor: location } : {};
-  return { url: target + (location ? `#${location}` : '') };
+  return { url: urlOf(target) + (location ? `#${location}` : '') };
 }
 
 // PowerPoint 97 has only the text for what was typed as an address.
@@ -111,7 +112,7 @@ export function readAction(interactive: OleRecord, { links }: Objects, places: P
   const name = stringAt(parts, NAME) ?? stringAt(parts, 0), { slide: number, ...plain } = link ?? {};
   switch (action) {
     case 1: return name ? { action: `ppaction://macro?name=${encodeURI(name)}` } : undefined;
-    case 2: return name ? { url: name, action: 'ppaction://program' } : undefined;
+    case 2: return name ? { url: urlOf(name), action: 'ppaction://program' } : undefined;
     case 3: return jump ? { action: jump } : undefined;
     case 4: {
       if (LINKED_JUMPS[to]) return { ...(plain.tooltip && { tooltip: plain.tooltip }), action: LINKED_JUMPS[to] };
@@ -185,7 +186,7 @@ type ReadMedia = (parts: readonly OleRecord[], sounds: ReadonlyMap<number, Sound
 const linked = (kind: MediaObject['kind']): ReadMedia => (list) => {
   const inner = kind === 'video' ? findRecord(list, T.ExVideo) : undefined, parts = inner ? records(inner) : list;
   const atom = findRecord(parts, T.ExMedia), path = findRecord(parts, T.String) && stringAt(parts, findRecord(parts, T.String)!.instance);
-  return atom && { id: u32(atom, 0), object: { kind, ...(path && { url: path }), ...flagsOf(atom) } };
+  return atom && { id: u32(atom, 0), object: { kind, ...(path && { url: urlOf(path) }), ...flagsOf(atom) } };
 };
 const flagsOf = (atom: OleRecord): Pick<MediaObject, 'loop' | 'rewind'> => ({ ...(atom.data[4]! & 1 && { loop: true }), ...(atom.data[4]! & 2 && { rewind: true }) });
 

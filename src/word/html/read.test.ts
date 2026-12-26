@@ -250,6 +250,36 @@ test('Word: sections, with headers from the page', () => {
   expect(paragraphs(document.headers['h1']!).map(textOf)).toEqual(['top']);
 });
 
+// Each item is in a list of its own there, and what it belongs to is said beside that.
+const webItem = (level: number, position: number, format: number, text: string): string => `<div><ol start="${position}" style="margin:0"><li data-listid="3" data-aria-level="${level}" data-aria-posinset="${position}" style="margin:0 0 0 ${24 * level}px"
+  data-list-defn-props="{&quot;335552541&quot;:0,&quot;335559683&quot;:${level - 1},&quot;335559685&quot;:${720 * level},&quot;335559991&quot;:360,&quot;469769242&quot;:[65533,${format},46],&quot;469777803&quot;:&quot;left&quot;,&quot;469777804&quot;:&quot;%${level}.&quot;}"
+  ><p style="margin:0"><span>${text}</span><span data-ccp-props="{&quot;201341983&quot;:0,&quot;335559739&quot;:160,&quot;335559740&quot;:276}">&nbsp;</span></p></li></ol></div>`;
+
+test('Word on the web: lists that are taken apart, and what is said of a paragraph at its end', () => {
+  const source = webItem(1, 3, 0, 'a') + webItem(2, 1, 4, 'b') + webItem(2, 2, 4, 'c') + webItem(1, 4, 0, 'd'), document = read(source), all = paragraphs(document.body);
+  expect(signs(source)).toEqual(['3.', 'a.', 'b.', '4.']);
+  expect(all.map(textOf)).toEqual(['a', 'b', 'c', 'd']);
+  expect(new Set(all.map(({ props }) => props.list!.id)).size).toBe(1);
+  expect(all[0]!.props).toMatchObject({ spaceAfter: 8, lineSpacing: { multiple: 1.15 } });
+  expect(resolveParagraph(document, all[1]!.props, labelsOf(document, document.body).paragraphs.get(1)?.level).props).toMatchObject({ indentStart: 72, indentFirst: -18 });
+  expect(first('<p role="heading" aria-level="2">x</p>').props.style).toBe('Heading2');
+});
+
+test('items without a list have a bullet, as in browsers', () => {
+  expect(signs('<div><li>a</li> <li>b</li>c</div>')).toEqual(['\uf0b7', '\uf0b7', undefined]);
+});
+
+test('chats: a formula once, and code without the bar above it', () => {
+  const { body } = read('<p>so <span class="katex"><span class="katex-mathml"><math><semantics><mi>a</mi><annotation encoding="application/x-tex">a</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span>a</span></span></span></p>'
+    + '<pre><div><div>python</div><button>Copy</button><div><code>x = 1\ny</code></div></div></pre><p><mjx-container><svg></svg><mjx-assistive-mml><math><mi>b</mi></math></mjx-assistive-mml></mjx-container> <span class="math inline">\\(c^2\\)</span>');
+  expect(paragraphs(body).map(textOf)).toEqual(['so <math>', 'x = 1', 'y', '<math> <math>']);
+});
+
+test('links have the color that the page has for them', () => {
+  expect(first('<body link="#0563C1"><p><a href="b">x</a>').content[0]!.props.color).toEqual({ rgb: '0563C1' });
+  expect(paragraphs(read('<a href=" java&#10;script:x()">a</a><a href="data:text/html,x">b</a>').body)[0]!.content.map(({ props }) => props.link)).toEqual([undefined]);
+});
+
 test('Google Docs: a bold element around everything that is not bold', () => {
   const [one, , three, four] = paragraphs(read('<meta charset="utf-8"><b style="font-weight:normal" id="docs-internal-guid-1"><p style="margin-top:0pt;margin-bottom:0pt"><span style="font-weight:400;white-space:pre-wrap">a  b </span></p><br><ul style="margin-top:0;margin-bottom:0"><li style="list-style-type:disc"><p style="margin-top:0pt;margin-bottom:0pt">c</p></li><ul><li style="list-style-type:circle;margin-left: 36pt"><p style="margin-top:0pt;margin-bottom:0pt">d</p></li></ul></ul></b><br class="Apple-interchange-newline">').body);
   expect(one!.content).toEqual([{ text: 'a  b ', props: {} }]);
@@ -277,6 +307,24 @@ test('PowerPoint: signs of lists, which it has as text', () => {
 test('LibreOffice: notes', () => {
   const { content } = first('<p>a<a class="sdfootnoteanc" name="sdfootnote1anc" href="#sdfootnote1sym"><sup>1</sup></a></p><div id="sdfootnote1"><p class="sdfootnote"><a class="sdfootnotesym" name="sdfootnote1sym" href="#sdfootnote1anc">1</a>note</p></div>');
   expect(paragraphs((content[1]!.embed as Note).content).map(textOf)).toEqual(['<noteMark>note']);
+});
+
+test('a table takes nothing of what is around it in a page without a doctype', () => {
+  const page = (before: string, start = ''): unknown[] => {
+    const document = read(`${before}<html><body style="font-size:9pt">${start}<div align=center><b><table><tr><td>a</table>`), table = tableIn(document), paragraph = paragraphs(table.rows[0]!.cells[0]!.content)[0]!;
+    const around = resolveParagraph(document, paragraph.props), { size, bold } = resolveRun(document, paragraph.content[0]!.props, around).props;
+    return [table.props.align, around.props.align ?? 'start', size, bold ?? false];
+  };
+  expect(page('')).toEqual(['center', 'start', 12, false]);
+  expect(page('<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2//EN">')).toEqual(page(''));
+  expect(page('<!DOCTYPE html>')).toEqual(['center', 'center', 9, true]);
+  expect(page('', '<!--StartFragment-->')).toEqual(['center', 'center', 9, true]); // the clipboard's, of any page
+});
+
+test('what moves blocks aside moves the tables in it, what only aligns text does not', () => {
+  const at = (before: string): unknown => tableIn(read(`<!DOCTYPE html>${before}<table><tr><td>a</table>`)).props.align;
+  expect(['<center><font size=2>', '<div align=center><div>', '<div align=right>', '<div align=middle>', '<div style="text-align:-webkit-center"><p></p>'].map(at)).toEqual(['center', 'center', 'end', 'center', 'center']);
+  expect(['<div style="text-align:center">', '<div align=center style="text-align:left">', '<center><div style="text-align:left">', '<div align=justify>'].map(at)).toEqual([undefined, undefined, undefined, undefined]);
 });
 
 test('an archive has its pictures with it', () => {

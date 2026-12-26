@@ -44,7 +44,9 @@ export class Disk {
     const storage: Storage = {
       read: (name) => slowly(() => files.get(name)),
       write: (name, bytes) => slowly((part) => void (part > 0.5 && files.set(name, bytes))),
-      append: (name, bytes) => slowly((part) => void files.set(name, joined([files.get(name) ?? new Uint8Array(), bytes.subarray(0, Math.ceil(bytes.length * part))]))),
+      append: (name, bytes) => slowly((part) => {
+        files.set(name, joined([files.get(name) ?? new Uint8Array(), bytes.subarray(0, Math.ceil(bytes.length * part))]));
+      }),
       remove: (name) => slowly((part) => void (part > 0.5 && files.delete(name))),
       names: () => slowly(() => [...files.keys()]),
       claim: async (name) => {
@@ -127,7 +129,9 @@ export class Browser {
     this.#person = person;
   }
 
-  async page(options: Partial<LinkOptions<Page, TextSelection>> = {}): Promise<{ readonly link: Link<Page, TextSelection>; readonly kill: () => void }> {
+  async page(
+    options: Partial<LinkOptions<Page, TextSelection>> = {},
+  ): Promise<{ readonly link: Link<Page, TextSelection>; readonly kill: () => void }> {
     const { storage, kill } = this.disk.open(), own = new Set<Connection>();
     let isGone = false;
     const link = await Link.open<Page, TextSelection>({
@@ -157,6 +161,7 @@ export class Browser {
 }
 
 export function write(link: Link<Page, TextSelection>, offset: number, insert: string): void {
-  link.editor!.apply({ path: ['body'], delta: [...(offset ? [{ retain: offset }] : []), { insert }] }, { selection: caret(['body'], offset + insert.length), join: 'typing' });
+  const delta = [...(offset ? [{ retain: offset }] : []), { insert }];
+  link.editor!.apply({ path: ['body'], delta }, { selection: caret(['body'], offset + insert.length), join: 'typing' });
 }
 export const textOf = (from: { readonly document: Page } | undefined): string => plainText(from!.document.body);

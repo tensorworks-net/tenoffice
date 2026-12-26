@@ -3,9 +3,8 @@ import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { ColorContext } from '../../core/color.ts';
 import type { Chart } from '../../core/chart/model.ts';
 import type { Drawing, Frame, ImageFill } from '../../core/drawing/model.ts';
-import { paintDrawing } from '../../core/drawing/paint/drawing.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
-import { paintingWith } from '../../core/drawing/paint/load.ts';
+import { emptyFrame, paintingWith } from '../../core/drawing/paint/load.ts';
 import { asListStyle, shapeParagraphs } from '../../core/drawing/paint/paragraphs.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
@@ -101,7 +100,7 @@ export function formatterFor(locale: string | undefined): FormatNumber {
 export function paintDrawings(
   workbook: Workbook, index: number, drawings: readonly PlacedDrawing[], geometry: SheetGeometry | undefined, environment: SheetEnvironment,
 ): Scene {
-  const by = drawingEnvironment(workbook, environment), locale = environment.locale && { locale: environment.locale };
+  const { drawings: painter } = environment, by = drawingEnvironment(workbook, environment), locale = environment.locale && { locale: environment.locale };
   const context: ChartCells = {
     workbook, sheet: index, cells: cellsOf(workbook, environment), ...locale,
     geometry: (sheet) => (sheet === index && geometry ? geometry : geometryOf(workbook, workbook.sheets[sheet]!, environment.fonts)),
@@ -124,7 +123,7 @@ export function paintDrawings(
       environment.charts?.(withCells(value, context), width, height, { ...given, formatNumber }) ?? [];
     const over = control && paintControl(now, control, frame, looks), { hidden: _, ...shown } = now;
     const under = over && shown.type === 'shape' ? { ...shown, text: { blocks: [] } } : item.image ? pictureOf(now, item.image) : control ? shown : now;
-    const scene = [...paintDrawing(under, { ...by, chart }, frame), ...(over ?? [])];
+    const scene = [...painter?.paintDrawing(under, { ...by, chart }, frame) ?? emptyFrame(frame), ...(over ?? [])];
     painted.set(drawing, { by, charts, state, frame, scene });
     return scene;
   });

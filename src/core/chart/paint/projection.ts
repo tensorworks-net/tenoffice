@@ -13,6 +13,8 @@ export interface Projection {
 
 export const USUAL_VIEW: View3D = { rotationX: 15, rotationY: 20, rightAngles: true };
 
+const NEAREST = 1.25; // times half the diagonal of the box, so that nobody looks at it from within
+
 const radians = (degrees: number): number => (degrees * Math.PI) / 180;
 
 // Fits a box into a rectangle; `depth` is a multiple of its width. At right angles the front stays a rectangle and the
@@ -40,13 +42,16 @@ function oblique({ height }: View3D, up: number, around: number, depth: number, 
   return { size: [width, tall, deep], eye: [aside, above, -1], at: ([x, y, z]) => [left + x + z * aside, bottom - y - z * above] };
 }
 
+// A turned box that does not say how high it is gets lower the deeper it is, whatever space it has: measured in PowerPoint's
+// pictures of four charts, from no depth to three quarters of the width. Its width fills the angle of view.
+const automaticHeight = (depth: number): number => 1 / (0.95 + 1.5 * depth);
+
 function turnedView({ height, perspective = 30 }: View3D, up: number, around: number, depth: number, area: Rect): Projection {
   const [sinY, cosY, sinX, cosX] = [Math.sin(around), Math.cos(around), Math.sin(up), Math.cos(up)];
   const eye: Point3 = [sinY * cosX, sinX, -cosY * cosX];
-  // As high as fills the space if it does not say.
-  const high = height !== undefined && height > 0 ? height / 100 : Math.min(1, Math.max(0.3, area.height / area.width));
+  const high = height !== undefined && height > 0 ? height / 100 : automaticHeight(depth);
   const radius = Math.hypot(1, high, depth) / 2, angle = radians(Math.min(perspective / 2, 100)) / 2; // it has twice the angle of view
-  const distance = angle > 0.001 ? radius / Math.tan(angle) + radius : Infinity;
+  const distance = angle > 0.001 ? Math.max(0.5 / Math.tan(angle), radius * NEAREST) : Infinity;
   const flat = (point: Point3): Point => {
     const [x, y, z] = [point[0] - 0.5, point[1] - high / 2, point[2] - depth / 2];
     const away = -(x * eye[0] + y * eye[1] + z * eye[2]), by = distance === Infinity ? 1 : distance / (distance + away);

@@ -124,7 +124,10 @@ function cubeIn(area: Rect, plots: readonly PlotView[], kit: Kit): Cube {
 
   const edge = (from: Point3, to: Point3): number => { const [a, b] = [at(from), at(to)]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
   const lengths = { x: edge([0, 0, 0], [width, 0, 0]), y: edge([0, 0, 0], [0, height, 0]) };
-  const scales = new Map(uses.map((use) => [use.axis.id, (surface && !use.x && surfaceScale(first, kit)) || scaleOf(use, use.vertical ? lengths.y : lengths.x, axisFont(use.axis, kit), kit)]));
+  const scales = new Map(uses.map((use) => { // the lines that a flat chart has beside its axis have to be on it here, as in PowerPoint's pictures
+    const long = use.vertical ? lengths.y : lengths.x;
+    return [use.axis.id, (surface && !use.x && surfaceScale(first, kit)) || scaleOf(use, long, axisFont(use.axis, kit), kit, long)];
+  }));
   const spaces = new Map(plots.map((plot) => {
     const value = scales.get(plot.valueAxis!.id)!;
     return [plot.plot.id, spaceOf({ x: 0, y: 0, width, height }, lying, scales.get(plot.categoryAxis!.id)!, value, groundOf(plot.categoryAxis, value))];

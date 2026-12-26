@@ -226,7 +226,7 @@ export function setSeriesKind(document: unknown, selection: ChartSelection, kind
     const wanted = (which ?? chosen(chart, selection.element)).filter((i) => chart.series[i] && chart.series[i].owner === undefined), rest = chart.series.filter((_, i) => !wanted.includes(i));
     const used = chart.plots.filter(({ id }) => rest.some(({ plot }) => plot === id));
     if (!wanted.length) return;
-    if (!used.length || !canCombine(kind) || used.some(({ type, threeD }) => !COMBINED.has(type) || threeD)) return draft.add(...setKind(document, { path: selection.path }, kind).ops);
+    if (!used.length || !canCombine(kind) || used.some(({ type, threeD }) => !COMBINED.has(type) || threeD)) return draft.add(setKind(document, { path: selection.path }, kind).ops);
     const made = createChart(kind, sourceOf({ series: wanted.map((i) => chart.series[i]!) }), { title: '' }), { id: _, axes, ...shape } = made.plots[0]!, waiting = new Set(wanted);
     for (const [i, index] of wanted.entries()) {
       const series = chart.series[index]!, old = draft.get<Chart>(at)!.plots.find(({ id }) => id === series.plot)!, on = axes && axesFor(draft, at, shape, made, old, (one) => waiting.has(one));

@@ -4,14 +4,14 @@ import { type Cases, results } from '../testing.ts';
 const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => expect(await results(cases, cells)).toEqual(cases);
 
 test('rounding', () => check({
-  'ROUND(2.5,0)': 3, 'ROUND(-2.5,0)': -3, 'ROUND(1.005,2)': 1.01, 'ROUND(1234.5,-2)': 1200, 'ROUNDUP(3.2,0)': 4, 'ROUNDUP(-3.14159,1)': -3.2, 'ROUNDDOWN(-3.9,0)': -3,
+  'ROUND(2.5,0)': 3, 'ROUND(-2.5,0)': -3, 'ROUND(1.005,2)': 1.01, 'ROUND(1234.5,-2)': 1200, 'ROUNDUP(3.2,0)': 4, 'ROUNDUP(-3.14159,1)': -3.2, 'ROUNDUP(7.1,-400)': '#NUM!', 'ROUNDDOWN(7.1,-400)': 0, 'ROUNDDOWN(-3.9,0)': -3,
   'INT(-2.1)': -3, 'TRUNC(-2.1)': -2, 'TRUNC(8.987,2)': 8.98, 'MROUND(10,3)': 9, 'MROUND(-10,-3)': -9, 'MROUND(5,-2)': '#NUM!', 'EVEN(-1)': -2, 'EVEN(1.5)': 2, 'ODD(1.5)': 3, 'ODD(0)': 1,
   'CEILING(2.5,1)': 3, 'CEILING(-2.5,-2)': -4, 'CEILING(-2.5,2)': -2, 'CEILING(2.5,-2)': '#NUM!', 'FLOOR(3.7,2)': 2, 'FLOOR(-2.5,-2)': -2, 'FLOOR(-2.5,2)': -4,
   'CEILING.MATH(-5.5,2)': -4, 'CEILING.MATH(-5.5,2,-1)': -6, 'FLOOR.MATH(-8.1,2)': -10, 'FLOOR.MATH(-5.5,2,-1)': -4, 'FLOOR.PRECISE(-3.2,-1)': -4, 'ISO.CEILING(-4.3)': -4,
 }));
 
 test('division and powers', () => check({
-  'MOD(3,-2)': -1, 'MOD(-3,2)': 1, 'MOD(1,0)': '#DIV/0!', 'MOD(0.3,0.1)': 0.09999999999999998, 'QUOTIENT(-10,3)': -3, 'POWER(0,0)': '#NUM!', '0^-1': '#DIV/0!', '(-8)^(1/3)': -2,
+  'MOD(3,-2)': -1, 'MOD(-3,2)': 1, 'MOD(1,0)': '#DIV/0!', 'MOD(0.3,0.1)': 0.09999999999999998, 'MOD(5,1E-10)': 9.999981783901343e-11, 'MOD(-5.3,2)': 0.7000000000000002, 'MOD(1E300,3)': '#NUM!', 'QUOTIENT(-10,3)': -3, 'POWER(0,0)': '#NUM!', '0^-1': '#DIV/0!', '(-8)^(1/3)': -2,
   'GCD(24,36)': 12, 'LCM(24,36)': 72, 'GCD(-1)': '#NUM!', 'SQRT(-1)': '#NUM!', 'SQRTPI(2)': 2.5066282746310002, 'LOG(8,2)': 3, 'LOG(0)': '#NUM!', 'LOG10(1000)': 3, 'EXP(1)': Math.E,
 }));
 

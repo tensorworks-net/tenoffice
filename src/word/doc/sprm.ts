@@ -96,7 +96,7 @@ export function without<P>(props: P, keys: readonly (keyof P)[]): P {
 
 type KeysOf<P, V> = { [K in keyof P]-?: NonNullable<P[K]> extends V ? K : never }[keyof P];
 
-const LONGEST = 31680;                       // no length may be more than 22 inches
+export const LONGEST = 31680;                // no length may be more than 22 inches
 export const u16 = (value: number): readonly number[] => [value & 255, (value >> 8) & 255];
 export const u32 = (value: number): readonly number[] => [value & 255, (value >> 8) & 255, (value >> 16) & 255, value >>> 24];
 export const i16 = (value: number): readonly number[] => u16(Math.max(-LONGEST, Math.min(LONGEST, Math.round(value))));
@@ -125,8 +125,10 @@ export const flag = <P>(key: KeysOf<P, boolean>): Codec<P> =>
   property<P, KeysOf<P, boolean>>(key, (value) => (value.u8() !== 0) as P[KeysOf<P, boolean>], (value) => [value ? 1 : 0]);
 
 // A length in twips, or another whole number that is so many parts of what the model counts in.
-export const measure = <P>(key: KeysOf<P, number>, parts = 20): Codec<P> =>
-  property<P, KeysOf<P, number>>(key, (value) => (value.i16() / parts) as P[KeysOf<P, number>], (value) => i16((value as number) * parts));
+export const POSITIVE = [0, LONGEST] as const;
+// Not less and not more is written than the format allows, in its own units.
+export const measure = <P>(key: KeysOf<P, number>, parts = 20, [least, most]: readonly [number, number] = [-LONGEST, LONGEST]): Codec<P> =>
+  property<P, KeysOf<P, number>>(key, (value) => (value.i16() / parts) as P[KeysOf<P, number>], (value) => i16(Math.max(least, Math.min(most, (value as number) * parts))));
 
 // Numbers of the file and what the model calls them. The first number for a meaning is the one that is written.
 export interface Choice<T extends string> {

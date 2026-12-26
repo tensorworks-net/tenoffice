@@ -157,7 +157,7 @@ class InlineParser {
     return false;
   }
 
-  // '$x$', which begins and ends right beside the formula, so that prices are none, '$`x`$', and '$$x$$'.
+  // '$x$', with the marks right beside the formula and not in a word, so that prices are none, '$`x`$', and '$$x$$'.
   #formula(): boolean {
     const text = this.#text, from = this.#at, isDisplay = text[from + 1] === '$', isQuoted = !isDisplay && text[from + 1] === '`', mark = isDisplay ? '$$' : isQuoted ? '`$' : '$', start = from + (isDisplay || isQuoted ? 2 : 1);
     if (!isDisplay && !isQuoted && (/^(?:\s|$)/.test(text.slice(start, start + 1)) || /[\p{L}\p{N}$]/u.test(text[from - 1] ?? ''))) return false;
@@ -166,8 +166,7 @@ class InlineParser {
     for (;;) {
       end = text.indexOf(mark, end + 1);
       if (end < 0) { this.#never.add(mark); return false; }
-      if (isQuoted || isDisplay || (!/[\s\\]/.test(text[end - 1]!) && !/[\d$]/.test(text[end + 1] ?? ''))) break;
-      // The price of something ends the search, as the next word would begin with it.
+      if (isQuoted || isDisplay || (!/[\s\\]/.test(text[end - 1]!) && !/[\p{L}\p{N}$]/u.test(text[end + 1] ?? ''))) break;
       if (end - start > MOST_FORMULA) return false;
     }
     const latex = text.slice(start, end);
@@ -355,11 +354,14 @@ export function readTarget(text: string, from: number): Read | undefined {
     const found = bracketed.exec(text);
     return found ? { value: unescape(found[1]!), end: from + found[0].length } : undefined;
   }
+  const plain = /[^\\()\0-\x20\x7f]*/y;    // a picture is megabytes of it
   let depth = 0, at = from;
   for (; at < text.length; at++) {
-    const letter = text[at]!;
-    if (letter === '\\' && PUNCTUATION.test(text[at + 1] ?? '')) at++;
-    else if (letter === '(') { if (++depth > 32) return undefined; } else if (letter === ')') { if (!depth--) break; } else if (/[\0-\x20\x7f]/.test(letter)) break;
+    plain.lastIndex = at;
+    plain.test(text);
+    at = plain.lastIndex;
+    const letter = text[at];
+    if (letter === '\\') { if (PUNCTUATION.test(text[at + 1] ?? '')) at++; } else if (letter === '(') { if (++depth > 32) return undefined; } else if (letter !== ')' || !depth--) break;
   }
   return depth > 0 || at === from ? undefined : { value: unescape(text.slice(from, at)), end: at };
 }

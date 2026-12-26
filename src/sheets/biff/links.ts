@@ -32,7 +32,7 @@ export interface LinkName {
 export interface OuterBook {
   readonly target?: string;
   readonly kind?: ExternalBook['kind'];
-  readonly sheets: { readonly name: string; readonly cells: Readonly<Record<string, Scalar>> }[];
+  readonly sheets: { readonly name: string; readonly cells: Readonly<Record<string, Scalar>>; readonly lost?: boolean }[];
   readonly names: { readonly name: string; readonly formula?: string; readonly sheet?: string }[];
 }
 // `book`: 0 is the workbook itself, and 1, 2… are [1], [2]… in formulas.
@@ -165,7 +165,7 @@ export class LinkRegistry {
       const at = sheets.findIndex((one) => sameName(one.name, name));
       return at >= 0 ? at : sheets.push({ name, cells: {} }) - 1;
     }) as [number, number];
-    return this.target(number, from, to);
+    return this.target(number, Math.min(from, to), Math.max(from, to));
   }
 
   // A workbook by its number, or by the path that was typed.

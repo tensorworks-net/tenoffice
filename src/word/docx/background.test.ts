@@ -3,8 +3,7 @@ import type { Fill } from '../../core/drawing/model.ts';
 import { child } from '../../core/package/xml.ts';
 import { createDocument } from '../create.ts';
 import type { WordDocument } from '../model.ts';
-import { readPackage } from './read.ts';
-import { fileOf, partOf, written } from './testing.ts';
+import { fileOf, partOf, readPackage, written } from './testing.ts';
 
 const again = (document: WordDocument): WordDocument => readPackage(written(document));
 const kept = (backgroundFill: Fill, more: Partial<WordDocument> = {}): Fill | undefined => again({ ...createDocument(), ...more, backgroundFill }).backgroundFill;

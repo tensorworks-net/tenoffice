@@ -2,6 +2,7 @@
 // or marks in Word are something else there: drop caps are a property of the paragraph after them, paragraphs in frames
 // and tables that text runs around are in text boxes, and what was deleted is not in the text.
 import { equal } from '../../core/equal.ts';
+import { append } from '../../core/lists.ts';
 import { restoreElement, parseKept } from '../../core/odf/kept.ts';
 import { writeGraphicStyle } from '../../core/odf/look.ts';
 import { round, toLength } from '../../core/odf/values.ts';
@@ -63,7 +64,7 @@ export class TextWriter {
   #between(): void {
     const list = this.#nest.end();
     if (list) this.#out.push(list);
-    this.#out.push(...this.#target.changes.enter({}));
+    append(this.#out, this.#target.changes.enter({}));
   }
   #takeFirst(): FirstBlock {
     const first = this.#first;
@@ -80,7 +81,7 @@ export class TextWriter {
         i++;
       } else if (block.type === 'controlStart') i = this.#control(block as unknown as ControlStart, blocks, i);
       else {
-        if (/^(bookmark|comment)/.test(block.type)) this.#waiting.push(...this.#inline([{ embed: block, props: {} }], this.#target.look.paragraph(paragraph())));
+        if (/^(bookmark|comment)/.test(block.type)) append(this.#waiting, this.#inline([{ embed: block, props: {} }], this.#target.look.paragraph(paragraph())));
         i++;
       }
     }
@@ -140,7 +141,7 @@ export class TextWriter {
     const nodes = [...waiting];
     const { name, attributes, list } = this.#kindOf(block, written);
     this.#content(chain, looks, nodes);
-    nodes.push(...changes.enter({ ...(mark.inserted && { inserted: mark.inserted }), ...(mark.movedTo && { movedTo: mark.movedTo }) }));
+    append(nodes, changes.enter({ ...(mark.inserted && { inserted: mark.inserted }), ...(mark.movedTo && { movedTo: mark.movedTo }) }));
     const element = xml(name, { 'text:style-name': written.style, ...attributes, 'loext:marker-style-name': look.mark(mark, looks.at(-1)!, block.content) }, nodes);
     const done = list ? this.#nest.add(list, element) : this.#nest.end();
     if (done) this.#out.push(done);
@@ -180,7 +181,7 @@ export class TextWriter {
     const { changes } = this.#target;
     let kept: Inline[] = [], look = looks[0]!, gone: { readonly like: Inline['props']; readonly paragraphs: GoneParagraph[] } | undefined;
     const flushKept = (): void => {
-      if (kept.length) nodes.push(...this.#inline(kept, look, nodes));
+      if (kept.length) append(nodes, this.#inline(kept, look, nodes));
       kept = [];
     };
     const flushGone = (): void => {
@@ -193,7 +194,7 @@ export class TextWriter {
       flushKept();
       if (gone && !(sameRevision(deletionOf(gone.like), deletionOf(props)) && sameRevision(gone.like.inserted, props.inserted))) flushGone();
       gone ??= { like: props, paragraphs: [{ block, look, content: [] }] };
-      gone.paragraphs.at(-1)!.content.push(...inlines);
+      append(gone.paragraphs.at(-1)!.content, inlines);
     };
     for (const [i, block] of chain.entries()) {
       const { content, mark = {} } = block;
@@ -202,7 +203,7 @@ export class TextWriter {
         if (part.every(({ props }) => deletionOf(props))) remove(inline.props, part, block);
         else {
           if (inline.text !== undefined || !isMark(inline)) flushGone();
-          kept.push(...(part.length > 1 ? part.filter(({ props }) => !deletionOf(props)) : part));
+          append(kept, part.length > 1 ? part.filter(({ props }) => !deletionOf(props)) : part);
         }
         j = end;
       }
@@ -218,7 +219,7 @@ export class TextWriter {
     const nest = new ListNest(this.#target.numbering, this.#listId), out: (XmlElement | undefined)[] = [];
     for (const { block, look, content } of paragraphs) {
       const { name, attributes, list } = this.#kindOf(block, look), element = xml(name, { 'text:style-name': look.style, ...attributes }, this.#inline(content.map((inline) => ({ ...inline, props: unmarked(inline.props) })), look));
-      out.push(...(list ? [nest.add(list, element)] : [nest.end(), element]));
+      append(out, list ? [nest.add(list, element)] : [nest.end(), element]);
     }
     return [...out, nest.end()].filter((element) => element !== undefined);
   }
@@ -360,7 +361,7 @@ export function splitBreaks(blocks: readonly Block[], { takesMark = false, isBod
     if (parts.length > 1 && !takesMark && !block.props.section && parts.at(-1)!.content.every(isOnlyMark)) {
       const { before, content } = parts.pop()!;
       waiting = before;
-      parts.at(-1)!.content.push(...content);
+      append(parts.at(-1)!.content, content);
     }
     // One with nothing before it is the paragraph's own.
     if (parts.length > 1 && !parts[0]!.before && parts[0]!.content.every(isOnlyMark)) parts.splice(0, 2, { before: parts[1]!.before, content: [...parts[0]!.content, ...parts[1]!.content] });

@@ -1,6 +1,7 @@
 // Tables and the cells they lie over: the names of the columns are in the header, calculated columns have their formula in
 // every row, what sums a column up is in the row of totals, and a table grows with what is typed beside it.
 import { applyAll, type Op } from '../../core/document/op.ts';
+import { append } from '../../core/lists.ts';
 import { sameText } from '../formula/coerce.ts';
 import { parseTable } from '../formula/parse.ts';
 import { copyFormula } from '../formula/rewrite.ts';
@@ -155,7 +156,7 @@ export function followTables(workbook: Workbook, index: number): Op[] {
   const ops: Op[] = [];
   let book = workbook;
   const follow = (next: readonly Op[]): void => {
-    ops.push(...next);
+    append(ops, next);
     book = applyAll(book, next);
   };
   for (const here of tablesOf(workbook.sheets[index]!)) {
@@ -302,7 +303,7 @@ export function rewriteFormulas(workbook: Workbook, change: (formula: string, at
       const now = cell.formula === undefined ? undefined : change(cell.formula, { sheet: index, row, column });
       if (now !== undefined && now !== cell.formula) cells.push([row, column, { ...cell, formula: now }]);
     });
-    ops.push(...putCells(index, sheet, cells));
+    append(ops, putCells(index, sheet, cells));
   });
   return ops;
 }

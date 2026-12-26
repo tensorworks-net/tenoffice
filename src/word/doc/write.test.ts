@@ -10,7 +10,7 @@ import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/te
 import type { Block, Inline, Paragraph, RichText } from '../../core/text/text.ts';
 import { strictFile } from '../../../test/strict/doc.ts';
 import { createDocument } from '../create.ts';
-import type { BookmarkStart, InlineDrawing, Table, TableCell, WordDocument } from '../model.ts';
+import type { BookmarkStart, InlineDrawing, ListLevel, Table, TableCell, WordDocument } from '../model.ts';
 import { MACROS, VBA } from './fib.ts';
 import { doc } from './index.ts';
 import { open } from './open.ts';
@@ -222,7 +222,7 @@ it('writes tables in cells', () => {
 });
 it('writes sections with their page, columns and headers', () => {
   const { body, section, headers } = trip([paragraph('one', { section: { ...createDocument().section, width: 400, height: 500, columns: { count: 2, gap: 20 }, headers: { default: 'h' } } as never }), 'two'], {
-    section: { ...createDocument().section, width: 600, height: 800, footers: { first: 'f' }, titlePage: true }, headers: { h: text('Head'), f: text('Foot') },
+    section: { ...createDocument().section, width: 600, height: 800, footers: { first: 'f' }, firstPageDiffers: true }, headers: { h: text('Head'), f: text('Foot') },
   });
   const first = (body.blocks[0] as Extract<Block, { type: 'paragraph' }>).props.section as unknown as Record<string, never>;
   expect(first).toMatchObject({ width: 400, height: 500 });
@@ -326,7 +326,7 @@ it('has the streams of a Word document', () => {
 it('writes shapes on their side, of a size that depends on the page, and letters one can see through', () => {
   const anchor = { x: { relativeTo: 'column', offset: 50 }, y: { relativeTo: 'paragraph', offset: 90 }, wrap: 'none', width: { relativeTo: 'margin', percent: 0.5 }, height: { relativeTo: 'page', percent: 0.25 } };
   const color = { rgb: 'C0C0C0', changes: [['alpha', 0.5]] }, shape = {
-    type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 30, rotation: 90 }, geometry: { preset: 'rect' }, body: { warp: { preset: 'textPlain' } },
+    type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 30, rotation: 90 }, geometry: { preset: 'rect' }, body: { warp: { preset: 'textPlain' }, fromWordArt: true },
     text: text(paragraph([run('DRAFT', { color: color as never })])),
   };
   const [made] = inlines(trip([paragraph([embed({ type: 'drawing', drawing: shape, anchor })])])), content = [{ text: 'DRAFT', props: { color } }];
@@ -601,7 +601,7 @@ it('says what it cannot write, each thing once', () => {
 it('switches on in older documents what Word does, and writes what the document says', () => {
   const on = (size: number): readonly string[] => Object.keys(readSettings(new Uint8Array(size), 0).compatibility), [oldest, older, newer] = [500, 616, 674].map(on) as [string[], string[], string[]];
   expect([oldest, older, newer].map((names) => ['layoutRawTableWidth', 'splitPgBreakAndParaMark'].map((name) => names.includes(name)))).toEqual([[true, true], [false, true], [false, false]]);
-  const { settings } = createDocument(), dates = { created: 0, modified: 0, printed: 0 }, bit = (compatibility: object): number => writeSettings({ settings: { ...settings, compatibility: { ...compatibility } }, dates })[515]! & 8;
+  const { settings } = createDocument(), dates = { created: 0, modified: 0, printed: 0 }, bit = (compatibility: object): number => writeSettings({ settings: { ...settings, compatibility: { ...compatibility } }, mathFont: 0, dates })[515]! & 8;
   expect([bit({}), bit({ splitPgBreakAndParaMark: true })]).toEqual([0, 8]);
 });
 it('says that tracked changes are shown, unless they are not', () => {
@@ -668,4 +668,11 @@ it('writes cells without a line in a table with lines', () => {
   const none = { style: 'none', width: 0 } as const, cell = (borders: object): TableCell => ({ props: { borders }, content: text('a') });
   const { rows: [row] } = trip([table([[cell({ bottom: none }), cell({ top: RED })]], { props: { borders: { bottom: RED } } })]).body.blocks[0] as unknown as Table;
   expect(row!.cells.map(({ props }) => props.borders)).toEqual([{ bottom: none }, { top: expect.objectContaining(RED) as unknown }]);
+});
+it('writes levels of lists only as the format has them', () => {
+  const level = (format: string, words: string): ListLevel => ({ start: 1, format, text: words });
+  const { listDefinitions } = trip([paragraph('a', { list: { id: '1', level: 0 } })], {
+    lists: { 1: { definition: '0' } }, listDefinitions: { 0: { type: 'multilevel', levels: [level('decimalFullWidth2', '%1%3.'), level('bullet', '->'), level('bullet', '-')] } },
+  });
+  expect(Object.values(listDefinitions)[0]!.levels.slice(0, 3)).toMatchObject([{ format: 'decimalFullWidth', text: '%1.' }, { format: 'none', text: '->' }, { format: 'bullet', text: '-' }]);
 });

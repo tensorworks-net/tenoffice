@@ -13,8 +13,8 @@ import { parseCell } from '../refs.ts';
 import { cellFrom, textOfCell } from './enter.ts';
 import { changedFormat, restyle, type FormatChange } from './formats.ts';
 import {
-  cellRange, cutsWhole, isIn, isOneCell, nothing, putCells, selected, valuesOf, type CellChange, type EditContext, type Place,
-  type SheetCommand, type SheetSelection,
+  cellRange, cutsWhole, isIn, isOneCell, nothing, putCells, selected, spillsOf, valuesOf, type CellChange, type EditContext,
+  type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { withTables } from './table-cells.ts';
 
@@ -91,7 +91,8 @@ export interface Replacement {
   readonly format?: FormatChange;
 }
 
-// Replaces in cells that were found: the text is then as if it was typed. Array formulas and comments stay as they are.
+// Replaces in cells that were found: the text is then as if it was typed. Array formulas, what formulas have spilled and
+// comments stay as they are.
 export function replaceInCells(
   workbook: Workbook, selection: SheetSelection, places: readonly FoundCell[], query: CellQuery,
   { text, format }: Replacement, { locale }: EditContext = {},
@@ -101,9 +102,11 @@ export function replaceInCells(
   return chain(workbook, selection, ...[...bySheet].flatMap(([index, cells]) => [
     (book: Workbook) => {
       if (!pattern || insert === undefined || query.lookIn === 'comments') return nothing(selection);
-      const sheet = book.sheets[index]!, changes = cells.flatMap(({ row, column }): CellChange[] => {
+      const sheet = book.sheets[index]!, spills = spillsOf(sheet), changes = cells.flatMap(({ row, column }): CellChange[] => {
         const cell = sheet.grid.cell(row, column);
-        if (!cell || cutsWhole(sheet, [cellRange({ row, column })]) || cell.array !== undefined || cell.table) return [];
+        const isResult = cell?.formula === undefined && spills.some(({ area }) => isIn(area, row, column));
+        if (!cell || isResult || cutsWhole(sheet, [cellRange({ row, column })])) return [];
+        if ((cell.array !== undefined && !cell.dynamic) || cell.table) return [];
         if (isRichText(cell.value)) return [[row, column, { ...cell, value: replacedIn(cell.value, pattern, insert) }]];
         const old = textOfCell(book, cell, locale), now = old.replace(pattern, insert);
         return now === old ? [] : [[row, column, keepSpill(cell, cellFrom(book, sheet, row, column, now, locale))]];

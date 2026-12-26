@@ -34,6 +34,7 @@ const TURNS: Readonly<Record<string, Turn>> = {
   perspectiveRelaxedModerately: [324.8, 0, 0], perspectiveRelaxed: [309.6, 0, 0],
 };
 const STRAIGHT: Turn = [0, 0, 0];
+export const turnOf = ({ camera, turn }: Depth): Turn => turn ?? entryOf(TURNS, camera) ?? STRAIGHT;
 
 const FIELD = 45, WIDE_FIELD = 80;         // degrees
 // Measured in PowerPoint's pictures: how much of the depth an oblique camera sees beside the shape, and how far away one
@@ -46,7 +47,7 @@ const OLD_FAR = 9_000_000 / 12_700;        // points, for shapes of any size
 // The lights stand about the shape and turn with it, but new ones with an old camera about the viewer. Turning in the
 // plane takes these along as well.
 export function viewOf(depth: Depth, box: Frame): View {
-  const { camera, light, height, extrusion, turn = entryOf(TURNS, camera) ?? STRAIGHT, fieldOfView = camera.includes('HeroicExtreme') ? WIDE_FIELD : FIELD } = depth;
+  const { camera, light, height, extrusion, fieldOfView = camera.includes('HeroicExtreme') ? WIDE_FIELD : FIELD } = depth, turn = turnOf(depth);
   const isTurned = turn.some((angle) => angle % 360 !== 0), isOblique = /^(legacyO|o)blique/.test(camera);
   const across = !isOblique ? 0 : camera.endsWith('Left') ? -1 : camera.endsWith('Right') ? 1 : 0, down = !isOblique ? 0 : camera.includes('Top') ? -1 : camera.includes('Bottom') ? 1 : 0;
   const slant = SLANT / (Math.hypot(across, down) || 1), half = (Math.min(170, Math.max(1, fieldOfView)) * Math.PI) / 360;

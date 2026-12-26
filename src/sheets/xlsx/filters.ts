@@ -5,7 +5,7 @@ import { chooseAlternates } from '../../core/package/opc.ts';
 import type { AutoFilter, CellFormat, FilterColumn, SortState } from '../model.ts';
 import { COMPARISONS } from './conditions.ts';
 import {
-  escapeInline, flag, flagOn, integer, isYes, number, plain, readFields, text, unescape, unless, words, writeFields, type Fields,
+  escapeInline, flag, flagOn, integer, isYes, number, plain, readFields, refs, text, unescape, unless, words, writeFields, type Fields,
 } from './fields.ts';
 
 type Of<T extends FilterColumn['type']> = Extract<FilterColumn, { readonly type: T }>;
@@ -29,9 +29,9 @@ const TOP: Fields<Of<'top'>> = {
   bottom: ['top', { read: (value) => (isYes(value) ? undefined : true), write: (is) => (is ? '0' : undefined) }],
 };
 const DYNAMIC: Fields<Of<'dynamic'>> = { kind: ['type', plain], value: ['val', number], max: ['maxVal', number] };
-const SORT: Fields<SortState> = { range: ['ref', plain], caseSensitive: ['caseSensitive', flag], byColumn: ['columnSort', flag] };
+const SORT: Fields<SortState> = { range: ['ref', refs], caseSensitive: ['caseSensitive', flag], byColumn: ['columnSort', flag] };
 const KEY: Fields<SortKey> = {
-  range: ['ref', plain],
+  range: ['ref', refs],
   descending: ['descending', flag],
   by: ['sortBy', unless(words(['value', 'cellColor', 'fontColor', 'icon']), 'value')],
   custom: ['customList', text],
@@ -49,7 +49,7 @@ export function readFilter(parent: XmlElement | undefined, differentials: Differ
     (column) => [Number(attribute(column, 'colId')), readFilterColumn(column, differentials)] as const,
   );
   const sort = readSort(element, differentials);
-  return { range, ...(columns.length && { columns: Object.fromEntries(columns) }), ...(sort && { sort }) };
+  return { range: refs.read(range), ...(columns.length && { columns: Object.fromEntries(columns) }), ...(sort && { sort }) };
 }
 
 function readFilterColumn(column: XmlElement, differentials: Differentials): FilterColumn {
@@ -129,7 +129,7 @@ export function writeFilter(filter: AutoFilter | undefined, differential: Differ
   const columns = Object.entries(filter.columns ?? {}).sort(([a], [b]) => Number(a) - Number(b));
   return xml(
     'x:autoFilter',
-    { ref: filter.range },
+    { ref: refs.write(filter.range) },
     columns.map(([colId, column]) =>
       xml('x:filterColumn', { colId, hiddenButton: column.hiddenButton }, writeFilterColumn(column, differential)),
     ),

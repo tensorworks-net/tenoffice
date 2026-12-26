@@ -291,9 +291,10 @@ class Compiler {
       return (at) => {
         const result = run(at);
         if (!(result instanceof Reference)) return isError(result) ? result : REF;
-        const [cell] = result.areas;
-        at.book.read(cell!.sheet, cell!.top, cell!.left); // so that it has been calculated
-        const area = this.#context.spill(cell!.sheet, cell!.top, cell!.left);
+        const { sheet, top, left, bottom, right } = result.areas[0]!;
+        if (result.areas.length > 1 || top !== bottom || left !== right) return REF; // only one cell can be what `#` asks about
+        at.book.read(sheet, top, left); // so that it has been calculated
+        const area = this.#context.spill(sheet, top, left);
         return area ? new Reference([area]) : REF;
       };
     }

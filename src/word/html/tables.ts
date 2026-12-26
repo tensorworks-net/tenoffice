@@ -4,6 +4,7 @@ import { entryOf } from '../../core/entries.ts';
 import type { Style, Styled, Styles } from '../../core/html/style.ts';
 import { equal } from '../../core/equal.ts';
 import { cssLength, cssPercent } from '../../core/html/values.ts';
+import { maxOf } from '../../core/lists.ts';
 import { elements, type XmlElement } from '../../core/package/xml.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
@@ -73,7 +74,7 @@ export function readTable(table: Styled, { styles, width: room, isRtl, content, 
   collectRows(table, false);
   if (!rows.some(({ cells }) => cells.length)) return undefined;
 
-  const total = Math.max(1, ...rows.flatMap(({ cells }) => cells.map(({ from, span }) => from + span)));
+  const total = maxOf(rows.flatMap(({ cells }) => cells.map(({ from, span }) => from + span)), 1);
   const { own, element } = table, wanted = widthOf(own), points = typeof wanted === 'number' ? Math.min(wanted, room * 3) : wanted && typeof wanted === 'object' ? wanted.percent * room : undefined;
   const { widths, isSaid } = widthsOf(rows, columns, total, points, room);
 
@@ -161,7 +162,7 @@ function widthsOf(rows: readonly Row[], said: readonly (number | { readonly perc
   }
   const isSaid = widths.some((width) => width !== undefined), open = widths.flatMap((width, i) => (width === undefined ? [i] : []));
   if (open.length) {
-    const needs = open.map((i) => Math.max(...rows.map(({ cells }) => { const cell = cells.find(({ from, span }) => span === 1 && from === i); return cell ? Math.min(60, letters(cell.styled.element)) : 0; }), 4));
+    const needs = open.map((i) => maxOf(rows.map(({ cells }) => { const cell = cells.find(({ from, span }) => span === 1 && from === i); return cell ? Math.min(60, letters(cell.styled.element)) : 0; }), 4));
     const known = widths.reduce<number>((sum, each) => sum + (each ?? 0), 0), sum = needs.reduce((all, each) => all + each, 0), left = Math.max(open.length * 24, Math.min(whole - known, wanted === undefined ? sum * 8 + open.length * 12 : Infinity));
     open.forEach((column, i) => { widths[column] = (left * needs[i]!) / sum; });
   }
@@ -231,10 +232,10 @@ function wordMargins(text: string | undefined): CellMargins | undefined {
   return top === undefined ? undefined : { top, bottom: bottom!, start: left!, end: right! };
 }
 
-// By its margins, its `align`, or because it stands in something centered.
+// By its margins, its `align`, or because it stands in something that moves its blocks aside.
 function alignOf({ own, element: { attributes }, parent }: Styled, rtl: boolean): TableProps['align'] | undefined {
-  const [left, right] = [own['margin-left'], own['margin-right']], align = attributes.align?.toLowerCase();
-  if ((left === 'auto' && right === 'auto') || align === 'center' || (align === undefined && parent && (parent.element.name === 'center' || /^-(?:webkit|moz)-center$/.test(parent.style['text-align'] ?? '') || parent.element.attributes.align === 'center'))) return 'center';
+  const [left, right] = [own['margin-left'], own['margin-right']], align = attributes.align?.toLowerCase() ?? /^-(?:webkit|moz)-(center|right)$/.exec(parent?.style['text-align'] ?? '')?.[1];
+  if ((left === 'auto' && right === 'auto') || align === 'center') return 'center';
   const side = align === 'right' || own.float === 'right' || (left === 'auto' && right !== undefined) ? 'right' : undefined;
   return side ? (rtl ? undefined : 'end') : undefined;
 }

@@ -4,13 +4,14 @@
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { readBorders, SIDES, type Side } from '../../core/odf/borders.ts';
+import { parseKept } from '../../core/odf/kept.ts';
 import type { OdfFile } from '../../core/odf/package.ts';
 import type { OdfStyles } from '../../core/odf/styles.ts';
 import { boolean, defined, integer, length, round, type Attributes, type Mutable } from '../../core/odf/values.ts';
 import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
-import { isParagraph, type Block, type RichText } from '../../core/text/text.ts';
-import type { PageMargins, PageVariants, SectionProps, WordDocument } from '../model.ts';
-import { roomFor, type Kind } from './areas.ts';
+import { isParagraph, paragraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
+import type { HeaderRoom, PageMargins, PageVariants, SectionProps, WordDocument } from '../model.ts';
+import { heightOf, readRoom, roomWith, type Kind } from './areas.ts';
 import { END } from './ends.ts';
 import { readNumberFormat } from './numbers.ts';
 
@@ -95,9 +96,12 @@ const ELEMENTS: Readonly<Record<Kind, readonly (readonly [Variant, string])[]>> 
   header: [['default', 'style:header'], ['even', 'style:header-left'], ['first', 'style:header-first'], ['first', 'loext:header-first']],
   footer: [['default', 'style:footer'], ['even', 'style:footer-left'], ['first', 'style:footer-first'], ['first', 'loext:footer-first']],
 };
-export const EMPTY = 'empty';             // the header of sections without one after some that have
+// Sections without a header after some that have one, and first or left pages without one, have an empty one in Word. In
+// the file there is none, as long as nobody has written into it.
+const STAND_IN = 'empty:';
+export const isStandIn = (id: string, headers: WordDocument['headers']): boolean => id.startsWith(STAND_IN) && isBlank(entryOf(headers, id) ?? { blocks: [] });
 
-const isBlank = ({ blocks }: RichText): boolean => blocks.length === 1 && isParagraph(blocks[0]) && !blocks[0].content.length;
+const isBlank = ({ blocks }: RichText): boolean => blocks.every((block, i) => i === 0 && isParagraph(block) && !block.content.length);
 
 export type StoryReader = (element: XmlElement) => RichText;
 
@@ -145,20 +149,27 @@ export class PageBook {
         const own = child(element, tag);
         if (!own || own.attributes['style:display'] === 'false') continue;
         const id = `${name || 'page'}-${kind}${variant === 'default' ? '' : `-${variant}`}`, story = this.#story(own);
-        if (variant === 'default' || !isBlank(story)) setEntry(this.headers, id, story);
-        stories[kind][variant] = variant === 'default' || !isBlank(story) ? id : this.empty();
+        setEntry(this.headers, id, story);
+        if (variant !== 'default' && isBlank(story)) this.#empty.add(id);
+        stories[kind][variant] = id;
       }
     }
     const next = element.attributes['style:next-style-name'];
     return { name, ...(next && next !== name && this.#elements.has(next) && { next }), layout: this.#layoutOf(element), stories, element };
   }
 
-  // A header that is there but empty: for sections without one after some that have.
-  empty(): string {
-    this.headers[EMPTY] ??= { blocks: [END] };
-    this.#empty.add(EMPTY);
-    return EMPTY;
+  // Each has its own, for somebody may write into one. It takes no room from the text if there is none in the margins.
+  empty(master: string, kind: Kind, variant: Variant, { marginTop, marginBottom, laterPages = {} }: PageMargins & Pick<SectionProps, 'laterPages'>): string {
+    const id = `${STAND_IN}${master}-${kind}-${variant}`, [own, later = own] = kind === 'header' ? [marginTop, laterPages.marginTop] : [marginBottom, laterPages.marginBottom], line = this.#line(kind);
+    setEntry(this.headers, id, { blocks: [Math.min(own, later) >= this.#lineHeight(kind) ? line : { ...line, props: { ...line.props, ...END.props } }] });
+    this.#empty.add(id);
+    return id;
   }
+  #line(kind: Kind): Paragraph {
+    const style = kind === 'header' ? 'Header' : 'Footer';
+    return paragraph('', entryOf(this.#looks.styles, style) ? { style } : {});
+  }
+  #lineHeight = (kind: Kind): number => heightOf({ blocks: [this.#line(kind)] }, this.#looks);
 
   // Whether one section can have both of them: Word has one kind of paper and the same columns for all of its pages.
   sharesPaper = ({ layout: { page: a } }: MasterPage, { layout: { page: b } }: MasterPage): boolean =>
@@ -166,17 +177,18 @@ export class PageBook {
 
   // The size of a page and where the text begins on it: below the header, which stands at the margin.
   #frame({ layout: { page, areas }, stories }: MasterPage): PageMargins {
-    const area = (kind: Kind, margin: number): readonly [margin: number, distance: number] => {
-      const ids = Object.values(stories[kind]) as string[];
-      return ids.length ? [round(margin + roomFor(kind, areas[kind], ids.map((id) => entryOf(this.headers, id)!), this.#looks), 2), margin] : [margin, Math.min(margin, INCH / 2)];
+    const area = (kind: Kind, margin: number): readonly [margin: number, distance: number, room?: HeaderRoom] => {
+      const ids = Object.values(stories[kind]) as string[], room = readRoom(kind, areas[kind]);
+      return ids.length ? [round(margin + roomWith(room, ids.map((id) => entryOf(this.headers, id)!), this.#looks), 2), margin, room] : [margin, round(Math.max(0, Math.min(margin - this.#lineHeight(kind), INCH / 2)), 2)];
     };
-    const [marginTop, headerDistance] = area('header', page.marginTop), [marginBottom, footerDistance] = area('footer', page.marginBottom);
-    return { marginTop, marginBottom, marginLeft: page.marginLeft, marginRight: page.marginRight, headerDistance, footerDistance };
+    const [marginTop, headerDistance, headerRoom] = area('header', page.marginTop), [marginBottom, footerDistance, footerRoom] = area('footer', page.marginBottom);
+    return { marginTop, marginBottom, marginLeft: page.marginLeft, marginRight: page.marginRight, headerDistance, footerDistance, ...(headerRoom && { headerRoom }), ...(footerRoom && { footerRoom }) };
   }
   // What is different on the pages of the other one.
   #laterPages(first: MasterPage, next: MasterPage): SectionProps['laterPages'] {
     const [one, other] = [this.#frame(first), this.#frame(next)], [own, theirs] = [first, next].map(({ layout }) => layout.extra.map((element) => serialize(element)).join(''));
-    const margins = Object.fromEntries(Object.entries(other).filter(([key, value]) => Math.abs(value - one[key as keyof PageMargins]) > 0.05));
+    const later: PageMargins = { ...other, ...(one.headerRoom && !other.headerRoom && { headerRoom: { least: round(other.marginTop - other.headerDistance), gap: 0 } }), ...(one.footerRoom && !other.footerRoom && { footerRoom: { least: round(other.marginBottom - other.footerDistance), gap: 0 } }) };
+    const margins = Object.fromEntries(Object.entries(later).filter(([key, value]) => !equal(value, one[key as keyof PageMargins])));
     return Object.keys(margins).length ? { ...margins, ...(own !== theirs && { extra: theirs! }) } : undefined;
   }
 
@@ -190,15 +202,15 @@ export class PageBook {
     const same = next !== undefined && !turns && !laterPages && (['header', 'footer'] as const).every((kind) => equal(this.#content(master.stories[kind]), this.#content(main.stories[kind])));
     const shown = turns || same ? main : master, { page, format, extra } = shown.layout, differs = next !== undefined && !turns && !same;
     const { attributes } = shown.element, name = xml('style:master-page', { 'style:name': attributes['style:name'] ?? 'Standard', 'style:display-name': attributes['style:display-name'], ...(differs && { 'style:next-style-name': next.name }) });
-    const variants = (kind: Kind): PageVariants | undefined => {
+    const frame = { ...this.#frame(shown), ...(laterPages && { laterPages }) }, variants = (kind: Kind): PageVariants | undefined => {
       const { stories } = main;
-      const first = turns ? stories[kind].first : differs ? master.stories[kind].first ?? master.stories[kind].default ?? this.empty() : stories[kind].first ?? (this.#hasFirst(stories) ? this.empty() : undefined);
-      const found = defined<PageVariants>({ default: stories[kind].default, first, even: turns ? left!.stories[kind].default ?? this.empty() : stories[kind].even });
+      const first = turns ? stories[kind].first : differs ? master.stories[kind].first ?? master.stories[kind].default ?? this.empty(master.name, kind, 'first', frame) : stories[kind].first ?? (this.#hasFirst(stories) ? this.empty(main.name, kind, 'first', frame) : undefined);
+      const found = defined<PageVariants>({ default: stories[kind].default, first, even: turns ? left!.stories[kind].default ?? this.empty(left!.name, kind, 'even', frame) : stories[kind].even });
       return Object.values(found).some((id) => !this.#empty.has(id)) ? found : undefined;
     };
     const headers = variants('header'), footers = variants('footer');
     return defined<SectionProps>({
-      ...page, ...this.#frame(shown), columns: fitColumns(page.columns, page.width - page.marginLeft - page.marginRight), headers, footers, firstPageDiffers: differs || headers?.first || footers?.first ? true : undefined, laterPages,
+      ...page, ...frame, columns: fitColumns(page.columns, page.width - page.marginLeft - page.marginRight), headers, footers, firstPageDiffers: differs || headers?.first || footers?.first ? true : undefined,
       pageNumbers: format ? { format } : undefined, extra: serialize(name) + extra.filter((element) => !(element.name === 'style:header-style' && !headers) && !(element.name === 'style:footer-style' && !footers)).map((element) => serialize(element)).join(''),
     });
   }
@@ -321,12 +333,14 @@ export class PageFlow {
   }
 }
 
+const ORDER = ['default', 'first', 'even'] as const; // left pages have what the others have
+
 // Sections without a header have that of the one before in Word, so they are told to have none.
 export function separateHeaders(book: PageBook, props: SectionProps, before: { readonly header: Set<Variant>; readonly footer: Set<Variant> }): SectionProps {
-  const result: Mutable<SectionProps> = { ...props };
+  const result: Mutable<SectionProps> = { ...props }, name = parseKept(props.extra ?? '')[0]?.attributes['style:name'] ?? '';
   for (const [kind, key] of [['header', 'headers'], ['footer', 'footers']] as const) {
     const own: Mutable<PageVariants> = { ...props[key] };
-    for (const variant of before[kind]) if (own[variant] === undefined && (variant !== 'even' || own.default || before[kind].has('default')) && (variant !== 'first' || props.firstPageDiffers)) own[variant] = variant === 'even' && own.default ? own.default : book.empty();
+    for (const variant of ORDER) if (before[kind].has(variant) && own[variant] === undefined && (variant !== 'even' || own.default || before[kind].has('default')) && (variant !== 'first' || props.firstPageDiffers)) own[variant] = variant === 'even' && own.default ? own.default : book.empty(name, kind, variant, props);
     for (const variant of Object.keys(own) as Variant[]) before[kind].add(variant);
     if (Object.keys(own).length) result[key] = own;
   }

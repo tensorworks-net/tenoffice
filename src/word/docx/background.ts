@@ -4,23 +4,18 @@ import type { Fill } from '../../core/drawing/model.ts';
 import { relateMedia, relateUrl } from '../../core/drawing/ooxml/context.ts';
 import { patternBitmap } from '../../core/ole/art/patterns.ts';
 import { VmlReader } from '../../core/ole/vml/index.ts';
-import { child, xml, type XmlElement } from '../../core/package/xml.ts';
+import { xml, type XmlElement } from '../../core/package/xml.ts';
 import { omit } from '../../core/text/edit/pieces.ts';
 import type { WordDocument } from '../model.ts';
 import type { ReadContext, WriteContext } from './context.ts';
-import { lineColor, readColor } from './values.ts';
+import { lineColor } from './values.ts';
 
 type Background = Pick<WordDocument, 'background' | 'backgroundFill'>;
 
-export function readBackground(element: XmlElement | undefined, context: ReadContext): Background {
-  if (!element) return {};
-  const color = readColor({ ...element, attributes: { ...element.attributes, 'w:val': element.attributes['w:color'] ?? '' } }), fill = readVml(child(element, 'v:background'), context);
-  return { ...(color && { background: color }), ...(fill && fill.type !== 'solid' && fill.type !== 'none' && { backgroundFill: fill }) };
-}
-
-function readVml(element: XmlElement | undefined, context: ReadContext): Fill | undefined {
-  const [found] = element ? new VmlReader(context).read({ name: 'w:pict', attributes: {}, children: [{ ...element, name: 'v:rect' }] }) : [];
-  return found?.drawing.type === 'shape' ? found.drawing.fill && omit(found.drawing.fill, 'rotateWithShape') : undefined; // pages are not turned
+export function readBackgroundFill(element: XmlElement, context: ReadContext): Fill | undefined {
+  const [found] = new VmlReader(context).read({ name: 'w:pict', attributes: {}, children: [{ ...element, name: 'v:rect' }] });
+  const fill = found?.drawing.type === 'shape' ? found.drawing.fill : undefined;
+  return fill && fill.type !== 'solid' && fill.type !== 'none' ? omit(fill, 'rotateWithShape') : undefined; // pages are not turned
 }
 
 export function writeBackground({ background, backgroundFill: fill }: Background, context: WriteContext): XmlElement | undefined {

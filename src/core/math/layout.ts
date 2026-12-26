@@ -1,6 +1,7 @@
 // How an equation looks: what there is to draw, how much room it takes, and where in it the caret can be. In a line of its
 // own it is set wide and placed in its column; in a line of text it stands on the baseline of the text.
 import type { Fonts } from '../fonts/fonts.ts';
+import { maxOf } from '../lists.ts';
 import type { Scene } from '../paint/scene.ts';
 import type { TextStyle } from '../text/layout.ts';
 import type { CharacterProps } from '../text/properties.ts';
@@ -65,7 +66,7 @@ function finished(box: Box, rtl: boolean, alt?: string): Omit<EquationLayout, 'p
 
 // The pieces as one, for those who do not break lines: next to each other, or as lines.
 function beside(pieces: readonly EquationPiece[], rtl: boolean): Omit<EquationLayout, 'pieces'> {
-  const ascent = Math.max(...pieces.map((piece) => piece.ascent)), descent = Math.max(...pieces.map((piece) => piece.descent));
+  const ascent = maxOf(pieces.map((piece) => piece.ascent)), descent = maxOf(pieces.map((piece) => piece.descent));
   const width = pieces.reduce((sum, piece) => sum + piece.gap + piece.width, 0);
   let x = 0;
   const places = pieces.map((piece): Place => {
@@ -76,7 +77,7 @@ function beside(pieces: readonly EquationPiece[], rtl: boolean): Omit<EquationLa
   return { width, ascent, descent, ...together(pieces, places) };
 }
 function below(pieces: readonly EquationPiece[]): Omit<EquationLayout, 'pieces'> {
-  const [first] = pieces, width = Math.max(...pieces.map((piece) => piece.width));
+  const [first] = pieces, width = maxOf(pieces.map((piece) => piece.width));
   let y = 0;
   const places = pieces.map(({ ascent, descent }): Place => [0, (y += ascent + descent) - ascent - descent]);
   return { width, ascent: first!.ascent, descent: y - first!.ascent, ...together(pieces, places) };

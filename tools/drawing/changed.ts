@@ -1,0 +1,72 @@
+// Whether a file was changed by a program after Office had put a picture of it in. Such a pair says nothing about how we
+// draw. Office writes down as well how many slides and words there are and what they are called, and a metafile has its
+// words in it: what does not fit was put in or taken out later. What only looks different by now is in a list.
+import type { OfficeDocument } from '../../src/core/document/document.ts';
+import { Package } from '../../src/core/package/opc.ts';
+import { child, elements, textContent } from '../../src/core/package/xml.ts';
+import type { Scene } from '../../src/core/paint/scene.ts';
+
+// Changed by hand: the picture shows other shapes, colors or places than the file has.
+const KNOWN: ReadonlySet<string> = new Set(`tdf104201 arc-validiert reference-depth smartart-picture-strip smartart-shared-shape-paragraphs smartart-cycle-matrix
+  smartart-linear-rule-vert cool16183_Cycle3Colors custgeom-overlapping-contours custgeom-placeholder tdf120028 powerpoint_run_hyperlink pptx_chart template AsposeChartModified`.split(/\s+/));
+
+const letters = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const count = (text: string): number => text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+
+export const textsOf = (scene: Scene): string[] => scene.flatMap((item) => (item.type === 'group' ? textsOf(item.items) : item.type === 'text' ? [item.text] : []));
+
+// All runs of text in a part of a document, a line for each paragraph.
+function textIn(value: unknown): string {
+  if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return '';
+  if (Array.isArray(value)) return value.map(textIn).join('');
+  const { text, content, props: _, ...rest } = value as Record<string, unknown>;
+  if (typeof text === 'string') return text;
+  return `${textIn(content)}${content ? '\n' : ''}${textIn(text)}${Object.values(rest).map(textIn).join('')}`;
+}
+
+// How much of the letters of one text another has, however they are cut into pieces.
+function share(of: string, by: string): number {
+  const there = new Map<string, number>();
+  for (const letter of by) there.set(letter, (there.get(letter) ?? 0) + 1);
+  let found = 0;
+  for (const letter of of) {
+    const left = there.get(letter) ?? 0;
+    if (left) found++;
+    there.set(letter, left - 1);
+  }
+  return found / (of.length || 1);
+}
+
+interface Seen {
+  readonly name: string;                   // of the file, without its extension
+  readonly source?: Package;               // absent: an old format, which tells less
+  readonly document: OfficeDocument & { readonly slides?: readonly unknown[]; readonly sheets?: readonly { readonly name: string }[]; readonly body?: unknown };
+  readonly page: Scene;                    // our picture
+  readonly picture?: Scene;                // Office's, if it is a metafile
+}
+
+// In what the file does not fit what Office said of it; undefined if it fits.
+export function changeOf({ name, source, document, page, picture }: Seen): string | undefined {
+  if (KNOWN.has(name)) return 'known';
+  if (picture) {
+    const theirs = letters(textsOf(picture).join('')), ours = letters(textsOf(page).join(''));
+    if (theirs.length < 10 && ours.length > 40) return `a picture without text, and ${ours.length} letters here`;
+    if (theirs.length >= 10 && share(theirs, ours) < 0.8) return `${Math.round(100 * share(theirs, ours))} % of the picture's letters are here`;
+    if (theirs.length >= 10 && share(ours, theirs) < 0.5) return `${Math.round(100 * share(ours, theirs))} % of the letters here are in the picture`;
+  }
+  const about = source?.xml('/docProps/app.xml');
+  if (!about) return undefined;
+  const said = (what: string): string => textContent(child(about, `ep:${what}`) ?? [...elements(about)].find((element) => element.name.endsWith(what)));
+  const titles = [...elements([...elements(about)].find((element) => element.name.endsWith('TitlesOfParts')))].flatMap((list) => [...elements(list)].map((title) => letters(textContent(title))));
+  const { slides, sheets, body } = document, words = Number(said('Words') || NaN);
+  if (slides) {
+    const slideCount = Number(said('Slides') || NaN), first = titles.at(-slideCount), text = letters(textIn(slides[0]));
+    if (slideCount !== slides.length) return `${slideCount} slides, now ${slides.length}`;
+    // A slide without a title has one that differs from language to language: one that has the words of its title somewhere is as it was.
+    if (first && !first.includes('powerpoint') && !text.includes(first) && slides.some((slide, i) => i > 0 && titles.at(i - slideCount) && letters(textIn(slide)).includes(titles.at(i - slideCount)!))) return `the first slide was called ${first}`;
+  }
+  const now = count(textIn(slides ?? body));
+  if (words > 2 * now + 20 || now > 2 * words + 20) return `${words} words, now ${now}`;
+  const missing = sheets && titles.length && sheets.filter((sheet) => !titles.includes(letters(sheet.name))).length;
+  return missing ? `${missing} sheets with other names` : undefined;
+}

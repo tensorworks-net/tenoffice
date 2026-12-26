@@ -3,6 +3,7 @@
 //
 // Every operator there has something on both of its sides, or the formula shows a question mark: {} is nothing.
 import { entryOf } from '../../entries.ts';
+import { maxOf } from '../../lists.ts';
 import { BRACKETS, classOf, isIntegral, markOf, plainLetter, styledLetter } from '../characters.ts';
 import { accentName } from '../linear/symbols.ts';
 import { isHiddenPart, isStructure, type Delimiter, type Equation, type EquationArray, type LetterStyle, type MathNode, type MathRun, type Nary, type Row, type Structure } from '../model.ts';
@@ -127,7 +128,7 @@ function delimiter({ open = '(', close = ')', separator = '|', grow = true, part
 
 // An & lines the rows up: what is before it stands to the right, what is after it to the left.
 function array({ rows }: EquationArray): string {
-  const cells = rows.map(splitAtMarks), count = Math.max(...cells.map(({ length }) => length));
+  const cells = rows.map(splitAtMarks), count = maxOf(cells.map(({ length }) => length));
   if (count < 2) return `stack {${rows.map(group).join(' # ')}}`;
   return `matrix {${cells.map((parts) => Array.from({ length: count }, (_, i) => aligned(i % 2 ? 'left' : 'right', group(parts[i] ?? []))).join(' # ')).join(' ## ')}}`;
 }

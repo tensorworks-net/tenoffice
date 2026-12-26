@@ -4,7 +4,7 @@
 //   ./dev long node test/fonts.fuzz.ts [how many] [first seed]
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FontError, readFonts } from '../src/core/fonts/font-file.ts';
+import { FontError, readFonts } from '../src/core/fonts/files/index.ts';
 import { index, root } from '../tools/lab-fonts.ts';
 import { dice, type Dice } from './dice.ts';
 

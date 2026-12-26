@@ -3,5 +3,5 @@
   "private": true,
   "type": "module",
   "scripts": { "build": "vite build", "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json" },
-  "devDependencies": { "@sveltejs/adapter-node": "*", "@sveltejs/kit": "^3.7.0", "@sveltejs/vite-plugin-svelte": "*", "svelte": "^5.63.0", "svelte-check": "*", "typescript": "^5", "vite": "^8.4.6" }
+  "devDependencies": { "@sveltejs/adapter-node": "*", "@sveltejs/kit": "^3.7.0", "@sveltejs/vite-plugin-svelte": "*", "svelte": "^5.63.0", "svelte-check": "*", "typescript": "^6", "vite": "^8.4.6" }
 }

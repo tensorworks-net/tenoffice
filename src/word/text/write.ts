@@ -2,6 +2,7 @@
 // at the end with a number where they belong.
 import type { WriteOptions } from '../../core/document/document.ts';
 import { symbolText } from '../../core/fonts/symbols.ts';
+import { append, maxOf } from '../../core/lists.ts';
 import { toLinear } from '../../core/math/linear/write.ts';
 import { equationIn } from '../../core/math/omml.ts';
 import { isWide } from '../../core/text/unicode/line-break.ts';
@@ -52,7 +53,7 @@ class PlainWriter {
     const lines: string[] = [];
     for (let i = 0; i < this.#notes.length; i++) { // a note may have others
       const { mark, note: { content } } = this.#notes[i]!, [first = '', ...rest] = this.blocks(content, width, NOWHERE, labelsOf(this.#document, content));
-      lines.push(...(i ? [] : ['', '']), `${mark} ${first.trimStart()}`, ...rest);
+      append(lines, [...(i ? [] : ['', '']), `${mark} ${first.trimStart()}`, ...rest]);
     }
     return lines;
   }
@@ -83,7 +84,7 @@ class PlainWriter {
       }
       case 'drawing': {
         const { drawing } = embed as InlineDrawing;
-        for (const shape of drawingsIn(drawing)) if (shape.type === 'shape' && shape.text) boxes.push(...this.blocks(shape.text, WIDTH, NOWHERE, labelsOf(this.#document, shape.text)).filter((line) => line.trim()));
+        for (const shape of drawingsIn(drawing)) if (shape.type === 'shape' && shape.text) append(boxes, this.blocks(shape.text, WIDTH, NOWHERE, labelsOf(this.#document, shape.text)).filter((line) => line.trim()));
         return drawing.description && !drawing.decorative ? `[${drawing.description.replace(/\s+/g, ' ')}]` : '';
       }
       case 'math': return toLinear(equationIn(embed as MathEmbed)); // the way it is typed: a/b, x^2
@@ -100,7 +101,7 @@ class PlainWriter {
   // ---- tables ----
 
   #table(table: Table, width: number, place: Place, labels: readonly (readonly (TextLabels | undefined)[])[] | undefined): string[] {
-    const resolved = resolveTable(this.#document, table, place), count = Math.max(1, table.columns.length, ...table.rows.map(({ props, cells }) => cells.reduce((sum, cell) => sum + (cell.props.span ?? 1), props.columnsBefore ?? 0)));
+    const resolved = resolveTable(this.#document, table, place), count = maxOf(table.rows.map(({ props, cells }) => cells.reduce((sum, cell) => sum + (cell.props.span ?? 1), props.columnsBefore ?? 0)), Math.max(1, table.columns.length));
     // What each cell says, one that goes on from above being empty.
     const rows = table.rows.map(({ props, cells }, r) => {
       let at = props.columnsBefore ?? 0;
@@ -122,7 +123,7 @@ class PlainWriter {
     const result = [rule(undefined, rows[0])];
     rows.forEach((row, r) => {
       const cells = row.map((cell) => ({ ...cell, lines: cell.lines.flatMap((line) => wrap(line.replace(/\t/g, ' '), Math.max(NARROWEST, inside(cell.from, cell.to)))) }));
-      const height = Math.max(1, ...cells.map(({ lines }) => lines.length));
+      const height = maxOf(cells.map(({ lines }) => lines.length), 1);
       for (let i = 0; i < height; i++) {
         let line = '', at = 0;
         const gap = (to: number): void => { if (to > at) line += `| ${' '.repeat(inside(at, to))} `; at = to; };
@@ -154,13 +155,13 @@ function fit(rows: readonly (readonly CellText[])[], count: number, width: numbe
     for (const row of rows) {
       for (const { from, to, lines } of row) {
         if ((to - from === 1) !== (span === 1) || to <= from) continue;
-        const needed = Math.max(0, ...lines.map(columnsOf)) - widths.slice(from, to).reduce((sum, each) => sum + each + 3, -3);
+        const needed = maxOf(lines.map(columnsOf), 0) - widths.slice(from, to).reduce((sum, each) => sum + each + 3, -3);
         for (let i = 0, left = needed; left > 0; i++, left--) widths[from + (i % (to - from))]!++;
       }
     }
   }
   const room = Math.max(count * NARROWEST, width - count * 3 - 1);
-  for (let total = widths.reduce((sum, each) => sum + each, 0); total > room; total--) widths[widths.indexOf(Math.max(...widths))]!--;
+  for (let total = widths.reduce((sum, each) => sum + each, 0); total > room; total--) widths[widths.indexOf(maxOf(widths))]!--;
   return widths;
 }
 

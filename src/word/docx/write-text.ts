@@ -3,6 +3,7 @@
 // repairs or refuses files that have them.
 import { equal } from '../../core/equal.ts';
 import { ShapeNumbers } from '../../core/drawing/ooxml/ids.ts';
+import { append } from '../../core/lists.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps, Revision } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
@@ -85,13 +86,13 @@ export class TextWriter {
     const open: { control: ControlStart; content: XmlElement[] }[] = [], result: XmlElement[] = [];
     blocks.forEach((block, index) => {
       const into = open.at(-1)?.content ?? result;
-      if (isParagraph(block)) into.push(...this.#paragraph(block, fields));
+      if (isParagraph(block)) append(into, this.#paragraph(block, fields));
       else if (!whole.has(index) && isControlMarker(block)) return;
       else if (block.type === 'controlStart') open.push({ control: block as unknown as ControlStart, content: [] });
       else if (block.type === 'controlEnd') {
         const { control, content } = open.pop()!;
         (open.at(-1)?.content ?? result).push(writeControl(control, content.length ? content : [xml('w:p')], this.context));
-      } else into.push(...this.#block(block));
+      } else append(into, this.#block(block));
     });
     return result;
   }
@@ -123,7 +124,7 @@ export class TextWriter {
       if (part?.type === 'paragraphEnd') end(part.props, part.mark);
       else if (part?.type === 'table') {
         if (line.length) end(NONE, undefined);
-        result.push(...this.#block(part));
+        append(result, this.#block(part));
       } else line.push(item);
     }
     end(props, mark);
@@ -399,7 +400,7 @@ class Runs {
       this.#flush();
       this.#tracked = tracked;
     }
-    this.#inside.push(...nodes);
+    append(this.#inside, nodes);
   }
 
   finish(): XmlElement[] {
@@ -409,7 +410,7 @@ class Runs {
 
   #flush(): void {
     const { length } = this.#inside;
-    if (length) this.#result.push(...this.#tracked.reduceRight((inside, [name, revision]) => [xml(name, revisionAttributes(revision, this.#context), inside)], this.#inside));
+    if (length) append(this.#result, this.#tracked.reduceRight((inside, [name, revision]) => [xml(name, revisionAttributes(revision, this.#context), inside)], this.#inside));
     this.#inside = [];
   }
 }

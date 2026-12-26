@@ -3,7 +3,8 @@
 // what fields say from `tenoffice/word/fields`.
 export * from './model.ts';
 export { read, WORD_FORMATS, write, type WordFormat } from './files.ts';
-export { A4, createDocument, LETTER, WORD_THEME, wordStyles, type NewDocument } from './create.ts';
+export { A4, createDocument, LETTER, wordStyles, type NewDocument } from './create.ts';
+export { WORD_THEME } from './defaults.ts';
 export {
   bibliography, bookmark, bullets, caption, cell, citation, contents, control, endnote, field, font, footnote, heading, link, mergeField, numbers, paragraph, picture, pictureSize, row, run, section, table,
   type Blocks, type Cited, type Content, type PictureOptions, type TableOptions,

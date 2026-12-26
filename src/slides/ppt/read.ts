@@ -4,6 +4,7 @@ import { readOleProperties } from '../../core/document/ole-properties.ts';
 import type { Drawing, ListStyle, Placeholder, Shape } from '../../core/drawing/model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
+import { maxOf } from '../../core/lists.ts';
 import { ArtPictures } from '../../core/ole/art/index.ts';
 import { findRecord, records, recordAt, type OleRecord } from '../../core/ole/records.ts';
 import type { RichText } from '../../core/text/text.ts';
@@ -190,7 +191,7 @@ interface Found extends Omit<Listed, 'part'> { readonly record: OleRecord }
 // In the order of the list, or if none of its parts is there, as they are in the file.
 function slidesOf(document: readonly OleRecord[], file: PptFile, warn: (warning: Warning) => void): Found[] {
   const listed = readSlideList(document, 'slides'), masters = new Set(readSlideList(document, 'masters').map(({ part }) => file.part(part, T.Slide)?.at)), found: Found[] = [];
-  let last = Math.max(FIRST_SLIDE - 1, ...listed.map(({ id }) => id));
+  let last = maxOf(listed.map(({ id }) => id), FIRST_SLIDE - 1);
   const seen = new Set<number>(), add = (record: OleRecord, id: number, texts: Listed['texts']): void => {
     const own = id && !seen.has(id) ? id : ++last;
     seen.add(own);

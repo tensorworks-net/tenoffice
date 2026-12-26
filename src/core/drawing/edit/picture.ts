@@ -55,6 +55,17 @@ export function crop<D>(document: D, selection: DrawingSelection, handle: Handle
   return settled(draft, selection, options);
 }
 
+// Moves the picture behind its frame, which stays where it is.
+export function panPicture<D>(document: D, selection: DrawingSelection, by: Point, options: DrawingOptions = {}): Edit<DrawingSelection> {
+  const draft = new Draft<unknown>(document);
+  for (const { path, drawing, frame } of pictures(document, selection, options, 'crop')) {
+    const [dx, dy] = turn(by, -(frame.rotation ?? 0)), { left, top, right, bottom } = drawing.image.crop ?? NONE;
+    const x = ((frame.flipH ? -dx : dx) * (1 - left - right)) / (frame.width || 1), y = ((frame.flipV ? -dy : dy) * (1 - top - bottom)) / (frame.height || 1);
+    draft.set([...path, 'image', 'crop'], tidyCrop({ left: left - x, top: top - y, right: right + x, bottom: bottom + y }));
+  }
+  return { ops: draft.ops, selection };
+}
+
 // Cuts what is visible now to these proportions, about its middle.
 export function cropToAspect<D>(document: D, selection: DrawingSelection, aspect: number, options: DrawingOptions = {}): Edit<DrawingSelection> {
   const draft = new Draft<unknown>(document);

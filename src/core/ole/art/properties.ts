@@ -220,7 +220,7 @@ export function writeProperties(props: ArtProps, type = PRIMARY): Uint8Array<Arr
   }
   entries.sort((a, b) => a.id - b.id);
   return writeRecord(type, [
-    ...entries.map(({ id, value, own, blip }) => bytes('u2 u4', id | (own ? COMPLEX : 0) | (blip ? IS_BLIP : 0), value)),
+    ...entries.map(({ id, value, own, blip }) => bytes('u2 u4', id | (own ? COMPLEX : 0) | (own || blip ? IS_BLIP : 0), value)), // Office sets both for whatever follows
     ...entries.flatMap(({ own }) => own ?? []),
   ], { instance: entries.length, version: 3 });
 }

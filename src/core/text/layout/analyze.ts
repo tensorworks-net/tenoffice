@@ -5,11 +5,12 @@ import { entryOf } from '../../entries.ts';
 import type { Fonts, FontMetrics, TextOptions } from '../../fonts/fonts.ts';
 import type { Font } from '../../paint/scene.ts';
 import type { LayoutInline, LayoutParagraph, ObjectPiece, TextStyle } from '../layout.ts';
-import { bidiClassOf, bidiLevels, hasRightToLeft, L, R } from '../unicode/bidi.ts';
+import { bidiClassOf, bidiLevels, classInRightToLeft, hasRightToLeft, L, R } from '../unicode/bidi.ts';
 import { BIDI_CLASS } from '../unicode/data.ts';
 import { LINE_CLASS, lineBreakClassOf } from '../unicode/line-break.ts';
 import { LATE_BREAK, officeBreaks } from './breaks.ts';
 import { fontExtent } from './height.ts';
+import { partJoined } from './joining.ts';
 import { asShown, isSign, settingOf } from './setting.ts';
 import { besideEachOther, twoLines, type Whole } from './whole.ts';
 import { fontRole, type FontRole, graphemes, letterCount } from './characters.ts';
@@ -74,6 +75,7 @@ const BOUNDARY_NEUTRAL = BIDI_CLASS.values.indexOf('BN');
 const ASCII = /^[ -~]*$/;
 const EAST_ASIAN_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}々〆ー]/u;
 export const HANGS = /^[、。，．､｡,.]$/;  // punctuation that may stand in the margin after a letter of East Asia
+const FULL_WIDTH = /[\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/;  // what a space may be balanced with
 const HANGUL = /\p{Script=Hangul}/u;
 const SCRIPT_GAP = 0.2;                    // of the size, as in LibreOffice
 // Full-width punctuation is drawn in one half of its square. Between a mark that closes and any other, and between two
@@ -172,8 +174,7 @@ class Analyzer {
       return 'width' in inline ? bidiClassOf(0xfffc) : 'tab' in inline ? bidiClassOf(TAB) : BOUNDARY_NEUTRAL;
     }
     if (inline.hidden) return BOUNDARY_NEUTRAL;
-    // A run marked as right to left turns the punctuation in it, which has no direction of its own.
-    return inline.style.rtl && code >= SPACE && /[\p{P}\p{S}\p{Zs}]/u.test(String.fromCodePoint(code)) ? R : bidiClassOf(code);
+    return inline.style.rtl ? classInRightToLeft(this.text, index) : bidiClassOf(code);
   };
 
   private readonly breakClassOf = (code: number, index: number): number => {
@@ -268,6 +269,7 @@ class Analyzer {
       ...(shows !== undefined && { shows }), ...(unit && { unit }),
     };
     if (kind === 'text' && !item.upright && !unit && shows === undefined && (style.spacing ?? 0) < -NARROW * font.size) this.addPiled(item);
+    else if (kind === 'text' && !unit && shows === undefined && this.paragraph.compatibility?.balanceSpaces) this.addBalanced(item);
     else this.items.push(item);
   }
 
@@ -293,6 +295,18 @@ class Analyzer {
       at = end;
     }
     if (at > start) this.items.push({ ...item, start, end: at });
+  }
+
+  // LibreOffice also widens spaces beside one another, but Word does not (0350-docx.docx, by its picture).
+  private addBalanced(item: Item): void {
+    let { start } = item;
+    for (let i = start; i < item.end; i++) {
+      if (this.text.charCodeAt(i) !== SPACE || !(item.style.font.hint === 'eastAsian' || FULL_WIDTH.test(this.text[i - 1] ?? '') || FULL_WIDTH.test(this.text[i + 1] ?? ''))) continue;
+      if (i > start) this.items.push({ ...item, start, end: i });
+      this.items.push({ ...item, start: i, end: i + 1, spacing: item.font.size / 2 - this.fonts.width(' ', item.font, item.options) + (item.style.spacing ?? 0) });
+      start = i + 1;
+    }
+    if (item.end > start) this.items.push({ ...item, start, end: item.end });
   }
 
   private cut(breaks: Uint8Array): Piece[] {
@@ -366,7 +380,7 @@ class Analyzer {
 
   private readonly measure = (item: Item, start: number, end: number): number => {
     if (item.kind === 'object') return item.part?.width ?? ('width' in item.inline ? item.inline.width : 0);
-    return item.kind !== 'text' || end <= start ? 0 : this.measureText(item, item.shows ?? this.shown.slice(start, end));
+    return item.kind !== 'text' || end <= start ? 0 : this.measureText(item, item.shows ?? partJoined(this.shown, start, end));
   };
 
   // Letters below each other are as far apart as the letters of East Asia are high, or, if all are stacked, as lines are.

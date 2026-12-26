@@ -6,7 +6,7 @@ import type { Bytes } from './bytes.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { extra, extraFlag } from './extra.ts';
 import {
-  applyPrls, changesOf, choice, codecs, flag, i16, measure, oneOf, property, reset, u16, without, writePrl, writeProps, type Codec, type Codecs, type Mutable,
+  applyPrls, changesOf, choice, codecs, flag, i16, LONGEST, measure, oneOf, POSITIVE, property, reset, u16, without, writePrl, writeProps, type Codec, type Codecs, type Mutable,
   type Prl,
 } from './sprm.ts';
 import {
@@ -115,7 +115,7 @@ const lineSpacing: Codec<RawParagraph> = property('lineSpacing', (value) => {
 const number = <K extends 'listId' | 'linesBefore' | 'linesAfter' | 'frameX' | 'frameY' | 'frameWidth' | 'frameHeight' | 'frameAnchors' | 'dropCap' | 'depth'>(
   key: K, size: 1 | 2 | 4, signed = true,
 ): Codec<RawParagraph> => property<RawParagraph, K>(key, (value) => (size === 1 ? value.u8() : size === 4 ? value.i32() : signed ? value.i16() : value.u16()) as RawParagraph[K],
-  (value) => { const bits = value as number; return size === 1 ? [bits] : size === 2 ? u16(bits) : [...u16(bits), ...u16(bits >> 16)]; });
+  (value) => { const bits = value as number; return size === 1 ? [bits] : size === 2 ? (signed ? i16 : u16)(bits) : [...u16(bits), ...u16(bits >> 16)]; });
 
 type BorderKey = 'borderTop' | 'borderStart' | 'borderBottom' | 'borderEnd' | 'borderBetween' | 'borderBar';
 const border80 = (key: BorderKey): Codec<RawParagraph> => property<RawParagraph, BorderKey>(key, readBorder80, (line, context) => writeBorder80(line as BorderLine, context));
@@ -161,8 +161,8 @@ export const PARAGRAPH: Codecs<RawParagraph> = codecs<RawParagraph>(
   [0x4456, measure('indentStartChars', 100)],
   [0x4457, measure('indentFirstChars', 100)],
   [0x6412, lineSpacing],
-  [0xa413, property('spaceBefore', (value) => value.u16() / 20, (space) => (typeof space === 'number' ? u16(Math.round(Math.max(0, space) * 20)) : undefined))],
-  [0xa414, property('spaceAfter', (value) => value.u16() / 20, (space) => (typeof space === 'number' ? u16(Math.round(Math.max(0, space) * 20)) : undefined))],
+  [0xa413, property('spaceBefore', (value) => value.u16() / 20, (space) => (typeof space === 'number' ? i16(Math.max(0, space) * 20) : undefined))],
+  [0xa414, property('spaceAfter', (value) => value.u16() / 20, (space) => (typeof space === 'number' ? i16(Math.max(0, space) * 20) : undefined))],
   [0x4458, number('linesBefore', 2)],
   [0x4459, number('linesAfter', 2)],
   [0x245b, flag('autoBefore')],
@@ -174,8 +174,8 @@ export const PARAGRAPH: Codecs<RawParagraph> = codecs<RawParagraph>(
   [0x2423, oneOf('frameWrap', choice({ 0: 'auto', 1: 'notBeside', 2: 'around', 3: 'none', 4: 'tight', 5: 'through' }))],
   [0x442b, number('frameHeight', 2, false)],
   [0x442c, number('dropCap', 2, false)],
-  [0x842e, measure('frameMarginY')],
-  [0x842f, measure('frameMarginX')],
+  [0x842e, measure('frameMarginY', 20, POSITIVE)],
+  [0x842f, measure('frameMarginX', 20, POSITIVE)],
   [0x2430, flag('frameLocked')],
   [0x6424, border80('borderTop')],
   [0x6425, border80('borderStart')],
@@ -249,7 +249,7 @@ function frameOf(raw: RawParagraph): FrameProps | undefined {
   return {
     ...(kind && { dropCap: kind, lines: (dropCap >> 3) & 31 }),
     ...(frameWidth && { width: frameWidth / 20 }),
-    ...(frameHeight && { height: { points: (frameHeight & 0x7fff) / 20, rule: frameHeight & 0x8000 ? 'atLeast' : 'exactly' } as const }),
+    ...((frameHeight & 0x7fff) > 0 && { height: { points: (frameHeight & 0x7fff) / 20, rule: frameHeight & 0x8000 ? 'atLeast' : 'exactly' } as const }),
     x, y,
     ...(raw.frameMarginX && { marginX: raw.frameMarginX }),
     ...(raw.frameMarginY && { marginY: raw.frameMarginY }),
@@ -262,8 +262,8 @@ function frameOf(raw: RawParagraph): FrameProps | undefined {
 function rawFrame({ dropCap, lines = 3, width = 0, height, x, y, marginX = 0, marginY = 0, wrap = 'auto', locked = false }: FrameProps): Partial<RawParagraph> {
   const at = frameNumbers(x, y);
   return {
-    frameX: at.x, frameY: at.y, frameAnchors: at.anchors, frameWidth: Math.round(width * 20), frameMarginX: marginX, frameMarginY: marginY, frameWrap: wrap, frameLocked: locked,
-    frameHeight: height ? Math.min(0x7fff, Math.round(height.points * 20)) | (height.rule === 'atLeast' ? 0x8000 : 0) : 0,
+    frameX: at.x, frameY: at.y, frameAnchors: at.anchors, frameWidth: Math.min(LONGEST, Math.round(Math.max(0, width) * 20)), frameMarginX: marginX, frameMarginY: marginY, frameWrap: wrap, frameLocked: locked,
+    frameHeight: height?.points ? Math.min(LONGEST, Math.round(height.points * 20)) | (height.rule === 'atLeast' ? 0x8000 : 0) : 0,
     ...(dropCap && { dropCap: (dropCap === 'margin' ? 2 : 1) | (lines << 3) }), // which no style may have
   };
 }

@@ -25,6 +25,10 @@ test('of small capitals and capitals only one is written', () => {
   expect((['all', 'small', 'none'] as const).map((caps) => Object.keys(writeCharacter({ caps }, writer)!.attributes))).toEqual([['fo:text-transform'], ['fo:font-variant'], ['fo:text-transform', 'fo:font-variant']]); // one is enough
 });
 
+test('two lines in one within brackets that nobody knows have none', () => {
+  expect(writeCharacter({ eastAsianLayout: { combine: 'x' } } as unknown as CharacterProps, writer)!.attributes).toEqual({ 'style:text-combine': 'lines' });
+});
+
 test('an underline that nobody knows is a plain one', () => {
   for (const underline of ['wiggly', '__proto__']) expect(writeCharacter({ underline } as unknown as CharacterProps, writer)).toMatchObject({ attributes: { 'style:text-underline-style': 'solid' } });
 });

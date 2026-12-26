@@ -4,6 +4,7 @@
 // Nobody has written down what Excel does. From its results it is known, to the last digit, how the three are moved, how
 // far off a forecast may be, what the statistics are of, and without seasons also where it starts from. The seasons that it
 // starts with and its way to the weights are not, so that forecasts with seasons are near Excel's, not the same.
+import { minOf } from '../../../core/lists.ts';
 import type { CellError } from '../../model.ts';
 import { fromSerial, daysInMonth } from '../dates.ts';
 import { normalQuantile } from '../numeric/special.ts';
@@ -49,7 +50,7 @@ function timelineOf(values: Matrix, times: Matrix, date1904: boolean, fill: numb
   if (known.length < 2) return NUM;
   const first = known[1]![0] - known[0]![0], month = first >= 28 ? monthOf(known.map(([time]) => time), date1904) : undefined;
   const place = month ?? ((time: number) => time);
-  const step = Math.min(...known.slice(1).map(([time], i) => place(time) - place(known[i]![0])));
+  const step = minOf(known.slice(1).map(([time], i) => place(time) - place(known[i]![0])));
   const result: number[] = [known[0]![1]];
   for (let i = 1; i < known.length; i++) {
     const [before, from] = known[i - 1]!, [time, to] = known[i]!, steps = (place(time) - place(before)) / step, count = Math.round(steps);

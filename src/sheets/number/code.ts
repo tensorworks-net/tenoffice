@@ -30,7 +30,7 @@ export interface Section {
   readonly chinese?: 1 | 2 | 3; // as [DBNum1] says: 一二三, 壹貳參, １２３, or
   readonly native?: number; // as LibreOffice's [NatNum1] says
   readonly firstYear?: boolean; // the first year of an era is 元年
-  readonly refused?: boolean; // Excel does not take it: an n without quotes, a t before a point. Files have such codes all the same
+  readonly refused?: boolean; // Excel does not take it: an n without quotes, a t before a point, digits in a date. Files have such codes all the same
 }
 
 export interface NumberCode {
@@ -105,11 +105,13 @@ function parseSection(source: string): Section {
     else parts.push({ type: 'general', text: '' });
   }
   const kind = kindOf(parts);
-  return {
-    ...section,
-    kind,
-    parts: kind === 'date' ? dateParts(parts) : kind === 'text' || kind === 'general' ? parts : numberParts(parts, kind),
-  };
+  if (kind === 'date') {
+    const shown = dateParts(parts), parted = shown.filter(({ type }) => type === 'subseconds').map(({ text }) => text.length);
+    const digits = parts.filter(({ type }) => type === 'digit').length;
+    if (digits > parted.reduce((a, b) => a + b, 0) || Math.max(0, ...parted) > 3) section.refused = true;
+    return { ...section, kind, parts: shown };
+  }
+  return { ...section, kind, parts: kind === 'text' || kind === 'general' ? parts : numberParts(parts, kind) };
 }
 
 function readBracket(text: string, section: Partial<Mutable<Section>>, parts: Part[]): void {

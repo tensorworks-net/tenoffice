@@ -172,7 +172,7 @@ function alignOf(style: Style, own: Style, hasBreaks: boolean): CellAlign | unde
   const align: Mutable<CellAlign> = {},
     rotation = Number.parseFloat(own['mso-rotate'] ?? ''),
     indent = Number.parseFloat(own['mso-char-indent-count'] ?? '');
-  const horizontal = entryOf(HORIZONTAL, style['text-align']?.toLowerCase() ?? ''),
+  const horizontal = entryOf(HORIZONTAL, style['text-align']?.toLowerCase().replace('-webkit-', '') ?? ''),
     vertical = entryOf(VERTICAL, own['vertical-align']?.toLowerCase() ?? '');
   if (horizontal) align.horizontal = horizontal;
   if (vertical && vertical !== 'bottom') align.vertical = vertical;

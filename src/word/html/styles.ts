@@ -14,7 +14,7 @@ import { cssLength } from '../../core/html/values.ts';
 export const DEFAULTS = `
 b, strong, th, h1, h2, h3, h4, h5, h6 { font-weight: bold } i, em, cite, dfn, var, address { font-style: italic }
 u, ins { text-decoration: underline } s, strike, del { text-decoration: line-through } sup { vertical-align: super } sub { vertical-align: sub }
-big { font-size: larger } small { font-size: smaller } mark { background-color: #ff0 } center, th, caption { text-align: center }
+big { font-size: larger } small { font-size: smaller } mark { background-color: #ff0 } th, caption { text-align: center }
 h1 { font-size: 24pt } h2 { font-size: 18pt } h3 { font-size: 14pt } h4 { font-size: 12pt } h5 { font-size: 10pt } h6 { font-size: 8pt }
 pre, listing, xmp, plaintext { white-space: pre } pre, listing, xmp, plaintext, code, kbd, samp, tt { font-family: "Courier New"; font-size: 83.34% } pre *, code * { font-size: inherit }
 textarea { white-space: pre-wrap } dd { margin-left: 30pt }`;

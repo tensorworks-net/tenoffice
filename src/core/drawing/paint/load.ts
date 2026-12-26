@@ -1,14 +1,15 @@
-// What only some documents need in order to be shown: charts, SmartArt, the shapes that have names, equations. Layout waits for
-// nothing, so they are loaded before it, and again after an edit, which may have brought in the first chart. That costs
-// next to nothing: only what is new in a document is looked at.
+// What only some documents need in order to be shown: drawings at all, and of those charts, SmartArt, WordArt and more. Layout
+// waits for nothing, so they are loaded before it, and again after an edit that brought in the first of a kind. To ask
+// whether it did (`needsPainters`) costs next to nothing: only what is new in a document is looked at.
 import type { ChartEnvironment } from '../../chart/paint/environment.ts';
 import type { Chart } from '../../chart/model.ts';
 import type { Media, OfficeDocument } from '../../document/document.ts';
 import type { SetEquations } from '../../math/in-text.ts';
-import type { Scene } from '../../paint/scene.ts';
-import { loadPresets, type Presets } from '../geometry/presets.ts';
+import { rectPath, solid, type Rect, type Scene } from '../../paint/scene.ts';
+import type { Presets } from '../geometry/presets.ts';
 import { drawnShapes } from '../diagram-shapes.ts';
-import type { DiagramFrame, Shape } from '../model.ts';
+import type { DiagramFrame, Shape, ShapeStyle } from '../model.ts';
+import type { Theme } from '../theme.ts';
 import type { DrawingEnvironment } from './environment.ts';
 
 export type PaintChart = (chart: Chart, width: number, height: number, environment: ChartEnvironment) => Scene;
@@ -16,22 +17,53 @@ export type PaintChart = (chart: Chart, width: number, height: number, environme
 export type LayOutDiagram = (diagram: DiagramFrame, media: Readonly<Record<string, Media>>, environment: DrawingEnvironment) => readonly Shape[];
 
 export interface Painters {
+  readonly drawings?: typeof import('./index.ts'); // Word documents and sheets often have none. Absent: an empty frame is where one is
   readonly presets?: Presets;              // absent: shapes are rectangles
+  readonly tables?: DrawingEnvironment['tables']; // on slides. Absent: nothing is where one is
   readonly charts?: PaintChart;            // absent: nothing is where a chart is
   readonly diagrams?: LayOutDiagram;       // for those without a drawing in the file, as from Office 2007. Absent: they are not shown
   readonly equations?: SetEquations;       // absent: their letters in a line
+  readonly warp?: DrawingEnvironment['warp']; // absent: WordArt is text in lines
+  readonly space?: DrawingEnvironment['space']; // absent: what stands in space is flat
 }
 
-export async function loadPainters(document: OfficeDocument): Promise<Painters> {
-  const needs = needsOf(document);
-  const [presets, charts, diagrams, equations] = await Promise.all([
-    needs & SHAPES ? loadPresets() : undefined,
-    needs & CHARTS ? import('../../chart/paint/paint.ts').then(({ paintChart }) => paintChart) : undefined,
-    needs & DIAGRAMS ? import('../diagram/index.ts').then(({ diagramShapes }) => diagramShapes) : undefined,
-    needs & EQUATIONS ? import('../../math/in-text.ts').then(({ setEquations }) => setEquations) : undefined,
-  ]);
-  return { ...(presets && { presets }), ...(charts && { charts }), ...(diagrams && { diagrams }), ...(equations && { equations }) };
+const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128;
+const PARTS: { readonly [Name in keyof Painters]-?: readonly [need: number, load: () => Promise<NonNullable<Painters[Name]>>] } = {
+  drawings: [DRAWINGS, () => import('./index.ts')],
+  presets: [SHAPES, async () => (await import('../geometry/presets.ts')).loadPresets()],
+  tables: [TABLES, () => import('./table.ts')],
+  charts: [CHARTS, async () => (await import('../../chart/paint/paint.ts')).paintChart],
+  diagrams: [DIAGRAMS, async () => (await import('../diagram/index.ts')).diagramShapes],
+  equations: [EQUATIONS, async () => (await import('../../math/in-text.ts')).setEquations],
+  warp: [WARPS, async () => (await import('./warp.ts')).paintWarped],
+  space: [SPACE, async () => (await import('./depth/space.ts')).spaceOf],
+};
+const NAMES = Object.keys(PARTS) as (keyof Painters)[];
+
+const loaded = new Map<number, Promise<Painters>>(), ALL = NAMES.reduce((all, name) => all | PARTS[name][0], 0);
+
+// The same object for all documents that need the same.
+export function loadPainters(document: OfficeDocument): Promise<Painters> {
+  const needs = needsOf(document) & ALL;
+  let painters = loaded.get(needs);
+  if (!painters) {
+    const names = NAMES.filter((name) => needs & PARTS[name][0]);
+    painters = Promise.all(names.map(async (name) => [name, await PARTS[name][1]()])).then((parts) => Object.fromEntries(parts) as Painters);
+    painters.catch(() => { loaded.delete(needs); }); // without a network: another time there may be one
+    loaded.set(needs, painters);
+  }
+  return painters;
 }
+
+// Whether a document has something to show that these painters cannot, which an edit may have brought in: a question to be
+// asked after each. If so, load them again, and lay it out with them.
+export const needsPainters = (document: OfficeDocument, painters: Painters): boolean => {
+  const needs = needsOf(document);
+  return NAMES.some((name) => (needs & PARTS[name][0]) !== 0 && !painters[name]);
+};
+
+// Where a drawing is that cannot be painted yet.
+export const emptyFrame = ({ x, y, width, height }: Rect): Scene => [{ type: 'path', path: rectPath({ x, y, width, height }), stroke: { paint: solid([128, 128, 128, 1]), width: 0.75 } }];
 
 // Whether a diagram has to be laid out to be shown or written.
 export const needsDiagrams = (document: OfficeDocument): boolean => (needsOf(document) & DIAGRAMS) !== 0;
@@ -40,11 +72,11 @@ export const needsDiagrams = (document: OfficeDocument): boolean => (needsOf(doc
 // none on slides and in Word documents, and a white one in sheets. A diagram is laid out again when it says something else
 // or has another size, not when it was only moved.
 export function paintingWith(
-  { presets, charts, diagrams, equations }: Painters, media: Readonly<Record<string, Media>>, { transparentCharts = false } = {},
-): Pick<DrawingEnvironment, 'presets' | 'chart' | 'diagram' | 'equations'> {
+  { presets, charts, diagrams, equations, tables, warp, space }: Painters, media: Readonly<Record<string, Media>>, { transparentCharts = false } = {},
+): Pick<DrawingEnvironment, 'presets' | 'chart' | 'diagram' | 'equations' | 'tables' | 'warp' | 'space'> {
   const laidOut = new WeakMap<object, { readonly of: DiagramFrame; readonly shapes: readonly Shape[] }>();
   return {
-    ...(presets && { presets }), ...(equations && { equations }),
+    ...(presets && { presets }), ...(equations && { equations }), ...(tables && { tables }), ...(warp && { warp }), ...(space && { space }),
     ...(charts && { chart: (chart, width, height, environment) => charts(chart, width, height, { ...environment, transparentCharts }) }),
     ...(diagrams && { diagram: (diagram, environment) => {
       const key = diagram.content ?? diagram.parts, known = laidOut.get(key);
@@ -61,22 +93,30 @@ const isAlike = (one: DiagramFrame, other: DiagramFrame): boolean =>
 
 // ---- what is in a document ----
 
-const SHAPES = 1, CHARTS = 2, DIAGRAMS = 4, EQUATIONS = 8;
 const PLAIN = new Set(['rect', 'line']);   // known without their definitions
-// Where nothing of the kind can be. What text looks like is most of all that is in a document.
-const ELSEWHERE = new Set(['media', 'kept', 'grid', 'extra', 'props', 'listStyle', 'fill', 'line']);
+// Where nothing of the kind can be, though it may look like it, as a Word style for tables does. What text looks like is most of all
+// that is in a document.
+const ELSEWHERE = new Set(['media', 'kept', 'grid', 'extra', 'props', 'styles', 'listStyle', 'fill', 'line', 'effects']);
+
+// Of the three effects that a theme has some stand in space, in Office's of 2007 the third. That only matters if it is used.
+const USED = [0, 1 << 8, 1 << 9, 1 << 10], DEEP = 3; // as many bits further on it is said that the theme's stands in space
+
+function needsOf(document: OfficeDocument): number {
+  const needs = needsIn(document);
+  return USED.some((bit) => needs & bit && needs & (bit << DEEP)) ? needs | SPACE : needs;
+}
 
 const known = new WeakMap<object, number>();
 
 // A document is plain data without cycles, and parts of it that have not changed are the same objects as before.
-function needsOf(value: unknown): number {
+function needsIn(value: unknown): number {
   if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return 0;
   let needs = known.get(value);
   if (needs === undefined) {
-    if (Array.isArray(value)) needs = value.reduce<number>((sum, item) => sum | needsOf(item), 0);
+    if (Array.isArray(value)) needs = value.reduce<number>((sum, item) => sum | needsIn(item), 0);
     else {
       needs = ownNeeds(value as Readonly<Record<string, unknown>>);
-      for (const [key, inner] of Object.entries(value)) if (typeof inner === 'object' && !ELSEWHERE.has(key)) needs |= needsOf(inner);
+      for (const [key, inner] of Object.entries(value)) if (typeof inner === 'object' && !ELSEWHERE.has(key)) needs |= needsIn(inner);
     }
     known.set(value, needs);
   }
@@ -86,9 +126,15 @@ function needsOf(value: unknown): number {
 const isDiagram = (value: object): value is DiagramFrame => 'type' in value && value.type === 'diagram';
 
 function ownNeeds(value: Readonly<Record<string, unknown>>): number {
-  const { type, preset } = value;
+  const { type, preset, drawing, table, warp, scene3d, style, effects, backgroundFill } = value;
   if (type === 'chart') return CHARTS;
   if (type === 'math') return EQUATIONS;
-  if (isDiagram(value)) return drawnShapes(value) ? 0 : DIAGRAMS | SHAPES;
-  return typeof preset === 'string' && !PLAIN.has(preset) ? SHAPES : 0;
+  if (Array.isArray(effects)) return effects.reduce<number>((sum, effect: Theme['effects'][number], i) => (effect.scene3d ? sum | (USED[i + 1] ?? 0) << DEEP : sum), 0);
+  return (isDiagram(value) && !drawnShapes(value) ? DIAGRAMS | SHAPES : 0)
+    | (typeof preset === 'string' && !PLAIN.has(preset) ? SHAPES : 0)
+    | (typeof drawing === 'object' || typeof backgroundFill === 'object' ? DRAWINGS : 0)
+    | (type === 'table' && typeof table === 'object' ? TABLES : 0)
+    | (typeof warp === 'object' ? WARPS : 0)
+    | (typeof scene3d === 'string' ? SPACE : 0)
+    | (USED[(style as ShapeStyle | undefined)?.effect?.index ?? 0] ?? 0);
 }

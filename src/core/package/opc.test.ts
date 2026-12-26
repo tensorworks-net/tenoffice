@@ -16,6 +16,13 @@ function sample(): Package {
   return pack;
 }
 
+test('addresses have no spaces, which Office takes for damage', () => {
+  const pack = new Package();
+  pack.set('/a.xml', 'application/xml', '<x/>');
+  for (const target of ['https://example.com/power cut.gif', 'file:///C:\\My%20files\\a.doc', '?a=[1]']) pack.relate('/a.xml', 'hyperlink', target, { external: true });
+  expect(Package.read(pack.write()).relationships('/a.xml').map(({ target }) => target)).toEqual(['https://example.com/power%20cut.gif', 'file:///C:\\My%20files\\a.doc', '?a=[1]']);
+});
+
 test('a package survives writing and reading', () => {
   const pack = Package.read(sample().write());
   expect(pack.names.sort()).toEqual(['/_rels/.rels', '/docProps/core.xml', '/word/_rels/document.xml.rels', '/word/document.xml', '/word/media/image1.png']);

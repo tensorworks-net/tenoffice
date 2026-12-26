@@ -16,7 +16,7 @@ import { notesOf } from '../../xlsx/comments.ts';
 import { bytesOf, Writer } from '../../../core/ole/biff/bytes.ts';
 import { isLatin } from '../../../core/ole/biff/text.ts';
 import { sheetAxes, type SheetAxes } from '../read/axes.ts';
-import { OLD_BODY, writePlace } from '../../../core/ole/biff/text-place.ts';
+import { oldBody, writePlace } from '../../../core/ole/biff/text-place.ts';
 import { PARTS } from '../read/drawings.ts';
 import { CONTROLS, KIND } from '../read/objects.ts';
 import { writeHyperlink } from '../hyperlink.ts';
@@ -174,7 +174,7 @@ function writeShapes(target: DrawingTarget, placed: readonly Placed[], sheet: nu
       const { kind, control, place = inside } = byDrawing.get(drawing) ?? {};
       return kind === undefined && control === undefined ? besideShape(drawing, place, media) : undefined;
     },
-    enough: { scheme: () => undefined, body: OLD_BODY, text: (drawing) => isTextEnough(drawing, palette.has) },
+    enough: { scheme: () => undefined, body: oldBody, text: (drawing) => isTextEnough(drawing, palette.has) },
     records: (drawing) => {
       const one = byDrawing.get(drawing), id = objects.length + 1;
       const text = textOf(drawing)

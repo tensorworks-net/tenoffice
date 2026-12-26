@@ -2,6 +2,8 @@
 // the font is called and what it looks like, and the font, which may be packed. sfnt.ts takes the font out.
 import type { Media } from '../document/document.ts';
 import { bytes, concat, utf16 } from '../package/bytes.ts';
+import { provide } from './extras.ts';
+import { unpackMtx } from './mtx.ts';
 import { FontError, openFonts, unwrapFont, viewOf } from './sfnt.ts';
 import { readNames } from './tables.ts';
 
@@ -15,6 +17,7 @@ const HEADER = 82, MAGIC = 0x504c, VERSION = 0x00020001, BOLD = 600, ITALIC_AT =
 
 // Those that stand one after the other: the faces of a family. Ends where there is no font any more, or a damaged one.
 export function* readEots(data: Uint8Array): Generator<EotFont> {
+  provide({ unpack: unpackMtx });
   const view = viewOf(data);
   for (let at = 0; at + HEADER < data.length && view.getUint16(at + MAGIC_AT, true) === MAGIC;) {
     const size = view.getUint32(at, true), end = at + size;
@@ -43,6 +46,7 @@ const NO_TABLE = new Uint8Array(128);
 
 // The font as it is, not packed.
 export function writeEot(file: Uint8Array): Uint8Array<ArrayBuffer> {
+  provide({ unpack: unpackMtx });
   const font = unwrapFont(file), [sfnt] = openFonts(font), { family, style, full } = readNames(sfnt!);
   const table = (tag: string): DataView => viewOf(concat([sfnt!.table(tag) ?? NO_TABLE, NO_TABLE]));
   const os2 = table('OS/2'), head = table('head'), selection = os2.getUint16(62);

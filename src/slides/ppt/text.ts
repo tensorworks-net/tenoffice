@@ -4,6 +4,7 @@
 import type { TextField } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import { Reader } from '../../core/image/reader.ts';
+import { append } from '../../core/lists.ts';
 import { readUtf16, type OleRecord } from '../../core/ole/records.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
 import { embedded, paragraph, richText, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
@@ -151,7 +152,7 @@ function readRuns(list: readonly OleRecord[], length: number, context: TextConte
       return (spans.at(-1)?.end ?? 0) >= length - 1; // some leave out the last paragraph's mark
     };
     const isWhole = toEnd(found, () => { const level = reader.u16(); return levelled(level, readParagraph(reader, context)); });
-    if (found.length) paragraphs.splice(0, paragraphs.length, ...found);
+    if (found.length) { paragraphs.length = 0; append(paragraphs, found); }
     if (!isWhole || !toEnd(runs, () => readCharacter(reader, context))) context.damaged?.();
   }
   if (!runs.length) runs.push({ end: length, value: { props: {}, run9: 0 } });

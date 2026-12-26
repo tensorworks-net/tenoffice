@@ -1,8 +1,9 @@
 // A page as it comes: an HTML file, the clipboard's HTML, or an MHT archive, which is a mail message with the page and
 // its pictures as attachments (RFC 2557).
 import { fromBase64 } from '../base64.ts';
+import { append } from '../lists.ts';
 import { byMark, decode, decodeFile } from '../package/encoding.ts';
-import { parseHtml, type HtmlElement } from './parse.ts';
+import { parsePage, type HtmlElement } from './parse.ts';
 
 export interface Resource {
   readonly type: string;                   // 'image/png'
@@ -11,6 +12,7 @@ export interface Resource {
 
 export interface HtmlPage {
   readonly root: HtmlElement;
+  readonly quirks: boolean;                // shown the old way, see QUIRKS in style.ts
   readonly resource: (url: string) => Resource | undefined; // what came with it: `data:` and `cid:` addresses, parts of an archive
 }
 
@@ -30,11 +32,13 @@ export function openPage(source: string | Uint8Array, conditions: readonly strin
 
 function pageOf(text: string, parts: readonly Part[], base?: string): HtmlPage {
   // The clipboard of Windows puts some lines before the page that say where it begins.
-  const root = parseHtml(/^Version:\d/.test(text) ? text.slice(Math.max(0, text.indexOf('<'))) : text);
+  const { root, quirks } = parsePage(/^Version:\d/.test(text) ? text.slice(Math.max(0, text.indexOf('<'))) : text);
   const byName = new Map<string, Part>();
   for (const part of parts) for (const name of [part.id && `cid:${part.id}`, part.location]) if (name) byName.set(name.toLowerCase(), part);
   return {
     root,
+    // A piece on the clipboard has no doctype either, whatever the page had that it was taken from.
+    quirks: quirks && /<(?:html|head|body)\b/i.test(text) && !text.includes('<!--StartFragment'),
     resource(url) {
       if (/^data:/i.test(url)) return readDataUrl(url);
       return byName.get(plain(url).toLowerCase()) ?? byName.get(absolute(url, base).toLowerCase());
@@ -68,7 +72,7 @@ function plainBytes(text: string): Uint8Array {
   const bytes: number[] = [];
   for (const [piece, hex] of text.matchAll(/%([0-9a-f]{2})|[^%]+|%/gi)) {
     if (hex) bytes.push(Number.parseInt(hex, 16));
-    else bytes.push(...new TextEncoder().encode(piece));
+    else append(bytes, new TextEncoder().encode(piece));
   }
   return Uint8Array.from(bytes);
 }

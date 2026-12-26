@@ -135,6 +135,7 @@ const LASTING: ReadonlySet<string> = new Set<keyof RawCharacter>([
   'hiddenOnWeb', 'highlight',
 ]);
 const PLAIN = 0x2a33;
+const SIZES = [0, 3276] as const; // in halves of a point
 
 // Old ones are written as well where Word does so, for applications that know nothing newer.
 export const CHARACTER: Codecs<RawCharacter> = codecs<RawCharacter>(
@@ -177,10 +178,10 @@ export const CHARACTER: Codecs<RawCharacter> = codecs<RawCharacter>(
   [0x8840, measure('spacing')],
   [0x2a42, property('color', (value) => paletteColor(value.u8()), (color, context) => [toPalette(color, context)])],
   [0x6870, property('color', readColor, writeColor)],
-  [0x4a43, measure('size', 2)],
-  [0x4845, measure('raise', 2)],
+  [0x4a43, measure('size', 2, SIZES)],
+  [0x4845, measure('raise', 2, [-3168, 3168])],
   [0x2a48, oneOf('script', choice({ 0: 'normal', 1: 'super', 2: 'sub' }))],
-  [0x484b, measure('kerning', 2)],
+  [0x484b, measure('kerning', 2, SIZES)],
   [0x4a4f, font('latin')],
   [0x4a50, font('eastAsian')],
   [0x4a51, font('other')],
@@ -192,7 +193,7 @@ export const CHARACTER: Codecs<RawCharacter> = codecs<RawCharacter>(
     },
     write: ({ font }) => (font?.hint ? [HINTS.indexOf(font.hint) + 1] : undefined),
   }],
-  [0x4852, property('scale', (value) => value.u16() / 100, (scale) => u16(Math.round(scale * 100)))],
+  [0x4852, property('scale', (value) => value.u16() / 100, (scale) => (scale > 0 ? u16(Math.max(1, Math.min(600, Math.round(scale * 100)))) : undefined))],
   [0x2a53, toggle('strong')],
   [0x0854, toggle('engrave')],
   [0x0858, toggle('emboss')],
@@ -201,7 +202,7 @@ export const CHARACTER: Codecs<RawCharacter> = codecs<RawCharacter>(
   [0x085a, flag('rtl')],
   [0x085c, toggle('boldComplex')],
   [0x085d, toggle('italicComplex')],
-  [0x4a61, measure('sizeComplex', 2)],
+  [0x4a61, measure('sizeComplex', 2, SIZES)],
   [0x6865, property('border', readBorder80, writeBorder80)],
   [0xca72, property('border', readBorder, writeBorder)],
   [0x4866, property('shading', readShading80, writeShading80)],

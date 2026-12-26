@@ -52,19 +52,27 @@ export function readForm(data: Uint8Array, codepage = 1252): FormField | undefin
   }
 }
 
+// So many characters may each have at most, and a list so many entries.
+const MOST = { name: 20, default: 255, format: 64, help: 255, status: 138, macro: 32 };
+export const MOST_ENTRIES = 25;
+
 export function writeForm({ type, name = '', enabled = true, checked, default: start, entries = [], selected, input, maxLength = 0, format = '', size, extra = '' }: FormField): Uint8Array {
-  const to = new Bytes(), string = (value: string): void => { to.u16(value.length).text(value).u16(0); };
+  const to = new Bytes(), string = (value: string, most: number): void => { const short = value.slice(0, most); to.u16(short.length).text(short).u16(0); };
   const kept = (element: string): string => attributeOf(new RegExp(`<w:${element} [^>]*>`).exec(extra)?.[0] ?? '', 'val');
+  const choices = entries.slice(0, MOST_ENTRIES), choice = (index: number): number => (choices[index] === undefined ? 0 : index);
   const help = kept('helpText'), status = kept('statusText');
-  const result = type === 'checkbox' ? (checked === undefined ? UNDEFINED : Number(checked)) : type === 'dropdown' ? selected ?? UNDEFINED : 0;
+  const result = type === 'checkbox' ? (checked === undefined ? UNDEFINED : Number(checked)) : type === 'dropdown' ? (selected === undefined ? UNDEFINED : choice(selected)) : 0;
   to.u32(VERSION);
   to.u16(TYPES.indexOf(type) | (result << 2) | (help ? OWN_HELP : 0) | (status ? OWN_STATUS : 0) | (enabled ? 0 : PROTECTED) | (size === undefined ? 0 : EXACT_SIZE)
     | (type === 'text' ? Math.max(0, INPUTS.indexOf(input)) << 11 : 0) | (extra.includes('<w:calcOnExit') ? RECALCULATE : 0) | (type === 'dropdown' ? HAS_LIST : 0));
   to.u16(type === 'text' ? maxLength : 0, Math.round((size ?? 10) * 2));
-  string(name);
-  if (type === 'text') string(String(start ?? ''));
-  else to.u16(Number(start) || 0);
-  for (const value of [type === 'text' ? format : '', help, status, kept('entryMacro'), kept('exitMacro')]) string(value);
-  if (type === 'dropdown') to.bytes(writeStrings(entries));
+  string(name, MOST.name);
+  if (type === 'text') string(String(start ?? ''), MOST.default);
+  else to.u16(type === 'dropdown' ? choice(Number(start)) : Number(start) || 0);
+  string(type === 'text' ? format : '', MOST.format);
+  string(help, MOST.help);
+  string(status, MOST.status);
+  for (const macro of ['entryMacro', 'exitMacro']) string(kept(macro), MOST.macro);
+  if (type === 'dropdown') to.bytes(writeStrings(choices));
   return to.take();
 }

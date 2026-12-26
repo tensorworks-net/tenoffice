@@ -4,11 +4,11 @@ import { chartsOf } from '../../core/edit/shapes/chart.ts';
 import { DOCUMENT, MORE } from '../../core/edit/shapes/document.ts';
 import { COLOR_MAP, drawingsOf, EFFECTS, FILL, INSETS, LINE, THEMED, type Texts } from '../../core/edit/shapes/drawing.ts';
 import { byType, either, ELEMENT, fitsIn, later, listOf, NEVER, objectOf, only, recordOf, TEXT, tupleOf, WORD, XML, type OfType, type Shape } from '../../core/edit/shapes/shape.ts';
-import { BORDER, changeOf, charactersOf, COLOR, COUNT, NUMBER, paragraphsOf, REVISION, SHADING, textOf } from '../../core/edit/shapes/text.ts';
+import { BORDER, changeOf, charactersOf, COLOR, COUNT, INTEGER, NUMBER, paragraphsOf, REVISION, SHADING, textOf } from '../../core/edit/shapes/text.ts';
 import type { TextField } from '../../core/drawing/model.ts';
 import type {
   Anchor, AnchorPosition, Bibliography, CellMargins, CellProps, Comment, Controls, ControlStart, ControlSymbol, DrawingSource, FormField, FrameProps, InlineDrawing, List, ListDefinition, ListLevel,
-  NoteProps, NoteSeparator, NoteSeparators, OlderSpacing, PageVariants, Person, RowProps, SectionProps, Settings, Source, Style, StyleCondition, TableBorders, TableCell, TableProps, TableRow, TableWidth, WordDocument,
+  HeaderRoom, NoteProps, NoteSeparator, NoteSeparators, OlderSpacing, PageVariants, Person, RowProps, SectionProps, Settings, Source, Style, StyleCondition, TableBorders, TableCell, TableProps, TableRow, TableWidth, WordDocument,
   WordEmbed,
 } from '../model.ts';
 
@@ -21,19 +21,21 @@ const TEXTS = recordOf(TEXT);
 
 const PLACE = objectOf<AnchorPosition>({
   relativeTo: only('margin', 'page', 'column', 'character', 'paragraph', 'line', 'leftMargin', 'rightMargin', 'insideMargin', 'outsideMargin', 'topMargin', 'bottomMargin'),
-}, { offset: NUMBER, align: WORD, percent: NUMBER });
+}, { offset: NUMBER, align: WORD, percent: NUMBER, above: WORD });
 const HEIGHT = objectOf<At<FrameProps, 'height'>>({ points: NUMBER, rule: WORD }, {});
 const FRAMED = objectOf<FrameProps>({}, { dropCap: WORD, lines: COUNT, width: NUMBER, height: HEIGHT, x: PLACE, y: PLACE, marginX: NUMBER, marginY: NUMBER, wrap: WORD });
 const VARIANTS = objectOf<PageVariants>({}, { default: TEXT, first: TEXT, even: TEXT });
-const NOTES = objectOf<NoteProps>({}, { position: WORD, format: WORD, start: NUMBER, restart: WORD });
+const NOTES = objectOf<NoteProps>({}, { position: WORD, format: WORD, start: INTEGER, restart: WORD });
+const ROOM = objectOf<HeaderRoom>({ least: NUMBER, gap: NUMBER }, {});
 const SECTION: Shape<SectionProps> = objectOf<SectionProps>({
   width: NUMBER, height: NUMBER, marginTop: NUMBER, marginBottom: NUMBER, marginLeft: NUMBER, marginRight: NUMBER, headerDistance: NUMBER, footerDistance: NUMBER,
 }, {
   start: WORD, gutter: NUMBER, gutterSide: WORD, headers: VARIANTS, footers: VARIANTS, verticalAlign: WORD, footnotes: NOTES, endnotes: NOTES, direction: WORD, paper: NUMBER, extra: XML,
-  laterPages: objectOf<At<SectionProps, 'laterPages'>>({}, { marginTop: NUMBER, marginBottom: NUMBER, marginLeft: NUMBER, marginRight: NUMBER, headerDistance: NUMBER, footerDistance: NUMBER, extra: XML }),
+  laterPages: objectOf<At<SectionProps, 'laterPages'>>({}, { marginTop: NUMBER, marginBottom: NUMBER, marginLeft: NUMBER, marginRight: NUMBER, headerDistance: NUMBER, footerDistance: NUMBER, headerRoom: ROOM, footerRoom: ROOM, extra: XML }),
+  headerRoom: ROOM, footerRoom: ROOM,
   columns: objectOf<At<SectionProps, 'columns'>>({ count: COUNT, gap: NUMBER }, { widths: listOf(objectOf<{ width: number; gap: number }>({ width: NUMBER, gap: NUMBER }, {})) }),
-  pageNumbers: objectOf<At<SectionProps, 'pageNumbers'>>({}, { start: NUMBER, format: WORD, chapterStyle: NUMBER, chapterSeparator: WORD }),
-  lineNumbers: objectOf<At<SectionProps, 'lineNumbers'>>({ every: COUNT }, { start: NUMBER, distance: NUMBER, restart: WORD }),
+  pageNumbers: objectOf<At<SectionProps, 'pageNumbers'>>({}, { start: INTEGER, format: WORD, chapterStyle: INTEGER, chapterSeparator: WORD }),
+  lineNumbers: objectOf<At<SectionProps, 'lineNumbers'>>({ every: COUNT }, { start: INTEGER, distance: NUMBER, restart: WORD }),
   borders: objectOf<At<SectionProps, 'borders'>>({}, { top: BORDER, bottom: BORDER, left: BORDER, right: BORDER, offsetFrom: WORD, display: WORD }),
   grid: objectOf<At<SectionProps, 'grid'>>({}, { type: WORD, linePitch: NUMBER, characterSpace: NUMBER }), formatChange: changeOf(() => SECTION),
 });
@@ -48,7 +50,7 @@ const WIDTH: Shape<TableWidth> = either(NUMBER, objectOf<{ percent: number }>({ 
 const BORDERS = objectOf<TableBorders>({}, { top: BORDER, bottom: BORDER, start: BORDER, end: BORDER, insideHorizontal: BORDER, insideVertical: BORDER, diagonalDown: BORDER, diagonalUp: BORDER });
 const MARGINS = objectOf<CellMargins>({}, { top: NUMBER, bottom: NUMBER, start: NUMBER, end: NUMBER });
 const TABLE = {
-  style: TEXT, width: WIDTH, align: WORD, indent: NUMBER, layout: WORD, borders: BORDERS, shading: SHADING, cellMargins: MARGINS, cellSpacing: NUMBER, look: objectOf<At<TableProps, 'look'>>({}, {}),
+  style: TEXT, width: WIDTH, align: WORD, indent: NUMBER, spaceBefore: NUMBER, spaceAfter: NUMBER, layout: WORD, borders: BORDERS, shading: SHADING, cellMargins: MARGINS, cellSpacing: NUMBER, look: objectOf<At<TableProps, 'look'>>({}, {}),
   rowBandSize: COUNT, columnBandSize: COUNT, floating: objectOf<At<TableProps, 'floating'>>({}, { x: PLACE, y: PLACE, margin: MARGINS }), title: TEXT, description: TEXT, formatChange: changeOf(() => TABLE_PROPS), extra: XML,
 };
 const TABLE_PROPS: Shape<TableProps> = objectOf<TableProps>({}, TABLE);
@@ -96,7 +98,7 @@ const EMBEDS: Shape = byType<Exclude<WordEmbed, { type: 'math' }> | TextField | 
 
 const LOOKS = { character: CHARACTERS, paragraph: PARAGRAPHS, table: TABLE_PROPS, row: ROW, cell: CELL };
 const LEVEL = objectOf<ListLevel>({ format: WORD, text: TEXT }, {
-  start: NUMBER, customFormat: TEXT, align: WORD, follow: WORD, distance: NUMBER, restart: NUMBER, style: TEXT, picture: TEXT, pictureSize: objectOf<At<ListLevel, 'pictureSize'>>({ width: NUMBER, height: NUMBER }, {}),
+  start: INTEGER, customFormat: TEXT, align: WORD, follow: WORD, distance: NUMBER, restart: INTEGER, style: TEXT, picture: TEXT, pictureSize: objectOf<At<ListLevel, 'pictureSize'>>({ width: NUMBER, height: NUMBER }, {}),
   paragraph: PARAGRAPHS, character: CHARACTERS, extra: XML,
 });
 const NOTE_LINES = objectOf<NoteSeparator>({}, { first: CONTENT, continued: CONTENT, notice: CONTENT });
@@ -115,7 +117,7 @@ export const fits = fitsIn(objectOf<Omit<WordDocument, 'kind'>>({
   body: CONTENT, section: SECTION, headers: recordOf(CONTENT), styles: recordOf(STYLE),
   defaults: objectOf<WordDocument['defaults']>({ character: CHARACTERS, paragraph: PARAGRAPHS }, {}),
   listDefinitions: recordOf(objectOf<ListDefinition>({ levels: listOf(LEVEL) }, { type: WORD, name: TEXT, styleLink: TEXT, numberingStyle: TEXT, code: TEXT, extra: XML })),
-  lists: recordOf(objectOf<List>({ definition: TEXT }, { overrides: recordOf(objectOf<At<List, 'overrides'>[number]>({}, { start: NUMBER, level: LEVEL })) })),
+  lists: recordOf(objectOf<List>({ definition: TEXT }, { overrides: recordOf(objectOf<At<List, 'overrides'>[number]>({}, { start: INTEGER, level: LEVEL })) })),
   comments: recordOf(objectOf<Comment>({ author: TEXT, content: CONTENT }, { initials: TEXT, date: TEXT, utc: TEXT, durableId: TEXT, parent: TEXT, extra: XML })),
   settings: SETTINGS, theme: THEMED,
   ...DOCUMENT,

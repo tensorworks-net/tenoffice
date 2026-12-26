@@ -1,5 +1,6 @@
 // Tables come and go: new ones, text made into one, and one made into text again.
 import { applyAll, get, type Path } from '../../../core/document/op.ts';
+import { maxOf } from '../../../core/lists.ts';
 import {
   caret, deletion, deltaOf, edited, isUnmarkedEnd, markersIn, newMark, omit, paragraphEnd, paragraphsIn, rangeOf, settle, textOf, textProblems, endedItems,
   type Insertion, type Splice, type TextEdit, type TextSelection,
@@ -90,7 +91,7 @@ export function textToTable(document: WordDocument, selection: TextSelection, { 
   if (!first || !last || last.index - first.index !== paragraphs.length - 1 || isInLine(document, path)) return nothing(selection);
   let rows = separator === '\n' ? inRows(paragraphs.map(({ start, end }) => tidy(sliceText(text, start, end))), columns ?? 1)
     : paragraphs.map(({ start, end, paragraph }) => divided(tidy(sliceText(text, start, end)), separator, paragraph));
-  const count = columns ?? Math.max(...rows.map((row) => row.length)), width = roomAt(document, path, from) / count;
+  const count = columns ?? maxOf(rows.map((row) => row.length)), width = roomAt(document, path, from) / count;
   rows = rows.flatMap((row) => inRows(row, count));
   const style = builtInStyle(document, 'TableGrid');
   const table: Table = {

@@ -36,6 +36,8 @@ cases('Backspace', deleteBackward, {
   'keeps an empty paragraph between tables': ['#|\n#b\n', '#|\n#b\n'],
   'keeps the last paragraph': ['#|\n', '#|\n'],
   'does not join out of a control': ['a\n«|b\n»c\n', 'a\n«|b\n»c\n'],
+  'takes the letter before a table, not the table': ['ab|#c\n', 'a|\n#c\n'],
+  'leaves an empty paragraph where text without a mark was': ['a\nb|#c\n', 'a\n|\n#c\n'],
 });
 
 cases('Delete', deleteForward, {
@@ -46,6 +48,8 @@ cases('Delete', deleteForward, {
   'passes over markers': ['a|{b}c\n', 'a|{}c\n'],
   'leaves a table alone': ['a|\n#b\n', 'a|\n#b\n'],
   'takes an empty paragraph before a table': ['a\n|\n#b\n', 'a|\n#b\n'],
+  'leaves a table alone after text without a mark': ['ab|#c\n', 'ab|#c\n'],
+  'takes all after text without a mark': ['ab|#c\n', 'ab|\n', 'text'],
   'counts what goes before the caret too': ['a<|b>c\n', 'a|c\n'],
 });
 
@@ -67,6 +71,8 @@ cases('deleting a selection', deleteSelection, {
   'one side of a control stays, with a paragraph’s end before it': ['a[b\n«c]d\n»e\n', 'a|\n«d\n»e\n'],
   'all in a control leaves it a paragraph': ['a\n«[b\nc\n]»d\n', 'a\n«|\n»d\n'],
   'a control and what is around it': ['a[b\n«c\n»d]e\n', 'a|e\n'],
+  'a table that kept text without a mark apart': ['ab[#]c\n', 'ab\n|c\n'],
+  'the last text, which has no mark': ['ab\n#[c]', 'ab\n#|\n'],
   'half a comment and paragraphs before a table': ['a[b\nc<d\n]#e>\n', 'a|<\n#e>\n'],
 });
 

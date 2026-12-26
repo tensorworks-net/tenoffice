@@ -1,7 +1,7 @@
 // Small files that ask for much: by numbers they give, by going round in circles, by being deeper than any call goes.
 // `./dev node tools/fuzz.ts bombs [--files <part of a name>]` sends each through the whole library.
 import {
-  BOX, bytes, docx, drawing, field, formula, GRID, INK, joined, NAMESPACES, nested, odf, ooxml, OOXML, overlapping, p, picture, PICTURES, png, pptx, RECT, rows, shape, sharing, styles, table, times, xlsx,
+  BOX, bytes, chart, docx, drawing, field, formula, GRID, INK, joined, NAMESPACES, nested, odf, ooxml, OOXML, overlapping, p, picture, PICTURES, png, pptx, RECT, rows, shape, sharing, styles, table, times, xlsx,
   type Part,
 } from './files.ts';
 import { paragraph } from '../../src/core/text/text.ts';
@@ -47,6 +47,7 @@ export const BOMBS: Readonly<Record<string, readonly [format: string, make: () =
   'notes-long': ['docx', () => docx('<w:p><w:r><w:footnoteReference w:id="2"/></w:r></w:p>'.repeat(50), { name: 'word/footnotes.xml', type: `${OOXML}.wordprocessingml.footnotes+xml`, rel: 'footnotes', data: `<w:footnotes ${NAMESPACES}><w:footnote w:id="2">${p('note '.repeat(5000)).repeat(5)}</w:footnote></w:footnotes>` })],
   'page-of-nothing': ['docx', () => docx(p('word '.repeat(2000)) + '<w:sectPr><w:pgSz w:w="1" w:h="1"/><w:pgMar w:top="99999" w:bottom="99999" w:left="99999" w:right="99999"/></w:sectPr>')],
   'page-columns': ['docx', () => docx(p('word '.repeat(2000)) + `<w:sectPr><w:cols w:num="${LONG}" w:space="0"/></w:sectPr>`)],
+  'paragraphs': ['docx', () => docx(`<w:sdt><w:sdtContent>${p('x', '<w:pBdr><w:top w:val="single" w:sz="4"/></w:pBdr>').repeat(20_000)}</w:sdtContent></w:sdt>${p('y', '<w:pStyle w:val="ListParagraph"/><w:ind w:left="200" w:hanging="200"/>').repeat(20_000)}`)],
   'page-breaks': ['docx', () => docx('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'.repeat(20_000))],
   'text-words': ['docx', () => docx(p('**a'.repeat(1e5)) + p('('.repeat(1e5)) + p('word '.repeat(1e5)))],
   'text-sizes': ['docx', () => docx(['0', '-5', '1', '3276', '2147483647'].map((size) => `<w:p><w:pPr><w:spacing w:line="${size}" w:lineRule="exact" w:before="${size}"/><w:ind w:left="${size}" w:right="${size}"/></w:pPr><w:r><w:rPr><w:sz w:val="${size}"/><w:w w:val="${size}"/><w:spacing w:val="${size}"/></w:rPr><w:t>some words</w:t></w:r></w:p>`).join(''))],
@@ -59,6 +60,7 @@ export const BOMBS: Readonly<Record<string, readonly [format: string, make: () =
   // Excel
   'merges': ['xlsx', () => xlsx(`${rows(1, () => '<c r="A1"><v>1</v></c>')}<mergeCells>${times(500_000, (i) => `<mergeCell ref="A${2 * i + 1}:B${2 * i + 2}"/>`)}</mergeCells>`)],
   'merges-over-all': ['xlsx', () => xlsx(`${rows(1, () => '<c r="A1"><v>1</v></c>')}<mergeCells>${times(2000, (i) => `<mergeCell ref="A${i + 1}:XFD${ALL}"/>`)}</mergeCells>`)],
+  'rows-grouped': ['xlsx', () => xlsx(`<sheetData>${times(50_000, (i) => `<row r="${i + 1}" outlineLevel="${i % 8}" ht="${i % 50}" customHeight="1"><c t="inlineStr"><is><t>${i}</t></is></c></row>`)}</sheetData>`)],
   'cell-far-away': ['xlsx', () => xlsx(`<sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="${ALL}"><c r="XFD${ALL}"><v>1</v></c></row></sheetData>`)],
   'columns': ['xlsx', () => xlsx(`<cols>${times(16_384, (i) => `<col min="${i + 1}" max="${i + 1}" width="${i % 200}"/>`)}</cols>${rows(3, (row) => times(16_384, () => `<c><v>${row}</v></c>`))}`)],
   'rows-of-nothing': ['xlsx', () => xlsx(`<sheetFormatPr defaultRowHeight="0" zeroHeight="1"/><cols><col min="1" max="16384" width="0" hidden="1"/></cols>${rows(3, () => '<c><v>1</v></c>')}`)],
@@ -87,8 +89,8 @@ export const BOMBS: Readonly<Record<string, readonly [format: string, make: () =
   'slide-shadow': ['pptx', () => pptx(shape(RECT, `${INK}<a:effectLst><a:blur rad="2147483647"/><a:glow rad="2147483647"><a:srgbClr val="00FF00"/></a:glow><a:outerShdw blurRad="2147483647" dist="2147483647" sx="99999999" sy="99999999"><a:srgbClr val="000000"/></a:outerShdw><a:softEdge rad="2147483647"/></a:effectLst>`))],
   'slide-pattern': ['pptx', () => pptx(shape(RECT, '<a:blipFill><a:blip r:embed="p1"/><a:tile tx="0" ty="0" sx="1" sy="1"/></a:blipFill>'), { name: 'ppt/media/image1.png', type: 'image/png', id: 'p1', data: png(1, 1, 8) })],
   'slide-text': ['pptx', () => pptx(shape(RECT, '', `<a:bodyPr numCol="16" wrap="square" lIns="99999999" rIns="99999999"><a:normAutofit fontScale="1" lnSpcReduction="99999"/></a:bodyPr>${'<a:p><a:r><a:rPr sz="400000"/><a:t>some words of a text </a:t></a:r></a:p>'.repeat(3000)}`))],
-  'slide-chart': ['pptx', () => pptx(`<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="c"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="5000000" cy="5000000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart r:id="c1"/></a:graphicData></a:graphic></p:graphicFrame>`,
-    { name: 'ppt/charts/chart1.xml', type: `${OOXML}.drawingml.chart+xml`, rel: 'chart', id: 'c1', data: `<c:chartSpace ${NAMESPACES}><c:chart><c:plotArea><c:layout/><c:barChart><c:barDir val="col"/><c:ser><c:idx val="4294967295"/><c:order val="0"/><c:cat><c:strLit><c:ptCount val="4294967295"/><c:pt idx="4294967294"><c:v>x</c:v></c:pt></c:strLit></c:cat><c:val><c:numLit><c:ptCount val="4294967295"/><c:pt idx="0"><c:v>1e308</c:v></c:pt><c:pt idx="1048575"><c:v>-1e308</c:v></c:pt></c:numLit></c:val></c:ser><c:gapWidth val="99999999"/><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:scaling/><c:crossAx val="2"/><c:tickLblSkip val="0"/></c:catAx><c:valAx><c:axId val="2"/><c:scaling><c:max val="1e300"/><c:min val="-1e300"/></c:scaling><c:majorGridlines/><c:minorGridlines/><c:crossAx val="1"/><c:majorUnit val="1e-300"/><c:minorUnit val="1e-308"/></c:valAx></c:plotArea></c:chart></c:chartSpace>` })],
+  'slide-chart': ['pptx', () => chart(`<c:chartSpace ${NAMESPACES}><c:chart><c:plotArea><c:layout/><c:barChart><c:barDir val="col"/><c:ser><c:idx val="4294967295"/><c:order val="0"/><c:cat><c:strLit><c:ptCount val="4294967295"/><c:pt idx="4294967294"><c:v>x</c:v></c:pt></c:strLit></c:cat><c:val><c:numLit><c:ptCount val="4294967295"/><c:pt idx="0"><c:v>1e308</c:v></c:pt><c:pt idx="1048575"><c:v>-1e308</c:v></c:pt></c:numLit></c:val></c:ser><c:gapWidth val="99999999"/><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:scaling/><c:crossAx val="2"/><c:tickLblSkip val="0"/></c:catAx><c:valAx><c:axId val="2"/><c:scaling><c:max val="1e300"/><c:min val="-1e300"/></c:scaling><c:majorGridlines/><c:minorGridlines/><c:crossAx val="1"/><c:majorUnit val="1e-300"/><c:minorUnit val="1e-308"/></c:valAx></c:plotArea></c:chart></c:chartSpace>`)],
+  'slide-chart-line': ['pptx', () => chart(`<c:chartSpace ${NAMESPACES}><c:chart><c:plotArea><c:layout/><c:lineChart><c:grouping val="standard"/><c:ser><c:idx val="0"/><c:order val="0"/><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr><c:val><c:numLit><c:ptCount val="100000"/>${times(100_000, (i) => `<c:pt idx="${i}"><c:v>${(i * 7919) % 100}</c:v></c:pt>`)}</c:numLit></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:lineChart><c:catAx><c:axId val="1"/><c:scaling/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:scaling/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>`)],
 
   // OpenDocument
   'odt-table': ['odt', () => odf('text', `<table:table><table:table-column table:number-columns-repeated="2147483647"/><table:table-row table:number-rows-repeated="2147483647"><table:table-cell table:number-columns-repeated="2147483647"><text:p>x</text:p></table:table-cell></table:table-row></table:table>`)],
@@ -104,6 +106,7 @@ export const BOMBS: Readonly<Record<string, readonly [format: string, make: () =
 
   // Text
   'rtf-groups': ['rtf', () => bytes(`{\\rtf1 ${nested(1e6, '{', 'x', '}')}}`)],
+  'rtf-word': ['rtf', () => bytes(`{\\rtf1 \\${'a'.repeat(1e6)} x\\b${'1'.repeat(1e6)} y}`)],
   'rtf-binary': ['rtf', () => bytes('{\\rtf1 {\\pict\\pngblip\\bin2147483647 x}\\u-999999999 x\\uc2147483647\\u1 xyz}')],
   'rtf-table': ['rtf', () => bytes(`{\\rtf1 ${'\\trowd'}${times(LONG, (i) => `\\cellx${i}`)}${'\\intbl x\\cell'.repeat(LONG)}\\row\\itap2147483647 x\\nestcell\\par}`)],
   'rtf-tables-nested': ['rtf', () => bytes(`{\\rtf1 ${times(3000, (i) => `\\pard\\intbl\\itap${i} x\\nestcell{\\*\\nesttableprops\\trowd\\cellx100\\nestrow}`)}\\par}`)],

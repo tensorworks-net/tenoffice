@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { tinyTables, u16, u32 } from '../../../test/tiny-font.ts';
 import { bytes, concat } from '../package/bytes.ts';
-import { readFonts } from './font-file.ts';
+import { readFonts } from './files/index.ts';
 import { unpackMtx } from './mtx.ts';
 import { writeSfnt } from './sfnt.ts';
 

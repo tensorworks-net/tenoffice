@@ -65,9 +65,10 @@ test('where some of a line runs the other way the room is before what comes firs
 });
 
 test('letters are lowered to their baseline where the browser would put them elsewhere', () => {
-  const style = (baseline: number): string => elementFor(text('x', 0, 0, 5, { baseline }), { words: ENGLISH, prefix: '', place: { before: 0, height: 12 }, measure: () => ({ ascent: 8, descent: 2, width: 5 }) }).style;
-  expect(style(9)).not.toContain('top:'); // 10 high in 12: one above
-  expect(style(11)).toContain('position:relative;top:2px');
+  const style = (baseline: number, onPixels: boolean): string => elementFor(text('x', 0, 0, 5, { baseline }), { words: ENGLISH, prefix: '', place: { before: 0, height: 13 }, measure: () => ({ ascent: 8, descent: 2, width: 5, onPixels }) }).style;
+  expect(style(9, true)).not.toContain('top:');
+  expect(style(10.5, true)).toContain('position:relative;top:1.5px');
+  expect(style(10.5, false)).toContain('position:relative;top:1px');
 });
 
 test('letters of a narrower font are put further apart, as wide as those on the page', () => {

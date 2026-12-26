@@ -4,6 +4,7 @@ import type { ColorContext } from '../../core/color.ts';
 import type { Warning } from '../../core/document/document.ts';
 import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import type { Drawing, Fill, Frame, Group, Placeholder, Shape } from '../../core/drawing/model.ts';
+import { withEditedCharts } from '../../core/drawing/object-charts.ts';
 import { fontOf, themeFill } from '../../core/drawing/paint/look.ts';
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, closeGroup, fillGroup, fillOf, sceneShapes, withColor, writeDrawings, writePart, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
@@ -51,7 +52,13 @@ export interface WrittenPage {
 
 export const colorsOn = ({ theme, colorMap }: Sheet): ColorContext => ({ theme: theme.colors, map: colorMap });
 
-export function writePageShapes(drawings: readonly Drawing[], page: WritePage, deck: WriteDeck, background: Background | undefined): WrittenPage {
+// The sizes of those on masters that do not say it, as PowerPoint has them there.
+type Sizes = Readonly<Partial<Record<Placeholder['type'], NonNullable<Placeholder['size']>>>>;
+const ON_NOTES: Sizes = { body: 'quarter', header: 'quarter', footer: 'quarter', slideNumber: 'quarter' }, ON_SLIDES: Sizes = { ...ON_NOTES, date: 'half', body: 'full' };
+
+export function writePageShapes(given: readonly Drawing[], page: WritePage, deck: WriteDeck, background: Background | undefined): WrittenPage {
+  const drawings = given.map(withEditedCharts);
+  if (drawings.some((drawing, i) => drawing !== given[i])) deck.warn({ message: 'A chart of Microsoft Graph or Excel that was edited becomes one of PowerPoint itself' });
   const { sheet, kind } = page, { theme } = sheet, colors = colorsOn(sheet), cells = new Map<Shape, CharacterProps>(), texts = new Map<string, readonly number[]>();
   const environment = environmentFor(sheet, deck.environment);
   const onMaster = kind !== 'slide' && kind !== 'notes';
@@ -110,7 +117,7 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
 
   // On masters a placeholder has a place among them. On slides, dates, footers and numbers are no placeholders to old versions.
   function placeholderAtom(placeholder: Placeholder): readonly [atom: Uint8Array | undefined, newer?: Uint8Array] {
-    const { type, vertical, size = 'full' } = placeholder, footer = type === 'date' || type === 'footer' || type === 'header' || type === 'slideNumber';
+    const { type, vertical, size = (onMaster && (kind === 'master' ? ON_SLIDES : ON_NOTES)[type]) || 'full' } = placeholder, footer = type === 'date' || type === 'footer' || type === 'header' || type === 'slideNumber';
     const atom = (at: number, number: number) => writeRecord(T.Placeholder, bytes('i4 u1 u1 u2', at, number, SIZES.indexOf(size), 0));
     if (onMaster) {
       const place = kind === 'master' && PLACES.includes(type) ? PLACES.indexOf(type) : position++, body = kind === 'master' ? MASTER.body : MASTER.notes;

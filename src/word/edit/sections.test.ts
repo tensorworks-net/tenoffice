@@ -38,6 +38,13 @@ test('the page on its side', () => {
   expect(done(on, setOrientation(on, at(on, '|a'), false)).document.section).toMatchObject({ width: 600, height: 800 });
 });
 
+test('margins that are set are for all pages, also where a file has others after the first', () => {
+  const section: SectionProps = { ...PAGE, laterPages: { marginTop: 9, marginBottom: 9, marginLeft: 9, marginRight: 9, headerDistance: 9, footerDistance: 9 }, headerRoom: { least: 7, gap: 1 } };
+  const start = document('a', { section }), change = (props: Partial<SectionProps>) => done(start, setSectionProps(start, at(start, '|a'), props)).document.section;
+  expect(change({ marginLeft: 8 })).toEqual({ ...PAGE, marginLeft: 8 });
+  expect(change({ rtl: true })).toEqual({ ...section, rtl: true });
+});
+
 test('columns for a part of the text give it a section', () => {
   const start = document('a\nb\nc', { section: PAGE }), after = done(start, setColumns(start, at(start, '[b]'), { count: 2, gap: 10 })).document;
   expect(sections(after).map(([from, to, start, , count]) => [from, to, start, count])).toEqual([[0, 2, undefined, undefined], [2, 4, 'continuous', 2], [4, 6, 'continuous', undefined]]);

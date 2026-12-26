@@ -13,12 +13,11 @@ import { CONDITIONS, readConditions } from './conditions.ts';
 import { readControls, readSheetDrawings } from './drawings.ts';
 import { keepCodes, keepFonts } from './codes.ts';
 import { extension, leftover, type Known } from './extra.ts';
-import { flagOn, readColor, readFields, unescape, type Fields } from './fields.ts';
+import { flagOn, readColor, readFields, refs, unescape, type Fields } from './fields.ts';
 import { readFilter, readSort } from './filters.ts';
 import { sheetPart, tablePart } from './names.ts';
 import { readHeaderPictures } from './header-pictures.ts';
 import { knownOfPage, readPage } from './page.ts';
-import { withOldControls } from './old-controls.ts';
 import { readPivotTable, withSliced } from './pivots.ts';
 import type { PartSource } from './read.ts';
 import { readSlicers, withSlicers } from './slicers.ts';
@@ -40,6 +39,7 @@ export interface SheetContext {
   readonly cacheOf: (part: string) => { readonly id: string; readonly fields: readonly PivotCacheField[] } | undefined; // the pivot cache that is in a part
   readonly tableId: (wanted: string | undefined) => string; // gives each table a number of its own
   readonly slicerCaches: ReadonlyMap<string, SlicerItems>;
+  readonly oldControls: typeof import('./old-controls.ts') | undefined; // if there is VML
   readonly slicedFields: ReadonlyMap<string, readonly string[]> | undefined; // of pivot tables: by `id of the sheet!name`
   // Reads something that may be damaged, which is then told and left out.
   readonly attempt: <T>(what: string, part: string, read: () => T) => T | undefined;
@@ -94,7 +94,7 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
     protection = readProtection(root),
     protectedRanges = readProtectedRanges(root);
   const merges = [...elements(child(root, 'x:mergeCells'), 'x:mergeCell')].flatMap(({ attributes: { ref } }) =>
-    ref ? [ref] : [],
+    ref ? [refs.read(ref)] : [],
   );
   const conditions = readConditions(root, extension(root, CONDITIONS), differentials),
     validations = readValidations(root, extension(root, VALIDATIONS));
@@ -163,7 +163,7 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
   });
   const withControls =
     (vmlPart !== undefined &&
-      attempt('controls', vmlPart, () => withOldControls(listed, vml, controls, forPart(drawing, vmlPart)))) ||
+      attempt('controls', vmlPart, () => context.oldControls?.withOldControls(listed, vml, controls, forPart(drawing, vmlPart)))) ||
     listed;
   const drawings = context.slicerCaches.size
     ? (attempt('slicers', part, () => withSlicers(withControls, readSlicers(file, part, load, context.slicerCaches))) ??
@@ -251,7 +251,7 @@ function readLinks(root: XmlElement, { package: file, source }: ReadContext): No
       ...(location && { anchor: unescape(location) }),
       ...(tooltip && { tooltip: unescape(tooltip) }),
     };
-    return range && (target || location) ? [{ range, link, ...(display && { text: unescape(display) }) }] : [];
+    return range && (target || location) ? [{ range: refs.read(range), link, ...(display && { text: unescape(display) }) }] : [];
   });
 }
 

@@ -3,6 +3,11 @@ import { entryOf } from '../entries.ts';
 
 type Joins = 'arabic' | 'indic' | 'khmer' | 'myanmar' | 'thai' | 'universal' | undefined; // which rules of its own a script needs
 
+// Those that are set in syllables, which syllables.ts does, and the features that some letters of one take.
+const SYLLABIC = /[\u0900-\u0dff\u0f00-\u109f\u1780-\u17ff\u19e0-\u1a1f\u1b00-\u1bbf\ua980-\ua9ff\uaa00-\uaa7f]/;
+export const hasSyllables = (text: string): boolean => SYLLABIC.test(text);
+export const SYLLABLE_FORMS: ReadonlySet<string> = new Set(['rphf', 'pref', 'blwf', 'abvf', 'half', 'pstf', 'cfar', 'init']);
+
 export interface Script {
   readonly tags: readonly string[];        // the newer first
   readonly rules: Joins;

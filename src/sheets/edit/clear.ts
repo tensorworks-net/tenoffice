@@ -1,5 +1,6 @@
 // Clearing cells: what they say, how they look, and what is attached to them.
 import type { Op } from '../../core/document/op.ts';
+import { append } from '../../core/lists.ts';
 import type { CellRange } from '../grid.ts';
 import type { Sheet, Workbook } from '../model.ts';
 import { cutConditions, cutLinks, isWithin, removeComments, removePivots, removeWhere, unmerge } from './attached.ts';
@@ -15,19 +16,16 @@ export function clear(workbook: Workbook, selection: SheetSelection, what: Clear
   const { index, sheet, ranges } = seen(workbook, selection), all = what === 'all';
   if ((all || what === 'contents') && cutsWhole(sheet, ranges)) return nothing(selection);
   const ops: Op[] = [];
-  if (all) ops.push(...removeWhere(index, 'tables', sheet.tables, ({ range }) => isWithin(range, ranges)));
-  if (all || what === 'contents') ops.push(...removePivots(index, sheet, ranges));
-  if (all || what === 'contents') ops.push(...clearContents(index, sheet, ranges));
-  if (all || what === 'contents' || what === 'links') ops.push(...cutLinks(index, sheet, ranges));
+  if (all) append(ops, removeWhere(index, 'tables', sheet.tables, ({ range }) => isWithin(range, ranges)));
+  if (all || what === 'contents') append(ops, removePivots(index, sheet, ranges));
+  if (all || what === 'contents') append(ops, clearContents(index, sheet, ranges));
+  if (all || what === 'contents' || what === 'links') append(ops, cutLinks(index, sheet, ranges));
   if (all || what === 'formats') {
     const emptied = all ? { ...sheet, grid: sheet.grid.edited({ cells: Array.from(contentsCleared(sheet, ranges)) }) } : sheet;
-    ops.push(
-      ...restyle(index, emptied, ranges, () => undefined), ...cutConditions(index, sheet, 'conditions', ranges),
-      ...unmerge(index, sheet, ranges),
-    );
+    append(ops, [...restyle(index, emptied, ranges, () => undefined), ...cutConditions(index, sheet, 'conditions', ranges), ...unmerge(index, sheet, ranges)]);
   }
-  if (all || what === 'comments') ops.push(...removeComments(index, sheet, ranges));
-  if (all || what === 'validations') ops.push(...cutConditions(index, sheet, 'validations', ranges));
+  if (all || what === 'comments') append(ops, removeComments(index, sheet, ranges));
+  if (all || what === 'validations') append(ops, cutConditions(index, sheet, 'validations', ranges));
   return all || what === 'contents' ? withTables(workbook, index, { ops, selection }) : { ops, selection };
 }
 

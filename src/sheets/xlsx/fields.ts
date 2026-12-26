@@ -33,6 +33,19 @@ export const percent: Codec<number> = {
   write: (value) => integer.write(value * 100),
 };
 export const text: Codec<string> = { read: unescape, write: escapeInline };
+// Whole columns and rows are 'B:B' and '2:9' in the model and in formulas, but 'B1:B1048576' and 'A2:XFD9' in attributes.
+export const refs = {
+  read: (text: string): string =>
+    (text.includes('1048576') || text.includes('XFD')
+      ? text
+        .replace(/(?<!\S)([A-Z]{1,3})1:([A-Z]{1,3})1048576(?!\S)/g, '$1:$2')
+        .replace(/(?<!\S)A(\d+):XFD(\d+)(?!\S)/g, '$1:$2')
+      : text),
+  write: (text: string): string =>
+    text
+      .replace(/(?<!\S)([A-Z]{1,3}):([A-Z]{1,3})(?!\S)/g, '$11:$21048576')
+      .replace(/(?<!\S)(\d+):(\d+)(?!\S)/g, 'A$1:XFD$2'),
+};
 export const plain: Codec<string> = { read: (value) => value || undefined, write: (value) => value };
 
 export const unless = <T>(codec: Codec<T>, usual: T): Codec<T> => ({

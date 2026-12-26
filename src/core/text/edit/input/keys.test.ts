@@ -44,3 +44,9 @@ test('Enter by itself is for the field, with Ctrl or Alt it is a command', () =>
   expect(pressOf(key('Enter', 'alt'), true)).toEqual({ does: 'enter', held: 'alt' });
   expect(pressOf(key('Backspace'), false)).toEqual({ does: 'delete', back: true });
 });
+
+test('Ctrl+Alt+5 goes to the drawings, unless it types something', () => {
+  expect(pressOf(key('5', 'ctrl alt'), false)).toEqual({ does: 'drawings' });
+  expect(pressOf({ ...key('∞', 'meta alt'), code: 'Digit5' }, true)).toEqual({ does: 'drawings' });
+  expect(pressOf({ ...key('[', 'ctrl alt'), code: 'Digit5' }, false)).toBeUndefined();
+});

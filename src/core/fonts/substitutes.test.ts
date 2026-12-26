@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { provideAll } from './all-extras.ts';
 import { fallbackFamilies } from './fallbacks.ts';
 import { officeFont } from './office-fonts.ts';
 import { candidates, canonicalName, type FontHint, kindByName, kindByPanose, Substitutes } from './substitutes.ts';
@@ -73,6 +74,7 @@ describe('where to look for characters', () => {
 });
 
 describe('measures of the fonts of Office', () => {
+  provideAll();
   const height = (family: string) => { const [ascent = 0, descent = 0, gap = 0] = officeFont({ family })!.heights;
     return ascent + descent + gap; };
   // How high Word makes a line in them.

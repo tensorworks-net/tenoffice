@@ -6,7 +6,7 @@ import { DocumentError, type FontInfo, type ReadOptions, type Warning } from '..
 import { Keeper } from '../../core/document/kept.ts';
 import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
 import { readColor } from '../../core/drawing/ooxml/color.ts';
-import { forPart, MediaReader, type ReadContext } from '../../core/drawing/ooxml/context.ts';
+import { chartsOf, forPart, hasVml, MediaReader, type ReadContext as DrawingReader } from '../../core/drawing/ooxml/context.ts';
 import { readControls } from '../../core/drawing/ooxml/controls.ts';
 import { readDrawings } from '../../core/drawing/ooxml/drawing.ts';
 import { readEffects } from '../../core/drawing/ooxml/effects.ts';
@@ -22,7 +22,6 @@ import { attributeNames, flag, readAttributes } from './attributes.ts';
 import { readAuthors, readComments, readNumberedComments } from './comments.ts';
 import { extension, keepLeftover, type Known } from './extra.ts';
 import { readEmbeddedFonts } from './fonts.ts';
-import { drawOldDiagrams } from './old-diagrams.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
 import { NOTES_GUIDES, PRESENTATION, readCustomShows, readGuides, readPrint, readSections, readShow, SECTIONS, SLIDE_GUIDES } from './settings.ts';
 import { readTiming } from './timing.ts';
@@ -39,8 +38,12 @@ const MEDIA = /^(image|audio|video)\/|^application\/x-font/;
 // In mc:AlternateContent outside of drawings, which choose for themselves.
 const UNDERSTOOD: ReadonlySet<string> = new Set(['p14', 'p15', 'p159', 'p188', 'a14', 'a16']);
 
-export function read(data: Uint8Array, options: ReadOptions = {}): Presentation {
-  const file = Package.read(data);
+interface ReadContext extends DrawingReader {
+  readonly oldDiagrams?: typeof import('./old-diagrams.ts'); // where they can be
+}
+
+export async function read(data: Uint8Array, options: ReadOptions = {}): Promise<Presentation> {
+  const file = Package.read(data), [charts, oldDiagrams] = await Promise.all([chartsOf(file), hasVml(file) ? import('./old-diagrams.ts') : undefined]);
   const source = file.related('', 'officeDocument') ?? PRESENTATION_PART;
   const warn = options.onWarning ?? (() => {});
   const load = loader(file, warn);
@@ -51,7 +54,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   const media = new MediaReader(file, anchor), keeper = new Keeper(file, (part) => SLIDE_PARTS.test(file.type(part)));
   const fonts: Record<string, FontInfo> = {};
   const context: ReadContext = {
-    package: file, source, media, warn, anchor, fonts,
+    package: file, source, media, warn, anchor, fonts, ...(charts && { charts }), ...(oldDiagrams && { oldDiagrams }),
     keep: (part) => { if (MEDIA.test(file.type(part))) media.add(part); else keeper.part(part); },
   };
   const listed = (list: string, entry: string): { id: string | undefined; part: string }[] => [...elements(child(presentation, list), entry)].flatMap(({ attributes }) => {
@@ -281,11 +284,11 @@ function readBase(root: XmlElement, context: ReadContext, own: Own): SlideBase {
   const others = content?.children.filter((node) => typeof node !== 'object' || !('name' in node) || (node.name !== 'p:spTree' && node.name !== 'p:controls'));
   const plain = content && chooseAlternates({ ...content, children: [...others!, ...rootGroup(content), ...(unseen ? [unseen] : [])] }, UNDERSTOOD);
   const background = readBackground(child(content, 'p:bg'), inside), name = content?.attributes['name'];
-  const transition = child(rest, 'p:transition'), timing = child(rest, 'p:timing');
+  const transition = child(rest, 'p:transition'), timing = child(rest, 'p:timing'), drawings = readDrawings(child(content, 'p:spTree'), inside);
   return {
     ...(name && { name }),
     ...(background && { background }),
-    shapes: [...drawOldDiagrams(readDrawings(child(content, 'p:spTree'), inside), inside), ...controls],
+    shapes: [...context.oldDiagrams?.drawOldDiagrams(drawings, inside) ?? drawings, ...controls],
     ...(transition && { transition: readTransition(transition, inside) }),
     ...(timing && { timing: readTiming(timing, inside) }),
     ...keepLeftover(plain ? { ...rest, children: [plain, ...rest.children] } : rest, {

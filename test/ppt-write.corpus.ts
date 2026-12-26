@@ -119,7 +119,7 @@ for (const { path, password } of documents.filter((_, i) => i % turns === turn -
   if (progress) console.error(path);
   let first: Presentation;
   try {
-    first = (from === 'ppt' ? read : readPptx)(new Uint8Array(readFileSync(join(LAB, 'corpus', path))), { ...(password !== undefined && { password }) });
+    first = await (from === 'ppt' ? read : readPptx)(new Uint8Array(readFileSync(join(LAB, 'corpus', path))), { ...(password !== undefined && { password }) });
   } catch (error) {
     note(outcomes, error instanceof DocumentError ? 'cannot be read' : 'FAILED to read', path);
     continue;
