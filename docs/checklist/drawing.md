@@ -173,7 +173,7 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [x] Marks at the ends of Hebrew and Arabic runs go along with them, by the run's language
 - [x] Fills of all kinds, outlines and effects on text; gradients begin anew with each line, as in PowerPoint
 - [x] WordArt: all 40 warps, for fonts that come from files. Text along an arch, a circle or a button follows its paragraph's alignment. That of old files (VML
-  and the binary drawings) fills its form with its letters, or with its lines and the room around the letters, as in Word's watermarks. Text that came from such
+  and the binary drawings) fills its form with its letters, or with its lines and the room around the letters, as in Word's watermarks: without what the first line is higher than its font is large, and across a page in the middle by what is seen of it. Text that came from such
   WordArt (`fromWordArt`) has no insets where the file says nothing of them
 - [x] WordArt in a font that is only there as the browser has it, without outlines: letter by letter, each with the matrix that comes closest, those that are bent much in up
   to sixteen pieces. All 40 forms; 0.76 to 0.92 like the one from outlines, the least on rings. Letters that join (Arabic) stay together and are bent as a whole. Looked at in Chromium, Firefox and WebKit

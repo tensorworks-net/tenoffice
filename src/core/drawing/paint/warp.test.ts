@@ -6,6 +6,7 @@ import { pathBounds, transformRect, union, NOWHERE } from '../../paint/bounds.ts
 import { transformPoint, type Item, type Rect, type Scene } from '../../paint/scene.ts';
 import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
 import { paragraph, richText, run } from '../../text/text.ts';
+import type { Point } from '../geometry/path.ts';
 import { loadPresets } from '../geometry/presets.ts';
 import type { Shape, TextBody } from '../model.ts';
 import { OFFICE_THEME } from '../office-theme.ts';
@@ -25,9 +26,9 @@ const environment: DrawingEnvironment = {
 };
 
 const NONE: TextBody = { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 };
-function wordArt(lines: readonly string[], body: TextBody, { props = {}, align, insets = NONE, own = environment }: { props?: CharacterProps; align?: ParagraphProps['align']; insets?: TextBody; own?: DrawingEnvironment } = {}): Item[] {
+function wordArt(lines: readonly string[], body: TextBody, { props = {}, align, insets = NONE, own = environment, rotation }: { rotation?: number; props?: CharacterProps; align?: ParagraphProps['align']; insets?: TextBody; own?: DrawingEnvironment } = {}): Item[] {
   const shape: Shape = {
-    type: 'shape', id: '1', frame: { x: 0, y: 0, width: 200, height: 100 }, text: richText(lines.map((line) => paragraph([run(line, props)], { ...(align && { align }) }))),
+    type: 'shape', id: '1', frame: { x: 0, y: 0, width: 200, height: 100, ...(rotation && { rotation }) }, text: richText(lines.map((line) => paragraph([run(line, props)], { ...(align && { align }) }))),
     body: { ...insets, ...body },
   };
   const flat = (scene: Scene): Item[] => scene.flatMap((item) => (item.type === 'group' ? [item, ...flat(item.items)] : [item]));
@@ -59,7 +60,16 @@ test('of two lines with a form each, the shorter stays shorter', () => { // as P
 
 test('an old text that is not trimmed keeps the room above and below its letters', () => { // Word's watermark in 0093-docx.docx
   const box = boxes(wordArt(['ab'], { warp: { preset: 'textPlain' }, fromWordArt: true, fullLines: true })).reduce(union, NOWHERE);
-  expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([0, 38, 200, 42]); // the baseline is at 0.8 of a line of 1.2
+  expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([0, 26, 200, 50]); // the size of the font fills the form, and the baseline is 0.24 of it above the bottom
+});
+
+test('a watermark across the page is in the middle of its box, by what is seen of it', () => { // Word with DRAFT at 315 degrees, which is what it makes itself
+  const middleAt = (rotation: number): number[] => {
+    const items = wordArt(['ab'], { warp: { preset: 'textPlain' }, fromWordArt: true, fullLines: true }, { rotation }), box = boxes(items).reduce(union, NOWHERE);
+    const matrices = items.flatMap((item) => (item.type === 'group' && item.transform ? [item.transform] : [])).reverse();
+    return matrices.reduce<Point>((at, matrix) => transformPoint(matrix, ...at), [box.x + box.width / 2, box.y + box.height / 2]).map((value) => Math.round(value * 10) / 10);
+  };
+  expect([0, 45, 315].map(middleAt)).toEqual([[100, 51], [100, 50.7], [100.7, 50]]);
 });
 
 test('of an old text with a form for every line, each line has its room', () => { // tdf153258: Word trims only what has one form
