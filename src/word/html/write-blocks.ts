@@ -139,20 +139,21 @@ export class BlockWriter {
     return list;
   }
 
-  #listElement({ label, items, indent, step, isRtl, isLoose }: OpenList): XmlElement {
-    const { isPlain } = this.#page, { level: { format } } = label, sign = signOf(label), isOrdered = format !== 'bullet' && format !== 'none', first = label.numbers.at(-1) ?? 1, css: Record<string, string> = {}, type = isOrdered ? entryOf(TYPES, format) : undefined;
+  #listElement({ level, label, items, indent, step, isRtl, isLoose }: OpenList): XmlElement {
+    const { isPlain, lists } = this.#page, { level: { format } } = label, sign = signOf(label), isOrdered = format !== 'bullet' && format !== 'none', first = label.numbers.at(-1) ?? 1, css: Record<string, string> = {}, type = isOrdered ? entryOf(TYPES, format) : undefined;
     if (!isPlain) {
       // Numbers hang before the text, and would be cut off where there is not enough room beside it.
       const room = isOrdered ? maxOf(items.map(({ label: { text } }) => text.length * LETTER)) - indent : 0;
       setEntries(css, { margin: '0', [isRtl ? 'padding-right' : 'padding-left']: points(Math.max(0, step + Math.max(0, room))) });
       if (!isOrdered && sign !== undefined) css['list-style-type'] = sign;
     }
+    const wordList = (own: Label): string => { const name = lists?.of(own, level); return name ? `mso-list:${name}` : ''; };
     const elements = items.map(({ label: own, nodes, first, look, shift }, i): XmlElement => {
       const number = own.numbers.at(-1) ?? 1, before = i ? items[i - 1]!.label.numbers.at(-1) ?? 1 : first === undefined ? 0 : number - 1, value = isOrdered && number !== before + 1 ? { value: String(number) } : {};
       const isUsual = !isOrdered || isPlain || (type !== undefined && own.text === `${own.text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')}.` && !/[.)\s]\S/.test(own.text));
       // An item with one paragraph is that paragraph. Else it has the look of its first one, so that the number has it too.
       const only = isTight(nodes, first) && !(isPlain && isLoose), { style: said = '', ...rest } = only ? first.attributes : {};
-      const style = [isUsual ? '' : `list-style-type:${cssString(`${own.text} `)}`, only ? said : written(look), isPlain || Math.abs(shift) < 0.05 ? '' : `margin-${isRtl ? 'right' : 'left'}:${points(shift)}`].filter(Boolean).join(';');
+      const style = [isUsual ? '' : `list-style-type:${cssString(`${own.text} `)}`, only ? said : written(look), wordList(own), isPlain || Math.abs(shift) < 0.05 ? '' : `margin-${isRtl ? 'right' : 'left'}:${points(shift)}`].filter(Boolean).join(';');
       return html('li', { ...value, ...rest, ...(style && { style }) }, only ? [...first.children, ...nodes.slice(1)] : first.name === 'p' ? [withoutLook(first), ...nodes.slice(1)] : nodes);
     });
     return html(isOrdered ? 'ol' : 'ul', { ...(isOrdered && first !== 1 && { start: String(first) }), ...(type && type !== '1' && { type }), ...attributesOf(css) }, elements);

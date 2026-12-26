@@ -157,6 +157,24 @@ test('a history is begun anew, and who was away brings over what they did', asyn
   expect([there.lost, ann.state.unsaved]).toEqual([[], 0]);
 });
 
+test('what each could not know of the other is put right by who comes back, also if the history was begun anew', async () => {
+  for (const isNew of [false, true]) {
+    const { server, browsers: [there], ann, bob } = await two();
+    write(bob, 0, 'one\n');
+    await wait();
+    there.cut();
+    ann.editor!.apply({ path: ['body'], delta: [{ delete: 4 }] });
+    write(bob, 3, ' and two');
+    await wait();
+    if (isNew) await during(server.room!.shorten());
+    await wait(1000);
+    there.isOffline = false;
+    ann.retry();
+    await wait(1000);
+    expect([textOf(ann.editor), textOf(bob.editor), textOf(server.room), ann.state.unsaved]).toEqual([...Array(3).fill(' and two\nHello world'), 0]);
+  }
+});
+
 test('what one page wrote without a network and the next took back is no riddle to a room that has begun anew', async () => {
   const { server, browsers: [there], ann } = await two();
   there.cut();

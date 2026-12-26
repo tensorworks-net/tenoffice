@@ -4,11 +4,13 @@ import {
   caret, edited, isCaret, lettersOf, omit, propsAt, putWords, rangeOf, textOf, type Insertion, type TextEdit, type TextSelection,
 } from '../../../core/text/edit/index.ts';
 import { sliceText, toDelta } from '../../../core/text/delta.ts';
-import type { CharacterProps } from '../../../core/text/properties.ts';
+import { minOf } from '../../../core/lists.ts';
+import type { CharacterProps, ParagraphProps } from '../../../core/text/properties.ts';
 import { isEmpty, isParagraph, textLength, type Block, type Inline, type Paragraph, type RichText } from '../../../core/text/text.ts';
 import type { Table, TableCell, WordDocument } from '../../model.ts';
 import { contentPath, isBlank, selectCells, selectedCells, type SelectedCells } from '../cells.ts';
 import { controlsAt } from '../controls.ts';
+import { listAt } from '../lists.ts';
 import { mayHoldNotes, noteAround } from '../notes.ts';
 import { takeRows } from '../tables/join.ts';
 import { insertColumns, insertRows } from '../tables/rows.ts';
@@ -43,7 +45,7 @@ function pasteAll(document: WordDocument, selection: TextSelection, fragment: Wo
   if (mode === 'text' || (held && isPlain(held))) return typeText(document, selection, plain(fragment.body));
   return chain(document, selection, takePlaceholder,
     (document, selection) => {
-      const { body, ops } = adapt(document, fragment, mode === 'keepLook');
+      const { from, joined } = mode === 'keepLook' ? { from: fragment } : intoList(document, selection, fragment), { body, ops } = adapt(document, from, mode === 'keepLook', joined && { joined });
       if (!body.blocks.length) return nothing(selection);
       return chain(document, selection,
         () => ({ ops, selection }),
@@ -61,6 +63,21 @@ function pasteAll(document: WordDocument, selection: TextSelection, fragment: Wo
 export function asFragment(document: WordDocument, isEnded = true): WordDocument {
   const { blocks } = document.body, last = blocks.at(-1), isAfterTable = blocks.at(-2)?.type === 'table' && isParagraph(last) && !last.content.length;
   return (blocks.length > 1 && isEnded && !isAfterTable) || !isParagraph(last) || last.open || last.props.list ? document : { ...document, body: { blocks: [...blocks.slice(0, -1), { ...last, open: true }] } };
+}
+
+// Items that are pasted into a list of their kind become items of that one, from the level that is there on.
+function intoList(document: WordDocument, selection: TextSelection, from: WordDocument): { readonly from: WordDocument; readonly joined?: ReadonlyMap<string, string> } {
+  const { path, from: offset } = rangeOf(document, selection), at = paragraphAt(document, caret(path, offset)), here = at && listAt(document, at.paragraph.props);
+  if (!here) return { from };
+  const items = from.body.blocks.flatMap((block) => (isParagraph(block) && block.props.list && listAt(from, block.props)?.kind === here.kind ? [block.props.list] : []));
+  if (!items.length) return { from };
+  const joined = new Map(items.map(({ id }) => [id, here.id])), by = here.level - minOf(items.map(({ level }) => level));
+  const item = (block: Block): Block => {
+    if (!isParagraph(block) || !block.props.list || !joined.has(block.props.list.id)) return block;
+    const { list: { id, level }, ...props } = block.props as ParagraphProps & { readonly list: NonNullable<ParagraphProps['list']> };
+    return { ...block, props: { ...omit(props, 'indentStart', 'indentFirst'), list: { id, level: Math.min(8, level + by) } } };
+  };
+  return { from: { ...from, body: { blocks: from.body.blocks.map(item) } }, joined };
 }
 
 // An empty paragraph into which one goes that has no end of its own becomes like it: a heading stays one.

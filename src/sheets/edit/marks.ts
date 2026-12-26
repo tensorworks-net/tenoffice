@@ -5,8 +5,9 @@ import type { Id } from '../../core/edit/sequence.ts';
 export const MARK = '\uffff', END = '\ufffe';     // not characters, so they are in no text
 export const REFERENCE = /\uffff([^\uffff\ufffe]*)\ufffe(#REF!)?/g;
 
-// A row or column in a canonical reference: as it was in the beginning, by identity, or ('3', '-1') so far from the anchor.
-export type Coordinate = number | Id | string;
+// A row or column in a canonical reference: as it was in the beginning, by identity, or ('3', '-1') so far from the anchor. With several
+// identities one after the other it is the first that is there (ends.ts).
+export type Coordinate = number | Id | readonly number[] | string;
 export interface Corner {
   readonly row: Coordinate;
   readonly column: Coordinate;
@@ -36,7 +37,7 @@ type Packed = readonly [row: Coordinate, column: Coordinate, fixed: number];
 const isCount = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
 const isCoordinate = (value: unknown): boolean =>
   isCount(value) || (typeof value === 'string' && /^-?\d+$/.test(value)) ||
-    (Array.isArray(value) && value.length === 2 && value.every(isCount));
+    (Array.isArray(value) && value.length > 0 && value.length % 2 === 0 && value.every(isCount));
 const isPacked = (value: unknown): value is Packed => Array.isArray(value) && value.slice(0, 2).every(isCoordinate);
 
 // Undefined if it is not what `pack` makes: it comes from someone else.

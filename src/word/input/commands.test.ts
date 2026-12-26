@@ -1,15 +1,24 @@
 import { expect, test } from 'vitest';
-import { get } from '../../core/document/op.ts';
+import { get, type Path } from '../../core/document/op.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
-import { select } from '../../core/text/edit/index.ts';
+import { select, type TextEdit } from '../../core/text/edit/index.ts';
 import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { deleteSelection, editDocument, typeText } from '../edit/index.ts';
+import { deleteTable, mergeCells } from '../edit/tables/index.ts';
+import { table } from '../edit/testing.ts';
 import { wordDocument } from '../layout/testing.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
 import { keepsPlace, onText, type WordSelection } from './selection.ts';
 import { box, drawn, FIRST, floats, holding, letter, SECOND, sit } from './testing.ts';
 
 const ARROW = { does: 'move', to: 'right', extend: false } as const;
+
+test('a number and Tab make a list, as with a space', async () => {
+  const { editor, type, press, said } = await sit(wordDocument([paragraph('')]), select(['body'], 0));
+  type('1.');
+  press({ does: 'tab', back: false });
+  expect([said(), Object.keys(editor.document.lists)]).toEqual(['', [expect.any(String)]]);
+});
 
 test('from the text to its drawings and back', async () => {
   const { editor, press } = await sit(letter(holding(box('1')), holding(box('2'), floats)), select(['body'], 3));
@@ -131,4 +140,20 @@ test('when somebody else deletes the drawing that is selected, the caret is wher
   expect(mine.selection).toBeUndefined();
   changed();
   expect(mine.selection).toEqual(select(['body'], 3));
+});
+
+test('when somebody else merges the cell that the caret is in, or deletes the table, it goes where that is seen', () => {
+  const start = wordDocument([table([['a', 'b'], ['c', 'd']]), paragraph('end')]), cell = (row: number, column: number): Path => ['body', 0, 'rows', row, 'cells', column, 'content'];
+  const after = (edit: (document: WordDocument) => TextEdit): WordSelection | undefined => {
+    const mine = editDocument<WordSelection>(start), other = editDocument(start), changed = keepsPlace(mine);
+    mine.selection = select(cell(1, 1), 1);
+    changed();
+    other.apply(edit(other.document).ops);
+    mine.merge(other.changes(mine.version));
+    changed();
+    return mine.selection;
+  };
+  const merged = (row: number, column: number) => after((document) => mergeCells(document, { anchor: { path: cell(row, column), offset: 0 }, focus: { path: cell(1, 1), offset: 0 } }));
+  expect([merged(0, 1), merged(1, 0)]).toEqual([select(cell(0, 1), 3), select(cell(1, 0), 3)]);
+  expect(after((document) => deleteTable(document, select(cell(0, 0), 0)))).toEqual(select(['body'], 0));
 });

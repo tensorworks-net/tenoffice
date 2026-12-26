@@ -74,7 +74,7 @@ export class CellWriter {
     if (formula !== undefined || table) attributes += ` table:formula="${escapeAttribute(table ?? toOpenFormula(formula!, { ...this.#place, row, column }))}"`;
     const range = array === undefined ? undefined : parseRange(array);
     if (range) attributes += ` table:number-matrix-columns-spanned="${range.right - range.left + 1}" table:number-matrix-rows-spanned="${range.bottom - range.top + 1}"`;
-    if (value === undefined) return link ? { attributes, content: this.#paragraphs(link.url ?? link.anchor ?? '', undefined, link) } : { attributes, content };
+    if (value === undefined) return { attributes, content };
     if (typeof value === 'string') {
       attributes += ` office:value-type="string"${value === '' && formula !== undefined ? ' office:string-value=""' : ''}`;
       if (value !== '') content = this.#paragraphs(value, undefined, link);

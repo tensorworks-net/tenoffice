@@ -1,4 +1,4 @@
-// The way that a hand went, or the points that it clicked, as an outline.
+// The points that a hand clicked as an outline, and where its way closes.
 import { drawn, type Node } from '../../points.ts';
 import type { Point } from '../../transform.ts';
 import { distance } from '../grips.ts';
@@ -8,25 +8,20 @@ export function outlined(places: readonly Point[], closed: boolean, curved: bool
   return drawn([{ path: 0, closed, nodes: places.map((at, i) => (curved ? smooth(at, beside(i - 1), beside(i + 1)) : { at })) }], closed);
 }
 
-// Without those that are nearer to the one before than `near`, or off the line between two others by less than `stray`, in points.
-// Undefined: it has not moved.
-export function needed(way: readonly Point[], near: number, stray: number): Point[] | undefined {
-  const points: Point[] = [];
-  for (const at of way) if (!points.length || distance(at, points.at(-1)!) >= near) points.push(at);
-  if (points.length < 2) return undefined;
-  const kept = new Set([0, points.length - 1]), parts: [number, number][] = [[0, points.length - 1]];
-  for (let part = parts.pop(); part; part = parts.pop()) {
-    const [from, to] = part, [ax, ay] = points[from]!, [bx, by] = points[to]!, long = Math.hypot(bx - ax, by - ay);
-    let most = stray, at = -1;
-    for (let i = from + 1; i < to; i++) {
-      const [x, y] = points[i]!, away = long < near ? Math.hypot(x - ax, y - ay) : Math.abs((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / long;
-      if (away > most) [most, at] = [away, i];
+// The way without what sticks out where it closes, or undefined if its end does not come back to its beginning: they have to be
+// `near`, and what sticks out no longer than `most`.
+export function comeBack(way: readonly Point[], near: number, most: number): readonly Point[] | undefined {
+  const within = (all: readonly Point[]): number => { let long = 0, i = 1; while (i < all.length / 2 && (long += distance(all[i - 1]!, all[i]!)) <= most) i++; return i; };
+  const count = way.length, before = within(way), behind = within(way.toReversed()), step = Math.max(1, Math.floor(Math.max(before, behind) / 100));
+  let best: readonly [from: number, to: number] | undefined, away = near;
+  for (let from = 0; from < before; from += step) {
+    for (let to = count - 1; to >= count - behind; to -= step) {
+      const far = distance(way[from]!, way[to]!);
+      if (far < away) [best, away] = [[from, to], far];
     }
-    if (at < 0) continue;
-    kept.add(at);
-    parts.push([from, at], [at, to]);
   }
-  return points.filter((_, i) => kept.has(i));
+  const ring = best && way.slice(best[0], best[1] + (away > 0 ? 1 : 0)); // which does not repeat its first place
+  return ring && ring.length > 3 && ring.some((at) => distance(at, ring[0]!) > 1.5 * near) ? ring : undefined;
 }
 
 // Through each in the direction from the one before to the one after.

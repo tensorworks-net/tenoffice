@@ -1,6 +1,7 @@
 // HTML and Markdown over the corpus of Word documents:  ./dev node test/html.corpus.ts [part of a path] [options]
 //
 //   (nothing)      each is written as HTML and that is read again: how much of its text looks as it did, and what does not
+//   --mail         as a mail, where each element says itself how it looks
 //   --markdown     the same with Markdown, where only what things are counts
 //   --theirs       LibreOffice writes the HTML: how much of the text there is when we read it
 //   --show         prints what is written
@@ -26,7 +27,7 @@ import { corpus } from '../tools/documents.ts';
 import { dice } from './dice.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({
-  allowPositionals: true, options: { markdown: { type: 'boolean' }, theirs: { type: 'boolean' }, show: { type: 'boolean' }, sample: { type: 'string', default: '100' } },
+  allowPositionals: true, options: { markdown: { type: 'boolean' }, mail: { type: 'boolean' }, theirs: { type: 'boolean' }, show: { type: 'boolean' }, sample: { type: 'string', default: '100' } },
 });
 
 const all = (await corpus()).filter(({ path, format }) => (format === 'docx' || format === 'rtf') && path.includes(wanted)).map(({ path }) => path), roll = dice(2);
@@ -146,10 +147,10 @@ for (const path of files) {
   let document: WordDocument;
   try { document = await readWord(new Uint8Array(readFileSync(join(LAB, 'corpus', path)))); } catch { continue; } // for the other scripts
   try {
-    const start = performance.now(), data = values.theirs ? throughLibreOffice(path) : values.markdown ? await writeMarkdown(document) : await writeHtml(document), middle = performance.now();
+    const start = performance.now(), data = values.theirs ? throughLibreOffice(path) : values.markdown ? await writeMarkdown(document) : await writeHtml(document, { for: values.mail ? 'mail' : 'page' }), middle = performance.now();
     if (values.show) console.log(new TextDecoder().decode(data).replace(/data:[^"')]{100,}/g, (url) => `${url.slice(0, 40)}…`));
     const again = values.markdown ? readMarkdown(data) : readHtml(data);
-    times.push({ write: middle - start, read: performance.now() - middle, size: data.length, path });
+    times.push({ write: middle - start, read: performance.now() - middle, size: new TextDecoder().decode(data).replace(/data:[^"')]+/g, '').length, path });
     const result = compare(path, [...seenIn(document, document.body)], [...seenIn(again, again.body)]);
     letters += result.letters;
     lost += result.lost;

@@ -390,6 +390,13 @@ test('that a comment has colors of its own is said, for they are not kept', asyn
   expect([await said('draw:fill-color="#ffffe1"'), await said(''), await said('draw:fill="solid" draw:fill-color="#33cccc"'), await said('draw:fill="gradient"')]).toEqual([0, 0, 1, 1]);
 });
 
+test('the link of an empty cell is left out, and that is said', async () => {
+  const said: string[] = [], links = [{ range: 'A1', link: { url: 'https://example.com/' } }, { range: 'B1:B2', link: { url: 'https://example.com/b' } }];
+  const [sheet] = (await ods.read!(await ods.write!(withGrid((grid) => grid.cell(0, 1, { value: 'here' }), { links }), { onWarning: ({ message }) => { said.push(message); } }))).sheets;
+  expect([sheet!.grid.cell(0, 0)?.value, sheet!.links]).toEqual([undefined, [{ range: 'B1', link: { url: 'https://example.com/b' } }]]);
+  expect(said).toEqual(['Links of empty cells are left out']);
+});
+
 test('comments, links, frozen panes', async () => {
   const rest = {
     comments: [{ id: '1', cell: 'B2', author: 'Ann', date: '2024-01-02T03:04:05', text: richText('Look\nhere') }], links: [{ range: 'A1', link: { url: 'https://example.com/?a=1&b=2' } }], view: { frozenRows: 1, frozenColumns: 2, zoom: 1.5, gridLines: false },
@@ -404,6 +411,12 @@ test('a drawing stays at its cells', async () => {
   const drawings = [{ anchor: { from: { cell: 'B2', dx: 2, dy: 3 }, to: { cell: 'D5', dx: 5, dy: 6 } }, drawing: { id: '1', type: 'shape', name: 'Box', frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: 'FF0000' } } } }] as const;
   const { sheets: [sheet] } = await again(withGrid(() => {}, { drawings }));
   expect(sheet!.drawings).toMatchObject([{ anchor: drawings[0].anchor, drawing: { type: 'shape', name: 'Box', geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: 'FF0000' } } } }]);
+});
+
+test('a truth value that is saved as the number of its formula', async () => {
+  const cell = (formula: string, value: number): string => `<table:table-cell table:formula="of:=${formula}" office:value-type="float" office:value="${value}"/>`;
+  const { sheets: [sheet] } = await read({ table: `<table:table-row>${cell('TRUE()', 1)}${cell('FALSE()', 0)}${cell('N(TRUE())', 1)}</table:table-row>` });
+  expect(cells(sheet!).map(([, , { value }]) => value)).toEqual([true, false, 1]);
 });
 
 test('the program\'s own names in formulas of older files', async () => {

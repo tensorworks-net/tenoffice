@@ -11,7 +11,7 @@ import { fromPixels } from '../../core/units.ts';
 import { formatAt } from '../format.ts';
 import type { CellRange } from '../grid.ts';
 import type { CellBorder, CellComment, CellFont, CellFormat, Scalar, Sheet, Workbook } from '../model.ts';
-import { codeName, formatValue } from '../number/index.ts';
+import { formatValue, isDateCode } from '../number/index.ts';
 import { RangeIndex } from '../layout/ranges.ts';
 import { bounds, cellName, intersection, parseCell, parseRange } from '../refs.ts';
 import { COLUMN_UNIT, USUAL_COLUMN } from '../widths.ts';
@@ -23,6 +23,7 @@ export interface HtmlWriteOptions extends Pick<WriteOptions, 'onWarning'> {
   readonly sheet?: number;                 // default: all that are visible
   readonly range?: string;                 // of the sheet
   readonly locale?: string;
+  readonly isClip?: boolean;               // for the clipboard: also says what cells hold in the ways of Google Sheets and Calc
 }
 
 export function writeHtml(workbook: Workbook, options: HtmlWriteOptions = {}): string {
@@ -55,14 +56,14 @@ export function writeHtml(workbook: Workbook, options: HtmlWriteOptions = {}): s
         ...said.map(([name, content]) => html('meta', { name, content })),
         html('style', {}, looks.css()),
       ),
-      html('body', {}, ...body),
+      html('body', {}, ...(options.isClip ? [html('google-sheets-html-origin', {}, ...body)] : body)),
     ),
   )}\n`;
 }
 
 function tableOf(
   workbook: Workbook, sheet: Sheet, looks: Looks,
-  { range: wanted, locale = 'en-US', onWarning }: HtmlWriteOptions,
+  { range: wanted, locale = 'en-US', isClip = false, onWarning }: HtmlWriteOptions,
   notes: CellComment[],
 ): XmlNode | undefined {
   const merges = (sheet.merges ?? []).flatMap((name) => parseRange(name) ?? []),
@@ -122,13 +123,15 @@ function tableOf(
     if (color) content = [html('span', { style: `color:${looks.color(color)}` }, ...content)];
     const link = links.at(row, column).at(-1)?.value;
     if (link?.url) content = [html('a', { href: link.url, ...(link.tooltip && { title: link.tooltip }) }, ...content)];
+    const held = isRich ? holds(plainText(value), plainText(value)) : holds(value, text);
     const attributes = {
       class: looks.classOf(full, isRich || value === undefined ? undefined : value),
       ...(span && {
         ...(span.columns.count > 1 && { colspan: String(span.columns.count) }),
         ...(span.rows.count > 1 && { rowspan: String(span.rows.count) }),
       }),
-      ...(isRich ? holds(plainText(value), plainText(value)) : holds(value, text)),
+      ...held,
+      ...(isClip && holdsForOthers(isRich ? plainText(value) : value, format.number, 'x:str' in held)),
       ...(cell?.formula !== undefined && { 'x:fmla': `=${cell.formula}` }),
     };
     const called = (commented.get(cellName(row, column)) ?? []).map((note) => callOf(notes.push(note)));
@@ -139,7 +142,7 @@ function tableOf(
     { columnUnit = COLUMN_UNIT } = workbook;
   return html(
     'table',
-    { ...(sheet.view?.rtl && { dir: 'rtl' }) },
+    { ...(sheet.view?.rtl && { dir: 'rtl' }), ...(isClip && { 'data-sheets-root': '1' }) },
     html(
       'colgroup',
       {},
@@ -244,6 +247,18 @@ function holds(value: Scalar | undefined, text: string): Record<string, string> 
   return /\d|^[-+=.$(@'#]|^(?:true|false)$/i.test(value) ? { 'x:str': '' } : {}; // else it might be taken for a number, or a day
 }
 
+const ENGLISH = 1033;                      // the language of the codes
+// The same as Google Sheets says it, the kind of value and the value under the number of its kind, and as Calc does.
+function holdsForOthers(value: Scalar | undefined, code = 'General', isUnclear = false): Record<string, string> {
+  const said = typeof value === 'string' ? isUnclear && { 1: 2, 2: value } : typeof value === 'number' ? { 1: 3, 3: value } : typeof value === 'boolean' ? { 1: 4, 4: Number(value) } : undefined;
+  if (!said) return {};
+  return {
+    'data-sheets-value': JSON.stringify(said),
+    ...(typeof value === 'number' && code !== 'General' && { 'data-sheets-numberformat': JSON.stringify({ 1: isDateCode(code) ? 5 : 2, 2: code, 3: 1 }) }),
+    ...(typeof value === 'number' && { sdval: String(value), sdnum: `${ENGLISH};0;${code}` }),
+  };
+}
+
 function picturesOf(workbook: Workbook, sheet: Sheet): Map<string, XmlNode[]> {
   const found = new Map<string, XmlNode[]>();
   for (const { anchor, drawing } of sheet.drawings ?? []) {
@@ -312,9 +327,10 @@ class Looks {
 
   declarations(format: CellFormat, value?: Scalar): string {
     const { fill, borders, align, number = 'General' } = format, said = [...this.#font(format.font)];
+    // Excel has names for some, such as Standard and Percent, but Calc takes them for codes.
     if (number !== 'General')
       said.push(
-        `mso-number-format:"${codeName(number).replace(/[^\w ]/g, (sign) => (sign === '"' ? '\\0022' : sign.charCodeAt(0) < 128 ? `\\${sign}` : sign))}"`,
+        `mso-number-format:"${number.replace(/[^\w ]/g, (sign) => (sign === '"' ? '\\0022' : sign.charCodeAt(0) < 128 ? `\\${sign}` : sign))}"`,
       );
     if (fill?.type === 'pattern' && fill.pattern !== 'none') {
       const color = fill.pattern === 'solid' ? (fill.color ?? fill.background) : (fill.background ?? fill.color);

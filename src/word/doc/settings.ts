@@ -67,6 +67,7 @@ export function readSettings(source: Uint8Array | undefined, version: number, la
     defaultTabSize: word(10) / 20 || 36,
     compatibility: Object.fromEntries([
       ...isOn(COMPATIBILITY).filter((name) => size >= SIZE_2000 || name !== 'adjustLineHeightInTable'), ...UPGRADES.flatMap(([before, own]) => (size < before ? own : [])),
+      'useFELayout',                       // only docx has to ask for East Asian text to be set as such
     ].map((name) => [name, true])),
   };
   const on = { evenAndOddHeaders: bit(EVEN_AND_ODD), mirrorMargins: bit(MIRROR), gutterAtTop: bit(GUTTER_AT_TOP), trackChanges: bit(TRACK), bookFold: bit(BOOK_FOLD), showBackground: bit(BACKGROUND) };

@@ -28,10 +28,20 @@ export const formatCells = (workbook: Workbook, selection: SheetSelection, chang
 };
 
 // Bold, italic and so on, on or off for all as the active cell does not have it or does.
-export function toggleFont(workbook: Workbook, selection: SheetSelection, what: 'bold' | 'italic' | 'underline' | 'strike'): SheetCommand {
+export function toggleText(workbook: Workbook, selection: SheetSelection, what: 'bold' | 'italic' | 'underline' | 'strike'): SheetCommand {
   const { sheet, active } = selected(workbook, selection), now = formatAt(workbook, sheet, active.row, active.column).font?.[what];
   const isOn = now === true || (typeof now === 'string' && now !== 'none'), isText = what === 'underline' || what === 'strike';
   return formatCells(workbook, selection, { font: { [what]: isText ? (isOn ? 'none' : 'single') : !isOn } });
+}
+
+// The sizes that Excel goes through; beyond them by tens, below them by ones.
+const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
+
+// Larger or smaller, all as large as the active cell is then.
+export function resizeText(workbook: Workbook, selection: SheetSelection, direction: 1 | -1): SheetCommand {
+  const { sheet, active } = selected(workbook, selection), size = formatAt(workbook, sheet, active.row, active.column).font?.size ?? 11;
+  const next = direction > 0 ? SIZES.find((one) => one > size) ?? size + 10 : size > 72 ? Math.max(72, size - 10) : SIZES.findLast((one) => one < size) ?? size - 1;
+  return formatCells(workbook, selection, { font: { size: Math.max(1, Math.min(409, next)) } });
 }
 
 // A named style: one that the workbook has, or one of Excel's, which it then gets. What it does not apply stays as it looks.

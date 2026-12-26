@@ -277,8 +277,9 @@ test('what is lost is told', () => {
 
 test('flags of compatibility', () => {
   const document = createDocument([]), flags = (compatibility: Record<string, boolean>): object => again({ ...document, settings: { ...document.settings, compatibility } }).settings.compatibility;
-  expect(flags({})).toEqual({});
-  expect(flags({ noLeading: true, splitPgBreakAndParaMark: true, spaceForUL: true })).toEqual({ noLeading: true, splitPgBreakAndParaMark: true, spaceForUL: true });
+  const always = { useFELayout: true };    // which only docx has to ask for
+  expect(flags({})).toEqual(always);
+  expect(flags({ noLeading: true, splitPgBreakAndParaMark: true, spaceForUL: true })).toEqual({ noLeading: true, splitPgBreakAndParaMark: true, spaceForUL: true, ...always });
 });
 
 test('what a style takes back is said, though it is as in a file that says nothing', () => {

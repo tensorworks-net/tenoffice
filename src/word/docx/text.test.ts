@@ -207,6 +207,15 @@ test('notes are where they are referred to, and get their numbers in that order'
   expect(partOf(document, '/word/settings.xml')).toContain('<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>');
 });
 
+test('what a note within a note or in a comment says stands in brackets there, for Word knows none', () => {
+  const note = (...content: readonly Inline[]): Inline => ({ embed: { type: 'footnote', content: { blocks: [{ type: 'paragraph', props: {}, content: [{ embed: { type: 'noteMark' }, props: {} }, ...content] }] } }, props: { style: 'FootnoteReference' } }) as Inline;
+  const text = (words: string): Inline => ({ text: words, props: {} }), document = documentOf(p(r('x')));
+  const outer = note(text('one'), note(text(' two'), note(text('three'))));
+  const written = partOf({ ...document, body: { blocks: [{ type: 'paragraph', props: {}, content: [text('x'), outer] }] } }, '/word/footnotes.xml');
+  expect(written.match(/<w:t[ >].*?<\/w:t>/g)).toEqual(['<w:t>one</w:t>', '<w:t xml:space="preserve"> [two [three]]</w:t>']);
+  expect(written).not.toMatch(/footnoteReference|<w:rStyle/);
+});
+
 test('comments, with who answers whom', () => {
   const comment = (id: number, paragraph: string, text: string): string => `<w:comment w:id="${id}" w:author="A" w:initials="a"><w:p w14:paraId="${paragraph}">${r(text)}</w:p></w:comment>`;
   const extended = '<w15:commentsEx><w15:commentEx w15:paraId="00000001" w15:done="1"/><w15:commentEx w15:paraId="00000002" w15:paraIdParent="00000001" w15:done="0"/></w15:commentsEx>';

@@ -87,7 +87,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
     hyphenation, footnotes: noteProps(notes, 'footnote'), endnotes: noteProps(notes, 'endnote'), showBackground: ground ? true : undefined,
     shrinkSpaces: configuration.get('JustifyLinesWithShrinking') === true, textRules: 'writer',
     olderSpacing: olderSpacing(configuration), plainEastAsianLines: configuration.get('MsWordCompGridMetrics') === true ? 'inGrid' : true, // files that were a docx once have it
-    variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15', ...(addsSpacing && { doNotUseHTMLParagraphAutoSpacing: true }), ...(isSolid(configuration, file.isFlat) && { noLeading: true }) },
+    variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15', useFELayout: true, ...(addsSpacing && { doNotUseHTMLParagraphAutoSpacing: true }), ...(isSolid(configuration, file.isFlat) && { noLeading: true }) },
   });
   const notices = readNotices(notes);
   const used = new Set([...complete.values()].flatMap(({ headers = {}, footers = {} }) => [...Object.values(headers), ...Object.values(footers)]));

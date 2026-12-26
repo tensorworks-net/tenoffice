@@ -4,7 +4,7 @@ import { chain, type Edit } from '../../core/document/op.ts';
 import { isEquationKey, type EquationCommands } from '../../core/math/edit/insert.ts';
 import type { Command, Commands, Input, Press } from '../../core/text/edit/input/index.ts';
 import { clear } from '../edit/clear.ts';
-import { toggleFont } from '../edit/formats.ts';
+import { toggleText } from '../edit/formats.ts';
 import { select, selected, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
 import type { Workbook } from '../model.ts';
 import { moveTo, selectMore } from './moving.ts';
@@ -34,7 +34,7 @@ export function sheetCommands(
     switch (what.does) {
       case 'enter': return writing.goOn(document, selection, 'row', false);
       case 'lineBreak': return writing.goOn(document, selection, 'row', true); // Shift+Enter
-      case 'toggle': return FONTS.has(what.what) ? toggleFont(document, selection, what.what as 'bold') : undefined;
+      case 'toggle': return FONTS.has(what.what) ? toggleText(document, selection, what.what as 'bold') : undefined;
       case 'cut':
         if (input.editing) return writing.put(selection, ''); // the browser has copied what is selected of the text
         actions()?.clipboard.cut(selection);
@@ -123,9 +123,16 @@ export function sheetCommands(
     cursor: (document, selection, at) => input.drawings?.cursor(document, input.sheet(document, selection), own(selection), at),
   };
 
-  // In the shape that somebody writes in, or that is selected.
+  // In the shape that somebody writes in, or that is selected, or else in a text box of its own at the active cell.
   const newEquation = (document: Workbook, selection: WorkbookSelection): Edit<WorkbookSelection> | undefined => {
-    const { drawings } = input, into = isText(selection) ? { ops: [], selection } : isDrawn(selection) ? drawings?.open(document, selection) : undefined;
+    const { drawings } = input;
+    if (areCells(selection)) {
+      if (input.editing) return undefined;
+      if (!drawings) input.load().then(() => { later(newEquation); }).catch(() => {});
+      const box = drawings && drawn(drawings.putEquationBox(document, selection), selection);
+      return box && chain<Workbook, WorkbookSelection>(document, box.selection, () => box, (document, selection) => newEquation(document, selection) ?? { ops: [], selection });
+    }
+    const into = isText(selection) ? { ops: [], selection } : isDrawn(selection) ? drawings?.open(document, selection) : undefined;
     return drawings && into && chain<Workbook, WorkbookSelection>(document, into.selection, () => into, (document, selection) => (isText(selection) && drawings.text.newEquation(document, selection)) || { ops: [], selection });
   };
 

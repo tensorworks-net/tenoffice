@@ -134,7 +134,7 @@ function fieldText({ field, text }: TextField & Embed, all: DataLabels, view: Se
 
 // ---- places ----
 
-function placeOf({ box, grows }: Mark, position: LabelPosition, { width, height }: Label, beside: number): readonly [x: number, y: number] {
+export function placeOf({ box, grows }: Pick<Mark, 'box' | 'grows'>, position: LabelPosition, { width, height }: Label, beside: number): Point {
   const cx = box.x + (box.width - width) / 2, cy = box.y + (box.height - height) / 2;
   const left = box.x - width - beside, right = box.x + box.width + beside, above = box.y - height - beside, below = box.y + box.height + beside;
   const start = box.x + beside, end = box.x + box.width - width - beside, top = box.y + beside, bottom = box.y + box.height - height - beside;
@@ -150,13 +150,15 @@ function placeOf({ box, grows }: Mark, position: LabelPosition, { width, height 
   }
 }
 
+export const placeLabel = (mark: Mark, position: LabelPosition | undefined, label: Label, kit: Kit): Point => placeOf(mark, position ?? mark.usual, label, kit.auto.measures.besideMark);
+
 export function drawLabels(marks: readonly Mark[], kit: Kit): Item[] {
   return marks.flatMap((mark) => {
     const { max = Infinity } = mark.view.plot.valueAxis ?? {};
     if (kit.chart.labelsOverMax === false && mark.point.to > max) return [];
     const found = pointLabel(mark.view, mark.point, kit);
     if (!found) return [];
-    const { label, look } = found, usual = placeOf(mark, look.position ?? mark.usual, label, kit.auto.measures.besideMark);
+    const { label, look } = found, usual = kit.rules.placeLabel(mark, look.position, label, kit);
     return paintLabel(found, usual, mark, () => [mark.box.x + mark.box.width / 2, mark.box.y + mark.box.height / 2], kit);
   });
 }

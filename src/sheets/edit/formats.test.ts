@@ -4,7 +4,7 @@ import { formatAt, formatOf } from '../format.ts';
 import type { CellBorder, CellFormat, Workbook } from '../model.ts';
 import { parseCell } from '../refs.ts';
 import { allBorders, outline, setBorders } from './borders.ts';
-import { applyStyle, changeDecimals, commonFormat, formatCells, toggleFont, withDecimals } from './formats.ts';
+import { applyStyle, changeDecimals, commonFormat, formatCells, resizeText, toggleText, withDecimals } from './formats.ts';
 import { after, at, cellsOf, sheet, workbook } from './testing.ts';
 
 const bold: CellFormat = { font: { bold: true } }, italic: CellFormat = { font: { italic: true } };
@@ -53,11 +53,19 @@ describe('whole columns and rows', () => {
   });
 });
 
+test('larger and smaller, as Excel goes', () => {
+  const sized = (size: number, direction: 1 | -1) => {
+    const book = workbook([sheet('S', { A1: { value: 1, format: { font: { size } } }, A2: 2 })]);
+    return looks(after(book, resizeText(book, at('A1:A2'), direction)), 'A1', 'A2');
+  };
+  expect([sized(11, 1), sized(11, -1), sized(72, 1), sized(90, -1), sized(8, -1)]).toEqual([12, 10, 82, 80, 7].map((size) => Array(2).fill({ font: { size } })));
+});
+
 test('bold is on for all if the active cell has none', () => {
   const book = workbook([sheet('S', { A1: { value: 1, format: bold }, A2: 2 })]);
-  expect(looks(after(book, toggleFont(book, at('A1:A2', 'A2'), 'bold')), 'A1', 'A2')).toEqual([bold, bold]);
-  expect(formatAt(book, after(book, toggleFont(book, at('A1:A2'), 'bold')).sheets[0]!, 0, 0).font?.bold).toBe(false);
-  expect(looks(after(book, toggleFont(book, at('A2'), 'underline')), 'A2')).toEqual([{ font: { underline: 'single' } }]);
+  expect(looks(after(book, toggleText(book, at('A1:A2', 'A2'), 'bold')), 'A1', 'A2')).toEqual([bold, bold]);
+  expect(formatAt(book, after(book, toggleText(book, at('A1:A2'), 'bold')).sheets[0]!, 0, 0).font?.bold).toBe(false);
+  expect(looks(after(book, toggleText(book, at('A2'), 'underline')), 'A2')).toEqual([{ font: { underline: 'single' } }]);
 });
 
 test('a style takes the place of what it says, and leaves the rest', () => {

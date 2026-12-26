@@ -18,6 +18,7 @@ import { embedsIn, textsIn } from '../walk.ts';
 import { BlockWriter, TYPES } from './write-blocks.ts';
 import { mailBody } from './mail.ts';
 import { InlineWriter } from './write-inline.ts';
+import { WordLists } from './word-lists.ts';
 import { characterCss, colorText, inheritedCss, points, sides, type Css } from './write-look.ts';
 import { PictureWriter } from './write-pictures.ts';
 
@@ -30,7 +31,7 @@ export interface WriteHtmlOptions extends WriteOptions {
   readonly linked?: boolean;               // pictures that the document only has the address of are fetched by whoever shows the page
 }
 
-interface PageOptions extends Pick<WriteHtmlOptions, 'picture' | 'linked' | 'formulas'> { readonly isNamed?: boolean }
+interface PageOptions extends Pick<WriteHtmlOptions, 'picture' | 'linked' | 'formulas'> { readonly isNamed?: boolean; readonly isForWord?: boolean }
 const USUAL_NAMES = /^(?:normal(?: table)?|heading \d|(?:followed)?hyperlink|default paragraph font|strong|emphasis)$/i;
 
 // What all parts of the writer share.
@@ -42,6 +43,7 @@ export class Page {
   readonly isNamed: boolean;               // elements have the styles of the document as classes
   readonly inline: InlineWriter;
   readonly pictures: PictureWriter;
+  readonly lists: WordLists | undefined;   // for the clipboard: a page has nothing that only Word reads
   readonly blocks: BlockWriter;
   readonly language: string | undefined;
   readonly #linked: ReadonlySet<string>;   // the bookmarks that links lead to
@@ -52,6 +54,7 @@ export class Page {
     [this.document, this.isPlain, this.formulas, this.isNamed] = [document, isPlain, options.formulas ?? 'mathml', options.isNamed ?? false];
     this.colors = styleSheet(document).colors;
     this.language = document.defaults.character.language;
+    this.lists = options.isForWord ? new WordLists(document) : undefined;
     this.inline = new InlineWriter(this);
     this.blocks = new BlockWriter(this, around);
     this.pictures = new PictureWriter(document, isPlain, (inner) => this.blocks.text(inner), options);
@@ -107,7 +110,7 @@ export async function write(document: WordDocument, { plain = false, for: kind =
   const title = properties.title || headingIn(document) || 'Document', ground = plain || !background || 'auto' in background ? undefined : colorText(background, page.colors), width = section.width - section.marginLeft - section.marginRight;
   if (isMail && !options.picture && page.pictures.isInPage) onWarning?.({ message: 'Pictures are in the page itself, where some programs for mail do not show them' });
   const named = (name: string, content: string | undefined): XmlNode[] => (content ? [html('meta', { name, content })] : []);
-  const { nodes: content, rules } = plain || isMail ? { nodes, rules: [] } : withClasses(nodes, isIdle);
+  const { nodes: content, rules } = plain || isMail ? { nodes, rules: [] } : withClasses(nodes, { leaves: isIdle, spreads: ['white-space', 'pre-wrap'] });
   const look = [pageRule(section), `body { ${ruleText({ 'max-width': points(width), margin: '0 auto', padding: '1em', ...base, ...(ground && { 'background-color': ground }) })} }`, 'img { max-width: 100% }', ...rules];
   const root = html('html', language && language !== 'x-none' ? { lang: language } : null, '\n',
     html('head', null, [
@@ -134,10 +137,11 @@ async function nodesOf(page: Page, text: RichText, { fonts, onWarning }: { reado
 
 // What the clipboard gets. Every paragraph says all about itself, for it is not known what will be around it.
 export function writeFragment(document: WordDocument, text: RichText = document.body, { plain = false }: Pick<WriteHtmlOptions, 'plain'> = {}): string {
-  const page = new Page(document, text, {}, plain), { blocks } = text, [only] = blocks;
+  const page = new Page(document, text, {}, plain, { isForWord: !plain }), { blocks } = text, [only] = blocks;
   // Part of a paragraph is no paragraph.
   const nodes = blocks.length === 1 && isParagraph(only) && only.open ? unwrapped(page.blocks.text(text)) : page.blocks.text(text);
-  return [...nodes, ...page.notes()].map(writeHtml).join('');
+  const all = [...nodes, ...page.notes()], lists = page.lists?.css();
+  return [...(lists ? [html('style', null, `\n${lists}\n`)] : []), ...all].map(writeHtml).join('');
 }
 function unwrapped(nodes: readonly XmlNode[]): readonly XmlNode[] {
   const [only] = nodes;

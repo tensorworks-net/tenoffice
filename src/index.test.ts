@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from './core/fonts/fixed-fonts.ts';
 import { latin, readable } from './core/paint/pdf/testing.ts';
-import { read, write } from './index.ts';
+import { formatsOf, read, write } from './index.ts';
 import { createPresentation } from './slides/index.ts';
 import { createWorkbook } from './sheets/index.ts';
 import { createDocument } from './word/index.ts';
@@ -22,6 +22,17 @@ test('behind a password too', async () => {
   for (const data of files) await expect(read(data)).rejects.toMatchObject({ reason: 'password' });
   await expect(read(files[0]!, { password: 'wrong' })).rejects.toMatchObject({ reason: 'password' });
   expect(await Promise.all(files.map(async (data) => (await read(data, { password: 'secret' })).kind))).toEqual(['word', 'sheets', 'slides']);
+});
+
+test('there is a list of what a document can be saved as, and all of it is written', async () => {
+  for (const document of [createDocument('Hello'), createWorkbook(), createPresentation()]) {
+    const formats = await formatsOf(document);
+    expect(formats.length).toBeGreaterThan(5);
+    for (const { id, extensions, type } of formats) {
+      expect([id, extensions[0], type]).toEqual([id, expect.stringMatching(/^\w+$/), expect.stringMatching(/^[\w-]+\/[\w.+-]+/)]);
+      expect((await write(document as never, id as never)).length).toBeGreaterThan(0);
+    }
+  }
 });
 
 test('nothing is saved without protection if a password was given', async () => {

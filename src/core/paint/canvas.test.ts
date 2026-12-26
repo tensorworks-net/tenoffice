@@ -1,7 +1,7 @@
 import { createCanvas } from '@napi-rs/canvas';
 import { expect, test } from 'vitest';
 import type { Rgba } from '../color.ts';
-import { type Context, paintScene, type PaintOptions } from './canvas.ts';
+import { type Context, paintBehind, paintScene, type PaintOptions } from './canvas.ts';
 import type { NewCanvas } from './canvas/layer.ts';
 import type { LoadedImage } from './images.ts';
 import { type Effect, type Item, type Matrix, type Paint, type PathData, rectPath, type Scene, solid, type Stroke, type TextItem, translation } from './scene.ts';
@@ -64,6 +64,17 @@ test('a shadow falls where it is moved to, even from a group that is out of sigh
   const at = painted([{ type: 'group', items: [box(-30, 10, 10, 10)], effects: [{ type: 'shadow', dx: 40, dy: 0, blur: 0, color: BLACK }] }]);
   expect(at(15, 15)).toEqual([0, 0, 0, 255]);
   expect(at(25, 15)[3]).toBe(0);
+});
+
+test('a shadow may be narrower than what casts it, or the other way round, also with nothing else on the canvas', () => { // as for a PDF
+  const cast = (transform: Matrix) => {
+    const context = createCanvas(40, 40).getContext('2d') as unknown as Context;
+    paintBehind(context, { type: 'group', items: [box(0, 0, 10, 10)], effects: [{ type: 'shadow', dx: 0, dy: 20, blur: 0, color: BLACK, transform }] }, { createCanvas: newCanvas });
+    return (x: number, y: number): number => context.getImageData(x, y, 1, 1).data[3]!;
+  };
+  const narrow = cast([0.5, 0, 0, 1, 10, 0]), turned = cast([-1, 0, 0, 0.5, 30, 0]);
+  expect([narrow(12, 25), narrow(17, 25), narrow(5, 5)]).toEqual([255, 0, 0]);
+  expect([turned(25, 22), turned(25, 27), turned(15, 22)]).toEqual([255, 0, 0]);
 });
 
 test('a soft edge fades inwards and leaves the middle alone', () => {

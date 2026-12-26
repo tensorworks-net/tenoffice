@@ -22,12 +22,13 @@ import type { Connection } from './connection.ts';
 import { editorOf, People, unpackDocument, type Documents, type Owners } from './documents.ts';
 import { eraOf, type Era } from './eras.ts';
 import { Journal } from './journal.ts';
-import { pack, unpack, type Blobs, type Message } from './message.ts';
+import { ALIVE, Line } from './line.ts';
+import { pack, unpack, type Message } from './message.ts';
 import { Moments } from './moments.ts';
 import { inPortions } from './portions.ts';
 import { claimSeat, emptySeat, newSeat, readSeat, takeSeat, usedSeats, type JournalHead, type Seat } from './seats.ts';
 import type { Storage } from './storage.ts';
-import { difference, fromRoom, speaks, type Counts, type FromRoom, type ToRoom } from './words.ts';
+import { difference, fromRoom, speaks, type Counts, type FromRoom } from './words.ts';
 
 export interface LinkOptions<D, S = unknown> extends Documents<D, S> {
   readonly storage: Storage;               // of this browser, for this document and this person
@@ -77,7 +78,7 @@ interface Answer {
   readonly parts: Message['parts'];
 }
 
-const SILENCE = 45_000, ALIVE = 15_000, SLOW = 30_000, LONGEST_WAIT = 60_000, MANY_RECORDS = 200, TOO_MANY_RECORDS = 5000;
+const LONGEST_WAIT = 60_000, MANY_RECORDS = 200, TOO_MANY_RECORDS = 5000;
 const MUCH = 2e7;                          // bytes: of more than that a part is sent first
 
 export class Link<D, S = unknown> {
@@ -88,6 +89,7 @@ export class Link<D, S = unknown> {
   readonly #keeping = new Pulse(0, () => this.#keep());
   readonly #sessions = new Pulse(1000, () => this.#keepSession());
   readonly #sending: Pulse;
+  readonly #line: Line;
   readonly #timer: ReturnType<typeof setInterval>;
   #ready!: (editor: Editor<D, S>) => void;
   #beginning: Promise<void> | undefined;   // with what is in the storage
@@ -108,17 +110,10 @@ export class Link<D, S = unknown> {
   #answers = 0;
   #isKept = true;
   #failed = 0;                             // when it was not, the last time
-  #connection: Connection | undefined;
   #isOnline = false;
   #isClosed = false;
   #asked: Version = {};                    // what the room was told is here
   #sent: number | undefined;               // when something was that has not been answered yet
-  #began = 0;                              // when it was connected
-  #heard = 0;                              // when something last came
-  #told = 0;                               // and went
-  #tries = 0;
-  #again: ReturnType<typeof setTimeout> | undefined;
-  #turn: Promise<void> = Promise.resolve(); // one message after the other, for opening a document takes a while
   #rescued: Link<D, S> | undefined;        // that sends what another page has left behind
   #isRescuing = false;
   #helps: Link<D, S> | undefined;          // whom, if this is such a one
@@ -129,6 +124,7 @@ export class Link<D, S = unknown> {
     this.#seat = seat;
     this.#sending = new Pulse(options.every ?? 50, () => this.#sendChanges());
     this.ready = new Promise((resolve) => { this.#ready = resolve; });
+    this.#line = new Line({ connect: options.connect, begun: () => this.#hello(), receive: (message) => this.#receive(message), ended: () => this.#ended() });
     this.#timer = setInterval(() => this.#look(), 1000);
   }
 
@@ -196,14 +192,13 @@ export class Link<D, S = unknown> {
     return new Promise((done, failed) => {
       const id = ++this.#answers;
       this.#asking = { id, done, failed };
-      this.#send({ ask: { id, ...what } });
+      this.#line.send({ ask: { id, ...what } });
     });
   }
 
   // Tries now to reach the room, and does not wait for the next time: when the browser says that there is a network again.
   retry(): void {
-    this.#tries = 0;
-    if (!this.#connection) void this.#connect();
+    this.#line.retry();
   }
 
   // Keeps what there is in this browser. To be called when the page is hidden or closed, though there may be no time to wait
@@ -212,7 +207,7 @@ export class Link<D, S = unknown> {
     this.#keeping.ask();
     this.#sessions.ask();
     await Promise.all([this.#keeping.settle(), this.#sessions.settle()]);
-    await this.#turn; // the document may just have been begun anew
+    await this.#line.settle(); // the document may just have been begun anew
     this.#keeping.ask();
     await this.#keeping.settle();
   }
@@ -222,10 +217,9 @@ export class Link<D, S = unknown> {
     this.#isClosed = true;
     this.#presence?.close();
     clearInterval(this.#timer);
-    clearTimeout(this.#again);
     clearTimeout(this.#later);
     this.#sending.stop();
-    this.#disconnect();
+    this.#line.close();
     this.#isOnline = false;
     this.#tell();
     await this.#beginning?.catch(() => {}); // or it would not know yet that there is something unsaved in its seat
@@ -278,7 +272,7 @@ export class Link<D, S = unknown> {
       this.#seat.release();
       this.#seat = await newSeat(storage);
     }
-    void this.#connect();
+    void this.#line.connect();
   }
 
   #use(epoch: Epoch<D, S>): void {
@@ -293,7 +287,7 @@ export class Link<D, S = unknown> {
     });
     this.#presence?.close();
     const { who, presence } = this.#options;
-    this.#presence = who && new Presence<S>(editor, who, (sign) => { if (this.#isOnline) this.#send({ sign }); }, presence);
+    this.#presence = who && new Presence<S>(editor, who, (sign) => { if (this.#isOnline) this.#line.send({ sign }); }, presence);
     this.#ready(editor);
   }
 
@@ -358,71 +352,26 @@ export class Link<D, S = unknown> {
 
   // ---- being connected ----
 
-  async #connect(): Promise<void> {
-    clearTimeout(this.#again);
-    this.#again = undefined;
-    if (this.#isClosed || this.#connection) return;
-    let connection: Connection;
-    try {
-      connection = await this.#options.connect();
-    } catch {
-      return this.#tryAgain();
-    }
-    if (this.#isClosed || this.#connection) return this.#disconnect(connection);
-    this.#connection = connection;
-    this.#began = this.#heard = performance.now();
-    this.#sent = undefined;
-    connection.onclose = () => this.#disconnected(connection);
-    connection.onmessage = (message) => {
-      this.#heard = performance.now();
-      this.#turn = this.#turn.then(async () => {
-        if (this.#connection === connection) await this.#receive(message);
-      }).catch(() => this.#disconnect(connection)); // it is damaged, or nonsense. Next time comes what is missing
-    };
+  #hello(): void {
     const epoch = this.#epoch;
+    this.#sent = undefined;
     this.#asked = epoch?.editor.version ?? {};
-    this.#send({ hello: {
+    this.#line.send({ hello: {
       speaks: speaks(this.#options), ...(epoch && { epoch: epoch.number }), version: this.#asked, ...(this.#isFresh && epoch && { all: true }),
     } });
   }
 
-  // A connection is the application's, and may already be gone.
-  #disconnect(connection = this.#connection): void {
-    try { connection?.close(); } catch { /* as it should be */ }
-    if (connection) this.#disconnected(connection);
-  }
-
-  #disconnected(connection: Connection): void {
-    if (this.#connection !== connection) return;
-    this.#connection = undefined;
+  #ended(): void {
     this.#isOnline = false;
     this.#asking?.failed(new Error('The connection was lost'));
     this.#asking = undefined;
-    if (performance.now() - this.#began > ALIVE) this.#tries = 0; // or it goes well for a moment and then does not, for ever
     this.#tell();
-    this.#tryAgain();
-  }
-
-  // Longer and longer, up to half a minute, and not all at the same moment if it is the server that was gone.
-  #tryAgain(): void {
-    if (this.#isClosed || this.#again !== undefined) return;
-    const wait = Math.min(30_000, 250 * 2 ** this.#tries++) * (0.5 + Math.random() / 2);
-    this.#again = setTimeout(() => void this.#connect(), wait);
-  }
-
-  #send(head: ToRoom, blobs: Blobs = {}): void {
-    this.#told = performance.now();
-    try {
-      this.#connection?.send(pack(head, blobs));
-    } catch {
-      this.#disconnect();
-    }
   }
 
   // Everything the room does not have, at once: what is in one message is stored as a whole or not at all. What is written
   // meanwhile goes when that is stored.
   async #sendChanges(): Promise<void> {
-    const epoch = this.#epoch, connection = this.#connection;
+    const epoch = this.#epoch, connection = this.#line.connection;
     if (!epoch || !this.#isOnline || !this.#mayWrite || this.#sent !== undefined || !this.#unsaved()) return;
     this.#sent = performance.now();
     const parts: Uint8Array[] = [];
@@ -433,15 +382,12 @@ export class Link<D, S = unknown> {
       parts.push(part);
       return (size += part.length) < MUCH;
     });
-    if (this.#connection === connection) this.#send({}, { changes: parts });
+    if (this.#line.connection === connection) this.#line.send({}, { changes: parts });
   }
 
   #look(): void {
-    const now = performance.now(), connection = this.#connection;
-    if (!this.#isKept && now - this.#failed > ALIVE) this.#keeping.ask();
-    if (!connection) return;
-    if (now - this.#heard > SILENCE || (this.#sent !== undefined && now - this.#sent > SLOW && now - this.#heard > SLOW)) this.#disconnect();
-    else if (now - this.#told > ALIVE) this.#send({});
+    if (!this.#isKept && performance.now() - this.#failed > ALIVE) this.#keeping.ask();
+    this.#line.look(this.#sent);
   }
 
   // ---- what the room says ----
@@ -452,7 +398,7 @@ export class Link<D, S = unknown> {
     const { head, parts } = unpack(message), said = fromRoom(head), { differs, welcome, signs = [], refused, wait, answer } = said;
     if (differs || (welcome && difference(speaks(this.#options), welcome.speaks))) {
       this.#mustReload = difference(speaks(this.#options), differs ?? welcome!.speaks) < 0;
-      return this.#disconnect();
+      return this.#line.disconnect();
     }
     if (answer) {
       if (answer.id !== this.#asking?.id) return;
@@ -472,11 +418,11 @@ export class Link<D, S = unknown> {
     if (welcome && (this.#isFresh || welcome.epoch !== this.#epoch?.number)) await this.#move(welcome, said, parts);
     else {
       // Somebody may have pasted a hundred pages. What others write meanwhile does not wait until those are in.
-      const connection = this.#connection, work = this.#takeIn(this.#epoch!, said, parts('changes')).then((fits) => {
-        if (!fits && this.#connection === connection) this.#askAnew();
+      const connection = this.#line.connection, work = this.#takeIn(this.#epoch!, said, parts('changes')).then((fits) => {
+        if (!fits && this.#line.connection === connection) this.#askAnew();
         return fits;
       });
-      if (!welcome) work.catch(() => { if (this.#connection === connection) this.#disconnect(); });
+      if (!welcome) work.catch(() => { if (this.#line.connection === connection) this.#line.disconnect(); });
       else if (!(await work)) return;
     }
     if (welcome) {
@@ -495,12 +441,12 @@ export class Link<D, S = unknown> {
 
   #askAnew(): void {
     this.#isFresh = true;
-    this.#disconnect();
+    this.#line.disconnect();
   }
 
   // Changes, and how much of one's own is stored. False if that does not go with what is here.
   async #takeIn(epoch: Epoch<D, S>, { stored = [], people = [], welcome }: FromRoom, parts: readonly Uint8Array[]): Promise<boolean> {
-    const { editor, own } = epoch, isOver = (): boolean => this.#epoch !== epoch || this.#isClosed, known = inBoth(epoch), wasAway = welcome && this.#unsaved() > 0;
+    const { editor, own } = epoch, isOver = (): boolean => this.#epoch !== epoch || this.#isClosed, before = editor.version;
     if (stored.some(([client, count]) => !own.includes(client) && count < (this.#asked[client] ?? 0))) return false; // it has lost them
     epoch.people.addAll(people);
     if (!welcome && this.#confirm(epoch, stored)) this.#sent = undefined;
@@ -518,7 +464,7 @@ export class Link<D, S = unknown> {
     }
     if (isOver()) return true;
     if (welcome) this.#confirm(epoch, stored); // some of it may only have come now
-    if (wasAway && !isRefused) editor.reunite(known, own);
+    if (welcome && !isRefused) editor.reunite(inBoth(epoch, before), own);
     this.#keepLater();
     return !isRefused && (this.#intakes > 0 || !editor.incomplete);
   }
@@ -588,7 +534,7 @@ export class Link<D, S = unknown> {
     await this.#setAside(this.#epoch!, reason);
     this.#presence?.close();
     this.#epoch = this.#presence = undefined;
-    this.#disconnect();
+    this.#line.disconnect();
   }
 
   // What cannot be brought into the document stays in its seat until the application has seen to it, and this goes on in another.
@@ -648,9 +594,9 @@ export class Link<D, S = unknown> {
   }
 }
 
-// What is here and in the room. All that was not written here has come from there.
-const inBoth = <D, S>({ editor, own, stored }: Epoch<D, S>): Version =>
-  ({ ...editor.version, ...Object.fromEntries(own.map((client) => [client, stored.get(client) ?? 0])) });
+// What of a version that was here is in the room. All that was not written here has come from there.
+const inBoth = <D, S>({ editor, own, stored }: Epoch<D, S>, version = editor.version): Version =>
+  ({ ...version, ...Object.fromEntries(own.map((client) => [client, stored.get(client) ?? 0])) });
 const unsentOf = <D, S>(epoch: Epoch<D, S>): Change[] => epoch.editor.changes(inBoth(epoch));
 
 // A room that has changes with the numbers of this page says so, or somebody is making them up. They would be in the way of what

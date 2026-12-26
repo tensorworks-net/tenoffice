@@ -9,8 +9,11 @@ function relative(name: string, value: string, size: number): string {
   return ABSOLUTE.test(name) ? value : value.replace(/(?<![\w.])(-?(?:\d+(?:\.\d+)?|\.\d+))pt\b/g, (_, number: string) => `${Math.round((Number(number) / size) * 1000) / 1000}rem`);
 }
 
+// Books may not say the direction here, but only as an attribute.
+export const directionIn = (style: string): string | undefined => parseDeclarations(style).find(({ name }) => name === 'direction')?.value;
+
 export const declarations = (style: string, size: number): string => parseDeclarations(style)
-  .filter(({ name }) => !name.startsWith('mso-')).map(({ name, value }) => `${name}: ${relative(name, value, size)}`).join('; ');
+  .filter(({ name }) => !name.startsWith('mso-') && name !== 'direction').map(({ name, value }) => `${name}: ${relative(name, value, size)}`).join('; ');
 
 export class Classes {
   readonly #size: number;

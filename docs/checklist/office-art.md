@@ -93,7 +93,10 @@ no code with the reader and that Office's own files keep to (`test/strict/art.ts
 - [x] Read: preferred when it is there, with its pictures, theme colors and the text of the host's records
 - [x] What older versions see as a picture or a group has a larger box, for lines, shadows and what else stands out (all 17 diagrams in files of PowerPoint, by up to
   15 points on one side): size and place are those of the DrawingML, unless an older version has moved or resized it. Diagrams keep the shapes that Office drew
-- [x] Written only for what the old properties cannot say (`enough.ts` reads them back and compares), which keeps files small
+- [x] Written only for what the old properties cannot say (`enough.ts` reads them back and compares). It has its own copy of every picture and sound that it names,
+  so with these it matters most: pictures in placeholders and as fills, embedded documents, sounds and the backgrounds of slides have none if the records say it all
+- [-] What Office notes in pictures for itself (ids, how far they were made smaller, the fill they would have if they had one) and places to less than an eighth of a
+  point: not worth a second copy of the picture
 - [x] Charts, diagrams and tables: the whole of it on the group, and what older versions see in the group
 - [x] Canvases of Word (`wpc:wpc`): their background is a rectangle in the group for older versions, and is known as that when it is read again
 - [x] For a file that has no theme (`.doc`) the colors and styles of the theme are laid into it (`withoutTheme`)

@@ -27,11 +27,11 @@ test('no notes in notes', () => {
 
 test('nor in headers', () => {
   const { document: open, selection } = done(start, openHeader(start, { section: 0, kind: 'headers', variant: 'default' }));
-  expect([insertNote(open, selection).ops, addComment(open, selection, { author: 'A' }, 'x')]).toEqual([[], { id: '', ops: [], selection }]);
+  expect([insertNote(open, selection).ops, addComment(open, selection, { author: 'A', text: 'x' })]).toEqual([[], { id: '', ops: [], selection }]);
 });
 
 test('footnotes become endnotes', () => {
-  expect(shown(applyAll(noted.document, convertNotes(noted.document, 'endnote')))).toBe('a<endnote>b');
+  expect(shown(applyAll(noted.document, convertNotes(noted.document, noted.selection, 'endnote').ops))).toBe('a<endnote>b');
 });
 
 test('from one to the next', () => {

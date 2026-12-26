@@ -20,7 +20,7 @@ import { applyAll } from '../src/core/document/op.ts';
 import { DocumentError } from '../src/core/error.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { read, write } from '../src/slides/files.ts';
-import { repair, removeSlides, selectSlides } from '../src/slides/edit/index.ts';
+import { repair, deleteSlides, selectSlides } from '../src/slides/edit/index.ts';
 import { COMMAND_NAMES, oneOfEverything, randomEdit, seedIds } from '../src/slides/edit/testing.ts';
 import type { PresentationFormat } from '../src/slides/files.ts';
 import type { Presentation } from '../src/slides/model.ts';
@@ -128,7 +128,7 @@ async function check(start: Presentation, file: string, commands: number, seed: 
 function trimmed(document: Presentation): Presentation | undefined {
   const kinds = document.slides.map(({ shapes }) => new Set(shapes.map(({ type }) => type)).size), best = kinds.indexOf(Math.max(...kinds));
   if (best < 0) return undefined;
-  const others = [...document.slides.keys()].filter((i) => i !== best), alone = others.length ? applyAll(document, removeSlides(document, selectSlides(...others)).ops) : document;
+  const others = [...document.slides.keys()].filter((i) => i !== best), alone = others.length ? applyAll(document, deleteSlides(document, selectSlides(...others)).ops) : document;
   const start = applyAll(alone, repair(alone));
   return oneOfEverything(start, environment);
 }

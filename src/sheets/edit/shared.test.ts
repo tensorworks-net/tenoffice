@@ -139,6 +139,42 @@ describe('references', () => {
     expect(cells(sync(ann!, bob!))).toEqual({ B1: '=SUM(A5:A12)', B2: '=A12' });
   });
 
+  // The new row stands before the one that is gone, which is still the end of the range for all, and is not in the range for all that.
+  test('have no part of rows that come in where their end is gone', () => {
+    const own = { B1: '=SUM(A1:A4)', B2: '=SUM(A4:A6)+A1', B3: '=SUM($A$2:A4,A4:A6)' };
+    const [ann, bob] = people(workbook([sheet('S', own, { conditions: [{ ranges: 'A1:A4', rule: { type: 'duplicates' }, priority: 1 }] })], {
+      names: [{ name: 'n', formula: 'S!$A$1:$A$4' }],
+    }));
+    const seen = (): unknown[] => [cells(sync(ann!, bob!)), ann!.document.names![0]!.formula, ann!.document.sheets[0]!.conditions![0]!.ranges];
+    ann!.commit(structural(ann!.document, { delete: 'rows', at: 3, count: 1 }));
+    expect(seen()).toEqual([{ B1: '=SUM(A1:A3)', B2: '=SUM(A4:A5)+A1', B3: '=SUM($A$2:A3,A4:A5)' }, 'S!$A$1:$A$3', 'A1:A3']);
+    bob!.commit(structural(bob!.document, { insert: 'rows', at: 3, count: 2 }));
+    expect(seen()).toEqual([{ B1: '=SUM(A1:A3)', B2: '=SUM(A6:A7)+A1', B3: '=SUM($A$2:A3,A6:A7)' }, 'S!$A$1:$A$3', 'A1:A3']);
+    ann!.toggle([[ann!.client, 1, 1]], true); // the row is there again, and all go up to it as before
+    expect(seen()).toEqual([{ B1: '=SUM(A1:A6)', B2: '=SUM(A6:A8)+A1', B3: '=SUM($A$2:A6,A6:A8)' }, 'S!$A$1:$A$6', 'A1:A6']);
+    bob!.toggle([[bob!.client, 1, 1]], true);
+    expect(seen()).toEqual([own, 'S!$A$1:$A$4', 'A1:A4']);
+  });
+
+  test('that end in a row whose coming was undone have no part of the next one that comes there', () => {
+    const [ann, bob] = people(workbook([sheet('S', {}), sheet('T', {})]));
+    const { changes: [come] } = ann!.commit(structural(ann!.document, { insert: 'rows', at: 5, count: 1 }));
+    ann!.commit([put({ C1: '=SUM(S!F4:G6)+1' }, 1)]);
+    ann!.toggle([[ann!.client, come!.seq, 1]], true);
+    expect(cells(sync(ann!, bob!), 1)).toEqual({ C1: '=SUM(S!F4:G5)+1' });
+    bob!.commit(structural(bob!.document, { insert: 'rows', at: 5, count: 3 }));
+    expect(cells(sync(ann!, bob!), 1)).toEqual({ C1: '=SUM(S!F4:G5)+1' });
+  });
+
+  test('without formulas in the sheet, a name has no part of such rows either', () => {
+    const [me] = people(workbook([sheet('S', { A1: 1 })], { names: [{ name: 'n', formula: 'S!$A$1:$A$4' }] }));
+    me!.commit(structural(me!.document, { delete: 'rows', at: 3, count: 1 }));
+    me!.commit(structural(me!.document, { insert: 'rows', at: 3, count: 1 }));
+    expect(me!.document.names).toEqual([{ name: 'n', formula: 'S!$A$1:$A$3' }]);
+    me!.commit([edit({ insert: 'rows', at: 0, count: 1 })]); // nothing is said of references: they follow all the same
+    expect(me!.document.names).toEqual([{ name: 'n', formula: 'S!$A$2:$A$4' }]);
+  });
+
   test('survive that their cell is formatted while they are incomplete', () => {
     const [me] = people(workbook([sheet('S', { B1: '=A9' })]));
     me!.commit(structural(me!.document, { delete: 'rows', at: 8, count: 1 }));

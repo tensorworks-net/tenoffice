@@ -294,6 +294,8 @@ export class SheetReader {
     if (!stated && result.value === undefined && attributes['office:value-type'] === 'string') result.value = attributes['office:string-value'] ?? '';
     if (formula !== undefined) {
       const own = ownText(this.#input.books.formula(formula));
+      // Saved as 1 and 0 by some, and shown as what they are by all that calculate
+      if (typeof result.value === 'number' && (own === 'TRUE()' || own === 'FALSE()')) result.value = own === 'TRUE()';
       // An error that was typed in: LibreOffice has them only as formulas
       if (!(typeof result.value === 'object' && 'error' in result.value && result.value.error === own)) result.formula = own;
       const across = integer(attributes['table:number-matrix-columns-spanned']), down = integer(attributes['table:number-matrix-rows-spanned']);

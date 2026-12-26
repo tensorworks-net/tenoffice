@@ -17,7 +17,7 @@ import { multiply, rectPath, solid, transformPoint, translation, type Scene } fr
 import { sliceText } from '../../core/text/delta.ts';
 import {
   caret, clearFormatting, deleteBackward, deleteForward, deleteSelection, equationOf, formatParagraphs, formatText, insertFragment, isCaret, move, paragraphEnd, rangeOf, selectAll, selectGap, selectOf, splitParagraph, textOf,
-  toggleText, typeText, type TextContext, type TextEdit, type TextSelection,
+  toggleText, TOGGLES, typeText, type TextContext, type TextEdit, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import { fieldOf, selectTo, typeOver, type Clipboard, type Field, type Input, type Press, type Toggled, type Typing } from '../../core/text/edit/input/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
@@ -36,9 +36,6 @@ type Placed = TextPosition & { readonly side?: -1 | 1 };
 type TextCommand = (document: Workbook, selection: TextSelection) => TextEdit;
 type ShapeEdit = Edit<TextSelection | DrawingSelection>;
 
-const TOGGLED: Readonly<Record<Toggled, CharacterProps>> = {
-  bold: { bold: true }, italic: { italic: true }, underline: { underline: 'single' }, strike: { strike: 'single' }, superscript: { script: 'super' }, subscript: { script: 'sub' },
-};
 const SELECTED = 0.25;                     // how much of the color is over selected letters
 
 // Where the drawing is that a text is in, a shape or a chart.
@@ -269,7 +266,7 @@ const empty = (document: Workbook, selection: TextSelection): TextEdit => delete
 // Undefined for what does not format, and for lists and links, which there are no keys for in the shapes of a sheet.
 function formatting(input: Input, context: TextContext<Workbook>): TextCommand | undefined {
   switch (input.does) {
-    case 'toggle': return (document, selection) => toggleText(document, selection, context, TOGGLED[input.what]);
+    case 'toggle': return (document, selection) => toggleText(document, selection, context, TOGGLES[input.what]);
     case 'align': return (document, selection) => formatParagraphs(document, selection, context, { align: input.to });
     case 'font': return (document, selection) => formatText(document, selection, context, { font: { latin: input.value } });
     case 'clear': return (document, selection) => clearFormatting(document, selection, context);

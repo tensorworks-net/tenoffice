@@ -93,7 +93,7 @@ const pasted = (count: number) => (document: Workbook): Edit<unknown> =>
 const DEEDS: Readonly<Record<string, Any>> = {
   'nothing at all': deed(text, pages, () => ({ ops: [], selection: undefined })),
   '300 pages pasted into 300': deed(text, pages, (document) => word.paste(document, word.select(['body'], textLength(document.body) >> 1), word.copy(pages(), all(pages()))!)),
-  'every "the" of 300 pages replaced': deed(text, pages, (document) => word.replace(document, all(document), word.find(document, { text: 'the' }), { text: 'one' })),
+  'every "the" of 300 pages replaced': deed(text, pages, (document) => word.replaceAll(document, all(document), { text: 'the' }, { text: 'one' })),
   '300 pages made bold': deed(text, pages, (document) => word.toggleText(document, all(document), 'bold')),
   '300 pages deleted, but for the first': deed(text, pages, (document) => word.deleteSelection(document, word.select(['body'], 10_000, textLength(document.body)))),
   '50,000 cells pasted': deed(cells, () => sheetOfSales(100), pasted(5000)),

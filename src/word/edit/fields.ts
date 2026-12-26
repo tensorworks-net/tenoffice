@@ -137,7 +137,8 @@ export function insertCaption(document: WordDocument, selection: TextSelection, 
 
 // ---- what they are ----
 
-export const setInstruction = (document: WordDocument, path: Path, instruction: string): Op[] => setProps<FieldStart>(document, path, { instruction, code: null });
+export const setInstruction = (document: WordDocument, selection: TextSelection, path: Path, instruction: string): TextEdit =>
+  ({ ops: setProps<FieldStart>(document, path, { instruction, code: null }), selection });
 
 export const lockFields = (document: WordDocument, selection: TextSelection, locked: boolean): TextEdit =>
   ({ ops: fieldsOf(document, selection).flatMap(({ path }) => setProps<FieldStart>(document, path, { locked: locked || null })), selection });

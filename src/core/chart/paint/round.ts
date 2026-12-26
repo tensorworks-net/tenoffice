@@ -2,7 +2,8 @@
 import type { Point } from '../../drawing/geometry/path.ts';
 import type { Item, PathCommand, PathData, Rect } from '../../paint/scene.ts';
 import { rectPath } from '../../paint/scene.ts';
-import type { LabelPosition, Plot } from '../model.ts';
+import type { LabelPosition } from '../model.ts';
+import { secondPoints } from '../split.ts';
 import type { PlotView, PointView, SeriesView } from './data.ts';
 import { INSETS, labelsOf, leaderLine, paintLabel, pointLabel, type PointLabel } from './labels.ts';
 import { boundsOf } from './lines.ts';
@@ -119,16 +120,16 @@ export function sliceLabels(slices: readonly Slice[], kit: Kit): Item[] {
   for (const slice of slices) {
     const found = pointLabel(slice.view, slice.point, kit, slice.share);
     if (!found) continue;
-    const { view, point, share, outer, inner } = slice, angle = (slice.from + slice.to) / 2, position = found.look.position ?? 'bestFit';
+    const { view, point, share, outer, inner: hole, center } = slice, angle = (slice.from + slice.to) / 2, position = found.look.position ?? 'bestFit';
     const put = ({ label, look }: PointLabel, middle: number): void => {
       const [x, y] = onSlice(slice, middle, angle);
       placed.push({ slice, found: { label, look }, outside: false, gap: TOUCHING, angle, x: x - label.width / 2, y: y - label.height / 2, turned: 0 });
     };
-    if (inner > 0) put(found, (inner + outer) / 2);
+    if (hole > 0) put(found, (hole + outer) / 2);
     else if (position === 'bestFit' || position === 'outsideEnd') {
-      const best = position === 'bestFit', isMoved = found.look.layout !== undefined, fits = (one: PointLabel | undefined): one is PointLabel => one !== undefined && isInside(slice, one.label, angle);
-      const fitting = best && !isMoved ? [found, pointLabel(view, point, kit, share, found.label.width * HALF)].find(fits) : undefined; // in one line, or else in two
-      if (fitting) put(fitting, farthestIn(slice, fitting.label, angle));
+      const best = position === 'bestFit', isMoved = found.look.layout !== undefined;
+      const fitting = best && !isMoved ? fittingIn(slice, [() => found, () => pointLabel(view, point, kit, share, found.label.width * HALF)]) : undefined; // in one line, or else in two
+      if (fitting) placed.push({ slice, found: fitting.found, outside: false, gap: TOUCHING, angle, x: center[0] + fitting.at[0] - fitting.found.label.width / 2, y: center[1] + fitting.at[1] - fitting.found.label.height / 2, turned: 0 });
       else {
         const gap = best ? TOUCHING : APART, [x, y] = beyond(slice, found.label, angle, gap);
         placed.push({ slice, found, outside: true, gap, angle, x, y, turned: 0 });
@@ -172,16 +173,35 @@ function farthestIn({ outer, squash = 1 }: Slice, { width, height }: PointLabel[
   return Math.sqrt(along ** 2 + (outer - 1) ** 2 - w ** 2 - h ** 2) - along;
 }
 
+function fittingIn(slice: Slice, ways: readonly (() => PointLabel | undefined)[]): { readonly found: PointLabel; readonly at: Point } | undefined {
+  for (const way of ways) {
+    const found = way(), at = found && placeInside(slice, found.label);
+    if (at) return { found, at };
+  }
+  return undefined;
+}
+
+const WIDE = 45, ASIDE = 1;                // degrees: half a slice in which a label may leave the middle, and by how much at a time
+
+// The middle of a label inside of its slice, seen from the center: near the rim in the middle of the slice, or as near to that as
+// its text is within the slice. In a wide one it is level with the middle of the rim.
+function placeInside(slice: Slice, label: PointLabel['label']): Point | undefined {
+  const { from, to, outer, squash = 1 } = slice, half = (to - from) / 2, angle = (from + to) / 2, [dx, dy] = onCircle([0, 0], 1, angle), rim = outer - 1;
+  if (half >= WIDE && Math.abs(dx) > Math.abs(dy)) {
+    const level = dy * rim, x = Math.sqrt(rim ** 2 - (Math.abs(level) + label.height / 2 / squash) ** 2) - label.width / 2, at: Point = [Math.sign(dx) * x, level * squash];
+    if (x > 0 && isWithin(slice, label, at)) return at;
+  }
+  for (let off = 0; off < half; off += ASIDE) for (const turned of off ? [angle + off, angle - off] : [angle]) {
+    const middle = farthestIn(slice, label, turned), [x, y] = onCircle([0, 0], middle, turned), at: Point = [x, y * squash];
+    if (middle > 0 && isWithin(slice, label, at)) return at;
+  }
+  return undefined;
+}
+
 // Whether the text of a label is within its slice there.
-function isInside(slice: Slice, label: PointLabel['label'], angle: number): boolean {
-  const middle = farthestIn(slice, label, angle), half = (slice.to - slice.from) / 2;
-  if (!(middle > 0)) return false;
-  if (half >= 90) return true;
-  const [x, y] = onCircle([0, 0], middle, angle), w = label.width / 2 - INSETS.insetLeft, h = (label.height / 2 - INSETS.insetTop) / (slice.squash ?? 1);
-  return [[x - w, y - h], [x + w, y - h], [x - w, y + h], [x + w, y + h]].every(([cx, cy]) => {
-    const off = Math.abs(((Math.atan2(cx!, -cy!) * 180) / Math.PI - angle + 540) % 360 - 180);
-    return off <= half + 0.3;
-  });
+function isWithin({ from, to, squash = 1 }: Slice, { width, height }: PointLabel['label'], [x, y]: Point): boolean {
+  const half = (to - from) / 2, w = width / 2 - INSETS.insetLeft, h = height / 2 - INSETS.insetTop;
+  return half >= 90 || [[x - w, y - h], [x + w, y - h], [x - w, y + h], [x + w, y + h]].every(([cx, cy]) => Math.abs(((Math.atan2(cx!, -cy! / squash) * 180) / Math.PI - (from + to) / 2 + 900) % 360 - 180) <= half + 0.3);
 }
 
 const STEP = 1, FARTHEST = 60, ROUNDS = 120;  // degrees
@@ -211,20 +231,6 @@ const touch = (a: PlacedLabel, b: PlacedLabel): boolean => {
 };
 
 // ---- a pie with some of its slices taken apart ----
-
-// The positions of the points that go to the second plot.
-export function secondPoints({ splitBy = 'auto', splitAt, splitPoints = [] }: Plot, points: readonly PointView[]): PointView[] {
-  const total = totalOf(points);
-  switch (splitBy) {
-    case 'value': return points.filter(({ value }) => value < (splitAt ?? 0));
-    case 'percent': return points.filter(({ value }) => (total ? (100 * value) / total : 0) < (splitAt ?? 10));
-    case 'custom': { const chosen = new Set(splitPoints); return points.filter(({ index }) => chosen.has(index)); }
-    default: { // the last third, or as many as were asked for
-      const count = splitBy === 'position' && splitAt !== undefined ? Math.round(splitAt) : Math.ceil(points.length / 3);
-      return count > 0 ? points.slice(-count) : [];
-    }
-  }
-}
 
 function drawOfPie(plot: PlotView, room: Rect, kit: Kit): Item[] {
   const [view] = plot.series;

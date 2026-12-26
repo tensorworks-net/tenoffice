@@ -3,10 +3,10 @@ import { applyAll } from '../../../core/document/op.ts';
 import type { BorderLine } from '../../../core/text/properties.ts';
 import type { WordDocument } from '../../model.ts';
 import { at, document, done, table, tableIn } from '../testing.ts';
-import { autoFit, distributeColumns, moveColumnEdge, setBorders, setCellProps, setColumnWidth, setRowProps, tableAt } from './look.ts';
+import { autoFit, distributeColumns, resizeColumn, setBorders, setCellProps, setColumnWidth, setRowProps, tableAt } from './look.ts';
 
 const line: BorderLine = { style: 'single', width: 1 };
-const three = document([table([['a', 'b', 'c'], ['d', 'e', 'f'], ['g', 'h', 'i']])]);
+const three = document([table([['a', 'b', 'c'], ['d', 'e', 'f'], ['g', 'h', 'i']])]), here = at(three, '|a');
 const borders = (value: WordDocument): string[][] => tableIn(value).rows.map(({ cells }) => cells.map(({ props }) => Object.keys(props.borders ?? {}).map((side) => side.slice(0, 1)).sort().join('')));
 
 test('shading, for a rectangle of cells', () => {
@@ -29,9 +29,9 @@ test('lines for the whole table are its own, and no longer those of its cells', 
 test('widths: of a column, of the edge between two, and all alike', () => {
   const columns = (value: WordDocument) => tableIn(value).columns;
   expect(columns(done(three, setColumnWidth(three, at(three, '|b'), 50)).document)).toEqual([100, 50, 100]);
-  expect(columns(applyAll(three, moveColumnEdge(three, ['body', 0], 0, 30)))).toEqual([130, 70, 100]);
-  expect(columns(applyAll(three, moveColumnEdge(three, ['body', 0], 0, 500)))).toEqual([190, 10, 100]);
-  expect(columns(applyAll(three, moveColumnEdge(three, ['body', 0], 2, 50)))).toEqual([100, 100, 150]);
+  expect(columns(applyAll(three, resizeColumn(three, here, ['body', 0], 0, 30).ops))).toEqual([130, 70, 100]);
+  expect(columns(applyAll(three, resizeColumn(three, here, ['body', 0], 0, 500).ops))).toEqual([190, 10, 100]);
+  expect(columns(applyAll(three, resizeColumn(three, here, ['body', 0], 2, 50).ops))).toEqual([100, 100, 150]);
   const uneven = document([table([['a', 'b']], {}, [50, 150])]);
   expect(columns(done(uneven, distributeColumns(uneven, at(uneven, '|a'))).document)).toEqual([100, 100]);
 });

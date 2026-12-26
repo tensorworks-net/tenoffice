@@ -52,7 +52,8 @@ try {
     if (log || !wanted.test(is)) console.log(wanted.test(is) ? 'as it should be' : 'WRONG', what, '\n  wanted', wanted.source, '\n  is    ', is);
     if (pictures) await page.screenshot({ path: join(pictures, `${String(tried).padStart(2, '0')}-${what.replace(/\W+/g, '-')}.png`) });
   };
-  const intoText = async (): Promise<void> => { const { x, y, width } = (await page.locator('#word canvas').first().boundingBox())!; await mouse.click(x + width / 2, y + 260); await press('Control+End'); };
+  // Into its heading first: further down lies what has been pasted, and where depends on the browser's letters.
+  const intoText = async (): Promise<void> => { const { x, y, width } = (await page.locator('#word canvas').first().boundingBox())!; await mouse.click(x + width / 2, y + 152); await press('Control+End'); };
   const ontoSlide = async (): Promise<void> => { const { x, y } = (await page.locator('#slide canvas').first().boundingBox())!; await mouse.click(x + 3, y + 3); };
 
   // ---- writing ----

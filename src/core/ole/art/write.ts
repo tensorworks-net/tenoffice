@@ -32,8 +32,8 @@ export interface ArtWriteHost {
   metro?(drawing: Drawing): Drawing | Uint8Array | undefined;
   readonly diagram?: FindDiagram | undefined;                  // lays out diagrams that were edited, for the DrawingML
   // With this only beside those of which the old properties do not say everything: what the numbers of the scheme mean,
-  // and whether the application's records say all of a shape's text and, if it is no child, its place. `body` is what its
-  // texts are like without anything saying so.
+  // and whether the application's records say all of a shape's text, or of an object's data and what a picture plays, and, if
+  // it is no child, its place. `body` is what its texts are like without anything saying so.
   readonly enough?: { scheme(index: number): Color | undefined; text(drawing: Drawing, child: boolean): boolean; readonly body?: (read?: TextBody) => TextBody };
 }
 
@@ -156,7 +156,7 @@ function writeOne(given: Drawing, writing: Writing, child: boolean): Uint8Array 
   if (connector) writing.joined.push({ connector: id, ...connector });
   const flags = ([child && 'child', frame.flipH && 'flipH', flipV && 'flipV', connector && 'connector', 'anchored', 'typed', drawing.type === 'object' && 'ole'] as const).filter((flag) => flag !== false && flag !== undefined);
   const all = { ...turned, ...props, ...lies, ...host.props?.(given) };
-  const needed = host.metro && !writing.described && !(host.enough?.text(given, child) && isEnough(given, { type, flags, props: all, box: anchor, turnsText: host.turnsText }, host.enough.scheme, host.enough.body));
+  const needed = host.metro && !writing.described && !(host.enough?.text(given, child) && isEnough(given, { type, flags, props: all, box: anchor, turnsText: host.turnsText }, { ...host.enough, pictures: host.pictures }));
   const metro = needed ? metroOf(host, given, (known) => writeMetro(filled(known, writing.groupFill), host.pictures.media, all)) : undefined;
   return writeContainer(SP_CONTAINER, [
     shapeRecord(id, type, flags), ...writeTables({ ...all, ...(metro && { metroBlob: metro }) }),

@@ -15,6 +15,7 @@ import { frameInParent, frameMatrix, NO_FRAME, transformPath } from '../geometry
 import { innerEffects, outerEffects } from './effects.ts';
 import type { DrawingEnvironment, SharedFill } from './environment.ts';
 import { fillItem, imageItem } from './fill.ts';
+import { textOutlines } from './glyphs.ts';
 import { resolveLook, shadeColor, type ResolvedLook } from './look.ts';
 import { lineItems } from './outline.ts';
 import { asListStyle, shapeParagraphs } from './paragraphs.ts';
@@ -137,14 +138,20 @@ const painted = new WeakMap<Drawing, { readonly environment: DrawingEnvironment;
 
 function paintShape(shape: Shape, frame: Frame, environment: DrawingEnvironment): Scene {
   const look: ShapeLook = shape.backgroundFill && environment.background ? { ...shape, fill: BACKGROUND } : shape;
-  const text = (): Scene => {
-    const warped = shape.body?.warp && environment.warp?.(shape, frame, environment);
-    if (warped) return [{ type: 'group', items: warped, tag: { role: 'Figure', alt: plainText(shape.text!) } }]; // its letters are paths
-    if (environment.shapeText && (shape.text || shape.textFlow)) return shapeText(shape, frame, environment, environment.shapeText);
-    return paintText(textLayout(shape, environment, frame), shape.body, environment, isTitle(shape) ? 'H1' : 'P');
-  };
+  const text = (): Scene => paintTextIn(shape, frame, environment);
   return shape.body?.flat ? [...paintLook(look, frame, environment), ...text()] : paintLook(look, frame, environment, undefined, text);
 }
+
+function paintTextIn(shape: Shape, frame: Frame, environment: DrawingEnvironment): Scene {
+  const warped = shape.body?.warp && environment.warp?.(shape, frame, environment);
+  if (warped) return [{ type: 'group', items: warped, tag: { role: 'Figure', alt: plainText(shape.text!) } }]; // its letters are paths
+  if (environment.shapeText && (shape.text || shape.textFlow)) return shapeText(shape, frame, environment, environment.shapeText);
+  return paintText(textLayout(shape, environment, frame), shape.body, environment, isTitle(shape) ? 'H1' : 'P');
+}
+
+// The outlines of a shape's letters where they are seen, WordArt's as it is bent.
+export const letterOutlines = (shape: Shape, frame: Frame, environment: DrawingEnvironment): PathData[] =>
+  textOutlines(paintTextIn(shape, frame, environment), environment.fonts, shape.body?.warp !== undefined);
 
 const isTitle = ({ placeholder }: Shape): boolean => placeholder?.type === 'title' || placeholder?.type === 'centeredTitle';
 

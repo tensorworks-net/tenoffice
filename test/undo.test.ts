@@ -105,7 +105,7 @@ const TESTS: Readonly<Record<string, () => void>> = {
     });
     expect([values(rows.before), values(rows.undone)]).toEqual(['a,1|c,3', 'a,1|b,20|c,3']);
 
-    const slide = inSlides(deck(), { ann: [(document) => slides.removeSlides(document, slides.selectSlides(1))], bob: [typesOn(1, 0, 'HERE ')], atOnce: true });
+    const slide = inSlides(deck(), { ann: [(document) => slides.deleteSlides(document, slides.selectSlides(1))], bob: [typesOn(1, 0, 'HERE ')], atOnce: true });
     expect([titles(slide.before), titles(slide.undone)]).toEqual([['one'], ['one', 'HERE two']]);
 
     const two = createWorkbook({ sheets: [{ name: 'One' }, { name: 'Two', rows: [['a']] }] });
@@ -137,19 +137,19 @@ const TESTS: Readonly<Record<string, () => void>> = {
     expect(shown(undone)).toBe('one\ntwo');
   },
   'I comment on something, they answer'() {
-    const who = { author: 'Bob' }, thread = { author: 'Bob', text: 'Yes' }, answer = { author: { name: 'Bob' }, text: 'Yes' };
+    const why = { author: 'Ann', text: 'Why?' }, answer = { author: 'Bob', text: 'Because' };
     const { undone } = inWord(text('one two'), {
-      ann: [(document) => word.addComment(document, at(document, '[one]'), { author: 'Ann' }, 'Why?')],
-      bob: [(document) => word.answerComment(document, Object.keys(document.comments)[0]!, who, 'Because')],
+      ann: [(document) => word.addComment(document, at(document, '[one]'), why)],
+      bob: [(document) => word.replyToComment(document, at(document, '|one'), Object.keys(document.comments)[0]!, answer)],
     });
     expect(Object.values(undone.comments).map(({ content }) => said(content))).toEqual(['Why?', 'Because']);
     const sheet = inSheets(book([['a']]), {
-      ann: [(book) => sheets.addComment(book, sheets.select(0, 'A1'), { author: 'Ann', text: 'Why?' })], bob: [(book) => sheets.addComment(book, sheets.select(0, 'A1'), thread)],
+      ann: [(book) => sheets.addComment(book, sheets.select(0, 'A1'), why)], bob: [(book) => sheets.addComment(book, sheets.select(0, 'A1'), answer)],
     });
     expect(sheet.undone.sheets[0]!.comments).toHaveLength(2);
     const slide = inSlides(deck(), {
-      ann: [(document) => slides.addComment(document, { path: ['slides', 0] }, { author: { name: 'Ann' }, text: 'Why?' })],
-      bob: [(document) => slides.replyToComment(document, { comment: { path: ['slides', 0, 'comments', 0] } }, answer)],
+      ann: [(document) => slides.addComment(document, slides.selectSlides(0), why)],
+      bob: [(document) => slides.replyToComment(document, slides.selectSlides(0), document.slides[0]!.comments![0]!.id, answer)],
     });
     expect(slide.undone.slides[0]!.comments).toHaveLength(2);
   },
@@ -220,7 +220,7 @@ const TESTS: Readonly<Record<string, () => void>> = {
   },
   'I replace all of something, they change one of them'() {
     const { undone } = inWord(text('cat, cat and cat'), {
-      ann: [(document) => word.replace(document, word.selectAll(document, selectText(['body'], 0)), word.find(document, { text: 'cat' }), { text: 'dog' })],
+      ann: [(document) => word.replaceAll(document, word.selectAll(document, selectText(['body'], 0)), { text: 'cat' }, { text: 'dog' })],
       bob: [(document) => word.typeText(document, at(document, ', [dog] and'), 'bird')],
     });
     expect(shown(undone)).toBe('cat, bird and cat');

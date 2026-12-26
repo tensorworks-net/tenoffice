@@ -36,7 +36,7 @@ export function textOfCells({ anchor, focus }: CellSelection): TextSelection {
 
 // ---- commands for buttons ----
 
-// One on text: `input.run(onText((document, selection, context) => toggleText(document, selection, { bold: true }, context)))`. While
+// One on text: `input.run(onText((document, selection, context) => toggleText(document, selection, 'bold', context)))`. While
 // drawings are selected it is done to all that is written in them. In a diagram the `context` is `inDiagrams`, of slides/layout/diagram.
 export const onText = (command: (document: Presentation, selection: TextSelection, context: TextContext<Presentation>) => TextEdit | undefined, context = TEXT): PresentationCommand => (document, selection) => {
   if (isText(selection)) return command(document, selection, context);

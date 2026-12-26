@@ -5,7 +5,7 @@
 import type { Drawing, Shape, TextBody } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
-import { isParagraph, type Block, type RichText } from '../../core/text/text.ts';
+import { isParagraph, type RichText } from '../../core/text/text.ts';
 import type { Note, SectionProps, WordDocument } from '../model.ts';
 import {
   formatNumber, labelsOf, placeWith, plainLinksOf, resolveParagraph, resolveRun, styleSheet, type Place, type TextLabels,
@@ -14,7 +14,7 @@ import type { PageNumber, Story } from './format.ts';
 import { Formatter, linksStamp, notesStamp, stampOf, TextStory, type SourceOptions } from './formatter.ts';
 import { givenOf, givesNothing, gridOf, NOTHING_GIVEN, type Given } from './given.ts';
 import { linkedBoxes, type LinkedBox, type LinkedBoxes } from './linked.ts';
-import { NoteNumbers, notesIn } from './note-numbers.ts';
+import { NoteNumbers } from './note-numbers.ts';
 import type { NoteReference } from './notes.ts';
 import { continues, sectionsOf, type Sections } from './sections.ts';
 import { onlySection } from './stretch.ts';
@@ -44,10 +44,10 @@ export class Source {
     const sections = sectionsOf(document), { list, starts } = sections;
     this.sections = pageless ? { list: [onlySection(pageless)], starts: [0, document.body.blocks.length] } : sections;
     this.freshPages = list.flatMap((section, i) => (i && !continues(section, list[i - 1]!) ? [starts[i]!] : []));
-    // Typing changes no numbers of notes, so they are not counted again after every key. `labelsOf` sees to its own.
+    // `labelsOf` sees by itself to it that typing does not make it count again.
     const alike = previous && this.formatter === previous.formatter && previous.document.settings === document.settings
       && previous.document.section === document.section
-      && notesAlike(previous.document.body.blocks, document.body.blocks);
+      && previous.#notes.holdsFor(previous.document.body.blocks, document.body.blocks);
     this.#notes = alike ? previous.#notes : new NoteNumbers(document, this.sections, pageless !== undefined);
     this.#labels = labelsOf(document, document.body);
     this.#given = this.#givens();
@@ -155,11 +155,3 @@ const NO_SHAPE: Pick<Shape, 'style' | 'body'> = {};
 const givenIn = (turn: Turn | undefined): Given => givenOf(undefined, false, turn), ACROSS = givenIn(undefined), DOWN = givenIn(90), UP = givenIn(270);
 const IN_SHAPES: Readonly<Record<NonNullable<TextBody['direction']>, Given>> = { horizontal: ACROSS, rotated90: DOWN, rotated270: UP, eastAsian: DOWN, mongolian: DOWN, stacked: DOWN, stackedRtl: DOWN };
 const CHAPTER_SEPARATORS: Readonly<Record<string, string>> = { hyphen: '-', period: '.', colon: ':', emDash: '\u2014', enDash: '\u2013' };
-
-// Whether two versions of a text differ in nothing that the numbers of notes go by.
-const notesAlike = (before: readonly Block[], after: readonly Block[]): boolean =>
-  before.length === after.length && before.every((block, i) => {
-    const now = after[i]!;
-    return block === now || ((isParagraph(block) ? isParagraph(now) && block.props === now.props : block.type === now.type)
-      && !notesIn(block).length && !notesIn(now).length);
-  });

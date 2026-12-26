@@ -9,7 +9,7 @@ import { paragraph, richText, run } from '../../text/text.ts';
 import { loadPresets } from '../geometry/presets.ts';
 import type { Shape, TextBody } from '../model.ts';
 import { OFFICE_THEME } from '../office-theme.ts';
-import { paintDrawing } from './drawing.ts';
+import { letterOutlines, paintDrawing } from './drawing.ts';
 import { paintingWith } from './load.ts';
 import { painters } from './testing.ts';
 import type { DrawingEnvironment } from './environment.ts';
@@ -145,4 +145,10 @@ test('a letter that is bent much is put together of pieces, and its line stays a
   const [a, b, c, d] = first!.transform!;
   expect(first!.text.stroke!.width * Math.sqrt(a * d - b * c)).toBeGreaterThan(1.2);
   expect(first!.text.stroke!.width * Math.sqrt(a * d - b * c)).toBeLessThan(2.6);
+});
+
+test('the outlines of bent letters are bent, and where the shape is', () => {
+  const frame = { x: 300, y: 50, width: 200, height: 100 }, shape: Shape = { type: 'shape', id: '1', frame, text: richText([paragraph([run('ab')])]), body: { ...NONE, warp: { preset: 'textPlain' } } };
+  const { x, y, width, height } = letterOutlines(shape, frame, environment).map(pathBounds).reduce(union, NOWHERE);
+  expect([x, y, width, height].map(Math.round)).toEqual([300, 50, 200, 100]);
 });

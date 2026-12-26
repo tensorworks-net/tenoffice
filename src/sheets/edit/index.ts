@@ -18,10 +18,10 @@ export { isSheetSelection, select, type EditContext, type SheetCommand, type She
 export { editableText, enterText, enterValue, toggleBoxes, type EnterOptions } from './enter.ts';
 export { readFormula, toLocal } from './formulas.ts';
 export { clear, type Clearing } from './clear.ts';
-export { applyStyle, changeDecimals, commonFormat, formatCells, toggleFont, type FormatChange } from './formats.ts';
+export { applyStyle, changeDecimals, commonFormat, formatCells, resizeText, toggleText, type FormatChange } from './formats.ts';
 export { allBorders, outline, setBorders, type BorderChange } from './borders.ts';
 export { hasMerges, mergeCells, unmergeCells } from './merges.ts';
-export { linkAt, removeLinks, setLink } from './links.ts';
+export { linkAt, setLink } from './links.ts';
 
 // ---- copying, moving, filling ----
 
@@ -57,7 +57,7 @@ export {
   clearFilter, filterAt, filterByCell, filterChoices, filterColumn, reapplyFilter, toggleFilter, type FilterChoices, type FilterHere,
 } from './filter.ts';
 export { removeDuplicates, splitText, textToColumns, type DuplicateOptions, type FieldKind, type SplitOptions } from './lists.ts';
-export { findCells, replaceInCells, type CellQuery, type FoundCell, type Replacement } from './find.ts';
+export { find, findNext, replace, replaceAll, type CellQuery, type FoundCell, type Replacement } from './find.ts';
 export {
   convertToRange, createTable, renameTable, resizeTable, setTableStyle, setTotal, toggleHeader, toggleTotals, type NewTable,
 } from './tables.ts';
@@ -81,7 +81,7 @@ export {
   addCondition, changeCondition, clearConditions, conditionsAt, invalidCells, isValid, listOf, orderConditions, removeCondition,
   setValidation, validationsAt, validChoices, type ConditionHere, type NewCondition, type NewValidation,
 } from './conditions.ts';
-export { addComment, changeComment, removeComment, type NewComment } from './comments.ts';
+export { addComment, changeComment, removeComment, replyToComment, resolveComment, type CommentEdit, type NewComment } from './comments.ts';
 export {
   addSparklines, anchorOf, editDrawings, insertChart, insertDrawings, removeSparklines, setAnchoring, type NewChart,
 } from './drawings.ts';

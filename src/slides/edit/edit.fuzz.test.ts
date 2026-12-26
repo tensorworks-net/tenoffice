@@ -13,7 +13,7 @@ import { isRichText, plainText, richText, textLength } from '../../core/text/tex
 import { createPresentation } from '../create.ts';
 import type { SlideEnvironment } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
-import { fits, moveSlides, removeSlides, repair, selectSlides, validate } from './index.ts';
+import { fits, moveSlides, deleteSlides, repair, selectSlides, validate } from './index.ts';
 import { randomEdit, randomPresentation, seedIds } from './testing.ts';
 
 const RUNS = Number(process.env['FUZZ'] ?? 4), FIRST = Number(process.env['SEED'] ?? 1);
@@ -111,7 +111,7 @@ test('what is typed on a slide goes with it when it is moved', () => {
   expect(both(moves(0, 4), types(0, '!'))).toBe('b c d a!');
 });
 test('a slide that one moves and another deletes is gone', () => {
-  expect(both(moves(0, 4), (editor) => editor.apply(removeSlides(editor.document, selectSlides(0)).ops))).toBe('b c d');
+  expect(both(moves(0, 4), (editor) => editor.apply(deleteSlides(editor.document, selectSlides(0)).ops))).toBe('b c d');
 });
 test('a move that is undone leaves what others did there', () => {
   expect(both(moves(0, 4), types(0, '!'), (editor) => editor.undo())).toBe('a! b c d');

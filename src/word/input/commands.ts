@@ -17,7 +17,7 @@ import { isOwnEquation } from '../edit/equations.ts';
 import { doInput } from '../edit/input.ts';
 import { inputRule } from '../edit/input-rules.ts';
 import { tab } from '../edit/keys.ts';
-import { deleteSelection, typeText } from '../edit/text.ts';
+import { deleteSelection, nothing, typeText } from '../edit/text.ts';
 import { insertEmbed } from '../edit/whole.ts';
 import type { WordLayout } from '../layout/layout.ts';
 import { lineEdges, lineStarts, placedParagraph } from '../layout/positions.ts';
@@ -181,7 +181,10 @@ export function wordCommands({ editor, layout, pointAt, recording }: WordInputOp
         return moved((isStep && equations.now?.entered(document, selection, next.selection)) || next.selection);
       }
       switch (press.does) {
-        case 'tab': return tab(document, selection, press.back);
+        case 'tab': {
+          const edit = tab(document, selection, press.back);
+          return edit.ops.length ? chain(document, selection, () => edit, (document, selection) => inputRule(document, selection) ?? nothing(selection)) : edit; // '1.' and Tab make a list
+        }
         case 'enter': return press.held === 'command' ? typeText(document, selection, PAGE_BREAK) : undefined;
         case 'all': return moved(selectAll(document, selection));
         case 'drawings': return moved(drawn.keys?.firstDrawing(document, selection));

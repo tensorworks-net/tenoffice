@@ -2,9 +2,9 @@
 // before and after them, on the page's scale. `editPoints` turns what a change makes of them back into a geometry, with a
 // frame that fits; the functions at the end are such changes.
 import type { CustomGeometry, Drawing, Frame, Geometry, GeometryCommand, GeometryPath } from '../model.ts';
+import { outlineBounds } from '../geometry/path.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
 import type { Edit } from '../../document/op.ts';
-import { pathBounds, union } from '../../paint/bounds.ts';
 import type { PathCommand, PathData, Rect } from '../../paint/scene.ts';
 import { fromEmu } from '../../units.ts';
 import { Draft } from './draft.ts';
@@ -85,7 +85,7 @@ const FILLED: Pick<GeometryPath, 'fill' | 'stroke'> = {};
 
 // A shape's geometry and frame from contours on the page, as someone has drawn them.
 export function drawn(contours: readonly Contour[], filled = true): { readonly geometry: Geometry; readonly frame: Frame } {
-  const bounds = pathBounds(pathOf(contours));
+  const bounds = outlineBounds(pathOf(contours));
   return { geometry: { custom: geometryOf(contours, bounds, [filled ? FILLED : { fill: 'none' }]) }, frame: bounds };
 }
 
@@ -103,9 +103,7 @@ export function editPoints<D>(document: D, selection: DrawingSelection, change: 
     const old = contoursOf(geometry, frame.width, frame.height, options), contours = change(old);
     if (contours === old || !contours.length) continue;
     const looks = resolveGeometry(geometry, frame.width, frame.height, options.presets).paths.map(({ fill, stroke }) => ({ ...(fill !== 'norm' && { fill }), ...(!stroke && { stroke }) }));
-    // Around the control points too, which is the outline or a little more.
-    const bounds = contours.map((contour) => pathBounds(pathOf([contour]))).reduce(union);
-    const custom = geometryOf(contours, bounds, looks);
+    const bounds = outlineBounds(pathOf(contours)), custom = geometryOf(contours, bounds, looks);
     draft.set([...path, 'geometry'], { custom });
     setFrame(draft, path, moved(frame, bounds));
   }

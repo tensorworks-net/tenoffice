@@ -3,7 +3,7 @@ import type { Sheet, Workbook } from '../model.ts';
 import { clear } from './clear.ts';
 import { copy } from './clip.ts';
 import { enterText } from './enter.ts';
-import { linkAt, removeLinks, setLink } from './links.ts';
+import { linkAt, setLink } from './links.ts';
 import { hasMerges, mergeCells, unmergeCells } from './merges.ts';
 import { paste } from './paste.ts';
 import type { SheetCommand } from './selection.ts';
@@ -176,7 +176,7 @@ test('links', () => {
   const book = workbook([sheet('S', { A1: 'x' })]), linked = after(book, setLink(book, at('A1:A2'), { anchor: 'S!B2' }));
   expect(linkAt(linked, at('A2'))?.link).toEqual({ anchor: 'S!B2' });
   expect(after(linked, setLink(linked, at('A2'), { url: 'u' })).sheets[0]!.links!.map(({ range }) => range)).toEqual(['A1', 'A2']);
-  const without = after(linked, removeLinks(linked, at('A1:A2')));
+  const without = after(linked, setLink(linked, at('A1:A2'), null));
   expect(without.sheets[0]!.links).toEqual([]);
   expect(cellsOf(without.sheets[0]!)).toEqual({ A1: 'x' });
 });

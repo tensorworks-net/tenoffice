@@ -1,7 +1,7 @@
 // Processes, one step after the other.
 import type { XmlElement } from '../../../../package/xml.ts';
 import { box, by, each, eitherWay, says, space, next, when, yields, type Definition } from '../definition.ts';
-import { ARROW, arrow, BULLETS, DIR, HAS_CHILDREN, HEADING, margins, nodes, SHRINKS } from './parts.ts';
+import { ALL_OF_IT, ARROW, arrow, BULLETS, DIR, HAS_CHILDREN, HEADING, margins, nodes, SHRINKS } from './parts.ts';
 
 const rounded = (name: string, adjust = 0.1): XmlElement => box(name, by('tx'), { label: 'node1', shape: 'roundRect', adjust: { 1: adjust }, shows: 'desOrSelf', variables: BULLETS }, says(...margins(0.3, 0.3)), yields('primFontSz 18', 'h INF', 'primFontSz 5'));
 
@@ -102,9 +102,9 @@ const overArrow: Definition = {
       says('w ch:linV = w', 'h ch:linV = h', 'w ch:space = w ch:linV * 0.2', 'w ch:padding1 = w ch:linV * 0.336', 'w ch:padding2 = w ch:linV * 0.415'),
       space('padding1'),
       nodes(
-        box('linV', by('composite'), {}, says('w ch:room = w', 'h ch:room = h', 'w ch:parTx = w', 'h ch:parTx = primFontSz ch:parTx', 'w ch:desTx = w', 'h ch:desTx = h * 0.4', 't ch:desTx = h * 0.6'),
+        box('linV', by('composite'), {}, says('w ch:parTx = w', 'h ch:parTx = primFontSz ch:parTx', 'w ch:desTx = w', 'h ch:desTx = h * 0.4', 't ch:desTx = h * 0.6'),
           when('cnt par,ch,ch all,node,node >= 1', [says('h ch:parTx lte h * 0.3', 'ctrY ch:parTx = h * 0.3')], [says('h ch:parTx lte h * 0.5', 'ctrY ch:parTx = h * 0.5')]),
-          space('room'), // so that the column is as high as the whole, whatever is in it
+          ...ALL_OF_IT,
           box('parTx', by('tx'), { label: 'revTx', shape: 'rect', shows: 'self', variables: HEADING }, says(...margins(0, 0)), SHRINKS),
           when(HAS_CHILDREN, [box('desTx', by('tx', { stBulletLvl: 1 }), { label: 'revTx', shape: 'rect', shows: 'des', variables: BULLETS }, says('secFontSz = primFontSz', ...margins(0, 0)), SHRINKS)])),
         next(space('space'))),

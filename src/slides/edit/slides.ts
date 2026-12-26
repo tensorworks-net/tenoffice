@@ -71,7 +71,7 @@ export const moveSlides: Command<[to: number, section?: number]> = (document, se
 // ---- taking them away ----
 
 // What is selected then is the slide that comes next.
-export const removeSlides: Command = (document, selection) => {
+export const deleteSlides: Command = (document, selection) => {
   const chosen = slidesIn(document, selection), draft = new Draft(document);
   if (!chosen.length) return { ops: [], selection };
   for (const { index } of chosen.toReversed()) draft.remove(['slides'], index);

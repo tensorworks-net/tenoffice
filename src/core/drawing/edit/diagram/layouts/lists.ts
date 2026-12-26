@@ -1,7 +1,7 @@
 // Lists: what is of the same kind, in any order.
 import type { XmlElement } from '../../../../package/xml.ts';
 import { box, by, each, eitherWay, says, space, next, when, yields, type Definition } from '../definition.ts';
-import { BULLETS, DIR, HAS_CHILDREN, HEADING, margins, nodes, SHRINKS } from './parts.ts';
+import { ALL_OF_IT, BULLETS, DIR, HAS_CHILDREN, HEADING, margins, nodes, SHRINKS } from './parts.ts';
 
 const blocks: Definition = {
   id: 'default', title: 'Basic Block List', category: 'list',
@@ -98,6 +98,7 @@ const hexagons: Definition = {
     nodes(
       box('composite', by('composite'), {},
         when('var dir = norm', [when('posOdd self node = 1', [pair(2.02, 1.08, 2.485, 1.115)], [pair(1.55, 2.49, 0, 1.08)])], [when('posOdd self node = 1', [pair(1.58, 2.52, 0, 1.115)], [pair(2.05, 1.11, 2.52, 1.08)])]),
+        ...ALL_OF_IT,
         box('Parent1', by('tx'), { ...HEXAGON, shows: 'self', variables: { chMax: 1, chPref: 1, bulletEnabled: 1 } }, says(...margins(0.3, 0.3)), SHRINKS),
         box('Childtext1', when('var dir = norm', [sideText(1)], [sideText(0)]), { label: 'revTx', shape: 'rect', shows: 'des', variables: { chMax: 0, chPref: 0, bulletEnabled: 1 } }, says(...margins(0.3, 0.3)), SHRINKS),
         box('Accent1Text', by('sp'), HEXAGON)),

@@ -27,7 +27,7 @@ export function pasteCells(document: Presentation, selection: CellSelection, { r
     }
   };
   grow('rows', top + rows.length, () => insertRows(draft.document, last(), 'below'));
-  grow('columns', left + columns.length, () => insertColumns(draft.document, last(), 'right'));
+  grow('columns', left + columns.length, () => insertColumns(draft.document, last(), 'after'));
   for (const [r, { cells }] of rows.entries()) for (const [c, { text, merged }] of cells.entries()) {
     const at = cellPath(path, top + r, left + c);
     if (!merged && draft.get(at) && !draft.get([...at, 'merged'])) draft.set([...at, 'text'], text);

@@ -5,7 +5,7 @@ import { equal } from '../../core/equal.ts';
 import { ShapeNumbers } from '../../core/drawing/ooxml/ids.ts';
 import { append } from '../../core/lists.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps, Revision } from '../../core/text/properties.ts';
-import { isParagraph, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { isParagraph, plainText, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { ControlStart, FieldStart, MathEmbed, MoveMarker, Note, Ruby, Table, WordEmbed } from '../model.ts';
 import { drawingsIn, embedsIn } from '../walk.ts';
@@ -24,7 +24,7 @@ import { writeTable } from './write-table.ts';
 interface SharedNumbers {
   readonly comments: ReadonlyMap<string, number>;                  // by id: the number each is written with
   readonly placed: Set<string>;                                    // comments that have their place in the text
-  readonly note: ((note: Note) => number) | undefined;             // takes a note in, gives its number. Notes have none
+  readonly note: ((note: Note) => number) | undefined;             // takes a note in, gives its number. Where there can be none it is absent
   readonly bookmarks: Set<string>;                                 // names that are taken
 }
 
@@ -46,6 +46,7 @@ export class TextWriter {
   readonly #ranges = new Map<string, { start: boolean; end: boolean; number: number }>(); // of this part. `start`, `end`: still to be written
 
   #objects = 0;                            // written so far
+  #isInBox = false;                        // where Word passes over notes ([MS-OI29500] 2.1.302)
   readonly #looks = new Map<CharacterProps, XmlElement | undefined>(); // w:rPr of properties that many runs share
   readonly #layouts = new Map<ParagraphProps, Map<CharacterProps | undefined, XmlElement | undefined>>(); // and w:pPr, by the mark
 
@@ -67,7 +68,7 @@ export class TextWriter {
       }
     }
     for (const key of whole) this.#ranges.set(key, { start: true, end: true, number: context.nextId() });
-    this.context = { ...context, ids: new ShapeNumbers(drawings), textBox: (text) => xml('w:txbxContent', null, this.text(text)) };
+    this.context = { ...context, ids: new ShapeNumbers(drawings), textBox: (text) => this.#textBox(text) };
     this.#shared = shared;
   }
 
@@ -75,6 +76,14 @@ export class TextWriter {
   text({ blocks }: RichText): XmlElement[] {
     const written = this.#blocks(blocks);
     return blocks.findLast((block) => block.type !== 'controlEnd')?.type === 'paragraph' ? written : [...written, xml('w:p')];
+  }
+
+  #textBox(text: RichText): XmlElement {
+    const was = this.#isInBox;
+    this.#isInBox = true;
+    const box = xml('w:txbxContent', null, this.text(text));
+    this.#isInBox = was;
+    return box;
   }
 
   // Runs without a paragraph around them.
@@ -146,6 +155,7 @@ export class TextWriter {
         ];
       }
       if (embed?.type === 'fieldEnd') return fields.has(inline) ? [{ embed: { type: 'fieldCharacter', kind: 'end' } as Part, props }] : [];
+      if ((embed?.type === 'footnote' || embed?.type === 'endnote') && (!this.#shared.note || this.#isInBox)) return [{ text: ` [${saidIn((embed as Note).content)}]`, props: revisionsOf(props) }];
       return [code ? { ...inline, code } : inline];
     });
   }
@@ -242,9 +252,7 @@ export class TextWriter {
     switch (word.type) {
       case 'fieldCharacter': return { content: [this.#fieldCharacter(word)] };
       case 'footnote': case 'endnote': {
-        const id = this.#shared.note?.(word);
-        if (id === undefined) return { content: [] };
-        const own = word.mark !== undefined;
+        const id = this.#shared.note!(word), own = word.mark !== undefined;
         return { content: [xml(`w:${word.type}Reference`, { 'w:customMarkFollows': own ? 1 : undefined, 'w:id': id }), ...(own ? writeCharacters(word.mark!, props) : [])] };
       }
       case 'noteMark': return { content: [xml(this.context.source.includes('endnotes') ? 'w:endnoteRef' : 'w:footnoteRef')] };
@@ -362,6 +370,10 @@ function* instructionItems(instruction: string, props: CharacterProps): Generato
 }
 
 const SPECIAL = /([\t\n\v\f\x0e\u00ad\u2011]|[\uf000-\uf0ff]+)/;
+// What a note says that stands where Word knows none: in another one, in a comment or in a text box.
+const saidIn = (text: RichText): string => plainText(text, (embed) => ('content' in embed ? ` [${saidIn(embed.content as RichText)}]` : '')).replace(/\s+/g, ' ').trim();
+const revisionsOf = ({ inserted, deleted }: CharacterProps): CharacterProps => ({ ...(inserted && { inserted }), ...(deleted && { deleted }) });
+
 function writeCharacters(text: string, props: CharacterProps, code?: true): XmlNode[] {
   const name = code ? (props.deleted ? 'w:delInstrText' : 'w:instrText') : props.deleted ? 'w:delText' : 'w:t';
   const symbol = props.font?.symbol;

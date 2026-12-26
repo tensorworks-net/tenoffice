@@ -6,7 +6,7 @@ import type { ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import type { Table, WordDocument } from '../model.ts';
-import { resolveParagraph, resolveRun } from '../resolve/index.ts';
+import { labelsOf, resolveParagraph, resolveRun } from '../resolve/index.ts';
 import { read } from './read.ts';
 import { write, writeFragment } from './write.ts';
 
@@ -245,4 +245,21 @@ test('that hidden text is left out is said, whoever hides it', async () => {
   expect(await told(own)).toEqual(['Hidden text cannot be written in this format']);
   expect(await told({ ...byStyle, styles: { ...byStyle.styles, H: { type: 'paragraph', name: 'H', character: { hidden: true } } } as WordDocument['styles'] })).toHaveLength(1);
   expect(await told(documentOf(paragraph([run('a', { hidden: false })])))).toEqual([]);
+});
+
+// ---- the clipboard ----
+
+test('numbers of several levels go to Word as such', () => {
+  const levels = [{ format: 'decimal', text: '%1.' }, { format: 'decimal', text: '%1.%2' }, { format: 'lowerLetter', text: '(%3)' }].map((level, i) => ({ ...level, paragraph: { indentStart: 20 * (i + 1), indentFirst: -20 } }));
+  const items = [0, 1, 2, 2, 1, 0].map((level, i) => paragraph(`item ${i}`, { list: { id: '7', level } })), document = { ...documentOf(...items), listDefinitions: { a: { levels } }, lists: { 7: { definition: 'a' } } } as WordDocument;
+  const text = writeFragment(document), back = read(text);
+  expect(text).toContain("@list l0:level3{mso-level-number-format:alpha-lower;mso-level-text:'(%3)'");
+  expect(text).toMatch(/<li style="[^"]*mso-list:l0 level3 lfo1[^"]*">item 2<\/li>/);
+  expect([...labelsOf(back, back.body).paragraphs.values()].map(({ text }) => text)).toEqual(['1.', '1.1', '(a)', '(b)', '1.2', '2.']);
+  expect(back.body.blocks.filter(isParagraph).map(({ props }) => resolveParagraph(back, props).props.indentStart)).toEqual([20, 40, 60, 60, 40, 20]);
+});
+
+test('a sign of a list cannot end the style sheet', () => {
+  const document = { ...documentOf(paragraph('a', { list: { id: '1', level: 0 } })), listDefinitions: { a: { levels: [{ format: 'bullet', text: '</style><img src=x>' }] } }, lists: { 1: { definition: 'a' } } } as WordDocument;
+  expect(writeFragment(document)).not.toContain('</style><img');
 });

@@ -1,4 +1,4 @@
-// What an application needs to show a Word document and nothing else: see test/first-page.browser.ts. As test/svelte does it,
+// What an application needs to show a Word document and nothing else: see test/first-page.browser.ts. As examples/svelte does it,
 // it loads what a kind of document takes in a module of its own, and what is for screen readers when the page is painted.
 import { open } from './open.ts';
 

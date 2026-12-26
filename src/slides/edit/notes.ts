@@ -1,7 +1,7 @@
 // The notes to a slide. A slide has a notes page once something is written there.
 import { Draft } from '../../core/drawing/edit/index.ts';
 import type { Edit, Path } from '../../core/document/op.ts';
-import { caret, type TextSelection } from '../../core/text/edit/index.ts';
+import { caret, keeping, type TextSelection } from '../../core/text/edit/index.ts';
 import { plainText, richText, type RichText } from '../../core/text/text.ts';
 import { defaultNotesMaster } from '../blank.ts';
 import type { Notes, Presentation, Slide } from '../model.ts';
@@ -31,21 +31,21 @@ export function openNotes(document: Presentation, index: number, text: string | 
   return { ops: draft.ops, selection: path && caret(path, 0) };
 }
 
-// Writes the notes anew, changing only what differs. To type in them, use the commands on text at `notesPath`.
-export function setNotes(document: Presentation, index: number, text: string | RichText): Edit<TextSelection | undefined> {
+// Writes the notes of a slide anew, changing only what differs. To type in them, use the commands on text at `notesPath`.
+export function setNotes<S>(document: Presentation, selection: S, index: number, text: string | RichText): Edit<S> {
   const path = notesPath(document, index), written = typeof text === 'string' ? richText(text) : text;
-  if (!path) return plainText(written) ? openNotes(document, index, written) : { ops: [], selection: undefined };
+  if (!path) return { ops: plainText(written) ? openNotes(document, index, written).ops : [], selection };
   const draft = new Draft(document);
   if (typeof text !== 'string') draft.turn(path, text);
   else {
     const delta = rewrite(draft.get<RichText>(path)!, text.split('\n').map((line) => ({ text: line })));
     if (delta.length) draft.add({ path, delta });
   }
-  return { ops: draft.ops, selection: caret(path, 0) };
+  return keeping(document, selection, draft.ops);
 }
 
-export function removeNotes(document: Presentation, index: number): Edit<undefined> {
+export function removeNotes<S>(document: Presentation, selection: S, index: number): Edit<S> {
   const draft = new Draft(document);
   if (document.slides[index]) draft.set(['slides', index, 'notes'], undefined);
-  return { ops: draft.ops, selection: undefined };
+  return { ops: draft.ops, selection };
 }

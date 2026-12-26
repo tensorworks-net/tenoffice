@@ -22,6 +22,7 @@ import { pack } from './output.ts';
 import { MIME, type OdfFile } from './package.ts';
 import { keepElement, KEPT_INSIDE, LISTENERS, PDF } from './kept.ts';
 import { linkTo } from './links.ts';
+import { readMeasure } from './measures.ts';
 import { geometryOf, parsePath, parsePoints } from './paths.ts';
 import type { OdfStyle, OdfStyles } from './styles.ts';
 import { readDrawingTable } from './tables.ts';
@@ -52,7 +53,7 @@ export function readDrawing(element: XmlElement, input: OdfInput): Drawing | und
     const line = lineOf(graphicOf(styleOf(element, input), input), input), isSeen = line && line.fill?.type !== 'none';
     return { type: 'shape', ...baseOf(element, input), frame: readFrame(element.attributes), geometry: { preset: 'rect' }, placeholder: { type: 'slideImage' }, ...(isSeen && { line }) };
   }
-  const outline = entryOf(OUTLINES, element.name)?.(element);
+  const outline = entryOf(OUTLINES, element.name)?.(element, input);
   return outline && readShape(element, outline, input);
 }
 
@@ -168,7 +169,7 @@ const rounded = (attributes: Attributes, { width, height }: Frame): Geometry => 
 const inCorners = (body: TextBody, geometry: Geometry | undefined, { width, height }: Frame): TextBody =>
   (geometry && 'preset' in geometry && geometry.preset === 'roundRect' ? pastCorners(body, ((geometry.adjust?.['adj'] ?? 0) / CORNER) * Math.min(width, height) * -CORNER_ROOM) : body);
 
-const OUTLINES: Readonly<Record<string, (element: XmlElement) => Outline>> = {
+const OUTLINES: Readonly<Record<string, (element: XmlElement, input: OdfInput) => Outline>> = {
   'draw:rect': ({ attributes }) => {
     const frame = readFrame(attributes);
     return { frame, geometry: rounded(attributes, frame) };
@@ -176,7 +177,7 @@ const OUTLINES: Readonly<Record<string, (element: XmlElement) => Outline>> = {
   'draw:ellipse': ellipse,
   'draw:circle': ellipse,
   'draw:line': ({ attributes }) => ({ ...line(attributes), isLine: true }),
-  'draw:measure': ({ attributes }) => ({ ...line(attributes), isLine: true }),
+  'draw:measure': (element, input) => readMeasure(element.attributes, input.styles.attributes(styleOf(element, input), 'style:graphic-properties')),
   'draw:connector': connector,
   'draw:polyline': ({ attributes }) => ({ frame: readFrame(attributes), geometry: { custom: geometryOf(parsePoints(attributes['draw:points'], false), attributes['svg:viewBox']) }, isLine: true }),
   'draw:polygon': ({ attributes }) => ({ frame: readFrame(attributes), geometry: { custom: geometryOf(parsePoints(attributes['draw:points'], true), attributes['svg:viewBox']) } }),

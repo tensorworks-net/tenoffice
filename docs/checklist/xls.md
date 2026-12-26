@@ -14,7 +14,7 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 ## The file (2.1)
 
 - [x] Compound file with `Workbook` or `Book` (when a file has both, the newer); BIFF2 to 5 without a compound file around them `[r]`
-- [x] Records with their continuations, also of texts that change between one and two bytes a character in the middle
+- [x] Records with their continuations, also of texts that change between one and two bytes a character in the middle, or of which only the length is in the record before
 - [x] Workbooks of Excel 4, which are sheets in a bundle `[r]`
 - [x] Code pages of BIFF2 to 5, from the workbook and from fonts `[r]`
 - [x] Damaged and cut files: what is there is read, with a warning. Data that says it is larger than it is, chains in circles, records of a wrong length
@@ -58,6 +58,8 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [x] Labels in formulas ("natural language", PtgElf…) become the places that they stand for `[r]`
 - [x] Other workbooks: their paths in Excel's own notation, sheets (also that one was not found the last time), names, last values; add-ins; DDE and OLE links
 - [x] The same in BIFF2 to 4, where tokens between two marks are of another sheet, and hidden names stand for the cells of a link `[r]`
+- [x] Names that are cells in the wider sheets of today, such as `TAX2024`: with a line in front as Excel does it, more of them if that name is taken; names in other workbooks and
+  programs with `_xlbgnm.`, which is taken off again in writing. Of two with one name in one place the first, for formulas find no other
 - [~] References to tables: as the ranges they are, which is what Excel writes too
 - [x] A formula that cannot be written leaves its value, and a warning: with rows beyond the end, more than 30 arguments, functions as values
 - [-] MDX metadata (2.2.4)

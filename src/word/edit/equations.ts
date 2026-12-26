@@ -14,7 +14,8 @@ export function insertEquation(document: WordDocument, selection: TextSelection,
   return insertEmbed(document, selection, embed, {});
 }
 
-export const setEquation = (document: WordDocument, path: Path, omml: string): Op[] => setProps<MathEmbed>(document, path, { omml: element(omml) });
+export const setEquation = (document: WordDocument, selection: TextSelection, path: Path, omml: string): TextEdit =>
+  ({ ops: setProps<MathEmbed>(document, path, { omml: element(omml) }), selection });
 // With tracking on, `tracking` of core/math/edit records what changes within an equation. Not in one that the same person has
 // just put in: that is recorded already, as a whole.
 export function isOwnEquation(document: WordDocument, path: Path, { author }: Revision): boolean {
@@ -22,4 +23,5 @@ export function isOwnEquation(document: WordDocument, path: Path, { author }: Re
   return inserted !== undefined && inserted.author === author;
 }
 
-export const setEquationDisplay = (document: WordDocument, path: Path, display: MathEmbed['display'] | null): Op[] => setProps<MathEmbed>(document, path, { display });
+export const setEquationDisplay = (document: WordDocument, selection: TextSelection, path: Path, display: MathEmbed['display'] | null): TextEdit =>
+  ({ ops: setProps<MathEmbed>(document, path, { display }), selection });

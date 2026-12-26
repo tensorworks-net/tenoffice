@@ -13,11 +13,11 @@
   import Tabs from './Tabs.svelte';
 
   interface Props { editor: Editing<Workbook, WorkbookSelection>; web: WebFonts; environment: SheetEnvironment & { cells: Calculation }; scale?: number }
-  const { editor, web, environment, scale = PIXELS_PER_POINT }: Props = $props();
+  const { editor: given, web, environment, scale = PIXELS_PER_POINT }: Props = $props();
 
-  const { cells } = untrack(() => environment), first = select(0, 'A1');
-  untrack(() => { editor.selection ??= first; });
-  let workbook = $state.raw(untrack(() => editor.document)), selection = $state.raw<WorkbookSelection>(first), marks = $state.raw<Scene>([]), editing = $state.raw<SheetInput['editing']>();
+  const editor = untrack(() => given), { cells } = untrack(() => environment), first = select(0, 'A1'); // for another document there is another component
+  editor.selection ??= first;
+  let workbook = $state.raw(editor.document), selection = $state.raw<WorkbookSelection>(first), marks = $state.raw<Scene>([]), editing = $state.raw<SheetInput['editing']>();
   let index = $state(0), inSight = $state.raw<SheetInput['cell']>(), caret = $state.raw<SheetInput['caret']>(), cursor = $state<string>();
   let fonts = $state.raw(untrack(() => web.fonts)), painters = $state.raw<Painters>({}), painted = $state.raw({ tiles: new SheetTiles() });
   let width = $state(0), height = $state(0), x = $state(0), y = $state(0), scroller: HTMLElement, seen: HTMLElement, field = $state.raw<HTMLElement>();

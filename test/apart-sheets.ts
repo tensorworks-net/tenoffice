@@ -60,7 +60,7 @@ export const ordering: Trade<Workbook> = {
       const range = `A1:E${last(who) + 1}`;
       who.do(sheets.sortCells(who.document, sheets.select(0, range), [{ at: who.pick([AT.order, AT.amount])!, descending: who.roll(2) === 0 }], { header: true }));
     }],
-    'bold': [8, (who) => { const row = some(who); who.do(sheets.toggleFont(who.document, sheets.select(0, `A${row + 1}:E${row + 1}`), 'bold')); }],
+    'bold': [8, (who) => { const row = some(who); who.do(sheets.toggleText(who.document, sheets.select(0, `A${row + 1}:E${row + 1}`), 'bold')); }],
     'undone': [5, (who) => who.undo()],
   },
   things: (document) => rowsOf(document).slice(1).flatMap(({ texts }) => texts[AT.order] || []),

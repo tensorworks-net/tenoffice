@@ -157,7 +157,7 @@ describe('text', () => {
   });
 
   test('a button formats what is selected, or all that is written in the drawings', () => {
-    const bold = onText((document, selection, context) => toggleText(document, selection, { bold: true }, context)), me = at(on(box('2', 100, 100, 'one two'), box('3', 100, 300, 'three')));
+    const bold = onText((document, selection, context) => toggleText(document, selection, 'bold', context)), me = at(on(box('2', 100, 100, 'one two'), box('3', 100, 300, 'three')));
     const looks = (index: number) => (me.document.slides[0]!.shapes[index] as Shape).text!.blocks.flatMap((block) => ('content' in block ? block.content.map(({ text, props }) => `${text}${props.bold ? '*' : ''}`) : []));
     me.drag([letter(me, [0], 0), letter(me, [0], 3)]);
     me.done(bold(me.document, me.selection));

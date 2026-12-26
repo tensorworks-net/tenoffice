@@ -3,7 +3,7 @@ import { chain, samePath, type Op } from '../../core/document/op.ts';
 import { newId } from '../../core/document/patch.ts';
 import { equal } from '../../core/equal.ts';
 import {
-  edited, formatRanges, isCaret, isMarker, mapSelection, markersIn, piecesIn, rangeOf, select, settle, textOf, textsIn, typeText, withoutMarker, type Splice, type TextEdit, type TextRange, type TextSelection,
+  edited, formatRanges, isCaret, isMarker, keeping, linkAt as linkOnText, markersIn, piecesIn, rangeOf, select, settle, textOf, textsIn, typeText, withoutMarker, type LinkAt as LinkOnText, type Splice, type TextEdit, type TextRange, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { textLength, type Embed } from '../../core/text/text.ts';
@@ -51,8 +51,7 @@ export function removeMarkers(document: WordDocument, isOne: (embed: Embed) => b
 
 // ---- links ----
 
-export interface LinkAt extends TextRange {
-  readonly link: Hyperlink;
+export interface LinkAt extends LinkOnText {
   readonly field?: { readonly start: number; readonly end: number }; // it is a HYPERLINK field, which is this
 }
 
@@ -61,15 +60,7 @@ export function linkAt(document: WordDocument, selection: TextSelection): LinkAt
   const { path, from, to } = rangeOf(document, selection), text = textOf(document, path);
   const field = markersIn(text).pairs.findLast(({ start, end, embed }) => embed.type === 'fieldStart' && start < Math.max(to, from + 1) && end >= from && linkOf((embed as FieldStart).instruction));
   if (field) return { path, from: field.start + 1, to: field.end, link: linkOf((field.embed as FieldStart).instruction)!, field: { start: field.start, end: field.end } };
-  const pieces = [...piecesIn(text, 0, Infinity)];
-  let at = pieces.findIndex(({ offset, length, props }) => props.link && offset <= from && offset + length > from);
-  if (at < 0 && from === to) at = pieces.findIndex(({ offset, length, props }) => props.link && offset + length === from);
-  if (at < 0) return undefined;
-  const { link } = pieces[at]!.props, same = (index: number): boolean => equal(pieces[index]?.props.link, link);
-  let first = at, last = at;
-  while (same(first - 1)) first--;
-  while (same(last + 1)) last++;
-  return { path, from: pieces[first]!.offset, to: pieces[last]!.offset + pieces[last]!.length, link: link! };
+  return linkOnText(document, selection);
 }
 
 const quoted = (text: string): string => `"${text.replace(/(["\\])/g, '\\$1')}"`;
@@ -135,13 +126,11 @@ export function addBookmark(document: WordDocument, selection: TextSelection, na
   if (!isBookmarkName(name)) throw new RangeError(`Not a name for a bookmark: ${name}`);
   const id = newId('b'), start: BookmarkStart = { type: 'bookmarkStart', id, name }, end: BookmarkEnd = { type: 'bookmarkEnd', id };
   return chain(document, selection,
-    (document, selection) => withSelection(selection, removeBookmark(document, name)),
-    (document, selection) => withSelection(selection, surround(document, selection, start, end)));
+    (document, selection) => removeBookmark(document, selection, name),
+    (document, selection) => keeping(document, selection, surround(document, selection, start, end)));
 }
 
-export function removeBookmark(document: WordDocument, name: string): Op[] {
+export function removeBookmark(document: WordDocument, selection: TextSelection, name: string): TextEdit {
   const known = findBookmark(document, name);
-  return known ? removeMarkers(document, (embed) => embed.type.startsWith('bookmark') && (embed as BookmarkStart).id === known.id) : [];
+  return keeping(document, selection, known ? removeMarkers(document, (embed) => embed.type.startsWith('bookmark') && (embed as BookmarkStart).id === known.id) : []);
 }
-
-const withSelection = (selection: TextSelection, ops: readonly Op[]): TextEdit => ({ ops, selection: mapSelection(selection, ops) });

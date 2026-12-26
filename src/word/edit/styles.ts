@@ -146,8 +146,10 @@ const drop = <P extends object>(props: P, plain: (props: P) => object): P => {
 };
 
 // Changes a style. What of its formatting is null goes.
-export function modifyStyle(document: WordDocument, id: string, { character, paragraph, ...rest }: StyleChange): Op[] {
-  if (!entryOf(document.styles, id)) return [];
+export const modifyStyle = (document: WordDocument, selection: TextSelection, id: string, change: StyleChange): TextEdit =>
+  ({ ops: entryOf(document.styles, id) ? changed(document, id, change) : [], selection });
+
+function changed(document: WordDocument, id: string, { character, paragraph, ...rest }: StyleChange): Op[] {
   return [
     ...setProps<Style>(document, ['styles', id], rest),
     ...(character ? setProps<CharacterProps>(document, ['styles', id, 'character'], character) : []),
@@ -160,7 +162,7 @@ export function updateStyle(document: WordDocument, selection: TextSelection, id
   const style = entryOf(document.styles, id);
   if (!style || (style.type !== 'paragraph' && style.type !== 'character')) return { ops: [], selection };
   const own = ownFormatting(document, selection);
-  const ops = modifyStyle(document, id, { character: without(own.character, 'style'), ...(style.type === 'paragraph' && { paragraph: without(own.paragraph, 'style') }) });
+  const ops = changed(document, id, { character: without(own.character, 'style'), ...(style.type === 'paragraph' && { paragraph: without(own.paragraph, 'style') }) });
   if (!ops.length) return { ops, selection };
   const ranges = rangesOf(document, selection).map((range) => (range.from === range.to ? wholeOf(document, range) : range));
   const taken = removeAll(own.character, ['style']);
@@ -175,9 +177,9 @@ export function updateStyle(document: WordDocument, selection: TextSelection, id
 }
 
 // Removes a style. What has it gets the one it is based on, and so do the styles based on it. The default one stays.
-export function removeStyle(document: WordDocument, id: string): Op[] {
+export function removeStyle(document: WordDocument, selection: TextSelection, id: string): TextEdit {
   const style = entryOf(document.styles, id);
-  if (!style || style.default) return [];
+  if (!style || style.default) return { ops: [], selection };
   const parent = style.basedOn !== undefined && entryOf(document.styles, style.basedOn) ? style.basedOn : null, isDefault = parent !== null && entryOf(document.styles, parent)!.default;
   const instead = isDefault ? null : parent;
   const ops: Op[] = [];
@@ -195,7 +197,7 @@ export function removeStyle(document: WordDocument, id: string): Op[] {
       ...(other.basedOn === id && { basedOn: parent }), ...(other.next === id && { next: null }), ...(other.linked === id && { linked: null }),
     }));
   }
-  return [...ops, { path: ['styles', id], set: undefined }];
+  return { ops: [...ops, { path: ['styles', id], set: undefined }], selection };
 }
 
 // ---- which there are ----

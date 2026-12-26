@@ -11,7 +11,7 @@ import type { OdfMediaReader } from '../../core/odf/media.ts';
 import type { OdfFile } from '../../core/odf/package.ts';
 import type { OdfStyles } from '../../core/odf/styles.ts';
 import type { OdfOutput } from '../../core/odf/output.ts';
-import { defined, integer, length, round, toLength, words } from '../../core/odf/values.ts';
+import { defined, integer, length, round, toBoolean, toLength, words } from '../../core/odf/values.ts';
 import { isEmpty } from '../../core/text/text.ts';
 import type { List, ListDefinition, ListLevel } from '../model.ts';
 import { isCustom, readNumberFormat, writeNumberFormat } from './numbers.ts';
@@ -31,7 +31,7 @@ export interface ListSource {
 
 // ---- definitions ----
 
-const KNOWN = new Set(['text:level', 'text:style-name', 'style:num-format', 'style:num-prefix', 'style:num-suffix', 'text:display-levels', 'text:start-value', 'loext:num-list-format', 'text:bullet-char', 'xlink:href', 'xlink:type', 'xlink:show', 'xlink:actuate']);
+const KNOWN = new Set(['text:level', 'text:style-name', 'style:num-format', 'style:num-prefix', 'style:num-suffix', 'text:display-levels', 'text:start-value', 'loext:num-list-format', 'loext:is-legal', 'text:bullet-char', 'xlink:href', 'xlink:type', 'xlink:show', 'xlink:actuate']);
 
 export interface LevelPlace { readonly level: ListLevel; readonly added: boolean } // `added`: its indents come on top of the paragraph's
 
@@ -60,7 +60,7 @@ function readLevel(element: XmlElement, source: ListSource): LevelPlace {
   const numbers = format === 'none' ? '' : Array.from({ length: shown }, (__, i) => `%${level - shown + 2 + i}`).join('.');
   const text = attributes['loext:num-list-format']?.replace(/%(\d+)%/g, '%$1') ?? `${attributes['style:num-prefix'] ?? ''}${numbers}${attributes['style:num-suffix'] ?? ''}`;
   const example = attributes['style:num-format'], custom = isCustom(example);
-  return { added, level: { ...common, format: custom ? 'custom' : format, ...(custom && { customFormat: example }), text, start: begin ?? 1 } };
+  return { added, level: { ...common, format: custom ? 'custom' : format, ...(custom && { customFormat: example }), text, start: begin ?? 1, ...(attributes['loext:is-legal'] === 'true' && { legal: true }) } };
 }
 
 // A list of the file, which may go on in several elements. It becomes a list of the document with its first number, and
@@ -215,9 +215,9 @@ function writeLevel(level: ListLevel, index: number, outline: boolean, out: OdfO
   if (link) return xml(kind, { ...common, 'text:style-name': undefined, ...link.attributes }, link.children, place);
   if (level.format === 'bullet' && !outline) return xml('text:list-level-style-bullet', { ...common, 'text:bullet-char': [...level.text][0] ?? ' ' }, place, writeCharacter(look, writer));
   // The parts before and after the numbers, for programs that do not know the pattern.
-  const [, before = '', numbers = '', after = ''] = /^([^%]*)((?:%\d.*%\d|%\d)?)(.*)$/s.exec(level.text) ?? [], shown = (numbers.match(/%\d/g) ?? []).length;
+  const [, before = level.text, numbers = '', after = ''] = /^(.*?)(%\d(?:.*%\d)?)(.*)$/s.exec(level.text) ?? [], shown = (numbers.match(/%\d/g) ?? []).length;
   return xml(kind, {
-    ...common, 'loext:num-list-format': level.text.replace(/%(\d+)/g, '%$1%'), 'style:num-prefix': before || undefined, 'style:num-suffix': after || undefined, 'style:num-format': !shown ? '' : level.format === 'custom' && isCustom(level.customFormat) ? level.customFormat : writeNumberFormat(level.format),
+    ...common, 'loext:is-legal': toBoolean(level.legal || undefined), 'loext:num-list-format': level.text.replace(/%(\d+)/g, '%$1%'), 'style:num-prefix': before || undefined, 'style:num-suffix': after || undefined, 'style:num-format': !shown ? '' : level.format === 'custom' && isCustom(level.customFormat) ? level.customFormat : writeNumberFormat(level.format),
     'text:start-value': (level.start ?? 0) !== 1 ? level.start ?? 0 : undefined, 'text:display-levels': shown > 1 ? Math.min(shown, index + 1) : undefined,
   }, place, writeCharacter(look, writer));
 }

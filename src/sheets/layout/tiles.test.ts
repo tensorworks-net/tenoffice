@@ -26,7 +26,7 @@ test('a tile that only moves keeps its scene', () => {
 test('the larger the cells are seen, the fewer of them a tile has', () => {
   const workbook = workbookOf({ cells: { A1: 1 } }), geometry = geometryOf(workbook, workbook.sheets[0]!, environment.fonts);
   const first = (zoom: number) => new SheetTiles().tiles(workbook, 0, AREA, geometry, environment, { pixel: 0.75 / zoom })[0]!.cells;
-  expect([0.5, 1, 1.1, 2, 4].map((zoom) => [first(zoom).bottom + 1, first(zoom).right + 1])).toEqual([[32, 16], [16, 8], [16, 8], [8, 4], [4, 2]]);
+  expect([0.5, 1, 1.1, 2, 4].map((zoom) => [first(zoom).bottom + 1, first(zoom).right + 1])).toEqual([[16, 8], [16, 8], [16, 8], [8, 4], [4, 2]]);
 });
 
 test('for a canvas to keep its picture a tile is the same item until something in it changes, or its place', () => {
@@ -51,9 +51,23 @@ test('what one scrolls to next is painted ahead, a tile at a time', () => {
   while (ahead()) painted++;
   expect(painted).toBe(2 + 2);                       // two below and two on the right: before the sheet there is nothing
   expect(geometry.rows.size(39)).toBeGreaterThan(20); // and what is there will not move any more
-  expect(ahead({ pixel: 0.3 })).toBe(true);           // at another zoom they look different
+  expect(ahead({ pixel: 0.3 })).toBeDefined();          // at another zoom they look different
   tiles.refresh();
-  expect(ahead()).toBe(true);
+  expect(ahead()).toBeDefined();
+});
+
+test('first ahead is where one is scrolling to, and there the nearest', () => {
+  const workbook = workbookOf({ cells: { A1: 1 } }), geometry = geometryOf(workbook, workbook.sheets[0]!, environment.fonts);
+  const ahead = (tiles: SheetTiles, top: number, left: number) => {
+    const next = tiles.ahead(workbook, 0, { top, left, bottom: top + 31, right: left + 15 }, geometry, environment)!;
+    return [next.top - top, next.left - left];
+  };
+  const scrolled = (down: number, across: number) => {
+    const tiles = new SheetTiles();
+    ahead(tiles, 160, 80);
+    return ahead(tiles, 160 + down, 80 + across);
+  };
+  expect([scrolled(16, 0), scrolled(-16, 0), scrolled(0, 8), scrolled(0, -8)]).toEqual([[32, 0], [-16, 0], [0, 16], [0, -8]]);
 });
 
 test('the headings are the same items too, until their looks change', () => {

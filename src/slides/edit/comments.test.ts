@@ -3,47 +3,56 @@ import { applyAll, type Edit } from '../../core/document/op.ts';
 import { richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation } from '../model.ts';
-import { addComment, removeComment, replyToComment, resolveComment, type CommentSelection } from './comments.ts';
+import { addComment, removeComment, replyToComment, resolveComment } from './comments.ts';
 import { selectSlides } from './context.ts';
 import { setTransition, transitionForAll } from './transitions.ts';
 import { addSlide } from './slides.ts';
 
 const blank = createPresentation(), date = new Date(0), ann = { name: 'Ann Lee' }, bob = { name: 'Bob', user: 'bob@example.com' };
 const after = <D>(document: D, { ops }: Edit<unknown>): D => applyAll(document, ops);
-const at = (index: number): CommentSelection => ({ comment: { path: ['slides', 0, 'comments', index] } });
+const here = selectSlides(0), idAt = ({ slides: [slide] }: Presentation, index: number): string => slide!.comments![index]!.id;
 
 test('comments make threads, with their authors entered once', () => {
-  let document = after(blank, addComment(blank, { path: ['slides', 0, 'shapes', 0] }, { author: ann, text: 'Why?', date }));
-  document = after(document, addComment(document, { path: ['slides', 0] }, { author: ann, text: 'Other', date }, { x: 5, y: 6 }));
-  const reply = replyToComment(document, at(0), { author: bob, text: 'Because', date });
+  let document = after(blank, addComment(blank, { drawings: [{ path: ['slides', 0, 'shapes', 0] }] }, { author: ann, text: 'Why?', date }));
+  document = after(document, addComment(document, here, { author: ann, text: 'Other', date }, { x: 5, y: 6 }));
+  const reply = replyToComment(document, here, idAt(document, 0), { author: bob, text: 'Because', date });
   document = after(document, reply);
   const comments = document.slides[0]!.comments!, [first, second, third] = comments;
-  expect(reply.selection).toEqual(at(1));
+  expect([reply.selection, reply.id]).toEqual([here, second!.id]);
   expect(first).toMatchObject({ shape: '2', date: '1970-01-01T00:00:00.000Z' });
   expect(second!.parent).toBe(first!.id);
   expect(third).toMatchObject({ x: 5, author: first!.author });
   expect(Object.values(document.commentAuthors!)).toEqual([{ name: 'Ann Lee', initials: 'AL' }, { ...bob, initials: 'B' }]);
-  expect(after(document, resolveComment(document, at(1))).slides[0]!.comments!.map((comment) => comment.resolved)).toEqual([true, undefined, undefined]);
-  expect(after(document, removeComment(document, at(1))).slides[0]!.comments).toEqual([first, third]);
-  document = after(document, removeComment(document, at(0)));
+  expect(after(document, resolveComment(document, here, idAt(document, 1))).slides[0]!.comments!.map((comment) => comment.resolved)).toEqual([true, undefined, undefined]);
+  expect(after(document, removeComment(document, here, idAt(document, 1))).slides[0]!.comments).toEqual([first, third]);
+  document = after(document, removeComment(document, here, idAt(document, 0)));
   expect(document.slides[0]!.comments).toEqual([third]);
-  expect(after(document, removeComment(document, at(0))).slides[0]).not.toHaveProperty('comments');
+  expect(after(document, removeComment(document, here, idAt(document, 0))).slides[0]).not.toHaveProperty('comments');
+});
+
+test('what is selected is what a comment is about', () => {
+  const path = ['slides', 0, 'shapes', 0], typed = after(blank, { ops: [{ path: [...path, 'text'], set: richText('some words') }], selection: undefined });
+  const about = (selection: Parameters<typeof addComment>[1]) => after(typed, addComment(typed, selection, { author: 'Ann', text: 'x' })).slides[0]!.comments?.[0];
+  expect(about({ anchor: { path: [...path, 'text'], offset: 10 }, focus: { path: [...path, 'text'], offset: 5 } })).toMatchObject({ shape: '2', characters: [5, 10] });
+  expect(about({ anchor: { path: [...path, 'text'], offset: 5 }, focus: { path: [...path, 'text'], offset: 5 } })).not.toHaveProperty('characters');
+  expect(about(here)).not.toHaveProperty('shape');
+  expect([about(selectSlides()), about({ drawings: [] })]).toEqual([undefined, undefined]);
 });
 
 test('an answer to a comment of the older kind is of that kind', () => {
   const document: Presentation = { ...blank, commentAuthors: { 0: ann }, slides: [{ ...blank.slides[0]!, comments: [{ id: '0.1', author: '0', text: richText('x'), x: 7, y: 8 }] }] };
-  const [, mine] = after(document, replyToComment(document, at(0), { author: ann, text: 'y' })).slides[0]!.comments!;
+  const [, mine] = after(document, replyToComment(document, here, idAt(document, 0), { author: ann, text: 'y' })).slides[0]!.comments!;
   expect(mine).toMatchObject({ author: '0', parent: '0.1', x: 7, y: 8, id: expect.stringMatching(/^0\.\d+$/) as string });
-  const other = after(document, replyToComment(document, at(0), { author: bob, text: 'y' }));
+  const other = after(document, replyToComment(document, here, idAt(document, 0), { author: bob, text: 'y' }));
   expect(other.slides[0]!.comments![1]!.author).toMatch(/^\d+$/);
   expect(Object.keys(other.commentAuthors!)).toHaveLength(2);
 });
 
 test('a thread of the older kind becomes one of the newer when it is settled, for only that can say so', () => {
   const comments = [{ id: '0.1', author: '0', text: richText('x') }, { id: '0.2', author: '0', text: richText('other') }, { id: '0.3', author: '0', text: richText('y'), parent: '0.1' }];
-  const document: Presentation = { ...blank, commentAuthors: { 0: ann }, slides: [{ ...blank.slides[0]!, comments }] }, settled = after(document, resolveComment(document, at(2)));
+  const document: Presentation = { ...blank, commentAuthors: { 0: ann }, slides: [{ ...blank.slides[0]!, comments }] }, { ops, id } = resolveComment(document, here, '0.3'), settled = applyAll(document, ops);
   const [first, second, third] = settled.slides[0]!.comments!;
-  expect([first!.resolved, second, third!.parent]).toEqual([true, comments[1], first!.id]);
+  expect([first!.resolved, second, third!.parent, third!.id]).toEqual([true, comments[1], first!.id, id]);
   expect([first!.id, first!.author, third!.id].every((id) => id.startsWith('{'))).toBe(true);
   expect(settled.commentAuthors![first!.author]!.name).toBe('Ann Lee');
 });

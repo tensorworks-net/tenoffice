@@ -1,17 +1,18 @@
-// Comments on slides and shapes: threads of them, each with who wrote it and when.
+// Comments on slides and shapes: threads of them, each with who wrote it and when. The commands are the same as for texts and
+// sheets.
+import { samePath, type Edit, type Path } from '../../core/document/op.ts';
+import { drawingAt, Draft, newGuid, newNumber, type CellSelection, type DrawingSelection } from '../../core/drawing/edit/index.ts';
 import { entryOf } from '../../core/entries.ts';
-import { drawingAt, Draft, newGuid, newNumber, type Place } from '../../core/drawing/edit/index.ts';
-import type { Edit, Path } from '../../core/document/op.ts';
+import type { TextSelection } from '../../core/text/edit/index.ts';
 import { richText, type RichText } from '../../core/text/text.ts';
 import type { CommentAuthor, Presentation, SlideComment } from '../model.ts';
+import { slidesIn, type SlideSelection } from './context.ts';
 import { newCommentId } from './slides.ts';
 
-export interface CommentSelection {
-  readonly comment?: Place;                // ['slides', 0, 'comments', 2]
-}
+export interface CommentEdit<S> extends Edit<S> { readonly id: string } // of the comment, which may be another one now; '' if there is none
 
 export interface NewComment {
-  readonly author: CommentAuthor;
+  readonly author: string | CommentAuthor;
   readonly text: string | RichText;
   readonly date?: Date;                    // default now
 }
@@ -32,49 +33,73 @@ function authorOf(draft: Draft<Presentation>, author: CommentAuthor, numbered: b
 const contentOf = (text: string | RichText): RichText => (typeof text === 'string' ? richText(text) : text);
 const comments = ['comments'] as const;
 
-function put(draft: Draft<Presentation>, slide: Path, { author, text, date = new Date() }: NewComment, more: Partial<SlideComment>, at?: number): CommentSelection {
+function put(draft: Draft<Presentation>, slide: Path, { author, text, date = new Date() }: NewComment, more: Partial<SlideComment>, at?: number): string {
   const list = [...slide, ...comments], index = at ?? draft.get<readonly SlideComment[]>(list)?.length ?? 0;
-  const by = authorOf(draft, author, /^\d+\.\d+$/.test(more.parent ?? ''));
+  const by = authorOf(draft, typeof author === 'string' ? { name: author } : author, /^\d+\.\d+$/.test(more.parent ?? ''));
   const comment: SlideComment = { id: newCommentId(by), author: by, date: date.toISOString(), text: contentOf(text), ...more };
   if (draft.get(list)) draft.insert(list, index, [comment]);
   else draft.set(list, [comment]);
-  return { comment: { path: [...list, index] } };
+  return comment.id;
 }
 
-// On a slide, or on a shape or some of its text there. `on` leads to the slide or to the shape.
-export function addComment(document: Presentation, on: Place, comment: NewComment, where: Pick<SlideComment, 'x' | 'y' | 'characters'> = {}): Edit<CommentSelection> {
-  const slide = on.path.slice(0, 2), shape = on.path.length > 2 ? drawingAt(document, on.path)?.id : undefined;
-  if (on.path[0] !== 'slides' || !document.slides[on.path[1] as number]) return { ops: [], selection: {} };
-  const draft = new Draft(document), selection = put(draft, slide, comment, { ...where, ...(shape !== undefined && { shape }) });
-  return { ops: draft.ops, selection };
+type Selection = SlideSelection | DrawingSelection | CellSelection | TextSelection;
+
+// On the first of the selected slides or shapes, or on the shape with the selected text and that text. `where` is the place of its
+// mark on the slide.
+export function addComment<S extends Selection>(
+  document: Presentation, selection: S, comment: NewComment, where: Pick<SlideComment, 'x' | 'y'> = {},
+): CommentEdit<S> {
+  const about = aboutOf(document, selection);
+  if (!about) return { id: '', ops: [], selection };
+  const { slide, ...on } = about, draft = new Draft(document), id = put(draft, slide, comment, { ...where, ...on });
+  return { id, ops: draft.ops, selection };
 }
 
-const commentAt = (document: Presentation, { comment }: CommentSelection): { readonly path: Path; readonly slide: Path; readonly comment: SlideComment; readonly all: readonly SlideComment[] } | undefined => {
-  const [list, slide, , index] = comment?.path ?? [], all = list === 'slides' ? document.slides[slide as number]?.comments ?? [] : [], found = all[index as number];
-  return found && { path: comment!.path, slide: comment!.path.slice(0, 2), comment: found, all };
-};
+function aboutOf(document: Presentation, selection: Selection): { readonly slide: Path } & Pick<SlideComment, 'shape' | 'characters'> | undefined {
+  if ('slides' in selection) return slidesIn(document, selection).map(({ path }) => ({ slide: path }))[0];
+  const path = ('drawings' in selection ? selection.drawings[0] : selection.focus)?.path ?? [], slide = path.slice(0, 2);
+  if (slide[0] !== 'slides' || !document.slides[slide[1] as number]) return undefined;
+  const at = path.findLastIndex((_, i) => i > 2 && drawingAt(document, path.slice(0, i + 1))), shape = drawingAt(document, path.slice(0, at + 1));
+  const characters = 'anchor' in selection && shape?.type === 'shape' ? lettersIn(selection) : undefined;
+  return { slide, ...(shape && { shape: shape.id }), ...(characters && { characters }) };
+}
+
+function lettersIn({ anchor, focus }: TextSelection | CellSelection): readonly [number, number] | undefined {
+  if (!('offset' in anchor && 'offset' in focus) || anchor.offset === focus.offset || !samePath(anchor.path, focus.path)) return undefined;
+  return [Math.min(anchor.offset, focus.offset), Math.max(anchor.offset, focus.offset)];
+}
+
+interface Found { readonly path: Path; readonly slide: Path; readonly comment: SlideComment; readonly all: readonly SlideComment[] }
+function found(document: Presentation, id: string): Found | undefined {
+  for (const [i, { comments: all = [] }] of document.slides.entries()) {
+    const at = all.findIndex((comment) => comment.id === id);
+    if (at >= 0) return { path: ['slides', i, 'comments', at], slide: ['slides', i], comment: all[at]!, all };
+  }
+  return undefined;
+}
 
 // The comment that began a thread.
 export const threadOf = (all: readonly SlideComment[], { id, parent }: SlideComment): string => (parent !== undefined && all.some((other) => other.id === parent) ? parent : id);
 
 // An answer goes to the end of the thread, whichever of its comments it is given to.
-export function replyToComment(document: Presentation, selection: CommentSelection, comment: NewComment): Edit<CommentSelection> {
-  const found = commentAt(document, selection);
-  if (!found) return { ops: [], selection };
-  const draft = new Draft(document), parent = threadOf(found.all, found.comment), last = found.all.findLastIndex((other) => threadOf(found.all, other) === parent);
-  const { x, y } = found.all.find(({ id }) => id === parent)!; // it is where the first of them is
-  return { selection: put(draft, found.slide, comment, { parent, ...(x !== undefined && { x }), ...(y !== undefined && { y }) }, last + 1), ops: draft.ops };
+export function replyToComment<S>(document: Presentation, selection: S, to: string, comment: NewComment): CommentEdit<S> {
+  const own = found(document, to);
+  if (!own) return { id: '', ops: [], selection };
+  const { all, slide } = own, draft = new Draft(document), parent = threadOf(all, own.comment);
+  const last = all.findLastIndex((other) => threadOf(all, other) === parent);
+  const { x, y } = all.find(({ id }) => id === parent)!; // it is where the first of them is
+  return { id: put(draft, slide, comment, { parent, ...(x !== undefined && { x }), ...(y !== undefined && { y }) }, last + 1), ops: draft.ops, selection };
 }
 
-// Settles a thread, or opens it again. Comments of the older kind cannot be settled in a file, so the thread becomes one of the newer kind.
-export function resolveComment(document: Presentation, selection: CommentSelection, resolved = true): Edit<CommentSelection> {
-  const found = commentAt(document, selection), draft = new Draft(document);
-  if (found) {
-    const thread = threadOf(found.all, found.comment), index = found.all.findIndex(({ id }) => id === thread);
-    if (resolved && NUMBERED.test(found.all[index]!.author)) renew(draft, found.slide, found.all, thread);
-    draft.set([...found.slide, 'comments', index, 'resolved'], resolved || undefined);
-  }
-  return { ops: draft.ops, selection };
+// Settles the thread that a comment is in, or opens it again. Comments of the older kind cannot be settled in a file, so the thread
+// becomes one of the newer kind.
+export function resolveComment<S>(document: Presentation, selection: S, id: string, resolved = true): CommentEdit<S> {
+  const own = found(document, id);
+  if (!own) return { id: '', ops: [], selection };
+  const { path, slide, all } = own, draft = new Draft(document), thread = threadOf(all, own.comment), index = all.findIndex((other) => other.id === thread);
+  if (resolved && NUMBERED.test(all[index]!.author)) renew(draft, slide, all, thread);
+  draft.set([...slide, 'comments', index, 'resolved'], resolved || undefined);
+  return { id: draft.get<SlideComment>(path)!.id, ops: draft.ops, selection };
 }
 
 function renew(draft: Draft<Presentation>, slide: Path, all: readonly SlideComment[], thread: string): void {
@@ -88,14 +113,17 @@ function renew(draft: Draft<Presentation>, slide: Path, all: readonly SlideComme
 }
 
 // With its answers, if it is the one they are given to.
-export function removeComment(document: Presentation, selection: CommentSelection): Edit<CommentSelection> {
-  const found = commentAt(document, selection), draft = new Draft(document);
-  if (!found) return { ops: [], selection };
-  const gone = found.all.flatMap(({ id, parent }, i) => (id === found.comment.id || parent === found.comment.id ? i : []));
-  if (gone.length === found.all.length) draft.set([...found.slide, 'comments'], undefined);
-  else for (const index of gone.reverse()) draft.remove([...found.slide, 'comments'], index);
-  return { ops: draft.ops, selection: {} };
+export function removeComment<S>(document: Presentation, selection: S, id: string): Edit<S> {
+  const own = found(document, id), draft = new Draft(document);
+  if (!own) return { ops: [], selection };
+  const { slide, all } = own, gone = all.flatMap((other, i) => (other.id === id || other.parent === id ? i : []));
+  if (gone.length === all.length) draft.set([...slide, 'comments'], undefined);
+  else for (const index of gone.reverse()) draft.remove([...slide, 'comments'], index);
+  return { ops: draft.ops, selection };
 }
 
-// The author's own words, for `core/text/edit`.
-export const commentText = ({ comment }: CommentSelection): Path | undefined => comment && [...comment.path, 'text'];
+// The words of a comment, for `core/text/edit`.
+export function commentText(document: Presentation, id: string): Path | undefined {
+  const own = found(document, id);
+  return own && [...own.path, 'text'];
+}

@@ -1,11 +1,10 @@
 // The text in shapes and table cells: how large it is, how it is made to fit, and where it is on the slide.
 import type { DiagramFrame, Drawing, Frame, Shape, TableFrame } from '../../core/drawing/model.ts';
-import { shapesIn } from '../../core/drawing/paint/drawing.ts';
+import { letterOutlines, shapesIn } from '../../core/drawing/paint/drawing.ts';
 import { withEditedCharts } from '../../core/drawing/object-charts.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import type { TableLayout } from '../../core/drawing/paint/table.ts';
-import { textOutlines } from '../../core/drawing/paint/glyphs.ts';
-import { grownFrame, paintText, shrinkToFit, textLayout, type TextLayout } from '../../core/drawing/paint/text.ts';
+import { grownFrame, shrinkToFit, textLayout, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { frameInParent, frameMatrix } from '../../core/drawing/geometry/transform.ts';
 import type { Path } from '../../core/document/op.ts';
 import { multiply, type Matrix, type PathData } from '../../core/paint/scene.ts';
@@ -54,7 +53,7 @@ export const fitting = (environment: SlideEnvironment): Fitting => ({
 
 // The outlines of a shape's letters, with its frame on the slide: `letters` of `mergeShapes` in core/drawing/edit.
 export const lettersOf = (shape: Shape, frame: Frame, sheet: Sheet, environment: SlideEnvironment): PathData[] =>
-  textOutlines(paintText(textLayout(resolveDrawing(shape, sheet), environmentOf(shape, sheet, environment), frame), shape.body, environment), environment.fonts);
+  letterOutlines(resolveDrawing(shape, sheet), frame, environmentOf(shape, sheet, environment));
 
 // ---- where a text is on the slide ----
 

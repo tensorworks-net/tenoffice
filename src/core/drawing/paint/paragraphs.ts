@@ -23,7 +23,7 @@ export { asListStyle, cascadeCharacter, cascadeParagraph } from '../list-style.t
 export interface ParagraphOptions {
   readonly styles: readonly (ListStyle | undefined)[]; // the weakest first
   readonly box?: Rect;                     // what gradients and pictures in letters span
-  readonly field?: (field: TextField) => string; // what it shows now; absent: what it showed when saved
+  readonly field?: (field: TextField, language?: string) => string; // what it shows now; absent: what it showed when saved
   readonly width?: number;                 // of the lines, for equations that are placed in them. Absent: they have no end
 }
 
@@ -41,7 +41,7 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
     const style = (own: CharacterProps | undefined): TextStyle => textStyle(mergeCharacter(inherited, own), options.box, environment);
     const content = paragraph.content.map((inline): LayoutInline => {
       const look = style(inline.props), text = props.lineHeight === 'fonts' ? inline.text ?? '' : inline.text?.replaceAll(OPTIONAL_HYPHEN, '-') ?? ''; // which PowerPoint shows wherever it stands
-      return inline.embed ? embedInline(inline, inline.embed, look, options) : { text, style: directed(look, text) };
+      return inline.embed ? embedInline(inline, inline.embed, look, inline.props.language ?? inherited.language, options) : { text, style: directed(look, text) };
     });
     const { inlines, alone = false } = withEquations(content, props, style, options, environment);
     const mark = style(paragraph.mark), label = labelOf(props, level, paragraph, inlines[0]?.style ?? mark, count, environment);
@@ -113,8 +113,8 @@ export function themeFonts(names: FontNames, theme: DrawingEnvironment['theme'],
   return { latin: named(names.latin) ?? 'Calibri', ...(eastAsian && { eastAsian }), ...(complex && { complex }), ...(symbol && { symbol }) };
 }
 
-function embedInline(inline: Inline, embed: Embed, style: TextStyle, { field }: ParagraphOptions): LayoutInline {
-  if (embed.type === 'field') return { embed, style, shows: field ? field(embed as TextField) : (embed as TextField).text };
+function embedInline(inline: Inline, embed: Embed, style: TextStyle, language: string | undefined, { field }: ParagraphOptions): LayoutInline {
+  if (embed.type === 'field') return { embed, style, shows: field ? field(embed as TextField, language) : (embed as TextField).text };
   return embed.type === 'math' ? { embed: withLook(inline, embed), style, shows: equationLetters((embed as TextMath).omml) } : { embed, style };
 }
 

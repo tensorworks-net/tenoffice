@@ -11,6 +11,7 @@ export interface Letters {
   readonly props?: CharacterProps;
   readonly paragraph?: ParagraphProps;
 }
+export type Writing = WriteOp & { readonly write: readonly [Letters] };
 
 export const NOTHING_NEW: Version = Object.freeze({});
 
@@ -26,15 +27,15 @@ export const lastSeqOf = (change: Change): number => change.seq + countOf(change
 export const lengthOf = (ops: readonly ChangeOp[]): number => ops.reduce((sum, op) => sum + opLength(op), 0);
 
 // The operation of a change that letters can follow.
-export function writingOf(ops: readonly ChangeOp[]): (WriteOp & { readonly write: readonly [Letters] }) | undefined {
+export function writingOf(ops: readonly ChangeOp[]): Writing | undefined {
   const [op] = ops;
   if (ops.length !== 1 || !op || !('write' in op) || op.write.length !== 1) return undefined;
   const { insert } = op.write[0]!;
-  return typeof insert === 'string' && !insert.includes('\n') ? op as WriteOp & { readonly write: readonly [Letters] } : undefined;
+  return typeof insert === 'string' && !insert.includes('\n') ? op as Writing : undefined;
 }
 
 // What it is to type these letters behind the last one of such an operation.
-export const typing = (op: WriteOp & { readonly write: readonly [Letters] }, last: Id, letters: string): ChangeOp =>
+export const typing = (op: Writing, last: Id, letters: string): Writing =>
   ({ ...op, after: last, write: [{ ...op.write[0], insert: letters }] });
 
 // The letter that a change adds to the ones before, the last of which is `last`, if that is all it does.

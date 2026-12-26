@@ -41,6 +41,7 @@ Five decks in `examples/slides`, made with the public functions alone, are check
 - [x] `createPresentation({ slides, theme, master… })`: slides by the name of a layout and what goes into its places, or freely placed; notes, transitions,
   animations; Office's design of 2023 or one's own colors, fonts, logo and layouts; a template that was read
 - [x] Paragraphs, lists, links, tables, charts, pictures, films and sounds by the same functions as in Word and Sheets
+- [x] What only OpenDocument can say is said in PowerPoint's terms before it is written: distances of lines by their fonts, pictures of StarView (`inItsTerms` in `index.ts`)
 - [x] From Markdown: headings begin slides, rules too, comments are notes, tables and pictures get slides of their own
 
 ## Slides, layouts, masters, notes
@@ -64,7 +65,7 @@ Five decks in `examples/slides`, made with the public functions alone, are check
 
 - [x] The whole tree of §19.5: parallel, sequence, exclusive; all behaviors (animate, color, effect, motion, rotation, scale, set, command), sound and film
 - [x] Times: conditions to begin and end, repetition, pace, reversal, restart, what remains, time filters; steps by word and letter; what follows an effect
-- [x] Targets: shapes, their backgrounds, paragraphs, characters, parts of charts and diagrams, slides, sounds in the file and elsewhere
+- [x] Targets: shapes, their backgrounds, paragraphs, characters, parts of charts and diagrams, slides, sounds in the file and elsewhere, bookmarks in films (`p14:bmkTgt`, with a click on the film for older programs)
 - [~] Ink as a target (`p:inkTgt`): read as the shape that it is, and written as one
 - [x] Builds of text, diagrams, charts and objects
 - [x] Presets with class, number and variant

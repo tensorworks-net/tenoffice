@@ -1,6 +1,6 @@
 // How high rows are whose height follows their text. Measured when they come into sight, and again whenever they are
 // painted, for that costs little: what was measured before is remembered with the text.
-import type { Sheet, Workbook } from '../model.ts';
+import type { CellFormat, Sheet, Workbook } from '../model.ts';
 import { formatOf } from '../format.ts';
 import { type CellRange, MAX_COLUMNS } from '../grid.ts';
 import { cellRulesOf } from './cell-rules.ts';
@@ -8,6 +8,7 @@ import type { SheetEnvironment } from './environment.ts';
 import { isAutomatic, rangeRect, type SheetGeometry } from './geometry.ts';
 import { neededHeight, neededWidth } from './place.ts';
 import type { Looks } from './look.ts';
+import { memoize } from './memo.ts';
 import { mergeAt } from './merges.ts';
 import { viewOf } from './view.ts';
 import { snap } from './frame.ts';
@@ -41,6 +42,30 @@ function widthForText(sheet: Sheet, row: number, column: number, geometry: Sheet
   return measuresAgain && merge.top === merge.bottom && merge.left === column ? rangeRect(geometry, merge).width : 0;
 }
 
+// The cells of an area that have a say in the heights of its rows. In a sheet that is formatted up to its last column nearly all have none,
+// and rows are measured again in every frame while one scrolls: there one empty cell of each format does for all of its row.
+const WIDE = 256;                          // columns
+const countIn = memoize((_: Sheet) => new Map<number, readonly (readonly [row: number, column: number])[]>());
+function* cellsThatCount(sheet: Sheet, area: CellRange): Generator<readonly [row: number, column: number, ...unknown[]]> {
+  if (area.right - area.left < WIDE) return yield* sheet.grid.cells(area);
+  const known = countIn(sheet);
+  for (let row = area.top; row <= area.bottom; row++) {
+    let found = known.get(row);
+    if (!found) {
+      const cells: (readonly [number, number])[] = [], formats = new Set<CellFormat | undefined>();
+      for (const [, column, { value, formula, format }] of sheet.grid.cells({ ...area, top: row, bottom: row })) {
+        if (value === undefined && formula === undefined) {
+          if (formats.has(format)) continue;
+          if (!mergeAt(sheet, row, column)) formats.add(format);
+        }
+        cells.push([row, column]);
+      }
+      known.set(row, (found = cells));
+    }
+    yield* found;
+  }
+}
+
 // Sets the heights of the rows from `top` to `bottom`, and says whether anything moved.
 export function measureRows(
   workbook: Workbook, index: number, geometry: SheetGeometry, top: number, bottom: number, environment: SheetEnvironment,
@@ -60,7 +85,7 @@ export function measureRows(
   };
   if (again) for (let row = first; row <= last; row++) begin(row);
   let row = -1, automatic = false;
-  for (const [at, column] of sheet.grid.cells(area)) {
+  for (const [at, column] of cellsThatCount(sheet, area)) {
     if (at !== row) [row, automatic] = [at, again ? heights.has(at) : begin(at)];
     const width = automatic ? widthForText(sheet, row, column, geometry, looks) : 0;
     if (width === 0) continue;

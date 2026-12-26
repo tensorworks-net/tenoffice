@@ -2,7 +2,7 @@
 import type { CellError } from '../../model.ts';
 import { cellName, prefixName } from '../../refs.ts';
 import { sameText, toText } from '../coerce.ts';
-import { any, type At, type Functions, fnAt, onceAgain, optional, type Param, range, raw, reference, variadicAt } from '../signature.ts';
+import { any, type At, type Functions, fnAt, onceAgain, optional, type Param, range, reference, variadicAt } from '../signature.ts';
 import { tokenize } from '../tokens.ts';
 import { type Area, areaSize, beyond, DIV0, heightOf, isError, Matrix, NUM, Reference, type Result, VALUE, type Value, widthOf } from '../values.ts';
 import { type Criterion, criterion, keyOf } from './criteria.ts';
@@ -112,13 +112,13 @@ const count = (at: At, pairs: readonly (Reference | Value)[]): Value => {
 // The values of a field in the rows that meet the conditions. Conditions in a row go together; any of the rows will do.
 const toTruth = (value: Value): boolean => value === true || (typeof value === 'number' && value !== 0);
 
-function records(at: At, table: Matrix, field: Value, conditions: Matrix, where: Result, data: Result): readonly Value[] | CellError {
+function records(at: At, table: Matrix, field: Value, conditions: Matrix, where: Reference, data: Reference): readonly Value[] | CellError {
   if (table.trimmed().rows < 2) return VALUE;
   const heads = table.row(0).map((head) => (head === null ? '' : String(toText(head)).trim()));
   const headed = (name: Value): number => (name === null || isError(name) ? -1 : heads.findIndex((head) => head !== '' && sameText(head, String(toText(name)).trim())));
   const column = field === null ? -1 : typeof field === 'string' ? headed(field) : Math.trunc(Number(field)) - 1;
   if (field !== null && (column < 0 || column >= table.columns)) return VALUE;
-  const area = where instanceof Reference ? where.areas[0] : undefined, home = data instanceof Reference ? data.areas[0] : undefined;
+  const [area] = where.areas, [home] = data.areas;
   // The headings can be used like names: =Age<7.
   const withLabels = (formula: string): string => tokenize(formula).map(({ type, text }) => {
     const index = type === 'name' && home ? headed(text) : -1, known = index < 0 ? undefined : at.book.evaluate(text, at);
@@ -151,11 +151,13 @@ function records(at: At, table: Matrix, field: Value, conditions: Matrix, where:
   return list;
 }
 
-const database = (summary: (values: readonly Value[]) => Result) => fnAt([raw, any, raw], (at, data, field, where) => {
+// Without a field all records are counted, and nothing else can be done with them.
+const database = (summary: (values: readonly Value[]) => Result, counts = false) => fnAt([reference, any, reference], (at, data, field, where) => {
   const table = range.convert(data, at), conditions = range.convert(where, at);
   if (!(table instanceof Matrix)) return table;
   if (!(conditions instanceof Matrix)) return conditions;
   if (isError(field)) return field;
+  if (field === null && !counts) return VALUE;
   const list = records(at, table, field, conditions, where, data);
   return isError(list) ? list : summary(list);
 });
@@ -178,8 +180,8 @@ export const functions: Functions = {
 
   DSUM: databaseNumbers(series.sum),
   DAVERAGE: databaseNumbers(series.mean),
-  DCOUNT: database((list) => list.filter((value) => typeof value === 'number').length),
-  DCOUNTA: database((list) => list.filter((value) => value !== null).length),
+  DCOUNT: database((list) => list.filter((value) => typeof value === 'number').length, true),
+  DCOUNTA: database((list) => list.filter((value) => value !== null).length, true),
   DGET: database((list) => {
     const [first, second] = list.filter((value) => value !== null);
     return second !== undefined ? NUM : first ?? VALUE;

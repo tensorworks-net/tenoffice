@@ -18,7 +18,7 @@ import { keepMacros } from './macros.ts';
 import { combined, footerText, indexOf, nameOf, readMasters, readMasterStyles, styleFor } from './masters.ts';
 import { points, T, TEXT } from './names.ts';
 import { readObjects } from './objects.ts';
-import { FOOTERS } from './placeholders.ts';
+import { FOOTERS, NOWHERE } from './placeholders.ts';
 import { readFooterDefaults, readRoundTripMap, readRoundTripOverride, readRoundTripStyles, readRoundTripTableStyles, readRoundTripTheme, readRoundTripTiming, type TextStyles } from './roundtrip.ts';
 import { onLayout, onMaster } from '../resolve/index.ts';
 import { colorsOf, DEFAULT_SCHEME, mapOf, readScheme, sameScheme, themeOf } from './scheme.ts';
@@ -67,7 +67,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     const scheme = (own.ownScheme && readScheme(list)) || under?.master.scheme || DEFAULT_SCHEME, slideFooters = readFooters(findRecord(list, T.HeadersFooters)) ?? footers;
     const used = new Set<Drawing>(), page: Page = {
       kind: 'slide', styles: under?.master.styles ?? new Map(), scheme, footers: slideFooters, number, outline: texts.map((of, i): OutlineText => ({ records: of, ...outline.get(`${id} ${i}`) })),
-      place: (placed) => ({ ...(placed.known ?? placed.kind), ...placeOnLayout(placed, layout, used) }),
+      place: (placed) => ({ ...withoutIndex(placed.known ?? placed.kind), ...placeOnLayout(placed, layout, used) }),
       ...(master && { inherited: (placeholder) => {
         const there = textShape(layout?.shapes, placeholder), below = onMaster(there?.placeholder ?? placeholder, master.shapes);
         return combined(combined(styleFor(placeholder, master), below?.type === 'shape' ? below.listStyle : undefined), there?.listStyle);
@@ -247,13 +247,18 @@ const isContent = ({ type }: Placeholder): boolean => type === 'body' || type ==
 
 // ---- placeholders ----
 
-const NOWHERE = 4294967295;                // what PowerPoint too writes for one that its layout has no place for
+const withoutIndex = ({ index: _, ...rest }: Placeholder): Placeholder => rest;
+const isTitle = ({ type }: Placeholder): boolean => type === 'title' || type === 'centeredTitle';
 
 // PowerPoint 2007 and later give the shape on the slide the number that the placeholder has on the layout. What they say in
 // DrawingML is often that there is no place, for that has to be understood without the layout.
 function placeOnLayout({ position, kind: { type }, id, known }: Placed, layout: Layout | undefined, used: Set<Drawing>): { index?: number } {
-  if (type === 'title' || type === 'centeredTitle') return {};
-  const open = (layout?.shapes ?? []).filter(({ placeholder }) => placeholder && placeholder.type !== 'title' && placeholder.type !== 'centeredTitle');
+  if (type === 'title' || type === 'centeredTitle') {
+    const title = layout?.shapes.find((shape) => shape.placeholder && isTitle(shape.placeholder) && !used.has(shape)), index = title ? title.placeholder!.index : known?.index;
+    if (title) used.add(title);
+    return index === undefined ? {} : { index };
+  }
+  const open = (layout?.shapes ?? []).filter(({ placeholder }) => placeholder && !isTitle(placeholder));
   const free = open.filter((shape) => !used.has(shape)), find = (test: (placeholder: Placeholder) => boolean): Drawing | undefined => free.find(({ placeholder }) => test(placeholder!));
   const wanted = position > 0 && !(type in FOOTERS) ? indexOf(type, position).index : undefined;
   let there = id === undefined ? undefined : open.find((shape) => shape.id === String(id));
@@ -269,10 +274,9 @@ const alikeOn = (theme: Theme | undefined, { colorMap }: Master, layout: Layout 
   return all && alikeIn({ theme: all, colors: { theme: all.colors, map: layout?.colorMap ?? colorMap } });
 };
 
-const textShape = (shapes: readonly Drawing[] | undefined, { index, type }: Placeholder): Shape | undefined => {
-  const isTitle = type === 'title' || type === 'centeredTitle';
-  return shapes?.find((shape): shape is Shape => shape.type === 'shape' && (isTitle ? shape.placeholder?.type === 'title' || shape.placeholder?.type === 'centeredTitle' : shape.placeholder !== undefined && shape.placeholder.index === index));
-};
+const textShape = (shapes: readonly Drawing[] | undefined, placeholder: Placeholder): Shape | undefined => shapes?.find((shape): shape is Shape => (
+  shape.type === 'shape' && shape.placeholder !== undefined && (isTitle(placeholder) ? isTitle(shape.placeholder) : shape.placeholder.index === placeholder.index)
+));
 
 // The date, footer and number of older files are shapes of the master, and the slide says which of them are seen. If no one
 // has ever said it, PowerPoint shows the footer that has words of its own on the master (seen in its picture of one file).

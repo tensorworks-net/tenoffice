@@ -3,9 +3,10 @@
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
 import { PIXELS_PER_POINT as SCALE, type Item, type Page, showPage } from '@tensorworks-net/tenoffice/core/paint';
 import { read, type SheetView, type Workbook } from '@tensorworks-net/tenoffice/sheets';
-import { extentOf, geometryOf, loadPainters, paintWindow, prepare, scrollAt, ScrollTrack, SheetTiles, windowOf, type SheetEnvironment } from '@tensorworks-net/tenoffice/sheets/layout';
+import { extentOf, geometryOf, loadPainters, paintAhead, paintWindow, prepare, scrollAt, ScrollTrack, SheetTiles, windowOf, type SheetEnvironment } from '@tensorworks-net/tenoffice/sheets/layout';
 
 const now = (): number => performance.now(), nextFrame = (): Promise<number> => new Promise(requestAnimationFrame);
+const SPARE = 8;                           // milliseconds of a frame, up to which more is painted than is in sight
 export interface Frame { readonly script: number; readonly whole: number }
 export interface Opened { readonly read: number; readonly prepare: number; readonly first: number; readonly rows: number; readonly columns: number }
 
@@ -48,13 +49,16 @@ export class Scrolled {
   }
 
   draw(): void {
+    const start = now();
     const { zoom } = this, workbook = this.#workbook, sheet = workbook.sheets[this.#index]!, view = this.#view, fonts = this.#fonts;
     const scroll = scrollAt(geometryOf(workbook, sheet, fonts), sheet, Math.abs(view.scrollLeft) / SCALE, this.#track.at(view.scrollTop / SCALE), zoom);
     const window = windowOf(workbook, this.#index, scroll, { width: view.clientWidth / SCALE, height: view.clientHeight / SCALE, zoom }, this.#environment), { width, height } = extentOf(sheet, window);
     view.dir = sheet.view?.rtl ? 'rtl' : 'ltr'; // then the browser begins on the right, and counts from there with negative numbers
     Object.assign(this.#all.style, { width: `${width * SCALE}px`, height: `${this.#track.length(height) * SCALE}px` });
-    const page: Page = paintWindow(workbook, this.#index, window, this.#environment, { tiles: this.#tiles, active: { row: 1, column: 1 }, selection: [{ top: 1, left: 1, bottom: 1, right: 1 }] });
+    const options = { tiles: this.#tiles, active: { row: 1, column: 1 }, selection: [{ top: 1, left: 1, bottom: 1, right: 1 }] };
+    const page: Page = paintWindow(workbook, this.#index, window, this.#environment, options);
     void showPage(this.#canvas, this.isPlain ? { ...page, scene: page.scene.map(plain) } : page, { fonts, media: workbook.media });
+    if (!this.isPlain) paintAhead(workbook, this.#index, window, this.#environment, options, () => now() - start < SPARE);
   }
 
   // Scrolls by so many pixels in each frame, further into the sheet.

@@ -91,12 +91,13 @@ export class Editor<D, S = unknown> extends Editing<D, S> {
     return version ? this.#replica.at(version) : this.#replica;
   }
 
-  // For who has worked without hearing of the others, once their changes are here: puts right what each side could not know of the other, such as
-  // rows in which both have written their next entries. `known` is the version that both had, and `own` are the numbers with which one has
-  // written since. One step to undo. `Link` does it.
+  // For who has worked without hearing of the others, once their changes are here: puts right what each side could not know of the
+  // other, such as rows in which both have written their next entries (reuniting.ts). `known` is the version that both had, and
+  // `own` are the numbers with which one has written since. One step to undo. `Link` does it.
   reunite(known: Version, own: readonly number[] = [this.client]): void {
-    const since = Object.entries(this.version).filter(([client, count]) => count > (known[Number(client)] ?? 0)).map(([client]) => own.includes(Number(client)));
-    if (since.includes(true) && since.includes(false)) this.take('edit', () => this.#replica.reunite(known, own));
+    const { version } = this, since = Object.keys(version).map(Number).filter((client) => version[client]! > (known[client] ?? 0));
+    const isApart = since.some((client) => own.includes(client)) && since.some((client) => !own.includes(client));
+    if (isApart) this.take('edit', () => this.#replica.reunite(known, own));
   }
 
   // Undoes changes of anyone, as far as `mayUndo` allows it, as one step that can itself be undone. For the version of

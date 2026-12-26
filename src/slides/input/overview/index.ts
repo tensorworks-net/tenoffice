@@ -13,7 +13,7 @@ import type { Editing } from '../../../core/edit/editing.ts';
 import { isMac, type EditorInputOptions, type Press } from '../../../core/text/edit/input/index.ts';
 import { selectSlides, type SlideSelection } from '../../edit/context.ts';
 import { settled } from '../../edit/settle.ts';
-import { addSlide, duplicateSlides, moveSlides, removeSlides } from '../../edit/slides.ts';
+import { addSlide, duplicateSlides, moveSlides, deleteSlides } from '../../edit/slides.ts';
 import { fitting, type SlideEnvironment } from '../../layout/index.ts';
 import type { Presentation } from '../../model.ts';
 import { PastingInput, type SlideCommands } from '../pasting.ts';
@@ -59,7 +59,7 @@ export function overviewCommands({ editor, current, slideAt, columns = () => 1, 
     type: () => undefined,
     input(document, selection, input) {
       if (input.does === 'enter') return addSlide(document, chosenIn(selection));
-      return input.does === 'delete' || input.does === 'cut' ? removeSlides(document, chosenIn(selection)) : undefined;
+      return input.does === 'delete' || input.does === 'cut' ? deleteSlides(document, chosenIn(selection)) : undefined;
     },
     key(document, selection, { key, shiftKey, ctrlKey, altKey, metaKey }) {
       return key.toLowerCase() === 'd' && !shiftKey && !altKey && (isMac() ? metaKey : ctrlKey) ? duplicateSlides(document, chosenIn(selection)) : undefined;
@@ -74,7 +74,7 @@ export function overviewCommands({ editor, current, slideAt, columns = () => 1, 
           const [first, last] = [Math.min(...all), Math.max(...all)], isBack = ['left', 'up', 'pageUp', 'home'].includes(press.to), goal = step(press, isBack ? first : last, count);
           return goal === (isBack ? first : last) ? to(chosen) : moveSlides(document, chosen, isBack ? goal : goal + 1);
         }
-        case 'delete': return removeSlides(document, chosen);
+        case 'delete': return deleteSlides(document, chosen);
         case 'all': return to(range(0, count - 1));
         case 'escape':
           if (!pressed) return undefined;

@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { paragraph, richText, run } from '../../core/text/text.ts';
 import { cellName } from '../refs.ts';
-import { findCells, replaceInCells, type CellQuery, type Replacement } from './find.ts';
+import { find, findNext, replaceAll, type CellQuery, type Replacement } from './find.ts';
 import { removeDuplicates, splitText, textToColumns } from './lists.ts';
+import { select } from './selection.ts';
 import { after, at, cellsOf, sheet, workbook } from './testing.ts';
 
 const bold = { font: { bold: true } };
@@ -18,7 +19,7 @@ const book = workbook([
   sheet('T', { A1: 'apple' }),
 ]);
 const found = (query: CellQuery, selection = at('A1')): string[] =>
-  findCells(book, selection, query).map(({ sheet: index, row, column }) => (index ? `T!` : '') + cellName(row, column));
+  find(book, selection, query).map(({ sheet: index, row, column }) => (index ? `T!` : '') + cellName(row, column));
 
 describe('finding', () => {
   test.each<[string, CellQuery, string[]]>([
@@ -37,9 +38,22 @@ describe('finding', () => {
   test('only among the selected cells, if there are several', () => expect(found({ text: 'apple' }, at('A1:A9'))).toEqual(['A1']));
 });
 
+test('from one to the next, round and round, and only within several selected cells', () => {
+  const next = (cells: string, query: CellQuery, direction?: 1 | -1, index = 0) => {
+    const { path, active, ranges } = findNext(book, select(index, cells), query, direction) ?? { path: [] };
+    return [path[1], active, ranges];
+  };
+  expect(next('A1', { text: 'apple' })).toEqual([0, 'B2', 'B2']);
+  expect(next('B2', { text: 'apple' })).toEqual([0, 'A1', 'A1']);
+  expect(next('B2', { text: 'apple', within: 'workbook' })).toEqual([1, 'A1', 'A1']);
+  expect(next('A1', { text: 'apple', within: 'workbook' }, -1)).toEqual([1, 'A1', 'A1']);
+  expect(next('A1:B4', { text: 'apple' })).toEqual([0, 'B2', 'A1:B4']);
+  expect(next('A1', { text: 'pear' })).toEqual([undefined, undefined, undefined]);
+});
+
 describe('replacing', () => {
   const replaced = (query: CellQuery, by: Replacement) =>
-    cellsOf(after(book, replaceInCells(book, at('A1'), findCells(book, at('A1'), query), query, by)).sheets[0]!);
+    cellsOf(after(book, replaceAll(book, at('A1'), query, by)).sheets[0]!);
   test('gives what would have been typed', () => {
     expect(replaced({ text: '1' }, { text: '2' })).toMatchObject({ C1: 22, A2: '=SUM(C2:C9)' });
     expect(replaced({ text: '(\\w+) pie', regex: true }, { text: 'pie of $1' })).toMatchObject({ A1: 'pie of Apple' });
@@ -53,7 +67,7 @@ describe('replacing', () => {
       'S', { A1: { value: richText([paragraph([run('one ', {}), run('two', { bold: true }), run(' three', {})])]) } },
     )]);
     const query = { text: 'two' };
-    const edit = replaceInCells(rich, at('A1'), findCells(rich, at('A1'), query), query, { text: '2' });
+    const edit = replaceAll(rich, at('A1'), query, { text: '2' });
     const { value } = after(rich, edit).sheets[0]!.grid.cell(0, 0)!;
     expect(value).toEqual(richText([paragraph([run('one ', {}), run('2', { bold: true }), run(' three', {})])]));
   });

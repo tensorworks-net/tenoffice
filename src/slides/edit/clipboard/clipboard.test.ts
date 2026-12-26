@@ -47,6 +47,22 @@ test('lists, also those that Word writes as paragraphs', () => {
   expect(textOfHtml(word).blocks[0]).toMatchObject({ props: { level: 1, bullet: { type: 'number', scheme: 'alphaLcParenR' } }, content: [{ text: 'text' }] });
 });
 
+test('PowerPoint: signs that it has as text are those of lists', () => {
+  const line = (sign: string, text: string): string => `<div style="margin-left:.38in;text-indent:-.38in"><span style="font-size:24pt"><span style="mso-special-format:bullet;font-family:Wingdings">${sign}</span></span><span style="font-size:24pt">${text}</span></div>`;
+  expect(textOfHtml(line('v', 'one') + line('v', 'two')).blocks).toMatchObject([{ props: { bullet: { type: 'character' } }, content: [{ text: 'one' }] }, { props: { bullet: { type: 'character' } }, content: [{ text: 'two' }] }]);
+});
+
+test('boxes to tick off are signs before the text, not bullets', () => {
+  expect(read(textOfHtml('<ul><li><input type=checkbox checked>a<li><input type=checkbox>b</ul>')).replace(/^[*-] /gm, '')).toBe('☒ a\n☐ b');
+});
+
+test('the caption of a table is text before it, and a picture in a cell its description', () => {
+  const pieces = piecesOfHtml(`<table><caption>Lakes<tr><td><img src="${DATA}" alt="map"><td>b</table>`);
+  expect(pieces.map((piece) => Object.keys(piece)[0])).toEqual(['text', 'table']);
+  const { table: grid } = pieces[1] as { table: TableFrame['table'] };
+  expect(grid.rows[0]!.cells.map(({ text }) => plainText(text))).toEqual(['map', 'b']);
+});
+
 test('looks only if asked for, links always but no scripts', () => {
   const source = '<p style="text-align:center;color:red;font:bold 20pt Arial">a <a href="https://x.org/">b</a><a href="javascript:c()">c</a></p>';
   expect(textOfHtml(source).blocks[0]).toEqual(paragraph([run('a ', { bold: true }), run('b', { bold: true, link: { url: 'https://x.org/' } }), run('c', { bold: true })]));

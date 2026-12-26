@@ -204,6 +204,7 @@ test('text that goes on beyond the last cell is printed, on the next page too', 
   expect(print({ cells: long })).toHaveLength(4);      // 544 points, and three columns to a page
   expect(print({ cells: { ...long, B1: 1 } })).toHaveLength(1);
   expect(print({ cells: long, page: { fitWidth: 1, fitHeight: 0 } })).toHaveLength(1);
+  expect(print({ cells: { A1: richText(long.A1) } })).toHaveLength(4);
 });
 
 test('empty cells with lines around them make a page in an OpenDocument, those with no more than a fill do not', () => {

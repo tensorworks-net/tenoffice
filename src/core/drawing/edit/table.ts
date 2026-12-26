@@ -102,7 +102,7 @@ function change(document: unknown, selection: CellSelection, work: (draft: Draft
 // ---- rows and columns ----
 
 // As many as are selected, looking like the one beside them. Where they come in the middle of a merged cell, it grows.
-export const insertRows: Command<[where: 'above' | 'below']> = (document, selection, where) => change(document, selection, (draft, { frame, table, block }) => {
+export const insertRows: Command<[where?: 'above' | 'below']> = (document, selection, where = 'below') => change(document, selection, (draft, { frame, table, block }) => {
   const model = where === 'above' ? block.top : block.bottom, at = where === 'above' ? model : model + 1, count = height(block);
   const across = [...mergedIn(table)].filter(({ top, bottom }) => top < at && bottom >= at);
   const rows = Array.from({ length: count }, (): DrawingTableRow => ({
@@ -119,8 +119,9 @@ export const insertRows: Command<[where: 'above' | 'below']> = (document, select
   return selectCells(frame, { ...block, top: at, bottom: at + count - 1 });
 });
 
-export const insertColumns: Command<[where: 'left' | 'right']> = (document, selection, where) => change(document, selection, (draft, { frame, table, block }) => {
-  const model = where === 'left' ? block.left : block.right, at = where === 'left' ? model : model + 1, count = width(block);
+// Before or after as one reads: in a table that goes from right to left, what is on the right comes before.
+export const insertColumns: Command<[where?: 'before' | 'after']> = (document, selection, where = 'after') => change(document, selection, (draft, { frame, table, block }) => {
+  const model = where === 'before' ? block.left : block.right, at = where === 'before' ? model : model + 1, count = width(block);
   const across = [...mergedIn(table)].filter(({ left, right }) => left < at && right >= at);
   draft.insert([...frame, 'table', 'columns'], at, Array.from({ length: count }, () => ({ id: newNumber(), width: table.columns[model]!.width })));
   for (const [row, { cells }] of table.rows.entries()) {

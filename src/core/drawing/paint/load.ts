@@ -8,6 +8,7 @@ import type { Chart, Regions } from '../../chart/model.ts';
 import type { Media, OfficeDocument } from '../../document/document.ts';
 import type { SetEquations } from '../../math/in-text.ts';
 import { rectPath, solid, type Rect, type Scene } from '../../paint/scene.ts';
+import { themedClasses } from '../../paint/themed.ts';
 import { isArt } from '../../text/strokes.ts';
 import type { Presets } from '../geometry/presets.ts';
 import { drawnShapes } from '../diagram-shapes.ts';
@@ -98,9 +99,10 @@ export const needsDiagrams = (document: OfficeDocument): boolean => (needsOf(doc
 // or has another size, not when it was only moved.
 export function paintingWith(
   { presets, charts, libreOffice, maps, chartText, diagrams, equations, inEquations, tables, warp, space, stageOf }: Painters, media: Readonly<Record<string, Media>>, { transparentCharts = false } = {},
-): Pick<DrawingEnvironment, 'presets' | 'chart' | 'chartText' | 'diagram' | 'equations' | 'inEquations' | 'tables' | 'warp' | 'space' | 'stageOf'> {
+): Pick<DrawingEnvironment, 'presets' | 'chart' | 'chartText' | 'diagram' | 'equations' | 'inEquations' | 'tables' | 'warp' | 'space' | 'stageOf' | 'themed'> {
   const laidOut = new WeakMap<object, { readonly of: DiagramFrame; readonly shapes: readonly Shape[] }>();
   return {
+    themed: (svg) => themedClasses(entryOf(media, svg)),
     ...(presets && { presets }), ...(equations && { equations }), ...(inEquations && { inEquations }), ...(tables && { tables }), ...(warp && { warp }), ...(space && { space }),
     ...(stageOf && { stageOf: (drawing, box) => stageOf(drawing, box, media) }),
     ...(charts && { chart: (chart, width, height, environment) => charts(chart, width, height, { ...environment, ...(libreOffice && { libreOffice }), ...(maps && { maps }), transparentCharts }) }),

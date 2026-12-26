@@ -1,6 +1,7 @@
 // Reads a book: all its pages as one, with a page break between them, for the reader of web pages. What most of them have in common is the
 // usual look of the document; a page with other styles, such as the title, keeps its own.
 import type { ReadOptions } from '../../core/document/document.ts';
+import { entryOf } from '../../core/entries.ts';
 import { readDataUrl, type HtmlPage, type Resource } from '../../core/html/page.ts';
 import { parsePage } from '../../core/html/parse.ts';
 import { child, elements, isElement, textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
@@ -127,8 +128,8 @@ class Pages {
     if (id) changed.id = this.#names.of({ path: this.#file.path, id });
     if (name === 'a' && href !== undefined) { const place = placeOf(href, this.#file.path), known = place && this.#names.of(place); if (known) changed.href = `#${encodeURIComponent(known)}`; else if (place) delete changed.href; }
     if (name === 'img' && src !== undefined) changed.src = this.#address(src);
-    if (name === 'image') for (const key of ['href', 'xlink:href']) if (changed[key] !== undefined) changed[key] = this.#address(changed[key]);
-    const role = (attributes['epub:type'] ?? '').split(/\s+/).map((type) => (Object.hasOwn(ROLES, type) ? ROLES[type] : undefined)).find(Boolean), level = role || attributes.role || !HOLDER.test(name) ? undefined : this.#levelOf(element);
+    if (name === 'image') for (const key of ['href', 'xlink:href'] as const) if (changed[key] !== undefined) changed[key] = this.#address(changed[key]);
+    const role = (attributes['epub:type'] ?? '').split(/\s+/).map((type) => entryOf(ROLES, type)).find(Boolean), level = role || attributes.role || !HOLDER.test(name) ? undefined : this.#levelOf(element);
     if (role && !attributes.role) changed.role = role;
     if (level !== undefined) { changed.role = 'heading'; changed['aria-level'] = String(level); }
     return { name, attributes: changed, children: children.map((child) => this.#node(child)) };

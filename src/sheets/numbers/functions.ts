@@ -24,16 +24,16 @@ export const functionName = (id: number): string => NAMES.get(id) ?? `FUNCTION${
 
 // Excel has some of them under another name, or none but a way to say the same: there a duration is a number of days.
 const days = (parts: readonly string[], sizes: readonly string[]): string => parts.map((part, i) => (part && part !== '0' ? `${part}${sizes[i] ?? ''}` : '')).filter(Boolean).join('+') || '0';
-const IN_EXCEL: Readonly<Record<string, string | ((parts: readonly string[]) => string)>> = {
+const IN_EXCEL = new Map<string, string | ((parts: readonly string[]) => string)>(Object.entries({
   BONDDURATION: 'DURATION', BONDMDURATION: 'MDURATION', BASETONUM: 'DECIMAL', NUMTOBASE: 'BASE',
-  DURATION: (parts) => `(${days(parts, ['*7', '', '/24', '/1440', '/86400', '/86400000'])})`,
-  STRIPDURATION: ([value = '0']) => value,
-  DUR2WEEKS: ([value = '0']) => `(${value})/7`, DUR2DAYS: ([value = '0']) => `(${value})*1`, DUR2HOURS: ([value = '0']) => `(${value})*24`, DUR2MINUTES: ([value = '0']) => `(${value})*1440`,
-  DUR2SECONDS: ([value = '0']) => `(${value})*86400`, DUR2MILLISECONDS: ([value = '0']) => `(${value})*86400000`,
-  DAYNAME: ([value = '1']) => `TEXT(${value},"dddd")`, MONTHNAME: ([value = '1']) => `TEXT(DATE(2000,${value},1),"mmmm")`,
-};
+  DURATION: (parts: readonly string[]) => `(${days(parts, ['*7', '', '/24', '/1440', '/86400', '/86400000'])})`,
+  STRIPDURATION: ([value = '0']: readonly string[]) => value,
+  DUR2WEEKS: ([value = '0']: readonly string[]) => `(${value})/7`, DUR2DAYS: ([value = '0']: readonly string[]) => `(${value})*1`, DUR2HOURS: ([value = '0']: readonly string[]) => `(${value})*24`, DUR2MINUTES: ([value = '0']: readonly string[]) => `(${value})*1440`,
+  DUR2SECONDS: ([value = '0']: readonly string[]) => `(${value})*86400`, DUR2MILLISECONDS: ([value = '0']: readonly string[]) => `(${value})*86400000`,
+  DAYNAME: ([value = '1']: readonly string[]) => `TEXT(${value},"dddd")`, MONTHNAME: ([value = '1']: readonly string[]) => `TEXT(DATE(2000,${value},1),"mmmm")`,
+}));
 
 export function callOf(id: number, parts: readonly string[], ownNames = false): string {
-  const name = functionName(id), other = ownNames ? undefined : IN_EXCEL[name];
+  const name = functionName(id), other = ownNames ? undefined : IN_EXCEL.get(name);
   return typeof other === 'function' ? other(parts) : `${other ?? name}(${parts.join(',')})`;
 }

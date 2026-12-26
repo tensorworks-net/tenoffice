@@ -1,31 +1,41 @@
 import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
+import { caret } from '../../core/text/edit/index.ts';
 import { deleteSelection } from './text.ts';
-import { addComment, answerComment, by, commentsAt, commentsIn, deleteComments, nextComment, resolveComment } from './comments.ts';
+import { addComment, commentsAt, commentsIn, nextComment, removeAllComments, removeComment, replyToComment, resolveComment } from './comments.ts';
 import { at, document, done, shown, table } from './testing.ts';
 
-const who = { author: 'Ann Bee', initials: 'AB', date: '2024-01-01T10:00:00Z' };
-const start = document('one two\nthree'), first = addComment(start, at(start, 'one [two]'), who, 'Why?'), one = applyAll(start, first.ops);
+const said = (text: string, day = 1) => ({ author: 'Ann van Bee', text, date: new Date(Date.UTC(2024, 0, day, 10)) });
+const start = document('one two\nthree'), first = addComment(start, at(start, 'one [two]'), said('Why?')), one = applyAll(start, first.ops), here = caret(['body'], 0);
 
 test('about the selection', () => {
   expect(shown(one)).toBe('one <commentStart>two<commentEnd>\nthree');
-  expect(commentsIn(one)).toMatchObject([{ id: first.id, from: 5, to: 8, comment: who, answers: [] }]);
+  expect(commentsIn(one)).toMatchObject([{ id: first.id, from: 5, to: 8, comment: { author: 'Ann van Bee', initials: 'AVB', utc: '2024-01-01T10:00:00Z' }, answers: [] }]);
   expect(shown(one.comments[first.id]!.content)).toBe('Why?');
 });
 
 test('at a caret, about the word', () => {
-  expect(shown(applyAll(start, addComment(start, at(start, 'th|ree'), who, 'x').ops))).toBe('one two\n<commentStart>three<commentEnd>');
+  expect(shown(applyAll(start, addComment(start, at(start, 'th|ree'), said('x')).ops))).toBe('one two\n<commentStart>three<commentEnd>');
 });
 
 test('an answer to an answer is one in the same thread', () => {
-  const answer = answerComment(one, first.id, { ...who, date: '2024-01-02T10:00:00Z' }, 'So'), two = applyAll(one, answer.ops);
-  const again = applyAll(two, answerComment(two, answer.id, { ...who, date: '2024-01-03T10:00:00Z' }, 'I see').ops);
+  const answer = replyToComment(one, here, first.id, said('So', 2)), two = applyAll(one, answer.ops);
+  const again = applyAll(two, replyToComment(two, here, answer.id, said('I see', 3)).ops);
   expect(commentsIn(again).map(({ answers }) => answers.map(({ comment }) => [shown(comment.content), comment.parent]))).toEqual([[['So', first.id], ['I see', first.id]]]);
-  expect(applyAll(again, resolveComment(again, answer.id)).comments[first.id]!.resolved).toBe(true);
-  const gone = applyAll(again, deleteComments(again, answer.id));
+  expect(applyAll(again, resolveComment(again, here, answer.id).ops).comments[first.id]!.resolved).toBe(true);
+  const gone = applyAll(again, removeComment(again, here, answer.id).ops);
   expect(commentsIn(gone)[0]!.answers).toHaveLength(1);
-  const none = applyAll(again, deleteComments(again, first.id));
-  expect([none.comments, shown(none)]).toEqual([{}, 'one two\nthree']);
+  const none = applyAll(again, removeComment(again, here, first.id).ops);
+  expect([none.comments, shown(none), applyAll(again, removeAllComments(again, here).ops)]).toEqual([{}, 'one two\nthree', none]);
+});
+
+test('the caret stays where it is, or goes to where the comment was that it was in', () => {
+  const three = at(one, 'thr|ee'), answered = done(one, replyToComment(one, three, first.id, said('So')));
+  expect(answered.selection).toEqual(at(answered.document, 'thr|ee'));
+  const { document, selection } = done(answered.document, removeComment(answered.document, answered.selection, first.id));
+  expect(selection).toEqual(at(document, 'thr|ee'));
+  expect(removeComment(one, caret(['comments', first.id, 'content'], 1), first.id).selection).toEqual(at(start, 'one |two'));
+  expect(replyToComment(one, three, 'nobody', said('So'))).toEqual({ id: '', ops: [], selection: three });
 });
 
 test('what is said of deleted text is not listed', () => {
@@ -33,18 +43,14 @@ test('what is said of deleted text is not listed', () => {
 });
 
 test('about cells', () => {
-  const cells = document([table([['a', 'b']])]), { ops, id } = addComment(cells, at(cells, '[a', 'b]'), who, 'x'), after = applyAll(cells, ops);
+  const cells = document([table([['a', 'b']])]), { ops, id } = addComment(cells, at(cells, '[a', 'b]'), said('x')), after = applyAll(cells, ops);
   expect(shown(after)).toBe('[<commentStart>a|b<commentEnd>]\n');
   expect(commentsIn(after).map((comment) => comment.id)).toEqual([id]);
 });
 
 test('from one to the next', () => {
-  const second = addComment(one, at(one, '[three]'), who, 'y'), two = applyAll(one, second.ops);
+  const second = addComment(one, at(one, '[three]'), said('y')), two = applyAll(one, second.ops);
   const go = (notation: string, direction: -1 | 1): number | undefined => nextComment(two, at(two, notation), direction)?.anchor.offset;
   expect([go('o|ne', 1), go('t|wo', 1), go('thr|ee', 1), go('thr|ee', -1), go('o|ne', -1)]).toEqual([5, 11, undefined, 5, undefined]);
   expect(commentsAt(two, at(two, 't|wo')).map(({ id }) => id)).toEqual([first.id]);
-});
-
-test('who and when, as Word writes it', () => {
-  expect(by('Ann van Bee', new Date('2024-05-06T07:08:09.123Z'))).toMatchObject({ initials: 'AVB', utc: '2024-05-06T07:08:09Z' });
 });

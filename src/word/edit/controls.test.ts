@@ -5,14 +5,14 @@ import type { ControlStart, FieldStart, WordDocument } from '../model.ts';
 import { get } from '../../core/document/op.ts';
 import { chooseItem, controlsAt, insertControl, removeControl, setControlDate, setFormField, toggleCheckbox } from './controls.ts';
 import { at, document, done, shown } from './testing.ts';
-import { backspace, deleteForward, enter, typeText } from './text.ts';
+import { backspace, deleteForward, deleteSelection, enter, typeText } from './text.ts';
 import { toggleText } from './format.ts';
 import { paste } from './clipboard/paste.ts';
 import { tracked } from './track.ts';
 
 const controlled = (control: Partial<ControlStart> & Pick<ControlStart, 'kind'>, text = 'x') =>
   document([paragraph([run('a'), embedded({ type: 'controlStart', ...control } as ControlStart), run(text, { bold: true }), embedded({ type: 'controlEnd' }), run('b')])]);
-const path = ['body', 1], startOf = (value: WordDocument) => get(value, path) as ControlStart;
+const path = ['body', 1], here = at(document(''), '|'), startOf = (value: WordDocument) => get(value, path) as ControlStart;
 
 test('a new one has a prompt, which goes when something is typed', () => {
   const start = document('ab'), made = done(start, insertControl(start, at(start, 'a|b'), { kind: 'text' }));
@@ -32,17 +32,17 @@ test('around text and around paragraphs', () => {
 test('ticking a box', () => {
   const start = document('ab'), box = done(start, insertControl(start, at(start, 'a|b'), { kind: 'checkbox' })).document;
   expect(shown(box)).toBe('a<controlStart>\u2610<controlEnd>b');
-  const ticked = applyAll(box, toggleCheckbox(box, path));
+  const ticked = applyAll(box, toggleCheckbox(box, here, path).ops);
   expect([shown(ticked), startOf(ticked).checked]).toEqual(['a<controlStart>\u2612<controlEnd>b', true]);
-  expect(shown(applyAll(ticked, toggleCheckbox(ticked, path)))).toBe(shown(box));
+  expect(shown(applyAll(ticked, toggleCheckbox(ticked, here, path).ops))).toBe(shown(box));
 });
 
 test('choosing an item and a date', () => {
   const list = controlled({ kind: 'dropdown', items: [{ text: 'One', value: '1' }], placeholder: true });
-  const chosen = applyAll(list, chooseItem(list, path, '1'));
+  const chosen = applyAll(list, chooseItem(list, here, path, '1').ops);
   expect([shown(chosen), startOf(chosen).placeholder]).toEqual(['a<controlStart>One<controlEnd>b', undefined]);
-  expect(chooseItem(list, path, '2')).toEqual([]);
-  const date = controlled({ kind: 'date', date: { format: 'd.M.yyyy' } }), set = applyAll(date, setControlDate(date, path, '2024-05-06', '6.5.2024'));
+  expect(chooseItem(list, here, path, '2').ops).toEqual([]);
+  const date = controlled({ kind: 'date', date: { format: 'd.M.yyyy' } }), set = applyAll(date, setControlDate(date, here, path, '2024-05-06', '6.5.2024').ops);
   expect([shown(set), startOf(set).date]).toEqual(['a<controlStart>6.5.2024<controlEnd>b', { format: 'd.M.yyyy', value: '2024-05-06' }]);
   expect((set.body.blocks[0] as Paragraph).content[2]!.props).toEqual({ bold: true });
 });
@@ -50,15 +50,15 @@ test('choosing an item and a date', () => {
 test('taken away, with what is in it or without', () => {
   const start = controlled({ kind: 'text' });
   expect(controlsAt(start, at(start, 'x|')).map(({ path }) => path)).toEqual([path]);
-  expect(shown(applyAll(start, removeControl(start, path)))).toBe('axb');
-  expect(shown(applyAll(start, removeControl(start, path, true)))).toBe('ab');
+  expect(shown(applyAll(start, removeControl(start, here, path).ops))).toBe('axb');
+  expect(shown(applyAll(start, removeControl(start, here, path, true).ops))).toBe('ab');
 });
 
 test('the fields of old forms', () => {
   const field = (form: FieldStart['form']) => document([paragraph([run('a'), embedded({ type: 'fieldStart', instruction: 'FORM', form } as FieldStart), run('x', { bold: true }), embedded({ type: 'fieldEnd' })])]);
   const box = field({ type: 'checkbox' }), text = field({ type: 'text', maxLength: 3 });
-  expect(get(applyAll(box, setFormField(box, path, true)), path)).toMatchObject({ form: { checked: true } });
-  expect(shown(applyAll(text, setFormField(text, path, 'abcd')))).toBe('a<fieldStart>abc<fieldEnd>');
+  expect(get(applyAll(box, setFormField(box, here, path, true).ops), path)).toMatchObject({ form: { checked: true } });
+  expect(shown(applyAll(text, setFormField(text, here, path, 'abcd').ops))).toBe('a<fieldStart>abc<fieldEnd>');
 });
 
 test('no control is half in another', () => {
@@ -93,4 +93,12 @@ test('what is for choosing cannot be typed into, and the space bar ticks a box',
   const list = controlled({ kind: 'dropdown', items: [] }), box = controlled({ kind: 'checkbox', checked: false });
   expect(typeText(list, at(list, 'x|'), 'y').ops).toEqual([]);
   expect(startOf(done(box, typeText(box, at(box, 'x|'), ' ')).document).checked).toBe(true);
+});
+
+test('a selection that begins or ends in a prompt means all of the control', () => {
+  const start = controlled({ kind: 'text', placeholder: true }, 'choose');
+  expect(done(start, typeText(start, at(start, '[a', 'cho]ose'), 'x')).text).toBe('xb');
+  expect(done(start, deleteSelection(start, at(start, 'choo[se', 'b]'))).text).toBe('a');
+  const plain = controlled({ kind: 'text' }, 'chosen');
+  expect(done(plain, typeText(plain, at(plain, '[a', 'cho]sen'), 'x')).text).toBe('x<controlStart>sen<controlEnd>b');
 });

@@ -4,7 +4,7 @@
 //
 //   ./dev light node test/svelte.browser.ts                   everything
 //   ./dev light node test/svelte.browser.ts --steps build,built     some of the steps, with what the last run has left; this one takes seconds
-//   … --only vite (or kit)   --files word,sheet,slide,office   --browser firefox (or webkit)   --pictures directory   --fonts directory (which tools/fonts/pack.ts made)
+//   … --only vite (or kit)   --files word,sheet,slide,office,phone   --browser firefox (or webkit)   --pictures directory   --fonts directory (which tools/fonts/pack.ts made)
 //   … --all                                                       names every script of the first page, not only the largest
 //
 // The steps: pack, install, copy (our components and files), types, build, and to use them: built, dev.
@@ -22,19 +22,22 @@ import { budget } from '../examples/sheets/budget.ts';
 import { sheetOfSales } from '../examples/sheets/export.ts';
 import { letter } from '../examples/word/letter.ts';
 import { write } from '../src/index.ts';
-import { isBrowser, openBrowser } from '../tools/browser.ts';
+import { type BrowserName, isBrowser, openBrowser } from '../tools/browser.ts';
 import { entryPoints } from '../tools/size.ts';
 import { book } from './book.ts';
 import { tryOffice } from './svelte/office.ts';
+import { PHONE, tryPhone } from './svelte/phone.ts';
 import { trySheet } from './svelte/sheet.ts';
 import type { Trial } from './svelte/trial.ts';
 import { tryWord } from './svelte/word.ts';
 
-const { values: { only, steps = 'pack,install,copy,types,build,built,dev', files: kinds = 'word,sheet,slide,office', browser: engine = 'chromium', pictures, fonts = join(homedir(), 'tenoffice/font-pack'), profile, all } } = parseArgs({ options: { browser: { type: 'string' }, profile: { type: 'boolean', default: false }, all: { type: 'boolean' }, only: { type: 'string' }, steps: { type: 'string' }, files: { type: 'string' }, pictures: { type: 'string' }, fonts: { type: 'string' } } });
-if (!isBrowser(engine)) throw new Error(`There is no browser ${engine}`);
+const { values: { only, steps = 'pack,install,copy,types,build,built,dev', files: kinds = 'word,sheet,slide,office,phone', browser: asked = 'chromium', pictures, fonts = join(homedir(), 'tenoffice/font-pack'), profile, all } } = parseArgs({ options: { browser: { type: 'string' }, profile: { type: 'boolean', default: false }, all: { type: 'boolean' }, only: { type: 'string' }, steps: { type: 'string' }, files: { type: 'string' }, pictures: { type: 'string' }, fonts: { type: 'string' } } });
+if (!isBrowser(asked)) throw new Error(`There is no browser ${asked}`);
+const engine: BrowserName = asked;
 const has = (step: string): boolean => steps.split(',').includes(step), uses = (kind: string): boolean => kinds.split(',').includes(kind);
 const HERE = import.meta.dirname, ROOT = join(HERE, '..'), WORK = join(homedir(), 'tenoffice/tmp/svelte'), PACKAGE = '@tensorworks-net/tenoffice';
 const SOURCES: Readonly<Record<string, string>> = { vite: join(ROOT, 'examples/svelte'), kit: join(HERE, 'svelte/kit') };
+const HINTS = /scroll-linked|interactive-widget|preloaded using link preload/; // of browsers, about what others know or do faster
 const STATIC: Readonly<Record<string, string>> = { vite: 'public', kit: 'static' };
 const { NODE_OPTIONS: _, ...env } = process.env;  // the condition `source` is only for our own tree
 const apps = ['vite', 'kit'].filter((app) => !only || app === only);
@@ -130,13 +133,13 @@ async function serve(place: string, port: number, [command, ...args]: readonly s
   throw new Error(`${command} does not answer: ${output.slice(-2000)}`);
 }
 
-async function use(browser: Browser, app: string, mode: string, address: string): Promise<void> {
-  const name = `${app}, ${mode}${engine === 'chromium' ? '' : `, ${engine}`}`, isBuilt = mode === 'built', context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+async function use(browser: Browser, app: string, mode: string, address: string, onPhone = false): Promise<void> {
+  const name = `${app}, ${mode}${engine === 'chromium' ? '' : `, ${engine}`}`, isBuilt = mode === 'built', context = await browser.newContext(onPhone ? { ...PHONE, ...(engine !== 'firefox' && { isMobile: true }) } : { viewport: { width: 1200, height: 900 } });
   // The fonts are thousands of files, which are not copied for every build.
   await context.route(({ pathname }) => pathname.startsWith('/fonts/'), async (route) => { await route.fulfill({ path: join(fonts, new URL(route.request().url()).pathname.replace(/^\/fonts\//, '')) }); });
   context.on('page', (page) => {
     page.on('pageerror', (error) => check(`${name}: no error`, false, error.stack ?? error.message));
-    page.on('console', (message) => { if (message.type() === 'error' || message.type() === 'warning') check(`${name}: nothing to complain of`, false, message.text()); });
+    page.on('console', (message) => { if ((message.type() === 'error' || message.type() === 'warning') && !HINTS.test(message.text())) check(`${name}: nothing to complain of`, false, message.text()); });
   });
   const open = async (file?: string): Promise<Page> => {
     const page = await context.newPage(), loaded: Promise<readonly [string, number]>[] = [];
@@ -146,7 +149,7 @@ async function use(browser: Browser, app: string, mode: string, address: string)
       return page;
     }
     let times = 0;                         // while developing Vite loads a page again when it has found something to prepare
-    page.on('load', () => { if (times++) check(`${name}, ${file}: loaded only once`, false); });
+    page.on('load', () => { if (page.url() !== 'about:blank' && times++) check(`${name}, ${file}: loaded only once`, false); });
     page.on('response', (response) => { if (/\.(?:js|css|ts|svelte)(?:\?|$)/.test(response.url())) loaded.push(response.body().then((data) => [response.url(), gzipSync(data).length] as const, () => [response.url(), 0] as const)); });
     const start = performance.now();
     await page.goto(`${address}?url=/${file}`);
@@ -160,10 +163,11 @@ async function use(browser: Browser, app: string, mode: string, address: string)
     name, browser: engine, profile, check, say: said, open,
     picture: async (page, what) => { if (pictures) await page.screenshot({ path: join(pictures, `${app}-${isBuilt ? 'built' : 'dev'}-${engine === 'chromium' ? '' : `${engine}-`}${what}.png`) }); },
   };
-  for (const [kind, work] of Object.entries({
+  const trials: Readonly<Record<string, () => Promise<void>>> = onPhone ? { phone: () => tryPhone(trial) } : {
     word: () => tryWord(trial), sheet: () => trySheet(trial), slide: () => trySlide(trial),
     office: () => tryOffice(trial, join(WORK, app, STATIC[app]!), { everyFormat: app === 'vite' && isBuilt }),
-  })) if (uses(kind)) await work().catch((error: Error) => { check(`${name}: ${kind}`, false, error.stack); }); // and on with the others
+  };
+  for (const [kind, work] of Object.entries(trials)) if (uses(kind)) await work().catch((error: Error) => { check(`${name}: ${kind}`, false, error.stack); }); // and on with the others
   await context.close();
 }
 
@@ -203,7 +207,8 @@ for (const app of browser ? apps : []) {
         const html = await (await fetch(address)).text();
         check(`${app}, ${mode}: rendered on the server`, html.includes('3 views, on the server'), /<p>.*?<\/p>/.exec(html)?.[0] ?? html.slice(0, 500));
       }
-      await use(browser!, app, mode, address + path);
+      if (kinds !== 'phone') await use(browser!, app, mode, address + path);
+      if (uses('phone')) await use(browser!, app, mode, address + path, true);
     } catch (error) {
       check(`${app}, ${mode}`, false, String((error as Error).stack));
     } finally {

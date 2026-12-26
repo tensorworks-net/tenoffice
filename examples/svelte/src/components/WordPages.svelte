@@ -12,15 +12,16 @@
   import Page from './Page.svelte';
 
   interface Props { editor: Editing<WordDocument, WordSelection>; web: WebFonts; painters: Painters; scale?: number }
-  const { editor, web, painters: first, scale = PIXELS_PER_POINT }: Props = $props();
+  const { editor: given, web, painters: first, scale = PIXELS_PER_POINT }: Props = $props();
   const NARROW = 600, MARGIN = 12;
 
-  untrack(() => { editor.selection ??= select(['body'], 0); });
+  const editor = untrack(() => given);     // for another document there is another component
+  editor.selection ??= select(['body'], 0);
   let used = $state.raw<WordLayoutOptions>(untrack(() => ({ fonts: web.fonts, hyphenate: web.hyphenate, ...first })));
 
   // A layout grows in place, so what it is made of is kept beside it.
   let layout = $state.raw(untrack(() => layoutDocument(editor.document, used)));
-  let pages = $state.raw(untrack(() => layout.expected)), selection = $state.raw(untrack(() => editor.selection!));
+  let pages = $state.raw(untrack(() => layout.expected)), selection = $state.raw(editor.selection);
   let scrolled = $state(0), width = $state(0), height = $state(0), all: HTMLElement;
 
   const pageless = $derived(width && width < NARROW ? { width: width / scale, margin: MARGIN } : undefined);
@@ -41,8 +42,9 @@
     ({ selection } = input.shown);
   }
   function paint(page: LaidPage) {
+    void selection;                        // which the marks are for
     const painted = paintPage(layout.context, page);
-    return { ...painted, scene: selection && [...painted.scene, ...input.marks(page.index)] };
+    return { ...painted, scene: [...painted.scene, ...input.marks(page.index)] };
   }
 
   const accessOf = (layout: WordLayout, index: number) => async () => (await import('@tensorworks-net/tenoffice/word/layout/access')).accessPage(layout, index);

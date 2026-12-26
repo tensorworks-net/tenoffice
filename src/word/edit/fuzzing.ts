@@ -73,9 +73,9 @@ export const LEFT: readonly (() => WordDocument)[] = [
 ];
 
 const still = (selection: TextSelection): TextEdit => ({ ops: [], selection });
-const only = (command: (document: WordDocument, selection: TextSelection, roll: Dice) => readonly Op[]): Command => (document, selection, roll) => {
-  const ops = command(document, selection, roll), after = mapSelection(selection, ops, document), left = applyAll(document, ops);
-  return { ops, selection: [after.anchor, after.focus].every(({ path }) => get(left, path)) ? after : caret(['body'], 0) };
+const onComment = (command: (document: WordDocument, selection: TextSelection, id: string, roll: Dice) => TextEdit): Command => (document, selection, roll) => {
+  const all = edit.commentsIn(document).flatMap(({ id, answers }) => [id, ...answers.map((answer) => answer.id)]);
+  return all.length ? command(document, selection, pick(roll, all), roll) : still(selection);
 };
 const UNITS = ['letter', 'word', 'paragraph', 'text'] as const;
 
@@ -113,10 +113,10 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   },
   case: (document, selection) => edit.changeCase(document, selection, 'upper'),
   indent: (document, selection, roll) => edit.indentParagraphs(document, selection, roll(2) ? 1 : -1),
-  replace: (document, selection, roll) => edit.replace(document, selection, edit.find(document, { text: pick(roll, ['e', '[a-c]', '\\n']), regex: true }), { text: pick(roll, ['', 'E', '$&$&']), regex: true }),
+  replaceAll: (document, selection, roll) => edit.replaceAll(document, selection, { text: pick(roll, ['e', '[a-c]', '\\n']), regex: true }, { text: pick(roll, ['', 'E', '$&$&']) }),
   style: (document, selection, roll) => edit.applyStyle(document, selection, pick(roll, ['Heading1', 'Heading2', 'Quote', 'Strong', 'Normal'])),
   newStyle: (document, selection) => edit.createStyle(document, selection, 'Mine'),
-  removeStyle: only((document) => edit.removeStyle(document, 'Mine')),
+  removeStyle: (document, selection) => edit.removeStyle(document, selection, 'Mine'),
   list: (document, selection, roll) => edit.toggleList(document, selection, pick(roll, ['bullet', 'number'])),
   listLevel: (document, selection, roll) => edit.indentList(document, selection, roll(2) ? 1 : -1),
   restart: (document, selection) => edit.restartList(document, selection),
@@ -153,30 +153,32 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   inColumns: (document, selection) => edit.setColumns(document, selection, { count: 2, gap: 10 }),
   turn: (document, selection, roll) => edit.setOrientation(document, selection, roll(2) === 0),
   header: (document, _, roll) => edit.openHeader(document, { section: roll(edit.sectionsOf(document).length), kind: 'headers', variant: 'default' }),
-  noHeader: only((document, _, roll) => edit.removeHeader(document, { section: roll(edit.sectionsOf(document).length), kind: 'headers', variant: 'default' })),
+  noHeader: (document, selection, roll) => edit.removeHeader(document, selection, { section: roll(edit.sectionsOf(document).length), kind: 'headers', variant: 'default' }),
   picture: (document, selection) => edit.insertPicture(document, selection, png),
   textBox: (document, selection) => edit.insertTextBox(document, selection, { width: 50, height: 50 }, 'box'),
   link: (document, selection, roll) => edit.setLink(document, selection, roll(3) ? { url: 'http://b' } : null),
   bookmark: (document, selection, roll) => edit.addBookmark(document, selection, pick(roll, ['one', 'two'])),
-  noBookmark: only((document) => edit.removeBookmark(document, 'one')),
+  noBookmark: (document, selection) => edit.removeBookmark(document, selection, 'one'),
   note: (document, selection, roll) => edit.insertNote(document, selection, pick(roll, ['footnote', 'endnote'])),
-  notes: only((document, _, roll) => edit.convertNotes(document, pick(roll, ['footnote', 'endnote']))),
-  comment: (document, selection) => edit.addComment(document, selection, who, 'said'),
-  answer: only((document, _, roll) => { const all = edit.commentsIn(document); return all.length ? edit.answerComment(document, pick(roll, all).id, who, 'so').ops : []; }),
-  noComment: only((document, _, roll) => { const all = edit.commentsIn(document); return all.length ? edit.deleteComments(document, pick(roll, all).id) : []; }),
+  notes: (document, selection, roll) => edit.convertNotes(document, selection, pick(roll, ['footnote', 'endnote'])),
+  comment: (document, selection) => edit.addComment(document, selection, { ...who, text: 'said' }),
+  answer: onComment((document, selection, id) => edit.replyToComment(document, selection, id, { ...who, text: 'so' })),
+  resolve: onComment((document, selection, id, roll) => edit.resolveComment(document, selection, id, roll(2) === 0)),
+  noComment: onComment(edit.removeComment),
+  noComments: (document, selection, roll) => (roll(5) ? still(selection) : edit.removeAllComments(document, selection)),
   field: (document, selection, roll) => edit.insertField(document, selection, pick(roll, ['PAGE', 'NUMWORDS', '= 1 + 2']), { result: pick(roll, ['', '1']) }),
   refresh: (document, selection) => edit.refreshFields(document, selection, {}, 'document'),
   unlink: (document, selection, roll) => edit.unlinkFields(document, selection, pick(roll, ['document', 'selection'])),
   entry: (document, selection, roll) => edit.markIndexEntry(document, selection, { everywhere: roll(2) === 0 }),
   index: (document, selection) => edit.insertIndex(document, selection, 2, { paginate: () => ({ pages: 1, pageOf: () => undefined }) }),
-  cover: only((document, _, roll) => edit.setCoverPage(document, roll(3) ? edit.coverPage(document) : null)),
+  cover: (document, selection, roll) => edit.setCoverPage(document, selection, roll(3) ? edit.coverPage(document) : null),
   formula: (document, selection) => edit.insertFormula(document, selection),
   caption: (document, selection) => edit.insertCaption(document, selection, 'Figure', 'x'),
   control: (document, selection, roll) => edit.insertControl(document, selection, { kind: pick(roll, ['text', 'richText', 'checkbox', 'date']) }),
-  noControl: only((document, selection, roll) => { const at = edit.controlsAt(document, selection).at(-1); return at ? edit.removeControl(document, at.path, roll(2) === 0) : []; }),
+  noControl: (document, selection, roll) => { const at = edit.controlsAt(document, selection).at(-1); return at ? edit.removeControl(document, selection, at.path, roll(2) === 0) : still(selection); },
   equation: (document, selection) => edit.insertEquation(document, selection, '<m:r/>'),
   dropCap: (document, selection, roll) => edit.setDropCap(document, selection, roll(3) ? { lines: 3 } : null),
-  watermark: only((document, _, roll) => edit.setWatermark(document, roll(3) ? { text: 'W' } : null)),
+  watermark: (document, selection, roll) => edit.setWatermark(document, selection, roll(3) ? { text: 'W' } : null),
   paste: (document, selection, roll) => {
     const from = pick(roll, STARTS)(), part = edit.copy(from, anywhere(from, selection, roll).selection);
     return part ? edit.paste(document, selection, part, pick(roll, ['keepLook', 'useStyles', 'merge', 'text'])) : still(selection);

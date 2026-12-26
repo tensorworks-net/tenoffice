@@ -116,6 +116,15 @@ try {
   await keyboard.type('!');
   await page.waitForFunction(`app.words().endsWith('!')`, undefined, { timeout: 5000 }).catch(() => {});
   await check('what is typed right after pasting comes after it', 'some text\nand more below a/2+b endssome text\nand more below a/2+b ends!', 'words()');
+
+  // ---- a page of the web ----
+  await ask('open()');
+  await press('Control+End');
+  await ask(`paste({ 'text/html': '<p>a boat</p><p><img src="https://x.org/boat.gif?a=1&amp;b=2" width="60" height="40"></p>' })`);
+  await keyboard.type('!');
+  await page.waitForFunction(`app.words().endsWith('!')`, undefined, { timeout: 5000 }).catch(() => {});
+  await check('a picture that it only has the address of is fetched, and what is typed waits for it', ['https://x.org/boat.gif?a=1&b=2'], 'asked()');
+  await check('and is in the document', ['Picture 45 30'], `drawings().map((drawing) => drawing.replace(/^\\w+/, 'Picture'))`);
 } finally {
   await browser.close();
   server.close();

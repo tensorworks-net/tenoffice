@@ -7,7 +7,7 @@ import { outline, setBorders } from '../edit/borders.ts';
 import { textOfCell, toggleBoxes } from '../edit/enter.ts';
 import { fill } from '../edit/fill.ts';
 import { toggleFilter } from '../edit/filter.ts';
-import { formatCells, toggleFont } from '../edit/formats.ts';
+import { formatCells, toggleText } from '../edit/formats.ts';
 import { linesOf, wholeLines, type Axis } from '../edit/lines.ts';
 import { groupLines } from '../edit/outline.ts';
 import { cellRange, heightOf, isIn, select, selected, valuesOf, widthOf, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
@@ -102,7 +102,7 @@ export function sheetKeys(
     'ctrl+shift+7': (document, selection) => setBorders(document, selection, outline({ style: 'thin' })),
     'ctrl+_': (document, selection) => setBorders(document, selection, { ...outline(null), insideHorizontal: null, insideVertical: null }),
     ...Object.fromEntries((['bold', 'italic', 'underline', 'strike'] as const).map((what, i): [string, Command] =>
-      [`ctrl+${i + 2}`, (document, selection) => toggleFont(document, selection, what)])),
+      [`ctrl+${i + 2}`, (document, selection) => toggleText(document, selection, what)])),
     'ctrl+shift+l': (document, selection) => toggleFilter(document, selection, context),
     'alt+shift+ArrowRight': (document, selection) => groupLines(document, selection, axisOf(document, selection)),
     'alt+shift+ArrowLeft': (document, selection) => groupLines(document, selection, axisOf(document, selection), -1),

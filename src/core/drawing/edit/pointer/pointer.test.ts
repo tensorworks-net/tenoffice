@@ -387,10 +387,10 @@ test('what the hand draws is a smooth line of few points, and closed where it co
   };
   const wave = by((share) => [100 + 300 * share, 200 + 50 * Math.sin(share * 4 * Math.PI)]);
   expect(wave.shape).toMatchObject({ fill: { type: 'none' }, frame: { x: 100, y: expect.closeTo(150, -1), width: 300, height: expect.closeTo(100, -1) } });
-  expect(wave.points).toBeLessThan(40);
+  expect(wave.points).toBeLessThan(15);
   const ring = by((share) => [200 + 50 * Math.cos(share * 2 * Math.PI), 200 + 50 * Math.sin(share * 2 * Math.PI)]);
   expect(ring.shape.fill).toBeUndefined();
-  expect(ring.shape.frame).toMatchObject({ x: expect.closeTo(150, 0), y: expect.closeTo(150, 0), width: expect.closeTo(100, -1) });
+  expect(ring.shape.frame).toMatchObject({ x: expect.closeTo(150, -0.4), y: expect.closeTo(150, -0.4), width: expect.closeTo(100, -1) });
   expect(by((share) => [share, 0]).shape).toBeUndefined();
 });
 

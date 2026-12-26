@@ -6,18 +6,31 @@ import type { Message } from './message.ts';
 
 export const FORMAT = {
   general: 1, decimal: 256, currency: 257, percent: 258, scientific: 259, text: 260, date: 261, fraction: 262, checkbox: 263, stepper: 264, slider: 265, rating: 266,
-  menu: 267, duration: 268, base: 269, custom: 270, customText: 271, customDate: 272,
+  menu: 267, duration: 268, base: 269, custom: 270, customText: 271, customDate: 272, customCurrency: 274,
 } as const;
 const CUSTOM_FORMATS = 222, AUTOMATIC = 253, DAY = 86_400_000, EPOCH = Date.UTC(2001, 0, 1);
 
-// One of the document's own formats stands for what it says; every other for itself.
-export function customFormats(file: IwaPackage): (format: Message | undefined) => Message | undefined {
-  const formats = new Map<string, Message>(), key = (id: Message | undefined): string => `${id?.wide(1) ?? ''} ${id?.wide(2) ?? ''}`;
+// A format, and for one of the document's own what it is instead where a rule applies to the value, such as that it is below 0.
+export interface ValueFormat { readonly format: Message; readonly rules?: readonly FormatRule[] }
+export interface FormatRule { readonly operator: '=' | '<' | '<=' | '>' | '>='; readonly than: number; readonly format: Message }
+const OPERATORS = ['=', '<', '<=', '>', '>='] as const;
+const APPLIES: Readonly<Record<FormatRule['operator'], (value: number, than: number) => boolean>> = {
+  '=': (value, than) => value === than, '<': (value, than) => value < than, '<=': (value, than) => value <= than, '>': (value, than) => value > than, '>=': (value, than) => value >= than,
+};
+
+export function customFormats(file: IwaPackage): (format: Message | undefined) => ValueFormat | undefined {
+  const formats = new Map<string, ValueFormat>(), key = (id: Message | undefined): string => `${id?.wide(1) ?? ''} ${id?.wide(2) ?? ''}`;
   for (const [, list] of file.ofType(CUSTOM_FORMATS)) {
     const ids = list.messages(1);
-    for (const [i, entry] of list.messages(2).entries()) { const pattern = entry.message(3); if (pattern) formats.set(key(ids[i]), pattern); }
+    for (const [i, entry] of list.messages(2).entries()) {
+      const format = entry.message(3), rules = entry.messages(4).flatMap((rule): FormatRule[] => {
+        const operator = OPERATORS[rule.number(1) ?? 0], pattern = rule.message(3);
+        return operator && pattern ? [{ operator, than: rule.float(4) ?? 0, format: pattern }] : [];
+      });
+      if (format) formats.set(key(ids[i]), { format, ...(rules.length && { rules }) });
+    }
   }
-  return (format) => (format?.has(41) ? formats.get(key(format.message(41))) ?? format : format);
+  return (format) => format && ((format.has(41) ? formats.get(key(format.message(41))) : undefined) ?? { format });
 }
 
 // A slider or a stepper says beside its own settings how the number in it looks.
@@ -55,9 +68,10 @@ export function numberPattern(pattern: string): NumberPattern {
 
 export const dateOf = (seconds: number): Date => new Date(EPOCH + Math.round(seconds * 1000));
 
-export function shownValue(cell: PackedCell, format: Message | undefined): string {
-  const { kind, number: value } = cell, type = kindOf(format);
-  if (value === undefined) return '';
+export function shownValue(cell: PackedCell, by: ValueFormat | undefined): string {
+  const { kind, number: exact = 0 } = cell, rule = by?.rules?.find(({ operator, than }) => APPLIES[operator](exact, than)), format = rule?.format ?? by?.format, type = kindOf(format);
+  if (cell.number === undefined) return '';
+  const value = rule?.operator.startsWith('<') && rule.than === 0 ? Math.abs(exact) : exact; // it has a sign of its own
   if (kind === 'boolean') return type === FORMAT.checkbox ? (value ? '☑' : '☐') : value ? 'TRUE' : 'FALSE';
   if (kind === 'date') return shownDate(dateOf(value), format?.text(14) || format?.text(18) || 'yyyy-MM-dd');
   if (kind === 'duration') return shownDuration(value, format);
@@ -69,17 +83,37 @@ export function shownValue(cell: PackedCell, format: Message | undefined): strin
   switch (type) {
     case FORMAT.percent: return `${digits(value * 100)}%`;
     case FORMAT.currency: return `${currencySign(format?.text(3) ?? 'USD')}${digits(value, decimals ?? 2)}`.replace(/^([^-]*)-/, '-$1');
-    case FORMAT.scientific: return value.toExponential(decimals).toUpperCase().replace(/E([+-])(\d)$/, 'E$10$2');
+    case FORMAT.scientific: return shownExponent(value, decimals);
     case FORMAT.base: return value.toString(Math.min(36, Math.max(2, format?.number(8) ?? 10))).toUpperCase().padStart(Math.min(64, format?.number(9) ?? 0), '0');
+    case FORMAT.fraction: return shownFraction(value, (format?.number(11) ?? 0) | 0);
     case FORMAT.rating: return '★'.repeat(Math.max(0, Math.min(5, Math.round(value))));
-    case FORMAT.custom: {
+    case FORMAT.custom:
+    case FORMAT.customCurrency: {
       const { before, integer, fraction, after } = numberPattern(format?.text(18) ?? ''), around = `${before}\n${after}`, scaled = value * (format?.float(19) ?? 1) * (around.includes('%') ? 100 : 1);
-      if (!integer && !fraction) return digits(value);
-      const [zeros, exact, places] = [format?.number(29) ?? 1, format?.number(30) ?? 0, Math.min(fraction.length, 30)];
+      if (format?.flag(20)) return shownFraction(value, (format.number(11) ?? 0) | 0);
+      if (!integer && !fraction) return around.trim() ? around.replace('\n', '') : digits(value);
+      if (after.startsWith('E+00')) return `${before}${shownExponent(value, fraction.length)}${after.slice(4)}`;
+      const [zeros, exact, places] = [format?.number(29) ?? 1, integer ? format?.number(30) ?? 0 : fraction.replaceAll('#', '').length, Math.min(fraction.length, 30)];
       return around.replaceAll('\xa4', () => currencySign(format?.text(3) ?? 'USD')).replace('\n', () => digits(scaled, places, Math.min(exact, places), Math.min(Math.max(zeros, 1), 21)));
     }
     default: return plain ?? digits(value);
   }
+}
+
+const shownExponent = (value: number, decimals: number | undefined): string => value.toExponential(decimals).toUpperCase().replace(/E([+-])(\d)$/, 'E$10$2');
+
+// Of as many digits as -accuracy, or in parts of `accuracy`.
+function shownFraction(value: number, accuracy: number): string {
+  const size = Math.abs(value);
+  let whole = Math.floor(size), best = 0, parts = Math.max(1, accuracy);
+  const rest = size - whole;
+  if (accuracy > 0) best = Math.round(rest * accuracy);
+  else for (let count = 1, least = Infinity; count < 10 ** Math.min(3, -accuracy); count++) {
+    const difference = Math.abs(rest - Math.round(rest * count) / count);
+    if (difference < least - 1e-12) [least, best, parts] = [difference, Math.round(rest * count), count];
+  }
+  if (best === parts) { whole++; best = 0; }
+  return `${value < 0 && (whole || best) ? '-' : ''}${whole || !best ? whole : ''}${best ? `${whole ? ' ' : ''}${best}/${parts}` : ''}`;
 }
 
 export function currencySign(code: string): string {
@@ -89,29 +123,31 @@ export function currencySign(code: string): string {
 const two = (value: number, count: number): string => String(value).padStart(count, '0');
 const named = (date: Date, options: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' }).format(date);
 const width = (count: number): 'short' | 'long' | 'narrow' => (count === 5 ? 'narrow' : count === 4 ? 'long' : 'short');
-const LETTERS: Readonly<Record<string, (date: Date, count: number) => string>> = {
-  y: (date, count) => (count === 2 ? two(date.getUTCFullYear() % 100, 2) : two(date.getUTCFullYear(), count)),
-  M: (date, count) => (count > 2 ? named(date, { month: width(count) }) : two(date.getUTCMonth() + 1, count)),
-  d: (date, count) => two(date.getUTCDate(), count),
-  E: (date, count) => named(date, { weekday: width(count) }),
-  H: (date, count) => two(date.getUTCHours(), count),
-  k: (date, count) => two(date.getUTCHours() || 24, count),
-  h: (date, count) => two(date.getUTCHours() % 12 || 12, count),
-  K: (date, count) => two(date.getUTCHours() % 12, count),
-  m: (date, count) => two(date.getUTCMinutes(), count),
-  s: (date, count) => two(date.getUTCSeconds(), count),
-  S: (date, count) => two(date.getUTCMilliseconds(), 3).padEnd(count, '0').slice(0, count),
-  a: (date) => (date.getUTCHours() < 12 ? 'am' : 'pm'),
-  G: (date) => (date.getUTCFullYear() > 0 ? 'AD' : 'BC'),
-  D: (date, count) => two(Math.floor((date.getTime() - Date.UTC(date.getUTCFullYear(), 0, 1)) / DAY) + 1, count),
-  Q: (date) => String(Math.floor(date.getUTCMonth() / 3) + 1),
-  F: (date) => String(Math.ceil(date.getUTCDate() / 7)),
-};
-for (const [other, same] of [['L', 'M'], ['c', 'E'], ['e', 'E'], ['u', 'y'], ['Y', 'y']] as const) (LETTERS as Record<string, (date: Date, count: number) => string>)[other] = LETTERS[same]!;
+const LETTERS = new Map<string, (date: Date, count: number) => string>(Object.entries({
+  y: (date: Date, count: number) => (count === 2 ? two(date.getUTCFullYear() % 100, 2) : two(date.getUTCFullYear(), count)),
+  M: (date: Date, count: number) => (count > 2 ? named(date, { month: width(count) }) : two(date.getUTCMonth() + 1, count)),
+  d: (date: Date, count: number) => two(date.getUTCDate(), count),
+  E: (date: Date, count: number) => named(date, { weekday: width(count) }),
+  H: (date: Date, count: number) => two(date.getUTCHours(), count),
+  k: (date: Date, count: number) => two(date.getUTCHours() || 24, count),
+  h: (date: Date, count: number) => two(date.getUTCHours() % 12 || 12, count),
+  K: (date: Date, count: number) => two(date.getUTCHours() % 12, count),
+  m: (date: Date, count: number) => two(date.getUTCMinutes(), count),
+  s: (date: Date, count: number) => two(date.getUTCSeconds(), count),
+  S: (date: Date, count: number) => two(date.getUTCMilliseconds(), 3).padEnd(count, '0').slice(0, count),
+  a: (date: Date) => (date.getUTCHours() < 12 ? 'am' : 'pm'),
+  G: (date: Date) => (date.getUTCFullYear() > 0 ? 'AD' : 'BC'),
+  D: (date: Date, count: number) => two(Math.floor((date.getTime() - Date.UTC(date.getUTCFullYear(), 0, 1)) / DAY) + 1, count),
+  Q: (date: Date) => String(Math.floor(date.getUTCMonth() / 3) + 1),
+  F: (date: Date) => String(Math.ceil(date.getUTCDate() / 7)),
+}));
+for (const [other, same] of [['L', 'M'], ['c', 'E'], ['e', 'E'], ['u', 'y'], ['Y', 'y']] as const) LETTERS.set(other, LETTERS.get(same)!);
+
+export const dateText = (seconds: number | undefined, pattern: string): string => (seconds === undefined ? '' : shownDate(dateOf(seconds), pattern));
 
 function shownDate(date: Date, pattern: string): string {
   if (Number.isNaN(date.getTime())) return '';
-  return Array.from(datePattern(pattern), (part) => ('text' in part ? part.text : LETTERS[part.letter]?.(date, Math.min(part.count, 9)) ?? '')).join('');
+  return Array.from(datePattern(pattern), (part) => ('text' in part ? part.text : LETTERS.get(part.letter)?.(date, Math.min(part.count, 9)) ?? '')).join('');
 }
 
 // ---- durations ----

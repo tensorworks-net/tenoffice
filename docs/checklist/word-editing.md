@@ -2,6 +2,7 @@
 
 What Word's own commands do, by its ribbon and its keyboard, as functions that give operations ("Editing" in architecture.md).
 `word/edit/word.fuzz.test.ts` tries all of them at random on small documents, alone, tracked, and by two people at once;
+`word/edit/odd.test.ts` each of them with each of 26 odd selections: into a table and out, over a merged cell, a note, the edge of a control, hidden text;
 `test/word-editing.corpus.ts` on the documents of the corpus. `test/input.browser.ts` types, composes, copies and pastes in Chromium,
 Firefox and WebKit.
 
@@ -75,8 +76,14 @@ Firefox and WebKit.
 - [x] With tracking on, what is deleted stays and is marked, what is new is signed; one's own new text is just deleted
 - [x] Formatting of text, paragraphs, tables, rows, cells and sections remembers what it was
 - [x] Rows and columns that come, go and move; moved text as Word has it can be accepted and rejected
-- [~] Not recorded, as in Word: merging and splitting cells, text into a table and back, styles, lists, headers, comments, bookmarks. Not recorded though Word does: a section break put before a paragraph
+- [x] A section break, or columns for a part, put in while tracking is on: the break gets a paragraph of its own, which is recorded
+- [~] Not recorded, as in Word: merging and splitting cells, more or fewer of them, text into a table and back, moved columns, joined tables, styles, lists, headers, watermarks, cover pages, comments, bookmarks, the edges of controls, the widths of columns, what a field says when it is brought up to date, footnotes into endnotes, fields made text
 - [x] A bookmark or a control around paragraphs goes when the deletion of all that is in it is accepted
+- [x] Held as a property, by the random tests and `test/word-tracked.corpus.ts` on documents of the corpus: rejecting everything gives the document before, accepting everything what the same command does without tracking, but for what is not recorded and for these:
+  - Where several paragraphs go and new ones come, which of the marks stays may differ, and so the formatting of that one paragraph
+  - A break has the paragraph of its own that is said above. Text without a mark keeps the one it got
+  - Commands see what is marked as deleted: a caret beside such text counts as being in the text, paragraphs moved past others count deleted ones, `NUMWORDS` deleted words
+  - A control that was emptied shows its prompt only once something was typed in it
 - [-] What one moves is not marked as moved, but as deleted and new: Word does so too when it is not dragged
 - [x] Accept and reject one, those selected, those of one author, all; next and previous
 - [x] Accepting or rejecting everything at once takes time by the length of the document only: a third of a second for 8,000 changes
@@ -100,6 +107,8 @@ Firefox and WebKit.
 - [x] Drag and drop of the selection, moving or copying (`drop`)
 - [x] Drawings by the same pointer as on slides (`word/input`): drawn from corner to corner, point by point or by hand, pen, highlighter and eraser, the points of a shape, the crop of a
   picture, the parts and titles of a chart, and equations written in. `test/word-input.browser.ts` does it in Chromium, Firefox and WebKit
+- [x] By touch: a finger drags the drawing that is selected, two size it, and over all else they scroll
+- [x] When somebody else deletes the table or merges the cell that the caret is in, it goes to where that can be seen
 - [x] What is typed while a paste is read or something is loaded comes after it (`order.ts`)
 - [x] Tabs in a text of several lines: Chromium types beside a `<span>` that has one and not into it, so the lines of the field are none
 - [~] Keyboards of phones: tested as the events that Android's send, not on a phone
@@ -111,6 +120,8 @@ Firefox and WebKit.
 - [x] A copy is a small document with the styles, lists, pictures and comments that it needs, as JSON of our own
 - [x] Paste: keep the look, use the styles here, merge, text only; ids, bookmarks' names, lists and styles remapped
 - [x] Cells into cells, with rows and columns added
+- [x] Items pasted into a list of their kind become items of it, from the level that is there on, as Word merges lists. With the look kept they stay a list of their own
+- [x] Smart cut and paste (`core/text/edit/spacing.ts`): the space that a word needs or leaves behind is added and taken away. Dragging too
 - [x] In: our own, HTML (`word/html`), RTF, plain text (`fromClipboard`, then `paste`)
 - [x] What Word, Word Online, Excel, Excel Online, Google Docs and Sheets, PowerPoint and OneNote really put on a clipboard: tried with 219 pieces of it that the tests of CKEditor and RoosterJS have.
   HTML of Word comes out as the document that it was copied from, and all of them were looked at beside what a browser shows
@@ -123,8 +134,26 @@ Firefox and WebKit.
 ## Typing help (`input-rules.ts`, optional; what is about letters in `core/text/edit/rules.ts`, for all applications)
 
 - [x] Bullets and numbers from `* `, `- `, `1.`, `a)`; dashes, ellipses, arrows, ©, fractions, ordinals, quotes of the language, links, lines from `---`
-- [x] For those who want them (`CAPITALS`, `replacing`): capitals at the start of sentences but not after abbreviations, one capital instead of two, words in place of others
-- [ ] Lists of common mistakes: an application brings those of its languages
+- [x] The beginning of a list's next item looks like that of the one before, up to the same sign: **Size:** and then **Color:**
+- [x] For those who want them (`CAPITALS`, `EMPHASIS`, `replacing`): capitals at the start of sentences but not after abbreviations, one capital instead of two, words in place of others, `*bold*` and `_italic_`
+- [ ] Lists of common mistakes and the names of days: an application brings those of its languages, `replacing` puts them in
+- [-] Caps Lock pressed by mistake: a page cannot switch it off
+- [-] A table from `+---+---+`: `insertTable` makes them
+- [-] Heading styles for short lines, off in Word too; click and type into empty places of the page, which makes tabs and empty paragraphs
+
+## What keys and selections mean at the edges
+
+- [x] Backspace, Delete, Enter, Tab and Shift+Tab in lists, at the start of paragraphs, in tables and after them. Backspace and cutting take selected rows, columns or a table out as a whole, Delete empties the cells
+- [x] A selection dragged over all letters of a paragraph has its end too (smart paragraph selection), but what is typed over it leaves the paragraph. Typing over a word that was double-clicked leaves the space after it
+- [-] Whole words selected as soon as one drags past the first: a double click and dragging does that
+- [x] Fields and the prompts of controls: the first Backspace or Delete selects them, the second deletes. A prompt goes as soon as something is typed, and a selection that begins or ends in one means all of the control
+- [x] Content controls by their kind: a text of one line or several, checkboxes ticked by the space bar, nothing typed into lists and pictures, a prompt when they are empty again
+- [~] That is Word's own prompt: what the control showed before it was filled in is in the file's building blocks, which are not read
+- [x] Forms of a protected document: Tab goes from field to field, Space and x tick a box, a text field takes as many letters as it may
+- [ ] What a field of an old form does when it is left: its format, calculations, macros
+- [x] What is locked or protected stays (`guard.ts`, `guarded`): controls whose content or edges are locked, groups, documents to read only, to fill in, or for comments, with the sections and ranges that are free. `word/input` asks it before everything, and says when something was refused (`refused`)
+- [~] Controls around cells and rows are not looked at there
+- [-] Word's keyboard shortcuts besides those that a browser has for all texts: an application binds its keys to the commands
 
 ## Working together
 
@@ -193,7 +222,7 @@ What a button would call. Where nothing is said of it, a function is in `word/ed
 | Comments: new, reply, resolve, delete, next | `addComment`, `answerComment`, `resolveComment`, `deleteComments`, `nextComment` |
 | Track changes; accept and reject, next and previous | `tracked`, `acceptRevisions`, `rejectRevisions`, `nextRevision` |
 | Compare | `compareDocuments` (C) |
-| Restrict editing | `setSettings` (D), `canEdit` |
+| Restrict editing | `setSettings` (D), `canEdit`, `guarded` |
 | Language, no proofing | `formatText` with `language`, `noProof` |
 
 | Tables | |

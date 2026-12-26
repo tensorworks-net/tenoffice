@@ -103,6 +103,16 @@ test('if the name with a line in front is there too, it gets another one', async
   expect((await again(book(() => {}, {}, { names }))).names).toMatchObject([...names.slice(0, 2), { name: '___all19', formula: 'One!$A$3' }]);
 });
 
+test('a function of an add-in is known also if the file spells it small, as Gnumeric does', async () => {
+  const file = await xls.write!(book((grid) => grid.cell(0, 0, { formula: 'EDATE(A2,1)', value: 1 })));
+  const at = Buffer.from(file).indexOf('EDATE');
+  expect(at).toBeGreaterThan(0);
+  file.set(Buffer.from('edate'), at);
+  const read = await xls.read!(file);
+  expect(read.sheets[0]!.grid.cell(0, 0)?.formula).toBe('EDATE(A2,1)');
+  expect((await again(read)).names).toEqual([]);
+});
+
 test('names of other workbooks and items of programs can be called like a cell, which the file says without a mark', async () => {
   const externals = [
     { target: 'Taxes.xls', sheets: [{ name: 'Rates', cells: {} }], names: [{ name: '_xlbgnm.TAX2024', formula: 'Rates!$B$3' }, { name: 'Total', formula: 'Rates!$B$4' }] },

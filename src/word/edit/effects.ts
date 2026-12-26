@@ -7,7 +7,7 @@ import { newNumber } from '../../core/drawing/edit/ids.ts';
 import { addMedia, sizeOf } from '../../core/drawing/edit/media.ts';
 import type { Drawing, ImageFill } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
-import { edited, insertion, mapSelection, newMark, newParagraph, omit, paragraphsIn, piecesIn, stepFrom, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { edited, insertion, keeping, mapSelection, newMark, newParagraph, omit, paragraphsIn, piecesIn, stepFrom, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { embeds, isParagraph, paragraph, run, type Paragraph } from '../../core/text/text.ts';
 import { frameOf, type FrameProps, type InlineDrawing, type SectionProps, type WordDocument } from '../model.ts';
@@ -81,13 +81,13 @@ const isWatermark = ({ name }: Drawing): boolean => name?.startsWith(NAME) ?? fa
 
 // Text or a picture across the middle of every page, behind the text; null takes away what there is. It stands in the headers, so
 // those that there are get it, and a section that has none gets one.
-export function setWatermark(document: WordDocument, mark: Watermark | null): readonly Op[] {
+export function setWatermark(document: WordDocument, selection: TextSelection, mark: Watermark | null): TextEdit {
   const draft = new Draft<WordDocument>(document);
   for (const id in document.headers) {
     const text = entryOf(document.headers, id)!, gone = [...embeds(text)].filter(({ embed }) => embed.type === 'drawing' && isWatermark((embed as InlineDrawing).drawing));
     draft.add(edited(['headers', id], gone.map(({ offset }) => ({ at: offset, delete: 1 }))));
   }
-  if (!mark) return draft.ops;
+  if (!mark) return keeping(document, selection, draft.ops);
   const media = 'media' in mark ? addMedia(draft, mark.media) : undefined, done = new Set<string>();
   for (const { index } of sectionsOf(document)) {
     const { props, last, to } = sectionsOf(draft.document)[index]!, headers = props.headers ?? {};
@@ -109,7 +109,7 @@ export function setWatermark(document: WordDocument, mark: Watermark | null): re
     const section = { ...props, headers: { ...headers, ...made } } satisfies SectionProps;
     draft.add((last ? setProps(draft.document, ['section'], { headers: section.headers }) : edited(['body'], [{ at: to - 1, retain: 1, paragraph: { section } }])));
   }
-  return draft.ops;
+  return keeping(document, selection, draft.ops);
 }
 
 const startOf = (document: WordDocument, header: string): number => [...paragraphsIn(entryOf(document.headers, header)!, 0, Infinity)][0]?.start ?? 0;

@@ -48,8 +48,8 @@ export interface Converted {
   readonly among: string;                  // where LibreOffice's rendering of ours is, by the same hash
 }
 
-// The original takes the place of the reference, and what we wrote that of our pages.
-export async function compareConverted({ sha256, path, format, to, among }: Converted, { warnings, time = { read: 0, write: 0 } }: Conversion, pictures: number): Promise<Result> {
+// Compares the two: the original takes the place of the reference, and what we wrote that of our pages.
+export async function judge({ about: { sha256, path, format, to, among }, conversion: { warnings, time = { read: 0, write: 0 } }, pictures }: Task & { type: 'judge' }): Promise<Result> {
   const about = { sha256, path, format };
   if (!hasReference(sha256, among)) return { ...about, status: 'crashed', error: `LibreOffice does not open what we wrote as ${to}`, score: 0, warnings };
   const [original, ours] = await Promise.all([readReference(sha256), readReference(sha256, among)]);

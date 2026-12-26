@@ -63,8 +63,10 @@ export function inkOf({ text, font, x, y, width }: TextItem, fonts: Fonts): Rect
 // How wide the line around letters is that makes up for a missing bold, as a part of their size. Canvases do the same.
 export const boldness = (size: number): number => 1 / Math.min(32, Math.max(24, 24 + ((size - 9) / 27) * 8));
 
-// The outlines of all letters in what is painted, each run's by itself: nothing for fonts that do not come from files.
-export const textOutlines = (scene: Scene, fonts: Fonts): PathData[] => outlinesOf(scene, (item) => (item.type === 'text' && item.fill ? textOutline(item, fonts) : undefined));
+// The outlines of all letters in what is painted, also of those that are empty, each run's by itself: nothing for fonts that do not
+// come from files. Letters that were bent are paths already, and nothing else is.
+export const textOutlines = (scene: Scene, fonts: Fonts, areBent = false): PathData[] =>
+  outlinesOf(scene, (item) => (item.type === 'text' ? textOutline(item, fonts) : areBent ? item.path : undefined));
 
 // The same with whatever else is filled, as the marks of a list and the lines under words.
 export const filledOutlines = (scene: Scene, fonts: Fonts): PathData[] =>

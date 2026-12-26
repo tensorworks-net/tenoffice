@@ -117,13 +117,15 @@ async function inDecks<Found>(found: readonly Found[], deck: (some: readonly Fou
 }
 
 // The charts of a deck as we read and draw them.
-async function oursOf(deck: Uint8Array): Promise<({ readonly chart: Chart; readonly picture: Pixels } | undefined)[]> {
+// The charts of a deck of OpenDocument, one on each page.
+export async function chartsOfDeck(deck: Uint8Array): Promise<(DrawnChart | undefined)[]> {
   const { document } = await openDocument(deck, 'charts.odp'), { slides, media = {} } = document as Presentation, theme = themeOf(document);
-  return Promise.all(slides.map(async ({ shapes: [drawing] }) => {
+  return slides.map(({ shapes: [drawing] }) => {
     const { chart, frame } = drawing && isShown(drawing) ? drawing : {};
-    return chart && frame && { chart, picture: pixelsOf(await drawChart({ chart, media, theme, width: frame.width, height: frame.height, transparent: true }, SCALE)) };
-  }));
+    return chart && frame && { chart, media, theme, width: frame.width, height: frame.height, transparent: true };
+  });
 }
+const oursOf = async (deck: Uint8Array) => Promise.all((await chartsOfDeck(deck)).map(async (drawn) => drawn && { chart: drawn.chart, picture: pixelsOf(await drawChart(drawn, SCALE)) }));
 
 const said = (error: unknown): string => String((error as Error).stack ?? error).split('\n').slice(0, 3).join(' ');
 

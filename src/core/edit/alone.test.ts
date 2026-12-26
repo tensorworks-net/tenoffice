@@ -1,5 +1,5 @@
 // Somebody alone: whatever they do comes to the same as in an editor for several people.
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { applyAll, type Op, type TextPosition } from '../document/op.ts';
 import { embeds, paragraph, plainText, richText, run } from '../text/text.ts';
 import { editAlone } from './alone.ts';
@@ -8,6 +8,7 @@ import { inverse } from './inverse.ts';
 import { random, randomOp, START } from './testing.ts';
 
 const RUNS = Number(process.env['FUZZ'] ?? 40), FIRST = Number(process.env['SEED'] ?? 1);
+afterEach(() => void vi.useRealTimers());
 const at = (offset: number): TextPosition => ({ path: ['body'], offset });
 
 test('every operation is taken back by its inverse', () => {
@@ -62,6 +63,7 @@ test('an operation that cannot be done leaves everything as it was', () => {
 });
 
 test(`${RUNS} random sessions come to the same alone as among others`, () => {
+  vi.useFakeTimers({ toFake: ['Date'] }); // or a second might go by between the two, and with one an edit joins the last and with the other not
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const dice = random(seed), one = editAlone(START), other = new Editor(START, { client: 1 });
     let followed: unknown = START;

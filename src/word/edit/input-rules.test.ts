@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
-import type { TextSelection } from '../../core/text/edit/index.ts';
+import { select, type TextSelection } from '../../core/text/edit/index.ts';
 import { paragraph, run, type Paragraph } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { definitionOf } from '../resolve/index.ts';
+import { formatText } from './format.ts';
 import { CAPITALS, EMPHASIS, INPUT_RULES, inputRule, replacing, type InputRule } from './input-rules.ts';
 import { listAt } from './lists.ts';
 import { done, document, shown } from './testing.ts';
@@ -35,6 +36,16 @@ test('signs at the start of a paragraph make lists', () => {
   expect(definitionOf(roman, Object.keys(roman.lists)[0]!)!.levels[0]).toMatchObject({ format: 'lowerRoman', text: '%1)' });
   expect(typed('5. a')).toBe('5. a');
   expect(typed('a * b')).toBe('a * b');
+});
+
+test('an item of a list begins like the one before it, up to the same sign', () => {
+  const bold = (text: string, rest: string) => { const { document: listed } = type(`- ${text}${rest}`); return done(listed, formatText(listed, select(['body'], 0, text.length), { bold: true })).document; };
+  const looks = (start: WordDocument, letters: string) => (type(letters, start).document.body.blocks[1] as Paragraph).content.map(({ text, props }) => [text, props.bold ?? false]);
+  expect(looks(bold('Size:', ' how large'), '\nColor: which')).toEqual([['Color:', true], [' which', false]]);
+  expect(looks(bold('Size', ' - how large'), '\nColor - which')).toEqual([['Color \u2013', true], [' which', false]]);
+  expect(looks(bold('Size', ' of all'), '\nColor: which')).toEqual([['Color: which', false]]); // no sign that ends it
+  const plain = document([paragraph([run('Size:', { bold: true }), run(' how large')])]);
+  expect(looks(plain, '\nColor:')).toEqual([['Color:', false]]);
 });
 
 test('letters', () => {

@@ -47,7 +47,7 @@ A module may import from its own layer and those above it in this list. `test/la
 | `core/drawing`, `core/chart`, `core/math`, `core/image` | shapes, themes, charts, equations, metafiles |
 | `core/access` | what a page says, as a tree and as elements, for those who do not see it |
 | `core/html`, `core/markdown` | reading HTML and Markdown, for the clipboard and for making documents of them |
-| `core/odf`, `core/ole` | what the OpenDocument formats share; what the binary Office formats share |
+| `core/odf`, `core/ole`, `core/iwa` | what the OpenDocument formats share; what the binary Office formats share; what Pages, Numbers and Keynote share |
 | `core/edit` | the editor, history, collaboration |
 | `word`, `sheets`, `slides` | the applications. None imports another |
 | `worker` | the three in a worker |
@@ -344,5 +344,6 @@ Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store c
 - **In a worker** everything runs, laying out and painting included. `worker` opens and saves there. Documents are laid out on the
   page, because every click asks the layout something.
 
-`test/svelte` has components that do all this, each of about a hundred lines, and `test/svelte.browser.ts` tries them in an
-application of Vite and one of SvelteKit that have installed the package. What a component would need more lines for is missing here.
+`examples/svelte` has components that do all this, each of about a hundred lines, and a page around them for any file. `test/svelte.browser.ts`
+tries them as an application of Vite and in one of SvelteKit that have installed the package, in three browsers and on a phone's screen (`test/svelte`).
+What a component would need more lines for is missing here.

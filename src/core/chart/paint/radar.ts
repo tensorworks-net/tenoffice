@@ -6,7 +6,7 @@ import type { Arrangement } from './arrange.ts';
 import { axisFont, axisFormat, type AxisUse } from './axes.ts';
 import { curve, type Knot } from './curves.ts';
 import { categoryText, type PlotView, type SeriesView } from './data.ts';
-import { drawLabels, type Mark } from './labels.ts';
+import { drawLabels, usualPosition, type Mark } from './labels.ts';
 import { boundsOf, polygon, seriesLine, seriesMarkers } from './lines.ts';
 import { combine, draw, segment, together, type Kit } from './look.ts';
 import { numberText } from './number.ts';
@@ -24,7 +24,7 @@ export interface Circle {
 
 const MARGIN = 6, FROM_AXIS = 9.6;
 
-export function circleFor(names: readonly Label[], { free }: Arrangement, kit: Kit): Circle {
+export function circleFor(names: readonly Label[], _angles: readonly number[], { free }: Arrangement, kit: Kit): Circle {
   const layout = kit.chart.plotArea?.layout, set = layout?.width !== undefined && layout.height !== undefined, area = set ? moved(free, layout, kit) : free;
   const tall = largest(names.map(({ height }) => height)) + 1, wide = largest(names.map(({ width }) => width)) + 2, margin = set ? 0 : MARGIN;
   const radius = Math.max(4, set && layout.inner ? Math.min(area.width, area.height) / 2 : Math.min(area.height / 2 - tall - margin, area.width / 2 - wide - margin));
@@ -37,12 +37,13 @@ export function drawRadar(plots: readonly PlotView[], arrangement: Arrangement, 
   if (!first?.valueAxis || !count) return [];
   const { categoryAxis, valueAxis } = first, { environment, chart: { date1904 } } = kit;
   const font = categoryAxis ? axisFont(categoryAxis, kit) : kit.font, named = categoryAxis?.labels !== 'none' && !categoryAxis?.hidden;
-  const names = Array.from({ length: named ? count : 0 }, (_, i) => layoutLabel(categoryText(first.categories, i, categoryAxis, environment, date1904), font, environment, { width: kit.width * 0.2 }));
+  const names = Array.from({ length: named ? count : 0 }, (_, i) => layoutLabel(categoryText(first.categories, i, categoryAxis, environment, date1904), font, environment, { width: kit.width * kit.auto.measures.cornerWidth }));
+  const turn = (first.plot.counterclockwise ? -360 : 360) / count, angles = Array.from({ length: count }, (_, i) => i * turn);
 
-  const { center, radius, beyond, besideAxis } = kit.rules.circleFor(names, arrangement, kit);
+  const { center, radius, beyond, besideAxis } = kit.rules.circleFor(names, angles, arrangement, kit);
   const use: AxisUse = { axis: valueAxis, vertical: true, x: false, plots }, valueFont = axisFont(valueAxis, kit);
   const scale: Scale = kit.rules.scaleOf(use, radius, valueFont, kit, 2 * radius); // by its two charts in python-pptx, PowerPoint goes by the diameter
-  const place = (at: number, value: number): Point => onCircle(center, Math.max(0, scale.at(value)) * radius, (at * 360) / count);
+  const place = (at: number, value: number): Point => onCircle(center, Math.max(0, scale.at(value)) * radius, at * turn);
   const items: Item[] = [], look = combine(kit.auto.axis, valueAxis), corners = Array.from({ length: count }, (_, i) => i);
   for (const [name, auto, ticks] of [['minorGridlines', kit.auto.minorGridlines, scale.minorTicks], ['majorGridlines', kit.auto.majorGridlines, scale.ticks]] as const) {
     const own = valueAxis[name];
@@ -66,7 +67,7 @@ export function drawRadar(plots: readonly PlotView[], arrangement: Arrangement, 
     }
     for (const point of view.points) {
       const [x, y] = place(point.at, point.to);
-      marks.push({ view, point, box: { x, y, width: 0, height: 0 }, grows: 'up', usual: kit.rules.usualPosition(view) });
+      marks.push({ view, point, box: { x, y, width: 0, height: 0 }, grows: 'up', usual: usualPosition(view) });
     }
   }
 
@@ -81,7 +82,7 @@ export function drawRadar(plots: readonly PlotView[], arrangement: Arrangement, 
     }
   }
   if (labels.length) items.push(together(labels, { element: 'axis', axis: valueAxis.id }));
-  const around = names.flatMap((label, i) => label.paint(...beyond(label, (i * 360) / count)));
+  const around = names.flatMap((label, i) => label.paint(...beyond(label, angles[i]!)));
   if (around.length && categoryAxis) items.push(together(around, { element: 'axis', axis: categoryAxis.id }));
   return [...items, ...drawLabels(marks, kit)];
 }

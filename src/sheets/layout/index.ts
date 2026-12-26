@@ -13,7 +13,7 @@ export { columnPixels, columnWidth, digitOf, PIXEL, paperOf, pointsToWidth, widt
 // ---- painting ----
 
 // All of a window, as a `Page`; and what it is made of, for those who want to put it together themselves.
-export { paintWindow, type WindowPaintOptions } from './window.ts';
+export { paintAhead, paintWindow, type WindowPaintOptions } from './window.ts';
 export { paintCells, type PaintOptions } from './cells.ts';
 export { SheetTiles, type Tile } from './tiles.ts';
 export { headingSizes, outlineSize, paintColumnHeadings, paintLevelButtons, paintOutline, paintRowHeadings, type HeadingState } from './headings.ts';

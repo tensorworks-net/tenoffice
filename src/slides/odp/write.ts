@@ -22,7 +22,7 @@ import { edgesOf, Footers } from './write-footers.ts';
 import { MasterWriter, pageStyle } from './write-masters.ts';
 import { BODY, fillOfBackground, idsFor, NO_LINE, NONE, PageWriter, useColors, type Shared } from './write-pages.ts';
 import { plainStyle, TextWriter } from './write-texts.ts';
-import { playersIn, targetsOf, writeTiming } from './write-timing.ts';
+import { playersIn, targetsOf, withClicks, writeTiming } from './write-timing.ts';
 
 export interface OdpKind { readonly kind: string; readonly flat: boolean } // 'presentation', 'presentation-template'
 
@@ -89,8 +89,8 @@ class SlideWriter {
   }
 
   write(slide: Slide, number: number): XmlElement {
-    const { presentation, out, nameOf, newId } = this.#shared, { page: master, arrangement } = this.#masters.of(slide.layout), sheet = sheetOf(presentation, slide), { transition, timing, hidden, showMasterShapes } = slide;
-    const footers = this.footers.page(slide.shapes, sheet, showMasterShapes === false ? new Map() : master.edges, master.sheet, this.#fromOdf), ids = idsFor(footers.own, newId, timing ? targetsOf(timing, footers.own) : []);
+    const { presentation, out, nameOf, newId } = this.#shared, { page: master, arrangement } = this.#masters.of(slide.layout), sheet = sheetOf(presentation, slide), { transition, hidden, showMasterShapes } = slide;
+    const footers = this.footers.page(slide.shapes, sheet, showMasterShapes === false ? new Map() : master.edges, master.sheet, this.#fromOdf), timing = withClicks(slide.timing, footers.own), ids = idsFor(footers.own, newId, timing ? targetsOf(timing, footers.own) : []);
     const writer = new PageWriter(this.#shared, sheet, footers.own, { book: out.content, styles: master.styles, ids, diagram: this.#diagrams?.(slide), playedAs: playersIn(timing) }), shapes = footers.own.map((drawing) => writer.write(drawing));
     const page = newId(), animations = writeTiming(timing, transition, { out, page, drawings: footers.own, ids, newId });
     const style = pageStyle(fillOfBackground(slide.background, sheet.theme), {

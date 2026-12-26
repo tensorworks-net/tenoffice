@@ -4,7 +4,7 @@ import { Calculation } from '../formula/calculation.ts';
 import { clear } from './clear.ts';
 import { copy } from './clip.ts';
 import { enterText } from './enter.ts';
-import { replaceInCells } from './find.ts';
+import { replace } from './find.ts';
 import { mergeCells } from './merges.ts';
 import { moveCells } from './move.ts';
 import { paste } from './paste.ts';
@@ -78,10 +78,10 @@ test('moved or copied as a whole it stays as it is', () => {
 test('replacing changes the formula, not its results', () => {
   const places = [{ sheet: 0, row: 0, column: 2 }, { sheet: 0, row: 2, column: 2 }], query = { text: /[26]/.source, regex: true };
   const { array: _, value: _value, ...anew } = FORMULA;
-  expect(cells(replaceInCells(book, at('A1'), places, query, { text: '7' }))).toEqual({
+  expect(cells(replace(book, at('A1'), places, query, { text: '7' }))).toEqual({
     C1: { ...anew, formula: 'A1:A3*7' }, C2: { format: bold }, C5: 'typed',
   });
-  expect(replaceInCells(book, at('A1'), places.slice(1), query, { text: '7' }).ops).toEqual([]);
+  expect(replace(book, at('A1'), places.slice(1), query, { text: '7' }).ops).toEqual([]);
 });
 
 test('other edits leave it alone', () => {

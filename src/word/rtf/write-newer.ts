@@ -6,7 +6,7 @@ import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { Drawing, Frame, Shape } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { entryOf } from '../../core/entries.ts';
-import { isEnough, withoutStyle, writtenFonts, type ArtProps } from '../../core/ole/art/index.ts';
+import { isEnough, withoutStyle, writtenFonts, type ArtPictureStore, type ArtProps } from '../../core/ole/art/index.ts';
 import type { RichText } from '../../core/text/text.ts';
 import { withLetters } from '../resolve/index.ts';
 import { asOlder, besideShape, isWordArt, withStyleColor } from '../doc/write-newer.ts';
@@ -15,6 +15,7 @@ import type { Numbers } from './numbers.ts';
 // The properties that a shape is written with.
 export interface OldLook { readonly type: number; readonly props: ArtProps; readonly isFlipped: boolean }
 export interface OldLooks {
+  readonly pictures: ArtPictureStore;      // where those that `of` has the numbers of are
   of(drawing: Drawing, frame: Frame): OldLook;
   box(frame: Frame): Frame;                // as in the file
   scheme(index: number): Color | undefined;
@@ -46,7 +47,7 @@ export class Newer {
 function isAllSaid(drawing: Drawing, looks: OldLooks): boolean {
   if (drawing.type === 'group') return !drawing.fill && !drawing.effects && drawing.children.every((child) => isAllSaid(child, looks));
   const { frame = { x: 0, y: 0, width: 0, height: 0 } } = drawing, { type, props, isFlipped } = looks.of(drawing, frame);
-  return isEnough(drawing, { type, props, flags: [...(frame.flipH ? ['flipH' as const] : []), ...(isFlipped ? ['flipV' as const] : [])], box: looks.box(frame) }, looks.scheme);
+  return isEnough(drawing, { type, props, flags: [...(frame.flipH ? ['flipH' as const] : []), ...(isFlipped ? ['flipV' as const] : [])], box: looks.box(frame) }, looks);
 }
 
 function asPicture(drawing: Drawing): Drawing {

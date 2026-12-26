@@ -9,11 +9,11 @@ import { formatOf, resolveFormat } from '../format.ts';
 import { wildcards } from '../formula/functions/criteria.ts';
 import type { Cell, CellFormat, Workbook } from '../model.ts';
 import { formatValue } from '../number/format.ts';
-import { parseCell } from '../refs.ts';
+import { cellName, parseCell } from '../refs.ts';
 import { cellFrom, textOfCell } from './enter.ts';
 import { changedFormat, restyle, type FormatChange } from './formats.ts';
 import {
-  cellRange, cutsWhole, isIn, isOneCell, nothing, putCells, selected, spillsOf, valuesOf, type CellChange, type EditContext,
+  cellRange, cutsWhole, isIn, isOneCell, nothing, putCells, select, selected, spillsOf, valuesOf, type CellChange, type EditContext,
   type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { withTables } from './table-cells.ts';
@@ -38,7 +38,7 @@ export function patternOf({ text, regex, matchCase, whole = false }: CellQuery):
   return new RegExp(wildcards(text, whole).source, matchCase ? 'gsu' : 'gisu');
 }
 
-export function findCells(workbook: Workbook, selection: SheetSelection, query: CellQuery, context: EditContext = {}): FoundCell[] {
+export function find(workbook: Workbook, selection: SheetSelection, query: CellQuery, context: EditContext = {}): FoundCell[] {
   const { index: own, ranges } = selected(workbook, selection), pattern = patternOf(query), found: FoundCell[] = [];
   const { within = 'sheet', lookIn = 'formulas', format, byColumn } = query;
   if (!pattern && !format) return found;
@@ -91,13 +91,13 @@ export interface Replacement {
   readonly format?: FormatChange;
 }
 
-// Replaces in cells that were found: the text is then as if it was typed. Array formulas, what formulas have spilled and
+// Replaces in cells that were found with `query`: the text is then as if it was typed. Array formulas, what formulas have spilled and
 // comments stay as they are.
-export function replaceInCells(
-  workbook: Workbook, selection: SheetSelection, places: readonly FoundCell[], query: CellQuery,
+export function replace(
+  workbook: Workbook, selection: SheetSelection, found: readonly FoundCell[], query: CellQuery,
   { text, format }: Replacement, { locale }: EditContext = {},
 ): SheetCommand {
-  const pattern = patternOf(query), bySheet = Map.groupBy(places, ({ sheet }) => sheet);
+  const pattern = patternOf(query), bySheet = Map.groupBy(found, ({ sheet }) => sheet);
   const insert = text === undefined || query.regex ? text : text.replaceAll('$', '$$$$');
   return chain(workbook, selection, ...[...bySheet].flatMap(([index, cells]) => [
     (book: Workbook) => {
@@ -118,6 +118,26 @@ export function replaceInCells(
       selection,
     }),
   ]));
+}
+
+export function replaceAll(
+  workbook: Workbook, selection: SheetSelection, query: CellQuery, replacement: Replacement, context: EditContext = {},
+): SheetCommand & { readonly count: number } {
+  const found = find(workbook, selection, query, context);
+  return { ...replace(workbook, selection, found, query, replacement, context), count: found.length };
+}
+
+// The next cell after the active one, or before it, going round at the end. Within selected cells, only the active one changes.
+export function findNext(
+  workbook: Workbook, selection: SheetSelection, query: CellQuery, direction: 1 | -1 = 1, context: EditContext = {},
+): SheetSelection | undefined {
+  const { index, active, ranges } = selected(workbook, selection), all = find(workbook, selection, query, context);
+  const place = ({ sheet, row, column }: FoundCell): number[] => (query.byColumn ? [sheet, column, row] : [sheet, row, column]);
+  const here = place({ sheet: index, ...active }), order = (cell: FoundCell): number => place(cell).map((at, i) => at - here[i]!).find((by) => by !== 0) ?? 0;
+  const next = direction > 0 ? all.find((cell) => order(cell) > 0) ?? all[0] : all.findLast((cell) => order(cell) < 0) ?? all.at(-1);
+  if (!next) return undefined;
+  const name = cellName(next.row, next.column), isWithin = next.sheet === index && (ranges.length > 1 || !isOneCell(ranges[0]!));
+  return isWithin && ranges.some((range) => isIn(range, next.row, next.column)) ? { ...selection, active: name } : select(next.sheet, name);
 }
 
 const keepSpill = ({ dynamic }: Cell, cell: Cell | null): Cell | null =>

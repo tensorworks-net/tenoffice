@@ -69,7 +69,7 @@ export function duplicateDrawings(document: Presentation, selection: DrawingSele
 // ---- taking away ----
 
 // A placeholder that is full is only emptied, and goes if it is taken away once more.
-export function removeDrawings(document: Presentation, selection: DrawingSelection): Edit<DrawingSelection> {
+export function deleteDrawings(document: Presentation, selection: DrawingSelection): Edit<DrawingSelection> {
   const draft = new Draft(document), emptied: Path[] = [], gone: { readonly path: Path }[] = [];
   for (const { path } of selection.drawings) {
     const drawing = drawingAt(document, path), sheet = sheetAt(document, path), slot = slotOf(path);

@@ -6,6 +6,7 @@ import type { Fonts } from '../../fonts/fonts.ts';
 import type { Hyphenate } from '../../text/hyphenation.ts';
 import type { SetEquations } from '../../math/in-text.ts';
 import type { Rect, Scene } from '../../paint/scene.ts';
+import type { ThemedClass } from '../../paint/themed.ts';
 import type { BlockParagraph } from '../../text/layout.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
@@ -21,6 +22,7 @@ export interface PaintEnvironment {
   readonly colors?: ColorContext;
   // A picture's own size in points: its pixels at its resolution. Undefined while unknown.
   readonly images?: (media: string) => { readonly width: number; readonly height: number } | undefined;
+  readonly themed?: (svg: string) => readonly ThemedClass[]; // what in a picture takes the theme's colors
 }
 
 export interface DrawingEnvironment extends PaintEnvironment {

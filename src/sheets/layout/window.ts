@@ -34,12 +34,25 @@ export function paintWindow(workbook: Workbook, index: number, window: SheetWind
   ] };
 }
 
+// Paints what comes into sight next, a few cells at a time for as long as `hasTime`, so that no frame has to paint all of it. For
+// after a window was painted, with the same options. False: there is no more to do.
+export function paintAhead(
+  workbook: Workbook, index: number, window: SheetWindow, environment: SheetEnvironment, options: WindowPaintOptions & { readonly tiles: SheetTiles }, hasTime: () => boolean,
+): boolean {
+  const pane = window.panes.at(-1);        // the one that scrolls both ways
+  while (pane && hasTime()) if (!options.tiles.ahead(workbook, index, pane.cells, window.geometry, environment, tileOptions(window, options))) return false;
+  return pane !== undefined;
+}
+
 const placed = (clip: Rect, transform: Matrix, items: Scene): Item => ({ type: 'group', clip: rectPath(clip), items: [{ type: 'group', transform, items }] });
 
+// What the looks of the cells hang on. The rest is painted over them.
+const tileOptions = ({ zoom }: SheetWindow, { pixel = PIXEL / zoom, gridLines, marks, editing }: WindowPaintOptions): PaintOptions => ({ pixel, gridLines, marks, editing });
+
 function paintPane(workbook: Workbook, index: number, window: SheetWindow, pane: Pane, environment: SheetEnvironment, options: WindowPaintOptions): Item {
-  const { tiles = new SheetTiles(), selection = [], active, color = GREEN, headings: _, over = [], ...own } = options, { geometry, zoom } = window, { rect, scroll, cells } = pane;
+  const { tiles = new SheetTiles(), selection = [], active, color = GREEN, over = [] } = options, { geometry, zoom } = window, { rect, scroll, cells } = pane;
   const sheet = workbook.sheets[index]!, seen: Rect = { ...scroll, width: rect.width / zoom, height: rect.height / zoom };
-  const painted = tiles.tiles(workbook, index, cells, geometry, environment, { pixel: PIXEL / zoom, ...own });
+  const painted = tiles.tiles(workbook, index, cells, geometry, environment, tileOptions(window, options));
   return placed(rect, [zoom, 0, 0, zoom, rect.x - scroll.x * zoom, rect.y - scroll.y * zoom], [
     ...paintBackground(workbook, index, seen, environment),
     ...painted.map(({ item }) => item),

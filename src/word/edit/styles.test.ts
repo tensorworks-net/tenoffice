@@ -6,7 +6,7 @@ import { applyStyle, createStyle, modifyStyle, removeStyle, stylesOf, updateStyl
 import { at, document, done, table, tableIn } from './testing.ts';
 import { applyAll } from '../../core/document/op.ts';
 
-const block = (value: WordDocument, index = 0) => value.body.blocks[index] as Paragraph;
+const here = at(document(''), '|'), block = (value: WordDocument, index = 0) => value.body.blocks[index] as Paragraph;
 
 test('a paragraph style replaces what the paragraph had, but not a word in italics', () => {
   const start = document([paragraph([run('mostly ', { size: 20 }), run('it', { size: 20, italic: true })], { align: 'center', style: 'Quote' })]);
@@ -49,7 +49,7 @@ test('a new style from what the selection looks like, which it then has', () => 
 
 test('changing a style says only what changes', () => {
   const start = document('');
-  expect(modifyStyle(start, 'Heading1', { name: 'heading 1', next: null, character: { size: 20, bold: true }, paragraph: { spaceBefore: null } })).toEqual([
+  expect(modifyStyle(start, here, 'Heading1', { name: 'heading 1', next: null, character: { size: 20, bold: true }, paragraph: { spaceBefore: null } }).ops).toEqual([
     { path: ['styles', 'Heading1', 'next'], set: undefined },
     { path: ['styles', 'Heading1', 'character', 'bold'], set: true },
     { path: ['styles', 'Heading1', 'paragraph', 'spaceBefore'], set: undefined },
@@ -67,11 +67,11 @@ test('what had a removed style gets the one it was based on', () => {
   const start = document([paragraph('a', { style: 'B' }), table([[{ blocks: [paragraph('b', { style: 'B' })] }]]), paragraph('c', { style: 'C' })], {
     styles: { N: { type: 'paragraph', name: 'Normal', default: true }, A: { type: 'paragraph', name: 'A' }, B: { type: 'paragraph', name: 'B', basedOn: 'A' }, C: { type: 'paragraph', name: 'C', basedOn: 'B', next: 'B' } },
   });
-  const after = applyAll(start, removeStyle(start, 'B'));
+  const after = applyAll(start, removeStyle(start, here, 'B').ops);
   expect(Object.keys(after.styles)).toEqual(['N', 'A', 'C']);
   expect(after.styles['C']).toEqual({ type: 'paragraph', name: 'C', basedOn: 'A' });
   expect([block(after).props, (tableIn(after).rows[0]!.cells[0]!.content.blocks[0] as Paragraph).props, block(after, 2).props]).toEqual([{ style: 'A' }, { style: 'A' }, { style: 'C' }]);
-  expect(removeStyle(start, 'N')).toEqual([]);
+  expect(removeStyle(start, here, 'N').ops).toEqual([]);
 });
 
 test('which styles the selection has', () => {

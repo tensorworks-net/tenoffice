@@ -59,7 +59,7 @@ export function inputRule<D>(document: D, selection: TextSelection, rules: reado
   for (const rule of rules) {
     const match = rule.typed.test(typed) ? rule.match.exec(letters) : null;
     const edit = match && rule.apply({ document, selection, paragraph, before: isParagraph(before) ? before : undefined, range: { path, from: start + match.index, to: start + match.index + match[0].length }, match, hands });
-    if (edit?.ops.length) return edit;
+    if (edit && (edit.ops.length || edit.selection.pending !== selection.pending)) return edit;
   }
   return undefined;
 }

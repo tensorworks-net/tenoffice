@@ -213,7 +213,7 @@ class Sizer {
     }
   }
 
-  // Whether the text of a box has room in it at these sizes. No word may be broken.
+  // Whether the text of a box has room in it at these sizes. No word may be broken, so none is wider than its room: painted it would be.
   fits(box: Box, sizes: Sizes): boolean {
     // The margins go by the letters.
     for (const [type, size] of [['primFontSz', sizes.primary], ['secFontSz', sizes.secondary]] as const) if (box.values.has(type)) box.values.set(type, size);
@@ -222,7 +222,7 @@ class Sizer {
     let words = this.#words.get(box);
     if (!words) this.#words.set(box, words = longestWords(this.#shapeOf(box, { primary: 100, secondary: 100 }), text, environment));
     const room = roomOf(box, environment), { insetLeft = 0, insetRight = 0 } = shape.body ?? {};
-    if (widthOf(words, box, text, sizes) > room.width - insetLeft - insetRight + 0.5) return false;
+    if (widthOf(words, box, text, sizes) > room.width - insetLeft - insetRight + 0.01) return false;
     return this.#heightAt(box, sizes, shape, room.width) <= Math.min(room.height, box.most.h) + 0.5;
   }
 

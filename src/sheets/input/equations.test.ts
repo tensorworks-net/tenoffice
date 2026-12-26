@@ -6,6 +6,8 @@ import { toLinear } from '../../core/math/linear/write.ts';
 import { equationIn } from '../../core/math/omml.ts';
 import { plainText, richText } from '../../core/text/text.ts';
 import { read, write } from '../index.ts';
+import { frameOfDrawing } from '../layout/anchors.ts';
+import { cellRect } from '../layout/geometry.ts';
 import type { SheetDrawing, Workbook } from '../model.ts';
 import { isText } from './index.ts';
 import { sit } from './testing.ts';
@@ -36,4 +38,22 @@ test('in a text box on a sheet: begun with Alt and =, typed, clicked into, left,
   desk.type('!');
   expect(said(editor.document)).toBe('So [x=1/2]!');
   expect(said(await read(await write(editor.document, 'xlsx')))).toBe('So [x=1/2]!');
+});
+
+test('with cells selected a new one gets a text box at the active cell, as large as it is', async () => {
+  const desk = sit({}, 'C4', { painters: { equations: inEquations.setEquations, inEquations } }), { editor, input } = desk, { window: { geometry } } = desk.view(), cell = cellRect(geometry, 3, 2);
+  input.run(input.newEquation);            // what that takes is loaded first
+  await expect.poll(() => editor.document.sheets[0]!.drawings?.length).toBe(1);
+  await desk.writing.drawings!.text.equations.load();
+  const begun = frameOfDrawing(editor.document.sheets[0]!.drawings![0]!, geometry);
+  desk.type('a^2 +b');
+  expect(said(editor.document)).toBe('[a^2+b]');
+  const now = frameOfDrawing(editor.document.sheets[0]!.drawings![0]!, geometry);
+  expect([now.x, now.y]).toEqual([expect.closeTo(cell.x, 1), expect.closeTo(cell.y, 1)]);
+  expect(now.width).toBeGreaterThan(begun.width);
+  desk.press({ does: 'escape' });
+  desk.press({ does: 'escape' });
+  desk.press({ does: 'escape' });
+  desk.key('alt+=');                       // which in cells is not for equations
+  expect(editor.document.sheets[0]!.drawings).toHaveLength(1);
 });

@@ -1,8 +1,10 @@
-// Two sides have worked on a document without hearing of each other, for days perhaps. Everything that they wrote is there, and yet it is not
-// always what a person would call right. Whoever comes back sees to that (`Editor.reunite`), with a change like any other.
+// Two sides have worked on a document without hearing of each other, for days perhaps. Everything that they wrote is there, and
+// yet it is not always what a person would call right. Whoever comes back sees to that (`Editor.reunite`), with a change like any
+// other.
 //
-// In a text: one has deleted a paragraph, and the other one has written into it. That stays, for nobody has deleted it, but it is at the
-// beginning of the next paragraph, which it has nothing to do with. So it becomes a paragraph again. What sheets do is in sheets/edit/apart.ts.
+// In a text: one has deleted a paragraph, and the other one has written into it. That stays, for nobody has deleted it, but it is
+// at the beginning of the next paragraph, which it has nothing to do with. So it becomes a paragraph again. What sheets do is in
+// sheets/edit/apart.ts.
 import { get, type Op, type Path } from '../document/op.ts';
 import { sliceText, type DeltaItem } from '../text/delta.ts';
 import { blockLength, isParagraph, plainText, type RichText } from '../text/text.ts';
@@ -11,13 +13,16 @@ import { TEXT } from './elements.ts';
 import type { Applied } from './history.ts';
 import type { Inside } from './replica.ts';
 import type { ItemRun, Order } from './state.ts';
+import type { Letters } from './typing.ts';
 
 export type Side = 'known' | 'mine' | 'theirs'; // whose something is; both sides know what was there before
 export type SideOf = (by: Applied | undefined) => Side;
 
-// `known` is the version that both sides had, and `own` are the numbers with which one has written since. What was begun before that is known.
+// `known` is the version that both sides had, and `own` are the numbers with which one has written since.
 export const sidesFrom = (known: Version, own: readonly number[]): SideOf => (by) =>
   (!by || by.seq <= (known[by.client] ?? 0) ? 'known' : own.includes(by.client) ? 'mine' : 'theirs');
+
+interface Mark { readonly at: number; readonly mark: DeltaItem }
 
 export interface Reunion {
   readonly inside: Inside;
@@ -42,15 +47,15 @@ export function* paragraphsAgain({ inside: { orders, history }, sideOf, document
 }
 
 // Where paragraphs have to end that somebody has deleted, and how these looked.
-function marksFor({ sequence }: Order, text: RichText, writtenBy: (run: ItemRun) => Side, sideOf: SideOf): { readonly at: number; readonly mark: DeltaItem }[] {
-  const found: { readonly at: number; readonly mark: DeltaItem }[] = [];
+function marksFor({ sequence }: Order, text: RichText, writtenBy: (run: ItemRun) => Side, sideOf: SideOf): Mark[] {
+  const found: Mark[] = [];
   let index = 0, writer: Side | undefined, words = '', isOther = false;
   // What has been read of the paragraph so far: whether it is only what one side has written into one that was there.
   const begin = (): void => { [writer, words, isOther] = [undefined, '', false]; };
   for (const { run } of sequence.shown()) {
-    const value = run.value as RichText | { readonly insert: string } | undefined, side = writtenBy(run as ItemRun);
     if (run.state?.isPlace) continue;
-    const content = run.visible ? sliceText(text, index, index + run.length) : value && 'blocks' in value ? value : undefined; // what is typed has no marks
+    const value = run.value as RichText | Letters | undefined, side = writtenBy(run as ItemRun); // letters have no marks among them
+    const content = run.visible ? sliceText(text, index, index + run.length) : value && 'blocks' in value ? value : undefined;
     const deleters = run.visible ? [] : (run.state?.deletedBy ?? []).filter(({ off }) => !off).map(sideOf);
     let at = index;
     for (const block of content?.blocks ?? []) {

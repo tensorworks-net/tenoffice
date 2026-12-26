@@ -79,9 +79,16 @@ const upper = oneToOne((source) => source.toUpperCase()), lower = oneToOne((sour
 const windows1252 = new TextDecoder('windows-1252');
 const CODES = new Map(Array.from({ length: 256 }, (_, code) => [windows1252.decode(Uint8Array.of(code)), code]));
 
+// The digits before and after the point, however large the number is: 15 that count, and zeros.
+function digitsOf(value: number, decimals: number): [whole: string, fraction?: string] {
+  if (value < 1e15) return value.toFixed(decimals).split('.') as [string, string?];
+  const [digits, power] = value.toExponential(14).split('e') as [string, string];
+  return [digits.replace('.', '').padEnd(Number(power) + 1, '0'), '0'.repeat(decimals)];
+}
+
 function fixed(value: number, digits: number, plain: boolean): string {
   const rounded = roundTo(value, digits);
-  const [whole, fraction] = Math.abs(rounded).toFixed(Math.min(100, Math.max(0, digits))).split('.') as [string, string?];
+  const [whole, fraction] = digitsOf(Math.abs(rounded), Math.min(100, Math.max(0, digits)));
   const grouped = plain ? whole : whole.replace(/\B(?=(?:\d{3})+$)/g, ',');
   return (rounded < 0 ? '-' : '') + grouped + (fraction ? `.${fraction}` : '');
 }
@@ -97,7 +104,7 @@ function thai(digits: string): string {
   }).join('');
 }
 function baht(value: number): string {
-  const [whole, satang] = Math.abs(roundTo(value, 2)).toFixed(2).split('.') as [string, string];
+  const [whole, satang] = digitsOf(Math.abs(roundTo(value, 2)), 2);
   const bahts = Number(whole) ? `${thai(whole)}บาท` : '', rest = Number(satang) ? `${thai(String(Number(satang)))}สตางค์` : '';
   return (value < 0 ? 'ลบ' : '') + (bahts || rest ? bahts + (rest || 'ถ้วน') : 'ศูนย์บาทถ้วน');
 }
@@ -175,7 +182,7 @@ function split(source: string, delimiters: Matrix | undefined, ignoreCase: boole
 const exact = (value: Value): string => (typeof value === 'string' ? constantText(value) : String(toText(value === null ? '' : isError(value) ? value.error : value)));
 const concise = (value: Value): string => (isError(value) ? value.error : String(toText(value)));
 
-const proper = (source: string): string => lower(source).replace(/\p{L}+/gu, (word) => upper(word[0]!) + word.slice(1));
+const proper = (source: string): string => source.replace(/(\p{L})(\p{L}*)/gu, (_, first: string, rest: string) => upper(first) + lower(rest));
 
 function code(source: string): number | CellError {
   if (source === '') return VALUE;

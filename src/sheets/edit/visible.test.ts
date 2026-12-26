@@ -5,7 +5,7 @@ import { copy } from './clip.ts';
 import { enterText } from './enter.ts';
 import { fillSeries, fillTo } from './fill.ts';
 import { filterColumn } from './filter.ts';
-import { changeDecimals, formatCells, toggleFont } from './formats.ts';
+import { changeDecimals, formatCells, toggleText } from './formats.ts';
 import { setLink } from './links.ts';
 import { paste } from './paste.ts';
 import type { SheetCommand } from './selection.ts';
@@ -34,7 +34,7 @@ describe('rows that a filter hides stay as they are', () => {
     ['clearing', clear(book, at('A2:B6')), { A3: 2, D3: 'beside' }],
     ['clearing everything', clear(book, at('A:B', 'A1'), 'all'), { A3: 2 }],
     ['formatting', formatCells(book, at('B2:B6'), { font: { bold: true } }), { B4: { value: 'v', format: { font: { bold: true } } } }],
-    ['whole columns', toggleFont(book, at('B:B', 'B1'), 'bold'), { B6: { value: 'w', format: { font: { bold: true } } } }],
+    ['whole columns', toggleText(book, at('B:B', 'B1'), 'bold'), { B6: { value: 'w', format: { font: { bold: true } } } }],
     ['decimals', changeDecimals(book, at('A2:A6'), 1), { A4: { value: 3, format: { number: '0.0' } } }],
     ['typing into all', enterText(book, at('B2:B6'), 'q', { all: true }), { B2: 'q', B4: 'q', B6: 'q' }],
     ['links', setLink(book, at('B2:B6'), { url: 'https://example.com' }), {}],

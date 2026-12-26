@@ -66,7 +66,7 @@ const isSame = <T extends object>(a: T, b: T): boolean => [...new Set([...Object
 
 // What everything in a chart is drawn with.
 export function kitOf(chart: Chart, width: number, height: number, given: ChartEnvironment): Kit {
-  const rules = (chart.rules === 'libreOffice' && given.libreOffice?.LIBREOFFICE) || EXCEL, { measures, ownLines } = rules, environment = { ...environmentOf(chart, given), ...(ownLines && { ownLines }) };
+  const rules = (chart.rules === 'libreOffice' && given.libreOffice?.LIBREOFFICE) || EXCEL, { measures, text } = rules, own = environmentOf(chart, given), environment = text ? { ...own, text, fonts: text.fonts(own.fonts) } : own;
   const usual = chart.plots.some(isNewer) ? modern(given.transparentCharts, chart.styleSheet) : automatic(chart.style, environment.theme, given.transparentCharts), auto = measures ? { ...usual, measures } : usual;
   return { chart, environment, auto, rules, width, height, font: fontOf({ ...auto.fonts.all, color: auto.text }, chart.font) };
 }

@@ -236,9 +236,13 @@ class CellReader {
     const picture = vm === undefined ? undefined : pictures?.get(Number(vm));
     if (picture) cell.picture = picture;
     if (isYes(this.#cell['ph'])) cell.phonetic = true;
-    const metadata = keepsMetadata ? metadataMark(cell.dynamic ? undefined : cm, vm) : '';
+    const mark = markOf({
+      cm: keepsMetadata && !cell.dynamic ? cm : undefined,
+      vm: keepsMetadata ? vm : undefined,
+      ca: isYes(this.#formula?.['ca']) ? '1' : undefined,
+    });
     const extra =
-      metadata + (this.rich ? readPhonetics(this.rich, fontOf) : type === 's' ? (phonetics?.get(Number(this.#value)) ?? '') : '');
+      mark + (this.rich ? readPhonetics(this.rich, fontOf) : type === 's' ? (phonetics?.get(Number(this.#value)) ?? '') : '');
     if (extra) cell.extra = extra;
     this.#add(cell, formats[Number(style)], this.#formula !== undefined);
   }
@@ -306,11 +310,12 @@ function readDataTable({ ref = '', r1 = '', r2 = '', dt2D, dtr, del1, del2 }: At
   return { range: ref, ...(isYes(dtr) ? { rowInput: first } : { columnInput: first }) };
 }
 
-// Which entries of the metadata part are the cell's, for as long as that part is kept.
-const metadataMark = (cm: string | undefined, vm: string | undefined): string =>
-  cm === undefined && vm === undefined
-    ? ''
-    : `<x:c${cm === undefined ? '' : ` cm="${Number(cm)}"`}${vm === undefined ? '' : ` vm="${Number(vm)}"`}/>`;
+// What else the file says of a cell: which entries of the metadata part are its own, for as long as that part is kept, and
+// that its formula is to be worked out whenever something is (`ca`), though it may not look like it.
+function markOf(numbers: Readonly<Record<'cm' | 'vm' | 'ca', string | undefined>>): string {
+  const said = Object.entries(numbers).flatMap(([name, number]) => (number === undefined ? [] : [` ${name}="${Number(number)}"`]));
+  return said.length ? `<x:c${said.join('')}/>` : '';
+}
 
 // ---- writing ----
 
@@ -397,12 +402,12 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
   let { value = cell.picture && NO_PICTURE } = cell, head = `<c r="${columnName(column)}${row + 1}"`, content = '';
   const style = source.formatIndex(format);
   if (style) head += ` s="${style}"`;
-  const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '';
-  if (table) content = `<f${writeDataTable(table)}/>`;
+  const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '', always = mark.includes(' ca=') ? ' ca="1"' : '';
+  if (table) content = `<f${writeDataTable(table)}${always}/>`;
   else if (formula !== undefined) {
     const text = escape(writeFormula(formula, source.tableAt(row, column))),
       filled = array ?? (cell.dynamic ? cellName(row, column) : undefined);
-    content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(refs.write(filled))}"`}${spaceOf(text)}>${escapeText(text)}</f>`;
+    content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(refs.write(filled))}"`}${always}${spaceOf(text)}>${escapeText(text)}</f>`;
     if (isRichText(value)) value = plainText(value);
   }
   const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : '';

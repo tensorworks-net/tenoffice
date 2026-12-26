@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest';
 import { isElement, type XmlNode } from '../package/xml.ts';
-import { className, withClasses, type Classed } from './classes.ts';
+import { className, withClasses, type Classed, type ClassOptions } from './classes.ts';
 import { parseHtml } from './parse.ts';
 import { writeHtml } from './write.ts';
 
 const bodyOf = (source: string): readonly XmlNode[] => parseHtml(`<body>${source}</body>`).children.flatMap((node) => (isElement(node) ? node.name === 'body' ? node.children : node.children.filter(isElement).flatMap(({ name, children }) => (name === 'body' ? children : [])) : []));
-const classed = (source: string, leaves?: Parameters<typeof withClasses>[1]): { readonly page: string; readonly rules: Classed['rules'] } => {
-  const { nodes, rules } = withClasses(bodyOf(source), leaves);
+const classed = (source: string, options?: ClassOptions): { readonly page: string; readonly rules: Classed['rules'] } => {
+  const { nodes, rules } = withClasses(bodyOf(source), options);
   return { page: nodes.map(writeHtml).join(''), rules };
 };
 
@@ -42,7 +42,11 @@ test('a semicolon in an address does not end what is said', () => {
 });
 
 test('what is not worth to be said is left out', () => {
-  expect(classed('<p style="mso-list:l0;color:red">a</p>', (_, property) => property.startsWith('mso-')).rules).toEqual(['p { color: red }']);
+  expect(classed('<p style="mso-list:l0;color:red">a</p>', { leaves: (_, property) => property.startsWith('mso-') }).rules).toEqual(['p { color: red }']);
+});
+
+test('what does no harm to the others is not a class but for all of a name', () => {
+  expect(classed('<p>a</p><p style="white-space:pre-wrap">b  c</p><h1>d</h1>', { spreads: ['white-space', 'pre-wrap'] })).toEqual({ page: '<p>a</p><p>b  c</p><h1>d</h1>', rules: ['p { white-space: pre-wrap }'] });
 });
 
 test('the names of styles as those of classes', () => {

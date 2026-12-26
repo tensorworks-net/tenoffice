@@ -12,7 +12,7 @@ import { paste, type PasteWhat } from '../paste.ts';
 import { nothing, type EditContext, type SheetCommand, type SheetSelection } from '../selection.ts';
 
 export const clipHtml = (clip: CellClip, { locale = 'en-US' }: Pick<EditContext, 'locale'> = {}): string =>
-  writeHtml(alone(clip), { locale });
+  writeHtml(alone(clip), { locale, isClip: true });
 
 // The tables of a page, and the text between them. Pages come from anywhere, so formulas in them are not taken over.
 export function pasteHtml(

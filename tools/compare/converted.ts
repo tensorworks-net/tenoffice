@@ -19,7 +19,7 @@ import { APP_OF } from '../corpus/sniff.ts';
 import { LAB } from '../corpus/source.ts';
 import { corpus, findDocuments } from '../documents.ts';
 import { convertAll, renderAll } from '../reference/render.ts';
-import { besides, compareConverted, type Conversion, type Converted } from './conversion.ts';
+import { besides, type Conversion, type Converted } from './conversion.ts';
 import { type Result, verdictOf } from './measure.ts';
 import { runTasks } from './pool.ts';
 import { ranInQueue } from './queue.ts';
@@ -63,7 +63,7 @@ const byUs: Convert = async (documents, to, files) => {
 };
 
 const stemOf = (path: string): string => path.replace(/\.[^./]*$/, '');
-const twins = async (to: string): Promise<ReadonlyMap<string, string>> => new Map((await corpus()).filter(({ format }) => format === to).map(({ path }) => [stemOf(path), path]));
+const twins = async (to: string): Promise<ReadonlyMap<string, string>> => new Map((await corpus()).filter(({ format, flags }) => format === to && !flags.includes('encrypted')).map(({ path }) => [stemOf(path), path]));
 
 const byItsTwin: Convert = async (documents, to, files) => {
   const paths = await twins(to), made = new Map<string, Conversion>();
@@ -89,10 +89,13 @@ async function measureAll(convert: Convert, documents: readonly CorpusDocument[]
   const written = documents.filter(({ sha256 }) => made.get(sha256)?.status === 'ok');
   await renderAll(written.map((document) => ({ ...document, path: `${document.sha256}.${to}`, format: to, flags: [] })), { corpus: files, output: among, temporary: join(LAB, 'tmp'), jobs: JOBS, values: false, log: () => {} });
   const converted = new Map(documents.map(({ sha256, path, format }) => [sha256, { sha256, path, format, to, among }])), results: Result[] = [];
-  for (const [sha256, about] of converted) {
-    const conversion = made.get(sha256)!, { path, format } = about;
-    results.push(conversion.status === 'ok' ? await compareConverted(about, conversion, Number(values.pictures)) : { sha256, path, format, status: conversion.status, error: conversion.error, score: 0 });
-  }
+  const failed = ({ sha256, path, format }: Converted, status: Result['status'], error?: string): void => { results.push({ sha256, path, format, status, error, score: 0 }); };
+  for (const [sha256, about] of converted) if (made.get(sha256)!.status !== 'ok') failed(about, made.get(sha256)!.status, made.get(sha256)!.error);
+  await runTasks(written.map(({ sha256 }) => ({ type: 'judge', about: converted.get(sha256)!, conversion: made.get(sha256)!, pictures: Number(values.pictures) })), { jobs: JOBS, timeout: 2 * TIMEOUT }, (task, answer) => {
+    if (task.type !== 'judge') return;
+    if (typeof answer === 'string') failed(task.about, 'crashed', `comparing: ${answer}`);
+    else results.push(answer as Result);
+  });
   return { results: results.sort((a, b) => a.score - b.score || a.path.localeCompare(b.path)), converted };
 }
 

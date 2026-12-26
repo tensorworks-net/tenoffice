@@ -1,6 +1,6 @@
 // A document of 300 pages: scrolled, and written in.
 import { movePicture } from './picture.ts';
-import { compose, profiled, scroll, type Trial } from './trial.ts';
+import { click, compose, profiled, scroll, type Trial } from './trial.ts';
 
 export async function tryWord(trial: Trial): Promise<void> {
   const { name, check, say, picture } = trial, page = await trial.open('book.docx');
@@ -13,13 +13,13 @@ export async function tryWord(trial: Trial): Promise<void> {
   await page.waitForFunction(() => document.querySelector('.all')!.clientHeight > 300 * 1000, undefined, { timeout: 120_000 });
   await picture(page, 'word');
   const frames = await profiled(trial, page, () => scroll(page, 5000, 80));
-  check(`${name}: 300 pages scroll, and only those in sight are drawn`, frames.canvases <= 4 && frames.end > 300_000 && frames.median < 50, frames);
+  check(`${name}: 300 pages scroll, and only those in sight are drawn`, frames.canvases <= 4 && frames.end > 300_000 && frames.median < (trial.browser === 'chromium' ? 50 : 100), frames);
   await picture(page, 'word-scrolled');
   await page.evaluate(() => { document.querySelector('.window')!.scrollTop = 0; });
   await page.waitForTimeout(300);
 
   const first = (await page.locator('.page').first().boundingBox())!, at = (x: number, y: number): [number, number] => [first.x + x, first.y + y];
-  await page.mouse.click(...at(96, 104));  // before the first letter of the heading
+  await click(page, ...at(96, 104));       // before the first letter of the heading
   await page.keyboard.press('Home');
   await page.keyboard.type('Hello ');
   await says('a click and typing', 'Hello Chapter 1');

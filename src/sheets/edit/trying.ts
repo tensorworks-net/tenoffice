@@ -55,7 +55,8 @@ const COMMANDS: Readonly<Record<string, Command>> = {
       { fill: { type: 'pattern', pattern: 'solid', color: { rgb: 'FF0000' } } },
     ]),
   ),
-  toggleFont: (book, on) => edit.toggleFont(book, on, 'italic'),
+  toggleText: (book, on) => edit.toggleText(book, on, 'italic'),
+  resizeText: (book, on, dice) => edit.resizeText(book, on, dice(2) ? 1 : -1),
   applyStyle: (book, on, dice) => edit.applyStyle(book, on, pick(dice, ['Normal', 'Good', 'Heading 1'])),
   changeDecimals: (book, on, dice) => edit.changeDecimals(book, on, dice(2) ? 1 : -1),
   setBorders: (book, on, dice) => edit.setBorders(
@@ -64,7 +65,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   mergeCells: (book, on, dice) => edit.mergeCells(book, on, pick(dice, ['all', 'across', 'center'])),
   unmergeCells: (book, on) => edit.unmergeCells(book, on),
   setLink: (book, on) => edit.setLink(book, on, { url: 'https://example.org' }),
-  removeLinks: (book, on) => edit.removeLinks(book, on),
+  noLink: (book, on) => edit.setLink(book, on, null),
   paste: (book, on, dice, context) => {
     const clip = edit.copy(book, anySelection(book, dice), context);
     const what = pick(dice, ['all', 'all', 'allWithWidths', 'values', 'formats', 'formulas', 'comments', 'validations'] as const);
@@ -110,9 +111,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   filterByCell: (book, on, _, context) => edit.filterByCell(book, on, 'value', context),
   textToColumns: (book, on, dice) => edit.textToColumns(book, on, { delimiters: [pick(dice, ['a', '-', 'e'])] }),
   removeDuplicates: (book, on, _, context) => edit.removeDuplicates(book, on, context),
-  replace: (book, on, _, context) => edit.replaceInCells(
-    book, on, edit.findCells(book, on, { text: 'a' }, context), { text: 'a' }, { text: 'bb' }, context,
-  ),
+  replaceAll: (book, on, _, context) => edit.replaceAll(book, on, { text: 'a' }, { text: 'bb' }, context),
   createTable: (book, on, dice, context) => edit.createTable(book, on, dice(2) ? {} : { header: !dice(2) }, context),
   resizeTable: (book, on, dice) => edit.resizeTable(book, on, anyRange(dice, parseCell(on.active))),
   toggleTotals: (book, on, _, context) => edit.toggleTotals(book, on, context),
@@ -133,6 +132,8 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   addComment: (book, on, dice) => edit.addComment(
     book, on, { text: 'hm', author: pick(dice, ['Ann', 'Bob']), date: new Date(0) }, !dice(2),
   ),
+  resolveComment: (book, on, dice) => edit.resolveComment(book, on, pick(dice, book.sheets[on.path[1] as number]!.comments ?? [])?.id ?? '', !dice(3)),
+  replyToComment: (book, on, dice) => edit.replyToComment(book, on, pick(dice, book.sheets[on.path[1] as number]!.comments ?? [])?.id ?? '', { text: 'so', author: 'Ann', date: new Date(0) }),
   removeComment: (book, on, dice) => {
     const { comments = [] } = book.sheets[on.path[1] as number]!;
     return edit.removeComment(book, on, comments[dice(comments.length)]?.id ?? '');

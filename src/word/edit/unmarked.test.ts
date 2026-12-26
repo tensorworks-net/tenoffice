@@ -36,7 +36,7 @@ test('a caption, a paragraph moved down, columns', () => {
 
 test('all of it is selected and marked, and no more than it is written over', () => {
   expect(done(start, addBookmark(start, at(start, '[d]'), 'b')).text).toBe('ab…\n[c…|<bookmarkStart>d<bookmarkEnd>…]\nef');
-  expect(done(start, addComment(start, at(start, '[d]'), { author: 'A' }, 'so')).text).toBe('ab…\n[c…|<commentStart>d<commentEnd>…]\nef');
+  expect(done(start, addComment(start, at(start, '[d]'), { author: 'A', text: 'so' })).text).toBe('ab…\n[c…|<commentStart>d<commentEnd>…]\nef');
   expect(tab(start, at(start, '|c')).selection).toEqual(select(at(start, '|d').focus.path, 0, 1));
   expect(done(start, overtype(start, at(start, '|d'), 'x')).text).toBe('ab…\n[c…|x…]\nef');
   expect(endsOf(document([paragraph('a'), open('bc')]), ['body'])[1].offset).toBe(4);
@@ -44,7 +44,7 @@ test('all of it is selected and marked, and no more than it is written over', ()
 
 test('a control is taken away behind it, tracked or not', () => {
   const held = document([open('ab'), { type: 'controlStart', kind: 'richText', block: true } as ControlStart & Block, paragraph('c'), { type: 'controlEnd', block: true }, paragraph('d')]);
-  const edit = { ops: removeControl(held, controlsAt(held, at(held, '|c'))[0]!.path), selection: at(held, '|c') }, recorded = done(held, tracked(held, edit.selection, edit, { author: 'A' }));
+  const edit = removeControl(held, at(held, '|c'), controlsAt(held, at(held, '|c'))[0]!.path), recorded = done(held, tracked(held, edit.selection, edit, { author: 'A' }));
   expect(done(held, edit).text).toBe('ab\nc\nd');
   expect(done(recorded.document, acceptRevisions(recorded.document, recorded.selection)).text).toBe('ab\nc\nd');
 });

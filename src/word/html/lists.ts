@@ -12,6 +12,7 @@ import type { List, ListDefinition, ListLevel } from '../model.ts';
 import { formatNumber } from '../resolve/number-format.ts';
 import { characterOf, fontOf, type Mutable } from './look.ts';
 import type { WebItem } from './web-word.ts';
+import { WORD_FORMATS } from './word-numbers.ts';
 
 export const LEVELS = 9, STEP = 36, HANG = 18;
 
@@ -182,10 +183,6 @@ export class Lists {
   }
 }
 
-const WORD_FORMATS: Readonly<Record<string, string>> = {
-  bullet: 'bullet', 'alpha-lower': 'lowerLetter', 'alpha-upper': 'upperLetter', 'roman-lower': 'lowerRoman', 'roman-upper': 'upperRoman', 'arabic-leading-zero': 'decimalZero', image: 'bullet', none: 'none',
-  ordinal: 'ordinal', 'text': 'cardinalText', 'ordinal-text': 'ordinalText', 'hebrew': 'hebrew1',
-};
 function wordLevel(own: Style, level: number): ListLevel {
   const bare = own['mso-level-number-format'] === 'bullet' && own['font-family'] === undefined ? entryOf(WITHOUT_FONT, unquote(own['mso-level-text'] ?? '')) : undefined;
   const format = entryOf(WORD_FORMATS, own['mso-level-number-format'] ?? '') ?? 'decimal', text = own['mso-level-text'], start = cssLength(own['margin-left']), first = cssLength(own['text-indent']), font = fontOf(own['font-family']);

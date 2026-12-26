@@ -16,7 +16,7 @@ import { Replica, type Anchor, type Inside, type Made, type PlaceIn, type Replic
 import type { CellPlace } from '../../core/edit/grids.ts';
 import { BASE, type Id, type Sequence } from '../../core/edit/sequence.ts';
 import { sheetName } from '../create.ts';
-import { Grid, type GridEdit } from '../grid.ts';
+import { Grid, placesOf, type GridEdit } from '../grid.ts';
 import type { Cell, Sheet, Workbook } from '../model.ts';
 import { axisOf } from './axis.ts';
 import { canonical, leadsElsewhere, LOST, shown, type Axes, type Kind, type Structure, type Where } from './canonical.ts';
@@ -24,6 +24,7 @@ import { grids, type SheetGrids } from './cells.ts';
 import { fits } from './fits.ts';
 import { countingAt, originAt, textsIn } from './texts.ts';
 import { reuniting } from './apart.ts';
+import { meanwhile } from './ends.ts';
 import { carriedText, type CellId } from './carried.ts';
 
 type Reading = (text: string, kind: Kind, where: Where, path: Path) => string;
@@ -227,9 +228,19 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     // A list cannot look at the document in between. So if thousands of rows are deleted, what refers to them is only
     // written anew after the last.
     const list: readonly Op[] = Array.isArray(ops) ? ops : [];
-    let next = 0;
+    const follow = (): unknown => done.push(...this.#follow(this.#replica.done()));
+    let next = 0, wanted: Workbook | undefined; // lines came in beside some that are gone: the workbook as who puts them in sees it
     for (const op of ops) {
       const before = this.#shown, following = list[++next];
+      if (movesLines(op)) {
+        if (wanted) yield* this.#meanwhile(wanted, follow);
+        wanted = undefined;
+        if (isWithReferences(list, next) && this.#isBesideGone(op)) {
+          follow();
+          wanted = this.#shown;
+        }
+      }
+      wanted &&= apply(wanted, op);
       if (isGridOrList(op.path) && 'set' in op) {
         throw new TypeError(`${op.path.join('/')} is not set as a whole, but changed by its own edits`);
       }
@@ -238,25 +249,62 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
         this.#structure ??= this.#look();
         if (op.remove) yield { ...op, insert: [] };
         if (op.insert.length) yield this.#translateSheets({ ...op, remove: 0 });
-      } else if ('edit' in op && 'follows' in (op.edit as GridEdit)) continue; // that is what `#differences` are
-      else yield this.#translateOp(op);
+      } else if (follows(op)) continue;    // that is what `#differences` are
+      else yield this.#translateOp(op, wanted !== undefined);
       if (movesLines(op) && following && movesLines(following)) continue;
-      done.push(...this.#follow(this.#replica.done()));
+      follow();
       // Where a condition is has changed, but not what it says: that is said once more, for it counts from there. The same
       // goes for the end of a picture, or if it is from now on sized with its cells.
       const item = this.#structure && 'set' in op ? countingAt(op.path) : undefined;
       for (const { path, text } of item ? textsIn(get(before, item), item, before) : []) {
         if (op.path.every((key, i) => path[i] === key) || get(this.#shown, path) === text) continue;
         yield this.#translateOp({ path, set: text });
-        done.push(...this.#follow(this.#replica.done()));
+        follow();
       }
+    }
+    if (wanted) yield* this.#meanwhile(wanted, follow);
+  }
+
+  // Whether rows or columns are to come in where some are gone that a range may still know as its end.
+  #isBesideGone({ path, edit }: EditOp): boolean {
+    const own = edit as GridEdit, sheet = this.#sheetAt(path);
+    if (!('insert' in own) || sheet === undefined) return false;
+    const sequence = this.#replica.sequence(propertyId(propertyId(sheet, 'grid'), own.insert));
+    return sequence !== undefined && placesOf(own).some(([at]) => {
+      const { before } = sequence.gapAt(at);
+      return before !== null && !sequence.find(before).run.visible;
+    });
+  }
+
+  // What would say something else now than for who has put in lines (ends.ts), as it is meanwhile.
+  *#meanwhile(wanted: Workbook, follow: () => unknown): Generator<Op> {
+    for (const { path, text, kind } of textsIn(wanted, [], wanted)) {
+      if (kind === 'title' || get(this.#shown, path) === text) continue;
+      yield this.#translateOp({ path, set: text }, true);
+      follow();
+    }
+    for (const [i, { grid }] of wanted.sheets.entries()) {
+      const path = [...SHEETS, i, 'grid'], seen = get(this.#shown, path) as Grid, own = get(this.#replica.document, path) as Grid;
+      const sheet = this.#sheetAt(path), cells: [number, number, Cell][] = [];
+      grid.eachFormula((row, column, cell) => {
+        const now = seen.cell(row, column), was = own.cell(row, column)?.formula, { formula } = cell;
+        if (!now || (now.formula === formula && now.array === cell.array && sameTable(now, cell))) return;
+        cells.push([row, column, {
+          ...inCell(cell, (text, kind) => this.#canonical(text, kind, { sheet })),
+          ...(formula !== undefined && was !== undefined && { formula: meanwhile(was, formula, 'formula', { sheet }, this.#structure!) }),
+        }]);
+      });
+      if (!cells.length) continue;
+      yield { path, edit: { cells } satisfies GridEdit };
+      follow();
     }
   }
 
-  #translateOp(op: Op): Op {
+  // `isMeanwhile`: it is only what comes of lines that came in, not something that somebody has written.
+  #translateOp(op: Op, isMeanwhile = false): Op {
     if (!this.#structure || 'delta' in op || 'move' in op) return op;
     const { path } = op, sheet = this.#sheetAt(path);
-    if ('set' in op) return { path, set: this.#canonicalValue(op.set, path, sheet) };
+    if ('set' in op) return { path, set: this.#canonicalValue(op.set, path, sheet, true, isMeanwhile) };
     if ('at' in op) return { ...op, insert: op.insert.map((item, i) => this.#canonicalValue(item, [...path, op.at + i], sheet, false)) };
     const edit = op.edit as GridEdit;
     if (!('cells' in edit)) return op;
@@ -275,12 +323,15 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
 
   // What is written as it was seen has not changed, even if something it refers to is missing at the moment. Except that
   // the same formula means something else if its condition is to be elsewhere.
-  #canonicalValue(value: unknown, path: Path, sheet: ObjectId | undefined, isKnown = true): unknown {
+  #canonicalValue(value: unknown, path: Path, sheet: ObjectId | undefined, isKnown = true, isMeanwhile = false): unknown {
     const own = this.#replica.document, seen = this.#shown;
     const isSame = (text: string, kind: Kind, { ranges }: Where, at: Path): boolean => get(seen, at) === text &&
       (!isCounted(kind) || (ranges?.shown === originAt(seen, at)?.text && ranges?.canonical === originAt(own, at)?.text));
-    return convert(value, path, sheet, seen, originAt(seen, path)?.text, originAt(own, path)?.text, (text, kind, where, at) =>
-      isKnown && isSame(text, kind, where, at) ? (get(own, at) as string) : this.#canonical(text, kind, where), 'shown');
+    return convert(value, path, sheet, seen, originAt(seen, path)?.text, originAt(own, path)?.text, (text, kind, where, at) => {
+      if (isKnown && isSame(text, kind, where, at)) return get(own, at) as string;
+      const was = isMeanwhile ? get(own, at) : undefined;
+      return typeof was === 'string' ? meanwhile(was, text, kind, where, this.#structure!) : this.#canonical(text, kind, where);
+    }, 'shown');
   }
 
   #translateSheets(op: Extract<Op, { at: number }>): Op {
@@ -389,7 +440,15 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
   }
 }
 
-const movesLines = (op: Op): boolean => 'edit' in op && ('insert' in (op.edit as GridEdit) || 'delete' in (op.edit as GridEdit));
+type EditOp = Extract<Op, { edit: unknown }>;
+const movesLines = (op: Op): op is EditOp => 'edit' in op && ('insert' in (op.edit as GridEdit) || 'delete' in (op.edit as GridEdit));
+const follows = (op: Op): boolean => 'edit' in op && 'follows' in (op.edit as GridEdit);
+
+// Whether what lines do to references comes with them, in the operations from this one on (`shiftReferences`).
+function isWithReferences(ops: readonly Op[], from: number): boolean {
+  const next = ops.slice(from).find((op) => follows(op) || movesLines(op));
+  return next !== undefined && follows(next);
+}
 
 // ---- the workbook everyone started from ----
 

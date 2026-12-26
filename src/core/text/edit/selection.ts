@@ -85,6 +85,15 @@ export function settle(text: RichText, offset: number): number | undefined {
   return next < 0 ? undefined : blockStarts(text)[next]!;
 }
 
+// What a command gives that changes something else than what is selected, which may also be drawings or cells.
+export const keeping = <S>(document: unknown, selection: S, ops: readonly Op[]): Edit<S> =>
+  ({ ops, selection: ops.length && isInText(selection) ? { ...selection, ...mapSelection(selection, ops, document) } : selection });
+
+function isInText(selection: unknown): selection is TextSelection {
+  const { anchor, focus } = (selection ?? {}) as Partial<TextSelection>;
+  return anchor?.offset !== undefined && focus?.offset !== undefined;
+}
+
 // The selection after operations that did not mean to move it. What is put in at its ends becomes part of it. If what it is
 // in goes, it is where that was, for which the document as it was is needed.
 export function mapSelection(selection: TextSelection, ops: readonly Op[], document?: unknown): TextSelection {

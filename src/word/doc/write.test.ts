@@ -173,6 +173,12 @@ it('reads a height of lines below nothing as an exact one, even where it is said
   data[at + 4] = 1;
   expect(read(data).body.blocks[0]).toMatchObject({ props: { lineSpacing: { exactly: 14 } } });
 });
+it('marks the fields that only mark something, as programs show their code otherwise', () => {
+  const field = (instruction: string): Uint8Array => write(createDocument(text(paragraph([embed({ type: 'fieldStart', instruction }), embed({ type: 'fieldEnd' }), run('b')]))));
+  const marked = (instruction: string): boolean => Buffer.from(field(instruction)).includes(Buffer.from([0x02, 0x08, 0x81]));
+  expect([marked('XE "a"'), marked('PAGE')]).toEqual([true, false]);
+  expect(read(field('XE "a"')).body.blocks[0]).toMatchObject({ content: [{ embed: { type: 'fieldStart', instruction: 'XE "a"' } }, { embed: { type: 'fieldEnd' } }, { text: 'b' }] });
+});
 it('keeps that lines are at least 0 high, which is not to say nothing where the style has another height', () => {
   expect(read(write(createDocument(text(paragraph('a', { lineSpacing: { atLeast: 0 } }))))).body.blocks[0]).toMatchObject({ props: { lineSpacing: { atLeast: 0 } } });
 });

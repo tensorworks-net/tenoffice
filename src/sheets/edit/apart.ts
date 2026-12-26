@@ -1,16 +1,18 @@
-// Two sides have worked on a workbook without hearing of each other, for days perhaps, and are together again. Every value has found its cell,
-// and yet it is not always what a person would call right:
+// Two sides have worked on a workbook without hearing of each other, for days perhaps, and are together again. Every value has
+// found its cell, and yet it is not always what a person would call right:
 //
-// - Both have gone on with the same list, and written their next entries into the first empty rows below it, which are the same rows. The later
-//   of two values counts, so of one side's entries nothing would be left, or half of one would stand beside half of another.
-// - Both have deleted rows, and one has sorted them before. A row is deleted together with what is in it. So two that meant the same row, with
-//   something else in it for each, delete one row for two entries; or for one entry two rows, and with them one that nobody meant.
+// - Both have gone on with the same list, and written their next entries into the first empty rows below it, which are the same
+//   rows. The later of two values counts, so of one side's entries nothing would be left, or half of one would stand beside half
+//   of another.
+// - Both have deleted rows, and one has sorted them before. A row is deleted together with what is in it. So two that meant the
+//   same row, with something else in it for each, delete one row for two entries; or for one entry two rows, and with them one
+//   that nobody meant.
 // - Both have moved the same entry. It is in one place, and the row that was made for it in the other is empty.
 //
 // Whoever comes back puts that right, with a change like any other: all see it, and it can be undone.
 import type { Op, Path } from '../../core/document/op.ts';
 import type { ObjectId } from '../../core/edit/change.ts';
-import type { CellPlace, CellState } from '../../core/edit/grids.ts';
+import type { CellPlace } from '../../core/edit/grids.ts';
 import type { Side, SideOf } from '../../core/edit/reuniting.ts';
 import { BASE, type Id } from '../../core/edit/sequence.ts';
 import type { Entry } from '../../core/edit/state.ts';
@@ -20,7 +22,7 @@ import { MAX_ROWS, WHOLE_SHEET, type Grid, type GridEdit } from '../grid.ts';
 import type { Cell, Sheet } from '../model.ts';
 import { parseRange, rangeName } from '../refs.ts';
 import type { CellId } from './carried.ts';
-import { cellOf, type SheetGrids } from './cells.ts';
+import { cellOf, type CellRegister, type SheetGrids } from './cells.ts';
 import { keyOf, rowsOf, type Key } from './places.ts';
 import type { CellChange } from './selection.ts';
 
@@ -35,11 +37,10 @@ export interface Whole {
 
 // What has to be done, one after the other: each looks at what has become of it.
 export function* reuniting(whole: Whole): Generator<Op> {
-  const written = Map.groupBy(whole.grids.cells(), ({ grid }) => grid);
   for (const grid of [...whole.grids.changed()]) {
     const found = whole.sheet(grid);
     if (!found) continue;
-    const homes = new Homes(whole, grid, written.get(grid) ?? []), edits = function* (): Generator<GridEdit> {
+    const homes = new Homes(whole, grid), edits = function* (): Generator<GridEdit> {
       yield* takingAway(whole, grid, homes);
       yield* bringingBack(whole, grid, homes);
     };
@@ -53,15 +54,13 @@ export function* reuniting(whole: Whole): Generator<Op> {
 const hasContent = ({ format: _, ...content }: Cell): boolean => !isEmpty(content);
 
 class Homes {
-  readonly states: readonly CellState[];   // of the cells in which somebody has written
   readonly #whole: Whole;
   readonly #grid: ObjectId;
-  readonly #byName: ReadonlyMap<string, CellState>;
+  readonly #written: ReadonlyMap<Key, ReadonlyMap<Key, CellRegister>>; // of the cells in which somebody has, by row and column
   readonly #deleted = new Map<Key, { readonly column: Id; readonly length: number; readonly side: Side }[]>();
 
-  constructor(whole: Whole, grid: ObjectId, states: readonly CellState[]) {
-    [this.#whole, this.#grid, this.states] = [whole, grid, states];
-    this.#byName = new Map(states.map((state) => [[...state.row, ...state.column].join('.'), state]));
+  constructor(whole: Whole, grid: ObjectId) {
+    [this.#whole, this.#grid, this.#written] = [whole, grid, whole.grids.registers(grid)];
     for (const { by, op } of whole.grids.carries(grid).all()) {
       for (const { home: [row, column], length } of op.goes ? rowsOf(op.carry) : []) {
         const all = this.#deleted.get(keyOf(row)), one = { column, length, side: whole.sideOf(by) };
@@ -82,28 +81,42 @@ class Homes {
   }
 
   // What would be in a cell without one side.
-  without({ parts }: CellState, whose: Side): Cell | undefined {
+  without({ parts }: CellRegister, whose: Side): Cell | undefined {
     return cellOf(Object.fromEntries(Array.from(parts, ([part, entries]) => [part, this.last(entries, (side) => side !== whose)])));
   }
 
-  // What is to be there of something that is in a cell: all of it, nothing if somebody has deleted it, or what one side has written into the
-  // empty cell where the other one has deleted something else.
+  // What is to be there of something that is in a cell: all of it, nothing if somebody has deleted it, or what one side has
+  // written into the empty cell where the other one has deleted something else.
   living(home: CellId, cell: Cell): Cell | undefined {
     const [side, ...others] = this.deletedBy(home);
     if (!side) return cell;
-    const state = this.stateOf(home), entries = state?.parts.get('content');
-    const wrote = (whose: Side): boolean => this.last(entries, (one) => one === whose) !== undefined;
-    const isOther = side !== 'known' && others.every((one) => one === side) && !wrote('known') && wrote(side) && wrote(side === 'mine' ? 'theirs' : 'mine');
-    return isOther ? this.without(state!, side) : undefined;
+    const state = this.stateOf(home), wrote = (whose: Side): boolean => state !== undefined && this.wrote(state.parts, whose);
+    const isOnly = side !== 'known' && others.every((one) => one === side), isTwice = wrote('mine') && wrote('theirs') && !wrote('known');
+    return isOnly && isTwice ? this.without(state!, side) : undefined;
   }
 
-  stateOf([row, column]: CellId): CellState | undefined {
-    return this.#byName.get([...row, ...column].join('.'));
+  wrote(parts: CellRegister['parts'], whose: Side): boolean {
+    return this.last(parts.get('content'), (side) => side === whose) !== undefined;
+  }
+
+  stateOf([row, column]: CellId): CellRegister | undefined {
+    return this.#written.get(keyOf(row))?.get(keyOf(column));
+  }
+
+  rowOf([row]: CellId): CellRegister[] {
+    return [...this.#written.get(keyOf(row))?.values() ?? []];
+  }
+
+  rows(): CellRegister[][] {
+    return Array.from(this.#written.values(), (cells) => [...cells.values()]);
   }
 
   // Whether both sides have put something into these cells of a row, which were empty, and not the same.
-  isCrowded(states: readonly CellState[]): boolean {
-    const contents = states.map(({ parts }) => (['known', 'mine', 'theirs'] as const).map((whose) => this.last(parts.get('content'), (side) => side === whose)));
+  isCrowded(states: readonly CellRegister[]): boolean {
+    // There is what was there in the beginning, and then something of each side. That is not so in most of 200,000 cells.
+    if (!states.some(({ parts }) => (parts.get('content')?.length ?? 0) > 2)) return false;
+    const contents = states.map(({ parts }) => (['known', 'mine', 'theirs'] as const)
+      .map((whose) => this.last(parts.get('content'), (side) => side === whose)));
     return !contents.some(([known]) => known) && contents.some(([, mine, theirs]) => mine && theirs && !equal(mine, theirs));
   }
 
@@ -128,8 +141,8 @@ function* takingAway({ grids, sideOf, at }: Whole, grid: ObjectId, homes: Homes)
   for (const { by, op } of carries.all()) for (const { home, place, length } of rowsOf(op.carry)) {
     const [row, [client, first]] = home;
     if (!op.goes) {
-      const isMade = sideOf(by) !== 'known' && place[0][0] !== BASE && columns.some((i) => i < length && grids.contentOf(grid, [row, [client, first + i]]));
-      if (isMade) rows.set(keyOf(place[0]), { row: place[0], isMade });
+      const isFilled = (): boolean => columns.some((i) => i < length && grids.contentOf(grid, [row, [client, first + i]]));
+      if (sideOf(by) !== 'known' && place[0][0] !== BASE && isFilled()) rows.set(keyOf(place[0]), { row: place[0], isMade: true });
       continue;
     }
     for (let done = 0, count: number; done < length; done += count) {
@@ -148,9 +161,10 @@ function* takingAway({ grids, sideOf, at }: Whole, grid: ObjectId, homes: Homes)
 // ---- and those that are missing ----
 
 function* bringingBack({ grids, at, moved }: Whole, grid: ObjectId, homes: Homes): Generator<GridEdit> {
-  const carries = grids.carries(grid), { now } = carries, rows = new Map<Key, { readonly row: Id; readonly cells: (readonly [home: CellId, column: Id, cell: Cell])[] }>();
+  const carries = grids.carries(grid), rows = new Map<Key, { readonly row: Id; readonly cells: [home: CellId, column: Id, cell: Cell][] }>();
   for (const [[row, column], cell] of grids.waiting(grid)) {
-    const home = now.homeOf([row, column]), living = hasContent(cell) && !at(grid, 'rows', row).isThere && at(grid, 'columns', column).isThere ? homes.living(home, cell) : undefined;
+    if (!hasContent(cell) || at(grid, 'rows', row).isThere || !at(grid, 'columns', column).isThere) continue;
+    const home = carries.now.homeOf([row, column]), living = homes.living(home, cell);
     if (!living) continue;
     const key = keyOf(row), known = rows.get(key);
     if (known) known.cells.push([home, column, living]);
@@ -158,7 +172,7 @@ function* bringingBack({ grids, at, moved }: Whole, grid: ObjectId, homes: Homes
   }
   for (const { row, cells } of rows.values()) {
     // Both have written in it: then there are two of them.
-    const states = cells.flatMap(([home]) => homes.stateOf(home) ?? []), isTwice = homes.isCrowded(states) && !cells.some(([home]) => homes.deletedBy(home).length);
+    const isTwice = homes.isCrowded(cells.flatMap(([home]) => homes.stateOf(home) ?? [])) && !cells.some(([home]) => homes.deletedBy(home).length);
     const { index } = at(grid, 'rows', row);
     yield { insert: 'rows', at: index, count: isTwice ? 2 : 1 };
     yield { cells: cells.flatMap(([home, column, cell]) => {
@@ -181,30 +195,47 @@ interface Written {
 }
 interface Crowded { readonly row: number; readonly cells: readonly Written[]; readonly gone: Side | undefined }
 
-// Those that were empty and in which both sides have put different things into the same cell, in order, and all that the others have begun.
-function crowdedIn({ grids }: Whole, grid: ObjectId, homes: Homes): { readonly crowded: readonly Crowded[]; readonly begun: ReadonlySet<number> } {
-  const crowded: Crowded[] = [], begun = new Set<number>();
-  for (const all of Map.groupBy(homes.states, ({ row }) => keyOf(row)).values()) {
-    const wrote = (whose: Side): boolean => all.some(({ parts }) => homes.last(parts.get('content'), (side) => side === whose));
-    const cells = wrote('theirs') && !wrote('known') ? all.flatMap((state): Written[] => {
-      const home: CellId = [state.row, state.column], place = grids.placeOf(grid, ...home);
+// Rows that were empty until somebody wrote in them. What it was that they wrote is still together, and nothing else is there.
+class Entries {
+  readonly #whole: Whole;
+  readonly #grid: ObjectId;
+  readonly #homes: Homes;
+
+  constructor(whole: Whole, grid: ObjectId, homes: Homes) {
+    [this.#whole, this.#grid, this.#homes] = [whole, grid, homes];
+  }
+
+  // Those in which both sides have written, and not the same.
+  crowded(): Crowded[] {
+    const all = this.#homes.rows().flatMap((states) => (this.#homes.isCrowded(states) ? this.#entryOf(states) ?? [] : []));
+    return all.sort((a, b) => a.row - b.row);
+  }
+
+  // Whether what is in a row has been begun by the others.
+  isTheirs(row: number): boolean {
+    const [first] = this.#homes.inRow(row), states = first && this.#homes.rowOf(first.home);
+    return states !== undefined && states.some(({ parts }) => this.#homes.wrote(parts, 'theirs')) && this.#entryOf(states)?.row === row;
+  }
+
+  #entryOf(states: readonly CellRegister[]): Crowded | undefined {
+    const homes = this.#homes, cells = states.some(({ parts }) => homes.wrote(parts, 'known')) ? [] : states.flatMap((state): Written[] => {
+      const home: CellId = [state.row, state.column], place = this.#whole.grids.placeOf(this.#grid, ...home);
       return place ? [{ home, place, mine: homes.without(state, 'theirs'), theirs: homes.without(state, 'mine') }] : [];
-    }) : [];
-    const gone = cells.flatMap(({ home }) => homes.deletedBy(home))[0];
+    });
     const row = cells[0]?.place.row;
     // What nobody has touched was there before.
-    if (row === undefined || cells.some(({ place }) => place.row !== row) || homes.inRow(row).some(({ home }) => !homes.stateOf(home))) continue;
-    begun.add(row);
-    if (homes.isCrowded(all)) crowded.push({ row, cells, gone });
+    if (row === undefined || cells.some(({ place }) => place.row !== row) || homes.inRow(row).some(({ home }) => !homes.stateOf(home))) return undefined;
+    return { row, cells, gone: cells.flatMap(({ home }) => homes.deletedBy(home))[0] };
   }
-  return { crowded: crowded.sort((a, b) => a.row - b.row), begun };
 }
 
 function* makingRoom(whole: Whole, grid: ObjectId, homes: Homes): Generator<Op> {
-  const { crowded, begun } = crowdedIn(whole, grid, homes), blocks: Crowded[][] = [], { path } = whole.sheet(grid)!;
-  const put = (place: CellPlace, home: CellId, cell: Cell | undefined): CellChange => [place.row, place.column, cell ? whole.moved(grid, cell, home, place) : null];
+  const entries = new Entries(whole, grid, homes), crowded = entries.crowded(), blocks: Crowded[][] = [], { path } = whole.sheet(grid)!;
+  const put = (place: CellPlace, home: CellId, cell: Cell | undefined): CellChange =>
+    [place.row, place.column, cell ? whole.moved(grid, cell, home, place) : null];
   // One side has deleted the row meanwhile, and for the other there was something else in it.
-  const single = crowded.flatMap(({ cells, gone }) => (gone ? cells.map(({ home, place, mine, theirs }) => put(place, home, gone === 'mine' ? theirs : mine)) : []));
+  const single = crowded.flatMap(({ cells, gone }) =>
+    (gone ? cells : []).map(({ home, place, mine, theirs }) => put(place, home, gone === 'mine' ? theirs : mine)));
   if (single.length) yield { path: [...path, 'grid'], edit: { cells: single } satisfies GridEdit };
   for (const one of crowded.filter(({ gone }) => !gone)) {
     if (blocks.at(-1)?.at(-1)?.row === one.row - 1) blocks.at(-1)!.push(one);
@@ -214,7 +245,7 @@ function* makingRoom(whole: Whole, grid: ObjectId, homes: Homes): Generator<Op> 
   for (const block of blocks.reverse()) {
     const first = block[0]!.row, { length: count } = block;
     let end = first + count;
-    while (begun.has(end)) end++;          // the others went on, and what they wrote stays together
+    while (entries.isTheirs(end)) end++;   // they went on, and what they wrote stays together
     if (end + count > MAX_ROWS) continue;
     yield { path: [...path, 'grid'], edit: { insert: 'rows', at: end, count } satisfies GridEdit };
     const cells = block.flatMap(({ cells }, i) => cells.flatMap(({ home, place, mine, theirs }) =>
@@ -222,8 +253,9 @@ function* makingRoom(whole: Whole, grid: ObjectId, homes: Homes): Generator<Op> 
     yield { path: [...path, 'grid'], edit: { cells } satisfies GridEdit };
     // A table that has grown with them has them all.
     for (const [i, table] of (whole.sheet(grid)!.sheet.tables ?? []).entries()) {
-      const range = parseRange(table.range), isPart = range && !table.totals && range.top < first && range.bottom >= first && range.bottom < end + count;
-      if (isPart) yield { path: [...path, 'tables', i, 'range'], set: rangeName({ ...range, bottom: end + count - 1 }) };
+      const range = table.totals ? undefined : parseRange(table.range);
+      const hasGrown = range && range.top < first && range.bottom >= first && range.bottom < end + count;
+      if (hasGrown) yield { path: [...path, 'tables', i, 'range'], set: rangeName({ ...range, bottom: end + count - 1 }) };
     }
   }
 }

@@ -81,6 +81,14 @@ test('a shape that was only moved is what it was, moved, unless it shows what is
   expect((paint(withShapes(moved(window))).at(-1) as GroupItem).transform).toBeUndefined();
 });
 
+test('and it is the same item as long as it stays there, whatever else is changed', () => {
+  const [one, other] = [box('2', { fill: red, text: richText('Here') }), box('3', { fill: red })], moved = { ...one, frame: { ...one.frame!, x: one.frame!.x + 50 } };
+  paint(withShapes(one, other));
+  const [was] = paint(withShapes(moved, other)).slice(-2), [is, changed] = paint(withShapes(moved, { ...other, text: richText('A letter') })).slice(-2);
+  expect(is).toBe(was);
+  expect(changed).not.toBe(was);
+});
+
 test('the background stays the same item while shapes change', () => {
   const [before] = paint(withShapes(box('2', { fill: red }))), [after] = paint(withShapes(box('2')));
   expect(before!.source).toBe('background');
@@ -103,6 +111,11 @@ test('fields show the number of their slide, and today where that is known', () 
   expect(['datetime1', 'datetime2', 'datetime3', 'datetime5', 'datetime7', 'datetime8', 'datetime10', 'datetime13', 'other'].map(show)).toEqual(
     ['10/12/2027', 'Tuesday, October 12, 2027', '12 October 2027', '12-Oct-27', 'Oct-27', '10/12/2027 4:28 PM', '16:28', '4:28:34 PM', 'then']);
   expect(fieldText({ type: 'field', field: 'datetime1', text: 'then' }, 1, undefined)).toBe('then');
+  // In the language of the text, if there is one
+  const said = (language: string) => [1, 3, 4].map((kind) => fieldText({ type: 'field', field: `datetime${kind}`, text: '' }, 1, now, language));
+  expect(['da-DK', 'de-DE', 'en-GB', 'x'].map(said)).toEqual([
+    ['12.10.2027', '12. oktober 2027', '12. oktober 2027'], ['12.10.2027', '12. Oktober 2027', '12. Oktober 2027'], ['12/10/2027', '12 October 2027', '12 October 2027'], ['10/12/2027', '12 October 2027', 'October 12, 2027'],
+  ]);
 });
 
 test('pages are the slides that are not hidden', () => {

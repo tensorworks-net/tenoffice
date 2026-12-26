@@ -13,9 +13,9 @@ import { writeWidths } from '../../src/core/fonts/office-fonts.ts';
 import { LETTERINGS } from '../../src/core/fonts/letterings.ts';
 import { writeLetters, writePairs } from '../../src/core/fonts/office-letters.ts';
 import { entryOf } from '../../src/core/entries.ts';
-import { readKerning, writeKerning } from '../../src/core/fonts/office-pairs.ts';
 import { OFFICE_PAIRS } from '../../src/core/fonts/office-pairs-data.ts';
 import { OFFICE_PAIRS_MORE } from '../../src/core/fonts/office-pairs-more.ts';
+import { apart, type Pairs, pairsOf, writeKerning } from './letter-pairs.ts';
 
 // Fonts for which there is a free one with the same widths, and rare ones: only the height of their lines.
 const HEIGHTS = `Calibri, Cambria, Cambria Math, Arial, Arial Narrow, Times New Roman, Courier New, Georgia, Segoe UI, Segoe UI Light, Segoe UI Semilight, Segoe UI Semibold,
@@ -122,31 +122,25 @@ console.log(`${lettered.length} with letters of other scripts, ${lettered.join('
 // How close letters stand to each other, for those of which we know the widths. A page has some from the start: what new
 // documents are written in, and most old ones, whose free replacements know it themselves, but only when they have been loaded.
 const COMMON_PAIRS = ['calibri', 'arial', 'times new roman', 'aptos', 'aptos display'];
-const SAMPLE = `Thank you for your order. The oak has arrived from the forest and is as fine as we had hoped, so that we can begin with the frames this week. We expect to send the chairs on February 26. They
-travel in two crates and will be with you within five working days. You asked whether the seats could be woven in a darker shade. They can: enclosed are three samples, of which the middle one is closest to the table you
-already have. The Vice President of the Tokyo Yacht Club, Dr. P. Taylor-Wright, wrote: “Every year, we try to have a better one.” Total: 1,411.70. Wir danken Ihnen für Ihren Auftrag vom 17. März und freuen uns auf die
-Zusammenarbeit. Nous vous remercions de votre lettre et de votre commande. Le agradecemos su carta y le enviaremos los productos lo antes posible.`.split(/\s+/);
-const plainWidth = (font: FontFile): number => SAMPLE.reduce((sum, word) => sum + font.shape(word, { features: ['-kern', '-liga', '-clig', '-calt'] }).reduce((all, { advance }) => all + advance, 0), 0) / font.measures.unitsPerEm;
-const savedIn = (data: string): number[] => SAMPLE.map(readKerning(data));
-// By no more than a part of the width, word for word.
-const isNear = (data: string, other: string | undefined, most: number): boolean => {
-  const theirs = other && savedIn(other);
-  return !!theirs && savedIn(data).reduce((sum, one, i) => sum + Math.abs(one - theirs[i]!), 0) < most;
-};
+const NEAR = 0.0004;                       // of the size for each letter: a thousandth of the width
+const areNear = (some: readonly (Pairs | undefined)[], others: readonly (Pairs | undefined)[]): boolean =>
+  [0, 1, 2, 3].every((i) => !some[i] === !others[i] && (!some[i] || apart(some[i], others[i]!) < NEAR));
 
-const pairs = new Map<string, (string | undefined)[]>(), rare = new Map<string, string>(), usual = new Map<string, string>();
+const pairs = new Map<string, readonly (Pairs | undefined)[]>(), rare = new Map<string, string>(), usual = new Map<string, string>();
 for (const name of new Set([...COMMON_PAIRS, ...list(WIDTHS).map((one) => one.toLowerCase())])) {
-  const styles = found.get(name), regular = styles?.[0];
-  if (!regular) { const before = entryOf(OFFICE_PAIRS, name) ?? entryOf(OFFICE_PAIRS_MORE, name); if (before) (COMMON_PAIRS.includes(name) ? usual : rare).set(name, before); continue; }
-  const written = [0, 1, 2, 3].map((style) => (styles[style] ? writeKerning(styles[style]) : undefined)), wide = plainWidth(regular), isCommon = COMMON_PAIRS.includes(name);
-  pairs.set(name, written);
-  // The styles of the usual ones are like the regular one, so that they take less room.
-  const own = written.map((data, style) => (data === undefined || (style && (isNear(data, written[style === 3 ? 1 : 0] ?? written[0], 0.001 * wide) || (isCommon && data !== '-'))) ? '' : data));
-  const like = [...pairs].find(([other, theirs]) => other !== name && COMMON_PAIRS.includes(other) === isCommon && written[0] !== '-'
-    && theirs.every((data, i) => !data === !written[i] && (!data || isNear(written[i]!, data, 0.001 * wide))));
-  while (own.length > 1 && !own.at(-1)) own.pop();
-  if (own.join('') === '-' && own.length === 1) continue;
-  (isCommon ? usual : rare).set(name, like ? `=${like[0]}` : own.join('/'));
+  const styles = found.get(name), isCommon = COMMON_PAIRS.includes(name), to = isCommon ? usual : rare;
+  if (!styles?.[0]) {
+    const before = entryOf(OFFICE_PAIRS, name) ?? entryOf(OFFICE_PAIRS_MORE, name);
+    if (before) to.set(name, before);
+    continue;
+  }
+  const all = [0, 1, 2, 3].map((style) => styles[style] && pairsOf(styles[style]));
+  const like = [...pairs].find(([other, theirs]) => COMMON_PAIRS.includes(other) === isCommon && areNear(all, theirs));
+  pairs.set(name, all);
+  // Those that are nearly like the style that they are made of need not be said, and of the usual ones only the regular style is.
+  const own = all.map((one, style) => (one && style && (isCommon ? one.some(Boolean) : apart(one, all[style === 3 ? 1 : 0] ?? all[0]!) < NEAR) ? undefined : one));
+  const data = writeKerning(own, isCommon ? 32 : 16);
+  if (data !== '-') to.set(name, like ? `=${like[0]}` : data);
 }
 for (const [file, constant, all] of [['office-pairs-data', 'OFFICE_PAIRS', usual], ['office-pairs-more', 'OFFICE_PAIRS_MORE', rare]] as const) {
   const lines = [...all].map(([name, data]) => `  '${name}': '${data}',`);

@@ -21,6 +21,8 @@ Checked by unit tests beside the code, and on the lab machine by
 ## Fonts
 
 - [x] Measuring with a canvas: window, worker, Node. Remembers words
+- [x] Lines end with the browser's own fonts where they do with the same fonts from files: of 20,655 lines in 130 Word documents all in WebKit, all in Chromium (two documents crashed its page in the last run, but not in the one before), 99.74% in Firefox, whose widths are up to 0.02% different; as many pages in each. What differed most was the room between lines, which a canvas does not tell: that of the usual fonts of Linux is in a table. Letters that Firefox and WebKit join though they should not are measured and drawn apart
+- [~] Of 13,393 words some 10 are not as wide: signs that the browser takes from another font than we do (∈, ⋅, ∗)
 - [~] Whether a browser has a font is found out with Latin letters. One without them has to say its script in its name, as `Noto Sans Thai` does
 - [-] Kerning that a browser refuses: it leaves out a damaged `kern` table (Open Sans 1.10), so text there is wider than in the PDF
 - [x] Reading files: TrueType, OpenType with CFF, collections, WOFF, EOT, also as PowerPoint packs it (MicroType Express, without the programs for hinting)
@@ -49,7 +51,7 @@ Checked by unit tests beside the code, and on the lab machine by
 - [x] Written again: to docx, ODF, ppt and pptx (there as Embedded OpenType, which PowerPoint wants). [-] Those that PowerPoint packed do not go into ODF
 - [x] The look of a font in DrawingML (`panose`, `pitchFamily`, `charset`) stays with the place that said it, in its own numbers; where nothing was said, nothing is written
 - [x] Heights of lines of 91 fonts of Office, and widths of those that nothing replaces exactly, so that pages end where they do in Word
-- [x] Pairs of letters that stand closer (To, AV), for fonts of Office that something else stands in for: 28 fonts, 2 KB on a page for Aptos, Calibri, Arial and Times New Roman, 17 more when another is asked for. Word kerns every document made with its template of 2023, and text is 0.2 to 1.2% shorter by it. The free fonts with the same widths have the same pairs, but for Selawik, which has none
+- [x] Pairs of letters that stand closer (To, AV), for fonts of Office that something else stands in for: 28 fonts, 1.5 KB on a page for Aptos, Calibri, Arial and Times New Roman, 6 more when another is asked for. They are written as exactly as text needs them (`tools/fonts/letter-pairs.ts`), off by about 0.02% of its width. Word kerns every document made with its template of 2023, and text is 0.2 to 1.2% shorter by it. The free fonts with the same widths have the same pairs, but for Selawik, which has none
 - [x] Which fonts a document uses, how much of it is in each, and what stands in for those that are not there (`fontsUsed`), so that a person can be told. A font that came with the document goes before any that stands in
 - [~] Fonts that were not at hand to measure (SimHei, KaiTi, FangSong, Batang, Gulim…) are taken to be on the same square as SimSun; none for Meiryo, Yu Mincho, MingLiU, and those for Arabic, Hebrew, Thai: the substitute's heights
 - [x] Characters a font lacks come from one for their script, as the fonts beside it have serifs or not; those for private use, which mean something in their own font only, are not looked for in others

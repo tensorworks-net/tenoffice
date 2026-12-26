@@ -60,7 +60,7 @@ export const presenting: Trade<Presentation> = {
     'a shape elsewhere': [15, onOne((who, selection, options) => drawing.move(who.document, selection, [who.roll(80) - 40, who.roll(80) - 40], options))],
     'another color': [10, onOne((who, selection, options) => drawing.setLook(who.document, selection, { fill: { type: 'solid', color: { theme: who.pick(COLORS)! } } }, options))],
     'in front of all': [3, onOne((who, selection) => drawing.reorder(who.document, selection, 'front'))],
-    'a shape gone': [4, onOne((who, selection) => slides.removeDrawings(who.document, selection))],
+    'a shape gone': [4, onOne((who, selection) => slides.deleteDrawings(who.document, selection))],
     'a slide': [5, (who) => {
       const index = slide(who), title = `s${who.thing()}`;
       put(who, slides.addSlide(who.document, slides.selectSlides(index)));
@@ -68,7 +68,7 @@ export const presenting: Trade<Presentation> = {
       if (path) type(who, [...path, 'text'], 0, title);
     }],
     'a slide elsewhere': [5, (who) => put(who, slides.moveSlides(who.document, slides.selectSlides(slide(who)), slide(who)))],
-    'a slide gone': [2, (who) => { if (who.document.slides.length > 10) put(who, slides.removeSlides(who.document, slides.selectSlides(slide(who)))); }],
+    'a slide gone': [2, (who) => { if (who.document.slides.length > 10) put(who, slides.deleteSlides(who.document, slides.selectSlides(slide(who)))); }],
     'undone': [5, (who) => who.undo()],
   },
   // What is on a slide goes with it, whoever deletes that.

@@ -1,9 +1,9 @@
 // Comments: a start and an end in the text, and what is said in `document.comments`. An answer is a comment of its own at the
-// same place, that names the first one of its thread.
-import type { Edit, Op, Path } from '../../core/document/op.ts';
+// same place, that names the first one of its thread. The commands are the same as for sheets and slides.
+import type { Op, Path } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
 import { entryOf } from '../../core/entries.ts';
-import { edited, isCaret, mapSelection, select, selectWord, textsIn, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
+import { edited, isCaret, keeping, mapSelection, select, selectWord, textsIn, type TextEdit, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
 import { embeds, richText, type RichText } from '../../core/text/text.ts';
 import type { Comment, CommentEnd, CommentStart, WordDocument } from '../model.ts';
 import { builtInStyle } from './context.ts';
@@ -85,36 +85,53 @@ function contentOf(document: WordDocument, content: string | RichText): { readon
   return { content: { blocks: richText(content).blocks.map((block) => ({ ...block, props: { style: style.id } })) }, ops: style.ops };
 }
 
+export interface NewComment {
+  readonly author: string;
+  readonly text: string | RichText;
+  readonly date?: Date;                    // default now
+}
+
 const startOf = (id: string): CommentStart => ({ type: 'commentStart', id }), endOf = (id: string): CommentEnd => ({ type: 'commentEnd', id });
 
-export interface CommentEdit extends Edit<TextSelection> { readonly id: string } // of the new comment; '' if there can be none there
+export interface CommentEdit extends TextEdit { readonly id: string } // of the comment; '' if there is none
 
 // Says something about the selection, or the word at the caret.
-export function addComment(document: WordDocument, selection: TextSelection, who: Who, text: string | RichText): CommentEdit {
+export function addComment(document: WordDocument, selection: TextSelection, { author, date, text }: NewComment): CommentEdit {
   if (selection.focus.path[0] !== 'body') return { id: '', ops: [], selection }; // not on headers, nor on comments
   const id = newId('c', document.comments), { content, ops } = contentOf(document, text);
   const word = isCaret(selection) ? selectWord(document, selection) : selection;
   const markers = surround(document, word, startOf(id), endOf(id));
-  return { id, ops: [...ops, { path: ['comments', id], set: { ...who, content } satisfies Comment }, ...markers], selection: mapSelection(selection, markers) };
+  return { id, ops: [...ops, { path: ['comments', id], set: { ...by(author, date), content } satisfies Comment }, ...markers], selection: mapSelection(selection, markers) };
 }
 
 // Answers a comment, or another answer to it.
-export function answerComment(document: WordDocument, to: string, who: Who, text: string | RichText): Omit<CommentEdit, 'selection'> {
+export function replyToComment(document: WordDocument, selection: TextSelection, to: string, { author, date, text }: NewComment): CommentEdit {
   const parent = rootOf(document, to), place = placesOf(document).get(parent), id = newId('c', document.comments);
-  if (!entryOf(document.comments, parent) || !place) return { id: parent, ops: [] };
+  if (!entryOf(document.comments, parent) || !place) return { id: '', ops: [], selection };
   const { content, ops } = contentOf(document, text), { path, from, to: end } = place;
   // The end of the first one is at `end`, that of the answer goes behind it.
   const markers = edited(path, [{ at: from, insert: [{ insert: startOf(id) }] }, { at: end + 1, insert: [{ insert: endOf(id) }] }]);
-  return { id, ops: [...ops, { path: ['comments', id], set: { ...who, content, parent } satisfies Comment }, ...markers] };
+  return { id, ...keeping(document, selection, [...ops, { path: ['comments', id], set: { ...by(author, date), content, parent } satisfies Comment }, ...markers]) };
 }
 
-export const resolveComment = (document: WordDocument, id: string, resolved = true): Op[] =>
-  (entryOf(document.comments, rootOf(document, id)) ? setProps<Comment>(document, ['comments', rootOf(document, id)], { resolved: resolved || null }) : []);
+// Settles the thread that a comment is in, or opens it again.
+export function resolveComment(document: WordDocument, selection: TextSelection, id: string, resolved = true): CommentEdit {
+  if (!entryOf(document.comments, id)) return { id: '', ops: [], selection };
+  return { id, ops: setProps<Comment>(document, ['comments', rootOf(document, id)], { resolved: resolved || null }), selection };
+}
 
-// Deletes a comment with its answers, or an answer. All of them if none is named.
-export function deleteComments(document: WordDocument, ...which: readonly string[]): Op[] {
-  const gone = new Set(Object.keys(document.comments).filter((id) => !which.length || which.includes(id) || which.includes(rootOf(document, id))));
-  if (!gone.size) return [];
+// With its answers, if it is the one they are given to.
+export const removeComment = (document: WordDocument, selection: TextSelection, id: string): TextEdit =>
+  without(document, selection, (one) => one === id || rootOf(document, one) === id);
+
+export const removeAllComments = (document: WordDocument, selection: TextSelection): TextEdit => without(document, selection, () => true);
+
+function without(document: WordDocument, selection: TextSelection, isMeant: (id: string) => boolean): TextEdit {
+  const gone = new Set(Object.keys(document.comments).filter(isMeant));
+  if (!gone.size) return { ops: [], selection };
   const markers = removeMarkers(document, (embed) => embed.type.startsWith('comment') && gone.has((embed as CommentStart).id));
-  return [...markers, ...[...gone].map((id): Op => ({ path: ['comments', id], set: undefined }))];
+  const ops = [...markers, ...[...gone].map((id): Op => ({ path: ['comments', id], set: undefined }))], [holder, id] = selection.focus.path;
+  if (holder !== 'comments' || !gone.has(id as string)) return keeping(document, selection, ops);
+  const { path, from } = placesOf(document).get(rootOf(document, id as string)) ?? { path: ['body'], from: 0 }; // whoever is in it is then where it was
+  return keeping(document, select(path, from), ops);
 }

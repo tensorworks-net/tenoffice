@@ -11,8 +11,9 @@ import { seen } from './visible.ts';
 
 const LOOK = { font: { color: { theme: 'hlink' }, underline: 'single' } } as const;
 
-// Makes the selected cells a link, instead of any they have, and has them look like one.
-export function setLink(workbook: Workbook, selection: SheetSelection, link: Hyperlink): SheetCommand {
+// Makes the selected cells a link, instead of any they have, and has them look like one. Null: no link.
+export function setLink(workbook: Workbook, selection: SheetSelection, link: Hyperlink | null): SheetCommand {
+  if (!link) return withoutLinks(workbook, selection);
   const { index, sheet, ranges } = seen(workbook, selection), name = 'Hyperlink';
   return chain(workbook, selection,
     () => ({
@@ -28,7 +29,7 @@ export function setLink(workbook: Workbook, selection: SheetSelection, link: Hyp
     (book) => formatCells(book, selection, workbook.styles[name] ? { style: name } : LOOK));
 }
 
-export function removeLinks(workbook: Workbook, selection: SheetSelection): SheetCommand {
+function withoutLinks(workbook: Workbook, selection: SheetSelection): SheetCommand {
   const { index, sheet, ranges } = seen(workbook, selection), ops = cutLinks(index, sheet, ranges);
   if (!ops.length) return { ops, selection };
   return chain(

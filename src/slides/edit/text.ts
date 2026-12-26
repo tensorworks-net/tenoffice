@@ -6,7 +6,7 @@ import * as common from '../../core/text/edit/index.ts';
 import type { TextContext, TextEdit, TextSelection } from '../../core/text/edit/index.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import type { Patch } from '../../core/text/delta.ts';
-import type { Bullet, CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import type { Bullet, CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
 import { EMPTY_TEXT, isRichText, textLength } from '../../core/text/text.ts';
 import type { Presentation } from '../model.ts';
 import { TEXT, textOfAll, textsOf } from './context.ts';
@@ -15,7 +15,8 @@ type Command<A extends readonly unknown[] = []> = (document: Presentation, selec
 
 export const formattingOf = (document: Presentation, selection: TextSelection, context = TEXT): common.Formatting => common.formattingOf(document, selection, context);
 export const formatText: Command<[change: Patch<CharacterProps>]> = (document, selection, change, context = TEXT) => common.formatText(document, selection, context, change);
-export const toggleText: Command<[on: CharacterProps]> = (document, selection, on, context = TEXT) => common.toggleText(document, selection, context, on);
+export const toggleText: Command<[what: common.Toggle]> = (document, selection, what, context = TEXT) => common.toggleText(document, selection, context, common.TOGGLES[what]);
+export const isOn = (document: Presentation, selection: TextSelection, what: common.Toggle, context = TEXT): boolean => common.isOn(common.formattingOf(document, selection, context), what);
 export const formatParagraphs: Command<[change: Patch<ParagraphProps>]> = (document, selection, change, context = TEXT) => common.formatParagraphs(document, selection, context, change);
 
 // Back to what the placeholder or the presentation says. Levels stay.
@@ -38,12 +39,17 @@ export function openText(document: Presentation, { path }: Place): Edit<TextSele
   return { ops: drawing.text ? [] : [{ path: at, set: EMPTY_TEXT }], selection: common.caret(at, drawing.text ? common.paragraphEnd(drawing.text, drawing.text.blocks.length - 1) : 0) };
 }
 
+// Of text; a shape has one with `setProperties` of core/drawing/edit. A caret in a link changes it, elsewhere it gets a new one,
+// that says `text` or the address. Null: no link.
+export const setLink = (document: Presentation, selection: TextSelection, link: Hyperlink | null, text?: string, context = TEXT): TextEdit => common.setLink(document, selection, context, link, text);
+export { linkAt } from '../../core/text/edit/index.ts';
+
 // ---- levels and bullets ----
 
 // Tab and Shift+Tab at the start of a paragraph: deeper or higher in the outline.
-export const indent: Command<[by: 1 | -1]> = (document, selection, by, context = TEXT) => ({
+export const indentParagraphs: Command<[direction: 1 | -1]> = (document, selection, direction, context = TEXT) => ({
   selection, ops: common.formatParagraphRanges(document, context.ranges(document, selection), ({ paragraph: { props } }) => {
-    const level = Math.max(0, Math.min(8, (props.level ?? 0) + by));
+    const level = Math.max(0, Math.min(8, (props.level ?? 0) + direction));
     return { level: level || null };
   }),
 });
@@ -71,11 +77,11 @@ export const toggleBullets: Command<[bullet?: Bullet]> = (document, selection, b
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
 
 // Each letter to the next size there is in the menu; beyond its ends by ones and tens.
-export const stepSize: Command<[by: 1 | -1]> = (document, selection, by, context = TEXT) => ({
+export const resizeText: Command<[direction: 1 | -1]> = (document, selection, direction, context = TEXT) => ({
   selection, ops: common.formatRanges(document, context.ranges(document, selection), ({ props, paragraph }, { path }) => {
     const size = context.character(document, path, paragraph!, props).size ?? 18;
-    const next = by > 0 ? SIZES.find((step) => step > size + 0.01) ?? size + 10 : SIZES.findLast((step) => step < size - 0.01) ?? size - 1;
-    return { size: Math.max(1, Math.min(4000, size > 96 && by < 0 ? Math.max(96, size - 10) : size < 8 && by > 0 ? Math.min(8, size + 1) : next)) };
+    const next = direction > 0 ? SIZES.find((step) => step > size + 0.01) ?? size + 10 : SIZES.findLast((step) => step < size - 0.01) ?? size - 1;
+    return { size: Math.max(1, Math.min(4000, size > 96 && direction < 0 ? Math.max(96, size - 10) : size < 8 && direction > 0 ? Math.min(8, size + 1) : next)) };
   }),
 });
 
@@ -95,13 +101,14 @@ export function find(document: Presentation, query: common.Query, { notes = true
   return texts.flatMap((path) => common.find(document, query, TEXT, path));
 }
 
+export { replace } from '../../core/text/edit/index.ts';
 export function replaceAll<S>(document: Presentation, selection: S, query: common.Query, replacement: common.Replacement, where: Where = {}): Edit<S> & { readonly count: number } {
-  const matches = find(document, query, where), nowhere = common.caret([], 0);
-  return { ops: matches.length ? common.replace(document, nowhere, matches, { ...(query.regex && { regex: true }), ...replacement }).ops : [], selection, count: matches.length };
+  const matches = find(document, query, where);
+  return { ...common.replace(document, selection, matches, query, replacement), count: matches.length };
 }
 
 // The next match after a place, or before it, going round at the end.
-export function findNext(document: Presentation, selection: TextSelection | undefined, query: common.Query, where: Where = {}, direction: 1 | -1 = 1): TextSelection | undefined {
+export function findNext(document: Presentation, selection: TextSelection | undefined, query: common.Query, direction: 1 | -1 = 1, where: Where = {}): TextSelection | undefined {
   const matches = find(document, query, where);
   if (!selection || !matches.length) return matches[0] && common.selectOf(matches.at(direction > 0 ? 0 : -1)!);
   const { path } = selection.focus, from = Math.min(selection.anchor.offset, selection.focus.offset), to = Math.max(selection.anchor.offset, selection.focus.offset);

@@ -46,5 +46,5 @@ export const compatibility: Codec<RawCompatibility> = {
 export function compatibilityOf({ compatibility = {}, modern = new Set(), hasStyleFonts = false }: RawCompatibility): Flags {
   // Lines that end with \line are stretched in LibreOffice without \expshrtn as well: where a file has none of these words, that is what is meant.
   const old = Object.entries(NEW).filter(([word]) => !modern.has(word) && (word !== 'expshrtn' || modern.size > 0) && (word !== 'dntblnsbdb' || !hasStyleFonts));
-  return { ...compatibility, ...Object.fromEntries(old.map(([, name]) => [name, true])) };
+  return { ...compatibility, ...Object.fromEntries(old.map(([, name]) => [name, true])), useFELayout: true }; // only docx has to ask for East Asian text to be set as such
 }

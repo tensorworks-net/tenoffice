@@ -64,8 +64,13 @@ editor.undo();
 `editDocumentAlone` is the same for a document that nobody else is editing at that moment, and much less to load.
 
 For keys, the pointer, input methods and the clipboard there are `word/input`, `sheets/input` and `slides/input`, which turn what
-happens in the browser into these commands. [test/svelte/components](test/svelte/components) shows a document of any length and a sheet, both to
-write in, and a slide, each as a component of about a hundred lines.
+happens in the browser into these commands. [examples/svelte](examples/svelte) is a page on which you can open any file of yours, work in it, take
+back what you did, save it in any format and open a second window on it, on a phone as well. Pages of text, a sheet and a slide are components of
+about a hundred lines each, and [open.ts](examples/svelte/src/components/open.ts) loads what a file takes. To start it:
+
+```sh
+cd examples/svelte && npm start
+```
 
 ## Together
 
@@ -133,14 +138,14 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/core/paint` | 20 | draws pages on a canvas or as SVG |
 | `/core/paint/pdf` | 54 | writes them as PDF |
 | `/core/paint/print`, `/core/paint/picture` | 34, 37 | prints them from a browser, makes pictures of them or of some shapes |
-| `/core/fonts`, `/core/fonts/web` | 38, 41 | the fonts of the computer, or those of your server |
+| `/core/fonts`, `/core/fonts/web` | 46, 42 | the fonts of the computer, or those of your server |
 | `/core/access` | 11 | what a page says, for screen readers and the browser's search |
 | `/core/edit` | 32 | the editor below the three, for data of your own |
 
 Nothing happens on import, and nothing asks for a window or a document before it is used, so all of it can be imported on a
 server and in a worker. In a bundler `import()` makes chunks of the parts that are loaded later. For Vite put
 `optimizeDeps: { exclude: ['@tensorworks-net/tenoffice'] }` into its configuration, or while you develop it loads the page
-again whenever it comes to a part of the package that it has not seen yet.
+again whenever it comes to a part of the package that it has not seen yet, and `worker: { format: 'es' }` if you use `worker`.
 
 ## What it cannot do
 

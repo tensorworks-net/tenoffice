@@ -14,7 +14,7 @@ export { cellsOnly, pasteCells } from './cells.ts';
 export { repair, validate } from './check.ts';
 export { copyDrawings, copySlides, presentationOf, type Clip } from './clip.ts';
 export { insertSlides } from './compose.ts';
-export { addComment, commentText, removeComment, replyToComment, resolveComment, threadOf, type CommentSelection, type NewComment } from './comments.ts';
+export { addComment, commentText, removeComment, replyToComment, resolveComment, threadOf, type CommentEdit, type NewComment } from './comments.ts';
 export { PIECES, type Pieces, type PiecesBy } from './pieces.ts';
 export { lengthOf, type Trigger } from './timing.ts';
 export { isSlideSelection, onSlides, ownerOf, selectSlides, sheetAt, slidesIn, TEXT, textOfAll, textsOf, textsOfCells, textsOfDrawings, type SlideSelection, type SlideText } from './context.ts';
@@ -22,7 +22,7 @@ export {
   addLayout, backgroundFrom, duplicateLayout, duplicateMaster, insertPlaceholder, mastersOf, moveLayout, removeLayout, removeMaster, renameLayout, renameMaster, setBackground, setBackgroundStyle, setHeaderFooterDefaults, setPlaceholders,
   setTheme, usesOf, type ThemeChange,
 } from './design.ts';
-export { duplicateDrawings, insertDrawing, insertMedia, insertPictureOn, released, removeDrawings } from './drawings.ts';
+export { deleteDrawings, duplicateDrawings, insertDrawing, insertMedia, insertPictureOn, released } from './drawings.ts';
 export { CLASSES, type Effect, type EffectClass, type EffectOptions, type Way } from './effect.ts';
 export { explicit } from './explicit.ts';
 export { fits } from './fits.ts';
@@ -38,6 +38,8 @@ export { addSection, moveSection, removeAllSections, removeSection, renameSectio
 export { fitEverything, settled } from './settle.ts';
 export { removeShow, setShow } from './shows.ts';
 export { setSlideSize, type Refit } from './size.ts';
-export { addSlide, duplicateSlides, hideSlides, moveSlides, nextLayout, removeSlides, renameSlide, resetSlides, setSlideLayout, showMasterShapes } from './slides.ts';
-export { clearFormatting, find, findNext, formatParagraphs, formatText, formattingOf, indent, onTexts, openText, replaceAll, stepSize, toggleBullets, toggleText, type Where } from './text.ts';
+export { addSlide, deleteSlides, duplicateSlides, hideSlides, moveSlides, nextLayout, renameSlide, resetSlides, setSlideLayout, showMasterShapes } from './slides.ts';
+export {
+  clearFormatting, find, findNext, formatParagraphs, formatText, formattingOf, indentParagraphs, isOn, linkAt, onTexts, openText, replace, replaceAll, resizeText, setLink, toggleBullets, toggleText, type Where,
+} from './text.ts';
 export { setTransition, transitionForAll } from './transitions.ts';

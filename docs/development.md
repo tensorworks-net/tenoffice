@@ -24,7 +24,8 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   `./dev small node test/<name>.corpus.ts --every 20`, which goes where fewer are waiting; for the largest files, or for
   all of them, `./dev long`, which is always server1.
 - **What is lost** (`test/losses.corpus.ts`): `docx,xlsx,pptx,odt` for what files no longer hold after opening and saving, parts and
-  XML; `docx --as odt` for what a document no longer says in another format, and whether `onWarning` said so.
+  XML, and words; `docx --as odt` for what a document no longer says in another format, and whether `onWarning` said so.
+  `./dev small node test/losses.corpus.ts docx --sample 300`.
 - **Reference renderings**: LibreOffice's rendering of the corpus is in `~/tenoffice/reference`, see
   `tools/reference/README.md`. `tools/compare` renders with tenoffice and measures the difference:
   `./dev node tools/compare/run.ts word` takes the same varied 100 documents each time (`--sample 300`, `--format docx`,
@@ -37,6 +38,9 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   Excel. Since December 26, 2026 (UTC) dates of today (`TODAY()`, date fields) are those of the day the reference was made, and
   documents whose pages change with the time of day or with random numbers are left out; the summary says how many. Scores
   from before that are not comparable.
+- **What we write, drawn by LibreOffice** (`./dev small node tools/compare/converted.ts doc:docx --sample 60`): it draws the original and
+  what we made of it, so our own layout has no part in it. Of the worst it shows as well what LibreOffice's own conversion comes to, or with
+  `--pairs`, for documents that the corpus has in both formats, the file beside it, which as a rule Office wrote.
 - **PDFs in other readers** (`test/pdf.corpus.ts`): what qpdf, Poppler and pdf.js find in them, and with `--verapdf` whether they are PDF/A and
   PDF/UA; `node tools/pdf.ts <document> <out.pdf> '{ "forms": true }'` for one, with any options. `test/print.browser.ts` prints documents in browsers.
 - **At random** (`*.fuzz.test.ts`): `FUZZ=2000 SEED=1` for more sessions, or for one again, on the server (`./dev bash -c "FUZZ=2000 npx

@@ -4,6 +4,7 @@ import type { Fonts } from '../../core/fonts/fonts.ts';
 import { internFormat } from '../format.ts';
 import { GridBuilder } from '../grid.ts';
 import type { CellFormat, Workbook } from '../model.ts';
+import { cellName } from '../refs.ts';
 import { geometryOf } from './geometry.ts';
 import { paintCells } from './cells.ts';
 import { fittingWidth, measureRows } from './heights.ts';
@@ -125,4 +126,13 @@ test('in an OpenDocument the letters of cells count that are not there, as far a
   };
   expect(least(1024)).toBeCloseTo(12.78, 1);
   expect(least(1000)).toBeCloseTo(13.78, 1);
+});
+
+test('a row that is formatted up to the last column is measured by its texts and one empty cell of each format', () => {
+  const size = (size: number): CellFormat => ({ font: { size } }), empty = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [cellName(0, i + 2), { format: size(i === 300 ? 40 : 10) }]));
+  const heights = (cells: SheetInput['cells']) => heightsOf({ cells: { ...cells, SZ3: { format: size(10) } } });
+  const [first, second] = heights({ ...empty, A2: { value: 'one two three four five', format: WRAP } });
+  expect(first).toBeGreaterThan(40);
+  expect(second).toBe(4 * LINE);
+  expect(heights({ ...empty, C1: { value: 'high', format: size(60) } })[0]).toBeGreaterThan(60);
 });

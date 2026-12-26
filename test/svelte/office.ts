@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
 import { read, write, type AnyDocument } from '../../src/index.ts';
-import type { Trial } from './trial.ts';
+import { click, type Trial } from './trial.ts';
 
 const WORD = 'Zebra';
 // Where something can be written: in a window of 1200 by 900 pixels in a paragraph, in an empty cell beside the table and in the title.
@@ -21,7 +21,7 @@ export async function tryOffice(trial: Trial, directory: string, { everyFormat }
     await page.setInputFiles('input[type=file]', join(directory, file));
     await page.waitForSelector('.page canvas');
     check(`${what}: a file of one's own is open`, await page.title() === file, await page.title());
-    await page.mouse.click(...at);
+    await click(page, ...at);
     await page.keyboard.type(`${WORD} `);
     if (kind === 'budget') await page.keyboard.press('Enter');
     check(`${what}: something is written in it`, await shows(page, WORD));
@@ -35,7 +35,7 @@ export async function tryOffice(trial: Trial, directory: string, { everyFormat }
     const [second] = await Promise.all([page.context().waitForEvent('page'), page.click('text=Second window')]);
     await second.waitForSelector('.page canvas');
     check(`${what}: a second window has what the first has`, await shows(second, WORD));
-    await second.mouse.click(...at);
+    await click(second, ...at);
     if (kind === 'budget') await second.keyboard.press('ArrowRight');
     await second.keyboard.type('Quagga ');
     if (kind === 'budget') await second.keyboard.press('Enter');

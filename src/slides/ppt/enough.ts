@@ -54,10 +54,11 @@ function isRuler({ base, levels, extra }: ListStyle): boolean {
 // Fields without a text of their own come back as they were.
 const isMark = (embed: Embed): boolean => embed.type === 'field' && /^(slidenum|datetime([1-9]|1[0-3]))$/.test((embed as TextField).field) && Object.keys(embed).length === 2;
 
-// Children of groups have an anchor that is exact.
+// Children of groups have an anchor that is exact. Others have it to an eighth of a point, which is not worth a second copy
+// of a picture.
 export function isTextEnough(drawing: Drawing, child: boolean): boolean {
   const { frame } = drawing;
-  if (!frame || (!child && [frame.x, frame.y, frame.width, frame.height].some((side) => !isLength(side)))) return false;
+  if (!frame || (!child && drawing.type !== 'picture' && [frame.x, frame.y, frame.width, frame.height].some((side) => !isLength(side)))) return false;
   if (drawing.type !== 'shape' || !drawing.text) return true;
   return (!drawing.listStyle || isRuler(drawing.listStyle)) && drawing.text.blocks.every((block) => {
     if (!isParagraph(block)) return false;

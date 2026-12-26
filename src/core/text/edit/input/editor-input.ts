@@ -176,6 +176,7 @@ export class EditorInput<D, S> {
         this.#order.do(() => pasting?.then((command) => command && this.run(command)));
       },
     }, signal);
+    keepInSight(field.element, signal);
     const stop = editor.on(() => { this.#tell(); });
     return () => {
       ending.abort();
@@ -308,6 +309,19 @@ export class EditorInput<D, S> {
 }
 
 const STEP = 40;
+
+// The keyboard on a screen takes the room for itself from what is seen of the page, and if the caret was seen before it is to be seen still.
+function keepInSight(field: HTMLElement, signal: AbortSignal): void {
+  const page = field.ownerDocument, window = page.defaultView!, view = window.visualViewport;
+  if (!view) return;
+  const roomOf = (): number => view.height * view.scale; // which zooming with two fingers does not change
+  let room = roomOf();
+  view.addEventListener('resize', () => {
+    const before = room, { top, bottom } = field.getBoundingClientRect();
+    room = roomOf();
+    if (room < before - 1 && page.activeElement === field && bottom > 0 && top < before) window.requestAnimationFrame(() => { field.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }); // after the application has made room
+  }, { signal });
+}
 
 // On which sides a point is outside of what is seen of an element, which others around it may scroll: -1 to the left or above, 1 to the
 // right or below.

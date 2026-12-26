@@ -12,9 +12,14 @@ export interface Classed {
   readonly rules: readonly string[];       // 'p { margin: 0 }'
 }
 
-// A class that an element has already names its kind: 'list-paragraph'. `leaves` says what is not worth to be said in a page.
-export function withClasses(nodes: readonly XmlNode[], leaves: (tag: string, property: string, value: string) => boolean = () => false): Classed {
-  const all = new Map<XmlElement, Styled>(), kinds = new Map<string, Styled[]>();
+export interface ClassOptions {
+  readonly leaves?: (tag: string, property: string, value: string) => boolean; // what is not worth to be said in a page
+  readonly spreads?: readonly [property: string, value: string]; // it does no harm to elements that do not say it: if one has it, all of its name have
+}
+
+// A class that an element has already names its kind: 'list-paragraph'.
+export function withClasses(nodes: readonly XmlNode[], { leaves = () => false, spreads }: ClassOptions = {}): Classed {
+  const all = new Map<XmlElement, Styled>(), spread = new Set<string>(), kinds = new Map<string, Styled[]>();
   const visit = (element: XmlElement): void => {
     const { name: tag, attributes: { style, class: name } } = element, look: Look = new Map((style === undefined ? [] : split(style, ';')).flatMap((said): [string, string][] => {
       const at = said.indexOf(':'), property = said.slice(0, at).trim(), value = said.slice(at + 1).trim();
@@ -22,10 +27,13 @@ export function withClasses(nodes: readonly XmlNode[], leaves: (tag: string, pro
     }));
     const styled = { tag, look, names: name ? name.split(/\s+/) : [] };
     all.set(element, styled);
+    if (spreads && look.get(spreads[0]) === spreads[1]) spread.add(tag);
     for (const kind of [tag, ...(styled.names.length ? [`${tag}.${styled.names[0]}`] : [])]) { const known = kinds.get(kind); if (known) known.push(styled); else kinds.set(kind, [styled]); }
     for (const child of element.children) if (isElement(child)) visit(child);
   };
   for (const node of nodes) if (isElement(node)) visit(node);
+
+  if (spreads) for (const { tag, look } of all.values()) if (spread.has(tag) && !look.has(spreads[0])) look.set(...spreads);
 
   // First what all elements of a name share, then those of a kind.
   const rules: string[] = [], given = new Map<Styled, Look>();

@@ -89,7 +89,7 @@ test('a button for text is for all of the equation; what somebody else does to i
   me.editor.selection = caret(TEXT, 1);
   me.key('=', { altKey: true });
   me.type('xy');
-  me.done(onText((document, selection, context) => toggleText(document, selection, { bold: true }, context))(me.document, me.selection));
+  me.done(onText((document, selection, context) => toggleText(document, selection, 'bold', context))(me.document, me.selection));
   me.other(() => ({ ops: [{ path: TEXT, delta: [{ insert: 'more ' }] }] }));
   me.type('z');
   expect([me.said(), (me.selection as TextSelection).equation?.focus.offset]).toEqual(['more a[xyz]b', 3]);

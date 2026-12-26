@@ -9,5 +9,5 @@
     "check": "svelte-check --tsconfig ./tsconfig.json"
   },
   "dependencies": { "@tensorworks-net/tenoffice": "file:../.." },
-  "devDependencies": { "@sveltejs/vite-plugin-svelte": "*", "svelte": "^5.63.0", "svelte-check": "*", "typescript": "^5", "vite": "^8.4.6" }
+  "devDependencies": { "@sveltejs/vite-plugin-svelte": "^7.4.0", "svelte": "^5.63.0", "svelte-check": "^4.8.2", "typescript": "^5", "vite": "^8.4.6" }
 }

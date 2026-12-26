@@ -23,6 +23,9 @@ export const ON_SLIDE = {
 // Those that layouts and masters have for dates, footers and numbers, on slides by the same index as on their layout.
 export const FOOTERS = { date: 10, footer: 11, slideNumber: 12 } as const;
 
+// The index of one that its layout has no place for, as PowerPoint writes it, too.
+export const NOWHERE = 4294967295;
+
 // ---- arrangements ----
 
 // A place in the area of the title or of the body, in shares of it.

@@ -32,7 +32,10 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   align: (text, selection, roll) => formatParagraphs(text, selection, PLAIN, { align: pick(roll, ['end', 'center', null]) }),
   clear: (text, selection) => clearFormatting(text, selection, PLAIN),
   case: (text, selection, roll) => changeCase(text, selection, PLAIN, pick(roll, ['upper', 'lower', 'title', 'sentence', 'toggle'])),
-  replace: (text, selection, roll) => replace(text, selection, find(text, { text: pick(roll, ['a', 'b.', '\\n', '[a-d]+', '\\W']), regex: true }, PLAIN), { text: pick(roll, ['', 'x', '$&$&', 'x\ny']), regex: true }),
+  replace: (text, selection, roll) => {
+    const query = { text: pick(roll, ['a', 'b.', '\\n', '[a-d]+', '\\W']), regex: true };
+    return replace(text, selection, find(text, query, PLAIN), query, { text: pick(roll, ['', 'x', '$&$&', 'x\ny']) });
+  },
   move: (text, selection, roll) => still(move(text, selection, pick(roll, UNITS), roll(2) ? 1 : -1, roll(2) === 0)),
   word: (text, selection) => still(selectWord(text, selection)),
   paragraphs: (text, selection) => still(selectParagraphs(text, selection)),

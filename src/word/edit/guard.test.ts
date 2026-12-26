@@ -53,15 +53,15 @@ test('a protected document: what somebody may edit, comments, or what is recorde
   const read = protectedFor('readOnly', words), comments = protectedFor('comments', words), changes = protectedFor('trackedChanges', words);
   expect(['a|b', 'c|d', 'e|f'].map((place) => canEdit(read, at(read, place)))).toEqual([false, true, false]);
   expect([may(read, 'a|b', 'c|d'), may(comments, 'a|b', 'c|d'), may(changes, 'a|b')]).toEqual([[false, true], [false, true], [true]]);
-  const comment = (value: WordDocument) => mayDo(value, addComment(value, at(value, '[ab]'), { author: 'Ann' }, 'Why?').ops);
+  const comment = (value: WordDocument) => mayDo(value, addComment(value, at(value, '[ab]'), { author: 'Ann', text: 'Why?' }).ops);
   expect([comment(read), comment(comments)]).toEqual([false, true]);
-  expect(mayDo(read, setSettings(read, { protection: null }))).toBe(true);
+  expect(mayDo(read, setSettings(read, undefined, { protection: null }).ops)).toBe(true);
 });
 
 test('a form: only its places, and the sections that are left open', () => {
   const start = protectedFor('forms', paragraph([run('ab'), ...form({ type: 'text' }, run('cd')), run('ef'), ...control({ kind: 'checkbox', checked: false }, run('gh'))]));
   expect(may(start, 'a|b', 'c|d', 'e|f')).toEqual([false, true, false]);
-  expect(mayDo(start, toggleCheckbox(start, ['body', 8]))).toBe(true);
+  expect(mayDo(start, toggleCheckbox(start, at(start, 'a|b'), ['body', 8]).ops)).toBe(true);
   const section = { ...start.section, formProtected: false } satisfies SectionProps, open = protectedFor('forms', paragraph('ab', { section } as never), paragraph('cd'));
   expect(may(open, 'a|b', 'c|d')).toEqual([true, false]);
 });

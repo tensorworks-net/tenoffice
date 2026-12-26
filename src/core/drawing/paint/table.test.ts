@@ -44,7 +44,7 @@ test('whatever is remembered of a table, it looks as if it were painted for the 
       const color = { rgb: ['FF0000', '00FF00'][roll(2)]! };
       const edits = [
         () => write(row, column, ['x', 'one two three four five six seven', 'a\nb\nc', ''][roll(4)]!), () => write(row, column, 'y'), () => setCellFill(document, some, { type: 'solid', color }),
-        () => setCellBorders(document, some, 'all', { fill: { type: 'solid', color }, width: 1 + roll(3) }), () => mergeCells(document, some), () => insertRows(document, one, 'below'), () => insertColumns(document, one, 'left'),
+        () => setCellBorders(document, some, 'all', { fill: { type: 'solid', color }, width: 1 + roll(3) }), () => mergeCells(document, some), () => insertRows(document, one, 'below'), () => insertColumns(document, one, 'before'),
         () => (rows.length > 1 ? deleteRows(document, one) : { ops: [] }), () => resizeColumn(document, one, column, roll(60) - 20), () => setTableStyle(document, { path }, { parts: { firstRow: roll(2) === 0, bandedRows: roll(2) === 0 } }),
       ];
       document = after(document, edits[roll(edits.length)]!());

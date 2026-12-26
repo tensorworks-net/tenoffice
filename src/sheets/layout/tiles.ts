@@ -32,20 +32,23 @@ interface Kept extends Tile {
 
 const ROWS = 16, COLUMNS = 8, MOST = 400;  // rows and columns of a tile, and tiles that are kept
 
-// They have fewer cells where these are large, so that a tile is a part of the window at every zoom, and not many times as large.
+// They have fewer cells where these are large, so that a tile is a part of the window at every zoom, and not many times as large. Where
+// these are small they do not have more: a tile is to be painted in the time that is left in a frame.
 interface TileSize { readonly rows: number; readonly columns: number }
 function sizeAt(pixel = PIXEL): TileSize {
-  const by = 2 ** Math.min(1, Math.max(-2, Math.round(Math.log2(pixel / PIXEL))));
+  const by = 2 ** Math.min(0, Math.max(-2, Math.round(Math.log2(pixel / PIXEL))));
   return { rows: ROWS * by, columns: COLUMNS * by };
 }
 
-const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const; // where one scrolls to: mostly down
+const SIDES = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const; // where one scrolls to if nothing is known of it: mostly down
 
 export class SheetTiles {
   readonly headings = new HeadingTiles();  // beside them
   readonly #kept = new Map<string, Kept>();
   #version = 0;
   #turn = 0;
+  #from: Pick<CellRange, 'top' | 'left'> = { top: 0, left: 0 }; // what was in sight at the top left
+  #way: readonly [down: number, across: number] = [0, 0]; // that one has scrolled from there
 
   // To be called when calculated values have changed. Edits of the workbook are noticed without.
   refresh(): void {
@@ -61,23 +64,27 @@ export class SheetTiles {
   }
 
   // Paints one more tile around these cells, for when there is time left in a frame, so that it is there when one scrolls to
-  // it. False: they all are.
-  ahead(workbook: Workbook, index: number, area: CellRange, geometry: SheetGeometry, environment: SheetEnvironment, options: PaintOptions = {}): boolean {
-    const sheet = workbook.sheets[index]!, height = area.bottom - area.top + 1, width = area.right - area.left + 1;
-    for (const [down, across] of SIDES) {
+  // it: first where one is scrolling to, and there the nearest. Its cells, or undefined: all are there.
+  ahead(workbook: Workbook, index: number, area: CellRange, geometry: SheetGeometry, environment: SheetEnvironment, options: PaintOptions = {}): CellRange | undefined {
+    const sheet = workbook.sheets[index]!, height = area.bottom - area.top + 1, width = area.right - area.left + 1, { top, left } = this.#from;
+    if (area.top !== top || area.left !== left) [this.#from, this.#way] = [area, [Math.sign(area.top - top), Math.sign(area.left - left)]];
+    const along = ([down, across]: (typeof SIDES)[number]): number => down * this.#way[0] + across * this.#way[1];
+    for (const [down, across] of SIDES.toSorted((a, b) => along(b) - along(a))) {
       const next = intersection(WHOLE_SHEET, {
         top: area.top + down * height, bottom: area.bottom + down * height, left: area.left + across * width, right: area.right + across * width,
       });
-      const missing = next && partsOf(next, geometry, sizeAt(options.pixel)).find((cells) => {
+      if (!next) continue;
+      const far = (cells: CellRange): number => (down ? Math.abs(cells.top - area.top) : Math.abs(cells.left - area.left));
+      const missing = partsOf(next, geometry, sizeAt(options.pixel)).toSorted((a, b) => far(a) - far(b)).find((cells) => {
         const known = this.#kept.get(keyOf(sheet, cells));
         return known?.sheet !== sheet || known.version !== this.#version || known.environment !== environment || known.pixel !== options.pixel;
       });
       if (!missing) continue;
       measureRows(workbook, index, geometry, missing.top, missing.bottom, environment);
       this.#tile(workbook, index, missing, geometry, environment, options);
-      return true;
+      return missing;
     }
-    return false;
+    return undefined;
   }
 
   #tile(workbook: Workbook, index: number, cells: CellRange, geometry: SheetGeometry, environment: SheetEnvironment, options: PaintOptions): Tile {

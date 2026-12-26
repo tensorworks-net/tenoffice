@@ -68,3 +68,15 @@ test('a note counts by itself', async () => {
   const content = (first!.content.find(({ embed }) => embed?.type === 'footnote')!.embed as Note).content;
   expect([numbers(document), [...labelsOf(document, content).paragraphs.values()].map(({ text }) => text)]).toEqual([['1.', '2.'], ['1.', '2.']]);
 });
+
+test('a level whose numbers are all decimal is one afterwards', async () => {
+  const levels: ListLevel[] = [{ format: 'upperRoman', text: 'Article %1.', start: 1 }, { format: 'decimalZero', text: 'Section %1.%2', start: 1, legal: true }];
+  const at = (level: number): Block => paragraph('a', { list: { id: '1', level } }), document = { ...createDocument([at(0), at(0), at(1)]), listDefinitions: { d: { levels } }, lists: { 1: { definition: 'd' } } };
+  expect(numbers(document)).toEqual(['Article I.', 'Article II.', 'Section 2.01']);
+  expect(numbers(await again(document))).toEqual(['Article I.', 'Article II.', 'Section 2.01']);
+});
+
+test('percent signs around a number are not taken for the place of one', async () => {
+  const levels: ListLevel[] = [{ format: 'decimal', text: '(%)%1[%]', start: 1 }], document = { ...createDocument([paragraph('a', { list: { id: '1', level: 0 } })]), listDefinitions: { d: { levels } }, lists: { 1: { definition: 'd' } } };
+  expect(numbers(await again(document))).toEqual(['(%)1[%]']);
+});

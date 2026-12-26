@@ -1,4 +1,5 @@
 // What CSS says of a cell, as a cell's format. Office has properties of its own for what CSS cannot say (`mso-…`).
+import type { Color } from '../../core/color.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { cssColor, cssFonts, cssLength, isTransparent, unquote } from '../../core/html/values.ts';
@@ -41,21 +42,19 @@ function readFont(styled: Styled): CellFont | undefined {
   if (style['font-size']) font.size = styled.size;
   if (/^bold|^[6-9]\d\d$/.test(weight)) font.bold = true;
   if (/^(?:italic|oblique)/.test(style['font-style'] ?? '')) font.italic = true;
-  if (lines.has('underline'))
-    font.underline = /double/.test(styled.own['text-underline-style'] ?? styled.own['text-decoration-style'] ?? '')
-      ? 'double'
-      : 'single';
+  if (lines.has('underline')) font.underline = /double/.test(lines.get('underline')!) ? 'double' : 'single';
   if (lines.has('line-through')) font.strike = 'single';
   if (color && !('auto' in color)) font.color = color;
   if (script === 'super' || script === 'sub') font.script = script;
   return Object.keys(font).length ? font : undefined;
 }
 
-// Lines under and through text are not inherited, but drawn along all that is inside.
-function decorations(styled: Styled | undefined): Set<string> {
-  const found = new Set<string>();
+// Lines under and through text, with their styles. They are not inherited, but drawn along all that is inside.
+function decorations(styled: Styled | undefined): Map<string, string> {
+  const found = new Map<string, string>();
   for (let at = styled; at; at = at.parent)
-    for (const line of (at.own['text-decoration-line'] ?? '').split(' ')) if (line) found.add(line);
+    for (const line of (at.own['text-decoration-line'] ?? '').split(' '))
+      if (line && !found.has(line)) found.set(line, at.own['text-underline-style'] ?? at.own['text-decoration-style'] ?? '');
   return found;
 }
 

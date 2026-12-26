@@ -99,9 +99,18 @@ test('lists: the same one goes on, that of another document comes along', () => 
   expect(block(pasted(bullets('1'), '|r', copy(bullets('2'), whole)!), 1).props.list).toEqual({ id: '1', level: 0 });
 });
 
+test('items pasted into a list of the same kind become some of it, one of another kind stays its own', () => {
+  const numbered = (text: string, levels = numberLevels()) => { const start = document(text); return done(start, toggleList(start, at(start, `[${text}]`), 'number', levels)).document; };
+  const into = numbered('a\nb', numberLevels(['upperRoman'])), from = numbered('x\ny'), items = copy(from, at(from, '[x\ny]'))!, { body: { blocks }, lists } = pasted(into, 'b|', items), one = block({ ...into }).props.list;
+  expect([blocks.map((_, i) => block({ ...into, body: { blocks } }, i).props.list), Object.keys(lists)]).toEqual([blocks.map(() => one), Object.keys(into.lists)]);
+  expect(Object.keys(pasted(into, 'b|', items, 'keepLook').lists)).toHaveLength(2);
+  const start = document('q'), bullets = done(start, toggleList(start, at(start, '[q]'), 'bullet')).document;
+  expect(Object.keys(pasted(bullets, 'q|', items).lists)).toHaveLength(2);
+});
+
 test('pictures and comments', () => {
   const picture = embedded({ type: 'drawing', drawing: { type: 'picture', id: '1', image: { type: 'image', media: 'a.png' } } } as Embed);
-  const from = document([paragraph([run('a'), picture, run('b')])], { media: { 'a.png': png } }), noted = done(from, addComment(from, at(from, '[a]'), { author: 'A' }, 'why')).document;
+  const from = document([paragraph([run('a'), picture, run('b')])], { media: { 'a.png': png } }), noted = done(from, addComment(from, at(from, '[a]'), { author: 'A', text: 'why' })).document;
   const same = pasted(noted, 'b|', copy(noted, select(['body'], 0, 5))!);
   expect([Object.keys(same.media), commentsIn(same)]).toMatchObject([['a.png'], [{ comment: { author: 'A' } }, { comment: { author: 'A' } }]]);
   const other = pasted(document('z', { media: { 'a.png': { ...png, data: new Uint8Array([9]) } } }), '|z', copy(from, at(from, '[a', 'b]'))!), [, added] = Object.keys(other.media);

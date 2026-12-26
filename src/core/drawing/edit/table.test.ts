@@ -38,8 +38,8 @@ test('rows and columns come in beside the selection, as many as are selected, an
   const document = table('ab/cd');
   expect(check(document, insertRows(document, cells(0, 0), 'above'))).toBe('../ab/cd');
   expect(check(document, insertRows(document, cells(0, 0, 1, 0), 'below'))).toBe('ab/cd/../..');
-  expect(check(document, insertColumns(document, cells(0, 1), 'left'))).toBe('a.b/c.d');
-  expect(check(document, insertColumns(document, cells(0, 0, 0, 1), 'right'))).toBe('ab../cd..');
+  expect(check(document, insertColumns(document, cells(0, 1), 'before'))).toBe('a.b/c.d');
+  expect(check(document, insertColumns(document, cells(0, 0, 0, 1), 'after'))).toBe('ab../cd..');
   expect(insertRows(document, cells(1, 0), 'below').selection).toEqual(cells(2, 0));
 });
 
@@ -57,7 +57,7 @@ test('a row or column in the middle of a merged cell makes it larger, at its edg
   const document = table('abc/def/ghi'), merged = run(document, mergeCells(document, cells(0, 0, 1, 1)));
   expect(check(merged, insertRows(merged, cells(1, 2), 'above'))).toBe('a+b+d+e<c/^\\./^\\f/ghi');
   expect(check(merged, insertRows(merged, cells(1, 2), 'below'))).toBe('a+b+d+e<c/^\\f/.../ghi');
-  expect(check(merged, insertColumns(merged, cells(2, 1), 'left'))).toBe('a+b+d+e<<c/^\\\\f/g.hi');
+  expect(check(merged, insertColumns(merged, cells(2, 1), 'before'))).toBe('a+b+d+e<<c/^\\\\f/g.hi');
 });
 
 test('deleting part of a merged cell leaves the rest, with its text', () => {
@@ -130,7 +130,7 @@ function randomEdit(document: Doc, roll: Dice): Edit<CellSelection> {
   const at = cells(roll(rows.length), roll(columns.length), roll(rows.length), roll(columns.length));
   const small = rows.length * columns.length < 60;
   const choices = [
-    () => (small ? insertRows(document, at, roll(2) ? 'above' : 'below') : deleteRows(document, at)), () => (small ? insertColumns(document, at, roll(2) ? 'left' : 'right') : deleteColumns(document, at)),
+    () => (small ? insertRows(document, at, roll(2) ? 'above' : 'below') : deleteRows(document, at)), () => (small ? insertColumns(document, at, roll(2) ? 'before' : 'after') : deleteColumns(document, at)),
     () => deleteRows(document, at), () => deleteColumns(document, at), () => mergeCells(document, at), () => mergeCells(document, at), () => unmergeCells(document, at),
     () => splitCell(document, at, 1 + roll(3), 1 + roll(3)), () => moveRows(document, at, roll(rows.length + 1)), () => moveColumns(document, at, roll(columns.length + 1)),
     () => resizeColumn(document, at, roll(columns.length), roll(60) - 30),

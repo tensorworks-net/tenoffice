@@ -4,13 +4,13 @@ import type { ColorContext } from '../../core/color.ts';
 import type { Warning } from '../../core/document/document.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
-import type { Drawing, Fill, Frame, Group, ObjectFrame, Placeholder, Shape } from '../../core/drawing/model.ts';
+import type { Drawing, Fill, Frame, Group, ObjectFrame, Picture, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { forOffice } from '../../core/drawing/object-charts.ts';
 import type { FindDiagram, LayOut } from '../../core/drawing/ooxml/diagrams.ts';
 import { fontOf, themeFill } from '../../core/drawing/paint/look.ts';
 import { cascadeCharacter } from '../../core/drawing/list-style.ts';
 import { textLayout } from '../../core/drawing/paint/text.ts';
-import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, closeGroup, fillGroup, fillOf, NO_CENTER, sceneShapes, withColor, writeDrawings, writePart, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
+import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, closeGroup, fillGroup, fillOf, isFillEnough, NO_CENTER, sceneShapes, withColor, writeDrawings, writePart, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
 import { bytes, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, richText, type RichText } from '../../core/text/text.ts';
@@ -51,6 +51,7 @@ export interface WritePage {
   base(kind: number, level: number): LevelFields;              // what the text has from the master by itself
   layoutNumber?(placeholder: Placeholder): number | undefined; // of the placeholder on the layout
   readonly animations?: ReadonlyMap<string, Uint8Array>;       // how shapes come in, for old versions
+  readonly masterBackground?: boolean;                         // that of the master is behind it, whatever the page has
 }
 
 export interface WrittenPage {
@@ -91,11 +92,12 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
           const { width = 0, height = 0 } = resolved.frame ?? {};
           return asGroup(resolved, sceneShapes(environment.chart?.(resolved.chart, width, height, environment) ?? [], resolved.id, writtenFonts));
         }
+        case 'picture': return drawing.type === 'picture' && drawing.placeholder ? leftOpen(drawing, resolved) : resolved;
         default: return resolved;
       }
     },
     props: (drawing) => (drawing.type === 'table' ? tableProps(drawing) : drawing.type === 'object' ? { pictureId: objectOf(drawing) } : isLoose(resolveDrawing(drawing, sheet), sheet, environment) ? { fFitShapeToText: false } : undefined),
-    metro: blotted, enough: { scheme: schemeColor, text: (drawing, child) => isTextEnough(drawing, child) && !(drawing.type === 'shape' && shrinking(bodyOf(drawing, sheet))) && (theme.minor.latin === deck.plainFont || !leavesFont(drawing)) },
+    metro: blotted, enough: { scheme: schemeColor, text: (drawing, child) => isTextEnough(drawing, child) && deck.objects.saysAll(drawing) && !(drawing.placeholder && onMaster) && !(drawing.type === 'shape' && shrinking(bodyOf(drawing, sheet))) && (theme.minor.latin === deck.plainFont || !leavesFont(drawing)) },
     records: (drawing, frame, child) => {
       const written = textOf(drawing), data = clientData(drawing, written?.nine);
       return [
@@ -158,7 +160,9 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
   const metroOf = (from: Background): Uint8Array => writePart({ part: '/drs/shapexml.xml', relationship: 'shapeXml', uri: 'http://schemas.microsoft.com/office/2006/relationships/shapeXml' }, deck.pictures.media, (context) => (
     { ...writeBackgroundElement(from, context), name: 'p:background' }));
   const fill = background && fillOfBackground(background, sheet);
-  const behind = { ...(fill ? fillOf(fill, host, NO_CENTER) : { fFilled: false }), ...(background && !isPlain(background) && { metroBlob: metroOf(background) }) };
+  const filled = fill ? fillOf(fill, host, NO_CENTER) : { fFilled: false };
+  const isKnown = !background || page.masterBackground || ('fill' in background && !Object.keys(background.effects ?? {}).length && isFillEnough(background.fill, filled, { pictures: deck.pictures, scheme: schemeColor }));
+  const behind = { ...filled, ...(!isKnown && { metroBlob: metroOf(background) }) };
   const { container, ids } = writeDrawings(drawings.map((drawing) => (drawing.type === 'group' ? closeGroup(drawing) : drawing)), host, behind);
   return { drawing: writeContainer(T.Drawing, [container]), shapes: ids, texts, diagram };
 }
@@ -249,8 +253,15 @@ function writeAnchor({ x, y, width, height }: Frame): Uint8Array {
   return writeRecord(CLIENT_ANCHOR, bytes(sides.every((side) => Math.abs(side) <= SMALL) ? 'i2' : 'i4', ...sides));
 }
 
+// That a picture is bare is not said for it if only the layout says so: it would stay bare on another one.
+function leftOpen({ fill, line, effects }: Picture, { fill: filled, line: lined, effects: changed, ...resolved }: Picture): Picture {
+  return {
+    ...resolved, ...((fill || (filled && filled.type !== 'none')) && { fill: filled! }), ...((line || (lined?.fill && lined.fill.type !== 'none')) && { line: lined! }),
+    ...((effects || (changed && Object.keys(changed).length)) && { effects: changed! }),
+  };
+}
+
 // A background is a fill, or one of the theme's with a color.
-const isPlain = (background: Background): boolean => 'fill' in background && background.fill.type === 'solid' && !background.effects;
 const fillOfBackground = (background: Background, { theme }: Sheet): Fill | undefined =>
   ('fill' in background ? background.fill : withColor(themeFill(background.style, { theme }), background.style.color));
 

@@ -117,6 +117,30 @@ export function formatRanges(document: unknown, ranges: readonly TextRange[], ch
 // What takes away formatting that a style brings.
 export const OFF: { readonly [K in keyof CharacterProps]?: CharacterProps[K] } = { underline: 'none', strike: 'none', caps: 'none', script: 'normal' };
 
+// What there are buttons for, by the names that the commands of all applications know.
+export const TOGGLES = {
+  bold: { bold: true },
+  italic: { italic: true },
+  underline: { underline: 'single' },
+  strike: { strike: 'single' },
+  doubleStrike: { strike: 'double' },
+  superscript: { script: 'super' },
+  subscript: { script: 'sub' },
+  smallCaps: { caps: 'small' },
+  allCaps: { caps: 'all' },
+  hidden: { hidden: true },
+  shadow: { shadow: true },
+  emboss: { emboss: true },
+  engrave: { engrave: true },
+} as const satisfies Readonly<Record<string, CharacterProps>>;
+export type Toggle = keyof typeof TOGGLES;
+
+// Whether a button is to look pressed.
+export function isOn({ character: { props, mixed } }: Formatting, what: Toggle): boolean {
+  const [key, value] = Object.entries(TOGGLES[what])[0] as [keyof CharacterProps, unknown];
+  return !mixed.includes(key) && props[key] === value;
+}
+
 // Switches formatting such as `{ bold: true }` on, or off if all of the selected text has it. Off means off even where the
 // style would have it on.
 export function toggleText<D>(document: D, selection: TextSelection, context: TextContext<D>, on: CharacterProps): TextEdit {

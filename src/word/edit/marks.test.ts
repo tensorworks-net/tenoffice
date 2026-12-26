@@ -37,7 +37,7 @@ test('bookmarks: made, found, moved, removed', () => {
   expect(goToBookmark(one, 'HERE')).toEqual({ anchor: { path: ['body'], offset: 1 }, focus: { path: ['body'], offset: 4 } });
   const moved = done(one, addBookmark(one, at(one, '[two]'), 'here')).document;
   expect(shown(moved)).toBe('one <bookmarkStart>two<bookmarkEnd>');
-  expect(shown(applyAll(moved, removeBookmark(moved, 'here')))).toBe('one two');
+  expect(shown(applyAll(moved, removeBookmark(moved, at(start, '|one'), 'here').ops))).toBe('one two');
   expect(() => addBookmark(start, at(start, '[one]'), '1 x')).toThrow(RangeError);
 });
 
@@ -47,5 +47,5 @@ test('markers around a table stand in the text before and after it, those around
   const cells = done(start, addBookmark(start, at(start, '[b', 'c]'), 'x')).document;
   expect(shown(cells)).toBe('a\n[<bookmarkStart>b|c<bookmarkEnd>]\nd');
   expect(bookmarksIn(cells).map(({ name }) => name)).toEqual(['x']);
-  expect(shown(applyAll(cells, removeBookmark(cells, 'x')))).toBe('a\n[b|c]\nd');
+  expect(shown(applyAll(cells, removeBookmark(cells, at(start, '|a'), 'x').ops))).toBe('a\n[b|c]\nd');
 });

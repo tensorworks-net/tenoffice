@@ -1,7 +1,7 @@
 // What stands in the document's lists for shapes and texts to refer to: links, embedded documents, videos, sounds and
 // macros. The opposite of objects.ts and macros.ts.
 import type { Media, OfficeDocument, Warning } from '../../core/document/document.ts';
-import type { MediaPlayback, ObjectFrame } from '../../core/drawing/model.ts';
+import type { Drawing, MediaPlayback, ObjectFrame } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import { pathOf } from '../../core/ole/addresses.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
@@ -110,6 +110,18 @@ export class ObjectWriter {
     else if (kind === 'video') this.#listed.push(writeContainer(/\.avi$/i.test(url) ? T.ExAviMovie : T.ExMciMovie, [writeContainer(T.ExVideo, [atom, string(0, pathOf(url))])]));
     else this.#listed.push(writeContainer(/\.midi?$/i.test(url) ? T.ExMidi : T.ExWavLink, [atom, string(0, pathOf(url))]));
     return id;
+  }
+
+  // Whether the lists say all there is of what a picture plays, and of a document in a shape: they do of one that was read from such lists.
+  saysAll(drawing: Drawing): boolean {
+    const { media } = this.#context;
+    if (drawing.type === 'object') {
+      const data = drawing.data === undefined || drawing.url !== undefined || drawing.instead ? undefined : entryOf(media, drawing.data)?.data;
+      return data !== undefined && packedAs(data) !== undefined;
+    }
+    if (drawing.type !== 'picture' || !drawing.media) return true;
+    const { kind, media: played, url, ...more } = drawing.media, medium = played === undefined ? undefined : entryOf(media, played);
+    return !Object.values(more).some((value) => value !== undefined) && (url !== undefined || (kind === 'audio' && medium !== undefined && SOUNDS.some(([type]) => type.test(medium.type))));
   }
 
   // ---- embedded documents and macros ----

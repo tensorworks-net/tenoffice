@@ -64,6 +64,9 @@ An application paints on every keystroke, with mostly the same objects in the sc
 - [x] Where a page takes long to draw (over 5 ms), all in it that stays the same from one picture to the next is drawn once, on canvases of
   its own below and above what changes (`paintNext`, which `showPage` uses): of 2,000 shapes one is dragged at the cost of one. So it is inside a
   group of which a part changes, such as a table in one cell of which somebody writes
+- [x] What is moved as one, a thousand shapes say, is drawn once too, and that canvas is moved. It goes by whole pixels, so on the way it is up to half of one beside its place; the first
+  time that the same is painted again all is drawn as if anew (`still.ts`)
+- [x] A path of thousands of separate parts, as of a hatch or many strokes, is given to Chromium in pieces: what it does at the end of each part takes longer the more there were before
 - [x] An object that layout makes anew counts as the one before at its place if it looks the same (`paintNext`)
 - [x] What is painted again wherever it goes (`GroupItem.isLasting`), as the tiles of a sheet that is scrolled, has a picture of its own, if there is
   enough on it (`canvas/lasting.ts`). None is made of what flies past, nor for a first painting, which is there sooner without
@@ -105,9 +108,9 @@ An application paints on every keystroke, with mostly the same objects in the sc
 - [~] Without that an item of a list is a paragraph that begins with its number or bullet
 - [x] The language of the document and of what is in another (14.9.2); the title in the window's title bar
 - [x] PDF/A-2 and, with files inside, PDF/A-3, levels a, b and u (`archive`; ISO 19005-2 and -3). It needs `fonts` from files.
-  veraPDF passes level 3a for the first five pages of all of 537 documents, 100 of them with comments, 84 with controls
+  veraPDF passes level 3a for the first five pages of all 537 documents tried, 96 of them found by comments in their names, 84 by controls
 - [~] PDF/UA-1 (`accessible`; ISO 14289-1): levels of headings are made regular, rows equally long, notes and fields are in the tree.
-  veraPDF passes all of the same 537 documents but those with pictures that nobody has described (76) and one with a link that had no text
+  veraPDF passes 461 of the same 537 documents. The other 76 have pictures that nobody has described
   What only a person can say is told to `onWarning`, with the pages: pictures without a description, no language, no title. Then the file
   does not claim to be PDF/UA. Whether descriptions, order and headings are good ones nobody has checked by hand
 

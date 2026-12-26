@@ -9,6 +9,7 @@ import type { Drawing } from '../../core/drawing/model.ts';
 import { joinedIds, type OdfTarget, type TextOwner } from '../../core/odf/context.ts';
 import { OdfOutput, type StyleBook } from '../../core/odf/output.ts';
 import { configItem, keptPart, keptParts, writeSettings, type SettingValue } from '../../core/odf/settings.ts';
+import { writeShapeText } from '../../core/odf/text-write.ts';
 import { writeTheme } from '../../core/odf/theme.ts';
 import { toLength } from '../../core/odf/values.ts';
 import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
@@ -41,6 +42,7 @@ export async function write(document: WordDocument, { kind, flat }: OdtKind, { p
   const shared = share(document, fromOdf), idOf = joinedIds(drawingsOf(document)), diagram = await findDiagrams(document);
   const target = (book: StyleBook, inText: boolean): OdtTarget => {
     const text = (content: RichText, around: OdfTarget, { defaults, drawing, inFrame }: TextOwner): XmlElement[] => {
+      if (around.out !== out) return writeShapeText(content, around, { styles: [{ base: { character: defaults }, levels: [] }] }); // in a chart, which does not know the styles here
       const inner = around as OdtTarget, place: Place | undefined = isEmpty(defaults) ? undefined : { character: defaults };
       const { insetLeft = 7.2, insetRight = 7.2 } = (drawing.type === 'shape' && drawing.body) || {}, room = (drawing.frame?.width ?? 0) - insetLeft - insetRight;
       return inner.changes.aside(() => writeStory(content, { ...inner, inShape: !inFrame, inCell: false, inBox: true, marks: { open: 0 }, numbering: inner.numbering.another(), room: room > 0 ? room : inner.room }, place));

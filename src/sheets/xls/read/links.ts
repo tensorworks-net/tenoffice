@@ -6,6 +6,7 @@ import { serialize, xml } from '../../../core/package/xml.ts';
 import type { DefinedName, ExternalBook, Scalar, Sheet } from '../../model.ts';
 import { cellName, parseCell, prefixName, sameName } from '../../refs.ts';
 import { Reader } from '../../../core/ole/biff/bytes.ts';
+import { functionByName } from '../../biff/functions.ts';
 import { LIKE_CELL } from '../../biff/links.ts';
 import { IS_MACRO, nameAttributes, XLS_NAMES } from '../../biff/macro-names.ts';
 import { nameAt } from '../../biff/pivot-names.ts';
@@ -322,7 +323,7 @@ export class LinkReader {
     const name = to?.book.names[id - 1];
     if (!to || !name) return '#NAME?';
     if (name.reference !== undefined) return this.#prefix(to) + name.reference;
-    if (to.book.kind === 'functions') return plainName(name.name);
+    if (to.book.kind === 'functions') return functionByName(name.name.toUpperCase())?.name ?? plainName(name.name); // some programs write them small
     if (to.book.kind !== 'outer' && to.book.kind !== 'program') return plainName(name.name);
     return prefixName({ book: String(to.book.number), ...(name.sheet && { sheet: name.sheet }) })
       + (/^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u.test(name.name) ? name.name : `'${name.name.replaceAll("'", "''")}'`);

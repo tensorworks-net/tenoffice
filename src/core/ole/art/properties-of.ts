@@ -45,7 +45,7 @@ export function propertiesOf(drawing: Drawing, host: Host, groupFill?: Fill): Ol
     }
     return {
       type: isPlain ? PICTURE : outline.type, ...(outline?.upsideDown && { upsideDown: true }),
-      props: { ...common, ...(isPlain ? {} : outline.props), ...imageOf(drawing.image, host), ...lookOf(drawing, host, undefined, { fill: false, line: false }) },
+      props: { ...common, ...(isPlain ? {} : outline.props), ...imageOf(drawing.image, host), ...(isPlain && drawing.placeholder ? saidOf(drawing, host) : lookOf(drawing, host, undefined, { fill: false, line: false })) },
     };
   }
   if (drawing.type === 'object' || drawing.type === 'ink') {
@@ -177,6 +177,12 @@ function lookOf({ fill, line, effects, scene3d, blackWhite, backgroundFill, fram
     ...(line ? lineOf(line, host) : { fLine: usual.line }),
     ...(effects?.outerShadow ? shadowOf(effects.outerShadow, host) : { fShadow: false }), ...writeDepth(scene3d, (color) => valueOf(color, host)), ...(mode >= 0 && { bWMode: mode }),
   };
+}
+
+// A picture in a placeholder takes from the layout what it says nothing of, and is bare if nobody does.
+function saidOf(look: Look, host: Host): ArtProps {
+  const { fFilled, fLine, fShadow, ...props } = lookOf(look, host, undefined, { fill: false, line: false });
+  return { ...props, ...(look.fill && { fFilled }), ...(look.line && { fLine }), ...(look.effects && { fShadow }) };
 }
 
 type ColorName = 'fillColor' | 'fillBackColor' | 'lineColor' | 'lineBackColor' | 'shadowColor' | 'pictureTransparent' | 'pictureRecolor';

@@ -66,12 +66,12 @@ test('a header is made when it is first opened, with what it takes to be seen', 
 });
 
 test('a header of its own, the same as before, and none', () => {
-  const start = document('a\nb', withHeader), two = done(start, insertSectionBreak(start, at(start, '|b'))).document, place = { section: 1, kind: 'headers', variant: 'default' } as const;
+  const start = document('a\nb', withHeader), two = done(start, insertSectionBreak(start, at(start, '|b'))).document, place = { section: 1, kind: 'headers', variant: 'default' } as const, here = at(two, '|b');
   expect(headerOf(two, place)).toEqual({ id: 'h', linked: true });
-  const own = applyAll(two, linkHeader(two, place, false)), { id, linked } = headerOf(own, place)!;
+  const own = applyAll(two, linkHeader(two, here, place, false).ops), { id, linked } = headerOf(own, place)!;
   expect([linked, id === 'h', shown(own.headers[id]!)]).toEqual([false, false, 'head']);
-  expect(headerOf(applyAll(own, linkHeader(own, place, true)), place)).toEqual({ id: 'h', linked: true });
-  const none = applyAll(two, removeHeader(two, place));
+  expect(headerOf(applyAll(own, linkHeader(own, here, place, true).ops), place)).toEqual({ id: 'h', linked: true });
+  const none = applyAll(two, removeHeader(two, here, place).ops);
   expect(shown(none.headers[headerOf(none, place)!.id]!)).toBe('');
-  expect(headerOf(applyAll(start, removeHeader(start, { ...place, section: 0 })), { ...place, section: 0 })).toBeUndefined();
+  expect(headerOf(applyAll(start, removeHeader(start, here, { ...place, section: 0 }).ops), { ...place, section: 0 })).toBeUndefined();
 });

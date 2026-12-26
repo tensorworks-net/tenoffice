@@ -49,7 +49,7 @@ test('what is typed into a point is shown at once, with the caret behind it', as
 test('the toolbar is told how large the letters are shown', async () => {
   const { presentation, environment } = await open('vList5', 'First', '>One');
   const sizes = [0, 1].map((point) => formattingOf(presentation, select(textOf(point), 0, 2), inDiagrams(environment)).character.props.size!);
-  expect(sizes).toEqual([42, 65]); // each as large as its shape has room for
+  expect(sizes).toEqual([41, 65]); // each as large as its shape has room for
 });
 
 test('beside the shapes of a diagram nothing is hit, nor where it is empty', async () => {

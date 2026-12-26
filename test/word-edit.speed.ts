@@ -11,7 +11,7 @@ import type { Op } from '../src/core/document/op.ts';
 import { textLength } from '../src/core/text/text.ts';
 import { caret, select, type TextEdit, type TextSelection } from '../src/core/text/edit/index.ts';
 import {
-  acceptRevisions, changeCase, clearFormatting, copy, deleteSelection, find, formatParagraphs, paste, rejectRevisions, replace, revisionsIn, toggleList, toggleText, tracked, typeText,
+  acceptRevisions, changeCase, clearFormatting, copy, deleteSelection, find, formatParagraphs, paste, rejectRevisions, replaceAll, revisionsIn, toggleList, toggleText, tracked, typeText,
 } from '../src/word/edit/index.ts';
 import type { WordDocument } from '../src/word/model.ts';
 import { book } from './long-document.ts';
@@ -26,12 +26,12 @@ const clock = (): number => { const { user, system } = process.threadCpuUsage();
 type Command = (document: WordDocument, all: TextSelection) => TextEdit;
 const run = (editor: Writer, all: TextSelection, command: Command): void => { editor.apply(command(editor.document, all).ops as Op[]); };
 
-const replaceAll = (document: WordDocument, selection: TextSelection): TextEdit => replace(document, selection, find(document, { text: 'the' }), { text: 'one' });
+const everyThe = (document: WordDocument, selection: TextSelection): TextEdit => replaceAll(document, selection, { text: 'the' }, { text: 'one' });
 
 // The documents and what was copied are made once, for making them is not what is measured.
 const long = book(Number(values.pages)), length = textLength(long.body), all = select(['body'], 0, length), places = find(long, { text: 'the' }).length;
 const recorded = start(long);
-run(recorded, all, (document, selection) => tracked(document, selection, replaceAll(document, selection), by));
+run(recorded, all, (document, selection) => tracked(document, selection, everyThe(document, selection), by));
 const changed = recorded.document, part = copy(long, select(['body'], 0, Math.round(length / 3)))!;
 console.log(`${length} letters in ${long.body.blocks.length} paragraphs and tables, ${places} times "the", ${revisionsIn(changed).length} tracked changes`);
 
@@ -44,8 +44,8 @@ const CASES: Readonly<Record<string, readonly [document: WordDocument, command: 
   'everything in capitals': [long, (document, selection) => changeCase(document, selection, 'upper')],
   'everything deleted': [long, deleteSelection],
   'everything deleted, tracked': [long, (document, selection) => tracked(document, selection, deleteSelection(document, selection), by)],
-  'every "the" replaced': [long, replaceAll],
-  'every "the" replaced, tracked': [long, (document, selection) => tracked(document, selection, replaceAll(document, selection), by)],
+  'every "the" replaced': [long, everyThe],
+  'every "the" replaced, tracked': [long, (document, selection) => tracked(document, selection, everyThe(document, selection), by)],
   'all changes accepted': [changed, (document, selection) => acceptRevisions(document, selection)],
   'all changes rejected': [changed, (document, selection) => rejectRevisions(document, selection)],
   'a third of it copied': [long, (document, selection) => (copy(document, select(['body'], 0, Math.round(length / 3))), typeText(document, selection, 'x'))],

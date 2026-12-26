@@ -402,3 +402,14 @@ test('what is damaged or nested without end is read in time', () => {
   for (const source of ['', '<', '<table><tr>', '<ul>'.repeat(3000), '<div>'.repeat(5000), '<table><tr><td>'.repeat(300), '<b>'.repeat(3000), '<p>a'.repeat(5000), '<li>'.repeat(2000)]) expect(read(`${source}x`).body.blocks.length).toBeGreaterThan(0);
   expect(process.threadCpuUsage(start).user / 1000).toBeLessThan(8000);
 });
+
+// ---- what is pasted ----
+
+test('a break at the end of a line is no line, wherever it stands', () => {
+  expect(texts('<ul><li>a<br></li><li><span>b<br></span></li></ul><div>c<br></div>')).toEqual(['a', 'b', 'c']);
+});
+
+test('Wikipedia: a heading in a box with a link to change it', () => {
+  const [heading] = paragraphs(read('<div class="mw-heading"><h2 style="display:inline">History</h2><span>[edit]</span></div>').body);
+  expect(heading!.props.style).toBe('Heading2');
+});

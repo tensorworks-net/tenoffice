@@ -6,7 +6,7 @@ import { VOID } from '../../core/html/parse.ts';
 import { safeLink } from '../../core/links.ts';
 import { isElement, serialize, textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { PictureFiles } from './pictures.ts';
-import type { Classes } from './styles.ts';
+import { directionIn, type Classes } from './styles.ts';
 
 export interface PageFile {
   readonly name: string;                   // 'chapter1.xhtml'
@@ -19,7 +19,7 @@ export interface Heading {
 }
 interface Place { readonly file: string; readonly id: string }
 
-const HEADING = /^h[1-6]$/, NAME = /^[A-Za-z_][\w.-]*$/, UNKNOWN = new Set(['summary', 'data-src']); // that HTML no longer has
+const HEADING = /^h[1-6]$/, TEXTS = /^(?:p|span|h[1-6])$/, BLOCK = /^(?:div|table|ul|ol|p|h[1-6]|hr|blockquote|pre|section)$/, NAME = /^[A-Za-z_][\w.-]*$/, UNKNOWN = new Set(['summary', 'data-src', 'cite']); // that HTML no longer has, and who has changed something, which is no address
 const KINDS: Readonly<Record<string, string>> = { 'doc-noteref': 'noteref', 'doc-endnotes': 'footnotes' }; // what readers show in a window of its own
 
 export function* sourcesIn(nodes: readonly XmlNode[]): Generator<string> {
@@ -73,14 +73,17 @@ export class Pages {
       const text = textContent(node).replace(/\s+/g, ' ').trim();
       if (text) this.headings.push({ level: Number(node.name.slice(1)), text, href: `${this.#file}#${attributes.id ??= this.#unused('heading')}` });
     }
-    return [filled(node.name, attributes, children)];
+    // A text box in a line of text has a list or a table in it.
+    if (!TEXTS.test(node.name) || !children.some(hasBlock)) return [filled(node.name, attributes, children)];
+    return [filled('div', { ...attributes, ...(HEADING.test(node.name) && { role: 'heading', 'aria-level': node.name.slice(1) }) }, children)];
   }
 
   #attributes({ attributes }: XmlElement, href?: string): Record<string, string> {
     const result: Record<string, string> = {}, { style, class: names, id, role, lang } = attributes;
     for (const name in attributes) if (!UNKNOWN.has(name) && !/^(?:style|class|id|href)$/.test(name)) setEntry(result, name, entryOf(attributes, name)!);
-    const look = [names, style && this.#classes.of(style)].filter(Boolean).join(' '), place = id === undefined ? undefined : this.#places.get(id)!;
+    const direction = style?.includes('direction') ? directionIn(style) : undefined, look = [names, style && this.#classes.of(style)].filter(Boolean).join(' '), place = id === undefined ? undefined : this.#places.get(id)!;
     if (look) result.class = look;
+    if (direction) result.dir = direction;
     if (href !== undefined) result.href = href;
     if (lang !== undefined) result['xml:lang'] = lang;
     const kind = role && entryOf(KINDS, role);
@@ -111,6 +114,7 @@ export class Pages {
   }
 }
 
+const hasBlock = (node: XmlNode): boolean => isElement(node) && (BLOCK.test(node.name) || node.children.some(hasBlock));
 const decoded = (name: string): string => { try { return decodeURIComponent(name); } catch { return name; } };
 
 // Some programs read the pages as HTML, to which <span/> is one that begins and does not end.

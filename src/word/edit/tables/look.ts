@@ -103,7 +103,7 @@ function beside(document: WordDocument, { path, grid, rect }: SelectedCells, sid
 // ---- sizes ----
 
 // Gives columns of a table their widths, by index; cells that have one of their own follow.
-export function resizeColumns(document: WordDocument, path: Path, widths: Readonly<Record<number, number>>): Op[] {
+function setWidths(document: WordDocument, path: Path, widths: Readonly<Record<number, number>>): Op[] {
   const table = get(document, path) as Table, columns = table.columns.map((width, i) => Math.max(1, widths[i] ?? width)), after = { ...table, columns };
   return [
     ...columns.flatMap((width, i): Op[] => (width === table.columns[i] ? [] : [{ path: [...path, 'columns', i], set: width }])),
@@ -115,19 +115,19 @@ export function resizeColumns(document: WordDocument, path: Path, widths: Readon
 }
 
 export const setColumnWidth = (document: WordDocument, selection: TextSelection, width: number): TextEdit =>
-  withCells(document, selection, ({ path, rect: { left, right } }) => resizeColumns(document, path, Object.fromEntries(range(left, right).map((column) => [column, width]))));
+  withCells(document, selection, ({ path, rect: { left, right } }) => setWidths(document, path, Object.fromEntries(range(left, right).map((column) => [column, width]))));
 
 // The line between two columns dragged: what one gains the other loses. The last one makes the table wider.
-export function moveColumnEdge(document: WordDocument, path: Path, column: number, by: number): Op[] {
+export function resizeColumn(document: WordDocument, selection: TextSelection, path: Path, column: number, by: number): TextEdit {
   const { columns } = get(document, path) as Table, width = columns[column], next = columns[column + 1], least = 10;
-  if (width === undefined) return [];
+  if (width === undefined) return { ops: [], selection };
   const most = next === undefined ? Infinity : Math.max(0, next - least), change = Math.max(Math.min(0, least - width), Math.min(most, by));
-  return resizeColumns(document, path, { [column]: width + change, ...(next !== undefined && { [column + 1]: next - change }) });
+  return { ops: setWidths(document, path, { [column]: width + change, ...(next !== undefined && { [column + 1]: next - change }) }), selection };
 }
 
 export const distributeColumns = (document: WordDocument, selection: TextSelection): TextEdit => withCells(document, selection, ({ path, table, width, several, rect }) => {
   const [left, right] = several ? [rect.left, rect.right] : [0, Math.min(width, table.columns.length)], each = widthBetween(table, left, right) / (right - left);
-  return resizeColumns(document, path, Object.fromEntries(range(left, right).map((column) => [column, each])));
+  return setWidths(document, path, Object.fromEntries(range(left, right).map((column) => [column, each])));
 });
 
 // Makes rows equally high, as high as they are together: `heights` are what they have on the page.

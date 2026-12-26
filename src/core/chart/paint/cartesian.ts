@@ -8,7 +8,7 @@ import { groundOf, spaceOf, type AxisView, type Space } from './axes.ts';
 import { BARS, barsOf, drawBars } from './bars.ts';
 import { isStackedPlot, type PlotView, type SeriesView } from './data.ts';
 import { drawErrorBars, drawTrendlines } from './extras.ts';
-import { drawLabels, labelsOf, type Mark } from './labels.ts';
+import { drawLabels, labelsOf, usualPosition, type Mark } from './labels.ts';
 import { inOrder } from './legend.ts';
 import { acrossSeries, bubbleRadius, drawAreas, drawBubbles, drawLines, isIn } from './lines.ts';
 import type { Kit } from './look.ts';
@@ -62,7 +62,7 @@ function offsetsOf(plot: PlotView, space: Space): Map<SeriesView, number> {
 
 function marksOf(plot: PlotView, space: Space, kit: Kit): Mark[] {
   if (!plot.series.some(labelsOf)) return [];
-  const { type } = plot.plot, { usualPosition } = kit.rules, stacked = isStackedPlot(plot.plot);
+  const { type } = plot.plot, stacked = isStackedPlot(plot.plot);
   if (BARS.has(type)) {
     return barsOf(plot, space).map(({ view, point, box }): Mark => ({
       view, point, box, usual: usualPosition(view),

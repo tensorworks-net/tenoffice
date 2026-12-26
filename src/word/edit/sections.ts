@@ -4,7 +4,7 @@ import { chain, inLetters, type Op, type TextOp } from '../../core/document/op.t
 import { newId, setProps } from '../../core/document/patch.ts';
 import { entryOf } from '../../core/entries.ts';
 import { mapOffset, patch, type Patch } from '../../core/text/delta.ts';
-import { caret, difference, edited, isUnmarkedEnd, newMark, omit, paragraphsIn, rangeOf, select, splitParagraph, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { caret, difference, edited, isUnmarkedEnd, keeping, newMark, omit, paragraphsIn, rangeOf, select, splitParagraph, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { isParagraph, locate, paragraph, richText, textLength, type RichText } from '../../core/text/text.ts';
 import { sectionOf, type PageVariants, type SectionProps, type WordDocument } from '../model.ts';
 import { builtInStyle } from './context.ts';
@@ -198,16 +198,17 @@ function newHeader(document: WordDocument, at: SectionAt, place: HeaderPlace, te
 }
 
 // The same header as the section before, or one of its own, which begins as a copy.
-export function linkHeader(document: WordDocument, place: HeaderPlace, linked: boolean): Op[] {
+export function linkHeader(document: WordDocument, selection: TextSelection, place: HeaderPlace, linked: boolean): TextEdit {
   const known = headerOf(document, place), at = sectionsOf(document)[place.section];
-  if (!at || place.section === 0 || (known?.linked ?? true) === linked) return [];
-  return linked ? change(document, at, withHeader(at, place, null)) : newHeader(document, at, place, (known && entryOf(document.headers, known.id)) ?? richText());
+  if (!at || place.section === 0 || (known?.linked ?? true) === linked) return { ops: [], selection };
+  const own = (): Op[] => newHeader(document, at, place, (known && entryOf(document.headers, known.id)) ?? richText());
+  return keeping(document, selection, linked ? change(document, at, withHeader(at, place, null)) : own());
 }
 
 // Takes a header away. In a later section that means an empty one, or that of the section before would show.
-export function removeHeader(document: WordDocument, place: HeaderPlace): Op[] {
+export function removeHeader(document: WordDocument, selection: TextSelection, place: HeaderPlace): TextEdit {
   const known = headerOf(document, place), at = sectionsOf(document)[place.section];
-  if (!known || !at) return [];
+  if (!known || !at) return { ops: [], selection };
   const inherits = place.section > 0 && headerId(sectionsOf(document), place.section - 1, place.kind, place.variant) !== undefined;
-  return inherits ? newHeader(document, at, place, richText()) : change(document, at, withHeader(at, place, null));
+  return keeping(document, selection, inherits ? newHeader(document, at, place, richText()) : change(document, at, withHeader(at, place, null)));
 }

@@ -21,7 +21,9 @@ export async function movePicture({ name: mode, check, picture }: Trial, page: P
     context.fillRect(0, 0, 160, 120);
     const file = new File([await new Promise<Blob>((done) => { canvas.toBlob((blob) => { done(blob!); }); })], 'orange.png', { type: 'image/png' }), clipboardData = new DataTransfer();
     clipboardData.items.add(file);
-    document.querySelector('[contenteditable]')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: clipboardData }); // which Firefox makes itself, with nothing in it
+    document.querySelector('[contenteditable]')!.dispatchEvent(event);
   });
   const pasted = await find((box) => !before.some((old) => old.x === box.x && old.y === box.y));
   check(`${name}: a picture is pasted`, pasted !== undefined, pasted);

@@ -53,7 +53,7 @@ export interface WorkbookShown {
 }
 
 export class SheetInput extends EditorInput<Workbook, WorkbookSelection> implements EquationCommands<Workbook, WorkbookSelection> {
-  readonly newEquation: EquationCommands<Workbook, WorkbookSelection>['newEquation']; // in the text of a shape
+  readonly newEquation: EquationCommands<Workbook, WorkbookSelection>['newEquation']; // where nobody writes in a shape, in a text box of its own
   readonly onEquation: EquationCommands<Workbook, WorkbookSelection>['onEquation'];
   readonly #state: SheetState;
   readonly #options: SheetInputOptions;

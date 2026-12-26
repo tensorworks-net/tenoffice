@@ -12,9 +12,18 @@ export interface Trial {
   picture(page: Page, what: string): Promise<void>;
 }
 
+// WebKit tells of a click later than of a key that is pressed right after it, which nobody can.
+export async function click(page: Page, x: number, y: number): Promise<void> {
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(100);
+}
+
 // What an input method does, step by step; only Chromium can be made to. The others get what comes of it, as from a list of symbols.
 export async function compose(page: Page, { browser }: Trial, steps: readonly string[], result: string, before?: () => Promise<void>): Promise<void> {
-  if (browser !== 'chromium') return page.keyboard.insertText(result);
+  if (browser !== 'chromium') {
+    await page.keyboard.insertText(result);
+    return page.waitForTimeout(200);       // WebKit has it wait in another queue than the keys that come next
+  }
   const devtools = await page.context().newCDPSession(page);
   for (const text of steps) await devtools.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
   await before?.();

@@ -331,10 +331,11 @@ export function shiftReferences(workbook: Workbook, sheetId: string, edit: Sheet
   return ops;
 }
 
-// Whether a sheet has formulas that may lead to another, or itself.
-function mayName({ grid }: Sheet, other: Sheet): boolean {
-  let found = false;
-  grid.eachFormula((_row, _column, { formula, table }) => { found ||= grid === other.grid || table !== undefined || formula?.includes('!') === true; });
+// Whether a sheet may have formulas that lead to another. Of the one itself that is always said, for then it is known that what has to
+// follow is all there.
+function mayName(home: Sheet, other: Sheet): boolean {
+  let found = home === other;
+  if (!found) home.grid.eachFormula((_row, _column, { formula, table }) => { found ||= table !== undefined || formula?.includes('!') === true; });
   return found;
 }
 

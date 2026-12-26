@@ -37,7 +37,7 @@ test('nor is anything lost where a browser only knows the types that are everywh
 test('a copy as HTML comes back with its looks, lists and tables', async () => {
   const from = document([paragraph('Title', { style: 'H1' }), paragraph([run('a '), run('b', { bold: true })]), table([['1', '2']]), paragraph('end')], { styles: { Normal: normal, H1: heading } });
   const listed = done(from, toggleList(from, at(from, '[a b]'), 'number')).document, data = toClipboard(copy(listed, at(listed, '[Title', 'end]'))!);
-  expect(data['text/html']).toMatch(/^<h1/);
+  expect(data['text/html']).toMatch(/^(?:<style>[^<]*<\/style>)?<h1/);
   const after = await pasted(elsewhere(data), 'useStyles', '|c');
   expect(shown(after)).toBe('ab\nTitle\na b\n[1|2]\nendc');
   expect([block(after, 1).props.style, block(after, 2).content.map(({ props }) => props.bold ?? false), block(after, 2).props.list?.level]).toEqual(['H1', [false, true], 0]);

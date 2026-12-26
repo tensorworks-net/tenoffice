@@ -4,13 +4,15 @@ import { type ChildProcess, fork } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DocumentFile } from '../documents.ts';
+import type { Conversion, Converted } from './conversion.ts';
 
 export type Task =
   | { readonly type: 'measure'; readonly file: DocumentFile & { readonly sha256: string }; readonly path: string; readonly format: string; readonly pictures: number }
   | { readonly type: 'show'; readonly file: DocumentFile; readonly page: number; readonly output: string; readonly height: number }
   | { readonly type: 'pdf'; readonly file: DocumentFile; readonly path: string; readonly output: string }
   | { readonly type: 'charts'; readonly files: readonly (DocumentFile & { readonly sha256: string })[]; readonly output: string; readonly written?: 'pptx' | 'odp' } // each chart beside a picture of it
-  | { readonly type: 'convert'; readonly file: DocumentFile & { readonly sha256: string }; readonly format: string; readonly to: string; readonly output: string };
+  | { readonly type: 'convert'; readonly file: DocumentFile & { readonly sha256: string }; readonly format: string; readonly to: string; readonly output: string }
+  | { readonly type: 'judge'; readonly about: Converted; readonly conversion: Conversion; readonly pictures: number };
 
 export interface PoolOptions {
   readonly jobs: number;
@@ -25,7 +27,7 @@ export async function runTasks(tasks: readonly Task[], { jobs, timeout }: PoolOp
   await Promise.all(Array.from({ length: Math.min(jobs, tasks.length) }, async () => {
     let worker: Worker | undefined;
     for (const task of waiting) {
-      worker ??= await startWorker();
+      worker ??= await startWorker().catch(() => afterChange()).then((started) => started ?? startWorker());
       const { answer, alive } = await worker.ask(task, timeout);
       if (!alive) worker = undefined;
       done(task, answer);
@@ -33,6 +35,9 @@ export async function runTasks(tasks: readonly Task[], { jobs, timeout }: PoolOp
     worker?.child.disconnect();
   }));
 }
+
+// A worker reads the sources as they are now, which may be in the middle of somebody's change.
+const afterChange = (): Promise<undefined> => new Promise((resolve) => { setTimeout(resolve, 60_000); });
 
 interface Worker {
   readonly child: ChildProcess;

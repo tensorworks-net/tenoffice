@@ -17,6 +17,7 @@ import { add, mergeText } from './merge.ts';
 import { T } from './names.ts';
 import { readAction, type EmbeddedObject, type Objects, type Places } from './objects.ts';
 import { recolor, recolorChart } from './recolor.ts';
+import { NOWHERE } from './placeholders.ts';
 import { isWordArt } from './plain.ts';
 import type { Scheme } from './scheme.ts';
 import { asListStyle, difference, levelsOf, type Alike, type Styles } from './styles.ts';
@@ -117,9 +118,9 @@ function omit<T extends object, K extends keyof T>(value: T, ...names: readonly 
 
 const CLOSE = 0.2; // points: how much the whole numbers of an anchor may be off
 
-// A placeholder whose DrawingML does not say where it is stands where the layout has it, if it still does.
+// A placeholder whose DrawingML does not say where it is stands where the layout has it, if it still does and has a place for it.
 function whereUsual(drawn: Drawing, page: Page): Drawing {
-  const { placeholder, frame } = drawn, usual = placeholder && page.frame?.(placeholder);
+  const { placeholder, frame } = drawn, usual = placeholder && placeholder.index !== NOWHERE ? page.frame?.(placeholder) : undefined;
   const same = usual && frame && (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(usual[side] - frame[side]) < CLOSE) && (usual.rotation ?? 0) === (frame.rotation ?? 0);
   return same ? omit(drawn, 'frame') as Drawing : drawn;
 }

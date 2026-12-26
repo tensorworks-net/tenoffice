@@ -59,11 +59,11 @@ test('a field to merge', () => {
 });
 
 test('a cover page comes, is replaced and goes', () => {
-  const start = document('text', { properties: { title: 'T', author: 'Bee' } }), first = done(start, { ops: setCoverPage(start, coverPage(start)), selection: at(start, '|text') }).document;
+  const start = document('text', { properties: { title: 'T', author: 'Bee' } }), first = done(start, setCoverPage(start, at(start, '|text'), coverPage(start))).document;
   expect(plainText(first.body, () => '')).toBe('T\nClick or tap here to enter text.\nBee\n\f\ntext');
   expect([hasCover(start), hasCover(first), validate(first), first.section.firstPageDiffers]).toEqual([false, true, [], true]);
-  const second = done(first, { ops: setCoverPage(first, [paragraph('Mine')]), selection: at(first, '|text') }).document;
+  const second = done(first, setCoverPage(first, at(first, '|text'), [paragraph('Mine')])).document;
   expect(plainText(second.body, () => '')).toBe('Mine\n\f\ntext');
-  const none = done(second, { ops: setCoverPage(second, null), selection: at(second, '|text') }).document;
+  const none = done(second, setCoverPage(second, at(second, '|text'), null)).document;
   expect([shown(none), none.section]).toEqual(['text', start.section]);
 });

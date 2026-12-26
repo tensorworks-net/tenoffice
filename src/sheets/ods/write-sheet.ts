@@ -1,5 +1,6 @@
 // A sheet → table:table: its columns and rows with their groups, and what else is said about it.
 import type { OdfTarget } from '../../core/odf/context.ts';
+import type { OdfOutput } from '../../core/odf/output.ts';
 import { parseKept, restoreElements } from '../../core/odf/kept.ts';
 import { toLength, writeComplexColor } from '../../core/odf/values.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
@@ -32,7 +33,7 @@ export interface SheetTarget {
 
 export function writeSheet(sheet: Sheet, target: SheetTarget): XmlElement {
   const { workbook, drawing, formats } = target, { book, out } = drawing, { name, defaults } = sheet, index = workbook.sheets.indexOf(sheet), rgb = out.rgb.bind(out), hex = (color: NonNullable<Sheet['tabColor']>): string => `#${rgb(color).toLowerCase()}`;
-  const cells = new CellWriter({ workbook, sheet: index, book, formats, links: linksOf(sheet) }), places = new Places(sheet), { held, shapes } = writeDrawings(sheet, workbook, drawing, places, cells);
+  const cells = new CellWriter({ workbook, sheet: index, book, formats, links: linksOf(sheet, out) }), places = new Places(sheet), { held, shapes } = writeDrawings(sheet, workbook, drawing, places, cells);
   const titles = titlesOf(workbook.names, sheet), merges = (sheet.merges ?? []).flatMap((range) => parseRange(range) ?? []).filter(({ top, left, bottom, right }) => bottom > top || right > left);
   const rowHeight = defaults?.rowHeight ?? 15, columnWidth = defaults?.columnWidth, columnBreaks = new Set(sheet.page?.columnBreaks);
 
@@ -77,13 +78,19 @@ function remembered(keyOf: (info: RowInfo) => string, make: (info: RowInfo, brea
   };
 }
 
-function linksOf({ links = [] }: Sheet): ReadonlyMap<string, Hyperlink> {
+// Links are in text here. An empty cell has none, and its address in it would be a value that was not there.
+function linksOf({ links = [], grid }: Sheet, out: OdfOutput): ReadonlyMap<string, Hyperlink> {
   const result = new Map<string, Hyperlink>();
   for (const { range, link } of links) {
     const area = parseRange(range);
     if (!area) continue;
-    let count = 0;
-    for (let row = area.top; row <= area.bottom && count < MOST_LINKS; row++) for (let column = area.left; column <= area.right && count < MOST_LINKS; column++, count++) result.set(cellName(row, column), link);
+    let count = 0, isWritten = false;
+    for (let row = area.top; row <= area.bottom && count < MOST_LINKS; row++) for (let column = area.left; column <= area.right && count < MOST_LINKS; column++, count++) {
+      if ((grid.cell(row, column)?.value ?? '') === '') continue;
+      result.set(cellName(row, column), link);
+      isWritten = true;
+    }
+    if (!isWritten) out.warn('Links of empty cells are left out');
   }
   return result;
 }

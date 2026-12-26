@@ -128,9 +128,9 @@ const onAnimations = (command: (document: Presentation, selection: slides.Animat
   const animated = document.slides.flatMap((_, i) => slides.animationsOf(document, ['slides', i])[0] ? [i] : []);
   return animated.length ? command(document, { animations: some(roll, slides.animationsOf(document, ['slides', pick(roll, animated)])) }, roll) : undefined;
 };
-const onComments = (command: (document: Presentation, selection: slides.CommentSelection, roll: Dice) => Edit<unknown>): Random => (document, roll) => {
-  const all = document.slides.flatMap((slide, i) => (slide.comments ?? []).map((_, j) => ({ path: ['slides', i, 'comments', j] })));
-  return all.length ? command(document, { comment: pick(roll, all) }, roll) : undefined;
+const onComments = (command: (document: Presentation, selection: slides.SlideSelection, id: string) => Edit<unknown>): Random => (document, roll) => {
+  const all = document.slides.flatMap(({ comments = [] }) => comments.map(({ id }) => id));
+  return all.length ? command(document, slides.selectSlides(roll(document.slides.length)), pick(roll, all)) : undefined;
 };
 const anyLayout = (document: Presentation, roll: Dice): string => pick(roll, Object.keys(document.layouts)), anyMaster = (document: Presentation, roll: Dice): string => pick(roll, document.masterOrder);
 const listFor = (document: Presentation, roll: Dice): Path => [...sheet(document, roll), 'shapes'];
@@ -168,7 +168,7 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
     return drawing.insertConnector(document, list, end(), end(), { preset: pick(roll, ['line', 'bentConnector3', 'curvedConnector3']) }, options);
   },
   duplicate: onDrawings((document, selection) => slides.duplicateDrawings(document, selection)),
-  remove: onDrawings((document, selection) => slides.removeDrawings(document, selection)),
+  remove: onDrawings((document, selection) => slides.deleteDrawings(document, selection)),
   move: onDrawings((document, selection, roll, options) => drawing.move(document, selection, by(roll), options)),
   resize: onDrawings((document, selection, roll, options) => drawing.resize(document, selection, pick(roll, HANDLES), by(roll), { ...options, ...(roll(2) && { proportional: true }), ...(roll(2) && { centered: true }) })),
   place: onDrawings((document, selection, roll, options) => drawing.place(document, selection, { width: roll(300), x: roll(100) }, options)),
@@ -214,7 +214,7 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
 
   // Tables
   insertRows: onCells((document, at, roll) => drawing.insertRows(document, at, pick(roll, ['above', 'below']))),
-  insertColumns: onCells((document, at, roll) => drawing.insertColumns(document, at, pick(roll, ['left', 'right']))),
+  insertColumns: onCells((document, at, roll) => drawing.insertColumns(document, at, pick(roll, ['before', 'after']))),
   deleteRows: onCells((document, at) => drawing.deleteRows(document, at)),
   deleteColumns: onCells((document, at) => drawing.deleteColumns(document, at)),
   moveRows: onCells((document, at, roll) => drawing.moveRows(document, at, roll(4))),
@@ -238,9 +238,10 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
   enter: onText((document, at) => text.splitParagraph(document, at)),
   backspace: onText((document, at) => text.deleteBackward(document, at)),
   delete: onText((document, at) => text.deleteForward(document, at)),
-  bold: onText((document, at) => slides.toggleText(document, at, { bold: true })),
-  larger: onText((document, at, roll) => slides.stepSize(document, at, pick(roll, [1, -1]))),
-  indent: onText((document, at, roll) => slides.indent(document, at, pick(roll, [1, -1]))),
+  link: onText((document, at, roll) => slides.setLink(document, at, roll(3) ? { url: 'https://b' } : null)),
+  bold: onText((document, at) => slides.toggleText(document, at, 'bold')),
+  larger: onText((document, at, roll) => slides.resizeText(document, at, pick(roll, [1, -1]))),
+  indent: onText((document, at, roll) => slides.indentParagraphs(document, at, pick(roll, [1, -1]))),
   bullets: onText((document, at) => slides.toggleBullets(document, at)),
   formatText: onText((document, at, roll) => slides.formatText(document, at, pick(roll, CHARACTERS))),
   formatParagraphs: onText((document, at, roll) => slides.formatParagraphs(document, at, pick(roll, PARAGRAPHS))),
@@ -252,7 +253,7 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
   addSlide: (document, roll) => slides.addSlide(document, slideChoice(document, roll), roll(2) ? { layout: anyLayout(document, roll) } : {}),
   duplicateSlides: (document, roll) => (document.slides.length < 12 ? slides.duplicateSlides(document, slideChoice(document, roll)) : undefined),
   moveSlides: (document, roll) => slides.moveSlides(document, slideChoice(document, roll), roll(document.slides.length + 1)),
-  removeSlides: (document, roll) => (document.slides.length > 1 ? slides.removeSlides(document, slides.selectSlides(roll(document.slides.length))) : undefined),
+  deleteSlides: (document, roll) => (document.slides.length > 1 ? slides.deleteSlides(document, slides.selectSlides(roll(document.slides.length))) : undefined),
   renameSlide: (document, roll) => slides.renameSlide(document, slideChoice(document, roll), pick(roll, WORDS)),
   showMasterShapes: (document, roll) => slides.showMasterShapes(document, slideChoice(document, roll), roll(2) === 0),
   transitionForAll: (document, roll) => slides.transitionForAll(document, slideChoice(document, roll)),
@@ -268,9 +269,9 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
   setFooters: (document, roll) => slides.setFooters(document, slideChoice(document, roll), { slideNumber: roll(2) === 0, footer: roll(2) ? 'Footer' : null }, { all: roll(2) === 0 }),
   setTransition: (document, roll) => slides.setTransition(document, slideChoice(document, roll), roll(8) ? pick(roll, TRANSITIONS) : null),
   setBackground: (document, roll) => slides.setBackground(document, slideChoice(document, roll), roll(3) ? { fill: pick(roll, PATTERNS) } : null, roll(4) === 0),
-  setNotes: (document, roll) => slides.setNotes(document, roll(document.slides.length), pick(roll, WORDS)),
+  setNotes: (document, roll) => slides.setNotes(document, undefined, roll(document.slides.length), pick(roll, WORDS)),
   openNotes: (document, roll) => slides.openNotes(document, roll(document.slides.length)),
-  removeNotes: (document, roll) => slides.removeNotes(document, roll(document.slides.length)),
+  removeNotes: (document, roll) => slides.removeNotes(document, undefined, roll(document.slides.length)),
   setNotesFooters: (document, roll) => slides.setNotesFooters(document, undefined, { header: roll(2) ? 'H' : null, slideNumber: roll(2) === 0 }),
   outline: (document, roll) => slides.setOutline(document, undefined, slides.outlineText(document).split('\n').filter(() => roll(6)).map((line) => (roll(6) ? line : `${line}!`)).join('\n') || 'New'),
   setShow: (document, roll) => slides.setShow(document, undefined, { slides: some(roll, document.slides).map(({ id }) => id) }, roll(2) ? document.customShows?.[0]?.id : undefined),
@@ -300,10 +301,10 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
   moveAnimations: onAnimations((document, at, roll) => slides.moveAnimations(document, at, roll(5))),
   setAnimations: onAnimations((document, at, roll) => slides.setAnimations(document, at, pick(roll, [{ duration: 1 + roll(3) }, { smooth: { start: 0.2, bounce: 0.5 } }, { delay: roll(3) }, { trigger: 'after' }, { effect: randomEffect(roll) }, { afterwards: pick(roll, ['hide', 'hideAtClick', 'nothing', { color: { rgb: 'FF0000' } }]) }, { smooth: { start: 0.3 }, andBack: roll(2) === 0 }, { letters: roll(2) ? null : { by: 'word', delay: 0.1 } }]))),
   setPieces: onAnimations((document, at, roll) => slides.setPieces(document, at, roll(4) ? randomPieces(roll) : null)),
-  addComment: (document, roll) => { const { drawings: [first] } = chosen(document, roll); return first?.path[0] === 'slides' ? slides.addComment(document, first, { author: { name: pick(roll, ['Ann', 'Bob']) }, text: 'c', date: new Date(0) }) : undefined; },
-  replyToComment: onComments((document, at) => slides.replyToComment(document, at, { author: { name: 'Bob' }, text: 'r', date: new Date(0) })),
-  resolveComment: onComments((document, at) => slides.resolveComment(document, at)),
-  removeComment: onComments((document, at) => slides.removeComment(document, at)),
+  addComment: (document, roll) => { const { drawings: [first] } = chosen(document, roll); return first?.path[0] === 'slides' ? slides.addComment(document, { drawings: [first] }, { author: pick(roll, ['Ann', 'Bob']), text: 'c', date: new Date(0) }) : undefined; },
+  replyToComment: onComments((document, at, id) => slides.replyToComment(document, at, id, { author: { name: 'Bob' }, text: 'r', date: new Date(0) })),
+  resolveComment: onComments((document, at, id) => slides.resolveComment(document, at, id)),
+  removeComment: onComments((document, at, id) => slides.removeComment(document, at, id)),
 
   // The clipboard
   pasteSlides: (document, roll) => {

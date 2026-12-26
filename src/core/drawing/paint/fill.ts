@@ -1,7 +1,8 @@
 // Fills to paint. Everything is computed for a box, that of the shape before it is turned.
-import { mixLight, resolveColor, type Rgba } from '../../color.ts';
+import { mixLight, resolveColor, toHex, type Rgba } from '../../color.ts';
 import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
+import { themedId } from '../../paint/themed.ts';
 import { ellipticalArc } from '../geometry/arc.ts';
 import { transformPath } from '../geometry/transform.ts';
 import type { Fill, GradientFill, ImageFill, Insets } from '../model.ts';
@@ -155,7 +156,8 @@ export function linearEnds({ x, y, width, height }: Rect, angle: number, scaled 
 
 // A picture where it is seen. Parts of it that are cropped away are neither drawn nor counted.
 export function imageItem(fill: ImageFill, box: Rect, environment: PaintEnvironment, bounds = inset(box, fill.stretch)): ImageItem | undefined {
-  const image = fill.svg ?? fill.media;
+  const vector = fill.svg, themed = vector === undefined ? undefined : environment.themed?.(vector);
+  const image = themed?.length ? themedId(vector!, themed.map(({ name, color }) => ({ name, rgb: toHex(resolveColor(color, environment.colors)) }))) : vector ?? fill.media;
   if (image === undefined || !(bounds.width > 0 && bounds.height > 0)) return undefined;
   const { crop } = fill;
   const filters = fill.changes?.flatMap((change): ImageFilter[] => {

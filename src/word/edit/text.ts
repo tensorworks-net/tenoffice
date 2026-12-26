@@ -42,7 +42,7 @@ export function typeText(document: WordDocument, selection: TextSelection, text:
   selection = withPrompts(document, selection);
   const ticked = tickedBy(document, selection, text), held = heldBy(document, selection), said = held ? lineIn(held, text) : text;
   if (ticked) return ticked;
-  if (held && said === undefined) return held.control.kind === 'checkbox' && text === ' ' ? { ops: toggleCheckbox(document, held.path), selection } : nothing(selection);
+  if (held && said === undefined) return held.control.kind === 'checkbox' && text === ' ' ? toggleCheckbox(document, selection, held.path) : nothing(selection);
   return chain(document, selection, takePlaceholder, (document, selection) => whole(document, type(document, selection, fitting(document, selection, said!))));
 }
 

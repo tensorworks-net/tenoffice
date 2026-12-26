@@ -15,9 +15,10 @@ const FAR = 5 / 6;                         // from zero: the smallest value by t
 const NEAR = 1 / 21;                       // the end of the axis: of its length
 const ROUNDS = 5;
 
-export function scaleOf(use: AxisUse, length: number, font: CharacterProps, kit: Kit): Scale {
+export function scaleOf(use: AxisUse, final: number, font: CharacterProps, kit: Kit, length = final): Scale {
   const { axis, plots, vertical, x } = use, isAmount = !x || axis.type === 'value' || plots.some(({ plot }) => isXY(plot));
-  if (!isAmount || (axis.logBase ?? 0) > 1) return excelScale(use, length, font, kit);
+  if (!isAmount) return excelScale(use, length, font, kit);
+  if ((axis.logBase ?? 0) > 1) return excelScale({ ...use, axis: { ...axis, ...decades(axis, dataRange(use)) } }, length, font, kit);
   const percent = !x && plots.length > 0 && plots.every(({ plot }) => isPercent(plot)), isRadar = plots.some(({ plot }) => plot.type === 'radar');
   const data = dataRange(use), scale = (most: number): Scale => linearScale(axis, data, { most, toZero: !x, loose: !percent && !isRadar });
   if (isRadar) return scale(IN_RADARS);
@@ -26,11 +27,19 @@ export function scaleOf(use: AxisUse, length: number, font: CharacterProps, kit:
   for (let round = 0; round < ROUNDS; round++) {
     const found = scale(most), size = across(valueTextWidth(axis, found.ticks.slice(0, -1), format, font, kit));
     widest = Math.max(widest, vertical ? size.height : size.width);
-    const fit = axis.hidden || axis.labels === 'none' ? MOST : Math.max(1, Math.min(MOST, Math.floor(vertical ? length / widest - 0.5 : length / widest + 0.2)));
+    const fit = axis.hidden || axis.labels === 'none' ? MOST : Math.max(1, Math.min(MOST, Math.floor(length / widest + (vertical ? 0 : 0.2))));
     if (fit >= most) return found;
     most = fit;
   }
   return scale(most);
+}
+
+// Whole ones, and two at least, unless the first value is one.
+function decades({ min, max, logBase = 10 }: Axis, data: Range | undefined): Pick<Axis, 'min' | 'max'> {
+  const log = (value: number): number => Math.log(value) / Math.log(logBase);
+  if (min !== undefined || !data || !(data.min > 0)) return {};
+  const low = Math.floor(log(data.min) + 1e-9), high = Math.ceil(log(max ?? data.max) - 1e-9);
+  return { min: logBase ** (high - low <= 1 && Math.abs(log(data.min)) > 1e-9 ? low - 1 : low) };
 }
 
 // Only of the points: error bars and trend lines may go on beyond the axis.
@@ -55,8 +64,8 @@ export function linearScale(axis: Axis, data: Range | undefined, { most, toZero,
     const up = (length: number): number => Math.ceil(length / unit - 1e-9) * unit, base = from ?? 0;
     let max = to ?? base + up(high - base), min = from ?? (to === undefined ? Math.floor(low / unit + 1e-9) * unit : to - up(to - low));
     const [last, first] = [max, min];
-    if (loose && free.max && Math.abs(last) > unit * 1e-6 && last - high < (last - low) * NEAR) max += unit;
-    if (loose && free.min && Math.abs(first) > unit * 1e-6 && low - first < (high - first) * NEAR) min -= unit;
+    if (loose && free.max && Math.abs(last) > unit * 1e-6 && last - given.max < (last - low) * NEAR) max += unit;
+    if (loose && free.min && Math.abs(first) > unit * 1e-6 && given.min - first < (high - first) * NEAR) min -= unit;
     return { min: clean(min), max: clean(Math.max(max, min + unit * 1e-6)) };
   };
   const set = axis.majorUnit && axis.majorUnit > 0 && (high - low) / axis.majorUnit < 1000 ? axis.majorUnit : undefined;

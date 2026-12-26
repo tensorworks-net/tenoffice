@@ -5,6 +5,7 @@ import { asListStyle, cascadeCharacter, shapeParagraphs, textStyle, type Paragra
 import { maxOf } from '../../lists.ts';
 import { layoutBlock, paintBlock, type BlockLayout, type BlockParagraph, type TextStyle } from '../../text/layout.ts';
 import { fontExtent } from '../../text/layout/height.ts';
+import type { Fonts } from '../../fonts/fonts.ts';
 import type { Alignment, CharacterProps, ParagraphProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
 import { rotation, multiply, translation, type Font, type Scene, type TextItem } from '../../paint/scene.ts';
@@ -57,15 +58,22 @@ export interface LabelOptions {
   readonly stacked?: Stacking | undefined; // `width` is then how long its columns may be
 }
 
+// Where others than Excel measure text: their lines are as high as the font says, not the same for all fonts.
+export interface TextRules {
+  fonts(fonts: Fonts): Fonts;
+  share(size: number): number;             // how wide letters of this size are taken to be, of what they are
+}
+const measured = (size: number, { text }: Environment): number => text?.share(size) ?? 1;
+
 export function layoutLabel(text: string | RichText, font: CharacterProps, environment: Environment, options: LabelOptions = {}): Label {
   if (text === '') return EMPTY;
-  const { align = 'center', paragraph, field, stacked } = options, width = Math.min(options.width ?? UNLIMITED, UNLIMITED);
+  const { align = 'center', paragraph, field, stacked } = options, share = measured(styleOf(font, environment).size, environment), width = Math.min((options.width ?? UNLIMITED) / share, UNLIMITED);
   const simple = typeof text === 'string' && !stacked && !paragraph && SIMPLE.test(text) ? likeOthers(text, styleOf(font, environment), environment) : undefined;
-  if (simple && simple.width <= width) return simple;
+  if (simple && simple.width / share <= width) return simple;
   const { fonts } = environment;
   const paragraphs = typeof text === 'string'
     ? plain(text, styleOf(font, environment), { ...paragraph, align: paragraph?.align ?? align }, environment)
-    : shapeParagraphs(text, { styles: [{ base: { character: font, paragraph: { align, ...(environment.ownLines ? OWN_LINES : { lineSpacing: SPACING }), ...paragraph } }, levels: [] }], ...(field && { field }) }, environment);
+    : shapeParagraphs(text, { styles: [{ base: { character: font, paragraph: { align, ...(environment.text ? OWN_LINES : { lineSpacing: SPACING }), ...paragraph } }, levels: [] }], ...(field && { field }) }, environment);
   if (stacked) {
     const { width: across, height } = layoutBlock(paragraphs.map(toLeft), { fonts, width: UNLIMITED, height: width, direction: stacked });
     const block = layoutBlock(paragraphs, { fonts, width: across, height, direction: stacked });
@@ -74,7 +82,7 @@ export function layoutLabel(text: string | RichText, font: CharacterProps, envir
   // Measured from the left first: without a width there is nothing to center in.
   let block = layoutBlock(paragraphs.map(toLeft), { fonts, width });
   if (block.parts.length > 1 || block.parts.some(({ lines }) => lines.length > 1)) block = layoutBlock(paragraphs, { fonts, width: Math.ceil(block.width * 100) / 100 });
-  return { width: block.width, height: block.height, block, paint: (x, y) => paintBlock(block, x, y) };
+  return { width: block.width * share, height: block.height, block, paint: (x, y) => paintBlock(block, x, y) };
 }
 
 // A line of letters that every font has is like any other such line, but for the letters and how wide they are. Charts
@@ -92,12 +100,12 @@ function likeOthers(text: string, style: TextStyle, environment: Environment): L
   const { item, height } = sample;
   if (!item) return undefined;
   const { font, features, language } = item, width = fonts.width(text, font, { ...(features && { features }), ...(language && { language }) });
-  return { width, height, paint: (x, y) => [{ ...item, text, width, x: x + item.x, y: y + item.y }] };
+  return { width: width * measured(font.size, environment), height, paint: (x, y) => [{ ...item, text, width, x: x + item.x, y: y + item.y }] };
 }
 const samples = new WeakMap<TextStyle, { readonly height: number; readonly item?: TextItem }>(); // a style belongs to one environment
 
-const plain = (text: string, style: TextStyle, { align }: ParagraphProps, { ownLines }: Environment): BlockParagraph[] => text.split('\n').map((line) => ({
-  paragraph: { inlines: [{ text: line, style }], mark: style, ...(ownLines ? { compatibility: { lineHeight: 'cells' } } : { compatibility: { lineHeight: 'slides' }, lineSpacing: SPACING }), ...(align && { align }) },
+const plain = (text: string, style: TextStyle, { align }: ParagraphProps, { text: own }: Environment): BlockParagraph[] => text.split('\n').map((line) => ({
+  paragraph: { inlines: [{ text: line, style }], mark: style, ...(own ? { compatibility: { lineHeight: 'cells' } } : { compatibility: { lineHeight: 'slides' }, lineSpacing: SPACING }), ...(align && { align }) },
 }));
 
 const toLeft = ({ paragraph: { align: _, ...paragraph }, ...rest }: BlockParagraph): BlockParagraph => ({ ...rest, paragraph });
@@ -106,16 +114,16 @@ const toLeft = ({ paragraph: { align: _, ...paragraph }, ...rest }: BlockParagra
 export function textWidth(text: string, font: CharacterProps, environment: Environment): number {
   const style = styleOf(font, environment);
   const set: Font = { family: style.font.latin, size: style.size, ...(style.bold && { bold: true }), ...(style.italic && { italic: true }) };
-  return environment.fonts.width(text, set);
+  return environment.fonts.width(text, set) * measured(style.size, environment);
 }
 
 export const longestWord = (texts: readonly string[], font: CharacterProps, environment: Environment): number =>
   maxOf(texts.flatMap((text) => text.split(/\s+/)).map((word) => textWidth(word, font, environment)), 0);
 
 export function lineHeight(font: CharacterProps, environment: Environment): number {
-  const { font: { latin }, size, bold } = styleOf(font, environment), { ownLines } = environment;
-  const { ascent, descent } = fontExtent(environment.fonts.metrics({ family: latin, size, ...(bold && { bold }) }), ownLines ? 'cells' : 'slides');
-  return (ascent + descent) * (ownLines ? 1 : SPACING.multiple);
+  const { font: { latin }, size, bold } = styleOf(font, environment), { text } = environment;
+  const { ascent, descent } = fontExtent(environment.fonts.metrics({ family: latin, size, ...(bold && { bold }) }), text ? 'cells' : 'slides');
+  return (ascent + descent) * (text ? 1 : SPACING.multiple);
 }
 
 // ---- turned text ----

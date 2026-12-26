@@ -42,7 +42,7 @@ export function writePackage(document: WordDocument, { type, macros, diagram }: 
   // The text first, for that is what the other parts are about. Notes are taken in as they are met.
   const notes: Record<Note['type'], Note[]> = { footnote: [], endnote: [] }, comments = commentNumbers(document), placed = new Set<string>(), bookmarks = new Set<string>(), { noteSeparators } = document;
   const note = (found: Note): number => notes[found.type].push(found) - 1 + firstNote(noteSeparators?.[found.type]);
-  const writerFor = (part: string, inNotes = false) => (texts: readonly RichText[]): TextWriter => new TextWriter(texts, forPart(context, part), { comments, placed, bookmarks, note: inNotes ? undefined : note });
+  const writerFor = (part: string, hasNotes = true) => (texts: readonly RichText[]): TextWriter => new TextWriter(texts, forPart(context, part), { comments, placed, bookmarks, note: hasNotes ? note : undefined });
   const { body, section } = document;
   const main = writerFor(MAIN)([body]), content = main.text(body);
   const root = xml('w:document', null,
@@ -61,12 +61,12 @@ export function writePackage(document: WordDocument, { type, macros, diagram }: 
   const separators: Record<Note['type'], readonly number[]> = { footnote: [], endnote: [] };
   for (const type of ['footnote', 'endnote'] as const) {
     if (!notes[type].length && !noteSeparators?.[type]) continue;
-    const kind = PARTS[`${type}s`], all = writeNotes(type, notes[type], noteSeparators?.[type], writerFor(kind.name, true));
+    const kind = PARTS[`${type}s`], all = writeNotes(type, notes[type], noteSeparators?.[type], writerFor(kind.name, false));
     separators[type] = all.separators;
     add(kind, () => all.root);
   }
   const commented = commentsAt(document.comments, placed);
-  const written = writeComments(commented, document.styles, comments, writerFor(PARTS.comments.name)(commented.map(([, comment]) => comment.content)));
+  const written = writeComments(commented, document.styles, comments, writerFor(PARTS.comments.name, false)(commented.map(([, comment]) => comment.content)));
   if (written) for (const [key, element] of Object.entries(written)) if (element.children.length) add(PARTS[key as keyof typeof written], () => element);
 
   add(PARTS.styles, (own) => writeStyles(document, own));

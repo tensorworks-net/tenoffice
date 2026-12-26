@@ -108,6 +108,7 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
     const animated = { colors: colorsOn(sheet), sound: (sound: string, named?: string) => objects.sound(sound, named) }, animations = slide.timing && writeOldAnimations(slide.timing, shapes, animated);
     const page = writePageShapes(shapes, {
       kind: 'slide', sheet, base: (under?.text ?? notesText).base, ...(under && { layoutNumber: (placeholder) => under.number(placeholder) }), ...(animations && { animations }),
+      masterBackground: !slide.background,
     }, deck, backgroundOf(sheet)), timing = slide.timing && livingTiming(slide.timing, page.shapes);
     const old = shapes.flatMap((shape): OldRecord[] => {
       const data = animations?.get(shape.id), number = page.shapes.get(shape.id);
@@ -128,7 +129,7 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
 
   function writeNotes(slide: Slide, number: number): Uint8Array {
     const sheet = sheetOfNotes(presentation, slide), { shapes = [], background, showMasterShapes, colorMap } = slide.notes ?? {};
-    const page = writePageShapes(shapes, { kind: 'notes', sheet, base: notesText.base }, deck, backgroundOf(sheet));
+    const page = writePageShapes(shapes, { kind: 'notes', sheet, base: notesText.base, masterBackground: !background }, deck, backgroundOf(sheet));
     const flags = (showMasterShapes === false ? 0 : OF_MASTER.shapes) | (colorMap ? 0 : OF_MASTER.scheme) | (background ? 0 : OF_MASTER.background);
     return writeContainer(T.Notes, [writeRecord(T.NotesAtom, bytes('u4 u2 u2', number, flags, 0), { version: 1 }), page.drawing, writeScheme(sheet), ...(colorMap ? [writeRoundTripOwnMap(colorMap)] : [])]);
   }

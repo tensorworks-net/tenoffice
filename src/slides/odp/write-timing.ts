@@ -12,7 +12,7 @@ import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { TimeCondition, TimeNode, TimeTarget, TimeValue, Timing, Transition } from '../model.ts';
 import { fromFormula, nameOfAttribute, nameOfEffect } from './effects.ts';
 import { writePreset } from './presets.ts';
-import { ADDITIVES, EVENTS, FILLS, ITERATES, MASTER, NODE_TYPES, RESTARTS, STEPS } from './timing.ts';
+import { ADDITIVES, commandsIn, EVENTS, FILLS, ITERATES, MASTER, NODE_TYPES, RESTARTS, STEPS } from './timing.ts';
 import { writeTime } from './times.ts';
 import { namesOf } from './transitions.ts';
 import { allOf } from './write-pages.ts';
@@ -44,6 +44,18 @@ export function targetsOf({ root }: Timing, drawings: readonly Drawing[]): Itera
   };
   if (root) visit(root);
   return found;
+}
+
+// Films and sounds that nothing plays but a click on them: LibreOffice would play them by themselves if that were not said.
+export function withClicks(timing: Timing | undefined, drawings: readonly Drawing[]): Timing | undefined {
+  const root: TimeNode = timing?.root ?? { type: 'parallel', nodeType: 'tmRoot' }, commanded = new Set(commandsIn(root)), waiting = allOf(drawings).filter((one) => one.type === 'picture' && one.media && !commanded.has(one.id));
+  if (!waiting.length) return timing;
+  const now = (children: readonly TimeNode[], more: Partial<TimeNode> = {}): TimeNode => ({ type: 'parallel', fill: 'hold', start: [{ delay: 0 }], ...more, children });
+  const clicks = waiting.map(({ id: shape }): TimeNode => ({
+    type: 'sequence', nodeType: 'interactiveSeq', start: [{ event: 'onClick', delay: 0, target: { shape } }],
+    children: [now([now([now([{ type: 'command', duration: 0.001, fill: 'hold', command: { type: 'call', text: 'togglePause' }, target: { shape } }], { nodeType: 'clickEffect', preset: { class: 'mediacall', id: 2, subtype: 0 } })])])],
+  }));
+  return { ...timing, root: { ...root, children: [...root.children ?? [], ...clicks] } };
 }
 
 export function playersIn(timing: Timing | undefined): (drawing: string) => PlayedAs | undefined {

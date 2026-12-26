@@ -208,13 +208,14 @@ class ChartReader {
       series.push(this.#series(element, index, plot, categories));
     });
     if (!plots.length) plots.push(this.#plot(main, main, false, properties, axes));
+    const apart = this.#apart();
     const legend = child(this.#chart, 'chart:legend'), title = child(this.#chart, 'chart:title'), subtitle = child(this.#chart, 'chart:subtitle'), table = child(this.#chart, 'loext:data-table'), region = child(area, 'chart:coordinate-region');
     const automatic = properties['chart:auto-size'] === 'true' || (properties['chart:auto-position'] === 'true' && properties['chart:auto-size'] !== 'false');
     const threeD = area !== undefined && properties['chart:three-dimensional'] === 'true', pie = PIES.has(plots[0]!.type), stock = this.#stock(area);
     const wall = child(area, 'chart:wall'), floor = child(area, 'chart:floor');
     const layout = !area || automatic ? undefined : region ? { ...this.#layout(region, true), inner: true } : this.#layout(area, true);
     const all = defined<Chart>({
-      plots: stock ? plots.map((plot) => (plot.type === 'stock' ? { ...plot, ...stock } : plot)) : plots, series, axes: axes.map(({ axis }) => axis),
+      plots: apart ?? stock ? plots.map((plot) => ({ ...plot, ...(plot.type === 'stock' && stock), ...(plot.type === 'pie' && apart) })) : plots, series, axes: axes.map(({ axis }) => axis),
       area: this.#look(this.#chart, { look: AREA }), plotArea: defined({ ...this.#look(wall ?? area, { look: { line: NO_LINE } }), layout }),
       title: title ? this.#title(title, TITLE, subtitle) : this.#title(subtitle, SUBTITLE), noAutoTitle: title || subtitle ? undefined : true, legend: legend && this.#legend(legend), ...this.#text(this.#chart, { font: { latin: 'Liberation Sans' }, ...LABEL }),
       view: threeD ? { ...readView(area!.attributes, properties['chart:right-angled-axes'] === 'true', pie), ...(pie && { rotationY: plots[0]!.firstAngle ?? 0 }) } : undefined,
@@ -249,6 +250,12 @@ class ChartReader {
     });
   }
 
+  // The last slices in a second pie or in a bar, for which the format has no words of its own.
+  #apart(): Partial<Plot> | undefined {
+    const { attributes } = this.#chart, second = attributes['loext:sub-bar'] === 'true' ? 'bar' : attributes['loext:sub-pie'] === 'true' ? 'pie' : undefined;
+    return second && { type: 'ofPie', second, splitBy: 'position', splitAt: integer(attributes['loext:split-position']) ?? 2 };
+  }
+
   #stock(area: XmlElement | undefined): Partial<Plot> | undefined {
     const [gain, loss, range] = ['chart:stock-gain-marker', 'chart:stock-loss-marker', 'chart:stock-range-line'].map((name) => child(area, name));
     if (!gain && !loss && !range) return undefined;
@@ -271,7 +278,7 @@ class ChartReader {
       markers: kind === 'line' ? true : undefined, scatterStyle: kind === 'scatter' ? 'lineMarker' : undefined,
       radarStyle: kind === 'radar' ? (type === 'chart:filled-radar' ? 'filled' : 'marker') : undefined,
       firstAngle: pie ? round((90 + (offset ?? 270)) % 360, 2) : undefined, // The amounts go around, and it is their axis that says which way.
-      counterclockwise: pie && scale['chart:reverse-direction'] !== 'true' ? true : undefined,
+      counterclockwise: (pie && scale['chart:reverse-direction'] !== 'true') || (kind === 'radar' && this.#properties(this.#axisElement('primary-x'))['chart:reverse-direction'] !== 'true') ? true : undefined,
       holeSize: kind === 'doughnut' ? Math.round((percent(properties['chart:hole-size']) ?? 0.5) * 100) : undefined,
       sizeRepresents: undefined,
     });
@@ -311,8 +318,8 @@ class ChartReader {
       axes.push({ name, axis: defined<Axis>({
         id: name, type: dimension === 'z' ? 'series' : dimension === 'y' || numeric ? 'value' : kindOf === 'date' ? 'date' : 'category',
         position: dimension === 'z' ? undefined : flat ? (secondary ? 'top' : 'bottom') : secondary ? 'right' : 'left', hidden: properties['chart:visible'] === 'false' ? true : undefined,
-        crossesAt: position === 'start' ? 'min' : position === 'end' ? 'max' : number(position), min: number(properties['chart:minimum']), max: number(properties['chart:maximum']),
-        logBase: properties['chart:logarithmic'] === 'true' ? 10 : undefined, reversed: properties['chart:reverse-direction'] === 'true' ? true : undefined, majorUnit: major,
+        crossesAt: position === 'start' ? 'min' : position === 'end' ? 'max' : position === '0' && !secondary ? undefined : number(position), min: number(properties['chart:minimum']), max: number(properties['chart:maximum']),
+        logBase: properties['chart:logarithmic'] === 'true' ? 10 : undefined, reversed: properties['chart:reverse-direction'] === 'true' && !(kind === 'radar' && dimension === 'x') ? true : undefined, majorUnit: major,
         minorUnit: major !== undefined && parts ? round(major / parts, 9) : undefined, majorGridlines: grid('major'), minorGridlines: grid('minor'), majorTicks: tick('major'), minorTicks: tick('minor'), labels,
         format, formatLinked: boolean(properties['chart:link-data-style-to-source']) ?? (format ? undefined : true), title: this.#title(child(element, 'chart:title'), AXIS_TITLE), ...look, ...this.#text(element),
         auto: kindOf === 'auto' ? true : undefined, displayUnits: this.#displayUnits(properties), ...this.#dates(element), betweenCategories: dimension !== 'y' || numeric ? undefined : between, labelFit: dimension === 'x' && !numeric ? labelFit(properties) : undefined,
@@ -376,7 +383,7 @@ class ChartReader {
     for (const point of elements(element, 'chart:data-point')) {
       const count = integer(point.attributes['chart:repeated']) ?? 1;
       if (this.#style(point) || point.children.length) {
-        const own = this.#properties(point), changed = defined<DataPoint>({ ...this.#look(point), ...(isLine && { fill: undefined }), ...(isLine && { marker: this.#marker(point, own, index) }), explosion: integer(own['chart:pie-offset']) }), labels = this.#pointLabel(point);
+        const own = this.#properties(point), changed = defined<DataPoint>({ ...this.#look(point), ...(isLine && { fill: undefined }), ...(isLine && { marker: this.#marker(point, own, index) }), explosion: integer(own['chart:pie-offset']) }), labels = this.#pointLabel(point, type === 'bubble');
         for (let i = at; i < Math.min(at + count, at + 1000); i++) {
           if (!isEmpty(changed)) points[i] = changed;
           if (labels) pointLabels[i] = labels;
@@ -384,7 +391,7 @@ class ChartReader {
       }
       at += count;
     }
-    const labels = this.#labels(element), step = properties['chart:interpolation'];
+    const labels = this.#labels(element, type === 'bubble'), step = properties['chart:interpolation'];
     const { fill, ...lineOnly } = look, lines = !(type === 'scatter' && properties['chart:lines'] === 'false');
     return defined<Series>({
       plot: plot.id, index, name: this.#data(attributes['chart:label-cell-address']) ?? nameOf(element.attributes['loext:label-string']), categories: xy ? x ?? categories : categories, values: this.#data(type === 'bubble' ? attributes['chart:values-cell-range-address'] === undefined ? undefined : shared && domains[0] ? undefined : attributes['chart:values-cell-range-address'] : attributes['chart:values-cell-range-address']) ?? domains[0],
@@ -411,23 +418,24 @@ class ChartReader {
     return attributes?.['svg:stroke-color'] !== undefined ? opaque(line?.fill) : undefined;
   }
 
-  #pointLabel(point: XmlElement): DataLabel | undefined {
+  #pointLabel(point: XmlElement, ofBubble: boolean): DataLabel | undefined {
     const [x, y] = ['x', 'y'].map((axis) => number(point.attributes[`loext:custom-label-pos-${axis}`]) ?? 0), text = labelText(child(point, 'chart:data-label'));
-    const look = this.#labels(point), label = defined<DataLabel>({
+    const look = this.#labels(point, ofBubble), label = defined<DataLabel>({
       ...look, layout: x || y ? { x: round(x!, 5), y: round(y!, 5) } : undefined, text: text && withoutFont(new ShapeTextReader(this.#input).read(text), look?.font),
     });
     return isEmpty(label) ? undefined : label;
   }
 
   // The look of the box is in the style of the series or the point, or of the label itself.
-  #labels(element: XmlElement): DataLabels | undefined {
+  #labels(element: XmlElement, ofBubble: boolean): DataLabels | undefined {
     const properties = this.#properties(element), own = child(element, 'chart:data-label'), look = own?.attributes['chart:style-name'] ? this.#look(own) : labelBox(properties);
     const shown = properties['chart:data-label-number'], text = properties['chart:data-label-text'] === 'true', series = properties['chart:data-label-series'] === 'true';
     if (shown === undefined && !text && !series) return isEmpty(look) ? undefined : look;
     const separator = this.#input.styles.properties(this.#style(element), PROPERTIES).map((layer) => child(layer, 'chart:label-separator')).findLast((one) => one !== undefined);
     const format = formatCode(this.#dataStyle(this.#style(element)), this.#input.styles), { font, body } = this.#text(element);
+    const isValue = shown === 'value' || shown === 'value-and-percentage';
     return defined<DataLabels>({
-      showValue: shown === 'value' || shown === 'value-and-percentage', showPercent: shown?.includes('percentage') ? true : undefined, showCategory: text ? true : undefined, showSeries: series ? true : undefined,
+      showValue: ofBubble ? false : isValue, showSize: ofBubble && isValue ? true : undefined, showPercent: shown?.includes('percentage') ? true : undefined, showCategory: text ? true : undefined, showSeries: series ? true : undefined,
       showLegendKey: properties['chart:data-label-symbol'] === 'true' ? true : undefined, position: POSITIONS.read(properties['chart:label-position']),
       separator: child(separator, 'text:p', 'text:line-break') ? '\n' : textContent(child(separator, 'text:p')) || ' ', format: format === 'General' ? undefined : format, font, body, ...look,
     });

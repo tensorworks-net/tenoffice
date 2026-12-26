@@ -21,6 +21,6 @@ export { sceneShapes } from './scene.ts';
 export { drawnMedia, sceneEmf } from './scene-emf.ts';
 export { withColor, withoutStyle, withoutTheme } from './themed.ts';
 export { writeMetro, writePart, type SmallPackage } from './metro-write.ts';
-export { isEnough } from './enough.ts';
+export { isEnough, isFillEnough } from './enough.ts';
 // Groups as the formats have them, for a host to write instead of what it has: see there.
 export { closeGroup, fillGroup } from './frames.ts';

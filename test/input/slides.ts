@@ -98,7 +98,7 @@ const app = {
   polygon(): void { now.input.drawings().draw(pointByPoint()); },
   points(): void { now.input.drawings().edit(new PointEditing()); },
   crop(): void { now.input.drawings().edit(cropping); },
-  bold(): void { now.input.run(onText((document, selection, context) => toggleText(document, selection, { bold: true }, context))); },
+  bold(): void { now.input.run(onText((document, selection, context) => toggleText(document, selection, 'bold', context))); },
   red(): void { now.input.run(onDrawn((document, selection: DrawingSelection) => setLook(document, selection, { fill: { type: 'solid', color: { rgb: 'FF0000' } } }))); },
   insertTable(): void { now.input.run((document) => insertDrawing(document, ['slides', now.index, 'shapes'], table(2, 2, { x: 50, y: 50, width: 300, height: 80 }))); },
   legendOnTop(): void { now.input.run(now.input.onChart((document, chart) => setLegend(document, chart, { position: 'top' }))); },

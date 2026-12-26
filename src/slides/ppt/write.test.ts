@@ -14,7 +14,7 @@ import type { CharacterProps } from '../../core/text/properties.ts';
 import { embedded, paragraph, richText, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import { sheetOf, stylesOf } from '../resolve/index.ts';
-import type { Guide, Master, Presentation, Slide, TimeNode, Timing } from '../model.ts';
+import type { Background, Guide, Master, Presentation, Slide, TimeNode, Timing } from '../model.ts';
 import { MAIN, openFile } from './file.ts';
 import { read } from './read.ts';
 import { mergeText } from './merge.ts';
@@ -443,6 +443,50 @@ test('columns and rows that no cell begins at are kept: the cells of older versi
   };
   const [read] = (await back(withSlide({ shapes: [table] }))).slides[0]!.shapes as [TableFrame];
   expect([read.table.style, read.table.columns.map(({ width }) => width), wordsOf(read)]).toEqual([style, [80, 80, 40], [['Wide', '', 'Tall'], ['', '', ''], ['Below', '', 'Last']]]);
+});
+
+test('pictures, sounds and documents are in the file once: what the old records say all of has no DrawingML with a copy of them', async () => {
+  const noise = (seed: number): Uint8Array => { let x = seed; return Uint8Array.from({ length: 40_000 }, () => (x = (x * 1103515245 + 12345) & 0x7fffffff) >>> 16 & 255); }; // which does not become smaller
+  const png = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+  const media = { a: { type: 'image/png', data: new Uint8Array([...png, ...noise(1)]) }, b: { type: 'image/png', data: new Uint8Array([...png, ...noise(2)]) }, s: { type: 'audio/wav', data: noise(3) } };
+  const frame = { x: 72, y: 72, width: 100, height: 100 }, bare = { fill: { type: 'none' }, line: { fill: { type: 'none' } } } as const, image = { type: 'image', media: 'a' } as const;
+  const shapes: Drawing[] = [
+    { type: 'picture', id: '2', frame, image }, { type: 'picture', id: '3', frame, image, placeholder: { type: 'object', index: 1 } }, { type: 'picture', id: '4', frame, image, ...bare, placeholder: { type: 'object', index: 2 } },
+    { type: 'picture', id: '5', frame, image, media: { kind: 'audio', media: 's' }, link: { action: 'ppaction://media' } }, box('6', { frame, fill: { type: 'image', media: 'b', rotateWithShape: false } }),
+  ];
+  const background: Background = { fill: { type: 'image', media: 'b', rotateWithShape: false } }, given = withSlide({ shapes }, { media });
+  const [master] = Object.keys(given.masters) as [string], slides = [...given.slides, { ...given.slides[0]!, id: 'own', shapes: [], background }, { ...given.slides[0]!, id: 'other', shapes: [] }];
+  const presentation = { ...given, slides, masters: { ...given.masters, [master]: { ...given.masters[master]!, background } } }, file = await write(presentation), read = await back(presentation);
+  expect(file.length).toBeLessThan(3 * 40_000 + 60_000);
+  const names = Object.keys(read.media), idOf = (id: keyof typeof media): string => names.find((name) => Buffer.compare(Buffer.from(read.media[name]!.data), Buffer.from(media[id].data)) === 0)!;
+  expect(read.slides[0]!.shapes).toMatchObject([
+    { image: { media: idOf('a') } }, { image: { media: idOf('a') }, placeholder: { type: 'object' } }, { ...bare, image: { media: idOf('a') } }, { media: { kind: 'audio', media: idOf('s') } }, { fill: { media: idOf('b') } },
+  ]);
+  expect(read.slides[0]!.shapes[1]).not.toHaveProperty('effects');
+  expect(read.slides.map((slide) => slide.background)).toEqual([undefined, { fill: { ...background.fill, media: idOf('b') } }, undefined]);
+  expect(Object.values(read.masters)[0]!.background).toEqual({ fill: { ...background.fill, media: idOf('b') } });
+});
+
+test('what Office notes in a picture for itself is not worth a copy of it, but what can be seen is', async () => {
+  const media = { a: { type: 'image/png', data: new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')) } };
+  const uri = (id: string, content: string): string => `<a:extLst><a:ext uri="{${id}}">${content}</a:ext></a:extLst>`;
+  const picture: Picture = { type: 'picture', id: '2', frame: { x: 72.01, y: 72, width: 100.03, height: 100 }, image: { type: 'image', media: 'a' } };
+  const copies = async (shape: Picture): Promise<number> => Buffer.from(await write(withSlide({ shapes: [shape] }, { media }))).toString('latin1').split('drs/media/image').length - 1;
+  const noted: Picture = {
+    ...picture, blackWhite: 'auto', locks: ['aspect', 'arrowheads'], extra: `<p:pic><p:nvPicPr><p:cNvPr>${uri('FF2B5EF4-FFF2-40B4-BE49-F238E27FC236', '<a16:creationId id="{1}"/>')}</p:cNvPr></p:nvPicPr></p:pic>`,
+    image: { ...picture.image, rotateWithShape: true, extra: `<a:blip cstate="print">${uri('28A0092B-C50C-407E-A947-70E740481C1C', '<a14:useLocalDpi val="0"/>')}</a:blip>` },
+  };
+  expect(await copies(noted)).toBe(0);
+  expect(await copies({ ...noted, image: { ...picture.image, extra: `<a:blip>${uri('BEBA8EAE-BF5A-486C-A8C5-ECC9F3942E4B', '<a14:imgProps/>')}</a:blip>` } })).toBeGreaterThan(0);
+  expect(await copies({ ...noted, effects: { softEdge: { radius: 5 } } })).toBeGreaterThan(0);
+});
+
+test('a title whose DrawingML says that it belongs nowhere is the one of the layout, and a second one stands where its anchor says', async () => {
+  const nowhere = { type: 'title', index: 4294967295 } as const, title = (id: string, text: string): Shape => ({ type: 'shape', id, placeholder: nowhere, text: richText(text) });
+  const given = withSlide({ shapes: [title('2', 'First'), title('3', 'Second')] }), read = await back(given), [first, second] = read.slides[0]!.shapes, layout = read.layouts[read.slides[0]!.layout]!;
+  expect(layout.shapes.filter(({ placeholder }) => placeholder?.type === 'title' || placeholder?.type === 'centeredTitle')).toHaveLength(1);
+  expect([first!.placeholder?.index, first!.frame]).toEqual([undefined, undefined]);
+  expect([second!.placeholder?.index, second!.frame === undefined]).toEqual([4294967295, false]);
 });
 
 test('text that is shrunk to fit has the sizes that come of it in the old records, and its own beside them', async () => {

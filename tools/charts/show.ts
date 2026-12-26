@@ -12,6 +12,7 @@ import { loadImage } from '@napi-rs/canvas';
 import { isExtended, writeChart } from '../../src/core/chart/chartml/part.ts';
 import type { ChartEnvironment } from '../../src/core/chart/paint/environment.ts';
 import { paintChart } from '../../src/core/chart/paint/paint.ts';
+import * as libreOffice from '../../src/core/chart/paint/libreoffice/index.ts';
 import * as maps from '../../src/core/chart/paint/regions.ts';
 import { OFFICE_THEME } from '../../src/core/drawing/office-theme.ts';
 import { MediaWriter } from '../../src/core/drawing/ooxml/context.ts';
@@ -35,7 +36,7 @@ export type DrawnChart = Pick<FoundChart, 'chart' | 'width' | 'height' | 'theme'
 export async function chartEnvironment({ chart, theme, media, transparent }: DrawnChart): Promise<ChartEnvironment> {
   const said = JSON.stringify(chart), everything = await loadImages(media, Object.keys(media).filter((id) => media[id]!.type.startsWith('image/') && said.includes(JSON.stringify(id))), { decode: decodeImage, fonts });
   return {
-    fonts, maps, transparentCharts: transparent, ...(theme && { theme, colors: { theme: theme.colors } }),
+    fonts, libreOffice, maps, transparentCharts: transparent, ...(theme && { theme, colors: { theme: theme.colors } }),
     images: (id) => { const image = everything.get(id); return image && { width: image.width * 0.75, height: image.height * 0.75 }; },
     formatNumber: (value, format, date1904) => formatValue(value, format, { ...(date1904 && { date1904 }) }).text,
   };

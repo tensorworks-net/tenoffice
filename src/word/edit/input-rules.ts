@@ -4,11 +4,13 @@
 import { chain } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
 import { caret, edited, inputRule as firstRule, LETTER_RULES, mapSelection, type InputRule as Rule, type RuleHands, type TextEdit, type TextSelection, type Typed as Any } from '../../core/text/edit/index.ts';
+import type { CharacterProps } from '../../core/text/properties.ts';
+import type { Paragraph } from '../../core/text/text.ts';
 import type { ListLevel, WordDocument } from '../model.ts';
 import { formatParagraphs, formattingOf, formatText } from './format.ts';
 import { bulletLevels, listAt, numberLevels, toggleList } from './lists.ts';
 import { linkAt, setLink } from './marks.ts';
-import { typeText } from './text.ts';
+import { paragraphAt, typeText } from './text.ts';
 
 export { CAPITALS, EMPHASIS, replacing } from '../../core/text/edit/index.ts';
 export type Typed = Any<WordDocument>;
@@ -38,6 +40,36 @@ function numbered(typed: Typed): TextEdit | undefined {
   return listed(typed, 'number', numberLevels([entryOf(FORMATS, number)!, 'decimal', 'lowerLetter'], `${open}%${close}`));
 }
 
+// 'Size: how large it is' with the first word bold: the next item of the list begins like that too, up to the same sign.
+interface Lead { readonly look: CharacterProps; readonly sign: string }
+const EMPHASES = ['bold', 'italic', 'underline'] as const;
+
+function leadOf({ content }: Paragraph): Lead | undefined {
+  const [first, next] = content.flatMap(({ text, props }) => (text?.trim() ? [{ text, props }] : []));
+  if (!first || !next) return undefined;
+  const look = Object.fromEntries(EMPHASES.flatMap((name) => (first.props[name] && !next.props[name] ? [[name, first.props[name]]] : []))) as CharacterProps;
+  // The sign may itself be plain already.
+  const sign = /[.:\u2013\u2014-]$/.exec(first.text.trimEnd())?.[0] ?? /^\s*([.:\u2013\u2014-])/.exec(next.text)?.[1];
+  return sign !== undefined && Object.keys(look).length ? { look, sign: asOne(sign) } : undefined;
+}
+const asOne = (sign: string): string => sign.replace(/[\u2013\u2014]/, '-'); // any dash, for they are typed as '-'
+
+const inOneList = (document: WordDocument, one: Paragraph, other: Paragraph | undefined): other is Paragraph => {
+  const list = listAt(document, one.props);
+  return list !== undefined && other !== undefined && listAt(document, other.props)?.id === list.id;
+};
+
+function led({ document, selection, paragraph }: Typed): TextEdit | undefined {
+  const lead = leadOf(paragraph), here = paragraphAt(document, selection)?.paragraph;
+  return lead && here && !here.content.length && inOneList(document, here, paragraph) ? { ops: [], selection: { ...selection, pending: { ...selection.pending, ...lead.look } } } : undefined;
+}
+
+function ledTo({ document, selection, paragraph, before, match: [sign] }: Typed): TextEdit | undefined {
+  const lead = inOneList(document, paragraph, before) ? leadOf(before) : undefined, names = Object.keys(lead?.look ?? {}) as (typeof EMPHASES)[number][];
+  if (lead?.sign !== asOne(sign) || !paragraph.content.every(({ props }) => names.every((name) => props[name]))) return undefined;
+  return { ops: [], selection: { ...selection, pending: { ...selection.pending, ...Object.fromEntries(names.map((name) => [name, null])) } } };
+}
+
 // ---- lines ----
 
 const LINES: Readonly<Record<string, { readonly style: string; readonly width: number }>> = {
@@ -56,8 +88,10 @@ function ruled({ document, selection, range: { path, from, to }, match: [letters
 // ---- all of them ----
 
 export const INPUT_RULES: readonly InputRule[] = [
-  { name: 'bullets', typed: / /, match: /^([*\u2022>\u2013-]) $/, apply: (typed) => listed(typed, 'bullet', entryOf(BULLETS, typed.match[1]!) ? bulletLevels([{ text: entryOf(BULLETS, typed.match[1]!)! }]) : undefined) },
-  { name: 'numbers', typed: / /, match: /^(\(?)(\d{1,3}|[aAiI])([.)]) $/, apply: numbered },
+  { name: 'bullets', typed: /[ \t]/, match: /^([*\u2022>\u2013-])[ \t]$/, apply: (typed) => listed(typed, 'bullet', entryOf(BULLETS, typed.match[1]!) ? bulletLevels([{ text: entryOf(BULLETS, typed.match[1]!)! }]) : undefined) },
+  { name: 'numbers', typed: /[ \t]/, match: /^(\(?)(\d{1,3}|[aAiI])([.)])[ \t]$/, apply: numbered },
   { name: 'line', typed: /\n/, match: /^(?:-{3,}|_{3,}|={3,}|\*{3,}|~{3,}|#{3,})\n$/, apply: ruled },
   ...LETTER_RULES,
+  { name: 'beginning of the next item', typed: /\n/, match: /\S[^]*\n$/, apply: led },
+  { name: 'end of its beginning', typed: /[.:\u2013\u2014-]/, match: /[.:\u2013\u2014-]$/, apply: ledTo },
 ];

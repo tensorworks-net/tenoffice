@@ -1,19 +1,23 @@
 // What is done with the pointer less often: `pointer.edit(new PointEditing())` shows the points of a shape, `pointer.edit(cropping)` the
-// sides of a picture. With `pointer.draw(scribble())` one draws by hand, with `pointByPoint()` from click to click, and with `pen()`,
-// `highlighter()` and `eraser()` as on paper. To be loaded when somebody does that.
+// sides of a picture. With `pointer.draw(scribble())` one draws by hand, with `{ shapes: true }` so that a rough rectangle becomes a
+// rectangle, with `pointByPoint()` from click to click, and with `pen()`, `highlighter()` and `eraser()` as on paper. To be loaded when
+// somebody does that.
 import type { Drawing, Shape } from '../../../model.ts';
 import { invertMatrix, transformPoint } from '../../../../paint/scene.ts';
 import { frameMatrix } from '../../../geometry/transform.ts';
 import { shape, type NewDrawing, type NewShape } from '../../insert.ts';
 import { crop, panPicture } from '../../picture.ts';
 import { isLocked } from '../../places.ts';
-import { addPoint, contoursOf, editPoints, moveControl, movePoint, type Contour, type Node, type NodePlace } from '../../points.ts';
+import { addPoint, contoursOf, drawn, editPoints, moveControl, movePoint, type Contour, type Node, type NodePlace } from '../../points.ts';
 import type { Point } from '../../transform.ts';
 import { sizedBy, type Tool } from '../drag.ts';
 import { distance, sidesOf, type Grip, type Mode, type PlacedGrip } from '../grips.ts';
-import { needed, outlined } from './trace.ts';
+import { fitted } from './fit.ts';
+import { recognized } from './recognize.ts';
+import { comeBack, outlined } from './trace.ts';
 
 export { eraser, highlighter, isInk, pen, type Pen } from './pen.ts';
+export { fitted, recognized };
 
 // ---- the points of a shape ----
 
@@ -91,19 +95,20 @@ export const cropping: Mode = {
 
 // ---- drawing by hand, and from click to click ----
 
-const CLOSES = 10;                         // points from the end to the beginning
+const CLOSES = 10, OUT = 20;               // points from the end to the beginning, and that may stick out there
+const TREMBLE = 1;                         // points that the line may be beside the hand
 
 // The way of the hand as a smooth line, with a node only where it takes one. Whoever comes back to the beginning has drawn a shape
-// that can be filled.
-export const scribble = (look: NewShape = {}): Tool => ({
+// that can be filled. With `shapes` it is the line, arrow, rectangle, ellipse, triangle or diamond that was meant, if it is one.
+export const scribble = (look: NewShape = {}, { shapes = false }: { readonly shapes?: boolean } = {}): Tool => ({
   trace(way) {
-    const places = needed(way, 2, 0.5);
-    if (!places) return undefined;
-    const closed = places.length > 3 && distance(places[0]!, places.at(-1)!) < CLOSES;
-    if (closed) places.pop();
-    return shaped(outlined(places, closed, true), closed, look);
+    const meant = shapes ? recognized([way], look) : undefined;
+    if (meant) return meant;
+    const ring = comeBack(way, CLOSES, OUT), nodes = fitted(ring ?? way, TREMBLE, !!ring);
+    return nodes.length > 1 && way.some((at) => distance(at, way[0]!) >= LEAST) ? shaped(drawn([{ path: 0, closed: !!ring, nodes }], !!ring), !!ring, look) : undefined;
   },
 });
+const LEAST = 2;                           // points, or the hand has not moved
 
 // Its corners, or with `curved` the places that a curve goes through, are clicked one after the other.
 export const pointByPoint = (look: NewShape = {}, { curved = false }: { readonly curved?: boolean } = {}): Tool => ({

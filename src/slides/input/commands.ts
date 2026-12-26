@@ -15,7 +15,7 @@ import { PIXELS_PER_POINT } from '../../core/paint/show.ts';
 import { caret, deleteSelection, isCaret, selectAll, selectOf, typeText, type TextSelection } from '../../core/text/edit/index.ts';
 import { fieldOf, isMac, typeOver, type EditorInputOptions, type Input, type KeyPress, type Press } from '../../core/text/edit/input/index.ts';
 import { onSlides, sheetAt, TEXT, textsOfDrawings } from '../edit/context.ts';
-import { duplicateDrawings, insertDrawing, removeDrawings } from '../edit/drawings.ts';
+import { duplicateDrawings, insertDrawing, deleteDrawings } from '../edit/drawings.ts';
 import { inputRule, type InputRule } from '../edit/input-rules.ts';
 import { onTexts, openText } from '../edit/text.ts';
 import { environmentFor } from '../layout/environment.ts';
@@ -221,7 +221,7 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
     const all = drawingsIn(document, desk.list() ?? []), isNone = !selection.drawings.length, inChart = pointer.charts.press(document, selection, press);
     if (inChart) return inChart;
     switch (press.does) {
-      case 'delete': return isNone ? undefined : removeDrawings(document, selection);
+      case 'delete': return isNone ? undefined : deleteDrawings(document, selection);
       case 'enter': return open(document, selection);
       case 'all': return to({ drawings: all.map((path) => ({ path })) });
       case 'drawings': return to(nextDrawing(document, selection, all));
@@ -237,7 +237,7 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
     switch (input.does) {
       case 'enter': case 'lineBreak': return pressDrawn(document, selection, { does: 'edit' });
       case 'delete': return pressDrawn(document, selection, { does: 'delete', back: true });
-      case 'cut': return removeDrawings(document, selection);
+      case 'cut': return deleteDrawings(document, selection);
       default: return { ops: onTexts(document, textsOfDrawings(document, selection), (text, context) => format(document, text, input, context) ?? { ops: [] }), selection };
     }
   }

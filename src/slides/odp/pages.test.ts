@@ -1,9 +1,11 @@
 // What OpenDocument says of the pages of a presentation besides their shapes, written and read again.
 import { expect, test } from 'vitest';
 import type { Drawing, TextField } from '../../core/drawing/model.ts';
+import { readZip, writeZip } from '../../core/package/zip.ts';
 import { paragraph, plainText, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide, TimeNode } from '../model.ts';
+import { click, playing, startShow } from '../show/index.ts';
 import { fodp, odp } from './index.ts';
 
 const again = async (presentation: Presentation): Promise<Presentation> => odp.read!(await odp.write!(presentation));
@@ -109,9 +111,22 @@ test('transitions go where LibreOffice lets them go', async () => {
   expect(slides.map(({ transition: { type, options } = { type: 'none' } }) => [type, ...Object.values(options ?? {})].join(' '))).toEqual(['cover r', 'pull l', 'push u', 'cover ld', 'flash', 'wheelReverse 1', 'flip']);
 });
 
+const film = (id: string): Drawing => ({ type: 'picture', id, frame: BOX, image: { type: 'image' }, media: { kind: 'video', media: 'film' } });
+const showing = (shapes: readonly Drawing[], children: readonly TimeNode[]): Presentation =>
+  withSlides([{ shapes, timing: { root: { type: 'parallel', nodeType: 'tmRoot', children } } }], { media: { film: { type: 'video/mp4', data: Uint8Array.of(1) } } });
+
 test('how films are played: again and again, silent, or not as loud as they are', async () => {
-  const film = (id: string): Drawing => ({ type: 'picture', id, frame: BOX, image: { type: 'image' }, media: { kind: 'video', media: 'film' } }), plays = (id: string, more: Partial<TimeNode>): TimeNode => ({ type: 'video', target: { shape: id }, media: {}, ...more });
-  const presentation = withSlides([{ shapes: ['1', '2', '3', '4'].map(film), timing: { root: { type: 'parallel', nodeType: 'tmRoot', children: [plays('1', { repeat: 'indefinite' }), plays('2', { media: { muted: true } }), plays('3', { media: { volume: 0.5 } }), plays('4', {})] } } }], { media: { film: { type: 'video/mp4', data: Uint8Array.of(1) } } });
-  const [{ shapes, timing } = first!] = (await again(presentation)).slides, own = timing!.root!.children!;
+  const plays = (id: string, more: Partial<TimeNode>): TimeNode => ({ type: 'video', target: { shape: id }, media: {}, ...more });
+  const presentation = showing(['1', '2', '3', '4'].map(film), [plays('1', { repeat: 'indefinite' }), plays('2', { media: { muted: true } }), plays('3', { media: { volume: 0.5 } }), plays('4', {})]);
+  const [{ shapes, timing } = first!] = (await again(presentation)).slides, own = timing!.root!.children!.filter(({ type }) => type === 'video');
   expect(own.map(({ target, repeat, media }) => [shapes.findIndex(({ id }) => id === target!.shape), repeat, media])).toEqual([[0, 'indefinite', {}], [1, undefined, { muted: true }], [2, undefined, { volume: 0.5 }]]);
+});
+
+test('films that no effect is about play by themselves, as in LibreOffice, and those of ours wait for a click there too', async () => {
+  const waits = await again(showing([film('1')], [])), one = startShow(waits, 0), shape = waits.slides[0]!.shapes[0]!.id;
+  expect([playing(waits, one, 1), playing(waits, click(waits, one, { shape }, 1), 3)]).toMatchObject([[], [{ at: 2, isPaused: false }]]);
+  // LibreOffice writes nothing about them
+  const without = [...readZip(await odp.write!(waits))].map(([name, entry]) => ({ name, data: name === 'content.xml' ? new TextEncoder().encode(new TextDecoder().decode(entry.read()).replace(/<anim:par[^]*<\/anim:par>/, '')) : entry.read() }));
+  const itself = await odp.read!(writeZip(without));
+  for (const one of [itself, await again(itself)]) expect(playing(one, startShow(one, 0), 1)).toMatchObject([{ at: 1, isPaused: false }]);
 });

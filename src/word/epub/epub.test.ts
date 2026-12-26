@@ -1,7 +1,11 @@
 import { expect, test } from 'vitest';
 import { readZip, writeZip } from '../../core/package/zip.ts';
 import { isParagraph } from '../../core/text/text.ts';
+import { html } from '../../core/html/write.ts';
 import { createDocument, read, write, type WordDocument } from '../index.ts';
+import { PictureFiles } from './pictures.ts';
+import { Classes } from './styles.ts';
+import { Pages } from './xhtml.ts';
 
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==';
 const page = (html: string): Promise<WordDocument> => read(new TextEncoder().encode(`<!DOCTYPE html><html lang="de"><title>Buch</title>${html}</html>`));
@@ -33,6 +37,14 @@ test('looks are in the style sheet, in lengths that go with the size of the text
   expect(chapter).not.toContain('style="');
   expect(chapter).toContain(`<p class="${name}">b`);
   expect(files.get('EPUB/style.css')).toMatch(new RegExp(`\\.${name} \\{ [^}]*color: #ff0000[^}]*0\\.5rem`));
+});
+
+test('what books may not have is said in another way: the direction in styles, lists in a line of text', async () => {
+  const files = await written(await page('<p>a</p><p dir="rtl">\u05d0</p>')), chapter = files.get('EPUB/chapter1.xhtml')!;
+  expect(chapter).toMatch(/<p [^>]*dir="rtl"[^>]*>\u05d0/);
+  expect(files.get('EPUB/style.css')).not.toContain('direction');
+  const pages = new Pages([], new Classes(12), new PictureFiles({}, undefined)), list = html('ul', null, html('li', null, 'x')), { text } = pages.write({ name: 'a.xhtml', nodes: [html('h2', null, 'a', html('span', { style: 'float: left' }, list)), html('p', null, html('span', null, 'b'))] }, '', 'en', false);
+  expect(text).toMatch(/<div id="heading1" role="heading" aria-level="2">a<div class="s1"><ul><li>x<\/li><\/ul><\/div><\/div>\s*<p><span>b<\/span><\/p>/);
 });
 
 test('notes are at the end of their chapter, and are counted on', async () => {

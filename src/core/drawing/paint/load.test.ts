@@ -3,7 +3,9 @@ import { createChart } from '../../chart/create.ts';
 import type { OfficeDocument } from '../../document/document.ts';
 import type { DiagramFrame } from '../model.ts';
 import { shownBy } from '../object-charts.ts';
+import { OFFICE_THEME } from '../office-theme.ts';
 import type { DrawingEnvironment } from './environment.ts';
+import { imageItem } from './fill.ts';
 import { loadPainters, needsPainters, paintingWith } from './load.ts';
 
 const made = (content: unknown): OfficeDocument => ({ content }) as unknown as OfficeDocument;
@@ -130,4 +132,11 @@ test('borders of pages that are made of pictures are found in the sections', asy
   const section = (style: string) => ({ borders: { top: { style, width: 12 }, offsetFrom: 'page' } });
   expect([await loaded({ section: section('single') }), await loaded({ section: section('none') })]).toEqual([[], []]);
   expect([await loaded({ section: section('apples') }), await loaded([{ props: { section: section('apples') } }])]).toEqual([['borderArt'], ['borderArt']]);
+});
+
+test('an SVG that names colors of the theme is painted in those of its slide', () => {
+  const data = new TextEncoder().encode('<svg><path class="MsftOfcThm_Accent2_Fill_v2"/></svg>'), box = { x: 0, y: 0, width: 10, height: 10 };
+  const { themed } = paintingWith({}, { 'icon.svg': { type: 'image/svg+xml', data }, 'plain.svg': { type: 'image/svg+xml', data: data.slice(0, 5) } });
+  const seen = (svg: string) => imageItem({ type: 'image', media: 'icon.png', svg }, box, { themed: themed!, colors: { theme: { ...OFFICE_THEME.colors, accent2: { rgb: '00FF00' } } } })?.image;
+  expect([seen('icon.svg'), seen('plain.svg')]).toEqual(['icon.svg#MsftOfcThm_Accent2_Fill_v2=00FF00', 'plain.svg']);
 });

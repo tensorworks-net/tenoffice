@@ -1,6 +1,7 @@
 // A page as a mail. The programs that show mail know much less than browsers do: some leave out what stands in the head, and
 // Outlook lays out as Word does. So every element says itself how it looks, the text stands in a table as wide as a
 // page, for want of anything else that gives it a width, and what they are known not to understand is said in another way.
+import { entryOf } from '../../core/entries.ts';
 import { split } from '../../core/html/css.ts';
 import { html } from '../../core/html/write.ts';
 import { isElement, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
@@ -30,7 +31,7 @@ function withMargin({ margin: _, 'padding-left': left, 'padding-right': right, .
 }
 
 const forMail = (node: XmlNode, base: Css): XmlNode => (!isElement(node) ? node
-  : { ...node, attributes: CHANGES[node.name]?.(node, cssOf(node), base) ?? node.attributes, children: node.children.map((child) => forMail(child, base)) });
+  : { ...node, attributes: entryOf(CHANGES, node.name)?.(node, cssOf(node), base) ?? node.attributes, children: node.children.map((child) => forMail(child, base)) });
 
 // `width` is that of the text, in points. `base`: what the text of a page looks like if it says nothing.
 export function mailBody(nodes: readonly XmlNode[], base: Css, width: number, background?: string): XmlElement {

@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import type { Rect } from '../../core/paint/scene.ts';
 import { windowOf } from './panes.ts';
 import { COLUMN, environment, leaves, type SheetInput, workbookOf } from './testing.ts';
-import { paintWindow, type WindowPaintOptions } from './window.ts';
+import { SheetTiles } from './tiles.ts';
+import { paintAhead, paintWindow, type WindowPaintOptions } from './window.ts';
 
 const show = (sheet: SheetInput, scroll = { row: 0, column: 0 }, options: WindowPaintOptions = {}, zoom = 1) => {
   const workbook = workbookOf(sheet), window = windowOf(workbook, 0, scroll, { width: 400, height: 200, zoom }, environment);
@@ -47,4 +48,12 @@ test('frozen panes do not scroll', () => {
   const { text } = show({ cells: { A1: 'title', A90: 'low' }, view: { frozenRows: 1 } }, { row: 89, column: 0 });
   expect(text('title')![1]).toBeLessThan(text('low')![1]);
   expect([text('1') !== undefined, text('90') !== undefined, text('50')]).toEqual([true, true, undefined]);
+});
+
+test('what comes into sight next is painted for as long as there is time, and then nothing is left to do', () => {
+  const tiles = new SheetTiles(), { window } = show({ cells: { A90: 'below' } }, undefined, { tiles }), workbook = workbookOf({ cells: { A90: 'below' } });
+  let left = 1;
+  const ahead = (hasTime: () => boolean): boolean => paintAhead(workbook, 0, window, environment, { tiles }, hasTime);
+  expect(ahead(() => left-- > 0)).toBe(true);
+  expect(ahead(() => true)).toBe(false);
 });

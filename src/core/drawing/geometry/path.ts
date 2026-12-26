@@ -1,5 +1,5 @@
 // What is done to outlines: moved, cut short, set apart, made into straight pieces, and measured from a point.
-import type { PathCommand, PathData } from '../../paint/scene.ts';
+import type { PathCommand, PathData, Rect } from '../../paint/scene.ts';
 
 export type Point = readonly [x: number, y: number];
 
@@ -99,6 +99,26 @@ export const flatten = (path: PathData, tolerance?: number): Polyline[] => subpa
 });
 
 export const distance = (a: Point, b: Point): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
+
+// The box around the outline itself, which the control points of its curves may be far outside of (`pathBounds` has them in it).
+export function outlineBounds(path: PathData): Rect {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  const look = ([x, y]: Point): void => { left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y); };
+  for (const [letter, ...values] of path) if (letter !== 'Z') look(values.slice(-2) as unknown as Point);
+  for (const { segments } of subpaths(path)) for (const segment of segments) for (const t of segment.length > 2 ? turnings(segment) : []) look(pointAt(segment, t));
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+// Where a curve goes neither left nor right, or neither up nor down.
+function turnings(segment: Segment): number[] {
+  return ([0, 1] as const).flatMap((k) => {
+    const [a, b, c = 0] = segment.slice(1).map((point, i) => point[k] - segment[i]![k]) as [number, number, number?]; // the speed at t is made of these
+    if (segment.length === 3) return a === b ? [] : [a / (a - b)];
+    const square = a - 2 * b + c, under = b * b - a * c;
+    if (Math.abs(square) < 1e-12) return a === b ? [] : [a / (2 * (a - b))];
+    return under < 0 ? [] : [(a - b + Math.sqrt(under)) / square, (a - b - Math.sqrt(under)) / square];
+  }).filter((t) => t > 0 && t < 1);
+}
 
 // Of a closed polygon: positive if it goes round clockwise, as one sees it with y downwards.
 export function areaOf(points: readonly Point[]): number {

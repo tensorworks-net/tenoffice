@@ -1,15 +1,15 @@
 // Where LibreOffice puts the title, the legend, the plot area with its labels, and the titles of the axes.
 import type { Rect } from '../../../paint/scene.ts';
 import type { ManualLayout } from '../../model.ts';
-import { plottingIn, titleOf, type Arrangement, type AxisTitleView, type Plotting, type Sides } from '../arrange.ts';
+import { gapOf, plottingIn, titleOf, type Arrangement, type AxisTitleView, type Plotting, type Sides } from '../arrange.ts';
 import type { PlotView } from '../data.ts';
 import type { Kit } from '../look.ts';
 import type { Circle } from '../radar.ts';
 import { onCircle } from '../round.ts';
-import type { Label } from '../text.ts';
+import { angleOf, type Label } from '../text.ts';
 import { moved, type TitleBox } from '../titles.ts';
 import { layoutLegend } from './legend.ts';
-import { aroundPlot, besidePoint, inset, mm } from './units.ts';
+import { aroundPlot, besidePoint, inset, lineOf, mm } from './units.ts';
 
 const TITLE = mm(135);                     // above the title, besides the room around everything
 const LEGEND = { x: mm(211), y: mm(184) }; // between the legend and the edge
@@ -56,8 +56,8 @@ export function cartesianPlotArea(plots: readonly PlotView[], { free }: Arrangem
   const { layout } = kit.chart.plotArea ?? {}, set = isWhole(layout), around = aroundPlot(kit), outer = set ? moved(free, layout, kit) : inset(free, around.x, around.y);
   let plotting = plottingIn(outer, plots, kit);
   if (set && layout.inner) return plotting;
-  const room = set ? outer : withoutTitles(plotting, free, outer, around);
-  for (let round = 0; round < ROUNDS; round++) plotting = plottingIn(limited(room, sidesOf(plotting)), plots, kit);
+  const room = set ? outer : withoutTitles(plotting, free, outer, around), usual = forSteps(room, sidesOf(plotting, (axis) => inOneLine(axis, kit)));
+  for (let round = 0; round < ROUNDS; round++) plotting = plottingIn(limited(room, sidesOf(plotting)), plots, kit, usual);
   return plotting;
 }
 
@@ -76,11 +76,20 @@ function withoutTitles({ axes }: Plotting, free: Rect, outer: Rect, around: { re
   return rectOf(sides);
 }
 
+// The steps of the amounts are chosen for a plot whose names have one line below it, also if they are turned in the end to have
+// room, and without any names if they leave too little.
+const inOneLine = ({ view, labels }: AxisTitleView, kit: Kit): number => (view.vertical || view.scale.band === 0 || angleOf(view.axis) ? labels : gapOf(view, kit) + 1.5 * lineOf(view.font, kit));
+function forSteps(room: Rect, { left, right, top, bottom }: Sides): Rect {
+  const rest = (all: number, taken: number): number => (all - taken < all * LEAST ? all : all - taken);
+  return { ...room, width: rest(room.width, left + right), height: rest(room.height, top + bottom) };
+}
+
 // How far labels reach out of the plot on each side.
-function sidesOf({ axes, table }: Plotting): Sides {
+function sidesOf({ axes, table }: Plotting, across = ({ labels }: AxisTitleView): number => labels): Sides {
   const sides: Sides = { left: 0, right: 0, top: 0, bottom: 0 };
-  for (const { view, side, labels } of axes) {
-    if (view.labels.room) sides[side] = Math.max(sides[side], labels);
+  for (const one of axes) {
+    const { view, side } = one;
+    if (view.labels.room) sides[side] = Math.max(sides[side], across(one));
     const [start, end] = view.vertical ? (['bottom', 'top'] as const) : (['left', 'right'] as const);
     sides[start] = Math.max(sides[start], view.labels.before);
     sides[end] = Math.max(sides[end], view.labels.after);
@@ -91,7 +100,7 @@ function sidesOf({ axes, table }: Plotting): Sides {
 
 function limited({ x, y, width, height }: Rect, { left, right, top, bottom }: Sides): Rect {
   const across = Math.max(width - left - right, width * LEAST), down = Math.max(height - top - bottom, height * LEAST);
-  return { x: Math.min(x + left, x + width - across), y: Math.min(y + top, y + height - down), width: across, height: down };
+  return { x: Math.min(x + left, x + width - across), y: down > height - top - bottom ? y : y + top, width: across, height: down };
 }
 
 // Next to the labels, and in the middle of the plot with all its labels.
@@ -110,14 +119,14 @@ export function titlePlaces(one: AxisTitleView, plotting: Plotting, kit: Kit): R
 // ---- radars ----
 
 // As large as leaves its names inside of the room there is, and with them in the middle of that.
-export function circleFor(names: readonly Label[], { free }: Arrangement, kit: Kit): Circle {
+export function circleFor(names: readonly Label[], angles: readonly number[], { free }: Arrangement, kit: Kit): Circle {
   const { layout } = kit.chart.plotArea ?? {}, around = aroundPlot(kit), area = isWhole(layout) ? moved(free, layout, kit) : inset(free, around.x, around.y);
-  const away = FROM_CIRCLE * Math.min(kit.width, kit.height), degrees = (i: number): number => (i * 360) / names.length;
+  const away = FROM_CIRCLE * Math.min(kit.width, kit.height);
   const placed = (radius: number): Sides => {
     const sides: Sides = { left: -radius, top: -radius, right: radius, bottom: radius };
     if (names.length) Object.assign(sides, { left: 0, top: 0, right: 0, bottom: 0 });
     for (const [i, name] of names.entries()) {
-      const corner = onCircle([0, 0], radius, degrees(i)), [x, y] = name.width ? besidePoint(onCircle([0, 0], radius + away, degrees(i)), degrees(i), name) : corner;
+      const angle = angles[i]!, corner = onCircle([0, 0], radius, angle), [x, y] = name.width ? besidePoint(onCircle([0, 0], radius + away, angle), angle, name) : corner;
       sides.left = Math.min(sides.left, x, corner[0]);
       sides.top = Math.min(sides.top, y, corner[1]);
       sides.right = Math.max(sides.right, x + name.width, corner[0]);

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { PathData } from '../../paint/scene.ts';
-import { alternating, distanceTo, flatten, isInside, offsetPolyline, pathOf, pointAlong, reversed, splitSegment, subpaths, trimEnd, trimStart } from './path.ts';
+import { alternating, distanceTo, flatten, isInside, offsetPolyline, outlineBounds, pathOf, pointAlong, reversed, splitSegment, subpaths, trimEnd, trimStart } from './path.ts';
 
 const square: PathData = [['M', 0, 0], ['L', 10, 0], ['L', 10, 10], ['L', 0, 10], ['Z']];
 
@@ -47,4 +47,11 @@ test('inside and near', () => {
   const lines = flatten([...square, ['M', 2, 2], ['L', 8, 2], ['L', 8, 8], ['L', 2, 8], ['Z']]);
   expect([isInside(lines, [5, 5]), isInside(lines, [5, 5], 'evenodd'), isInside(lines, [1, 1], 'evenodd'), isInside(lines, [11, 5])]).toEqual([true, false, true, false]);
   expect(distanceTo(lines, [-3, 5])).toBe(3);
+});
+
+test('the box around an outline goes by the curves and not by their control points', () => {
+  expect(outlineBounds([['M', 0, 0], ['Q', 5, 10, 10, 0]])).toEqual({ x: 0, y: 0, width: 10, height: 5 });
+  expect(outlineBounds([['M', 0, 0], ['C', 0, 40, 30, 40, 30, 0], ['L', 30, -5]])).toEqual({ x: 0, y: -5, width: 30, height: 35 });
+  const { x, width } = outlineBounds([['M', 0, 0], ['C', 60, 0, -30, 20, 30, 20]]), xs = flatten([['M', 0, 0], ['C', 60, 0, -30, 20, 30, 20]], 0.0001).flatMap(({ points }) => points.map(([at]) => at));
+  expect([x, x + width]).toEqual([expect.closeTo(Math.min(...xs), 2), expect.closeTo(Math.max(...xs), 2)]);
 });

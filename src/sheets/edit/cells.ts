@@ -32,7 +32,7 @@ type What = 'rows' | 'columns';
 const LIMITS = { rows: MAX_ROWS, columns: MAX_COLUMNS };
 const NONE = Object.freeze({});
 
-interface CellRegister {
+export interface CellRegister {
   readonly row: Id;
   readonly column: Id;
   readonly parts: Map<string, Entry[]>;    // the latest at the end, as for properties
@@ -81,6 +81,7 @@ export function cellOf({ content, ...format }: Parts): Cell | undefined {
 export interface SheetGrids extends Grids {
   changed(): Iterable<ObjectId>;           // those in which somebody has written or carried something
   carries(grid: ObjectId): Carries;
+  registers(grid: ObjectId): ReadonlyMap<Key, ReadonlyMap<Key, CellRegister>>; // by the home of each: the row, and the column
   waiting(grid: ObjectId): Iterable<readonly [place: CellId, cell: Cell]>; // in deleted rows or columns
   contentOf(grid: ObjectId, home: CellId): Cell | undefined;               // wherever it is
 }
@@ -380,6 +381,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): SheetGri
     placeOf,
     changed: () => states.keys(),
     carries: (grid) => stateOf(grid).carries,
+    registers: (grid) => stateOf(grid).registers.rows,
     *waiting(grid) {
       for (const [row, cells] of stateOf(grid).outside.rows) for (const [column, cell] of cells) yield [[idOf(row), idOf(column)], cell];
     },

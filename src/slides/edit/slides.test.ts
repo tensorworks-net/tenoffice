@@ -10,7 +10,7 @@ import { selectSlides } from './context.ts';
 import { NOWHERE } from './placeholders.ts';
 import { addSection, moveSection, removeSection, renameSection } from './sections.ts';
 import { removeShow, setShow } from './shows.ts';
-import { addSlide, duplicateSlides, hideSlides, moveSlides, removeSlides, resetSlides, setSlideLayout } from './slides.ts';
+import { addSlide, duplicateSlides, hideSlides, moveSlides, deleteSlides, resetSlides, setSlideLayout } from './slides.ts';
 
 const blank = createPresentation();
 const layout = (name: string): string => Object.keys(blank.layouts).find((id) => blank.layouts[id]!.name === name)!;
@@ -54,7 +54,7 @@ test('new slides, copies and what is moved are in the section of the slide befor
   expect(read(after(document, moveSlides(document, selectSlides(0), 2)))).toBe('ba|cd');
   expect(read(after(document, moveSlides(document, selectSlides(0), 2, 1)))).toBe('b|acd');
   expect(read(after(document, moveSlides(document, selectSlides(3), 0)))).toBe('dab|c');
-  expect(read(after(document, removeSlides(document, selectSlides(1, 2))))).toBe('a|d');
+  expect(read(after(document, deleteSlides(document, selectSlides(1, 2))))).toBe('a|d');
 });
 
 test('slides that stood apart are moved together, each only once', () => {
@@ -145,6 +145,6 @@ test('a show has slides under a name, changed one by one, and loses those that a
   const one = after(document, setShow(document, undefined, { name: 'Short', slides: ['258', '256', '9'] })), [show] = one.customShows!;
   expect(show).toMatchObject({ name: 'Short', slides: ['258', '256'] });
   expect(setShow(one, undefined, { slides: ['258', '257', '256'] }, show!.id).ops).toEqual([{ path: ['customShows', 0, 'slides'], at: 1, remove: 0, insert: ['257'] }]);
-  expect(after(one, removeSlides(one, selectSlides(2))).customShows![0]!.slides).toEqual(['256']);
+  expect(after(one, deleteSlides(one, selectSlides(2))).customShows![0]!.slides).toEqual(['256']);
   expect(after(one, removeShow(one, undefined, show!.id)).customShows).toEqual([]);
 });

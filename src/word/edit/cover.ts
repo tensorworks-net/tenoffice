@@ -1,7 +1,6 @@
 // The cover page: what is in a content control at the very beginning that says it is one, as Word has it.
-import type { Op } from '../../core/document/op.ts';
 import { toDelta } from '../../core/text/delta.ts';
-import { edited, markersIn, omit, type Insertion } from '../../core/text/edit/index.ts';
+import { edited, keeping, markersIn, omit, type Insertion, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { blockStarts, isParagraph, PAGE_BREAK, paragraph, run, type Block } from '../../core/text/text.ts';
 import { control, inGallery } from '../content.ts';
 import { promptOf } from '../defaults.ts';
@@ -31,15 +30,15 @@ export function coverPage(document: WordDocument): Block[] {
 }
 
 // Puts a cover page before everything else, in place of the one there is; null takes it away. It has no header or footer.
-export function setCoverPage(document: WordDocument, cover: readonly Block[] | null): readonly Op[] {
+export function setCoverPage(document: WordDocument, selection: TextSelection, cover: readonly Block[] | null): TextEdit {
   const { body } = document, starts = blockStarts(body), at = coverAt(document), from = starts[at] ?? 0, old = hasCover(document) ? markersIn(body).pairs.find(({ start }) => start === from) : undefined;
-  if (!old && !cover) return [];
+  if (!old && !cover) return { ops: [], selection };
   const first = sectionsOf(document)[0]!.props, used = cover !== null || first.headers?.first !== undefined || first.footers?.first !== undefined;
   const styles = cover ? ['Title', 'Subtitle', 'PlaceholderText'].flatMap((id) => builtInStyle(document, id).ops) : [];
   // A section that ends on the cover does not go with it.
   const blocks = (cover ?? []).map((block) => (isParagraph(block) ? { ...block, props: omit(block.props, 'section') } : block));
-  return wholeOps(document, [
+  return keeping(document, selection, wholeOps(document, [
     ...styles, ...setSectionProps(document, { anchor: { path: ['body'], offset: 0 }, focus: { path: ['body'], offset: 0 } }, { firstPageDiffers: used || null }).ops,
     ...edited(['body'], [...(old ? [{ at: old.start, delete: old.end + 1 - old.start }] : []), ...(cover ? [{ at: from, insert: toDelta({ blocks: inGallery('Cover Pages', [...blocks, paragraph(PAGE_BREAK)]) }) as Insertion[] }] : [])]),
-  ]);
+  ]));
 }

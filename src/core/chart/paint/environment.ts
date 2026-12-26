@@ -1,4 +1,5 @@
 // What painting a chart needs from the document and the application around it.
+import type { TextRules } from './text.ts';
 import { OFFICE_THEME } from '../../drawing/office-theme.ts';
 import type { Theme } from '../../drawing/theme.ts';
 import type { DrawingEnvironment } from '../../drawing/paint/environment.ts';
@@ -12,7 +13,7 @@ export interface ChartEnvironment extends DrawingEnvironment {
   readonly transparentCharts?: boolean;    // a chart that says nothing of its background has none: slides and Word documents. In sheets it is white
 }
 
-export type Environment = ChartEnvironment & { readonly theme: Theme; readonly ownLines?: boolean }; // Office's own theme where the document has none. Lines: rules.ts
+export type Environment = ChartEnvironment & { readonly theme: Theme; readonly text?: TextRules }; // Office's own theme where the document has none
 
 // The document's theme and colors, with those that the chart has instead.
 export function environmentOf(chart: Chart, environment: ChartEnvironment): Environment {

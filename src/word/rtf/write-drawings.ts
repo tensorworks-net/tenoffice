@@ -25,12 +25,18 @@ const FIRST_ID = 1025;
 // The pictures of shapes, which are written where they are referred to: only their numbers are needed.
 class Pictures extends ArtPictureStore {
   readonly #media: Media[] = [];
+  readonly #ids = new Map<number, string>();
 
   override add(id: string | undefined): number | undefined {
     const medium = id === undefined ? undefined : entryOf(this.media, id);
-    return medium && this.addMedium(medium);
+    return medium && this.addMedium(medium, id);
   }
-  override addMedium(medium: Media): number { return this.#media.push(medium); }
+  override addMedium(medium: Media, id?: string): number {
+    const number = this.#media.push(medium);
+    if (id !== undefined) this.#ids.set(number, id);
+    return number;
+  }
+  override id(number: number): string | undefined { return this.#ids.get(number); }
   get(number: number): Media | undefined { return this.#media[number - 1]; }
 }
 
@@ -42,6 +48,7 @@ export class DrawingWriter {
   readonly #pictures: Pictures;
   readonly #schemes: Color[] = [];
   readonly #newer: Newer;
+  readonly #looks: OldLooks;
   readonly #host;
   #next = FIRST_ID;
   #chains: Map<string, { id: number; count: number }> | undefined; // boxes that share a text
@@ -53,6 +60,13 @@ export class DrawingWriter {
     this.#host = {
       pictures: this.#pictures, colors: numbers.colors,
       scheme: (color: Color): number | undefined => ('theme' in color && themeWord(color.theme) && numbers.themed ? this.#schemes.push(color) - 1 : undefined),
+    };
+    this.#looks = {
+      pictures: this.#pictures, box: turnedBox, scheme: (index) => this.#schemes[index],
+      of: (drawing, frame) => {
+        const { type, props, upsideDown } = propertiesOf(drawing, this.#host);
+        return { type, props: { ...props, ...turnOf(frame, upsideDown) }, isFlipped: Boolean(frame.flipV) !== Boolean(upsideDown) };
+      },
     };
   }
 
@@ -170,15 +184,6 @@ export class DrawingWriter {
     const { type, props, upsideDown } = propertiesOf(drawing, this.#host);
     return { type, props: { ...props, ...turnOf(frame, upsideDown), ...(upsideDown && ({ fFlipV: !frame.flipV } as ArtProps)) } };
   }
-
-  readonly #looks: OldLooks = {
-    of: (drawing, frame) => {
-      const { type, props, upsideDown } = propertiesOf(drawing, this.#host);
-      return { type, props: { ...props, ...turnOf(frame, upsideDown) }, isFlipped: Boolean(frame.flipV) !== Boolean(upsideDown) };
-    },
-    box: turnedBox,
-    scheme: (index) => this.#schemes[index],
-  };
 
   // A shape's number has to be known before it is written if a box before it goes on in it.
   #chainOf(drawing: Drawing): { readonly id: number; readonly props: { readonly hspNext?: number } } | undefined {

@@ -6,29 +6,26 @@ import {
   anythingBefore, blockAt, caret, deleteBackward, deleteForward, deleteSelection, isCaret, isUnmarkedEnd, rangeOf, selectAll, selectGap, splitParagraph, textOf, typeText,
   type TextContext, type TextEdit, type TextSelection,
 } from '../../core/text/edit/index.ts';
-import type { Input, Toggled } from '../../core/text/edit/input/index.ts';
-import type { Bullet, CharacterProps } from '../../core/text/properties.ts';
+import type { Input } from '../../core/text/edit/input/index.ts';
+import type { Bullet } from '../../core/text/properties.ts';
 import { blockStarts, isParagraph, LINE_BREAK, type Paragraph } from '../../core/text/text.ts';
 import { ownerOf, TEXT, textsOfCells } from '../edit/context.ts';
-import { clearFormatting, formatParagraphs, formatText, indent, toggleBullets, toggleText } from '../edit/text.ts';
+import { clearFormatting, formatParagraphs, formatText, indentParagraphs, toggleBullets, toggleText } from '../edit/text.ts';
 import type { Presentation } from '../model.ts';
 import { areCells, cellBeside, cellsOf, textOfCells } from './selection.ts';
 
 export type Diagrams = typeof import('./diagram.ts');
 type TextStep = (document: Presentation, selection: TextSelection) => TextEdit;
 
-const TOGGLED: Readonly<Record<Toggled, CharacterProps>> = {
-  bold: { bold: true }, italic: { italic: true }, underline: { underline: 'single' }, strike: { strike: 'single' }, superscript: { script: 'super' }, subscript: { script: 'sub' },
-};
 const LISTS: Readonly<Record<'bullet' | 'number', Bullet | undefined>> = { bullet: undefined, number: { type: 'number', scheme: 'arabicPeriod' } };
 
 // What only formats, for text and, with the `context` of all that is written in them, for drawings. Undefined: it is something else.
 export function format(document: Presentation, selection: TextSelection, input: Input, context: TextContext<Presentation>): TextEdit | undefined {
   switch (input.does) {
-    case 'toggle': return toggleText(document, selection, TOGGLED[input.what], context);
+    case 'toggle': return toggleText(document, selection, input.what, context);
     case 'align': return formatParagraphs(document, selection, { align: input.to }, context);
     case 'list': return toggleBullets(document, selection, LISTS[input.kind], context);
-    case 'indent': return indent(document, selection, input.direction, context);
+    case 'indent': return indentParagraphs(document, selection, input.direction, context);
     case 'clear': return clearFormatting(document, selection, context);
     case 'link': return formatText(document, selection, { link: input.value ? { url: input.value } : null }, context);
     case 'font': return formatText(document, selection, { font: { latin: input.value } }, context);
@@ -116,6 +113,6 @@ export function tab(document: Presentation, selection: TextSelection, back: bool
   }
   const { from, to } = rangeOf(document, selection), text = textOf(document, path), isOver = blockAt(text, from).index !== blockAt(text, to).index;
   const level = paragraphAt(document, selection)?.paragraph.props.level ?? 0, isAtStart = atStart(document, selection);
-  if (isOver || (isAtStart && (level > 0 || bulletAt(document, selection, context)))) return indent(document, selection, back ? -1 : 1, context);
+  if (isOver || (isAtStart && (level > 0 || bulletAt(document, selection, context)))) return indentParagraphs(document, selection, back ? -1 : 1, context);
   return back ? { ops: [], selection } : typeText(document, selection, '\t');
 }

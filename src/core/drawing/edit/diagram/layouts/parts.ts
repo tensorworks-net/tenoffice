@@ -1,6 +1,6 @@
 // What the definitions of diagrams have in common.
 import type { XmlElement } from '../../../../package/xml.ts';
-import { box, by, each, says, when, yields } from '../definition.ts';
+import { box, by, each, says, space, when, yields } from '../definition.ts';
 
 export const DIR = { dir: undefined, resizeHandles: 'exact' }, BULLETS = { bulletEnabled: 1 }, HEADING = { chMax: 0, bulletEnabled: 1 };
 export const margins = (aside: number, upright: number): readonly string[] => [`lMarg = primFontSz * ${aside}`, `rMarg = primFontSz * ${aside}`, `tMarg = primFontSz * ${upright}`, `bMarg = primFontSz * ${upright}`];
@@ -12,6 +12,8 @@ export const ofChild = (nth: number, content: XmlElement, none?: XmlElement): Xm
   return none ? when(`cnt ch node >= ${nth}`, [one], [none]) : one;
 };
 export const HAS_CHILDREN = 'cnt ch node >= 1';
+// What is in a composite is put into the middle of it, as a whole. With this among it things stay where they are said to be.
+export const ALL_OF_IT = [says('w ch:all = w', 'h ch:all = h'), space('all')] as const;
 
 export const ARROW = { begPts: 'auto', endPts: 'auto' };
 // An arrow to the next one, with the text of the transition on it.

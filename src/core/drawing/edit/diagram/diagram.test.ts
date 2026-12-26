@@ -7,7 +7,7 @@ import { isParagraph, plainText, richText, type RichText } from '../../../text/t
 import { diagramShapes } from '../../diagram/index.ts';
 import { pointAt, placesOf, shownIn } from '../../diagram/showing.ts';
 import { loadPresets } from '../../geometry/presets.ts';
-import type { DiagramFrame, DiagramPoint, Drawing, ShapeStyle } from '../../model.ts';
+import type { DiagramFrame, DiagramPoint, Drawing, Shape, ShapeStyle } from '../../model.ts';
 import { OFFICE_THEME } from '../../office-theme.ts';
 import { dataOf, openDiagram, readContent } from '../../ooxml/diagram-data.ts';
 import type { DrawingEnvironment } from '../../paint/environment.ts';
@@ -32,6 +32,29 @@ test('every layout shows what a new diagram says, in every color and style', () 
   const { page, selection } = inserted('default', 'One', 'Two');
   for (const { id } of DIAGRAM_COLORS) expect(shown(after(page, setColors(page, selection, id))), id).toHaveLength(2);
   for (const { id } of DIAGRAM_STYLES) expect(shown(after(page, setStyle(page, selection, id)))[0]!.style?.fill?.index, id).toBeGreaterThan(0);
+});
+
+test('hexagons fit into each other, for each row is as wide as the whole and not as what is in it', () => {
+  // As PowerPoint draws them, on a page of 288 by 216.
+  const theirs = [121.8, 198.7, 46.6, 84.1, 0, 159.2, 121.8, 198.7, 46.6];
+  shown(inserted('AlternatingHexagons', 'One', 'Two', 'Three').page).forEach(({ frame }, i) => { expect((frame!.x * 288) / FRAME.width).toBeCloseTo(theirs[i]!, 0); });
+});
+
+test('letters are never so large that a word would be broken', () => {
+  // At one of these widths the word, eight letters half as wide as high, is as wide as there is room, or a little wider.
+  for (let width = 400; width < 440; width++) {
+    const { page } = inserted('hProcess3', 'One', 'Building', 'Two'), place = shown({ ...page, shapes: [{ ...diagramOf(page), frame: { ...FRAME, width } }] })[2]! as Shape;
+    const size = place.text!.blocks.filter(isParagraph)[0]!.content[0]!.props!.size!;
+    expect(4 * size, `${width}`).toBeLessThanOrEqual(place.frame!.width + 0.01);
+  }
+});
+
+test('along an arrow the words are at its height, also where there is more below them', () => {
+  const middle = (page: Page) => (place: number): number => { const { y, height } = shown(page)[place]!.frame!; return Math.round(y + height / 2); };
+  for (const names of [['One', 'Two'], ['One', '>Three', 'Two']]) {
+    const at = middle(inserted('hProcess3', ...names).page), below = names.length - 2;
+    expect([at(1), at(2 + below)], names.join()).toEqual([at(0), at(0)]);
+  }
 });
 
 test('a new diagram has empty points to begin with, and the first is selected', () => {

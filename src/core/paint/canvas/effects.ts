@@ -115,7 +115,7 @@ function drawSpread(context: Context, { canvas, x, y, scale }: Layer, by: number
 
 function drawShadow(painter: Painter, layer: Layer, { dx, dy, blur, color, transform }: EffectOf<'shadow'>, matrix: Matrix): void {
   // The transform and the offset are in the group's units; the layer is in pixels. The canvas that Node has loses a shadow that is
-  // made narrower while it is cast from far away, so what casts it is made narrower before.
+  // made narrower while it is cast from far away, if nothing else is drawn there, as for a PDF. So what casts it is made narrower before.
   const { context } = painter, [a, b, c, d] = matrix, caster = transform ? lying(painter, layer, multiply(multiply(matrix, transform), invertMatrix(matrix))) : layer;
   if (!caster) return;
   context.save();

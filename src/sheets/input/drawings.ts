@@ -4,7 +4,7 @@ import type { ChartSelection } from '../../core/chart/edit/context.ts';
 import { type ChartCommand, SelectedChart } from '../../core/chart/edit/pointer/selected.ts';
 import { applyAll, chain, samePath, type Edit, type Path } from '../../core/document/op.ts';
 import { drawingsIn, nextDrawing } from '../../core/drawing/edit/keys.ts';
-import { insertPicture } from '../../core/drawing/edit/insert.ts';
+import { equationBox, insertPicture } from '../../core/drawing/edit/insert.ts';
 import { remove } from '../../core/drawing/edit/lists.ts';
 import { pictureFrom } from '../../core/drawing/edit/media.ts';
 import { drawingAt as drawingOf, isLocked, type DrawingSelection } from '../../core/drawing/edit/places.ts';
@@ -358,6 +358,13 @@ export class SheetDrawings {
     return { ops: draft.ops, selection };
   }
   isBeside(clip: DrawingClip, index: number): boolean { return this.#copied?.clip === clip && this.#copied.sheet === index; }
+
+  // An empty box for an equation, with its corner at the active cell.
+  putEquationBox(document: Workbook, selection: SheetSelection): DrawingEdit {
+    const { index, active } = selected(document, selection), { window: { geometry }, environment: { fonts } } = this.#view(), { x, y } = cellRect(geometry, active.row, active.column);
+    this.#index = index;
+    return insertDrawings(document, index, [equationBox(x, y)], fonts);
+  }
 
   // A picture from a file, with its corner at the active cell.
   putPicture(document: Workbook, selection: SheetSelection, data: Uint8Array, type: string, name: string): DrawingEdit | undefined {

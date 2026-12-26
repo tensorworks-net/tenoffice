@@ -3,7 +3,7 @@ import { plainText } from '../../core/text/text.ts';
 import { Calculation } from '../formula/calculation.ts';
 import type { ConditionalFormat, Workbook } from '../model.ts';
 import { parseRanges } from '../refs.ts';
-import { addComment, changeComment, removeComment } from './comments.ts';
+import { addComment, changeComment, removeComment, replyToComment, resolveComment } from './comments.ts';
 import {
   addCondition, changeCondition, clearConditions, conditionsAt, invalidCells, isValid, listOf, orderConditions, removeCondition,
   setValidation, validationsAt, validChoices, type NewValidation,
@@ -96,13 +96,16 @@ describe('comments', () => {
     expect(first).toMatchObject({ cell: 'A1', threaded: true, date: '2026-01-02T00:00:00.000' });
     expect([two.people![first!.author!], two.people![second!.author!]]).toEqual(['Ann', 'Bob']);
     expect(second!.parent).toBe(first!.id);
-    const done = after(two, changeComment(two, at('A1'), first!.id, { resolved: true, text: 'Why not?' })).sheets[0]!.comments![0]!;
-    expect([done.resolved, plainText(done.text)]).toEqual([true, 'Why not?']);
+    const three = after(two, replyToComment(two, at('C3'), second!.id, { text: 'I see.', author: 'Ann' }));
+    expect(three.sheets[0]!.comments!.map(({ cell, parent }) => [cell, parent])).toEqual([['A1', undefined], ['A1', first!.id], ['A1', first!.id]]);
+    const settled = resolveComment(two, at('C3'), second!.id), said = after(two, changeComment(two, at('A1'), first!.id, { text: 'Why not?' })).sheets[0]!.comments![0]!;
+    expect([settled.id, after(two, settled).sheets[0]!.comments!.map(({ resolved }) => resolved), plainText(said.text)]).toEqual([second!.id, [true, undefined], 'Why not?']);
     expect(after(two, removeComment(two, at('A1'), first!.id)).sheets[0]!.comments).toEqual([]);
   });
   test('a cell has one note', () => {
     const one = after(book, addComment(book, at('C3'), { text: 'n', author: 'Ann' }, false));
     expect(one.sheets[0]!.comments).toMatchObject([{ cell: 'C3', author: 'Ann' }]);
     expect(addComment(one, at('C3'), { text: 'm' }, false).ops).toEqual([]);
+    expect(replyToComment(one, at('C3'), one.sheets[0]!.comments![0]!.id, { text: 'm' })).toMatchObject({ id: '', ops: [] });
   });
 });

@@ -74,7 +74,7 @@ export const showSlides: Show<Presentation, PresentationSelection> = async (pare
   watch.observe(view);
   return {
     buttons: {
-      Bold: () => input.run(onText((document, selection, context) => toggleText(document, selection, { bold: true }, context))),
+      Bold: () => input.run(onText((document, selection, context) => toggleText(document, selection, 'bold', context))),
       Shape: () => input.run((document) => insertDrawing(document, ['slides', index(), 'shapes'], shape('ellipse', { x: 60, y: 60, width: 160, height: 100 }))),
     },
     stop() {

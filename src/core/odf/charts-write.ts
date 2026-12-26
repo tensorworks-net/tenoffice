@@ -9,6 +9,7 @@ import type { Line, ShapeLook, TextField } from '../drawing/model.ts';
 import { OFFICE_THEME } from '../drawing/office-theme.ts';
 import type { Theme } from '../drawing/theme.ts';
 import { entryOf } from '../entries.ts';
+import { secondPoints } from '../chart/split.ts';
 import { equal } from '../equal.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
 import type { CharacterProps, FontNames } from '../text/properties.ts';
@@ -37,11 +38,15 @@ export function writeChart(chart: Chart, size: Size, target: OdfTarget): InnerDo
   if (!target.inSheets && (chart.hiddenCategories?.length || chart.series.some(({ hidden }) => hidden))) target.out.warn('What the filter of a chart hides is left out, with its data');
   if (chart.plots.some(({ type, upDownBars }) => upDownBars && type !== 'stock')) target.out.warn('Bars between the lines of a chart are left out');
   if (chart.plots.some(({ type, highLowLines: lines }) => lines && lines.line?.fill?.type !== 'none' && type !== 'stock')) target.out.warn('Lines from the highest to the lowest value of a chart are left out');
+  if (chart.plots.some((plot) => plot.type === 'ofPie' && !isEven(plot, chart))) target.out.warn('Slices of a pie that are shown in a second one are the last ones here, not those that were chosen');
   if (chart.roundedCorners) target.out.warn('Charts have no round corners in this format');
   if (chart.series.some(({ effects }) => Object.keys(effects ?? {}).length > 0)) target.out.warn('Shadows and glows in charts are left out');
   if (chart.title?.overlay) target.out.warn('Titles that lie over the plot area of a chart are written as others, which make room');
   return new ChartWriter(withoutHidden(chart), size, target).write();
 }
+
+const amounts = ({ id }: Plot, { series }: Chart) => (series.find(({ plot }) => plot === id)?.values?.values ?? []).map((value, index) => ({ index, value: typeof value === 'number' ? value : 0 }));
+const isEven = (plot: Plot, chart: Chart): boolean => { const all = amounts(plot, chart), apart = secondPoints(plot, all); return apart.every(({ index }, i) => index === all.length - apart.length + i); };
 
 const NONE = { type: 'none' } as const, NO_LINE = { fill: NONE } as const;
 const NEW: ReadonlySet<PlotType> = new Set<ExtendedPlotType>(['waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map']);
@@ -164,7 +169,9 @@ class ChartWriter {
       xml('chart:wall', { 'chart:style-name': wall }), threeD && xml('chart:floor', { 'chart:style-name': this.#style({}, this.#auto.floor, chart.floor) }));
     const legend = chart.legend && this.#legend(chart.legend, base);
     const body = xml('office:body', null, xml('office:chart', null, xml('chart:chart', {
-      'svg:width': toLength(this.#size.width), 'svg:height': toLength(this.#size.height), 'xlink:href': this.#target.inSheets ? '..' : '.', 'xlink:type': 'simple', 'chart:class': this.#class(main),
+      'svg:width': toLength(this.#size.width), 'svg:height': toLength(this.#size.height), 'xlink:href': this.#target.inSheets ? '..' : '.', 'xlink:type': 'simple', 'chart:class': this.#class(main), ...(type === 'ofPie' && {
+        [main.second === 'bar' ? 'loext:sub-bar' : 'loext:sub-pie']: 'true', 'loext:split-position': String(secondPoints(main, amounts(main, chart)).length),
+      }),
       'chart:style-name': this.#style({}, this.#auto.area, chart.area, { look: chart, base }),
     }, titled, legend, chart.dataTable && this.#dataTable(chart.dataTable, base), area, this.#shapes(), this.#table())));
     return this.#out.document(this.#book, body);
@@ -257,7 +264,7 @@ class ChartWriter {
     const first = this.#chart.series.find((series) => series.plot === plot.id), { format, isLinked } = this.#format(axis, dimension === 'x' ? first?.categories : plot.grouping === 'percentStacked' ? undefined : first?.values);
     const dates = axis.baseTimeUnit !== undefined || axis.majorTimeUnit !== undefined || axis.minorTimeUnit !== undefined, at = axis.crossesAt, [majorUnit, minorUnit] = dates ? [] : [axis.majorUnit, axis.minorUnit], bars = plot.type === 'bar';
     const properties: Attributes = {
-      'chart:display-label': toBoolean(axis.labels !== 'none' && !axis.hidden), 'chart:logarithmic': toBoolean(axis.logBase !== undefined), 'chart:reverse-direction': toBoolean(axis.reversed ?? false),
+      'chart:display-label': toBoolean(axis.labels !== 'none' && !axis.hidden), 'chart:logarithmic': toBoolean(axis.logBase !== undefined), 'chart:reverse-direction': toBoolean(plot.type === 'radar' && dimension === 'x' ? !plot.counterclockwise : axis.reversed ?? false),
       'chart:minimum': text(axis.min), 'chart:maximum': text(axis.max), 'chart:interval-major': text(majorUnit), 'chart:interval-minor-divisor': majorUnit && minorUnit ? String(Math.max(1, Math.round(majorUnit / minorUnit))) : undefined,
       ...ticks('major', axis.majorTicks), ...ticks('minor', axis.minorTicks), 'chart:axis-position': at === 'min' ? 'start' : at === 'max' ? 'end' : typeof at === 'number' ? String(at) : name === 'secondary-y' ? 'end' : '0',
       'chart:axis-label-position': axis.labels === 'low' ? 'outside-start' : axis.labels === 'high' ? 'outside-end' : 'near-axis', 'chart:visible': axis.hidden ? 'false' : 'true', 'chart:link-data-style-to-source': toBoolean(isLinked),
@@ -366,9 +373,10 @@ class ChartWriter {
     return { properties: { 'chart:symbol-type': 'named-symbol', 'chart:symbol-name': MORE_SYMBOLS.write(marker?.shape) ?? SYMBOLS.write(symbol), 'chart:symbol-width': size, 'chart:symbol-height': size }, ...(fill && { fill }) };
   }
 
-  #labels(labels: DataLabel | undefined, { values }: Series, pie: boolean, hasWords = false): { readonly properties: Attributes; readonly children: readonly XmlElement[]; readonly text: TextLook; readonly format: string | undefined } | undefined {
+  #labels(labels: DataLabel | undefined, { values: amounts, sizes }: Series, pie: boolean, hasWords = false): { readonly properties: Attributes; readonly children: readonly XmlElement[]; readonly text: TextLook; readonly format: string | undefined } | undefined {
     if (!labels || labels.hidden) return undefined;
-    const { showValue, showPercent, showCategory, showSeries, showLegendKey, separator, position } = labels, { format, isLinked } = this.#format(labels, showValue && !showPercent ? values : undefined);
+    // The value of a bubble is its size here.
+    const { showPercent, showCategory, showSeries, showLegendKey, separator, position } = labels, showValue = sizes ? labels.showSize : labels.showValue, values = sizes ?? amounts, { format, isLinked } = this.#format(labels, showValue && !showPercent ? values : undefined);
     if (!showValue && !showPercent && !showCategory && !showSeries && !hasWords) return undefined;
     const between = separator ?? (pie ? '\n' : ', ');
     return {

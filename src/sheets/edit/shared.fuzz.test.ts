@@ -224,19 +224,21 @@ const withoutEdge = (book: Workbook): unknown => plain({ ...book, sheets: book.s
   } as never };
 }) });
 
-// A plain workbook has forgotten what its references lost, so from the first deletion on they may come to differ from it
-// when something moves again. Nor does it know which sheet has a number behind its name only because another one has the
-// same name. Everything else must not differ.
+// A plain workbook has forgotten what its references lost with a sheet, so from the first that is deleted on they may come to
+// differ from it when a sheet moves again. Nor does it know which sheet has a number behind its name only because another one
+// has the same name. Everything else must not differ.
 const NUMBER = / \(\d+\)$/;
-const hasLost = (me: SharedWorkbook): boolean =>
-  me.changes().some(({ ops }) => ops.some((op) => 'delete' in op && /(\/rows|\/columns|^\/sheets)$/.test(op.object)));
+const hasLost = (me: SharedWorkbook, what = /^\/sheets$/): boolean =>
+  me.changes().some(({ ops }) => ops.some((op) => ('delete' in op && what.test(op.object)) || ('undo' in op && what === LINES)));
+const LINES = /\/(rows|columns)$/;
 const isStructural = (op: Op): boolean =>
   (op.path[0] === 'sheets' && (op.path.length === 1 || op.path[2] === 'name')) ||
     ('edit' in op && ('insert' in (op.edit as object) || 'delete' in (op.edit as object)));
 // What `shiftReferences` says about references is true already when the rows, columns or sheets themselves have changed, so
 // nothing is sent for it. Otherwise the two do not mean the same, and undoing it would not bring everything back. Except
-// that what was written when there was no such sheet does not know that it has come to mean one, nor does it go along with
-// the condition that it is in; and that 't!A5' becomes 'T!A5' if T is called so again after it had another name.
+// for ranges that have lost an end (ends.ts), and that what was written when there was no such sheet does not know that it has
+// come to mean one, nor does it go along with the condition that it is in; and that 't!A5' becomes 'T!A5' if T is called so
+// again after it had another name.
 const NAMES = ['S', 'T', 'Third', 'Missing'];
 const straysIn = ({ sheets }: Workbook, where: unknown): string[] => {
   const written = JSON.stringify(where);
@@ -303,7 +305,7 @@ test(`${RUNS} random sessions converge`, () => {
         expect(withoutEdge(compared(me.document)), `${label}: ${JSON.stringify(ops)}`)
           .toEqual(withoutEdge(compared(applyAll(before, ops))));
         expect(plain(applyAll(before, done)), `${label}: what is told`).toEqual(plain(me.document));
-        if (compared === same && ops.some(isStructural) && !isExcepted(before, ops, strays)) {
+        if (compared === same && ops.some(isStructural) && !hasLost(me, LINES) && !isExcepted(before, ops, strays)) {
           expect(changes.flatMap((change) => change.ops).filter(saysReferences), `${label}: ${JSON.stringify(ops)}`).toEqual([]);
         }
         if (changes.length) mine.set(changes[0]!.seq, { count: changes.length, off: false });

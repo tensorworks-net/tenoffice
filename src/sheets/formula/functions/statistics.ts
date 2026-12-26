@@ -114,9 +114,9 @@ const prediction = (logarithmic: boolean) => fn([matrix, omittable(matrix), omit
   const data = dataOf(ys, xs, logarithmic);
   if (isError(data)) return data;
   const { factors } = fit(data.ys, data.xs, constant);
-  const at = (row: readonly number[]): number => {
-    const value = row.reduce((total, x, i) => total + x * factors[i]!, factors[data.variables]!);
-    return logarithmic ? Math.exp(value) : value;
+  const at = (row: readonly number[]): Value => {
+    const line = row.reduce((total, x, i) => total + x * factors[i]!, factors[data.variables]!), value = logarithmic ? Math.exp(line) : line;
+    return Number.isFinite(value) ? value : NUM;
   };
   if (!wanted) return Matrix.build(ys.rows, ys.columns, (row, column) => at([row * ys.columns + column + 1]));
   const news = numbersOf(wanted.stored());

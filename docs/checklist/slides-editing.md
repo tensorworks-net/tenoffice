@@ -71,6 +71,7 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Union, combine, fragment, intersect, subtract, on shapes, texts and pictures, with the look of the first
 - [x] Curves stay curves; outlines that touch, coincide or cross themselves; areas add up in random tests
 - [x] More than 5000 fragments or 20,000 curves are refused at once (`tooMuch`), before they take time or memory
+- [x] For a button on slides, with the letters of texts and WordArt: `merging` of `slides/input/merge`, loaded when it is used
 
 ## SmartArt (`core/drawing/edit/diagram`, an entry point of its own)
 
@@ -183,7 +184,10 @@ hand to the canvas. The browser draws every 17 ms.
 - [x] A picture for every frame in all of these, but for a column that is made wider, which skips one now and then. The first letters in a large table take
   longer, until what stays as it is has been put aside. What is on the canvas looks the same as if all were drawn afresh, which the script checks after each
 - [x] The list of 300 slides scrolls without a pause, from slide to slide takes 14 / 21, and one moved in the list 15 / 16
-- [~] Very many at once: 200 shapes dragged together take 44 / 70, all 2,000 take 264 / 798, all 300 slides doubled 210 once
+- [x] Very many at once: what is dragged together is drawn once and then moved (`still.ts`). On a server with three times as much to do as it has processors, all 2,000 shapes need
+  14 / 33 for a picture where they needed 287 / 631, and 200 of them 10 / 15 instead of 53 / 219. One written in, sized or turned after that costs no more than before
+- [~] From the hand to the canvas all 2,000 take 29 / 67 there, for 3 to 5 of 93 pictures come late: the third or fourth, for which the layers are made, takes 140 to 200 once
+- [~] Once each: letting go of all 2,000 half a second, all 300 slides doubled 240 to 350
 - [~] Firefox takes about twice as long, WebKit without a graphics card three to six times
 
 ## Files afterwards
@@ -207,7 +211,7 @@ hand to the canvas. The browser draws every 17 ms.
 - [x] In: text as a text box, lists with their levels, HTML with or without its looks, tables, pictures; into a text at the caret
 - [x] Drawings go as drawings into texts and sheets, and come from there (`core/edit/clipboard.ts`): with the looks of their placeholders and sizes said, charts
   with their values, without links to slides. Tables go as HTML, which makes tables or cells of them
-- [~] Pictures that HTML only links to come along if the application fetches them (`resource`)
+- [x] Pictures that HTML only links to come along if the application fetches them (`picture` of the inputs, or `resource`)
 
 ## Together
 

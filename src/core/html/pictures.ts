@@ -20,21 +20,22 @@ export function isOnlyPicture(html: string): boolean {
 export type LoadPicture = (url: string) => Promise<Blob | undefined>;
 
 const MOST = 100, LONGEST = 15_000;        // milliseconds for all of them
-const IMAGE = /(<img\b(?:[^>"']|"[^"]*"|'[^']*')*?\ssrc\s*=\s*)("https?:[^"]*"|'https?:[^']*')/gi;
+const IMAGE = /(<img\b(?:[^<>"']|"[^"]*"|'[^']*')*?\ssrc\s*=\s*)("https?:[^"]*"|'https?:[^']*')/gi;
 
 // The page with the pictures in it that can be had in time. The others stay as they are.
 export async function withPictures(html: string, load: LoadPicture): Promise<string> {
-  const urls = new Set(Array.from(html.matchAll(IMAGE), ([, , quoted]) => quoted!)), found = new Map<string, string>();
+  const urls = new Set(Array.from(html.matchAll(IMAGE), ([, , quoted]) => inside(quoted!))), found = new Map<string, string>();
   if (!urls.size) return html;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<void>((done) => { timer = setTimeout(done, LONGEST); });
-  await Promise.race([late, Promise.all([...urls].slice(0, MOST).map(async (quoted) => {
+  await Promise.race([late, Promise.all([...urls].slice(0, MOST).map(async (written) => {
     try {
-      const { attributes: { src = '' } } = [...elements(bodyOf(parseHtml(`<img src=${quoted}>`)))][0]!, picture = await load(src);
-      if (picture?.type.startsWith('image/')) found.set(quoted, `"data:${picture.type};base64,${toBase64(new Uint8Array(await picture.arrayBuffer()))}"`);
+      const { attributes: { src = '' } } = [...elements(bodyOf(parseHtml(`<img src="${written}">`)))][0]!, picture = await load(src);
+      if (picture && /^image\/[\w.+-]+$/.test(picture.type)) found.set(written, `"data:${picture.type};base64,${toBase64(new Uint8Array(await picture.arrayBuffer()))}"`);
     } catch { /* it is not to be had */ }
   }))]);
   clearTimeout(timer);
-  return html.replace(IMAGE, (all, before: string, quoted: string) => (found.has(quoted) ? before + found.get(quoted)! : all));
+  return html.replace(IMAGE, (_, before: string, quoted: string) => before + (found.get(inside(quoted)) ?? quoted));
 }
+const inside = (quoted: string): string => quoted.slice(1, -1).replaceAll('"', '&quot;');
 const bodyOf = (root: XmlElement): XmlElement => [...elements(root)].find(({ name }) => name === 'body') ?? root;

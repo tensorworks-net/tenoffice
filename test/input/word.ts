@@ -18,6 +18,8 @@ document.body.innerHTML = '<div id=page style="position:relative"><canvas></canv
 const all = document.querySelector<HTMLElement>('#page')!, canvas = all.querySelector('canvas')!, bar = all.querySelector('i')!;
 const fonts = canvasFonts(new OffscreenCanvas(1, 1).getContext('2d')!);
 
+const asked: string[] = [], DOT = Uint8Array.from(atob('R0lGODlhBAACAIAAAP8AAAAA/ywAAAAABAACAAACAwRuBQA7'), (letter) => letter.charCodeAt(0));
+
 // The first page of a document, with a pixel for a point.
 async function start(document: WordDocument) {
   const editor = editDocument<WordSelection>(document);
@@ -42,6 +44,7 @@ async function start(document: WordDocument) {
   };
   const input = wordInput({
     editor, label: 'Document', layout: () => layout, zoom: () => 1, changed: show,
+    picture: (url) => { asked.push(url); return Promise.resolve(new Blob([DOT], { type: 'image/gif' })); },
     pointAt({ clientX, clientY }) { const { left, top } = all.getBoundingClientRect(); return { page: 0, x: clientX - left, y: clientY - top }; },
   });
   const stops = [input.listen(all), editor.on(show)];
@@ -81,6 +84,13 @@ const app = {
   points: async (): Promise<void> => { (await tools()).edit(new PointEditing()); },
   crop: async (): Promise<void> => { (await tools()).edit(cropping); },
   legendOnTop(): void { now.input.run(now.input.onChart((document, chart) => setLegend(document, chart, { position: 'top' }))); },
+  // Something of another program, as its clipboard has it. The input takes it from the event.
+  paste(types: Readonly<Record<string, string>>): void {
+    const clipboardData = new DataTransfer();
+    for (const [type, text] of Object.entries(types)) clipboardData.setData(type, text);
+    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  },
+  asked: () => asked,                      // the pictures that were fetched
   part: () => now.input.chart?.element ?? null,
   charts: () => drawings().flatMap((drawing) => (drawing.type === 'chart' ? [[drawing.chart.title?.text ? plainText(drawing.chart.title.text) : null, drawing.chart.legend?.position ?? null]] : [])),
   // The kinds of the drawings with how large they are, and their text.

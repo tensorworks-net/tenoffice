@@ -153,6 +153,15 @@ test('an array formula that spills says so in the metadata', async () => {
   expect(await partOf(book, '/xl/metadata.xml')).toContain('XLDAPR');
 });
 
+test('a formula that is always worked out says so again', async () => {
+  const sheet = '<sheetData><row r="1"><c r="A1"><f ca="1">MINE()</f><v>5</v></c><c r="B1"><f t="shared" ref="B1:C1" si="0" ca="1">A1*2</f><v>10</v></c><c r="C1"><f t="shared" si="0"/><v>20</v></c></row></sheetData>',
+    book = await read({ sheet });
+  expect(await partOf(book, '/xl/worksheets/sheet1.xml')).toContain(
+    '<c r="A1"><f ca="1">MINE()</f><v>5</v></c><c r="B1"><f ca="1">A1*2</f><v>10</v></c><c r="C1"><f>B1*2</f><v>20</v></c>',
+  );
+  expect((await again(book)).sheets).toEqual(book.sheets);
+});
+
 test('half of a pair of characters survives', async () => {
   expect(
     (await again(withGrid((grid) => grid.cell(0, 0, { value: 'a\ud801 \ud801\udc05 \udc05' })))).sheets[0]!.grid.cell(0, 0)

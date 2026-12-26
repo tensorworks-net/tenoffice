@@ -314,3 +314,62 @@ test('texts that look like numbers or days stay texts', () => {
   const texts = ['1/2', 'August 9', 'Friday, 29 May 2015', '50 %', '€ 5', 'true', 'May'];
   expect(valuesOf(writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [texts] }] })))).toEqual(texts.map((text, i) => [0, i, text]));
 });
+
+test('what is inside a cell with two lines under its text has two as well', () => {
+  const cell = { value: 'two  spaces', format: { font: { underline: 'double' as const } } };
+  expect([...sheetOf(writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [[cell]] }] }))).grid.cells()]).toEqual([[0, 0, cell]]);
+});
+
+describe('pasting', () => {
+  const pasted = (html: string): Sheet => readHtml(html, { isPasted: true }).sheets[0]!;
+  const PIXEL = 'data:image/gif;base64,R0lGODlhBAACAIAAAP8AAAAA/ywAAAAABAACAAACAwRuBQA7';
+
+  test('the colors that a page has for all of its text stay there', () => {
+    const page = '<div style="background:#1e1e1e;color:#e0e0e0"><p>some words of a dark page</p></div>';
+    expect(pasted(page).grid.cell(0, 0)?.format?.fill).toBeUndefined();
+    expect(pasted(page).grid.cell(0, 0)?.format?.font?.color).toBeUndefined();
+    expect(sheetOf(page).grid.cell(0, 0)?.format?.fill).toBeDefined();
+  });
+
+  test('columns are as wide as what is in them, up to where it has several lines', () => {
+    const { grid } = pasted(`<table><tr><td>a<td>${'some words '.repeat(4)}<td>${'very many words '.repeat(20)}</table>`), widths = [0, 1, 2].map((at) => grid.column(at)?.width ?? 0);
+    expect(widths[1]).toBeGreaterThan(35);
+    expect(widths[2]).toBe(45);
+    expect(grid.cell(0, 2)?.format?.align?.wrap).toBe(true);
+    expect(grid.column(1)?.custom).toBeUndefined();
+  });
+
+  test('a row has room for its pictures, one beside the other', () => {
+    const { drawings, grid } = pasted(`<table><tr><td><img src="${PIXEL}" width="80" height="40"><img src="${PIXEL}" width="20" height="60"><br>name</table>`), [one, two] = drawings!;
+    expect(grid.row(0)?.height).toBeGreaterThanOrEqual(45 + 15);
+    expect([one, two].map((each) => ('from' in each!.anchor ? each!.anchor.from.dx : undefined))).toEqual([expect.any(Number), expect.any(Number)]);
+    expect('from' in two!.anchor && 'from' in one!.anchor && two!.anchor.from.dx - one!.anchor.from.dx).toBeGreaterThanOrEqual(60);
+  });
+
+  test('lists are indented by their levels', () => {
+    const { grid } = pasted('<ul><li>a<ul><li>b</ul><li>c</ul>');
+    expect([0, 1, 2].map((row) => grid.cell(row, 0)?.format?.align?.indent ?? 0)).toEqual([0, 1, 0]);
+  });
+});
+
+describe('for the clipboard', () => {
+  const written = writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [[{ value: 1234.5, format: { number: '#,##0.00' } }, { value: 46017, format: { number: 'yyyy-mm-dd' } }, true, '007', 'word']] }] }), { isClip: true });
+  const tags = [...written.matchAll(/<td[^>]*>/g)].map(([tag]) => tag.replaceAll('&quot;', '"'));
+
+  test('what cells hold is said in the ways of Google Sheets and Calc', () => {
+    expect(tags[0]).toContain('data-sheets-value="{"1":3,"3":1234.5}" data-sheets-numberformat="{"1":2,"2":"#,##0.00","3":1}" sdval="1234.5" sdnum="1033;0;#,##0.00"');
+    expect(tags[1]).toContain('{"1":5,"2":"yyyy-mm-dd","3":1}');
+    expect(tags[2]).toContain('{"1":4,"4":1}');
+    expect(tags[3]).toContain('{"1":2,"2":"007"}');
+    expect(tags[4]).not.toContain('data-sheets');
+    expect(written).toContain('<google-sheets-html-origin><table data-sheets-root="1">');
+  });
+
+  test('a format is its code, since Calc takes the names that Excel has for some for codes', () => {
+    expect(written).toContain('mso-number-format:"\\#\\,\\#\\#0\\.00"');
+  });
+
+  test('and it comes back as it was', () => {
+    expect([...sheetOf(written).grid.cells()].map(([, , { value, format }]) => [value, format?.number])).toEqual([[1234.5, '#,##0.00'], [46017, 'yyyy-mm-dd'], [true, undefined], ['007', undefined], ['word', undefined]]);
+  });
+});

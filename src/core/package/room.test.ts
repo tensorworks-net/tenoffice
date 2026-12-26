@@ -43,7 +43,7 @@ test('a part that is read for thousands of places is too much, one that is read 
 
 test('a hundred thousand relationships are found as quickly as a few', () => {
   const file = new Package(), start = performance.now();
-  for (let i = 0; i < 1e5; i++) expect(file.relate('/a.xml', 'image', `/${i}.png`)).toBe(`rId${i + 1}`);
+  expect(Array.from({ length: 1e5 }, (_, i) => file.relate('/a.xml', 'image', `/${i}.png`)).findIndex((id, i) => id !== `rId${i + 1}`)).toBe(-1);
   expect(file.relationship('/a.xml', 'rId99999')?.target).toBe('/99998.png');
   expect(file.relate('/a.xml', 'image', '/7.png')).toBe('rId8');
   file.unrelate('/a.xml', 'rId8');

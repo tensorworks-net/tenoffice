@@ -108,7 +108,7 @@ export class ArtPictures {
   }
 }
 
-const EXTENSIONS: ReadonlyMap<string, string> = new Map([...Object.values(KINDS).map(({ type, extension }): [string, string] => [type, extension]), ['application/x-fontdata', 'fntdata']]);
+const EXTENSIONS: ReadonlyMap<string, string> = new Map([...Object.values(KINDS).map(({ type, extension }): [string, string] => [type, extension]), ['application/x-fontdata', 'fntdata'], ['image/svg+xml', 'svg']]);
 
 function blipOf(entry: OleRecord, elsewhere: Uint8Array | undefined): OleRecord | undefined {
   if (entry.type !== ENTRY) return KINDS[entry.type] && entry; // some writers leave the entry out
@@ -219,6 +219,7 @@ export function patternBits(medium: Media | undefined): string | undefined {
 export class ArtPictureStore {
   readonly media: Readonly<Record<string, Media>>; // the document's
   readonly #numbers = new Map<string, number>();
+  readonly #ids = new Map<number, string>();
   readonly #entries: { readonly blip: Uint8Array; readonly uid: Uint8Array; readonly number: number; uses: number }[] = [];
   readonly #lost: ((type: string) => void) | undefined;
 
@@ -247,9 +248,12 @@ export class ArtPictureStore {
       return undefined;
     }
     this.#entries.push({ ...written, uses: 1 });
-    if (id !== undefined) this.#numbers.set(id, this.#entries.length);
+    if (id !== undefined) [this.#numbers.set(id, this.#entries.length), this.#ids.set(this.#entries.length, id)];
     return this.#entries.length;
   }
+
+  // The medium that has this number, for reading again what was written.
+  id(number: number): string | undefined { return this.#ids.get(number); }
 
   get size(): number { return this.#entries.length; }
 

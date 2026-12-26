@@ -13,7 +13,7 @@ import type { Command } from '@tensorworks-net/tenoffice/core/text/edit/input';
 import { createPresentation, createTheme, plainText, read, write, type Presentation, type PresentationFormat, type Slide } from '@tensorworks-net/tenoffice/slides';
 import {
   addAnimation, addSlide, editPresentation, formatParagraphs, formatText, insertDrawing, insertMedia, insertPictureOn, notesPath, selectSlides, setFooters, setNotes, setSlideSize, setTheme,
-  setTransition, stepSize, toggleBullets, toggleText, transitionForAll, type SlideSelection,
+  setTransition, resizeText, toggleBullets, toggleText, transitionForAll, type SlideSelection,
 } from '@tensorworks-net/tenoffice/slides/edit';
 import { EFFECTS } from '@tensorworks-net/tenoffice/slides/edit/effects';
 import { onCells, onDrawn, onText, slideInput, type PresentationSelection } from '@tensorworks-net/tenoffice/slides/input';
@@ -108,7 +108,7 @@ const notesOf = (at: number): string => {
   const path = notesPath(editor.document, at), shapes = editor.document.slides[at]?.notes?.shapes, holder = path && shapes?.[path[4] as number];
   return holder?.type === 'shape' && holder.text ? plainText(holder.text).replace(/\n$/, '') : '';
 };
-notes.addEventListener('input', () => { editor.apply(setNotes(editor.document, index, notes.value).ops, { join: 'notes' }); });
+notes.addEventListener('input', () => { editor.apply(setNotes(editor.document, undefined, index, notes.value).ops, { join: 'notes' }); });
 
 // The cells of a chart, to be typed into.
 let isData = false;
@@ -215,12 +215,12 @@ const BUTTONS: Readonly<Record<string, () => unknown>> = {
   Video: async () => { const file = await chooseFile('video/*'), [own, poster] = await Promise.all([mediaOf(file, file.name), firstImageOf(file).then((blob) => mediaOf(blob))]); input.run((document) => insertMedia(document, list_(), own, poster)); },
   Equation: () => { input.run(input.newEquation); },
   Data: () => { isData = !isData; later(); }, 'No legend': () => { input.run(input.onChart((document, chart) => setLegend(document, chart, null))); },
-  Bold: () => { run(onText((document, selection, context) => toggleText(document, selection, { bold: true }, context))); }, Italic: () => { run(onText((document, selection, context) => toggleText(document, selection, { italic: true }, context))); },
-  'A+': () => { run(onText((document, selection, context) => stepSize(document, selection, 1, context))); }, 'A-': () => { run(onText((document, selection, context) => stepSize(document, selection, -1, context))); },
+  Bold: () => { run(onText((document, selection, context) => toggleText(document, selection, 'bold', context))); }, Italic: () => { run(onText((document, selection, context) => toggleText(document, selection, 'italic', context))); },
+  'A+': () => { run(onText((document, selection, context) => resizeText(document, selection, 1, context))); }, 'A-': () => { run(onText((document, selection, context) => resizeText(document, selection, -1, context))); },
   Left: () => { run(onText((document, selection) => formatParagraphs(document, selection, { align: 'left' }))); }, Middle: () => { run(onText((document, selection) => formatParagraphs(document, selection, { align: 'center' }))); },
   Right: () => { run(onText((document, selection) => formatParagraphs(document, selection, { align: 'right' }))); },
   Bullets: () => { run(onText((document, selection, context) => toggleBullets(document, selection, undefined, context))); },
-  'Row below': () => { run(onCells((document, selection) => insertRows(document, selection, 'below'))); }, 'Column right': () => { run(onCells((document, selection) => insertColumns(document, selection, 'right'))); },
+  'Row below': () => { run(onCells((document, selection) => insertRows(document, selection, 'below'))); }, 'Column right': () => { run(onCells((document, selection) => insertColumns(document, selection, 'after'))); },
   Front: () => { run(onDrawn((document, selection) => reorder(document, selection, 'front'))); }, Back: () => { run(onDrawn((document, selection) => reorder(document, selection, 'back'))); },
   Group: () => { run(onDrawn((document, selection) => group(document, selection))); }, Ungroup: () => { run(onDrawn((document, selection) => ungroup(document, selection))); },
   Numbers: () => { run(onSlide((document, slides) => setFooters(document, slides, { slideNumber: true }, { all: true, notOnTitle: true }))); },

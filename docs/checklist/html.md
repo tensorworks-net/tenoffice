@@ -7,6 +7,8 @@ How it is tested: `test/html.corpus.ts` writes Word documents of the corpus as H
 `--theirs` reads the HTML that LibreOffice makes of them. `test/markdown.cases.ts` runs the examples of the CommonMark and GitHub specifications,
 and `test/word-texts.fuzz.ts --format html|markdown|text` damages files at random. `test/patterns.ts` looks for regular expressions that a hostile file could keep busy. `test/html.browser.ts <directory>` shows real pages in Chromium
 before and after they went through a document, and compares where each letter stands and how it looks.
+`test/pasted/` has what other programs put on the clipboard, and what comes of it in a document, a sheet and a slide; `node test/pasted.browser.ts test/pasted/files [--dark]` shows each beside
+the page in Chromium. `test/pasted.strict.ts` lets Chromium parse what we write: there has to be nothing that it mends.
 
 ## The page (`src/core/html/`)
 
@@ -46,16 +48,43 @@ From other programs:
 - [x] Copies from browsers, where each piece has all of its formatting: what a style says already is left out
 - [~] VML that Word writes for shapes: the picture for other programs is taken
 
+## Pasting
+
+Into documents, sheets and slides alike, for the shared part is in `src/core/html/`. Samples: Word on Windows, a Mac and the web, Excel on all three, PowerPoint, OneNote, Outlook and Outlook on the web,
+Google Docs, Sheets and Slides, LibreOffice, Gmail, Notion, Confluence, Wikipedia, a shop, VS Code, ChatGPT, a PDF reader. Those of Google Sheets and Slides, Excel on a Mac, Outlook,
+Gmail, Notion, Confluence, Wikipedia, the shop, ChatGPT and the PDF reader are written after the form that these have, the others are real (`test/pasted/files/SOURCES.txt`).
+
+- [x] The colors that a page has for its text as such stay there (`ground.ts`), so that text from a dark page can be read, and has the color of the text around it. What stands out keeps its color, and so does what has a ground of its own
+- [x] Code keeps its colors with its dark ground in a document; in cells and on slides it has neither
+- [x] Boxes to tick off, of forms, Google Docs, GitHub and Notion, are `☐` and `☒` before the text (`boxes.ts`)
+- [x] Headings, lists of several levels that go on counting, tables with merged cells, captions, links and pictures, without empty lines that nobody has copied
+- [x] In a sheet: columns as wide as what is in them, if nobody has sized them; rows as high as their pictures; lists indented; values and formats as Excel, Google Sheets and Calc say them
+- [x] On a slide: the look of the slide, unless the other one is asked for
+- [x] A picture that is copied in a browser is the picture, not the page beside it that says where it is
+- [x] Pictures of which a page only has the address are fetched if the application lets them be (`picture` of the inputs), for whoever has them learns of it. All of them together have 15 seconds
+- [-] Formulas in the cells of a page: they would mean other cells, or fetch something
+- [-] Numbers of lists in a sheet (HTML's own, which are no text there): only their levels are seen
+
+What we put there ourselves (`test/pasted.strict.ts`, and LibreOffice by its converter):
+
+- [x] Items of lists say to Word which level of which list they are (`mso-list`, `@list`), so that `1.1` and `(a)` stay numbers there. LibreOffice has them from the RTF
+- [x] Cells say what they hold to Excel (`x:num`, `mso-number-format`), Google Sheets (`data-sheets-value`, `data-sheets-numberformat`) and Calc (`sdval`, `sdnum`). Calc takes numbers, dates, percentages, truth values and text of digits as such
+- [-] `docs-internal-guid`: it says that Google Docs has written something, which is not so, and makes neither lists nor cells of anything
+- [-] Formulas for Google Sheets: they would mean other cells where they are pasted
+
 ## Writing HTML
 
-- [x] A whole page with its pictures inside, or a piece for the clipboard; elements say what things are, inline styles only what differs from around
+- [x] A whole page with its pictures inside, or a piece for the clipboard; elements say what things are
+- [x] A page (`for: 'page'`, as usual) has rules for its elements, classes with the names of the document's styles, and classes for what differs (`src/core/html/classes.ts`); nothing in it is only for Word
+- [x] A mail (`for: 'mail'`): each element has its own look, the text stands in a table as wide as a page, lists are indented by their margin, tables and pictures have attributes, formulas are text. Outlook lays out as Word does; seen in Chromium only
+- [x] The clipboard: each element has its own look, but only what differs from around
 - [x] Headings, lists, quotations, code, tables with `scope` and `colgroup`, links, notes with ARIA roles, ruby, MathML, direction, language, descriptions of pictures
 - [x] Numbers that HTML does not know are given as text (`list-style-type:'Article I. '`), with room for them
 - [x] Shapes and charts painted as SVG if fonts are given, with their text also as text
 - [x] Nothing of a document gets out as a script, an event, an address that runs or loads something, or out of its attribute: `src/word/markdown/harmless.test.ts` puts harm into every text, name and address. Pictures elsewhere are named (`data-src`), and shown only if asked for (`linked`)
-- [x] Formulas as MathML, or as LaTeX between dollar signs (`formulas: 'latex'`)
+- [x] Formulas as MathML, as LaTeX between dollar signs (`formulas: 'latex'`), or as one types them (`'text'`)
 - [x] `plain`: only elements, for programs that have looks of their own; Markdown is made of this
-- [-] Comments, headers and footers, sections, content controls, how fields are computed: left out, of which the writer warns
+- [-] Comments, headers and footers, sections, content controls, how fields are computed, hidden text: left out, of which the writer warns
 - [x] A paragraph has the look that most of its text has, and the number of an item that of its first paragraph
 - [x] Borders stand out of the text, as in a document; one box around paragraphs that have the same, with what hangs out of them inside
 - [-] Text beside a table or a frame that is placed on the page stands where it is anchored

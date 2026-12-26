@@ -160,14 +160,22 @@ footer shrink with it.
   linked cell goes before the state in the file. In today's flat looks, whatever `noThreeD` says
 - [x] Option buttons: the one of a group is on whose number is in the linked cell
 - [x] ActiveX controls and embedded objects as they looked last, by the picture in the file
-- [ ] Controls in groups are painted as the shapes they are, without their state: the model has no settings for them. 8 of 10,114 workbooks have
-  any
+- [x] What a press on one does (`controls/press.ts`): a box, an option button, an entry of a list or of a drop-down, the arrows, the bar and the thumb of a
+  spinner or a scroll bar, between their limits. `controlChange` says what is to be written, into the linked cell and into the control
+- [~] No command writes that yet (`sheets/edit`)
+- [ ] Controls in groups are painted as the shapes they are, without their state: the settings of a control belong to a drawing of the sheet, and a
+  group is one. 8 of 10,114 workbooks have any
 - [x] Slicers of tables and pivot tables, and timelines (`slicers/`): caption, buttons with their states, columns, scroll bar, the built-in
   styles and those of the workbook
+- [x] What a press on one is for (`slicers/press.ts`): a button, the one that clears all, a period of a timeline, its level, how far it is scrolled
+- [~] No command filters the table or the pivot table by it yet (`sheets/edit`)
 
 ## In a window (`panes.ts`, `tiles.ts`, `headings.ts`, `hit.ts`, `navigate.ts`, `tooltips.ts`)
 
 - [x] Frozen panes, split ones, both from right to left as well; where to scroll for a cell; scrolling by points
+- [x] Rows before the frozen ones that show are out of reach, as in Excel, whose files count the frozen ones from the first that shows (`frozen.ts`)
+- [x] Sheets from right to left, looked at beside LibreOffice's window and its pages: headings and the corner on the right, scrolling to the left, frozen panes,
+  the frame of a selection with its handle on the left, texts, pages that begin at the right margin
 - [x] Tiles of 16 rows by 8 columns that keep their very scene while nothing in them changes, so that a picture of them can be kept. `ahead`
   paints those around the window one by one, for the time that is left in a frame
 - [x] Lines are whole pixels thick and on whole pixels at any zoom and resolution, from tile to tile without gaps: looked at from 25 % to

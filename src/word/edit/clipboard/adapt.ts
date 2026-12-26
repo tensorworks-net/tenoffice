@@ -27,10 +27,10 @@ type Value = Readonly<Record<string, unknown>>;
 // `keepLook`: a style that is another one here comes along beside the one here, and colors and fonts of its theme stay
 // what they are there. Otherwise what is called the same looks as it does here.
 // `headers`: those that are here already, by what they are there. `anew`: lists that count from their start again even if
-// the same one is here.
-export function adapt(document: WordDocument, from: WordDocument, keepLook: boolean, { headers: known, anew }: { readonly headers?: ReadonlyMap<RichText, string>; readonly anew?: ReadonlySet<string> | undefined } = {}): Adapted {
+// the same one is here. `joined`: those that become a certain one here.
+export function adapt(document: WordDocument, from: WordDocument, keepLook: boolean, { headers: known, anew, joined }: { readonly joined?: ReadonlyMap<string, string>; readonly headers?: ReadonlyMap<RichText, string>; readonly anew?: ReadonlySet<string> | undefined } = {}): Adapted {
   const ops: Op[] = [], source = keepLook && !equal(themeOf(from), themeOf(document)) ? withoutTheme(from) : from;
-  const styles = keepLook ? stylesBeside(document, source) : stylesByName(document, source), media = mediaOf(document, source), lists = listsOf(document, source, anew);
+  const styles = keepLook ? stylesBeside(document, source) : stylesByName(document, source), media = mediaOf(document, source), lists = listsOf(document, source, anew, joined);
   const comments = new Map(Object.keys(source.comments).map((id) => [id, newId('c', document.comments, source.comments)])), headers = new Map(Object.entries(source.headers).map(([id, text]) => [id, known?.get(text) ?? newId('h', document.headers, source.headers)]));
   const marks = new Map<string, string>(), names = new Set(bookmarksIn(document).map(({ name }) => name.toLowerCase())), dropped = new Set<string>();
 
@@ -158,11 +158,11 @@ const linked = (added: readonly [string, Style][], ids: Ids): [string, Style][] 
 
 // ---- lists ----
 
-function listsOf(document: WordDocument, source: WordDocument, anew?: ReadonlySet<string>): { readonly ids: Ids; readonly added: readonly (readonly [string, List])[]; readonly definitions: readonly (readonly [string, ListDefinition])[] } {
-  const ids = new Map<string, string>(), made = new Map<string, string>(), definitions: [string, ListDefinition][] = [], added: [string, List][] = [], bullets = Object.keys(document.lists);
+function listsOf(document: WordDocument, source: WordDocument, anew?: ReadonlySet<string>, joined?: ReadonlyMap<string, string>): { readonly ids: Ids; readonly added: readonly (readonly [string, List])[]; readonly definitions: readonly (readonly [string, ListDefinition])[] } {
+  const ids = new Map<string, string>(joined), made = new Map<string, string>(), definitions: [string, ListDefinition][] = [], added: [string, List][] = [], bullets = Object.keys(document.lists);
   for (const [id, list] of Object.entries(source.lists)) {
     const definition = definitionOf(source, id), again = anew?.has(id);
-    if (!definition) continue;
+    if (!definition || joined?.has(id)) continue;
     const isSame = (other: string): boolean => equal(definitionOf(document, other)?.levels, definition.levels) && equal(entryOf(document.lists, other)?.overrides, list.overrides);
     // The same list, or one with the same bullets, which are not counted.
     const known = again ? undefined : isSame(id) ? id : definition.levels[0]?.format === 'bullet' ? bullets.find(isSame) : undefined;

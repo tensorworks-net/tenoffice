@@ -105,8 +105,8 @@ export function oneOfEverything(document: Presentation = createPresentation(), e
   step(insertDiagram(document, list, { x: 320, y: 270, width: 300, height: 180 }, {}));
   step(addAnimation(document, { drawings: [at(0)] }, { effect: EFFECTS.entrance.fade }));
   step(addAnimation(document, { drawings: [at(1)] }, { effect: EFFECTS.entrance.fly, trigger: 'after', delay: 0.5, pieces: { by: 'paragraph', level: 1 } }));
-  step(addComment(document, at(0), { author: { name: 'Ann' }, text: 'a comment', date: new Date('2026-03-01T10:00:00.000Z') }));
-  step(setNotes(document, slide, 'What to say\nand more'));
+  step(addComment(document, { drawings: [at(0)] }, { author: 'Ann', text: 'a comment', date: new Date('2026-03-01T10:00:00.000Z') }));
+  step(setNotes(document, undefined, slide, 'What to say\nand more'));
   const merged = { anchor: { path: cell(2, 0), offset: 0 }, focus: { path: cell(2, 1), offset: 0 } };
   step(drawing.mergeCells(document, merged));
   step(drawing.resizeColumn(document, merged, 0, 30));

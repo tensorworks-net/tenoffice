@@ -52,15 +52,15 @@ describe('finding', () => {
 describe('replacing', () => {
   const replaced = (notation: string, query: Query, replacement: Replacement): string => {
     const { text, selection } = parse(notation);
-    const edit = replace(text, selection, find(text, query, PLAIN), replacement);
+    const edit = replace(text, selection, find(text, query, PLAIN), query, replacement);
     return show(applyAll(text, edit.ops), edit.selection);
   };
   test.each<[string, Query, Replacement, string]>([
     ['|one two one\n', { text: 'one' }, { text: '1' }, '|1 two 1\n'],
     ['|a*b*c\n', { text: 'bc' }, { text: 'x' }, '|a*x*\n'],
-    ['|John Smith\n', { text: '(\\w+) (\\w+)', regex: true }, { text: '$2, $1', regex: true }, '|Smith, John\n'],
+    ['|John Smith\n', { text: '(\\w+) (\\w+)', regex: true }, { text: '$2, $1' }, '|Smith, John\n'],
     ['|a\nb\nc\n', { text: '\\n', regex: true }, { text: ' ' }, '|a b c\n'],
-    ['|a;b\n', { text: ';' }, { text: '\\n', regex: true }, '|a\nb\n'],
+    ['|a;b\n', { text: ';', regex: true }, { text: '\\n' }, '|a\nb\n'],
     ['|a<b>c\n', { text: 'abc' }, { text: 'x' }, '|x\n'],
     ['|ab\n', { text: 'b' }, { character: { bold: true } }, '|a*b*\n'],
     ['|ab\n', { text: 'b' }, { text: 'x', character: { bold: true } }, '|a*x*\n'],
@@ -69,18 +69,18 @@ describe('replacing', () => {
 
   test('writes only what differs', () => {
     const { text, selection } = parse('|my colour\n');
-    expect(replace(text, selection, find(text, { text: 'colour' }, PLAIN), { text: 'color' }).ops).toEqual([{ path: [], delta: [{ retain: 7 }, { delete: 1 }] }]);
+    expect(replace(text, selection, find(text, { text: 'colour' }, PLAIN), { text: 'colour' }, { text: 'color' }).ops).toEqual([{ path: [], delta: [{ retain: 7 }, { delete: 1 }] }]);
   });
   test('joins a great many paragraphs in few steps', () => {
     const lines = Array.from({ length: 1000 }, (_, i) => `${i % 7 ? i : ''}`), text = richText(lines.join('\n'));
-    const { ops } = replace(text, caret([], 0), find(text, { text: '\\n', regex: true }, PLAIN), { text: '; ' });
+    const { ops } = replace(text, caret([], 0), find(text, { text: '\\n', regex: true }, PLAIN), { text: '\\n', regex: true }, { text: '; ' });
     expect(ops.length).toBeLessThan(12);
     expect(plainText(applyAll(text, ops))).toBe(lines.join('; '));
   });
   test('texts within each other', () => {
     const cell = { type: 'table', block: true, cells: [{ content: richText('ab') }] };
     const document = { body: richText([paragraph('ab'), cell as never, paragraph('ab')]) };
-    const { ops } = replace(document, caret(['body'], 0), find(document, { text: 'b' }, PLAIN), { text: 'xyz' });
+    const { ops } = replace(document, caret(['body'], 0), find(document, { text: 'b' }, PLAIN), { text: 'b' }, { text: 'xyz' });
     expect(applyAll(document, ops)).toEqual({ body: richText([paragraph([run('axyz')]), { ...cell, cells: [{ content: richText('axyz') }] } as never, paragraph([run('axyz')])]) });
   });
 });
@@ -102,7 +102,7 @@ test.each<[string, LetterCase, string]>([
 
 test('replacing everywhere is one step to undo', () => {
   const { text, selection } = parse('|a a a\n'), editor = new Editor<typeof text, unknown>(text);
-  const edit = replace(text, selection, find(text, { text: 'a' }, PLAIN), { text: 'b' });
+  const edit = replace(text, selection, find(text, { text: 'a' }, PLAIN), { text: 'a' }, { text: 'b' });
   editor.apply(edit.ops);
   editor.undo();
   expect(editor.document).toEqual(text);
@@ -110,5 +110,5 @@ test('replacing everywhere is one step to undo', () => {
 
 test('what is marked as deleted is not replaced', () => {
   const text = richText([paragraph([run('one '), run('one', { deleted: { author: 'Ann' } })])]);
-  expect(plainText(applyAll(text, replace(text, caret([], 0), find(text, { text: 'one' }, PLAIN), { text: 'two' }).ops))).toBe('two one');
+  expect(plainText(applyAll(text, replace(text, caret([], 0), find(text, { text: 'one' }, PLAIN), { text: 'one' }, { text: 'two' }).ops))).toBe('two one');
 });

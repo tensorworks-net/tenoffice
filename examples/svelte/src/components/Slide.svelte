@@ -11,15 +11,17 @@
   import Tabs from './Tabs.svelte';
 
   interface Props { editor: Editing<Presentation, PresentationSelection>; web: WebFonts; environment: SlideEnvironment }
-  const { editor, web, environment: first }: Props = $props();
+  const { editor: given, web, environment: first }: Props = $props();
   const MARGIN = 16;
 
-  let environment = $state.raw(untrack(() => first)), document = $state.raw(untrack(() => editor.document)), selection = $state.raw<PresentationSelection>({ drawings: [] });
+  const editor = untrack(() => given);     // for another document there is another component
+
+  let environment = $state.raw(untrack(() => first)), document = $state.raw(editor.document), selection = $state.raw<PresentationSelection>({ drawings: [] });
   let marks = $state.raw<Scene>([]), caret = $state.raw<SlideInput['caret']>(), cursor = $state<string>();
   let width = $state(0), height = $state(0), all: HTMLElement, field = $state.raw<HTMLElement>();
 
   // The slide is known by its id, for others may put one in before it. If it is gone, another is shown.
-  let id = $state(untrack(() => editor.document.slides[0]?.id));
+  let id = $state(editor.document.slides[0]?.id);
   const index = $derived(Math.max(0, document.slides.findIndex((slide) => slide.id === id))), slide = $derived(document.slides[index]);
   const scale = $derived(Math.max(0.1, Math.min((width - 2 * MARGIN) / document.width, (height - 2 * MARGIN) / document.height)));
   const page = $derived({ width: document.width, height: document.height, scene: slide ? [...paintSlide(document, slide, environment), ...marks] : [] });
@@ -27,7 +29,7 @@
   const follow = $derived(field && { field, place: isDrawn(selection) ? selection.drawings[0] : undefined });
 
   const input = slideInput({
-    editor: untrack(() => editor),
+    editor,
     label: 'Slide',
     sheet: () => ['slides', index],
     environment: () => environment,

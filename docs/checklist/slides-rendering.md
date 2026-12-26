@@ -32,7 +32,7 @@ of them (`read(data, { first: 1 })`) in 1.2 s. Nothing in them stands out; next 
 - [x] Slides in gray and in black and white (`colors`), as `p:prnPr clrMode` asks for it
 - [-] An outline to print: that is a text
 - [x] A shape is painted once and again only when it, or what it takes its looks from, has changed
-- [x] Fields: slide number, date and time in PowerPoint's thirteen ways. Without a `now` the text in the file shows
+- [x] Fields: slide number, date and time in PowerPoint's thirteen ways and the text's own language. Without a `now` the text in the file shows
 - [x] Empty placeholders: their prompts only for those who edit (`prompts`), their fill and line for everyone
 - [x] SmartArt that comes without shapes is laid out by its definition (`core/drawing/diagram`, see `drawing.md`)
 - [x] Charts, equations, objects by their pictures; what paints them is loaded only if there are any (`loadPainters`)
@@ -63,7 +63,12 @@ of them (`read(data, { first: 1 })`) in 1.2 s. Nothing in them stands out; next 
   own does, text by the levels of its paragraphs, unless the slide says no (`showMasterPhAnim`). Two decks of the corpus have some, neither with a picture of it
 - [-] The templates by level that PowerPoint writes beside them (`p:tmplLst`): they say the same again, and are kept
 - [x] Transitions: all of 2007 as PowerPoint plays them. Circles and wheels are round, whatever the slide's sides. A random one is another one each time in a show, and a fade elsewhere
-- [~] Those since 2010 that turn, fold or shatter the slide in depth: a flat one that goes the same way
+- [x] Those since 2010 that turn, fold or shatter the slide in depth, 24 kinds from cube to shred: the slide in pieces, each a strip or a tile on a surface
+  under a perspective, drawn by the canvas alone (`animate/depth.ts`, a table of one short function each; loaded only if a slide has one). `[~]` The way they go is ours by
+  the descriptions and pictures of PowerPoint's, which no reference here can play. `prestige` stays flat
+- [~] How smooth they are is only measured without a graphics card (1920 × 1080, in Chromium on a busy server): 27 to 33 frames a second. WebGL drew the same there no
+  faster (16 smoothed, 42 with jagged edges), which is why there is none. That it is 60 with a graphics card is likely, and not seen
+- [~] Transitions and effects of LibreOffice against recordings of its own shows (`docs/checklist/odf.md`)
 - [x] Morph: shapes with the same name, id, picture or text move, grow and turn; where they look different one fades into the other. By word or letter each
   goes from where it was to where it is now, as often as both texts have it
 
@@ -88,6 +93,11 @@ three (on one or two slides of each), and 130 ms in `transition_no_orientation.p
 - [x] Steps of shapes that are clicked themselves, again and again
 - [x] Black and white screens, pausing with films and sounds standing still
 - [x] Films in their pictures, with their beginning, end and volume, looping; sounds of transitions, of effects, and those that go on for some slides
+- [x] Films and sounds that fade in and out, films over the whole screen, and bookmarks in films that start effects (`p14:bmkTgt`)
+- [x] Before a film plays, its picture in the file; while it stands, seeks or begins again, its last frame, never the picture for a moment
+- [x] The same beside a show, on a slide in an editor (`playingBeside`, `withFilms`): one film or sound by itself, with a place to go to and from
+- [x] In real browsers: `./dev light node test/media.browser.ts` plays a click, a start by itself, a cut, fades, a volume, a bookmark, loops, and a sound over two slides in
+  Chromium, Firefox and WebKit, and looks at the pixels of the films and the state of the players
 - [x] How an application does that is in `test/app/show.ts`: it rehearses as soon as nothing moves any more (`isSettled`)
 - [x] For whoever speaks: the present slide, what the next click brings, the notes, the time, how many slides and steps there are (`progressOf`), a spot of light to point with (`point`)
 - [x] A second window needs nothing but the state, which is plain data: `test/show.browser.ts` has two that follow each other, through steps, black screens and pointing

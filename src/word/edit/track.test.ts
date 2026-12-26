@@ -212,9 +212,9 @@ test('what is typed within a minute is one change', () => {
 });
 
 test('a control around paragraphs of one\'s own goes with them', () => {
-  const start = document('text'), here = at(start, '|text'), cover = track(start, here, { ops: setCoverPage(start, [paragraph('Cover')]), selection: here }).document;
+  const start = document('text'), here = at(start, '|text'), cover = track(start, here, setCoverPage(start, here, [paragraph('Cover')])).document;
   expect(shown(cover)).toContain('Cover');
-  expect(track(cover, here, { ops: setCoverPage(cover, null), selection: here }).text).toBe('text');
+  expect(track(cover, here, setCoverPage(cover, here, null)).text).toBe('text');
 });
 
 test('rows that are sorted by several moves', () => {

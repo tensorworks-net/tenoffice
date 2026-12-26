@@ -12,9 +12,9 @@ import type { Presentation } from '../model.ts';
 import { fitting } from '../layout/index.ts';
 import { frameOf, paragraphOf, sheetOf } from '../resolve/index.ts';
 import { onSlides, textsOfDrawings } from './context.ts';
-import { duplicateDrawings, insertDrawing, insertMedia, insertPictureOn, removeDrawings } from './drawings.ts';
+import { duplicateDrawings, insertDrawing, insertMedia, insertPictureOn, deleteDrawings } from './drawings.ts';
 import { fitEverything, settled } from './settle.ts';
-import { find, findNext, formattingOf, indent, onTexts, openText, replaceAll, stepSize, toggleBullets, toggleText } from './text.ts';
+import { find, findNext, formattingOf, indentParagraphs, onTexts, openText, replaceAll, resizeText, toggleBullets, toggleText } from './text.ts';
 
 const fit = fitting({ fonts: fixedFonts(), presets: await loadPresets() });
 const blank = createPresentation(), after = <D>(document: D, { ops }: Pick<Edit<unknown>, 'ops'>): D => applyAll(document, ops);
@@ -36,17 +36,17 @@ test('a copy of a placeholder is a shape of its own that looks the same', () => 
 });
 
 test('a full placeholder is emptied, an empty one goes', () => {
-  const document = on('Title and Content', holder('2', 'title', 0, 'T'), box('3', 'x'), holder('4', 'object', 1)), edit = removeDrawings(document, at(0, 1, 2)), left = after(document, edit);
+  const document = on('Title and Content', holder('2', 'title', 0, 'T'), box('3', 'x'), holder('4', 'object', 1)), edit = deleteDrawings(document, at(0, 1, 2)), left = after(document, edit);
   expect(shapesOf(left)).toHaveLength(1);
   expect(says(left)).toBe('');
   expect(edit.selection).toEqual(at(0));
-  expect(shapesOf(after(left, removeDrawings(left, at(0))))).toEqual([]);
+  expect(shapesOf(after(left, deleteDrawings(left, at(0))))).toEqual([]);
 });
 
 test('a connector lets go of a placeholder that is emptied, and holds on to one that is filled', () => {
   const glued: Shape = { type: 'shape', id: '9', frame: { x: 0, y: 0, width: 50, height: 5 }, geometry: { preset: 'line' }, connector: { start: { shape: '2', site: 0 } } };
   const document = on('Title and Content', holder('2', 'title', 0, 'T'), glued);
-  expect(shapesOf(after(document, settled(document, removeDrawings(document, at(0)))))[1]!.connector).toEqual({});
+  expect(shapesOf(after(document, settled(document, deleteDrawings(document, at(0)))))[1]!.connector).toEqual({});
   const empty = on('Title and Content', holder('2', 'object', 1), glued), [filled, joined] = shapesOf(after(empty, insertDrawing(empty, list, table(1, 1, { x: 0, y: 0, width: 50 }))));
   expect(joined!.connector).toEqual({ start: { shape: filled!.id, site: 0 } });
 });
@@ -99,22 +99,22 @@ test('formatting is judged with what placeholders and table styles say', () => {
   expect(formattingOf(document, select([...list, 0, 'text'], 0, 1)).character.props).toMatchObject({ size: 44 });
   const head = [...list, 1, 'table', 'rows', 0, 'cells', 0, 'text'], body = [...list, 1, 'table', 'rows', 1, 'cells', 0, 'text'];
   expect(formattingOf(document, select(head, 0, 1)).character.props.bold).toBe(true);
-  expect(toggleText(document, select(head, 0, 1), { bold: true }).ops).toEqual([{ path: head, delta: [{ retain: 1, props: { bold: false } }] }]);
-  expect(toggleText(document, { anchor: { path: head, offset: 0 }, focus: { path: body, offset: 1 } }, { italic: true }).ops).toHaveLength(2);
+  expect(toggleText(document, select(head, 0, 1), 'bold').ops).toEqual([{ path: head, delta: [{ retain: 1, props: { bold: false } }] }]);
+  expect(toggleText(document, { anchor: { path: head, offset: 0 }, focus: { path: body, offset: 1 } }, 'italic').ops).toHaveLength(2);
 });
 
 test('a command for all text of shapes', () => {
   const document = on('Blank', box('2', 'a'), box('3', 'b')), texts = textsOfDrawings(document, at(0, 1));
-  const bold = after(document, { ops: onTexts(document, texts, (selection, context) => toggleText(document, selection, { bold: true }, context)) });
+  const bold = after(document, { ops: onTexts(document, texts, (selection, context) => toggleText(document, selection, 'bold', context)) });
   expect(shapesOf(bold).map(({ text }) => text!.blocks[0])).toMatchObject([{ content: [{ props: { bold: true } }] }, { content: [{ props: { bold: true } }] }]);
-  const larger = after(document, { ops: onTexts(document, texts, (selection, context) => stepSize(document, selection, 1, context)) });
+  const larger = after(document, { ops: onTexts(document, texts, (selection, context) => resizeText(document, selection, 1, context)) });
   expect(shapesOf(larger)[1]!.text!.blocks[0]).toMatchObject({ content: [{ props: { size: 20 } }] });
 });
 
 test('levels go from 0 to 8, and bullets on and off as the level has them', () => {
   const document = on('Title and Content', holder('2', 'object', 1, 'a'), box('3', 'b')), first = caret([...list, 0, 'text'], 0), free = caret([...list, 1, 'text'], 0);
-  expect(indent(document, first, -1).ops).toEqual([]);
-  expect(shapesOf(after(document, indent(document, first, 1)))[0]!.text!.blocks[0]).toMatchObject({ props: { level: 1 } });
+  expect(indentParagraphs(document, first, -1).ops).toEqual([]);
+  expect(shapesOf(after(document, indentParagraphs(document, first, 1)))[0]!.text!.blocks[0]).toMatchObject({ props: { level: 1 } });
   const off = after(document, toggleBullets(document, first)), props = (from: Presentation, index: number) => from && (shapesOf(from)[index]!.text!.blocks[0] as ReturnType<typeof paragraph>).props;
   expect(props(off, 0)).toEqual({ bullet: { type: 'none' }, indentStart: 0, indentFirst: 0 });
   expect(props(after(off, toggleBullets(off, first)), 0)).toEqual({});
@@ -164,7 +164,7 @@ test('a video has a player beside the animations, also when it is copied, and ta
   expect(timing!.root!.children).toMatchObject([{ type: 'video', target: { shape: video!.id } }]);
   const two = after(one, duplicateDrawings(one, edit.selection)), players = (of: Presentation) => of.slides[0]!.timing?.root?.children?.map(({ target }) => target?.shape);
   expect(players(two)).toEqual(two.slides[0]!.shapes.map(({ id }) => id));
-  const gone = after(two, settled(two, removeDrawings(two, at(0))));
+  const gone = after(two, settled(two, deleteDrawings(two, at(0))));
   expect(players(gone)).toEqual([two.slides[0]!.shapes[1]!.id]);
-  expect(after(gone, settled(gone, removeDrawings(gone, at(0)))).slides[0]!.timing).toBeUndefined();
+  expect(after(gone, settled(gone, deleteDrawings(gone, at(0)))).slides[0]!.timing).toBeUndefined();
 });

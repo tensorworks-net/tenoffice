@@ -1,7 +1,7 @@
 // Footnotes and endnotes. A note is an object in the text with a text of its own.
-import { get, type Op, type Path } from '../../core/document/op.ts';
+import { get, type Path } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
-import { caret, rangeOf, select, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { caret, keeping, rangeOf, select, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import { embedAt, embedded, embeds, paragraph, run } from '../../core/text/text.ts';
 import type { Note, NoteMark, NoteProps, WordDocument } from '../model.ts';
@@ -49,12 +49,12 @@ export function nextNote(document: WordDocument, selection: TextSelection, direc
 
 // Footnotes into endnotes or the other way around: the one at a path, or all. Each is set as a whole, for what something is
 // cannot be changed without the rest (fits.ts).
-export function convertNotes(document: WordDocument, to: NoteKind, which?: Path): Op[] {
+export function convertNotes(document: WordDocument, selection: TextSelection, to: NoteKind, which?: Path): TextEdit {
   const paths = which ? [which] : [...embeds(document.body)].filter(({ embed }) => isNote(embed) && embed.type !== to).map(({ offset }): Path => ['body', offset]);
-  return paths.flatMap((path) => {
+  return keeping(document, selection, paths.flatMap((path) => {
     const note = get(document, path);
     return isNote(note) && note.type !== to ? [{ path, set: { ...note, type: to } satisfies Note }] : [];
-  });
+  }));
 }
 
 // How notes are numbered and where they stand: in all of the document, or in the sections of the selection.

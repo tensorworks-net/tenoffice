@@ -511,3 +511,10 @@ test('form controls are drawn, and written as they were', async () => {
     expect(drawing.type === 'object' && drawing.instead?.text && plainText(drawing.instead.text)).toBe('☒ Yes');
   }
 });
+
+test('the text of a shape in a chart has its style in the file of the chart', async () => {
+  const drawing = { type: 'shape', id: '2', geometry: { preset: 'rect' }, text: { blocks: [paragraph([text('in it', { bold: true })])] } }, chart = { plots: [{ id: 'a', type: 'pie' }], axes: [], series: [{ plot: 'a', index: 0, values: { values: [1, 2] } }], shapes: [{ from: [0, 0], to: [0.5, 0.5], drawing }] };
+  const zip = readZip(await odt.write!(withBody([paragraph([embed({ type: 'drawing', drawing: { type: 'chart', id: '1', frame: { x: 0, y: 0, width: 300, height: 200 }, chart } })])]))), inner = new TextDecoder().decode(zip.get('Object 1/content.xml')!.read());
+  const [, style] = /<text:p text:style-name="([^"]*)">(?:<text:span[^>]*>)?in it/.exec(inner)!;
+  expect(inner).toContain(`style:name="${style}"`);
+});

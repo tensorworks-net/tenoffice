@@ -81,14 +81,20 @@ const painted = (drawing: Drawing, environment: DrawingEnvironment, of: DrawingS
   return item;
 });
 
-// Where each was painted last. One that has only been moved since is that, moved.
-const standing = new WeakMap<object, Map<string, { readonly drawing: Drawing; readonly environment: DrawingEnvironment; readonly item: GroupItem }>>();
+// Where each was painted last. One that has only been moved since is that, moved, and the same object as long as it stays there: what is
+// drawn is told from what was by that, and to compare a thousand shapes takes longer than a letter may.
+interface Standing { readonly drawing: Drawing; readonly environment: DrawingEnvironment; readonly item: GroupItem; moved?: { readonly drawing: Drawing; readonly item: GroupItem } }
+const standing = new WeakMap<object, Map<string, Standing>>();
 function asBefore(drawing: Drawing, environment: DrawingEnvironment): GroupItem | undefined {
   const core = coreOf(drawing), known = core && standing.get(core)?.get(drawing.id);
   if (known?.environment !== environment) return undefined;
   if (known.drawing === drawing) return known.item;
-  const shift = shiftOf(known.drawing, drawing);
-  return shift && { ...known.item, transform: translation(...shift) };
+  if (known.moved?.drawing !== drawing) {
+    const shift = shiftOf(known.drawing, drawing);
+    if (!shift) return undefined;
+    known.moved = { drawing, item: { ...known.item, transform: translation(...shift) } };
+  }
+  return known.moved.item;
 }
 
 // An empty placeholder is a place to put something, which nobody but its author sees; a fill or line it has all see.

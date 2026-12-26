@@ -164,7 +164,7 @@ export interface Plot {
   readonly radarStyle?: 'standard' | 'marker' | 'filled';
   // pies
   readonly firstAngle?: number;                     // degrees clockwise from the top
-  readonly counterclockwise?: boolean;              // the slices go the other way round: LibreOffice's own pies, nothing that Office knows
+  readonly counterclockwise?: boolean;              // slices, or the corners of a radar, go the other way round: LibreOffice's own, nothing that Office knows
   readonly holeSize?: number;                       // percent
   readonly second?: 'pie' | 'bar';                  // what an 'ofPie' takes apart is shown as
   readonly secondSize?: number;                     // percent of the first

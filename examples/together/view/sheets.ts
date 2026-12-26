@@ -3,7 +3,7 @@
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
 import { PIXELS_PER_POINT, showPage } from '@tensorworks-net/tenoffice/core/paint';
 import { parseCell, parseRanges, type Workbook } from '@tensorworks-net/tenoffice/sheets';
-import { addSums, select, toggleFont } from '@tensorworks-net/tenoffice/sheets/edit';
+import { addSums, select, toggleText } from '@tensorworks-net/tenoffice/sheets/edit';
 import { areCells, onCells, sheetInput, sheetOf, type WorkbookSelection } from '@tensorworks-net/tenoffice/sheets/input';
 import {
   cellRect, extentOf, geometryOf, loadPainters, needsPainters, paintWindow, prepare, scrollAt, SheetTiles, visibleParts, windowOf, type SheetWindow,
@@ -93,7 +93,7 @@ export const showSheets: Show<Workbook, WorkbookSelection> = async (parent, edit
   draw();
   return {
     buttons: {
-      Bold: () => input.run(onCells((workbook, selection) => toggleFont(workbook, selection, 'bold'))),
+      Bold: () => input.run(onCells((workbook, selection) => toggleText(workbook, selection, 'bold'))),
       Sum: () => input.run(onCells((workbook, selection) => addSums(workbook, selection, { calculation }))),
     },
     stop() {

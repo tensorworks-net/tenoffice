@@ -1,7 +1,7 @@
 // Animations, <anim:par> and what is in it (§15), ↔ `Timing`. Both are SMIL's tree of what plays at once and what one after
 // another, with the same levels in it: the root, the sequence of clicks, what each click plays, and the effects there.
 // Here all of it is about elements of the page by their ids; ours are numbers for shapes and for paragraphs in them.
-import type { Drawing } from '../../core/drawing/model.ts';
+import type { Drawing, Picture } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { OdfInput, PlayedAs } from '../../core/odf/context.ts';
 import { color, defined, number, round, words } from '../../core/odf/values.ts';
@@ -37,16 +37,31 @@ export interface PageAnimations {
 }
 
 export function readTiming(page: XmlElement, drawings: readonly Drawing[], reader: PageReader): PageAnimations {
-  const { timing, ...rest } = readAnimations(page, drawings, reader), root: TimeNode = timing?.root ?? { type: 'parallel', id: '1', duration: 'indefinite', restart: 'never', nodeType: 'tmRoot' }, players = playersOf(drawings, reader.played, lastId(root));
-  return players.length ? { ...rest, timing: { ...timing, root: { ...root, children: [...root.children ?? [], ...players] } } } : { ...(timing && { timing }), ...rest };
+  const { timing, ...rest } = readAnimations(page, drawings, reader), films = allOf(drawings).filter(({ type, id }) => type === 'picture' && reader.played.has(id)) as readonly Picture[];
+  if (!films.length) return { ...rest, ...(timing && { timing }) };
+  return { ...rest, timing: { ...timing, root: withFilms(timing?.root ?? { type: 'parallel', id: '1', duration: 'indefinite', restart: 'never', nodeType: 'tmRoot' }, films, reader.played) } };
 }
 
-// How films and sounds are played, if not once and as loud as they are: ours say that beside the sequences.
-const playersOf = (drawings: readonly Drawing[], played: ReadonlyMap<string, PlayedAs>, last: number): readonly TimeNode[] => allOf(drawings).flatMap((drawing): readonly TimeNode[] => {
-  const media = drawing.type === 'picture' ? drawing.media : undefined, { loop, ...how } = played.get(drawing.id) ?? {};
-  return media && (loop || Object.keys(how).length) ? [{ type: media.kind, fill: 'hold', start: [{ delay: 'indefinite' }], ...(loop && { repeat: 'indefinite' }), target: { shape: drawing.id }, media: how }] : [];
-}).map((node, i) => ({ ...node, id: String(last + 1 + i) }));
+// Films and sounds that no effect is about play in LibreOffice as soon as their slide is there: ours need an effect for that. How
+// they are played, if not once and as loud as they are, ours say beside the sequences.
+function withFilms(root: TimeNode, films: readonly Picture[], played: ReadonlyMap<string, PlayedAs>): TimeNode {
+  let last = lastId(root);
+  const id = (): string => String(++last), { children = [] } = root, commanded = new Set(commandsIn(root)), starting = films.filter((film) => !commanded.has(film.id));
+  const known = children.find(({ nodeType }) => nodeType === 'mainSeq'), main: TimeNode = known ?? { type: 'sequence', id: id(), duration: 'indefinite', concurrent: true, nodeType: 'mainSeq', ...TURNS };
+  const starts = starting.map((film, i): TimeNode => ({
+    type: 'parallel', id: id(), fill: 'hold', start: [{ delay: 0 }], preset: { class: 'mediacall', id: 1, subtype: 0 }, nodeType: i ? 'withEffect' : 'afterEffect',
+    children: [{ type: 'command', id: id(), duration: 0.001, fill: 'hold', command: { type: 'call', text: 'playFrom(0.0)' }, target: { shape: film.id } }],
+  }));
+  const step: TimeNode = { type: 'parallel', id: id(), fill: 'hold', start: [{ delay: 'indefinite' }, { event: 'onBegin', delay: 0, node: main.id! }], children: [{ type: 'parallel', id: id(), fill: 'hold', start: [{ delay: 0 }], children: starts }] };
+  const players = films.flatMap((film): readonly TimeNode[] => {
+    const { loop, ...how } = played.get(film.id)!;
+    return loop || Object.keys(how).length ? [{ type: film.media!.kind, id: id(), fill: 'hold', start: [{ delay: 'indefinite' }], ...(loop && { repeat: 'indefinite' }), target: { shape: film.id }, media: how }] : [];
+  });
+  const sequences = starting.length ? [{ ...main, children: [step, ...main.children ?? []] }, ...children.filter((child) => child !== known)] : children;
+  return { ...root, children: [...sequences, ...players] };
+}
 const lastId = ({ id, children = [], followers = [] }: TimeNode): number => Math.max(Number(id) || 0, ...[...children, ...followers].map(lastId));
+export const commandsIn = ({ type, target, children = [] }: TimeNode): readonly string[] => [...(type === 'command' && target?.shape !== undefined ? [target.shape] : []), ...children.flatMap(commandsIn)];
 
 function readAnimations(page: XmlElement, drawings: readonly Drawing[], reader: PageReader): PageAnimations {
   const root = [...elements(page, 'anim:par')].find(({ attributes }) => attributes[NODE_TYPE] === NODES) ?? child(page, 'anim:par');

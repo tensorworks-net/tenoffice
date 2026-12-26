@@ -1,5 +1,5 @@
 // Finding and replacing: letters across runs and markers, whole words, regular expressions, formatting.
-import { get, type Op, type Path } from '../../document/op.ts';
+import { get, type Edit, type Op, type Path } from '../../document/op.ts';
 import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
 import { applyDelta, offsetsAfter, patch, type Patch } from '../delta.ts';
@@ -9,7 +9,7 @@ import type { TextContext } from './context.ts';
 import { deletion } from './delete.ts';
 import { allLetters, BLOCK, MARKER } from './letters.ts';
 import { edited, insertion, newMark, newParagraph, newText, piecesIn, type Splice } from './pieces.ts';
-import { mapSelection, selectOf, textOf, type TextEdit, type TextRange, type TextSelection } from './selection.ts';
+import { keeping, selectOf, textOf, type TextRange, type TextSelection } from './selection.ts';
 import { textsIn } from './walk.ts';
 
 export interface Query {
@@ -103,11 +103,11 @@ function looksLike<D>(document: D, text: RichText, { path, from, to }: Match, qu
 
 export interface Replacement {
   readonly text?: string;                  // absent: the text stays, and is only formatted. For a regular expression, $1, $<name> and $& are what it found
-  readonly regex?: boolean;
   readonly character?: Patch<CharacterProps>;
 }
 
-export function replace(document: unknown, selection: TextSelection, matches: readonly Match[], replacement: Replacement): TextEdit {
+// `query` is what they were found with.
+export function replace<S>(document: unknown, selection: S, matches: readonly Match[], query: Query, replacement: Replacement): Edit<S> {
   const texts = new Map<string, Match[]>();
   for (const match of matches) {
     const key = match.path.join('/'), list = texts.get(key);
@@ -115,13 +115,13 @@ export function replace(document: unknown, selection: TextSelection, matches: re
     else texts.set(key, [match]);
   }
   // Texts inside of others first, for replacing before them moves them.
-  const ops = [...texts.values()].sort(([a], [b]) => b!.path.length - a!.path.length).flatMap((list) => replaceIn(textOf(document, list[0]!.path), list, replacement));
-  return { ops, selection: mapSelection(selection, ops) };
+  const ops = [...texts.values()].sort(([a], [b]) => b!.path.length - a!.path.length).flatMap((list) => replaceIn(textOf(document, list[0]!.path), list, query, replacement));
+  return keeping(document, selection, ops);
 }
 
 // Where paragraphs are joined, what one replacement does depends on those beside it. So they go in rounds, each with those
 // that share no paragraph: if every one joins two, that leaves half of them for the next.
-function replaceIn(text: RichText, all: readonly Match[], replacement: Replacement): Op[] {
+function replaceIn(text: RichText, all: readonly Match[], query: Query, replacement: Replacement): Op[] {
   const { path } = all[0]!, ops: Op[] = [];
   // What is marked as deleted stays what it was.
   let matches = all.filter(({ from, to }) => from === to || [...piecesIn(text, from, to)].some(({ props }) => !props.deleted));
@@ -134,7 +134,7 @@ function replaceIn(text: RichText, all: readonly Match[], replacement: Replaceme
       else (now.push(match), last = locate(text, match.to).index, joined = joins);
     }
     matches = later;
-    for (const op of edited(path, now.flatMap((match) => replaced(text, match, replacement)))) {
+    for (const op of edited(path, now.flatMap((match) => replaced(text, match, query, replacement)))) {
       ops.push(op);
       text = applyDelta(text, op.delta);
       const after = offsetsAfter(op.delta);
@@ -157,7 +157,7 @@ export function findNext<D>(document: D, selection: TextSelection, query: Query,
 }
 
 // Only what differs is written again: `color` for `colour` takes out one letter.
-function replaced(text: RichText, match: Match, { text: template, regex, character }: Replacement): Splice[] {
+function replaced(text: RichText, match: Match, { regex }: Query, { text: template, character }: Replacement): Splice[] {
   const { from, to } = match, found = match.groups[0]!;
   if (template === undefined) return character ? [{ at: from, retain: to - from, props: character }] : [];
   const wanted = (regex ? expand(template, match) : template).replace(/\r\n?/g, '\n');

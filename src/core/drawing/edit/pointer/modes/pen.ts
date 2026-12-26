@@ -3,24 +3,26 @@
 import type { Color } from '../../../../color.ts';
 import type { Drawing } from '../../../model.ts';
 import type { NewDrawing } from '../../insert.ts';
+import { drawn } from '../../points.ts';
 import type { Point } from '../../transform.ts';
 import type { Tool } from '../drag.ts';
-import { needed, outlined } from './trace.ts';
+import { distance } from '../grips.ts';
+import { fitted } from './fit.ts';
 
 export interface Pen {
   readonly color?: Color;
   readonly width?: number;                 // points
 }
 
-const NAME = 'Ink', NEAR = 0.75, STRAY = 0.15; // points: small letters keep their form
+const NAME = 'Ink', LEAST = 0.75, TREMBLE = 0.3; // points that make a stroke, and that it may be beside the hand: small letters keep their form
 const BLACK: Color = { rgb: '000000' }, YELLOW: Color = { rgb: 'FFFF00' };
 
 export const pen = ({ color = BLACK, width = 1.5 }: Pen = {}): Tool => ({
   stays: true, isLeft: true,
   trace(way) {
-    const places = needed(way, NEAR, STRAY), fill = { type: 'solid', color } as const;
-    if (!places) return dot(way[0]!, width, { fill, line: { fill: { type: 'none' } } });
-    return { type: 'shape', name: NAME, ...outlined(places, false, true), fill: { type: 'none' }, line: { fill, width, cap: 'round', join: 'round' } };
+    const fill = { type: 'solid', color } as const;
+    if (!way.some((at) => distance(at, way[0]!) >= LEAST)) return dot(way[0]!, width, { fill, line: { fill: { type: 'none' } } });
+    return { type: 'shape', name: NAME, ...drawn([{ path: 0, closed: false, nodes: fitted(way, TREMBLE) }], false), fill: { type: 'none' }, line: { fill, width, cap: 'round', join: 'round' } };
   },
 });
 

@@ -69,7 +69,7 @@ interface Origin {
 const A1: Origin = { row: 0, column: 0, plain: { row: 0, column: 0 } };
 const NOWHERE: Origin = { row: NaN, column: NaN, plain: { row: 0, column: 0 } }; // of a condition whose cells are gone
 
-function originOf(kind: Kind, { ranges }: Where): Origin | undefined {
+export function originOf(kind: Kind, { ranges }: Where): Origin | undefined {
   if (kind === 'name') return A1;
   if ((kind !== 'relative' && kind !== 'corner') || !ranges) return undefined;
   const now = bounds(parseRanges(ranges.shown));
@@ -156,7 +156,7 @@ function threeDimensional(first: ObjectId, last: ObjectId, structure: Structure)
 }
 
 // The same object if nothing about it changed; undefined if it is gone.
-function shownArea(
+export function shownArea(
   area: CanonicalArea, sheet: ObjectId | undefined, structure: Structure, origin?: Origin, isLoose = false,
 ): Area | undefined {
   const { rows, columns } = sheet === undefined ? UNTOUCHED : structure.axes(sheet);
@@ -186,16 +186,19 @@ function shownArea(
   return whole ? { whole, from: first, to: last } : { from: first, to: last };
 }
 
-
-const isFixed = ({ from, to = from, whole }: CanonicalArea): boolean =>
+export const isFixed = ({ from, to = from, whole }: CanonicalArea): boolean =>
   [from, to].every(({ fixedRow, fixedColumn }) => (fixedRow || whole === 'columns') && (fixedColumn || whole === 'rows'));
 
 // These give -1 for what is gone.
 
-const find = (axis: Axis | undefined, at: Coordinate): number => {
+function find(axis: Axis | undefined, at: Coordinate): number {
   if (typeof at === 'number') return axis ? axis.find(BASE, at) : at;
-  return axis ? axis.find((at as Id)[0], (at as Id)[1]) : (at as Id)[1];
-};
+  const ids = at as readonly number[];
+  if (!axis) return ids[1]!;
+  let index = -1;
+  for (let i = 0; i < ids.length && index < 0; i += 2) index = axis.find(ids[i]!, ids[i + 1]!);
+  return index;
+}
 
 // Where one end of a range is, if the other one is at `other`. If it is gone, it is at the next row inside of the range.
 // If none is left between the two, all of it is gone, or loosely, it is the row after.
@@ -226,7 +229,7 @@ function fromOrigin(
 
 const RANGE_KINDS = ['range', 'ranges', 'point', 'points', 'corner'] as const;
 type RangeKind = (typeof RANGE_KINDS)[number];
-const isRanges = (kind: Kind): kind is RangeKind => (RANGE_KINDS as readonly Kind[]).includes(kind);
+export const isRanges = (kind: Kind): kind is RangeKind => (RANGE_KINDS as readonly Kind[]).includes(kind);
 const isList = (kind: RangeKind): boolean => kind === 'ranges' || kind === 'points';
 
 function shownRanges(text: string, kind: RangeKind, where: Where, structure: Structure): string {
@@ -246,7 +249,7 @@ function shownRanges(text: string, kind: RangeKind, where: Where, structure: Str
 }
 
 // A range from its first corner to its last, without $.
-function rangeArea(text: string): Area | undefined {
+export function rangeArea(text: string): Area | undefined {
   const range = parseRange(text);
   return range && areaOf(range);
 }

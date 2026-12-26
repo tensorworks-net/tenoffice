@@ -39,7 +39,7 @@ export function environmentFor(sheet: Sheet, environment: SlideEnvironment, numb
       ...(fill && { background: { fill: title ? around(title, fill, width, height) : fill, box: { x: 0, y: 0, width, height } } }),
       tableStyle: (id) => entryOf(tableStyles, id),
       paragraphs: (text, { drawing, cell, defaults, box, width, colors }) => shapeParagraphs(text, {
-        styles: stylesOf(drawing, sheet, defaults, cell), box, field: (field) => fieldText(field, number, now), ...(width !== undefined && { width }),
+        styles: stylesOf(drawing, sheet, defaults, cell), box, field: (field, language) => fieldText(field, number, now, language), ...(width !== undefined && { width }),
       }, colors ? { ...own, colors } : own),
     };
     return own;
