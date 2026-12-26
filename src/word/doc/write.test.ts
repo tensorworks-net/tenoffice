@@ -32,6 +32,13 @@ it('writes formatting of characters and paragraphs', () => {
   expect(body.blocks[0]).toMatchObject({ props: layout, content: [{ text: 'a', props: look }, { text: 'b' }] });
   expect(body.blocks[1]).toMatchObject({ props: {} });
 });
+it('writes text that was moved as deleted and inserted, and left and right by the direction of the text', () => {
+  const revision = { author: 'A', date: '2026-01-02T03:04:00Z' }, { body } = trip([
+    paragraph([run('a', { movedFrom: revision }), run('b', { movedTo: revision })]), paragraph('c', { align: 'right' }), paragraph('d', { align: 'left', rtl: true }), paragraph('e', { align: 'left' }),
+  ]);
+  expect(body.blocks[0]).toMatchObject({ content: [{ text: 'a', props: { deleted: revision } }, { text: 'b', props: { inserted: revision } }] });
+  expect(body.blocks.slice(1).map((block) => (block as Paragraph).props.align)).toEqual(['end', 'end', 'start']);
+});
 it('writes formatting that is too long for a page into the Data stream', () => {
   const tabs = Array.from({ length: 60 }, (_, i) => ({ at: 10 + i * 10, align: 'start' as const })), layout: ParagraphProps = {
     tabs, borderTop: RED, borderBottom: RED, borderStart: RED, borderEnd: RED, shading: { fill: { rgb: 'EEEEEE' } },

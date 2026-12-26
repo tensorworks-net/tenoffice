@@ -19,6 +19,16 @@ it('keeps the room for a shape in a line with a picture, and the room around the
   expect(shapes(loose) - shapes(file(box))).toBe(1);
   expect((read(loose).body.blocks[0] as Paragraph).content).toMatchObject([{ embed: { drawing: { type: 'group', frame: { width: 60, height: 40 }, children: [{ frame: { width: 20, height: 20 } }] } } }]);
 });
+it('writes a line across the column, and the link of a picture in the line around it, as Word does', () => {
+  const line = { type: 'shape', id: 'l', geometry: { preset: 'rect' }, frame: { x: 0, y: 0, width: 0, height: 1.5 }, fill: { type: 'solid', color: { rgb: 'A0A0A0' } } } as const, link = { url: 'https://example.com/' };
+  for (const [rule, width] of [[{ align: 'center' }, 0], [{ align: 'left', percent: 0.5 }, 0], [{ align: 'right' }, 100]] as const) {
+    const [made] = inlines(trip([paragraph([embed({ type: 'drawing', drawing: { ...line, frame: { ...line.frame, width } }, rule })])]));
+    expect(made!.embed).toMatchObject({ type: 'drawing', rule, drawing: { type: 'shape', frame: { width, height: 1.5 }, fill: line.fill } });
+  }
+  expect(inlines(trip([paragraph([run('a'), embed({ type: 'drawing', drawing: { ...picture('p'), link } }), run('b')])], { media }))).toMatchObject([
+    { text: 'a' }, { embed: { type: 'fieldStart', instruction: `HYPERLINK "${link.url}"` } }, { embed: { type: 'drawing' } }, { embed: { type: 'fieldEnd' } }, { text: 'b' },
+  ]);
+});
 it('writes what a theme says of a shape as it is, for the file has no theme', () => {
   const shape = { type: 'shape', id: 's', frame: { x: 0, y: 0, width: 20, height: 20 }, geometry: { preset: 'star5' }, fill: { type: 'solid', color: { theme: 'accent1' } }, style: { line: { index: 1, color: { theme: 'accent2' } } }, effects: { glow: { radius: 5, color: { theme: 'bg2' } } } };
   const { theme, settings } = createDocument(), colors = { ...theme.colors, accent1: { rgb: '112233' }, accent2: { rgb: '445566' }, dk2: { rgb: '778899' } };

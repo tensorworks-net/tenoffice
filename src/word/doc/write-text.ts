@@ -70,6 +70,9 @@ const HUGE = 0x6646, TABLE_PROPS = 0x646b, STYLE = 0x4600, NO_PRLS = new Uint8Ar
 
 const plain = (url: string): string => { try { return decodeURIComponent(url); } catch { return url; } };
 
+// The link of a picture in the line is that of its text.
+const linkOn = (embed: Embed | undefined): Hyperlink | undefined => (embed?.type === 'drawing' && !(embed as InlineDrawing).anchor ? (embed as InlineDrawing).drawing.link : undefined);
+
 // The field for a document that is only linked: what kind it is, where, and which part of it.
 function linkOf(drawing: Drawing): string | undefined {
   if (drawing.type !== 'object' || !drawing.url || drawing.data) return undefined;
@@ -243,7 +246,7 @@ export class TextWriter {
       story.separateField(this.#special(NONE));
     };
     content.forEach(({ text, embed, props }, i) => {
-      if (text !== undefined || !/(Start|End)$/.test(embed!.type)) follow(props.link);
+      if (text !== undefined || !/(Start|End)$/.test(embed!.type)) follow(props.link ?? linkOn(embed));
       if (text !== undefined) this.#text(story, text, props);
       else this.#embed(name, embed!, props, content[i + 1]);
     });

@@ -10,6 +10,7 @@ import { hasStream, isCfb, readCfb, readStream } from '../../core/package/cfb.ts
 import { md5 } from '../../core/package/crypto/hash.ts';
 import { withReach } from '../doc/drawings.ts';
 import type { InlineDrawing } from '../model.ts';
+import { readRule } from '../rule.ts';
 import type { Mutable } from './codec.ts';
 import { capture, captureData, type Destination } from './destination.ts';
 import type { Reader } from './reader.ts';
@@ -76,10 +77,11 @@ export function picture(reader: Reader): Destination {
       return true;
     },
     close() {
-      const content = data.take(), rule = ruleOf(props);
-      if (rule) {
-        const { height, width = 0, ...line } = rule, drawing = drawingOf(undefined, { width, height }, info, props, true, reader);
-        if (drawing) story.embed({ type: 'drawing', drawing, rule: line } as InlineDrawing, at);
+      const content = data.take(), line = Number(props.shapeType) === 1 ? readRule(props) : undefined;
+      // What the file has as its picture is that line for programs that do not know of any.
+      if (line) {
+        const drawing = drawingOf(undefined, line, info, props, true, reader);
+        if (drawing) story.embed({ type: 'drawing', drawing, rule: line.rule } as InlineDrawing, at);
         return;
       }
       // The room of a shape that stands in the line, for programs that do not know it: right after the shape itself.
@@ -96,14 +98,6 @@ export function picture(reader: Reader): Destination {
       if (drawing) story.embed(withReach({ type: 'drawing', drawing: reader.object?.wrap(drawing) ?? drawing }, reader.theme), at);
     },
   };
-}
-
-// A line across the column. What the file has as its picture is that line for programs that do not know of any.
-const ALIGN_RULE = ['left', 'center', 'right'] as const, ALL = 1000;
-function ruleOf({ fHorizRule, shapeType, alignHR, pctHR = ALL, dxHeightHR, dxWidthHR }: ShapeProperties): (NonNullable<InlineDrawing['rule']> & Partial<Size> & Pick<Size, 'height'>) | undefined {
-  if (!Number(fHorizRule ?? 0) || Number(shapeType) !== 1) return undefined;
-  const share = Number(pctHR), width = Number(dxWidthHR ?? 0) / 20;
-  return { align: ALIGN_RULE[Number(alignHR ?? 0)] ?? 'center', height: Number(dxHeightHR ?? 30) / 20, ...(share > 0 ? share < ALL && { percent: share / ALL } : width && { width }) };
 }
 
 interface Size { readonly width: number; readonly height: number }

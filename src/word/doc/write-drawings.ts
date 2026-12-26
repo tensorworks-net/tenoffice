@@ -16,6 +16,7 @@ import { bytes, writeRecord } from '../../core/ole/records.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
 import { withLetters } from '../resolve/index.ts';
+import { writeRule } from '../rule.ts';
 import { Bytes } from './bytes.ts';
 import { ACROSS, AT_X, AT_Y, DOWN, lineOf, PACKAGE, PACKAGES, polygonOf, SIDES, SIZES_X, SIZES_Y, TO_X, TO_Y, WRAPS } from './drawings.ts';
 import type { Story } from './fib.ts';
@@ -79,7 +80,11 @@ export class DrawingWriter implements DrawingsWriter {
   }
 
   // Where in the Data stream a picture is. Other drawings are not possible in a line.
-  inline({ drawing }: InlineDrawing): number | undefined {
+  inline({ drawing, rule }: InlineDrawing): number | undefined {
+    if (rule) {
+      const { width = 0, height = 1.5 } = drawing.frame ?? {}, frame = { x: 0, y: 0, width: width || this.writer!.room * (rule.percent ?? 1), height };
+      return this.#picture({ ...drawing, frame } as Drawing, frame, writeRule(drawing, rule));
+    }
     const picture = asPicture(drawing);
     if (picture.type !== 'picture' || !(picture.image.media || picture.image.url) || !picture.frame) return undefined;
     const { line } = picture, border = line?.fill?.type === 'solid' ? writeBorder80({ style: (line.dash ?? 'solid') === 'solid' ? 'single' : 'dashed', width: line.width ?? THIN, color: line.fill.color }, this.writer!.context) : undefined;

@@ -157,6 +157,7 @@ export const CHARACTER: Codecs<RawCharacter> = codecs<RawCharacter>(
   [0x6805, number('insertedAt', 4)],
   [0x4863, number('deletedBy', 2)],
   [0x6864, number('deletedAt', 4)],
+  [0x0802, { read: () => {}, write: ({ isForm }) => (isForm ? [0x81] : undefined) }], // hidden with the code of its field: Word 2021 finds no name and no value otherwise
   [0x6a03, number('data', 4)],
   [0x0806, flag('isForm')],
   [0x080a, flag('isObject')],
@@ -262,7 +263,8 @@ const RAW_ONLY = [
 ] as const;
 
 export function writeCharacter(to: Bytes, props: RawCharacter, context: WriteContext): void {
-  const { formatChange, inserted, deleted, ...now } = props;
+  // The format knows nothing of text that was moved: Word too writes it as deleted there and inserted here.
+  const { formatChange, movedFrom, movedTo, inserted = movedTo, deleted = movedFrom, ...now } = props;
   if (formatChange) {
     // What it was, a wall, and what it is.
     writeProps(to, formatChange.before, CHARACTER, context);

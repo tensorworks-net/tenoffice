@@ -10,6 +10,7 @@ import { ArtPictureStore, fillOf, kindOf, propertiesOf, type ArtArray, type ArtP
 import { isCfb, writeCfb } from '../../core/package/cfb.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import type { Anchor, AnchorPosition, InlineDrawing, SectionProps, WordDocument } from '../model.ts';
+import { writeRule } from '../rule.ts';
 import { drawingsIn, embedsIn } from '../walk.ts';
 import { themeWord } from './header.ts';
 import type { Numbers } from './numbers.ts';
@@ -125,14 +126,11 @@ export class DrawingWriter {
   }
 
   // A line across the column is a picture without a picture.
-  #rule(drawing: Drawing, { percent = 1, align }: NonNullable<InlineDrawing['rule']>, out: Output): void {
+  #rule(drawing: Drawing, rule: NonNullable<InlineDrawing['rule']>, out: Output): void {
     const { width = 0, height = 1.5 } = drawing.frame ?? {}, { fillColor = 0xa0a0a0 } = this.#properties(drawing, { x: 0, y: 0, width, height }).props;
     out.add(`{\\pict{\\*\\picprop\\shplid${this.#next++}`);
-    this.#write({
-      shapeType: 1, fillColor, fFilled: true, fLine: false, ...(width ? { pctHR: 0 } : percent !== 1 && { pctHR: Math.round(percent * 1000) }), alignHR: ['left', 'center', 'right'].indexOf(align),
-      dxHeightHR: twips(height), ...(width && { dxWidthHR: twips(width) }), fStandardHR: true, fHorizRule: true,
-    }, undefined, out);
-    out.add(`}\\picscalex100\\picscaley100\\picwgoal${twips(width || 468 * percent)}\\pichgoal${twips(height)}\\wmetafile8}`);
+    this.#write({ shapeType: 1, fillColor, fFilled: true, fLine: false, ...writeRule(drawing, rule) }, undefined, out);
+    out.add(`}\\picscalex100\\picscaley100\\picwgoal${twips(width || 468 * (rule.percent ?? 1))}\\pichgoal${twips(height)}\\wmetafile8}`);
   }
 
   // ---- embedded documents ----

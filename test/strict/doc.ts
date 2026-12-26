@@ -115,6 +115,7 @@ function checkForm(data: Uint8Array, text: TextOf, place: number, tell: Tell): v
   if (!FORMS.test(String.fromCharCode(...Array.from({ length: 14 }, (_, i) => Math.max(0, text.char(from + 1 + i)))))) return;
   // Word keeps what a file has from Word 95 as it was, which is without a version.
   if (u32(data) !== 0xffffffff) return;
+  if (valueOf(text.look(place), 'CFFldVanish')?.[0] !== 0x81) tell('A form field is not hidden with the code of its field, and Word finds nothing about it');
   const kind = u16(data, 4) & 3;
   let at = 10;
   const string = (what: keyof typeof MOST_LETTERS): number => {

@@ -21,6 +21,7 @@ import type { BorderLine } from '../../core/text/properties.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
 import { emu } from '../../core/units.ts';
 import type { Anchor, AnchorPosition, InlineDrawing, WordDocument } from '../model.ts';
+import { readRule } from '../rule.ts';
 import { lastBefore, type Plc } from './plc.ts';
 import { readBorder80 } from './values.ts';
 
@@ -49,7 +50,7 @@ export function withReach(embed: InlineDrawing, theme: Theme | undefined): Inlin
 // What a field SHAPE holds: an object with a place of its own that stands in the line all the same.
 export const inLine = ({ anchor: _, margin: __, ...embed }: InlineDrawing): InlineDrawing => embed;
 
-const DRAWN = 0x64, DRAWN_FROM_FILE = 0x66;
+const DRAWN = 0x64, DRAWN_FROM_FILE = 0x66, RECTANGLE = 1;
 type Four = readonly [number, number, number, number];
 const BLIPS: ReadonlySet<number> = new Set([0xf007, 0xf01a, 0xf01b, 0xf01c, 0xf01d, 0xf01e, 0xf01f, 0xf029, 0xf02a]);
 const LARGEST = 1584; // points: no page is larger
@@ -93,8 +94,9 @@ export class Drawings {
       const isDrawn = kind === DRAWN || kind === DRAWN_FROM_FILE, crops: Four = isDrawn ? [0, 0, 0, 0] : size.list(4, 2, (reader) => reader.i16()) as [number, number, number, number];
       const box = boxOf([goalX, goalY, scaleX, scaleY], crops);
       const content = data.subarray(at + header, at + Math.max(header, length));
-      const drawing = isDrawn ? this.#drawn(content, kind === DRAWN_FROM_FILE, box) : this.#old(content, extent, [goalX, goalY], crops, box);
+      const { drawing, rule } = isDrawn ? this.#drawn(content, kind === DRAWN_FROM_FILE, box) : { drawing: this.#old(content, extent, [goalX, goalY], crops, box) };
       if (!drawing) return undefined;
+      if (rule) return { type: 'drawing', drawing, rule };
       const border = header >= 0x44 ? readBorder80(head.seek(46)) : undefined, isBare = drawing.type === 'picture' && (!drawing.line || drawing.line.fill?.type === 'none');
       return withReach({ type: 'drawing', drawing: border && border.style !== 'none' && isBare ? { ...drawing, line: lineOf(border) } : drawing }, this.#sources.theme());
     } catch (error) {
@@ -105,17 +107,17 @@ export class Drawings {
   }
 
   // A shape, and after it the pictures that it refers to by their number.
-  #drawn(content: Uint8Array, hasName: boolean, box: Frame): Drawing | undefined {
+  #drawn(content: Uint8Array, hasName: boolean, box: Frame): { readonly drawing?: Drawing | undefined; readonly rule?: InlineDrawing['rule'] } {
     const inside = hasName ? content.subarray(1 + (content[0] ?? 0)) : content, container = recordAt(inside, 0);
-    if (!container) return undefined;
-    const shape = readShape(container), after = 8 + container.data.length;
+    if (!container) return {};
+    const shape = readShape(container), line = shape.type === RECTANGLE ? readRule(shape.props) : undefined, after = 8 + container.data.length;
     const blips = records(inside.subarray(after)).filter(({ type }) => BLIPS.has(type)).map(({ at, data }) => inside.subarray(after + at, after + at + 8 + data.length));
     const { pib, fillBlip, lineFillBlip } = shape.props;
     // They still have the numbers of the document's store, but only their own pictures are here, in the order they are used.
     const numbers = [...new Set([pib, fillBlip, lineFillBlip].filter((blip) => typeof blip === 'number'))], isCounted = numbers.every((number) => number <= blips.length);
     const own = (blip: number | Uint8Array | undefined): number | Uint8Array | undefined => (typeof blip === 'number' ? blips[isCounted ? blip - 1 : numbers.indexOf(blip)] ?? blip : blip);
     const props = { ...shape.props, ...(pib !== undefined && { pib: own(pib) }), ...(fillBlip !== undefined && { fillBlip: own(fillBlip) }), ...(lineFillBlip !== undefined && { lineFillBlip: own(lineFillBlip) }) };
-    return readSingle({ ...shape, props: props as ArtProps }, this.#host(false, () => ({ ...box, isOwn: true })));
+    return { drawing: readSingle({ ...shape, props: props as ArtProps }, this.#host(false, () => ({ ...box, ...(line && { width: line.width, height: line.height }), isOwn: true }))), rule: line?.rule };
   }
 
   // Before Word 97: a metafile, or the bytes of another picture file.

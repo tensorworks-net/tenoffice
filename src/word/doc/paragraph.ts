@@ -92,8 +92,11 @@ const alignment80: Codec<RawParagraph> = {
     return [code > 5 ? 3 : code];
   },
 };
-const alignment: Codec<RawParagraph> = property('align', (value) => ALIGNMENTS.read(value.u8()), (align) =>
-  align === 'left' || align === 'right' ? undefined : [ALIGNMENTS.write(align) ?? 0]);
+// Left and right of the page by the direction of the text. Word 2021 does not look at the old property alone.
+const alignment: Codec<RawParagraph> = {
+  ...property<RawParagraph, 'align'>('align', (value) => ALIGNMENTS.read(value.u8())),
+  write: ({ align, isInRtl, rtl = isInRtl }) => align && [ALIGNMENTS.write(align === 'left' || align === 'right' ? ((align === 'left') === !rtl ? 'start' : 'end') : align) ?? 0],
+};
 
 const indent80 = (side: 'left' | 'right'): Codec<RawParagraph> => {
   const key = (rtl: boolean | undefined) => ((side === 'left') === !rtl ? 'indentStart' : 'indentEnd');
