@@ -38,7 +38,10 @@ const rules = (name: string, data: Uint8Array): string[] => {
 };
 
 // Without a word about it RTF has footnotes at the end of the section, and Word makes endnotes of them.
-const strictRtf = (data: Uint8Array): { readonly rule: string }[] => (new TextDecoder('latin1').decode(data).includes('\\ftnbj') ? [] : [{ rule: 'The file does not say that footnotes are at the bottom of the page' }]);
+const strictRtf = (data: Uint8Array): { readonly rule: string }[] => {
+  const text = new TextDecoder('latin1').decode(data), comments = text.match(/\\atrfend \d+/g) ?? [];
+  return [...(text.includes('\\ftnbj') ? [] : [{ rule: 'The file does not say that footnotes are at the bottom of the page' }]), ...(new Set(comments).size < comments.length ? [{ rule: 'Two places refer to the same comment' }] : [])];
+};
 
 const texts = documents(), books = workbooks(), decks = presentations();
 
@@ -50,6 +53,9 @@ const REFUSED: Readonly<Record<string, readonly string[]>> = {
   'permission.doc': ['Who may edit something is not said as Word does'],
   'letter.doc': ['The list of the pages of formatting is at the start of the table stream'],
   'control.docx': ['A control has something in it that is not for its kind'],
+  'bound.docx': ['A control has something in it that is not for its kind'],
+  'twice.docx': ['Two places refer to the same comment'],
+  'twice.rtf': ['Two places refer to the same comment'],
   'dates.docx': ['A date of the properties is none for Office'],
   'everything.docx': ['A shape has no outline'],
   'linked.docx': ['The text of linked boxes has no number'],

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { apply } from '../../core/document/op.ts';
-import { embedded, isParagraph, paragraph, plainText, run, type Inline, type RichText } from '../../core/text/text.ts';
+import { embedded, isParagraph, paragraph, plainText, richText, run, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, Table, WordDocument, WordEmbed } from '../model.ts';
 import { createDocument } from '../create.ts';
 import { bodyOf, documentOf, fileOf, partOf, readPackage } from './testing.ts';
@@ -165,6 +165,22 @@ test('a control with more in it than its kind allows is one for rich text', () =
   expect(inLine('<w:picture/>', r('a'))).toBe(p(control('', r('a'))));
   expect(bodyOf(documentOf(control(text, p(r('a')))))).toContain(text);
   expect(bodyOf(documentOf(control(text, p(r('a')) + p(r('b')))))).not.toContain(text);
+});
+
+test('a control that shows something else is for plain text to Word, or shows it no more', () => {
+  const bound = (kind: string, content: string, name = 'w:dataBinding'): string =>
+    bodyOf(documentOf(p(`<w:sdt><w:sdtPr><w:id w:val="12"/><${name} w:xpath="/a[1]" w:storeItemID="{1}"/>${kind}</w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`)));
+  const link = '<w:hyperlink w:anchor="a"><w:r><w:t>a</w:t></w:r></w:hyperlink>', inner = `<w:sdt><w:sdtPr><w:id w:val="13"/></w:sdtPr><w:sdtContent>${r('a')}</w:sdtContent></w:sdt>`;
+  for (const kind of ['', '<w:text/>']) {
+    expect(bound(kind, r('a'))).toContain('w:dataBinding');
+    for (const content of [link, inner]) expect(bound(kind, content)).not.toMatch(/w:dataBinding|w:text\//);
+  }
+  expect(bound('', inner, 'w15:dataBinding')).toContain('w15:dataBinding');
+});
+
+test('a comment that is in the text twice is referred to once', () => {
+  const again = bodyOf({ ...createDocument(['a', 'b'].map((text) => paragraph([{ embed: { type: 'commentStart', id: 'c' } as Embed, props: {} }, { text, props: {} }, { embed: { type: 'commentEnd', id: 'c' } as Embed, props: {} }]))), comments: { c: { author: 'A', content: richText('said') } } });
+  expect(['w:commentRangeStart', 'w:commentRangeEnd', 'w:commentReference'].map((name) => again.split(`<${name} `).length - 1)).toEqual([1, 1, 1]);
 });
 
 test('a control that has lost its other half is not written', () => {

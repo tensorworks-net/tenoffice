@@ -61,6 +61,7 @@ const IN_BOXES = ['w:sdt', 'w:tbl', 'w:tr', 'w:drawing', 'w:pict', 'w:object', '
 const IN_TEXT = [...IN_BOXES, 'w:hyperlink', 'w:fldChar', 'w:fldSimple', 'w:ptab', 'w:ruby', 'w:sym', 'w:separator', 'w:continuationSeparator', 'w:annotationRef', 'w:footnoteRef', 'w:endnoteRef', 'm:e', 'm:num'];
 const LIMITS: readonly (readonly [kind: RegExp, names: readonly string[]])[] = [
   [/<w:(?:text|dropDownList|comboBox|date)[ />]/, IN_TEXT], [/<w14:checkbox[ />]/, IN_BOXES], [/<w:picture[ />]/, [...IN_TEXT.filter((name) => name !== 'w:drawing'), 'wp:anchor', 'w:t']],
+  [/<w:dataBinding /, IN_TEXT],
 ];
 function checkControls(name: string, text: string, tell: Tell): void {
   const open: { readonly limits: readonly string[]; paragraphs: number }[] = [];
@@ -76,6 +77,8 @@ function checkControls(name: string, text: string, tell: Tell): void {
 
 function checkDocx(read: Read, tell: Tell): void {
   for (const [name, text] of read(/^word\/[^/]*\.xml$/)) checkControls(name, text, tell);
+  const comments = read(/^word\/[^/]*\.xml$/).flatMap(([, text]) => [...text.matchAll(/<w:commentReference [^>]*w:id="([^"]*)"/g)].map(([, id]) => id));
+  if (new Set(comments).size < comments.length) tell('Two places refer to the same comment');
   for (const [name, text] of read(/^word\/[^/]*\.xml$/)) for (const [shape] of text.matchAll(/<wps:spPr(?: [^>]*)?(?:\/>|>.*?<\/wps:spPr>)/gs)) {
     if (!/<a:(?:prst|cust)Geom[ >]/.test(shape)) tell('A shape has no outline', name);
     for (const [, number = ''] of shape.matchAll(/ (?:x|y|w|h|wR|hR|stAng|swAng)="(-?\d+)"/g)) if (Number(number) !== (Number(number) | 0)) tell('A number of an outline has more than 32 bits', `${name}: ${number}`);

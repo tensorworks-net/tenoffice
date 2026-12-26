@@ -407,3 +407,9 @@ test('text of complex scripts has what is about it last and without an a, or Wor
     expect(contentAgain(run('x', all))[0]!.props).toEqual(all);
   }
 });
+
+test('a comment that is in the text twice is written once', () => {
+  const marked = (said: string): Paragraph => paragraph([of({ type: 'commentStart', id: 'c' }), run(said), of({ type: 'commentEnd', id: 'c' })]);
+  const written = textIn(write({ ...createDocument([marked('a'), marked('b')]), comments: { c: { author: 'A', content: text(paragraph('said')) } } }));
+  expect(['atrfstart', 'atrfend', 'annotation'].map((word) => written.split(`\\${word}`).length - 1)).toEqual([1, 1, 1]);
+});

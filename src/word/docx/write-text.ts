@@ -284,9 +284,10 @@ export class TextWriter {
       }
       case 'commentEnd': {
         const id = this.#shared.comments.get(word.id), marker = this.#marker(word);
-        if (id === undefined) return { content: [] };
-        this.#shared.placed.add(word.id);
-        return { bare: true, content: [...(marker ? [marker] : []), xml('w:r', null, this.#look(props), xml('w:commentReference', { 'w:id': id }))] };
+        // Tracked changes may leave it twice, in what was deleted and what was inserted instead. Word refuses a file with two references to one comment.
+        const reference = id !== undefined && !this.#shared.placed.has(word.id) && xml('w:r', null, this.#look(props), xml('w:commentReference', { 'w:id': id }));
+        if (reference) this.#shared.placed.add(word.id);
+        return { bare: true, content: [marker, reference].filter((one) => one !== undefined && one !== false) };
       }
       default: {
         const marker = this.#marker(word as WordEmbed);

@@ -62,6 +62,8 @@ export class TextWriter {
   readonly #helpers: Helpers;
   readonly #names = new Map<string, string>(); // of bookmarks and moves, by their ids
   readonly #comments: ReadonlyMap<string, number>;
+  readonly #begun = new Set<string>();     // comments that are written: Word opens no file that has one twice, as tracked changes may leave it
+  readonly #ended = new Set<string>();
   readonly editors: string[] = [];
   isInTable = false;
   #cell = '';                              // what paragraphs of the cell say of its place in the table's style
@@ -303,7 +305,12 @@ export class TextWriter {
         break;
       }
       case 'permissionEnd': { const code = name(`permission ${(embed as CommentEnd).id}`); if (code) out.add(`{\\*\\protend ${code}}`); break; }
-      case 'commentStart': { const number = this.#comments.get((embed as CommentStart).id); if (number) out.add(`{\\*\\atrfstart ${number}}`); break; }
+      case 'commentStart': {
+        const { id } = embed as CommentStart, number = this.#comments.get(id);
+        if (number && !this.#begun.has(id)) out.add(`{\\*\\atrfstart ${number}}`);
+        this.#begun.add(id);
+        break;
+      }
       case 'commentEnd': this.#comment((embed as CommentEnd).id); break;
       default: // content controls and the like are nothing RTF knows
     }
@@ -312,7 +319,8 @@ export class TextWriter {
 
   #comment(id: string): void {
     const number = this.#comments.get(id), comment: Comment | undefined = entryOf(this.document.comments, id);
-    if (!number || !comment) return;
+    if (!number || !comment || this.#ended.has(id)) return;
+    this.#ended.add(id);
     const { author, initials = '', date, parent, content } = comment, above = parent === undefined ? undefined : this.#comments.get(parent);
     this.out.add(`{\\*\\atrfend ${number}}{\\*\\atnid ${escapeRtf(initials)}}{\\*\\atnauthor ${escapeRtf(author)}}\\chatn{\\*\\annotation{\\*\\atnref ${number}}`
       + `${date ? `{\\*\\atndate ${writeDate(date) | 0}}` : ''}${above ? `{\\*\\atnparent ${above - number}}` : ''}`);
