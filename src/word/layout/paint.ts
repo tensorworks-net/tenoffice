@@ -116,19 +116,19 @@ class Painter implements DrawingPainter {
   }
 
   // The shading and borders of a paragraph, down to the next one if they share a box.
-  #box({ format: { borders, shading, props }, height, width, first, joinsAbove, joinsBelow, outside = 0, layout, last }: ParagraphFragment,
+  #box({ format: { borders, shading, props }, height, width, begins, joinsAbove, joinsBelow, outside = 0, layout, last }: ParagraphFragment,
     gap: number, x: number, y: number): Scene {
     if (!borders && !shading) return [];
     const { indentStart = 0, indentEnd = 0, indentFirst = 0, rtl } = props, before = indentStart + Math.min(indentFirst, 0);
     const left = x + (rtl ? indentEnd : before) - roomOfBorder(borders?.left), right = x + width - (rtl ? before : indentEnd)
       + roomOfBorder(borders?.right);
-    const starts = first === 0 && !joinsAbove, ends = last === layout.lines.length && !joinsBelow, shade = shadowOf(props), above = starts ? shade.top : 0;
+    const starts = begins && !joinsAbove, ends = last === layout.lines.length && !joinsBelow, shade = shadowOf(props), above = starts ? shade.top : 0;
     const area: Rect = { x: left, y: y + above, width: Math.max(right - left, 0), height: height + gap - outside - above - (ends ? shade.bottom : 0) }, top = area.y, bottom = top + area.height;
     const items: Item[] = [...this.#shadow(props, area, starts, ends), ...(shading ? [{ type: 'path', path: rectPath(area), fill: shading } as const] : [])];
     const side = (line: BorderLine | undefined, ...place: [number, number, number, 'down' | 'up' | 'left' | 'right']): void => {
       if (isVisible(line)) items.push(...strokeBeside(line, resolveColor(line.color ?? { auto: true }, this.#colors), ...place));
     };
-    if (first === 0) side(joinsAbove ? borders?.between : borders?.top, left, top, area.width, 'down');
+    if (begins) side(joinsAbove ? borders?.between : borders?.top, left, top, area.width, 'down');
     if (ends) side(borders?.bottom, left, bottom, area.width, 'up');
     side(borders?.left, left, top, area.height, 'right');
     side(borders?.right, right, top, area.height, 'left');

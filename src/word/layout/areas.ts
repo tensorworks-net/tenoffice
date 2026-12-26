@@ -121,7 +121,7 @@ function chartArea({ environment, source }: Context, { drawing, frame: { width, 
   if (!text || !block || !inside) return undefined;
   const story = source.story(text), blocks = block.parts.flatMap(({ index, layout, lines, x, y }): ParagraphFragment | [] => {
     const format = story.format(index), first = layout.lines.indexOf(lines[0]!), { top, height } = lines.at(-1)!;
-    return format.kind === 'paragraph' ? { type: 'paragraph', format, layout, first, last: first + lines.length, textTop: lines[0]!.top, x, y, width: block.width, height: top + height } : [];
+    return format.kind === 'paragraph' ? { type: 'paragraph', format, layout, first, last: first + lines.length, begins: first === 0, textTop: lines[0]!.top, x, y, width: block.width, height: top + height } : [];
   });
   return {
     kind: 'chart', path, parent: area, matrix: multiply(matrix, block.transform ? multiply(inside, block.transform) : inside), box: { x: 0, y: 0, width: block.width, height: block.height },

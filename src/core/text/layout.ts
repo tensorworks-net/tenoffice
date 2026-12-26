@@ -6,7 +6,7 @@ import type { Effect, Font, Paint, Rect, Scene, Stroke } from '../paint/scene.ts
 import type { Alignment, BorderLine, FontNames, LineSpacing, TabStop, UnderlineStyle } from './properties.ts';
 import type { Embed } from './text.ts';
 
-export { layoutParagraph } from './layout/paragraph.ts';
+export { layoutParagraph, openingOf } from './layout/paragraph.ts';
 export { contentWidth, type ContentWidth } from './layout/width.ts';
 export { paintLines } from './layout/paint.ts';
 export { caretAt, endOf, lineAt, moveVisually, offsetAt, selectionRects, type Caret, type TextPoint } from './layout/caret.ts';

@@ -68,6 +68,25 @@ function withWholeUnits(paragraph: LayoutParagraph, width: number): LayoutParagr
   return { ...paragraph, grid: { pitch: grid.pitch, characters: width / Math.max(1, Math.floor(width / grid.characters + 0.001)) } };
 }
 
+// Where a paragraph begins that has page or column breaks before anything else: behind them, on the new page. There it has its
+// number, its first indent, and in documents also the space and the border above it (asked of Word with 200 documents).
+const LEADING_BREAKS = /^[\f\x0e]*/;
+export function openingOf({ inlines }: Pick<LayoutParagraph, 'inlines'>): number {
+  let at = 0, opening = 0;
+  for (const inline of inlines) {
+    if (!('text' in inline)) {
+      if ('width' in inline || 'tab' in inline || 'shows' in inline) break;
+      at++;
+      continue;
+    }
+    const { length } = inline.text, breaks = inline.hidden ? length : LEADING_BREAKS.exec(inline.text)![0].length;
+    at += breaks;
+    if (!inline.hidden && breaks) opening = at;
+    if (breaks < length) break;
+  }
+  return opening;
+}
+
 class ParagraphLayouter {
   private readonly paragraph: LayoutParagraph;
   private readonly options: LayoutOptions;
@@ -87,15 +106,15 @@ class ParagraphLayouter {
   run(): ParagraphLayout {
     const { paragraph, options, filler } = this;
     let cursor = options.from ? filler.cursorAt(options.from) : { index: 0 };
-    let top = 0, first = !options.from, ends: Line['ends'];
+    const opening = openingOf(paragraph);
+    let top = 0, start = options.from ?? 0, ends: Line['ends'];
     do {
-      const found = this.findPlace(cursor, top, first);
+      const first = start === opening, found = this.findPlace(cursor, top, first);
       const line = this.place(found.segments, found.top, first, found.label);
       this.lines.push(line);
       top = line.top + line.height;
       cursor = found.next;
-      ends = line.ends;
-      first = false;
+      ({ end: start, ends } = line);
     } while (ends !== 'paragraph');
     return { paragraph, lines: this.lines, height: top, width: this.widest };
   }

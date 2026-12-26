@@ -784,3 +784,8 @@ describe('found by trying at random (layout.fuzz.test.ts)', () => {
     }
   });
 });
+
+test('a label stands behind the breaks that a paragraph begins with', () => {
+  const { lines } = layout('\fa', 100, { indentStart: 20, indentFirst: -20, label: { text: '1.', style } });
+  expect(lines.map(({ fragments }) => fragments.filter(({ kind }) => kind === 'label').map(({ text }) => text).join(''))).toEqual(['', '1.']);
+});

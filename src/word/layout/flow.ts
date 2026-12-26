@@ -6,7 +6,7 @@
 import type { Drawing } from '../../core/drawing/model.ts';
 import { invertMatrix, type Rect } from '../../core/paint/scene.ts';
 import { equal } from '../../core/equal.ts';
-import { caretAt, type Line, type ParagraphLayout } from '../../core/text/layout.ts';
+import { caretAt, openingOf, type Line, type ParagraphLayout } from '../../core/text/layout.ts';
 import type { FrameProps } from '../model.ts';
 import { anchoredSize, followsText, needsLine, pageAround, placeAnchored, placeBeside, turnedSurroundings, type Positions, type Surroundings } from './anchors.ts';
 import { breakableAt, breaksBefore, breaksHere, firstLine, frameAround, isDivided, keepsWithNext, onlyMark, reachesUp, restIsEmpty, TOLERANCE } from './breaks.ts';
@@ -241,7 +241,7 @@ class Flow {
   #withoutRoom(format: ParagraphFormat, below = 0): void {
     const { context, facts, width } = this.#room, layout = context.lines(format.text(facts, width), width, 0);
     this.#y += below;
-    this.#blocks.push({ type: 'paragraph', format, layout, first: 0, last: 1, x: 0, y: this.#y, width, height: 0, textTop: 0 });
+    this.#blocks.push({ type: 'paragraph', format, layout, first: 0, last: 1, begins: true, x: 0, y: this.#y, width, height: 0, textTop: 0 });
   }
 
   #empty(): number {
@@ -360,17 +360,17 @@ class Flow {
 
   #paragraph(index: number, format: ParagraphFormat, offset: number): Step {
     const { context, facts, width, breaks } = this.#room;
-    const text = format.text(facts, width), borders = format.borders;
+    const text = format.text(facts, width), borders = format.borders, opening = openingOf(text), begins = offset === opening;
     // What floats and is anchored from here on goes to the next page with its line.
     let until = breaks && format.floats.length ? context.lines(text, width, 0).lines.find((line) => line.end > offset
       && breaksHere(line))?.end ?? Infinity : Infinity;
     if (this.#occupied && !offset && this.#room.obstacles.unwanted(format.floats.filter((float) => float.offset < until))) return 'over';
     const upper = this.#shownBefore(index), lower = this.#shownAfter(index);
-    const joinsAbove = !offset && (upper ? upper.type === 'paragraph' : this.#room.enough !== undefined) && joined(this.#above.paragraph, format);
+    const joinsAbove = begins && (upper ? upper.type === 'paragraph' : this.#room.enough !== undefined) && joined(this.#above.paragraph, format);
     const following = lower < this.#to ? this.#story.format(lower) : undefined;
     const joinsBelow = following?.kind === 'paragraph' && joined(format, following) && !this.#isSectionMark(lower, following);
-    const gap = offset ? 0 : this.#gap(format, () => context.lines(text, width, 0).lines[0]!), top = this.#y + gap;
-    const shade = shadowOf(format.props), above = offset ? 0 : joinsAbove ? roomBetween(this.#above.paragraph?.borders?.between, borders?.between) : roomOfBorder(borders?.top) + shade.top;
+    const gap = this.#gapAt(index, format, offset, opening, () => context.lines(text, width, 0).lines[0]!), top = this.#y + gap;
+    const shade = shadowOf(format.props), above = !begins ? 0 : joinsAbove ? roomBetween(this.#above.paragraph?.borders?.between, borders?.between) : roomOfBorder(borders?.top) + shade.top;
     const below = joinsBelow ? 0 : roomOfBorder(borders?.bottom) + shade.bottom;
     const textTop = top + above;
 
@@ -384,7 +384,7 @@ class Flow {
       if (placed) laid = this.#lines(format, text, offset, textTop, space);
       if (this.#occupied && (this.#lowest() > this.#room.height + TOLERANCE || (!offset && this.#floatsHangOver()))) { count = laid.first; break; }
       const end = this.#room.isParted && !following && !format.automaticAfter ? this.#cellEnd(format.after, 0) : 0;
-      ({ count, stop } = this.#fit(index, format, laid, offset > 0, textTop, below + end));
+      ({ count, stop } = this.#fit(index, format, laid, offset > opening, textTop, below + end));
       // Those of lines that do not go in go on with them. If none does, it may be because of those of the first (word-floats2.docx G12).
       const next = laid.layout.lines[Math.max(count, laid.first + 1)]?.start;
       if (next === undefined || !floats.some((float) => float.offset >= next)) break;
@@ -401,12 +401,12 @@ class Flow {
     const anchored = count < lines.length && format.floats.some((float) => float.offset >= lines[count]!.start);
     const ended = count === lines.length || (stop && !anchored && restIsEmpty(layout, count, context.breakTakesMark));
     // What is left after a page break, where something floats from it, has no height.
-    const nothing = offset > 0 && count === lines.length && first === count - 1 && this.#blocks.length === 0
-      && restIsEmpty(layout, first, context.breakTakesMark);
+    const nothing = (offset > 0 && count === lines.length && first === count - 1 && this.#blocks.length === 0
+      && restIsEmpty(layout, first, context.breakTakesMark)) || (stop === 'column' && offset < opening && !context.breaksTakeRoom);
     const last = lines[count - 1]!, moved = lines[first]!.top - origin; // down, past something that takes all the width
     const added = nothing ? 0 : addedTo(last, format), bottom = nothing ? textTop : textTop + last.top + last.height - origin + (ended ? below : 0);
     const fragment: ParagraphFragment = {
-      type: 'paragraph', format, layout, first, last: count, x: 0, y: top + moved, width, height: bottom - top - moved,
+      type: 'paragraph', format, layout, first, last: count, begins, x: 0, y: top + moved, width, height: bottom - top - moved,
       textTop: textTop - top,
       ...(joinsAbove && { joinsAbove, gapAbove: gap }), ...(joinsBelow && ended && !stop && { joinsBelow }),
       ...(context.addsBelowBoxes && (borders ?? format.shading) && ended && !joinsBelow && added && { outside: added }),
@@ -422,17 +422,36 @@ class Flow {
     return this.#room.context.addsSpacing ? after + before : Math.max(after, before);
   }
 
+  // The space above the lines from `offset` on. Where a paragraph begins with breaks its own is behind them.
+  #gapAt(index: number, format: ParagraphFormat, offset: number, opening: number, line: () => Line): number {
+    if (!opening) return offset ? 0 : this.#gap(format, line);
+    if (!offset) {
+      const gap = this.#gap(format, line);
+      return gap - this.#ownSpace(gap);
+    }
+    if (offset !== opening || this.#room.context.olderSpacing.noneAtStart) return 0;
+    let at = index - 1;
+    while (at >= 0 && this.#story.format(at).kind === 'empty') at--;
+    const before = at < 0 ? undefined : this.#story.format(at);
+    if (before?.kind !== 'paragraph') return format.before;
+    return Math.max(this.#between({ after: before.after, paragraph: before }, format, line) - before.after, 0);
+  }
+
   // The space above a paragraph at the top of a page counts in a new section only, since Word 2013 no longer after a break
   // (word-rules.docx P2a, P2b, word-rules2.docx Q2c).
   // The space between the paragraph before and this one: that below the one before, and what that above this one is more than
   // it. That is less also by a space below that is not there, as between paragraphs of the same style (word-rules2.docx Q1).
   #gap(format: ParagraphFormat, line: () => Line): number {
-    const { above, spaceAbove, spaceTaken = 0, context } = this.#room, { paragraph: before, lines = 0, gone = 0 } = this.#above;
+    const { above, spaceAbove, spaceTaken = 0, context } = this.#room;
     if (!this.#started && !above) return !context.olderSpacing.noneAtStart && ((spaceAbove && !format.automaticBefore) || (format.props.pageBreakBefore && context.spacesAfterBreaks))
       ? Math.max(format.before - spaceTaken, 0) : 0;
-    if (!before) return this.#together(format.props.contextualSpacing && this.#above.mark !== undefined && this.#above.mark === format.style ? 0 : format.before);
+    return this.#between(this.#above, format, line);
+  }
+  #between(above: Above, format: ParagraphFormat, line: () => Line): number {
+    const { context } = this.#room, { paragraph: before, lines = 0, gone = 0 } = above;
+    if (!before) return this.#together(format.props.contextualSpacing && above.mark !== undefined && above.mark === format.style ? 0 : format.before, above.after);
     const alike = before.style === format.style, list = format.props.list?.id, items = list !== undefined && before.props.list?.id === list;
-    const below = items && before.automaticAfter ? 0 : this.#above.after + gone, after = alike && before.props.contextualSpacing ? 0 : below - gone;
+    const below = items && before.automaticAfter ? 0 : above.after + gone, after = alike && before.props.contextualSpacing ? 0 : below - gone;
     const less = context.addsSpacing ? 0 : below - after;
     const own = (alike && format.props.contextualSpacing) || (items && format.automaticBefore) ? 0 : Math.max(format.before - less, 0);
     if (context.olderSpacing.linesAbove) {

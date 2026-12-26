@@ -215,3 +215,17 @@ test('punctuation of East Asia gives up room for a letter more if the document w
   expect(first('punctuation', 'en-US')).toBe(first('none')); // the document's own language is not East Asian
   expect(first('punctuation', 'ja-JP', false)).toBe(first('none', 'ja-JP', false));
 });
+
+test('a paragraph that begins with breaks begins behind them', () => { // asked Word with 220 documents
+  const props = { spaceBefore: 7, indentFirst: 5, borderTop: { style: 'single', width: 1, space: 2 } } as const;
+  const [first, second] = places([paragraph('a', { spaceAfter: 3 }), paragraph(`${PAGE_BREAK}b`, props)]);
+  expect([first!.slice(0, 1), second]).toEqual([['10,10 a'], ['15,17 b']]); // 4 of the space, and 3 for the border
+  expect(places([paragraph('a'), paragraph(`${PAGE_BREAK}${PAGE_BREAK}b c`, { spaceBefore: 7 })])[2]).toEqual(['10,17 b c']);
+  expect(places([paragraph('a'), paragraph(`b${PAGE_BREAK}c`, { spaceBefore: 7, indentFirst: 5 })])[1]).toEqual(['10,10 c']);
+});
+
+test('a line with nothing but a column break makes its section higher since Word 2013', () => {
+  const below = (mode: string) => places([paragraph('a'), paragraph(`${COLUMN_BREAK}b`, { section: { ...SECTION, columns: { count: 2, gap: 10 } } }), paragraph('c')],
+    { section: { start: 'continuous' }, settings: { compatibility: { compatibilityMode: mode } } })[0]!.at(-1);
+  expect([below('14'), below('15')]).toEqual(['10,20 c', '10,30 c']);
+});

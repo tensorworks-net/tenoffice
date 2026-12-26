@@ -45,6 +45,7 @@ export interface ParagraphFragment extends Rect { // the text area between the c
   readonly layout: ParagraphLayout;
   readonly first: number;                  // lines: from this one,
   readonly last: number;                   // to before this one
+  readonly begins: boolean;                // the first of them is where the paragraph begins, but for breaks before that
   readonly textTop: number;                // where the top of line `first` is, from the fragment's top
   readonly joinsAbove?: boolean;           // one box of borders with the paragraph before
   readonly joinsBelow?: boolean;
