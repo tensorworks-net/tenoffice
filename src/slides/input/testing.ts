@@ -58,7 +58,7 @@ export class Person {
     this.hold(points, { clicks, ...keys })();
   }
   // The same with a finger. False: it scrolls.
-  finger(points: readonly Point[], touch: 'tap' | 'drag' | 'hold' = points.length > 1 ? 'drag' : 'tap', clicks = touch === 'hold' ? 2 : 1): boolean {
+  finger(points: readonly Point[], touch: NonNullable<Pointer<unknown>['touch']> = points.length > 1 ? 'drag' : 'tap', clicks = touch === 'hold' ? 2 : 1): boolean {
     const isOurs = this.commands.grabs(this.document, this.selection, { ...UP, clientX: points[0]![0], clientY: points[0]![1] } as MouseEvent);
     if (touch !== 'drag' || isOurs) this.hold(points, { touch, clicks })();
     return isOurs;

@@ -220,7 +220,7 @@ export class Formatter {
         return {
           props: cell.props, ...(vertical && { vertical }), story: this.story(source.cells[c]!.content,
             { place: cell.place, labels: labels?.[c], given: () => given, ...(notes && { notes }) }),
-          ...(shading && { shading: solid(shading) }),
+          ...(shading && { shading: solid(shading) }), ...(cell.parted && { parted: cell.parted }),
           margins: { top: margins.top ?? 0, bottom: margins.bottom ?? 0, left: (rtl ? margins.end : margins.start) ?? 0,
             right: (rtl ? margins.start : margins.end) ?? 0 },
         };

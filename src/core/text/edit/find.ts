@@ -121,8 +121,10 @@ export function replace(document: unknown, selection: TextSelection, matches: re
 
 // Where paragraphs are joined, what one replacement does depends on those beside it. So they go in rounds, each with those
 // that share no paragraph: if every one joins two, that leaves half of them for the next.
-function replaceIn(text: RichText, matches: readonly Match[], replacement: Replacement): Op[] {
-  const { path } = matches[0]!, ops: Op[] = [];
+function replaceIn(text: RichText, all: readonly Match[], replacement: Replacement): Op[] {
+  const { path } = all[0]!, ops: Op[] = [];
+  // What is marked as deleted stays what it was.
+  let matches = all.filter(({ from, to }) => from === to || [...piecesIn(text, from, to)].some(({ props }) => !props.deleted));
   while (matches.length) {
     const now: Match[] = [], later: Match[] = [];
     let last = -1, joined = false; // the last paragraph of those that go now, and whether it is joined to another

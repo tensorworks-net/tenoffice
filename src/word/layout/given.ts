@@ -16,6 +16,7 @@ export interface Grid {
   readonly line?: number;                  // what space given in lines is counted in, where lines do not keep to the pitch
   readonly add?: number;
   readonly unit?: number;
+  readonly fills?: boolean;                // the units are as much wider as it takes for whole ones to fill a line
 }
 export const NOTHING_GIVEN: Given = { key: '' };
 export const givesNothing = (): Given => NOTHING_GIVEN;
@@ -26,7 +27,7 @@ export const givenOf = (grid: Grid | undefined, upright: boolean): Given => (gri
 export function gridOf({ grid: { type, linePitch: pitch, characterSpace = 0 } = {} }: SectionProps, usual: number): Grid | undefined {
   if (!type) return undefined;
   return { ...(pitch && { pitch }), ...(type === 'linesAndCharacters' && characterSpace && { add: characterSpace }),
-    ...(type === 'snapToCharacters' && { unit: Math.max(usual + characterSpace, 1) }) };
+    ...(type === 'snapToCharacters' && { unit: Math.max(usual + characterSpace, 1), fills: true }) };
 }
 // In tables lines keep their height, characters do not.
 export const gridInCells = ({ pitch, line = pitch, add, unit }: Grid = {}): Grid | undefined =>

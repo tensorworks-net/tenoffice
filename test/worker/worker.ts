@@ -24,7 +24,8 @@ addEventListener('message', async ({ data }: MessageEvent<{ readonly everything?
     const { data: pixels } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
     const pdf = await timed('pdf', () => toPdf(pages.slice(0, 20), {}));
     const saved = await timed('save', () => write(document as never));
-    postMessage({ everything: { times, pages: pages.length, isPainted: pixels.some((value) => value !== 255), pdf: pdf.length, saved: saved.length } });
+    const isEmpty = !/"type":"(text|image)"|"color":(?!\[255,255,255,1\])/.test(JSON.stringify(pages.slice(0, 20).at(-1)?.scene)); // white is right then
+    postMessage({ everything: { times, pages: pages.length, isPainted: isEmpty || pixels.some((value) => value !== 255), pdf: pdf.length, saved: saved.length } });
   } catch (error) {
     postMessage({ everything: { failed: String((error as Error).stack) } });
   }

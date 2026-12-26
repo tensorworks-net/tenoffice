@@ -8,7 +8,7 @@ import type { CharacterProps, ParagraphProps } from '../../core/text/properties.
 import type { RichText } from '../../core/text/text.ts';
 import { createDocument, LETTER } from '../create.ts';
 import type { WordDocument } from '../model.ts';
-import { characterOf, languageOf, paragraphOf, shadingOf } from './look.ts';
+import { characterOf, groundOf, isWhite, languageOf, paragraphOf } from './look.ts';
 import { Settler } from './settle.ts';
 import { around, PageWalker } from './walk.ts';
 
@@ -28,9 +28,9 @@ export function read(source: string | Uint8Array, _options: ReadHtmlOptions = {}
 
   const content = walker.body(body, around(character, sections.width, paragraph));
   const last = walker.lastPage ?? (sections.has('') ? '' : undefined), section = last === undefined ? LETTER : { ...walker.section(last), ...(walker.start === 'continuous' && { start: walker.start }) };
-  const background = shadingOf(body.own)?.fill ?? shadingOf(html.own)?.fill, { definitions: listDefinitions, lists } = walker.lists, { headers, comments, pictures } = walker;
+  const background = groundOf(body.own, html.own)?.fill, { definitions: listDefinitions, lists } = walker.lists, { headers, comments, pictures } = walker;
   const bare = createDocument('', {
-    section, styles: named.styles, defaults: { character: { ...DEFAULTS, ...language }, paragraph: {} }, listDefinitions, lists, media: pictures.media, properties: propertiesOf(root), ...(background && { background }),
+    section, styles: named.styles, defaults: { character: { ...DEFAULTS, ...language }, paragraph: {} }, listDefinitions, lists, media: pictures.media, properties: propertiesOf(root), ...(background && !isWhite(background) && { background }),
   });
 
   const settler = new Settler(bare), settle = (text: RichText): RichText => settler.text(text);

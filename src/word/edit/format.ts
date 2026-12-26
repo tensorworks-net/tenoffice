@@ -3,12 +3,13 @@
 import type { Edit, Path } from '../../core/document/op.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import {
-  applyLook as giveLook, changeCase as inCase, clearFormatting as clear, copyLook as takeLook, find as findIn, findNext as next, formatParagraphs as onParagraphs, formatText as onText, formattingOf as formatting, replace as replaceIn, similarText as similar,
+  applyLook as giveLook, changeCase as inCase, clearFormatting as clear, copyLook as takeLook, find as findIn, findNext as next, formatParagraphs as onParagraphs, formatText as onText, formattingOf as formatting, replace as replaceIn, select, similarText as similar,
   toggleText as toggle, type Formatting, type LetterCase, type Match, type ParagraphAt, type Query, type Replacement, type TextEdit, type TextLook, type TextRange, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { WordDocument } from '../model.ts';
 import { WORD } from './context.ts';
+import { controlsAt } from './controls.ts';
 
 export const formattingOf = (document: WordDocument, selection: TextSelection): Formatting => formatting(document, selection, WORD);
 
@@ -20,7 +21,15 @@ export function withTwins(change: Patch<CharacterProps>): Patch<CharacterProps> 
   return result as Patch<CharacterProps>;
 }
 
-export const formatText = (document: WordDocument, selection: TextSelection, change: Patch<CharacterProps>): TextEdit => onText(document, selection, WORD, withTwins(change));
+export const formatText = (document: WordDocument, selection: TextSelection, change: Patch<CharacterProps>): TextEdit =>
+  alike(document, selection, (selection) => onText(document, selection, WORD, withTwins(change)));
+
+// All that is in a content control for plain text looks the same.
+function alike(document: WordDocument, selection: TextSelection, format: (selection: TextSelection) => TextEdit): TextEdit {
+  const held = controlsAt(document, selection).at(-1);
+  if (held?.control.kind !== 'text' || held.control.placeholder || held.from === held.to) return format(selection);
+  return { ops: format(select(held.holder, held.from, held.to)).ops, selection };
+}
 
 const TOGGLES = {
   bold: { bold: true, boldComplex: true },
@@ -39,7 +48,8 @@ const TOGGLES = {
 } as const satisfies Record<string, CharacterProps>;
 export type Toggle = keyof typeof TOGGLES;
 
-export const toggleText = (document: WordDocument, selection: TextSelection, what: Toggle): TextEdit => toggle(document, selection, WORD, TOGGLES[what]);
+export const toggleText = (document: WordDocument, selection: TextSelection, what: Toggle): TextEdit =>
+  alike(document, selection, (selection) => toggle(document, selection, WORD, TOGGLES[what]));
 
 export function isOn(document: WordDocument, selection: TextSelection, what: Toggle): boolean {
   const { props, mixed } = formattingOf(document, selection).character, [key, value] = Object.entries(TOGGLES[what])[0] as [keyof CharacterProps, unknown];

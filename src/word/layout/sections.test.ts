@@ -95,9 +95,12 @@ test('a grid of lines and characters adds to every character, unless the text do
 });
 
 test('in a grid that characters snap to those of East Asia have a unit each, and other text the middle of several', () => {
-  const section = { grid: { type: 'snapToCharacters', characterSpace: 2 } } as const; // units of 12 points, eight in a line
-  expect(piecesOf('\u4e2d\u6587abc\u4e2d', section)).toEqual(['1 \u4e2d\u6587 +2', '28.5 abc +0', '49 \u4e2d +2']);
-  expect(piecesOf('\u4e2d'.repeat(10), section)).toEqual([`1 ${'\u4e2d'.repeat(8)} +2`, `1 ${'\u4e2d'.repeat(2)} +2`]);
+  const section = { grid: { type: 'snapToCharacters', characterSpace: 2 } } as const; // units of 12 points, of which eight fill a line of 100
+  expect(piecesOf('\u4e2d\u6587abc\u4e2d', section)).toEqual(['1.25 \u4e2d\u6587 +2.5', '30 abc +0', '51.25 \u4e2d +2.5']);
+  expect(piecesOf('\u4e2d'.repeat(10), section)).toEqual([`1.25 ${'\u4e2d'.repeat(8)} +2.5`, `1.25 ${'\u4e2d'.repeat(2)} +2.5`]);
+  // letters with room between them take as many as they need, other text that goes on in the next line has no middle
+  expect(piecesOf('\u4e2d\u6587', section, { spacing: 3 })).toEqual(['6 \u4e2d\u6587 +15']);
+  expect(piecesOf('\u4e2dabcd efghij klmno', section)).toEqual(['1.25 \u4e2d +2.5', '12.5 abcd efghij +0', '6.25 klmno +0']);
 });
 
 test('sections side by side with columns of their own, one of them starting in the next column', () => {
@@ -132,12 +135,13 @@ test('deleted paragraph marks join paragraphs only where changes are not shown',
 });
 
 test('the space above the text after a break is less by the space below the text before it', () => {
-  const next = (props: object, last: object = {}) =>
+  const next = (props: object, last: object = {}, settings: object = {}) =>
     bodiesOf(lay(wordDocument([paragraph('a', { spaceAfter: 12, section: SECTION, ...last }),
-    paragraph('b', { spaceBefore: 30, ...props })])));
+    paragraph('b', { spaceBefore: 30, ...props })], { settings })));
   expect(next({})).toEqual([['10,10 a'], ['10,28 b']]);
   expect(next({ contextualSpacing: true })).toEqual([['10,10 a'], ['10,10 b']]);
   expect(next({}, { contextualSpacing: true })).toEqual([['10,10 a'], ['10,40 b']]);
+  expect(next({}, {}, { textRules: 'writer' })).toEqual([['10,10 a'], ['10,40 b']]);
 });
 
 test('columns below other text begin at one height, below the space after it', () => {
@@ -147,6 +151,15 @@ test('columns below other text begin at one height, below the space after it', (
   expect(texts({})).toEqual([['10,10 a', '10,32 b', '65,32 c']]);
   expect(texts({ spaceBefore: 5 })).toEqual([['10,10 a', '10,32 b', '65,32 c']]);
   expect(texts({ spaceBefore: 20 })).toEqual([['10,10 a', '10,40 b', '65,32 c']]);
+});
+
+// LibreOffice 26.8 does the same with a section of two columns.
+test('in Writer all columns begin below the space above the first of them, and that below the last is below all', () => {
+  const [page] = bodiesOf(lay(wordDocument([
+    paragraph('a', { spaceAfter: 12, section: SECTION }), paragraph('b', { spaceBefore: 20 }), paragraph('c', { spaceBefore: 5, spaceAfter: 9 }),
+    paragraph('d', { spaceAfter: 7, section: { ...SECTION, start: 'continuous', columns: { count: 2, gap: 10 } } }), paragraph('e'),
+  ], { section: { start: 'continuous' }, settings: { textRules: 'writer', compatibility: { doNotUseHTMLParagraphAutoSpacing: true } } })));
+  expect(page!.map((place) => place.replace(/\.\d+/, ''))).toEqual(['10,10 a', '10,51 b', '10,66 c', '65,51 d', '10,83 e']);
 });
 
 test('the mark of a section break after a page break has no page of its own', () => {

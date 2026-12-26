@@ -81,10 +81,10 @@ const countKinds = (found: readonly Difference[]): Map<string, number> => {
 let turn = 0, isStopped = false;
 process.once('SIGTERM', () => { isStopped = true; });
 async function check(start: Presentation, file: string, commands: number, seed: number): Promise<void> {
-  const bases = new Map<PresentationFormat, Map<string, number>>();
+  const bases = new Map<PresentationFormat, { readonly lost: ReadonlyMap<string, number>; readonly heard: ReadonlySet<string> }>();
   for (const format of ways) {
-    const { found } = await losses(start, format);
-    bases.set(format, countKinds(found));
+    const { found, warnings } = await losses(start, format);
+    bases.set(format, { lost: countKinds(found), heard: new Set(warnings) });
     for (const one of found) add(before, `${format}  ${kindOf(one.place)}`, file, shown(one));
   }
   for (let i = 0; i < commands && performance.now() < end && !isStopped; i++) {
@@ -102,7 +102,7 @@ async function check(start: Presentation, file: string, commands: number, seed: 
       if (!document) { once(idle, name); continue; }
       once(tried, name);
       for (const format of ways) {
-        const { found, warnings } = await losses(document, format), kinds = countKinds(found), base = bases.get(format)!;
+        const { found, warnings } = await losses(document, format), kinds = countKinds(found), { lost: base, heard: known } = bases.get(format)!;
         for (const warning of new Set(warnings)) add(heard, `${format}  ${warning.replace(/\d+/g, '#').slice(0, 160)}`, file, name);
         let isWhole = true;
         for (const one of found) {
@@ -110,7 +110,7 @@ async function check(start: Presentation, file: string, commands: number, seed: 
           if (kinds.get(kind)! <= had) continue;
           if (had) { add(more, `${format}  ${name}: ${kind}`, file, shown(one)); continue; }
           isWhole = false;
-          const warning = isSaid(one.place, warnings);
+          const warning = isSaid(one.place, warnings.filter((own) => !known.has(own)));
           if (values.exact) console.log(`${file}  ${format}  ${name}${warning ? `   (warned: ${warning.slice(0, 120)})` : ''}\n    ${shown(one)}`);
           add(warning ? warned : silent, `${format}  ${name}: ${kind}`, file, `${shown(one)}${warning ? `   (${warning.slice(0, 120)})` : ''}`);
         }

@@ -151,7 +151,11 @@ export class StyleReader {
     return Object.keys(own).length ? internFormat(own) : undefined;
   }
 
-  get #normal(): CellFormat { return this.#xfs[0] ? finish(this.#complete(this.#xfs[0])) : { font: this.#fonts[0] ?? {} }; }
+  // The first XF, but for Excel 2, whose XFs are just those that are in use: there it is what nobody has formatted.
+  get #normal(): CellFormat {
+    const first = this.#context.biff > 2 ? this.#xfs[0] : undefined;
+    return first ? finish(this.#complete(first)) : { font: this.#fonts[0] ?? {} };
+  }
 
   // Puts in what an XF refers to.
   #complete({ look, font, number }: Xf): Look {

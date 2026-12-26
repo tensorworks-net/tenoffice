@@ -10,10 +10,12 @@ import { indentList } from './lists.ts';
 import { edge, places } from './move.ts';
 import { insertRows } from './tables/rows.ts';
 import { nothing, paragraphAt, typeText } from './text.ts';
+import { isForm, nextPlace } from './filling.ts';
 
-// Tab, and Shift+Tab. In a table to the next cell, with a new row after the last one; at the start of a list item and with several
+// Tab, and Shift+Tab. In a form that is filled in, to the next place of it; in a table to the next cell, with a new row after the last one; at the start of a list item and with several
 // paragraphs selected in or out; at the start of a paragraph its first line; elsewhere a tab.
 export function tab(document: WordDocument, selection: TextSelection, back = false): TextEdit {
+  if (isForm(document)) return { ops: [], selection: nextPlace(document, selection, back ? -1 : 1) ?? selection };
   const cell = cellsAround(document, selection.focus.path)[0];
   if (cell) {
     const all = places(get(document, cell.table) as Table, cell.table), next = all[all.findIndex(({ row, cell: c }) => row === cell.row && c === cell.cell) + (back ? -1 : 1)];

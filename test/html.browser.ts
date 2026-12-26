@@ -129,7 +129,16 @@ for (const file of files) {
     const written = await write(read(source)), key = String(files.indexOf(file)), before = await lettersIn(`${key}-before`, source), after = await lettersIn(`${key}-after`, written), found: Record<string, number> = {}, first: Record<string, string> = {};
     if (values.shots) writeFileSync(join(values.shots, `${key}.txt`), file);
     let both = 0, context = '';
+    // The first letters that are only in one of the two.
+    const places = [0, 0];
+    const passed = (letters: readonly Letter[], which: 0 | 1, next?: Letter): void => {
+      const from = places[which]!, to = next ? letters.indexOf(next, from) : letters.length;
+      if (to > from) first[which ? 'added' : 'lost'] ??= `"${letters.slice(from, Math.min(to, from + 60)).map(({ text }) => text).join('')}" after "${letters.slice(Math.max(0, from - 20), from).map(({ text }) => text).join('')}"`;
+      places[which] = to + 1;
+    };
     for (const [a, b] of pairs(before, after)) {
+      passed(before, 0, a);
+      passed(after, 1, b);
       both++;
       context = (context + a.text).slice(-24);
       for (const look of Object.keys(a)) {
@@ -139,6 +148,8 @@ for (const file of files) {
         first[look] ??= `${a[look]} ≠ ${b[look]} at "${context}"`;
       }
     }
+    passed(before, 0);
+    passed(after, 1);
     [found.lost, found.added] = [before.length - both, after.length - both];
     const wrong = Object.values(found).reduce((sum, count) => sum + count, 0);
     letters += before.length;

@@ -53,6 +53,10 @@ test('at-rules', () => {
   expect(styles.of([...elements([...elements(root)][1])][0]!).own).toEqual({ top: '2' });
 });
 
+test('a rule with a mistake in its selector is left out whole', () => {
+  expect(styleOf('<style>i{} .a &gt; b;c p {color: red} p {top: 1px} @import url(x); p {left: 2px}</style><p id=x>').own).toEqual({ top: '1px', left: '2px' });
+});
+
 test('variables', () => {
   expect(styleOf('<div style="--a: 1px solid red; --b: var(--a)"><p id=x style="border-top: var(--b); color: var(--none); top: var(--none, 3px)">').own).toEqual({
     'border-top-width': '1px', 'border-top-style': 'solid', 'border-top-color': 'red', top: '3px' });
@@ -119,4 +123,16 @@ test('selectors and variables that ask for all combinations take no more than th
   expect(styleOf(`<style>${'* '.repeat(8)}ul x {top: 0} ${'div '.repeat(8)}> b {left: 0} div > div > div b {right: 0}</style>${deep}<i><b id=x>`).own).toEqual({ right: '0' });
   const doubled = Array.from({ length: 30 }, (_, i) => `--a${i}: ${`var(--a${i + 1})`.repeat(20)}`).join(';');
   expect(styleOf(`<p id=x style="${doubled}; color: var(--a0); top: 1px">`).own['color']).toBeUndefined();
+});
+
+test('elements of which the same is said share a look, all others have their own', () => {
+  const root = parseHtml('<style>.a {color: red} td:last-child {top: 0}</style><table><tr class=a><td>1<td>2<td>3<tr class=a><td>4<td>5<td>6<tr><td>7<td bgcolor=red>8<td style="left: 0">9'), styles = new Styles(root);
+  const looks = new Map<string, unknown>(), visit = (element: XmlElement, parent?: Styled): void => {
+    const styled = styles.of(element, parent);
+    if (element.name === 'td') looks.set(String(element.children[0]), styled.look);
+    for (const inner of elements(element)) visit(inner, styled);
+  };
+  visit(root);
+  const kinds = [...new Set(looks.values())];
+  expect([...looks].map(([text, look]) => `${text}${'abcdefgh'[kinds.indexOf(look)]!}`).join(' ')).toBe('1a 2a 3b 4a 5a 6b 7c 8d 9e');
 });

@@ -10,7 +10,7 @@ import type { Elements, Piece, Step } from '../../core/edit/elements.ts';
 import type { Grids, Host } from '../../core/edit/grids.ts';
 import type { Applied } from '../../core/edit/history.ts';
 import { BASE, type Id, type Run } from '../../core/edit/sequence.ts';
-import { addEntry, inForce, START, type CellsOp, type Entry } from '../../core/edit/state.ts';
+import { addEntry, ENDLESS, inForce, START, type CellsOp, type Entry } from '../../core/edit/state.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { patch } from '../../core/text/delta.ts';
@@ -93,8 +93,8 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
     const order = host.orderIfAny(propertyId(grid, what));
     return order && axisOf(order.sequence);
   };
-  const indexOf = (axis: Axis | undefined, id: Id): number | undefined => {
-    const index = axis ? axis.find(id[0], id[1]) : id[0] === BASE ? id[1] : -1;
+  const indexOf = (axis: Axis | undefined, id: Id, what: What): number | undefined => {
+    const index = axis ? axis.find(id[0], id[1]) : id[0] === BASE && id[1] < LIMITS[what] ? id[1] : -1;
     return index >= 0 ? index : undefined;
   };
 
@@ -180,10 +180,10 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
     const isBack = ([client, counter]: Id): boolean =>
       runs.some((run) => run.client === client && run.counter <= counter && counter < run.counter + run.length);
     for (const [rowKey, cells] of outside.rows) {
-      const row = idOf(rowKey), at = what === 'columns' || isBack(row) ? indexOf(rows, row) : undefined;
+      const row = idOf(rowKey), at = what === 'columns' || isBack(row) ? indexOf(rows, row, 'rows') : undefined;
       if (at === undefined) continue;
       for (const [columnKey, cell] of cells) {
-        const column = idOf(columnKey), from = what === 'rows' || isBack(column) ? indexOf(columns, column) : undefined;
+        const column = idOf(columnKey), from = what === 'rows' || isBack(column) ? indexOf(columns, column, 'columns') : undefined;
         if (from !== undefined) found.push([row, column, at, from, cell]);
       }
     }
@@ -196,7 +196,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
   const presentIn = (grid: ObjectId): ((row: Id, column: Id) => Cell | undefined) => {
     const value = gridAt(grid) as Grid, rows = axis(grid, 'rows'), columns = axis(grid, 'columns'), { outside } = stateOf(grid);
     return (row, column) => {
-      const at = indexOf(rows, row), from = indexOf(columns, column);
+      const at = indexOf(rows, row, 'rows'), from = indexOf(columns, column, 'columns');
       return at === undefined || from === undefined ? outside.get(row, column) : value.cell(at, from);
     };
   };
@@ -251,7 +251,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
     misfit({ object, cells }: CellsOp): string | undefined {
       const isThere = (what: What): ((id: Id) => boolean) => {
         const order = host.orderIfAny(propertyId(object, what));
-        return order ? (id) => order.sequence.has([...id, 1]) : (id) => id[0] === BASE && id[1] < LIMITS[what];
+        return order ? (id) => order.sequence.has([...id, 1]) : (id) => id[0] === BASE && id[1] < ENDLESS;
       };
       const isRow = isThere('rows'), isColumn = isThere('columns'), areThere = cells.every(([row, column]) => isRow(row) && isColumn(column));
       if (!areThere) return 'It is about cells that are not there';
@@ -265,7 +265,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
         const value = gridAt(grid) as Grid, rows = axis(grid, 'rows'), columns = axis(grid, 'columns');
         const cells: [number, number, Cell | null][] = [];
         for (const { row, column, parts } of touched) {
-          const at = indexOf(rows, row), from = indexOf(columns, column), isShown = at !== undefined && from !== undefined;
+          const at = indexOf(rows, row, 'rows'), from = indexOf(columns, column, 'columns'), isShown = at !== undefined && from !== undefined;
           const old = isShown ? value.cell(at, from) : outside.get(row, column);
           const cell = cellOf({
             ...partsOf(old), ...Object.fromEntries(Array.from(parts, ([part, entries]) => [part, inForce(entries).value])),
@@ -285,7 +285,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
       }
     },
     placeOf(grid, row, column) {
-      const at = indexOf(axis(grid, 'rows'), row), from = indexOf(axis(grid, 'columns'), column);
+      const at = indexOf(axis(grid, 'rows'), row, 'rows'), from = indexOf(axis(grid, 'columns'), column, 'columns');
       return at === undefined || from === undefined ? undefined : { row: at, column: from };
     },
 

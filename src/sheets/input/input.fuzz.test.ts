@@ -6,7 +6,7 @@ import type { Clipboard } from '../../core/text/edit/input/index.ts';
 import { validate } from '../edit/index.ts';
 import { selected, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
 import { pick, random, type Dice } from '../edit/testing.ts';
-import { anyCommand } from '../edit/trying.ts';
+import { anyCommand, isLarge } from '../edit/trying.ts';
 import type { SheetInput as SheetProps } from '../layout/testing.ts';
 import type { SheetDrawing, Workbook } from '../model.ts';
 import { cellName } from '../refs.ts';
@@ -112,6 +112,7 @@ test(`${RUNS} random hands on a workbook`, async () => {
         const { shown, sheet } = input;
         expect(shown.document.sheets[sheet]).toBeDefined();
         void [input.marks(), input.places, input.cell, input.cursor({ clientX: dice(600), clientY: dice(300) } as MouseEvent)];
+        if (isLarge(editor.document)) break; // whole columns of it take too long to copy a thousand times
         expect([...nowhere(editor.document, editor.document, editor.selection!), ...validate(editor.document)]).toEqual([]);
       } catch (error) { throw new Error(`seed ${seed}, step ${step}: ${done.slice(-6).join('; ')}`, { cause: error }); }
     }
@@ -121,7 +122,7 @@ test(`${RUNS} random hands on a workbook`, async () => {
 test('all that hands do to a workbook can be taken back', async () => {
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const dice = random(seed + 5000), desk = await begin(), start = plain(desk.editor.document), kept = {}, done: string[] = [];
-    for (let step = 0; step < 25; step++) done.push(await act(desk, (below) => dice(below), kept));
+    for (let step = 0; step < 25 && !isLarge(desk.editor.document); step++) done.push(await act(desk, dice, kept));
     if (done.some((what) => what.endsWith('somebody else'))) continue; // which stays
     while (desk.editor.canUndo) desk.editor.undo();
     expect(plain(desk.editor.document), `seed ${seed}: ${done.join('; ')}`).toEqual(start);

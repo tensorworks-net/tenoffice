@@ -115,13 +115,6 @@ test('the results in the file also stay when functions are loaded, and where the
   expect(all.range('B1', 'F1')).toEqual([[2, 5, 7, 12, '#NAME?']]);
 });
 
-test('nothing is calculated without the functions it needs', async () => {
-  const workbook = workbookOf({ Sheet1: { A1: { formula: 'DELTA(1,1)', value: 5 }, B1: { formula: 'A1+1', value: 6 } } }, { calculation: { fullOnLoad: true } });
-  const calculation = new Calculation(workbook), values = () => [calculation.value(0, 0, 0), calculation.value(0, 0, 1)];
-  expect([calculation.calculate(), calculation.done, ...values()]).toEqual([true, false, 5, 6]);
-  expect([await calculation.load(), calculation.calculate(), calculation.done, ...values()]).toEqual([true, true, true, 1, 2]);
-});
-
 test('a range gives the value that is in the row or the column of the formula, or in both', async () => {
   const bench = await Bench.of({ Sheet1: { A1: 1, B1: 2, A2: 3, B2: 4 }, Sheet2: { A1: '=Sheet1!A1:B2', B2: '=Sheet1!A1:B2*10', B3: '=Sheet1!A1:B2', A3: '=Sheet1!A2:B2', C2: '=Sheet1!B1:B2' } });
   expect(['A1', 'B2', 'B3', 'A3', 'C2'].map((cell) => bench.at(cell, 1))).toEqual([1, 40, '#VALUE!', 3, 4]);

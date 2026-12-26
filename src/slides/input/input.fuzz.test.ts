@@ -2,6 +2,8 @@
 // presentation stays valid, and all of it can be taken back.
 import { afterEach, expect, test } from 'vitest';
 import { dice, pick, type Dice } from '../../../test/dice.ts';
+import { paintChart } from '../../core/chart/paint/paint.ts';
+import { chartText } from '../../core/chart/paint/texts.ts';
 import { applyAll, get, type Path } from '../../core/document/op.ts';
 import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { shape, textBox } from '../../core/drawing/edit/index.ts';
@@ -19,7 +21,7 @@ import type { Presentation } from '../model.ts';
 import { Person, type Keys } from './testing.ts';
 
 const RUNS = Number(process.env['FUZZ'] ?? 4), FIRST = Number(process.env['SEED'] ?? 1);
-const environment: SlideEnvironment = { fonts: fixedFonts(), ...painters, presets: await loadPresets() };
+const environment: SlideEnvironment = { fonts: fixedFonts(), ...painters, charts: paintChart, chartText, presets: await loadPresets() };
 let restore = (): void => {};
 afterEach(() => restore());
 
@@ -43,7 +45,7 @@ const near = (me: Person, roll: Dice): Point => {
 };
 
 async function act(me: Person, roll: Dice, kept: { clipboard?: Clipboard | undefined }): Promise<string> {
-  const what = roll(14), keys = pick(roll, HELD);
+  const what = roll(17), keys = pick(roll, HELD);
   switch (what) {
     case 0: case 1: { const at = point(roll); me.click(at, keys); return `click ${at}`; }
     case 2: { const at = point(roll); me.doubleClick(at); return `double click ${at}`; }
@@ -53,6 +55,19 @@ async function act(me: Person, roll: Dice, kept: { clipboard?: Clipboard | undef
     case 8: case 9: { const press = pick(roll, PRESSES); me.press(press); return JSON.stringify(press); }
     case 10: { const key = pick(roll, ['d', 'g', 'G', 'ArrowLeft']); me.key(key, key === 'ArrowLeft' ? { altKey: true } : { ctrlKey: true, shiftKey: key === 'G' }); return `key ${key}`; }
     case 11: { const tool = roll(TOOLS.length); me.desk.pointer.drawings.draw(TOOLS[tool] as Parameters<typeof me.desk.pointer.drawings.draw>[0]); me.drag(way(roll), keys); return `draw ${tool}`; }
+    case 13: { const points = [near(me, roll), ...way(roll)], by = pick(roll, ['tap', 'drag', 'hold'] as const); me.finger(points, by); return `${by} ${points.join(' ')}`; }
+    case 14: { const [a, b, c, d] = [point(roll), point(roll), point(roll), point(roll)]; me.pinch([a, b], [c, d]); return `pinch ${[a, b, c, d].join(' ')}`; }
+    case 15: {
+      const charts = me.document.slides[0]!.shapes.flatMap(({ type, frame }) => (type === 'chart' && frame ? [frame] : [])), steps = roll(12);
+      if (!charts.length) return 'no chart';
+      const { x, y, width, height } = pick(roll, charts);
+      me.click([x + width / 2, y + height / 2]);
+      me.press({ does: 'edit' });
+      for (let i = 0; i < steps; i++) me.press({ does: 'move', to: 'right', extend: false });
+      me.press({ does: 'edit' });
+      me.type('ab c');
+      return `into a chart, ${steps} steps`;
+    }
     case 12: kept.clipboard = await me.copy() ?? kept.clipboard; return 'copy';
     default:
       if (roll(3) === 0) { me.desk.pointer.drawings.edit(pick(roll, [new PointEditing(), cropping, undefined])); me.drag([near(me, roll), ...way(roll)], keys); return 'mode'; }

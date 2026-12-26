@@ -175,10 +175,10 @@ function settingsOf(document: WordDocument, fromOdf: boolean): XmlElement {
     : { PrinterIndependentLayout: 'high-resolution', ...Object.fromEntries(AS_WORD.map((name) => [name, true])), ...Object.fromEntries(NOT_AS_WORD.map((name) => [name, false])), ...Object.fromEntries(BY_AGE.map(([name, inRecent]) => [name, recent === inRecent])),
       ...Object.fromEntries(Object.entries(FLAGS).map(([name, flag]) => [name, entryOf(settings.compatibility, flag) === true])) };
   const view = settings.zoom === undefined ? [] : [xml('config:config-item-map-indexed', { 'config:name': 'Views' }, xml('config:config-item-map-entry', null, configItem('ZoomType', 0), configItem('ZoomFactor', Math.round(settings.zoom * 100))))];
-  const { noneAtStart, belowCellText, linesAbove, fullFirstLines, emptySides, noneBelowHeaders } = settings.olderSpacing ?? {};
+  const { noneAtStart, belowCellText, linesAbove, fullFirstLines, emptySides, noneBelowHeaders, tabsPastMargin, tabsBreakLines } = settings.olderSpacing ?? {};
   const { noLeading } = settings.compatibility, spacing = {
     AddExternalLeading: noLeading !== true, UnxForceZeroExtLeading: noLeading ? undefined : false, AddParaTableSpacing: settings.compatibility.doNotUseHTMLParagraphAutoSpacing === true, AddParaTableSpacingAtStart: !noneAtStart,
-    AddParaSpacingToTableCells: belowCellText !== 'nothing', AddParaLineSpacingToTableCells: belowCellText === undefined, UseFormerLineSpacing: linesAbove === true, PropLineSpacingShrinksFirstLine: !fullFirstLines, InvertBorderSpacing: !emptySides, HeaderSpacingBelowLastPara: !noneBelowHeaders,
+    AddParaSpacingToTableCells: belowCellText !== 'nothing', AddParaLineSpacingToTableCells: belowCellText === undefined, UseFormerLineSpacing: linesAbove === true, PropLineSpacingShrinksFirstLine: !fullFirstLines, InvertBorderSpacing: !emptySides, HeaderSpacingBelowLastPara: !noneBelowHeaders, TabOverflow: !tabsBreakLines, ...(fromOdf && { TabOverMargin: tabsPastMargin === true }),
   };
   return writeSettings({ ...usual, ...spacing, TabsRelativeToIndent: false, ...(settings.shrinkSpaces !== undefined && { JustifyLinesWithShrinking: settings.shrinkSpaces }), ...(settings.gutterAtTop && { GutterAtTop: true }) }, kept, view);
 }

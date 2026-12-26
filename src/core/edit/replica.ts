@@ -26,7 +26,7 @@ import { Inbox, type Piece } from './inbox.ts';
 import { Names } from './names.ts';
 import { BASE, type Id, type IdRange, type Sequence } from './sequence.ts';
 import {
-  addEntry, birthOf, elementOf, inForce, sequenceOf, slotOf, START, unshownFormats, whereShown, withFormat,
+  addEntry, birthOf, elementOf, inForce, Marks, sequenceOf, slotOf, START, unshownFormats, whereShown, withFormat,
   type DeleteOp, type Entry, type FormatOp, type Holder, type InsertOp, type ItemRun, type Mark, type NextState,
   type Order, type Register, type RunState, type SetOp, type SlotOp,
 } from './state.ts';
@@ -270,10 +270,9 @@ export class Replica<D> {
   // Letters behind the last one that somebody typed.
   #type({ change: { client, ops, typed }, from, to, news }: Piece): void {
     const op = writingOf(ops)!, letters = typed!.slice(from - 1, to - 1), { counter, isNew } = this.#history.type(client, letters, news);
-    const order = this.#order(op.object), { sequence, elements, marks } = order, last: Id = [client, counter - 1];
+    const order = this.#order(op.object), { sequence, elements } = order, last: Id = [client, counter - 1];
     this.#behind.add(order);
-    const isFormatted = marks.size > 0 && [...marks].some(([other, theirs]) => theirs.at(-1)!.by.seq > this.#history.knownTo(client, other) && other !== client);
-    const run = isNew || isFormatted ? undefined : sequence.growing(last), value = run && elements.typed?.(run.value, letters);
+    const run = isNew || this.#newMarks(order, client).length ? undefined : sequence.growing(last), value = run && elements.typed?.(run.value, letters);
     if (value) sequence.grow(run, letters.length, value);
     else this.#insert([client, counter], order, typing(op, last, letters) as InsertOp);
   }
@@ -362,7 +361,7 @@ export class Replica<D> {
       order = {
         owner: axis && parsed.type === 'property' ? parsed.object : object,
         sequence: sequenceOf(value, elements),
-        elements, marks: new Map(), moved: new Set(), wasAbsent: value === undefined, insertions: 0,
+        elements, marks: new Marks(), moved: new Set(), wasAbsent: value === undefined, insertions: 0,
       };
       this.#orders.set(object, order);
     }
@@ -440,7 +439,7 @@ export class Replica<D> {
   }
 
   #insert([client, counter]: Id, order: Order, op: InsertOp): void {
-    const { sequence, elements, marks } = order;
+    const { sequence, elements } = order;
     const run = sequence.integrate(client, counter, opLength(op), op.after, op.before);
     run.value = 'insert' in op ? (this.#grids ? op.insert.map(this.#grids.unpack) : op.insert)
       : 'write' in op ? written(op.write)
@@ -448,19 +447,16 @@ export class Replica<D> {
     order.insertions++;
     sequence.touch(run);
     // Formatting by people who did not know of these elements yet, of a stretch they now stand in.
-    let place: number | undefined;
-    for (const [other, theirs] of marks) {
-      if (other === client) continue;
-      const known = this.#history.knownTo(client, other);
-      for (let i = theirs.length - 1; i >= 0 && theirs[i]!.by.seq > known; i--) {
-        const mark = theirs[i]!;
-        place ??= sequence.orderOf([client, counter]);
-        if (isWithin(sequence, mark.op.format, place)) {
-          const content = this.#contentOf(order);
-          for (const part of [...sequence.covering([client, counter, opLength(op)])]) this.#addFormat(order, part, mark, content(part));
-        }
-      }
+    const marks = this.#newMarks(order, client), place = marks.length ? sequence.orderOf([client, counter]) : 0;
+    for (const mark of marks) if (isWithin(sequence, mark.op.format, place)) {
+      const content = this.#contentOf(order);
+      for (const part of [...sequence.covering([client, counter, opLength(op)])]) this.#addFormat(order, part, mark, content(part));
     }
+  }
+
+  // What others have formatted and someone did not know of when they made their last change.
+  #newMarks({ marks }: Order, client: number): readonly Mark[] {
+    return marks.newTo(client, (other) => this.#history.knownTo(client, other));
   }
 
   #delete(by: Applied, { sequence, moved }: Order, op: DeleteOp): void {
@@ -497,9 +493,8 @@ export class Replica<D> {
   }
 
   #format(by: Applied, id: Id, order: Order, op: FormatOp): void {
-    const mark: Mark = { by, id, op }, marks = order.marks.get(by.client);
-    if (marks) marks.push(mark);
-    else order.marks.set(by.client, [mark]);
+    const mark: Mark = { by, id, op };
+    order.marks.add(mark);
     const content = this.#contentOf(order), next: NextState = {};
     for (const { run, index } of order.sequence.between(op.format)) this.#addFormat(order, run, mark, content(run, index), next);
   }
@@ -590,6 +585,7 @@ export class Replica<D> {
     moved.clear();
     const outside = elements.limit === undefined ? undefined : this.#outside(sequence, elements.limit);
 
+    if (elements.limit !== undefined) this.#catchUp(); // rows and columns are two orders of one grid, and other sheets may come between them
     const value = this.#valueAt(location);
     const steps: Step<unknown>[] = [], shown: ItemRun[] = [], formatting = unshownFormats();
     for (const { run, index } of sequence.takeTouched()) {

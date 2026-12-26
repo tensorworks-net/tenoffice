@@ -38,12 +38,33 @@ export interface Mark {
   readonly op: FormatOp;
 }
 
+// What was formatted in one order, as it came. A document that a thousand people have worked on has thousands of these, and nobody
+// is asked about all of them at each letter: whoever knew of something once always does.
+export class Marks {
+  readonly #all: Mark[] = [];
+  readonly #known = new Map<number, number>(); // so many of the first ones each client knew
+
+  add(mark: Mark): void {
+    this.#all.push(mark);
+  }
+
+  // Those of others that a client did not know. `knownTo`: how many changes of another one they did.
+  newTo(client: number, knownTo: (other: number) => number): readonly Mark[] {
+    const isKnown = ({ by }: Mark): boolean => by.client === client || by.seq <= knownTo(by.client);
+    let first = this.#known.get(client) ?? 0;
+    while (first < this.#all.length && isKnown(this.#all[first]!)) first++;
+    if (first) this.#known.set(client, first);
+    return first < this.#all.length ? this.#all.slice(first).filter((mark) => !isKnown(mark)) : NO_MARKS;
+  }
+}
+const NO_MARKS: readonly Mark[] = [];
+
 // The elements of a list or text, or the rows of a grid.
 export interface Order {
   readonly owner: ObjectId;              // the value they are the elements of
   readonly sequence: Sequence<RunState>;
   readonly elements: Elements;
-  readonly marks: Map<number, Mark[]>;   // what each client formatted
+  readonly marks: Marks;                 // what was formatted
   readonly moved: Set<ItemRun>;          // elements whose slot may be another now
   readonly wasAbsent: boolean;           // a list that nobody has put anything in is not there
   insertions: number;                    // that are on
@@ -74,7 +95,7 @@ export const inForce = (entries: readonly Entry[]): Entry => entries.findLast(({
 
 // Where there is only so much room, as for the rows of a sheet, the elements go on without end behind it. So there are
 // always some to come up when others are deleted, and they are the same for everyone.
-const ENDLESS = 2 ** 40;
+export const ENDLESS = 2 ** 40;
 
 export function sequenceOf(value: unknown, { length, limit, blank, split }: Elements): Sequence<RunState> {
   if (limit === undefined) return new Sequence(length(value), split);

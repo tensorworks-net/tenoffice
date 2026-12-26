@@ -1,7 +1,7 @@
 // Which versions of a document there were, for as long as it exists. A version is how many changes there were of everybody
 // who ever had it open, and in a year that is thousands of numbers; so of each moment there is only what came since the one
 // before. The longer ago, the fewer are kept: one every ten minutes of the last day, one an hour of the last month, then one a
-// day. Those with a name stay.
+// day. Those with a name stay. That is seen to once a day.
 import type { Version } from '../core/edit/change.ts';
 import type { Moment } from '../core/edit/versions.ts';
 import type { Counts } from './words.ts';
@@ -37,8 +37,9 @@ export class Moments {
     const news = Array.from(version).filter(([client, count]) => this.#last.get(client) !== count);
     if (!news.length && name === undefined) return;
     for (const [client, count] of news) this.#last.set(client, count);
+    const isNewDay = Math.floor(time / DAY) > Math.floor((this.#marks.at(-1)?.time ?? Infinity) / DAY);
     this.#marks.push({ time, news, ...(name !== undefined && { name }) });
-    this.#thin(time);
+    if (isNewDay) this.#thin(time);
   }
 
   #thin(now: number): void {

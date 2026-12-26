@@ -39,11 +39,11 @@ export const writePlace = (
     for (const value of [x, y, width, height]) out.u32(Math.round(value));
   });
 
-// BRAI: what data is of, where it is, and the format of its numbers if that is not the cells'.
-export function writeSource(target: TextTarget, kind: number, data: ChartData | undefined, format?: string): void {
-  const { records, styles } = target, tokens = target.reference(data);
+// BRAI: what data is of, where it is, and the format of its numbers: its own, with a bit, or that of the cells.
+export function writeSource(target: TextTarget, kind: number, data: ChartData | undefined, own?: string): void {
+  const { records, styles } = target, tokens = target.reference(data), format = own ?? data?.format;
   records.record(C.BRAI,
-    (out) => out.u8(kind).u8(tokens ? LINKED : LITERAL).u16(format ? 1 : 0).u16(format ? styles.code(format) : 0)
+    (out) => out.u8(kind).u8(tokens ? LINKED : LITERAL).u16(own ? 1 : 0).u16(format ? styles.code(format) : 0)
       .u16(tokens?.length ?? 0).bytes(tokens ?? []));
 }
 export const writeName = ({ records }: LookTarget, text: string): void => {

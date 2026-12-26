@@ -85,7 +85,8 @@ export interface WriteOptions {
 export const write = (workbook: Workbook, options: WriteOptions): Uint8Array<ArrayBuffer> =>
   writePackage(workbook, options).write();
 
-const MACROS = /^application\/vnd\.ms-(?:office\.vbaProject|office\.vbaProjectSignature|word\.vbaData|excel\.attachedToolbars)/;
+// Toolbars are not among them: Excel leaves them in workbooks without macros too.
+const MACROS = /^application\/vnd\.ms-(?:office\.vbaProject|office\.vbaProjectSignature|word\.vbaData)/;
 
 export function writePackage(
   workbook: Workbook,

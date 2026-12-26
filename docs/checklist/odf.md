@@ -18,6 +18,9 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [-] Digital signatures: any change breaks them, so they are left out
 - [x] Properties: title, subject, keywords, description, people, dates, statistics, template, custom ones of every kind (`core/document/odf-properties.ts`)
 - [x] Settings of the application are kept; those that change the layout are known and count (see below). The state of the window and of the printer goes
+- [x] Form controls (`office:forms`, §13) are shown as what they look like (`core/odf/controls.ts`): fields with what is in them, lists, buttons, check boxes, options, labels. Formats that do
+  not know them get that shape
+- [~] They cannot be filled in here; a list shows what is chosen, a grid its box, a picture button no picture
 - [x] Macros, forms, toolbars, event listeners of the document and RDF metadata are kept as they are. Thumbnails and the layout cache are left out, as they would be out of date
 - [x] Fonts: `office:font-face-decls` with generic families and pitches; fonts in the file are read and written
 - [x] Damaged files: what can be read is, with a warning. Endless repeats, groups in groups and styles based on each other have limits
@@ -45,6 +48,7 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 ## Text documents (`word/odt`): text (§5, §6)
 
 - [x] Paragraphs, headings with outline levels, spans, links, line breaks, tabs, repeated spaces, soft hyphens and hyphens that do not break
+- [x] Lists without a style, or with one that is missing, have the bullets of LibreOffice
 - [x] Lists: nested, continued (`text:continue-list`, `continue-numbering`), restarted, overridden at an item, headers without a number, `text:numbered-paragraph`,
   the numbering of headings
 - [~] Paragraphs in an item that have no number of their own stand below its text; that they belong to it is not known afterwards
@@ -53,34 +57,39 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [~] Changes of formatting do not say what it was before. Rows that were inserted or deleted as a whole are written without a mark
 - [x] Footnotes and endnotes with their settings, comments with ranges, answers and "resolved", bookmarks, reference marks, ruby
 - [x] Fields (§7): page, pages, dates and times with their formats, document properties, author and sender, chapters, file, template, statistics, variables, sequences, references to
-  bookmarks, marks, notes and numbers, conditional and hidden text and paragraphs, databases, macros, scripts, placeholders. What Word has no field for keeps its element
+  bookmarks, marks, notes and numbers, conditional and hidden text and paragraphs, databases, macros, scripts, placeholders. What Word has no field for keeps its element.
+  Fields that the file leaves empty are filled from the document
 - [~] Fields within the instruction of a field that OpenDocument does not know are written as text. Several looks within the result of one become one
 - [x] Indexes (§8): contents, illustrations, tables, objects, alphabetical, user-defined, bibliography, with their marks, sources and templates
 - [~] `text:bibliography-configuration` is not read, only kept
 - [x] Content controls, drop-down fields and the form fields of old Word files; formulas (MathML ↔ OMML) in the line and by themselves
-- [x] Hidden sections, sections with columns, protection, links to other files; conditional paragraph styles
+- [x] Hidden sections (what is in them has no say in pages and columns), sections with columns, protection, links to other files; conditional paragraph styles
 - [~] Sections with a background or indents: the background is kept, not painted
 
 ## Text documents: pages (§16.5, §16.9)
 
 - [x] Page styles as sections: size, margins, borders, background, columns with a line between them, gutter, numbering, footnote lines, grid, line numbers, right-to-left and vertical text
 - [x] Headers and footers for all pages, left ones, first ones; a first page with a page style of its own, also with other margins; left and right pages by turns
-- [x] Headers are as high as what is in them, at least as high as they say, with the gap to the text that they say
+- [x] Headers are as high as what is in them, at least as high as they say, with the gap to the text that they say; or of a fixed height (`svg:height`)
+- [~] What does not fit in a header of a fixed height is not cut off
 - [~] A first page of another size, or with other columns, is a section of its own: text that runs on from it does not change to the second by itself
 - [-] Page styles that no page uses are left out
 - [~] Gradients and pictures behind headers and footers are kept, not painted. The background is that of the first page for all
 - [x] What changes the layout in the settings counts: how spaces between paragraphs add up, space at the top of pages and in cells, tab stops, lines of older documents, room within borders,
   numbers that look like the end of their paragraph, what a multiple of the line height adds at borders and at the end of pages, where drawings are counted from, justified lines that may shrink
+- [x] Lines are as high as LibreOffice makes them: fonts have the heights that they have on a printer of 600 dots per inch (`core/fonts/in-dots.ts`)
 
 ## Text documents: tables (§9) and drawings (§10)
 
-- [x] Tables: widths fixed, relative or between the margins; space above and below; merged cells; tables in cells; repeated headings; rows that may not break; borders, backgrounds, padding,
+- [x] Tables: widths fixed, relative or between the margins; space above and below; merged cells; cells that are divided (`table:is-sub-table`); tables in cells; repeated headings; rows that may not break; borders, backgrounds, padding,
   vertical alignment, direction; breaks before; `table:table-template` names kept
 - [~] The looks that Word's table styles give are written to the cells, for text documents have no such styles that programs would read
 - [~] `table:border-model="separating"` is kept; neighbors share their lines in the layout
 - [x] Pictures, text frames, shapes, groups, connectors, charts, formulas, embedded objects; anchored to the page, a paragraph, a character or as one; all kinds of wrapping
 - [x] Frames that hold one floating table are Word's floating tables, and the other way round, also over several pages
-- [x] Drawings are placed by the paragraph's text or by the space above it, whichever the file says, also in the older way of counting
+- [x] Drawings are placed by the paragraph's text or by the space above it, whichever the file says, also in the older way of counting; aligned with their margins, and with all of a paragraph's
+  height; in the area of the text, of the header or of the footer if they are to stay with their text (`style:flow-with-text`)
+- [x] Drawings that stand in the line go below the baseline as far as they say
 - [~] Whether a drawing is anchored to a paragraph or to a character in it is not known afterwards. Text frames that run on into another (`draw:chain-next-name`) do not
 - [-] Applets and frames with web pages: a box, with the element kept
 
@@ -143,4 +152,6 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - `fo:padding` for all sides, list styles among the common ones for lists in shapes, and list levels with `label-alignment` in shapes hold as the standard says
 - Documents of Word, written as text documents, are laid out as Word does it where LibreOffice's own import is known to do something else: the space above a paragraph after a page break, the
   larger one of two spaces, the edge of tables in documents of Word 2010, the size of fields' results
+- Text in shapes has the common styles that it names. LibreOffice only takes what automatic styles say themselves
+- Values of number formats in form controls are shown without the format; dates as in ISO 8601
 - Templates are opened as documents: dates stay, and placeholders are shown

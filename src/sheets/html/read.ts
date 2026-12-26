@@ -7,7 +7,7 @@ import type { Media, ReadOptions } from '../../core/document/document.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { openPage, type HtmlPage } from '../../core/html/page.ts';
 import { propertiesOf } from '../../core/html/properties.ts';
-import { Styles, type Styled } from '../../core/html/style.ts';
+import { Styles, type Look, type Styled } from '../../core/html/style.ts';
 import { cssLength } from '../../core/html/values.ts';
 import { elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
 import { type Inline } from '../../core/text/text.ts';
@@ -173,7 +173,7 @@ class SheetMaker {
     };
     const say = (text: string, styled: Styled): void => {
       if (!text) return;
-      const props = differences(fontOf(styled), fontOf(around));
+      const props = styled === around ? {} : differences(fontOf(styled), fontOf(around));
       if (/\S/.test(text)) {
         if (needsBreak && hasText) words.runs.push({ text: '\n', props: {} });
         needsBreak = false;
@@ -273,6 +273,7 @@ class SheetMaker {
     const text = runs.map((run) => run.text).join(''), plain = text.trim();
     const [value, formula, number] = statedValue(said, plain, row, column), code = number ?? format.number;
     const full = (extra?: string): { format?: CellFormat } => {
+      if ((code ?? extra) === format.number) return Object.keys(format).length ? { format: internFormat(format) } : {};
       const all = { ...format, ...((code ?? extra) !== undefined && { number: (code ?? extra)! }) };
       return Object.keys(all).length ? { format: internFormat(all) } : {};
     };
@@ -352,17 +353,20 @@ class SheetMaker {
         columns.push(styled);
     };
     look(table, rows);
+    const framed = new Map<Look, Look>();
     boxes.push(new TableBox([...heads, ...rows, ...feet].map(({ styled, cells }) => ({
-      styled, cells: cells.map((cell) => ({ styled: this.#framed(cell, table), boxes: this.boxesIn(cell, true) })),
+      styled, cells: cells.map((cell) => ({ styled: this.#framed(cell, table, framed), boxes: this.boxesIn(cell, true) })),
     })), columns));
     return boxes;
   }
 
   // `border` on a table puts a line around each of its cells.
-  #framed(cell: Styled, table: Styled): Styled {
+  #framed(cell: Styled, table: Styled, known: Map<Look, Look>): Styled {
     const border = table.element.attributes.border;
     if (border === undefined || border.trim() === '0' || Object.keys(cell.own).some((name) => /^border-\w+-style$/.test(name)))
       return cell;
+    const { look: plain } = cell, framed = known.get(plain);
+    if (framed) return { ...cell, own: framed.own, look: framed };
     const color = table.own['border-left-color'] ?? table.own['border-color'];
     const lines = Object.fromEntries(
       ['left', 'right', 'top', 'bottom'].flatMap((side) => [
@@ -371,7 +375,9 @@ class SheetMaker {
         ...(color ? [[`border-${side}-color`, color]] : []),
       ]),
     );
-    return { ...cell, own: { ...lines, ...cell.own } };
+    const look = { ...plain, own: { ...lines, ...cell.own } };
+    known.set(plain, look);
+    return { ...cell, own: look.own, look };
   }
 }
 

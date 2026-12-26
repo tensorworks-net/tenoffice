@@ -200,3 +200,13 @@ test('where a link leads goes along to the page, without what only an editor ask
   expect(look(documentWith({}), { link: { url: 'https://example.com', tooltip: 'Go' } }).style.link).toEqual({ url: 'https://example.com' });
   expect(look(documentWith({}), {}).style).not.toHaveProperty('link');
 });
+
+test('superscript and small capitals are of whole half points, as in Word, but not in LibreOffice', () => {
+  const sizes = (size: number, settings = {}) => {
+    const { shift, smallCapitals } = look(documentWith({}, { settings: { ...createDocument().settings, ...settings } }), { size, script: 'super', caps: 'small' }).style;
+    return [size * shift!.scale, size * shift!.scale * (smallCapitals ?? 0)].map((value) => Math.round(value * 100) / 100);
+  };
+  expect([5, 7.5, 9, 12, 15].map((size) => sizes(size)[0])).toEqual([3, 5, 6, 8, 9.5]);
+  expect(sizes(12)).toEqual([8, 6.5]);
+  expect(sizes(12, { textRules: 'writer' })).toEqual([7.8, 0]);
+});

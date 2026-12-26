@@ -57,8 +57,8 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Levels in and out, bullets and numbers on and off as the level has them, larger and smaller in PowerPoint's steps, formatting cleared
 - [x] Fitting after every edit: text that shrinks, shapes that grow, with the connectors that follow
 - [x] Find and replace on slides, in groups, tables and notes, and in layouts and masters if wanted; next and previous
-- [~] Not found: text in charts
-- [~] An equation keeps the size, color and font that its own letters have. What is given to it as a whole shows in the signs around them at most, and is not written
+- [-] Text in charts is not found, as in PowerPoint
+- [x] Size, color, bold and the like given to an equation as a whole are those of all its letters and signs, on the slide and in the files; the font stays that of formulas (`core/math/dressed.ts`)
 
 ## Merging shapes (`core/drawing/edit/merge`, an entry point of its own)
 
@@ -127,7 +127,7 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] The parts of a chart: a click takes a series, the next one a point; title, legend, plot area, labels and shapes dragged and sized; the arrows from part to part (`core/chart/edit/pointer`)
 - [x] The points of a shape and their curves, the crop of a picture and the picture behind it (`pointer/modes`)
 - [x] Cursors, turned with the drawing; the grips as a scene, as large at every zoom
-- [~] Fingers: whoever wants them gives `point` what they do as if it were a mouse. Nothing here knows two fingers
+- [x] Two fingers size, move and turn what is selected (`pinch`); one is told to `point` as a mouse is
 
 ## Working on slides (`slides/input`, the list of slides in `slides/input/overview`)
 
@@ -141,7 +141,13 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Slides: arrows, Shift and Ctrl to select several, Ctrl and arrows or dragging to move them, with Ctrl to copy; Enter, Delete, Ctrl+D
 - [x] Selected text dragged elsewhere, with Ctrl a copy of it (`dropText`)
 - [x] Parts of a chart that is selected chosen by the pointer and the arrows, changed by buttons (`onChart`), taken away with Delete
-- [~] Text in charts is changed by commands (`setTitle`, `setLabelText`), not written in on the slide
+- [x] Titles and labels of charts written in where they are, with a click on the one that is selected, Enter or typing, and formatted like other text.
+  Entries of the legend and categories are cells of the chart's data, and changed there, as in PowerPoint
+- [x] Fingers and pens (`core/text/edit/input/touch.ts` for all applications): a tap is a click, one that is held takes a word and asks for the
+  menu, what is selected is dragged and all else scrolls, two size, move and turn what they are on or zoom; the ends of selected text have knobs, grips
+  are larger; no keyboard opens until there is text to write in; a pen is a mouse. Tried in Chromium with the touches of the browser, in Firefox and
+  WebKit with touches made by hand, and not on a phone
+- [x] Words that are dragged, cut or pasted bring and take their spaces along (`core/text/edit/spacing.ts`)
 - [x] `input.fuzz.test.ts` has random hands work on random presentations while others change them; `test/slides-input.browser.ts` does it in Chromium, Firefox and WebKit
 
 ## Clipboard (HTML, SVG and PNG in `slides/edit/clipboard`, an entry point of its own, for it paints and reads pages)

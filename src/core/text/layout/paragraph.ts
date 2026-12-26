@@ -59,6 +59,13 @@ function shortened(paragraph: LayoutParagraph): LayoutParagraph {
   return { ...paragraph, inlines: [...paragraph.inlines.slice(0, last), ...('text' in inline ? [{ ...inline, text: inline.text.slice(0, left) }] : [])] };
 }
 
+// The units of a grid that are to fill the lines, as wide as they are then (word-stops-east-asian GR12 in tools/reference/word.ts).
+function withWholeUnits(paragraph: LayoutParagraph, width: number): LayoutParagraph {
+  const { grid } = paragraph;
+  if (!grid?.fills || !grid.characters || !(width < NO_LIMIT)) return paragraph;
+  return { ...paragraph, grid: { pitch: grid.pitch, characters: width / Math.max(1, Math.floor(width / grid.characters + 0.001)) } };
+}
+
 class ParagraphLayouter {
   private readonly paragraph: LayoutParagraph;
   private readonly options: LayoutOptions;
@@ -68,7 +75,7 @@ class ParagraphLayouter {
   private widest = 0;
 
   constructor(whole: LayoutParagraph, options: LayoutOptions) {
-    const paragraph = shortened(whole);
+    const paragraph = withWholeUnits(shortened(whole), options.width);
     this.paragraph = paragraph;
     this.options = options;
     this.analysis = analyze(paragraph, options.fonts, options.vertical);
@@ -94,7 +101,7 @@ class ParagraphLayouter {
   // ---- where a line goes and what is in it ----
 
   private findPlace(cursor: Cursor, top: number, first: boolean): Place {
-    const { options, paragraph } = this, wraps = paragraph.wrap !== false;
+    const { options, paragraph, filler } = this, wraps = paragraph.wrap !== false;
     const region = wraps ? options.region : undefined, width = wraps ? options.width : NO_LIMIT;
     let height = this.expectedHeight(cursor), tries = 0;
     for (;;) {
@@ -109,14 +116,14 @@ class ParagraphLayouter {
       let at = cursor, label: readonly Placement[] = [], ended = false;
       for (const [i, span] of spans.entries()) {
         const goesOn = i < spans.length - 1;
-        const indent = (paragraph.indentStart ?? 0) + (first ? paragraph.indentFirst ?? 0 : 0);
+        const indent = filler.inUnits((paragraph.indentStart ?? 0) + (first ? paragraph.indentFirst ?? 0 : 0));
         // An indent may be negative and lead out of the text area, where nothing else is in the way.
-        const right = width - (paragraph.indentEnd ?? 0), spanEnd = span.x + span.width;
+        const right = width - filler.inUnits(paragraph.indentEnd ?? 0), spanEnd = span.x + span.width;
         let start = indent < 0 && span.x <= 0 ? indent : Math.max(indent, span.x);
         const limit = right > width && spanEnd >= width ? right : Math.min(spanEnd, right);
         if (first && !segments.length) { label = this.placeLabel(start, limit); start = label.at(-1)?.end ?? start; }
         const movable = goesOn || segments.length ? Infinity : canMove ? right - indent : undefined; // below it has the whole line
-        const filled = this.filler.fill(at, { start, limit, edge: span.x + span.width, first, goesOn, mayHyphenate: this.mayHyphenate(),
+        const filled = filler.fill(at, { start, limit, edge: span.x + span.width, first, goesOn, mayHyphenate: this.mayHyphenate(),
           ...(movable !== undefined && { movable }) });
         if (!filled.placed.length && !filled.ends && (canMove || goesOn || segments.length)) continue;
         segments.push({ filled, start, limit });
@@ -189,11 +196,11 @@ class ParagraphLayouter {
 
   private boxOf(segments: readonly Segment[], label: readonly Placement[], first: boolean): Box {
     let ascent = 0, descent = 0, highest = 0, some = false, upper = 0, lower = 0, tallest = NOTHING; // the last three of text alone
-    const add = (extent: Extent, raise = 0, text = extent): void => {
+    const add = (extent: Extent, raise = 0, text = extent, textRaise = raise): void => {
       ascent = Math.max(ascent, extent.ascent + raise);
       descent = Math.max(descent, extent.descent - raise);
-      upper = Math.max(upper, text.ascent + raise);
-      lower = Math.max(lower, text.descent - raise);
+      upper = Math.max(upper, text.ascent + textRaise);
+      lower = Math.max(lower, text.descent - textRaise);
       if (text.ascent + text.descent > tallest.ascent + tallest.descent) tallest = text;
       highest = Math.max(highest, extent.ascent + extent.descent);
       some = true;
@@ -206,7 +213,7 @@ class ParagraphLayouter {
         if (item === last || item.kind === 'mark' || (inWord && isBetween(piece))) continue;
         last = item;
         const extent = extentOf(item, this.mode), { shift } = item.style;
-        if (item.kind === 'object') add(extent, 0, fontExtent(item.metrics, this.mode));
+        if (item.kind === 'object') add(extent, raiseOf(item, extent), fontExtent(item.metrics, this.mode), 0);
         // On slides superscript and subscript leave the line as high as it was: PowerPoint's boxes are no higher for them.
         else if (shift && this.mode === 'slides') add({ ascent: extent.ascent / shift.scale, descent: extent.descent / shift.scale });
         else add(extent, raiseOf(item, extent));
@@ -360,10 +367,10 @@ class ParagraphLayouter {
     return { fragment, level, extent, raise: raiseOf(item, extent) };
   }
 
-  // The room that a letter leaves in its unit of the grid.
-  private besideLetter({ font, options, style }: Item, start: number, end: number, width: number): number {
+  // The room that a letter leaves in its unit of the grid, or in as many as it takes with what is between letters.
+  private besideLetter({ font, options, style, spacing = style.spacing ?? 0 }: Item, start: number, end: number, width: number): number {
     const text = this.analysis.shown.slice(start, end);
-    return (width - this.options.fonts.width(text, font, options) * (style.scale ?? 1)) / (letterCount(text) || 1);
+    return (width - this.options.fonts.width(text, font, options) * (style.scale ?? 1)) / (letterCount(text) || 1) - spacing;
   }
 
   private leaderOf(item: Item, char: string, room: number): Fragment['leader'] {
@@ -428,7 +435,7 @@ interface Spread { readonly from: number; readonly last: number; readonly each: 
 interface Extra { readonly width: number; readonly spacing?: number; readonly wordSpacing?: number }
 
 function raiseOf({ kind, style: { shift } }: Item, { ascent }: Extent): number {
-  if (!shift || kind === 'object') return 0;
+  if (!shift || (kind === 'object' && shift.scale !== 1)) return 0; // a picture is raised, as formulas in old documents are, but not superscript
   return shift.withinLine ? Math.min(shift.raise, ascent / shift.scale - ascent) : shift.raise;
 }
 

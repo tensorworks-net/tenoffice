@@ -10,6 +10,7 @@ import type { Hyperlink } from '../text/properties.ts';
 import { readBorders, readPadding, toLine } from './borders.ts';
 import { readChart } from './charts.ts';
 import type { OdfInput, ShapeText } from './context.ts';
+import { shownAs } from './controls.ts';
 import { readEnhanced } from './enhanced.ts';
 import { readExtrusion } from './extrusion.ts';
 import { pictureSize } from './fills.ts';
@@ -43,7 +44,10 @@ export function readDrawing(element: XmlElement, input: OdfInput): Drawing | und
   }
   if (element.name === 'draw:g') return readGroup(element, input);
   if (element.name === 'draw:frame') return readFrameContent(element, input);
-  if (element.name === 'draw:control' || element.name === 'dr3d:scene') return { type: 'object', ...baseOf(element, input), frame: readFrame(element.attributes), extra: keepDrawing(element, input) };
+  if (element.name === 'draw:control' || element.name === 'dr3d:scene') {
+    const base = baseOf(element, input), frame = readFrame(element.attributes), control = input.controls?.(element.attributes['draw:control'] ?? '');
+    return { type: 'object', ...base, frame, ...(control && { instead: { ...shownAs(control, element, input), id: base.id, frame } }), extra: keepDrawing(element, input) };
+  }
   if (element.name === 'draw:page-thumbnail') return { type: 'shape', ...baseOf(element, input), frame: readFrame(element.attributes), geometry: { preset: 'rect' }, placeholder: { type: 'slideImage' } };
   const outline = entryOf(OUTLINES, element.name)?.(element);
   return outline && readShape(element, outline, input);

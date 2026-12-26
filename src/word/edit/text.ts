@@ -3,18 +3,22 @@ import { chain, type Path } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
 import { entryOf } from '../../core/entries.ts';
 import {
-  caret, deleteBackward as backward, deleteForward as forward, deleteSelection as deleteText, deletion, edited, isCaret, markersIn, pairAround, paragraphEnd, paragraphsIn,
-  rangeOf, select, splitParagraph, stepFrom, textOf, typeText as type, type Pair, type ParagraphAt, type TextEdit, type TextSelection, type Unit,
+  caret, deleteBackward as backward, deleteForward as forward, deleteSelection as deleteText, deletion, edited, insertion, isCaret, markersIn, pairAround, paragraphEnd, paragraphsIn,
+  piecesIn, select, splitParagraph, stepFrom, textOf, typeText as type, type Pair, type ParagraphAt, type TextEdit, type TextSelection, type Unit,
 } from '../../core/text/edit/index.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import { NO_LIST, type ParagraphProps } from '../../core/text/properties.ts';
 import { COLUMN_BREAK, embedAt, LINE_BREAK, PAGE_BREAK, textLength, type RichText } from '../../core/text/text.ts';
+import { promptOf } from '../content.ts';
 import { fieldName } from '../fields/instruction.ts';
 import type { ControlStart, FieldStart, WordDocument } from '../model.ts';
 import { listOf } from '../resolve/paragraph.ts';
 import { cellsAround, cellsIn, contentPath, selectedCells } from './cells.ts';
-import { defaultStyle, WORD } from './context.ts';
+import { builtInStyle, defaultStyle, WORD } from './context.ts';
+import { controlsAt, toggleCheckbox, type ControlPlace } from './controls.ts';
+import { fitting, tickedBy } from './filling.ts';
 import { enterTable } from './move.ts';
+import { deleteColumns, deleteRows } from './tables/rows.ts';
 import { whole } from './whole.ts';
 
 export const nothing = (selection: TextSelection): TextEdit => ({ ops: [], selection });
@@ -35,7 +39,23 @@ export function typeText(document: WordDocument, selection: TextSelection, text:
     const path = contentPath({ table: cells.path, ...first });
     return whole(document, type(document, select(path, 0, textLength(textOf(document, path))), text));
   }
-  return chain(document, selection, takePlaceholder, (document, selection) => whole(document, type(document, selection, text)));
+  const ticked = tickedBy(document, selection, text), held = heldBy(document, selection), said = held ? lineIn(held, text) : text;
+  if (ticked) return ticked;
+  if (held && said === undefined) return held.control.kind === 'checkbox' && text === ' ' ? { ops: toggleCheckbox(document, held.path), selection } : nothing(selection);
+  return chain(document, selection, takePlaceholder, (document, selection) => whole(document, type(document, selection, fitting(document, selection, said!))));
+}
+
+// ---- content controls ----
+
+const heldBy = (document: WordDocument, selection: TextSelection): ControlPlace | undefined => controlsAt(document, selection).at(-1);
+
+// Whether nothing but letters go into it, all of them on a line, or on several if it says so.
+export const isPlain = ({ control: { kind } }: ControlPlace): boolean => ['text', 'comboBox', 'date'].includes(kind);
+
+// What becomes of a text that is typed into a content control. Undefined: it is not one for typing, but to choose from.
+function lineIn(held: ControlPlace, text: string): string | undefined {
+  if (['checkbox', 'dropdown', 'picture'].includes(held.control.kind)) return undefined;
+  return isPlain(held) ? text.replace(/\r\n?|\n/g, held.control.multiline ? LINE_BREAK : ' ') : text;
 }
 
 // What a content control shows as long as nothing is in it goes as soon as something is.
@@ -48,6 +68,20 @@ export function takePlaceholder(document: WordDocument, selection: TextSelection
     selection: { ...caret(path, pair.start + 1), pending: { ...control.character, ...selection.pending } },
   };
 }
+
+// Once there is nothing left in it, it shows that again. Last in an edit, for `tracked` leaves it out: what is only marked as deleted is still there.
+function prompted(document: WordDocument, selection: TextSelection, edit: TextEdit): TextEdit {
+  const held = heldBy(document, selection);
+  if (!held || held.control.placeholder || !(isPlain(held) || ['richText', 'dropdown'].includes(held.control.kind)) || !edit.ops.length) return edit;
+  return chain(document, selection, () => edit, (document, selection) => {
+    const now = heldBy(document, selection), left = now && [...piecesIn(textOf(document, now.holder), now.from, now.to)];
+    if (!now || now.control.id !== held.control.id || left!.length > 1 || (left![0] && !left![0].mark)) return nothing(selection);
+    const style = builtInStyle(document, 'PlaceholderText'), prompt = insertion(promptOf(now.control.kind), { style: style.id });
+    return { ops: [...style.ops, ...setProps<ControlStart>(document, now.path, { placeholder: true }), ...edited(now.holder, [{ at: now.from, insert: [prompt] }])], selection: caret(now.holder, now.from) };
+  });
+}
+
+// ---- breaks ----
 
 export const insertLineBreak = (document: WordDocument, selection: TextSelection): TextEdit => typeText(document, selection, LINE_BREAK);
 export const insertPageBreak = (document: WordDocument, selection: TextSelection): TextEdit => typeText(document, selection, PAGE_BREAK);
@@ -70,7 +104,8 @@ export function overtype(document: WordDocument, selection: TextSelection, text:
 
 export function enter(document: WordDocument, selection: TextSelection): TextEdit {
   if (selectedCells(document, selection)?.several) return nothing(selection);
-  const { path, offset } = selection.focus, here = paragraphAt(document, selection);
+  const { path, offset } = selection.focus, here = paragraphAt(document, selection), held = heldBy(document, selection);
+  if (held && (isPlain(held) || lineIn(held, '') === undefined)) return held.control.multiline ? insertLineBreak(document, selection) : nothing(selection);
   if (!isCaret(selection) || !here) return whole(document, splitParagraph(document, selection));
   const { props, content } = here.paragraph, list = listOf(document, props);
   // An empty item goes up a level, and out of the list in the end.
@@ -100,7 +135,7 @@ export function unlisted(document: WordDocument, props: ParagraphProps): Patch<P
 
 export function deleteSelection(document: WordDocument, selection: TextSelection): TextEdit {
   const cells = selectedCells(document, selection);
-  if (!cells?.several || selection.anchor.path.length < cells.path.length) return whole(document, deleteText(document, selection)); // text, or a table as a whole
+  if (!cells?.several || selection.anchor.path.length < cells.path.length) return prompted(document, selection, whole(document, deleteText(document, selection))); // text, or a table as a whole
   const ops = [...cellsIn(cells)].flatMap(({ row, cell }) => {
     const path = contentPath({ table: cells.path, row, cell }), text = textOf(document, path);
     return edited(path, deletion(text, 0, textLength(text)));
@@ -108,8 +143,25 @@ export function deleteSelection(document: WordDocument, selection: TextSelection
   return whole(document, { ops, selection: caret(contentPath({ table: cells.path, ...[...cellsIn(cells)][0]! }), 0) });
 }
 
+// Whole rows and columns go with what is in them, where `deleteSelection` empties their cells: what Backspace does, and cutting.
+export function takeOut(document: WordDocument, selection: TextSelection): TextEdit {
+  const cells = selectedCells(document, selection);
+  if (!cells?.several || selection.anchor.path.length < cells.path.length) return deleteSelection(document, selection);
+  const { grid, rect: { top, bottom } } = cells, rows = grid.slice(top, bottom).reduce((sum, row) => sum + row.length, 0);
+  if ([...cellsIn(cells, true)].length === rows) return deleteRows(document, selection);
+  return top === 0 && bottom === grid.length ? deleteColumns(document, selection) : deleteSelection(document, selection);
+}
+
+// The prompt in a control is not text to edit. As with a page number, a first key selects the whole of it and a second one deletes it.
+function atPrompt(document: WordDocument, selection: TextSelection): TextEdit | undefined {
+  const held = heldBy(document, selection);
+  return held?.control.placeholder ? { ops: [], selection: select(held.holder, held.from - 1, held.to + 1) } : undefined;
+}
+
 export function backspace(document: WordDocument, selection: TextSelection, unit: Unit = 'letter'): TextEdit {
-  if (!isCaret(selection)) return deleteSelection(document, selection);
+  const prompt = atPrompt(document, selection);
+  if (prompt) return prompt;
+  if (!isCaret(selection)) return takeOut(document, selection);
   const { path, offset } = selection.focus, text = textOf(document, path), here = paragraphAt(document, selection);
   const step = stepFrom(text, offset, unit, -1);
   if (here && (!step || step.to <= here.start)) {
@@ -123,19 +175,21 @@ export function backspace(document: WordDocument, selection: TextSelection, unit
   }
   if (!step) return nothing(selection);
   const field = fieldEndingAt(text, step.from, step.to);
-  if (field) return whole(document, deleteText(document, select(path, field.start, field.end + 1)));
-  const edit = whole(document, backward(document, selection, unit));
+  if (field) return { ops: [], selection: select(path, field.start, field.end + 1) };
+  const edit = prompted(document, selection, whole(document, backward(document, selection, unit)));
   if (!edit.ops.length && isTableAt(text, step.from)) return intoTable(document, [...path, step.from], -1, selection);
   return edit;
 }
 
 export function deleteForward(document: WordDocument, selection: TextSelection, unit: Unit = 'letter'): TextEdit {
+  const prompt = atPrompt(document, selection);
+  if (prompt) return prompt;
   if (!isCaret(selection)) return deleteSelection(document, selection);
   const { path, offset } = selection.focus, text = textOf(document, path), step = stepFrom(text, offset, unit, 1);
   if (!step) return nothing(selection);
   const field = fieldStartingAt(text, offset, step.from);
-  if (field) return whole(document, deleteText(document, select(path, field.start, field.end + 1)));
-  const edit = whole(document, forward(document, selection, unit));
+  if (field) return { ops: [], selection: select(path, field.start, field.end + 1) };
+  const edit = prompted(document, selection, whole(document, forward(document, selection, unit)));
   if (!edit.ops.length && isTableAt(text, step.to)) return intoTable(document, [...path, step.to], 1, selection);
   return edit;
 }
@@ -146,7 +200,8 @@ const intoTable = (document: WordDocument, path: Path, direction: -1 | 1, select
   return place ? { ops: [], selection: { anchor: place, focus: place } } : nothing(selection);
 };
 
-// Fields whose result is text to edit like any other. The others are one thing: a page number, a date.
+// Fields whose result is text to edit like any other. The others are one thing: a page number, a date. So that none goes by mistake, the
+// key that would delete it selects it first.
 const EDITABLE = new Set(['HYPERLINK', 'TOC', 'TOA', 'INDEX', 'BIBLIOGRAPHY', 'FORMTEXT', 'INCLUDETEXT', 'QUOTE']);
 const isWhole = ({ embed }: Pair): boolean => embed.type === 'fieldStart' && !EDITABLE.has(fieldName((embed as FieldStart).instruction));
 
@@ -155,16 +210,3 @@ const fieldEndingAt = (text: RichText, letter: number, caret: number): Pair | un
   markersIn(text).pairs.find((pair) => pair.start <= letter && pair.end > letter && pair.end <= caret && isWhole(pair));
 const fieldStartingAt = (text: RichText, caret: number, letter: number): Pair | undefined =>
   markersIn(text).pairs.find((pair) => pair.start >= caret && pair.start < letter && pair.end >= letter && isWhole(pair));
-
-// ---- what may be edited ----
-
-// Whether the text at a selection may be changed: not in a content control that is locked, or a protected document.
-export function canEdit(document: WordDocument, selection: TextSelection): boolean {
-  const { protection } = document.settings, { path, from, to } = rangeOf(document, selection), text = textOf(document, path);
-  const { pairs } = markersIn(text);
-  const around = (type: string): Pair[] => pairs.filter(({ start, end, embed }) => embed.type === type && start < to + (from === to ? 1 : 0) && end >= from);
-  if (around('controlStart').some(({ embed }) => ['content', 'both'].includes((embed as ControlStart).lock ?? ''))) return false;
-  if (!protection?.enforced || protection.type === 'trackedChanges') return true;
-  if (protection.type === 'forms') return around('controlStart').length > 0 || around('fieldStart').some(({ embed }) => (embed as FieldStart).form !== undefined);
-  return pairs.some(({ start, end, embed }) => embed.type === 'permissionStart' && start < from && end >= to);
-}

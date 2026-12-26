@@ -28,7 +28,7 @@ export type Tool = { readonly stays?: boolean } & ( // for more than one
 
 export type Taken = Grip
   | { readonly does: 'move' }
-  | { readonly does: 'select'; readonly beside: DrawingSelection } // with a rectangle, besides what is selected already
+  | { readonly does: 'select' }            // with a rectangle, besides what is selected already
   | { readonly does: 'draw'; readonly tool: Tool; readonly way: readonly Point[] };
 
 export interface DragOptions<D> extends GripOptions {
@@ -56,7 +56,7 @@ const spanned = ([ax, ay]: Point, [bx, by]: Point): Rect => ({ x: Math.min(ax, b
 
 export function drag<D>(document: D, selection: DrawingSelection, taken: Taken, from: Point, to: Point, held: Held, options: DragOptions<D>): Dragged {
   if (taken.does === 'draw') return draw(document, selection, taken, from, to, held, options);
-  if (taken.does === 'select') return selecting(document, taken.beside, spanned(from, to), options);
+  if (taken.does === 'select') return selecting(document, selection, spanned(from, to), options);
   const [first] = placedIn(document, selection, options);
   if (!first) return { edit: { ops: [], selection } };
   if (taken.does === 'move') return moving(document, selection, minus(to, from), held, options);

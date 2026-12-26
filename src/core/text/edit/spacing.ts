@@ -62,6 +62,13 @@ export function selectGap(document: unknown, selection: TextSelection): TextSele
   return all.from !== from || all.to !== to ? select(path, all.from, all.to) : selection;
 }
 
+// What typing takes the place of: the space behind a word, which a double click selects with it, stays.
+export function withoutSpace(document: unknown, selection: TextSelection): TextSelection {
+  if (isCaret(selection)) return selection;
+  const { path, from, to } = rangeOf(document, selection), text = textOf(document, path), { inside = '', after = '' } = look(text, from, to) ?? {};
+  return /[^ ] $/.test(inside) && /^[^ ]/.test(after) && isSpace(text, to - 1) && isWords(text, from, to - 1) ? { ...selection, ...select(path, from, to - 1) } : selection;
+}
+
 // Puts words in place of what is selected, with the spaces they need: `put` does it, with `keep` letters of them after `skip`.
 // They are selected afterwards.
 export function putWords<D>(document: D, selection: TextSelection, words: string, put: (document: D, selection: TextSelection, skip: number, keep: number) => TextEdit): TextEdit {

@@ -208,6 +208,12 @@ test('a table gets and loses columns, and its filter with it', () => {
   });
 });
 
+test('a filter that only some cells are pushed out of keeps its criteria where they are', () => {
+  const filter = { range: 'B2:C9', columns: { 0: { type: 'top' as const, count: 3 } } }, book = workbook([sheet('S', {}, { filter })]);
+  expect(edited(book, { insert: 'columns', at: 0, count: 1, within: [1, 3] }).sheets[0]!.filter).toEqual(filter);
+  expect(edited(book, { insert: 'columns', at: 0, count: 1, within: [1, 8] }).sheets[0]!.filter).toEqual({ ...filter, range: 'C2:D9' });
+});
+
 test('a table stays as it is when one of its cells is moved away', () => {
   const book = workbook([
     sheet('S', {}, { tables: [{ id: 't', name: 'T', range: 'A1:B3', columns: [{ name: 'a' }, { name: 'b' }] }] }),

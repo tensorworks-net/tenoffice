@@ -189,8 +189,14 @@ test('small text stands over the word as its alignment and height say', () => {
 });
 
 test('the letters below small text have their own size', () => {
-  const width = (size?: number) => places(paragraph([embedded({ type: 'ruby', base: richText([paragraph([run('base', size ? { size } : {})])]), text: richText('r'), size: 5 } as never), run('x')]))[0];
-  expect([width(), width(20)]).toEqual([['30,10 x'], ['50,20 x']]);
+  const place = (size?: number) => {
+    const ruby = { type: 'ruby', base: richText([paragraph([run('base', size ? { size } : {})])]), text: richText('r'), size: 5 } as never;
+    const layout = lay(wordDocument([paragraph([embedded(ruby), run('x')])])), found: number[] = [];
+    const walk = (items: readonly Item[]): void => { for (const item of items) if (item.type === 'group') walk(item.items); else if (item.type === 'text' && item.text === 'x') found.push(item.x); };
+    walk(paintPage(layout.context, layout.pages[0]!).scene);
+    return found;
+  };
+  expect([place(), place(20)]).toEqual([[30], [50]]);
 });
 
 test('a break after which the text goes on below what floats', () => {

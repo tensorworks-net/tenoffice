@@ -100,6 +100,11 @@ describe('cells', () => {
     expect(insertCells(tables, at('A1'), 'down').ops).toEqual([]);
     expect(first(tables, insertCells(tables, at('A1:B1'), 'down')).tables![0]!.range).toBe('A6:B8');
   });
+  test('do not push a table onto cells that are filtered', () => {
+    const tables = workbook([sheet('S', { A1: 'a', B1: 'b' }, { tables: [table], filter: { range: 'C2:C5' } })]);
+    expect(insertCells(tables, at('A1:A3'), 'right').ops).toEqual([]);
+    expect(first(tables, insertCells(tables, at('A1:A5'), 'right')).tables![0]!.range).toBe('B1:C3');
+  });
   test('in a table are whole rows of it', () => {
     const from = workbook([sheet('S', { A1: 'a', B1: 'b', A2: 1, B2: '=A2*2', A3: 2, B3: '=A3*2', C3: 'beside' }, { tables: [table] })]);
     const edit = insertCells(from, at('A3'), 'down'), result = first(from, edit);

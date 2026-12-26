@@ -3,6 +3,7 @@ import type { ShapeText } from '../drawing/ooxml/text.ts';
 import type { DiagramFrame, Drawing, DrawingTableStyle, Shape, TableFrame } from '../drawing/model.ts';
 import type { Theme } from '../drawing/theme.ts';
 import type { DataValue } from '../chart/model.ts';
+import type { Controls } from './controls.ts';
 import type { ReadOptions } from '../document/document.ts';
 import type { CharacterProps, ParagraphProps } from '../text/properties.ts';
 import type { RichText } from '../text/text.ts';
@@ -24,6 +25,7 @@ export interface OdfInput {
   readonly text: (element: XmlElement, style: OdfStyle | undefined, input: OdfInput, width?: number) => ShapeText; // the paragraphs in a shape or cell. The shape's width, for tables in it
   readonly cells?: (formula: string) => readonly DataValue[] | undefined; // what cells of the workbook hold, for charts
   readonly usualStyle?: (placeholder: string | undefined) => OdfStyle | undefined; // what drawings are based on that name no common style
+  readonly controls?: Controls;            // what the form controls among the drawings are
   readonly depth?: number;                 // of groups in groups around what is read
   readonly framesText?: boolean;           // frames are those of a text document: they have borders, not strokes, and nothing from the default style of drawings
   readonly asksForNumbers?: boolean;       // OpenOffice 2: paragraphs in lists only have bullets and numbers if text:enable-numbering is true

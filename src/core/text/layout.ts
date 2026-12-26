@@ -32,6 +32,7 @@ export interface TextStyle {
   readonly background?: Paint;             // highlight or shading
   readonly border?: BorderLine & { readonly paint: Paint };
   readonly caps?: 'small' | 'all';
+  readonly smallCapitals?: number;         // how large the small ones are, as a fraction: blanks among them too then, as in Word. Absent: 0.8
   // Super- and subscript: points up, and size as a fraction. With `withinLine` no further up than to where the letters would
   // reach at their full size, so that the line does not become higher.
   readonly shift?: { readonly raise: number; readonly scale: number; readonly withinLine?: boolean };
@@ -103,8 +104,9 @@ export interface LayoutParagraph {
   readonly autoSpaceNumbers?: boolean;
   readonly verticalAlign?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
   // Word's document grid. Lines are as many pitches high as they need. With `characters` lines are divided into units of that
-  // width: a letter of East Asia stands in the middle of one, other text in the middle of as many as it needs.
-  readonly grid?: { readonly pitch: number; readonly characters?: number };
+  // width: a letter of East Asia stands in the middle of one, other text in the middle of as many as it needs, and indents
+  // and tabs lead to the next one. With `fills` the units are as much wider as it takes for whole ones to fill the lines.
+  readonly grid?: { readonly pitch: number; readonly characters?: number; readonly fills?: boolean };
   readonly hyphenate?: (word: string, language?: string) => readonly number[]; // where a word may be broken
   // Words are left whole if less than `zone` stays empty at the end of the line then (Word has 18 points unless told
   // otherwise), and after so many lines in a row that end with a broken word. At least so many letters stay before a hyphen
@@ -143,9 +145,9 @@ export interface LineCompatibility {
   readonly gapBesideHangul?: boolean;      // `autoSpaceLatin` and `autoSpaceNumbers` are also for Korean: Word unless told otherwise
   readonly shrinkSpaces?: boolean;         // justified lines may squeeze their spaces to take in one more word (Word 2013 on)
   readonly expandBrokenLines?: boolean;    // justify also lines that end in a line break: Word unless told otherwise
-  readonly tabsPastMargin?: boolean;       // tab stops beyond the end of the line count: Word up to 2010
-  // Tabs as Word has them: a word that does not fit behind one takes it along to the next line, and a stop beyond the margin
-  // is at the end of the line, unless `tabsPastMargin`.
+  readonly tabsPastMargin?: boolean;       // tab stops beyond the end of the line count: Word up to 2010. `false`: text that would end or be centered at one ends with the line
+  readonly tabsFillLine?: boolean;         // a tab to a stop beyond the end of the line takes the rest of it, and only what follows goes on in the next: Writer
+  // Tabs as Word has them: a word that does not fit behind one takes it along to the next line.
   readonly wordTabs?: boolean;
   readonly balanceSpaces?: boolean;        // a space beside a letter of East Asia is half as wide as such a letter
 }

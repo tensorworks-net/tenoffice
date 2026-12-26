@@ -27,17 +27,22 @@ export function sizeOfObject(context: Context, embed: WordEmbed, style: TextStyl
 
 const NONE = { top: 0, right: 0, bottom: 0, left: 0 };
 const overhangOf = ({ overhang, drawing: { frame } }: InlineDrawing): NonNullable<InlineDrawing['overhang']> => (frame ? reachFrom(frame, overhang) : overhang) ?? NONE;
+// In Writer the margins of a drawing count in a line, too.
+function sidesOf({ countsMargins }: Context, embed: InlineDrawing): NonNullable<InlineDrawing['overhang']> {
+  const sides = overhangOf(embed), { margin } = embed;
+  return countsMargins && margin ? { top: sides.top + margin.top, right: sides.right + margin.right, bottom: sides.bottom + margin.bottom, left: sides.left + margin.left } : sides;
+}
 
 // A rule takes all of the line, wherever in it it is drawn.
 function drawingExtents(context: Context, embed: InlineDrawing, column: number, facts: PageFacts): Extents {
-  const { top, right, bottom, left } = overhangOf(embed),
+  const { top, right, bottom, left } = sidesOf(context, embed),
     { width, height } = context.drawingSize(embed, facts, column - left - right);
   return { width: embed.rule ? Math.max(column, 0) : width + left + right, ascent: height + top + bottom, descent: 0 };
 }
 
 // Where a drawing is in the room it has in its line.
 export function drawingInLine(context: Context, embed: InlineDrawing, box: Rect, facts: PageFacts): Rect {
-  const { left, top, right } = overhangOf(embed), { rule } = embed;
+  const { left, top, right } = sidesOf(context, embed), { rule } = embed;
   const { width, height } = context.drawingSize(embed, facts, box.width - left - right);
   if (!rule) return { x: box.x + left, y: box.y + top, width, height };
   const own = rule.percent !== undefined ? box.width * rule.percent : width ? Math.min(width, box.width) : box.width;

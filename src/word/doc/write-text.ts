@@ -4,7 +4,7 @@ import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
-import { withEditedCharts } from '../../core/drawing/object-charts.ts';
+import { forOffice } from '../../core/drawing/object-charts.ts';
 import { equal } from '../../core/equal.ts';
 import { toLinear } from '../../core/math/linear/write.ts';
 import { equationIn } from '../../core/math/omml.ts';
@@ -309,7 +309,7 @@ export class TextWriter {
         return;
       case 'drawing': {
         // Where nothing can stand beside the text, pictures stand in it.
-        const inline = embed as InlineDrawing, drawing = { ...inline, drawing: withEditedCharts(inline.drawing) }, canFloat = this.drawings.canFloat(drawing, name), isInLine = !drawing.anchor || !canFloat;
+        const inline = embed as InlineDrawing, drawing = { ...inline, drawing: forOffice(inline.drawing) }, canFloat = this.drawings.canFloat(drawing, name), isInLine = !drawing.anchor || !canFloat;
         const at = isInLine ? this.drawings.inline(drawing) : undefined, object = isInLine ? this.drawings.object(drawing.drawing) : undefined;
         if (object) {
           // An embedded document: its number stands at the separator, its picture after it.

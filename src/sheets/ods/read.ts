@@ -7,6 +7,7 @@ import { limit } from '../../core/limits.ts';
 import { append } from '../../core/lists.ts';
 import { parseAddress } from '../../core/odf/addresses.ts';
 import { drawingIds, type OdfInput } from '../../core/odf/context.ts';
+import { controlsIn } from '../../core/odf/controls.ts';
 import { readFonts } from '../../core/odf/fonts.ts';
 import { keepElement } from '../../core/odf/kept.ts';
 import { OdfMediaReader } from '../../core/odf/media.ts';
@@ -126,9 +127,9 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
     names.push(...readNames(table, books, sheet), ...printNames(sheet, attributes['table:print-ranges'], reader.headerRows, reader.headerColumns));
 
     drawn.push(() => {
-      const places = new Places(sheet), comments: CellComment[] = [], shapes: { readonly z: number; readonly shape: SheetDrawing }[] = [];
+      const places = new Places(sheet), input: OdfInput = { ...drawing, controls: controlsIn(table) }, comments: CellComment[] = [], shapes: { readonly z: number; readonly shape: SheetDrawing }[] = [];
       const add = (element: XmlElement, cell?: { readonly row: number; readonly column: number }): void => {
-        const shape = readSheetDrawing(element, drawing, places, cell);
+        const shape = readSheetDrawing(element, input, places, cell);
         if (shape) shapes.push({ z: integer(element.attributes['draw:z-index']) ?? 0, shape });
       };
       for (const { element, row, column } of reader.held) {

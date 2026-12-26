@@ -35,18 +35,20 @@ const byBrowser = (session: CDPSession): Tell => async (type, at) => {
   await session.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
 };
 
-// Each finger goes on telling the element where it came down, as in a browser.
+// Each finger goes on telling the element where it came down, as in a browser. WebKit on a desktop tells listeners of touches, but has
+// nothing to make them with.
 const byHand = (page: Page): Tell => async (type, at) => {
   await page.evaluate(({ type, at }) => {
-    const state = (globalThis as { fingers?: Map<number, Touch> }).fingers ??= new Map<number, Touch>();
-    const before = new Map(state), changed: Touch[] = [];
+    type Down = Pick<Touch, 'identifier' | 'target' | 'clientX' | 'clientY'>;
+    const state = (globalThis as { fingers?: Map<number, Down> }).fingers ??= new Map<number, Down>();
+    const before = new Map(state), changed: Down[] = [];
     for (const [identifier, [clientX, clientY]] of at.entries()) {
-      const target = before.get(identifier)?.target ?? document.elementFromPoint(clientX, clientY)!, touch = new Touch({ identifier, target, clientX, clientY });
+      const target = before.get(identifier)?.target ?? document.elementFromPoint(clientX, clientY)!, touch: Down = { identifier, target, clientX, clientY };
       if (type !== 'touchEnd') { if (!before.has(identifier) || type === 'touchMove') changed.push(touch); state.set(identifier, touch); }
     }
     if (type === 'touchEnd') for (const [identifier, touch] of before) if (identifier >= at.length) { changed.push(touch); state.delete(identifier); }
     const target = changed[0]?.target, touches = [...state.values()];
     if (type === 'touchStart') target?.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
-    target?.dispatchEvent(new TouchEvent(type.toLowerCase(), { touches, targetTouches: touches, changedTouches: changed, bubbles: true, cancelable: true, composed: true }));
+    target?.dispatchEvent(Object.assign(new Event(type.toLowerCase(), { bubbles: true, cancelable: true, composed: true }), { touches, targetTouches: touches, changedTouches: changed }));
   }, { type, at });
 };

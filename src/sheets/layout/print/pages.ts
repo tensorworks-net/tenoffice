@@ -179,7 +179,7 @@ function paintPage(
       const drawings = drawingsIn(sheet, geometry, rect).filter(({ item }) => item.printed !== false);
       const isRepeated = (cells.rows.titles && r === 0) || (cells.columns.titles && c === 0);
       const tags = isRepeated ? undefined : tagsOf(sheet, range, titles); // titles were read on the page where they belong
-      const painted = paintCells(workbook, index, range, environment, { ...options, ...(tags && { tags }) }, geometry);
+      const painted = paintCells(workbook, index, range, environment, { ...options, within: rect, ...(tags && { tags }) }, geometry);
       const scene: Item[] = [
         ...(painted.length ? [{ type: 'group', items: painted, tag: tags ? tableTag(sheet) : ASIDE } as const] : []),
         ...(drawings.length && !page.draft ? printed(paintDrawings(workbook, index, drawings, geometry, environment), page) : []),

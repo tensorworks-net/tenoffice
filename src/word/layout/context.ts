@@ -68,7 +68,9 @@ export class Context {
   readonly narrowestGap: number;           // that text goes into, beside what floats
   readonly breaksFloatingTables: boolean;
   readonly addsBelowBoxes: boolean;        // what a multiple of the line height adds to the last line of a paragraph is below its borders, as Writer has it
-  readonly alignsAsWriter: boolean;        // drawings are aligned with their margins, and with all the height of a paragraph, not with its top
+  readonly countsMargins: boolean;         // drawings have their margins also in a line and where they are aligned; and that with all the height of a paragraph, not with its top: Writer
+  readonly spacesColumns: boolean;         // columns below other text all begin below the space above their first paragraph, and the space below their last one is below all: Writer
+  readonly countsAcrossBreaks: boolean;    // after a page break the space above a paragraph is less by that below the last one, but in Writer
   readonly textGoesOnBeside: boolean;      // beside a floating table that is broken: else it is on the page with the last of it
   readonly keepsWordsOnPage: boolean;      // a line that ends in a divided word is not the last on a page
   readonly pageless: boolean;              // see `stretch.ts`
@@ -87,7 +89,9 @@ export class Context {
     const older = isOlder(source.document.settings);
     this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = this.rowsLeaveOutMargins = older;
     this.narrowestGap = textRules === 'writer' ? NARROWEST_IN_WRITER : older ? NARROWEST_ONCE : NARROWEST;
-    this.addsBelowBoxes = this.alignsAsWriter = textRules === 'writer';
+    this.addsBelowBoxes = this.countsMargins = textRules === 'writer';
+    this.spacesColumns = textRules === 'writer';
+    this.countsAcrossBreaks = !this.spacesColumns;
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
     this.pageless = source.options.pageless !== undefined;
     this.keepsWordsOnPage = isOn(compatibility.useWord2013TrackBottomHyphenation) && !isOn(compatibility.allowHyphenationAtTrackBottom);

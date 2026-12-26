@@ -49,14 +49,15 @@ export async function through({ data, app, format, name }: Try, say: (said: Said
   const step = async <T>(name: string, run: () => T | Promise<T>, allowed: (error: DocumentError) => boolean = () => false): Promise<T | undefined> => {
     say({ step: name });
     const start = process.cpuUsage(), before = process.memoryUsage.rss();
-    let result: T | undefined, wrong: string | undefined;
+    let result: T | undefined, wrong: string | undefined, isRefused = false;
     try { result = await run(); } catch (error) {
       // What `openFile` made of it is no excuse here: somewhere a limit is missing.
       if (error instanceof DocumentError && error.message.endsWith(TOO_MUCH)) wrong = where(error.cause);
-      else if (!(error instanceof DocumentError && allowed(error))) wrong = where(error);
+      else if (error instanceof DocumentError && allowed(error)) isRefused = true;
+      else wrong = where(error);
     }
     const { user, system } = process.cpuUsage(start), ms = (user + system) / 1000, mb = (process.memoryUsage.rss() - before) / 2 ** 20;
-    say({ step: name, took: `${ms.toFixed(0)} ms, ${mb.toFixed(0)} MB more${wrong ? '' : result === undefined ? ', refused' : ''}` });
+    say({ step: name, took: `${ms.toFixed(0)} ms, ${mb.toFixed(0)} MB more${isRefused ? ', refused' : ''}` });
     if (wrong) say({ step: name, wrong });
     if (ms > SLOW) say({ step: name, wrong: `slow: ${(ms / 1000).toFixed(0)} s` });
     if (mb > MUCH) say({ step: name, wrong: `much memory: ${(mb / 100).toFixed(0)}00 MB` });

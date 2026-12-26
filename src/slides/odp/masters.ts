@@ -88,7 +88,7 @@ export class Masters {
   }
 
   #read(element: XmlElement, id: string): MasterPage {
-    const { attributes } = element, name = attributes['style:name'] ?? '', reader = new PageReader(this.#book, this.#styles, '', name), styles = this.#styles, { texts } = reader, { defaultText } = this.#book;
+    const { attributes } = element, name = attributes['style:name'] ?? '', reader = new PageReader(this.#book, this.#styles, '', name, element), styles = this.#styles, { texts } = reader, { defaultText } = this.#book;
     const named = (what: string): OdfStyle | undefined => styles.find('presentation', `${name}-${what}`), elements = drawingsOf(element), holds = (kind: string): XmlElement | undefined => elements.find((one) => one.attributes['presentation:class'] === kind);
     const ink = (reader.ink = inkOn(pageLook(element, styles).look, styles) ?? inkIn(named('background'), styles) ?? 'tx1');
     const styleFor = (what: string, holder: XmlElement | undefined): ListStyle => {

@@ -10,7 +10,7 @@ import type { Table, WordDocument } from '../../model.ts';
 import { cellsIn, selectedCells, type SelectedCells } from '../cells.ts';
 import { isHalf, repair } from '../check.ts';
 import { acceptRevisions } from '../revisions.ts';
-import { deleteSelection } from '../text.ts';
+import { takeOut } from '../text.ts';
 import { onlyNeeded } from './content.ts';
 
 // What has been copied, if it is words and nothing else: they get the spaces they need where they go.
@@ -35,7 +35,7 @@ function withFields(text: RichText, from: number, to: number): { readonly from: 
 const holds = (text: RichText, from: number, to: number): boolean => [...piecesIn(text, from, to)].some(({ embed }) => !embed || !isMarker(embed));
 
 export function cut(document: WordDocument, selection: TextSelection): { readonly fragment: Fragment | undefined; readonly edit: TextEdit } {
-  return { fragment: copy(document, selection), edit: deleteSelection(document, selectGap(document, selection)) };
+  return { fragment: copy(document, selection), edit: takeOut(document, selectGap(document, selection)) };
 }
 
 // The rectangle that is selected, as a table.

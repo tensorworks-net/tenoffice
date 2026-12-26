@@ -4,6 +4,7 @@ import { readOdfProperties } from '../../core/document/odf-properties.ts';
 import { limit } from '../../core/limits.ts';
 import { formatCode } from '../../core/odf/data-styles.ts';
 import { drawingIds } from '../../core/odf/context.ts';
+import { controlsIn } from '../../core/odf/controls.ts';
 import { readFill } from '../../core/odf/fills.ts';
 import { OdfMediaReader } from '../../core/odf/media.ts';
 import { OdfFile } from '../../core/odf/package.ts';
@@ -59,8 +60,8 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
     repeats: { left: Math.min(MOST_REPEATED, limit('repeated')) }, lists, comments, count, marksNumbers: configuration.get('ApplyParagraphMarkFormatToNumbering') === true, countsFrom: configuration.size && configuration.get('UseFormerObjectPositioning') !== false ? 'gap' : 'space', room: () => pages.room, changes: readChanges([...inHeaders, ...(changes ? [changes] : [])]), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
     fields: { format: (style) => formatCode(style, content), isUserField: (name) => fields.has(name) }, empty: new Set(),
   };
-  const id = drawingIds(), input = (part: 'content' | 'master'): OdtInput => ({
-    file, media, warn, shared, framesText: true, styles: part === 'content' ? content : master, look: looks[part], id, text: (element, style, own, width) => new TextReader(input(part)).shapeText(element, style, own, width),
+  const id = drawingIds(), controls = controlsIn(root), input = (part: 'content' | 'master'): OdtInput => ({
+    file, controls, media, warn, shared, framesText: true, styles: part === 'content' ? content : master, look: looks[part], id, text: (element, style, own, width) => new TextReader(input(part)).shapeText(element, style, own, width),
   });
 
   const theme = readTheme(content.default('loext:theme')), only = { styles, defaults, listDefinitions: {}, lists: {}, settings: { compatibility: { compatibilityMode: '15' } }, theme } as unknown as WordDocument;
@@ -119,7 +120,7 @@ function olderSpacing(configuration: ReadonlyMap<string, unknown>): Settings['ol
   if (!configuration.size) return { ...below, ...emptySides };
   const found: NonNullable<Settings['olderSpacing']> = {
     ...below, ...emptySides,
-    ...(configuration.get('AddParaTableSpacingAtStart') === false && { noneAtStart: true }), ...(!is('PropLineSpacingShrinksFirstLine') && { fullFirstLines: true }),
+    ...(configuration.get('AddParaTableSpacingAtStart') === false && { noneAtStart: true }), ...(is('TabOverMargin') && { tabsPastMargin: true }), ...(!is('TabOverflow') && { tabsBreakLines: true }), ...(!is('PropLineSpacingShrinksFirstLine') && { fullFirstLines: true }),
     ...(!is('AddParaSpacingToTableCells') ? { belowCellText: 'nothing' } : !is('AddParaLineSpacingToTableCells') && { belowCellText: 'space' }), ...(configuration.get('UseFormerLineSpacing') !== false && { linesAbove: true }),
   };
   return Object.keys(found).length ? found : undefined;

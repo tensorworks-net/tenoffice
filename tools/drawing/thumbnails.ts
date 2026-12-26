@@ -80,7 +80,7 @@ function oldThumbnail(summary: Uint8Array | undefined): Media | undefined {
 }
 
 async function firstPage(data: Uint8Array, name: string) {
-  const { document: whole, ...opened } = await openDocument(data, name), document = whole.kind === 'word' ? { ...whole, background: undefined, backgroundFill: undefined } as typeof whole : whole; // Word leaves it out
+  const { document: whole, ...opened } = await openDocument(data, name), document = opened.app === 'word' ? { ...whole, background: undefined, backgroundFill: undefined } as typeof whole : whole; // Word leaves it out
   const own = fontsFor(document, fonts), [page] = await pagesOf({ document, ...opened }, { fonts: own, fileName: basename(name) });
   return page && { document, page: page.scene, ours: await painted(page, document.media, SHARP * width, own) };
 }

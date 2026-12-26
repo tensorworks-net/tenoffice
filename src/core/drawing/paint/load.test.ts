@@ -45,15 +45,15 @@ test('it is known at once whether an edit has brought in something new', async (
 });
 
 test('charts are found in groups, and diagrams need shapes of all kinds unless they have been drawn', async () => {
-  expect(await loaded([{ type: 'group', children: [{ type: 'chart', chart: {} }] }])).toEqual(['charts']);
-  expect(await loaded([{ type: 'diagram' }, { type: 'chart', chart: {} }])).toEqual(['charts', 'diagrams', 'presets']);
+  expect(await loaded([{ type: 'group', children: [{ type: 'chart', chart: {} }] }])).toEqual(['chartText', 'charts']);
+  expect(await loaded([{ type: 'diagram' }, { type: 'chart', chart: {} }])).toEqual(['chartText', 'charts', 'diagrams', 'presets']);
   expect(await loaded([{ type: 'diagram', shapes: [shape('rect')] }])).toEqual([]);
 });
 
 test('an embedded chart is a picture until it is edited, and has to be painted then', async () => {
   const chart = createChart('column', { series: [{ values: { values: [1] } }] }), object = { type: 'object', id: '1', ...shownBy(chart) };
   expect(await loaded([object])).toEqual([]);
-  expect(await loaded([{ ...object, chart: { ...chart, title: {} } }])).toEqual(['charts']);
+  expect(await loaded([{ ...object, chart: { ...chart, title: {} } }])).toEqual(['chartText', 'charts']);
 });
 
 test('equations are found in the text of shapes', async () => {
@@ -68,7 +68,7 @@ test('an edit that brings in a chart is seen, and the rest is not looked at agai
   let looks = 0;
   const old = new Proxy(shape('rect'), { ownKeys: (target) => { looks++; return Reflect.ownKeys(target); } });
   expect(await loaded([old])).toEqual([]);
-  expect(await loaded([old, { type: 'chart', chart: {} }])).toEqual(['charts']);
+  expect(await loaded([old, { type: 'chart', chart: {} }])).toEqual(['chartText', 'charts']);
   expect(looks).toBe(1);
 });
 

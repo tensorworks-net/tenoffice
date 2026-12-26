@@ -28,6 +28,13 @@ test('letters, in place of what is selected as well', () => {
   expect(keyed(words, select([], 1, 11), ['', 'x|']).said).toBe('ox|o');
 });
 
+test('a word that was selected with the space behind it leaves that', () => {
+  const text = { blocks: [paragraph('one two three')] };
+  expect(keyed(text, select([], 4, 8), ['', 'x|'], ['', 'y|']).said).toBe('one xy| three');
+  expect(keyed(text, select([], 5, 8), ['', 'x|']).said).toBe('one tx|three');
+  expect(keyed(text, select([], 7, 8), ['', 'x|']).said).toBe('one twox|three');
+});
+
 test('an accent and the letter it is for', () => {
   expect(keyed(words, caret([], 12), ['', '\u00b4|'], ['\u00b4', '\u00e9|']).said).toBe('one helo\ntwo\u00e9|');
 });

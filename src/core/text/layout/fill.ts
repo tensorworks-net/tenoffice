@@ -87,8 +87,20 @@ export class Filler {
 
   fill(from: Cursor, options: FillOptions): Filled {
     const filled = this.fillLine(from, options), unit = this.paragraph.grid?.characters;
-    if (unit) return { ...filled, placed: centered(filled.placed, unit, options.start) };
+    if (unit) return { ...filled, placed: centered(filled.placed, unit, options.start, filled.ends ? 'ends' : this.goesOnAt(filled.next) ? 'goesOn' : undefined) };
     return filled.tight === undefined ? filled : this.tightened(filled, filled.tight);
+  }
+
+  // Where the unit of the grid begins that a place is in, or the next one. Without a grid the place itself.
+  inUnits(x: number): number {
+    const unit = this.paragraph.grid?.characters;
+    return unit ? Math.ceil(x / unit - 0.01) * unit : x;
+  }
+
+  // Whether the next line begins with what is no letter of East Asia.
+  private goesOnAt({ index }: Cursor): boolean {
+    const piece = this.analysis.pieces[index];
+    return piece !== undefined && isLatin(piece);
   }
 
   private fillLine(from: Cursor, options: FillOptions): Filled {
@@ -107,7 +119,7 @@ export class Filler {
       if (item.kind === 'tab') {
         // One that leads past the end goes on the next line, but for the first of a line, which has to go somewhere.
         const tab = this.nextTab(x, index, options)
-          ?? (placed.length || options.goesOn ? undefined : { x: Math.max(x, limit), stop: { at: limit } });
+          ?? ((placed.length && !this.paragraph.compatibility?.tabsFillLine) || options.goesOn ? undefined : { x: Math.max(x, limit), stop: { at: limit } });
         if (!tab) return { placed, end: endOf(placed, start), next: { index } };
         placed.push({ piece, index, x, width: tab.x - x, tab: tab.stop });
         x = tab.x;
@@ -118,7 +130,7 @@ export class Filler {
       const width = piece.width + (previous?.item === item ? piece.join : 0);
       if (previous) x += piece.gap;
       if (unit && previous && previous.item.eastAsian !== item.eastAsian) x = start + Math.ceil((x - start) / unit - 0.01) * unit;
-      if (piece.space || item.kind === 'mark' || x + width <= limit - between * item.style.size + TOLERANCE) {
+      if (piece.space || item.kind === 'mark' || x + width + this.roomAfter(index) <= limit - between * item.style.size + TOLERANCE) {
         if (piece.space && kept) between += kept;
         placed.push({ piece, index, x, width });
         x += width;
@@ -146,6 +158,13 @@ export class Filler {
       return done(this.breakLine(placed, piece, index, x, limit, options));
     }
     return done({ placed, end: endOf(placed, start), next: { index: pieces.length }, ends: 'paragraph' });
+  }
+
+  // In a paragraph that runs left to right, Word gives the space after a right-to-left word room at the end of a line, too
+  // (word-stops-rtl-ends in tools/reference/word.ts).
+  private roomAfter(index: number): number {
+    const next = this.analysis.pieces[index + 1];
+    return next?.space && next.item.level % 2 && !this.analysis.baseLevel && this.paragraph.compatibility?.breaks !== 'unicode' ? next.width : 0;
   }
 
   // Full-width punctuation gives up some of its empty half if a letter more fits into the line for it, justified or not.
@@ -378,7 +397,12 @@ export class Filler {
   // ---- tabs ----
 
   // Where the text after a tab at `x` goes, or undefined if that is on the next line.
-  private nextTab(x: number, index: number, { limit, edge, first, goesOn }: FillOptions): NextTab | undefined {
+  private nextTab(x: number, index: number, options: FillOptions): NextTab | undefined {
+    const tab = this.tabFrom(x, index, options);
+    return tab && (tab.stop.align ?? 'start') === 'start' && this.paragraph.grid?.characters ? { ...tab, x: this.inUnits(tab.x) } : tab;
+  }
+
+  private tabFrom(x: number, index: number, { limit, edge, first, goesOn }: FillOptions): NextTab | undefined {
     const { inline } = this.analysis.pieces[index]!.item;
     const stop = 'tab' in inline ? inline.tab : this.stopAfter(x, first);
     const align = stop.align ?? 'start';
@@ -390,7 +414,7 @@ export class Filler {
       : { x: Math.max(x, stop.at), stop, ...(stop.at > limit && { end: edge }) };
     const whole = this.widthAfter(index + 1), before = align === 'decimal' ? this.widthAfter(index + 1, this.pointAfter(index + 1)) : whole;
     // A stop past the edge is where the line ends, and what stands at it ends there.
-    const isPast = stop.at > edge + TOLERANCE && compatibility?.wordTabs && !compatibility.tabsPastMargin;
+    const isPast = stop.at > edge + TOLERANCE && compatibility?.tabsPastMargin === false;
     const place = isPast ? limit - whole : align === 'center' ? Math.min(stop.at - before / 2, Math.max(limit, edge, stop.at) - before) : stop.at - before;
     // Text that has no room before a stop beyond the indent goes on to the edge.
     if (place < x - TOLERANCE) return { x, stop, ...(stop.at > limit && !isPast && { end: edge }) };
@@ -444,8 +468,8 @@ const wordStart = (placed: readonly Placed[], { breakBefore }: Piece): number =>
 // where its first number ends if that comes before: "12%" before the %, "12, 34" behind the comma, "1 234.5" behind the 1.
 // Less than 0 if there is neither.
 function decimalPoint(text: string, language = 'en'): number {
-  const first = text.indexOf(decimalSign(language)), match = /\d[\d.,\u00a0\u202f'’]*/.exec(text);
-  const end = match ? match.index + match[0].replace(/[\u00a0\u202f'’]+$/, '').length : Infinity;
+  const first = text.indexOf(decimalSign(language)), match = /\d(?:[\u00a0\u202f'’]*[\d.,])*/.exec(text);
+  const end = match ? match.index + match[0].length : Infinity;
   return first >= 0 && first < end ? first : match ? end : -1;
 }
 
@@ -462,16 +486,18 @@ function decimalSign(language: string): string {
 }
 
 // Text in units of a grid: a stretch of other text than that of East Asia, which begins with a unit, is moved to the middle of
-// those it takes up. Text that runs from the right stays at their beginning.
-function centered(placed: readonly Placed[], unit: number, start: number): readonly Placed[] {
+// those it takes up, but not if it goes on in the next line. Text that runs from the right stays at their beginning.
+const isLatin = ({ item }: Piece): boolean => item.kind === 'text' && item.shows === undefined && !item.eastAsian && !item.level;
+function centered(placed: readonly Placed[], unit: number, start: number, after: 'ends' | 'goesOn' | undefined): readonly Placed[] {
   const result = [...placed];
   for (let i = 0; i < placed.length; i++) {
-    const isOther = ({ piece: { item } }: Placed): boolean => item.kind === 'text' && !item.eastAsian && !item.level;
-    if (!isOther(placed[i]!)) continue;
+    if (!isLatin(placed[i]!.piece)) continue;
     let last = i;
-    while (last + 1 < placed.length && isOther(placed[last + 1]!)) last++;
-    // spaces count, but not at the end of the line
-    const end = last + 1 < placed.length ? placed[last]!.x + placed[last]!.width : endOf(placed.slice(i), placed[i]!.x);
+    while (last + 1 < placed.length && isLatin(placed[last + 1]!.piece)) last++;
+    const isLast = last === placed.length - 1;
+    if (isLast && after === 'goesOn') break;
+    // spaces count, but not at the end of a line that goes on
+    const end = !isLast || after === 'ends' ? placed[last]!.x + placed[last]!.width : endOf(placed.slice(i), placed[i]!.x);
     const by = (Math.ceil((end - start) / unit - 0.01) * unit - (end - start)) / 2;
     if (by > 0) for (let k = i; k <= last; k++) result[k] = { ...placed[k]!, x: placed[k]!.x + by };
     i = last;

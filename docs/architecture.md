@@ -133,7 +133,10 @@ The others are constants (`MOST…`, `DEEPEST`, `LONGEST`) beside the code that 
 documents have, and what is beyond them is left out, mostly with a warning: 100 groups in groups, 100 styles based on each
 other, 60 tables in tables in RTF, 200 elements of an equation in one another, 20 fields in fields, 20,000 repeated cells in
 the tables of an OpenDocument text, 1024 columns of such a table, 4 million cells filled by array formulas and spills, 8 million
-points of charts without a value, 1 million cells in a table of HTML. What is shown has its own: 32,767 letters of a cell, 2
+points of charts without a value, 1 million cells in a table of HTML. Parts can also be there once and be used
+thousands of times, a slide or a chart: what is read again may come to 8 MB and 8 times what is there (`Repeats` in
+`core/package/room.ts`), and beyond that the file is refused, as are old binary files whose pictures lie in one another (`Room`) and
+passwords that would take minutes to try. What is shown has its own: 32,767 letters of a cell, 2
 million of a paragraph, shadows of 400 points, 33 million pixels of a drawing within a PDF. Entities that XML declares
 itself are never expanded. Should an engine run out of stack all the same, or a text become longer than it can have, `read` says that
 the file is damaged, with the engine's error as the `cause`.

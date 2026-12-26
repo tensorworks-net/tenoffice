@@ -99,6 +99,18 @@ describe('selecting', () => {
     expect(hand.drag([280, 280], [420, 360], { shiftKey: true }).selected).toEqual(['0', '1']);
   });
 
+  test('and besides that what was selected, unless another has deleted it meanwhile', () => {
+    const hand = new Hand(two).click([350, 320]);
+    hand.drag([80, 80], [210, 160], { shiftKey: true });
+    expect(hand.selected).toEqual(['1', '0']);
+    hand.click([350, 320]).tell([80, 80], 'down', { shiftKey: true });
+    hand.page = { shapes: [two.shapes[0]!] };
+    hand.selection = { drawings: [] };     // as the editor maps it
+    hand.tell([210, 160], 'drag', { shiftKey: true });
+    hand.tell([210, 160], 'up', { shiftKey: true });
+    expect(hand.selected).toEqual(['0']);
+  });
+
   test('beside the drawings it is not up to the pointer where text or cells are', () => {
     const hand = new Hand(two, { rectangle: false }).click([150, 120]);
     expect(hand.tell([10, 10], 'down')).toBeUndefined();
@@ -195,6 +207,24 @@ describe('the handles', () => {
     expect(grip!.at).toEqual([150, 80]);
     expect(new Hand(two).click([150, 120]).drag([150, 80], [300, 125]).frame().rotation).toBeCloseTo(90, 5);
     expect(new Hand(two).click([150, 120]).drag([150, 80], [297, 140], { shiftKey: true }).frame().rotation).toBeCloseTo(90, 5);
+  });
+
+  test('two fingers size it, move it with their middle and turn it once they mean to', () => {
+    const hand = new Hand(two).click([150, 120]), pinch = (from: readonly [At, At], to: readonly [At, At]): boolean => {
+      const { page, pointer } = hand, down = pointer.pinch(page, hand.selection, 'down', from, from);
+      pointer.pinch(page, hand.selection, 'drag', from, to);
+      const seen = pointer.dragged(page, hand.selection), up = pointer.pinch(page, hand.selection, 'up', from, to);
+      if (down && up) hand.page = applyAll(page, up.ops);
+      expect(seen?.edit.ops).toEqual(down && up?.ops);
+      return down !== undefined;
+    };
+    expect(pinch([[125, 125], [175, 125]], [[110, 145], [210, 145]])).toBe(true); // twice as far apart, and 10 and 20 further on
+    expect(hand.frame()).toMatchObject({ x: 60, y: 95, width: 200, height: 100 });
+    pinch([[110, 145], [210, 145]], [[110, 142], [210, 148]]);
+    expect(hand.frame().rotation ?? 0).toBe(0); // fingers are never quite level
+    pinch([[110, 145], [210, 145]], [[160, 95], [160, 195]]);
+    expect([Math.round(hand.frame().width), Math.round(hand.frame().height), hand.frame().rotation]).toEqual([200, 100, 90]);
+    expect(pinch([[400, 100], [450, 100]], [[400, 100], [500, 100]])).toBe(false); // beside it they are for the page
   });
 
   test('several are sized together, by the box around them', () => {

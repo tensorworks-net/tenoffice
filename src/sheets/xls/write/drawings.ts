@@ -2,7 +2,7 @@
 // Office Art. It is cut wherever a shape has records of BIFF, which are put into the gaps.
 import type { Chart, ChartShape } from '../../../core/chart/model.ts';
 import type { Drawing, Frame, Shape } from '../../../core/drawing/model.ts';
-import { withEditedCharts } from '../../../core/drawing/object-charts.ts';
+import { forOffice } from '../../../core/drawing/object-charts.ts';
 import { entryOf } from '../../../core/entries.ts';
 import {
   allShapes, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, readShapes, writeDrawings as writeArt, writtenFonts, type ArtNumbers,
@@ -157,7 +157,7 @@ interface Records { readonly parts: ObjectParts; readonly text?: () => void; rea
 function writeShapes(target: DrawingTarget, given: readonly Placed[], sheet: number): Map<string, number> {
   const ids = new Map<string, number>();
   if (!given.length) return ids;
-  const placed = given.map((one) => ({ ...one, drawing: withEditedCharts(one.drawing) }));
+  const placed = given.map((one) => ({ ...one, drawing: forOffice(one.drawing) }));
   const { records, art, palette, workbook: { media, theme } } = target, objects: Records[] = [];
   const byDrawing = new Map<Drawing, Placed>(placed.map((one) => [one.drawing, one]));
   const environment = { fonts: writtenFonts, colors: palette.context, theme };

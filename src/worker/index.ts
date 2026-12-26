@@ -10,9 +10,10 @@
 //   const document = await office.read(bytes, { name });
 //   const saved = await office.write(document, 'docx');
 //
-// A document is copied on its way, which stops the page as well: for some 40 ms with a table of 100,000 rows, where reading it on
-// the page takes 800, and for 30 with a text of 1,700 pages (`test/worker.browser.ts`). Laying out a document is better done on
-// the page, where every click asks for it: `finishLater` of word/layout does it in the pauses.
+// A document is copied on its way, which stops the page as well, but not for long. Of twelve large documents, ten of them the slowest
+// that we have, reading stopped it for 110 ms at most in ten, and for 183 and 244 in two; on the page it takes 160 to 4,700
+// (`test/worker.browser.ts`). Laying out a document is better done on the page, where every click asks for it: `finishLater` of
+// word/layout does it in the pauses.
 import type { WriteOptions } from '../core/document/document.ts';
 import type { OpenOptions } from '../core/document/files.ts';
 import { DocumentError } from '../core/error.ts';

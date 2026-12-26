@@ -40,6 +40,7 @@ export class CellReader {
   // rows that are alike
   #run: { readonly at: number; count: number; readonly key: number; readonly height: number; readonly info: RowInfo } | undefined;
   readonly #ownFormats = new Set<number>();
+  readonly #widths: ColumnInfo[] = [];     // of Excel 2, where the looks of columns come after them
   #xf = 0;                                 // before a cell of Excel 2, if its number did not fit
   #damaged = 0;                            // formulas
   #lost = 0;                               // cells
@@ -106,8 +107,11 @@ export class CellReader {
       case RECORD.ColInfo: this.#column(records); break;
       case RECORD.ColWidth:
         if (this.#context.biff > 2) return false;
-        this.#needs.grid.columns(view.getUint8(at), view.getUint8(at + 1) - view.getUint8(at) + 1,
-          widthInfo(view.getUint16(at + 2, true)));
+        this.#oldWidths(view.getUint8(at), view.getUint8(at + 1), widthInfo(view.getUint16(at + 2, true)));
+        break;
+      case COLUMN_DEFAULT:
+        if (this.#context.biff > 2) return false;
+        this.#oldColumns(records);
         break;
       default: return false;
     }
@@ -125,7 +129,7 @@ export class CellReader {
 
   #put(records: Records, cell: Mutable<Cell>): void {
     const { view, at } = records, row = view.getUint16(at, true), column = view.getUint16(at + 2, true);
-    this.#place(row, column, this.#isOld(records) ? this.#oldFormat(records) : this.#formatOf(view.getUint16(at + 4, true)),
+    this.#place(row, column, this.#isOld(records) ? this.#oldFormat(view, at + 4) : this.#formatOf(view.getUint16(at + 4, true)),
       cell);
   }
 
@@ -144,9 +148,9 @@ export class CellReader {
   #formatOf(xf: number): CellFormat | undefined { return this.#needs.formats[xf & 0xfff]; }
 
   // Cells of Excel 2 have their look with them, or the number of an XF; if that is 63, a record before the cell has it.
-  #oldFormat({ view, at }: Records): CellFormat | undefined {
-    const bits = (view.getUint8(at + 4) | (view.getUint8(at + 5) << 8) | (view.getUint8(at + 6) << 16)) >>> 0;
-    const xf = (bits & 63) === 63 ? this.#xf : bits & 63;
+  #oldFormat(view: DataView, at: number, beyond = this.#xf): CellFormat | undefined {
+    const bits = view.getUint8(at) | (view.getUint8(at + 1) << 8) | (view.getUint8(at + 2) << 16);
+    const xf = (bits & 63) === 63 ? beyond : bits & 63;
     if (xf < this.#needs.formats.length) return this.#needs.formats[xf];
     if (!this.#old.has(bits)) this.#old.set(bits, this.#needs.styles.old(bits));
     return this.#old.get(bits);
@@ -156,7 +160,7 @@ export class CellReader {
   #label(records: Records, biff2: boolean): void {
     const { type } = records, { text, biff } = this.#context, place = this.#place.bind(this), { styles } = this.#needs;
     const { view, at } = records, row = view.getUint16(at, true), column = view.getUint16(at + 2, true);
-    const format = biff2 ? this.#oldFormat(records) : this.#formatOf(view.getUint16(at + 4, true));
+    const format = biff2 ? this.#oldFormat(view, at + 4) : this.#formatOf(view.getUint16(at + 4, true));
     const reader = records.reader().skip(biff2 ? 7 : 6);
     const string = biff2 ? text.short(reader) : text.long(reader);
     if (type !== RECORD.RString || reader.left < 1) return place(row, column, format, { value: string });
@@ -171,7 +175,7 @@ export class CellReader {
   #formula(records: Records, biff2: boolean): void {
     const { view, at, end, data } = records, { biff } = this.#context;
     const row = view.getUint16(at, true), column = view.getUint16(at + 2, true);
-    const format = biff2 ? this.#oldFormat(records) : this.#formatOf(view.getUint16(at + 4, true));
+    const format = biff2 ? this.#oldFormat(view, at + 4) : this.#formatOf(view.getUint16(at + 4, true));
     const result = at + (biff2 ? 7 : 6), cell: Mutable<Cell> = {};
     const special = view.getUint16(result + 6, true) === 0xffff ? view.getUint8(result) : -1;
     if (special < 0) cell.value = view.getFloat64(result, true);
@@ -243,10 +247,7 @@ export class CellReader {
 
   #row({ view, at, end }: Records, biff2: boolean): void {
     const row = view.getUint16(at, true), height = view.getUint16(at + 6, true);
-    if (biff2) {
-      if (!(height & 0x8000)) this.#needs.grid.rows(row, 1, { height: height / 20, custom: true });
-      return;
-    }
+    if (biff2) return this.#oldRow(row, height, end - at >= 18 && view.getUint8(at + 10) ? this.#rowFormat(view, at) : undefined);
     if (end - at < 16) return;
     const flags = view.getUint32(at + 12, true), key = flags & 0x0fff00f7;
     const run = this.#run;
@@ -262,6 +263,35 @@ export class CellReader {
       } };
     }
     if (this.#run?.info.format) this.#ownFormats.add(row);
+  }
+
+  // In Excel 2 the height of a row is always there, with a bit if nobody has set it.
+  #oldRow(row: number, height: number, format: CellFormat | undefined): void {
+    this.#needs.grid.rows(row, 1, {
+      ...(height & 0x7fff && { height: (height & 0x7fff) / 20 }), ...(!(height & 0x8000) && { custom: true }), ...(format && { format }),
+    });
+    if (format) this.#ownFormats.add(row);
+  }
+
+  // The number of the XF has a place of its own; the 3 bytes before it count where the file has no XFs.
+  #rowFormat(view: DataView, at: number): CellFormat | undefined {
+    const xf = view.getUint16(at + 16, true), { formats } = this.#needs;
+    return xf < formats.length ? formats[xf] : this.#oldFormat(view, at + 13, xf);
+  }
+
+  #oldWidths(first: number, last: number, info: ColumnInfo): void {
+    this.#needs.grid.columns(first, last - first + 1, info);
+    for (let column = first; column <= last; column++) this.#widths[column] = info;
+  }
+
+  #oldColumns({ view, at, end }: Records): void {
+    const first = view.getUint16(at, true), last = Math.min(view.getUint16(at + 2, true), 256) - 1;
+    for (let column = first, from = at + 4; column <= last && from + 3 <= end; column++, from += 3) {
+      const format = this.#oldFormat(view, from);
+      if (!format) continue;
+      this.#needs.grid.columns(column, 1, { ...this.#widths[column], format });
+      this.#formattedColumns.push([column, column]);
+    }
   }
 
   #closeRun(): void {
@@ -285,7 +315,7 @@ export class CellReader {
   }
 }
 
-const OLD_CELLS = 0x05, INTEGER = 0x02, TABLE_2 = 0x36, BOTH_2 = 0x37; // of Excel 2 only
+const OLD_CELLS = 0x05, INTEGER = 0x02, COLUMN_DEFAULT = 0x20, TABLE_2 = 0x36, BOTH_2 = 0x37; // of Excel 2 only
 const widthInfo = (width: number, isCustom = true): ColumnInfo => ({ width: width / 256, ...(isCustom && { custom: true }) });
 
 function readTable(records: Records): DataTable {

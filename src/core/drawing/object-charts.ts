@@ -9,6 +9,19 @@ export const shownBy = (chart: Chart): Pick<ObjectFrame, 'chart' | 'chartMark'> 
 
 const made = new WeakMap<ObjectFrame, ChartFrame>(); // the same one each time, for those who keep what they worked out for a chart
 
+// What the formats of Microsoft Office have for a drawing: for those that only OpenDocument knows, such as its form controls,
+// the shape that they look like.
+export function forOffice(given: Drawing): Drawing {
+  const drawing = withEditedCharts(given);
+  if (drawing.type === 'group') {
+    const children = drawing.children.map(forOffice);
+    return children.some((child, i) => child !== drawing.children[i]) ? { ...drawing, children } : drawing;
+  }
+  if (drawing.type !== 'object' || !drawing.instead || !/^<(draw|dr3d):/.test(drawing.extra ?? '')) return drawing;
+  const { type: _, extra: __, instead, ...common } = drawing;
+  return { ...instead, ...common, type: 'shape' };
+}
+
 // To be asked before a drawing is written or painted. One in which no such chart was edited is given back itself.
 export function withEditedCharts(drawing: Drawing): Drawing {
   if (drawing.type === 'group') {

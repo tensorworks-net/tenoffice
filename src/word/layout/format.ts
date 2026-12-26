@@ -4,7 +4,7 @@ import type { Paint } from '../../core/paint/scene.ts';
 import type { LayoutOptions, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
 import type { BorderLine, ParagraphProps } from '../../core/text/properties.ts';
 import type { Paragraph, RichText } from '../../core/text/text.ts';
-import type { ClearingBreak, CellProps, FrameProps, InlineDrawing, Note, RowProps, Table, TableProps, WordEmbed } from '../model.ts';
+import type { ClearingBreak, CellProps, FrameProps, InlineDrawing, Note, RowProps, Table, TableBorders, TableProps, WordEmbed } from '../model.ts';
 
 // A text with the formats of its blocks, which are made when they are asked for.
 export interface Story {
@@ -63,6 +63,7 @@ export interface RowFormat {
 export interface CellFormat {
   readonly props: CellProps;               // the borders are those of the cell's own four sides
   readonly margins: Edges;
+  readonly parted?: TableBorders;          // the lines above and below it where a page ends, if they are others
   readonly shading?: Paint;
   readonly vertical?: NonNullable<LayoutOptions['vertical']>; // it will be turned to run down, by itself or with the page
   readonly story: Story;

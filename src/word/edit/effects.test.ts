@@ -44,3 +44,8 @@ test('properties, one by one', () => {
   expect([colored.background, colored.settings.showBackground]).toEqual([{ rgb: 'FF0000' }, true]);
   expect(applyAll(start, stampProperties(start, 'Ann', new Date('2024-01-02T03:04:05.678Z'))).properties).toMatchObject({ modified: '2024-01-02T03:04:05Z', created: '2024-01-02T03:04:05Z', lastAuthor: 'Ann', revision: 1 });
 });
+
+test('the first letter that is still there is made large', () => {
+  const start = document([paragraph([run('An', { deleted: { author: 'Ann' } }), run('Once')])]);
+  expect(shown(done(start, setDropCap(start, at(start, 'On|ce'), { lines: 3, lineHeight: 15 })).document)).toBe('AnO\nnce');
+});

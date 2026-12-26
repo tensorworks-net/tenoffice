@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest';
 import { internFormat } from '../../format.ts';
 import { axisOf } from '../axis.ts';
-import { environment, fillsIn, type SheetInput, textsIn, wordsIn, workbookOf } from '../testing.ts';
+import { COLUMN, environment, fillsIn, leaves, type SheetInput, textsIn, wordsIn, workbookOf } from '../testing.ts';
 import { breakAxis } from './breaks.ts';
 import { parseHeader } from './header-footer.ts';
 import { pages } from './pages.ts';
 import { type Paper, SCREEN } from '../sizes.ts';
 import type { Scene, Tag } from '../../../core/paint/scene.ts';
-import type { Workbook } from '../../model.ts';
+import type { CellFormat, Workbook } from '../../model.ts';
 
 const MARGINS = { left: 10, right: 10, top: 10, bottom: 10, header: 0, footer: 0 };
 const PAPER = { width: 220, height: 120, margins: MARGINS };
@@ -87,6 +87,15 @@ test('pages are numbered through all sheets', () => {
   const sheet: SheetInput = { cells: { A1: 'x' }, page: { width: 220, height: 120, margins: { ...MARGINS, top: 30 }, headerFooter: { oddHeader: '&P/&N &A' } } };
   const all = [...pages(workbookOf([sheet, { ...sheet, state: 'hidden' }, sheet]), environment)];
   expect(all.map(({ scene }) => wordsIn(scene).join(''))).toEqual(['1/2 Sheet1x', '2/2 Sheet3x']);
+});
+
+test('nothing of the next page is on this one but what leans into it, and a line at the edge is whole', () => {
+  const filled: CellFormat = { fill: { type: 'pattern', pattern: 'solid', color: { rgb: '00FF00' } } }, lined: CellFormat = { borders: { left: { style: 'thick', color: { rgb: 'FF0000' } } } };
+  const [page] = print({ cells: { D1: { value: 'leans', format: { align: { rotation: 45 } } }, A2: { value: 'x', format: lined }, D2: { value: 'y', format: filled } }, rows: { 1: { height: 60 } } });
+  const [fill, line] = leaves(page!.scene).filter(({ type }) => type === 'path');
+  expect(fillsIn(page!.scene)[0]!.box.x).toBeGreaterThan(150);
+  expect(fill!.clip!.x + fill!.clip!.width).toBeCloseTo(3 * COLUMN); // the columns that the page has
+  expect(line!.clip!.x).toBeLessThan(0);
 });
 
 test('a macro sheet is printed as a worksheet is, with its formulas', () => {

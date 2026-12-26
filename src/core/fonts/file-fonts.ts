@@ -168,7 +168,7 @@ class FontFiles implements FileFonts {
     for (const { source, face, from, to } of this.split(text, font, chosen)) {
       const part = text.slice(from, to);
       if (source === chosen.source || !part.trim() || (hasLetters(part) && chosen.letters?.()?.has(part)) || office?.width(part) !== undefined) continue; // what it stands in for has them
-      const [up = 0, down = 0] = this.heightsOf(face);
+      const square = gap ? 0 : EAST_ASIAN_GAP / 2, [up = 0, down = 0] = face.measures.eastAsian ? [SQUARE + square, 1 - SQUARE + square] : this.heightsOf(face);
       ascent = Math.max(ascent, up);
       descent = Math.max(descent, down);
     }
@@ -386,6 +386,9 @@ export const heightsOf = ({ measures: m }: Pick<FontFile, 'measures'>, { ascent,
 // Word makes lines in fonts for East Asia higher by this part of their height. That it is so much shows in Yu Gothic: a
 // line of it fits into 18 points up to size 10.5 and not at 11. (LibreOffice has 0.27.)
 export const EAST_ASIAN_GAP = 0.3;
+// Letters of East Asia that a font has not are asked of one that is made for them, and it is the usual ones there that say how
+// high they are, MS Mincho and SimSun, not the one that we have (the ruby in word-stops-text2.docx, by Word's PDF).
+const SQUARE = 0.86;                       // of the size, above the baseline
 
 // From parts of the size to points.
 export function scaled(heights: readonly number[], size: number, eastAsianGap = 0): FontMetrics {

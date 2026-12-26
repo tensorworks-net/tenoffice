@@ -6,7 +6,7 @@
 // is little to send and a lot to keep.
 import { pair, Room, memoryStorage, type Limits } from '../src/collab/index.ts';
 import { pack, unpack } from '../src/collab/message.ts';
-import { speaks } from '../src/collab/words.ts';
+import { speaks, type FromRoom } from '../src/collab/words.ts';
 import type { Op } from '../src/core/document/op.ts';
 import { encodeChanges } from '../src/core/edit/binary/index.ts';
 import { Editor } from '../src/core/edit/editor.ts';
@@ -55,33 +55,36 @@ for (const [name, way] of Object.entries(WAYS)) {
   if (wanted.length && !wanted.some((part) => name.includes(part))) continue;
   const room = await Room.open<Page>({ storage: { ...memoryStorage(), append: async () => {} }, original: () => START, every: 1, limits });
   const [near, far] = pair(), client = 1000;
-  let isFull = false, epoch = 0;
+  let isFull = false, epoch = 0, stored = 0, sent = 0, answered = (_wait: number): void => {};
   near.onmessage = (message) => {
-    const { head } = unpack(message) as { head: { welcome?: { epoch: number }; refused?: unknown } };
-    epoch = head.welcome?.epoch ?? epoch;
-    isFull ||= head.refused !== undefined;
+    const { welcome, refused, stored: counts, wait } = unpack(message).head as FromRoom;
+    epoch = welcome?.epoch ?? epoch;
+    isFull ||= refused !== undefined;
+    for (const [whose, count] of counts ?? []) if (whose === client) stored = count;
+    if (counts || refused || wait !== undefined) answered(wait ?? 0);
   };
+  near.onclose = () => { isFull = true; answered(0); }; // whoever goes on when there is no room left has to go
   room.join(far, { person: 'eve' });
   near.send(pack({ hello: { speaks: speaks({}), version: {} } }));
   while (!epoch) await pause(5);
   let editor: Editor<Page> | undefined = new Editor<Page>(START, { epoch, client });
-  const before = memory(), began = performance.now();
-  let i = 0, sent = 0, bytes = 0;
-  for (; !isFull && performance.now() - began < 60_000; await pause()) {
-    for (let j = 0; j < 100; j++) {
+  const before = memory(), end = performance.now() + 30_000;
+  for (let i = 0; !isFull && performance.now() < end; ) {
+    // The room may have taken only some of the last ones, and then those that are left are sent again.
+    for (let more = (editor.version[client] ?? 0) === stored ? 100 : 0; more; more--) {
       const op = way(i++, editor);
       if (op) editor.apply(op, { join: 'x' });
     }
-    const message = pack({}, { changes: [encodeChanges(editor.changes({ [client]: sent, [epoch]: 1 }))] });
-    sent = editor.version[client]!;
-    bytes += message.length;
+    const message = pack({}, { changes: [encodeChanges(editor.changes({ [client]: stored, [epoch]: 1 }))] }), answer = new Promise<number>((done) => { answered = done; });
     near.send(message);
+    sent += message.length;
+    await pause(Math.min(await answer, 500));
   }
   const own = room.editor.version[client] ?? 0;
   editor = undefined;
   await pause(200);
   const taken = memory() - before;
-  console.log(`${name.padEnd(70)} ${(taken / 1e6).toFixed(1).padStart(7)} MB of ${isFull ? (ALL / 1e6).toFixed(0) : 'less than that'}, with ${own} changes in ${(bytes / 1e6).toFixed(2)} MB${taken > ALL ? '   TOO MUCH' : ''}`);
+  console.log(`${name.padEnd(70)} ${(taken / 1e6).toFixed(1).padStart(7)} MB of ${isFull ? (ALL / 1e6).toFixed(0) : 'less than that'}, with ${own} changes in ${(sent / 1e6).toFixed(2)} MB${taken > ALL ? '   TOO MUCH' : ''}`);
   await room.close();
 }
 process.exit();

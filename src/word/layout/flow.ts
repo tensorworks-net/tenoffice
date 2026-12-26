@@ -17,7 +17,7 @@ import type { NoteArea, NoteReference } from './notes.ts';
 import { aroundDrawing, grown, Obstacles, type Obstacle } from './obstacles.ts';
 import { tableLines } from './borders.ts';
 import { isVisible, thicknessOf } from './strokes.ts';
-import { layTable, notesInRow } from './tables.ts';
+import { isKeptWithNext, layTable, notesInRow } from './tables.ts';
 import { placeTogether } from './together.ts';
 import type { BlockFragment, Cursor, FloatFragment, ParagraphFragment, RowFragment, StoryFragment } from './types.ts';
 
@@ -154,6 +154,7 @@ class Flow {
       obstacles: this.#room.obstacles.count, tables: this.#tables.length });
     if (format.kind === 'empty') return this.#empty();
     if (format.kind === 'paragraph' && format.frame && this.#leavesText(format.frame)) return this.#frame(index, format, format.frame);
+    if (format.kind === 'paragraph' && this.#endsCell(index, format)) return 1;
     if (this.#breaksBefore(format, from)) return this.#done({ block: index }, 'page');
     const step = format.kind === 'table' ? this.#table(index, format, from) : this.#paragraph(index, format, from.offset ?? 0);
     if (step === 'again') return 'again';
@@ -181,11 +182,23 @@ class Flow {
   // it is on the same page, and takes up nothing but the space below it.
   #endsSection(index: number): boolean {
     const format = this.#story.format(index);
-    if (format.kind !== 'paragraph' || format.props.section === undefined || format.frame) return false;
-    const { context, facts, width } = this.#room, layout = context.lines(format.text(facts, width), width, 0);
-    if (layout.lines.length > 1 || !onlyMark(layout.lines[0]!)) return false;
+    return format.kind === 'paragraph' && format.props.section !== undefined && !format.frame && this.#withoutRoom(format, format.after);
+  }
+
+  // The paragraph that every cell has to end with takes no room after a table (word-nested-tables.docx, word-stops-tables.docx RW2).
+  #endsCell(index: number, format: ParagraphFormat): boolean {
+    const { isCell, context: { document: { settings } } } = this.#room, { length } = this.#story.text.blocks;
+    if (!isCell || !index || index !== length - 1 || settings.textRules === 'writer') return false;
+    const before = this.#story.format(index - 1);
+    return before.kind === 'table' && !before.props.floating && this.#withoutRoom(format, 0);
+  }
+
+  // Places a paragraph without any height if there is nothing in it.
+  #withoutRoom(format: ParagraphFormat, after: number): boolean {
+    const { context, facts, width } = this.#room, text = format.text(facts, width), layout = context.lines(text, width, 0);
+    if (layout.lines.length > 1 || text.label || format.floats.length || !onlyMark(layout.lines[0]!)) return false;
     this.#blocks.push({ type: 'paragraph', format, layout, first: 0, last: 1, x: 0, y: this.#y, width, height: 0, textTop: 0 });
-    this.#above = { after: format.after, paragraph: format };
+    this.#above = { after, paragraph: format };
     return true;
   }
 
@@ -214,6 +227,8 @@ class Flow {
     const first = this.#from.block;
     let at = index;
     while (at > first && this.#keepsWithNext(at - 1)) at--;
+    const rows = at > first ? this.#rowsBefore(at - 1) : undefined; // of a table above, those that need not go along
+    if (rows !== undefined) at--;
     if (at === first && (!this.#room.occupied || this.#from.offset !== undefined || this.#from.row !== undefined)) at = index;
     const mark = this.#marks[at - first]!;
     this.#y = mark.y;
@@ -223,7 +238,20 @@ class Flow {
     this.#tables.length = mark.tables;
     this.#room.notes?.back(mark.notes);
     this.#room.obstacles.back(mark.obstacles);
-    return this.#done(at === first ? this.#from : { block: at }, 'full');
+    const from = at === first ? this.#from : { block: at };
+    if (rows === undefined) return this.#done(from, 'full');
+    const step = this.#table(at, this.#story.format(at) as TableFormat, from, rows);
+    if (typeof step !== 'object') return this.#done(from, 'full');
+    this.#blocks.push(step.fragment);
+    return this.#done(step.next, 'full');
+  }
+
+  // The last rows of a table may have to stay with what follows it. How high the others are, if there are any.
+  #rowsBefore(index: number): number | undefined {
+    const table = this.#blocks[index - this.#from.block];
+    if (table?.type !== 'table' || !isKeptWithNext(table.format, table.rows.at(-1)!.row)) return undefined;
+    const last = table.rows.findLastIndex(({ row, repeated }) => repeated || !isKeptWithNext(table.format, row));
+    return last < 0 || table.rows[last]!.repeated ? undefined : table.rows[last + 1]!.y;
   }
 
   // A floating table stays with the text beside it, if there is room for any.
@@ -285,7 +313,7 @@ class Flow {
     let laid = this.#lines(format, text, offset, textTop), count = 0, stop: Stop | undefined;
     for (;;) {
       const floats = format.floats.filter((float) => float.offset >= offset && float.offset < until);
-      const lowest = context.alignsAsWriter ? laid.layout.lines.at(-1) : undefined, height = lowest ? lowest.top + lowest.height - laid.origin : 0;
+      const lowest = context.countsMargins ? laid.layout.lines.at(-1) : undefined, height = lowest ? lowest.top + lowest.height - laid.origin : 0;
       const placed = this.#floating(index, floats, laid, { x: this.#room.x, y: this.#room.y + top, width, height }, textTop, gap);
       if (placed === 'again') return 'again';
       if (placed) laid = this.#lines(format, text, offset, textTop);
@@ -413,7 +441,7 @@ class Flow {
       const surroundings = needsLine(anchor) ? { ...page, ...this.#lineAt(lines, at, textTop) } : higher ? { ...page, paragraph: { ...paragraph, y: paragraph.y - higher } } : page;
       // Without pages there is other text beside it than its document was made for, which it would cover.
       const covers = facts.endless === true && anchor.wrap === 'none' && !anchor.behind && !isHollow(drawing.drawing);
-      return { offset: at, drawing, covers, box: placeAnchored(anchor, anchoredSize(anchor, own, surroundings), surroundings, context.alignsAsWriter ? drawing.margin : undefined),
+      return { offset: at, drawing, covers, box: placeAnchored(anchor, anchoredSize(anchor, own, surroundings), surroundings, context.countsMargins ? drawing.margin : undefined),
         ...(covers && { line: this.#textAt(lines, at, textTop) }) };
     });
     const boxes = facts.endless ? placeTogether(placed, page, obstacles) : placed.map(({ box }) => box);
@@ -507,7 +535,8 @@ class Flow {
 
   // ---- tables ----
 
-  #table(index: number, format: TableFormat, from: Cursor): Step {
+  // `limit`: how high it may be, if there is a reason besides the room there is.
+  #table(index: number, format: TableFormat, from: Cursor, limit = Infinity): Step {
     if (format.props.floating) return this.#floatingTable(index, format, from);
     const { context, facts, x, y, width, height, notes, obstacles, enough } = this.#room;
     const before = from.row === undefined ? format.props.spaceBefore ?? 0 : 0;
@@ -524,7 +553,7 @@ class Flow {
       down = lower - y;
     }
     const laid = layTable({
-      measured, from, facts, context, height: height - down, forced: !this.#occupied,
+      measured, from, facts, context, height: Math.min(height - down, limit), forced: !this.#occupied,
       ...(enough && this.#nothingBelow(down) && { enough: enough.height - down }),
       ...(notes && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), down + bottom, forced) }),
     });
@@ -533,7 +562,7 @@ class Flow {
     this.#above = { after: laid.next ? 0 : format.props.spaceAfter ?? 0 };
     return {
       fragment: { type: 'table', format, grid: measured.grid, x: left, y: down, width: measured.width, height: laid.height,
-        rows: this.#withDrawingsOnPage(laid.rows, left, down) },
+        rows: this.#withDrawingsOnPage(laid.rows, left, down), ...laid.parted },
       ...(laid.next && { next: { block: index, ...laid.next }, stop: laid.stop ?? 'full' }),
     };
   }
@@ -572,7 +601,7 @@ class Flow {
     const laid = lay(fits || context.breaksFloatingTables ? end - box.y : ENDLESS, box.y - y);
     if (!laid) return 'over';
     const table: BlockFragment = { type: 'table', format, grid: measured.grid, x: 0, y: 0, width: measured.width,
-      height: laid.height, rows: this.#withDrawingsOnPage(laid.rows, box.x - x, box.y - y) };
+      height: laid.height, rows: this.#withDrawingsOnPage(laid.rows, box.x - x, box.y - y), ...laid.parted };
     const own = { ...box, height: laid.height };
     this.#float({
       ...own, block: index - this.#from.block, offset: 0, z: 0,

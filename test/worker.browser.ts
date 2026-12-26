@@ -17,7 +17,7 @@ import { isBrowser, openBrowser } from '../tools/browser.ts';
 import { findDocuments } from '../tools/documents.ts';
 import { book } from './book.ts';
 
-const SLOWEST = ['word-stops-font-italic-widths', 'word-stops-font-widths', 'LargeDocument', 'bug65649', 'word-stops-more-widths-office', 'tdf122780', 'Find-and-Replace Template', '0087-docx', 'word-italic-widths', 'word-character-widths'];
+const SLOWEST = ['word-stops-font-italic-widths', 'word-stops-font-widths', 'LargeDocument', 'bug65649', 'word-stops-more-widths-office', 'tdf122780', 'Find-and-remove-math-equation/.NET', '0087-docx', 'word-italic-widths', 'word-character-widths'];
 
 const { values: { browser: name }, positionals } = parseArgs({ allowPositionals: true, options: { browser: { type: 'string', default: 'chromium' } } });
 if (!isBrowser(name)) throw new Error(`There is no browser ${name}`);
@@ -44,15 +44,22 @@ for (const wanted of positionals.length ? positionals : [...SLOWEST, ...MADE.key
   if (!found) { failed = true; console.log('not there:', wanted); continue; }
   const url = `/${encodeURIComponent(found.path.split('/').at(-1)!)}`, page = await browser.newPage();
   files.set(url, () => make?.() ?? readFile(found.path));
-  page.on('pageerror', (error) => { failed = true; console.log(error.stack); });
-  await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
-  await page.waitForFunction('globalThis.app');
-  type Times = readonly [number, number] | undefined;
-  const { opened, laid, saved, alone, aloneSaved, copied, changes, pages, size } = await page.evaluate(`app.measure(${JSON.stringify(url)})`) as Record<'opened' | 'laid' | 'saved' | 'alone' | 'aloneSaved', Times> & { copied: number; changes?: number; pages?: number; size: number };
-  console.log([opened, laid, saved, alone, aloneSaved].map((times) => (times ? times.join(', ') : '-').padStart(19)).join('') + copied.toFixed(1).padStart(19) + (changes?.toFixed(2) ?? '-').padStart(19) + String(pages ?? '').padStart(19) + String(Math.round(size / 1000)).padStart(19), wanted);
-  const everything = await page.evaluate(`app.everything(${JSON.stringify(url)})`) as { failed?: string; isPainted?: boolean };
-  if (everything.failed || !everything.isPainted) failed = true;
-  console.log('  all of it in the worker:', JSON.stringify(everything));
+  // What goes wrong in a pause is thrown where nobody waits for it.
+  const broken = new Promise<never>((_, reject) => page.on('pageerror', reject)), ask = (what: string): Promise<unknown> => Promise.race([page.evaluate(`app.${what}(${JSON.stringify(url)})`), broken]);
+  broken.catch(() => {});
+  try {
+    await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+    await page.waitForFunction('globalThis.app');
+    type Times = readonly [number, number] | undefined;
+    const { opened, laid, saved, alone, aloneSaved, copied, changes, pages, size } = await ask('measure') as Record<'opened' | 'laid' | 'saved' | 'alone' | 'aloneSaved', Times> & { copied: number; changes?: number; pages?: number; size: number };
+    console.log([opened, laid, saved, alone, aloneSaved].map((times) => (times ? times.join(', ') : '-').padStart(19)).join('') + copied.toFixed(1).padStart(19) + (changes?.toFixed(2) ?? '-').padStart(19) + String(pages ?? '').padStart(19) + String(Math.round(size / 1000)).padStart(19), wanted);
+    const everything = await ask('everything') as { failed?: string; isPainted?: boolean };
+    if (everything.failed || !everything.isPainted) failed = true;
+    console.log('  all of it in the worker:', JSON.stringify(everything));
+  } catch (error) {
+    failed = true;
+    console.log(wanted, (error as Error).stack);
+  }
   await page.close();
 }
 await browser.close();

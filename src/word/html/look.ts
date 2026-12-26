@@ -18,7 +18,7 @@ export function colorOf(text: string | undefined): Color | undefined {
   const [red, green, blue, alpha] = resolveColor(color), mix = (part: number, i: number): number => part * alpha + WHITE[i]! * (1 - alpha);
   return { rgb: toHex([red, green, blue].map(mix).concat(1) as unknown as Rgba) };
 }
-const isWhite = (color: Color): boolean => 'rgb' in color && color.rgb === 'FFFFFF';
+export const isWhite = (color: Color): boolean => 'rgb' in color && color.rgb === 'FFFFFF';
 
 // A color behind text. White is what is there anyway, unless there is another around it.
 export function shadingOf(own: Style, around?: Shading): Shading | undefined {
@@ -27,6 +27,11 @@ export function shadingOf(own: Style, around?: Shading): Shading | undefined {
   const fill = colorOf(text);
   return fill && !('auto' in fill) && (around || !isWhite(fill)) ? { fill } : undefined;
 }
+// Of things in each other, the innermost first: what the first that says anything says, white too.
+export const groundOf = (...owns: readonly Style[]): Shading | undefined => {
+  for (const own of owns) { const found = shadingOf(own, {}); if (found) return found; }
+  return undefined;
+};
 
 // Those that Word has pens for.
 const PENS = new Set(['FFFF00', '00FF00', '00FFFF', 'FF00FF', '0000FF', 'FF0000', '000080', '008080', '008000', '800080', '800000', '808000', '808080', 'C0C0C0', '000000']);

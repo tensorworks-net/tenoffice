@@ -20,7 +20,7 @@ const ZONE = 18;
 
 export function baseOf(
   props: ParagraphProps, { settings, defaults }: WordDocument, mark: TextStyle, label: LayoutLabel | undefined,
-  { pitch = 0, unit }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
+  { pitch = 0, unit, fills }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
 ): Omit<LayoutParagraph, 'inlines'> {
   const { compatibility, hyphenation, lineBreakRules } = settings, modern = !isOlder(settings), plain = isPlain(settings);
   return {
@@ -34,7 +34,7 @@ export function baseOf(
     ...(!plain && (settings.characterSpacing ?? 'none') !== 'none' && /^(zh|ja|ko)/i.test(defaults.character.languageEastAsian ?? 'zh')
       && { compressPunctuation: true }),
     ...(label && { label }),
-    ...((pitch || unit) && { grid: { pitch, ...(unit && { characters: unit }) } }),
+    ...((pitch || unit) && { grid: { pitch, ...(unit && { characters: unit, ...(fills && { fills }) }) } }),
     ...(hyphenate && hyphenation?.auto && !props.suppressHyphens && {
       hyphenate: hyphenation.caps === false ? butCapitals(hyphenate) : hyphenate,
       hyphenation: hyphensOf(hyphenation, settings.textRules === 'writer' ? hyphenation.zone ?? 0 : modern ? 0 : hyphenation.zone ?? ZONE, settings.textRules === 'writer'),
@@ -43,7 +43,8 @@ export function baseOf(
       ...(settings.olderSpacing?.fullFirstLines && { fullFirstLine: true }),
       ...(settings.textRules === 'writer' ? { breaks: 'unicode', gapBesideHangul: false } : { gapOfLettersBefore: true }), ...(plain && { stretchesEastAsian: false }), shrinkSpaces: settings.shrinkSpaces ?? modern,
       expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
-      tabsPastMargin: !modern, wordTabs: settings.textRules !== 'writer', ...(compatibility.balanceSingleByteDoubleByteWidth === true && { balanceSpaces: true }) },
+      tabsPastMargin: settings.textRules === 'writer' ? settings.olderSpacing?.tabsPastMargin === true : !modern, wordTabs: settings.textRules !== 'writer',
+      ...(settings.textRules === 'writer' && !settings.olderSpacing?.tabsBreakLines && { tabsFillLine: true }), ...(compatibility.balanceSingleByteDoubleByteWidth === true && { balanceSpaces: true }) },
   };
 }
 

@@ -64,11 +64,11 @@ test('formulas that may have several results spill', () => {
   expect(enter('=SUM(A1:B1)', 'A5', { calculation })['A5']).not.toHaveProperty('dynamic');
 });
 
-test('in other countries', () => {
-  expect(enter('1,5', 'A5', { locale: 'de-DE' })['A5']).toBe(1.5);
-  expect(enter('=sum(1,5;A1)&"a;b"', 'A5', { locale: 'de-DE' })['A5']).toBe('=SUM(1.5,A1)&"a;b"');
-  expect(toLocal('SUM(1.5,{1,2;3,4},T[a,b])', 'de-DE')).toBe('SUM(1,5;{1\\2;3\\4};T[a,b])');
-  expect(readFormula('SUM(1,5;{1\\2;3\\4};T[a,b])', book, 'de-DE')).toBe('SUM(1.5,{1,2;3,4},T[a,b])');
+test('in other countries', () => { // whose words are not at hand: there are none for Italian
+  expect(enter('1,5', 'A5', { locale: 'it-IT' })['A5']).toBe(1.5);
+  expect(enter('=sum(1,5;A1)&"a;b"', 'A5', { locale: 'it-IT' })['A5']).toBe('=SUM(1.5,A1)&"a;b"');
+  expect(toLocal('SUM(1.5,{1,2;3,4},T[a,b])', 'it-IT')).toBe('SUM(1,5;{1\\2;3\\4};T[a,b])');
+  expect(readFormula('SUM(1,5;{1\\2;3\\4};T[a,b])', book, 'it-IT')).toBe('SUM(1.5,{1,2;3,4},T[a,b])');
 });
 
 test.each<[Cell, string]>([

@@ -36,7 +36,7 @@ export function insertPieces(workbook: Workbook, index: number, axis: Axis, line
   // What the new lines get does not depend on the formulas that have changed, so those can wait until somebody asks for them.
   const book = applyAll(workbook, moved.filter((op) => !('edit' in op && 'follows' in (op.edit as GridEdit))));
   const like = [...wholeMerges(index, sheet, axis, lines[0]!), ...likeBefore(book, index, axis, inserted(lines))];
-  return [...moved, ...like, ...(axis === 'rows' && sheet.tables?.length ? inTables(applyAll(book, like), index, sheet, inserted(lines)) : [])];
+  return [...moved, ...like, ...(sheet.tables?.length ? inTables(applyAll(book, like), index, sheet, axis === 'rows' ? inserted(lines) : []) : [])];
 }
 
 const gridOp = (index: number, edit: GridEdit): Op => ({ path: ['sheets', index, 'grid'], edit });
@@ -228,9 +228,18 @@ const withSpills = (shifted: Shifted): Shifted => (workbook, index, range, axis)
     const [from, to] = linesOf(across, area);
     return intersection(area, band) !== undefined && (from < low || to > high);
   });
-  const ops = shifted(spilling.length ? applyAll(workbook, spilling) : workbook, index, range, axis);
-  return ops && [...spilling, ...ops];
+  const moved = shifted(spilling.length ? applyAll(workbook, spilling) : workbook, index, range, axis);
+  if (!moved) return undefined;
+  const ops = [...spilling, ...moved];
+  return pushesTableOnFilter(workbook, index, ops) ? undefined : ops;
 };
+
+// Of a filter that only a part moves of nothing does, and then a table may come to where it is.
+function pushesTableOnFilter(workbook: Workbook, index: number, ops: readonly Op[]): boolean {
+  if (!workbook.sheets[index]!.filter || !workbook.sheets[index]!.tables?.length) return false;
+  const { filter, tables = [] } = applyAll(workbook, ops).sheets[index]!, filtered = filter && parseRange(filter.range);
+  return filtered !== undefined && tables.some(({ range }) => meets(range, filtered));
+}
 
 const insertedCells = withSpills((workbook, index, range, axis) => {
   const sheet = workbook.sheets[index]!, isRows = axis === 'rows', count = isRows ? heightOf(range) : widthOf(range);

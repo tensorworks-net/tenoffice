@@ -23,6 +23,7 @@ import type { Editing } from '../../core/edit/editing.ts';
 import type { Scene } from '../../core/paint/scene.ts';
 import type { PagePoint } from '../../core/paint/stack.ts';
 import { caret, type TextEdit } from '../../core/text/edit/index.ts';
+import { guarded } from '../edit/guard.ts';
 import type { WordDocument } from '../model.ts';
 import { Drawn, wordCommands, type WordInputOptions } from './commands.ts';
 import type { WordShown } from './pointer.ts';
@@ -44,7 +45,11 @@ export class WordInput extends EditorInput<WordDocument, WordSelection> {
         keepPlace();
         options.changed?.();
       },
-      ...(through && { through: (document, selection, edit) => (isDrawn(edit.selection) ? edit : through(document, textAt(selection), edit as TextEdit)) }),
+      through(document, selection, edit) {
+        const free = guarded(document, selection, edit);
+        if (free !== edit) options.refused?.();
+        return !through || !free.ops.length || isDrawn(free.selection) ? free : through(document, textAt(selection), free as TextEdit);
+      },
     }, wordCommands(options, drawn));
     this.#drawn = drawn;
     this.#editor = options.editor;

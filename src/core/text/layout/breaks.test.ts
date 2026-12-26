@@ -16,6 +16,8 @@ describe('where lines may end', () => {
     ['no\u00a0break sof\u00adt non\u2011breaking', 'no\u00a0break |sof\u00ad|t |non\u2011breaking'],
     ['zero\u200bwidth', 'zero\u200b|width'],
     ['(a) “b” c, d.', '(a) |“b” |c, |d.'],
+    ['and / or : why ! ( no )', 'and |/ |or |: |why |! |( |no |)'], // Unicode has none here, and there is none in Writer
+    ['20 °°C »»', '20 |°°C |»»'],
   ])('%s', (text, expected) => expect(cut(text)).toBe(expected));
   test('Tibetan and Ethiopic end lines at their points, Javanese after any syllable', () => {
     expect(cut('བོད་སྐད། ཡི')).toBe('བོད་|སྐད། |ཡི');

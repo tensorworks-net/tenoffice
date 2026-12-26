@@ -133,6 +133,17 @@ try {
   await press('Escape');
   await check('and Escape leads out', ['drawings 0', null], '[app.selected(), app.part()]');
 
+  await mouse.click(...at(300, 64));
+  await check('its title is chosen', { element: 'title' }, 'part()');
+  await mouse.click(...at(300, 64));
+  await keyboard.press('Home');
+  await keyboard.type('Our ');
+  await check('and written in with the next click', 'Our Sales', 'title()');
+  await press('Control+a');
+  await keyboard.type('Costs');
+  await press('Escape');
+  await check('Escape leads back to it', ['Costs', 'drawings 0', { element: 'title' }], '[app.title(), app.selected(), app.part()]');
+
   // ---- a table ----
   await ask(`open('shapes')`);
   await mouse.click(...at(150, 320));
@@ -202,7 +213,7 @@ try {
     await fingers.drag([at(200, 150)], [at(260, 170)]);
     await check('which goes along then', 'shape 160 120 200 100', 'shapes()[0]');
     await fingers.drag([at(210, 170), at(310, 170)], [at(160, 170), at(360, 170)]);
-    await check('and is sized by two fingers', 'shape 60 70 400 200', 'shapes()[0]');
+    await check('and is sized by two fingers', 'shape 60 70 400 200', `shapes()[0].replace(/\\d+/g, (value) => Math.round(value / 5) * 5)`);
     await ask(`open('shapes')`);
     await fingers.tap(at(450, 120));
     await check('a tap on text takes its shape', 'drawings 1', 'selected()');

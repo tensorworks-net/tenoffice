@@ -84,9 +84,13 @@ export function parseSheet(source: string): Sheet {
   return { rules, at };
 }
 
+const SPACE = /\s*/y;
 function readRules(text: string, rules: Rule[], at: AtRule[], depth: number): void {
   for (let position = 0; position < text.length; ) {
-    const open = find(text, '{;', position), prelude = text.slice(position, open).trim();
+    // Only what begins with an @ may end without a block. A selector with a semicolon is wrong, and means nothing.
+    SPACE.lastIndex = position;
+    SPACE.test(text);
+    const start = SPACE.lastIndex, open = find(text, text[start] === '@' ? '{;' : '{', start), prelude = text.slice(start, open).trim();
     if (text[open] !== '{') { // @import, or the end
       position = open + 1;
       continue;

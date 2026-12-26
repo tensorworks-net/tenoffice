@@ -9,7 +9,7 @@ import { elements, type XmlElement } from '../../core/package/xml.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { CellMargins, CellProps, RowProps, Table, TableBorders, TableCell, TableProps, TableWidth } from '../model.ts';
-import { lineOf, paragraphOf, shadingOf, type CssSide, type Mutable } from './look.ts';
+import { groundOf, lineOf, paragraphOf, type CssSide, type Mutable } from './look.ts';
 
 const MOST_COLUMNS = 63, NARROWEST = 6, CELL_PADDING = 0.75;
 
@@ -105,7 +105,7 @@ export function readTable(table: Styled, { styles, width: room, isRtl, content, 
   };
   const { rtl = isRtl } = paragraphOf(own), style = styleOf(table), align = alignOf(table, rtl), indent = align ? undefined : cssLength(own[rtl ? 'margin-right' : 'margin-left']);
   const inner = common('margins'), around = padding >= 0 ? { top: padding * 0.75, bottom: padding * 0.75, start: padding * 0.75, end: padding * 0.75 } : wordMargins(own['mso-padding-alt']);
-  const gap = own['border-collapse'] === 'collapse' ? 0 : cssLength(element.attributes.cellspacing ?? own['border-spacing']) ?? (ownLines ? 1.5 : 0), shading = shadingOf(own);
+  const gap = own['border-collapse'] === 'collapse' ? 0 : cssLength(element.attributes.cellspacing ?? own['border-spacing']) ?? (ownLines ? 1.5 : 0), shading = groundOf(own);
   const margins = { ...(around ?? { top: CELL_PADDING, bottom: CELL_PADDING, start: CELL_PADDING, end: CELL_PADDING }), ...inner };
   // Cells that all have the same line on every side are what a table's own lines are for.
   const box = gap > 0 ? undefined : common('borders'), line = box?.top, isGrid = line && line.style !== 'none' && [box.bottom, box.start, box.end].every((each) => equal(each, line));
@@ -183,7 +183,7 @@ const VERTICAL: Readonly<Record<string, CellProps['verticalAlign']>> = { top: 't
 const DIRECTIONS: Readonly<Record<string, CellProps['direction']>> = { 'vertical-rl': 'down', 'tb-rl': 'down', 'vertical-lr': 'down', 'sideways-lr': 'up' };
 
 function cellProps({ own, size }: Styled, row: Styled, width: number, isSaid: boolean): CellProps {
-  const props: Mutable<CellProps> = {}, borders: Mutable<TableBorders> = {}, margins: Mutable<CellMargins> = {}, shading = shadingOf(own) ?? shadingOf(row.own) ?? (row.parent && shadingOf(row.parent.own));
+  const props: Mutable<CellProps> = {}, borders: Mutable<TableBorders> = {}, margins: Mutable<CellMargins> = {}, shading = groundOf(own, row.own, row.parent?.own ?? {});
   for (const [side, key] of SIDES) {
     const line = lineOf(own, side), space = cssLength(own[`padding-${side}`], { em: size });
     if (line) borders[key] = plainLine(line);

@@ -28,7 +28,7 @@ compared; what was written is opened by LibreOffice. `test/xls.fuzz.ts --formats
 - [~] Pivot tables on OLAP data: levels, sets, key figures (`BrtBeginPCDHierarchies`, `BrtBeginSXTHs`, …) are not read; in an xlsb the parts stay as they are
 - [x] Metadata: dynamic arrays, rich values, properties of cells
 - [x] Drawings, charts, diagrams, theme, pictures, VML, controls, properties, custom XML: the same XML as in xlsx
-- [x] Macros, printer settings, embedded documents, ActiveX: kept
+- [x] Macros, printer settings, embedded documents, ActiveX: kept. Macros also go to xlsm and xls and back
 - [~] Connections, query tables, slicers and timelines, web extensions, custom maps, volatile dependencies: kept from xlsb to xlsb. Between xlsb and xlsx they are lost, with a warning,
   for their records are not among the shapes
 - [-] Calculation chain, indexes of sheets (`BrtIndexBlock`), revisions, sort maps, signatures: left out, for any change makes them wrong

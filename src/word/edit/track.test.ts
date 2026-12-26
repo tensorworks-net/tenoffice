@@ -1,14 +1,14 @@
 import { expect, test } from 'vitest';
-import { applyAll, get } from '../../core/document/op.ts';
+import { applyAll, chain, get } from '../../core/document/op.ts';
 import { select, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
-import { embedded, paragraph, run, type Embed, type Paragraph } from '../../core/text/text.ts';
+import { embedded, paragraph, richText, run, type Embed, type Paragraph } from '../../core/text/text.ts';
 import { sectionOf, type Table, type WordDocument } from '../model.ts';
 import { validate } from './check.ts';
 import { insertControl } from './controls.ts';
 import { setCoverPage } from './cover.ts';
 import { formatParagraphs, formatText } from './format.ts';
 import { acceptRevisions, nextRevision, rejectRevisions, revisionsAt, revisionsIn } from './revisions.ts';
-import { insertSectionBreak, setOrientation } from './sections.ts';
+import { insertSectionBreak, sectionsOf, setColumns, setOrientation } from './sections.ts';
 import { sort } from './sort.ts';
 import { deleteColumns, deleteRows, insertColumns, insertRows, moveRows } from './tables/rows.ts';
 import { deleteTable, insertTable, tableToText, textToTable } from './tables/insert.ts';
@@ -215,4 +215,28 @@ test('a control around paragraphs of one\'s own goes with them', () => {
   const start = document('text'), here = at(start, '|text'), cover = track(start, here, { ops: setCoverPage(start, [paragraph('Cover')]), selection: here }).document;
   expect(shown(cover)).toContain('Cover');
   expect(track(cover, here, { ops: setCoverPage(cover, null), selection: here }).text).toBe('text');
+});
+
+test('rows that are sorted by several moves', () => {
+  const start = document([table([['e'], ['a'], ['f'], ['dx'], ['b']])]), here = select(['body', 0, 'rows', 0, 'cells', 0, 'content'], 0);
+  check(start, here, sort(start, here, [{ descending: false }]));
+});
+
+test('a merged cell that begins in a row that goes stays as it is until that is accepted', () => {
+  const start = document([table([[{ text: 'a', props: { merge: 'start' } }, 'b'], [{ props: { merge: 'continue' } }, 'c'], [{ props: { merge: 'continue' } }, 'd']])]);
+  const after = check(start, at(start, '|b'), deleteRows(start, at(start, '|b')));
+  expect(tableIn(after).rows.map(({ cells }) => cells[0]!.props.merge)).toEqual(['start', 'continue', 'continue']);
+});
+
+test('the end of a section between two paragraphs gets a paragraph of its own, for that can be rejected', () => {
+  const start = document('one\ntwo\nthree'), here = at(start, 't|wo'), columns = setColumns(start, at(start, '[two]'), { count: 2, gap: 10 }), after = track(start, here, columns).document;
+  expect(shown(applyAll(after, acceptRevisions(after, here).ops))).toBe('one\n\ntwo\n\nthree');
+  expect(sectionsOf(after).map(({ props }) => props.columns?.count ?? 1)).toEqual([1, 2, 1]);
+  expect(applyAll(after, rejectRevisions(after, here).ops)).toEqual(start);
+});
+
+test('headers stay where nothing goes but what the same edit has put in', () => {
+  const section = { ...document('').section, footers: { even: 'f' } }, start = document([paragraph('one two', { section }), paragraph('three')], { headers: { f: richText('foot') } }), here = at(start, 'one| two');
+  const edit = chain(start, here, (document, selection) => typeText(document, selection, 'long enough to reach the end'), (document, { focus }) => deleteSelection(document, select(['body'], 4, focus.offset)));
+  expect(track(start, here, edit).document.section).toEqual(start.section);
 });

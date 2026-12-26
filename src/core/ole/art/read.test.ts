@@ -314,3 +314,10 @@ test('a thousand pictures that lie in one another are not a thousand times as mu
   expect(pictures.id(1000)).toBe('image1.png');
   expect(() => { for (let i = 1; i < 1000; i++) pictures.id(i); }).toThrow(DocumentError);
 });
+
+test('a control has no line and no fill, whatever it says, and neither has a shape that may not have them', () => {
+  const props = { fLine: true, fFilled: true, lineColor: 0x08000001 }, NONE = { type: 'none' }, bare = { fill: NONE, line: { fill: NONE } };
+  expect(read({ type: 201, props })).toMatchObject(bare);
+  expect(read({ type: 1, props: { ...props, fLineOK: false, fFillOK: false } })).toMatchObject(bare);
+  expect(read({ type: 201, props: { ...props, fLineOK: true } }).line?.fill?.type).toBe('solid');
+});

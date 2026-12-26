@@ -7,7 +7,7 @@ import { newNumber } from '../../core/drawing/edit/ids.ts';
 import { addMedia, sizeOf } from '../../core/drawing/edit/media.ts';
 import type { Drawing, ImageFill } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
-import { edited, insertion, mapSelection, newMark, newParagraph, omit, paragraphsIn, stepFrom, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { edited, insertion, mapSelection, newMark, newParagraph, omit, paragraphsIn, piecesIn, stepFrom, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { embeds, isParagraph, paragraph, run, type Paragraph } from '../../core/text/text.ts';
 import { frameOf, type FrameProps, type InlineDrawing, type SectionProps, type WordDocument } from '../model.ts';
@@ -42,7 +42,8 @@ export function setDropCap(document: WordDocument, selection: TextSelection, cap
     const ops = edited(path, [{ at: letterAt.start, retain: length, props: { size: like.size ?? null, sizeComplex: like.sizeComplex ?? null, raise: null } }, { at: letterAt.end - 1, delete: 1 }]);
     return { ops, selection: mapSelection(selection, ops) };
   }
-  const first = stepFrom(text, here.start, 'letter', 1);
+  let first = stepFrom(text, here.start, 'letter', 1);
+  while (first && first.to < here.end && [...piecesIn(text, first.from, first.to)].every(({ props }) => props.deleted)) first = stepFrom(text, first.to, 'letter', 1); // one that is still there
   if (!cap || !first || first.to >= here.end || !here.paragraph.content.some(({ text }) => text?.trim())) return { ops: [], selection };
   const { lines = 3 } = cap, height = cap.lineHeight ?? heightOf(document, path, here.paragraph);
   const look = omit(newParagraph(here.paragraph.props), 'list', 'indentFirst', 'pageBreakBefore', 'spaceAfter', 'spaceBefore');

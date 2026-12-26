@@ -22,7 +22,7 @@ export function settingOf(style: TextStyle, role: FontRole = 'latin', small = fa
 
 function makeSetting(style: TextStyle, role: FontRole, small: boolean, rtl: boolean): Setting {
   const complex = role === 'complex';
-  const size = ((complex && style.sizeComplex) || style.size) * (style.shift?.scale ?? 1) * (small ? SMALL_CAPITALS : 1);
+  const size = ((complex && style.sizeComplex) || style.size) * (style.shift?.scale ?? 1) * (small ? style.smallCapitals ?? SMALL_CAPITALS : 1);
   const bold = (complex ? style.boldComplex : undefined) ?? style.bold,
     italic = (complex ? style.italicComplex : undefined) ?? style.italic;
   const language = (role === 'eastAsian' ? style.languageEastAsian : undefined) ?? style.language;

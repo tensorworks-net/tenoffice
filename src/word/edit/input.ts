@@ -5,7 +5,7 @@ import type { WordDocument } from '../model.ts';
 import { clearFormatting, formatParagraphs, formatText, toggleText } from './format.ts';
 import { indentList, toggleList } from './lists.ts';
 import { setLink } from './marks.ts';
-import { backspace, deleteForward, deleteSelection, enter, insertLineBreak } from './text.ts';
+import { backspace, deleteForward, deleteSelection, enter, insertLineBreak, takeOut } from './text.ts';
 
 // Undefined for what is not up to this: undo and redo are the editor's, what is pasted comes from the event, colors are of the
 // browser's own notation. Where a line ends is known to the layout; without it, deleting up to there takes all of the paragraph.
@@ -13,10 +13,11 @@ export function doInput(document: WordDocument, selection: TextSelection, input:
   switch (input.does) {
     case 'enter': return enter(document, selection);
     case 'lineBreak': return insertLineBreak(document, selection);
-    case 'cut': return deleteSelection(document, selectGap(document, selection));
+    case 'cut': return isCaret(selection) ? undefined : takeOut(document, selectGap(document, selection));
     case 'delete': {
-      if (input.unit === 'selection' || !isCaret(selection)) return deleteSelection(document, selectGap(document, selection));
-      return (input.direction < 0 ? backspace : deleteForward)(document, selection, input.unit === 'line' ? 'paragraph' : input.unit);
+      const what = selectGap(document, selection);
+      if (input.unit === 'selection') return isCaret(selection) ? undefined : deleteSelection(document, what);
+      return (input.direction < 0 ? backspace : deleteForward)(document, what, input.unit === 'line' ? 'paragraph' : input.unit);
     }
     case 'toggle': return toggleText(document, selection, input.what);
     case 'align': return formatParagraphs(document, selection, { align: input.to });

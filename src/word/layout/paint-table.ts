@@ -22,8 +22,8 @@ export function paintBorders(table: TableFragment, colors: ColorContext): Scene 
   return [...(spaced ? separateBorders(table, colors) : sharedBorders(table, colors)), ...diagonals(table, colors)];
 }
 
-function sharedBorders({ format, grid: { edges }, rows, width }: TableFragment, colors: ColorContext): Scene {
-  const { across, above, down } = tableLines(format, colors), items: Item[] = [];
+function sharedBorders({ format, grid: { edges }, rows, width, partedAbove, partedBelow }: TableFragment, colors: ColorContext): Scene {
+  const { across, above, down, opening, closing } = tableLines(format, colors), items: Item[] = [];
   const x = (column: number): number => (format.props.rtl ? width - edges[column]! : edges[column]!);
 
   const horizontal = (lines: readonly (BorderLine | undefined)[], y: number, beside: readonly (BorderLine | undefined)[]): void => {
@@ -38,12 +38,10 @@ function sharedBorders({ format, grid: { edges }, rows, width }: TableFragment, 
   };
   for (const [i, { row, y, height }] of rows.entries()) {
     if (!height) continue;
-    horizontal(across(row), y, down(row));
-    const last = i === rows.length - 1;
-    if (last) {
-      const end = row === format.rows.length - 1;
-      horizontal(across(row + 1), y + height - (end ? above(row + 1) : 0), down(row));
-    }
+    horizontal(!i && partedAbove ? opening(row).lines : across(row), y, down(row));
+    if (i < rows.length - 1) continue;
+    const isEnd = row === format.rows.length - 1;
+    horizontal(partedBelow ? closing(row).lines : across(row + 1), y + height - (!isEnd ? 0 : partedBelow ? closing(row).room : above(row + 1)), down(row));
   }
   // Upright lines are centered on the edges of the columns, and drawn in one through as many rows as have the same.
   for (let c = 0; c < edges.length; c++) {

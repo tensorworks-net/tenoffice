@@ -1,7 +1,8 @@
 // Whether tracked changes come to what they should in real documents. Does commands at random with tracking on, and after each
 // of them: accepting all is the same as the command done without tracking where all before it was accepted, and rejecting all
 // is what it was before the command. Counted by command is what does not hold: see `misrecorded`, which knows what cannot.
-// Every command starts from the document with nothing recorded in it; with --on each goes on from where the last one ended.
+// Every command starts from the document with nothing recorded in it; with --on each goes on from where the last one ended,
+// and what is accepted is compared only where the selection is not beside something deleted.
 //
 //   ./dev node test/word-tracked.corpus.ts [part of a path] [--files 300] [--steps 10] [--seed 1] [--only bold,drop] [--show 2]
 //     [--largest 200] [--formats docx,doc,odt] [--on]
@@ -9,12 +10,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { applyAll, get } from '../src/core/document/op.ts';
-import { mapSelection, textsIn, type TextSelection } from '../src/core/text/edit/index.ts';
-import { textLength } from '../src/core/text/text.ts';
+import { mapSelection, piecesIn, textsIn, type TextSelection } from '../src/core/text/edit/index.ts';
+import { textLength, type RichText } from '../src/core/text/text.ts';
 import { acceptRevisions, rejectRevisions, repair, tracked } from '../src/word/edit/index.ts';
 import { APART, COMMANDS, misrecorded } from '../src/word/edit/fuzzing.ts';
 import { read } from '../src/word/index.ts';
-import type { WordDocument } from '../src/word/model.ts';
+import type { TableRow, WordDocument } from '../src/word/model.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus } from '../tools/documents.ts';
 import { dice, pick } from './dice.ts';
@@ -43,6 +44,10 @@ const settle = (document: WordDocument, how: typeof acceptRevisions): { readonly
   return { document: applyAll(document, ops), move: (selection) => mapSelection(selection, ops, document) };
 };
 
+// Beside text that is marked as deleted, or in a row that is, commands go by what is still seen there.
+const isClear = (document: WordDocument, { anchor, focus }: TextSelection): boolean => [anchor, focus].every(({ path, offset }) =>
+  path.every((key, i) => key !== 'cells' || !(get(document, path.slice(0, i)) as TableRow).props.deleted) && [...piecesIn(get(document, path) as RichText, offset - 1, offset + 1)].every(({ props }) => !props.deleted));
+
 const formats = values.formats.split(','), all = (await corpus()).filter(({ format, path, size }) => formats.includes(format) && path.includes(wanted) && size < Number(values.largest) * 1000)
   .sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1)), every = Math.max(1, Math.floor(all.length / Number(values.files)));
 for (const [index, { path }] of all.filter((_, i) => i % every === 0).slice(0, Number(values.files)).entries()) {
@@ -64,8 +69,8 @@ for (const [index, { path }] of all.filter((_, i) => i % every === 0).slice(0, N
       if (recorded === edit) count(name, 'not recorded');
       const after = applyAll(document, recorded.ops), nowAccepted = settle(after, acceptRevisions), nowRejected = settle(after, rejectRevisions).document;
       if (recorded !== edit) {
-        const place = accepted.move(selection), meant = [place.anchor, place.focus].every(({ path }) => get(accepted.document, path)) ? applyAll(accepted.document, COMMANDS[name]!(accepted.document, place, dice(again)).ops) : undefined;
-        const wrong = meant ? misrecorded(name, selection, { before: rejected, meant, accepted: nowAccepted.document, rejected: nowRejected }) : [];
+        const place = accepted.move(selection), meant = isClear(document, selection) && [place.anchor, place.focus].every(({ path }) => get(accepted.document, path)) ? applyAll(accepted.document, COMMANDS[name]!(accepted.document, place, dice(again)).ops) : undefined;
+        const wrong = meant ? misrecorded(name, selection, { before: document, was: rejected, meant, accepted: nowAccepted.document, rejected: nowRejected }) : [];
         for (const what of wrong) count(name, what.startsWith('accepted') ? 'accepted' : 'rejected', `${example}\n      ${what}`);
       }
       if (!values.on) continue;

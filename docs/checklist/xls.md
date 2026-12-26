@@ -42,6 +42,7 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 
 - [x] Numbers (RK, MulRk, Number), shared strings with their index, rich text, booleans, errors, blanks, formulas with results of every kind
 - [x] Cells, looks and column widths of BIFF2 to 4, where a cell has its look with it or by a number `[r]`
+- [x] BIFF2: the looks of rows and of columns (record 0x20), heights that Excel has chosen itself. Its first XF is one of those in use, and not what cells without a record look like `[r]`
 - [x] Rows and columns: height, width, hidden, outline levels, collapsed, format, default sizes, the standard width
 - [x] Phonetic text of strings and cells: the readings, their places, alignment and font; the default of a sheet (`PhoneticInfo`) is put back
 - [x] Merged cells, in as many records as it takes
@@ -105,7 +106,7 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [x] Text with fonts and alignment, text linked to a cell, macros, links with tips, whether it is printed
 - [-] Whether a drawing can be changed on a protected sheet: the model has no place for it
 - [x] SmartArt: as shapes with the diagram beside them. `[~]` From an xls it comes back as a group
-- [x] Drawings of BIFF3 to 5 (2.4.181 has only the later ones): lines, rectangles, ovals, arcs, polygons, text boxes, pictures, charts, groups `[r]`
+- [x] Drawings of BIFF3 to 5 (2.4.181 has only the later ones): lines, rectangles, ovals, arcs, polygons, text boxes, pictures, charts, groups; shadows and round corners; metafiles without what Windows had in front of them in memory `[r]`
 - [x] Form controls with all settings, linked cells and lists, those of BIFF5 too; written as such
 - [~] ActiveX controls: their picture; `Ctls` is kept, but nothing connects the two after the way through another format
 - [x] Embedded documents with data, program and picture. `[~]` Linked ones by their picture

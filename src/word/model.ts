@@ -496,7 +496,7 @@ export interface Comment {
 }
 
 // What text documents of OpenOffice and of older versions of LibreOffice do in their own way with the room between lines and
-// paragraphs. Whether they add the space of two paragraphs or take the larger is in `compatibility`, as is `noLeading`.
+// paragraphs, and with tabs. Whether they add the space of two paragraphs or take the larger is in `compatibility`, as is `noLeading`.
 export interface OlderSpacing {
   readonly noneAtStart?: boolean;          // no space above the first paragraph of a page, a column or a cell
   readonly belowCellText?: 'space' | 'nothing'; // what counts below the last line of a cell: the space below the paragraph, or nothing. Absent: also what multiples of the line height add
@@ -504,6 +504,8 @@ export interface OlderSpacing {
   readonly noneBelowHeaders?: boolean;     // the space below the last paragraph of a header or footer does not count
   readonly emptySides?: boolean;           // the room for text in the borders of a paragraph holds at sides that have no line, too
   readonly fullFirstLines?: boolean;       // multiples of less than one do not make the first line of a paragraph lower
+  readonly tabsPastMargin?: boolean;       // tab stops beyond the end of the line count
+  readonly tabsBreakLines?: boolean;       // a tab to such a stop goes to the next line, not only what follows it
 }
 
 export interface Settings {

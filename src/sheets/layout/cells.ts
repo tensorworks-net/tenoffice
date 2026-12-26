@@ -4,7 +4,7 @@
 import { resolveColor } from '../../core/color.ts';
 import { sizeOf } from '../../core/drawing/edit/media.ts';
 import { entryOf } from '../../core/entries.ts';
-import { type Item, type Paint, type Rect, type Scene, solid, type Tag } from '../../core/paint/scene.ts';
+import { type Item, type Paint, type Rect, rectPath, type Scene, solid, type Tag } from '../../core/paint/scene.ts';
 import { formatOf } from '../format.ts';
 import type { CellRange } from '../grid.ts';
 import type { PageSetup, Sheet, Workbook } from '../model.ts';
@@ -33,6 +33,7 @@ export interface PaintOptions {
   readonly errors?: PageSetup['errors'];
   readonly origin?: Point;                 // the place of the sheet that is 0, 0 in the scene. Absent: its beginning
   readonly plain?: boolean;                // black on white, without fills
+  readonly within?: Rect;                  // where all ends but the lines, which are whole on its edge too: on paper there is nothing beside it
   readonly tags?: CellTags;
 }
 
@@ -51,7 +52,7 @@ export function paintCells(
   workbook: Workbook, index: number, area: CellRange, environment: SheetEnvironment, options: PaintOptions = {},
   geometry: SheetGeometry = geometryOf(workbook, workbook.sheets[index]!, environment.fonts),
 ): Scene {
-  const sheet = workbook.sheets[index]!, { pixel = PIXEL, marks = true, editing, errors = 'displayed', plain = false, tags } = options;
+  const sheet = workbook.sheets[index]!, { pixel = PIXEL, marks = true, editing, errors = 'displayed', plain = false, within, tags } = options;
   const { resolved } = looksOf(workbook, environment.fonts);
   const rotationOf = (row: number, column: number): Look['rotation'] => {
     const format = formatOf(sheet, row, column);
@@ -105,7 +106,8 @@ export function paintCells(
   const edges = paintCellBorders(cells, lines);
   const grid = options.gridLines ?? sheet.view?.gridLines !== false ? paintGrid(sheet, cells, edges, texts, plain) : [];
   const ink = (scene: Scene): Scene => (plain ? blackened(scene) : scene);
-  return [...(plain ? [] : paintFills(cells)), ...grid, ...behind, ...ink(lines.scene()), ...ink(texts.scene), ...above];
+  const cut = (scene: Scene): Scene => (within && scene.length ? [{ type: 'group', items: scene, clip: rectPath(within) }] : scene);
+  return [...cut(plain ? [] : paintFills(cells)), ...grid, ...cut(behind), ...ink(lines.scene()), ...cut(ink(texts.scene)), ...above];
 }
 
 function marksOf(sheet: Sheet, { row, column, look, picture }: CellView, box: Rect, rtl: boolean, value: CellView['value']): Scene {

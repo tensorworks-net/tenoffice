@@ -252,7 +252,10 @@ export class PageWalker {
     const props: Mutable<ParagraphProps> = { ...before, ...START, ...said, ...webParagraph(styled.element) }, isRtl = props.rtl ?? false, isItem = LISTS.has(name), [near, far] = isRtl ? ['right', 'left'] as const : ['left', 'right'] as const;
     const inset = (side: 'left' | 'right'): number => {
       if (isItem && side === near) return 0; // see `list`
-      const length = (what: string): number => cssLength(own[`${what}-${side}`], { em: size, whole: width }) ?? 0, line = lineOf(own, side), all = length('margin') + length('padding') + (line?.width ?? 0);
+      const length = (what: string): number => cssLength(own[`${what}-${side}`], { em: size, whole: width }) ?? 0;
+      // The borders of Word's paragraphs stand outside of the text, though not in the pages it writes.
+      const isOutside = this.isWords && (own['mso-element'] === 'para-border-div' || /^(?:p|h[1-6])$/.test(name));
+      const all = length('margin') + (isOutside ? 0 : length('padding') + (lineOf(own, side)?.width ?? 0));
       return this.isWords || name === 'li' || all > -FARTHEST ? Math.round(all * 20) / 20 : 0;
     };
     const quote = name === 'blockquote' ? QUOTE : 0, isPlaced = (name === 'li' && (this.#isDocs || webItem(styled.element) !== undefined)) || /\blst-kix/.test(styled.parent?.element.attributes.class ?? '');
@@ -261,8 +264,8 @@ export class PageWalker {
     // Pages made of columns are not what paragraphs are indented for. Those that Word has written are, and those whose first line hangs.
     const hang = Math.min(0, props.indentFirst ?? 0);
     if (this.isWords || start + hang + end <= width * (/^(?:p|h[1-6])$/.test(name) ? 0.8 : 0.7)) {
-      // The style of quotations has its own, and Word's items of lists that begin at the margin say so against theirs.
-      if (start || before.indentStart || state.isQuote || quote || (this.isWords && isSaid(near) && own['mso-list'] !== undefined)) props.indentStart = start;
+      // The style of quotations has its own, and so have those of Word, against which what begins at the margin says so.
+      if (start || before.indentStart || state.isQuote || quote || (this.isWords && isSaid(near))) props.indentStart = start;
       if (end || before.indentEnd || state.isQuote || quote) props.indentEnd = end;
     } else if (hang) delete props.indentFirst;
     for (const [side, key] of [['top', 'borderTop'], ['bottom', 'borderBottom'], [near, 'borderStart'], [far, 'borderEnd']] as const) {

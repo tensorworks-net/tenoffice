@@ -1,7 +1,8 @@
 // What CSS says of a cell, as a cell's format. Office has properties of its own for what CSS cannot say (`mso-…`).
 import { entryOf } from '../../core/entries.ts';
 import { cssColor, cssFonts, cssLength, isTransparent, unquote } from '../../core/html/values.ts';
-import { Styles, type Style, type Styled } from '../../core/html/style.ts';
+import { Styles, type Look, type Style, type Styled } from '../../core/html/style.ts';
+import { internFormat } from '../format.ts';
 import { namedCode } from '../number/index.ts';
 import type { CellAlign, CellBorder, CellBorders, CellFill, CellFont, CellFormat } from '../model.ts';
 
@@ -20,7 +21,15 @@ export function numberCode(text: string | undefined): string | undefined {
 
 // ---- fonts ----
 
+// A table of a million cells has a dozen looks: what is worked out for one is kept.
+const fonts = new WeakMap<Look, { readonly font: CellFont | undefined }>();
 export function fontOf(styled: Styled): CellFont | undefined {
+  let known = fonts.get(styled.look);
+  if (!known) fonts.set(styled.look, (known = { font: readFont(styled) }));
+  return known.font;
+}
+
+function readFont(styled: Styled): CellFont | undefined {
   const { style } = styled, font: Mutable<CellFont> = {}, lines = decorations(styled);
   const latin = style['font-family'] ? cssFonts(style['font-family'])[0] : undefined,
     color = cssColor(style.color),
@@ -86,7 +95,15 @@ const PATTERNS: Readonly<Record<string, string>> = {
   'thin-diag-cross': 'lightTrellis',
 };
 
+const formats = [new WeakMap<Look, CellFormat>(), new WeakMap<Look, CellFormat>()] as const; // without breaks and with them
 export function formatOfCell(styled: Styled, hasBreaks: boolean): CellFormat {
+  const known = formats[hasBreaks ? 1 : 0];
+  let format = known.get(styled.look);
+  if (!format) known.set(styled.look, (format = internFormat(readFormat(styled, hasBreaks))));
+  return format;
+}
+
+function readFormat(styled: Styled, hasBreaks: boolean): CellFormat {
   const { own, style } = styled,
     number = numberCode(own['mso-number-format'] ?? style['mso-number-format']),
     font = fontOf(styled),

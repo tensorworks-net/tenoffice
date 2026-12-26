@@ -5,7 +5,7 @@ import { withBackdrop } from '../backdrop.ts';
 import { frameInParent, NO_FRAME } from '../geometry/transform.ts';
 import { pictureOfInk, reaching } from '../ink.ts';
 import type { Connector, Drawing, Geometry, Group, InkDrawing, ObjectFrame, Picture, Shape } from '../model.ts';
-import { withEditedCharts } from '../object-charts.ts';
+import { forOffice } from '../object-charts.ts';
 import { chooseAlternates } from '../../package/opc.ts';
 import { attribute, child, elements, isElement, textContent, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import { EMPTY_TEXT, isParagraph, type RichText } from '../../text/text.ts';
@@ -226,7 +226,7 @@ export const writeDrawings = (drawings: readonly Drawing[], words: Vocabulary, c
 
 // One drawing. What older versions of Office cannot read comes with something for them to show instead.
 export function writeDrawing(given: Drawing, words: Vocabulary, context: WriteContext): XmlElement {
-  const drawing = withEditedCharts(given), written = writePlain(drawing, words, context);
+  const drawing = forOffice(given), written = writePlain(drawing, words, context);
   const needs = isMathematical(drawing) ? 'a14' : drawing.type === 'ink' ? (words === 'xdr' ? 'xdr14' : 'p14') : requiredBy(written);
   if (!needs || words === 'wps') return written;
   return xml('mc:AlternateContent', null, xml('mc:Choice', { Requires: needs }, written), xml('mc:Fallback', null, writePlain(standIn(drawing), words, context)));
@@ -340,7 +340,7 @@ const onCanvas = ({ frame, inner, children }: Group): readonly Drawing[] => (!fr
 
 // The opposite of `readGraphic`: what goes into a wp:inline or wp:anchor.
 export function writeGraphic(given: Drawing, context: WriteContext): { readonly properties: XmlElement; readonly frameProperties: XmlElement; readonly graphic: XmlElement } {
-  const drawing = withEditedCharts(given), [content, uri] = drawing.type === 'shape' ? [writeWordShape(drawing, context, false), 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape']
+  const drawing = forOffice(given), [content, uri] = drawing.type === 'shape' ? [writeWordShape(drawing, context, false), 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape']
     : drawing.type === 'group' ? (drawing.background
       ? [xml('wpc:wpc', null, writeBackdrop(drawing.background, 'wpc', context), writeDrawings(onCanvas(drawing), 'wps', context)), 'http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas']
       : [writeWordGroup(drawing, context, 'wpg:wgp'), 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup'])

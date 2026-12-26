@@ -5,6 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { Drawing, Frame, ListStyle, Placeholder, Shape, ShapeLook, TextBody } from '../../core/drawing/model.ts';
 import type { OdfInput, ShapeText } from '../../core/odf/context.ts';
+import { controlsIn } from '../../core/odf/controls.ts';
 import type { OdfMediaReader } from '../../core/odf/media.ts';
 import type { OdfFile } from '../../core/odf/package.ts';
 import { DRAWINGS, readDrawing } from '../../core/odf/shapes.ts';
@@ -48,11 +49,11 @@ export class PageReader {
   #fields: ShapeTextOptions['fields'];
   #words: readonly OdfStyle[] | undefined;
 
-  // `name`: of the page, which text may show. `master`: that the page has.
-  constructor(book: Book, styles: OdfStyles, name = '', master = '') {
+  // `name`: of the page, which text may show. `master`: that the page has. `page`: where its form controls are.
+  constructor(book: Book, styles: OdfStyles, name = '', master = '', page?: XmlElement) {
     const { file, media, warn, anchor, asksForNumbers } = book;
     this.#book = book;
-    this.input = { file, styles, media, warn, anchor, asksForNumbers, usualStyle: (placeholder) => styles.find('presentation', placeholder && `${master}-${placeholder === 'outline' ? 'outline1' : placeholder}`) ?? styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input) };
+    this.input = { file, styles, media, warn, anchor, asksForNumbers, controls: controlsIn(page), usualStyle: (placeholder) => styles.find('presentation', placeholder && `${master}-${placeholder === 'outline' ? 'outline1' : placeholder}`) ?? styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input) };
     const known = book.texts.get(styles);
     this.texts = known ?? new SlideTexts(this.input);
     if (!known) book.texts.set(styles, this.texts);

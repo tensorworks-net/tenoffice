@@ -89,6 +89,11 @@ describe('breaking lines', () => {
     expect(result.lines[0]!.fragments.find(({ kind }) => kind === 'object')).toMatchObject({ x: 15, y: 0, width: 30, height: 30,
       start: 3, end: 4 });
   });
+  test('an object that is lowered goes below the line, with room for it', () => {
+    const [line] = layout([{ text: 'ab ', style }, { embed, style: { ...style, shift: { raise: -6, scale: 1 } }, width: 30, ascent: 20, descent: 0 }]).lines;
+    expect(line).toMatchObject({ height: 20, baseline: 14 });
+    expect(line!.fragments.at(-1)).toMatchObject({ y: 0, height: 20 });
+  });
   test('objects without room do not divide words',
     () => expect(texts(layout([{ text: 'one tw', style }, { embed, style }, { text: 'o', style }], 30))).toEqual(['one', 'two']));
   test('hidden text is counted and not shown', () => {
@@ -191,9 +196,9 @@ describe('found by comparing with LibreOffice', () => {
     expect(places(layout('one\ttwo', 100, { tabs: [{ at: 90, align: 'end' }], indentEnd: 40 }))).toEqual([['one', 0], ['two', 75]]);
     expect(places(layout('one\ttwo', 100, { tabs: [{ at: 110, align: 'end' }] }))).toEqual([['one', 0], ['two', 95]]);
   });
-  test('in Word what stands at a stop beyond the margin ends where the line does', () => {
+  test('in Word and Writer what stands at a stop beyond the margin ends where the line does', () => {
     const word = (text: string, align: 'center' | 'end' | 'decimal', more: Omit<Partial<LayoutParagraph>, 'inlines'> = {}) =>
-      places(layout(text, 100, { tabs: [{ at: 110, align }], compatibility: { wordTabs: true }, ...more }));
+      places(layout(text, 100, { tabs: [{ at: 110, align }], compatibility: { tabsPastMargin: false }, ...more }));
     for (const align of ['center', 'end', 'decimal'] as const) expect(word('one\ttwo', align)).toEqual([['one', 0], ['two', 85]]);
     expect(word('one\ttwo', 'end', { indentEnd: 20 })).toEqual([['one', 0], ['two', 65]]);
     expect(word('one\ttwo', 'end', { compatibility: { wordTabs: true, tabsPastMargin: true } })).toEqual([['one', 0], ['two', 95]]);
@@ -202,6 +207,10 @@ describe('found by comparing with LibreOffice', () => {
     const lines = (compatibility: LayoutParagraph['compatibility']) => texts(layout('a\tlonger word', 60, { tabs: [{ at: 45 }], compatibility }));
     expect(lines({ wordTabs: true })).toEqual(['a', 'lon', 'ger word']);
     expect(lines({})).toEqual(['a', 'longer word']);
+  });
+  test('in Writer a tab that leads past the margin takes the rest of its line, and does not go to the next', () => {
+    const lines = (tabsFillLine: boolean) => layout('one\ttwo', 60, { tabs: [{ at: 100 }], compatibility: { tabsPastMargin: false, tabsFillLine } }).lines.length;
+    expect([lines(true), lines(false)]).toEqual([2, 3]);
   });
   test('negative indents lead out of the text area', () => {
     const result = layout('one two three four', 60, { indentStart: -10, indentEnd: -10 });
@@ -273,6 +282,19 @@ describe('between scripts', () => {
     expect(texts(result)).toEqual(['日日', 'ab']);
     expect(result.lines[1]!.fragments[0]!.x).toBe(0);
   });
+});
+
+test('the space after a right-to-left word takes room at the end of a line that runs left to right, as in Word', () => {
+  const text = 'ab \u05d0\u05d1\u05d2 \u05d0\u05d1\u05d2 \u05d0\u05d1\u05d2', fits = (width: number, more = {}) => layout(text, width, more).lines[0]!.fragments.map((one) => one.text).join('');
+  const lengths = [58, 56, 54].map((width) => [fits(width), fits(width, { compatibility: { breaks: 'unicode' } }), fits(width, { direction: 'rtl' })].map((one) => one.trim().length));
+  expect(lengths).toEqual([[10, 10, 10], [6, 10, 10], [6, 6, 6]]);
+});
+
+test('small capitals are of the size the style says, and blanks among them too then', () => {
+  const sizes = (smallCapitals?: number) => layout([{ text: 'Ab cD e', style: { ...style, caps: 'small', ...(smallCapitals && { smallCapitals }) } }], 200)
+    .lines[0]!.fragments.map(({ text, font }) => [text, font!.size]);
+  expect(sizes()).toEqual([['A', 10], ['B', 8], [' ', 10], ['C', 8], ['D ', 10], ['E', 8]]);
+  expect(sizes(0.7)).toEqual([['A', 10], ['B C', 7], ['D ', 10], ['E', 7]]);
 });
 
 test('justified lines have room between letters of East Asia, or in spaces only', () => {

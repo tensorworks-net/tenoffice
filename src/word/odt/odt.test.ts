@@ -233,13 +233,13 @@ test('settings say how a document of another age has its room between lines and 
     return one;
   };
   expect(await spacing([])).toEqual({ adds: true, olderSpacing: { emptySides: true, noneBelowHeaders: true } });
-  expect(await spacing(['ChartAutoUpdate=true'])).toEqual({ adds: true, noLeading: true, olderSpacing: { emptySides: true, noneBelowHeaders: true, belowCellText: 'nothing', linesAbove: true, fullFirstLines: true } });
-  const usual = ['InvertBorderSpacing=true', 'HeaderSpacingBelowLastPara=true', 'AddExternalLeading=true', 'AddParaSpacingToTableCells=true', 'AddParaLineSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true', 'PrinterIndependentLayout=high-resolution'];
+  expect(await spacing(['ChartAutoUpdate=true'])).toEqual({ adds: true, noLeading: true, olderSpacing: { emptySides: true, noneBelowHeaders: true, belowCellText: 'nothing', linesAbove: true, fullFirstLines: true, tabsBreakLines: true } });
+  const usual = ['TabOverflow=true', 'InvertBorderSpacing=true', 'HeaderSpacingBelowLastPara=true', 'AddExternalLeading=true', 'AddParaSpacingToTableCells=true', 'AddParaLineSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true', 'PrinterIndependentLayout=high-resolution'];
   expect(await spacing(usual, false)).toEqual({ adds: true, noLeading: true });
   expect(await spacing(usual)).toEqual({ adds: true }); // in one flat file it is as it was meant
   expect(await spacing([...usual, 'UnxForceZeroExtLeading=false'], false)).toEqual({ adds: true });
-  expect(await spacing(['InvertBorderSpacing=true', 'HeaderSpacingBelowLastPara=true', 'AddExternalLeading=true', 'AddParaTableSpacing=false', 'AddParaTableSpacingAtStart=false', 'AddParaSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true']))
-    .toEqual({ olderSpacing: { noneAtStart: true, belowCellText: 'space' } });
+  expect(await spacing(['TabOverflow=true', 'TabOverMargin=true', 'InvertBorderSpacing=true', 'HeaderSpacingBelowLastPara=true', 'AddExternalLeading=true', 'AddParaTableSpacing=false', 'AddParaTableSpacingAtStart=false', 'AddParaSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true']))
+    .toEqual({ olderSpacing: { noneAtStart: true, belowCellText: 'space', tabsPastMargin: true } });
 });
 
 test('a document whose settings are broken is read all the same', async () => {

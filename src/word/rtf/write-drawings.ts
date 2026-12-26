@@ -2,7 +2,7 @@
 import type { Color } from '../../core/color.ts';
 import type { Media } from '../../core/document/document.ts';
 import type { Drawing, Fill, Frame, ImageFill, ObjectFrame } from '../../core/drawing/model.ts';
-import { withEditedCharts } from '../../core/drawing/object-charts.ts';
+import { forOffice } from '../../core/drawing/object-charts.ts';
 import { entryOf, setEntries } from '../../core/entries.ts';
 import { isBmp } from '../../core/image/dib-header.ts';
 import { naturalSize, sniff } from '../../core/image/sniff.ts';
@@ -57,7 +57,7 @@ export class DrawingWriter {
   }
 
   write = (given: InlineDrawing, writer: TextWriter): void => {
-    const { drawing, anchor, margin, rule } = lessInsets({ ...given, drawing: withEditedCharts(given.drawing) }), { out } = writer, plain = drawing.type === 'object' && !drawing.data && !drawing.url && drawing.image ? { ...drawing, type: 'picture' as const, image: drawing.image } : this.#newer.shapes(drawing);
+    const { drawing, anchor, margin, rule } = lessInsets({ ...given, drawing: forOffice(given.drawing) }), { out } = writer, plain = drawing.type === 'object' && !drawing.data && !drawing.url && drawing.image ? { ...drawing, type: 'picture' as const, image: drawing.image } : this.#newer.shapes(drawing);
     if (rule) return this.#rule(drawing, rule, out);
     if (!anchor && plain.type === 'object') return this.#object(plain, out);
     const beside = this.#newer.beside(drawing, this.#looks);

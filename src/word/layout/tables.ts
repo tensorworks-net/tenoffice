@@ -1,18 +1,22 @@
 // Puts the rows of a table into the room there is, from the measures of `measure-table.ts`. Rows are broken between lines
-// of their cells unless they may not be; header rows come back at the top of every page; a cell merged over several rows is
-// broken wherever the rows are.
+// of their cells unless they may not be; header rows come back at the top of every page, but not those of tables in cells; a
+// cell merged over several rows is broken wherever the rows are, and what is left of its text makes the last of them higher.
 import type { Matrix } from '../../core/paint/scene.ts';
 import { blockStarts } from '../../core/text/text.ts';
 import type { Note } from '../model.ts';
 import { breaksBefore, keepsWithNext, TOLERANCE } from './breaks.ts';
 import { withCellHeight } from './cell-drawings.ts';
+import { tableLines, type TableLines } from './borders.ts';
 import type { Context } from './context.ts';
 import { layStory, type Flowed, type Stop } from './flow.ts';
 import type { PageFacts, TableFormat } from './format.ts';
 import type { TableGrid } from './grid.ts';
-import { cellWidth, contentOf, givenHeight, insetsIn, neededHeight, spaceIn, sumOf, textWidth, type MeasuredTable } from './measure-table.ts';
+import {
+  cellWidth, contentOf, givenHeight, insetsIn, lineRoom, neededHeight, spaceIn, spacingOf, sumOf, textWidth, type MeasuredTable,
+} from './measure-table.ts';
+import { thicknessOf } from './strokes.ts';
 import { turnMatrix, turnOf } from './turn.ts';
-import type { CellFragment, CellRest, Cursor, RowFragment, StoryFragment } from './types.ts';
+import type { CellFragment, CellRest, Cursor, RowFragment, StoryFragment, TableFragment } from './types.ts';
 
 export interface TableRoom {
   readonly measured: MeasuredTable;
@@ -29,6 +33,7 @@ export interface TableRoom {
 export interface LaidTable {
   readonly rows: readonly RowFragment[];
   readonly height: number;
+  readonly parted: Pick<TableFragment, 'partedAbove' | 'partedBelow'>;
   readonly next?: Pick<Cursor, 'row' | 'cells'>;
   readonly stop?: Stop;
 }
@@ -58,6 +63,8 @@ class TableFlow {
   readonly #start: number;                 // the first row
   readonly #rests: ReadonlyMap<string, CellRest>; // of the cells that were begun before
   readonly #placed: PlacedRow[] = [];
+  readonly #lines: TableLines;
+  #isParted = false;                       // above its first row here, which then has other lines than between two rows
   #y = 0;
 
   constructor(room: TableRoom) {
@@ -65,13 +72,30 @@ class TableFlow {
     this.#format = room.measured.format;
     this.#grid = room.measured.grid;
     this.#start = room.from.row ?? 0;
+    this.#lines = tableLines(this.#format, room.context.source.formatter.sheet.colors);
     this.#rests = new Map((room.from.cells ?? []).map((rest) => [key(rest.row, rest.cell), rest]));
   }
+
+  // How thick the lines above a row are on this page, also of one that has begun before.
+  #above(row: number): number {
+    const at = Math.max(row, this.#start);
+    return this.#isParted && at === this.#start ? lineRoom(this.#room.context, this.#lines.opening(at).room) : this.#room.measured.edges[at]!;
+  }
+  // Below it there has to be room for the line there if the page ends with it. That of the table's last row is in its height.
+  #foot(row: number): number {
+    const { context, enough, height } = this.#room, isEndless = enough !== undefined || !Number.isFinite(height);
+    return isEndless || spacingOf(this.#format, row) ? 0 : lineRoom(context, this.#lines.closing(row).room);
+  }
+  #lastLine(row: number): number { return row === this.#format.rows.length - 1 ? this.#room.measured.edges.at(-1)! : 0; }
 
   run(): LaidTable | undefined {
     const { measured, from, height: limit, enough } = this.#room, start = this.#start, count = this.#format.rows.length;
     this.#repeatHeaders();
     const repeated = this.#placed.length;
+    if (!repeated && (start || from.cells) && enough === undefined) {
+      if (spacingOf(this.#format, start)) this.#y = thicknessOf(this.#format.props.borders?.top); // around what is on the page
+      else this.#isParted = true;
+    }
     let next: LaidTable['next'], stop: Stop | undefined;
     for (let row = start; row < count; row++) {
       if (enough !== undefined && row > start && this.#y >= enough && !isMergedAbove(this.#grid, row)) { next = { row }; break; }
@@ -82,8 +106,8 @@ class TableFlow {
         stop = 'page';
         break;
       }
-      const { height, cells } = this.#whole(row, continued), top = this.#y;
-      if (top + height <= limit + TOLERANCE) {
+      const { height, cells } = this.#whole(row, continued), top = this.#y, room = limit - top - (row < count - 1 ? this.#foot(row) : 0);
+      if (height <= room + TOLERANCE) {
         this.#place(row, height, cells);
         if (this.#takesNotes(forced)) continue;
       }
@@ -98,7 +122,7 @@ class TableFlow {
       }
       // Rows that have to stay with the next one go with it, and headers do not stay behind alone.
       let at = this.#placed.length;
-      while (at > repeated && keepsWithNext(this.#firstBlock(this.#placed[at - 1]!.row))) at--;
+      while (at > repeated && isKeptWithNext(this.#format, this.#placed[at - 1]!.row)) at--;
       if (at === repeated && this.#room.forced) at = this.#placed.length;
       if (at === repeated || (start === 0 && this.#placed[at - 1]!.row < measured.headerRows && !this.#room.forced)) return undefined;
       this.#backTo(at);
@@ -107,15 +131,16 @@ class TableFlow {
     }
     const carried = this.#placeMerged(next?.row);
     if (next && carried.length) next = { ...next, cells: [...next.cells ?? [], ...carried] };
-    return { rows: this.#placed.map(({ rests: _, ...row }) => row), height: this.#y, ...(next && { next }), ...(stop && { stop }) };
+    return { rows: this.#placed.map(({ rests: _, ...row }) => row), height: this.#y, parted: {
+      ...(this.#isParted && { partedAbove: true }), ...(next && enough === undefined && { partedBelow: true }) }, ...(next && { next }), ...(stop && { stop }) };
   }
 
   // ---- rows ----
 
-  // Unless they would take half of the page.
+  // Unless they would take half of the page. Word does not repeat those of a table in a cell (word-stops-tables.docx RW1).
   #repeatHeaders(): void {
     const { context, facts, measured: { headerRows, rows }, from, height, enough } = this.#room, grid = this.#grid;
-    if (this.#start < headerRows || enough !== undefined || (this.#start === 0 && !from.cells)) return;
+    if ((this.#format.nested && context.document.settings.textRules !== 'writer') || this.#start < headerRows || enough !== undefined || (this.#start === 0 && !from.cells)) return;
     if (sumOf(rows.slice(0, headerRows)) >= height / 2) return;
     for (let row = 0; row < headerRows; row++) this.#place(row, rows[row]!, this.#whole(row, false).cells, { repeated: true });
     for (const [r, { cells, y }] of this.#placed.entries()) {
@@ -147,9 +172,33 @@ class TableFlow {
     return forced;
   }
 
+  // The merged cells that end in a row: the row and cell where each begins.
+  #endingIn(row: number): readonly (readonly [number, number])[] {
+    const { cells } = this.#grid, found: [number, number][] = [];
+    for (const { column, rows } of cells[row]!) {
+      if (rows || cells[row + 1]?.some((under) => !under.rows && under.column === column)) continue;
+      for (let r = row - 1; r >= 0; r--) {
+        const c = cells[r]!.findIndex((above) => above.column === column);
+        if (cells[r]![c]?.rows) found.push([r, c]);
+        if (cells[r]![c]?.rows !== 0) break;
+      }
+    }
+    return found;
+  }
+
+  // How high a row has to be for the rest of a merged cell that ends in it, beside what of the cell is above it on this page.
+  #restOfMerged(row: number, [r, c]: readonly [number, number]): number {
+    const { context, facts, measured: { rows } } = this.#room, format = this.#format, grid = this.#grid, own = format.rows[r]!.cells[c]!;
+    const rest = this.#rests.get(key(r, c)), first = this.#placed.find(({ row: at, repeated }) => !repeated && at >= r);
+    if (turnOf(own.props.direction) || (rest && !rest.from)) return 0;
+    const { fragment } = rest ? this.#cell(r, c, Infinity, rest.from) : contentOf(context, format, grid, r, c, facts, rows), space = spaceIn(format, grid, r, c);
+    return neededHeight(context, own, insetsIn(context, format, grid, r)[c]!, fragment) + space.top + space.bottom + this.#above(r) + this.#lastLine(row)
+      - (this.#y - (first?.y ?? this.#y));
+  }
+
   // All of a row, or what is left of one that was begun on the page before.
   #whole(row: number, continued: boolean): { readonly height: number; readonly cells: readonly CellContent[] } {
-    const { context, facts, measured: { rows, edges } } = this.#room, format = this.#format, grid = this.#grid;
+    const { context, facts, measured: { rows, edges, needs } } = this.#room, format = this.#format, grid = this.#grid;
     const cells: CellContent[] = [];
     if (format.rows[row]!.props.hidden) return { cells, height: 0 };
     let height = 0;
@@ -163,14 +212,22 @@ class TableFlow {
       const own = format.rows[row]!.cells[cell]!, space = spaceIn(format, grid, row, cell);
       if (!turnOf(own.props.direction)) height = Math.max(height, neededHeight(context, own, insetsIn(context, format, grid, row)[cell]!, content) + space.top + space.bottom);
     }
-    return { cells, height: continued ? height + edges[row]! + (row === format.rows.length - 1 ? edges.at(-1)! : 0) : rows[row]! };
+    // As high as it is without any pages, unless something of it is above. What is left of a row is again at least as high as
+    // the document says (word-line-heights.docx T3b).
+    const merged = this.#endingIn(row), { height: needed, given } = needs[row]!, more = this.#above(row) - edges[row]!;
+    const isExact = format.rows[row]!.props.height?.rule === 'exactly';
+    if (isExact || (!continued && merged.every(([r, c]) => r >= this.#start && !this.#rests.has(key(r, c))))) {
+      return { cells, height: rows[row]! + (isExact ? 0 : more) };
+    }
+    const own = Math.max(given + more, continued ? height + this.#above(row) + this.#lastLine(row) : needed + more);
+    return { cells, height: Math.max(own, ...merged.map((cell) => this.#restOfMerged(row, cell))) };
   }
 
   // Places as much of a row as goes in, if every cell can begin here. `forced`: even if one cannot.
   #part(row: number, continued: boolean, room: number, forced: boolean): boolean {
-    const { props, cells } = this.#format.rows[row]!, edge = this.#room.measured.edges[row]!;
+    const { props, cells } = this.#format.rows[row]!, edge = this.#above(row) + this.#foot(row);
     if (props.height?.rule === 'exactly' || ((props.cantSplit || !Number.isFinite(room)) && !forced)) return false;
-    const least = continued ? 0 : givenHeight(this.#room.context, this.#format.rows[row]!, edge);
+    const least = continued ? 0 : givenHeight(this.#room.context, this.#format.rows[row]!, this.#above(row));
     if (!forced && least > room + TOLERANCE) return false; // at least that much stays together
     const parts: CellContent[] = [], rests: CellRest[] = [], insets = insetsIn(this.#room.context, this.#format, this.#grid, row);
     const turned: number[] = [];               // they do not go on below, and stand in what the others have filled
@@ -188,8 +245,11 @@ class TableFlow {
       rests.push({ row, cell, ...(next && { from: next }) });
       height = Math.max(height, bottom + around);
     }
-    if (!rests.some((rest) => rest.from)) return false;
-    height = Math.min(Math.max(height + edge, least), Math.max(room, height + edge));
+    // It may also be a merged cell that has more text than there is room for.
+    if (!rests.some((rest) => rest.from) && !this.#endingIn(row).some((cell) => this.#restOfMerged(row, cell) > room + TOLERANCE)) return false;
+    if (!rests.some((rest) => rest.from)) height = Math.max(height, room - edge);
+    // The line below is part of the height only of the table's last row, as it is where nothing is parted.
+    height = Math.min(Math.max(height + edge, least), Math.max(room, height + edge)) - (row < this.#format.rows.length - 1 ? this.#foot(row) : 0);
     const { context, facts } = this.#room;
     for (const cell of turned) parts.push({ cell, content: contentOf(context, this.#format, this.#grid, row, cell, facts, height).fragment });
     this.#place(row, height, parts, { rests });
@@ -207,10 +267,10 @@ class TableFlow {
         const own = this.#placed.filter(({ repeated, row }) => !repeated && row >= r && row < r + rows);
         if (!own.length) continue;
         const top = own[0]!.y, height = own.at(-1)!.y + own.at(-1)!.height - top, margins = insetsIn(context, format, grid, r)[c]!;
-        const rest = r < start ? this.#rests.get(key(r, c)) : undefined, goesOn = next !== undefined && next < r + rows;
+        const rest = this.#rests.get(key(r, c)), goesOn = next !== undefined && next < r + rows;
         const flowed = rest && !rest.from ? undefined
           : goesOn && turnOf(format.rows[r]!.cells[c]!.props.direction) ? contentOf(context, format, grid, r, c, facts, height)
-          : goesOn ? this.#cell(r, c, height - margins.top - margins.bottom - measured.edges[r]!, rest?.from)
+          : goesOn ? this.#cell(r, c, height - margins.top - margins.bottom - this.#above(r), rest?.from, true)
             : rest?.from ? this.#cell(r, c, Infinity, rest.from) : contentOf(context, format, grid, r, c, facts, measured.rows);
         own[0]!.cells.push(this.#cellAt(r, c, top, height, flowed?.fragment ?? this.#nothing(r, c)));
         own[0]!.cells.sort((a, b) => a.x - b.x);
@@ -243,7 +303,7 @@ class TableFlow {
     const box = { x: left + space.left, y: top + space.top,
       width: width - space.left - space.right, height: height - space.top - space.bottom };
     // The margins as the text sees them: before its lines, above the first of them, and both of those across the lines.
-    const above = margins.top + measured.edges[row]!, { left: before, right: after, bottom: below } = margins;
+    const above = margins.top + this.#above(row), { left: before, right: after, bottom: below } = margins;
     const [x, y, across] = turn === 90 ? [above, after, before + after] : turn === 270 ? [below, before, before + after]
       : [before, above, above + below];
     const share = props.verticalAlign === 'center' ? 0.5 : props.verticalAlign === 'bottom' ? 1 : 0;
@@ -257,6 +317,9 @@ class TableFlow {
     return this.#format.rows[row]!.cells[0]?.story.format(0) ?? { kind: 'empty' };
   }
 }
+
+// Whether a row has to be on a page with what follows it, by the first paragraph in it.
+export const isKeptWithNext = ({ rows }: TableFormat, row: number): boolean => keepsWithNext(rows[row]!.cells[0]?.story.format(0) ?? { kind: 'empty' });
 
 // Whether a cell goes on from the row before into this one.
 const isMergedAbove = ({ cells }: TableGrid, row: number): boolean => cells[row]!.some(({ rows }) => !rows);

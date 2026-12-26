@@ -8,10 +8,11 @@ import type { CharacterProps } from '../../../core/text/properties.ts';
 import { isEmpty, isParagraph, textLength, type Block, type Inline, type Paragraph, type RichText } from '../../../core/text/text.ts';
 import type { Table, TableCell, WordDocument } from '../../model.ts';
 import { contentPath, isBlank, selectCells, selectedCells, type SelectedCells } from '../cells.ts';
+import { controlsAt } from '../controls.ts';
 import { mayHoldNotes, noteAround } from '../notes.ts';
 import { takeRows } from '../tables/join.ts';
 import { insertColumns, insertRows } from '../tables/rows.ts';
-import { nothing, paragraphAt, takePlaceholder, typeText } from '../text.ts';
+import { isPlain, nothing, paragraphAt, takePlaceholder, typeText } from '../text.ts';
 import { insertFragment, whole } from '../whole.ts';
 import { adapt } from './adapt.ts';
 import { rewrite } from './content.ts';
@@ -38,7 +39,8 @@ export function pasteWords(document: WordDocument, selection: TextSelection, { w
 }
 
 function pasteAll(document: WordDocument, selection: TextSelection, fragment: WordDocument, mode: PasteMode): TextEdit {
-  if (mode === 'text') return typeText(document, selection, plain(fragment.body));
+  const held = controlsAt(document, selection).at(-1);
+  if (mode === 'text' || (held && isPlain(held))) return typeText(document, selection, plain(fragment.body));
   return chain(document, selection, takePlaceholder,
     (document, selection) => {
       const { body, ops } = adapt(document, fragment, mode === 'keepLook');

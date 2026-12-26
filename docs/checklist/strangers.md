@@ -15,13 +15,16 @@ PDF, written in two formats and read again.
 ## Bombs (`tools/fuzz/bombs.ts`, `test/hostile.test.ts`)
 
 - [x] Zip: too much of everything, entries in the place of others (compressed or not), archives in archives; streams of a compound file in one place
+- [x] One slide, sheet, chart, header or embedded document that is there once and used 3000 times; pictures of old binary files that lie in one another; passwords
+  with a billion rounds (`core/package/room.ts`, `crypto/odf.ts`)
 - [x] XML: entities (never expanded), depth, a million attributes, twenty thousand namespaces, a text of 20 MB
 - [x] Pictures of 60,000 × 60,000 in PNG, JPEG, GIF, BMP, TIFF and SVG; SVG that uses itself; shadows as large as the earth
 - [x] Styles, lists, fields, notes, names and groups that contain themselves or are thousands deep; numbers of pages, columns, rows, tabs, spaces as large as they can be;
   lengths of 1e300 and below zero in xlsx, odt and HTML
 - [x] Sheets: a million merged ranges, repeated rows and columns, formulas 10,000 deep, in circles, for the whole sheet; a chart with four billion points
 - [x] Lists longer than there can be arguments of a function (`--lists`)
-- [~] In proportion to what is really in the file it still takes seconds: a table of 50,000 rows, 500,000 merged ranges, 20,000 shapes on a slide
+- [~] In proportion to what is really in the file it still takes seconds: a table of 50,000 rows, 500,000 merged ranges, 20,000 shapes on slides (in ppt,
+  where each has a package of its own, a millisecond each)
 - [~] 20,000 formulas that each add up what is larger than something in 20,000 cells take a minute. Calculating works in steps, and the application can stop
 - [x] Regular expressions: none takes longer than in proportion to the text (`test/patterns.test.ts`)
 

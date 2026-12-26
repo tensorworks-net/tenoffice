@@ -14,6 +14,13 @@ export interface Styled {
   readonly style: Style;                   // with what it inherits
   readonly size: number;                   // of its font, in points
   readonly names: ReadonlySet<string>;     // of the element and all around it
+  readonly look: Look;
+}
+
+// What elements of one name have in common of which the same was said, inside others that have theirs in common: the cells of
+// a table have a dozen. Whatever is worked out from the styles of an element and of those around it can be kept by it.
+export interface Look extends Pick<Styled, 'own' | 'style' | 'size' | 'names'> {
+  readonly inside: Map<string, Look>;      // by what was said
 }
 
 const MOST_APPLIED = 1_000_000;            // rules, in a page: then only what elements say themselves counts
@@ -30,10 +37,13 @@ const isInherited = (name: string): boolean => INHERITED.has(name) || name.start
 export const QUIRKS = `
 table { font-weight: normal; font-style: normal; font-variant: normal; font-size: 12pt; line-height: normal; white-space: normal; text-align: start }`;
 
+interface Placed { readonly rule: Rule; readonly order: number }
+
 export class Styles {
   readonly at: readonly AtRule[];
-  readonly #byKey = new Map<string, { readonly rule: Rule; readonly order: number }[]>(); // by what the last part of the selector asks for
+  readonly #byKey = new Map<string, Placed[]>(); // by what the last part of the selector asks for
   readonly #inline = new Map<string, readonly Declaration[]>();
+  readonly #outermost = new Map<string, Look>();
   #left = MOST_APPLIED;
 
   // `defaults` is a style sheet for what elements mean without one.
@@ -51,11 +61,20 @@ export class Styles {
   }
 
   of(element: XmlElement, parent?: Styled): Styled {
+    const rules = this.#rulesFor(element, parent), hints = hintsOf(element, parent?.element), { style = '' } = element.attributes;
+    const isAsMade = !parent || (parent.look.style === parent.style && parent.look.size === parent.size);
+    const known = !isAsMade ? new Map<string, Look>() : parent ? parent.look.inside : this.#outermost;
+    const key = `${element.name}\n${rules.map(({ order }) => order).join()}\n${hints.length ? JSON.stringify(hints) : ''}\n${style}`;
+    let look = known.get(key);
+    if (!look) known.set(key, (look = this.#look(element.name, this.#inOrder(rules, hints, style), parent)));
+    return { element, ...(parent && { parent }), own: look.own, style: look.style, size: look.size, names: look.names, look };
+  }
+
+  #look(element: string, declarations: readonly Declaration[], parent: Styled | undefined): Look {
     const own: Record<string, string> = {};
     const style: Record<string, string> = {};
     if (parent) for (const name in parent.style) if (isInherited(name)) setEntry(style, name, entryOf(parent.style, name)!);
 
-    const declarations = this.#declarations(element, parent);
     for (const { name, value } of declarations) if (name.startsWith('--')) setEntry(own, name, setEntry(style, name, value));
     for (const { name, value } of declarations) {
       if (name.startsWith('--')) continue;
@@ -77,14 +96,13 @@ export class Styles {
       setEntry(own, name, setEntry(style, name, value));
     }
     // A table is moved by what is around it, its cells are not.
-    if (element.name === 'table' && style['text-align']?.startsWith('-')) delete style['text-align'];
-    const names = parent?.names.has(element.name) ? parent.names : new Set([...parent?.names ?? [], element.name]);
-    return { element, ...(parent && { parent }), own, style, size, names };
+    if (element === 'table' && style['text-align']?.startsWith('-')) delete style['text-align'];
+    const names = parent?.names.has(element) ? parent.names : new Set([...parent?.names ?? [], element]);
+    return { own, style, size, names, inside: new Map() };
   }
 
-  #declarations(element: XmlElement, parent: Styled | undefined): Declaration[] {
-    const { id, class: names, style } = element.attributes;
-    const found: { readonly rule: Rule; readonly order: number }[] = [];
+  #rulesFor(element: XmlElement, parent: Styled | undefined): Placed[] {
+    const { id, class: names } = element.attributes, found: Placed[] = [];
     const look = (key: string): void => {
       for (const entry of this.#byKey.get(key) ?? []) if (this.#left > 0 && matches(entry.rule.selector, element, parent)) { found.push(entry); this.#left--; }
     };
@@ -92,9 +110,12 @@ export class Styles {
     look(element.name);
     if (names) for (const name of new Set(names.split(/\s+/))) if (name) look(`.${name}`);
     if (id) look(`#${id}`);
-    found.sort((a, b) => Number(a.order >= 0) - Number(b.order >= 0) || a.rule.selector.weight - b.rule.selector.weight || a.order - b.order);
+    return found;
+  }
 
-    const hints = hintsOf(element, parent?.element);
+  #inOrder(rules: readonly Placed[], hints: readonly Declaration[], style: string): Declaration[] {
+    const found = rules.toSorted((a, b) => Number(a.order >= 0) - Number(b.order >= 0) || a.rule.selector.weight - b.rule.selector.weight || a.order - b.order);
+
     const inline = style ? this.#parse(style) : [];
     const first = found.findIndex(({ order }) => order >= 0);
     const all = [

@@ -103,3 +103,8 @@ test('replacing everywhere is one step to undo', () => {
   editor.undo();
   expect(editor.document).toEqual(text);
 });
+
+test('what is marked as deleted is not replaced', () => {
+  const text = richText([paragraph([run('one '), run('one', { deleted: { author: 'Ann' } })])]);
+  expect(plainText(applyAll(text, replace(text, caret([], 0), find(text, { text: 'one' }, PLAIN), { text: 'two' }).ops))).toBe('two one');
+});

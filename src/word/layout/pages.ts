@@ -146,8 +146,9 @@ class PageFiller {
       let last = { column: 0, y: this.#y }, before: Above | undefined, broken = false; // broken: by a page break at its end
       if (at.block < to || this.#rests.length || this.#tables.length) { // notes and tables may go on after the text has ended
         // The space below the text above goes with it, but for a single column that this text goes on in.
-        if (above && boxes.length > 1) this.#y += above.after;
-        const lead = above ? boxes.length > 1 ? this.#taken(above, at.block) : { above }
+        const spaced = above && boxes.length > 1 && this.#context.spacesColumns;
+        if (above && boxes.length > 1) this.#y += spaced ? this.#together(above, at) : above.after;
+        const lead = spaced ? undefined : above ? boxes.length > 1 ? this.#taken(above, at.block) : { above }
           : this.#bands.length ? undefined : { spaceTaken: start.spaceTaken ?? 0 };
         const laid = this.#columns(section, boxes, at, to, lead, goesOn);
         if (!laid) return undefined;
@@ -159,8 +160,8 @@ class PageFiller {
             ...(laid.stop !== 'full' && { hard: true, ...this.#taken(before, laid.next.block) }) });
         }
         if (this.#tables.length && !goesOn) return this.#goOn(index, { section: index, at: { block: to } });
-        above = boxes.length === 1 ? laid.flows.at(-1)!.above : undefined;
-        if (above) this.#y -= above.after;
+        above = boxes.length === 1 || this.#context.spacesColumns ? before : undefined;
+        if (above) this.#y -= boxes.length === 1 ? above.after : heightOf(laid) - Math.max(...laid.flows.map(({ bottom }) => bottom));
       }
       const rest = this.#endnotes(index, boxes, last, endnotes);
       if (rest) return this.#goOn(index, { section: index, at: { block: to }, endnotes: rest });
@@ -179,11 +180,17 @@ class PageFiller {
     }
   }
 
+  // The space between the text above and the first paragraph of columns below it.
+  #together({ after }: Above, { block, offset }: Cursor): number {
+    const format = offset ? undefined : this.#context.source.body.format(block), before = format?.kind === 'paragraph' ? format.before : 0;
+    return this.#context.addsSpacing ? after + before : Math.max(after, before);
+  }
+
   // After a break the space above the text on the next page is less by the space below the text before the break, and
   // there is none between paragraphs that want none between them.
   #taken({ after, paragraph }: Above, next: number): Pick<PageStart, 'spaceTaken'> | undefined {
     const format = next < this.#context.document.body.blocks.length ? this.#context.source.body.format(next) : undefined;
-    if (format?.kind !== 'paragraph' || !format.before) return undefined;
+    if (format?.kind !== 'paragraph' || !format.before || !this.#context.countsAcrossBreaks) return undefined;
     const alike = paragraph?.style === format.style, taken = alike && format.props.contextualSpacing ? format.before : alike
       && paragraph.props.contextualSpacing ? 0 : after;
     return taken ? { spaceTaken: Math.min(taken, format.before) } : undefined;
@@ -248,7 +255,7 @@ class PageFiller {
         surroundings: { page: this.#asText({ x: 0, y: 0, width: section.props.width, height: section.props.height }),
           margin: this.#body, column: { x, y: this.#body.y, width, height: this.#body.height }, mirrored: this.#mirrored },
         ...(this.#vertical && { vertical: this.#vertical }), ...(occupied && !i && { occupied }), ...(!i && lead),
-        ...((stop ? stop === 'column' : !i && this.#start.hard && !this.#bands.length || occupied) && { spaceAbove: true }),
+        ...((stop ? stop === 'column' : !i && this.#start.hard && !this.#bands.length || (occupied && (boxes.length === 1 || !this.#context.spacesColumns))) && { spaceAbove: true }),
         ...(tables.length && { tables }),
       }, story, from, to);
       if (!flowed) return undefined;
@@ -267,7 +274,7 @@ class PageFiller {
   #settle(section: Section, boxes: readonly ColumnBox[], { flows, areas, tables, next }: Columns,
     goesOn: boolean): { column: number; y: number } {
     const beneath = (section.props.footnotes ?? this.#context.document.settings.footnotes)?.position === 'beneathText';
-    const bottom = this.#bottom, height = Math.max(...flows.map(({ fragment }) => fragment.height));
+    const bottom = this.#bottom, height = heightOf({ flows });
     this.#bands.push({ section, columns: flows.map((flowed) => flowed.fragment), x: boxes[0]!.x, y: this.#y,
       width: boxes.at(-1)!.x + boxes.at(-1)!.width - boxes[0]!.x, height });
     const rests: NoteRest[] = [];
@@ -333,6 +340,7 @@ class PageFiller {
   }
 }
 
+const heightOf = ({ flows }: Pick<Columns, 'flows'>): number => Math.max(...flows.map(({ fragment }) => fragment.height));
 const moved = (band: Band, by: number): Band =>
   ({ ...band, y: band.y + by, columns: band.columns.map((column) => ({ ...column, y: column.y + by })) });
 

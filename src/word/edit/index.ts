@@ -21,6 +21,8 @@ export * from './clipboard/exchange.ts';
 export { asFragment, paste, type PasteMode } from './clipboard/paste.ts';
 export * from './comments.ts';
 export * from './format.ts';
+export { isForm, nextPlace } from './filling.ts';
+export { canEdit, guarded } from './guard.ts';
 export * from './input-rules.ts';
 export { doInput } from './input.ts';
 export * from './keys.ts';

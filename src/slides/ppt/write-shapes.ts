@@ -4,7 +4,7 @@ import type { ColorContext } from '../../core/color.ts';
 import type { Warning } from '../../core/document/document.ts';
 import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import type { Drawing, Fill, Frame, Group, Placeholder, Shape } from '../../core/drawing/model.ts';
-import { withEditedCharts } from '../../core/drawing/object-charts.ts';
+import { forOffice } from '../../core/drawing/object-charts.ts';
 import { fontOf, themeFill } from '../../core/drawing/paint/look.ts';
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, closeGroup, fillGroup, fillOf, sceneShapes, withColor, writeDrawings, writePart, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
@@ -57,7 +57,7 @@ type Sizes = Readonly<Partial<Record<Placeholder['type'], NonNullable<Placeholde
 const ON_NOTES: Sizes = { body: 'quarter', header: 'quarter', footer: 'quarter', slideNumber: 'quarter' }, ON_SLIDES: Sizes = { ...ON_NOTES, date: 'half', body: 'full' };
 
 export function writePageShapes(given: readonly Drawing[], page: WritePage, deck: WriteDeck, background: Background | undefined): WrittenPage {
-  const drawings = given.map(withEditedCharts);
+  const drawings = given.map(forOffice);
   if (drawings.some((drawing, i) => drawing !== given[i])) deck.warn({ message: 'A chart of Microsoft Graph or Excel that was edited becomes one of PowerPoint itself' });
   const { sheet, kind } = page, { theme } = sheet, colors = colorsOn(sheet), cells = new Map<Shape, CharacterProps>(), texts = new Map<string, readonly number[]>();
   const environment = environmentFor(sheet, deck.environment);

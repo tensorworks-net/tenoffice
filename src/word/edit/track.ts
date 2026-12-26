@@ -89,7 +89,7 @@ class AllGaps {
 }
 
 export function tracked(document: WordDocument, selection: TextSelection, edit: TextEdit, revision: Revision): TextEdit {
-  const { ops, selection: after } = edit;
+  const { selection: after } = edit, prompt = edit.ops.findIndex((op) => 'set' in op && op.set === true && op.path.at(-1) === 'placeholder'), ops = prompt < 0 ? edit.ops : edit.ops.slice(0, prompt);
   if (edit.untracked || !isTrackable(ops)) return edit;
   const tracker = new Tracker(document, revision), extra = headersKept(document, ops); // the ends of sections stay for now
   for (const op of ops) if (!extra.some((other) => equal(op, other))) tracker.add(op);
@@ -347,7 +347,7 @@ class Tracker {
     const rows = get(this.#document, path) as readonly TableRow[], from = this.past(said, move), moved = rows.slice(from, from + count);
     if (moved.every(({ props }) => this.#isOwn(props))) return this.#do({ path, move: from, count, to: this.past(said, to) });
     const target = to > move ? this.past(said, to + count - 1) + 1 : this.past(said, to);
-    this.#do({ path, at: target, remove: 0, insert: moved.map((row) => ({ ...row, props: { ...omit(row.props, 'deleted', 'formatChange'), inserted: this.#revision } })) });
+    this.#do({ path, at: target, remove: 0, insert: moved.map((row) => ({ ...row, props: { ...omit(row.props, 'formatChange'), inserted: this.#revision } })) });
     const old = to > move ? from : from + count;
     for (let i = 0; i < count; i++) if (!rows[from + i]!.props.deleted) this.#do({ path: [...path, old + i, 'props', 'deleted'], set: this.#revision });
     this.#made.push({ offset: to > move ? move : move + count, length: count });
@@ -422,7 +422,7 @@ function isAboutMarkers(delta: readonly DeltaItem[], piecesOf: (from: number, to
   return any;
 }
 
-// Text that is new, with who put it in. In a table it is the rows that say so.
+// Text that is new, with who put it in. In a table it is the rows that say so. What is deleted and has only been moved still is.
 export function signed(items: readonly Insertion[], inserted: Revision): Insertion[] {
   return items.map((item) => {
     if (typeof item.insert === 'object' && item.insert.block) {
@@ -431,7 +431,7 @@ export function signed(items: readonly Insertion[], inserted: Revision): Inserti
       return { ...item, insert: { ...table, rows: table.rows.map((row) => ({ ...row, props: { ...row.props, inserted } })) } as Embed };
     }
     if (typeof item.insert === 'object' && isPlace(item.insert)) return item;
-    return { ...item, props: { ...omit(item.props ?? {}, 'deleted', 'movedFrom', 'movedTo', 'formatChange'), inserted } };
+    return { ...item, props: { ...omit(item.props ?? {}, 'movedFrom', 'movedTo', 'formatChange'), inserted } };
   });
 }
 

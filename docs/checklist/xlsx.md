@@ -53,6 +53,7 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [-] `thickTop`, `thickBot`, `spans`, `dyDescent`: hints for drawing that Excel makes anew
 - [ ] `transitionEvaluation` of a sheet, by which formulas follow the rules of Lotus 1-2-3: kept, but calculated by Excel's
 - [ ] `ca` and `aca` of formulas: whether to calculate always. The formula engine knows which functions need it
+- [-] A function of the workbook's own macros that has the name of a newer one of Excel's (`Concat`, `TextJoin`): it is taken for that, and written as `_xlfn.CONCAT`
 
 ## Looks (§18.8)
 

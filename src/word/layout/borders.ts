@@ -15,6 +15,8 @@ export interface TableLines {
   readonly across: (row: number) => Lines;
   readonly above: (row: number) => number; // how much room those above a row take
   readonly down: (row: number) => Lines;
+  readonly opening: (row: number) => Across; // instead of those above it if a page begins with the row,
+  readonly closing: (row: number) => Across; // and what is below it if one ends there
 }
 
 const PRECEDENCE = [
@@ -45,17 +47,19 @@ function strongerLine(a: BorderLine | undefined, b: BorderLine | undefined, colo
 }
 
 // The cell at each place of a row, and the borders it has there. A merged cell is one cell, with the lower border of its last row.
-interface Spot { readonly borders: TableBorders; readonly first: number; readonly last: number; readonly goesOn: boolean }
+interface Spot { readonly borders: TableBorders; readonly parted: TableBorders; readonly first: number; readonly last: number; readonly goesOn: boolean }
 interface RowLines {
   readonly cells: readonly GridCell[] | undefined;
   readonly spots: readonly (Spot | undefined)[];
   readonly down: Lines;
   above?: RowLines | undefined;            // what `across` was found with
   across?: Across;
+  opening?: Across;
+  closing?: Across;
 }
 // The room is that of the thickest line that a cell asks for, also if another one wins (word-stops-table-borders.docx TB3d),
 // and of the space below it that a file may ask for.
-interface Across { readonly lines: Lines; readonly room: number }
+export interface Across { readonly lines: Lines; readonly room: number }
 
 // By the row, so that after an edit only the lines of the edited one are looked for again. What is below the last goes by itself.
 const inRows = new WeakMap<RowFormat, RowLines>(), below = new WeakMap<RowFormat, Across>();
@@ -91,14 +95,23 @@ export function tableLines(format: TableFormat, colors: ColorContext = {}): Tabl
     if (!own.across || own.above !== above) [own.above, own.across] = [above, between(above, own)];
     return own.across;
   };
-  return { down: (r) => linesOf(r)!.down, across: (r) => across(r).lines, above: (r) => across(r).room };
+  const parted = ({ spots }: RowLines, side: 'top' | 'bottom'): Across => {
+    const lines = spots.map((spot) => (spot && isVisible(spot.parted[side]) ? spot.parted[side] : undefined));
+    return { lines, room: lines.reduce((most, line) => Math.max(most, roomOf(line)), 0) };
+  };
+  return {
+    down: (r) => linesOf(r)!.down, across: (r) => across(r).lines, above: (r) => across(r).room,
+    opening(r) { const own = linesOf(r)!; return own.opening ??= parted(own, 'top'); },
+    closing(r) { const own = linesOf(r)!; return own.closing ??= parted(own, 'bottom'); },
+  };
 }
 const roomOf = (line: BorderLine | undefined): number => (isVisible(line) ? thicknessOf(line) + (line.space ?? 0) : 0);
 
 function findRowLines(row: RowFormat, cells: readonly GridCell[], count: number, colors: ColorContext): RowLines {
   const spots = new Array<Spot | undefined>(count).fill(undefined);
   for (const [c, { column, span, rows }] of cells.entries()) {
-    spots.fill({ borders: row.cells[c]!.props.borders ?? {}, first: column, last: column + span - 1, goesOn: !rows }, column, column + span);
+    const { props: { borders = {} }, parted = borders } = row.cells[c]!;
+    spots.fill({ borders, parted, first: column, last: column + span - 1, goesOn: !rows }, column, column + span);
   }
   const down = Array.from({ length: count + 1 }, (_, c) => {
     const before = spots[c - 1], after = spots[c];

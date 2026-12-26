@@ -23,6 +23,7 @@ export interface WordInputOptions extends Omit<EditorInputOptions<WordDocument, 
   readonly layout: () => WordLayout;       // of the document as it is now
   readonly pointAt: (event: MouseEvent) => PagePoint | undefined;
   readonly zoom?: () => number;            // CSS pixels for a point: what drawings are taken by is as large at any. Default: 96 / 72
+  readonly refused?: () => void;           // something was not done, for it is in a content control that is locked, or the document is protected
   readonly through?: (document: WordDocument, selection: TextSelection, edit: TextEdit) => TextEdit; // `tracked`: what is done to drawings is not recorded, but for deleting them
 }
 
@@ -114,6 +115,9 @@ export function wordCommands({ editor, layout, pointAt }: WordInputOptions, draw
       if (phase === 'down') begun = next && editor.keep(text ?? next);
       return moved(next);
     },
+    grabs: (document, selection, at) => drawn.pointer?.grabs(document, selection, pointAt(at)) ?? false,
+    pinch: (document, selection, { phase, from, to }) => drawn.pointer?.pinch(document, selection, phase, from.map(pointAt), to.map(pointAt)),
+    cancel: (_, selection) => (drawn.pointer?.drawings.cancel() ? moved(selection && { ...selection }) : undefined),
     copy: (document, selection) => copied?.(document, textAt(selection, 1)),
     async paste(clipboard, files) {
       const picture = files.find(({ type }) => type.startsWith('image/'));

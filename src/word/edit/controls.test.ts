@@ -5,7 +5,10 @@ import type { ControlStart, FieldStart, WordDocument } from '../model.ts';
 import { get } from '../../core/document/op.ts';
 import { chooseItem, controlsAt, insertControl, removeControl, setControlDate, setFormField, toggleCheckbox } from './controls.ts';
 import { at, document, done, shown } from './testing.ts';
-import { typeText } from './text.ts';
+import { backspace, deleteForward, enter, typeText } from './text.ts';
+import { toggleText } from './format.ts';
+import { paste } from './clipboard/paste.ts';
+import { tracked } from './track.ts';
 
 const controlled = (control: Partial<ControlStart> & Pick<ControlStart, 'kind'>, text = 'x') =>
   document([paragraph([run('a'), embedded({ type: 'controlStart', ...control } as ControlStart), run(text, { bold: true }), embedded({ type: 'controlEnd' }), run('b')])]);
@@ -62,4 +65,32 @@ test('no control is half in another', () => {
   const start = document('one\ntwo\nthree'), { document: inner } = done(start, insertControl(start, at(start, 'o[ne\nt]wo'), { kind: 'text' }));
   expect(insertControl(inner, at(inner, 'w[o', 't]hree'), { kind: 'richText' }).ops).toEqual([]);
   expect(insertControl(inner, at(inner, 'n[e', 'w]o'), { kind: 'text' }).ops).toEqual([]);
+});
+
+test('one that is emptied shows its prompt again, which a first key selects and a second one deletes', () => {
+  const start = controlled({ kind: 'text', id: '1' }), empty = done(start, backspace(start, at(start, 'x|')));
+  expect([empty.text, startOf(empty.document).placeholder]).toEqual(['a<controlStart>Click or tap here to enter text.<controlEnd>b', true]);
+  expect(done(empty.document, typeText(empty.document, empty.selection, 'y')).text).toBe('a<controlStart>y<controlEnd>b');
+  const { ops, selection } = deleteForward(empty.document, empty.selection);
+  expect(ops).toEqual([]);
+  expect(done(empty.document, backspace(empty.document, selection)).text).toBe('ab');
+});
+
+test('while the deletion is only recorded, there is no prompt', () => {
+  const start = controlled({ kind: 'text' }), here = at(start, 'x|'), { document: after, text } = done(start, tracked(start, here, backspace(start, here), { author: 'Ann' }));
+  expect([text, startOf(after).placeholder]).toEqual(['a<controlStart>x<controlEnd>b', undefined]);
+});
+
+test('plain text has one look and one line, or several where it says so', () => {
+  const one = controlled({ kind: 'text' }, 'xy'), more = controlled({ kind: 'text', multiline: true }, 'xy');
+  expect(enter(one, at(one, 'x|y')).ops).toEqual([]);
+  expect(done(more, enter(more, at(more, 'x|y'))).text).toBe('a<controlStart>x\vy<controlEnd>b');
+  expect(done(one, paste(one, at(one, 'x|y'), document([paragraph([run('1', { italic: true })]), paragraph('2')]))).text).toBe('a<controlStart>x1 2y<controlEnd>b');
+  expect((done(one, toggleText(one, at(one, '[x]y'), 'italic')).document.body.blocks[0] as Paragraph).content[2]).toMatchObject({ text: 'xy', props: { italic: true } });
+});
+
+test('what is for choosing cannot be typed into, and the space bar ticks a box', () => {
+  const list = controlled({ kind: 'dropdown', items: [] }), box = controlled({ kind: 'checkbox', checked: false });
+  expect(typeText(list, at(list, 'x|'), 'y').ops).toEqual([]);
+  expect(startOf(done(box, typeText(box, at(box, 'x|'), ' ')).document).checked).toBe(true);
 });

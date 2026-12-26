@@ -11,7 +11,6 @@ import type { Drawing, Effects, Fill, Frame, Geometry, ImageFill, Line, ListStyl
 import { cascadeCharacter, cascadeParagraph } from '../src/core/drawing/paint/paragraphs.ts';
 import { lineStroke } from '../src/core/drawing/paint/line.ts';
 import { cellLook, cellText, layoutTable } from '../src/core/drawing/paint/table.ts';
-import { digestOf, drawnShapes } from '../src/core/drawing/diagram-shapes.ts';
 import { entryOf } from '../src/core/entries.ts';
 import { toLinear } from '../src/core/math/linear/write.ts';
 import { readLook } from '../src/core/math/look.ts';
@@ -142,7 +141,6 @@ class Looks {
       case 'chart': return { ...common, chart: this.chart(drawing.chart) };
       case 'diagram': return {
         ...common, says: drawing.content?.points.map(({ level, text }) => `${'  '.repeat(level)}${words(text)}`), layout: drawing.parts.layout && this.media(drawing.parts.layout) !== undefined,
-        shapes: drawnShapes(drawing)?.length,
       };
       case 'object': return { ...common, program: drawing.program, data: this.media(drawing.data), image: drawing.image && this.image(drawing.image) };
       case 'ink': return { ...common, data: this.media(drawing.data) };
@@ -156,7 +154,7 @@ class Looks {
 
   look(shape: ShapeLook): Facts {
     const { fill, line, effects, scene3d } = plainLook(shape, this.#sheet.theme);
-    return { fill: this.fill(fill), line: this.line(line), effects: this.effects(effects), depth: scene3d === undefined ? undefined : digestOf({ scene3d }) };
+    return { fill: this.fill(fill), line: this.line(line), effects: this.effects(effects), depth: this.plain(scene3d) };
   }
 
   fill(fill: Fill | undefined): unknown {
@@ -282,8 +280,7 @@ class Looks {
 const asWritten = (own: TableFrame): TableFrame => ({
   ...own, table: { ...own.table, rows: own.table.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, text: { blocks: cell.text.blocks.map((block) => {
     if (!isParagraph(block)) return block;
-    const { lineHeight: _, ...props } = block.props;
-    return { ...block, props };
+    return { ...block, props: { ...block.props, lineHeight: 'size' as const } };
   }) } })) })) },
 });
 // What footers are called is made up by whoever reads OpenDocument.

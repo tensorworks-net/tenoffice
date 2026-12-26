@@ -424,6 +424,15 @@ test('a chart in the file of an embedded object has the number format of its cel
   expect(readChartObject(file)!.chart.series.map(({ values }) => values?.format)).toEqual(['#,##0.000', undefined]);
 });
 
+test('the data of a chart keeps the number format that it says its cells have', async () => {
+  const chart = { ...CHART, series: CHART.series.map((one) => ({ ...one, values: { ...one.values!, format: '0.00%' } })) };
+  const { sheets: [sheet] } = await again(book(() => {}, {
+    drawings: [{ anchor: { x: 0, y: 0, width: 600, height: 400 }, drawing: { type: 'chart', id: '1', chart } }],
+  }));
+  const { drawing } = sheet!.drawings![0]!;
+  expect(drawing.type === 'chart' && drawing.chart.series.map(({ values }) => values?.format)).toEqual(['0.00%', '0.00%']);
+});
+
 test('an embedded object whose chart was edited is a chart', async () => {
   const object = { type: 'object', id: '1', program: 'Excel.Chart.8', ...shownBy(CHART) } as const, anchor = { x: 0, y: 0, width: 600, height: 400 };
   const typeOf = async (chart: Chart): Promise<string> =>

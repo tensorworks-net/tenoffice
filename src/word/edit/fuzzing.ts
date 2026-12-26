@@ -201,7 +201,7 @@ function linesOf(document: WordDocument, describe: (block: Block) => string): st
     return `"list":{"id":"${lists.indexOf(id)}"`;
   };
   return [...textsIn(document)].filter(({ path }) => path[0] !== 'styles' && path[0] !== 'comments').map(({ text }) =>
-    text.blocks.filter(({ type }) => !PLACES.has(type)).map((block) => describe(block).replace(/"header\w{5,7}"/g, '"a header"').replace(/"list":\{"id":"([^"]*)"/g, number)));
+    text.blocks.filter(({ type }) => !PLACES.has(type)).map((block) => describe(block).replace(/"Mine\w+"/g, '"Mine"').replace(/"header\w{5,7}"/g, '"a header"').replace(/"list":\{"id":"([^"]*)"/g, number)));
 }
 
 const inlinesOf = ({ content }: Paragraph): Inline[] => content.filter(({ embed }) => !embed || !PLACES.has(embed.type));
@@ -220,14 +220,15 @@ const told = (props: object): string => { const all = Object.entries(props).sort
 
 // ---- what tracked changes come to ----
 
-// What is not as it should be once they are accepted, where it has to be `meant`, or rejected. `before` is what the command was
-// done to, at a selection.
-export function misrecorded(name: string, { anchor, focus }: TextSelection, { before, meant, accepted, rejected }: Readonly<Record<'before' | 'meant' | 'accepted' | 'rejected', WordDocument>>): readonly string[] {
+// What is not as it should be once they are accepted, where it has to be `meant`, or rejected, where it is `was`. `before` is
+// what the command was done to, at a selection.
+export function misrecorded(name: string, { anchor, focus }: TextSelection, { before, was = before, meant, accepted, rejected }:
+  Readonly<Record<'before' | 'meant' | 'accepted' | 'rejected', WordDocument>> & { readonly was?: WordDocument }): readonly string[] {
   const text = get(before, focus.path) as RichText, last = text.blocks.at(-1), isWithinOne = samePath(anchor.path, focus.path) && locate(text, anchor.offset).index === locate(text, focus.offset).index;
   // Where several paragraphs go and new ones come, theirs may be the look of another. A break may have got a paragraph of its own.
   // Text without a mark at its end keeps the one it has got.
   const kept = difference(accepted, meant, isWithinOne && !['replace', 'section', 'inColumns', 'index'].includes(name) ? 'looks' : 'words, loosely'), 
-    back = Object.hasOwn(APART, name) ? undefined : difference(rejected, before, isParagraph(last) && last.open ? 'words, loosely' : 'looks');
+    back = Object.hasOwn(APART, name) ? undefined : difference(rejected, was, isParagraph(last) && last.open ? 'words, loosely' : 'looks');
   return [...(kept ? [`accepted, ${kept}`] : []), ...(back ? [`rejected, ${back}`] : [])];
 }
 

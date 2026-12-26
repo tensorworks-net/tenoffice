@@ -25,6 +25,31 @@ test('Excel 2: a file is one sheet, and cells have their look with them', async 
   expect(valuesOf(sheet!)).toEqual([42, 1.5, 'text', true, '=A1+B1']);
 });
 
+test('Excel 2: rows and columns have a look, and the first XF is only one of those in use', async () => {
+  const { styles, sheets: [sheet] } = await read(
+    [0x09, (out) => out.u16(2).u16(SHEET)],
+    [0x31, (out) => string(out.u16(220).u16(0), 'Arial')],
+    [0x43, (out) => out.bytes([0, 0, 0x40, 0x80])],            // shaded
+    [0x43, (out) => out.bytes([0, 0, 0x40, 0x03])],            // on the right
+    [0x43, (out) => out.bytes([0, 0, 0x40, 0])],
+    [0x24, (out) => out.u8(0).u8(2).u16(20 * 256)],
+    [0x20, (out) => out.u16(1).u16(3).bytes([0x41, 0, 0, 0x42, 0, 0]).u16(0)],
+    [0x08, (out) => out.u16(0).u16(0).u16(2).u16(0x8000 | 465).u16(0).u8(1).u16(0).bytes([0x40, 0, 0]).u16(0)],
+    [0x08, (out) => out.u16(1).u16(0).u16(2).u16(400).u16(0).u8(0).u16(0)],
+    [0x01, (out) => out.u16(0).u16(0).bytes([0x42, 0, 0])],
+    [0x01, (out) => out.u16(1).u16(0).bytes([0x40, 0, 0x80])],
+    END,
+  );
+  const shaded = { fill: { type: 'pattern', pattern: 'gray125' } }, { grid } = sheet!;
+  expect(styles['Normal']!.format).toEqual({ font: { font: { latin: 'Arial' }, size: 11 } });
+  expect([...grid.columns()]).toEqual([
+    [0, 1, { width: 20, custom: true }], [1, 1, { width: 20, custom: true, format: { align: { horizontal: 'right' } } }],
+    [2, 1, { width: 20, custom: true }],
+  ]);
+  expect([...grid.rows()]).toEqual([[0, 1, { height: 23.25, format: shaded }], [1, 1, { height: 20, custom: true }]]);
+  expect([grid.cell(0, 0)?.format, grid.cell(1, 0)?.format]).toEqual([{}, shaded]);
+});
+
 test('Excel 2: references between the marks of another sheet are to that one', async () => {
   const link = [0x1a, 0, 0, 0, 0, 1, 0, 0, 0x44, 6, 0, 2, 0x1b, 0, 0, 0], { sheets: [sheet], externals } = await read(
     [0x09, (out) => out.u16(2).u16(SHEET)],

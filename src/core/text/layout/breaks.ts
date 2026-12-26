@@ -1,6 +1,6 @@
 // Where lines may end in office documents. The Unicode rules are the frame; Word departs from them:
 // - text without East Asian letters ends a line only after spaces, hyphens and dashes: not after the / of "and/or",
-//   but after the hyphen of "COVID-19". Text from LibreOffice (`breaks: 'unicode'`) follows Unicode here, but for the
+//   but after the hyphen of "COVID-19", and after any space: also before the ! of "eh !". Text from LibreOffice (`breaks: 'unicode'`) follows Unicode here, but for the
 //   slash: "and/or" is only cut if it does not fit into a line of its own (`LATE_BREAK`).
 // - Hangul ends a line at spaces only, unless `wordWrap` is off.
 // - Japanese small letters may start a line (the "standard" level of Word's rules), unless the document is strict about
@@ -10,9 +10,10 @@ import type { LayoutParagraph } from '../layout.ts';
 import { keepRules } from './kinsoku.ts';
 import { isWide, LINE_CLASS, lineBreakClassOf, lineBreaks, MAY_BREAK, MUST_BREAK } from '../unicode/line-break.ts';
 
-const { CJ: SMALL_KANA, ID: IDEOGRAPH, SA: COMPLEX, CM: MARK, ZWJ: JOINER, CL, CP, EX, IS, NS, OP, H2, H3, JL, JV, JT } = LINE_CLASS;
+const { CJ: SMALL_KANA, ID: IDEOGRAPH, SA: COMPLEX, CM: MARK, ZWJ: JOINER, CL, CP, EX, IS, NS, OP, H2, H3, JL, JV, JT, WJ } = LINE_CLASS;
 const KEPT_FROM_START = new Set([CL, CP, EX, IS, NS, SMALL_KANA]), HANGUL = new Set([H2, H3, JL, JV, JT]);
 
+const NEVER_FIRST = new Set([MARK, JOINER, WJ]);
 const SEES_BREAKS = /[^\w\s.,;:'"()\u00a0-\u02ff]/;      // no hyphen, dash or other script: the only breaks are at spaces
 // nor anything that may not begin a line. Said by what is not in it: a pattern for the whole of a text runs out of stack at some million letters
 const NOT_PLAIN = /[^A-Za-z0-9\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02af .,;:']| [.,;:']/;
@@ -56,11 +57,15 @@ export function officeBreaks(text: string, rules: Rules, classOf: ClassOf = line
   if (classOf === lineBreakClassOf && !NOT_PLAIN.test(text)) return afterSpaces(text);
   const breaks = lineBreaks(text,
     { classOf: (code, index) => { const type = classOf(code, index); return type === SMALL_KANA && !strict ? IDEOGRAPH : type; } });
-  if (SEES_BREAKS.test(text)) {
-    const word = rules.compatibility?.breaks !== 'unicode';
+  const word = rules.compatibility?.breaks !== 'unicode';
+  if (word || SEES_BREAKS.test(text)) {
     for (let i = 1; i < text.length; i++) {
       const before = text.charCodeAt(i - 1), after = text.charCodeAt(i);
-      if (before === 0x20 || breaks[i] === MUST_BREAK) continue;
+      if (breaks[i] === MUST_BREAK) continue;
+      if (before === 0x20) {
+        if (word && !breaks[i] && after !== 0x20 && !NEVER_FIRST.has(classOf(after, i))) breaks[i] = MAY_BREAK;
+        continue;
+      }
       if (before < 0x1100 && after < 0x1100) {
         if (!breaks[i]) { if (before === 0x2d && after !== 0x2d && splitsWord(text, i, word)) breaks[i] = MAY_BREAK; }
         else if (word && !AFTER.test(text[i - 1]!)) breaks[i] = 0;

@@ -178,7 +178,7 @@ function readGroup(shape: ArtShape, frame: Frame | undefined, props: ArtProps, r
 
 const isRoom = ({ props, childAnchor, children }: ArtShape, inner: ArtRect | undefined): boolean => !children && props.fFilled === false && props.fLine === false && props.lTxid === undefined && equal(childAnchor, inner);
 
-const PICTURE = 75, LINE = 20, TEXT_BOX = 202;
+const PICTURE = 75, LINE = 20, CONTROL = 201, TEXT_BOX = 202;
 
 function readShape(shape: ArtShape, frame: Frame | undefined, props: ArtProps, reading: Reading): Shape | Picture {
   const { host } = reading, inherits = host.inherits?.(shape) ?? false;
@@ -238,7 +238,8 @@ function lookOf(shape: ArtShape, props: ArtProps, host: ArtHost, frame: Frame | 
   const said = (words: RegExp): boolean => !inherits || says(shape.props, words);
   // Pictures are bare unless they say otherwise themselves, whatever holds for the other shapes.
   const own = shape.type === PICTURE ? { ...host.master?.(shape), ...shape.props } : props;
-  const filled = own.fFilled ?? !UNFILLED.has(shape.type), lined = own.fLine ?? shape.type !== PICTURE;
+  // Whatever they say, some shapes may not be filled or have a line: controls by their type, which mostly say that they have one.
+  const may = shape.type !== CONTROL, filled = (own.fFilled ?? !UNFILLED.has(shape.type)) && (own.fFillOK ?? may), lined = (own.fLine ?? shape.type !== PICTURE) && (own.fLineOK ?? may);
   const mode = props.bWMode === undefined ? undefined : BLACK_WHITE[props.bWMode];
   const shadow = said(/^f?shadow/i) && (own.fShadow ? readShadow(props, host) : props.fShadow === false && shape.props.fShadow === false && inherits ? NO_SHADOW : undefined);
   const depth = said(/^f?c?3D/) && readDepth(props, host.scheme);

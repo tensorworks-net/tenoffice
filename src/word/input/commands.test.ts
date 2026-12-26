@@ -33,7 +33,7 @@ async function sit(document: WordDocument, selection: WordSelection) {
   };
   await drawn.load();
   return {
-    editor, done,
+    editor, done, commands,
     // From one place to others, and let go of at the last.
     drag(places: readonly (readonly [x: number, y: number])[], { clicks = 1, ...keys }: { readonly clicks?: number; readonly shiftKey?: boolean; readonly ctrlKey?: boolean } = {}) {
       const eventAt = ([clientX, clientY]: readonly [number, number]) => ({ shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, clientX, clientY, ...keys }) as MouseEvent;
@@ -149,6 +149,17 @@ test('with Ctrl a copy is moved', async () => {
   drag([[45, 35], [50, 40], [55, 45]], { ctrlKey: true });
   expect(editor.selection).toEqual(drawn(SECOND));
   expect([2, 3].map((at) => (get(editor.document, ['body', at]) as InlineDrawing).anchor!.x.offset)).toEqual([30, 40]);
+});
+
+test('a finger drags the drawing that is selected, two make it larger, and over all else they scroll', async () => {
+  const { commands, editor, drawing, done } = await sit(letter(holding(box('1', RED), floats)), drawn(FIRST)), at = (clientX: number, clientY: number) => ({ clientX, clientY }) as MouseEvent;
+  const grabs = (x: number, y: number) => commands.grabs(editor.document, editor.selection!, at(x, y));
+  expect([grabs(50, 40), grabs(16, 15)]).toEqual([true, false]);
+  const from = [at(45, 35), at(65, 35)] as const;
+  for (const [phase, to] of [['down', from], ['drag', [at(35, 35), at(75, 35)]], ['up', [at(35, 35), at(75, 35)]]] as const) done(commands.pinch(editor.document, editor.selection!, { phase, from, to }));
+  expect(drawing().frame!.width).toBeCloseTo(40);
+  editor.selection = select(['body'], 0);
+  expect(grabs(50, 40)).toBe(false);
 });
 
 test('when somebody else deletes the drawing that is selected, the caret is where it was', () => {

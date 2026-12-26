@@ -4,7 +4,7 @@ import { NO_LIST } from '../../core/text/properties.ts';
 import type { ControlStart, ListDefinition, Table, WordDocument } from '../model.ts';
 import { move } from './move.ts';
 import { at, caretIn, document, done, shown, table, tableIn } from './testing.ts';
-import { backspace, canEdit, deleteForward, deleteSelection, enter, overtype, typeText } from './text.ts';
+import { backspace, deleteForward, deleteSelection, enter, overtype, typeText } from './text.ts';
 
 const levels: ListDefinition['levels'] = [0, 1].map((level) => ({ format: 'decimal', text: `%${level + 1}.`, paragraph: { indentStart: 36 * (level + 1), indentFirst: -18 } }));
 const lists: Partial<WordDocument> = { listDefinitions: { d: { levels } }, lists: { l: { definition: 'd' } } };
@@ -48,11 +48,13 @@ test('a list that comes from the style is switched off', () => {
   expect(firstProps(done(start, backspace(start, at(start, '|a'))).document, 0)).toEqual({ style: 'L', list: NO_LIST, indentStart: 36 });
 });
 
-test('a page number is deleted as one, a link letter by letter', () => {
+test('a page number is selected first and then deleted as one, a link goes letter by letter', () => {
   const field = (instruction: string) => document([paragraph([run('a'), embedded({ type: 'fieldStart', instruction } as never), run('12'), embedded({ type: 'fieldEnd' }), run('b')])]);
   const page = field('PAGE'), link = field('HYPERLINK "x"');
-  expect(done(page, backspace(page, at(page, '12\ufffc|b'))).text).toBe('ab');
-  expect(done(page, deleteForward(page, at(page, 'a|\ufffc'))).text).toBe('ab');
+  for (const { ops, selection } of [backspace(page, at(page, '12\ufffc|b')), deleteForward(page, at(page, 'a|\ufffc'))]) {
+    expect([ops, selection.anchor.offset, selection.focus.offset]).toEqual([[], 1, 5]);
+    expect(done(page, backspace(page, selection)).text).toBe('ab');
+  }
   expect(done(link, backspace(link, at(link, '12\ufffc|b'))).text).toBe('a<fieldStart>1<fieldEnd>b');
 });
 
@@ -69,7 +71,7 @@ test('typing over several cells writes in the first, deleting empties all', () =
   const across = at(start, 'a[b', 'c]d');
   expect(done(start, typeText(start, across, 'x')).text).toBe('[x|cd / ef|gh]\n');
   expect(done(start, deleteSelection(start, across)).text).toBe('[| / ef|gh]\n');
-  expect(done(start, backspace(start, at(start, 'e[f', 'c]d'))).text).toBe('[| / |]\n');
+  expect(done(start, deleteForward(start, at(start, 'e[f', 'c]d'))).text).toBe('[| / |]\n');
   expect(enter(start, across).ops).toEqual([]);
 });
 
@@ -102,13 +104,11 @@ test('the caret goes through cells and nested tables and out again', () => {
   expect(back).toEqual(['|y', '|', 'c|', '|c', 'b|', '|b', 'a|', '|a', 'x|', '|x']);
 });
 
-test('what is locked or protected cannot be edited', () => {
-  const locked: ControlStart = { type: 'controlStart', kind: 'text', lock: 'content' };
-  const start = document([paragraph([run('ab'), embedded(locked), run('cd'), embedded({ type: 'controlEnd' }), run('ef')])]);
-  expect(['a|b', 'c|d', 'e|f'].map((place) => canEdit(start, at(start, place)))).toEqual([true, false, true]);
-  const open = document([paragraph([run('ab'), embedded({ type: 'permissionStart', id: '1' } as never), run('cd'), embedded({ type: 'permissionEnd', id: '1' } as never), run('ef')])]);
-  const protectedOne = { ...open, settings: { ...open.settings, protection: { type: 'readOnly', enforced: true } } } as WordDocument;
-  expect(['a|b', 'c|d', 'e|f'].map((place) => canEdit(protectedOne, at(protectedOne, place)))).toEqual([false, true, false]);
+test('Backspace takes out whole rows and columns, Delete empties them', () => {
+  const start = document([table([['a', 'b'], ['c', 'd']])]), row = at(start, 'c[', ']d'), column = at(start, '[a', ']c');
+  expect([done(start, backspace(start, row)).text, done(start, backspace(start, column)).text]).toEqual(['[a|b]\n', '[b / d]\n']);
+  expect(done(start, deleteForward(start, row)).text).toBe('[a|b / |]\n');
+  expect(done(start, backspace(start, at(start, '[a', ']d'))).text).toBe('');
 });
 
 test('tables are shown as they are', () => {

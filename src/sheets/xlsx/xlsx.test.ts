@@ -360,12 +360,17 @@ test('the names of parts are those of the ids, and ids that are no numbers get a
 test('macros stay in files that may have them, and only there', async () => {
   const book = await read({ more: (file) => {
     file.set('/xl/vbaProject.bin', 'application/vnd.ms-office.vbaProject', Uint8Array.of(1, 2, 3));
+    file.set('/xl/attachedToolbars.bin', 'application/vnd.ms-excel.attachedToolbars', Uint8Array.of(1));
+    file.relate('/xl/workbook.xml', 'attachedToolbars', '/xl/attachedToolbars.bin', {
+      uri: 'http://schemas.microsoft.com/office/2006/relationships/attachedToolbars',
+    });
     file.relate('/xl/workbook.xml', 'vbaProject', '/xl/vbaProject.bin', {
       uri: 'http://schemas.microsoft.com/office/2006/relationships/vbaProject',
     });
   } });
   expect(Package.read(await xlsm.write!(book)).data('/xl/vbaProject.bin')).toEqual(Uint8Array.of(1, 2, 3));
   expect(Package.read(await xlsx.write!(book)).has('/xl/vbaProject.bin')).toBe(false);
+  expect(Package.read(await xlsx.write!(book)).has('/xl/attachedToolbars.bin')).toBe(true); // as Excel does
 });
 
 test('parts are kept for the format they are written in, and not those that are stale at the first change', async () => {

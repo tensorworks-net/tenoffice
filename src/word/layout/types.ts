@@ -56,6 +56,8 @@ export interface TableFragment extends Rect {
   readonly format: TableFormat;
   readonly grid: TableGrid;
   readonly rows: readonly RowFragment[];
+  readonly partedAbove?: boolean;          // a page begins in it, without header rows,
+  readonly partedBelow?: boolean;          // or ends
 }
 
 export interface RowFragment {

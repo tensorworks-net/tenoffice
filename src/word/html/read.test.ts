@@ -68,6 +68,20 @@ test('the caption of a table is centered, that of a figure is not', () => {
   expect([props.style, props.align, content[0]!.text]).toEqual(['Caption', undefined, 'b']);
 });
 
+test('white is a color where something around has another', () => {
+  const { rows } = tableIn(read('<table><tr bgcolor=red><td bgcolor=white>a<td>b</table>'));
+  expect(rows[0]!.cells.map(({ props }) => props.shading)).toEqual([{ fill: { rgb: 'FFFFFF' } }, { fill: { rgb: 'FF0000' } }]);
+  const page = (style: string): unknown => read(`<style>${style}</style><p>a`).background;
+  expect(['html {background: gray} body {background: white}', 'html {background: gray}', 'html {background: gray} body {background: transparent}', 'body {background: white}'].map(page)).toEqual([undefined, { rgb: '808080' }, { rgb: '808080' }, undefined]);
+});
+
+test('Word: borders stand outside of the text, and what begins at the margin does so against its style', () => {
+  const page = (body: string): Paragraph => first(`<html xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta name=ProgId content=Word.Document><style>p.MsoListParagraph {mso-style-name:"List Paragraph"; margin-left:36.0pt}</style></head><body>${body}`);
+  const { props } = page("<div style='mso-element:para-border-div;border:solid windowtext 1.0pt;padding:1.0pt 4.0pt 1.0pt 4.0pt;margin-left:18.0pt'><p class=MsoNormal style='border:none;mso-border-alt:solid windowtext .5pt;padding:0cm'>a");
+  expect([props.indentStart, props.indentEnd, props.borderStart?.width]).toEqual([18, undefined, 0.5]);
+  expect(page("<p class=MsoListParagraph style='margin-left:0cm'>a").props).toEqual({ style: 'ListParagraph', indentStart: 0 });
+});
+
 test('misnested elements and hidden ones', () => {
   expect(texts('<p>a<b>b<i>c</b>d</i>e<script>x</script><span hidden>y</span><span style="display:none">z</span>')).toEqual(['abcde']);
 });

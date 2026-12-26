@@ -236,7 +236,7 @@ class Analyzer {
         start = i + 1;
         continue;
       }
-      let now = forced ?? (style.font.symbol && isSign(code) ? 'symbol' : fontRole(code, style.font.hint)), nowSmall = smallCaps && shown[i] !== text[i];
+      let now = forced ?? (style.font.symbol && isSign(code) ? 'symbol' : fontRole(code, style.font.hint)), nowSmall = smallCaps && (shown[i] !== text[i] || (small && code === SPACE && style.smallCapitals !== undefined));
       if (i > start && code >= 0x300) {                       // a mark stays with the letter it belongs to
         const type = lineBreakClassOf(code);
         if (type === MARK || type === JOINER || text[i - 1] === '\u200d') {
@@ -435,7 +435,7 @@ class Analyzer {
   private readonly measureText = (item: Item, text: string): number => {
     if (item.whole) return item.whole.width;
     const { style } = item, each = item.spacing ?? style.spacing, spacing = each ? each * letterCount(text) : 0;
-    if (item.unit) return letterCount(text) * Math.ceil(item.font.size / item.unit - 0.01) * item.unit;
+    if (item.unit) return letterCount(text) * Math.ceil((item.font.size + (each ?? 0)) / item.unit - 0.01) * item.unit;
     if (item.upright) return letterCount(text) * this.stepOf(item) + spacing;
     return this.fonts.width(text, item.font, item.options) * (style.scale ?? 1) + spacing;
   };

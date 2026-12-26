@@ -37,6 +37,16 @@ describe('cells', () => {
     expect(cells(sync(ann!, bob!))).toEqual({ C4: 'y', D5: 'z' });
   });
 
+  test('rows and columns of several sheets that come and go at once', () => {
+    const [ann, bob] = people(workbook([sheet('S', { B2: 'x' }), sheet('T', { B2: 'y' })]));
+    ann!.commit([edit({ insert: 'rows', at: 0, count: 1 }), edit({ insert: 'rows', at: 0, count: 1 }, 1), edit({ insert: 'columns', at: 0, count: 1 })]);
+    const both = sync(ann!, bob!);
+    expect([cells(both), cells(both, 1)]).toEqual([{ C3: 'x' }, { B3: 'y' }]);
+    ann!.toggle([[ann!.client, 1, 1]], true);
+    const before = sync(ann!, bob!);
+    expect([cells(before), cells(before, 1)]).toEqual([{ B2: 'x' }, { B2: 'y' }]);
+  });
+
   test('content and format are apart', () => {
     const bold = { font: { bold: true } };
     const [ann, bob] = people(workbook([sheet('S', { A1: 1 })]));
@@ -401,7 +411,7 @@ describe('changes of strangers', () => {
     ['a name that is none', { object: '/sheets#0', key: 'name', set: 5 }],
     ['a formula that is none', cell({ content: { formula: 5 } })],
     ['a cell that is none', cell({ content: [1] })],
-    ['a cell of a row after the last', { object: '/sheets#0/grid', cells: [[[0, 2 ** 20], [0, 0], { content: { value: 1 } }]] }],
+    ['a cell of a row after the last', { object: '/sheets#0/grid', cells: [[[0, 2 ** 40], [0, 0], { content: { value: 1 } }]] }],
     ['more rows than there can be', { object: '/sheets#0/grid/rows', after: null, before: [0, 0], add: 2 ** 40 }],
   ])('%s', (_, op) => {
     const book = workbook([sheet('S', { A1: 1 })]), [me] = people(book);
@@ -409,6 +419,17 @@ describe('changes of strangers', () => {
     expect([ops, refused]).toEqual([[], [{ change: expect.anything(), reason: expect.any(String) }]]);
     expect(me!.document).toBe(book);
   });
+});
+
+// Those that come up when others are deleted are there for somebody who has heard of that, so they have to be for all.
+test('a cell of a row that has not come up yet waits, whoever hears of it', () => {
+  const [ann, bob] = people(workbook([sheet('S', { A1: 1 })]));
+  bob!.commit([edit({ columns: { width: 30 }, at: 0, count: 1 }), edit({ rows: { height: 30 }, at: 0, count: 1 })]);
+  const change = { client: 9, seq: 1, after: {}, ops: [{ object: '/sheets#0/grid', cells: [[[0, 2 ** 20], [0, 2 ** 14], { content: { value: 7 } }]] }] };
+  for (const one of [ann!, bob!]) expect(one.merge([change as never]).refused).toEqual([]);
+  expect(cells(sync(ann!, bob!))).toEqual({ A1: 1 });
+  ann!.commit([edit({ delete: 'rows', at: 5, count: 1 }), edit({ delete: 'columns', at: 5, count: 1 })]);
+  expect(cells(sync(ann!, bob!))).toEqual({ A1: 1, XFD1048576: 7 });
 });
 
 test('nothing is put into a grid but by its own edits', () => {

@@ -1,5 +1,6 @@
 // What a table finally looks like: its style, with the parts of it that hold for each cell (§17.7.6), its own properties and
 // those of its rows and cells.
+import { equal } from '../../core/equal.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import type { CellMargins, CellProps, RowProps, Table, TableBorders, TableCondition, TableProps, TableRow, WordDocument } from '../model.ts';
 import { shadingColor } from './color.ts';
@@ -20,6 +21,7 @@ export interface ResolvedRow {
 export interface ResolvedCell {
   readonly props: CellProps;               // complete: the borders are those of its four sides, `margins` has all four
   readonly place: Place;                   // for the paragraphs in it
+  readonly parted?: TableBorders;          // the lines above and below it where a page ends, if they are others than between rows
 }
 
 // A table with its rows to be resolved one by one.
@@ -99,10 +101,8 @@ export function tableRows(document: WordDocument, table: Table, around: Place = 
       const { start, end } = spansOf(row)[c]!, span = spans[c]!;
       const names = conditions(looks, count, columns, r, start, end, inRow).filter((name) => style.conditions[name]);
       const edges: Edges = { top: r === 0, bottom: r + span >= count, start: start === 0, end: end >= columns };
-      return {
-        props: cellProps(style, names, inRow, own, cell.props, edges, conditionEdges(names, count, columns, r, r + span - 1, start, end, looks)),
-        place: placeOf(sheet, id, style, names, around, cell.props, own),
-      };
+      const { parted, ...props } = cellProps(style, names, inRow, own, cell.props, edges, conditionEdges(names, count, columns, r, r + span - 1, start, end, looks));
+      return { props, place: placeOf(sheet, id, style, names, around, cell.props, own), ...(parted && { parted }) };
     });
     return { props: rowProps, table: own, cells };
   };
@@ -236,14 +236,17 @@ const own = (borders: TableBorders | undefined, edges: Edges): TableBorders => {
 function cellProps(
   style: TableStyle, names: readonly TableCondition[], inRow: readonly TableCondition[], table: TableProps, cell: CellProps,
   edges: Edges, parts: ReadonlyMap<TableCondition, Edges>,
-): CellProps {
+): CellProps & Pick<ResolvedCell, 'parted'> {
   let props = mergeCell(style.cell ?? NONE, style.conditions.whole?.cell);
-  let borders = own(table.borders, edges);
-  if (props.borders) borders = { ...borders, ...own(props.borders, edges) };
+  // Where a page ends in the table, its outer lines are above and below what is on each (word-nested-tables.docx N1).
+  const outer = { ...edges, top: true, bottom: true };
+  let borders = own(table.borders, edges), parted = own(table.borders, outer);
+  if (props.borders) [borders, parted] = [{ ...borders, ...own(props.borders, edges) }, { ...parted, ...own(props.borders, outer) }];
   for (const name of names) {
     const above = style.conditions[name]!;
     const lines = { ...above.table?.borders, ...above.cell?.borders };
-    borders = { ...borders, ...own(lines, parts.get(name)!) };
+    const those = own(lines, parts.get(name)!);
+    [borders, parted] = [{ ...borders, ...those }, { ...parted, ...those }];
     if (!above.cell) continue;
     // These three go by the row: a column's do not count ([MS-OI29500] 2.1.254).
     const { noWrap, margins, verticalAlign, ...rest } = above.cell;
@@ -251,9 +254,11 @@ function cellProps(
   }
   const shading = props.shading ?? table.shading;
   props = mergeCell({ ...props, ...(shading && { shading }) }, cell);
+  const { top, bottom } = { ...parted, ...cell.borders };
+  borders = { ...borders, ...cell.borders };
   return {
-    ...props,
-    borders: { ...borders, ...cell.borders },
+    ...props, borders,
+    ...((!equal(top, borders.top) || !equal(bottom, borders.bottom)) && { parted: { ...(top && { top }), ...(bottom && { bottom }) } }),
     margins: { ...DEFAULT_MARGINS, ...table.cellMargins, ...props.margins },
   };
 }

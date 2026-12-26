@@ -7,7 +7,7 @@ import type { Flowed } from './flow.ts';
 import type { CellFormat, Edges, PageFacts, RowFormat, Story, TableFormat } from './format.ts';
 import { fittedEdges, fixedEdges, narrowedEdges, widthOfTable, type CellNeeds } from './columns.ts';
 import { columnCount, gridCells, type GridCell, type TableGrid } from './grid.ts';
-import { thicknessOf } from './strokes.ts';
+import { isVisible, thicknessOf } from './strokes.ts';
 import { turnOf } from './turn.ts';
 import type { StoryFragment } from './types.ts';
 
@@ -115,7 +115,7 @@ export const cellWidth = (grid: TableGrid, { column, span }: GridCell): number =
 
 // The space around a cell. Between two cells it is that of both, and at the edges of the table Word leaves as much, beside
 // the table's own line.
-const spacingOf = ({ rows, props }: TableFormat, row: number): number => rows[row]?.props.cellSpacing ?? props.cellSpacing ?? 0;
+export const spacingOf = ({ rows, props }: TableFormat, row: number): number => rows[row]?.props.cellSpacing ?? props.cellSpacing ?? 0;
 function spaceAround(format: TableFormat, { column, span, rows: covered }: GridCell, row: number, columns: number): Edges {
   const { rows, props } = format, one = spacingOf(format, row), two = 2 * one;
   if (!one) return NO_SPACE;
@@ -129,8 +129,9 @@ export const spaceIn = (format: TableFormat, grid: TableGrid, row: number, cell:
   spaceAround(format, grid.cells[row]![cell]!, row, grid.edges.length - 1);
 
 // The room between the sides of a cell and its text. Above and below it is the largest margin in the row, also of merged
-// cells that go on in it. Beside it is the cell's own margin, or half of a line that is thicker than two of them; but cells
-// with space between them have lines of their own, all inside.
+// cells that go on in it. Beside it is the cell's own margin, or half of a line that is thicker than two of them: where two
+// lines meet, that of the cell itself before its text, and the one that is drawn after it (word-stops-table-borders2.docx
+// BT1, word-stops-tables3.docx BT7). But cells with space between them have lines of their own, all inside.
 export function insetsIn(context: Context, format: TableFormat, { cells }: TableGrid, r: number): readonly Edges[] {
   const row = format.rows[r]!, { props } = format, places = cells[r]!, memory = memoryOf(context, row), known = memory.insets;
   if (known?.props === props && known.places === places) return known.all;
@@ -139,7 +140,8 @@ export function insetsIn(context: Context, format: TableFormat, { cells }: Table
   const lines = isSpaced ? [] : tableLines(format, context.source.formatter.sheet.colors).down(r);
   const all = context.document.settings.textRules === 'writer' ? margins : margins.map(({ left, right }, c): Edges => {
     const { column, span } = places[c]!, { borders = {} } = row.cells[c]!.props;
-    const sides = (isSpaced ? [borders.start, borders.end] : [lines[column], lines[column + span]]).map(thicknessOf), [before = 0, after = 0] = props.rtl ? sides.reverse() : sides;
+    const start = isVisible(borders.start) ? borders.start : lines[column];
+    const sides = (isSpaced ? [borders.start, borders.end] : [start, lines[column + span]]).map(thicknessOf), [before = 0, after = 0] = props.rtl ? sides.reverse() : sides;
     return isSpaced ? { top: top + thicknessOf(borders.top), bottom: bottom + thicknessOf(borders.bottom), left: left + before, right: right + after }
       : { top, bottom, left: Math.max(left, before / 2), right: Math.max(right, after / 2) };
   });
@@ -177,14 +179,14 @@ export function givenHeight(context: Context, { props: { height }, cells }: Tabl
   return height.points + (isExact ? 0 : above) + (context.rowsLeaveOutMargins ? Math.max(0, ...margins) : 0);
 }
 
-// How thick the lines above each row are, and below the last. For Word one that is thinner than half a point takes no height
-// (732704.docx and 510523.docx, by their pictures).
+// For Word a line that is thinner than half a point takes no height (732704.docx and 510523.docx, by their pictures).
+export const lineRoom = ({ document: { settings } }: Context, thick: number): number => (thick < 0.5 && settings.textRules !== 'writer' ? 0 : thick);
+
+// How thick the lines above each row are, and below the last.
 function* lineWidths(context: Context, format: TableFormat): Generator<void, number[]> {
   const { above } = tableLines(format, context.source.formatter.sheet.colors), widths: number[] = [];
-  const least = context.document.settings.textRules === 'writer' ? 0 : 0.5;
   for (let r = 0; r <= format.rows.length; r++) {
-    const thick = spacingOf(format, Math.min(r, format.rows.length - 1)) ? 0 : above(r); // see `spaceAround`
-    widths.push(thick < least ? 0 : thick);
+    widths.push(spacingOf(format, Math.min(r, format.rows.length - 1)) ? 0 : lineRoom(context, above(r))); // see `spaceAround`
     yield;
   }
   return widths;

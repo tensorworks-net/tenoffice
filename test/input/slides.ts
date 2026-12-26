@@ -87,7 +87,7 @@ const app = {
     const at = (x: number, y: number, width = 200, height = 100) => ({ x, y, width, height }), fill = { type: 'solid', color: { theme: 'accent1' } } as const;
     now = start({
       ...blank, slides: what === 'slides' ? ['a', 'b', 'c', 'd'].map((name, i) => slide(String(300 + i), name)) : [{
-        ...slide('300', 'a'), shapes: what === 'blank' ? [] : what === 'chart' ? [{ type: 'chart', id: '2', frame: at(100, 50, 400, 300), chart: newChart('column') }] : [
+        ...slide('300', 'a'), shapes: what === 'blank' ? [] : what === 'chart' ? [{ type: 'chart', id: '2', frame: at(100, 50, 400, 300), chart: { ...newChart('column'), title: { text: { blocks: [{ type: 'paragraph', content: [{ text: 'Sales', props: {} }], props: {} }] } } } }] : [
           { ...shape('rect', at(100, 100), { fill }), id: '2' }, { ...textBox(at(400, 100, 200, 40), 'one two three'), id: '3' }, { ...table(2, 2, at(100, 300, 300, 80)), id: '4' },
         ],
       }],
@@ -103,6 +103,7 @@ const app = {
   insertTable(): void { now.input.run((document) => insertDrawing(document, ['slides', now.index, 'shapes'], table(2, 2, { x: 50, y: 50, width: 300, height: 80 }))); },
   legendOnTop(): void { now.input.run(now.input.onChart((document, chart) => setLegend(document, chart, { position: 'top' }))); },
   part: () => now.input.chart?.element ?? null,
+  title(): unknown { const [chart] = shapes(); return (chart?.type === 'chart' && chart.chart.title?.text && plainText(chart.chart.title.text)) || null; },
   legend(): unknown { const [chart] = shapes(); return (chart?.type === 'chart' && chart.chart.legend?.position) || null; },
   // The kinds of the drawings with where they are, and their text.
   shapes: () => shapes().map((drawing) => {

@@ -200,7 +200,7 @@ export class DrawingPointer<D> {
       return take({ does: 'move' }, selection, true);
     }
     this.#mode = undefined;
-    if (!target) return this.#options.rectangle ? take({ does: 'select', beside: adds ? selection : NONE }, adds ? selection : NONE) : undefined;
+    if (!target) return this.#options.rectangle ? take({ does: 'select' }, adds ? selection : NONE) : undefined;
     // Only what is in the same group is selected together.
     const groupOf = (path: Path): Path => groupsAround(document, path)[0]?.path ?? [], beside = adds ? selection.drawings.filter(({ path }) => samePath(groupOf(path), groupOf(target))) : [];
     return take({ does: 'move' }, { drawings: [...beside, { path: target }] });
@@ -227,7 +227,7 @@ export class DrawingPointer<D> {
       const isOn = ([x, y]: Point): boolean => boxes.some((box) => x >= box.x && y >= box.y && x <= box.x + box.width && y <= box.y + box.height);
       this.#pinched = this.#taken = undefined;
       if (![...from, middle].some(isOn)) return undefined;
-    }
+    } else if (!this.#pinched) return undefined; // Escape has called it off
     this.#pinched = phase === 'up' ? undefined : { from, to };
     return phase === 'up' ? pinching(document, now, from, to, how).edit : { ops: [], selection: { ...now } };
   }

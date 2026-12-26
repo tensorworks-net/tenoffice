@@ -1,9 +1,11 @@
 // Reads every workbook of some formats in the corpus, writes it and reads it again:
 //
-//   ./dev node test/sheets.corpus.ts [part of a path] [--formats xlsx,xlsm] [--read] [--shard 1/4] [--every 10] [--below <MB>] [--skip <files>] [--out <dir>] [--log]
+//   ./dev node test/sheets.corpus.ts [part of a path] [--formats xlsx,xlsm] [--as html] [--read] [--shard 1/4] [--every 10] [--below <MB>] [--skip <files>] [--out <dir>] [--log]
 //
 // Says how many came back the same, and shows the first difference of the others. With --out the written files are kept,
-// for LibreOffice, openpyxl and test/xlsx.validate.py to look at. --read only reads. --log tells of each file and finding
+// for LibreOffice, openpyxl and test/xlsx.validate.py to look at. --read only reads. With --as each is first
+// written in that format, and this is what is looked at: the corpus has no workbooks in HTML. Its values have to be there
+// from the first time on, its looks from the second, when all is said that the format has words for. --log tells of each file and finding
 // as it goes, --below leaves out larger files, --skip the first ones.
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -26,6 +28,7 @@ const {
   options: {
     out: { type: 'string' },
     formats: { type: 'string', default: 'xlsx,xlsm,xltx,xltm' },
+    as: { type: 'string' },
     read: { type: 'boolean' },
     shard: { type: 'string', default: '1/1' },
     every: { type: 'string', default: '1' },
@@ -42,11 +45,13 @@ const DIRECTORIES: Readonly<Record<string, string>> = {
   'xml-excel2003': 'spreadsheetml',
 };
 const [shard = 1, shards = 1] = values.shard.split('/').map(Number), names = values.formats.split(',');
-const formats = new Map<string, Format<Workbook>>();
-for (const name of names) {
+async function formatCalled(name: string): Promise<Format<Workbook>> {
   const module = await import(`../src/sheets/${DIRECTORIES[name] ?? name}/index.ts`) as Record<string, Format<Workbook>>;
-  formats.set(name, module[name.replace(/\W/g, '')] ?? Object.values(module).find((one) => typeof one.read === 'function')!);
+  return module[name.replace(/\W/g, '')] ?? Object.values(module).find((one) => typeof one.read === 'function')!;
 }
+const formats = new Map<string, Format<Workbook>>();
+for (const name of names) formats.set(name, await formatCalled(name));
+const as = values.as === undefined ? undefined : await formatCalled(values.as);
 const documents = (await corpus())
   .filter(({ format, path, copies = [] }) => formats.has(format) && [path, ...copies].some((name) => name.includes(wanted)))
   .filter(
@@ -55,6 +60,7 @@ const documents = (await corpus())
       (values.below === 'Infinity' || statSync(join(LAB, 'corpus', path)).size < Number(values.below) * 1e6),
   )
   .slice(Number(values.skip));
+if (!documents.length) throw new Error(`The corpus has nothing like this in ${values.formats}`);
 if (values.out) mkdirSync(values.out, { recursive: true });
 
 const counts = { files: 0, same: 0, different: 0, refused: 0, crashed: 0, slow: 0, warnings: 0, megabytes: 0, seconds: 0 };
@@ -108,13 +114,19 @@ for (const { path, format, sha256, password, flags } of documents) {
   await setImmediate(); // lets a signal in
   counts.files++;
   if (values.log) console.error(`${path} (${Math.round(process.memoryUsage().rss / 1e6)} MB)`); // the last line is what a crash was about
-  const file = formats.get(format)!,
+  const own = formats.get(format)!, file = as ?? own, secret = password !== undefined && { password },
     start = performance.now();
   try {
-    const data = readFileSync(join(LAB, 'corpus', path));
+    let data: Uint8Array = readFileSync(join(LAB, 'corpus', path));
+    if (as) {
+      const once = await as.read!(await as.write!(await own.read!(data, { ...secret })));
+      data = await as.write!(once);
+      const [before, after] = [once, await as.read!(data)].map(valuesOf);
+      if (!equal(before, after)) note(`other values at ${difference(before, after)}`, path);
+    }
     counts.megabytes += data.length / 1e6;
     const first = await file.read!(data, {
-      ...(password !== undefined && { password }),
+      ...(!as && secret),
       onWarning: ({ message, where }) => {
         counts.warnings++;
         note(`warning: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`);
@@ -160,6 +172,12 @@ for (const { path, format, sha256, password, flags } of documents) {
 }
 
 report();
+
+function valuesOf({ sheets }: Workbook): unknown {
+  return sheets.map(({ name, grid }) => ({
+    name, cells: [...grid.cells()].flatMap(([row, column, { value }]) => (value === undefined ? [] : [[cellName(row, column), value]])),
+  }));
+}
 
 function difference(a: unknown, b: unknown, path = ''): string {
   if (a instanceof Grid && b instanceof Grid) return `${path.replace(/\/\d+/g, '/*')}${inGrids(a, b)}`;

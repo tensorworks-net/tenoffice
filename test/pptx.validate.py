@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # Checks the parts of PowerPoint files against ECMA-376's schemas, and that every relationship id that is used leads
 # somewhere: `./dev ~/tenoffice/venv/bin/python -I test/pptx.validate.py <directory or files>`. Content in
-# mc:AlternateContent is checked as an application sees it that takes the fallback.
-import collections, os, re, sys, zipfile
+# mc:AlternateContent is checked as an application sees it that takes the fallback, and as one that takes the first choice, without
+# what the standard does not know. What PowerPoint wants beyond the schemas is in test/pptx.rules.py.
+import collections, copy, os, re, sys, zipfile
 from lxml import etree
 
 SPECS = os.path.expanduser('~/tenoffice/specs/ecma-376/xsd/')
@@ -47,6 +48,23 @@ def without_alternates(root):
         parent.remove(alternate)
     return root
 
+KNOWN = re.compile(r'^http://(schemas\.openxmlformats\.org|www\.w3\.org)/')
+def is_known(name): return name is None or KNOWN.match(name) is not None
+def with_choices(root):
+    for alternate in list(root.iter(MC + 'AlternateContent')):
+        choice, parent = alternate.find(MC + 'Choice'), alternate.getparent()
+        if parent is None: continue
+        at = parent.index(alternate)
+        for i, node in enumerate(list(choice) if choice is not None else []): parent.insert(at + i, node)
+        parent.remove(alternate)
+    for element in list(root.iter(etree.Element)):
+        if etree.QName(element).localname == 'ext': continue
+        for key in list(element.attrib):
+            if not is_known(etree.QName(key).namespace): del element.attrib[key]
+        for child in list(element):
+            if isinstance(child.tag, str) and not is_known(etree.QName(child).namespace): element.remove(child)
+    return root
+
 # The schemas of charts have room for one element in an extension, but Office itself puts several into its own.
 def with_one_each(root):
     for extension in root.iter('{http://schemas.openxmlformats.org/drawingml/2006/chart}ext'): del extension[1:]
@@ -73,10 +91,14 @@ def problems(path):
             for key, value in element.attrib.items():
                 if key.startswith(R) and value not in targets:
                     yield f'{etree.QName(element).localname}@r:{key[len(R):]} = "{value and "rId#"}" leads nowhere', name
-        if schema and not schema.validate(with_one_each(without_alternates(root))):
+        if not schema: continue
+        # Without any choices both are the same.
+        ways = [('', without_alternates)] + ([('for who takes the choice: ', with_choices)] if root.find('.//' + MC + 'AlternateContent') is not None else [])
+        for way, taken in ways:
+            if schema.validate(with_one_each(taken(copy.deepcopy(root)))): continue
             for error in schema.error_log:
                 message = re.sub(r"\{[^}]*\}", '', error.message)
-                yield re.sub(r"'-?[0-9]+'", "'#'", message)[:260], name
+                yield way + re.sub(r"'-?[0-9]+'", "'#'", message)[:260], name
 
 found, example, files = collections.Counter(), {}, 0
 for argument in sys.argv[1:]:

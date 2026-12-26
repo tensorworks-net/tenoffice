@@ -4,7 +4,7 @@ import { applyAll, chain, get, samePath, type Edit, type Path } from '../../core
 import type { NewDrawing } from '../../core/drawing/edit/insert.ts';
 import { duplicate } from '../../core/drawing/edit/lists.ts';
 import { DrawingPointer, paintGrips, type Dragged, type GripLook } from '../../core/drawing/edit/pointer/index.ts';
-import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
+import { isLocked, type DrawingSelection } from '../../core/drawing/edit/places.ts';
 import { groupsAround, type Point } from '../../core/drawing/edit/transform.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { multiply, type Matrix, type Scene } from '../../core/paint/scene.ts';
@@ -137,6 +137,22 @@ export class WordPointer {
       if (into) return into;
     }
     const edit = this.drawings.point(document, drawings, { at, phase, event });
+    return edit && this.#settled(document, selection, edit);
+  }
+
+  // What is selected goes along with a finger, and so do its grips and a tool that draws. All else scrolls.
+  grabs(document: WordDocument, selection: WordSelection | undefined, place: PagePoint | undefined): boolean {
+    const own = drawnIn(selection), at = place && this.#piled(place);
+    if (!at || (!own && !this.drawings.tool)) return false;
+    if (this.drawings.tool || this.drawings.gripAt(document, own!, at)) return true;
+    const path = this.#hit(this.#layoutOf(document), at).at(-1);
+    return own!.drawings.some((one) => path && one.path.every((key, i) => key === path[i]) && !isLocked(get(document, one.path) as Drawing, 'move'));
+  }
+
+  // By two fingers what is selected is turned and made larger or smaller.
+  pinch(document: WordDocument, selection: WordSelection | undefined, phase: 'down' | 'drag' | 'up', from: readonly (PagePoint | undefined)[], to: readonly (PagePoint | undefined)[]): Edit<WordSelection> | undefined {
+    const [a, b, c, d] = [...from, ...to].map((place) => place && this.#piled(place));
+    const edit = a && b && c && d ? this.drawings.pinch(document, drawnIn(selection), phase, [a, b], [c, d]) : undefined;
     return edit && this.#settled(document, selection, edit);
   }
 

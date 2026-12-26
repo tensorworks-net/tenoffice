@@ -87,6 +87,7 @@ const shiftFilter: Shifter<AutoFilter> = (filter, shift) => {
   const { columns, sort, ...rest } = filter;
   const left = parseRange(range)!.left;
   const kept = Object.entries(columns ?? {}).flatMap(([offset, column]): [string, FilterColumn][] => {
+    if (range === filter.range) return [[offset, column]]; // also if some of its cells are pushed out of it
     const place = shift.range(cellName(old.top, old.left + Number(offset)));
     return place === undefined ? [] : [[String(parseRange(place)!.left - left), column]];
   });
