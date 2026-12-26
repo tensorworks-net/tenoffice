@@ -17,7 +17,10 @@ export const textOf = (value: Value | undefined): string => String(toText(value 
 
 // Not every reader knows of pivot tables. What stands together with the cell will be the one that is meant, as far as it
 // has no formulas.
-export function regionAround(at: At, { sheet, top, left, bottom, right }: Area): CellRange {
+export function regionAround(at: At, { sheet, top, left, ...end }: Area): CellRange {
+  // Of a whole column or row what is in use, or a million empty cells would be looked at for each step
+  const { rows = 0, columns = 0 } = at.book.sheets[sheet] ?? {};
+  let bottom = Math.max(top, Math.min(end.bottom, rows - 1)), right = Math.max(left, Math.min(end.right, columns - 1));
   const isEmpty = (t: number, l: number, b: number, r: number): boolean => {
     for (let row = t; row <= b; row++) {
       for (let column = l; column <= r; column++) if (at.book.formulaAt(sheet, row, column) === undefined && (at.book.read(sheet, row, column) ?? '') !== '') return false;

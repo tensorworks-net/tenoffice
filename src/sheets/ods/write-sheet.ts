@@ -9,7 +9,7 @@ import { MAX_COLUMNS, type CellRange, type Grid, WHOLE_SHEET } from '../grid.ts'
 import { arraysOf, wholeArrays } from '../whole-arrays.ts';
 import type { Cell, CellFormat, ColumnInfo, DefinedName, RowInfo, Sheet, Workbook } from '../model.ts';
 import { cellName, parseRange, parseRanges, sameName } from '../refs.ts';
-import { pointsOfWidth, USUAL_COLUMN } from '../widths.ts';
+import { widthsIn } from '../widths.ts';
 import { conditionMaps, writeConditions } from './conditions.ts';
 import { DEFAULT } from './formats.ts';
 import { ALLOWED } from './losses.ts';
@@ -35,15 +35,16 @@ export interface SheetTarget {
 export function writeSheet(sheet: Sheet, target: SheetTarget): XmlElement {
   const { workbook, drawing, formats } = target, { book, out } = drawing, { name, defaults } = sheet, index = workbook.sheets.indexOf(sheet), rgb = out.rgb.bind(out), hex = (color: NonNullable<Sheet['tabColor']>): string => `#${rgb(color).toLowerCase()}`;
   const merges = (sheet.merges ?? []).flatMap((range) => parseRange(range) ?? []).filter(({ top, left, bottom, right }) => bottom > top || right > left), { links, grid } = linksOf(sheet, merges, out);
-  const cells = new CellWriter({ workbook, sheet: index, book, formats, links, arrays: arraysOf(grid) }), places = new Places(sheet), { held, shapes } = writeDrawings(sheet, workbook, drawing, places, cells);
+  const widths = widthsIn(workbook);
+  const cells = new CellWriter({ workbook, sheet: index, book, formats, links, arrays: arraysOf(grid) }), places = new Places(sheet, widths), { held, shapes } = writeDrawings(sheet, workbook, drawing, places, cells);
   const titles = titlesOf(workbook.names, sheet);
-  const rowHeight = defaults?.rowHeight ?? 15, columnWidth = defaults?.columnWidth, columnBreaks = new Set(sheet.page?.columnBreaks);
+  const rowHeight = defaults?.rowHeight ?? 15, usualWidth = widths.usual(defaults), columnBreaks = new Set(sheet.page?.columnBreaks);
 
   const styleOfRow = remembered((info: RowInfo) => String(info.height), (info, breaks) => book.style('table-row', [xml('style:table-row-properties', {
     'style:row-height': toLength(info.height ?? rowHeight), 'fo:break-before': breaks ? 'page' : 'auto', 'style:use-optimal-row-height': info.custom && info.height !== undefined ? 'false' : 'true',
   })])!);
   const styleOfColumn = (info: ColumnInfo, breaks: boolean): string => book.style('table-column', [xml('style:table-column-properties', {
-    'fo:break-before': breaks ? 'page' : 'auto', 'style:column-width': toLength(pointsOfWidth(info.width ?? columnWidth ?? USUAL_COLUMN)), 'style:use-optimal-column-width': info.bestFit ? 'true' : undefined,
+    'fo:break-before': breaks ? 'page' : 'auto', 'style:column-width': toLength(info.width === undefined ? usualWidth : widths.toPoints(info.width)), 'style:use-optimal-column-width': info.bestFit ? 'true' : undefined,
   })])!;
 
   const columns = columnsOf(sheet, titles.columns, columnBreaks).map(({ at, count, info, breaks }) => ({

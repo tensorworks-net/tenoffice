@@ -82,6 +82,11 @@ test('pivot tables', () => check({
   'GETPIVOTDATA("Sales",A3)': 12, 'GETPIVOTDATA("Sales",A3,"Region","north")': 3, 'GETPIVOTDATA("Sales",$A$3,"Region","New York","Quarter","Q2")': 5, 'GETPIVOTDATA("Sales",A3,"Region","South")': '#REF!', 'E5': 12,
   'GETPIVOTDATA(A3,"North Q2")': 2, "GETPIVOTDATA(A3,\"'New York' Q1\")": 4, 'GETPIVOTDATA(A3,"Region[North]")': 3, 'GETPIVOTDATA("Sales",1)': '#REF!',
 }, PIVOT));
+test('a whole column or row for the place of a pivot table is what is in use of it', async () => {
+  const start = performance.now();
+  await check({ 'GETPIVOTDATA("Sales",A:A,"Region","North")': 3, 'GETPIVOTDATA("Sales",3:3,"Region","North")': 3 }, PIVOT);
+  expect(performance.now() - start).toBeLessThan(2000); // a million empty rows took one for each of these
+});
 test('a pivot table that begins with a gap', () => check({
   'GETPIVOTDATA("Sales",A3,"Region","New York","Quarter","Q1")': 4, 'GETPIVOTDATA("Sales",A3,"Region","North")': 3, 'GETPIVOTDATA(A3,"Region[New York] Quarter[Q1]")': 4,
 }, { ...PIVOT, B3: '' }));

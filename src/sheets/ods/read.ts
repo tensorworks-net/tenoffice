@@ -24,7 +24,7 @@ import { GridBuilder } from '../grid.ts';
 import { soundMerges } from '../edit/ranges.ts';
 import { parseArea, parseRange, rangeName, rangeOf, sameName } from '../refs.ts';
 import { plainValue } from '../xlsx/strings.ts';
-import { COLUMN_UNIT } from '../widths.ts';
+import { COLUMN_UNIT, LENGTHS } from '../widths.ts';
 import { Books, EXTERNAL } from './books.ts';
 import { readConditions, readMaps } from './conditions.ts';
 import { readDatabases } from './databases.ts';
@@ -131,7 +131,7 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
     names.push(...readNames(table, books, sheet).filter(({ name }) => !printed.some((one) => sameName(one.name, name))), ...printed);
 
     drawn.push(() => {
-      const places = new Places(sheet), input: OdfInput = { ...drawing, controls: controlsIn(table) }, comments: CellComment[] = [], shapes: { readonly z: number; readonly shape: SheetDrawing }[] = [];
+      const places = new Places(sheet, LENGTHS), input: OdfInput = { ...drawing, controls: controlsIn(table) }, comments: CellComment[] = [], shapes: { readonly z: number; readonly shape: SheetDrawing }[] = [];
       const add = (element: XmlElement, cell?: { readonly row: number; readonly column: number }): void => {
         const shape = readSheetDrawing(element, input, places, cell);
         if (shape) shapes.push({ z: integer(element.attributes['draw:z-index']) ?? 0, shape });

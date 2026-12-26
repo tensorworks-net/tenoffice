@@ -11,7 +11,7 @@ import { RangeIndex } from '../layout/ranges.ts';
 import type { Cell, CellFormat, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
 import { parseCell, parseRange } from '../refs.ts';
 import { cssOf } from '../html/write.ts';
-import { pointsOfWidth } from '../widths.ts';
+import { widthsIn, type Widths } from '../widths.ts';
 import { writeFormula } from '../xlsx/formula.ts';
 import { r1c1OfRanges, writeBreaks, writeConditions, writeFilter, writeOptions, writeValidations } from './options.ts';
 import { StyleWriter } from './styles.ts';
@@ -105,7 +105,7 @@ function namesOf({ names }: Workbook, sheet?: Sheet): XmlElement | undefined {
 }
 
 function sheetOf(workbook: Workbook, sheet: Sheet, styles: StyleWriter, isActive: boolean): XmlElement {
-  const { defaults, protection, view, page } = sheet;
+  const { defaults, protection, view, page } = sheet, widths = widthsIn(workbook);
   return xml(
     'ss:Worksheet',
     { 'ss:Name': sheet.name, 'ss:Protected': protection ? true : undefined, 'ss:RightToLeft': view?.rtl || undefined },
@@ -113,10 +113,10 @@ function sheetOf(workbook: Workbook, sheet: Sheet, styles: StyleWriter, isActive
     xml(
       'ss:Table',
       {
-        'ss:DefaultColumnWidth': defaults?.columnWidth === undefined ? undefined : pointsOfWidth(defaults.columnWidth),
+        'ss:DefaultColumnWidth': defaults?.columnWidth === undefined ? undefined : widths.toPoints(defaults.columnWidth),
         'ss:DefaultRowHeight': defaults?.rowHeight,
       },
-      columnsOf(sheet, styles),
+      columnsOf(sheet, styles, widths),
       { raw: joined(rowsOf(workbook, sheet, styles)) },
     ),
     writeOptions(sheet, isActive),
@@ -132,7 +132,7 @@ const spanned = (at: number, next: number, count: number): Record<string, number
   'ss:Span': count > 1 ? count - 1 : undefined,
 });
 
-function columnsOf({ grid }: Sheet, styles: StyleWriter): XmlElement[] {
+function columnsOf({ grid }: Sheet, styles: StyleWriter, { toPoints }: Widths): XmlElement[] {
   let next = 0;
   return [...grid.columns()].map(([at, count, { width, custom, hidden, format }]: readonly [number, number, ColumnInfo]) => {
     const place = spanned(at, next, count);
@@ -142,7 +142,7 @@ function columnsOf({ grid }: Sheet, styles: StyleWriter): XmlElement[] {
       'ss:StyleID': styles.id(format),
       'ss:Hidden': hidden || undefined,
       'ss:AutoFitWidth': width === undefined ? undefined : custom ? '0' : '1',
-      'ss:Width': width === undefined ? undefined : pointsOfWidth(width),
+      'ss:Width': width === undefined ? undefined : toPoints(width),
     });
   });
 }

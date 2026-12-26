@@ -14,6 +14,10 @@ import type { CellFont, Workbook } from '../model.ts';
 import { NORMAL } from '../format.ts';
 import { EXTRA_DIGITS, PAPER_DIGITS, PAPER_LINES, PAPER_POINTS, SAME_FONTS, SCREEN_LINES, SCREEN_PIXELS } from './excel-lines.ts';
 import { memoize } from './memo.ts';
+import { columnPixels, columnWidth } from '../widths.ts';
+import { askedDigit } from '../digits.ts';
+
+export { columnPixels, columnWidth, paddingPixels, usualColumnPixels } from '../widths.ts';
 
 export const PIXEL = pixels(1);
 
@@ -31,13 +35,6 @@ export const normalFont = (workbook: Pick<Workbook, 'styles'>): Font => fontOf(w
 
 // ---- columns ----
 
-// Digits that have another width on Excel's screen than their outlines say: fitted to pixels by hand, or from bitmaps. The
-// widths that Excel has saved in files with these default fonts are whole pixels only with digits of so many.
-const DIGITS: Readonly<Record<string, number>> = {
-  'Calibri 11': 7, 'Times New Roman 10': 6, 'Georgia 10': 9, 'Arial Narrow 7': 5, 'MS Sans Serif 11': 7,
-  'SimSun 11': 8, 'SimSun 12': 8, 'PMingLiU 12': 8, 'MS PGothic 11': 8,
-};
-
 export interface Digit {
   readonly pixels: number;                 // of the widest digit, as Excel counts: whole ones
   readonly points: number;                 // what one of these pixels comes to on paper
@@ -52,7 +49,7 @@ const digitWidth = (fonts: Fonts, font: Font): number => Math.max(...Array.from(
 export const digitOnPaper = (fonts: Fonts, font: Font): number => Math.round(digitWidth(fonts, font) * dotsOf(font.size)); // dots
 
 export function digitOf(fonts: Fonts, given: Font): Digit {
-  const font = onWindows(fonts, given), whole = DIGITS[`${font.family} ${font.size}`] ?? Math.max(1, Math.round(digitWidth(fonts, font) * Math.round(fromPixels(font.size))));
+  const font = onWindows(fonts, given), whole = askedDigit(font.family, font.size) ?? Math.max(1, Math.round(digitWidth(fonts, font) * Math.round(fromPixels(font.size))));
   return { pixels: whole, points: ((asked(PAPER_DIGITS, font) ?? digitOnPaper(fonts, font)) * DOT) / whole || PIXEL };
 }
 
@@ -90,10 +87,6 @@ const digitWith = memoize((measured: Digit, widths: readonly number[]): Digit =>
   return measured;
 });
 
-// ECMA-376 part 1, 18.3.1.13: from what files say to pixels and back.
-export const columnPixels = (width: number, digit: number): number => Math.trunc(((256 * width + Math.trunc(128 / digit)) / 256) * digit);
-export const columnWidth = (pixels: number, digit: number): number => Math.trunc((pixels / digit) * 256) / 256;
-
 export const widthToPoints = (width: number, { pixels, points, exact }: Digit): number => (exact ? width * pixels : columnPixels(width, pixels)) * points;
 export const pointsToWidth = (length: number, { pixels, points, exact }: Digit): number =>
   (exact ? length / points / pixels : columnWidth(Math.round(length / points), pixels));
@@ -106,12 +99,6 @@ export function digitOfUnit(unit: number): Digit {
   if (!digit) units.set(unit, (digit = { pixels: 7, points: unit / 7, exact: true }));
   return digit;
 }
-
-// Room beside the text, on each side; the line of the grid takes another pixel on the right.
-export const paddingPixels = (digit: number): number => Math.ceil(digit / 4);
-
-// Of columns about which nothing is said: so many digits, up to the next multiple of 8 pixels.
-export const usualColumnPixels = (digit: number, digits = 8): number => Math.ceil((digits * digit + 2 * paddingPixels(digit) + 1) / 8) * 8;
 
 // ---- rows ----
 

@@ -15,7 +15,7 @@ import type { CellBorder, CellComment, CellFont, CellFormat, Scalar, Sheet, Work
 import { formatValue, isDateCode } from '../number/index.ts';
 import { RangeIndex } from '../layout/ranges.ts';
 import { bounds, cellName, intersection, parseCell, parseRange } from '../refs.ts';
-import { COLUMN_UNIT, USUAL_COLUMN } from '../widths.ts';
+import { widthsIn } from '../widths.ts';
 
 const MOST_CELLS = 2 ** 20;                // of a table: the rows below are left out
 const MOST_ROWS = 1000, MOST_COLUMNS = 256; // that a merged cell, or nothing before the first one, makes a table larger by
@@ -139,8 +139,8 @@ function tableOf(
     return [html('td', attributes, ...(pictures.get(cellName(row, column)) ?? []), ...content, ...called)];
   };
 
-  const { columnWidth = USUAL_COLUMN } = sheet.defaults ?? {},
-    { columnUnit = COLUMN_UNIT } = workbook;
+  const widths = widthsIn(workbook), usual = widths.usual(sheet.defaults);
+  const pixelsOf = (width: number | undefined): number => Math.round(fromPixels(width === undefined ? usual : widths.toPoints(width)));
   return html(
     'table',
     { ...(sheet.view?.rtl && { dir: 'rtl' }), ...(isClip && { 'data-sheets-root': '1' }) },
@@ -149,7 +149,7 @@ function tableOf(
       {},
       columns.map((column) =>
         html('col', {
-          style: `width:${Math.round(fromPixels((sheet.grid.column(column)?.width ?? columnWidth) * columnUnit))}px`,
+          style: `width:${pixelsOf(sheet.grid.column(column)?.width)}px`,
         }),
       ),
     ),

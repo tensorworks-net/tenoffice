@@ -26,6 +26,7 @@ import { writeSheet, type SheetTarget } from './sheet.ts';
 import { StringTable } from './strings.ts';
 import { future, StyleTable } from './styles.ts';
 import { writeThemeRecord } from './theme.ts';
+import { inDigits } from '../../widths.ts';
 
 const EXCEL = '00020820-0000-0000-C000-000000000046';
 const UNICODE = 1200, NAME_ROOM = 112, FUNCTION_GROUPS = 14;
@@ -45,7 +46,7 @@ function whole(workbook: Workbook, losses: Losses): Workbook {
 }
 
 export function writeWorkbook(given: Workbook, { password, onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
-  const losses = new Losses(), workbook = whole(given, losses), lock = password ? newRc4(password) : undefined;
+  const losses = new Losses(), workbook = whole(inDigits(given), losses), lock = password ? newRc4(password) : undefined;
   const embedded: [name: string, content: CfbSource][] = [];
   const { stream, storages, pivotStreams } = writeStream(workbook, losses, lock?.header, (data, program) => {
     embedded.push([`MBD${(embedded.length + 1).toString(16).toUpperCase().padStart(8, '0')}`, writeEmbedded(data, program)]);

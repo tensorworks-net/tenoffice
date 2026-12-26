@@ -36,6 +36,7 @@ import { withQueries } from './queries.ts';
 import { slicerWriter } from './slicers-write.ts';
 import { completeText, withFontIds, writeText } from './strings.ts';
 import { StyleWriter } from './styles.ts';
+import { inDigits } from '../widths.ts';
 
 export interface PartTarget {
   readonly extension: 'xml' | 'bin';
@@ -95,7 +96,7 @@ export async function writePackage(
   { type, macros, onWarning, diagram }: WriteOptions,
   target: PartTarget = XML_TARGET,
 ): Promise<Package> {
-  const whole = withPeople(given), file = new Package(),
+  const whole = withPeople(inDigits(given)), file = new Package(),
     { extension } = target,
     workbookPart = WORKBOOK.replace(/xml$/, extension);
   file.set(workbookPart, type, '');

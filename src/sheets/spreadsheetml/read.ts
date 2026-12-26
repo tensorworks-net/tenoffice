@@ -15,7 +15,7 @@ import type {
 } from '../model.ts';
 import { soundMerges } from '../edit/ranges.ts';
 import { cellName, rangeName } from '../refs.ts';
-import { widthOfPoints } from '../widths.ts';
+import { widthsIn, type Widths } from '../widths.ts';
 import { readFormula } from '../xlsx/formula.ts';
 import { readConditions, readFilter, readPage, readProtection, readValidations, readView, rangesOfR1C1 } from './options.ts';
 import { isTrue, readStyles, said } from './styles.ts';
@@ -29,7 +29,7 @@ const START = { row: 0, column: 0 };
 export function readSpreadsheetml(data: Uint8Array | string, options: ReadOptions = {}): Workbook {
   const root = parseXml(data);
   if (root.name !== 'ss:Workbook') throw new DocumentError('unsupported', 'There is no workbook in the file');
-  const { styles, formats } = readStyles(root),
+  const { styles, formats } = readStyles(root), widths = widthsIn({ styles }),
     settings = child(root, 'xvml:ExcelWorkbook'),
     option = (name: string): string | undefined => {
       const found = child(settings, `xvml:${name}`);
@@ -39,7 +39,7 @@ export function readSpreadsheetml(data: Uint8Array | string, options: ReadOption
     names: DefinedName[] = readNames(child(root, 'ss:Names')),
     sheets: Sheet[] = [];
   for (const element of elements(root, 'ss:Worksheet')) {
-    const id = String(sheets.length + 1), reader = new SheetReader(formats, date1904, options);
+    const id = String(sheets.length + 1), reader = new SheetReader(formats, date1904, options, widths);
     sheets.push(reader.read(element, id));
     names.push(...readNames(child(element, 'ss:Names'), id));
   }
@@ -120,8 +120,10 @@ class SheetReader {
   readonly #covered: (readonly [CellRange, CellFormat])[] = [];
   readonly #links: { readonly range: string; readonly link: Hyperlink }[] = [];
   readonly #comments: CellComment[] = [];
+  readonly #widths: Widths;
 
-  constructor(formats: ReadonlyMap<string, CellFormat>, date1904: boolean, options: ReadOptions) {
+  constructor(formats: ReadonlyMap<string, CellFormat>, date1904: boolean, options: ReadOptions, widths: Widths) {
+    this.#widths = widths;
     this.#formats = formats;
     this.#date1904 = date1904;
     this.#options = options;
@@ -143,7 +145,7 @@ class SheetReader {
       filter = readFilter(element);
     const height = Number(said(table, 'DefaultRowHeight')),
       width = Number(said(table, 'DefaultColumnWidth')),
-      defaults = { ...(height > 0 && { rowHeight: height }), ...(width > 0 && { columnWidth: widthOfPoints(width) }) };
+      defaults = { ...(height > 0 && { rowHeight: height }), ...(width > 0 && { columnWidth: this.#widths.toWidth(width) }) };
     return createSheet(name, id, this.#grid.build(), {
       ...(state && { state }),
       ...(tabColor && { tabColor }),
@@ -175,7 +177,7 @@ class SheetReader {
           hidden = isTrue(said(element, 'Hidden'));
         const info: ColumnInfo = {
           ...(width > 0 && {
-            width: widthOfPoints(width),
+            width: this.#widths.toWidth(width),
             ...(isTrue(said(element, 'AutoFitWidth')) !== true && { custom: true }),
           }),
           ...((hidden || width === 0) && { hidden: true }),
