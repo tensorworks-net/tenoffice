@@ -8,12 +8,15 @@ Paused on 2026-12-26 to stay within the week's budget. This says what works, wha
 
 Word documents, spreadsheets and presentations are read, laid out, drawn, edited (alone and together) and written, without dependencies.
 
-| | read and write | alike to LibreOffice, 0 to 100 |
+| | read and write | alike to LibreOffice, 0 to 100 (2026-12-26, 100 documents each, final code) |
 | --- | --- | --- |
-| Word | docx, doc, odt, rtf, html, Markdown, text, EPUB; Pages is read | docx 81, before the last corrections; doc 72 (Word 6 and 95: 52); rtf 75 |
-| Sheets | xlsx, xlsb, xls, ods, csv, SYLK, DIF, dBase, Excel 2003 XML, html; Numbers is read | xlsx 81, xls 77, ods 89 |
-| Slides | pptx, ppt, odp; Keynote is recognized, not read (a plan is in `checklist/iwork.md`) | pptx 0.85 of at most 0.92 against PowerPoint's own thumbnails; ppt 81, odp 90 |
+| Word | docx, doc, odt, rtf, html, Markdown, text, EPUB; Pages is read | docx 84, doc 87, odt 85, rtf 78 |
+| Sheets | xlsx, xlsb, xls, ods, csv, SYLK, DIF, dBase, Excel 2003 XML, html; Numbers is read | xlsx 84, xls 77, ods 89 |
+| Slides | pptx, ppt, odp; Keynote is recognized, not read (a plan is in `checklist/iwork.md`) | pptx 78, ppt 80, odp 92; pptx against PowerPoint's own thumbnails 0.85 of at most 0.92 |
 | all | PDF, SVG and pictures out; printing; old and new passwords in | |
+
+Of these 975 documents none crashed. One holds no presentation, and two took longer than the comparison allows but come to an end:
+`attack_text_s_count.ods` (12 s to a PDF, made to be slow) and `OpenDocument-v1.1.odt` (15 s, the whole standard).
 
 Of 12 million formulas in real workbooks 99.4 % give what the file says. Documents that are opened and saved unchanged lose nothing
 that anybody would see, as far as `test/losses.corpus.ts` has looked (300 of each kind).
