@@ -57,6 +57,7 @@ export interface Above {
   readonly gone?: number;                  // space that is not there, though the space above what follows is less by it
   readonly lines?: number;                 // what a multiple of the line height has added below the last line: part of that line's height
   readonly paragraph?: LowerEdge;
+  readonly mark?: string;                  // the style of the mark that ends the table
 }
 // What a paragraph means for the one after it.
 export type LowerEdge = Pick<ParagraphFormat, 'style' | 'borders' | 'shading' | 'frame' | 'automaticAfter'> & {
@@ -403,8 +404,7 @@ class Flow {
   }
 
   // The space below what is above and that above something else.
-  #together(before: number): number {
-    const { after } = this.#above;
+  #together(before: number, after = this.#above.after): number {
     return this.#room.context.addsSpacing ? after + before : Math.max(after, before);
   }
 
@@ -416,7 +416,7 @@ class Flow {
     const { above, spaceAbove, spaceTaken = 0, context } = this.#room, { paragraph: before, lines = 0, gone = 0 } = this.#above;
     if (!this.#started && !above) return !context.olderSpacing.noneAtStart && ((spaceAbove && !format.automaticBefore) || (format.props.pageBreakBefore && context.spacesAfterBreaks))
       ? Math.max(format.before - spaceTaken, 0) : 0;
-    if (!before) return this.#together(format.before);
+    if (!before) return this.#together(format.props.contextualSpacing && this.#above.mark !== undefined && this.#above.mark === format.style ? 0 : format.before);
     const alike = before.style === format.style, list = format.props.list?.id, items = list !== undefined && before.props.list?.id === list;
     const below = items && before.automaticAfter ? 0 : this.#above.after + gone, after = alike && before.props.contextualSpacing ? 0 : below - gone;
     const less = context.addsSpacing ? 0 : below - after;
@@ -615,8 +615,10 @@ class Flow {
   #table(index: number, format: TableFormat, from: Cursor, limit = Infinity): Step {
     if (format.props.floating) return this.#floatingTable(index, format, from);
     const { context, facts, x, y, width, height, notes, obstacles, enough } = this.#room;
-    const before = from.row === undefined ? format.props.spaceBefore ?? 0 : 0;
-    const top = this.#y + (this.#started || this.#room.above ? this.#together(before) : context.olderSpacing.noneAtStart ? 0 : before);
+    const before = from.row === undefined ? format.props.spaceBefore ?? 0 : 0, { paragraph: above } = this.#above;
+    // For contextual spacing the first paragraph of a table comes right after the one before the table (asked with ten tables).
+    const alike = above?.props.contextualSpacing && above.style === format.begins;
+    const top = this.#y + (this.#started || this.#room.above ? this.#together(before, alike ? 0 : undefined) : context.olderSpacing.noneAtStart ? 0 : before);
     const measured = context.table(format, width, facts);
     // A table does not go around things: it moves beside them, or below.
     let left = measured.x, down = top;
@@ -635,7 +637,7 @@ class Flow {
     });
     if (!laid) return 'over';
     [this.#y, this.#hanging] = [down + laid.height, 0];
-    this.#above = { after: laid.next ? 0 : format.props.spaceAfter ?? 0 };
+    this.#above = laid.next ? { after: 0 } : { after: format.props.spaceAfter ?? 0, ...(format.ends !== undefined && { mark: format.ends }) };
     return {
       fragment: { type: 'table', format, grid: measured.grid, x: left, y: down, width: measured.width, height: laid.height,
         rows: this.#withDrawingsOnPage(laid.rows, left, down), ...laid.parted },

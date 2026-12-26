@@ -241,8 +241,14 @@ export class Formatter {
     const { props, row } = tableRows(this.sheet.document, table, place), edit = retyped(table);
     const old = edit && this.#formats.get(edit.before as unknown as Block)?.find((entry) => entry.place === place && entry.stamp === stamp)?.format as TableFormat | undefined;
     const rowAt = (r: number): RowFormat => this.#row(table.rows[r]!, row(r), props.rtl === true, labels?.[r], notes, given, r ? this.sheet.paragraphStyle : before);
-    return { kind: 'table', table, props, ...(place && { nested: true }), rows: old ? withRows(old.rows, edit!.rows, rowAt) : table.rows.map((_, r) => rowAt(r)),
+    const { sheet: { document: { settings }, paragraphStyle } } = this;
+    return { kind: 'table', table, props, ...(place && { nested: true }), ...(settings.textRules !== 'writer' && { begins: this.#firstStyle(table), ends: paragraphStyle }), rows: old ? withRows(old.rows, edit!.rows, rowAt) : table.rows.map((_, r) => rowAt(r)),
       ...(old && { edited: { before: new WeakRef(old), rows: edit!.rows } }) };
+  }
+
+  #firstStyle({ rows: [row] }: Table): string | undefined {
+    const first = row?.cells[0]?.content.blocks[0];
+    return first?.type === 'table' ? this.#firstStyle(first as Table) : this.#styleOf(first);
   }
 
   // Word hides a row that is to be hidden only if all text in it is hidden too, and the marks of all its paragraphs (AcademicLetter_TP10067035.dotx,

@@ -390,3 +390,12 @@ test('a table without rows takes no room, and a cell without a paragraph is empt
 test('breaks of pages and columns are nothing in a cell, not even the end of a line', () => { // 0599-docx.docx, 0970-docx.docx
   expect(places([table([50, 50], [['a\fb', '\f'], ['c\x0e', 'd']]), end])).toEqual([['10,10 ab', '60,10', '10,20 c', '60,20 d', '10,30 end']]);
 });
+
+test('space between paragraphs of one style is left out before and after a table too', () => { // asked Word with ten tables
+  const styles = { N: { type: 'paragraph', name: 'Normal', default: true }, A: { type: 'paragraph', name: 'A' } } as const;
+  const own = (style: string) => ({ style, spaceBefore: 5, spaceAfter: 5, contextualSpacing: true });
+  const around = (first: string, after: string) => places([paragraph('a', own('A')), table([50], [[[paragraph('b', { style: first })]]]), paragraph('c', own(after))], { styles })[0];
+  expect(around('A', 'A')).toEqual(['10,15 a', '10.5,25 b', '10,40 c']);
+  expect(around('N', 'A')).toEqual(['10,15 a', '10.5,30 b', '10,45 c']);
+  expect(around('A', 'N')).toEqual(['10,15 a', '10.5,25 b', '10,35 c']); // a row ends with a mark in the default style
+});
