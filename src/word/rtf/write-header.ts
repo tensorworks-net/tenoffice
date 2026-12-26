@@ -8,7 +8,7 @@ import { characterChange, characterToSay, completeResolved, completeRun, paragra
 import { INFO_WORDS, typeOfValue } from './header.ts';
 import { NO_LEVEL } from './lists.ts';
 import type { Numbers } from './numbers.ts';
-import { escapeRtf } from './output.ts';
+import { escapeName, escapeRtf } from './output.ts';
 import { conditionWord } from './styles.ts';
 import { writeCharacter } from './character.ts';
 import { writeParagraph } from './paragraph.ts';
@@ -36,7 +36,7 @@ function writeStyle(id: string, style: Style, numbers: Numbers, plain: Plain): s
   const flags = (Object.keys(FLAGS) as (keyof typeof FLAGS)[]).map((flag) => (style[flag] ? `\\${FLAGS[flag]}` : '')).join('');
   const other = (word: string, target: string | undefined): string => { const found = target === undefined ? undefined : numbers.style(target); return found === undefined ? '' : `\\${word}${found}`; };
   const end = `${other('sbasedon', basedOn)}${type === 'character' ? '' : other('snext', next ?? id)}${other('slink', linked)}${flags}${priority === undefined ? '' : `\\spriority${priority}`}`
-    + ` ${escapeRtf([name.replace(/[;,]/g, ' '), ...(aliases ? [aliases.replaceAll(';', ' ')] : [])].join(','))};}`;
+    + ` ${escapeName([name.replace(/[;,]/g, ' '), ...(aliases ? [aliases.replaceAll(';', ' ')] : [])].join(','))};}`;
   switch (type) {
     case 'paragraph': {
       const { resolved, paragraph } = wholeParagraph(document, { style: id }, NOWHERE), { list } = resolved.props, ls = list ? numbers.list(list.id) : undefined;
@@ -121,7 +121,7 @@ function writeDefinition({ type, name, styleLink, restartAfterBreak, levels: own
   const { document } = numbers, code = codes.get(id)!, other = definedBy(document, id), levels = other === undefined ? own : entryOf(document.listDefinitions, other)!.levels, count = type === 'single' ? 1 : LEVELS;
   const all = Array.from({ length: count }, (_, i) => levels[i] ?? NO_LEVEL);
   return `{\\list\\listtemplateid${code}${type === 'single' ? '\\listsimple1' : type === 'hybrid' ? '\\listhybrid' : ''}${restartAfterBreak ? '\\listrestarthdn1' : ''}${all.map((level) => writeLevel(level, numbers, pictures)).join('')}`
-    + `{\\listname ${escapeRtf(name ?? '')};}${other === undefined ? '' : `\\liststyleid${codes.get(other)}`}${styleLink === undefined ? '' : `{\\*\\liststylename ${escapeRtf(entryOf(document.styles, styleLink)?.name ?? styleLink)};}`}\\listid${code}}`;
+    + `{\\listname ${escapeName(name ?? '')};}${other === undefined ? '' : `\\liststyleid${codes.get(other)}`}${styleLink === undefined ? '' : `{\\*\\liststylename ${escapeName(entryOf(document.styles, styleLink)?.name ?? styleLink)};}`}\\listid${code}}`;
 }
 
 // {\leveltext\'02\'00.;}{\levelnumbers\'01;}: the length of the text, where a small number stands for each level's, and where these are.
@@ -134,7 +134,7 @@ function writeLevel({ start = 0, format, text, align = 'start', follow = 'tab', 
       parts.push(hex(Number(part[1]) - 1));
     } else {
       length += part.length;
-      parts.push(escapeRtf(part));
+      parts.push(escapeName(part));
     }
   }
   const named = style === undefined ? undefined : numbers.style(style), { font } = character;

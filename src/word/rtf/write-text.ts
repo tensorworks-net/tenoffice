@@ -13,12 +13,13 @@ import { labelsOf, resolveNumber, resolveRun, resolveTable, type Label, type Pla
 import { characterChange, completeRun, PARD, paragraphToSay, wholeParagraph } from './absolute.ts';
 import { fontWords, writeCharacter } from './character.ts';
 import { fromBase64 } from '../../core/base64.ts';
-import { linkCode, rubyCode, splitInstruction, writeFormField } from './fields-write.ts';
+import { linkCode, linkOn, rubyCode, splitInstruction, writeFormField } from './fields-write.ts';
 import { groupCode } from './notes.ts';
 import type { Numbers } from './numbers.ts';
 import { escapeRtf, escapeSymbols, Output } from './output.ts';
 import { writeParagraph } from './paragraph.ts';
 import { writeSection } from './section.ts';
+import { conditionWord } from './styles.ts';
 import { writeCellProps, writeRowProps } from './table-props.ts';
 import { twipsOf } from './codec.ts';
 
@@ -62,6 +63,7 @@ export class TextWriter {
   readonly #comments: ReadonlyMap<string, number>;
   readonly editors: string[] = [];
   isInTable = false;
+  #cell = '';                              // what paragraphs of the cell say of its place in the table's style
 
   constructor(out: Output, numbers: Numbers, plain: CharacterProps, helpers: Helpers) {
     [this.out, this.numbers, this.document, this.#plain, this.#helpers] = [out, numbers, numbers.document, plain, helpers];
@@ -112,7 +114,7 @@ export class TextWriter {
   #setUp(props: ParagraphProps, place: Place, depth: number): Here {
     const { section: _, formatChange, ...own } = props, { words, resolved } = this.#words(own, place), base = completeRun(resolveRun(this.document, {}, resolved).props);
     const change = formatChange ? `${writeParagraph({ formatChange }, this.numbers)}{\\*\\oldpprops\\pard${this.#words(formatChange.before, NOWHERE).words}}` : '';
-    const begin = `\\pard\\plain ${words}${depth ? `\\intbl${depth > 1 ? `\\itap${depth}` : ''}` : ''}${change}${this.look(characterChange(base, this.#plain))}`;
+    const begin = `\\pard\\plain ${words}${depth ? `\\intbl${depth > 1 ? `\\itap${depth}` : ''}${this.#cell}` : ''}${change}${this.look(characterChange(base, this.#plain))}`;
     return { resolved, base, begin, place, depth };
   }
   #words(props: ParagraphProps, place: Place): { readonly words: string; readonly resolved: ResolvedParagraph } {
@@ -153,7 +155,7 @@ export class TextWriter {
     const unlink = (): void => { if (link) this.out.add('}}'); link = undefined; };
     for (const inline of content) {
       const { text, embed, props } = inline, isStart = embed?.type === 'fieldStart', isEnd = embed?.type === 'fieldEnd';
-      const wanted = inside || linked.has(inline) || !(isStart || isEnd) ? props.link : undefined;
+      const wanted = inside || linked.has(inline) || !(isStart || isEnd) ? props.link ?? linkOn(embed) : undefined;
       if (!equal(wanted, link)) {
         unlink();
         if (wanted) {
@@ -218,7 +220,7 @@ export class TextWriter {
         out.add(`{${look()}\\${entryOf(TAB_LEADERS, leader ?? '') ?? 'ptablnone'}\\p${relativeTo === 'margin' ? 'mar' : 'ind'}tabq${align[0]}}`);
         break;
       }
-      case 'clearingBreak': out.add(`{${look()}\\lbr${{ left: 1, right: 2, all: 3 }[(embed as ClearingBreak).side]}}`); break;
+      case 'clearingBreak': out.add(`{${look()}\\lbr${{ left: 1, right: 2, all: 3 }[(embed as ClearingBreak).side]}\\line }`); break;
       case 'separator': out.add(`{${look()}\\chftnsep${(embed as Separator).continued ? 'c' : ''}}`); break;
       default: this.#marker(embed, here);
     }
@@ -312,7 +314,7 @@ export class TextWriter {
     if (!number || !comment) return;
     const { author, initials = '', date, parent, content } = comment, above = parent === undefined ? undefined : this.#comments.get(parent);
     this.out.add(`{\\*\\atrfend ${number}}{\\*\\atnid ${escapeRtf(initials)}}{\\*\\atnauthor ${escapeRtf(author)}}\\chatn{\\*\\annotation{\\*\\atnref ${number}}`
-      + `${date ? `{\\*\\atndate ${writeDate(date) | 0}}` : ''}${above ? `{\\*\\atnparent ${above}}` : ''}`);
+      + `${date ? `{\\*\\atndate ${writeDate(date) | 0}}` : ''}${above ? `{\\*\\atnparent ${above - number}}` : ''}`);
     this.apart(() => this.text(content, { end: endOf(content) }));
     this.out.add('}');
   }
@@ -322,6 +324,7 @@ export class TextWriter {
   #table(table: Table, place: Place, depth: number, labels: readonly (readonly (TextLabels | undefined)[])[] | undefined): void {
     const { out, numbers } = this, resolved = resolveTable(this.document, table, place), inner = depth + 1, count = table.rows.length;
     const widths = table.columns.map((width) => twipsOf(width)), modern = Number(this.document.settings.compatibility['compatibilityMode'] ?? 0) >= 15;
+    const styled = table.props.style === undefined ? undefined : numbers.style(table.props.style);
     const define = ({ props: { indent = 0, cellMargins: { start: margin = 0, end: other = 0 } = {} }, rows }: ResolvedTable, r: number, change = ''): string => {
       const { props, table: { width: total, ...whole }, cells } = rows[r]!;
       // Since Word 2013 the edge of a table is where its text was before. No RTF says so. LibreOffice needs the indent as well as the edge,
@@ -342,7 +345,12 @@ export class TextWriter {
       const { props, cells } = resolved.rows[r]!, by = old && changeOf(table, row);
       const definition = define(resolved, r, by && `\\trauth${numbers.author(by.author)}\\trdate${writeDate(by.date) | 0}{\\*\\oldtprops${define(old, r)}}`);
       if (inner === 1) out.add(`${definition}\n`);
-      row.cells.forEach(({ content }, c) => this.apart(() => this.text(content, { place: cells[c]!.place, depth: inner, end: inner === 1 ? '\\cell' : '\\nestcell{\\nonesttables\\tab}', labels: labels?.[r]?.[c] })));
+      const outside = this.#cell;
+      row.cells.forEach(({ content }, c) => this.apart(() => {
+        this.#cell = styled === undefined ? '' : `${cells[c]!.conditions.map((condition) => `\\${conditionWord(condition)}`).join('')}\\yts${styled}`;
+        this.text(content, { place: cells[c]!.place, depth: inner, end: inner === 1 ? '\\cell' : '\\nestcell{\\nonesttables\\tab}', labels: labels?.[r]?.[c] });
+      }));
+      this.#cell = outside;
       const { inserted, deleted } = props, mark = inserted || deleted ? this.look({ ...(inserted && { inserted }), ...(deleted && { deleted }) }) : '';
       if (inner === 1) out.add(`\\pard\\plain\\intbl{${mark}\\row}\n`);
       else out.add(`\\pard\\plain\\intbl\\itap${inner}{\\*\\nesttableprops${definition}${mark}\\nestrow}{\\nonesttables\\par}\n`);

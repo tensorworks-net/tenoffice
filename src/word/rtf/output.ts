@@ -70,6 +70,14 @@ export function escapeRtf(text: string): string {
   });
 }
 
+// A name in one of the tables at the start of a file. Word counts bytes there: after a character by its number it leaves out one that
+// ends the word, and one more, whatever they are. So `\u246\'f6` leaves "f6" in the name, and `\u246?r` takes a letter from it.
+export const escapeName = (name: string): string => name.replace(/[^ -[\]-z|~]/g, (letter) => {
+  const code = letter.charCodeAt(0);
+  if (code < 0x20 || code === 0x7f) return '';
+  return code < 0x7f ? `\\'${code.toString(16)}` : `\\u${code > 0x7fff ? code - 0x10000 : code} ?`;
+});
+
 // Letters of a font of symbols, by their codes in it.
 export function escapeSymbols(text: string): string {
   return text.replace(/[\uf000-\uf0ff]|[^\uf000-\uf0ff]+/g, (part) => {

@@ -10,7 +10,7 @@ import { styleSheet, themeFont } from '../resolve/index.ts';
 import { charsetOfFont } from './charsets.ts';
 import type { Slot, WriteContext } from './context.ts';
 import { FAMILY_WORDS, roleWord, themeWord } from './header.ts';
-import { escapeRtf, type Output } from './output.ts';
+import { escapeName, type Output } from './output.ts';
 import { isAuto } from './values.ts';
 
 const NONE = 222, FIRST_STYLE = 15;        // before it are those that every document has
@@ -117,7 +117,7 @@ export class Numbers implements WriteContext {
         out.add('}');
       }
       written.add(name);
-      out.add(`${panose || file ? '' : ' '}${escapeRtf(name.replaceAll(';', ','))}${alternative ? `{\\*\\falt ${escapeRtf(alternative)}}` : ''};}\n`);
+      out.add(`${panose || file ? '' : ' '}${escapeName(name.replaceAll(';', ','))}${alternative ? `{\\*\\falt ${escapeName(alternative)}}` : ''};}\n`);
     }
     out.add('}');
   }
@@ -129,7 +129,7 @@ export class Numbers implements WriteContext {
     return faces.length ? concat(faces) : undefined;
   }
   colorTable(): string { return `{\\colortbl;${[...this.#colors.keys()].join('')}}`; }
-  authorTable(): string { return this.#authors.size > 1 ? `{\\*\\revtbl${[...this.#authors.keys()].map((name) => `{${escapeRtf(name)};}`).join('')}}` : ''; }
+  authorTable(): string { return this.#authors.size > 1 ? `{\\*\\revtbl${[...this.#authors.keys()].map((name) => `{${escapeName(name)};}`).join('')}}` : ''; }
 }
 
 function toEot(data: Uint8Array): Uint8Array | undefined {

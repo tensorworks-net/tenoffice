@@ -360,3 +360,39 @@ test('a gradient of several colors of the theme has those colors, for in a list 
   const read = text!.blocks.filter(isParagraph)[0]!.content[0]!.props.fill as unknown as { stops: typeof stops };
   expect(read.stops.map(({ color }) => color)).toEqual(['accent1', 'accent2', 'accent3'].map((name) => document.theme.colors[name as 'accent1']));
 });
+
+// Each of these was asked of Word 2021, which found nothing, or something else, in what was written before.
+test('names at the start of a file are written so that Word reads all of their letters', () => {
+  const name = 'Zoë 名😀{x}', document = createDocument([paragraph([run('a', { font: { latin: name }, inserted: { author: name } })], { style: 'Own' })]);
+  const named: WordDocument = { ...document, styles: { ...document.styles, Own: { type: 'paragraph', name } } }, words = textIn(write(named));
+  const written = "Zo\\u235 ? \\u21517 ?\\u-10179 ?\\u-8704 ?\\'7bx\\'7d;";
+  expect(words.split(written)).toHaveLength(4);            // the font, the style and the author
+  const found = read(write(named)), [{ content: [{ props }] }] = found.body.blocks as unknown as [{ content: [Inline] }];
+  expect([props.font?.latin, props.inserted?.author, Object.values(found.styles).some((style) => style.name === name)]).toEqual([name, name, true]);
+});
+
+test('a line break that goes on below what floats is a line break with a word before it', () => {
+  const content = [run('a'), of({ type: 'clearingBreak', side: 'all' }), run('b\vc')];
+  expect(contentAgain(...content)).toEqual(content);
+  expect(textIn(write(createDocument([paragraph(content)])))).toContain('\\lbr3\\line }');
+});
+
+test('the bottom of the page has two words, and the kind of paper is said of each section', () => {
+  const document = createDocument('a'), section: SectionProps = { ...document.section, verticalAlign: 'bottom', paper: 9 }, data = write({ ...document, section });
+  expect(textIn(data)).toMatch(/\\sectd[^{}]*\\psz9[^{}]*\\vertalb\\vertal/);
+  expect(read(data).section).toMatchObject({ verticalAlign: 'bottom', paper: 9 });
+});
+
+test('paragraphs in a table say which parts of its style they are in', () => {
+  const cell = (words: string) => ({ props: {}, content: text(paragraph(words)) }), row = (...words: string[]) => ({ props: {}, cells: words.map(cell) });
+  const table = { type: 'table', props: { style: 'Own' }, columns: [50, 50], rows: [row('a', 'b'), row('c', 'd')] } as unknown as Table, document = createDocument([table, paragraph('after')] as Paragraph[]);
+  const words = textIn(write({ ...document, styles: { ...document.styles, Own: { type: 'table', name: 'Own', conditions: { firstRow: { character: { bold: true } }, firstColumn: { character: { italic: true } } } } } }));
+  const of = (letter: string): string => new RegExp(`\\\\intbl((?:\\\\tsc[a-z]+)*\\\\yts)[^{}]*\\{${letter}\\}`).exec(words)?.[1] ?? '';
+  expect(['a', 'b', 'c', 'd'].map(of)).toEqual(['\\tscfirstcol\\tscfirstrow\\yts', '\\tscfirstrow\\yts', '\\tscfirstcol\\yts', '\\yts']);
+  expect(words).toMatch(/\\pard\\plain (?!.*\\yts)[^{}]*\{after\}/);
+});
+
+test('an answer to a comment says how many comments before it that one is', () => {
+  const document = createDocument([paragraph(['1', '2', '3'].flatMap((id) => [of({ type: 'commentStart', id }), of({ type: 'commentEnd', id })]))]), comment = (parent?: string) => ({ author: 'A', content: text(paragraph('x')), ...(parent && { parent }) });
+  expect(textIn(write({ ...document, comments: { 1: comment(), 2: comment(), 3: comment('1') } }))).toContain('{\\*\\atnparent -2}');
+});

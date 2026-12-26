@@ -2,11 +2,15 @@
 import { namespaces } from '../../core/package/namespaces.ts';
 import { elements, parseXml } from '../../core/package/xml.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
-import type { FormField, Ruby } from '../model.ts';
+import type { Embed } from '../../core/text/text.ts';
+import type { FormField, InlineDrawing, Ruby } from '../model.ts';
 import { FORM_EXTRA, FORM_INPUTS, FORM_TYPES, RUBY_ALIGN } from './fields.ts';
 import { escapeRtf } from './output.ts';
 
 const quoted = (text: string): string => `"${text.replace(/["\\]/g, '\\$&')}"`;
+
+// The link of a picture in the line is that of its text.
+export const linkOn = (embed: Embed | undefined): Hyperlink | undefined => (embed?.type === 'drawing' && !(embed as InlineDrawing).anchor ? (embed as InlineDrawing).drawing.link : undefined);
 
 export const linkCode = ({ url, anchor, tooltip, target }: Hyperlink): string =>
   `HYPERLINK${url === undefined ? '' : ` ${quoted(url)}`}${anchor ? ` \\l ${quoted(anchor)}` : ''}${tooltip ? ` \\o ${quoted(tooltip)}` : ''}${target ? ` \\t ${quoted(target)}` : ''}`;

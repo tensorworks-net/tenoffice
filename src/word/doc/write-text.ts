@@ -18,7 +18,7 @@ import { writeCharacter, type RawCharacter } from './character.ts';
 import type { WriteContext } from './context.ts';
 import type { Story as StoryName } from './fib.ts';
 import { fieldType } from './field-types.ts';
-import { linkCode } from '../rtf/fields-write.ts';
+import { linkCode, linkOn } from '../rtf/fields-write.ts';
 import { MOST_ENTRIES, wrapBinary, writeForm } from './forms.ts';
 import { LONGEST_CHARACTER, LONGEST_PARAGRAPH } from './pages.ts';
 import { firstProps, writeParagraph, type RawParagraph } from './paragraph.ts';
@@ -69,9 +69,6 @@ const DRAWINGS = 'Drawings in notes, comments and text boxes, but for their text
 const HUGE = 0x6646, TABLE_PROPS = 0x646b, STYLE = 0x4600, NO_PRLS = new Uint8Array();
 
 const plain = (url: string): string => { try { return decodeURIComponent(url); } catch { return url; } };
-
-// The link of a picture in the line is that of its text.
-const linkOn = (embed: Embed | undefined): Hyperlink | undefined => (embed?.type === 'drawing' && !(embed as InlineDrawing).anchor ? (embed as InlineDrawing).drawing.link : undefined);
 
 // The field for a document that is only linked: what kind it is, where, and which part of it.
 function linkOf(drawing: Drawing): string | undefined {

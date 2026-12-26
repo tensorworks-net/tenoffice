@@ -79,6 +79,7 @@ export class Reader implements ReadContext {
   nested = false;                          // in the definition of a row in a cell
   number: readonly Inline[] | undefined;   // what the file shows as the number of the paragraph
   leader: string | undefined;              // of the tab that comes next
+  breakSide: 'left' | 'right' | 'all' | undefined; // of the line break that comes next, which goes on below what floats there
 
   takePicture: ((media: string, size: { readonly width: number; readonly height: number }) => void) | undefined; // where the next picture goes, if not in the text
   object: ObjectHere | undefined;          // that what is read now shows

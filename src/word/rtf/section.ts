@@ -110,7 +110,7 @@ export function noteWords<P extends { readonly footnotes?: NoteProps; readonly e
 
 const CODECS: readonly Codec<RawSection>[] = [
   oneOf<RawSection, 'start'>('start', { sbkpage: 'nextPage', sbknone: 'continuous', sbkeven: 'evenPage', sbkodd: 'oddPage', sbkcol: 'nextColumn' }),
-  measure('width', 'pgwsxn'), measure('height', 'pghsxn'),
+  measure('width', 'pgwsxn'), measure('height', 'pghsxn'), measure('paper', 'psz', 1),
   measure('marginLeft', 'marglsxn'), measure('marginRight', 'margrsxn'), measure('marginTop', 'margtsxn'), measure('marginBottom', 'margbsxn'),
   { words: { guttersxn: (props, value = 0) => { props.gutter = value / 20; } }, write: ({ gutter }) => `\\guttersxn${twipsOf(gutter ?? 0)}` },
   measure('headerDistance', 'headery'), measure('footerDistance', 'footery'),
@@ -155,7 +155,8 @@ const CODECS: readonly Codec<RawSection>[] = [
       return `${start === undefined ? '' : `\\pgnstarts${start}\\pgnrestart`}${ending ? `\\pgn${ending}` : ''}${chapterStyle ? `\\pgnhn${chapterStyle}` : ''}${between ? `\\pgnhn${between}` : ''}`;
     },
   },
-  oneOf<RawSection, 'verticalAlign'>('verticalAlign', { vertalt: 'top', vertalc: 'center', vertalj: 'justify', vertalb: 'bottom', vertal: 'bottom' }),
+  // The word for the bottom is \vertalb, but the only one that Word 2021 knows is \vertal. So both are written.
+  oneOf<RawSection, 'verticalAlign'>('verticalAlign', { vertalt: 'top', vertalc: 'center', vertalj: 'justify', 'vertalb\\vertal': 'bottom', vertalb: 'bottom', vertal: 'bottom' }),
   PAGE_BORDERS,
   noteWords<RawSection>('s', { sftnbj: 'pageBottom', sftntj: 'beneathText' }, 'start'),
   {

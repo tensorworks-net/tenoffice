@@ -21,6 +21,7 @@ export interface ResolvedRow {
 export interface ResolvedCell {
   readonly props: CellProps;               // complete: the borders are those of its four sides, `margins` has all four
   readonly place: Place;                   // for the paragraphs in it
+  readonly conditions: readonly TableCondition[]; // the parts of the table's style that it takes
   readonly parted?: TableBorders;          // the lines above and below it where a page ends, if they are others than between rows
 }
 
@@ -102,7 +103,7 @@ export function tableRows(document: WordDocument, table: Table, around: Place = 
       const names = conditions(looks, count, columns, r, start, end, inRow).filter((name) => style.conditions[name]);
       const edges: Edges = { top: r === 0, bottom: r + span >= count, start: start === 0, end: end >= columns };
       const { parted, ...props } = cellProps(style, names, inRow, own, cell.props, edges, conditionEdges(names, count, columns, r, r + span - 1, start, end, looks));
-      return { props, place: placeOf(sheet, id, style, names, around, cell.props, own), ...(parted && { parted }) };
+      return { props, conditions: names, place: placeOf(sheet, id, style, names, around, cell.props, own), ...(parted && { parted }) };
     });
     return { props: rowProps, table: own, cells };
   };

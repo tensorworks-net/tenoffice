@@ -109,6 +109,9 @@ as many in 121, LibreOffice in 118.
 ## Writing
 
 - [x] A document as Word would open it: all characters in ASCII, code pages for older readers beside Unicode
+- [x] One small file for each feature of the model was opened in Word 2021, which was asked for it: of what its own RTF keeps, all is found. Some of what it needs no
+  specification says: names in the tables at the start have one letter after each `\uN ` (it counts bytes there), the bottom of a page is `\vertal`, `\psz` belongs to a section,
+  a formula on its own line has `\mjc` as a number, paragraphs in cells name their part of the table's style (`\tscfirstrow\yts`)
 - [x] Pieces for the clipboard: only the fonts, colors, styles and lists that they need
 - [x] Warnings for what is lost: content controls, custom XML, text effects such as a glow, ligatures and other choices of OpenType, resolved comments, title and description
   of tables, hidden rows, languages without a number, page numbers as words

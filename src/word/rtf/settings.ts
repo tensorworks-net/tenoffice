@@ -108,8 +108,8 @@ const allLandscape = ({ body }: WordDocument): boolean => body.blocks.every((blo
 
 export function writeSettings(document: WordDocument, context: WriteContext): string {
   const { settings, section } = document;
-  const { width, height, marginLeft, marginRight, marginTop, marginBottom, gutter, landscape, gutterSide, paper } = section;
+  const { width, height, marginLeft, marginRight, marginTop, marginBottom, gutter, landscape, gutterSide } = section;
   return `\\paperw${twipsOf(width)}\\paperh${twipsOf(height)}\\margl${twipsOf(marginLeft)}\\margr${twipsOf(marginRight)}\\margt${twipsOf(marginTop)}\\margb${twipsOf(marginBottom)}`
-    + `${gutter ? `\\gutter${twipsOf(gutter)}` : ''}${landscape && allLandscape(document) ? '\\landscape' : ''}${gutterSide === 'right' ? '\\rtlgutter' : ''}${paper ? `\\psz${paper}` : ''}`
+    + `${gutter ? `\\gutter${twipsOf(gutter)}` : ''}${landscape && allLandscape(document) ? '\\landscape' : ''}${gutterSide === 'right' ? '\\rtlgutter' : ''}`
     + writeProps<RawDocument>({ ...settings, endnotes: { format: ROMAN, ...settings.endnotes }, page: section }, CODECS, context);
 }

@@ -57,7 +57,7 @@ function changeLine(reader: Reader, change: (line: Line) => void): void {
 // ---- characters ----
 
 const CHARACTERS: Readonly<Record<string, string>> = {
-  tab: '\t', line: '\v', page: '\f', column: '\x0e', emdash: '—', endash: '–', emspace: '\u2003', enspace: '\u2002', qmspace: '\u2005', bullet: '•',
+  tab: '\t', page: '\f', column: '\x0e', emdash: '—', endash: '–', emspace: '\u2003', enspace: '\u2002', qmspace: '\u2005', bullet: '•',
   lquote: '‘', rquote: '’', ldblquote: '“', rdblquote: '”', zwbo: '\u200b', zwnbo: '\u2060', zwj: '\u200d', zwnj: '\u200c', ltrmark: '\u200e', rtlmark: '\u200f',
 };
 
@@ -129,8 +129,11 @@ export const ACTIONS: Readonly<Record<string, Action>> = {
   nestrow: (reader) => reader.group.story.endRow(reader.row, reader.useCharacter(), depthOf(reader)),
   // Breaks and tabs with more to them.
   softpage: () => {}, softcol: () => {}, softline: () => {}, softlheight: () => {},
-  lbr: (reader, value = 0) => {
-    const side = BREAK_SIDES[value];
+  // {\lbr3\line}: what kind the line break after it is.
+  lbr: (reader, value = 0) => { reader.breakSide = BREAK_SIDES[value]; },
+  line: (reader) => {
+    const { breakSide: side } = reader;
+    reader.breakSide = undefined;
     if (side) reader.group.story.embed(embed<ClearingBreak>({ type: 'clearingBreak', side }), reader.look);
     else say('\v')(reader, undefined);
   },

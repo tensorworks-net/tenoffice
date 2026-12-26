@@ -16,7 +16,8 @@ export function writeMath({ omml, display }: MathEmbed, out: Output, context: Wr
   } catch {
     return;                                // not ours to mend
   }
-  out.add(display ? `{\\mmath{\\*\\moMathPara{\\*\\moMathParaPr{\\mjc ${display}}}` : '{\\mmath');
+  // Word takes a formula on a line of its own for one in the text if it finds the word for this and not the number.
+  out.add(display ? `{\\mmath{\\*\\moMathPara{\\moMathParaPr\\mjc${BY_NUMBER.indexOf(display)}}` : '{\\mmath');
   out.add('{\\*\\moMath');
   for (const child of elements(root)) writeElement(child, out, context);
   out.add(display ? '}}}' : '}}');
