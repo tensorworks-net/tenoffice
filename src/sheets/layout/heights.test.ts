@@ -59,6 +59,13 @@ test('cells in a hidden column count as if it were shown, but not in an OpenDocu
   for (const height of heightsOf(input, 2, { dialect: 'opendocument' })) expect(height).toBeLessThan(1.2 * LINE);
 });
 
+// blaw272gradesSTUDENT.xls
+test('the letters of a column count in rows that are there and have no cell in it', () => {
+  const columns = { C: { format: { font: { size: 20 } } } }, [filled, empty, absent] = heightsOf({ cells: { A1: 'a', C1: { value: 'b', format: { font: { size: 10 } } }, A2: 'a' }, columns });
+  expect([filled, absent]).toEqual([LINE, LINE]);
+  expect(empty).toBeGreaterThan(1.5 * LINE);
+});
+
 test('a thick border that the row knows of takes a pixel, but not of a height that was set', () => {
   expect(heightsOf({ cells: { A1: 'a', A2: 'a', A3: 'a' }, rows: { 1: { thickBottom: true }, 2: { thickTop: true, thickBottom: true }, 3: { thickTop: true, height: 20, custom: true } } })).toEqual([LINE + 0.75, LINE + 1.5, 20]);
 });

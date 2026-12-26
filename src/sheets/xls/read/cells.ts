@@ -44,6 +44,8 @@ export class CellReader {
   readonly #ownFormats = new Set<number>();
   readonly #widths: ColumnInfo[] = [];     // of Excel 2, where the looks of columns come after them
   #xf = 0;                                 // before a cell of Excel 2, if its number did not fit
+  #hasSizes = false;                       // columns whose letters have a size of their own
+  #nextRow = 0;
   #damaged = 0;                            // formulas
   #lost = 0;                               // cells
 
@@ -256,6 +258,8 @@ export class CellReader {
     if (run && run.key === key && run.height === height && run.at + run.count === row) run.count++;
     else {
       this.#closeRun();
+      // Excel measures rows that an .xls does not have by the letters of the columns, as in the other formats only those that are there.
+      if (this.#hasSizes && row > this.#nextRow && !this.#needs.hidesRows()) this.#needs.grid.rows(this.#nextRow, row - this.#nextRow, {});
       const format = flags & 0x80 ? this.#formatOf((flags >>> 16) & 0xfff) ?? (this.#formattedColumns.length ? PLAIN : undefined)
         : undefined;
       this.#run = { at: row, count: 1, key, height, info: {
@@ -265,6 +269,7 @@ export class CellReader {
         ...(flags & THICK_TOP && { thickTop: true }), ...(flags & THICK_BOTTOM && { thickBottom: true }), ...(format && { format }),
       } };
     }
+    this.#nextRow = Math.max(this.#nextRow, row + 1);
     if (this.#run?.info.format) this.#ownFormats.add(row);
   }
 
@@ -315,6 +320,7 @@ export class CellReader {
     if (last < first) return;
     this.#needs.grid.columns(first, last - first + 1, info);
     if (format) this.#formattedColumns.push([first, last]);
+    this.#hasSizes ||= format?.font?.size !== undefined;
   }
 }
 

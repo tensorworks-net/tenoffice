@@ -1,8 +1,9 @@
 // How high rows are whose height follows their text. Measured when they come into sight, and again whenever they are
 // painted, for that costs little: what was measured before is remembered with the text.
-import type { Cell, CellFormat, RowInfo, Sheet, Workbook } from '../model.ts';
+import type { Cell, CellFormat, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
 import { formatOf } from '../format.ts';
-import { type CellRange, MAX_COLUMNS } from '../grid.ts';
+import { type CellRange, type Grid, MAX_COLUMNS } from '../grid.ts';
+import type { Stretches } from '../stretches.ts';
 import type { SheetEnvironment } from './environment.ts';
 import { isAutomatic, type HeightRule, heightRule, rangeRect, type SheetGeometry, widthIfShown } from './geometry.ts';
 import { neededHeight, neededWidth } from './place.ts';
@@ -20,20 +21,32 @@ const WIDTHS: ReadonlySet<number> = new Set([256, 1024, MAX_COLUMNS]); // the co
 // Rows are as high as a sheet says, and Excel has it say what a line of the default font takes. If that font is not here, this
 // is more to be trusted than the measures of the one that stands in for it, unless the two have nothing to do with each
 // other: other programs write the same height whatever the font is. What needs no more than `line` has the `usual` height.
-function usualHeights(workbook: Workbook, sheet: Sheet, { again, usual: least }: HeightRule, { normal: { height: measured }, fonts, rules, of, resolved }: Looks) {
-  const { rowHeight, custom } = sheet.defaults ?? {};
+function usualHeights(workbook: Workbook, sheet: Sheet, { again, usual: least }: HeightRule, looks: Looks) {
+  const { normal: { height: measured }, fonts, rules, of, resolved } = looks, { rowHeight, custom } = sheet.defaults ?? {};
   // A height that somebody chose for all rows is none that a line takes.
   const { family } = normalFont(workbook), usual = custom ? measured : rowHeight ?? measured;
   // In an OpenDocument the cells count that are not there. Its columns may be formatted up to the last one that the program
   // had which wrote it; otherwise the rest has the usual format.
   const last = sheet.grid.columnInfos.at(-1), end = last ? last.at + last.count : 0;
   const absent = WIDTHS.has(end) ? end - 1 : Math.max(end, (sheet.grid.used?.right ?? 0) + 1);
-  const absentAt = (row: number) => of(resolved(formatOf(sheet, row, absent)));
+  const high = columnHeights(sheet.grid.columnInfos, looks).filter(({ height }) => height > (least ?? usual));
+  // In Excel these cells count too, in columns that are hidden as well, but only in rows that the file has.
+  const lackingIn = (row: number): number => {
+    const { grid } = sheet, own = grid.row(row), height = least ?? usual;
+    if (own?.format) return Math.max(least === undefined ? usual : 0, of(resolved(own.format)).line.height); // a lower one, too
+    if (!high.length || !(own || hasCells(grid, row))) return height;
+    return high.find(({ at, count }) => count > WIDE || Array.from({ length: count }, (_, i) => at + i).some((column) => !grid.cell(row, column)))?.height ?? height;
+  };
   return {
-    usualAt: (row: number): number => (rules.measuresAgain === 'always' ? rules.empty(absentAt(row).text.size) : least !== undefined ? absentAt(row).line.height : usual),
+    usualAt: (row: number): number => (rules.measuresAgain === 'always' ? rules.empty(of(resolved(formatOf(sheet, row, absent))).text.size) : lackingIn(row)),
     line: !again && measured < NEAR * usual && fonts.resolve(family) !== family ? measured : 0,
   };
 }
+
+// How high a line is in the letters of columns that have some of their own, the highest first.
+const columnHeights = memoize((infos: Stretches<ColumnInfo>, { of, resolved }: Looks) =>
+  infos.flatMap(({ at, count, info: { format } }) => (format ? [{ at, count, height: of(resolved(format)).line.height }] : [])).sort((a, b) => b.height - a.height));
+const hasCells = (grid: Grid, row: number): boolean => !grid.cells({ top: row, left: 0, bottom: row, right: MAX_COLUMNS - 1 })[Symbol.iterator]().next().done;
 
 // The width that a cell has for its text if that counts for the height of its row. Merged cells never do in Excel, and in an
 // OpenDocument those of a single row do. Those in hidden columns do in Excel, as if one saw them.
