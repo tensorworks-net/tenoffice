@@ -3,7 +3,7 @@
 // PowerPoint's own files do not keep to is not asked for here; test/ppt-strict.corpus.ts finds out.
 import { readCfb, readStream } from '../../src/core/package/cfb.ts';
 import { readZip } from '../../src/core/package/zip.ts';
-import { ART, artRecords, checkDrawing, checkGroup, type ArtGroup, type ArtRecord, type ArtShape, type Tell } from './art.ts';
+import { ART, artRecords, checkDrawing, checkGroup, options, type ArtGroup, type ArtRecord, type ArtShape, type Tell } from './art.ts';
 import { checkMasterStyle, checkText, type Texts } from './ppt-text.ts';
 import { i32, u16, u32 } from './values.ts';
 
@@ -79,7 +79,7 @@ function checkAdded(record: ArtRecord, tell: Tell): void {
 
 // ---- the DrawingML beside a shape: [MS-OI29500] 3.1.4 ----
 
-const TABLES = new Set<number>([ART.options, ART.moreOptions, ART.lastOptions]), METRO = 937, OFFICE = 'http://schemas.microsoft.com/office/2006/relationships/';
+const TABLES = new Set<number>([ART.options, ART.moreOptions, ART.lastOptions]), METRO = 937, TEXT_FLOW = 136, OFFICE = 'http://schemas.microsoft.com/office/2006/relationships/';
 const TWINS: Readonly<Record<string, string>> = { shapeXml: 'DrsShape', connectorXml: 'DrsConnector', pictureXml: 'DrsPicture', graphicFrameDoc: 'DrsE2oDoc' };
 
 function checkTwin({ instance: count, data }: ArtRecord, tell: Tell): void {
@@ -199,7 +199,11 @@ class Checker {
 
   #checkShape({ record }: ArtShape, texts: readonly (readonly ArtRecord[])[], used: Set<number>, tell: Tell): void {
     const client = child(record, ART.client), text = child(record, ART.text), anchor = child(record, ART.anchor), at = child(client, PPT.placeholder)?.data, object = child(client, PPT.objectRef)?.data;
-    for (const table of record.children) if (TABLES.has(table.type)) checkTwin(table, tell);
+    for (const table of record.children) if (TABLES.has(table.type)) {
+      checkTwin(table, tell);
+      const flow = options(table, () => {}).get(TEXT_FLOW);
+      if (text && flow !== undefined && flow > 1) tell('Text runs in a way that PowerPoint does not know, and shows as if it were not turned', flow);
+    }
     if (anchor && anchor.data.length !== 8 && anchor.data.length !== 16) tell('Where a shape is takes neither 8 nor 16 bytes', anchor.data.length);
     if (at) {
       const place = i32(at), type = at[4]!;

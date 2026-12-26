@@ -168,6 +168,8 @@ test('text is turned by its body, whether or not that says how lines run', () =>
   expect(bodyOf({ rotation: 90, direction: 'horizontal' }).txflTextFlow).toBe(3);
   expect(bodyOf({ direction: 'horizontal' }).txflTextFlow).toBe(0);
   expect(bodyOf({ wrap: true }).txflTextFlow).toBeUndefined();
+  // PowerPoint 2021 shows the flows 2, 3 and 5 as text that is not turned
+  expect((['rotated90', 'rotated270', 'eastAsian', 'mongolian', 'stacked'] as const).map((direction) => bodyOf({ direction }, true))).toEqual([{ cdirFont: 1 }, { cdirFont: 3 }, { txflTextFlow: 1 }, { txflTextFlow: 1 }, { txflTextFlow: 1 }]);
 });
 
 test('text that has a place of its own in a diagram gets a box of its own', () => {

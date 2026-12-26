@@ -71,7 +71,7 @@ no code with the reader and that Office's own files keep to (`test/strict/art.ts
 
 ## Text and WordArt (2.3.21, 2.3.22)
 
-- [x] Insets, anchor, centering, wrapping, direction, text turned by a quarter, shapes that grow with their text
+- [x] Insets, anchor, centering, wrapping, direction, text turned by a quarter (in `.ppt` by its letters, `cdirFont`: PowerPoint 2021 knows no flow but that of East Asia), shapes that grow with their text
 - [x] WordArt: text, font, size, bold and italic, alignment, spacing, warps with their adjustments. Its look is that of its letters
 - [x] WordArt that fills its box with whole lines, also when it has DrawingML beside it, which does not say so
 - [x] WordArt that is a title or another placeholder: an ordinary one in the old records, or LibreOffice shows none of it; the letters' look is in the DrawingML `[w]`
@@ -103,6 +103,9 @@ no code with the reader and that Office's own files keep to (`test/strict/art.ts
 - [x] For a file that has no theme (`.doc`) the colors and styles of the theme are laid into it (`withoutTheme`)
 - [x] The package as [MS-OI29500] 3.1.4 has it: the content types of Office, connectors as `p:sp`, and `drs/downrev.xml`. Its checksum is left empty, for which
   that says that Office goes by the DrawingML `[w]`
+- [ ] The looks of text that only the DrawingML has (spacing, capitals, highlights, underlines other than single, gradients, outlines and effects of letters, columns).
+  PowerPoint 2021 shows them only if the checksum is the right one, an MD4 of properties in an order that is not published: files of its own lose them when it is
+  emptied, and show them whatever the one of the text says. Without the records of the text it shows them too, but then no other program has the text
 - [-] The checksum by which Office notices that an older version has changed a shape: how it is worked out is not published. When reading, the DrawingML counts
 
 ## Charts and diagrams as shapes

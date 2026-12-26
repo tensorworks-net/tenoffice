@@ -20,7 +20,7 @@ import { BACKGROUND, EMU, PATTERN, PICTURE as PICTURE_FILL, SHADE, SHADE_CENTER,
 import { patternBitmap } from './patterns.ts';
 import type { ArtWriteHost } from './write.ts';
 
-type Host = Pick<ArtWriteHost, 'pictures' | 'colors' | 'scheme' | 'metro'>;
+type Host = Pick<ArtWriteHost, 'pictures' | 'colors' | 'scheme' | 'metro' | 'turnsText'>;
 
 export interface OldProperties {
   readonly type: number;
@@ -57,7 +57,7 @@ export function propertiesOf(drawing: Drawing, host: Host, groupFill?: Fill): Ol
   const outline = outlineOf(drawing.geometry, drawing);
   return {
     type: drawing.textBox && outline.type === RECTANGLE ? TEXT_BOX : outline.type, ...(outline.upsideDown && { upsideDown: true }),
-    props: { ...common, ...outline.props, ...lookOf(drawing, host, groupFill, { fill: false, line: false }), ...bodyOf(drawing.body) },
+    props: { ...common, ...outline.props, ...lookOf(drawing, host, groupFill, { fill: false, line: false }), ...bodyOf(drawing.body, host.turnsText) },
   };
 }
 
@@ -380,14 +380,17 @@ const ANCHORS = ['top', 'center', 'bottom'], FLOWS: Readonly<Record<string, ArtP
 
 const TURNED: Readonly<Record<number, TextBody['direction']>> = { 90: 'rotated90', 270: 'rotated270' }; // text can only be turned with its lines
 
-export function bodyOf(body: TextBody = {}): ArtProps {
+// PowerPoint turns the letters instead, knows of other flows only the one of East Asia, and shows text that has any other as if it had none.
+const ON_SLIDES: typeof FLOWS = { ...FLOWS, rotated90: { cdirFont: 1 }, rotated270: { cdirFont: 3 }, stacked: { txflTextFlow: 1 }, stackedRtl: { txflTextFlow: 1 } };
+
+export function bodyOf(body: TextBody = {}, onSlides = false): ArtProps {
   const { insetLeft, insetTop, insetRight, insetBottom, anchor, anchorCenter, wrap, rotation = 0, direction, fit } = body;
   const flow = direction === undefined || direction === 'horizontal' ? TURNED[rotation] ?? direction : direction;
   return {
     ...(insetLeft !== undefined && { dxTextLeft: fromEmu(insetLeft) }), ...(insetTop !== undefined && { dyTextTop: fromEmu(insetTop) }),
     ...(insetRight !== undefined && { dxTextRight: fromEmu(insetRight) }), ...(insetBottom !== undefined && { dyTextBottom: fromEmu(insetBottom) }),
     ...((anchor || anchorCenter) && { anchorText: placeOf(ANCHORS, anchor, 0) + (anchorCenter ? 3 : 0) }),
-    ...(wrap !== undefined && { WrapText: wrap ? 0 : 2 }), ...(flow && FLOWS[flow]), ...(fit && { fFitShapeToText: fit.type === 'shape' }),
+    ...(wrap !== undefined && { WrapText: wrap ? 0 : 2 }), ...(flow && (onSlides ? ON_SLIDES : FLOWS)[flow]), ...(fit && { fFitShapeToText: fit.type === 'shape' }),
   };
 }
 
