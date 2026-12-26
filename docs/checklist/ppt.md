@@ -143,7 +143,7 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
   words in the same line. Its picture of the file before and after saving is as close to ours: 77.9 before, 79.2 after (.pptx 70.6 and 75.2, .ppt 76.9 and 77.6, .odp 87.7 and
   86.1). Of 418 slides 309 look the same to it and 35 clearly do not: mostly what it has no way to show in this format (fades with many colors, dashes, soft shadows)
 - Drawing 200 .ppt next to LibreOffice: the same number of pages in all, 95 % of the words on the right page and 89 % in the right line, 80.8 of 100 by the picture. The worst
-  by cause: LibreOffice shrinks text a second time, does not count CR LF as PowerPoint does, or the file is damaged; PowerPoint's thumbnails are as ours there
+  by cause: LibreOffice shrinks text a second time, the records say what we show, or the file is damaged. Where PowerPoint left a thumbnail, it is as ours
 - PowerPoint's own small pictures of 274 unchanged first slides: 0.832 on average, 180 above 0.8, 19 under 0.6. Of 500 lines of text in 357 files, half are not higher or lower than
   its own by any amount to speak of (median 0.00 points, eight of ten between -1.0 and +0.7)
 - Written as .ppt and read again: 744 of 918 files are exactly the same. This was before the pictures' second copies were left out; since then only a sample was

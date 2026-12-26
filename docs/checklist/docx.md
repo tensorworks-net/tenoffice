@@ -22,8 +22,8 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
 ## The page for trying it (`examples/svelte`, tried by `test/svelte.browser.ts` in Chromium, Firefox and WebKit, and as on a phone)
 
 - [x] Any file is opened, looked at, written in, saved in any format and taken back, for all three applications; long documents by `ScrolledPages` of `word/input`
-- [~] Ctrl+End in a document of 3,000 pages and a word there take 5.8 s in Chromium, 13.7 s in WebKit and 20 s in Firefox, on a busy server, though laying out
-  the end takes 0.1 s (`word/input/scrolled.ts` without a browser). Where the rest goes is not known: `--files word --only vite --steps built --profile` tells
+- [~] Ctrl+End in a document of 3,000 pages took 5 to 20 s in the three browsers: `ScrolledPages.update` passed over a caret that moved without a change, and
+  the field for the keys then had all pages laid out to know its line. Corrected; without a browser it takes 0.1 s now. In a browser not measured again
 - [ ] After the last changes not tried again: the caret above the keyboard of a phone in Word (`WordPages.svelte` set the window back where it had been), the
   start knob of a selection in Firefox, pasting at the end in Firefox (it stayed at the beginning), SvelteKit's `dev`, and `npm start` in a copy of the repository
 - [ ] Opening LargeDocument.docx (18,473 pages) was measured only with a generated book of 16,900 pages: first page 4 ms, jump 0.1 s, all of it 49 s

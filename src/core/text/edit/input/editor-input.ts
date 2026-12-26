@@ -209,7 +209,9 @@ export class EditorInput<D, S> {
   // Somebody types, selects it and copies it, all before the first letter could be done: what is copied is what is selected then. The
   // browser's own clipboard has it a little later, and WebKit's without what says that it is from here: so it is also remembered.
   #copyInTurn(): Promise<unknown> {
-    const copied = new Promise<Clipboard | undefined>((done) => { this.#inOrder(() => { done(new Promise((now) => { now(this.#copy()); })); }); }), late = this.#late = { copied, isWritten: false };
+    const copied = new Promise<Clipboard | undefined>((done) => { this.#inOrder(() => { done(new Promise((now) => { now(this.#copy()); })); }); });
+    const late = { copied, isWritten: false };
+    this.#late = late;
     return copied.then((clipboard) => clipboard && writeClipboard(clipboard)).finally(() => { late.isWritten = true; });
   }
   #paste(clipboard: Clipboard, files: readonly File[]): Promise<Command<D, S> | undefined> | undefined {

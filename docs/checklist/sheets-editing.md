@@ -12,6 +12,10 @@ same, and whether undo gives back what was there. A second part has two people d
 (`trying.ts`) to the workbooks of the corpus: 792 files, 9,006 commands, none that crashed or left something wrong.
 `test/cells-kept.corpus.ts` does one of each to a file, saves it, opens it again and looks what is still there ("In files" below).
 
+Sessions with seeds of their own that went through with the code of 2026-12-26, 03:00 local: 60 each from 620000, 730000 (both files),
+880000 (all but the pivot table below), 40764, 77310 and 912000 (`shared.fuzz.test.ts`). Two thousand in one go have not been run
+with it. A session that takes more than 20 seconds is named and ended (`test/sessions.ts`).
+
 ## Together (`shared.ts`, `canonical.ts`, `ends.ts`, `axis.ts`, `cells.ts`, `texts.ts`)
 
 - [x] Rows, columns and sheets that come, go and move, cells, sizes, and everything else of a workbook, by several people in any
@@ -101,7 +105,8 @@ same, and whether undo gives back what was there. A second part has two people d
 - [x] Only formats, or without them
 - [~] Pasting whole columns turned: only their used part. More than a million cells at once: only the used part
 - [~] Moving cells to another sheet: names and conditions of the sheet they leave go as Excel has it, charts follow
-- [ ] Moving rows in between others can leave a merged cell with two links (`moveLines`): `FUZZ=1 SEED=614039`, src/sheets/edit/commands.fuzz.test.ts
+- [ ] Inserting rows can leave a formula that fills cells which it cannot fill: `FUZZ=1 SEED=614024`, src/sheets/edit/commands.fuzz.test.ts. A merged cell with two
+      links after `moveLines` (614039) was found by one run and not by the next, after other changes to sheets
 - [ ] Flash Fill; pasting as a picture; inserting copied cells is `insertCells` and `paste` one after the other
 
 ## Rows, columns, cells (`structure.ts`, `sizes.ts`, `outline.ts`, `merges.ts`)
@@ -140,6 +145,8 @@ same, and whether undo gives back what was there. A second part has two people d
 - [ ] Advanced filter with a range of criteria, consolidating several ranges, pivot tables on several ranges: not begun
 - [ ] Scenarios, forecast sheets
 - [x] Data tables and goal seek: `insertDataTable` and `seekGoal` in `sheets/formula/analysis`
+- [ ] `createPivot` throws ("There is no field 'Item'") for a table whose first row is not a header, it seems: it reads names from the first
+  row and not from the table's columns. `FUZZ=60 SEED=880000`, commands.fuzz.test.ts
 - [x] Pivot tables are moved along with their cells, and like array formulas not torn apart. Making and refreshing them:
   `sheets/pivots`
 
@@ -191,6 +198,9 @@ the same workbook, and takes all of it back. `test/sheets-input.browser.ts` does
 - [x] Drawings, parts of charts, text in shapes with equations: as on a slide (`core/drawing/edit/pointer`, `core/chart/edit/pointer`,
   `core/text/edit/input`)
 - [x] Form controls: ticked, chosen, arrows held, thumbs dragged; with Ctrl they are taken as drawings
+- [x] Slicers and timelines: a button, more with Ctrl and Shift, several by dragging over them, the funnel, their bars; taken by the
+  caption, and with one that is deleted what it hid is there again. The level of a timeline is for the application to ask
+  (`hit`), and why nothing was done comes through `refused`. Tested without a browser so far
 - [x] Fingers: a tap selects, a second one writes, knobs for more cells, shapes and headings once they are selected, two fingers size
 - [x] Clipboard: cells as text, HTML and with everything inside of the library; drawings between sheets, texts, slides and other
   programs; pictures and files
@@ -204,18 +214,36 @@ What `test/cells-kept.corpus.ts` found gone after saving and opening again, Dece
 - xlsx (576 files) and xlsb (245): nothing. xls (413): only what the format cannot hold, each with a warning. ods (300): see
   odf.md
 - From one format to another, only what the other cannot hold, and it is said through `onWarning`. csv has the values of one sheet
+- [ ] csv says nothing of names, frozen panes, the page, sizes, and hidden rows and columns, which can be read by everybody in the
+  file (`losses.ts` leaves them out on purpose; hidden rows and names would be worth a word). Texts that look like numbers come
+  back as numbers
+- [ ] ods, 40 of 175 files: the font of a page header is gone (`&"Arial,Bold"` is `&B` afterwards), without a warning:
+  libreoffice/chart2/qa/extras/chart2dump/data/normal_column_chart.ods. Perhaps only where it is the usual font anyway
+- [ ] napierone-small/ODS-small/0174-ods.ods (106 KB) as xlsx does not come to an end in 20 minutes: `writeRows` (xlsx/cells.ts)
+  writes an element for each row that has properties. Probably stretches that go to the end of the sheet, in each of some 70
+  sheets; `defaults` (rowHeight, zeroHeight) could say that once. An earlier run found "Kept lists", authors of comments, tab
+  colors and the view gone in it
 
 ## Speed
 
-`test/edit.speed.ts`, processor time on a busy server: a value in a sheet of a million cells 0.07 ms, 0.12 ms after rows were
-inserted; opening a million cells costs nothing; a row inserted there 16 ms.
+`test/edit.speed.ts` and `test/sheets-typing.browser.ts`, medians, 10 processors with 10 others at work. Measured once more with 30
+at work, all but the first took two to three times as long by the clock, and undoing a filter 0.4 ms, which cannot be all of it.
 
+| | first | now |
+|---|---|---|
+| a row above 100,000 formulas, alone | 400 to 750 ms | 5 ms, as formulas are written anew when somebody asks for them |
+| the same in a shared workbook | 15.5 s | 300 ms; not the 200 ms that were wanted |
+| undoing that | 354 ms | 160 ms |
+| a filter over 100,000 rows, shared | 4 s | 370 ms |
+| undoing that; somebody else who hears of it | 519 ms; 1 s | 194 ms; 409 ms |
+
+- A value among a million cells: 0.2 ms. Opening these costs nothing
+- From key to picture in Chromium, a million cells: typing 16 ms (95 of 100 below 31), arrows 11, a page down 26, a row at the
+  top 381, filling 100,000 rows 939. Two people: typing 23, a row 1,380. Firefox: typing 24 (46), alone; a row 499
+- [x] A row that is moved goes in two or three pieces, whatever it goes by; more than 100,000 rows carried by one change are refused
 - [x] Commands in a filtered list of 10,000 rows with every other one hidden: 0.05 to 0.6 s
-- [x] Deleting its 5,000 visible rows, all separate: 0.9 s, in a shared workbook 1.5 s more and 1.3 s for the others
-- [x] Filtering 100,000 rows: 0.05 s, in a shared workbook 4 s for whoever does it and for the others (40,000 rows: 2 s)
-- [x] Subtotals of 4,000 groups: 1 s, of 30,000 groups 10 s
-- [x] Finding out what to repair: below 0.1 s for each of some 500 workbooks of the corpus
+- [~] Subtotals of 4,000 groups: 1 s, of 30,000 groups 10 s
 - [~] A row inserted above 20,000 links takes 0.3 s, in a shared workbook 1.3 s more (40,000: 6 s), as each link has a range of
   its own
-- [~] A row inserted above 100,000 formulas that all have to be written anew takes 400 to 750 ms, not the 200 ms that were
-  wanted. Reading and writing the texts is most of it. Formulas would have to be kept as something else than text to do better
+- [ ] `sheets/edit` is 285 KB, `sheets/input` 100: what a menu does now and then (subtotals, text to columns, comparison, slicers)
+  could be loaded when it is first used

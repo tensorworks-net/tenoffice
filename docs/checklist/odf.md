@@ -208,7 +208,7 @@ Of 198 presentations, templates and flat files 100 are as good as the same, 71 n
 - [x] Charts of files before OpenOffice 3, whose series are only said by a range
 - [~] Not taken over: `chart:symbol-image`, `chart:mean-value`, steps between points, `chart:group-bars-per-axis`, series without a name where LibreOffice makes one up; axes with 'auto' whose
   dates are texts; a subtitle is a second line of the title; the places that titles and subtitles say for themselves (`tdf108022.odt`, `tdf107626.odt`: the subtitle stands too high)
-- [-] Series and categories that the filter of a chart hides, bars between lines, titles over the plot area, round corners, shadows, and the kinds that Office has had since 2016 (written as columns): said when it is saved. A pie with a second one beside it is written as one pie, as LibreOffice does
+- [-] Series and categories that the filter of a chart hides, bars between lines, titles over the plot area, round corners, shadows, and the kinds that Office has had since 2016 (written as columns): said when it is saved. A pie with a second one beside it is written with LibreOffice's `loext:sub-pie` and `loext:sub-bar`; not seen yet that it takes how they are split
 - [x] Formulas: MathML, and the StarMath text beside it that LibreOffice wants
 
 ## Where we differ from LibreOffice, on purpose

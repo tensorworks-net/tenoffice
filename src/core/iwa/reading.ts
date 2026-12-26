@@ -1,6 +1,6 @@
 // What everybody needs who makes a document of a file of Pages, Numbers or Keynote: its objects, styles and formats, and its pictures,
 // which become media of the document when something shows them.
-import { setEntry } from '../entries.ts';
+import { entryOf, setEntry } from '../entries.ts';
 import type { Media } from '../document/document.ts';
 import { sniff } from '../image/sniff.ts';
 import { IwaPackage } from './archive.ts';
@@ -21,13 +21,11 @@ export class Reading {
   readonly formatOf: (format: Message | undefined) => ValueFormat | undefined;
   readonly media: Record<string, Media> = {};
   readonly missing = new Set<string>();    // what was met and is not read, in the words of a warning
-  readonly isPresentation: boolean;
   #ids: Map<number, string | undefined> | undefined; // of media, by the file's numbers
   #drawn = 0;
 
-  constructor(data: Uint8Array | IwaPackage, isPresentation = false) {
-    this.file = data instanceof IwaPackage ? data : new IwaPackage(data);
-    this.isPresentation = isPresentation;
+  constructor(data: Uint8Array) {
+    this.file = new IwaPackage(data);
     this.styles = new Styles(this.file);
     this.formatOf = customFormats(this.file);
   }
@@ -59,7 +57,7 @@ export class Reading {
   // Only if it can be shown as a picture.
   pictureOf = (id: number | undefined): string | undefined => {
     const media = this.mediaOf(id);
-    return media !== undefined && SHOWN.test(this.media[media]!.type) ? media : undefined;
+    return media !== undefined && SHOWN.test(entryOf(this.media, media)!.type) ? media : undefined;
   };
 
   // Drawings have an id that no other one in the document has.

@@ -87,10 +87,11 @@ function standing(axis: Axis, { axes, plots, series }: Chart): Axis {
   return { ...rest, labels: axis.labels ?? 'low' };
 }
 
-// A line or an area is a fifth as deep as the chart is wide, whatever the number of names. In the model it is as deep as a name is wide.
+// A line or an area is a fifth as deep as the chart is wide, whatever the number of names. In the model it is as deep as a name is
+// wide, and at most twenty times that, which is all that Excel takes.
 function depthOf(plots: readonly Plot[], series: readonly Series[]): Pick<View3D, 'depth'> {
   if (!plots.every(({ type }) => type === 'line' || type === 'area')) return {};
-  return { depth: Math.max(20 * (maxOf(series.map(({ values }) => values?.values.length ?? 0)) - 1), 20) };
+  return { depth: Math.min(Math.max(20 * (maxOf(series.map(({ values }) => values?.values.length ?? 0)) - 1), 20), 2000) };
 }
 
 class ChartReader {

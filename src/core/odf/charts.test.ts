@@ -227,3 +227,12 @@ test('on a logarithmic scale all stands on its lowest line', () => {
   const { axes } = chartWith({ styles: style('y', 'chart:logarithmic="true"'), axes: '<chart:axis chart:dimension="x" chart:name="primary-x"/><chart:axis chart:dimension="y" chart:name="primary-y" chart:style-name="y"/>' });
   expect(axes.map(({ type, crossesAt }) => [type, crossesAt])).toEqual([['category', 'min'], ['value', undefined]]);
 });
+
+test('a line in three dimensions is a fifth as deep as the chart is wide, bars are as deep as wide', () => {
+  const deep = (type: string, count: number): Chart => chartWith({
+    type, styles: style('p', 'chart:three-dimensional="true"'), area: 'chart:style-name="p"', series: `chart:values-cell-range-address="local-table.$B$2:.$B$${count + 1}" chart:label-cell-address="local-table.$B$1"`,
+    rows: cells('', 'S') + Array.from({ length: count }, (_, i) => cells('a', i)).join(''),
+  });
+  expect([2, 6, 200].map((count) => deep('line', count).view?.depth)).toEqual([20, 100, 2000]);
+  expect([deep('bar', 6).view?.depth, deep('bar', 6).plots[0]!.gapDepth]).toEqual([undefined, 100]);
+});

@@ -119,7 +119,7 @@ function withLook({ document: source, look }: Source, document: WordDocument): W
   const lookOf = (style: string | undefined): Look | undefined => {
     if (looks.has(style)) return looks.get(style);
     const there = style === undefined ? undefined : entryOf(source.styles, style), isUsual = style === undefined || there?.default === true;
-    const here = look === 'word' && there && !isUsual ? Object.keys(document.styles).find((id) => isCalled(document.styles[id]!, there)) : undefined;
+    const here = look === 'word' && there && !isUsual ? Object.entries(document.styles).find(([, style]) => isCalled(style, there))?.[0] : undefined;
     const result = look === 'typewriter' ? { character: { font: TYPEWRITER }, paragraph: NONE } : isUsual || here !== undefined ? differenceOf([source, style], [document, here]) : undefined;
     looks.set(style, result);
     return result;

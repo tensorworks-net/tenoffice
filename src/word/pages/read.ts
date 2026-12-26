@@ -1,6 +1,7 @@
 // Reads documents of Apple Pages: a text with sections, as Word has it, and drawings that lie on its pages. A document can also be a number
 // of pages that only drawings are on.
 import type { ReadOptions } from '../../core/document/document.ts';
+import { setEntry } from '../../core/entries.ts';
 import { DocumentError } from '../../core/error.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { drawingOf } from '../../core/iwa/drawing.ts';
@@ -28,7 +29,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
   const language = file.get(root.reference(7))?.text(23)?.replace('_', '-');
   return createDocument({ blocks }, {
     section: last, headers, styles: styles.styles, lists: styles.lists, listDefinitions: styles.listDefinitions, comments: text.comments, media: reading.media, defaults: { character: { size: 11 }, paragraph: {} },
-    settings: { ...(Object.values(last.headers ?? {}).length > 0 && {}), evenAndOddHeaders: sections.evenAndOdd, compatibility: { compatibilityMode: '15' } }, ...(language && /^[a-z]{2,3}(?:-[A-Za-z\d]+)*$/.test(language) && { properties: { language } }),
+    settings: { evenAndOddHeaders: sections.evenAndOdd, compatibility: { compatibilityMode: '15' } }, ...(language && /^[a-z]{2,3}(?:-[A-Za-z\d]+)*$/.test(language) && { properties: { language } }),
   });
 }
 
@@ -89,7 +90,7 @@ class Sections {
     if (id === undefined) {
       id = `${part === 1 ? 'header' : 'footer'}${this.#made.size + 1}`;
       this.#made.set(key, id);
-      this.#headers[id] = isEmpty ? { blocks: [paragraph()] } : this.#line(storages);
+      setEntry(this.#headers, id, isEmpty ? { blocks: [paragraph()] } : this.#line(storages));
     }
     return { [kind]: id };
   }

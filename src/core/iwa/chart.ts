@@ -28,7 +28,7 @@ export interface PlacedChart { readonly chart: Chart; readonly around: Around }
 // How much of a chart is outside of the box of its values, which is what the file has the place and the size of.
 export interface Around { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
 
-export function chartOf(file: IwaPackage, drawn: Message, box: { readonly width: number; readonly height: number }, onSlide = false, places?: ChartPlaces, mediaOf?: MediaOf): PlacedChart | undefined {
+export function chartOf(file: IwaPackage, drawn: Message, box: { readonly width: number; readonly height: number }, places?: ChartPlaces, mediaOf?: MediaOf): PlacedChart | undefined {
   const body = drawn.message(BODY), grid = body?.message(7);
   if (!body || !grid) return undefined;
   const kind = KINDS[body.number(1) ?? 1] ?? 'column', names = grid.texts(1), categories = grid.texts(2);
@@ -36,14 +36,14 @@ export function chartOf(file: IwaPackage, drawn: Message, box: { readonly width:
   if (!rows.length) return undefined;
 
   const looks = file.get(body.reference(10))?.message(BODY), title = looks?.flag(22) ? looks.text(23) ?? '' : undefined;
-  const chart = createChart(kind, isRound ? slices(rows, names, places) : sourceOf(kind, rows, names, categories, places), { onSlide, ...(title !== undefined && { title }) });
+  const chart = createChart(kind, isRound ? slices(rows, names, places) : sourceOf(kind, rows, names, categories, places), { ...(title !== undefined && { title }) });
   const fills = rows.map((_, i) => seriesFill(file, body, i, mediaOf)), shift = kind === 'scatter' ? 1 : 0;
   const { title: _, legend, noAutoTitle: _1, ...rest } = chart;
   const longest = Math.min(40, Math.max(0, ...categories.map((name) => name.length))), hole = looks?.float(27);
   return placed({
     ...rest, visibleOnly: false, area: { fill: { type: 'none' }, line: { fill: { type: 'none' } } }, ...(title === undefined ? { noAutoTitle: true } : chart.title && { title: chart.title }), ...(looks?.flag(21) !== false && { legend: legend ?? { position: 'bottom' } }),
     series: chart.series.map((series, i): Series => (isRound ? { ...series, points: sliceLooks(fills) } : painted(series, fills[i + shift]))),
-    ...(chart.axes && { axes: withTitles(chart.axes, file, body).map((axis) => (axis.id === '1' && LYING.has(kind) ? { ...axis, reversed: true } : axis)) }),
+    ...(chart.axes && { axes: withTitles(chart.axes, file, body).map((axis) => (!LYING.has(kind) ? axis : axis.id === '1' ? { ...axis, reversed: true } : { ...axis, crossesAt: 'max' as const })) }),
     ...(hole && kind === 'doughnut' && { plots: chart.plots.map((plot) => ({ ...plot, holeSize: Math.round(hole * 100) })) }),
   }, body.message(3), box, title !== undefined, isRound || kind === 'radar' ? 'round' : LYING.has(kind) ? 'lying' : 'standing', longest * LETTER, Math.max(1, categories.length));
 }

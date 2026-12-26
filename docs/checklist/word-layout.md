@@ -25,8 +25,10 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 ## Paragraphs (§17.3.1)
 
 - [x] Space above and below: the larger of the two between paragraphs, both of them with `doNotUseHTMLParagraphAutoSpacing`; automatic (none between items of a list); in lines; contextual
-- [x] Space above is dropped at the top of a page unless a break or the start of the document put the paragraph there. After a break it is less by the space below the text before the break
-- [x] Keep with next (chains too, up to a page), keep lines together, widow and orphan control, page break before
+- [x] Space above is dropped at the top of a page, since Word 2013 also after a break; it counts at the start of a section, less the space below the text before it. In older documents it counts after a break too (word-rules.docx P2a, P2b)
+- [ ] `pageBreakBefore` with a space above of 72 points: Word leaves 62 of it, ours nothing (word-probes.docx U7a, U7c, pages 123 and 127)
+- [ ] A line of nothing but large blanks and a page break stays on a full page in Word; ours takes it to a page of its own (word-probes.docx U8a7, page 135)
+- [x] Keep with next (chains too, up to a page), keep lines together, widow and orphan control, page break before. In cells no paragraph is kept with the next: rows are broken between such in 6 places of the marked files in mode 15 and 2 in older ones. Lines are kept together in them since Word 2013 only
 - [x] Letters with a shadow, raised and engraved, as Word had them before it had effects: a hard shadow, and white letters for black ones
 - [x] Page and column breaks within paragraphs; the empty rest after one stays on the page unless `splitPgBreakAndParaMark`. A line with nothing but a break needs no room
 - [x] Words divided at the ends of lines (`autoHyphenation`), if the application says where they may be (`hyphenate`); the zone, the most lines in a row, no capitals
@@ -55,7 +57,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] The space below the last paragraph of a cell has to go in too where a row is broken
 - [x] Cell margins, cell spacing, vertical alignment, shading, conditional formats
 - [x] Which border wins between two cells, by the corrected rules of [MS-OI29500] 2.1.169; diagonal borders as plain lines
-- [x] Header rows on every page, together at least where they begin; rows that break across pages, and that may not. Widow control in cells from Word 2013 on
+- [x] Header rows on every page, together at least where they begin; rows that break across pages, and that may not. Header rows higher than half of a page are kept together since Word 2013 (tdf58944-repeating-table-header.docx), and are rows like any others before (0794-doc.doc; that it is half of a page is a guess). Widow control in cells from Word 2013 on
 - [x] Tables in cells, alignment, indents, right-to-left tables
 - [x] Below compatibility mode 15 tables stand out by the margins of their cells on both sides, and percentages are of that width (so in 114 of 117 grids that Word saved); tables in cells do not. LibreOffice leaves some of them (Aspose's Tables.docx) where newer ones are
 - [x] Tables that float, in headers too, with their footnotes, and across pages: the next part is at the top of the page, unless `doNotBreakWrappedTables`. In mode 15 their borders stand within their place, below that half of the outer ones reaches out of it
@@ -70,13 +72,15 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Anchors relative to page, margin, column, character, paragraph, line and the four margins (inside and outside too), by offset, alignment and percent
 - [x] Text around: square, tight and through (by the polygon), above and below, none; on both sides, one, or the larger
 - [x] Behind and before the text, by z-order; in headers (the body goes around them), in cells, in notes
-- [x] Objects that must not overlap move down
-- [x] Gaps beside objects that are too narrow for text: under 54 points here, and under 30 below compatibility mode 15. Word's own limit is between 48 and 58, and under 34 in the older documents (one file shows it). Writer uses all gaps, even of 6 points, and so do documents from OpenDocument. Empty paragraphs go into narrower ones. A word or picture wider than the gap goes below the object
+- [x] Objects that must not overlap (`allowOverlap="0"`) go beside each other at the same height, to the left if they are aligned right. That they go below where the page has no room is a guess
+- [x] A paragraph whose object would hang over the bottom of the page goes to the next page with it. Distances from a paragraph count from the top of the space above it, and in Word the "character" is the one before the anchor (word-floats2.docx G19, word-stops-drawings.docx DR3)
+- [x] Reach of effects counts when an object is aligned; the space above a paragraph and a first-line indent go around an object with the first line; in a justified line a word alone in the last gap stands at its end
+- [x] Text goes into every gap in which a word goes: Word uses 18 points beside a drawing (word-floats.docx F13, F14). Beside a floating table it takes 54 here, 30 below compatibility mode 15: Word uses 58 and not 48 (floattable-wrap-on-all-pages.docx), 34 in an older document. Without pages 54, to be readable. A word or picture wider than the gap goes below the object
 - [x] Text keeps out of the line, shadow and glow of an object too, and its outline turns with it: in eight files the lines end as in Word's own pictures of them, but for one beside a turned shape with a glow
 - [x] A cell reaches as far down as what floats in it, if text goes around that; the row goes to the next page if it does not fit
 - [x] In cells page and margins are the cell's, also at its bottom and in its middle. Below compatibility mode 15 what is not to be laid out in its cell (`layoutInCell`) is placed on the page
 - [~] That goes for what no text goes around: the rest stays in the cell, whose lines go around it there
-- [ ] Two things seen in one file each: Word moves an object that must not overlap to the side (tdf134114_allowOverlap.docx), and draws the thick line of a VML box with its size in percent inside of it (TechnologyFax_TP10067041.dotx)
+- [ ] Seen in one file: Word draws the thick line of a VML box with its size in percent inside of it (TechnologyFax_TP10067041.dotx)
 - [x] Horizontal rules (`o:hr`): width in percent of the column, alignment
 - [x] Something found late moves text above it on the page; an anchor that is pushed to the next page takes its object along
 - [x] `through`: text goes into the holes of the polygon too
@@ -129,3 +133,31 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Selection rectangles, up and down by lines and pages, start and end of a line
 - [x] Drawings, column and row edges of tables under the pointer
 - [x] Up and down through linked text boxes; into a shape (`enterShape`) and out of it (`leaveShape`), to before or after its anchor
+- [x] Far places in very long documents without what is before them (`startingAt`, `placeOf`, `pageOf`, `reaches`): the pages before are guessed from the lines there are. `count` is a guess until all is laid out
+
+## Open, with the files that show it
+
+How it was measured: `test/word-layout.corpus.ts --marked` compares where pages begin with Word's marks (318 files on server2: 94.3% with as many
+pages, 87.0% of pages begin right, 83.4% of files all; the round before had 94.9, 87.3 and 83.4). Two files made that difference,
+tdf58944-repeating-table-header and floattable-wrap-on-all-pages. Both rules were changed afterwards and **not measured again**. The probes are in
+`docx-js/scripts/layout-probes/` with Word's own PDFs in `~/tenoffice/reference-word` on server1 (`test/word-positions.corpus.ts --pdf`).
+
+- [ ] Measure again, and look at tdf104492.docx and tdf38575_fullWidthLine.docx, whose second pages begin elsewhere since the changes to what floats
+- [ ] A word alone in the only gap of a justified line, right of an object, stands at its end in Word (word-stops-drawings.docx page 29); ours does so only for the last of several gaps
+- [ ] An object placed above the top of the page's text by its paragraph (DR9), "inside" and "outside" for heights (DR5b, DR5d, DR6a to DR6d), beside notes (DR10c), an indented table beside an object (DR11b), a VML box as high as its text (DR1c)
+- [ ] An object higher than the page (word-floats2.docx G16: one line on the page), word-floats3.docx H9, H10, H14b
+- [ ] Tables with room between their cells stand out by it too below mode 15, twice the spacing on each side: 90 twips for margins and spacing of 15 in paragraph_run_hyperlink.docx, 0071-docx.docx, 023_fdo#59882.docx and tdf106724.docx, 296 in all_gaps_word.docx. `overhang` in `measure-table.ts` takes only the margins, so lines there end earlier than Word's
+- [ ] Other probes: stops-tables RW6 (48 pages for 52), stops-rows2 (33 for 36), rules2 Q5 to Q7 (23 for 24), notes-across-pages (8 for 10), watertight-stops (39 for 42), table-widths TW11 to TW15, KE8b, KE9a, HD4b, HD7 to HD9a, CO1a, GT1, VM4, VM8, VM14, NT21, GR13
+- [ ] Without a common cause: 0047-docx.docx, 0075-docx.docx, 435413.docx, 45690.docm, "Merged table.docx", test_segfault_while_save.docx, tdf115719b.docx, 236054, 409409, 649344
+- [ ] Lines of `mongolianVert` run left to right in Word, ours right to left (tdf149551_mongolianVert.docx); syncfusion Find-and-replace-text-with-page-break/Data/Input.docx: Word's first page ends after "Mountain-200"
+- [ ] Older documents: a floating table's border is one cell margin further left (0960-doc.doc); a shape placed by the column beside a picture (003646.doc); automatic space of exactly 5 and 10 points with `doNotUseHTMLParagraphAutoSpacing` (0785-doc.doc)
+- [ ] Without pages, OpenDocument-v1.4 part 2 is 1.5 points off after edits
+- [ ] Rules settled by Word's PDFs that have no test of their own: endnotes in balanced columns, room for what goes on of them, a multiple of the line height at the bottom of a page, notes on the grid of their section, a merged cell cut at the foot of a page, `adjustLineHeightInTable`
+
+The worst docx of the comparison with LibreOffice of 2026-12-26 (compare/word/2026-12-26T051542):
+
+- [x] merge_paragraph_tpl.docx has as many pages as LibreOffice's now. 59708.docx (first page without a header), "Изменение настроек таблиц по умолчанию.docx" (Word says 8 pages), fp-00-control.docx and mendeley_citations.docx (Word's present defaults) are as Word does it
+- [ ] expected-regression-loops-resolve-long.docx: 5 pages for 4, a chain of paragraphs kept together in cells. That rule is changed now, the file not looked at again
+- [ ] paragraph_run_hyperlink.docx: the width of tables with room between the cells, see above
+- [ ] 598299.docx: ours seems to begin its pages where Word's marks are (page 2 "help provide funding"), not confirmed
+- [ ] equations.docx and MathEquation/Examples/Example.docx: "13" without serifs, lines in a matrix that LibreOffice does not show: not looked at

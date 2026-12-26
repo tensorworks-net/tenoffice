@@ -37,7 +37,7 @@ const APPS: Record<App, string[]> = {
     'flat-xlsx',
     'numbers',
   ],
-  slides: ['pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'ppam', 'ppt', 'pot', 'pps', 'odp', 'otp', 'fodp', 'flat-pptx', 'key'],
+  slides: ['pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'ppam', 'ppt', 'pot', 'pps', 'odp', 'otp', 'fodp', 'flat-pptx'],
 };
 
 export const APP_OF = new Map(
@@ -257,12 +257,10 @@ function sniffZip(data: Buffer, extension: string): Sniffed | undefined {
   return undefined;
 }
 
-/** Pages, Numbers and Keynote: objects of Apple's in `.iwa` files since 2013, XML before. The first two differ in nothing but what is in the objects, so their names count. */
+/** Pages and Numbers since 2013. They differ in nothing but what is in the objects of their `.iwa` files, so their names count. */
 function sniffApple(entries: readonly ZipEntry[], extension: string): string | undefined {
   const has = (name: RegExp) => entries.some((entry) => name.test(entry.name));
-  if (has(/(^|\/)index\.apxl(\.gz)?$/) || has(/(^|\/)Index\/(Presentation|Slide)[^/]*\.iwa$/)) return 'key';
-  if (!has(/(^|\/)Index(\/Document\.iwa|\.zip)$/) && !(has(/^index\.xml(\.gz)?$/) && has(/^(QuickLook\/|buildVersionHistory\.plist$)/))) return undefined;
-  return ['pages', 'numbers', 'key'].includes(extension) ? extension : undefined;
+  return has(/(^|\/)Index(\/Document\.iwa|\.zip)$/) && ['pages', 'numbers'].includes(extension) ? extension : undefined;
 }
 
 /** Walks BIFF records from the start of a workbook stream. */

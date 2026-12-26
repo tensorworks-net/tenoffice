@@ -147,7 +147,7 @@ const textOf = ({ inlines }: LayoutParagraph): string =>
   inlines.map((inline) => ('text' in inline ? inline.text : '\ufffc')).join('');
 
 // In the order of their hashes, so that what was seen when time is up is a fair sample.
-const list = join(LAB, `tmp/textfonts/marked${values.hyphens ? '-hyphens' : ''}.json`), known = values.again && existsSync(list)
+const list = join(LAB, `tmp/text-marked${values.hyphens ? '-hyphens' : ''}.json`), known = values.again && existsSync(list)
   ? new Set(JSON.parse(readFileSync(list, 'utf8')) as string[]) : undefined, compared: string[] = [];
 const written = new Set((await Promise.all((values.written ?? []).map(writtenIn))).flat().map(({ path }) => path));
 const documents = (await corpus()).filter(({ format, path, password }) => format === 'docx' && !password && path.includes(wanted)

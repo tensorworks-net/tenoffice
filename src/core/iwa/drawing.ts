@@ -1,6 +1,7 @@
 // Shapes, pictures, groups, charts and tables, which are the same in Pages, Numbers and Keynote. docs/checklist/iwork.md says which field is
 // what. Whoever is asked for one of the types that are not known here gets nothing, and the file is said to have it.
 import type { CustomGeometry, Drawing, Effects, Fill, Frame, Geometry, GeometryCommand, Group, Line, Picture, Shape, TextBody } from '../drawing/model.ts';
+import { entryOf } from '../entries.ts';
 import { DamagedError } from '../error.ts';
 import { CHART, chartOf, type ChartPlaces } from './chart.ts';
 import type { Message } from './message.ts';
@@ -11,7 +12,7 @@ import { ANCHORS, effectsOf, endOf, fillOf, lineOf, NO_LOOK, paddingOf, type Loo
 import { TABLE_INFO } from './table.ts';
 import { tableFrameOf } from './table-drawing.ts';
 
-export const SHAPE = 2011, PLACEHOLDER = 7, IMAGE = 3005, MASK = 3006, MOVIE = 3007, GROUP = 3008;
+export const SHAPE = 2011, IMAGE = 3005, MASK = 3006, MOVIE = 3007, GROUP = 3008;
 const DEEPEST = 60;
 
 export interface DrawingOptions {
@@ -25,13 +26,12 @@ export function drawingOf(reading: Reading, id: number | undefined, options: Dra
   if (depth > DEEPEST) throw new DamagedError('Groups lie in each other too deeply');
   const { type, message } = object;
   if (type === SHAPE) return shapeOf(reading, message, options);
-  if (type === PLACEHOLDER && reading.isPresentation) { const inner = message.message(1); return inner && shapeOf(reading, inner, options); }
   if (type === IMAGE) return pictureOf(reading, message);
   if (type === MOVIE) return movieOf(reading, message);
   if (type === GROUP) return groupOf(reading, message, options, depth);
   if (type === TABLE_INFO) return tableFrameOf(reading, message, baseOf(reading, message.message(1)));
   if (type === CHART) {
-    const base = baseOf(reading, message.message(1)), { frame } = base, placed = chartOf(reading.file, message, frame, reading.isPresentation, options.places?.(message), reading.pictureOf);
+    const base = baseOf(reading, message.message(1)), { frame } = base, placed = chartOf(reading.file, message, frame, options.places?.(message), reading.pictureOf);
     if (!placed) return undefined;
     const { chart, around: { left, top, right, bottom } } = placed;
     return { ...base, type: 'chart', chart, frame: { ...frame, x: frame.x - left, y: frame.y - top, width: left + frame.width + right, height: top + frame.height + bottom } };
@@ -160,7 +160,7 @@ function maskedPlace({ x, y, width, height, rotation = 0 }: Frame, cut: Frame): 
 }
 
 function movieOf(reading: Reading, message: Message): Picture | undefined {
-  const poster = reading.pictureOf(message.reference(15)), film = reading.mediaOf(message.reference(14)), { opacity: _, ...look } = mediaLook(reading, message.reference(19)), isSound = film !== undefined && reading.media[film]!.type.startsWith('audio/');
+  const poster = reading.pictureOf(message.reference(15)), film = reading.mediaOf(message.reference(14)), { opacity: _, ...look } = mediaLook(reading, message.reference(19)), isSound = film !== undefined && entryOf(reading.media, film)!.type.startsWith('audio/');
   if (poster === undefined) { reading.missing.add('Films without a picture'); return undefined; }
   return { ...baseOf(reading, message.message(1)), type: 'picture', image: { type: 'image', media: poster }, ...look, ...(film !== undefined && { media: { kind: isSound ? 'audio' : 'video', media: film } }) };
 }

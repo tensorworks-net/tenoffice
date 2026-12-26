@@ -1,0 +1,55 @@
+# Where it stands
+
+Paused on 2026-12-26 to stay within the week's budget. This says what works, what is open and what to do next. The details are in
+`docs/checklist/*.md` (`[ ]` open, `[~]` partly), the rules for working with several agents in `docs/agents.md`, the tools in
+`docs/development.md`.
+
+## What there is
+
+Word documents, spreadsheets and presentations are read, laid out, drawn, edited (alone and together) and written, without dependencies.
+
+| | read and write | alike to LibreOffice, 0 to 100 |
+| --- | --- | --- |
+| Word | docx, doc, odt, rtf, html, Markdown, text, EPUB; Pages is read | docx 81, before the last corrections; doc 72 (Word 6 and 95: 52); rtf 75 |
+| Sheets | xlsx, xlsb, xls, ods, csv, SYLK, DIF, dBase, Excel 2003 XML, html; Numbers is read | xlsx 81, xls 77, ods 89 |
+| Slides | pptx, ppt, odp; Keynote is read | pptx 0.85 of at most 0.92 against PowerPoint's own thumbnails; ppt 81, odp 90 |
+| all | PDF, SVG and pictures out; printing; old and new passwords in | |
+
+Of 12 million formulas in real workbooks 99.4 % give what the file says. Documents that are opened and saved unchanged lose nothing
+that anybody would see, as far as `test/losses.corpus.ts` has looked (300 of each kind).
+
+**Nothing that we write has been opened in Microsoft's own programs**, for there are none here. What stands in for that: the schemas and
+rules of `test/strict`, LibreOffice, and pictures and numbers that Office left in files. The first thing to do with real Office:
+open ten documents of each kind that were edited here, among them slicers, SmartArt, effects of pictures and charts made anew.
+
+## Known faults
+
+- Sheets, two people at once: see "Known faults" at the end of `checklist/sheets-editing.md` for seeds that still fail.
+- `LOOKUP` in a range that is not sorted gives something else after rows are deleted: `FUZZ=1 SEED=249`, `src/sheets/formula/rearrange.fuzz.test.ts`.
+- Word, two people at once: seeds 668 and 123 of `src/word/edit/word.fuzz.test.ts` failed once and were not looked into.
+- A shared document, 50 people writing: the slowest letters take 200 to 600 ms to the others, not 100.
+
+## Not measured since the last change
+
+- Inserting a row above a million formulas (23 s before; formulas are moved in place now).
+- Typing on a slow processor or a phone, zooming, memory of canvases: nothing of the round "how it feels" has begun (`checklist/paint.md`).
+- What LibreOffice makes of edited Word documents (`test/word-saved.corpus.ts` never came to its end).
+- 30 of 41 conversions from one format to another (`checklist/converted.md`).
+- `test/media.browser.ts` in Firefox, on a quiet server.
+- `test/merge.fuzz.ts 10000 30001`; the xls corpus by the strict rules (three quarters of it).
+
+## Next, in this order
+
+1. The whole suite, the browser scripts and the corpora once, on quiet servers; the faults above.
+2. How it feels: the five points in `checklist/paint.md`.
+3. Fonts: most of what keeps slides from PowerPoint's pictures is Calibri Light and others that nobody may ship; better stand-ins
+   (`tools/fonts/stand-ins.ts`).
+4. The missing conversions, then pivot tables of OpenDocument, advanced filter, consolidation, scenarios, forecast sheet, solver.
+5. The interface in the Svelte app: `examples/svelte` and `examples/together` show how the parts go together.
+
+## The servers
+
+server1 has the whole corpus (47,579 documents) and all references, and a faulty spot in its memory: two pages have to be taken out of use
+again after each restart. server2 is faster and has the documents up to 500 KB; since the film has left it, there is room for the other 2,930
+(copy them and `index.json`, then empty `~/.cache/tenoffice/closed-server2` on the computer that has the source).
+`tools/reference/service.sh start` goes on making LibreOffice's pictures.

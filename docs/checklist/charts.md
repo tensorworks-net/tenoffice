@@ -97,7 +97,7 @@ Where LibreOffice and Excel differ, Excel is followed, except in charts of OpenD
 ## Drawing: axes
 
 - [x] Linear and logarithmic scales, set or automatic ends and units; reversed; crossing at a value, a category or an end
-- [x] Dates: base unit found from the data, units of days, months and years, points in the order of time
+- [x] Dates: base unit found from the data, units of days, months and years, points in the order of time; rows without a date and a value have no place
 - [x] Labels: near, low, high; number formats through the environment, those of the cells where linked; every so many, or as many as fit
 - [x] Long labels are broken over lines, else turned by 45°, else by 90°, else left out here and there, as Excel does it
 - [x] Categories in levels, with lines between groups; `[~]` as plain text in front of the names if so asked (`c:noMultiLvlLbl`), by the
@@ -112,14 +112,18 @@ Where LibreOffice and Excel differ, Excel is followed, except in charts of OpenD
 
 - [x] Data labels: value, x, y, category, series, share, size, cells, key, own text with fields; all positions; moved, with lines leading to them
 - [x] Labels that go where they fit best are in their slice near the rim if their text fits there, in two lines if need be, and else beside
-  the pie, where they move along the rim until none lies on another. `[~]` Excel moves crowded ones other ways. Others may overlap, as in Excel.
+  the pie, where they move along the rim until none lies on another. Of 64 whose place by Excel is known 48 are within a point, 56 within four.
+  `[~]` Excel moves crowded ones other ways, by a rule that is not known: only `r15-labels-pie-twelve-bestFit` and `r15-labels-pie-everything` have
+  its numbers. Files with stored places (`c15:layout`) were not yet searched for. Others may overlap, as in Excel.
   A label that was moved counts from the place beside the pie, and takes no room from it if those of its series are inside
 - [x] Trendlines: linear, exponential, logarithmic, polynomial, power, moving average; carried on, through a point, with equation and R²
 - [x] Error bars: fixed, percentage, standard deviation, standard error, custom; x and y; with or without caps
 - [x] Legend at all sides, moved and sized; columns as many as fit; hidden entries; trendlines; the points of varied plots; the lines in
   it are longer the thicker they are, as measured at 2.25 and 3.5 points
 - [x] A legend at the top right begins below the title and takes the room beside the plot and above it. LibreOffice puts it beside the title
-- [x] Data table, with keys and borders, also below 3-D charts
+- [x] Data table, with keys and borders, also below 3-D charts, and below lying bars under the names of the values: `[~]` from memory and Microsoft's
+  pages, there was no picture by Office; 3-D bars that lie have none
+- [x] A series whose cells are hidden (a formula, but no values in the file) is not drawn and not in the legend, if there are others (`0076-pptx.pptx`)
 - [x] Fills, lines, shadows and glows, rounded corners, text with several formats: by the shared drawing and text layers
 - [x] Styles 1–48 by the tables of §21.2.2.227, over the document's theme; the plainer look where no style applies.
   `[~]` No picture by Office was found for the dark plot areas of 41–48; LibreOffice draws them the same
@@ -136,6 +140,23 @@ Where LibreOffice and Excel differ, Excel is followed, except in charts of OpenD
   four small pictures of PowerPoint's
 - [x] A chart that has not changed is not laid out again: `paintChart` remembers its scene for as long as the chart object, its size and
   what it needs from outside are the same
+
+## Charts of OpenDocument (`paint/libreoffice`)
+
+There LibreOffice is right by definition. Its rules replace Excel's where the reader says so (`Chart.rules`), and are loaded only for such documents.
+How many texts are within a point of LibreOffice's, in the charts of `tools/charts/suite.ts`:
+
+- [x] Plain charts, lying ones, titles, legends, scales, two axes, stock charts, labels of bars, lines and points: 98 to 100 %
+- [x] Pies and rings with labels at all places: 100 %, within 0.3 points
+- [x] Radars 93 % (`radar 8x12 10pt` is off by 7 points at one unit), bubbles 97 %, long names 91 %, names of months 94 %, many names 97 %
+- [~] Labels in the middle of areas: LibreOffice has them between the value and the bottom of the plot, here they are at the value
+- [~] Logarithmic scales: all stands on the lowest line since a fault was found (20 % before); not measured again
+- [~] Three dimensions at right angles: boxes, deep ones, lying ones, lines and areas are within one to three points at 16 × 9 cm, but only 13 to 51 % of
+  the texts within one, and up to 80 points off in some sizes (`tools/charts/libreoffice.ts --each 3-D`)
+- [ ] Three dimensions in perspective (axes 20 to 50 points off) and 3-D pies (labels up to 57 off): still by Excel's rules
+- [ ] Not measured yet: names and equations of trend lines, error bars, axes of dates, data tables, small ticks, the order of stacked legends
+- [ ] The charts of real files: `tools/charts/libreoffice.ts --corpus 300` and `tools/charts/compare.ts odt ods odp ott ots otp --all --name odf` have not been run
+  to the end, nor `--written odp` for rings and for pies with a second one since the writer changed
 
 ## Charts of the old formats (`core/ole/chart`)
 
@@ -165,6 +186,16 @@ is as Excel has it where it saved the same workbook in the old format and in the
   (one file of each shows it)
 - [~] The sides of 3-D bars and slices are shaded as Excel does it today; the pictures of Microsoft Graph have darker ones
 - [ ] Charts of Excel 3 and 4, whose records [MS-XLS] leaves out: only size and background are read, with a warning
+
+## Open
+
+- [ ] Every chart of real documents beside its picture (`tools/charts/compare.ts`): 402 of Word and PowerPoint were compared, about half of them, and the 64 worst
+  looked at. Begin again with `docx docm dotx pptx pptm potx --all --name wordslides --worst 64` (then the same with `--more`; twenty minutes do not suffice), then `xlsx xlsm xltx --without docx4j-chart-render`, then the old formats
+- [ ] `tools/charts/office.ts` over all of Excel's charts was not run again since labels that fit best, empty rows of dates, hidden columns and the newer kinds' limits
+  changed. Before: plot areas left 86 %, top 100, right 96, bottom 99, axes, titles and legends 100, bars 93 to 98, labels 78 and 83
+- [ ] The box of 3-D charts in PowerPoint is smaller than here, 412 × 258 for 473 × 290 pixels in `Chart_3D (Column).pptx`, with everything else in its place
+- [ ] The writers of `doc` and `rtf` bring what draws maps and OpenDocument's charts with them (`paint/complete.ts`), so also whoever copies text in Word documents.
+  Better: their `index.ts` waits for `loadPainters` and hands over what paints charts
 
 ## Not here
 

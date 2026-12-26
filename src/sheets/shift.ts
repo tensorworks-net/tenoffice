@@ -84,7 +84,7 @@ const shiftSort: Shifter<SortState> = (sort, shift) => {
 const shiftFilter: Shifter<AutoFilter> = (filter, shift) => {
   const range = shift.range(filter.range);
   const old = parseRange(filter.range);
-  if (range === undefined || !old || !shift.range(cellName(old.top, old.left)) && !firstRowStays(old, shift)) return undefined;
+  if (range === undefined || !old || !shift.range(cellName(old.top, old.left)) && !rowStays(old.top, old, shift)) return undefined;
   const { columns, sort, ...rest } = filter;
   const left = parseRange(range)!.left;
   const kept = Object.entries(columns ?? {}).flatMap(([offset, column]): [string, FilterColumn][] => {
@@ -96,9 +96,9 @@ const shiftFilter: Shifter<AutoFilter> = (filter, shift) => {
   return { ...rest, range, ...(columns && { columns: Object.fromEntries(kept) }), ...(sorted && { sort: sorted }) };
 };
 
-// The row of headings, which a table or filter cannot do without.
-const firstRowStays = ({ top, left, right }: CellRange, shift: Shift): boolean =>
-  shift.range(rangeName({ top, bottom: top, left, right })) !== undefined;
+// The row of headings, which a table or filter cannot do without, or that of totals.
+const rowStays = (row: number, { left, right }: CellRange, shift: Shift): boolean =>
+  shift.range(rangeName({ top: row, bottom: row, left, right })) !== undefined;
 
 // Where a column of a table is in the sheet once the edit is made.
 function columnAfter({ top, left, bottom }: CellRange, column: number, shift: Shift): number | undefined {
@@ -135,13 +135,14 @@ const shiftTable: Shifter<SheetTable> = (table, shift) => {
     );
   }
   add(right + 1);
-  const { filter, sort, ...rest } = table;
-  const headed = table.header === false || firstRowStays(old, shift);
+  const { filter, sort, totals, ...rest } = table;
+  const headed = table.header === false || rowStays(old.top, old, shift);
   const filtered = headed && filter ? shiftFilter(filter, shift) : undefined, sorted = sort && shiftSort(sort, shift);
   return {
     ...rest,
     range, columns,
     ...(!headed && { header: false }),
+    ...(totals && rowStays(old.bottom, old, shift) && { totals }),
     ...(filtered && { filter: filtered }),
     ...(sorted && { sort: sorted }),
   };

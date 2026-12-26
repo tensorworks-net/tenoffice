@@ -24,3 +24,12 @@ test('all of a box is in its space, and what is near is larger, from however nea
   const across = (z: number): number => at([width, 0, z])[0] - at([0, 0, z])[0];
   expect(across(0)).toBeGreaterThan(across(depth) * 1.05);
 });
+
+test('at right angles the depth goes aside and up by the sines of the angles, in LibreOffice by the angles themselves', () => {
+  const slanted = (slant?: (radians: number) => number): number[] => {
+    const { at, size: [, , depth] } = project({ rotationX: 15, rotationY: 20, rightAngles: true }, 0.5, AREA, slant), [front, back] = [at([0, 0, 0]), at([0, 0, depth])];
+    return [(back[0] - front[0]) / depth, (front[1] - back[1]) / depth];
+  };
+  expect(slanted()).toEqual([expect.closeTo(0.342, 3), expect.closeTo(0.259, 3)]);
+  expect(slanted((radians) => radians)).toEqual([expect.closeTo(0.349, 3), expect.closeTo(0.262, 3)]);
+});

@@ -80,7 +80,14 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] Precision as displayed, also with formats from named styles
 - [x] Work in slices of some 10 milliseconds, values from before meanwhile. No DOM, and results by value: it runs in a worker as it is
 - [x] Functions are loaded before anything is calculated or linked. Until then values stay as they are
-- [x] Rows, columns and sheets that come, go or move (`changes.ts`, `moves.ts`): all is set up again, in slices, but only formulas for which something changed are calculated
+- [x] Rows and columns that come or go, names, tables and pivot tables that change (`changes.ts`, `lines.ts`, `rearrange.ts`): formulas, values and the graph are moved where they are, and only
+  formulas for which something changed are calculated. Sheets that come, go or move, cells pushed aside and cells moved go the slow way (`moves.ts`): all is set up again, in slices
+- [x] What is looked at (`calculation.sight`) is calculated first, and `finish(pause, show)` says when it is there. Both views in `examples/` use it; not yet tried or measured in a browser
+- [ ] LOOKUP and MATCH in a list that is not sorted: halving begins at the last used row of the whole sheet (`filled` in `finding.ts`), so a cell elsewhere can change the result. That
+  is probably why `FUZZ=1 SEED=249` of `rearrange.fuzz.test.ts` fails: `LOOKUP(2,A7:A$13)` after deleted rows is not what it is when set up anew, as that row only ever grows (`cells.ts`).
+  Halving the whole range would end it; not tried, and the corpus has to be run before and after
+- [ ] Two people, one inserting rows while the other writes formulas, with both still calculating: no case is known where they end with different values, but there is no test of its own.
+  Workbooks that are shared tell the calculation of changed cells without `follows` (`edit/shared.ts`), so there an inserted row goes the slow way
 - [x] 100,000 formulas are calculated again in 0.02 to 0.8 seconds, up to 2.5 seconds on a server busy with other work; 1 to 2 seconds for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)
 - [ ] More than one worker for one workbook
 
@@ -89,6 +96,10 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 578 of them, besides LET and LAMBDA: all that Excel has, and 53 of LibreOffice's. They are loaded by category when a workbook uses them.
 
 - [x] Any function with any arguments gives a value that a cell can hold, and soon (`functions.fuzz.test.ts`)
+- [x] Random formulas against LibreOffice (`test/formulas-random.corpus.ts`, `--seed`, `--function`, `--nested`, `--format ods`): 464 functions with odd arguments. Of 14,000 with seed 2,
+  12,754 are the same and 1,130 differ in ways of LibreOffice's that are listed with reasons in `test/own-ways.ts`. 113 more were looked through by groups: Excel's ways, as far as known
+- [ ] Of these, 47 that are nested have not been looked through, and other seeds and OpenDocument have not been run since. What was mended because of them has no tests beside the code: database
+  functions (only references as the database; without a field only DCOUNT and DCOUNTA), `#NUM!` for endless results of GROWTH, digits of FIXED, DOLLAR and BAHTTEXT, PROPER
 - [x] Results of the current Excel: in the 336 small workbooks of ironcalc, made to try out functions, 92,300 of 92,500 are the same. Of the 187 others none is a mistake: a file that
   LibreOffice calculated, dates in the order of another country, columns that almost depend on others, digits of TAN next to its poles, RATE where Excel gives up
 - [x] Where versions of Excel differ, the current one counts: a text in `AND(1,"x")` is passed over, up to 2013 it was `#VALUE!`
@@ -108,6 +119,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [~] FORECAST.ETS with seasons: how the seasons go on, the confidence interval, the statistics (over the last season) and months as steps are Excel's; what it starts with and its way
   to the weights are not known. Of four series with Excel's results three are forecast within 1.5%, the fourth, which has hardly any season, is up to 20% off. The interval and
   the statistics follow from that and can be off by a multiple. FORECAST.ETS.STAT without seasons is over all values, which is a guess
+- [ ] For that one would have to know what Excel minimizes for alpha, beta and gamma, and over which grid. The present way (`smoothing.ts`): seven weights each by the sum of absolute errors, then
+  steps of 0.001 by squares, from a line of regression with a height for each season. 26 other ways were tried against the four series and none fits all
 - [x] GETPIVOTDATA (`functions/pivot.ts`): fields and items, grand totals, subtotals, several values, items that are dates or numbers, groups of dates, numbers and items. What the pivot
   table does not show is `#REF!`. It follows edits in the pivot table, in xls too
 - [~] GETPIVOTDATA in a pivot table of OpenDocument goes by the cells that are shown, as it is not computed anew. If fields of numbers are among its rows, they are taken for data
@@ -128,6 +141,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] Names, arguments and a few words about each function, without loading the functions. English only
 - [x] What users call "Formula Auditing" and "What-If Analysis", as an entry of its own (`analysis/`): what a cell uses and is used by, level by level; where an error comes from; a
   formula evaluated step by step (`stepsOf`); goal seek (`seekGoal`); making a data table (`insertDataTable`); error checking with Excel's rules over a whole workbook (`findProblems`)
+- [ ] Scenarios, a forecast sheet and a solver (simplex, branch and bound, smooth nonlinear): not begun. They are to be pure functions in `analysis/`, with commands in `edit/`, and
+  scenarios need a place in the model and in reading and writing xlsx
 
 ## Large workbooks
 
@@ -140,4 +155,6 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 | 300 MB | 6 million | 14 s (490 MB) | 10 s (822 MB) | 0.3 s | 10 ms | 20 s (1.4 GB) | 29 s (1.3 GB) | 304 MB |
 
 - [x] Sheets are read from the file in pieces, row by row, without a tree of the XML, and written that way. Cells are kept in columns (`grid.ts`), values and the graph in blocks (`cells.ts`)
-- [~] A row inserted above more than a million formulas writes the text of each anew: 20 s. The change itself is made at once, only what the calculation does about it is in slices
+- [~] A row inserted above more than a million formulas took 20 s, as in the table, when all was set up anew. Since then formulas are moved where they are (`rearrange.ts`), and the grid writes
+  their texts only when asked. That has not been measured: `./dev light env RUNS=1 node test/formulas.speed.ts`. Before: 22.8 s for all, 5.6 s until what is in sight was right. The aim is 1 s
+- [ ] Typing into a cell that 100,000 formulas use, until it is seen in a browser: not measured, the aim is 50 ms. `test/sheets-typing.browser.ts` has the way to do it, but no such formulas

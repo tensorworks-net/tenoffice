@@ -74,6 +74,11 @@ describe('changing a table', () => {
     expect(cellsOf(own)['B4']).toBe('=MAX(T[v])');
     expect(own.tables![0]!.columns[1]).toEqual({ name: 'v', totalsFunction: 'custom', totalsFormula: 'MAX(T[v])' });
   });
+  test('there are no totals once their row has been deleted, but a part of the data', () => {
+    const on = after(book, toggleTotals(book, at('A2'))), without = after(on, deleteLines(on, at('3:4'), 'rows')).sheets[0]!;
+    expect([without.tables![0]!.range, without.tables![0]!.totals]).toEqual(['A1:B2', undefined]);
+    expect(after(on, deleteLines(on, at('3:3'), 'rows')).sheets[0]!.tables![0]).toMatchObject({ range: 'A1:B3', totals: true });
+  });
   test('totals are also what is typed there, or cleared', () => {
     const on = after(book, toggleTotals(book, at('A2')));
     const columns = (edit: SheetCommand) => after(on, edit).sheets[0]!.tables![0]!.columns;

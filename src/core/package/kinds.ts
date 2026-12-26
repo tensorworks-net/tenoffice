@@ -17,7 +17,7 @@ export const APPS = {
   xlsx: 'sheets', xlsm: 'sheets', xltx: 'sheets', xltm: 'sheets', xlsb: 'sheets', xls: 'sheets', xlt: 'sheets', ods: 'sheets', ots: 'sheets', fods: 'sheets',
   'xml-excel2003': 'sheets', 'flat-xlsx': 'sheets', csv: 'sheets', tsv: 'sheets', slk: 'sheets', dif: 'sheets', dbf: 'sheets', numbers: 'sheets',
   pptx: 'slides', pptm: 'slides', potx: 'slides', potm: 'slides', ppsx: 'slides', ppsm: 'slides', ppt: 'slides', pot: 'slides', pps: 'slides',
-  odp: 'slides', otp: 'slides', fodp: 'slides', 'flat-pptx': 'slides', key: 'slides',
+  odp: 'slides', otp: 'slides', fodp: 'slides', 'flat-pptx': 'slides',
   ooxml: undefined,
 } as const satisfies Record<string, App | undefined>;
 

@@ -26,8 +26,8 @@ export function difference<T extends object>(own: T, base: T): T {
 
 const HEADING = /^(?:heading|überschrift|titre|encabezado|titolo|kop|rubrik)(?: ?([1-9]))?$/i;
 const NUMBERS = ['decimal', 'upperRoman', 'lowerRoman', 'upperLetter', 'lowerLetter'] as const, AROUND = [['', '.'], ['(', ')'], ['', ')']] as const;
-const SCHEMES: ReadonlyMap<string, readonly [format: string, before: string, after: string]> = new Map([
-  ...(['arabic', 'romanUc', 'romanLc', 'alphaUc', 'alphaLc'] as const).flatMap((name, i) => (['Period', 'ParenBoth', 'ParenR'] as const).map((kind, j) => [`${name}${kind}`, [NUMBERS[i]!, ...AROUND[j]!]] as const)),
+const SCHEMES: ReadonlyMap<string, readonly [format: string, before: string, after: string]> = new Map<string, readonly [string, string, string]>([
+  ...(['arabic', 'romanUc', 'romanLc', 'alphaUc', 'alphaLc'] as const).flatMap((name, i) => (['Period', 'ParenBoth', 'ParenR'] as const).map((kind, j) => [`${name}${kind}`, [NUMBERS[i]!, AROUND[j]![0], AROUND[j]![1]]] as const)),
   ['ea1ChsPeriod', ['chineseCountingThousand', '', '.']], ['ea1ChtPeriod', ['taiwaneseCountingThousand', '', '.']], ['circleNumDbPlain', ['decimalEnclosedCircle', '', '']],
 ]);
 
@@ -86,11 +86,11 @@ export class PagesStyles {
     if (id === undefined || !own || own.bullet.type === 'none') return own ? { indentStart: numberOf(all.paragraph.indentStart) + own.at } : {};
     if (!Object.hasOwn(this.listDefinitions, key)) {
       const levels = Array.from({ length: 9 }, (_, i): ListLevel => {
-        const label = labelOf(look, i), bullet = label?.bullet, [format = 'decimal', before = '', after = '.'] = (bullet?.type === 'number' && SCHEMES.get(bullet.scheme)) || [];
+        const label = labelOf(look, i), bullet = label?.bullet, [format = 'decimal', before = '', after = '.'] = (bullet?.type === 'number' && SCHEMES.get(bullet.scheme ?? '')) || [];
         const paragraph = { indentStart: (label?.at ?? 0) + (label?.width ?? 0) * size, indentFirst: -(label?.width ?? 0) * size }, picture = pictureOf(label?.media);
-        const character: CharacterProps = bullet && bullet.type !== 'none' ? { ...(bullet.color && { color: bullet.color }), ...(bullet.font && { font: font(bullet.font) }), ...(typeof bullet.size === 'object' && 'relative' in bullet.size && { size: Math.round(bullet.size.relative * size * 2) / 2 }) } : {};
+        const character: CharacterProps = bullet && bullet.type !== 'none' ? { ...(typeof bullet.color === 'object' && { color: bullet.color }), ...(bullet.font && { font: font(bullet.font) }), ...(typeof bullet.size === 'object' && 'relative' in bullet.size && { size: Math.round(bullet.size.relative * size * 2) / 2 }) } : {};
         if (bullet?.type === 'number') return { format, text: label!.isTiered ? `${Array.from({ length: i + 1 }, (_, j) => `%${j + 1}`).join('.')}${after}` : `${before}%${i + 1}${after}`, paragraph, character };
-        return { format: bullet?.type === 'character' ? 'bullet' : 'none', text: bullet?.type === 'character' ? bullet.text : '', ...(picture !== undefined && { picture }), paragraph, character };
+        return { format: bullet?.type === 'character' ? 'bullet' : 'none', text: bullet?.type === 'character' ? bullet.text ?? '' : '', ...(picture !== undefined && { picture }), paragraph, character };
       });
       setEntry(this.listDefinitions, key, { type: 'hybrid', levels });
     }

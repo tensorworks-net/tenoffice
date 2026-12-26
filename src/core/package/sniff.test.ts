@@ -114,7 +114,8 @@ test('what is known and cannot be opened is called by its name', () => {
   expect(noun(cfb({ CONTENTS: bytes('CHNKWKS and more') }))).toBe('a Microsoft Works document');
   expect(noun(zip({ '[Content_Types].xml': '<Types><Override ContentType="application/vnd.ms-visio.drawing.main+xml"/></Types>' }))).toBe('a Visio drawing');
   expect(noun(zip({ mimetype: 'application/vnd.oasis.opendocument.graphics' }))).toBe('an OpenDocument drawing');
-  expect(noun(zip({ 'Index/Document.iwa': '', 'Index/CalculationEngine.iwa': '' }), 'x.pages')).toBe('a Pages document');
+  expect(noun(zip({ 'Index/Document.iwa': '', 'Index/Slide.iwa': '' }))).toBe('a Keynote presentation');
+  expect(noun(zip({ 'index.xml': '<sl:document/>', 'QuickLook/Thumbnail.jpg': '' }), 'x.pages')).toBe('a document of Pages ’09');
   expect(noun(binary('\xffWPC\x10'))).toBe('a WordPerfect document');
   expect(noun(binary('\x89PNG\r\n\x1a\n'), 'scan.docx')).toBe('a picture');
   expect(noun('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>')).toBe('an SVG drawing');

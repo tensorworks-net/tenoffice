@@ -27,7 +27,7 @@ export async function runTasks(tasks: readonly Task[], { jobs, timeout }: PoolOp
   await Promise.all(Array.from({ length: Math.min(jobs, tasks.length) }, async () => {
     let worker: Worker | undefined;
     for (const task of waiting) {
-      worker ??= await startWorker().catch(() => afterChange()).then((started) => started ?? startWorker());
+      worker ??= await startWorker().catch(afterChange);
       const { answer, alive } = await worker.ask(task, timeout);
       if (!alive) worker = undefined;
       done(task, answer);
@@ -37,7 +37,10 @@ export async function runTasks(tasks: readonly Task[], { jobs, timeout }: PoolOp
 }
 
 // A worker reads the sources as they are now, which may be in the middle of somebody's change.
-const afterChange = (): Promise<undefined> => new Promise((resolve) => { setTimeout(resolve, 60_000); });
+async function afterChange(): Promise<Worker> {
+  await new Promise((resolve) => { setTimeout(resolve, 60_000); });
+  return startWorker();
+}
 
 interface Worker {
   readonly child: ChildProcess;

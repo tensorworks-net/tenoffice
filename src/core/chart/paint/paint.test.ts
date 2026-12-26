@@ -484,6 +484,6 @@ test('the table of values is below the labels of lying bars, whose names stay be
 
 test('a series of hidden columns, of which a file says only where they are, is not there', () => { // 0076-pptx.pptx
   const hidden: Series = series(0, 'Hidden', undefined, { formula: 'Sheet1!$B$2:$B$4', values: [] }), other = series(1, 'Shown', data('a', 'b'), { formula: 'Sheet1!$C$2:$C$4', values: [1, 2] });
-  const names = (all: Series[], more: Partial<Chart> = {}): string[] => textsIn(painted(chart({}, all, { legend: {}, ...more }))).filter((text) => text === 'Hidden' || text === 'Shown');
+  const names = (all: Series[], more: Partial<Chart> = {}): string[] => textsIn(painted(chart({}, all, { legend: {}, noAutoTitle: true, ...more }))).filter((text) => text === 'Hidden' || text === 'Shown');
   expect([names([hidden, other]), names([hidden, other], { visibleOnly: false }), names([hidden])]).toEqual([['Shown'], ['Hidden', 'Shown'], ['Hidden']]);
 });

@@ -40,7 +40,8 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   from before that are not comparable.
 - **What we write, drawn by LibreOffice** (`./dev small node tools/compare/converted.ts doc:docx --sample 60`): it draws the original and
   what we made of it, so our own layout has no part in it. Of the worst it shows as well what LibreOffice's own conversion comes to, or with
-  `--pairs`, for documents that the corpus has in both formats, the file beside it, which as a rule Office wrote.
+  `--pairs`, for documents that the corpus has in both formats, the file beside it, which as a rule Office wrote. What came out
+  of it is in `docs/checklist/converted.md`.
 - **PDFs in other readers** (`test/pdf.corpus.ts`): what qpdf, Poppler and pdf.js find in them, and with `--verapdf` whether they are PDF/A and
   PDF/UA; `node tools/pdf.ts <document> <out.pdf> '{ "forms": true }'` for one, with any options. `test/print.browser.ts` prints documents in browsers.
 - **At random** (`*.fuzz.test.ts`): `FUZZ=2000 SEED=1` for more sessions, or for one again, on the server (`./dev bash -c "FUZZ=2000 npx

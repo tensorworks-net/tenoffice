@@ -1,4 +1,5 @@
 // A text of a Pages document, be it the body, a header or what is in a cell, as paragraphs of Word.
+import { setEntry } from '../../core/entries.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { drawingOf } from '../../core/iwa/drawing.ts';
 import { dateText } from '../../core/iwa/format.ts';
@@ -95,18 +96,19 @@ export class PagesText {
   // ---- comments ----
 
   #comments(content: Inline[], open: Map<number, string>, comment: number | undefined): void {
-    for (const [each, id] of open) if (each !== comment) { content.push(embedded({ type: 'commentEnd', id } satisfies CommentEnd)); open.delete(each); }
+    for (const [each, id] of open) if (each !== comment) { const end: CommentEnd = { type: 'commentEnd', id }; content.push(embedded(end)); open.delete(each); }
     if (comment === undefined || open.has(comment)) return;
     const id = this.#comment(comment);
     if (id === undefined) return;
     open.set(comment, id);
-    content.push(embedded({ type: 'commentStart', id } satisfies CommentStart));
+    const start: CommentStart = { type: 'commentStart', id };
+    content.push(embedded(start));
   }
   #comment(object: number, parent?: string): string | undefined {
     const { file } = this.reading, comment = file.get(object);
     if (!comment || Object.keys(this.comments).length > 10_000) return undefined;
     const id = String(Object.keys(this.comments).length), date = new Date(EPOCH + (comment.message(2)?.float(1) ?? Number.NaN) * 1000), author = file.get(comment.reference(3))?.text(1) ?? '';
-    this.comments[id] = { author, content: { blocks: (comment.text(1) ?? '').trimEnd().split('\n').map((line) => paragraph(visible(line))) }, ...(!Number.isNaN(date.getTime()) && { date: date.toISOString() }), ...(parent !== undefined && { parent }) };
+    setEntry(this.comments, id, { author, content: { blocks: (comment.text(1) ?? '').trimEnd().split('\n').map((line) => paragraph(visible(line))) }, ...(!Number.isNaN(date.getTime()) && { date: date.toISOString() }), ...(parent !== undefined && { parent }) });
     if (parent === undefined) for (const reply of comment.references(4)) this.#comment(reply, id);
     return id;
   }
@@ -133,7 +135,6 @@ export function anchored(drawing: Drawing, drawn: Message | undefined, down: num
   if (wrap === 'inline' && !onPage) return { type: 'drawing', drawing: inner };
   const anchor: Anchor = {
     x: { relativeTo: 'page', offset: x }, y: onPage ? { relativeTo: 'page', offset: y } : { relativeTo: 'paragraph', offset: down }, wrap: wrap === 'inline' ? 'none' : wrap, overlap: true,
-    ...(wrap === 'none' && onPage && { behind: true }),
   };
   return { type: 'drawing', drawing: inner, anchor, ...(gap && anchor.wrap !== 'none' && { margin: { top: gap, right: gap, bottom: gap, left: gap } }) };
 }

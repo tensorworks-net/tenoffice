@@ -12,7 +12,7 @@ export const OTHERS = {
   visio: 'a Visio drawing', publisher: 'a Publisher document', project: 'a Project plan', onenote: 'a OneNote notebook', access: 'an Access database', outlook: 'an Outlook message',
   odg: 'an OpenDocument drawing', 'odf-formula': 'an OpenDocument formula', 'odf-chart': 'an OpenDocument chart', odb: 'an OpenDocument database', autocad: 'an AutoCAD drawing',
   // Texts, tables and presentations of other programs
-  works: 'a Microsoft Works document', write: 'a Windows Write document',
+  key: 'a Keynote presentation', pages09: 'a document of Pages ’09', numbers09: 'a spreadsheet of Numbers ’09', works: 'a Microsoft Works document', write: 'a Windows Write document',
   wordperfect: 'a WordPerfect document', wordpro: 'a Lotus Word Pro document', lotus: 'a Lotus 1-2-3 spreadsheet', quattro: 'a Quattro Pro spreadsheet', hwp: 'a Hangul document',
   staroffice: 'a StarOffice document', sxw: 'an OpenOffice.org 1 text document', sxc: 'an OpenOffice.org 1 spreadsheet', sxi: 'an OpenOffice.org 1 presentation', sxd: 'an OpenOffice.org 1 drawing',
   abiword: 'an AbiWord document', gnumeric: 'a Gnumeric spreadsheet', uof: 'a Unified Office Format document', docbook: 'a DocBook document', latex: 'a LaTeX document',
