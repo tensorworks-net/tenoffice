@@ -1,7 +1,8 @@
 // Calling a function: its arguments become what it takes, and one that takes a single value but is given an array is called
 // for each value of it.
 import { type At, type Definition, dereference, type Param, settle } from './signature.ts';
-import { CALC, isError, Lambda, Matrix, overlay, REF, Reference, type Result, type Value } from './values.ts';
+import type { CellError } from '../model.ts';
+import { CALC, hasCells, isError, Lambda, Matrix, overlay, REF, Reference, type Result, type Value } from './values.ts';
 
 // A part of a formula, ready to be computed.
 export type Run = (at: At) => Result;
@@ -27,17 +28,21 @@ export function caller(definition: Definition, params: readonly Param<unknown>[]
   // `results` are the arguments as they came. One value each by now.
   const call = (results: readonly Result[], at: At): Result => {
     const values = new Array<unknown>(count);
+    let inside: CellError | undefined;
     for (let i = 0; i < count; i++) {
       const param = params[i]!;
       if (param.takes === 'lazy') values[i] = () => args[i]!(at);
       else if (results[i] === undefined && param.emptyIsAbsent) values[i] = undefined;
       else {
         const value = param.convert(results[i], at);
-        if (!param.errors && isError(value)) return value;
+        if (!param.errors && isError(value)) {
+          if (definition.inOrder || !hasCells(results[i])) return value;
+          inside ??= value;
+        }
         values[i] = value;
       }
     }
-    return settle(wantsAt ? run(at, ...values) : run(...values));
+    return inside ?? settle(wantsAt ? run(at, ...values) : run(...values));
   };
 
   return (at) => {

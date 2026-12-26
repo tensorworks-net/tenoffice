@@ -63,8 +63,8 @@ const ENDS: Readonly<Record<number, string>> = {
 };
 function weekend(value: Value): boolean[] | CellError {
   if (isError(value)) return value;
-  const days = typeof value === 'string' && /^[01]{7}$/.test(value) ? value : typeof value === 'number' ? ENDS[Math.trunc(value)] : undefined;
-  return days === undefined ? (typeof value === 'number' || value === null ? NUM : VALUE) : [...days].map((day) => day === '1');
+  const days = typeof value === 'string' && /^[01]{7}$/.test(value) ? value : typeof value === 'number' || typeof value === 'boolean' ? ENDS[Math.trunc(Number(value))] : undefined;
+  return days === undefined ? (typeof value === 'string' ? VALUE : NUM) : [...days].map((day) => day === '1');
 }
 function holidays(result: Result, at: At): Set<number> | CellError {
   const days = new Set<number>();
@@ -165,9 +165,14 @@ const fraction = (value: number): number => value - Math.floor(value);
 
 const daysOff: Param<Value> = { ...any, refusesRanges: false }; // the only one of theirs that is gone through in a range
 
+const down: Param<number> = { ...number, convert: (result, at) => {
+  const value = number.convert(result, at);
+  return typeof value === 'number' ? Math.floor(value) : value;
+} };
+
 export const functions: Functions = {
-  DATE: fnAt([integer, integer, integer], (at, year, month, day) => date(year, month, day, at.book.date1904)),
-  TIME: fnAt([integer, integer, integer], (_, hours, minutes, seconds) => {
+  DATE: fnAt([down, down, down], (at, year, month, day) => date(year, month, day, at.book.date1904)),
+  TIME: fnAt([down, down, down], (_, hours, minutes, seconds) => {
     const total = hours * 3600 + minutes * 60 + seconds;
     return total < 0 || Math.max(hours, minutes, seconds) > SHORT ? NUM : (total % 86_400) / 86_400;
   }),

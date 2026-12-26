@@ -225,6 +225,10 @@ export class Reference {
 }
 
 // It takes from `fewest` to `most` arguments.
+// Of the errors that a function is given, one that is there by itself counts before those in ranges and arrays, wherever it is:
+// SUM(A1:A3,1/0) is #DIV/0! also if A1 is #N/A.
+export const hasCells = (result: Result): result is Reference | Matrix => result instanceof Reference || result instanceof Matrix;
+
 export class Lambda {
   readonly fewest: number;
   readonly most: number;

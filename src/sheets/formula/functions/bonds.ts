@@ -29,6 +29,7 @@ interface Period {
   readonly passed: number;                 // days since the last coupon
   readonly left: number;                   // days until the next one
   readonly apart: number;                  // the same, counted from one day to the other
+  readonly isEarly: boolean;               // the last coupon would be before the first day that there is
 }
 
 const daysBetween = (from: number, to: number, basis: Basis, date1904: boolean): number => {
@@ -44,16 +45,16 @@ function periodOf({ settlement, maturity, frequency, basis, date1904 }: Terms): 
   let count = Math.max(0, Math.floor(((to.year - from.year) * 12 + to.month - from.month) / months) - 1);
   while (stepped(maturity, -(count + 1) * months, date1904) > settlement) count++;
   while (count > 0 && stepped(maturity, -count * months, date1904) <= settlement) count--;
-  const previous = stepped(maturity, -(count + 1) * months, date1904), next = stepped(maturity, -count * months, date1904);
+  const before = stepped(maturity, -(count + 1) * months, date1904), previous = Math.max(0, before), next = stepped(maturity, -count * months, date1904);
   const length = lengthOf(previous, next, frequency, basis), fits = basis === 0 ? periodDays(fromSerial(previous, date1904), fromSerial(next, date1904)) : length;
   const passed = daysBetween(previous, settlement, basis, date1904);
-  return { previous, next, count: count + 1, length, fits, passed, left: basis === 0 || basis === 4 ? length - passed : next - settlement, apart: basis === 0 ? fits - passed : daysBetween(settlement, next, basis, date1904) };
+  return { isEarly: before < 1, previous, next, count: count + 1, length, fits, passed, left: basis === 0 || basis === 4 ? length - passed : next - settlement, apart: basis === 0 ? fits - passed : daysBetween(settlement, next, basis, date1904) };
 }
 
 const isFrequency = (value: number): boolean => value === 1 || value === 2 || value === 4;
 const isPlace = (serial: number): boolean => serial >= 0 && serial <= LAST_DATE;
 
-const coupon = (answer: (period: Period, terms: Terms) => number) => fnAt([integer, integer, integer, optional(integer)], (at, settlement, maturity, frequency, basis = 0) => {
+const coupon = (answer: (period: Period, terms: Terms) => Answer) => fnAt([integer, integer, integer, optional(integer)], (at, settlement, maturity, frequency, basis = 0) => {
   if (!isPlace(settlement) || !isPlace(maturity) || settlement >= maturity || !isFrequency(frequency) || !isBasis(basis)) return NUM;
   const terms = { settlement, maturity, frequency, basis, date1904: at.book.date1904 };
   return answer(periodOf(terms), terms);
@@ -193,8 +194,11 @@ const treasury = (answer: (days: number, given: number) => Answer) => fnAt([inte
   return answer(maturity - settlement, given);
 });
 
-const priced = (at: At, settlement: number, maturity: number, frequency: number, basis: number): Terms | undefined =>
-  (isPlace(settlement) && isPlace(maturity) && settlement < maturity && isFrequency(frequency) && isBasis(basis) ? { settlement, maturity, frequency, basis, date1904: at.book.date1904 } : undefined);
+const priced = (at: At, settlement: number, maturity: number, frequency: number, basis: number): Terms | undefined => {
+  if (!isPlace(settlement) || !isPlace(maturity) || settlement >= maturity || !isFrequency(frequency) || !isBasis(basis)) return undefined;
+  const terms = { settlement, maturity, frequency, basis, date1904: at.book.date1904 };
+  return periodOf(terms).isEarly ? undefined : terms;
+};
 
 const withYield = (answer: (terms: Terms, rate: number, yearly: number) => number) =>
   fnAt([integer, integer, number, number, integer, optional(integer)], (at, settlement, maturity, rate, yearly, frequency, basis = 0) => {
@@ -205,7 +209,7 @@ const withYield = (answer: (terms: Terms, rate: number, yearly: number) => numbe
 export const functions: Functions = toolPak({
   COUPPCD: coupon(({ previous }) => previous),
   COUPNCD: coupon(({ next }) => next),
-  COUPNUM: coupon(({ count }) => count),
+  COUPNUM: coupon(({ count, isEarly }) => (isEarly ? NUM : count)),
   COUPDAYS: coupon(({ length }, terms) => (terms.basis === 1 ? calendarDays(terms) : length)),
   COUPDAYBS: coupon(({ passed }) => passed),
   COUPDAYSNC: coupon(({ apart }) => apart),
@@ -222,9 +226,9 @@ export const functions: Functions = toolPak({
   MDURATION: withYield((terms, rate, yearly) => duration(terms, rate, yearly) / (1 + yearly / terms.frequency)),
 
   ODDFPRICE: oddFirst(oddFirstPrice),
-  ODDFYIELD: oddFirst((terms, issue, first, rate, price, redemption) => yieldFor(price, (yearly) => oddFirstPrice(terms, issue, first, rate, yearly, redemption), rate || 0.05)),
+  ODDFYIELD: oddFirst((terms, issue, first, rate, price, redemption) => price === 0 ? NUM : yieldFor(price, (yearly) => oddFirstPrice(terms, issue, first, rate, yearly, redemption), rate || 0.05)),
   ODDLPRICE: oddLast(({ whole, passed, left }, payment, frequency, yearly, redemption) => (redemption + whole * payment) / (1 + (left * yearly) / frequency) - passed * payment),
-  ODDLYIELD: oddLast(({ whole, passed, left }, payment, frequency, price, redemption) =>
+  ODDLYIELD: oddLast(({ whole, passed, left }, payment, frequency, price, redemption) => price === 0 ? NUM :
     (((redemption + whole * payment) / (price + passed * payment) - 1) * frequency) / left),
 
   DISC: simple((years, price, redemption) => (redemption - price) / redemption / years),
@@ -268,13 +272,13 @@ export const functions: Functions = toolPak({
     }),
 
   AMORLINC: fnAt([number, integer, integer, number, integer, number, optional(integer)], (at, cost, purchased, first, salvage, period, rate, basis = 0) => {
-    if (!isBasis(basis) || !isPlace(purchased) || !isPlace(first) || purchased > first || rate <= 0 || cost <= 0 || salvage < 0 || salvage > cost || period < 0) return NUM;
+    if (!isBasis(basis) || basis === 2 || !isPlace(purchased) || !isPlace(first) || purchased > first || rate <= 0 || cost <= 0 || salvage < 0 || salvage > cost || period < 0) return NUM;
     const each = cost * rate, start = Math.min(cost - salvage, each * yearFraction(purchased, first, basis, at.book.date1904));
     const left = cost - salvage - start, whole = Math.floor(left / each);
     return period === 0 ? start : period <= whole ? each : period === whole + 1 ? Math.max(0, left - each * whole) : 0;
   }),
   AMORDEGRC: fnAt([number, integer, integer, number, integer, number, optional(integer)], (at, cost, purchased, first, salvage, period, rate, basis = 0) => {
-    if (!isBasis(basis) || !isPlace(purchased) || !isPlace(first) || purchased > first || rate <= 0 || cost <= 0 || salvage < 0 || salvage > cost || period < 0) return NUM;
+    if (!isBasis(basis) || basis === 2 || !isPlace(purchased) || !isPlace(first) || purchased > first || rate <= 0 || cost <= 0 || salvage < 0 || salvage > cost || period < 0) return NUM;
     const life = 1 / rate, times = life <= 4 ? 1.5 : life <= 6 ? 2 : 2.5, last = Math.ceil(life) - 1;
     if (life <= 2) return NUM;
     if (salvage === cost) return 0;

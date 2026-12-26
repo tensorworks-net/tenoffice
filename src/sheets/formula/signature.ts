@@ -188,6 +188,15 @@ export const noLogical = <T>(param: Param<T>): Param<T> =>
 // What cannot be left out by a comma alone.
 export const present = <T>(param: Param<T>): Param<T> => ({ ...param, convert: (result, at) => (result === undefined ? VALUE : param.convert(result, at)) });
 
+// Where a list is asked for, a single cell that is empty is #VALUE!. Among others it is left out.
+export const severalCells: Param<Matrix> = {
+  ...present(matrix),
+  convert: (result, at) => {
+    const values = result === undefined ? VALUE : toMatrix(result, at);
+    return !isError(values) && values.size === 1 && values.at(0, 0) === null ? VALUE : values;
+  },
+};
+
 // Functions that came with the Analysis ToolPak want numbers: a logical value is none, and leaving something out is #N/A
 // unless it need not be there. A range of several cells is #VALUE! for them in Excel, even in a formula for arrays, while
 // LibreOffice calculates with all. So do these, but a formula that is typed does not become one for arrays by them.
@@ -200,7 +209,7 @@ const refusing = <T>(param: Param<T>): Param<T> => (param.takes === 'value' ? { 
 export const refusingAll = (functions: Functions): Functions => Object.fromEntries(Object.entries(functions).map(([name, definition]) =>
   [name, { ...definition, params: definition.params.map(refusing) }]));
 export const toolPak = (functions: Functions): Functions => Object.fromEntries(Object.entries(functions).map(([name, { params, rest, ...definition }]) => [name, {
-  ...definition, params: params.map((param) => refusing(strict(param))),
+  ...definition, inOrder: true, params: params.map((param) => refusing(strict(param))),
   ...(rest && { rest: rest.map((param) => ({ ...refusing(strict(param)), emptyIsAbsent: true })) }),
 }]));
 
@@ -280,6 +289,7 @@ export interface Definition {
   readonly run: (...args: never[]) => Result;
   readonly wantsAt?: boolean;              // `run` gets where it is as its first argument
   readonly volatile?: boolean;             // its result may change though nothing it was given did
+  readonly inOrder?: boolean;              // of several errors the first counts, also if it is in a range and a later one is not
   readonly places?: boolean;               // called for each value of an array it gives as many references, where others give values
   readonly position?: boolean;             // it depends on where rows and columns are, or on whether they are hidden
   // What it reads beside what it is given, by the places in each of its arguments.

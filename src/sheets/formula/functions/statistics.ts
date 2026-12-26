@@ -1,6 +1,6 @@
 // Statistics on lists of numbers: averages, ranks, how lists go together, regressions. Distributions are elsewhere.
 import type { CellError } from '../../model.ts';
-import { arrayNumbers, type At, dereference, eachValue, firstCell, type Functions, fn, integer, list, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt, present } from '../signature.ts';
+import { arrayNumbers, type At, dereference, eachValue, firstCell, type Functions, fn, integer, list, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt, present, severalCells } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
 import { DIV0, eachPair, isError, Matrix, NA, NUM, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { type Grid, numbersOf, transpose } from './linear.ts';
@@ -45,13 +45,13 @@ function moments({ x, y }: { readonly x: readonly number[]; readonly y: readonly
   }
   return { count, meanX, meanY, xx, yy, xy };
 }
-const together = (least: number, summary: (m: Moments) => number | CellError) => fn([present(matrix), present(matrix)], (ys, xs) => {
+const together = (least: number, summary: (m: Moments) => number | CellError) => fn([severalCells, severalCells], (ys, xs) => {
   const pairs = pairsOf(xs, ys);
   return isError(pairs) ? pairs : pairs.x.length < least ? DIV0 : summary(moments(pairs));
 });
 const over = (a: number, b: number): number | CellError => (b === 0 ? DIV0 : a / b);
 const correlation = ({ xx, yy, xy }: Moments): number | CellError => (xx === 0 || yy === 0 ? DIV0 : Math.max(-1, Math.min(1, xy / Math.sqrt(xx * yy))));
-const forecast = fn([number, present(matrix), present(matrix)], (x, ys, xs) => {
+const forecast = fn([number, severalCells, severalCells], (x, ys, xs) => {
   const pairs = pairsOf(xs, ys);
   if (isError(pairs)) return pairs;
   const { count, meanX, meanY, xx, xy } = moments(pairs);
@@ -226,7 +226,7 @@ export const functions: Functions = {
     const cut = Math.floor((list.length * share) / 2 + 1e-12);
     return series.mean(series.ascending(list).slice(cut, list.length - cut));
   }),
-  FREQUENCY: fn([present(arrayNumbers), present(matrix)], (list, given) => {
+  FREQUENCY: fn([list, present(matrix)], (counted, given) => {
     const limits: number[] = [];
     for (let row = 0; row < given.rows; row++) {
       for (let column = 0; column < given.columns; column++) {
@@ -239,7 +239,7 @@ export const functions: Functions = {
     const order = limits.map((limit, i) => [limit, i] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const counts = new Array<number>(limits.length + 1).fill(0);
     let bin = 0;
-    for (const value of series.ascending(list)) {
+    for (const value of series.ascending(counted)) {
       while (bin < order.length && value > order[bin]![0]) bin++;
       counts[order[bin]?.[1] ?? limits.length]!++;
     }
@@ -255,7 +255,7 @@ export const functions: Functions = {
     return result;
   }),
   PERMUTATIONA: fn([integer, integer], (n, k) => (n < 0 || k < 0 ? NUM : n ** k)),
-  PROB: fn([matrix, matrix, number, omittable(number)], (xs, shares, low, high = low) => {
+  PROB: fn([severalCells, severalCells, number, omittable(number)], (xs, shares, low, high = low) => {
     const pairs = pairsOf(xs, shares);
     if (isError(pairs)) return pairs;
     if (!pairs.y.length) return DIV0;

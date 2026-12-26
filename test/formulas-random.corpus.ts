@@ -87,6 +87,8 @@ function excelsWay(formula: string, we: Answer, they: Answer): string | undefine
   if (/\bROT13\(/.test(formula)) return 'a function of LibreOffice, which it takes for something else';
   if (/\b(?:(?:LEFT|RIGHT|MID|LEN|FIND|SEARCH|REPLACE)B|ASC)\(/.test(formula)) return 'it counts bytes only in Chinese, Japanese and Korean';
   if (typeof we === 'number' && typeof they === 'number' && ROUGH.test(formula) && Math.abs(we - they) <= 2e-6 * Math.max(Math.abs(we), Math.abs(they))) return 'it is less exact there';
+  if (/(?!^)\bTRANSPOSE\((?:Data!)?\w+:/.test(formula)) return 'it turns a range over only in a formula for arrays';
+  if (/\bSUMPRODUCT\(.*\bIF(?:S|ERROR|NA)?\(/.test(formula)) return 'it looks at one cell of a range there, but in a formula for arrays';
   const digits = (value: Answer): string => String(value).replace(/\d+(?:\.\d+)?(?:E[-+]\d+)?/g, (number) => (Math.abs(Number(number)) < 1e-14 ? '0' : Number(number).toPrecision(11)));
   if (typeof we === 'string' && typeof they === 'string' && ROUGH.test(formula) && digits(we) === digits(they)) return 'it is less exact there';
   return undefined;

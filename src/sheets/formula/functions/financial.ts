@@ -105,7 +105,7 @@ function doubleDeclining(cost: number, salvage: number, life: number, period: nu
 }
 // Declining, until depreciating what is left in equal parts gives more.
 function variableDeclining(cost: number, salvage: number, life: number, from: number, to: number, factor = 2, keep = false): Answer {
-  if (cost < 0 || salvage < 0 || life <= 0 || from < 0 || to < from || from > life || to > life || to > MOST_PERIODS || factor <= 0) return NUM;
+  if (cost < 0 || salvage < 0 || life <= 0 || from < 0 || to < from || from > life || to > life || to > MOST_PERIODS || factor < 0) return NUM;
   let total = 0, left = cost, straight = false;
   for (let period = 0; period < Math.ceil(to); period++) {
     const even = (left - salvage) / (life - period);
@@ -205,7 +205,10 @@ export const functions: Functions = {
     });
     return paid === 0 || flows.length < 2 ? DIV0 : (got / paid) ** (1 / (flows.length - 1)) - 1;
   }),
-  RRI: fn([number, number, number], (periods, present, future) => (periods <= 0 || present === 0 ? NUM : (future / present) ** (1 / periods) - 1)),
+  RRI: fn([number, number, number], (periods, present, future) => {
+    if (periods <= 0) return NUM;
+    return present === 0 ? (future === 0 ? 0 : NUM) : future / present < 0 ? NUM : (future / present) ** (1 / periods) - 1;
+  }),
   PDURATION: fn([number, number, number], (rate, present, future) => (rate <= 0 || present <= 0 || future <= 0 ? NUM : Math.log(future / present) / Math.log1p(rate))),
   EFFECT_ADD: fn([number, integer], effective),
   NOMINAL_ADD: fn([number, integer], nominal),
@@ -214,7 +217,7 @@ export const functions: Functions = {
   DB: fn([number, number, number, integer, optional(integer)], fixedDeclining),
   DDB: fn([number, number, number, number, optional(number)], (cost, salvage, life, period, factor = 2) =>
     (cost < 0 || salvage < 0 || life <= 0 || period < 1 || period > life || factor <= 0 ? NUM : cost <= salvage ? 0 : doubleDeclining(cost, salvage, life, period, factor))),
-  VDB: fn([number, number, number, number, number, omittable(number), optional(logical)], variableDeclining),
+  VDB: fn([number, number, number, number, number, optional(number), optional(logical)], variableDeclining),
 
   // LibreOffice's: spot, volatility, the two interest rates, time, strike, barriers, rebate, 'c' or 'p', 'o' or 'i'.
   OPT_BARRIER: fn([number, number, number, number, number, number, number, number, number, text, text, text, optional(text)],

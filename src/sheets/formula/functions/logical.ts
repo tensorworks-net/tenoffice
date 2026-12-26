@@ -3,24 +3,26 @@ import type { CellError } from '../../model.ts';
 import { compare, toLogical } from '../coerce.ts';
 import { crossing } from '../operators.ts';
 import { type At, eachValue, type Functions, fn, fnAt, integer, type Lazy, lazy, logical, optional, raw, toMatrix, values, variadicAt } from '../signature.ts';
-import { isError, Lambda, Matrix, NA, Reference, type Result, VALUE, type Value, zip } from '../values.ts';
+import { hasCells, isError, Lambda, Matrix, NA, Reference, type Result, VALUE, type Value, zip } from '../values.ts';
 
 // Text in ranges and arrays is not looked at. On its own it counts if it is TRUE or FALSE, and is passed over otherwise
 // (as in Excel 16; up to 2013 it was #VALUE!). Nothing that counts is #VALUE!.
 function truths(args: readonly Result[], at: At): boolean[] | CellError {
   const list: boolean[] = [];
+  let inside: CellError | undefined;
   for (const arg of args) {
     let failure: CellError | undefined;
-    const several = arg instanceof Reference || arg instanceof Matrix;
+    const several = hasCells(arg);
     eachValue(arg, at, (value) => {
       if (failure || (several && (typeof value === 'string' || value === null))) return;
       const truth = toLogical(value);
       if (typeof truth === 'boolean') list.push(truth);
       else if (typeof value !== 'string') failure = truth;
     });
-    if (failure) return failure;
+    if (failure && !several) return failure;
+    inside ??= failure;
   }
-  return list.length ? list : VALUE;
+  return inside ?? (list.length ? list : VALUE);
 }
 const combined = (decide: (truths: readonly boolean[]) => boolean) => variadicAt([], raw, (at, ...args) => {
   const list = truths(args, at);
