@@ -12,7 +12,7 @@ import type { Grid, GridBuilder } from '../grid.ts';
 import type { Cell, CellFont, CellFormat, CellPicture, CellValue, DataTable, ErrorCode, RowInfo } from '../model.ts';
 import { cellName, columnName, parseCell } from '../refs.ts';
 import { escape, flag, isYes, needsSpace, number, readFields, refs, unescape, writeFields, type Fields } from './fields.ts';
-import { readFormula, writeFormula } from './formula.ts';
+import { readFormula, writeReadable } from './formula.ts';
 import { QuickCell } from './quick-cell.ts';
 import { readPhonetics, readText } from './strings.ts';
 
@@ -39,6 +39,7 @@ export interface CellSource {
   readonly keepsMetadata?: boolean;
   // The `vm` of a cell for its newer error or its picture. `mark` is the one it had in its file.
   valueIndex?(value: ErrorCode | CellPicture | undefined, mark: number | undefined, hasFormula: boolean): number | undefined;
+  onUnreadable(formula: string): void;                         // told of a formula that Excel does not read
   onLongText(length: number): void;                            // told of a text that Excel has no room for, and that is cut
   tableAt(row: number, column: number): string | undefined;    // the name of the table there, for [@Column] in formulas
 }
@@ -405,7 +406,7 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
   const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '', always = mark.includes(' ca=') ? ' ca="1"' : '';
   if (table) content = `<f${writeDataTable(table)}${always}/>`;
   else if (formula !== undefined) {
-    const text = escape(writeFormula(formula, source.tableAt(row, column))),
+    const text = escape(writeReadable(formula, source.tableAt(row, column), source.onUnreadable)),
       filled = array ?? (cell.dynamic ? cellName(row, column) : undefined);
     content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(refs.write(filled))}"`}${always}${spaceOf(text)}>${escapeText(text)}</f>`;
     if (isRichText(value)) value = plainText(value);

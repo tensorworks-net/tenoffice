@@ -178,6 +178,6 @@ export function formulaOf(roll: Dice, depth = 2): string {
     case 1: return `IFERROR(${inner},${call})`;
     case 2: return `SUM(${inner},${call})`;
     case 3: return `IF(${inner}>${pick(roll, NUMBERS)},${call},${pick(roll, NUMBERS)})`;
-    default: return call.includes('(') && call.includes(',') ? call.replace(/\(([^(),]*),/, () => `(${inner},`) : `${call}&${inner}`;
+    default: return call.includes('(') && call.includes(',') ? call.replace(/\(([^(),{]*),/, () => `(${inner},`) : `${call}&${inner}`;
   }
 }

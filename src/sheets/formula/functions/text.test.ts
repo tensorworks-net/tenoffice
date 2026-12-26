@@ -20,7 +20,7 @@ test('numbers as text and back', () => check({
   'TEXT(123,"tt.mm")': '#VALUE!', 'TEXT(123,"tt:mm")': 'tt:05', 'TEXT(123,"dd tt")': '02 tt', 'TEXT(123,"d n")': '#VALUE!', 'TEXT(123,"mm###")': '#VALUE!', 'TEXT(0.5,"ss.0000")': '#VALUE!',
   'TEXT(45292.999995370374,"d")': '2', 'TEXT(45292.99999305556,"d")': '1', 'TEXT(2958465.9999953704,"h:mm")': '#VALUE!',
   'TEXT(1234.567,"$#,##0.00")': '$1,234.57', 'TEXT(0.285,"0.0%")': '28.5%', 'TEXT(4.34,"# ?/?")': '4 1/3', 'TEXT(45000,"yyyy-mm-dd")': '2023-03-15', 'TEXT(-5,"0;(0)")': '(5)', 'TEXT("abc","0")': 'abc',
-  'FIXED(1234.567,1)': '1,234.6', 'FIXED(1E+21,1)': '1,000,000,000,000,000,000,000.0', 'FIXED(-123456789012345678,-3,TRUE)': '-123456789012346000', 'PROPER("İSTANBUL 𝒳")': 'İstanbul 𝒳', 'FIXED(1234.567,-1,TRUE)': '1230', 'DOLLAR(-1234.567,2)': '($1,234.57)', 'VALUE("$1,000")': 1000, 'VALUE("12%")': 0.12, 'VALUE("x")': '#VALUE!', 'VALUE("1/2/2024")': 45293,
+  'FIXED(1234.567,1)': '1,234.6', 'FIXED(1E+21,1)': '1,000,000,000,000,000,000,000.0', 'FIXED(-123456789012345678,-3,TRUE)': '-123456789012345000', 'PROPER("İSTANBUL 𝒳")': 'İstanbul 𝒳', 'FIXED(1234.567,-1,TRUE)': '1230', 'DOLLAR(-1234.567,2)': '($1,234.57)', 'VALUE("$1,000")': 1000, 'VALUE("12%")': 0.12, 'VALUE("x")': '#VALUE!', 'VALUE("1/2/2024")': 45293,
   'NUMBERVALUE("2.500,27",",",".")': 2500.27, 'NUMBERVALUE("3.5%")': 0.035, 'NUMBERVALUE("9%%")': 0.0009, '1E+21&""': '1E+21', '0.1+0.2&""': '0.3', '1/3&""': '0.333333333333333',
   'VALUETOTEXT("a",1)': '"a"', 'ARRAYTOTEXT({1,"b";TRUE,2},1)': '{1,"b";TRUE,2}', 'ARRAYTOTEXT({1,"b"})': '1, b',
 }));
@@ -34,4 +34,10 @@ test('joining and splitting', () => check({
 test('regular expressions', () => check({
   'REGEXTEST("alfalfa","a.f")': true, 'REGEXEXTRACT("DylanWilliams","[A-Z][a-z]+")': 'Dylan', 'REGEXEXTRACT("DylanWilliams","[A-Z][a-z]+",1)': [['Dylan', 'Williams']], 'REGEXEXTRACT("ab12","([a-z]+)(\\d+)",2)': [['ab', '12']],
   'REGEXREPLACE("555-1234","(\\d{3})-","***-")': '***-1234', 'REGEXREPLACE("aaa","a","b",2)': 'aba', 'REGEXREPLACE("ab","(a)(b)","$2$1")': 'ba', 'REGEXTEST("a","[")': '#VALUE!', 'REGEXEXTRACT("a","b")': '#N/A',
+}));
+
+test('numbers of more than 15 digits, and those that are too small to be written out, as Excel has them', () => check({
+  '9999999999999999': 9_999_999_999_999_990, '0.1234567890123456&""': '0.123456789012345', '1/70000&""': '1.42857142857143E-05', '1/7000&""': '0.000142857142857143', '0.00001&""': '0.00001',
+  'TEXT(1234.567,"0.0.0")': '1234.5.7', 'TEXT(-0.5,"[h]")': '-12', 'TEXT(-0.5,"[h]:mm")': '#VALUE!', 'TEXT(-0.004,"[ss]")': '-346', 'TEXT(12,"0:00")': '#VALUE!', 'TEXT(12,"0\\:00")': '0:12',
+  'TEXT(-0.004,"# ?/8")': '-0    ', 'FIXED(1E+300)': '#VALUE!', 'LEFT("😀x")': '😀', 'RIGHT("x😀",1)': '😀', 'MID("😀x",3,1)': 'x', 'NUMBERVALUE("(5)")': -5,
 }));

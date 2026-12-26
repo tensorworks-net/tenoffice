@@ -5,7 +5,8 @@ import { type DateParts, daysInMonth, fromSerial, isLeap } from '../dates.ts';
 export type Basis = 0 | 1 | 2 | 3 | 4;
 export const isBasis = (value: number): value is Basis => Number.isInteger(value) && value >= 0 && value <= 4;
 
-export const isLastOfMonth = ({ year, month, day }: DateParts): boolean => day >= daysInMonth(year, month);
+// February of 1900, which has 29 days in Excel, has no last one there.
+export const isLastOfMonth = ({ year, month, day }: DateParts): boolean => day >= daysInMonth(year, month) && !(year === 1900 && month === 2);
 
 export function days360(a: DateParts, b: DateParts, european: boolean): number {
   let first = a.day, second = b.day;
@@ -17,10 +18,11 @@ export function days360(a: DateParts, b: DateParts, european: boolean): number {
   return (b.year - a.year) * 360 + (b.month - a.month) * 30 + second - first;
 }
 
-// 30/360 for bonds: the end of February is the 30th at both ends.
+// 30/360 for bonds: the end of February is the 30th at both ends, but a 31st after it stays one, unlike in DAYS360.
 export function bondDays(a: DateParts, b: DateParts): number {
-  const end = a.month === 2 && isLastOfMonth(a) && b.month === 2 && isLastOfMonth(b) ? { ...b, day: 30 } : b;
-  return days360(a, end, false);
+  const isEnd = (one: DateParts): boolean => one.month === 2 && isLastOfMonth(one), first = isEnd(a) || a.day === 31 ? 30 : a.day;
+  const second = (isEnd(a) && isEnd(b)) || (b.day === 31 && a.day >= 30) ? 30 : b.day;
+  return (b.year - a.year) * 360 + (b.month - a.month) * 30 + second - first;
 }
 
 export function yearFraction(from: number, to: number, basis: Basis, date1904: boolean): number {

@@ -57,7 +57,7 @@ export function numberText(value: number): string {
   const mantissa = digits.includes('.') ? digits.replace(/(?:\.|(?<![.0]))0+$/, '') : digits;
   const exponent = Number(power);
   const kept = mantissa.replace(/[-.]/g, ''), count = kept.length;
-  if (exponent > 19 || (exponent < -4 && count - exponent > 20)) {
+  if (exponent > 19 || (exponent < -4 && count - exponent > 19)) {
     return `${mantissa}E${exponent < 0 ? '-' : '+'}${String(Math.abs(exponent)).padStart(2, '0')}`;
   }
   return exponent >= 15 ? (value < 0 ? '-' : '') + kept.padEnd(exponent + 1, '0') : round15(value).toFixed(Math.min(100, Math.max(0, count - 1 - exponent)));

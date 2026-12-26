@@ -53,8 +53,9 @@ function fragment(document: WordDocument, body: RichText): WordDocument {
   const { kept: _, properties: _properties, ...rest } = document, all = { ...rest, body, properties: {} }, at = { path: ['body'] as Path, offset: 0 };
   // What has been deleted, though it is still there, is not copied.
   const accepted = applyAll(all, acceptRevisions(all, { anchor: at, focus: at }).ops);
-  // Halves of pairs stay behind too. The end may well be open.
-  return onlyNeeded(applyAll(accepted, repair(accepted, isHalf)));
+  // Halves of pairs stay behind too, also where the other is in a header or a comment. The end may well be open.
+  const { noteSeparators: _separators, ...alone } = accepted;
+  return onlyNeeded(applyAll(accepted, repair({ ...alone, headers: {}, comments: {} }, isHalf)));
 }
 
 // ---- for the clipboard ----

@@ -3,6 +3,7 @@
 // _xlfn.SINGLE(A1:A9) and _xlpm.x. MS-XLSX 2.2.2 has the grammar.
 import { entryOf } from '../../core/entries.ts';
 import { isKnownFunction } from '../formula/functions/index.ts';
+import { original, readable } from '../formula/readable.ts';
 import { tokenize, type Token } from '../formula/tokens.ts';
 import { parseArea } from '../refs.ts';
 import { fullReference } from '../tables.ts';
@@ -49,6 +50,8 @@ function withoutPrefix({ type, text }: Token): string {
 export function readFormula(source: string): string {
   const formula = source[0] === '=' ? source.slice(1) : source;
   if (!/_xl/i.test(formula)) return formula;
+  const own = original(formula);
+  if (own !== formula) return own;
   const tokens = tokenize(formula), out = tokens.map(withoutPrefix);
   tokens.forEach(({ type, text }, i) => {
     const name = type === 'function' ? text.toUpperCase() : '';
@@ -68,6 +71,10 @@ export function readFormula(source: string): string {
   });
   return out.join('');
 }
+
+// The same for one that Excel may not be able to read, which would keep it from opening the file: `onUnreadable` hears of it.
+export const writeReadable = (formula: string, table?: string, onUnreadable?: (formula: string) => void): string =>
+  writeFormula(readable(formula, onUnreadable), table);
 
 // From the model to a file. `table` is the one the formula's cell is in, for [@Column].
 export function writeFormula(formula: string, table?: string): string {

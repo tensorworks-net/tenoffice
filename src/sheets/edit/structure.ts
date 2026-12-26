@@ -29,7 +29,11 @@ export function insertLines(workbook: Workbook, selection: SheetSelection, axis:
 export function insertPieces(workbook: Workbook, index: number, axis: Axis, lines: readonly Lines[]): Op[] | undefined {
   const sheet = workbook.sheets[index]!, { used } = sheet.grid, end = (axis === 'rows' ? used?.bottom : used?.right) ?? 0;
   if (end + lines.reduce((sum, [first, last]) => sum + last - first + 1, 0) >= limitOf(axis)) return undefined;
-  if (wholesIn(sheet).some((area) => lines.some(([first]) => first > linesOf(axis, area)[0] && first <= linesOf(axis, area)[1]))) {
+  // An array formula that reaches to the end of the sheet cannot move on either.
+  if (wholesIn(sheet).some((area) => lines.some(([first]) => {
+    const [from, to] = linesOf(axis, area);
+    return first <= to && (first > from || to >= limitOf(axis) - 1);
+  }))) {
     return undefined;
   }
   const moved = [gridOp(index, { insert: axis, ...whereOf(lines.map(counted)) }), ...shiftReferences(workbook, sheet.id, { insert: axis, lines })];

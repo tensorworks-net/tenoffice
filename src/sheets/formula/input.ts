@@ -19,12 +19,23 @@ const monthNumber = (name: string): number | undefined => {
 // One digit or two are a year from 1930 to 2029.
 export const fullYear = (text: string): number => (text.length > 2 ? Number(text) : Number(text) + (Number(text) < 30 ? 2000 : 1900));
 
+// A number as it is typed or stands in a formula: Excel takes the first 15 digits of it, and has zeros for the others.
+export function numberOf(text: string): number {
+  if (text.length <= 15) return Number(text);
+  const [, digits = '', rest = ''] = /^([^e]*)(.*)$/i.exec(text)!;
+  let left = 15, hasBegun = false;
+  return Number(digits.replace(/\d/g, (digit) => {
+    hasBegun ||= digit !== '0';
+    return hasBegun && left-- <= 0 ? '0' : digit;
+  }) + rest);
+}
+
 export function readNumber(text: string, date1904 = false): NumberInput | undefined {
   const trimmed = text.replace(/^[ \u3000]+|(?<![ \u3000])[ \u3000]+$/g, '');
   if (trimmed === '') return undefined;
   const plain = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed);
   if (plain) {
-    const value = Number(trimmed);
+    const value = numberOf(trimmed);
     return Number.isFinite(value) ? (/e/i.test(trimmed) ? { value, format: '0.00E+00' } : { value }) : undefined;
   }
   if (!/\d/.test(trimmed)) return undefined;
@@ -37,7 +48,7 @@ function readFormatted(text: string): NumberInput | undefined {
   const parts = (text.startsWith('%') ? `${text.slice(1)}%` : text).match(FORMATTED)?.groups;
   if (!parts || !/\d/.test(parts.number!) || (parts.open === undefined) !== (parts.close === undefined)) return undefined;
   if ((parts.sign && parts.inner) || (parts.open && (parts.sign || parts.inner)) || (parts.currency && parts.after)) return undefined;
-  let value = Number(parts.number!.replaceAll(',', ''));
+  let value = numberOf(parts.number!.replaceAll(',', ''));
   if (!Number.isFinite(value)) return undefined;
   if (parts.percent) value = Number(`${Number(value.toPrecision(15))}e-2`);
   if (parts.sign === '-' || parts.inner === '-' || parts.open) value = -value;
@@ -56,7 +67,7 @@ function readFraction(text: string): NumberInput | undefined {
   return { value: parts[1] === '-' ? -value : value, format: parts[4]!.length > 1 ? '# ??/??' : '# ?/?' };
 }
 
-const TIME = /(?:^|[\sT])(\d{1,4})(?::(\d{1,2}))?(?::(\d{1,2})(?:\.(\d*))?)?(?: +([ap]m?))?$/i;
+const TIME = /(?:^|\s)(\d{1,4})(?::(\d{1,2}))?(?::(\d{1,2})(?:\.(\d*))?)?(?: +([ap]m?))?$/i;
 
 function readDateTime(text: string, date1904: boolean): NumberInput | undefined {
   const time = text.match(TIME);
@@ -86,7 +97,7 @@ type DateReader = (parts: RegExpMatchArray) => readonly [year: number, month: nu
 const thisYear = (): number => new Date().getFullYear();
 
 const DATES: readonly (readonly [RegExp, DateReader])[] = [
-  [/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})T?$/, (p) => [Number(p[1]), Number(p[2]), Number(p[3]), 'm/d/yyyy']],
+  [/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/, (p) => [Number(p[1]), Number(p[2]), Number(p[3]), 'm/d/yyyy']],
   [/^(\d{1,2})[-/](\d{1,2})[-/](\d{4}|\d{1,2})$/, (p) => [fullYear(p[3]!), Number(p[1]), Number(p[2]), 'm/d/yyyy']],
   // 'month/day' of this year or, where that is no day, 'month/year'
   [/^(\d{1,2})[-/](\d{1,2})$/, (p) => (Number(p[2]) <= daysInMonth(thisYear(), Number(p[1])) ? [thisYear(), Number(p[1]), Number(p[2]), 'd-mmm'] : [fullYear(p[2]!), Number(p[1]), 1, 'mmm-yy'])],

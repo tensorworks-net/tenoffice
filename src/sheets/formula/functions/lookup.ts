@@ -117,6 +117,8 @@ function indirect(at: At, source: string, a1 = true): Result {
 // Of OFFSET: less than one row or column is one.
 const sizeOf = (size: number | undefined): number | undefined => (size === undefined ? undefined : size > 0 && size < 1 ? 1 : Math.trunc(size));
 
+const oneTable = place({ ...look, takes: 'array', convert: (result, at) => (result instanceof Reference && result.areas.length > 1 ? REF : look.convert(result, at)) });
+
 export const functions: Functions = {
   VLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, column, sorted = true) => inTable(at, value, table, column, sorted, true)),
   HLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, row, sorted = true) => inTable(at, value, table, row, sorted, false)),
@@ -158,15 +160,17 @@ export const functions: Functions = {
   INDEX: fnAt([rawArray, optional(integer), optional(integer), optional(integer)], index),
 
   ROW: fnAt([optional(place(reference))], (at, where) => {
+    if (where && where.areas.length > 1) return REF;
     const { top, bottom } = firstArea(at, where);
     return top === bottom ? top + 1 : Matrix.build(bottom - top + 1, 1, (row) => top + row + 1);
   }, { position: true }),
   COLUMN: fnAt([optional(place(reference))], (at, where) => {
+    if (where && where.areas.length > 1) return REF;
     const { left, right } = firstArea(at, where);
     return left === right ? left + 1 : Matrix.build(1, right - left + 1, (_, column) => left + column + 1);
   }, { position: true }),
-  ROWS: fnAt([place({ ...look, takes: 'array' })], (_, table) => table.rows, { position: true }),
-  COLUMNS: fnAt([place({ ...look, takes: 'array' })], (_, table) => table.columns, { position: true }),
+  ROWS: fnAt([oneTable], (_, table) => table.rows, { position: true }),
+  COLUMNS: fnAt([oneTable], (_, table) => table.columns, { position: true }),
   AREAS: fn([place(reference)], ({ areas }) => areas.length, { position: true }),
   TRANSPOSE: fn([matrix], (values) => values.transposed()),
 
@@ -178,7 +182,7 @@ export const functions: Functions = {
       : `R${fixedRow ? row : `[${row}]`}C${fixedColumn ? column : `[${column}]`}`;
     if (sheet === undefined) return cell;
     const plain = a1 ? /^(\[[\p{L}\p{N}_.]+\])?[\p{L}\p{N}_.]*$/u : /^[\p{L}\p{N}_.]*$/u; // Excel writes [Book1]Sheet1!$C2, but '[Book1]Sheet1'!R2C3
-    return (plain.test(sheet) ? `${sheet}!` : prefixName({ sheet })) + cell;
+    return (plain.test(sheet) && !/^\d/.test(sheet) && !(a1 && /^(?:[A-Z]{1,3}\d{1,7}|R\d*C\d*|R|C)$/i.test(sheet)) ? `${sheet}!` : prefixName({ sheet })) + cell;
   }),
   OFFSET: fnAt([place(reference), integer, integer, omittable(number), omittable(number)], (_, where, down, across, height, width) => {
     const [area] = where.areas;

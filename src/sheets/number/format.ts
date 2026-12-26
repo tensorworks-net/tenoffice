@@ -121,7 +121,9 @@ function formatNumber(value: number, asked: Section, options: FormatOptions): Fo
       const { texts, isZero } =
         section.kind === 'scientific' ? scientificTexts(value, layout, separators) : plainTexts(value, layout, separators);
       const shows = layout.whole.length + layout.fraction.length > 0;
-      return put(new Output(section, isZero && shows ? '' : sign), section, (_, i) => shaped(texts.get(i) ?? ''));
+      // A second point is only a point: 0.0.0 has 1.2.3.
+      const first = section.parts.findIndex(({ type }) => type === 'point');
+      return put(new Output(section, isZero && shows ? '' : sign), section, ({ type }, i) => shaped(texts.get(i) ?? (type === 'point' && i > first ? '.' : '')));
     }
   }
 }
@@ -287,7 +289,7 @@ function formatFraction(value: number, section: Section, shaped: (text: string) 
       : parts.map((part, i): Part =>
           i < gone[0]! || i > gone[1]! ? part : { type: 'literal', text: keepsRoom ? ' '.repeat(part.text.length) : '' },
         );
-  return put(new Output(section, value < 0 && (whole || numerator) ? '-' : ''), { ...section, parts: shown }, (part, i) =>
+  return put(new Output(section, value < 0 && (wholes.length || numerator) ? '-' : ''), { ...section, parts: shown }, (part, i) =>
     shaped(texts.get(i) ?? (part.type === 'digit' ? '' : part.text)),
   );
 }

@@ -26,7 +26,8 @@ export type ValueAt = (sheet: number, row: number, column: number) => PivotValue
 
 export interface SourcePlace {
   readonly sheet: number;
-  readonly range: CellRange;               // with the names of the fields in its first row
+  readonly range: CellRange;               // with the names of the fields in its first row, unless there are
+  readonly names?: readonly string[];      // of a table whose header is not shown
 }
 
 // Where the data is: a range, a table, or a name that stands for one of them. Undefined if it is not in the workbook.
@@ -48,8 +49,10 @@ export function sourcePlace(workbook: Workbook, source: string | undefined, home
     const table = tables.find(({ name }) => sameName(name, tableName)), whole = table && parseRange(table.range);
     if (!whole) continue;
     const column = table.columns.findIndex(({ name }) => sameName(name, part)), { top, left, right, bottom } = whole;
+    const fields = table.columns.map(({ name }) => name);
     return {
       sheet: index,
+      ...(table.header === false && { names: column < 0 ? fields : [fields[column]!] }),
       range: {
         top,
         bottom: table.totals ? bottom - 1 : bottom,
@@ -72,12 +75,12 @@ export function sourcePlace(workbook: Workbook, source: string | undefined, home
 export const sourceName = (sheet: Sheet, range: CellRange): string => areaName(areaOf(range, false, { sheet: sheet.name }));
 
 // Of whole columns, Excel sees one of the rows after the last one that has something in it.
-export function readSource(workbook: Workbook, { sheet: index, range }: SourcePlace, valueAt?: ValueAt): PivotData {
-  const sheet = workbook.sheets[index]!, { grid } = sheet;
-  let used = range.top;
+export function readSource(workbook: Workbook, { sheet: index, range, names: given }: SourcePlace, valueAt?: ValueAt): PivotData {
+  const sheet = workbook.sheets[index]!, { grid } = sheet, head = given ? range.top - 1 : range.top;
+  let used = head;
   for (const [row, , { value, formula }] of grid.cells(range))
     if ((value !== undefined || formula !== undefined) && row > used) used = row;
-  const bottom = Math.min(range.bottom, used + 1), first = range.top + 1, count = Math.max(0, bottom - range.top);
+  const bottom = Math.min(range.bottom, used + 1), first = head + 1, count = Math.max(0, bottom - head);
   const read = (row: number, column: number): PivotValue => {
     const value = valueAt ? valueAt(index, row, column) : grid.cell(row, column)?.value;
     return value === undefined ? null : isRichText(value) ? plainText(value) : value;
@@ -103,7 +106,7 @@ export function readSource(workbook: Workbook, { sheet: index, range }: SourcePl
     kind.number = code;
     if (isDateCode(code)) kind.dates = true;
   }
-  const names = fieldNames(
+  const names = given ?? fieldNames(
     lists.map((_, c) => {
       const name = read(range.top, range.left + c);
       return name === null ? '' : typeof name === 'object' ? name.error : String(name);

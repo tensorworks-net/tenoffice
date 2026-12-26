@@ -3,7 +3,7 @@ import type { CellError } from '../../model.ts';
 import { besselI, besselJ, besselK, besselY } from '../numeric/bessel.ts';
 import { erf, erfc } from '../numeric/special.ts';
 import { numberText } from '../coerce.ts';
-import { any, type At, dereference, eachValue, type Functions, fn, integer, number, omittable, optional, raw, text, variadicAt, toolPak } from '../signature.ts';
+import { any, type At, dereference, eachValue, type Functions, fn, integer, number, omittable, optional, type Param, raw, text, variadicAt, toolPak } from '../signature.ts';
 import { isError, NA, NUM, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { findUnit } from './units.ts';
 
@@ -108,13 +108,16 @@ const twoComplex = (work: (a: Complex, b: Complex) => Complex | CellError) => fn
   if (isError(a)) return a;
   if (isError(b)) return b;
   const unit = together(a, b);
-  if (typeof unit !== 'string') return unit;
+  if (typeof unit !== 'string') return NUM;
   const result = work(a, b);
   return isError(result) ? result : writeComplex({ ...result, unit });
 });
+// It may not be there at all, but if it has a place, it has to have a value.
+const said: Param<number> = { ...number, emptyIsAbsent: false, convert: (result, at) => (result === undefined ? NA : number.convert(result, at)) };
 const manyComplex = (work: (a: Complex, b: Complex) => Complex) => variadicAt([], raw, (at: At, ...args: Result[]) => {
   let total: Complex | undefined, failure: CellError | undefined;
   for (const arg of args) {
+    if (arg === undefined) continue;
     eachValue(arg instanceof Reference ? dereference(arg, at) : arg, at, (value) => {
       if (failure || value === '') return;
       const z = readComplex(value ?? 0);
@@ -163,7 +166,7 @@ export const functions: Functions = {
     DELTA: fn([number, optional(number)], (a, b = 0) => (a === b ? 1 : 0)),
     GESTEP: fn([number, optional(number)], (value, step = 0) => (value >= step ? 1 : 0)),
     CONVERT: fn([number, text, text], convert),
-    ERF: fn([number, optional(number)], (low, high) => (high === undefined ? erf(low) : low > 1 && high > 1 ? erfc(low) - erfc(high) : erf(high) - erf(low))),
+    ERF: fn([number, optional(said)], (low, high) => (high === undefined ? erf(low) : low > 1 && high > 1 ? erfc(low) - erfc(high) : erf(high) - erf(low))),
     ERFC: fn([number], erfc),
     'ERFC.PRECISE': fn([number], erfc),
     'ERF.PRECISE': fn([number], erf),

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { readFormula, writeFormula } from './formula.ts';
+import { readFormula, writeFormula, writeReadable } from './formula.ts';
 
 test.each([
   ['SUM(A1:B2)', 'SUM(A1:B2)'],
@@ -55,4 +55,24 @@ test('ranges without what is empty at their ends', () => {
 
 test('functions of Excel 2007 lose a prefix that others gave them', () => {
   expect(readFormula('_xlfn.IFERROR(A1,_xlfn.SUMIFS(A:A,B:B,1))')).toBe('IFERROR(A1,SUMIFS(A:A,B:B,1))');
+});
+
+test.each([
+  ['FACT()'], ['ROW((SUM(1),C1:C2))'], ['COUNTIF({1,2},">1")'], ['COUNTIF(A1:A3*2,1)'], ['RANK(1,{1,2})'], ['SUMIFS(A:A,B:B)'], ['IFS(1,2,3)'], ['1E+309'], ['{1,2;3}'], ['SUM(1'], ['SUM(FACT(),"say ""hi""")'],
+])('Excel would not open a file with %s, so that is a text in it, and a formula here again', (formula) => {
+  const told: string[] = [], file = writeReadable(formula, undefined, (what) => told.push(what));
+  expect(file).toMatch(/^_xludf\.DUMMYFUNCTION\("/);
+  expect(told).toEqual([formula]);
+  expect(readFormula(file)).toBe(formula);
+});
+
+test.each([
+  ['COUNTIF(A1:A3,">1")'], ['COUNTIF(OFFSET(A1,0,0,3),1)'], ['COUNTIF((A1:A3,B1:B3),1)'], ['COUNTIF(#REF!,1)'], ['COUNTIF(Prices,1)'], ['RANK(A1,A1:A9)'], ['SUM(1,)'], ['ROW()'], ['SUMIFS(A:A,B:B,1,C:C,2)'],
+  ['NOTHERE()'], ['IF(A1>0,"a","b")'], ['1E-300'],
+])('and leaves %s as it is', (formula) => expect(writeReadable(formula)).toBe(formula));
+
+test('a text of more than 255 characters is written as several', () => {
+  const text = 'ab'.repeat(200), file = writeReadable(`LEN("${text}")`);
+  expect(file).toMatch(/^LEN\(\("(ab){60}"&"/);
+  expect(file.replaceAll('"&"', '')).toBe(`LEN(("${text}"))`);
 });

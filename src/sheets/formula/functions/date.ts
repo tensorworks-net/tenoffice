@@ -100,6 +100,7 @@ function workdayAfter(at: At, from: number, count: number, free: Value, off: Res
   if (isError(ends)) return ends;
   if (isError(days)) return days;
   if (from < 0) return NUM;
+  if (count === 0) return Math.floor(from);
   if (ends.every(Boolean)) return VALUE;
   const step = Math.sign(count);
   let day = Math.floor(from), left = Math.abs(count);
@@ -171,7 +172,7 @@ export const functions: Functions = {
   }),
   DATEVALUE: fnAt([text], (at, source) => {
     const found = readNumber(source, at.book.date1904);
-    return found && isDateFormat(found.format) && !/^\[?h/.test(found.format!) ? Math.floor(found.value) : VALUE;
+    return found && isDateFormat(found.format) ? Math.floor(found.value) : VALUE; // of a time alone it is 0
   }),
   TIMEVALUE: fnAt([text], (at, source) => {
     const found = readNumber(source, at.book.date1904);
@@ -231,7 +232,7 @@ export const functions: Functions = {
     NETWORKDAYS: fnAt([number, number, omittable(raw), optional(raw)], (at, from, to, off, week) => workdaysBetween(at, from, to, pattern(week, at), off)),
     'NETWORKDAYS.INTL': fnAt([number, number, omittable(any), omittable(raw)], (at, from, to, free = 1, off) => workdaysBetween(at, from, to, free, off)),
     WORKDAY: fnAt([number, number, omittable(raw)], (at, from, count, off) => workdayAfter(at, from, Math.floor(count), 1, off)),
-    'WORKDAY.INTL': fnAt([number, number, omittable(any), omittable(raw)], (at, from, count, free = 1, off) => workdayAfter(at, from, Math.floor(count), free, off)),
+    'WORKDAY.INTL': fnAt([number, number, omittable(any), omittable(raw)], (at, from, count, free = 1, off) => (Math.floor(count) === 0 && from >= 0 ? Math.floor(from) : workdayAfter(at, from, Math.floor(count), free, off))),
   }),
 };
 

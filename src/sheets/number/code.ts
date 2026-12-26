@@ -81,6 +81,7 @@ const SIGNS = { '.': 'point', ',': 'comma', '%': 'percent', '/': 'slash', '@': '
 
 function parseSection(source: string): Section {
   const section: Partial<Mutable<Section>> = {}, parts: Part[] = [];
+  let hasColon = false;
   // Thai Excel's 't' before digits asks for Thai ones.
   if (/^t[0#?]/i.test(source)) {
     section.digits = 0x0d;
@@ -92,6 +93,7 @@ function parseSection(source: string): Section {
     else if (escaped !== undefined || other !== undefined) {
       parts.push({ type: 'literal', text: (escaped ?? other)! });
       if (other && REFUSED.test(source.slice(index))) section.refused = true;
+      hasColon ||= other === ':';
     }
     else if (pad !== undefined) parts.push({ type: 'pad', text: pad });
     else if (fill !== undefined) parts.push({ type: 'fill', text: fill });
@@ -112,6 +114,7 @@ function parseSection(source: string): Section {
     if (digits > parted.reduce((a, b) => a + b, 0) || Math.max(0, ...parted) > 3) section.refused = true;
     return { ...section, kind, parts: shown };
   }
+  if (hasColon) section.refused = true;      // it is for times alone: 0\:00 has one between digits
   return { ...section, kind, parts: kind === 'text' || kind === 'general' ? parts : numberParts(parts, kind) };
 }
 

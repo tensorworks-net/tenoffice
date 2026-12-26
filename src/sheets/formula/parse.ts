@@ -5,6 +5,7 @@ import type { ErrorCode } from '../model.ts';
 import { parseArea, scanPrefix, type SheetPrefix } from '../refs.ts';
 import type { BinaryOperator, CallNode, Constant, Node, TableNode, TablePart } from './ast.ts';
 import { bracketsEnd, tokenize, type Token, type TokenizeOptions } from './tokens.ts';
+import { numberOf } from './input.ts';
 import { isTooMuch } from './values.ts';
 
 export class FormulaError extends Error {
@@ -77,7 +78,7 @@ class Parser {
   }
 
   #finite(text: string): number {
-    const value = Number(text);
+    const value = numberOf(text);
     if (value === Infinity) {
       this.#index--;
       this.#fail('The number is too large');

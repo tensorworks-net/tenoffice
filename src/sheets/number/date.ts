@@ -11,6 +11,14 @@ export function formatDate(
   value: number, section: Section, locale: string, date1904: boolean,
 ): { readonly sign: string; readonly parts: readonly (string | undefined)[] } | undefined {
   const { parts } = section;
+  // All hours alone, or all minutes or seconds, are a number like others.
+  const isOutside = value >= LAST_DAY || (value < 0 && !date1904), all = parts.filter(({ type }) => type !== 'literal');
+  if (isOutside && all.length === 1 && all[0]!.type === 'elapsed') {
+    const { text } = all[0]!, exact = Math.abs(value) * { h: 24, m: 1440, s: 86_400 }[text[0] as 'h'], whole = text[0] === 's' ? Math.round(exact) : Math.floor(exact);
+    const [digits, power] = whole.toExponential(14).split('e') as [string, string];
+    const shown = (whole < 1e15 ? String(whole) : digits.replace('.', '').padEnd(Number(power) + 1, '0')).padStart(text.length, '0');
+    return { sign: value < 0 ? '-' : '', parts: parts.map(({ type }) => (type === 'elapsed' ? shown : undefined)) };
+  }
   // Negative times are something only in the 1904 system.
   if (value >= LAST_DAY || (value < 0 && !date1904)) return undefined;
   const size = Math.abs(value);

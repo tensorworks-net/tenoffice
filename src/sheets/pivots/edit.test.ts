@@ -6,7 +6,7 @@ import { deleteCells } from '../edit/structure.ts';
 import { enterValue } from '../edit/enter.ts';
 import { environment } from '../layout/testing.ts';
 import type { Workbook } from '../model.ts';
-import { parseRange } from '../refs.ts';
+import { parseRange, rangeName } from '../refs.ts';
 import type { NewPivot } from './create.ts';
 import { changePivot, createPivot, pivotAt, refreshPivot, type PivotCommand } from './edit.ts';
 
@@ -346,4 +346,10 @@ test('a table with more lines than a sheet has rows is refused before it is made
   const all = ['A', 'B', 'C'].map((field) => ({ field, showEmpty: true }));
   expect(createPivot(large, at, { source: 'Data!A1:C2001', rows: all, values: ['C'] })).toMatchObject({ ops: [], problem: 'size' });
   expect(createPivot(large, at, { source: 'Data!A1:C2001', rows: ['A'], values: ['C'] }).problem).toBeUndefined();
+});
+
+test('a table whose header is not shown has the names of its columns all the same', () => {
+  const [table] = data.sheets[1]!.tables!, { top, ...area } = parseRange(table!.range)!;
+  const bare = applyAll(data, [{ path: ['sheets', 1, 'tables', 0], set: { ...table!, header: false, range: rangeName({ ...area, top: top + 1 }) } }]);
+  expect(cells(made({ rows: ['Region'], values: ['Price'] }, bare))).toEqual(cells(made({ rows: ['Region'], values: ['Price'] })));
 });

@@ -175,14 +175,18 @@ export const firstCell = <T>(param: Param<T>): Param<T> => ({
 export const noLogical = <T>(param: Param<T>): Param<T> =>
   ({ ...param, convert: (result, at) => (typeof single(result) === 'boolean' ? VALUE : param.convert(result, at)) });
 
-// Functions that came with the Analysis ToolPak want numbers: a logical value is none, and leaving something out is #N/A.
+// What cannot be left out by a comma alone.
+export const present = <T>(param: Param<T>): Param<T> => ({ ...param, convert: (result, at) => (result === undefined ? VALUE : param.convert(result, at)) });
+
+// Functions that came with the Analysis ToolPak want numbers: a logical value is none, and leaving something out is #N/A
+// unless it need not be there.
 export const strict = <T>(param: Param<T>): Param<T> => {
   if (param.convert === logical.convert || param.emptyIsAbsent) return param;
   const { convert } = noLogical(param);
-  return { ...param, convert: (result, at) => (result === undefined ? NA : convert(result, at)) };
+  return { ...param, ...(param.optional && param.emptyIsAbsent === undefined && { emptyIsAbsent: true }), convert: (result, at) => (result === undefined ? NA : convert(result, at)) };
 };
 export const toolPak = (functions: Functions): Functions => Object.fromEntries(Object.entries(functions).map(([name, definition]) =>
-  [name, { ...definition, params: definition.params.map(strict), ...(definition.rest && { rest: definition.rest.map(strict) }) }]));
+  [name, { ...definition, params: definition.params.map(strict), ...(definition.rest && { rest: definition.rest.map((param) => ({ ...strict(param), emptyIsAbsent: true })) }) }]));
 
 export function toMatrix(result: Result, at: At): Matrix | CellError {
   if (result instanceof Matrix) return result;

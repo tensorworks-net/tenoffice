@@ -86,6 +86,8 @@ function digitsOf(value: number, decimals: number): [whole: string, fraction?: s
   return [digits.replace('.', '').padEnd(Number(power) + 1, '0'), '0'.repeat(decimals)];
 }
 
+const DOUBLE = /[\ud800-\udbff]/;
+const LONGEST_NUMBER = 255;
 function fixed(value: number, digits: number, plain: boolean): string {
   const rounded = roundTo(value, digits);
   const [whole, fraction] = digitsOf(Math.abs(rounded), Math.min(100, Math.max(0, digits)));
@@ -109,7 +111,7 @@ function baht(value: number): string {
   return (value < 0 ? 'ลบ' : '') + (bahts || rest ? bahts + (rest || 'ถ้วน') : 'ศูนย์บาทถ้วน');
 }
 
-function numberValue(source: string, decimal = '.', group = ','): number | CellError {
+function numberValue(date1904: boolean, source: string, decimal = '.', group = ','): number | CellError {
   const point = decimal[0], comma = group[0];
   if (point === undefined || comma === undefined || point === comma) return VALUE;
   let plain = source.replace(/[ \t\r\n]/g, '');
@@ -121,7 +123,8 @@ function numberValue(source: string, decimal = '.', group = ','): number | CellE
   const percents = plain.match(/(?<!%)%*$/)![0].length;
   plain = plain.slice(0, plain.length - percents);
   if (plain === '') return 0;
-  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(plain)) return VALUE;
+  // Also '(5)', '$5', dates and times, as VALUE reads them.
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(plain)) return (percents ? undefined : readNumber(plain, date1904)?.value) ?? VALUE;
   return Number(plain) / 100 ** percents;
 }
 
@@ -196,13 +199,15 @@ const replaceAt = (source: string, found: RegExp, index: number, other: string):
 const dollar = fn([number, omittable(integer)], (value, digits = 2) => {
   if (digits > 127) return VALUE;
   const amount = fixed(value, digits, false);
+  if (amount.length > LONGEST_NUMBER) return VALUE;
   return amount.startsWith('-') ? `($${amount.slice(1)})` : `$${amount}`;
 });
 
 export const functions: Functions = {
   LEN: fn([text], (source) => source.length),
-  LEFT: fn([text, optional(integer)], (source, count = 1) => (count < 0 ? VALUE : source.slice(0, count))),
-  RIGHT: fn([text, optional(integer)], (source, count = 1) => (count < 0 ? VALUE : count === 0 ? '' : source.slice(-count))),
+  // These do not take a character apart that is two in a text, as MID does.
+  LEFT: fn([text, optional(integer)], (source, count = 1) => (count < 0 ? VALUE : DOUBLE.test(source) ? [...source].slice(0, count).join('') : source.slice(0, count))),
+  RIGHT: fn([text, optional(integer)], (source, count = 1) => (count < 0 ? VALUE : count === 0 ? '' : DOUBLE.test(source) ? [...source].slice(-count).join('') : source.slice(-count))),
   MID: fn([text, integer, integer], (source, start, count) => (start < 1 || count < 0 ? VALUE : source.slice(start - 1, start - 1 + count))),
   LENB: fn([text], bytesOf),
   LEFTB: fn([text, optional(integer)], (source, count = 1) => (count < 0 ? VALUE : byteSlice(source, 0, count))),
@@ -262,17 +267,21 @@ export const functions: Functions = {
     if (typeof value === 'boolean') return VALUE;
     return toNumber(value, at.book.date1904);
   }),
-  NUMBERVALUE: fn([text, omittable(text), omittable(text)], numberValue),
+  NUMBERVALUE: fnAt([text, omittable(text), omittable(text)], (at, ...args) => numberValue(at.book.date1904, ...args)),
   TEXT: fnAt([scalar, text], (at, value, format) => {
     const { date1904 } = at.book;
     const number = typeof value === 'string' ? readNumber(value, date1904)?.value ?? value : value ?? 0;
     if (format === '') return '';
     if (parseNumberCode(format).sections.some(({ refused }) => refused)) return VALUE;
     const shown = formatValue(number, format, { date1904 });
+    if (typeof number === 'number' && shown.text.length > LONGEST_NUMBER) return VALUE;
     if (!shown.overflow) return shown.text;
     return isDateCode(format) ? VALUE : formatValue(number).text; // it has only sections for other numbers: [<10]
   }),
-  FIXED: fn([number, omittable(integer), optional(logical)], (value, digits = 2, plain = false) => (digits > 127 ? VALUE : fixed(value, digits, plain))),
+  FIXED: fn([number, omittable(integer), optional(logical)], (value, digits = 2, plain = false) => {
+    const shown = digits > 127 ? '' : fixed(value, digits, plain);
+    return shown && shown.length <= LONGEST_NUMBER ? shown : VALUE;
+  }),
   DOLLAR: dollar,
   USDOLLAR: dollar,
   BAHTTEXT: fn([number], baht),

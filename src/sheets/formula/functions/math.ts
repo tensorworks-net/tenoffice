@@ -2,11 +2,9 @@
 import type { CellError } from '../../model.ts';
 import { power } from '../operators.ts';
 import { roundTo, scaled } from '../shown.ts';
-import {
-  arrayNumbers, type At, eachValue, fn, type Functions, integer, logical, matrix, number, numbers, omittable, optional, type Param, raw, rawArray, reference, scalar, text, toMatrix, toolPak, totals, variadic, variadicAt,
-} from '../signature.ts';
+import { arrayNumbers, type At, eachValue, fn, type Functions, integer, logical, matrix, number, numbers, omittable, optional, type Param, raw, rawArray, reference, scalar, text, toMatrix, toolPak, totals, variadic, variadicAt, present } from '../signature.ts';
 import { orNothing, toNumber } from '../coerce.ts';
-import { areaSize, DIV0, isError, Matrix, NA, NUM, Reference, type Result, VALUE, type Value } from '../values.ts';
+import { areaSize, DIV0, isError, Matrix, NA, NUM, Reference, type Result, VALUE, type Value, CALC } from '../values.ts';
 import { eliminate, inverse, matrixOf, multiply, numbersOf } from './linear.ts';
 import * as series from './series.ts';
 import { pairsOf } from './statistics.ts';
@@ -174,7 +172,7 @@ function productSum(matrices: readonly Matrix[]): number | CellError {
   return beyond ? total + beyond * at(first.rows - 1, first.columns - 1) : total;
 }
 
-const pairs = (add: (x: number, y: number) => number) => fn([matrix, matrix], (xs, ys) => {
+const pairs = (add: (x: number, y: number) => number) => fn([present(matrix), present(matrix)], (xs, ys) => {
   if (xs.size !== ys.size) return NA;
   const both = pairsOf(xs, ys);
   return isError(both) ? both : both.x.length ? both.x.reduce((total, x, i) => total + add(x, both.y[i]!), 0) : DIV0;
@@ -295,7 +293,7 @@ export const functions: Functions = {
   COLOR: fn([integer, integer, integer, optional(integer)], (red, green, blue, alpha = 0) =>
     ([red, green, blue, alpha].some((part) => part < 0 || part > 255) ? VALUE : alpha * 2 ** 24 + red * 65_536 + green * 256 + blue)),
   SUM: variadic([], totals, (...all) => orNothing(all.reduce((total, { sum }) => total + sum, 0), all.findLast(({ count }) => count)?.last ?? 0)),
-  PRODUCT: variadic([], numbers, (...lists) => series.product(lists.flat())),
+  PRODUCT: variadic([], { ...numbers, convert: (result, at) => (result === undefined ? [] : numbers.convert(result, at)) }, (...lists) => series.product(lists.flat())),
   SUMSQ: variadic([], numbers, (...lists) => lists.flat().reduce((total, value) => total + value * value, 0)),
   SUMPRODUCT: variadic([], matrix, (...matrices) => productSum(matrices)),
   SUMX2MY2: pairs((x, y) => x * x - y * y),
@@ -345,6 +343,7 @@ export const functions: Functions = {
 
   SEQUENCE: fn([omittable(integer), omittable(integer), omittable(number), omittable(number)], (rows = 1, columns = 1, start = 1, step = 1) => {
     if (rows < 0 || columns < 0) return VALUE;
+    if (!rows || !columns) return CALC;
     return Matrix.build(rows, columns, (row, column) => start + (row * columns + column) * step);
   }),
   RAND: fn([], () => Math.random(), { volatile: true }),
@@ -367,16 +366,20 @@ export const functions: Functions = {
     }),
     MULTINOMIAL: variadic([], wholes, (...lists) => {
       let result = 1, total = 0;
-      for (const n of lists.flat()) {
+      if (series.sum(lists.flatMap((list) => list ?? [])) > 170) return NUM; // it goes by factorials
+      for (const n of lists.flatMap((list) => list ?? [])) {
         const ways = combinations((total += n), n);
         if (typeof ways !== 'number') return ways;
         result *= ways;
       }
       return result;
     }),
-    GCD: variadic([], wholes, (...lists) => (lists.flat().length ? lists.flat().reduce(gcd, 0) : VALUE)),
+    GCD: variadic([], wholes, (...lists) => {
+      const list = lists.flatMap((one) => one ?? []);
+      return list.length ? list.reduce(gcd, 0) : VALUE;
+    }),
     LCM: variadic([], wholes, (...lists) => {
-      const list = lists.flat();
+      const list = lists.flatMap((one) => one ?? []);
       const least = list.includes(0) ? 0 : list.reduce((a, b) => (a / gcd(a, b)) * b, 1);
       return !list.length ? VALUE : least > 2 ** 53 ? NUM : least;
     }),

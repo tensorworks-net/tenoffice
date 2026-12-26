@@ -56,6 +56,9 @@ describe('rows and columns', () => {
     expect(insertLines(full, at('A1'), 'rows').ops).toEqual([]);
     expect(insertLines(workbook([sheet('S')]), at('A:A'), 'rows').ops).toEqual([]); // as many as there are
     expect(insertLines(array, at('A2'), 'rows').ops).toEqual([]);
+    const whole = workbook([sheet('S', { C1: { formula: 'B:B', array: 'C:C' } })]);
+    expect(insertLines(whole, at('A1'), 'rows').ops).toEqual([]);
+    expect(insertLines(whole, at('A1'), 'columns').ops).not.toEqual([]);
     expect(deleteLines(array, at('A2'), 'rows').ops).toEqual([]);
     expect(deleteLines(array, at('A1:A3'), 'rows').ops).not.toEqual([]);
   });

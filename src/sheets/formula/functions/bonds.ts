@@ -26,6 +26,7 @@ interface Period {
   readonly length: number;                 // in days
   readonly passed: number;                 // days since the last coupon
   readonly left: number;                   // days until the next one
+  readonly apart: number;                  // the same, counted from one day to the other
 }
 
 const daysBetween = (from: number, to: number, basis: Basis, date1904: boolean): number => {
@@ -44,7 +45,7 @@ function periodOf({ settlement, maturity, frequency, basis, date1904 }: Terms): 
   const previous = stepped(maturity, -(count + 1) * months, date1904), next = stepped(maturity, -count * months, date1904);
   const length = lengthOf(previous, next, frequency, basis);
   const passed = daysBetween(previous, settlement, basis, date1904);
-  return { previous, next, count: count + 1, length, passed, left: basis === 0 || basis === 4 ? length - passed : next - settlement };
+  return { previous, next, count: count + 1, length, passed, left: basis === 0 || basis === 4 ? length - passed : next - settlement, apart: basis === 0 ? length - passed : daysBetween(settlement, next, basis, date1904) };
 }
 
 const isFrequency = (value: number): boolean => value === 1 || value === 2 || value === 4;
@@ -179,7 +180,7 @@ export const functions: Functions = toolPak({
     return basis === 1 ? toSerial(year, month + 12 / frequency, day, date1904) - previous : length;
   }),
   COUPDAYBS: coupon(({ passed }) => passed),
-  COUPDAYSNC: coupon(({ left }) => left),
+  COUPDAYSNC: coupon(({ apart }) => apart),
 
   PRICE: fnAt([integer, integer, number, number, number, integer, optional(integer)], (at, settlement, maturity, rate, yearly, redemption, frequency, basis = 0) => {
     const terms = priced(at, settlement, maturity, frequency, basis);
@@ -238,13 +239,13 @@ export const functions: Functions = toolPak({
     }),
 
   AMORLINC: fnAt([number, integer, integer, number, integer, number, optional(integer)], (at, cost, purchased, first, salvage, period, rate, basis = 0) => {
-    if (!isBasis(basis) || !isPlace(purchased) || !isPlace(first) || purchased > first || rate <= 0 || salvage > cost || period < 0) return NUM;
+    if (!isBasis(basis) || !isPlace(purchased) || !isPlace(first) || purchased > first || rate <= 0 || cost <= 0 || salvage < 0 || salvage > cost || period < 0) return NUM;
     const each = cost * rate, start = each * yearFraction(purchased, first, basis, at.book.date1904);
     const left = cost - salvage - start, whole = Math.floor(left / each);
     return period === 0 ? start : period <= whole ? each : period === whole + 1 ? Math.max(0, left - each * whole) : 0;
   }),
   AMORDEGRC: fnAt([number, integer, integer, number, integer, number, optional(integer)], (at, cost, purchased, first, salvage, period, rate, basis = 0) => {
-    if (!isBasis(basis) || !isPlace(purchased) || !isPlace(first) || purchased > first || rate <= 0 || salvage > cost || period < 0) return NUM;
+    if (!isBasis(basis) || !isPlace(purchased) || !isPlace(first) || purchased > first || rate <= 0 || cost <= 0 || salvage < 0 || salvage > cost || period < 0) return NUM;
     const life = 1 / rate, share = rate * (life < 3 ? 1 : life < 5 ? 1.5 : life <= 6 ? 2 : 2.5);
     const round = (value: number): number => Math.floor(value + 0.5);
     let amount = round(yearFraction(purchased, first, basis, at.book.date1904) * share * cost), left = cost - amount;

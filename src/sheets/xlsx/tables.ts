@@ -7,7 +7,7 @@ import {
   type Fields,
 } from './fields.ts';
 import { readFilter, readSort, writeFilter, writeSort, type Differentials } from './filters.ts';
-import { readFormula, writeFormula } from './formula.ts';
+import { readFormula, writeReadable } from './formula.ts';
 
 type Column = SheetTable['columns'][number];
 
@@ -142,8 +142,8 @@ export function writeTable(
     const element = xml(
       'x:tableColumn',
       { id: ids[i], ...writeFields(column, COLUMN), ...Object.fromEntries(numbers) },
-      formula !== undefined && xml('x:calculatedColumnFormula', null, escape(writeFormula(formula, table.name))),
-      totalsFormula !== undefined && xml('x:totalsRowFormula', null, escape(writeFormula(totalsFormula, table.name))),
+      formula !== undefined && xml('x:calculatedColumnFormula', null, escape(writeReadable(formula, table.name))),
+      totalsFormula !== undefined && xml('x:totalsRowFormula', null, escape(writeReadable(totalsFormula, table.name))),
     );
     return rest ? mergeExtra(element, { name: 'extra', attributes: {}, children: [rest] }) : element;
   });

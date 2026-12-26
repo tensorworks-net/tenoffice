@@ -57,6 +57,12 @@ test(`${RUNS} random sessions leave a document`, () => {
   }
 }, TIME);
 
+// In the order of the document: by the offsets that lead to the text where the two part.
+function comesBefore(a: TextPosition, b: TextPosition): boolean {
+  const [one, other] = [a, b].map(({ path, offset }) => [...path, offset]) as [(string | number)[], (string | number)[]], at = one.findIndex((key, i) => key !== other[i]);
+  return at < 0 || Number(one[at]) < Number(other[at]); // one that ends there is before the table that the other is in
+}
+
 const withoutEmpty = (text: string): string => text.replace(/^\n+/, '').replace(/\n+/g, '\n');
 
 // What a command does on text without a mark is what it does on the same with those marks.
@@ -69,7 +75,9 @@ test(`${RUNS * 10} commands on what several people have left`, () => {
     const same = samePath(somewhere.anchor.path, somewhere.focus.path), text = textOf(left, somewhere.focus.path), [from, to] = [somewhere.anchor.offset, somewhere.focus.offset].sort((a, b) => a - b) as [number, number];
     const selection = !same ? somewhere : from === to ? caret(somewhere.focus.path, settle(text, from) ?? from) : select(somewhere.focus.path, from, to);
     const move = (position: TextPosition, side: -1 | 1): TextPosition => ops.reduce((at, op) => mapPosition(at, op, side)!, position);
-    const meantAt = { anchor: move(selection.anchor, isCaret(selection) ? -1 : 1), focus: move(selection.focus, -1) };
+    // What begins the stretch is after the mark there, and what ends it before.
+    const isBackward = !same && comesBefore(selection.focus, selection.anchor), sides = isCaret(selection) ? [-1, -1] as const : isBackward ? [-1, 1] as const : [1, -1] as const;
+    const meantAt = { anchor: move(selection.anchor, sides[0]), focus: move(selection.focus, sides[1]) };
     const label = `seed ${seed}: ${name} at ${told(selection)} of ${JSON.stringify(shown(left))}`;
     // Done, and recorded as a change that is accepted, and that is rejected.
     const run = (document: WordDocument, selection: TextSelection): string[] => {

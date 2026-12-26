@@ -255,7 +255,8 @@ export function dataOf(workbook: Workbook, cache: PivotCache, context: PivotEdit
     : readRecords(cache, recordsReader(parseXml(cache.xml), workbook.calculation.date1904));
 }
 
-function hasNames({ sheets }: Workbook, { sheet, range }: SourcePlace): boolean {
+function hasNames({ sheets }: Workbook, { sheet, range, names: given }: SourcePlace): boolean {
+  if (given) return true;
   const names = sheets[sheet]!.grid.cells({ ...range, bottom: range.top });
   return [...names].some(([, , { value, formula }]) => value !== undefined || formula !== undefined);
 }

@@ -4,7 +4,7 @@ import { solveFor, solveFromZero } from '../numeric/quantile.ts';
 import {
   betaShares, binomialDensity, gamma, gammaShares, logGamma, normalDensity, normalQuantile, normalShare, poissonDensity,
 } from '../numeric/special.ts';
-import { type Functions, fn, logical, matrix, number, numbers, optional, type Param } from '../signature.ts';
+import { type Functions, fn, logical, matrix, number, numbers, optional, type Param, present } from '../signature.ts';
 import { DIV0, isError, type Matrix, NA, NUM } from '../values.ts';
 import * as series from './series.ts';
 import { pairsOf } from './statistics.ts';
@@ -114,6 +114,7 @@ const fInverse = (p: number, d1: number, d2: number, fromEnd: boolean): Answer =
 const MOST_TRIALS = 2 ** 31 - 2;
 const binomial = (k: number, n: number, p: number, cumulative: boolean): Answer => {
   if (k < 0 || k > n || n > MOST_TRIALS || !isShare(p)) return NUM;
+  if (p === 1 && k === 0 && n > 0 && !cumulative) return NUM; // it takes a logarithm of nothing
   return !cumulative ? binomialDensity(k, n, p) : k === n ? 1 : betaShares(k + 1, n - k, p).upper;
 };
 const binomialRange = (n: number, p: number, from: number, to = from): Answer => {
@@ -139,7 +140,8 @@ const negativeBinomial = (failures: number, successes: number, p: number, cumula
   return cumulative ? betaShares(successes, failures + 1, p).lower : (successes / (successes + failures)) * binomialDensity(successes, successes + failures, p);
 };
 function hypergeometric(k: number, drawn: number, marked: number, total: number, cumulative: boolean): Answer {
-  if (k < 0 || drawn < 0 || marked < 0 || total <= 0 || drawn > total || marked > total || k > Math.min(drawn, marked)) return NUM;
+  if (k < 0 || drawn < 0 || marked < 0 || total <= 0 || drawn > total || marked > total) return NUM;
+  if (k > Math.min(drawn, marked)) return cumulative ? 1 : 0;
   const least = Math.max(0, drawn + marked - total);
   if (k < least) return 0;
   // Three binomial chances with the same p in place of factorials.
@@ -211,6 +213,7 @@ function zTest(list: readonly number[], x: number, known?: number): Answer {
   const spread = known ?? series.deviation(list);
   if (!list.length) return NA;
   if (typeof spread !== 'number') return spread;
+  if (list.length === 1) return DIV0;
   if (spread <= 0) return known === undefined ? DIV0 : NUM;
   return normalShare(-((series.sum(list) / list.length - x) / (spread / Math.sqrt(list.length))));
 }
@@ -312,10 +315,10 @@ export const functions: Functions = {
   'HYPGEOM.DIST': fn([integer, integer, integer, integer, logical], hypergeometric),
   HYPGEOMDIST: fn([integer, integer, integer, integer, optional(logical)], (k, drawn, marked, total, cumulative = false) => hypergeometric(k, drawn, marked, total, cumulative)),
 
-  'T.TEST': fn([matrix, matrix, integer, integer], tTest),
-  TTEST: fn([matrix, matrix, integer, integer], tTest),
-  'F.TEST': fn([numbers, numbers], fTest),
-  FTEST: fn([numbers, numbers], fTest),
+  'T.TEST': fn([present(matrix), present(matrix), integer, integer], tTest),
+  TTEST: fn([present(matrix), present(matrix), integer, integer], tTest),
+  'F.TEST': fn([present(numbers), present(numbers)], fTest),
+  FTEST: fn([present(numbers), present(numbers)], fTest),
   'CHISQ.TEST': fn([matrix, matrix], chiSquareTest),
   CHITEST: fn([matrix, matrix], chiSquareTest),
   'Z.TEST': fn([numbers, number, optional(number)], zTest),

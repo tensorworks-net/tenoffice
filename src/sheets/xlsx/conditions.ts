@@ -8,7 +8,7 @@ import {
   escape, escapeInline, flag, flagOn, integer, isYes, readColor, readFields, refs, textElement, unescape, words, writeColor,
   writeFields, type Fields,
 } from './fields.ts';
-import { readFormula, writeFormula } from './formula.ts';
+import { readFormula, writeReadable } from './formula.ts';
 import { readDifferential, writeDifferential } from './styles.ts';
 
 export const CONDITIONS = '{78C0D931-6437-407d-A8EE-F0AAD7539E65}';
@@ -288,7 +288,7 @@ function writeRule(
   return xml(
     `${prefix}:cfRule`,
     { type, ...attributes, ...ownAttributes(rule) },
-    formulas.map((formula) => textElement(prefix === 'x' ? 'x:formula' : 'xm:f', writeFormula(formula))),
+    formulas.map((formula) => textElement(prefix === 'x' ? 'x:formula' : 'xm:f', writeReadable(formula))),
     writeLooks(rule, prefix),
     ends,
   );
@@ -311,7 +311,7 @@ const TEXT_OPERATORS = {
 function writeLooks(rule: ConditionalRule, prefix: 'x' | 'x14'): XmlElement | undefined {
   const threshold = ({ type, value, exclusive }: Threshold): XmlElement => {
     const plain = prefix === 'x' && type.startsWith('auto') ? (type === 'autoMin' ? 'min' : 'max') : type,
-      text = value === undefined ? undefined : escape(writeFormula(value));
+      text = value === undefined ? undefined : escape(writeReadable(value));
     return prefix === 'x'
       ? xml('x:cfvo', { type: THRESHOLDS.write(plain), val: text, gte: exclusive ? false : undefined })
       : xml(

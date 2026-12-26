@@ -22,7 +22,7 @@ import { writePeople } from './comments.ts';
 import { mergeExtra, parseExtra, sorted, writeExtensions } from './extra.ts';
 import { writeExternal } from './externals.ts';
 import { escape, escapeInline, writeFields } from './fields.ts';
-import { writeFormula } from './formula.ts';
+import { writeReadable } from './formula.ts';
 import { withDynamic } from './metadata.ts';
 import { picturesInCells } from './read.ts';
 import { RICH_PARTS, RichValues } from './rich-values.ts';
@@ -171,7 +171,7 @@ export async function writePackage(
   const styles = new StyleWriter(workbook),
     strings: SharedString[] = [],
     stringNumbers = new Map<string | RichText, number>();
-  let count = 0;
+  let count = 0, unreadable = 0;
   const metadataPart = Object.entries(kept).find(([, { type: kind }]) => kind.includes('heetMetadata'))?.[0];
   const keptMetadata = metadataPart === undefined ? undefined : target.read(file, metadataPart);
   let dynamic: ReturnType<typeof withDynamic> | undefined;
@@ -210,6 +210,9 @@ export async function writePackage(
     },
     dynamicIndex: () => (dynamic ??= withDynamic(keptMetadata)).index,
     keepsMetadata: metadataPart !== undefined,
+    onUnreadable: (formula) => {
+      if (!unreadable++) onWarning?.({ message: `Excel cannot read the formula ${formula.slice(0, 100)}: it shows only its value there` });
+    },
     onLongText: (length) =>
       onWarning?.({ message: `A text of ${length} characters was cut: Excel has room for 32,767 in a cell` }),
   };
@@ -416,7 +419,7 @@ export function writeNames({ names, sheets }: Workbook): XmlElement[] {
         xml(
           'x:definedName',
           { ...writeFields(name, NAME), localSheetId, ...(macro && !extra && { xlm: true }) },
-          escape(writeFormula(formula)),
+          escape(writeReadable(formula)),
         ),
         extra,
       ),
