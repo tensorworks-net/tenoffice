@@ -12,7 +12,7 @@ import { KnownWidths, type WordWidths } from './known-widths.ts';
 import { provide } from './extras.ts';
 import { OFFICE_DATA_MORE } from './office-data-more.ts';
 import { OFFICE_PAIRS_MORE } from './office-pairs-more.ts';
-import { officeFont, type OfficeFont } from './office-fonts.ts';
+import { averageOfOffice, officeFont, type OfficeFont } from './office-fonts.ts';
 import { hasLetters, widthWith } from './letterings.ts';
 import { type Letters, lettersOf } from './office-letters.ts';
 import { FontError, openFonts } from './sfnt.ts';
@@ -204,6 +204,10 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
         const face = faceOf(font);
         face.measures ??= measuresOf(font, face, resolve(font.family), fileOf(font));
         return scaled(face.measures.heights, font.size, face.measures.eastAsian ? EAST_ASIAN_GAP : 0);
+      },
+      averageWidth(font) {
+        const measures = fileOf(font)?.measures, width = averageOfOffice({ ...font, family: names.measuredAs(font.family) }) ?? (measures && measures.averageWidth / measures.unitsPerEm);
+        return width && width * font.size;
       },
       ink(text, font) {
         setMode([], false);

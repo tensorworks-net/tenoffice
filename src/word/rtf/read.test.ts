@@ -382,9 +382,15 @@ test('where a table begins, with or without a style that says it otherwise', () 
   expect(indents()).toEqual([0, 0, 5, 10]); // tables of a document without any style for them begin a little further in
 });
 
-test('runs of blanks are widened, but not in files of Word 2002 and later', () => {
+test('runs of blanks are widened, in files of Word 2002 and later only if their styles begin with a font of East Asia', () => {
   const isWidened = (header: string): boolean => 'balanceSingleByteDoubleByteWidth' in read(' a', header).settings.compatibility;
   expect(['', '\\nolead', '\\dntblnsbdb', '\\stshfdbch0\\stshfloch0'].map(isWidened)).toEqual([true, true, false, false]);
+  const fonts = '{\\fonttbl{\\f0\\froman\\fcharset0 Times New Roman;}{\\f2\\fmodern\\fcharset128 MS Mincho;}}';
+  const asked = ['', '\\stshfdbch0', '\\stshfdbch2', '\\stshfdbch2\\dntblnsbdb'].map((words) => read(' a', `${words}${fonts}`)); // of Word 2021
+  expect(asked.map(({ settings, defaults }) => [settings.compatibility.balanceSingleByteDoubleByteWidth, settings.averageBlanks, defaults.character.font?.eastAsian]))
+    .toEqual([[true, true, undefined], [undefined, undefined, undefined], [true, undefined, 'MS Mincho'], [undefined, undefined, 'MS Mincho']]);
+  expect(asked.map((document) => readFile(write(document)).settings).map(({ compatibility, averageBlanks }) => [compatibility.balanceSingleByteDoubleByteWidth, averageBlanks]))
+    .toEqual([[true, true], [undefined, undefined], [true, undefined], [undefined, undefined]]);
 });
 
 test('the mark of a paragraph that says nothing of itself is not as the style has it', () => {

@@ -6,6 +6,7 @@ import type { CharacterProps, FontNames, ParagraphProps, TabStop } from '../../c
 import type { WordDocument } from '../model.ts';
 import { resolveParagraph, type Place, type ResolvedParagraph } from '../resolve/index.ts';
 import { AUTO, isAuto, NO_BORDER } from './values.ts';
+import type { Mutable } from './codec.ts';
 
 // ---- where nothing is said ----
 
@@ -131,7 +132,7 @@ function tabDifference(wanted: readonly TabStop[], below: readonly TabStop[] = [
 }
 
 // For what goes over nothing: a document's defaults.
-export const characterDefaults = (plain: CharacterProps): CharacterProps => {
+export const characterDefaults = (plain: CharacterProps): Mutable<CharacterProps> => {
   const { font = {}, size = 10, sizeComplex = size } = plain, { font: _, size: _1, sizeComplex: _2, ...rest } = characterDifference(plain, BARE);
   // The font and the sizes are said even if they are the usual ones, so that nobody has to know what these are.
   return { font, size, sizeComplex, ...rest };

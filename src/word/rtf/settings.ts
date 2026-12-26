@@ -1,11 +1,12 @@
 // What the control words at the start of a file say about the document as a whole.
 import { entryOf } from '../../core/entries.ts';
+import { scriptOfName } from '../../core/fonts/east-asian.ts';
 import { languageId, languageTag } from '../../core/text/languages.ts';
 import { isParagraph } from '../../core/text/text.ts';
 import type { SectionProps, Settings, WordDocument } from '../model.ts';
 import { flag, measure, reading, twipsOf, wordsOf, writeProps, type Codec, type Mutable, type ReadWord } from './codec.ts';
 import { compatibility, compatibilityOf, type RawCompatibility } from './compatibility.ts';
-import type { WriteContext } from './context.ts';
+import type { Font, WriteContext } from './context.ts';
 import { escapeRtf } from './output.ts';
 import { noteWords, PAGE_BORDERS, RTF_PAGE, type RawSection } from './section.ts';
 
@@ -93,14 +94,18 @@ export const DOCUMENT_WORDS: ReadonlyMap<string, ReadWord<RawDocument>> = wordsO
 export const NEW_DOCUMENT: RawDocument = { page: RTF_PAGE };
 
 const ROMAN = 'lowerRoman';
+const EAST_ASIAN_PAGES = new Set([932, 936, 949, 950, 1361]);
+export const isEastAsian = (font: Font | undefined): boolean => font !== undefined && (EAST_ASIAN_PAGES.has(font.codepage) || scriptOfName(font.name) !== undefined);
 
-export function settingsOf(raw: Raw, hasEndnotes: boolean): Settings {
+// `styleFont`: the font for East Asian text that all styles begin with, if the file names one.
+export function settingsOf(raw: Raw, hasEndnotes: boolean, styleFont?: Font): Settings {
   const {
-    page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, notesAtEnd: _6, tableStyle: _7, defaultTabSize = 36, compatibility: flags, modern, hasStyleFonts, endnotes, password, protection, ...rest
+    page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, notesAtEnd: _6, tableStyle: _7, defaultTabSize = 36, compatibility: flags, modern, styleFont: number, endnotes, password, protection, ...rest
   } = raw;
+  const compatibility = compatibilityOf({ ...(flags && { compatibility: flags }), ...(modern && { modern }) }, number === undefined || isEastAsian(styleFont));
   // Numbers of endnotes are 1, 2, 3 in RTF if it says nothing, and i, ii, iii elsewhere.
   const { format = 'decimal', ...others } = endnotes ?? {}, said = { ...others, ...(format !== ROMAN && { format }) }, notes = (hasEndnotes || endnotes) && Object.keys(said).length ? { endnotes: said } : {};
-  return { ...rest, ...(protection && { protection: { ...protection, ...(password && { extra: password }) } }), ...notes, defaultTabSize, compatibility: compatibilityOf({ ...(flags && { compatibility: flags }), ...(hasStyleFonts && { hasStyleFonts }), ...(modern && { modern }) }) };
+  return { ...rest, ...(protection && { protection: { ...protection, ...(password && { extra: password }) } }), ...notes, defaultTabSize, compatibility, ...(number === undefined && compatibility.balanceSingleByteDoubleByteWidth === true && { averageBlanks: true }) };
 }
 
 // What the document says holds for sections that say nothing.

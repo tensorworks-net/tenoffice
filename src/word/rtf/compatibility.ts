@@ -30,21 +30,21 @@ const NEW: Readonly<Record<string, string>> = {
 export interface RawCompatibility {
   readonly compatibility?: Flags;
   readonly modern?: ReadonlySet<string>;   // the words of NEW that are there
-  readonly hasStyleFonts?: boolean;        // \stshfdbch is there, as in files of Word 2002 and later: they leave runs of blanks as they are
+  readonly styleFont?: number;             // \stshfdbch, for East Asian text, as in files of Word 2002 and later: they widen blanks only if it is made for that
 }
 
 export const compatibility: Codec<RawCompatibility> = {
   words: Object.fromEntries([
     ...Object.entries(OLD).map(([word, name]): [string, ReadWord<RawCompatibility>] => [word, (props, value) => { if (value !== 0) props.compatibility = { ...props.compatibility, [name]: true }; }]),
     ...Object.keys(NEW).map((word): [string, ReadWord<RawCompatibility>] => [word, (props) => { props.modern = new Set(props.modern).add(word); }]),
-    ['stshfdbch', (props) => { props.hasStyleFonts = true; }],
+    ['stshfdbch', (props, value = 0) => { props.styleFont = value; }],
   ]),
   write: ({ compatibility: flags = {} }) => Object.entries(OLD).filter(([, name]) => entryOf(flags, name) === true).map(([word]) => `\\${word}`).join('')
     + Object.entries(NEW).filter(([, name]) => entryOf(flags, name) !== true).map(([word]) => `\\${word}`).join(''),
 };
 
-export function compatibilityOf({ compatibility = {}, modern = new Set(), hasStyleFonts = false }: RawCompatibility): Flags {
+export function compatibilityOf({ compatibility = {}, modern = new Set() }: RawCompatibility, widensBlanks: boolean): Flags {
   // Lines that end with \line are stretched in LibreOffice without \expshrtn as well: where a file has none of these words, that is what is meant.
-  const old = Object.entries(NEW).filter(([word]) => !modern.has(word) && (word !== 'expshrtn' || modern.size > 0) && (word !== 'dntblnsbdb' || !hasStyleFonts));
+  const old = Object.entries(NEW).filter(([word]) => !modern.has(word) && (word !== 'expshrtn' || modern.size > 0) && (word !== 'dntblnsbdb' || widensBlanks));
   return { ...compatibility, ...Object.fromEntries(old.map(([, name]) => [name, true])), useFELayout: true }; // only docx has to ask for East Asian text to be set as such
 }

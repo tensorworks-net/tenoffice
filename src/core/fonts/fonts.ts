@@ -14,6 +14,9 @@ export interface Fonts {
   // Of the font a document names, though another may be drawn in its place. Given a text, with room for the fonts that
   // stand in for characters this one lacks, as far as that can be known.
   metrics(font: Font, text?: string): FontMetrics;
+  // How wide the letters of a font are on average, in points, as the font itself says: of the one that a document names, though another may be
+  // drawn in its place. Unknown for one that is not here and not one of Office's.
+  averageWidth?(font: Font): number | undefined;
   // The family that is really used for a family a document names: 'Carlito' for 'Calibri' where Calibri is missing.
   resolve(family: string): string;
   // Whether the measures are those of the font itself, though another may be drawn in its place.

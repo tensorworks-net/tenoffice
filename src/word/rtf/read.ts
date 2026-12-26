@@ -13,7 +13,7 @@ import { buildLists } from './lists.ts';
 import { answers } from './notes.ts';
 import { paragraphOf } from './paragraph.ts';
 import { Reader } from './reader.ts';
-import { settingsOf } from './settings.ts';
+import { isEastAsian, settingsOf } from './settings.ts';
 import { Settler } from './settle.ts';
 import { textFlows } from './shapes.ts';
 import { Story } from './story.ts';
@@ -51,10 +51,13 @@ function readFile(data: Uint8Array, options: ReadOptions, isFragment: boolean): 
 
   const styles = buildStyles(reader, { character: plain, paragraph: pard }, { character: base, paragraph: baseParagraph }), { lists, listDefinitions } = reader;
   const { background, properties, custom, variables, fontInfo, pictures } = reader;
+  // The font for East Asian text that all styles begin with. It is said only if it is one made for that: the width of blanks hangs on it, too.
+  const styleFont = document.styleFont === undefined ? undefined : reader.font(document.styleFont), character = characterDefaults(base);
+  if (styleFont && isEastAsian(styleFont)) character.font = { eastAsian: styleFont.role ?? styleFont.name, ...character.font };
   const bare: WordDocument = {
-    kind: 'word', body: { blocks: [] }, section, headers: {}, styles, defaults: { character: characterDefaults(base), paragraph: paragraphDefaults(baseParagraph) },
+    kind: 'word', body: { blocks: [] }, section, headers: {}, styles, defaults: { character, paragraph: paragraphDefaults(baseParagraph) },
     listDefinitions: withStyles(listDefinitions, styles), lists: tidyLists(lists), comments: {},
-    settings: { ...settingsOf(document, reader.hasEndnotes), ...(Object.keys(variables).length && { variables }) }, theme: reader.theme ?? OFFICE_THEME,
+    settings: { ...settingsOf(document, reader.hasEndnotes, styleFont), ...(Object.keys(variables).length && { variables }) }, theme: reader.theme ?? OFFICE_THEME,
     ...(Object.keys(fontInfo).length && { fonts: fontInfo }), ...(background?.color && { background: background.color }), ...(background?.fill && { backgroundFill: background.fill }),
     media: pictures.media, properties: { ...properties, ...(Object.keys(custom).length && { custom }) },
   };

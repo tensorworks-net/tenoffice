@@ -64,7 +64,7 @@ const HINTED = /[\xa1-\xff\u02b0-\u04ff\u2000-\u2bff\ue000-\uf8ff\ufb00-\ufb1c]/
 const LEFT_OUT: Readonly<Record<string, (paragraph: LayoutParagraph) => Partial<LayoutParagraph>>> = {
   'if punctuation does not hang': () => ({ hangingPunctuation: false }), 'if it is not compressed': () => ({ compressPunctuation: false }),
   'with the same rules for every language': () => ({ lineBreakRules: undefined }), 'without any grid': () => ({ grid: undefined }),
-  'if spaces are not balanced': ({ compatibility }) => ({ compatibility: { ...compatibility, balanceSpaces: false } }),
+  'if spaces are not balanced': ({ compatibility: { balanceSpaces: _, ...compatibility } = {} }) => ({ compatibility }),
   'if they are so only beside letters of East Asia': ({ inlines }) => ({ inlines: inlines.map((one) => ('text' in one && one.style.font.hint && !HINTED.test(one.text)
     ? { ...one, style: { ...one.style, font: { ...one.style.font, hint: undefined } } } : one)) as LayoutParagraph['inlines'] }),
 };

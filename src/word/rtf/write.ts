@@ -69,7 +69,9 @@ function writeFile(given: WordDocument, isWhole: boolean, writeBody: (writer: Te
   const sheet = lists.tables && !isWhole ? writeStyles(numbers, plain, false) : styles;
 
   const out = new Output(), languageWord = (word: string, tag: string | undefined): string => { const id = tag && languageId(tag); return id ? `\\${word}${id}` : ''; };
-  out.add(`{\\rtf1\\ansi\\ansicpg1252\\uc1\\deff${font}${languageWord('deflang', language)}${languageWord('deflangfe', languageEastAsian)}\\widowctrl\n`);
+  // Without the font for East Asian text that styles begin with, Word widens blanks as it did of old (balanceOf in word/layout/paragraph.ts).
+  const balanced = settings.compatibility.balanceSingleByteDoubleByteWidth === true && !settings.averageBlanks, styleFont = balanced ? `\\stshfdbch${numbers.font(normal.font?.eastAsian ?? name)}` : '';
+  out.add(`{\\rtf1\\ansi\\ansicpg1252\\uc1\\deff${font}${styleFont}${languageWord('deflang', language)}${languageWord('deflangfe', languageEastAsian)}\\widowctrl\n`);
   numbers.fontTable(out);
   out.add(`\n${numbers.colorTable()}\n${defaultsWords}\n${sheet}\n`);
   out.append(pictures);

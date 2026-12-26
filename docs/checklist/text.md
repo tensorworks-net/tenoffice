@@ -110,7 +110,7 @@ An application puts a directory on its server that `tools/fonts/pack.ts` makes o
 - [x] Justified lines that squeeze their spaces for one more word, or more of a divided one (Word 2013), by the measure of Word's own PDFs
 - [x] Kashida in justified Arabic (`lowKashida`…): the spaces are stretched, more of them from medium on, as in Word's PDFs. [-] The strokes themselves, which LibreOffice makes longer
 - [x] Room between East Asian and Latin letters or digits: in Word a quarter of the size, and only in documents with `useFELayout`, which ours have; none in PowerPoint, though LibreOffice adds it
-- [x] Spaces as wide as half a letter of East Asia (`balanceSingleByteDoubleByteWidth`), from Word 2010's mode on only with `useFELayout`
+- [x] Spaces as wide as half a letter of East Asia, or as the letters of their font on average (`balanceSpaces`): which of them, and in which documents, is in word-layout.md. `useFELayout` and the mode do not matter for it (asked of Word 2021)
 - [x] Punctuation of East Asia that gives up its empty half beside other punctuation and for one more letter in the line (`compressPunctuation`), and that hangs in the margin; both only with `useFELayout`, as in Word
 - [-] Kana that move closer together (`compressPunctuationAndJapaneseKana`): the punctuation gives way, the kana do not. No document of the corpus asks for it but three of docx-js's own trials, in which Word moves nothing, for they are without `useFELayout`
 - [x] Letters moved together by more than they are wide lie on one another, as in PowerPoint

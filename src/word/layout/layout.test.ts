@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import type { Fonts } from '../../core/fonts/fonts.ts';
 import { setEquations } from '../../core/math/in-text.ts';
 import { embedded, isParagraph, paragraph, richText, run, type Block } from '../../core/text/text.ts';
 import type { MathEmbed, WordDocument } from '../model.ts';
@@ -230,4 +231,15 @@ test('what is still to be made counts with the pages of the version before, and 
   expect([next.pages.length, next.expected.length, told > 1]).toEqual([next.finish().pages.length, next.pages.length, true]);
   const anew = whole.withOptions({ fonts: fixedFonts() });
   expect([anew.pages.length, anew.expected.length, anew.pageAt(1)?.index, anew.expected.length]).toEqual([0, count, 1, count]);
+});
+
+test('spaces are balanced by the font for East Asian text that the document as a whole has', () => { // asked of Word 2021, in 10 documents of the modes 12 and 15
+  const usual = fixedFonts(), fonts = { ...usual, width: (text, font, options) => usual.width(text, font, options) - 0.2 * font.size * (text.split(' ').length - 1), averageWidth: ({ size }) => size * 0.7 } as Fonts;
+  const width = (eastAsian: string | undefined, settings = {}, own = {}): number => {
+    const compatibility = { compatibilityMode: '15', balanceSingleByteDoubleByteWidth: true }, defaults = { character: { size: 10, font: { latin: 'Test', ...(eastAsian && { eastAsian }) } }, paragraph: {} };
+    const { pages } = lay(wordDocument([paragraph([run('a  b', own)])], { defaults, settings: { compatibility, ...settings } } as Parts), { fonts });
+    return (pages[0]!.bands[0]!.columns[0]!.blocks[0] as ParagraphFragment).layout.lines[0]!.width;
+  };
+  expect([width(undefined), width('Times New Roman'), width('Times New Roman', {}, { font: { eastAsian: 'MS Mincho' } }), width('MS Mincho', { compatibility: { compatibilityMode: '15' } })]).toEqual([16, 16, 16, 16]);
+  expect([width('MS Mincho'), width('SimSun'), width(undefined, { averageBlanks: true })]).toEqual([20, 20, 24]);
 });

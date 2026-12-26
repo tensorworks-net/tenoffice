@@ -84,7 +84,8 @@ const BOUNDARY_NEUTRAL = BIDI_CLASS.values.indexOf('BN');
 const ASCII = /^[ -~]*$/;
 const EAST_ASIAN_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}々〆ー]/u;
 export const HANGS = /^[、。，．､｡,.]$/;  // punctuation that may stand in the margin after a letter of East Asia
-const FULL_WIDTH = /[\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/;  // what a space may be balanced with
+// Spaces that may be balanced, and what they are balanced with: other spaces, letters of East Asia, and before them tabs and the ends of lines.
+const BLANK = /[ \u00a0]/, AFTER_WIDE = /[ \u00a0\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/, BEFORE_WIDE = new RegExp(`[\t\v\f\x0e]|${AFTER_WIDE.source}`);
 const HANGUL = /\p{Script=Hangul}/u;
 const OTHER_LETTER = /[\u0590-\u109f\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uffef\u1780-\u17ff\u1950-\u1c7f\ua840-\ua95f\ua980-\uab2f\ufb1d-\ufdff\ufe70-\ufeff]/;
 const SIGN = /[ \xa0\u2000-\u2bff]/, NO_SIGN = /[^ \xa0\u2000-\u2bff]/; // of no script to LibreOffice
@@ -282,7 +283,7 @@ class Analyzer {
         start = i + 1;
         continue;
       }
-      let now = forced ?? (style.font.symbol && isSign(code) ? 'symbol' : this.roles?.[i] ?? fontRole(code, style.font.hint)), nowSmall: boolean = smallCaps && (shown[i] !== text[i] || (small && code === SPACE && style.smallCapitals !== undefined));
+      let now = forced ?? (style.font.symbol && isSign(code) ? 'symbol' : this.roles?.[i] ?? fontRole(code, style.font.hint)), nowSmall: boolean = smallCaps && (shown[i] !== text[i] || (code === SPACE && style.smallCapitals !== undefined));
       if (i > start && code >= 0x300) {                       // a mark stays with the letter it belongs to
         const type = lineBreakClassOf(code);
         if (type === MARK || type === JOINER || text[i - 1] === '\u200d') {
@@ -353,13 +354,18 @@ class Analyzer {
     if (at > start) this.items.push({ ...item, start, end: at });
   }
 
-  // LibreOffice also widens spaces beside one another, but Word does not (0350-docx.docx, by its picture).
+  // As `balanceSpaces` says. One between two words of Latin letters stays as it is.
   private addBalanced(item: Item): void {
+    const { font, options, style } = item, wide = this.paragraph.compatibility!.balanceSpaces === 'half' ? font.size / 2 : this.fonts.averageWidth?.(font);
+    const isWide = (i: number): boolean => i < item.end && BLANK.test(this.text[i]!)
+      && (i === 0 || style.font.hint === 'eastAsian' || BEFORE_WIDE.test(this.text[i - 1]!) || AFTER_WIDE.test(this.text[i + 1] ?? ''));
     let { start } = item;
-    for (let i = start; i < item.end; i++) {
-      if (this.text.charCodeAt(i) !== SPACE || !(item.style.font.hint === 'eastAsian' || FULL_WIDTH.test(this.text[i - 1] ?? '') || FULL_WIDTH.test(this.text[i + 1] ?? ''))) continue;
-      if (i > start) this.items.push({ ...item, start, end: i });
-      this.items.push({ ...item, start: i, end: i + 1, spacing: item.font.size / 2 - this.fonts.width(' ', item.font, item.options) + (item.style.spacing ?? 0) });
+    for (let i = start; wide !== undefined && i < item.end; i++) {
+      if (!isWide(i)) continue;
+      const blank = this.text[i]!, from = i;
+      while (this.text[i + 1] === blank && isWide(i + 1)) i++;
+      if (from > start) this.items.push({ ...item, start, end: from });
+      this.items.push({ ...item, start: from, end: i + 1, spacing: (wide - this.fonts.width(blank, font, options)) * (style.scale ?? 1) + (style.spacing ?? 0) });
       start = i + 1;
     }
     if (item.end > start) this.items.push({ ...item, start, end: item.end });

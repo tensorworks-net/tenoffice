@@ -560,6 +560,9 @@ export interface Settings {
   readonly olderSpacing?: OlderSpacing;
   // Lines in fonts of East Asia are as high as the fonts say, or only in the grid, as in LibreOffice. Absent: higher, as in Word.
   readonly plainEastAsianLines?: true | 'inGrid';
+  // `balanceSingleByteDoubleByteWidth` makes spaces as wide as the letters of their font are on average, not as half a letter of East Asia: RTF that
+  // names no fonts for its styles.
+  readonly averageBlanks?: true;
   readonly compatibility: Readonly<Record<string, string | boolean>>; // compatibilityMode and the flags of w:compat
   readonly extra?: string;
 }

@@ -35,7 +35,7 @@ export interface TextStyle {
   readonly background?: Paint;             // highlight or shading
   readonly border?: BorderLine & { readonly paint: Paint };
   readonly caps?: 'small' | 'all';
-  readonly smallCapitals?: number;         // how large the small ones are, as a fraction: blanks among them too then, as in Word. Absent: 0.8
+  readonly smallCapitals?: number;         // how large the small ones are, as a fraction: all blanks too then, as in Word, but not those that do not break. Absent: 0.8
   // Super- and subscript: points up, and size as a fraction. With `withinLine` no further up than to where the letters would
   // reach at their full size, so that the line does not become higher. With `inFull` the line has room for them as if they
   // had their full size and were raised by only so much, as in Word.
@@ -162,7 +162,9 @@ export interface LineCompatibility {
   // Tabs as Word has them: a word that does not fit behind one takes it along to the next line.
   readonly wordTabs?: boolean;
   readonly wordBlanks?: boolean;           // in a paragraph that runs right to left, spaces after English words run with them if the words are not marked `rtl`
-  readonly balanceSpaces?: boolean;        // a space beside a letter of East Asia is half as wide as such a letter
+  // Spaces beside one another or a letter of East Asia, where a line begins and after tabs are half as wide as such a letter, or as the letters of
+  // their own font are on average: Word, in documents made for East Asia and in old RTF.
+  readonly balanceSpaces?: 'half' | 'average';
 }
 
 // Where a line may go, if not everywhere from 0 to the width. Asked for the top of the next line and how high it will be,

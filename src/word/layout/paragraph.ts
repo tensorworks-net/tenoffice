@@ -1,8 +1,11 @@
 // The properties of a paragraph as its layout wants them, but for its text.
+import { entryOf } from '../../core/entries.ts';
+import { scriptOfName } from '../../core/fonts/east-asian.ts';
 import { LEAST_WORD } from '../../core/text/hyphenation.ts';
 import type { LayoutLabel, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
 import type { BorderLine, ParagraphProps, Spacing } from '../../core/text/properties.ts';
 import type { Settings, WordDocument } from '../model.ts';
+import { themeFont } from '../resolve/character.ts';
 import { isOlder } from '../resolve/index.ts';
 import type { ParagraphBorders } from './format.ts';
 import type { Grid } from './given.ts';
@@ -18,11 +21,23 @@ const isPlain = ({ textRules, compatibility: { compatibilityMode, useFELayout } 
 // zone, whatever the document says: it divides wherever two letters fit (tools/reference/word.ts: word-hyphenation-zone).
 const ZONE = 18;
 
+// Whether spaces are balanced. For Word that hangs on the font for East Asian text that the document as a whole has: it is to be one made for that.
+// No matter are the font of the text or its style, its language, the mode and `useFELayout` (measured with all of them, as .docx and .rtf).
+function balanceOf(document: WordDocument): NonNullable<LayoutParagraph['compatibility']>['balanceSpaces'] {
+  const { settings, defaults, fonts } = document, named = defaults.character.font?.eastAsian;
+  if (settings.compatibility.balanceSingleByteDoubleByteWidth !== true) return undefined;
+  if (settings.averageBlanks) return 'average';
+  if (settings.textRules === 'writer') return 'half';
+  const name = named?.startsWith('+') ? themeFont(named, document) : named;
+  return name !== undefined && (scriptOfName(name) || EAST_ASIAN_CHARSETS.test(entryOf(fonts ?? {}, name)?.charset ?? '')) ? 'half' : undefined;
+}
+const EAST_ASIAN_CHARSETS = /^(80|81|82|86|88)$/;
+
 export function baseOf(
-  props: ParagraphProps, { settings, defaults }: WordDocument, mark: TextStyle, label: LayoutLabel | undefined,
+  props: ParagraphProps, document: WordDocument, mark: TextStyle, label: LayoutLabel | undefined,
   { pitch = 0, line = pitch, above, unit, fills }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
 ): Omit<LayoutParagraph, 'inlines'> {
-  const { compatibility, hyphenation, lineBreakRules } = settings, modern = !isOlder(settings), plain = isPlain(settings);
+  const { settings, defaults } = document, { compatibility, hyphenation, lineBreakRules } = settings, balanceSpaces = balanceOf(document), modern = !isOlder(settings), plain = isPlain(settings);
   return {
     mark,
     defaultTabSize: settings.defaultTabSize,
@@ -44,7 +59,7 @@ export function baseOf(
       ...(settings.textRules === 'writer' ? { breaks: 'unicode', gapBesideHangul: false } : { gapOfLettersBefore: true }), ...(plain && { stretchesEastAsian: false }), shrinkSpaces: settings.shrinkSpaces ?? modern,
       expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
       tabsPastMargin: settings.textRules === 'writer' ? settings.olderSpacing?.tabsPastMargin === true : !modern, wordTabs: settings.textRules !== 'writer', wordBlanks: settings.textRules !== 'writer',
-      ...(settings.tabsFromIndent && { tabsFromIndent: true }), ...(settings.textRules === 'writer' && !settings.olderSpacing?.tabsBreakLines && { tabsFillLine: true }), ...(!plain && compatibility.balanceSingleByteDoubleByteWidth === true && { balanceSpaces: true }) },
+      ...(settings.tabsFromIndent && { tabsFromIndent: true }), ...(settings.textRules === 'writer' && !settings.olderSpacing?.tabsBreakLines && { tabsFillLine: true }), ...(balanceSpaces && { balanceSpaces }) },
   };
 }
 

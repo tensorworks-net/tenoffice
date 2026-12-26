@@ -8,7 +8,7 @@ import { FontError, FontFile, type Glyph, readFonts } from './font-file.ts';
 import type { FontFace, FontMetrics, Fonts, GlyphRun, TextOptions } from './fonts.ts';
 import { KnownWidths, type WordWidths } from './known-widths.ts';
 import type { LineMeasure } from './tables.ts';
-import { officeFont } from './office-fonts.ts';
+import { averageOfOffice, officeFont } from './office-fonts.ts';
 import { extra } from './extras.ts';
 import { hasLetters, widthWith } from './letterings.ts';
 import type { Letters } from './office-letters.ts';
@@ -180,6 +180,11 @@ class FontFiles implements FileFonts {
       some = true;
     }
     return scaled(some ? [ascent, descent, ...own.slice(2)] : own, size, gap);
+  }
+
+  averageWidth(font: Font): number | undefined {
+    const file = this.choose(font)?.file, own = file && file.measures.averageWidth / file.measures.unitsPerEm, width = averageOfOffice({ ...font, family: this.names.measuredAs(font.family) }) ?? own;
+    return width && width * font.size;
   }
 
   private heightsOf(file: FaceFile): number[] {

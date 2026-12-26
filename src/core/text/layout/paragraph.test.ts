@@ -301,10 +301,12 @@ describe('between scripts', () => {
       compatibility: { ...(gapBesideHangul !== undefined && { gapBesideHangul }) } })).at(-1)![1];
     expect([at('한a'), at('한a', false), at('1한', false), at('日a', false)]).toEqual([12, 10, 5, 12]);
   });
-  test('spaces beside letters of East Asia are half as wide as those, if they are balanced', () => {
+  test('spaces beside one another or letters of East Asia, where a line begins and after tabs, are half as wide as such letters or as wide as letters are on average', () => { // asked of Word 2021
     const narrow: Fonts = { ...fonts, width: (text, font, options) => fonts.width(text, font, options) - 3 * (text.match(/ /g)?.length ?? 0) };
-    const width = (text: string, balanceSpaces: boolean) => layoutParagraph(para(text, { compatibility: { balanceSpaces } }), { fonts: narrow, width: 200 }).lines[0]!.width;
-    expect(['日 日', '日   a', 'a  b', 'ab 日'].map((text) => [width(text, false), width(text, true)])).toEqual([[22, 25], [21, 24], [14, 14], [22, 25]]);
+    const width = (text: string, balanceSpaces?: 'half' | 'average') => layoutParagraph(para(text, { ...(balanceSpaces && { compatibility: { balanceSpaces } }) }),
+      { fonts: { ...narrow, averageWidth: ({ size }) => size * 0.4 }, width: 200 }).lines.at(-1)!.width;
+    expect(['日 日', '日   a', 'a  b', 'ab 日', 'a b', ' a', 'a\v b', 'a\u00a0b', 'a\u00a0 b'].map((text) => [width(text), width(text, 'half'), width(text, 'average')]))
+      .toEqual([[22, 25, 24], [21, 30, 27], [14, 20, 18], [22, 25, 24], [12, 12, 12], [7, 10, 9], [7, 10, 9], [15, 15, 15], [17, 20, 18]]);
   });
   test('but not where a line is broken', () => {
     const result = layout('日日ab', 22, { autoSpaceLatin: true });
@@ -326,11 +328,11 @@ test('spaces in a run that is not marked as right to left stay with its English 
   expect(shown(true)).toEqual([['\u05d2', 65], ['\u05d0\u05d1 ', 70], ['ab ', 85]]);
 });
 
-test('small capitals are of the size the style says, and blanks among them too then', () => {
+test('small capitals are of the size the style says, and all blanks too then', () => {
   const sizes = (smallCapitals?: number) => layout([{ text: 'Ab cD e', style: { ...style, caps: 'small', ...(smallCapitals && { smallCapitals }) } }], 200)
     .lines[0]!.fragments.map(({ text, font }) => [text, font!.size]);
   expect(sizes()).toEqual([['A', 10], ['B', 8], [' ', 10], ['C', 8], ['D ', 10], ['E', 8]]);
-  expect(sizes(0.7)).toEqual([['A', 10], ['B C', 7], ['D ', 10], ['E', 7]]);
+  expect(sizes(0.7)).toEqual([['A', 10], ['B C', 7], ['D', 10], [' E', 7]]); // Word 2021: after capitals and digits as well
 });
 
 test('justified lines have room between letters of East Asia, or in spaces only', () => {

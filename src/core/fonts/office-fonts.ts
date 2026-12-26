@@ -1,5 +1,6 @@
 // The measures of fonts that Office documents name and that we may not have, so that lines are as high and words as
 // wide as they would be with them. Whatever stands in for them is stretched to fit when it is drawn.
+import { AVERAGE_WIDTHS } from './average-widths.ts';
 import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
 import type { FontFile } from './font-file.ts';
@@ -51,6 +52,13 @@ export const isSquare = (char: string): boolean => SQUARE.test(char) || HANGUL.t
 const known = new Map<string, OfficeFont | undefined>();
 
 type OfficeStyle = Pick<Font, 'family' | 'bold' | 'italic'>;
+
+// The average width of a font's letters, as it says itself, in parts of its size.
+export const averageOfOffice = ({ family, bold = false, italic = false }: OfficeStyle): number | undefined => {
+  const width = entryOf(AVERAGE_WIDTHS, family.toLowerCase())?.[(bold ? 1 : 0) + (italic ? 2 : 0)];
+  return width && width / 1000;
+};
+
 export function officeFont({ family, bold = false, italic = false }: OfficeStyle): OfficeFont | undefined {
   const name = family.toLowerCase(), style = (bold ? 1 : 0) + (italic ? 2 : 0), key = `${style}${name}`;
   if (!known.has(key)) {
