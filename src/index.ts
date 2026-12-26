@@ -9,7 +9,7 @@ import type { Fonts } from './core/fonts/fonts.ts';
 import type { DecodeImage } from './core/paint/images.ts';
 import type { PdfOptions } from './core/paint/pdf.ts';
 import type { Page } from './core/paint/scene.ts';
-import type { Workbook, WorkbookFormat } from './sheets/index.ts';
+import type { Workbook, WorkbookFormat, WorkbookWriteOptions } from './sheets/index.ts';
 import type { Presentation, PresentationFormat } from './slides/index.ts';
 import type { WordDocument, WordFormat } from './word/index.ts';
 
@@ -18,7 +18,7 @@ export { LIMITS, setLimits, type Limits } from './core/limits.ts';
 export { safeLink } from './core/links.ts';
 export { sniff } from './core/package/sniff.ts';
 export { DocumentError };
-export type { OpenOptions, Presentation, PresentationFormat, SavedAs, WordDocument, WordFormat, Workbook, WorkbookFormat, WriteOptions };
+export type { OpenOptions, Presentation, PresentationFormat, SavedAs, WordDocument, WordFormat, Workbook, WorkbookFormat, WorkbookWriteOptions, WriteOptions };
 
 export type AnyDocument = WordDocument | Workbook | Presentation; // `kind` tells which
 
@@ -52,7 +52,7 @@ export async function read(data: Uint8Array, options: OpenOptions = {}): Promise
 }
 
 export async function write(document: WordDocument, format?: WordFormat, options?: WriteOptions): Promise<Uint8Array<ArrayBuffer>>;
-export async function write(document: Workbook, format?: WorkbookFormat, options?: WriteOptions): Promise<Uint8Array<ArrayBuffer>>;
+export async function write(document: Workbook, format?: WorkbookFormat, options?: WorkbookWriteOptions): Promise<Uint8Array<ArrayBuffer>>;
 export async function write(document: Presentation, format?: PresentationFormat, options?: WriteOptions): Promise<Uint8Array<ArrayBuffer>>;
 export async function write(document: AnyDocument, format: 'pdf', options: WritePdfOptions): Promise<Uint8Array<ArrayBuffer>>;
 export async function write(document: AnyDocument, format?: string, options?: WriteOptions & Partial<WritePdfOptions>): Promise<Uint8Array<ArrayBuffer>> {

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
+import { embedded, paragraph, richText, run, type Block, type Embed } from '../../core/text/text.ts';
 import type { CellProps, RowProps, Table, TableProps } from '../model.ts';
 import { bodiesOf, bodyOf, lay, textsOf, wordDocument, type Parts } from './testing.ts';
 import type { TableFragment } from './types.ts';
@@ -308,7 +308,7 @@ test('the footnotes of a floating table are at the bottom of its page', () => {
 });
 
 test('the empty paragraph that ends a cell takes no room after a table, but one with a bookmark does in Writer', () => {
-  const heightWith = (last: Block, settings: Parts['settings']) => tableOf([table([60], [[[table([50], [['a']]), last]]]), end], 0, { settings }).height, marked = paragraph([embedded({ type: 'bookmarkStart', id: '1', name: 'x' })]);
+  const heightWith = (last: Block, settings: Parts['settings']) => tableOf([table([60], [[[table([50], [['a']]), last]]]), end], 0, { settings }).height, marked = paragraph([embedded({ type: 'bookmarkStart', id: '1', name: 'x' } as unknown as Embed)]);
   expect([undefined, { textRules: 'writer' } as const].map((settings) => [heightWith(paragraph(), settings), heightWith(marked, settings)])).toEqual([[10, 10], [9.95, 19.9]]); // in Writer in dots of a printer
   expect(heightWith(paragraph(), { olderSpacing: { lineAtCellEnd: true } })).toBe(20);
 });

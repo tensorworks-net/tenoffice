@@ -12,6 +12,8 @@ import { writeLegend } from './write-titles.ts';
 const stacked = ({ grouping }: Plot): number => (grouping === 'percentStacked' ? 3 : grouping === 'stacked' ? 1 : 0);
 const limited = (value: number, least: number, most: number): number => Math.max(least, Math.min(most, Math.round(value)));
 
+const WIDEST = 100;                        // perspective that the records have a place for
+
 type WritePlot = (target: AxisTarget, plot: Plot, chart: Chart) => void;
 const writeBar: WritePlot = ({ records }, plot) => {
   const {
@@ -65,7 +67,7 @@ export function writePlot(target: AxisTarget, plot: Plot, number: number, chart:
     if (isThick) {
       const { rotationX = 15, rotationY = isPie ? 0 : 20, perspective = 30, rightAngles, height, depth = 100 } = chart.view ?? {};
       records.record(C.Chart3d, (out) => {
-        out.u16(limited(rotationY, 0, 360)).u16(limited(rotationX, -90, 90) & 0xffff).u16(limited(perspective, 0, 100))
+        out.u16(limited(rotationY, 0, 360)).u16(limited(rotationX, -90, 90) & 0xffff).u16(limited(perspective, 0, WIDEST))
           .u16(limited(height ?? 100, 5, 500)).u16(limited(depth, 1, 2000)).u16(limited(gapDepth, 0, 500));
         out.u16(isPie ? 0 : (rightAngles ? 0 : 1) | (grouping !== 'standard' ? 2 : 0) | (height === undefined ? 4 : 0) | 0x10);
       });
@@ -91,6 +93,11 @@ export function writePlot(target: AxisTarget, plot: Plot, number: number, chart:
     if (highLowLines) writeOwnLook(target, start, highLowLines, PLOT_LOOKS.highLowLines);
     if (seriesLines) writeOwnLook(target, start, seriesLines, PLOT_LOOKS.seriesLines);
     // The one above does not count where it is automatic
-    if (isThick && !isPie && chart.view?.height === undefined) writeNewer(records, PROPERTY_OF.view, { automaticHeight: 100 });
+    const { perspective = 0, height } = chart.view ?? {};
+    if (isThick) {
+      writeNewer(records, PROPERTY_OF.view, {
+        perspective: perspective > WIDEST ? perspective : undefined, automaticHeight: !isPie && height === undefined ? 100 : undefined,
+      });
+    }
   });
 }

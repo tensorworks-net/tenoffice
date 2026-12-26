@@ -39,8 +39,8 @@ export interface PartTarget {
   read(file: Package, part: string): XmlElement | undefined; // one that was kept
   put(file: Package, part: string, type: string, element: XmlElement): void;
   // `element` has an empty x:sheetData, where the cells go.
-  sheet(file: Package, part: string, type: string, element: XmlElement, cells: CellSource): void;
-  strings(file: Package, part: string, type: string, strings: readonly SharedString[], count: number): void;
+  sheet(file: Package, part: string, type: string, element: XmlElement, cells: CellSource): void | Promise<void>;
+  strings(file: Package, part: string, type: string, strings: readonly SharedString[], count: number): void | Promise<void>;
 }
 export interface SharedString {
   readonly value: string | RichText;
@@ -53,13 +53,12 @@ const XML_TARGET: PartTarget = {
   put: (file, part, type, element) => file.set(part, type, writeXml(element, { prefix: 'x' })),
   sheet(file, part, type, element, cells) {
     const text = writeXml(element, { prefix: 'x' }), at = text.indexOf('<sheetData/>'), { grid } = cells;
-    if (at < 0 || (!grid.used && !grid.rowInfos.length)) file.set(part, type, text);
-    else
-      file.setText(part, type, around(`${text.slice(0, at)}<sheetData>`, writeRows(cells), `</sheetData>${text.slice(at + 12)}`));
+    if (at < 0 || (!grid.used && !grid.rowInfos.length)) return file.set(part, type, text);
+    return file.setText(part, type, around(`${text.slice(0, at)}<sheetData>`, writeRows(cells), `</sheetData>${text.slice(at + 12)}`));
   },
   strings(file, part, type, strings, count) {
     const text = writeXml(xml('x:sst', { count, uniqueCount: strings.length }), { prefix: 'x' });
-    file.setText(part, type, around(`${text.slice(0, -2)}>`, writeStrings(strings), '</sst>'));
+    return file.setText(part, type, around(`${text.slice(0, -2)}>`, writeStrings(strings), '</sst>'));
   },
 };
 
@@ -82,17 +81,17 @@ export interface WriteOptions {
   readonly diagram?: WriteContext['diagram'] | undefined; // see `findDiagrams`
 }
 
-export const write = (workbook: Workbook, options: WriteOptions): Uint8Array<ArrayBuffer> =>
-  writePackage(workbook, options).write();
+export const write = async (workbook: Workbook, options: WriteOptions): Promise<Uint8Array<ArrayBuffer>> =>
+  (await writePackage(workbook, options)).writeAside();
 
 // Toolbars are not among them: Excel leaves them in workbooks without macros too.
 const MACROS = /^application\/vnd\.ms-(?:office\.vbaProject|office\.vbaProjectSignature|word\.vbaData)/;
 
-export function writePackage(
+export async function writePackage(
   workbook: Workbook,
   { type, macros, onWarning, diagram }: WriteOptions,
   target: PartTarget = XML_TARGET,
-): Package {
+): Promise<Package> {
   const file = new Package(),
     { extension } = target,
     workbookPart = WORKBOOK.replace(/xml$/, extension),
@@ -254,8 +253,8 @@ export function writePackage(
     );
   };
   const activeSheet = sheets[workbook.activeSheet ?? 0] ? (workbook.activeSheet ?? 0) : 0;
-  sheets.forEach((sheet, i) =>
-    writeSheet(sheet, {
+  for (const [i, sheet] of sheets.entries())
+    await writeSheet(sheet, {
       target, drawing, styles, cells,
       number: numbers.get(sheet.id)!,
       colors: { theme: workbook.theme.colors, ...(workbook.palette && { palette: workbook.palette }) },
@@ -263,8 +262,7 @@ export function writePackage(
       isActive: i === activeSheet,
       tableNumber: (id) => tableNumbers.get(id)!,
       pivot, restore, onWarning,
-    }),
-  );
+    });
 
   // ---- the workbook ----
 
@@ -283,7 +281,7 @@ export function writePackage(
     file.relate(workbookPart, BAGS.relationship, BAGS.part, { uri: BAGS.uri });
   }
   if (strings.length) {
-    target.strings(file, `/xl/sharedStrings.${extension}`, TYPES.sharedStrings, strings, count);
+    await target.strings(file, `/xl/sharedStrings.${extension}`, TYPES.sharedStrings, strings, count);
     file.relate(workbookPart, 'sharedStrings', `/xl/sharedStrings.${extension}`);
   }
   const picturesPart = richPart('pictures') ?? RICH_PARTS.pictures.part;

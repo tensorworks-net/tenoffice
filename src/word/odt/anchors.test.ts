@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { AnchorPosition, InlineDrawing } from '../model.ts';
-import { readAnchor, writeAnchor, type Area } from './anchors.ts';
+import { readAnchor, readRaise, writeAnchor, type Area } from './anchors.ts';
 
 const MARGINS = { 'fo:margin-top': '1pt', 'fo:margin-right': '2pt', 'fo:margin-bottom': '3pt', 'fo:margin-left': '4pt' };
 const at = (relation: string, position: string, flows: boolean, area?: Area): AnchorPosition & { readonly inCell?: boolean } => {
@@ -27,4 +27,9 @@ test('Word aligns drawings without their margins, and has none in a line', () =>
   expect(sides(drawing, true)).toEqual(['1pt', '2pt', '3pt', '4pt']);
   expect(sides(drawing, false)).toEqual(['1pt', '0pt', '3pt', '4pt']);
   expect(sides({ margin: drawing.margin }, false)).toEqual(['0pt', '0pt', '0pt', '0pt']);
+});
+
+test('a drawing in the line stands on it, unless it goes by the height of the letters', () => {
+  const raise = (relation: string, position: string) => readRaise({ 'style:vertical-pos': position, 'style:vertical-rel': relation }, 0, { height: 40, size: 10 });
+  expect(['baseline', 'paragraph', 'line'].map((relation) => raise(relation, 'top'))).toEqual([undefined, undefined, -31]);
 });

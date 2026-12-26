@@ -25,6 +25,7 @@ export interface TableRoom {
   readonly context: Context;
   readonly height: number;
   readonly forced: boolean;                // there is no better place: at least something is put here
+  readonly repeatsHeaders?: boolean;       // on every page it goes on to
   readonly enough?: number;                // no page ends here, but after so much another piece of the table is begun
   // Makes room for the footnotes of a row that ends at `bottom`. False: there is none.
   readonly takeNotes?: (row: RowFragment, bottom: number, forced: boolean) => boolean;
@@ -137,10 +138,10 @@ class TableFlow {
 
   // ---- rows ----
 
-  // Unless they would take half of the page. Word does not repeat those of a table in a cell (word-stops-tables.docx RW1).
+  // Unless they would take half of the page.
   #repeatHeaders(): void {
-    const { context, facts, measured: { headerRows, rows }, from, height, enough } = this.#room, grid = this.#grid;
-    if ((this.#format.nested && context.document.settings.textRules !== 'writer') || this.#start < headerRows || enough !== undefined || (this.#start === 0 && !from.cells)) return;
+    const { context, facts, measured: { headerRows, rows }, from, height, repeatsHeaders } = this.#room, grid = this.#grid;
+    if (!repeatsHeaders || this.#start < headerRows || (this.#start === 0 && !from.cells)) return;
     if (sumOf(rows.slice(0, headerRows)) >= height / 2) return;
     for (let row = 0; row < headerRows; row++) this.#place(row, rows[row]!, this.#whole(row, false).cells, { repeated: true });
     for (const [r, { cells, y }] of this.#placed.entries()) {

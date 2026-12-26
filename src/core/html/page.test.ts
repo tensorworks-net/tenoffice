@@ -41,6 +41,18 @@ test('a web archive with its pictures', () => {
   }
 });
 
+test('a mail with long folded headers', () => {
+  const folded = `DKIM-Signature: a=1;\n${`${' '.repeat(40)}b=${'c'.repeat(20)}\n`.repeat(20)}`;
+  expect(textOf(bytes(`${folded}Content-Type: text/html\n\n<b>x</b>`))).toBe('x');
+  expect(textOf(bytes(`${folded}Subject: s\n\n<b>x</b>`))).toContain('x'); // says nowhere what it is
+});
+
+test('conditions that are wanted, open ones and many', () => {
+  const page = (text: string): string => textContent(child(openPage(text, ['supportFields']).root, 'body')).trim();
+  expect(page('a<!--[if supportFields]>b<![endif]-->c<!--[if gte mso 9]>d<![endif]-->e')).toBe('abce');
+  expect(page(`a${'<!--[if supportFields]>'.repeat(20_000)}`)).toBe('a');
+});
+
 test('data addresses', () => {
   const { resource } = openPage('');
   expect(resource('data:image/gif;base64,AQID')).toEqual({ type: 'image/gif', data: new Uint8Array([1, 2, 3]) });

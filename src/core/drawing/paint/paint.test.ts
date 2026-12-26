@@ -292,6 +292,7 @@ test('a shape without a fill is hit on its line and its text only', () => {
   const at = (drawing: Drawing, x: number, y: number) => hitTest([drawing], x, y, environment).at(-1)?.on;
   expect([at(shape({ line }), 50, 25), at(shape({ line }), 50, 1), at(shape({ fill: red }), 50, 25)]).toEqual([undefined, 'line', 'fill']);
   expect(at(shape({ text: richText('a') }), 50, 25)).toBe('text');
+  expect([at(shape({ text: richText('') }), 50, 25), at(shape({ text: richText(''), textBox: true }), 50, 25)]).toEqual([undefined, 'text']);
   expect(at(shape({ geometry: { preset: 'ellipse' }, fill: red }), 2, 2)).toBeUndefined();
   expect(at(shape({ fill: red }, { rotation: 90 }), 50, 70)).toBe('fill');
   expect(at(shape({ fill: red }, { rotation: 90 }), 5, 25)).toBeUndefined();

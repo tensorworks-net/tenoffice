@@ -14,7 +14,8 @@ import { levelButtonRects, outlineButtonRect, type OutlineGroup, outlineGroups }
 import { checkboxRect, filterButtonRect, type FilterState, listButtonRect } from './marks.ts';
 import { cellAtPoint, type Pane, type PaneName, paneAt, type SheetWindow, toSheet, visibleParts } from './panes.ts';
 import { PIXEL } from './sizes.ts';
-import { mergeAt, viewOf } from './view.ts';
+import { mergeAt } from './merges.ts';
+import { viewOf } from './view.ts';
 
 type Kind = 'rows' | 'columns';
 export type SheetLink = NonNullable<Sheet['links']>[number];

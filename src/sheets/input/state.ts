@@ -73,6 +73,14 @@ export class SheetState {
     });
   }
 
+  // What the pointer needs in this workbook. Without the drawings, should they not come, there are still the cells.
+  isReady({ sheets }: Workbook): boolean { return this.actions !== undefined && (this.drawings !== undefined || !sheets.some(({ drawings }) => drawings?.length)); }
+  async prepare({ sheets }: Workbook): Promise<void> {
+    const drawings = sheets.some(({ drawings }) => drawings?.length) && this.load().catch(() => {});
+    await this.begin();
+    await drawings;
+  }
+
   hold(selection: SheetSelection): Held {
     const { editor } = this.#options, { document } = editor, kept = editor.keep(selection);
     return () => {

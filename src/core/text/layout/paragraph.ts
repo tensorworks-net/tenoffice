@@ -9,6 +9,7 @@ import { analyze, hangs as hangsAtEnd, hasEmphasis, type Analysis, type Item, ty
 import { Filler, TOLERANCE, type Cursor, type Filled, type Placed } from './fill.ts';
 import { fontExtent, isWords, lineBox, type Extent, type LineBox } from './height.ts';
 import { graphemes, letterCount } from './characters.ts';
+import { labelText } from './label.ts';
 import { partJoined } from './joining.ts';
 import { settingOf, symbolFamily } from './setting.ts';
 
@@ -157,21 +158,17 @@ class ParagraphLayouter {
     if (!label || (!label.text && label.width === undefined)) return [];
     const { style } = label, symbols = symbolFamily(style, fonts),
       text = label.text && symbols ? symbolText(symbols, label.text) : label.text;
-    const { font, options: features } = settingOf(style),
-      shape = symbols && label.text ? symbolShape(symbols, label.text) : undefined;
-    const width = label.width ?? (shape ? shape.width * font.size : text ? fonts.width(text, font, features) * (style.scale ?? 1)
-      + (style.spacing ?? 0) * letterCount(text) : 0);
+    const { font, options: features } = settingOf(style), shape = symbols && label.text ? symbolShape(symbols, label.text) : undefined;
+    const letters = labelText(text ?? '', style, this.paragraph, fonts), width = label.width ?? (shape ? shape.width * font.size : letters.fragment.width);
     const x = label.align === 'end' ? start - width : label.align === 'center' ? start - width / 2 : start;
-    const extent = label.height === undefined ? fontExtent(fonts.metrics(font, text), this.mode)
-      : { ascent: label.height, descent: 0 };
+    const extents = letters.heights.map((metrics) => fontExtent(metrics, this.mode)), extent = label.height !== undefined ? { ascent: label.height, descent: 0 }
+      : { ascent: Math.max(...extents.map(({ ascent }) => ascent)), descent: Math.max(...extents.map(({ descent }) => descent)) };
     const common = { start: 0, end: 0, style };
     const placements: Placement[] = [{
       x, end: x + width, extent,
       part: {
         fragment: {
-          ...common, kind: 'label', width,
-          ...(label.image !== undefined ? { image: label.image }
-            : { text: text ?? '', font, features: features.features, metrics: fonts.metrics(font) }),
+          ...common, kind: 'label', ...(label.image !== undefined ? { image: label.image } : letters.fragment), width,
           ...(shape && { scene: [{ type: 'group', items: [{ type: 'path', path: shape.path, fill: style.fill }],
             transform: [font.size, 0, 0, font.size, 0, extent.ascent] }] }),
         },

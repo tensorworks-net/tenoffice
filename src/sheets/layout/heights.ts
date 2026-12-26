@@ -8,7 +8,8 @@ import type { SheetEnvironment } from './environment.ts';
 import { isAutomatic, rangeRect, type SheetGeometry } from './geometry.ts';
 import { neededHeight, neededWidth } from './place.ts';
 import type { Looks } from './look.ts';
-import { mergeAt, viewOf } from './view.ts';
+import { mergeAt } from './merges.ts';
+import { viewOf } from './view.ts';
 import { snap } from './frame.ts';
 import { normalFont, PIXEL, pointsToWidth } from './sizes.ts';
 

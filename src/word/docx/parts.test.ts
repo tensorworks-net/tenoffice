@@ -85,7 +85,7 @@ test('sections with all there is to them, and their headers', () => {
   const section: SectionProps = {
     ...LETTER, start: 'oddPage', landscape: true, gutter: 9, columns: { count: 2, gap: 36, separator: true, widths: [{ width: 100, gap: 20 }, { width: 200, gap: 0 }] },
     headers: { default: 'a', first: 'b' }, footers: { even: 'c' }, firstPageDiffers: true, pageNumbers: { start: 5, format: 'lowerRoman' }, lineNumbers: { every: 5, restart: 'section' },
-    verticalAlign: 'center', borders: { top: { style: 'double', width: 1, space: 24, color: { rgb: '112233' } }, offsetFrom: 'page' }, footnotes: { position: 'beneathText', format: 'chicago' },
+    verticalAlign: 'center', borders: { top: { style: 'double', width: 1, space: 24, color: { rgb: '112233' } }, offsetFrom: 'page' }, footnotes: { position: 'beneathText', format: 'chicago' }, noteColumns: 2,
     grid: { type: 'lines', linePitch: 18 }, rtl: true,
   };
   const headers = { a: richText('Every page'), b: richText('First page'), c: richText('Even page') }, document = again({ section, headers });
@@ -97,6 +97,11 @@ test('sections with all there is to them, and their headers', () => {
 test('letters closer together on a grid, whichever way a file writes a negative number', () => {
   const spaceOf = (value: string) => documentOf(`<w:p/><w:sectPr><w:docGrid w:type="linesAndChars" w:linePitch="360" w:charSpace="${value}"/></w:sectPr>`).section.grid;
   expect([spaceOf('-2048'), spaceOf('4294965248'), spaceOf('2048')].map((grid) => grid!.characterSpace)).toEqual([-0.5, -0.5, 0.5]);
+});
+
+test('footnotes in columns of their own, or in as many as the text', () => {
+  const columnsOf = (value: number) => documentOf(`<w:p/><w:sectPr><w15:footnoteColumns w:val="${value}"/></w:sectPr>`).section.noteColumns;
+  expect([columnsOf(2), columnsOf(0)]).toEqual([2, undefined]);
 });
 
 test('colors of a theme that is not there are what the file says besides', () => {

@@ -127,6 +127,13 @@ test('a table that Markdown cannot say is HTML', async () => {
   expect(await again(source)).toBe(source);
 });
 
+test('notes and formulas in tables that stay HTML', async () => {
+  const source = '<table><tbody><tr><td colspan="2">\n\na[^1] and $x^{2}$\n\n</td></tr><tr><td>b*</td><td>c</td></tr></tbody></table>\n\n[^1]: One\n', document = read(source);
+  const cell = (document.body.blocks[0] as Table).rows[0]!.cells[0]!.content.blocks[0] as Paragraph;
+  expect(cell.content.map(({ text, embed }) => text ?? embed?.type)).toEqual(['a', 'footnote', ' and ', 'math']);
+  expect(await written(document)).toBe(source);
+});
+
 test('a sign at the edge of a text is none beside a mark', async () => {
   const bold = async (text: string): Promise<string> => { const [block] = read(await written(createDocument([{ type: 'paragraph', props: {}, content: [{ text, props: { bold: true, boldComplex: true } }] }]))).body.blocks as Paragraph[]; return textOf(block!); };
   for (const text of ['* a', 'a *', '* 6 *', 'a \\1\\', '~ a ~', '\\', 'a\\ ', ' * a']) expect((await bold(text)).trim(), text).toBe(text.trim());

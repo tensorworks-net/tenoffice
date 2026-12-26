@@ -54,8 +54,9 @@ function symbols(bytes: Uint8Array): string {
 export const isTwoByte = (codepage: number): boolean => scriptOfPage(codepage) === 'eastAsian';
 
 // The character set to write for a font, as \fcharset has it: that of its document, else symbols for those known to have them.
-// Some documents call a font of letters one of symbols; if RTF did so too, its letters would become symbols.
-const TEXT_FONTS = /^(times|arial|calibri|cambria|courier|helvetica|verdana|tahoma|georgia|aptos|garamond|book antiqua)\b/i;
+// Some documents call a font of letters one of symbols; if RTF did so too, its letters would become symbols. LibreOffice's own
+// symbols have the places that Unicode gives them, and letters beside them.
+const TEXT_FONTS = /^(starsymbol|opensymbol|times|arial|calibri|cambria|courier|helvetica|verdana|tahoma|georgia|aptos|garamond|book antiqua)\b/i;
 export function charsetOfFont(name: string, { charset = '', panose = '' }: FontInfo = {}): number {
   const own = parseInt(charset, 16);
   if (own > 1 && (own !== SYMBOL || !(TEXT_FONTS.test(name) || /^0[234]/.test(panose)))) return own;

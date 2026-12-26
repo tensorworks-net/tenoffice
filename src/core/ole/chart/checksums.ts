@@ -6,7 +6,7 @@ import { checksum } from '../checksum.ts';
 import { records } from '../records.ts';
 import { NO_LINE } from './looks.ts';
 import { AXIS_LOOKS, MARKER } from './newer.ts';
-import { C, inside, type Node } from './records.ts';
+import { C, inside, TITLE, type Node } from './records.ts';
 
 // ---- lines and areas ----
 
@@ -99,17 +99,42 @@ function placeOfText(node: Node | undefined): readonly [turn: number, across: nu
 }
 const CENTERED = 2, TRANSPARENT = 0x10d, WIDE = 1, ITALIC = 2, STRUCK = 8, STRUCK_HERE = 0x80;
 
-// `node` is the Text or the Axis, `font` the content of the record Font that it has, and `color` what the number of its color
-// stands for. That the font is bold is only in its weight.
-export function textData(node: Node | undefined, font: Uint8Array, color: number): Uint8Array {
-  return bytesOf((out) => {
-    const reader = new Reader(font), height = reader.u16(), flags = reader.u16(), weight = reader.skip(2).u16(), script = reader.u16();
-    const underline = reader.u8(), family = reader.u8(), charset = reader.u8(), count = reader.skip(1).u8(), isWide = (reader.u8() & WIDE) !== 0;
-    for (let i = 0; i < count && reader.left; i++) out.u16(isWide ? reader.u16() : reader.u8());
-    const [turn, across, down] = placeOfText(node);
-    out.u32(height).u32((flags & ITALIC) | (flags & STRUCK ? STRUCK_HERE : 0)).u16(weight).u16(script).u8(underline).u8(family).u8(charset).u8(0).u32(color);
-    out.u32(TRANSPARENT).u8(turn).u32(across).u32(down).u8(0);
-  });
+// A font by its number: the content of its record, and what the number of its color stands for.
+export type FontLook = readonly [record: Uint8Array, color: number];
+
+// That it is bold is only in its weight.
+function addFont(out: Writer, [record, color]: FontLook): void {
+  const reader = new Reader(record), height = reader.u16(), flags = reader.u16(), weight = reader.skip(2).u16(), script = reader.u16();
+  const underline = reader.u8(), family = reader.u8(), charset = reader.u8();
+  addText(out, reader.skip(1));
+  out.u32(height).u32((flags & ITALIC) | (flags & STRUCK ? STRUCK_HERE : 0)).u16(weight).u16(script).u8(underline).u8(family)
+    .u8(charset).u8(0).u32(color);
 }
 
-export const textChecksum = (node: Node | undefined, font: Uint8Array, color: number): number => checksum(textData(node, font, color));
+// `reader` is on a text that begins with its length.
+function addText(out: Writer, reader: Reader): void {
+  const count = reader.u8(), isWide = (reader.u8() & WIDE) !== 0;
+  for (let i = 0; i < count && reader.left; i++) out.u16(isWide ? reader.u16() : reader.u8());
+}
+
+// `node` is the Text or the Axis.
+export const textChecksum = (node: Node | undefined, font: FontLook): number => checksum(bytesOf((out) => {
+  const [turn, across, down] = placeOfText(node);
+  addFont(out, font);
+  out.u32(TRANSPARENT).u8(turn).u32(across).u32(down).u8(0);
+}));
+
+// Of a Text that was typed in and may have several fonts. Its flags are not as the specification has them, which knows nothing
+// of the alignment.
+export const richChecksum = (node: Node, fontOf: (number: number) => FontLook): number => checksum(bytesOf((out) => {
+  const [turn, across, down] = placeOfText(node), font = inside(node, C.FontX)?.data().u16() ?? 0;
+  const text = inside(node, C.SeriesText)?.data(), runs = inside(node, C.AlRuns)?.data(), isTitle = inside(node, C.ObjectLink)?.data().u16() === TITLE;
+  addFont(out, fontOf(font));
+  out.u32(TRANSPARENT).u32((turn << 3) | (isTitle ? 0 : 0x1000) | (across << 19) | (down << 22)).u16(TYPED);
+  if (text) addText(out, text.skip(2));
+  for (let left = runs?.u16() ?? 0; runs && left > 0 && runs.left >= 4; left--) {
+    out.u16(runs.u16());
+    addFont(out, fontOf(runs.u16()));
+  }
+}));
+const TYPED = 7;                           // whose number format is none

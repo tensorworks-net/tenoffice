@@ -5,7 +5,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import type { ShowSettings, Presentation, Slide, Transition } from '../model.ts';
 import { stepsOf } from '../animate/scene.ts';
 import { transitionSeconds } from '../animate/transition.ts';
-import type { Moment, Progress, Step } from '../animate/timeline.ts';
+import type { Moment, Progress, Sequence, Step } from '../animate/timeline.ts';
 import { soundsAfter, type Sound } from './media.ts';
 
 export interface ShowState {
@@ -20,7 +20,9 @@ export interface ShowState {
   readonly sounds?: readonly Sound[];      // of transitions, and from slides before, that go on
   readonly screen?: 'black' | 'white';     // instead of the slide, until something is pressed
   readonly paused?: number;                // since when time stands still
+  readonly pointer?: ShowPointer;          // what the speaker points at
 }
+export interface ShowPointer { readonly x: number; readonly y: number } // on the slide, in points
 // Each began the next step: of the slide's own animations, or of those that a click on a shape plays.
 export interface ShowClick {
   readonly at: number;
@@ -142,11 +144,11 @@ export function runCustomShow(presentation: Presentation, state: ShowState, id: 
 function arrive(
   presentation: Presentation, state: ShowState, slide: string | undefined, now: number, { atEnd = false, from = state.slide }: { readonly atEnd?: boolean; readonly from?: string | undefined } = {},
 ): ShowState {
-  const { slide: before, slides, started, viewed, returns } = state, to = presentation.slides.find(({ id }) => id === slide);
+  const { slide: before, slides, started, viewed, returns, pointer } = state, to = presentation.slides.find(({ id }) => id === slide);
   const steps = atEnd ? stepsOfSlide(presentation, to) : [], sounds = soundsAfter(presentation, resume(state, now), to, now);
   return {
     began: now, started, clicks: steps.slice(1).map(() => ({ at: now - HOURS })), viewed: before === undefined || before === slide ? viewed : [...viewed.slice(-99), before],
-    ...(slide !== undefined && { slide }), ...(slides && { slides }), ...(returns && { returns }), ...(sounds.length && { sounds }),
+    ...(slide !== undefined && { slide }), ...(slides && { slides }), ...(returns && { returns }), ...(sounds.length && { sounds }), ...(pointer && { pointer }),
     ...(from !== undefined && !atEnd && { from: { slide: from, step: stepOf(state) } }),
   };
 }
@@ -186,14 +188,42 @@ export function tick(presentation: Presentation, state: ShowState, now: number):
 
 // How many seconds the screen stays as it is: 0 while anything moves, Infinity until somebody does something.
 export function restsFor(presentation: Presentation, state: ShowState, now: number): number {
+  if (state.paused !== undefined || !currentSlide(presentation, state)) return Infinity;
+  const isOver = isSettled(presentation, state, now) && !present(presentation, state, now).some(({ steps, step }) => steps.some(({ endless }, i) => endless && i <= step));
+  return isOver ? Math.max(0, dueAt(presentation, state) - now) : 0;
+}
+
+// Whether all has come to rest but what goes on without an end. Then there is time to prepare what comes next (`rehearse`).
+export function isSettled(presentation: Presentation, state: ShowState, now: number): boolean {
   const slide = currentSlide(presentation, state);
-  if (state.paused !== undefined || !slide) return Infinity;
-  const moment = momentOf(presentation, state, now), sequences = presentation.show?.animation === false ? [] : stepsOf(presentation, slide);
-  const moves = now < arrivalOf(presentation, state, slide) || sequences.some(({ trigger, steps }) => {
+  if (state.paused !== undefined || !slide) return true;
+  return now >= arrivalOf(presentation, state, slide) && present(presentation, state, now).every(({ steps, step, seconds }) => seconds >= (steps[step > 0 ? 1 + (step - 1) % (steps.length - 1) : 0]?.seconds ?? 0));
+}
+
+// How far the slide's own animations are, and those of shapes that have been clicked, which can play again and again.
+function present(presentation: Presentation, state: ShowState, now: number): readonly (Progress & Pick<Sequence, 'steps'>)[] {
+  const slide = currentSlide(presentation, state), moment = momentOf(presentation, state, now);
+  return !slide || presentation.show?.animation === false ? [] : stepsOf(presentation, slide).flatMap(({ trigger, steps }) => {
     const at = trigger === undefined ? moment : entryOf(moment.triggered!, trigger);
-    if (!at) return false;
-    const present = trigger === undefined ? at.step : 1 + (at.step - 1) % (steps.length - 1);
-    return at.seconds < (steps[present]?.seconds ?? 0) || steps.some(({ endless }, step) => endless && step <= at.step);
+    return at ? [{ ...at, steps }] : [];
   });
-  return moves ? 0 : Math.max(0, dueAt(presentation, state) - now);
+}
+
+// ---- for whoever speaks ----
+
+export interface ShowProgress {
+  readonly slide: number;                  // from 1, among all there are; 0 at the end
+  readonly slides: number;
+  readonly step: number;                   // of the slide's animations, as many as have been clicked on
+  readonly steps: number;
+  readonly seconds: number;                // since the show began
+}
+export function progressOf(presentation: Presentation, state: ShowState, now: number): ShowProgress {
+  const { slides } = presentation, slide = currentSlide(presentation, state);
+  return { slide: slides.findIndex(({ id }) => id === state.slide) + 1, slides: slides.length, step: stepOf(state), steps: stepsOfSlide(presentation, slide).length - 1, seconds: now - state.started };
+}
+
+// Shows everybody where the speaker points, or no longer.
+export function point({ pointer: _, ...state }: ShowState, pointer?: ShowPointer): ShowState {
+  return pointer ? { ...state, pointer } : state;
 }

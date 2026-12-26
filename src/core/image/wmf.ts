@@ -204,6 +204,11 @@ function extendedText(gdi: Gdi, reader: Reader): void {
 
 type Play = (gdi: Gdi, reader: Reader, slots: Slots) => void;
 
+function scaled([width, height]: readonly [number, number], reader: Reader): [number, number] {
+  const [downOver, downTimes, acrossOver, acrossTimes] = [reader.i16(), reader.i16(), reader.i16(), reader.i16()];
+  return [(width * acrossTimes) / (acrossOver || 1), (height * downTimes) / (downOver || 1)];
+}
+
 const ESCAPE = 0x0626;
 
 const RECORDS: Readonly<Record<number, Play>> = {
@@ -213,7 +218,7 @@ const RECORDS: Readonly<Record<number, Play>> = {
   0x0103: (gdi, reader) => {
     const mode = reader.u16();
     if (mode > TEXT && mode < ISOTROPIC) gdi.setMapMode(mode);
-    else stretch(gdi);
+    else if (gdi.state.mapMode !== ANISOTROPIC) stretch(gdi); // or it stays as it has been scaled
   },
   0x0104: ({ state }, reader) => { state.mixMode = reader.u16(); },
   0x0106: ({ state }, reader) => { state.rule = reader.u16() === 2 ? 'nonzero' : 'evenodd'; },
@@ -232,10 +237,10 @@ const RECORDS: Readonly<Record<number, Play>> = {
     const [x, y] = pair(reader);
     state.windowOrigin = [state.windowOrigin[0] + x, state.windowOrigin[1] + y];
   },
-  0x0410: ({ state }, reader) => {
-    const [downOver, downTimes, acrossOver, acrossTimes] = [reader.i16(), reader.i16(), reader.i16(), reader.i16()];
-    state.windowExtent = [(state.windowExtent[0] * acrossTimes) / (acrossOver || 1), (state.windowExtent[1] * downTimes) / (downOver || 1)];
-  },
+  0x0410: ({ state }, reader) => { state.windowExtent = scaled(state.windowExtent, reader); },
+  // Where the viewport is and how large, in pixels, is up to who shows the picture. But a picture in the picture is played
+  // in a part of it: so PowerPoint does it with a WMF on a slide.
+  0x0412: ({ state }, reader) => { state.viewportExtent = scaled(state.viewportExtent, reader); },
 
   0x0415: (gdi, reader) => gdi.clipRect(...rect(reader), true),
   0x0416: (gdi, reader) => gdi.clipRect(...rect(reader), false),

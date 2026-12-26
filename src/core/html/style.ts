@@ -146,8 +146,8 @@ const absolute = (value: string, size: number): string =>
 
 function substitute(value: string, style: Style, depth = 0): string | undefined {
   let known = true;
-  const result = value.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)/g, (_, name: string, fallback: string | undefined) => {
-    const found = entryOf(style, name) ?? fallback;
+  const result = value.replace(/var\(\s*(--[\w-]+)\s*(?:,((?:[^()]|\([^()]*\))*))?\)/g, (_, name: string, fallback: string | undefined) => {
+    const found = entryOf(style, name) ?? fallback?.trim();
     if (found === undefined) known = false;
     return found ?? '';
   });

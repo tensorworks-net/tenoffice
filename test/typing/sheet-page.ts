@@ -27,7 +27,7 @@ const times: number[] = [];                // from the key, or the pointer, to t
 async function open({ rows, at, another }: SheetCase): Promise<object> {
   const begin = performance.now(), workbook = book(rows), made = performance.now(), editor = editWorkbook<WorkbookSelection>(workbook, { client: 1 });
   editor.selection = select(0, at);
-  await showSheets(document.body, editor);
+  await showSheets(document.body, editor, undefined);
   const shown = performance.now();
   document.querySelector<HTMLElement>('[contenteditable]')!.focus({ preventScroll: true });
   if (another) {

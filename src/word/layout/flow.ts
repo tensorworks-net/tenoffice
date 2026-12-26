@@ -425,7 +425,7 @@ class Flow {
         && format.props.section !== undefined;
       const forced = count === first && (!this.#occupied || ((ending || afterTable) && onlyMark(line)));
       if (bottom > height + TOLERANCE && !forced) break;
-      if (notes && !notes.take(this.#notesOn(index, format, line), bottom, forced)) break;
+      if (notes && !notes.take(this.#notesOn(index, format, line), bottom, forced, count < 2 && index > this.#from.block && this.#keepsWithNext(index - 1))) break;
       if (ending) return { count: count + 1, stop: line.ends as Stop };
     }
     if (context.keepsWordsOnPage && count < lines.length) while (count > first && isDivided(lines[count - 1]!)) count--;
@@ -566,7 +566,7 @@ class Flow {
     }
     const laid = layTable({
       measured, from, facts, context, height: Math.min(height - down, limit), forced: !this.#occupied,
-      ...(enough && this.#nothingBelow(down) && { enough: enough.height - down }),
+      repeatsHeaders: this.#repeatsHeaders, ...(enough && this.#nothingBelow(down) && { enough: enough.height - down }),
       ...(notes && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), down + bottom, forced) }),
     });
     if (!laid) return 'over';
@@ -577,6 +577,11 @@ class Flow {
         rows: this.#withDrawingsOnPage(laid.rows, left, down), ...laid.parted },
       ...(laid.next && { next: { block: index, ...laid.next }, stop: laid.stop ?? 'full' }),
     };
+  }
+
+  // Word repeats them in the text itself, not in cells and notes (word-stops-tables.docx RW1, word-watertight-stops.docx SP3d).
+  get #repeatsHeaders(): boolean {
+    return !this.#room.enough && (this.#room.breaks === true || this.#room.context.document.settings.textRules === 'writer');
   }
 
   // What is in a cell waits for the table around it.
@@ -596,7 +601,7 @@ class Flow {
     const top = this.#below, lines = tableLines(format, context.source.formatter.sheet.colors).down(0);
     const surroundings = this.#surroundings({ x, y: y + top, width, height: 0 }), { page } = surroundings;
     const lay = (limit: number, down = 0) => layTable({
-      measured, from, facts, context, height: limit, forced: !inText || !this.#occupied,
+      measured, from, facts, context, height: limit, forced: !inText || !this.#occupied, repeatsHeaders: this.#repeatsHeaders,
       ...(notes && Number.isFinite(limit)
         && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), inText ? down + bottom : 0,
           forced || limit === ENDLESS) }),

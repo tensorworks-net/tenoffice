@@ -1,7 +1,7 @@
 import { crc32 as nodeCrc32, constants, deflateRawSync, deflateSync, gzipSync, inflateRawSync, inflateSync } from 'node:zlib';
 import { expect, test } from 'vitest';
 import { adler32, crc32 } from './checksum.ts';
-import { codeLengths, deflate, zlib } from './deflate.ts';
+import { codeLengths, deflate, Deflater, zlib } from './deflate.ts';
 import { gunzip, inflate, Inflater, InflateError, unzlib } from './inflate.ts';
 
 // The same numbers on every run.
@@ -49,6 +49,17 @@ for (const [name, data] of Object.entries(samples)) {
     }
   });
 }
+
+test('data in pieces is as small as at once, for what repeats is found across their borders', () => {
+  const data = samples['sheet']!, deflater = new Deflater();
+  for (let at = 0; at < data.length; at += 40_000) deflater.add(data.subarray(at, at + 40_000));
+  const packed = deflater.finish();
+  same(inflateRawSync(packed), data);
+  expect(packed.length).toBeLessThan(deflate(data).length * 1.01);
+  const small = new Deflater();
+  for (let at = 0; at < 3000; at += 3) small.add(data.subarray(at, at + 3), 'fast');
+  same(inflateRawSync(small.finish()), data.subarray(0, 3000));
+});
 
 test('a wrong size does no harm', () => {
   const packed = deflate(samples['sheet']!);

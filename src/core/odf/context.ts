@@ -1,6 +1,6 @@
 // What the readers and writers of drawings, tables and charts need of the document around them.
 import type { ShapeText } from '../drawing/ooxml/text.ts';
-import type { DiagramFrame, Drawing, DrawingTableStyle, Shape, TableFrame } from '../drawing/model.ts';
+import type { DiagramFrame, Drawing, DrawingTable, DrawingTableStyle, Shape, TableFrame } from '../drawing/model.ts';
 import type { Theme } from '../drawing/theme.ts';
 import type { DataValue } from '../chart/model.ts';
 import type { Controls } from './controls.ts';

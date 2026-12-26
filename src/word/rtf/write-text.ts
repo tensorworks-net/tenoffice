@@ -148,18 +148,23 @@ export class TextWriter {
   #open: Here[] = [];
 
   content(content: readonly Inline[], here: Here): void {
-    let link: Hyperlink | undefined;
+    const linked = linkedFields(content);
+    let link: Hyperlink | undefined, inside = 0; // of how many fields that are linked as a whole
     const unlink = (): void => { if (link) this.out.add('}}'); link = undefined; };
-    for (const { text, embed, props } of content) {
-      if (!equal(props.link, link)) {
+    for (const inline of content) {
+      const { text, embed, props } = inline, isStart = embed?.type === 'fieldStart', isEnd = embed?.type === 'fieldEnd';
+      const wanted = inside || linked.has(inline) || !(isStart || isEnd) ? props.link : undefined;
+      if (!equal(wanted, link)) {
         unlink();
-        if (props.link && embed?.type !== 'fieldEnd' && embed?.type !== 'fieldStart') {
-          link = props.link;
+        if (wanted) {
+          link = wanted;
           this.out.add(`{\\field{\\*\\fldinst{${escapeRtf(linkCode(link))}}}{\\fldrslt`);
         }
       }
+      if (link && isStart) inside++;
       if (text !== undefined) this.#run(text, props, here);
       else this.#embed(embed!, props, here);
+      if (inside && isEnd) inside--;
     }
     unlink();
   }
@@ -360,3 +365,18 @@ const lead = (words: string): string => (!words || words.endsWith('}') ? words :
 const endOf = ({ blocks }: RichText): string => { const last: Block | undefined = blocks.at(-1); return isParagraph(last) && last.content.some(({ text, embed }) => text || (embed && !/(?:Start|End)$/.test(embed.type))) ? '' : '\\par'; };
 const hexOfNumber = (value: number, bytes: number): string => Array.from({ length: bytes }, (_, i) => ((value >>> (i * 8)) & 255).toString(16).padStart(2, '0')).join('');
 const hexOf = (base64: string): string => Array.from(fromBase64(base64), (byte) => byte.toString(16).padStart(2, '0')).join('');
+
+// The fields that stand in one link from their beginning to their end, such as the page number in a line of a table of contents.
+function linkedFields(content: readonly Inline[]): ReadonlySet<Inline> {
+  const found = new Set<Inline>(), open: { readonly start: Inline; readonly at: number }[] = [];
+  let since = 0; // where the link began that this is in
+  content.forEach((inline, i) => {
+    if (i && !equal(inline.props.link, content[i - 1]!.props.link)) since = i;
+    if (inline.embed?.type === 'fieldStart') open.push({ start: inline, at: i });
+    else if (inline.embed?.type === 'fieldEnd') {
+      const field = open.pop();
+      if (field && inline.props.link && since <= field.at) found.add(field.start);
+    }
+  });
+  return found;
+}

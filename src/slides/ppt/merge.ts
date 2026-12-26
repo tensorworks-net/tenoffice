@@ -21,7 +21,7 @@ function mergeContent(blotted: readonly Inline[], written: readonly Inline[]): I
   for (const { text, embed, props } of blotted) {
     if (embed) {
       // Fields that the records know are marks there, and other ones, and formulas, are the characters that they showed.
-      const mark = from.next()?.embed, plain = mark ? 1 : plainOf(embed).length, pieces = from.take(plain);
+      const mark = from.next()?.embed, plain = mark ? 1 : plainOf(embed, props).length, pieces = from.take(plain);
       if (!pieces) return undefined;
       result.push({ embed: embed.type === 'field' && mark?.type === 'field' ? { ...mark, ...embed } : embed, props: withLink(props, pieces[0]?.props.link) });
       continue;

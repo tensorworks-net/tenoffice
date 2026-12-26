@@ -126,8 +126,7 @@ function table(element: XmlElement): string[] {
   const rows = element.children.filter(isElement).flatMap((part) => (part.name === 'tr' ? [part] : part.children.filter(isElement).filter(({ name }) => name === 'tr'))), [head] = rows;
   const cells = rows.map((row) => row.children.filter(isElement)), count = maxOf(cells.map(({ length }) => length), 0);
   const isSimple = cells.flat().every(({ attributes, children }) => !attributes.colspan && !attributes.rowspan && children.every((child) => !isBlock(child) || (child as XmlElement).name === 'p'));
-  // An empty line would end the HTML.
-  if (!isSimple) return [writeHtml(element).replace(/\n/g, '&#10;')];
+  if (!isSimple) return htmlTable(element);
   if (!head || !count) return [];
   const text = ({ children }: XmlElement): string => children.map((child) => (isBlock(child) ? inline((child as XmlElement).children, { isLine: true }) : undefined)).some((part) => part !== undefined)
     ? children.map((child) => inline(isBlock(child) ? (child as XmlElement).children : [child], { isLine: true })).join('<br>') : inline(children, { isLine: true });
@@ -136,6 +135,32 @@ function table(element: XmlElement): string[] {
   // A table has a head here. The first row is taken for it, as people do, but not if there is nothing below it.
   if (written.length === 1 && cells[0]!.every(({ name }) => name === 'td')) written.unshift(written[0]!.map(() => ''));
   return [line(written[0]!), `|${rule.join('|')}|`, ...written.slice(1).map(line)];
+}
+
+// Between tags nothing is Markdown up to the next empty line. So a cell with a note or a formula has empty lines around what is in it.
+function htmlTable(element: XmlElement): string[] {
+  const isMarkdown = holdersOf(element), lines = [''];
+  const add = (text: string): void => { lines[lines.length - 1] += text; };
+  const write = (node: XmlNode): void => {
+    if (!isElement(node) || !isMarkdown.has(node)) { add(writeHtml(node).replace(/\n/g, '&#10;')); return; }
+    const { name, attributes, children } = node;
+    add(tag(name, attributes));
+    if (/^(?:t[dh]|caption)$/.test(name)) append(lines, ['', ...blocks(children), '', '']);
+    else children.forEach(write);
+    add(`</${name}>`);
+  };
+  write(element);
+  return lines;
+}
+
+// The elements that have a note or a formula in them.
+function holdersOf(element: XmlElement, found = new Set<XmlNode>()): ReadonlySet<XmlNode> {
+  for (const child of element.children) {
+    if (!isElement(child)) continue;
+    holdersOf(child, found);
+    if (found.has(child) || child.attributes.role === 'doc-noteref' || child.attributes.class?.startsWith('math ')) found.add(element);
+  }
+  return found;
 }
 
 // ---- in the line ----

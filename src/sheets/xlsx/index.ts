@@ -13,7 +13,7 @@ const kind = (id: string, type: string, main: string, macros: boolean): Format<W
     const [{ write }, { findDiagrams, settle }] = await Promise.all([import('./write.ts'), import('../diagrams.ts')]);
     const workbook = await settle(given, options);
     return lockOoxml(
-      write(workbook, { type: main, macros, onWarning: options?.onWarning, diagram: await findDiagrams(workbook) }),
+      await write(workbook, { type: main, macros, onWarning: options?.onWarning, diagram: await findDiagrams(workbook) }),
       options?.password,
     );
   },

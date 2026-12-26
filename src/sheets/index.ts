@@ -2,7 +2,9 @@
 // it is first needed. Calculating is in `tenoffice/sheets/formula`, showing in `tenoffice/sheets/layout`, changing in
 // `tenoffice/sheets/edit`.
 export * from './model.ts';
-export { read, WORKBOOK_FORMATS, write, type WorkbookFormat } from './files.ts';
+export {
+  read, WORKBOOK_FORMATS, write, type WorkbookFormat, type WorkbookOpenOptions, type WorkbookWriteOptions,
+} from './files.ts';
 export { BUILT_IN_STYLES, solidFill } from './built-in.ts';
 export {
   dateNumber, type CellContent, type NewCell, type NewColumn, type NewRow, type NewTable, type NewTableColumn, type RowContent,

@@ -117,7 +117,8 @@ export function writeNode(node: XmlNode, out: string[], strip: string | undefine
 // Characters XML 1.0 has no way to say are dropped.
 const FORBIDDEN = /[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 
-export const escapeText = (text: string): string =>
+const ESCAPED = /[\0-\x08\x0b-\x1f&<>\ud800-\udfff\ufffe\uffff]/; // or perhaps: few texts have any of these
+export const escapeText = (text: string): string => !ESCAPED.test(text) ? text :
   text.replace(FORBIDDEN, '').replace(/[&<>\r]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&#13;'));
 
 const PLAIN = /^[\w .,:;#%()+*/=-]*$/;     // as nearly all attributes are, in drawings hundreds of thousands

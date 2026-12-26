@@ -49,6 +49,7 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
   What it cannot say (a shape is gone or hidden, two points have become one) makes ordinary shapes of it. If the outline was edited too, both are merged, and what
   cannot be is lost with a warning
 - [x] The diagrams of PowerPoint 2002 and 2003 (`com:legacyDrawing`: VML, and texts in the form of .ppt files) become groups of shapes (`slides/pptx/old-diagrams.ts`)
+- [-] Ink of PowerPoint 2007, which is only in the VML beside the slide: kept, not drawn. Of 3,351 presentations one has it (`Ink2.pptx`)
 - [x] Ink: kept, drawn from its picture, which is larger than the strokes' frame by the width of the pen
 - [x] Slicers, timelines and other objects that we do not know: kept, drawn as what the file has for older versions, a picture or a shape
 - [x] ActiveX controls on slides: kept, drawn from their pictures, on top of the shapes
@@ -100,6 +101,8 @@ Checked by rendering all presets, at their defaults and with every handle at bot
   included); extrusions in their color, contours, bevels above; materials by how much they shine; the light rigs `threePt`, `twoPt`, `harsh`, `contrasting` and `flat` with
   their direction and turning. For shapes, lines, pictures and text, WordArt too. Old files (`legacy…`) have the slant that new versions of PowerPoint give
   them, their two lights, and no lines around their bodies
+- [~] The lights of old bodies (.doc, .ppt, VML) shine from above or below, as Office has them since 2007: older versions had them wherever the file says, which
+  their dialogs could not set (`tdf145700_3D_*.doc`)
 - [~] The other light rigs count as `threePt`, and `legacyNormal` is a guess: no thumbnail shows them. So are the profiles of bevels but `circle` and `relaxedInset`
 - [~] In a perspective, gradients, widths of lines and effects are those of the nearest plain slant, because a scene's items have one matrix each
 - [~] Hit testing and handles know the face of a body, not its sides
@@ -158,7 +161,7 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [x] Handles, sideways and up and down or about a point
 - [~] Those about a point are read from OpenDocument too, but not written there: its angles are in degrees, those of DrawingML in 60,000ths, and all formulas would
   have to change with them
-- [x] Depth (`o:extrusion`), as that of the binary drawings
+- [x] Depth (`o:extrusion`), as that of the binary drawings, the part of it that lies before the shape too
 - [~] Callouts (`o:callout`) and signature lines (`o:signatureline`): the shape or the picture is drawn, what it is for is not known
 - [-] `o:gfxdata`, the same drawing as DrawingML, packed: newer files have that beside the VML anyway
 - [-] Writing shapes as VML: Word reads DrawingML since 2010
@@ -177,4 +180,5 @@ Compared by the first pages of 134 Word files with drawings, written in each for
   of old versions, have none, as in what Word makes of such files
 - [x] One that is turned and lies on its side: what the file says is counted from the box that it lies in, but in files of Word 2007 from its box as it was before
 - [~] A turned picture in the line has the room of the box around it. In .doc and .rtf it has its own box there, and not the one it covers as a shape with an anchor does (as LibreOffice reads .rtf; no file of Word's shows it)
-- [-] Bevels and depth in .odt, which has no words for them on shapes
+- [-] Bevels in .odt, which has no words for them on shapes. Its depth is seen by Office's cameras, which slant 0.31 of it where LibreOffice slants half, and
+  look straight at a shape where LibreOffice's perspective has a place of its own to look from (compared in the 14 files of the corpus that have depth)

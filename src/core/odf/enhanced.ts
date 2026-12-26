@@ -209,8 +209,8 @@ export function readEnhanced(element: XmlElement, size: { readonly width: number
   let flipH = attributes['draw:mirror-horizontal'] === 'true', flipV = attributes['draw:mirror-vertical'] === 'true';
   const modifiers = list(attributes['draw:modifiers']).map((text) => number(text)), code = entryOf(TYPES, type) ?? number(/^mso-spt(\d+)$/.exec(type)?.[1]);
   const flips = (): Pick<Enhanced, 'flipH' | 'flipV'> => ({ ...(flipH && { flipH }), ...(flipV && { flipV }) });
-  if (attributes['draw:text-path'] === 'true' && code !== undefined) {
-    const warp = readOldWarp(code, modifiers, size);
+  if (attributes['draw:text-path'] === 'true') { // by lines of their own or those of any shape: letters as large as it is
+    const warp = (code === undefined ? undefined : readOldWarp(code, modifiers, size)) ?? readOldWarp(TYPES['fontwork-plain-text']!, [], size);
     if (warp) return { geometry: { preset: 'rect' }, warp, ...flips() };
   }
   const preset = /^ooxml-(\w+)$/.exec(type)?.[1];

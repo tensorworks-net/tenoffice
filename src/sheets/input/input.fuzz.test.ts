@@ -126,6 +126,7 @@ test(`${RUNS} random hands on a workbook`, async () => {
         desk.focus();
         const { shown, sheet } = input;
         expect(shown.document.sheets[sheet]).toBeDefined();
+        expect(!input.editing || areCells(editor.selection!)).toBe(true);
         void [input.marks(), input.places, input.cell, input.caret, input.cursor({ clientX: dice(600), clientY: dice(300) } as MouseEvent)];
         if (isLarge(editor.document)) break; // whole columns of it take too long to copy a thousand times
         expect([...nowhere(editor.document, editor.document, editor.selection!), ...validate(editor.document)]).toEqual([]);

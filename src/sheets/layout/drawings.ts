@@ -64,8 +64,8 @@ const makeEnvironment = memoize((
   const { fonts, hyphenate, images = (id: string) => sizeOf(entryOf(media, id)) } = environment;
   const own: DrawingEnvironment = {
     fonts, theme, colors, images, ...(hyphenate && { hyphenate }), ...paintingWith(environment, media),
-    paragraphs: (text, { defaults, box, width, colors }) => shapeParagraphs(text,
-      { styles: [FORMAT_TEXTS, asListStyle(defaults)], box, ...(width !== undefined && { width }) }, colors ? { ...own, colors } : own),
+    paragraphs: (text, { drawing, defaults, box, width, colors }) => shapeParagraphs(text,
+      { styles: [FORMAT_TEXTS, asListStyle(defaults), drawing.type === 'shape' ? drawing.listStyle : undefined], box, ...(width !== undefined && { width }) }, colors ? { ...own, colors } : own),
   };
   return own;
 });

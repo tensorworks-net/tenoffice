@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
-import { applyAll } from '../../document/op.ts';
+import { applyAll, type Path } from '../../document/op.ts';
+import { random } from '../../edit/testing.ts';
+import { richText } from '../../text/text.ts';
 import { Draft } from './draft.ts';
 
 const become = (from: string, to: string) => {
@@ -42,4 +44,23 @@ test('what becomes another kind of thing is set as a whole, or two people could 
   expect(turned({ rgb: 'FF0000', changes: [] }, { theme: 'accent1' })).toEqual([{ path: ['it'], set: { theme: 'accent1' } }]);
   expect(turned({ type: 'none' }, { type: 'solid', color: { rgb: '000000' } })).toEqual([{ path: ['it'], set: { type: 'solid', color: { rgb: '000000' } } }]);
   expect(turned({ width: 1, cap: 'flat' }, { width: 2, join: 'round' })).toEqual([{ path: ['it', 'width'], set: 2 }, { path: ['it', 'cap'], set: undefined }, { path: ['it', 'join'], set: 'round' }]);
+});
+
+test('what a draft has given to anybody never changes, whatever comes after it', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const dice = random(seed), document = { a: [{ n: 0, in: { x: 0 } }, { n: 1, in: { x: 1 } }, { n: 2, in: { x: 2 } }], b: { text: richText('one') } }, draft = new Draft<unknown>(document);
+    const given = [{ is: document as unknown, was: JSON.stringify(document) }], give = (is: unknown): void => { given.push({ is, was: JSON.stringify(is) }); };
+    for (let i = 0; i < 25; i++) {
+      const count = draft.get<readonly unknown[]>(['a'])!.length, at = dice(count), path: Path = [['a', at, 'in', 'x'], ['a', at, 'in'], ['a', at, 'n'], ['b', 'text']][dice(4)]!;
+      const what = dice(6);
+      if (what === 0) give(draft.document);
+      else if (what === 1) give(draft.get(path.slice(0, 1 + dice(path.length))));
+      else if (what === 2) draft.insert(['a'], at, [{ n: i, in: { x: i } }]);
+      else if (what === 3 && count > 1) draft.remove(['a'], at);
+      else if (path[0] === 'b') draft.add({ path, delta: [{ insert: 'x' }] });
+      else draft.set(path, path.at(-1) === 'in' ? { x: i } : i % 5 ? i : undefined);
+    }
+    expect(draft.document, `seed ${seed}`).toEqual(applyAll<unknown>(document, draft.ops));
+    for (const { is, was } of given) expect(JSON.stringify(is), `seed ${seed}`).toBe(was);
+  }
 });

@@ -20,6 +20,7 @@ import { ancestorsOf, resolveDrawing, stylesOf, type Sheet } from '../resolve/in
 import { isTextEnough } from './enough.ts';
 import { SCHEME, T, TEXT, units } from './names.ts';
 import { MASTER, ON_SLIDE, SIZES } from './placeholders.ts';
+import { isWordArt } from './plain.ts';
 import { schemeColor } from './text-style.ts';
 import type { ObjectWriter } from './write-objects.ts';
 import type { Fonts, LevelFields } from './write-style.ts';
@@ -35,6 +36,7 @@ export interface WriteDeck {
   readonly numbers: ArtNumbers;
   readonly fonts: Fonts;
   bullet(media: string): number | undefined;
+  readonly plainFont: string;                                  // of text in no placeholder, on the first master
   readonly warn: (warning: Warning) => void;
 }
 
@@ -87,7 +89,7 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
       }
     },
     props: (drawing) => (drawing.type === 'table' ? tableProps(drawing) : undefined),
-    metro: blotted, enough: { scheme: schemeColor, text: isTextEnough },
+    metro: blotted, enough: { scheme: schemeColor, text: (drawing, child) => isTextEnough(drawing, child) && (theme.minor.latin === deck.plainFont || !leavesFont(drawing)) },
     records: (drawing, frame, child) => {
       const written = textOf(drawing), data = clientData(drawing, written?.nine);
       return [
@@ -164,8 +166,9 @@ function kindOf(placeholder: Placeholder | undefined, { kind, sheet }: WritePage
   }
 }
 
-// Text along a path is written with the shape, see `propertiesOf`: there it is no text to edit.
-const isWordArt = ({ body }: Shape): boolean => body?.warp !== undefined && body.warp.preset !== 'textNoShape';
+// Whether the theme decides what the text is written in.
+const leavesFont = (drawing: Drawing): boolean =>
+  drawing.type === 'shape' && (drawing.text?.blocks.some((block) => isParagraph(block) && block.content.some(({ props }) => !props.font?.latin)) ?? false);
 
 const isEmpty = (text: RichText | undefined): boolean =>
   !text || (text.blocks.length < 2 && text.blocks.every((block) => isParagraph(block) && !block.content.length && !block.mark && !Object.keys(block.props).length));

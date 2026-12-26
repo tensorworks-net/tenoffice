@@ -16,11 +16,11 @@ import { append, maxOf } from '../../core/lists.ts';
 import { createSheet, createWorkbook, sheetName } from '../create.ts';
 import { internFormat } from '../format.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import type { Cell, CellComment, CellFont, CellFormat, RowInfo, Sheet, SheetDrawing, Workbook } from '../model.ts';
+import type { Cell, CellComment, CellFont, CellFormat, CellValue, RowInfo, Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { parseInput } from '../number/index.ts';
 import { cellName, rangeName } from '../refs.ts';
 import { widthOfPoints } from '../widths.ts';
-import { fontOf, formatOfCell } from './look.ts';
+import { fontOf, formatOfCell, withoutUsual } from './look.ts';
 import { statedValue } from './stated.ts';
 import { tidy, linesOf, differences } from './text.ts';
 
@@ -272,23 +272,21 @@ class SheetMaker {
   #cell(runs: readonly Inline[], said: Readonly<Record<string, string>>, format: CellFormat, row: number, column: number): Cell {
     const text = runs.map((run) => run.text).join(''), plain = text.trim();
     const [value, formula, number] = statedValue(said, plain, row, column), code = number ?? format.number;
-    const full = (extra?: string): { format?: CellFormat } => {
-      if ((code ?? extra) === format.number) return Object.keys(format).length ? { format: internFormat(format) } : {};
-      const all = { ...format, ...((code ?? extra) !== undefined && { number: (code ?? extra)! }) };
-      return Object.keys(all).length ? { format: internFormat(all) } : {};
+    const full = (value?: CellValue, extra?: string): Cell => {
+      const said = code ?? extra, all = withoutUsual(said === format.number ? format : { ...format, ...(said !== undefined && { number: said }) }, value);
+      return { ...(value !== undefined && { value }), ...(Object.keys(all).length && { format: all }) };
     };
-    if (value !== undefined || formula !== undefined)
-      return { ...(value !== undefined && { value }), ...(formula !== undefined && { formula }), ...full() };
+    if (value !== undefined || formula !== undefined) return { ...full(value), ...(formula !== undefined && { formula }) };
     if (!plain) return full();
     if (!text.includes('\n') && code !== '@') {
       const typed = parseInput(plain, { locale: this.#options.locale ?? 'en-US' });
-      if (typed.value !== undefined && typeof typed.value !== 'string') return { value: typed.value, ...full(typed.number) };
+      if (typed.value !== undefined && typeof typed.value !== 'string') return full(typed.value, typed.number);
     }
     const isRich = runs.some(({ props }) => !equal(props, runs[0]!.props));
-    if (isRich) return { value: { blocks: linesOf(runs) }, ...full() };
+    if (isRich) return full({ blocks: linesOf(runs) });
     const [first] = runs, font = first!.props as CellFont; // all of it looks other than the cell: then the cell does
     if (Object.keys(font).length) format = { ...format, font: { ...format.font, ...font } };
-    return { value: text, ...full() };
+    return full(text);
   }
 
   #picture({ element, styled }: Picture, row: number, column: number): void {
@@ -471,8 +469,8 @@ class TableBox implements Box {
         }
       }
       if (!boxes.length) {
-        const format = formatOfCell(styled, false);
-        maker.put(at, across, { ...(Object.keys(format).length && { format: internFormat(format) }) });
+        const format = withoutUsual(formatOfCell(styled, false));
+        maker.put(at, across, { ...(Object.keys(format).length && { format }) });
       }
       let next = at;
       for (const box of boxes) {

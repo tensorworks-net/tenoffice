@@ -3,13 +3,11 @@
 import { mergeFormat, internFormat } from '../format.ts';
 import type { CellRange } from '../grid.ts';
 import type { CellFormat, CellPicture, CellValue, Scalar, Sheet, Workbook } from '../model.ts';
-import { parseRange } from '../refs.ts';
 import { type CellConditions, conditionsIn } from './conditions/rules.ts';
 import { cellsOf, type SheetEnvironment } from './environment.ts';
 import type { LineOptions } from './line.ts';
 import { type Look, type Looks, looksOf } from './look.ts';
-import { memoize } from './memo.ts';
-import { RangeIndex } from './ranges.ts';
+import { mergeAt, mergesOf } from './merges.ts';
 import { pivotFormats } from './styles/pivots.ts';
 import { tableFormats } from './styles/tables.ts';
 
@@ -34,15 +32,6 @@ export interface AreaView {
   isEmpty(row: number, column: number): boolean; // nothing that text from beside it would cover
 }
 
-const NO_MERGES: readonly string[] = [];
-export const mergesOf = memoize((merges: readonly string[]): RangeIndex<CellRange> => new RangeIndex(merges.flatMap((name) => {
-  const range = parseRange(name);
-  return range ? [{ range, value: range }] : [];
-})));
-
-export const mergeAt = (sheet: Pick<Sheet, 'merges'>, row: number, column: number): CellRange | undefined =>
-  mergesOf(sheet.merges ?? NO_MERGES).at(row, column)[0]?.value;
-
 const MOST_LETTERS = 32_767;               // that a cell of Excel can have. In files of other kinds there may be more
 
 const lineOptions = ({ calculation, dialect }: Workbook, { locale }: SheetEnvironment): LineOptions =>
@@ -53,7 +42,7 @@ export function viewOf(workbook: Workbook, index: number, area: CellRange, envir
   const looks = looksOf(workbook, environment.fonts, environment.paper);
   const inTables = tableFormats(workbook, sheet), inPivots = pivotFormats(workbook, sheet);
   const conditions = conditionsIn(workbook, index, area, environment);
-  const merges = mergesOf(sheet.merges ?? NO_MERGES).in(area).map(({ value }) => value);
+  const merges = mergesOf(sheet).in(area).map(({ value }) => value);
   const at = (row: number, column: number): CellView => {
     const cell = grid.cell(row, column);
     const own: CellFormat | undefined = cell ? cell.format : grid.row(row)?.format ?? grid.column(column)?.format;

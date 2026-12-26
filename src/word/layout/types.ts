@@ -166,7 +166,7 @@ export interface NotePlace {
 export interface NoteRest {
   readonly note: Note;
   readonly place: NotePlace;
-  readonly from: Cursor;
+  readonly from?: Cursor;                  // if some of it is there already
 }
 
 export interface LineNumber {

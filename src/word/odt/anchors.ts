@@ -60,10 +60,10 @@ export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: 
 }
 
 // How far a drawing that stands in the line is above the baseline, or below it. `size` is that of the text around it, whose
-// height it can be aligned with.
+// height it can be aligned with. What does not go with a place in a line, like "paragraph", is the baseline.
 export function readRaise(style: Attributes, y: number, { height, size }: { readonly height: number; readonly size: number }): number | undefined {
   const side = (name: string): number => length(style[`fo:margin-${name}`] ?? style['fo:margin']) ?? 0, tall = height + side('top') + side('bottom');
-  const position = style['style:vertical-pos'] ?? 'from-top', isAtBaseline = (style['style:vertical-rel'] ?? 'baseline') === 'baseline';
+  const position = style['style:vertical-pos'] ?? 'from-top', isAtBaseline = !/^(line|char|text)$/.test(style['style:vertical-rel'] ?? '');
   const [above, below] = isAtBaseline ? [0, 0] : [size * ASCENT, size * DESCENT];
   const raise = position === 'from-top' ? -(y + tall) : position === 'top' ? (isAtBaseline ? 0 : above - tall) : position === 'bottom' ? (isAtBaseline ? -tall : -below) : (above - below - tall) / 2;
   return Math.abs(raise) < 0.05 ? undefined : round(raise, 1);

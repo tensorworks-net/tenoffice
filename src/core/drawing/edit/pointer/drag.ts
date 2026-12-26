@@ -1,5 +1,6 @@
 // What it comes to if something is dragged from here to there: an edit of the document as it is now, and what there is to
-// draw beside it. Nothing is remembered from one step to the next, so what others do meanwhile is in it.
+// draw beside it. Nothing is remembered from one step to the next but where the others are, for as long as it is the same document,
+// so what somebody else does meanwhile is in it.
 import type { Edit, Path } from '../../../document/op.ts';
 import { union } from '../../../paint/bounds.ts';
 import { pinchOf } from '../../../text/edit/input/touch.ts';
@@ -34,6 +35,7 @@ export type Taken = Grip
 export interface DragOptions<D> extends GripOptions {
   readonly list?: Path;
   readonly others?: readonly Path[];
+  readonly places?: () => readonly Place[]; // from `placesOf`, if they are known already
   readonly snap?: SnapOptions;
   // Where the application does it in its own way; undefined: not this time. Places and distances are those of the pointer.
   readonly move?: (document: D, selection: DrawingSelection, by: Point) => DrawingEdit | undefined;
@@ -73,11 +75,17 @@ export function drag<D>(document: D, selection: DrawingSelection, taken: Taken, 
 
 // ---- moving ----
 
-// What something is aligned with: the others that are there, but for lines.
-function others<D>(document: D, { drawings }: DrawingSelection, options: DragOptions<D>): Rect[] {
-  const isOwn = (path: Path): boolean => drawings.some((own) => path.every((key, i) => key === own.path[i]));
+// Where each of the drawings is that one can see, in the coordinates of the pointer.
+export interface Place { readonly path: Path; readonly box: Rect; readonly isLine: boolean }
+export function placesOf<D>(document: D, options: DragOptions<D>): Place[] {
   const paths = options.others ?? (options.list ? drawingsIn(document, options.list) : []);
-  return placedIn(document, { drawings: paths.filter((path) => !isOwn(path)).map((path) => ({ path })) }, options).filter(({ drawing }) => !isConnector(drawing)).map((placed) => boxOf(placed, options));
+  return paths.flatMap((path) => placedIn(document, { drawings: [{ path }] }, options)).map((placed) => ({ path: placed.path, box: boxOf(placed, options), isLine: isConnector(placed.drawing) }));
+}
+
+// What something is aligned with: the others that are there, but for lines and for the groups that it is in itself.
+function others<D>(document: D, { drawings }: DrawingSelection, options: DragOptions<D>): Rect[] {
+  const own = new Set(drawings.flatMap(({ path }) => path.map((_, i) => path.slice(0, i + 1).join('/'))));
+  return (options.places?.() ?? placesOf(document, options)).filter(({ path, isLine }) => !isLine && !own.has(path.join('/'))).map(({ box }) => box);
 }
 
 function moving<D>(document: D, selection: DrawingSelection, by: Point, { straight, copies, free }: Held, options: DragOptions<D>): Dragged {
@@ -205,10 +213,7 @@ function draw<D>(document: D, selection: DrawingSelection, { tool, way }: Extrac
 // All that is within the rectangle as a whole.
 function selecting<D>(document: D, beside: DrawingSelection, box: Rect, options: DragOptions<D>): Dragged {
   const known = new Set(beside.drawings.map(({ path }) => path.join('/')));
-  const paths = (options.list ? drawingsIn(document, options.list) : options.others ?? []).filter((path) => !known.has(path.join('/')));
-  const found = placedIn(document, { drawings: paths.map((path) => ({ path })) }, options).filter((placed) => {
-    const { x, y, width, height } = boxOf(placed, options);
-    return x >= box.x && y >= box.y && x + width <= box.x + box.width && y + height <= box.y + box.height;
-  });
+  const found = (options.places?.() ?? placesOf(document, options)).filter(({ path, box: { x, y, width, height } }) =>
+    x >= box.x && y >= box.y && x + width <= box.x + box.width && y + height <= box.y + box.height && !known.has(path.join('/')));
   return { edit: { ops: [], selection: { drawings: [...beside.drawings, ...found.map(({ path }) => ({ path }))] } }, box };
 }

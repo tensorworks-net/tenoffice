@@ -8,7 +8,7 @@ import type { Chart } from '../../core/chart/model.ts';
 import type { Drawing, Frame, Group, ListStyle, ObjectFrame, Picture, Placeholder, Shape, TextLevel } from '../../core/drawing/model.ts';
 import { shownBy } from '../../core/drawing/object-charts.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
-import { isEmpty, isParagraph, paragraph, richText, type Inline, type RichText } from '../../core/text/text.ts';
+import { isEmpty, isParagraph, paragraph, plainText, richText, type Inline, type RichText } from '../../core/text/text.ts';
 import type { Background } from '../model.ts';
 import { readBackground } from '../pptx/read.ts';
 import { readClient, readAnchor, type Client } from './client.ts';
@@ -17,6 +17,7 @@ import { add, mergeText } from './merge.ts';
 import { T } from './names.ts';
 import { readAction, type EmbeddedObject, type Objects, type Places } from './objects.ts';
 import { recolor, recolorChart } from './recolor.ts';
+import { isWordArt } from './plain.ts';
 import type { Scheme } from './scheme.ts';
 import { asListStyle, difference, levelsOf, type Alike, type Styles } from './styles.ts';
 import { mergeTable, readTable } from './tables.ts';
@@ -212,6 +213,7 @@ function readText(drawn: Shape, client: Client, placeholder: Placeholder | undef
 // A shape without text still says how text in it would be laid out, which DrawingML has no place for but with text.
 function withoutText({ body, ...drawn }: Shape, client: Client, placeholder: Placeholder | undefined): Shape {
   const never = drawn.connector || placeholder?.type === 'slideImage' || (drawn.geometry && 'preset' in drawn.geometry && drawn.geometry.preset === 'line');
+  if (drawn.text && body && isWordArt({ body }) && /[^\s_]/.test(plainText(drawn.text))) return { ...drawn, body }; // has it in the DrawingML, also as a placeholder
   if (drawn.text && (client.text.length || placeholder)) return { ...drawn, ...(body && { body }), text: { blocks: [] } };
   return !body || never ? drawn : { ...drawn, body, text: drawn.text ?? richText() };
 }

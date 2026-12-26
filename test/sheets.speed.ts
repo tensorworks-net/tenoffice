@@ -34,13 +34,13 @@ async function measure(name: string, data: Uint8Array): Promise<void> {
   phase(time(eachPart((file, part) => file.data(part)), runs));
   phase(time(eachPart((file, part) => { if (isXml(part)) scanXml(file.text(part), { open() {}, close() {} }); }), runs));
   phase(runs === 1 ? first : Math.min(first, await timeOf(() => readPackage(Package.read(data)), runs - 1)));
-  phase(time(() => writePackage(workbook, { type: TYPE, macros: true }), runs));
-  phase(time(() => writePackage(workbook, { type: TYPE, macros: true }).write(), runs));
+  phase(await timeOf(() => writePackage(workbook, { type: TYPE, macros: true }), runs));
+  phase(await timeOf(async () => (await writePackage(workbook, { type: TYPE, macros: true })).writeAside(), runs));
   console.log(` ${name}`);
 }
 
 console.log(['MB', 'inflated', 'cells', 'inflate', '+scan', 'read', 'make', 'write'].map((text) => text.padStart(9)).join(''));
-if (!wanted.length) await measure('100,000 rows', writePackage(sheetOfSales(), { type: TYPE, macros: false }).write());
+if (!wanted.length) await measure('100,000 rows', await (await writePackage(sheetOfSales(), { type: TYPE, macros: false })).writeAside());
 const paths = wanted.some((name) => !existsSync(name)) ? (await corpus()).map(({ path }) => path) : [];
 for (const one of wanted) {
   if (existsSync(one)) await measure(basename(one), readFileSync(one));

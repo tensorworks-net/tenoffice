@@ -379,6 +379,7 @@ export interface SectionProps {
     readonly offsetFrom?: 'page' | 'text'; readonly display?: 'all' | 'first' | 'notFirst'; readonly behind?: boolean;
   };
   readonly footnotes?: NoteProps;
+  readonly noteColumns?: number;           // of the footnotes; absent: as many as the text
   readonly endnotes?: NoteProps;
   readonly grid?: { readonly type?: 'lines' | 'linesAndCharacters' | 'snapToCharacters'; readonly linePitch?: number; readonly characterSpace?: number };
   readonly direction?: TextDirection;

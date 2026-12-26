@@ -19,8 +19,8 @@ costs, in milliseconds, for half of the pages and for 95 % of them, on a server 
 | Slides | 5, at first | 1, 3 | 1.6, 5 |
 | Sheets, a window of some 600 cells | 8, at first | 10, 21 | 6, 18 |
 
-"At first" is before the browser has compiled the code. Then a page of Word takes 4 to 7 for both together. The code is about 32 KB compressed
-for who edits Word documents, and is loaded after the page is painted.
+"At first" is before the browser has compiled the code. Then a page of Word takes 4 to 7 for both together. The code is 30 to
+40 KB compressed on top of what an application loads to show and edit; it can come after the page is painted.
 
 `[x]` done · `[~]` partly · `[ ]` missing · `[-]` not planned
 

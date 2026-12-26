@@ -13,7 +13,7 @@ import { paintActive, paintBackground } from './overlay.ts';
 import { type Pane, type SheetWindow, visibleParts } from './panes.ts';
 import { PIXEL } from './sizes.ts';
 import { SheetTiles } from './tiles.ts';
-import { mergeAt } from './view.ts';
+import { mergeAt } from './merges.ts';
 
 export interface WindowPaintOptions extends Pick<PaintOptions, 'pixel' | 'gridLines' | 'marks' | 'editing'> {
   readonly tiles?: SheetTiles;             // keeps what has been painted while one scrolls

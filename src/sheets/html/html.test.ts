@@ -242,3 +242,25 @@ test('a page has the title and the author of its workbook', () => {
   const properties = { title: 'Sales & <more>', author: 'Ann "A"', keywords: 'a, b' };
   expect(readHtml(writeHtml(createWorkbook({ properties }))).properties).toEqual(properties);
 });
+
+test('cells that look as usual have no format of their own', () => {
+  const rows = [[1, 'a', true, null, { value: 'big', format: { font: { size: 18, bold: true } } }], [{ value: 2, format: { align: { horizontal: 'left' } } }]] as const;
+  const { grid } = sheetOf(writeHtml(createWorkbook({ sheets: [{ name: 'S', rows }] })));
+  expect([...grid.cells()].map(([row, column, cell]) => [row, column, cell])).toEqual([
+    [0, 0, { value: 1 }], [0, 1, { value: 'a' }], [0, 2, { value: true }], [0, 4, { value: 'big', format: { font: { size: 18, bold: true } } }],
+    [1, 0, { value: 2, format: { align: { horizontal: 'left' } } }],
+  ]);
+});
+
+test('black text in a colored cell stays black', () => {
+  expect(sheetOf('<table><tr><td style="color:red">a <span style="color:black">b</span></table>').grid.cell(0, 0)).toMatchObject({
+    value: { blocks: [{ content: [{ text: 'a ' }, { text: 'b', props: { color: { rgb: '000000' } } }] }] }, format: { font: { color: { rgb: 'FF0000' } } },
+  });
+});
+
+test('a sheet that begins further down keeps its places, so that its formulas stay right', () => {
+  const written = writeHtml(createWorkbook({ sheets: [{ name: 'S', cells: { C3: 1, C4: { formula: 'C3+1', value: 2 } } }] }));
+  expect([...sheetOf(written).grid.cells()].map(([row, column, cell]) => [row, column, cell])).toEqual([[2, 2, { value: 1 }], [3, 2, { value: 2, formula: 'C3+1' }]]);
+  const far = createWorkbook({ sheets: [{ name: 'S', cells: { A500000: 1 } }] });
+  expect(writeHtml(far).match(/<tr/g)).toHaveLength(1);
+});

@@ -45,7 +45,7 @@ export interface SheetWriteContext {
 
 const OTHER_IDS = 2048;                     // sheets have the thousand after their number for the ids of shapes in VML
 
-export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
+export function writeSheet(sheet: Sheet, context: SheetWriteContext): void | Promise<void> {
   const { target, styles, number, index, restore } = context,
     type = sheet.type ?? 'worksheet',
     { root } = SHEETS[type],
@@ -179,7 +179,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
   const merged = mergeExtra(allowed, kept),
     others = merged.children.filter((node) => !isElement(node) || node.name !== 'x:legacyDrawing');
   const whole = { ...merged, children: vmlId === undefined ? others : [...others, xml('x:legacyDrawing', { 'r:id': vmlId })] };
-  target.sheet(file, part, TYPES[type], sorted(whole), { ...context.cells, grid, tableAt: tableFinder(tables) });
+  return target.sheet(file, part, TYPES[type], sorted(whole), { ...context.cells, grid, tableAt: tableFinder(tables) });
 
   function writeDrawings(): string {
     const name = free('drawings/drawing', 'xml'), ids = new ShapeNumbers(allIds(drawings.map((one) => one.drawing)));

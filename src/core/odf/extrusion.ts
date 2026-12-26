@@ -13,7 +13,8 @@ import { serialize, xml } from '../package/xml.ts';
 import { color as readColor, defined, length, number, percent, toLength, toPercent, type Attributes } from './values.ts';
 
 const EMU = 12_700, FLAT = 1;              // the type of a fill: the sides have a color only if one is said
-// What nothing said comes to: as in LibreOffice, for no other program is known to write any.
+// What nothing said comes to: as in LibreOffice, for no other program is known to write any. A body that is filled with a
+// picture or a pattern has sides of the plain color that is in its style as well.
 const DEPTH = 36, KEY = 0.66, AMBIENT = 0.33, SKEW = 50, SKEW_ANGLE = -135;
 
 const parts = (text: string | undefined): string[] => text?.match(/[^\s(),]+/g) ?? [];
@@ -30,7 +31,7 @@ export function readExtrusion(attributes: Attributes, graphic: Attributes, fill:
   const [amount = SKEW, slant = SKEW_ANGLE] = numbers('skew'), [turnX, turnY] = numbers('rotation-angle'), [lightX] = numbers('first-light-direction');
   const second = said('color') === 'true' ? toNumber(readColor(graphic['draw:secondary-fill-color'])) : undefined;
   return readDepth(defined<ArtProps>({
-    f3D: true, fillType: FLAT, c3DExtrudeForward: forward, c3DExtrudeBackward: depth - forward, c3DExtrusionColor: second ?? (fill?.type === 'solid' ? toNumber(fill.color) : undefined),
+    f3D: true, fillType: FLAT, c3DExtrudeForward: forward, c3DExtrudeBackward: depth - forward, c3DExtrusionColor: second ?? toNumber(fill?.type === 'solid' ? fill.color : fill && fill.type !== 'none' ? readColor(graphic['draw:fill-color']) : undefined),
     fc3DParallel: attributes['dr3d:projection'] !== 'perspective', c3DSkewAmount: amount, c3DSkewAngle: slant, c3DXViewpoint: viewX, c3DYViewpoint: viewY,
     c3DXRotationAngle: turnX, c3DYRotationAngle: turnY, c3DKeyX: lightX, c3DKeyIntensity: unlessUsual(percent(said('first-light-level')), KEY),
     c3DAmbientIntensity: unlessUsual(percent(said('brightness')), AMBIENT), c3DRenderMode: attributes['dr3d:shade-mode'] === 'draft' ? 1 : undefined,
@@ -45,11 +46,11 @@ export function writeExtrusion(scene3d: string | undefined, rgb: (color: Color) 
   const { f3D, ...props } = writeDepth(older(scene3d), (color) => Number.parseInt(swapped(rgb(color)), 16)), { c3DExtrusionColor: side, c3DSkewAngle: slant = SKEW_ANGLE, c3DSkewAmount: amount = SKEW } = props;
   if (!f3D) return undefined;
   const { c3DXViewpoint: x = 0, c3DYViewpoint: y = 0, c3DZViewpoint: z = 0, c3DOriginX = 0, c3DOriginY = 0, c3DXRotationAngle: lat, c3DYRotationAngle: lon, c3DKeyX, c3DSpecularAmt: specular } = props;
-  const isNear = props.fc3DParallel === false;
+  const isNear = props.fc3DParallel === false, { c3DExtrudeForward: before = 0, c3DExtrudeBackward: behind = 0 } = props;
   return {
     graphic: side === undefined ? {} : { 'draw:secondary-fill-color': `#${swapped(side.toString(16).padStart(6, '0'))}` },
     geometry: defined<Attributes>({
-      'draw:extrusion': 'true', 'draw:extrusion-depth': `${toLength((props.c3DExtrudeBackward ?? 0) / EMU)} 0`, 'dr3d:projection': isNear ? 'perspective' : 'parallel',
+      'draw:extrusion': 'true', 'draw:extrusion-depth': `${toLength((before + behind) / EMU)} ${before ? Math.round((before / (before + behind)) * 1000) / 1000 : 0}`, 'dr3d:projection': isNear ? 'perspective' : 'parallel',
       'dr3d:shade-mode': props.c3DRenderMode ? 'draft' : 'flat', 'draw:extrusion-skew': isNear ? undefined : `${amount} ${slant}`,
       'draw:extrusion-viewpoint': isNear ? `(${[x, y, z].map((emu) => toLength(emu / EMU)).join(' ')})` : undefined, 'draw:extrusion-origin': isNear ? `${c3DOriginX} ${c3DOriginY}` : undefined,
       'draw:extrusion-rotation-angle': lat || lon ? `${lat ?? 0} ${lon ?? 0}` : undefined, 'draw:extrusion-color': side === undefined ? undefined : 'true',

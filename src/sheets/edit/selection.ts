@@ -8,7 +8,7 @@ import type { Calculation } from '../formula/calculation.ts';
 import { type CellRange, type Grid, type GridEdit, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import { cellsOf, type CellSource } from '../layout/environment.ts';
 import { memoize } from '../layout/memo.ts';
-import { mergeAt } from '../layout/view.ts';
+import { mergeAt } from '../layout/merges.ts';
 import type { Cell, CellFormat, Sheet, Workbook } from '../model.ts';
 import { bounds, cellName, contains, intersection, parseCell, parseRange, parseRanges, rangesName, without } from '../refs.ts';
 

@@ -135,11 +135,8 @@ export class StyleTable {
     return at >= 0 ? at : this.#differentials.push(format) - 1;
   }
 
-  // The content of the record that a font has.
-  fontRecord = (font: CellFont): Uint8Array => {
-    const number = this.font(font);
-    return this.#fonts[number > 4 ? number - 1 : number]!;
-  };
+  // The content of the record that stands for a font's number.
+  readonly fontRecord = (number: number): Uint8Array => this.#fonts[number > 4 ? number - 1 : number]!;
 
   // The number of a color, for all that comes with such numbers.
   readonly color = (color: NonNullable<CellFont['color']>): number => this.#palette.number(color);

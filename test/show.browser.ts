@@ -1,21 +1,22 @@
 // Plays slide shows in Chromium with the little application of test/app/show.ts, and says how many frames a second there
-// were, how long painting one took, and which steps were slow.
+// were, how long the longest wait for one was, and how soon a click was answered. So long a --pause there is before each.
 //
-//   ./dev node test/show.browser.ts                      a deck made here, with everything that a show has: whether it does what it should
-//   ./dev node test/show.browser.ts <files, or paths in the corpus> [--pictures directory] [--moments 0.2,0.5,0.8] [--slides 1-5] [--slow 20]
+//   ./dev node test/show.browser.ts                      a deck made here, with everything that a show has, in the windows of the audience
+//                                                        and of the speaker: whether it does what it should
+//   ./dev node test/show.browser.ts <files, or paths in the corpus> [--slides 1-5] [--pause 1] [--slow 34] [--pictures directory] [--moments 0.2,0.5,0.8]
 import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { basename, isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
-import type { Page } from 'playwright';
+import type { BrowserContext, Page } from 'playwright';
 import { openBrowser } from '../tools/browser.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import type * as app from './app/show.ts';
-import { showOfEverything } from './show-deck.ts';
+import { showOfEverything, twoWindows } from './show-deck.ts';
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { pictures: { type: 'string' }, moments: { type: 'string', default: '0.15,0.5,0.85' }, slides: { type: 'string' }, slow: { type: 'string', default: '16' } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { pictures: { type: 'string' }, moments: { type: 'string', default: '0.15,0.5,0.85' }, slides: { type: 'string' }, pause: { type: 'string', default: '1' }, slow: { type: 'string', default: '34' } } });
 const { outputFiles } = await build({
   entryPoints: { app: join(import.meta.dirname, 'app/show.ts') }, bundle: true, splitting: true, minify: true, write: false, format: 'esm', platform: 'browser', target: 'es2023', outdir: '/', conditions: ['source'], logLevel: 'error',
 });
@@ -32,60 +33,58 @@ declare global { var SlideShow: typeof app.SlideShow; var playing: app.SlideShow
 const browser = await openBrowser();
 let failed = false;
 const fail = (what: string): void => { failed = true; console.log(`WRONG: ${what}`); };
-async function open(file: Uint8Array): Promise<Page> {
+// Pages of one context are windows that hear of each other.
+async function open(file: Uint8Array, { isSpeaker = true, context = undefined as BrowserContext | undefined } = {}): Promise<Page> {
   files.set('/deck', file);
-  const page = await browser.newPage({ viewport: { width: 1440, height: 640 } });
+  const page = await (context ?? browser).newPage(context ? undefined : { viewport: { width: 1440, height: 640 } });
   page.on('pageerror', (error) => fail(`error in the page: ${error.stack ?? error.message}`));
   await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
   await page.waitForFunction('globalThis.SlideShow');
-  await page.evaluate(async () => {
-    globalThis.playing = await SlideShow.open(new Uint8Array(await (await fetch('/deck')).arrayBuffer()));
-    playing.present();
-  });
+  await page.evaluate(async (isSpeaker) => {
+    globalThis.playing = await SlideShow.open(new Uint8Array(await (await fetch('/deck')).arrayBuffer()), { isSpeaker });
+  }, isSpeaker);
   return page;
 }
 
-interface Played { readonly frames: number; readonly seconds: number; readonly paint: readonly number[]; readonly worst: number }
+// Milliseconds. `answer`: until something has changed on the screen; `wait`: the longest between two pictures from then on.
+interface Played { readonly frames: number; readonly length: number; readonly paint: readonly number[]; readonly wait: number; readonly answer: number }
 
-// Presses a key and waits until nothing moves any more, at most so long.
+// Presses a key and waits until nothing moves any more, at most so many seconds.
 const play = (page: Page, key: string, most = 6): Promise<Played> => page.evaluate(async ([key, most]) => {
-  const frame = (): Promise<number> => new Promise((done) => { requestAnimationFrame(done); });
-  await frame();
-  playing.frames.length = 0;
-  const start = await frame(), gaps: number[] = [];
+  const { painted } = playing, isOver = (): boolean => painted.length > 0 && !painted.at(-1)!.isMoving;
+  await new Promise(requestAnimationFrame);
+  painted.length = 0;
+  const start = performance.now();
   playing.press(key);
-  let last = start, count = 0, still = 0;
-  while (last - start < most * 1000 && still < 3) { // a slide that goes on by itself paints nothing in the frame in which it does
-    const now = await frame(), { length } = playing.frames;
-    if (length === count) { still++; continue; }
-    gaps.push(now - last);
-    [last, count, still] = [now, length, 0];
-  }
-  return { frames: gaps.length, seconds: (last - start) / 1000, paint: [...playing.frames], worst: Math.max(...gaps) };
+  while (performance.now() - start < most * 1000 && !isOver()) await new Promise(requestAnimationFrame);
+  const times = painted.map(({ at }) => at), first = Math.min(1, times.length - 1); // the first shows how it was when it began
+  return {
+    frames: times.length, length: (times.at(-1) ?? start) - (times[0] ?? start), paint: painted.map(({ took }) => took),
+    wait: Math.max(0, ...times.slice(first + 1).map((at, i) => at - times[first + i]!)), answer: (times[first] ?? start) - start,
+  };
 }, [key, most] as const);
 
 async function perform(name: string, file: Uint8Array): Promise<void> {
-  const page = await open(file), slow: string[] = [], all: number[] = [], [from = 1, to = Infinity] = values.slides?.split('-').map(Number) ?? [];
-  let frames = 0, seconds = 0;
+  const page = await open(file), slow: string[] = [], all: Played[] = [], [from = 1, to = Infinity] = values.slides?.split('-').map(Number) ?? [];
   if (from > 1) { await page.keyboard.type(String(from)); await page.keyboard.press('Enter'); }
-  const at = (): Promise<{ slide: number; step: number }> => page.evaluate(() => ({ slide: playing.number, step: playing.state.clicks.length }));
   for (let i = 0; i < 300; i++) {
-    const played = await play(page, 'ArrowRight'), { slide, step } = await at();
-    if (process.env['VERBOSE']) console.log(slide, step, played.frames, played.seconds.toFixed(2), median(played.paint).toFixed(1), Math.max(...played.paint).toFixed(1));
+    await page.waitForTimeout(Number(values.pause) * 1000);
+    const played = await play(page, 'ArrowRight'), { slide, step } = await page.evaluate(() => ({ slide: playing.number, step: playing.state.clicks.length }));
     if (!slide || slide > to) break;
-    frames += played.frames;
-    seconds += played.seconds;
-    all.push(...played.paint);
-    const worst = Math.max(...played.paint);
-    if (worst > Number(values.slow)) slow.push(`slide ${slide} step ${step}: ${played.frames} frames in ${played.seconds.toFixed(1)} s, painting ${median(played.paint).toFixed(1)}, at most ${worst.toFixed(1)} ms`);
-    if (values.pictures && played.seconds > 0.2) await pictures(page, `${values.pictures}/${name}-${slide}-${step}`, played.seconds);
+    all.push(played);
+    const line = `slide ${slide} step ${step}: answered after ${played.answer.toFixed(0)} ms, ${played.frames} frames in ${(played.length / 1000).toFixed(1)} s, at most ${played.wait.toFixed(0)} ms for one, painting ${median(played.paint).toFixed(1)}`;
+    if (process.env['VERBOSE']) console.log(line);
+    if (played.answer > 100 || played.wait > Number(values.slow)) slow.push(line);
+    if (values.pictures && played.length > 200) await pictures(page, `${values.pictures}/${name}-${slide}-${step}`, played.length / 1000);
   }
-  console.log(`${name}: ${(frames / (seconds || 1)).toFixed(0)} frames a second in ${seconds.toFixed(0)} s, painting one ${median(all).toFixed(1)} ms, one in a hundred over ${quantile(all, 0.99).toFixed(1)} ms`);
+  const frames = sum(all.map(({ frames }) => Math.max(0, frames - 1))), seconds = sum(all.map(({ length }) => length)) / 1000, answers = all.map(({ answer }) => answer);
+  console.log(`${name}: ${(frames / (seconds || 1)).toFixed(0)} frames a second in ${seconds.toFixed(0)} s, at most ${Math.max(...all.map(({ wait }) => wait)).toFixed(0)} ms for one; `
+    + `clicks answered after ${median(answers).toFixed(0)} ms, at most ${Math.max(...answers).toFixed(0)}, the first after ${answers[0]?.toFixed(0)}`);
   for (const line of slow.slice(0, 12)) console.log(`  ${line}`);
   await page.close();
 }
-const quantile = (numbers: readonly number[], share: number): number => numbers.toSorted((a, b) => a - b)[Math.floor((numbers.length - 1) * share)] ?? 0;
-const median = (numbers: readonly number[]): number => quantile(numbers, 0.5);
+const sum = (numbers: readonly number[]): number => numbers.reduce((all, one) => all + one, 0);
+const median = (numbers: readonly number[]): number => numbers.toSorted((a, b) => a - b)[Math.floor((numbers.length - 1) / 2)] ?? 0;
 
 // Back, and the same step once more, standing still at some moments.
 async function pictures(page: Page, path: string, seconds: number): Promise<void> {
@@ -102,7 +101,10 @@ try {
       const path = isAbsolute(one) ? one : join(LAB, 'corpus', one);
       try { await perform(basename(path).replace(/\.\w+$/, '').slice(0, 40), await readFile(path)); } catch (error) { fail(`${one}: ${String(error).slice(0, 300)}`); }
     }
-  } else await showOfEverything(open, fail, values.pictures);
+  } else {
+    await showOfEverything(open, fail, values.pictures);
+    await twoWindows(open, await browser.newContext({ viewport: { width: 1440, height: 640 } }), fail, values.pictures);
+  }
 } finally {
   await browser.close();
   server.close();

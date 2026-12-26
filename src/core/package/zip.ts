@@ -281,24 +281,63 @@ export interface PackedFile {
   readonly body: Uint8Array;
 }
 
-// Compresses text that comes in pieces, for what is too long to be in memory as a whole.
-export function packText(name: string, pieces: Iterable<string>): PackedFile {
-  const deflater = new Deflater(), encoder = new TextEncoder();
-  let size = 0, crc = 0, texts: string[] = [], length = 0;
-  const add = (): void => {
-    const data = encoder.encode(texts.join(''));
-    deflater.add(data, size > MUCH ? 'fast' : 'normal');
-    size += data.length;
-    crc = crc32(data, crc);
-    texts = [];
-    length = 0;
+// Compresses text that comes in pieces, for what is too long to be in memory as a whole. Long texts are left to what the
+// browser has for that: it is several times as quick, on a processor of its own, and takes the trouble that we save with
+// them. So they are not the same bytes everywhere.
+export async function packText(name: string, pieces: Iterable<string>): Promise<PackedFile> {
+  const parts = encoded(pieces), first: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0, crc = 0;
+  const count = (data: Uint8Array): void => { size += data.length; crc = crc32(data, crc); };
+  for (let part = parts.next(); !part.done; part = parts.next()) {
+    first.push(part.value);
+    count(part.value);
+    if (size > MUCH) break;
+  }
+  const all = function* (): Generator<Uint8Array<ArrayBuffer>> {
+    for (const data of first.splice(0)) yield data;
+    for (const data of parts) { count(data); yield data; }
   };
+  const native = size > MUCH ? await packNatively(all()) : undefined;
+  if (native) return { name, size, crc, body: native };
+  const deflater = new Deflater();
+  let done = 0;
+  for (const data of all()) { deflater.add(data, done > MUCH ? 'fast' : 'normal'); done += data.length; }
+  return { name, size, crc, body: deflater.finish() };
+}
+
+// The same for a file that is in memory: a short one is packed when the archive is written.
+export async function packAside(file: ZipFile): Promise<ZipFile | PackedFile> {
+  const { name, data, store } = file;
+  if (store || data.length <= MUCH || compressed.has(data) || isCompressed(data)) return file;
+  const body = await packNatively(function* () { for (let at = 0; at < data.length; at += AT_ONCE) yield data.subarray(at, at + AT_ONCE) as Uint8Array<ArrayBuffer>; }());
+  if (!body) return file;
+  const crc = crc32(data);
+  compressed.set(data, { crc, body });
+  return body.length < data.length ? { name, size: data.length, crc, body } : file;
+}
+
+// Undefined, and nothing taken, where there is no such thing: older browsers know it only with a header.
+async function packNatively(pieces: Iterable<Uint8Array<ArrayBuffer>>): Promise<Uint8Array | undefined> {
+  let stream: CompressionStream;
+  try { stream = new CompressionStream('deflate-raw'); } catch { return undefined; }
+  const body = new Response(stream.readable).arrayBuffer(), writer = stream.writable.getWriter();
+  for (const data of pieces) await writer.write(data);
+  await writer.close();
+  return new Uint8Array(await body);
+}
+
+function* encoded(pieces: Iterable<string>): Generator<Uint8Array<ArrayBuffer>, undefined> {
+  const encoder = new TextEncoder();
+  let texts: string[] = [], length = 0;
   for (const text of pieces) {
     texts.push(text);
-    if ((length += text.length) > AT_ONCE) add();
+    if ((length += text.length) <= AT_ONCE) continue;
+    yield encoder.encode(texts.join(''));
+    texts = [];
+    length = 0;
   }
-  add();
-  return { name, size, crc, body: deflater.finish() };
+  yield encoder.encode(texts.join(''));
+  return undefined;
 }
 const AT_ONCE = 2 ** 19;                   // characters
 const MUCH = 2 ** 22;                      // bytes, after which time counts for more than size

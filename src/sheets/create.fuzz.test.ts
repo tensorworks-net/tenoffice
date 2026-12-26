@@ -263,3 +263,18 @@ test(`${RUNS} random workbooks come back as they were`, async () => {
     expect(comparable(again), `seed ${seed}`).toEqual(comparable(book));
   }
 }, 10_000 + 1_000 * RUNS);
+
+// The other formats have no words for much of it. What one of them has said comes back, however: in CSV the values, in HTML
+// all but how wide and high it is where there are no cells.
+const cellsOf = ({ sheets }: Workbook) => sheets.map(({ grid }) => [...grid.cells()]);
+const looksOf = (workbook: Workbook): unknown => [cellsOf(workbook), workbook.sheets.map(({ merges, links, comments, drawings }) => ({ merges, links, comments, drawings }))];
+const valuesOf = (workbook: Workbook): unknown => cellsOf(workbook).map((cells) => cells.map(([row, column, { value }]) => [row, column, value]));
+test.each([
+  ['xml-excel2003', comparable, {}], ['slk', comparable, {}], ['dif', comparable, {}], ['html', looksOf, {}], ['csv', valuesOf, { values: 'full' }],
+] as const)('what is read from a file as %s comes back from the next', async (format, what, options) => {
+  const name = `a.${format === 'xml-excel2003' ? 'xml' : format}`;
+  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
+    const once = await read(await write(createWorkbook(workbookOf(random(seed))), format, options), { name });
+    expect(what(await read(await write(once, format, options), { name })), `seed ${seed}`).toEqual(what(once));
+  }
+}, 10_000 + 1_000 * RUNS);

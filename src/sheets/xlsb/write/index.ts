@@ -9,6 +9,6 @@ const WORKBOOK = 'application/vnd.ms-excel.sheet.binary.macroEnabled.main';
 
 export async function write(given: Workbook, { onWarning }: Pick<WriteOptions, 'onWarning'> = {}): Promise<Uint8Array<ArrayBuffer>> {
   const workbook = await settle(given, { onWarning });
-  return writePackage(workbook, { type: WORKBOOK, macros: true, onWarning, diagram: await findDiagrams(workbook) }, binaryTarget(workbook, onWarning ?? (() => {})))
-    .write();
+  const file = await writePackage(workbook, { type: WORKBOOK, macros: true, onWarning, diagram: await findDiagrams(workbook) }, binaryTarget(workbook, onWarning ?? (() => {})));
+  return file.writeAside();
 }

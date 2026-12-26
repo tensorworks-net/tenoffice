@@ -91,3 +91,7 @@ export function columnBoxes(props: SectionProps, { x, width }: Pick<Rect, 'x' | 
   }
   return boxes;
 }
+
+// Those of the footnotes below the text (word-stops-note-numbers.docx NT16).
+export const noteBoxes = (props: SectionProps, across: Pick<Rect, 'x' | 'width'>): readonly ColumnBox[] =>
+  columnBoxes(props.noteColumns ? { ...props, columns: { count: props.noteColumns, gap: props.columns?.gap ?? 36 } } : props, across);

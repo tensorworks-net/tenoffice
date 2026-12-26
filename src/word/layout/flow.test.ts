@@ -153,7 +153,7 @@ test('words are divided if the document wants it and it is known where', () => {
   expect(divided({})).toEqual(['one two three', 'abcdefgh ABCDEFGH']);
   expect(divided({ auto: true }, { suppressHyphens: true })).toEqual(divided({}));
   // Nor those that are not checked (word-hyphenation.docx, HY7a).
-  expect(divided({ auto: true }, { runDefaults: { noProof: true } })).toEqual(divided({}));
+  expect(texts([paragraph([{ text: 'one two three abcdefgh ABCDEFGH', props: { noProof: true } }])], { settings: { hyphenation: { auto: true } } }, { hyphenate: () => [4] })[0]).toEqual(divided({}));
   // Since 2013 Word does not care how much would stay empty without it.
   expect(divided({ auto: true, zone: 40 }, undefined, { compatibilityMode: '14' })).toEqual(divided({}));
   expect(divided({ auto: true, zone: 40 }, undefined, { compatibilityMode: '15' })).toEqual(divided({ auto: true }));

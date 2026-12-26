@@ -1,32 +1,61 @@
 // What longer commands are written with: collects their operations, each made on the document as the ones before leave it.
 // It leaves out those that would change nothing, for whatever is said again overrules what others say at the same time.
-import { entryOf } from '../../entries.ts';
+import { entryOf, setEntry } from '../../entries.ts';
 import { equal } from '../../equal.ts';
-import { apply, get, mapPath, type Op, type Path } from '../../document/op.ts';
+import { apply, get, mapPath, samePath, type Op, type Path } from '../../document/op.ts';
 import { difference, edited, type Splice } from '../../text/edit/index.ts';
 import { blockLength, inlineLength, isParagraph, isRichText, type RichText } from '../../text/text.ts';
 
 export class Draft<D> {
   readonly ops: Op[] = [];
   #document: D;
+  // What was made anew on the way to where the last operation was, and has not been given to anybody since: further operations go right
+  // into it, or a thousand drawings that are moved would each make the list of them anew.
+  #own: { readonly path: Path; readonly parts: object[] } = { path: [], parts: [] };
 
   constructor(document: D) {
     this.#document = document;
   }
 
   get document(): D {
+    this.#own.parts.length = 0;
     return this.#document;
   }
 
   get<T>(path: Path): T | undefined {
+    if (path.length < this.#own.parts.length && samePath(path, this.#own.path.slice(0, path.length))) this.#own.parts.length = path.length;
     return get(this.#document, path) as T | undefined;
   }
 
   add(...ops: readonly (Op | readonly Op[])[]): void {
     for (const op of ops.flat()) {
-      this.#document = apply(this.#document, op);
+      this.#apply(op);
       this.ops.push(op);
     }
+  }
+
+  #apply(op: Op): void {
+    const { path } = op, made = this.#own.parts, parts: object[] = [];
+    let part: unknown = this.#document;
+    for (const [depth, key] of path.entries()) {
+      if (typeof part !== 'object' || part === null || isRichText(part) || (Array.isArray(part) && !(typeof key === 'number' && key in part))) {
+        this.#own = { path: [], parts: [] };
+        this.#document = apply(this.#document, op);  // into a text, or nowhere, which it says
+        return;
+      }
+      parts.push(made[depth] === part ? part : Array.isArray(part) ? [...part] : { ...part });
+      part = get(part, [key]);
+    }
+    const next = apply(part, { ...op, path: [] });
+    if (next === part) return;
+    for (const [depth, own] of parts.entries()) {
+      const key = path[depth]!, value = parts[depth + 1] ?? next;
+      if (Array.isArray(own)) own[key as number] = value;
+      else if (value === undefined) delete (own as Record<string, unknown>)[key];
+      else setEntry(own as Record<string, unknown>, String(key), value);
+    }
+    this.#document = (parts[0] ?? next) as D;
+    this.#own = { path, parts };
   }
 
   // Sets a property, or takes it away. If there is nothing yet for it to be a property of, that comes with it.

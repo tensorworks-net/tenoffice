@@ -14,7 +14,7 @@ import { LINKED } from '../../../core/ole/chart/read.ts';
 import {
   AUTO_COLOR, AUTO_TEXT, DELETED, FREE, LABEL, LABEL_AND_PERCENT, PERCENT, POSITIONS, SHOW_KEY, SHOW_VALUE, SIDES, SIZES,
 } from '../../../core/ole/chart/titles.ts';
-import { writeOwnText } from './write-newer.ts';
+import { writeOwnRich, writeOwnText } from './write-newer.ts';
 import { PROPERTY_OF, rgbNumber, turnOf, writeFrame, writeLayout, writeNewer, writeNode, type LookTarget } from './write-looks.ts';
 
 export interface TextTarget extends LookTarget {
@@ -98,7 +98,7 @@ export function writeText(
       future(records, C.CrtLayout12,
         (out) => writeLayout(out.u32((moved[0] ^ moved[1] ^ (isMoved ? 1 : 0)) >>> 0).u16(0), layout));
     }
-    writeOwnText(target, start, look, font);
+    if (!own || !text || !writeOwnRich(target, start, text, look, own.text.length)) writeOwnText(target, start, look, font);
     writeNewer(records, PROPERTY_OF.text, { overlay: 'overlay' in look && look.overlay });
   });
 }

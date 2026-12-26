@@ -1,6 +1,5 @@
 // What a show looks like at a moment, and what comes with the next click.
-import type { Scene } from '../../core/paint/scene.ts';
-import { rectPath, solid } from '../../core/paint/scene.ts';
+import { rectPath, solid, type PathItem, type Scene } from '../../core/paint/scene.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { paintPassage } from '../animate/passage.ts';
 import { paintState, stateOf } from '../animate/scene.ts';
@@ -10,24 +9,60 @@ import { paintSlide } from '../layout/paint.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { remember } from '../resolve/remember.ts';
 import { playing } from './media.ts';
-import { currentSlide, momentOf, next, passageOf, timeOf, type ShowState } from './state.ts';
+import { arrivalOf, currentSlide, momentOf, next, passageOf, stepsOfSlide, timeOf, type ShowPointer, type ShowState } from './state.ts';
 
 export function paintShow(presentation: Presentation, state: ShowState, now: number, environment: SlideEnvironment): Scene {
   const slide = currentSlide(presentation, state), time = timeOf(state, now);
   if (!slide || state.screen) return [{ type: 'path', path: rectPath({ x: 0, y: 0, width: presentation.width, height: presentation.height }), fill: solid(state.screen === 'white' ? [255, 255, 255, 1] : [0, 0, 0, 1]) }];
   const transition = passageOf(presentation, state, slide), since = time - state.began, shown = withFilms(slide, filmsOn(presentation, state, time));
-  if (transition && since < transitionSeconds(transition)) return paintPassage(presentation, presentation.slides.find(({ id }) => id === state.from?.slide), shown, since, environment, state.from?.step);
-  return paintNow(presentation, shown, state, time, environment);
+  const scene = transition && since < transitionSeconds(transition)
+    ? paintPassage(presentation, presentation.slides.find(({ id }) => id === state.from?.slide), shown, since, environment, state.from?.step)
+    : paintNow(presentation, shown, state, time, environment);
+  return state.pointer ? [...scene, light(state.pointer, presentation.height / 40)] : scene;
 }
+
+// The spot of light that a speaker points with.
+const RED = [230, 20, 20] as const;
+const light = ({ x, y }: ShowPointer, radius: number): PathItem => ({
+  type: 'path', path: rectPath({ x: x - radius, y: y - radius, width: 2 * radius, height: 2 * radius }),
+  fill: { type: 'radial', center: [x, y], radius, stops: [{ at: 0, color: [255, 190, 190, 1] }, { at: 0.35, color: [...RED, 1] }, { at: 0.5, color: [...RED, 0.45] }, { at: 1, color: [...RED, 0] }] },
+});
 
 const paintNow = (presentation: Presentation, slide: Slide, state: ShowState, now: number, environment: SlideEnvironment): Scene =>
   (presentation.show?.animation === false ? paintSlide(presentation, slide, environment) : paintState(presentation, slide, stateOf(presentation, slide, momentOf(presentation, state, now), environment), environment));
 
+// ---- what comes next ----
+
+// The show one click further, when all that plays now has come to rest.
+function onward(presentation: Presentation, { screen: _, paused: __, ...state }: ShowState): { readonly after: ShowState; readonly now: number } {
+  const now = Math.max(state.began, ...state.clicks.map(({ at }) => at)) + LONG;
+  return { after: next(presentation, state, now), now };
+}
+const LONG = 1e4;                          // seconds: no animation takes longer
+
 // What the next click brings, when all of it has come to rest: the present slide with one more animation, or the next one
 // as it begins. Nothing at the end.
 export function paintNext(presentation: Presentation, state: ShowState, environment: SlideEnvironment): Scene | undefined {
-  const { began } = state, now = Math.max(began, ...state.clicks.map(({ at }) => at)) + 1e4, { screen: _, paused: __, ...going } = state, after = next(presentation, going, now), slide = currentSlide(presentation, after);
-  return slide && paintNow(presentation, slide, after, now + 1e4, environment);
+  const { after, now } = onward(presentation, state), slide = currentSlide(presentation, after);
+  return slide && paintNow(presentation, slide, after, now + LONG, environment);
+}
+
+// What the next click needs for its frames, to be painted out of sight while the present picture stands still, on a canvas
+// of the same size and in the same way (`moving`): then the canvas has all of it ready, and the click is answered at
+// once. It comes in pieces, each worked out when it is asked for, so that whoever paints can stop between any two.
+export function* rehearse(presentation: Presentation, state: ShowState, environment: SlideEnvironment): Generator<Scene, void, undefined> {
+  const { after, now } = onward(presentation, state), slide = currentSlide(presentation, after);
+  if (!slide) return;
+  const frames = function* (from: number, seconds: number): Generator<Scene> {
+    // A canvas keeps a thing that it sees again. By these moments all have been seen, those too that come late or go early.
+    if (seconds > 0) for (const share of [0.3, 0.31, 0.6, 0.61, 0.95, 0.96]) yield paintShow(presentation, after, from + Math.min(seconds, LONG) * share, environment);
+  };
+  const isNew = after.slide !== state.slide, begins = isNew ? arrivalOf(presentation, after, slide) : now;
+  if (isNew) {
+    for (const item of paintNow(presentation, slide, after, begins, environment)) yield [item];
+    yield* frames(after.began, begins - after.began);
+  }
+  yield* frames(begins, stepsOfSlide(presentation, slide)[momentOf(presentation, after, begins).step]?.seconds ?? 0);
 }
 
 // ---- films ----

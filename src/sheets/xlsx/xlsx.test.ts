@@ -379,7 +379,7 @@ test('parts are kept for the format they are written in, and not those that are 
     '/xl/slicerCaches/a.xml': part('application/vnd.ms-excel.slicerCache+xml', '/xl/workbook.xml'),
     '/xl/persons/b.xml': part('application/vnd.ms-excel.person+xml', '/xl/workbook.xml'),
   };
-  const file = writePackage(
+  const file = await writePackage(
     { ...createWorkbook(), kept: { format: 'xlsx', parts } },
     { type: 'x', macros: true },
     { extension: 'bin', read: () => undefined, put() {}, sheet() {}, strings() {} },

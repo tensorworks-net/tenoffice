@@ -25,6 +25,7 @@ async function back(presentation: Presentation): Promise<Presentation> {
   expect(strictFile(file)).toEqual([]);
   return read(file);
 }
+const PIXEL = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (character) => character.charCodeAt(0));
 const frame = { x: 72, y: 144, width: 216, height: 108 };
 const box = (id: string, changes: Partial<Shape> = {}): Shape => ({ type: 'shape', id, name: `Box ${id}`, frame, geometry: { preset: 'rect' }, ...changes });
 const shapes = async (...drawings: Drawing[]): Promise<readonly Drawing[]> => (await back(withSlide({ shapes: drawings }))).slides[0]!.shapes;
@@ -80,7 +81,7 @@ test('a shape that the old records can describe has no DrawingML beside it', asy
 });
 
 test('a picture that the old records can describe has no DrawingML beside it', async () => {
-  const media = { a: { type: 'image/png', data: Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (character) => character.charCodeAt(0)) } };
+  const media = { a: { type: 'image/png', data: PIXEL } };
   const picture: Picture = { type: 'picture', id: '2', name: 'Sky', frame, image: { type: 'image', media: 'a', crop: { left: 0.25, top: 0, right: 0.125, bottom: 0 }, changes: [{ type: 'luminance', brightness: 0.2, contrast: -0.5 }] } };
   const twin = async (drawing: Picture): Promise<boolean> => {
     const [slide] = openFile(await write(withSlide({ shapes: [drawing] }, { media })), {}).all(T.Slide);
@@ -304,15 +305,33 @@ test('animations: what happens on a click, by paragraph, along a path, with a co
   expect(slide!.timing).toMatchObject(JSON.parse(JSON.stringify(named).replaceAll('"media":"bell.wav"', `"media":"${sound}"`)) as object);
 });
 
+test('text without a font of its own has that of the theme of its slide, on every master', async () => {
+  const [id = ''] = blank.masterOrder, master = blank.masters[id]!, theme = blank.themes[master.theme]!, layout = blank.slides[0]!.layout, plain = [box('2', { text: richText('plain') })];
+  const deck: Presentation = {
+    ...blank, themes: { ...blank.themes, other: { ...theme, name: 'Other', minor: { ...theme.minor, latin: 'Georgia' } } }, masterOrder: [id, 'second'],
+    masters: { ...blank.masters, second: { ...master, theme: 'other', layouts: ['there'] } }, layouts: { ...blank.layouts, there: { ...blank.layouts[layout]!, master: 'second' } },
+    slides: [{ ...blank.slides[0]!, shapes: plain }, { ...blank.slides[0]!, id: '300', layout: 'there', shapes: plain }],
+  };
+  const read = await back(deck);
+  expect(read.defaultText?.levels[0]?.character?.font?.latin).toBe('+mn-lt');
+  expect(read.slides.map(({ shapes: [shape] }) => shape?.type === 'shape' && shape.text?.blocks.map((block) => 'content' in block && block.content.map(({ props }) => props.font)))).toEqual([[[undefined]], [[undefined]]]);
+  expect(read.slides.map((slide) => read.themes[read.masters[read.layouts[slide.layout]!.master]!.theme]!.minor.latin)).toEqual([theme.minor.latin, 'Georgia']);
+});
+
+test('WordArt keeps its text in a placeholder too', async () => {
+  const [title] = await shapes({ ...box('2', { text: richText('Arched'), body: { warp: { preset: 'textArchUp' } } }), placeholder: { type: 'centeredTitle' } });
+  expect(title).toMatchObject({ placeholder: { type: 'centeredTitle' }, body: { warp: { preset: 'textArchUp' } }, text: { blocks: [{ content: [{ text: 'Arched' }] }] } });
+});
+
 test('a picture keeps what only DrawingML can say, and of a group and of comments it is said that it is lost', async () => {
-  const messages: string[] = [], media = { 'p.png': { type: 'image/png', data: PNG } }, image = { type: 'image', media: 'p.png' } as const;
+  const messages: string[] = [], media = { 'p.png': { type: 'image/png', data: PIXEL } }, image = { type: 'image', media: 'p.png' } as const;
   const picture: Picture = { type: 'picture', id: '2', frame, image, title: 'A title', decorative: true, locks: ['aspect', 'resize'] };
   const group: Group = { type: 'group', id: '3', title: 'Lost', frame, inner: frame, children: [box('4')] };
   const deck = withSlide({ shapes: [picture, group], comments: [{ id: '1.1', author: '1', text: richText('done'), resolved: true }] }, { media, commentAuthors: { 1: { name: 'Ann' } } });
-  const [read] = readPictures((await back(deck)).slides[0]!.shapes);
+  const [read] = (await back(deck)).slides[0]!.shapes;
   expect(read).toMatchObject({ title: 'A title', decorative: true, locks: ['aspect', 'resize'] });
   await write(deck, { onWarning: ({ message }) => messages.push(message) });
-  expect(messages).toEqual([expect.stringContaining('Comments do not say any more'), expect.stringContaining('Titles of groups')]);
+  expect(messages).toEqual(['Comments do not say any more that they are resolved', expect.stringContaining('Titles of groups')]);
 });
 
 test('a sound that is somewhere else has no place in an animation, and that is said', async () => {

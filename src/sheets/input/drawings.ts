@@ -11,16 +11,19 @@ import { Draft } from '../../core/drawing/edit/draft.ts';
 import { pressDrawings, turnDrawings } from '../../core/drawing/edit/press.ts';
 import { boundsOf, type Point } from '../../core/drawing/edit/transform.ts';
 import type { Drawing, Frame } from '../../core/drawing/model.ts';
+import type { TextCaret } from '../../core/drawing/paint/text-places.ts';
 import { bringDrawings, type DrawingClip } from '../../core/edit/clipboard.ts';
 import { union } from '../../core/paint/bounds.ts';
 import type { Scene } from '../../core/paint/scene.ts';
 import type { Clipboard, KeyPress, Press } from '../../core/text/edit/input/index.ts';
+import type { TextSelection } from '../../core/text/edit/selection.ts';
 import { copyDrawings } from '../edit/clipboard/drawings.ts';
 import { editDrawings, insertDrawings } from '../edit/drawings.ts';
 import { selected, type SheetSelection } from '../edit/selection.ts';
 import { frameOfDrawing } from '../layout/anchors.ts';
 import { cellRect, geometryOf } from '../layout/geometry.ts';
 import { drawingAt } from '../layout/hit.ts';
+import { paneAt, toWindow } from '../layout/panes.ts';
 import type { SheetDrawing, Workbook } from '../model.ts';
 import type { Place } from '../refs.ts';
 import type { SheetView } from './moving.ts';
@@ -91,6 +94,7 @@ export class SheetDrawings {
 
   // Undefined: the command knows nothing to do.
   #edit(document: Workbook, selection: DrawingSelection, command: (page: Page, selection: DrawingSelection) => DrawingEdit | undefined): DrawingEdit | undefined {
+    if (!document.sheets[this.#index]) return undefined; // somebody has removed it
     let isKnown = false;
     const edit = editDrawings(document, this.#index, selection, this.#view().environment.fonts, (page, own) => {
       const made = command(page, own);
@@ -210,6 +214,14 @@ export class SheetDrawings {
       return undefined;
     });
     return [...letters, ...grips];
+  }
+
+  // Where somebody writes, in the window.
+  caret(document: Workbook, selection: TextSelection): TextCaret | undefined {
+    const caret = this.text.caret(document, selection), { window } = this.#view(), { panes, zoom } = window;
+    if (!caret) return undefined;
+    const pane = panes.find((pane) => paneAt(window, ...toWindow(pane, zoom, ...caret.from)) === pane) ?? panes.at(-1)!;
+    return { ...caret, from: toWindow(pane, zoom, ...caret.from), to: toWindow(pane, zoom, ...caret.to) };
   }
 
   cursor(document: Workbook, index: number, selection: Drawn | undefined, at: Point): string | undefined {

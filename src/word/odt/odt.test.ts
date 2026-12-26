@@ -39,6 +39,14 @@ test('text from a file has one space for each stretch of white space', async () 
   expect(one!.content.map((inline) => inline.text).join('')).toBe('a b  c\td\ve ');
 });
 
+test('a span with a font for one script keeps the others of its paragraph', async () => { // tdf113284.odt
+  const letters = (name: string, family: string, look: string, above = ''): string => `<style:style style:name="${name}" style:family="${family}"${above}><style:text-properties ${look}/></style:style>`;
+  const [one] = paragraphs(await flat('<text:p text:style-name="P">a<text:span text:style-name="T">b</text:span><text:span text:style-name="Named">c</text:span></text:p>', {
+    automatic: letters('P', 'paragraph', 'style:font-name="Arial" style:font-name-complex="Miriam"') + letters('T', 'text', 'style:font-name-complex="David"'),
+    styles: letters('Named', 'text', 'style:font-name-complex="David"') }));
+  expect(one!.content.map(({ props: { font } }) => font)).toEqual([{ latin: 'Arial', complex: 'Miriam' }, { latin: 'Arial', complex: 'David' }, { latin: 'Arial' }]);
+});
+
 test('styles keep their names, their formatting and what they are based on', async () => {
   const document = createDocument([paragraph('Title', { style: 'Mine' })]);
   const styles = { ...document.styles, Base: { type: 'paragraph', name: 'The base', paragraph: { spaceAfter: 9 } }, Mine: { type: 'paragraph', name: 'My own', basedOn: 'Base', character: { size: 21 } } } as WordDocument['styles'];

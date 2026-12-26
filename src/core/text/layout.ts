@@ -213,7 +213,7 @@ export interface Fragment extends Rect {   // x is from the edge of the text are
   readonly features?: readonly string[];
   readonly upright?: boolean;              // in a line that runs down: each letter is turned back
   readonly letterWidths?: readonly number[]; // how wide each of those is by itself, for centering it
-  readonly parts?: readonly FragmentPart[]; // what is drawn instead of `text`, for letters that stand together
+  readonly parts?: readonly FragmentPart[]; // what is drawn instead of `text`: letters that stand together, or a label in two fonts or directions
   readonly leader?: { readonly text: string; readonly width: number }; // the dots of a tab, which end where it ends
   readonly hangs?: boolean;                // spaces that a line was broken at: nothing goes below or through them
   readonly bar?: boolean;                  // a bar tab: a line from top to bottom at x
@@ -229,4 +229,5 @@ export interface FragmentPart {
   readonly x: number;
   readonly raise: number;
   readonly width: number;
+  readonly rtl?: boolean;
 }

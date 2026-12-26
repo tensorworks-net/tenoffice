@@ -6,7 +6,7 @@ import { parseCell, parseRanges, type Workbook } from '@tensorworks-net/tenoffic
 import { addSums, select, toggleFont } from '@tensorworks-net/tenoffice/sheets/edit';
 import { areCells, onCells, sheetInput, sheetOf, type WorkbookSelection } from '@tensorworks-net/tenoffice/sheets/input';
 import {
-  cellRect, extentOf, geometryOf, loadPainters, paintWindow, prepare, scrollAt, SheetTiles, visibleParts, windowOf, type SheetWindow,
+  cellRect, extentOf, geometryOf, loadPainters, needsPainters, paintWindow, prepare, scrollAt, SheetTiles, visibleParts, windowOf, type SheetWindow,
 } from '@tensorworks-net/tenoffice/sheets/layout';
 import type { Show } from '../kinds.ts';
 import { caretMark, element, make, selectedMark, showTabs } from './marks.ts';
@@ -14,7 +14,8 @@ import { caretMark, element, make, selectedMark, showTabs } from './marks.ts';
 const fonts = canvasFonts(), SCALE = PIXELS_PER_POINT;
 
 export const showSheets: Show<Workbook, WorkbookSelection> = async (parent, editor, presence) => {
-  const environment = await prepare(editor.document, { fonts, ...await loadPainters(editor.document) }), { cells: calculation } = environment;
+  let environment = await prepare(editor.document, { fonts, ...await loadPainters(editor.document) });
+  const { cells: calculation } = environment;
   const view = element('div', 'window', parent), all = element('div', 'all sheet', view), seen = element('div', 'seen', all);
   const canvas = element('canvas', '', seen), marks = element('div', '', seen), tabs = element('nav', '', parent);
   let tiles = new SheetTiles(), window: SheetWindow, frame = 0;
@@ -37,6 +38,7 @@ export const showSheets: Show<Workbook, WorkbookSelection> = async (parent, edit
     const page = paintWindow(document, index, window, environment, {
       tiles, over: input.marks(), ...(chosen && { active: active!, selection: parseRanges(chosen.ranges) }), ...(active && editing && { editing: active }),
     });
+    if (needsPainters(document, environment)) void loadPainters(document).then((painters) => { environment = { ...environment, ...painters }; soon(); }); // for a chart that was pasted, say
     void showPage(canvas, page, { fonts, media: document.media });
 
     marks.replaceChildren();

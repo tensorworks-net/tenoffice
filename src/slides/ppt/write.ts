@@ -80,9 +80,13 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
   const target = (id: string) => (numbers.has(id) ? { number: numbers.get(id)!, position: positions.get(id)! } : undefined);
   const objects = new ObjectWriter({ parts, media, shows: customShows, slide: target, warn }), bullets = new Bullets(media, lost);
   const environment = { fonts: writtenFonts, ...await loadPainters(presentation) }; // charts and diagrams are written as they are drawn
-  const deck: WriteDeck = { environment, layOut: await loadDiagrams(presentation), objects, pictures: new ArtPictureStore(media, lost), numbers: new ArtNumbers(), fonts: new Fonts(presentation.fonts, media, warn), bullet: (id) => bullets.number(id), warn };
+  const first = sheetOfMaster(presentation, presentation.masterOrder[0] ?? '');
+  const deck: WriteDeck = {
+    environment, layOut: await loadDiagrams(presentation), objects, pictures: new ArtPictureStore(media, lost), numbers: new ArtNumbers(), fonts: new Fonts(presentation.fonts, media, warn),
+    bullet: (id) => bullets.number(id), plainFont: first.theme.minor.latin, warn,
+  };
 
-  const first = sheetOfMaster(presentation, presentation.masterOrder[0] ?? ''), general = baseOf([first.master?.otherStyle, presentation.defaultText], lookOn(first, deck));
+  const general = baseOf([first.master?.otherStyle, presentation.defaultText], lookOn(first, deck));
   const masters = writeMasters({ presentation, media, parts, objects, deck, general });
   const notesText = writeMasterText(first.master ?? {}, sheetOfNotes(presentation, { id: '', layout: '', shapes: [] }).notesMaster?.textStyle, lookOn(first, deck), general);
 

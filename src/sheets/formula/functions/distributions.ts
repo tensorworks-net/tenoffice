@@ -174,6 +174,8 @@ function tTest(first: Matrix, second: Matrix, tails: number, kind: number): Answ
     t = (series.sum(differences) / differences.length / spread) * Math.sqrt(differences.length);
     freedom = differences.length - 1;
   } else {
+    const failure = [first, second].map(({ values }) => values.find(isError)).find((error) => error !== undefined);
+    if (failure) return failure;
     const [a, b] = [first, second].map((values) => values.values.filter((value) => typeof value === 'number')) as [number[], number[]];
     const va = series.variance(a), vb = series.variance(b);
     if (typeof va !== 'number' || typeof vb !== 'number') return DIV0;

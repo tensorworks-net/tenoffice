@@ -191,6 +191,12 @@ export function sheetName(wanted: string, others: readonly string[] = []): strin
   return name;
 }
 
+// What a file has only one sheet for, and no name: 'sales.csv' has the sheet 'sales'.
+export function namedByFile<T extends { readonly name?: string }>(options: T | undefined): T {
+  const { name = '', ...rest } = options ?? {} as T, sheet = name.replace(/^.*[\\/]/, '').replace(/(?<=.)\.[^.]*$/, '');
+  return { ...rest, ...(sheet && { name: sheet }) } as T;
+}
+
 // ---- cells ----
 
 function compose(

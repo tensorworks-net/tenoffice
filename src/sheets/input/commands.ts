@@ -18,7 +18,7 @@ const FONTS: ReadonlySet<string> = new Set(['bold', 'italic', 'underline', 'stri
 
 export function sheetCommands(
   options: SheetInputOptions, input: SheetState, writing: Writing = writingIn(options, input),
-  later: (command: Command<Workbook, WorkbookSelection>) => void = () => {}, // does it once the actions are loaded
+  later: (command: Command<Workbook, WorkbookSelection>) => void = () => {}, // does it once all is loaded that the pointer needs
 ): Commands<Workbook, WorkbookSelection> & Pick<ReturnType<Actions['sheetPointer']>, 'cursor'> {
   const { editor, view } = options;
   let parts: ReturnType<typeof partsOf> | undefined;
@@ -119,14 +119,13 @@ export function sheetCommands(
   // While drawings are selected the keys are for them, or for the text in one of them.
   return {
     point(document, selection, pointer) {
-      const now = actions();
-      if (!now) later((document, selection) => actions()!.pointer.point(document, selection, pointer));
-      return now?.pointer.point(document, selection, pointer);
+      if (input.isReady(document)) return actions()!.pointer.point(document, selection, pointer);
+      later((document, selection) => actions()!.pointer.point(document, selection, pointer));
+      return undefined;
     },
     cursor: (document, selection, event) => actions()?.pointer.cursor(document, selection, event),
     field(document, selection) {
-      if (document.sheets.some(({ drawings }) => drawings?.length)) input.load().catch(() => {});
-      input.begin().then(() => actions()!.clipboard.load()).catch(() => {});
+      input.prepare(document).then(() => actions()!.clipboard.load()).catch(() => {});
       return (isText(selection) ? input.drawings?.text.field(document, selection) : areCells(selection) ? input.editing : undefined) ?? NO_TEXT;
     },
     type: (document, selection, typing) => (areCells(selection) ? writing.type(document, selection, typing) : input.drawings?.text.type(document, selection, typing)),
@@ -139,7 +138,9 @@ export function sheetCommands(
       if (key.does === 'escape' && input.drawings?.pointer.cancel()) return { ops: [], selection: { ...selection } };
       if (!areCells(selection)) return pressDrawn(document, selection, key);
       const first = key.does === 'drawings' ? input.drawings?.first(document, sheetOf(selection)) : undefined;
-      return first ? { ops: [], selection: leave(selection, first) } : press(document, selection, key);
+      if (!first) return press(document, selection, key);
+      const { ops, selection: cells } = writing.enter(document, selection, (now) => now);
+      return { ops, selection: input.editing ? cells : leave(cells, first) };
     },
     copy(document, selection) {
       if (areCells(selection)) return actions()?.clipboard.copy(document, selection);
@@ -154,7 +155,7 @@ export function sheetCommands(
           return drawn(drawings.paste(document, index, isBeside ? undefined : selected(document, cellsOf(selection)).active, clip), selection);
         };
       }
-      if (picture && !page && !all['text/plain']) {
+      if (picture && !page && !all['text/plain'] && !input.editing) {
         const drawings = await input.load(), data = new Uint8Array(await picture.arrayBuffer());
         return (document, selection) => drawn(drawings.putPicture(document, cellsOf(selection), data, picture.type, picture.name), selection);
       }

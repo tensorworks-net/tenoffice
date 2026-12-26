@@ -4,7 +4,7 @@ import type { Format, ReadOptions, WriteOptions } from '../../core/document/docu
 import { DocumentError } from '../../core/error.ts';
 import { decode, decodeFile } from '../../core/package/encoding.ts';
 import { plainText, isRichText } from '../../core/text/text.ts';
-import { createWorkbook, sheetName } from '../create.ts';
+import { createWorkbook, namedByFile, sheetName } from '../create.ts';
 import { formatAt, internFormat } from '../format.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { Cell, CellValue, Workbook } from '../model.ts';
@@ -160,7 +160,7 @@ const FORMULA = /^\s*[=@＝＠]|^\s*[+\-＋－](?![\d.,()\s+/-]*$)|^[\t\r]/;
 
 const kind = (id: string, type: string, usual: string): Format<Workbook> => ({
   id, extensions: [id, ...(id === 'tsv' ? ['tab', 'txt'] : [])], type,
-  read: (data, options) => readCsv(data, options, usual),
+  read: (data, options) => readCsv(data, namedByFile<CsvReadOptions>(options), usual),
   write: (workbook, options) => new TextEncoder().encode(writeCsv(workbook, { delimiter: usual, ...options })),
 });
 export const csv = kind('csv', 'text/csv', ',');

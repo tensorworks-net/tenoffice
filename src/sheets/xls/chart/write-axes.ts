@@ -51,7 +51,7 @@ export function writeAxis(target: AxisTarget, axis: Axis, kind: number, other: A
     if (wall) {
       const look = own(kind === 1 ? automatic.floor : automatic.walls, wall);
       line('wall', { line: { fill: { type: 'none' } }, ...look });
-      writeArea(target, look.fill)();
+      writeArea(target, look.fill, wall.picture && { picture: wall.picture })();
     }
     writeOwnLook(target, start, axis);
     if (majorGridlines) writeOwnLook(target, start, majorGridlines, AXIS_LOOKS.majorGridlines);

@@ -5,7 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { nodesIn, textIn, type AccessNode } from '../src/core/access/index.ts';
+import { nodesIn, type AccessNode } from '../src/core/access/index.ts';
 import type { PageEnvironment } from '../src/core/paint/pages.ts';
 import type { Page, Scene, Tag } from '../src/core/paint/scene.ts';
 import { accessSlide } from '../src/slides/layout/access/index.ts';
@@ -36,6 +36,9 @@ const lettersAside = (scene: Scene, isAside = false): string => scene.map((item)
   : item.type === 'text' && isAside ? item.text : '')).join('').replace(/\s/g, '');
 const hasLetters = (scene: Scene): boolean => scene.some((item) => (item.type === 'text' ? item.text.trim() !== '' : item.type === 'group' && item.tag?.role !== 'Artifact' && hasLetters(item.items)));
 
+// A picture that cannot be had, because the document only says where it is, is told all the same.
+const lettersOf = ({ role, text = '', children = [] }: AccessNode): string => (role === 'picture' ? '' : text + children.map(lettersOf).join(''));
+
 const counts = { pages: 0, told: 0, shown: 0 }, faults = new Map<string, string[]>();
 const fault = (what: string, where: string): void => { faults.set(what, [...(faults.get(what) ?? []), where]); };
 // The first of a name on the page belongs to the first that is told by that name, and so on.
@@ -49,7 +52,7 @@ function compare({ scene, access }: Page, where: string): void {
   for (const [tag, nodes] of byName) {
     const own = named.get(tag) ?? [], [{ role, name = '' }] = nodes as [AccessNode];
     // A shape is told by its name; in a PDF one that nobody has described is decoration.
-    if (!own.length) { if (role !== 'picture' && nodes.some((node) => !beside.includes(textIn(node).replace(/\s/g, '')))) fault(`told and not shown: ${role}`, `${where} ${name}`); continue; }
+    if (!own.length) { if (role !== 'picture' && nodes.some((node) => !beside.includes(lettersOf(node).replace(/\s/g, '')))) fault(`told and not shown: ${role}`, `${where} ${name}`); continue; }
     if (own.length !== nodes.length) fault(`shown another number of times than told: ${own[0]!.tag.role} and ${role}`, `${where} ${own.length} for ${nodes.length}`);
     else for (const [i, { continued = false }] of nodes.entries()) if ((own[i]!.tag.continued ?? false) !== continued) fault(`one of the two goes on: ${role}`, where);
   }

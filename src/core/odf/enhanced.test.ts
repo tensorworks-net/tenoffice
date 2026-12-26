@@ -4,7 +4,7 @@ import { parseDefinition } from '../drawing/geometry/presets.ts';
 import { resolveGeometry, resolveHandles } from '../drawing/geometry/shape.ts';
 import type { Geometry } from '../drawing/model.ts';
 import { flatten } from '../drawing/geometry/path.ts';
-import { parseXml } from '../package/xml.ts';
+import { parseXml, xml } from '../package/xml.ts';
 import { readEnhanced, writeEnhanced } from './enhanced.ts';
 
 const presets = { shape: (name: string) => parseDefinition(PRESET_SHAPES[name]!), warp: () => undefined };
@@ -45,6 +45,10 @@ test("LibreOffice's own shapes are presets", () => {
   expect(read('isosceles-triangle', '5400')).toEqual({ preset: 'triangle', adjust: { adj: 25000 } });
 });
 
+test('Fontwork is that whatever its type: of lines nobody knows, its letters fill the shape', () => { // tdf140321_phong.odp
+  const read = (type: string) => readEnhanced(xml('draw:enhanced-geometry', { 'svg:viewBox': '0 0 21600 21600', 'draw:type': type, 'draw:text-path': 'true', 'draw:enhanced-path': 'M 0 0 L 21600 0 N M 0 21600 L 21600 21600 N' }), { width: 100, height: 50 }).warp;
+  expect([read('non-primitive'), read('fontwork-plain-text'), read('fontwork-wave')].map((warp) => warp?.preset)).toEqual(['textPlain', 'textPlain', 'textWave1']);
+});
 test('formulas are worked out as they are written', () => {
   const at = (formula: string): number => {
     const { geometry } = readEnhanced(parseXml(`<draw:enhanced-geometry xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"

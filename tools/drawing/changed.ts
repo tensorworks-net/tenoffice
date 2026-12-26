@@ -1,6 +1,7 @@
 // Whether a file was changed by a program after Office had put a picture of it in. Such a pair says nothing about how we
 // draw. Office writes down as well how many slides and words there are and what they are called, and a metafile has its
-// words in it: what does not fit was put in or taken out later. What only looks different by now is in a list.
+// words in it: what does not fit was put in or taken out later. It gives all parts of a file one date: one that is younger
+// than the picture was exchanged. What only looks different by now is in a list.
 import type { OfficeDocument } from '../../src/core/document/document.ts';
 import { Package } from '../../src/core/package/opc.ts';
 import { child, elements, textContent } from '../../src/core/package/xml.ts';
@@ -8,8 +9,10 @@ import type { Scene } from '../../src/core/paint/scene.ts';
 
 // Changed by hand: the picture shows other shapes, colors or places than the file has.
 const KNOWN: ReadonlySet<string> = new Set(`tdf104201 arc-validiert reference-depth smartart-picture-strip smartart-shared-shape-paragraphs smartart-cycle-matrix
-  smartart-linear-rule-vert cool16183_Cycle3Colors custgeom-overlapping-contours custgeom-placeholder tdf120028 powerpoint_run_hyperlink pptx_chart template AsposeChartModified
-  par-known-styles sty-behav-props`.split(/\s+/));
+  smartart-linear-rule-vert reference-deleted-layouts cht-legend-props Individual-Slide transparency SamplePresentation
+  placeholder stress013 tdf143222 master-slides clip-vertical-overflow tdf128684 hover_hyperlink cool16183_Cycle3Colors
+  custgeom-overlapping-contours custgeom-placeholder tdf120028 powerpoint_run_hyperlink pptx_chart template
+  AsposeChartModified par-known-styles sty-behav-props`.split(/\s+/));
 
 const letters = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const count = (text: string): number => text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
@@ -39,9 +42,25 @@ function share(of: string, by: string): number {
   return found / (wanted.length || 1);
 }
 
+// The parts of a zip file that were written later than its thumbnail, by the times in its directory.
+const CENTRAL = 0x02014b50, END = [0x50, 0x4b, 5, 6], HEADER = 46, MINUTES = 10;
+export function writtenLater(data: Uint8Array): string[] {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength), times = new Map<string, number>(), decoder = new TextDecoder();
+  let end = data.length - 22;
+  while (end > 0 && !END.every((byte, i) => data[end + i] === byte)) end--;
+  for (let at = end > 0 ? view.getUint32(end + 16, true) : end; at >= 0 && at + HEADER <= end && view.getUint32(at, true) === CENTRAL;) {
+    const time = view.getUint16(at + 12, true), date = view.getUint16(at + 14, true), size = view.getUint16(at + 28, true);
+    times.set(decoder.decode(data.subarray(at + HEADER, at + HEADER + size)), Date.UTC(1980 + (date >> 9), ((date >> 5) & 15) - 1, date & 31, time >> 11, (time >> 5) & 63) / 60_000);
+    at += HEADER + size + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  const picture = [...times].find(([name]) => /thumbnail\.\w+$/i.test(name))?.[1];
+  return picture === undefined ? [] : [...times].filter(([name, time]) => /^\/?(ppt|word|xl)\/.*[^/]$/.test(name) && time > picture + MINUTES).map(([name]) => name);
+}
+
 interface Seen {
   readonly name: string;                   // of the file, without its extension
   readonly source?: Package;               // absent: an old format, which tells less
+  readonly later?: readonly string[];      // parts of the file
   readonly document: OfficeDocument & { readonly slides?: readonly unknown[]; readonly sheets?: readonly { readonly name: string }[]; readonly body?: unknown };
   readonly page: Scene;                    // our picture
   readonly picture?: Scene;                // Office's, if it is a metafile
@@ -49,8 +68,9 @@ interface Seen {
 }
 
 // In what the file does not fit what Office said of it; undefined if it fits.
-export function changeOf({ name, source, document, page, picture, isBlank }: Seen): string | undefined {
+export function changeOf({ name, source, later = [], document, page, picture, isBlank }: Seen): string | undefined {
   if (KNOWN.has(name)) return 'known';
+  if (later.length) return `${later.length} parts are younger, as ${later[0]}`;
   if (isBlank) return 'a blank picture'; // most often of the template that a program filled in
   if (picture) {
     const theirs = letters(textsOf(picture).join('')), ours = letters(textsOf(page).join(''));

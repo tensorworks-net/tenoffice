@@ -95,7 +95,7 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 - [x] Text in the code page of its font, one or two bytes a character; the Symbol character set
 - [x] Bitmaps of either kind: device independent ones in all depths, device dependent ones of 1, 24 and 32 bits
 - [x] The window is stretched to the picture's size, whatever the map mode
-- [~] Viewport records are ignored, as every program does that shows a WMF at a size of its own
+- [~] Viewport records are ignored, as every program does that shows a WMF at a size of its own, but for those that make a part of it smaller: a picture in the picture
 - [-] FloodFill, escapes for printers
 
 ## Bitmaps

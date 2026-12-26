@@ -184,12 +184,18 @@ export function lineOf({ width, cap = 'butt', join = 'miter', miterLimit = 10, d
 
 export const rectPath = ({ x, y, width, height }: Rect): PathData => [['M', x, y], ['L', x + width, y], ['L', x + width, y + height], ['L', x, y + height], ['Z']];
 
+const pictures = new WeakMap<Scene, readonly string[]>(); // in groups, most of which are there again in the next picture
+
 // The ids of all pictures a scene shows, also in patterns.
 export function imagesIn(scene: Scene, found = new Set<string>()): Set<string> {
   const look = (paint: Paint | undefined) => { if (paint?.type === 'pattern') imagesIn(paint.tile, found); };
   for (const item of scene) {
     if (item.type === 'image') found.add(item.image);
-    else if (item.type === 'group') imagesIn(item.items, found);
+    else if (item.type === 'group') {
+      let inside = pictures.get(item.items);
+      if (!inside) pictures.set(item.items, inside = [...imagesIn(item.items)]);
+      for (const id of inside) found.add(id);
+    }
     else {
       look(item.fill);
       look(item.stroke?.paint);

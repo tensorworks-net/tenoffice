@@ -27,7 +27,7 @@ export interface CellRules {
 
 // The line of the grid takes another pixel on the right.
 const EXCEL: CellRules = {
-  line: lineSize, measuresAgain: false, needed: 0.75, // a thumbnail by Excel leaves out one with a quarter
+  line: lineSize, measuresAgain: false, needed: 0.5, // a quarter is not enough by a thumbnail of Excel; more is our guess, for fonts that are a little lower here
   empty: () => 0,
   settled: (height) => height,
   room: (_padding, digit) => ({ before: paddingPixels(digit) * PIXEL, after: (paddingPixels(digit) + 1) * PIXEL, above: 0 }),

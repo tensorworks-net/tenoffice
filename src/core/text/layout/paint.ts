@@ -135,7 +135,7 @@ const isWide = (letter: string): boolean => letter >= '\u2e80';
 
 // Letters that take one place, each part of them where it belongs.
 function together(fragment: Fragment, parts: readonly FragmentPart[], common: Pick<Extract<Item, { type: 'text' }>, 'type' | 'font' | 'fill'>, left: number, y: number): Item[] {
-  const at = (x: number, y: number): Item[] => parts.map(({ text, font, x: across, raise, width }) => ({ ...common, text, font, x: x + across, y: y - raise, width }));
+  const at = (x: number, y: number): Item[] => parts.map(({ text, font, x: across, raise, width, rtl }) => ({ ...common, text, font, x: x + across, y: y - raise, width, ...(rtl && { rtl }) }));
   if (!fragment.upright) return at(left, y + fragment.baseline);
   return [{ type: 'group', transform: [0, -1, 1, 0, left + fragment.width / 2, y + fragment.y + fragment.height / 2], items: at(0, 0) }];
 }

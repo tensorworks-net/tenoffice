@@ -3,6 +3,7 @@ import { createWorkbook } from '../create.ts';
 import { GridBuilder } from '../grid.ts';
 import type { Workbook } from '../model.ts';
 import { findDelimiter } from './fields.ts';
+import { read, write } from '../files.ts';
 import { csv, readCsv, writeCsv } from './index.ts';
 
 const values = ({ sheets }: Workbook) => [...sheets[0]!.grid.cells()].map(([row, column, { value }]) => [row, column, value]);
@@ -123,4 +124,11 @@ test('two cells far apart do not make a file of billions of commas', () => {
   const grid = new GridBuilder();
   for (const [row, column] of [[0, 0], [1_048_575, 16_383]] as const) grid.cell(row, column, { value: 1 });
   expect(writeCsv(createWorkbook({ sheets: [{ name: 'A', grid: grid.build() }] })).length).toBeLessThan(3e6);
+});
+
+test('the sheet is called like the file, and what CSV leaves open can be said', async () => {
+  const data = new TextEncoder().encode('a;1,5'), book = await read(data, { name: 'x/Sales v1.2.csv', delimiter: ';', locale: 'de-DE' });
+  expect([book.sheets[0]!.name, values(book)]).toEqual(['Sales v1.2', [[0, 0, 'a'], [0, 1, 1.5]]]);
+  expect(new TextDecoder().decode(await write(book, 'csv', { delimiter: '|', locale: 'de-DE' }))).toBe('a|1,5\r\n');
+  expect((await read(data, { name: '.csv' })).sheets[0]!.name).toBe('.csv');
 });

@@ -1,10 +1,12 @@
 // What CSS says of a cell, as a cell's format. Office has properties of its own for what CSS cannot say (`mso-…`).
 import { entryOf } from '../../core/entries.ts';
+import { equal } from '../../core/equal.ts';
 import { cssColor, cssFonts, cssLength, isTransparent, unquote } from '../../core/html/values.ts';
 import { Styles, type Look, type Style, type Styled } from '../../core/html/style.ts';
 import { internFormat } from '../format.ts';
 import { namedCode } from '../number/index.ts';
-import type { CellAlign, CellBorder, CellBorders, CellFill, CellFont, CellFormat } from '../model.ts';
+import { isRichText } from '../../core/text/text.ts';
+import type { CellAlign, CellBorder, CellBorders, CellFill, CellFont, CellFormat, CellValue } from '../model.ts';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
@@ -120,6 +122,31 @@ function readFormat(styled: Styled, hasBreaks: boolean): CellFormat {
     ...(/unlocked/.test(protection) && { locked: false }),
     ...(/hidden/.test(protection) && { formulaHidden: true }),
   };
+}
+
+// A page says of every cell what is usual in the workbook that it becomes: its font, and the side on which such a value
+// stands anyway. The cell then has no font and no side of its own.
+const PLAIN: CellFont = { font: { latin: 'Calibri' }, size: 11, color: { rgb: '000000' }, bold: false, italic: false };
+const sideOf = (value: CellValue | undefined): 'left' | 'center' | 'right' | 'none' =>
+  value === undefined ? 'none' : typeof value === 'number' ? 'right' : typeof value === 'string' || isRichText(value) ? 'left' : 'center';
+const plainer = Object.fromEntries(['left', 'center', 'right', 'none'].map((side) => [side, new WeakMap<CellFormat, CellFormat>()]));
+export function withoutUsual(format: CellFormat, value?: CellValue): CellFormat {
+  const { font, align, ...rest } = format, side = sideOf(value), made = plainer[side]!;
+  if (!font && !align) return internFormat(format);
+  let result = made.get(format);
+  if (!result) {
+    const { horizontal, ...others } = align ?? {}, isUsual = horizontal === side && !align?.indent && !align?.readingOrder;
+    const parts = {
+      font: Object.entries(font ?? {}).filter(([key, said]) => !equal(said, PLAIN[key as keyof CellFont])),
+      align: Object.entries(isUsual ? others : align ?? {}),
+    };
+    result = internFormat({
+      ...rest,
+      ...(parts.font.length && { font: Object.fromEntries(parts.font) }), ...(parts.align.length && { align: Object.fromEntries(parts.align) }),
+    });
+    made.set(format, result);
+  }
+  return result;
 }
 
 // The background of the rows, sections and table that the cell is in is behind it.

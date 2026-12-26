@@ -51,7 +51,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   const first = firstMaster(document, file);
   const deck: Deck = {
     pictures, style, text, environment: general, objects, warn,
-    defaultText: wholeStyle(TEXT.other, first ? readMasterStyles(first, { style }) : new Map(), general, text, (first && readScheme(first)) ?? DEFAULT_SCHEME),
+    defaultText: inFontsOf(first && readRoundTripTheme(first, pictures), wholeStyle(TEXT.other, first ? readMasterStyles(first, { style }) : new Map(), general, text, (first && readScheme(first)) ?? DEFAULT_SCHEME)),
     places: { slide: place, show: (name) => customShows.find((show) => show.name === name)?.id },
   };
   const notesStyle = notesStyleOf(first, deck);
@@ -214,6 +214,13 @@ function slidesOf(document: readonly OleRecord[], file: PptFile, warn: (warning:
     if (found.length) warn({ message: 'The list of the slides is damaged; they may be in another order' });
   }
   return found;
+}
+
+// The records name the font that plain text has on the first master. Where that is its theme's, each slide has its own.
+function inFontsOf(theme: Theme | undefined, style: ListStyle): ListStyle {
+  const isThemes = (font: string | undefined): boolean => font !== undefined && font === theme?.minor.latin;
+  return { ...style, levels: style.levels.map((level) => (
+    isThemes(level.character?.font?.latin) ? { ...level, character: { ...level.character, font: { latin: '+mn-lt', eastAsian: '+mn-ea', complex: '+mn-cs' } } } : level)) };
 }
 
 function firstMaster(document: readonly OleRecord[], file: PptFile): readonly OleRecord[] | undefined {

@@ -1,5 +1,5 @@
 // What keys, typing, the pointer and the clipboard do to a presentation, as commands without a browser in them.
-import { chain, type Path } from '../../core/document/op.ts';
+import { chain, get, type Path } from '../../core/document/op.ts';
 import type { PartEditing } from '../../core/chart/edit/pointer/index.ts';
 import { drawingsIn, nextDrawing } from '../../core/drawing/edit/keys.ts';
 import { group, ungroup } from '../../core/drawing/edit/lists.ts';
@@ -222,4 +222,4 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
   }
 }
 
-const hasDiagram = (document: Presentation, list: Path): boolean => drawingsIn(document, list).some((path) => drawingAt(document, path)?.type === 'diagram');
+const hasDiagram = (document: Presentation, list: Path): boolean => (get(document, list) as readonly Drawing[] | undefined ?? []).some(({ type }) => type === 'diagram');

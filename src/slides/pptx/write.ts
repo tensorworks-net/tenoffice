@@ -45,7 +45,7 @@ export interface WriteOptions {
   readonly diagrams?: ((base: SlideBase) => WriteContext['diagram']) | undefined; // see `findDiagrams`
 }
 
-export function write(presentation: Presentation, { type, macros, onWarning, diagrams }: WriteOptions): Uint8Array<ArrayBuffer> {
+export function write(presentation: Presentation, { type, macros, onWarning, diagrams }: WriteOptions): Promise<Uint8Array<ArrayBuffer>> {
   const file = new Package();
   const { slides, layouts, masters, themes } = presentation;
   const notesMaster = presentation.notesMaster ?? (slides.some(({ notes }) => notes) ? defaultNotesMaster(presentation) : undefined);
@@ -205,7 +205,7 @@ export function write(presentation: Presentation, { type, macros, onWarning, dia
 
   file.relate('', 'officeDocument', PRESENTATION_PART);
   writeProperties(file, presentation.properties);
-  return file.write();
+  return file.writeAside();
 }
 
 // Numbers for ids, from a range that the format gives them: their own, if they are such numbers, else free ones.

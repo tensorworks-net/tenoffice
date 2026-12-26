@@ -2,7 +2,7 @@
 // for. What every application would have to write first.
 import type { Media } from '../document/document.ts';
 import type { Fonts } from '../fonts/fonts.ts';
-import { paintScene } from './canvas.ts';
+import { paintNext, type Shown } from './canvas.ts';
 import type { PaintOptions } from './canvas/painter.ts';
 import { imagesIn, loadImages } from './images.ts';
 import type { Page } from './scene.ts';
@@ -21,7 +21,7 @@ const MOST_PIXELS = 1 << 24;               // of a canvas on an iPhone; one with
 // in the thumbnails of PowerPoint since 2013, and drawings of thousands of lines would be black patches.
 const SMALL = 0.5;
 
-const latest = new WeakMap<object, object>();
+const latest = new WeakMap<object, object>(), shown = new WeakMap<object, Shown>();
 
 // Draws a page at once if all of its pictures are there or it has none, or else twice, first without them. A page that
 // is shown on the same canvas meanwhile stays.
@@ -54,5 +54,5 @@ function draw(canvas: HTMLCanvasElement | OffscreenCanvas, { width, height, scen
     context.fillRect(0, 0, across, down);
   }
   context.scale(across / width, down / height);
-  paintScene(context, scene, { crisp: factor >= SMALL, ...painting, ...(images && { images }) });
+  shown.set(canvas, paintNext(context, scene, shown.get(canvas), { crisp: factor >= SMALL, ...painting, ...(images && { images }) }));
 }

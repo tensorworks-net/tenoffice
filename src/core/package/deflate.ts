@@ -25,12 +25,19 @@ export function deflate(source: Uint8Array, effort: Effort = 'normal'): Uint8Arr
   return out.finish();
 }
 
-// The same for data in pieces. Nothing is found again across their borders, so they should have some hundred kilobytes.
+// The same for data in pieces. What repeats is found across their borders, too, for which the end of each is copied: they
+// should have some hundred kilobytes.
 export class Deflater {
   readonly #out = new BitWriter(0);
+  #before: Uint8Array = new Uint8Array();
 
   add(piece: Uint8Array, effort: Effort = 'normal'): void {
-    if (piece.length) compress(this.#out, piece, effort, false);
+    if (!piece.length) return;
+    const source = new Uint8Array(this.#before.length + piece.length);
+    source.set(this.#before);
+    source.set(piece, this.#before.length);
+    compress(this.#out, source, effort, false, this.#before.length);
+    this.#before = source.slice(-WINDOW);
   }
 
   finish(): Uint8Array<ArrayBuffer> {
@@ -39,18 +46,24 @@ export class Deflater {
   }
 }
 
-function compress(out: BitWriter, source: Uint8Array, effort: Effort, isLast: boolean): void {
+// All after the first `from` bytes, which have been written before.
+function compress(out: BitWriter, source: Uint8Array, effort: Effort, isLast: boolean, from = 0): void {
   const { tries, good, fine, enough, noted } = EFFORT[effort];
   const length = source.length, last = length - WORTHWHILE;
   const hashBits = Math.min(15, Math.max(8, 32 - Math.clz32(length)));
   const recent = new Int32Array(1 << hashBits).fill(-1);     // the last place with each hash
   const previous = new Int32Array(Math.min(WINDOW, length)); // and for each place the one before it with its hash
   const block = new Int32Array(Math.min(BLOCK, length));     // a byte as it is, a match as its length << 16 | distance
-  let count = 0, blockStart = 0;
+  let count = 0, blockStart = from;
   let pending = 0;     // the match that starts at the byte before, waiting to see if there is a longer one here
   let waiting = false; // whether the byte before is still to be written, with a match or without
 
-  for (let at = 0; at < length; ) {
+  for (let at = 0; at < from && at <= last; at++) {
+    const hash = hashAt(source, at, hashBits);
+    previous[at & (WINDOW - 1)] = recent[hash]!;
+    recent[hash] = at;
+  }
+  for (let at = from; at < length; ) {
     let found = 0;
     const best = pending >>> 16;
     if (at <= last && best < fine) {

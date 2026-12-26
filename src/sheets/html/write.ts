@@ -16,7 +16,7 @@ import { bounds, cellName, intersection, parseCell, parseRange } from '../refs.t
 import { COLUMN_UNIT, USUAL_COLUMN } from '../widths.ts';
 
 const MOST_CELLS = 2 ** 20;                // of a table: the rows below are left out
-const MOST_ROWS = 1000, MOST_COLUMNS = 256; // that a merged cell makes a table larger by
+const MOST_ROWS = 1000, MOST_COLUMNS = 256; // that a merged cell, or nothing before the first one, makes a table larger by
 
 export interface HtmlWriteOptions extends Pick<WriteOptions, 'onWarning'> {
   readonly sheet?: number;                 // default: all that are visible
@@ -72,7 +72,10 @@ function tableOf(
   const pictures = picturesOf(workbook, sheet),
     used = sheet.grid.used,
     all = bounds([...(used ? [used] : []), ...around, ...[...pictures.keys()].flatMap((cell) => parseRange(cell) ?? [])]);
-  const area = said && all ? (intersection(said, all) ?? said) : (said ?? all);
+  // Without a range the table begins at A1, or what formulas say of cells would be wrong when it is read again; but not if
+  // there is nothing for thousands of rows.
+  const fromStart = all && { ...all, top: all.top < MOST_ROWS ? 0 : all.top, left: all.left < MOST_COLUMNS ? 0 : all.left };
+  const area = said && all ? (intersection(said, all) ?? said) : (said ?? fromStart);
   if (!area) return undefined;
   const columns = shown(area.left, area.right, (at) => sheet.grid.column(at)?.hidden),
     every = shown(area.top, area.bottom, (at) => sheet.grid.row(at)?.hidden),

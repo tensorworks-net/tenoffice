@@ -27,6 +27,17 @@ test('LibreOffice\'s words: its usual light is flat, and a part of the depth may
   expect(readExtrusion({ 'draw:extrusion-depth': '1in 0' }, {}, undefined)).toBeUndefined();
 });
 
+test('a body that is partly before its shape is so again', () => {
+  const read = readExtrusion({ 'draw:extrusion': 'true', 'draw:extrusion-depth': '5cm 0.5' }, {}, undefined)!;
+  expect(depthOf(read)!.height).toBeCloseTo(70.87, 2);
+  expect(writeExtrusion(read, rgb)!.geometry['draw:extrusion-depth']).toMatch(/ 0\.5$/);
+});
+
+test('the sides of a body with a picture on it have the plain color of its style', () => {
+  const picture = { type: 'image', media: 'a' } as const, sides = (style: Record<string, string>) => depthOf(readExtrusion({ 'draw:extrusion': 'true' }, style, picture))!.extrusionColor;
+  expect([sides({ 'draw:fill-color': '#808080' }), sides({})]).toEqual([{ rgb: '808080' }, undefined]);
+});
+
 test('of a newer body its depth stays, turned as its camera sees it; one that has only bevels has none', () => {
   expect(again(scene('isometricLeftDown', 'extrusionH="127000" prstMaterial="plastic">'))).toMatchObject({ camera: 'legacyObliqueFront', turn: [35.264, 45, 0], extrusion: expect.closeTo(10, 3), material: 'legacyPlastic', extrusionColor: { rgb: '336699' } });
   expect(again(scene('obliqueBottomRight', 'extrusionH="127000">')).camera).toBe('legacyObliqueBottomRight');

@@ -5,8 +5,9 @@
 // change a file later leave its thumbnail as it was: what changed.ts finds to be so is listed by itself, or shown with --changed.
 // After --minutes 15 it says what it has, a fair sample since the files are in no order, and where to go on: --from 1200.
 //
-// `--app word` and `--app sheets` do it with the first pages of theirs. There are fewer, but many of them are metafiles,
-// in which every line of text stands where Word has put it. `--app ppt`, `doc` and `xls` do it with the old formats.
+// `--app word` does it with the first pages of documents. There are fewer, but many of them are metafiles, in which every line
+// of text stands where Word has put it. `--app ppt` and `doc` do it with the old formats. With `sheets` and `xls` there is only
+// something to look at: Excel's pictures show its window with headings and grid, not a page, so how alike they are says nothing.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -27,7 +28,7 @@ import { openDocument, pagesOf } from '../documents.ts';
 import { toDisplayable } from '../../src/core/image/displayable.ts';
 import { canvas, decodeImage, newCanvas } from '../environment.ts';
 import { labFonts } from '../lab-fonts.ts';
-import { changeOf } from './changed.ts';
+import { changeOf, writtenLater } from './changed.ts';
 import { fontsFor } from '../../src/core/fonts/index.ts';
 
 const { values, positionals: names } = parseArgs({ allowPositionals: true, options: {
@@ -117,7 +118,7 @@ async function pairOf(name: string): Promise<Pair | undefined> {
   };
   const size = { width: ours.width, height: ours.height }, scene = [{ type: 'image', image: 'thumbnail', bounds: { x: 0, y: 0, ...size } }] as const;
   const [here, theirs] = [put(ours, 0), put(await painted({ ...size, scene }, { thumbnail }, ours.width), width + GAP)], isBlank = isPlain(theirs) && !isPlain(here);
-  const change = changeOf({ name: basename(name).replace(/\.\w+$/, ''), document, page, isBlank, ...(isZip(data) && { source: Package.read(data) }), ...(metafile && { picture: metafile }) });
+  const change = changeOf({ name: basename(name).replace(/\.\w+$/, ''), document, page, isBlank, ...(isZip(data) && { source: Package.read(data), later: writtenLater(data) }), ...(metafile && { picture: metafile }) });
   const like = likeness(here, theirs);
   context.fillStyle = 'black';
   context.font = '11px sans-serif';

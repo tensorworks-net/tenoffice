@@ -3,6 +3,8 @@ import { get } from '../../core/document/op.ts';
 import type { Shape } from '../../core/drawing/model.ts';
 import { rangeOf } from '../../core/text/edit/index.ts';
 import { paragraph, plainText, richText, run, type RichText } from '../../core/text/text.ts';
+import { insertDrawings } from '../edit/drawings.ts';
+import { environment } from '../layout/testing.ts';
 import type { SheetDrawing } from '../model.ts';
 import { isText } from './index.ts';
 import { sit } from './testing.ts';
@@ -38,6 +40,26 @@ test('a click on the letters of a text box puts the caret there, a second one se
   expect(desk.input.cursor({ clientX: at(212, 58)[0], clientY: at(212, 58)[1] } as MouseEvent)).toBe('text');
   desk.drag(['A3']);
   expect(desk.selected()).toBe('A3 A3');
+});
+
+test('an empty text box that nothing is seen of is written in where one clicks in it', async () => {
+  const { textBox } = await import('../../core/drawing/edit/insert.ts'), desk = await begin(), { editor, at } = desk;
+  editor.apply(insertDrawings(editor.document, 0, [textBox(frame)], environment.fonts).ops);
+  desk.drag([at(250, 70)]);
+  expect(desk.written()).toBe('|');
+});
+
+test('what is being written in a cell goes in before somebody writes in a shape, or stays if it cannot', async () => {
+  const desk = await begin(shape({ textBox: true, text: richText('') })), { at } = desk;
+  desk.type('12');
+  desk.drag([at(210, 60)]);
+  expect([desk.value('A1'), desk.written(), desk.writing.editing]).toEqual([12, '|', undefined]);
+  desk.drag(['A2']);
+  desk.type('=1+)');
+  desk.drag([at(210, 60)]);
+  expect([desk.written(), desk.text(), desk.selected()]).toEqual([undefined, '=1+)|', 'A2 A2']);
+  desk.press({ does: 'drawings' });
+  expect(desk.selected()).toBe('A2 A2');
 });
 
 test('another shape is selected first, and the next click goes into its text', async () => {

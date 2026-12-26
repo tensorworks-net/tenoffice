@@ -1,6 +1,6 @@
 // What the pointer does on a sheet. Where the button goes down decides what is dragged, and that says what each step on the way is and
 // what comes of it in the end.
-import type { Edit } from '../../core/document/op.ts';
+import { chain, type Edit } from '../../core/document/op.ts';
 import type { Pointer } from '../../core/text/edit/input/index.ts';
 import { toggleBoxes } from '../edit/enter.ts';
 import { fillExtent, fillTo } from '../edit/fill.ts';
@@ -141,18 +141,21 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
     const { event, clicks } = pointer, now = hitAt(document, all, event), selection = all && beside.cellsOf(all), isMore = event.ctrlKey || event.metaKey;
     dragged = input.trying = input.tabbed = undefined;
     if (all && areCells(all) && selection && writing.canPick() && now?.type !== 'headingEdge' && now?.type !== 'divider') return pick(document, selection, now, pointer);
-    // What a selected drawing is taken by may lie beside it, over the cells.
-    const draw = (): Edit<WorkbookSelection> | undefined => {
+    const press = (document: Workbook, all: WorkbookSelection | undefined): Edit<WorkbookSelection> | undefined => {
       const edit = beside.point(document, all, pointer, placeAt(event));
       if (edit) dragged = (next, moved) => beside.point(next, editor.selection, moved, placeAt(moved.event));
       return edit;
     };
+    // What was being written goes into its cell first, and if it cannot, it stays with that.
+    const draw = (): Edit<WorkbookSelection> | undefined => {
+      const entered = input.editing && selection ? writing.enter(document, selection, (cells) => cells) : undefined;
+      return !entered ? press(document, all) : input.editing ? entered
+        : chain<Workbook, WorkbookSelection>(document, entered.selection, () => entered, (now, cells) => press(now, cells) ?? { ops: [], selection: cells });
+    };
+    // What a selected drawing is taken by may lie beside it, over the cells.
     const taken = beside.isDrawing() || (all && !areCells(all) && now?.type !== 'drawing') ? draw() : undefined;
     if (taken || !now || ask?.(now, pointer)) return taken;
-    if (now.type === 'drawing') {
-      const next = draw();
-      return next && input.editing && selection ? { ...writing.enter(document, selection, (cells) => cells), selection: next.selection } : next;
-    }
+    if (now.type === 'drawing') return draw();
     const index = input.sheet(document, all);
     if (selection) switch (now.type) {
       case 'outline': return foldGroup(document, selection, now.kind, now.group, !now.group.collapsed);

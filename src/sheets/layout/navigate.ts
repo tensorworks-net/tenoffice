@@ -4,7 +4,7 @@ import type { Sheet } from '../model.ts';
 import type { CellSource } from './environment.ts';
 import type { SheetGeometry } from './geometry.ts';
 import { isWithin } from './ranges.ts';
-import { mergeAt, mergesOf } from './view.ts';
+import { mergeAt, mergesOf } from './merges.ts';
 
 export interface Place {
   readonly row: number;
@@ -102,7 +102,7 @@ export function currentRegion({ sheet, index, cells }: Omit<Ground, 'geometry'>,
 export function withMerges({ merges }: Pick<Sheet, 'merges'>, range: CellRange): CellRange {
   if (!merges?.length) return range;
   for (let now = range; ; range = now) {
-    for (const { value: { top, left, bottom, right } } of mergesOf(merges).in(range)) {
+    for (const { value: { top, left, bottom, right } } of mergesOf({ merges }).in(range)) {
       now = { top: Math.min(now.top, top), left: Math.min(now.left, left), bottom: Math.max(now.bottom, bottom), right: Math.max(now.right, right) };
     }
     if (now.top === range.top && now.left === range.left && now.bottom === range.bottom && now.right === range.right) return range;

@@ -330,7 +330,7 @@ function entriesOf(all: readonly Node[], needs: TextNeeds): Pick<NonNullable<Cha
   const entries = listed.flatMap((node, i) =>
     allInside(node, C.LegendException).flatMap((one) => {
       const reader = one.data(), at = reader.u16(), isHidden = (reader.u16() & 1) !== 0, text = inside(one, C.Text);
-      const font = text && fontOf(text, needs);
+      const font = newerText(one, needs.newer)?.font ?? (text && fontOf(text, needs));
       return isHidden || font ? [[at === WHOLE ? i : at, isHidden ? { hidden: true } : { font: font! }] as const] : [];
     }));
   return entries.length ? { entries: Object.fromEntries(entries) } : {};

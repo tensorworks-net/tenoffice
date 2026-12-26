@@ -15,6 +15,7 @@ import { child, elements, serialize, xml, type XmlElement } from '../../core/pac
 import type { CharacterProps, ParagraphProps, TabStop } from '../../core/text/properties.ts';
 import { isEmpty } from '../../core/text/text.ts';
 import type { Style, WordDocument } from '../model.ts';
+import { mergeCharacter } from '../resolve/merge.ts';
 import { ListBook, OUTLINE } from './lists.ts';
 import { toWordName } from './names.ts';
 import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from '../../core/odf/plain.ts';
@@ -101,7 +102,7 @@ export class StyleReader {
       this.#plain.set(look, (below = { character, paragraph, taken: named ? {} : takenBack(character, defaults), takenParagraph: named ? {} : { ...takenBack(paragraph, usual), ...(list && { list: null }) } }));
     }
     const { tabs, ...props } = { ...below.takenParagraph, ...look.props };
-    return { ...look, props: { ...beyond(props, below.paragraph), ...(tabs && { tabs }) }, character: beyond({ ...below.taken, ...base, ...look.character }, below.character) };
+    return { ...look, props: { ...beyond(props, below.paragraph), ...(tabs && { tabs }) }, character: beyond([base ?? {}, look.character].reduce(mergeCharacter, below.taken), below.character) };
   }
   readonly #plain = new WeakMap<ParagraphLook, { readonly character: CharacterProps; readonly paragraph: ParagraphProps; readonly taken: CharacterProps; readonly takenParagraph: ParagraphProps }>();
 
@@ -109,7 +110,7 @@ export class StyleReader {
     const styles = this.#styles, chain = styles.chain(style), named = this.#named(style), byHand = chain.filter(({ automatic }) => automatic);
     const size = length(styles.attributes(named, TEXT, 'paragraph')['fo:font-size']);
     const own = byHand.map(({ element }) => child(element, PARAGRAPH)), props = Object.assign({}, ...own.map(readParagraph)) as Mutable<ParagraphProps>;
-    const character = Object.assign({}, ...byHand.map(({ element }) => this.character(child(element, TEXT), size))) as CharacterProps;
+    const character = byHand.map(({ element }) => this.character(child(element, TEXT), size)).reduce(mergeCharacter, {});
     const { hard, last } = { hard: Object.assign({}, ...own.map((element) => element?.attributes)) as Attributes, last: chain.findLast(({ element }) => element.attributes['style:master-page-name'] !== undefined) };
     delete props.pageBreakBefore;          // breaks are up to the text
     const tabs = byHand.length ? this.#tabs(style, named) : undefined, hyphens = this.#hyphens(byHand);
@@ -144,7 +145,7 @@ export class StyleReader {
   #roomOf = ({ borderStart, borderEnd }: ParagraphProps): Record<'indentStart' | 'indentEnd', number> => (this.#bordersOutside ? { indentStart: 0, indentEnd: 0 } : { indentStart: roomIn(borderStart), indentEnd: roomIn(borderEnd) });
 
   #below(named: OdfStyle | undefined): CharacterProps {
-    return Object.assign({}, this.character(child(this.#styles.default('paragraph'), TEXT)), ...this.#styles.chain(named).map(({ element }) => this.character(child(element, TEXT))));
+    return [this.#styles.default('paragraph'), ...this.#styles.chain(named).map(({ element }) => element)].map((element) => this.character(child(element, TEXT))).reduce(mergeCharacter, {});
   }
 
   #hyphens(layers: readonly OdfStyle[]): boolean | undefined {
@@ -171,7 +172,7 @@ export class StyleReader {
     let look = this.#spans.get(name);
     if (!look) {
       const styles = this.#styles, style = styles.find('text', name), named = this.#named(style), id = named && characterId('text', named.name, styles), chain = styles.chain(style);
-      const of = (layers: readonly OdfStyle[]): CharacterProps => Object.assign({}, ...layers.map(({ element }) => this.character(child(element, TEXT))));
+      const of = (layers: readonly OdfStyle[]): CharacterProps => layers.map(({ element }) => this.character(child(element, TEXT))).reduce(mergeCharacter, {});
       look = {
         ...(id && { style: id }), named: of(chain.filter(({ automatic }) => !automatic)), own: of(chain.filter(({ automatic }) => automatic)), attributes: Object.assign({}, ...chain.map(({ element }) => child(element, TEXT)?.attributes)),
       };
@@ -190,6 +191,8 @@ export class StyleReader {
       const outer = props.style === undefined ? undefined : this.#namedById(props.style), kept: Mutable<CharacterProps> = { ...outer, ...props };
       // What the named style says holds over what is around it, so that must not be there as if done by hand.
       for (const key in named) delete kept[key as keyof CharacterProps];
+      const fonts = props.font && named.font && Object.fromEntries(Object.entries({ ...outer?.font, ...props.font }).filter(([script]) => !Object.hasOwn(named.font!, script)));
+      if (fonts && !isEmpty(fonts)) kept.font = fonts;
       delete kept.extra;
       if (props.extra) kept.extra = props.extra;
       // There what the style says is switched by the paragraph's own style, not set.
@@ -198,7 +201,7 @@ export class StyleReader {
       if (named.strike === 'single' && below.strike === 'single') kept.strike = 'single';
       result = { ...kept, style };
     }
-    if (!isEmpty(own)) result = { ...result, ...own };
+    if (!isEmpty(own)) result = { ...mergeCharacter(result, own) };  // one of its own, for `origins`
     if (result !== props) this.#origins.set(result, { below: props, attributes: () => this.#span(name).attributes });
     return result;
   }

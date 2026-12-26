@@ -1,7 +1,7 @@
 // A deck with everything that a show has, played by keys and clicks in a real browser: animations, transitions, a film, a
 // sound, links, buttons, triggers, timings, a hidden slide and a custom show.
 import { writeFile } from 'node:fs/promises';
-import type { Page } from 'playwright';
+import type { BrowserContext, Page } from 'playwright';
 import { encodePng } from '../src/core/image/png.ts';
 import type { Media } from '../src/core/document/document.ts';
 import { animate, bullets, createPresentation, link, paragraph, picture, pictureFrom, shape, write, type Presentation } from '../src/slides/index.ts';
@@ -66,6 +66,7 @@ export async function showOfEverything(open: (file: Uint8Array) => Promise<Page>
   const picture = async (name: string): Promise<void> => { if (pictures) await writeFile(`${pictures}/${name}.jpg`, await page.screenshot({ type: 'jpeg', quality: 75 })); };
 
   await at('start', 1, 0);
+  await wait(0.2);
   if (await page.textContent('#notes') !== 'Say hello first.\nThen begin.') fail(`notes: ${await page.textContent('#notes')}`);
   await wait(0.5);
   await picture('1-points');
@@ -132,4 +133,48 @@ export async function showOfEverything(open: (file: Uint8Array) => Promise<Page>
   await page.keyboard.press('ArrowRight');
   await at('the end', 0);
   console.log('the show of everything has been played');
+}
+
+// The audience's window and the speaker's, each of which is told only the state of the other.
+export async function twoWindows(
+  open: (file: Uint8Array, options: { isSpeaker: boolean; context: BrowserContext }) => Promise<Page>, context: BrowserContext, fail: (what: string) => void, pictures?: string,
+): Promise<void> {
+  const file = await write(deckWith({ type: 'video/webm', data: new Uint8Array() }));
+  const audience = await open(file, { isSpeaker: false, context });
+  await audience.keyboard.press('ArrowRight');
+  const speaker = await open(file, { isSpeaker: true, context }); // comes later, and has to be told
+  const wait = (seconds: number): Promise<void> => speaker.waitForTimeout(seconds * 1000);
+  const where = (page: Page): Promise<string> => page.evaluate(() => `slide ${playing.number} step ${playing.state.clicks.length} ${playing.state.screen ?? ''}`.trim());
+  const isLikewise = async (what: string, wanted: string): Promise<void> => {
+    await wait(0.3);
+    const both = [await where(audience), await where(speaker)];
+    if (both.some((one) => one !== wanted)) fail(`${what}: the audience is at ${both[0]}, the speaker at ${both[1]}, not at ${wanted}`);
+  };
+  const color = (page: Page, x: number, y: number): Promise<number[]> => page.evaluate(([x, y]) => [...document.querySelector<HTMLCanvasElement>('#slide')!.getContext('2d')!.getImageData(x * 2, y * 2, 1, 1).data], [x, y] as const);
+  const isRed = ([r = 0, g = 0, b = 0]: readonly number[]): boolean => r > 200 && g < 210 && b < 210;
+
+  await isLikewise('a window that comes later', 'slide 1 step 1');
+  if (!/^1 of 7, step 1 of 2, 0:0\d$/.test(await speaker.textContent('#clock') ?? '')) fail(`the clock: ${await speaker.textContent('#clock')}`);
+  if (await speaker.textContent('#notes') !== 'Say hello first.\nThen begin.') fail(`notes: ${await speaker.textContent('#notes')}`);
+  await speaker.keyboard.press('ArrowRight');
+  await isLikewise('the speaker goes on', 'slide 1 step 2');
+  await speaker.bringToFront();
+  await speaker.keyboard.down('Control');
+  await speaker.mouse.move(600, 300);
+  await wait(0.3);
+  if (!isRed(await color(audience, 600, 300)) || !isRed(await color(speaker, 600, 300))) fail(`the pointer: ${await color(audience, 600, 300)}, ${await color(speaker, 600, 300)}`);
+  if (pictures) for (const [name, page] of Object.entries({ audience, speaker })) await writeFile(`${pictures}/${name}.jpg`, await page.screenshot({ type: 'jpeg', quality: 75 }));
+  await speaker.keyboard.up('Control');
+  await speaker.mouse.move(610, 300);
+  await wait(0.3);
+  if (isRed(await color(audience, 610, 300))) fail('the pointer is still there');
+  await speaker.keyboard.press('b');
+  await isLikewise('black', 'slide 1 step 2 black');
+  await audience.keyboard.press('b');
+  await isLikewise('the audience can do it as well', 'slide 1 step 2');
+  await speaker.keyboard.type('6');
+  await speaker.keyboard.press('Enter');
+  await wait(1.8);
+  await isLikewise('both go on by themselves', 'slide 7 step 0');
+  console.log('two windows have shown the same');
 }

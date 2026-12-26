@@ -22,7 +22,7 @@ export function readDepth(props: ArtProps, scheme: SchemeColor): string | undefi
   const isParallel = props.fc3DParallel !== false, seen = `${y < 0 ? 'Top' : y > 0 ? 'Bottom' : ''}${x < 0 ? 'Left' : x > 0 ? 'Right' : ''}` || FRONT;
   const camera = isParallel ? `legacyOblique${amount ? SIDES[Math.round((angle + 180) / 45) & 7]! : FRONT}` : `legacyPerspective${seen}`;
   const { c3DKeyIntensity: key = KEY, c3DAmbientIntensity: ambient = AMBIENT } = props, harsh = key > KEY + NEAR || ambient < DARK, dim = key < KEY - NEAR;
-  const depth = (props.c3DExtrudeForward ?? 0) + (props.c3DExtrudeBackward ?? DEPTH);
+  const before = Math.max(0, props.c3DExtrudeForward ?? 0), depth = before + (props.c3DExtrudeBackward ?? DEPTH); // of the page
   const material = props.c3DRenderMode ? 'wireframe' : props.fc3DMetallic ? 'metal' : (props.c3DSpecularAmt ?? 0) > 0 ? 'plastic' : 'matte';
   // A color that is stated counts. Files always say as well that it does not (fc3DUseExtrusionColor), but the pictures that
   // PowerPoint keeps of its first slides show it. Without one the sides have the color of the shape.
@@ -31,7 +31,7 @@ export function readDepth(props: ArtProps, scheme: SchemeColor): string | undefi
   return [
     xml('a:scene3d', null, xml('a:camera', { prst: camera }, (lat !== 0 || lon !== 0) && xml('a:rot', { lat: turned(-lat), lon: turned(lon), rev: 0 })),
       xml('a:lightRig', { rig: `${harsh ? 'legacyHarsh' : dim ? 'legacyNormal' : 'legacyFlat'}3`, dir: (props.c3DKeyX ?? LIGHT) < 0 ? 't' : 'b' })),
-    xml('a:sp3d', { extrusionH: Math.max(0, depth - 2 * EDGE), prstMaterial: MATERIALS[material] },
+    xml('a:sp3d', { z: before || undefined, extrusionH: Math.max(0, depth - 2 * EDGE), prstMaterial: MATERIALS[material] },
       xml('a:bevelT', bevel), xml('a:bevelB', bevel), colored && xml('a:extrusionClr', null, writeXmlColor(colorOf(colored, props, scheme)))),
   ].map((node) => serialize(node)).join('');
 }
@@ -50,9 +50,9 @@ export function writeDepth(scene3d: string | undefined, write: (color: Color) =>
   const camera = child(root, 'a:scene3d', 'a:camera'), solid = child(root, 'a:sp3d'), light = child(root, 'a:scene3d', 'a:lightRig'), [, kind, side = FRONT] = LEGACY.exec(attribute(camera, 'prst') ?? '') ?? [];
   if (!kind || !solid) return {};
   const at = SIDES.indexOf(side as (typeof SIDES)[number]), rotation = child(camera, 'a:rot'), angle = (name: string): number => { const value = (Number(attribute(rotation, name)) || 0) / 60_000; return value > 180 ? value - 360 : value; };
-  const [lat, lon] = [angle('lat'), angle('lon')], color = readXmlColor(child(solid, 'a:extrusionClr')), material = attribute(solid, 'prstMaterial'), rig = attribute(light, 'rig') ?? '';
+  const before = Math.max(0, Number(attribute(solid, 'z')) || 0), [lat, lon] = [angle('lat'), angle('lon')], color = readXmlColor(child(solid, 'a:extrusionClr')), material = attribute(solid, 'prstMaterial'), rig = attribute(light, 'rig') ?? '';
   return {
-    f3D: true, c3DExtrudeBackward: (Number(attribute(solid, 'extrusionH')) || 0) + 2 * EDGE, ...(color && { c3DExtrusionColor: write(color), fc3DUseExtrusionColor: true }),
+    f3D: true, ...(before && { c3DExtrudeForward: before }), c3DExtrudeBackward: Math.max(0, (Number(attribute(solid, 'extrusionH')) || 0) + 2 * EDGE - before), ...(color && { c3DExtrusionColor: write(color), fc3DUseExtrusionColor: true }),
     ...(kind === 'Oblique' ? { ...(at >= 0 ? at !== 1 && { c3DSkewAngle: at * 45 - 180 } : { c3DSkewAmount: 0 }) } : {
       fc3DParallel: false, c3DXViewpoint: side.includes('Left') ? -VIEW : side.includes('Right') ? VIEW : 0, c3DYViewpoint: side.startsWith('Top') ? -VIEW : side.startsWith('Bottom') ? VIEW : 0, c3DZViewpoint: FAR,
       c3DOriginX: side.includes('Left') ? -0.5 : side.includes('Right') ? 0.5 : 0, c3DOriginY: side.startsWith('Top') ? -0.5 : side.startsWith('Bottom') ? 0.5 : 0,

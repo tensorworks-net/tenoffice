@@ -69,7 +69,7 @@ export function writeText(text: RichText, look: TextLook): WrittenText {
     };
     for (const { text: words, embed, props: own } of block.content) {
       const props = embed?.type === 'math' ? { ...lookOf(embed), ...own } : own;
-      const at = characters.length, mark = embed && markOf(embed, at), shown = mark ? '*' : words ?? plainOf(embed);
+      const at = characters.length, mark = embed && markOf(embed, at), shown = mark ? '*' : words ?? plainOf(embed, own);
       if (mark) marks.push(mark);
       characters += shown.replace(/[\r\n\f\x0e]/g, '\v');
       const link = props.link && shown && look.link(props.link);

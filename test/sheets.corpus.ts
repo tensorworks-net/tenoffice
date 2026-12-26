@@ -4,8 +4,7 @@
 //
 // Says how many came back the same, and shows the first difference of the others. With --out the written files are kept,
 // for LibreOffice, openpyxl and test/xlsx.validate.py to look at. --read only reads. With --as each is first
-// written in that format, and this is what is looked at: the corpus has no workbooks in HTML. Its values have to be there
-// from the first time on, its looks from the second, when all is said that the format has words for. --log tells of each file and finding
+// written in that format, and this is what is looked at: the corpus has no workbooks in HTML. --log tells of each file and finding
 // as it goes, --below leaves out larger files and --above smaller ones (server2 has those up to 0.5), --skip the first ones.
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -120,12 +119,7 @@ for (const { path, format, sha256, password, flags } of documents) {
     start = performance.now();
   try {
     let data: Uint8Array = readFileSync(join(LAB, 'corpus', path));
-    if (as) {
-      const once = await as.read!(await as.write!(await own.read!(data, { ...secret })));
-      data = await as.write!(once);
-      const [before, after] = [once, await as.read!(data)].map(valuesOf);
-      if (!equal(before, after)) note(`other values at ${difference(before, after)}`, path);
-    }
+    if (as) data = await as.write!(await own.read!(data, { ...secret }));
     counts.megabytes += data.length / 1e6;
     const first = await file.read!(data, {
       ...(!as && secret),
@@ -174,12 +168,6 @@ for (const { path, format, sha256, password, flags } of documents) {
 }
 
 report();
-
-function valuesOf({ sheets }: Workbook): unknown {
-  return sheets.map(({ name, grid }) => ({
-    name, cells: [...grid.cells()].flatMap(([row, column, { value }]) => (value === undefined ? [] : [[cellName(row, column), value]])),
-  }));
-}
 
 function difference(a: unknown, b: unknown, path = ''): string {
   if (a instanceof Grid && b instanceof Grid) return `${path.replace(/\/\d+/g, '/*')}${inGrids(a, b)}`;

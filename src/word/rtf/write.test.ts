@@ -25,9 +25,22 @@ test('letters of all scripts, and signs that mean something', () => {
   expect(textIn(write(createDocument('é你')))).toContain("\\u233\\'e9\\u20320?");
 });
 
+test('a field that is linked as a whole stands in its link, and one that is linked in part has the link in it', () => {
+  const link = { anchor: '_Toc1' }, page = of({ type: 'fieldStart', instruction: 'PAGEREF _Toc1 \\h' }, { link }), end = (props: CharacterProps): Inline => of({ type: 'fieldEnd' }, props);
+  const entry = [run('One\t', { link }), page, run('3', { link }), end({ link }), run(' after')];
+  expect(contentAgain(...entry)).toEqual(entry);
+  expect(textIn(write(createDocument([paragraph(entry)]))).match(/HYPERLINK/g)).toHaveLength(1);
+  const part = [run('a', { link }), of({ type: 'fieldStart', instruction: 'QUOTE bc' }), run('b', { link }), run('c'), end({}), run('d', { link })];
+  expect(contentAgain(...part)).toEqual(part);
+  const crossed = [run('a', { link }), of({ type: 'fieldStart', instruction: 'QUOTE bc' }, { link }), run('b', { link }), run('c'), end({}), run('d')];
+  expect(contentAgain(...crossed).map(({ text, embed }) => text ?? embed?.type)).toEqual(['a', 'fieldStart', 'b', 'c', 'fieldEnd', 'd']);
+});
+
 test('letters stay letters in a font that the document calls one of symbols by mistake', () => {
-  const font = { latin: 'Times New Roman', other: 'Times New Roman' }, document = { ...createDocument([paragraph([run('abc', { font })])]), fonts: { 'Times New Roman': { charset: '2', family: 'roman' } } } as WordDocument;
-  expect((again(document).body.blocks[0] as Paragraph).content).toEqual([run('abc', { font })]);
+  for (const name of ['Times New Roman', 'OpenSymbol']) {
+    const font = { latin: name, other: name }, document = { ...createDocument([paragraph([run('abc☎', { font })])]), fonts: { [name]: { charset: '2', family: 'roman' } } } as WordDocument;
+    expect((again(document).body.blocks[0] as Paragraph).content).toEqual([run('abc☎', { font })]);
+  }
 });
 
 test('letters stay letters beside signs of a symbol font', () => {

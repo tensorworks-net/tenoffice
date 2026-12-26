@@ -1,5 +1,5 @@
 // A chart as a stream of records of its own (MS-XLS 2.1.7.20.1): the opposite of read.ts.
-import type { Axis, Chart, ChartTitle, DataValue, Plot, Series, Wall } from '../../../core/chart/model.ts';
+import type { Axis, Chart, ChartTitle, DataValue, Plot, Series, Trendline, Wall } from '../../../core/chart/model.ts';
 import { automatic } from '../../../core/chart/paint/automatic.ts';
 import type { Frame } from '../../../core/drawing/model.ts';
 import { errorCode, isErrorName } from '../../../core/ole/biff/values.ts';
@@ -7,6 +7,7 @@ import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 import { writeLong } from '../../../core/ole/biff/text.ts';
 import type { DrawingTarget } from '../write/drawings.ts';
 import { future } from '../write/styles.ts';
+import { withBlocks } from '../../../core/ole/chart/blocks.ts';
 import { PARTS } from '../../../core/ole/chart/looks.ts';
 import type { PlotSpace } from '../../../core/ole/chart/moves.ts';
 import { C, CATEGORY_AXIS, POINTS, SERIES_AXIS, TITLE, VALUE_AXIS } from '../../../core/ole/chart/records.ts';
@@ -50,14 +51,20 @@ export function writeChart(
   const own = chart.font ? { font: chart.font } : {};
   const all: ValuesOf[] = placed.map(({ series }) => series); // and what they have of their own, as series
   records.value(C.Units, 0);
+  const start = records.out.length;
   writeNode(records, C.Chart, (out) => {
     for (const value of [0, 0, width, height]) out.u32(Math.round(value * 65_536));
   }, () => {
     records.record(RECORD.Scl, (out) => out.u16(1).u16(1));
     records.record(C.PlotGrowth, (out) => out.u32(0x10000).u32(0x10000));
     writeFrame(target, over(spelled(looks.area), area), area);
-    for (const one of placed) writeSeries(target, one, placed.filter(({ plot }) => plot === one.plot).length, legend?.entries);
-    for (const { series, at } of placed) all.push(...writeExtras(target, series, at, all.length));
+    for (const one of placed) writeSeries(target, one, placed.filter(({ plot }) => plot === one.plot).length, legend);
+    const trends: (readonly [at: number, line: Trendline])[] = [];
+    for (const { series, at } of placed) {
+      const { trendlines = [] } = series, first = all.length;
+      all.push(...writeExtras(target, series, at, first, legend, placed.length + trends.length));
+      trends.push(...trendlines.map((line, i) => [first + i, line] as const));
+    }
     records.record(C.ShtProps,
       (out) => out.u16((visibleOnly ? 2 : 0) | 4 | (isPlaced ? 0x18 : 0)).u8(['gap', 'zero', 'span'].indexOf(blanks)).u8(0));
     for (const id of [2, 3]) {
@@ -99,8 +106,16 @@ export function writeChart(
       if (Object.keys(all).length) writeLabel(target, all, [POINTS, at, WHOLE]);
       for (const [point, label] of Object.entries(points)) writeLabel(target, label, [POINTS, at, Number(point)], all);
     }
+    for (const [at, { label, showEquation, showRSquared }] of trends) {
+      if (label || showEquation || showRSquared) {
+        writeText(target, { look: label ?? {}, font: chartFont(target, label?.font), format: label?.format, link: [POINTS, at, WHOLE] });
+      }
+    }
     writeOwnText(target, undefined, own, target.font);
   });
+  const whole = records.out.done.slice(start);
+  records.out.length = start;
+  records.out.bytes(withBlocks(whole));
   writeValues(records, all);
 }
 
@@ -147,7 +162,7 @@ function writeAxes(target: AxisTarget, { axes, sideWall, backWall, floor }: Char
     plot.threeD || plot.type === 'surface' ? depth : undefined,
   ];
   const others = [values, across, undefined];
-  const walls: readonly (Wall | undefined)[] = plot.threeD ? [sideWall ?? backWall, floor] : [];
+  const walls: readonly (Wall | undefined)[] = plot.threeD || plot.type === 'surface' ? [sideWall ?? backWall, floor] : [];
   list.forEach((axis, kind) => { if (axis) writeAxis(target, axis, kind, others[kind], walls[kind]); });
   list.forEach((axis, kind) => {
     if (axis?.title) {                     // which is there even if the axis is not

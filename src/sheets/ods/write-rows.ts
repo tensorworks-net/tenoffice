@@ -117,9 +117,10 @@ function layOut(columns: readonly { readonly at: number; readonly count: number;
 }
 
 function writeCells(row: number, stretches: readonly Stretch[], list: readonly (readonly [column: number, cell: Cell])[], things: ReadonlyMap<number, HeldThings> | undefined, cells: CellWriter): string {
-  let out = '', open = '', rest = '', count = 0, column = 0;
+  const out: string[] = []; // joined at the end, for a text that was added to keeps all of its parts
+  let open = '', rest = '', count = 0, column = 0;
   const flush = (): void => {
-    if (count) out += `${open}${count > 1 ? ` table:number-columns-repeated="${count}"` : ''}${rest}`;
+    if (count > 1) out.push(open, ` table:number-columns-repeated="${count}"`, rest); else if (count) out.push(open, rest);
     count = 0;
   };
   const add = (many: number, tag: string, tail: string, isAlone: boolean): void => {
@@ -154,7 +155,7 @@ function writeCells(row: number, stretches: readonly Stretch[], list: readonly (
   }
   upTo(stretches.at(-1) ? stretches.at(-1)!.to + 1 : 0);
   flush();
-  return out || '<table:table-cell/>';
+  return out.length ? out.join('') : '<table:table-cell/>';
 }
 
 const spans = ({ top, left, bottom, right }: CellRange): string => ` table:number-columns-spanned="${right - left + 1}" table:number-rows-spanned="${bottom - top + 1}"`;

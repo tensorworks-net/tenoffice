@@ -53,7 +53,7 @@ as many in 121, LibreOffice in 118.
 ## Sections, headers
 
 - [x] Kinds of breaks, columns of equal and different widths, line numbers, page numbers, vertical alignment, page borders, direction, line and character grid, notes of a section
-- [x] Headers and footers of all, first, left and right pages; of one that is given twice the last counts
+- [x] Headers and footers of all, first, left and right pages; of one that is given twice the last counts, and one in a note or a shape is none
 - [~] The kind of paper, the side of the gutter: a section of ours has them, RTF only the document
 - [-] Paper trays (`\binfsxn`, `\binsxn`)
 
@@ -82,10 +82,10 @@ as many in 121, LibreOffice in 118.
 
 ## In the text
 
-- [x] Bookmarks, also over columns; footnotes and endnotes with marks of their own; index and table of contents entries
+- [x] Bookmarks, also over columns; footnotes and endnotes with marks of their own; index and table of contents entries. A note in a note goes on in the outer one, for documents have no such notes
 - [x] Comments with author, initials, date, range and answers
 - [-] Whether a comment is resolved: RTF cannot say it, of which the writer warns
-- [x] Fields one in the other, with formatting in their code, locked and dirty ones; links; form fields
+- [x] Fields one in the other, with formatting in their code, locked and dirty ones; links, also around fields; form fields
 - [~] SYMBOL fields become the character that they show; EQ fields that are phonetic guides become these, others stay fields
 - [x] Phonetic guides, two lines in one, horizontal in vertical, fitted text, emphasis marks
 - [x] Pictures: PNG, JPEG, EMF, WMF, DIB, DDB and QuickDraw, cropped and scaled, with looks and descriptions; the older picture beside a newer one; horizontal rules.

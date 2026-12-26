@@ -58,15 +58,19 @@ export function writeWrapped(records: RecordWriter, write: (inner: RecordWriter)
 // The opposite of `newerProperties`: what the records have no place for, all of a kind of thing. Excel writes four bytes more.
 export const PROPERTY_OF = { valueAxis: 0x01, chartSheet: 0x02, categoryAxis: 0x04, legend: 0x0f, text: 0x19, view: 0x37 } as const;
 const SWITCH = 2, DOUBLE = 3, WHOLE_NUMBER = 4;
-export function writeNewer(records: RecordWriter, of: number, values: Partial<Record<keyof typeof PROPERTIES, boolean | number | undefined>>): void {
+const WHOLE_NUMBERS: ReadonlySet<string> = new Set(['style', 'perspective'] satisfies (keyof typeof PROPERTIES)[]);
+export function writeNewer(
+  records: RecordWriter, of: number, values: Partial<Record<keyof typeof PROPERTIES, boolean | number | undefined>>, always = false,
+): void {
   const chain = new Writer().u16(0).u16(of), known = Object.entries(values).filter(([, value]) => value !== undefined && value !== false);
   for (const [name, value] of known) {
-    chain.u8(name === 'style' ? WHOLE_NUMBER : typeof value === 'number' ? DOUBLE : SWITCH).u8(0).u16(PROPERTIES[name as keyof typeof PROPERTIES]);
-    if (name === 'style') chain.u32(Number(value));
+    const isWhole = WHOLE_NUMBERS.has(name);
+    chain.u8(isWhole ? WHOLE_NUMBER : typeof value === 'number' ? DOUBLE : SWITCH).u8(0).u16(PROPERTIES[name as keyof typeof PROPERTIES]);
+    if (isWhole) chain.u32(Number(value));
     else if (typeof value === 'number') chain.u32(0).f64(value);
     else chain.u16(1);
   }
-  if (known.length) future(records, C.CrtMlFrt, (out) => out.u32(chain.length).bytes(chain.copy()).u32(0));
+  if (known.length || always) future(records, C.CrtMlFrt, (out) => out.u32(chain.length).bytes(chain.copy()).u32(0));
 }
 
 export const rgbNumber = (color: Color, { palette }: Pick<LookTarget, 'palette'>): number => {

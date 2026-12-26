@@ -12,14 +12,19 @@ import { filteredImage } from './canvas/filters.ts';
 import { composite, createLayer, layerOf } from './canvas/layer.ts';
 import { type Context, matrixOf, type Painter, type PaintOptions, placed, scaleOf, strokeWith, trace } from './canvas/painter.ts';
 import { drawSprite, isOnePicture } from './canvas/sprites.ts';
+import { paintAfter, type Shown } from './canvas/still.ts';
 import { fillWith, styleOf, withMask } from './canvas/style.ts';
 import { drawText } from './canvas/text.ts';
 
 export type { Context, PaintOptions } from './canvas/painter.ts';
+export type { Shown } from './canvas/still.ts';
 
 export function paintScene(context: Context, scene: Scene, options: PaintOptions = {}): void {
   paint(painterOf(context, options), scene);
 }
+
+// The same for one picture after another on the same canvas: what this gave the last time makes it quick when little has changed.
+export const paintNext = (context: Context, scene: Scene, before: Shown | undefined, options: PaintOptions = {}): Shown => paintAfter(painterOf(context, options), scene, before, paint);
 
 // Only the shadows, glows and reflections of a group, for a backend that can draw the group itself but not those.
 export function paintBehind(context: Context, group: GroupItem, options: PaintOptions = {}): void {

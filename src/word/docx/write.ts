@@ -27,7 +27,7 @@ export interface Target {
   readonly diagram?: WriteContext['diagram'] | undefined; // see `findDiagrams`
 }
 
-export const write = (document: WordDocument, target: Target): Uint8Array<ArrayBuffer> => writePackage(document, target).write();
+export const write = (document: WordDocument, target: Target): Promise<Uint8Array<ArrayBuffer>> => writePackage(document, target).writeAside();
 
 const MACROS = /vbaProject|vbaData|\.macroEnabled|keyMapCustomizations|attachedToolbars/i;
 

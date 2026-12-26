@@ -8,8 +8,8 @@ import { MARKER } from '../../../core/ole/chart/newer.ts';
 import { AMOUNTS, CATEGORIES, NAME, SHAPES, SIZES, TRENDS, VALUES, WHOLE } from '../../../core/ole/chart/series.ts';
 import type { AxisTarget } from './write-axes.ts';
 import { colorOf, over, spelled, writeArea, writeLine, writeMarker, writeNode } from './write-looks.ts';
-import { writeOwnLook } from './write-newer.ts';
-import { writeAttached, writeName, writeSource } from './write-titles.ts';
+import { writeOwnLook, writeOwnText } from './write-newer.ts';
+import { chartFont, writeAttached, writeName, writeSource, writeText } from './write-titles.ts';
 
 export interface PlacedSeries {
   readonly series: Series;
@@ -106,7 +106,7 @@ function writeFormat(
 }
 
 export function writeSeries(
-  target: AxisTarget, { series, plot, group, at }: PlacedSeries, count: number, entries: Legend['entries'] = {},
+  target: AxisTarget, { series, plot, group, at }: PlacedSeries, count: number, legend: Legend | undefined,
 ): void {
   const { automatic, records } = target;
   const { points = {}, labels = plot.labels, smooth = plot.smooth ?? false, shape = plot.shape } = series;
@@ -131,19 +131,28 @@ export function writeSeries(
     }
     records.record(C.SerToCrt, (out) => out.u16(group));
     // The legend lists the points of a series that has a color for each
-    for (const [entry, { hidden }] of Object.entries(entries)) {
-      if (hidden && (varies || Number(entry) === at)) {
-        records.record(C.LegendException, (out) => out.u16(varies ? Number(entry) : WHOLE).u16(1));
-      }
-    }
+    for (const entry of varies ? Object.keys(legend?.entries ?? {}).map(Number) : [at]) writeEntry(target, legend, entry, varies ? entry : WHOLE);
+  });
+}
+
+// What is different about an entry of the legend: that it is not there, or its font.
+function writeEntry(target: AxisTarget, legend: Legend | undefined, entry: number, number: number): void {
+  const { hidden, font } = legend?.entries?.[entry] ?? {}, { records } = target;
+  if (hidden) return records.record(C.LegendException, (out) => out.u16(number).u16(1));
+  if (!font) return;
+  const shown = chartFont(target, legend?.font, font);
+  writeNode(records, C.LegendException, (out) => out.u16(number).u16(2), () => {
+    writeText(target, { look: { font }, font: shown });
+    writeOwnText(target, undefined, { font }, shown);
   });
 }
 
 // ---- trend lines and error bars ----
 
-// `at` is the number of the first that is written, `parent` that of the series they belong to. Returns the data of each.
+// `at` is the number of the first that is written, `parent` that of the series they belong to, and `entry` the place of the
+// first trend line in the legend. Returns the data of each.
 export function writeExtras(
-  target: AxisTarget, { trendlines = [], errorBars = [] }: Series, parent: number, at: number,
+  target: AxisTarget, { trendlines = [], errorBars = [] }: Series, parent: number, at: number, legend?: Legend, entry = 0,
 ): readonly Pick<Series, 'values' | 'categories'>[] {
   const written: Pick<Series, 'values' | 'categories'>[] = [];
   const extra = (data: Parameters<typeof writeData>[1], look: ChartLook, write: () => void): void => {
@@ -157,9 +166,12 @@ export function writeExtras(
       write();
     });
   };
-  for (const line of trendlines) {
-    extra({ ...(line.name !== undefined && { name: { values: [line.name] } }) }, line, () => writeTrend(target, line));
-  }
+  trendlines.forEach((line, i) => {
+    extra({ ...(line.name !== undefined && { name: { values: [line.name] } }) }, line, () => {
+      writeTrend(target, line);
+      writeEntry(target, legend, entry + i, WHOLE);
+    });
+  });
   for (const bars of errorBars) for (const side of ['plus', 'minus'] as const) {
     if (bars.type === 'both' || bars.type === side) {
       const amounts = bars.amount === 'custom' ? bars[side] : undefined;

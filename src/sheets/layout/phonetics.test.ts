@@ -31,7 +31,7 @@ test('readings are centered or spread over their text, and go with it to the nex
 test('where only one line has room, it is there with its readings', () => {
   const wrapped = { align: { wrap: true } }, cells = { A1: { value: TEXT, extra: xml('fullwidthKatakana', 'left'), phonetic: true, format: wrapped } };
   const scene = paintCells(workbookOf({ cells, columns: { A: { width: 4 } }, rows: { 1: { height: 14, custom: true } } }), 0, { top: 0, left: 0, bottom: 0, right: 0 }, environment, { gridLines: false });
-  expect(leaves(scene).flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('')).toMatch(/^トウキョウト東京[^人]*$/);
+  expect(leaves(scene).flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('')).toBe('トウキョウト東');
 });
 
 test('a row is higher only where a cell shows them', () => {

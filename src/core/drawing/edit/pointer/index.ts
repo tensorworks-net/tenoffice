@@ -13,7 +13,7 @@ import { isMac } from '../../../text/edit/input/keys.ts';
 import { drawingAt, isLocked, placedIn, type DrawingOptions, type DrawingSelection } from '../places.ts';
 import type { SnapOptions } from '../snap.ts';
 import { groupsAround, type Point } from '../transform.ts';
-import { drag, inSteps, pinching, type Dragged, type DragOptions, type Pair, type Taken, type Tool } from './drag.ts';
+import { drag, inSteps, pinching, placesOf, type Dragged, type DragOptions, type Pair, type Place, type Taken, type Tool } from './drag.ts';
 import { boxOf, cursorOf, distance, gripAt, gripsOf, into, type Grip, type Grips, type Held, type Mode } from './grips.ts';
 
 export { paintGrips, paintKnob, type GripLook } from './paint.ts';
@@ -55,6 +55,7 @@ export class DrawingPointer<D> {
   #over: Point | undefined;                // where it would go next
   #mode: Mode | undefined;
   #last: { readonly of: readonly unknown[]; readonly dragged: Dragged } | undefined;
+  #places: { readonly document: D; readonly key: string; readonly found: readonly Place[] } | undefined; // while something is dragged
 
   constructor(options: PointerOptions<D>) {
     this.#options = options;
@@ -109,10 +110,16 @@ export class DrawingPointer<D> {
 
   #how(document: D): DragOptions<D> & { readonly tolerance: number } {
     const { options, list, others, snap, matrix, tolerance, move, duplicate, insert } = this.#options, own = list?.(document), beside = others?.(document), near = snap?.(document);
-    return {
+    const how: DragOptions<D> & { readonly tolerance: number } = {
       ...options?.(document), tolerance: tolerance?.() ?? 5, ...(own && { list: own }), ...(beside && { others: beside }), ...(near && { snap: near }), ...(this.#mode && { mode: this.#mode }),
       ...(matrix && { matrix: (path: Path) => matrix(document, path) }), ...(move && { move }), ...(duplicate && { duplicate }), ...(insert && { insert }),
+      places: () => {
+        const key = (beside ?? (own ? [own] : [])).map((path) => path.join('/')).join(' ');
+        if (this.#places?.document !== document || this.#places.key !== key) this.#places = { document, key, found: placesOf(document, how) };
+        return this.#places.found;
+      },
     };
+    return how;
   }
 
   // What is to be drawn around the selected drawings.
@@ -182,7 +189,7 @@ export class DrawingPointer<D> {
       this.#taken = { what, from: at, to: at, held, isMoved: false, wasSelected };
       return { ops: [], selection: next };
     };
-    this.#taken = undefined;
+    this.#taken = this.#places = undefined;
     this.#isCalledOff = false;
     if (this.#tool) return take({ does: 'draw', tool: this.#tool, way: [at] });
     const grip = this.gripAt(document, selection, at);

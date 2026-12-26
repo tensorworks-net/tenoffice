@@ -17,17 +17,16 @@
 //
 // What is selected is cells (`areCells`), drawings (`isDrawn`) or text in one of them (`isText`; `input.caret` is the line that blinks
 // there). Commands of sheets/edit for buttons are for cells: `onCells(command)`.
-import type { DrawingPointer, GripLook } from '../../core/drawing/edit/pointer/index.ts';
+import type { GripLook } from '../../core/drawing/edit/pointer/index.ts';
 import type { Editing as Edited } from '../../core/edit/editing.ts';
 import type { TextCaret } from '../../core/drawing/paint/text-places.ts';
-import type { Rect, Scene } from '../../core/paint/scene.ts';
+import type { Scene } from '../../core/paint/scene.ts';
 import { EditorInput, type Command } from '../../core/text/edit/input/index.ts';
 import { select, selected, type SheetSelection } from '../edit/selection.ts';
-import { toWindow } from '../layout/panes.ts';
 import type { Workbook } from '../model.ts';
 import type { Place } from '../refs.ts';
 import { sheetCommands } from './commands.ts';
-import type { SheetShown } from './drawings.ts';
+import type { SheetDrawings, SheetShown } from './drawings.ts';
 import { endOf } from './moving.ts';
 import type { Written } from './picking.ts';
 import { paintPlaces, writtenPlaces, type WrittenPlace } from './places.ts';
@@ -56,9 +55,9 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> {
   readonly #cursor: ReturnType<typeof sheetCommands>['cursor'];
 
   constructor(options: SheetInputOptions, state = new SheetState(options)) {
-    const writing = writingIn(options, state), begun = state.begin(); // now, for the first click may be the first that happens here
+    const writing = writingIn(options, state), begun = state.prepare(options.editor.document); // now, for the first click may be the first that happens here
     begun.catch(() => {});                 // and when somebody clicks it is tried again
-    const commands = sheetCommands(options, state, writing, (command) => { state.begin().then(() => { this.run(command); }).catch(() => {}); });
+    const commands = sheetCommands(options, state, writing, (command) => { state.prepare(options.editor.document).then(() => { this.run(command); }).catch(() => {}); });
     super({ ...options, changed: () => { state.settle(); options.changed?.(); } }, commands);
     this.#state = state;
     this.#options = options;
@@ -91,10 +90,8 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> {
 
   // Where somebody writes in a shape, in the window: to be drawn blinking, and the field to be put there. Undefined: in no shape.
   get caret(): TextCaret | undefined {
-    const { document, selection } = this.shown, caret = isText(selection) ? this.#state.drawings?.text.caret(document, selection) : undefined, { window } = this.#options.view();
-    if (!caret) return undefined;
-    const pane = window.panes.findLast((pane) => isWithin(pane.rect, toWindow(pane, window.zoom, ...caret.from))) ?? window.panes.at(-1)!;
-    return { ...caret, from: toWindow(pane, window.zoom, ...caret.from), to: toWindow(pane, window.zoom, ...caret.to) };
+    const { document, selection } = this.shown;
+    return isText(selection) ? this.#state.drawings?.caret(document, selection) : undefined;
   }
 
   // What is painted over the sheet, for `over` of `paintWindow`: around the drawings that are selected, which they are taken by, and
@@ -123,9 +120,7 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> {
   show(index: number): void { this.run((document, selection) => this.#writing.show(document, areCells(selection) ? selection : select(this.sheet, 'A1'), index)); }
 
   // `(await input.drawings()).draw(tool)`: the next drag draws something new.
-  async drawings(): Promise<DrawingPointer<Workbook>> { return (await this.#state.load()).pointer as DrawingPointer<Workbook>; }
+  async drawings(): Promise<SheetDrawings['pointer']> { return (await this.#state.load()).pointer; }
 }
-
-const isWithin = ({ x, y, width, height }: Rect, [px, py]: readonly [number, number]): boolean => px >= x && px < x + width && py >= y && py < y + height;
 
 export const sheetInput = (options: SheetInputOptions): SheetInput => new SheetInput(options);

@@ -677,6 +677,20 @@ describe('found by trying at random (layout.fuzz.test.ts)', () => {
     expect(fragments.map(({ x }) => x)).toEqual(fragments.map(({ x }) => x).sort((a, b) => a - b));
     expect(fragments.findLast(({ text }) => text)).toMatchObject({ kind: 'label', text: '1.' });
   });
+  test('the number of a list runs in the direction of its paragraph, whatever is in it', () => { // LJ10 in Word's word-lists
+    const label = (text: string, rtl: boolean) => {
+      const { text: all, parts, width } = layout('אב', 100, { rtl, indentStart: 20, indentFirst: -20, label: { text, style } }).lines[0]!.fragments.find((one) => one.kind === 'label' && one.text)!;
+      return [all, width, ...(parts ?? []).map((part) => [part.text, part.x, part.rtl ?? false])];
+    };
+    expect(label('2.', true)).toEqual(['2.', 10, ['.', 0, true], ['2', 5, false]]);
+    expect(label('2.', false)).toEqual(['2.', 10]);
+    expect(label('א.', true)).toEqual(['א.', 10, ['.', 0, true], ['א', 5, true]]);
+    expect(label('א.', false)).toEqual(['א.', 10, ['א', 0, true], ['.', 5, false]]);
+  });
+  test('and is in the font of its letters', () => {
+    const font = { latin: 'Arial', eastAsian: 'SimSun' }, [label] = layout('a', 100, { label: { text: '一.', style: { ...style, font } } }).lines[0]!.fragments;
+    expect(label!.parts!.map(({ text, font: { family } }) => [text, family])).toEqual([['一', 'SimSun'], ['.', 'Arial']]);
+  });
   test('a spread line has one hyphen at its end', () => {
     const { fragments, width } = layout('wonder\u00adful', 50, { align: 'distribute', indentEnd: 10 }).lines[0]!;
     expect(fragments.filter(({ text }) => text === '-')).toHaveLength(1);

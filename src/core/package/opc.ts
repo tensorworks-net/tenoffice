@@ -3,7 +3,7 @@ import { isFlat, readFlat, writeFlat } from './flat.ts';
 import { inflate } from './inflate.ts';
 import { Repeats } from './room.ts';
 import { child, decodePieces, elements, parseXml, writeXml, xml, XmlError, type XmlElement } from './xml.ts';
-import { isZip, type PackedFile, packText, readZip, writeZip, type ZipEntry } from './zip.ts';
+import { isZip, packAside, type PackedFile, packText, readZip, writeZip, type ZipEntry, type ZipFile } from './zip.ts';
 
 export interface Relationship {
   readonly id: string;
@@ -89,8 +89,8 @@ export class Package {
   }
 
   // Text that is too long to be in memory as a whole, in pieces. It is compressed at once.
-  setText(name: string, type: string, pieces: Iterable<string>): void {
-    this.#parts.set(name.toLowerCase(), { type, ...packText(name, pieces) });
+  async setText(name: string, type: string, pieces: Iterable<string>): Promise<void> {
+    this.#parts.set(name.toLowerCase(), { type, ...await packText(name, pieces) });
   }
 
   delete(name: string): void {
@@ -163,6 +163,15 @@ export class Package {
   }
 
   write(): Uint8Array<ArrayBuffer> {
+    return writeZip(this.#files());
+  }
+
+  // The same, with long parts compressed by the browser: see `packText`.
+  async writeAside(): Promise<Uint8Array<ArrayBuffer>> {
+    return writeZip(await Promise.all(this.#files().map((file) => ('data' in file ? packAside(file) : file))));
+  }
+
+  #files(): (ZipFile | PackedFile)[] {
     const parts = this.#all();
     const defaults = new Map([['rels', RELS], ['xml', 'application/xml']]);
     const overrides: XmlElement[] = [];
@@ -173,10 +182,10 @@ export class Package {
       if (defaults.get(key) !== type) overrides.push(xml('ct:Override', { PartName: name, ContentType: type }));
     }
     const types = xml('ct:Types', null, [...defaults].map(([Extension, ContentType]) => xml('ct:Default', { Extension, ContentType })), overrides);
-    return writeZip([
+    return [
       { name: '[Content_Types].xml', data: new TextEncoder().encode(writeXml(types, { prefix: 'ct' })) },
       ...parts.map((part) => ('body' in part ? { ...part, name: part.name.slice(1) } : { name: part.name.slice(1), data: contentOf(part) })),
-    ]);
+    ];
   }
 
   // The same in one XML file. `program` is what opens it: 'Word.Document'.

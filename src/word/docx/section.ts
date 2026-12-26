@@ -177,6 +177,7 @@ const SECTION: Codecs<SectionProps> = {
   'w:rtlGutter': property('gutterSide', (element) => (isOn(element.attributes['w:val']) ? 'right' : undefined), (side, name) => (side === 'right' ? writeFlag(name, true) : undefined)),
   'w:docGrid': grid,
   'w:printerSettings': null,
+  'w15:footnoteColumns': property('noteColumns', ({ attributes: a }) => integer(a['w:val']) || undefined, (count, name) => xml(name, { 'w:val': count })), // 0: as many as the text
   '*': null,
   'w:sectPrChange': formatChange((element, context) => readSection(element, context), (before, context) => writeSection(before, 'w:sectPr', context), 'w:sectPr'),
 };

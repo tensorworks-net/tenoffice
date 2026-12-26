@@ -1,6 +1,7 @@
 // The stream of records that is a chart, with what stands around the chart itself: in a sheet or as a sheet of its own.
 import type { Chart } from '../../../core/chart/model.ts';
 import type { Frame } from '../../../core/drawing/model.ts';
+import { writeInfo } from '../../../core/ole/chart/blocks.ts';
 import type { Sheet } from '../../model.ts';
 import { PROPERTY_OF, writeNewer } from '../chart/write-looks.ts';
 import { writeChart } from '../chart/write.ts';
@@ -25,6 +26,7 @@ export function writeChartStream(
   writeBof(records, CHART);
   if (sheet) writeTab(records, sheet, palette);
   headerPictures?.writeSheet(records, page.headerFooter?.pictures ?? {});
+  writeInfo(records);
   writePage(records, page);
   records.value(RECORD.PrintSize, PAGE_FULL);
   writeHeaderFooter(records, page);
@@ -35,7 +37,7 @@ export function writeChartStream(
     writeView(records, sheet.view ?? {}, isActive, true);
     if (sheet.code) records.record(RECORD.CodeName, (out) => writeLong(out, sheet.code!));
   }
-  if (chart.style !== USUAL_STYLE) writeNewer(records, PROPERTY_OF.chartSheet, { style: chart.style });
+  writeNewer(records, PROPERTY_OF.chartSheet, { style: chart.style === USUAL_STYLE ? undefined : chart.style }, true);
   records.record(RECORD.EOF);
 }
 

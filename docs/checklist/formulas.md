@@ -50,6 +50,7 @@ calculating from scratch.
 - [x] Recursion with LAMBDA; too deep gives `#NUM!`
 - [x] Other workbooks: the values that the file has of them. In a sheet that was not found the last time (`refreshError`) the others are `#REF!`
 - [~] SUMIF, COUNTIF and OFFSET over a closed workbook are `#VALUE!` in Excel. Here they calculate with the values that the file has
+- [~] A sheet of another workbook of which an xls file has no values at all is empty here. Excel has `#REF!` there, in the two files that show it
 - [x] What cannot be calculated here (functions in VBA and add-ins, databases, other workbooks that the file has no values of, formulas that cannot be read) keeps the result in the file,
   also if everything is calculated, until something it uses changes
 - [-] Functions written in VBA, add-ins, macro sheets: `#NAME?` when they do have to be calculated
@@ -128,7 +129,7 @@ calculating from scratch.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 10 MB | 200,000 | 1.5 s (155 MB) | 0.5 s | 0.2 s | 20 ms | 1.1 s (230 MB) | 1.2 s (236 MB) | 35 MB |
 | 50 MB | 1 million | 2.7 s (223 MB) | 1.4 s | 0.2 s | 20 ms | 3.5 s (395 MB) | 3.8 s (422 MB) | 59 MB |
-| 300 MB | 6 million | 14 s (490 MB) | 10 s (822 MB) | 0.3 s | 10 ms | 20 s (1.4 GB) | 29 s (1.3 GB) | |
+| 300 MB | 6 million | 14 s (490 MB) | 10 s (822 MB) | 0.3 s | 10 ms | 20 s (1.4 GB) | 29 s (1.3 GB) | 304 MB |
 
 - [x] Sheets are read from the file in pieces, row by row, without a tree of the XML, and written that way. Cells are kept in columns (`grid.ts`), values and the graph in blocks (`cells.ts`)
 - [~] A row inserted above more than a million formulas writes the text of each anew: 20 s. The change itself is made at once, only what the calculation does about it is in slices

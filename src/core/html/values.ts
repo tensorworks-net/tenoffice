@@ -74,7 +74,7 @@ export function cssColor(text: string | undefined): Color | undefined {
 const withAlpha = (rgb: string, alpha: number): Color | undefined =>
   (!(alpha > 0) ? undefined : alpha >= 1 ? { rgb } : { rgb, changes: [['alpha', Math.round(alpha * 1000) / 1000]] });
 
-export const isTransparent = (text: string | undefined): boolean => text !== undefined && /^(?:transparent|none|initial|unset|inherit)$|^(?:(?:rgb|hsl)a\(.*[,/]|[a-z]+\(.*\/)\s*0?\.?0*%?\s*\)$/i.test(text.trim());
+export const isTransparent = (text: string | undefined): boolean => text !== undefined && /^(?:transparent|none|initial|unset|inherit)$|^(?:(?:rgb|hsl)a\(.*[,/]|[a-z]+\(.*\/)\s*(?:0+(?:\.0*)?|\.0+)%?\s*\)$/i.test(text.trim());
 
 // ---- fonts ----
 

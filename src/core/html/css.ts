@@ -137,7 +137,7 @@ export type SelectorTest =
   | { readonly type: 'is'; readonly selectors: readonly Selector[] }
   | { readonly type: 'link' | 'root' | 'empty' };
 
-const PART = /\s*([>+~])\s*|(\s+)|([a-z_][\w-]*(?:\\:[\w-]+)?|\*)|#((?:[\w-]|[^\0-\x7f]|\\.)+)|\.((?:[\w-]|[^\0-\x7f]|\\.)+)|\[\s*([\w:-]+)\s*(?:([~|^$*]?=)\s*("[^"]*"|'[^']*'|[^\]\s]+)\s*[is]?\s*)?\]|(::?)([\w-]+)(?:\(((?:[^()]|\([^()]*\))*)\))?/iy;
+const PART = /\s*([>+~])\s*|(\s+)|([a-z_][\w-]*(?:\\:[\w-]+)?|\*)|#((?:[\w-]|[^\0-\x7f]|\\.)+)|\.((?:[\w-]|[^\0-\x7f]|\\.)+)|\[\s*([\w:-]+)\s*(?:([~|^$*]?=)\s*("[^"]*"|'[^']*'|[^\]\s]+)\s*(?:[is]\s*)?)?\]|(::?)([\w-]+)(?:\(((?:[^()]|\([^()]*\))*)\))?/iy;
 
 const EDGE: Readonly<Record<string, SelectorTest>> = {
   'first-child': { type: 'nth', step: 0, offset: 1 },

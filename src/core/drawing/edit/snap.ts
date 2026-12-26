@@ -56,8 +56,12 @@ function nearest(box: Rect, others: readonly Rect[], axis: Axis, options: SnapOp
   const offer = (by: number): void => {
     if (Math.abs(by) < Math.abs(best)) best = by;
   };
-  const stops = stopsOf(others, axis, options);
-  for (const share of shares) for (const stop of stops) offer(stop - at(box, axis, share));
+  const places = shares.map((share) => at(box, axis, share)), extent = EXTENT[axis];
+  for (const other of options.within ? [...others, options.within] : others) {
+    const start = other[axis], size = other[extent];
+    for (const place of places) { offer(start - place); offer(start + size / 2 - place); offer(start + size - place); }
+  }
+  for (const guide of guidesOn(axis, options)) for (const place of places) offer(guide - place);
   if (!edges) for (const gap of evenPlaces(box, others, axis)) offer(gap - box[axis]);
   if (Math.abs(best) <= tolerance) return best;
   if (!grid || !shares.length) return 0;
@@ -65,10 +69,7 @@ function nearest(box: Rect, others: readonly Rect[], axis: Axis, options: SnapOp
   return Math.round(edge / grid) * grid - edge;
 }
 
-const stopsOf = (others: readonly Rect[], axis: Axis, { within, guides = [] }: SnapOptions): number[] => [
-  ...[...others, ...(within ? [within] : [])].flatMap((other) => EVERY.map((share) => at(other, axis, share))),
-  ...guides.flatMap((guide) => ((guide.direction === 'vertical') === (axis === 'x') ? guide.at : [])),
-];
+const guidesOn = (axis: Axis, { guides = [] }: SnapOptions): number[] => guides.flatMap((guide) => ((guide.direction === 'vertical') === (axis === 'x') ? guide.at : []));
 
 // ---- the same distances ----
 
@@ -94,21 +95,17 @@ function evenPlaces(box: Rect, others: readonly Rect[], axis: Axis): number[] {
 
 const same = (a: number, b: number): boolean => Math.abs(a - b) < 0.01;
 
+// There may be thousands of others: those that are aligned are found in one go.
 function linesOn(axis: Axis, box: Rect, others: readonly Rect[], options: SnapOptions): SnapLine[] {
-  const across = OTHER[axis], lines = new Map<number, SnapLine>();
-  const shares = options.edges?.[axis] ?? EVERY;
-  const add = (stop: number, from: number, to: number): void => {
-    const key = Math.round(stop * 100), known = lines.get(key);
-    lines.set(key, { axis, at: stop, from: Math.min(from, known?.from ?? from), to: Math.max(to, known?.to ?? to) });
-  };
-  for (const stop of new Set(stopsOf(others, axis, options))) {
-    if (!shares.some((share) => same(at(box, axis, share), stop))) continue;
-    add(stop, box[across], end(box, across));
-    for (const other of others) if (EVERY.some((share) => same(at(other, axis, share), stop))) add(stop, other[across], end(other, across));
-    const { within, guides = [] } = options;
-    if (within && (EVERY.some((share) => same(at(within, axis, share), stop)) || guides.some((guide) => same(guide.at, stop)))) add(stop, within[across], end(within, across));
-  }
-  return [...lines.values()].sort((a, b) => a.at - b.at);
+  const { edges, within } = options, across = OTHER[axis], extent = EXTENT[axis], places = new Set((edges?.[axis] ?? EVERY).map((share) => at(box, axis, share)));
+  return [...places].sort((a, b) => a - b).flatMap((place) => {
+    const touches = ({ [axis]: start, [extent]: size }: Rect): boolean => same(start, place) || same(start + size / 2, place) || same(start + size, place);
+    const aligned = others.filter(touches), isOnGuide = guidesOn(axis, options).some((guide) => same(guide, place));
+    if (within && (isOnGuide || touches(within))) aligned.push(within);
+    if (!aligned.length && !isOnGuide) return [];
+    const [from, to] = aligned.reduce(([from, to], rect) => [Math.min(from, rect[across]), Math.max(to, end(rect, across))], [box[across], end(box, across)]);
+    return [{ axis, at: place, from: from!, to: to! }];
+  });
 }
 
 function gapsOn(axis: Axis, box: Rect, others: readonly Rect[], { edges }: SnapOptions): SnapGap[] {

@@ -179,7 +179,7 @@ export class OdfOutput {
     // The content may be longer than there is room for a second time, so it is compressed as it is written.
     const content = xml('office:document-content', version, scripts, this.#faces, xml('office:automatic-styles', null, this.content.elements), inBody);
     const files: ({ readonly type: string } & (ZipFile | PackedFile))[] = [
-      { type: 'text/xml', ...(password ? { name: 'content.xml', data: encodeXml(content) } : packText('content.xml', writeXmlPieces(content, DECLARED))) },
+      { type: 'text/xml', ...(password ? { name: 'content.xml', data: encodeXml(content) } : await packText('content.xml', writeXmlPieces(content, DECLARED))) },
       { name: 'styles.xml', type: 'text/xml', data: encodeXml(xml('office:document-styles', version, this.#faces, common, xml('office:automatic-styles', null, this.master.elements), masters)) },
       { name: 'meta.xml', type: 'text/xml', data: encodeXml(xml('office:document-meta', version, metadata)) },
       { name: 'settings.xml', type: 'text/xml', data: encodeXml(xml('office:document-settings', version, settings ?? xml('office:settings'))) },

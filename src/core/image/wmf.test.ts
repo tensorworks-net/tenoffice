@@ -20,6 +20,12 @@ test('the window is stretched to the size in the header', () => {
   expect(flat(picture.scene).map(drawn)).toEqual(['M10 20 L30 20 L30 40 L10 40 Z']);
 });
 
+test('a picture in the picture has a part of it, and one in that a part of the part', () => { // as on the slide of 004594.ppt
+  const inside = (over: number, times: number): Records => [[0x1e], [0x103, u16(8)], [0x412, u16(over, times, over, times)], [0x20b, u16(0, 0)], [0x20c, u16(10, 10)]];
+  const found = items([0x20c, u16(1000, 1000)], ...NO_PEN, ...inside(4, 2), rectangle(0, 0, 10, 10), ...inside(5, 1), rectangle(0, 0, 10, 10), [0x127, u16(-1)], [0x127, u16(-1)], rectangle(0, 0, 1000, 1000));
+  expect(found.map(drawn)).toEqual(['M0 0 L50 0 L50 50 L0 50 Z', 'M0 0 L10 0 L10 10 L0 10 Z', 'M0 0 L100 0 L100 100 L0 100 Z']);
+});
+
 test('without a header, the first window is the size, in pixels', () => {
   const data = wmf([0x20c, u16(40, 80)], ...NO_PEN, rectangle(0, 0, 80, 20)).subarray(22);
   const picture = playWmf(data, fixedFonts());

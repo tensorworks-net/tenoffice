@@ -12,6 +12,7 @@ import { characterReader } from '../../core/odf/text.ts';
 import { boolean, defined, integer, length, round, type Mutable } from '../../core/odf/values.ts';
 import { readCharacter } from '../../core/odf/character.ts';
 import { child, elements, isElement, type XmlElement } from '../../core/package/xml.ts';
+import { mergeCharacter } from '../resolve/merge.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { COLUMN_BREAK, isEmpty, isParagraph, paragraph, type Block, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import type { AnchorPosition, CellMargins, ControlStart, FieldStart, InlineDrawing, Table, TableProps } from '../model.ts';
@@ -115,7 +116,7 @@ export class TextReader {
     const props: Mutable<ParagraphProps> = { ...(look.style !== undefined && { style: look.style }), ...look.props }, before = this.#flow?.enter(look, this.#hidden > 0), outer = this.#look;
     if (before === 'page') props.pageBreakBefore = true;
     this.#number(element, look, list, props);
-    let character: CharacterProps = this.#inShape ? look.character : { ...this.#base, ...look.character };
+    let character: CharacterProps = this.#inShape ? look.character : { ...mergeCharacter(this.#base ?? {}, look.character) };
     if (this.#hidden) character = { ...character, hidden: true };
     this.#look = look;
     this.#character = character;
@@ -145,7 +146,7 @@ export class TextReader {
     if (marker || !isNumbered) return character;
     const [whole, ...more] = element.children.filter((node) => typeof node === 'string' || (isElement(node) && !/^text:(bookmark|soft-page-break)/.test(node.name)));
     const own = !more.length && isElement(whole) && whole.name === 'text:span' && !child(whole, 'text:span') ? styles.ownOf(whole.attributes['text:style-name'] ?? '') : {};
-    return isEmpty(own) ? character : { ...character, ...own };
+    return mergeCharacter(character, own);
   }
 
   // Where it stands in lists, and what is different from what its style says about that.

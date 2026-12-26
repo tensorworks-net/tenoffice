@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { LIMITS, setLimits } from '../limits.ts';
-import { isZip, readZip, writeZip, ZipError } from './zip.ts';
+import { isZip, packAside, packText, readZip, writeZip, ZipError, type PackedFile, type ZipFile } from './zip.ts';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 const text = (data: Uint8Array) => new TextDecoder().decode(data);
@@ -169,6 +169,19 @@ test('what was read is written in the compressed form it had, unless it was chan
   expect(contents(writeZip([{ name: 'a', data: read }])).a).toMatch(/^One0 two/);
   const wrong = patched(quick, find(quick, 'PK\x01\x02') + 16, 1, 2, 3, 4);
   expect(contents(writeZip([{ name: 'a', data: readZip(wrong).get('a')!.read() }])).a).toMatch(/^one0 two/);
+});
+
+test('what is long is packed by the browser, and by us if that cannot', async () => {
+  const pieces = (count: number): string[] => Array.from({ length: count }, (_, i) => `é${i * i};`), read = (file: PackedFile | ZipFile): string => new TextDecoder().decode(readZip(writeZip([file])).get('a')!.read()), Native = globalThis.CompressionStream;
+  for (const count of [0, 10, 700_000]) {
+    const texts = pieces(count), aside = await packText('a', texts), data = bytes(texts.join('')), whole = await packAside({ name: 'a', data });
+    vi.stubGlobal('CompressionStream', class { constructor() { throw new TypeError('deflate-raw'); } });
+    const without = await packText('a', texts), again = { name: 'a', data: data.slice() };
+    expect(await packAside(again)).toBe(again);
+    vi.stubGlobal('CompressionStream', Native);
+    for (const file of [aside, without, whole]) expect(read(file) === texts.join('')).toBe(true);
+    if (count < 1000) expect([aside, whole]).toEqual([without, { name: 'a', data }]); else expect(aside.body.length).toBeLessThan(without.body.length);
+  }
 });
 
 test('an archive with nothing in it is one', () => {

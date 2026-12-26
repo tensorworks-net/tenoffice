@@ -2,7 +2,9 @@
 // only opens a file, so it is by itself: `tenoffice` loads this and not what workbooks are made with.
 import type { Format, WriteOptions } from '../core/document/document.ts';
 import { openFile, saveFile, writtenBy, type OpenOptions, type SavedAs } from '../core/document/files.ts';
+import type { CsvReadOptions, CsvWriteOptions } from './csv/index.ts';
 import { EMPTY_GRID } from './grid.ts';
+import type { HtmlWriteOptions } from './html/index.ts';
 import type { Workbook } from './model.ts';
 
 const FORMATS = {
@@ -25,6 +27,9 @@ const FORMATS = {
 } satisfies Record<string, () => Promise<Format<Workbook>>>;
 
 export type WorkbookFormat = keyof typeof FORMATS;
+// Some formats have more to choose: the delimiter of CSV, which sheet is to become HTML.
+export type WorkbookWriteOptions = WriteOptions | CsvWriteOptions | HtmlWriteOptions;
+export interface WorkbookOpenOptions extends OpenOptions, Omit<CsvReadOptions, 'name'> {}
 export const WORKBOOK_FORMATS = Object.keys(FORMATS) as readonly WorkbookFormat[];
 const FILES = {
   noun: 'workbook', formats: FORMATS,
@@ -34,7 +39,7 @@ const FILES = {
 export const savedAs = (): Promise<readonly SavedAs[]> => writtenBy(FILES);
 
 // Everybody may count on a sheet being there. Where none is, or none is left of a damaged file, there is an empty one.
-export async function read(data: Uint8Array, options?: OpenOptions): Promise<Workbook> {
+export async function read(data: Uint8Array, options?: WorkbookOpenOptions): Promise<Workbook> {
   const workbook = await openFile(FILES, data, options);
   if (workbook.sheets.length) return workbook;
   options?.onWarning?.({ message: 'There are no sheets in the file' });
@@ -48,7 +53,7 @@ const POORER: ReadonlySet<WorkbookFormat> = new Set(['csv', 'tsv', 'dif', 'html'
 export async function write(
   workbook: Workbook,
   format: WorkbookFormat = 'xlsx',
-  options?: WriteOptions,
+  options?: WorkbookWriteOptions,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const data = await saveFile(FILES, workbook, format, options);
   if (options?.onWarning && POORER.has(format)) {

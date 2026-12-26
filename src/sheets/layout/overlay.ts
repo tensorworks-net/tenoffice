@@ -8,7 +8,7 @@ import { hasList, validationAt } from './extras.ts';
 import { cellRect, rangeRect, type SheetGeometry } from './geometry.ts';
 import { paintListButton } from './marks.ts';
 import { PIXEL } from './sizes.ts';
-import { mergeAt } from './view.ts';
+import { mergeAt } from './merges.ts';
 
 // The picture of a sheet over and over from its beginning. It is not printed.
 export function paintBackground(workbook: Workbook, index: number, area: Rect, environment: SheetEnvironment): Scene {

@@ -5,7 +5,7 @@ import { formatOf, internFormat, mergeFormat, resolveFormat } from '../format.ts
 import { numberText } from '../formula/coerce.ts';
 import { copier } from '../formula/rewrite.ts';
 import { isForSeveral } from '../formula/several.ts';
-import { mergeAt } from '../layout/view.ts';
+import { mergeAt } from '../layout/merges.ts';
 import type { Cell, CellFormat, CellValue, Scalar, Sheet, Workbook } from '../model.ts';
 import { isDateCode } from '../number/code.ts';
 import { formatValue } from '../number/format.ts';

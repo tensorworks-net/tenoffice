@@ -23,10 +23,11 @@ interface Taken {
   readonly list: readonly NoteRest[];
   readonly laid: NoteColumns;
   readonly column: number;                 // which one the line is in,
-  readonly isFirst: boolean;               // and whether at its top
+  readonly isFirst: boolean;               // whether at its top,
+  readonly bottom: number;                 // and how far down it goes
 }
 
-const LINE = 12;                           // points kept for text, about a line of it
+const HALF = 0.5;                          // a point: so close the height of a broken note is looked for
 const NONE: NoteColumns = { notes: [], rests: [], height: 0, bottom: 0 };
 
 export class NoteArea {
@@ -40,7 +41,8 @@ export class NoteArea {
   #room = 0;                               // the height that the text of a section and all notes share,
   #beside = 0;                             // and how much of it text in columns beside takes
   // Where text is in several columns: which one is being filled, and how many lines with notes may go in.
-  #columns: { column: number; readonly most: number } | undefined;
+  // `isDone`: the notes are known, and the text is only made equally long in its columns.
+  #columns: { readonly column: number; readonly most: number; readonly isDone?: boolean } | undefined;
 
   constructor(context: Context, facts: PageFacts, boxes: readonly ColumnBox[], room: number, rests: readonly NoteRest[], vertical: Vertical) {
     this.#context = context;
@@ -48,15 +50,16 @@ export class NoteArea {
     this.#vertical = vertical;
     this.#boxes = boxes;
     this.#isContinued = rests.length > 0;
-    // What is left of the notes of the page before comes first. A line of text has to remain possible.
-    this.#before = { list: rests, laid: this.#lay(rests, room - LINE), column: 0, isFirst: false };
+    // What is left of the notes of the page before comes first, and may take all of it (word-notes-across-pages.docx NP1).
+    this.#before = { list: rests, laid: this.#lay(rests, room), column: 0, isFirst: false, bottom: 0 };
   }
 
-  get #now(): Taken { return this.#taken.at(-1) ?? this.#before; }
-  get #separator(): StoryFragment { return this.#context.separator('footnote', this.#isContinued, this.#boxes[0]!.width, this.#facts); }
+  get isContinued(): boolean { return this.#isContinued; }
   get rests(): readonly NoteRest[] { return this.#now.laid.rests; }
   // The space after the last paragraph takes no room at the bottom of a page, as in the text.
   get height(): number { return this.#heightOf(this.#now.laid); }
+  get #now(): Taken { return this.#taken.at(-1) ?? this.#before; }
+  get #separator(): StoryFragment { return this.#context.separator('footnote', this.#isContinued, this.#boxes[0]!.width, this.#facts); }
   #heightOf({ notes, bottom }: NoteColumns): number { return notes.length ? this.#separator.height + bottom : 0; }
 
   // `most`: the room for them and the line above.
@@ -66,37 +69,109 @@ export class NoteArea {
       tops: [0, 0], height: Math.max(most - this.#separator.height, 0), occupied: !this.#isContinued }, list);
   }
 
-  // The text of a section follows, with so much room. `boxes`: its columns.
-  begin(boxes: readonly ColumnBox[], room: number, beside: number): void {
+  // The text of a section follows, in these columns and with so much room, of which text beside it takes some.
+  begin(boxes: readonly ColumnBox[], room: number, beside = 0): void {
     this.#before = this.#now;
     this.#taken = [];
     if (!this.#before.list.length) this.#boxes = boxes;
     [this.#room, this.#beside, this.#columns] = [room, beside, undefined];
   }
 
-  // Whether text down to `bottom` and these notes fit. If so, they are in.
-  take(notes: readonly NoteReference[], bottom: number, forced: boolean): boolean {
-    const { list, laid: { rests } } = this.#now, all = [...list, ...notes];
+  // Whether text down to `bottom` and these notes fit. If so, they are in. `isKept`: with the line above.
+  take(notes: readonly NoteReference[], bottom: number, forced: boolean, isKept = false): boolean {
+    const { list, laid: { rests } } = this.#now, all = [...list, ...notes], [first] = rests;
     if (this.#columns) {
-      const { column, most } = this.#columns;
-      if (notes.length && this.count === most) return false;
-      if (notes.length) this.#taken.push({ list: all, laid: NONE, column, isFirst: forced });
+      if (!notes.length || this.#columns.isDone) return true;
+      if (this.isFull) return false;
+      this.#taken.push({ list: all, laid: NONE, column: this.#columns.column, isFirst: forced, bottom });
       return true;
     }
-    if (rests.length && !forced) return false; // the page is full, though the lines kept together may leave some room
-    const most = this.#room - Math.max(bottom, this.#beside);
-    if (!notes.length && (forced || this.height <= most + TOLERANCE)) return true;
-    const laid = this.#lay(all, most);
-    // Only the last may be broken, and if its first lines have to be together it goes to the next page as a whole.
-    if (!forced && (!notes.length || laid.rests.length > 1 || (laid.rests.length && !this.#begins(notes.at(-1)!, most - this.#heightOf(laid))))) return false;
-    this.#taken.push({ list: all, laid, column: 0, isFirst: forced });
+    const most = this.#room - Math.max(bottom, this.#beside), isCut = first?.from !== undefined, fits = this.height <= most + TOLERANCE;
+    if (!notes.length && (forced || !isCut)) return forced || fits;
+    // A note that goes on leaves the page full, though the lines kept together may leave some room, but for text that has
+    // to stay with its line (word-watertight-stops.docx SP4).
+    if (isCut && !forced && !(isKept && this.count)) return false;
+    const laid = this.#lay(all, most), [rest, ...others] = laid.rests;
+    // Only the last note may go on on the next page, and as much of it as has to be together begins here: if not, the line
+    // goes with it (word-probes.docx U2a, word-watertight-stops.docx SP3). After one too high for any page there is room for
+    // more text, the notes of which come after it (word-watertight-notes.docx FN8).
+    const isWell = first ? isCut ? rest!.note === first.note && rest!.from !== undefined : fits
+      : !rest || (!others.length && rest.from !== undefined && rest.note === notes.at(-1)!.note);
+    if (!isWell && !forced) return false;
+    this.#taken.push({ list: all, laid, column: 0, isFirst: forced, bottom });
     return true;
   }
-
-  // Whether there is room for the first line of a note.
-  #begins(): boolean { return true; }
 
   // Marks for what was taken, to give it back.
   get count(): number { return this.#taken.length; }
   back(count: number): void { this.#taken.length = Math.min(this.#taken.length, count); }
+
+  // ---- text in several columns ----
+
+  // The text is about to be laid out from the first column on, with room for notes set apart, and at most so many lines with notes.
+  restart(most: number): void {
+    if (this.#columns?.isDone) return;
+    this.#taken = [];
+    this.#columns = { column: 0, most };
+  }
+  set column(column: number) { if (this.#columns) this.#columns = { ...this.#columns, column }; }
+  get isFull(): boolean { return this.#columns !== undefined && !this.#columns.isDone && this.count >= this.#columns.most; }
+
+  // Whether a line with notes went in, and above so much.
+  holds(index: number, bottom: number): boolean { return this.count > index && this.#taken[index]!.bottom <= bottom + TOLERANCE; }
+
+  // The first line whose notes, and those before them, need more than so much room.
+  lacking(room: number): { readonly index: number; readonly needed: number; readonly column: number; readonly isFirst: boolean } | undefined {
+    const neededBy = ({ list }: Taken): number => this.#heightOf(this.#lay(list, Infinity));
+    if (!this.count || neededBy(this.#now) <= room + TOLERANCE) return undefined;
+    const index = this.#taken.findIndex((taken) => neededBy(taken) > room + TOLERANCE), taken = this.#taken[index]!;
+    return { index, needed: neededBy(taken), column: taken.column, isFirst: taken.isFirst };
+  }
+
+  // These notes it is, in so much room.
+  settle(room: number): void {
+    this.#before = { ...this.#now, laid: this.#lay(this.#now.list, room) };
+    this.#taken = [];
+    this.#columns = { column: 0, most: 0, isDone: true };
+  }
+
+  // ---- what comes of it ----
+
+  // Everything where it is on the page, from `bottom` upwards.
+  place(bottom: number): { readonly notes: readonly NoteFragment[]; readonly separators: readonly StoryFragment[] } {
+    const { notes, notice } = this.#now.laid, line = this.#separator, y = bottom - this.height, down = y + line.height;
+    if (!notes.length) return { notes, separators: [] };
+    return { notes: notes.map((note) => ({ ...note, content: { ...note.content, y: note.content.y + down } })),
+      separators: [{ ...line, x: this.#boxes[0]!.x, y }, ...(notice ? [{ ...notice, y: notice.y + down }] : [])] };
+  }
+}
+
+// Lays out text in several columns so that all of them end above the notes. A line whose notes then do not fit goes to the
+// next page with all of them (word-watertight-stops.docx SP1b), but for one before the last column or at its top: its notes
+// begin here and take all the room that keeps the line on the page (word-watertight-notes.docx FN2, FN3).
+// `lay` fills the columns down to a height.
+export function aboveNotes<T>(area: NoteArea, room: number, columns: number, lay: (height: number) => T | undefined): T | undefined {
+  const layWith = (kept: number, most = Infinity): T | undefined => {
+    area.restart(most);
+    return lay(Math.max(room - kept, 0));
+  };
+  let kept = area.height, laid = layWith(kept);
+  for (let lacking; laid && (lacking = area.lacking(kept));) {
+    const { index, needed, column, isFirst } = lacking, tried = needed < room ? layWith(needed) : undefined;
+    if (tried && area.holds(index, room - needed)) {
+      [laid, kept] = [tried, needed];
+      continue;
+    }
+    const goesOn = isFirst || column < columns - 1;
+    for (let high = Math.min(needed, room); goesOn && high - kept > HALF;) {
+      const middle = (kept + high) / 2;
+      if (layWith(middle, index + 1) && area.holds(index, room - middle)) kept = middle;
+      else high = middle;
+    }
+    laid = layWith(kept, goesOn ? index + 1 : index);
+    if (goesOn) kept += HALF;
+    break;
+  }
+  area.settle(kept);
+  return laid;
 }

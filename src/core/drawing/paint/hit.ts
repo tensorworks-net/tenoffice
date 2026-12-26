@@ -18,7 +18,8 @@ export interface Hit {
 }
 
 // The groups from the outermost to the drawing itself, which comes last. What is painted last is found first. A shape
-// that is not filled is only hit on its line and, if it has any, on its text. `tolerance` is how far off a line one may be.
+// that is not filled is only hit on its line and, if it has any or is a box for it, on its text. `tolerance` is how far off a line one
+// may be.
 export function hitTest(drawings: readonly Drawing[], x: number, y: number, environment: DrawingEnvironment, tolerance = 3): readonly Hit[] {
   for (const drawing of drawings.toReversed()) {
     const hit = drawing.frame && hitDrawing(drawing, drawing.frame, x, y, environment, tolerance);
@@ -46,7 +47,7 @@ const inside = (rect: Rect, [x, y]: Point): boolean => x >= rect.x && y >= rect.
 
 function hitShape(shape: Extract<Drawing, { type: 'shape' }>, frame: Frame, point: Point, onPage: Point, environment: DrawingEnvironment, tolerance: number): Hit['on'] | undefined {
   const { paths } = resolveGeometry(shape.geometry, frame.width, frame.height, environment.presets), { fill, line } = resolveLook(shape, environment);
-  if (textLength(shape.text ?? { blocks: [] }) > 1) {
+  if (shape.text && (shape.textBox || textLength(shape.text) > 1)) {
     const { width, height, matrix } = textBox(shape, frame, environment);
     if (inside({ x: 0, y: 0, width, height }, transformPoint(invertMatrix(matrix), ...onPage))) return 'text';
   }

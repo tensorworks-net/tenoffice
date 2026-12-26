@@ -37,4 +37,5 @@ export { currentRegion, dataEdge, lastCell, neighbor, nextInSelection, withMerge
 export { sizeText, tooltipOf, widthOfPoints } from './tooltips.ts';
 export { buttonAt, commentAt, hasList, linksIn, validationAt } from './extras.ts';
 export { mistakeAt, MISTAKES } from './mistakes.ts';
-export { mergeAt, viewOf, type AreaView, type CellView } from './view.ts';
+export { mergeAt } from './merges.ts';
+export { viewOf, type AreaView, type CellView } from './view.ts';

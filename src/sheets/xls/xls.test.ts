@@ -401,6 +401,36 @@ test('looks of a chart are as exact as in newer files: colors of the theme, widt
   expect(drawn.series[0]!.marker).toEqual({ symbol: 'diamond', size: 7, fill: accent, line });
 });
 
+test('a typed title keeps the looks of its parts, and one of several paragraphs its text', async () => {
+  const text = richText([paragraph([run('Sales of '), run('žluť', { italic: true, color: { theme: 'accent2' }, font: { latin: '+mn-lt' } })])]);
+  const { title } = await chartAgain({ ...CHART, title: { text } });
+  expect(title!.text).toEqual(text);
+  const two = await chartAgain({ ...CHART, title: { text: richText([paragraph([run('One')]), paragraph([run('Two', { bold: true })])]) } });
+  expect(plainText(two.title!.text!)).toBe('One\nTwo');
+});
+
+test('labels of trend lines, fonts in the legend, pictures on walls and wide views', async () => {
+  const [first, second] = CHART.series, [plot] = CHART.plots, line = { fill: { type: 'solid', color: { rgb: 'FF0000' } }, width: 2 } as const;
+  const label = { font: { size: 14, color: { rgb: '0000FF' } }, line, format: '0.000' } as const;
+  const { series, legend } = await chartAgain({
+    ...CHART, legend: { position: 'right', entries: { 0: { font: { bold: true } }, 1: { hidden: true }, 2: { hidden: true }, 3: { font: { size: 6 } } } },
+    series: [{ ...first!, trendlines: [{ type: 'linear', showEquation: true, label }] }, { ...second!, trendlines: [{ type: 'linear' }] }],
+  });
+  expect(series[0]!.trendlines![0]).toMatchObject({ showEquation: true, label });
+  expect(series[1]!.trendlines![0]!.label).toBeUndefined();
+  expect(legend!.entries).toEqual({ 0: { font: { bold: true } }, 1: { hidden: true }, 2: { hidden: true }, 3: { font: { size: 6 } } });
+  const wall = { fill: { type: 'image', media: 'dot.png' }, picture: { format: 'stack' } } as const;
+  const { drawings } = (await again({
+    ...book(() => {}, {
+      drawings: [{ anchor: { x: 0, y: 0, width: 600, height: 400 }, drawing: { type: 'chart', id: '1', chart: { ...CHART, plots: [{ ...plot!, threeD: true }], view: { perspective: 120 }, backWall: wall } } }],
+    }), media: { 'dot.png': PIXEL },
+  })).sheets[0]!, { chart } = drawings![0]!.drawing as Extract<Drawing, { type: 'chart' }>;
+  expect(chart.backWall).toMatchObject({ fill: { type: 'image' }, picture: { format: 'stack' } });
+  expect(chart.view!.perspective).toBe(120);
+  const flat = await chartAgain({ ...CHART, plots: [{ id: 'a', type: 'surface', axes: ['1', '2'] }], view: { rotationX: 90, rotationY: 0, perspective: 0 }, floor: { line } });
+  expect(flat.floor!.line).toEqual(line);
+});
+
 test('an axis that is not shown is there all the same, and the units of one have a label', async () => {
   const [across, up] = CHART.axes;
   const { axes } = await chartAgain({ ...CHART, axes: [{ ...across!, hidden: true, labels: 'low', title: { text: richText('Left') } }, { ...up!, displayUnits: { unit: 'thousands', label: { text: richText('In thousands') } } }] });

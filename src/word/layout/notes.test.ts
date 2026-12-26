@@ -69,10 +69,55 @@ test('a footnote in a table, where a path leads to it', () => {
   expect(placed!.place).toEqual({ block: 1, path: [0, 'rows', 0, 'cells', 1, 'content', 3] });
 });
 
-test('footnotes stand below their column', () => {
-  const layout = lay(wordDocument([withNote('a', note('left')), paragraph('\x0eb'), withNote('c', note('right'))],
-    { section: { columns: { count: 2, gap: 20 } } }));
-  expect(layout.pages[0]!.notes.flatMap(({ content }) => linesOf(content))).toEqual(['10,100 1 left', '70,100 2 right']);
+const COLUMNS = { columns: { count: 2, gap: 20 } };
+const words = (count: number, name = 'w'): string => Array.from({ length: count }, (_, i) => `${name}${i}`).join('\v');
+const placed = (blocks: readonly Block[], parts?: Parts) => lay(wordDocument(blocks, parts)).pages.map(({ bands, notes }) => ({
+  text: bands.flatMap(({ columns }) => columns.map((column) => linesOf(column).map((line) => line.replace(/^\S+ ?/, '')))),
+  notes: notes.flatMap(({ content }) => linesOf(content)),
+}));
+
+test('footnotes stand in the columns too, as evenly as they can', () => {
+  const [page] = placed([withNote('a', note('one')), withNote('b', note('two')), withNote('c', note('3'))], { section: COLUMNS });
+  expect(page!.notes).toEqual(['10,90 1 one', '10,100 2 two', '70,90 3 3']);
+});
+
+test('every column ends above the notes, whichever refers to them', () => {
+  const [page] = placed([paragraph(lines(10), { widowControl: false }), withNote('ref', note(words(4)))], { section: COLUMNS });
+  expect(page).toEqual({ text: [['l0', 'l1', 'l2', 'l3', 'l4', 'l5', 'l6'], ['l7', 'l8', 'l9', 'ref1']],
+    notes: ['10,90 1 w0', '10,100 w1', '70,90 w2', '70,100 w3'] });
+});
+
+test('in columns a line goes to the next page with all of its note', () => {
+  const result = placed([paragraph(lines(15), { widowControl: false }), withNote('ref', note(words(6)))], { section: COLUMNS });
+  expect(result.map(({ text, notes }) => [text.map(({ length }) => length), notes.length])).toEqual([[[10, 5], 0], [[1], 6]]);
+});
+
+test('a note too long for that begins as far up as its line allows', () => {
+  const result = placed([paragraph(lines(2)), withNote('ref', note(words(40))), paragraph('next')], { section: COLUMNS });
+  expect(result.map(({ text, notes }) => [text.flat().length, notes.length])).toEqual([[4, 14], [0, 18], [0, 8]]);
+});
+
+test('footnotes may have columns of their own', () => {
+  const [page] = placed([withNote('a', note('one')), withNote('b', note('two'))], { section: { noteColumns: 2, columns: { count: 1, gap: 20 } } });
+  expect(page!.notes).toEqual(['10,100 1 one', '70,100 2 two']);
+});
+
+test('the rest of a note goes on on pages of its own when its section ends', () => {
+  const result = placed([withNote('a', note(words(12))), paragraph('', { section: SECTION }), paragraph('next')], { section: { start: 'continuous' } });
+  expect(result.map(({ text, notes }) => [text.flat().filter(Boolean), notes.length])).toEqual([[['a1'], 8], [[], 4], [['next'], 0]]);
+});
+
+test('text goes on beside a note that is too high for the page, and the notes after it wait', () => {
+  const kept = { type: 'footnote', content: richText([paragraph(words(10, 'k'), { keepLines: true })]) } as Note;
+  const result = placed([withNote('a', kept), paragraph('b'), withNote('c', note('late'))]);
+  expect(result[0]).toEqual({ text: [['a1', 'b', 'c2']], notes: [] });
+  expect(result.at(-1)!.notes.at(-1)).toBe('10,100 2 late');
+});
+
+test('the note of a line gives way to the text that line has to stay with', () => {
+  const heading = paragraph([run('head'), embedded(note(words(6)))], { keepWithNext: true });
+  const result = placed([paragraph(lines(4)), heading, paragraph(lines(4))]);
+  expect(result.map(({ text, notes }) => [text.flat().length, notes.length])).toEqual([[7, 2], [2, 4]]);
 });
 
 test('endnotes after each section, numbered anew', () => {
@@ -95,10 +140,10 @@ test('a mark of its own, which is not counted', () => {
   expect(page).toMatchObject({ body: ['a*', 'b1'], notes: ['10,90 * x', '10,100 1 y'] });
 });
 
-test('a note of two lines is not parted: it goes to the next page whole, its reference stays', () => {
+test('a note of two lines is not parted: it goes to the next page whole, with its reference', () => {
   const result = pages([paragraph(lines(7), { widowControl: false }), withNote('ref', note('one\vtwo')), paragraph('next')]);
-  expect(result).toMatchObject([{ body: [...Array(7).fill(expect.anything()), 'ref1'], notes: [] },
-    { body: ['next'], notes: ['10,90 1 one', '10,100 two'] }]);
+  expect(result).toMatchObject([{ body: Array(7).fill(expect.anything()), notes: [] },
+    { body: ['ref1', 'next'], notes: ['10,90 1 one', '10,100 two'] }]);
 });
 
 test('below notes that go on there may be a notice', () => {

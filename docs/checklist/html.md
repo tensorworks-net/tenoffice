@@ -13,9 +13,9 @@ before and after they went through a document, and compares where each letter st
 - [x] Tokens and tree after the HTML standard (13.2): tags that are left out, overlapping formatting, what does not belong in a table, entities, comments, scripts, SVG and MathML
 - [x] Pages without a doctype are shown the old way: a table takes nothing of what is around it, and may be in a paragraph
 - [-] Frames, templates, and what the standard does with forms in forms: nothing to a document
-- [x] Encoding by BOM, `meta`, and else worked out. MHT archives with their pictures. The head that the Windows clipboard puts first
+- [x] Encoding by BOM, `meta`, and else worked out. MHT archives and mails with their pictures. The head that the Windows clipboard puts first
 - [x] Very deep, very long and damaged pages take no more than their time, also where a selector looks at thousands of elements beside each other
-- [x] Style sheets: cascade with specificity and `!important`, inheritance, `style`, the attributes of old HTML, variables, short forms, `@media` for screens, `@page`
+- [x] Style sheets: cascade with specificity and `!important`, inheritance, `style`, the attributes of old HTML, variables, short forms, `@media` for screens, `@page`; what is not valid counts for nothing, as in browsers
 - [x] Selectors: elements, classes, ids, attributes, all combinators, `:not`, `:is`, `:nth-…`, `:first-…`, `:root`, `:empty`, `:link`
 - [x] Lengths in all units, `calc()`, `min()`, `max()`, `clamp()`; colors as names, `rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()` and `color()`, the same as Chromium's
 - [-] `color-mix()`, `:has`, `::before` and `::after`, style sheets elsewhere (`@import`, `<link>`): nothing is fetched
@@ -27,7 +27,7 @@ before and after they went through a document, and compares where each letter st
 - [x] Blocks: indents, spacing that meets, alignment, line spacing, borders, shading, keeping together. What is around several paragraphs is on each
 - [x] Lists: numbers of all kinds, start, values, reversed, signs given as text (`'Article 2. '`, `'第三章'`) with the number that is in them, lists in lists, items that are further in than others. Numbers look like their item
 - [x] Tables: cells over several columns and rows, widths, borders, padding, head rows, captions, tables in tables, tables beside text
-- [x] Links and the places they lead to, pictures (`data:`, of the archive, SVG), floating pictures, ruby, MathML, check boxes
+- [x] Links and the places they lead to, the top of the page (`#`) too; one that may not be followed is text that looks the same. Pictures (`data:`, of the archive, SVG), floating pictures, ruby, MathML, check boxes
 - [x] Footnotes: Word's, LibreOffice's, and those of the web (`role="doc-noteref"` or a list of notes at the end)
 - [x] Nothing is fetched. Pictures elsewhere keep their address, which the application may ask for. Links to scripts and to pages in themselves (`javascript:`, `data:`) are not read
 - [x] Pages of chats and documentation: formulas of KaTeX and MathJax and those between `\(…\)`, code blocks without their buttons, headings and items that are so only by role
@@ -35,7 +35,9 @@ before and after they went through a document, and compares where each letter st
 
 From other programs:
 
-- [x] Word: styles from its style sheet, lists by `mso-list`, tabs, fields, tracked changes, comments, notes, sections with headers and footers, page numbers
+- [x] Word: styles from its style sheet, lists by `mso-list`, tabs, fields, tracked changes, comments, notes, sections with headers and footers, page numbers.
+  Its tables are as wide as their cells from border to border, and its borders stand outside of the text. 69 documents of Word beside what it put on the clipboard for them
+  have the same texts, looks, labels, indents and tables; line spacing is rounded in its HTML
 - [x] Word on the web: lists by `data-listid` and `data-aria-level`, with the numbers and signs of `data-list-defn-props`; spacing and styles of `data-ccp-props`
 - [x] Google Docs: the bold element around everything, lists with their levels, headings
 - [x] LibreOffice: notes, page styles, tables
@@ -69,7 +71,7 @@ its specification does not have but its pages do. Front matter is read too. Of t
 - [x] Formulas: `$…$`, `` $`…`$ ``, `$$…$$` and blocks of `math`; a dollar sign that could begin one is escaped
 - [x] Writing: headings, emphasis, code, links, pictures, lists, quotations with lists in them, tables, notes, rules; signs in the text are escaped where they would mean something, also beside marks
 - [x] A table with only one row has an empty head; else its first row is the head, which every table has in Markdown
-- [x] Tables with spanning cells or blocks in them are written as HTML, which Markdown allows
+- [x] Tables with spanning cells or blocks in them are written as HTML, which Markdown allows; cells with notes or formulas are Markdown in it, between empty lines
 - [~] Letters and Roman numbers of lists become numbers
 - [-] Colors, fonts, alignment, underlines other than as `<ins>`: Markdown has no word for them
 

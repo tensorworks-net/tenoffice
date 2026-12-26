@@ -15,7 +15,8 @@ import type { Look } from '../look.ts';
 import { placeText, sideOf } from '../place.ts';
 import { RangeIndex } from '../ranges.ts';
 import { PIXEL } from '../sizes.ts';
-import { type AreaView, mergesOf, viewOf } from '../view.ts';
+import { mergesOf } from '../merges.ts';
+import { type AreaView, viewOf } from '../view.ts';
 import type { ShownPages } from './breaks.ts';
 import { EmptyCells } from './empty-cells.ts';
 
@@ -153,7 +154,7 @@ export class SheetContents implements ShownPages {
   #addMerges(): void {
     const { merges, grid } = this.#sheet, { rows, columns } = this.#geometry, { looks, options, at } = this.#view;
     if (!merges?.length || !grid.used) return;
-    for (const { value: merge } of mergesOf(merges).in(grid.used)) {
+    for (const { value: merge } of mergesOf({ merges }).in(grid.used)) {
       const { top, left } = merge;
       if (this.#shows(grid.cell(top, left)?.format)) {
         this.#add(this.#surely, { top, left, bottom: rows.visible(merge.bottom, -1) ?? 0, right: columns.visible(merge.right, -1) ?? 0 });

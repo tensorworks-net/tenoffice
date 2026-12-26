@@ -130,6 +130,12 @@ test('shapes over the cells are read with their text, at their place in the wind
   expect(over!.box!.x).toBeGreaterThan(10);
 });
 
+test('the caret in a shape leads to its paragraph', () => {
+  const sheet = read({ drawings: [{ anchor, drawing: shape('Hello\nWorld') }] }), at = { path: ['sheets', 0, 'drawings', 0, 'drawing', 'text'], offset: 6 };
+  expect(positionOf(trailTo(sheet, at)!)).toEqual(at);
+  expect(textIn(trailTo(sheet, { ...at, offset: 8 })!.at(-1)!)).toBe('World');
+});
+
 test('a chart is told from what the cells hold now', () => {
   const chart: Drawing = { type: 'chart', id: 'c', frame, chart: { plots: [{ id: 'p', type: 'bar', axes: [] }], axes: [], series: [{ index: 0, plot: 'p', values: { formula: 'Sheet1!$A$1:$A$2', values: [7, 7] } }] } };
   const sheet = read({ cells: { A1: 1, A2: 4 }, drawings: [{ anchor, drawing: chart }] });
