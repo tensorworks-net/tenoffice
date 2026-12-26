@@ -86,6 +86,17 @@ describe('drawings come back as they were', () => {
     expect(picture).toMatchObject({ type: 'picture', media: { kind: 'video', start: 1.5 } });
   });
 
+  test('a film that is elsewhere has a beginning too', () => {
+    const picture = same('<p:pic><p:nvPicPr><p:cNvPr id="7" name="Film"/><p:cNvPicPr/><p:nvPr><a:videoFile r:link="rId2"/>'
+      + '<p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media r:link="rId1"><p14:trim st="1500"/></p14:media></p:ext></p:extLst></p:nvPr></p:nvPicPr>'
+      + `<p:blipFill><a:blip r:embed="rId3"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${LOOK}</p:spPr></p:pic>`, 'p', (pack) => {
+      pack.relate(PART, 'media', 'file:///C:/film.mp4', { external: true, uri: 'http://schemas.microsoft.com/office/2007/relationships/media' });
+      pack.relate(PART, 'video', 'file:///C:/film.mp4', { external: true });
+      image(pack);
+    });
+    expect(picture).toMatchObject({ type: 'picture', media: { kind: 'video', url: 'file:///C:/film.mp4', start: 1.5 } });
+  });
+
   test('an old film is a video and nothing beside it, for only one is allowed', () => {
     const root = element('<x><p:pic><p:nvPicPr><p:cNvPr id="7" name="Film"/><p:cNvPicPr/><p:nvPr><a:quickTimeFile r:link="rId1"/></p:nvPr></p:nvPicPr><p:blipFill/><p:spPr/></p:pic></x>');
     const { read, write } = open((pack) => { pack.set('/ppt/media/film.mov', 'video/quicktime', new Uint8Array([4])); pack.relate(PART, 'video', '/ppt/media/film.mov'); });

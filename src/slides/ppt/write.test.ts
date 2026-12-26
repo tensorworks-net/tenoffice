@@ -85,6 +85,16 @@ test('a shape that the old records can describe has no DrawingML beside it', asy
   }
 });
 
+// PowerPoint 2021 ends when it opens a .ppt in which the DrawingML beside a picture names a film: it has none in such files itself.
+test('films and sounds come back, and PowerPoint sees only their pictures', async () => {
+  const media = { a: { type: 'image/png', data: PIXEL }, film: { type: 'video/mp4', data: Uint8Array.of(1, 2) }, wave: { type: 'audio/wav', data: Uint8Array.of(3) } }, url = 'file:///C:/film.mp4';
+  const played: Picture['media'][] = [{ kind: 'video', media: 'film' }, { kind: 'video', media: 'film', start: 1.5, fadeOut: 2, bookmarks: [{ name: 'Here', at: 3 }] }, { kind: 'audio', media: 'wave', end: 2 }, { kind: 'video', url }, { kind: 'video', url, start: 1 }];
+  const data = await write(withSlide({ shapes: played.map((media, i): Picture => ({ type: 'picture', id: String(i + 2), frame, image: { type: 'image', media: 'a' }, media })) }, { media })), again = read(data);
+  expect(strictFile(data)).toEqual([]);
+  const found = again.slides[0]!.shapes.map((shape) => (shape.type === 'picture' ? shape.media : undefined));
+  expect(found.map((one) => one && { ...one, ...(one.media && { media: again.media[one.media]!.data }) })).toEqual(played.map((one) => ({ ...one, ...(one!.media && { media: media[one!.media as 'film'].data }) })));
+});
+
 test('a picture that the old records can describe has no DrawingML beside it', async () => {
   const media = { a: { type: 'image/png', data: PIXEL } };
   const picture: Picture = { type: 'picture', id: '2', name: 'Sky', frame, image: { type: 'image', media: 'a', crop: { left: 0.25, top: 0, right: 0.125, bottom: 0 }, changes: [{ type: 'luminance', brightness: 0.2, contrast: -0.5 }] } };

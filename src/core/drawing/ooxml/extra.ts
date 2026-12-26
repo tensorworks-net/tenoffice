@@ -79,6 +79,7 @@ const EXTENSIONS: ReadonlySet<string> = new Set([
   '{96DAC541-7B7A-43D3-8B79-37D633B846F1}', // asvg:svgBlip
   '{BEBA8EAE-BF5A-486C-A8C5-ECC9F3942E4B}', // a14:imgProps
   '{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}', // p14:media
+  '{492506CB-EA55-40ED-8210-93AD78D3861E}', // our own: what a picture in a .ppt plays
   '{A12FA001-AC4F-418D-AE19-62706E023703}', // a18hc:hlinkClr
 ]);
 

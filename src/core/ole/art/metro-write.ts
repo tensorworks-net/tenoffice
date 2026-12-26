@@ -1,7 +1,7 @@
 // The DrawingML that goes beside a shape, see metro.ts.
 import type { Color } from '../../color.ts';
 import type { Media } from '../../document/document.ts';
-import type { Drawing } from '../../drawing/model.ts';
+import type { Drawing, MediaPlayback } from '../../drawing/model.ts';
 import * as charts from '../../chart/chartml/part.ts';
 import { MediaWriter, type WriteContext } from '../../drawing/ooxml/context.ts';
 import { writeDrawing } from '../../drawing/ooxml/drawing.ts';
@@ -45,7 +45,7 @@ export interface SmallPackage {
 // A package for one part and what it needs: the opposite of `openPart`.
 export function writePart({ part, type, relationship, uri }: SmallPackage, media: Readonly<Record<string, Media>>, write: (context: WriteContext) => XmlElement): Uint8Array {
   const target = new Package(), root = /^\/\w+(?=\/)/.exec(part)?.[0] ?? '/media';
-  const beside = entryOf(TYPES, relationship), content = write({ package: target, source: part, media: new MediaWriter(target, media, root), charts });
+  const beside = entryOf(TYPES, relationship), content = write({ package: target, source: part, media: new MediaWriter(target, media, root), charts, beside: true });
   target.set(part, beside ? `application/vnd.ms-office.${beside}+xml` : type ?? 'application/xml', new TextEncoder().encode(writeXml(content)));
   target.relate('', relationship, part, uri === undefined ? {} : { uri });
   if (beside) {
@@ -64,7 +64,8 @@ const numberIn = (content: XmlElement): string | undefined => {
 };
 
 const isExact = (color: Color | undefined): boolean => !color?.changes?.length;
+const isOnlyLinked = (media: MediaPlayback | undefined): boolean => Object.entries(media ?? {}).every(([name, value]) => value === undefined || name === 'kind' || name === 'url');
 const isPlain = (drawing: Extract<Drawing, { type: 'picture' }>): boolean =>
   (!drawing.line?.fill || (drawing.line.fill.type === 'solid' ? isExact(drawing.line.fill.color) : drawing.line.fill.type === 'none')) && !drawing.fill &&
   drawing.title === undefined && !drawing.decorative && (drawing.locks ?? []).every(isKnownLock) && !drawing.placeholder && !drawing.image.changes?.length && !drawing.style && !drawing.scene3d && !drawing.extra && !drawing.effects && !drawing.image.svg && drawing.image.opacity === undefined
-  && !drawing.media?.media && (!drawing.geometry || ('preset' in drawing.geometry && drawing.geometry.preset === 'rect'));
+  && isOnlyLinked(drawing.media) && (!drawing.geometry || ('preset' in drawing.geometry && drawing.geometry.preset === 'rect'));

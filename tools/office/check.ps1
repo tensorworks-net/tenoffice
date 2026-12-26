@@ -33,12 +33,13 @@ function Start-Office {
   if ($App -eq 'word') { $program.Visible = $false; $program.DisplayAlerts = 0; $program.Options.UpdateLinksAtOpen = $false; $program.Options.SaveNormalPrompt = $false }
   if ($App -eq 'excel') { $program.Visible = $false; $program.DisplayAlerts = $false; $program.AskToUpdateLinks = $false; $program.EnableEvents = $false }
   if ($App -eq 'powerpoint') { $program.DisplayAlerts = 1 }
+  $script:id = Get-Process $process | Select-Object -First 1 -ExpandProperty Id
+  Set-Content (Join-Path $To "$App.pid") $script:id
   $program
 }
 # Excel leaves a note of what it has mended.
 function Get-Repairs { @(Get-ChildItem $env:TEMP -Filter 'error*.xml' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $script:began } | ForEach-Object { $text = Get-Content $_.FullName -Raw -Encoding UTF8; Remove-Item $_.FullName; ($text -replace '<[^>]+>', ' ' -replace '\s+', ' ').Trim() }) }
 $program = Start-Office
-Get-Process $process | Select-Object -First 1 -ExpandProperty Id | Set-Content (Join-Path $To "$App.pid")
 try {
   foreach ($file in $files) {
     $script:began = Get-Date; $about = [ordered]@{ name = $file.Name; opened = $false }; $document = $null
@@ -106,6 +107,13 @@ try {
     } catch {
       $about.error = $_.Exception.Message
       try { if ($document) { if ($App -eq 'powerpoint') { $document.Close() } else { $document.Close($false) } } } catch { }
+      # A program that has crashed is started again for the next document.
+      Start-Sleep -Milliseconds 500
+      if (-not (Get-Process -Id $script:id -ErrorAction SilentlyContinue)) {
+        $about.crashed = $true
+        if (Get-Process $process -ErrorAction SilentlyContinue) { throw "$process is in use" }
+        $program = Start-Office
+      }
     }
     $repairs = Get-Repairs; if ($repairs.Count) { $about.repairs = $repairs }
     $about.seconds = [math]::Round(((Get-Date) - $script:began).TotalSeconds, 1)

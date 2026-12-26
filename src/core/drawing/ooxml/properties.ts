@@ -98,6 +98,9 @@ const writePlaceholder = ({ type, vertical, size, index, customPrompt }: Placeho
 // ---- sound and video ----
 
 const PLAYED = '{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}', MICROSOFT_MEDIA = 'http://schemas.microsoft.com/office/2007/relationships/media';
+// PowerPoint ends when the DrawingML in a .ppt has a film or a sound: it has only the picture there. In an extension of our own it is
+// for ourselves.
+const BESIDE = '{492506CB-EA55-40ED-8210-93AD78D3861E}';
 const KINDS: Readonly<Record<string, MediaPlayback['kind']>> = { videoFile: 'video', quickTimeFile: 'video', audioFile: 'audio', wavAudioFile: 'audio' };
 
 const seconds = (element: XmlElement | undefined, name: string): number | undefined => {
@@ -107,10 +110,10 @@ const seconds = (element: XmlElement | undefined, name: string): number | undefi
 const milliseconds = (value: number | undefined): number | undefined => (value === undefined ? undefined : Math.round(value * 1e6) / 1e3);
 
 export function readPlayback(element: XmlElement, context: ReadContext): MediaPlayback | undefined {
-  const { application } = propertiesOf(element);
-  const file = [...elements(application)].find((node) => Object.hasOwn(KINDS, localName(node)));
+  const { application } = propertiesOf(element), holder = extension(application, BESIDE) ?? application;
+  const file = [...elements(holder)].find((node) => Object.hasOwn(KINDS, localName(node)));
   if (!file) return undefined;
-  const media = child(extension(application, PLAYED), 'p14:media');
+  const media = child(extension(holder, PLAYED), 'p14:media');
   const trim = child(media, 'p14:trim'), fade = child(media, 'p14:fade'), more = child(media, 'p14:extLst');
   const own = readTarget(attribute(file, 'r:link') ?? attribute(file, 'r:embed'), context);
   const embedded = readTarget(attribute(media, 'r:embed') ?? attribute(media, 'r:link'), context);
@@ -131,14 +134,16 @@ export function readPlayback(element: XmlElement, context: ReadContext): MediaPl
 function writePlayback({ kind, media, url, start, end, fadeIn, fadeOut, bookmarks, extra }: MediaPlayback, context: WriteContext): XmlElement[] {
   const embedded = relateMedia(media, context, 'media', MICROSOFT_MEDIA);
   const trim = start !== undefined || end !== undefined, fade = fadeIn !== undefined || fadeOut !== undefined;
-  return [
+  const linked = !embedded && (trim || fade || bookmarks || extra) ? relateUrl(url, context, 'media', MICROSOFT_MEDIA) : undefined;
+  const content = [
     xml(kind === 'video' ? 'a:videoFile' : 'a:audioFile', { 'r:link': relateUrl(url, context, kind) ?? relateMedia(media, context, kind) ?? '' }),
-    ...(embedded ? [xml('p:extLst', null, xml('p:ext', { uri: PLAYED }, xml('p14:media', { 'r:embed': embedded },
+    ...(embedded || linked ? [xml('p:extLst', null, xml('p:ext', { uri: PLAYED }, xml('p14:media', { 'r:embed': embedded, 'r:link': linked },
       trim && xml('p14:trim', { st: milliseconds(start), end: milliseconds(end) }),
       fade && xml('p14:fade', { in: milliseconds(fadeIn), out: milliseconds(fadeOut) }),
       bookmarks && xml('p14:bmkLst', null, bookmarks.map(({ name, at }) => xml('p14:bmk', { name, time: milliseconds(at) }))),
       extra && readKept(restoreXml(extra, context)))))] : []),
   ];
+  return context.beside ? [xml('p:extLst', null, xml('p:ext', { uri: BESIDE }, content))] : content;
 }
 
 // p:nvPr, which only slides have.

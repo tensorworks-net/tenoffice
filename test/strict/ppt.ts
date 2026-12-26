@@ -82,6 +82,7 @@ function checkTwin({ instance: count, data }: ArtRecord, tell: Tell): void {
     if (code & 0x8000) at += length;
   }
 }
+const OWN_MEDIA = /<p:ext uri="\{492506CB-EA55-40ED-8210-93AD78D3861E\}">.*(?=<\/p:extLst><\/p:nvPr>)/s;
 function checkPackage(blob: Uint8Array, tell: Tell): void {
   try {
     const files = readZip(blob), text = (name: string): string => new TextDecoder().decode(files.get(name)?.read()), types = text('[Content_Types].xml');
@@ -89,6 +90,8 @@ function checkPackage(blob: Uint8Array, tell: Tell): void {
     const has = (target: string, type: string): boolean => types.includes(`PartName="/${target}" ContentType="application/vnd.ms-office.${type}+xml"`) && files.has(target);
     const down = links.find(([type]) => type === 'downRev')?.[1];
     if (!down || !has(down, 'DrsDownRev') || !/<a:downRevStg [^>]*shapeCheckSum="/.test(text(down))) tell('The DrawingML beside a shape does not say whether the older shape was changed');
+    // PowerPoint ends at once if there is one; what we keep of it for ourselves is in an extension of our own.
+    for (const [, target] of links) for (const [application] of text(target).matchAll(/<p:nvPr>.*?<\/p:nvPr>/gs)) if (/<(?:a:\w+File|p14:media) /.test(application.replace(OWN_MEDIA, ''))) tell('The DrawingML beside a shape has a film or a sound', target);
     for (const [type, target] of links) if (type !== 'downRev' && !(TWINS[type] && has(target, TWINS[type]))) tell('What is beside a shape is nothing that Office has there', `${type} ${target}`);
   } catch (error) { tell('The DrawingML beside a shape cannot be opened', String(error)); }
 }

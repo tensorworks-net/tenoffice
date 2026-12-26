@@ -36,6 +36,7 @@ export interface WriteContext {
   readonly ids?: { write(id: string): number };              // numbers for the ids of drawings, see `ShapeNumbers`
   readonly part?: (anchor: string) => string | undefined;    // the part that an anchor means, when it is not a place in one
   readonly textBox?: (text: RichText) => XmlElement;         // gives w:txbxContent
+  readonly beside?: boolean;                                 // it goes beside the record of an old format, for newer versions
   readonly place?: (part: string) => string | undefined;     // where a part is now that kept XML leads to; default: among the media
   readonly diagram?: (diagram: DiagramFrame) => DrawnDiagram | undefined; // lays out those that were edited; without it Office does when it opens the file
 }
@@ -208,8 +209,8 @@ export function relateOwn(media: string | undefined, context: WriteContext, type
   return part === undefined ? undefined : context.package.relate(context.source, type, part, uri ? { uri } : {});
 }
 
-export const relateUrl = (url: string | undefined, context: WriteContext, type = 'image'): string | undefined =>
-  url === undefined ? undefined : context.package.relate(context.source, type, url, { external: true });
+export const relateUrl = (url: string | undefined, context: WriteContext, type = 'image', uri?: string): string | undefined =>
+  url === undefined ? undefined : context.package.relate(context.source, type, url, { external: true, ...(uri && { uri }) });
 
 // ---- XML that is kept ----
 
