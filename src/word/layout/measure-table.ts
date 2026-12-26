@@ -85,7 +85,7 @@ function* byRow<T>({ rows, edited }: TableFormat, old: readonly T[] | undefined,
 
 // How far a table stands out of its room. Until Word 2010 it was the text in a table that lined up with the text around it,
 // so the borders stand out by the margins of the cells, but not in tables in cells. Since then the borders are just inside.
-function overhang(context: Context, format: TableFormat): Pick<Edges, 'left' | 'right'> {
+export function overhang(context: Context, format: TableFormat): Pick<Edges, 'left' | 'right'> {
   const { tableTextLinesUp, pageless, document, source } = context, first = format.rows[0];
   if (!first || pageless || document.settings.textRules === 'writer' || (tableTextLinesUp && format.nested)) return NO_SPACE;
   if (tableTextLinesUp) return { left: first.cells[0]?.margins.left ?? 0, right: first.cells.at(-1)?.margins.right ?? 0 };

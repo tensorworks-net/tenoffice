@@ -1,6 +1,7 @@
 // Where text may be broken, and what has to stay together.
+import { equal } from '../../core/equal.ts';
 import type { Line, ParagraphLayout } from '../../core/text/layout.ts';
-import type { BlockFormat, ParagraphFormat } from './format.ts';
+import type { BlockFormat, ParagraphFormat, RowFormat } from './format.ts';
 
 export const TOLERANCE = 0.02; // what is over by less than this fits. A twentieth of a point is too much for Word (word-units.docx U7b), and so is 0.028 (word-stops-text3.docx PB7h)
 
@@ -10,6 +11,20 @@ export function breaksBefore(format: BlockFormat): boolean {
   return first !== undefined && breaksBefore(first);
 }
 
+// The frame that a block stands in. A table is in one if its rows are, and for Word a row is where its first paragraph is, whatever the others
+// say. (It takes the rows that are not out of the frame; here the table is in it as a whole or not at all.) One that is placed as tables
+// are since Word 2000 says the same of its paragraphs, for programs before that.
+export function frameAround(format: BlockFormat): ParagraphFormat['frame'] {
+  if (format.kind === 'paragraph') return format.frame;
+  if (format.kind === 'empty' || format.props.floating) return undefined;
+  const frame = frameOfRow(format.rows[0]);
+  return frame && !frame.dropCap && format.rows.every((row) => equal(frameOfRow(row), frame)) ? frame : undefined;
+}
+function frameOfRow(row: RowFormat | undefined): ParagraphFormat['frame'] {
+  const first = row?.cells[0]?.story.format(0);
+  return first?.kind === 'paragraph' ? first.frame : undefined;
+}
+
 // Whether something in a block may be above it, beside the text of the blocks before.
 export const reachesUp = (format: BlockFormat): boolean => (format.kind === 'paragraph'
   ? (format.frame?.y?.offset ?? 0) < 0 || format.floats.some(({ drawing }) => (drawing.anchor?.y?.offset ?? 0) < 0)
@@ -17,7 +32,7 @@ export const reachesUp = (format: BlockFormat): boolean => (format.kind === 'par
 
 export function keepsWithNext(format: BlockFormat): boolean {
   if (format.kind === 'paragraph') return format.props.keepWithNext === true || format.frame !== undefined;
-  return format.kind === 'table' && format.props.floating !== undefined;
+  return format.kind === 'table' && (format.props.floating !== undefined || frameAround(format) !== undefined);
 }
 
 // How many lines may stay when only those before `count` fit: two at least on each side of a break, all or none of a

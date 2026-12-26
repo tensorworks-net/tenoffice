@@ -59,9 +59,9 @@ test('a place in a paragraph may count from the space above it, or from all ther
   expect([at(), at('space'), at('gap'), at(undefined, { textRules: 'writer' })].map(Math.round)).toEqual([20, 20, 10, 25]); // word-floats.docx F15, word-floats2.docx G7
 });
 
-test('text goes into every gap that has room for a word, but without pages only into those that can be read', () => { // word-floats.docx F13, F14
+test('text goes into gaps of a quarter of an inch, but without pages only into those that can be read', () => { // word-floats.docx F13, F14, and measured since: not into 17.5
   const beside = (width: number, options = {}) => bodiesOf(lay(wordDocument([paragraph([embedded(drawing(width, 15, {})), run('one')])]), options))[0];
-  expect([beside(84), beside(86)]).toEqual([['94,10 one'], ['10,25 one']]);
+  expect([beside(82), beside(83)]).toEqual([['92,10 one'], ['10,25 one']]);
   expect(beside(60, { pageless: { width: 100 } })).toEqual(['0,15 one']);
   expect(places(paragraph([embedded(drawing(47, 15, {}))]), paragraph(''))).toEqual([['57,10', '57,20']]);
 });
@@ -157,10 +157,25 @@ test('a frame, and the text beside it', () => {
   expect(places(paragraph('fr', { frame }), paragraph('one two three four'))).toEqual([['10,10 one two three', '10,20 four', '80,10 fr']]);
 });
 
+test('beside a frame text wants an inch until Word 2010, and since then no more than elsewhere', () => { // measured: 71 is too little in the modes 11, 12 and 14, 73 enough
+  const beside = (gap: number, mode: string) => bodiesOf(lay(wordDocument([paragraph('fr', { frame: { width: 100 - gap, x: { relativeTo: 'column', offset: 0 }, wrap: 'around' } }), paragraph('one')],
+    { settings: { compatibility: { compatibilityMode: mode } } })))[0]![0];
+  expect([beside(73, '14'), beside(71, '14'), beside(71, '15'), beside(19, '15'), beside(17, '15')]).toEqual(['37,10 one', '10,20 one', '39,10 one', '91,10 one', '10,20 one']);
+});
+
 test('a frame begins a page if it wants that, also after nothing but frames', () => { // as Word 2021 has it; files that Acrobat made are all of these
   const at = (offset: number, pageBreakBefore = false) => ({ pageBreakBefore, frame: { width: 50, x: { relativeTo: 'page', offset: 10 }, y: { relativeTo: 'page', offset }, wrap: 'around' } }) as const;
   expect(places(paragraph('one', at(40, true)), paragraph('two', at(60)), paragraph('three', at(40, true)), paragraph('four', at(60, true)), paragraph('last')))
     .toEqual([['10,40 one', '10,60 two'], ['10,40 three'], ['10,10 last', '10,60 four']]);
+});
+
+test('a frame holds the tables whose rows stand in it, with the paragraphs around them', () => { // as Word 2021 has it (0187-doc.doc)
+  const frame = { width: 40, x: { relativeTo: 'column', offset: 0 }, wrap: 'around' } as const;
+  const table = (...frames: (typeof frame | undefined)[]) => ({ type: 'table', block: true, columns: [20, 20], props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } },
+    rows: frames.map((own, i) => ({ props: {}, cells: [{ props: {}, content: richText([paragraph(`a${i}`, own && { frame: own })]) }, { props: {}, content: richText(`b${i}`) }] })) }) as unknown as Block;
+  expect(places(paragraph('head', { frame }), table(frame, frame), paragraph('foot', { frame }), paragraph('one two three four five')))
+    .toEqual([['50,10 one two', '50,20 three four', '50,30 five', '10,10 head', '10,20 a0', '30,20 b0', '10,30 a1', '30,30 b1', '10,40 foot']]);
+  expect(places(table(undefined, undefined), paragraph('one'))).toEqual([['10,10 a0', '30,10 b0', '10,20 a1', '30,20 b1', '10,30 one']]);
 });
 
 test('a frame whose text runs down is as high as its lines are long, and as wide as they are together', () => {

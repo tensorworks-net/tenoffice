@@ -75,7 +75,10 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Objects that must not overlap (`allowOverlap="0"`) go beside each other at the same height, to the left if they are aligned right. That they go below where the page has no room is a guess
 - [x] A paragraph whose object would hang over the bottom of the page goes to the next page with it. Distances from a paragraph count from the top of the space above it, and in Word the "character" is the one before the anchor (word-floats2.docx G19, word-stops-drawings.docx DR3)
 - [x] Reach of effects counts when an object is aligned; the space above a paragraph and a first-line indent go around an object with the first line; in a justified line a word alone in the last gap stands at its end
-- [x] Text goes into every gap in which a word goes: Word uses 18 points beside a drawing (word-floats.docx F13, F14). Beside a floating table it takes 54 here, 30 below compatibility mode 15: Word uses 58 and not 48 (floattable-wrap-on-all-pages.docx), 34 in an older document. Without pages 54, to be readable. A word or picture wider than the gap goes below the object
+- [x] Text goes into gaps of a quarter of an inch and more, beside drawings, frames and tables alike: Word uses 18 points, not 17.5 (asked in the modes 11, 12, 14 and 15). Beside a frame it wants an inch up to mode 14: 73 is enough, 71 not. The 54 and 30 points that stood here for tables were wrong: 24 are enough, also where the table goes on on the next page. Without pages 54, to be readable. A word or picture wider than the gap goes below the object
+- [x] Up to mode 14 it is the text in a floating table that is placed, not its border: at the left, in the middle and at the right, by the margins of the first and the last cell (30 places asked in each mode)
+- [x] A frame holds the tables whose rows stand in it, with the paragraphs around them (0187-doc.doc). Word goes by the first paragraph of a row
+- [ ] Of a table with some rows in a frame Word takes those out of it; ours leaves the table where it is
 - [x] Text keeps out of the line, shadow and glow of an object too, and its outline turns with it: in eight files the lines end as in Word's own pictures of them, but for one beside a turned shape with a glow
 - [x] A cell reaches as far down as what floats in it, if text goes around that; the row goes to the next page if it does not fit
 - [x] In cells page and margins are the cell's, also at its bottom and in its middle. Below compatibility mode 15 what is not to be laid out in its cell (`layoutInCell`) is placed on the page
@@ -139,7 +142,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 How it was measured: `test/word-layout.corpus.ts --marked` compares where pages begin with Word's marks (318 files on server2: 94.3% with as many
 pages, 87.0% of pages begin right, 83.4% of files all; the round before had 94.9, 87.3 and 83.4). Two files made that difference,
-tdf58944-repeating-table-header and floattable-wrap-on-all-pages. Both rules were changed afterwards and **not measured again**. The probes are in
+tdf58944-repeating-table-header and floattable-wrap-on-all-pages. Both rules were changed afterwards and **not measured again** (the second is gone since: Word itself uses such gaps). The probes are in
 `docx-js/scripts/layout-probes/` with Word's own PDFs in `~/tenoffice/reference-word` on server1 (`test/word-positions.corpus.ts --pdf`).
 
 - [ ] Measure again, and look at tdf104492.docx and tdf38575_fullWidthLine.docx, whose second pages begin elsewhere since the changes to what floats

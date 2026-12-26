@@ -212,7 +212,7 @@ function freeSpans(obstacles: readonly Obstacle[], x: number, width: number, top
     next = Math.min(next, bottomOf(obstacle.box), obstacle.outline ? top + Math.max(1, obstacle.box.height / MOST_STEPS) : Infinity); // an outline may leave more room there
     for (const stretch of taken) spans = spans.flatMap((span) => without(span, stretch));
   }
-  const wide = spans.filter((span) => span.width >= Math.min(least, width));
+  const wide = spans.filter((span) => span.width >= Math.min(least, width) - 0.01);
   return next === Infinity ? { spans: [{ x, width }] } : { spans: wide, next };
 }
 

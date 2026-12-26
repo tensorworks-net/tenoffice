@@ -232,10 +232,18 @@ test('lines that are kept together take their row to the next page, since Word 2
   expect(pages('14').map((page) => page.length)).toEqual([10, 2]);
 });
 
-test('text goes beside a floating table only where it has enough room', () => { // floattable-wrap-on-all-pages.docx
+test('text goes beside a floating table where it has a quarter of an inch, in all versions', () => { // measured: 24 is enough also where the table goes on on the next page
   const beside = (width: number, mode: string) => places([table([width], rowsOf(1), { floating: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 } } }), paragraph('one')],
     { settings: { compatibility: { compatibilityMode: mode } } })[0]!.find((line) => line.endsWith('one'));
-  expect([beside(40, '15'), beside(50, '15'), beside(60, '14')]).toEqual(['50,10 one', '10,20 one', '70,10 one']);
+  expect([beside(81, '15'), beside(83, '15'), beside(81, '14'), beside(83, '14')]).toEqual(['91,10 one', '10,20 one', '91,10 one', '10,20 one']);
+});
+
+test('until Word 2010 it is the text in a floating table that is placed, not its border', () => { // measured in the modes 11, 12, 14 and 15
+  const margins = { start: 10, end: 20 }, at = (mode: string, x: object) => places([table([60], [['T']], { cellMargins: margins, floating: { x: { relativeTo: 'column', ...x }, y: { relativeTo: 'paragraph', offset: 0 } } } as TableProps), end],
+    { settings: { compatibility: { compatibilityMode: mode } } })[0]!.find((line) => line.endsWith('T'));
+  const all = [{ offset: 0 }, { offset: 10 }, { align: 'left' }, { align: 'center' }, { align: 'right' }];
+  expect(all.map((x) => at('14', x))).toEqual(['10,10 T', '20,10 T', '10,10 T', '45,10 T', '80,10 T']);
+  expect(all.map((x) => at('15', x))).toEqual(['20,10 T', '30,10 T', '20,10 T', '40,10 T', '60,10 T']);
 });
 
 test('header rows are repeated in tables that float too', () => {

@@ -9,14 +9,14 @@ import { equal } from '../../core/equal.ts';
 import { caretAt, type Line, type ParagraphLayout } from '../../core/text/layout.ts';
 import type { FrameProps } from '../model.ts';
 import { anchoredSize, followsText, needsLine, pageAround, placeAnchored, turnedSurroundings, type Positions, type Surroundings } from './anchors.ts';
-import { breakableAt, breaksBefore, breaksHere, firstLine, isDivided, keepsWithNext, onlyMark, reachesUp, restIsEmpty, TOLERANCE } from './breaks.ts';
+import { breakableAt, breaksBefore, breaksHere, firstLine, frameAround, isDivided, keepsWithNext, onlyMark, reachesUp, restIsEmpty, TOLERANCE } from './breaks.ts';
 import { withDrawingsOnPage } from './cell-drawings.ts';
 import type { Context, Vertical } from './context.ts';
 import type { BlockFormat, PageFacts, ParagraphBorders, ParagraphFormat, Story, TableFormat } from './format.ts';
 import type { NoteArea, NoteReference } from './notes.ts';
 import { aroundDrawing, grown, Obstacles, overhangOf, turnedObstacle, type Obstacle } from './obstacles.ts';
-import { tableLines } from './borders.ts';
-import { isVisible, roomOfBorder, thicknessOf } from '../../core/text/strokes.ts';
+import { overhang } from './measure-table.ts';
+import { isVisible, roomOfBorder } from '../../core/text/strokes.ts';
 import { shadowOf } from './paragraph.ts';
 import { isKeptWithNext, layTable, notesInRow } from './tables.ts';
 import { placeTogether } from './together.ts';
@@ -163,10 +163,10 @@ class Flow {
       if (paragraph && style !== undefined && style !== paragraph.style) this.#above = { ...this.#above, paragraph: { ...paragraph, style } };
       return this.#empty();
     }
-    const frame = format.kind === 'paragraph' && format.frame && this.#leavesText(format.frame) ? format.frame : undefined;
+    const around = frameAround(format), frame = around && this.#leavesText(around) ? around : undefined;
     if (!frame && format.kind === 'paragraph' && (this.#endsCell(index, format) || (this.#blocks.at(-1)?.type === 'paragraph' && this.#endsSection(index, format)))) return 1;
     if (this.#breaksBefore(format, from)) return this.#done({ block: index }, 'page');
-    if (format.kind === 'paragraph' && frame) return this.#frame(index, format, frame);
+    if (frame) return this.#frame(index, format, frame);
     const step = format.kind === 'table' ? this.#table(index, format, from) : this.#paragraph(index, format, from.offset ?? 0);
     if (step === 'again') return 'again';
     if (step === 'over') return this.#retreat(index);
@@ -577,12 +577,11 @@ class Flow {
     return !this.#room.framed && (dropCap !== undefined || !this.#room.holdsFloats);
   }
 
-  // Paragraphs in a frame: they are laid out on their own, and the text after them goes around.
-  #frame(index: number, format: ParagraphFormat, frame: NonNullable<ParagraphFormat['frame']>): number | 'again' {
+  // Paragraphs and tables in a frame: they are laid out on their own, and the text after them goes around.
+  #frame(index: number, format: ParagraphFormat | TableFormat, frame: NonNullable<ParagraphFormat['frame']>): number | 'again' {
     const { context, facts, x, y, width } = this.#room;
     let count = 1;
-    for (let next; index + count < this.#to && (next = this.#story.format(index + count)).kind === 'paragraph'
-      && equal(next.frame, frame); count++);
+    while (index + count < this.#to && equal(frameAround(this.#story.format(index + count)), frame)) count++;
     const top = this.#below, surroundings = this.#surroundings({ x, y: y + top, width, height: 0 }), { turn, vertical } = frame, wanted = frame.height;
     const inside = (roomWidth: number) =>
       layStory({ context, facts, x: 0, y: 0, width: roomWidth, height: Infinity, spaceAbove: true, framed: true, ...(vertical && { vertical }) }, this.#story,
@@ -602,9 +601,12 @@ class Flow {
     }
     if (frame.wrap === 'none' || frame.dropCap === 'margin') return count;
     // A drop cap is as high as its lines, which are not exactly those of the text beside it.
+    // Tables begin before the frame in documents of old, and what is beside it keeps as far away at either side.
+    const over = turn ? 0 : fragment.blocks.reduce((most, block) => (block.type === 'table' ? Math.max(most, -block.x) : most), 0);
     const kept = frame.dropCap ? { ...box, width: own + marginX, height: Math.max(height - DROP_CAP_SLACK, 1) }
-      : grown(box, { top: marginY, right: marginX, bottom: marginY, left: marginX });
-    return this.#avoid({ owner: format.props, box: kept, wrap: frame.wrap === 'notBeside' ? 'topAndBottom' : 'square' }) ?? count;
+      : grown(box, { top: marginY, right: marginX + over, bottom: marginY, left: marginX + over });
+    return this.#avoid({ owner: format.props, box: kept, wrap: frame.wrap === 'notBeside' ? 'topAndBottom' : 'square',
+      ...(!frame.dropCap && { leastBeside: context.leastBesideFrames }) }) ?? count;
   }
 
   // ---- tables ----
@@ -660,7 +662,7 @@ class Flow {
     const { context, facts, x, y, width, height, notes, obstacles } = this.#room, floating = format.props.floating!;
     const measured = context.table(format, width, facts), begun = from.row !== undefined,
       inText = (floating.y?.relativeTo ?? 'paragraph') === 'paragraph' || this.#room.enough !== undefined;
-    const top = this.#below, lines = tableLines(format, context.source.formatter.sheet.colors).down(0);
+    const top = this.#below;
     const surroundings = this.#surroundings({ x, y: y + top, width, height: 0 }), { page } = surroundings;
     const lay = (limit: number, down = 0) => layTable({
       measured, from, facts, context, height: limit, page: height, forced: !inText || !this.#occupied, repeatsHeaders: this.#repeatsHeaders,
@@ -668,10 +670,11 @@ class Flow {
         && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), inText ? down + bottom : 0,
           forced || limit === ENDLESS) }),
     });
-    // From Word 2013 on its borders stand within its place, half of which would reach out of it (floating-table-caption.docx).
-    const [left, right] = context.tableTextLinesUp ? [0, 0] : [0, -1].map((side) => thicknessOf(lines.at(side)) / 2) as [number, number];
-    const whole = lay(Infinity)!, placed = placeAnchored(floating, { width: measured.width + left + right, height: inText ? 0 : whole.height },
-      surroundings), inside = { ...placed, x: placed.x + left, width: measured.width };
+    // Before Word 2013 it is the text in a table that is placed, at either side and in the middle, and what stands out of its place does not count.
+    // Since then its borders stand within (floating-table-caption.docx).
+    const { left, right } = overhang(context, format);
+    const whole = lay(Infinity)!, placed = placeAnchored(floating, { width: measured.width - left - right, height: inText ? 0 : whole.height },
+      surroundings), inside = { ...placed, x: placed.x - left, width: measured.width };
     const box = begun ? { ...inside, y } : obstacles.clearOf({ ...inside, height: whole.height }, format.table);
     const end = !Number.isFinite(height) ? Infinity : !inText && context.tablesFillMargin
       ? Math.max(page.y + page.height, y + height) : y + height;
@@ -688,7 +691,7 @@ class Flow {
         blocks: [table], floats: [] },
     });
     const { top: above = 0, bottom = 0, start = 0, end: after = 0 } = floating.margin ?? {};
-    if (this.#avoid({ owner: format.table, leastBeside: this.#room.context.leastBesideTables, box: grown(own, { top: above, bottom, left: start, right: after }),
+    if (this.#avoid({ owner: format.table, box: grown(own, { top: above, bottom, left: start, right: after }),
       wrap: 'square' })) return 'again';
     const fragment: BlockFragment = { type: 'empty', y: this.#y }, next = laid.next && { block: index, ...laid.next };
     if (!next || !this.#room.breaks || !context.textGoesOnBeside) return { fragment, ...(next && { next, stop: laid.stop ?? 'full' }) };
