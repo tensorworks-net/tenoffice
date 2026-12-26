@@ -147,7 +147,7 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 
 - [x] Slides and shapes with their pictures, files, table styles, layouts, masters, themes, links between slides, comments and authors
 - [x] Into the same presentation, another, one of another size; with the design there or their own
-- [~] Their own design: SmartArt keeps its own colors until it is edited there, then takes those of the theme it came to
+- [x] Their own design, SmartArt too; points that are added to it there have the colors of the theme it came to
 - [x] Out: PNG, SVG, HTML with pictures in it, plain text
 - [x] In: text as a text box, lists with their levels, HTML with or without its looks, tables, pictures; into a text at the caret
 - [~] Pictures that HTML only links to come along if the application fetches them (`resource`)

@@ -45,8 +45,8 @@ function look<L extends ShapeLook>(drawing: L, sheet: Sheet): L {
   return { ...own, ...(fill && { fill }), ...((line || own.line) && { line: { ...line, ...own.line } }), ...(own.effects ?? Object.keys(effects).length ? { effects: own.effects ?? effects } : {}), ...(scene3d && { scene3d }) } as unknown as L;
 }
 
-// The drawing as it looks on this sheet, whatever theme, master and defaults there are where it goes. SmartArt does until
-// it is edited there, for the colors that its points have come from its files, which go by the theme. `below` is what its text will stand on, if that is known.
+// The drawing as it looks on this sheet, whatever theme, master and defaults there are where it goes. Points that SmartArt gets
+// there are as the theme there has them, for it says itself only what those have that it brings along. `below` is what its text will stand on, if that is known.
 export function explicit(drawing: Drawing, sheet: Sheet, below?: Styles): Drawing {
   const { theme, colorMap } = sheet;
   switch (drawing.type) {

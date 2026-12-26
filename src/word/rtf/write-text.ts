@@ -24,6 +24,7 @@ import { twipsOf } from './codec.ts';
 
 // What \pard means in the files that are written here: they always say it if there is space between scripts.
 export const PLAIN_PARAGRAPH: ParagraphProps = { ...PARD, autoSpaceLatin: false, autoSpaceNumbers: false, adjustRightIndent: false, widowControl: true };
+const SIGNS = /((?:[\uf000-\uf0ff]|[\t\v\f])+)/; // of a symbol font, with what has no look of its own
 const EAST_ASIAN = /([\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]+)/;
 const MOVES = { moveFromStart: 'mvfmf', moveFromEnd: 'mvfml', moveToStart: 'mvtof', moveToEnd: 'mvtol' } as const;
 const TAB_LEADERS: Readonly<Record<string, string>> = { dot: 'ptabldot', middleDot: 'ptablmdot', hyphen: 'ptablminus', underscore: 'ptabluscore' };
@@ -173,11 +174,17 @@ export class TextWriter {
   look = (props: CharacterProps): string => writeCharacter(props, this.numbers);
 
   #run(text: string, props: CharacterProps, here: Here): void {
-    const look = this.#difference(props, here), { out } = this;
+    const { out } = this;
     if (props.font?.symbol !== undefined) {
-      out.add(`{${lead(look)}${escapeSymbols(text)}}`);
+      // Letters beside the signs are in the font that letters have, and would be signs in this one.
+      const { symbol: _, ...font } = props.font;
+      text.split(SIGNS).forEach((part, i) => {
+        if (i % 2) out.add(`{${lead(this.#difference(props, here))}${escapeSymbols(part)}}`);
+        else if (part) this.#run(part, { ...props, font }, here);
+      });
       return;
     }
+    const look = this.#difference(props, here);
     const { font } = resolveRun(this.document, props, here.resolved).props;
     const isMixed = font?.eastAsian !== undefined && font.eastAsian !== font.latin && EAST_ASIAN.test(text);
     if (!isMixed) out.add(`{${lead(look)}${escapeRtf(text)}}`);

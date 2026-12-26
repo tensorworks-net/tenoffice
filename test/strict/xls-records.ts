@@ -1,7 +1,8 @@
 // The records of [MS-XLS]: their numbers (2.3), what may follow what (2.1.7.20), and how long those are that have one size.
 // Out of the rules are left what goes on with another record (Continue and the like), the cells, which xls.ts looks at, and
 // charts inside of sheets, which are looked at by themselves. Unlike there, any number of CrtMlFrt may stand together, also
-// at the end of a group of a chart (CRT): so does Excel. And there may be less than 16 XFExt: more is said only of looks that
+// at the end of a group of a chart (CRT): so does Excel. A table may have more than one AutoFilter12,
+// for each is of one column. And there may be less than 16 XFExt: more is said only of looks that
 // have more, which in Excel's own files are always enough.
 import { grammarOf } from './grammar.ts';
 
@@ -56,7 +57,7 @@ WINDOW = Window2 [PLV] [Scl] [Pane] *Selection
 CUSTOMVIEW = UserSViewBegin *Selection [HorizontalPageBreaks] [VerticalPageBreaks] [Header] [Footer] [HCenter] [VCenter] [LeftMargin] [RightMargin]
   [TopMargin] [BottomMargin] [Pls] [Setup] [PrintSize] [HeaderFooter] [AUTOFILTER] UserSViewEnd
 FEAT = FeatHdr *Feat
-FEATTABLE = FeatHdr11 *((Feature11 / Feature12) *List12 [AutoFilter12] *List12 [SortData])
+FEATTABLE = FeatHdr11 *((Feature11 / Feature12) *List12 *AutoFilter12 *List12 [SortData])
 DBQUERY = DbOrParamQry [1*SXString [DbOrParamQry *(SXString DbOrParamQry)]] *SXString`;
 
 export const GRAMMAR = grammarOf(`${COMMON}

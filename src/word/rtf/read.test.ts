@@ -181,6 +181,9 @@ test('sections with their pages, columns and headers', () => {
   expect(section).toMatchObject({ width: 612, columns: { count: 2, gap: 20 } });
   expect(texts(document.headers[section.headers!.default!]!)).toEqual(['top']);
   expect(texts(document.headers[section.footers!.first!]!)).toEqual(['last']);
+  // Word says a header again before the section ends. Nobody would see the first.
+  const twice = read('\\sectd{\\headerr old\\par}a\\sectd{\\headerr new\\par}\\sect\\sectd b');
+  expect(Object.values(twice.headers).map(texts)).toEqual([['new']]);
   expect(document.section).toMatchObject({ width: 792, height: 612, landscape: true });
   expect(two!.props.section).toBeUndefined();
 });

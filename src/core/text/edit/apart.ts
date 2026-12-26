@@ -42,9 +42,11 @@ export function changeFor(copy: RichText, { from, to }: { readonly from: RichTex
     for (const old of piecesIn(from, first, first + length)) {
       for (; i < pieces.length; i++) {
         const one = pieces[i]!, left = Math.max(old.offset, one.offset + shift), right = Math.min(old.offset + old.length, one.offset + shift + one.length);
-        const props = difference<CharacterProps>(old.props, one.props), paragraph = old.mark && one.mark ? difference(old.paragraph!.props, one.paragraph!.props) : undefined;
-        const place = there(left), retain = (left === was.length - 1 ? last + 1 : there(right, -1)) - place; // the last mark is one letter further than anything else can be
-        if ((props || paragraph) && retain > 0) splices.push({ at: place, retain, ...(props && { props }), ...(paragraph && { paragraph }) });
+        if (left < right) {
+          const props = difference<CharacterProps>(old.props, one.props), paragraph = old.mark && one.mark ? difference(old.paragraph!.props, one.paragraph!.props) : undefined;
+          const place = there(left), retain = (left === was.length - 1 ? last + 1 : there(right, -1)) - place; // the last mark is one letter further than anything else can be
+          if ((props || paragraph) && retain > 0) splices.push({ at: place, retain, ...(props && { props }), ...(paragraph && { paragraph }) });
+        }
         if (one.offset + shift + one.length > old.offset + old.length) break; // it goes on in the next
       }
     }

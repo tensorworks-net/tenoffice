@@ -302,7 +302,8 @@ class FormulaWriter {
     return this.#targets.sheet(prefix);
   }
 
-  #area({ from, to, sheet, whole }: AreaNode, kind: TokenClass): void {
+  #area({ from, to, sheet: prefix, whole }: AreaNode, kind: TokenClass): void {
+    const sheet = prefix?.sheet === undefined && prefix?.book === undefined ? undefined : prefix; // '!A1' is a place without a sheet
     const out = this.#out, wide = this.#wide, rows = wide ? MAX_ROWS : 0x10000, columns = wide ? MAX_COLUMNS : 0x100;
     const place = sheet && this.#sheet(sheet), several = to ? AREA : 0, cells = to ? [from, to] : [from];
     if (sheet && place === undefined) return void out.u8(REF_ERROR + several + CLASS[kind]).zeros((wide ? 6 : 4) * cells.length);

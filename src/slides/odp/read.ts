@@ -69,7 +69,7 @@ class PresentationReader {
     this.#ids = new Map(pages.map(({ attributes }, i) => [attributes['draw:name'] || `page${i + 1}`, String(FIRST_SLIDE + i)]).reverse() as [string, string][]);
     const input = this.#input = { file, styles: master, media, warn, id: () => '', text: () => ({ text: { blocks: [] }, body: {} }) } satisfies OdfInput;
     const defaultText: ListStyle = relative(new SlideTexts(input).full(master.find('graphic', 'standard')), []) ?? { levels: [] };
-    this.#book = { file, media, warn, anchor: (name) => this.#ids.get(name) ?? name, count: pages.length, defaultText, asksForNumbers: ASKING.test(file.generator) };
+    this.#book = { file, media, warn, anchor: (name) => this.#ids.get(name) ?? name, count: pages.length, defaultText, asksForNumbers: ASKING.test(file.generator), texts: new Map() };
     this.#masters = new Masters([...elements(file.section('styles.xml', 'office:master-styles'), 'style:master-page')], this.#book, master);
     this.#declarations = readDeclarations(body, content);
   }

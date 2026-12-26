@@ -9,7 +9,7 @@ export interface Place {
   readonly fixedColumn?: boolean;
 }
 
-// What stands before the '!'.
+// What stands before the '!'. Nothing at all does in names that mean the sheet they are used in: '!$A$1'.
 export interface SheetPrefix {
   readonly book?: string;                  // '1' for the first of the workbook's `externals`, or a file's name with its path
   readonly sheet?: string;
@@ -190,7 +190,7 @@ const PREFIX = new RegExp(`(?:(${QUOTED})(?::(${QUOTED}))?|((?:\\[[^\\[\\]]*\\])
 export function scanPrefix(source: string, at: number): { readonly sheet: SheetPrefix; readonly end: number } | undefined {
   PREFIX.lastIndex = at;
   const m = PREFIX.exec(source);
-  if (!m || (m[1] === undefined && !m[3])) return undefined;
+  if (!m) return undefined;
   const text =
     m[1] === undefined ? m[3]! : [m[1], m[2]].flatMap((part) => (part ? part.slice(1, -1).replaceAll("''", "'") : [])).join(':');
   const open = text.lastIndexOf('['), close = text.indexOf(']', open);

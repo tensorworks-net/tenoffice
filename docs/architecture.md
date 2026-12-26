@@ -262,8 +262,11 @@ chosen, dragged and sized with the pointer by `PartEditing` of `core/chart/edit/
 **SmartArt** is its outline: `diagram.content.points`, each with a text and a level. Texts in it are edited with the commands for
 texts at `[...diagram, 'content', 'points', 3, 'text']`, the rest by `core/drawing/edit/diagram`, an entry point of its own.
 `diagram.shapes` is only how it was drawn last: `drawnShapes(diagram)` gives them if they are still right, and otherwise layout and
-writers draw it anew. For that they need the layout engine, so `loadPainters(document)` is called again after an edit, as for
-the first chart. A click finds a shape that shows the diagram, `[...diagram, 'shapes', 2, 'text']`; `toPoint` and `toShape` of
+writers draw it anew. For that they need the layout engine: ask `needsPainters(document, painters)` after an edit, which costs next to
+nothing, and if so call `loadPainters(document)` again, as for the first chart. A program that goes through all texts or shapes of a
+document changes `diagram.shapes` too. That is not lost: before a file is written or a diagram laid out anew, `diagram/settle.ts`
+takes it over into the diagram, texts to its points, looks and places to its boxes; what SmartArt has no words for, such as that a
+shape is gone, makes a group of ordinary shapes of it. A click finds a shape that shows the diagram, `[...diagram, 'shapes', 2, 'text']`; `toPoint` and `toShape` of
 `slides/layout/diagram` lead from there to the text of a point and back, and `inDiagrams(environment)` tells commands on
 formatting what the letters look like.
 

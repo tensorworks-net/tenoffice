@@ -133,6 +133,15 @@ test('through the clipboard as text', () => {
   for (const wrong of ['', '[]', 'null', '{"tenoffice":1,"kind":"word"}', '{"tenoffice":1,"kind":"word","body":{"blocks":[null]}}', '{"tenoffice":2}']) expect(readFragment(wrong)).toBeUndefined();
 });
 
+test('a page that says it has copied something of ours, and has not', () => {
+  const block = (props: unknown): unknown => ({ type: 'paragraph', props, content: [{ type: 'run', text: 'a', props: {} }] });
+  const own = (props: unknown, more = {}): WordDocument | undefined => readFragment(JSON.stringify({ tenoffice: 1, kind: 'word', body: { blocks: [block(props)] }, ...more }));
+  expect(own({ align: 'center' })).toBeDefined();
+  for (const wrong of [{ align: 5 }, { spaceBefore: 'much' }, { shading: { fill: 'red' } }]) expect(own(wrong)).toBeUndefined();
+  expect(own({}, { styles: { a: 'b' } })).toBeUndefined();
+  expect(own({}, { media: { a: { type: 5, data: '' } } })).toBeUndefined();
+});
+
 test('one paragraph that has been read from elsewhere joins the one here', () => {
   expect(shown(pasted(document('xy'), 'x|y', asFragment(document('ab'))))).toBe('xaby');
   expect(shown(pasted(document('xy'), 'x|y', asFragment(document('ab\ncd'))))).toBe('xab\ncd\ny');

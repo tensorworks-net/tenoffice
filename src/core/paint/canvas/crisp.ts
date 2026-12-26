@@ -13,12 +13,17 @@ export function crisp(item: PathItem, matrix: Matrix): PathItem & { readonly pen
     return pen ? { ...item, pen } : item;
   }
   if (stroke) {
-    const { width } = lineOf(stroke), pixels = (scale: number): number => Math.max(1, Math.round(width * Math.abs(scale)));
-    const place = (scale: number, shift: number) => {
-      const middle = (pixels(scale) % 2) / 2; // that of a line of an odd number of pixels is in the middle of one
-      return (value: number) => (Math.round(value * scale + shift - middle) + middle - shift) / scale;
-    };
-    return { ...item, path: moved(path, place(scaleX, shiftX), place(scaleY, shiftY)), pen: { along: pixels(scaleX), across: pixels(scaleY), angle: 0 } };
+    const { width, cap, dashOffset } = lineOf(stroke), pixels = (scale: number): number => Math.max(1, Math.round(width * Math.abs(scale)));
+    const along = pixels(scaleX), across = pixels(scaleY), isOpen = cap === 'butt' && !path.some(([kind]) => kind === 'Z');
+    // The middle of a line of an odd number of pixels is in the middle of one. Ends are between two, and so are dashes.
+    const place = (value: number, scale: number, shift: number, middle: number): number => (Math.round(value * scale + shift - middle) + middle - shift) / scale;
+    const placed = path.map((command, i) => {
+      if (command[0] !== 'M' && command[0] !== 'L') return command;
+      const [kind, x, y] = command, before = kind === 'L' ? path[i - 1] : undefined, after = path[i + 1]?.[0] === 'L' ? path[i + 1] : undefined;
+      const next = isOpen && !(before && after) ? before ?? after : undefined, isLevel = next?.[2] === y;
+      return [kind, place(x, scaleX, shiftX, next && isLevel ? 0 : (along % 2) / 2), place(y, scaleY, shiftY, next && !isLevel ? 0 : (across % 2) / 2)] as const;
+    });
+    return { ...item, path: placed, stroke: { ...stroke, dashOffset: dashOffset + (isOpen ? 0 : (along % 2) / 2 / along * width) }, pen: { along, across, angle: 0 } };
   }
   if (path.length > 5) return item;
   const corners = path.flatMap((command) => (command[0] === 'M' || command[0] === 'L' ? [command] : []));

@@ -17,9 +17,9 @@ import { resolveGeometry } from '../geometry/shape.ts';
 import { NO_FRAME } from '../geometry/transform.ts';
 import type { DiagramContent, DiagramFrame, Drawing, Frame, Group } from '../model.ts';
 import { withShape } from '../ooxml/diagram-boxes.ts';
-import { openDiagram, openPart, pointsOf, readContent, withChanges, withText, type OpenDiagram } from '../ooxml/diagram-data.ts';
+import { openDiagram, openPart, pointsOf, readContent, textOf, withChanges, withText, type OpenDiagram } from '../ooxml/diagram-data.ts';
 import { boxOf, DRAWN_KEYS, LOOK_KEYS, readDrawn, withShapes, type ShapeChange, type ShapeKey } from '../ooxml/diagram-drawing.ts';
-import { shownIn, type Shown } from './showing.ts';
+import { pointsShown } from './showing.ts';
 
 type AllMedia = Readonly<Record<string, Media>>;
 
@@ -105,38 +105,36 @@ type Change = (point: XmlElement) => XmlElement;
 const NOTHING: RichText = { blocks: [{ type: 'paragraph', props: {}, content: [] }] }, TEXT_KEYS = ['body', 'listStyle'] as const, BOX_KEYS: readonly ShapeKey[] = ['frame', 'geometry', 'style', ...LOOK_KEYS];
 
 function sayInData(diagram: DiagramFrame, data: XmlElement, base: DiagramContent, all: readonly ShapeChange[], { read, write }: OpenDiagram, media: AllMedia): Said {
-  const ofText = all.filter(({ keys }) => keys.has('text')), shown: Shown = ofText.length ? shownIn({ ...diagram, content: base }, media) : new Map();
-  const boxes = new Set(pointsOf(data).map(({ attributes }) => attributes['modelId'])), texts = base.points.map(({ text }) => text), changes = new Map<string, Change>();
+  const ofText = all.filter(({ keys }) => keys.has('text')), shown = ofText.length ? pointsShown({ ...diagram, content: base }, media) : new Map<string, readonly string[]>();
+  const points = new Map(pointsOf(data).map((point) => [point.attributes['modelId'] ?? '', point])), texts = new Map<string, RichText>(), changes = new Map<string, Change>();
   const change = (id: string, next: Change): void => { const before = changes.get(id); changes.set(id, before ? (point) => next(before(point)) : next); };
   let isPart = false;
-  for (const { from, to } of ofText) if (!spread(texts, shown.get(from.id) ?? [], { from: from.text ?? NOTHING, to: to.text ?? NOTHING })) isPart = true;
-  const spoken = new Set(texts.flatMap((text, i) => (text === base.points[i]!.text ? [] : [i])));
-  for (const i of spoken) change(base.points[i]!.id, (point) => withText(point, texts[i]!, write));
+  for (const { from, to } of ofText) {
+    const ids = (shown.get(from.id) ?? []).filter((id) => points.has(id)), before = ids.map((id) => texts.get(id) ?? textOf(points.get(id)!, read)), after = spread(before, { from: from.text ?? NOTHING, to: to.text ?? NOTHING });
+    if (!after) isPart = true;
+    after?.forEach((text, i) => { if (text !== before[i]) texts.set(ids[i]!, text); });
+  }
+  for (const [id, text] of texts) change(id, (point) => withText(point, text, write));
   for (const one of all) {
     if (!BOX_KEYS.some((key) => one.keys.has(key))) continue;
-    if (boxes.has(boxOf(one.from))) change(boxOf(one.from), (box) => withShape(box, one, read, write)); else isPart = true;
+    if (points.has(boxOf(one.from))) change(boxOf(one.from), (box) => withShape(box, one, read, write)); else isPart = true;
   }
-  return { data: changes.size ? withChanges(data, changes) : data, isPart, isShownTwice: [...spoken].some((i) => [...shown.values()].filter((points) => points.includes(i)).length > 1) };
+  return { data: changes.size ? withChanges(data, changes) : data, isPart, isShownTwice: [...texts.keys()].some((id) => [...shown.values()].filter((ids) => ids.includes(id)).length > 1) };
 }
 
-// Gives the points of a shape what was changed in its text, which is all of theirs one after the other. False if it is
-// not known which they are, or if two of them would become one.
-function spread(texts: RichText[], points: readonly number[], change: { readonly from: RichText; readonly to: RichText }): boolean {
-  const all: RichText = { blocks: points.flatMap((point) => texts[point]!.blocks) }, delta = points.length ? changeFor(all, change) : undefined;
-  if (!delta) return points.length > 0;
+// The texts of the points of a shape with what was changed in its own, which is all of theirs one after the other. Undefined if
+// there are none, or if two of them would become one.
+function spread(texts: readonly RichText[], change: { readonly from: RichText; readonly to: RichText }): readonly RichText[] | undefined {
+  const all: RichText = { blocks: texts.flatMap(({ blocks }) => blocks) }, delta = texts.length ? changeFor(all, change) : undefined;
+  if (!delta) return texts.length ? texts : undefined;
   const now = applyDelta(all, delta), ends: number[] = [];
-  for (const point of points) {
-    const end = (ends.at(-1) ?? 0) + textLength(texts[point]!);
-    if (mapOffset(delta, end - 1, 1, true) === undefined) return false;
+  for (const text of texts) {
+    const end = (ends.at(-1) ?? 0) + textLength(text);
+    if (mapOffset(delta, end - 1, 1, true) === undefined) return undefined;
     ends.push(end);
   }
-  let from = 0;
-  for (const [i, point] of points.entries()) {
-    const to = i === points.length - 1 ? textLength(now) : mapOffset(delta, ends[i]!, -1)!;
-    texts[point] = sliceText(now, from, to);
-    from = to;
-  }
-  return true;
+  const stops = ends.map((end, i) => (i === ends.length - 1 ? textLength(now) : mapOffset(delta, end, -1)!));
+  return stops.map((stop, i) => sliceText(now, stops[i - 1] ?? 0, stop));
 }
 
 // ---- a diagram that was changed itself as well ----

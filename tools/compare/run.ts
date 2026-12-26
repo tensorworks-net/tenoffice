@@ -6,6 +6,8 @@
 //   ./dev node tools/compare/run.ts word --only tdf12345      those whose path has this in it, or whose hash begins so
 //   ./dev node tools/compare/run.ts --written arabic --written vertical --sample 40    those that tools/corpus/scripts.ts lists,
 //                                                             each kind by itself; for all applications or the one that is named
+//   ./dev node tools/compare/run.ts --word                    against Word instead, with some 230 documents that there are PDFs of by
+//                                                             Word; also with --only and --show (tools/reference/word.ts fetches them)
 //   ./dev node tools/compare/run.ts --show tdf12345 --page 2  one page: reference, ours and both, in one PNG to pull (--height 1000)
 //
 // More than a few documents wait for one of the places for long jobs on the server by themselves. What LibreOffice has not
@@ -21,7 +23,7 @@ import { renderAll } from '../reference/render.ts';
 import type { Result } from './measure.ts';
 import { type PoolOptions, runTasks } from './pool.ts';
 import { ranInQueue } from './queue.ts';
-import { hasReference } from './reference.ts';
+import { againstWord, hasReference } from './reference.ts';
 import { contactSheet, details, keep, measureNow, previous, summary, worstPage } from './report.ts';
 import { sample, varied } from './sample.ts';
 
@@ -45,7 +47,7 @@ async function measureAll(documents: readonly CorpusDocument[], { pictures, prog
 
 // Has LibreOffice render those it has not rendered yet, and gives those that it could.
 async function withReferences(documents: readonly CorpusDocument[]): Promise<CorpusDocument[]> {
-  const missing = documents.filter(({ sha256 }) => !hasReference(sha256));
+  const missing = againstWord() ? [] : documents.filter(({ sha256 }) => !hasReference(sha256));
   if (missing.length) await renderAll(missing, { corpus: join(LAB, 'corpus'), output: join(LAB, 'reference'), temporary: join(LAB, 'tmp'), jobs: 2, log: console.log });
   const rendered = documents.filter(({ sha256 }) => hasReference(sha256));
   if (rendered.length < documents.length) console.log(`${documents.length - rendered.length} of ${documents.length} have no reference to compare with`);
@@ -64,6 +66,7 @@ async function main(): Promise<void> {
       format: { type: 'string', multiple: true },
       only: { type: 'string', multiple: true },
       written: { type: 'string', multiple: true },
+      word: { type: 'boolean' },
       show: { type: 'string' },
       page: { type: 'string', default: '1' },
       height: { type: 'string', default: '1000' },
@@ -79,7 +82,8 @@ async function main(): Promise<void> {
     progress: (done, of) => { if (process.stderr.isTTY || done % 100 === 0) process.stderr.write(`${done} of ${of}\r`); },
   };
   const app = positionals[0] as App;
-  if (!APPS.includes(app) && !values.only && !values.written && !values.show) throw new Error(`Say which: ${APPS.join(', ')}, or --only, --written or --show a document`);
+  if (values.word) process.env.AGAINST = 'word';
+  if (!APPS.includes(app) && !values.only && !values.word && !values.written && !values.show) throw new Error(`Say which: ${APPS.join(', ')}, or --only, --written or --show a document`);
 
   if (values.show) {
     const [file] = await findDocuments(values.show);
@@ -117,6 +121,12 @@ async function main(): Promise<void> {
       console.log(`\n== ${what}: ${documents.length} of ${all.length}`);
       if (documents.length) await report(documents, join(LAB, 'compare/written', what));
     }
+    return;
+  }
+
+  if (values.word) {
+    if (await ranInQueue()) return;
+    await report((await corpus()).filter(({ sha256 }) => hasReference(sha256)), join(LAB, 'compare/against-word'));
     return;
   }
 

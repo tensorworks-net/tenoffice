@@ -2,6 +2,7 @@
 // them.
 import { chain } from '../../core/document/op.ts';
 import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
+import { needsPainters } from '../../core/drawing/paint/load.ts';
 import { PIXELS_PER_POINT } from '../../core/paint/show.ts';
 import type { PagePoint } from '../../core/paint/stack.ts';
 import { isCaret, selectAll, selectOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
@@ -71,7 +72,7 @@ export function wordCommands({ editor, layout, pointAt }: WordInputOptions, draw
 
   return {
     field(document, selection) {
-      if (layout().context.drawings) drawn.load().catch(() => {});
+      if (!drawn.pointer && needsPainters(document, {})) drawn.load().catch(() => {}); // there are drawings, or something as rare
       if (isDrawn(selection) || !isCaret(selection)) loadCopy();
       if (isDrawn(selection)) return NO_TEXT;
       // Of a layout that is not up to date yet nobody knows where the lines end.

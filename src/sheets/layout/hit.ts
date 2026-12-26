@@ -94,7 +94,8 @@ export function drawingAt(
   const { drawings = [] } = workbook.sheets[index]!, drawn = drawingEnvironment(workbook, environment);
   for (const item of drawings.toReversed()) {
     const frame = frameOfDrawing(item, geometry);
-    if (item.control && holds(frame, x, y)) return { type: 'drawing', item, hits: [{ drawing: item.drawing, frame, on: 'fill' }] };
+    // Until what paints drawings has been loaded there is an empty frame, which can be taken as well.
+    if ((item.control || !environment.drawings) && holds(frame, x, y)) return { type: 'drawing', item, hits: [{ drawing: item.drawing, frame, on: 'fill' }] };
     const hits = environment.drawings?.hitTest([{ ...item.drawing, frame }], x, y, drawn, tolerance) ?? [];
     if (hits.length) return { type: 'drawing', item, hits: hits.map((hit, i) => (i ? hit : { ...hit, drawing: item.drawing })) };
   }

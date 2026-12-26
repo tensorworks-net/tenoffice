@@ -135,12 +135,25 @@ function withTextOf(shape: ArtShape, children: readonly ArtShape[]): ArtShape {
 }
 
 const CLOSE = 0.2; // points: how much the whole numbers of an anchor may be off
+const SLACK = 0.5, SLACK_INSIDE = 1.5, ASIDE = 5; // points too
+
+// What older versions cannot draw is a picture for them, or a group of them. Lines, shadows and what else stands out are in its box, which is
+// larger for that than the one in the DrawingML, and it need not be turned. An older version that moves or resizes it brings that out of place.
+function isAround(box: Frame, known: Drawing & { readonly frame: Frame }, { type, children, childAnchor }: ArtShape): boolean {
+  const { frame } = known, isPicture = type === PICTURE;
+  if (known.type === 'group' || (known.type === 'table' && !isPicture) || (known.type === 'shape' && !isPicture && !children)) return false;
+  if (((box.rotation ?? 0) - (frame.rotation ?? 0)) % 360) {
+    return Math.abs(box.x + box.width / 2 - frame.x - frame.width / 2) < ASIDE && Math.abs(box.y + box.height / 2 - frame.y - frame.height / 2) < ASIDE;
+  }
+  const beyond = Math.min(frame.x - box.x, frame.y - box.y, box.x + box.width - frame.x - frame.width, box.y + box.height - frame.y - frame.height);
+  return beyond > (known.type === 'picture' ? CLOSE : childAnchor ? -SLACK_INSIDE : -SLACK); // a picture may be one for them as well
+}
 
 function withKnown(known: Drawing, shape: ArtShape, frame: Frame | undefined, { id, connector }: Reading): Drawing {
-  const { wzName: name, wzDescription: description } = shape.props; // which Word's DrawingML leaves to them
-  const exact = known.frame && frame && !shape.childAnchor && (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(known.frame![side] - frame[side]) < CLOSE);
-  const { frame: _, ...rest } = known;
-  const placed = exact || !frame ? known : { ...rest, frame: known.frame ? { ...known.frame, x: frame.x, y: frame.y, width: frame.width, height: frame.height } : frame } as Drawing;
+  const { wzName: name, wzDescription: description, metroBlob } = shape.props; // which Word's DrawingML leaves to them
+  const isExact = known.frame && frame && !shape.childAnchor && (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(known.frame![side] - frame[side]) < CLOSE);
+  const { frame: _, ...rest } = known, isOwn = isExact || !frame || (metroBlob && known.frame && isAround(frame, { ...known, frame: known.frame }, shape));
+  const placed = isOwn ? known : { ...rest, frame: known.frame ? { ...known.frame, x: frame.x, y: frame.y, width: frame.width, height: frame.height } : frame } as Drawing;
   return { ...(name && { name }), ...(description && { description }), ...placed, id: id(shape), ...(placed.type === 'shape' && placed.connector && { connector: connector(shape) }), ...(shape.props.fHidden && { hidden: true }) } as Drawing;
 }
 

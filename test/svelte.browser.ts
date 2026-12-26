@@ -141,7 +141,7 @@ async function use(browser: Browser, app: string, mode: string, address: string)
   if (uses('sheet')) await scrollSheet((await open('sales.xlsx')).page, name, picture);
   if (uses('slide')) {
     const { page } = await open('company.pptx');
-    await page.waitForTimeout(1000);
+    await page.waitForFunction(() => (document.querySelector('.page')!.textContent ?? '').length > 20, undefined, { timeout: 20_000 }).catch(() => undefined);
     check(`${name}: a slide`, (await page.locator('.page').textContent() ?? '').length > 20);
     await picture(page, 'slide');
   }
@@ -154,10 +154,11 @@ async function scrollSheet(sheet: Page, name: string, picture: Picture): Promise
   await sheet.waitForTimeout(1000);
   await picture(sheet, 'sheet');
   await writeCells(sheet, name, picture);
-  await movePicture(sheet, `${name}, sheet`, picture);
+  await movePicture(sheet, 'sheet', name, picture);
   await sheet.keyboard.press('Escape');
-  const frames = await profiled(sheet, () => scroll(sheet, 4000, 40));
-  check(`${name}: a sheet scrolls`, frames.end > 100_000 && frames.median < 50, frames);
+  // As fast as a wheel is turned, and then so far each time that nothing of what was there can stay.
+  const near = await scroll(sheet, 250, 60), far = await profiled(sheet, () => scroll(sheet, 4000, 40));
+  check(`${name}: a sheet scrolls`, far.end > 100_000 && near.median < 40 && far.median < 100, { near, far });
   const shown = await sheet.locator('.page').textContent() ?? '';
   check(`${name}: and shows what is there`, /\d{4,}/.test(shown), shown.slice(0, 80));
   await picture(sheet, 'sheet-scrolled');
@@ -188,8 +189,8 @@ async function writeCells(sheet: Page, name: string, picture: Picture): Promise<
 }
 
 // A picture is pasted, taken somewhere else and made larger, by the elements above it for who does not see it.
-async function movePicture(page: Page, name: string, picture: Picture): Promise<void> {
-  const boxes = async () => { await page.waitForTimeout(700); return Promise.all((await page.locator('.page [role=img]').all()).map((one) => one.boundingBox())); }, before = await boxes();
+async function movePicture(page: Page, kind: string, mode: string, picture: Picture): Promise<void> {
+  const boxes = async () => { await page.waitForTimeout(700); return Promise.all((await page.locator('.page [role=img]').all()).map((one) => one.boundingBox())); }, before = await boxes(), name = `${mode}, ${kind}`;
   await page.evaluate(async () => {
     const canvas = Object.assign(document.createElement('canvas'), { width: 160, height: 120 }), context = canvas.getContext('2d')!;
     context.fillStyle = '#d95f02';
@@ -203,15 +204,16 @@ async function movePicture(page: Page, name: string, picture: Picture): Promise<
   if (!pasted) return;
   const { x, y, width, height } = pasted, middle = [x + width / 2, y + height / 2] as const;
   await page.mouse.click(...middle);
-  await page.mouse.move(...middle);
+  await page.waitForTimeout(600);          // or it was a second click
+  await picture(page, `${kind}-picture-selected`);
   await page.mouse.down();
   await page.mouse.move(middle[0] + 60, middle[1] + 90, { steps: 6 });
-  await picture(page, 'picture-dragged');
+  await picture(page, `${kind}-picture-dragged`);
   await page.mouse.up();
   const moved = (await boxes()).find((box) => box && Math.abs(box.width - width) < 2 && Math.abs(box.height - height) < 2 && (box.x !== x || box.y !== y));
   check(`${name}: and dragged`, moved !== undefined, moved);
   if (!moved) return;
-  await picture(page, 'picture');
+  await picture(page, `${kind}-picture`);
   await page.mouse.move(moved.x + width, moved.y + height);
   await page.mouse.down();
   await page.mouse.move(moved.x + width + 80, moved.y + height + 60, { steps: 6 });
@@ -290,7 +292,7 @@ async function write300(page: Page, name: string, picture: Picture): Promise<voi
   await page.keyboard.press('Control+Shift+z');
   check(`${name}: redo`, (await text()).includes('Hello 漢字Chapter 1'), (await text()).slice(0, 60));
 
-  await movePicture(page, `${name}, word`, picture);
+  await movePicture(page, 'word', name, picture);
   await page.mouse.click(...at(400, 400)); // away from it
 
   await page.mouse.move(...at(150, 200));

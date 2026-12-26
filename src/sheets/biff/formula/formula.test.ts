@@ -52,6 +52,10 @@ test('what a function does with a reference is in its token', () => {
   expect(hex('ABS(A1:A3)', { as: 'V', array: true })).toBe('650000020000c000c0611800');
 });
 
+test('what is on the sheet of the cell has no sheet in front', () => {
+  expect(hex('!$A$1', { as: 'R' })).toBe(hex('$A$1', { as: 'R' }));
+});
+
 test('jumps behind the choices', () => {
   expect(hex('IF(TRUE,1,2)')).toBe('1d0119020700' + '1e0100' + '19080a00' + '1e0200' + '19080300' + '42030100');
 });

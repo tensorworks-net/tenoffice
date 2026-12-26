@@ -4,7 +4,8 @@ import type { CellRange } from '../grid.ts';
 import type { Scalar, Sheet } from '../model.ts';
 import { parseCell, parseRange } from '../refs.ts';
 import type { CellSource } from './environment.ts';
-import { sheetHit } from './hit.ts';
+import { geometryOf } from './geometry.ts';
+import { drawingAt, sheetHit } from './hit.ts';
 import { mistakeAt } from './mistakes.ts';
 import { noteRect, paintNotes } from './notes.ts';
 import { paintActive, paintBackground } from './overlay.ts';
@@ -63,6 +64,8 @@ test('a drawing lies over the cells', () => {
   const drawing: Drawing = { id: '1', type: 'shape', geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: 'FF0000' } }, link: { url: 'https://example.com' } };
   const { workbook, at } = over({ drawings: [{ anchor: { x: 100, y: 50, width: 40, height: 40 }, drawing }] }), hit = at(120, 70);
   expect(hit).toMatchObject({ type: 'drawing', item: { drawing: { id: '1' } } });
+  const { drawings: _, ...bare } = environment;
+  expect(drawingAt(workbook, 0, geometryOf(workbook, workbook.sheets[0]!, bare.fonts), 120, 70, bare)).toMatchObject({ item: { drawing: { id: '1' } } }); // before what paints it has come
   expect(tooltipOf(workbook, 0, hit)).toBe('https://example.com');
   expect(at(90, 70)?.type).toBe('cell');
 });

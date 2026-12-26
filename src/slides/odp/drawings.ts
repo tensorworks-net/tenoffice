@@ -25,6 +25,7 @@ export interface Book {
   readonly count: number;                  // slides
   readonly defaultText: ListStyle;
   readonly asksForNumbers: boolean;
+  readonly texts: Map<OdfStyles, SlideTexts>;
 }
 
 // What a placeholder takes its look from, the nearest first, and the formatting of its text, the weakest first.
@@ -52,7 +53,9 @@ export class PageReader {
     const { file, media, warn, anchor, asksForNumbers } = book;
     this.#book = book;
     this.input = { file, styles, media, warn, anchor, asksForNumbers, usualStyle: (placeholder) => styles.find('presentation', placeholder && `${master}-${placeholder === 'outline' ? 'outline1' : placeholder}`) ?? styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input) };
-    this.texts = new SlideTexts(this.input);
+    const known = book.texts.get(styles);
+    this.texts = known ?? new SlideTexts(this.input);
+    if (!known) book.texts.set(styles, this.texts);
     this.#shown = { 'text:page-count': String(book.count), 'loext:page-name': name, 'text:page-name': name };
   }
 

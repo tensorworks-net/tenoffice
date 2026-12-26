@@ -150,6 +150,7 @@ test('which part of a chart is under the pointer', () => {
 test('what is under the pointer: a drawing, the edge of a column, of a row', () => {
   const layout = lay(wordDocument([table([40, 60], ['a', 'b']), paragraph([run('x'), shape('s')])]));
   expect(drawingAt(layout, 0, 20, 25)).toMatchObject({ path: ['body', 2, 'drawing'], inline: true });
+  expect(drawingAt(layout.withOptions({ drawings: undefined } as never), 0, 20, 25)).toMatchObject({ path: ['body', 2, 'drawing'] }); // an empty frame, before what paints it has come
   expect(drawingAt(layout, 0, 90, 90)).toBeUndefined();
   expect(tableEdgeAt(layout, 0, 51, 15)).toMatchObject({ path: ['body', 0], column: 1 });
   expect(tableEdgeAt(layout, 0, 30, 19)).toMatchObject({ row: 0 });

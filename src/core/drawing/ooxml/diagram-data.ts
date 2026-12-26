@@ -122,6 +122,11 @@ export function withStyle(point: XmlElement, style: ShapeStyle | undefined): Xml
   return !style && !child(old, 'dgm:style') ? point : withParts(point, xml('dgm:prSet', old?.attributes ?? null, [...elements(old)].filter(({ name }) => name !== 'dgm:style'), style && writeStyle(style, 'dgm:style')));
 }
 
+export function textOf(point: XmlElement, context: ReadContext): RichText {
+  const text = child(point, 'dgm:t');
+  return text ? readText(text, context).text : { blocks: [{ type: 'paragraph', props: {}, content: [] }] };
+}
+
 export function readContent(data: XmlElement | undefined, context: ReadContext): DiagramContent {
   const all = pointsOf(data), byId = new Map(all.map((point) => [point.attributes['modelId'] ?? '', point])), shown = shownBy(data);
   const boxes = Map.groupBy(all.filter((point) => typeOf(point) === 'pres'), (point) => settingsOf(point)['presAssocID']);
@@ -131,10 +136,10 @@ export function readContent(data: XmlElement | undefined, context: ReadContext):
       const point = byId.get(to), type = point && typeOf(point);
       if (!point || seen.has(to) || (type !== 'node' && type !== 'asst')) continue; // damaged, or a loop
       seen.add(to);
-      const text = child(point, 'dgm:t'), look = [point, ...shown(to)].reduce((sum: ShapeLook, one) => ({ ...sum, ...lookIn(one, context) }), {});
+      const look = [point, ...shown(to)].reduce((sum: ShapeLook, one) => ({ ...sum, ...lookIn(one, context) }), {});
       const branch = (boxes.get(to) ?? []).map((box) => variableOf(box, 'dgm:hierBranch')).find((value) => value !== undefined && Object.hasOwn(BRANCHES, value));
       points.push({
-        id: to, level, text: text ? readText(text, context).text : { blocks: [{ type: 'paragraph', props: {}, content: [] }] }, ...(type === 'asst' && { assistant: true }),
+        id: to, level, text: textOf(point, context), ...(type === 'asst' && { assistant: true }),
         ...(branch && { branch: BRANCHES[branch as keyof typeof BRANCHES] }), ...(Object.keys(look).length && { look }),
       });
       add(to, level + 1);
@@ -172,7 +177,7 @@ const kindIn = (part: XmlElement | undefined): string | undefined => child(part,
 export function withText(point: XmlElement, text: RichText, write: WriteContext): XmlElement {
   const said = writeText({ text }, 'dgm:t', write), [body, list] = ['a:bodyPr', 'a:lstStyle'].map((name) => child(point, 'dgm:t', name)), isEmpty = !text.blocks.some((block) => !isParagraph(block) || block.content.length);
   return withParts(
-    withSettings(point, isEmpty ? { phldr: '1', phldrT: settingsOf(point)['phldrT'] ?? '[Text]' } : { phldr: undefined }),
+    /Trans$/.test(typeOf(point)) ? point : withSettings(point, isEmpty ? { phldr: '1', phldrT: settingsOf(point)['phldrT'] ?? '[Text]' } : { phldr: undefined }),
     { ...withoutRaw(said), children: [body ?? xml('a:bodyPr'), list ?? xml('a:lstStyle'), ...[...elements(said)].filter(({ name }) => name === 'a:p')] },
   );
 }

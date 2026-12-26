@@ -45,9 +45,10 @@ export interface TextOptions {
   readonly fields?: ShapeTextOptions['fields'];
 }
 
+// Of all pages that see the same styles, for these take longer to work out than the text to read.
 export class SlideTexts {
   readonly #input: OdfInput;
-  readonly #footers = new Map<string, FullStyle>();
+  readonly #footers = new Map<OdfStyle | undefined, readonly { readonly ink: Ink; readonly word: OdfStyle | undefined; readonly full: FullStyle }[]>();
   readonly #known = { tx1: new Map<OdfStyle | undefined, FullStyle>(), bg1: new Map<OdfStyle | undefined, FullStyle>() };
 
   readonly #named = new Map<OdfStyle | undefined, readonly { readonly ink: Ink; readonly lineHeight: string; readonly full: FullStyle }[]>();
@@ -62,10 +63,10 @@ export class SlideTexts {
   // All that a style says, with all it is based on and the defaults.
   full(style: OdfStyle | undefined, { ink = 'tx1', words }: TextOptions = {}): FullStyle {
     if (words) {
-      const key = `${ink} ${style?.name}/${words.at(-1)?.name}`;
-      let found = this.#footers.get(key);
-      if (!found) this.#footers.set(key, (found = this.#read(style, ink, words)));
-      return found;
+      const known = this.#footers.get(style) ?? [], word = words.at(-1);
+      let found = known.find((one) => one.ink === ink && one.word === word);
+      if (!found) this.#footers.set(style, [...known, (found = { ink, word, full: this.#read(style, ink, words) })]);
+      return found.full;
     }
     let full = this.#known[ink].get(style);
     if (!full) this.#known[ink].set(style, (full = this.#alike(style, ink)));

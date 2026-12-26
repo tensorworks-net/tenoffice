@@ -1,4 +1,4 @@
-// What LibreOffice made of a document of the corpus, as tools/reference/render.ts left it.
+// What LibreOffice made of a document of the corpus, as tools/reference/render.ts left it, or Word: tools/reference/word.ts.
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,7 +11,8 @@ import { wordsInFile } from './pdf-words.ts';
 import type { Word } from './words.ts';
 
 export const MOST_PAGES = 200;             // it has the text of no more
-export const referenceOf = (sha256: string): string => join(LAB, 'reference', sha256);
+export const againstWord = (): boolean => process.env.AGAINST === 'word'; // so that the processes know it that do the work
+export const referenceOf = (sha256: string): string => join(LAB, againstWord() ? 'reference-word' : 'reference', sha256);
 
 export interface Reference {
   readonly meta: ReferenceMeta;

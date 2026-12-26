@@ -18,11 +18,13 @@ export interface DrawingHit extends DrawingArea {
 // hit on its line and its text.
 export function drawingAt(layout: WordLayout, page: number, x: number, y: number): DrawingHit | undefined {
   const { drawings, environment } = layout.context;
-  for (const place of drawings ? [...drawingsOn(layout, page)].reverse() : []) {
-    const { area, frame, drawing } = place;
+  for (const place of [...drawingsOn(layout, page)].reverse()) {
+    const { area, frame, drawing } = place, [left, top] = transformPoint(invertMatrix(area.matrix), x, y);
     if (drawing.type === 'group') continue;
-    const hit = drawings!.hitTest([{ ...drawing, frame }], ...transformPoint(invertMatrix(area.matrix), x, y), environment, NEAR).at(-1);
-    if (hit) return { ...place, on: hit.on };
+    // Until what paints drawings has been loaded there is an empty frame, which can be taken as well.
+    const isIn = left >= frame.x && left <= frame.x + frame.width && top >= frame.y && top <= frame.y + frame.height;
+    const on = drawings ? drawings.hitTest([{ ...drawing, frame }], left, top, environment, NEAR).at(-1)?.on : isIn ? 'fill' : undefined;
+    if (on) return { ...place, on };
   }
   return undefined;
 }

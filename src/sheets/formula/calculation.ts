@@ -282,11 +282,9 @@ export class Calculation implements Book, Context, WhatIfHost {
   hidden(sheet: number, row: number, filtered: boolean): boolean {
     const { grid, filter, tables = [] } = this.workbook.sheets[sheet] ?? {};
     if (grid?.row(row)?.hidden !== true) return false;
-    // Where a filter leaves out something, all rows that are hidden count as hidden by it.
-    return !filtered || [filter, ...tables.map((table) => table.filter)].some((one) => {
-      const range = one && Object.values(one.columns ?? {}).some(({ type }) => type !== 'none') ? parseRange(one.range) : undefined;
-      return range !== undefined && row >= range.top && row <= range.bottom;
-    });
+    // While a filter leaves out something, all rows of the sheet that are hidden count as hidden by it, also those beside it.
+    return !filtered || [filter, ...tables.map((table) => table.filter)]
+      .some((one) => Object.values(one?.columns ?? {}).some(({ type }) => type !== 'none'));
   }
 
   // ---- following edits ----

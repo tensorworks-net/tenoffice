@@ -22,7 +22,7 @@ test('cells and ranges', () => {
 });
 
 test.each([
-  '$A1', 'A$1:$B2', '$A:B', '1:$2', 'Sheet1!A1',
+  '$A1', 'A$1:$B2', '$A:B', '1:$2', 'Sheet1!A1', '!$A$1:B2',
   "'My sheet'!A1",
   "'It''s'!$A$1:B2",
   'Jan:Dec!A1',

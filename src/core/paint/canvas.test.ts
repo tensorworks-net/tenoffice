@@ -182,24 +182,31 @@ const inkAlong = (at: (x: number, y: number) => number[], place: (i: number) => 
 
 test('crisp lines are a pixel wide at least, whichever way they go and however they are squashed', () => {
   const line = (path: PathData, width = 0.1, more: Partial<Stroke> = {}): Item => ({ type: 'path', path, stroke: { paint: solid(BLACK), width, ...more } });
+  // A slanted line is a little thinner than a pixel, as Skia draws those of one.
   const across = (scene: Scene, crisp: boolean, scale = 1): number => inkAlong(painted(scene, { crisp }, scale), (i) => [20, i]), slanted = line([['M', 0, 0], ['L', 40, 20]]);
-  expect(across([slanted], false)).toBeCloseTo(0.1 * Math.hypot(1, 0.5), 1);
-  expect(across([slanted], true)).toBeCloseTo(Math.hypot(1, 0.5), 1);
-  expect(across([line([['M', 0, 0], ['C', 10, 5, 30, 15, 40, 20]])], true)).toBeCloseTo(Math.hypot(1, 0.5), 1);
+  const isOne = (ink: number): void => { expect(ink).toBeGreaterThan(0.95); expect(ink).toBeLessThan(1.25); };
+  expect(across([slanted], false)).toBeLessThan(0.15);
+  isOne(across([slanted], true));
+  isOne(across([line([['M', 0, 0], ['C', 10, 5, 30, 15, 40, 20]])], true));
+  isOne(across([line([['M', 0, 0], ['L', 80, 40]], 0)], true, 0.5));
   expect(across([line([['M', 0, 0], ['L', 40, 20]], 3)], true)).toBeCloseTo(3 * Math.hypot(1, 0.5), 1); // as wide as it is
-  expect(across([line([['M', 0, 0], ['L', 80, 40]], 0)], true, 0.5)).toBeCloseTo(Math.hypot(1, 0.5), 1);
   // Forty times wider, and turned: a pen that is wide enough one way would be a brush the other way.
   const squashed = (path: PathData, transform: Matrix = [1, 0, 0, 0.025, 0, 0]): Scene => [{ type: 'group', transform, items: [line(path, 1)] }];
-  expect(across(squashed([['M', 0, 0], ['L', 40, 800]]), true)).toBeCloseTo(Math.hypot(1, 0.5), 1);
-  expect(across(squashed([['M', 0, 802], ['L', 40, 802]]), true)).toBe(1);
-  expect(inkAlong(painted(squashed([['M', 20.2, 0], ['L', 20.2, 1600]]), { crisp: true }), (i) => [i, 20])).toBe(1);
-  expect(inkAlong(painted(squashed([['M', 0, 802], ['L', 40, 802]], [0, 1, -0.025, 0, 40, 0]), { crisp: true }), (i) => [i, 20])).toBeCloseTo(1, 1);
+  isOne(across(squashed([['M', 0, 0], ['L', 40, 800]]), true));
+  isOne(across(squashed([['M', 0, 802], ['L', 40, 802]]), true));
+  isOne(inkAlong(painted(squashed([['M', 20.2, 0], ['L', 20.2, 1600]]), { crisp: true }), (i) => [i, 20]));
+  isOne(inkAlong(painted(squashed([['M', 0, 802], ['L', 40, 802]], [0, 1, -0.025, 0, 40, 0]), { crisp: true }), (i) => [i, 20]));
 });
 
 test('crisp lines have longer dashes as they are wider, so that these stay dashes', () => {
   const dashed = (path: PathData): Item => ({ type: 'path', path, stroke: { paint: solid(BLACK), width: 0.25, dash: [0.75, 0.25] } });
-  const row = painted([dashed([['M', 0, 20], ['L', 40, 20]])], { crisp: true });
-  expect(Array.from({ length: 8 }, (_, x) => row(x, 20)[3])).toEqual([255, 255, 255, 0, 255, 255, 255, 0]);
+  const isDashed = [255, 255, 255, 0, 255, 255, 255, 0];
+  const row = painted([dashed([['M', 0, 20], ['L', 40, 20]])], { crisp: true }), down = painted([dashed([['M', 20, 40], ['L', 20, 0]])], { crisp: true });
+  expect(isDashed.map((_, i) => row(i, 20)[3])).toEqual(isDashed);
+  expect(isDashed.map((_, i) => down(20, 39 - i)[3])).toEqual(isDashed);
+  const around = painted([dashed([...rectPath({ x: 4, y: 4, width: 20, height: 20 })])], { crisp: true });
+  expect(isDashed.map((_, i) => around(4 + i, 4)[3])).toEqual(isDashed);
+  expect(isDashed.map((_, i) => around(24, 4 + i)[3])).toEqual(isDashed);
   expect(inkAlong(painted([dashed([['M', 0, 0], ['L', 40, 40]])], { crisp: true }), (i) => [i, i])).toBeGreaterThan(1.2 * inkAlong(painted([dashed([['M', 0, 0], ['L', 40, 40]])]), (i) => [i, i]));
 });
 

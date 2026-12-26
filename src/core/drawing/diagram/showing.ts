@@ -15,21 +15,23 @@ const known = new WeakMap<DiagramFrame, Shown>();
 
 export function shownIn(diagram: DiagramFrame, media: Readonly<Record<string, Media>>): Shown {
   let shown = known.get(diagram);
-  if (!shown) known.set(diagram, shown = find(diagram, media));
+  if (!shown) {
+    const places = new Map(diagram.content?.points.map(({ id }, i) => [id, i]));
+    known.set(diagram, shown = new Map([...pointsShown(diagram, media)].map(([shape, points]) => [shape, points.flatMap((id) => places.get(id) ?? [])] as const).filter(([, points]) => points.length)));
+  }
   return shown;
 }
 
-function find(diagram: DiagramFrame, media: Readonly<Record<string, Media>>): Shown {
-  const source = diagramSource(diagram, media), data = source && readData(source.data), root = data && boxesOf(source.layout, data), shown = new Map<string, readonly number[]>();
-  if (!root) return shown;
-  const places = new Map(diagram.content?.points.map(({ id }, i) => [id, i])), boxes: readonly Box[] = [root, ...within(root)];
-  const isText = ({ shape, algorithm, texts }: Box): boolean => shape !== undefined && algorithm === 'tx' && texts.length > 0;
+// The same by their ids in the data, with what is in no outline: the texts on arrows between points.
+export function pointsShown(diagram: DiagramFrame, media: Readonly<Record<string, Media>>): ReadonlyMap<string, readonly string[]> {
+  const source = diagramSource(diagram, media), data = source && readData(source.data), root = data && boxesOf(source.layout, data);
+  if (!root) return new Map();
+  const boxes: readonly Box[] = [root, ...within(root)], isText = ({ shape, algorithm, texts }: Box): boolean => shape !== undefined && algorithm === 'tx' && texts.length > 0;
   const captions = captionsOf(boxes, isText);
-  for (const box of boxes) {
-    const speaker = captions.get(box) ?? box, points = isText(speaker) ? speaker.texts.flatMap(({ id }) => places.get(id) ?? []) : [];
-    if (points.length) shown.set(idOf(box, `${diagram.id}/`), points);
-  }
-  return shown;
+  return new Map(boxes.flatMap((box) => {
+    const speaker = captions.get(box) ?? box;
+    return isText(speaker) ? [[idOf(box, `${diagram.id}/`), speaker.texts.map(({ id }) => id)] as const] : [];
+  }));
 }
 
 export interface PointPlace {

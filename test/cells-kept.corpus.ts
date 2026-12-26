@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { resolveColor, toHex, type Color } from '../src/core/color.ts';
 import { applyAll, type Op } from '../src/core/document/op.ts';
 import { DocumentError } from '../src/core/error.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
@@ -19,6 +20,7 @@ import { read, write, type Workbook, type WorkbookFormat } from '../src/index.ts
 import { createWorkbook } from '../src/sheets/create.ts';
 import * as edit from '../src/sheets/edit/index.ts';
 import { resolveFormat } from '../src/sheets/format.ts';
+import { formatValue } from '../src/sheets/number/index.ts';
 import { plainValue } from '../src/sheets/layout/environment.ts';
 import type { Cell, CellFormat, ConditionalRule, Sheet } from '../src/sheets/model.ts';
 import { cellName, parseCell, parseRange, parseRanges, rangeName, rangesName } from '../src/sheets/refs.ts';
@@ -104,7 +106,18 @@ const RULES: readonly ConditionalRule[] = [
   { type: 'bar', min: { type: 'min' }, max: { type: 'number', value: '10' }, color: BLUE },
   { type: 'icons', set: '3TrafficLights1', thresholds: [{ type: 'percent', value: '0' }, { type: 'percent', value: '33' }, { type: 'percent', value: '67' }] },
 ];
-const lookOf = (rule: ConditionalRule): unknown => (rule.type === 'scale' ? rule.stops : rule.type === 'icons' ? { set: rule.set, thresholds: rule.thresholds } : rule);
+// Some kinds may come with a formula that says the same, or be nothing but that formula.
+function lookOf(rule: ConditionalRule): unknown {
+  switch (rule.type) {
+    case 'scale': return rule.stops;
+    case 'icons': return { set: rule.set, thresholds: rule.thresholds };
+    case 'bar': return { min: rule.min, max: rule.max, color: rule.color };
+    case 'text': return { type: rule.type, operator: rule.operator, text: rule.text };
+    case 'blanks': return 'blanks';
+    case 'formula': return /^LEN\(TRIM\(\w+\)\)=0$/.test(rule.formulas[0]!) ? 'blanks' : rule;
+    default: return rule;
+  }
+}
 
 const row = (room: Room, below: number): number => room.top + below;
 const inRow = (room: Room, below: number, count: number): string[] => Array.from({ length: count }, (_, i) => `${letter(i)}${row(room, below)}`);
@@ -112,14 +125,14 @@ const inRow = (room: Room, below: number, count: number): string[] => Array.from
 const TRIALS: readonly Trial[] = [
   // Those that move what the file had come first, and look at it afterwards.
   {
-    name: 'insert and delete rows', said: /row/i,
+    name: 'insert and delete rows', said: /rows/i,
     does: (book, { own, middle }) => all(book, [
       (now) => edit.insertLines(now, edit.select(own, `${middle}:${middle + 1}`), 'rows'),
       (now) => edit.deleteLines(now, edit.select(own, `${middle + 4}:${middle + 4}`), 'rows'),
     ]),
     looks: ({ sheets }, { own, middle }) => said(sheets[own], `${Math.max(1, middle - 3)}:${middle + 12}`),
   }, {
-    name: 'insert and delete columns', said: /column/i,
+    name: 'insert and delete columns', said: /columns/i,
     does: (book, { own, between }) => all(book, [
       (now) => edit.insertLines(now, edit.select(own, `${letter(between)}:${letter(between)}`), 'columns'),
       (now) => edit.deleteLines(now, edit.select(own, `${letter(between + 2)}:${letter(between + 2)}`), 'columns'),
@@ -141,12 +154,12 @@ const TRIALS: readonly Trial[] = [
   },
   // Into free cells of the file's own sheet.
   {
-    name: 'value', said: /text|value|cell/i,
+    name: 'value', said: /text|value|cells/i,
     does: (book, room) => typed(room.own, Object.fromEntries(inRow(room, 0, 8).map((at, i) =>
       [at, ['12.5', 'Grüße 東京 <&> "x"', 'TRUE', '2026-03-01', '#N/A', 'two\nlines', "'007", ' spaces  in it '][i]!])))(book).ops,
     looks: ({ sheets }, room) => said(sheets[room.own], inRow(room, 0, 8).join(' ')),
   }, {
-    name: 'rich text', said: /text|format|run/i,
+    name: 'rich text', said: /text|look/i,
     does: (_, room) => [{ path: ['sheets', room.own, 'grid'], edit: { cells: [[row(room, 1) - 1, 0, {
       value: { blocks: [{ type: 'paragraph', props: {}, content: [{ type: 'text', text: 'plain ', props: {} }, { type: 'text', text: 'bold', props: { bold: true, color: RED } }] }] },
     }]] } }],
@@ -170,15 +183,18 @@ const TRIALS: readonly Trial[] = [
     },
     looks: ({ sheets }, room) => ({ ...said(sheets[room.own], inRow(room, 2, 8).join(' ')), array: [cellAt(sheets[room.own], `A${row(room, 3)}`)].map((cell) => ({ formula: cell?.formula, array: cell?.array })) }),
   }, {
-    name: 'format', said: /format|font|border|fill|align|protect|rotat|pattern/i,
+    name: 'format', said: /look|font|border|fill|pattern|align|rotat/i,
     does: (book, room) => all(book, FORMATS.map((format, i) => (now) => edit.formatCells(now, edit.select(room.own, inRow(room, 5, i + 1)[i]!), format))),
     looks: (book, room) => Object.fromEntries(FORMATS.map((format, i) => [JSON.stringify(format), only(format, formatAt(book, room.own, inRow(room, 5, i + 1)[i]!))])),
   }, {
-    name: 'number format', said: /format/i,
+    name: 'number format', said: /number/i,
     does: (book, room) => all(book, NUMBERS.map((number, i) => (now) => edit.formatCells(now, edit.select(room.own, inRow(room, 6, i + 1)[i]!), { number }))),
-    looks: (book, room) => Object.fromEntries(NUMBERS.map((number, i) => [number, formatAt(book, room.own, inRow(room, 6, i + 1)[i]!).number])),
+    looks: (book, room) => Object.fromEntries(NUMBERS.map((number, i) => {
+      const own = formatAt(book, room.own, inRow(room, 6, i + 1)[i]!).number ?? 'General';
+      return [number, Object.fromEntries([1234.567, -5.25, 0, 150, 'text'].map((value) => [`as ${value}`, formatValue(value, own).text]))];
+    })),
   }, {
-    name: 'named style', said: /style/i,
+    name: 'named style', said: /styles?\b/i,
     does: (book, room) => edit.applyStyle(book, edit.select(room.own, `A${row(room, 7)}`), 'Good').ops,
     looks: (book, room) => cellAt(book.sheets[room.own], `A${row(room, 7)}`)?.format?.style,
   }, {
@@ -194,7 +210,7 @@ const TRIALS: readonly Trial[] = [
     ]),
     looks: ({ sheets }, room) => byCell(inRow(room, 10, 2), sheets[room.own]?.links, ({ range }) => range, ({ link: { url, anchor, tooltip } }) => ({ url, anchor, tooltip })),
   }, {
-    name: 'comment', said: /comment|note|thread/i,
+    name: 'comment', said: /comment|notes?\b|thread/i,
     does: (book, room) => all(book, [
       (now) => edit.addComment(now, edit.select(room.own, `A${row(room, 11)}`), { text: 'a note', author: 'Ann' }, false),
       (now) => edit.addComment(now, edit.select(room.own, `C${row(room, 11)}`), { text: 'a question', author: 'Ann', date: new Date(DATE) }),
@@ -233,7 +249,7 @@ const TRIALS: readonly Trial[] = [
       };
     },
   }, {
-    name: 'defined name', said: /name/i,
+    name: 'defined name', said: /\bnames?\b/i,
     does: (book, room) => all(book, [
       (now) => edit.addName(now, edit.select(room.own, `A${room.top}`), { name: 'Kept_cell', comment: 'what it is' }),
       (now) => edit.addName(now, edit.select(room.own, `A${room.top}`), { name: 'Kept_rate', formula: '=0.19' }),
@@ -298,7 +314,7 @@ const TRIALS: readonly Trial[] = [
   }, {
     name: 'shape', said: /shape|drawing/i,
     does: (book, { lists }) => edit.insertDrawings(book, lists, [shape('ellipse', { x: 300, y: 200, width: 90, height: 40 })], fonts).ops,
-    looks: ({ sheets }, { lists }) => sheets[lists]?.drawings?.flatMap(({ drawing }) => (drawing.type !== 'shape' ? [] : [{ geometry: drawing.geometry, width: drawing.frame?.width, height: drawing.frame?.height }])),
+    looks: ({ sheets }, { lists }) => sheets[lists]?.drawings?.flatMap(({ drawing, anchor }) => (drawing.type !== 'shape' ? [] : [{ geometry: drawing.geometry, anchor }])),
   }, {
     name: 'sparklines', said: /sparkline/i,
     does: (book, { lists }) => edit.addSparklines(book, edit.select(lists, 'L2:L3'), parseRange('C2:D3')!).ops,
@@ -308,7 +324,7 @@ const TRIALS: readonly Trial[] = [
     does: (book, { lists }) => edit.protectSheet(book, edit.select(lists, 'A1'), ['sort', 'formatCells']).ops,
     looks: ({ sheets }, { lists }) => sheets[lists]?.protection && { allowed: [...sheets[lists].protection.allowed].sort() },
   }, {
-    name: 'view', said: /view|zoom|grid/i,
+    name: 'view', said: /view|zoom|grid ?lines/i,
     does: (book, { lists }) => edit.setView(book, edit.select(lists, 'A1'), { gridLines: false, zoom: 1.5, zeros: false }).ops,
     looks: ({ sheets }, { lists }) => ({ gridLines: sheets[lists]?.view?.gridLines ?? true, zoom: sheets[lists]?.view?.zoom ?? 1, zeros: sheets[lists]?.view?.zeros ?? true }),
   },
@@ -332,13 +348,13 @@ function* differences(expected: unknown, result: unknown, place = '', isLength =
   if (typeof expected === 'object' && expected !== null && typeof result === 'object' && result !== null) {
     const keys = Array.isArray(expected) && Array.isArray(result) ? Array.from({ length: Math.max(expected.length, result.length) }, (_, i) => String(i)) : [...new Set([...Object.keys(expected), ...Object.keys(result)])];
     for (const key of keys) {
-      yield* differences((expected as Record<string, unknown>)[key], (result as Record<string, unknown>)[key], place ? `${place} › ${key}` : key, isLength || /width|height/i.test(key));
+      yield* differences((expected as Record<string, unknown>)[key], (result as Record<string, unknown>)[key], place ? `${place} › ${key}` : key, isLength || /width|height|^d[xy]$/i.test(key));
     }
   } else if (typeof expected === 'number' && typeof result === 'number' && isLength ? !(isClose(expected, result) || Math.abs(expected - result) <= 0.3) : expected !== result) yield { place, expected, result };
 }
 
 interface Count { count: number; readonly files: Set<string>; readonly example: string }
-const silent = new Map<string, Count>(), warned = new Map<string, Count>(), failed = new Map<string, Count>(), before = new Map<string, Count>();
+const silent = new Map<string, Count>(), warned = new Map<string, Count>(), failed = new Map<string, Count>(), heard = new Map<string, Count>(), before = new Map<string, Count>();
 const add = (to: Map<string, Count>, what: string, file: string, example = ''): void => {
   const entry = to.get(what) ?? { count: 0, files: new Set<string>(), example };
   entry.count++;
@@ -348,6 +364,16 @@ const add = (to: Map<string, Count>, what: string, file: string, example = ''): 
 const brief = (value: unknown): string => (JSON.stringify(value) ?? 'nothing').slice(0, 220);
 // Without what is different in each file.
 const general = (place: string): string => place.replace(/\b[A-Z]{1,3}\d+\b/g, '#').slice(0, 150);
+
+// Colors as they look, whether by name or from a palette, and references to a table in the longer of their two forms.
+function plain(book: Workbook, value: unknown): unknown {
+  if (typeof value === 'string') return value.replace(/(?<![\w\]])\[@(\w+)\]/g, 'Kept_table[[#This Row],[$1]]');
+  if (typeof value !== 'object' || value === null) return value;
+  if (Array.isArray(value)) return value.map((one) => plain(book, one));
+  const { palette, theme } = book;
+  if (['rgb', 'indexed', 'theme', 'preset', 'system'].some((key) => key in value)) return toHex(resolveColor(value as Color, { theme: theme.colors, ...(palette && { palette }) }));
+  return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, plain(book, one)]));
+}
 
 async function saved(book: Workbook, formats: readonly WorkbookFormat[]): Promise<{ readonly book: Workbook; readonly warnings: readonly string[] }> {
   const warnings: string[] = [];
@@ -395,8 +421,9 @@ async function check(file: string, format: string, start: Workbook | undefined):
   }
   const { book: again, warnings } = await saved(book, ways);
   let untouched: Workbook | undefined;
+  for (const message of new Set(warnings)) add(heard, `${ways.join(' → ')}  ${message.replace(/\d+/g, '#').slice(0, 160)}`, file, message.slice(0, 160));
   for (const { name, looks, said: word } of done) {
-    const found = [...differences(looks(book, room), looks(again, room))];
+    const found = [...differences(plain(book, looks(book, room)), plain(again, looks(again, room)))];
     if (!found.length) continue;
     // What of the file's own cells does not survive saving without any command is not up to this one.
     if (name.startsWith('insert')) {
@@ -406,7 +433,7 @@ async function check(file: string, format: string, start: Workbook | undefined):
         continue;
       }
     }
-    const warning = warnings.find((message) => word.test(message));
+    const warning = warnings.find((message) => word.test(message.replace(/\b(which|that|in|and)? ?this format.*/, '')));
     for (const { place, expected, result } of found) {
       if (values.exact) console.log(`${file}\n    ${name}, ${place}${warning ? `   (warned: ${warning.slice(0, 120)})` : ''}\n    expected ${brief(expected)}\n    is       ${brief(result)}`);
       add(warning ? warned : silent, `${ways.join(' → ')}  ${name}: ${general(place)}`, file, `${place}: ${brief(expected)} → ${brief(result)}${warning ? `   (${warning.slice(0, 120)})` : ''}`);
@@ -447,3 +474,4 @@ list('Gone or different, and nobody said so:', silent);
 list('Gone or different, with a warning:', warned);
 list("Different, but so it is without any command (the file's own cells):", before);
 list('Failed:', failed);
+list('All warnings:', heard);

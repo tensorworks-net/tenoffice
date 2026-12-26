@@ -7,7 +7,7 @@
   import { editWorkbook, select, type SheetSelection } from '@tensorworks-net/tenoffice/sheets/edit';
   import type { Calculation } from '@tensorworks-net/tenoffice/sheets/formula';
   import { isDrawn, sheetInput, type SheetInput, type WorkbookSelection } from '@tensorworks-net/tenoffice/sheets/input';
-  import { cellRect, extentOf, geometryOf, paintWindow, scrollAt, SheetTiles, visibleParts, windowOf, type SheetEnvironment } from '@tensorworks-net/tenoffice/sheets/layout';
+  import { cellRect, extentOf, geometryOf, loadPainters, needsPainters, paintWindow, scrollAt, SheetTiles, visibleParts, windowOf, type Painters, type SheetEnvironment } from '@tensorworks-net/tenoffice/sheets/layout';
   import Page from './Page.svelte';
 
   interface Props { document: Workbook; web: WebFonts; environment: SheetEnvironment & { cells: Calculation }; index?: number; scale?: number }
@@ -15,11 +15,11 @@
 
   const editor = untrack(() => editWorkbook<WorkbookSelection>(document)), { cells } = untrack(() => environment);
   editor.selection = untrack(() => select(index, 'A1'));
-  let workbook = $state.raw(editor.document), selection = $state.raw(editor.selection!), marks = $state.raw<Scene>([]), editing = $state.raw<SheetInput['editing']>();
-  let fonts = $state.raw(untrack(() => web.fonts)), painted = $state.raw({ tiles: new SheetTiles() });
+  let workbook = $state.raw(editor.document), selection = $state.raw<WorkbookSelection>(editor.selection!), marks = $state.raw<Scene>([]), editing = $state.raw<SheetInput['editing']>();
+  let fonts = $state.raw(untrack(() => web.fonts)), painters = $state.raw<Painters>({}), painted = $state.raw({ tiles: new SheetTiles() });
   let width = $state(0), height = $state(0), x = $state(0), y = $state(0), seen: HTMLElement, field = $state.raw<HTMLElement>();
 
-  const sheet = $derived(workbook.sheets[index]!), now = $derived({ ...environment, fonts });
+  const sheet = $derived(workbook.sheets[index]!), now = $derived({ ...environment, ...painters, fonts });
   const window = $derived(windowOf(workbook, index, scrollAt(geometryOf(workbook, sheet, fonts), sheet, x / scale, y / scale), { width: width / scale, height: height / scale }, now));
   let chosen = $state.raw<SheetSelection>(editor.selection); // cells, which are kept in sight while drawings are selected
   const active = $derived(parseCell(chosen.active)!), cell = $derived({ top: active.row, bottom: active.row, left: active.column, right: active.column });
@@ -51,6 +51,9 @@
   const access = $derived.by(() => { const shown = [workbook, index, window, now, { selection: ranges }] as const; return async () => (await import('@tensorworks-net/tenoffice/sheets/layout/access')).accessSheet(...shown); });
   const extent = $derived(extentOf(sheet, window));
 
+  $effect(() => { // a picture may have been pasted into a workbook without any
+    if (needsPainters(workbook, now)) void loadPainters(workbook).then((all) => { painters = all; });
+  });
   $effect(() => {
     void page;
     void web.load().then(() => { ({ fonts } = web); });

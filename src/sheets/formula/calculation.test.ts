@@ -181,6 +181,14 @@ test('names, also of one sheet, and with places relative to the cell', async () 
   expect(bench.at('A1', 1)).toBe(3);
 });
 
+test('a name that means the sheet it is used in', async () => {
+  const names = [{ name: 'Here', formula: 'SUM(!$A$1:$A$2)' }, { name: 'There', formula: 'SUM(!B1:B2)', sheet: 'Sheet2' }];
+  const bench = await Bench.of({ Sheet1: { A1: 1, A2: 2, B1: '=Here' }, Sheet2: { A1: 3, A2: 4, B1: '=Here', C2: '=There', D3: 5 } }, { names });
+  expect([bench.at('B1'), bench.at('B1', 1), bench.at('C2', 1)]).toEqual([3, 7, 5]);
+  await bench.set({ A1: 10 }, 1);
+  expect([bench.at('B1'), bench.at('B1', 1)]).toEqual([3, 14]);
+});
+
 test('tables', async () => {
   const table = { id: '1', name: 'Sales', range: 'A1:C4', totals: true, columns: [{ name: 'Item' }, { name: 'Price' }, { name: 'Two words' }] };
   const cells = {
@@ -302,10 +310,10 @@ test('hidden rows count or not', async () => {
   const bench = await Bench.of({ Sheet1: { A1: 1, A2: 2, A3: 4, B1: '=SUBTOTAL(9,A1:A3)', B2: '=SUBTOTAL(109,A1:A3)', B3: '=AGGREGATE(9,5,A1:A3)', B4: '=AGGREGATE(9,4,A1:A3)' } });
   await bench.apply({ path: ['sheets', 0, 'grid'], edit: { rows: { hidden: true }, at: 1, count: 1 } });
   expect(bench.range('B1', 'B4')).toEqual([[7], [5], [5], [7]]);
-  // Where there is a filter, all hidden rows are taken for filtered ones, but not beside it.
-  await bench.apply({ path: ['sheets', 0, 'filter'], set: { range: 'D5:D9', columns: { 0: { type: 'values', values: ['x'] } } } });
+  // While a filter leaves out something, all hidden rows are taken for filtered ones, also those beside it.
+  await bench.apply({ path: ['sheets', 0, 'filter'], set: { range: 'D5:D9' } });
   expect(bench.range('B1', 'B3')).toEqual([[7], [5], [5]]);
-  await bench.apply({ path: ['sheets', 0, 'filter'], set: { range: 'D1:D9', columns: { 0: { type: 'values', values: ['x'] } } } });
+  await bench.apply({ path: ['sheets', 0, 'filter'], set: { range: 'D5:D9', columns: { 0: { type: 'values', values: ['x'] } } } });
   expect(bench.range('B1', 'B4')).toEqual([[5], [5], [5], [7]]); // AGGREGATE has to be asked to leave them out
 });
 

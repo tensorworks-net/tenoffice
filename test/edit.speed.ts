@@ -15,20 +15,20 @@ import { gridOf, type GridEdit } from '../src/sheets/grid.ts';
 import type { Cell, Workbook } from '../src/sheets/model.ts';
 import { shiftReferences } from '../src/sheets/shift.ts';
 
-const wanted = process.argv.slice(2);
+const wanted = process.argv.slice(2), runs = Number(process.env.RUNS ?? 7);
 // What `prepare` takes is not counted. `run` returns how many things it did.
 function measure<T>(name: string, prepare: () => T, run: (given: T) => number | void): void {
   if (wanted.length && !wanted.some((part) => name.includes(part))) return;
   const clock: number[] = [], processor: number[] = [];
   let count = 1;
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < runs; i++) {
     const given = prepare(), start = process.threadCpuUsage(), begin = performance.now();
     count = run(given) ?? 1;
     const { user, system } = process.threadCpuUsage(start);
     clock.push(performance.now() - begin);
     processor.push((user + system) / 1000);
   }
-  const [real, time] = [clock, processor].map((times) => times.sort((a, b) => a - b)[3]!) as [number, number];
+  const [real, time] = [clock, processor].map((times) => times.sort((a, b) => a - b)[runs >> 1]!) as [number, number];
   console.log(`${name.padEnd(66)} ${real.toFixed(1).padStart(9)} ms ${time.toFixed(1).padStart(9)} ms of the processor` +
     (count > 1 ? `   ${((time / count) * 1000).toFixed(1).padStart(8)} µs each` : ''));
 }

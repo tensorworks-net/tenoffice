@@ -101,7 +101,7 @@ const firstArea = (at: At, where: Reference | undefined): Area =>
 
 function indirect(at: At, source: string, a1 = true): Result {
   const name = source.trim();
-  if (name === '') return REF;
+  if (name === '' || name.startsWith('!')) return REF; // the name of the sheet is missing
   let formula = name;
   if (!a1) {
     const split = name.lastIndexOf('!') + 1;

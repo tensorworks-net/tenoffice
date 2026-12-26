@@ -43,6 +43,10 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
   What differs without a fault of ours: drawings that were stretched, are older than their data or their frame, or were saved by other programs. What is ours: letters
   that we measure otherwise, which moves what goes by them (`process1`, `orgChart1`), headers of `hList1` that somebody made taller, and how far boxes of `radial2`
   go sideways that somebody widened. A camera for the whole diagram (`dgm:spPr` of the document's point) is not used
+- [x] What is changed on the single shapes of SmartArt, and not on its outline, is in the file: texts go to the points, looks, places, sizes and turns to the boxes, and
+  the saved drawing says the same (`diagram/settle.ts`; `test/smartart-shapes.test.ts` in docx, pptx, xlsx and xlsb, `test/smartart-shapes.corpus.ts` with real files).
+  What it cannot say (a shape is gone or hidden, two points have become one) makes ordinary shapes of it. If the outline was edited too, both are merged, and what
+  cannot be is lost with a warning
 - [x] The diagrams of PowerPoint 2002 and 2003 (`com:legacyDrawing`: VML, and texts in the form of .ppt files) become groups of shapes (`slides/pptx/old-diagrams.ts`)
 - [x] Ink: kept, drawn from its picture, which is larger than the strokes' frame by the width of the pen
 - [x] Slicers, timelines and other objects that we do not know: kept, drawn as what the file has for older versions, a picture or a shape

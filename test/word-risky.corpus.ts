@@ -2,7 +2,7 @@
 // such as steps too small, counts too large, shares of nothing and names that are none. Drawings, their texts and what all
 // documents have are from slides-risky.ts, and what only Word has is here. Everything has to be laid out, painted, written,
 // read and put right without an error and within some seconds.
-// `./dev node test/word-risky.corpus.ts [part of a name] [--formats docx,odt] [--last file]`.
+// `./dev node test/word-risky.corpus.ts [part of a name] [--formats docx,odt] [--every 19 --from 3] [--last file]`.
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { applyAll } from '../src/core/document/op.ts';
@@ -20,7 +20,7 @@ import { misfits } from './misfits.ts';
 import { risky } from './slides-risky.ts';
 import { troubleWith } from './word-bear.ts';
 
-const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: { formats: { type: 'string', default: 'docx,odt,rtf,doc,html' }, last: { type: 'string' } } });
+const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: { formats: { type: 'string', default: 'docx,odt,rtf,doc,html' }, last: { type: 'string' }, every: { type: 'string', default: '1' }, from: { type: 'string', default: '0' } } });
 const formats = values.formats.split(',') as WordFormat[], fonts = fixedFonts(), HUGE = 1e10, TINY = 1e-9, NUMBERS = [0, -1, TINY, HUGE, -HUGE, 0.5, 1e4], COUNTS = [0, 0.5, 1e4], WORDS = ['', 'x', '__proto__', 'constructor'];
 const LETTERS = 'Some words, and\ta few more of them. '.repeat(8), blank = createDocument();
 type Case = readonly [name: string, document: object];
@@ -150,11 +150,11 @@ function* drawings(): Generator<Case> {
 }
 
 const counts = { tried: 0, refused: 0, trouble: 0 }, problems = new Map<string, string[]>(), misfit = new Map<string, number>(), PNG = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
-let stopped = false;
+let stopped = false, index = 0;
 process.on('SIGTERM', () => { stopped = true; });
 for (const cases of [paragraphs, pages, tables, embeds, wholes, drawings]) for (const [name, parts] of cases()) {
   if (stopped) break;
-  if (!name.includes(wanted)) continue;
+  if (!name.includes(wanted) || index++ % Number(values.every) !== Number(values.from)) continue;
   await new Promise(setImmediate);
   const document = { ...blank, media: { 'p.png': { type: 'image/png', data: PNG } }, ...parts } as WordDocument, places = Array.from(misfits(fits, [], document), ([place]) => place);
   counts.tried++;
