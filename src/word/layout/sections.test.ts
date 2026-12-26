@@ -74,6 +74,14 @@ test('numbers beside every second line, but not where they are suppressed', () =
     '6@78', '8@98'], ['2@28']].map((page) => page.filter((_, i) => i < 4)));
 });
 
+test('line numbers are nearer to columns, and pass over an empty paragraph where a section ends', () => { // asked of Word 2021
+  const numbers = { every: 1 }, columns = { count: 2, gap: 10 }, text = [paragraph('a'), paragraph('')];
+  const beside = (distance?: number, more = {}) => lay(wordDocument(text, { section: { lineNumbers: { ...numbers, ...(distance !== undefined && { distance }) }, ...more } })).pages[0]!.lineNumbers.map(({ x }) => x);
+  expect([beside(), beside(0), beside(undefined, { columns }), beside(0, { columns }), beside(4, { columns })]).toEqual([[-8, -8], [-8, -8], [1, 1], [1, 1], [6, 6]]);
+  const own = lay(wordDocument([...text, paragraph('', { section: { ...SECTION, lineNumbers: numbers } as never }), paragraph('b')]));
+  expect(own.pages[0]!.lineNumbers.map((one) => one.text)).toEqual(['1', '2']);
+});
+
 test('line numbers that go on from page to page', () => {
   const document = wordDocument([paragraph(lines(12), { widowControl: false })],
     { section: { lineNumbers: { every: 5, restart: 'continuous' } } });

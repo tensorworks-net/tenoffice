@@ -17,7 +17,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Page borders, measured from the page or the text, on all, the first or all but the first page, before or behind the text
 - [x] Page borders made of pictures (apples, hearts…), of motifs of our own (`core/drawing/border-art`), for Word's are Microsoft's and not in the file
 - [x] Page color and other backgrounds. Word itself shows them on the screen and prints them only if told to
-- [x] Line numbers: every so many, start, distance, anew by page or section or never, suppressed by paragraph
+- [x] Line numbers: every so many, start, distance, anew by page or section or never, suppressed by paragraph. Without a distance or with 0 they stand 18 pt from the text, or 9 pt where there are columns, and an empty paragraph that only ends a section has none (asked of Word 2021)
 - [x] Document grid (`docGrid`): the height of lines; room added to every character (`linesAndChars`), and characters of East Asia in the middle of units as wide as the text in Normal (`snapToChars`). In cells only the characters go by it. LibreOffice makes its units another way
 - [~] Sections whose text runs down or up the page (`textDirection` of a section), with headers and footers as ever. What floats in such text is turned with it, where Word places it by the page
 - [-] Book fold, two pages on one sheet: a matter of printing
