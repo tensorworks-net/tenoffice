@@ -135,25 +135,28 @@ function withTextOf(shape: ArtShape, children: readonly ArtShape[]): ArtShape {
 }
 
 const CLOSE = 0.2; // points: how much the whole numbers of an anchor may be off
-const SLACK = 0.5, SLACK_INSIDE = 1.5, ASIDE = 5; // points too
+const SLACK = 0.5, ASIDE = 5, OUTSIDE = 50; // points too
 
 // What older versions cannot draw is a picture for them, or a group of them. Lines, shadows and what else stands out are in its box, which is
-// larger for that than the one in the DrawingML, and it need not be turned. An older version that moves or resizes it brings that out of place.
-function isAround(box: Frame, known: Drawing & { readonly frame: Frame }, { type, children, childAnchor }: ArtShape): boolean {
-  const { frame } = known, isPicture = type === PICTURE;
-  if (known.type === 'group' || (known.type === 'table' && !isPicture) || (known.type === 'shape' && !isPicture && !children)) return false;
-  if (((box.rotation ?? 0) - (frame.rotation ?? 0)) % 360) {
-    return Math.abs(box.x + box.width / 2 - frame.x - frame.width / 2) < ASIDE && Math.abs(box.y + box.height / 2 - frame.y - frame.height / 2) < ASIDE;
-  }
-  const beyond = Math.min(frame.x - box.x, frame.y - box.y, box.x + box.width - frame.x - frame.width, box.y + box.height - frame.y - frame.height);
-  return beyond > (known.type === 'picture' ? CLOSE : childAnchor ? -SLACK_INSIDE : -SLACK); // a picture may be one for them as well
+// larger for that than the one in the DrawingML, and it need not be turned. So the size is the one there. The place is too, unless an older
+// version has moved the shape, or it is in a group: the box of that is larger as well, and its children are aside by a few points.
+function frameInside(box: Frame, known: Drawing & { readonly frame: Frame }, { type, children, childAnchor }: ArtShape): Frame | undefined {
+  const { frame } = known, isPicture = type === PICTURE, right = box.width - frame.width, below = box.height - frame.height;
+  if (known.type === 'group' || (known.type === 'table' && !isPicture) || (known.type === 'shape' && !isPicture && !children)) return undefined;
+  const middle = { ...frame, x: box.x + right / 2, y: box.y + below / 2 };
+  if (((box.rotation ?? 0) - (frame.rotation ?? 0)) % 360) return Math.abs(middle.x - frame.x) < ASIDE && Math.abs(middle.y - frame.y) < ASIDE ? frame : undefined;
+  const isInside = Math.min(frame.x - box.x, frame.y - box.y, right - frame.x + box.x, below - frame.y + box.y) > (known.type === 'picture' ? CLOSE : -SLACK);
+  if (Math.min(right, below) < -SLACK || Math.max(right, below) > OUTSIDE) return undefined;
+  if (isInside && !childAnchor) return frame;
+  return known.type === 'picture' ? undefined : middle; // a picture may be one for them as well, and made larger
 }
 
 function withKnown(known: Drawing, shape: ArtShape, frame: Frame | undefined, { id, connector }: Reading): Drawing {
   const { wzName: name, wzDescription: description, metroBlob } = shape.props; // which Word's DrawingML leaves to them
   const isExact = known.frame && frame && !shape.childAnchor && (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(known.frame![side] - frame[side]) < CLOSE);
-  const { frame: _, ...rest } = known, isOwn = isExact || !frame || (metroBlob && known.frame && isAround(frame, { ...known, frame: known.frame }, shape));
-  const placed = isOwn ? known : { ...rest, frame: known.frame ? { ...known.frame, x: frame.x, y: frame.y, width: frame.width, height: frame.height } : frame } as Drawing;
+  const inside = !isExact && frame && metroBlob && known.frame && frameInside(frame, { ...known, frame: known.frame }, shape);
+  const placed = isExact || !frame ? known
+    : { ...known, frame: inside || (known.frame ? { ...known.frame, x: frame.x, y: frame.y, width: frame.width, height: frame.height } : frame) } as Drawing;
   return { ...(name && { name }), ...(description && { description }), ...placed, id: id(shape), ...(placed.type === 'shape' && placed.connector && { connector: connector(shape) }), ...(shape.props.fHidden && { hidden: true }) } as Drawing;
 }
 
@@ -193,7 +196,7 @@ function readShape(shape: ArtShape, frame: Frame | undefined, props: ArtProps, r
   const { flipV: _, ...unturned } = frame ?? { x: 0, y: 0, width: 0, height: 0 };
   const lettered = isWordArt(shape.type, props), written = !lettered && (props.lTxid !== undefined || shape.host.some(({ type }) => type === CLIENT_TEXT));
   const isOver = written && (turned ?? false) !== (host.turnsText === true && shape.flags.has('flipV')); // it would be in DrawingML, but is not here
-  const { rotation: lies = 0, ...place } = readBody(inherits ? shape.props : props), rotation = isOver ? 180 - lies : lies;
+  const { rotation: lies = 0, ...place } = readBody(inherits ? shape.props : props), rotation = isOver ? 180 - lies : written || lettered ? lies : 0;
   const body = { ...place, ...(rotation && { rotation }) };
   const result: Shape = {
     type: 'shape', ...common, ...(frame && { frame: { ...unturned, ...(turned && { flipV: true }) } }), ...looks,

@@ -339,7 +339,7 @@ class ParagraphLayouter {
     const fragment: Part['fragment'] = {
       kind: item.kind, start, end, width, style,
       ...(isText && { text, ...(drawn !== text && { drawn }), features: options.features }),
-      ...((isText || item.kind === 'tab') && { font, metrics: item.metrics }),
+      ...((isText || item.kind === 'tab') && { font, metrics: item.metrics }), ...(options.language !== style.language && { language: options.language }),
       ...(leader && { leader: this.leaderOf(item, leader, width) }),
       ...(level & 1 && { rtl: true }), ...(spacing && { spacing }), ...(extra?.wordSpacing && { wordSpacing: extra.wordSpacing }),
       ...(item.upright && { upright: true,

@@ -177,6 +177,23 @@ test('cells beyond what fits are left out', async () => {
 
 const PIXEL = { type: 'image/png', data: encodePng({ width: 1, height: 1, data: new Uint8Array([10, 20, 30, 255]) }) };
 
+test('the formula of a column of a table is that of its cells', async () => {
+  const fill = (grid: GridBuilder): void => {
+    ['Item', 'Price', 'Twice', 'Next'].forEach((value, column) => grid.cell(0, column, { value }));
+    for (let row = 1; row < 5; row++) {
+      grid.cell(row, 1, { value: row });
+      grid.cell(row, 2, row === 1 ? { value: 7 } : { value: row * 2, formula: `B${row + 1}*2` });
+    }
+  };
+  const table = { id: '1', name: 'Sales', range: 'A1:D5' }, warnings: string[] = [];
+  const columns = [{ name: 'Item' }, { name: 'Price' }, { name: 'Twice', formula: 'B2*2' }, { name: 'Next' }];
+  const workbook = book(fill, { tables: [{ ...table, columns }] });
+  expect((await again(workbook)).sheets[0]!.tables![0]!.columns).toEqual(columns);
+  const other = book(fill, { tables: [{ ...table, columns: columns.with(3, { name: 'Next', formula: 'C2+1' }) }] });
+  await xls.write!(other, { onWarning: ({ message }) => warnings.push(message) });
+  expect(warnings).toEqual(['Formulas of table columns whose cells have other ones or none, which this format goes by: 1']);
+});
+
 test('drawings, with a macro', async () => {
   const drawings: Sheet['drawings'] = [
     {
@@ -198,6 +215,17 @@ test('drawings, with a macro', async () => {
     drawing: { geometry: { preset: 'ellipse' }, fill: { type: 'solid', color: { rgb: 'FF0000' } } },
   });
   expect(picture!.drawing.type === 'picture' && media[picture!.drawing.image.media!]).toEqual(PIXEL);
+});
+
+test('a drawing stays where it is in rows whose height nobody says', async () => {
+  const anchor = { from: { cell: 'B2', dx: 6, dy: 8.75 }, to: { cell: 'D5', dx: 12, dy: 10.5 } };
+  const drawing: Drawing = { type: 'shape', id: '1', geometry: { preset: 'rect' } };
+  for (const size of [10, 11, 14]) {
+    const { sheets: [sheet] } = await again(book(() => {}, { drawings: [{ anchor, drawing }] }, { styles: { Normal: { format: { font: { size } } } } }));
+    const { from, to } = sheet!.drawings![0]!.anchor as typeof anchor;
+    expect([from.dy, to.dy].map((dy) => Math.round(dy * 10) / 10)).toEqual([8.8, 10.5]);
+    expect([from.dx, to.dx].map(Math.round)).toEqual([6, 12]);
+  }
 });
 
 test('what is newer than the format in a drawing stands beside its shape, and SmartArt is shapes there', async () => {

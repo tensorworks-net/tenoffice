@@ -25,11 +25,12 @@ function makeSetting(style: TextStyle, role: FontRole, small: boolean, rtl: bool
   const size = ((complex && style.sizeComplex) || style.size) * (style.shift?.scale ?? 1) * (small ? SMALL_CAPITALS : 1);
   const bold = (complex ? style.boldComplex : undefined) ?? style.bold,
     italic = (complex ? style.italicComplex : undefined) ?? style.italic;
+  const language = (role === 'eastAsian' ? style.languageEastAsian : undefined) ?? style.language;
   const features = [...(style.kerning === false ? ['-kern'] : []), ...(style.features?.includes('liga') ? [] : ['-liga', '-clig']),
     ...(style.features ?? [])];
   return {
     font: { family: familyFor(style, role), size, ...(bold && { bold }), ...(italic && { italic }) },
-    options: { ...(rtl && { rtl }), features, ...(style.language && { language: style.language }) },
+    options: { ...(rtl && { rtl }), features, ...(language && { language }) },
   };
 }
 

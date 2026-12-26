@@ -333,7 +333,7 @@ it('writes styles that are based on each other so that one is based on none', ()
 it('writes levels of lists only as the format has them', () => {
   const level = (format: string, words: string): ListLevel => ({ start: 1, format, text: words });
   const { listDefinitions } = trip([paragraph('a', { list: { id: '1', level: 0 } })], {
-    lists: { 1: { definition: '0' } }, listDefinitions: { 0: { type: 'multilevel', levels: [level('decimalFullWidth2', '%1%3.'), level('bullet', '->'), level('bullet', '-')] } },
+    lists: { 1: { definition: '0' } }, listDefinitions: { 0: { type: 'multi', levels: [level('decimalFullWidth2', '%1%3.'), level('bullet', '->'), level('bullet', '-')] } },
   });
   expect(Object.values(listDefinitions)[0]!.levels.slice(0, 3)).toMatchObject([{ format: 'decimalFullWidth', text: '%1.' }, { format: 'none', text: '->' }, { format: 'bullet', text: '-' }]);
 });

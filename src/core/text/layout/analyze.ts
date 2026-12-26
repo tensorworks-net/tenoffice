@@ -8,6 +8,7 @@ import type { LayoutInline, LayoutParagraph, ObjectPiece, TextStyle } from '../l
 import { bidiClassOf, bidiLevels, classInRightToLeft, hasRightToLeft, L, R } from '../unicode/bidi.ts';
 import { BIDI_CLASS } from '../unicode/data.ts';
 import { LINE_CLASS, lineBreakClassOf } from '../unicode/line-break.ts';
+import { isHalfWide } from '../unicode/vertical.ts';
 import { LATE_BREAK, officeBreaks } from './breaks.ts';
 import { fontExtent } from './height.ts';
 import { partJoined } from './joining.ts';
@@ -237,7 +238,8 @@ class Analyzer {
       }
       const changes = nowSmall !== small
         || (now !== role && settingOf(style, now).font.family !== settingOf(style, role).font.family)
-        || (now === 'complex') !== (role === 'complex') || (now === 'eastAsian') !== (role === 'eastAsian');
+        || (now === 'complex') !== (role === 'complex') || (now === 'eastAsian') !== (role === 'eastAsian')
+        || (this.vertical === 'eastAsian' && i > start && isHalfWide(code) !== isHalfWide(text.charCodeAt(start)));
       if (i > start && (changes || (levels && levels[i] !== levels[i - 1]))) { finish(i); start = i; }
       if (i === start || now !== 'latin') role = now;
       small = nowSmall;
@@ -263,7 +265,7 @@ class Analyzer {
       ? shows ?? this.shown.slice(start, end) : undefined);
     const item: Item = {
       kind, start, end, inline, style, level, font, options, eastAsian: role === 'eastAsian',
-      upright: kind === 'text' && (this.vertical === 'stacked' || (this.vertical === 'eastAsian' && role === 'eastAsian')),
+      upright: kind === 'text' && (this.vertical === 'stacked' || (this.vertical === 'eastAsian' && role === 'eastAsian' && !isHalfWide(this.shown.charCodeAt(start)))),
       metrics: this.vertical === 'stacked' && this.paragraph.compatibility?.lineHeight === 'slides'
         ? loosened(metrics, font.size) : metrics,
       ...(shows !== undefined && { shows }), ...(unit && { unit }),

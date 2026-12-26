@@ -1,20 +1,7 @@
 // What is done to outlines: moved, cut short, set apart, made into straight pieces, and measured from a point.
-import { transformPoint, type Matrix, type PathCommand, type PathData } from '../../paint/scene.ts';
+import type { PathCommand, PathData } from '../../paint/scene.ts';
 
 export type Point = readonly [x: number, y: number];
-
-export function transformPath(path: PathData, matrix: Matrix): PathData {
-  const at = (x: number, y: number): [number, number] => transformPoint(matrix, x, y);
-  return path.map((command): PathCommand => {
-    switch (command[0]) {
-      case 'M':
-      case 'L': return [command[0], ...at(command[1], command[2])];
-      case 'Q': return ['Q', ...at(command[1], command[2]), ...at(command[3], command[4])];
-      case 'C': return ['C', ...at(command[1], command[2]), ...at(command[3], command[4]), ...at(command[5], command[6])];
-      case 'Z': return command;
-    }
-  });
-}
 
 // ---- pieces ----
 

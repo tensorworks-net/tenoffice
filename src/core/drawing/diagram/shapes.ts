@@ -76,13 +76,14 @@ function* inOrder(box: Box): Generator<Box> {
   for (const one of box.firstOnTop ? [...box.children].reverse() : box.children) yield* inOrder(one);
 }
 
-// A text that stands apart from the shape it belongs to is that shape's text for PowerPoint, and so is that on an arrow.
-export function captionsOf(boxes: readonly Box[], hasText: (box: Box) => boolean): ReadonlyMap<Box, Box> {
+// A text that stands apart from the shape it belongs to is that shape's text for PowerPoint, and so is that on an arrow. Before
+// the boxes have their places `isArrow` says what will be one.
+export function captionsOf(boxes: readonly Box[], hasText: (box: Box) => boolean, isArrow = ({ connection }: Box): boolean => connection !== undefined): ReadonlyMap<Box, Box> {
   const captions = new Map<Box, Box>(), free = new Set(boxes.filter((box) => hasText(box) && isTrue(box.shape?.attributes['hideGeom'])));
   for (const box of boxes) {
-    const { algorithm, texts: [about], shape, connection, parent } = box, { type, hideGeom } = shape?.attributes ?? {};
-    if (!connection && !(algorithm === 'sp' && about && type && !isTrue(hideGeom))) continue;
-    for (const one of free) if (connection ? one.parent === box : one.parent === parent && one.texts[0] === about) {
+    const { algorithm, texts: [about], shape, parent } = box, isLine = isArrow(box), { type, hideGeom } = shape?.attributes ?? {};
+    if (!isLine && !(algorithm === 'sp' && about && type && !isTrue(hideGeom))) continue;
+    for (const one of free) if (isLine ? one.parent === box : one.parent === parent && one.texts[0] === about) {
       captions.set(box, one);
       free.delete(one);
       break;

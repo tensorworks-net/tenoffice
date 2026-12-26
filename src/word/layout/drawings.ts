@@ -109,7 +109,6 @@ export function paintObject(painter: DrawingPainter, embed: WordEmbed, style: Te
 }
 
 function paintRuby(context: Context, ruby: Ruby, style: TextStyle, { x, y, width, height }: Rect): Scene {
-  const { base, above } = layRuby(context, ruby, style), [line] = base.lines;
-  return [...paintLines(above, x + (width - above.width) / 2, y), ...paintLines(base, x + (width - base.width) / 2,
-    y + height - line!.height)];
+  const { base, above, left, top } = layRuby(context, ruby, style), below = y + height - base.lines[0]!.height;
+  return [...paintLines(above, x + left, below + top), ...paintLines(base, x + (width - base.width) / 2, below)];
 }

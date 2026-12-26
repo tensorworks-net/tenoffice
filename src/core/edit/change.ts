@@ -18,7 +18,8 @@ export type ChangeOp =
   | Gap & { readonly move: readonly IdRange[] }        // elements of the same list
   | { readonly object: ObjectId; readonly delete: readonly IdRange[] }
   | {
-    readonly object: ObjectId; readonly format: readonly [from: Id, to: Id];
+    // From one element to another, and perhaps from a later one to another still, and so on: from, to, from, to…
+    readonly object: ObjectId; readonly format: readonly Id[];
     readonly props?: Patch<object>; readonly paragraph?: Patch<ParagraphProps>,
   }
   | { readonly object: ObjectId; readonly cells: readonly CellChange[] }

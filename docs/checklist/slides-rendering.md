@@ -5,6 +5,8 @@ first slides beside the thumbnails that PowerPoint itself put in the files, smal
 PowerPoint fitted to their text say how high its lines are; `test/diagrams.corpus.ts` compares SmartArt that we lay out with
 the shapes that PowerPoint saved for it; `test/slides.corpus.ts` paints everything there is and looks for crashes and slow slides;
 `test/slides-speed.corpus.ts` lists the presentations that take longest to open, to show and to save.
+Processor time on a busy server: 130 slides with 22 MB of XML open in 6 s, only the first of them (`read(data, { first: 1 })`)
+in 1.2 s, and are saved in 5.5 s; 100 slides open in 2.4 s, the first is painted in 0.1 s and all of them in 2.1 s.
 
 ## What a slide inherits (`resolve/`)
 

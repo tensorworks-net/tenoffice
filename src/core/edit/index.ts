@@ -1,4 +1,6 @@
-export { Editor, type Copy, type EditEvent, type EditOptions, type EditorOptions, type Session, type SharedDocument } from './editor.ts';
+export { Editor, type Copy, type EditorOptions, type Session, type SharedDocument } from './editor.ts';
+export { editAlone, type AloneOptions } from './alone.ts';
+export type { EditEvent, Editing, EditOptions } from './editing.ts';
 export { Replica, newClient, type Anchor, type PlaceIn } from './replica.ts';
 export type { Change, ChangeOp, ChangeRange, Version } from './change.ts';
 export type { Place, Refused } from './check.ts';

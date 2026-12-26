@@ -4,7 +4,7 @@ import { provide } from '../../fonts/extras.ts';
 import type { FontFace, Fonts, GlyphRun } from '../../fonts/fonts.ts';
 import { OUTLINES } from '../../fonts/outlines.ts';
 import { subsetFont } from '../../fonts/subset-font.ts';
-import { transformPath } from '../../drawing/geometry/path.ts';
+import { transformPath } from '../../drawing/geometry/transform.ts';
 import type { TextItem } from '../scene.ts';
 import type { Content } from './content.ts';
 import { EmbeddedFont, hex, subsetOf } from './embedded-font.ts';

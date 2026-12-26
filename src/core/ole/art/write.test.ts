@@ -245,7 +245,9 @@ test('the DrawingML beside a shape says of which kind it is, and that it counts'
     expect([main!.type, root.name, file.type(main!.target)]).toEqual([relationship, name, `application/vnd.ms-office.${type}+xml`]);
     expect([down!.type, file.type(down!.target), parseXml(file.data(down!.target)!)]).toMatchObject(['downRev', 'application/vnd.ms-office.DrsDownRev+xml', { name: 'a:downRevStg', attributes: { shapeCheckSum: '', shapeId: '1025', ver: '1' } }]);
   }
-  expect(again([line], { metro: (drawing) => drawing, plain: false }).drawings).toMatchObject([{ connector: {}, geometry: line.geometry, effects: line.effects }]);
+  const [connector] = again([line], { metro: (drawing) => drawing, plain: false }).drawings;
+  expect(connector).toMatchObject({ connector: {}, geometry: line.geometry, effects: line.effects });
+  expect(connector).not.toHaveProperty('extra');
 });
 
 // Word has one for a whole group, and says no size in that of a shape.

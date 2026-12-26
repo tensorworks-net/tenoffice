@@ -1,6 +1,5 @@
 // What `writeFragment` has written. It is loaded when there is some of it.
 import { fromBase64 } from '../../../core/base64.ts';
-import { applyAll } from '../../../core/document/op.ts';
 import { isRichText } from '../../../core/text/text.ts';
 import { createDocument } from '../../create.ts';
 import type { WordDocument } from '../../model.ts';
@@ -21,7 +20,9 @@ export function readFragment(text: string): WordDocument | undefined {
   try {
     const document = createDocument(body, { ...parts, media: Object.fromEntries(Object.entries(media).map(([id, { data, ...file }]) => [id, { ...file, data: fromBase64(String(data)) }])) });
     const { kind: _word, ...all } = document;
-    return fits([], all) ? applyAll(document, repair(document)) : undefined;
+    if (!fits([], all)) return undefined;
+    repair(document); // it goes through all of it, and fails where one thing does not go with another. Pasting mends the rest
+    return document;
   } catch {
     return undefined;
   }

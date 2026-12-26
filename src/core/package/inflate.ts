@@ -28,7 +28,7 @@ const LITERAL_BITS = 10, DISTANCE_BITS = 9, CODE_LENGTH_BITS = 7;
 export const CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15] as const;
 
 // Deflate cannot do better than 258 bytes for two bits, so a size beyond that is a lie.
-const BEST_RATIO = 1032;
+export const BEST_RATIO = 1032;
 
 // Matches reach back so far. What is given out in pieces keeps that much of what went before.
 const WINDOW = 2 ** 15, PIECE = 2 ** 16, LONGEST_MATCH = 258;

@@ -2,8 +2,7 @@
 import { entryOf } from '../entries.ts';
 import type { OdfOutput } from './output.ts';
 import { withBackdrop, withRoom } from '../drawing/backdrop.ts';
-import { frameInParent, frameMatrix } from '../drawing/geometry/transform.ts';
-import { transformPath } from '../drawing/geometry/path.ts';
+import { frameInParent, frameMatrix, transformPath } from '../drawing/geometry/transform.ts';
 import { resolveGeometry } from '../drawing/geometry/shape.ts';
 import { pictureOfInk } from '../drawing/ink.ts';
 import { drawnShapes } from '../drawing/diagram-shapes.ts';

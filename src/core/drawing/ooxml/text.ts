@@ -17,7 +17,7 @@ import { readFace, writeFace } from './fonts.ts';
 import { readAdjustments, writeAdjustments } from './geometry.ts';
 import { readLine, writeLine } from './line.ts';
 import { readLink, writeLink } from './link.ts';
-import { readScene, writeScene } from './look.ts';
+import { readScene, writeScene } from './scene.ts';
 import { angle, bool, defined, fraction, hundredths, length, localName, number, toAngle, toFraction, toHundredths, toLength, unlessEmpty, words } from './values.ts';
 
 export interface ShapeText {

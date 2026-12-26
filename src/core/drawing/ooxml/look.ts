@@ -1,12 +1,13 @@
 // What a shape looks like: the *:spPr of any vocabulary, and the *:style that names the theme's looks for it.
 import type { Backdrop, Frame, ShapeLook, ShapeStyle, StyleReference } from '../model.ts';
-import { attribute, child, elements, serialize, xml, type XmlElement, type XmlRaw } from '../../package/xml.ts';
+import { attribute, child, elements, xml, type XmlElement } from '../../package/xml.ts';
 import { readColor, writeColor } from './color.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { readEffects, writeEffects } from './effects.ts';
 import { readFill, writeFill } from './fill.ts';
 import { readGeometry, writeFrame, writeGeometry } from './geometry.ts';
 import { readLine, writeLine } from './line.ts';
+import { readScene, writeScene } from './scene.ts';
 import { defined, localName, number } from './values.ts';
 
 export function readLook(element: XmlElement | undefined, context: ReadContext): ShapeLook {
@@ -39,14 +40,6 @@ export function readBackdrop(behind: XmlElement | undefined, whole: XmlElement |
 
 export const writeBackdrop = ({ fill, ...rest }: Backdrop, words: 'wpc', context: WriteContext): XmlElement[] =>
   [writeLook(fill ? { fill } : {}, `${words}:bg`, context), writeLook(rest, `${words}:whole`, context)];
-
-// The camera and lights (a:scene3d) and the depth of the shape (a:sp3d) are kept as XML, one after the other. The styles
-// of diagrams have the same in a namespace of their own.
-export function readScene(parent: XmlElement | undefined): string | undefined {
-  const found = [...elements(parent)].filter(({ name }) => /^(a|dgm):(scene3d|sp3d)$/.test(name));
-  return found.length ? found.map((element) => serialize({ ...element, name: `a:${localName(element)}` })).join('') : undefined;
-}
-export const writeScene = (scene: string | undefined): XmlRaw | undefined => (scene ? { raw: scene } : undefined);
 
 // ---- the theme's looks ----
 

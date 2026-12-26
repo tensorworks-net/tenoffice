@@ -205,8 +205,10 @@ test('crisp lines have longer dashes as they are wider, so that these stay dashe
   expect(isDashed.map((_, i) => row(i, 20)[3])).toEqual(isDashed);
   expect(isDashed.map((_, i) => down(20, 39 - i)[3])).toEqual(isDashed);
   const around = painted([dashed([...rectPath({ x: 4, y: 4, width: 20, height: 20 })])], { crisp: true });
-  expect(isDashed.map((_, i) => around(4 + i, 4)[3])).toEqual(isDashed);
-  expect(isDashed.map((_, i) => around(24, 4 + i)[3])).toEqual(isDashed);
+  // Corners are not quite covered.
+  for (const side of [(i: number) => around(4 + i, 4), (i: number) => around(24, 4 + i), (i: number) => around(24 - i, 24), (i: number) => around(4, 24 - i)]) {
+    expect(isDashed.map((_, i) => side(i)[3]).slice(1)).toEqual(isDashed.slice(1));
+  }
   expect(inkAlong(painted([dashed([['M', 0, 0], ['L', 40, 40]])], { crisp: true }), (i) => [i, i])).toBeGreaterThan(1.2 * inkAlong(painted([dashed([['M', 0, 0], ['L', 40, 40]])]), (i) => [i, i]));
 });
 

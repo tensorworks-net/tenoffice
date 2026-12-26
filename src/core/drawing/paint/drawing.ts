@@ -8,9 +8,8 @@ import { invertMatrix, multiply, rectPath, solid, translation, type Effect, type
 import { drawingTag } from '../../paint/tags.ts';
 import { plainText, textLength } from '../../text/text.ts';
 import { drawnShapes } from '../diagram-shapes.ts';
-import { transformPath } from '../geometry/path.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
-import { frameInParent, frameMatrix, NO_FRAME } from '../geometry/transform.ts';
+import { frameInParent, frameMatrix, NO_FRAME, transformPath } from '../geometry/transform.ts';
 import { innerEffects, outerEffects } from './effects.ts';
 import type { DrawingEnvironment, SharedFill } from './environment.ts';
 import { fillItem, imageItem } from './fill.ts';

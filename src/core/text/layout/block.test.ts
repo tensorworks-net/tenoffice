@@ -100,6 +100,18 @@ describe('painting', () => {
     expect(lines).toHaveLength(1);
     expect(ends(lines[0])).toEqual([['M', 10, 29], ['L', 45, 29]]);
   });
+  test('in lines that run down brackets are turned, commas stand in the other corner, and half-wide letters lie', () => {
+    const cjk = { ...style, font: { latin: 'Test', eastAsian: 'Test' } }, text = '漢「。ｱA';
+    const scene = paintLines(layoutParagraph({ inlines: [{ text, style: cjk }], mark: cjk }, { fonts, width: 200, vertical: 'eastAsian' }), 0, 0);
+    const [plain, bracket, comma, small, latin] = scene;
+    expect([plain, bracket, comma, small, latin].map((item) => item?.type)).toEqual(['group', 'text', 'group', 'text', 'text']);
+    const [letter, moved] = [plain, comma].map((item) => (item as Extract<Item, { type: 'group' }>).items[0] as Extract<Item, { type: 'text' }>);
+    expect([moved!.x - letter!.x, letter!.y - moved!.y]).toEqual([expect.closeTo(6.2), expect.closeTo(6.2)]);
+  });
+  test('the letters of East Asia have a language of their own', () => {
+    const own = { ...style, language: 'en-US', languageEastAsian: 'ja-JP' };
+    expect(of(paint([{ text: 'a漢', style: own }]), 'text').map(({ language }) => language)).toEqual(['en-US', 'ja-JP']);
+  });
   test('it ends with the last word where a line is broken, but not where the paragraph ends', () => {
     for (const more of [{ underline: { style: 'single' } }, { strike: 'single' }] as const)
       expect(of(paint([t('one two ', more)], 20), 'path').map((line) => ends(line)!.map((command) => command[1]))).toEqual([[10, 25], [10, 30]]);

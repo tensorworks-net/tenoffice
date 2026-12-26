@@ -86,7 +86,8 @@ export function readSheet(
     else other(records);
   }
   cells.end();
-  for (const part of parts) part.end();
+  const built = grid.build();
+  for (const part of parts) part.end(built);
   const code = (number: number): string | undefined => styles.code(number);
   const { pivotCaches, differential } = shared;
   const pivots = readPivotTables(keeper.get('pivots'), { context, code, caches: pivotCaches, differential });
@@ -96,7 +97,7 @@ export function readSheet(
       setEntry(shared.kept, part, { type, data: isOfSounds ? withFont(data, (at) => styles.font(at)) : withFormats(data, code) });
     }
   }
-  const { view, page, isDialog, ...rest } = sheet, built = grid.build();
+  const { view, page, isDialog, ...rest } = sheet;
   const found = drawings.finish(sheetAxes(built, sheet.defaults, styles.font(0)));
   if (chart) {
     found.drawings.push({

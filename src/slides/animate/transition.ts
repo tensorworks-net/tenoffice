@@ -1,7 +1,7 @@
 // How one slide gives way to the next, as a scene made of the scenes of both. The plain transitions are as PowerPoint
 // plays them; those that need depth or many small pieces are shown by a flat one that moves the same way.
 import type { Rgba } from '../../core/color.ts';
-import { transformPath } from '../../core/drawing/geometry/path.ts';
+import { transformPath } from '../../core/drawing/geometry/transform.ts';
 import { entryOf } from '../../core/entries.ts';
 import { multiply, rectPath, rotation, solid, translation, type GroupItem, type Matrix, type PathData, type Scene } from '../../core/paint/scene.ts';
 import type { Transition } from '../model.ts';

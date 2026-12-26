@@ -16,6 +16,7 @@ const pasted = async (data: Clipboard, mode?: PasteMode, where = 'a|b', into = s
   return after;
 };
 const toClipboard = await clipboardWriter();
+const elsewhere = ({ 'text/html': html }: Clipboard): Clipboard => ({ 'text/html': html!.replace(/<!--tenoffice .*?-->/, '') }); // where nobody knows what was copied here last
 const block = ({ body }: WordDocument, index: number): Paragraph => body.blocks[index] as Paragraph;
 
 test('our own comes back as it was, and others get text', async () => {
@@ -26,21 +27,28 @@ test('our own comes back as it was, and others get text', async () => {
   expect(toClipboard(copy(cells, at(cells, '[a', 'd]'))!)['text/plain']).toBe('a\tb\nc\td\n');
 });
 
+test('nor is anything lost where a browser only knows the types that are everywhere', async () => {
+  const kept = document([paragraph([run('ab', { emphasis: 'dot' })])]), { 'text/html': html, 'text/plain': plain } = toClipboard(copy(kept, at(kept, '[a', 'b]'))!), clipboard = { 'text/html': html!, 'text/plain': plain! };
+  expect(block(await fromClipboard(clipboard) as WordDocument, 0).content[0]!.props.emphasis).toBe('dot');
+  toClipboard(copy(start, at(start, '[a', 'b]'))!);
+  expect(block(await fromClipboard(clipboard) as WordDocument, 0).content[0]!.props.emphasis).toBeUndefined(); // something else has been copied since
+});
+
 test('a copy as HTML comes back with its looks, lists and tables', async () => {
   const from = document([paragraph('Title', { style: 'H1' }), paragraph([run('a '), run('b', { bold: true })]), table([['1', '2']]), paragraph('end')], { styles: { Normal: normal, H1: heading } });
   const listed = done(from, toggleList(from, at(from, '[a b]'), 'number')).document, data = toClipboard(copy(listed, at(listed, '[Title', 'end]'))!);
   expect(data['text/html']).toMatch(/^<h1/);
-  const after = await pasted({ 'text/html': data['text/html']! }, 'useStyles', '|c');
+  const after = await pasted(elsewhere(data), 'useStyles', '|c');
   expect(shown(after)).toBe('ab\nTitle\na b\n[1|2]\nendc');
   expect([block(after, 1).props.style, block(after, 2).content.map(({ props }) => props.bold ?? false), block(after, 2).props.list?.level]).toEqual(['H1', [false, true], 0]);
 });
 
 test('whether the end of the last paragraph has been copied as well', async () => {
-  const two = document('one\ntwo\n'), html = (end: string): string => toClipboard(copy(two, at(two, '[one', end))!)['text/html']!;
-  expect(shown(await pasted({ 'text/html': html('two]') }))).toBe('aone\ntwob\nc');
-  expect(shown(await pasted({ 'text/html': html('two\n]') }))).toBe('aone\ntwo\nb\nc');
+  const two = document('one\ntwo\n'), html = (end: string): Clipboard => elsewhere(toClipboard(copy(two, at(two, '[one', end))!));
+  expect(shown(await pasted(html('two]')))).toBe('aone\ntwob\nc');
+  expect(shown(await pasted(html('two\n]')))).toBe('aone\ntwo\nb\nc');
   const cells = document([table([['1', '2']])]);
-  expect(shown(await pasted({ 'text/html': toClipboard(copy(cells, at(cells, '[1', '2]'))!)['text/html']! }))).toBe('a\n[1|2]\nb\nc');
+  expect(shown(await pasted(elsewhere(toClipboard(copy(cells, at(cells, '[1', '2]'))!))))).toBe('a\n[1|2]\nb\nc');
   expect(shown(await pasted({ 'text/rtf': toClipboard(copy(cells, at(cells, '[1', '2]'))!)['text/rtf']! }))).toBe('a\n[1|2]\nb\nc');
   const word = (body: string): string => `<html><head><meta name=Generator content="Microsoft Word 15"></head><body><!--StartFragment--><p class=MsoNormal>one</p>${body}<!--EndFragment--></body></html>`;
   expect(shown(await pasted({ 'text/html': word('<p class=MsoNormal>two</p>') }))).toBe('aone\ntwo\nb\nc');

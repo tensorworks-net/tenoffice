@@ -31,6 +31,22 @@ test('of two behind the same element, the one that knew less of what follows com
   for (const letters of [[one, two, knowing, other], [one, other, two, knowing], [two, one, other, knowing]]) expect(order(sequenceOf(letters))).toEqual(wanted);
 });
 
+test('pairs of elements are found in one walk, with the index of each run, and refused if they are not in order', () => {
+  const sequence = new Sequence<unknown>(1000, (value) => [value, value]), stretches = Array.from({ length: 200 }, (_, i) => [i * 5 + 1, 2] as const);
+  const hidden = [...sequence.covering([0, 500, 100])];
+  for (const run of hidden) sequence.setVisible(run, false);
+  const pairs = sequence.endsOf(stretches.slice(0, 150));
+  expect([pairs[0], pairs[1], pairs[199], pairs[200], pairs[299]]).toEqual([[0, 1], [0, 2], [0, 497], [0, 601], [0, 847]]);
+  expect(sequence.arePairs(pairs)).toBe(true);
+  const found = [...sequence.between(pairs)];
+  expect(found.map(({ index }) => index)).toEqual(stretches.slice(0, 150).map(([at]) => at));
+  expect(found.every(({ run, index }) => run.length === 2 && sequence.indexOf(run) === index)).toBe(true);
+  expect([[[0, 1], [0, 2], [0, 2], [0, 3]], [[0, 3], [0, 2]], [[0, 9], [0, 9], [0, 1], [0, 2]], [[0, 1]]].map((ids) => sequence.arePairs(ids as never)))
+    .toEqual([false, false, false, false]);
+  expect(() => sequence.endsOf([[50, 1], [10, 1]])).toThrow(RangeError);
+  expect(() => sequence.endsOf([[899, 2]])).toThrow(RangeError);
+});
+
 test('that takes no longer the more they write', () => { // the rule of YATA, taken literally, needs minutes for this
   const count = 20_000, sequence = sequenceOf([...backward(1, count), ...backward(2, count), ...forward(3, count)]);
   expect(order(sequence)).toHaveLength(3 * count + 2);

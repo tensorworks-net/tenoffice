@@ -553,7 +553,8 @@ class Flow {
     const lay = (limit: number, down = 0) => layTable({
       measured, from, facts, context, height: limit, forced: !inText || !this.#occupied,
       ...(notes && Number.isFinite(limit)
-        && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), inText ? down + bottom : 0, forced) }),
+        && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), inText ? down + bottom : 0,
+          forced || limit === ENDLESS) }),
     });
     // From Word 2013 on its borders stand within its place, half of which would reach out of it (floating-table-caption.docx).
     const [left, right] = context.tableTextLinesUp ? [0, 0] : [0, -1].map((side) => thicknessOf(lines.at(side)) / 2) as [number, number];

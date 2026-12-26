@@ -7,7 +7,7 @@ import { birthOf, isObjectId, isPlainObject, opLength, type Change, type ChangeO
 import type { History } from './history.ts';
 import { BASE, type Id, type IdRange } from './sequence.ts';
 import type { CellsOp, ItemRun, Order } from './state.ts';
-import { areLetters, lengthOf, writingOf } from './typing.ts';
+import { areLetters, writingOf } from './typing.ts';
 
 type UndoOp = Extract<ChangeOp, { undo: unknown }>;
 
@@ -96,7 +96,7 @@ const INSERTION: Shape = [
   ['insert', (value) => (typeof value === 'string' ? value !== '' : isEmbed(value))], ['props', isMaybe(isRecord)],
   ['paragraph', isMaybe(isRecord)],
 ];
-const isEnds: Test = (value) => Array.isArray(value) && value.length === 2 && isId(value[0]) && isId(value[1]);
+const isPairs: Test = (value) => isSome(isId)(value) && (value as readonly unknown[]).length % 2 === 0;
 const isChangeRange: Test = (value) => Array.isArray(value) && value.length === 3 && [value[0], value[1], value[2]].every(isCount);
 const isCellChange: Test = (value) => Array.isArray(value) && value.length === 3 && isId(value[0]) && isId(value[1]) && isRecord(value[2]);
 const isName: Test = (value) => isObjectId(value) && (value.length < DEEPEST || value.split(/[/#]/).length < DEEPEST);
@@ -108,7 +108,7 @@ const SHAPES: readonly (readonly [own: string, test: Test, others: Shape])[] = [
   ['add', isCount, GAP],
   ['move', isSome(isRange), GAP],
   ['delete', isSome(isRange), [OBJECT]],
-  ['format', isEnds, [OBJECT, ['props', isMaybe(isLook)], ['paragraph', isMaybe(isLook)]]],
+  ['format', isPairs, [OBJECT, ['props', isMaybe(isLook)], ['paragraph', isMaybe(isLook)]]],
   ['cells', isSome(isCellChange), [OBJECT]],
   ['key', isString, [OBJECT, ['set', (value) => isData(value)]]],
   ['undo', isSome(isChangeRange), [['off', (value) => typeof value === 'boolean']]],
@@ -191,19 +191,31 @@ const GOES_INTO: readonly (readonly [own: string, kinds: readonly Kind[]])[] = [
 // Whether a change that is not malformed says what its maker could say, knowing what they did. Everything it builds on is
 // there. What refers to something that it brings in itself cannot be told before that is there: `misfitOp` can then.
 export function misfit(change: Change, past: Past): string | undefined {
-  let counter = past.history().endOf(change.client, change.seq - 1) + 1;
-  for (const [i, op] of change.ops.entries()) {
-    const reason = misfitOp(op, counter, change, past, change.ops.slice(0, i));
+  const first = past.history().endOf(change.client, change.seq - 1) + 1, pending = { ops: change.ops, starts: [] as number[], lists: new Set<ObjectId>() };
+  let counter = first;
+  for (const op of change.ops) {
+    const reason = misfitOp(op, counter, change, past, { first, ...pending });
     if (reason) return reason;
+    pending.starts.push(counter);
+    if ('insert' in op) pending.lists.add(op.object);
     counter += opLength(op);
   }
   return undefined;
 }
 
-// `first`: the counter of the operation. `pending`: those of the change before this one, if they have not been done yet.
-export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past, pending: readonly ChangeOp[] = []): string | undefined {
+// The operations of a change that come before one of them, if they have not been done yet. There may be many thousands, and
+// each that follows is asked about.
+interface Pending {
+  readonly first: number;                  // the counter of the first
+  readonly ops: readonly ChangeOp[];
+  readonly starts: readonly number[];      // of each. Those that follow the last one here are not meant
+  readonly lists: ReadonlySet<ObjectId>;   // that something is inserted into
+}
+
+// `first`: the counter of the operation.
+export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past, pending?: Pending): string | undefined {
   if ('undo' in op) return misfitUndo(op, change, past);
-  const history = past.history(), { client } = change, ahead = first - lengthOf(pending);
+  const history = past.history(), { client } = change, ahead = pending?.first ?? first;
   const knows = ([other, counter]: Id): boolean =>
     other === BASE || counter <= (other === client ? first - 1 : history.endOf(other, history.knownBy(change, other)));
   const isYetToCome = ([other, counter]: Id): boolean => other === client && counter >= ahead;
@@ -212,7 +224,7 @@ export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past
   if (birth && !knows(birth)) return `Whoever made it could not know of ${op.object}`;
   if (birth && isYetToCome(birth)) return undefined;
   let kind = past.kindOf(op.object);
-  if (kind === 'nothing' && pending.some((one) => 'insert' in one && one.object === op.object)) kind = 'list';
+  if (kind === 'nothing' && pending?.lists.has(op.object)) kind = 'list';
   if (!kind || !GOES_INTO.find(([own]) => Object.hasOwn(op, own))![1].includes(kind)) {
     return !kind || kind === 'nothing' ? `${op.object} is not there` : `${op.object || 'The document'} is of another kind (${kind})`;
   }
@@ -229,14 +241,12 @@ export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past
   const isThere = ([other, counter, length]: IdRange, isFit?: (run: ItemRun) => boolean): boolean => {
     const old = other === client ? Math.min(Math.max(ahead - counter, 0), length) : length;
     return (!old || sequence.has([other, counter, old], isFit as never)) &&
-      (old === length || bringIn(pending, op.object, counter + old - ahead, length - old, !isFit));
+      (old === length || (pending !== undefined && bringIn(pending, op.object, counter + old, length - old, !isFit)));
   };
   if ('format' in op) {
-    const [from, to] = op.format;
-    if (!knows(from) || !knows(to)) return 'It formats what whoever made it could not know of';
-    if (!isThere([...from, 1]) || !isThere([...to, 1])) return 'It formats what is not there';
-    if (isYetToCome(from) || isYetToCome(to)) return undefined;
-    return sequence.orderOf(from) <= sequence.orderOf(to) ? undefined : 'It formats from the end to the beginning';
+    if (!op.format.every(knows)) return 'It formats what whoever made it could not know of';
+    if (!op.format.every((id) => isThere([...id, 1]))) return 'It formats what is not there';
+    return op.format.some(isYetToCome) || sequence.arePairs(op.format) ? undefined : 'It formats from the end to the beginning';
   }
   if ('delete' in op || 'move' in op) {
     const isElement = (run: ItemRun): boolean => !run.state?.element; // and not only a place where one has been moved to
@@ -253,19 +263,23 @@ export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past
   return [after, before].every((id) => !id || isThere([...id, 1])) ? undefined : 'It goes to something that is not there';
 }
 
-// Whether some operations bring these elements into a sequence, counted from the first that they bring in anywhere. Places
-// that something is moved to are none, but one can go beside them.
-function bringIn(ops: readonly ChangeOp[], object: ObjectId, from: number, length: number, withPlaces: boolean): boolean {
-  let start = 0;
-  for (const op of ops) {
-    const end = start + opLength(op), isRight = 'after' in op && op.object === object && (withPlaces || !('move' in op));
-    if (isRight && from >= start && from < end) {
-      length -= end - from;
-      from = end;
-    }
-    start = end;
+// Whether the operations bring these elements into a sequence. Places that something is moved to are none, but one can go
+// beside them.
+function bringIn({ ops, starts }: Pending, object: ObjectId, from: number, length: number, withPlaces: boolean): boolean {
+  let low = 0, high = starts.length;       // the first that begins after them
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (starts[middle]! <= from) low = middle + 1;
+    else high = middle;
   }
-  return length <= 0;
+  for (let i = low - 1, at = from; i >= 0 && i < starts.length && at < from + length; i++) {
+    const op = ops[i]!, end = starts[i]! + opLength(op);
+    if (end <= at) continue;
+    if (!('after' in op) || op.object !== object || (!withPlaces && 'move' in op)) return false;
+    at = end;
+    if (at >= from + length) return true;
+  }
+  return false;
 }
 
 // Whoever undoes an undoing undoes that too, and so on. That has an end, or a change could be on its way for ever.

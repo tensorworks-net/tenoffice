@@ -1,5 +1,6 @@
 // How long workbooks take to read and to write, by phase: ./dev node test/sheets.speed.ts [files, or parts of paths in the corpus]
-// Without any, an export of 100,000 rows with ten columns. Processor time in milliseconds, the least of three runs.
+// Without any, an export of 100,000 rows with ten columns. Processor time in milliseconds, the least of three runs,
+// or that of the only one for what takes seconds.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { sheetOfSales } from '../examples/sheets/export.ts';
@@ -14,8 +15,9 @@ import { corpus } from '../tools/documents.ts';
 const TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml', wanted = process.argv.slice(2);
 
 async function measure(name: string, data: Uint8Array): Promise<void> {
-  const whole = Package.read(data),
+  const whole = Package.read(data), before = process.cpuUsage(),
     workbook = await readPackage(whole),
+    { user, system } = process.cpuUsage(before), runs = user + system > 1e6 ? 1 : 3,
     { names } = whole,
     bytes = names.reduce((sum, part) => sum + (whole.data(part)?.length ?? 0), 0);
   const isXml = (file: Package, part: string): boolean => /xml$/.test(file.type(part));
@@ -23,14 +25,14 @@ async function measure(name: string, data: Uint8Array): Promise<void> {
     inflate: time(() => {
       const file = Package.read(data);
       for (const part of names) file.data(part);
-    }, 3),
+    }, runs),
     scan: time(() => {
       const file = Package.read(data);
       for (const part of names) if (isXml(file, part)) scanXml(file.text(part), { open() {}, close() {} });
-    }, 3),
-    read: await timeOf(() => readPackage(Package.read(data)), 3),
-    make: time(() => writePackage(workbook, { type: TYPE, macros: true }), 3),
-    write: time(() => writePackage(workbook, { type: TYPE, macros: true }).write(), 3),
+    }, runs),
+    read: await timeOf(() => readPackage(Package.read(data)), runs),
+    make: time(() => writePackage(workbook, { type: TYPE, macros: true }), runs),
+    write: time(() => writePackage(workbook, { type: TYPE, macros: true }).write(), runs),
   };
   const cells = workbook.sheets.reduce((sum, { grid }) => { for (const _ of grid.cells()) sum++; return sum; }, 0);
   console.log(

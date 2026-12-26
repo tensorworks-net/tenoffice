@@ -1,7 +1,7 @@
 // Text as outlines, for what cannot be done with letters: bending them. Needs fonts that come from files.
 import type { Fonts } from '../../fonts/fonts.ts';
 import { multiply, type Matrix, type PathCommand, type PathData, type PathItem, type Scene, type TextItem } from '../../paint/scene.ts';
-import { transformPath } from '../geometry/path.ts';
+import { transformPath } from '../geometry/transform.ts';
 
 const SLANT = 0.25;                        // of a made-up italic
 

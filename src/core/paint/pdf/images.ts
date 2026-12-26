@@ -7,6 +7,7 @@ import { filterPixels } from '../filters.ts';
 import { contextOf } from '../canvas/layer.ts';
 import type { LoadedImage } from '../images.ts';
 import type { ImageFilter } from '../scene.ts';
+import type { ArchiveLevel } from './archive.ts';
 import type { Shared } from './content.ts';
 import { name, type PdfDictionary, type PdfFile, type PdfValue, raw, type Ref } from './file.ts';
 import { profileIn } from './profile.ts';
@@ -84,7 +85,7 @@ function png(data: Uint8Array, spaceOf = (channels: number): PdfValue => (channe
 }
 
 // Colors and alpha are two pictures, the second the mask of the first. PNG has the more compact ways to write both.
-export function addRaster(file: PdfFile, { width, height, data }: Raster, archive?: boolean): Ref {
+export function addRaster(file: PdfFile, { width, height, data }: Raster, archive?: ArchiveLevel): Ref {
   const alpha = new Uint8Array(data.length).fill(255);
   let opaque = true;
   for (let at = 0; at < data.length; at += 4) {

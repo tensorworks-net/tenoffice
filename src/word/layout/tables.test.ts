@@ -254,6 +254,14 @@ test('in older documents a table placed on the page is broken at its edge, not a
   expect(rows('14')).toEqual([3, 1]);
 });
 
+test('a floating table that is not to be broken goes to the next page whole, and runs off that if it is higher', () => {
+  const settings = { defaultTabSize: 36, compatibility: { doNotBreakWrappedTables: true } };
+  const rows = (count: number) => places([paragraph(lines(7)), table([40], rowsOf(count), { floating: IN_TEXT }), paragraph('')], { settings })
+    .map((page) => page.filter((line) => line.includes(' r')).length);
+  expect(rows(4)).toEqual([0, 4]);
+  expect(rows(13)).toEqual([0, 13]); // do-not-break-wrapped-tables.docx
+});
+
 test('from Word 2013 on the borders of a floating table stand within its place', () => { // floating-table-caption.docx
   const start = { style: 'single', width: 3 }, cell = { text: 'r', props: { borders: { start } } };
   const across = (compatibilityMode: string) => places([table([40], [[cell]], { floating: { ...IN_TEXT, x: { relativeTo: 'margin', offset: 20 } } }), paragraph('')],

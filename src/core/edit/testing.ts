@@ -308,7 +308,8 @@ export function outcome(start: unknown, changes: Iterable<Change>): unknown {
       } else if ('delete' in op) {
         for (const [client, first, length] of op.delete) for (let i = 0; i < length; i++) elementsOf(op.object).deleted.push({ id: [client, first + i], by });
       } else if ('format' in op) {
-        elementsOf(op.object).formats.push({ id, by, from: op.format[0], to: op.format[1], props: op.props ?? {}, paragraph: op.paragraph ?? {} });
+        const { formats } = elementsOf(op.object), { format: ends, props = {}, paragraph = {} } = op;
+        for (let i = 0; i < ends.length; i += 2) formats.push({ id, by, from: ends[i]!, to: ends[i + 1]!, props, paragraph });
       } else if (!('cells' in op)) {
         const { slots, moves } = elementsOf(op.object), moved = 'move' in op ? op.move.flatMap(([client, first, length]) => Array.from({ length }, (_, i): Id => [client, first + i])) : undefined;
         const values = moved ?? ('insert' in op ? op.insert : 'write' in op ? lettersOf(op.write) : []);

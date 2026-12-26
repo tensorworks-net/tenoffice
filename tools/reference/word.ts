@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readIndex } from '../corpus/index.ts';
+import { type CorpusDocument, readIndex } from '../corpus/index.ts';
 import { AGENT, LAB, pool, run } from '../corpus/source.ts';
 import { parseBoxes, type ReferenceMeta } from './render.ts';
 
@@ -25,9 +25,9 @@ async function main(): Promise<void> {
   const { url, commit } = sources.find(({ name }) => name === SOURCE)!.git!, repository = new URL(url).pathname.slice(1);
   const { tree }: Tree = await (await fetched(`https://api.github.com/repos/${repository}/git/trees/${commit}?recursive=1`)).json();
   const there = new Set(tree.map(({ path }) => path)), pdfOf = (path: string) => path.replace(/^[^/]*\//, '').replace(/\.docx$/, '.pdf');
-  const documents = (await readIndex()).documents.filter(({ source, path }) => source === SOURCE && there.has(pdfOf(path)));
+  const documents = (await readIndex()).documents.filter(({ source, path }) => source === SOURCE && path.endsWith('.docx') && there.has(pdfOf(path)));
   let count = 0;
-  await pool(documents, 3, async ({ sha256, path, format }) => {
+  const fetchOne = async ({ sha256, path, format }: CorpusDocument): Promise<void> => {
     const target = join(LAB, 'reference-word', sha256), pdf = join(target, 'doc.pdf'), started = Date.now();
     if (existsSync(join(target, 'meta.json'))) return;
     await mkdir(target, { recursive: true });
@@ -44,7 +44,8 @@ async function main(): Promise<void> {
     const meta: ReferenceMeta = { sha256, path, format, status: 'ok', pages, dpi: DPI, libreoffice: 'none: Word 16 for Mac', milliseconds: Date.now() - started, rendered: new Date(saved ?? started).toISOString() };
     await writeFile(join(target, 'meta.json'), JSON.stringify(meta, null, '\t'));
     count++;
-  });
+  };
+  await pool(documents, 3, (document) => fetchOne(document).catch((error: unknown) => console.log(document.path, String(error).split('\n')[0])));
   console.log(`${count} new, ${documents.length} in all`);
 }
 

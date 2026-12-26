@@ -50,26 +50,34 @@ function* translateSet(path: Path, value: unknown, source: Source): Generator<Ch
   else yield { object: source.identify(parent), key: String(key), ...(value !== undefined && { set: value }) };
 }
 
+type Look = Pick<Extract<ChangeOp, { format: unknown }>, 'props' | 'paragraph'>;
+const lookOf = (props: Look['props'], paragraph: Look['paragraph']): Look => ({ ...(props && { props }), ...(paragraph && { paragraph }) });
+
 function* translateDelta(object: ObjectId, { sequence }: Order, delta: Delta): Generator<ChangeOp> {
-  let at = 0, write: Insertion[] = [];
+  let at = 0, write: Insertion[] = [], format: [at: number, count: number][] = [], look: Look | undefined;
+  // What comes after one another is one operation, if it is the same.
   const written = function* (): Generator<ChangeOp> {
     if (write.length) yield { object, ...sequence.gapAt(at), write };
+    if (look) yield { object, format: sequence.endsOf(format), ...look };
     write = [];
+    format = [];
+    look = undefined;
   };
   for (const item of delta) {
     if ('insert' in item) {
-      if (item.insert !== '') write.push(item);
+      if (item.insert === '') continue;
+      if (look) yield* written();
+      write.push(item);
       continue;
     }
     const count = 'delete' in item ? item.delete : item.retain;
     if (!count) continue;
-    yield* written();
+    const { props, paragraph } = 'delete' in item ? {} : item;
+    if (write.length || 'delete' in item || (look && (props || paragraph) && !equal(look, lookOf(props, paragraph)))) yield* written();
     if ('delete' in item) yield { object, delete: sequence.idsAt(at, count) };
-    else if (item.props || item.paragraph) {
-      yield {
-        object, format: [sequence.idAt(at), sequence.idAt(at + count - 1)], ...(item.props && { props: item.props }),
-        ...(item.paragraph && { paragraph: item.paragraph }),
-      };
+    else if (props || paragraph) {
+      look ??= lookOf(props, paragraph);
+      format.push([at, count]);
     }
     at += count;
   }

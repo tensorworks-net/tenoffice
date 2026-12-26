@@ -97,8 +97,7 @@ export class Structure {
 
   // In the order of the text, for the outline.
   *headings({ role, children }: Element = this.root): Generator<Heading> {
-    const level = /^H(\d)$/.exec(role)?.[1], marks = level ? [...marksOf(children)] : [], place = marks.find((mark) => mark.place)?.place;
-    const title = marks.map(({ text }) => text).join('').replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
+    const level = /^H(\d)$/.exec(role)?.[1], marks = level ? [...marksOf(children)] : [], place = marks.find((mark) => mark.place)?.place, title = saidBy(marks);
     if (place && title) yield { level: Number(level), title, ...place };
     else for (const child of children) if ('role' in child) yield* this.headings(child);
   }
@@ -148,6 +147,10 @@ function attributesOf({ role, tag: { alt, columns = 1, rows = 1, scope = 'Column
   if (role !== 'TH' && (role !== 'TD' || (columns < 2 && rows < 2))) return undefined;
   return { O: name('Table'), Scope: role === 'TH' ? name(scope) : undefined, ColSpan: columns > 1 ? columns : undefined, RowSpan: rows > 1 ? rows : undefined };
 }
+
+// What it says, in one line.
+export const textOf = ({ children }: Element): string => saidBy([...marksOf(children)]);
+const saidBy = (marks: readonly Mark[]): string => marks.map(({ text }) => text).join('').replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
 
 function* marksOf(children: Element['children']): Generator<Mark> {
   for (const child of children) {

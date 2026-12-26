@@ -50,6 +50,14 @@ test('signs and breaks', () => {
   expect(texts(read("a\\tab b\\line c\\~d\\_e\\-f\\emdash\\ldblquote\\page\\column\\{\\}\\\\").body)).toEqual(['a\tb\vc\u00a0d\u2011e\u00adf—“\f\x0e{}\\']);
 });
 
+test('the script of the next font, and that of the text', () => {
+  const fonts = '{\\fonttbl{\\f0\\fcharset0 A;}{\\f1\\fcharset128 B;}{\\f2\\fcharset0 C;}{\\f3\\fcharset2 Symbol;}}', runs = (body: string): unknown => first(body, fonts).content.map(({ text, props }) => [text, props.font]);
+  // Only \\f says that the text is of it, \\af goes before all text.
+  expect(runs("{\\loch\\af2\\hich\\af2\\dbch\\af1 a\\'92}")).toEqual([['a\u2019', { latin: 'C', other: 'C', eastAsian: 'B' }]]);
+  expect(runs("{\\loch\\af2\\hich\\af2\\dbch\\f1 \\'82\\'a0}")).toEqual([['\u3042', { latin: 'C', other: 'C', eastAsian: 'B' }]]);
+  expect(runs("{\\dbch\\af1 {a}{\\f3\\'b7}{\\f2 b}}")).toEqual([['a', { eastAsian: 'B' }], ['\uf0b7', { eastAsian: 'B', symbol: 'Symbol' }], ['b', { latin: 'C', other: 'C', eastAsian: 'B' }]]);
+});
+
 test('symbols are in the private place of their font', () => {
   expect(first("{\\f3\\'b7}").content[0]).toMatchObject({ text: '\uf0b7', props: { font: { symbol: 'Symbol' } } });
 });

@@ -58,6 +58,7 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Fitting after every edit: text that shrinks, shapes that grow, with the connectors that follow
 - [x] Find and replace on slides, in groups, tables and notes, and in layouts and masters if wanted; next and previous
 - [~] Not found: text in charts
+- [~] An equation keeps the size, color and font that its own letters have. What is given to it as a whole shows in the signs around them at most, and is not written
 
 ## Merging shapes (`core/drawing/edit/merge`, an entry point of its own)
 

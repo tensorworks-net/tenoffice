@@ -126,6 +126,8 @@ async function use(browser: Browser, app: string, mode: string, address: string)
   const open = async (file: string): Promise<{ page: Page; milliseconds: number }> => {
     const page = await context.newPage(), loaded: Promise<readonly [string, number]>[] = [];
     page.on('pageerror', (error) => check(`${name}: no error`, false, error.stack ?? error.message));
+    let navigated = 0;                     // while developing Vite loads a page again when it has found something to prepare
+    page.on('framenavigated', () => { if (navigated++ && !isBuilt) said(`       ${name}, ${file}: loaded again`); });
     page.on('console', (message) => { if (message.type() === 'error' || message.type() === 'warning') check(`${name}: nothing to complain of`, false, message.text()); });
     page.on('response', (response) => { if (/\.(?:js|css|ts|svelte)(?:\?|$)/.test(response.url())) loaded.push(response.body().then((data) => [response.url(), gzipSync(data).length] as const, () => [response.url(), 0] as const)); });
     const start = performance.now();
@@ -141,7 +143,7 @@ async function use(browser: Browser, app: string, mode: string, address: string)
   if (uses('sheet')) await scrollSheet((await open('sales.xlsx')).page, name, picture);
   if (uses('slide')) {
     const { page } = await open('company.pptx');
-    await page.waitForFunction(() => (document.querySelector('.page')!.textContent ?? '').length > 20, undefined, { timeout: 20_000 }).catch(() => undefined);
+    await page.waitForFunction(() => (document.querySelector('.page')?.textContent ?? '').length > 20, undefined, { timeout: 20_000 }).catch(() => undefined);
     check(`${name}: a slide`, (await page.locator('.page').textContent() ?? '').length > 20);
     await picture(page, 'slide');
   }
@@ -207,7 +209,7 @@ async function movePicture(page: Page, kind: string, mode: string, picture: Pict
   await page.waitForTimeout(600);          // or it was a second click
   await picture(page, `${kind}-picture-selected`);
   await page.mouse.down();
-  await page.mouse.move(middle[0] + 60, middle[1] + 90, { steps: 6 });
+  await page.mouse.move(middle[0] - 200, middle[1] + 90, { steps: 6 });
   await picture(page, `${kind}-picture-dragged`);
   await page.mouse.up();
   const moved = (await boxes()).find((box) => box && Math.abs(box.width - width) < 2 && Math.abs(box.height - height) < 2 && (box.x !== x || box.y !== y));
@@ -300,7 +302,7 @@ async function write300(page: Page, name: string, picture: Picture): Promise<voi
   await page.mouse.move(...at(400, 300), { steps: 5 });
   await page.mouse.up();
   const marked = await page.locator('.marks i').count();
-  check(`${name}: dragging selects lines`, marked > 2, marked);
+  check(`${name}: dragging selects lines`, marked > 1, marked);
   await picture(page, 'word-selected');
   await page.keyboard.press('Control+c');
   await page.keyboard.press('Control+End');

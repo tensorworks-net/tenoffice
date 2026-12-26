@@ -1,6 +1,7 @@
 // What stands in a line like a letter: how much room pictures, equations, text with ruby and the line above notes take.
 import { layoutParagraph, type LayoutParagraph, type ParagraphLayout, type TextStyle } from '../../core/text/layout.ts';
 import type { Rect } from '../../core/paint/scene.ts';
+import { letterCount } from '../../core/text/layout/characters.ts';
 import { isParagraph, plainText, type RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, Ruby, WordEmbed } from '../model.ts';
 import type { Context } from './context.ts';
@@ -16,8 +17,8 @@ export function sizeOfObject(context: Context, embed: WordEmbed, style: TextStyl
       return { width: embed.continued ? width : Math.min(RULE_LENGTH, width), ascent, descent };
     }
     case 'ruby': {
-      const { base, above, width: whole } = layRuby(context, embed, style), [line] = base.lines;
-      return { width: whole, ascent: line!.baseline + above.height * 0.8, descent: line!.height - line!.baseline };
+      const { base, width: whole, top } = layRuby(context, embed, style), [line] = base.lines;
+      return { width: whole, ascent: line!.baseline + Math.max(0, -top), descent: line!.height - line!.baseline };
     }
     default: return undefined;
   }
@@ -54,6 +55,8 @@ export interface RubyLayout {
   readonly base: ParagraphLayout;
   readonly above: ParagraphLayout;
   readonly width: number;
+  readonly left: number;                   // where the small text begins
+  readonly top: number;                    // and how far below the top of the base, which is less than 0
 }
 
 const rubies = new WeakMap<Ruby, { readonly style: TextStyle; readonly layout: RubyLayout }>();
@@ -61,14 +64,20 @@ const rubies = new WeakMap<Ruby, { readonly style: TextStyle; readonly layout: R
 export function layRuby(context: Context, ruby: Ruby, style: TextStyle): RubyLayout {
   const known = rubies.get(ruby);
   if (known?.style === style) return known.layout;
-  const line = (text: RichText, size: number): ParagraphLayout => {
-    const own: TextStyle = { ...style, size }, first = text.blocks.find(isParagraph);
+  const line = (text: RichText, size: number, spacing = style.spacing): ParagraphLayout => {
+    const own: TextStyle = { ...style, size, ...(spacing !== undefined && { spacing }) }, first = text.blocks.find(isParagraph);
     const paragraph: LayoutParagraph = { inlines: first ? [{ text: plainText({ blocks: [first] }), style: own }] : [], mark: own,
       wrap: false };
     return layoutParagraph(paragraph, { fonts: context.fonts, width: 0 });
   };
-  const base = line(ruby.base, style.size), above = line(ruby.text, ruby.size ?? style.size / 2);
-  const layout = { base, above, width: Math.max(base.width, above.width) };
+  const size = ruby.size ?? style.size / 2, base = line(ruby.base, style.size), plain = line(ruby.text, size), width = Math.max(base.width, plain.width);
+  const room = width - plain.width, letters = letterCount(plainText(ruby.text)), { align = 'center', raise } = ruby;
+  // Spread: with as much room between the letters as there is, or with half of that also before the first and after the last.
+  const gap = room <= 0 ? 0 : align === 'distributeSpace' ? room / letters : align === 'distributeLetter' && letters > 1 ? room / (letters - 1) : 0;
+  const above = gap ? line(ruby.text, size, (style.spacing ?? 0) + gap) : plain;
+  const left = gap ? (align === 'distributeSpace' ? gap / 2 : 0) : align === 'left' ? 0 : align === 'right' ? room : room / 2;
+  const top = raise === undefined ? -0.8 * above.height : base.lines[0]!.baseline - raise - above.lines[0]!.baseline;
+  const layout = { base, above, width, left, top };
   rubies.set(ruby, { style, layout });
   return layout;
 }

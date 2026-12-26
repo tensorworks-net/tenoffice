@@ -20,6 +20,7 @@ import { read, write, type Workbook, type WorkbookFormat } from '../src/index.ts
 import { createWorkbook } from '../src/sheets/create.ts';
 import * as edit from '../src/sheets/edit/index.ts';
 import { resolveFormat } from '../src/sheets/format.ts';
+import { calculate } from '../src/sheets/formula/index.ts';
 import { formatValue } from '../src/sheets/number/index.ts';
 import { plainValue } from '../src/sheets/layout/environment.ts';
 import type { Cell, CellFormat, ConditionalRule, Sheet } from '../src/sheets/model.ts';
@@ -302,7 +303,10 @@ const TRIALS: readonly Trial[] = [
     looks: ({ sheets }, { lists }) => ({
       table: sheets[lists]?.tables?.filter(({ name }) => name === 'Kept_table').map(({ range, columns, totals = false, style }) =>
         ({ range, totals, columns: columns.map(({ name, formula, totalsFunction }) => ({ name, formula, totalsFunction })), style: style?.name, stripes: style?.rowStripes })),
-      cells: said(sheets[lists], 'F1:J4'),
+      // Formulas that name the table may have become ones that name its cells.
+      cells: Object.fromEntries(Object.entries(said(sheets[lists], 'F1:J4')).map(([at, value]) => [at, typeof value !== 'string' ? value : value
+        .replace(/(?:Kept_table\[\[#This Row\],\[Price\]\]|\[@Price\])/g, `$G$${at.slice(1)}`)
+        .replaceAll('Kept_table[Price]', '$G$2:$G$3').replaceAll('Kept_table[Column1]', '$H$2:$H$3')])),
     }),
   }, {
     name: 'chart', said: /chart/i,
@@ -329,6 +333,9 @@ const TRIALS: readonly Trial[] = [
     looks: ({ sheets }, { lists }) => ({ gridLines: sheets[lists]?.view?.gridLines ?? true, zoom: sheets[lists]?.view?.zoom ?? 1, zeros: sheets[lists]?.view?.zeros ?? true }),
   },
 ];
+
+// What is done in sheets of our own, which some formats have no room for.
+const OWN: readonly string[] = ['add, hide and color sheets', ...TRIALS.slice(TRIALS.findIndex(({ name }) => name === 'sort')).map(({ name }) => name)];
 
 // Of something only what was asked for.
 function only(asked: object, of: object): unknown {
@@ -365,7 +372,7 @@ const brief = (value: unknown): string => (JSON.stringify(value) ?? 'nothing').s
 // Without what is different in each file.
 const general = (place: string): string => place.replace(/\b[A-Z]{1,3}\d+\b/g, '#').slice(0, 150);
 
-// Colors as they look, whether by name or from a palette, and references to a table in the longer of their two forms.
+// Colors as they look, whether by name or from a palette, and what refers to a row of a table in the longer of its two forms.
 function plain(book: Workbook, value: unknown): unknown {
   if (typeof value === 'string') return value.replace(/(?<![\w\]])\[@(\w+)\]/g, 'Kept_table[[#This Row],[$1]]');
   if (typeof value !== 'object' || value === null) return value;
@@ -394,6 +401,17 @@ function roomIn(book: Workbook): Room | undefined {
   return { own, top: bottom + 4, middle: Math.max(2, Math.floor(bottom / 2)), between: Math.max(1, Math.floor(right / 2)), right: Math.max(right + 2, 16), lists: book.sheets.length };
 }
 
+// For formats that have only results, and only one sheet: that is what can be expected of them.
+const ONLY_RESULTS: readonly string[] = ['csv', 'tsv', 'dif', 'dbf', 'html'];
+async function withResultsOnly(book: Workbook, activeSheet: number): Promise<Workbook> {
+  const { sheets, ...rest } = await calculate(book);
+  return { ...rest, activeSheet, sheets: sheets.map((sheet) => {
+    const cells: [number, number, Cell][] = [];
+    sheet.grid.eachFormula((at, from, { formula: _, array: __, dynamic: ___, table: ____, ...cell }) => { cells.push([at, from, cell]); });
+    return cells.length ? { ...sheet, grid: sheet.grid.edited({ cells }) } : sheet;
+  }) };
+}
+
 const trials = TRIALS.filter(({ name }) => !values.only || values.only.split(',').some((part) => name.includes(part)) || name.startsWith('add'));
 const tried = new Map<string, number>();
 async function opened(file: string, password?: string): Promise<Workbook | undefined> {
@@ -419,6 +437,7 @@ async function check(file: string, format: string, start: Workbook | undefined):
     done.push(trial);
     tried.set(trial.name, (tried.get(trial.name) ?? 0) + 1);
   }
+  if (ways.some((way) => ONLY_RESULTS.includes(way))) book = await withResultsOnly(book, room.own);
   const { book: again, warnings } = await saved(book, ways);
   let untouched: Workbook | undefined;
   for (const message of new Set(warnings)) add(heard, `${ways.join(' → ')}  ${message.replace(/\d+/g, '#').slice(0, 160)}`, file, message.slice(0, 160));
@@ -433,7 +452,8 @@ async function check(file: string, format: string, start: Workbook | undefined):
         continue;
       }
     }
-    const warning = warnings.find((message) => word.test(message.replace(/\b(which|that|in|and)? ?this format.*/, '')));
+    const isElsewhere = OWN.includes(name);
+    const warning = warnings.find((message) => word.test(message.replace(/\b(which|that|in|and|for)? ?this format( has only one)?\b/i, '')) || (isElsewhere && message.startsWith('Sheets that are left out')));
     for (const { place, expected, result } of found) {
       if (values.exact) console.log(`${file}\n    ${name}, ${place}${warning ? `   (warned: ${warning.slice(0, 120)})` : ''}\n    expected ${brief(expected)}\n    is       ${brief(result)}`);
       add(warning ? warned : silent, `${ways.join(' → ')}  ${name}: ${general(place)}`, file, `${place}: ${brief(expected)} → ${brief(result)}${warning ? `   (${warning.slice(0, 120)})` : ''}`);

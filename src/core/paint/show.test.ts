@@ -1,5 +1,6 @@
+import { createCanvas } from '@napi-rs/canvas';
 import { expect, test } from 'vitest';
-import type { Page } from './scene.ts';
+import { type Page, solid } from './scene.ts';
 import { showPage } from './show.ts';
 
 const canvasOf = (): { canvas: HTMLCanvasElement; calls: string[] } => {
@@ -31,4 +32,16 @@ test('what was asked for last is what is shown, also if an earlier page has pict
   await showPage(canvas, page(20, 20), { density: 1, scale: 1 });
   await first;
   expect(calls.filter((call) => call.startsWith('fillRect'))).toEqual(['fillRect 0,0,20,20']);
+});
+
+test('thin lines are full pixels in a page to work on, and pale in a small one, as they are thin', async () => {
+  const line = page(100, 100, [{ type: 'path', path: [['M', 0, 0], ['L', 100, 50]], stroke: { paint: solid([0, 0, 0, 1]), width: 0.1 } }]);
+  const inkAt = async (scale: number): Promise<number> => {
+    const canvas = createCanvas(1, 1) as unknown as HTMLCanvasElement;
+    await showPage(canvas, line, { scale, density: 1, paper: '' });
+    const { data } = canvas.getContext('2d')!.getImageData(canvas.width / 2, 0, 1, canvas.height);
+    return data.reduce((sum, value) => sum + value, 0) / 255;
+  };
+  expect(await inkAt(1)).toBeGreaterThan(0.9);
+  expect(await inkAt(0.4)).toBeLessThan(0.1);
 });

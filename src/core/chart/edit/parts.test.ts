@@ -8,7 +8,7 @@ import type { ChartSelection } from './context.ts';
 import { moveCategories, newChart } from './data.ts';
 import { mapChartSelection } from './elements.ts';
 import { formatPart, insertShape, placePart, removePart, setColor } from './format.ts';
-import { setAxis, setCrossing, setElements, setErrorBars, setGridlines, setLabels, setLabelText, setLegend, setPlot, setTitle, setTrendline } from './parts.ts';
+import { setAxis, setCrossing, setElements, setErrorBars, setGridlines, setLabels, setLabelText, setDataTable, setLegend, setPlot, setTitle, setTrendline } from './parts.ts';
 import { CHART_COLORS } from './colors.ts';
 import { removeSeries } from './series.ts';
 import { CHART_STYLES, quickLayouts, resetLooks, resetPart, setColors, setStyle } from './styles.ts';
@@ -251,4 +251,10 @@ test('the selected series is the same after others were moved', () => {
 test('an axis without units has no name for them to be placed', () => {
   const box = { x: 0, y: 0, width: 50, height: 20 }, next = edited(chart(), (document, selection) => placePart(document, selection, box, { ...box, x: 30 }, { width: 400, height: 300 }), { element: 'axisUnits', axis: '2' });
   expect(next.axes[1]!.displayUnits).toBeUndefined();
+});
+
+test('what a data table does not show is not said in it, as after reading', () => {
+  const made = edited(newChart('column'), (document, selection) => setDataTable(document, selection, { keys: false })), { dataTable } = made;
+  expect([dataTable!.outline, 'keys' in dataTable!]).toEqual([true, false]);
+  expect('outline' in edited(made, (document, selection) => setDataTable(document, selection, { outline: false, keys: true })).dataTable!).toBe(false);
 });

@@ -112,10 +112,14 @@ export class FormatWriter {
   }
 
   #fillColor(fill: CellFill): Color | undefined {
-    if (fill.type === 'gradient') return fill.stops[0]?.color;
+    if (fill.type === 'gradient') {
+      this.#out.warn('Gradients behind cells become the color that they begin with');
+      return fill.stops[0]?.color;
+    }
     const { pattern, color = { auto: true }, background } = fill;
     if (pattern === 'none') return undefined;
     if (pattern === 'solid') return fill.color ?? background;
+    this.#out.warn('Patterns behind cells become the color that they look like from afar');
     const share = entryOf(PATTERNS, pattern) ?? (pattern.startsWith('light') ? 0.25 : 0.5), { colors } = this.#out;
     const own = resolveColor(color, colors), behind = background ? resolveColor(background, colors) : WHITE, mix = (i: 0 | 1 | 2): number => behind[i] + (own[i] - behind[i]) * share;
     return { rgb: toHex([mix(0), mix(1), mix(2), 1]) };

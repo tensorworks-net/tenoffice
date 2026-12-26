@@ -74,4 +74,8 @@ export function keptPart({ kept }: Pick<OfficeDocument, 'kept'>, name: string): 
     return undefined;                      // somebody has put something else there
   }
 }
-export const keptParts = ({ kept }: Pick<OfficeDocument, 'kept'>): Readonly<Record<string, KeptPart>> => (kept?.format === 'odf' ? kept.parts : {});
+export function keptParts({ kept }: Pick<OfficeDocument, 'kept'>, warn: (message: string) => void): Readonly<Record<string, KeptPart>> {
+  if (kept?.format === 'odf') return kept.parts;
+  if (Object.values(kept?.parts ?? {}).some(({ type }) => /vbaProject/i.test(type))) warn('Macros of Microsoft Office cannot be written in this format');
+  return {};
+}

@@ -1,6 +1,6 @@
 // Frames of drawings: turned, mirrored, and in groups, whose inner coordinates have a scale of their own.
 import type { Frame } from '../model.ts';
-import { IDENTITY, multiply, rotation, transformPoint, translation, type Matrix } from '../../paint/scene.ts';
+import { IDENTITY, multiply, rotation, transformPoint, translation, type Matrix, type PathCommand, type PathData } from '../../paint/scene.ts';
 
 export interface GroupFrames {
   readonly frame?: Frame;
@@ -44,4 +44,18 @@ export function frameInParent(child: Frame, group: GroupFrames): Frame {
     ...(!flipH !== !outer.flipH && { flipH: true }),
     ...(!flipV !== !outer.flipV && { flipV: true }),
   };
+}
+
+// An outline in other coordinates. Its other tools are in path.ts, which not every document needs.
+export function transformPath(path: PathData, matrix: Matrix): PathData {
+  const at = (x: number, y: number): [number, number] => transformPoint(matrix, x, y);
+  return path.map((command): PathCommand => {
+    switch (command[0]) {
+      case 'M':
+      case 'L': return [command[0], ...at(command[1], command[2])];
+      case 'Q': return ['Q', ...at(command[1], command[2]), ...at(command[3], command[4])];
+      case 'C': return ['C', ...at(command[1], command[2]), ...at(command[3], command[4]), ...at(command[5], command[6])];
+      case 'Z': return command;
+    }
+  });
 }

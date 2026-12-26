@@ -3,13 +3,14 @@ import { entryOf } from '../../../core/entries.ts';
 import { parseRange, parseRanges } from '../../refs.ts';
 import type { Media } from '../../../core/document/document.ts';
 import { Writer } from '../../../core/ole/biff/bytes.ts';
-import type { CellFont, Sheet, SheetTable, Workbook } from '../../model.ts';
+import type { Sheet, SheetTable, Workbook } from '../../model.ts';
 import { writeBackground } from '../bitmap.ts';
 import type { HeaderPictureWriter } from '../header-pictures.ts';
 import { writeHyperlink } from '../hyperlink.ts';
 import { partName, renumberFont } from '../kept.ts';
 import { MACRO_SHEET, RECORD, RecordWriter, WORKSHEET, writeBof } from '../../../core/ole/biff/records.ts';
 import { writeLong } from '../../../core/ole/biff/text.ts';
+import { usualHeight } from '../read/axes.ts';
 import { CellWriter } from './cells.ts';
 import { writeChartSheet } from './charts.ts';
 import { writeConditions, writeValidations } from './conditions.ts';
@@ -34,10 +35,6 @@ export interface SheetTarget extends DrawingTarget {
 }
 
 const MOST_MERGES = 1026;
-
-// How high a row is that says nothing, in points.
-export const usualHeight = ({ size = 10 }: CellFont): number =>
-  (size === 10 ? 12.75 : size === 11 ? 15 : Math.round(size * 1.3 * 4) / 4);
 
 export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): void {
   const { records, workbook, palette, places, styles, links, losses, tableNumber, kept, pivots, headerPictures } = target;

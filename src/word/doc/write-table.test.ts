@@ -126,3 +126,7 @@ it('writes the shading of a table into its cells as well, and knows whose it is'
   const file = Buffer.from(readStream(readCfb(write(createDocument(text(table as never, '')))), 'WordDocument')!);
   expect(file.includes(Buffer.from([0x12, 0xd6, 20, 0, 0, 0, 255, 0xff, 0xfb, 0xcc, 0, 0, 0]))).toBe(true);
 });
+it('writes how wide a table is, and where one stands that is a little above its paragraph', () => {
+  const floating = { x: { relativeTo: 'margin', offset: 10 }, y: { relativeTo: 'paragraph', offset: -0.8 } } as const; // -16 twips is a word: inside
+  expect(tableOf(trip([table([[cell('a')]], { props: { width: { percent: 0.5 }, floating } }), ''])).props).toMatchObject({ width: { percent: 0.5 }, floating: { ...floating, y: { relativeTo: 'paragraph', offset: -0.85 } } });
+});

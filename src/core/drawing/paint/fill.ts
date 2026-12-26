@@ -3,7 +3,7 @@ import { mixLight, resolveColor, type Rgba } from '../../color.ts';
 import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
 import { ellipticalArc } from '../geometry/arc.ts';
-import { transformPath } from '../geometry/path.ts';
+import { transformPath } from '../geometry/transform.ts';
 import type { Fill, GradientFill, ImageFill, Insets } from '../model.ts';
 import { rectPath, rotation, solid, translation, type GradientPaint, type GradientStop, type ImageFilter, type ImageItem, type Item, type Matrix, type Paint, type PathData, type PatternPaint, type Rect } from '../../paint/scene.ts';
 import type { PaintEnvironment } from './environment.ts';

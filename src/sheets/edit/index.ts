@@ -14,6 +14,9 @@ export const editWorkbook = <S = unknown>(workbook: Workbook, options: Omit<Edit
 
 export { SharedWorkbook };
 
+// For somebody alone, and much less to load: nothing that has to do with others is in it.
+export { editWorkbookAlone } from './alone.ts';
+
 // To do what a command says without an editor: `applyAll(workbook, insertLines(workbook, select(0, 'A3'), 'rows').ops)`.
 export { applyAll };
 

@@ -6,7 +6,7 @@ import { attribute, child, elements, isElement, parseXml, xml, type XmlElement }
 import { parseLength } from '../../units.ts';
 import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
 import { isControl } from './controls.ts';
-import { drawnFrom, isEdited } from '../diagram-shapes.ts';
+import { digestOfShapes, drawnFrom, isEdited } from '../diagram-shapes.ts';
 import { NO_FRAME } from '../geometry/transform.ts';
 import type { DrawnDiagram } from '../diagram/write.ts';
 import { dataOf, openDiagram, readContent } from './diagram-data.ts';
@@ -49,7 +49,7 @@ export function readGraphicData(graphic: XmlElement, common: Common, context: Re
     }
     case 'relIds': {
       const diagram: DiagramFrame = { ...common, type: 'diagram', ...readDiagram(content, common.id, context) };
-      return { ...diagram, drawn: drawnFrom(diagram) };
+      return { ...diagram, drawn: { ...drawnFrom(diagram), ...(diagram.shapes?.length && { shapes: digestOfShapes(diagram.shapes) }) } };
     }
     case 'oleObj': return { ...common, type: 'object', ...readObject(content, context) };
     case 'lockedCanvas': {

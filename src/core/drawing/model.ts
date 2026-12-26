@@ -121,6 +121,7 @@ export interface DiagramDrawn {
   readonly size?: { readonly width: number; readonly height: number }; // of the frame, where the file says it there
   readonly parts: Pick<DiagramFrame['parts'], 'layout' | 'style' | 'colors'>;
   readonly content: string;                // a digest of it
+  readonly shapes?: string;                // a digest of what came out: another one means that somebody has changed them since
 }
 
 export interface DiagramContent {

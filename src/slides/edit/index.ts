@@ -5,6 +5,8 @@
 // fitted anew, given `fitting(environment)` of slides/layout, and animations that go with their shapes. HTML and pictures
 // for other programs are in slides/edit/clipboard.
 import { applyAll } from '../../core/document/op.ts';
+import { editAlone, type AloneOptions } from '../../core/edit/alone.ts';
+import type { Editing } from '../../core/edit/editing.ts';
 import { Editor, type EditorOptions } from '../../core/edit/editor.ts';
 import type { Presentation } from '../model.ts';
 import { repair } from './check.ts';
@@ -14,6 +16,10 @@ import { fits } from './fits.ts';
 // that nobody could lay out or write are refused.
 export const editPresentation = <S = unknown>(presentation: Presentation, options?: EditorOptions<Presentation>): Editor<Presentation, S> =>
   new Editor<Presentation, S>(applyAll(presentation, repair(presentation)), { ...options, fits: (place, value) => fits(place, value) && (options?.fits?.(place, value) ?? true) });
+
+// For somebody alone, and much less to load: nothing that has to do with others is in it.
+export const editPresentationAlone = <S = unknown>(presentation: Presentation, options?: AloneOptions): Editing<Presentation, S> =>
+  editAlone<Presentation, S>(applyAll(presentation, repair(presentation)), options);
 
 export {
   addAnimation, animationsOf, moveAnimations, paintAnimations, removeAnimations, setAnimations, setPieces, type Animation, type AnimationChange, type AnimationSelection, type NewAnimation,

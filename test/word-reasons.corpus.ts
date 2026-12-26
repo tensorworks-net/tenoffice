@@ -113,11 +113,15 @@ const linesOn = (page: LaidPage): LineOf[] => allOn(page).flatMap(({ block, inTa
     return [line.height, Math.max(0, ...line.fragments.map(({ height }) => height)), ruleOf(block.format), style?.font.latin ?? '', style?.size ?? 0, inTable ? 1 : 0];
   })));
 
+// The lab has these, but neither Windows nor Office brings them, so nobody knows what Word took instead.
+const FREE = /^(Liberation|DejaVu|Noto|Open Sans|Carlito|Caladea|Roboto|Lato|Source |Ubuntu|Gelasio|Linux Lib|Nimbus|FreeS)/;
+
 // The first that holds, from the surest to the vaguest.
 function reasonOf({ context }: WordLayout, page: LaidPage, right: LaidPage | undefined, by: number | undefined, otherLines: boolean): string {
   const { next } = right ?? page, blocks = allOn(right ?? page), paragraphs = blocks.flatMap(({ block }) => (block.type === 'paragraph' ? [block] : []));
   const has = (test: (format: ParagraphFormat) => boolean): boolean => paragraphs.some(({ format }) => test(format));
   const sorts: string[] = [];
+  if (paragraphs.some(({ layout }) => layout.lines.some(({ fragments }) => fragments.some(({ style }) => FREE.test(style?.font.latin ?? ''))))) sorts.push('fonts Word may not have had');
   if (page.notes.length || page.next?.notes.length) sorts.push('footnotes');
   if (page.bands.some(({ columns }) => columns.some(({ floats }) => floats.length))) sorts.push('floating things');
   if (page.bands.some(({ columns }) => columns.length > 1)) sorts.push('columns');

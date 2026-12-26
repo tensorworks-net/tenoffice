@@ -119,6 +119,23 @@ test('all entries together may only come to so much', () => {
   } finally { setLimits(LIMITS); }
 });
 
+test('an entry that says itself that it is too much is not begun, and one that says less than it is ends where it is too much', () => {
+  const data = writeZip([{ name: 'a', data: bytes('<row/>'.repeat(200_000)) }]), at = find(data, 'PK\x01\x02') + 24;
+  const read = (file: Uint8Array): number => {
+    let length = 0;
+    expect(() => { for (const piece of readZip(file).get('a')!.pieces!()) length += piece.length; }).toThrow('a is too large');
+    return length;
+  };
+  setLimits({ unpacked: 300_000 });
+  try {
+    expect(read(data)).toBe(0);
+    const found = read(patched(data, at, 9, 0, 0, 0));
+    expect(found).toBeGreaterThan(200_000);
+    expect(found).toBeLessThan(500_000);
+  } finally { setLimits(LIMITS); }
+  expect(readZip(patched(data, at, 0, 0, 0, 0xf0)).get('a')!.read()).toHaveLength(1_200_000); // which cannot be
+});
+
 test('entries that lie over each other are not gigabytes', () => {
   const one = writeZip([{ name: '0', data: new Uint8Array(2 ** 25) }]), at = find(one, 'PK\x01\x02'), end = find(one, 'PK\x05\x06'), header = one.subarray(at, end);
   const many = concat(one.subarray(0, at), ...Array.from({ length: 40 }, (_, i) => patched(header, 46, 0x30 + i)), one.subarray(end));

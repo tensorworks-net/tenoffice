@@ -1,7 +1,7 @@
 // Small files that ask for much: by numbers they give, by going round in circles, by being deeper than any call goes.
 // `./dev node tools/fuzz.ts bombs [--files <part of a name>]` sends each through the whole library.
 import {
-  BOX, bytes, chart, docx, drawing, field, formula, GRID, INK, joined, NAMESPACES, nested, odf, ooxml, OOXML, overlapping, p, picture, PICTURES, png, pptx, RECT, rows, shape, sharing, styles, table, times, xlsx,
+  BOX, bytes, chart, docx, drawing, field, formula, GRID, INK, joined, NAMESPACES, nested, odf, ooxml, OOXML, overlapping, p, picture, PICTURES, png, pptx, RECT, rows, saying, shape, sharing, styles, table, times, xlsx,
   type Part,
 } from './files.ts';
 import { paragraph } from '../../src/core/text/text.ts';
@@ -12,6 +12,9 @@ import { createDocument, write as writeWord } from '../../src/word/index.ts';
 const OLD = { xls: await writeSheets(createWorkbook({ sheets: [{ name: 'A', rows: [['x']] }] }), 'xls'), doc: await writeWord(createDocument([paragraph('x')]), 'doc') };
 
 const LONG = 10_000, DEEP = 900, ALL = 1_048_576;
+
+// Some 400 MB
+const unpacked = (): Uint8Array => odf('spreadsheet', `<table:table table:name="A">${'<table:table-row/>'.repeat(2.2e7)}</table:table>`);
 
 const overlapped = (type: string): Uint8Array => overlapping(docx(times(3000, (i) => picture(`m${i}`)), ...Array.from({ length: 3000 }, (_, i): Part =>
   ({ name: `word/media/${1000 + i}.${type}`, id: `m${i}`, data: i === 2999 ? joined(png(9, 9, 8), new Uint8Array(3e7)) : new Uint8Array(1) }))));
@@ -101,6 +104,8 @@ export const BOMBS: Readonly<Record<string, readonly [format: string, make: () =
   'ods-cells': ['ods', () => odf('spreadsheet', '<table:table table:name="A"><table:table-row table:number-rows-repeated="999999999"><table:table-cell table:number-columns-repeated="999999999" office:value-type="string"><text:p>X</text:p></table:table-cell></table:table-row></table:table>')],
   'ods-rows': ['ods', () => odf('spreadsheet', `<table:table table:name="A">${times(LONG, (i) => `<table:table-row table:number-rows-repeated="100"><table:table-cell table:number-columns-repeated="1000" office:value-type="float" office:value="${i}"/></table:table-row>`)}</table:table>`)],
   'ods-spans': ['ods', () => odf('spreadsheet', `<table:table table:name="A">${'<table:table-row><table:table-cell table:number-columns-spanned="16384" table:number-rows-spanned="1048576"><text:p>X</text:p></table:table-cell></table:table-row>'.repeat(5000)}</table:table>`)],
+  'ods-unpacked': ['ods', unpacked],
+  'ods-unpacked-silently': ['ods', () => saying(unpacked(), 2e6)], // read in pieces, as sheets are
   'ods-formula': ['ods', () => odf('spreadsheet', `<table:table table:name="A"><table:table-row><table:table-cell table:formula="of:=${nested(LONG, '(', '1', ')')}"/></table:table-row></table:table>`)],
   'odp-groups': ['odp', () => odf('presentation', `<draw:page>${nested(DEEP, '<draw:g>', '<draw:rect/>', '</draw:g>')}</draw:page>`)],
 

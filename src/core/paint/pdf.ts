@@ -9,7 +9,7 @@ import { Content, type Link, type Shared, spoken } from './pdf/content.ts';
 import { name, type PdfDictionary, PdfFile, type PdfValue, raw, type Ref } from './pdf/file.ts';
 import { metadata } from './pdf/metadata.ts';
 import { rectangle } from './pdf/paint.ts';
-import { type Heading, Structure } from './pdf/structure.ts';
+import { type Heading, Structure, textOf } from './pdf/structure.ts';
 import { PdfFonts } from './pdf/text.ts';
 import type { Page, Scene } from './scene.ts';
 
@@ -36,7 +36,7 @@ export interface OutlineEntry {
 export function toPdf(pages: Iterable<Page>, { images = new Map(), fonts, properties = {}, outline, createCanvas, archive }: PdfOptions = {}): Uint8Array<ArrayBuffer> {
   const file = new PdfFile(), structure = new Structure();
   const shared: Shared = {
-    file, images, createCanvas, structure, fonts: new PdfFonts(file, fonts, archive !== undefined), made: new Map(), archive: archive !== undefined, language: spoken(properties.language),
+    file, images, createCanvas, structure, fonts: new PdfFonts(file, fonts, archive !== undefined), made: new Map(), archive, language: spoken(properties.language),
   };
   const catalog = file.reserve(), root = file.reserve();
   const kids: Ref[] = [], heights: number[] = [];
@@ -90,8 +90,8 @@ const saysAnything = (scene: Scene): boolean => scene.some((item) => item.type =
 
 const PRINTED = 4;                         // flag: without it an annotation is only for the screen
 
-const annotation = ({ bounds, url, anchor }: Link, number: number | undefined): PdfDictionary => ({
-  Type: name('Annot'), Subtype: name('Link'), Rect: rectangle(bounds), Border: [0, 0, 0], F: PRINTED, StructParent: number, Contents: url,
+const annotation = ({ bounds, url, anchor, element }: Link, number: number | undefined): PdfDictionary => ({
+  Type: name('Annot'), Subtype: name('Link'), Rect: rectangle(bounds), Border: [0, 0, 0], F: PRINTED, StructParent: number, Contents: url ?? ((element && textOf(element)) || undefined),
   ...url === undefined ? { Dest: anchor } : { A: { S: name('URI'), URI: url } },
 });
 

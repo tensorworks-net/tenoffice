@@ -1,12 +1,13 @@
 // Charts embedded in documents beside the pictures that Excel or Microsoft Graph made of them, which every embedded
 // object has. For charts of old files these are the only word we have from Office on how they look.
 //
-//   ./dev long node tools/charts/previews.ts [doc|ppt|docx|pptx]… [part of a path]… [--sample 100] [--worst 24] [--seed 1] [--name previews] [--texts]
+//   ./dev long node tools/charts/previews.ts [doc|ppt|docx|pptx]… [part of a path]… [--sample 100] [--worst 24] [--seed 1] [--name previews] [--width 620] [--texts]
 //
 // With --texts it prints instead what only one of the two has written, which finds scales, formats and names that differ;
 // and all texts with their places and sizes go to <name>.json, with the charts themselves.
 //
-// → ~/tenoffice/tmp/charts/<name>-1.png…: ours, Office's, the least alike first.
+// → ~/tenoffice/tmp/charts/<name>-1.png…: ours, Office's, the least alike first. Those that are wider than --width are
+// scaled down, which makes thin lines pale: these are to be judged with a --width that is large enough.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -54,7 +55,7 @@ function* first(documents: readonly CorpusDocument[], count: number): Generator<
 }
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-  sample: { type: 'string', default: '100' }, worst: { type: 'string', default: '24' }, seed: { type: 'string', default: '1' }, name: { type: 'string', default: 'previews' }, texts: { type: 'boolean' },
+  sample: { type: 'string', default: '100' }, worst: { type: 'string', default: '24' }, seed: { type: 'string', default: '1' }, name: { type: 'string', default: 'previews' }, width: { type: 'string', default: '620' }, texts: { type: 'boolean' },
 } });
 const FORMATS = ['doc', 'ppt', 'docx', 'pptx'], SCALE = 1.5, PER_SHEET = 8, MOST_IN_ONE = 3;
 const formats = positionals.filter((one) => FORMATS.includes(one)), names = positionals.filter((one) => !FORMATS.includes(one));
@@ -113,7 +114,7 @@ if (values.texts) {
 }
 pairs.sort((a, b) => a.like - b.like);
 for (let sheet = 0; sheet * PER_SHEET < Math.min(pairs.length, Number(values.worst)); sheet++) {
-  const shown = pairs.slice(sheet * PER_SHEET, (sheet + 1) * PER_SHEET), width = 620, scaleOf = ({ ours }: { readonly ours: Picture }): number => Math.min(1, width / ours.width);
+  const shown = pairs.slice(sheet * PER_SHEET, (sheet + 1) * PER_SHEET), width = Number(values.width), scaleOf = ({ ours }: { readonly ours: Picture }): number => Math.min(1, width / ours.width);
   const { canvas: picture, context } = canvas((width + 6) * 2, shown.reduce((sum, pair) => sum + pair.ours.height * scaleOf(pair) + 18, 0), '#ddd');
   let y = 0;
   for (const pair of shown) {

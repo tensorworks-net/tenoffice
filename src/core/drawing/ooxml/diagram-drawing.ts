@@ -20,8 +20,6 @@ export function readDrawn(drawing: XmlElement, parts: DiagramColors, id: string,
   return readDrawings(tree && withTextColors(tree, parts), { ...context, ids: new ShapeIds(drawing, `${id}/`, names) });
 }
 
-export const boxOf = ({ id }: Pick<Drawing, 'id'>): string => id.slice(id.indexOf('/') + 1);
-
 const NAMELESS = { id: 0, name: '' };
 
 // `place`: where its text is, which every shape there says.

@@ -11,14 +11,14 @@ import { changeFor } from '../../text/edit/apart.ts';
 import { difference } from '../../text/edit/delete.ts';
 import { textLength, type RichText } from '../../text/text.ts';
 import { textApart } from '../backdrop.ts';
-import { digestOf, drawnFrom, isEdited } from '../diagram-shapes.ts';
+import { boxOf, digestOf, digestOfShapes, drawnFrom, isEdited } from '../diagram-shapes.ts';
 import type { Presets } from '../geometry/presets.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
 import { NO_FRAME } from '../geometry/transform.ts';
 import type { DiagramContent, DiagramFrame, Drawing, Frame, Group } from '../model.ts';
 import { withShape } from '../ooxml/diagram-boxes.ts';
 import { openDiagram, openPart, pointsOf, readContent, textOf, withChanges, withText, type OpenDiagram } from '../ooxml/diagram-data.ts';
-import { boxOf, DRAWN_KEYS, LOOK_KEYS, readDrawn, withShapes, type ShapeChange, type ShapeKey } from '../ooxml/diagram-drawing.ts';
+import { DRAWN_KEYS, LOOK_KEYS, readDrawn, withShapes, type ShapeChange, type ShapeKey } from '../ooxml/diagram-drawing.ts';
 import { pointsShown } from './showing.ts';
 
 type AllMedia = Readonly<Record<string, Media>>;
@@ -29,8 +29,6 @@ export interface Settled {
   readonly isPart?: true;                  // something was changed that is lost
 }
 
-const untouched = new WeakMap<readonly Drawing[], string>(); // the shapes that were found to be as in the file, and of which diagram
-
 // For who lays it out: the diagram, and the media with those it has come to need.
 export function settledDiagram(diagram: DiagramFrame, media: AllMedia): readonly [DiagramFrame, AllMedia] {
   const { drawing, media: more } = settle(diagram, media);
@@ -39,21 +37,18 @@ export function settledDiagram(diagram: DiagramFrame, media: AllMedia): readonly
 
 // The same diagram if nothing was changed on its shapes. `frame`: where it is, if it does not say it itself.
 export function settle(diagram: DiagramFrame, media: AllMedia, { frame = diagram.frame, presets }: { readonly frame?: Frame | undefined; readonly presets?: Presets } = {}): Settled {
-  const { id, shapes, parts } = diagram, name = `${id} ${parts.drawing}`;
-  if (!shapes?.length || untouched.get(shapes) === name) return { drawing: diagram };
-  const drawing = openPart(parts.drawing, media);
+  const { shapes, parts, drawn } = diagram;
+  if (!shapes?.length || (drawn?.shapes !== undefined && drawn.shapes === digestOfShapes(shapes))) return { drawing: diagram };
+  const drawing = openPart(parts.drawing, media), id = /^([^/]+)\//.exec(shapes[0]!.id)?.[1] ?? diagram.id; // the id that it had when they got theirs
   if (!drawing.root) return { drawing: diagram };
   // The colors and the layout that the shapes were read with: the diagram may have been given others since.
-  const open = openDiagram(diagram, media), { layout, colors } = diagram.drawn ? openDiagram({ parts: diagram.drawn.parts }, media).parts : open.parts;
+  const open = openDiagram(diagram, media), { layout, colors } = drawn ? openDiagram({ parts: drawn.parts }, media).parts : open.parts;
   const before = readDrawn(drawing.root, { data: open.parts.data, layout, colors }, id, drawing.read);
-  if (equal(before, shapes)) {
-    untouched.set(shapes, name);
-    return { drawing: diagram };
-  }
+  if (equal(before, shapes)) return { drawing: diagram };
 
   const { changes, others } = changesOf(before, shapes), base = readContent(open.parts.data, open.read);
-  const hasNewContent = diagram.drawn ? isEdited(diagram) : diagram.content !== undefined && digestOf(diagram.content) !== digestOf(base);
-  const said = open.parts.data && sayInData(diagram, open.parts.data, base, [...changes.values()], open, media);
+  const hasNewContent = drawn ? isEdited(diagram) : diagram.content !== undefined && digestOf(diagram.content) !== digestOf(base);
+  const said = open.parts.data && sayInData({ ...diagram, id }, open.parts.data, base, [...changes.values()], open, media);
   if (!hasNewContent && (others || !said || said.isPart)) return { drawing: ordinary(diagram, shapes, frame, presets) };
   if (!said) return { drawing: diagram, isPart: true };
 
@@ -70,7 +65,7 @@ export function settle(diagram: DiagramFrame, media: AllMedia, { frame = diagram
     return { drawing: anew, media: added, ...((others || said.isPart) && { isPart: true }) };
   }
   const settled = { ...next, parts: { ...next.parts, drawing: add('drawing', drawing.changed(withShapes(drawing.root, changes, drawing.write))) } };
-  return { drawing: { ...settled, ...(diagram.drawn && { drawn: drawnFrom(settled) }) }, media: added };
+  return { drawing: { ...settled, ...(drawn && { drawn: { ...drawnFrom(settled), shapes: digestOfShapes(shapes) } }) }, media: added };
 }
 
 // ---- what is not as it was ----
@@ -104,7 +99,7 @@ interface Said {
 }
 type Change = (point: XmlElement) => XmlElement;
 
-const NOTHING: RichText = { blocks: [{ type: 'paragraph', props: {}, content: [] }] }, TEXT_KEYS = ['body', 'listStyle'] as const, BOX_KEYS: readonly ShapeKey[] = ['frame', 'geometry', 'style', ...LOOK_KEYS];
+const NOTHING: RichText = { blocks: [{ type: 'paragraph', props: {}, content: [] }] }, BOX_KEYS: readonly ShapeKey[] = ['frame', 'geometry', 'style', ...LOOK_KEYS];
 
 function sayInData(diagram: DiagramFrame, data: XmlElement, base: DiagramContent, all: readonly ShapeChange[], { read, write }: OpenDiagram, media: AllMedia): Said {
   const ofText = all.filter(({ keys }) => keys.has('text')), shown = ofText.length ? pointsShown({ ...diagram, content: base }, media) : new Map<string, readonly string[]>();

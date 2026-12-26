@@ -230,11 +230,12 @@ export function framePosition(anchors: number, x: number, y: number): readonly [
   ];
 }
 export function frameNumbers(x: AnchorPosition | undefined, y: AnchorPosition | undefined): { readonly anchors: number; readonly x: number; readonly y: number } {
-  const distance = (offset: number): number => { const twips = Math.round(offset * 20); return twips >= 0 ? twips + 1 : twips; };
+  // A distance that would be a word is one twip further.
+  const distance = (offset: number, places: typeof PLACES_X): number => { const twips = Math.round(offset * 20); return twips >= 0 ? twips + 1 : places.read(twips) ? twips - 1 : twips; };
   return {
     anchors: ((ACROSS.write(x?.relativeTo) ?? 0) << 6) | ((DOWN.write(y?.relativeTo) ?? 0) << 4),
-    x: PLACES_X.write(x?.align) ?? (x?.offset === undefined ? 0 : distance(x.offset)),
-    y: PLACES_Y.write(y?.align) ?? (y?.offset === undefined ? 0 : distance(y.offset)),
+    x: PLACES_X.write(x?.align) ?? (x?.offset === undefined ? 0 : distance(x.offset, PLACES_X)),
+    y: PLACES_Y.write(y?.align) ?? (y?.offset === undefined ? 0 : distance(y.offset, PLACES_Y)),
   };
 }
 

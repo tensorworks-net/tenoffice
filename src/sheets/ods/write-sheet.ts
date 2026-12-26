@@ -153,10 +153,5 @@ function grouped(items: readonly Item[], group: string, titles: Span | undefined
 
 // ---- protection ----
 
-const ALLOWED = [
-  ['select-protected-cells', 'selectLockedCells'], ['select-unprotected-cells', 'selectUnlockedCells'], ['insert-columns', 'insertColumns'], ['insert-rows', 'insertRows'], ['delete-columns', 'deleteColumns'], ['delete-rows', 'deleteRows'],
-  ['use-autofilter', 'autoFilter'], ['use-pivot', 'pivotTables'],
-] as const;
-
 const writeProtection = ({ allowed }: NonNullable<Sheet['protection']>): XmlElement =>
-  xml('loext:table-protection', Object.fromEntries(ALLOWED.filter(([, ours]) => allowed.includes(ours)).map(([theirs]) => [`loext:${theirs}`, 'true'])));
+  xml('loext:table-protection', Object.fromEntries(Object.entries(ALLOWED).filter(([, ours]) => allowed.includes(ours)).map(([theirs]) => [`loext:${theirs}`, 'true'])));

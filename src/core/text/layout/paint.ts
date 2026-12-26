@@ -4,6 +4,7 @@ import { rectPath, translation, type Item, type Paint, type PathCommand, type Re
   type Stroke } from '../../paint/scene.ts';
 import type { Fragment, FragmentPart, Line, ParagraphLayout, TextStyle } from '../layout.ts';
 import type { UnderlineStyle } from '../properties.ts';
+import { standingOf } from '../unicode/vertical.ts';
 import { familyFor, graphemes } from './characters.ts';
 
 // The scene of a paragraph whose top left is at (x, y), or of some of its lines.
@@ -87,7 +88,7 @@ const blank = ({ x: left, baseline, width, style, font = { family: familyFor(sty
   ({ type: 'text', x: x + left, y: y + baseline, text: ' ', font, width, ...(style.language && { language: style.language }) });
 
 function content(fragment: Fragment, line: Line, x: number, y: number, fill = fragment.style.fill): Item[] {
-  const { kind, text, drawn = text, font, style, width, leader } = fragment, left = x + fragment.x, baseline = y + fragment.baseline;
+  const { kind, text, drawn = text, font, style, language = style.language, width, leader } = fragment, left = x + fragment.x, baseline = y + fragment.baseline;
   if (leader && font) return [{ type: 'text', x: left + width - leader.width, y: baseline, text: leader.text, font,
     fill: style.fill, width: leader.width }];
   if (fragment.scene) return [{ type: 'group', items: fragment.scene, transform: translation(left, y + fragment.y) }];
@@ -99,7 +100,7 @@ function content(fragment: Fragment, line: Line, x: number, y: number, fill = fr
     type: 'text', font, fill, ...(style.stroke && { stroke: style.stroke }),
     ...(fragment.features?.length && { features: fragment.features }),
     ...(style.scale !== undefined && style.scale !== 1 && { scale: style.scale }),
-    ...(style.language && { language: style.language }),
+    ...(language && { language }),
     ...(kind === 'text' && fragment.start === fragment.end && { means: '\u00ad' }), // a hyphen because the line ends
   } as const;
   const items: Item[] = fragment.parts ? together(fragment, fragment.parts, common, left, y)
@@ -114,19 +115,23 @@ function content(fragment: Fragment, line: Line, x: number, y: number, fill = fr
 }
 
 // Letters that stand upright in a line that runs down the page. The scene will be turned a quarter clockwise, so each is
-// turned back about the middle of its place.
-function upright(fragment: Fragment, common: Pick<Extract<Item, { type: 'text' }>, 'type' | 'font' | 'fill'>, left: number,
+// turned back about the middle of its place. Brackets and dashes stay turned, and commas change to the other corner.
+function upright(fragment: Fragment, common: Pick<Extract<Item, { type: 'text' }>, 'type' | 'font' | 'fill' | 'language'>, left: number,
   y: number): Item[] {
   const letters = [...graphemes(fragment.text!)], { letterWidths = [], font } = fragment, step = fragment.width / letters.length;
   const { ascent, descent } = fragment.metrics!, middle = y + fragment.y + fragment.height / 2;
   return letters.map((text, i) => {
-    const width = letterWidths[i] ?? font!.size;
+    const width = letterWidths[i] ?? font!.size, { turned, right = 0, up = 0 } = standingOf(text, common.language), { size } = font!;
+    if (turned) return { ...common, text, x: left + (i + 0.5) * step - width / 2, y: middle + MIDDLE * size, width };
     return {
       type: 'group', transform: [0, -1, 1, 0, left + (i + 0.5) * step, middle] as const,
-      items: [{ ...common, text, x: -width / 2, y: (ascent - descent) / 2, width }],
+      items: [{ ...common, text, x: -width / 2 + right * size, y: (isWide(text) ? MIDDLE * size : (ascent - descent) / 2) - up * size, width }],
     };
   });
 }
+
+const MIDDLE = 0.38;                       // of the squares that letters of East Asia are drawn in, over the baseline
+const isWide = (letter: string): boolean => letter >= '\u2e80';
 
 // Letters that take one place, each part of them where it belongs.
 function together(fragment: Fragment, parts: readonly FragmentPart[], common: Pick<Extract<Item, { type: 'text' }>, 'type' | 'font' | 'fill'>, left: number, y: number): Item[] {

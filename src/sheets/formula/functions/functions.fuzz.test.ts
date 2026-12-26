@@ -8,7 +8,7 @@ import { isError, Matrix, type Value } from '../values.ts';
 import { findFunction, functionNames, loadFunctions } from './index.ts';
 import { fewestArguments, mostArguments } from '../signature.ts';
 
-const RUNS = Number(process.env['FUZZ'] ?? 2), FIRST = Number(process.env['SEED'] ?? 1), SLOW = 5000; // milliseconds, on a busy server
+const RUNS = Number(process.env['FUZZ'] ?? 2), FIRST = Number(process.env['SEED'] ?? 1), SLOW = 5000; // milliseconds
 
 const CELLS: Entries = {
   A1: 1, A2: 2.5, A3: -3, A4: 0, A5: 1e10, A6: 'x', A7: true, B1: 45000, B2: 45100, B3: 45400.5, B4: '2024-05-06', B5: { error: '#N/A' }, B6: '12', B7: '',
@@ -23,6 +23,9 @@ const ARGUMENTS = [
 
 // Some functions count up to a number that they are given.
 const NUMBERS = ['0.001', '0.5', '1', '45000', '1E+7', '99999999', '1E+9', '2147483648', '1E+15', '1E+300', '1E-300', '-1E+9'];
+
+// Of the processor, not on the clock: a busy server is no slow function.
+const clock = (): number => process.cpuUsage().user / 1000;
 
 const callOf = (name: string, dice: Dice): string => {
   const definition = findFunction(name)!, fewest = fewestArguments(definition), most = Math.min(mostArguments(definition), fewest + 5);
@@ -46,9 +49,9 @@ test(`each function ${RUNS} times`, { timeout: 60_000 + RUNS * 5000 }, async () 
   await calculation.finish();
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     for (const [i, name] of functionNames().entries()) {
-      const formula = callOf(name, random(seed * 1000 + i)), start = performance.now();
+      const formula = callOf(name, random(seed * 1000 + i)), start = clock();
       try {
-        const problem = problemOf(calculation.evaluate(formula, at)), took = performance.now() - start;
+        const problem = problemOf(calculation.evaluate(formula, at)), took = clock() - start;
         if (problem) problems.push(`${formula} ${problem}`);
         if (took > SLOW) problems.push(`${formula} takes ${Math.round(took)} ms`);
       } catch (error) {

@@ -28,6 +28,7 @@ export type Op = SetOp | ListOp | MoveOp | TextOp | EditOp;
 // A value with an edit language of its own, such as the grid of a sheet. It is immutable, like everything else.
 export interface Editable<E = unknown> {
   edited(edit: E): Editable<E>;
+  inverse?(edit: E): E | undefined;        // the edit that takes this one back, if there is one. Else all of it is put back
 }
 
 const isEditable = (value: unknown): value is Editable => typeof (value as Editable | null)?.edited === 'function';

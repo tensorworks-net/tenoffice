@@ -19,9 +19,9 @@ export async function clipboardWriter(): Promise<(fragment: WordDocument) => Cli
   const [{ writeFragment: writeHtml }, { writeFragment: writeRtf }, { plainLines }] = await Promise.all([import('../../html/write.ts'), import('../../rtf/write.ts'), import('../../text/write.ts')]);
   return (fragment) => {
     const { body } = fragment, last = body.blocks.at(-1), isTable = body.blocks.every((block) => !isParagraph(block));
-    copied = { mark: `<meta name="tenoffice" content="${newGuid()}">`, fragment: writeFragment(fragment) };
+    copied = { mark: `<!--tenoffice ${newGuid()}-->`, fragment: writeFragment(fragment) };
     return {
-      [FRAGMENT_TYPE]: copied.fragment, 'text/html': copied.mark + writeHtml(fragment) + (isParagraph(last) && last.open ? '' : ENDED), 'text/rtf': new TextDecoder().decode(writeRtf(fragment, body)), // it is all ASCII
+      [FRAGMENT_TYPE]: copied.fragment, 'text/html': writeHtml(fragment) + copied.mark + (isParagraph(last) && last.open ? '' : ENDED), 'text/rtf': new TextDecoder().decode(writeRtf(fragment, body)), // it is all ASCII
       'text/plain': isTable ? plain(body) : plainLines(fragment, body).join('\n'),
     };
   };

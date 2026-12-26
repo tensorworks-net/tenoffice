@@ -36,7 +36,11 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [~] Full-width punctuation gives up some of its empty half when a letter more fits into the line for it (`characterSpacingControl`), unless the document's own East Asian language is not one (seen in one file). No document says how Word decides this; the rule was found by comparing with the 42 lines in 8 files that Word marked, of which 26 begin right, 13 without it. Those that are wrong have many digits or Latin letters
 - [x] Superscript makes no line higher: three text boxes Word had fitted to their text (all in one document) have exactly the height without it. Subscript does; nothing says whether that is right
 - [x] Heights of plain lines are not rounded: text boxes of two to six lines show that Word only rounds their sum
-- [~] Heights of lines with a multiple (1.08, 1.15) are not rounded either, though Word seems to do something there. Five ways of rounding to twips were tried on 322 files, and none is better: rounding down, the most likely, puts two files right and two others wrong. On the pages that say something about it Word's lines are at most 0.05 points higher than ours and at most 0.07 lower
+- [x] Heights of lines with a multiple (1.08, 1.15) are not rounded either. In the metafiles that Word saves as thumbnails, where every line stands where Word has put it, whole pages of such lines agree with ours. Rounding to the nearest twip fits these equally well, so which of the two Word does is not known; rounding down is ruled out
+- [x] A space beside a letter of East Asia is half as wide as such a letter, if the document wants it (`balanceSingleByteDoubleByteWidth`); two spaces between Latin words stay as they are. Both seen in Word's thumbnails, each in one file
+- [x] Boxes that can be ticked in forms
+- [~] The word that hyphenation would divide at the bottom of a page: with `useWord2013TrackBottomHyphenation` its whole line goes to the next page, as Word 2013 has it. Word 2016 takes only the word there, which is not done
+- [-] `usePrinterMetrics`: widths and heights would be those of a printer that is not known (in the one file seen, 12.0 instead of 11.5 for a line of Arial 10)
 - [x] Borders and shading, joined for equal neighbors, with a line between, the bar
 - [x] Frames and drop caps, in the text and in the margin, with text around them
 - [x] Hidden text and hidden paragraph marks
@@ -46,13 +50,15 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 - [x] Column widths: fixed; from the saved grid; fitted to the content when words would be broken; percent; what cells ask for
 - [x] Spans, vertical merges (also across pages), columns left out before and after a row
-- [x] Row heights: at least (the border above comes on top, as Word does it), exact (what does not fit is cut off); hidden rows
+- [x] Row heights: at least (the border above comes on top, as Word does it), exact (what does not fit is cut off); hidden rows. Below compatibility mode 15 the margins above and below come on top too, for exact heights the one below; so in eight files with Word's thumbnails
+- [x] Lines thinner than half a point take no height (not in documents from OpenDocument)
+- [x] The space below the last paragraph of a cell has to go in too where a row is broken
 - [x] Cell margins, cell spacing, vertical alignment, shading, conditional formats
 - [x] Which border wins between two cells, by the corrected rules of [MS-OI29500] 2.1.169; diagonal borders as plain lines
 - [x] Header rows on every page, together at least where they begin; rows that break across pages, and that may not. Widow control in cells from Word 2013 on
 - [x] Tables in cells, alignment, indents, right-to-left tables
 - [x] Below compatibility mode 15 tables stand out by the margins of their cells on both sides, and percentages are of that width (so in 114 of 117 grids that Word saved); tables in cells do not. LibreOffice leaves some of them (Aspose's Tables.docx) where newer ones are
-- [x] Tables that float, in headers too, with their footnotes, and across pages: the next part is at the top of the page, unless `doNotBreakWrappedTables`
+- [x] Tables that float, in headers too, with their footnotes, and across pages: the next part is at the top of the page, unless `doNotBreakWrappedTables`. In mode 15 their borders stand within their place, below that half of the outer ones reaches out of it
 - [x] Header rows of tables that float are repeated, as Word does it today. It did not up to 2016: two files saved by it break accordingly, three by newer ones the other way
 - [x] Text beside the first part of such a table if the document wants it (`allowTextAfterFloatingTableBreak`), else beside the last part
 - [x] Text that runs down and up in cells; letters of East Asia stay upright in `tbRl`, and in the cells of a section that runs down

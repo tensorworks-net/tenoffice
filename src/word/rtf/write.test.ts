@@ -31,9 +31,10 @@ test('letters stay letters in a font that the document calls one of symbols by m
 });
 
 test('letters stay letters beside signs of a symbol font', () => {
+  // In one that has the name of a symbol font they look like its signs, and come back as these.
   const symbol = { font: { symbol: 'Symbol' } }, named = { font: { latin: 'Symbol', other: 'Symbol', symbol: 'Symbol' } }, content = (props: CharacterProps): readonly Inline[] => contentAgain(run('ab\uf0b7\t\uf061c', props));
   expect(content(symbol)).toEqual([run('ab'), run('\uf0b7\t\uf061', symbol), run('c')]);
-  expect(content(named).map(({ text }) => text)).toEqual(['ab', '\uf0b7\t\uf061', 'c']);
+  expect(content(named).map(({ text }) => text).join('')).toBe('\uf061\uf062\uf0b7\t\uf061\uf063');
 });
 
 test('formatting of characters', () => {

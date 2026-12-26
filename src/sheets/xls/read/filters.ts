@@ -2,11 +2,13 @@
 // own. What Excel 2007 added to both (lists of values, dates, colors) comes in records behind the old ones.
 import type { AutoFilter, CellFormat, Comparison, FilterColumn, Scalar, SheetTable, SortState } from '../../model.ts';
 import { generalText } from '../../number/index.ts';
+import type { Grid } from '../../grid.ts';
 import { rangeName } from '../../refs.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import type { Links } from '../../biff/formula/read.ts';
 import { DATE_GROUPS, DYNAMIC_FILTERS, FILTER_COMPARISONS, ICON_SETS, SORT_BY, TOTALS } from '../../biff/rules.ts';
 import { cellError, fromRk } from '../../../core/ole/biff/values.ts';
+import { CALCULATED, columnFormula } from '../columns.ts';
 import { readExtended } from '../differential.ts';
 import { RECORD, type Records } from '../../../core/ole/biff/records.ts';
 import type { Context, Handlers } from './context.ts';
@@ -19,6 +21,7 @@ type Table = Mutable<Omit<SheetTable, 'columns' | 'filter'>>
   & {
     readonly columns: Mutable<SheetTable['columns'][number]>[];
     readonly filters: Record<number, FilterColumn>;
+    readonly calculated: number[];         // the columns that have a formula
     hasFilter: boolean
   };
 
@@ -29,7 +32,7 @@ const textOf = (value: Scalar | undefined): string =>
 export function filterHandlers(
   sheet: SheetDraft, context: Context, links: Links, reader: LinkReader, differentials: readonly CellFormat[],
   filterRange: () => string | undefined,
-): Handlers & { readonly end: () => void } {
+): Handlers & { readonly end: (grid: Grid) => void } {
   const { text } = context, tables: Table[] = [], columns: Record<number, FilterColumn> = {};
   let isFiltered = false, filterSort: SortState | undefined;
 
@@ -131,7 +134,8 @@ export function filterHandlers(
     if (flags & 0x100000) text.long(from);
     const table: Table = {
       id: String(id), name, range: rangeName({ top, bottom, left, right }), ...(!header && { header: false }),
-      ...(totals && { totals: true }), columns: [], filters: {}, hasFilter: (flags & 2) !== 0,
+      ...(totals && { totals: true }), columns: [], filters: {}, calculated: [],
+      hasFilter: (flags & 2) !== 0,
     };
     if (isSingle) return;                  // one cell that is tied to an XML file
     tables.push(table);
@@ -144,6 +148,7 @@ export function filterHandlers(
     const totals = totalSize ? readExtended(from.sub(totalSize)) : undefined;
     const data = insertSize ? readExtended(from.sub(insertSize)) : undefined;
     table.columns.push(column);
+    if (flags & CALCULATED) table.calculated.push(index);
     if (total) column.totalsFunction = total;
     if (totals || data) column.formats = { ...(data && { data }), ...(totals && { totals }) };
     if (table.hasFilter) {
@@ -194,12 +199,18 @@ export function filterHandlers(
     [RECORD.Feature11]: readTable,
     [RECORD.Feature12]: readTable,
     [RECORD.List12]: readTableMore,
-    end: () => {
+    end: (grid) => {
+      for (const table of tables) {
+        for (const at of table.calculated) {
+          const formula = columnFormula(grid, table, at);
+          if (formula !== undefined) table.columns[at]!.formula = formula;
+        }
+      }
       const range = isFiltered ? filterRange() : undefined;
       const some = (filters: Record<number, FilterColumn>): Pick<AutoFilter, 'columns'> =>
         (Object.keys(filters).length ? { columns: filters } : {});
       if (range) sheet.filter = { range, ...some(columns), ...(filterSort && { sort: filterSort }) };
-      if (tables.length) sheet.tables = tables.map(({ filters, hasFilter, totals, ...table }) => ({
+      if (tables.length) sheet.tables = tables.map(({ filters, hasFilter, calculated, totals, ...table }) => ({
         ...table, ...(totals && { totals }),
         ...(hasFilter && { filter: { range: totals ? withoutLast(table.range) : table.range, ...some(filters) } }),
       }));

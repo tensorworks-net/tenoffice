@@ -171,7 +171,7 @@ export class PageWalker {
     if (style !== undefined && entryOf(this.named.styles, style)?.type === 'character') character = { ...character, style };
     if ((name === 'ins' || name === 'del') && (attributes.datetime || /^mailto:/i.test(attributes.cite ?? ''))) character = { ...state.character, [name === 'ins' ? 'inserted' : 'deleted']: revisionOf(attributes) };
     const inner = { ...state, styled, character }, isSeen = !this.#fields.isTaking;
-    if (tabs && isSeen) { flow.around = state.around; flow.characters('\t'.repeat(Math.min(20, Number.parseInt(tabs, 10) || 1)), character); return; }
+    if (tabs && isSeen) { flow.around = state.around; flow.characters('\t'.repeat(Math.max(1, Math.min(20, Number.parseInt(tabs, 10) || 1))), character); return; }
     if (spaces === 'yes' && isSeen) { flow.around = state.around; flow.characters(textContent(element).replace(/[\u00a0\s]/g, ' '), character); return; }
     if (special === 'footnote' || special === 'line-break') return;
     this.#name(attributes.id, 'id');

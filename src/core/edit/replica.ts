@@ -425,9 +425,9 @@ export class Replica<D> {
       if (other === client) continue;
       const known = this.#history.knownTo(client, other);
       for (let i = theirs.length - 1; i >= 0 && theirs[i]!.by.seq > known; i--) {
-        const mark = theirs[i]!, [from, to] = mark.op.format;
+        const mark = theirs[i]!;
         place ??= sequence.orderOf([client, counter]);
-        if (sequence.orderOf(from) < place && place < sequence.orderOf(to)) {
+        if (isWithin(sequence, mark.op.format, place)) {
           for (const part of [...sequence.covering([client, counter, opLength(op)])]) this.#addFormat(order, part, mark);
         }
       }
@@ -471,14 +471,14 @@ export class Replica<D> {
     const mark: Mark = { by, id, op }, marks = order.marks.get(by.client);
     if (marks) marks.push(mark);
     else order.marks.set(by.client, [mark]);
-    for (const run of order.sequence.between(...op.format)) this.#addFormat(order, run, mark);
+    for (const { run, index } of order.sequence.between(op.format)) this.#addFormat(order, run, mark, index);
   }
 
-  #addFormat(order: Order, run: ItemRun, { by, id, op: { props = {}, paragraph = {} } }: Mark): void {
+  #addFormat(order: Order, run: ItemRun, { by, id, op: { props = {}, paragraph = {} } }: Mark, index?: number): void {
     const { sequence } = order, known = run.state?.formats;
     // What it looked like before anyone formatted it has to be remembered for each property, so a run is divided where
     // that differs, and where only a part of it is paragraph marks.
-    const pieces = order.elements.pieces(run.value ?? this.#contentOf(order, run));
+    const pieces = order.elements.pieces(run.value ?? this.#contentOf(order, run, index));
     const keysOf = (piece: Look): string[] =>
       [...Object.keys(props), ...(piece.paragraph ? Object.keys(paragraph).map((key) => `¶${key}`) : [])];
     const birth = (piece: Look): unknown[] => keysOf(piece).map((key) => (known?.has(key) ? null : [key, valueIn(piece, key)]));
@@ -502,8 +502,8 @@ export class Replica<D> {
     }
   }
 
-  #contentOf({ owner, sequence, elements }: Order, run: ItemRun): unknown {
-    const { holder, path } = this.#names.locate(owner), at = sequence.indexOf(run);
+  #contentOf({ owner, sequence, elements }: Order, run: ItemRun, at = sequence.indexOf(run)): unknown {
+    const { holder, path } = this.#names.locate(owner);
     return elements.slice(get(holder.value, path), at, at + run.length);
   }
 
@@ -519,7 +519,7 @@ export class Replica<D> {
         const order = this.#order(op.object), { sequence, moved } = order;
         this.#behind.add(order);
         if ('format' in op) {
-          for (const run of sequence.between(...op.format)) {
+          for (const { run } of sequence.between(op.format)) {
             const keys = [...(run.state?.formats ?? [])]
               .filter(([, entries]) => entries.some(({ by }) => by === target))
               .map(([key]) => key);
@@ -639,4 +639,15 @@ export interface Anchor {
 export function newClient(): number {
   const [high, low] = crypto.getRandomValues(new Uint32Array(2));
   return (high! & 0xfffff) * 2 ** 32 + low! || 1;
+}
+
+// Whether a place, as `orderOf` has it, is between the two elements of one of these pairs.
+function isWithin(sequence: Sequence<unknown>, pairs: readonly Id[], place: number): boolean {
+  let low = 0, high = pairs.length / 2;    // how many begin before it
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (sequence.orderOf(pairs[middle * 2]!) < place) low = middle + 1;
+    else high = middle;
+  }
+  return low > 0 && place < sequence.orderOf(pairs[low * 2 - 1]!);
 }

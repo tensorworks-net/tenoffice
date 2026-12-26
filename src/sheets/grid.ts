@@ -165,6 +165,11 @@ export class Grid implements Editable<GridEdit> {
       ('insert' in edit ? grid.#moved(edit.insert, at, at, count) : grid.#moved(edit.delete, at, at + count, -count)), this);
   }
 
+  // For cells, for these are what is mostly edited. What moves lines may push some off the sheet.
+  inverse(edit: GridEdit): GridEdit | undefined {
+    return 'cells' in edit ? { cells: edit.cells.map(([row, column]) => [row, column, this.cell(row, column) ?? null]) } : undefined;
+  }
+
   // What is before `at` stays, and what is from `from` on moves.
   #moved(what: 'rows' | 'columns', at: number, from: number, by: number): Grid {
     const parts = this.#parts;

@@ -44,7 +44,8 @@ export function readMetro(blob: Uint8Array, pictures: ArtPictures, textBox?: (co
 function read(root: XmlElement, context: ReadContext, depth = 0): Drawing | undefined {
   if (root.name === 'mc:AlternateContent') return readAlternates(root, context)[0];
   if (localName(root) === 'E2oFrame') return readFrameDrawing({ ...root, name: 'p:graphicFrame' }, context); // the same under another name
-  const found = readDrawing(root, context);
+  // So is a connector, but for what it begins with.
+  const found = readDrawing(root.name === 'p:sp' && child(root, 'p:nvCxnSpPr') ? { ...root, name: 'p:cxnSp' } : root, context);
   if (found) return found;
   if (/^(anchor|object|\w+Anchor)$/.test(localName(root)) && depth < 3) { // Excel has the shape in its anchor
     for (const element of elements(root)) {

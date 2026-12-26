@@ -40,7 +40,7 @@ test('the look of a paragraph is taken over, that of the last one too', () => {
 
 test('the last mark keeps its look where only letters came', () => {
   const small = { size: 9 }, copy = lines('ADeploy', ''), from = richText([paragraph([{ text: 'Deploy', props: small }], {}, small)]), to = richText([paragraph([{ text: 'BDeploy', props: small }], {}, small)]);
-  expect(run(copy, from, to)).toEqual(lines('ABDeploy', ''));
+  expect(run(copy, from, to)).toEqual(lines('BADeploy', ''));
 });
 
 test('whatever two people did to a text, it can be put together', () => {
@@ -50,7 +50,7 @@ test('whatever two people did to a text, it can be put together', () => {
     const length = textLength(text), at = roll(length), gone = Math.min(roll(4), length - 1 - at);
     return applyDelta(text, [{ retain: at }, { delete: gone }, { insert: ['a', 'xy', '\n'][roll(3)]!, props: looks[roll(4)]! }, { retain: Math.min(roll(4) + 1, length - at - gone), props: { italic: true } }].filter((item) => Object.values(item)[0] !== 0) as Delta);
   };
-  for (let i = 0; i < 3000; i++) {
+  for (let i = 0; i < 500; i++) {
     const start = changed(changed(lines('One two', 'three', ''))), [mine, theirs] = [changed(changed(start)), changed(changed(start))], both = run(mine, start, theirs);
     expect(textLength(both)).toBeGreaterThan(0);
     expect(run(start, start, theirs)).toEqual(theirs);

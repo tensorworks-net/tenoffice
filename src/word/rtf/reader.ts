@@ -236,8 +236,8 @@ export class Reader implements ReadContext {
   #say(text: string): void { this.group.destination.text?.(text); }
 
   get fontNumber(): number | undefined {
-    const { slot, fonts } = this.group.character;
-    return fonts?.[!slot || slot === 'ltr' ? 'latin' : slot] ?? fonts?.latin ?? this.document.defaultFont;
+    const { slot, script, next, fonts } = this.group.character;
+    return fonts?.[slot === 'complex' ? slot : next ?? script ?? 'latin'] ?? fonts?.latin ?? this.document.defaultFont;
   }
 
   #codepage(): number {

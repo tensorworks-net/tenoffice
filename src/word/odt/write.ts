@@ -58,7 +58,7 @@ export async function write(document: WordDocument, { kind, flat }: OdtKind, { p
   const forms = keptPart(document, 'office:forms'), text = xml('office:text', kind === 'text-master' ? { 'text:global': 'true' } : null, forms, content.changes.element(settings.trackChanges), declarations(document, shared), body);
   return out.write({
     kind, meta: writeOdfProperties(document.properties), settings: settingsOf(document, fromOdf), scripts: keptPart(document, 'office:scripts'), styles, master: masters, body: text,
-  } as Parameters<OdfOutput['write']>[0], keptParts(document), password);
+  } as Parameters<OdfOutput['write']>[0], keptParts(document, (message) => { out.warn(message); }), password);
 }
 
 // ---- what is in the document ----

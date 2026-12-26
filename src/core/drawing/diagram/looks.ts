@@ -4,7 +4,8 @@ import { mixLight, resolveColor, toHex, type Color, type ColorContext } from '..
 import { child, elements, type XmlElement } from '../../package/xml.ts';
 import type { ShapeLook, ShapeStyle } from '../model.ts';
 import { readColors } from '../ooxml/color.ts';
-import { readScene, readStyle } from '../ooxml/look.ts';
+import { readStyle } from '../ooxml/look.ts';
+import { readScene } from '../ooxml/scene.ts';
 
 export interface Looks {
   // For the box with this label that is the index-th of `count`.

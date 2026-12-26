@@ -39,7 +39,7 @@ export async function read(data: Uint8Array, options?: OpenOptions): Promise<Wor
   return { ...workbook, sheets: [{ id: 'sheet1', name: 'Sheet1', grid: EMPTY_GRID }] };
 }
 
-const ONLY_RESULTS: ReadonlySet<WorkbookFormat> = new Set(['csv', 'tsv', 'html', 'dif', 'dbf']);
+const POORER: ReadonlySet<WorkbookFormat> = new Set(['csv', 'tsv', 'dif', 'html', 'slk']); // which losses.ts knows
 
 // Formulas are written with the results they have. Those of a new or a changed workbook come from `calculate`: Excel would
 // work them out when it opens the file, but in a format that has only results they are missing.
@@ -49,14 +49,9 @@ export async function write(
   options?: WriteOptions,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const data = await saveFile(FILES, workbook, format, options);
-  const waiting = options?.onWarning && ONLY_RESULTS.has(format) ? withoutResult(workbook, format === 'html') : 0;
-  if (waiting) options!.onWarning!({ message: `${waiting} formulas have no result yet and are left empty: see calculate` });
+  if (options?.onWarning && POORER.has(format)) {
+    const { lossesOf } = await import('./losses.ts');
+    for (const message of lossesOf(workbook, format)) options.onWarning({ message });
+  }
   return data;
-}
-
-function withoutResult({ sheets, activeSheet = 0 }: Workbook, all: boolean): number {
-  let count = 0;
-  for (const { grid } of all ? sheets : sheets.slice(activeSheet, activeSheet + 1))
-    for (const [, , { value, formula }] of grid.cells()) if (formula !== undefined && value === undefined) count++;
-  return count;
 }

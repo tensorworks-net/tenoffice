@@ -221,9 +221,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
       const { sequence } = host.order(object);
       if ('delete' in edit) yield { object, delete: places.flatMap(([at, count]) => sequence.idsAt(at, count)) };
       else if ('insert' in edit) for (const [at, count] of places.reverse()) yield { object, ...sequence.gapAt(at), add: count };
-      else for (const [at, count] of places) {
-        yield { object, format: [sequence.idAt(at), sequence.idAt(at + count - 1)], props: 'rows' in edit ? edit.rows : edit.columns };
-      }
+      else yield { object, format: sequence.endsOf(places), props: 'rows' in edit ? edit.rows : edit.columns };
     },
 
     write(by: Applied, id: Id, op: CellsOp): void {

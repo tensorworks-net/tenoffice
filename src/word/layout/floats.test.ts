@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest';
 import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
 import type { CustomGeometry } from '../../core/drawing/model.ts';
+import type { Item } from '../../core/paint/scene.ts';
 import type { Anchor, InlineDrawing } from '../model.ts';
 import { areasOf } from './areas.ts';
+import { paintPage } from './paint.ts';
 import { bodiesOf, lay, wordDocument } from './testing.ts';
 
 const AT = (relativeTo: Anchor['x']['relativeTo'], offset = 0) => ({ relativeTo, offset });
@@ -171,6 +173,19 @@ test('small text over a word makes the line higher', () => {
   const ruby = { type: 'ruby', base: richText('base'), text: richText('ruby'), size: 5 } as never;
   const [first, second] = places(paragraph([run('a'), embedded(ruby)]), paragraph('b'))[0]!;
   expect([first, second]).toEqual(['10,10 a#', '10,24 b']);
+});
+
+test('small text stands over the word as its alignment and height say', () => {
+  const letters = (align: string) => {
+    const ruby = { type: 'ruby', base: richText('basebase'), text: richText('ruby'), size: 5, align, raise: 12 } as never;
+    const layout = lay(wordDocument([paragraph([embedded(ruby)])])), texts: { text: string; x: number; y: number; spacing?: number }[] = [];
+    const walk = (items: readonly Item[]): void => { for (const item of items) if (item.type === 'group') walk(item.items); else if (item.type === 'text' && item.text.trim()) texts.push(item); };
+    walk(paintPage(layout.context, layout.pages[0]!).scene);
+    const [small, base] = ['ruby', 'basebase'].map((text) => texts.find((item) => item.text === text)!);
+    return [small!.x - base!.x, small!.spacing ?? 0, base!.y - small!.y];
+  };
+  // 40 wide, and 10
+  expect(['left', 'right', 'center', 'distributeLetter', 'distributeSpace'].map(letters)).toEqual([[0, 0, 12], [30, 0, 12], [15, 0, 12], [0, 10, 12], [3.75, 7.5, 12]]);
 });
 
 test('a break after which the text goes on below what floats', () => {

@@ -1,5 +1,5 @@
 // What was painted, with the look that an animation gives it at the moment.
-import { transformPath } from '../../core/drawing/geometry/path.ts';
+import { transformPath } from '../../core/drawing/geometry/transform.ts';
 import { inflate, sceneBounds } from '../../core/paint/bounds.ts';
 import { multiply, rectPath, rotation, translation, type GroupItem, type Matrix, type Rect, type Scene } from '../../core/paint/scene.ts';
 import { AT_REST, type Box, type Look } from './state.ts';

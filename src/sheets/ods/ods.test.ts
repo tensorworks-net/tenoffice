@@ -265,6 +265,37 @@ test('the page: size, margins, breaks, header with its fields', async () => {
   expect((await again(withGrid((grid) => grid.cell(6, 0, { value: 1 }), { page }))).sheets[0]!.page).toMatchObject(page);
 });
 
+test('a comment and its answers stay a thread, with the people who wrote them, and are a note for those who know none', async () => {
+  const comments = [
+    { id: '{A}', cell: 'B2', author: '{1}', date: '2026-03-01T10:00:00.00', text: richText('Why?'), threaded: true, resolved: true },
+    { id: '{B}', cell: 'B2', author: '{2}', date: '2026-03-01T11:00:00.00', text: richText('Because'), threaded: true, parent: '{A}' },
+  ], book = withGrid((grid) => grid.cell(0, 0, { value: 1 }), { comments }, { people: { '{1}': 'Ann', '{2}': 'Bob' } });
+  const { sheets: [sheet], people } = await again(book);
+  expect(sheet!.comments).toEqual(comments);
+  expect(people).toEqual({ '{1}': 'Ann', '{2}': 'Bob' });
+  expect(new TextDecoder().decode(await fods.write!(book)).replace(/<[^>]*>/g, '|')).toMatch(/Why\?\|+Bob:\|+Because/);
+});
+
+test('a link to a sheet whose name has spaces', async () => {
+  const links = [{ range: 'A1', link: { anchor: "'Kept lists'!B2" } }];
+  expect((await again(withGrid((grid) => grid.cell(0, 0, { value: 'here' }), { links }))).sheets[0]!.links).toMatchObject(links);
+});
+
+test('what the format has no way to say is told', async () => {
+  const table = { id: '1', name: 'T', range: 'A1:B3', totals: true, columns: [{ name: 'a' }, { name: 'b', totalsFunction: 'sum' }], style: { name: 'TableStyleLight9' } };
+  const book = withGrid((grid) => grid.cell(0, 0, { value: 'a', format: { fill: { type: 'pattern', pattern: 'lightGrid', color: { rgb: 'FF0000' } } } }), {
+    tables: [table], protection: { allowed: ['sort', 'insertRows'], extra: '<x:sheetProtection hashValue="x"/>' },
+  }, { names: [{ name: 'n', formula: 'One!$A$1', comment: 'what it is' }] });
+  const told: string[] = [];
+  await ods.write!(book, { onWarning: ({ message, where = '' }) => { told.push(`${where}: ${message.split(' ').slice(0, 5).join(' ')}`); } });
+  expect(told.sort()).toEqual([
+    ': Comments of defined names cannot', ': Patterns behind cells become the', 'One: Some of what the protection', 'One: The formulas of whole table', 'One: The password of the protection', 'One: The styles of tables with',
+  ]);
+  told.length = 0;
+  await ods.write!(withGrid((grid) => grid.cell(0, 0, { value: 'a' }), { protection: { allowed: ['insertRows'] } }), { onWarning: ({ message }) => { told.push(message); } });
+  expect(told).toEqual([]);
+});
+
 test('comments, links, frozen panes', async () => {
   const rest = {
     comments: [{ id: '1', cell: 'B2', author: 'Ann', date: '2024-01-02T03:04:05', text: richText('Look\nhere') }], links: [{ range: 'A1', link: { url: 'https://example.com/?a=1&b=2' } }], view: { frozenRows: 1, frozenColumns: 2, zoom: 1.5, gridLines: false },

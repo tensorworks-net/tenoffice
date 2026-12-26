@@ -26,8 +26,10 @@ import { COLUMN_UNIT } from '../widths.ts';
 import { Books, EXTERNAL } from './books.ts';
 import { readConditions, readMaps } from './conditions.ts';
 import { readDatabases } from './databases.ts';
-import { isDrawing, readComment, readSheetDrawing } from './drawings.ts';
+import { readComments, readPeople } from './comments.ts';
+import { isDrawing, readSheetDrawing } from './drawings.ts';
 import { FormatReader, sheetColor } from './formats.ts';
+import { ALLOWED } from './losses.ts';
 import { readNames, printNames } from './names.ts';
 import { PageReader } from './pages.ts';
 import { Places } from './places.ts';
@@ -130,7 +132,7 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
         if (shape) shapes.push({ z: integer(element.attributes['draw:z-index']) ?? 0, shape });
       };
       for (const { element, row, column } of reader.held) {
-        if (element.name === 'office:annotation') comments.push(readComment(element, { row, column }, texts, places, `note${comments.length + 1}`));
+        if (element.name === 'office:annotation') comments.push(...readComments(element, { row, column }, texts, places, `note${comments.length + 1}`));
         else add(element, { row, column });
       }
       for (const element of elements(child(table, 'table:shapes'))) if (isDrawing(element)) add(element);
@@ -148,21 +150,17 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
   const allNames = [...readNames(body, books), ...names, ...databases.names];
 
   if (child(body, 'table:tracked-changes')) warn({ message: 'The list of tracked changes is left out; the sheets are as they were last', where: 'table:tracked-changes' });
+  const people = readPeople(child(body, 'loext:persons'));
   const { active } = views, activeSheet = sheets.findIndex(({ name }) => name === active), externals = books.result();
   const fonts = readFonts(styles.fonts, file, media), kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')), { 'office:declarations': readKept(body) });
   return {
     kind: 'sheets', sheets, names: allNames, columnUnit: COLUMN_UNIT, dialect: 'opendocument', styles: formats.styles, theme: readTheme(styles.default('loext:theme')), calculation: readCalculation(child(body, 'table:calculation-settings')), ...(fonts && { fonts }), media: media.media,
-    properties: readOdfProperties(file.section('meta.xml', 'office:meta')), ...(externals.length && { externals }), ...(activeSheet > 0 && { activeSheet }),
+    properties: readOdfProperties(file.section('meta.xml', 'office:meta')), ...(externals.length && { externals }), ...(people && { people }), ...(activeSheet > 0 && { activeSheet }),
     ...(body.attributes['table:structure-protected'] === 'true' && { protection: { structure: true, ...keyOf(body) } }), ...(kept && { kept }),
   };
 }
 
 // ---- parts of a sheet ----
-
-const ALLOWED: Readonly<Record<string, string>> = {
-  'select-protected-cells': 'selectLockedCells', 'select-unprotected-cells': 'selectUnlockedCells', 'insert-columns': 'insertColumns', 'insert-rows': 'insertRows', 'delete-columns': 'deleteColumns', 'delete-rows': 'deleteRows',
-  'use-autofilter': 'autoFilter', 'use-pivot': 'pivotTables',
-};
 
 function readProtection(table: XmlElement): NonNullable<Sheet['protection']> {
   const element = child(table, 'loext:table-protection') ?? child(table, 'table:table-protection');
@@ -210,7 +208,7 @@ function readCalculation(element: XmlElement | undefined): CalculationSettings {
 // Elements of the spreadsheet that are written back as they are. Of the settings, those of how to search.
 function readKept(body: XmlElement): XmlElement | undefined {
   const own = [...elements(body)].flatMap((element): XmlElement[] => {
-    if (/^(table:(label-ranges|consolidation|dde-links)|calcext:data-mappings)$/.test(element.name)) return element.children.length ? [element] : [];
+    if (/^(table:(label-ranges|consolidation|dde-links)|calcext:data-mappings|loext:persons)$/.test(element.name)) return element.children.length ? [element] : [];
     if (element.name !== 'table:calculation-settings') return [];
     const { 'table:precision-as-shown': _, ...attributes } = element.attributes;
     return Object.keys(attributes).length ? [{ ...element, attributes, children: [] }] : [];

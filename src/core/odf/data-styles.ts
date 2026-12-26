@@ -146,6 +146,7 @@ const parseCondition = (text: string | undefined): Condition | undefined => {
   const match = /^\s*(?:value\(\)\s*)?(<=|>=|!=|<>|<|>|=)\s*(-?[\d.]+(?:e[+-]?\d+)?)\s*$/i.exec(text ?? '');
   return match ? { operator: match[1] === '!=' ? '<>' : match[1]!, value: Number(match[2]) } : undefined;
 };
+const isAny = ({ operator, value }: Condition): boolean => operator === '<=' && value > 1e300;
 const is = (condition: Condition | undefined, operator: string): boolean => condition?.operator === operator && condition.value === 0;
 
 // The code of a data style, or undefined if there is no such style.
@@ -163,9 +164,9 @@ export function formatCode(name: string | undefined, styles: OdfStyles): string 
   if (!sections.length) return base;
   const [first, second, third] = sections, isText = style.name === 'number:text-style';
   const usual = isText
-    ? (!second && first!.condition.operator === '<=' && first!.condition.value > 1e300) || (is(first?.condition, '>') || is(first?.condition, '>=')) && (!second || is(second.condition, '<')) && (!third || is(third.condition, '='))
+    ? isAny(sections.at(-1)!.condition) && !second || (is(first?.condition, '>') || is(first?.condition, '>=')) && (!second || is(second.condition, '<')) && (!third || is(third.condition, '='))
     : second ? is(first?.condition, '>') && is(second.condition, '<') && !third : is(first?.condition, '>=');
-  const codes = sections.map(({ condition, code }) => (usual ? code : `[${condition.operator}${condition.value}]${code}`));
+  const codes = sections.map(({ condition, code }, i) => (usual || (isText && i > 0 && i === sections.length - 1 && isAny(condition)) ? code : `[${condition.operator}${condition.value}]${code}`));
   return [...codes, base].join(';');
 }
 
@@ -384,9 +385,14 @@ function minutes(tokens: readonly Token[], at: number): boolean {
   return near(tokens.slice(0, at).reverse()) === 'h' || near(tokens.slice(at + 1)) === 's';
 }
 
-const USUAL: Readonly<Record<number, readonly Condition[]>> = {
-  1: [{ operator: '>=', value: 0 }], 2: [{ operator: '>', value: 0 }, { operator: '<', value: 0 }], 3: [{ operator: '>', value: 0 }, { operator: '<', value: 0 }, { operator: '=', value: 0 }],
-};
+const ANY: Condition = { operator: '<=', value: Number.MAX_VALUE };
+
+// For which numbers the sections are that do not say so. `count`: of them, without that for text.
+function conditionsOf(sections: readonly Parsed[], count: number): readonly Condition[] {
+  const isUsual = sections.slice(0, count).every(({ condition }) => !condition), zero = (operator: string): Condition => ({ operator, value: 0 });
+  const usual = [count === 1 ? ANY : zero(count === 3 ? '>' : '>='), count === 3 || isUsual ? zero('<') : ANY, isUsual ? zero('=') : ANY];
+  return sections.slice(0, count).map(({ condition }, i) => condition ?? usual[i]!);
+}
 
 // The styles that say what a code does: those for some values first, then the one of that name.
 export function writeDataStyle(code: string, name: string): XmlElement[] {
@@ -396,7 +402,6 @@ export function writeDataStyle(code: string, name: string): XmlElement[] {
   const parts = others.map((section, i) => writeSection(section, `${name}P${i}`, { 'style:volatile': 'true' }, [], false));
   const map = ({ operator, value }: Condition, i: number): XmlElement =>
     xml('style:map', { 'style:condition': `value()${operator === '<>' ? '!=' : operator}${value}`, 'style:apply-style-name': `${name}P${i}` });
-  const usual = USUAL[others.length] ?? [], maps = others.map((section, i) => map(section.condition ?? usual[i]!, i));
-  if (isText && others.length === 1 && !others[0]!.condition) maps[0] = map({ operator: '<=', value: Number.MAX_VALUE }, 0); // for every number
+  const conditions = conditionsOf(sections, isText ? others.length : sections.length), maps = others.map((_section, i) => map(conditions[i]!, i));
   return [...parts, writeSection(main, name, {}, maps, isText)];
 }

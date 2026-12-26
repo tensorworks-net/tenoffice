@@ -1,10 +1,11 @@
 // Filters, sorting and tables: the opposite of read/filters.ts. Which rows a filter hides is said by the rows.
 import type { Scalar, Sheet, SheetTable, SortState, AutoFilter, FilterColumn } from '../../model.ts';
 import { parseRange } from '../../refs.ts';
-import type { CellRange } from '../../grid.ts';
+import type { CellRange, Grid } from '../../grid.ts';
 import { bytesOf, type Writer } from '../../../core/ole/biff/bytes.ts';
 import { DATE_GROUPS, DYNAMIC_FILTERS, FILTER_COMPARISONS, ICON_SETS, SORT_BY, TOTALS } from '../../biff/rules.ts';
 import { errorCode } from '../../../core/ole/biff/values.ts';
+import { CALCULATED, isInCells } from '../columns.ts';
 import { writeExtended } from '../differential.ts';
 import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 import { writeCharacters, writeLong } from '../../../core/ole/biff/text.ts';
@@ -168,7 +169,7 @@ export function writeFilter(target: RuleTarget, { filter, sort, grid }: Pick<She
 // ---- tables ----
 
 export function writeTables(
-  target: RuleTarget, { tables = [] }: Pick<Sheet, 'tables'>, index: number, numberOf: (table: SheetTable) => number,
+  target: RuleTarget, { tables = [], grid }: Pick<Sheet, 'tables' | 'grid'>, index: number, numberOf: (table: SheetTable) => number,
 ): void {
   const { records } = target, known = tables.flatMap((table) => {
     const range = parseRange(table.range);
@@ -178,10 +179,12 @@ export function writeTables(
   if (!known.length) return;
   future(records, RECORD.FeatHdr11,
     (out) => out.u16(5).u8(1).u32(0xffffffff).u32(0xffffffff).u32(Math.max(...known.map(({ id }) => id)) + 1).u16(0));
-  for (const { table, range, id } of known) writeTable(target, table, range, id, index);
+  for (const { table, range, id } of known) writeTable(target, grid, table, range, id, index);
 }
 
-function writeTable(target: RuleTarget, table: SheetTable, range: CellRange, id: number, index: number): void {
+function writeTable(
+  target: RuleTarget, grid: Grid, table: SheetTable, range: CellRange, id: number, index: number,
+): void {
   const { records } = target, { name, columns, filter, sort, style, comment } = table, header = table.header !== false;
   // Only the later of the two records has room for the texts and formulas of a row of totals
   const type = !header || columns.some(({ totalsLabel, totalsFormula }) => totalsLabel || totalsFormula) ? RECORD.Feature12
@@ -194,7 +197,7 @@ function writeTable(target: RuleTarget, table: SheetTable, range: CellRange, id:
     out.u32(0).u32(id).u32(header ? 1 : 0).u32(table.totals ? 1 : 0).u32(columns.length + 1).u32(FIXED_PART).u16(0).u16(0);
     out.u32((filter ? 6 : 0) | (table.totals ? 0x40 : 0) | (0xc << 16)).zeros(FIXED_PART - 32);
     writeLong(out, name).u16(columns.length);
-    columns.forEach((_, i) => writeField(out, target, table, i, index));
+    columns.forEach((_, i) => writeField(out, target, grid, table, i, index));
     if (type === RECORD.Feature11) out.setU32(size, out.length - start);
   });
   const more = (kind: number, write: (out: Writer) => unknown): void =>
@@ -211,8 +214,10 @@ function writeTable(target: RuleTarget, table: SheetTable, range: CellRange, id:
   if (sort) writeSort(records, target, sort, 1, id);
 }
 
-function writeField(out: Writer, { links, styles }: RuleTarget, table: SheetTable, at: number, index: number): void {
-  const { name, totalsFunction, totalsLabel, totalsFormula, formats = {} } = table.columns[at]!;
+function writeField(
+  out: Writer, { links, styles, losses }: RuleTarget, grid: Grid, table: SheetTable, at: number, index: number,
+): void {
+  const { name, formula: calculated, totalsFunction, totalsLabel, totalsFormula, formats = {} } = table.columns[at]!;
   const filter = table.filter?.columns?.[at];
   const format = (value: typeof formats.data): Uint8Array =>
     (value ? bytesOf((out) => writeExtended(out, value, styles.color)) : new Uint8Array(0));
@@ -220,9 +225,11 @@ function writeField(out: Writer, { links, styles }: RuleTarget, table: SheetTabl
   const formula = totalsFormula ? links.formula(totalsFormula, index, { as: 'V' }) : undefined;
   const total = formula ? 9 : Math.max(0, (TOTALS as readonly (string | undefined)[]).indexOf(totalsFunction));
   const label = total ? undefined : totalsLabel;
+  const isKept = calculated !== undefined && isInCells(grid, table, at);
+  if (calculated !== undefined && !isKept) losses.add('columns');
   out.u32(at + 1).u32(0).u32(0).u32(total).u32(totals.length).u32(NO_STYLE);
-  out.u32((table.filter ? 1 : 0) | (filter?.hiddenButton ? 2 : 0) | (formula ? 0x80 : 0) | (label ? 0x400 : 0)).u32(data.length)
-    .u32(NO_STYLE);
+  out.u32((table.filter ? 1 : 0) | (filter?.hiddenButton ? 2 : 0) | (formula ? 0x80 : 0) | (label ? 0x400 : 0)
+    | (isKept ? CALCULATED : 0)).u32(data.length).u32(NO_STYLE);
   writeLong(writeLong(out, name), name).bytes(totals).bytes(data);
   if (table.filter) {
     const old = filter && oldColumn(at, filter);

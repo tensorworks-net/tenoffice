@@ -33,6 +33,10 @@ function isRight(diagram: DiagramFrame, { size, parts, content }: DiagramDrawn):
 
 // ---- digests ----
 
+// Of shapes by what their ids say in the diagram, for a copy of it has another id.
+export const digestOfShapes = (shapes: readonly Drawing[]): string => digestOf(shapes.map((shape) => ({ ...shape, id: boxOf(shape) })));
+export const boxOf = ({ id }: Pick<Drawing, 'id'>): string => id.slice(id.indexOf('/') + 1);
+
 const digests = new WeakMap<object, string>();
 
 // Of plain data: the same for equal content, however its properties are ordered.

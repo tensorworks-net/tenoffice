@@ -1,5 +1,4 @@
 // Small documents for the tests of the writer, and what the reader gets out of the files made of them.
-import { expect } from 'vitest';
 import type { Drawing } from '../../core/drawing/model.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { Block, Inline, RichText } from '../../core/text/text.ts';
@@ -14,7 +13,8 @@ export const paragraph = (content: string | readonly Inline[], props: ParagraphP
 export const text = (...blocks: readonly (Block | string)[]): RichText => ({ blocks: blocks.map((block) => (typeof block === 'string' ? paragraph(block) : block)) });
 export const trip = (blocks: readonly (Block | string)[], parts: Partial<Omit<WordDocument, 'kind' | 'body'>> = {}): WordDocument => {
   const data = write(createDocument(text(...blocks), parts));
-  expect(strictFile(data)).toEqual([]);
+  const [broken] = strictFile(data);
+  if (broken) throw new Error(`${broken.rule}: ${broken.detail ?? ''}`);
   return read(data, { onWarning: ({ message }) => { throw new Error(message); } });
 };
 export const inlines = (document: WordDocument, index = 0): readonly Inline[] => (document.body.blocks[index] as Extract<Block, { type: 'paragraph' }>).content;

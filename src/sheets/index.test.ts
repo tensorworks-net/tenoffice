@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { createWorkbook, gridOf, read, write, type WorkbookFormat } from './index.ts';
+import { createWorkbook, gridOf, read, write, type NewSheet, type WorkbookFormat } from './index.ts';
 
 const workbook = createWorkbook({
   sheets: [
@@ -54,5 +54,26 @@ test('formulas that nobody has worked out are said to be missing where only resu
   await write(workbook, 'xlsx', options);
   expect(said).toEqual([]);
   expect(new TextDecoder().decode(await write(workbook, 'csv', options))).toBe('1,,3\r\n');
-  expect(said).toEqual(['1 formulas have no result yet and are left empty: see calculate']);
+  expect(said).toEqual(['Formulas of which only the results are written: 1', '1 formulas have no result yet and are left empty: see calculate']);
+});
+
+test('a format that has only the values of one sheet says once what it leaves out, and nothing if that is nothing', async () => {
+  const said = async (sheets: readonly NewSheet[], format: WorkbookFormat): Promise<string[]> => {
+    const messages: string[] = [];
+    await write(createWorkbook({ sheets }), format, { onWarning: ({ message }) => messages.push(message) });
+    return messages;
+  };
+  const values: NewSheet = { name: 'Values', cells: { A1: 'x', A2: 1.5, A3: { value: 46_000, format: { number: 'yyyy-mm-dd' } } } };
+  expect(await said([values, { name: 'Empty' }], 'csv')).toEqual([]);
+  const rich: NewSheet = {
+    name: 'Rich', merges: ['C1:D1'], cells: { A1: { value: 'x', format: { font: { bold: true } } }, A2: { value: 'y', format: { font: { bold: true } } }, B1: { formula: '1+1', value: 2 } },
+    comments: [{ id: 'c', cell: 'A1', text: { blocks: [] } }],
+  };
+  expect(await said([rich, values, { name: 'Empty' }, { ...values, name: 'More' }], 'csv')).toEqual([
+    'Sheets that are left out, for this format has only one: 2', 'Formulas of which only the results are written: 1',
+    'This format has only the values of cells. Left out: looks of cells, merged cells, comments',
+  ]);
+  expect(await said([rich, values], 'html')).toEqual(['Formulas of which only the results are written: 1']);
+  expect(await said([rich, values], 'slk')).toEqual(['Sheets that are left out, for this format has only one: 1']);
+  expect(await said([rich, values], 'xlsx')).toEqual([]);
 });

@@ -283,9 +283,16 @@ test('what stands for a shape in older versions covers more than it, and the Dra
   expect(frameOf(plain, 75, [10, 20, 100, 50])).toEqual(box);
   expect(frameOf({ ...plain, frame: { ...box, rotation: 40 } }, 75, [10, 18, 100, 50])).toEqual({ ...box, rotation: 40 });
   expect(frameOf(picture, 75, [10, 20, 100, 50])).toEqual(box);
-  // Moved, made larger at one corner, or something that every version can draw: the old records are right.
-  for (const [known, type, anchor] of [[plain, 75, [40, 20, 100, 50]], [picture, 75, [14, 24, 100, 50]], [plain, 1, [10, 20, 100, 50]]] as const) {
+  expect(frameOf(plain, 75, [40, 20, 100, 50])).toEqual({ ...box, x: 45, y: 25 }); // moved
+  // Made larger, some at one corner only, or something that every version can draw: the old records are right.
+  for (const [known, type, anchor] of [[plain, 75, [10, 20, 200, 50]], [picture, 75, [14, 24, 100, 50]], [plain, 1, [10, 20, 100, 50]]] as const) {
     const [x, y, width, height] = anchor;
     expect(frameOf(known, type, anchor)).toEqual({ x, y, width, height });
   }
+});
+
+test('of text that is not there nothing is said about how it lies', () => {
+  const props = { cdirFont: 2 };
+  expect(read({ type: 1, props }, { turnsText: true }).body).toBeUndefined();
+  expect(read({ type: 1, props, text: true }, { turnsText: true }).body).toEqual({ rotation: 180 });
 });

@@ -19,8 +19,10 @@ import type { ExternalBook, PageSetup, Workbook } from '../model.ts';
 import { styleFormat } from '../format.ts';
 import { gridOf } from '../grid.ts';
 import { parseCell, parseRanges } from '../refs.ts';
+import { writePeople } from './comments.ts';
 import { writeDatabases } from './databases.ts';
 import { DEFAULT } from './formats.ts';
+import { tellLosses } from './losses.ts';
 import { writeNames } from './names.ts';
 import { writePage } from './pages.ts';
 import { writeValidation } from './validations.ts';
@@ -61,16 +63,17 @@ export async function write(workbook: Workbook, { kind, flat }: OdsKind, { passw
     if (!found.length) onWarning({ message: `The pivot table ${name} is written as plain cells`, where: name });
     return found;
   }));
+  tellLosses(workbook, onWarning);
   const key = parseKept(protection?.extra ?? '').find(({ name }) => name === 'office:spreadsheet')?.attributes;
   const body = xml('office:spreadsheet', protection?.structure ? { 'table:structure-protected': 'true', ...key } : null,
     calculation(workbook, kept('table:calculation-settings')), checks.length > 0 && xml('table:content-validations', null, checks), kept('table:label-ranges'),
-    tables, externals.flatMap((book) => writeExternal(book, workbook, out)), writeNames(names, undefined, { workbook }), writeDatabases(sheets, names, rgb),
+    tables, externals.flatMap((book) => writeExternal(book, workbook, out)), writePeople(workbook), writeNames(names, undefined, { workbook }), writeDatabases(sheets, names, rgb),
     pivots.length > 0 && xml('table:data-pilot-tables', null, pivots), kept('table:consolidation'), kept('table:dde-links'), kept('calcext:data-mappings'));
 
   return out.write({
     kind, meta: writeOdfProperties(workbook.properties), settings: writeSettings({}, keptPart(workbook, 'office:settings'), writeViews(workbook)), body, master: masters,
     styles: [...(fromOdf && theme === OFFICE_THEME ? [] : [writeTheme(theme, rgb)]), ...formats.common()], ...scriptsOf(workbook),
-  }, keptParts(workbook), password);
+  }, keptParts(workbook, (message) => { out.warn(message); }), password);
 }
 
 const scriptsOf = (workbook: Workbook): { readonly scripts?: XmlElement } => {

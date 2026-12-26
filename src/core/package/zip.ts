@@ -6,7 +6,7 @@
 import { DamagedError } from '../error.ts';
 import { crc32 } from './checksum.ts';
 import { deflate, Deflater, type Effort } from './deflate.ts';
-import { ExcessError, InflateError, Inflater, mostFrom } from './inflate.ts';
+import { BEST_RATIO, ExcessError, InflateError, Inflater, mostFrom } from './inflate.ts';
 
 export interface ZipEntry {
   readonly name: string;
@@ -117,6 +117,11 @@ function reading(archive: Archive, header: Header): Pick<Required<ZipEntry>, 're
     archive.stored -= stored;
     if (archive.stored < 0) throw unreadable(header, new ExcessError('In the place of others'));
     stored = 0;
+    // What is too much by its own account, and may well be, is not even begun: read in pieces it would come to its end late.
+    if (header.method === DEFLATED && header.size > archive.room + counted && header.size <= header.packed * BEST_RATIO) {
+      archive.room = 0;
+      throw unreadable(header, new ExcessError('By its own account'));
+    }
   };
   const count = (length: number): void => {
     archive.room -= Math.max(0, length - counted);

@@ -178,6 +178,8 @@ test('a link in several pieces is one element, which knows where to click', () =
   expect(elements(all)).toEqual(['Link', 'P', 'Document']);
   expect(all.match(/\/Type \/OBJR/g)).toHaveLength(2);
   expect(all.match(/\/Subtype \/Link[^\n]*\/StructParent \d/g)).toHaveLength(2);
+  const inside = read([page([{ type: 'group', link: { ...link, url: undefined, anchor: 'there' }, items: [said('See '), said('there')] }], { anchors: { there: [0, 0] } })]);
+  expect(inside).toMatch(/\/Contents \(See there\)\/Dest /); // the words are all there is to say about it
 });
 
 test('headings are the bookmarks if there are no others, one level in the other', () => {
@@ -197,6 +199,8 @@ test('an archive says what its colors are and has its fonts in it', () => {
   expect(all).toContain('/S /GTS_PDFA1');
   expect(all).toMatch(/<pdfaid:part>2<\/pdfaid:part>\s*<pdfaid:conformance>U</);
   expect(all).toMatch(/mntrRGB XYZ [^]{12}acsp/); // the profile of its colors
+  const unknown = (archive: 'a' | 'u') => read([page([said('A\uf032', { font: { family: 'Tiny', size: 10 } })])], { archive, fonts }).includes('/Span <</ActualText <FEFF0041FFFD>>> BDC');
+  expect([unknown('a'), unknown('u')]).toEqual([true, false]); // a letter that only this font has
   const tagged = (archive: 'a' | 'b') => read([page([])], { archive, fonts }).includes('/MarkInfo');
   expect([tagged('a'), tagged('b')]).toEqual([true, false]); // though there is nothing to say
 });

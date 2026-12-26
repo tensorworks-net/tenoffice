@@ -115,8 +115,10 @@ export const canTabulate = ({ type }: Plot): boolean => TABULATED.has(type);
 export const setDataTable = (document: unknown, selection: ChartSelection, change: Change<Omit<DataTable, Looks>> | null): Edit<ChartSelection> => onChart(document, selection, (draft, at, { dataTable, plots }) => {
   if (!change) return draft.set([...at, 'dataTable'], undefined);
   if (!plots.some(canTabulate)) return;
-  if (!dataTable) return draft.set([...at, 'dataTable'], { horizontalBorder: true, verticalBorder: true, outline: true, keys: true, ...FAINT, font: SMALL, ...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== null)) });
-  draft.patch([...at, 'dataTable'], orNothing(change));
+  const said = Object.fromEntries(Object.entries(change).map(([key, value]) => [key, value || undefined])); // what is not to be seen is not said
+  if (dataTable) return draft.patch([...at, 'dataTable'], said);
+  const all = { horizontalBorder: true, verticalBorder: true, outline: true, keys: true, ...FAINT, font: SMALL, ...said };
+  draft.set([...at, 'dataTable'], Object.fromEntries(Object.entries(all).filter(([, value]) => value !== undefined)));
 });
 
 // ---- labels ----

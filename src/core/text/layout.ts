@@ -42,6 +42,7 @@ export interface TextStyle {
   readonly rtl?: boolean;
   readonly complex?: boolean;
   readonly language?: string;
+  readonly languageEastAsian?: string;     // of the letters of East Asia, where that is another
   readonly offGrid?: boolean;              // not in the units of the paragraph's grid
   readonly emphasis?: string;
   // All letters take one place in the line: in two lines of small ones, between `brackets` if there are ('()'), or, where
@@ -189,6 +190,7 @@ export interface Fragment extends Rect {   // x is from the edge of the text are
   readonly text?: string;
   readonly drawn?: string;                 // instead of `text`, where that joins with the letters beside it
   readonly font?: Font;                    // what it is set in, at the size it finally has
+  readonly language?: string;              // where it is not that of the style
   readonly metrics?: FontMetrics;
   readonly rtl?: boolean;
   readonly spacing?: number;               // extra per character, justification included

@@ -41,7 +41,7 @@ export async function write(presentation: Presentation, { kind, flat }: OdpKind,
     kind, meta: writeOdfProperties(presentation.properties), ...scriptsOf(presentation), settings: writeSettings({ ParagraphSummation: presentation.paragraphSpace !== 'larger' }, keptPart(presentation, 'office:settings')),
     styles: [xml('style:default-style', { 'style:family': 'graphic' }), ...standard.elements, ...[...Map.groupBy(common, ({ name }) => name).values()].flat(), ...writeTableStyles(shared.tableStyles, target)], master: [layers(), handout, ...masters.pages].filter((element) => element !== undefined),
     body: xml('office:presentation', null, writer.footers.declarations, pages, writeShow(presentation, shared.nameOf)),
-  }, keptParts(presentation), password);
+  }, keptParts(presentation, (message) => { out.warn(message); }), password);
 }
 
 const scriptsOf = (presentation: Presentation): { readonly scripts?: XmlElement } => {

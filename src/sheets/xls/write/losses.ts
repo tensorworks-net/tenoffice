@@ -13,6 +13,7 @@ const LOSSES = {
   things: `Merges, links, notes, rules, tables and drawings ${END}`,
   formulas: 'Formulas that cannot be written in this format, only their results',
   rules: 'Conditional formats and validations with formulas that cannot be written in this format',
+  columns: 'Formulas of table columns whose cells have other ones or none, which this format goes by',
   names: 'Names for formulas that cannot be written in this format',
   formats: 'Looks of cells beyond the 4,000 different ones that this format has room for',
   styles: 'Named styles beyond those 4,000 looks',

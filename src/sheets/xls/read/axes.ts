@@ -15,6 +15,10 @@ const DIGITS: readonly (readonly [font: RegExp, width: number])[] = [
 const digitPixels = ({ font, size = 10 }: CellFont = {}): number =>
   Math.max(1, Math.round((size / 0.75) * (DIGITS.find(([name]) => name.test(font?.latin ?? ''))?.[1] ?? 0.556)));
 
+// How high a row is that says nothing, in points.
+export const usualHeight = ({ size = 10 }: CellFont = {}): number =>
+  (size === 10 ? 12.75 : size === 11 ? 15 : Math.round(size * 1.3 * 4) / 4);
+
 export interface SheetAxes {
   // Reads a column, how far into it, a row, how far into it.
   point(reader: Reader): { readonly point: CellPoint; readonly x: number; readonly y: number };
@@ -29,12 +33,12 @@ export function sheetAxes(grid: Grid, defaults: Sheet['defaults'] = {}, normal?:
   const widthOf = (width: number): number => pixels(Math.trunc(((256 * width + Math.trunc(128 / digit)) / 256) * digit));
   const usualWidth = defaults.columnWidth !== undefined ? widthOf(defaults.columnWidth)
     : pixels(Math.ceil(((defaults.baseColumnWidth ?? 8) * digit + 5) / 8) * 8);
-  const usualHeight = defaults.zeroHeight ? 0 : defaults.rowHeight ?? 12.75;
+  const usual = defaults.zeroHeight ? 0 : defaults.rowHeight ?? usualHeight(normal);
   const columns = [...grid.columns()].map(([at, count, { width, hidden }]) =>
     [at, count, hidden ? 0 : width === undefined ? usualWidth : widthOf(width)] as const);
   const rows = [...grid.rows()].map(([at, count, { height, hidden }]) =>
-    [at, count, hidden ? 0 : height ?? usualHeight] as const);
-  const horizontal = new Axis(columns, usualWidth), vertical = new Axis(rows, usualHeight);
+    [at, count, hidden ? 0 : height ?? usual] as const);
+  const horizontal = new Axis(columns, usualWidth), vertical = new Axis(rows, usual);
   return {
     point(reader) {
       const column = reader.u16(), dx = reader.i16(), row = reader.u16(), dy = reader.i16();

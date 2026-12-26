@@ -9,6 +9,7 @@ import { xml, type XmlElement } from '../../core/package/xml.ts';
 import { plainText, type RichText } from '../../core/text/text.ts';
 import type { CellComment, Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { parseCell } from '../refs.ts';
+import { writeComment } from './comments.ts';
 import type { CellWriter } from './write-cells.ts';
 import type { Places } from './places.ts';
 import type { HeldThings } from './write-rows.ts';
@@ -29,10 +30,10 @@ export function writeDrawings(sheet: Sheet, workbook: Workbook, target: OdfTarge
     held.set(place.row, row.set(place.column, things));
     return things;
   };
-  for (const comment of sheet.comments ?? []) {
-    if (comment.parent !== undefined) continue;
+  const answers = Map.groupBy(sheet.comments ?? [], ({ parent }) => parent);
+  for (const comment of answers.get(undefined) ?? []) {
     const things = at(comment.cell);
-    if (things && !things.before.length) things.before.push(writeComment(comment, sheet, workbook, places, cells));
+    if (things && !things.before.length) things.before.push(writeComment(comment, answers.get(comment.id) ?? [], workbook, places, cells));
   }
   sheet.drawings?.forEach((one, i) => {
     const { anchor } = one, element = writeDrawing(placed(one, places), target, { attributes: aboutPlace(one, sheet, i) });
@@ -61,15 +62,3 @@ const aboutPlace = ({ anchor, drawing, printed }: SheetDrawing, { name }: Sheet,
   ...('to' in anchor && !drawing.frame?.rotation && { 'table:end-cell-address': `${quoteSheet(name)}.${anchor.to.cell}`, 'table:end-x': toLength(anchor.to.dx), 'table:end-y': toLength(anchor.to.dy) }),
 });
 const isOnSide = (rotation: number): boolean => { const turn = ((rotation % 180) + 180) % 180; return turn >= TURNED && turn < 180 - TURNED; };
-
-function writeComment(comment: CellComment, sheet: Sheet, { people = {} }: Workbook, places: Places, cells: CellWriter): XmlElement {
-  const { cell, author, date, visible, threaded } = comment, name = (id: string | undefined): string => (id === undefined ? '' : entryOf(people, id) ?? id);
-  const at = parseCell(cell) ?? { row: 0, column: 0 };
-  const box = comment.box ? places.box(comment.box) : { x: places.left(at.column + 1) + 9, y: Math.max(places.top(at.row) - 9, 0), width: 108, height: 59 };
-  // Who answers what has no place in the file: the answers follow in the text
-  const answers = threaded ? (sheet.comments ?? []).filter(({ parent }) => parent === comment.id).map((answer) => `\n${name(answer.author)}:\n${plainText(answer.text)}`) : [];
-  const text: string | RichText = answers.length ? plainText(comment.text) + answers.join('') : comment.text;
-  return xml('office:annotation', {
-    'office:display': visible ? 'true' : undefined, 'svg:x': toLength(box.x), 'svg:y': toLength(box.y), 'svg:width': toLength(box.width), 'svg:height': toLength(box.height),
-  }, author !== undefined && xml('dc:creator', null, name(author)), date !== undefined && xml('dc:date', null, date), cells.paragraphs(text));
-}

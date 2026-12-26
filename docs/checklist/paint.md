@@ -21,7 +21,7 @@ and first pages of documents; `test/pdf.corpus.ts` does the PDFs of real documen
 | not seen, but found and selected | [-] nothing to draw | [x] | [x] |
 | **Paths**: lines, both curves, both fill rules | [x] | [x] | [x] |
 | strokes: caps, joins, miter limit, dashes, hairlines | [x] | [x] | [x] |
-| borders on whole pixels, at least one wide (`crisp`) | [x] straight ones that are not turned; without the option, thin ones are pale | [-] the viewer's affair | [-] the viewer's affair |
+| for the screen (`crisp`): no line thinner than a pixel, borders on whole ones | [x] lines in all directions, also squashed ones, in groups made smaller, layers and hatches; dashes grow with them and lie on pixels if they are straight. Outlines of letters keep their width. Not for thumbnails: PowerPoint has had true widths in them since 2013 (13 files of version 16: 0.875 like theirs with true widths, 0.794 with whole pixels), so `showPage` leaves it out below half a pixel per point | [-] the viewer's affair | [-] the viewer's affair |
 | **Linear and radial gradients**, transformed, with alpha | [x] | [x] | [x] alpha as a soft mask |
 | box gradients | [x] | [x] | [x] a function-based shading |
 | tile patterns, transformed | [x] | [x] | [x] |

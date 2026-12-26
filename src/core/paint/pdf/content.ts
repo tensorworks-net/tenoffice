@@ -9,6 +9,7 @@ import { blendsInside, fadesAsOne } from '../fading.ts';
 import { isOpaque, simplified } from '../gradient.ts';
 import type { Images } from '../images.ts';
 import { type Blend, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, invertMatrix, type Item, lineOf, type Matrix, multiply, type Page, type Paint, type PathItem, type PatternPaint, type Rect, rectPath, type Scene, type Stroke, type TextItem, transformPoint } from '../scene.ts';
+import type { ArchiveLevel } from './archive.ts';
 import { name, number, numbers, type PdfDictionary, type PdfFile, type Ref, write } from './file.ts';
 import { addImage } from './images.ts';
 import { boxProgram, inAlpha, inColor, pathOperators, rectangle, shading } from './paint.ts';
@@ -24,7 +25,7 @@ export interface Shared {
   readonly structure: Structure;
   readonly createCanvas?: NewCanvas;       // for what PDF cannot draw
   readonly made: Map<string, Ref | undefined>; // pictures and graphics states, by what they are of
-  readonly archive?: boolean;              // PDF/A: nothing may be left to the program that shows it
+  readonly archive?: ArchiveLevel;         // PDF/A: nothing may be left to the program that shows it
   language?: string;                       // of the document: that of its first text, if it does not say it
 }
 
@@ -203,6 +204,14 @@ export class Content {
   }
 
   #text(item: TextItem, state: State): void {
+    // Level A wants the meaning of every letter, and nobody knows that of those which only this font has.
+    const known = this.#shared.archive === 'a' ? item.text.replaceAll(/\p{Co}/gu, '\ufffd') : item.text;
+    if (known !== item.text) this.add(`/Span ${write({ ActualText: known })} BDC`);
+    this.#writing(item, state);
+    if (known !== item.text) this.add('EMC');
+  }
+
+  #writing(item: TextItem, state: State): void {
     const text = this.#shared.fonts.text(item), { font: { size } } = item;
     const { fill, stroke = fill && text.bolder ? { paint: fill, width: size * boldness(size) } : undefined } = state.unseen ? {} : item;
     if (!fill && !stroke) return text.show(this, 3);

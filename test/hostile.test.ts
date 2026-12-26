@@ -13,7 +13,7 @@ import * as sheets from '../src/sheets/index.ts';
 import * as slides from '../src/slides/index.ts';
 import * as word from '../src/word/index.ts';
 import { type App, pagesOf } from '../tools/documents.ts';
-import { bytes, docx, drawing, BOX, INK, nested, odf, p, pptx, RECT, rows, shape, table, times, xlsx } from '../tools/fuzz/files.ts';
+import { bytes, docx, drawing, BOX, INK, nested, odf, p, pptx, RECT, rows, saying, shape, table, times, xlsx } from '../tools/fuzz/files.ts';
 
 const LIBRARIES = { word, sheets, slides } as const;
 
@@ -100,6 +100,16 @@ describe('workbooks', () => {
     expect([...grid.cells()].length).toBeLessThan(11_000);
     expect(merges.length).toBeLessThan(2);
     expect(warnings).not.toHaveLength(0);
+  });
+
+  test('an OpenDocument sheet of a few thousand bytes whose rows come to more than there is room for, whether it says so or not', async () => {
+    const row = '<table:table-row><table:table-cell office:value-type="float" office:value="1"/></table:table-row>', data = odf('spreadsheet', `<table:table table:name="A">${row.repeat(60_000)}</table:table>`);
+    expect(data.length).toBeLessThan(40_000);
+    expect((await sheets.read(data, { name: 'x.ods' })).sheets[0]!.grid.cell(59_999, 0)?.value).toBe(1);
+    setLimits({ unpacked: 3e6 });
+    try {
+      for (const file of [data, saying(data, 2e6), saying(data, 100)]) await expect(sheets.read(file, { name: 'x.ods' })).rejects.toThrow('content.xml is too large');
+    } finally { setLimits(LIMITS); }
   });
 
   test('a workbook of which no sheet is left has an empty one', async () => {

@@ -27,7 +27,7 @@ export function pointsShown(diagram: DiagramFrame, media: Readonly<Record<string
   const source = diagramSource(diagram, media), data = source && readData(source.data), root = data && boxesOf(source.layout, data);
   if (!root) return new Map();
   const boxes: readonly Box[] = [root, ...within(root)], isText = ({ shape, algorithm, texts }: Box): boolean => shape !== undefined && algorithm === 'tx' && texts.length > 0;
-  const captions = captionsOf(boxes, isText);
+  const captions = captionsOf(boxes, isText, ({ algorithm }) => algorithm === 'conn');
   return new Map(boxes.flatMap((box) => {
     const speaker = captions.get(box) ?? box;
     return isText(speaker) ? [[idOf(box, `${diagram.id}/`), speaker.texts.map(({ id }) => id)] as const] : [];

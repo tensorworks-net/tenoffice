@@ -11,7 +11,7 @@ export interface PaintOptions {
   readonly images?: Images;                // from `loadImages`. A picture that is not there is not drawn
   readonly fonts?: FontNames;               // new ones after the page has loaded another font, or what is remembered stays as it was
   readonly visible?: Rect;                 // in the scene's coordinates, if less than the canvas needs painting
-  readonly crisp?: boolean;                // for the screen: no line is thinner than a pixel, and borders are on whole ones. Without it thin lines are too pale to see
+  readonly crisp?: boolean;                // for the screen: no line is thinner than a pixel, and borders are on whole ones. Not for thumbnails, which would get too dark
   readonly createCanvas?: NewCanvas;       // where there is no OffscreenCanvas
   readonly moving?: boolean;               // for the frames of an animation: fast, and a little less sharp where something is scaled
 }
@@ -67,21 +67,26 @@ export function penFor([a, b, c, d]: Matrix, width: number): Pen | undefined {
   return { along: Math.max(1, along), across: Math.max(1, across), angle: (Math.atan2(b - c, a + d) + Math.atan2(b + c, a - d)) / 2 };
 }
 
-// Strokes the context's present path, which stays where it is while the pen is another. Its dashes are longer by as much as
-// the line is wider. The colors of a gradient would go with the pen, so there it is only as wide as that on average.
+// Strokes the context's present path. Its dashes are longer by as much as the line is wider.
 export function strokeWith(context: Context, stroke: Stroke, pen: Pen | undefined): void {
-  setStroke(context, stroke);
-  if (!pen) return context.stroke();
-  const { along, across, angle } = pen, isPlain = typeof context.strokeStyle === 'string', width = isPlain ? 1 : Math.sqrt(along * across) / (scaleOf(matrixOf(context)) || 1);
-  const grown = width / context.lineWidth, dash = context.getLineDash().map((length) => length * grown), offset = context.lineDashOffset * grown;
+  if (!pen) {
+    setStroke(context, stroke);
+    return context.stroke();
+  }
+  const { along, across, angle } = pen, matrix = matrixOf(context), scale = scaleOf(matrix) || 1, { width, dash, dashOffset } = lineOf(stroke);
+  // Where both directions have the same scale it is only another width. The colors of a gradient would go with a transform,
+  // so a line that has them is as wide as the pen on average.
+  const isWidth = isEven(matrix) || typeof context.strokeStyle !== 'string';
+  const own = isWidth ? Math.sqrt(along * across) / scale : 1, grown = own / (width || 1 / scale);
+  setStroke(context, { ...stroke, width: own, dash: dash.map((length) => length * grown), dashOffset: dashOffset * grown });
+  if (isWidth) return context.stroke();
   context.save();
-  if (isPlain) context.setTransform(Math.cos(angle) * along, Math.sin(angle) * along, -Math.sin(angle) * across, Math.cos(angle) * across, 0, 0);
-  context.lineWidth = width;
-  context.setLineDash(dash);
-  context.lineDashOffset = offset;
+  context.setTransform(Math.cos(angle) * along, Math.sin(angle) * along, -Math.sin(angle) * across, Math.cos(angle) * across, 0, 0); // the path stays where it is
   context.stroke();
   context.restore();
 }
+
+const isEven = ([a, b, c, d]: Matrix): boolean => Math.min(Math.hypot(a - d, b + c), Math.hypot(a + d, b - c)) < 1e-6 * Math.hypot(a, b);
 
 export function setStroke(context: Context, stroke: Stroke): void {
   const { width, cap, join, miterLimit, dash, dashOffset } = lineOf(stroke);

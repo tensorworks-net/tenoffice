@@ -1,5 +1,5 @@
 // A smaller font file with only some of the glyphs, for a PDF.
-import { transformPath } from '../drawing/geometry/path.ts';
+import { transformPath } from '../drawing/geometry/transform.ts';
 import type { PathData } from '../paint/scene.ts';
 import type { CffTable } from './cff.ts';
 import { componentsOf, type GlyphData } from './glyf.ts';

@@ -17,6 +17,9 @@ export interface ShowOptions extends Omit<PaintOptions, 'images' | 'fonts' | 'vi
 
 export const PIXELS_PER_POINT = 96 / 72;   // what is one inch long is said to be that on the screen
 const MOST_PIXELS = 1 << 24;               // of a canvas on an iPhone; one with more stays empty there
+// Pixels for a point: what is smaller is a picture to choose by, and lines are as pale in it as they are thin. So are they
+// in the thumbnails of PowerPoint since 2013, and drawings of thousands of lines would be black patches.
+const SMALL = 0.5;
 
 const latest = new WeakMap<object, object>();
 
@@ -51,5 +54,5 @@ function draw(canvas: HTMLCanvasElement | OffscreenCanvas, { width, height, scen
     context.fillRect(0, 0, across, down);
   }
   context.scale(across / width, down / height);
-  paintScene(context, scene, { crisp: true, ...painting, ...(images && { images }) });
+  paintScene(context, scene, { crisp: factor >= SMALL, ...painting, ...(images && { images }) });
 }

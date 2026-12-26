@@ -86,6 +86,13 @@ export function overlapping(archive: Uint8Array): Uint8Array {
   return out;
 }
 
+// An archive whose directory says that all of its entries have this size.
+export function saying(archive: Uint8Array, size: number): Uint8Array {
+  const out = archive.slice(), view = new DataView(out.buffer);
+  for (let at = 0; at + 46 <= out.length; at++) if (view.getUint32(at, true) === 0x02014b50) view.setUint32(at + 24, size, true);
+  return out;
+}
+
 // A document of Office 97 to which so many streams of a megabyte are added, all in the same place.
 export function sharing(file: Uint8Array, count: number, storage: string): Uint8Array {
   const root = readCfb(file), zeros = new Uint8Array(1e6), empty = new Uint8Array(5000);

@@ -29,15 +29,3 @@ export function readSheetDrawing(element: XmlElement, input: OdfInput, places: P
 }
 
 export const isDrawing = ({ name }: XmlElement): boolean => DRAWINGS.has(name);
-
-export function readComment(element: XmlElement, cell: { readonly row: number; readonly column: number }, texts: TextReader, places: Places, id: string): CellComment {
-  const { attributes } = element, author = textContent(child(element, 'dc:creator')), date = textContent(child(element, 'dc:date')), value = texts.read(element, USUAL_NOTE)?.value ?? '';
-  const x = length(attributes['svg:x']), y = length(attributes['svg:y']), width = length(attributes['svg:width']), height = length(attributes['svg:height']);
-  const box: SheetAnchor | undefined = x !== undefined && y !== undefined && width && height ? { from: places.point(x, y), to: places.point(x + width, y + height) } : undefined;
-  return {
-    id, cell: cellName(cell.row, cell.column), ...(author && { author }), text: typeof value === 'string' ? textOf(value) : value, ...(date && { date }),
-    ...(attributes['office:display'] === 'true' && { visible: true }), ...(box && { box }),
-  };
-}
-const USUAL_NOTE = { font: { latin: 'Liberation Sans' }, size: 10 };
-const textOf = (text: string): RichText => ({ blocks: text.split('\n').flatMap((line) => richText(line).blocks) });

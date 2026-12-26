@@ -13,7 +13,7 @@ import { leftover, withExtra } from './extra.ts';
 import { readFill, writeFill } from './fill.ts';
 import { readFace, writeFace } from './fonts.ts';
 import { readLine, writeLine } from './line.ts';
-import { readScene, writeScene } from './look.ts';
+import { readScene, writeScene } from './scene.ts';
 import { defined } from './values.ts';
 
 const SLOTS: readonly ThemeSlot[] = ['dk1', 'lt1', 'dk2', 'lt2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];

@@ -1,6 +1,7 @@
 // Character formatting. RTF gives a run its properties up to twice, for text from left to right and for complex scripts,
 // and its font up to four times: \rtlch, \ltrch, \fcs, \loch, \hich and \dbch say which of them the words after it are
-// about, and in what script the text itself is.
+// about, and in what script the text itself is. `\dbch\f13` is followed by East Asian text; `\dbch\af13` only names a font
+// for it, as Word does before all text.
 import { entryOf } from '../../core/entries.ts';
 import { languageId, languageTag } from '../../core/text/languages.ts';
 import type { BorderLine, CharacterProps, EastAsianLayout, FontNames, Revision, UnderlineStyle } from '../../core/text/properties.ts';
@@ -12,7 +13,9 @@ import { border, shading, tidyLine, tidyShading } from './values.ts';
 
 // What the file has said since \plain. Slot 'ltr' is Latin letters of both kinds.
 export interface RawCharacter extends CharacterProps {
-  readonly slot?: Slot | 'ltr';
+  readonly slot?: 'complex' | 'ltr';
+  readonly script?: Script;                // of the text
+  readonly next?: Script;                  // that the next font is for
   readonly fonts?: Readonly<Partial<Record<Slot, number>>>; // their numbers, for by them the text is decoded
   readonly charset?: number;               // \cchs: that of the text itself, whatever the font has
   readonly isInserted?: boolean;
@@ -29,6 +32,7 @@ export interface RawCharacter extends CharacterProps {
   readonly before?: RawCharacter;
 }
 type Raw = Mutable<RawCharacter>;
+type Script = Exclude<Slot, 'complex' | 'symbol'>;
 
 // ---- what comes twice ----
 
@@ -61,10 +65,18 @@ function plainFont(props: Raw, value = 0, context: ReadContext): void {
   const font = context.font(value), script = font && scriptOfPage(font.codepage);
   setFont(props, value, script && !props.slot ? ['latin', 'other', script] : ['latin', 'other'], context);
 }
-const font: ReadWord<RawCharacter> = (props, value = 0, context) => {
-  const { slot } = props;
-  if (!slot || slot === 'ltr') plainFont(props, value, context);
-  else setFont(props, value, [slot], context);
+const fontOf = (isText: boolean): ReadWord<RawCharacter> => (props, value = 0, context) => {
+  const { slot, next } = props;
+  if (!next && (slot === 'complex' || (!isText && !slot))) { setFont(props, value, ['complex'], context); return; }
+  delete props.next;
+  if (isText) props.script = next;
+  if (next) setFont(props, value, [next], context);
+  else plainFont(props, value, context);
+};
+
+const nextIs = (script: Script): ReadWord<RawCharacter> => (props) => {
+  props.next = script;
+  if (props.slot === 'complex') props.slot = 'ltr';
 };
 
 const language = (key: 'language' | 'languageEastAsian' | 'languageComplex'): ReadWord<RawCharacter> => (props, value = 0) => {
@@ -80,15 +92,13 @@ const COMPLEX_LANGUAGES = /^(ar|bn|bo|dv|dz|fa|gu|he|hi|km|kn|ks|ku|lo|ml|mr|my|
 
 const TWICE: readonly Codec<RawCharacter>[] = [
   reading<RawCharacter>({
-    f: font,
-    af: (props, value = 0, context) => (props.slot ? font(props, value, context) : setFont(props, value, ['complex'], context)),
+    f: fontOf(true),
+    af: fontOf(false),
     rtlch: (props) => { props.slot = 'complex'; props.rtl = true; },
     ltrch: (props) => { props.slot = 'ltr'; props.rtl = false; },
     fcs: (props, value) => { props.slot = value ? 'complex' : 'ltr'; props.complex = !!value; },
     cchs: (props, value) => { props.charset = value; },
-    loch: (props) => { props.slot = 'latin'; },
-    hich: (props) => { props.slot = 'other'; },
-    dbch: (props) => { props.slot = 'eastAsian'; },
+    loch: nextIs('latin'), hich: nextIs('other'), dbch: nextIs('eastAsian'),
     langfe: language('languageEastAsian'),
     langnp: language('language'),
     langfenp: language('languageEastAsian'),
@@ -257,7 +267,7 @@ export const revisionOf = (by: number | undefined, at: number | undefined, conte
 // What the file said, in the model's words and with nothing left that says nothing.
 export function characterOf(raw: RawCharacter, context: ReadContext): CharacterProps {
   const {
-    slot: _slot, fonts: _fonts, charset: _charset, complex, isInserted, insertedBy, insertedAt, isDeleted, deletedBy, deletedAt, moved, movedBy, movedAt, changedBy, changedAt, before,
+    slot: _slot, script: _script, next: _next, fonts: _fonts, charset: _charset, complex, isInserted, insertedBy, insertedAt, isDeleted, deletedBy, deletedAt, moved, movedBy, movedAt, changedBy, changedAt, before,
     font, shading: shade, border: line, eastAsianLayout: layout, style, ...rest
   } = raw;
   const { other, ...fonts } = font ?? {};
