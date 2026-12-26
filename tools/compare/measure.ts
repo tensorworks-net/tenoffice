@@ -5,7 +5,7 @@ import type { Presentation } from '../../src/slides/model.ts';
 import { another, lookAlike, mayChange } from './moment.ts';
 import { layOut, painted, pdfOf, picturesOf, rasterized } from './ours.ts';
 import { wordsOfPdf } from './pdf-words.ts';
-import { likeness, strangeness } from './pictures.ts';
+import { likeness, sparing, strangeness } from './pictures.ts';
 import type { Task } from './pool.ts';
 import { against, MOST_PAGES, readReference, referencePicture, referenceWords } from './reference.ts';
 import { compareWords, type TextResult, type Word, withoutSymbols } from './words.ts';
@@ -60,9 +60,9 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
     const ours = compared.length ? await rasterized(pdfOf(compared, images), meta.dpi ?? 96) : [];
     const looks: number[] = [], strange: number[] = [], amiss: number[] = [];
     for (let i = 0; i < Math.min(pictures, expected.length); i++) {
-      const theirs = await referencePicture(sha256, i);
-      if (!theirs) break;
-      const our = ours[i];
+      const picture = await referencePicture(sha256, i);
+      if (!picture) break;
+      const theirs = sparing(picture), own = ours[i], our = own && sparing(own);
       looks.push(our ? round(likeness(our, theirs), 3) : 0);
       strange.push(our ? round(strangeness(our, theirs), 4) : 1);
       amiss.push(our ? round(strangeness(our, theirs, FORGIVING), 4) : 1);
@@ -74,7 +74,7 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
       pages: pages.length,
       expectedPages,
       size: expected.every(({ width, height }, i) => !pages[i] || (Math.abs(pages[i].width - width) < 1 && Math.abs(pages[i].height - height) < 1)),
-      text: rounded(compareWords(told(found), told(words), HIGHER.includes(format) ? 3 : 0)),
+      text: rounded(compareWords(told(found), told(words), !against() && HIGHER.includes(format) ? 3 : 0)),
       looks,
       strange,
       amiss,

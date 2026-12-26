@@ -8,6 +8,19 @@ export interface Pixels {
   readonly data: Uint8ClampedArray | Uint8Array; // red, green, blue, alpha
 }
 
+// Posters are half as large, or a quarter: they would take longer than all others together.
+const MOST = 4e6;
+export function sparing(pixels: Pixels): Pixels {
+  const { width: across, height: down, data: from } = pixels, width = across >> 1, height = down >> 1;
+  if (across * down <= MOST) return pixels;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) for (let c = 0; c < 4; c++) {
+    const at = (2 * y * across + 2 * x) * 4 + c;
+    data[(y * width + x) * 4 + c] = (from[at]! + from[at + 4]! + from[at + 4 * across]! + from[at + 4 * across + 4]! + 2) >> 2;
+  }
+  return sparing({ width, height, data });
+}
+
 // Of the ink that is in either, the share that is in both: 1 for the same picture, about 0.4 for text that is
 // elsewhere, 0 for nothing in common.
 export function likeness(ours: Pixels, theirs: Pixels): number {
