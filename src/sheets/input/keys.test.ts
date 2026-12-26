@@ -46,7 +46,7 @@ test('formats, borders and fonts', () => {
   at.key('ctrl+2');
   at.key('ctrl+5');
   at.key('ctrl+shift+7');
-  expect(format()).toMatchObject({ number: '0%', font: { bold: true, strike: true }, borders: { left: { style: 'thin' } } });
+  expect(format()).toMatchObject({ number: '0%', font: { bold: true, strike: 'single' }, borders: { left: { style: 'thin' } } });
   at.key('ctrl+~');
   at.key('ctrl+_');
   expect([format().number ?? 'General', format().borders?.left]).toEqual(['General', undefined]);

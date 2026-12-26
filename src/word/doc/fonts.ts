@@ -1,9 +1,12 @@
-// The table of fonts ([MS-DOC] 2.9.82, 2.9.286), which formatting refers to by number.
+// The table of fonts ([MS-DOC] 2.9.82, 2.9.286), which formatting refers to by number, and those that are in the file.
 import { entryOf } from '../../core/entries.ts';
+import { packedFont, readEots } from '../../core/fonts/eot.ts';
+import { FontError } from '../../core/fonts/sfnt.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { decodeBytes } from '../../core/image/charsets.ts';
 import { decodeText } from '../../core/package/codepage.ts';
 import { readUtf16 } from '../../core/ole/records.ts';
+import type { Media } from '../../core/document/document.ts';
 import type { FontInfo } from '../model.ts';
 import { Bytes } from './bytes.ts';
 import { attributeOf } from './extra.ts';
@@ -92,6 +95,49 @@ const EAST_ASIAN: ReadonlySet<number> = new Set([128, 129, 130, 134, 136]), FIRS
 // Names from older files are not always Unicode yet: each byte is a character of its own.
 const wholeName = (name: string, charset: number): string =>
   (EAST_ASIAN.has(charset) && /^[\0-\xff]*[\x81-\xfe][\0-\xff]+$/.test(name) ? decodeBytes(Uint8Array.from(name, (character) => character.charCodeAt(0)), charset).text : name);
+
+// ---- fonts in the file ----
+
+// SttbTtmbd (2.9.296): for each file where in the document stream it is, whose it is and which of its faces, as Embedded OpenType.
+type Embedded = NonNullable<FontInfo['embedded']>;
+const FACES = ['regular', 'bold', 'italic', 'boldItalic'] as const, FILES_HEAD = 10, FILE_SIZE = 12, MOST_FILES = 64, ALL_OF_IT = 0xffffffff;
+
+export function readFontFiles(list: Uint8Array | undefined, main: Uint8Array, fonts: readonly Font[], keep: (medium: Media) => string, warn: (message: string) => void): ReadonlyMap<string, Embedded> {
+  const found = new Map<string, Embedded>();
+  for (let at = FILES_HEAD; list && at + FILE_SIZE <= Math.min(list.length, FILES_HEAD + MOST_FILES * FILE_SIZE); at += FILE_SIZE) {
+    const entry = new Reader(list, at), offset = entry.u32(), name = fonts[entry.u16()]?.name, face = FACES[entry.u16() & 3]!, data = name && fileAt(main, offset);
+    if (data) found.set(name, { ...found.get(name), [face]: keep({ type: 'font/ttf', data }) });
+    else warn(`The font ${name ?? ''} in the file is damaged`);
+  }
+  return found;
+}
+function fileAt(main: Uint8Array, offset: number): Uint8Array<ArrayBuffer> | undefined {
+  try {
+    for (const { data } of readEots(main.subarray(offset))) return data;
+  } catch (error) {
+    if (!(error instanceof FontError || error instanceof RangeError)) throw error;
+  }
+  return undefined;
+}
+
+// Puts them into the document stream and gives the list of them.
+export function writeFontFiles(names: readonly string[], fonts: Readonly<Record<string, FontInfo>>, media: Readonly<Record<string, Media>>, stream: Bytes, lost: (what: string) => void): Uint8Array | undefined {
+  const files = names.flatMap((name, number) => FACES.flatMap((face, bits) => {
+    const medium = entryOf(media, entryOf(fonts, name)?.embedded?.[face] ?? ''), data = medium && packedFont(medium);
+    if (medium && !data) lost(`The font ${name}, which is damaged,`);
+    return data ? [{ number, bits, data }] : [];
+  }));
+  if (!files.length) return undefined;
+  if (files.length > MOST_FILES) lost(`Fonts in the file after the ${MOST_FILES}th`);
+  const list = new Bytes().u16(0, Math.min(MOST_FILES, files.length), MOST_FILES, 0, FILES_HEAD);
+  for (const { number, bits, data } of files.slice(0, MOST_FILES)) {
+    list.u32(stream.length).u16(number, bits).u32(ALL_OF_IT);
+    stream.bytes(data).align(2);
+  }
+  return list.take();
+}
+
+// ---- text before Unicode ----
 
 // Text of Word 6 and 95 as Unicode. Each character is a byte, in the character set of its font. With `isWide` it is a
 // number of two bytes: the code of an East Asian character, or, if the higher byte cannot begin one, a Western one in the lower.

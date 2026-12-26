@@ -1,11 +1,11 @@
 // Drag and drop within a document: what is selected goes to where it is let go, or a copy of it does.
 import { chain, get, mapPosition, type Op, type TextPosition } from '../../../core/document/op.ts';
-import { mapSelection, rangeOf, type TextEdit, type TextSelection } from '../../../core/text/edit/index.ts';
+import { mapSelection, rangeOf, selectGap, type TextEdit, type TextSelection } from '../../../core/text/edit/index.ts';
 import type { WordDocument } from '../../model.ts';
 import { selectedCells } from '../cells.ts';
 import { deleteSelection, nothing } from '../text.ts';
 import { copy } from './copy.ts';
-import { paste } from './paste.ts';
+import { paste, pasteWords } from './paste.ts';
 
 export function drop(document: WordDocument, selection: TextSelection, at: TextPosition, copying = false): TextEdit {
   const { path, from, to } = rangeOf(document, selection), depth = path.length, isWithin = path.every((key, i) => key === at.path[i]);
@@ -15,10 +15,11 @@ export function drop(document: WordDocument, selection: TextSelection, at: TextP
   const place: TextSelection = { anchor: at, focus: at };
   return chain(document, place,
     (document, place) => {
-      const { ops } = copying ? nothing(place) : deleteSelection(document, selection);
+      const { ops } = copying ? nothing(place) : deleteSelection(document, selectGap(document, selection));
       return { ops, selection: mapSelection(place, ops, document) };
     },
     (document, place) => {
+      if (fragment.words) return pasteWords(document, place, fragment, 'keepLook');
       const { ops, selection: after } = paste(document, place, fragment, 'keepLook'), start = ops.reduce<TextPosition | undefined>((at, op: Op) => at && mapPosition(at, op, -1), place.focus);
       return { ops, selection: start && get(document, start.path) !== undefined ? { anchor: start, focus: after.focus } : after };
     });

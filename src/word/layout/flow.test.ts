@@ -63,6 +63,14 @@ test('in older documents of OpenOffice what multiples of the line height add is 
   expect(placesOf(true, true)).toEqual(['10,10 a', '10,30 b', '10,70 c', '10,90 d']);
 });
 
+test('what a multiple of the line height adds below the last line of a page need not fit, in Word and in Writer', () => {
+  const blocks = ['a', 'b', 'c', 'd'].map((text) => paragraph(text, { lineSpacing: { multiple: 2 } }));
+  for (const settings of [{}, { textRules: 'writer' }] as const) {
+    expect(places(blocks, { section: { height: 70 }, settings }).map((page) => page.length)).toEqual([3, 1]); // room for 50, and three lines of 20
+    expect(places(blocks, { section: { height: 69 }, settings }).map((page) => page.length)).toEqual([2, 2]);
+  }
+});
+
 test('older documents of OpenOffice may have no space above the first paragraph of a page', () => {
   const blocks = [paragraph('a', { spaceBefore: 5 }), paragraph('b', { spaceBefore: 5, pageBreakBefore: true }), paragraph('c', { spaceBefore: 5 })];
   expect(places(blocks, { settings: { olderSpacing: { noneAtStart: true } } })).toEqual([['10,10 a'], ['10,10 b', '10,25 c']]);

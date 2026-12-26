@@ -9,7 +9,7 @@ import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { frameOf, type RowProps, type Table, type TableRow } from '../model.ts';
 import {
-  plainLinksOf, resolveNumber, resolveParagraph, resolveRun, retyped, shadingColor, tableRows, withRows,
+  isOlder, plainLinksOf, resolveNumber, resolveParagraph, resolveRun, retyped, shadingColor, tableRows, withRows,
   type Label, type Place, type PlainLinks, type ResolvedParagraph, type ResolvedRow, type StyleSheet, type TextLabels,
 } from '../resolve/index.ts';
 import { followsText } from './anchors.ts';
@@ -54,13 +54,16 @@ const EMPTY: BlockFormat = Object.freeze({ kind: 'empty' });
 export class Formatter {
   readonly sheet: StyleSheet;
   readonly options: SourceOptions;
+  readonly #linesInCells: boolean;          // keep to the document's grid, as an older Word could be told to have them
   readonly #formats = new WeakMap<Block, Remembered[]>();
   readonly #rows = new WeakMap<ResolvedRow, { readonly stamp: string; readonly format: RowFormat }>();
   readonly #stories = new WeakMap<RichText, { readonly place: Place | undefined; readonly stamp: string; readonly story: Story }>();
 
   constructor(sheet: StyleSheet, options: SourceOptions) {
+    const { settings } = sheet.document;
     this.sheet = sheet;
     this.options = options;
+    this.#linesInCells = settings.compatibility.adjustLineHeightInTable === true && isOlder(settings);
   }
 
   story(text: RichText, around: Around): Story {
@@ -117,7 +120,7 @@ export class Formatter {
     const last = group.at(-1)!, label = labels?.paragraphs.get(index + group.length - 1), { sheet, options } = this, { document } = sheet;
     const resolved = resolveParagraph(document, last.props, place), { pageless } = options,
       props = pageless ? narrowed(resolved.props, roomOf(pageless).width) : resolved.props;
-    const grid = props.snapToGrid === false ? undefined : around, pitch = around?.pitch;
+    const grid = props.snapToGrid === false ? undefined : around, pitch = around?.pitch ?? around?.line;
     const styleOf = (own: CharacterProps): TextStyle | undefined => {
       const { style, props: { hidden } } = resolveRun(document, own, resolved);
       if (hidden || !isShown(own, options.markup)) return undefined;
@@ -195,7 +198,7 @@ export class Formatter {
       ? source.cells.map(({ content }, c) => stampsOf(content, labels?.[c], notes).join('\n')).join('\t') : '');
     const known = this.#rows.get(resolved);
     if (known?.stamp === stamp) return known.format;
-    const { props } = resolved, { markup } = this.options, base = gridInCells(grid);
+    const { props } = resolved, { markup } = this.options, base = this.#linesInCells ? grid : gridInCells(grid);
     const format: RowFormat = {
       props: isShown(props, markup) ? this.#rowProps(props) : { ...props, hidden: true },
       cells: resolved.cells.map((cell, c): CellFormat => {

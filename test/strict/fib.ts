@@ -15,7 +15,7 @@ export type Story = (typeof STORIES)[number];
 export const PART = {
   styles: 1, footnoteMarks: 2, footnotes: 3, commentMarks: 4, comments: 5, sections: 6, glossaryNames: 9, glossary: 10, headers: 11, characters: 12, paragraphs: 13, fonts: 15, fields: 16, headerFields: 17,
   footnoteFields: 18, commentFields: 19, bookmarkNames: 21, bookmarkStarts: 22, bookmarkEnds: 23, settings: 31, associated: 32, pieces: 33, commentAuthors: 36, commentRangeNames: 37, shapes: 40, headerShapes: 41,
-  commentRangeStarts: 42, commentRangeEnds: 43, endnoteMarks: 46, endnotes: 47, endnoteFields: 48, drawings: 50, authors: 51, textBoxes: 56, textBoxFields: 57, headerTextBoxes: 58, headerTextBoxFields: 59,
+  commentRangeStarts: 42, commentRangeEnds: 43, endnoteMarks: 46, endnotes: 47, endnoteFields: 48, drawings: 50, authors: 51, fontFiles: 61, textBoxes: 56, textBoxFields: 57, headerTextBoxes: 58, headerTextBoxFields: 59,
   lists: 73, listOverrides: 74, textBoxBreaks: 75, headerTextBoxBreaks: 76, glossaryStyles: 83, listNames: 91,
 } as const;
 export type Part = keyof typeof PART;

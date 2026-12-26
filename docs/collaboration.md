@@ -4,7 +4,8 @@ How several people edit one document, and how undo works. The code is `src/core/
 
 | | |
 | --- | --- |
-| `editor.ts` | what an application uses: edits, undo, selection, events, and exchanging changes |
+| `editor.ts`, `editing.ts` | what an application uses: edits, undo, selection, events; and for several, exchanging changes |
+| `alone.ts`, `inverse.ts` | the same editing for somebody alone, of which a page has much less to load |
 | `replica.ts` | one person's copy of a document, and what each kind of change does to it |
 | `change.ts`, `translate.ts` | what is sent, and how it is made from operations |
 | `typing.ts` | changes that are one more letter behind the one before, kept and sent as a stretch |
@@ -28,10 +29,14 @@ things are stored:
 | `connection.ts`, `storage.ts` | the two interfaces that an application fills in, each with one for memory |
 | `indexed-db.ts` | the storage of a browser |
 | `journal.ts`, `message.ts` | how a document and its changes are stored, and what is sent |
-| `documents.ts`, `limits.ts` | whose client number it is and who may undo what; how much one person may send |
+| `words.ts` | what a room and a link say to each other, and which versions of the library understand each other |
+| `documents.ts`, `limits.ts` | how a document is stored, and who may undo what; how much one person may send and bring in |
+| `moments.ts`, `eras.ts` | which versions there were, and looking at them |
+| `seats.ts` | what each page keeps in the storage of a browser |
 | `carry.ts` | what was written by somebody who was away while the history was begun anew, once or several times |
 
-`examples/together` is all of it at work: a server without packages, and a page with two editors.
+`examples/together` is all of it at work: a server without packages, and a page with two editors, for a document, a workbook or a
+presentation.
 
 What only workbooks need is in `src/sheets/edit`: `shared.ts`, `canonical.ts`, `axis.ts`, `cells.ts`, `texts.ts`, `fits.ts`.
 
@@ -184,6 +189,10 @@ On the server a `Room` for each document, in each page a `Link`. Between them ar
 order, or the connection is closed. The application gives them a `Connection`, and has let in only whom it knows: `room.join(connection,
 { person, who, mayWrite })`.
 
+A room stores and sends the document as the data that it is, not as a file. So everybody begins with exactly the same, whatever
+their version of the library makes of a docx, and a page needs nothing that reads one. For workbooks `workbooks` of `sheets/edit`
+says how that goes.
+
 ```
 write ──▶ kept in the browser ──▶ room: judged ──▶ stored ──▶ confirmed to whoever wrote it
                                                           └──▶ told to the others
@@ -216,30 +225,94 @@ write ──▶ kept in the browser ──▶ room: judged ──▶ stored ─�
   knows that both are the same person, each can undo what the other did with `editor.revert`, and what one did before closing the
   page can still be undone after opening it again.
 - **Somebody is slow.** While `connection.isBusy` they are sent nothing, and then all of it once.
-- **Something is refused.** Whoever sent it is told, and after twenty such changes has to go. As `Link` refuses here what the
-  room would refuse, that happens to those who use something else, or another version. What one had written then goes to `lost`.
+- **Something is refused.** Whoever sent it is told, and after twenty such changes has to go. `Link` refuses here what the room
+  would refuse, so it happens only to those who use something else, or have brought in more than one person may. What they had
+  written then goes to `lost`, and stays in the storage of the browser until the application has seen to it.
 
 **Client numbers** belong to the person who first used them. The room takes a change only from that person, and tells everybody
 whose number it is, with the first change made with it. `mayUndo` is asked by person: one's own always, and the server everything.
 
-**The server edits as well**, with `room.editor`: to put something in, to correct what `repair` finds, to go back to a version
-(`room.moments` has one every ten minutes, and `room.name` gives one a name).
+**The server edits as well**, with `room.editor`: to put something in, to correct what `repair` finds, to go back to a version.
 
-**Beginning anew.** After half a million changes (`longest`), when nobody is there, the room writes the document out and begins a new
-history (`shorten`). The old one is kept for thirty days (`keepFor`). Whoever comes back within that time gets what was done in it,
-sees what is new in what they did themselves, and does it to the new document. After that it is lost, and `lost` gets the document
-as they had it, to be saved as a file.
+**Beginning anew.** After half a million changes (`longest`), when nobody is there, the room begins a new history with the document as
+it is (`shorten`). The old one is kept for thirty days (`keepFor`). Whoever comes back within that time gets what was done in it,
+sees what is new in what they did themselves, and does it to the new document. After that it cannot be done any more, and `lost` gets
+the document as they had it, to be saved as a file.
 
-After restoring a backup, open the room and call `shorten` before anybody comes: the server would otherwise give numbers to its own
-changes that some have seen on others.
+### Pages from yesterday
 
-**How much one may send**: `limits` has the bytes of one message, those at once and those per second, for each person
-together. Whoever sends more is told to wait, and `Link` does. Small changes count as a hundred bytes, for they are more to do
-than to send.
+All who edit together have to come to the same document, so they need the same version: of the messages (`PROTOCOL`), of the
+operations (`OPERATIONS`), and of what the application adds to it (`version`, which goes up when its `edit` or `mayUndo` changes).
+The two of the library go up only when they have to, not with each release. A page and a room tell each other theirs before
+anything else.
 
-What is left to the application: who somebody is, and whether they may read or write. That everybody has the same version of this
-library, for all have to come to the same document: a page that is older than the server should be loaded again. And a name for the
-storage of the browser that has the document and the person in it, and is deleted when they sign out.
+- **The page is older**, because it has been open since before the server was brought up to date: `link.state.mustReload`. One can
+  go on writing, all of it is kept in the browser, and nothing is sent. The page that is loaded then sends it, and one can still undo it.
+  When to load is up to the application: at once if nobody is writing, or with a button.
+- **The page is newer**, for the servers are brought up to date one after the other: it tries again until they are.
+- **The server is taken back** to an earlier version. What a later one has stored it does not touch, if the versions differ: the room
+  does not open, and says why. In a browser it stays where it is until there is a page that can read it.
+
+### Versions to look at
+
+A room remembers a version every ten minutes for a day, every hour for a month and then every day, and each that was given a name
+(`room.name`). There are only those at which something was different.
+
+| | |
+| --- | --- |
+| which there were, since when the room keeps them | `await link.moments()`, with the time, the name and the epoch |
+| the document as it was | `(await link.era(epoch)).at(version)`, or `editor.at(version)` in the present epoch |
+| who has done what since then | `compare(editor.at(version), editor.at())`, and `link.personOf(by)` |
+| back to it | `editor.revert(rangesBetween(version, editor.version))`: by the server, or by whoever may undo what others did |
+
+A page has the whole history of the present epoch, so it needs nobody for that. An epoch that is over is read from the storage when
+somebody asks for it, one at a time for each person, and nobody keeps it. One cannot go back to a version from there with
+`revert`, but it is a document like any other: to be saved as a file, or to be put in the place of what there is.
+
+### Those who mean harm
+
+Whoever was let in may still send anything. `hostile.test.ts` has what we could think of, and `hostile.fuzz.test.ts` the rest.
+
+- `join` and all that follows from it never throws. The worst that can happen to a guest is that the connection is closed.
+- **Nobody acts for somebody else.** A client number belongs to whom it was first seen with, also if that was only in a sign.
+- **Nobody keeps the others from working.** What somebody sends and brings in, what is fetched for them and the time it takes are
+  taken from an allowance that grows again (`atOnce`, `perSecond`). Whoever has used it up is told to wait, and `Link` does.
+  After a fifth of a second it is the turn of others.
+- **There is an end to the memory.** What the changes of one person take is counted, too high rather than too low, and there is no more
+  than `inAll` of it, 256 MB. So a room takes no more than twice the document, that for each person who is ever let in, and what is
+  in a message while it is looked at. Once somebody has used half of it the history is begun anew when nobody is there, and it
+  counts from zero.
+
+The one thing that is left is a single change that is large and laborious, which can keep a room busy for some seconds. Only a
+process of its own helps against that.
+
+The other way round, a page looks at all that a server says before it does anything with it. If it makes no sense, it connects
+again; if it does not go with what is here, it asks for everything anew. What was written here is the last to go: it counts as
+stored only if the room says so in as many words, and stays in the browser until then. That holds for a server that was set back to
+the backup of last week, too: whoever still has what is missing sends what they wrote themselves, and gets rid of the rest.
+Against a server that says what makes sense and is not true nobody can do anything. It has the documents.
+
+### What a server has to do itself
+
+- [ ] **Signing in.** `person` is who the session says it is, never what is in the address or a message, and always the same id for one
+      person. Look at `Origin` when a connection is opened, or pages of others could open one with the cookies of yours.
+- [ ] **Whether they may** read this document, and write: before `join`, with `mayWrite`. A room does not find out that somebody may
+      no longer. Close their connections then.
+- [ ] **One room for a document**, over all servers: `Storage.claim` has to hold between them, and to be given back when one dies.
+      Send all who want a document to the same.
+- [ ] **A storage that stores.** `append` is done when it is on the disk (`fsync`), not before.
+- [ ] **How much comes in at all**: connections for each person and address, the size of a message before all of it is in the memory
+      (a little more than `limits.message`), and how many rooms are open. Close those in which nobody is.
+- [ ] **`isBusy`**, from what waits to be sent (`bufferedAmount` of a WebSocket): or what one slow guest does not fetch piles up.
+- [ ] **A process for the rooms**, apart from what else the server does, with an end to its memory and something that starts it again.
+      It may be killed at any time.
+- [ ] **`room.closed`**: if that has an error, write it down, and open the room anew for the next who comes.
+- [ ] **Backups** of the whole storage of a document at one moment. After restoring one call `shorten` before anybody comes in, or
+      the server gives numbers to its own changes that some have seen on others.
+- [ ] **Bringing it up to date**: the server first or the pages first, either will do. Show those with `mustReload` that they have to
+      load the page.
+- [ ] **Signing out** deletes the storage of the browser, whose name has the document and the person in it. Before that, ask if there is something `unsaved`.
+- [ ] **`lost`**: give people their document as a file.
 
 A connection over HTTP takes one of the six that a browser opens to a server. With HTTP/2 there are as many as one likes, and
 with a WebSocket it does not matter.
@@ -289,8 +362,8 @@ also have it look like changes that Word tracks (`inserted`, `deleted`).
 ## Shortening a history
 
 Everything that was ever done stays in the history, for someone may still undo it or refer to it. Once in a while it can be
-begun anew: write out the document as it is, choose a new `epoch` (any number that no client has), and let everybody open
-that document with it and with new client numbers. What was deleted is gone then, and nothing from before can be undone.
+begun anew: take the document as it is, choose a new `epoch` (any number that no client has), and let everybody begin
+with that document and it and with new client numbers. What was deleted is gone then, and nothing from before can be undone.
 
 Whoever was away and still has the old document cannot do harm: their changes are refused, for they do not know the new
 epoch. To bring over what they did, someone has to have kept the old history. `carryOver(late, old, fresh)` makes one change

@@ -67,8 +67,8 @@ export function writingIn({ view, context = {}, completes = true }: Pick<SheetIn
     type(document: Workbook, selection: SheetSelection, { from, to, text, select: [first, last] }: Typing): SheetCommand {
       const { picked: _, ...old } = input.editing ?? { text: '', from: 0, to: 0, isNew: true }, start = Math.max(0, old.from + from), at = start + text.length;
       const written = old.text.slice(0, start) + text + old.text.slice(old.to + to);
-      const more = completes && old.isNew && text && at === written.length && first === text.length && first === last ? completion(document, selection, written) : '';
-      return write({ ...old, text: written + more, from: start + first, to: more ? written.length + more.length : start + last }, selection);
+      const isAtEnd = at === written.length && !first && !last, more = completes && old.isNew && text && isAtEnd ? completion(document, selection, written) : '';
+      return write({ ...old, text: written + more, from: at + first, to: at + last + more.length }, selection);
     },
 
     // Whether a press on a cell goes into the formula: so it does where a reference can stand.

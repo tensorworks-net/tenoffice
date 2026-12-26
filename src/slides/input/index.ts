@@ -19,7 +19,7 @@
 // What has to follow a change, such as text that is fitted anew, is added to each of them. For the list of the slides beside it there is overview/.
 import type { ChartSelection } from '../../core/chart/edit/context.ts';
 import type { DrawingPointer, GripLook } from '../../core/drawing/edit/pointer/index.ts';
-import type { Editor } from '../../core/edit/editor.ts';
+import type { Editing } from '../../core/edit/editing.ts';
 import type { Scene } from '../../core/paint/scene.ts';
 import { EditorInput, type Command } from '../../core/text/edit/input/index.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
@@ -39,7 +39,7 @@ export { areCells, cellsOf, drawnIn, isDrawn, isText, onCells, onDrawn, onText, 
 const NOTHING: PresentationSelection = { drawings: [] };
 
 export class SlideInput extends EditorInput<Presentation, PresentationSelection> {
-  readonly #editor: Editor<Presentation, PresentationSelection>;
+  readonly #editor: Editing<Presentation, PresentationSelection>;
   readonly #desk: Desk;
   #now: SlideShown | undefined;
 

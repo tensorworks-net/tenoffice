@@ -4,8 +4,10 @@
 import type { Chart } from '../../core/chart/model.ts';
 import { sniff } from '../../core/image/sniff.ts';
 import { Reader } from '../../core/image/reader.ts';
-import type { Drawing, Frame, ImageFill, Line, ObjectFrame, Picture } from '../../core/drawing/model.ts';
+import type { Drawing, Frame, ImageFill, Line, ObjectFrame, Picture, ShapeLook } from '../../core/drawing/model.ts';
 import { shownBy } from '../../core/drawing/object-charts.ts';
+import { reachOf } from '../../core/drawing/paint/reach.ts';
+import type { Theme } from '../../core/drawing/theme.ts';
 import {
   ArtPictures, CLIENT_TEXT, DG_CONTAINER, readDrawings, readLook, readShape, readShapes, readSingle, type ArtHost, type ArtProps, type ArtShape, artArray, type ArtArray,
 } from '../../core/ole/art/index.ts';
@@ -32,7 +34,15 @@ export interface DrawingSources {
   readonly file: CfbStorage | undefined;
   readonly text: (isHeader: boolean, index: number) => RichText | undefined; // of a text box
   readonly textOf: (isHeader: boolean, shape: number) => number | undefined; // which one a shape has
+  readonly theme: () => Theme | undefined;
   readonly warn: (message: string) => void;
+}
+
+// One that stands in a line, for .rtf as well. The shadows of old versions have no room there, those with soft edges came with it.
+export function inLine(drawing: Drawing, theme: Theme | undefined): InlineDrawing {
+  const { style, effects = theme?.effects[(style?.effect?.index ?? 0) - 1] } = drawing as Drawing & ShapeLook;
+  const overhang = effects?.outerShadow?.blur || effects?.glow || effects?.reflection ? reachOf(drawing, theme) : undefined;
+  return { type: 'drawing', drawing, ...(overhang && { overhang }) };
 }
 
 const DRAWN = 0x64, DRAWN_FROM_FILE = 0x66;
@@ -82,7 +92,7 @@ export class Drawings {
       const drawing = isDrawn ? this.#drawn(content, kind === DRAWN_FROM_FILE, box) : this.#old(content, extent, [goalX, goalY], crops, box);
       if (!drawing) return undefined;
       const border = header >= 0x44 ? readBorder80(head.seek(46)) : undefined, isBare = drawing.type === 'picture' && (!drawing.line || drawing.line.fill?.type === 'none');
-      return { type: 'drawing', drawing: border && border.style !== 'none' && isBare ? { ...drawing, line: lineOf(border) } : drawing };
+      return inLine(border && border.style !== 'none' && isBare ? { ...drawing, line: lineOf(border) } : drawing, this.#sources.theme());
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       warn('A picture is damaged');

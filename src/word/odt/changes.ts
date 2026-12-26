@@ -13,9 +13,10 @@ export interface Change {
 }
 export interface ChangeMark extends Embed { readonly type: 'change'; readonly at: 'start' | 'end' | 'point'; readonly id: string }
 
-export function readChanges(element: XmlElement | undefined): ReadonlyMap<string, Change> {
+// The lists are at the start of the text, and of each header.
+export function readChanges(lists: readonly XmlElement[]): ReadonlyMap<string, Change> {
   const changes = new Map<string, Change>();
-  for (const region of elements(element, 'text:changed-region')) {
+  for (const region of lists.flatMap((list) => [...elements(list, 'text:changed-region')])) {
     const id = region.attributes['xml:id'] ?? region.attributes['text:id'], [content] = elements(region);
     const kind = content?.name.slice(5);
     if (!id || !content || (kind !== 'insertion' && kind !== 'deletion' && kind !== 'format-change')) continue;

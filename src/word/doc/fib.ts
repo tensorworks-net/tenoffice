@@ -8,7 +8,7 @@ export const PARTS = {
   styles: 1, footnoteMarks: 2, footnotes: 3, commentMarks: 4, comments: 5, sections: 6, headers: 11, characters: 12, paragraphs: 13, fonts: 15,
   fields: 16, headerFields: 17, footnoteFields: 18, commentFields: 19, bookmarkNames: 21, bookmarkStarts: 22, bookmarkEnds: 23, commands: 24, settings: 31, associated: 32, pieces: 33, commentAuthors: 36,
   commentBookmarks: 37, drawnObjects: 38, headerDrawnObjects: 39, shapes: 40, headerShapes: 41, commentStarts: 42, commentEnds: 43, endnoteMarks: 46, endnotes: 47, endnoteFields: 48, drawings: 50, authors: 51,
-  textBoxes: 56, textBoxFields: 57, headerTextBoxes: 58, headerTextBoxFields: 59, variables: 60, lists: 73, listOverrides: 74, textBoxBreaks: 75, headerTextBoxBreaks: 76, listNames: 91,
+  textBoxes: 56, textBoxFields: 57, headerTextBoxes: 58, headerTextBoxFields: 59, variables: 60, fontFiles: 61, lists: 73, listOverrides: 74, textBoxBreaks: 75, headerTextBoxBreaks: 76, listNames: 91,
   htmlBlocks: 109, commentExtras: 112, tagNames: 114, tagStarts: 115, tagEnds: 117, tagData: 118, controlNames: 137, controlStarts: 138, controlEnds: 139,
   permissionNames: 141, permissionStarts: 142, permissionEnds: 143, permissionUsers: 144, theme: 181, colorMap: 182,
 } as const;

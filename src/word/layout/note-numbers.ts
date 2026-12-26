@@ -13,6 +13,7 @@ export const notesInRow = (row: TableRow): readonly FoundNote[] => withinRow(row
 
 export class NoteNumbers {
   readonly #numbers = new Map<Note, string>();
+  readonly #sections = new Map<Note, number>();
   readonly #endnotes: NoteReference[][];
 
   // `all`: footnotes too stand at the end, before the others.
@@ -28,6 +29,7 @@ export class NoteNumbers {
       for (let block = starts[s]!; block < starts[s + 1]!; block++) {
         for (const { embed: note, path } of notesIn(body.blocks[block]!)) {
           if (note.mark === undefined) this.#numbers.set(note, formatNumber(++counts[note.type], rules[note.type].format ?? 'decimal'));
+          this.#sections.set(note, note.type === 'endnote' ? at : s);
           if (note.type === 'endnote') this.#endnotes[at]!.push({ note, place: { block, path } });
           else if (all) footnotes.push({ note, place: { block, path } });
         }
@@ -37,5 +39,7 @@ export class NoteNumbers {
   }
 
   numberOf(note: Note): string { return note.mark ?? this.#numbers.get(note) ?? ''; }
+  // The section it stands in.
+  sectionOf(note: Note): number { return this.#sections.get(note) ?? 0; }
   endnotesAfter(section: number): readonly NoteReference[] { return this.#endnotes[section] ?? []; }
 }

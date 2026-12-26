@@ -5,6 +5,7 @@ import { applyAll } from '../../core/document/op.ts';
 import { Editor, type EditorOptions } from '../../core/edit/editor.ts';
 import type { Workbook } from '../model.ts';
 import { repair } from './check.ts';
+import { fromPlain, toPlain } from './plain.ts';
 import { SharedWorkbook } from './shared.ts';
 
 export const editWorkbook = <S = unknown>(workbook: Workbook, options: Omit<EditorOptions<Workbook>, 'shared'> = {}): Editor<Workbook, S> =>
@@ -13,6 +14,9 @@ export const editWorkbook = <S = unknown>(workbook: Workbook, options: Omit<Edit
   });
 
 export { SharedWorkbook };
+
+// What a room and its links have to know of workbooks (collab): `Room.open({ ...workbooks, storage, original })`.
+export const workbooks = { edit: editWorkbook, toPlain, fromPlain };
 
 // For somebody alone, and much less to load: nothing that has to do with others is in it.
 export { editWorkbookAlone } from './alone.ts';

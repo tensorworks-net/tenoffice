@@ -220,6 +220,7 @@ async function movePicture(page: Page, kind: string, mode: string, picture: Pict
   await page.mouse.move(moved.x + width, moved.y + height);
   await page.mouse.down();
   await page.mouse.move(moved.x + width + 80, moved.y + height + 60, { steps: 6 });
+  await page.evaluate(() => document.dispatchEvent(new MouseEvent('mousemove', { buttons: 0 }))); // let go of where nobody saw it
   await page.mouse.up();
   const larger = (await boxes()).find((box) => box && Math.abs(box.width - width - 80) < 4);
   check(`${name}: and made larger by its corner`, !!larger && Math.abs(larger.height - height - 60) < 4, larger ?? await boxes());
@@ -305,6 +306,15 @@ async function write300(page: Page, name: string, picture: Picture): Promise<voi
   await page.waitForTimeout(700);
   check(`${name}, word: and all of it is gone again`, await page.locator('.page [role=img]').count() === 0 && (await text()).includes('Hello 漢字Chapter 1'));
 
+  await page.mouse.move(...at(150, 200));
+  await page.mouse.down();
+  await page.mouse.move(first.x + 200, 899, { steps: 3 });
+  await page.waitForTimeout(1500);
+  const beyond = await page.evaluate(() => document.querySelector('.window')!.scrollTop);
+  check(`${name}: held at the lower edge it goes on`, beyond > 300, beyond);
+  await page.mouse.up();
+  await page.evaluate(() => { document.querySelector('.window')!.scrollTop = 0; });
+  await page.waitForTimeout(300);
   await page.mouse.move(...at(150, 200));
   await page.mouse.down();
   await page.mouse.move(...at(400, 300), { steps: 5 });

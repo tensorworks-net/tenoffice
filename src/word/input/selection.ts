@@ -3,7 +3,7 @@
 import { chain, type Edit, type Path } from '../../core/document/op.ts';
 import { drawingAt, type DrawingSelection } from '../../core/drawing/edit/places.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
-import type { Editor } from '../../core/edit/editor.ts';
+import type { Editing } from '../../core/edit/editing.ts';
 import { caret, select, textOf, type TextSelection } from '../../core/text/edit/index.ts';
 import type { Command } from '../../core/text/edit/input/index.ts';
 import { textLength } from '../../core/text/text.ts';
@@ -22,7 +22,7 @@ export function textAt(selection: WordSelection, length: 0 | 1 = 0): TextSelecti
 }
 
 // To be called after each change: when somebody else has deleted the drawings that are selected, the caret is where they were.
-export function keepsPlace(editor: Editor<WordDocument, WordSelection>): () => void {
+export function keepsPlace(editor: Editing<WordDocument, WordSelection>): () => void {
   let place: unknown;
   return () => {
     const { selection } = editor;

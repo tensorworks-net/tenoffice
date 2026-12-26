@@ -9,7 +9,7 @@
 //   });
 //   const stop = overview.listen(element);
 import { chain, type Path } from '../../../core/document/op.ts';
-import type { Editor } from '../../../core/edit/editor.ts';
+import type { Editing } from '../../../core/edit/editing.ts';
 import { EditorInput, isMac, type Commands, type EditorInputOptions, type Press } from '../../../core/text/edit/input/index.ts';
 import { selectSlides, type SlideSelection } from '../../edit/context.ts';
 import { settled } from '../../edit/settle.ts';
@@ -122,7 +122,7 @@ const copyTo = (document: Presentation, selection: SlideSelection, goal: number)
 });
 
 export class OverviewInput extends EditorInput<Presentation, PresentationSelection> {
-  readonly #editor: Editor<Presentation, PresentationSelection>;
+  readonly #editor: Editing<Presentation, PresentationSelection>;
   readonly #dragging: Dragging;
   readonly #current: () => number;
 

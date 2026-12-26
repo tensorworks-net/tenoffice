@@ -362,7 +362,7 @@ export interface TextField extends Embed { // a slide number, a date: shown as `
   readonly field: string;                  // 'slidenum', 'datetime1'…
   readonly text: string;
 }
-export interface TextMath extends Embed {
+export interface TextMath extends Embed {  // what its inline says of size, color, bold and italic counts for all of it (`dressed` of core/math)
   readonly type: 'math';
   readonly omml: string;
   readonly display?: boolean;

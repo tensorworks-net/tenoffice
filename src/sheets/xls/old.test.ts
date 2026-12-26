@@ -53,7 +53,7 @@ test('Excel 3: links to cells go through names that nobody gave', async () => {
     END,
   );
   expect(valuesOf(sheet!)).toEqual(['=$B$2', '=mine', '=[1]OTHER!$A$7', '=[1]!rate']);
-  expect(names).toEqual([{ name: 'mine', formula: '$B$2' }]);
+  expect(names).toEqual([{ name: 'mine', formula: `${sheet!.name}!$B$2` }]);
   expect(externals).toMatchObject([{ target: 'OTHER.XLS', names: [{ name: 'rate' }] }]);
 });
 

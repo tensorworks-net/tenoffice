@@ -1,7 +1,7 @@
 // The places that a formula refers to, without the rest of it. When a row comes in, a hundred thousand formulas have to be
 // looked through at once, so this does not cut them into tokens, except for the few with something unusual in them.
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import { parseArea, placeOf, scanPrefix, type Area, type Place, type SheetPrefix } from '../refs.ts';
+import { columnName, parseArea, placeOf, scanPrefix, type Area, type Place, type SheetPrefix } from '../refs.ts';
 import { tokenize } from './tokens.ts';
 
 // An area, or anything else with a sheet's name before it: 'A1:B2', 'Sheet1!A1', 'Sheet1!Total', 'Sheet1!#REF!'.
@@ -47,6 +47,57 @@ export function carefully(formula: string): readonly Reference[] {
     found.push({ at, end: at + text.length, behind, ...(prefix && { prefix: prefix.sheet }), ...(area && { area }) });
   }
   return found;
+}
+
+// The formula with its cells in other rows and columns, as most of a hundred thousand are written anew when a row comes in: nothing is
+// made for it but the text. Undefined if there is something in it that `withReferences` has to see: another sheet, whole columns or a
+// range to the edge of the sheet, a cell that is gone, for which the functions give less than 0.
+export function renumbered(formula: string, rowAt: (row: number) => number, columnAt: (column: number) => number): string | undefined {
+  const { length } = formula;
+  let parts: string[] | undefined, from = 0, second = -1; // where the other end of a range has to be
+  for (let at = 0; at < length; ) {
+    const code = formula.charCodeAt(at), type = code < 128 ? CLASSES[code]! : OTHER, isSecond = at === second;
+    if (type === PLAIN && !isSecond) {
+      at++;
+      continue;
+    }
+    if (type === PLAIN || type === OTHER) {
+      if (code !== QUOTE || isSecond) return undefined;
+      at = formula.indexOf('"', at + 1) + 1;
+      if (!at) return undefined;
+      continue;
+    }
+    // As `placeIn` reads it, which is asked about what is no cell here.
+    const start = at, end = wordEnd(formula, at), next = formula.charCodeAt(end), letters = type === DOLLAR ? at + 1 : at;
+    let i = letters, column = 0, row = 0, isSmall = false;
+    for (; classAt(formula, i) === LETTER; i++) {
+      column = column * 26 + (formula.charCodeAt(i) & 31);
+      isSmall ||= formula.charCodeAt(i) > 90;
+    }
+    const lettersEnd = i, digits = classAt(formula, i) === DOLLAR ? i + 1 : i;
+    for (i = digits; classAt(formula, i) === DIGIT; i++) row = row * 10 + formula.charCodeAt(i) - 48;
+    at = end;
+    const isCell = i === end && i > digits && i - digits <= 7 && lettersEnd > letters && lettersEnd - letters <= 3 && next !== PARENTHESIS;
+    if (!isCell || row < 1 || row >= MAX_ROWS || column >= MAX_COLUMNS || next === EXCLAMATION) {
+      if (isSecond || next === COLON || next === EXCLAMATION || placeIn(formula, start, end) !== undefined) return undefined;
+      continue;
+    }
+    if (next === COLON) {
+      if (isSecond || end + 1 >= length) return undefined;
+      second = end + 1;
+    }
+    const newRow = rowAt(row - 1) + 1, newColumn = columnAt(column - 1) + 1;
+    if (newRow === row && newColumn === column) continue;
+    if (newRow < 1 || newColumn < 1 || newRow > MAX_ROWS || newColumn > MAX_COLUMNS || isSmall) return undefined;
+    parts ??= [];
+    if (newColumn === column) parts.push(formula.slice(from, digits));
+    else parts.push(formula.slice(from, letters), columnName(newColumn - 1), formula.slice(lettersEnd, digits));
+    parts.push(String(newRow));
+    from = end;
+  }
+  if (!parts) return formula;
+  parts.push(formula.slice(from));
+  return parts.join('');
 }
 
 // ---- the usual formulas ----

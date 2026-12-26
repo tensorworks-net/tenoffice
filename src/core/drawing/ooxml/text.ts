@@ -3,6 +3,7 @@ import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
 import { mergeLevel } from '../list-style.ts';
 import type { ListStyle, TextBody, TextField, TextLevel, TextMath } from '../model.ts';
+import { dressed } from '../../math/dressed.ts';
 import { chooseAlternates } from '../../package/opc.ts';
 import { readKept } from '../../package/kept.ts';
 import { attribute, child, elements, serialize, textContent, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
@@ -192,7 +193,7 @@ function writeInline({ text, embed, props }: Inline, context: WriteContext): Xml
     const field = embed as TextField;
     return [formatted('a:fld', { id: field.id ?? '{00000000-0000-0000-0000-000000000000}', type: field.field || undefined }, field.text)];
   }
-  return embed?.type === 'math' ? [xml('a14:m', null, { raw: (embed as TextMath).omml })] : [];
+  return embed?.type === 'math' ? [xml('a14:m', null, { raw: dressed((embed as TextMath).omml, props) })] : [];
 }
 
 const ALIGN = words({ l: 'left', ctr: 'center', r: 'right', just: 'justify', justLow: 'justifyLow', dist: 'distribute', thaiDist: 'thaiDistribute' });

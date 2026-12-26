@@ -19,7 +19,8 @@ type SitOptions = Partial<Pick<SheetInputOptions, 'context' | 'hit' | 'completes
 // Somebody at a sheet: each call does what a key or the button would, and what comes of it is kept.
 export function sit(sheets: SheetProps | readonly SheetProps[] = {}, at = 'A1', { context, ...other }: SitOptions = {}) {
   const start = workbookOf(sheets), editor = editWorkbook<WorkbookSelection>(start), calculation = new Calculation(start);
-  editor.on(({ document, ops }) => { calculation.update(document, ops); });
+  calculation.calculate();
+  editor.on(({ document, ops }) => { calculation.update(document, ops); calculation.calculate(); });
   editor.selection = select(0, at);
   const view = () => {
     const index = writing.sheet(editor.document, editor.selection);

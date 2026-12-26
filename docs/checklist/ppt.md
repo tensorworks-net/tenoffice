@@ -82,6 +82,8 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [x] Placeholders of all kinds, with what they take from layout and master, also on notes and handouts
 - [x] Headers and footers: of the document, of notes, of single slides, with what the master's own text says around the marks; the footer of the master where no one says what is shown
 - [x] Tables: groups of rectangles and lines become tables with merged cells, borders, fills, and are written as both. Table styles beside them
+- [~] Rows of tables are written as high as the text needs, if that is surely more than the file says. In 4 of 183 tables of old files that PowerPoint had fitted ours need
+  more room and grow, for lack of the font or for empty cells `[w]`
 - [x] Diagrams (SmartArt): kept from .pptx, with the shapes for older programs
 - [x] Links on shapes and text: to addresses, files, slides, shows, the next and the last one, programs, macros; when clicked or, for shapes, pointed at; tips
 - [x] Paths of files: plain in this format, addresses (`file:///C:\My%20files\x.avi`) in the model and in packages, where Office takes a raw space for damage `[r]` `[w]`

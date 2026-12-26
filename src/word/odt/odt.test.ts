@@ -92,6 +92,12 @@ test('text that was put in and taken out, with who did it', async () => {
   expect(one!.content.map((inline) => [inline.text, inline.props.inserted?.author, inline.props.deleted?.author])).toEqual([['stays ', undefined, undefined], ['new', 'Ann', undefined], ['old', undefined, 'Ann'], [' end', undefined, undefined]]);
 });
 
+test('changes in a header, which has a list of them for itself', async () => {
+  const revision = { author: 'Ann', date: '2026-01-02T03:04:05' }, document = createDocument('text'), headers = { h: { blocks: [paragraph([text('old', { deleted: revision }), text('new', { inserted: revision })])] } };
+  const back = await again({ ...document, headers, section: { ...document.section, headers: { default: 'h' } } }), [one] = back.headers[back.section.headers!.default!]!.blocks as Paragraph[];
+  expect(one!.content.map((inline) => [inline.text, inline.props.inserted?.author, inline.props.deleted?.author])).toEqual([['old', undefined, 'Ann'], ['new', 'Ann', undefined]]);
+});
+
 test('sections with other pages, columns and headers', async () => {
   const document = createDocument('last'), { section } = document;
   const first: WordDocument['section'] = { ...section, width: 842, height: 595, landscape: true, marginLeft: 50, headers: { default: 'h' }, columns: { count: 2, gap: 20, separator: true } };

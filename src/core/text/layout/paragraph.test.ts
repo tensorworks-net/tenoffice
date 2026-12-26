@@ -531,8 +531,29 @@ describe('justified lines that squeeze their spaces', () => {
   test('not if it is too much for them', () => expect(words(114).lines[0]!.end).toBe(20));
   test('nor if the line needs little to be full without it',
     () => expect(words(125.5, 'aaaa bbbb cccc dddd eeee f gggg').lines[0]!.end).toBe(25));
-  test('nor in a line that is not justified: the last, or one aligned otherwise', () => {
-    expect(words(115, 'aaaa bbbb cccc dddd eeee').lines[0]!.end).toBe(20);
+  test('the last line too, which is not justified otherwise', () => {
+    const [line, ...others] = words(115, 'aaaa bbbb cccc dddd eeee').lines;
+    expect([line!.end, others.length, line!.fragments[0]!.wordSpacing]).toEqual([24, 0, -1.25]);
+    expect(words(115, 'aaaa bbbb cccc dddd eeee f').lines[1]!.fragments[0]!.wordSpacing).toBeUndefined();
+  });
+  test('take in the part of a word that almost fits', () => { // with its hyphen it needs 115, and without it 5 of 15 stay empty
+    const hyphenate = (word: string) => (word === 'eeee' ? [2] : []), text = 'aaaa bbbb cccc dddd eeee ffff';
+    const line = (width: number, more: Partial<LayoutParagraph> = {}, shown = text) => texts(words(width, shown, { hyphenate, ...more }))[0];
+    // as it is rather than all of the word squeezed
+    expect([line(115), line(111), line(109)]).toEqual(['aaaa bbbb cccc dddd ee-', 'aaaa bbbb cccc dddd ee-', 'aaaa bbbb cccc dddd']);
+    expect(line(111, { hyphenate: undefined }, text.replace('eeee', 'ee\u00adee'))).toBe('aaaa bbbb cccc dddd ee\u00ad-');
+    expect(line(111, { align: 'distribute' })).toBe('aaaa bbbb cccc dddd');
+  });
+  test('distributed lines squeeze them less, for their letters move apart too', () => {
+    const line = (width: number, align: LayoutParagraph['align']) => texts(words(width, 'aaaaaaaa bbbbbbbb f gggg', { align }))[0];
+    expect([line(92.6, 'justify'), line(92.6, 'distribute'), line(93.5, 'distribute')]).toEqual(['aaaaaaaa bbbbbbbb f', 'aaaaaaaa bbbbbbbb', 'aaaaaaaa bbbbbbbb f']);
+    expect(words(93.5, 'aaaaaaaa bbbbbbbb f gggg', { align: 'distribute' }).lines[0]!.fragments[0]).toMatchObject({ wordSpacing: -0.75 });
+  });
+  test('medium and high kashida leave more room between words', () => {
+    const line = (align: LayoutParagraph['align']) => texts(words(100, 'aaaa bbb cccc dddd eeee ffff', { align }))[0];
+    expect([line('justify'), line('justifyMedium'), line('justifyHigh')]).toEqual(['aaaa bbb cccc dddd', 'aaaa bbb cccc dddd', 'aaaa bbb cccc']);
+  });
+  test('nor in a line that is aligned otherwise', () => {
     expect(words(115, undefined, { align: 'start' }).lines[0]!.end).toBe(20);
     expect(words(115, undefined, { compatibility: {} }).lines[0]!.end).toBe(20);
   });

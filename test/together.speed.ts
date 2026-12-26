@@ -20,7 +20,7 @@ import { painters } from '../src/core/drawing/paint/testing.ts';
 import type { Presence } from '../src/core/edit/index.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { textLength } from '../src/core/text/text.ts';
-import { read, write, type WordDocument } from '../src/word/index.ts';
+import type { WordDocument } from '../src/word/index.ts';
 import { editDocument, select, typeText, type TextSelection } from '../src/word/edit/index.ts';
 import { selectedRects } from '../src/word/input/index.ts';
 import { caret, layoutDocument, paintPage } from '../src/word/layout/index.ts';
@@ -44,15 +44,9 @@ function counted(connection: Connection, count: { up: number; down: number }): C
   return connection;
 }
 
-const opened = new Map<number, Promise<WordDocument>>(); // all who are in one process have the same, which nobody changes
-const open = (bytes: Uint8Array): Promise<WordDocument> => {
-  const document = opened.get(bytes.length) ?? read(bytes);
-  opened.set(bytes.length, document);
-  return document;
-};
 const linkTo = (url: string, person: string, count: { up: number; down: number }): Promise<Link<WordDocument, TextSelection>> =>
   Link.open<WordDocument, TextSelection>({
-    storage: memoryStorage(), open, edit: editDocument, who: { name: person, color: '#c2185b' },
+    storage: memoryStorage(), edit: editDocument, who: { name: person, color: '#c2185b' },
     connect: async () => counted(await connect(`${url}/?person=${person}`), count),
   });
 
@@ -70,7 +64,7 @@ const tell = (figures: Figures): void => void process.send!(figures);
 const ROLES: Readonly<Record<string, () => Promise<void>>> = {
   async server() {
     const files = filesIn(c), seats = new Seats(), room = await Room.open<WordDocument>({
-      storage: files, original: async () => write(book(Number(a))), open: read, save: write, edit: editDocument,
+      storage: files, original: () => book(Number(a)), edit: editDocument,
     });
     const server = createServer((request, response) => {
       const { pathname, searchParams } = new URL(request.url!, 'http://here');

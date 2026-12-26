@@ -1,18 +1,12 @@
 // A room and those who are in it, over a network of memory.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { select } from '../core/text/edit/selection.ts';
-import { Browser, encode, Server, START, textOf, write } from './testing.ts';
+import { Browser, doneWhile, Server, START, textOf, write } from './testing.ts';
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 const wait = (ms = 200) => vi.advanceTimersByTimeAsync(ms);
-// What takes time goes on only while time goes by.
-async function during<T>(promise: Promise<T>): Promise<T> {
-  let done = false;
-  void promise.finally(() => { done = true; }).catch(() => {});
-  while (!done) await wait(5);
-  return promise;
-}
+const during = <T>(promise: Promise<T>): Promise<T> => doneWhile(promise, () => wait(5));
 const ANN = { name: 'Ann', color: '#c2185b' }, BOB = { name: 'Bob', color: '#1976d2' };
 
 async function two(server = new Server()) {
@@ -82,6 +76,7 @@ test('what one did before one closed the page can be undone when one comes back'
 test('a page that is gone in the middle of a word leaves it to the next one', async () => {
   const { browsers: [there], ann, bob, kill } = await two();
   const second = await during(there.page());
+  await wait();
   there.cut();
   write(ann, 5, ' dear');
   write(second.link, 0, '2 ');
@@ -235,7 +230,7 @@ test('versions are remembered, and one can be given a name', async () => {
 
 test('the original is asked for once', async () => {
   let asked = 0;
-  const server = new Server({ original: () => { asked++; return encode(START); } });
+  const server = new Server({ original: () => { asked++; return START; } });
   await during(server.open());
   server.kill();
   server.start();

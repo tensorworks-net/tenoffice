@@ -90,6 +90,10 @@ it('writes what a row says of some sides beside what the table says of the other
   const { props } = trip([table([[cell('a')]], { props: { cellMargins: { start: 0, end: 0 } }, rows: [{ props: { exceptions: { cellMargins: { top: 1, bottom: 1 } } }, cells: [cell('a')] }] })]).body.blocks[0] as unknown as Table;
   expect(props.cellMargins).toEqual({ top: 1, bottom: 1, start: 0, end: 0 });
 });
+it('writes no margins below zero, which the format does not have', () => {
+  const { props } = trip([table([[cell('a')]], { props: { cellMargins: { start: -150, end: -150 } } })]).body.blocks[0] as unknown as Table;
+  expect(props.cellMargins).toEqual({ start: 0, end: 0 });
+});
 it('writes the lines of a style with those that a table, or another style, says of some sides', () => {
   const none = { style: 'none', width: 0 } as const, styles = {
     ...createDocument().styles, Grid: { type: 'table', name: 'Grid', custom: true, table: { borders: { top: RED, insideVertical: RED } } }, More: { type: 'table', name: 'More', custom: true, basedOn: 'Grid', table: { borders: { top: none } } },

@@ -87,9 +87,9 @@ class Alone<D> implements Subject<D> {
 }
 
 function after<P extends PlaceIn>(place: P, op: Op, follow: AloneOptions['follow']): P | undefined {
-  const { path, offset } = place;
+  const { path, offset } = place, within = offset === undefined ? path.length - 1 : path.length; // of a text: that, too
   // Something else is there now.
-  if ('set' in op && op.path.length < path.length && op.path.every((key, i) => key === path[i])) return undefined;
+  if ('set' in op && op.path.length <= within && op.path.every((key, i) => key === path[i])) return undefined;
   const moved = offset === undefined ? { path: mapPath(path, op) } : mapPosition({ path, offset }, op, -1);
   if (!moved?.path) return undefined;
   const now = moved.path === path && (!('offset' in moved) || moved.offset === offset) ? place : { ...place, ...moved };

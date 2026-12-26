@@ -4,27 +4,26 @@ import { entryOf } from '../../../core/entries.ts';
 import { readCfb, type CfbSource } from '../../../core/package/cfb.ts';
 import type { Workbook } from '../../model.ts';
 import { FORMAT, partName, STORAGES, type Group } from '../kept.ts';
+import { macrosOf, PROJECT } from '../macros.ts';
 import { STORAGE } from '../pivots/shapes.ts';
 import type { RecordWriter } from '../../../core/ole/biff/records.ts';
 
-const PROJECT = '_VBA_PROJECT_CUR';
-export const MACROS = STORAGES[PROJECT];
-
 export class Kept {
   readonly #parts: Readonly<Record<string, KeptPart>>;
-  readonly #macros: Uint8Array | undefined;                    // of a file of a later version, which has them as a compound file
+  readonly #macros: Uint8Array | undefined;                    // of any of Excel's formats
 
   constructor({ kept }: Workbook) {
     this.#parts = kept?.format === FORMAT ? kept.parts : {};
-    this.#macros = kept && kept.format !== FORMAT ? Object.values(kept.parts).find(({ type }) => type === MACROS)?.data
-      : undefined;
+    this.#macros = macrosOf(kept);
   }
 
   get(name: string): Uint8Array | undefined { return entryOf(this.#parts, name)?.data; }
 
-  write({ out }: RecordWriter, group: Group, sheet?: string): void {
+  // Whether there is something to write.
+  write({ out }: RecordWriter, group: Group, sheet?: string): boolean {
     const data = this.get(partName(group, sheet));
     if (data) out.bytes(data);
+    return data !== undefined;
   }
 
   get hasMacros(): boolean { return this.#macros !== undefined; }

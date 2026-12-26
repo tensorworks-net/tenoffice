@@ -21,6 +21,9 @@ import { fitting, type SlideEnvironment } from '../layout/index.ts';
 import { pasteHtml, pasteHtmlIntoText } from './clipboard/index.ts';
 import { EFFECTS } from './effects/index.ts';
 import * as slides from './index.ts';
+import { BODIES, CHARACTERS, LOOKS, PARAGRAPHS, PICTURES, PROPERTIES, TRANSITIONS } from './testing-looks.ts';
+
+export { oneOfEverything } from './testing-looks.ts';
 
 // ---- presentations ----
 
@@ -113,7 +116,8 @@ const slideChoice = (document: Presentation, roll: Dice): slides.SlideSelection 
 
 // ---- commands ----
 
-type Random = (document: Presentation, roll: Dice, presets: Presets | undefined) => Edit<unknown> | undefined;
+type Random = (document: Presentation, roll: Dice, presets: Presets | undefined) => (Edit<unknown> & { readonly detail?: string }) | undefined; // `detail`: which of several it was
+const detailed = (made: { readonly name: string; readonly edit: Edit<unknown> } | undefined) => made && { ...made.edit, detail: made.name };
 const by = (roll: Dice): readonly [number, number] => [roll(200) - 100, roll(200) - 100];
 const onText = (command: (document: Presentation, selection: TextSelection, roll: Dice) => Edit<unknown>): Random => (document, roll) => { const at = textAt(document, roll); return at && command(document, at, roll); };
 const onCells = (command: (document: Presentation, selection: drawing.CellSelection, roll: Dice) => Edit<unknown>): Random => (document, roll) => { const at = cells(document, roll); return at && command(document, at, roll); };
@@ -131,6 +135,11 @@ const onComments = (command: (document: Presentation, selection: slides.CommentS
 const anyLayout = (document: Presentation, roll: Dice): string => pick(roll, Object.keys(document.layouts)), anyMaster = (document: Presentation, roll: Dice): string => pick(roll, document.masterOrder);
 const listFor = (document: Presentation, roll: Dice): Path => [...sheet(document, roll), 'shapes'];
 const picturesOf = ({ media }: Presentation): string[] => Object.keys(media).filter((id) => media[id]!.type === 'image/png');
+// Pictures that a look has are ones that this presentation has.
+const withMedia = (document: Presentation, look: drawing.LookChange): drawing.LookChange => {
+  const [media] = picturesOf(document);
+  return look.fill?.type !== 'image' ? look : { ...look, fill: media === undefined ? PATTERNS[1]! : { ...look.fill, media } };
+};
 const HTML = ['<p>a <b>b</b></p><ul><li>c<ul><li>d</ul></ul>', '<table><tr><td>1<td rowspan=2>2<tr><td>3</table>', '<h1>T</h1><p style="color:red">x</p>'];
 
 // Another presentation, to paste from.
@@ -177,30 +186,30 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
     drawing.moveControl({ contour: 0, node: 1 }, 'out', [roll(100), roll(100)], pick(roll, ['corner', 'smooth', 'symmetric'])),
   ]), options)),
   mergeShapes: onDrawings((document, selection, roll, options) => mergeShapes(document, selection, pick(roll, ['union', 'combine', 'fragment', 'intersect', 'subtract']), options)),
-  setLook: onDrawings((document, selection, roll, options) => drawing.setLook(document, selection, pick(roll, [{ fill: pick(roll, PATTERNS) }, { line: { width: roll(5) } }, { line: null }, { effects: { glow: { radius: 5, color: { rgb: 'FF0000' } } } }]), options)),
+  setLook: onDrawings((document, selection, roll, options) => drawing.setLook(document, selection, withMedia(document, pick(roll, LOOKS)), options)),
   setConnectorEnd: onDrawings((document, selection, roll, options) => drawing.setConnectorEnd(document, selection, pick(roll, ['start', 'end']), [roll(500), roll(500)], options), drawing.isConnector),
   setGeometry: onDrawings((document, selection, roll) => drawing.setGeometry(document, selection, { preset: pick(roll, ['cube', 'heart', 'hexagon']) })),
-  setBody: onDrawings((document, selection, roll) => drawing.setBody(document, selection, pick(roll, [{ anchor: 'bottom' }, { fit: { type: 'text' } }, { fit: { type: 'shape' } }, { fit: null }]))),
-  setProperties: onDrawings((document, selection) => drawing.setProperties(document, selection, { description: 'alt' })),
+  setBody: onDrawings((document, selection, roll) => drawing.setBody(document, selection, pick(roll, BODIES))),
+  setProperties: onDrawings((document, selection, roll) => drawing.setProperties(document, selection, pick(roll, PROPERTIES))),
   applyFormat: (document, roll) => { const from = placesIn(document, listFor(document, roll))[0], format = from && drawing.formatOf(from.drawing); return format && drawing.applyFormat(document, chosen(document, roll), format); },
   crop: onDrawings((document, selection, roll, options) => drawing.crop(document, selection, pick(roll, HANDLES), by(roll), options), isPicture),
   cropToAspect: onDrawings((document, selection, roll, options) => drawing.cropToAspect(document, selection, 0.5 + roll(3), options), isPicture),
   replacePicture: onDrawings((document, selection, roll, options) => drawing.replacePicture(document, selection, { type: 'image/png', data: PNG(roll(4)) }, options), isPicture),
   fitPicture: onDrawings((document, selection, roll, options) => drawing.fitPicture(document, selection, pick(roll, ['fill', 'fit']), options), isPicture),
-  setPicture: onDrawings((document, selection, roll) => drawing.setPicture(document, selection, { opacity: roll(3) ? roll(100) / 100 : null }), isPicture),
+  setPicture: onDrawings((document, selection, roll) => drawing.setPicture(document, selection, pick(roll, PICTURES)), isPicture),
   resetPicture: onDrawings((document, selection, _, options) => drawing.resetPicture(document, selection, { ...options, size: true }), isPicture),
 
   // Charts
   editChart: (document, roll) => {
     const charts = document.slides.flatMap((_, i) => placesIn(document, ['slides', i, 'shapes'])).filter((place) => place.drawing.type === 'chart');
-    return charts.length ? randomChartEdit(document, pick(roll, charts).path, roll)?.edit : undefined;
+    return detailed(charts.length ? randomChartEdit(document, pick(roll, charts).path, roll) : undefined);
   },
 
   // Diagrams
   insertDiagram: (document, roll) => insertDiagram(document, listFor(document, roll), { x: roll(100), y: roll(100), width: 100 + roll(400), height: 100 + roll(300) }, { layout: pick(roll, DIAGRAM_LAYOUTS).id }),
   editDiagram: (document, roll) => {
     const diagrams = document.slides.flatMap((_, i) => placesIn(document, ['slides', i, 'shapes'])).filter((place) => place.drawing.type === 'diagram');
-    return diagrams.length ? randomDiagramEdit(document, pick(roll, diagrams).path, roll)?.edit : undefined;
+    return detailed(diagrams.length ? randomDiagramEdit(document, pick(roll, diagrams).path, roll) : undefined);
   },
 
   // Tables
@@ -233,7 +242,8 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
   larger: onText((document, at, roll) => slides.stepSize(document, at, pick(roll, [1, -1]))),
   indent: onText((document, at, roll) => slides.indent(document, at, pick(roll, [1, -1]))),
   bullets: onText((document, at) => slides.toggleBullets(document, at)),
-  alignText: onText((document, at) => slides.formatParagraphs(document, at, { align: 'center' })),
+  formatText: onText((document, at, roll) => slides.formatText(document, at, pick(roll, CHARACTERS))),
+  formatParagraphs: onText((document, at, roll) => slides.formatParagraphs(document, at, pick(roll, PARAGRAPHS))),
   clearFormatting: onText((document, at) => slides.clearFormatting(document, at)),
   replaceAll: (document, roll) => slides.replaceAll(document, undefined, { text: pick(roll, ['o', 'on', 'x']) }, { text: pick(roll, ['', 'zero', 'O']) }, { layouts: roll(3) === 0 }),
   openText: (document, roll) => { const { drawings: [first] } = chosen(document, roll); return first && slides.openText(document, first); },
@@ -256,7 +266,7 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
   removeSection: (document, roll) => slides.removeSection(document, slideChoice(document, roll), roll(3)),
   moveSection: (document, roll) => slides.moveSection(document, slideChoice(document, roll), roll(3), roll(3)),
   setFooters: (document, roll) => slides.setFooters(document, slideChoice(document, roll), { slideNumber: roll(2) === 0, footer: roll(2) ? 'Footer' : null }, { all: roll(2) === 0 }),
-  setTransition: (document, roll) => slides.setTransition(document, slideChoice(document, roll), roll(4) ? { type: pick(roll, ['fade', 'push']), duration: 1 } : null),
+  setTransition: (document, roll) => slides.setTransition(document, slideChoice(document, roll), roll(8) ? pick(roll, TRANSITIONS) : null),
   setBackground: (document, roll) => slides.setBackground(document, slideChoice(document, roll), roll(3) ? { fill: pick(roll, PATTERNS) } : null, roll(4) === 0),
   setNotes: (document, roll) => slides.setNotes(document, roll(document.slides.length), pick(roll, WORDS)),
   openNotes: (document, roll) => slides.openNotes(document, roll(document.slides.length)),
@@ -314,9 +324,9 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
 
 // One of all commands there are, or of those named.
 export const COMMAND_NAMES = Object.keys(COMMANDS);
-export function randomEdit(document: Presentation, roll: Dice, environment?: SlideEnvironment, among = COMMAND_NAMES): { readonly name: string; readonly edit: Edit<unknown> } | undefined {
+export function randomEdit(document: Presentation, roll: Dice, environment?: SlideEnvironment, among = COMMAND_NAMES): { readonly name: string; readonly detail?: string; readonly edit: Edit<unknown> } | undefined {
   const name = pick(roll, among);
   if (!document.slides.length) return { name: 'addSlide', edit: slides.addSlide(document, slides.selectSlides()) };
   const edit = COMMANDS[name]!(document, roll, environment?.presets);
-  return edit && { name, edit: slides.settled(document, edit, environment && fitting(environment)) };
+  return edit && { name, ...(edit.detail && { detail: edit.detail }), edit: slides.settled(document, edit, environment && fitting(environment)) };
 }

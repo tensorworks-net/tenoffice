@@ -10,11 +10,15 @@ export interface Extent {
 export interface LineBox {
   readonly height: number;
   readonly baseline: number;
-  readonly added?: number;                 // below the text, by a multiple of the line height
+  readonly added?: number;                 // below the text, by a multiple of the line height or a grid
 }
 
 type Rules = Pick<LayoutParagraph, 'lineSpacing' | 'compatibility' | 'grid'>;
 
+type Mode = NonNullable<LineCompatibility['lineHeight']>;
+export const isWords = (mode: Mode): boolean => mode === 'word' || mode === 'solid';
+
+const ROUNDED = 1e-4;                      // of a grid's pitch: what is lost in adding up, for Word takes the next one at once
 const ABOVE = 0.8;                         // of a line that is given less room than it asks for, the part above the baseline
 
 // PowerPoint gives every font the same room for its size, and the baseline is where the font divides its own. So say the
@@ -23,12 +27,14 @@ const SLIDES_LINE = 1.2;
 
 // The room a font asks for above and below the baseline.
 export function fontExtent({ ascent, descent, lineGap, wordGap = lineGap, size }: FontMetrics,
-  mode: NonNullable<LineCompatibility['lineHeight']> = 'word'): Extent {
+  mode: Mode = 'word'): Extent {
   if (mode === 'slides' && size !== undefined && ascent + descent > 0) {
     const share = (SLIDES_LINE * size) / (ascent + descent);
     return { ascent: ascent * share, descent: descent * share };
   }
-  return mode === 'cells' || mode === 'solid' ? { ascent, descent } : { ascent: ascent + (mode === 'word' ? wordGap : lineGap), descent };
+  if (mode === 'cells' || mode === 'solid') return { ascent, descent };
+  const more = mode === 'word' ? (wordGap - lineGap) / 2 : 0; // half of it above and half below, as Word's own PDFs have it
+  return { ascent: ascent + lineGap + more, descent: descent + more };
 }
 
 // `text` is what multiples of the line height are of, for they do not enlarge the objects in a line: the text alone, and in
@@ -38,16 +44,18 @@ export function fontExtent({ ascent, descent, lineGap, wordGap = lineGap, size }
 export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibility, grid }: Rules,
   text: Extent = { ascent, descent }): LineBox {
   const mode = compatibility?.lineHeight ?? 'word';
-  let height = ascent + descent, multiplied = text.ascent + text.descent;
+  let height = ascent + descent, multiplied = text.ascent + text.descent, below = 0;
   const whole = height - multiplied < 0.01;
   if (lineSpacing && 'exactly' in lineSpacing) return { height: lineSpacing.exactly, baseline: mode === 'cells' ? lineSpacing.exactly - descent : ABOVE * lineSpacing.exactly };
   if (grid && grid.pitch > 0) {
-    const pitches = Math.ceil(height / grid.pitch - 0.01) * grid.pitch, extra = pitches - height;
+    const pitches = Math.ceil(height / grid.pitch - ROUNDED) * grid.pitch, extra = pitches - height;
     ascent += extra / 2;
+    below = extra / 2;
     height = pitches;
     multiplied += extra;
   }
-  if (!lineSpacing) return { height, baseline: ascent };
+  const hangs = (added: number) => (added > 0 ? { added } : {});
+  if (!lineSpacing) return { height, baseline: ascent, ...hangs(below) };
   if ('atLeast' in lineSpacing) {
     const extra = Math.max(0, lineSpacing.atLeast - height);
     return { height: height + extra, baseline: ascent + extra };
@@ -55,6 +63,6 @@ export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibilit
   const { multiple } = lineSpacing;
   if (mode === 'slides' || (mode === 'cells' && multiple > 1)) return { height: height * multiple, baseline: ascent + height * (multiple - 1) };
   const total = height + multiplied * (multiple - 1);
-  if (multiple >= 1) return { height: total, baseline: ascent, ...(multiple > 1 && { added: total - height }) };
-  return { height: total, baseline: mode === 'word' ? ascent - text.ascent * (1 - multiple) : whole ? ABOVE * total : ascent };
+  if (multiple >= 1) return { height: total, baseline: ascent, ...hangs(total - height + below) };
+  return { height: total, baseline: isWords(mode) ? ascent - text.ascent * (1 - multiple) : whole ? ABOVE * total : ascent };
 }

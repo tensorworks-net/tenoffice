@@ -51,7 +51,7 @@ const MOST_SPILLS = 20;                    // of one formula in one go: it may b
 export class Calculation implements Book, Context, WhatIfHost {
   workbook: Workbook;
   readonly circular = new Set<Formula>();  // they depend on themselves: 0, unless the workbook iterates
-  #directory!: Directory;
+  #directory: Directory;
   #schedule!: Schedule;
   #formulas: Formulas;
   readonly #programs = new Programs(this);
@@ -75,6 +75,7 @@ export class Calculation implements Book, Context, WhatIfHost {
   constructor(workbook: Workbook, { all = false }: { readonly all?: boolean } = {}) {
     this.workbook = workbook;
     this.#formulas = this.#noFormulas();
+    this.#directory = this.#newDirectory();  // for `isForSeveral`, which may be asked before anything is calculated
     this.#all = all || workbook.calculation.fullOnLoad === true;
   }
 
@@ -383,9 +384,13 @@ export class Calculation implements Book, Context, WhatIfHost {
     return new Formulas(this.workbook, (formula) => (formula.table ? tableProgram(formula, this) : this.#programs.of(formula, this.#directory.hasSheetNames)));
   }
 
+  #newDirectory(): Directory {
+    return new Directory(this.workbook, (values) => this.#formulas.sheets.push(values) - 1);
+  }
+
   *#place(): Generator<void, void> {
     this.#formulas = this.#noFormulas();
-    this.#directory = new Directory(this.workbook, (values) => this.#formulas.sheets.push(values) - 1);
+    this.#directory = this.#newDirectory();
     this.#schedule = new Schedule(this.#formulas.graph, (formula) => {
       this.circular.delete(formula);
       this.#formulas.hide(formula);

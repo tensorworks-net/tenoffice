@@ -290,6 +290,10 @@ identified elements, formatting is a register for each property of each characte
 no metadata: its elements are identified by where they were. Undo switches a person's own change off and leaves
 everyone else's in place. `editor.changes(since)` and `editor.merge(changes)` are all a transport needs.
 
+Somebody who edits alone needs none of that. `editAlone` holds the document and what takes each step back, and has the same
+`Editing` in front, which is what commands, input and views are written for. A page that also shares documents loads the other
+with `import()` when it does. `Alone` in the names of `word/edit`, `sheets/edit` and `slides/edit` says which it is.
+
 ## In a web application
 
 Everything a user interface asks for is a function here: what is at this point, where is the caret, which rectangles

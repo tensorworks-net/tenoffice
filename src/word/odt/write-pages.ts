@@ -18,6 +18,7 @@ import type { OdtTarget } from './write-context.ts';
 import { readRoom, type Kind } from './areas.ts';
 import { isOnlyEnd } from './ends.ts';
 import { isStandIn } from './pages.ts';
+import { ChangeWriter } from './write-changes.ts';
 import { TextWriter, writeStory, type FirstBlock } from './write-text.ts';
 
 type Variant = keyof PageVariants;
@@ -179,7 +180,12 @@ class MasterWriter {
     return KINDS.flatMap((kind) => {
       const own = stories[kind];
       if (!Object.keys(own).length) return [];
-      return TAGS.flatMap(([variant, tag]) => (variant in own || variant === 'default' ? [xml(`style:${kind}${tag}`, null, writeStory(entryOf(this.#document.headers, own[variant] ?? '') ?? NOTHING, { ...this.#target, room: roomOf(section), section }))] : []));
+      return TAGS.flatMap(([variant, tag]) => {
+        if (!(variant in own) && variant !== 'default') return [];
+        const changes = new ChangeWriter(() => `ct${this.#target.shared.count('change')}`); // each has a list of its own
+        const story = writeStory(entryOf(this.#document.headers, own[variant] ?? '') ?? NOTHING, { ...this.#target, room: roomOf(section), section, changes });
+        return [xml(`style:${kind}${tag}`, null, changes.element(), story)];
+      });
     });
   }
 

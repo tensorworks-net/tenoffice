@@ -96,8 +96,8 @@ const isAlike = (one: DiagramFrame, other: DiagramFrame): boolean =>
 
 const PLAIN = new Set(['rect', 'line']);   // known without their definitions
 // Where nothing of the kind can be, though it may look like it, as a Word style for tables does. What text looks like is most of all
-// that is in a document.
-const ELSEWHERE = new Set(['media', 'kept', 'grid', 'extra', 'props', 'styles', 'listStyle', 'fill', 'line', 'effects']);
+// that is in a document, or an outline of its own (`custom`), as every part of a map has.
+const ELSEWHERE = new Set(['media', 'kept', 'grid', 'extra', 'props', 'styles', 'listStyle', 'fill', 'line', 'effects', 'custom']);
 
 // Of the three effects that a theme has some stand in space, in Office's of 2007 the third. That only matters if it is used.
 const USED = [0, 1 << 8, 1 << 9, 1 << 10], DEEP = 3; // as many bits further on it is said that the theme's stands in space

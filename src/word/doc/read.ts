@@ -16,7 +16,7 @@ import type { ReadContext } from './context.ts';
 import { Drawings } from './drawings.ts';
 import { readDrawn } from './drawn.ts';
 import { ASSOCIATED, MACROS, NOBODY, VBA, VERSION_2000, VERSION_2002 } from './fib.ts';
-import { fontDecoder, readFonts } from './fonts.ts';
+import { fontDecoder, readFontFiles, readFonts } from './fonts.ts';
 import { binaryData, readForm } from './forms.ts';
 import { listIds, readLists } from './lists.ts';
 import { open } from './open.ts';
@@ -72,8 +72,9 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
   const drawings = new Drawings({
     ...streams, group: part('drawings'), shapes: [readPlc(part('shapes'), 26), readPlc(part('headerShapes'), 26)], headersFrom: starts.headers, headersTo: starts.headers + lengths.headers, file, warn,
     textOf: (isHeader, shape) => boxes[isHeader ? 1 : 0]!.shapes.get(shape),
-    text: textIn,
+    text: textIn, theme: () => theme,
   });
+  const { theme, colorMap } = readThemeFiles(part('theme'), part('colorMap'), (medium) => drawings.pictures.put(medium), warn);
   const drawn = fib.isWord97 ? undefined : readDrawn({
     main: streams.main, tables: [readPlc(part('drawnObjects'), 6), readPlc(part('headerDrawnObjects'), 6)], text: textIn,
     host: { pictures: drawings.pictures, scheme: () => undefined, id: () => drawings.newId() },
@@ -111,11 +112,12 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
     return date ? [[key, date]] : [];
   }));
   const associated = Object.fromEntries(readStrings(part('associated'), codepage, codepage === undefined).texts.flatMap((value, i) => (value && ASSOCIATED[i] ? [[ASSOCIATED[i], value]] : [])));
-  const macros = file && findStorage(file, MACROS), { theme = OFFICE_THEME, colorMap } = readThemeFiles(part('theme'), part('colorMap'), (medium) => drawings.pictures.put(medium), warn);
+  const macros = file && findStorage(file, MACROS);
   if (colorMap) settings.colorMap = colorMap;
+  const files = readFontFiles(part('fontFiles'), streams.main, fonts, (medium) => drawings.pictures.put(medium, 'font'), warn);
   return {
-    kind: 'word', body, section: sections.at(-1)!.props, headers, styles: numbers?.withLists(sheet.styles) ?? sheet.styles, defaults: sheet.defaults, listDefinitions, lists, comments, settings, theme,
-    ...(fonts.length && { fonts: Object.fromEntries(fonts.filter(({ name }) => name).map(({ name, info: known }): [string, FontInfo] => [name, known])) }),
+    kind: 'word', body, section: sections.at(-1)!.props, headers, styles: numbers?.withLists(sheet.styles) ?? sheet.styles, defaults: sheet.defaults, listDefinitions, lists, comments, settings, theme: theme ?? OFFICE_THEME,
+    ...(fonts.length && { fonts: Object.fromEntries(fonts.filter(({ name }) => name).map(({ name, info: known }): [string, FontInfo] => { const embedded = files.get(name); return [name, embedded ? { ...known, embedded } : known]; })) }),
     ...(noteSeparators && { noteSeparators }), media: drawings.pictures.media, properties: { ...associated, ...dates, ...properties },
     ...(settings.showBackground && drawings.background()), ...(macros && { kept: { format: 'doc', parts: { [MACROS]: { type: VBA, data: writeCfb(macros) } } } }),
   };

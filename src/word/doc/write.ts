@@ -19,7 +19,7 @@ import { PICTURE_BULLETS } from './anchored.ts';
 import { Bytes } from './bytes.ts';
 import type { WriteContext } from './context.ts';
 import { ASSOCIATED, ASSOCIATED_STRINGS, MACROS, NOBODY, PARTS, STORIES, VBA, type Part, type Story as StoryName } from './fib.ts';
-import { writeFonts } from './fonts.ts';
+import { writeFontFiles, writeFonts } from './fonts.ts';
 import { writePages, type Formatted } from './pages.ts';
 import { writePlc, writeStrings } from './plc.ts';
 import { HIDDEN_PROPERTIES, lockStreams } from './protect.ts';
@@ -151,6 +151,7 @@ export function write(given: WordDocument, isTemplate = false, { password, onWar
   const total = length + (hasMore ? 1 : 0), positionOf = ({ story, at }: Place): number => starts[story] + at;
   put('styles', styles);
   put('fonts', writeFonts([...fonts.keys()], document.fonts ?? {}));
+  put('fontFiles', writeFontFiles([...fonts.keys()], document.fonts ?? {}, document.media, word, context.lost));
   put('pieces', new Bytes().u8(2).u32(16).u32(0, total).u16(0).u32(TEXT).u16(0).take());
   put('sections', writePlc([0, ...sections.map(({ end }) => end)], sectionPlaces.map((at) => new Bytes().u16(0).u32(at).u16(0).u32(0xffffffff).take())));
   put('headers', headerPlaces.length ? writePlc([...headerPlaces, stories.headers.length - 1, stories.headers.length]) : undefined);

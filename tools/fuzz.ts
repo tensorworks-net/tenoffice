@@ -18,8 +18,9 @@
 //   ./dev long node tools/fuzz.ts patterns --files src/word/            regular expressions that take too long: tools/fuzz/patterns.ts
 //
 // The same seed makes the same damage, as long as neither the corpus nor `tools/fuzz/` change.
-import { type ChildProcess, fork } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { type ChildProcess, fork, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { entryOf } from '../src/core/entries.ts';
@@ -41,6 +42,21 @@ const { values, positionals } = parseArgs({
     whole: { type: 'boolean' }, lists: { type: 'boolean' },
   },
 });
+
+// ---- one version of the sources ----
+
+// A run takes an hour in which others go on with their work: it happens in a copy of the sources as they are when it begins.
+const TMP = join(LAB, 'tmp'), HERE = join(import.meta.dirname, '..');
+if (positionals[0] !== 'patterns' && !HERE.startsWith(TMP)) {
+  const copy = join(TMP, `fuzz-${process.pid}`);
+  for (const name of ['src', 'tools', 'test/dice.ts', 'package.json']) cpSync(join(HERE, name), join(copy, name), { recursive: true });
+  symlinkSync(realpathSync(join(HERE, 'node_modules')), join(copy, 'node_modules'));
+  const run = spawn(process.execPath, [join(copy, 'tools/fuzz.ts'), ...process.argv.slice(2)], { stdio: 'inherit' });
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => run.kill(signal));
+  const [code] = await once(run, 'exit') as [number | null];
+  rmSync(copy, { recursive: true, force: true });
+  process.exit(code ?? 1);
+}
 
 // ---- the process that does it ----
 

@@ -13,6 +13,7 @@ export interface Given {
 // those of East Asia stand in.
 export interface Grid {
   readonly pitch?: number;
+  readonly line?: number;                  // what space given in lines is counted in, where lines do not keep to the pitch
   readonly add?: number;
   readonly unit?: number;
 }
@@ -28,8 +29,8 @@ export function gridOf({ grid: { type, linePitch: pitch, characterSpace = 0 } = 
     ...(type === 'snapToCharacters' && { unit: Math.max(usual + characterSpace, 1) }) };
 }
 // In tables lines keep their height, characters do not.
-export const gridInCells = ({ add, unit }: Grid = {}): Grid | undefined =>
-  (add || unit ? { ...(add && { add }), ...(unit && { unit }) } : undefined);
+export const gridInCells = ({ pitch, line = pitch, add, unit }: Grid = {}): Grid | undefined =>
+  (line || add || unit ? { ...(line && { line }), ...(add && { add }), ...(unit && { unit }) } : undefined);
 
 const spaced = new WeakMap<TextStyle, TextStyle>();
 export function inGrid(style: TextStyle, { add }: Grid = {}): TextStyle {

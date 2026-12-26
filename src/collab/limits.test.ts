@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { Allowances } from './limits.ts';
+import { Allowances, LIMITS } from './limits.ts';
 
-const limits = { message: 1e6, atOnce: 10_000, perSecond: 1000 };
+const limits = { ...LIMITS, message: 1e6, atOnce: 10_000, perSecond: 1000 };
 
 test('one can send a lot at once, and then has to wait until there is room for more', () => {
   const allowances = new Allowances(limits);
@@ -25,4 +25,11 @@ test('who has waited long enough is forgotten, and may send as much as before', 
   expect(allowances.take('ann', 9000, 5000)).toBe(1000);
   allowances.forget(6000);
   expect(allowances.take('ann', 9000, 6000)).toBe(0);
+});
+
+test('what was done for somebody counts afterwards, even if it is more than they had left', () => {
+  const allowances = new Allowances(limits);
+  allowances.charge('ann', 15_000, 0);
+  expect(allowances.take('ann', 1000, 0)).toBe(7000);
+  expect(allowances.take('ann', 1000, 7000)).toBe(0);
 });

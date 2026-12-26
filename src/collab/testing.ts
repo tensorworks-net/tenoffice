@@ -117,6 +117,8 @@ export class Browser {
   readonly disk = new Disk();
   isOffline = false;
   readonly lost: string[] = [];
+  // Somebody on the way who may say other things to the page than the room does, or more.
+  onTheWay: ((message: Uint8Array) => readonly Uint8Array[]) | undefined;
   readonly #connections = new Set<Connection>();
   readonly #server: Server;
   readonly #person: string;
@@ -135,7 +137,7 @@ export class Browser {
       storage, every: 5, lost: ({ body }) => void this.lost.push(plainText(body)), ...options,
       connect: async () => {
         if (this.isOffline || isGone) throw new Error('There is no network');
-        const connection = await this.#server.connect(this.#person);
+        const connection = this.#listen(await this.#server.connect(this.#person));
         if (this.isOffline || isGone) { connection.close(); throw new Error('There is no network'); }
         this.#connections.add(connection);
         own.add(connection);
@@ -150,11 +152,26 @@ export class Browser {
     } };
   }
 
+  #listen(room: Connection): Connection {
+    const page: Connection = { send: (message) => room.send(message), close: () => room.close(), onmessage: undefined, onclose: undefined };
+    room.onmessage = (message) => { for (const one of this.onTheWay?.(message) ?? [message]) page.onmessage?.(one); };
+    room.onclose = () => page.onclose?.();
+    return page;
+  }
+
   cut(): void {
     this.isOffline = true;
     for (const connection of this.#connections) connection.close();
     this.#connections.clear();
   }
+}
+
+// Lets the time go by until something is done, for without that nothing goes on.
+export async function doneWhile<T>(promise: Promise<T>, goOn: () => Promise<unknown>): Promise<T> {
+  let done = false;
+  void promise.finally(() => { done = true; }).catch(() => {});
+  while (!done) await goOn();
+  return promise;
 }
 
 export function write(link: Link<Page, TextSelection>, offset: number, insert: string): void {

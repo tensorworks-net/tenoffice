@@ -72,7 +72,7 @@ function readLayout(element: XmlElement | undefined, gutterAtTop: boolean): Layo
     return round((side === (gutterAtTop ? 'top' : 'left') ? -gutter : 0) + (length(attributes[`fo:margin-${side}`] ?? attributes['fo:margin']) ?? USUAL_MARGIN) + all + (length(attributes[`fo:padding-${side}`] ?? attributes['fo:padding']) ?? 0));
   };
   const lines = Object.fromEntries(SIDES.flatMap((side) => (borders[side] && borders[side].style !== 'none' ? [[side, borders[side]]] : [])));
-  const grid = entryOf(GRIDS, attributes['style:layout-grid-mode'] ?? ''), pitch = length(attributes['style:layout-grid-base-height']), ruby = length(attributes['style:layout-grid-ruby-height']) ?? 0, lines = integer(attributes['style:layout-grid-lines']);
+  const grid = entryOf(GRIDS, attributes['style:layout-grid-mode'] ?? ''), pitch = length(attributes['style:layout-grid-base-height']), ruby = length(attributes['style:layout-grid-ruby-height']) ?? 0, count = integer(attributes['style:layout-grid-lines']);
   const writing = attributes['style:writing-mode'], format = attributes['style:num-format'];
   const area = (kind: Kind): Attributes | undefined => child(child(element, `style:${kind}-style`), AREA)?.attributes;
   const kept = Object.fromEntries(Object.entries(attributes).filter(([name]) => !READ.test(name))), children = [...elements(properties)].filter(({ name }) => name !== 'style:columns');
@@ -88,7 +88,7 @@ function readLayout(element: XmlElement | undefined, gutterAtTop: boolean): Layo
       grid: grid && defined({ type: grid, linePitch: pitch === undefined ? undefined : round(pitch + ruby) }), rtl: writing === 'rl-tb' || writing === 'rl' || undefined, direction: writing?.startsWith('tb') ? 'down' : undefined,
       verticalAlign: undefined,
     }),
-    ...(grid && !pitch && lines && lines > 0 && { lines }), ...(format !== undefined && format !== '1' && { format: readNumberFormat(format)! }), areas: defined({ header: area('header'), footer: area('footer') }), usage: element?.attributes['style:page-usage'] ?? 'all',
+    ...(grid && !pitch && count && count > 0 && { lines: count }), ...(format !== undefined && format !== '1' && { format: readNumberFormat(format)! }), areas: defined({ header: area('header'), footer: area('footer') }), usage: element?.attributes['style:page-usage'] ?? 'all',
     extra: [...(Object.keys(kept).length || children.length ? [xml(LAYOUT, kept, children)] : []), ...looks],
   };
 }

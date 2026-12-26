@@ -3,6 +3,8 @@
 import { entryOf, setEntry } from '../entries.ts';
 import { child, elements, isElement, parseXml, serialize, textContent, xml, type XmlElement } from '../package/xml.ts';
 import { equal } from '../equal.ts';
+import type { CharacterProps } from '../text/properties.ts';
+import { dressed } from './dressed.ts';
 import { isTracked, propertiesIn } from './look.ts';
 import { isStructure, PARTS, type Equation, type Justify, type LetterScript, type LetterStyle, type MathNode, type MathRun, type Matrix, type MatrixColumns,
   type Row, type Structure } from './model.ts';
@@ -283,10 +285,10 @@ export function writeEquation({ lines, paragraph }: Equation): XmlElement {
 
 export const equationText = (equation: Equation): string => serialize(writeEquation(equation));
 
-// The equation of an object in a document, read once.
+// The equation of an object in a document, read once. `look`: what has been given to all of it (slides), see `dressed`.
 const known = new WeakMap<object, Equation>();
-export function equationIn(embed: { readonly omml: string }): Equation {
+export function equationIn(embed: { readonly omml: string; readonly look?: CharacterProps }): Equation {
   let equation = known.get(embed);
-  if (!equation) known.set(embed, (equation = readEquation(embed.omml)));
+  if (!equation) known.set(embed, (equation = readEquation(embed.look ? dressed(embed.omml, embed.look) : embed.omml)));
   return equation;
 }

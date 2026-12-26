@@ -309,14 +309,15 @@ class Flow {
     const nothing = offset > 0 && count === lines.length && first === count - 1 && this.#blocks.length === 0
       && restIsEmpty(layout, first, context.breakTakesMark);
     const last = lines[count - 1]!, moved = lines[first]!.top - origin; // down, past something that takes all the width
-    const bottom = nothing ? textTop : textTop + last.top + last.height - origin + (ended ? below : 0);
+    const added = nothing ? 0 : addedTo(last, format), bottom = nothing ? textTop : textTop + last.top + last.height - origin + (ended ? below : 0);
     const fragment: ParagraphFragment = {
       type: 'paragraph', format, layout, first, last: count, x: 0, y: top + moved, width, height: bottom - top - moved,
       textTop: textTop - top,
       ...(joinsAbove && { joinsAbove, gapAbove: gap }), ...(joinsBelow && ended && !stop && { joinsBelow }),
+      ...(context.addsBelowBoxes && (borders ?? format.shading) && ended && !joinsBelow && added && { outside: added }),
     };
     this.#y = bottom;
-    this.#above = { after: format.after, lines: nothing ? 0 : last.added ?? 0, paragraph: format };
+    this.#above = { after: format.after, lines: added, paragraph: format };
     if (ended) return { fragment, ...(stop && breaks && { stop }) };
     return { fragment, next: { block: index, offset: lines[count]!.start }, stop: stop ?? 'full' };
   }
@@ -337,7 +338,7 @@ class Flow {
     const after = (alike && before.props.contextualSpacing) || (items && before.automaticAfter) ? 0 : this.#above.after;
     const own = (alike && format.props.contextualSpacing) || (items && format.automaticBefore) ? 0 : format.before;
     if (context.olderSpacing.linesAbove) {
-      const added = Math.max(lines, line().added ?? 0);
+      const added = Math.max(lines, addedTo(line(), format));
       return (context.addsSpacing ? after + own + added : Math.max(after, own, added)) - lines;
     }
     return context.addsSpacing ? after + own : Math.max(after, own);
@@ -370,14 +371,14 @@ class Flow {
 
   // How many lines go in, up to which one, and what else ends them here. A line with nothing but a page break needs no
   // room, nor does the mark of a section break right after a table: no page is made for them.
-  // What a multiple of the line height adds below the last line on a page need not go in.
+  // What a multiple of the line height or a grid adds below the last line on a page need not go in.
   #fit(index: number, format: ParagraphFormat, { layout: { lines }, first, origin }: Lines, continued: boolean, textTop: number,
     below: number): { count: number; stop?: Stop } {
     const { notes, height, breaks, context } = this.#room, marks: number[] = [];
     let count = first;
     for (; count < lines.length; count++) {
       const line = lines[count]!, ended = count === lines.length - 1 ? below : 0;
-      const bottom = textTop + line.top - origin + line.height + (ended || (context.linesHang && !this.#room.isCell ? -(line.added ?? 0) : 0));
+      const bottom = textTop + line.top - origin + line.height + (ended || (this.#room.isCell ? 0 : -(line.added ?? 0)));
       marks.push(notes?.count ?? 0);
       const ending = breaks && breaksHere(line), afterTable = lines.length === 1 && this.#blocks.at(-1)?.type === 'table'
         && format.props.section !== undefined;
@@ -591,6 +592,8 @@ const ENDLESS = 1e6; // higher than any page, for what is not to be broken
 const notesOfRow = (block: number, row: RowFragment, format: TableFormat): NoteReference[] =>
   [...notesInRow(row, format)].map(({ note, path }) => ({ note, place: { block, path: [0, ...path] } }));
 
+// What a multiple of the line height adds to a line.
+const addedTo = ({ added = 0 }: Line, { props: { lineSpacing } }: ParagraphFormat): number => (lineSpacing && 'multiple' in lineSpacing ? added : 0);
 const lineOf = ({ lines }: ParagraphLayout, offset: number): Line => lines.find(({ end }) => offset < end) ?? lines.at(-1)!;
 // An outline and nothing else, as around text, covers nothing.
 const isHollow = (drawing: Drawing): boolean => drawing.type === 'shape' && drawing.fill?.type === 'none' && !drawing.text;

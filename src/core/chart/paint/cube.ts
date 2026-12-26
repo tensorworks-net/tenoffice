@@ -220,7 +220,7 @@ export function drawCubeAxes(cube: Cube, kit: Kit): Placed[] {
   const { projection: { at, size } } = cube, middle = at([size[0] / 2, size[1] / 2, size[2] / 2]);
   const taken: Rect[] = []; // by the labels of the axes before
   return cube.axes.flatMap(({ axis, scale, labels, along, from, to }) => {
-    if (axis.hidden) return [];
+    if (axis.hidden && !axis.title) return []; // which is shown without its axis, too
     const [a, b] = [at(from), at(to)], source: ChartElement = { element: 'axis', axis: axis.id }, look = combine(kit.auto.axis, axis);
     const place = (part: number): Point => at(from.map((value, i) => value + (to[i]! - value) * part) as unknown as Point3);
     if (Math.hypot(a[0] - b[0], a[1] - b[1]) < SHORTEST) return []; // seen from its end
@@ -260,6 +260,7 @@ export function drawCubeAxes(cube: Cube, kit: Kit): Placed[] {
       const { scene, box } = paintTitle(found, x, y, { element, axis: axis.id }, kit);
       return [{ items: scene, box }];
     };
+    if (axis.hidden) return titled(axis.title, 'Axis Title', 'axisTitle', reach);
     const units = titled(axis.displayUnits?.label, axis.displayUnits ? unitName(axis.displayUnits.unit) : '', 'axisUnits', reach);
     const title = titled(axis.title, 'Axis Title', 'axisTitle', units.reduce((bounds, { box }) => union(bounds, box), reach));
     return [{ items: [together([...items, ...written.flatMap((label) => label.items)], source)], box: reach }, ...units, ...title];

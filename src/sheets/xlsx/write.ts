@@ -377,14 +377,17 @@ const EMBEDDED =
   /\.spreadsheetml\.(?:sheet|template)$|^application\/vnd\.ms-excel\.(?:sheet|template|addin)\.(?:binary\.)?macroEnabled(?:\.12)?$/i;
 
 // Of the parts that were kept, those that this kind of file can have. The parts that xlsb writes in binary are of use to
-// that alone, and the other way around.
+// that alone, and the other way around. An xls has nothing for them but its macros, which are the same everywhere.
 function keptParts(
   { kept }: Workbook,
   extension: 'xml' | 'bin',
   macros: boolean,
   onWarning: WriteOptions['onWarning'],
 ): Record<string, KeptPart> {
-  if (!kept || (kept.format !== 'xlsx' && kept.format !== 'xlsb')) return {};
+  if (!kept) return {};
+  if (kept.format !== 'xlsx' && kept.format !== 'xlsb') {
+    return Object.fromEntries(Object.entries(kept.parts).filter(([, { type, from }]) => macros && from && MACROS.test(type)));
+  }
   const isOther = kept.format !== (extension === 'xml' ? 'xlsx' : 'xlsb');
   const isOfOther = (type: string): boolean => isOther && !EMBEDDED.test(type) && PARTS_OF_ONE.test(type);
   const parts = Object.entries(kept.parts),

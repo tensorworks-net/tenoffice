@@ -86,14 +86,20 @@ An application paints on every keystroke, with mostly the same objects in the sc
 - [~] Without that an item of a list is a paragraph that begins with its number or bullet
 - [x] The language of the document and of what is in another (14.9.2); the title in the window's title bar
 - [x] PDF/A-2, levels a, b and u (`archive`; ISO 19005-2). It needs `fonts` from files. veraPDF passes level a for the first five pages
-  of each of 118 documents, some 40 of every application
-- [~] PDF/UA-1: what veraPDF finds missing in 51 documents of Word and slides is the claim itself and what the documents lack: descriptions of
-  pictures, the language, a level of headings that is left out. Nobody has checked by hand what a program cannot, so there is no claim
+  of each of 118 documents, some 40 of every application, and, tagged by what the pages say, for 163 of 164 of Word and slides. The one
+  that failed had letters which only its font knows; level a now says of these that nobody knows their meaning (`ActualText`)
+- [~] PDF/UA-1: what veraPDF finds missing in 164 documents of Word and slides is the claim itself and what the documents lack: descriptions of
+  pictures (35 documents), the language (31), a level of headings that is left out (10), and in one a table whose rows are not equally long. Nobody has checked by hand what a program cannot, so there is no claim
 - [-] Encryption, signatures, forms: nothing asks for them yet
 
 ## Browsers
 
 Chromium, Firefox and WebKit as Playwright has them; iPhones and Safari on a Mac only by what is documented of them.
+
+- [x] WebKit: the first pages of 30 documents of all applications differ from Chromium's in 0.2 % of their area at most; 57 of 60 documents
+  were opened, shown and typed in without anything wrong (`test/app.browser.ts`)
+- [~] Firefox: seven scenes and the first pages of nine Word documents are like Chromium's; of 40 documents of Word and Excel 37 were opened, shown
+  and typed in without anything wrong
 
 - [x] Canvas `filter`, which WebKit has not got: shadows go without it, a blur makes the picture small and large again
 - [x] No canvas has more than 16 million pixels or is longer than 16,384, for iPhones leave larger ones empty: it is drawn smaller and enlarged

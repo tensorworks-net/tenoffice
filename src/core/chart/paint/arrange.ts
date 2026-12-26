@@ -148,7 +148,7 @@ function plottingIn(inner: Rect, plots: readonly PlotView[], kit: Kit, room?: Re
     const view = axisView(table && use.x && !vertical && axis.labels !== 'none' ? { ...use, axis: { ...axis, labels: 'none' } } : use, uses, inner, spans, scales, kit);
     const side = vertical ? (view.outwards > 0 ? 'right' : 'left') : view.outwards > 0 ? 'top' : 'bottom';
     const boxed = (one: ChartTitle, words: string): TitleBox | undefined => titleBox(one, words, axisTitleFont(kit), titleRoom(one, vertical, kit), vertical ? -90 : 0, kit);
-    const title = !axis.hidden && axis.title && boxed(axis.title, 'Axis Title');
+    const title = axis.title && boxed(axis.title, 'Axis Title'); // that of a hidden axis, too: they are switched on and off apart
     const units = !axis.hidden && axis.displayUnits?.label && boxed(axis.displayUnits.label, unitName(axis.displayUnits.unit));
     const inside = (view.outwards > 0 ? 1 - view.labelsAt : view.labelsAt) * (vertical ? inner.width : inner.height);
     const taken = view.labels.room ? view.labels.room + gapOf(view, kit) : 0;

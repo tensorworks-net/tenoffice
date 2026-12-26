@@ -67,9 +67,10 @@ export function readStyles(
   const codes = new Map<number, string>();
   for (const { attributes } of all('x:numFmts', 'x:numFmt'))
     if (attributes['formatCode'] !== undefined) codes.set(Number(attributes['numFmtId']), unescape(attributes['formatCode']));
-  const fonts = all('x:fonts', 'x:font').map((font) => readFont(font)),
-    fills = all('x:fills', 'x:fill').map((fill) => readFill(fill));
-  const borders = all('x:borders', 'x:border').map(readBorders),
+  // The one object for all that are the same, from the start: thousands of formats have them.
+  const fonts = all('x:fonts', 'x:font').map((element) => internFormat({ font: readFont(element) }).font!),
+    fills = all('x:fills', 'x:fill').map((element) => internFormat(defined({ fill: readFill(element) }) as CellFormat).fill);
+  const borders = all('x:borders', 'x:border').map((element) => internFormat({ borders: readBorders(element) }).borders!),
     place = localeOfCharset(fonts[0]?.charset);
 
   const codeOf = (id: number): string | undefined => codes.get(id) ?? builtinCode(id, place);
@@ -91,6 +92,15 @@ export function readStyles(
     } as CellFormat);
   };
 
+  // Files that sheets were copied into for years have 50,000 styles, and few that differ in more than their names.
+  const known = new Map<string, NamedStyle>();
+  const styleOf = (look: XmlElement): NamedStyle => {
+    const key = JSON.stringify(look);
+    let style = known.get(key);
+    if (!style) known.set(key, (style = { format: internFormat(clean(applied(look))), ...appliesOf(look) }));
+    return style;
+  };
+
   const looks = all('x:cellStyleXfs', 'x:xf'),
     styles: Record<string, NamedStyle> = {},
     names: string[] = [];
@@ -100,16 +110,12 @@ export function readStyles(
     const about = readFields(element, STYLE),
       name = about.builtin === 0 && !styles[NORMAL] ? NORMAL : unescape(attribute(element, 'name') ?? `Style ${id + 1}`);
     if (look && !Object.hasOwn(styles, name))
-      setEntry(styles, name, {
-        format: internFormat(clean(name === NORMAL ? readFormat(look) : applied(look))),
-        ...about,
-        ...appliesOf(look, name),
-      });
+      setEntry(styles, name, { ...(name === NORMAL ? { format: internFormat(clean(readFormat(look))) } : styleOf(look)), ...about });
     if (Object.hasOwn(styles, name)) names[id] ??= name;
   }
   function applied(look: XmlElement): CellFormat {
     const format = readFormat(look),
-      { applies } = appliesOf(look, '');
+      { applies } = appliesOf(look);
     if (!applies) return format;
     const keys = PARTS.filter(([, part]) => applies.includes(part)).flatMap(([, , own]) => own);
     return Object.fromEntries(Object.entries(format).filter(([key]) => (keys as string[]).includes(key))) as CellFormat;
@@ -164,10 +170,10 @@ export function readStyles(
 // Without what goes without saying: the look of a style is over nothing.
 const clean = (format: CellFormat): CellFormat => formatOver({}, format);
 
-function appliesOf(look: XmlElement, name: string): { applies?: Part[] } {
+function appliesOf(look: XmlElement): { applies?: Part[] } {
   const isOff = (value: string | undefined): boolean => value === '0' || value === 'false';
   const applies = PARTS.filter(([name]) => !isOff(attribute(look, name))).map(([, part]) => part);
-  return name === NORMAL || applies.length === PARTS.length ? {} : { applies };
+  return applies.length === PARTS.length ? {} : { applies };
 }
 
 // What a condition, a table style or a filter changes.
@@ -236,6 +242,7 @@ export class StyleWriter {
   readonly #formats = new Map<CellFormat, number>();
   readonly #xfs: XmlElement[] = [];
   readonly #names: readonly string[];
+  readonly #places: ReadonlyMap<string, number>; // of the names
   readonly #codes = new Map<string, number>();
   readonly #differentials = new Numbers<CellFormat>();
   readonly #styles: readonly XmlElement[];
@@ -244,14 +251,22 @@ export class StyleWriter {
   constructor(workbook: Workbook) {
     this.#workbook = workbook;
     this.#names = [NORMAL, ...Object.keys(workbook.styles).filter((name) => name !== NORMAL)];
+    this.#places = new Map(this.#names.map((name, i) => [name, i]));
     for (const pattern of ['none', 'gray125']) this.#fills.of(internFormat({ fill: { type: 'pattern', pattern } }).fill!);
+    const known = new Map<string, Map<CellFormat, XmlElement>>(); // by what applies: many styles are the same
     this.#styles = this.#names.map((name) => {
-      const { format = NOTHING, applies } = entryOf(workbook.styles, name) ?? {};
-      return this.#xf(
-        internFormat(applies ? styleFormat(workbook.styles, name) : format),
-        null,
-        applies && Object.fromEntries(PARTS.filter(([, part]) => !applies.includes(part)).map(([key]) => [key, false])),
-      );
+      const { format = NOTHING, applies } = entryOf(workbook.styles, name) ?? {}, own = internFormat(format);
+      const kind = applies?.join() ?? 'all', alike = known.get(kind) ?? new Map<CellFormat, XmlElement>();
+      let element = alike.get(own);
+      if (!element) {
+        element = this.#xf(
+          applies ? internFormat(styleFormat(workbook.styles, name)) : own,
+          null,
+          applies && Object.fromEntries(PARTS.filter(([, part]) => !applies.includes(part)).map(([key]) => [key, false])),
+        );
+        known.set(kind, alike.set(own, element));
+      }
+      return element;
     });
     this.format(undefined);                // cells that say nothing have the first
     if (workbook.differentials) this.#differentials.start(workbook.differentials);
@@ -264,7 +279,7 @@ export class StyleWriter {
       const format = internFormat(given);
       id = this.#formats.get(format);
       if (id !== undefined) return id;
-      const full = resolveFormat(this.#workbook, format), style = Math.max(0, this.#names.indexOf(format.style ?? NORMAL));
+      const full = resolveFormat(this.#workbook, format), style = this.#places.get(format.style ?? NORMAL) ?? 0;
       const applies = PARTS.filter(([, , keys]) => keys.some((key) => format[key] !== undefined)).map(([key]) => [key, true]);
       id = this.#xfs.push(this.#xf(full, style, Object.fromEntries(applies))) - 1;
       this.#formats.set(format, id);

@@ -198,11 +198,12 @@ function readChart(records: Records, book: Book, { media, text: textColor, backg
   return found && { ...found, chart: { ...found.chart, ...(isNewer && { theme: book.theme }), ...(shapes?.length && { shapes }) } };
 }
 
-// What the colors of a window were for the document around: its text, its background, and one between.
+// What the colors of a window were for the document around: its text, its background, and that of automatic lines, which
+// older files leave out: it is the text's.
 function readWindow(reader: Reader): Record<number, string> {
   const count = Math.min(reader.u16(), 3), colors: Record<number, string> = {};
   for (let i = 0; i < count; i++, reader.skip(1)) colors[AUTOMATIC + i] = readRgb(reader);
-  return colors;
+  return count === 2 ? { ...colors, [AUTOMATIC + 2]: colors[AUTOMATIC]! } : colors;
 }
 
 function finished(reader: ChartReader): SizedChart | undefined {

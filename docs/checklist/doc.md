@@ -89,7 +89,8 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 
 - [x] Paragraph, character, table and list styles with what they are based on, the next and the linked one; the names Word knows by number, each once; how unused ones are listed
 - [x] What a document says about all text is written into the styles that are based on nothing; fonts of a theme by their names
-- [x] Fonts with their other name, family, pitch, character set and signature, by which a program without the font chooses another one. Embedded ones are not possible in this format
+- [x] Fonts with their other name, family, pitch, character set and signature, by which a program without the font chooses another one
+- [x] Fonts that are in the file, each face as Embedded OpenType: read from Word's own files and written back whole, those that the text uses
 - [x] Settings of all versions of the DOP that our model has, and the compatibility switches of w:compat; document variables
 - [x] The compatibility switches that newer versions of Word turn on in documents of older ones, by the size of the DOP; counted in the files of the corpus
 - [x] The theme that Word 2007 adds, with its color map: two of three files have one. It is read and written, with the FIB of 2007 that has room for it. Word itself takes no notice of it: text and shapes have the colors themselves, and charts a theme of their own
@@ -98,6 +99,8 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 
 - [x] Pictures in the line: metafiles, PNG, JPEG, TIFF, DIB, PICT; GIF is written as PNG, of others such as SVG the writer warns; the line around them, as a border; those before Word 97 with their picture in the Data stream `[r]`
 - [x] Drawings beside the text, in the text and in headers: position, wrapping, order. What shapes can be is the Office Art reader's and writer's (`core/ole/art`)
+- [x] The drawn objects of Word 6 and 95 (lines, boxes with and without text, ellipses, arcs, polylines), which a quarter of these files have, become shapes, with their place, order and texts `[r]`. Groups and callouts are
+  read as RTF has them; no file of the corpus has one
 - [x] Shapes in the line: their field with a drawing in it, and a picture with nothing in it that keeps the room
 - [x] Groups with room around their children, which old groups cannot have: a shape that is not seen keeps it, and is left out again when read
 - [x] Text in shapes, and shapes that share a text

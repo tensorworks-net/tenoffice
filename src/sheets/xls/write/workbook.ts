@@ -10,10 +10,11 @@ import { GridBuilder } from '../../grid.ts';
 import type { SheetTable, Workbook } from '../../model.ts';
 import { writeEmbedded } from '../embedded.ts';
 import { HeaderPictureWriter } from '../header-pictures.ts';
+import { codeNameOf, macrosOf } from '../macros.ts';
 import { HIDDEN_PROPERTIES } from '../names.ts';
 import { GLOBALS, RECORD, RecordWriter, writeBof } from '../../../core/ole/biff/records.ts';
 import { writeLong, writeShort } from '../../../core/ole/biff/text.ts';
-import { Kept, MACROS } from './kept.ts';
+import { Kept } from './kept.ts';
 import { LinkTable } from './links.ts';
 import { countLosses, Losses } from './losses.ts';
 import { Palette } from './palette.ts';
@@ -29,9 +30,6 @@ const EXCEL = '00020820-0000-0000-C000-000000000046';
 const UNICODE = 1200, NAME_ROOM = 112, FUNCTION_GROUPS = 14;
 const ART_DEFAULTS = { fillColor: 0x08000041, lineColor: 0x08000040 };
 const STATES = ['visible', 'hidden', 'veryHidden'];
-
-// What macros call the workbook.
-const codeName = ({ extra = '' }: Workbook): string => /codeName="([^"]+)"/.exec(extra)?.[1] ?? 'ThisWorkbook';
 
 // Excel opens no workbook without a sheet, or with one shown that is not there.
 function whole(workbook: Workbook): Workbook {
@@ -49,7 +47,7 @@ export function writeWorkbook(given: Workbook, { password, onWarning }: WriteOpt
     embedded.push([`MBD${(embedded.length + 1).toString(16).toUpperCase().padStart(8, '0')}`, writeEmbedded(data, program)]);
     return embedded.length;
   });
-  if (lock && Object.values(workbook.kept?.parts ?? {}).some(({ type }) => type === MACROS)) losses.add('macros');
+  if (lock && macrosOf(workbook.kept)) losses.add('macros');
   if (onWarning) losses.tell(onWarning);
   const properties = lock ? writeHiddenProperties(workbook.properties, HIDDEN_PROPERTIES, lock.cipher)
     : writeOleProperties(workbook.properties);
@@ -107,10 +105,9 @@ function writeStream(
   records.value(RECORD.DSF, 0);
   records.record(RECORD.Excel9File);
   records.record(RECORD.RRTabId, (out) => { for (let i = 1; i <= sheets.length; i++) out.u16(i); });
-  kept.write(records, 'macros');
   if (kept.hasMacros) {
-    records.record(RECORD.ObProj);
-    records.record(RECORD.CodeName, (out) => writeLong(out, codeName(workbook)));
+    if (!kept.write(records, 'macros')) records.record(RECORD.ObProj);
+    records.record(RECORD.CodeName, (out) => writeLong(out, codeNameOf(workbook.extra) ?? 'ThisWorkbook'));
   }
   records.value(RECORD.FnGroupCount, FUNCTION_GROUPS);
   records.value(RECORD.WinProtect, protection?.windows ? 1 : 0);

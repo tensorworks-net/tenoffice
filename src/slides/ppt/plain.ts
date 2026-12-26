@@ -13,7 +13,7 @@ export function plainOf(embed: Embed | undefined): string {
   return embed?.type === 'math' ? toLinear(equationIn(embed as TextMath)) : '';
 }
 
-// A formula has its size and color inside: those of its first letters stand for all.
+// A formula has its size and color inside, unless it was given one as a whole: those of its first letters stand for all.
 export function lookOf(embed: Embed | undefined): CharacterProps {
   if (embed?.type !== 'math') return {};
   for (const line of equationIn(embed as TextMath).lines) {

@@ -50,7 +50,7 @@ test('beyond the edge of the window the next cell is reached, which is then to b
   const { row } = at.input.cell!;
   expect([row > last.bottom - 1, at.selected().startsWith('B2:')]).toEqual([true, true]);
   at.drag(['B2', [cells.x + 100, 3]]); // over the headings, which are not meant
-  expect(at.selected()).toMatch(/^B1:\w1 B2$/);
+  expect(at.selected()).toBe('B1:B2 B2');
 });
 
 test('headings are selected from one to another, also if the pointer strays into the cells', () => {

@@ -13,7 +13,7 @@ import { LEAST_WORD } from '../../text/hyphenation.ts';
 import type { BlockParagraph, LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../text/layout.ts';
 import type { Bullet, CharacterProps, FontNames, ParagraphProps } from '../../text/properties.ts';
 import { graphemes } from '../../text/layout/characters.ts';
-import { isParagraph, OPTIONAL_HYPHEN, type Embed, type Paragraph, type RichText } from '../../text/text.ts';
+import { isEmpty, isParagraph, OPTIONAL_HYPHEN, type Embed, type Inline, type Paragraph, type RichText } from '../../text/text.ts';
 import type { DrawingEnvironment } from './environment.ts';
 import { letterLook } from './letters.ts';
 import { bulletNumber } from './numbering.ts';
@@ -42,7 +42,7 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
     const style = (own: CharacterProps | undefined): TextStyle => textStyle(mergeCharacter(inherited, own), options.box, environment);
     const content = paragraph.content.map((inline): LayoutInline => {
       const look = style(inline.props), text = props.lineHeight === 'fonts' ? inline.text ?? '' : inline.text?.replaceAll(OPTIONAL_HYPHEN, '-') ?? ''; // which PowerPoint shows wherever it stands
-      return inline.embed ? embedInline(inline.embed, look, options) : { text, style: directed(look, text) };
+      return inline.embed ? embedInline(inline, inline.embed, look, options) : { text, style: directed(look, text) };
     });
     const { inlines, alone = false } = withEquations(content, props, style, options, environment);
     const mark = style(paragraph.mark), label = labelOf(props, level, paragraph, inlines[0]?.style ?? mark, count, environment);
@@ -120,10 +120,21 @@ export function themeFonts(names: FontNames, theme: DrawingEnvironment['theme'],
   return { latin: named(names.latin) ?? 'Calibri', ...(eastAsian && { eastAsian }), ...(complex && { complex }), ...(symbol && { symbol }) };
 }
 
-function embedInline(embed: Embed, style: TextStyle, { field }: ParagraphOptions): LayoutInline {
+function embedInline(inline: Inline, embed: Embed, style: TextStyle, { field }: ParagraphOptions): LayoutInline {
   if (embed.type === 'field') return { embed, style, shows: field ? field(embed as TextField) : (embed as TextField).text };
-  return embed.type === 'math' ? { embed, style, shows: equationLetters((embed as TextMath).omml) } : { embed, style };
+  return embed.type === 'math' ? { embed: withLook(inline, embed), style, shows: equationLetters((embed as TextMath).omml) } : { embed, style };
 }
+
+// What an equation is given as a whole counts for all its letters, whatever they say.
+function withLook(inline: Inline, embed: Embed): Embed {
+  if (isEmpty(inline.props)) return embed;
+  const known = lookedAt.get(inline);
+  if (known) return known;
+  const own: TextMath & { readonly look: CharacterProps } = { ...(embed as TextMath), look: inline.props };
+  lookedAt.set(inline, own);
+  return own;
+}
+const lookedAt = new WeakMap<Inline, Embed>();
 
 function withEquations(
   inlines: readonly LayoutInline[], { indentStart = 0, indentEnd = 0 }: ParagraphProps, styleOf: (own: CharacterProps) => TextStyle,

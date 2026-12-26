@@ -6,7 +6,7 @@ import { isParagraph, type RichText } from '../../core/text/text.ts';
 import type { Drawing, ObjectFrame } from '../../core/drawing/model.ts';
 import { artArray, kindOf, readColor, readDrawings, readLook, type ArtHost, type ArtProps, type ArtRect, type ArtShape } from '../../core/ole/art/index.ts';
 import { bytes } from '../../core/ole/records.ts';
-import { anchorOf, marginOf } from '../doc/drawings.ts';
+import { anchorOf, inLine, marginOf } from '../doc/drawings.ts';
 import { newPrimitive, placeDrawn, ROUNDED, type Color, type Primitive } from '../doc/drawn.ts';
 import type { InlineDrawing } from '../model.ts';
 import type { Mutable } from './codec.ts';
@@ -224,7 +224,7 @@ function placeShape(raw: RawShape, reader: Reader): InlineDrawing | undefined {
   if (!drawing) return undefined;
   const { across, down, ignoresAcross, ignoresDown, wrap, side, behind, locked, z = 0 } = raw, { frame = { x: 0, y: 0, width: 0, height: 0 } } = drawing, { posrelh, posrelv, ...rest } = art.props;
   const placed = { ...drawing, frame: { ...frame, x: 0, y: 0 } } as Drawing;
-  if (art.props.fPseudoInline) return { type: 'drawing', drawing: placed };
+  if (art.props.fPseudoInline) return inLine(placed, reader.theme);
   const props: ArtProps = { ...rest, ...(ignoresAcross && posrelh !== undefined && { posrelh }), ...(ignoresDown && posrelv !== undefined && { posrelv }) };
   const bits = (across << 1) | (down << 3) | ((wrap & 15) << 5) | ((side & 15) << 9) | (behind ? 0x4000 : 0) | (locked ? 0x8000 : 0);
   return { type: 'drawing', drawing: placed, anchor: { ...anchorOf(props, bits, frame.x, frame.y, z), ...(behind && { behind }) }, ...marginOf(props, wrap) };

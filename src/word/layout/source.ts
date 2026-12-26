@@ -28,6 +28,7 @@ export class Source {
   readonly body: TextStory;
   readonly formatter: Formatter;
   readonly #notes: NoteNumbers;
+  readonly #given: readonly Given[];
   readonly #labels: TextLabels;
   readonly #styled = new Map<string, readonly number[]>();
   #lineNumberStyle: TextStyle | undefined;
@@ -49,12 +50,17 @@ export class Source {
       && notesAlike(previous.document.body.blocks, document.body.blocks);
     this.#notes = alike ? previous.#notes : new NoteNumbers(document, this.sections, pageless !== undefined);
     this.#labels = labelsOf(document, document.body);
+    this.#given = this.#givens();
     this.body = new TextStory(this.formatter, document.body, { labels: this.#labels, given: this.#givenAt(), notes: this.#notes });
   }
 
+  // What each section gives its text.
+  #givens(): readonly Given[] {
+    const usual = resolveParagraph(this.document, NONE).text.props.size ?? 10;
+    return this.sections.list.map(({ props }) => givenOf(gridOf(props, usual), verticalOf(props.direction) !== undefined));
+  }
   #givenAt(): (index: number) => Given {
-    const { list, starts } = this.sections, usual = resolveParagraph(this.document, NONE).text.props.size ?? 10,
-      all = list.map(({ props }) => givenOf(gridOf(props, usual), verticalOf(props.direction) !== undefined));
+    const { list, starts } = this.sections, all = this.#given;
     if (all.every((given) => given === NOTHING_GIVEN)) return givesNothing;
     let section = 0;
     return (index) => {
@@ -65,8 +71,8 @@ export class Source {
   }
 
   // A text of its own, such as a header.
-  story(text: RichText, ownNumber?: string, place?: Place): Story {
-    return this.formatter.story(text, { labels: labelsOf(this.document, text), given: givesNothing,
+  story(text: RichText, ownNumber?: string, place?: Place, given = givesNothing): Story {
+    return this.formatter.story(text, { labels: labelsOf(this.document, text), given,
       ...(ownNumber !== undefined && { ownNumber }), ...(place && { place }) });
   }
   // What a shape holds.
@@ -74,7 +80,11 @@ export class Source {
     const color = shape.type === 'shape' ? shape.style?.font?.color : undefined;
     return this.story(text, undefined, color && placeWith(color));
   }
-  note(note: Note, number = this.numberOf(note)): Story { return this.story(note.content, number); }
+  // Notes stand in the grid of their section, as headers and shapes do not.
+  note(note: Note, number = this.numberOf(note)): Story {
+    const given = this.#given[this.#notes.sectionOf(note)] ?? NOTHING_GIVEN;
+    return this.story(note.content, number, undefined, () => given);
+  }
 
   // The boxes that share the text of one, or none if it has its own.
   linked({ textFlow }: Shape): readonly LinkedBox[] {

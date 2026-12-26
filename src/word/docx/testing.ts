@@ -6,6 +6,7 @@ import { child, parseXml, serialize } from '../../core/package/xml.ts';
 import type { WordDocument } from '../model.ts';
 import { MAIN } from './parts.ts';
 import * as drawings from './read-drawings.ts';
+import * as older from './read-vml.ts';
 import { readParts } from './read.ts';
 import { writePackage } from './write.ts';
 
@@ -33,7 +34,7 @@ export function fileOf(body: string, parts: Readonly<Record<string, string | Uin
   return file;
 }
 
-export const readPackage = (file: Package, options: ReadOptions = {}): WordDocument => readParts(file, options, { ...drawings, charts }).document;
+export const readPackage = (file: Package, options: ReadOptions = {}): WordDocument => readParts(file, options, { ...drawings, ...older, charts }).document;
 export const documentOf = (...file: Parameters<typeof fileOf>): WordDocument => readPackage(fileOf(...file));
 
 export const written = (document: WordDocument): Package => writePackage(document, { type: TYPE, macros: false });

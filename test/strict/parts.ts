@@ -154,10 +154,23 @@ export function checkParts(streams: DocStreams, fib: Fib, text: TextOf, tell: Te
   if (associated.some((one, i) => one.length > (i === 17 ? 15 : 255))) tell('A string about the document is too long');
   const authors = strings(fib.part('authors'), 'authors', 0, tell).texts;
   if (authors.length && authors[0] !== 'Unknown') tell('The first author is not "Unknown"', authors[0]);
-  return { fonts: checkFonts(fib.part('fonts'), tell), authors: authors.length };
+  const fonts = checkFonts(fib.part('fonts'), tell);
+  checkFontFiles(fib.part('fontFiles'), main, fonts, tell);
+  return { fonts, authors: authors.length };
 }
 
 const CHARSETS = [0, 1, 2, ...Array.from({ length: 13 }, (_, i) => 77 + i), 128, 129, 130, 134, 136, 161, 162, 163, 177, 178, 186, 204, 222, 238, 254, 255];
+// The fonts that are in the document stream (2.9.296, 2.9.331). Word 97 and 2000 tell another place for the list than where it is.
+function checkFontFiles(data: Uint8Array, main: Uint8Array, fonts: number, tell: Tell): void {
+  if (!data.length) return;
+  const count = u16(data, 2);
+  if (count > 64 || u16(data, 4) !== 64 || data.length !== 10 + count * 12) { tell('The list of the fonts in the file is not as long as it says', `${count} in ${data.length}`); return; }
+  for (let at = 10; at < data.length; at += 12) {
+    const offset = u32(data, at), size = u32(main, offset);
+    if (u16(data, at + 4) >= fonts) tell('A font in the file is none of the table', u16(data, at + 4));
+    if (!offset || u16(main, offset + 34) !== 0x504c || offset + size > main.length) tell('A font in the file is not where the list says', offset);
+  }
+}
 function checkFonts(data: Uint8Array, tell: Tell): number {
   const count = u16(data);
   if (u16(data, 2)) tell('The table of fonts says that it has extra data');

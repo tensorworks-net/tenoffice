@@ -147,7 +147,7 @@ export class DrawingWriter {
       const placed = anchor === 'inline' ? undefined : anchor, rooms = roomsOf(this.#numbers.section, writer.isInTable);
       const x = placed ? placeOf(placed.x, box.width, rooms.x) : 0, y = placed ? placeOf(placed.y, box.height, rooms.y) : 0;
       out.add(`\\shpleft${twips(box.x + x)}\\shptop${twips(box.y + y)}\\shpright${twips(box.x + x + box.width)}\\shpbottom${twips(box.y + y + box.height)}\\shpfhdr0${placed ? anchorWords(placed) : INLINE}`);
-      setEntries(own, { ...(placed ? anchorProps(placed) : { fPseudoInline: true }), ...marginProps(margin ?? (placed && placed.wrap !== 'none' ? NO_MARGIN : undefined)) });
+      setEntries(own, { ...(placed ? anchorProps(placed) : { posrelh: AT_CHARACTER, posrelv: AT_CHARACTER, fPseudoInline: true }), ...marginProps(margin ?? (placed && placed.wrap !== 'none' ? NO_MARGIN : undefined)) });
     }
     out.add(`\\shplid${chain?.id ?? this.#next++}`);
     if (!anchor) setEntries(own, rect('rel', box));
@@ -303,7 +303,8 @@ function packageStorage(program: string, data: Uint8Array): Uint8Array {
 // ---- where it is ----
 
 const NO_PICTURE = '010009000003' + '0c000000' + '0000' + '03000000' + '0000' + '030000000000'; // a metafile that only ends
-const INLINE = '\\shpbxcolumn\\shpbypara\\shpwr3\\shpwrk0\\shpfblwtxt0\\shpz0';
+const AT_CHARACTER = 3;
+const INLINE = '\\shpbxcolumn\\shpbxignore\\shpbypara\\shpbyignore\\shpwr3\\shpwrk0\\shpfblwtxt0\\shpz0';
 const FROM_X: Readonly<Partial<Record<AnchorPosition['relativeTo'], string>>> = { margin: 'shpbxmargin', page: 'shpbxpage', column: 'shpbxcolumn' };
 const FROM_Y: Readonly<Partial<Record<AnchorPosition['relativeTo'], string>>> = { margin: 'shpbymargin', page: 'shpbypage', paragraph: 'shpbypara' };
 // Those that came later: the number of each, of which older programs are told to take no notice.

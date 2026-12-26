@@ -16,7 +16,6 @@ import type { Editor, Session } from '../core/edit/editor.ts';
 import { isSign, Presence, type Person, type PresenceOptions } from '../core/edit/presence.ts';
 import { Pulse } from '../core/edit/pulse.ts';
 import { newClient } from '../core/edit/replica.ts';
-import { countOf } from '../core/edit/typing.ts';
 import { carry, type Past } from './carry.ts';
 import type { Connection } from './connection.ts';
 import { editorOf, People, unpackDocument, type Documents, type Owners } from './documents.ts';
@@ -24,6 +23,7 @@ import { eraOf, type Era } from './eras.ts';
 import { Journal } from './journal.ts';
 import { pack, unpack, type Blobs, type Message } from './message.ts';
 import { Moments } from './moments.ts';
+import { claimSeat, emptySeat, lastOf, newSeat, readSeat, takeSeat, usedSeats, type JournalHead, type Seat } from './seats.ts';
 import type { Storage } from './storage.ts';
 import { difference, fromRoom, speaks, type Counts, type FromRoom, type ToRoom } from './words.ts';
 
@@ -222,7 +222,7 @@ export class Link<D, S = unknown> {
     await this.flush();
     this.#keeping.stop();
     this.#sessions.stop();
-    if (this.#helps && !this.#unsaved()) await empty(this.#options.storage, this.#seat.prefix).catch(() => {});
+    if (this.#helps && !this.#unsaved()) await emptySeat(this.#options.storage, this.#seat.prefix).catch(() => {});
     this.#seat.release();
     for (const { release } of this.#aside) release();
     this.#aside.clear();
@@ -241,7 +241,7 @@ export class Link<D, S = unknown> {
       const journal = await Journal.open(storage, prefix);
       if (journal) {
         const [{ me, people, changes, stored, own, records }, base, session] = await Promise.all([
-          read(journal), journal.base(), storage.read(`${prefix}session`),
+          readSeat(journal), journal.base(), storage.read(`${prefix}session`),
         ]);
         this.#me = me;
         const original = await unpackDocument(this.#options, base), number = journal.epoch, client = newClient();
@@ -308,7 +308,7 @@ export class Link<D, S = unknown> {
       this.#isKept = false;
       this.#failed = performance.now();
       // What is there is from the epoch before, and in the room by now. It would be done once more.
-      if (base && !this.#unsaved()) await empty(this.#options.storage, this.#seat.prefix).then(() => { this.#journal = undefined; }, () => {});
+      if (base && !this.#unsaved()) await emptySeat(this.#options.storage, this.#seat.prefix).then(() => { this.#journal = undefined; }, () => {});
     }
     if (this.#isKept !== wasKept) this.#tell();
   }
@@ -438,14 +438,17 @@ export class Link<D, S = unknown> {
       this.#asking = undefined;
       return;
     }
-    if (!welcome && !this.#isOnline) return;
+    if (!welcome && !this.#isOnline) {
+      if (Object.keys(head).length) throw new TypeError('Nobody says this first');
+      return;
+    }
     const changes = parts('changes').flatMap(decodeChanges);
     if (welcome) {
       this.#me = welcome.person;
       this.#mayWrite = welcome.mayWrite;
       this.#mustReload = false;
     }
-    if (welcome && (this.#isFresh || welcome.epoch !== this.#epoch?.number)) await this.#move(welcome.epoch, said, changes, parts);
+    if (welcome && (this.#isFresh || welcome.epoch !== this.#epoch?.number)) await this.#move(welcome, said, changes, parts);
     else if (!this.#takeIn(this.#epoch!, said, changes)) return this.#askAnew();
     if (welcome) {
       this.#isFresh = false;
@@ -487,7 +490,9 @@ export class Link<D, S = unknown> {
 
   // This is the first time, or the history was begun anew, or what is here did not go with what the room said. Then what was
   // written here before is done to the new document as well, if the room still knows what others had done until then.
-  async #move(number: number, { former = [], people: owners = [], stored = [] }: FromRoom, changes: readonly Change[], parts: Message['parts']): Promise<void> {
+  async #move(
+    { epoch: number, former = [] }: NonNullable<FromRoom['welcome']>, { people: owners = [], stored = [] }: FromRoom, changes: readonly Change[], parts: Message['parts'],
+  ): Promise<void> {
     const base = parts('base')[0], old = this.#epoch, people = new People(), client = newClient();
     if (!base) throw new TypeError('There is no document');
     const original = await unpackDocument(this.#options, base), pasts: Past<D>[] = [];
@@ -501,22 +506,24 @@ export class Link<D, S = unknown> {
     people.addAll(owners);
     people.add(client, this.#me);
     const editor = editorOf(this.#options, original, { epoch: number, client, people, changes: [] });
-    if (editor.merge(changes).length || editor.incomplete) throw new TypeError('The room has changes that make no sense');
     await this.#keeping.settle();
 
-    // From here on nothing can be written in between.
-    const isSame = old?.number === number, own = [...(isSame ? old.own : []), client];
+    // From here on nothing can be written in between. What was carried over is done to the document that the epoch began with, as if
+    // it had been at the same time as what others have done since.
+    const isSame = old?.number === number, own = [...(isSame ? old.own : []), client], GONE = 'What it was written to is gone';
     if (old) this.#confirm(old, stored);
     const late = old ? unsentOf(old) : [];
-    try {
-      if (isSame && (editor.merge(late).length || editor.incomplete)) throw new TypeError('What it was written to is gone');
-      if (!isSame && late.length) {
-        if (!pasts.length) throw new TypeError('What it was written to is gone');
+    let lost = late.length && !isSame && !pasts.length ? GONE : undefined;
+    if (late.length && pasts.length) {
+      try {
         editor.apply(carry(this.#options, pasts, late, this.#me));
+      } catch (error) {
+        lost = error instanceof Error ? error.message : String(error);
       }
-    } catch (error) {
-      await this.#setAside(old!, error instanceof Error ? error.message : String(error));
     }
+    if (editor.merge(changes).length || editor.incomplete) throw new TypeError('The room has changes that make no sense');
+    if (isSame && (editor.merge(late).length || editor.incomplete)) lost = GONE;
+    if (lost !== undefined) await this.#setAside(old!, lost);
     // One is where one was, if that can be found.
     if (old && pasts.length === 1 && !old.editor.merge(pasts[0]!.changes).length) editor.selection = old.editor.selection;
     this.#news = [];
@@ -548,7 +555,7 @@ export class Link<D, S = unknown> {
     if (lost) void (async () => {
       await lost(editor.document, reason);
       if (!aside.delete(seat)) return;     // this page is closed, and the seat may be somebody else's
-      await empty(storage, seat.prefix);
+      await emptySeat(storage, seat.prefix);
       seat.release();
     })().catch(() => {});
   }
@@ -576,8 +583,8 @@ export class Link<D, S = unknown> {
 
   async #rescueFrom(seat: Seat): Promise<void> {
     const { who: _, ...options } = this.#options, { storage } = options, journal = await Journal.open(storage, seat.prefix);
-    if (!journal || !(await read(journal)).unsent) {
-      await empty(storage, seat.prefix);
+    if (!journal || !(await readSeat(journal)).unsent) {
+      await emptySeat(storage, seat.prefix);
       return seat.release();
     }
     if (this.#isClosed) return seat.release();
@@ -594,8 +601,6 @@ export class Link<D, S = unknown> {
 const unsentOf = <D, S>({ editor, own, stored }: Epoch<D, S>): Change[] =>
   editor.changes({ ...editor.version, ...Object.fromEntries(own.map((client) => [client, stored.get(client) ?? 0])) });
 
-const lastOf = (change: Change): number => change.seq + countOf(change) - 1;
-
 // A room that has changes with the numbers of this page says so, or somebody is making them up. They would be in the way of what
 // was written here.
 function mustBeStored<D, S>({ own, stored }: Epoch<D, S>, said: Counts, changes: readonly Change[]): void {
@@ -603,70 +608,4 @@ function mustBeStored<D, S>({ own, stored }: Epoch<D, S>, said: Counts, changes:
   if (changes.some((change) => own.includes(change.client) && lastOf(change) > (counts.get(change.client) ?? 0))) {
     throw new TypeError('These changes are not from here');
   }
-}
-
-// ---- the journal of a browser ----
-
-interface JournalHead {
-  readonly me: string;
-  readonly own: readonly number[];
-  readonly people?: Owners;
-  readonly stored?: Counts;
-}
-
-async function read(journal: Journal) {
-  const people = new People(), changes: Change[] = [], stored = new Map<number, number>(), counts = new Map<number, number>();
-  const entries = await journal.entries();
-  let me = '', own: readonly number[] = [];
-  for (const { head, parts } of entries) {
-    const entry = head as unknown as JournalHead;
-    ({ me, own } = entry);
-    people.addAll(entry.people ?? []);
-    for (const [client, count] of entry.stored ?? []) stored.set(client, count);
-    for (const change of parts('changes').flatMap(decodeChanges)) {
-      changes.push(change);
-      counts.set(change.client, Math.max(lastOf(change), counts.get(change.client) ?? 0));
-    }
-  }
-  const unsent = own.some((client) => (counts.get(client) ?? 0) > (stored.get(client) ?? 0));
-  return { me, own, people, changes, stored, unsent, records: entries.length };
-}
-
-// ---- seats ----
-
-interface Seat {
-  readonly prefix: string;
-  readonly release: () => void;
-}
-
-async function claimSeat(storage: Storage, number: number): Promise<Seat | undefined> {
-  const release = await storage.claim(`seat.${number}`);
-  return release && { prefix: `${number}.`, release };
-}
-
-const usedSeats = async (storage: Storage): Promise<number[]> =>
-  [...new Set((await storage.names()).flatMap((name) => /^(\d+)\./.exec(name)?.[1] ?? []))].map(Number).sort((a, b) => a - b);
-
-// One that somebody has left, with what is there, or a new one.
-async function takeSeat(storage: Storage): Promise<Seat> {
-  for (const number of await usedSeats(storage)) {
-    const seat = await claimSeat(storage, number);
-    if (seat) return seat;
-  }
-  return newSeat(storage);
-}
-
-// One where there is nothing. That is looked at when nobody else can have it any more.
-async function newSeat(storage: Storage): Promise<Seat> {
-  for (let number = 1; ; number++) {
-    const seat = await claimSeat(storage, number);
-    if (seat && !(await usedSeats(storage)).includes(number)) return seat;
-    seat?.release();
-  }
-}
-
-async function empty(storage: Storage, prefix: string): Promise<void> {
-  const names = (await storage.names()).filter((name) => name.startsWith(prefix));
-  // The head first, or there would be one of something that is not there.
-  for (const name of names.sort((a, b) => Number(b.endsWith('head')) - Number(a.endsWith('head')))) await storage.remove(name);
 }

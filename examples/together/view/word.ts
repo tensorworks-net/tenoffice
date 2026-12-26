@@ -1,17 +1,17 @@
 // A Word document in an element, to write in, with what others have selected in it. Only the pages in sight are drawn, and
 // those after them are laid out in the pauses.
-import type { Editor, Presence } from '@tensorworks-net/tenoffice/core/edit';
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
 import { PIXELS_PER_POINT, showPage, stackPages, type Scene } from '@tensorworks-net/tenoffice/core/paint';
 import type { WordDocument } from '@tensorworks-net/tenoffice/word';
-import { select } from '@tensorworks-net/tenoffice/word/edit';
-import { isDrawn, placeOf, selectedRects, wordInput, type WordInputOptions, type WordSelection } from '@tensorworks-net/tenoffice/word/input';
+import { applyStyle, select, toggleText } from '@tensorworks-net/tenoffice/word/edit';
+import { isDrawn, onText, placeOf, selectedRects, wordInput, type WordSelection } from '@tensorworks-net/tenoffice/word/input';
 import { layoutDocument, loadPainters, paintPage, type LaidPage } from '@tensorworks-net/tenoffice/word/layout';
+import type { Show } from '../kinds.ts';
+import { caretMark, element, selectedMark } from './marks.ts';
 
 const fonts = canvasFonts();
 
-// What comes back puts an end to it. `through` is for changes that are to be tracked.
-export async function showDocument(parent: HTMLElement, editor: Editor<WordDocument, WordSelection>, presence: Presence<WordSelection> | undefined, { through }: Pick<WordInputOptions, 'through'> = {}): Promise<() => void> {
+export const showWord: Show<WordDocument, WordSelection> = async (parent, editor, presence) => {
   let layout = layoutDocument(editor.document, { fonts, ...await loadPainters(editor.document) });
   const view = element('div', 'window', parent), all = element('div', 'all', view), pages = element('div', '', all), marks = element('div', '', all);
   const canvases = new Map<number, { readonly page: LaidPage; readonly grips: Scene; readonly canvas: HTMLCanvasElement }>(); // by the number of the page
@@ -46,26 +46,20 @@ export async function showDocument(parent: HTMLElement, editor: Editor<WordDocum
   // What somebody has selected, and where they write, with their name if it is not oneself.
   const mark = (selection: WordSelection, seen: readonly LaidPage[], color: string, name?: string): void => {
     for (const { page, matrix, rects } of selectedRects(layout, selection, seen)) {
-      const { x, y } = stack.places[page]!, box = element('div', 'marks', marks);
-      box.style.cssText = `left:${x}px;top:${y}px;transform:scale(${PIXELS_PER_POINT}) matrix(${matrix.join()})`;
-      box.style.setProperty('--color', name ? color : '#5a9bf5');
-      for (const { x, y, width, height } of rects) element('i', '', box).style.cssText = `left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
+      const { x, y } = stack.places[page]!;
+      selectedMark(marks, rects, name && color, { at: [x, y], scale: PIXELS_PER_POINT, matrix });
     }
     const at = placeOf(layout, selection);
     if (!at) return;
-    const [x, y] = stack.place(at), height = at.height * PIXELS_PER_POINT, line = element('div', 'caret', marks);
-    line.style.cssText = `left:${x}px;top:${y}px;height:${height}px;rotate:${at.angle}deg`;
-    line.hidden = isDrawn(selection) && !name; // drawings that one has selected oneself have handles
-    line.style.setProperty('--color', color);
-    if (name) element('b', '', line).textContent = name;
-    else input.place(x, y, height);
+    const [x, y] = stack.place(at), height = at.height * PIXELS_PER_POINT;
+    if (name || !isDrawn(selection)) caretMark(marks, { x, y, height, angle: at.angle }, color, name); // drawings have handles
+    if (!name) input.place(x, y, height);
   };
 
   const input = wordInput({
     editor,
     label: 'Document',
     layout: () => layout,
-    ...(through && { through }),
     pointAt({ clientX, clientY }) {
       const { left, top } = all.getBoundingClientRect();
       return stack.at(clientX - left, clientY - top);
@@ -85,16 +79,18 @@ export async function showDocument(parent: HTMLElement, editor: Editor<WordDocum
   const deaf = input.listen(all), quiet = presence?.subscribe(soon), watch = new ResizeObserver(soon);
   view.addEventListener('scroll', soon);
   watch.observe(view);
-  return () => {
-    stop();
-    deaf();
-    quiet?.();
-    watch.disconnect();
-    cancelAnimationFrame(frame);
-    view.remove();
+  return {
+    buttons: {
+      Bold: () => input.run(onText((document, selection) => toggleText(document, selection, 'bold'), true)),
+      Heading: () => input.run(onText((document, selection) => applyStyle(document, selection, 'Heading2'))),
+    },
+    stop() {
+      stop();
+      deaf();
+      quiet?.();
+      watch.disconnect();
+      cancelAnimationFrame(frame);
+      view.remove();
+    },
   };
-}
-
-export function element<K extends keyof HTMLElementTagNameMap>(name: K, className: string, parent: HTMLElement): HTMLElementTagNameMap[K] {
-  return parent.appendChild(Object.assign(document.createElement(name), { className }));
-}
+};

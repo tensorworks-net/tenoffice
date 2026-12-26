@@ -36,6 +36,12 @@ test('shading fills the space between paragraphs that share it', () => {
   expect(boxes(scenes([paragraph('a', props), paragraph('b', props), paragraph('c')])[0]!)).toEqual([[10, 10, 110, 25], [10, 25, 110, 35]]);
 });
 
+test('what a multiple of the line height adds below the last line is in the box of the paragraph in Word, and below it in Writer', () => {
+  const blocks = [paragraph('a', { shading: { fill: { rgb: 'ffff00' } }, borderBottom: line, lineSpacing: { multiple: 2 } }), paragraph('b')];
+  expect(boxes(scenes(blocks)[0]!)).toEqual([[10, 10, 110, 31], [10, 30, 110, 31]]);
+  expect(boxes(scenes(blocks, { settings: { textRules: 'writer' } })[0]!)).toEqual([[10, 10, 110, 21], [10, 20, 110, 21]]);
+});
+
 test('the lines of a table are drawn once, over the full width', () => {
   const borders = { top: line, bottom: line, start: line, end: line, insideHorizontal: line, insideVertical: line },
     cell = { props: {}, content: richText('x') };

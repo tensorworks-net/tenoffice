@@ -9,7 +9,7 @@ import { drawingAt, isLocked, placedIn, type DrawingSelection } from '../../core
 import type { SnapOptions } from '../../core/drawing/edit/snap.ts';
 import { resizeColumn, resizeRow, selectCells } from '../../core/drawing/edit/table.ts';
 import { groupsAround, type Point } from '../../core/drawing/edit/transform.ts';
-import type { Editor } from '../../core/edit/editor.ts';
+import type { Editing } from '../../core/edit/editing.ts';
 import type { Rgba } from '../../core/color.ts';
 import { rectPath, solid, type Scene } from '../../core/paint/scene.ts';
 import type { TextSelection } from '../../core/text/edit/index.ts';
@@ -30,7 +30,7 @@ export interface SlideShown {
 }
 
 export interface SlidePointerOptions {
-  readonly editor: Editor<Presentation, PresentationSelection>;
+  readonly editor: Editing<Presentation, PresentationSelection>;
   readonly view: (document: Presentation) => SlideView | undefined;
   readonly zoom: () => number;
   readonly snap?: ((document: Presentation) => SnapOptions | undefined) | undefined;

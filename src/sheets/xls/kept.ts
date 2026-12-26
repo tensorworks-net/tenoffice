@@ -1,4 +1,4 @@
-// What xls files have that the model has no place for: pivot tables, scenarios, custom views, queries, macros. It is kept
+// What xls files have that the model has no place for: pivot tables, scenarios, custom views, queries. It is kept
 // as it is, and put back when the same workbook is written as xls again: records in groups that stay together, by the
 // sheet they were in, and streams of the compound file.
 import type { KeptPart } from '../../core/document/document.ts';
@@ -41,7 +41,7 @@ export const IN_SHEET = groupsOf<SheetGroup>({
 });
 export const IN_BOOK = groupsOf<BookGroup>({
   sharing: [RECORD.FileSharing],
-  macros: [RECORD.ObProj, ObNoMacros, RECORD.CodeName],
+  macros: [RECORD.ObProj, ObNoMacros],
   caches: [RECORD.SXStreamID, RECORD.SXVS, RECORD.SXTbl, DConRef, DConName, DConBin],
   bookViews: [RECORD.UserBView],
   links: [RECORD.RealTimeData],
@@ -59,8 +59,7 @@ export const keptRecords = (data: Uint8Array): KeptPart => ({ type: 'application
 
 // Of the storages beside the workbook.
 export const STORAGES: Readonly<Record<string, string>> = {
-  _VBA_PROJECT_CUR: 'application/vnd.ms-office.vbaProject', _SX_DB_CUR: 'application/octet-stream',
-  Ctls: 'application/octet-stream', MsoDataStore: 'application/octet-stream',
+  _SX_DB_CUR: 'application/octet-stream', Ctls: 'application/octet-stream', MsoDataStore: 'application/octet-stream',
 };
 
 // ---- number formats in pivot tables ----

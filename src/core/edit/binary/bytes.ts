@@ -1,6 +1,6 @@
 // Plain data as bytes, in few of them: names and texts are written once and then called by number, and so are the keys of
 // objects, for many have the same. Numbers take as many bytes as they need.
-import { entryOf } from '../../entries.ts';
+import { entryOf, isPlainObject } from '../../entries.ts';
 
 export const fail = (): never => {
   throw new TypeError('This is damaged, or too much');
@@ -138,6 +138,7 @@ export class Writer {
 
   // Many objects have the same keys, so those are written once.
   #object(value: Readonly<Record<string, unknown>>): void {
+    if (!isPlainObject(value)) throw new TypeError('This is not plain data'); // and would come back as something else
     const keys = Object.keys(value), shape = JSON.stringify(keys), isNew = !this.#shapes.has(shape);
     this.byte(TAGS.object);
     this.uint(this.#shapes.number(shape));

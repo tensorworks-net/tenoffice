@@ -369,8 +369,9 @@ function shiftCellFormulas(home: Sheet, shift: Shift, workbook: Workbook): Map<n
       'sheet' in place && place.sheet !== undefined ? workbook.sheets.findIndex(({ id }) => id === place.sheet) : undefined;
     let formula = cell.formula === undefined ? undefined : shift.formula(cell.formula);
     if (formula !== undefined && target !== undefined) formula = forOtherSheet(formula, home.name, workbook.sheets[target]!.name);
-    if (formula === cell.formula && target === undefined && !cell.array && !cell.table) return;
-    const changed: Cell = {
+    const isAlone = target === undefined && !cell.array && !cell.table;
+    if (isAlone && formula === cell.formula) return;
+    const changed: Cell = isAlone ? { ...cell, formula: formula! } : {
       ...cell,
       ...(formula !== undefined && { formula }),
       ...(cell.array && { array: cell.dynamic && 'move' in edit ? spilledFrom(place, cell.array) : shiftOwn(cell.array, shift) }),
@@ -380,7 +381,7 @@ function shiftCellFormulas(home: Sheet, shift: Shift, workbook: Workbook): Map<n
         ...(cell.table.columnInput && { columnInput: shift.formula(cell.table.columnInput) }),
       } }),
     };
-    if (equal(changed, cell)) return;
+    if (!isAlone && equal(changed, cell)) return;
     let list = result.get(target);
     if (!list) result.set(target, (list = []));
     list.push([place.top, place.left, changed]);

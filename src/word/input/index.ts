@@ -19,7 +19,7 @@
 // `input.run(onText((document, selection) => toggleText(document, selection, 'bold'), true))`.
 import { EditorInput } from '../../core/text/edit/input/index.ts';
 import type { DrawingPointer, GripLook } from '../../core/drawing/edit/pointer/index.ts';
-import type { Editor } from '../../core/edit/editor.ts';
+import type { Editing } from '../../core/edit/editing.ts';
 import type { Scene } from '../../core/paint/scene.ts';
 import type { PagePoint } from '../../core/paint/stack.ts';
 import { caret, type TextEdit } from '../../core/text/edit/index.ts';
@@ -33,7 +33,7 @@ export { moveTo, placeOf, pointTo, selectedRects, sideOf, type Moved } from './m
 export { isDrawn, onText, textAt, type WordSelection } from './selection.ts';
 
 export class WordInput extends EditorInput<WordDocument, WordSelection> {
-  readonly #editor: Editor<WordDocument, WordSelection>;
+  readonly #editor: Editing<WordDocument, WordSelection>;
   readonly #drawn: Drawn;
 
   constructor({ through, ...options }: WordInputOptions) {

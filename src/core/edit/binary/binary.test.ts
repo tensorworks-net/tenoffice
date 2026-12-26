@@ -115,7 +115,7 @@ describe('damaged bytes', () => {
 
 test('a small message that comes to a lot is refused', () => {
   const me = new Replica(START, 7);
-  me.commit({ path: ['list'], at: 0, remove: 0, insert: [Array.from({ length: 1000 }, () => null)] });
+  me.commit([{ path: ['list'], at: 0, remove: 0, insert: [Array.from({ length: 1000 }, () => null)] }]);
   const bytes = encodeChanges(me.changes());
   expect(decodeAtMost(1100, bytes)).toEqual(me.changes());
   expect(() => decodeAtMost(1000, bytes)).toThrow(TypeError);
@@ -128,4 +128,5 @@ test('a document comes back as it was, and what is there twice is the same thing
   expect(back).toEqual(document);
   expect([back.a[0]!.look === back.a[1]!.look, back.b.bytes === back.b.again, 'd' in back]).toEqual([true, true, true]);
   expect(() => decodeChanges(encodeDocument(document))).toThrow(); // where strangers send, nothing is shared
+  expect(() => encodeDocument({ grid: new Map() })).toThrow('not plain data');
 });

@@ -1,12 +1,15 @@
 // Whether all that is in the documents of the corpus fits, as `fits` of src/slides/edit, src/word/edit and src/sheets/edit
 // has it: `./dev node test/fits.corpus.ts [part of a path] [--every 1]`. What does not fit would be refused if
 // somebody put it into a document that is shared, and so would be what cannot be sent at all: a hole in a list, NaN. Says for
-// each place what is there, and in which file.
+// each place what is there, and in which file. And whether each document comes back as it was from the bytes in which a room
+// stores and sends it (collab/documents.ts), how many these are, and how long that takes.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { packDocument, unpackDocument, type Documents } from '../src/collab/documents.ts';
 import { malformed } from '../src/core/edit/check.ts';
 import { fits as fitsInSheets, fitsCell } from '../src/sheets/edit/fits.ts';
+import { fromPlain, toPlain } from '../src/sheets/edit/plain.ts';
 import type { Cell, Workbook } from '../src/sheets/model.ts';
 import { fits } from '../src/slides/edit/index.ts';
 import { fits as fitsInText } from '../src/word/edit/fits.ts';
@@ -48,7 +51,26 @@ function* misfitsInSheets({ kind: _, sheets, ...rest }: Workbook): Generator<Fou
 type Lines = readonly (readonly [number, number, object])[];
 interface Plain { readonly cells: readonly (readonly [number, number, Cell])[]; readonly rows: Lines; readonly columns: Lines }
 
-const counts = { files: 0, 'not read': 0, 'do not fit': 0 }, places = new Map<string, { count: number; example: string }>();
+// By what it differs: the first place where it does.
+function* unlike(value: unknown, other: unknown, place: string): Generator<Found> {
+  if (isDeepStrictEqual(value, other)) return;
+  if (typeof value !== 'object' || value === null || typeof other !== 'object' || other === null) return yield [`${place} is not the same afterwards`, value];
+  for (const key of new Set([...Object.keys(value), ...Object.keys(other)])) {
+    const found = [...unlike((value as Record<string, unknown>)[key], (other as Record<string, unknown>)[key], `${place}/${Array.isArray(value) ? '*' : key}`)];
+    if (found.length) return yield* found;
+  }
+  yield [`${place} is of another kind afterwards`, value];
+}
+async function* changed<D>(kind: Documents<D>, document: D, file: number): AsyncGenerator<Found> {
+  const start = performance.now(), packed = await packDocument(kind, document), middle = performance.now(), back = await unpackDocument(kind, packed);
+  counts['MB of files'] += file / 1e6;
+  counts['MB stored'] += packed.length / 1e6;
+  counts['s to write them'] += (middle - start) / 1000;
+  counts['s to read them'] += (performance.now() - middle) / 1000;
+  yield* kind.toPlain ? unlike(kind.toPlain(document), kind.toPlain(back), 'stored') : unlike(document, back, 'stored');
+}
+
+const counts = { files: 0, 'not read': 0, 'do not fit': 0, 'MB of files': 0, 'MB stored': 0, 's to write them': 0, 's to read them': 0 }, places = new Map<string, { count: number; example: string }>();
 let stopped = false;
 process.on('SIGTERM', () => { stopped = true; });
 for (const { path } of (await corpus()).filter(({ path }, i) => path.includes(wanted) && i % Number(every) === 0)) {
@@ -56,7 +78,9 @@ for (const { path } of (await corpus()).filter(({ path }, i) => path.includes(wa
   if (stopped) break;
   const found: Found[] = [];
   try {
-    const { app, document } = await openDocument(new Uint8Array(readFileSync(join(LAB, 'corpus', path))), path);
+    const bytes = new Uint8Array(readFileSync(join(LAB, 'corpus', path))), { app, document } = await openDocument(bytes, path);
+    if (app === 'sheets') for await (const one of changed({ toPlain, fromPlain }, document as Workbook, bytes.length)) found.push(one);
+    else for await (const one of changed({}, document, bytes.length)) found.push(one);
     found.push(...(app === 'sheets' ? misfitsInSheets(document as Workbook) : misfits(app === 'slides' ? fits : fitsInText, [], document)));
     if (app !== 'sheets') found.push(...unsendable(document, app));
     else {

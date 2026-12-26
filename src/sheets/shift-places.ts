@@ -1,6 +1,6 @@
 // Where places are after something was done to a sheet: rows and columns, ranges, and the references in formulas.
 import { equal } from '../core/equal.ts';
-import { withReferences, type Reference } from './formula/references.ts';
+import { renumbered, withReferences, type Reference } from './formula/references.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange } from './grid.ts';
 import type { Sheet, Workbook } from './model.ts';
 import {
@@ -29,6 +29,15 @@ export function landing(edit: LinesEdit, index: number): number {
   if (isInsert) return index + before[low - 1]! + last + 1 - first;
   return (index > last ? index - (last + 1 - first) : first) - before[low - 1]!;
 }
+
+// The same, but -1 for one that is gone. Undefined if the edit is none of whole rows or columns.
+export function moverOf(edit: SheetEdit): ((index: number) => number) | undefined {
+  if (!('insert' in edit || 'delete' in edit) || ('within' in edit && edit.within)) return undefined;
+  if ('lines' in edit) return 'insert' in edit ? (index) => landing(edit, index) : (index) => (landing(edit, index + 1) > landing(edit, index) ? landing(edit, index) : -1);
+  const { at, count } = edit, end = at + count;
+  return 'insert' in edit ? (index) => (index < at ? index : index + count) : (index) => (index < at ? index : index < end ? -1 : index - count);
+}
+const stays = (index: number): number => index;
 
 // How many rows or columns the pieces before each have.
 const counts = new WeakMap<object, readonly number[]>();
@@ -123,12 +132,17 @@ export class Shift {
   readonly #workbook: Workbook;
   readonly #sheet: Sheet;                  // the one that is edited
   readonly #home: Sheet | undefined;
+  readonly #rowAt: ((row: number) => number) | undefined; // if whole rows or columns of this sheet come or go
+  readonly #columnAt: ((column: number) => number) | undefined;
 
   constructor(workbook: Workbook, sheet: Sheet, home: Sheet | undefined, edit: SheetEdit) {
     this.#workbook = workbook;
     this.#sheet = sheet;
     this.#home = home;
     this.edit = edit;
+    const mover = home === sheet ? moverOf(edit) : undefined, isRows = 'insert' in edit ? edit.insert === 'rows' : 'delete' in edit && edit.delete === 'rows';
+    this.#rowAt = mover && (isRows ? mover : stays);
+    this.#columnAt = mover && (isRows ? stays : mover);
   }
 
   // The edit moves cells of the sheet that these places are in.
@@ -159,6 +173,8 @@ export class Shift {
   // `anchor` is for formulas whose relative places count from a cell that moves so far, and not from their own.
   formula(text: string, anchor?: readonly [rows: number, columns: number]): string {
     const { edit } = this;
+    const quick = this.#rowAt && !anchor ? renumbered(text, this.#rowAt, this.#columnAt!) : undefined;
+    if (quick !== undefined) return quick;
     if (this.#home !== this.#sheet && !anchor && !mentions(text, this.#sheet.name)) return text;
     if ('rename' in edit || 'remove' in edit)
       return withReferences(text, (reference) => this.#prefixed(reference, text.slice(reference.behind, reference.end)));

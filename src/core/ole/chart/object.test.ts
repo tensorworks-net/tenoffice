@@ -36,7 +36,9 @@ test('lines that are automatic have the color of text in the window, as the char
 });
 
 test('so have those of axes, of which nothing is said', () => {
-  expect(readChartObject(graph())!.chart.axes?.map(({ line }) => line?.fill)).toEqual(Array(2).fill({ type: 'solid', color: { rgb: '070809' } }));
+  const linesOf = (file: Uint8Array): unknown => readChartObject(file)!.chart.axes?.map(({ line }) => line?.fill);
+  expect(linesOf(graph())).toEqual(Array(2).fill({ type: 'solid', color: { rgb: '070809' } }));
+  expect(linesOf(graph({ colors: 2 }))).toEqual(Array(2).fill({ type: 'solid', color: { rgb: '010203' } })); // that of text
 });
 
 test('a chart shown larger has larger text', () => {

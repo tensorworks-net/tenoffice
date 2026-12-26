@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest';
-import { fontDecoder, readFonts, writeFonts, type Font } from './fonts.ts';
+import type { Media } from '../../core/document/document.ts';
+import { writeSfnt } from '../../core/fonts/sfnt.ts';
+import { Bytes } from './bytes.ts';
+import { fontDecoder, readFontFiles, readFonts, writeFontFiles, writeFonts, type Font } from './fonts.ts';
 
 const font = (name: string, charset: number): Font => ({ name, charset, info: {} });
 const units = (...codes: number[]): string => String.fromCharCode(...codes);
@@ -32,4 +35,28 @@ it('reads names in files from before Unicode in the code page of their font', ()
   const names = [[0x88, [0xb2, 0xd3, 0xa9, 0xfa, 0xc5, 0xe9]], [0, [0x43, 0x61, 0x66, 0xe9]]] as const;
   const entries = names.flatMap(([charset, name]) => [6 + name.length, 0x31, 0x90, 1, charset, 0, ...name, 0]);
   expect(readFonts(Uint8Array.from([0, 0, ...entries]), 1252).map(({ name }) => name)).toEqual(['細明體', 'Café']);
+});
+
+// As much of a font as is needed to put it into a file.
+const fontFile = (letters: string): Uint8Array<ArrayBuffer> =>
+  writeSfnt(new Map([['OS/2', new Uint8Array(96)], ['head', new Uint8Array(54)], ['name', new Uint8Array(6)], ['glyf', new TextEncoder().encode(letters)]]));
+const media = { plain: { type: 'font/ttf', data: fontFile('plain') }, slanted: { type: 'font/ttf', data: fontFile('slanted') }, broken: { type: 'font/ttf', data: new Uint8Array(5) } };
+
+it('puts the fonts that are in a document into the file and finds them there', () => {
+  const main = new Bytes().zeros(7), infos = { Own: { embedded: { regular: 'plain', boldItalic: 'slanted' } } }, lost: string[] = [];
+  const list = writeFontFiles(['Arial', 'Own'], infos, media, main, (what) => { lost.push(what); }), kept: Media[] = [];
+  const found = readFontFiles(list, main.take(), [font('Arial', 0), font('Own', 0)], (medium) => `font${kept.push(medium)}`, (message) => { lost.push(message); });
+  expect(found).toEqual(new Map([['Own', { regular: 'font1', boldItalic: 'font2' }]]));
+  expect(kept).toEqual([media.plain, media.slanted]);
+  expect(lost).toEqual([]);
+});
+it('says which font in the file is damaged and keeps the others', () => {
+  const lost: string[] = [], main = new Bytes().zeros(8);
+  expect(writeFontFiles(['Own'], { Own: { embedded: { regular: 'broken' } } }, media, main, (what) => { lost.push(what); })).toBeUndefined();
+  expect(lost).toEqual(['The font Own, which is damaged,']);
+  const list = writeFontFiles(['Own', 'Other'], { Own: { embedded: { regular: 'plain' } }, Other: { embedded: { regular: 'slanted' } } }, media, main, () => {})!, stream = main.take();
+  stream.fill(0, 8, 60);
+  const warnings: string[] = [], found = readFontFiles(list, stream, [font('Own', 0), font('Other', 0)], () => 'one', (message) => { warnings.push(message); });
+  expect([...found.keys()]).toEqual(['Other']);
+  expect(warnings).toEqual(['The font Own in the file is damaged']);
 });

@@ -5,10 +5,11 @@ import { createDocument } from '../../create.ts';
 import type { WordDocument } from '../../model.ts';
 import { repair } from '../check.ts';
 import { fits } from '../fits.ts';
+import type { Fragment } from './copy.ts';
 
 // Any page can put something on the clipboard that says it is of this type. Undefined if it is not.
-export function readFragment(text: string): WordDocument | undefined {
-  let value: Partial<WordDocument> & { readonly tenoffice?: number };
+export function readFragment(text: string): Fragment | undefined {
+  let value: Partial<Fragment> & { readonly tenoffice?: number };
   try {
     value = JSON.parse(text) as typeof value;
   } catch {
@@ -22,7 +23,7 @@ export function readFragment(text: string): WordDocument | undefined {
     const { kind: _word, ...all } = document;
     if (!fits([], all)) return undefined;
     repair(document); // it goes through all of it, and fails where one thing does not go with another. Pasting mends the rest
-    return document;
+    return value.words === true ? { ...document, words: true } : document;
   } catch {
     return undefined;
   }

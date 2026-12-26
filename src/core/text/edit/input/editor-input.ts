@@ -7,7 +7,7 @@
 //   input.run((document, selection) => toggleText(document, selection, 'bold'));      // a button
 //
 // The element is only needed for listening, so all else can be made where there is no browser.
-import type { Editor } from '../../../edit/editor.ts';
+import type { Editing } from '../../../edit/editing.ts';
 import type { Edit } from '../../../document/op.ts';
 import { listenToClipboard, type Clipboard } from './clipboard.ts';
 import { pressOf, type KeyPress, type Press } from './keys.ts';
@@ -19,7 +19,7 @@ export type Command<D, S> = (document: D, selection: S) => Edit<S> | undefined; 
 
 export interface Pointer<S> {
   readonly event: MouseEvent;
-  readonly phase: 'down' | 'drag' | 'up';
+  readonly phase: 'down' | 'drag' | 'up';  // 'drag' again and again while the button is held beyond the edge of what is seen
   readonly clicks: number;                 // 2 for a double click, also while it is dragged on from there
   readonly down: MouseEvent;               // where the button was pressed
   readonly before: S | undefined;          // what was selected before that
@@ -39,7 +39,7 @@ export interface Commands<D, S> {
 }
 
 export interface EditorInputOptions<D, S> {
-  readonly editor: Editor<D, S>;
+  readonly editor: Editing<D, S>;          // an `Editor`, or what is enough for somebody alone
   // The document is another, or what is selected, by whomever. Not told of what the browser does by itself.
   readonly changed?: () => void;
   readonly label?: string;                 // what the text is called for those who do not see it: 'Document'
@@ -129,7 +129,7 @@ export class EditorInput<D, S> {
       const press = pressOf(event);
       if (this.#ask((document, selection) => commands.key?.(document, selection, event)) || (press && this.#press(press))) event.preventDefault();
     }, { signal });
-    element.addEventListener('mousedown', (event) => { this.#point(event, element.ownerDocument, signal); }, { signal });
+    element.addEventListener('mousedown', (event) => { this.#point(event, element, signal); }, { signal });
     listenToClipboard(field.element, {
       copy: () => (editor.selection === undefined ? undefined : commands.copy?.(editor.document, editor.selection)),
       cut: () => { this.#do({ does: 'cut' }); },
@@ -171,7 +171,7 @@ export class EditorInput<D, S> {
     return isKnown;
   }
 
-  #point(down: MouseEvent, page: Document, signal: AbortSignal): void {
+  #point(down: MouseEvent, element: HTMLElement, signal: AbortSignal): void {
     const { point } = this.#commands, { editor } = this.#options;
     if (!point || down.button !== 0) return;
     down.preventDefault();                 // or the browser takes the focus away, and selects something itself
@@ -184,10 +184,20 @@ export class EditorInput<D, S> {
     };
     tell(down, 'down');
     this.focus();
-    const released = new AbortController(), options = { signal: AbortSignal.any([signal, released.signal]) };
+    const released = new AbortController(), over = AbortSignal.any([signal, released.signal]), options = { signal: over }, page = element.ownerDocument;
+    let last = down, timer: ReturnType<typeof setTimeout> | undefined;
+    const drag = (event: MouseEvent): void => {
+      last = event;
+      clearTimeout(timer);
+      tell(event, 'drag');
+      // What it selected there has scrolled the element, so that something else is under the pointer now.
+      if (!over.aborted && isBeyond(element, event)) timer = setTimeout(drag, 50, event);
+    };
+    over.addEventListener('abort', () => { clearTimeout(timer); });
     page.addEventListener('mousemove', (event) => {
-      if (event.buttons & 1) tell(event, 'drag');
-      else released.abort();               // it was let go of outside of the window
+      if (event.buttons & 1) return drag(event);
+      released.abort();                    // it was let go of where nobody told us
+      tell(last, 'up');
     }, options);
     page.addEventListener('mouseup', (event) => {
       if (event.button !== 0) return;
@@ -195,4 +205,16 @@ export class EditorInput<D, S> {
       tell(event, 'up');
     }, options);
   }
+}
+
+// Whether a point is outside of what is seen of an element, which others around it may scroll.
+function isBeyond(element: HTMLElement, { clientX: x, clientY: y }: MouseEvent): boolean {
+  const { innerWidth, innerHeight } = element.ownerDocument.defaultView!;
+  if (x <= 0 || y <= 0 || x >= innerWidth - 1 || y >= innerHeight - 1) return true; // where the window ends the pointer may not get any further
+  for (let around: HTMLElement | null = element; around; around = around.parentElement) {
+    if (getComputedStyle(around).overflow === 'visible') continue;
+    const { left, right, top, bottom } = around.getBoundingClientRect();
+    if (x < left || x > right || y < top || y > bottom) return true;
+  }
+  return false;
 }

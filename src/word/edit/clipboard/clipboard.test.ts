@@ -7,7 +7,7 @@ import { validate } from '../check.ts';
 import { addComment, commentsIn } from '../comments.ts';
 import { bulletLevels, numberLevels, toggleList } from '../lists.ts';
 import { at, document, done, shown, table, tableIn } from '../testing.ts';
-import { copy, writeFragment } from './copy.ts';
+import { copy, cut, writeFragment } from './copy.ts';
 import { readFragment } from './read.ts';
 import { drop } from './drop.ts';
 import { asFragment, paste, type PasteMode } from './paste.ts';
@@ -42,7 +42,7 @@ test('halves of pairs stay behind, and pairs get ids of their own', () => {
   const start = document([paragraph(link)]);
   expect(shown(copy(start, at(start, 'a[b', 'c]d'))!)).toBe('bc…');
   const other = pasted(document('x'), 'x|', copy(start, select(['body'], 0, 7))!);
-  expect(shown(other)).toBe('x<bookmarkStart>ab<bookmarkEnd>cd');
+  expect(shown(other)).toBe('x <bookmarkStart>ab<bookmarkEnd>cd');
   expect((block(other).content[1]!.embed as { id?: string }).id).not.toBe('1');
   // There cannot be two of one name.
   expect(shown(pasted(start, 'cd|', copy(start, select(['body'], 0, 4))!)).match(/bookmarkStart/g)).toHaveLength(1);
@@ -150,10 +150,19 @@ test('one paragraph that has been read from elsewhere joins the one here', () =>
 test('what is dragged goes where it is let go, or a copy of it, and is selected there', () => {
   const start = document([paragraph([run('one '), run('two', { bold: true }), run(' three')]), paragraph('x')]), selection = at(start, '[two]'), place = at(start, 'x|').focus;
   const moved = done(start, drop(start, selection, place));
-  expect([moved.text, moved.selection]).toEqual(['one  three\nxtwo', select(['body'], 12, 15)]);
+  expect([moved.text, moved.selection]).toEqual(['one three\nx two', select(['body'], 12, 15)]);
   expect(block(moved.document, 1).content[1]!.props.bold).toBe(true);
-  expect(done(start, drop(start, selection, at(start, '|one').focus, true)).text).toBe('twoone two three\nx');
+  expect(done(start, drop(start, selection, at(start, '|one').focus, true)).text).toBe('two one two three\nx');
+  expect(done(start, drop(start, at(start, 't[w]o'), place)).text).toBe('one to three\nxw');
   expect(drop(start, selection, at(start, 't|wo').focus).ops).toEqual([]);
+});
+
+test('words that are cut take the space with them that would be left over, and get one where they go', () => {
+  const start = document([paragraph('one two, three'), paragraph('four')]), { fragment, edit } = cut(start, at(start, '[two]')), rest = done(start, edit);
+  expect(rest.text).toBe('one, three\nfour');
+  const through = readFragment(writeFragment(fragment!))!;
+  expect(done(rest.document, paste(rest.document, at(rest.document, 'four|'), through))).toMatchObject({ text: 'one, three\nfour two', selection: select(['body'], 19) });
+  expect(done(start, paste(start, at(start, '[four]'), copy(start, at(start, '[one ]two'))!)).text).toBe('one two, three\none');
 });
 
 test('text is dragged into a cell, and out of one', () => {

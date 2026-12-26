@@ -296,3 +296,9 @@ test('of text that is not there nothing is said about how it lies', () => {
   expect(read({ type: 1, props }, { turnsText: true }).body).toBeUndefined();
   expect(read({ type: 1, props, text: true }, { turnsText: true }).body).toEqual({ rotation: 180 });
 });
+
+test('a lock of the text says nothing about an object, which has none', () => {
+  const props = { fLockText: true, fLockAspectRatio: true }, OLE = 0x10;
+  expect(read({ type: 1, props }).locks).toEqual(['aspect', 'text']);
+  expect(read({ type: 1, flags: OLE, props }).locks).toEqual(['aspect']);
+});

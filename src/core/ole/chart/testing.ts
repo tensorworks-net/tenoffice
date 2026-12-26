@@ -86,16 +86,16 @@ export const LATER = -1;                          // when it is known
 
 // A chart of Microsoft Graph: three rows of numbers and three columns, of which the last of each is left out.
 // `sheet` is where Excel says that a sheet of its own begins.
-export function graph({ inRows = false, sheet = 0 } = {}): Uint8Array {
+export function graph({ inRows = false, sheet = 0, colors = 3 } = {}): Uint8Array {
   const records = new RecordWriter();
   writeBof(records, 5);
   if (sheet) records.record(RECORD.BoundSheet, (out) => writeShort(out.u32(sheet).u8(0).u8(2), 'Chart'));
   records.record(RECORD.Font, (out) => writeShort(out.u16(400).u16(2).u16(0x7fff).u16(700).zeros(8), 'Arial'));
   records.record(RECORD.EOF);
-  if (sheet === LATER) return graph({ inRows, sheet: records.out.length });
+  if (sheet === LATER) return graph({ inRows, sheet: records.out.length, colors });
   writeBof(records, 0x8000);
   records.record(RECORD.Palette, (out) => { out.u16(56); for (let i = 0; i < 56; i++) out.bytes([i, i, i, 0]); });
-  records.record(C.ClrtClient, (out) => out.u16(3).bytes([1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0]));
+  records.record(C.ClrtClient, (out) => out.u16(colors).bytes([1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0].slice(0, colors * 4)));
   records.record(0x1052, (out) => out.u32(0));
   records.record(0x1053, (out) => out.u16(0).u16(3));
   records.record(0x1054, (out) => out.u16(0).u16(3));

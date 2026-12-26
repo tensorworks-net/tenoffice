@@ -127,7 +127,7 @@ const isLine = (line: BorderLine | undefined): boolean => line !== undefined && 
 function rawRow(table: TableProps, row: RowProps): RawRow {
   const { cellMargins, floating } = table, { left: _, ...plain } = newRow(), place = floating && frameNumbers(floating.x, floating.y);
   return {
-    ...plain, table, row, gap: Math.round((((cellMargins?.start ?? USUAL_MARGIN) + (cellMargins?.end ?? USUAL_MARGIN)) / 2) * TWIPS),
+    ...plain, table, row, gap: Math.max(0, Math.round((((cellMargins?.start ?? USUAL_MARGIN) + (cellMargins?.end ?? USUAL_MARGIN)) / 2) * TWIPS)),
     ...(place && { anchors: place.anchors, x: place.x, y: place.y }),
   };
 }

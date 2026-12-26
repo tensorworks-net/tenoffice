@@ -10,7 +10,7 @@
 // lost comes back when the rows do. `canonical` is the way back, for what someone writes.
 import type { ObjectId } from '../../core/edit/change.ts';
 import { BASE, type Id } from '../../core/edit/sequence.ts';
-import { referencesIn, withReferences, type Reference } from '../formula/references.ts';
+import { referencesIn, renumbered, withReferences, type Reference } from '../formula/references.ts';
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import {
   areaName, areaOf, bounds, parseRange, parseRanges, placeOf, prefixName, rangeName, rangeOf, sameName, type Area,
@@ -109,8 +109,13 @@ export function shown(text: string, kind: Kind, where: Where, structure: Structu
       return prefix === undefined ? lost(rest) : prefix + rest;
     });
   }
+  if (!origin && where.sheet !== undefined) {
+    const { rows, columns } = structure.axes(where.sheet), quick = renumbered(text, rows?.now ?? stays, columns?.now ?? stays);
+    if (quick !== undefined) return quick;
+  }
   return withReferences(text, (reference) => shownReference(text, reference, where.sheet, structure, origin));
 }
+const stays = (index: number): number => index;
 
 // Undefined if it is written as it is shown.
 function shownReference(

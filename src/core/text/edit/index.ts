@@ -20,6 +20,7 @@ export {
 } from './pieces.ts';
 export { CAPITALS, handsOf, inputRule, LETTER_RULES, replacing, type InputRule, type LetterRule, type RuleHands, type Typed } from './rules.ts';
 export { blockAt, caret, isCaret, isUnmarkedEnd, mapSelection, paragraphEnd, rangeOf, select, selectOf, settle, textOf, type TextEdit, type TextRange, type TextSelection } from './selection.ts';
+export { isWords, putWords, selectGap, spacesFor, withGap, type Spaces } from './spacing.ts';
 export { moveStretch, type Moved } from './stretch.ts';
 export { insertEmbed, insertFragment, propsAt, splitParagraph, typeText } from './type.ts';
 export { textsIn, type TextAt } from './walk.ts';

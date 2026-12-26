@@ -48,6 +48,7 @@ export interface ParagraphFragment extends Rect { // the text area between the c
   readonly joinsAbove?: boolean;           // one box of borders with the paragraph before
   readonly joinsBelow?: boolean;
   readonly gapAbove?: number;              // the space above, which shading that goes on from the paragraph before fills
+  readonly outside?: number;               // the part of its height that is below its borders and shading
 }
 
 export interface TableFragment extends Rect {

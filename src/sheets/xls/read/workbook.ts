@@ -11,6 +11,7 @@ import type { CalculationSettings, CellFormat, CellValue, PivotCache, Sheet, Wor
 import { cellFontsOf, noteCellFonts, withFonts } from '../../fonts.ts';
 import { HeaderPictureReader } from '../header-pictures.ts';
 import { FORMAT } from '../kept.ts';
+import { codeNameXml, keptMacros } from '../macros.ts';
 import { HIDDEN_PROPERTIES } from '../names.ts';
 import { GLOBALS, isBof, RECORD, Records, WORKSHEET, WORKSPACE } from '../../../core/ole/biff/records.ts';
 import { phoneticXml } from '../../biff/phonetics.ts';
@@ -92,6 +93,7 @@ class WorkbookReader {
   #pictures = new ArtPictures();
   #theme: Workbook['theme'] | undefined;
   #active = 0;
+  #codeName: string | undefined;           // what macros call the workbook
   #pivotCaches: Readonly<Record<string, PivotCache>> = {};
   readonly #differentials: CellFormat[] = []; // those of pivot tables, which are known by number
   #protection: { structure?: boolean; windows?: boolean } = {};
@@ -149,6 +151,7 @@ class WorkbookReader {
       const page = reader.u16();
       if (this.#context.biff < 8) this.#context.text = inCodePage(CODE_PAGES[page] ?? page);
     },
+    [RECORD.CodeName]: (reader) => { this.#codeName = this.#context.text.long(reader); },
     [RECORD.BoundSheet]: (reader) => {
       const { biff, text } = this.#context, at = biff < 5 ? 0 : reader.u32(), state = biff < 5 ? 0 : reader.u8();
       const type = biff < 5 ? 0 : reader.u8(), name = text.short(reader), hidden = STATES[state & 3];
@@ -270,7 +273,8 @@ class WorkbookReader {
     const active = Math.max(0, read.findIndex(({ id }) => id === String(this.#active + 1)));
     const sheets = read.map((sheet, i) => (i === active ? unselected(sheet) : sheet));
     if (this.#context.biff === 8) {
-      for (const [name, part] of [...this.#keeper.parts(), ...keptStreams(this.#storage)]) setEntry(this.#kept, name, part);
+      const kept = [...this.#keeper.parts(), ...keptStreams(this.#storage), ...keptMacros(this.#storage)];
+      for (const [name, part] of kept) setEntry(this.#kept, name, part);
     }
     const pivotCaches = this.#pivotCaches, differentials = this.#differentials;
     const { palette, tableStyles, defaultTableStyle } = this.#styles.finish();
@@ -286,6 +290,7 @@ class WorkbookReader {
       ...(differentials.length && { differentials }),
       ...(Object.keys(this.#kept).length && { kept: { format: FORMAT, parts: this.#kept } }),
       ...(Object.keys(this.#protection).length && { protection: this.#protection }),
+      ...(this.#codeName && { extra: codeNameXml(this.#codeName) }),
     };
   }
 }

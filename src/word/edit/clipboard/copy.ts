@@ -3,7 +3,7 @@
 // can write it, and whatever reads them can bring something to paste.
 import { applyAll, type Path } from '../../../core/document/op.ts';
 import { sliceText } from '../../../core/text/delta.ts';
-import { isMarker, markersIn, omit, piecesIn, rangeOf, textOf, type TextEdit, type TextSelection } from '../../../core/text/edit/index.ts';
+import { isMarker, isWords, markersIn, omit, piecesIn, rangeOf, selectGap, textOf, type TextEdit, type TextSelection } from '../../../core/text/edit/index.ts';
 import { toBase64 } from '../../../core/base64.ts';
 import { isParagraph, type RichText } from '../../../core/text/text.ts';
 import type { Table, WordDocument } from '../../model.ts';
@@ -13,15 +13,18 @@ import { acceptRevisions } from '../revisions.ts';
 import { deleteSelection } from '../text.ts';
 import { onlyNeeded } from './content.ts';
 
+// What has been copied, if it is words and nothing else: they get the spaces they need where they go.
+export interface Fragment extends WordDocument { readonly words?: boolean }
+
 // Undefined if nothing is selected.
-export function copy(document: WordDocument, selection: TextSelection): WordDocument | undefined {
+export function copy(document: WordDocument, selection: TextSelection): Fragment | undefined {
   const cells = selectedCells(document, selection);
   if (cells?.several) return fragment(document, { blocks: [tableOf(cells)] });
   const { path, ...range } = rangeOf(document, selection);
   if (range.from === range.to) return undefined;
   const text = textOf(document, path), { from, to } = withFields(text, range.from, range.to), part = sliceText(text, from, to), last = part.blocks.at(-1);
   const whole = isParagraph(last) && last.open && part.blocks.length === 1 && !last.content.length;
-  return whole ? undefined : fragment(document, part);
+  return whole ? undefined : { ...fragment(document, part), ...(isWords(text, range.from, range.to) && { words: true }) };
 }
 
 // Who selects all that a field shows means the field.
@@ -31,8 +34,8 @@ function withFields(text: RichText, from: number, to: number): { readonly from: 
 }
 const holds = (text: RichText, from: number, to: number): boolean => [...piecesIn(text, from, to)].some(({ embed }) => !embed || !isMarker(embed));
 
-export function cut(document: WordDocument, selection: TextSelection): { readonly fragment: WordDocument | undefined; readonly edit: TextEdit } {
-  return { fragment: copy(document, selection), edit: deleteSelection(document, selection) };
+export function cut(document: WordDocument, selection: TextSelection): { readonly fragment: Fragment | undefined; readonly edit: TextEdit } {
+  return { fragment: copy(document, selection), edit: deleteSelection(document, selectGap(document, selection)) };
 }
 
 // The rectangle that is selected, as a table.
@@ -58,5 +61,5 @@ function fragment(document: WordDocument, body: RichText): WordDocument {
 
 export const FRAGMENT_TYPE = 'application/x-tenoffice-word+json';
 
-export const writeFragment = (fragment: WordDocument): string =>
+export const writeFragment = (fragment: Fragment): string =>
   JSON.stringify({ tenoffice: 1, ...fragment, media: Object.fromEntries(Object.entries(fragment.media).map(([id, media]) => [id, { ...media, data: toBase64(media.data) }])) });

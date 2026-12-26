@@ -31,9 +31,9 @@ export class Allowances {
     return 0;
   }
 
-  // What something has cost shows only when it is done. Whoever keeps the room busy has to wait five times as long.
-  spend(person: string, milliseconds: number, now = performance.now()): void {
-    this.#used.set(person, { amount: this.#usedBy(person, now) + (5 * milliseconds * this.#limits.perSecond) / 1000, time: now });
+  // Counts what has been done for somebody: that shows only afterwards, and they have to wait before the next time.
+  charge(person: string, bytes: number, now = performance.now()): void {
+    this.#used.set(person, { amount: this.#usedBy(person, now) + bytes, time: now });
   }
 
   #usedBy(person: string, now: number): number {
@@ -47,13 +47,14 @@ export class Allowances {
   }
 }
 
-// About how much memory something takes, in bytes.
+// About how much memory a room needs for a value in a change, in bytes: it is in the history, in the document, and there is
+// something to be remembered about it (test/room.memory.ts measures it).
 export function sizeOf(value: unknown): number {
-  if (typeof value === 'string') return 20 + 2 * value.length;
-  if (typeof value !== 'object' || value === null) return 10;
-  if (value instanceof Uint8Array) return 100 + value.length;
-  let size = 60;
+  if (typeof value === 'string') return 60 + 6 * value.length;
+  if (typeof value !== 'object' || value === null) return 30;
+  if (value instanceof Uint8Array) return 300 + value.length;
+  let size = 180;
   if (Array.isArray(value)) for (const item of value) size += sizeOf(item);
-  else for (const inner of Object.values(value)) size += 10 + sizeOf(inner);
+  else for (const inner of Object.values(value)) size += 30 + sizeOf(inner);
   return size;
 }

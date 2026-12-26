@@ -511,3 +511,14 @@ test('whole columns and rows are written from the first cell to the last, as by 
     merges: one!.merges, conditions: one!.conditions, validations: one!.validations, links: one!.links, view: one!.view,
   });
 });
+
+test('styles that look the same keep their names, and what each of them applies', async () => {
+  const format = { font: { bold: true }, number: '0.0' }, cell = (style: string) => ({ value: 1, format: { style } });
+  const book = createWorkbook({
+    styles: { A: { format }, B: { format }, C: { format, applies: ['font'] }, D: { format, applies: ['number'] }, E: { format, applies: ['font'] } },
+    sheets: [{ name: 'One', rows: [['A', 'B', 'C', 'D', 'E'].map(cell)] }],
+  });
+  const { styles, sheets } = await again(book);
+  expect(styles).toEqual(book.styles);
+  expect(cells(sheets[0]!)).toEqual(cells(book.sheets[0]!));
+});

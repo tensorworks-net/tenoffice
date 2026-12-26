@@ -1,5 +1,5 @@
 // Where the rows or columns of a sheet are, by index and by identity: a picture of their sequence, for asking many times.
-import type { Id, Sequence } from '../../core/edit/sequence.ts';
+import { BASE, type Id, type Sequence } from '../../core/edit/sequence.ts';
 
 // Rows that came in together and are together still, or are all gone.
 interface Stretch {
@@ -26,6 +26,9 @@ export class Axis {
     }
     for (const own of this.#clients.values()) own.sort((a, b) => a.counter - b.counter);
   }
+
+  // Where a row of the beginning is now, less than 0 if it is gone.
+  readonly now = (row: number): number => this.find(BASE, row);
 
   idAt(index: number): Id {
     const { client, counter, index: first } = this.#shown[lastWhere(this.#shown.length, (i) => this.#shown[i]!.index <= index)] ?? none();

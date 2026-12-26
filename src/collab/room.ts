@@ -35,7 +35,7 @@ export interface RoomOptions<D> extends Documents<D> {
   readonly storage: Storage;               // of this document
   readonly original?: () => D | Promise<D>; // the document, if the storage has none yet
   readonly every?: number;                 // milliseconds between two messages to everybody. Default 50
-  readonly limits?: Partial<Limits>;       // of what one person may send
+  readonly limits?: Partial<Limits>;       // to what one person may do
   // After how many changes the history is begun anew, once nobody is here. Default 500,000
   readonly longest?: number;
   readonly keepFor?: number;               // how many milliseconds one that is over is kept for those who are away. Default 30 days
@@ -53,6 +53,7 @@ interface Seat extends Guest {
   readonly clients: Set<number>;           // whose changes they send
   isIn: boolean;                           // they have said what they have, and got the rest
   isExpected: boolean;                     // they have not said it yet
+  isAsking?: boolean;                      // something is being fetched for them
   heard: number;                           // when something last came from them, and when something was sent
   told: number;
   refused: number;                         // how many of their changes
@@ -69,7 +70,10 @@ interface Batch {
 const DAY = 86_400_000, SILENCE = 45_000, ALIVE = 15_000, MANY_RECORDS = 500, TOO_MANY_RECORDS = 20_000, MOST_REFUSED = 20;
 const WORDS = 1e6;                         // bytes that the words of a message may have. Bytes with them are counted apart
 const SIGN = 10_000;                       // and those with a sign
-const PORTION = 500, LONGEST = 200;        // so many changes at a time, and after so many milliseconds it is the turn of others
+const PORTION = 500, LARGE = 2e6;          // so many changes at a time, or so much memory
+const LONGEST = 200;                       // after so many milliseconds it is the turn of others
+const BUSY = 5000;                         // bytes that a millisecond counts: whoever keeps the room busy waits five times as long
+const NUMBER = 200;                        // bytes that it takes to remember whose a client number is
 
 export class Room<D> {
   readonly closed: Promise<unknown>;       // fulfilled when it is over: with an error, if that is why. It can be opened again then
@@ -90,6 +94,7 @@ export class Room<D> {
   #records = 0;
   #moments = new Moments();
   #claimed: number[] = [];                 // client numbers that somebody has shown, with nothing written yet
+  readonly #serving = new Map<string, Promise<void>>(); // what is being fetched from the storage for each person
   #time = 0;                               // of the last record
   #state: 'open' | 'busy' | 'closed' = 'busy';
   #end!: (reason?: unknown) => void;
@@ -165,15 +170,15 @@ export class Room<D> {
 
   async #load(): Promise<void> {
     const document = await unpackDocument(this.#options, await this.#journal.base()), { epoch } = this.#journal, entries = await this.#journal.entries();
-    const { people, changes, stored, moments, time } = readLog(entries);
-    stored.set(epoch, 1);                  // which it counts as, in every version
+    const { people, changes, stored, moments, time } = readLog(epoch, entries);
     this.#people = people;
     this.#stored = stored;
     this.#moments = moments;
     this.#time = time;
     this.#records = entries.length;
     this.#brought = new Map();
-    for (const change of changes) this.#bring(people.of(change.client) ?? '', change);
+    for (const [person, ...clients] of people.list()) this.#bring(person, NUMBER * clients.length);
+    for (const change of changes) this.#bring(people.of(change.client) ?? '', costOf(change));
     this.#editor = editorOf<D, unknown>(this.#options, document, { epoch, people, changes, client: SERVER, waits: false });
     this.#own = stored.get(SERVER) ?? 0;
     this.#editor.on(({ origin }) => { if (origin !== 'remote') this.#takeOwn(); });
@@ -259,9 +264,13 @@ export class Room<D> {
     const { sign } = seat;
     this.#signs.delete(seat);
     if (sign) this.#tellAll({ signs: [{ client: sign.client, time: sign.time + 0.5 }] });
-    if (!this.#seats.size && [...this.#stored.values()].reduce((sum, count) => sum + count, 0) > (this.#options.longest ?? 500_000)) {
-      this.shorten().catch(() => {}); // `closed` tells
-    }
+    if (!this.#seats.size && this.#isLong) this.shorten().catch(() => {}); // `closed` tells
+  }
+
+  // Too long for those who open it, or somebody is about to have no room left.
+  get #isLong(): boolean {
+    const { longest = 500_000, limits: { inAll = LIMITS.inAll } = {} } = this.#options;
+    return [...this.#stored.values()].reduce((sum, count) => sum + count, 0) > longest || Math.max(...this.#brought.values()) > inAll / 2;
   }
 
   // A connection is the application's, and what is wrong with one is nothing to the others.
@@ -281,35 +290,49 @@ export class Room<D> {
     seat.heard = began;
     if (message.length > limits.message) return this.#close(seat);
     const wait = this.#allowances.take(person, message.length);
-    if (wait) return this.#say(seat, { wait });
+    if (wait) return seat.isIn ? this.#say(seat, { wait }) : this.#close(seat);
     const { head, parts } = unpack(message, WORDS), { hello, sign, ask } = fromGuest(head);
-    const changes = parts('changes').flatMap((part) => decodeAtMost(limits.things, part));
     if (hello && seat.isExpected) {
       seat.isExpected = false;
-      await this.#welcome(seat, hello);
+      return this.#serve(seat, () => this.#welcome(seat, hello));
     }
-    if (!seat.isIn || !this.#seats.has(seat)) return;
+    if (!seat.isIn) return;
+    if (ask) {
+      if (seat.isAsking) return this.#close(seat); // nobody who means well asks twice
+      seat.isAsking = true;
+      return this.#serve(seat, async () => { await this.#answer(seat, ask); seat.isAsking = false; });
+    }
+    const changes = parts('changes').flatMap((part) => decodeAtMost(limits.things, part));
     if (changes.length) this.#take(seat, changes, message.length);
-    if (isSign(sign) && message.length < SIGN && this.#mayUse(seat, sign.client)) {
-      if (this.#people.of(sign.client) === undefined) this.#claim(seat, sign.client);
-      seat.sign = seat.who && sign.who ? { ...sign, who: seat.who } : sign;
-      this.#signs.add(seat);
-      this.#pulse.ask();
+    if (isSign(sign) && message.length < SIGN && this.#mayUse(seat, sign.client)) this.#show(seat, sign);
+    this.#allowances.charge(person, BUSY * (performance.now() - began));
+  }
+
+  // For each person one thing after the other, however often they are here: what is fetched for them is in the memory until it
+  // is sent. It counts, too, or they could ask for it over and over.
+  async #serve({ person }: Seat, work: () => Promise<void>): Promise<void> {
+    const turn = (this.#serving.get(person) ?? Promise.resolve()).then(() => (this.#state === 'open' ? work() : undefined)), done = turn.catch(() => {});
+    this.#serving.set(person, done);
+    void done.then(() => { if (this.#serving.get(person) === done) this.#serving.delete(person); });
+    return turn;
+  }
+
+  #show(seat: Seat, sign: Sign): void {
+    // With this, everybody hears a number that nothing may have been written with yet. From now on it is theirs, or somebody
+    // else could write with it first, and all that they did would be refused.
+    if (this.#people.of(sign.client) === undefined) {
+      if (!this.#hasRoom(seat.person, NUMBER)) return;
+      this.#people.add(sign.client, seat.person);
+      this.#bring(seat.person, NUMBER);
+      this.#claimed.push(sign.client);
     }
-    if (ask) await this.#answer(seat, ask);
-    else if (!hello) this.#allowances.spend(person, performance.now() - began);
+    seat.sign = seat.who && sign.who ? { ...sign, who: seat.who } : sign;
+    this.#signs.add(seat);
+    this.#pulse.ask();
   }
 
   #mayUse({ person }: Seat, client: number): boolean {
     return client !== SERVER && client !== this.#journal.epoch && [undefined, person].includes(this.#people.of(client));
-  }
-
-  // With a sign, everybody hears a number that nothing has been written with yet. From now on it is theirs, or somebody else
-  // could write with it first, and all that they did would be refused.
-  #claim({ person }: Seat, client: number): void {
-    if (!this.#hasRoom(person, SIGN)) return;
-    this.#people.add(client, person);
-    this.#claimed.push(client);
   }
 
   // What somebody lacks who has just come. Whoever still has a former epoch gets what was done in that and those after it, to
@@ -325,7 +348,7 @@ export class Room<D> {
       blobs.set('base', [await this.#journal.base()]);
       const over = this.#journal.former;   // the latest first
       for (let i = over.findIndex((one) => one.epoch === epoch); i >= 0; i--) {
-        const { epoch } = over[i]!, entries = await this.#journal.entries(epoch), log = readLog(entries);
+        const { epoch } = over[i]!, entries = await this.#journal.entries(epoch), log = readLog(epoch, entries);
         if (former.length) blobs.set(`base.${former.length}`, [await this.#journal.base(epoch)]);
         else had = log;
         blobs.set(`changes.${former.length}`, entries.flatMap(({ parts }) => parts('changes')));
@@ -333,14 +356,17 @@ export class Room<D> {
       }
       if (this.#state !== 'open' || this.#journal.epoch !== now) return;
     }
-    const stored = Object.entries(version).map(([client, count]) => ({ client: Number(client), count })).flatMap(({ client, count }) => {
-      const ours = had?.stored.get(client) ?? 0;
-      return had && client !== epoch && (ours < count || had.people.of(client) === person) ? [[client, ours] as const] : [];
-    });
     const { changes, people } = this.#since(isBeginning ? {} : version), signs = this.#allSigns;
+    const own = (former[0]?.people ?? people).flatMap(([who, ...clients]) => (who === person ? clients : []));
+    const named = new Set([...own, ...Object.keys(version).map(Number)]);
+    if (epoch !== undefined) named.delete(epoch); // which everybody has
+    const stored = [...named].flatMap((client) => {
+      const ours = had?.stored.get(client) ?? 0;
+      return had && (ours < (version[client] ?? 0) || had.people.of(client) === person) ? [[client, ours] as const] : [];
+    });
     seat.isIn = true;
     const welcome = { speaks: ours, epoch: now, person, mayWrite, ...(former.length && { former }) };
-    this.#serve(seat, { welcome, stored, people, signs }, { ...Object.fromEntries(blobs), changes });
+    this.#sendMuch(seat, { welcome, stored, people, signs }, { ...Object.fromEntries(blobs), changes });
   }
 
   // Which moments there were, or an epoch that is over. The present one everybody has.
@@ -349,17 +375,16 @@ export class Room<D> {
     if (epoch !== undefined) {
       if (!former.some((one) => one.epoch === epoch)) return this.#say(seat, { answer: { id } });
       const [base, entries] = await Promise.all([this.#journal.base(epoch), this.#journal.entries(epoch)]);
-      return this.#serve(seat, { answer: { id, people: readLog(entries).people.list() } }, { base: [base], changes: entries.flatMap(({ parts }) => parts('changes')) });
+      return this.#sendMuch(seat, { answer: { id, people: readLog(epoch, entries).people.list() } }, { base: [base], changes: entries.flatMap(({ parts }) => parts('changes')) });
     }
     const eras = [];
-    for (const { epoch } of former.toReversed()) eras.push({ epoch, marks: readLog(await this.#journal.entries(epoch)).moments.marks });
-    this.#serve(seat, { answer: { id, eras: [...eras, { epoch: now, marks: this.#moments.marks }] } });
+    for (const { epoch } of former.toReversed()) eras.push({ epoch, marks: readLog(epoch, await this.#journal.entries(epoch)).moments.marks });
+    this.#sendMuch(seat, { answer: { id, eras: [...eras, { epoch: now, marks: this.#moments.marks }] } });
   }
 
-  // What has to be fetched for somebody counts as if they had sent it, or they could ask for it over and over.
-  #serve(seat: Seat, head: FromRoom, blobs?: Blobs): void {
+  #sendMuch(seat: Seat, head: FromRoom, blobs?: Blobs): void {
     const message = pack(head, blobs);
-    this.#allowances.take(seat.person, message.length);
+    this.#allowances.charge(seat.person, message.length / 4);
     this.#send(seat, message);
   }
 
@@ -382,12 +407,16 @@ export class Room<D> {
   // Takes in what somebody has done, a part at a time. If that takes long, or is too much, they are to send the rest again.
   #take(seat: Seat, changes: readonly Change[], sent: number): void {
     const { person } = seat, began = performance.now();
-    for (let at = 0; at < changes.length; at += PORTION) {
-      const portion = changes.slice(at, at + PORTION), size = portion.reduce((sum, change) => sum + costOf(change), 0);
-      const wait = this.#allowances.take(person, at ? size : Math.max(0, size - sent)) || (performance.now() - began > LONGEST ? LONGEST : 0);
+    let portion: Change[] = [], size = -sent; // which has been counted
+    for (const [i, change] of changes.entries()) {
+      portion.push(change);
+      size += costOf(change);
+      if (portion.length < PORTION && size < LARGE && i < changes.length - 1) continue;
+      const wait = this.#allowances.take(person, Math.max(0, size)) || (performance.now() - began > LONGEST ? LONGEST : 0);
       if (wait) return this.#say(seat, { wait });
       this.#takePortion(seat, portion);
       if (!this.#seats.has(seat)) return;
+      [portion, size] = [[], 0];
     }
   }
 
@@ -406,7 +435,7 @@ export class Room<D> {
     refused.push(...this.#editor.merge(theirs));
     // The editor may have begun again with another history, if something was wrong with one.
     const taken = used.flatMap((client) => this.#history.by(client, before.get(client)!, Infinity));
-    for (const change of taken) this.#bring(person, change);
+    for (const change of taken) this.#bring(person, costOf(change));
     for (const client of used) {
       if (this.#history.known(client)) clients.add(client);
       else if (isNew.has(client)) this.#people.remove(client);
@@ -427,8 +456,8 @@ export class Room<D> {
     return (this.#brought.get(person) ?? 0) + size <= (this.#options.limits?.inAll ?? LIMITS.inAll);
   }
 
-  #bring(person: string, change: Change): void {
-    this.#brought.set(person, (this.#brought.get(person) ?? 0) + costOf(change));
+  #bring(person: string, size: number): void {
+    this.#brought.set(person, (this.#brought.get(person) ?? 0) + size);
   }
 
   // What the server itself has done.
@@ -530,6 +559,6 @@ export class Room<D> {
 
 const NOTHING = new Uint8Array();
 
-// What a change takes of the memory at most, whatever is in it, with what is remembered about it. Of letters that are typed one
-// behind the other only the first is a change by itself (test/room.memory.ts measures it).
-const costOf = ({ ops, typed = '', heard = [] }: Change): number => 1500 + 3 * sizeOf(ops) + 50 * typed.length + 150 * heard.length;
+// What a change takes of the memory at most, whatever is in it (test/room.memory.ts). Of letters that are typed one behind the
+// other only the first is a change by itself.
+const costOf = ({ ops, typed = '', heard = [] }: Change): number => 1500 + sizeOf(ops) + 50 * typed.length + 150 * heard.length;

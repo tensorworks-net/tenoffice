@@ -18,7 +18,7 @@ const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: tru
 const { browser: name } = values;
 if (!isBrowser(name)) throw new Error(`There is no browser ${name}`);
 
-const LONG = { pages: 1000 }, TABLES = { pages: 100, manyTables: true };
+const LONG = { pages: 1400 }, TABLES = { pages: 105, manyTables: true }; // which come to 1,000 and 100
 const CASES: Readonly<Record<string, Case>> = {
   'long, beginning': { ...LONG, in: 'text', share: 0 }, 'long, middle': { ...LONG, in: 'text', share: 0.5 }, 'long, cell': { ...LONG, in: 'cell', share: 0.5 }, 'long, footnote': { ...LONG, in: 'footnote', share: 0.5 },
   'long, tracked': { ...LONG, in: 'text', share: 0.5, tracked: true }, 'long, two people': { ...LONG, in: 'text', share: 0.5, another: true },

@@ -6,9 +6,10 @@ import { Editor } from '../core/edit/editor.ts';
 import type { Op } from '../core/document/op.ts';
 import { pair } from './connection.ts';
 import { pack, unpack, type Blobs } from './message.ts';
-import { Room, type FromRoom, type Guest, type RoomOptions, type ToRoom } from './room.ts';
+import { Room, type Guest, type RoomOptions } from './room.ts';
 import { memoryStorage } from './storage.ts';
-import { encode, PAGES, START, type Page } from './testing.ts';
+import { START, type Page } from './testing.ts';
+import { speaks, type FromRoom, type ToRoom } from './words.ts';
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -17,7 +18,7 @@ const wait = (ms = 200) => vi.advanceTimersByTimeAsync(ms);
 async function open(options: Partial<RoomOptions<Page>> = {}) {
   const refused: string[] = [];
   const opening = Room.open<Page>({
-    storage: memoryStorage(), open: PAGES.open, original: () => encode(START), save: encode, every: 5,
+    storage: memoryStorage(), original: () => START, every: 5,
     refused: (person, all) => void refused.push(...all.map(({ reason }) => `${person}: ${reason}`)), ...options,
   });
   void opening.catch(() => {}); // or it counts as nobody's until the time has gone by
@@ -37,7 +38,7 @@ async function join(room: Room<Page>, guest: Guest, isBusy?: () => boolean) {
   if (isBusy) Object.defineProperty(far, 'isBusy', { get: isBusy });
   room.join(far, guest);
   const say = async (head: ToRoom, blobs?: Blobs): Promise<void> => { near.send(pack(head, blobs)); await wait(20); };
-  await say({ hello: { version: {} } });
+  await say({ hello: { speaks: speaks({}), version: {} } });
   const { epoch } = heard[0]!.welcome!;
   const editor = (client: number): Editor<Page> => new Editor(START, { epoch, client });
   return { near, heard, came, state, say, editor, send: (changes: readonly Change[]) => say({}, { changes: [encodeChanges(changes)] }) };
@@ -111,18 +112,18 @@ test('messages that are none end the connection and nothing else', async () => {
 });
 
 test('who sends too much at once is asked to wait, and who sends what is too big has to go', async () => {
-  const { room } = await open({ limits: { atOnce: 10_000, perSecond: 1000, message: 3000 } }), eve = await join(room, { person: 'eve' });
+  const { room } = await open({ limits: { atOnce: 50_000, perSecond: 1000, message: 3000 } }), eve = await join(room, { person: 'eve' });
   const editor = eve.editor(3000);
-  for (let i = 0; i < 50; i++) editor.apply(list(`${i}`));
-  await eve.send(editor.changes());
-  const { length } = room.document.list;
-  editor.apply(list('more'));
-  for (let i = 0; i < 5; i++) await eve.send(editor.changes({ 3000: 50 }));
-  const waits = eve.heard.flatMap(({ wait = [] }) => wait);
-  expect([length, waits.length > 0, waits.every((time) => time > 0 && time <= 10_000)]).toEqual([52, true, true]);
-  await wait(10_000);
-  await eve.send(editor.changes({ 3000: 50 }));
-  expect(room.document.list).toHaveLength(53);
+  for (let i = 0; i < 20; i++) {
+    editor.apply(list(`${i}`));
+    await eve.send(editor.changes({ 3000: i }));
+  }
+  const waits = eve.heard.flatMap(({ wait = [] }) => wait), stored = eve.heard.findLast(({ stored }) => stored)!.stored![0]![1];
+  expect([stored > 5, stored < 15, waits.length > 0, waits.every((time) => time > 0 && time <= 50_000)]).toEqual([true, true, true, true]);
+  expect(room.document.list).toHaveLength(2 + stored);
+  for (let i = 0; i < 5; i++) { await wait(10_000); await eve.say({}); }
+  await eve.send(editor.changes({ 3000: stored }));
+  expect(room.document.list).toHaveLength(22);
   eve.near.send(new Uint8Array(3001));
   await wait(20);
   expect(eve.state.isOpen).toBe(false);

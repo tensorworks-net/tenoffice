@@ -15,6 +15,7 @@ export const tableProps = ({ table }: TableFrame): ArtProps =>
   ({ tableProperties: TABLE | (table.rtl ? RIGHT_TO_LEFT : 0), tableRowProperties: artArray(4, table.rows.map(({ height }) => bytes('i4', units(height)))) });
 
 const SURE = 1.15;
+const LOOSE = 1.02; // PowerPoint measured letters as they were on the screen, and had room where we lack a tenth of a point
 type Border = NonNullable<CellLook['borders'][keyof CellLook['borders']]>;
 
 // The value with the color that its part of the table's style gives it.
@@ -26,10 +27,12 @@ const plain = <T extends Fill | Line>({ value, environment }: { readonly value: 
 // `texts` is told what the style of the table says about the text of each cell.
 export function tableGroup(frame: TableFrame, environment: DrawingEnvironment, texts: Map<Shape, CharacterProps>): Group {
   const { table, type: _, table: __, ...common } = frame, { x = 0, y = 0, height: given = 0 } = frame.frame ?? {}, { rows, columns } = table, layout = layoutTable(frame, environment);
-  const across = layout.columns.map((at) => x + at), down = layout.rows.map((at) => y + at), right = across.at(-1)!, bottom = down.at(-1)!;
+  const isFar = layout.rows.at(-1)! >= given * SURE, loose = isFar ? layoutTable({ ...frame, table: { ...table, columns: columns.map((column) => ({ ...column, width: column.width * LOOSE })) } }, environment) : layout;
+  const fits = loose.rows.at(-1)! < given * SURE; // or just not, which depends on how letters are measured
+  const across = layout.columns.map((at) => x + at), down = (fits ? loose : layout).rows.map((at) => y + at), right = across.at(-1)!, bottom = down.at(-1)!;
   const inner = { x, y, width: right - x, height: bottom - y };
   // Rows grow with their text. How far is said by the frame, unless nobody has seen to that, for ours is a guess.
-  const grown = given > rows.reduce((sum, { height }) => sum + height, 0) + 1 || inner.height < given * SURE;
+  const grown = given > rows.reduce((sum, { height }) => sum + height, 0) + 1 || fits;
   const box: Frame = { ...frame.frame, ...inner, height: grown ? given : inner.height }, atColumn = (column: number): number => (table.rtl ? x + right - across[column]! : across[column]!);
   const style = table.style === undefined ? table.ownStyle : environment.tableStyle?.(table.style) ?? builtInTableStyle(table.style), behind = table.fill ?? style?.background?.fill;
   const cells: Shape[] = [], lines: Shape[] = [], horizontal = new Map<string, Border>(), vertical = new Map<string, Border>();

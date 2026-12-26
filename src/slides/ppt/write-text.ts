@@ -68,7 +68,7 @@ export function writeText(text: RichText, look: TextLook): WrittenText {
       languages.add(length, writeLanguage(props.language || props.languageEastAsian || all.language !== look.language ? all : {}));
     };
     for (const { text: words, embed, props: own } of block.content) {
-      const props = embed?.type === 'math' ? { ...own, ...lookOf(embed) } : own;
+      const props = embed?.type === 'math' ? { ...lookOf(embed), ...own } : own;
       const at = characters.length, mark = embed && markOf(embed, at), shown = mark ? '*' : words ?? plainOf(embed);
       if (mark) marks.push(mark);
       characters += shown.replace(/[\r\n\f\x0e]/g, '\v');

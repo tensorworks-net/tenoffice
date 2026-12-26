@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { get } from '../../core/document/op.ts';
-import { resize, rotate } from '../../core/drawing/edit/index.ts';
+import { resize, rotate, setLook } from '../../core/drawing/edit/index.ts';
 import { embedded, paragraph, run } from '../../core/text/text.ts';
 import type { Anchor, InlineDrawing, WordDocument } from '../model.ts';
 import { deleteDrawings, inText, insertPicture, insertShape, insertTextBox, moveDrawing, reorder, selectedDrawing, setWrapping } from './drawings.ts';
@@ -67,6 +67,15 @@ test('dragged into a cell that comes after it', () => {
   const { ops, selection } = moveDrawing(start, { drawings: [{ path: ['body', 1, 'drawing'] }] }, { path: ['body', 3, 'rows', 0, 'cells', 0, 'content'], offset: 1 }, float(1, 2)), after = applyAll(start, ops);
   expect(shown(after)).toBe('a\n[b<drawing>]\n');
   expect(get(after, selection.drawings[0]!.path)).toMatchObject({ id: '1' });
+});
+
+test('the room in the line is that of its shadow, for as long as it has one', () => {
+  const start = document([paragraph([run('ab'), shape('1'), run('cd')])]), shadow = { color: { rgb: '000000' }, blur: 6, distance: 0, direction: 0 };
+  const lit = applyAll(start, inText(start, selected, (value, selection) => setLook(value, selection, { effects: { outerShadow: shadow } })).ops);
+  expect(embed(lit).overhang).toMatchObject({ left: 6, top: 6 });
+  const wider = applyAll(lit, inText(lit, selected, (value, selection) => resize(value, selection, { width: 80 })).ops);
+  expect(embed(wider).overhang).toEqual(embed(lit).overhang);
+  expect(embed(applyAll(lit, inText(lit, selected, (value, selection) => setLook(value, selection, { effects: null })).ops)).overhang).toBeUndefined();
 });
 
 test('to the front and the back', () => {

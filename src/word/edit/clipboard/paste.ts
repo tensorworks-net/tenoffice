@@ -1,9 +1,9 @@
 // Pasting what has been copied here, or what a reader has made of HTML, RTF or whatever else is on the clipboard.
 import { chain, type Op, type Path } from '../../../core/document/op.ts';
 import {
-  caret, edited, isCaret, omit, propsAt, rangeOf, textOf, type Insertion, type TextEdit, type TextSelection,
+  caret, edited, isCaret, lettersOf, omit, propsAt, putWords, rangeOf, textOf, type Insertion, type TextEdit, type TextSelection,
 } from '../../../core/text/edit/index.ts';
-import { toDelta } from '../../../core/text/delta.ts';
+import { sliceText, toDelta } from '../../../core/text/delta.ts';
 import type { CharacterProps } from '../../../core/text/properties.ts';
 import { isEmpty, isParagraph, textLength, type Block, type Inline, type Paragraph, type RichText } from '../../../core/text/text.ts';
 import type { Table, TableCell, WordDocument } from '../../model.ts';
@@ -15,6 +15,7 @@ import { nothing, paragraphAt, takePlaceholder, typeText } from '../text.ts';
 import { insertFragment, whole } from '../whole.ts';
 import { adapt } from './adapt.ts';
 import { rewrite } from './content.ts';
+import type { Fragment } from './copy.ts';
 
 // keepLook     as it looked where it comes from: styles that are others here come along
 // useStyles    what has a style of a name that there is here looks like that; other formatting stays
@@ -23,8 +24,20 @@ import { rewrite } from './content.ts';
 export type PasteMode = 'keepLook' | 'useStyles' | 'merge' | 'text';
 
 // A fragment, or a text without any looks, which is as if it were typed.
-export function paste(document: WordDocument, selection: TextSelection, fragment: WordDocument | string, mode: PasteMode = 'useStyles'): TextEdit {
+export function paste(document: WordDocument, selection: TextSelection, fragment: Fragment | string, mode: PasteMode = 'useStyles'): TextEdit {
   if (typeof fragment === 'string') return typeText(document, selection, fragment);
+  if (!fragment.words) return pasteAll(document, selection, fragment, mode);
+  const { ops, selection: { focus } } = pasteWords(document, selection, fragment, mode);
+  return { ops, selection: { anchor: focus, focus } };
+}
+
+// Words with the spaces they need there. They are selected afterwards.
+export function pasteWords(document: WordDocument, selection: TextSelection, { words: _, ...fragment }: Fragment, mode: PasteMode): TextEdit {
+  const { body } = fragment, [only] = body.blocks;
+  return putWords(document, selection, isParagraph(only) ? lettersOf(only) : '', (document, selection, skip, keep) => pasteAll(document, selection, { ...fragment, body: sliceText(body, skip, skip + keep) }, mode));
+}
+
+function pasteAll(document: WordDocument, selection: TextSelection, fragment: WordDocument, mode: PasteMode): TextEdit {
   if (mode === 'text') return typeText(document, selection, plain(fragment.body));
   return chain(document, selection, takePlaceholder,
     (document, selection) => {

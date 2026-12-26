@@ -120,7 +120,8 @@ const FORBIDDEN = /[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]|[\ud800-\udbff](?![\ud
 export const escapeText = (text: string): string =>
   text.replace(FORBIDDEN, '').replace(/[&<>\r]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&#13;'));
 
-export const escapeAttribute = (text: string): string =>
+const PLAIN = /^[\w .,:;#%()+*/=-]*$/;     // as nearly all attributes are, in drawings hundreds of thousands
+export const escapeAttribute = (text: string): string => PLAIN.test(text) ? text :
   text.replace(FORBIDDEN, '').replace(/[&<>"\t\n\r]/g, (c) =>
     c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '"' ? '&quot;' : `&#${c.charCodeAt(0)};`);
 

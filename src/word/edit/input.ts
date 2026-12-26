@@ -1,5 +1,5 @@
 // What a browser says that somebody wants (core/text/edit/input), as commands on a Word document.
-import type { TextEdit, TextSelection } from '../../core/text/edit/index.ts';
+import { isCaret, selectGap, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { Input } from '../../core/text/edit/input/index.ts';
 import type { WordDocument } from '../model.ts';
 import { clearFormatting, formatParagraphs, formatText, toggleText } from './format.ts';
@@ -13,9 +13,9 @@ export function doInput(document: WordDocument, selection: TextSelection, input:
   switch (input.does) {
     case 'enter': return enter(document, selection);
     case 'lineBreak': return insertLineBreak(document, selection);
-    case 'cut': return deleteSelection(document, selection);
+    case 'cut': return deleteSelection(document, selectGap(document, selection));
     case 'delete': {
-      if (input.unit === 'selection') return deleteSelection(document, selection);
+      if (input.unit === 'selection' || !isCaret(selection)) return deleteSelection(document, selectGap(document, selection));
       return (input.direction < 0 ? backspace : deleteForward)(document, selection, input.unit === 'line' ? 'paragraph' : input.unit);
     }
     case 'toggle': return toggleText(document, selection, input.what);

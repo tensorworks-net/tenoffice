@@ -1,9 +1,10 @@
-// Several people write in one Word document: a server without any packages.
+// Several people work in one document, workbook or presentation: a server without any packages.
 //
 //   node --conditions=source examples/together/server.ts [directory] [--port 3000]
 //
-// Then http://localhost:3000 has two editors side by side, and the same page in another browser two more. Documents are kept
-// in the directory. The server may be killed and started again at any time, and nobody loses a letter.
+// Then http://localhost:3000/plan.docx has two editors side by side, and the same page in another browser two more. So have
+// plan.xlsx and plan.pptx, and any other name. Documents are kept in the directory. The server may be killed and started again at
+// any time, and nobody loses a letter.
 //
 // Who somebody is, is what they say here. An application asks its own sessions for that, before `room.join`.
 import { readFile } from 'node:fs/promises';
@@ -12,9 +13,8 @@ import { stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Room } from '@tensorworks-net/tenoffice/collab';
-import { createDocument, paragraph, read, write, type WordDocument } from '@tensorworks-net/tenoffice/word';
-import { editDocument } from '@tensorworks-net/tenoffice/word/edit';
 import { filesIn } from './files.ts';
+import type { Kind } from './kinds.ts';
 import { Seats } from './seats.ts';
 
 const { values: { port }, positionals: [directory = 'documents'] } = parseArgs({
@@ -23,21 +23,33 @@ const { values: { port }, positionals: [directory = 'documents'] } = parseArgs({
 
 // ---- the documents ----
 
-const NEW = createDocument([
-  paragraph('Two people, one page', { style: 'Heading1' }),
-  'Write in either of the two: what one does is in the other at once, and stays each one’s own to undo.',
-  'Take away the network of one of them, or stop the server, and go on writing. When it is back, both have everything.',
-], { properties: { title: 'Two people, one page' } });
-const rooms = new Map<string, Promise<Room<WordDocument>>>();
-
-// The room of a document, which is opened for the first who comes, and again should it have failed.
-function roomOf(name: string): Promise<Room<WordDocument>> {
-  const open = rooms.get(name);
-  if (open) return open;
-  const opening = Room.open<WordDocument>({
-    storage: filesIn(join(directory, name)), original: () => write(NEW), open: read, save: write, edit: editDocument,
+// What is asked of a room here, whatever is in it.
+interface Open extends Pick<Room<unknown>, 'join' | 'guests' | 'close' | 'closed'> {
+  readonly type: string;
+  file(): Promise<Uint8Array>;
+}
+async function open<D, S>(name: string, kind: Kind<D, S>): Promise<Open> {
+  const room = await Room.open<D>({
+    ...kind, storage: filesIn(join(directory, name)), original: kind.begin,
     refused: (person, refused) => console.warn(`${name}: refused from ${person}:`, refused.map(({ reason }) => reason)),
   });
+  return {
+    type: kind.type, closed: room.closed, join: (...guest) => room.join(...guest), get guests() { return room.guests; },
+    close: () => room.close(), file: () => kind.write(room.document),
+  };
+}
+const KINDS: Readonly<Record<string, (name: string) => Promise<Open>>> = {
+  docx: async (name) => open(name, (await import('./word.ts')).word),
+  xlsx: async (name) => open(name, (await import('./sheets.ts')).sheets),
+  pptx: async (name) => open(name, (await import('./slides.ts')).slides),
+};
+const rooms = new Map<string, Promise<Open>>();
+
+// The room of a document, which is opened for the first who comes, and again should it have failed.
+function roomOf(name: string): Promise<Open> {
+  const known = rooms.get(name);
+  if (known) return known;
+  const opening = KINDS[name.split('.').at(-1)!]!(name);
   rooms.set(name, opening);
   // It is over when it is closed or could not be opened, and that is why, unless nothing was wrong.
   void opening.then((room) => room.closed, (error: unknown) => error).then((reason) => {
@@ -48,7 +60,7 @@ function roomOf(name: string): Promise<Room<WordDocument>> {
 }
 
 // A room in which nobody has been for a minute needs no memory.
-const empty = new Set<Room<WordDocument>>();
+const empty = new Set<Open>();
 setInterval(() => void (async () => {
   for (const room of await Promise.all([...rooms.values()].map((room) => room.catch(() => undefined)))) {
     if (!room) continue;
@@ -64,19 +76,20 @@ const seats = new Seats(), HERE = import.meta.dirname, ROOT = join(HERE, '../..'
 type Answer = (request: IncomingMessage, response: ServerResponse, url: URL, ...parts: string[]) => Promise<unknown>;
 
 const PLACES: readonly (readonly [method: string, path: RegExp, answer: Answer])[] = [
-  ['GET', /^\/$/, async (_, response) => {
+  ['GET', /^\/$/, async (_, response) => response.writeHead(302, { location: '/plan.docx' }).end()],
+  ['GET', /^\/[\w-]{1,100}\.(?:docx|xlsx|pptx)$/, async (_, response) => {
     response.setHeader('content-type', 'text/html; charset=utf-8').end(await readFile(join(HERE, 'page.html')));
   }],
-  ['GET', /^\/documents\/([\w-]{1,100})$/, async (_, response, { searchParams }, name) => {
+  ['GET', /^\/([\w-]{1,100}\.(?:docx|xlsx|pptx))\/room$/, async (_, response, { searchParams }, name) => {
     const person = searchParams.get('person');
     const room = person ? await roomOf(name!) : undefined;
     if (!person || !room) response.writeHead(400).end();
     else if (!response.destroyed) room.join(seats.open(response), { person });
   }],
   ['POST', /^\/seats\/([\w-]+)$/, async (request, response, _, id) => response.writeHead(await seats.take(id!, request) ? 204 : 410).end()],
-  ['GET', /^\/documents\/([\w-]{1,100})\.docx$/, async (_, response, __, name) => {
-    const { document } = await roomOf(name!);
-    response.setHeader('content-type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document').end(await write(document));
+  ['GET', /^\/([\w-]{1,100}\.(?:docx|xlsx|pptx))\/file$/, async (_, response, __, name) => {
+    const room = await roomOf(name!);
+    response.setHeader('content-type', room.type).end(await room.file());
   }],
   // The library and this example for the browser, which only have to lose their types. An application has them bundled.
   ['GET', /^\/((?:src|examples\/together)\/[\w/.-]+\.ts)$/, async (_, response, __, path) => {

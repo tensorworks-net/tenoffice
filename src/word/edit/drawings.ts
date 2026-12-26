@@ -10,6 +10,8 @@ import { insert as insertInto, picture, shape, textBox, type NewDrawing } from '
 import { addMedia, sizeOf } from '../../core/drawing/edit/media.ts';
 import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
 import type { Geometry } from '../../core/drawing/model.ts';
+import { reachOf } from '../../core/drawing/paint/reach.ts';
+import { equal } from '../../core/equal.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import { blockAt, caret, deletion, edited, insertion, piecesIn, rangeOf, textOf, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { embedAt, embeds, type RichText } from '../../core/text/text.ts';
@@ -27,7 +29,8 @@ const GAP = { top: 0, right: 9, bottom: 0, left: 9 };
 export function insertDrawing(document: WordDocument, selection: TextSelection, drawing: NewDrawing, anchor?: Partial<Anchor>): TextEdit {
   // Its name and ids are given to it as in any list of drawings.
   const { ops } = insertInto({ drawings: [] as unknown[] }, ['drawings'], [drawing]), [made] = applyAll({ drawings: [] as InlineDrawing['drawing'][] }, ops).drawings;
-  const embed: InlineDrawing = { type: 'drawing', drawing: made!, ...(anchor && { anchor: { ...FLOATING, z: topmost(document) + 1, ...anchor }, ...(isWrapped(anchor.wrap) && { margin: GAP }) }) };
+  const overhang = reachOf(made!, document.theme);
+  const embed: InlineDrawing = { type: 'drawing', drawing: made!, ...(overhang && { overhang }), ...(anchor && { anchor: { ...FLOATING, z: topmost(document) + 1, ...anchor }, ...(isWrapped(anchor.wrap) && { margin: GAP }) }) };
   return insertEmbed(document, selection, embed);
 }
 
@@ -104,13 +107,16 @@ export function setWrapping(document: WordDocument, selection: DrawingSelection,
 export const setAnchor = (document: WordDocument, selection: DrawingSelection, change: Patch<Anchor>): Edit<DrawingSelection> =>
   ({ ops: objects(document, selection).flatMap(({ path, embed }) => (embed.anchor ? setProps<Anchor>(document, [...path, 'anchor'], change) : [])), selection });
 
-// Does something of core/drawing/edit to drawings in the text. Where that gives them another place, it is the anchor that changes.
+// Does something of core/drawing/edit to drawings in the text. Where that gives them another place, it is the anchor that changes; and
+// if they reach beyond their box in another way than before, the text goes by that.
 export function inText(document: WordDocument, selection: DrawingSelection, command: (document: WordDocument, selection: DrawingSelection) => Edit<DrawingSelection>): Edit<DrawingSelection> {
   return chain(document, selection, command, (after, selection) => {
     const ops = objects(after, selection).flatMap(({ path, embed: { drawing, anchor } }): Op[] => {
-      const { x = 0, y = 0 } = drawing.frame ?? {};
-      if (!x && !y) return []; // in the text, that is where all are
+      const { x = 0, y = 0 } = drawing.frame ?? {}, before = (get(document, path) as InlineDrawing | undefined)?.drawing, reach = reachOf(drawing, after.theme);
+      const overhang: Op[] = before === drawing || equal(before && reachOf(before, document.theme), reach) ? [] : [{ path: [...path, 'overhang'], set: reach }];
+      if (!x && !y) return overhang; // in the text, that is where all are
       return [
+        ...overhang,
         ...setProps(after, [...path, 'drawing', 'frame'], { x: 0, y: 0 }),
         ...(anchor ? setProps<Anchor>(after, [...path, 'anchor'], { x: shifted(anchor.x, x), y: shifted(anchor.y, y) }) : []),
       ];

@@ -1,12 +1,13 @@
 // Breaks a paragraph into lines and places everything in them.
+import type { FontMetrics } from '../../fonts/fonts.ts';
 import { symbolShape } from '../../fonts/symbol-shapes.ts';
 import { symbolText } from '../../fonts/symbols.ts';
 import type { Fragment, LayoutOptions, LayoutParagraph, Line, ParagraphLayout } from '../layout.ts';
 import type { TabStop } from '../properties.ts';
 import { visualOrder } from '../unicode/bidi.ts';
-import { analyze, hasEmphasis, type Analysis, type Item } from './analyze.ts';
+import { analyze, hasEmphasis, type Analysis, type Item, type Piece } from './analyze.ts';
 import { Filler, TOLERANCE, type Cursor, type Filled, type Placed } from './fill.ts';
-import { fontExtent, lineBox, type Extent, type LineBox } from './height.ts';
+import { fontExtent, isWords, lineBox, type Extent, type LineBox } from './height.ts';
 import { graphemes, letterCount } from './characters.ts';
 import { partJoined } from './joining.ts';
 import { settingOf, symbolFamily } from './setting.ts';
@@ -197,12 +198,13 @@ class ParagraphLayouter {
       highest = Math.max(highest, extent.ascent + extent.descent);
       some = true;
     };
+    const inWord = isWords(this.mode);
     for (const { filled } of segments) {
       let last: Item | undefined;
-      for (const { piece: { item } } of filled.placed) {
-        if (item === last) continue;
+      for (const { piece } of filled.placed) {
+        const { item } = piece;
+        if (item === last || item.kind === 'mark' || (inWord && isBetween(piece))) continue;
         last = item;
-        if (item.kind === 'mark') continue;
         const extent = extentOf(item, this.mode), { shift } = item.style;
         if (item.kind === 'object') add(extent, 0, fontExtent(item.metrics, this.mode));
         // On slides superscript and subscript leave the line as high as it was: PowerPoint's boxes are no higher for them.
@@ -210,18 +212,24 @@ class ParagraphLayouter {
         else add(extent, raiseOf(item, extent));
       }
     }
-    if (!some) add(fontExtent(this.analysis.mark, this.mode));
+    if (!some) add(fontExtent((inWord && this.breakOf(segments)) || this.analysis.mark, this.mode));
     // A bullet that is larger than the text only makes its line higher in Word and Writer.
     if (this.mode !== 'slides' && this.mode !== 'cells') for (const { extent, part } of label) if (extent !== NOTHING) add(extent, part.raise);
     // Letters that do not stand on one baseline need only as much room as the highest of them.
     if (!ON_BASELINE.has(this.paragraph.verticalAlign ?? 'auto')) descent = Math.max(0, highest - ascent);
     const { lineSpacing, ...others } = this.paragraph, isLess = lineSpacing && 'multiple' in lineSpacing && lineSpacing.multiple < 1;
     const rules = isLess && first && this.paragraph.compatibility?.fullFirstLine ? others : this.paragraph;
-    return { ...lineBox({ ascent, descent }, rules, this.mode === 'word' ? tallest : { ascent: Math.min(upper, ascent), descent: Math.min(lower, descent) }),
+    return { ...lineBox({ ascent, descent }, rules, inWord ? tallest : { ascent: Math.min(upper, ascent), descent: Math.min(lower, descent) }),
       content: { ascent, descent } };
   }
 
   // How far a part is moved up for letters of several sizes to be in line at the top, the middle or the bottom.
+  // A line with nothing in it but blanks is as high as the break it ends with.
+  private breakOf(segments: readonly Segment[]): FontMetrics | undefined {
+    const { item } = segments.at(-1)?.filled.placed.at(-1)?.piece ?? {};
+    return item?.kind === 'break' ? item.metrics : undefined;
+  }
+
   private lift({ ascent, descent }: Extent, { content }: Box): number {
     const { verticalAlign = 'auto' } = this.paragraph;
     if (ON_BASELINE.has(verticalAlign) || ascent + descent <= 0) return 0;
@@ -299,13 +307,13 @@ class ParagraphLayouter {
     const { baseLevel } = this.analysis;
     let { placed } = filled, trailing = placed.length;        // from `trailing` on there are only spaces
     while (trailing > 0 && isBlank(placed[trailing - 1]!)) trailing--;
-    const stretch = this.stretchOf(ends);
+    const squeezed = filled.squeezed && filled.end > limit, stretch = squeezed ? 'spaces' : this.stretchOf(ends);
     if (stretch && trailing && this.stretchesLetters(placed[trailing - 1]!, stretch)) {
       const count = placed.length;
       placed = this.withLastLetterAlone(placed, trailing - 1);
       trailing += placed.length - count;
     }
-    const spread = stretch && this.spread(placed, trailing, limit - filled.end, stretch, filled.squeezed);
+    const spread = stretch && this.spread(placed, trailing, limit - filled.end, stretch, squeezed);
 
     const list: Part[] = [];
     for (let i = 0; i < placed.length; ) {
@@ -371,7 +379,7 @@ class ParagraphLayouter {
     if (grid?.characters) return undefined;                  // letters stay in their units
     if (align === 'distribute') return 'letters';
     if (ends === 'paragraph' || (ends && !compatibility?.expandBrokenLines)) return undefined;
-    return align === 'thaiDistribute' ? 'letters' : align === 'justify' || align === 'justifyLow' ? 'spaces' : undefined;
+    return align === 'thaiDistribute' ? 'letters' : align?.startsWith('justify') ? 'spaces' : undefined;
   }
 
   private stretchesLetters = ({ piece: { item } }: Placed, stretch: 'spaces' | 'letters'): boolean =>
@@ -434,6 +442,8 @@ const countSpaces = (text: string): number => {
   return count;
 };
 
+// What does not count for the height of a line in Word, whatever its size: blanks, tabs and the break at its end.
+const isBetween = ({ item, space }: Piece): boolean => space || item.kind === 'tab' || item.kind === 'break';
 const isBlank = ({ piece }: Placed): boolean => piece.space || piece.item.kind === 'mark' || piece.item.kind === 'break';
 
 function extentOf(item: Item, mode: Parameters<typeof fontExtent>[1]): Extent {

@@ -44,9 +44,12 @@ function copiedArea(area: Area, rows: number, columns: number, wraps: boolean): 
   return areaName({ ...area, from, ...(to && { to }) });
 }
 
-// A place without a sheet in the formula of a name is on the sheet that the name is used in. Excel writes it as '!$A$1'.
-export const inName = (formula: string): string =>
-  rewrite(formula, ({ type, text }) => (type === 'area' && !text.includes('!') ? `!${text}` : text));
+// A place without a sheet in the formula of a name is on the sheet that the name is used in: Excel writes it as '!$A$1'.
+// Where a file has one sheet only, it is that one.
+export const inName = (formula: string, sheet?: string): string => {
+  const prefix = prefixName(sheet === undefined ? {} : { sheet });
+  return rewrite(formula, ({ type, text }) => (type === 'area' && !text.includes('!') ? prefix + text : text));
+};
 
 interface Origin { readonly row: number; readonly column: number }
 

@@ -47,14 +47,15 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
     counts.set(what, next);
     return next;
   };
-  const changes = child(root, 'text:tracked-changes'), notes = [...elements(file.section('styles.xml', 'office:styles'), 'text:notes-configuration')];
+  const changes = child(root, 'text:tracked-changes'), inHeaders = [...elements(file.section('styles.xml', 'office:master-styles'), 'style:master-page')].flatMap((page) => [...elements(page)].flatMap((story) => child(story, 'text:tracked-changes') ?? []));
+  const notes = [...elements(file.section('styles.xml', 'office:styles'), 'text:notes-configuration')];
   const noteStyles = (kind: NoteKind): OdtShared['noteStyles'][NoteKind] => {
     const own = notes.find(({ attributes }) => attributes['text:note-class'] === kind)?.attributes;
     return defined({ anchor: own?.['text:citation-body-style-name'], symbol: styleNamed(own?.['text:citation-style-name']) });
   };
   const fields = new Set([...declarations(root, 'text:user-field-decls')].map(({ attributes }) => attributes['text:name'] ?? ''));
   const shared: OdtShared = {
-    repeats: { left: Math.min(MOST_REPEATED, limit('repeated')) }, lists, comments, count, marksNumbers: configuration.get('ApplyParagraphMarkFormatToNumbering') === true, countsFrom: configuration.size && configuration.get('UseFormerObjectPositioning') !== false ? 'gap' : 'space', room: () => pages.room, changes: readChanges(changes), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
+    repeats: { left: Math.min(MOST_REPEATED, limit('repeated')) }, lists, comments, count, marksNumbers: configuration.get('ApplyParagraphMarkFormatToNumbering') === true, countsFrom: configuration.size && configuration.get('UseFormerObjectPositioning') !== false ? 'gap' : 'space', room: () => pages.room, changes: readChanges([...inHeaders, ...(changes ? [changes] : [])]), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
     fields: { format: (style) => formatCode(style, content), isUserField: (name) => fields.has(name) },
   };
   const id = drawingIds(), input = (part: 'content' | 'master'): OdtInput => ({

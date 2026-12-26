@@ -191,14 +191,15 @@ export class LinkReader {
     return readFormula(tokens, extra, links, cell, wraps);
   }
 
-  names(sheets: readonly Pick<Sheet, 'id'>[]): DefinedName[] {
-    const isBound = this.#context.biff < 5 && sheets.length > 1;
+  names(sheets: readonly Pick<Sheet, 'id' | 'name'>[]): DefinedName[] {
+    const isOld = this.#context.biff < 5, isBound = isOld && sheets.length > 1; // each sheet was a file once
     return this.#names.flatMap((record): DefinedName[] => {
       const { name, flags, comment, reader } = record, number = isBound ? reader.#home + 1 : record.sheet;
       const sheet = sheets[number - 1]?.id;
       if (!name || name.startsWith(LINK) || (number > 0 && sheet === undefined)) return [];
       const links = reader.links(number - 1);
-      const formula = attempt(this.#context, 'The formula of a name is damaged', name, () => inName(record.formula(links)));
+      const formula = attempt(this.#context, 'The formula of a name is damaged', name, () =>
+        inName(record.formula(links), isOld ? sheets[isBound ? reader.#home : 0]?.name : undefined));
       return [{
         name, formula: formula || (formula === undefined || flags & BUILTIN ? LOST : '#NAME?'),
         ...(sheet !== undefined && { sheet }),

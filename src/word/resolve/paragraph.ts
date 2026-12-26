@@ -8,7 +8,7 @@ import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/te
 import type { ListLevel, WordDocument } from '../model.ts';
 import { mergeCharacter, mergeParagraph, NONE, toggleCharacter } from './merge.ts';
 import { shadingColor } from './color.ts';
-import { styleSheet, type StyleSheet } from './styles.ts';
+import { isOlder, styleSheet, type StyleSheet } from './styles.ts';
 
 // Where a text stands, as far as that changes its looks: in a cell, or on something dark. `resolveTable` gives those of its
 // cells, `placeWith` that of a shape. The same place has to be the same object, for what is resolved is remembered by it.
@@ -152,10 +152,7 @@ function resolve(sheet: StyleSheet, place: Place, style: string | undefined, bel
   result = inPoints(result, below.character.size ?? 10);
   // Word has no use for these in a table ([MS-OI29500] 2.1.46, 2.1.49, 2.1.66), except that since Word 2013 rows break
   // only where widow control lets them.
-  if (place.table) {
-    const recent = Number(sheet.document.settings.compatibility.compatibilityMode ?? 12) >= 15;
-    result = { ...result, keepLines: false, mirrorIndents: false, ...(!recent && { widowControl: false }) };
-  }
+  if (place.table) result = { ...result, keepLines: false, mirrorIndents: false, ...(isOlder(sheet.document.settings) && { widowControl: false }) };
   const heading = /^heading ([1-9])$/i.exec((style !== undefined && entryOf(sheet.document.styles, style)?.name) || '');
   if (heading) result = { ...result, outlineLevel: Number(heading[1]) - 1 };
 

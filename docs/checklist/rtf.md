@@ -8,7 +8,9 @@ RTF is absolute: what a paragraph does not say is not what its style says, but w
 or by looks of its own for headings.
 
 `readFragment` and `writeFragment` are for the clipboard. How it is tested: `test/rtf.corpus.ts` reads all RTF files of the corpus, writes them again and compares
-(`--round`), does the same with DOCX files (`--from docx`), and compares the pages that LibreOffice makes of both files (`--look`). `test/word-texts.fuzz.ts` damages real files at random.
+(`--round`), does the same with DOCX files (`--from docx`), and compares the pages that LibreOffice makes of both files (`--look`). `test/edits-kept.corpus.ts` types into every text
+and looks for it after saving. `test/word-texts.fuzz.ts` damages real files at random. Files that Word saved say how many pages it made (`\nofpages`): of 154 files we make
+as many in 121, LibreOffice in 118.
 
 ## Tokens and characters
 
@@ -16,7 +18,7 @@ or by looks of its own for headings.
   after the end of the outermost group is not read
 - [x] Character sets: `\ansi`, `\mac`, `\pc`, `\pca`, `\ansicpg`, `\fcharset`, `\cpg`, `\cchs`, also those with two bytes a character, whose second byte may be a brace
 - [x] Unicode: `\u` with `\uc`, `\upr`, and letters beyond the first 65536, whose halves may be in two groups; a half without the other shows as an unknown letter
-- [x] Symbols of fonts such as Wingdings; Word's special characters (dashes, quotes, spaces, marks of direction, optional breaks)
+- [x] Symbols of fonts such as Wingdings, and letters that are typed beside them, which stay letters; Word's special characters (dashes, quotes, spaces, marks of direction, optional breaks)
 - [x] Breaks: lines, also those that clear what is beside them (`\lbr`), pages, columns, sections
 - [-] `\urtf`, `\fromhtml`, `\htmltag`, `\htmlrtf`: Outlook's HTML in RTF is read as the RTF that it is too
 
@@ -51,7 +53,7 @@ or by looks of its own for headings.
 ## Sections, headers
 
 - [x] Kinds of breaks, columns of equal and different widths, line numbers, page numbers, vertical alignment, page borders, direction, line and character grid, notes of a section
-- [x] Headers and footers of all, first, left and right pages
+- [x] Headers and footers of all, first, left and right pages; of one that is given twice the last counts
 - [~] The kind of paper, the side of the gutter: a section of ours has them, RTF only the document
 - [-] Paper trays (`\binfsxn`, `\binsxn`)
 
@@ -73,7 +75,8 @@ or by looks of its own for headings.
 ## Characters
 
 - [x] All of the model that RTF has a word for: 772 words are in our tables, those of paragraphs, sections, tables and the document included
-- [x] Text of other scripts: `\ltrch`, `\rtlch`, `\loch`, `\hich`, `\dbch`, with `\af`, `\afs`, `\ab`, `\ai`, `\alang`
+- [x] Text of other scripts: `\ltrch`, `\rtlch`, `\loch`, `\hich`, `\dbch`, with `\af`, `\afs`, `\ab`, `\ai`, `\alang`. `\dbch\f1` says that the text is East Asian, `\dbch\af1` only what
+  font such text would have
 - [-] The other words for them (`\acaps`, `\aul`, `\astrike` …): Word has one setting for all scripts and writes them for completeness
 - [-] Moving text (`\animtext`), `\protect`
 
@@ -85,7 +88,10 @@ or by looks of its own for headings.
 - [x] Fields one in the other, with formatting in their code, locked and dirty ones; links; form fields
 - [~] SYMBOL fields become the character that they show; EQ fields that are phonetic guides become these, others stay fields
 - [x] Phonetic guides, two lines in one, horizontal in vertical, fitted text, emphasis marks
-- [x] Pictures: PNG, JPEG, EMF, WMF, DIB, DDB and QuickDraw, cropped and scaled, with looks and descriptions; the older picture beside a newer one; horizontal rules
+- [x] Pictures: PNG, JPEG, EMF, WMF, DIB, DDB and QuickDraw, cropped and scaled, with looks and descriptions; the older picture beside a newer one; horizontal rules.
+  One without `\picwgoal` is as large as it says itself
+- [x] Shapes in the line: the result of a `SHAPE` field with a picture after it that keeps the room, as Word writes them (7 of 2074 files); the field and the picture are not
+  in the document
 - [x] Shapes, groups, connectors, text boxes, WordArt by their Office Art properties, see [office-art.md](office-art.md); old drawing objects (`\do`) `[r]`
 - [x] What Office Art cannot say (theme styles, effects, charts, diagrams) is written as DrawingML beside it, as Word does, and read again. Older programs see a shape or
   picture that looks alike

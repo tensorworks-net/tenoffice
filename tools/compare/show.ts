@@ -7,7 +7,7 @@ import { describe } from './measure.ts';
 import { layOut, pdfOf, picturesOf, rasterized } from './ours.ts';
 import { overlay, type Pixels } from './pictures.ts';
 import type { Task } from './pool.ts';
-import { hasReference, readReference, referencePicture } from './reference.ts';
+import { againstWord, hasReference, readReference, referencePicture } from './reference.ts';
 
 const GAP = 8, CAPTION = 18;
 
@@ -25,8 +25,9 @@ export async function show({ file, page, output, height }: Task & { type: 'show'
   } catch (error) {
     trouble = describe(error);
   }
+  const whose = againstWord() ? 'Word' : 'LibreOffice';
   const pictures = Object.entries({
-    'LibreOffice': theirs, 'ours': ours, 'blue: only in LibreOffice’s, orange: only in ours': theirs && ours && overlay(ours, theirs),
+    [whose]: theirs, 'ours': ours, [`blue: only in ${whose}’s, orange: only in ours`]: theirs && ours && overlay(ours, theirs),
   }).flatMap(([caption, picture]) => (picture ? [{ caption, picture }] : []));
   if (!pictures.length) return trouble || 'neither we nor the reference have this page';
   await mkdir(dirname(output), { recursive: true });

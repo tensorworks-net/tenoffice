@@ -4,8 +4,11 @@ import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { ColorContext } from '../../core/color.ts';
 import { isEmpty } from '../../core/text/text.ts';
-import type { List, ListDefinition, ListLevel, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
+import type { List, ListDefinition, ListLevel, Settings, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
 import { mergeCell, mergeCharacter, mergeParagraph, mergeRow, mergeTable, NONE } from './merge.ts';
+
+// Whether a document follows the rules of a Word before 2013: they all say whose, and those that do not are Word 2007's.
+export const isOlder = ({ compatibility }: Settings): boolean => Number(compatibility.compatibilityMode ?? 12) < 15;
 
 export interface StyleSheet {
   readonly document: WordDocument;         // of which only what is not text is used

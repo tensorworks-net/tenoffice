@@ -1,7 +1,7 @@
 // Whole workbooks, written as Excel 97 files and read again: one test for each thing that was once wrong or is easily so.
 import { expect, test } from 'vitest';
 import type { Chart } from '../../core/chart/model.ts';
-import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
+import { isCfb, readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { shownBy } from '../../core/drawing/object-charts.ts';
 import { encodePng } from '../../core/image/png.ts';
@@ -13,7 +13,10 @@ import { GridBuilder } from '../grid.ts';
 import type { CellFont, ConditionalFormat, Sheet, Workbook } from '../model.ts';
 import { strictXls } from '../../../test/strict/xls.ts';
 import { xls } from './index.ts';
+import { xlsb } from '../xlsb/index.ts';
+import { xlsm, xlsx } from '../xlsx/index.ts';
 import { keptRecords, renumberFont, withFont } from './kept.ts';
+import { codeNameOf, codeNameXml, MACROS, macrosOf } from './macros.ts';
 import { shortNames } from './write/workbook.ts';
 import { RECORD, Records, RecordWriter } from '../../core/ole/biff/records.ts';
 
@@ -437,11 +440,20 @@ test('sheets of another workbook that were not found the last time', async () =>
   expect(externals![0]!.sheets).toEqual(sheets);
 });
 
-test('what the model has no place for goes back where it was', async () => {
-  const data = new Uint8Array([1, 2, 3]);
-  const kept = { format: 'xls', parts: { '_VBA_PROJECT_CUR/VBA/dir': { type: 'application/vnd.ms-office.vbaProject', data } } };
-  const { kept: found } = await again(book(() => {}, {}, { kept }));
-  expect(found?.parts['_VBA_PROJECT_CUR/VBA/dir']?.data).toEqual(data);
+test('macros stay as they go from one of the formats to another', async () => {
+  const data = new Uint8Array([1, 2, 3]), project = writeCfb({ entries: [['VBA', { entries: [['dir', data]] }], ['PROJECT', data]] });
+  const kept = {
+    format: 'xlsx', parts: { '/xl/macros.bin': { type: MACROS, data: project, from: { source: '/xl/workbook.xml', id: 'rId9', type: 'vbaProject' } } },
+  };
+  let workbook = book(() => {}, { code: 'First' }, { kept, extra: codeNameXml('Whole & all') });
+  for (const { write, read } of [xls, xls, xlsm, xls, xlsb, xls, xlsm]) {
+    const file = await write!(workbook);
+    if (isCfb(file)) expect(strictXls(file)).toEqual([]);
+    workbook = await read!(file);
+    expect(readStream(readCfb(macrosOf(workbook.kept)!), 'VBA/dir')).toEqual(data);
+    expect([codeNameOf(workbook.extra), workbook.sheets[0]!.code]).toEqual(['Whole & all', 'First']);
+  }
+  expect(macrosOf((await xlsx.read!(await xlsx.write!(await xls.read!(await xls.write!(workbook))))).kept)).toBeUndefined();
 });
 
 test('the font of what is above the characters of a sheet has another number in the next file, and is the same', async () => {

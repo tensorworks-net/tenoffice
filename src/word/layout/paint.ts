@@ -112,14 +112,14 @@ class Painter implements DrawingPainter {
   }
 
   // The shading and borders of a paragraph, down to the next one if they share a box.
-  #box({ format: { borders, shading, props }, height, width, first, joinsAbove, joinsBelow, layout, last }: ParagraphFragment,
+  #box({ format: { borders, shading, props }, height, width, first, joinsAbove, joinsBelow, outside = 0, layout, last }: ParagraphFragment,
     gap: number, x: number, y: number): Scene {
     if (!borders && !shading) return [];
     const { indentStart = 0, indentEnd = 0, indentFirst = 0, rtl } = props, before = indentStart + Math.min(indentFirst, 0);
     const reach = (line: BorderLine | undefined): number => thicknessOf(line) + (line?.space ?? 0);
     const left = x + (rtl ? indentEnd : before) - reach(borders?.left), right = x + width - (rtl ? before : indentEnd)
       + reach(borders?.right);
-    const area: Rect = { x: left, y, width: Math.max(right - left, 0), height: height + gap }, bottom = y + area.height;
+    const area: Rect = { x: left, y, width: Math.max(right - left, 0), height: height + gap - outside }, bottom = y + area.height;
     const items: Item[] = shading ? [{ type: 'path', path: rectPath(area), fill: shading }] : [];
     const side = (line: BorderLine | undefined, ...place: [number, number, number, 'down' | 'up' | 'left' | 'right']): void => {
       if (isVisible(line)) items.push(...strokeSide(line, resolveColor(line.color ?? { auto: true }, this.#colors), ...place));

@@ -54,8 +54,9 @@ function wordsOf(document: WordDocument): Map<string, number> {
     }
     return line.join('');
   };
-  // Letters that only look like others or that nobody sees are the same to us.
-  for (const { text } of textsIn(document)) for (const word of lineOf(text).normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff\u0000-\u0008\ue000-\uf8ff]/g, '').split(/[\s\u00a0]+/)) if (word) words.set(word, (words.get(word) ?? 0) + 1);
+  // LibreOffice has fewer kinds of headers, and no separators of notes. Letters that only look like others or that nobody sees
+  // are the same to us.
+  for (const { path, text } of textsIn(document)) if (path[0] !== 'headers' && path[0] !== 'noteSeparators') for (const word of lineOf(text).normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff\u0000-\u0008\f\ue000-\uf8ff]/g, '').split(/[\s\u00a0]+/)) if (word) words.set(word, (words.get(word) ?? 0) + 1);
   if (deleted) words.set(`(${deleted} letters deleted)`, 1);
   return words;
 }

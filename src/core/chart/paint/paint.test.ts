@@ -125,7 +125,14 @@ describe('dates', () => {
 test('the axes say what is where', () => {
   const texts = textsIn(painted(chart()));
   expect(texts).toEqual(expect.arrayContaining(['North', 'South', 'East', '0', '30']));
-  expect(textsIn(painted(chart({}, undefined, { axes: AXES.map((axis) => ({ ...axis, hidden: true })) })))).toEqual([]);
+});
+
+test('without its axis a title is still there, flat or with depth', () => {
+  for (const threeD of [false, true]) {
+    const without = (more: object): string[] => textsIn(painted(chart({ threeD }, undefined, { axes: AXES.map((axis) => ({ ...axis, hidden: true, ...more })) })));
+    expect(without({})).toEqual([]);
+    expect(without({ title: {} })).toEqual(['Axis Title', 'Axis Title']);
+  }
 });
 
 test('a chart with one series has its name for a title, unless it was told not to', () => {

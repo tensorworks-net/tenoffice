@@ -1,7 +1,7 @@
 // examples/together as it is, with its server killed and started again while four people write.
 import { expect, test } from 'vitest';
 import { Link, memoryStorage } from '../src/collab/index.ts';
-import { plainText, read, type WordDocument } from '../src/word/index.ts';
+import { plainText, type WordDocument } from '../src/word/index.ts';
 import { editDocument, select, typeText, type TextSelection } from '../src/word/edit/index.ts';
 import { connect } from '../examples/together/connect.ts';
 import { Program } from './together.ts';
@@ -18,7 +18,7 @@ async function until(what: string, is: () => boolean): Promise<void> {
 test('a server that is killed again and again loses nothing', { timeout: 300_000 }, async () => {
   const program = await Program.start(), lost: string[] = [], written: string[] = [];
   const join = (person: string, storage = memoryStorage()): Promise<Writer> => Link.open<WordDocument, TextSelection>({
-    storage, open: read, edit: editDocument, connect: () => connect(`${program.url}/documents/plan?person=${person}`),
+    storage, edit: editDocument, connect: () => connect(`${program.url}/plan.docx/room?person=${person}`),
     lost: (document) => void lost.push(plainText(document.body)),
   });
   const storage = memoryStorage(), writers = [await join('ann', storage), await join('bob'), await join('bob'), await join('carl')];
