@@ -218,8 +218,10 @@ export class StyleTable {
         if (additions) future(records, RECORD.XFExt, (out) => out.u16(0).u16(i).u16(0).bytes(additions));
       });
     }
+    // Excel does not open a file without the first of these bits, of which the specification says that it means nothing. The second is for
+    // borders between cells.
     for (const format of this.#tableDifferentials()) {
-      future(records, RECORD.DXF, (out) => writeFormatProperties(out.u16(0), { ...format, number: undefined }, writePropertyText));
+      future(records, RECORD.DXF, (out) => writeFormatProperties(out.u16(3), { ...format, number: undefined }, writePropertyText));
     }
     for (const [name, style] of styles) {
       const xf = this.#styles.get(name);

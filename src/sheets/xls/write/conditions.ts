@@ -1,5 +1,6 @@
 // Conditional formats and what may be typed into cells. Rules go into the records that Excel 97 knows where there is a
 // formula for them, three for a set of ranges, with what is new about them beside; all others into those of Excel 2007.
+import { entryOf } from '../../../core/entries.ts';
 import type { CellRange } from '../../grid.ts';
 import type { ConditionalFormat, ConditionalRule, Sheet, Threshold } from '../../model.ts';
 import { bounds, parseRanges } from '../../refs.ts';
@@ -7,7 +8,7 @@ import type { Writer } from '../../../core/ole/biff/bytes.ts';
 import type { Tokens, WriteFormulaOptions } from '../../biff/formula/write.ts';
 import { ruleFormulas } from '../../biff/rule-formulas.ts';
 import {
-  AVERAGES, COMPARISONS, ICON_SETS, IME_MODES, PERIODS, TEXT_RULES, THRESHOLDS, VALIDATION_ERRORS, VALIDATION_OPERATORS,
+  AVERAGES, COMPARISONS, ICON_SETS, IME_MODES, PERIOD_NUMBERS, PERIODS, TEXT_RULES, THRESHOLDS, VALIDATION_ERRORS, VALIDATION_OPERATORS,
   VALIDATION_TYPES,
 } from '../../biff/rules.ts';
 import { writeDifferential, writeSized } from '../differential.ts';
@@ -46,7 +47,10 @@ function templateOf(rule: ConditionalRule): readonly [number: number, ...paramet
     case 'errors': return [0x0b];
     case 'noErrors': return [0x0c];
     case 'duplicates': return [0x1b];
-    case 'date': return [Number(Object.entries(PERIODS).find(([, period]) => period === rule.period)?.[0] ?? 1)];
+    case 'date': return [
+      Number(Object.entries(PERIODS).find(([, period]) => period === rule.period)?.[0] ?? 1),
+      Math.max(0, (PERIOD_NUMBERS as readonly string[]).indexOf(rule.period)),
+    ];
     case 'average': {
       const kind = Object.entries(AVERAGES).find(([, one]) => !one.below === !rule.below && !one.orEqual === !rule.orEqual);
       return [Number(kind?.[0] ?? 0x19), rule.deviations ?? 0];
@@ -70,6 +74,8 @@ export function writeConditions(
     const here = { row: box.top, column: box.left };
     const options: WriteFormulaOptions = { as: 'V', array: true, relativeTo: here, here };
     const encode = (formula: string): Tokens | undefined => links.formula(formula, index, options);
+    // Excel drops a scale, a bar or icons with a threshold that says how far a cell is from here. They know fixed places only.
+    const encodeThreshold = (formula: string): Tokens | undefined => links.formula(formula, index, { as: 'V', here });
     // Each rule with its formulas, if it has any that can be written
     const rules = conditions.flatMap((condition): Rule[] => {
       const tokens = ruleFormulas(condition.rule, ranges)?.map(encode);
@@ -91,7 +97,7 @@ export function writeConditions(
     }
     if (!others.length) continue;
     tied(records, RECORD.CondFmt12, box, (out) => header(out, others.length));
-    for (const rule of others) tied(records, RECORD.CF12, undefined, (out) => writeNew(out, rule, styles, encode));
+    for (const rule of others) tied(records, RECORD.CF12, undefined, (out) => writeNew(out, rule, styles, encodeThreshold));
   }
 }
 
@@ -169,15 +175,18 @@ function writeScale(out: Writer, { stops }: RuleOf<'scale'>, encode: Encode): vo
 function writeBar(
   out: Writer, { min, max, color, showValue = true, minLength = 10, maxLength = 90, direction }: RuleOf<'bar'>, encode: Encode,
 ): void {
-  out.u16(0).u8(0).u8((direction === 'rightToLeft' ? 1 : 0) | (showValue ? 2 : 0)).u8(minLength).u8(maxLength);
+  out.u16(0).u8(0).u8((direction === 'rightToLeft' ? 1 : 0) | (showValue ? 0 : 2)).u8(minLength).u8(maxLength);
   writeLongColor(out, color);
   writeThreshold(out, min, encode);
   writeThreshold(out, max, encode);
 }
 
+const LIKE_LATER: Readonly<Record<string, typeof ICON_SETS[number]>> = { '3Stars': '3Signs', '3Triangles': '3Arrows', '5Boxes': '5Quarters' };
+
 function writeIcons(out: Writer, { set, thresholds, reverse, showValue = true }: RuleOf<'icons'>, encode: Encode): void {
-  const number = (ICON_SETS as readonly string[]).indexOf(set);
-  out.u16(0).u8(0).u8(thresholds.length).u8(number < 0 ? 0 : number).u8((showValue ? 0 : 1) | (reverse ? 4 : 0));
+  // Sets that came later look like others of as many icons. Excel does not open a file whose set has another number of them.
+  const isKnown = (ICON_SETS as readonly string[]).includes(set), shown = isKnown ? set : entryOf(LIKE_LATER, set) ?? '3Arrows';
+  out.u16(0).u8(0).u8(thresholds.length).u8((ICON_SETS as readonly string[]).indexOf(shown)).u8((showValue ? 0 : 1) | (reverse ? 4 : 0));
   for (const threshold of thresholds) {
     writeThreshold(out, threshold, encode);
     out.u8(threshold.exclusive ? 0 : 1).u32(0);

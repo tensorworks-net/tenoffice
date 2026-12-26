@@ -3,7 +3,7 @@
 // for ranges of their own (CondFmt12) or tied to those of old (CFEx), as are the parts of old rules that are new.
 import type { CellFormat, ConditionalFormat, ConditionalRule, Threshold, Validation } from '../../model.ts';
 import { constantText } from '../../formula/print.ts';
-import { bounds, parseRanges } from '../../refs.ts';
+import { type Area, areaName, bounds, parseArea, parseRanges, sameName } from '../../refs.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import type { Cell, Links } from '../../biff/formula/read.ts';
 import {
@@ -30,13 +30,19 @@ interface Draft {
   rule?: ConditionalRule;                  // unless the type, operator and formulas say it all
 }
 
+// A place on the sheet itself does not name it, but Excel does so in the thresholds of this format.
+function withoutSheet(formula: string, name: string): string {
+  const { sheet, ...area } = parseArea(formula) ?? {};
+  return sheet?.sheet !== undefined && !sheet.book && !sheet.last && sameName(sheet.sheet, name) ? areaName(area as Area) : formula;
+}
+
 export const firstCell = (ranges: string): Cell => {
   const box = bounds(parseRanges(ranges));
   return { row: box?.top ?? 0, column: box?.left ?? 0 };
 };
 
 export function conditionHandlers(
-  sheet: SheetDraft, context: Context, links: Links, reader: LinkReader,
+  sheet: SheetDraft, context: Context, links: Links, reader: LinkReader, name: string,
 ): Handlers & { readonly end: () => void } {
   const groups: Group[] = [], validations: Validation[] = [];
   let current: Group | undefined, extended: Group | undefined;
@@ -48,7 +54,7 @@ export function conditionHandlers(
   };
   const threshold = (from: Reader, base: Cell): Threshold => {
     const type = THRESHOLDS[from.u8()] ?? 'number', size = from.u16();
-    if (size) return { type, value: formula(from, size, base) };
+    if (size) return { type, value: withoutSheet(formula(from, size, base), name) };
     return { type, ...(type !== 'min' && type !== 'max' && { value: constantText(from.f64()) }) };
   };
 
@@ -97,7 +103,7 @@ export function conditionHandlers(
     const min = threshold(from, base), max = threshold(from, base);
     return {
       type: 'bar', min, max, color, ...(minLength !== 10 && { minLength }), ...(maxLength !== 90 && { maxLength }),
-      ...(!(flags & 2) && { showValue: false }),
+      ...(flags & 2 && { showValue: false }),
       ...(flags & 1 && { direction: 'rightToLeft' as const }),
     };
   };

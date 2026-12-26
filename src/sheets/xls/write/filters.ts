@@ -65,7 +65,8 @@ function conditionsOf(column: FilterColumn): readonly Condition[] {
   });
 }
 
-// The content of an AutoFilter record, or undefined if this column has nothing that fits in one.
+// The content of an AutoFilter record, or undefined if this column has nothing that fits in one. That what a filter by a kind of dates or
+// averages comes to would fit does not help: Excel then takes it for a comparison.
 function oldColumn(index: number, column: FilterColumn): Uint8Array | undefined {
   if (column.type === 'top') {
     const { count, percent, bottom, limit } = column;
@@ -75,7 +76,7 @@ function oldColumn(index: number, column: FilterColumn): Uint8Array | undefined 
       writeCondition(out, undefined);
     });
   }
-  const conditions = conditionsOf(column);
+  const conditions = column.type === 'dynamic' ? [] : conditionsOf(column);
   if (!conditions.length || conditions.length > 2 || (column.type === 'values' && column.dates?.length)) return undefined;
   const isOr = column.type === 'values' || (column.type === 'custom' && !column.and);
   const isSimple = ({ operator, value, kind }: Condition): boolean =>
@@ -94,7 +95,7 @@ function writeNewColumn(
 ): void {
   const dynamic = column.type === 'dynamic'
     ? Number(Object.entries(DYNAMIC_FILTERS).find(([, kind]) => kind === column.kind)?.[0] ?? 0) : 0;
-  const conditions = column.type === 'values' ? conditionsOf(column) : [];
+  const conditions = column.type === 'values' || column.type === 'dynamic' ? conditionsOf(column) : [];
   const dates = column.type === 'values' ? column.dates ?? [] : [];
   const kind = column.type === 'color' ? (column.cellColor === false ? 2 : 1) : column.type === 'icon' ? 3 : 0;
   tied(records, RECORD.AutoFilter12, range, (out) => {
@@ -124,15 +125,19 @@ function writeColumns(
 ): void {
   for (const [key, column] of Object.entries(columns)) {
     const index = Number(key), old = table === NO_TABLE ? oldColumn(index, column) : undefined;
+    const isNew = !(isOld(column) && (old || oldColumn(index, column))) && !(column.type === 'none' && !column.hiddenButton);
     if (old) records.record(RECORD.AutoFilter, (out) => out.bytes(old));
-    if (!(isOld(column) && (old || oldColumn(index, column))) && !(column.type === 'none' && !column.hiddenButton)) {
+    // Without an old record, be it empty, Excel leaves out the new one
+    else if (isNew && table === NO_TABLE) records.record(RECORD.AutoFilter, (out) => out.u16(index).u16(0).zeros(20));
+    if (isNew) {
       writeNewColumn(records, target, index, column, range, table);
     }
   }
 }
 
-function writeSort(records: RecordWriter, { styles }: RuleTarget, sort: SortState, parent: 0 | 1 | 2, table = 0): void {
-  const range = parseRange(sort.range);
+// What a filter or a table sorts has the headings with it in this format (`header`: their row).
+function writeSort(records: RecordWriter, { styles }: RuleTarget, sort: SortState, parent: 0 | 1 | 2, table = 0, header?: number): void {
+  const rows = parseRange(sort.range), range = rows && header === rows.top - 1 ? { ...rows, top: header } : rows;
   const keys = sort.keys.flatMap((key) => { const at = parseRange(key.range); return at && fits(at) ? [{ ...key, at }] : []; });
   if (!range || !fits(range) || !keys.length) return;
   const place = (out: Writer, { top, bottom, left, right }: CellRange): Writer =>
@@ -161,7 +166,7 @@ export function writeFilter(target: RuleTarget, { filter, sort, grid }: Pick<She
     if (isFiltered && Object.keys(filter.columns ?? {}).length) records.record(RECORD.FilterMode);
     records.value(RECORD.AutoFilterInfo, Math.min(range.right, 0xff) - range.left + 1);
     writeColumns(records, target, filter, range, NO_TABLE);
-    if (filter.sort) writeSort(records, target, filter.sort, 2);
+    if (filter.sort) writeSort(records, target, filter.sort, 2, 0, range.top);
   }
   if (sort) writeSort(records, target, sort, 0);
 }
@@ -208,7 +213,7 @@ function writeTable(
   }
   more(2, (out) => writeLong(writeLong(out, ''), comment ?? ''));
   if (filter) writeColumns(records, target, filter, range, id);
-  if (sort) writeSort(records, target, sort, 1, id);
+  if (sort) writeSort(records, target, sort, 1, id, header ? range.top : undefined);
 }
 
 function writeField(

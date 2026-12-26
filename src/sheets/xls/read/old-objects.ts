@@ -214,7 +214,7 @@ export class OldDrawingReader {
 
   // ---- the end ----
 
-  finish(axes: SheetAxes): { readonly drawings: SheetDrawing[]; readonly comments: CellComment[] } {
+  finish(axes: SheetAxes): { readonly drawings: SheetDrawing[]; readonly comments: CellComment[]; readonly hiddenButtons: readonly number[] } {
     const found = this.#drawings(({ place, flags }) => {
       const reader = new Reader(place), from = axes.point(reader), to = axes.point(reader);
       return {
@@ -231,7 +231,7 @@ export class OldDrawingReader {
       ...(control && { control }),
     }));
     return {
-      drawings,
+      drawings, hiddenButtons: [],
       comments: this.#notes.map(({ row, column, text }, i) => ({
         id: `note${i + 1}`, cell: cellName(row, column), text: richOf([run(text)]),
       })),

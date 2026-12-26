@@ -77,13 +77,14 @@ export class CellWriter {
     return [deepest(this.#grid.rows()), deepest(this.#grid.columns())];
   }
 
-  writeColumns(): void {
+  // `usual`: the width of columns that say none, which the file has to.
+  writeColumns(usual = DEFAULT_WIDTH): void {
     const { records, styles } = this.#target;
     for (const [at, count, info] of this.#grid.columns()) {
       if (at > LAST_COLUMN) return;
       const { width, custom, bestFit, hidden, level = 0, collapsed, format } = info;
       records.record(RECORD.ColInfo, (out) => {
-        out.u16(at).u16(Math.min(at + count - 1, LAST_COLUMN)).u16(Math.min(Math.round((width ?? DEFAULT_WIDTH) * 256), 0xff00))
+        out.u16(at).u16(Math.min(at + count - 1, LAST_COLUMN)).u16(Math.min(Math.round((width ?? usual) * 256), 0xff00))
           .u16(format ? styles.xf(format) : CELL_DEFAULT);
         out.u16((hidden ? 1 : 0) | (custom ? 2 : 0) | (bestFit ? 4 : 0) | (Math.min(level, 7) << 8) | (collapsed ? 0x1000 : 0))
           .u16(0);
@@ -237,7 +238,7 @@ export class CellWriter {
   }
 }
 
-const DEFAULT_WIDTH = 8.43, DEFAULT_HEIGHT = 255;              // the latter in twentieths of a point
+const DEFAULT_WIDTH = 9.140625, DEFAULT_HEIGHT = 255;              // the latter in twentieths of a point
 const ROW_SIZE = 20;                       // of a Row record, with its header
 
 const finite = (value: number): number => (Number.isFinite(value) ? value : 0);

@@ -13,7 +13,7 @@ import { findStorage, type CfbStorage } from '../../../core/package/cfb.ts';
 import type { CharacterProps } from '../../../core/text/properties.ts';
 import { isParagraph, type RichText } from '../../../core/text/text.ts';
 import type { CellComment, SheetAnchor, SheetDrawing } from '../../model.ts';
-import { cellName } from '../../refs.ts';
+import { cellName, parseCell } from '../../refs.ts';
 import { richOf } from '../../xlsx/strings.ts';
 import { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readEmbedded } from '../embedded.ts';
@@ -101,9 +101,13 @@ export class DrawingReader {
   }
 
   // `axes` has the places of rows and columns, once all of them are known.
-  finish(axes: SheetAxes): { readonly drawings: SheetDrawing[]; readonly comments: CellComment[] } {
-    const boxes = new Map<number, { readonly text?: RichText; readonly box?: SheetAnchor }>();
+  finish(axes: SheetAxes): { readonly drawings: SheetDrawing[]; readonly comments: CellComment[]; readonly hiddenButtons: readonly number[] } {
+    const boxes = new Map<number, { readonly text?: RichText; readonly box?: SheetAnchor }>(), hiddenButtons: number[] = [];
     const drawings = this.#read((shape) => readAnchor(shape, axes), (shape, object, place) => {
+      // The button of a column in a filter that is not shown: `hiddenButtons` are such columns
+      if (object.kind === KIND.dropDown && object.isAuxiliary && shape.props.fHidden && place && 'from' in place.anchor) {
+        hiddenButtons.push(parseCell(place.anchor.from.cell)!.column);
+      }
       if (object.kind !== KIND.note) return;
       const text = this.#art.textOf(shape)?.text;
       boxes.set(object.id, { ...(text && { text }), ...(place && { box: place.anchor }) });
@@ -119,7 +123,7 @@ export class DrawingReader {
         ...(visible && { visible }),
       };
     });
-    return { drawings, comments };
+    return { drawings, comments, hiddenButtons };
   }
 
   // What is drawn on a chart of this size.

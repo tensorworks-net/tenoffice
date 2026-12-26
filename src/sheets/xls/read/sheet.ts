@@ -2,8 +2,8 @@
 import { setEntry } from '../../../core/entries.ts';
 import { GridBuilder } from '../../grid.ts';
 import type { KeptPart } from '../../../core/document/document.ts';
-import type { CellFormat, CellValue, PivotCache, Sheet } from '../../model.ts';
-import { rangeName } from '../../refs.ts';
+import type { AutoFilter, CellFormat, CellValue, PivotCache, Sheet } from '../../model.ts';
+import { parseRange, rangeName } from '../../refs.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readBackground } from '../bitmap.ts';
 import type { HeaderPictureReader } from '../header-pictures.ts';
@@ -60,7 +60,7 @@ export function readSheet(
     grid, links, styles, strings, formats, phonetics, where: name, hidesRows: () => sheet.defaults?.zeroHeight === true,
   });
   const parts = [
-    viewHandlers(sheet, context), pageHandlers(sheet, context), conditionHandlers(sheet, context, links, linkReader),
+    viewHandlers(sheet, context), pageHandlers(sheet, context), conditionHandlers(sheet, context, links, linkReader, name),
     filterHandlers(sheet, context, links, linkReader, differentials, () => shared.filterRange(index)),
     contentHandlers(sheet),
   ];
@@ -97,8 +97,9 @@ export function readSheet(
       setEntry(shared.kept, part, { type, data: isOfSounds ? withFont(data, (at) => styles.font(at)) : withFormats(data, code) });
     }
   }
-  const { view, page, isDialog, ...rest } = sheet;
   const found = drawings.finish(sheetAxes(built, sheet.defaults, styles.font(0)));
+  if (sheet.filter) sheet.filter = withHiddenButtons(sheet.filter, found.hiddenButtons);
+  const { view, page, isDialog, ...rest } = sheet;
   if (chart) {
     found.drawings.push({
       anchor: { x: 0, y: 0, width: chart.width, height: chart.height },
@@ -146,4 +147,11 @@ function contentHandlers(sheet: SheetDraft): Handlers & { readonly end: () => vo
 function readRange(reader: Reader): string {
   const top = reader.u16(), bottom = reader.u16(), left = reader.u16() & 0xff, right = reader.u16() & 0xff;
   return rangeName(toEdges({ top, bottom, left, right }));
+}
+
+// Excel says only of the button itself, a drawing, that it is hidden.
+function withHiddenButtons(filter: AutoFilter, buttons: readonly number[]): AutoFilter {
+  const range = parseRange(filter.range), hidden = buttons.filter((column) => range && column >= range.left && column <= range.right);
+  const columns = hidden.map((column) => column - range!.left).map((at) => [at, { type: 'none', ...filter.columns?.[at], hiddenButton: true }] as const);
+  return columns.length ? { ...filter, columns: { ...filter.columns, ...Object.fromEntries(columns) } } : filter;
 }

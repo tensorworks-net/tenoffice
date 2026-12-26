@@ -34,8 +34,9 @@ export function tableNode(
     if (!has('#Totals')) bottom = has('#Headers') && !has('#Data') ? range.top : last;
     if (!isPart && top > bottom) return LOST;
   }
-  const isRow = has('#This Row');
-  const place = (row: number, column: number) => ({ row, column, fixedColumn: true, ...(!isRow && { fixedRow: true }) });
+  // Excel finds a row of totals only by formulas whose ranges are relative, as it writes them itself.
+  const isRow = has('#This Row'), isTotal = hasTotals && !sheet && here?.row === range.bottom && here.column >= range.left && here.column <= range.right;
+  const place = (row: number, column: number) => ({ row, column, ...(!isTotal && { fixedColumn: true, ...(!isRow && { fixedRow: true }) }) });
   return {
     type: 'area', from: place(top, left), ...((top !== bottom || left !== right) && { to: place(bottom, right) }),
     ...(sheet && { sheet }),

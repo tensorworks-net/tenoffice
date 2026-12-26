@@ -71,7 +71,7 @@ export function writeSheet(target: SheetTarget, plain: Sheet, index: number): vo
   writeProtection(records, sheet);
   const columnsAt = out.length;
   records.value(RECORD.DefColWidth, defaults.baseColumnWidth ?? 8);
-  own.writeColumns();
+  own.writeColumns(defaults.columnWidth);
   kept.write(records, 'scenarios', id);
   writeFilter(rules, sheet);
   records.record(RECORD.Dimensions,

@@ -87,7 +87,7 @@ try {
               $used = $sheet.UsedRange; $new = $used.Value2
               for ($r = 1; $r -le $old.GetLength(0); $r++) { for ($c = 1; $c -le $old.GetLength(1); $c++) {
                 $a = $old[$r, $c]; $b = $new[$r, $c]
-                if ($a -is [double] -and $b -is [double]) { if ([math]::Abs($a - $b) -le 1e-9 * [math]::Max(1, [math]::Abs($a))) { continue } } elseif ("$a" -ceq "$b") { continue }
+                if ($a -is [double] -and $b -is [double]) { if ([math]::Abs($a - $b) -le 1e-9 * [math]::Max(1.0, [math]::Abs($a))) { continue } } elseif ("$a" -ceq "$b") { continue }
                 $about.different++; if ($wrong.Count -lt 8) { $cell = $used.Cells.Item($r, $c); $wrong.Add("$($sheet.Name)!$($cell.Address($false, $false)) $($cell.Formula): $a -> $b") }
               } }
             }

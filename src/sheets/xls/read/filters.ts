@@ -3,7 +3,7 @@
 import type { AutoFilter, CellFormat, Comparison, FilterColumn, Scalar, SheetTable, SortState } from '../../model.ts';
 import { generalText } from '../../number/index.ts';
 import type { Grid } from '../../grid.ts';
-import { rangeName } from '../../refs.ts';
+import { parseRange, rangeName } from '../../refs.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import type { Links } from '../../biff/formula/read.ts';
 import { DATE_GROUPS, DYNAMIC_FILTERS, FILTER_COMPARISONS, ICON_SETS, SORT_BY, TOTALS } from '../../biff/rules.ts';
@@ -82,9 +82,7 @@ export function filterHandlers(
     } else if (type === 3) {
       const set = from.u32(), icon = from.i32();
       into[entry] = { ...own, type: 'icon', set: ICON_SETS[set] ?? '', ...(icon >= 0 && { icon }) };
-    } else if (DYNAMIC_FILTERS[dynamic]) {
-      into[entry] = { ...own, type: 'dynamic', kind: DYNAMIC_FILTERS[dynamic], ...limits(into[entry]) };
-    } else if (criteria || dates) {
+    } else if (criteria || dates || DYNAMIC_FILTERS[dynamic]) {
       const conditions: Condition[] = [], groups: ReturnType<typeof readDate>[] = [];
       for (let i = 0; i < criteria + dates && records.following === RECORD.ContinueFrt12; i++) {
         records.move();
@@ -94,7 +92,9 @@ export function filterHandlers(
           conditions.push(length ? { ...condition, value: text.characters(part, length) } : condition);
         } else groups.push(readDate(part));
       }
-      into[entry] = { ...own, ...valuesColumn(conditions), ...(groups.length && { dates: groups }) } as FilterColumn;
+      into[entry] = (DYNAMIC_FILTERS[dynamic]
+        ? { ...own, type: 'dynamic', kind: DYNAMIC_FILTERS[dynamic], ...limits(conditions.length ? customColumn(conditions, true) : into[entry]) }
+        : { ...own, ...valuesColumn(conditions), ...(groups.length && { dates: groups }) }) as FilterColumn;
     } else if (hidden) into[entry] = { ...into[entry] ?? { type: 'none' }, hiddenButton: true };
   };
 
@@ -118,7 +118,7 @@ export function filterHandlers(
     if (!keys.length) return;
     if (kind === 1) {
       const table = tables.find(({ id }) => id === String(parent));
-      if (table) table.sort = sort;
+      if (table) table.sort = table.header === false ? sort : belowHeadings(sort, table.range);
     } else if (kind === 2) filterSort = sort;
     else if (kind === 0) sheet.sort = sort;
   };
@@ -209,7 +209,7 @@ export function filterHandlers(
       const range = isFiltered ? filterRange() : undefined;
       const some = (filters: Record<number, FilterColumn>): Pick<AutoFilter, 'columns'> =>
         (Object.keys(filters).length ? { columns: filters } : {});
-      if (range) sheet.filter = { range, ...some(columns), ...(filterSort && { sort: filterSort }) };
+      if (range) sheet.filter = { range, ...some(columns), ...(filterSort && { sort: belowHeadings(filterSort, range) }) };
       if (tables.length) sheet.tables = tables.map(({ filters, hasFilter, calculated, totals, ...table }) => ({
         ...table, ...(totals && { totals }),
         ...(hasFilter && { filter: { range: totals ? withoutLast(table.range) : table.range, ...some(filters) } }),
@@ -259,6 +259,12 @@ function readDate(
 
 const readLongRange = (from: Reader): string =>
   rangeName({ top: from.u32(), bottom: from.u32(), left: from.u32(), right: from.u32() });
+// What a filter or a table sorts has the headings with it here, and in the model it has not.
+function belowHeadings(sort: SortState, around: string): SortState {
+  const range = parseRange(sort.range), top = parseRange(around)?.top;
+  return range && range.top === top && range.bottom > top ? { ...sort, range: rangeName({ ...range, top: top + 1 }) } : sort;
+}
+
 const withoutLast = (range: string): string => range.replace(/(?<!\d)\d+$/, (row) => String(Number(row) - 1));
 
 // Where a column is in an XML file: a count, and for each flags, a map's number and a path.

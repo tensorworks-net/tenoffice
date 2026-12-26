@@ -79,8 +79,9 @@ export function writeSheetDrawings(target: DrawingTarget, sheet: Sheet, index: n
   });
   const range = filter && parseRange(filter.range);
   for (let column = range?.left ?? 1; range && column <= Math.min(range.right, 0xff); column++) {
-    if (range.top > 0xffff || filter?.columns?.[column - range.left]?.hiddenButton) continue;
-    const drawing: Shape = { type: 'shape', id: `filter ${column}` };
+    if (range.top > 0xffff) break;
+    // One that is not shown is there as well: Excel shows a button of its own where there is none
+    const hidden = filter?.columns?.[column - range.left]?.hiddenButton, drawing: Shape = { type: 'shape', id: `filter ${column}`, ...(hidden && { hidden }) };
     placed.push({
       drawing, kind: KIND.dropDown, filterButton: true,
       anchor: bytesOf((out) =>
@@ -104,7 +105,7 @@ export function writeSheetDrawings(target: DrawingTarget, sheet: Sheet, index: n
   for (const { cell, author, visible, id } of notes) {
     const { row, column } = parseCell(cell)!;
     records.record(RECORD.Note,
-      (out) => writeLong(out.u16(row).u16(column).u16(visible ? 2 : 0).u16(objects.get(id) ?? 0), author.slice(0, 54) || ' ')
+      (out) => writeLong(out.u16(row).u16(column).u16(visible ? 2 : 0).u16(objects.get(id) ?? 0), author.slice(0, 54))
         .u8(0));
   }
 }

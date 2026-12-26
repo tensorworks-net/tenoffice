@@ -23,6 +23,10 @@ export const PERIODS: Readonly<Record<number, string>> = {
   0x0f: 'today', 0x10: 'tomorrow', 0x11: 'yesterday', 0x12: 'last7Days', 0x13: 'lastMonth', 0x14: 'nextMonth', 0x15: 'thisWeek',
   0x16: 'nextWeek', 0x17: 'lastWeek', 0x18: 'thisMonth',
 };
+// The same periods as rules say them once more in .xls. Excel goes by this number, and takes 0 for today.
+export const PERIOD_NUMBERS = [
+  'today', 'yesterday', 'last7Days', 'thisWeek', 'lastWeek', 'lastMonth', 'tomorrow', 'nextWeek', 'nextMonth', 'thisMonth',
+] as const;
 export const AVERAGES: Readonly<Record<number, Pick<Rule<'average'>, 'below' | 'orEqual'>>> =
   { 0x19: {}, 0x1a: { below: true }, 0x1d: { orEqual: true }, 0x1e: { below: true, orEqual: true } };
 

@@ -9,6 +9,7 @@ import { u16, u32 } from './values.ts';
 import { checkCells, checkRanges } from './xls-cells.ts';
 import { checkChart } from './xls-chart.ts';
 import { checkGlobals, type Globals } from './xls-globals.ts';
+import { checkRefused } from './xls-refused.ts';
 import { CELLS, GRAMMAR, MORE, NAMES, SIZES, UNSAID } from './xls-records.ts';
 
 export interface Problem { readonly rule: string; readonly detail?: string }
@@ -33,6 +34,7 @@ export function strictXls(data: Uint8Array, password?: string): Problem[] {
   const decrypt = openWorkbook(stream, password), [first, ...sheets] = partsOf(decrypt ? decrypt(stream) : stream, tell);
   if (first?.kind !== 0x05) return [{ rule: 'The workbook does not begin with what holds for all of it' }];
   checkOrder(first, tell);
+  checkRefused(first.records, tell);
   // A second record of the same number goes on with the first as well.
   const groups = first.records.filter(({ name }) => name === 'MsoDrawingGroup').flatMap(({ data: own, more }) => [own, ...more]);
   const globals = checkGlobals(first, sheets, tell), group = checkArtGroup(groups, tell), shapes = new Set<number>();
@@ -118,6 +120,7 @@ function checkSheet(sheet: Part, globals: Globals, art: ArtGroup | undefined, sh
   }
   // What Excel does not open, though [MS-XLS] asks for the length of what follows: see test/office.test.ts.
   for (const { name, data } of sheet.records) if (/^Feature1[12]$/.test(name) && u32(data, 21) !== 0) tell('A table says how long it is', u32(data, 21));
+  checkRefused(sheet.records, tell);
   checkObjects(sheet, art, shapes, tell);
   for (const chart of sheet.charts) checkSheet(chart, globals, art, shapes, tell);
 }

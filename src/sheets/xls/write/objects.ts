@@ -27,7 +27,7 @@ export interface ControlParts {
 }
 
 const LOCKED = 1, PRINTED = 0x10, AUXILIARY = 0x100, FILLED = 0x2000, LINED = 0x4000;
-const LIST_SIZE = 0x1fee, FILTER_LIST = 3, OTHER_LIST = 8;   // what a list says of itself
+const LIST_SIZE = 0x1fee, FILTER_LIST = 3, OTHER_LIST = 0;   // what a list says of itself. Excel opens no file with a number that it does not know
 const EMBEDDED = 2, OF_CONTROL = 3;
 const CHECKED: readonly (string | undefined)[] = [undefined, 'Checked', 'Mixed'];
 const EDITED: readonly (string | undefined)[] = [undefined, 'integer', 'number', 'reference', 'formula'];

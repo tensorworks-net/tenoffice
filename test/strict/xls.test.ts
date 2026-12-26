@@ -14,8 +14,8 @@ grid.cell(50, 0, { formula: 'A1:B1', array: 'A51:C51', value: 1 });
 grid.cell(50, 1, { value: 77 });
 const good = await xls.write!(createWorkbook({ sheets: [{ name: 'One', grid: grid.build() }, { name: 'Two' }] }));
 // The same file with some bytes of the workbook changed: those that stand there now, and those that are to.
-const changed = (before: readonly number[], after: readonly number[]): string[] => {
-  const { entries, ...file } = readCfb(good), streams = [...entries].map(([own, entry]) => [own, (entry as CfbStream).read()] as const), data = streams.find(([own]) => own === 'Workbook')![1], at = Buffer.from(data).indexOf(Buffer.from(before));
+const changed = (before: readonly number[], after: readonly number[], of = good): string[] => {
+  const { entries, ...file } = readCfb(of), streams = [...entries].map(([own, entry]) => [own, (entry as CfbStream).read()] as const), data = streams.find(([own]) => own === 'Workbook')![1], at = Buffer.from(data).indexOf(Buffer.from(before));
   expect(at).toBeGreaterThanOrEqual(0);
   data.set(after, at);
   return strictXls(writeCfb({ ...file, entries: streams })).map(({ rule }) => rule);
@@ -39,4 +39,21 @@ it('finds a cell that lies in an array and has no part in it', () => {
   // The last formula record, that of C51, belongs to another cell, and then to no array.
   const last = [6, 0, 27, 0, 50, 0, 2, 0];
   expect(changed(last, [...last.slice(0, 6), 3, 0])).toEqual(expect.arrayContaining(['A cell of an array has no formula, or that of another']));
+});
+it('finds what Excel refuses though the specification allows it', async () => {
+  const icons = { type: 'icons', set: '3Arrows', thresholds: [0, 33, 67].map((value) => ({ type: 'percent' as const, value: String(value) })) } as const;
+  const file = await xls.write!(createWorkbook({
+    tableStyles: { Own: { parts: { headerRow: { format: { font: { bold: true } } } } } },
+    sheets: [{
+      name: 'One', rows: [['Name', 'Count'], ['a', 1], ['b', 2]], conditions: [{ ranges: 'B2:B3', rule: icons }],
+      filter: { range: 'A1:B3', columns: { 1: { type: 'dynamic', kind: 'aboveAverage' } } },
+    }],
+  }));
+  const rules = (before: readonly number[], after: readonly number[]): string[] => changed(before, after, file);
+  expect(strictXls(file)).toEqual([]);
+  const head = [0x8d, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  expect(rules([...head, 3], [...head, 2])).toEqual([expect.stringContaining('lacks the first bit')]);
+  expect(rules([0, 0, 0, 3, 0, 0, 4], [0, 0, 0, 5, 0, 0, 4])).toContain('A rule has another number of icons than its set');
+  expect(rules([0x13, 0, 0xee, 0x1f, 0, 0, 0, 0, 0, 0, 1, 3], [0x13, 0, 0xee, 0x1f, 0, 0, 0, 0, 0, 0, 1, 8])).toEqual(['A list is of a kind that Excel does not know']);
+  expect(rules([0x9e, 0, 24, 0, 1, 0], [0x9e, 0, 24, 0, 0, 0])).toEqual(['A filter of a later kind has no old record in front, and Excel leaves it out']);
 });
