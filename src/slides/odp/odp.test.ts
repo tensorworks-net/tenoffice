@@ -35,6 +35,13 @@ test('a new presentation comes back as it was, from a package and from one XML f
 
 const BOX = { x: 50, y: 50, width: 400, height: 300 };
 
+test('what only the end of a paragraph has does not come to its text', async () => {
+  const mark: CharacterProps = { baseline: 0.5, highlight: { rgb: 'FFFF00' }, bold: true }, raised = { baseline: 0.5 };
+  const shape: Drawing = { type: 'shape', id: '1', textBox: true, frame: BOX, text: richText([{ ...paragraph([run('Test'), run('up', raised)]), mark }]) };
+  const [back] = (await again(withSlide({ shapes: [shape] }))).slides[0]!.shapes as [Shape], [{ content }] = back.text!.blocks as [Paragraph];
+  expect(content.map(({ text, props: { baseline, highlight, bold } }) => [text, baseline || 0, highlight, bold || false])).toEqual([['Test', 0, undefined, false], ['up', 0.5, undefined, false]]);
+});
+
 test('the style of a table comes back if a table has it', async () => {
   const cell = (text: string) => ({ text: richText(text) }), red = { type: 'solid', color: { rgb: 'FF0000' } } as const;
   const table: Drawing = { type: 'table', id: '1', frame: BOX, table: { columns: [{ id: 'a', width: 200 }, { id: 'b', width: 200 }], rows: [{ id: 'r', height: 40, cells: [cell('A'), cell('B')] }], style: 'mine', parts: { firstRow: true } } };

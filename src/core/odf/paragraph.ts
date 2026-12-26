@@ -192,12 +192,24 @@ const autospace: ParagraphCodec = {
   },
 };
 
+// LibreOffice has a name of its own for it. The one of the standard counts there only as what holds for the whole document.
+const tabSize: ParagraphCodec = {
+  names: ['style:tab-stop-distance', 'loext:tab-stop-distance'],
+  read({ 'style:tab-stop-distance': standard, 'loext:tab-stop-distance': own = standard }, props) {
+    const size = length(own);
+    if (size) props.defaultTabSize = size;
+  },
+  write({ defaultTabSize }, out) {
+    if (defaultTabSize !== undefined) out['style:tab-stop-distance'] = out['loext:tab-stop-distance'] = toLength(defaultTabSize);
+  },
+};
+
 const CODECS: readonly ParagraphCodec[] = [
   indent('margin-left', 'indentStart', 'indentStartChars', 'fo:margin'), indent('margin-right', 'indentEnd', 'indentEndChars', 'fo:margin'), space('margin-top', 'spaceBefore'), space('margin-bottom', 'spaceAfter'),
   either('style:contextual-spacing', 'contextualSpacing', 'true', 'false'), lineSpacing, alignment,
   either('fo:keep-together', 'keepLines', 'always', 'auto'), widows, indent('text-indent', 'indentFirst', 'indentFirstChars'),
   either('fo:break-before', 'pageBreakBefore', 'page', 'auto'), background, borders, property('style:shadow', 'boxShadow', (text) => (text === 'none' ? text : readShadow(text)), (cast, context) => (cast === 'none' ? cast : writeShadow(cast, (color) => context.rgb(color)))), either('fo:keep-with-next', 'keepWithNext', 'always', 'auto'),
-  either('text:number-lines', 'suppressLineNumbers', 'false', 'true'), lengthOf('style:tab-stop-distance', 'defaultTabSize'), autospace,
+  either('text:number-lines', 'suppressLineNumbers', 'false', 'true'), tabSize, autospace,
   either('style:punctuation-wrap', 'hangingPunctuation', 'hanging', 'simple'), either('style:line-break', 'eastAsianLineBreak', 'strict', 'normal'),
   property('style:vertical-align', 'verticalAlign', (text) => VERTICAL.read(text), (value) => VERTICAL.write(value)), direction, flagOf('style:snap-to-layout-grid', 'snapToGrid'), tabs,
   property('style:font-independent-line-spacing', 'lineHeight', (text) => (text === 'true' ? 'size' : 'fonts'), (value) => (value === 'size' ? 'true' : 'false')),
@@ -206,7 +218,7 @@ const VERTICAL = words<NonNullable<ParagraphProps['verticalAlign']>>({ auto: 'au
 
 const NOISE: Noise = {
   names: new Set([
-    'fo:margin', 'style:page-number', 'fo:break-after', 'style:drop-cap', 'style:list-level', 'text:enable-numbering', 'loext:contextual-spacing', 'loext:tab-stop-distance', 'style:default-outline-level',
+    'fo:margin', 'style:page-number', 'fo:break-after', 'style:drop-cap', 'style:list-level', 'text:enable-numbering', 'loext:contextual-spacing', 'style:default-outline-level',
     'fo:hyphenation-ladder-count', 'fo:hyphenation-keep', 'loext:hyphenation-keep-type', 'loext:hyphenation-keep-line', 'text:relative-tab-stop-position', 'loext:text-indent',
   ]),
   hollow: new Set(['style:background-image']),

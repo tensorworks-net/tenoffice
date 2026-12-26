@@ -9,7 +9,7 @@ import { xml, type XmlElement } from '../package/xml.ts';
 import { readBorders, writeBorders } from './borders.ts';
 import { either, property, readProps, wordOf, writeProps, type Codec, type Noise } from './codec.ts';
 import { NO_SHADING, readShading, writeShading } from './shading.ts';
-import { color, complexColor, length, percent, round, toLength, toPercent, words, writeComplexColor, type Mutable } from './values.ts';
+import { color, complexColor, length, percent, round, toBoolean, toLength, toPercent, words, writeComplexColor, type Mutable } from './values.ts';
 
 export interface CharacterReader {
   font(name: string): string | undefined;  // the family of a font face
@@ -159,6 +159,15 @@ const strike: TextCodec = {
 
 // ---- colors ----
 
+const colorOf = ({ color, fill }: CharacterProps): Color | undefined => color ?? (fill?.type === 'solid' ? fill.color : undefined);
+
+// Letters with a line around them are hollow in OpenDocument, and the line has the color of the text. So that is written only of
+// those that look like it: without a fill, or white, which LibreOffice too makes of PowerPoint's. The line of others is left out.
+function contourOf(props: CharacterProps, { rgb }: Pick<CharacterWriter, 'rgb'>): Color | undefined {
+  const { outline, fill } = props, line = typeof outline === 'object' && outline.fill?.type === 'solid' ? outline.fill.color : undefined, color = colorOf(props);
+  return fill?.type === 'none' || (color && !('auto' in color) && rgb(color) === 'FFFFFF') ? line : undefined;
+}
+
 const textColor: TextCodec = {
   names: ['fo:color', 'style:use-window-font-color', 'loext:opacity', 'loext:char-complex-color', 'loext:theme-color', 'loext:color-lum-mod', 'loext:color-lum-off'],
   read(attributes, props, _, element) {
@@ -167,7 +176,7 @@ const textColor: TextCodec = {
     else if (own) props.color = opacity === undefined || opacity === 1 ? own : { ...own, changes: [...(own.changes ?? []), ['alpha', opacity]] };
   },
   write(props, out, context, children) {
-    const value = props.color ?? (props.fill?.type === 'solid' ? props.fill.color : undefined);
+    const value = contourOf(props, context) ?? colorOf(props);
     if (!value) return;
     if ('auto' in value) {
       out['style:use-window-font-color'] = 'true';
@@ -324,7 +333,15 @@ const border: TextCodec = {
   },
 };
 
-const outline: TextCodec = property('style:text-outline', 'outline', (text): CharacterProps['outline'] => text === 'true' || { fill: { type: 'none' } }, (value) => (value === true || value.fill?.type !== 'none' ? 'true' : 'false'));
+const outline: TextCodec = {
+  names: ['style:text-outline'],
+  read({ 'style:text-outline': text }, props) {
+    if (text !== undefined) props.outline = text === 'true' || { fill: { type: 'none' } };
+  },
+  write(props, out, context) {
+    if (props.outline) out['style:text-outline'] = toBoolean(props.outline === true || contourOf(props, context) !== undefined);
+  },
+};
 
 const CODECS: readonly TextCodec[] = [
   caps, textColor, background, outline, strike, fonts, size, position, language,

@@ -25,6 +25,8 @@ const OF_DRAWINGS: readonly (readonly [what: string, has: (drawing: Drawing) => 
   ['Text that stays upright in a turned shape is written turned with it', (drawing) => Boolean(drawing.type === 'shape' && drawing.body?.upright && drawing.frame?.rotation && drawing.text)],
   ['Letters that stand on top of each other are turned, as in other text that runs down', (drawing) => drawing.type === 'shape' && Boolean(drawing.text && drawing.body?.direction?.startsWith('stacked'))],
   ['SmartArt is written as a group of shapes', ({ type }) => type === 'diagram'],
+  ['Of the fill and the line of letters that have both only one is written', (drawing) => textsOf(drawing).some(({ blocks }) => blocks.some((block) => isParagraph(block) &&
+    block.content.some(({ props: { fill, outline } }) => fill?.type !== 'none' && typeof outline === 'object' && (outline.fill?.type ?? 'none') !== 'none')))],
   ['Gradients, patterns, glows and reflections of letters are left out', (drawing) => textsOf(drawing).some(({ blocks }) => blocks.some((block) => isParagraph(block) &&
     block.content.some(({ props: { fill, effects } }) => !isPlain(fill) || (effects && (effects.glow || isMore(effects))))))],
 ];

@@ -44,3 +44,13 @@ test('letters above or below the line, of the usual size for that and of another
   expect(writeCharacter({ size: 8, raise: -3.3 }, writer)!.attributes).toMatchObject({ 'fo:font-size': '8pt', 'style:text-position': '-41.25% 100%' });
   expect(read({ 'style:text-position': '-33% 80%' })).toEqual({ script: 'sub' });
 });
+
+test('letters are hollow only if they look like it, and then in the color of their line', () => {
+  const blue = { fill: { type: 'solid', color: { rgb: '0000FF' } } } as const, plain: CharacterWriter = { ...writer, rgb: (color) => ('rgb' in color ? color.rgb : '000000') };
+  const written = (props: CharacterProps): unknown[] => ['fo:color', 'style:text-outline'].map((name) => writeCharacter(props, plain)?.attributes[name]);
+  expect(written({ outline: blue, color: { rgb: 'FF0000' } })).toEqual(['#FF0000', 'false']);
+  expect(written({ outline: { width: 1 }, color: { rgb: 'FFFFFF' } })).toEqual(['#FFFFFF', 'false']); // a line without a fill is none
+  expect(written({ outline: blue, color: { rgb: 'FFFFFF' } })).toEqual(['#0000FF', 'true']);
+  expect(written({ outline: blue, fill: { type: 'none' } })).toEqual(['#0000FF', 'true']);
+  expect(written({ outline: true, color: { rgb: 'FF0000' } })).toEqual(['#FF0000', 'true']);
+});

@@ -107,12 +107,18 @@ function over<T extends object>(props: T, below: T, defaults: T): T {
   return { ...more, ...beyond(props, below) };
 }
 
+// What of the end's look can be the paragraph's: what a run cannot take back is that only if all have it.
+function common(end: CharacterProps, runs: readonly CharacterProps[]): CharacterProps {
+  const says = (props: CharacterProps, key: string): boolean => entryOf(props as Record<string, unknown>, key) !== undefined;
+  return Object.fromEntries(Object.entries(end).filter(([key]) => says(PLAIN, key) || runs.every((run) => says(run, key))));
+}
+
 // The paragraph's style has the look of its end, and runs say what differs from that.
 function writeShapeParagraph({ block, index, level, inherited }: Item, props: ParagraphProps, target: OdfTarget, { given, ids, finish = (all) => all }: ParagraphLook): XmlElement {
   const { out, book } = target, writer = { font: (family: string): string => out.font(family), rgb: out.rgb.bind(out), map: out.colors.map }, known = given?.(level) ?? {}, said = known.character ?? {}, { lineHeight: ____, ...below } = known.paragraph ?? {};
   const whole = (own: CharacterProps | undefined): CharacterProps => finish({ ...inherited, ...own, ...(own?.font && { font: { ...inherited.font, ...own.font } }) });
   const style = (all: CharacterProps, below: CharacterProps): XmlElement | undefined => writeCharacter(over(all, below, PLAIN), { ...writer, ...(all.size && { size: all.size }) });
-  const end = whole(block.mark ?? block.content.at(-1)?.props), { bullet: _, level: __, lineHeight: ___, ...lines } = props;
+  const end = common(whole(block.mark ?? block.content.at(-1)?.props), block.content.map((run) => whole(asLink(run.props)))), { bullet: _, level: __, lineHeight: ___, ...lines } = props;
   const own = over({ ...lines, ...lineSpaces(props, inherited, block) }, below, PLAIN_SHAPE_PARAGRAPH);
   const name = book.style('paragraph', [writeParagraph(own, writer), withHyphens(style(end, said), own)]), id = ids?.(index);
   return xml('text:p', { 'xml:id': id, 'text:id': id, 'text:style-name': name }, writeInlines(block.content, (own) => book.style('text', [style(whole(asLink(own)), { ...said, ...end, ...(own.link && { color: undefined }) })]), target));
