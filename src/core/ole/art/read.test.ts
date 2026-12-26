@@ -341,3 +341,11 @@ test('a control has no line and no fill, whatever it says, and neither has a sha
   expect(read({ type: 1, props: { ...props, fLineOK: false, fFillOK: false } })).toMatchObject(bare);
   expect(read({ type: 201, props: { ...props, fLineOK: true } }).line?.fill?.type).toBe('solid');
 });
+
+test('where the old properties count, DrawingML that says something else of fill or line is not looked at', () => { // napierone 0044-doc.doc, 0348-doc.doc
+  const frame = { x: 10, y: 20, width: 100, height: 50 }, black = { fill: { type: 'solid', color: { rgb: '000000' } }, width: 0.75 } as const;
+  const known = { type: 'shape', id: '1025', frame, geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: 'FFFFFF' } }, line: black, effects: { softEdge: { radius: 4 } } } as const satisfies Drawing;
+  const beside = (props: ArtProps, goesByOld = true): boolean => read({ type: 1, props: { ...props, metroBlob: writeMetro(known, {})! } }, { goesByOld }).effects !== undefined;
+  expect([beside({}), beside({ lineWidth: 9525, fillColor: 0xffffff })]).toEqual([true, true]);
+  for (const props of [{ fFilled: false }, { fillColor: 0xf1d9c6 }, { fLine: false }, { lineWidth: 31750 }, { lineColor: 0xff }, { fFitShapeToText: true }]) expect([beside(props), beside(props, false)]).toEqual([false, true]);
+});

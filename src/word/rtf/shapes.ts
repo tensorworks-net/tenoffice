@@ -110,7 +110,7 @@ export function propertiesOf(props: ShapeProperties): { readonly type: number; r
   return { type: Number(props['shapeType'] ?? 1) || 0, flags, art: art as ArtProps };
 }
 
-export const hostOf = (reader: Reader): Omit<ArtHost, 'box'> => ({ pictures: reader.pictures, scheme: (index) => reader.themeColors[index], id: () => reader.nextDrawing() });
+export const hostOf = (reader: Reader): Omit<ArtHost, 'box'> => ({ goesByOld: true, pictures: reader.pictures, scheme: (index) => reader.themeColors[index], id: () => reader.nextDrawing() });
 
 // ---- shapes ----
 
