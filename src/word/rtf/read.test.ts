@@ -430,6 +430,14 @@ test('an entry of the table of contents over several lines', () => {
   expect(embedIn<Embed & { instruction: string }>('{\\tc {\\v SECTION C\\par\\par BUILDING \\par}}a', 'fieldStart').instruction).toBe('TC "SECTION C BUILDING" \\f C \\l "1"');
 });
 
+test('the text of entries is part of the document, unless some of it is hidden', () => { // asked of Word 2021
+  const shown = (words: string): string[] => paragraphs(read(`${words}: a`).body).map(({ content }) => content.map(({ text = '' }) => text).join(''));
+  expect(['{\\tc {Alpha}\\tcl2}', '{\\tc One\\par Two}', '{\\xe {Zeta}{\\*\\txe See Pi}}', '{\\*\\tc {\\v0 Nu}}'].map(shown)).toEqual([['Alpha: a'], ['One', 'Two: a'], ['Zeta: a'], ['Nu: a']]);
+  expect(['{\\tc {\\v Beta}}', '{\\v{\\tc Iota}}', '{\\tc {Kappa {\\v Lambda} Mu}}', '{\\xe\\v Phi}'].map(shown)).toEqual([[': a'], [': a'], [': a'], [': a']]);
+  const fields = paragraphs(read('{\\tc {One\\par\\tab Two}\\tcl2}a').body).flatMap(({ content }) => content.flatMap(({ embed }) => (embed?.type === 'fieldStart' ? [embed] : [])));
+  expect(fields).toMatchObject([{ instruction: 'TC "One \tTwo" \\f C \\l "2"' }]);
+});
+
 test('the place of a frame is the last that is said', () => {
   const x = (words: string): unknown => (paragraphs(read(`\\pard${words}\\absw2000 a\\par`).body)[0]!.props as { readonly frame?: { readonly x?: unknown } }).frame?.x;
   expect(['\\posxl\\posx70\\phmrg', '\\phmrg\\posx70\\posxc', '\\posx70'].map(x)).toEqual([{ relativeTo: 'margin', offset: 3.5 }, { relativeTo: 'margin', align: 'center' }, { relativeTo: 'column', offset: 3.5 }]);

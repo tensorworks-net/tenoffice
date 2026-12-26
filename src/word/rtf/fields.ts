@@ -219,16 +219,37 @@ export function formField(reader: Reader): Destination {
 
 // ---- entries of indexes and tables of contents ----
 
-const entryText = (text: RichText): string => plainOf(text).replace(/(?:(?<! ) +)?\n+/g, ' ').trim().replace(/["\\]/g, '\\$&');
+const entryText = (text: string): string => text.replace(/(?:(?<! ) +)?\n+/g, ' ').trim().replace(/["\\]/g, '\\$&');
+const LONGEST_ENTRY = 1 << 14, BETWEEN: Readonly<Record<string, string>> = { par: '\n', line: '\n', sect: '\n', page: '\n', tab: '\t' };
 
-// They are hidden text in RTF, and fields that show nothing elsewhere.
+// They are fields that show nothing. In RTF their text is that of the document as well, unless some of it is hidden (asked of Word 2021).
+function entryIn(reader: Reader, done: (written: string) => void): Destination {
+  if (reader.look.hidden === true || hidesText(reader)) return newStory(reader, (text) => done(entryText(plainOf(text))), { piece: true });
+  const shown = body(reader);
+  let written = '';
+  return {
+    ...shown,
+    text(text) { written += text; shown.text!(text); },
+    word(name, value) { written += entryOf(BETWEEN, name) ?? ''; return shown.word!(name, value); },
+    close: () => done(entryText(written)),
+  };
+}
+
+// Whether anything is hidden in the rest of the group.
+function hidesText({ scanner: { data, at } }: Reader): boolean {
+  let depth = 0;
+  for (const [part, hides] of new TextDecoder('latin1').decode(data.subarray(at, at + LONGEST_ENTRY)).matchAll(/\\(v)(?![0a-z-])|\\[^]|[{}]/g)) {
+    if (hides) return true;
+    if (part === '{') depth++;
+    else if (part === '}' && !depth--) return false;
+  }
+  return false;
+}
+
 export function indexEntry(reader: Reader): Destination {
   const { story } = reader.group, at = reader.look;
   let more = '';
-  const entry = newStory(reader, (text) => {
-    const written = entryText(text);
-    if (written) field(story, `XE "${written}"${more}`, at);
-  }, { piece: true });
+  const entry = entryIn(reader, (written) => { if (written) field(story, `XE "${written}"${more}`, at); });
   return {
     ...entry,
     word(name, value) {
@@ -246,10 +267,7 @@ export function indexEntry(reader: Reader): Destination {
 export function contentsEntry(reader: Reader, hasNumber: boolean): Destination {
   const { story } = reader.group, at = reader.look;
   let table = 'C', level = 1;
-  const entry = newStory(reader, (text) => {
-    const written = entryText(text);
-    if (written) field(story, `TC "${written}" \\f ${table} \\l "${level}"${hasNumber ? '' : ' \\n'}`, at);
-  }, { piece: true });
+  const entry = entryIn(reader, (written) => { if (written) field(story, `TC "${written}" \\f ${table} \\l "${level}"${hasNumber ? '' : ' \\n'}`, at); });
   return {
     ...entry,
     word(name, value = 1) {
