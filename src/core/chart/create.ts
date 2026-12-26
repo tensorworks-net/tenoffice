@@ -6,6 +6,7 @@ import type { CharacterProps } from '../text/properties.ts';
 import { richText } from '../text/text.ts';
 import type { ChartSource, SourceSeries } from './cells.ts';
 import type { Axis, Chart, ChartTitle, DataPoint, Plot, Series, View3D } from './model.ts';
+import { showsOne } from './paint/elements.ts';
 
 type PlotShape = Omit<Plot, 'id' | 'axes'>;
 
@@ -129,13 +130,13 @@ export function createChart(name: ChartKind, source: ChartSource, { title, onSli
   const { small, title: large, rest, area } = onSlide ? ON_SLIDE : ON_PAPER;
   const kind: Kind = CHART_KINDS[name], all = source.series.length, first = kind.before ? Math.min(kind.before.count(all), Math.max(all - 1, 1)) : 0;
   const front: Plot = { id: '1', ...kind.plot, ...axesOf(kind, kind.secondary) }, back: Plot | undefined = kind.before && { id: '2', ...kind.before.plot, ...axesOf(kind) };
-  const only = all === 1, isRound = kind.plot.varyColors === true, format = source.series[0]?.values.format;
+  const isSingle = showsOne({ plots: [front] }), only = all === 1 || isSingle, isRound = kind.plot.varyColors === true, format = source.series[0]?.values.format;
   const series = source.series.map((found, index): Series => ({
-    plot: index < first ? '2' : '1', index, ...dataOf(found, source), ...kind.newer,
+    plot: index < first ? '2' : '1', index, ...dataOf(found, source), ...kind.newer, ...(isSingle && index > 0 && { hidden: true }),
     ...(index < first ? kind.before?.look : kind.look)?.(seriesColor(index), index, all), ...(isRound && { points: slices(found) }),
   }));
   const cumulated: Series[] = name === 'pareto' ? series.map(({ index }) => ({ plot: '2', index: index + all, owner: index, axes: ['3'], line: lineOf(seriesColor(index + all)) })) : [];
-  const heading = title ?? (kind.newer && only ? source.series[0]!.name?.values.join(' ') : undefined); // the newer kinds do not take it from there
+  const heading = title ?? (kind.newer && only ? source.series[0]?.name?.values.join(' ') : undefined); // the newer kinds do not take it from there
   const said: ChartTitle = { ...(!kind.newer && { font: large }), ...(heading !== undefined && { text: richText(heading) }) };
   const listed = !only || isRound || name === 'treemap' || name === 'waterfall' || name === 'map' || kind.plot.type === 'surface';
   return {

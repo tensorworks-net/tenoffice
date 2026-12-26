@@ -7,6 +7,10 @@ import type { Chart, ExtendedPlotType, Plot, PlotType, Series } from '../model.t
 const NEWER: ReadonlySet<PlotType> = new Set<PlotType>(['waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map'] satisfies ExtendedPlotType[]);
 export const isNewer = ({ type }: Pick<Plot, 'type'>): boolean => NEWER.has(type);
 
+// Of these, all but box plots show one series, and Office keeps the others hidden: it draws several over each other.
+const SINGLE: ReadonlySet<PlotType> = new Set<PlotType>(['waterfall', 'treemap', 'sunburst', 'histogram', 'funnel', 'map']);
+export const showsOne = ({ plots }: Pick<Chart, 'plots'>): boolean => plots.some(({ type }) => SINGLE.has(type));
+
 // In which plots are drawn and listed in the legend: what covers most is behind.
 export const PLOT_ORDER: Readonly<Partial<Record<PlotType, number>>> = { area: 0, surface: 0, bar: 1, histogram: 1, waterfall: 1, line: 2, stock: 2, paretoLine: 2, scatter: 3, bubble: 3 };
 export const placeInOrder = (type: PlotType): number => PLOT_ORDER[type] ?? 1;
@@ -35,9 +39,9 @@ export function inBox(item: Item, box: Rect): Item {
 const ROUND: ReadonlySet<string> = new Set(['pie', 'doughnut', 'ofPie']), OWN_ENTRIES: ReadonlySet<string> = new Set(['surface', 'waterfall', 'treemap', 'sunburst', 'map', 'paretoLine']);
 
 // Whether a series is drawn: a filter may hide it, or its cells are in hidden columns. Then Office writes where they are, but not what
-// is in them, while the others have their values.
-export const isDrawn = ({ hidden, values }: Series, { series, visibleOnly = true }: Pick<Chart, 'series' | 'visibleOnly'>): boolean =>
-  !hidden && !(visibleOnly && values?.formula !== undefined && !values.values.length && series.some((other) => other.values?.values.length));
+// is in them, while the others have their values. The line of a Pareto chart goes with its bars.
+export const isDrawn = ({ hidden, values, owner }: Series, { series, visibleOnly = true }: Pick<Chart, 'series' | 'visibleOnly'>): boolean =>
+  !hidden && !(owner !== undefined && series[owner]?.hidden) && !(visibleOnly && values?.formula !== undefined && !values.values.length && series.some((other) => other.values?.values.length));
 
 // What the legend lists, in the order in which its entries are counted: names that stay the same when things move.
 export function entriesOf(chart: Chart): readonly string[] {

@@ -5,7 +5,7 @@ import type { Chart } from '../model.ts';
 import { tableOf } from '../table.ts';
 import { hideCategories, insertCategories, moveCategories, newChart, removeCategories, setCells, switchRowsAndColumns } from './data.ts';
 import { setKind } from './kind.ts';
-import { addSeries, moveSeries, removeSeries, setSource } from './series.ts';
+import { addSeries, hideSeries, moveSeries, removeSeries, setSource } from './series.ts';
 import { edited } from './testing.ts';
 
 const source = {
@@ -24,6 +24,17 @@ test('typing beyond the table adds categories and series', () => {
   const next = edited(chart(), (document, selection) => setCells(document, selection, 4, 0, [['d', 7, 8, 9]]));
   expect(cells(next)).toEqual([[null, 'a', 'b', 'c', 'd'], ['one', 1, 2, 3, 7], ['two', 4, 5, 6, 8], [null, null, null, null, 9]]);
   expect(next.series[2]!.plot).toBe(next.series[0]!.plot);
+});
+
+test('of most kinds since 2016 one series is shown, as Office has them', () => {
+  const behind = ({ series }: Chart): unknown[] => series.map(({ hidden = false, owner }) => owner ?? hidden), of = (kind: Parameters<typeof newChart>[0]): Chart => newChart(kind, source);
+  expect([behind(of('treemap')), behind(of('boxWhisker')), behind(of('pareto'))]).toEqual([[false, true], [false, false], [false, true, 0, 1]]);
+  const tree = edited(chart(), (document, selection) => setKind(document, selection, 'treemap')), more = edited(tree, (document, selection) => addSeries(document, selection, { values: { values: [7, 8, 9] } }));
+  expect([behind(tree), behind(more)]).toEqual([[false, true], [false, true, true]]);
+  expect(behind(edited(more, (document, selection) => removeSeries(document, selection, [0])))).toEqual([false, true]);
+  expect(behind(edited(more, (document, selection) => hideSeries(document, selection, false), { element: 'series', series: 2 }))).toEqual([true, true, false]);
+  expect(behind(edited(more, (document, selection) => setKind(document, selection, 'funnel')))).toEqual([false, true, true]);
+  expect(behind(edited(more, (document, selection) => setKind(document, selection, 'line')))).toEqual([false, false, false]);
 });
 
 test('names are above the values', () => {

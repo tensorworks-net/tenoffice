@@ -7,7 +7,7 @@ import type { Draft } from '../../drawing/edit/draft.ts';
 import { CHART_KINDS, createChart, seriesColor, type ChartKind } from '../create.ts';
 import { placeable } from '../label-places.ts';
 import type { Axis, Chart, DataLabels, Plot, PlotType, Series } from '../model.ts';
-import { placeInOrder } from '../paint/elements.ts';
+import { placeInOrder, showsOne } from '../paint/elements.ts';
 import { isNewer } from '../paint/newer.ts';
 import { colorOf, recolored } from './colors.ts';
 import { chosen, onChart, type ChartSelection } from './context.ts';
@@ -63,7 +63,7 @@ function combinationOf([back, front, more]: readonly Plot[]): ChartKind | undefi
 // What a series looks like in the new kind, in the color it had. One that left its looks to the chart still does, but
 // for what makes the kind: that there are no markers, or no lines.
 export function lookIn(kind: ChartKind, series: Series, made: Series, isNew = false): Partial<Series> {
-  const { plot: _, index, name: __, categories: ___, values: ____, sizes: _____, points: ______, labels: _______, ...look } = made;
+  const { plot: _, index, name: __, categories: ___, values: ____, sizes: _____, points: ______, labels: _______, hidden: ________, ...look } = made;
   // Slices that have colors say that this chart writes them out, and the newer kinds never say them.
   const own = colorOf(series) ?? (isNew || Object.values(series.points ?? {}).some(colorOf) ? seriesColor(series.index) : undefined);
   if (own) return recolored(look, seriesColor(index), own);
@@ -134,13 +134,15 @@ export function setKind(document: unknown, selection: ChartSelection, kind: Char
     draft.turn([...at, 'plots'], plots.map((plot, i) => ({ ...plot, ...(chart.plots[i]?.labels && { labels: fitting(chart.plots[i]!.labels, plot) }) })));
     draft.turn([...at, 'axes'], axes);
     let place = 0;
+    const isSingle = showsOne(made), wasSingle = showsOne(chart), shown = main.find(({ hidden }) => !hidden) ?? main[0];
+    const isHidden = (old: Series): boolean => (isSingle === wasSingle ? old.hidden === true : isSingle && old !== shown); // what was hidden for the kind alone is shown again
     const next = made.series.map((one): Series => {
       if (one.owner !== undefined) return one;
       const old = main[place++]!, plot = plotOf(one), keepsPoints = wasVaried === isVaried && !['treemap', 'sunburst'].includes(plot.type);
-      const { labels, trendlines, errorBars, points, sizes, ...rest } = Object.fromEntries(Object.entries(old).filter(([key]) => !(LOOKS as readonly string[]).includes(key))) as unknown as Series;
+      const { labels, trendlines, errorBars, points, sizes, hidden: _, ...rest } = Object.fromEntries(Object.entries(old).filter(([key]) => !(LOOKS as readonly string[]).includes(key))) as unknown as Series;
       const wanted = labels ? fitting(labels, plot) : one.labels;
       return {
-        ...rest, ...(sizes && plot.type === 'bubble' && { sizes }), ...lookIn(kind, old, one, isModern), plot: one.plot, ...(wanted && { labels: wanted }), ...(trendlines && canTrend(plot) && { trendlines }), ...(errorBars && canErr(plot) && { errorBars }),
+        ...rest, ...(sizes && plot.type === 'bubble' && { sizes }), ...lookIn(kind, old, one, isModern), plot: one.plot, ...(isHidden(old) && { hidden: true }), ...(wanted && { labels: wanted }), ...(trendlines && canTrend(plot) && { trendlines }), ...(errorBars && canErr(plot) && { errorBars }),
         ...(keepsPoints ? points && { points } : isVaried && (isModern || colorOf(old)) && one.points && { points: one.points }),
       };
     });

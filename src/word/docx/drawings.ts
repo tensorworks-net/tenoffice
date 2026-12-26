@@ -158,7 +158,7 @@ function withAlternatives(written: XmlElement, drawing: Drawing, context: WriteC
   const content = child(written.children.find(isElement), 'a:graphic', 'a:graphicData')?.children.find(isElement);
   const prefix = content?.name.slice(0, content.name.indexOf(':'));
   const needs = content?.name === 'wpc:wpc' || prefix === 'wps' || prefix === 'wpg' ? prefix
-    : prefix === 'w14' ? 'wpi' : requiredBy(xml('graphicFrame', null, child(written.children.find(isElement), 'a:graphic')));
+    : prefix === 'w14' ? 'wpi' : requiredBy(xml('graphicFrame', null, child(written.children.find(isElement), 'a:graphic')), drawing);
   if (!needs) return written;
   const image = pictureOf(drawing);
   const instead = image && writeWordDrawing({ type: 'drawing', drawing: { type: 'picture', id: drawing.id, name: drawing.name ?? '', ...(drawing.frame && { frame: drawing.frame }), image } }, context);

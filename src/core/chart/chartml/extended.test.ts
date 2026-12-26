@@ -1,6 +1,9 @@
 // The kinds of charts since Office 2016, which have a format of their own, and the style parts beside them.
 import { expect, test } from 'vitest';
+import { requiredBy } from '../../drawing/ooxml/frame.ts';
 import type { Package } from '../../package/opc.ts';
+import { xml } from '../../package/xml.ts';
+import type { PlotType } from '../model.ts';
 import { open, packed, painted, written } from '../testing.ts';
 
 const space = (series: string, axes = '', data = '<cx:strDim type="cat"><cx:f>S!$A$2:$A$4</cx:f><cx:lvl ptCount="3"><cx:pt idx="0">a</cx:pt><cx:pt idx="1">b</cx:pt><cx:pt idx="2">c</cx:pt></cx:lvl></cx:strDim>'
@@ -83,4 +86,10 @@ test('dates that are categories are written as they are shown', () => {
   const first = open(packed(space('<cx:series layoutId="funnel" uniqueId="{1}"><cx:dataId val="0"/></cx:series>', AXES))), [series] = first.chart.series;
   const chart = { ...first.chart, series: [{ ...series!, categories: { values: [37500, 37501.5, null], format: 'd mmm yyyy' } }] };
   expect(written({ ...first, chart }).chart.series[0]!.categories!.values).toEqual(['1 Sep 2002', '2 Sep 2002', null]);
+});
+
+test('funnels and maps ask for the later version of Office that brought them', () => {
+  const frame = xml('graphicFrame', null, xml('a:graphic', null, xml('a:graphicData', null, xml('cx:chart'))));
+  const needed = (type: PlotType): string | undefined => requiredBy(frame, { type: 'chart', id: '1', chart: { plots: [{ id: '1', type }], series: [], axes: [] } });
+  expect([needed('waterfall'), needed('funnel'), needed('map')]).toEqual(['cx1', 'cx2', 'cx4']);
 });

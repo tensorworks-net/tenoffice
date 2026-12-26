@@ -5,6 +5,7 @@ import type { Draft } from '../../drawing/edit/draft.ts';
 import type { ChartSource, SourceSeries } from '../cells.ts';
 import { seriesColor } from '../create.ts';
 import type { Chart, Series } from '../model.ts';
+import { showsOne } from '../paint/elements.ts';
 import { colorOf, recolored } from './colors.ts';
 import { entriesOf } from './elements.ts';
 import { chosen, isFromCells, newIndices, onChart, orNothing, renumbered, touched, type Change, type ChartSelection } from './context.ts';
@@ -24,8 +25,9 @@ const isMain = ({ owner }: Series): boolean => owner === undefined; // not the l
 export function insertSeries(draft: Draft<unknown>, at: Path, position: number, sources: readonly SourceSeries[]): void {
   const { series, plots } = draft.get<Chart>(at)!, beside = series.slice(0, position).findLast(isMain) ?? series.find(isMain), plot = beside?.plot ?? plots[0]?.id;
   if (plot === undefined || !sources.length) return;
+  const isBehind = showsOne({ plots }) && series.some((one) => isMain(one) && !one.hidden);
   const indices = newIndices(series, sources.length), made = sources.map(({ name, values, categories = beside?.categories, sizes }, i): Series => ({
-    plot, index: indices[i]!, ...(name && { name }), ...(categories && { categories }), values, ...(sizes && { sizes }), ...(beside && lookLike(beside, indices[i]!)),
+    plot, index: indices[i]!, ...(name && { name }), ...(categories && { categories }), values, ...(sizes && { sizes }), ...(beside && lookLike(beside, indices[i]!)), ...((isBehind || (showsOne({ plots }) && i > 0)) && { hidden: true }),
   }));
   draft.insert([...at, 'series'], position, made);
   follow(draft, at, (index) => (index < position ? index : index + made.length));
@@ -64,6 +66,8 @@ export function dropSeries(draft: Draft<unknown>, at: Path, gone: ReadonlySet<nu
   const left = [...series.keys()].filter((index) => !all.has(index)), now = new Map(left.map((old, i) => [old, i]));
   follow(draft, at, (index) => now.get(index));
   tidy(draft, at);
+  const rest = draft.get<Chart>(at)!, next = rest.series.findIndex(isMain);
+  if (showsOne(rest) && next >= 0 && rest.series.every((one) => !isMain(one) || one.hidden) && series.some((one) => isMain(one) && !one.hidden)) draft.set([...at, 'series', next, 'hidden'], undefined);
 }
 
 // Plots that have no series any more go, but for one, and then axes that no plot stands on.
@@ -136,9 +140,11 @@ export function fill(draft: Draft<unknown>, at: Path, { categories, series: sour
   else insertSeries(draft, at, places.length, sources.slice(places.length).map((one) => ({ ...one, ...(categories && !one.categories && { categories }) })));
 }
 
-// Hidden ones stay in the chart's data, and are not drawn.
+// Hidden ones stay in the chart's data, and are not drawn. Where one is shown at a time, it takes the place of the other.
 export const hideSeries = (document: unknown, selection: ChartSelection, hidden: boolean): Edit<ChartSelection> =>
   onChart(document, selection, (draft, at, chart) => {
-    for (const index of chosen(chart, selection.element)) draft.set([...at, 'series', index, 'hidden'], hidden || undefined);
+    const which = chosen(chart, selection.element);
+    for (const index of which) draft.set([...at, 'series', index, 'hidden'], hidden || undefined);
+    if (!hidden && which.length === 1 && showsOne(chart)) for (const [index, one] of chart.series.entries()) if (isMain(one) && index !== which[0]) draft.set([...at, 'series', index, 'hidden'], true);
     followLegend(draft, at, chart);
   });

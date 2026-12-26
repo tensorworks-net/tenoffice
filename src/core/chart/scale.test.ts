@@ -22,6 +22,19 @@ test('starts half the range below the data when that is within a sixth of its ma
   expect(limits({ min: 47.5, max: 48.9 }, {}, 7)).toEqual([46.5, 49.5, 0.5]); // the room above counts what is below, too
 });
 
+// The least and the largest value, and the ends of the axis that Excel 2021 gives a box plot of them.
+const NEWER = [
+  [1, 9.4, 0, 10], [1, 9.5, 0, 10], [1, 9.6, 0, 12], [2, 19, 0, 20], [2, 19.1, 0, 20], [3, 38, 0, 40], [5, 47, 0, 50],
+  [5, 47.6, 0, 50], [5, 48, 0, 60], [3, 95, 0, 100], [3, 95.3, 0, 100], [3, 96, 0, 120], [-2, 5, -3, 6], [-9, -3, -10, 0],
+  [-9.5, -1, -10, 0], [-9.6, -1, -12, 0], [98, 100, 97, 100.5], [90, 100, 84, 102], [80, 100, 0, 120], [48, 50, 47, 50.5], [990, 1000, 984, 1002],
+  [0.1, 0.95, 0, 1], [0.1, 0.96, 0, 1.2], [20, 12345, 0, 14000], [-100, -98, -100.5, -97], [-7, 7, -8, 8], [1, 1, 0, 1],
+] as const;
+
+test('the kinds since 2016 leave a twentieth of what lies between the values', () => {
+  const ends = NEWER.map(([min, max]) => { const scale = valueScale(axis(), { min, max }, { fits: atMost(10), newer: true }); return [min, max, scale.min, scale.max]; });
+  expect(ends).toEqual(NEWER);
+});
+
 test('mirrors the rules for negative data and goes both ways for mixed data', () => {
   expect(limits({ min: -5, max: -1 })).toEqual([-6, 0, 1]);
   expect(limits({ min: -100, max: -90 })).toEqual([-102, -84, 2]);

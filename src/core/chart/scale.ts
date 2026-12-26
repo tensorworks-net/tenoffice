@@ -26,6 +26,7 @@ export interface ValueScaleOptions {
   readonly fits: Fits;                     // whether there is room for these ticks
   readonly overlap?: Fits;                 // whether their labels would lie on each other
   readonly tight?: boolean;                // no room beyond the data: 3-D charts, radars, surfaces
+  readonly newer?: boolean;                // room by the data alone, however far they are from zero: the kinds since 2016
   readonly percent?: boolean;              // shares of a whole: to 100% and no further
 }
 
@@ -69,7 +70,7 @@ function linearScale(given: Axis, data: Range | undefined, options: ValueScaleOp
 }
 
 // The limits before they are rounded to whole units: what is set, or the data and room around it.
-function wanted(axis: Axis, data: Range | undefined, { tight, percent }: ValueScaleOptions): Range {
+function wanted(axis: Axis, data: Range | undefined, { tight, percent, newer }: ValueScaleOptions): Range {
   let low = axis.min ?? data?.min ?? 0, high = axis.max ?? data?.max ?? 1;
   if (axis.min === undefined && axis.max === undefined && low === high) { // one value: a bar from zero
     if (low > 0) low = 0;
@@ -80,7 +81,7 @@ function wanted(axis: Axis, data: Range | undefined, { tight, percent }: ValueSc
   // of all that is shown (Format-Axis/Data/Template.pptx: from 47.5 to 48.9 the axis goes on to 49.5), except above nothing but zeros.
   const span = high - low, isAll = span > Math.max(high, -low) / 6, empty = !data || (data.min === 0 && data.max === 0);
   const beyond = (end: number, set: number | undefined): number => (set !== undefined ? 0 : isAll ? Math.abs(end) : Math.min(span / 2, Math.abs(end)));
-  const shown = low > 0 ? span + beyond(low, axis.min) : high < 0 ? span + beyond(high, axis.max) : span;
+  const shown = newer && data ? data.max - data.min : low > 0 ? span + beyond(low, axis.min) : high < 0 ? span + beyond(high, axis.max) : span;
   const room = tight || percent || empty ? 0 : shown / 20;
   let min = low, max = high;
   if (axis.min === undefined) min = low < 0 ? low - room : isAll ? 0 : Math.max(low - span / 2, 0);

@@ -230,7 +230,7 @@ export const writeDrawings = (drawings: readonly Drawing[], words: Vocabulary, c
 // One drawing. What older versions of Office cannot read comes with something for them to show instead.
 export function writeDrawing(given: Drawing, words: Vocabulary, context: WriteContext): XmlElement {
   const drawing = forOffice(given), written = writePlain(drawing, words, context);
-  const needs = isMathematical(drawing) ? 'a14' : drawing.type === 'ink' ? (words === 'xdr' ? 'xdr14' : 'p14') : requiredBy(written);
+  const needs = isMathematical(drawing) ? 'a14' : drawing.type === 'ink' ? (words === 'xdr' ? 'xdr14' : 'p14') : requiredBy(written, drawing);
   if (!needs || words === 'wps') return written;
   return xml('mc:AlternateContent', null, xml('mc:Choice', { Requires: needs }, written), xml('mc:Fallback', null, writePlain(standIn(drawing), words, context)));
 }

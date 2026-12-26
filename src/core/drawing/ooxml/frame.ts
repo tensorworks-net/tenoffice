@@ -104,12 +104,13 @@ function writeGraphicData(drawing: FrameDrawing, context: WriteContext): readonl
 }
 
 const REQUIRED: Readonly<Record<string, string>> = { cx: 'cx1', sle: 'a14' }; // what Office itself asks for, where that is another
+const LATER_CHARTS: Readonly<Record<string, string>> = { funnel: 'cx2', map: 'cx4' };
 
 // The namespace that older versions of Office lack for what is in a frame.
-export function requiredBy(element: XmlElement): string | undefined {
+export function requiredBy(element: XmlElement, drawing?: Drawing): string | undefined {
   const content = localName(element) === 'graphicFrame' ? child(element, 'a:graphic', 'a:graphicData')?.children.find(isElement) : undefined;
   const prefix = content?.name.slice(0, content.name.indexOf(':'));
-  return prefix === undefined || ['a', 'c', 'p', 'dgm', 'lc', 'pic', 'mc', 'com'].includes(prefix) ? undefined : entryOf(REQUIRED, prefix) ?? prefix;
+  return prefix === undefined || ['a', 'c', 'p', 'dgm', 'lc', 'pic', 'mc', 'com'].includes(prefix) ? undefined : (prefix === 'cx' && drawing?.type === 'chart' && entryOf(LATER_CHARTS, drawing.chart.plots[0]?.type ?? '')) || (entryOf(REQUIRED, prefix) ?? prefix);
 }
 
 // ---- diagrams (SmartArt) ----
