@@ -77,7 +77,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 - [x] Anchors relative to page, margin, column, character, paragraph, line and the four margins (inside and outside too), by offset, alignment and percent. On even pages inside and outside are the other way round, whatever the margins do; on the page they are half as far from the edge as the header or the footer for heights, and frames and tables at a side of the page stand in the margin there beside the text (asked of Word with 100 of them, `ask/inside`)
 - [x] Text around: square, tight and through (by the polygon), above and below, none; on both sides, one, or the larger
-- [x] Behind and before the text, by z-order; in headers (the body goes around them), in cells, in notes
+- [x] Behind and before the text, by z-order; in headers (the body goes around them; the text of the header itself goes over them until Word 2010), in cells, in notes
 - [x] Objects that must not overlap (`allowOverlap="0"`) go beside each other at the same height, to the left if they are aligned right. That they go below where the page has no room is a guess
 - [x] A paragraph whose object would hang over the bottom of the page goes to the next page with it. Distances from a paragraph count from the top of the space above it, and in Word the "character" is the one before the anchor (word-floats2.docx G19, word-stops-drawings.docx DR3)
 - [x] Text keeps 9 pt from the left and the right of an object of a .docx that does not say how far (`distL`, `distR`), and nothing above and below

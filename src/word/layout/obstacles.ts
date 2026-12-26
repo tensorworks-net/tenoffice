@@ -76,13 +76,15 @@ export class Obstacles {
   readonly #fixed: readonly Obstacle[];    // those of the header, which are there before any text
   readonly #known = new Map<object, Obstacle>(); // from earlier attempts, by owner
   readonly #elsewhere = new Set<object>(); // owners that turned out to belong on the next page
+  readonly #isOver: boolean;               // the text does not go around anything here, but over it
   #found: Obstacle[] = [];                 // in this attempt
   #text: Rect[] = [];                      // earlier columns, where there is text already
   #attempts = 0;
   #blamed: object | undefined;             // the owner because of which the last attempt was given up
 
-  constructor(fixed: readonly Obstacle[] = []) {
+  constructor(fixed: readonly Obstacle[] = [], isOver = false) {
     this.#fixed = fixed;
+    this.#isOver = isOver;
   }
 
   get count(): number { return this.#found.length; }
@@ -99,7 +101,7 @@ export class Obstacles {
   // False if text has been placed as if this were not there. Then everything is to begin again.
   add(obstacle: Obstacle, text: Rect): boolean {
     const known = this.#known.get(obstacle.owner), placed = [...this.#text, text];
-    const settled = this.#attempts > MOST_ATTEMPTS || (known ? sameBox(known.box, obstacle.box)
+    const settled = this.#isOver || this.#attempts > MOST_ATTEMPTS || (known ? sameBox(known.box, obstacle.box)
       : !placed.some((area) => overlaps(obstacle.box, area)));
     if (settled) this.#found.push(obstacle);
     else {
@@ -134,29 +136,31 @@ export class Obstacles {
     return [...this.#fixed, ...this.#found, ...[...this.#known.values()].filter((obstacle) => !found.has(obstacle.owner))];
   }
 
+  get #beside(): readonly Obstacle[] { return this.#isOver ? [] : this.#inForce; }
+
   near(x: number, width: number, top: number, height: number): boolean {
-    return this.#inForce.some(({ box }) => overlaps(box, { x, y: top, width, height }));
+    return this.#beside.some(({ box }) => overlaps(box, { x, y: top, width, height }));
   }
 
-  reachBelow(y: number): boolean { return this.#inForce.some(({ box }) => bottomOf(box) > y + TOLERANCE); }
+  reachBelow(y: number): boolean { return this.#beside.some(({ box }) => bottomOf(box) > y + TOLERANCE); }
 
   // Gaps under `narrowest` are left empty. Paragraphs with nothing in them make do with less.
   free(x: number, width: number, top: number, height: number, narrowest: number, empty = false): ReturnType<typeof freeSpans> {
-    return empty ? freeSpans(this.#inForce.filter(({ overEmpty }) => !overEmpty), x, width, top, height, Math.min(narrowest, NARROWEST_EMPTY))
-      : freeSpans(this.#inForce, x, width, top, height, narrowest);
+    return empty ? freeSpans(this.#beside.filter(({ overEmpty }) => !overEmpty), x, width, top, height, Math.min(narrowest, NARROWEST_EMPTY))
+      : freeSpans(this.#beside, x, width, top, height, narrowest);
   }
 
   // Where a line has to begin that is to have nothing beside it on one side or both.
   below(side: 'left' | 'right' | 'all', x: number, width: number, top: number): number {
     const middle = x + width / 2;
-    return this.#inForce.map(({ box }) => box).filter((box) => overlaps(box, { x, y: top, width, height: 1 })
+    return this.#beside.map(({ box }) => box).filter((box) => overlaps(box, { x, y: top, width, height: 1 })
       && (side === 'all' || (side === 'left') === (box.x + box.width / 2 < middle)))
       .reduce((lowest, box) => Math.max(lowest, bottomOf(box)), top);
   }
 
   // Where the next of them ends, for something that did not fit beside them.
   nextBelow(x: number, width: number, top: number): number | undefined {
-    const bottoms = this.#inForce.filter(({ box }) => overlaps(box, { x, y: top, width, height: 1 })).map(({ box }) => bottomOf(box));
+    const bottoms = this.#beside.filter(({ box }) => overlaps(box, { x, y: top, width, height: 1 })).map(({ box }) => bottomOf(box));
     return bottoms.length ? Math.min(...bottoms) : undefined;
   }
 

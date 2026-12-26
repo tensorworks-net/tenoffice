@@ -91,7 +91,7 @@ function layHeader(
   if (!text) return undefined;
   const { borders, fill } = room ?? {}, [above, below, left, right] = [borders?.top, borders?.bottom, borders?.left, borders?.right].map((line) => thicknessOf(line) + (line?.space ?? 0)) as [number, number, number, number];
   const { margin: margins } = at, lay = (y: number) => layStory({
-    context, facts, x: margins.x + left, y: y + above, width: Math.max(1, margins.width - left - right), height: Infinity, spaceAbove: true,
+    context, facts, x: margins.x + left, y: y + above, width: Math.max(1, margins.width - left - right), height: Infinity, spaceAbove: true, goesOver: context.headersGoOver,
     surroundings: { ...at, column: { ...margins, y } },
   }, context.source.story(text));
   const heightOf = ({ fragment, bottom }: Flowed): number => (context.olderSpacing.noneBelowHeaders ? bottom : fragment.height);

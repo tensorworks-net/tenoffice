@@ -37,6 +37,7 @@ export interface Room {
   readonly framed?: boolean;               // it is that of a frame: what is in it does not go to one
   readonly vertical?: Vertical;            // it will be turned to run down
   readonly above?: Above;                  // the text goes on from other text right above it
+  readonly goesOver?: boolean;             // text over what floats in it instead of beside that
   readonly isCell?: boolean;               // of a table
   readonly isParted?: boolean;             // and of a row that does not go in whole: the space below the text has to go in too
   readonly holdsFloats?: true;             // a cell: as high as what text goes around in it, not only as its text
@@ -84,7 +85,7 @@ export function flow(room: Room & { readonly obstacles: Obstacles }, story: Stor
 
 // The same for a text that has what floats in it to itself.
 export function layStory(room: Room, story: Story, from: Cursor = { block: 0 }, to = story.text.blocks.length): Flowed {
-  const obstacles = new Obstacles();
+  const obstacles = new Obstacles([], room.goesOver);
   for (;;) {
     const flowed = flow({ ...room, obstacles }, story, from, to);
     if (flowed) return { ...flowed, around: obstacles.found };

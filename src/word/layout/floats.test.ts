@@ -6,7 +6,7 @@ import type { Anchor, AnchorPosition, InlineDrawing, WordDocument } from '../mod
 import { areasOf, drawingsOf } from './areas.ts';
 import { paintPage } from './paint.ts';
 import type { ParagraphFragment } from './types.ts';
-import { bodiesOf, bodyOf, lay, wordDocument } from './testing.ts';
+import { bodiesOf, bodyOf, lay, linesOf, wordDocument } from './testing.ts';
 
 const AT = (relativeTo: Anchor['x']['relativeTo'], offset = 0) => ({ relativeTo, offset });
 const drawing = (width: number, height: number, anchor?: Partial<Anchor>): InlineDrawing => ({
@@ -360,4 +360,11 @@ test('what floats from after a page break does not disturb the text before it', 
   const layout = lay(wordDocument([paragraph('a'),
     paragraph([run('b\f'), embedded(drawing(100, 20, { y: AT('paragraph', -8) }))]), paragraph('c')]));
   expect(bodiesOf(layout).map((page) => page.filter((line) => /[abc]$/.test(line)))).toEqual([['10,10 a', '10,20 b'], ['10,22 c']]);
+});
+
+test('the text of a header goes around what floats in it since Word 2013, before that over it', () => { // asked Word with 42 documents
+  const header = (mode: string) => lay(wordDocument([paragraph('text')], { headers: { h: richText([paragraph([embedded(drawing(50, 20, { wrap: 'square' })), run('one two three four')])]) },
+    section: { headers: { default: 'h' } }, settings: { compatibility: { compatibilityMode: mode } } })).pages[0]!.header!;
+  expect(linesOf(header('15').content)).toEqual(['60,0 one two', '60,10 three four']);
+  expect(linesOf(header('14').content)).toEqual(['10,0 one two three four']);
 });
