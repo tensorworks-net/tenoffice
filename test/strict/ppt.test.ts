@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { readCfb, writeCfb, type CfbStream } from '../../src/core/package/cfb.ts';
-import { richText } from '../../src/core/text/text.ts';
+import { paragraph, richText, run } from '../../src/core/text/text.ts';
 import { createPresentation } from '../../src/slides/create.ts';
 import { ppt } from '../../src/slides/ppt/index.ts';
 import { strictFile } from './ppt.ts';
@@ -30,6 +30,13 @@ it('finds formats and languages that do not add up to their text', () => {
   // The text becomes one letter longer than it says, and so the record after it begins too early.
   expect(changed([0xa8, 0x0f, 5, 0, 0, 0, ...letters('Seven')], [0xa8, 0x0f, 4, 0, 0, 0, ...letters('Seven')])).toContain('A record is longer than what it is in');
   expect(changed([0xaa, 0x0f, 8, 0, 0, 0, 6, 0, 0, 0], [0xaa, 0x0f, 8, 0, 0, 0, 5, 0, 0, 0])).toContain('The languages of a text do not add up to it');
+});
+it('finds text that says of itself that it is not bold where nothing is', async () => {
+  const text = richText([paragraph([run('Seven', { bold: true })])]), data = await ppt.write!({ ...blank, slides: [{ ...slide!, shapes: [{ type: 'shape', id: '2', textBox: true, frame, geometry: { preset: 'rect' }, text }] }] });
+  expect(strictFile(data)).toEqual([]);
+  const { entries, ...file } = readCfb(data), streams = [...entries].map(([name, entry]) => [name, (entry as CfbStream).read()] as const), main = streams.find(([name]) => name === 'PowerPoint Document')![1];
+  main[Buffer.from(main).indexOf(Uint8Array.of(5, 0, 0, 0, 1, 0, 0, 0, 1, 0)) + 8] = 0; // five characters say something of being bold, and that is now no
+  expect(strictFile(writeCfb({ ...file, entries: streams })).map(({ rule }) => rule)).toEqual(['A text says that it is bold or italic, or not, as its style does']);
 });
 it('finds a slide whose master is not there', () => {
   // The head of the slide: how it is arranged, its eight places, and its master.

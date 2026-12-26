@@ -11,7 +11,7 @@ import { readCfb, writeCfb } from '../../core/package/cfb.ts';
 import { readShapes } from '../../core/ole/art/index.ts';
 import { findRecord, records } from '../../core/ole/records.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
-import { embedded, paragraph, richText, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { embedded, isParagraph, paragraph, richText, run, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import { sheetOf, stylesOf } from '../resolve/index.ts';
 import type { Background, Guide, Master, Presentation, Slide, TimeNode, Timing } from '../model.ts';
@@ -136,6 +136,15 @@ test('but not in tables, where PowerPoint shows what is there', async () => {
   const [slide] = openFile(await write(withSlide({ shapes: [{ type: 'table', id: '2', frame: { x: 0, y: 0, width: 100, height: 20 }, table }] })), {}).all(T.Slide);
   const { shapes } = readShapes(records(findRecord(records(slide!), T.Drawing)!)[0]!);
   expect([...readZip(shapes[0]!.props.metroBlob!).values()].some((entry) => new TextDecoder().decode(entry.read()).includes('<a:t>Grit</a:t>'))).toBe(true);
+});
+
+test('text says that it is bold or italic, or not, only where its style does not: PowerPoint takes it for the opposite', async () => {
+  const on = { bold: true, italic: true }, off = { bold: false, italic: false }, strong = { levels: [{ character: on }] }, text = richText([paragraph([run('on', on), run('off', off)])]);
+  const masters = Object.fromEntries(Object.entries(blank.masters).map(([id, master]) => [id, { ...master, titleStyle: strong }]));
+  const file = await write(withSlide({ shapes: [box('2', { textBox: true, text }), { type: 'shape', id: '3', placeholder: { type: 'title' }, text }] }, { masters }));
+  const said = (await read(file)).slides[0]!.shapes.map((shape) => (shape as Shape).text!.blocks.filter(isParagraph).flatMap(({ content }) => content.map(({ props: { bold, italic } }) => [bold, italic])));
+  expect(said).toEqual([[[true, true], [undefined, undefined]], [[true, true], [false, false]]]); // the title still says it in the DrawingML beside it
+  expect(strictFile(file)).toEqual([]);
 });
 
 test('levels of a list that say nothing stay where they are', async () => {

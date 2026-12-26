@@ -3,7 +3,8 @@
 import type { ArtRecord, Tell } from './art.ts';
 import { i16, u16, u32 } from './values.ts';
 
-export interface Texts { readonly fonts: number; link(record: ArtRecord): void }
+export interface Texts { readonly fonts: number; readonly weights?: Weights | undefined; link(record: ArtRecord): void }
+export type Weights = readonly (readonly number[] | undefined)[]; // whether each level of each kind of text is bold (1) and italic (2)
 
 const HEADER = 3999, CHARS = 4000, STYLE = 4001, LEVELS = 4002, RULER = 4006, BYTES = 4008, SPECIAL = 4010, PLACE = 4063, ACTION = 4082, MARKS = new Set([4056, 4087, 4088, 4089, 4090, 4117]);
 const DEEPEST = 4, KINDS = 8, MARK = 0x2a, NO_FONT = 0xffff; // which PowerPoint writes too
@@ -17,7 +18,7 @@ export function checkText(records: readonly ArtRecord[], texts: Texts, tell: Tel
   if (chars && chars.length % 2) tell('A text has half a character', chars.length);
   const length = chars ? chars.length >> 1 : bytes?.length ?? 0, at = (i: number): number => (chars ? u16(chars, i * 2) : bytes?.[i] ?? 0);
   for (const { type, data } of records) {
-    if (type === STYLE) checkStyle(data, length + 1, texts.fonts, tell);
+    if (type === STYLE) checkStyle(data, length + 1, texts.fonts, tell, texts.weights?.[u32(header.data)]);
     else if (type === LEVELS) checkRuns(new Bytes(data), length + 1, 'The levels of a text', tell, (run) => { if (run.u16() > DEEPEST) tell('A paragraph is on a level that there is not'); });
     else if (type === SPECIAL) checkRuns(new Bytes(data), length + 1, 'The languages of a text', tell, special);
     else if (type === RULER) checkRuler(new Bytes(data), tell);
@@ -38,9 +39,9 @@ class Bytes {
   u32(): number { this.at += 4; return u32(this.data, this.at - 4); }
 }
 
-function checkRuns(data: Bytes, length: number, what: string, tell: Tell, read: (run: Bytes) => void, isAll = true): void {
+function checkRuns(data: Bytes, length: number, what: string, tell: Tell, read: (run: Bytes, end: number) => void, isAll = true): void {
   let end = 0;
-  while (end < length && data.left > 0) { end += data.u32(); read(data); }
+  while (end < length && data.left > 0) { end += data.u32(); read(data, end); }
   if (end !== length || data.at > data.data.length || (isAll && data.left)) tell(`${what} do not add up to it`, `${end} of ${length}, ${data.left} bytes left`);
 }
 
@@ -50,26 +51,37 @@ const special = (run: Bytes): void => {
   if (mask & 0x200) run.skip(run.u32() * 4);
 };
 
-function checkStyle(data: Uint8Array, length: number, fonts: number, tell: Tell): void {
-  const bytes = new Bytes(data);
-  checkRuns(bytes, length, 'The formats of paragraphs', tell, (run) => {
-    if (run.u16() > DEEPEST) tell('A paragraph is on a level that there is not');
+// PowerPoint 2021 takes bold and italic for the opposite of what the style says as soon as a text says either, whatever it says.
+// Of 326 files of PowerPoint 2 do that, and a few more on the mark of an empty text.
+function checkStyle(data: Uint8Array, length: number, fonts: number, tell: Tell, weights?: readonly number[]): void {
+  const bytes = new Bytes(data), levels: { readonly end: number; readonly level: number }[] = [];
+  checkRuns(bytes, length, 'The formats of paragraphs', tell, (run, end) => {
+    const level = run.u16();
+    if (level > DEEPEST) tell('A paragraph is on a level that there is not');
+    levels.push({ end, level });
     paragraph(run, fonts, tell);
   }, false);
-  checkRuns(bytes, length, 'The formats of characters', tell, (run) => character(run, fonts, tell));
+  let start = 0;
+  checkRuns(bytes, length, 'The formats of characters', tell, (run, end) => {
+    const { said, weight } = character(run, fonts, tell), usual = weights?.[levels.find((one) => start < one.end)?.level ?? 0];
+    if (usual !== undefined && start < length - 1 && said & ~(weight ^ usual)) tell('A text says that it is bold or italic, or not, as its style does', `${weight} for ${said} at ${start}`);
+    start = end;
+  });
 }
 
 // How texts of a kind look on each level: kinds that begin as another one does name the level.
-export function checkMasterStyle({ instance: kind, data }: ArtRecord, fonts: number, tell: Tell): void {
-  const bytes = new Bytes(data), levels = bytes.u16();
+export function checkMasterStyle({ instance: kind, data }: ArtRecord, fonts: number, tell: Tell, like: readonly number[] = []): number[] {
+  const bytes = new Bytes(data), levels = bytes.u16(), weights = [...like];
   if (kind > KINDS || kind === 3) tell('A style is for a kind of text that there is not', kind);
   if (levels > DEEPEST + 1) tell('A style has more than five levels', levels);
   for (let level = 0; level < Math.min(levels, DEEPEST + 1); level++) {
     if (kind > 4 && bytes.u16() !== level) tell('A style does not name its levels in order', kind);
     paragraph(bytes, fonts, tell);
-    character(bytes, fonts, tell);
+    const { said, weight } = character(bytes, fonts, tell);
+    weights[level] = ((like[level] ?? weights[level - 1] ?? 0) & ~said) | weight;
   }
   if (bytes.left) tell('A style has another length than what is in it', `${bytes.left} of kind ${kind}`);
+  return weights;
 }
 
 const inside = (value: number, low: number, high: number, what: string, tell: Tell): void => { if (value < low || value > high) tell(`A format has a value that it may not have`, `${what} ${value}`); };
@@ -94,14 +106,15 @@ function paragraph(run: Bytes, fonts: number, tell: Tell): void {
   if (has(21)) inside(run.u16(), 0, 1, 'direction', tell);
 }
 
-function character(run: Bytes, fonts: number, tell: Tell): void {
+function character(run: Bytes, fonts: number, tell: Tell): { readonly said: number; readonly weight: number } {
   const mask = run.u32(), has = (bit: number): boolean => (mask & (2 ** bit)) !== 0;
   if (mask & 0xff100000) tell('A format of characters says something that there is not', mask.toString(16));
-  if (mask & 0xffff) run.u16();
+  const said = mask & 3, weight = mask & 0xffff ? run.u16() & said : 0;
   for (const bit of [16, 21, 22, 23]) if (has(bit)) font(run, fonts, tell);
   if (has(17)) inside(run.i16(), 1, 4000, 'size', tell);
   if (has(18)) color(run, tell);
   if (has(19)) inside(run.i16(), -100, 100, 'the height of characters', tell);
+  return { said, weight };
 }
 
 function checkRuler(ruler: Bytes, tell: Tell): void {

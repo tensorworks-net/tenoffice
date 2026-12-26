@@ -105,9 +105,11 @@ export const writeCharacterFields = (fields: Fields): Uint8Array => write(fields
 // What one says otherwise than the other.
 export const differing = (fields: Fields, from: Fields): Fields => Object.fromEntries(Object.entries(fields).filter(([name, value]) => String(value) !== String(entryOf(from, name))));
 
-// The fields in which properties are that the text says itself: they are written though its master says the same.
+// The fields in which properties are that the text says itself: they are written though its master says the same. Not so bold and
+// italic: PowerPoint 2021 takes either for the opposite of what the master says as soon as it is there, whatever its value (measured
+// with each flag on and off, under styles with it and without; the others go by their value).
 const SAID_BY: Readonly<Record<string, readonly string[]>> = {
-  bold: ['bold'], italic: ['italic'], underline: ['underline'], emboss: ['emboss'], shadow: ['shadow'], effects: ['shadow'], size: ['size'], color: ['color'], fill: ['color'],
+  underline: ['underline'], emboss: ['emboss'], shadow: ['shadow'], effects: ['shadow'], size: ['size'], color: ['color'], fill: ['color'],
   baseline: ['position'], script: ['position'], latin: ['font'], eastAsian: ['eastAsianFont'], symbol: ['symbolFont'],
   align: ['align'], lineSpacing: ['lineSpacing'], spaceBefore: ['spaceBefore'], spaceAfter: ['spaceAfter'], verticalAlign: ['fontAlign'], rtl: ['direction'],
   eastAsianLineBreak: ['charWrap'], wordWrap: ['wordWrap'], hangingPunctuation: ['overflow'],

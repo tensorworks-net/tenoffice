@@ -74,6 +74,8 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 
 - [x] Characters of one and two bytes, line breaks, fields (slide number, date and time in 13 forms and in one's own, header, footer; whether a date is today's is said once for all slides or by the slide), special characters
 - [x] All formatting of characters and paragraphs; only what differs from the master is written
+- [x] Bold and italic are never written where the master says the same: PowerPoint 2021 takes them for the opposite of the master as soon as they are there, whatever
+  their value. Underline, shadow and emboss go by their value (measured with each on and off, in titles, text on four levels and text boxes)
 - [x] The styles of masters by kind of text and level, and the document's
 - [x] Rulers: indents by level, tabs. They are the shape's: where paragraphs differ, older versions get the indents of most of them and the tabs that are used, and the
   DrawingML has them all `[w]`

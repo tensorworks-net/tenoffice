@@ -67,7 +67,7 @@ const REFUSED: Readonly<Record<string, readonly string[]>> = {
   'invoice.xls': ['A table says how long it is'],
   'pivots.xls': ['A table says how long it is'],
   'race.pptx': ['A transition does not say how it goes'],
-  'everything.ppt': ['Comments stand behind something else'],
+  'everything.ppt': ['A text says that it is bold or italic, or not, as its style does', 'Comments stand behind something else'],
   'everything.odp': ['A cell does not say in its own properties what it looks like, and PowerPoint asks no others', 'A formula speaks of logwidth, which only LibreOffice knows'],
   'faces.odp': ['A formula speaks of the width or the height, which PowerPoint takes for more than the box: right and bottom are that', 'A formula is nothing but a number in brackets', 'A path has commands that only LibreOffice knows'],
 };

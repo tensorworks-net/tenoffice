@@ -4,7 +4,7 @@
 import { readCfb, readStream } from '../../src/core/package/cfb.ts';
 import { readZip } from '../../src/core/package/zip.ts';
 import { ART, artRecords, checkDrawing, checkGroup, options, type ArtGroup, type ArtRecord, type ArtShape, type Tell } from './art.ts';
-import { checkMasterStyle, checkText, type Texts } from './ppt-text.ts';
+import { checkMasterStyle, checkText, type Texts, type Weights } from './ppt-text.ts';
 import { i32, u16, u32 } from './values.ts';
 
 export interface Problem { readonly rule: string; readonly detail?: string }
@@ -15,6 +15,7 @@ export const PPT = {
 } as const;
 // Rules of [MS-ODRAW] that PowerPoint does not keep to in about every fourth file.
 const NOT_POWERPOINTS = new Set(['The number of a shape is in the cluster of another drawing']);
+const LIKE: Readonly<Record<number, number>> = { 5: 1, 6: 0, 7: 1, 8: 1 }; // kinds of text that look like another one but for what they say
 const HEAD = 8, SLIDES = 0, MASTERS = 1, NOTES = 2, FIRST_SLIDE = 256, LAST_SLIDE = 0x7fffffff;
 
 export function strictFile(data: Uint8Array): Problem[] {
@@ -150,7 +151,11 @@ class Checker {
       if (own && !on) tell('The notes of a slide are not there', own);
       else if (on && u32(child(on.part, PPT.notesAtom)?.data ?? new Uint8Array(8)) !== id) tell('Notes are of another slide than the one that has them', `${id}`);
     }
-    for (const { part, texts } of [...masters, ...slides, ...notes]) this.#checkPage(part, part.type === PPT.slide ? 'slide' : part.type === PPT.master ? 'master' : 'notes', texts);
+    const styles = (page: ArtRecord): Weights | undefined => {
+      const id = u32(child(page, PPT.slideAtom)?.data ?? new Uint8Array(24), 12), above = masters.find((one) => one.id === id)?.part;
+      return page.type === PPT.master ? this.#checkStyles(page) : above && above !== page ? styles(above) : undefined;
+    };
+    for (const { part, texts } of [...masters, ...slides, ...notes]) this.#checkPage(part, part.type === PPT.slide ? 'slide' : part.type === PPT.master ? 'master' : 'notes', texts, styles(part));
   }
 
   // The parts in a list, each with its texts of the outline.
@@ -184,21 +189,26 @@ class Checker {
     if (master.part.type === PPT.master && layout && !children(master.part, PPT.layout, layout).length) this.#tell('The layout of a slide is not there', layout);
   }
 
-  #checkPage(page: ArtRecord, kind: string, texts: readonly (readonly ArtRecord[])[]): void {
-    const tell = this.#tell, drawing = child(child(page, PPT.drawing), ART.drawing);
+  #checkStyles(page: ArtRecord): Weights {
+    const weights: number[][] = [];
+    for (const style of children(page, PPT.masterStyle)) weights[style.instance] = checkMasterStyle(style, this.#texts.fonts, this.#tell, weights[LIKE[style.instance] ?? -1]);
+    return weights;
+  }
+
+  #checkPage(page: ArtRecord, kind: string, listed: readonly (readonly ArtRecord[])[], weights?: Weights): void {
+    const tell = this.#tell, texts: Texts = { ...this.#texts, weights }, drawing = child(child(page, PPT.drawing), ART.drawing);
     if (!child(page, PPT.scheme, 1)) tell('A page has no colors', kind);
     for (const { data } of children(page, PPT.scheme)) if (data.length !== 32) tell('A scheme does not have eight colors', data.length);
-    for (const style of children(page, PPT.masterStyle)) checkMasterStyle(style, this.#texts.fonts, tell);
     if (!drawing) { tell('A page has no drawing', kind); return; }
     const shapes = this.#group ? checkDrawing(drawing, this.#group, this.#known, tell) : [], used = new Set<number>();
-    for (const text of texts) checkText(text, this.#texts, tell);
-    for (const shape of shapes) this.#checkShape(shape, texts, used, tell);
+    for (const text of listed) checkText(text, texts, tell);
+    for (const shape of shapes) this.#checkShape(shape, listed, texts, used);
     const ids = new Set(shapes.map(({ id }) => id));
     this.#checkTargets(page, ids);
   }
 
-  #checkShape({ record }: ArtShape, texts: readonly (readonly ArtRecord[])[], used: Set<number>, tell: Tell): void {
-    const client = child(record, ART.client), text = child(record, ART.text), anchor = child(record, ART.anchor), at = child(client, PPT.placeholder)?.data, object = child(client, PPT.objectRef)?.data;
+  #checkShape({ record }: ArtShape, listed: readonly (readonly ArtRecord[])[], texts: Texts, used: Set<number>): void {
+    const tell = this.#tell, client = child(record, ART.client), text = child(record, ART.text), anchor = child(record, ART.anchor), at = child(client, PPT.placeholder)?.data, object = child(client, PPT.objectRef)?.data;
     for (const table of record.children) if (TABLES.has(table.type)) {
       checkTwin(table, tell);
       const flow = options(table, () => {}).get(TEXT_FLOW);
@@ -215,8 +225,8 @@ class Checker {
     for (const action of client?.children ?? []) if (action.type === 4082) this.#checkAction(action);
     if (!text) return;
     const reference = child(text, 3998)?.data, index = reference && u32(reference);
-    if (index !== undefined && !texts[index]) tell('A shape has a text of the outline that is not there', index);
-    if (index === undefined) checkText(text.children, this.#texts, tell);
+    if (index !== undefined && !listed[index]) tell('A shape has a text of the outline that is not there', index);
+    if (index === undefined) checkText(text.children, texts, tell);
   }
 
   // What is clicked, or passed over.
