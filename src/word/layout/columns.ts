@@ -87,11 +87,13 @@ function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf = () =
     max[column] = Math.max(max[column]!, needs.max);
     around[column] = Math.max(around[column]!, needs.around);
   };
+  // Columns that no row has a cell in take no room, whatever the rows say is left out there (asked of Word 2021 with a table of one row).
+  const from = Math.min(...cells.map((row) => row[0]?.column ?? 0)), to = Math.max(...cells.map((row) => { const last = row.at(-1); return last ? last.column + last.span : count; }));
   for (const [r, row] of cells.entries()) {
     const { columnsBefore = 0, columnsAfter = 0, widthBefore, widthAfter } = rows[r]!.props;
-    if (columnsBefore) add(0, columnsBefore, widthBefore, NOTHING);
+    if (columnsBefore && from === 0) add(0, columnsBefore, widthBefore, NOTHING);
     for (const [c, { column, span, rows: covered }] of row.entries()) add(column, span, rows[r]!.cells[c]!.props.width, covered ? needsOf(r, c) : NOTHING);
-    if (columnsAfter) add(count - columnsAfter, columnsAfter, widthAfter, NOTHING);
+    if (columnsAfter && to === count) add(count - columnsAfter, columnsAfter, widthAfter, NOTHING);
   }
   const wanted = min.map((least, i) => Math.max(asked[i] ?? max[i]!, least));
   // Then cells across several columns, from row to row.
