@@ -420,3 +420,10 @@ test('text keeps an eighth of an inch from the sides of what floats if the file 
   expect(margin('anchor', 'distL="0" distT="12700"')).toEqual({ top: 1, right: 9, bottom: 0, left: 0 });
   expect([margin('anchor', 'distL="0" distR="0"'), margin('inline', '')]).toEqual([undefined, undefined]);
 });
+
+test('a mark that ends after the last paragraph of a content control makes no other paragraph there', () => {
+  const cell = (after: string) => documentOf(`<w:tbl><w:tr><w:tc><w:sdt><w:sdtPr/><w:sdtContent><w:bookmarkStart w:id="0" w:name="a"/>${p(r('a'))}${after}</w:sdtContent></w:sdt></w:tc></w:tr></w:tbl>`)
+    .body.blocks.flatMap((block) => (block.type === 'table' ? (block as Table).rows[0]!.cells[0]!.content.blocks : [])).map(({ type }) => type);
+  expect(cell('<w:bookmarkEnd w:id="0"/>')).toEqual(['controlStart', 'paragraph', 'bookmarkEnd', 'controlEnd']);
+  expect(cell('<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:bookmarkEnd w:id="0"/>').at(-1)).toBe('paragraph');
+});

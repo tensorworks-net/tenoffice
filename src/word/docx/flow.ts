@@ -5,6 +5,9 @@ import { embedded, isParagraph, paragraph, type Block, type Embed, type Inline, 
 
 export const NONE: Readonly<Record<string, never>> = Object.freeze({});
 
+// Behind the last paragraph of a text, or of a content control that ends with it, these begin no other (0310-docx.docx).
+const ENDS: ReadonlySet<string> = new Set(['controlEnd', 'bookmarkEnd', 'commentEnd', 'permissionEnd', 'moveFromEnd', 'moveToEnd']);
+
 export class Flow {
   readonly #blocks: Block[] = [];
   #content: Inline[] | undefined;          // of the paragraph being read
@@ -58,7 +61,7 @@ export class Flow {
   // A whole text: it ends with a paragraph, which has the markers after it.
   finish(): RichText {
     if (this.#content) this.end(NONE);
-    const blocks = this.#blocks, last = blocks.findLastIndex((block) => block.type !== 'controlEnd');
+    const blocks = this.#blocks, last = blocks.findLastIndex(({ type }) => !ENDS.has(type));
     if (!isParagraph(blocks[last])) blocks.push(paragraph(this.take(), NONE));
     else if (this.#waiting.length) {
       const block = blocks[last] as Paragraph;
