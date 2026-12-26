@@ -50,10 +50,23 @@ export function insertPicture(document: WordDocument, selection: TextSelection, 
 export const insertShape = (document: WordDocument, selection: TextSelection, geometry: string | Geometry, size: { readonly width: number; readonly height: number }, anchor: Partial<Anchor> = {}): TextEdit =>
   insertDrawing(document, selection, shape(geometry, { x: 0, y: 0, ...size }), anchor);
 
+// In a text box or a note Word can have none: there it goes beside that. Nothing happens in a comment.
 export function insertTextBox(document: WordDocument, selection: TextSelection, size: { readonly width: number; readonly height: number }, text: string | RichText = '', anchor: Partial<Anchor> = {}): TextEdit {
   const box = textBox({ x: 0, y: 0, ...size }, text, { fill: { type: 'solid', color: { theme: 'lt1' } }, line: { width: 0.5, fill: { type: 'solid', color: { rgb: '000000' } } } });
-  return insertDrawing(document, selection, box, { wrap: 'square', ...anchor });
+  const at = outsideBoxes(document, selection);
+  return at ? insertDrawing(document, at, box, { wrap: 'square', ...anchor }) : { ops: [], selection };
 }
+
+function outsideBoxes(document: WordDocument, selection: TextSelection): TextSelection | undefined {
+  const { path } = rangeOf(document, selection);
+  if (path[0] === 'comments') return undefined;
+  for (let depth = 2; depth <= path.length; depth++) {
+    const offset = path[depth - 1], above = path.slice(0, depth - 1);
+    if (typeof offset === 'number' && BOXES.has((get(document, [...above, offset]) as InlineDrawing | undefined)?.type ?? '')) return caret(above, offset + 1);
+  }
+  return selection;
+}
+const BOXES: ReadonlySet<string> = new Set(['drawing', 'footnote', 'endnote']);
 
 // ---- which one ----
 

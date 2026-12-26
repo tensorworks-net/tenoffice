@@ -2,12 +2,13 @@
 // links and tracked changes around runs. Markers without a partner, which editing may leave, are not written: Word
 // repairs or refuses files that have them.
 import { equal } from '../../core/equal.ts';
+import type { Drawing } from '../../core/drawing/model.ts';
 import { ShapeNumbers } from '../../core/drawing/ooxml/ids.ts';
 import { append } from '../../core/lists.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps, Revision } from '../../core/text/properties.ts';
 import { isParagraph, plainText, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
-import type { ControlStart, FieldStart, MathEmbed, MoveMarker, Note, Ruby, Table, WordEmbed } from '../model.ts';
+import type { ControlStart, FieldStart, InlineDrawing, MathEmbed, MoveMarker, Note, Ruby, Table, WordEmbed } from '../model.ts';
 import { drawingsIn, embedsIn } from '../walk.ts';
 import { REVISION_KINDS, writeCharacter } from './character.ts';
 import { restoreRaw, type WriteContext } from './context.ts';
@@ -35,6 +36,7 @@ type Part =
   | { readonly type: 'paragraphEnd'; readonly props: ParagraphProps; readonly mark?: CharacterProps };
 
 const NONE: Readonly<Record<string, never>> = Object.freeze({});
+const WITHOUT_BOXES = /\/(?:foot|end)notes|\/comments/;       // the parts
 const RANGES: Readonly<Record<string, string>> = {
   bookmarkStart: 'bookmark', bookmarkEnd: 'bookmark', permissionStart: 'permission', permissionEnd: 'permission', commentStart: 'comment', commentEnd: 'comment',
   moveFromStart: 'moveFrom', moveFromEnd: 'moveFrom', moveToStart: 'moveTo', moveToEnd: 'moveTo',
@@ -156,8 +158,18 @@ export class TextWriter {
       }
       if (embed?.type === 'fieldEnd') return fields.has(inline) ? [{ embed: { type: 'fieldCharacter', kind: 'end' } as Part, props }] : [];
       if ((embed?.type === 'footnote' || embed?.type === 'endnote') && (!this.#shared.note || this.#isInBox)) return [{ text: ` [${saidIn((embed as Note).content)}]`, props: revisionsOf(props) }];
+      if (embed?.type === 'drawing' && (this.#isInBox || WITHOUT_BOXES.test(this.context.source)) && hasText((embed as InlineDrawing).drawing)) return this.#besideText(embed as InlineDrawing, props);
       return [code ? { ...inline, code } : inline];
     });
+  }
+
+  // A shape without its text, and the text beside it: Word ends when there is text in a shape that is in a text box, a note or a comment.
+  #besideText(embed: InlineDrawing, props: CharacterProps): Item[] {
+    const { drawing } = embed, isBox = drawing.type === 'shape' && drawing.textBox, revisions = revisionsOf(props);
+    const texts = [...drawingsIn(drawing)].flatMap((one) => (one.type === 'shape' && one.text ? [one.text] : []));
+    const said = texts.flatMap((text) => [...paragraphsIn(text)]).filter(({ content }) => content.length).flatMap(({ content }): Item[] =>
+      [...this.#expand(content, wholeFields([{ type: 'paragraph', props: NONE, content }])), { text: '\v', props: NONE }]);
+    return [...(isBox ? [] : [{ embed: { ...embed, drawing: withoutText(drawing) } as InlineDrawing, props }]), ...said.map((item) => ({ ...item, props: { ...item.props, ...revisions } }))];
   }
 
   #codeOf({ blocks }: RichText): Item[] {
@@ -393,6 +405,19 @@ function* instructionItems(instruction: string, props: CharacterProps): Generato
 
 const SPECIAL = /([\t\n\v\f\x0e\u00ad\u2011]|[\uf000-\uf0ff]+)/;
 // What a note says that stands where Word knows none: in another one, in a comment or in a text box.
+const hasText = (drawing: Drawing): boolean => [...drawingsIn(drawing)].some((one) => one.type === 'shape' && one.text !== undefined);
+function withoutText(drawing: Drawing): Drawing {
+  if (drawing.type === 'group') return { ...drawing, children: drawing.children.map(withoutText) };
+  if (drawing.type !== 'shape') return drawing;
+  const { text: _, textFlow: _flow, ...rest } = drawing;
+  return rest;
+}
+function* paragraphsIn({ blocks }: RichText): Generator<Paragraph> {
+  for (const block of blocks) {
+    if (isParagraph(block)) yield block;
+    else if (block.type === 'table') for (const { cells } of (block as Table).rows) for (const { content } of cells) yield* paragraphsIn(content);
+  }
+}
 const saidIn = (text: RichText): string => plainText(text, (embed) => ('content' in embed ? ` [${saidIn(embed.content as RichText)}]` : '')).replace(/\s+/g, ' ').trim();
 const revisionsOf = ({ inserted, deleted }: CharacterProps): CharacterProps => ({ ...(inserted && { inserted }), ...(deleted && { deleted }) });
 

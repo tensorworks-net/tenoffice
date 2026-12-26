@@ -324,7 +324,7 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
 };
 
 // One of all commands there are, or of those named.
-export const COMMAND_NAMES = Object.keys(COMMANDS);
+export const COMMAND_NAMES: readonly string[] = Object.keys(COMMANDS);
 export function randomEdit(document: Presentation, roll: Dice, environment?: SlideEnvironment, among = COMMAND_NAMES): { readonly name: string; readonly detail?: string; readonly edit: Edit<unknown> } | undefined {
   const name = pick(roll, among);
   if (!document.slides.length) return { name: 'addSlide', edit: slides.addSlide(document, slides.selectSlides()) };

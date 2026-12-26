@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { get } from '../../core/document/op.ts';
 import { resize, rotate, setLook } from '../../core/drawing/edit/index.ts';
 import { embedded, paragraph, run } from '../../core/text/text.ts';
-import type { Anchor, InlineDrawing, WordDocument } from '../model.ts';
+import type { Anchor, InlineDrawing, Note, WordDocument } from '../model.ts';
 import { deleteDrawings, inText, insertPicture, insertShape, insertTextBox, moveDrawing, reorder, selectedDrawing, setWrapping } from './drawings.ts';
 import { at, document, done, shown, table } from './testing.ts';
 import { applyAll } from '../../core/document/op.ts';
@@ -33,6 +33,14 @@ test('a picture is as large as it says, or as there is room for', () => {
 test('the same picture twice is one file', () => {
   const start = document('ab'), media = { type: 'image/png', data: png(10, 10) }, once = done(start, insertPicture(start, at(start, 'a|b'), media));
   expect(Object.keys(done(once.document, insertPicture(once.document, once.selection, { ...media, data: png(10, 10) })).document.media)).toHaveLength(1);
+});
+
+test('a text box is not put into another one, nor into a note', () => {
+  const size = { width: 30, height: 30 }, first = done(one, insertTextBox(one, at(one, '|ef'), size, 'x')), inside = { path: ['body', 6, 'drawing', 'text'], offset: 1 };
+  const { document: both } = done(first.document, insertTextBox(first.document, { anchor: inside, focus: inside }, size, 'y'));
+  expect([6, 7].map((i) => embed(both, ['body', i]).drawing)).toMatchObject([{ text: { blocks: [{ content: [{ text: 'x' }] }] } }, { text: { blocks: [{ content: [{ text: 'y' }] }] } }]);
+  const noted = document([paragraph([run('ab'), embedded({ type: 'footnote', content: document('n').body } as Note), run('c')])]), there = { path: ['body', 2, 'content'], offset: 1 };
+  expect(shown(done(noted, insertTextBox(noted, { anchor: there, focus: there }, size, 'y')).document)).toBe('ab<footnote><drawing>c');
 });
 
 test('shapes float, above those that are there', () => {

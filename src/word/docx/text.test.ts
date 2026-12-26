@@ -239,6 +239,18 @@ test('and so does what a note in a text box says, but not one beside the box', (
   expect(partOf(document, '/word/footnotes.xml')).not.toContain('inside');
 });
 
+// Word 2021 ends when it opens a document with one.
+test('no shape in a text box or a note has text: the words are beside it', () => {
+  const inline = (embed: object): Inline => ({ embed: embed as WordEmbed, props: {} }), frame = { x: 0, y: 0, width: 100, height: 50 };
+  const shape = (id: string, words: Inline[], more = {}): Inline => inline({ type: 'drawing', drawing: { type: 'shape', id, name: 'S', frame, text: { blocks: [paragraph(words), paragraph('and')] }, ...more } });
+  const star = shape('2', [run('b', { bold: true })], { geometry: { preset: 'star5' } }), box = shape('3', [run('c'), shape('4', [run('d')])], { textBox: true });
+  const said = (text: string): string[] => text.match(/<w:t[ >][^<]*<\/w:t>|<w:b\/>|<w:br\/>|prst="\w+"|<w:txbxContent>|<\/w:txbxContent>/g) ?? [];
+  const inner = ['prst="star5"', '<w:b/>', '<w:t>b</w:t>', '<w:br/>', '<w:t>and</w:t>', '<w:br/>', '<w:t>c</w:t>', 'prst="rect"', '<w:t>d</w:t>', '<w:br/>', '<w:t>and</w:t>', '<w:br/>', '<w:br/>', '<w:t>and</w:t>', '<w:br/>'];
+  const document = createDocument({ blocks: [paragraph([shape('1', [run('a'), star, box], { textBox: true }), inline({ type: 'footnote', content: { blocks: [paragraph([star, box])] } })])] });
+  expect(said(bodyOf(document))).toEqual(['prst="rect"', '<w:txbxContent>', '<w:t>a</w:t>', ...inner, '<w:t>and</w:t>', '</w:txbxContent>']);
+  expect(said(partOf(document, '/word/footnotes.xml'))).toEqual(inner);
+});
+
 test('comments, with who answers whom', () => {
   const comment = (id: number, paragraph: string, text: string): string => `<w:comment w:id="${id}" w:author="A" w:initials="a"><w:p w14:paraId="${paragraph}">${r(text)}</w:p></w:comment>`;
   const extended = '<w15:commentsEx><w15:commentEx w15:paraId="00000001" w15:done="1"/><w15:commentEx w15:paraId="00000002" w15:paraIdParent="00000001" w15:done="0"/></w15:commentsEx>';

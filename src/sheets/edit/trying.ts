@@ -282,8 +282,9 @@ export interface Tried {
   readonly time: number;                   // ms of computing, which other programs on the same machine do not lengthen
 }
 
-export function anyCommand(book: Workbook, dice: Dice): Tried {
-  const name = pick(dice, Object.keys(COMMANDS)), on = anySelection(book, dice), calculation = dice(3) ? new Calculation(book) : undefined;
+export const COMMAND_NAMES: readonly string[] = Object.keys(COMMANDS);
+export function anyCommand(book: Workbook, dice: Dice, among = COMMAND_NAMES): Tried {
+  const name = pick(dice, among), on = anySelection(book, dice), calculation = dice(3) ? new Calculation(book) : undefined;
   calculation?.calculate();
   const label = `${name} on ${book.sheets[on.path[1] as number]!.name}!${on.ranges}`, start = process.cpuUsage();
   try {

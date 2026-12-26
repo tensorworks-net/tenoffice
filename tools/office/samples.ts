@@ -2,8 +2,9 @@
 // and real documents after random edits. Those have no macros, no objects and nothing that they would load from elsewhere,
 // for they are opened on somebody's own computer.
 //
-//   ./dev light node --conditions=source tools/office/samples.ts <directory> [--edited 6 (of each format)] [--steps 12] [--seed 1] [--only edited|made] [--changed] [--trace <id>]
+//   ./dev light node --conditions=source tools/office/samples.ts <directory> [--edited 6 (of each format)] [--steps 12] [--seed 1] [--only edited|made|commands] [--changed] [--trace <id>]
 //
+// --only commands: the largest example after each kind of edit by itself, done --steps times.
 // --changed: only the examples that are written otherwise than when Office last opened them (test/office/seen). Whether Office still
 // opens those no test can say.
 import './steady.ts';
@@ -16,10 +17,10 @@ import { applyAll } from '../../src/core/document/op.ts';
 import * as sheets from '../../src/sheets/index.ts';
 import { repair as repairWorkbook } from '../../src/sheets/edit/check.ts';
 import { random } from '../../src/sheets/edit/testing.ts';
-import { anyCommand } from '../../src/sheets/edit/trying.ts';
+import { anyCommand, COMMAND_NAMES as SHEET_COMMANDS } from '../../src/sheets/edit/trying.ts';
 import * as slides from '../../src/slides/index.ts';
 import { repair as repairSlides } from '../../src/slides/edit/index.ts';
-import { randomEdit } from '../../src/slides/edit/testing.ts';
+import { COMMAND_NAMES as SLIDE_COMMANDS, randomEdit } from '../../src/slides/edit/testing.ts';
 import * as word from '../../src/word/index.ts';
 import { COMMANDS } from '../../src/word/edit/fuzzing.ts';
 import { repair as repairWord, tracked, type TextSelection } from '../../src/word/edit/index.ts';
@@ -43,7 +44,7 @@ const steps = Number(values.steps), seed = Number(values.seed);
 
 // ---- made here ----
 
-if (values.only !== 'edited') {
+if (!values.only || values.only === 'made') {
   const { sheetOfSales } = await import('../../examples/sheets/export.ts');
   for (const [name, document] of Object.entries(examples.documents())) for (const format of examples.WORD) save(`made-${name}.${format}`, await word.write(document, format));
   for (const [name, book] of Object.entries({ ...examples.workbooks(), ...(!values.changed && { sales: sheetOfSales() }) })) for (const format of examples.SHEETS) save(`made-${name}.${format}`, await sheets.write(book, format));
@@ -58,10 +59,10 @@ const RISKY = /vbaProject|activeX|oleObject|embeddings\/|externalLink|attachedTe
 const isHarmless = (data: Uint8Array): boolean => !RISKY.test(Buffer.from(data).toString('latin1')) && !RISKY.test(Buffer.from(data).toString('utf16le'));
 const HOME: TextSelection = { anchor: { path: ['body'], offset: 0 }, focus: { path: ['body'], offset: 0 } };
 
-async function edited(app: 'word' | 'sheets' | 'slides', format: string, data: Uint8Array, name: string, i: number, onState?: (label: string, write: () => Promise<Uint8Array>) => Promise<void>): Promise<{ readonly plain: Uint8Array; readonly data: Uint8Array; readonly done: string }> {
+async function edited(app: 'word' | 'sheets' | 'slides', format: string, data: Uint8Array, name: string, i: number, among?: readonly string[], onState?: (label: string, write: () => Promise<Uint8Array>) => Promise<void>): Promise<{ readonly plain: Uint8Array; readonly data: Uint8Array; readonly done: string }> {
   const done: string[] = [];
   if (app === 'word') {
-    const read = await word.read(data, { name }), roll = dice(seed * 1000 + i), names = Object.keys(COMMANDS), who = { author: 'A', date: '2026-01-01T00:00:00Z' };
+    const read = await word.read(data, { name }), roll = dice(seed * 1000 + i), names = among ?? Object.keys(COMMANDS), who = { author: 'A', date: '2026-01-01T00:00:00Z' };
     let document = applyAll(read, repairWord(read)), selection = HOME;
     for (let step = 0; step < steps * 2; step++) {
       const command = step % 2 ? names[roll(names.length)]! : 'anywhere', edit = COMMANDS[command]!(document, selection, roll), recorded = i % 2 ? tracked(document, selection, edit, who) : edit;
@@ -78,7 +79,7 @@ async function edited(app: 'word' | 'sheets' | 'slides', format: string, data: U
     const read = await sheets.read(data, { name }), roll = random(seed * 1000 + i);
     let book = applyAll(read, repairWorkbook(read));
     for (let step = 0; step < steps; step++) {
-      const { label, result } = anyCommand(book, roll);
+      const { label, result } = anyCommand(book, roll, among);
       if (!result.ops.length) continue;
       book = applyAll(book, result.ops);
       done.push(label);
@@ -90,7 +91,7 @@ async function edited(app: 'word' | 'sheets' | 'slides', format: string, data: U
   const read = await slides.read(data, { name }), roll = dice(seed * 1000 + i);
   let deck = applyAll(read, repairSlides(read));
   for (let step = 0; step < steps; step++) {
-    const made = randomEdit(deck, roll, { fonts });
+    const made = randomEdit(deck, roll, { fonts }, among);
     if (!made?.edit.ops.length) continue;
     deck = applyAll(deck, made.edit.ops);
     const label = made.detail ? `${made.name}.${made.detail}` : made.name, state = deck;
@@ -101,7 +102,7 @@ async function edited(app: 'word' | 'sheets' | 'slides', format: string, data: U
 }
 
 const documents = (await corpus()).filter(({ password, flags, size, path }) => password === undefined && !flags.includes('encrypted') && size < 300_000 && size > 8000 && !STRANGE.test(path)).sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1));
-if (values.only !== 'made') for (const [app, formats] of [['word', ['docx', 'doc']], ['sheets', ['xlsx', 'xls']], ['slides', ['pptx', 'ppt']]] as const) for (const format of formats) {
+if (!values.only || values.only === 'edited') for (const [app, formats] of [['word', ['docx', 'doc']], ['sheets', ['xlsx', 'xls']], ['slides', ['pptx', 'ppt']]] as const) for (const format of formats) {
   const all = documents.filter((file) => file.format === format), count = Number(values.edited);
   for (let at = (seed * 97) % 200, made = 0; made < count && at < all.length; at += Math.max(1, Math.floor(all.length / (count * 5)))) {
     const { path, sha256 } = all[at]!, id = sha256.slice(0, 8), source = new Uint8Array(readFileSync(join(LAB, 'corpus', path)));
@@ -110,7 +111,7 @@ if (values.only !== 'made') for (const [app, formats] of [['word', ['docx', 'doc
       // With --trace <id> only that one is saved, but as it is after each edit: to find the one that does harm.
       const isTraced = values.trace !== '' && id.startsWith(values.trace);
       let state = 0;
-      const { plain, data, done } = await edited(app, format, source, path, made, isTraced ? async (label, write) => save(`state-${id}-${String(++state).padStart(3, '0')}.${format}`, await write(), label) : undefined);
+      const { plain, data, done } = await edited(app, format, source, path, made, undefined, isTraced ? async (label, write) => save(`state-${id}-${String(++state).padStart(3, '0')}.${format}`, await write(), label) : undefined);
       if (!isHarmless(data)) continue;
       if (values.trace && !isTraced) { made++; continue; }
       save(`edited-${id}.${format}`, data, `${path}: ${done}`);
@@ -119,6 +120,23 @@ if (values.only !== 'made') for (const [app, formats] of [['word', ['docx', 'doc
     } catch (error) {
       console.log(`${path}: ${String(error).slice(0, 200)}`);
     }
+  }
+}
+
+// ---- each edit by itself ----
+
+if (values.only === 'commands') {
+  const [article, deck] = [examples.documents()['everything']!, examples.presentations()['everything']!], books = Object.entries(examples.workbooks()).filter(([name]) => ['report', 'pivots', 'timesheet'].includes(name));
+  const all = [
+    ['word', await word.write(article, 'docx'), ['docx', 'doc'], Object.keys(COMMANDS), ''],
+    ...await Promise.all(books.map(async ([name, book]) => ['sheets', await sheets.write(book, 'xlsx'), ['xlsx', 'xls'], SHEET_COMMANDS, `-${name}`] as const)),
+    ['slides', await slides.write(deck, 'pptx'), ['pptx', 'ppt'], SLIDE_COMMANDS, ''],
+  ] as const;
+  for (const [app, data, formats, names, of] of all) for (const [i, name] of names.entries()) for (const format of formats) {
+    try {
+      const { data: written, done } = await edited(app, format, data, 'everything', i, [name]);
+      if (done) save(`${name}${of}.${format}`, written, done);
+    } catch (error) { console.log(`${name}${of}.${format}: ${String(error).slice(0, 200)}`); }
   }
 }
 writeFileSync(join(target, 'samples.json'), JSON.stringify(said, null, 1));

@@ -33,6 +33,11 @@ function checkDocx(read: Read, tell: Tell): void {
   for (const [name, text] of read(/^word\/[^/]*\.xml$/)) for (const [shape] of text.matchAll(/<wps:spPr(?: [^>]*)?(?:\/>|>.*?<\/wps:spPr>)/gs)) {
     if (!/<a:(?:prst|cust)Geom[ >]/.test(shape)) tell('A shape has no outline', name);
   }
+  for (const [name, text] of read(/^word\/[^/]*\.xml$/)) {
+    const boxes = text.matchAll(/<w:txbxContent[ >]|<\/w:txbxContent>/g);
+    let depth = /\/(?:footnotes|endnotes|comments)\.xml$/.test(name) ? 1 : 0;
+    for (const [tag] of boxes) if ((depth += tag.startsWith('</') ? -1 : 1) > 1) { tell('A shape in a text box, a note or a comment has text of its own', name); break; }
+  }
   for (const [name, text] of read(/^word\/[^/]*\.xml$/)) for (const [link] of text.matchAll(/<w:hyperlink(?: [^>]*)?>.*?<\/w:hyperlink>/gs)) {
     let open = 0;
     for (const [, kind] of link.matchAll(/fldCharType="(begin|separate|end)"/g)) {
