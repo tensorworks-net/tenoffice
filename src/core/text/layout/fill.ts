@@ -34,6 +34,7 @@ export interface Filled {
 // For what is lost in adding up.
 export const TOLERANCE = 0.02;
 const DEFAULT_TAB = 36;
+const BEHIND = 1e-3;                       // so far behind the text a tab stop is not reached yet: Word goes to one 0.018 away
 const FEW_LETTERS = 32;                    // a power of two
 const LONG_REST = 2000;                    // letters, which are more than a line however small they are
 const LONGEST_WORD = 150;                  // that a dictionary is asked about
@@ -419,12 +420,12 @@ export class Filler {
   // go on after the last that is set.
   stopAfter(x: number, first = true): TabStop {
     const { stops, paragraph } = this;
-    const set = stops.find(({ at }) => at > x + TOLERANCE);
-    const indent = paragraph.indentStart ?? 0, hangs = first && (paragraph.indentFirst ?? 0) < 0 && indent > x + TOLERANCE;
+    const set = stops.find(({ at }) => at > x + BEHIND);
+    const indent = paragraph.indentStart ?? 0, hangs = first && (paragraph.indentFirst ?? 0) < 0 && indent > x + BEHIND;
     if (hangs && (!set || indent <= set.at)) return { at: indent };
     if (set) return set;
     const size = paragraph.defaultTabSize || DEFAULT_TAB;
-    return { at: (Math.floor((x + TOLERANCE) / size) + 1) * size };
+    return { at: (Math.floor((x + BEHIND) / size) + 1) * size };
   }
 
   // How wide the text up to the next tab or the end of the line is, or up to a place in it.

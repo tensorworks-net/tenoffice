@@ -68,7 +68,8 @@ export interface Flowed {
   readonly stop?: Stop;
   readonly tables: readonly Cursor[];      // floating ones that go on elsewhere while the text went on beside them
   readonly above: Above;                   // what text right below has to know
-  readonly bottom: number;                 // of the last paragraph, without the space below it
+  readonly bottom: number;                 // of the last paragraph, without the space below it,
+  readonly hanging: number;                // and how much of that may be beyond the end of the room
   readonly around?: readonly Obstacle[];   // what of it floats and has text beside it
 }
 export type Stop = 'full' | 'page' | 'column';
@@ -103,6 +104,7 @@ interface Lines {
 
 interface Mark {
   readonly y: number;
+  readonly hanging: number;
   readonly above: Above;
   readonly floats: number;
   readonly notes: number;
@@ -119,7 +121,8 @@ class Flow {
   readonly #floats: FloatFragment[] = [];
   readonly #tables: Cursor[] = [];         // floating ones that are not done
   readonly #marks: Mark[] = [];            // the state before each block, to go back to
-  #y = 0;                                  // the bottom of what has been placed
+  #y = 0;                                  // the bottom of what has been placed,
+  #hanging = 0;                            // and how much of it need not go in
   #above: Above;
   #reach = 0;
   #started = false;                        // something that takes up room has been placed
@@ -152,9 +155,13 @@ class Flow {
   // Places a block, or several that belong together. Gives how many, or what came out if this was the last here.
   #place(index: number, format: BlockFormat): number | Flowed | 'again' {
     const from = index === this.#from.block ? this.#from : { block: index };
-    this.#marks.push({ y: this.#y, above: this.#above, floats: this.#floats.length, notes: this.#room.notes?.count ?? 0,
+    this.#marks.push({ y: this.#y, hanging: this.#hanging, above: this.#above, floats: this.#floats.length, notes: this.#room.notes?.count ?? 0,
       obstacles: this.#room.obstacles.count, tables: this.#tables.length });
-    if (format.kind === 'empty') return this.#empty();
+    if (format.kind === 'empty') {
+      const { paragraph } = this.#above, { style } = format;
+      if (paragraph && style !== undefined && style !== paragraph.style) this.#above = { ...this.#above, paragraph: { ...paragraph, style } };
+      return this.#empty();
+    }
     if (format.kind === 'paragraph' && format.frame && this.#leavesText(format.frame)) return this.#frame(index, format, format.frame);
     if (format.kind === 'paragraph' && (this.#endsCell(index, format) || (this.#blocks.at(-1)?.type === 'paragraph' && this.#endsSection(index, format)))) return 1;
     if (this.#breaksBefore(format, from)) return this.#done({ block: index }, 'page');
@@ -249,7 +256,7 @@ class Flow {
     if (rows !== undefined) at--;
     if (at === first && (!this.#room.occupied || this.#from.offset !== undefined || this.#from.row !== undefined)) at = index;
     const mark = this.#marks[at - first]!;
-    this.#y = mark.y;
+    [this.#y, this.#hanging] = [mark.y, mark.hanging];
     this.#above = mark.above;
     this.#blocks.length = at - first;
     this.#floats.length = mark.floats;
@@ -292,6 +299,7 @@ class Flow {
       blocks: this.#blocks, floats: this.#floats,
     };
     return { fragment, reach: this.#reach, tables: this.#tables, above: this.#above, bottom: Math.max(this.#y, lowest),
+      hanging: lowest > this.#y ? 0 : this.#hanging,
       ...(next && { next, stop }) };
   }
 
@@ -363,7 +371,7 @@ class Flow {
       ...(joinsAbove && { joinsAbove, gapAbove: gap }), ...(joinsBelow && ended && !stop && { joinsBelow }),
       ...(context.addsBelowBoxes && (borders ?? format.shading) && ended && !joinsBelow && added && { outside: added }),
     };
-    this.#y = bottom;
+    [this.#y, this.#hanging] = [bottom, nothing ? 0 : this.#hangs(last, ended ? below : 0)];
     this.#above = { after: format.after, lines: added, paragraph: format };
     if (ended) return { fragment, ...(stop && breaks && { stop }) };
     return { fragment, next: { block: index, offset: lines[count]!.start }, stop: stop ?? 'full' };
@@ -422,15 +430,13 @@ class Flow {
 
   // How many lines go in, up to which one, and what else ends them here. A line with nothing but a page break needs no
   // room, nor does the mark of a section break right after a table: no page is made for them.
-  // What a multiple of the line height or a grid adds below the last line on a page need not go in, unless there are notes below
-  // (word-stops-text2.docx PB7e, word-stops-text3.docx PB7h).
   #fit(index: number, format: ParagraphFormat, { layout: { lines }, first, origin }: Lines, continued: boolean, textTop: number,
     below: number): { count: number; stop?: Stop } {
     const { notes, height, breaks, context } = this.#room, marks: number[] = [];
     let count = first;
     for (; count < lines.length; count++) {
       const line = lines[count]!, ended = count === lines.length - 1 ? below : 0, referred = notes ? this.#notesOn(index, format, line) : [];
-      const hanging = this.#room.isCell || notes?.isUsed || referred.length ? 0 : line.added ?? 0, bottom = textTop + line.top - origin + line.height + (ended || -hanging);
+      const bottom = textTop + line.top - origin + line.height + ended - (referred.length ? 0 : this.#hangs(line, ended));
       marks.push(notes?.count ?? 0);
       const ending = breaks && breaksHere(line), afterTable = lines.length === 1 && this.#blocks.at(-1)?.type === 'table'
         && format.props.section !== undefined;
@@ -444,6 +450,10 @@ class Flow {
     if (kept < count) notes?.back(marks[kept - first]!);
     return { count: kept };
   }
+
+  // What a multiple of the line height or a grid adds below the last line on a page need not go in, unless there is something
+  // below: a border, or notes (word-stops-text2.docx PB7e, word-stops-text3.docx PB7h).
+  #hangs({ added = 0 }: Line, below: number): number { return below || this.#room.isCell || this.#room.notes?.isUsed ? 0 : added; }
 
   #notesOn(block: number, format: ParagraphFormat, line: Line): NoteReference[] {
     return format.notes.filter(({ offset }) => offset >= line.start && offset < line.end)
@@ -576,12 +586,12 @@ class Flow {
       down = lower - y;
     }
     const laid = layTable({
-      measured, from, facts, context, height: Math.min(height - down, limit), forced: !this.#occupied,
+      measured, from, facts, context, height: Math.min(height - down, limit), page: height, forced: !this.#occupied,
       repeatsHeaders: this.#repeatsHeaders, ...(enough && this.#nothingBelow(down) && { enough: enough.height - down }),
       ...(notes && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), down + bottom, forced) }),
     });
     if (!laid) return 'over';
-    this.#y = down + laid.height;
+    [this.#y, this.#hanging] = [down + laid.height, 0];
     this.#above = { after: laid.next ? 0 : format.props.spaceAfter ?? 0 };
     return {
       fragment: { type: 'table', format, grid: measured.grid, x: left, y: down, width: measured.width, height: laid.height,
@@ -612,7 +622,7 @@ class Flow {
     const top = this.#below, lines = tableLines(format, context.source.formatter.sheet.colors).down(0);
     const surroundings = this.#surroundings({ x, y: y + top, width, height: 0 }), { page } = surroundings;
     const lay = (limit: number, down = 0) => layTable({
-      measured, from, facts, context, height: limit, forced: !inText || !this.#occupied, repeatsHeaders: this.#repeatsHeaders,
+      measured, from, facts, context, height: limit, page: height, forced: !inText || !this.#occupied, repeatsHeaders: this.#repeatsHeaders,
       ...(notes && Number.isFinite(limit)
         && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), inText ? down + bottom : 0,
           forced || limit === ENDLESS) }),

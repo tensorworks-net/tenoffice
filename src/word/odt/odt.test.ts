@@ -310,6 +310,25 @@ test('the shadow of a paragraph, and that changes are not to be shown', async ()
   expect([back.settings, back.styles]).toEqual([document.settings, document.styles]);
 });
 
+test('metadata in RDF is kept if it says something; signatures are left out, and that is said', async () => {
+  const about = (more: string): string => `<rdf:RDF xmlns:rdf="r"><rdf:Description rdf:about="content.xml"><rdf:type rdf:resource="http://docs.oasis-open.org/ns/office/1.2/meta/odf#ContentFile"/></rdf:Description>${more}</rdf:RDF>`;
+  const saved = async (parts: Readonly<Record<string, string>>): Promise<readonly [names: string[], warnings: string[]]> => {
+    const files = [...readZip(await odt.write!(createDocument([paragraph('a')])))].map(([name, entry]) => ({ name, data: entry.read() })), said: string[] = [];
+    const document = await odt.read!(writeZip([...files, ...Object.entries(parts).map(([name, content]) => ({ name, data: new TextEncoder().encode(content) }))]));
+    const names = [...readZip(await odt.write!(document, { onWarning: ({ message }) => { said.push(message); } })).keys()];
+    return [Object.keys(parts).filter((name) => names.includes(name)), said];
+  };
+  expect(await saved({ 'manifest.rdf': about(''), 'Thumbnails/thumbnail.png': 'x' })).toEqual([[], []]);
+  expect(await saved({ 'manifest.rdf': about('<rdf:Description rdf:about="mine.rdf"/>'), 'mine.rdf': '<a/>' })).toEqual([['manifest.rdf', 'mine.rdf'], []]);
+  expect(await saved({ 'mine.rdf': '<a about="content.xml#p1"/>', 'META-INF/documentsignatures.xml': '<a/>' })).toEqual([['mine.rdf'], [expect.stringContaining('signatures'), expect.stringContaining('RDF')]]);
+});
+
+test('text goes the way of its page, and what is of another vocabulary is no part of it', async () => {
+  const document = await flat('<text:p>a<script>b</script><h:script xmlns:h="http://www.w3.org/1999/xhtml">c</h:script></text:p>', { automatic: '<style:page-layout style:name="p"><style:page-layout-properties style:writing-mode="rl-tb" fo:margin-left="1in" fo:margin-right="2in" loext:margin-gutter="1in"/></style:page-layout>', masters: '<style:master-page style:name="Standard" style:page-layout-name="p"/>' });
+  for (const { section } of [document, await again(document)]) expect(section).toMatchObject({ marginLeft: 72, marginRight: 72, gutter: 72 }); // the gutter is where lines begin
+  expect([plainText(document.body), document.defaults.paragraph.rtl, (await again(document)).defaults.paragraph.rtl]).toEqual(['a', true, true]);
+});
+
 test('a frame without a width is as wide as its text', async () => {
   const frame = (more: string, box = '') => `<text:p><draw:frame text:anchor-type="paragraph" ${more}><draw:text-box fo:min-height="10pt" ${box}><text:p>a</text:p></draw:text-box></draw:frame></text:p>`;
   const document = await flat(frame('fo:min-width="20pt"') + frame('', 'fo:min-width="20pt"') + frame('svg:width="20pt"'));

@@ -53,24 +53,6 @@ export function isBeyondTree({ root, builds = [] }: Timing, texts: AnimationCont
   return builds.some(({ type }) => type === 'graphic') || (root !== undefined && isBeyond(root));
 }
 
-// Animations can outlive the shapes that they were for. Then they end here, with all that has nothing left to do.
-export function livingTiming({ root, builds, ...rest }: Timing, shapes: AnimationContext['shapes']): Timing | undefined {
-  const tree = root && withoutGone(root, shapes), left = builds?.filter(({ shape }) => shapes.has(shape));
-  return tree || left?.length ? { ...rest, ...(tree && { root: tree }), ...(left?.length && { builds: left }) } : undefined;
-}
-
-function withoutGone(node: TimeNode, shapes: AnimationContext['shapes']): TimeNode | undefined {
-  const isGone = (target: TimeTarget | undefined): boolean => target?.shape !== undefined && !shapes.has(target.shape);
-  if (isGone(node.target) || node.start?.some(({ target }) => isGone(target))) return undefined;
-  const kept = (list: readonly TimeNode[]): readonly TimeNode[] => {
-    const left = list.map((child) => withoutGone(child, shapes));
-    return left.every((child, i) => child === list[i]) ? list : left.filter((child) => child !== undefined);
-  };
-  const { children, followers } = node, left = children && kept(children), after = followers && kept(followers);
-  if (left === children && after === followers) return node;
-  return left?.length || !children?.length ? { ...node, ...(left && { children: left }), ...(after && { followers: after }) } : undefined;
-}
-
 const EVER = -1;
 const time = (value: number | 'indefinite' | undefined): number => (value === 'indefinite' ? EVER : Math.round((value ?? 0) * 1000));
 

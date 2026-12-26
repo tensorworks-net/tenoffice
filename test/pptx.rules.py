@@ -149,9 +149,9 @@ def sheet(name, root):
     if twice((one.tag, one.get('spid'), one.get('grpId')) for one in all_of(root, f'{SEEN}/p:bldLst/*')): yield 'two builds of one shape', name
     if twice(one.get('id') for one in all_of(root, f'{SEEN}//p:cTn[@id]')): yield 'two times of one id', name
     if len(all_of(root, 'p:transition | mc:AlternateContent[.//p:transition]')) > 1: yield 'two transitions', name
-    # 4294967295 is what PowerPoint gives all that have no place on the layout.
-    kinds = [(one.get('type', 'obj'), one.get('idx', '0')) for one in all_of(root, 'p:cSld/p:spTree//p:nvPr/p:ph') if one.get('idx') != '4294967295']
-    if name.startswith('ppt/slides/') and twice(kinds): yield 'two placeholders for one place', name
+    # PowerPoint itself saves two contents for one place, but never two titles.
+    titles = [one for one in all_of(root, 'p:cSld/p:spTree//p:nvPr/p:ph') if one.get('type') in ('title', 'ctrTitle')]
+    if name.startswith('ppt/slides/') and len(titles) > 1: yield 'two titles', name
 
 def tables(name, root):
     for table in root.iter('{%s}tbl' % NS['a']):

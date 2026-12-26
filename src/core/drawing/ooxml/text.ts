@@ -285,7 +285,7 @@ const readBullet = (element: XmlElement, context: ReadContext): Bullet =>
 
 function* writeBulletParts({ type, text, scheme, start, picture, font, fontLook, color, size }: Bullet, context: WriteContext): Generator<XmlElement> {
   if (color) yield color === 'text' ? xml('a:buClrTx') : xml('a:buClr', null, writeColor(color));
-  if (size) yield 'points' in size ? xml('a:buSzPts', { val: toHundredths(size.points) }) : size.relative === 1 ? xml('a:buSzTx') : xml('a:buSzPct', { val: toFraction(size.relative) });
+  if (size) yield 'points' in size ? xml('a:buSzPts', { val: toHundredths(size.points) }) : size.relative === 1 ? xml('a:buSzTx') : xml('a:buSzPct', { val: toFraction(Math.min(4, Math.max(0.25, size.relative))) });
   if (font !== undefined) yield font ? writeFace('a:buFont', font, fontLook) : xml('a:buFontTx');
   if (type === 'none') yield xml('a:buNone');
   if (type === 'number') yield xml('a:buAutoNum', { type: scheme ?? 'arabicPeriod', startAt: start });

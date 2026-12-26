@@ -66,11 +66,11 @@ function textEqualTo(target: string, begins: boolean): Criterion {
 
 export const hasWildcards = (text: string): boolean => /[*?~]/.test(text);
 
-// ? is any character, * any number of them, and ~ takes that meaning from the ?, * or ~ behind it. Before others it is itself.
+// ? is any character, * any number of them, and ~ takes that meaning from the character behind it, or means nothing.
 export function wildcards(text: string, whole = true): RegExp {
-  const [first = '', ...others] = (text.match(/~[*?~]|./gsu) ?? []).reduce<string[]>((parts, char) => {
+  const [first = '', ...others] = (text.match(/~.?|[^~]/gsu) ?? []).reduce<string[]>((parts, char) => {
     if (char === '*') return [...parts, ''];
-    const plain = char.length > 1 && char[0] === '~' ? char.slice(1) : char;
+    const plain = char[0] === '~' ? char.slice(1) : char;
     return [...parts.slice(0, -1), parts.at(-1)! + (char === '?' ? '.' : plain.replace(/[\\^$.|+()[\]{}/*?]/, '\\$&'))];
   }, ['']);
   const last = others.pop();

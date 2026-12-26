@@ -114,6 +114,7 @@ async function session(seed: number): Promise<{ readonly isBad: number }> {
 test(`${RUNS} sessions with somebody who says anything`, { timeout: 600_000 }, async () => {
   let isBad = 0;
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
+    vi.clearAllTimers(); // of those before, whose pages would go on for ever
     try {
       isBad += (await session(seed)).isBad;
     } catch (error) {

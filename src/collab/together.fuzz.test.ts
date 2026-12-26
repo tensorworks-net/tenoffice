@@ -121,6 +121,7 @@ async function session(seed: number): Promise<void> {
 
 test(`${RUNS} sessions in which everything goes wrong`, { timeout: 600_000 }, async () => {
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
+    vi.clearAllTimers(); // of those before, whose pages would go on for ever
     try {
       await session(seed);
     } catch (error) {

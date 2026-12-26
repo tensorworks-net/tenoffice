@@ -101,8 +101,8 @@ class Painter implements DrawingPainter {
     const x = storyX + paragraph.x, y = storyY + paragraph.y, top = y + textTop - lines[0]!.top;
     const items: Item[] = [...paintLines(layout, x, top, lines)];
     for (const line of lines) {
-      for (const { embed, kind, style, x: left, y: down, width, height } of line.fragments) {
-        if (kind === 'object' && embed) items.push(...paintObject(this, embed as WordEmbed, style,
+      for (const { embed, kind, scene, style, x: left, y: down, width, height } of line.fragments) {
+        if (kind === 'object' && embed && !scene) items.push(...paintObject(this, embed as WordEmbed, style,
           { x: x + left, y: top + line.top + down, width, height }));
         else if (body && embed?.type === 'bookmarkStart') setEntry(this.#anchors, (embed as { readonly name?: string }).name
           ?? '', entryOf(this.#anchors, (embed as { readonly name?: string }).name

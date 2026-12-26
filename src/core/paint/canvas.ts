@@ -43,16 +43,18 @@ function painterOf(context: Context, options: PaintOptions): Painter {
   };
 }
 
-export function paint(painter: Painter, scene: Scene): void {
-  for (const item of scene) if (intersects(itemBounds(item), painter.visible)) paintItem(painter, item);
+// `inside` draws what is in the groups of it, if they are drawn directly.
+export function paint(painter: Painter, scene: Scene, inside?: Contents): void {
+  for (const item of scene) if (intersects(itemBounds(item), painter.visible)) paintItem(painter, item, inside);
 }
+type Contents = (painter: Painter, items: Scene) => void;
 
-function paintItem(painter: Painter, item: Item): void {
+function paintItem(painter: Painter, item: Item, inside?: Contents): void {
   switch (item.type) {
     case 'text': return drawText(painter, item);
     case 'path': return drawPath(painter, item);
     case 'image': return drawImage(painter, item);
-    case 'group': return drawGroup(painter, item);
+    case 'group': return drawGroup(painter, item, false, inside);
   }
 }
 
@@ -120,7 +122,7 @@ function drawImage(painter: Painter, item: ImageItem): void {
 
 // ---- groups ----
 
-function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false): void {
+function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false, contents?: Contents): void {
   const { context } = painter;
   if (painter.base && drawSprite(painter, group, (inner) => drawGroup(inner, group))) return;
   const { items, transform, opacity = 1, effects = [], blend } = group;
@@ -137,18 +139,18 @@ function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false): void
     if (layer) composite(context, layer);
   } else {
     context.globalAlpha *= opacity;
-    drawItems(inside, group);
+    drawItems(inside, group, contents);
   }
   context.restore();
 }
 
-function drawItems(painter: Painter, group: GroupItem): void {
+function drawItems(painter: Painter, group: GroupItem, contents: Contents = paint): void {
   const { context, visible } = painter, { items, clip, clipRule } = group;
   if (clip) {
     trace(context, clip);
     context.clip(clipRule);
   }
-  paint(clip ? { ...painter, visible: intersection(visible, contentBounds(group)) } : painter, items);
+  contents(clip ? { ...painter, visible: intersection(visible, contentBounds(group)) } : painter, items);
 }
 
 function drawWithEffects(painter: Painter, group: GroupItem, effects: readonly Effect[], onlyBehind: boolean): void {

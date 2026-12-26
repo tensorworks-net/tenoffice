@@ -15,3 +15,11 @@ test('each part is above its characters, as in xlsx', () => {
   expect(text).toContain('<x:rPh sb="0" eb="2"><x:t>とうきょう</x:t></x:rPh><x:rPh sb="2" eb="3"><x:t>えき</x:t></x:rPh>');
   expect(phoneticsOf(text)).toEqual(SOUNDS);
 });
+
+test('are not made of whatever is there: the length of the text is said twice', () => {
+  const out = new Writer();
+  writePhonetics(out, SOUNDS);
+  const data = out.done.slice();
+  data[10]!++;
+  expect(readPhonetics(new Reader(data))).toBeUndefined();
+});

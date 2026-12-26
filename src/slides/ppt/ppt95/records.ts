@@ -20,22 +20,28 @@ export const O = {
   Shapes: 3000, Group: 3001, Look: 3005, Arrowheads: 3007, Shape: 3008, ShapeAtom: 3009, PlaceholderShape: 3010, Placeholder: 3011, Line: 3014, LineAtom: 3015,
   Freeform: 3016, FreeformAtom: 3017, Arc: 3018, ArcAtom: 3019, Points: 3035, Build: 3036, Text: 4001, TextAtom: 4003, ObjectOf: 4014, Rulers: 4016, RulerAtom: 4019, RulerNumber: 4021, String: 4026,
   Metafile: 4028, MetafileData: 4033, OleAtom: 4035, PictureNumber: 4036, MetafileAtom: 4038, Handout: 4041, End: 4043, Ole: 4044, Style: 4052, FieldAtom: 4056, HeadersFooters: 4057, HeadersFootersAtom: 4058,
-  FieldRun: 4065, CharacterRun: 4066, ParagraphRun: 4067, Tabs: 4070, Font: 4023,
+  FieldRun: 4065, CharacterRun: 4066, ParagraphRun: 4067, Tabs: 4070, Font: 4023, FontEntry: 4022, RulerEntry: 4017, TextMaster: 4002, TextHolder: 4064,
 } as const;
 
 // Those of PowerPoint 97 begin with a container of type 1000, whose number stands in the third byte.
 export const isPowerPoint95 = (stream: Uint8Array): boolean => stream.length > HEADER && new DataView(stream.buffer, stream.byteOffset).getUint32(0, true) === FILE
   && new DataView(stream.buffer, stream.byteOffset).getUint32(4, true) === CONTAINER;
 
+const viewOf = (data: Uint8Array): DataView => new DataView(data.buffer, data.byteOffset, data.length);
+
+export const record = (type: number, data: Uint8Array, children: readonly OldRecord[] = [], instance = 0): OldRecord => ({ type, instance, data, view: viewOf(data), children });
+
+export const readPowerPoint95 = (stream: Uint8Array): OldRecord | undefined => inside(record(0, stream, readTree(stream)), FILE, O.Document);
+
 export function readTree(stream: Uint8Array): readonly OldRecord[] {
   let left = MOST;
   const read = (data: Uint8Array, depth: number): OldRecord[] => {
-    const found: OldRecord[] = [], view = new DataView(data.buffer, data.byteOffset, data.length);
+    const found: OldRecord[] = [], view = viewOf(data);
     for (let at = 0; at + HEADER <= data.length;) {
       if (--left < 0) throw new DocumentError('damaged', 'The presentation has too many records');
       const start = at + HEADER, end = Math.min(data.length, start + view.getUint32(at + 8, true)), content = data.subarray(start, end);
       found.push({
-        type: view.getUint32(at, true), instance: view.getUint32(at + 12, true), data: content, view: new DataView(content.buffer, content.byteOffset, content.length),
+        type: view.getUint32(at, true), instance: view.getUint32(at + 12, true), data: content, view: viewOf(content),
         children: view.getUint32(at + 4, true) === CONTAINER && depth < DEEPEST ? read(content, depth + 1) : [],
       });
       at = end;

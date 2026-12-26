@@ -27,7 +27,9 @@ import { creationId, isNumbered, writeAuthors, writeComments, writeNumberedAutho
 import { withBoxIds } from './diagrams.ts';
 import { merge, writeExtensions } from './extra.ts';
 import { writeEmbeddedFonts } from './fonts.ts';
-import { defaultNotesMaster, withLayouts } from '../blank.ts';
+import { defaultNotesMaster } from '../blank.ts';
+import { livingTiming } from '../timing.ts';
+import { allowed } from './allowed.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
 import { NOTES_GUIDES, PRESENTATION, SECTIONS, SLIDE_GUIDES, writeCustomShows, writeGuides, writePrint, writeSections, writeShow } from './settings.ts';
 import { forEverybody, writeTiming } from './timing.ts';
@@ -46,7 +48,7 @@ export interface WriteOptions {
 }
 
 export function write(given: Presentation, { type, macros, onWarning, diagrams }: WriteOptions): Promise<Uint8Array<ArrayBuffer>> {
-  const file = new Package(), presentation = withLayouts(given);
+  const file = new Package(), presentation = allowed(given);
   const { slides, layouts, masters, themes } = presentation;
   const notesMaster = presentation.notesMaster ?? (slides.some(({ notes }) => notes) ? defaultNotesMaster(presentation) : undefined);
 
@@ -171,7 +173,7 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
     addNotesMaster(notesMaster, 'notesMaster'),
     addNotesMaster(presentation.handoutMaster, 'handoutMaster'),
     slides.length > 0 && slideList,
-    xml('p:sldSz', writeAttributes({ ...presentation, width: allowed(presentation.width), height: allowed(presentation.height) }, SIZE)),
+    xml('p:sldSz', writeAttributes(presentation, SIZE)),
     xml('p:notesSz', writeAttributes({ width: presentation.notesWidth ?? 540, height: presentation.notesHeight ?? 720 }, SIZE)),
     writeEmbeddedFonts(context, (name) => onWarning?.({ message: `The font ${name} could not be put into the file` })),
     writeCustomShows(presentation.customShows, context),
@@ -206,9 +208,6 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
   writeProperties(file, presentation.properties);
   return file.writeAside();
 }
-
-// The length of a side of slides: from one inch to 56, or PowerPoint takes the file for damaged.
-const allowed = (length: number): number => Math.min(56 * 72, Math.max(72, length));
 
 // Numbers for ids, from a range that the format gives them: their own, if they are such numbers, else free ones.
 function numbers(ids: Iterable<string>, first: number, end: number): Map<string, number> {
@@ -259,8 +258,10 @@ export function writeBackground(background: Background, context: WriteContext): 
     writeFill(background.fill, context), background.effects && writeEffects(background.effects, context)));
 }
 
-const writeMotion = ({ transition, timing, shapes }: SlideBase, context: WriteContext): (XmlElement | undefined)[] =>
-  [transition && writeTransition(transition, context), timing && forEverybody(writeTiming(withBoxIds(timing, shapes, context.diagram), context))];
+function writeMotion({ transition, timing, shapes }: SlideBase, context: WriteContext): (XmlElement | undefined)[] {
+  const living = timing && livingTiming(timing, new Set(allIds(shapes)));
+  return [transition && writeTransition(transition, context), living && forEverybody(writeTiming(withBoxIds(living, shapes, context.diagram), context))];
+}
 
 const writeColorMapOverride = (map: ColorMap | undefined): XmlElement =>
   xml('p:clrMapOvr', null, map ? writeColorMap(map, 'a:overrideClrMapping') : xml('a:masterClrMapping'));

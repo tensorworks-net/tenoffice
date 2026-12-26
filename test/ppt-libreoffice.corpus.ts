@@ -4,6 +4,7 @@
 //
 //   ./dev small node test/ppt-libreoffice.corpus.ts [part of a path] [--files 200] [--formats ppt,pptx,odp] [--pages 6]
 //     [--pictures directory]   the worst slides side by side: the original in LibreOffice, saved by us in LibreOffice, ours
+//     [--keep file.json]       what it has so far, after every few files; with it a run that was stopped goes on from there
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,13 +25,14 @@ import { canvas } from '../tools/environment.ts';
 import { renderAll, type ReferenceMeta } from '../tools/reference/render.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: {
-  files: { type: 'string', default: '200' }, formats: { type: 'string', default: 'ppt,pptx,odp' }, pages: { type: 'string', default: '6' }, pictures: { type: 'string' }, worst: { type: 'string', default: '20' },
+  files: { type: 'string', default: '200' }, formats: { type: 'string', default: 'ppt,pptx,odp' }, pages: { type: 'string', default: '6' }, pictures: { type: 'string' }, keep: { type: 'string' }, worst: { type: 'string', default: '20' },
 } });
 const FORGIVING = 5, TOGETHER = 8, UNSOUND = ['corrupt', 'encrypted', 'expected-fail'];
 
 interface Slide { readonly path: string; readonly page: number; readonly before: number; readonly after: number; readonly strange: number; readonly amiss: number; readonly picture?: string }
 interface Seen { readonly path: string; readonly format: string; readonly was: number; readonly is: number; readonly missing: number; readonly extra: number; readonly line: number; readonly gone: string; readonly more: string }
-const slides: Slide[] = [], seen: Seen[] = [], failures: string[] = [];
+const kept: { slides: Slide[]; seen: Seen[]; failures: string[]; done: string[] } = values.keep && existsSync(values.keep) ? JSON.parse(readFileSync(values.keep, 'utf8')) : { slides: [], seen: [], failures: [], done: [] };
+const { slides, seen, failures, done } = kept;
 
 mkdirSync(join(LAB, 'tmp'), { recursive: true });
 if (values.pictures) mkdirSync(values.pictures, { recursive: true });
@@ -52,8 +54,8 @@ const wordsOf = async (directory: string): Promise<Word[]> => (await wordsInFile
 });
 
 function unmatched(after: readonly Word[], before: readonly Word[]): Pick<Seen, 'gone' | 'more'> {
-  const pairs = matchWords(after, before), known = new Set(pairs.map(([i]) => i)), kept = new Set(pairs.map(([, j]) => j)), said = (words: readonly Word[]): string => words.slice(0, 8).map(({ text, page }) => `${text} (${page + 1})`).join(' ');
-  return { gone: said(before.filter((_, j) => !kept.has(j))), more: said(after.filter((_, i) => !known.has(i))) };
+  const pairs = matchWords(after, before), known = new Set(pairs.map(([i]) => i)), there = new Set(pairs.map(([, j]) => j)), said = (words: readonly Word[]): string => words.slice(0, 8).map(({ text, page }) => `${text} (${page + 1})`).join(' ');
+  return { gone: said(before.filter((_, j) => !there.has(j))), more: said(after.filter((_, i) => !known.has(i))) };
 }
 
 // Next to each other, half as large.
@@ -70,7 +72,7 @@ function beside(pictures: readonly Pixels[], file: string): void {
 
 const rendered = (await corpus()).filter(({ app, format, path, flags, password, sha256 }) => app === 'slides' && values.formats.split(',').includes(format) && path.includes(wanted)
   && password === undefined && !flags.some((flag) => UNSOUND.includes(flag)) && hasReference(sha256) && existsSync(join(LAB, 'corpus', path)));
-const chosen = varied(rendered).slice(0, Number(values.files)), saved: (CorpusDocument & { readonly from: CorpusDocument })[] = [];
+const chosen = varied(rendered).slice(0, Number(values.files)).filter(({ path }) => !done.includes(path)), saved: (CorpusDocument & { readonly from: CorpusDocument })[] = [];
 
 async function compare({ from, sha256 }: (typeof saved)[number]): Promise<void> {
   const [old, now] = [referenceOf(from.sha256), join(work, 'rendered', sha256)], [was, is] = [meta(old), meta(now)];
@@ -103,6 +105,8 @@ try {
     await renderAll(saved, { corpus: work, output: join(work, 'rendered'), temporary: join(work, 'tmp'), jobs: 2, imagePages: Number(values.pages), log: () => {} });
     for (const one of saved) await compare(one).catch((error: unknown) => { failures.push(`${one.from.path}: ${String((error as Error).stack ?? error).slice(0, 300)}`); });
     for (const { sha256 } of saved) for (const file of [`${sha256}.ppt`, `rendered/${sha256}`]) rmSync(join(work, file), { recursive: true, force: true });
+    done.push(...chosen.slice(at, at + TOGETHER).map(({ path }) => path));
+    if (values.keep) writeFileSync(values.keep, JSON.stringify(kept));
   }
 } finally { rmSync(work, { recursive: true, force: true }); }
 

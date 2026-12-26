@@ -16,7 +16,7 @@ test('division and powers', () => check({
 }));
 
 test('counting', () => check({
-  'FACT(5)': 120, 'FACT(1.9)': 1, 'FACT(-1)': '#NUM!', 'FACT(171)': '#NUM!', 'FACTDOUBLE(7)': 105, 'FACTDOUBLE(-1)': 1, 'COMBIN(8,2)': 28, 'COMBIN(2,3)': '#NUM!', 'COMBINA(4,3)': 20,
+  'FACT(5)': 120, 'FACT(1.9)': 1, 'FACT(-1)': '#NUM!', 'FACT(171)': '#NUM!', 'FACTDOUBLE(7)': 105, 'FACTDOUBLE(-1)': 1, 'COMBIN(8,2)': 28, 'COMBIN(2,3)': '#NUM!', 'COMBIN(1446,1165)>4.6E307': true, 'FACT(170.5)': '#NUM!', 'FACT(-0.04)': '#NUM!', 'COSH(709.7827)>8E307': true, 'COSH(709.782713)': '#NUM!', 'SINH(-709.782713)': '#NUM!', 'COMBINA(4,3)': 20,
   'MULTINOMIAL(2,3,4)': 1260, 'PERMUT(100,3)': 970200, 'PERMUTATIONA(3,2)': 9,
 }));
 

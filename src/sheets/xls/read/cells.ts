@@ -27,6 +27,7 @@ export interface CellNeeds {
 
 const PLAIN = internFormat({});            // of a cell that does not look as its row or column says
 const SHARED_OR_ARRAY = 0x01, IN_TABLE = 0x02;                 // what the formula of a cell can be instead of its own
+const CALCULATE = 1;                       // an empty text with this is no result yet
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 // A formula that several cells have, each with its own places in it.
@@ -181,7 +182,7 @@ export class CellReader {
     if (special < 0) cell.value = view.getFloat64(result, true);
     else if (special === 1) cell.value = view.getUint8(result + 2) !== 0;
     else if (special === 2) cell.value = cellError(view.getUint8(result + 2));
-    else if (special === 3) cell.value = '';
+    else if (special === 3 && !(view.getUint8(result + 8) & CALCULATE)) cell.value = '';
     const start = result + (biff2 ? 9 : biff < 5 ? 10 : 14), size = biff2 ? view.getUint8(start) : view.getUint16(start, true);
     const from = start + (biff2 ? 1 : 2);
     const token = size > 0 && from < end ? view.getUint8(from) : 0;

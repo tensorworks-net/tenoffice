@@ -38,7 +38,7 @@ export function readOdfProperties(root: XmlElement | undefined): DocumentPropert
       if (title) result.template = title;
       const { 'xlink:role': _, ...attributes } = element.attributes; // that some wrote, but is not allowed
       if (attributes['xlink:href']) extra.unshift({ ...element, attributes }); // first, as it is written
-    } else if (element.name !== 'meta:document-statistic') extra.push(element);
+    } else if (element.name !== 'meta:document-statistic' && (element.name !== 'meta:editing-duration' || DURATION.test(text))) extra.push(element);
   }
   return {
     ...result,

@@ -68,13 +68,13 @@ function alternative(element: XmlElement): XmlElement | undefined {
 
 export function writeFrameDrawing(drawing: FrameDrawing, words: Vocabulary, context: WriteContext): XmlElement {
   // A diagram without its data is no more than its shapes; an object without data, or a control anywhere but on a slide
-  // (see `writeControls`), no more than its picture.
+  // (see `writeControls`), no more than its picture. What was kept of an object of another format is not DrawingML.
   if (drawing.type === 'diagram' && !drawing.parts.data) {
     const { shapes: children = [], parts: _, drawn: __, content: ___, background, ...rest } = drawing;
     const box = { ...(rest.frame ?? NO_FRAME), x: 0, y: 0 };
     return writeDrawing({ ...rest, type: 'group', inner: box, children, ...(background && { background }) }, words, context);
   }
-  if (drawing.type === 'object' && (isControl(drawing) || !(drawing.data ?? drawing.url ?? drawing.program ?? drawing.extra))) {
+  if (drawing.type === 'object' && (isControl(drawing) || ((drawing.data ?? drawing.url) === undefined && !drawing.extra?.includes('<a:graphic')))) {
     const { image = { type: 'image' }, icon: _, extra: __, ...rest } = drawing;
     return writeDrawing({ ...rest, type: 'picture', image }, words, context);
   }
@@ -97,7 +97,7 @@ function writeGraphicData(drawing: FrameDrawing, context: WriteContext): readonl
       return charts.isExtended(drawing.chart) ? [`${MS}drawing/2014/chartex`, xml('cx:chart', { 'r:id': id })] : [`${DRAWINGML}chart`, xml('c:chart', { 'r:id': id })];
     }
     case 'diagram': return [`${DRAWINGML}diagram`, writeDiagram(drawing, context)];
-    case 'object': return drawing.data ?? drawing.url ?? drawing.program
+    case 'object': return (drawing.data ?? drawing.url) !== undefined
       ? ['http://schemas.openxmlformats.org/presentationml/2006/ole', writeObject(drawing, context)]
       : ['', undefined]; // one that is not known: its a:graphic is in `extra`
   }
@@ -219,7 +219,7 @@ function writeObject(object: ObjectFrame, context: WriteContext): XmlElement {
   const embedded = object.data === undefined ? undefined : context.media.add(object.data);
   const type = embedded !== undefined && /openxmlformats|ms-(excel|word|powerpoint)\..*macroEnabled/.test(context.package.type(embedded)) ? 'package' : 'oleObject';
   const id = relateMedia(object.data, context, type) ?? relateUrl(object.url, context, 'oleObject');
-  return xml('p:oleObj', { name: object.label ?? '', showAsIcon: object.icon, 'r:id': id ?? '', imgW: toLength(frame.width), imgH: toLength(frame.height), progId: object.program },
+  return xml('p:oleObj', { name: object.label ?? '', showAsIcon: object.icon, 'r:id': id, imgW: toLength(frame.width), imgH: toLength(frame.height), progId: object.program },
     object.url !== undefined && object.data === undefined ? xml('p:link', { updateAutomatic: 1 }) : xml('p:embed'),
     object.image && xml('p:pic', null,
       xml('p:nvPicPr', null, xml('p:cNvPr', { id: 0, name: '' }), xml('p:cNvPicPr'), xml('p:nvPr')),

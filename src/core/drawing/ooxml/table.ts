@@ -58,9 +58,19 @@ const writeIdentifier = (uri: string, name: string, id: string): XmlElement => x
 // The number of an id made elsewhere: any will do if it is the same every time.
 function numeric(id: string): string {
   if (/^\d{1,10}$/.test(id) && Number(id) <= 0xffffffff) return id;
+  return String(hashOf(id));
+}
+function hashOf(id: string): number {
   let hash = 2166136261;
   for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
-  return String(hash >>> 0);
+  return hash >>> 0;
+}
+
+// Styles go by GUIDs. In OpenDocument they have names.
+function styleId(id: string): string {
+  if (/^\{[\dA-F]{8}(-[\dA-F]{4}){3}-[\dA-F]{12}\}$/i.test(id)) return id;
+  const [first, last] = [id, `${id}.`].map((text) => hashOf(text).toString(16).toUpperCase().padStart(8, '0'));
+  return `{${first}-0000-4000-8000-0000${last}}`;
 }
 
 const BORDERS: ReadonlyMap<string, keyof CellBorders> = new Map([
@@ -101,7 +111,7 @@ export function writeTable(table: DrawingTable, context: WriteContext): XmlEleme
     withExtra(xml('a:tblPr', { rtl: table.rtl, ...Object.fromEntries(Object.entries(FLAGS).map(([name, key]) => [name, parts?.[key]])) },
       table.fill && writeFill(table.fill, context),
       table.effects && writeEffects(table.effects, context),
-      table.ownStyle && !table.style ? writeTableStyle('a:tableStyle', table.ownStyle.id, table.ownStyle, context) : xml('a:tableStyleId', null, table.style ?? NO_GRID)),
+      table.ownStyle && !table.style ? writeTableStyle('a:tableStyle', table.ownStyle.id, table.ownStyle, context) : xml('a:tableStyleId', null, styleId(table.style ?? NO_GRID))),
       table.extra, context),
     xml('a:tblGrid', null, table.columns.map(({ id, width }) =>
       xml('a:gridCol', { w: toLength(width) }, writeIdentifier('{9D8B030D-6E8A-4147-A177-3AD203B41FA5}', 'a16:colId', id)))),
@@ -199,11 +209,11 @@ function readPart(element: XmlElement, context: ReadContext): Part {
 }
 
 export function writeTableStyles(styles: Readonly<Record<string, DrawingTableStyle>>, standard: string | undefined, context: WriteContext): XmlElement {
-  return xml('a:tblStyleLst', { def: standard ?? '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}' }, Object.entries(styles).map(([id, style]) => writeTableStyle('a:tblStyle', id, style, context)));
+  return xml('a:tblStyleLst', { def: styleId(standard ?? '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}') }, Object.entries(styles).map(([id, style]) => writeTableStyle('a:tblStyle', id, style, context)));
 }
 
-function writeTableStyle(element: string, styleId: string, { name, background, parts }: DrawingTableStyle, context: WriteContext): XmlElement {
-  return xml(element, { styleId, styleName: name },
+function writeTableStyle(element: string, id: string, { name, background, parts }: DrawingTableStyle, context: WriteContext): XmlElement {
+  return xml(element, { styleId: styleId(id), styleName: name },
     background && xml('a:tblBg', null,
       background.fill ? xml('a:fill', null, writeFill(background.fill, context)) : background.style?.fill && writeReference('a:fillRef', background.style.fill),
       background.effects ? xml('a:effect', null, writeEffects(background.effects, context)) : background.style?.effect && writeReference('a:effectRef', background.style.effect)),

@@ -204,9 +204,9 @@ export class InlineWriter {
     return element ? [element] : [];
   }
 
-  #ruby({ base, text, align }: Ruby): XmlElement {
+  #ruby({ base, text, align, position }: Ruby): XmlElement {
     const { book, look } = this.#target, inlines = ({ blocks }: RichText): readonly Inline[] => blocks.flatMap((block) => (isParagraph(block) ? block.content : [])), above = inlines(text);
-    const style = book.style('ruby', [xml('style:ruby-properties', { 'style:ruby-align': align && (entryOf(RUBY, align) ?? 'center'), 'style:ruby-position': 'above' })]);
+    const style = book.style('ruby', [xml('style:ruby-properties', { 'style:ruby-align': align && (entryOf(RUBY, align) ?? 'center'), ...(position === 'beside' ? { 'loext:ruby-position': 'inter-character' } : { 'style:ruby-position': position ?? 'above' }) })]);
     return xml('text:ruby', { 'text:style-name': style }, xml('text:ruby-base', null, this.write(inlines(base))), xml('text:ruby-text', { 'text:style-name': above[0] && look.character(above[0].props) }, shownText(above)));
   }
 }

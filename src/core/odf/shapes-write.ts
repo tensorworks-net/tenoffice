@@ -64,7 +64,7 @@ export function writeDrawing(given: Drawing, target: OdfTarget, place: Place = {
 function write(drawing: Drawing, target: OdfTarget, place: Place): XmlElement | undefined {
   switch (drawing.type) {
     case 'shape': {
-      const formula = formulaOf(drawing);
+      const { fill, line } = plainLook(drawing, target.theme), formula = formulaOf({ ...drawing, ...(fill && { fill }), ...(line && { line }) });
       return formula ? frameOf(drawing, target, place, { look: { fill: NOTHING, line: { fill: NOTHING } } }, [writeFormula(formula, target.out)], formula.frame) : writeShape(drawing, target, place);
     }
     case 'picture': return writePicture(drawing, target, place);
@@ -111,9 +111,12 @@ function eventsOf(link: Hyperlink | undefined, { inText, inSheets, anchorOf }: O
 const about = ({ title, description }: Drawing): (XmlElement | undefined)[] => [title ? xml('svg:title', null, title) : undefined, description ? xml('svg:desc', null, description) : undefined];
 const PROTECTED: Readonly<Record<string, string>> = { move: 'position', resize: 'size', text: 'content' };
 
-function commonAttributes({ id, name, hidden }: Drawing, target: OdfTarget, place: Place): Attributes {
+// Only frames may be so many percent of the page.
+const sharesOf = (attributes: Attributes = {}): Attributes => Object.fromEntries(Object.entries(attributes).map(([name, value]) => [name.replace(/^style:rel-/, 'loext:rel-'), value]));
+
+function commonAttributes({ id, name, hidden }: Drawing, target: OdfTarget, place: Place, isFrame = false): Attributes {
   const own = target.idOf(id);
-  return { ...place.attributes, 'draw:name': name, 'xml:id': own, 'draw:id': own, 'draw:display': hidden ? 'none' : undefined };
+  return { ...(isFrame ? place.attributes : sharesOf(place.attributes)), 'draw:name': name, 'xml:id': own, 'draw:id': own, 'draw:display': hidden ? 'none' : undefined };
 }
 
 interface Styled { readonly look?: Omit<PlainLook, 'text'>; readonly body?: TextBody | undefined; readonly lineHeight?: ParagraphProps['lineHeight']; readonly more?: Attributes }
@@ -135,7 +138,7 @@ function frameOf(drawing: Drawing, target: OdfTarget, place: Place, styled: Styl
   const based = place.inFlow ? { ...place, parent: frameStyle(FRAME_STYLES[drawing.type] ?? 'OLE', target.out) } : place;
   // Of pictures it is seen, and of texts and tables only kept.
   const mirror = [frame.flipV && 'vertical', frame.flipH && 'horizontal'].filter(Boolean).join(' '), mirrored = mirror ? { ...styled, more: { ...styled.more, 'style:mirror': mirror } } : styled;
-  return xml('draw:frame', { ...styleOf(drawing, target, based, mirrored), ...place.placeholder, ...commonAttributes(drawing, target, place), ...box }, content, eventsOf(drawing.link, target), about(drawing));
+  return xml('draw:frame', { ...styleOf(drawing, target, based, mirrored), ...place.placeholder, ...commonAttributes(drawing, target, place, true), ...box }, content, eventsOf(drawing.link, target), about(drawing));
 }
 
 // ---- shapes ----
@@ -145,7 +148,7 @@ const NOTHING = { type: 'none' } as const;
 export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlElement | undefined {
   const { geometry, text, connector, placeholder } = shape, frame = shape.frame ?? EMPTY, preset = geometry && 'preset' in geometry ? geometry.preset : undefined;
   const { text: defaults, ...theme } = plainLook(shape, target.theme);
-  if (placeholder?.type === 'slideImage') return xml('draw:page-thumbnail', { ...styleOf(shape, target, place, {}), ...place.placeholder, ...commonAttributes(shape, target, place), ...writeFrame(frame) }, about(shape));
+  if (placeholder?.type === 'slideImage') return xml('draw:page-thumbnail', { ...styleOf(shape, target, place, { ...(theme.line && { look: { line: theme.line } }) }), ...place.placeholder, ...commonAttributes(shape, target, place), ...writeFrame(frame) }, about(shape));
   // What says nothing has nothing: but in OpenDocument it would have the default's, and lines be as thin as can be.
   const look = shape.placeholder && place.parent ? theme : { fill: NOTHING, ...theme, line: { fill: NOTHING, width: DEFAULT_LINE_WIDTH, ...theme.line } };
   const body = bodyOf(shape), depth = writeExtrusion(theme.scene3d, target.out.rgb.bind(target.out)), styled: Styled = {
@@ -161,7 +164,9 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   }
   if (body?.warp && text) {
     const warped = writeWarp(body.warp, frame);
+    if (warped && [theme.fill, theme.line?.fill].some((fill) => fill && fill.type !== 'none')) target.out.warn('The fill and the outline of shapes with WordArt are left out');
     if (warped) return wordArt(shape, warped, target, place, defaults);
+    if (shown(text) && body.warp.preset !== 'textNoShape') target.out.warn('WordArt in some forms is written as plain text');
   }
   const boxy = preset === undefined ? !geometry : preset === 'rect' || preset === 'roundRect';
   // In text documents, a shape that is based on the style of frames has one for its text, in which styles hold and tables can be.

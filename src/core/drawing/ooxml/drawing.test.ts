@@ -249,12 +249,12 @@ test('a color with a number of the old palette has its changes made already', ()
 });
 
 test('table styles', () => {
-  const xml = '<a:tblStyleLst def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"><a:tblStyle styleId="{1}" styleName="Mine"><a:wholeTbl><a:tcTxStyle b="on"><a:schemeClr val="dk1"/></a:tcTxStyle>'
+  const xml = '<a:tblStyleLst def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"><a:tblStyle styleId="{5940675A-B579-460E-94D1-54222C63F5DA}" styleName="Mine"><a:wholeTbl><a:tcTxStyle b="on"><a:schemeClr val="dk1"/></a:tcTxStyle>'
     + '<a:tcStyle><a:tcBdr><a:bottom><a:ln w="12700"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:bottom></a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl>'
     + '<a:band1H><a:tcStyle><a:tcBdr/></a:tcStyle></a:band1H></a:tblStyle></a:tblStyleLst>';
   const root = element(xml), { read, write } = open();
   const { styles, default: standard } = readTableStyles(root, read(root));
-  expect(styles['{1}']).toMatchObject({ name: 'Mine', parts: { whole: { fill: { type: 'none' } } } });
+  expect(styles['{5940675A-B579-460E-94D1-54222C63F5DA}']).toMatchObject({ name: 'Mine', parts: { whole: { fill: { type: 'none' } } } });
   expect(serialize(writeTableStyles(styles, standard, write([])))).toBe(xml);
 });
 

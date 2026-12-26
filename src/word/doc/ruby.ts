@@ -6,7 +6,7 @@ import type { Ruby } from '../model.ts';
 import { rubyCode } from '../rtf/fields-write.ts';
 import { RUBY_ALIGN } from '../rtf/fields.ts';
 
-const CODE = /^(\s*EQ\s+((?:\\\*\s*(?:"[^"]*"|\S+)\s*)+)\\o\s*(?:\\a[a-z]\s*)?\(\s*\\s\s*\\up\s*(\d*)\s*\()(.*?)\)\s*[,;](.*)\)\s*$/is;
+const CODE = /^(\s*EQ\s+((?:\\\*\s*(?:"[^"]*"|[^\s"\\]+)\s*)+)\\o\s*(?:\\a[a-z]\s*)?\(\s*\\s\s*\\up\s*(\d*)\s*\()(.*?)\)\s*[,;](.*)\)\s*$/is;
 
 export function readRuby({ blocks: [block, ...more] }: RichText): Ruby | undefined {
   if (!block || more.length || !isParagraph(block)) return undefined;

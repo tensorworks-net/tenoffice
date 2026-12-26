@@ -26,11 +26,11 @@ export function crisp(item: PathItem, matrix: Matrix): PathItem & { readonly pen
   return { ...item, path: moved(path, place(xs, scaleX, shiftX), place(ys, scaleY, shiftY)) };
 }
 
-// Strokes of upright lines. The middle of one of an odd number of pixels is in the middle of a pixel. Ends are between two, and
-// so are dashes.
+// Strokes of upright lines. The middle of one of an odd number of pixels is in the middle of a pixel. Flat ends are between two,
+// also those of dashes; others reach there from the middle of one.
 function onPixels(item: PathItem, stroke: Stroke, [scaleX, , , scaleY, shiftX, shiftY]: Matrix): PathItem & { readonly pen: Pen } {
   const { path } = item, { width, cap, dashOffset } = lineOf(stroke), pixels = (scale: number): number => Math.max(1, Math.round(width * Math.abs(scale)));
-  const along = pixels(scaleX), across = pixels(scaleY), isOpen = cap === 'butt' && !path.some(([kind]) => kind === 'Z');
+  const along = pixels(scaleX), across = pixels(scaleY), isFlat = cap === 'butt', isOpen = isFlat && !path.some(([kind]) => kind === 'Z');
   const place = (value: number, scale: number, shift: number, middle: number): number => (Math.round(value * scale + shift - middle) + middle - shift) / scale;
   const placed = path.map((command, i) => {
     if (command[0] !== 'M' && command[0] !== 'L') return command;
@@ -38,7 +38,7 @@ function onPixels(item: PathItem, stroke: Stroke, [scaleX, , , scaleY, shiftX, s
     const next = isOpen && !(before && after) ? before ?? after : undefined, isLevel = next?.[2] === y; // of an end, the point it is joined to
     return [kind, place(x, scaleX, shiftX, next && isLevel ? 0 : (along % 2) / 2), place(y, scaleY, shiftY, next && !isLevel ? 0 : (across % 2) / 2)] as const;
   });
-  return { ...item, path: placed, stroke: { ...stroke, dashOffset: dashOffset + (isOpen ? 0 : (along % 2) / 2 / along * width) }, pen: { along, across, angle: 0 } };
+  return { ...item, path: placed, stroke: { ...stroke, dashOffset: dashOffset + (isFlat && !isOpen ? (along % 2) / 2 * Math.min(1 / Math.abs(scaleX), width || Infinity) : 0) }, pen: { along, across, angle: 0 } };
 }
 
 const THIN = 4;                            // pixels

@@ -5,7 +5,7 @@
 import type { Editable } from '../core/document/op.ts';
 import { equal } from '../core/equal.ts';
 import { type CellEdits, CHUNK, type Chunk, chunkBefore, chunksOf, Column, columnFor, type ColumnLists, cutChunks, endOf, isBlank, joinChunks, place, withCells, withColumnsMoved } from './chunks.ts';
-import type { Cell, ColumnInfo, RowInfo } from './model.ts';
+import type { Cell, CellFormat, CellValue, ColumnInfo, RowInfo } from './model.ts';
 import { append, changed, cut, infoAt, join, type Stretch, type Stretches } from './stretches.ts';
 
 export const MAX_ROWS = 1_048_576, MAX_COLUMNS = 16_384;
@@ -107,6 +107,18 @@ export class Grid implements Editable<GridEdit> {
         for (let c = first; c < last; c++) {
           const cell = cells[c]!.cell(r);
           if (cell) yield [at + r, columns[c]!, cell];
+        }
+      }
+    }
+  }
+
+  // The same for all of them, several times as quick, for no cell becomes an object.
+  scan(visit: (row: number, column: number, value: CellValue | undefined, format: CellFormat | undefined, formula: string | undefined) => void): void {
+    for (const { at, height, columns, cells } of this.#parts.chunks) {
+      for (let r = 0; r < height; r++) {
+        for (let c = 0; c < cells.length; c++) {
+          const column = cells[c]!;
+          if (column.has(r)) visit(at + r, columns[c]!, column.value(r), column.format(r), column.formula(r));
         }
       }
     }

@@ -4,12 +4,14 @@
 import type { ReadOptions, Warning } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/error.ts';
 import { findRecord, recordAt, records, type OleRecord } from '../../core/ole/records.ts';
-import { findStorage, hasStream, isCfb, isEncryptedOoxml, readCfb, readStream, type CfbStorage } from '../../core/package/cfb.ts';
+import { findStorage, isCfb, isEncryptedOoxml, readCfb, readStream, type CfbStorage } from '../../core/package/cfb.ts';
 import { openRc4, readEncryptedSummary, type Rc4Cipher } from '../../core/package/crypto/binary.ts';
 import { DOCUMENT_SUMMARY, SUMMARY } from '../../core/document/ole-properties.ts';
 import { T } from './names.ts';
 import { convert } from './ppt95/convert.ts';
-import { isPowerPoint95 } from './ppt95/records.ts';
+import { isPowerPoint95, readPowerPoint95, type OldRecord } from './ppt95/records.ts';
+import { readPowerPoint4 } from './ppt4/convert.ts';
+import { STREAM } from './ppt4/parts.ts';
 
 export const MAIN = 'PowerPoint Document', PICTURES = 'Pictures', USER = 'Current User', HIDDEN = 'EncryptedSummary';
 
@@ -32,16 +34,10 @@ export function openFile(data: Uint8Array, { password, onWarning: warn = () => {
   if (!isCfb(data)) throw new DocumentError('damaged', 'The file is not a PowerPoint presentation');
   const root = readCfb(data), storage = findStorage(root, DUAL) ?? root;
   if (isEncryptedOoxml(root)) throw new DocumentError('unsupported', 'The file is a presentation of PowerPoint 2007 or later under another name');
-  if (!hasStream(storage, MAIN) && hasStream(root, 'PP40')) throw new DocumentError('unsupported', 'Presentations of PowerPoint 4 are not supported');
-  const stored = readStream(storage, MAIN);
+  const stored = readStream(storage, MAIN), older = stored ? undefined : readStream(root, STREAM);
+  if (older) return converted(readPowerPoint4(older, warn), root, warn);
   if (!stored) throw new DocumentError('damaged', 'There is no presentation in the file');
-  if (isPowerPoint95(stored)) {
-    const { document, parts } = convert(stored, storage, warn), all = [...parts.values()];
-    return {
-      document, pictures: new Uint8Array(), storage, encrypted: false, stream: (name) => readStream(storage, name), all: (type) => all.filter((record) => record.type === type),
-      part: (id, ...types) => { const found = parts.get(id); return found && types.includes(found.type) ? found : undefined; },
-    };
-  }
+  if (isPowerPoint95(stored)) return converted(readPowerPoint95(stored), storage, warn);
   const edits = findEdits(stored, readStream(storage, USER)), directory = readDirectory(stored, edits, warn);
 
   const cipher = openCipher(stored, edits, directory, password);
@@ -65,6 +61,15 @@ export function openFile(data: Uint8Array, { password, onWarning: warn = () => {
     all: (type) => top().filter((record) => record.type === type),
     pictures: pictures && cipher ? cipherPictures(pictures, document, cipher) : pictures,
     stream: (name) => properties().get(name) ?? readStream(storage, name),
+  };
+}
+
+// What the versions before PowerPoint 97 stored.
+function converted(old: OldRecord | undefined, storage: CfbStorage, warn: (warning: Warning) => void): PptFile {
+  const { document, parts } = convert(old, storage, warn), all = [...parts.values()];
+  return {
+    document, pictures: new Uint8Array(), storage, encrypted: false, stream: (name) => readStream(storage, name), all: (type) => all.filter((record) => record.type === type),
+    part: (id, ...types) => { const found = parts.get(id); return found && types.includes(found.type) ? found : undefined; },
   };
 }
 

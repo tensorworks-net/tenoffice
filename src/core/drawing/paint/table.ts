@@ -1,5 +1,5 @@
 // Tables on slides: which style applies where, how high the rows get, and the cells, borders and texts as items.
-import type { CellBorders, DrawingTable, DrawingTableCell, DrawingTableStyle, Fill, Frame, Line, TableFrame, TablePart } from '../model.ts';
+import type { CellBorders, DrawingTable, DrawingTableCell, DrawingTableStyle, Fill, Frame, Line, TableFrame, TablePart, TextBody } from '../model.ts';
 import { equal } from '../../equal.ts';
 import { cellTag, rowTag, tableTag } from '../../paint/tags.ts';
 import { rectPath, translation, type Effect, type GroupItem, type Item, type Rect, type Scene, type Tag } from '../../paint/scene.ts';
@@ -68,7 +68,7 @@ export function layoutTable(frame: TableFrame, environment: DrawingEnvironment):
     columns: across, rows: down,
     cells: places.map(({ row, column, cell: { text: content, body = {} }, lastRow, left, width, defaults }, i) => {
       const y = down[row]!, height = down[lastRow]! - y, room = { width: width + SPARE, height, matrix: translation(left, y) }, natural = texts[i];
-      const text = natural && (setDown(natural, body, room) ?? layoutText(content, body, room, { drawing: frame, cell: { row, column }, defaults }, environment));
+      const text = natural && standing(natural, [left, y, width, height, body], () => setDown(natural, body, room) ?? layoutText(content, body, room, { drawing: frame, cell: { row, column }, defaults }, environment));
       return { row, column, box: { x: left, y, width, height }, ...(text && { text }) };
     }),
   };
@@ -83,6 +83,14 @@ function textOf(cell: DrawingTableCell, owner: Omit<TextOwner, 'box'>, width: nu
   return text;
 }
 const laid = new WeakMap<DrawingTableCell, { readonly keys: readonly unknown[]; readonly text: TextLayout | undefined }>();
+
+// And where it stands in the table, for as long as that is there.
+function standing(natural: TextLayout, place: readonly unknown[], put: () => TextLayout | undefined): TextLayout | undefined {
+  const known = stood.get(natural), text = known?.place.every((value, i) => value === place[i]) ? known.text : put();
+  if (text !== known?.text || !known) stood.set(natural, { place, text });
+  return text;
+}
+const stood = new WeakMap<TextLayout, { readonly place: readonly unknown[]; readonly text: TextLayout | undefined }>();
 
 // ---- styles ----
 
@@ -161,9 +169,12 @@ export function cellLook(table: DrawingTable, row: number, column: number, envir
 
 // What the table's style says about the text of a cell: the weakest of what formats it.
 export function cellText(table: DrawingTable, row: number, column: number, environment: Pick<DrawingEnvironment, 'tableStyle'>): CharacterProps {
-  const { parts } = styleOf(table, environment);
-  return partsAt(table, row, column).reduce<CharacterProps>((text, { part }) => ({ ...text, ...fontOf(parts[part]?.fontRole), ...parts[part]?.text }), {});
+  const { parts } = styleOf(table, environment), here = partsAt(table, row, column), key = here.map(({ part }) => part).join(' '), known = said.get(parts) ?? new Map<string, CharacterProps>();
+  const text = known.get(key) ?? here.reduce<CharacterProps>((text, { part }) => ({ ...text, ...fontOf(parts[part]?.fontRole), ...parts[part]?.text }), {});
+  said.set(parts, known.set(key, text));
+  return text;
 }
+const said = new WeakMap<DrawingTableStyle['parts'], Map<string, CharacterProps>>();
 
 // ---- painting ----
 
@@ -177,6 +188,46 @@ export function paintTable(frame: TableFrame, environment: DrawingEnvironment, a
 const painted = new WeakMap<DrawingTable, { readonly keys: readonly unknown[]; readonly items: Scene }>();
 
 function itemsOf({ table }: TableFrame, environment: DrawingEnvironment, layout: TableLayout): Scene {
+  const cellsOf = Map.groupBy(layout.cells, ({ row }) => row);
+  return [
+    ...groundOf(table, environment, layout),
+    ...table.rows.map(({ cells: own }, row): GroupItem => ({
+      type: 'group', tag: { role: 'TR', id: rowTag(table, row) },
+      items: (cellsOf.get(row) ?? []).map(({ column, text }): GroupItem => ({ type: 'group', items: lettersOf(text, own[column]!.body, environment), tag: tagOf(table, row, column) })),
+    })),
+  ];
+}
+
+// The same items for a text that stands where it did.
+function lettersOf(text: TextLayout | undefined, body: TextBody | undefined, environment: DrawingEnvironment): Scene {
+  if (!text) return [];
+  const known = lettered.get(text);
+  if (known?.body === body && known?.environment === environment) return known.items;
+  const items = paintText(text, body, environment);
+  lettered.set(text, { body, environment, items });
+  return items;
+}
+const lettered = new WeakMap<TextLayout, { readonly body: TextBody | undefined; readonly environment: DrawingEnvironment; readonly items: Scene }>();
+
+// The fills and borders. They are the same items while only the texts of a table change, by whose columns they are remembered:
+// a table that is written in has those of the one before.
+function groundOf(table: DrawingTable, environment: DrawingEnvironment, layout: TableLayout): Scene {
+  const known = grounds.get(table.columns);
+  if (known && known.environment === environment && equal(known.layout.rows, layout.rows) && equal(known.layout.columns, layout.columns) && isSameGround(known.table, table)) return known.items;
+  const items = paintGround(table, environment, layout);
+  grounds.set(table.columns, { table, environment, layout, items });
+  return items;
+}
+const grounds = new WeakMap<DrawingTable['columns'], { readonly table: DrawingTable; readonly environment: DrawingEnvironment; readonly layout: TableLayout; readonly items: Scene }>();
+
+function isSameGround({ rows: before, ...others }: DrawingTable, { rows, ...rest }: DrawingTable): boolean {
+  const cellLike = (a: DrawingTableCell, b: DrawingTableCell | undefined): boolean => a === b
+    || (b !== undefined && (['fill', 'borders', 'rowSpan', 'columnSpan', 'merged'] as const).every((key) => equal(a[key], b[key])));
+  return equal(others, rest) && rows.length === before.length
+    && rows.every((row, i) => row === before[i] || (row.cells.length === before[i]!.cells.length && row.cells.every((cell, j) => cellLike(cell, before[i]!.cells[j]))));
+}
+
+function paintGround(table: DrawingTable, environment: DrawingEnvironment, layout: TableLayout): Scene {
   const style = styleOf(table, environment), { columns, rows, cells } = layout;
   const whole: Rect = { x: 0, y: 0, width: columns.at(-1)!, height: rows.at(-1)! };
   const reference = style.background?.style?.fill, behind = table.fill ?? style.background?.fill;
@@ -191,14 +242,8 @@ function itemsOf({ table }: TableFrame, environment: DrawingEnvironment, layout:
     }),
     ...borderItems(table, layout, looks),
   ].filter((item) => item !== undefined);
-  const effects = effectsOf(table, style, whole, environment), cellsOf = Map.groupBy(cells, ({ row }) => row);
-  return [
-    ...(effects.length && look.length ? [{ type: 'group', items: look, effects } as const] : look),
-    ...table.rows.map(({ cells: own }, row): GroupItem => ({
-      type: 'group', tag: { role: 'TR', id: rowTag(table, row) },
-      items: (cellsOf.get(row) ?? []).map(({ column, text }): GroupItem => ({ type: 'group', items: paintText(text, own[column]!.body, environment), tag: tagOf(table, row, column) })),
-    })),
-  ];
+  const effects = effectsOf(table, style, whole, environment);
+  return effects.length && look.length ? [{ type: 'group', items: look, effects }] : look;
 }
 
 function tagOf(table: DrawingTable, row: number, column: number): Tag {

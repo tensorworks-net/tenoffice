@@ -1,5 +1,5 @@
 // Pieces of text on a chart (Text records): titles, and the labels of points. What a text belongs to is behind it.
-import type { ChartData, ChartTitle, DataLabel, LabelLook, LabelPosition, Legend, TextLook } from '../../chart/model.ts';
+import type { Chart, ChartData, ChartTitle, DataLabel, LabelLook, LabelPosition, Legend, TextLook } from '../../chart/model.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
 import { readRuns, textWithFonts, UNICODE, type TextFormat } from '../biff/text.ts';
@@ -132,6 +132,20 @@ function placeOfLegend(node: Node, type: number, isNewer: boolean): ChartTitle['
   // of them at a free place has to say how wide it is, though.
   const isAutomatic = mode !== undefined && mode !== OWN_SIZE && (type !== FREE || (node.data().skip(18).u16() & UPRIGHT) !== 0);
   return isAutomatic || !stored.width || !stored.height ? { x: stored.x, y: stored.y, xEdge: true, yEdge: true } : stored;
+}
+
+// In a low box the old programs moved rows together, until they were a little closer than the size of their letters. Today's
+// lines are LINE times that, and entries without room are left out: the box is made higher for as many rows as it had.
+const CLOSEST = 0.95, LINE = 1.2207, USUAL_SIZE = 10;
+export function withRoomForLegend(chart: Chart, height: number): Chart {
+  const { legend, series, plots, font } = chart, layout = legend?.layout;
+  if (!legend || !layout?.height || !(height > 0)) return chart;
+  const letters = (legend.font?.size ?? font?.size ?? USUAL_SIZE) / height, lines = series.reduce((sum, { trendlines = [] }) => sum + 1 + trendlines.length, 0);
+  const points = plots.some(({ varyColors }) => varyColors) ? Math.max(0, ...series.map(({ values }) => values?.values.length ?? 0)) : 0;
+  const needed = Math.min(Math.max(lines, points), Math.floor(layout.height / letters / CLOSEST)) * letters * LINE;
+  if (needed <= layout.height) return chart;
+  const y = layout.y === undefined ? {} : { y: Math.max(0, Math.min(layout.y, 1 - needed)) };
+  return { ...chart, legend: { ...legend, layout: { ...layout, ...y, height: needed } } };
 }
 
 export function readLegend(node: Node, needs: TextNeeds): Legend {

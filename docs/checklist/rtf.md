@@ -33,6 +33,7 @@ as many in 121, LibreOffice in 118.
 - [x] Styles: paragraph, character, table (with the parts of a table) and list styles, based on, next, linked, hidden, quick, priority, locked, personal ones for e-mail
 - [-] Keys of styles (`\keycode`), latent styles (`\lsd…`), revision save ids (`\rsid…`): bookkeeping of Word's
 - [x] Lists: simple, multilevel and hybrid, all number formats, picture bullets, overrides of start and format, list styles; lists that are outside of their table
+- [-] A level that begins again only after a certain other one (`w:lvlRestart`): RTF knows only whether it does (`\levelnorestart`)
 - [x] Old lists: `\pn` with levels, sections and bullets, `\pntext`, `\listtext` for readers that know no lists `[w]`
 - [-] Paragraph groups (`\pgptbl`): HTML `div`s that Word keeps for itself
 - [x] Tracked changes: inserted, deleted, moved (with author and date), what was changed of characters, paragraphs, sections, tables, rows and cells

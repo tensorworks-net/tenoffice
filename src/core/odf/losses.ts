@@ -16,10 +16,13 @@ const OF_DRAWINGS: readonly (readonly [what: string, has: (drawing: Drawing) => 
   ['Gradients, patterns and pictures of lines are written as one color', (drawing) => !isPlain(lookOf(drawing)?.line?.fill)],
   ['Reflections, inner shadows, blurs and second fills of shapes are left out', (drawing) => isMore(lookOf(drawing)?.effects ?? {})],
   ['Pictures in two colors, and with one color replaced by another, are written as they were before', (drawing) => pictureOf(drawing)?.changes?.some(({ type }) => type === 'duotone' || type === 'recolor') ?? false],
-  ['Three-dimensional shapes are written in the way of older programs, without bevels', (drawing) => {
+  ['3-D shapes are written in the way of older programs, without bevels', (drawing) => {
     const depth = depthOf(lookOf(drawing)?.scene3d);
     return Boolean(depth?.bevel || (depth?.extrusion && !depth.camera.startsWith('legacy')));
   }],
+  ['Tiles of pictures that are mirrored in turns are written all alike', (drawing) => (pictureOf(drawing)?.tile?.flip ?? 'none') !== 'none'],
+  ['Text that stays upright in a turned shape is written turned with it', (drawing) => Boolean(drawing.type === 'shape' && drawing.body?.upright && drawing.frame?.rotation && drawing.text)],
+  ['Letters that stand on top of each other are turned, as in other text that runs down', (drawing) => drawing.type === 'shape' && Boolean(drawing.text && drawing.body?.direction?.startsWith('stacked'))],
   ['SmartArt is written as a group of shapes', ({ type }) => type === 'diagram'],
   ['Gradients, patterns, glows and reflections of letters are left out', (drawing) => textsOf(drawing).some(({ blocks }) => blocks.some((block) => isParagraph(block) &&
     block.content.some(({ props: { fill, effects } }) => !isPlain(fill) || (effects && (effects.glow || isMore(effects))))))],
@@ -27,5 +30,6 @@ const OF_DRAWINGS: readonly (readonly [what: string, has: (drawing: Drawing) => 
 
 export function tellLosses(drawing: Drawing, { out, inText, inSheets }: OdfTarget): void {
   for (const [what, has] of OF_DRAWINGS) if (has(drawing)) out.warn(what);
+  if (drawing.hoverLink) out.warn('Links that are followed when a shape is pointed at are left out');
   if (drawing.link?.tooltip && !inText && !inSheets) out.warn('What the links of shapes show when they are pointed at is left out');
 }

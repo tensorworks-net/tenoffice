@@ -90,6 +90,9 @@ export interface LayoutParagraph {
   readonly indentEnd?: number;
   readonly indentFirst?: number;
   readonly lineSpacing?: LineSpacing;
+  // Of several paragraphs shown as one: where the text of each but the first begins, and its line spacing. A line has that of the
+  // paragraph it ends in.
+  readonly parts?: readonly { readonly start: number; readonly lineSpacing: LineSpacing | undefined }[];
   readonly tabs?: readonly TabStop[];      // from the edge of the text area, not from the indent
   readonly defaultTabSize?: number;        // default 36
   readonly label?: LayoutLabel;            // the bullet or number

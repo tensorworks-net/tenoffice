@@ -67,10 +67,10 @@ function readLayout(element: XmlElement | undefined, gutterAtTop: boolean): Layo
   const width = length(attributes['fo:page-width']) ?? A4.width, height = length(attributes['fo:page-height']) ?? A4.height, borders = readBorders(attributes);
   // Word counts margins up to the text, so the borders and the room inside them are part of these.
   // The room for the binding is part of one here.
-  const gutter = length(attributes['loext:margin-gutter']) ?? 0;
+  const gutter = length(attributes['loext:margin-gutter']) ?? 0, runsLeft = /^rl/.test(attributes['style:writing-mode'] ?? '') && element?.attributes['style:page-usage'] !== 'mirrored';
   const edge = (side: Side): number => {
     const line = borders[side], all = line && line.style !== 'none' ? line.width : 0;
-    return round((side === (gutterAtTop ? 'top' : 'left') ? -gutter : 0) + (length(attributes[`fo:margin-${side}`] ?? attributes['fo:margin']) ?? USUAL_MARGIN) + all + (length(attributes[`fo:padding-${side}`] ?? attributes['fo:padding']) ?? 0));
+    return round((side === (gutterAtTop ? 'top' : runsLeft ? 'right' : 'left') ? -gutter : 0) + (length(attributes[`fo:margin-${side}`] ?? attributes['fo:margin']) ?? USUAL_MARGIN) + all + (length(attributes[`fo:padding-${side}`] ?? attributes['fo:padding']) ?? 0));
   };
   const lines = Object.fromEntries(SIDES.flatMap((side) => (borders[side] && borders[side].style !== 'none' ? [[side, borders[side]]] : [])));
   const grid = entryOf(GRIDS, attributes['style:layout-grid-mode'] ?? ''), pitch = length(attributes['style:layout-grid-base-height']), ruby = length(attributes['style:layout-grid-ruby-height']) ?? 0, count = integer(attributes['style:layout-grid-lines']);

@@ -66,10 +66,16 @@ export class PictReader {
       const pict = whole(shape), [found] = this.#reader.read(pict);
       if (!found) return [];
       const { drawing, rule } = found, anchor = rule ? undefined : anchorOf(found);
-      const embed: InlineDrawing = { type: 'drawing', drawing, ...(anchor && { anchor, margin: marginOf(found) }), ...(rule && { rule }) };
+      const embed: InlineDrawing = { type: 'drawing', drawing, ...(anchor && { anchor, margin: marginOf(found) }), ...(rule && { rule }), ...(!anchor && !rule && outlineOf(drawing)) };
       return [{ ...embed, vml: { xml: keepRaw(withoutTexts(pict), this.#context), of: digest(embed) } }];
     });
   }
+}
+
+// In a line of text a shape takes the room of its outline, half of which is outside of it (word-vml.docx VM1, VM2, VM5).
+function outlineOf(drawing: Drawing): Pick<InlineDrawing, 'overhang'> | undefined {
+  const { fill, width = 0 } = (drawing.type === 'shape' && drawing.line) || {}, half = width / 2;
+  return fill && fill.type !== 'none' && half ? { overhang: { top: half, right: half, bottom: half, left: half } } : undefined;
 }
 
 function* typesOf(shape: XmlElement): Generator<string> {

@@ -48,7 +48,10 @@ export function readDrawing(element: XmlElement, input: OdfInput): Drawing | und
     const base = baseOf(element, input), frame = readFrame(element.attributes), control = input.controls?.(element.attributes['draw:control'] ?? '');
     return { type: 'object', ...base, frame, ...(control && { instead: { ...shownAs(control, element, input), id: base.id, frame } }), extra: keepDrawing(element, input) };
   }
-  if (element.name === 'draw:page-thumbnail') return { type: 'shape', ...baseOf(element, input), frame: readFrame(element.attributes), geometry: { preset: 'rect' }, placeholder: { type: 'slideImage' } };
+  if (element.name === 'draw:page-thumbnail') {
+    const line = lineOf(graphicOf(styleOf(element, input), input), input), isSeen = line && line.fill?.type !== 'none';
+    return { type: 'shape', ...baseOf(element, input), frame: readFrame(element.attributes), geometry: { preset: 'rect' }, placeholder: { type: 'slideImage' }, ...(isSeen && { line }) };
+  }
   const outline = entryOf(OUTLINES, element.name)?.(element);
   return outline && readShape(element, outline, input);
 }

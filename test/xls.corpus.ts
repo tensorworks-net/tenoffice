@@ -1,11 +1,13 @@
 // The binary spreadsheets of the corpus:
 //
 //   ./dev node test/xls.corpus.ts [part of a path] [--format xls|xlsb] [--compare] [--tokens] [--write <dir>] [--converted
-//   <dir>] [--shard 1/4] [--seconds 900]
+//   <dir>] [--shard 1/4] [--seconds 900] [--edit 12] [--seed 1] [--twice]
 //
 // Reads them all and groups what went wrong. --compare holds each against LibreOffice's conversion to xlsx (made by
 // test/xls.convert.ts), read by our own reader of that. --write writes them again as the same format, reads that and
-// compares the two; the files stay in the directory, for LibreOffice. --converted says where else its
+// compares the two; the files stay in the directory, for LibreOffice. With --edit so many commands at random are done before
+// it is written, and what is written is held against the specification (test/strict/xls.ts). With --twice it is saved again and
+// again, which must not change a byte from the second time on. --converted says where else its
 // conversions are; with --against <dir> two of its conversions are compared, of the original and of what we wrote.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,8 +21,12 @@ import { formatAt } from '../src/sheets/format.ts';
 import type { CellFormat, CellValue, Sheet, Workbook } from '../src/sheets/model.ts';
 import { cellName, parseRanges } from '../src/sheets/refs.ts';
 import { read as readXlsx } from '../src/sheets/xlsx/open.ts';
+import { anyCommand, isLarge } from '../src/sheets/edit/trying.ts';
+import { random } from '../src/sheets/edit/testing.ts';
+import { applyAll } from '../src/core/document/op.ts';
 import { corpus } from '../tools/documents.ts';
 import { LAB } from '../tools/corpus/source.ts';
+import { strictXls } from './strict/xls.ts';
 
 const { values: options, positionals: [wanted = ''] } = parseArgs({
   allowPositionals: true,
@@ -28,7 +34,8 @@ const { values: options, positionals: [wanted = ''] } = parseArgs({
     format: { type: 'string', default: 'xls' }, compare: { type: 'boolean' }, write: { type: 'string' },
     converted: { type: 'string' }, against: { type: 'string' }, shard: { type: 'string', default: '1/1' },
     only: { type: 'string' },
-    most: { type: 'string', default: '40' }, seconds: { type: 'string', default: '900' }, examples: { type: 'string', default: '2' },
+    most: { type: 'string', default: '40' }, seconds: { type: 'string', default: '900' },
+    edit: { type: 'string', default: '0' }, seed: { type: 'string', default: '1' }, twice: { type: 'boolean' }, examples: { type: 'string', default: '2' },
   },
 });
 const { format: name } = options, [shard = 1, shards = 1] = options.shard.split('/').map(Number);
@@ -272,13 +279,16 @@ function look(workbook: Workbook, format: CellFormat): Record<string, unknown> {
 
 // ---- after writing and reading again nothing should have changed ----
 
-function compareAll(ours: Workbook, again: Workbook, path: string): void {
+const ALL = 'all';                         // in place of what is known: do not note anything
+
+// Notes what did, but for what is known already, and gives it all.
+function compareAll(ours: Workbook, again: Workbook, path: string, known: ReadonlySet<string> = new Set()): Set<string> {
   const { sheets, media, properties, theme, ...rest } = ours;
   const { sheets: sheetsAgain, media: _, properties: propertiesAgain, theme: themeAgain, ...restAgain } = again;
   const found = new Set<string>(), report = (where: string, at: string, a: unknown, b: unknown): void => {
     const what =
       `${a === undefined ? 'added' : 'changed'}: ${at.replace(/\b\d+\b/g, '#').replace(/^(styles|externals\.#\.sheets\.#\.cells|tableStyles)\..*?(\.format)?(?=\.[a-z]|$)/, '$1.*$2')}`;
-    if (!found.has(what)) note(what, path, `${where} ${at}: ${show(a)} → ${show(b)}`);
+    if (!found.has(what) && !known.has(what) && !known.has(ALL)) note(what, path, `${where} ${at}: ${show(a)} → ${show(b)}`);
     found.add(what);
   };
   const diff = (a: unknown, b: unknown, at: string, where: string): void => {
@@ -315,6 +325,22 @@ function compareAll(ours: Workbook, again: Workbook, path: string): void {
     diff([...grid.rows()], [...gridAgain.rows()], 'rows', sheet.name);
     diff([...grid.columns()], [...gridAgain.columns()], 'columns', sheet.name);
   });
+  return found;
+}
+
+// Commands as somebody could give them, the same each time. Large sheets take too long, and a command that fails is for the
+// tests of editing to find.
+function edited(book: Workbook, hash: string): readonly [Workbook, string] {
+  const dice = random(parseInt(hash.slice(0, 7), 16) + Number(options.seed)), done: string[] = [];
+  for (let step = 0; step < Number(options.edit) && !isLarge(book); step++) {
+    try {
+      const { label, result } = anyCommand(book, dice);
+      if (!result.ops.length) continue;
+      book = applyAll(book, result.ops);
+      done.push(label);
+    } catch (error) { note(`command failed: ${String(error).replace(/ on .*?: /, ': ').slice(0, 120)}`, hash); }
+  }
+  return [book, done.join(', ')];
 }
 
 // ---- all of them ----
@@ -331,7 +357,7 @@ for (const [i, { path, sha256, password }] of documents.entries()) {
   const data = new Uint8Array(readFileSync(join(LAB, 'corpus', path)));
   try {
     const start = cpu();
-    const book = await format.read!(data, {
+    let book = await format.read!(data, {
       ...(password !== undefined && { password }),
       onWarning: ({ message, where = '' }) =>
         note(`warning: ${message.replace(/\b\d+\b/g, "#").replace(/(name|sheet) \S+/i, "$1 …")}`, path, where),
@@ -341,13 +367,28 @@ for (const [i, { path, sha256, password }] of documents.entries()) {
     count('MB', data.length / 1e6);
     for (const sheet of book.sheets) describe(sheet);
     if (options.write) {
+      let done = '', known: ReadonlySet<string> = new Set();
+      if (Number(options.edit)) {
+        known = compareAll(book, await format.read!(await format.write!(book)), path, new Set([ALL]));
+        [book, done] = edited(book, sha256);
+      }
       const written = await format.write!(book);
       writeFileSync(join(options.write, `${id}.${name}`), written);
+      if (done) {
+        count('edited');
+        if (name === 'xls') for (const { rule, detail = '' } of strictXls(written)) note(`rule: ${rule}`, path, `${detail} after ${done}`);
+      }
       compareAll(book,
         await format.read!(written, {
           onWarning: ({ message, where = '' }) =>
             note(`written: ${message.replace(/\b\d+\b/g, "#").replace(/(name|sheet) \S+/i, "$1 …")}`, path, where),
-        }), path);
+        }), done ? `${path} after ${done}\n       ` : path, known);
+    }
+    if (options.write && options.twice) {
+      const save = async (data: Uint8Array): Promise<Uint8Array> => format.write!(await format.read!(data)), second = await save(await format.write!(book));
+      const third = await save(second);
+      count('saved again');
+      if (!Buffer.from(second).equals(third)) note('saved again it is not the same', path, `${second.length} → ${third.length}`);
     }
     if (options.compare) {
       count('compared');

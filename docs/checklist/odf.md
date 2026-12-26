@@ -33,7 +33,9 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [~] Text that has a look of its own for East Asian script is split by script, for a run has one size and weight here
 - [x] `style:paragraph-properties`: margins, indents, alignment, line height and its kinds, space above and below, tab stops with leaders, borders and the room inside them,
   background, breaks, keeping together, widows, drop caps, hyphenation, writing direction, grid
-- [~] `style:line-spacing` (0.1 % of the files) and `style:register-true` are kept, and not laid out
+- [~] `style:line-spacing` (0.1 % of the files) and `style:register-true` (lines at the same height on both sides of a sheet, 0.3 %) are kept, and not laid out
+- [~] A text that lines are drawn through with (`style:text-line-through-text`, one file of 1,490) gets an ordinary line
+- [x] Shadows of paragraphs (`style:shadow`), with the room that they take at their side
 - [x] Borders: single, double, dotted, dashed, dash-dot, thick-thin in all of Word's widths, 3-D ones. `[~]` Those of three lines are written as two
 - [x] Borders of paragraphs are within the margins, as the standard has it, and beyond them in Word: indents are changed on the way in and out. Room inside counts at
   sides without a line, too
@@ -53,7 +55,7 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
   the numbering of headings
 - [~] Paragraphs in an item that have no number of their own stand below its text; that they belong to it is not known afterwards
 - [-] Levels that restart after another than the one above them, and Word's "legal" numbers: there are no words for them here
-- [x] Tracked changes: insertions, deletions with the text back in its place, changes of formatting, by whom and when
+- [x] Tracked changes: insertions, deletions with the text back in its place, changes of formatting, by whom and when; documents that do not show them (`ShowRedlineChanges`) are laid out as if all were accepted
 - [~] Changes of formatting do not say what it was before. Rows that were inserted or deleted as a whole are written without a mark
 - [x] Footnotes and endnotes with their settings, comments with ranges, answers and "resolved", bookmarks, reference marks, ruby
 - [x] Fields (§7): page, pages, dates and times with their formats, document properties, author and sender, chapters, file, template, statistics, variables, sequences, references to
@@ -74,8 +76,10 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [~] What does not fit in a header of a fixed height is not cut off
 - [~] A first page of another size, or with other columns, is a section of its own: text that runs on from it does not change to the second by itself
 - [-] Page styles that no page uses are left out
-- [~] Gradients and pictures behind headers and footers are kept, not painted. The background is that of the first page for all
-- [x] What changes the layout in the settings counts: how spaces between paragraphs add up, space at the top of pages and in cells, tab stops, lines of older documents, room within borders,
+- [x] Borders and colors of the areas of headers and footers, with the room inside them
+- [~] Gradients and pictures behind headers and footers are kept, not painted. The background of the page is that of the first page for all
+- [-] What notes say when they go on on the next page (`text:note-continuation-notice-…`)
+- [x] What changes the layout in the settings counts: how spaces between paragraphs add up, space at the top of pages and in cells, tab stops, also beyond the margin, lines of older documents, the last paragraph of a cell when it is empty, room within borders,
   numbers that look like the end of their paragraph, what a multiple of the line height adds at borders and at the end of pages, where drawings are counted from, justified lines that may shrink
 - [x] Lines are as high as LibreOffice makes them: fonts have the heights that they have on a printer of 600 dots per inch (`core/fonts/in-dots.ts`)
 
@@ -85,12 +89,14 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
   vertical alignment, direction; breaks before; `table:table-template` names kept
 - [~] The looks that Word's table styles give are written to the cells, for text documents have no such styles that programs would read
 - [~] `table:border-model="separating"` is kept; neighbors share their lines in the layout
-- [x] Pictures, text frames, shapes, groups, connectors, charts, formulas, embedded objects; anchored to the page, a paragraph, a character or as one; all kinds of wrapping
+- [x] Pictures, text frames (also as wide as their text, `fo:min-width`), shapes, groups, connectors, charts, formulas, embedded objects; anchored to the page, a paragraph, a character or as one; all kinds of wrapping
 - [x] Frames that hold one floating table are Word's floating tables, and the other way round, also over several pages
 - [x] Drawings are placed by the paragraph's text or by the space above it, whichever the file says, also in the older way of counting; aligned with their margins, and with all of a paragraph's
   height; in the area of the text, of the header or of the footer if they are to stay with their text (`style:flow-with-text`)
 - [x] Drawings that stand in the line go below the baseline as far as they say
-- [~] Whether a drawing is anchored to a paragraph or to a character in it is not known afterwards. Text frames that run on into another (`draw:chain-next-name`) do not
+- [~] Whether a drawing is anchored to a paragraph or to a character in it is not known afterwards. Text frames that run on into another (`draw:chain-next-name`) do not, and columns in frames are one
+- [-] Image maps. `[~]` Contours (`draw:contour-polygon`, 3 files of 2,578): text goes around the outline of the shape itself, not around that of the file
+- [~] Frames that are anchored to a page stand on the page that the file's own breaks give
 - [-] Applets and frames with web pages: a box, with the element kept
 
 ## Spreadsheets (`sheets/ods`)
@@ -118,16 +124,20 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 
 - [x] Slides, notes, masters and the arrangements of placeholders on them ↔ our masters and layouts; sizes, backgrounds, hidden slides, names, sections as warnings
 - [x] Placeholders take their text's look from the master's styles, level by level; what a placeholder says itself is only what differs
-- [x] Headers, footers, dates and numbers, on the master and by slide
+- [x] Headers, footers, dates and numbers, on the master and by slide; those with a look or a place of their own on a slide keep both
+- [~] Dates have the formats that LibreOffice knows for them
 - [x] Transitions, with those of PowerPoint that LibreOffice has names for, times and sounds. `[~]` Sounds are left out of flat files
 - [x] Animations: entrances, exits, emphasis, motion paths, text by paragraph, word or letter, triggers, repeats, sounds, media; presets keep their names
 - [~] `smil:keySplines`, filters of times, and the old `presentation:animations` of OpenOffice 1: not played
-- [x] Tables with styles (`table:table-template`), merged cells and borders. `[~]` Styles have one part for a cell: looks at the corners and the outer lines of a style come out nearly
-- [x] Pictures with cropping and changes of color, video and sound with their settings, links and actions, comments, custom shows, how the show runs
+- [x] Tables with styles (`table:table-template`), merged cells and borders. `[~]` Styles have one part for a cell: looks at the corners and the outer lines of a style come out nearly. A style that goes by the theme is written once for each theme that it is used with
+- [x] Pictures with cropping, tiles and mirroring, and changes of color, video and sound with their settings, links and actions, comments, custom shows, how the show runs
 - [x] Text in shapes: columns, autofit, vertical text, insets, bullets, hyphenation, automatic color by what is behind it; fitted and curved text (Fontwork)
 - [~] Hanging paragraphs in lists of LibreOffice's kind, equations within a line of text (written as linear text), counts of pages and names as fields: text
 - [-] Named graphic styles: shapes get what they say. User layers and guides are lost
 - [-] Handout pages are kept, not shown
+- [x] What a presentation has and OpenDocument has no words for is said when it is saved (`core/odf/losses.ts`, `slides/odp`): sections, slides that do not go on at a click, transitions without a name here,
+  letters on top of each other, tiles that are mirrored, links for the mouse above a shape
+- [-] Arrangements of placeholders and styles of tables that nothing uses are left out; masters are not
 
 ## Shapes and charts, wherever they are (§10, §11)
 
@@ -143,6 +153,7 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Charts of files before OpenOffice 3, whose series are only said by a range
 - [~] Not taken over: `chart:symbol-image`, `chart:mean-value`, steps between points, `chart:group-bars-per-axis`, series without a name where LibreOffice makes one up; axes with 'auto' whose
   dates are texts; a subtitle is a second line of the title
+- [-] Series and categories that the filter of a chart hides, bars between lines, titles over the plot area: left out, and said when it is saved
 - [x] Formulas: MathML, and the StarMath text beside it that LibreOffice wants
 
 ## Where we differ from LibreOffice, on purpose
@@ -155,3 +166,9 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - Text in shapes has the common styles that it names. LibreOffice only takes what automatic styles say themselves
 - Values of number formats in form controls are shown without the format; dates as in ISO 8601
 - Templates are opened as documents: dates stay, and placeholders are shown
+- Shapes and formulas are written so that their paths are there twice, once as every program knows them and once with LibreOffice's words (`drawooo:enhanced-path`). Files with thousands of
+  small shapes grow by that, up to half as much again; all others get smaller
+
+## Where what we write is not as the schema has it, on purpose
+
+LibreOffice writes and reads these, and there is no other way to say it: `draw:display` on shapes, `anim:animateMotion` without `smil:attributeName`, `vertical-outline` among the kinds of placeholders

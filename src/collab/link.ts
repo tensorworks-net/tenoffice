@@ -88,6 +88,7 @@ export class Link<D, S = unknown> {
   readonly #sending: Pulse;
   readonly #timer: ReturnType<typeof setInterval>;
   #ready!: (editor: Editor<D, S>) => void;
+  #beginning: Promise<void> | undefined;   // with what is in the storage
   #epoch: Epoch<D, S> | undefined;
   #presence: Presence<S> | undefined;
   #journal: Journal | undefined;
@@ -224,6 +225,7 @@ export class Link<D, S = unknown> {
     this.#disconnect();
     this.#isOnline = false;
     this.#tell();
+    await this.#beginning?.catch(() => {}); // or it would not know yet that there is something unsaved in its seat
     await this.#rescued?.close();
     await this.flush();
     this.#keeping.stop();
@@ -241,7 +243,11 @@ export class Link<D, S = unknown> {
 
   // ---- what is kept here ----
 
-  async #begin(): Promise<void> {
+  #begin(): Promise<void> {
+    return (this.#beginning = this.#read());
+  }
+
+  async #read(): Promise<void> {
     const { storage } = this.#options, { prefix } = this.#seat;
     try {
       const journal = await Journal.open(storage, prefix);

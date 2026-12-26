@@ -35,6 +35,7 @@ test('a flat file has them in the document itself', () => {
 });
 
 test('what the model does not have is kept, what was counted is not', () => {
+  expect(read('<meta:editing-duration/>')).toEqual({});
   const properties = read('<meta:editing-duration>PT3M7S</meta:editing-duration><meta:document-statistic meta:table-count="1"/>');
   expect(properties).toEqual({ extra: '<office:meta><meta:editing-duration>PT3M7S</meta:editing-duration></office:meta>' });
   expect(again(properties)).toMatchObject(properties);

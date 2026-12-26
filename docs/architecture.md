@@ -174,7 +174,7 @@ What is left for the application:
   is something that can stand there (`edit/fits.ts` of each application). So is what a page has put on the clipboard as if it had
   been copied here.
 
-`./dev long node tools/fuzz.ts docx` damages documents of the corpus and sends them through everything, `… bombs` tries small
+`./dev small node tools/fuzz.ts docx` damages documents of the corpus and sends them through everything, `… bombs` tries small
 files that ask for much, and `node test/harmless.browser.ts` shows in Chromium what we write of documents that have
 `"><script>` and its like for every text and name, and reports whatever runs or is fetched.
 

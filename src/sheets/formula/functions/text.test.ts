@@ -5,7 +5,7 @@ const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => exp
 
 test('parts of text', () => check({
   'LEFT("Sale Price",4)': 'Sale', 'LEFT("abc")': 'a', 'LEFT("abc",-1)': '#VALUE!', 'RIGHT("Sale Price",5)': 'Price', 'MID("Fluid Flow",7,20)': 'Flow', 'MID("abc",0,1)': '#VALUE!', 'MID("abc",9,1)': '',
-  'LEN("One  ")': 5, 'LENB("a日本")': 5, 'FIND("M","Miriam McGovern",3)': 8, 'FIND("x","abc")': '#VALUE!', 'SEARCH("e","Statements",6)': 7, 'SEARCH("a?c","xxabc")': 3, 'SEARCH("~*","a*b")': 2, 'SEARCH("~~","a~b")': 2, 'SEARCH("~b","ab~b")': 3, 'MATCH("~a",{"a"},0)': '#N/A',
+  'LEN("One  ")': 5, 'LENB("a日本")': 5, 'FIND("M","Miriam McGovern",3)': 8, 'FIND("x","abc")': '#VALUE!', 'SEARCH("e","Statements",6)': 7, 'SEARCH("a?c","xxabc")': 3, 'SEARCH("~*","a*b")': 2, 'SEARCH("~~","a~b")': 2, 'SEARCH("~d","My dear")': 4, 'SEARCH("~","Hello")': 1,
   'REPLACE("abcdefghijk",6,5,"*")': 'abcde*k', 'SUBSTITUTE("Quarter 1, 2011","1","2",3)': 'Quarter 1, 2012', 'SUBSTITUTE("aaa","a","b")': 'bbb', 'SUBSTITUTE("aaa","a","b",)': '#VALUE!', 'SUBSTITUTE("aaa","a","b",TRUE)': '#VALUE!', 'TRIM("  a   b ")': 'a b', 'CLEAN("a"&CHAR(7)&"b")': 'ab',
   'EXACT("Word","word")': false, 'REPT("ab",3)': 'ababab', 'REPT("a",32768)': '#VALUE!',
 }));

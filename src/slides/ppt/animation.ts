@@ -296,14 +296,13 @@ function readColorValue(reader: Reader, difference: boolean): TimeValue | undefi
   return color && { color };
 }
 
-const ANYWHERE = -1000;
 
 function readKeyframes(list: readonly OleRecord[]): NonNullable<TimeNode['keyframes']> {
   const keyframes: Mutable<NonNullable<TimeNode['keyframes']>[number]>[] = [];
   for (const { type, instance, data } of list) {
     if (type === TM.Keyframe && data.length >= 4) {
       const at = new DataView(data.buffer, data.byteOffset).getInt32(0, true);
-      keyframes.push({ at: at === ANYWHERE ? 'indefinite' : at / 1000 });
+      keyframes.push({ at: at < 0 ? 'indefinite' : at / 1000 });
     }
     const last = keyframes.at(-1), value = type === TM.Variant ? readVariant(data) : undefined;
     if (!last || value === undefined) continue;

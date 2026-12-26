@@ -21,16 +21,18 @@ import type { ChartSelection } from '../../core/chart/edit/context.ts';
 import type { DrawingPointer, GripLook } from '../../core/drawing/edit/pointer/index.ts';
 import type { Editing } from '../../core/edit/editing.ts';
 import type { Scene } from '../../core/paint/scene.ts';
-import { EditorInput, type Command } from '../../core/text/edit/input/index.ts';
+import type { Command } from '../../core/text/edit/input/index.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
 import { settled } from '../edit/settle.ts';
 import { fitting, type SlideCaret } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
 import { Desk, slideCommands, type SlideInputOptions } from './commands.ts';
 import { caretOf } from './moving.ts';
+import { PastingInput } from './pasting.ts';
 import type { ChartCommand, SlideShown } from './pointer.ts';
 import { isText, type PresentationSelection } from './selection.ts';
 
+export type { PasteLook } from './clipboard.ts';
 export type { SlideInputOptions } from './commands.ts';
 export { caretOf, moveTo, selectedRects, type Moved, type SlideView } from './moving.ts';
 export type { ChartCommand, SlideShown } from './pointer.ts';
@@ -38,7 +40,7 @@ export { areCells, cellsOf, drawnIn, isDrawn, isText, onCells, onDrawn, onText, 
 
 const NOTHING: PresentationSelection = { drawings: [] };
 
-export class SlideInput extends EditorInput<Presentation, PresentationSelection> {
+export class SlideInput extends PastingInput {
   readonly #editor: Editing<Presentation, PresentationSelection>;
   readonly #desk: Desk;
   #now: SlideShown | undefined;

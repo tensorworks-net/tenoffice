@@ -30,3 +30,24 @@ test('nothing below a long stretch counts but content', () => {
 test('looks one after the other are each of their own length', () => {
   expect(endOf(['x', 1], ['red', 60], ['blue', 60])).toBe(120);
 });
+
+test('many columns alike beside the last with something in it are not printed either', () => {
+  const lastOf = (...stretches: readonly (readonly [what: string, columns: number])[]): number => {
+    const cells = new EmptyCells();
+    for (let row = 0; row < 2; row++) {
+      let column = 0;
+      for (const [what, columns] of stretches) {
+        for (const end = column + columns; column < end; column++) {
+          if (what === 'x') cells.content(row, column);
+          else if (what) cells.empty(row, column, `${what} ${row}`);
+        }
+      }
+    }
+    return Math.max(...[...cells.ends()].map(([, column]) => column));
+  };
+  expect(lastOf(['x', 2], ['red', 29])).toBe(30);
+  expect(lastOf(['x', 2], ['red', 30])).toBe(1);
+  expect(lastOf(['x', 2], ['red', 20], ['blue', 40], ['red', 1])).toBe(21);
+  expect(lastOf(['x', 2], ['', 30], ['blue', 4])).toBe(1);
+  expect(lastOf(['red', 40], ['x', 1])).toBe(40);
+});

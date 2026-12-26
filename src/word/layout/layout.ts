@@ -7,7 +7,7 @@
 //   layout.finish();                       all of them
 //   const next = layout.update(edited);    the edited document; pages before and after the edit are taken over
 import type { Fonts } from '../../core/fonts/fonts.ts';
-import { locate } from '../../core/text/text.ts';
+import { locate, type Block } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { TablesAhead } from './ahead.ts';
 import { Context, emptyMemory, type Memory } from './context.ts';
@@ -191,11 +191,21 @@ export class WordLayout {
     const table = isShown && !shift && rest === head + 1 ? editedTable(this.context, context, head) : undefined;
     const unchanged = (page: LaidPage): boolean => (page.reach <= head && page.next !== undefined) || table?.endsBefore(page) === true;
     const kept = this.#pages.findIndex((page) => !unchanged(page)), pages = kept < 0 ? [...this.#pages] : this.#pages.slice(0, kept);
+    // Several people write at several places: between them there are pages with nothing new on them, which may have moved.
+    const movedTo = placesOf(from, to, head, rest, rest + shift);
+    const shiftOf = ({ start: { at: { block } }, reach, next }: LaidPage): number | undefined => {
+      if (block >= rest) return shift;
+      const by = (movedTo?.get(from[block]!) ?? NaN) - block;
+      if (Number.isNaN(by) || (!next && reach + by !== to.length)) return undefined;
+      for (let i = block; i < reach; i++) if (!same(i, i + by)) return undefined;
+      return by;
+    };
     const ahead: LaidPage[] = [];
     for (const page of [...this.#pages.slice(pages.length), ...this.#ahead]) {
       if (showsEndnotes(page) && !source.hasNotesOf(old)) continue;
-      if (unchanged(page) || table?.beginsAfter(page)) ahead.push(page);
-      else if (page.start.at.block >= rest) ahead.push(shiftedPage(page, shift));
+      if (unchanged(page) || table?.beginsAfter(page)) { ahead.push(page); continue; }
+      const by = shiftOf(page);
+      if (by !== undefined && page.start.at.block + by >= (ahead.at(-1)?.start.at.block ?? 0)) ahead.push(shiftedPage(page, by));
     }
     // A linked box may show something else without an edit on its page. That page has to be drawn again: it is another one.
     const boxes = source.linkedAnew(old).filter(({ path }) => path[0] === 'body')
@@ -216,6 +226,14 @@ const MOST_RECOUNTS = 3;
 const SHARED = ['headers', 'section', 'settings', 'media', 'noteSeparators'] as const; // beside the styles, which the formatter goes by
 
 // ---- pages of an earlier version ----
+
+// Where the blocks between two others are now, if it is more than one that is another.
+function placesOf(from: readonly Block[], to: readonly Block[], head: number, end: number, newEnd: number): ReadonlyMap<Block, number> | undefined {
+  if (end - head < 2 || newEnd - head < 2) return undefined;
+  const places = new Map<Block, number>(), old = new Set(from.slice(head, end));
+  for (let i = head; i < newEnd; i++) if (old.has(to[i]!)) places.set(to[i]!, i);
+  return places;
+}
 
 // Notes that do not stand below their references: any of them may be another than before.
 const showsEndnotes = ({ start, facts, notes }: LaidPage): boolean => start.endnotes !== undefined

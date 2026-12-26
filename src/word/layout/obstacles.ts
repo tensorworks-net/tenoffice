@@ -15,6 +15,7 @@ export interface Obstacle {
   readonly overEmpty?: boolean;            // paragraphs with nothing in them may be under it
   // instead of the box what is inside of this is kept free, or with 'tight' from its left to its right
   readonly outline?: readonly (readonly [x: number, y: number])[];
+  readonly margin?: Sides;                 // to be kept free around the outline
 }
 
 // What a drawing at `box` takes from the text around it.
@@ -23,7 +24,7 @@ export function aroundDrawing(drawing: InlineDrawing, box: Rect, wrap: Obstacle[
   const turn = drawing.drawing.frame?.rotation ?? 0;
   return {
     owner: drawing, wrap, box: grown(turnedBox(box, turn), keptFree(drawing, turn)), ...(side && { side }),
-    ...((wrap === 'tight' || wrap === 'through') && wrapPolygon && { outline: wrapPolygon.map((point) => turnedPoint(box, point, turn)) }),
+    ...((wrap === 'tight' || wrap === 'through') && wrapPolygon && { outline: wrapPolygon.map((point) => turnedPoint(box, point, turn)), ...(drawing.margin && { margin: drawing.margin }) }),
   };
 }
 
@@ -196,9 +197,11 @@ const overlapsVertically = (box: Rect, top: number, height: number): boolean => 
 type Stretch = readonly [from: number, to: number];
 
 function takenBy(obstacle: Obstacle, x: number, width: number, top: number, height: number): readonly Stretch[] {
-  const right = x + width, { box, wrap, outline } = obstacle;
+  const right = x + width, { box, wrap, outline, margin = NOTHING } = obstacle;
   if (wrap === 'topAndBottom') return box.x + box.width > x && box.x < right ? [[x, right]] : [];
-  const parts: readonly Stretch[] = outline ? crossed(outline, top, top + height) : [[box.x, box.x + box.width]];
+  // Word keeps the margins free around an outline too, on all sides (word-floats.docx F23, F24).
+  const parts: readonly Stretch[] = !outline ? [[box.x, box.x + box.width]]
+    : crossed(outline, top - margin.bottom, top + height + margin.top).map(([start, end]) => [start - margin.left, end + margin.right]);
   if (!parts.length) return parts;
   const from = Math.min(...parts.map(([start]) => start)), to = Math.max(...parts.map(([, end]) => end));
   if (to <= x || from >= right) return [];

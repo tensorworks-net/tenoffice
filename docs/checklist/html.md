@@ -5,7 +5,7 @@ for all applications. Markdown and the notes, lists and tables of plain text go 
 
 How it is tested: `test/html.corpus.ts` writes Word documents of the corpus as HTML (or with `--markdown`) and reads them again, letter by letter with their looks;
 `--theirs` reads the HTML that LibreOffice makes of them. `test/markdown.cases.ts` runs the examples of the CommonMark and GitHub specifications,
-and `test/word-texts.fuzz.ts --format html|markdown|text` damages files at random. `test/html.browser.ts <directory>` shows real pages in Chromium
+and `test/word-texts.fuzz.ts --format html|markdown|text` damages files at random. `test/patterns.ts` looks for regular expressions that a hostile file could keep busy. `test/html.browser.ts <directory>` shows real pages in Chromium
 before and after they went through a document, and compares where each letter stands and how it looks.
 
 ## The page (`src/core/html/`)

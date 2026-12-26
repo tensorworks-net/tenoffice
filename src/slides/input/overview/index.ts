@@ -10,12 +10,13 @@
 //   const stop = overview.listen(element);
 import { chain, type Path } from '../../../core/document/op.ts';
 import type { Editing } from '../../../core/edit/editing.ts';
-import { EditorInput, isMac, type Commands, type EditorInputOptions, type Press } from '../../../core/text/edit/input/index.ts';
+import { isMac, type EditorInputOptions, type Press } from '../../../core/text/edit/input/index.ts';
 import { selectSlides, type SlideSelection } from '../../edit/context.ts';
 import { settled } from '../../edit/settle.ts';
 import { addSlide, duplicateSlides, moveSlides, removeSlides } from '../../edit/slides.ts';
 import { fitting, type SlideEnvironment } from '../../layout/index.ts';
 import type { Presentation } from '../../model.ts';
+import { PastingInput, type SlideCommands } from '../pasting.ts';
 import type { PresentationSelection } from '../selection.ts';
 
 export interface OverviewOptions extends EditorInputOptions<Presentation, PresentationSelection> {
@@ -25,7 +26,7 @@ export interface OverviewOptions extends EditorInputOptions<Presentation, Presen
   readonly environment: () => SlideEnvironment; // that the slides are painted in
 }
 
-type SlidesEdit = ReturnType<Required<Commands<Presentation, PresentationSelection>>['press']>;
+type SlidesEdit = ReturnType<Required<SlideCommands>['press']>;
 
 // What is being dragged, and to where: before which slide.
 export interface Dragging { goal: number | undefined }
@@ -34,7 +35,7 @@ const indexesOf = ({ slides }: SlideSelection): number[] => slides.map(({ path }
 // The first of them is where a range began, the last where one is.
 const range = (from: number, to: number): SlideSelection => selectSlides(...Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => (to > from ? from + i : from - i)));
 
-export function overviewCommands({ editor, current, slideAt, columns = () => 1, environment }: OverviewOptions, dragging: Dragging): Commands<Presentation, PresentationSelection> {
+export function overviewCommands({ editor, current, slideAt, columns = () => 1, environment }: OverviewOptions, dragging: Dragging): SlideCommands {
   const to = (selection: SlideSelection): SlidesEdit => ({ ops: [], selection });
   const chosenIn = (selection: PresentationSelection | undefined): SlideSelection => (selection && 'slides' in selection && selection.slides.length ? selection : selectSlides(current()));
   let clipboard: typeof import('../clipboard.ts') | undefined, loading: Promise<typeof import('../clipboard.ts')> | undefined;
@@ -108,9 +109,9 @@ export function overviewCommands({ editor, current, slideAt, columns = () => 1, 
       return to(all.length > 1 ? selectSlides(...all.filter((other) => other !== index)) : chosen);
     },
     copy: (document, selection) => clipboard?.copied(document, chosenIn(selection), environment(), editor),
-    async paste(items, files) {
+    async paste(items, files, look) {
       const list = (): Path => ['slides', current(), 'shapes'];
-      return (await load()).pasted(items, files, list, editor);
+      return (await load()).pasted(items, files, list, editor, look);
     },
   };
 }
@@ -121,7 +122,7 @@ const copyTo = (document: Presentation, selection: SlideSelection, goal: number)
   return moveSlides(document, copies, goal > first ? goal + copies.slides.length : goal);
 });
 
-export class OverviewInput extends EditorInput<Presentation, PresentationSelection> {
+export class OverviewInput extends PastingInput {
   readonly #editor: Editing<Presentation, PresentationSelection>;
   readonly #dragging: Dragging;
   readonly #current: () => number;

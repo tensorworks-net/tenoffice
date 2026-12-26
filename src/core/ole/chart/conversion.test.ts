@@ -167,6 +167,17 @@ test('markers have a size also where they are automatic, which newer files say o
   expect(of(lines(), true, marker(2, 0, 7), symbol(0x25), ...looks)).toEqual({ symbol: 'square', size: 7 });
 });
 
+test('a low legend gets the room that its rows need today, if it has as many entries', () => {
+  const of = (count: number, high: number) => {
+    const all = Array.from({ length: count }, (_, i) => series(i, `Series ${i}`)), rect = (out: Writer) => out.u32(400).u32(3360).u32(2000).u32(high);
+    return chartOf([...all, axes(columns(record(C.Legend, (out) => rect(out).u8(3).u8(1).u16(0), text(0, fontX(15)))))], all.map(() => [1])).legend!.layout!;
+  };
+  // Of 300 points, with letters of 15: 48 points for three rows, which take 54.9 now, and end at the edge of the chart.
+  expect(of(3, 640).height! * 300).toBeCloseTo(54.93);
+  expect(of(3, 640).y! + of(3, 640).height!).toBeCloseTo(1);
+  expect(of(2, 640)).toMatchObject({ y: 0.84, height: 0.16 }); // which are two rows with room
+});
+
 test('Microsoft Graph counts shares in percent, Excel from 0 to 1', () => {
   const up = (flags: number, max: number, unit: number) => chartOf([axes(axis(0), axis(1, record(C.ValueRange, (out) => out.f64(0).f64(max).f64(unit).zeros(16).u16(0x118))),
     plotOf(C.Bar, (out) => out.u16(0).u16(150).u16(flags)))]).axes[1];

@@ -11,9 +11,9 @@ export type Biff = 2 | 3 | 4 | 5 | 8;      // Excel 2 to 4 have a format each, 5
 const WIDE = 1;
 
 // So many characters, after the byte with the flags. Where the record ends and goes on in the next, text goes on with
-// flags of its own.
+// flags of its own, also if it only begins there.
 export function readCharacters(reader: Reader, count: number, flags: number): string {
-  let text = '', wide = (flags & WIDE) !== 0;
+  let text = '', wide = ((count && reader.isAtBreak ? reader.u8() : flags) & WIDE) !== 0;
   for (;;) {
     const stop = reader.nextBreak, room = stop - reader.at, most = wide ? room >> 1 : room;
     if (count <= most || stop === reader.end) return text + (wide ? reader.utf16(count) : reader.latin(count));

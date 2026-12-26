@@ -18,8 +18,11 @@ export interface Phonetics {
 const TYPES = ['halfwidthKatakana', 'fullwidthKatakana', 'Hiragana', 'noConversion'];
 const ALIGNMENTS = ['noControl', 'left', 'center', 'distributed'];
 
-export function readPhonetics(reader: Reader): Phonetics {
-  const fontId = reader.skip(4).u16(), flags = reader.u16(), count = reader.u16(), length = reader.skip(2).u16(), text = reader.utf16(length);
+// Nothing if it is damaged: the length of the text is there twice.
+export function readPhonetics(reader: Reader): Phonetics | undefined {
+  const fontId = reader.skip(4).u16(), flags = reader.u16(), count = reader.u16(), length = reader.u16();
+  if (reader.u16() !== length) return undefined;
+  const text = reader.utf16(length);
   return { type: flags & 3, align: (flags >> 2) & 3, text, runs: readPhoneticRuns(reader, count), ...(fontId && { fontId }) };
 }
 export const readPhoneticRuns = (reader: Reader, count: number): Phonetics['runs'] =>

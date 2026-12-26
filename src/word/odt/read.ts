@@ -92,8 +92,10 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   const used = new Set([...complete.values()].flatMap(({ headers = {}, footers = {} }) => [...Object.values(headers), ...Object.values(footers)]));
   const properties = readOdfProperties(file.section('meta.xml', 'office:meta')), fonts = readFonts(content.fonts, file, media);
   const kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')), { 'office:forms': child(root, 'office:forms'), 'office:declarations': declared(root) });
+  // Text goes the way of the page, unless it says something else.
+  const runsLeft = pages.master(pages.first).layout.page.rtl === true && defaults.paragraph.rtl === undefined;
   return filled({
-    kind: 'word', body: closeComments({ blocks }), section: complete.get(last)!, headers: Object.fromEntries(Object.entries(pages.headers).filter(([id]) => used.has(id))), styles, defaults, ...lists.result(), comments, settings, theme, media: media.media, properties,
+    kind: 'word', body: closeComments({ blocks }), section: complete.get(last)!, headers: Object.fromEntries(Object.entries(pages.headers).filter(([id]) => used.has(id))), styles, defaults: runsLeft ? { ...defaults, paragraph: { ...defaults.paragraph, rtl: true } } : defaults, ...lists.result(), comments, settings, theme, media: media.media, properties,
     ...(fonts && { fonts }), ...(background && !('auto' in background) && { background }), ...(fill && { backgroundFill: fill }), ...(kept && { kept }),
   }, shared.empty);
 }

@@ -13,6 +13,7 @@ export interface SheetEnvironment extends PageEnvironment, Pick<PaintEnvironment
   readonly cells?: CellSource;             // a `Calculation`. Absent: what the file has, and no formulas in conditional formats
   readonly locale?: string;                // of numbers and dates: 'de-DE'. Default 'en-US'
   readonly paper?: Paper;                  // what rows and columns measure in `pages`. Absent: what Excel makes of them
+  readonly emptyPages?: boolean;           // that come before others with something on them. Absent: Excel prints them, LibreOffice does not
 }
 
 // Where values come from. `Calculation` is one.

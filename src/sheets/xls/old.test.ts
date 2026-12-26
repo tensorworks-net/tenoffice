@@ -107,6 +107,15 @@ const FIVE_SHEET: TestRecord = [0x809, (out) => out.u16(0x500).u16(SHEET).u16(0)
 const five = (...records: readonly TestRecord[]): Promise<Workbook> =>
   read(FIVE, [0x85, (out) => string(out.u32(12 + 13 + 4 + 4).u16(0), 'Old')], END, FIVE_SHEET, ...records, END);
 
+test('Excel 95: a sheet of macros is left out, and that is said', async () => {
+  const sheetOf = (name: string, type: number): TestRecord => [0x85, (out) => string(out.u32(1).u8(0).u8(type), name)], warnings: unknown[] = [];
+  const book = await xls.read!(stream(FIVE, sheetOf('Module1', 6), sheetOf('Old', 0), END, FIVE_SHEET, END, FIVE_SHEET, END), {
+    onWarning: ({ message, where }) => warnings.push([message, where]),
+  });
+  expect(book.sheets.map(({ name }) => name)).toEqual(['Old']);
+  expect(warnings).toEqual([['Macros of Excel 95 are left out', 'Module1']]);
+});
+
 test('Excel 95: an object says all of itself in one record', async () => {
   const { sheets: [sheet] } = await five([0x5d, (out) => {
     out.u32(1).u16(6).u16(7).u16(0x0611);                     // a text box, number 7, that is printed

@@ -1,7 +1,7 @@
 // What the flow has to know about each block of a text, with all styles applied: made by `source.ts`, used everywhere
 // else in the layout.
 import type { Paint } from '../../core/paint/scene.ts';
-import type { LayoutOptions, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
+import type { LayoutOptions, LayoutParagraph, ObjectPiece, TextStyle } from '../../core/text/layout.ts';
 import type { BorderLine, ParagraphProps } from '../../core/text/properties.ts';
 import type { Paragraph, RichText } from '../../core/text/text.ts';
 import type { ClearingBreak, CellProps, FrameProps, InlineDrawing, Note, RowProps, Table, TableBorders, TableProps, WordEmbed } from '../model.ts';
@@ -16,7 +16,10 @@ export interface Story {
 export type BlockFormat = ParagraphFormat | TableFormat | EmptyFormat;
 
 // Of what takes up no room: a marker between paragraphs, a hidden paragraph, or one shown with the one before.
-export interface EmptyFormat { readonly kind: 'empty' }
+export interface EmptyFormat {
+  readonly kind: 'empty';
+  readonly style?: string;                 // of a hidden paragraph: the one after it is compared with that for contextual spacing
+}
 
 export interface ParagraphFormat {
   readonly kind: 'paragraph';
@@ -93,6 +96,8 @@ export interface Extents {
   readonly width: number;
   readonly ascent: number;
   readonly descent: number;
+  readonly pieces?: readonly ObjectPiece[]; // where it does not fit into one line
+  readonly rtl?: boolean;
 }
 export interface PageNumber {
   readonly value: number;

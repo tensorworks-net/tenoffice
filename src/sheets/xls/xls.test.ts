@@ -80,6 +80,11 @@ test('formulas', async () => {
   expect(formulas.map((_, i) => grid.cell(i, 5)?.formula)).toEqual(formulas);
 });
 
+test('a formula without a result has none after saving either', async () => {
+  const { grid } = (await again(book((grid) => ['A2', '""'].forEach((formula, i) => grid.cell(0, i, { formula, ...(i && { value: '' }) }))))).sheets[0]!;
+  expect([grid.cell(0, 0), grid.cell(0, 1)]).toEqual([{ formula: 'A2' }, { formula: '""', value: '' }]);
+});
+
 test('a name that means the sheet it is used in', async () => {
   const names = [{ name: 'here', formula: 'SUM(!$A$1:$B$2)+One!$A$1' }];
   expect((await again(book(() => {}, {}, { names }))).names).toMatchObject(names);

@@ -1,13 +1,14 @@
 // Applies the styles of a document to its blocks. This lives as long as the styles stay the same, and knows nothing of the
 // rest of the document. What it makes is remembered by the block, so that after an edit only the edited one is made again.
 import { entryOf } from '../../core/entries.ts';
+import { equal } from '../../core/equal.ts';
 import type { Rgba } from '../../core/color.ts';
 import type { Painters } from '../../core/drawing/paint/load.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { solid } from '../../core/paint/scene.ts';
 import type { LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
-import { isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { blockLength, isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { frameOf, type RowProps, type Table, type TableRow, type WordDocument } from '../model.ts';
 import {
   isOlder, plainLinksOf, resolveNumber, resolveParagraph, resolveRun, retyped, shadingColor, tableRows, withRows,
@@ -58,16 +59,20 @@ const EMPTY: BlockFormat = Object.freeze({ kind: 'empty' });
 export class Formatter {
   readonly sheet: StyleSheet;
   readonly options: SourceOptions;
+  readonly #hidesByStyle: boolean;         // some of the styles hides its text
   readonly #linesInCells: boolean;          // keep to the document's grid, as an older Word could be told to have them
   readonly #formats = new WeakMap<Block, Remembered[]>();
+  #ran: { readonly blocks?: readonly Block[]; readonly index?: number; readonly runs: boolean } = { runs: false }; // what `#runsOn` said last
+  readonly #hidden = new Map<string, BlockFormat>(); // paragraphs of each style that take up no room
   readonly #rows = new WeakMap<ResolvedRow, { readonly stamp: string; readonly format: RowFormat }>();
   readonly #stories = new WeakMap<RichText, { readonly place: Place | undefined; readonly stamp: string; readonly story: Story }>();
 
   constructor(sheet: StyleSheet, options: SourceOptions) {
-    const { settings } = sheet.document;
+    const { settings, styles, defaults } = sheet.document;
     this.sheet = sheet;
     this.options = options;
     this.#linesInCells = settings.compatibility.adjustLineHeightInTable === true && isOlder(settings);
+    this.#hidesByStyle = defaults.character.hidden === true || Object.values(styles).some(({ character }) => character?.hidden);
   }
 
   story(text: RichText, around: Around): Story {
@@ -86,7 +91,9 @@ export class Formatter {
     if (isParagraph(block)) {
       if (index > 0 && this.#runsOn(blocks, index - 1)) return EMPTY;
       for (let last = index; this.#runsOn(blocks, last); last++) group.push(blocks[last + 1]!);
-      if (group.length === 1 && blocks.length > 1 && !this.#markShown(block) && !this.#hasVisible(block)) return EMPTY;
+      // The last mark in a cell cannot be hidden: Word shows an empty line there (word-hidden-paragraphs.docx HP2c).
+      const isLast = index === blocks.length - 1 && (blocks.length === 1 || (around.place?.table !== undefined && this.sheet.document.settings.textRules !== 'writer'));
+      if (group.length === 1 && !isLast && !this.#markShown(block) && !this.#hasVisible(block)) return this.#hiddenIn(this.#styleOf(block));
     }
     const given = around.given(index), { place, labels, notes } = around;
     const links = plainLinksOf(this.sheet.document, text);
@@ -118,24 +125,46 @@ export class Formatter {
     return own !== undefined && entryOf(styles, own) ? own : paragraphStyle;
   }
 
+  #hiddenIn(style = ''): BlockFormat {
+    let known = this.#hidden.get(style);
+    if (!known) this.#hidden.set(style, (known = { kind: 'empty', style }));
+    return known;
+  }
+
   // Whether the text of a paragraph goes on in the next one, for its mark is hidden or deleted.
   #runsOn(blocks: readonly Block[], index: number): boolean {
-    const block = blocks[index];
-    return isParagraph(block) && block.mark !== undefined && isParagraph(blocks[index + 1]) && !this.#markShown(block)
-      && this.#hasVisible(block);
+    if (!isParagraph(blocks[index + 1])) return false;
+    let runs = false;
+    for (let at = index; at >= 0; at--) {  // with nothing shown it goes on what was begun before it
+      if (this.#ran.blocks === blocks && this.#ran.index === at) { runs = this.#ran.runs; break; }
+      const block = blocks[at];
+      if (!isParagraph(block) || this.#markShown(block)) break;
+      if ((runs = this.#hasVisible(block))) break;
+    }
+    this.#ran = { blocks, index, runs };
+    return runs;
   }
-  #markShown({ mark, props }: Paragraph): boolean {
-    return !mark || props.section !== undefined || (!mark.hidden && isShown(mark, this.options.markup));
+  #markShown(paragraph: Paragraph): boolean {
+    const { mark = NONE, props } = paragraph;
+    return props.section !== undefined || (!this.#isHidden(paragraph, mark) && isShown(mark, this.options.markup));
   }
-  #hasVisible({ content }: Paragraph): boolean {
-    return content.some(({ text, embed, props }) => !props.hidden && isShown(props, this.options.markup)
+  #isHidden({ props }: Paragraph, own: CharacterProps): boolean {
+    const { document } = this.sheet;
+    return own.hidden ?? (this.#hidesByStyle && resolveRun(document, own, resolveParagraph(document, props)).props.hidden === true);
+  }
+  #hasVisible(paragraph: Paragraph): boolean {
+    return paragraph.content.some(({ text, embed, props }) => !this.#isHidden(paragraph, props) && isShown(props, this.options.markup)
       && (embed ? TAKES_ROOM.has(embed.type) : !!text));
   }
 
   #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels, beside }: Around, around: Grid | undefined,
     links: PlainLinks): ParagraphFormat {
-    const last = group.at(-1)!, label = labels?.paragraphs.get(index + group.length - 1), { sheet, options } = this, { document } = sheet;
-    const resolved = resolveParagraph(document, last.props, place), { pageless } = options, own = besideShadow(indentedBy(document, group, resolved)),
+    const { sheet, options } = this, { document } = sheet, { pageless } = options, inWord = document.settings.textRules !== 'writer';
+    // Several shown as one look like the first in Word, with its indents, tabs, borders and the space above it
+    // (word-stops-hidden.docx HD1, word-stops-hidden2.docx HD15), and end like the last.
+    const all = group.map(({ props }) => resolveParagraph(document, props, place)), named = inWord ? 0 : group.length - 1;
+    const last = group.at(-1)!, label = labels?.paragraphs.get(index + named), resolved = named === group.length - 1 ? all[named]! : joinedTo(all[0]!, all.at(-1)!);
+    const own = besideShadow(indentedBy(document, group, resolved)),
       props = pageless ? narrowed(own, roomOf(pageless).width) : own;
     const grid = props.snapToGrid === false ? undefined : around, pitch = around?.pitch ?? around?.line;
     const styleOf = (own: CharacterProps): TextStyle | undefined => {
@@ -149,23 +178,24 @@ export class Formatter {
       ...(labels?.fields.size && { numbers: (paragraph: number) => labels.fields.get(index + paragraph) }),
       ...(links.size && { plainLinks: (paragraph: number) => links.get(index + paragraph) }),
       indents: (props.indentStart ?? 0) + (props.indentEnd ?? 0),
-      style: (own) => {
-        const { style, props: { hidden } } = resolveRun(document, own, resolved, options.letters);
+      style: (own, paragraph) => {
+        const { style, props: { hidden } } = resolveRun(document, own, inWord ? all[paragraph]! : resolved, options.letters);
         return { style: inGrid(style, grid), hidden: hidden === true };
       },
       ...(equations && { equations: (inlines: readonly LayoutInline[], width: number | undefined) =>
         equations(inlines, { fonts, styleOf, ...(math !== undefined && { settings: math }), ...(width !== undefined && { width }) }) }),
     };
-    const mark = resolveRun(document, last.mark ?? NONE, resolved, options.letters).style;
-    const usual = baseOf(props, document, mark, label && this.#label(last, label, resolved), grid, options.hyphenate),
+    const mark = resolveRun(document, last.mark ?? NONE, inWord ? all.at(-1)! : resolved, options.letters).style;
+    const usual = baseOf(props, document, mark, label && this.#label(group[named]!, label, resolved), grid, options.hyphenate),
       base = pageless ? { ...usual, compatibility: { ...usual.compatibility, tabsPastMargin: false } } : usual;
+    const parts = inWord && all.length > 1 ? partsOf(group, all) : undefined;
     let depends: Dependence = 'nothing';
     const made: { key: string; text: LayoutParagraph }[] = [];
     const text = (facts: PageFacts, width: number): LayoutParagraph => {
       const known = depends !== 'text' && made.find((entry) => entry.key === keyOf(depends, facts, width));
       if (known) return known.text;
       const built = buildInlines(group, context, facts, width),
-        result = { ...base, inlines: built.inlines, ...(built.noIndent && { indentFirst: 0 }) };
+        result = { ...base, inlines: built.inlines, ...(built.noIndent && { indentFirst: 0 }), ...(parts && { parts }) };
       depends = built.depends;
       if (made.length >= REMEMBERED) made.shift();
       made.push({ key: keyOf(depends, facts, width), text: result });
@@ -297,6 +327,15 @@ function indentedBy(document: WordDocument, group: readonly Paragraph[], resolve
   const size = first ? resolveRun(document, first.props, resolved).props.size ?? usual : usual, more = (firstChars ?? 0) * (size - usual);
   return more ? { ...props, indentFirst: (props.indentFirst ?? 0) + more, ...(firstChars! < 0 && { indentStart: (props.indentStart ?? 0) - more }) } : props;
 }
+
+// Where the text of each paragraph but the first begins, if they are not all spaced alike.
+function partsOf(group: readonly Paragraph[], all: readonly ResolvedParagraph[]): LayoutParagraph['parts'] {
+  if (all.every(({ props }) => equal(props.lineSpacing, all[0]!.props.lineSpacing))) return undefined;
+  let start = 0;
+  return group.slice(0, -1).map((paragraph, i) => ({ start: (start += blockLength(paragraph)), lineSpacing: all[i + 1]!.props.lineSpacing }));
+}
+const joinedTo = (first: ResolvedParagraph, { props }: ResolvedParagraph): ResolvedParagraph =>
+  ({ ...first, props: { ...first.props, spaceAfter: props.spaceAfter, keepWithNext: props.keepWithNext, section: props.section } });
 
 const hasChanges = ({ content, mark, props }: Paragraph): boolean => props.formatChange !== undefined
   || (mark !== undefined && isChanged(mark)) || content.some((inline) => isChanged(inline.props));

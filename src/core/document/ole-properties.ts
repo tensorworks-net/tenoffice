@@ -46,7 +46,7 @@ export function readOleProperties(summary: Uint8Array | undefined, documentSumma
   take(more.get(DOCUMENT_SET), IN_DOCUMENT);
   const revision = first?.value(REVISION), minutes = first?.duration(EDIT_TIME);
   if (revision !== undefined && /^\d+$/.test(String(revision))) result.revision = Number(revision);
-  if (minutes) result.extra = serialize(xml('ep:Properties', null, xml('ep:TotalTime', null, String(minutes))));
+  if (minutes && minutes < 2 ** 31) result.extra = serialize(xml('ep:Properties', null, xml('ep:TotalTime', null, String(minutes))));
 
   const named = more.get(CUSTOM_SET), custom: Record<string, Value> = {};
   for (const [id, name] of named?.names() ?? []) {

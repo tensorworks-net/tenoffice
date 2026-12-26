@@ -59,6 +59,9 @@ test('whoever saves is told what the file will not have', async () => {
   };
   expect(await write(shape({ fill: gradient, line: { fill: { type: 'solid', color: red } }, effects: { glow: { radius: 3, color: red } }, link: { url: 'https://example.com' } }))).toEqual([]);
   expect(await write(shape({ line: { fill: gradient } }), shape({ line: { fill: gradient } }, '3'))).toEqual(['Gradients, patterns and pictures of lines are written as one color']);
+  const text = richText([paragraph([run('One')])]), filled = { type: 'solid', color: red } as const;
+  expect(await write(shape({ text, fill: filled, body: { warp: { preset: 'textWave1' } } }))).toEqual(['The fill and the outline of shapes with WordArt are left out']);
+  expect(await write(shape({ text, body: { direction: 'stacked' } }))).toEqual(['Letters that stand on top of each other are turned, as in other text that runs down']);
   expect(await write(shape({ link }))).toEqual(['What the links of shapes show when they are pointed at is left out']);
   expect(await write({ type: 'group', id: '5', frame: FRAME, inner: FRAME, children: [shape({ text: richText([paragraph([run('One', { fill: gradient })])]) })] })).toEqual(['Gradients, patterns, glows and reflections of letters are left out']);
 });

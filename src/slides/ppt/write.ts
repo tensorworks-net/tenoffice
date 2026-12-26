@@ -10,11 +10,12 @@ import { bytes, concat, recordAt, utf16, writeContainer, writeRecord } from '../
 import { languageId } from '../../core/text/languages.ts';
 import type { Background, NotesMaster, Presentation, Slide } from '../model.ts';
 import { defaultNotesMaster } from '../blank.ts';
+import { livingTiming } from '../timing.ts';
 import { withBoxIds } from '../pptx/diagrams.ts';
 import { backgroundOf, sheetOf, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
 import { lossesOf } from './losses.ts';
 import { isPlayed, type OldRecord } from './animation-hash.ts';
-import { isBeyondTree, livingTiming, writeAnimations } from './write-animation.ts';
+import { isBeyondTree, writeAnimations } from './write-animation.ts';
 import { writeFile, Parts } from './write-file.ts';
 import { baseOf, lookOn, writeMasterStyle, writeMasters, writeMasterText, writeScheme } from './write-masters.ts';
 import { ObjectWriter } from './write-objects.ts';

@@ -45,10 +45,10 @@ export function createLayer({ context, createCanvas }: Painter, area: Rect, marg
   return newLayer(createCanvas, inflate(transformRect(matrix, area), margin + 1), (layer) => layer.transform(...matrix));
 }
 
-export function newLayer(createCanvas: NewCanvas, area: Rect, prepare?: (context: Context) => void): Layer | undefined {
+export function newLayer(createCanvas: NewCanvas, area: Rect, prepare?: (context: Context) => void, most = 1): Layer | undefined {
   const pixels = pixelsAround(area);
   if (!pixels) return undefined;
-  const { x, y, width, height } = pixels, scale = scaleWithin(pixels);
+  const { x, y, width, height } = pixels, scale = Math.min(most, scaleWithin(pixels));
   const canvas = createCanvas(scaled(width, scale), scaled(height, scale));
   const context = contextOf(canvas);
   context.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);

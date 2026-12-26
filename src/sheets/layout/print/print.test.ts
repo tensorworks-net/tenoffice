@@ -17,16 +17,16 @@ const rowsOf = (count: number) => Object.fromEntries(Array.from({ length: count 
 
 test('lines are filled into pages', () => {
   const axis = axisOf(100, 10, [[3, 1, 50], [5, 2, 0]]);
-  expect(breakAxis(axis, 0, 9, 50).map(({ from, to }) => [from, to])).toEqual([[0, 2], [3, 3], [4, 9]]);
-  expect(breakAxis(axis, 0, 9, 1000, [2, 4]).map(({ from, to }) => [from, to])).toEqual([[0, 1], [2, 3], [4, 9]]);
+  expect([...breakAxis(axis, 0, 9, 50)].map(({ from, to }) => [from, to])).toEqual([[0, 2], [3, 3], [4, 9]]);
+  expect([...breakAxis(axis, 0, 9, 1000, [2, 4])].map(({ from, to }) => [from, to])).toEqual([[0, 1], [2, 3], [4, 9]]);
 });
 
 test('repeated lines take their room on the pages after them', () => {
-  expect(breakAxis(axisOf(100, 10, []), 0, 9, 50, [], [0, 0])).toEqual([{ from: 0, to: 4 }, { from: 5, to: 8, titles: [0, 0] }, { from: 9, to: 9, titles: [0, 0] }]);
+  expect([...breakAxis(axisOf(100, 10, []), 0, 9, 50, [], [0, 0])]).toEqual([{ from: 0, to: 4 }, { from: 5, to: 8, titles: [0, 0] }, { from: 9, to: 9, titles: [0, 0] }]);
 });
 
 test('a line larger than a page has one of its own', () => {
-  expect(breakAxis(axisOf(3, 100, []), 0, 2, 50)).toHaveLength(3);
+  expect([...breakAxis(axisOf(3, 100, []), 0, 2, 50)]).toHaveLength(3);
 });
 
 test('rows go on to the next page', () => {
@@ -46,7 +46,7 @@ test('what is printed is stretched with the paper: cells, lines of text, drawing
 
 test('all columns on one page', () => {
   const wide = { cells: { A1: 1, H1: 8 } };
-  expect(print(wide)).toHaveLength(2);
+  expect(print(wide)).toHaveLength(3);
   const [page, ...others] = print({ ...wide, page: { fitWidth: 1, fitHeight: 0 } });
   expect(others).toEqual([]);
   expect(wordsIn(page!.scene)).toEqual(['1', '8']);
@@ -128,8 +128,17 @@ test('drawings are printed wherever they are, also where there are no cells', ()
   expect(print({ ...at(20, 20), view: { rtl: true } })[0]!.scene).not.toEqual([]);
 });
 
-test('pages with nothing on them are left out, however many there are', () => {
-  expect(print({ cells: { A1: 'first', XFD1048576: 'last' } }).map(({ scene }) => wordsIn(scene))).toEqual([['first'], ['last']]);
+test('empty pages are printed before others with something on them, unless there are thousands, and not in an OpenDocument', () => {
+  const cells = { A1: 'first', D10: 'last' }, wordsOf = (...given: Parameters<typeof print>) => print(...given).map(({ scene }) => wordsIn(scene).join());
+  expect(wordsOf({ cells })).toEqual(['first', '', '', 'last']);
+  expect(wordsOf({ cells }, { dialect: 'opendocument' })).toEqual(['first', 'last']);
+  expect(wordsOf({ cells: { A1: 'first', XFD1048576: 'last' } })).toEqual(['first', 'last']);
+});
+
+test('of an empty print area an OpenDocument prints nothing', () => {
+  const area = (dialect?: 'opendocument') => print({ cells: { A1: 'first' } }, { names: [{ name: '_xlnm.Print_Area', formula: 'Sheet1!$A$1:$A$30', sheet: 'sheet1' }], ...(dialect && { dialect }) });
+  expect(area()).toHaveLength(5);
+  expect(area('opendocument')).toHaveLength(1);
 });
 
 test('text that goes on beyond the last cell is printed, on the next page too', () => {
@@ -139,15 +148,18 @@ test('text that goes on beyond the last cell is printed, on the next page too', 
   expect(print({ cells: long, page: { fitWidth: 1, fitHeight: 0 } })).toHaveLength(1);
 });
 
-test('what gives empty cells a look makes a page of them', () => {
-  const yellow = { fill: { type: 'pattern', pattern: 'solid', color: { rgb: 'FFFF00' } } } as const, cells = { A1: 1, A30: 30 };
-  expect(print({ cells })).toHaveLength(2);
-  expect(print({ cells, rows: { 12: { format: internFormat(yellow) } } })).toHaveLength(3);
-  expect(print({ cells, conditions: [{ ranges: 'A12', priority: 1, format: yellow, rule: { type: 'blanks' } }] })).toHaveLength(3);
+test('empty cells with lines around them make a page in an OpenDocument, those with no more than a fill do not', () => {
+  const yellow = { fill: { type: 'pattern', pattern: 'solid', color: { rgb: 'FFFF00' } } } as const, boxed = { borders: { top: { style: 'thin' } } } as const;
+  const cells = { A1: 1, A30: 30 }, count = (given: Parameters<typeof print>[0]) => print({ cells, ...given }, { dialect: 'opendocument' }).length;
+  expect(count({})).toBe(2);
+  expect(count({ rows: { 12: { format: internFormat(yellow) } } })).toBe(2);
+  expect(count({ rows: { 12: { format: internFormat(boxed) } } })).toBe(3);
+  expect(count({ conditions: [{ ranges: 'A12', priority: 1, format: yellow, rule: { type: 'blanks' } }] })).toBe(2);
+  expect(count({ conditions: [{ ranges: 'A12', priority: 1, format: boxed, rule: { type: 'blanks' } }] })).toBe(3);
 });
 
-test('a filled column makes no pages in an OpenDocument, but as many as it is long in Excel', () => {
-  const format = { fill: { type: 'pattern' as const, pattern: 'solid' as const, color: { rgb: 'FF0000' } } };
+test('a column with lines makes no pages in an OpenDocument, but as many as it is long in Excel', () => {
+  const format = { borders: { left: { style: 'thin' as const } } };
   const filled = (count: number) => ({ cells: { A1: 'x', ...Object.fromEntries(Array.from({ length: count }, (_, i) => [`B${i + 1}`, { format }])) } });
   const [few, many] = [print(filled(50)).length, print(filled(400)).length];
   expect(many).toBeGreaterThan(few);

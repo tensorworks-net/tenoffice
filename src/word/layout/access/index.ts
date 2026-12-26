@@ -159,7 +159,7 @@ class Reader {
         return { role: 'noteLink', name: this.#words[one.type](shown?.text ?? this.#page.facts.noteNumber(one)), refers: noteTag(one), start: at, ...(shown && { children: [shown] }) };
       case 'noteMark': return null;        // the note is called by its number already
       case 'math': return equationNode(one, at, box, this.#words, this.#options.mathWords);
-      case 'ruby': return textOfRuby(one, box, at);
+      case 'ruby': return Number.isInteger(at) ? textOfRuby(one, box, at) : null; // of one in pieces, with the first
       case 'fieldStart': return one.form?.type === 'checkbox' ? { role: 'text', text: tickOf(one.form), start: at, box, look: { family: 'sans-serif', size: box.height } } : undefined;
       case 'drawing': {
         const place = drawings.find(({ inline, offset, path }) => inline && offset === start + at && path.length === area.path.length + 2);

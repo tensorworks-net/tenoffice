@@ -92,7 +92,7 @@ class SlideWriter {
     const writer = new PageWriter(this.#shared, sheet, footers.own, { book: out.content, styles: master.styles, ids, diagram: this.#diagrams?.(slide) }), shapes = footers.own.map((drawing) => writer.write(drawing));
     const page = newId(), animations = writeTiming(timing, transition, { out, page, drawings: footers.own, ids, newId });
     const style = pageStyle(fillOfBackground(slide.background, sheet.theme), {
-      'presentation:background-visible': 'true', 'presentation:background-objects-visible': showMasterShapes === false ? 'false' : 'true', ...footers.look, 'presentation:visibility': hidden ? 'hidden' : undefined, ...(transition && writeTransition(transition)),
+      'presentation:background-visible': 'true', 'presentation:background-objects-visible': showMasterShapes === false ? 'false' : 'true', ...footers.look, 'presentation:visibility': hidden ? 'hidden' : undefined, ...(transition && writeTransition(transition, (message) => out.warn(message))),
     }, [this.#sound(transition)], out.content, this.#shared, presentation);
     return xml('draw:page', {
       'draw:name': nameOf(slide.id), 'draw:style-name': style, 'draw:master-page-name': master.name, 'presentation:presentation-page-layout-name': arrangement, ...(animations && { 'draw:id': page, 'xml:id': page }), ...footers.attributes,

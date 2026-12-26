@@ -44,10 +44,10 @@ export async function layOut(opened: OpenedDocument, most: number, options: LayO
 
 async function laidOut(opened: OpenedDocument, most: number, { likeLibreOffice, tagged, random: _, ...more }: LayOutOptions): Promise<Page[]> {
   const pages: Page[] = [], own = fontsOf(opened.document), environment = { fonts: own, fileName: `doc.${opened.format}`, ...(againstWord() && { hyphenate: (hyphens ??= labHyphens()) }), ...more };
-  const like = likeLibreOffice && opened.app === 'sheets', paper = like ? SCREEN : undefined;
+  const like = likeLibreOffice && opened.app === 'sheets', asThere = { ...environment, ...(like && { paper: SCREEN, emptyPages: false }), access: tagged ? READERS[opened.app] : undefined };
   if (like) opened = { ...opened, document: asInLibreOffice(opened.document as Workbook, own, opened.format) };
   if (likeLibreOffice && opened.app === 'word' && !againstWord()) opened = { ...opened, document: linesAsInLibreOffice(opened.document as WordDocument) };
-  for (const page of await pagesOf(opened, { ...environment, paper, access: tagged ? READERS[opened.app] : undefined } as PageEnvironment)) {
+  for (const page of await pagesOf(opened, asThere as PageEnvironment)) {
     pages.push(page);
     ofPages.set(page, own);
     if (pages.length >= most) break;

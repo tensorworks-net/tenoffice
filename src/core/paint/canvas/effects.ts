@@ -31,7 +31,7 @@ export function applyEffects(painter: Painter, layer: Layer, content: Rect, effe
     if (effect.type === 'blur') layer = blurred(painter, layer, effect.radius * scale, onto(effect, ...effects.filter((other) => other !== effect)));
   }
   for (const effect of effects) {
-    if (effect.type === 'shadow') drawShadow(context, layer, effect, matrix);
+    if (effect.type === 'shadow') drawShadow(painter, layer, effect, matrix);
     else if (effect.type === 'reflection') drawReflection(painter, layer, content, effect, matrix);
     else if (effect.type === 'glow') drawGlow(painter, layer, effect, scale, onto(effect, effect)); // the glow is a blur of what is drawn there
   }
@@ -40,8 +40,35 @@ export function applyEffects(painter: Painter, layer: Layer, content: Rect, effe
 
 // ---- the parts ----
 
+// Where no graphics card does it, to blur a whole slide takes a third of a second. What becomes so soft looks the same if it is
+// made small and drawn large: at which scale, for a layer to be blurred by so many of its target's pixels.
+const SOFT = 4, LARGE = 1 << 17;           // pixels
+function scaleFor({ canvas, scale }: Layer, blur: number): number {
+  const less = SOFT / blur;
+  return less <= 0.5 && canvas.width * canvas.height >= LARGE * scale ** 2 ? less : 1;
+}
+
+function smaller({ createCanvas }: Painter, layer: Layer, most: number): Layer {
+  const { canvas, x, y, scale } = layer, width = canvas.width / scale, height = canvas.height / scale;
+  const small = most < scale ? newLayer(createCanvas, { x, y, width, height }, undefined, most) : undefined;
+  if (!small) return layer;
+  small.context.imageSmoothingQuality = 'high';
+  small.context.drawImage(canvas, x, y, width, height);
+  return small;
+}
+
 // The layer's silhouette in a color. All measures are pixels of the target; `place` moves or skews it there.
-function drawSilhouette(context: Context, { canvas, x, y, scale }: Layer, color: Rgba, blur: number, place: Matrix = IDENTITY): void {
+function drawSilhouette(painter: Painter, layer: Layer, color: Rgba, blur: number, place: Matrix = IDENTITY): void {
+  const { context, createCanvas } = painter, { canvas, scale } = layer, most = scaleFor(layer, blur), margin = 2 * blur, [a, b, c, d, e, f] = place;
+  const isUpright = a === 1 && b === 0 && c === 0 && d === 1, x = layer.x - margin, y = layer.y - margin;
+  const soft = most < 1 && isUpright
+    ? newLayer(createCanvas, { x, y, width: canvas.width / scale + 2 * margin, height: canvas.height / scale + 2 * margin }, undefined, most) : undefined;
+  if (!soft) return castSilhouette(context, layer, color, blur, place);
+  castSilhouette(soft.context, smaller(painter, layer, most), color, blur);
+  context.drawImage(soft.canvas, soft.x + e, soft.y + f, soft.canvas.width / soft.scale, soft.canvas.height / soft.scale);
+}
+
+function castSilhouette(context: Context, { canvas, x, y, scale }: Layer, color: Rgba, blur: number, place: Matrix = IDENTITY): void {
   const [a, b, c, d, e, f] = multiply(translation(-AWAY, 0), place);
   // Shadows are placed and blurred in the canvas's own pixels, whatever the transform.
   const target = scaleOf(matrixOf(context)) || 1;
@@ -58,7 +85,7 @@ function drawSilhouette(context: Context, { canvas, x, y, scale }: Layer, color:
 // half outside, and a shadow lies over it as much (as in PowerPoint); taken away 8 `times`, it counts as inside.
 function complement({ createCanvas }: Painter, { canvas, x, y, scale }: Layer, margin: number, times = 1): Layer | undefined {
   const width = canvas.width / scale, height = canvas.height / scale;
-  const result = newLayer(createCanvas, { x: x - margin, y: y - margin, width: width + 2 * margin, height: height + 2 * margin });
+  const result = newLayer(createCanvas, { x: x - margin, y: y - margin, width: width + 2 * margin, height: height + 2 * margin }, undefined, scale);
   if (!result) return undefined;
   const { context } = result;
   context.fillRect(x - margin - 1, y - margin - 1, width + 2 * margin + 2, height + 2 * margin + 2);
@@ -78,22 +105,22 @@ function drawSpread(context: Context, { canvas, x, y, scale }: Layer, by: number
 
 // ---- behind the group ----
 
-function drawShadow(context: Context, layer: Layer, { dx, dy, blur, color, transform = IDENTITY }: EffectOf<'shadow'>, matrix: Matrix): void {
+function drawShadow(painter: Painter, layer: Layer, { dx, dy, blur, color, transform = IDENTITY }: EffectOf<'shadow'>, matrix: Matrix): void {
   // The transform and the offset are in the group's units; the layer is in pixels.
-  const place = multiply(multiply(matrix, multiply(translation(dx, dy), transform)), invertMatrix(matrix));
+  const { context } = painter, place = multiply(multiply(matrix, multiply(translation(dx, dy), transform)), invertMatrix(matrix));
   context.save();
   context.setTransform(1, 0, 0, 1, 0, 0);
-  drawSilhouette(context, layer, color, blur * scaleOf(matrix), place);
+  drawSilhouette(painter, layer, color, blur * scaleOf(matrix), place);
   context.restore();
 }
 
-function drawGlow({ context, createCanvas }: Painter, layer: Layer, { radius, color }: EffectOf<'glow'>, scale: number, area: Rect): void {
-  const spread = newLayer(createCanvas, area);
+function drawGlow(painter: Painter, layer: Layer, { radius, color }: EffectOf<'glow'>, scale: number, area: Rect): void {
+  const { context, createCanvas } = painter, blur = (radius * scale) / 2, most = scaleFor(layer, blur), spread = newLayer(createCanvas, area, undefined, most);
   if (!spread) return;
-  drawSpread(spread.context, layer, (radius * scale) / 2);
+  drawSpread(spread.context, smaller(painter, layer, most), blur);
   context.save();
   context.setTransform(1, 0, 0, 1, 0, 0);
-  drawSilhouette(context, spread, color, (radius * scale) / 2);
+  drawSilhouette(painter, spread, color, blur);
   context.restore();
 }
 
@@ -126,7 +153,7 @@ function addInnerShadow(painter: Painter, layer: Layer, { dx, dy, blur, color }:
   const { context } = layer;
   onLayer(layer, () => {
     context.globalCompositeOperation = 'source-atop';
-    drawSilhouette(context, outside, color, radius, translation(x, y));
+    drawSilhouette({ ...painter, context }, outside, color, radius, translation(x, y));
   });
 }
 
@@ -134,13 +161,13 @@ function softenEdge(painter: Painter, layer: Layer, radius: number): void {
   const { canvas, context, x, y, scale } = layer;
   // Of what is no wider than its edges nothing is left.
   if (radius * scale >= Math.min(canvas.width, canvas.height)) return onLayer(layer, () => context.clearRect(x, y, canvas.width / scale, canvas.height / scale));
-  const outside = complement(painter, layer, 2 * radius, 8);
-  const spread = outside && newLayer(painter.createCanvas, { x: x - radius, y: y - radius, width: canvas.width / scale + 2 * radius, height: canvas.height / scale + 2 * radius });
+  const most = scaleFor(layer, radius / 2), outside = complement(painter, smaller(painter, layer, most), 2 * radius, 8), area = { x: x - radius, y: y - radius, width: canvas.width / scale + 2 * radius, height: canvas.height / scale + 2 * radius };
+  const spread = outside && newLayer(painter.createCanvas, area, undefined, most);
   if (!spread) return;
   drawSpread(spread.context, outside, radius / 2);
   onLayer(layer, () => {
     layer.context.globalCompositeOperation = 'destination-out';
-    drawSilhouette(layer.context, spread, BLACK, radius / 2);
+    drawSilhouette({ ...painter, context: layer.context }, spread, BLACK, radius / 2);
   });
 }
 

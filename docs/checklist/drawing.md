@@ -94,7 +94,8 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [x] Pictures as fills: stretched with insets, tiled with offset, scale, alignment and mirroring, turning or not
 - [x] Dashes, caps, joins; double, triple and thick-thin lines; lines inside the edge; ends of six forms in nine sizes, scaled as Office does with thin lines
 - [x] Compound lines with arrowheads: the lines end where the head begins
-- [x] Shadows (with scale, skew, anchor; turning with the shape or not), glow, soft edges, blur, reflections, inner shadows (over what is translucent as well, as in PowerPoint, but not over bodies with bevels)
+- [x] Shadows (with scale, skew, anchor; turning with the shape or not), glow, soft edges, blur, reflections, inner shadows (under the shape's line; over what is
+  translucent as well, as in PowerPoint, but not over bodies with bevels)
 - [-] Another direction for a reflection to fade in than downward (`fadeDir`): in no file, and nothing in PowerPoint's window sets it
 - [x] Groups: fills and effects of the whole, mirrored and turned
 - [x] 3D (`paint/depth/`), measured in PowerPoint's thumbnails: the 62 cameras, those with a perspective too (what is nearer is larger, letters and pictures
@@ -139,6 +140,9 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 
 - [x] What has not changed is not painted again: the cells of a table, the members of a group, a diagram's layout. One object of 5,649 in a group moves in 1 to 8 ms
 - [x] Of 23,672 shapes in every sixth presentation half take less than 0.21 ms, and 0.6 % more than 3 ms
+- [x] Drawings of thousands of parts: 27 of 32,430 documents have 400 or more on a page (`tools/drawing/slowest.ts`). 14 of the slowest, of all three applications, in Chromium
+  (`slowest.browser.ts`): 0.6 to 1.8 s to open, and 3.9 s with 20 MB of XML; at most 0.7 s to lay out all pages, and 1.9 to 3.6 s for the three with 130 pages and more;
+  30 to 135 ms to paint the fullest page
 - [~] Beveled or extruded text of several hundred letters takes 40 to 100 ms, very long texts that shrink to fit 30 to 55 ms: more than a frame, each time they change
 
 ## Tables

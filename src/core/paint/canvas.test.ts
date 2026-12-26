@@ -205,6 +205,8 @@ test('crisp lines have longer dashes as they are wider, so that these stay dashe
   expect(isDashed.map((_, i) => row(i, 20)[3])).toEqual(isDashed);
   expect(isDashed.map((_, i) => down(20, 39 - i)[3])).toEqual(isDashed);
   const around = painted([dashed([...rectPath({ x: 4, y: 4, width: 20, height: 20 })])], { crisp: true });
+  const square = painted([{ type: 'path', path: [['M', 0, 20], ['L', 40, 20]], stroke: { paint: solid(BLACK), width: 1, cap: 'square', dash: [2, 2] } }], { crisp: true });
+  expect(isDashed.map((_, i) => square(i, 20)[3])).toEqual(isDashed);
   // Corners are not quite covered.
   for (const side of [(i: number) => around(4 + i, 4), (i: number) => around(24, 4 + i), (i: number) => around(24 - i, 24), (i: number) => around(4, 24 - i)]) {
     expect(isDashed.map((_, i) => side(i)[3]).slice(1)).toEqual(isDashed.slice(1));
@@ -221,6 +223,16 @@ test('lines are crisp on layers and in hatches too, but not in a hatch that they
   const hatched = (size: number): Scene => [box(0, 0, 40, 40, { type: 'pattern', tile: [slanted(size)], width: size, height: size })];
   expect(down(hatched(8))).toBeGreaterThan(3); // five lines
   expect(down(hatched(2))).toBeLessThan(6);    // twenty
+});
+
+test('a crisp line that is a pixel wide anyway keeps its dashes, however its width is rounded', () => {
+  for (const width of [1.4, 2.6]) {
+    const at = painted([{ type: 'path', path: [['M', 0, 20], ['L', 40, 20]], stroke: { paint: solid(BLACK), width, dash: [6, 2] } }], { crisp: true });
+    expect([29, 30, 31, 32, 37, 38, 39].map((x) => at(x, 20)[3])).toEqual([255, 0, 0, 255, 255, 0, 0]);
+    const box: PathData = [['M', 10, 10], ['L', 30, 10], ['L', 30, 30], ['L', 10, 30], ['Z']];
+    const around = painted([{ type: 'path', path: box, stroke: { paint: solid(BLACK), width, dash: [2, 2] } }], { crisp: true });
+    expect([12, 13, 14, 15, 16, 17].map((x) => around(x, 10)[3])).toEqual([0, 0, 255, 255, 0, 0]);
+  }
 });
 
 test('a crisp line with a gradient keeps its colors where they are', () => {

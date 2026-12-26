@@ -256,7 +256,7 @@ class PageFiller {
     if (laid.flows.slice(0, -1).some((flowed) => flowed.stop === 'column')) return laid;
     // The section ends here and another follows below: its columns are made equally long.
     const total = laid.flows.reduce((sum, flowed) => sum + flowed.bottom, 0);
-    const longest = ({ flows }: Columns): number => Math.max(...flows.map((flowed) => flowed.bottom));
+    const longest = ({ flows }: Columns): number => Math.max(...flows.map((flowed) => flowed.bottom - flowed.hanging));
     return levelled(laid, total / boxes.length / 2, Math.min(height, longest(laid)), lay, longest);
   }
 

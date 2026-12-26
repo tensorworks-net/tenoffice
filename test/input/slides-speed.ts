@@ -146,14 +146,18 @@ const app = {
   add(): void { input.run((document) => insertDrawing(document, ['slides', index, 'shapes'], shape('rect', { x: 50, y: 50, width: 300, height: 80 }))); },
   frame(at: number) { const { x = 0, y = 0, width = 0, height = 0, rotation = 0 } = editor.document.slides[index]!.shapes[at]?.frame ?? {}; return [x, y, width, height, rotation].map(Math.round); },
   scroll(to: number): void { list.scrollTop = to; },
-  // How many pixels are not as they would be if all were drawn afresh.
-  async differs(): Promise<number> {
+  // How many pixels are not as they would be if all were drawn afresh, and by how much at most, of 255.
+  async differs(): Promise<readonly [count: number, most: number]> {
     const fresh = new OffscreenCanvas(1, 1), pixels = (of: HTMLCanvasElement | OffscreenCanvas): Uint8ClampedArray => (of.getContext('2d') as OffscreenCanvasRenderingContext2D).getImageData(0, 0, of.width, of.height).data;
     await showPage(fresh, page!, { scale: 1, fonts, media: editor.document.media });
     const [is, meant] = [pixels(canvas), pixels(fresh)];
-    let count = 0;
-    for (let i = 0; i < meant.length; i += 4) if ([0, 1, 2].some((part) => Math.abs(is[i + part]! - meant[i + part]!) > 12)) count++;
-    return count;
+    let count = 0, most = 0;
+    for (let i = 0; i < meant.length; i += 4) {
+      const by = Math.max(...[0, 1, 2].map((part) => Math.abs(is[i + part]! - meant[i + part]!)));
+      if (by > 12) count++;
+      most = Math.max(most, by);
+    }
+    return [count, most];
   },
   order: () => editor.document.slides.slice(0, 5).map(({ id }) => id),
   undo(): void { editor.undo(); },

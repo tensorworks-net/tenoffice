@@ -29,7 +29,12 @@ type Attributes = Record<string, string | undefined>;
 interface Size { readonly width: number; readonly height: number }
 
 // What a filter hides is not in the file: there is no word for it.
-export const writeChart = (chart: Chart, size: Size, target: OdfTarget): InnerDocument => new ChartWriter(withoutHidden(chart), size, target).write();
+export function writeChart(chart: Chart, size: Size, target: OdfTarget): InnerDocument {
+  if (!target.inSheets && (chart.hiddenCategories?.length || chart.series.some(({ hidden }) => hidden))) target.out.warn('What the filter of a chart hides is left out, with its data');
+  if (chart.plots.some(({ type, upDownBars }) => upDownBars && type !== 'stock')) target.out.warn('Bars between the lines of a chart are left out');
+  if (chart.title?.overlay) target.out.warn('Titles that lie over the plot area of a chart are written as others, which make room');
+  return new ChartWriter(withoutHidden(chart), size, target).write();
+}
 
 const NONE = { type: 'none' } as const, NO_LINE = { fill: NONE } as const;
 const NEW: ReadonlySet<PlotType> = new Set<ExtendedPlotType>(['waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map']);
@@ -183,8 +188,9 @@ class ChartWriter {
     if (!text) return undefined;
     const placed = title.layout?.x !== undefined && title.layout.xEdge ? this.#place({ x: title.layout.x, y: title.layout.y ?? 0 }) : {};
     const properties: Attributes = { 'chart:auto-position': toBoolean(!placed['svg:x']) };
-    return xml(name, { ...placed, 'chart:style-name': this.#style(properties, {}, title, { look: title, base }) },
-      writeShapeText(text, this.#inside, { styles: [] }).filter((element) => element.name === 'text:p'));
+    // There is one paragraph: LibreOffice reads others as if they went on in its line.
+    const [first, ...others] = writeShapeText(text, this.#inside, { styles: [] }).filter((element) => element.name === 'text:p');
+    return xml(name, { ...placed, 'chart:style-name': this.#style(properties, {}, title, { look: title, base }) }, first && { ...first, children: [first, ...others].flatMap(({ children }, i) => (i ? [xml('text:line-break'), ...children] : children)) });
   }
 
   #legend(legend: Legend, base: CharacterProps): XmlElement {

@@ -15,13 +15,13 @@ import type { CorpusDocument } from '../tools/corpus/index.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus, openDocument } from '../tools/documents.ts';
 
-const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: {
+const { values, positionals: wanted } = parseArgs({ allowPositionals: true, options: {
   files: { type: 'string', default: 'pptx=500,ppt=300,odp=200' }, largest: { type: 'string', default: '500' }, minutes: { type: 'string', default: '18' }, examples: { type: 'string', default: '3' }, keep: { type: 'boolean' },
 } });
 const run = promisify(execFile), PYTHON = join(homedir(), 'tenoffice/venv/bin/python'), CHECKS = ['pptx.validate.py', 'pptx.rules.py'], BATCH = 24;
 // Files broken on purpose, or that only look like presentations, are other scripts' concern.
 const UNSOUND = /fuzz|crash|corrupt|encrypted|pass\/(hang|ofz)|slideshow\/[0-9a-f]{20}/;
-const all = varied((await corpus()).filter(({ path, size }) => path.includes(wanted) && !UNSOUND.test(path) && size <= Number(values.largest) * 1000));
+const all = varied((await corpus()).filter(({ path, size }) => (!wanted.length || wanted.some((part) => path.includes(part))) && !UNSOUND.test(path) && size <= Number(values.largest) * 1000));
 const chosen = values.files.split(',').flatMap((one) => { const [format, count] = one.split('='); return all.filter((document) => document.format === format).slice(0, Number(count)); });
 
 type Complaints = Readonly<Record<string, string>>; // and in which part of the file

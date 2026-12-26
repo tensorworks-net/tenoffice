@@ -115,13 +115,16 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 
 ## How it looks beside LibreOffice
 
-150 files at random, 100 of Word 97 and later and 50 of Word 6 and 95 (`tools/compare/run.ts`), the weak ones looked at and the values checked in the file itself (still open: the last 62 of Word 97 and later).
+150 files at random, 100 of Word 97 and later and 50 of Word 6 and 95 (`tools/compare/run.ts`): on average 72 for the newer ones, every other one above 90, and 52 for the old ones. All
+that differ clearly were looked at, and the values checked in the file itself.
 
 - [x] What was read wrongly is corrected: the drawn objects of Word 6 and 95, the entry chosen in a form's list, fonts that are in the file
-- [x] Where LibreOffice differs and the file is with us: in Word 6 and 95 it loses headers, footers, side lines and direct formatting, moves the last item of a list one level in and
-  shows numbers that are not there; an empty paragraph gets the size of the mark before it; pages centered from top to bottom, mirrored margins of sections that begin on an even page, and blank
-  pages are not followed; shapes that go beyond the right edge of the page are pushed back; a page without a size is not Word's (Letter, 1.25 inches at the sides)
-- [ ] What is left for the layout: header rows too high for the rest of the page, the place of shapes beside a wrapped picture, automatic space at the edges of cells
+- [x] Where LibreOffice differs and the file is with us. Most often: an empty paragraph, and the number of a list item without text, get the formatting of the mark before them, which moves all that
+  follows. In Word 6 and 95 it loses headers, footers, side lines and direct formatting, moves the last item of a list one level in and shows numbers that are not there. It does not follow pages
+  centered from top to bottom, mirrored margins of sections that begin on an even page, and blank pages; it pushes shapes back that go beyond the right edge of the page
+- [ ] What is left for the layout, with the files that show it: header rows too high for the rest of the page, shapes beside a wrapped picture, floating tables over several pages, automatic space at
+  the edges of cells, paragraphs that their style hides, text that ends just before a tab stop
+- [-] A file whose pages of formatting count their positions otherwise than its text (`Bug48075.doc`): shown without formatting. LibreOffice gives all of it that of the first paragraph
 - [x] The number of pages against the one that Word left in the file, for files with the fonts we have: `test/doc-pages.corpus.ts`. Two of three are the same; of eight others looked at singly, LibreOffice has our number in seven
 
 ## Writing

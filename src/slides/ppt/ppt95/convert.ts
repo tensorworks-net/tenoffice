@@ -1,4 +1,5 @@
 // A presentation of PowerPoint 95 as one of PowerPoint 97, so that the same code reads both. What there is not: sounds.
+// One of PowerPoint 4 comes here too, as the records of PowerPoint 95 that would say the same.
 import { DocumentError, type Warning } from '../../../core/document/document.ts';
 import { ArtNumbers, ArtPictureStore } from '../../../core/ole/art/index.ts';
 import { patternBitmap } from '../../../core/ole/art/patterns.ts';
@@ -8,7 +9,7 @@ import { T } from '../names.ts';
 import { transitionOf } from './show.ts';
 import { readTexts, writeFonts, writeStyle } from './text.ts';
 import { placeOf, sameBackground, writeDrawing, type Middle, type OldDeck } from './shapes.ts';
-import { allInside, i32, inside, O, readTree, u8, type OldRecord } from './records.ts';
+import { allInside, i32, inside, O, u8, type OldRecord } from './records.ts';
 
 export interface Converted {
   readonly document: OleRecord;
@@ -18,8 +19,7 @@ export interface Converted {
 const LISTS = { slides: 10, masters: 11 } as const, BLANK = 16, UNITS = { width: 5760, height: 4320 } as const;
 
 // `file`: where the presentation is stored, beside the documents embedded in it.
-export function convert(stream: Uint8Array, file: CfbStorage, warn: (warning: Warning) => void): Converted {
-  const document = inside({ type: 0, instance: 0, data: stream, view: new DataView(stream.buffer, stream.byteOffset, stream.length), children: readTree(stream) }, FILE, O.Document);
+export function convert(document: OldRecord | undefined, file: CfbStorage, warn: (warning: Warning) => void): Converted {
   if (!document) throw new DocumentError('damaged', 'There is no presentation in the file');
   const environment = inside(document, O.Environment), atom = inside(document, O.DocumentAtom);
   if (!atom) throw new DocumentError('damaged', 'Nothing of the presentation can be read');
@@ -88,7 +88,7 @@ export function convert(stream: Uint8Array, file: CfbStorage, warn: (warning: Wa
   ]);
   return { document: recordAt(container, 0)!, parts };
 }
-const FILE = 3, OTHER = 4, DGG_CONTAINER = 0xf000;
+const OTHER = 4, DGG_CONTAINER = 0xf000;
 
 // ---- embedded documents ----
 

@@ -4,7 +4,7 @@
 //
 // Nothing changes once it is in a grid. An edit copies the columns that it changes and the lists of their chunk; rows that
 // come or go split a chunk and renumber the ones after it.
-import type { Cell, CellFormat } from './model.ts';
+import type { Cell, CellFormat, CellValue } from './model.ts';
 
 export const CHUNK = 256;                  // rows, as they are made. Edits let one grow to twice that
 
@@ -82,6 +82,20 @@ export class Column {
     if (formula !== undefined) cell.formula = formula;
     if (format) cell.format = format;
     return cell;
+  }
+
+  // What the cell in a row would say, for those who go through so many that they do without the objects.
+  value(row: number): CellValue | undefined {
+    const kept = this.#values[row];
+    return typeof kept === 'object' ? kept?.value : kept;
+  }
+  format(row: number): Format {
+    const kept = this.#values[row];
+    return typeof kept === 'object' && kept ? kept.format : this.#formats ? this.#formats[row] : this.#format;
+  }
+  formula(row: number): string | undefined {
+    const kept = this.#values[row];
+    return typeof kept === 'object' && kept ? kept.formula : this.#formulas?.[row];
   }
 
   // Only of a column that is in no grid yet.

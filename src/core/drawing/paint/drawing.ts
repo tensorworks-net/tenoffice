@@ -152,10 +152,14 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
   if (effects?.value.overlay && items.length) items = [{ type: 'group', items: [...items, ...overlaid(effects.value.overlay, geometry, frame, box, effects.environment)] }];
   const outlined = items.length ? edges : [], drawn = space?.isOld ? [] : outlines(line, geometry, box, frame);
   let inner = effects ? innerEffects(effects.value, box, effects.environment) : [];
-  if (space?.depth.bevel && items.length) {
-    items = [solidBody(items, inner.filter(({ type }) => type === 'innerShadow'), (opaque) => space.face(opaque, edges, matrix, drawn.length ? line?.value.width : 0))];
-    inner = inner.filter(({ type }) => type !== 'innerShadow');
-  } else if (space) items = space.face(items, edges, matrix);
+  // The shadow inside is on the fill, and the line on top of it is as light as ever.
+  const shadows = items.length ? inner.filter(({ type }) => type === 'innerShadow') : [];
+  if (shadows.length) inner = inner.filter(({ type }) => type !== 'innerShadow');
+  if (space?.depth.bevel && items.length) items = [solidBody(items, shadows, (opaque) => space.face(opaque, edges, matrix, drawn.length ? line?.value.width : 0))];
+  else {
+    if (space) items = space.face(items, edges, matrix);
+    if (shadows.length) items = [{ type: 'group', items, effects: shadows }];
+  }
   if (space?.depth.bevel) inner = inner.filter(({ type }) => type !== 'softEdge'); // PowerPoint has none on beveled ones
   items.push(...space?.line(drawn, matrix) ?? drawn);
   if (inner.length && items.length) items = [{ type: 'group', items, effects: inner }];

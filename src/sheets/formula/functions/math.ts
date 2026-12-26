@@ -55,12 +55,16 @@ function factorial(n: number): number | CellError {
   for (let i = 2; i <= n; i++) result *= i;
   return result;
 }
+// Excel's come from e^x, and end where that does.
+const hasPower = (x: number): boolean => Number.isFinite(Math.exp(Math.abs(x)));
+
 export function combinations(n: number, k: number): number | CellError {
   if (n < 0 || k < 0 || k > n) return NUM;
   const count = Math.min(k, n - k);
   let result = 1;
   for (let i = 1; i <= count; i++) {
-    result = (result * (n - count + i)) / i;
+    const next = result * (n - count + i);
+    result = Number.isFinite(next) ? next / i : (result / i) * (n - count + i); // the largest results have no room for more
     if (!Number.isFinite(result)) return NUM;
   }
   return result < 2 ** 53 ? Math.round(result) : result;
@@ -246,8 +250,8 @@ export const functions: Functions = {
   ATAN: real(Math.atan),
   ACOT: real((x) => Math.PI / 2 - Math.atan(x)),
   ATAN2: fn([number, number], (x, y) => (x === 0 && y === 0 ? DIV0 : Math.atan2(y, x))),
-  SINH: real(Math.sinh),
-  COSH: real(Math.cosh),
+  SINH: real((x) => (hasPower(x) ? Math.sinh(x) : NaN)),
+  COSH: real((x) => (hasPower(x) ? Math.cosh(x) : NaN)),
   TANH: real(Math.tanh),
   COTH: real((x) => over(Math.tanh(x))),
   SECH: real((x) => 1 / Math.cosh(x)),
@@ -281,7 +285,7 @@ export const functions: Functions = {
   'FLOOR.MATH': fn([number, omittable(number), optional(number)], floorMath),
   'FLOOR.PRECISE': fn([number, omittable(number)], (x, unit) => floorMath(x, unit)),
 
-  FACT: fn([integer], factorial),
+  FACT: fn([number], (x) => (x < 0 || x > 170 ? NUM : factorial(Math.trunc(x)))), // before it is cut to a whole number
   COMBIN: fn([integer, integer], combinations),
   COMBINA: fn([integer, integer], (n, k) => (n === 0 && k === 0 ? 1 : n < 0 || k < 0 || (n === 0 && k > 0) ? NUM : combinations(n + k - 1, k))),
   ROMAN: fn([integer, optional(scalar)], roman),

@@ -67,7 +67,8 @@ export function penFor([a, b, c, d]: Matrix, width: number): Pen | undefined {
   return { along: Math.max(1, along), across: Math.max(1, across), angle: (Math.atan2(b - c, a + d) + Math.atan2(b + c, a - d)) / 2 };
 }
 
-// Strokes the context's present path. Its dashes are longer by as much as the line is wider.
+// Strokes the context's present path. Where a line is wider so as to be a pixel, its dashes are longer by as much. One whose
+// width is only rounded keeps them, or they would be elsewhere at its end.
 export function strokeWith(context: Context, stroke: Stroke, pen: Pen | undefined): void {
   if (!pen) {
     setStroke(context, stroke);
@@ -77,7 +78,7 @@ export function strokeWith(context: Context, stroke: Stroke, pen: Pen | undefine
   // Where both directions have the same scale it is only another width. The colors of a gradient would go with a transform,
   // so a line that has them is as wide as the pen on average.
   const isWidth = isEven(matrix) || typeof context.strokeStyle !== 'string';
-  const own = isWidth ? Math.sqrt(along * across) / scale : 1, grown = own / (width || 1 / scale);
+  const own = isWidth ? Math.sqrt(along * across) / scale : 1, given = width || 1 / scale, grown = isWidth ? Math.max(1, 1 / (given * scale)) : own / given;
   setStroke(context, { ...stroke, width: own, dash: dash.map((length) => length * grown), dashOffset: dashOffset * grown });
   if (isWidth) return context.stroke();
   context.save();

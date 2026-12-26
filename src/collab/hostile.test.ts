@@ -14,6 +14,9 @@ afterEach(() => void vi.useRealTimers());
 const wait = (ms = 200) => vi.advanceTimersByTimeAsync(ms);
 const during = <T>(promise: Promise<T>): Promise<T> => doneWhile(promise, () => wait(5));
 
+// Not said to be compressed (1), for to find out that it is not takes time that these tests do not count.
+const NO_DOCUMENT = new Uint8Array([0, 200, 3]);
+
 async function here(server = new Server()) {
   const browsers = [new Browser(server, 'ann'), new Browser(server, 'bob')] as const;
   const [ann, bob] = [(await during(browsers[0].page())).link, (await during(browsers[1].page())).link];
@@ -204,7 +207,7 @@ describe('a server', () => {
   test('begins with another document, or with none', async () => {
     const welcome = { speaks: speaks({}), epoch: 5, person: 'ann', mayWrite: true };
     expect((await wrong(() => say({ welcome }))).texts).toEqual(ALL);
-    expect((await wrong(() => say({ welcome }, { base: [new Uint8Array([1, 200, 3])] }))).texts).toEqual(ALL);
+    expect((await wrong(() => say({ welcome }, { base: [NO_DOCUMENT] }))).texts).toEqual(ALL);
   });
 
   test('wants everybody to wait for a year', async () => {
@@ -265,7 +268,7 @@ describe('a server', () => {
     write(ann, 0, 'One ');
     await during(ann.close());
     const name = [...there.disk.files.keys()].find((name) => name.includes('base'))!, base = there.disk.files.get(name)!;
-    there.disk.files.set(name, new Uint8Array([1, 2, 3]));
+    there.disk.files.set(name, NO_DOCUMENT);
     there.isOffline = false;
     const { link } = await during(there.page());
     await wait(1000);

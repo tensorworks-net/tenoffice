@@ -204,6 +204,7 @@ export interface Ruby extends Embed {
   readonly type: 'ruby';
   readonly base: RichText;
   readonly text: RichText;                 // written small above it
+  readonly position?: 'below' | 'beside';  // or there, as OpenDocument has it: beside it one letter stands under the other
   readonly align?: string;
   readonly raise?: number;
   readonly size?: number;

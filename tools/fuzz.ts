@@ -2,18 +2,18 @@
 // Whatever is in a file, reading it gives a document or a `DocumentError`, soon and without taking much memory, and with
 // what was read all the rest works.
 //
-//   ./dev long node tools/fuzz.ts docx [--seed 1] [--number 200]      any format of the corpus, several, or `strict`. Also
+//   ./dev small node tools/fuzz.ts docx [--seed 1] [--number 200]      any format of the corpus, several, or `strict`. Also
 //                                      html, mht, md, html-of-sheets and dbf, which are written from documents of the corpus first
 //
 //   --parts 'media/.*\.emf$'   damages only such parts, or streams, of the documents: pictures, fonts/, embeddings/
 //   --files <part of a path>   takes only such documents
-//   --largest 60               KB
+//   --largest 60               KB. Beyond 500 only with `./dev long`
 //   --keep <directory>         writes the damaged files that something was wrong with, to try them again:
 //   --one <file>               sends one file through as it is, damaged by whoever made it
 //   --whole                    sends the largest documents through as they are
 //   --lists                    long lists must not be handed over as arguments, of which there can only be so many: for this alone, it is slow
 //
-//   ./dev long node tools/fuzz.ts bombs [--files table]              small files that ask for much: tools/fuzz/bombs.ts
+//   ./dev light node tools/fuzz.ts bombs [--files table]              small files that ask for much: tools/fuzz/bombs.ts
 //
 //   ./dev long node tools/fuzz.ts patterns --files src/word/            regular expressions that take too long: tools/fuzz/patterns.ts
 //

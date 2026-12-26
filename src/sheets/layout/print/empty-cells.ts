@@ -1,20 +1,22 @@
-// How far down empty cells with a look ask for pages in an OpenDocument sheet, by LibreOffice's rule: below the last cell of a
+// How far empty cells with a look ask for pages where empty pages are left out, by LibreOffice's rule: below the last cell of a
 // column that has something in it, the first long stretch of cells that look alike is how the rest of the column is.
-// Neither that nor what is below it is printed for its own sake.
+// Neither that nor what is below it is printed for its own sake. The same goes for many columns alike beside the last with something.
 const LONG = 84;                           // rows
+const WIDE = 30;                           // columns
+const ENOUGH = 10_000;                     // characters, to tell two columns from each other
 
-interface Column { last: number; look?: string | undefined; from: number; to: number; ended: boolean }
+interface Column { last: number; look?: string | undefined; from: number; to: number; ended: boolean; isFull?: boolean; looks: string }
 
 export class EmptyCells {
   readonly #columns = new Map<number, Column>();
 
   // Cells come from the top to the bottom.
   content(row: number, column: number): void {
-    this.#columns.set(column, { last: row, from: row + 1, to: row, ended: false });
+    this.#columns.set(column, { last: row, from: row + 1, to: row, ended: false, isFull: true, looks: '' });
   }
   empty(row: number, column: number, look: string): void {
     let known = this.#columns.get(column);
-    if (!known) this.#columns.set(column, (known = { last: -1, from: 0, to: -1, ended: false }));
+    if (!known) this.#columns.set(column, (known = { last: -1, from: 0, to: -1, ended: false, looks: '' }));
     if (known.look === look && known.to === row - 1) {
       known.to = row;
       return;
@@ -26,15 +28,34 @@ export class EmptyCells {
 
   // The last cell of each column that asks for a page.
   *ends(): Generator<readonly [row: number, column: number]> {
+    let full = -1;
     for (const [column, known] of this.#columns) {
       finish(known);
-      if (known.last >= 0) yield [known.last, column];
+      if (known.isFull) full = Math.max(full, column);
     }
+    const end = this.#endBeside(full);
+    for (const [column, { last }] of this.#columns) if (last >= 0 && column < end) yield [last, column];
+  }
+
+  // The first of so many columns alike.
+  #endBeside(full: number): number {
+    const beside = [...this.#columns.keys()].filter((column) => column > full).sort((a, b) => a - b);
+    let from = full + 1, before = full, looks: string | undefined;
+    for (const column of beside) {
+      if (column - before > WIDE) return before + 1;           // so many without any look
+      const own = this.#columns.get(column)!.looks;
+      if (own !== looks || column !== before + 1) [from, looks] = [column, own];
+      else if (column - from + 1 >= WIDE) return from;
+      before = column;
+    }
+    return Infinity;
   }
 }
 
 function finish(column: Column): void {
-  if (column.look === undefined || column.ended) return;
+  if (column.look === undefined) return;
+  if (column.looks.length < ENOUGH) column.looks += `${column.look}${column.from}-${column.to};`;
+  if (column.ended) return;
   if (column.to - column.from + 1 >= LONG) column.ended = true;
   else column.last = column.to;
 }

@@ -1,6 +1,5 @@
 // A workbook on paper: `pages` gives one after the other, for PDF, the preview and the printer.
 import { entryOf } from '../../../core/entries.ts';
-import { maxOf, minOf } from '../../../core/lists.ts';
 import { type Item, type Page, type Rect, rectPath, type Scene } from '../../../core/paint/scene.ts';
 import type { CellRange } from '../../grid.ts';
 import type { PageSetup, Sheet, Workbook } from '../../model.ts';
@@ -9,20 +8,17 @@ import { chartPage, isChartSheet } from '../chart-sheet.ts';
 import { drawingsIn, drawingsRect, paintDrawings } from '../drawings.ts';
 import type { SheetEnvironment } from '../environment.ts';
 import { linksIn } from '../extras.ts';
-import { geometryOf, onPaper, rangeRect, type SheetGeometry } from '../geometry.ts';
-import { type HeadingSizes, headingSizes, paintHeadings } from '../headings.ts';
-import { measureRows } from '../heights.ts';
+import { rangeRect, type SheetGeometry } from '../geometry.ts';
+import { type HeadingSizes, paintHeadings } from '../headings.ts';
 import { looksOf } from '../look.ts';
 import { paintNotes } from '../notes.ts';
-import { paperOf, SCREEN } from '../sizes.ts';
 import { ASIDE, tableTag, tagsOf } from './tags.ts';
-import { type Area, fittingScale, type PageCells, pagesOfArea, type PageStretch, rangeOfPage, type Room } from './breaks.ts';
+import type { PageCells, PageStretch } from './breaks.ts';
 import { commentPages } from './comments.ts';
-import { SheetContents } from './contents.ts';
 import { type HeaderFacts, type HeaderParts, layoutHeader, parseHeader } from './header-footer.ts';
-import { isEndless, type PageSize, pageSize, printAreas, printTitles, withEnd } from './setup.ts';
-
-type Margins = PageSize['margins'];
+import { isEmpty, kept, lengthOf } from './later.ts';
+import { forPaper, layoutOf, type PrintEnvironment } from './plan.ts';
+import { type PageSize, pageSize, printTitles } from './setup.ts';
 
 // A page before it is painted. Its number is known only when those of the sheets before it are counted.
 interface Plan {
@@ -32,8 +28,6 @@ interface Plan {
   readonly scale: number;
   readonly first: boolean;                 // of the sheet
 }
-
-type PrintEnvironment = SheetEnvironment & Required<Pick<SheetEnvironment, 'paper'>>;
 
 const isPrinted = ({ state = 'visible', type }: Sheet): boolean => state === 'visible' && type !== 'dialog';
 
@@ -45,22 +39,21 @@ function printedByItself({ sheets }: Workbook): readonly number[] {
 
 // All sheets, or those with these numbers. What is asked for by number is printed even if its page says not to.
 export function* pages(workbook: Workbook, given: SheetEnvironment, sheets: readonly number[] = printedByItself(workbook)): Generator<Page> {
-  const environment = { ...given, paper: given.paper ?? paperOf(workbook, given.fonts) };
-  const printed = sheets.filter((i) => workbook.sheets[i] && isPrinted(workbook.sheets[i])), plans = new Map<number, readonly Plan[]>();
-  const plansOf = (index: number): readonly Plan[] => {
+  const environment = forPaper(workbook, given);
+  const printed = sheets.filter((i) => workbook.sheets[i] && isPrinted(workbook.sheets[i])), plans = new Map<number, Iterable<Plan>>();
+  const plansOf = (index: number): Iterable<Plan> => {
     let known = plans.get(index);
     if (!known) plans.set(index, (known = planSheet(workbook, index, environment)));
     return known;
   };
-  const count = (): number => printed.reduce((sum, index) => sum + plansOf(index).length, 0);
+  const count = (): number => printed.reduce((sum, index) => sum + lengthOf(plansOf(index)), 0);
   let number = 0;
   // There is always a page: nothing can be made of none.
-  if (!printed.some((index) => plansOf(index).length)) return yield emptyPage(workbook.sheets[printed[0] ?? 0], workbook, environment);
+  if (!printed.some((index) => !isEmpty(plansOf(index)))) return yield emptyPage(workbook.sheets[printed[0] ?? 0], workbook, environment);
   for (const index of printed) {
     const { page: { firstPage } = {} } = workbook.sheets[index]!;
     if (firstPage !== undefined) number = firstPage - 1;
     for (const plan of plansOf(index)) yield finish(plan, ++number, count, workbook, environment);
-    plans.set(index, plansOf(index).map((plan) => ({ ...plan, paint: () => [] }))); // no longer needed but for their number
   }
 }
 
@@ -103,52 +96,23 @@ const partsOf = (text: string): HeaderParts => {
 
 // ---- one sheet ----
 
-function planSheet(workbook: Workbook, index: number, environment: PrintEnvironment): Plan[] {
-  const sheet = workbook.sheets[index]!, { page = {} } = sheet;
+function planSheet(workbook: Workbook, index: number, environment: PrintEnvironment): Iterable<Plan> {
+  const sheet = workbook.sheets[index]!;
   if (isChartSheet(sheet)) return [planChart(workbook, index, environment)];
-  const paper = pageSize(page, environment.locale), { width, height } = paper;
-  const measured = geometryOf(workbook, sheet, environment.fonts);
-  const chosen = printAreas(workbook, sheet);
-  const { used } = sheet.grid;
-  const [from, to] = chosen.length ? [minOf(chosen.map(({ top }) => top)), maxOf(chosen.map(({ bottom }) => bottom))] : [0, used?.bottom ?? 0];
-  if (used) measureRows(workbook, index, measured, from, to, { ...environment, paper: SCREEN });
-  const geometry = onPaper(measured, environment.paper);
-  const contents = chosen.length && !chosen.some(isEndless) ? undefined : new SheetContents(workbook, index, geometry, environment);
-  const ranges = chosen.length ? chosen.flatMap((area) => withEnd(area, contents?.range)) : contents?.range ? [contents.range] : [];
-  const titles = printTitles(workbook, sheet), breaks = { rows: page.rowBreaks ?? [], columns: page.columnBreaks ?? [] };
-  const areas = ranges.map((range): Area => ({ rows: geometry.rows, columns: geometry.columns, range, titles, breaks }));
-
-  // Headings take a little of the room, in proportion.
-  const { width: beside, height: above } = headingSizes(workbook, environment.fonts, maxOf(ranges.map(({ bottom }) => bottom), 0));
-  const heads = page.headings ? { width: beside, height: above * environment.paper.rows } : { width: 0, height: 0 };
-  const isFitted = page.fitWidth !== undefined || page.fitHeight !== undefined, shrinks = isFitted && workbook.dialect === 'opendocument';
-  const marginsAt = (scale: number): Margins => (shrinks ? withSmallerHeader(paper.margins, page, scale) : paper.margins);
-  const innerAt = (scale: number): Room => {
-    const { left, right, top, bottom } = marginsAt(scale);
-    return { width: Math.max(1, width - left - right), height: Math.max(1, height - top - bottom) };
-  };
-  const roomAt = (scale: number): Room => ({ width: innerAt(scale).width - heads.width * scale, height: innerAt(scale).height - heads.height * scale });
-  const scale = isFitted ? fittingScale(areas, roomAt, page) : Math.min(4, Math.max(0.1, page.scale || 1)); // files say 0 for nothing
-  const margins = marginsAt(scale), size = { ...paper, margins };
-
-  const all = areas.flatMap((area) => pagesOfArea(area, roomAt(scale), scale, isFitted, page.order, chosen.length ? undefined : contents));
-  const plans = all.map((cells, i): Plan => ({
-    sheet, size, scale, first: i === 0, paint: () => paintPage(workbook, index, cells, size, scale, geometry, environment, heads),
-  }));
-  if (page.comments !== 'atEnd' || !sheet.comments?.length) return plans;
-  const transform = [scale, 0, 0, scale, margins.left, margins.top] as const;
-  const notes = commentPages(workbook, sheet, innerAt(scale), scale, environment);
-  return [...plans, ...notes.map((items): Plan => ({ sheet, size, scale, first: false, paint: () => [{ type: 'group', items, transform }] }))];
-}
-
-// In an OpenDocument the header and the footer have areas of their own, which are fitted together with the cells.
-function withSmallerHeader(margins: Margins, { headerFooter = {} }: PageSetup, scale: number): Margins {
-  const { top, bottom, header, footer } = margins;
-  const has = (kind: 'Header' | 'Footer'): boolean => (['odd', 'even', 'first'] as const).some((pages) => headerFooter[`${pages}${kind}`]);
-  return {
-    ...margins, ...(has('Header') && top > header && { top: header + (top - header) * scale }),
-    ...(has('Footer') && bottom > footer && { bottom: footer + (bottom - footer) * scale }),
-  };
+  const { cells, size, scale, geometry, heads, room } = layoutOf(workbook, index, environment);
+  return kept(function* () {
+    let first = true;
+    for (const page of cells) {
+      yield { sheet, size, scale, first, paint: () => paintPage(workbook, index, page, size, scale, geometry, environment, heads) };
+      first = false;
+    }
+    if (sheet.page?.comments !== 'atEnd' || !sheet.comments?.length) return;
+    const transform = [scale, 0, 0, scale, size.margins.left, size.margins.top] as const;
+    for (const items of commentPages(workbook, sheet, room, scale, environment)) {
+      yield { sheet, size, scale, first, paint: () => [{ type: 'group', items, transform }] };
+      first = false;
+    }
+  }());
 }
 
 const paintedPrint = (page: PageSetup) => ({
@@ -168,7 +132,7 @@ function paintPage(
   const widths = rects[0]!.map(({ width }) => width), heights = rects.map(([first]) => first!.height);
   const sum = (list: readonly number[]) => list.reduce((a, b) => a + b, 0);
   const width = sum(widths) + heads.width, height = sum(heights) + heads.height;
-  const x = margins.left + (page.centerHorizontally ? Math.max(0, size.width - margins.left - margins.right - width * scale) / 2 : 0);
+  const spare = Math.max(0, size.width - margins.left - margins.right - width * scale), x = margins.left + (page.centerHorizontally ? spare / 2 : rtl ? spare : 0);
   const y = margins.top + (page.centerVertically ? Math.max(0, size.height - margins.top - margins.bottom - height * scale) / 2 : 0);
   const items: Item[] = [];
   let down = heads.height;

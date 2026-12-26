@@ -29,7 +29,13 @@ export function readView(file: OdfFile): ReadonlyMap<string, SettingValue> {
 export const viewEntry = (file: OdfFile): XmlElement | undefined => child([...elements(itemsOf(file, VIEW), 'config:config-item-map-indexed')][0], 'config:config-item-map-entry');
 
 // Printers are those of whoever saved it. The last ones are read from the document, and written by what it says then.
-const FORGOTTEN = /^(Printer(Setup|Name)|CurrentDatabase|Rsid(Root)?|RedlineProtectionKey|TabsRelativeToIndent$|GutterAtTop$|ParagraphSummation$)/;
+const FORGOTTEN = /^(Printer(Setup|Name)|Rsid(Root)?|TabsRelativeToIndent$|GutterAtTop$|ParagraphSummation$)/;
+// The key that protects tracked changes, and where the letters of a series have their addresses: often none
+const OFTEN_EMPTY = /^(RedlineProtectionKey|CurrentDatabase)/;
+const isWorthKeeping = (item: XmlElement): boolean => {
+  const name = item.attributes['config:name'] ?? '';
+  return !FORGOTTEN.test(name) && !(OFTEN_EMPTY.test(name) && /^0?$/.test(textContent(item).trim()));
+};
 
 export const configItem = (name: string, value: SettingValue): XmlElement =>
   xml('config:config-item', { 'config:name': name, 'config:type': typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'int' : 'string' }, String(value));
@@ -45,17 +51,23 @@ export function writeSettings(own: Readonly<Record<string, SettingValue | undefi
 // ---- kept ----
 
 const encode = (element: XmlElement): KeptPart => ({ type: 'text/xml', data: new TextEncoder().encode(serialize(element)) });
-const DROPPED = /^(content|styles|meta|settings)\.xml$|^mimetype$|^META-INF\/|^(Thumbnails|Pictures|ObjectReplacements|Media)\/|^layout-cache$|^(Object|Obj)\b|\/$|^manifest\.rdf$/;
+const DROPPED = /^(content|styles|meta|settings)\.xml$|^mimetype$|^META-INF\/|^(Thumbnails|Pictures|ObjectReplacements|Media)\/|^layout-cache$|^(Object|Obj)\b|\/$/;
+// Of the parts named above; they are not written again, but whoever saves the document is told
+const SIGNATURES = /^META-INF\/\w*signatures\.xml$/;
+// LibreOffice's list of the RDF files says of each document that it has a content and styles. Others say more.
+const isUsualRdf = (text: string): boolean =>
+  [...text.matchAll(/<([\w.-]+:)?([\w.-]+)|\brdf:(?:resource|about)="([^"]*)"/g)].every(([, , name, about]) => (name === undefined ? /^$|^(content|styles)\.xml$|#(Document|ContentFile|StylesFile)$/.test(about ?? '') : /^(RDF|Description|type|hasPart)$/.test(name)));
+const isKept = (name: string, file: OdfFile): boolean => (name === 'manifest.rdf' ? !isUsualRdf(decodeXml(file.data(name) ?? new Uint8Array())) : SIGNATURES.test(name) || !DROPPED.test(name));
 
 // What of the file has no place in the model. Elements of the document itself have names that begin with 'office:'.
 export function keepParts(file: OdfFile, used: ReadonlySet<string>, more: Readonly<Record<string, XmlElement | undefined>> = {}): OfficeDocument['kept'] {
   const parts: Record<string, KeptPart> = {};
   for (const name of file.isFlat ? [] : file.names) {
-    if (DROPPED.test(name) || used.has(name)) continue;
+    if (used.has(name) || !isKept(name, file)) continue;
     const data = file.data(name);
     if (data) setEntry(parts, name, { type: file.type(name) || (name.endsWith('.xml') ? 'text/xml' : ''), data });
   }
-  const set = [...elements(itemsOf(file, CONFIGURATION))].filter(({ attributes }) => !FORGOTTEN.test(attributes['config:name'] ?? ''));
+  const set = [...elements(itemsOf(file, CONFIGURATION))].filter(isWorthKeeping);
   const configuration = xml('config:config-item-set', { 'config:name': CONFIGURATION }, set);
   const scripts = file.section('content.xml', 'office:scripts');
   for (const [name, element] of Object.entries({ 'office:settings': configuration, 'office:scripts': scripts, ...more })) if (element && [...elements(element)].length) setEntry(parts, name, encode(mended(element)));
@@ -72,7 +84,12 @@ export function keptPart({ kept }: Pick<OfficeDocument, 'kept'>, name: string): 
   }
 }
 export function keptParts({ kept }: Pick<OfficeDocument, 'kept'>, warn: (message: string) => void): Readonly<Record<string, KeptPart>> {
-  if (kept?.format === 'odf') return kept.parts;
+  if (kept?.format === 'odf') {
+    const all = Object.entries(kept.parts), parts = all.filter(([name]) => !SIGNATURES.test(name));
+    if (parts.length < all.length) warn('Digital signatures are left out, for what is saved is no longer what was signed');
+    if (parts.some(([name, { data }]) => name.endsWith('.rdf') && /\b(content|styles)\.xml#/.test(decodeXml(data)))) warn('What metadata (RDF) says about single paragraphs, tables or marks no longer finds them');
+    return Object.fromEntries(parts);
+  }
   if (Object.values(kept?.parts ?? {}).some(({ type }) => /vbaProject/i.test(type))) warn('Macros of Microsoft Office cannot be written in this format');
   return {};
 }

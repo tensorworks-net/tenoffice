@@ -22,7 +22,7 @@ export interface InlineContext {
   readonly markup: Markup;
   readonly fieldCodes: boolean;
   readonly inCell?: boolean;               // of a table, where breaks of pages and columns are nothing: they do not even end a line
-  style(props: CharacterProps): { readonly style: TextStyle; readonly hidden: boolean };
+  style(props: CharacterProps, paragraph: number): { readonly style: TextStyle; readonly hidden: boolean };
   readonly ownNumber?: string;             // of the note this text is in
   // what fields that number say, by where they start in its content
   readonly numbers?: (paragraph: number) => ReadonlyMap<number, string> | undefined;
@@ -59,7 +59,7 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
     let place = -1;
     for (const inline of content) {
       place++;
-      const { props } = inline, { style: plain, hidden: unseen } = context.style(links?.has(place) ? withoutStyle(props) : props);
+      const { props } = inline, { style: plain, hidden: unseen } = context.style(links?.has(place) ? withoutStyle(props) : props, index);
       const own = markup === 'all' && isChanged(props) ? markedStyle(plain, props) : plain, leads = open.at(-1)?.link;
       const style = leads && !own.link ? linkedStyle(own, leads) : own;
       const hidden = unseen || !isShown(props, markup) || covered > 0;
@@ -82,7 +82,7 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
         if (shown?.replaces) covered++;
         if (shown?.depends && RANK[shown.depends] > RANK[depends]) depends = shown.depends;
         const old = shown?.replaces && !context.fieldCodes ? oldLook(embed, content.slice(place + 1)) : undefined;
-        inlines.push(shown?.text ? { embed, style: old ? context.style(old).style : style, shows: shown.text } : { embed, style });
+        inlines.push(shown?.text ? { embed, style: old ? context.style(old, index).style : style, shows: shown.text } : { embed, style });
         continue;
       }
       if (embed.type === 'fieldEnd') {
@@ -98,7 +98,7 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
       inlines.push(made);
     }
     // The hidden mark between two paragraphs shown as one keeps its place in the count.
-    if (index < paragraphs.length - 1) inlines.push({ text: ' ', style: context.style(mark ?? {}).style, hidden: true });
+    if (index < paragraphs.length - 1) inlines.push({ text: ' ', style: context.style(mark ?? {}, index).style, hidden: true });
   }
   if (!context.equations || !inlines.some((inline) => 'shows' in inline && inline.embed.type === 'math')) return { inlines, depends };
   // Without a width the question is how wide a column has to be.

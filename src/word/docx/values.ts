@@ -27,27 +27,32 @@ export function integer(text: string | undefined): number | undefined {
 const FORMATS: ReadonlySet<string> = new Set([...NUMBER_FORMATS, 'custom']);
 export const numberFormat = (name: string | undefined): string | undefined => (name !== undefined && FORMATS.has(name) ? name : undefined);
 
+// Of a length in points Word drops what is more than whole twips, half points or whatever is counted in, and rounds those with
+// another unit (word-units.docx U7d and U7f, word-units2.docx V3, word-run-formatting.docx RF5h).
+function wholeOf(text: string, parts: number): number | undefined {
+  const count = (parseLength(text) ?? NaN) * parts * (1 + 1e-9);
+  return Number.isNaN(count) ? undefined : (/pt\s*$/i.test(text) ? Math.trunc(count) : Math.round(count)) || 0; // and not -0
+}
+
 // Twips, or a length with its unit as strict files have it. Always comes to whole twips, so that it is written as it was read.
 export function measure(text: string | undefined): number | undefined {
   if (text === undefined) return undefined;
   const number = Number(text);
   if (text !== '' && Number.isFinite(number)) return twips(Math.round(number) || 0); // and not -0
-  const points = parseLength(text);
-  if (points !== undefined) return twips(fromTwips(points));
+  const whole = wholeOf(text, 20);
+  if (whole !== undefined) return twips(whole);
   const start = Number.parseFloat(text);
   return Number.isFinite(start) ? twips(Math.round(start)) : undefined;
 }
 
 export const toMeasure = (points: number | undefined): number | undefined => (points === undefined ? undefined : fromTwips(points));
 
-// Fractions of a point, as sizes (half points) and the widths of borders (eighths) are given. Of a length with a unit Word takes the
-// whole ones: 11.75pt is a size of 11.5 (word-units2.docx V3, word-run-formatting.docx RF5h).
+// Fractions of a point, as sizes (half points) and the widths of borders (eighths) are given.
 export const fraction = (parts: number) => (text: string | undefined): number | undefined => {
   if (text === undefined) return undefined;
   if (text === '') return undefined;
-  const number = Number(text), points = Number.isFinite(number) ? undefined : parseLength(text);
-  if (points === undefined) return Number.isFinite(number) ? Math.round(number) / parts : undefined;
-  return (Math.trunc(points * parts * (1 + 1e-9)) || 0) / parts; // and not -0
+  const number = Number(text), whole = Number.isFinite(number) ? Math.round(number) : wholeOf(text, parts);
+  return whole === undefined ? undefined : whole / parts;
 };
 export const toFraction = (parts: number) => (points: number): number => Math.round(points * parts);
 

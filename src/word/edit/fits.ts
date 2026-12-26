@@ -88,7 +88,7 @@ const EMBEDS: Shape = byType<Exclude<WordEmbed, { type: 'math' }> | TextField | 
   fieldStart: objectOf<Of<'fieldStart'>>({ instruction: TEXT }, { code: CONTENT, form: FORM, data: TEXT, extra: XML }), fieldEnd: NOTHING,
   footnote: NOTE, endnote: NOTE, noteMark: NOTHING, bookmarkStart: objectOf<Of<'bookmarkStart'>>({ id: TEXT, name: TEXT }, { columns: COLUMNS }), bookmarkEnd: NAMED, commentStart: NAMED, commentEnd: NAMED,
   controlStart: CONTROL, controlEnd: NOTHING, math: objectOf<{ omml: string; display?: unknown }>({ omml: ELEMENT }, { display: either(WORD, only(true, false)) }),
-  ruby: objectOf<Of<'ruby'>>({ base: CONTENT, text: CONTENT }, { align: WORD, raise: NUMBER, size: NUMBER, baseSize: NUMBER, language: TEXT }),
+  ruby: objectOf<Of<'ruby'>>({ base: CONTENT, text: CONTENT }, { position: only('below', 'beside'), align: WORD, raise: NUMBER, size: NUMBER, baseSize: NUMBER, language: TEXT }),
   positionedTab: objectOf<Of<'positionedTab'>>({ align: WORD, relativeTo: WORD }, { leader: WORD }), clearingBreak: objectOf<{ side: string }>({ side: WORD }, {}), separator: NOTHING,
   moveFromStart: MOVED, moveFromEnd: MOVED, moveToStart: MOVED, moveToEnd: MOVED, permissionStart: objectOf<Of<'permissionStart'>>({ id: TEXT }, { editor: TEXT, group: TEXT, columns: COLUMNS }), permissionEnd: NAMED,
   raw: objectOf<{ xml: string }>({ xml: XML }, {}), field: objectOf<Omit<TextField, 'type' | 'block'>>({ field: TEXT, text: TEXT }, { id: TEXT }),

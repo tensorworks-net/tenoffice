@@ -36,7 +36,7 @@ export function readInline(element: XmlElement, props: CharacterProps, reader: I
     return true;
   }
   const known = readField(element, text.input.shared.fields);
-  if (!known) return SKIPPED.has(name);
+  if (!known) return SKIPPED.has(name) || !OWN.test(name);
   const { instruction, extra, locked, shown } = known, sequence = name === 'text:sequence' ? element.attributes['text:ref-name'] : undefined;
   const marks = sequence === undefined ? undefined : text.input.shared.referred.get(sequence);
   if (marks?.has('')) reader.mark(start(`seq:${sequence}`, sequence!), NO_PROPS);
@@ -62,6 +62,8 @@ function markCaption(name: string, marks: ReadonlySet<string>, reader: InlineRea
   }
 }
 
+// What other vocabularies have in a text, such as scripts, is no part of it.
+const OWN = /^(anim|chart|dr3d|draw|field|form|loext|meta|number|office|officeooo|presentation|style|svg|table|text|textooo):/;
 const SKIPPED: ReadonlySet<string> = new Set(['text:number', 'office:event-listeners', 'text:tracked-changes', 'field:param', 'loext:list-item', 'text:label', 'field:fieldmark-separator', 'office:forms', 'svg:title', 'svg:desc']);
 
 const raw: Handler = (element, props, reader) => reader.mark({ type: 'raw', xml: serialize(element) } as Embed, props);
@@ -99,6 +101,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
     const inline = (of: XmlElement | undefined, own: CharacterProps): RichText => ({ blocks: [paragraph(of ? textOf(of, own, text) : [])] });
     reader.embed({
       type: 'ruby', base: inline(child(element, 'text:ruby-base'), props), text: inline(above, text.input.look.span(above?.attributes['text:style-name'], props, {})), ...(style['style:ruby-align'] && { align: entryOf(RUBY, style['style:ruby-align']) ?? 'center' }),
+      ...(style['loext:ruby-position'] === 'inter-character' ? { position: 'beside' } : style['style:ruby-position'] === 'below' && { position: 'below' }),
     } as Ruby, props);
   },
   'loext:content-control': (element, props, reader) => {

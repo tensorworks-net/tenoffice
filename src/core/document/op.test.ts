@@ -53,6 +53,7 @@ test('changing very many items of a list copies it once, and leaves the old one 
 test('nothing put into a list that is not there makes none', () => {
   const document = { list: [1] };
   for (const path of [['list'], ['none']]) expect(applyAll(document, [{ path, at: 0, remove: 0, insert: [] }])).toBe(document);
+  expect(() => applyAll(document, [{ path: ['list', 0], at: 0, remove: 0, insert: [] }])).toThrow(TypeError);
 });
 
 test('a place that is not there is an error', () => {

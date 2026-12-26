@@ -75,6 +75,19 @@ test.each([[2, 60], [60, 2], [40, 41]])('edits at %i and %i without finishing be
   expect(seen(second)).toEqual(seen(lay(second.document)));
 });
 
+test('of several edits far apart in one version each makes only its own pages anew', () => { // many people write in one document
+  const before = lay(book(200)), many = [3, 90, 190];
+  const letters = replaced(before.document, (blocks) => { for (const at of many) typed(at, 'Something else in its place')(blocks); });
+  const after = before.update(letters).finish(), kept = after.pages.filter((page) => before.pages.includes(page));
+  expect(kept.length).toBeGreaterThan(before.pages.length - 8);
+  expect(seen(after)).toEqual(seen(lay(letters)));
+  // Paragraphs that are new, gone and moved: the pages between them are there again, further on.
+  const lines = replaced(before.document, (blocks) => { blocks.splice(150, 1); blocks.splice(90, 0, ...blocks.splice(20, 2)); blocks.splice(4, 0, paragraph('new'), paragraph('new')); });
+  const moved = before.update(lines).finish(), bands = new Set(before.pages.flatMap((page) => page.bands.flatMap(({ columns }) => columns.map(({ blocks }) => blocks))));
+  expect(moved.pages.filter((page) => page.bands.every(({ columns }) => columns.every(({ blocks }) => bands.has(blocks)))).length).toBeGreaterThan(before.pages.length / 3);
+  expect(seen(moved)).toEqual(seen(lay(lines)));
+});
+
 test('a layout goes on in pieces until nothing is left to do', () => {
   const footers = { f: richText([paragraph([...field(' PAGE ', '9'), run(' of '), ...field(' NUMPAGES ', '9')])]) };
   const document = book(40, { headers: footers, section: { footers: { default: 'f' } } }), whole = lay(document), layout = whole.withOptions({});

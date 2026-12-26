@@ -199,9 +199,9 @@ test('a table that names no style has a grid, and one without lines says so', ()
 });
 
 test('a table with a style of its own, in a frame without a size', () => {
-  const table = same('<a:tbl><a:tblPr firstRow="1"><a:tableStyle styleId="{1}" styleName="Own"><a:wholeTbl><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:fill></a:tcStyle></a:wholeTbl></a:tableStyle></a:tblPr><a:tblGrid/></a:tbl>',
+  const table = same('<a:tbl><a:tblPr firstRow="1"><a:tableStyle styleId="{5940675A-B579-460E-94D1-54222C63F5DA}" styleName="Own"><a:wholeTbl><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:fill></a:tcStyle></a:wholeTbl></a:tableStyle></a:tblPr><a:tblGrid/></a:tbl>',
     readTable, writeTable);
-  expect(table.ownStyle).toMatchObject({ id: '{1}', name: 'Own', parts: { whole: { fill: { type: 'solid' } } } });
+  expect(table.ownStyle).toMatchObject({ id: '{5940675A-B579-460E-94D1-54222C63F5DA}', name: 'Own', parts: { whole: { fill: { type: 'solid' } } } });
   expect(readFrame(element('<p:xfrm><a:off x="12700" y="25400"/></p:xfrm>'))).toEqual({ x: 1, y: 2, width: 0, height: 0 });
   expect(readFrame(element('<p:xfrm/>'))).toBeUndefined();
 });

@@ -16,7 +16,7 @@ import {
   allInside, C, CATEGORY_AXIS, ChartTree, inside, POINTS, SERIES_AXIS, TITLE, UNITS, VALUE_AXIS, type Node,
 } from './records.ts';
 import { readSeries, readShape, WHOLE, withoutMarkers, type SeriesParts } from './series.ts';
-import { fontOf, readLabel, readLegend, readTitle, readTrendLabel, type TextNeeds } from './titles.ts';
+import { fontOf, readLabel, readLegend, readTitle, readTrendLabel, withRoomForLegend, type TextNeeds } from './titles.ts';
 
 // The version of the format that the records are of, and how text is written in it.
 interface Context { readonly biff: Biff; readonly text: TextFormat }
@@ -70,10 +70,8 @@ export class ChartReader {
     const root = inside(this.#tree.root, C.Chart), size = root?.data().skip(8);
     if (!root || !size) return undefined;
     const [width, height] = [size.i32() / 65_536, size.i32() / 65_536];
-    return {
-      chart: toChart(this.#tree.root, root, this.#context, this.#needs, (kind, series) => this.#cache.get(`${kind} ${series}`) ?? []), width,
-      height,
-    };
+    const chart = toChart(this.#tree.root, root, this.#context, this.#needs, (kind, series) => this.#cache.get(`${kind} ${series}`) ?? []);
+    return { chart: this.#needs.isNewer ? chart : withRoomForLegend(chart, height), width, height };
   }
 }
 const MOST_POINTS = 65_535;

@@ -165,6 +165,8 @@ describe('tabs', () => {
   test('stops that are set come first, the regular ones follow after the last', () => {
     expect(places(layout('a\tb\tc', 200, { defaultTabSize: 20, tabs: [{ at: 50 }] }))).toEqual([['a', 0], ['b', 50], ['c', 60]]);
   });
+  test('a stop just behind the text is reached all the same', () => // 003043.doc: 0.018 behind it
+    expect(places(layout('a\tb', 200, { tabs: [{ at: 5.018 }, { at: 50 }] }))).toEqual([['a', 0], ['b', 5.018]]));
   test('aligned stops', () => {
     expect(places(layout('a\tbcd', 200, { tabs: [{ at: 100, align: 'end' }] }))).toEqual([['a', 0], ['bcd', 85]]);
     expect(places(layout('a\tbcd\te', 200, { tabs: [{ at: 100, align: 'center' }, { at: 150 }] }))).toEqual([['a', 0],

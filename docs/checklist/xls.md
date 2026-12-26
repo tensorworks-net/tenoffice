@@ -30,7 +30,7 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 ## Workbook
 
 - [x] Sheets: worksheets, charts, dialogs, macro sheets; order, names, visibility, tabs' colors, code names. Names of more than 31 characters are cut
-- [-] Modules of Excel 5 and 95, which are sheets there: left out, for their code is compiled
+- [-] Modules of Excel 5 and 95, which are sheets there: left out with a warning, for their code is compiled
 - [x] Defined names, also of one sheet, built-in, hidden, with comments; of macros of both kinds, with their shortcut and their group among the functions
 - [x] Calculation settings, 1904 dates, precision as displayed, active sheet, protection of structure and windows
 - [~] Several windows: the first

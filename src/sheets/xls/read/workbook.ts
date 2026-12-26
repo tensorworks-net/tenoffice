@@ -237,8 +237,10 @@ class WorkbookReader {
         return;
       }
       const kind = kindOf(records);        // the version is the workbook's, whatever is said here
-      if (this.#modules.has(i)) records.leave();
-      else sheets.push(readSheet(records, kind, i, base, shared));
+      if (this.#modules.has(i)) {
+        records.leave();
+        this.#context.warn('Macros of Excel 95 are left out', name);
+      } else sheets.push(readSheet(records, kind, i, base, shared));
       next = records.next;
     });
     return sheets;

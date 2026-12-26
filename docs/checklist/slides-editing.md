@@ -140,6 +140,7 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Arrows, Tab, Delete, Ctrl+D, Ctrl+G and the others for drawings; edges of rows and columns
 - [x] Lists from `* `, `- `, `1. `, `a)`, `(i) `, but not in titles, and the corrections that Word has (`input-rules.ts`)
 - [x] Copy, cut and paste of text, cells, drawings and slides, of our own and of other programs, pictures too; cells into cells, the table growing
+- [x] What was pasted can be pasted anew with the looks that it had, or only as words (`input.pasted`, `input.pasteAs`), as the button beside it does in PowerPoint; slides in the list of them too
 - [x] Slides: arrows, Shift and Ctrl to select several, Ctrl and arrows or dragging to move them, with Ctrl to copy; Enter, Delete, Ctrl+D
 - [x] Selected text dragged elsewhere, with Ctrl a copy of it (`dropText`)
 - [x] Parts of a chart that is selected chosen by the pointer and the arrows, changed by buttons (`onChart`), taken away with Delete
@@ -157,7 +158,18 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 Measured by `test/slides-speed.browser.ts` in Chromium on a busy server without a graphics card: half of the times / 95 of 100, in milliseconds, from the
 hand to the canvas. The browser draws every 17 ms.
 
-SPEED
+| | Dragged | Sized | Turned | Written |
+|---|---|---|---|---|
+| One of 2,000 shapes on a slide | 26 / 45 | 27 / 34 | 23 / 29 | 23 / 33 |
+| A photo of 20 megapixels | 12 / 18 | 26 / 36 | 25 / 29 | |
+| A table of 40 rows and 12 columns | 27 / 37 | 45 / 61, a column | | 56 / 137 |
+| A title, in 300 slides | | | | 18 / 28 |
+
+- [x] A picture for every frame in all of these but the written cell and the column, which skip one now and then on that server. What is on the canvas
+  is the same as if all were drawn afresh
+- [x] The list of 300 slides scrolls without a pause, from slide to slide takes 18 / 23, and one moved in the list 12 / 17
+- [~] Very many at once: 200 shapes dragged together take 62 / 95, all 2,000 take 294 / 885, all 300 slides doubled 300 once
+- [~] Firefox takes about twice as long, WebKit without a graphics card three to six times
 
 ## Files afterwards
 

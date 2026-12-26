@@ -193,7 +193,7 @@ class ParagraphLayouter {
   // ---- height ----
 
   private boxOf(segments: readonly Segment[], label: readonly Placement[], first: boolean): Box {
-    let ascent = 0, descent = 0, highest = 0, some = false, isText = true, upper = 0, lower = 0, tallest = NOTHING; // the last three of text alone
+    let ascent = 0, descent = 0, highest = 0, some = false, isText = true, hasText = false, upper = 0, lower = 0, tallest = NOTHING; // the last three of text alone
     const add = (extent: Extent, raise = 0, text = extent, textRaise = raise, frame = 0): void => {
       ascent = Math.max(ascent, frame ? Math.max(0, extent.ascent + raise) + frame : extent.ascent + raise);
       descent = Math.max(descent, frame ? Math.max(0, extent.descent - raise) + frame : extent.descent - raise);
@@ -213,6 +213,7 @@ class ParagraphLayouter {
         const extent = extentOf(item, this.mode), { shift, smallCapitals } = item.style, onSlide = shift !== undefined && this.mode === 'slides',
           frame = frameOf(item);
         if (item.kind === 'object') isText = false;
+        else hasText = true;
         if (item.kind === 'text' && hasEmphasis(item.style)) marked.add(item.style.emphasis === 'underDot' ? 'below' : 'above');
         if (item.kind === 'object') add(extent, raiseOf(item, extent), fontExtent(item.metrics, this.mode), 0, frame);
         // Superscript and subscript leave the line as high as it was: letters count at their full size and on the baseline, in
@@ -226,6 +227,8 @@ class ParagraphLayouter {
       }
     }
     if (!some) add(fontExtent((inWord && this.breakOf(segments)) || this.analysis.mark, this.mode));
+    // A line with nothing but a small picture is as high as one of the text that the picture is among (word-stops-text.docx PB8).
+    else if (inWord && !hasText) descent = Math.max(descent, tallest.ascent + tallest.descent - ascent);
     // A bullet that is larger than the text only makes its line higher in Word and Writer, in Word only above the baseline, and a
     // multiple of the line height is not of it (word-stops-text.docx PB5a, word-stops-lists.docx LI4 and LI5).
     if (this.mode !== 'slides' && this.mode !== 'cells') for (const { extent, part: { raise, fragment: { style } } } of label) {
@@ -238,8 +241,9 @@ class ParagraphLayouter {
     // Letters that do not stand on one baseline need only as much room as the highest of them. On slides they never need more,
     // though each font divides it differently: the tables that PowerPoint made higher for their text say so (table-rows.ts).
     if (!ON_BASELINE.has(this.paragraph.verticalAlign ?? 'auto') || (isText && this.mode === 'slides')) descent = Math.max(0, highest - ascent);
-    const { lineSpacing, ...others } = this.paragraph, isLess = lineSpacing && 'multiple' in lineSpacing && lineSpacing.multiple < 1;
-    const rules = isLess && first && this.paragraph.compatibility?.fullFirstLine ? others : this.paragraph;
+    const end = this.paragraph.parts && segments.at(-1)?.filled.placed.at(-1)?.piece.end, part = end !== undefined && this.paragraph.parts?.findLast(({ start }) => start < end),
+      { lineSpacing, ...others } = part ? { ...this.paragraph, lineSpacing: part.lineSpacing } : this.paragraph, isLess = lineSpacing && 'multiple' in lineSpacing && lineSpacing.multiple < 1;
+    const rules = isLess && first && this.paragraph.compatibility?.fullFirstLine ? others : { ...others, lineSpacing };
     return { ...lineBox({ ascent, descent }, rules, inWord ? tallest : { ascent: Math.min(upper, ascent), descent: Math.min(lower, descent) }, inWord ? marked : undefined),
       content: { ascent, descent } };
   }

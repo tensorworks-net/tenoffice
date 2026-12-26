@@ -90,7 +90,7 @@ def problems(path):
                 if relationship.get('TargetMode') != 'External':
                     target = relationship.get('Target')
                     to = target[1:] if target.startswith('/') else os.path.normpath(os.path.join(folder, target))
-                    if to not in names: yield f'relationship to a missing part ({re.sub(r"[0-9]+", "#", to)})', name
+                    if to not in names and not target.startswith('#'): yield f'relationship to a missing part ({re.sub(r"[0-9]+", "#", to)})', name
         for element in root.iter(etree.Element):
             for key, value in element.attrib.items():
                 # PowerPoint too writes none for a click that has an action of its own, and for a shape of SmartArt without a picture.

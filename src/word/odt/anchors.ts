@@ -48,7 +48,7 @@ export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: 
   const vertical: AnchorPosition = stays && ofPage && area ? { relativeTo: 'page', offset: round(area.top + (align === 'bottom' ? free! - margin.bottom : align === 'center' ? free! / 2 : align === 'top' ? margin.top : y)) }
     : { relativeTo: onPage ? onPageOnly(below) : stays && ofPage ? 'margin' : below ?? 'paragraph', ...(align ? { align } : { offset: y }), ...(isAbove && above && { above }) };
   const { wrap, wrapSide } = entryOf(WRAPS, style['style:wrap'] ?? (isShape ? 'run-through' : 'parallel')) ?? WRAPS['parallel']!, close = wrap === 'square' && style['style:wrap-contour'] === 'true';
-  const wide = percent(attributes['style:rel-width']), high = percent(attributes['style:rel-height']);
+  const wide = percent(attributes['style:rel-width'] ?? attributes['loext:rel-width']), high = percent(attributes['style:rel-height'] ?? attributes['loext:rel-height']);
   return {
     ...kept,
     anchor: defined<Anchor>({

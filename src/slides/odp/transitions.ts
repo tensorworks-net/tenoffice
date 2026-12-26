@@ -105,15 +105,18 @@ export function readSound(element: XmlElement | undefined, input: OdfInput): Exc
 
 // ---- writing ----
 
+const namedAs = ({ type, options }: Kind) => BY_KIND.get(keyOf({ type, options: { ...entryOf(USUAL, type), ...options } }));
 // The attributes of the name of a transition
 export function namesOf({ type, options }: Kind): Attributes {
-  const named = BY_KIND.get(keyOf({ type, options: { ...entryOf(USUAL, type), ...options } })) ?? BY_KIND.get(keyOf({ type, options: entryOf(USUAL, type) ?? {} })) ?? (type === 'none' || type === 'cut' ? undefined : BY_KIND.get('fade ')!);
+  const named = namedAs({ type, ...(options && { options }) }) ?? BY_KIND.get(keyOf({ type, options: entryOf(USUAL, type) ?? {} })) ?? (type === 'none' || type === 'cut' ? undefined : BY_KIND.get('fade ')!);
   if (!named) return {};
   const [first = '', subtype, direction] = named.name.split(' ');
   return { 'smil:type': first, ...(subtype && { 'smil:subtype': subtype }), ...(direction && { 'smil:direction': direction }), ...(named.color && { 'smil:fadeColor': named.color }) };
 }
 
-export function writeTransition({ type, options, duration: seconds, speed, after, extra }: Transition): Record<string, string | undefined> {
+export function writeTransition({ type, options, duration: seconds, speed, after, onClick, extra }: Transition, warn: (message: string) => void): Record<string, string | undefined> {
+  if (!extra && type !== 'none' && type !== 'cut' && !namedAs({ type, ...(options && { options }) })) warn('Transitions that OpenDocument does not have are written as the most similar ones, or fade');
+  if (onClick === false) warn('That a click does not go on to the next slide cannot be written in this format');
   const kept = extra ? parseKept(extra).find(({ name }) => name === PROPERTIES)?.attributes : undefined, names = kept ?? namesOf({ type, ...(options && { options }) });
   const quick = speed ?? (seconds === undefined ? undefined : seconds <= 0.5 ? 'fast' : seconds < 1.5 ? 'medium' : 'slow');
   return {

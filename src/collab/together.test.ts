@@ -91,6 +91,24 @@ test('a page that is gone in the middle of a word leaves it to the next one', as
   expect(there.lost).toEqual([]);
 });
 
+test('what a page has left is not lost if the one that finds it is closed at that moment', async () => {
+  for (let moment = 0; moment < 20; moment++) {
+    const { browsers: [there], ann, bob, kill } = await two();
+    there.cut();
+    write(ann, 5, ' dear');
+    await wait(20);
+    const { link } = await during(there.page());
+    kill();
+    there.isOffline = false;
+    link.retry();
+    await wait(moment);
+    await during(link.close());
+    await during(there.page());
+    await wait(3000);
+    expect(textOf(bob.editor), `closed after ${moment} ms`).toBe('Hello dear world');
+  }
+});
+
 test('two pages of the same person are like two people', async () => {
   const { browsers: [there], ann } = await two(), { link } = await during(there.page({ who: ANN }));
   await wait();

@@ -60,9 +60,9 @@ const shown = ({ place, expected, is }: Difference): string => `${place}: ${brie
 
 // What a format says it cannot hold, by the part of a place that it is about.
 const SAID: readonly (readonly [place: RegExp, said: RegExp])[] = [
-  [/animations/, /animat|effect|media/i], [/transition/, /transition/i], [/comments/, /comment/i], [/chart/, /chart|series|axis|label/i], [/› (?:cells|rows|columns)/, /table|cell/i],
+  [/animations/, /animat|effect|media/i], [/onClick/, /click/i], [/transition/, /transition/i], [/direction|upright/, /letters|upright|vertical/i], [/comments/, /comment/i], [/chart/, /chart|series|axis|label/i], [/› (?:cells|rows|columns)/, /table|cell/i],
   [/sections/, /section/i], [/shows/, /show/i], [/depth|effects/, /effect|3-?D|shadow|glow|reflection|blur/i], [/plays/, /video|sound|media/i], [/says|shapes \(how|type/, /SmartArt|diagram|object|equation|ink/i], [/warp/, /WordArt|warp/i],
-  [/fill|line|image/, /fill|gradient|pattern|picture|line/i], [/runs|bullet|start|first|tabs/, /text|font|letter|paragraph|bullet|equation/i], [/masters/, /layout|master|theme/i], [/notes/, /notes/i], [/link/i, /link/i],
+  [/fill|line|image/, /fill|gradient|pattern|picture|line|tile/i], [/runs|bullet|start|first|tabs/, /text|font|letter|paragraph|bullet|equation/i], [/masters/, /layout|master|theme/i], [/notes/, /notes/i], [/link/i, /link/i],
 ];
 const isSaid = (place: string, warnings: readonly string[]): string | undefined => {
   const about = SAID.find(([own]) => own.test(place))?.[1];

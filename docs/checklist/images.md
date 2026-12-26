@@ -59,6 +59,8 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 - [x] Palettes: create, select, set entries
 - [x] SetPixel
 - [-] ExtFloodFill: it would need to know what is there already
+- [-] A PDF inside of an EMF, as Office for the Mac adds: all 75 such pictures of the corpus have ordinary records beside it, which are played. Only in a
+  test file of LibreOffice these are a mere rectangle
 - [-] SetLayout (mirrored devices): of 7300 EMF and WMF files 79 have it, and all of them say from left to right
 - [-] Color profiles, color adjustment, OpenGL records, escapes, printer data
 

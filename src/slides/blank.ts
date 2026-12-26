@@ -12,7 +12,7 @@ import { emu } from '../core/units.ts';
 
 export const DEFAULT_THEME = OFFICE_THEME_2023;
 
-const COLOR_MAP: ColorMap = {
+export const COLOR_MAP: ColorMap = {
   bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2', accent1: 'accent1', accent2: 'accent2', accent3: 'accent3', accent4: 'accent4', accent5: 'accent5', accent6: 'accent6',
   hlink: 'hlink', folHlink: 'folHlink',
 };
@@ -150,21 +150,6 @@ export function defaultNotesMaster(presentation: Pick<Presentation, 'notesWidth'
       { ...holder('slideNumber', 'Slide Number Placeholder 6', { size: 'quarter', index: 5 }, { frame: edge(0.5662, 0.9498), body: { anchor: 'bottom' }, listStyle: tiny('right'), text: NUMBER }), ...rectangle },
     ).map(({ text, body, ...shape }) => (shape.placeholder?.type === 'slideImage' ? shape : { ...shape, body: body!, text: text! })),
     textStyle: levels((level) => ({ paragraph: { indentStart: level * 36, ...common }, character: character(12) })),
-  };
-}
-
-// ---- what damaged files lack ----
-
-// PowerPoint offers to repair a presentation in which there is no master, or no layout for a slide to stand on. It gets empty ones,
-// and all looks as it did.
-export function withLayouts(presentation: Presentation): Presentation {
-  const { masters, layouts, themes, masterOrder } = presentation;
-  if (masterOrder.some((id) => entryOf(masters, id)?.layouts.some((layout) => entryOf(layouts, layout)))) return presentation;
-  const known = masterOrder.find((id) => entryOf(masters, id)), id = known ?? 'master';
-  const master = entryOf(masters, id) ?? { theme: Object.keys(themes)[0] ?? 'theme1', colorMap: COLOR_MAP, shapes: [] };
-  return {
-    ...presentation, masterOrder: known === undefined ? [id] : masterOrder, masters: { ...masters, [id]: { ...master, layouts: ['layout'] } },
-    layouts: { ...layouts, layout: { master: id, type: 'blank', name: 'Blank', shapes: [] } }, themes: Object.keys(themes).length ? themes : { theme1: DEFAULT_THEME },
   };
 }
 

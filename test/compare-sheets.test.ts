@@ -24,3 +24,24 @@ test('LibreOffice prints columns of whole twips a digit, and 5 pixels more if no
   expect(heightIn('xls')).toBeCloseTo(15.99, 2);
   expect(heightIn('xlsx', true)).toBeCloseTo(15.99, 2);
 });
+
+test('LibreOffice does not look at the paper of an xlsb', () => {
+  const book = workbookOf(), [sheet] = book.sheets;
+  const paperIn = (format: string) =>
+    asInLibreOffice({ ...book, sheets: [{ ...sheet!, page: { paper: 8, landscape: true, scale: 0.5 } }] }, calibri, format).sheets[0]!.page;
+  expect(paperIn('xlsx')).toEqual({ paper: 8, landscape: true, scale: 0.5 });
+  expect(paperIn('xlsb')).toEqual({ landscape: false, scale: 0.5 });
+});
+
+test('LibreOffice gives a header more room by what its lines are higher than their font', () => {
+  const margins = { left: 0, right: 0, top: 60, bottom: 60, header: 30, footer: 30 }, book = workbookOf({ page: { margins, headerFooter: { oddHeader: '&20one\ntwo', oddFooter: '&40one' } } });
+  const { top, bottom } = asInLibreOffice(book, calibri).sheets[0]!.page!.margins!;
+  expect(top).toBeCloseTo(60 + 0.221 * 20, 0);
+  expect(bottom).toBe(60);                                 // there is no room for it anyway
+});
+
+test('LibreOffice measures only the first rows of an OpenDocument', () => {
+  const book = workbookOf({ cells: { A1: 1, A300: 2 }, rows: { 250: { height: 30 } } }), [sheet] = book.sheets;
+  const { grid } = asInLibreOffice({ ...book, columnUnit: 6, dialect: 'opendocument', sheets: [{ ...sheet!, defaults: { rowHeight: 15 } }] }, calibri).sheets[0]!;
+  expect([200, 201, 249, 299].map((row) => grid.row(row))).toEqual([undefined, { height: 15, custom: true }, { height: 30, custom: true }, { height: 15, custom: true }]);
+});

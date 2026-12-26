@@ -81,6 +81,7 @@ function perform(value: unknown, op: Op): unknown {
     return value.edited(op.edit);
   }
   const list = (value ?? []) as readonly unknown[];
+  if (!Array.isArray(list)) throw new TypeError(`${op.path.join('/')} is no list`);
   if ('move' in op) {
     const { move, count, to } = op;
     if (move < 0 || count < 0 || to < 0 || Math.max(move, to) + count > list.length) throw new RangeError(`${op.path.join('/')} has no ${move}–${move + count} to move to ${to}`);

@@ -40,7 +40,7 @@ const colorAt = (look: OldRecord, at: number): number => {
 
 // The width in points and the kind of double line, by number, as the menu had them.
 const LINES: readonly (readonly [width: number, compound?: number])[] = [[0.75], [1.5], [2.25], [3], [4.5], [6], [3, 1], [4.5, 3], [4.5, 2], [6, 4]];
-const DASH = ['solid', 'dash', 'dot', 'dashDot', 'lgDashDotDot'] as const;
+const DASH = ['solid', 'dash', 'dot', 'dashDot', 'lgDashDotDot', 'sysDot'] as const; // the last only from PowerPoint 4
 // Arrowheads with their width and length: 1 is medium, 2 is large.
 const END = [['none'], ['triangle', 1, 2], ['oval', 1, 1], ['diamond', 1, 1], ['triangle', 2, 2]] as const;
 
@@ -114,7 +114,7 @@ const pictureOf = (record: OldRecord): number | undefined => {
 // The kinds of later versions: rectangles, ellipses and rounded rectangles have negative numbers, the rest is in the
 // same order as there.
 const ROUND_RECT = -2, TYPES: Readonly<Record<number, number>> = { [-3]: 1, [ROUND_RECT]: 2, [-1]: 3 }, FIRST = 4, LAST = 14, TEXT_BOX = 202, PICTURE = 75, LINE = 20, FREE = 0;
-const ADJUSTABLE: ReadonlySet<number> = new Set([2, 5, 7, 8, 9, 10, 11]), BALLOON = 17;
+const ADJUSTABLE: ReadonlySet<number> = new Set([2, 5, 7, 8, 9, 10, 11, 13, 16]), BALLOON = 17;
 
 const PLACES: Readonly<Record<number, number>> = {
   1: MASTER.title, 2: MASTER.body, 3: MASTER.centeredTitle, 4: MASTER.slideImage, 5: MASTER.notes, 6: MASTER.date, 7: MASTER.slideNumber, 8: MASTER.footer, 9: MASTER.header, 10: MASTER.subtitle,

@@ -27,6 +27,8 @@ PDF, written in two formats and read again.
   where each has a package of its own, a millisecond each)
 - [~] 20,000 formulas that each add up what is larger than something in 20,000 cells take a minute. Calculating works in steps, and the application can stop
 - [x] Regular expressions: none takes longer than in proportion to the text (`test/patterns.test.ts`)
+- [x] Markdown of 50,000 dollar signs, addresses, brackets or pieces, read and written
+- [x] What real documents read more than once is at most an eighth of what is allowed (9811 of up to 500 KB)
 
 ## Names
 

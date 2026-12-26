@@ -4,7 +4,7 @@ import { insertDiagram, pointPath } from '../../core/drawing/edit/diagram/index.
 import type { Drawing, Shape, TextLevel } from '../../core/drawing/model.ts';
 import { cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
-import { paragraph, plainText, richText, type Paragraph } from '../../core/text/text.ts';
+import { paragraph, plainText, richText, run, type Paragraph } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { pptx } from '../pptx/index.ts';
@@ -40,6 +40,25 @@ test('the style of a table comes back if a table has it', async () => {
   const back = await again({ ...withSlide({ shapes: [table] }), tableStyles: styles });
   expect(Object.keys(back.tableStyles)).toEqual(['mine']);
   expect(back.tableStyles['mine']!.parts.firstRow).toMatchObject({ fill: red });
+});
+
+test('one style of tables looks as the theme of each slide has it', async () => {
+  const start = createPresentation(), [first] = start.masterOrder, master = start.masters[first!]!, theme = start.themes[master.theme]!, layout = start.layouts[master.layouts[0]!]!;
+  const table: Drawing = { type: 'table', id: '1', frame: BOX, table: { columns: [{ id: 'a', width: 200 }], rows: [{ id: 'r', height: 40, cells: [{ text: richText('A') }] }], style: 'mine', parts: { firstRow: true } } };
+  const slide = { ...start.slides[0]!, shapes: [table] };
+  const written = new TextDecoder().decode(await fodp.write!({
+    ...start, masters: { ...start.masters, two: { ...master, theme: 'blue', layouts: ['two-1'] } }, masterOrder: [first!, 'two'], layouts: { ...start.layouts, 'two-1': { ...layout, master: 'two' } },
+    themes: { ...start.themes, blue: { ...theme, colors: { ...theme.colors, accent1: { rgb: '0000FF' } } } }, tableStyles: { mine: { name: 'mine', parts: { firstRow: { fill: { type: 'solid', color: { theme: 'accent1' } } } } } },
+    slides: [slide, { ...slide, id: 'second', layout: 'two-1' }],
+  }));
+  const names = [...written.matchAll(/table:template-name="([^"]*)"/g)].map(([, name]) => name!), looks = names.map((name) => new RegExp(`table:name="${name}"[^]*?<table:first-row table:style-name="([^"]*)"`).exec(written)?.[1]);
+  expect(looks.map((look) => new RegExp(`style:name="${look}"[^]*?draw:fill-color="([^"]*)"`).exec(written)?.[1])).toEqual(['#156082', '#0000ff']);
+});
+
+test('the lines of a chart title are in one paragraph', async () => {
+  const chart = { plots: [{ id: 'a', type: 'pie' }], axes: [], series: [{ plot: 'a', index: 0, values: { values: [1, 2] } }], title: { text: { blocks: [paragraph([run('One')]), paragraph([run('Two')])] } } } as const;
+  const written = new TextDecoder().decode(await fodp.write!(withSlide({ shapes: [{ type: 'chart', id: '1', frame: BOX, chart }] })));
+  expect(/<chart:title[^]*?<\/chart:title>/.exec(written)?.[0].replace(/<text:span[^>]*>|<\/text:span>/g, '')).toMatch(/<text:p[^>]*>One<text:line-break\/>Two<\/text:p><\/chart:title>$/);
 });
 
 test('categories of a chart in groups come back', async () => {

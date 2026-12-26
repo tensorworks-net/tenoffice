@@ -12,7 +12,7 @@ import type { DiagramFrame, Drawing } from '../../core/drawing/model.ts';
 import { asGroup } from '../../core/drawing/paint/drawing.ts';
 import { PIXELS_PER_POINT } from '../../core/paint/show.ts';
 import { caret, deleteSelection, isCaret, selectAll, selectOf, typeText, type TextSelection } from '../../core/text/edit/index.ts';
-import { fieldOf, isMac, typeOver, type Commands, type EditorInputOptions, type Input, type KeyPress, type Press } from '../../core/text/edit/input/index.ts';
+import { fieldOf, isMac, typeOver, type EditorInputOptions, type Input, type KeyPress, type Press } from '../../core/text/edit/input/index.ts';
 import { onSlides, sheetAt, TEXT, textsOfDrawings } from '../edit/context.ts';
 import { duplicateDrawings, removeDrawings } from '../edit/drawings.ts';
 import { inputRule, type InputRule } from '../edit/input-rules.ts';
@@ -21,6 +21,7 @@ import { chartEnvironmentFor, environmentFor } from '../layout/environment.ts';
 import { inCharts, lineEdges, lineStarts, type SlideEnvironment } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
 import { laid, moveTo, type SlideView } from './moving.ts';
+import type { SlideCommands } from './pasting.ts';
 import { SlidePointer } from './pointer.ts';
 import { areCells, drawnIn, isDrawn, isText, type PresentationSelection } from './selection.ts';
 import { doInput, empty, format, tab, write, type Diagrams } from './text.ts';
@@ -34,8 +35,7 @@ export interface SlideInputOptions extends EditorInputOptions<Presentation, Pres
   readonly snap?: (document: Presentation) => SnapOptions | undefined; // default: to the slide, its guides and the other drawings; undefined: to nothing
 }
 
-type PresentationCommands = Commands<Presentation, PresentationSelection>;
-type PresentationEdit = ReturnType<Required<PresentationCommands>['press']>;
+type PresentationEdit = ReturnType<Required<SlideCommands>['press']>;
 
 // What is there besides the editor while somebody works, and what is only loaded when it is wanted.
 export class Desk {
@@ -85,7 +85,7 @@ export class Desk {
 
 const NO_TEXT = { text: '', from: 0, to: 0 } as const, NOT_WRITING = { ...NO_TEXT, quiet: true } as const;
 
-export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions, 'editor' | 'pointAt' | 'rules'>, desk: Desk): PresentationCommands {
+export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions, 'editor' | 'pointAt' | 'rules'>, desk: Desk): SlideCommands {
   const { pointer } = desk, to = (selection: PresentationSelection | undefined) => selection && { ops: [], selection };
   let column: { readonly x?: number; readonly selection: TextSelection } | undefined; // that the caret keeps to from line to line
 
@@ -149,7 +149,7 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
     pinch: (document, selection, { phase, from, to }) => pointer.pinch(document, selection, phase, from.map(pointAt), to.map(pointAt)),
     cancel: (_, selection) => (pointer.leave() ? to(selection && { ...selection }) : undefined),
     copy: (document, selection) => desk.clipboard?.copied(document, selection, desk.view(document)!.environment, editor),
-    paste: async (clipboard, files) => (await desk.loadClipboard()).pasted(clipboard, files, () => desk.list(), editor),
+    paste: async (clipboard, files, look) => (await desk.loadClipboard()).pasted(clipboard, files, () => desk.list(), editor, look),
   };
 
   // A diagram that has been edited is drawn anew, and becomes the shapes that one sees.

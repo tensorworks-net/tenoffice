@@ -509,6 +509,15 @@ test('a translucent body with beveled edges is shaded as an opaque one', () => {
   expect(paths(body?.type === 'group' ? body.items : []).every(({ fill }) => fill?.type !== 'solid' || fill.color[3] === 1)).toBe(true);
 });
 
+test('the shadow inside a shape is on its fill, and not on its line unless that is all there is', () => { // the boxes of the theme "Foundry"
+  const effects = { innerShadow: { color: { rgb: '000000' }, blur: 9, distance: 0, direction: 0 } } as const, line = { fill: red, width: 1 };
+  const shadowed = (look: Partial<Shape>): Item[] => paint(shape({ effects, line, ...look })).flatMap((item) => (item.type === 'group' && item.effects?.length ? item.items : []));
+  const isLine = (item: Item): boolean => item.type === 'path' && item.stroke !== undefined;
+  expect(paths(paint(shape({ effects, line, fill: red }))).map(isLine)).toEqual([false, true]);
+  expect(shadowed({ fill: red }).map(isLine)).toEqual([false]);
+  expect(shadowed({ fill: { type: 'none' } }).map(isLine)).toEqual([true]);
+});
+
 test('beveled edges are not soft', () => {
   const kinds = (scene3d?: string): string[] =>
     paint(shape({ fill: red, effects: { softEdge: { radius: 5 } }, ...(scene3d && { scene3d }) })).flatMap((item) => (item.type === 'group' ? item.effects ?? [] : [])).map(({ type }) => type);

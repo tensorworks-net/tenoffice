@@ -59,6 +59,9 @@ export class Reader {
     return this.breaks[this.#passed] ?? this.end;
   }
 
+  // Whether it stands at the start of such a one, with nothing of it read yet.
+  get isAtBreak(): boolean { return this.nextBreak > this.at && this.breaks[this.#passed - 1] === this.at; }
+
   #pass(length: number): number {
     const from = this.at;
     if (!(length >= 0) || from + length > this.end) throw new RangeError('Past the end of a record');

@@ -170,9 +170,10 @@ export const contentOf = (context: Context, format: TableFormat, grid: TableGrid
   context.cell(format.rows[row]!.cells[cell]!.story, textWidth(context, format, grid, row, cell, facts, heights), facts,
     format.rows[row]!.cells[cell]!.vertical, true);
 
-// What a row is given. A height it has "at least" leaves out the border above it, and an exact one is all there is; before
-// Word 2013 the first also leaves out the margins of the cells, and the second the lower one (as in Word's own templates:
-// TimeSheet_TP10173388.dotx, Invoice1_TP10072676.dotx, and Resume1_TP10072681.dotx, whose margins differ).
+// What a row is given. A height it has "at least" leaves out the borders above it and below the last one (word-units2.docx V6),
+// and an exact one is all there is; before Word 2013 the first also leaves out the margins of the cells, and the second the
+// lower one (as in Word's own templates: TimeSheet_TP10173388.dotx, Invoice1_TP10072676.dotx, and Resume1_TP10072681.dotx,
+// whose margins differ).
 export function givenHeight(context: Context, { props: { height }, cells }: TableFormat['rows'][number], above: number): number {
   if (!height) return 0;
   const isExact = height.rule === 'exactly', margins = cells.map(({ margins: { top, bottom } }) => (isExact ? bottom : top + bottom));
@@ -213,7 +214,7 @@ function rowHeights(format: TableFormat, needs: readonly RowNeeds[]): readonly n
 function rowNeeds(context: Context, format: TableFormat, grid: TableGrid, r: number, edges: readonly number[], facts: PageFacts): RowNeeds {
   const row = format.rows[r]!, { props, cells } = row, places = grid.cells[r]!, memory = memoryOf(context, row), { needs } = memory;
   const around = edges[r]! + (r === format.rows.length - 1 ? edges[r + 1]! : 0);
-  const given = givenHeight(context, row, edges[r]!);
+  const given = givenHeight(context, row, around);
   if (needs?.cells === places && needs.around === around && needs.given === given && sameEdges(needs.columns, grid.edges)) return needs;
   const merged: { rows: number; height: number }[] = [], upright = cells.some((cell, c) => places[c]!.rows === 1 && !turnOf(cell.props.direction));
   const insets = insetsIn(context, format, grid, r);

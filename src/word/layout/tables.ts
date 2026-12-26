@@ -24,6 +24,7 @@ export interface TableRoom {
   readonly facts: PageFacts;
   readonly context: Context;
   readonly height: number;
+  readonly page: number;                   // the height of a whole column, of which that may be what is left
   readonly forced: boolean;                // there is no better place: at least something is put here
   readonly repeatsHeaders?: boolean;       // on every page it goes on to
   readonly enough?: number;                // no page ends here, but after so much another piece of the table is begun
@@ -125,7 +126,7 @@ class TableFlow {
       let at = this.#placed.length;
       while (at > repeated && isKeptWithNext(this.#format, this.#placed[at - 1]!.row)) at--;
       if (at === repeated && this.#room.forced) at = this.#placed.length;
-      if (at === repeated || (start === 0 && this.#placed[at - 1]!.row < measured.headerRows && !this.#room.forced)) return undefined;
+      if (at === repeated || (start === 0 && this.#placed[at - 1]!.row < this.#headers && !this.#room.forced)) return undefined;
       this.#backTo(at);
       next = { row: this.#placed.at(-1)!.row + 1 };
       break;
@@ -138,11 +139,16 @@ class TableFlow {
 
   // ---- rows ----
 
-  // Unless they would take half of the page.
+  // How many rows stay together at the top and are repeated on other pages. Those that would take half of a page are rows as any
+  // others (0794-doc.doc, by the number of pages that Word counted).
+  get #headers(): number {
+    const { measured: { headerRows, rows }, page } = this.#room;
+    return sumOf(rows.slice(0, headerRows)) < page / 2 ? headerRows : 0;
+  }
+
   #repeatHeaders(): void {
-    const { context, facts, measured: { headerRows, rows }, from, height, repeatsHeaders } = this.#room, grid = this.#grid;
-    if (!repeatsHeaders || this.#start < headerRows || (this.#start === 0 && !from.cells)) return;
-    if (sumOf(rows.slice(0, headerRows)) >= height / 2) return;
+    const { context, facts, measured: { rows }, from, repeatsHeaders } = this.#room, grid = this.#grid, headerRows = repeatsHeaders ? this.#headers : 0;
+    if (!headerRows || this.#start < headerRows || (this.#start === 0 && !from.cells)) return;
     for (let row = 0; row < headerRows; row++) this.#place(row, rows[row]!, this.#whole(row, false).cells, { repeated: true });
     for (const [r, { cells, y }] of this.#placed.entries()) {
       for (const [c, { rows: covered }] of grid.cells[r]!.entries()) {

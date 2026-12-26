@@ -8,7 +8,7 @@ import { Package } from '../../core/package/opc.ts';
 import { child, elements, parseXml, serialize } from '../../core/package/xml.ts';
 import { tinyFont } from '../../../test/tiny-font.ts';
 import { unwrapFont } from '../../core/fonts/sfnt.ts';
-import { paragraph, plainText, richText } from '../../core/text/text.ts';
+import { EMPTY_TEXT, paragraph, plainText, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide, TimeNode } from '../model.ts';
 import { stepsOf } from '../animate/index.ts';
@@ -17,6 +17,7 @@ import { EFFECTS } from '../edit/effects/index.ts';
 import { settled } from '../edit/settle.ts';
 import { fitting, loadPainters } from '../layout/index.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import { frameOf, paragraphOf, sheetOf } from '../resolve/index.ts';
 import { potx, pptm, pptx } from './index.ts';
 
 const blank = createPresentation();
@@ -51,6 +52,37 @@ test('a presentation without a master, or with one that has no layout, gets what
     expect((await pptx.read!(file.write())).slides[0]!.shapes).toEqual([box('7')]);
   }
   expect(xmlOf(alone, '/ppt/slideMasters/slideMaster1.xml')).toContain('type="title"');
+});
+
+test('a slide has one title, and what else there is in the place of one a text box with its look', async () => {
+  const title = (id: string): Shape => ({ type: 'shape', id, name: 'Title', placeholder: { type: 'title' }, text: richText('T'), body: {} });
+  const presentation = withSlide({ shapes: [title('7'), title('8')] }), [first, second] = (await back(presentation)).slides[0]!.shapes as [Shape, Shape], sheet = sheetOf(presentation, presentation.slides[0]!);
+  expect(first).toEqual(title('7'));
+  expect(second).toMatchObject({ id: '8', textBox: true, frame: frameOf(title('8'), sheet) });
+  expect(second.placeholder).toBeUndefined();
+  expect(paragraphOf(second, {}, sheet)).toMatchObject(paragraphOf(title('8'), {}, sheet));
+});
+
+test('animations of shapes that are gone, or of nothing, are not written', async () => {
+  const behavior = (id: string, shape?: string): TimeNode => ({ type: 'rotate', id, duration: 1, attribute: ['r'], by: 360, ...(shape && { target: { shape } }) });
+  const written = async (...children: TimeNode[]): Promise<Presentation> =>
+    back(withSlide({ shapes: [box('7')], timing: { root: { type: 'parallel', id: '1', children }, builds: [{ type: 'text', shape: '9', group: 0 }] } }));
+  expect((await written(behavior('2', '9'), behavior('3'), behavior('4', '7'))).slides[0]!.timing).toEqual({ root: { type: 'parallel', id: '1', children: [behavior('4', '7')] } });
+  expect((await written(behavior('2', '9'))).slides[0]!.timing).toBeUndefined();
+});
+
+test('table styles with names get ids of the form that PowerPoint knows, the same wherever they are named', async () => {
+  const table: Drawing = { type: 'table', id: '7', frame: { x: 0, y: 0, width: 72, height: 72 }, table: { style: 'plain', columns: [{ id: '1', width: 72 }], rows: [{ id: '2', height: 72, cells: [{ text: EMPTY_TEXT }] }] } };
+  const { tableStyles, slides } = await back({ ...withSlide({ shapes: [table] }), tableStyles: { plain: { name: 'plain', parts: {} } } }), [id] = Object.keys(tableStyles ?? {});
+  expect(id).toMatch(/^\{[\dA-F]{8}(-[\dA-F]{4}){3}-[\dA-F]{12}\}$/);
+  expect(slides[0]!.shapes[0]).toMatchObject({ table: { style: id } });
+});
+
+test('an object without data, or with what another format says of it, is its picture', async () => {
+  const frame = { x: 0, y: 0, width: 72, height: 72 }, objects: Drawing[] = [{ type: 'object', id: '7', frame, program: 'Excel.Chart.8' }, { type: 'object', id: '8', frame, extra: '<dr3d:scene/>' }];
+  const written = xmlOf(await parts(withSlide({ shapes: objects })), '/ppt/slides/slide1.xml');
+  expect(written.match(/<p:(pic|graphicFrame)>/g)).toEqual(['<p:pic>', '<p:pic>']);
+  expect(written).not.toContain('dr3d');
 });
 
 test('slides are as large as PowerPoint can have them', async () => {

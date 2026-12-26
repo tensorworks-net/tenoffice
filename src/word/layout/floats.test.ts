@@ -50,6 +50,13 @@ test('text goes around the outline of a shape if the file has no other for that'
   expect(places(paragraph([embedded(shape), run('one two three four five six')]))).toEqual([['50,10 one two', '18,20 three four five', '10,30 six']]);
 });
 
+test('the margins of something are kept free around its outline too', () => {
+  const whole = [[0, 0], [1, 0], [1, 1], [0, 1]] as const, margin = { top: 0, right: 5, bottom: 5, left: 0 };
+  const around = (more: object) => places(paragraph([embedded({ ...drawing(40, 18, { wrap: 'tight', wrapPolygon: whole }), ...more } as InlineDrawing), run('one two three four five six')]));
+  expect(around({})).toEqual([['50,10 one two', '50,20 three four', '10,30 five six']]);
+  expect(around({ margin })).toEqual([['55,10 one two', '55,20 three four', '55,30 five six']]);
+});
+
 test('a word or picture that is wider than the gap beside something goes below it, and is not cut or in its way', () => {
   expect(places(paragraph([embedded(drawing(40, 15, {})), run('fourteenletter a')]))).toEqual([['10,25 fourteenletter a']]);
   expect(places(paragraph([embedded(drawing(40, 15, {})), run('a fourteenletter')]))).toEqual([['50,10 a', '10,25 fourteenletter']]);
@@ -186,6 +193,36 @@ test('small text stands over the word as its alignment and height say', () => {
   };
   // 40 wide, and 10
   expect(['left', 'right', 'center', 'distributeLetter', 'distributeSpace'].map(letters)).toEqual([[0, 0, 12], [30, 0, 12], [15, 0, 12], [0, 10, 12], [3.75, 7.5, 12]]);
+});
+
+test('small text stands below its word or beside it, and the line has room for it', () => {
+  const place = (position: string) => {
+    const ruby = { type: 'ruby', base: richText('base'), text: richText('ru'), size: 5, position } as never, texts: { text: string; x: number; y: number }[] = [];
+    const layout = lay(wordDocument([paragraph([embedded(ruby)]), paragraph('next')]));
+    const look = (items: readonly Item[]): void => { for (const item of items) if (item.type === 'group') look(item.items); else if (item.type === 'text' && item.text.trim()) texts.push(item); };
+    look(paintPage(layout.context, layout.pages[0]!).scene);
+    const [base, next] = ['base', 'next'].map((text) => texts.find((item) => item.text === text)!);
+    return { small: texts.filter(({ text }) => !['base', 'next'].includes(text)).map(({ text, x, y }) => [text, x - base!.x, y - base!.y]), next: next!.y - base!.y };
+  };
+  const below = place('below'), beside = place('beside');
+  expect(below.small).toEqual([['ru', 7.5, expect.any(Number)]]);
+  expect(below.small[0]![2]).toBeGreaterThan(4);
+  expect(below.next).toBeGreaterThan(12);
+  expect(beside.small.map(([text, x]) => [text, x])).toEqual([['r', 20], ['u', 20]]);
+  expect(beside.small[1]![2] as number - (beside.small[0]![2] as number)).toBe(5);
+});
+
+test('a word with small text over it that is longer than a line is broken, and the small text stays at its start', () => {
+  const words = 'one two three four five six seven eight nine ten eleven twelve'.split(' ');
+  const ruby = { type: 'ruby', base: richText(words.join(' ')), text: richText('r'), size: 5 } as never;
+  const lines = places(paragraph([embedded(ruby)]), paragraph('next'))[0]!, texts: { text: string; y: number }[] = [];
+  const layout = lay(wordDocument([paragraph([embedded(ruby)])]));
+  const look = (items: readonly Item[], down = 0): void => { for (const item of items) if (item.type === 'group') look(item.items, down + (item.transform?.[5] ?? 0)); else if (item.type === 'text' && item.text.trim()) texts.push({ text: item.text, y: item.y + down }); };
+  look(paintPage(layout.context, layout.pages[0]!).scene);
+  expect(texts.filter(({ text }) => text !== 'r').map(({ text }) => text)).toEqual(words);
+  expect(new Set(texts.filter(({ text }) => text !== 'r').map(({ y }) => Math.round(y))).size).toBeGreaterThan(1);
+  expect(texts.findIndex(({ text }) => text === 'r')).toBe(0);
+  expect(lines.at(-1)).toMatch(/next$/);
 });
 
 test('the letters below small text have their own size', () => {

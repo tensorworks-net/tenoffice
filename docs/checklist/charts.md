@@ -136,7 +136,8 @@ is as Excel has it where it saved the same workbook in the old format and in the
 - [x] Series in the order of the file, with the colors that their numbers give them; colors by palette, window or document
 - [x] What is automatic: thin lines in the color of the window's text, white areas, the palette's colors, fonts by what they are for
 - [x] Places: of the plot and the legend as the old versions stored them, and as the newer ones do beside these. A legend that was as
-  large as its entries is so again, where Excel keeps the box of its old version: nearly the same, but sometimes too small
+  large as its entries is so again, where Excel keeps the box of its old version: nearly the same, but sometimes too small.
+  A box of another size gets the room that as many rows need today: the old programs moved them together rather than lose one
 - [x] What Excel 2007 and later say in records of their own: looks and texts as DrawingML, layouts, theme, style, and properties such as
   smooth lines, bases of logarithms, and texts over the plot
 - [x] Excel 5: a chart without a frame has the background and the line of its object
@@ -144,6 +145,9 @@ is as Excel has it where it saved the same workbook in the old format and in the
 - [x] Embedded charts in another size than they were made in: text and lines are larger or smaller with them
 - [~] The old programs left out labels of axes, broke legends and rounded shares (always to a sum of 100%) in ways that Excel does not have
   any more; here they are drawn as Excel does it today. Viewers show the saved picture of an object until it is edited
+- [~] Colors of embedded charts: of the workbook's own theme, as in Office's pictures of three charts out of four that tell the two apart.
+  In one it is the presentation's; and a graph without colors of its own takes those of its palette, where PowerPoint drew one in the
+  colors of the slide. Seen only when such an object is edited
 - [ ] Charts of Excel 3 and 4, whose records [MS-XLS] leaves out: only size and background are read, with a warning
 
 ## Not here
