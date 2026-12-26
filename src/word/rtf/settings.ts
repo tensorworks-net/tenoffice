@@ -19,7 +19,7 @@ export interface RawDocument extends Partial<Settings>, RawCompatibility {
   readonly defaultLanguage?: number;
   readonly defaultEastAsian?: number;
   readonly widowControl?: boolean;         // of paragraphs that say nothing
-  readonly notesAtEnd?: boolean;           // \fet2: \footnote is for endnotes
+  readonly keepsFootnotes?: boolean;       // \footnote is for footnotes
   readonly tableStyle?: number;
   readonly password?: string;              // how it is checked, for the protection
 }
@@ -46,7 +46,7 @@ const CODECS: readonly Codec<RawDocument>[] = [
     ansicpg: (props, value) => { if (value) props.ansiCodepage = value; },
     mac: (props) => { props.ansiCodepage ??= 10000; }, pc: (props) => { props.ansiCodepage ??= 437; }, pca: (props) => { props.ansiCodepage ??= 850; }, ansi: () => {},
     deff: (props, value) => { props.defaultFont = value; }, deflang: (props, value) => { props.defaultLanguage = value; }, deflangfe: (props, value) => { props.defaultEastAsian = value; },
-    fet: (props, value) => { props.notesAtEnd = value === 1; }, tsd: (props, value) => { props.tableStyle = value; },
+    fet: (props, value) => { if (value) props.keepsFootnotes = true; }, tsd: (props, value) => { props.tableStyle = value; },
     landscape: (props) => { props.page = { ...props.page, landscape: true }; }, rtlgutter: (props) => { props.page = { ...props.page, gutterSide: 'right' }; },
     psz: (props, value) => { if (value) props.page = { ...props.page, paper: value }; },
     pgnstart: (props, value) => { props.page = { ...props.page, firstPage: value ?? 1, ...(value !== 1 && { restart: true }) }; },
@@ -79,6 +79,9 @@ const CODECS: readonly Codec<RawDocument>[] = [
   },
   themeLanguage('latin', 'themelang'), themeLanguage('eastAsian', 'themelangfe'), themeLanguage('complex', 'themelangcs'),
   noteWords<RawDocument>('', { ftnbj: 'pageBottom', ftntj: 'beneathText', endnotes: 'sectionEnd', enddoc: 'documentEnd' }, 'start'),
+  reading<RawDocument>({
+    ftnbj: (props) => { props.keepsFootnotes = true; }, ftntj: (props) => { props.keepsFootnotes = true; props.footnotes = { ...props.footnotes, position: 'beneathText' }; },
+  }),
   // Borders of the page may stand here as well.
   {
     words: Object.fromEntries(Object.entries(PAGE_BORDERS.words).map(([word, read]): [string, ReadWord<RawDocument>] => [word, (props, value, context) => {
@@ -100,7 +103,7 @@ export const isEastAsian = (font: Font | undefined): boolean => font !== undefin
 // `styleFont`: the font for East Asian text that all styles begin with, if the file names one.
 export function settingsOf(raw: Raw, styleFont?: Font): Settings {
   const {
-    page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, notesAtEnd: _6, tableStyle: _7, defaultTabSize = 36, compatibility: flags, modern, styleFont: number, password, protection, characterSpacing = 'punctuation', ...rest
+    page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, keepsFootnotes: _6, tableStyle: _7, defaultTabSize = 36, compatibility: flags, modern, styleFont: number, password, protection, characterSpacing = 'punctuation', ...rest
   } = raw;
   const compatibility = compatibilityOf({ ...(flags && { compatibility: flags }), ...(modern && { modern }) }, isEastAsian(styleFont));
   return { ...rest, ...(protection && { protection: { ...protection, ...(password && { extra: password }) } }), defaultTabSize, characterSpacing, compatibility, ...(number === undefined && characterSpacing !== 'none' && { compressesAnyFont: true }), ...(number === undefined && !modern?.has('dntblnsbdb') && { averageBlanks: true }) };

@@ -18,8 +18,10 @@ export function note(reader: Reader): Destination {
     const text = body(reader);
     return { ...text, word: (name, value) => name === 'ftnalt' || name === 'chftn' || text.word!(name, value) };
   }
-  const { story } = reader.group, at = reader.look, { notesAtEnd } = reader.document;
-  let type: Note['type'] = notesAtEnd ? 'endnote' : 'footnote';
+  // Word has the two the other way round in a file with none of \ftnbj, \ftntj, \fet1 and \fet2 (asked with 18 headers): what ends a section or
+  // the document, as the notes of old did, is an endnote now.
+  const { story } = reader.group, at = reader.look, { keepsFootnotes = false } = reader.document;
+  let type: Note['type'] = keepsFootnotes ? 'footnote' : 'endnote';
   const text = newStory(reader, (content) => {
     const own = story.numbered ? undefined : story.takeMark(at);
     story.numbered = false;
@@ -29,7 +31,7 @@ export function note(reader: Reader): Destination {
     ...text,
     word(name, value) {
       if (name !== 'ftnalt') return text.word!(name, value);
-      type = 'endnote';
+      type = keepsFootnotes ? 'endnote' : 'footnote';
       return true;
     },
   };

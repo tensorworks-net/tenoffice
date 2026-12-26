@@ -92,7 +92,7 @@ as many in 121, LibreOffice in 118.
 
 ## In the text
 
-- [x] Bookmarks, also over columns; footnotes and endnotes with marks of their own; index and table of contents entries. A note in a note goes on in the outer one, for documents have no such notes
+- [x] Bookmarks, also over columns; footnotes and endnotes with marks of their own, the two the other way round in a file with none of `\ftnbj`, `\ftntj`, `\fet1` and `\fet2`, as in Word; index and table of contents entries. A note in a note goes on in the outer one, for documents have no such notes
 - [x] Comments with author, initials, date, range and answers
 - [-] Whether a comment is resolved: RTF cannot say it, of which the writer warns
 - [x] Fields one in the other, with formatting in their code, locked and dirty ones; links, also around fields; form fields

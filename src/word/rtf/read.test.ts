@@ -232,10 +232,17 @@ test('a form field', () => {
 });
 
 test('notes and comments', () => {
-  const document = read('a{\\super\\chftn}{\\footnote\\pard\\plain{\\super\\chftn} note}{\\super *}{\\footnote\\ftnalt\\pard\\plain * end}{\\*\\atrfstart 1}b{\\*\\atrfend 1}{\\*\\atnid AB}{\\*\\atnauthor Ann}\\chatn{\\*\\annotation{\\*\\atnref 1}\\pard\\plain why}'), notes = paragraphs(document.body)[0]!.content.flatMap(({ embed }) => (embed && /note$/.test(embed.type) ? [embed as Note] : []));
+  const document = read('a{\\super\\chftn}{\\footnote\\pard\\plain{\\super\\chftn} note}{\\super *}{\\footnote\\ftnalt\\pard\\plain * end}{\\*\\atrfstart 1}b{\\*\\atrfend 1}{\\*\\atnid AB}{\\*\\atnauthor Ann}\\chatn{\\*\\annotation{\\*\\atnref 1}\\pard\\plain why}', '\\ftnbj '), notes = paragraphs(document.body)[0]!.content.flatMap(({ embed }) => (embed && /note$/.test(embed.type) ? [embed as Note] : []));
   expect(notes.map(({ type, mark, content }) => [type, mark, texts(content)])).toEqual([['footnote', undefined, ['<noteMark> note']], ['endnote', '*', ['* end']]]);
   expect(Object.values(document.comments)).toMatchObject([{ author: 'Ann', initials: 'AB' }]);
   expect(texts(Object.values(document.comments)[0]!.content)).toEqual(['why']);
+});
+
+test('footnotes are endnotes in a file that does not say that it has any, and the other way round', () => { // Word 2021, asked with 18 headers
+  const body = 'a{\\super\\chftn}{\\footnote\\pard\\plain one}b{\\super\\chftn}{\\footnote\\ftnalt\\pard\\plain two}';
+  const kinds = (header: string) => paragraphs(read(body, `${header} `).body)[0]!.content.flatMap(({ embed }) => embed?.type ?? []);
+  for (const header of ['\\ftnbj', '\\ftntj', '\\fet1', '\\fet2', '\\fet2\\endnotes', '\\ftnbj\\fet0']) expect(kinds(header)).toEqual(['footnote', 'endnote']);
+  for (const header of ['', '\\fet0', '\\endnotes', '\\enddoc', '\\aftnbj', '\\ftnnar']) expect(kinds(header)).toEqual(['endnote', 'footnote']);
 });
 
 test('marks of notes as Word writes them: one character is before the note, and what is left of the mark after it', () => {
@@ -248,7 +255,7 @@ test('marks of notes as Word writes them: one character is before the note, and 
 });
 
 test('a note has no notes and no headers of its own', () => {
-  const document = read('a{\\super\\chftn}{\\footnote\\pard\\plain{\\super\\chftn} one{\\super\\chftn}{\\footnote\\ftnalt\\pard\\plain{\\super\\chftn} two\\par three}{\\header gone} four}'), [note] = paragraphs(document.body)[0]!.content.flatMap(({ embed }) => (embed?.type === 'footnote' ? [embed as Note] : []));
+  const document = read('a{\\super\\chftn}{\\footnote\\pard\\plain{\\super\\chftn} one{\\super\\chftn}{\\footnote\\ftnalt\\pard\\plain{\\super\\chftn} two\\par three}{\\header gone} four}', '\\ftnbj '), [note] = paragraphs(document.body)[0]!.content.flatMap(({ embed }) => (embed?.type === 'footnote' ? [embed as Note] : []));
   expect([texts(note!.content), document.headers]).toEqual([['<noteMark> one<noteMark> two', 'three four'], {}]);
 });
 
