@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { embedded, LINE_BREAK, paragraph, richText, run, type Block, type Embed } from '../../core/text/text.ts';
 import type { CellProps, RowProps, Table, TableProps } from '../model.ts';
-import { bodiesOf, bodyOf, lay, textsOf, wordDocument, type Parts } from './testing.ts';
+import { bodiesOf, bodyOf, lay, textsOf, SECTION, wordDocument, type Parts } from './testing.ts';
 import type { TableFragment } from './types.ts';
 
 type CellSpec = string | readonly Block[] | { readonly text: string | readonly Block[]; readonly props: CellProps };
@@ -409,4 +409,12 @@ test('repeated header rows have their own lines on every page, and below them th
   expect(second('12', 1)).toEqual([11, 25, 36]);
   expect(second('15', 1)).toEqual([11, 22, 33]); // in modern documents its text stands over the header's line
   expect([second('12', 6), second('15', 6)]).toEqual([[11, 27, 43], [11, 27, 43]]);
+});
+
+test('the end of a section right after a table beside the text stays behind it, and until Word 2010 takes no room below text', () => { // asked Word with 86 documents
+  const lastOf = (mode: string, top: number, ...above: Block[]) => places([...above, table([100], [['T']], { floating: { x: { relativeTo: 'margin', offset: 0 }, y: { relativeTo: 'page', offset: top } } }),
+    paragraph('', { section: SECTION }), paragraph(''), paragraph('end')], { section: { start: 'continuous' }, settings: { compatibility: { compatibilityMode: mode } } })[0]!.at(-1);
+  expect([lastOf('12', 12), lastOf('15', 12)]).toEqual(['10,32 end', '10,32 end']); // the mark is at 10, and the empty line below the table
+  expect([lastOf('12', 10), lastOf('15', 10)]).toEqual(['10,30 end', '10,40 end']);
+  expect([lastOf('12', 32, paragraph('a')), lastOf('15', 32, paragraph('a'))]).toEqual(['10,42 end', '10,52 end']);
 });

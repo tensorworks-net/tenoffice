@@ -66,6 +66,7 @@ export class Context {
   readonly breakTakesMark: boolean;        // a page break at the end of a paragraph takes the paragraph's mark along
   readonly tableTextLinesUp: boolean;      // the text in a table, not its border, is in line with the text around it
   readonly spacesNotes: boolean;           // the line above endnotes has the space above it that the document gives it
+  readonly looksPastFloats: boolean;       // the mark of a section break has no line below text, also with tables or frames between them that float
   readonly tablesFillMargin: boolean;      // tables placed on the page go on to its edge before they are broken
   readonly drawingsLeaveCells: boolean;    // those that say so are placed on the page, not in the cell they are anchored in
   readonly rowsLeaveOutMargins: boolean;   // the heights that rows are given
@@ -98,7 +99,7 @@ export class Context {
     this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = this.rowsLeaveOutMargins = older;
     this.narrowestGap = source.options.pageless ? READABLE : textRules === 'writer' ? WRITERS_NARROWEST : NARROWEST;
     this.leastBesideFrames = older && textRules !== 'writer' ? BESIDE_OLDER_FRAMES : 0;
-    this.spacesNotes = this.headersKeepLine = this.breaksHighHeaders = older;
+    this.looksPastFloats = this.spacesNotes = this.headersKeepLine = this.breaksHighHeaders = older;
     this.addsBelowBoxes = this.countsMargins = textRules === 'writer';
     this.spacesColumns = textRules === 'writer';
     this.spacesAfterBreaks = older || this.spacesColumns;

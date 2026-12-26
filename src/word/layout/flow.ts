@@ -165,7 +165,7 @@ class Flow {
       return this.#empty();
     }
     const around = frameAround(format), frame = around && this.#leavesText(around) ? around : undefined;
-    if (!frame && format.kind === 'paragraph' && (this.#endsCell(index, format) || (this.#blocks.at(-1)?.type === 'paragraph' && this.#endsSection(index, format)))) return 1;
+    if (!frame && format.kind === 'paragraph' && (this.#endsCell(index, format) || (this.#lastBlock()?.type === 'paragraph' && this.#endsSection(index, format)))) return 1;
     if (this.#breaksBefore(format, from)) return this.#done({ block: index }, 'page');
     if (frame) return this.#frame(index, format, frame);
     const step = format.kind === 'table' ? this.#table(index, format, from) : this.#paragraph(index, format, from.offset ?? 0);
@@ -193,6 +193,7 @@ class Flow {
   // Whether a paragraph is nothing but the mark of a section break. That takes no room and has no borders: only the space
   // below what is above it is there (word-balance2.docx, word-stops-text.docx PB2). It is on the same page as a page break
   // before it. But after a table, and as all there is of a section, it is a line like any other (word-header-columns.docx).
+  // Until Word 2010 a table or frame that stands beside the text does not count as what is above it (asked of Word 2021 with 86 documents).
   #endsSection(index: number, format: BlockFormat): boolean {
     if (!this.#isSectionMark(index, format)) return false;
     const { paragraph, after } = this.#above;
@@ -202,8 +203,20 @@ class Flow {
   }
   #isSectionMark(index: number, format: BlockFormat): format is ParagraphFormat {
     if (format.kind !== 'paragraph' || !format.props.section || format.frame || this.#room.context.document.settings.textRules === 'writer') return false;
-    const before = index ? this.#story.format(index - 1) : undefined;
+    let at = index - 1;
+    if (this.#room.context.looksPastFloats) while (at >= 0 && standsBeside(this.#story.format(at))) at--;
+    const before = at >= 0 ? this.#story.format(at) : undefined;
     return before?.kind === 'paragraph' && !before.props.section && this.#isEmpty(format);
+  }
+  #lastBlock(): BlockFragment | undefined {
+    return this.#room.context.looksPastFloats ? this.#blocks.findLast(({ type }) => type !== 'empty') : this.#blocks.at(-1);
+  }
+
+  // Where that mark has a line, a table or frame right before it does not move it: it stays behind that, since Word 2013 only if it begins above.
+  #staysBehind(format: ParagraphFormat, top: number): boolean {
+    const { context, obstacles, y } = this.#room, index = this.#from.block + this.#blocks.length, last = obstacles.found.at(-1);
+    return index > 0 && format.props.section !== undefined && last !== undefined && standsBeside(this.#story.format(index - 1)) && this.#isEmpty(format)
+      && context.document.settings.textRules !== 'writer' && (context.looksPastFloats || y + top < last.box.y - 0.01);
   }
 
   // The paragraph that every cell has to end with takes no room after a table (word-nested-tables.docx, word-stops-tables.docx RW2).
@@ -433,10 +446,10 @@ class Flow {
 
   // `top` is where the first of the lines goes. Around what floats this has its `space` above it with it: it goes below something
   // that takes all the width with that space again (word-floats.docx F37), and is as narrow as beside something that ends in it.
-  #lines({ clears }: ParagraphFormat, text: ReturnType<ParagraphFormat['text']>, offset: number, top: number, space: number): Lines {
+  #lines(format: ParagraphFormat, text: ReturnType<ParagraphFormat['text']>, offset: number, top: number, space: number): Lines {
     const { context, obstacles, x, y, width, vertical } = this.#room;
     const free = context.lines(text, width, offset, vertical), first = firstLine(free, offset), origin = free.lines[first]!.top;
-    if (!obstacles.near(x, width, y + top - space, free.height - origin + space)) return { layout: free, first, origin };
+    if (!obstacles.near(x, width, y + top - space, free.height - origin + space) || this.#staysBehind(format, top)) return { layout: free, first, origin };
     const empty = free.lines.length === 1 && onlyMark(free.lines[0]!);
     const closed: { readonly from: number; readonly to: number }[] = []; // below breaks that clear what floats
     const lay = (): ParagraphLayout => {
@@ -450,7 +463,7 @@ class Flow {
       });
     };
     let layout = lay();
-    for (const { offset: at, side } of clears) {
+    for (const { offset: at, side } of format.clears) {
       const line = layout.lines.find((candidate) => at >= candidate.start && at < candidate.end);
       if (!line) continue;
       const from = y + top + line.top + line.height, to = obstacles.below(side, x, width, from);
@@ -714,6 +727,8 @@ const isHollow = (drawing: Drawing): boolean => drawing.type === 'shape' && draw
 
 const DROP_CAP_SLACK = 2;
 const NARROW = 36; // beside a table that leaves less than this there is no text
+
+const standsBeside = (format: BlockFormat): boolean => (format.kind === 'table' && format.props.floating !== undefined) || frameAround(format) !== undefined;
 
 // The line between two paragraphs is that of the upper one, with the space of either (word-stops-text.docx PB1).
 const roomBetween = (upper: ParagraphBorders['between'], lower: ParagraphBorders['between']): number =>

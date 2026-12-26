@@ -104,6 +104,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 ## Notes (§17.11)
 
 - [x] Footnotes on the page of their reference, at its bottom or beneath the text, in columns, in tables; long ones go on on the next page. The space below the last takes no room
+- [x] The empty paragraph at the end of a section: no line below text, one below a table, and right after a table or frame beside the text it stays behind that
 - [x] Endnotes at the end of the document or of each section, below the space that the text above them has below it
 - [x] Numbers by document, section and page, in any format, from any start, and marks of one's own
 - [x] The line above notes, and a document's own text in place of it
