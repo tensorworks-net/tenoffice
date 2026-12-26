@@ -5,7 +5,7 @@ import type { Cell, CellValue, DataTable, RowInfo } from '../../model.ts';
 import { parseCell, parseRange } from '../../refs.ts';
 import { wholeArrays } from '../../whole-arrays.ts';
 import { LONGEST_TEXT, marksOf, type CellSource } from '../../xlsx/cells.ts';
-import { writeFormula as fileFormula } from '../../xlsx/formula.ts';
+import { writeReadable } from '../../xlsx/formula.ts';
 import type { Writer } from '../../../core/ole/biff/bytes.ts';
 import { errorCode, toRk } from '../../../core/ole/biff/values.ts';
 import type { Tokens } from '../../biff/formula/write.ts';
@@ -138,7 +138,7 @@ class CellWriter {
     const range = array === undefined ? undefined : parseRange(array) ?? { top: row, bottom: row, left: column, right: column };
     const isArray = range !== undefined;
     const tokens = formula === undefined ? NO_TOKENS
-      : links.formula(fileFormula(formula, this.#source.tableAt(row, column)), sheet, {
+      : links.formula(writeReadable(formula, this.#source.tableAt(row, column), this.#source.onUnreadable, this.#source.macros), sheet, {
         as: isArray ? 'A' : 'V', array: isArray, here,
       });
     if (!tokens) this.#failed++;

@@ -183,7 +183,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void | Pro
   const merged = mergeExtra(allowed, kept),
     others = merged.children.filter((node) => !isElement(node) || node.name !== 'x:legacyDrawing');
   const whole = { ...merged, children: vmlId === undefined ? others : [...others, xml('x:legacyDrawing', { 'r:id': vmlId })] };
-  return target.sheet(file, part, TYPES[type], sorted(whole), { ...context.cells, grid, tableAt: tableFinder(tables) });
+  return target.sheet(file, part, TYPES[type], sorted(whole), { ...context.cells, grid, macros: type === 'macro', tableAt: tableFinder(tables) });
 
   function writeDrawings(): string {
     const name = free('drawings/drawing', 'xml'), ids = new ShapeNumbers(allIds(drawings.map((one) => one.drawing)));

@@ -172,6 +172,9 @@ export async function writePackage(
     strings: SharedString[] = [],
     stringNumbers = new Map<string | RichText, number>();
   let count = 0, unreadable = 0;
+  const onUnreadable = (formula: string): void => {
+    if (!unreadable++) onWarning?.({ message: `Excel cannot read the formula ${formula.slice(0, 100)}: it shows only its value there` });
+  };
   const metadataPart = Object.entries(kept).find(([, { type: kind }]) => kind.includes('heetMetadata'))?.[0];
   const keptMetadata = metadataPart === undefined ? undefined : target.read(file, metadataPart);
   let dynamic: ReturnType<typeof withDynamic> | undefined;
@@ -210,9 +213,7 @@ export async function writePackage(
     },
     dynamicIndex: () => (dynamic ??= withDynamic(keptMetadata)).index,
     keepsMetadata: metadataPart !== undefined,
-    onUnreadable: (formula) => {
-      if (!unreadable++) onWarning?.({ message: `Excel cannot read the formula ${formula.slice(0, 100)}: it shows only its value there` });
-    },
+    onUnreadable,
     onLongText: (length) =>
       onWarning?.({ message: `A text of ${length} characters was cut: Excel has room for 32,767 in a cell` }),
   };
@@ -328,7 +329,7 @@ export async function writePackage(
   const cacheLists = slicers.lists(caches, slicers.writeCaches(file, workbookPart, target, places));
   const { calculation, protection } = workbook,
     calculating = writeFields(calculation, CALCULATION),
-    definedNames = [...writeNames(workbook), ...slicers.names];
+    definedNames = [...writeNames(workbook, macros, onUnreadable), ...slicers.names];
   target.put(
     file, workbookPart, type,
     mergeExtra(
@@ -403,7 +404,8 @@ function keptParts(
   return Object.fromEntries(parts.filter(([, { type }]) => (macros || !MACROS.test(type)) && !isOfOther(type)));
 }
 
-export function writeNames({ names, sheets }: Workbook): XmlElement[] {
+// `macros`: whether formulas may have the functions of macro sheets, as GET.CELL.
+export function writeNames({ names, sheets }: Workbook, macros: boolean, onUnreadable?: (formula: string) => void): XmlElement[] {
   const places = new Map(sheets.map(({ id }, i) => [id, i]));
   const filters = sheets.flatMap(({ id, name, filter }): DefinedName[] => {
     const range = filter && parseRange(filter.range);
@@ -419,7 +421,7 @@ export function writeNames({ names, sheets }: Workbook): XmlElement[] {
         xml(
           'x:definedName',
           { ...writeFields(name, NAME), localSheetId, ...(macro && !extra && { xlm: true }) },
-          escape(writeReadable(formula)),
+          escape(writeReadable(formula, undefined, onUnreadable, macros)),
         ),
         extra,
       ),

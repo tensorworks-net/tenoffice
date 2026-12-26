@@ -73,8 +73,8 @@ export function readFormula(source: string): string {
 }
 
 // The same for one that Excel may not be able to read, which would keep it from opening the file: `onUnreadable` hears of it.
-export const writeReadable = (formula: string, table?: string, onUnreadable?: (formula: string) => void): string =>
-  writeFormula(readable(formula, onUnreadable), table);
+export const writeReadable = (formula: string, table?: string, onUnreadable?: (formula: string) => void, macros = false): string =>
+  writeFormula(readable(formula, onUnreadable, macros), table);
 
 // From the model to a file. `table` is the one the formula's cell is in, for [@Column].
 export function writeFormula(formula: string, table?: string): string {

@@ -23,7 +23,7 @@ export class LinkWriter {
   constructor(workbook: Workbook) {
     const { sheets, externals } = workbook, tables = numbered(sheets.flatMap(({ tables = [] }) => tables.map(({ id }) => id)));
     this.#sheets = sheets;
-    this.#elements = writeNames(workbook);
+    this.#elements = writeNames(workbook, true);
     this.registry = new LinkRegistry({
       biff: 12, externals,
       sheets: sheets.map(({ id, name, tables: own = [] }) => ({

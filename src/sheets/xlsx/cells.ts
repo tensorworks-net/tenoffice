@@ -41,6 +41,7 @@ export interface CellSource {
   valueIndex?(value: ErrorCode | CellPicture | undefined, mark: number | undefined, hasFormula: boolean): number | undefined;
   onUnreadable(formula: string): void;                         // told of a formula that Excel does not read
   onLongText(length: number): void;                            // told of a text that Excel has no room for, and that is cut
+  readonly macros?: boolean;                                   // a macro sheet, whose cells have functions of its own
   tableAt(row: number, column: number): string | undefined;    // the name of the table there, for [@Column] in formulas
 }
 
@@ -406,7 +407,7 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
   const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '', always = mark.includes(' ca=') ? ' ca="1"' : '';
   if (table) content = `<f${writeDataTable(table)}${always}/>`;
   else if (formula !== undefined) {
-    const text = escape(writeReadable(formula, source.tableAt(row, column), source.onUnreadable)),
+    const text = escape(writeReadable(formula, source.tableAt(row, column), source.onUnreadable, source.macros)),
       filled = array ?? (cell.dynamic ? cellName(row, column) : undefined);
     content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(refs.write(filled))}"`}${always}${spaceOf(text)}>${escapeText(text)}</f>`;
     if (isRichText(value)) value = plainText(value);

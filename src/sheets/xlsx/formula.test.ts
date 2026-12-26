@@ -1,4 +1,9 @@
 import { expect, test } from 'vitest';
+import { readZip } from '../../core/package/zip.ts';
+import { createSheet, createWorkbook } from '../create.ts';
+import { gridOf } from '../grid.ts';
+import { read, write } from '../index.ts';
+import type { Cell, Sheet } from '../model.ts';
 import { readFormula, writeFormula, writeReadable } from './formula.ts';
 
 test.each([
@@ -58,7 +63,8 @@ test('functions of Excel 2007 lose a prefix that others gave them', () => {
 });
 
 test.each([
-  ['FACT()'], ['ROW((SUM(1),C1:C2))'], ['COUNTIF({1,2},">1")'], ['COUNTIF(A1:A3*2,1)'], ['RANK(1,{1,2})'], ['SUMIFS(A:A,B:B)'], ['IFS(1,2,3)'], ['1E+309'], ['{1,2;3}'], ['SUM(1'], ['SUM(FACT(),"say ""hi""")'],
+  ['FACT()'], ['ROW((SUM(1),C1:C2))'], ['COUNTIF({1,2},">1")'], ['COUNTIF(A1:A3*2,1)'], ['RANK(1,{1,2})'], ['SUMIFS(A:A,B:B)'], ['IFS(1,2,3)'], ['1E+309'], ['{1,2;3}'],
+  ['STYLE("Good")'], ['1+zoom(1)'], ['GET.CELL(38,A1)'], ['SORTBY(A1:A3,B1:B3,1,C1:C3)'], ['GETPIVOTDATA("a",A1,"b")'], ['LET(1,1,1)'], ['LET(A1,1,A1)'], ['LET(x,1,x,2,x)'], ['SUM(1'], ['SUM(FACT(),"say ""hi""")'],
 ])('Excel would not open a file with %s, so that is a text in it, and a formula here again', (formula) => {
   const told: string[] = [], file = writeReadable(formula, undefined, (what) => told.push(what));
   expect(file).toMatch(/^_xludf\.DUMMYFUNCTION\("/);
@@ -68,8 +74,31 @@ test.each([
 
 test.each([
   ['COUNTIF(A1:A3,">1")'], ['COUNTIF(OFFSET(A1,0,0,3),1)'], ['COUNTIF((A1:A3,B1:B3),1)'], ['COUNTIF(#REF!,1)'], ['COUNTIF(Prices,1)'], ['RANK(A1,A1:A9)'], ['SUM(1,)'], ['ROW()'], ['SUMIFS(A:A,B:B,1,C:C,2)'],
+  ['LET(x,1,y,2,x+y)'], ['LET(a_1,1,a_2,2,a_1)'], ['SORTBY(A1:A3,B1:B3)'], ['SORTBY(A1:A3,B1:B3,1,C1:C3,-1)'], ['GETPIVOTDATA("a",A1,"b",1)'], ['FILTER(A1:A3,B1:B3)'], ['THAIDIGIT("1")'],
   ['NOTHERE()'], ['IF(A1>0,"a","b")'], ['1E-300'],
-])('and leaves %s as it is', (formula) => expect(writeReadable(formula)).toBe(formula));
+])('and leaves %s as it is', (formula) => expect(writeReadable(formula).replace(/_xl(?:fn|ws|pm)\./g, '')).toBe(formula));
+
+test.each(['xls', 'xlsb'] as const)('and .%s has all of them back', async (kind) => {
+  const formulas = ['SORTBY(A1:A3,B1:B3,1,C1:C3)', 'LET(1,1,1)', 'STYLE("Good")', 'COUNTIF({1,2},">1")'], cells = formulas.map((formula, row): [number, number, Cell] => [row, 5, { formula, value: row }]);
+  const { sheets: [sheet] } = await read(await write({ ...createWorkbook(), sheets: [createSheet('S', 's', gridOf({ cells }))] }, kind));
+  expect(formulas.map((_, row) => sheet!.grid.cell(row, 5))).toEqual(formulas.map((formula, value) => ({ formula, value })));
+});
+
+test.each(['xlsm', 'xlsb'] as const)('macro sheets in .%s keep their functions', async (kind) => {
+  const told: string[] = [], macro: Sheet = { ...createSheet('M', 'm', gridOf({ cells: [[0, 0, { formula: 'ALERT("a")' }], [1, 0, { formula: 'RETURN()' }]] })), type: 'macro' };
+  const { sheets: [, sheet] } = await read(await write({ ...createWorkbook(), sheets: [createSheet('S', 's'), macro] }, kind, { onWarning: ({ message }) => told.push(message) }));
+  expect([sheet!.type, sheet!.grid.cell(0, 0)?.formula, sheet!.grid.cell(1, 0)?.formula, told]).toEqual(['macro', 'ALERT("a")', 'RETURN()', []]);
+});
+
+test('a name can have functions of macro sheets, but only in a workbook with macros', async () => {
+  const workbook = { ...createWorkbook(), names: [{ name: 'Color', formula: 'GET.CELL(38,Sheet1!$A$1)' }] };
+  const written = async (kind: 'xlsx' | 'xlsm') => {
+    const file = await write(workbook, kind);
+    return [new TextDecoder().decode(readZip(file).get('xl/workbook.xml')!.read()).match(/<definedName [^>]*>(.*?)</)![1], (await read(file)).names[0]!.formula];
+  };
+  expect(await written('xlsm')).toEqual(['GET.CELL(38,Sheet1!$A$1)', 'GET.CELL(38,Sheet1!$A$1)']);
+  expect(await written('xlsx')).toEqual(['_xludf.DUMMYFUNCTION("GET.CELL(38,Sheet1!$A$1)")', 'GET.CELL(38,Sheet1!$A$1)']);
+});
 
 test('a text of more than 255 characters is written as several', () => {
   const text = 'ab'.repeat(200), file = writeReadable(`LEN("${text}")`);

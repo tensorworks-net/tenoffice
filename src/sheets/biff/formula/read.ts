@@ -4,6 +4,7 @@
 //
 // All versions of BIFF have the same tokens, numbered alike. They differ in how places are written, in how sheets and
 // names are found (which is left to `Links`), and in the length of some that hold nothing to be read.
+import { original } from '../../formula/readable.ts';
 import { MAX_COLUMNS, MAX_ROWS } from '../../grid.ts';
 import { constantText } from '../../formula/print.ts';
 import { columnName } from '../../refs.ts';
@@ -41,7 +42,9 @@ const LOST = '#REF!';
 // `cell` is where the formula is, which what is relative in shared formulas counts from. `wraps`: a formula of a cell
 // goes on at the other edge of the sheet as it was in Excel 97; a name, which has no cell, does so at the edge it has now.
 // In names also places on other sheets are distances.
-export function readFormula(tokens: Reader, extra: Reader, links: Links, cell?: Cell, wraps = false): string {
+export const readFormula = (tokens: Reader, extra: Reader, links: Links, cell?: Cell, wraps = false): string => original(printed(tokens, extra, links, cell, wraps));
+
+function printed(tokens: Reader, extra: Reader, links: Links, cell: Cell | undefined, wraps: boolean): string {
   const { biff } = links, from = cell ?? { row: 0, column: 0 }, fromElsewhere = cell ? undefined : from;
   const stack: string[] = [];
   let before = '', open = '', close = '';  // spaces for the token to come

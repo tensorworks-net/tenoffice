@@ -1,10 +1,11 @@
 // Whether Excel can read a formula. It refuses the whole file for one that it cannot: a function with too few arguments, a value where
 // it wants cells, a text of more than 255 characters. Asked of Excel itself (tools/office/signatures.ps1), for its documents do not say.
+import { functionByName, isNewer } from '../biff/functions.ts';
 import { parse } from './parse.ts';
 import { chain, type Node } from './ast.ts';
 import { tokenize } from './tokens.ts';
 
-// How many arguments each function takes: `2-3`, `1+` any number from 1 on, `3+2` 3 and then two at a time.
+// How many arguments each function takes: `2-3`, `1+` any number from 1 on, `3+2` 3 and then two at a time. Either will do if there are two.
 const COUNTS = `
 0: FALSE TRUE NA PI RAND NOW TODAY
 0-1: SHEET SHEETS COLUMN ROW
@@ -22,23 +23,24 @@ const COUNTS = `
   WEEKDAY WEEKNUM IRR BIN2HEX BIN2OCT DEC2BIN DEC2HEX DEC2OCT DELTA ERF GESTEP HEX2BIN HEX2OCT OCT2BIN OCT2HEX
 1-3: CEILING.MATH FLOOR.MATH UNIQUE FIXED NUMBERVALUE
 1-4: SEQUENCE SORT GROWTH LINEST LOGEST TREND
-2: IFERROR IFNA ATAN2 CEILING COMBIN COMBINA DECIMAL FLOOR MMULT MOD MROUND POWER QUOTIENT RANDBETWEEN ROUND ROUNDDOWN ROUNDUP SUMX2MY2 SUMX2PY2
+2: LET NUMBERSTRING IFERROR IFNA ATAN2 CEILING COMBIN COMBINA DECIMAL FLOOR MMULT MOD MROUND POWER QUOTIENT RANDBETWEEN ROUND ROUNDDOWN ROUNDUP SUMX2MY2 SUMX2PY2
   SUMXMY2 COUNTIF EXACT REPT TEXT DAYS EDATE EOMONTH CORREL COVAR COVARIANCE.P COVARIANCE.S FREQUENCY INTERCEPT LARGE PEARSON PERCENTILE
   PERCENTILE.EXC PERCENTILE.INC PERMUT PERMUTATIONA QUARTILE QUARTILE.EXC QUARTILE.INC RSQ SLOPE SMALL STEYX TRIMMEAN CHIDIST CHIINV CHISQ.DIST.RT
   CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHITEST F.TEST FTEST NORM.S.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T TINV DOLLARDE DOLLARFR EFFECT FVSCHEDULE
   NOMINAL BESSELI BESSELJ BESSELK BESSELY BITAND BITLSHIFT BITOR BITRSHIFT BITXOR IMDIV IMPOWER IMSUB FILTERXML
-2+: CHOOSE GETPIVOTDATA SUBTOTAL SORTBY NPV STOCKHISTORY
-2+2: IFS COUNTIFS
+2+: CHOOSE SUBTOTAL NPV STOCKHISTORY
+2+2: IFS COUNTIFS GETPIVOTDATA
 2-3: IF BASE AVERAGEIF SUMIF LOOKUP MATCH FILTER FIND FINDB SEARCH SEARCHB DAYS360 NETWORKDAYS WORKDAY YEARFRAC PERCENTRANK PERCENTRANK.EXC
   PERCENTRANK.INC RANK RANK.AVG RANK.EQ Z.TEST ZTEST XIRR COMPLEX CUBEMEMBER
 2-4: INDEX XMATCH NETWORKDAYS.INTL WORKDAY.INTL FORECAST.ETS.SEASONALITY
+2-3: SORTBY
 2-5: ADDRESS CUBESET
 3: DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP MID MIDB DATE DATEDIF TIME FORECAST FORECAST.LINEAR STANDARDIZE
   BINOM.INV CHISQ.DIST CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T CRITBINOM EXPON.DIST EXPONDIST F.DIST.RT F.INV F.INV.RT FDIST FINV GAMMA.INV GAMMAINV
   LOGINV LOGNORM.INV LOGNORMDIST NEGBINOMDIST NORM.INV NORMINV POISSON POISSON.DIST T.DIST TDIST MIRR PDURATION RRI SLN XNPV TBILLEQ TBILLPRICE
   TBILLYIELD CONVERT CUBEMEMBERPROPERTY
 3+: SWITCH AGGREGATE TEXTJOIN RTD
-3+2: AVERAGEIFS MAXIFS MINIFS SUMIFS
+3+2: AVERAGEIFS MAXIFS MINIFS SUMIFS SORTBY LET
 3-4: HLOOKUP VLOOKUP SUBSTITUTE PROB BINOM.DIST.RANGE COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM COUPPCD CUBEKPIMEMBER CUBERANKEDMEMBER
 3-5: OFFSET BETA.INV BETADIST BETAINV FV NPER PMT PV
 3-6: XLOOKUP FORECAST.ETS FORECAST.ETS.STAT RATE
@@ -73,10 +75,25 @@ const stretch = (said: string): Fits => {
   return (count) => count === least;
 };
 let counts: ReadonlyMap<string, Fits> | undefined, cells: ReadonlyMap<string, readonly Fits[]> | undefined;
-const countsOf = (): ReadonlyMap<string, Fits> => (counts ??= new Map(COUNTS.trim().split(/\n(?! )/).flatMap((line) => {
+const countsOf = (): ReadonlyMap<string, Fits> => (counts ??= COUNTS.trim().split(/\n(?! )/).reduce((all, line) => {
   const [said, names] = line.split(':') as [string, string], fits = stretch(said);
-  return names.trim().split(/\s+/).map((name): [string, Fits] => [name, fits]);
-})));
+  for (const name of names.trim().split(/\s+/)) {
+    const other = all.get(name);
+    all.set(name, other ? (count) => other(count) || fits(count) : fits);
+  }
+  return all;
+}, new Map<string, Fits>()));
+
+// Functions and commands of macro sheets. A cell can have none of them, nor a function of the user's that is named like one, such as
+// LibreOffice's STYLE. The name of a formula can, but only in a workbook with macros.
+const FOR_ALL = /^(?:ISTHAIDIGIT|ROUNDBAHT|THAI)/;
+const isMacro = (name: string): boolean => functionByName(name) !== undefined && !countsOf().has(name) && !isNewer(name) && !FOR_ALL.test(name);
+
+// LET(x,1,y,2,x+y): each name is one, and there once.
+function hasNames(args: readonly Node[]): boolean {
+  const names = args.filter((_, i) => i % 2 === 0 && i < args.length - 1).map((arg) => (arg.type === 'name' && !arg.sheet ? arg.name.toLowerCase() : undefined));
+  return !names.includes(undefined) && new Set(names).size === names.length;
+}
 const cellsOf = (): ReadonlyMap<string, readonly Fits[]> => (cells ??= new Map(CELLS.split('|').map((one) => {
   const [name, ...places] = one.split(' ') as [string, ...string[]];
   return [name, places.map(stretch)];
@@ -84,31 +101,31 @@ const cellsOf = (): ReadonlyMap<string, readonly Fits[]> => (cells ??= new Map(C
 
 const MOST_TEXT = 255, MOST_ARGUMENTS = 255, DEEPEST = 65, LONGEST = 8192, SMALLEST = 2.2250738585072014e-308;
 
-export function isReadable(formula: string): boolean {
+export function isReadable(formula: string, macros = false): boolean {
   if (formula.length > LONGEST) return false;
-  try { return fits(parse(formula), 0); } catch { return false; }
+  try { return fits(parse(formula), 0, macros); } catch { return false; }
 }
 
-function fits(node: Node, depth: number): boolean {
+function fits(node: Node, depth: number, macros: boolean): boolean {
   switch (node.type) {
     case 'number': return Number.isFinite(node.value) && (node.value === 0 || Math.abs(node.value) >= SMALLEST);
     case 'text': return node.value.length <= MOST_TEXT;
     case 'array': return node.rows.every((row) => row.length === node.rows[0]!.length && row.every((item) => typeof item !== 'string' || item.length <= MOST_TEXT));
-    case 'parentheses': return fits(node.inner, depth);
-    case 'unary': case 'postfix': return fits(node.operand, depth);
+    case 'parentheses': return fits(node.inner, depth, macros);
+    case 'unary': case 'postfix': return fits(node.operand, depth, macros);
     case 'binary': {
       const { first, operations } = chain(node);
-      return fits(first, depth) && operations.every(({ operator, left, right }) => fits(right, depth) && (!JOINS.has(operator) || (givesCells(left) && givesCells(right))));
+      return fits(first, depth, macros) && operations.every(({ operator, left, right }) => fits(right, depth, macros) && (!JOINS.has(operator) || (givesCells(left) && givesCells(right))));
     }
     case 'call': {
       const { args, callee, prefix } = node, name = prefix === undefined || /^_xl/i.test(prefix) ? node.name?.toUpperCase() : undefined;
-      if (depth >= DEEPEST || args.length > MOST_ARGUMENTS || (callee && !fits(callee, depth))) return false;
+      if (depth >= DEEPEST || args.length > MOST_ARGUMENTS || (callee && !fits(callee, depth, macros))) return false;
       if (name !== undefined) {
         const places = cellsOf().get(name);
-        if (countsOf().get(name)?.(args.length) === false) return false;
+        if (countsOf().get(name)?.(args.length) === false || (!macros && prefix === undefined && isMacro(name)) || (name === 'LET' && !hasNames(args))) return false;
         if (places && args.some((arg, i) => places.some((isPlace) => isPlace(i + 1)) && !givesCells(arg))) return false;
       }
-      return args.every((arg) => fits(arg, depth + 1));
+      return args.every((arg) => fits(arg, depth + 1, macros));
     }
     default: return true;
   }
@@ -132,13 +149,13 @@ function givesCells(node: Node): boolean {
 // What stands for a formula that Excel cannot read: a function that nobody has, with the formula as a text. Excel shows the value that
 // it had, and we find the formula again. Google's spreadsheets do the same.
 const NOBODY = '_xludf.DUMMYFUNCTION', seen = new Map<string, boolean>();
-export function readable(formula: string, onReplaced?: (formula: string) => void): string {
+export function readable(formula: string, onReplaced?: (formula: string) => void, macros = false): string {
   if (/"(?:[^"]|""){256}/.test(formula)) formula = inPieces(formula);
-  // Formulas of a column only differ in their digits; what depends on those is a number with an exponent.
-  const shape = /\dE[-+]?\d{3}/i.test(formula) ? undefined : formula.replace(/\d/g, '0');
+  // Formulas of a column only differ in their digits; what depends on those is a number with an exponent, and the names in LET.
+  const shape = macros || /\dE[-+]?\d{3}|\bLET\(/i.test(formula) ? undefined : formula.replace(/\d/g, '0');
   let isGood = shape === undefined ? undefined : seen.get(shape);
   if (isGood === undefined) {
-    isGood = isReadable(formula);
+    isGood = isReadable(formula, macros);
     if (seen.size > 5000) seen.clear();
     if (shape !== undefined) seen.set(shape, isGood);
   }
@@ -161,7 +178,7 @@ function inPieces(formula: string): string {
 }
 
 export function original(formula: string): string {
-  if (!formula.startsWith(NOBODY)) return formula;
-  const inner = formula.slice(NOBODY.length);
+  const [name] = /^(?:_xludf\.)?DUMMYFUNCTION(?=\()/i.exec(formula) ?? [''], inner = formula.slice(name.length);
+  if (!name) return formula;
   return /^\((?:"(?:[^"]|"")*"&?)+\)$/.test(inner) ? [...inner.matchAll(/"((?:[^"]|"")*)"/g)].map(([, part]) => part!.replaceAll('""', '"')).join('') : formula;
 }

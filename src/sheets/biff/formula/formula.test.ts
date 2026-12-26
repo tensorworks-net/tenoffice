@@ -68,6 +68,18 @@ test('newer functions, which are names, take and give what Excel says they do', 
   expect(tokens('SUM(FILTER(A1:A3,A1:A3>1))')).toBe('name R A 1e01000d6203ff0019100000');
 });
 
+// As Excel 2021 writes them. Of one that is a value it takes the first, and one that is not is #VALUE! where a single value is wanted.
+test.each([
+  ['{1,2}+1', 'V'], ['MONTH({1;2})', 'V'], ['MONTH(MONTH({1,2}))', 'V'], ['T({1,2})', 'V'], ['LOOKUP({1,2},{1,2})', 'VA'], ['VLOOKUP({1,2},A1:B5,{1,2})', 'VA'],
+  ['SUM({1,2}+1)', 'A'], ['SUM(MONTH({1;2}))', 'A'], ['MONTH(SUM({1,2}))', 'A'], ['IF({1,0},2,3)', 'A'], ['CHOOSE(1,{1,2},4)', 'A'], ['IF(MONTH({1,2})>1,2,3)', 'A'],
+  ['ROUND(IFERROR({1,2},3),{1,2})', 'AV'], ['CEILING.MATH({1,2},{1,2})', 'VV'], ['SUM(CEILING.MATH({1,2}))', 'A'], ['XLOOKUP({1,2},{1,2},{3,4})', 'VAA'], ['WORKDAY({1,2},1,{1,2})', 'VA'],
+])('the arrays in %s are %s', (text, classes) => {
+  const { tokens } = write(text, 12);
+  // Each has 14 bytes without anything in them behind it
+  const found = [...[...tokens].map((byte) => String.fromCharCode(byte)).join('').matchAll(/([ @`])\0{14}/g)].map(([, token]) => ({ ' ': 'R', '@': 'V', '`': 'A' })[token!]);
+  expect(found.join('')).toBe(classes);
+});
+
 test('what is on the sheet of the cell has no sheet in front', () => {
   expect(hex('!$A$1', { as: 'R' })).toBe(hex('$A$1', { as: 'R' }));
 });

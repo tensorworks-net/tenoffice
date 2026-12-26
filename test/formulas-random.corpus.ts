@@ -43,7 +43,7 @@ if (options.list) for (const formula of readFileSync(options.list, 'utf8').split
 for (let i = 0; !options.list && asked.size < count && i < count * 3; i++) {
   const nested = !options.function && roll(1000) < Number(options.nested) * 1000, name = names[i % names.length]!;
   const formula = nested ? formulaOf(roll) : callOf(name, roll);
-  if ((options.ask || options.answers) && !!options.any && !isReadable(formula)) continue; // nor would anybody get it into Excel
+  if ((options.ask || options.answers) && !options.any && !isReadable(formula)) continue; // nor would anybody get it into Excel
   // A unit matrix as large as a date is too much for Excel, which then leaves the whole workbook half calculated.
   if (options.ask && /\bMUNIT\((?!\d{1,3}(?:\.\d+)?\))/.test(formula)) continue;
   asked.set(formula, { formula, name: nested ? '(nested)' : name });

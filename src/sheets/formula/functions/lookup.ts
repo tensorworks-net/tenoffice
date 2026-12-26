@@ -186,7 +186,7 @@ export const functions: Functions = {
       : `R${fixedRow ? row : `[${row}]`}C${fixedColumn ? column : `[${column}]`}`;
     if (sheet === undefined) return cell;
     const plain = a1 ? /^(\[[\p{L}\p{N}_.]+\])?[\p{L}\p{N}_.]*$/u : /^[\p{L}\p{N}_.]*$/u; // Excel writes [Book1]Sheet1!$C2, but '[Book1]Sheet1'!R2C3
-    return (plain.test(sheet) && !/^\d/.test(sheet) && !(a1 && /^(?:[A-Z]{1,3}\d{1,7}|R\d*C\d*|R|C)$/i.test(sheet)) ? `${sheet}!` : prefixName({ sheet })) + cell;
+    return (plain.test(sheet) && !/^[\d.]/.test(sheet) && !(a1 && /^(?:[A-Z]{1,3}\d{1,7}|R\d*C\d*|R|C|TRUE|FALSE)$/i.test(sheet)) ? `${sheet}!` : prefixName({ sheet })) + cell;
   }),
   OFFSET: fnAt([place(reference), integer, integer, omittable(number), omittable(number)], (_, where, down, across, height, width) => {
     const [area] = where.areas;

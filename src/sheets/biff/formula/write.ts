@@ -8,7 +8,7 @@ import { scanPrefix, type SheetPrefix } from '../../refs.ts';
 import { isLatin } from '../../../core/ole/biff/text.ts';
 import { Writer } from '../../../core/ole/biff/bytes.ts';
 import {
-  argumentClass, CHOOSE, COMMAND, type FunctionInfo, functionByName, IF, isNewer, newerArgument, newerResult, resultClass, SUM, type TokenClass,
+  argumentClass, arrayClass, CHOOSE, COMMAND, type FunctionInfo, functionByName, IF, isNewer, newerArgument, newerResult, resultClass, SUM, type TokenClass,
   USER_DEFINED, VOLATILE,
 } from '../functions.ts';
 import { errorCode } from '../../../core/ole/biff/values.ts';
@@ -92,11 +92,13 @@ class FormulaWriter {
   readonly #targets: Targets;
   readonly #options: WriteFormulaOptions;
   readonly #wide: boolean;
+  #takesArrays: boolean;                    // whether any function around what is written takes an array there
 
   constructor(targets: Targets, options: WriteFormulaOptions) {
     this.#targets = targets;
     this.#options = options;
     this.#wide = targets.biff === 12;
+    this.#takesArrays = options.as !== 'V';
   }
 
   write(node: Node): Tokens {
@@ -137,7 +139,7 @@ class FormulaWriter {
         return;
       case 'error': this.#spaces(node.before); this.#error(node.value, node.text, kind); return;
       case 'missing': this.#spaces(node.before); out.u8(MISSING); return;
-      case 'array': this.#spaces(node.before); this.#array(node.rows); return;
+      case 'array': this.#spaces(node.before); this.#array(node.rows, this.#takesArrays ? 'A' : 'V'); return;
       case 'area': this.#spaces(node.before); this.#area(node, kind); return;
       case 'name': {
         const found = this.#targets.name(node);
@@ -217,7 +219,7 @@ class FormulaWriter {
       this.#name(this.#targets.addIn(`${node.prefix ?? ''}${node.name}`), 'R');
       args.forEach((arg, i) => {
         const type = numbered ? argumentClass(numbered, i) : newerArgument(plain, i);
-        this.#node(arg, type, type === 'A' || array || kind === 'A');
+        this.#argument(arg, type, type === 'A' || array || kind === 'A', arrayClass(plain, i));
       });
       this.#spaces(behind(last) ?? node.inside, 4);
       this.#spaces(node.before);
@@ -228,7 +230,7 @@ class FormulaWriter {
     const inArray = array || kind === 'A';
     const argument = (index: number): void => {
       const type = argumentClass(info, index);
-      this.#node(args[index]!, type, type === 'A' || inArray);
+      this.#argument(args[index]!, type, type === 'A' || inArray, info.number === IF || info.number === CHOOSE ? 'A' : arrayClass(info.name, index));
     };
     if (info.number === SUM && args.length === 1 && last!.type !== 'missing') {
       argument(0);
@@ -244,6 +246,13 @@ class FormulaWriter {
     this.#spaces(node.before);
     if (info.min === info.max) out.u8(FIXED_CALL + CLASS[kind]).u16(info.number);
     else out.u8(CALL + CLASS[kind]).u8(args.length).u16(info.number);
+  }
+
+  #argument(node: Node, type: TokenClass, array: boolean, ofArrays = type): void {
+    const before = this.#takesArrays;
+    this.#takesArrays ||= ofArrays !== 'V';
+    this.#node(node, type, array);
+    this.#takesArrays = before;
   }
 
   // Each choice ends with a jump behind the function, and the condition says how far it is to the second.
@@ -334,9 +343,10 @@ class FormulaWriter {
     }
   }
 
-  #array(rows: readonly (readonly Constant[])[]): void {
+  // Excel takes the first value of one that is a value, and gives #VALUE! for one that is not where it takes no arrays.
+  #array(rows: readonly (readonly Constant[])[], kind: TokenClass): void {
     const extra = this.#extra, columns = rows[0]!.length;
-    this.#out.u8(ARRAY + CLASS.A).zeros(this.#wide ? 14 : 7);
+    this.#out.u8(ARRAY + CLASS[kind]).zeros(this.#wide ? 14 : 7);
     if (this.#wide) extra.u32(rows.length).u32(columns);
     else extra.u8(columns - 1).u16(rows.length - 1);
     for (const line of rows) for (let i = 0; i < columns; i++) this.#constant(line[i] ?? '');

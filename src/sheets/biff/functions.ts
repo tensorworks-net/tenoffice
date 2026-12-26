@@ -249,11 +249,36 @@ export function argumentClass({ classes }: Pick<FunctionInfo, 'classes'>, index:
   return again[(index - open) % again.length] as TokenClass;
 }
 
-let newer: ReadonlyMap<string, string> | undefined;
-const newerClasses = (name: string): string | undefined => (newer ??= new Map(NEWER.trim().split('\n').flatMap((line) => {
+// What an array that is written out is, where that is not what a reference would be: whether Excel takes all of it, or the first value.
+const OF_ARRAYS = `
+A TYPE IFERROR IFNA IFS SWITCH
+V ACCRINT ACCRINTM AMORDEGRC AMORLINC BESSELI BESSELJ BESSELK BESSELY BIN2DEC BIN2HEX BIN2OCT COMPLEX CONVERT COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM COUPPCD CUMIPMT CUMPRINC
+V DEC2BIN DEC2HEX DEC2OCT DELTA DISC DOLLARDE DOLLARFR DURATION EDATE EFFECT EOMONTH ERF ERF.PRECISE ERFC ERFC.PRECISE FACTDOUBLE GESTEP HEX2BIN HEX2DEC HEX2OCT IMABS IMAGINARY
+V IMARGUMENT IMCONJUGATE IMCOS IMCOSH IMCOT IMCSC IMCSCH IMDIV IMEXP IMLN IMLOG10 IMLOG2 IMPOWER IMREAL IMSEC IMSECH IMSIN IMSINH IMSQRT IMSUB IMTAN INTRATE ISEVEN ISODD MDURATION
+V MROUND MUNIT N NOMINAL OCT2BIN OCT2DEC OCT2HEX ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PRICE PRICEDISC PRICEMAT QUOTIENT RANDBETWEEN RECEIVED SEQUENCE SQRTPI STOCKHISTORY T TBILLEQ
+V TBILLPRICE TBILLYIELD VALUETOTEXT WEEKNUM YEARFRAC YIELD YIELDDISC YIELDMAT
+VA FVSCHEDULE HYPERLINK XNPV
+VVA NETWORKDAYS WORKDAY
+VVVA NETWORKDAYS.INTL SERIESSUM WORKDAY.INTL
+VAV MATCH
+VVAV AGGREGATE
+AV ARRAYTOTEXT INDEX UNIQUE
+A(AV) SORTBY
+AAV LINEST LOGEST XIRR
+AAAV GROWTH SORT TREND`;
+let ofArrays: ReadonlyMap<string, string> | undefined;
+export function arrayClass(name: string, index: number): TokenClass | undefined {
+  ofArrays ??= tableOf(OF_ARRAYS);
+  const classes = ofArrays.get(name);
+  return classes === undefined ? undefined : argumentClass({ classes }, index);
+}
+
+const tableOf = (text: string): ReadonlyMap<string, string> => new Map(text.trim().split('\n').flatMap((line) => {
   const [classes = '', ...names] = line.split(' ');
   return names.map((one) => [one, classes] as const);
-}))).get(name);
+}));
+let newer: ReadonlyMap<string, string> | undefined;
+const newerClasses = (name: string): string | undefined => (newer ??= tableOf(NEWER)).get(name);
 
 // FILTER and SORT are commands of macro sheets too, with other arguments.
 export const isNewer = (name: string): boolean => newerClasses(name) !== undefined;
