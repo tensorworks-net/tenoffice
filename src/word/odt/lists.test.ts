@@ -5,6 +5,7 @@ import { createDocument } from '../create.ts';
 import type { ListLevel, Note, WordDocument } from '../model.ts';
 import { labelsOf } from '../resolve/index.ts';
 import { fodt } from './index.ts';
+import { readNumberFormat, writeNumberFormat } from './numbers.ts';
 
 const encoder = new TextEncoder(), PREFIXES = ['office', 'style', 'text'].map((prefix) => `xmlns:${prefix}="${namespaces[prefix as keyof typeof namespaces]}"`).join(' ');
 const styleNamed = (name: string, suffix: string): string =>
@@ -88,4 +89,19 @@ test('a bullet that only fonts of symbols have is of one if the file names none'
   };
   expect([await fontOf('\uf0b7'), await fontOf('\uf0b7', 'text:style-name="T"'), await fontOf('•'), await fontOf('\uf0b7', 'text:style-name="T"', '<style:text-properties style:font-name="Wingdings"/>')])
     .toEqual([{ latin: 'Symbol' }, { latin: 'Symbol' }, undefined, undefined]);
+});
+
+test('numbers of all kinds are written as Word or LibreOffice has them, and read from both', () => {
+  // As Word 2021 writes them, which LibreOffice 26.8 takes for plain numbers or for these. It has shown each as here.
+  const word = { japaneseCounting: '一, 二, 三, ...', ideographDigital: '一, 一〇, 一〇〇, ...', koreanLegal: '하나, 둘, 셋, ...', koreanDigital: '일, 일영, 일영영, ...', koreanDigital2: '一, 一零, 一零零, ...', numberInDash: '- 1 -, - 2 -, - 3 -, ...', thaiLetters: 'ก, ข, ค, ...',
+    hindiVowels: 'क, ख, ग, ...', hindiConsonants: 'अ, आ, इ, ...', decimalEnclosedParen: '⑴, ⑵, ⑶, ...', hex: '1, A, B, ...' };
+  expect(Object.keys(word).map(writeNumberFormat)).toEqual(Object.values(word));
+  expect(['1st, 2nd, 3rd, ...', '1st', 'First, Second, Third, ...', '*, †, ‡, ...', 'а, б, в, ...', '일, 이, 삼, ... (ko-x-digital)', '1, 2, 3, ...'].map(readNumberFormat)).toEqual(['ordinal', 'ordinal', 'ordinalText', 'chicago', 'russianLower', 'koreanDigital', 'decimalFullWidth']);
+  expect(['ordinal', 'chicago', 'russianLower'].map(writeNumberFormat)).toEqual(['1st', '*, †, ‡, §, **, ††, ...', 'а, б, .., аа, аб, ... (ru)']); // LibreOffice knows only these
+});
+
+test('a list that belongs to a list style has its name', async () => {
+  const document = createDocument([paragraph('a', { list: { id: 'n', level: 0 } })]), text = new TextDecoder().decode(await fodt.write!({ ...document,
+    styles: { ...document.styles, Steps: { type: 'list', name: 'My steps' } }, lists: { n: { definition: 'd' } }, listDefinitions: { d: { type: 'multi', styleLink: 'Steps', levels: [level('%1.')] } } }) as Uint8Array);
+  expect(text).toContain('<text:list-style style:name="My_20_steps" style:display-name="My steps">');
 });

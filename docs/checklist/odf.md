@@ -57,6 +57,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Lists: nested, continued (`text:continue-list`, `continue-numbering`), restarted, overridden at an item, headers without a number, `text:numbered-paragraph`,
   the numbering of headings
 - [~] Paragraphs in an item that have no number of their own stand below its text; that they belong to it is not known afterwards
+- [x] Numbers of all the kinds that Word has, by its words for them (`1st, 2nd, 3rd, ...`) and LibreOffice's (`1st`). Where these differ one is written: ordinal numbers, numbers in
+  words, footnote signs and Russian letters are LibreOffice's, which Word 2021 shows as plain numbers `[w]`
 - [x] Lists that share a count, that begin at a level below, that start anew, or that a deleted paragraph is in: numbers that would come out differently are said (`text:start-value`,
   `text:continue-list`). In 68 documents of Word, written as odt and opened in LibreOffice, 1,743 of 1,749 paragraphs have the number that Word's file gives them
 - [x] Levels whose numbers are all decimal (Word's "legal" ones, `loext:is-legal`)

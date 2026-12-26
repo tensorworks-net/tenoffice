@@ -34,6 +34,13 @@ test('spaces, tabs and line breaks', async () => {
   expect(one!.content.map((inline) => inline.text).join('')).toBe(letters);
 });
 
+test('a space at the end of a paragraph is an element, or Word leaves it out', async () => {
+  const write = async (...content: Inline[]): Promise<string> => /<text:p[^>]*>(.*?)<\/text:p>/.exec(new TextDecoder().decode(await fodt.write!(withBody([paragraph(content)])) as Uint8Array))![1]!.replace(/ text:style-name="[^"]*"/, '');
+  expect(await write(text('a b '))).toBe('a b<text:s/>');
+  expect(await write(text('a '), text('b ', { bold: true }))).toBe('a <text:span>b<text:s/></text:span>');
+  expect(await write(embed({ type: 'bookmarkStart', id: '1', name: 'x' }), text('a '), embed({ type: 'bookmarkEnd', id: '1' }))).toBe('<text:bookmark-start text:name="x"/>a<text:s/><text:bookmark-end text:name="x"/>');
+});
+
 test('text from a file has one space for each stretch of white space', async () => {
   const [one] = paragraphs(await flat('<text:p>  a\n   b<text:s text:c="2"/>c<text:tab/>d<text:line-break/>e </text:p>'));
   expect(one!.content.map((inline) => inline.text).join('')).toBe('a b  c\td\ve ');
@@ -576,4 +583,11 @@ test('how far letters are raised goes by the size of the text around them', asyn
   const automatic = '<style:style style:name="T1" style:family="text"><style:text-properties style:text-position="-10% 100%"/></style:style><style:style style:name="T2" style:family="text"><style:text-properties style:text-position="-33% 80%"/></style:style>';
   const { body } = await flat('<text:p><text:span text:style-name="T1">a</text:span><text:span text:style-name="T2">b</text:span></text:p>', { styles, automatic });
   expect((body.blocks[0] as Paragraph).content.map(({ props }) => props)).toEqual([{ raise: -2 }, { raise: -6.6, size: 16 }]);
+});
+
+test('text that runs up in a cell is that in a file of Word, too, which has another word for it', async () => {
+  const body = '<table:table><table:table-column/><table:table-row><table:table-cell table:style-name="c"><text:p>a</text:p></table:table-cell></table:table-row></table:table>';
+  const document = await flat(body, { automatic: '<style:style style:name="c" style:family="table-cell"><style:table-cell-properties style:glyph-orientation-vertical="0"/></style:style>' });
+  expect((document.body.blocks[0] as unknown as Table).rows[0]!.cells[0]!.props.direction).toBe('up');
+  expect(new TextDecoder().decode(await fodt.write!(document) as Uint8Array)).toMatch(/<style:table-cell-properties [^>]*loext:writing-mode="bt-lr" style:glyph-orientation-vertical="0"/);
 });

@@ -111,6 +111,15 @@ const push = (nodes: XmlNode[], text: string): void => {
   else nodes.push(text);
 };
 
+// What a paragraph has in it. A space at its end is one that counts only if it is an element (§6.1.2): Word leaves it out otherwise.
+export function closed(nodes: readonly XmlNode[]): readonly XmlNode[] {
+  const at = nodes.findLastIndex((node) => !isElement(node) || !MARK.test(node.name)), last = nodes[at];
+  if (last === undefined) return nodes;
+  const end = typeof last === 'string' && last.endsWith(' ') ? [last.slice(0, -1), xml('text:s')] : [isElement(last) && /^text:(span|a)$/.test(last.name) ? { ...last, children: closed(last.children) } : last];
+  return [...nodes.slice(0, at), ...end, ...nodes.slice(at + 1)];
+}
+const MARK = /-(start|end)$/;              // has a place in the text, and no room
+
 export const lastCharacter = (nodes: readonly XmlNode[]): string => {
   const last = nodes.at(-1);
   if (last === undefined) return '';

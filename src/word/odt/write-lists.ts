@@ -37,8 +37,8 @@ export class ListWriter {
     this.#outline = fromOdf ? (OUTLINE in document.listDefinitions ? OUTLINE : undefined) : this.#findOutline();
     for (const [id, definition] of Object.entries(document.listDefinitions)) {
       if (definition.numberingStyle && !definition.levels.length) continue;
-      const outline = id === this.#outline;
-      this.#looks.set(id, { name: outline ? OUTLINE : this.#nameOf(definition.name ?? `WWNum${id}`, fromOdf ? id : undefined), definition, outline, counts: id });
+      const outline = id === this.#outline, name = definition.name ?? entryOf(document.styles, definition.styleLink ?? '')?.name;
+      this.#looks.set(id, { name: outline ? OUTLINE : this.#nameOf(name ?? `WWNum${id}`, fromOdf ? id : undefined), definition: name === definition.name ? definition : { ...definition, name: name! }, outline, counts: id });
     }
   }
 

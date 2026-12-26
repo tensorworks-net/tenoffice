@@ -142,7 +142,7 @@ function readRow(row: XmlElement, header: boolean, place: Place): TableRow {
   return { props, cells };
 }
 
-const KNOWN_CELL = /^(fo_?:(border|padding|background-color|wrap-option).*|style:(border-line-width.*|vertical-align|writing-mode)|loext:writing-mode)$/;
+const KNOWN_CELL = /^(fo_?:(border|padding|background-color|wrap-option).*|style:(border-line-width.*|vertical-align|writing-mode|glyph-orientation-vertical)|loext:writing-mode)$/;
 // No color of its own lets that of the row and the table be seen.
 const shadingOf = (...of: Parameters<typeof readShading>): Shading | undefined => {
   const shading = readShading(...of);
@@ -159,7 +159,7 @@ function cellProps(cell: XmlElement, column: number, { columns, usual, input: { 
   return {
     down, props: defined<CellProps>({
       width: width ? round(width) : undefined, span: span > 1 ? span : undefined, merge: down > 1 ? 'start' : undefined, borders: Object.keys(borders).length ? borders : undefined, margins: Object.keys(sides).length ? sides : undefined,
-      shading: element && shadingOf(look['fo:background-color'], element, 'loext:background-complex-color'), verticalAlign: look['style:vertical-align'] === 'top' ? undefined : VERTICAL.read(look['style:vertical-align']), direction: DIRECTIONS.read(look['loext:writing-mode'] ?? look['style:writing-mode']),
+      shading: element && shadingOf(look['fo:background-color'], element, 'loext:background-complex-color'), verticalAlign: look['style:vertical-align'] === 'top' ? undefined : VERTICAL.read(look['style:vertical-align']), direction: DIRECTIONS.read(look['loext:writing-mode'] ?? look['style:writing-mode'] ?? (look['style:glyph-orientation-vertical'] === '0' ? 'bt-lr' : undefined)),
       noWrap: look['fo:wrap-option'] === 'no-wrap' || undefined, extra: `${keep('table:table-cell', attributes, NUMBERS.has(attributes['office:value-type'] ?? '') && !attributes['office:value'] ? WITHOUT_VALUE : SPANS)}${keep('style:table-cell-properties', look, KNOWN_CELL, element)}` || undefined,
     }),
   };

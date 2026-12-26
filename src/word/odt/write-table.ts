@@ -141,6 +141,7 @@ function cellStyle({ borders = {}, margins = {}, shading, verticalAlign, directi
   if (!equal(shading, around)) attributes['fo:background-color'] = writeShading(shading, rgb, 'loext:background-complex-color', children);
   if (verticalAlign && verticalAlign !== 'top') attributes['style:vertical-align'] = VERTICAL.write(verticalAlign === 'justify' ? 'center' : verticalAlign);
   if (direction) attributes[direction === 'up' ? 'loext:writing-mode' : 'style:writing-mode'] = DIRECTIONS.write(direction);
+  if (direction === 'up') attributes['style:glyph-orientation-vertical'] = '0'; // what Word writes and reads for it
   if (noWrap) attributes['fo:wrap-option'] = 'no-wrap';
   const element = xml('style:table-cell-properties', attributes, children);
   return isEmpty(element.attributes) && !element.children.length ? undefined : book.style('table-cell', [element]);

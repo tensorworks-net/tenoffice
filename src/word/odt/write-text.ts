@@ -3,6 +3,7 @@
 // and tables that text runs around are in text boxes, and what was deleted is not in the text.
 import { equal } from '../../core/equal.ts';
 import { append } from '../../core/lists.ts';
+import { closed } from '../../core/odf/inline.ts';
 import { restoreElement, parseKept } from '../../core/odf/kept.ts';
 import { writeGraphicStyle } from '../../core/odf/look.ts';
 import { round, toLength } from '../../core/odf/values.ts';
@@ -147,7 +148,7 @@ export class TextWriter {
     const { name, attributes, list } = this.#kindOf(block, written, this.#target.numbering, labels[0]);
     this.#content(chain, looks, labels, nodes);
     append(nodes, changes.enter({ ...(mark.inserted && { inserted: mark.inserted }), ...(mark.movedTo && { movedTo: mark.movedTo }) }));
-    const element = xml(name, { 'text:style-name': written.style, ...attributes, 'loext:marker-style-name': look.mark(mark, looks.at(-1)!, block.content) }, nodes);
+    const element = xml(name, { 'text:style-name': written.style, ...attributes, 'loext:marker-style-name': look.mark(mark, looks.at(-1)!, block.content) }, closed(nodes));
     const done = list ? this.#nest.add(list, element) : this.#nest.end();
     if (done) this.#out.push(done);
     if (!list) this.#out.push(element);
