@@ -12,7 +12,7 @@
 // Whoever is let in may still be a stranger with bad intentions. They cannot do anything in the name of somebody else, nor
 // disturb what the others do, nor make the room grow beyond their share (limits.ts).
 import { decodeAtMost, encodeChanges } from '../core/edit/binary/index.ts';
-import type { Change, Version } from '../core/edit/change.ts';
+import { opLength, type Change, type Version } from '../core/edit/change.ts';
 import type { Refused } from '../core/edit/check.ts';
 import type { Editor } from '../core/edit/editor.ts';
 import type { History } from '../core/edit/history.ts';
@@ -57,6 +57,7 @@ interface Seat extends Guest {
   heard: number;                           // when something last came from them, and when something was sent
   told: number;
   refused: number;                         // how many of their changes
+  portion: number;                         // how many of their changes are taken at a time: as many as it does quickly
   sign?: Sign;
   since?: Version | undefined;             // what they have got, if they are too slow for all that happens
 }
@@ -70,10 +71,10 @@ interface Batch {
 const DAY = 86_400_000, SILENCE = 45_000, ALIVE = 15_000, MANY_RECORDS = 500, TOO_MANY_RECORDS = 20_000, MOST_REFUSED = 20;
 const WORDS = 1e6;                         // bytes that the words of a message may have. Bytes with them are counted apart
 const SIGN = 10_000;                       // and those with a sign
-const PORTION = 500, LARGE = 2e6;          // so many changes at a time, or so much memory
-const LONGEST = 200;                       // after so many milliseconds it is the turn of others
+const PORTION = 500, LARGE = 2e6;          // so many changes at a time at most, or so much memory
+const QUICK = 50, LONGEST = 200;           // milliseconds that a portion should take, and after which it is the turn of others
 const BUSY = 5000;                         // bytes that a millisecond counts: whoever keeps the room busy waits five times as long
-const NUMBER = 200;                        // bytes that it takes to remember whose a client number is
+const NUMBER = 200, REMEMBERED = 700;      // bytes that it takes to remember whose a client number is, and what words were formatted or deleted together
 
 export class Room<D> {
   readonly closed: Promise<unknown>;       // fulfilled when it is over: with an error, if that is why. It can be opened again then
@@ -180,6 +181,7 @@ export class Room<D> {
     for (const [person, ...clients] of people.list()) this.#bring(person, NUMBER * clients.length);
     for (const change of changes) this.#bring(people.of(change.client) ?? '', costOf(change));
     this.#editor = editorOf<D, unknown>(this.#options, document, { epoch, people, changes, client: SERVER, waits: false });
+    for (const [person, ...clients] of people.list()) this.#bring(person, this.#rememberedFor(clients));
     this.#own = stored.get(SERVER) ?? 0;
     this.#editor.on(({ origin }) => { if (origin !== 'remote') this.#takeOwn(); });
     if (this.#records > MANY_RECORDS) await this.#rewrite();
@@ -250,7 +252,7 @@ export class Room<D> {
   // is never an error: the worst that happens is that the connection is closed.
   join(connection: Connection, guest: Guest): void {
     const now = performance.now(), { seats } = { ...LIMITS, ...this.#options.limits };
-    const seat: Seat = { ...guest, connection, clients: new Set(), isIn: false, isExpected: true, heard: now, told: now, refused: 0 };
+    const seat: Seat = { ...guest, connection, clients: new Set(), isIn: false, isExpected: true, heard: now, told: now, refused: 0, portion: 10 };
     if (this.#state !== 'open' || [...this.#seats].filter(({ person }) => person === guest.person).length >= seats) return this.#close(seat);
     this.#seats.add(seat);
     connection.onmessage = (message) => {
@@ -412,11 +414,14 @@ export class Room<D> {
     for (const [i, change] of changes.entries()) {
       portion.push(change);
       size += costOf(change);
-      if (portion.length < PORTION && size < LARGE && i < changes.length - 1) continue;
-      const wait = this.#allowances.take(person, Math.max(0, size)) || (performance.now() - began > LONGEST ? LONGEST : 0);
+      if (portion.length < seat.portion && size < LARGE && i < changes.length - 1) continue;
+      const start = performance.now(), wait = this.#allowances.take(person, Math.max(0, size)) || (start - began > LONGEST ? LONGEST : 0);
       if (wait) return this.#say(seat, { wait });
       this.#takePortion(seat, portion);
       if (!this.#seats.has(seat)) return;
+      // What there is to do for a change does not show: it may be about every word of the document.
+      const share = QUICK / Math.max(performance.now() - start, 1);
+      seat.portion = Math.max(1, Math.min(PORTION, Math.floor(share < 1 ? portion.length * share : Math.max(seat.portion, portion.length * Math.min(share, 4)))));
       [portion, size] = [[], 0];
     }
   }
@@ -430,13 +435,14 @@ export class Room<D> {
       if (reason) refused.push({ change, reason });
       return !reason;
     });
-    const before = new Map(theirs.map(({ client }) => [client, history.known(client)])), used = [...before.keys()];
+    const before = new Map(theirs.map(({ client }) => [client, history.known(client)])), used = [...before.keys()], remembered = this.#rememberedFor(used);
     const isNew = new Set(used.filter((client) => this.#people.of(client) === undefined));
     for (const client of isNew) this.#people.add(client, person); // whoever judges it may ask
     refused.push(...this.#editor.merge(theirs));
     // The editor may have begun again with another history, if something was wrong with one.
     const taken = used.flatMap((client) => this.#history.by(client, before.get(client)!, Infinity));
     for (const change of taken) this.#bring(person, costOf(change));
+    this.#bring(person, Math.max(0, this.#rememberedFor(used) - remembered));
     for (const client of used) {
       if (this.#history.known(client)) clients.add(client);
       else if (isNew.has(client)) this.#people.remove(client);
@@ -451,6 +457,10 @@ export class Room<D> {
     this.#say(seat, { refused: refused.slice(0, 10).map(({ change: { client, seq }, reason }) => [Number(client) || 0, Number(seq) || 0, reason]) });
     if ((seat.refused += refused.length) > MOST_REFUSED) this.#close(seat);
     this.#options.refused?.(seat.person, refused);
+  }
+
+  #rememberedFor(clients: readonly number[]): number {
+    return clients.reduce((sum, client) => sum + REMEMBERED * this.#history.rememberedFor(client), 0);
   }
 
   #hasRoom(person: string, size: number): boolean {
@@ -561,5 +571,6 @@ export class Room<D> {
 const NOTHING = new Uint8Array();
 
 // What a change takes of the memory at most, whatever is in it (test/room.memory.ts). Of letters that are typed one behind the
-// other only the first is a change by itself.
-const costOf = ({ ops, typed = '', heard = [] }: Change): number => 1500 + sizeOf(ops) + 50 * typed.length + 150 * heard.length;
+// other only the first is a change by itself. Whatever is moved in a list gets another place, each for itself.
+const costOf = ({ ops, typed = '', heard = [] }: Change): number =>
+  1500 + sizeOf(ops) + 50 * typed.length + 150 * heard.length + ops.reduce((sum, op) => sum + ('move' in op ? 700 * opLength(op) : 0), 0);

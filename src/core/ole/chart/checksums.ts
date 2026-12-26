@@ -1,7 +1,7 @@
 // What Excel 2007 and later say of a look beside the records of a chart (newer.ts) counts for them only as long as a
 // checksum over those records is right (MS-XLS 2.5.236 and 2.5.268): a program that changes the records and does not know of
 // the rest leaves it behind. The sum is over a few of their fields, in an order and with sizes of its own.
-import { bytesOf, type Reader, type Writer } from '../biff/bytes.ts';
+import { bytesOf, Reader, type Writer } from '../biff/bytes.ts';
 import { checksum } from '../checksum.ts';
 import { records } from '../records.ts';
 import { NO_LINE } from './looks.ts';
@@ -86,21 +86,29 @@ export const shapeChecksum = (node: Node, of: number): number => checksum(shapeD
 
 // ---- text ----
 
-// Where the text of a node says how it looks: its own, or that of the whole chart.
-const PIXELS = 20 * 72 / 96;               // twips in one
-export function textData(text: Node | undefined, font: Uint8Array | undefined): Uint8Array {
+// How the text of a node is placed, which only some of them say: a text of its own does, an axis for its labels, and for the
+// legend and the whole chart it is nothing.
+function placeOfText(node: Node): readonly [turn: number, across: number, down: number] {
+  if (node.type === C.Text) {
+    const reader = node.data(), across = reader.u8(), down = reader.u8();
+    return [reader.skip(28).u16() & 0xff, across, down];
+  }
+  const tick = node.type === C.Axis ? inside(node, C.Tick)?.data() : undefined;
+  if (!tick) return [0, 0, 0];
+  const isAutomatic = (tick.skip(24).u16() & 0x20) !== 0;
+  return [tick.skip(2).u16() & 0xff, isAutomatic ? 0 : CENTERED, 0];
+}
+const CENTERED = 2, TRANSPARENT = 0x10d, WIDE = 1, ITALIC = 2;
+
+// `font` is the content of the record Font that the text has, and `color` what the number of its color stands for. That the
+// font is bold is only in its weight.
+export function textData(node: Node, font: Uint8Array, color: number): Uint8Array {
   return bytesOf((out) => {
-    if (font) {
-      const view = new DataView(font.buffer, font.byteOffset, font.length), height = view.getUint16(0, true), flags = view.getUint16(2, true);
-      const weight = view.getUint16(6, true), script = view.getUint16(8, true), [underline = 0, family = 0, charset = 0] = font.subarray(10, 13);
-      const count = font[14]!, wide = font[15]! & 1;
-      for (let i = 0; i < count; i++) out.u16(wide ? view.getUint16(16 + i * 2, true) : font[16 + i]!);
-      const bits = (weight > 400 ? 1 : 0) | (flags & 2) | (underline ? 4 : 0) | (flags & 0x10 ? 8 : 0) | (flags & 0x20 ? 16 : 0)
-        | (flags & 0x40 ? 32 : 0) | (flags & 0x80 ? 64 : 0) | (flags & 8 ? 128 : 0) | 0x100 | (height / PIXELS < 6 ? 0x200 : 0);
-      out.u32(height).u16(bits).u16(weight).u16(script).u8(underline).u8(family).u8(charset).u8(0).u32(view.getUint16(4, true));
-    }
-    if (!text) return;
-    const reader = text.data(), across = reader.u8(), down = reader.u8(), mode = reader.u16(), more = reader.skip(24).u16() >> 14;
-    out.u32(mode === 1 ? 0x10d : 0x20d).u8(reader.u16()).u32(across).u32(down).u8(more);
+    const reader = new Reader(font), height = reader.u16(), flags = reader.u16(), weight = reader.skip(2).u16(), script = reader.u16();
+    const underline = reader.u8(), family = reader.u8(), charset = reader.u8(), count = reader.skip(1).u8(), isWide = (reader.u8() & WIDE) !== 0;
+    for (let i = 0; i < count && reader.left; i++) out.u16(isWide ? reader.u16() : reader.u8());
+    const [turn, across, down] = placeOfText(node);
+    out.u32(height).u32(flags & ITALIC).u16(weight).u16(script).u8(underline).u8(family).u8(charset).u8(0).u32(color);
+    out.u32(TRANSPARENT).u8(turn).u32(across).u32(down).u8(0);
   });
 }

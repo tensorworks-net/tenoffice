@@ -112,12 +112,19 @@ export const slotOf = (run: ItemRun): ItemRun => (run.state?.slots ? (inForce(ru
 export const whereShown = (run: ItemRun): ItemRun | undefined =>
   (run.visible ? run : (run.state?.slots?.find(({ value }) => (value as ItemRun).visible)?.value as ItemRun | undefined));
 
-// What a run's state becomes with a format.
-export interface NextState {
-  from?: RunState | undefined;
-  birth?: readonly unknown[];
-  to?: RunState;
+// What becomes of the state of many runs is made once for each state there was. So those that were alike stay so and have one
+// for all of them: ten thousand rows, or every other word of a book.
+export function byState<T>(become: (state: RunState | undefined) => T): (state: RunState | undefined) => T {
+  const known = new Map<RunState | undefined, { readonly it: T }>();
+  return (state) => {
+    let next = known.get(state);
+    if (!next) known.set(state, (next = { it: become(state) }));
+    return next.it;
+  };
 }
+
+// With a format: the states of runs that were in one, and what these looked like before.
+export type NextStates = Map<RunState | undefined, { readonly birth: readonly unknown[]; readonly to: RunState }>;
 
 const keysOf = ({ props = {}, paragraph = {} }: FormatOp, look: Look): string[] =>
   [...Object.keys(props), ...(look.paragraph ? Object.keys(paragraph).map((key) => `¶${key}`) : [])];
@@ -136,21 +143,22 @@ export function withFormat(state: RunState | undefined, look: Look, { by, id, op
   return { ...state, formats, unshown: [...(state?.unshown ?? []), ...keys] };
 }
 
-// Gives the formatting in force that the document does not show yet of one run after another, which is shown from then on. Those that
-// were in the same state stay so.
+// Gives the formatting in force that the document does not show yet of one run after another, which is shown from then on.
 export function unshownFormats(): (run: ItemRun) => Formatting | undefined {
-  let from: RunState | undefined, to: RunState | undefined, formats: Formatting | undefined;
+  const shown = byState(({ unshown = [], ...state } = {}) => ({ state, formats: formattingOf(unshown.map((key) => [key, inForce(state.formats!.get(key)!).value])) }));
   return (run) => {
     if (!run.state?.unshown) return undefined;
-    if (run.state !== from) {
-      const { unshown = [], ...state } = (from = run.state);
-      to = state;
-      formats = formattingOf(unshown.map((key) => [key, inForce(state.formats!.get(key)!).value]));
-    }
-    run.state = to;
+    const { state, formats } = shown(run.state);
+    run.state = state;
     return formats;
   };
 }
+
+// That a format is on or off now has to be shown wherever it is. Nothing if it is not there.
+export const withUnshown = (target: Applied) => byState((state): RunState | undefined => {
+  const keys = [...(state?.formats ?? [])].filter(([, entries]) => entries.some(({ by }) => by === target)).map(([key]) => key);
+  return keys.length ? { ...state, unshown: [...(state?.unshown ?? []), ...keys] } : undefined;
+});
 
 export function formattingOf(values: Iterable<readonly [key: string, value: unknown]>): Formatting {
   const props: Record<string, unknown> = {}, paragraph: Record<string, unknown> = {};

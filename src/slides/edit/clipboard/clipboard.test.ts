@@ -133,7 +133,7 @@ test('drawings for a text or a sheet say themselves what they take from the slid
   expect(first).toMatchObject({ type: 'shape', frame: { width: expect.any(Number) }, listStyle: { levels: { 0: { character: { size: 44, font: { latin: '+mj-lt' } } } } } });
   expect(second).toMatchObject({ listStyle: { levels: { 0: { character: { size: 18 } } } } });
   expect([first!.placeholder, second!.link, third!.type, Object.keys(media)]).toEqual([undefined, undefined, 'picture', ['p']]);
-  expect(sharedDrawings(copyDrawings({ ...start, slides: [{ ...start.slides[0]!, shapes: [table(2, 2, { x: 0, y: 0, width: 100, height: 50 }) as Drawing] }] }, at(0))!)).toBeUndefined();
+  expect(sharedDrawings(copyDrawings({ ...start, slides: [{ ...start.slides[0]!, shapes: [{ ...table(2, 2, { x: 0, y: 0, width: 100, height: 50 }), id: '9' }] }] }, at(0))!)).toBeUndefined();
 });
 
 test('drawings from a sheet come into the middle of the slide, with their files', () => {

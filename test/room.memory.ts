@@ -35,6 +35,15 @@ const WAYS: Readonly<Record<string, (i: number, editor: Editor<Page>) => Op | un
   'objects with one key': () => put(Array.from({ length: 1000 }, (_, i) => ({ x: i }))),
   'long texts': (i) => put(String(i).padEnd(10_000, 'é')),
   'files': (i) => ({ path: ['props', `file${i}`], set: new Uint8Array(1e6) }),
+  'everything deleted and brought back, in ten thousand pieces': (i, editor) => {
+    if (!i) return body(...Array.from({ length: LENGTH / 2 }, (_, i) => [{ retain: 1 }, { retain: 1, props: { size: i } }]).flat());
+    if (i % 2) return body({ delete: LENGTH });
+    editor.undo();
+    return undefined;
+  },
+  'ten thousand words that all look different, formatted again and again': (i) =>
+    i ? body({ retain: LENGTH, props: { size: i } }) : body(...Array.from({ length: LENGTH / 2 }, (_, i) => [{ retain: 1 }, { retain: 1, props: { size: i } }]).flat()),
+  'a thousand items moved to and fro': (i) => (i ? { path: ['list'], move: 0, count: 1000, to: i % 2 ? 1000 : 0 } : put(...Array.from({ length: 2000 }, (_, i) => i))),
   'undone and done again': (i, editor) => {
     if (!i) return put('x');
     if (i % 2) editor.undo(); else editor.redo();

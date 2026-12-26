@@ -59,6 +59,17 @@ test('a copy goes its own way', () => {
   expect([axis.start(10), copy.start(10)]).toEqual([100, 117]);
 });
 
+test('neither a copy nor the one it was made from changes the other, however often each is measured', () => {
+  const axis = some();
+  axis.resize(100, 12);
+  const copy = axis.copy();
+  axis.resize(101, 14);
+  copy.resize(100, 16);
+  copy.resize(101, 18);
+  axis.resize(100, 20);
+  expect([axis, copy].map((one) => [one.size(100), one.size(101), one.start(102) - one.start(100)])).toEqual([[20, 14, 34], [16, 18, 34]]);
+});
+
 test('is of sizes that can be added up, whatever a file says', () => {
   const axis = axisOf(1000, 10, [[1, 1, 1e300], [3, 1, -50], [5, 1, Number.NaN]]);
   expect(axis.start(3) - axis.start(2)).toBe(10);

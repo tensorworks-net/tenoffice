@@ -26,8 +26,8 @@ import { Inbox, type Piece } from './inbox.ts';
 import { Names } from './names.ts';
 import { BASE, type Id, type IdRange, type Sequence } from './sequence.ts';
 import {
-  addEntry, birthOf, elementOf, inForce, Marks, sequenceOf, slotOf, START, unshownFormats, whereShown, withFormat,
-  type DeleteOp, type Entry, type FormatOp, type Holder, type InsertOp, type ItemRun, type Mark, type NextState,
+  addEntry, birthOf, byState, elementOf, inForce, Marks, sequenceOf, slotOf, START, unshownFormats, whereShown, withFormat, withUnshown,
+  type DeleteOp, type Entry, type FormatOp, type Holder, type InsertOp, type ItemRun, type Mark, type NextStates,
   type Order, type Register, type RunState, type SetOp, type SlotOp,
 } from './state.ts';
 import { translate, type Source } from './translate.ts';
@@ -460,9 +460,13 @@ export class Replica<D> {
   }
 
   #delete(by: Applied, { sequence, moved }: Order, op: DeleteOp): void {
+    const deleted = byState((state): RunState => {
+      this.#history.remember(by.client, 1);
+      return { ...state, deletedBy: [...(state?.deletedBy ?? []), by] };
+    });
     for (const range of op.delete) {
       for (const run of sequence.covering(range)) {
-        run.state = { ...run.state, deletedBy: [...(run.state?.deletedBy ?? []), by] };
+        run.state = deleted(run.state);
         this.#touch(sequence, moved, run);
       }
     }
@@ -495,12 +499,11 @@ export class Replica<D> {
   #format(by: Applied, id: Id, order: Order, op: FormatOp): void {
     const mark: Mark = { by, id, op };
     order.marks.add(mark);
-    const content = this.#contentOf(order), next: NextState = {};
+    const content = this.#contentOf(order), next: NextStates = new Map();
     for (const { run, index } of order.sequence.between(op.format)) this.#addFormat(order, run, mark, content(run, index), next);
   }
 
-  // `next` is what the run before this one got: ten thousand rows that were alike before are alike afterwards.
-  #addFormat({ sequence, elements }: Order, run: ItemRun, mark: Mark, content: unknown, next: NextState = {}): void {
+  #addFormat({ sequence, elements }: Order, run: ItemRun, mark: Mark, content: unknown, next: NextStates = new Map()): void {
     // What it looked like before anyone formatted it has to be remembered for each property, so a run is divided where
     // that differs, and where only a part of it is paragraph marks.
     const { state } = run, pieces = elements.pieces(content), birth = (piece: Look): readonly unknown[] => birthOf(state, piece, mark.op);
@@ -512,12 +515,12 @@ export class Replica<D> {
       const part = rest;
       if (length < part.length) rest = sequence.split(part, length);
       if (!before.length) continue;
-      if (!next.birth || next.from !== state || !equal(next.birth, before)) {
-        next.from = state;
-        next.birth = before;
-        next.to = withFormat(state, piece, mark);
+      let becomes = next.get(state);
+      if (!becomes || !equal(becomes.birth, before)) {
+        next.set(state, (becomes = { birth: before, to: withFormat(state, piece, mark) }));
+        this.#history.remember(mark.by.client, before.length);
       }
-      part.state = next.to;
+      part.state = becomes.to;
       sequence.touch(part);
     }
   }
@@ -544,17 +547,11 @@ export class Replica<D> {
         const order = this.#order(op.object), { sequence, moved } = order;
         this.#behind.add(order);
         if ('format' in op) {
-          let from: RunState | undefined, to: RunState | undefined; // one after another they are often alike
+          const becomes = withUnshown(target);
           for (const { run } of sequence.between(op.format)) {
-            const { state } = run;
-            if (!state?.formats) continue;
-            if (state !== from) {
-              const keys = [...state.formats].filter(([, entries]) => entries.some(({ by }) => by === target)).map(([key]) => key);
-              from = state;
-              to = keys.length ? { ...state, unshown: [...(state.unshown ?? []), ...keys] } : undefined;
-            }
-            if (!to) continue;
-            run.state = to;
+            const state = becomes(run.state);
+            if (!state) continue;
+            run.state = state;
             sequence.touch(run);
           }
           continue;

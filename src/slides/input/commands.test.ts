@@ -10,6 +10,7 @@ import { insertRows, move, shape, table, textBox } from '../../core/drawing/edit
 import { pointByPoint } from '../../core/drawing/edit/pointer/modes/index.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
 import { painters } from '../../core/drawing/paint/testing.ts';
+import { DRAWINGS_TYPE } from '../../core/edit/clipboard.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { encodePng } from '../../core/image/png.ts';
 import { typeText, caret as caretAt, type TextSelection } from '../../core/text/edit/index.ts';
@@ -537,4 +538,16 @@ test('nothing breaks when what somebody works in is taken away', () => {
   me.other(() => ({ ops: [{ path: ['slides', 0, 'shapes'], at: 0, remove: 1, insert: [] }] }));
   writing();
   expect(me.document.slides[0]!.shapes).toEqual([]);
+});
+
+test('drawings are copied for texts and sheets too, and come from there', async () => {
+  const me = at(on(box('2', 100, 100, 'one')));
+  me.click([102, 102]);
+  me.press({ does: 'escape' });
+  me.click([102, 102]);
+  const { [DRAWINGS_TYPE]: shared = '' } = (await me.copy())!;
+  await me.paste({ [DRAWINGS_TYPE]: shared });
+  expect([me.selected, me.text(1), me.document.slides[0]!.shapes[1]!.frame!.x]).toEqual(['1', 'one', 480 - me.document.slides[0]!.shapes[1]!.frame!.width / 2]);
+  await me.paste({ [DRAWINGS_TYPE]: shared.replace('"width"', '"wide"'), 'text/plain': 'two' }); // which is no drawing
+  expect(me.text(2)).toBe('two');
 });

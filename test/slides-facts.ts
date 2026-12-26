@@ -273,7 +273,9 @@ class Looks {
   }
 
   chart(chart: Chart): unknown {
-    const { workbook: _, parts: __, styleSheet: ___, axes, plots, series, ...rest } = chart, plot = new Map(plots.map(({ id }, i) => [id, i])), axis = new Map(axes.map(({ id }, i) => [id, i]));
+    // Plots and their axes in the order in which the series need them, for files have them in others.
+    const { workbook: _, parts: __, styleSheet: ___, series, ...rest } = chart, plots = arranged(chart.plots, series.map(({ plot }) => plot)), axes = arranged(chart.axes, plots.flatMap(({ axes = [] }) => axes));
+    const plot = new Map(plots.map(({ id }, i) => [id, i])), axis = new Map(axes.map(({ id }, i) => [id, i]));
     const bare = (value: unknown): unknown => {
       if (typeof value !== 'object' || value === null) return value;
       if (Array.isArray(value)) return value.map(bare);
@@ -285,6 +287,11 @@ class Looks {
     }));
   }
 }
+
+const arranged = <T extends { readonly id: unknown }>(all: readonly T[], ids: readonly unknown[]): readonly T[] => {
+  const place = (own: T): number => { const at = ids.indexOf(own.id); return at < 0 ? ids.length : at; };
+  return [...all].sort((a, b) => place(a) - place(b));
+};
 
 // OpenDocument has the lines as high as a font says, all others as PowerPoint does: that is no difference here.
 const asWritten = (own: TableFrame): TableFrame => ({

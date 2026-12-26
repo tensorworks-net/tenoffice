@@ -15,7 +15,7 @@ import { deleteSelection, typeText } from '../edit/text.ts';
 import type { WordLayout } from '../layout/layout.ts';
 import { lineEdges, lineStarts } from '../layout/positions.ts';
 import type { WordDocument } from '../model.ts';
-import { moveTo, pointTo, sideOf } from './moving.ts';
+import { areaOf, moveTo, pointTo, sideOf } from './moving.ts';
 import type { WordPointer } from './pointer.ts';
 import { isDrawn, textAt, type WordSelection } from './selection.ts';
 
@@ -64,6 +64,8 @@ export function wordCommands({ editor, layout, pointAt }: WordInputOptions, draw
       copied = (document, selection) => { const fragment = copy(document, selection); return fragment && write(fragment); };
     }).catch(() => { copying = undefined; });
   };
+  let sharing: typeof import('../edit/clipboard/drawings.ts') | undefined; // loaded for drawings, which slides and sheets take as well
+  const loadSharing = (): void => { if (!sharing) import('../edit/clipboard/drawings.ts').then((all) => { sharing = all; }).catch(() => {}); };
 
   // Writing while a drawing is selected is writing in it.
   const typeIn = (document: WordDocument, selection: DrawingSelection, text: string): TextEdit | undefined => {
@@ -75,7 +77,7 @@ export function wordCommands({ editor, layout, pointAt }: WordInputOptions, draw
     field(document, selection) {
       if (!drawn.pointer && needsPainters(document, {})) drawn.load().catch(() => {}); // there are drawings, or something as rare
       if (isDrawn(selection) || !isCaret(selection)) loadCopy();
-      if (isDrawn(selection)) return NO_TEXT;
+      if (isDrawn(selection)) { loadSharing(); return NO_TEXT; }
       // Of a layout that is not up to date yet nobody knows where the lines end.
       return fieldOf(document, selection, undefined, layout().document === document ? (path, from, to) => lineStarts(layout(), path, from, to) : undefined);
     },
@@ -118,7 +120,10 @@ export function wordCommands({ editor, layout, pointAt }: WordInputOptions, draw
     grabs: (document, selection, at) => drawn.pointer?.grabs(document, selection, pointAt(at)) ?? false,
     pinch: (document, selection, { phase, from, to }) => drawn.pointer?.pinch(document, selection, phase, from.map(pointAt), to.map(pointAt)),
     cancel: (_, selection) => (drawn.pointer?.drawings.cancel() ? moved(selection && { ...selection }) : undefined),
-    copy: (document, selection) => copied?.(document, textAt(selection, 1)),
+    copy(document, selection) {
+      const all = copied?.(document, textAt(selection, 1));
+      return all && sharing && isDrawn(selection) ? sharing.shareDrawings(all, document, selection, (path) => areaOf(layout(), path)?.matrix.slice(4) as [number, number] | undefined) : all;
+    },
     async paste(clipboard, files) {
       const picture = files.find(({ type }) => type.startsWith('image/'));
       if (picture && !clipboard['text/html'] && !clipboard['text/rtf']) {
@@ -126,7 +131,13 @@ export function wordCommands({ editor, layout, pointAt }: WordInputOptions, draw
         const media = pictureFrom(new Uint8Array(await picture.arrayBuffer()), picture.type, picture.name);
         return (document, selection) => insertPicture(document, textAt(selection), media);
       }
-      const [{ fromClipboard }, { paste }] = await Promise.all([import('../edit/clipboard/exchange.ts'), import('../edit/clipboard/paste.ts')]), fragment = await fromClipboard(clipboard);
+      const [{ fromClipboard, isOwn }, { paste }] = await Promise.all([import('../edit/clipboard/exchange.ts'), import('../edit/clipboard/paste.ts')]);
+      const clip = isOwn(clipboard) ? undefined : await (await import('../../core/edit/clipboard.ts')).drawingsFrom(clipboard);
+      if (clip) {
+        const { pasteDrawings } = await import('../edit/clipboard/drawings.ts');
+        return (document, selection) => pasteDrawings(document, textAt(selection), clip);
+      }
+      const fragment = await fromClipboard(clipboard);
       return fragment === undefined ? undefined : (document, selection) => paste(document, textAt(selection), fragment);
     },
   };

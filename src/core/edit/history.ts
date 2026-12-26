@@ -37,6 +37,7 @@ interface Person {
   readonly told: Map<number, number>;      // how many changes of somebody else they last said they knew
   knows: Known;                            // that, and what it implies
   known: number;                           // how many of theirs are here
+  remembered: number;
 }
 type News = readonly [client: number, count: number];
 
@@ -60,7 +61,7 @@ export class History {
 
   #person(client: number): Person {
     let person = this.#people.get(client);
-    if (!person) this.#people.set(client, (person = { index: this.#people.size, entries: [], told: new Map(), knows: NOTHING, known: 0 }));
+    if (!person) this.#people.set(client, (person = { index: this.#people.size, entries: [], told: new Map(), knows: NOTHING, known: 0, remembered: 0 }));
     return person;
   }
 
@@ -68,6 +69,16 @@ export class History {
     const version: Record<number, number> = {};
     for (const [client, { known }] of this.#people) version[client] = known;
     return version;
+  }
+
+  // What had to be remembered on account of someone's changes beside what is in them: a small one can delete or format thousands
+  // of words that have nothing else in common. A room does not let one person fill its memory with that.
+  remember(client: number, count: number): void {
+    this.#person(client).remembered += count;
+  }
+
+  rememberedFor(client: number): number {
+    return this.#people.get(client)?.remembered ?? 0;
   }
 
   // How many changes of someone are here.

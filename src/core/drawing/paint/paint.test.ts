@@ -109,7 +109,13 @@ test('text shrinks until it fits, or the shape grows', () => {
   expect(block.height).toBeLessThanOrEqual(room.height + 0.5);
   const grown = grownFrame(long, environment)!;
   expect(grown.y + grown.height).toBeCloseTo(50);
-  expect(textLayout(long, environment, grown)!.block.height).toBeCloseTo(grown.height - 7.2);
+  expect(textLayout(long, environment, grown)!.block.height).toBeLessThan(grown.height - 7.2);
+});
+test('a shape grows to the height that PowerPoint gives it', () => { // which files have as 369332 and 646331 EMU
+  const paragraphs: DrawingEnvironment['paragraphs'] = (text, { box }) => shapeParagraphs(text, { styles: [asListStyle({ size: 18 })], box }, environment)
+    .map(({ paragraph, ...rest }) => ({ ...rest, paragraph: { ...paragraph, compatibility: { lineHeight: 'slides' } } }));
+  const heights = ['a', 'a\nb'].map((text) => Math.round(grownFrame(shape({ text: richText(text) }), { ...environment, paragraphs })!.height * 12700));
+  expect(heights).toEqual([369332, 646331]);
 });
 
 test('arrowheads take the place of the end of the line', () => {

@@ -19,13 +19,15 @@ interface Sizes {
 export class Axis {
   readonly count: number;
   readonly #sizes: Sizes;
-  readonly #changes: Map<number, Float64Array>; // by block: how much larger its lines are than `#sizes` says. The lists are never changed
+  readonly #changes: Map<number, Float64Array>; // by block: how much larger its lines are than `#sizes` says
+  readonly #own = new Set<number>();       // blocks whose list no copy of this axis has: it can be changed in place
   readonly #sums: Float64Array;            // the changes of whole blocks, as a binary indexed tree
 
   constructor(sizes: Sizes, changes?: Axis) { // to make one: axisOf
     this.count = sizes.from.at(-1)!;
     this.#sizes = sizes;
     this.#changes = new Map(changes ? changes.#changes : []);
+    changes?.#own.clear();
     this.#sums = changes ? changes.#sums.slice() : new Float64Array(Math.ceil(this.count / BLOCK) + 1);
   }
 
@@ -102,9 +104,11 @@ export class Axis {
   resize(index: number, size: number): boolean {
     const change = size - this.size(index);
     if (Math.abs(change) < 1e-6) return false;
-    const block = Math.floor(index / BLOCK), changes = this.#changes.get(block)?.slice() ?? new Float64Array(BLOCK);
+    const block = Math.floor(index / BLOCK), known = this.#changes.get(block);
+    const changes = known && this.#own.has(block) ? known : known?.slice() ?? new Float64Array(BLOCK);
     changes[index % BLOCK]! += change;
     this.#changes.set(block, changes);
+    this.#own.add(block);
     for (let i = block + 1; i < this.#sums.length; i += i & -i) this.#sums[i]! += change;
     return true;
   }

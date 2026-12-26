@@ -46,10 +46,13 @@ function bytesOf(text: string): Uint8Array {
   return bytes;
 }
 
+const ownOf = (data: Clipboard): string | undefined => data[FRAGMENT_TYPE] ?? (copied && data['text/html']?.includes(copied.mark) ? copied.fragment : undefined);
+export const isOwn = (data: Clipboard): boolean => ownOf(data) !== undefined; // copied from a Word document here
+
 // Our own if it is there, and else what tells most. The readers are loaded when there is something for them. By then the
 // document may be another one, so what comes out is for `paste`, with the document and the selection of that moment.
 export async function fromClipboard(data: Clipboard, mode?: PasteMode): Promise<WordDocument | string | undefined> {
-  const html = data['text/html'], own = data[FRAGMENT_TYPE] ?? (copied && html?.includes(copied.mark) ? copied.fragment : undefined), rtf = data['text/rtf'] ?? data['application/rtf'], text = data['text/plain'];
+  const html = data['text/html'], own = ownOf(data), rtf = data['text/rtf'] ?? data['application/rtf'], text = data['text/plain'];
   if (mode === 'text' && text !== undefined) return text;
   const fragment = own ? (await import('./read.ts')).readFragment(own) : undefined;
   if (fragment) return fragment;
