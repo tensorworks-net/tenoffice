@@ -4,14 +4,20 @@ import { createWorkbook } from '../create.ts';
 import { environment } from '../layout/testing.ts';
 import { chosenDays } from '../pivots/sliced.ts';
 import type { SlicedPivot, Workbook } from '../model.ts';
-import { refreshAllPivots, createPivot } from '../pivots/edit.ts';
+import { changePivot, createPivot, refreshAllPivots } from '../pivots/edit.ts';
+import { parseRange } from '../refs.ts';
+import { clear } from './clear.ts';
 import { clearFilter, filterColumn } from './filter.ts';
 import { enterValue } from './enter.ts';
+import { moveCells } from './move.ts';
 import { protectSheet } from './page.ts';
 import { select } from './selection.ts';
 import {
   changeSlicer, connectionsOf, connectSlicer, insertSlicers, insertTimelines, removeSlicers, setSlicer, slicerFields, type SlicerChoice,
 } from './slicers.ts';
+import { deleteSheets, duplicateSheet } from './sheets.ts';
+import { deleteLines, insertLines } from './structure.ts';
+import { convertToRange, resizeTable } from './tables.ts';
 
 const ROWS = [
   ['North', 'Tea', '2026-01-10', 10], ['South', 'Tea', '2026-01-20', 20], ['North', 'Coffee', '2026-02-05', 30], ['South', undefined, '2027-02-11', 40],
@@ -164,4 +170,43 @@ test('filters of the table beside a slicer count for its buttons', () => {
   const made = inTable(['Region']), at = select(0, 'A2'), filtered = applyAll(made, filterColumn(made, at, 1, { type: 'values', values: ['Coffee'] }).ops);
   expect(hiddenRows(press(filtered, 0, 0, { does: 'choose', text: 'South' }))).toEqual([2, 3, 4, 5]);
   expect(hiddenRows(applyAll(filtered, clearFilter(filtered, at).ops))).toEqual([]);
+});
+
+// ---- what happens around them ----
+
+const columnsOf = ({ sheets }: Workbook): unknown[] => sheets.flatMap(({ drawings = [] }) => drawings.map(({ slicer }) => slicer?.items.from === 'table' && slicer.items.column));
+
+test('a slicer keeps its column when others come and go, and goes with it or with the table', () => {
+  const made = inTable(['Region', 'Date']), after = (command: (workbook: Workbook) => { readonly ops: Parameters<typeof applyAll>[1] }): unknown[] => columnsOf(applyAll(made, command(made).ops));
+  expect(columnsOf(made)).toEqual([0, 2]);
+  expect(after((book) => insertLines(book, select(0, 'B1'), 'columns'))).toEqual([0, 3]);
+  expect(after((book) => insertLines(book, select(0, 'A1'), 'rows'))).toEqual([0, 2]);
+  expect(after((book) => deleteLines(book, select(0, 'A1'), 'columns'))).toEqual([1]);
+  expect(after((book) => resizeTable(book, select(0, 'B2'), parseRange('B1:D5')!))).toEqual([1]);
+  expect(after((book) => resizeTable(book, select(0, 'B2'), parseRange('A1:B5')!))).toEqual([0]);
+  expect(after((book) => convertToRange(book, select(0, 'B2')))).toEqual([]);
+  expect(after((book) => clear(book, select(0, 'A1:D5'), 'all'))).toEqual([]);
+  expect(after((book) => moveCells(book, select(0, 'A1:D5'), select(0, 'A9')))).toEqual([0, 2]);
+});
+
+test('a slicer on another sheet goes when that of the table does', () => {
+  const [sheet, other] = inTable(['Region']).sheets, { drawings, ...rest } = sheet!, apart = { ...data, sheets: [rest, { ...other!, drawings: drawings! }] };
+  expect(columnsOf(applyAll(apart, deleteSheets(apart, select(0, 'A1')).ops))).toEqual([]);
+  expect(columnsOf(applyAll(apart, insertLines(apart, select(0, 'A1'), 'columns').ops))).toEqual([0]);
+});
+
+test('the copy of a sheet has slicers of its own', () => {
+  const made = applyAll(inTable(['Region']), duplicateSheet(inTable(['Region']), select(0, 'A1')).ops), own = press(made, 1, 0, { does: 'choose', text: 'North' });
+  expect(hiddenRows(own)).toEqual([]);
+  expect(own.sheets[1]!.tables![0]!.filter!.columns).toHaveProperty('0');
+  const pivot = inPivot(pivoted, ['Item']), copied = applyAll(pivot, duplicateSheet(pivot, select(1, 'A1')).ops), tea = press(copied, 2, 0, { does: 'choose', text: 'Tea' });
+  expect(cellsIn(tea, 0)).toEqual(cellsIn(pivoted, 0));
+  expect(cellsIn({ ...tea, sheets: tea.sheets.slice(1) }, 0).at(-1)).toBe(30);
+});
+
+test('a pivot table with slicers can be changed and called something else', () => {
+  const tea = press(inPivot(pivoted, ['Item']), 1, 0, { does: 'choose', text: 'Tea' });
+  const changed = applyAll(tea, changePivot(tea, select(1, 'A4'), { name: 'Totals', rows: ['Region'] }, context).ops);
+  expect(cellsIn(changed, 0)).toEqual(['Row Labels', 'Sum of Price', 'North', 10, 'South', 20, 'Grand Total', 30]);
+  expect(cellsIn(press(changed, 1, 0, { does: 'clear' }), 0).at(-1)).toBe(100);
 });

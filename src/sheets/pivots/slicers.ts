@@ -89,3 +89,8 @@ export function withoutGone(pivot: PivotTable, cache: PivotCache, filtered: Read
   }));
   return { ...pivot, fields };
 }
+
+// Slicers know their tables by name.
+export const renamedIn = (workbook: Workbook, sheet: string, from: string, to: string): Op[] =>
+  slicersIn(workbook).flatMap(({ sheet: index, item, slicer: { items } }): Op[] => (items.from === 'table' ? [] : (items.pivots ?? []).flatMap((pivot, i) =>
+    (pivot.sheet === sheet && pivot.name === from ? [{ path: ['sheets', index, 'drawings', item, 'slicer', 'items', 'pivots', i, 'name'], set: to }] : []))));

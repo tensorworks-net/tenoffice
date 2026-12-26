@@ -82,10 +82,12 @@ export const showSheets: Show<Workbook, WorkbookSelection> = async (parent, edit
       soon();
     },
   });
-  // What is calculated from what somebody has changed, whoever that was. Some functions have to be loaded first.
+  // What is calculated from what somebody has changed, whoever that was: first what is in sight. Some functions have to be loaded first.
+  calculation.sight = () => (window ?? look()).panes.map(({ cells }) => ({ sheet: input.sheet, ...cells }));
+  const show = (): void => { tiles.refresh(); soon(); };
   const deaf = editor.on(({ document, ops }) => {
     calculation.update(document, ops);
-    void calculation.finish().then(() => { tiles.refresh(); soon(); });
+    void calculation.finish(undefined, show).then(show);
   });
   const stop = input.listen(all), quiet = presence?.subscribe(soon), watch = new ResizeObserver(soon);
   view.addEventListener('scroll', soon);

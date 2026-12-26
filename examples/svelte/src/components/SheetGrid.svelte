@@ -46,9 +46,11 @@
       ({ caret } = input);
     },
   });
+  cells.sight = () => window.panes.map(({ cells }) => ({ sheet: index, ...cells })); // these are calculated first, and shown before the rest is
+  const show = () => { painted.tiles.refresh(); painted = { ...painted }; };
   editor.on(({ document, ops }) => {
     cells.update(document, ops);
-    void cells.finish().then(() => { painted.tiles.refresh(); painted = { ...painted }; });
+    void cells.finish(undefined, show).then(show);
   });
 
   const place = $derived(visibleParts(window, cell)[0]?.rect);

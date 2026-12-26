@@ -122,9 +122,9 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | --- | --- | --- |
 | (the package itself) | 21 | open, save, print and show pages of anything; the rest is loaded for what a file turns out to be |
 | `/word`, `/sheets`, `/slides` | 99, 92, 86 | open, make and save one kind of document |
-| `/word/layout` | 129 | pages of a document, and what is where on them |
-| `/word/edit` | 107 | commands on text; those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
-| `/word/input` | 159 | keys, pointer, input methods and clipboard |
+| `/word/layout` | 133 | pages of a document, and what is where on them |
+| `/word/edit` | 112 | commands on text; those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
+| `/word/input` | 189 | keys, pointer, input methods and clipboard, and pages that scroll; 133 of it is `/word/layout`, which a page that shows documents has already |
 | `/sheets/layout` | 164 | the window of a sheet, and its pages on paper |
 | `/sheets/edit` | 250 | commands on cells, rows, tables, charts and pivot tables |
 | `/sheets/input` | 92 | keys, writing in cells, pointer and clipboard |

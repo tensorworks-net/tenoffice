@@ -9,6 +9,7 @@ import { Package } from '../../core/package/opc.ts';
 import { xml } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { Note, WordDocument } from '../model.ts';
+import { withPlainLevels } from '../resolve/levels.ts';
 import { writeBackground } from './background.ts';
 import { writeContext, type WriteContext } from './context.ts';
 import { writeFonts } from './fonts.ts';

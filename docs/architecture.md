@@ -349,7 +349,7 @@ Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store c
 - **Equations** are written where they stand: a selection says with `equation` where in one the caret is, and `Equations` of `core/math/edit/insert.ts` does what is typed there for all
   three inputs. `input.run(input.newEquation)` begins one, and `input.run(input.onEquation(insertStructure(…)))` is for a button on the one that is written in.
 - **In order.** Pasting and the first equation take a moment, for something is read or loaded. `Commands.ready` says what somebody who writes at a place has to wait for, and until then
-  keys wait in the order in which they were pressed (`core/text/edit/input/order.ts`). The pointer does not: it is aimed at what can be seen.
+  keys, copying and cutting wait in the order in which they came (`core/text/edit/input/order.ts`). The pointer does not: it is aimed at what can be seen.
 - **For those who do not see it** the canvas says nothing. `…/layout/access` makes of a page a tree of plain data (headings, lists, tables,
   descriptions, equations in words, and where each is on the page and in the document), and the `AccessLayer` of `core/access` keeps
   unseen elements of it above the canvas, touching only what has changed: for screen readers that wander about, fingers, the browser's

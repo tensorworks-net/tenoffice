@@ -258,7 +258,7 @@ class TableWriter {
         ...(subtotals?.length === 0 && { defaultSubtotal: '0' }),
         ...Object.fromEntries(SUBTOTALS.filter(({ summary }) => subtotals?.includes(summary)).map((one) => [one.attribute, '1'])),
       },
-      list('x:items', items.length ? [...items, ...(axis ? totals.map((t) => xml('x:item', { t })) : [])] : []),
+      list('x:items', items.length ? [...items, ...totals.map((t) => xml('x:item', { t }))] : []),
       sortBy !== undefined && this.#sort(kept, sortBy),
       withExtension(kept, EXTENSIONS.field, 'fillDownLabels', repeat ? '1' : undefined),
     );

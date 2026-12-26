@@ -8,7 +8,7 @@ import { sniff } from '../../core/package/sniff.ts';
 import { child, parseXml } from '../../core/package/xml.ts';
 import { omit, textsIn } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
-import { embedded, embeds, paragraph, type Block, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { embedded, embeds, isParagraph, paragraph, type Block, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { onlyNeeded, rewrite } from '../edit/clipboard/content.ts';
 import { Host } from '../edit/clipboard/host.ts';
 import { allowedAt } from '../edit/clipboard/paste.ts';
@@ -62,12 +62,12 @@ function anchorOf({ xml }: RawEmbed): { readonly name: string; readonly keepLook
 
 interface Kind {
   readonly read: (data: Uint8Array, options: ReadOptions, within: Within) => Promise<WordDocument>;
-  readonly look?: 'plain' | 'typewriter'; // what Word says of the text itself, because the styles here say something else
+  readonly look?: 'word' | 'plain' | 'typewriter'; // what Word says of the text itself, because the styles here say something else
 }
 interface Source { readonly document: WordDocument; readonly look: Kind['look']; readonly size: number } // in paragraphs and tables
 
-const WORD: Kind = { read: async (data, options, within) => (await import('./read.ts')).read(data, options, within) };
-const XML_2003: Kind = { read: async (data, options) => (await import('../wordml/read.ts')).read(data, options) };
+const WORD: Kind = { read: async (data, options, within) => (await import('./read.ts')).read(data, options, within), look: 'word' };
+const XML_2003: Kind = { read: async (data, options) => (await import('../wordml/read.ts')).read(data, options), look: 'word' };
 const HTML: Kind = { read: async (data, options) => (await import('../html/read.ts')).read(data, options), look: 'plain' };
 const RTF: Kind = { read: async (data, options) => (await import('../rtf/read.ts')).read(data, options), look: 'plain' };
 // Word takes CR and LF for a paragraph each, and has an empty one after the last (its PDF of word-imported-text.docx).
@@ -104,41 +104,55 @@ async function readSource({ type, data }: { readonly type: string; readonly data
 
 // ---- how they look ----
 
-// Pages and RTF do not know of the usual style here. What theirs says otherwise, Word says of each paragraph that has it,
-// and in the styles that come along and are based on it.
+// Pages and RTF do not know of the usual style here, and in a Word document those that are called the same may look otherwise. What
+// theirs says otherwise, Word says of each paragraph that has it, and in the styles that come along and are based on it. Seen in its
+// PDFs of word-imported-styles.docx and word-stops-imported.docx: it leaves out text that has a style of its own and the last mark,
+// and a document of several sections, which takes on the look of the one that it comes into.
 function withLook({ document: source, look }: Source, document: WordDocument): WordDocument {
-  if (!look) return source;
-  const { character, paragraph } = look === 'plain' ? differenceOf(source, document) : { character: { font: TYPEWRITER }, paragraph: NONE };
-  const { chain } = styleSheet(source), known = new WeakMap<CharacterProps, CharacterProps>();
-  const isUsual = (style: string | undefined): boolean => style === undefined || entryOf(source.styles, style)?.default === true;
-  const over = (own: CharacterProps = NONE, styled: readonly Style[] = []): CharacterProps => {
+  if (!look || (look === 'word' && source.body.blocks.some((block) => isParagraph(block) && block.props.section))) return source;
+  const { chain } = styleSheet(source), last = look === 'word' ? source.body.blocks.at(-1) : undefined, looks = new Map<string | undefined, Look | undefined>();
+  const over = (character: CharacterProps, own: CharacterProps = NONE, styled: readonly Style[] = []): CharacterProps => {
     const below = omit(character, ...styled.flatMap(({ character = NONE }) => Object.keys(character) as (keyof CharacterProps)[])), font = { ...below.font, ...own.font };
     return { ...below, ...own, ...(Object.keys(font).length && { font }) };
   };
-  const run = (own: CharacterProps): CharacterProps => {
-    let result = known.get(own);
-    if (!result) known.set(own, (result = over(own, chain(own.style))));
+  // Of a style that is not taken along, because there is one here for it.
+  const lookOf = (style: string | undefined): Look | undefined => {
+    if (looks.has(style)) return looks.get(style);
+    const there = style === undefined ? undefined : entryOf(source.styles, style), isUsual = style === undefined || there?.default === true;
+    const here = look === 'word' && there && !isUsual ? Object.keys(document.styles).find((id) => isCalled(document.styles[id]!, there)) : undefined;
+    const result = look === 'typewriter' ? { character: { font: TYPEWRITER }, paragraph: NONE } : isUsual || here !== undefined ? differenceOf([source, style], [document, here]) : undefined;
+    looks.set(style, result);
+    return result;
+  };
+  const known = new WeakMap<Look, WeakMap<CharacterProps, CharacterProps>>(), run = (at: Look, own: CharacterProps): CharacterProps => {
+    if (look === 'word' && own.style !== undefined) return own;
+    if (!known.has(at)) known.set(at, new WeakMap());
+    const runs = known.get(at)!, result = runs.get(own) ?? over(at.character, own, chain(own.style));
+    runs.set(own, result);
     return result;
   };
   const body = rewrite(source.body, (value) => {
-    const { type, props, content, mark } = value as unknown as Paragraph;
-    if (type !== 'paragraph' || !content || !(look === 'typewriter' || isUsual(props.style))) return value;
-    return { ...value, props: { ...paragraph, ...props }, content: content.map((inline) => ({ ...inline, props: run(inline.props) })), mark: run(mark ?? NONE) };
+    const { type, props, content, mark } = value as unknown as Paragraph, at = type === 'paragraph' && content ? lookOf(props.style) : undefined;
+    if (!at) return value;
+    return { ...value, props: value === last as unknown ? props : { ...at.paragraph, ...props }, content: content.map((inline) => ({ ...inline, props: run(at, inline.props) })), mark: run(at, mark ?? NONE) };
   }) as RichText;
   if (look === 'typewriter') return { ...source, body };
-  const styles = Object.fromEntries(Object.entries(source.styles).map(([id, style]) => [
-    id, style.type === 'paragraph' && !style.default && isUsual(style.basedOn) ? { ...style, paragraph: { ...paragraph, ...style.paragraph }, character: over(style.character) } : style,
-  ]));
+  const styles = Object.fromEntries(Object.entries(source.styles).map(([id, style]) => {
+    const at = style.type === 'paragraph' && !style.default && !lookOf(id) ? lookOf(style.basedOn) : undefined;
+    return [id, at ? { ...style, paragraph: { ...at.paragraph, ...style.paragraph }, character: over(at.character, style.character) } : style];
+  }));
   return { ...source, body, styles };
 }
+interface Look { readonly character: CharacterProps; readonly paragraph: ParagraphProps }
+const isCalled = ({ type, name }: Style, other: Style): boolean => type === other.type && name.toLowerCase() === other.name.toLowerCase();
 const TYPEWRITER = { latin: 'Courier New', other: 'Courier New', complex: 'Courier New' };
 
-// What the usual style of one document says that another's does not. Languages and the fonts of other scripts are not said.
-function differenceOf(source: WordDocument, document: WordDocument): { readonly character: CharacterProps; readonly paragraph: ParagraphProps } {
-  const [wanted, below] = [source, document].map((document) => {
-    const paragraph = resolveParagraph(document, NONE);
+// What a style of one document says that another's does not. Languages and the fonts of other scripts are not said.
+function differenceOf(...styles: readonly [there: readonly [WordDocument, string | undefined], here: readonly [WordDocument, string | undefined]]): Look {
+  const [wanted, below] = styles.map(([document, style]) => {
+    const props = style === undefined ? NONE : { style }, paragraph = resolveParagraph(document, props);
     return { paragraph: completeResolved(paragraph.props), character: completeRun(resolveRun(document, NONE, paragraph).props) };
-  }) as [{ character: CharacterProps; paragraph: ParagraphProps }, { character: CharacterProps; paragraph: ParagraphProps }];
+  }) as [Look, Look];
   const { font, language: _, languageEastAsian: _1, languageComplex: _2, ...rest } = characterDifference(wanted.character, below.character), { latin, other } = font ?? {};
   return {
     character: { ...rest, ...((latin ?? other) !== undefined && { font: { ...(latin !== undefined && { latin }), ...(other !== undefined && { other }) } }) },

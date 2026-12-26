@@ -182,6 +182,10 @@ export function sheetPointer(options: SheetInputOptions, input: SheetState, writ
     }, (now, before, goal) => moveCells(now, before, goal));
   };
 
+  // Whoever holds Ctrl wants to have a form control itself, and so does who has it already. With a slicer Ctrl chooses more.
+  const isWorked = (document: Workbook, selection: WorkbookSelection | undefined, { item, press }: Hit<'drawing'>, isMore: boolean): boolean =>
+    press !== undefined && (press.on === 'slicer' || (!isMore && !beside.isSelected(document, selection, item)));
+
   function down(document: Workbook, all: WorkbookSelection | undefined, pointer: Press): Edit<WorkbookSelection> | undefined {
     const { event, touch } = pointer, clicks = touch === 'hold' ? 1 : pointer.clicks, now = hitAt(document, all, event, touch), selection = all && beside.cellsOf(all), isMore = event.ctrlKey || event.metaKey;
     end();
@@ -208,7 +212,7 @@ export function sheetPointer(options: SheetInputOptions, input: SheetState, writ
     };
     const draw = (): Edit<WorkbookSelection> | undefined => first(press);
     const work = (drawing: Hit<'drawing'>): typeof press => (document, all) => {
-      const own = all && working(options, input, beside.run, document, all, input.sheet(document, all), drawing, placeAt(event));
+      const own = all && working(options, input, beside.run, document, all, input.sheet(document, all), drawing, pointer, placeAt(event));
       if (!own) return press(document, all);
       dragged = (now, moved) => own.on(now, moved, placeAt(moved.event));
       ({ stop } = own);
@@ -217,8 +221,7 @@ export function sheetPointer(options: SheetInputOptions, input: SheetState, writ
     // What a selected drawing is taken by may lie beside it, over the cells.
     const drawn = beside.isDrawing() || (all && !areCells(all) && now?.type !== 'drawing') ? draw() : undefined;
     if (drawn || !now || ask?.(now, pointer)) return drawn;
-    // Whoever holds Ctrl, or a finger down, wants to have the drawing itself, and so does who has it already.
-    if (now.type === 'drawing') return first(isMore || touch === 'hold' || beside.isSelected(document, all, now.item) ? press : work(now));
+    if (now.type === 'drawing') return first(touch !== 'hold' && isWorked(document, all, now, isMore) ? work(now) : press);
     const index = input.sheet(document, all);
     if (selection) switch (now.type) {
       case 'outline': return foldGroup(document, selection, now.kind, now.group, !now.group.collapsed);
@@ -287,7 +290,7 @@ export function sheetPointer(options: SheetInputOptions, input: SheetState, writ
       const taken = placeTaken(document, selection, event);
       if (taken) return taken.leans ? `${taken.leans}-resize` : 'move';
       if (drawn || !now) return drawn;
-      if (now.type === 'drawing' && now.press && !event.ctrlKey && !event.metaKey && !beside.isSelected(document, selection, now.item)) return 'pointer';
+      if (now.type === 'drawing' && isWorked(document, selection, now, event.ctrlKey || event.metaKey)) return 'pointer';
       if (now.type === 'drawing') return beside.cursor(document, selection, placeAt(event)) ?? 'move';
       if (now.type === 'headingEdge') return now.kind === 'rows' ? 'row-resize' : 'col-resize';
       if (now.type === 'divider') return now.x && now.y ? 'move' : now.x ? 'col-resize' : 'row-resize';

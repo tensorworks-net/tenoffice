@@ -145,6 +145,11 @@ export class Shift {
     this.#columnAt = mover && (isRows ? stays : mover);
   }
 
+  // What happens in the sheet that is edited, for what lies elsewhere and belongs to something there.
+  get source(): { readonly sheet: Sheet; readonly shift: Shift } {
+    return { sheet: this.#sheet, shift: new Shift(this.#workbook, this.#sheet, this.#sheet, this.edit) };
+  }
+
   // The edit moves cells of the sheet that these places are in.
   get isHere(): boolean {
     return this.#home === this.#sheet && !('rename' in this.edit || 'remove' in this.edit);

@@ -10,7 +10,7 @@ import { followingEdit, MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit, ty
 import { tokenize } from './formula/tokens.ts';
 import type {
   AutoFilter, Cell, CellComment, CellPoint, ConditionalFormat, ConditionalRule, DefinedName, FilterColumn, PageSetup, PivotCache,
-  Sheet, SheetAnchor, SheetDrawing, SheetTable, SheetView, SortState, SparklineGroup, Threshold, Validation, Workbook,
+  Sheet, SheetAnchor, SheetDrawing, SheetTable, SheetView, Slicer, SortState, SparklineGroup, Threshold, Validation, Workbook,
 } from './model.ts';
 import { areaName, cellName, parseArea, parseRange, rangeName, sameName, scanPrefix, without } from './refs.ts';
 import { landing, moverOf, Shift, shiftRange } from './shift-places.ts';
@@ -100,6 +100,13 @@ const shiftFilter: Shifter<AutoFilter> = (filter, shift) => {
 const firstRowStays = ({ top, left, right }: CellRange, shift: Shift): boolean =>
   shift.range(rangeName({ top, bottom: top, left, right })) !== undefined;
 
+// Where a column of a table is in the sheet once the edit is made.
+function columnAfter({ top, left, bottom }: CellRange, column: number, shift: Shift): number | undefined {
+  const at = left + column, place =
+    shift.range(cellName(bottom, at)) ?? shift.range(cellName(top, at)) ?? shift.range(rangeName({ top, bottom, left: at, right: at }));
+  return place === undefined ? undefined : parseRange(place)!.left;
+}
+
 const shiftTable: Shifter<SheetTable> = (table, shift) => {
   const range = shift.range(table.range), old = parseRange(table.range);
   if (range === undefined || !old) return undefined;
@@ -115,13 +122,9 @@ const shiftTable: Shifter<SheetTable> = (table, shift) => {
   };
   for (const [i, column] of table.columns.entries()) {
     if (!('move' in shift.edit)) {         // a cell that is moved away leaves the table as it is
-      const cells = { ...old, left: old.left + i, right: old.left + i };
-      const place =
-        shift.range(cellName(old.bottom, cells.left)) ??
-        shift.range(cellName(old.top, cells.left)) ??
-        shift.range(rangeName(cells));
+      const place = columnAfter(old, i, shift);
       if (place === undefined) continue;
-      add(parseRange(place)!.left);
+      add(place);
     }
     const change = (text: string | undefined): string | undefined => text && shift.formula(text);
     const formula = change(column.formula), totalsFormula = change(column.totalsFormula);
@@ -176,13 +179,25 @@ function shiftAnchor(anchor: SheetAnchor, shift: Shift, sized = true): SheetAnch
   return from === anchor.from ? anchor : { from, to: { ...anchor.to, cell: cellName(row, column) } };
 }
 
+// A slicer goes with its table, or the column of it.
+function shiftSlicer(slicer: Slicer, { source }: Shift): Slicer | undefined {
+  const { items } = slicer, { sheet, shift } = source, { edit } = shift;
+  const table = items.from === 'table' && !('rename' in edit) ? sheet.tables?.find(({ id }) => id === items.table) : undefined, old = table && parseRange(table.range);
+  if (!table || !old || items.from !== 'table') return slicer;
+  const range = 'remove' in edit ? undefined : shift.range(table.range), column = 'move' in edit ? items.column : columnAfter(old, items.column, shift);
+  if (range === undefined || column === undefined) return undefined;
+  const now = 'move' in edit ? column : column - parseRange(range)!.left;
+  return now === items.column ? slicer : { ...slicer, items: { ...items, column: now } };
+}
+
 const shiftDrawing: Shifter<SheetDrawing> = (item, shift) => {
   const anchor = item.move === 'absolute' ? item.anchor : shiftAnchor(item.anchor, shift, item.move !== 'oneCell');
-  if (!anchor) return undefined;
+  const slicer = item.slicer && shiftSlicer(item.slicer, shift);
+  if (!anchor || (item.slicer && !slicer)) return undefined;
   const drawing = shiftContent(item.drawing, shift);
   const control = item.control && withControlFormulas(item.control, (text) => shift.formula(text));
-  if (anchor === item.anchor && drawing === item.drawing && control === item.control) return item;
-  return { ...item, anchor, drawing, ...(control !== undefined && { control }) };
+  if (anchor === item.anchor && drawing === item.drawing && control === item.control && slicer === item.slicer) return item;
+  return { ...item, anchor, drawing, ...(control !== undefined && { control }), ...(slicer && { slicer }) };
 };
 
 // The data of charts, and the cells whose text shapes show.

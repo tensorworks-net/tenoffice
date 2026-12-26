@@ -10,7 +10,7 @@ import { tableFormats } from '../layout/styles/tables.ts';
 import type { Sheet, SheetTable, Workbook } from '../model.ts';
 import { areaName, areaOf, intersection, parseRange, rangeName, sameName } from '../refs.ts';
 import { renameInFormula } from '../shift.ts';
-import { meets, unmerge } from './attached.ts';
+import { meets, moveSlicers, unmerge } from './attached.ts';
 import { readFormula } from './formulas.ts';
 import { checkName } from '../names.ts';
 import { regionOf } from './region.ts';
@@ -116,6 +116,7 @@ export function resizeTable(workbook: Workbook, selection: SheetSelection, range
       ...unmerge(index, sheet, [range]),
       ...setTableRange(index, here, range),
       ...ends.filter(({ remove, insert }) => remove || insert.length).map((end) => ({ path, ...end })),
+      ...moveSlicers(workbook, table.id, (column) => (column < lost || column - lost >= kept.length ? undefined : column - lost + before)),
       ...putCells(index, sheet, [...headerCells(sheet, grown), ...calculatedCells(sheet, grown, here.range.bottom + 1, range.bottom)]),
     ],
     selection,
@@ -265,6 +266,7 @@ export function withoutTable(workbook: Workbook, index: number, here: TableHere)
       const prefix = at.sheet === index ? {} : { sheet: { sheet: sheet.name } };
       return areaName({ from: { ...from, fixedRow: !isRow }, ...(to && { to: { ...to, fixedRow: !isRow } }), ...prefix });
     })),
+    ...moveSlicers(workbook, table.id),
     { path: ['sheets', index, 'tables'], at: here.item, remove: 1, insert: [] },
   ];
 }

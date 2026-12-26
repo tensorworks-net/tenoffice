@@ -54,7 +54,7 @@ Into documents, sheets and slides alike, for the shared part is in `src/core/htm
 Google Docs, Sheets and Slides, LibreOffice, Gmail, Notion, Confluence, Wikipedia, a shop, VS Code, ChatGPT, a PDF reader. Those of Google Sheets and Slides, Excel on a Mac, Outlook,
 Gmail, Notion, Confluence, Wikipedia, the shop, ChatGPT and the PDF reader are written after the form that these have, the others are real (`test/pasted/files/SOURCES.txt`).
 
-- [x] The colors that a page has for its text as such stay there (`ground.ts`), so that text from a dark page can be read, and has the color of the text around it. What stands out keeps its color, and so does what has a ground of its own
+- [x] The colors that a page has for its text as such stay there (`ground.ts`), so that text from a dark page can be read, and has the color of the text around it, headings that are clearer still and captions of tables too. What stands out keeps its color, and so does what has a ground of its own
 - [x] Code keeps its colors with its dark ground in a document; in cells and on slides it has neither
 - [x] Boxes to tick off, of forms, Google Docs, GitHub and Notion, are `☐` and `☒` before the text (`boxes.ts`)
 - [x] Headings, lists of several levels that go on counting, tables with merged cells, captions, links and pictures, without empty lines that nobody has copied

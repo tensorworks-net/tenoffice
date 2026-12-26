@@ -27,7 +27,9 @@ export interface StoryParagraph {
   readonly columns?: number;               // how the text stands in columns, where this begins
   readonly section?: number;               // that begins here
   readonly pieces: readonly StoryPiece[];
+  readonly end: string;                    // what it ends with: '\n', '\f' if a page ends there, SECTION_END, or '' at the end of the text
 }
+export const SECTION_END = '\u0004';
 
 // Something that holds from a letter on. To be asked in the order of the text.
 class Run {
@@ -46,13 +48,16 @@ class Run {
   begins(index: number): boolean { return this.#starts[this.#at] === index; }
 }
 
+const ENDS = /[\n\f\u0004]/g;
+
 export function* paragraphsOf(storage: Message): Generator<StoryParagraph> {
   const text = storage.texts(3).join(''), run = (name: keyof typeof LISTS): Run => new Run(storage, LISTS[name]);
   const [styles, levels, lists, characters, attachments, smarts, columns, starts, sections, comments] =
     [run('paragraphStyle'), run('level'), run('listStyle'), run('characterStyle'), run('attachment'), run('smart'), run('columns'), run('listStart'), run('section'), run('comment')];
   let style: number | undefined;
   for (let from = 0; from <= text.length;) {
-    const line = text.indexOf('\n', from), end = line < 0 ? text.length : line, pieces: StoryPiece[] = [];
+    ENDS.lastIndex = from;
+    const line = ENDS.exec(text)?.index ?? -1, end = line < 0 ? text.length : line, pieces: StoryPiece[] = [];
     // Where no style is named, it is that of the paragraph before.
     style = styles.at(from)?.reference(2) ?? style;
     const [list, level, start, look, section] = [lists.at(from)?.reference(2), levels.at(from)?.number(2) ?? 0, starts.at(from), columns.at(from)?.reference(2), sections.at(from)?.reference(2)];
@@ -66,7 +71,7 @@ export function* paragraphsOf(storage: Message): Generator<StoryParagraph> {
     }
     yield {
       ...(style !== undefined && { style }), ...(list !== undefined && { list }), level: Math.min(level, 8), ...(number && { start: number }),
-      ...(isColumns && look !== undefined && { columns: look }), ...(isSection && section !== undefined && { section }), pieces,
+      ...(isColumns && look !== undefined && { columns: look }), ...(isSection && section !== undefined && { section }), pieces, end: text.charAt(end),
     };
     if (line < 0) return;
     from = end + 1;

@@ -6,6 +6,7 @@ import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { languageId } from '../../core/text/languages.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
+import { withPlainLevels } from '../resolve/levels.ts';
 import { tellLosses } from '../text/losses.ts';
 import { characterChange, completeResolved, completeRun, paragraphDifference, PLAIN } from './absolute.ts';
 import { writeCharacter } from './character.ts';

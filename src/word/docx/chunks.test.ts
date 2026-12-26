@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Warning } from '../../core/document/document.ts';
-import { isParagraph, type RichText } from '../../core/text/text.ts';
+import { isParagraph, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { SectionProps, WordDocument } from '../model.ts';
 import { withChunks, type Within } from './chunks.ts';
 import { read } from './read.ts';
@@ -51,6 +51,19 @@ const HEADING = '<w:pStyle w:val="H"/>', red = '<w:rPr><w:color w:val="FF0000"/>
 const inner = () => bytes(p('inner', HEADING) + p('other', '<w:pStyle w:val="Own"/>'), {}, { styles: styles(style('H', 'heading 1', blue), style('Own', 'Own', blue), style('Unused', 'Unused', blue)) });
 const outer = (matchSrc = ''): [string, Chunks, Parameters<typeof fileOf>[1]] => [p('outer', HEADING) + chunk('a', matchSrc) + p('x'), { a: [DOCX, inner()] }, { styles: styles(style('H', 'heading 1', red)) }];
 const colorsOf = ({ body, styles }: WordDocument): unknown[] => body.blocks.slice(0, 3).map((block) => (isParagraph(block) ? styles[block.props.style!]!.character?.color : undefined));
+
+test('what looks otherwise in a Word document looks so here, though the styles are those of this one', async () => {
+  const other = styles(style('H', 'heading 1', blue), style('Own', 'Own', blue)).replaceAll('"Calibri"', '"Times New Roman"').replaceAll('w:val="22"', 'w:val="28"').replace(/<w:pPrDefault>.*<\/w:pPrDefault>/, '<w:pPrDefault><w:pPr><w:spacing w:after="240"/></w:pPr></w:pPrDefault>');
+  const sheet = { styles: other }, main = { styles: styles(style('H', 'heading 1', red)) };
+  const text = p('a') + p('b', HEADING) + p('c', '<w:pStyle w:val="Own"/>') + p('d'), { body, styles: here } = await open(chunk('a') + p('x'), { a: [DOCX, bytes(text, {}, sheet)] }, main);
+  const look = { font: { latin: 'Times New Roman' }, size: 14 }, [a, b, c, d] = body.blocks as Paragraph[];
+  expect([a, b, d].map((paragraph) => paragraph!.content[0]!.props)).toMatchObject([look, { ...look, color: { rgb: '0000FF' } }, look]);
+  expect([a, b, c, d].map((paragraph) => paragraph!.props.spaceAfter)).toEqual([12, 12, undefined, undefined]); // the last mark is that of the text around it
+  expect(c!.content[0]!.props).toEqual({});
+  expect(here['Own']).toMatchObject({ character: look, paragraph: { spaceAfter: 12 } });
+  const parted = await open(chunk('a') + p('x'), { a: [DOCX, bytes(p('a', '<w:sectPr/>') + p('b'), {}, sheet)] }, main);
+  expect((parted.body.blocks[1] as Paragraph).content[0]!.props).toEqual({});
+});
 
 test('of styles that are called the same those of the document count, unless the file is to keep its look', async () => {
   const plain = await open(...outer()), kept = await open(...outer('<w:altChunkPr><w:matchSrc/></w:altChunkPr>')), not = await open(...outer('<w:altChunkPr><w:matchSrc w:val="0"/></w:altChunkPr>'));

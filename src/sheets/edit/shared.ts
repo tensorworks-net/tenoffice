@@ -15,6 +15,7 @@ import { sidesFrom } from '../../core/edit/reuniting.ts';
 import { Replica, type Anchor, type Inside, type Made, type PlaceIn, type ReplicaOptions, type Undone } from '../../core/edit/replica.ts';
 import type { CellPlace } from '../../core/edit/grids.ts';
 import { BASE, type Id, type Sequence } from '../../core/edit/sequence.ts';
+import type { RunState } from '../../core/edit/state.ts';
 import { sheetName } from '../create.ts';
 import { Grid, placesOf, type GridEdit } from '../grid.ts';
 import type { Cell, Sheet, Workbook } from '../model.ts';
@@ -147,6 +148,7 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
         const { run, offset } = sequence.find(id);
         return { index: sequence.indexOf(run) + (run.visible ? offset : 0), isThere: run.visible };
       },
+      isDeleted: (grid, row, side) => (axis(grid, 'rows')?.find(row).run.state as RunState | undefined)?.deletedBy?.some((by) => !by.off && side(by)) ?? false,
       sheet: (grid) => {
         const path = this.find(grid)?.slice(0, 2);
         return path && { path, sheet: get(this.#shown, path) as Sheet };

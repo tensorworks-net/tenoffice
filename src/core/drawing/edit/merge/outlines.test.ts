@@ -81,6 +81,12 @@ test('areas add up', () => {
   }
 }, 600_000);
 
+test('a curve that comes back to where it was is not taken for one that goes there directly', () => {
+  const loops: PathData = [['M', 70, 70], ['C', 40, 10, 10, 0, 40, 20], ['C', 30, 70, 80, 40, 20, 10], ['C', 80, 60, 40, 50, 70, 70], ['Z']];
+  const both = merged('union', loops, box(10, 10, 40, 7.44));
+  expect(areaOf(mergeOutlines([both, [loops]], 'intersect')!)).toBeCloseTo(area('union', loops), 0);
+});
+
 test('what would take an application minutes, or make thousands of pieces, is refused', () => {
   const bars = (count: number): PathData[][] => Array.from({ length: count }, (_, i) => [i % 2 ? box(i * 5, 0, 3, 5 * count) : box(0, i * 5, 5 * count, 3)]);
   expect(mergeOutlines(bars(20), 'fragment')).toHaveLength(310);

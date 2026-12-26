@@ -12,18 +12,18 @@
 // Whoever comes back puts that right, with a change like any other: all see it, and it can be undone.
 import type { Op, Path } from '../../core/document/op.ts';
 import type { ObjectId } from '../../core/edit/change.ts';
+import type { Applied } from '../../core/edit/history.ts';
 import type { CellPlace } from '../../core/edit/grids.ts';
 import type { Side, SideOf } from '../../core/edit/reuniting.ts';
 import { BASE, type Id } from '../../core/edit/sequence.ts';
 import type { Entry } from '../../core/edit/state.ts';
 import { equal } from '../../core/equal.ts';
-import { isEmpty } from '../../core/text/text.ts';
 import { MAX_ROWS, WHOLE_SHEET, type Grid, type GridEdit } from '../grid.ts';
 import type { Cell, Sheet } from '../model.ts';
 import { parseRange, rangeName } from '../refs.ts';
 import type { CellId } from './carried.ts';
-import { cellOf, type CellRegister, type SheetGrids } from './cells.ts';
-import { keyOf, rowsOf, type Key } from './places.ts';
+import { cellOf, hasContent, type CellRegister, type SheetGrids } from './cells.ts';
+import { Carries, keyOf, rowsOf, type Key } from './places.ts';
 import type { CellChange } from './selection.ts';
 
 export interface Whole {
@@ -31,6 +31,7 @@ export interface Whole {
   readonly sideOf: SideOf;
   sheet(grid: ObjectId): { readonly path: Path; readonly sheet: Sheet } | undefined; // as it is now
   at(grid: ObjectId, what: 'rows' | 'columns', id: Id): { readonly index: number; readonly isThere: boolean }; // or where it would be
+  isDeleted(grid: ObjectId, row: Id, side: (by: Applied) => boolean): boolean; // by those of whom that is so
   idAt(grid: ObjectId, place: CellPlace): CellId;
   moved(grid: ObjectId, cell: Cell, from: CellId, to: CellPlace): Cell; // as it reads in another one now
 }
@@ -51,13 +52,12 @@ export function* reuniting(whole: Whole): Generator<Op> {
 
 // ---- what each side has written, and deleted ----
 
-const hasContent = ({ format: _, ...content }: Cell): boolean => !isEmpty(content);
-
 class Homes {
   readonly #whole: Whole;
   readonly #grid: ObjectId;
   readonly #written: ReadonlyMap<Key, ReadonlyMap<Key, CellRegister>>; // of the cells in which somebody has, by row and column
   readonly #deleted = new Map<Key, { readonly column: Id; readonly length: number; readonly side: Side }[]>();
+  readonly #without = new Map<Side, Carries>(); // where everything was, but for what one side has carried
 
   constructor(whole: Whole, grid: ObjectId) {
     [this.#whole, this.#grid, this.#written] = [whole, grid, whole.grids.registers(grid)];
@@ -70,10 +70,22 @@ class Homes {
     }
   }
 
-  // Who has deleted a row with this in it.
-  deletedBy([row, [client, counter]]: CellId): Side[] {
-    const all = this.#deleted.get(keyOf(row)) ?? [];
-    return all.flatMap(({ column: [whose, first], length, side }) => (whose === client && counter >= first && counter < first + length ? side : []));
+  // Who has deleted a row with this in it. That does not count if they have seen it all the same, since somebody among them had taken
+  // it elsewhere just then, and may have gone on with it.
+  deletedBy(home: CellId): Side[] {
+    const [row, [client, counter]] = home, all = this.#deleted.get(keyOf(row)) ?? [];
+    return all.flatMap(({ column: [whose, first], length, side }) =>
+      (whose === client && counter >= first && counter < first + length && !this.#isSeenBy(side, home) ? side : []));
+  }
+
+  #isSeenBy(side: Side, home: CellId): boolean {
+    const other = side === 'theirs' ? 'mine' : 'theirs', isMeant = (by: Applied): boolean => this.#whole.sideOf(by) !== other;
+    let carries = this.#without.get(other);
+    if (!carries) {
+      this.#without.set(other, (carries = new Carries()));
+      for (const { by, id, op } of this.#whole.grids.carries(this.#grid).all()) if (isMeant(by)) carries.add(by, id, op);
+    }
+    return !this.#whole.isDeleted(this.#grid, carries.now.placeOf(home)[0], isMeant);
   }
 
   last(entries: readonly Entry[] | undefined, isMeant: (side: Side) => boolean): unknown {

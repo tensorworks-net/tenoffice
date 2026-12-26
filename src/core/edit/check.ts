@@ -112,7 +112,7 @@ const SHAPES: readonly (readonly [own: string, test: Test, others: Shape])[] = [
   ['delete', isSome(isRange), [OBJECT]],
   ['format', isPairs, [OBJECT, ['props', isMaybe(isLook)], ['paragraph', isMaybe(isLook)]]],
   ['cells', isSome(isCellChange), [OBJECT]],
-  ['carry', isSome(isCarried), [OBJECT, ['goes', (value) => value === undefined || value === true]]],
+  ['carry', isSome(isCarried), [OBJECT, ['goes', (value) => value === undefined || value === 'something' || value === 'nothing']]],
   ['key', isString, [OBJECT, ['set', (value) => isData(value)]]],
   ['undo', isSome(isChangeRange), [['off', (value) => typeof value === 'boolean']]],
 ];

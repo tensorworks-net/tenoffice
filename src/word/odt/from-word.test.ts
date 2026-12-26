@@ -32,6 +32,15 @@ test('a field whose text is not what its property says keeps the text', async ()
   expect(await write({ title: 'New', author: 'Ada' })).toEqual(['Ada true', 'Old true', 'New', 'Works true']); // LibreOffice shows no author without a date
 });
 
+test('links in a table of contents do not have the look of links', async () => {
+  const Hyperlink = { type: 'character', name: 'Hyperlink', character: { underline: { style: 'single' } } }, link = { url: 'https://example.com' };
+  const blocks = [
+    paragraph([embed({ type: 'fieldStart', instruction: 'TOC \\h' }), { text: 'One', props: { style: 'Hyperlink', link: { anchor: 'one' } } }]), paragraph([embed({ type: 'fieldEnd' })]), paragraph([{ text: 'Two', props: { style: 'Hyperlink', link } }]),
+  ];
+  const document = createDocument(blocks), root = await written({ ...document, styles: { ...document.styles, Hyperlink } as unknown as WordDocument['styles'] });
+  expect([...all(root, 'text:a')].map((element) => [textContent(element), element.attributes['text:style-name']])).toEqual([['One', ''], ['Two', 'Internet_20_link']]);
+});
+
 test('the space above, below and between paragraphs of a style is said together, for one of them resets the others', async () => {
   const List = { type: 'paragraph', name: 'List', paragraph: { spaceBefore: 3, contextualSpacing: true, indentStart: 36, indentFirst: -18 } };
   const document = createDocument([paragraph('a', { style: 'List', spaceAfter: 6 }), paragraph('b', { style: 'List', indentStart: 72 })]);
@@ -142,7 +151,7 @@ test('drawings are placed from above the space over their paragraph, and the tab
   expect([...all(body!, 'text:tab')]).toHaveLength(1);
   // Read again it is there once, and written then as well.
   const back = await fodt.read!(await fodt.write!(start)) as WordDocument, [again] = all(await written(back), 'text:note-body');
-  const [{ embed: read }] = (back.body.blocks[1] as Paragraph).content as [{ embed: unknown }];
+  const read: unknown = (back.body.blocks[1] as Paragraph).content[0]!.embed;
   expect((read as { content: { blocks: Paragraph[] } }).content.blocks[0]!.content.map(({ text = '' }) => text).join('')).toBe('\tSaid');
   expect([...all(again!, 'text:tab')]).toHaveLength(1);
 });

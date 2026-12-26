@@ -8,6 +8,8 @@
 // Chromium takes the size of each sheet from the page, and so does Firefox for a PDF. On paper of another size Firefox makes pages
 // smaller to fit. Safari has one size for all, which is chosen in its dialog: pages lying among upright ones are turned there.
 //
+// All pages are in the frame at once. `range` prints fewer of them.
+//
 // A page with a Content-Security-Policy has to allow it `style-src 'unsafe-inline'`, `font-src data:` and `img-src blob:`.
 import type { Warning } from '../../document/document.ts';
 import type { Fonts } from '../../fonts/fonts.ts';

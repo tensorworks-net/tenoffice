@@ -9,6 +9,9 @@ import { tryParse } from '../formula/parse.ts';
 import { Grid, MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
 import type { Cell, Sheet, Workbook } from '../model.ts';
 import { cellName, parseCell, parseRange, parseRanges, rangeName } from '../refs.ts';
+import { cellsOf } from '../layout/environment.ts';
+import { itemsOfTable } from '../layout/slicers/buttons.ts';
+import { slicersIn } from '../pivots/slicers.ts';
 import { pasteHtml } from './clipboard/index.ts';
 import * as edit from './index.ts';
 import { isIn, PLAIN, spillsOf, type EditContext, type Place, type SheetSelection } from './selection.ts';
@@ -43,6 +46,9 @@ const axis = (dice: Dice) => pick(dice, ['rows', 'columns'] as const);
 const TEXTS = ['12', 'abc', '=A1+B2', '=SUM(A1:C3)', '1/2/2026', '50%', '=S!A1', '', "'x", '=T1[Price]'];
 
 const NONE = { ops: [] } as const;
+// A cell in each table and pivot table.
+const listsIn = ({ sheets }: Workbook): SheetSelection[] => sheets.flatMap(({ tables = [], pivots = [] }, i) =>
+  [...tables, ...pivots].flatMap(({ range }) => { const place = parseRange(range); return place ? [edit.select(i, { ...place, bottom: place.top, right: place.left })] : []; }));
 const sheetOf = (book: Workbook, on: SheetSelection): Sheet => book.sheets[on.path[1] as number]!;
 const named = (book: Workbook, name: string, command: (name: string) => ReturnType<Command>): ReturnType<Command> => (edit.nameProblem(book, name) ? NONE : command(name));
 const oneOf = <T>(list: readonly T[] = [], dice: Dice, command: (at: number, one: T) => ReturnType<Command>): ReturnType<Command> => {
@@ -175,6 +181,20 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const index = on.path[1] as number, drawings = book.sheets[index]!.drawings ?? [], at = drawings.findIndex(({ control }) => control !== undefined);
     return at < 0 ? { ops: insertBox(index, drawings.length) } : { ops: edit.setControl(book, on, ['sheets', index, 'drawings', at], { value: !dice(2) }).ops };
   },
+  createPivot: (book, on, dice, context) => oneOf(book.sheets.flatMap(({ tables = [] }) => tables), dice, (_, { name, columns }) =>
+    edit.createPivot(book, on, { source: name, rows: [columns[0]!.name], values: [columns.at(-1)!.name] }, context)),
+  refreshAllPivots: (book, on, _, context) => edit.refreshAllPivots(book, on, context),
+  insertSlicers: (book, _, dice, context) => oneOf(listsIn(book), dice, (_, at) => {
+    const names = edit.slicerFields(book, at, context)?.map(({ name }) => name) ?? [];
+    return { ops: oneOf(names, dice, (_, name) => edit.insertSlicers(book, at, [name], { ...context, fonts })).ops };
+  }),
+  setSlicer: (book, on, dice, context) => oneOf(slicersIn(book), dice, (_, { sheet, item, slicer: { items } }) => {
+    const texts = items.from === 'table' ? itemsOfTable(items, { workbook: book, sheet, cells: cellsOf(book, {}) }) : items.from === 'pivot' ? items.list : [];
+    const press = dice(5) ? { does: 'choose', text: pick(dice, [...texts.map(({ text }) => text), '(blank)']), ...(dice(2) && { how: pick(dice, ['also', 'upTo'] as const) }) } as const : { does: 'clear' } as const;
+    return edit.setSlicer(book, on, ['sheets', sheet, 'drawings', item], press, context);
+  }),
+  changeSlicer: (book, on, dice, context) => oneOf(slicersIn(book), dice, (_, { sheet, item }) =>
+    edit.changeSlicer(book, on, ['sheets', sheet, 'drawings', item], pick(dice, [{ descending: true }, { descending: null, columns: 2 }, { noData: 'hidden', caption: null }]), context)),
   addSparklines: (book, on, dice) => edit.addSparklines(book, on, anyRange(dice, parseCell(on.active))),
 };
 

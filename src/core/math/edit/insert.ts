@@ -2,7 +2,7 @@
 import type { Command, KeyPress, Typing } from '../../text/edit/input/index.ts';
 import type { MathChange } from './rows.ts';
 import { isMac } from '../../text/edit/input/keys.ts';
-import { serialize, xml } from '../../package/xml.ts';
+import { serialize, xml } from '../../package/nodes.ts';
 import { sliceText } from '../../text/delta.ts';
 import { equationOf, rangeOf, select, textOf, type TextEdit, type TextSelection } from '../../text/edit/selection.ts';
 import { insertEmbed } from '../../text/edit/type.ts';

@@ -38,11 +38,12 @@ export type BringOp = Gap & { readonly bring: readonly [after: Id | null, last: 
 
 // What is in some cells of a grid is to be in others, as after sorting: rows and columns where the contents were at first, and where
 // they go. A content is known by where it was at first, in `cells` as well, whatever has been carried where since.
-// `goes`: they are in rows that are deleted next. That is what somebody deletes, wherever others have carried it meanwhile: this
-// comes after all that anybody carries.
+// `goes`: they are in rows that are deleted next. That is what somebody deletes, wherever others have carried it meanwhile, so this
+// comes after all that anybody carries. If there is nothing in them, as when it has just been moved elsewhere, it comes before what
+// others say of rows with something: these would bring it into the row that is deleted, and it would be pushed out of there again.
 export interface CarryOp {
   readonly object: ObjectId;
-  readonly goes?: true;
+  readonly goes?: 'something' | 'nothing';
   readonly carry: readonly (readonly [rows: IdRange, columns: IdRange, toRows: IdRange, toColumns: IdRange])[];
 }
 

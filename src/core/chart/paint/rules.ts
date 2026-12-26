@@ -28,7 +28,8 @@ export interface Rules {
   placeLabel(mark: Mark, position: LabelPosition | undefined, label: Label, kit: Kit): Point; // of a point: its top left
   circleFor(names: readonly Label[], angles: readonly number[], arrangement: Arrangement, kit: Kit): Circle; // of a radar chart, whose corners are in these directions
   drawRound(plot: PlotView, area: Rect, kit: Kit): Item[];
-  slant(radians: number): number;          // how far the depth of a box at right angles goes aside or up
+  aroundCube(kit: Kit): { readonly x: number; readonly y: number }; // what stays free beside a box in three dimensions and its labels
+  slant(radians: number): number;          // how far the depth of such a box at right angles goes aside or up
 }
 
-export const EXCEL: Rules = { arrange, cartesianPlotArea, plainPlotArea, titlePlaces, scaleOf, labelsOf, placeLabel, circleFor, drawRound, slant: Math.sin };
+export const EXCEL: Rules = { arrange, cartesianPlotArea, plainPlotArea, titlePlaces, scaleOf, labelsOf, placeLabel, circleFor, drawRound, aroundCube: () => ({ x: 9, y: 9 }), slant: Math.sin };

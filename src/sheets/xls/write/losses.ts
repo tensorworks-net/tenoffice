@@ -56,7 +56,6 @@ const NEWER: Readonly<Record<ExtendedPlotType, true>> = {
 export function countLosses(losses: Losses, sheet: Sheet): void {
   const {
     grid, merges = [], links = [], comments = [], conditions = [], validations = [], tables = [], drawings = [], sparklines = [],
-    slicers,
   } = sheet;
   losses.add('cells', cellsBeyond(grid));
   const ranges = [
@@ -75,7 +74,7 @@ export function countLosses(losses: Losses, sheet: Sheet): void {
   losses.add('charts', charts.filter(({ plots }) => plots.some(({ type }) => type in NEWER)).length);
   losses.add('categories', charts.filter(({ hiddenCategories }) => hiddenCategories?.length).length);
   losses.add('sparklines', sparklines.length);
-  losses.add('slicers', slicers ? 1 : 0);
+  losses.add('slicers', drawings.filter(({ slicer }) => slicer !== undefined).length);
   losses.add('replies', comments.filter(({ parent }) => parent !== undefined).length);
 }
 

@@ -1,9 +1,9 @@
 // Clearing cells: what they say, how they look, and what is attached to them.
-import type { Op } from '../../core/document/op.ts';
+import { applyAll, type Op } from '../../core/document/op.ts';
 import { append } from '../../core/lists.ts';
 import type { CellRange } from '../grid.ts';
 import type { Sheet, Workbook } from '../model.ts';
-import { cutConditions, cutLinks, isWithin, removeComments, removePivots, removeWhere, unmerge } from './attached.ts';
+import { cutConditions, cutLinks, isWithin, moveSlicers, removeComments, removePivots, removeWhere, unmerge } from './attached.ts';
 import { restyle } from './formats.ts';
 import { cellWith, cutsWhole, nothing, putCells, type SheetCommand, type SheetSelection } from './selection.ts';
 import { withTables } from './table-cells.ts';
@@ -16,7 +16,10 @@ export function clear(workbook: Workbook, selection: SheetSelection, what: Clear
   const { index, sheet, ranges } = seen(workbook, selection), all = what === 'all';
   if ((all || what === 'contents') && cutsWhole(sheet, ranges)) return nothing(selection);
   const ops: Op[] = [];
-  if (all) append(ops, removeWhere(index, 'tables', sheet.tables, ({ range }) => isWithin(range, ranges)));
+  if (all) {
+    for (const { id, range } of sheet.tables ?? []) if (isWithin(range, ranges)) append(ops, moveSlicers(applyAll(workbook, ops), id));
+    append(ops, removeWhere(index, 'tables', sheet.tables, ({ range }) => isWithin(range, ranges)));
+  }
   if (all || what === 'contents') append(ops, removePivots(index, sheet, ranges));
   if (all || what === 'contents') append(ops, clearContents(index, sheet, ranges));
   if (all || what === 'contents' || what === 'links') append(ops, cutLinks(index, sheet, ranges));

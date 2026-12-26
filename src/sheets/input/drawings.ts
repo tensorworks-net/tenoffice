@@ -22,7 +22,7 @@ import { isMac } from '../../core/text/edit/input/keys.ts';
 import type { TextEdit, TextSelection } from '../../core/text/edit/index.ts';
 import { copyDrawings } from '../edit/clipboard/drawings.ts';
 import { editDrawings, insertDrawings } from '../edit/drawings.ts';
-import { selected, type SheetSelection } from '../edit/selection.ts';
+import { selected, type EditContext, type SheetSelection } from '../edit/selection.ts';
 import { frameOfDrawing } from '../layout/anchors.ts';
 import { withCells } from '../layout/chart-data.ts';
 import { cellsFor, chartEnvironmentFor } from '../layout/drawings.ts';
@@ -34,6 +34,7 @@ import type { Place } from '../refs.ts';
 import type { SheetView } from './moving.ts';
 import { isText, sheetOf, type WorkbookSelection } from './selection.ts';
 import { placed, shapeOf, ShapeText } from './shape-text.ts';
+import type { SlicerCommands } from './state.ts';
 
 type DrawingEdit = Edit<DrawingSelection>;
 type Page = Workbook & { readonly drawings: readonly Drawing[] };
@@ -51,6 +52,8 @@ const drawnIn = (selection: Drawn | undefined): DrawingSelection => (!selection 
 export interface DrawnOptions {
   readonly view: () => SheetView;
   readonly zoom: () => number;             // CSS pixels for a point
+  readonly slicers: () => SlicerCommands | undefined;
+  readonly context?: EditContext;
   readonly editor: { readonly document: Workbook; keep(selection: WorkbookSelection): unknown; restore(kept: unknown): WorkbookSelection | undefined };
 }
 
@@ -163,14 +166,20 @@ export class SheetDrawings {
   press(document: Workbook, selection: DrawingSelection, press: Press): DrawingEdit | undefined {
     const inChart = this.charts.press(document, selection, press);
     if (inChart) return inChart;
+    if (press.does === 'delete') return this.remove(document, selection);
     return this.#on(selection).#edit(document, selection, (page, own) => {
-      if (press.does === 'delete') return remove(page, own);
       if (press.does === 'all') return { ops: [], selection: { drawings: drawingsIn(page, LIST).map((path) => ({ path })) } };
       return pressDrawings(page, own, press.does === 'drawings' ? { does: 'tab', back: false } : press);
     });
   }
 
-  remove(document: Workbook, selection: DrawingSelection): DrawingEdit | undefined { return this.#on(selection).#edit(document, selection, remove); }
+  // What a slicer hides in a pivot table is there again without it.
+  remove(document: Workbook, selection: DrawingSelection): DrawingEdit | undefined {
+    this.#on(selection);
+    const { context, slicers } = this.#options, { drawings } = document.sheets[this.#index] ?? {}, { fonts } = this.#view().environment;
+    const commands = selection.drawings.some(({ path }) => drawings?.[path[3] as number]?.slicer) ? slicers() : undefined;
+    return commands ? commands.removeSlicers(document, this.#index, selection, { ...context, fonts }) : this.#edit(document, selection, remove);
+  }
 
   // What Enter does first, with a tool that goes from click to click.
   finish(document: Workbook, index: number, selection: Drawn | undefined): DrawingEdit | undefined {

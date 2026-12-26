@@ -1,6 +1,6 @@
-// The look of the numbers and bullets of lists without the character style that OpenDocument gives them. Word's own files
-// have no style there (none of 1,449 doc and docx files), and LibreOffice does not follow one in them: a bullet of 9 points
-// has the size of its paragraph then, and makes the line higher.
+// The look of the numbers and bullets of lists without the character style that OpenDocument gives them. Files of Word's
+// formats have no style there (none of 2,474 of the corpus), and LibreOffice does not follow one in them: a bullet of 9
+// points has the size of its paragraph then, and makes the line higher.
 import type { List, ListDefinition, ListLevel, WordDocument } from '../model.ts';
 import { mergeCharacter } from './merge.ts';
 import { styleSheet } from './styles.ts';

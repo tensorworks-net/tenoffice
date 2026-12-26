@@ -149,7 +149,8 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Empty placeholders are clicked into wherever they are, also if their prompts are not painted
 - [x] Equations: `input.newEquation` or Alt+=; what is typed is built as one goes, the keys and the pointer go into it and out again, buttons for structures and signs work
   through `input.onEquation`. The same in Word and in the shapes of sheets (`core/math/edit/insert.ts`)
-- [x] What is typed right after pasting, or while the editor for equations is being loaded, waits and comes in its order (`core/text/edit/input/order.ts`)
+- [x] What is typed right after pasting, or while the editor for equations is being loaded, waits and comes in its order (`core/text/edit/input/order.ts`);
+  so do copying and cutting, by the clipboard that browsers have for what comes later
 - [x] Arrows, Tab, Delete, Ctrl+D, Ctrl+G and the others for drawings; edges of rows and columns
 - [x] Lists from `* `, `- `, `1. `, `a)`, `(i) `, but not in titles, and the corrections that Word has (`input-rules.ts`)
 - [x] Copy, cut and paste of text, cells, drawings and slides, of our own and of other programs, pictures too; cells into cells, the table growing

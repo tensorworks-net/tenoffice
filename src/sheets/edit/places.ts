@@ -135,7 +135,8 @@ interface Done {
   readonly op: CarryOp;
   moves?: (readonly Moved[])[];            // while it is in force
 }
-const comesAfter = (a: Done, b: Done): boolean => (!a.op.goes === !b.op.goes ? isLater(a, b) : a.op.goes === true);
+const turnOf = ({ op: { goes } }: Done): number => (goes === 'something' ? 2 : goes ? 1 : 0);
+const comesAfter = (a: Done, b: Done): boolean => (turnOf(a) === turnOf(b) ? isLater(a, b) : turnOf(a) > turnOf(b));
 
 // All that has been carried in a sheet, one after the other, which is the same order for everybody.
 export class Carries {
@@ -163,7 +164,7 @@ export class Carries {
   }
 
   // What has been carried, as far as it has not been undone.
-  *all(): Generator<{ readonly by: Applied; readonly op: CarryOp }> {
+  *all(): Generator<{ readonly by: Applied; readonly id: Id; readonly op: CarryOp }> {
     for (const one of this.#all) if (!one.by.off) yield one;
   }
 

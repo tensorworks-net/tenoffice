@@ -6,8 +6,8 @@ import { labelsOf } from './names.ts';
 import { inPixels, wholePixels } from './pixels.ts';
 import { drawRound } from './round.ts';
 import { scaleOf } from './scale.ts';
-import { MEASURES } from './units.ts';
+import { aroundPlot, MEASURES } from './units.ts';
 
 export const LIBREOFFICE: Rules = {
-  measures: MEASURES, text: { fonts: inPixels, share: (size) => (size > 0 ? wholePixels(size) / size : 1) }, arrange, cartesianPlotArea, plainPlotArea, titlePlaces, scaleOf, labelsOf, placeLabel, circleFor, drawRound, slant: (angle) => angle,
+  measures: MEASURES, text: { fonts: inPixels, share: (size) => (size > 0 ? wholePixels(size) / size : 1) }, arrange, cartesianPlotArea, plainPlotArea, titlePlaces, scaleOf, labelsOf, placeLabel, circleFor, drawRound, aroundCube: aroundPlot, slant: (angle) => angle,
 };

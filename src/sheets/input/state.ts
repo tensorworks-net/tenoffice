@@ -3,10 +3,11 @@ import { applyAll, type Op } from '../../core/document/op.ts';
 import { PIXELS_PER_POINT } from '../../core/paint/show.ts';
 import type { EditorInputOptions, Pointer } from '../../core/text/edit/input/index.ts';
 import { select, type EditContext, type SheetSelection } from '../edit/selection.ts';
+import type { SlicerProblem } from '../edit/slicers.ts';
 import type { FormulaError } from '../formula/parse.ts';
 import { geometryOf } from '../layout/geometry.ts';
 import type { SheetHit } from '../layout/hit.ts';
-import type { Workbook } from '../model.ts';
+import type { SheetDrawing, Workbook } from '../model.ts';
 import type { SheetDrawings } from './drawings.ts';
 import type { Knob } from './fingers.ts';
 import type { SheetView } from './moving.ts';
@@ -34,6 +35,7 @@ export interface SheetInputOptions extends EditorInputOptions<Workbook, Workbook
   // What the sheet cannot do by itself: open the menu of a filter or a list, follow a link, press a button that is drawn on it. True:
   // it was that. There is no pointer if it was a key.
   readonly hit?: (hit: SheetHit, pointer?: Pointer<WorkbookSelection>) => boolean | void;
+  readonly refused?: (why: SlicerProblem) => void; // a click on a slicer changed nothing: the sheet is protected, say
   readonly scale?: () => number;           // CSS pixels for a point of the window: what drawings are taken by is as large at any. Default: 96 / 72
   readonly completes?: boolean;            // what is typed, by what stands in the column already. Default true
 }
@@ -42,14 +44,18 @@ export interface SheetInputOptions extends EditorInputOptions<Workbook, Workbook
 export type Held = () => SheetSelection | undefined;
 
 export type Actions = typeof import('./actions.ts');
+export type SlicerCommands = typeof import('../edit/slicers.ts');
+
+const hasDrawing = ({ sheets }: Workbook, isMeant: (item: SheetDrawing) => boolean): boolean => sheets.some(({ drawings }) => drawings?.some(isMeant));
 
 export class SheetState {
-  readonly #options: Pick<SheetInputOptions, 'editor' | 'view' | 'scale'>;
+  readonly #options: Pick<SheetInputOptions, 'editor' | 'view' | 'scale' | 'context'>;
   #loading: Promise<SheetDrawings> | undefined;
   #begun: Promise<void> | undefined;
   #tried: { readonly of: Workbook; readonly trying: SheetState['trying']; readonly shown: Workbook } | undefined;
   editing: Editing | undefined;
   drawings: SheetDrawings | undefined;     // loaded when there are some, or somebody wants to draw one
+  slicers: SlicerCommands | undefined;     // loaded when there are some
   actions: Actions | undefined;            // loaded when somebody begins to work here
   trying: ((document: Workbook) => readonly Op[]) | undefined; // what comes of dragging if it ends here: the size of a column
   extends = false;                         // F8: the arrows select as with Shift
@@ -59,7 +65,7 @@ export class SheetState {
   onlyValues = false;                      // Ctrl+Shift+V is on its way
   isFinger = false;                        // was the last thing that did something here
 
-  constructor(options: Pick<SheetInputOptions, 'editor' | 'view' | 'scale'>) { this.#options = options; }
+  constructor(options: Pick<SheetInputOptions, 'editor' | 'view' | 'scale' | 'context'>) { this.#options = options; }
 
   // CSS pixels for a point of the sheet.
   get zoom(): number {
@@ -68,9 +74,9 @@ export class SheetState {
   }
 
   load(): Promise<SheetDrawings> {
-    const { editor, view } = this.#options;
+    const { editor, view, context } = this.#options;
     return (this.#loading ??= import('./drawings.ts').then(({ SheetDrawings }) =>
-      (this.drawings = new SheetDrawings({ editor, view, zoom: () => this.zoom }))).catch((problem: unknown) => {
+      (this.drawings = new SheetDrawings({ editor, view, zoom: () => this.zoom, slicers: () => this.slicers, ...(context && { context }) }))).catch((problem: unknown) => {
       this.#loading = undefined;           // without a network the next time tries again
       throw problem;
     }));
@@ -90,11 +96,17 @@ export class SheetState {
   }
 
   // What the pointer needs in this workbook. Without the drawings, should they not come, there are still the cells.
-  isReady({ sheets }: Workbook): boolean { return this.actions !== undefined && (this.drawings !== undefined || !sheets.some(({ drawings }) => drawings?.length)); }
-  async prepare({ sheets }: Workbook): Promise<void> {
-    const drawings = sheets.some(({ drawings }) => drawings?.length) && this.load().catch(() => {});
+  isReady(workbook: Workbook): boolean {
+    return this.actions !== undefined && (this.drawings !== undefined || !hasDrawing(workbook, () => true)) &&
+      (this.slicers !== undefined || !hasDrawing(workbook, ({ slicer }) => slicer !== undefined));
+  }
+  async prepare(workbook: Workbook): Promise<void> {
+    const drawings = hasDrawing(workbook, () => true) && this.load().catch(() => {});
+    const slicers = !this.slicers && hasDrawing(workbook, ({ slicer }) => slicer !== undefined) &&
+      import('../edit/slicers.ts').then((all) => { this.slicers = all; }, () => {});
     await this.begin();
     await drawings;
+    await slicers;
   }
 
   hold(selection: SheetSelection): Held {

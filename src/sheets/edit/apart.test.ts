@@ -58,6 +58,33 @@ test('if one has sorted a list, what each has deleted is gone, and nothing else'
   expect(apart(all(sorts, deletes(4)), deletes(1)).now).toBe('a 4 =B1*2, b 3 =B2*2, c 2 =B3*2');
 });
 
+test('what one deletes while another one moves it is gone, whoever hears of it first', () => {
+  for (const [mover, deleter] of [[1, 2], [2, 1]] as const) {
+    const [one, other] = [mover, deleter].map((client) => editWorkbook(LIST, { client })) as [Editor<Workbook>, Editor<Workbook>];
+    moves(1, 4)(one);
+    deletes(1)(other);
+    one.merge(other.changes(one.version));
+    other.merge(one.changes(other.version));
+    expect([one, other].map(({ document }) => shown(document).replace(/^, |, (?=,)/g, ''))).toEqual(Array(2).fill('c 2 =B1*2, b 3 =B2*2, a 4 =B4*2'));
+  }
+});
+
+test('what is there although it was deleted stays, if those have seen it who did', () => {
+  // Bob and Cathy delete the same row at once, with something else in it for each. So one of the two entries is still there.
+  const bob = editWorkbook(LIST, { client: 2 }), cathy = editWorkbook(LIST, { client: 3 });
+  all(sorts, deletes(1))(bob);
+  deletes(1)(cathy);
+  const ann = editWorkbook(LIST, { client: 1 }), known = ann.version;
+  bob.merge(cathy.changes(bob.version));
+  adds(5, 'bob', 7)(bob);
+  const seen = shown(bob.document);
+  expect(seen).toMatch(/[ad] \d =/);
+  adds(2, 'ann', 9)(ann);
+  ann.merge(bob.changes(ann.version));
+  ann.reunite(known);
+  expect(shown(ann.document)).toBe(seen.replace('c 2', 'ann 9'));
+});
+
 test('an entry that both have moved is there once, and leaves no empty row behind', () => {
   expect(apart(moves(1, 4), moves(1, 5)).now).toBe('c 2 =B1*2, b 3 =B2*2, a 4 =B3*2, d 1 =B4*2');
 });

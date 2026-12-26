@@ -4,7 +4,7 @@ import type { Op, Path } from '../../core/document/op.ts';
 import { append } from '../../core/lists.ts';
 import { copyFormula } from '../formula/rewrite.ts';
 import type { CellRange } from '../grid.ts';
-import type { Sheet } from '../model.ts';
+import type { Sheet, Workbook } from '../model.ts';
 import { bounds, contains, intersection, parseRange, parseRanges, rangeName, rangesName, without } from '../refs.ts';
 import { cutOut, meeting } from './ranges.ts';
 import { textsIn } from './texts.ts';
@@ -27,6 +27,15 @@ export function replaceItems<T>(path: Path, list: readonly T[], change: (item: T
 export const removeWhere = <T>(
   index: number, key: keyof Sheet & string, list: readonly T[] | undefined, isGone: (item: T) => boolean,
 ): Op[] => replaceItems(['sheets', index, key], list ?? [], (item) => (isGone(item) ? [] : undefined));
+
+// The slicers of a table after its columns have moved: those of a column that is gone, or of a table that is, go too.
+export const moveSlicers = ({ sheets }: Workbook, table: string, placeOf: (column: number) => number | undefined = () => undefined): Op[] =>
+  sheets.flatMap(({ drawings = [] }, index) => replaceItems(['sheets', index, 'drawings'], drawings, (item) => {
+    const { slicer } = item, items = slicer?.items;
+    if (!slicer || items?.from !== 'table' || items.table !== table) return undefined;
+    const column = placeOf(items.column);
+    return column === items.column ? undefined : column === undefined ? [] : [{ ...item, slicer: { ...slicer, items: { ...items, column } } }];
+  }));
 
 // Those whose cells all go.
 export const removePivots = (index: number, { pivots }: Sheet, ranges: readonly CellRange[]): Op[] =>

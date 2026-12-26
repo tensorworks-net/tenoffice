@@ -134,7 +134,7 @@ const book: Workbook = {
     }],
     drawings: [
       drawn('2', 'City', { caption: 'Where', style: 'SlicerStyleDark2', columns: 2, first: 1, locked: true, rowHeight: 19, cache: 'Slicer_City', items: { from: 'table', table: '1', column: 0, descending: true, noData: 'hidden' } }),
-      drawn('3', 'City 1', { rowHeight: 19, cache: 'Slicer_City1', items: { from: 'pivot', field: 'City', pivots, list: [{ text: 'Rome', chosen: true }, { text: 'Oslo', empty: true }], listOrder: false, gone: false, noData: 'inPlace' } }),
+      drawn('3', 'City 1', { rowHeight: 19, cache: 'Slicer_City1', items: { from: 'pivot', field: 'City', pivots, list: [{ text: 'Oslo', empty: true }, { text: 'Rome', chosen: true }], listOrder: false, gone: false, noData: 'inPlace' } }),
       drawn('4', 'Day', { caption: 'Day', cache: 'NativeTimeline_Day', items: { from: 'dates', field: 'Day', pivots, level: 'days', start: '2025-01-01', end: '2027-01-01', chosen: { start: '2026-01-01', end: '2026-01-31' }, scroll: '2026-01-01', hides: ['selection'] } }),
     ],
   }],
@@ -150,7 +150,7 @@ test.each(['xlsx', 'xlsb'] as const)('%s: slicers and timelines are written from
   // What is chosen in the tables counts, and not what the slicer had; and without the period there is something of Oslo
   const [pivot] = book.sheets[0]!.pivots!, others = { ...book, sheets: [{ ...book.sheets[0]!, pivots: [{ ...pivot!, fields: { City: { hidden: ['Rome'] }, Day: {} } }] }] };
   const [, city, day] = slicersIn(await read(await write(others, format)));
-  expect(city?.items).toMatchObject({ list: [{ text: 'Rome' }, { text: 'Oslo', chosen: true }] });
+  expect(city?.items).toMatchObject({ list: [{ text: 'Oslo', chosen: true }, { text: 'Rome' }] });
   expect(day?.items).not.toHaveProperty('chosen');
 });
 

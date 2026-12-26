@@ -31,6 +31,6 @@ const PADDING = mm(128);
 
 // Those that the shared parts go by.
 export const MEASURES: Measures = {
-  titleTop: 0, titlePadding: [PADDING, PADDING, PADDING], titleWidth: 0.8, belowTitle: 0, cornerWidth: 1, aroundCube: 0, majorTick: mm(150), minorTick: mm(100), margin: mm(100), slack: 0, labelEdge: 0, labelPadding: 0, besideAxis: 0.6, belowAxis: 0.6,
+  titleTop: 0, titlePadding: [PADDING, PADDING, PADDING], titleWidth: 0.8, belowTitle: 0, cornerWidth: 1, besideCube: mm(250), majorTick: mm(150), minorTick: mm(100), margin: mm(100), slack: 0, labelEdge: 0, labelPadding: 0, besideAxis: 0.6, belowAxis: 0.6,
   legendMargin: 0, legendRight: 0, legendWidth: 0.98, rowGap: 0, keyLead: 0, key: 0.54, keyGap: 0.2, markersInKeys: 'even', betweenEntries: 0, inset: false, besideMark: mm(100),
 };

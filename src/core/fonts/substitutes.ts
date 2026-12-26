@@ -50,7 +50,8 @@ const TINOS = 'Times New Roman, Liberation Serif, Tinos, Times, Nimbus Roman',
   COUSINE = 'Courier New, Liberation Mono, Cousine, Courier, Nimbus Mono PS', THAI = 'Noto Sans Thai, Thonburi',
   NASKH = 'Noto Naskh Arabic, Amiri, Noto Sans Arabic';
 const GARAMOND = 'EB Garamond, Garamond, Apple Garamond, Adobe Garamond Pro', FRANKLIN = 'Libre Franklin, Source Sans 3',
-  HAND = 'Comic Relief, Comic Neue, Comic Sans MS', CARLITO = 'Carlito, Calibri, Lato', GEORGIA = 'Gelasio, Georgia';
+  HAND = 'Comic Relief, Comic Neue, Comic Sans MS', CARLITO = 'Carlito, Calibri, Lato', GEORGIA = 'Gelasio, Georgia',
+  SOURCE_SANS = 'Source Sans 3, Source Sans Pro, Carlito, Calibri'; // letters as high as those of Aptos, Corbel and Franklin Gothic: tools/fonts/stand-ins.ts
 
 const TABLE: Readonly<Record<string, string>> = {
   Calibri: CARLITO, 'Calibri Light': `Calibri Light, ${CARLITO}`, Cambria: 'Caladea, Cambria',
@@ -63,12 +64,12 @@ const TABLE: Readonly<Record<string, string>> = {
   'Segoe UI Historic': 'Selawik', 'Segoe UI Emoji': 'Apple Color Emoji, Noto Color Emoji',
   'Segoe UI Symbol': 'Noto Sans Symbols2, Noto Sans Symbols 2, Noto Sans Symbols, Apple Symbols',
   'Apple Color Emoji': 'Segoe UI Emoji, Noto Color Emoji', 'Segoe Print': HAND, 'Segoe Script': 'Z003, TeX Gyre Chorus',
-  Aptos: 'Open Sans, Noto Sans, Segoe UI, Selawik', 'Aptos Display': 'Open Sans, Noto Sans, Segoe UI, Selawik',
+  Aptos: `${SOURCE_SANS}, Selawik, Segoe UI, Open Sans`, 'Aptos Display': `${SOURCE_SANS}, Selawik, Segoe UI, Open Sans`,
   'Aptos Light': 'Open Sans Light, Open Sans', 'Aptos SemiBold': 'Open Sans SemiBold, Open Sans',
-  'Aptos Narrow': `Aptos, ${NARROW}`, 'Aptos Serif': TINOS, 'Aptos Mono': `Source Code Pro, Consolas, ${COUSINE}`,
+  'Aptos Narrow': `Aptos, ${SOURCE_SANS}, ${NARROW}`, 'Aptos Serif': TINOS, 'Aptos Mono': `Source Code Pro, Consolas, ${COUSINE}`,
   Verdana: 'DejaVu Sans, Bitstream Vera Sans, Tahoma', Tahoma: 'Tahoma, DejaVu Sans, Verdana',
-  'Microsoft Sans Serif': `${ARIMO}, Tahoma`, 'Trebuchet MS': 'Fira Sans, Open Sans', Candara: CARLITO, Corbel: 'Lato, Carlito',
-  Constantia: GEORGIA, 'Arial Black': 'Lato Black, Arial, Liberation Sans', Bahnschrift: 'DIN Alternate, Roboto',
+  'Microsoft Sans Serif': `${ARIMO}, Tahoma`, 'Trebuchet MS': 'Lato, Fira Sans, Open Sans', Candara: CARLITO, Corbel: `${SOURCE_SANS}, Lato`,
+  Constantia: `P052, TeX Gyre Pagella, Palatino Linotype, Palatino, ${GEORGIA}`, 'Arial Black': 'Lato Black, Arial, Liberation Sans', Bahnschrift: 'DIN Alternate, Roboto',
   Consolas: 'Inconsolata, Source Code Pro, Menlo, DejaVu Sans Mono', 'Lucida Console': 'DejaVu Sans Mono, Menlo, Monaco',
   'Lucida Sans Typewriter': 'DejaVu Sans Mono, Menlo', 'Cascadia Code': 'Source Code Pro, Consolas, Menlo',
   'Cascadia Mono': 'Source Code Pro, Consolas, Menlo', Menlo: 'DejaVu Sans Mono, Consolas', Monaco: 'DejaVu Sans Mono, Consolas',
@@ -79,9 +80,9 @@ const TABLE: Readonly<Record<string, string>> = {
   'Monotype Corsiva': 'Z003, TeX Gyre Chorus, Apple Chancery', 'Agency FB': 'Agdasima', 'Baskerville Old Face': 'Bacasime Antique, Baskerville',
   'Berlin Sans FB': 'Belanosima', 'Cooper Black': 'Caprasimo', Elephant: 'Abril Fatface, Source Serif 4 Black', Castellar: 'Cinzel, Trajan Pro, Times New Roman, Liberation Serif', 'Lucida Sans Unicode': 'Lunasima, Lucida Grande',
   'Lucida Sans': 'Lunasima, Lucida Grande', 'Lucida Handwriting': 'Lumanosimo', 'Lucida Calligraphy': 'Lugrasimo',
-  'Lucida Bright': GEORGIA, 'Franklin Gothic Book': FRANKLIN, 'Franklin Gothic Medium': `Libre Franklin Medium, ${FRANKLIN}`,
+  'Lucida Bright': GEORGIA, 'Franklin Gothic Book': `${SOURCE_SANS}, Libre Franklin`, 'Franklin Gothic Medium': `Libre Franklin Medium, ${FRANKLIN}`,
   'Franklin Gothic Demi': `Libre Franklin SemiBold, ${FRANKLIN}`, 'Franklin Gothic Medium Cond': NARROW,
-  'Gill Sans MT': 'Gill Sans, Lato', Optima: 'Lato', Rockwell: 'Caladea', Impact: 'Anton', Haettenschweiler: 'Anton, Impact',
+  'Gill Sans MT': `Gill Sans, ${SOURCE_SANS}, Lato`, Optima: 'Lato', Rockwell: 'Caladea', Impact: 'Anton', Haettenschweiler: 'Anton, Impact',
   Garamond: GARAMOND, 'Adobe Garamond Pro': GARAMOND, Perpetua: GARAMOND, 'Goudy Old Style': GARAMOND, 'Californian FB': GARAMOND,
   Centaur: GARAMOND, 'Bell MT': GEORGIA, 'Bodoni MT': `Bodoni 72, ${GEORGIA}`, 'Bradley Hand ITC': HAND, 'Kristen ITC': HAND,
   'Ink Free': HAND,

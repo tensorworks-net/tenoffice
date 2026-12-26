@@ -26,7 +26,7 @@ export interface ShownCell {
 }
 export interface ShownTable { readonly table: IwaTable; readonly widths: readonly number[]; readonly heights: readonly number[]; readonly cells: readonly (readonly ShownCell[])[] }
 
-export function shownTable(reading: Reading, info: Message): ShownTable | undefined {
+export function shownTable(reading: Reading, info: Message, storyOf: typeof storyText = storyText): ShownTable | undefined {
   const model = reading.file.get(info.reference(2), TABLE_MODEL);
   if (!model) return undefined;
   const table = new IwaTable(reading.file, model), look = new TableLook(table, reading.styles), columns = Math.min(table.columns, 1000), rows = Math.min(table.rows, Math.floor(MOST_CELLS / Math.max(1, columns)));
@@ -42,7 +42,7 @@ export function shownTable(reading: Reading, info: Message): ShownTable | undefi
   const cells = heights.map((_, row) => widths.map((_, column): ShownCell => {
     const cell = values.get(place(row, column)), part = look.partOf(row, column), [down, across] = spans.get(place(row, column)) ?? [1, 1], fill = look.fill(cell, row, part), isCovered = covered.get(place(row, column));
     return {
-      row, column, rows: down, columns: across, text: textOf(reading, table, cell, look.textStyle(cell, part)), look: look.cellStyle(cell, part), edges: look.edges(row, column, down, across),
+      row, column, rows: down, columns: across, text: textOf(reading, table, cell, look.textStyle(cell, part), storyOf), look: look.cellStyle(cell, part), edges: look.edges(row, column, down, across),
       ...(fill && { fill }), ...(isCovered && { isCovered }),
     };
   }));
@@ -51,9 +51,9 @@ export function shownTable(reading: Reading, info: Message): ShownTable | undefi
 
 const RIGHT: ReadonlySet<TableCell['kind']> = new Set(['number', 'currency', 'date', 'duration']);
 
-function textOf(reading: Reading, table: IwaTable, cell: TableCell | undefined, style: number | undefined): RichText {
+function textOf(reading: Reading, table: IwaTable, cell: TableCell | undefined, style: number | undefined, storyOf: typeof storyText): RichText {
   const storage = cell?.kind === 'rich' ? table.storageOf(cell) : undefined;
-  if (storage) return storyText(reading, storage, style);
+  if (storage) return storyOf(reading, storage, style);
   const { character, paragraph: look } = textLook(reading, style), text = !cell ? '' : cell.kind === 'text' ? table.textOf(cell) ?? '' : cell.kind === 'error' ? ERROR : table.chosen(cell) ?? shownValue(cell, reading.formatOf(table.formatOf(cell)));
   // What is a number stands at the right if nobody has said where.
   const props: ParagraphProps = cell && RIGHT.has(cell.kind) && (look.align ?? 'start') === 'start' ? { ...look, align: 'right' } : look;

@@ -167,17 +167,18 @@ function firstFrom<T>(all: readonly T[], isPast: (one: T) => boolean): number {
   return low;
 }
 
-// The steps between two places on a curve.
+// The steps between two places on a curve: those of an earlier one that goes the same way between them, or else its own.
 function between(own: number, from: Step, to: Step, earlier: readonly number[], curves: readonly OutlineCurve[], steps: readonly (readonly Step[])[], points: Points): Step[] {
-  const { segment } = curves[own]!, samples = [0.25, 0.5, 0.75].map((share) => pointAt(segment, from.t + (to.t - from.t) * share));
+  const part = stretch(curves[own]!.segment, from.t, to.t), samples = [0.25, 0.5, 0.75].map((share) => pointAt(part, share)), at = (share: number): number => from.t + (to.t - from.t) * share;
   for (const other of earlier) {
     const there = steps[other]!, start = there.findIndex(({ point }) => point === from.point), end = there.findIndex(({ point }) => point === to.point);
     if (start < 0 || end < 0 || start === end || samples.some((sample) => nearest(curves[other]!.segment, sample).away > ON_CURVE)) continue;
-    const taken = start < end ? there.slice(start + 1, end) : there.slice(end + 1, start).reverse();
-    return taken.map(({ point }) => ({ t: nearest(segment, points.exact[point]!).t, point }));
+    // It may go through both and be elsewhere in between, in a loop that comes back.
+    const taken = start < end ? there.slice(start + 1, end) : there.slice(end + 1, start).reverse(), places = taken.map(({ point }) => nearest(part, points.exact[point]!));
+    if (places.every(({ t, away }, i) => away <= ON_CURVE && (!i || t >= places[i - 1]!.t))) return taken.map(({ point }, i) => ({ t: at(places[i]!.t), point }));
   }
-  const part = stretch(segment, from.t, to.t), places = flattenSegment(part, STEP).slice(0, -1);
-  return places.map((place, i) => ({ t: from.t + ((to.t - from.t) * (i + 1)) / (places.length + 1), point: points.at(place) }));
+  const places = flattenSegment(part, STEP).slice(0, -1);
+  return places.map((place, i) => ({ t: at((i + 1) / (places.length + 1)), point: points.at(place) }));
 }
 
 // ---- cutting ----

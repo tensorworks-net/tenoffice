@@ -7,7 +7,7 @@ import { copies, newGuid } from '../../core/drawing/edit/ids.ts';
 import { thereIs } from '../../core/error.ts';
 import { createSheet, sheetName } from '../create.ts';
 import { withReferences } from '../formula/references.ts';
-import type { DefinedName, Sheet, Workbook } from '../model.ts';
+import type { DefinedName, Sheet, Slicer, Workbook } from '../model.ts';
 import { prefixName, sameName } from '../refs.ts';
 import { renameInFormula, shiftReferences } from '../shift.ts';
 import { nothing, type CellChange, type SheetCommand, type SheetSelection } from './selection.ts';
@@ -162,16 +162,24 @@ export function duplicateSheet(
     });
   const ids = new Map((sheet.comments ?? []).map((comment) => [comment.id, newGuid()])), copy = applyAll(sheet, texts);
   const drawings = copies((copy.drawings ?? []).map(({ drawing }) => drawing)).drawings;
+  const tableIds = new Map((copy.tables ?? []).map((table) => [table.id, newId('t')]));
+  // Slicers of what is on the sheet filter the copy of it, on their own. Pivot tables elsewhere are filtered by both.
+  const slicing = ({ cache, ...slicer }: Slicer): Slicer => {
+    const { items } = slicer;
+    if (items.from === 'table') return tableIds.has(items.table) ? { ...slicer, items: { ...items, table: tableIds.get(items.table)! } } : { ...slicer, ...(cache !== undefined && { cache }) };
+    const pivots = items.pivots?.map((pivot) => (pivot.sheet === sheet.id ? { ...pivot, sheet: id } : pivot));
+    return equal(pivots, items.pivots) ? { ...slicer, ...(cache !== undefined && { cache }) } : { ...slicer, items: { ...items, ...(pivots && { pivots }) } };
+  };
   const made: Sheet = {
     ...copy, id, name: called, ...(changed.length ? { grid: sheet.grid.edited({ cells: changed }) } : {}),
-    ...(copy.tables && { tables: copy.tables.map((table) => ({ ...table, id: newId('t'), name: tables.get(table.name)! })) }),
+    ...(copy.tables && { tables: copy.tables.map((table) => ({ ...table, id: tableIds.get(table.id)!, name: tables.get(table.name)! })) }),
     ...(copy.comments && {
       comments: copy.comments.map((comment) => ({
         ...comment, id: ids.get(comment.id)!,
         ...(comment.parent !== undefined && { parent: ids.get(comment.parent) ?? comment.parent }),
       })),
     }),
-    ...(copy.drawings && { drawings: copy.drawings.map((item, i) => ({ ...item, drawing: drawings[i]! })) }),
+    ...(copy.drawings && { drawings: copy.drawings.map((item, i) => ({ ...item, drawing: drawings[i]!, ...(item.slicer && { slicer: slicing(item.slicer) }) })) }),
   };
   const names = workbook.names.flatMap((one): DefinedName[] => {
     const formula = own(one.formula), isOwn = one.sheet === sheet.id;

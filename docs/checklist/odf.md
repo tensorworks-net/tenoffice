@@ -182,6 +182,9 @@ Of 198 presentations, templates and flat files 100 are as good as the same, 71 n
 - [~] The first frame of films (it plays them, we show their picture or none), buttons of forms with pictures, tables whose rows it stretches to the frame, templates for tables from Lotus Symphony
 - [~] Fonts for scripts that are not at hand there or here; space between letters after the last one; equations a little wider; legends of charts a little closer
 - [~] Centered blocks whose first line hangs, lists aligned by Calligra
+- [ ] To go on from here: `./dev small node tools/compare/run.ts slides --format odp --format otp --format fodp --format flat-odp --sample 200 --sheet 30` (89.5 on 2026-12-26). The worst were
+  `tdf119246.odp` (measures, corrected since), `formula.fodp`, `tdf168109.fodp`, `form-image-link.fodp`, `tdf150966_hugeInset.odp`, `tdf168135.fodp`, `km/prs-novelty.otp` (its bullets corrected
+  since; what is left are words with spaces of no width), `original-doc.odp` and `Tdf112594.fodp`. How LibreOffice plays its effects was recorded by hand, with Xvfb and ffmpeg; there is no script for it here
 
 ## Shapes and charts, wherever they are (§10, §11)
 

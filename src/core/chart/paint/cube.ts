@@ -82,16 +82,15 @@ export function layoutCube(plots: readonly PlotView[], { free }: Arrangement, ki
   const usable = plots.filter(({ categoryAxis, valueAxis }) => categoryAxis && valueAxis);
   if (!usable.length) return undefined;
   const { layout } = kit.chart.plotArea ?? {}, set = layout?.width !== undefined && layout.height !== undefined;
-  const outer = set ? moved(free, layout, kit) : free, margin = set ? 0 : kit.auto.measures.aroundCube;
-  let cube = cubeIn(within(outer, { left: margin, right: margin, top: margin, bottom: margin }), usable, kit);
+  const outer = set ? moved(free, layout, kit) : free, { x: across, y: down } = set ? { x: 0, y: 0 } : kit.rules.aroundCube(kit);
+  let sides = { left: across, right: across, top: down, bottom: down }, cube = cubeIn(within(outer, sides), usable, kit);
   if (set && layout.inner) return cube;
-  let sides = { left: margin, right: margin, top: margin, bottom: margin };
   for (let round = 0; round < 3; round++) { // the box is as large as its labels let it be
     const box = boxOf(cube.projection), around = cube.table ? union(box, cube.table.box) : box;
     const all = drawCubeAxes(cube, kit).reduce((bounds, { box: of }) => union(bounds, of), around);
     sides = {
-      left: margin + Math.max(0, box.x - all.x), top: margin + Math.max(0, box.y - all.y),
-      right: margin + Math.max(0, all.x + all.width - box.x - box.width), bottom: margin + Math.max(0, all.y + all.height - box.y - box.height),
+      left: across + Math.max(0, box.x - all.x), top: down + Math.max(0, box.y - all.y),
+      right: across + Math.max(0, all.x + all.width - box.x - box.width), bottom: down + Math.max(0, all.y + all.height - box.y - box.height),
     };
     cube = cubeIn(within(outer, sides), usable, kit);
   }
@@ -207,7 +206,7 @@ const isWithin = (part: number): boolean => part > -1e-6 && part < 1 + 1e-6;
 
 // ---- axes ----
 
-const GAP = 6, FARTHEST_GAP = 60, TICKS = { major: 3, minor: 2 } as const, TITLE_GAP = 3, SHORTEST = 4;
+const FARTHEST_GAP = 60, TICKS = { major: 3, minor: 2 } as const, TITLE_GAP = 3, SHORTEST = 4;
 
 export interface Placed {
   readonly items: readonly Item[];
@@ -215,7 +214,7 @@ export interface Placed {
 }
 
 export function drawCubeAxes(cube: Cube, kit: Kit): Placed[] {
-  const { projection: { at, size } } = cube, middle = at([size[0] / 2, size[1] / 2, size[2] / 2]);
+  const { projection: { at, size } } = cube, { besideCube } = kit.auto.measures, middle = at([size[0] / 2, size[1] / 2, size[2] / 2]);
   const taken: Rect[] = []; // by the labels of the axes before
   return cube.axes.flatMap(({ axis, scale, labels, along, from, to }) => {
     if (axis.hidden && !axis.title) return []; // which is shown without its axis, too
@@ -237,13 +236,13 @@ export function drawCubeAxes(cube: Cube, kit: Kit): Placed[] {
 
     // Where two axes meet, the names of the series give way.
     const clear = (label: Label, at: Point): Placed => {
-      let gap = GAP, found = beside(label, labels.angle, at, out, gap);
+      let gap = besideCube, found = beside(label, labels.angle, at, out, gap);
       while (along === 2 && gap < FARTHEST_GAP && taken.some((box) => intersects(box, found.box))) found = beside(label, labels.angle, at, out, gap += 2);
       return found;
     };
     const written = labels.placed.filter(({ at: part }) => isWithin(part)).map(({ at: part, label }) => clear(label, place(part)));
     for (const { offset, room, spans } of labels.groups?.levels ?? []) {
-      for (const { from: start, to: end, label } of spans) written.push(beside(label, 0, place((start + end) / 2), out, GAP + offset + (room - label.height) / 2));
+      for (const { from: start, to: end, label } of spans) written.push(beside(label, 0, place((start + end) / 2), out, besideCube + offset + (room - label.height) / 2));
     }
     taken.push(...written.map(({ box }) => box));
     // Titles go on the far side of the labels.

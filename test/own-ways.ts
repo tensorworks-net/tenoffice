@@ -85,6 +85,19 @@ const WAYS: readonly Way[] = [
   { why: 'limits in the wrong order, or one left empty', of: 'PROB' },
   { why: 'values that are not in order', of: 'HLOOKUP VLOOKUP LOOKUP MATCH' },
   { why: 'text comes after numbers', of: 'XMATCH XLOOKUP', when: theyRefuse },
+  { why: 'a point stays, also when no digits follow', of: 'TEXT', when: (we, they) => we === `${String(they)}.` },
+  { why: 'times below 0', of: 'TEXT MINUTE HOUR SECOND', when: weRefuse },
+  { why: 'bits of numbers that are not whole, and more than 48 of them', of: 'BITLSHIFT BITRSHIFT BITAND BITOR BITXOR', when: weRefuse },
+  { why: 'more hits than there are to be had', of: 'HYPGEOM.DIST HYPGEOMDIST', when: weRefuse },
+  { why: 'an asterisk stands for any text, not for numbers', of: 'COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAXIFS MINIFS', when: has(/"\*"/) },
+  { why: 'an array where a range belongs', of: 'COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAXIFS MINIFS', when: both(weRefuse, has(/\(\{/)) },
+  { why: 'the first of January is in week 1', of: 'WEEKNUM', when: (we, they) => we === 53 && they === 1 },
+  { why: 'several cells where one value belongs', of: 'TYPE N T IFERROR FVSCHEDULE', when: theyRefuse },
+  { why: 'the solution is not found from as far away', of: 'RATE IRR', when: theyRefuse },
+  { why: 'periods that are not whole', of: 'IPMT PPMT', when: theyRefuse },
+  { why: 'nothing among the values is 0', of: 'GEOMEAN HARMEAN', when: weRefuse },
+  { why: 'of several that are as frequent, the least', of: 'MODE MODE.SNGL' },
+  { why: 'delimiters of arrays, one by one', of: 'TEXTSPLIT', when: has(/\{|Data!\w+:/) },
 ];
 
 const matchers = WAYS.map(({ of, why, when }) => ({ why, when, names: of && new RegExp(`(^|[^A-Z.])(${of.replaceAll('.', '\\.').split(' ').join('|')})\\(`) }));

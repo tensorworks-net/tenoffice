@@ -41,7 +41,7 @@ export function sourcePlace(workbook: Workbook, source: string | undefined, home
   if (prefix?.sheet.book !== undefined) return undefined;
   const sheet = prefix?.sheet.sheet === undefined ? home : sheets.findIndex(({ name }) => sameName(name, prefix.sheet.sheet!)),
     range = parseRange(what);
-  if (range) return sheets[sheet] && { sheet, range };
+  if (range && (prefix || !sheets.some(({ tables = [] }) => tables.some(({ name }) => sameName(name, what))))) return sheets[sheet] && { sheet, range };
   // Tables[Price] is a column of one, with its name.
   const [, tableName = what, part = ''] = /^([^[\]]+)\[(.*)\]$/s.exec(what) ?? [];
   for (const [index, { tables = [] }] of sheets.entries()) {

@@ -22,7 +22,7 @@ import { describePivot } from './describe.ts';
 import { type NewPlace, opsInto, type PivotProblem, problemOf } from './into-sheet.ts';
 import { refreshCache, refreshPivot as refreshTable } from './refresh.ts';
 import { readRecords, readSource, sourcePlace, type PivotData, type SourcePlace } from './source.ts';
-import { renewSlicers, slicersOf, withoutGone } from './slicers.ts';
+import { renamedIn, renewSlicers, slicersOf, withoutGone } from './slicers.ts';
 import { PivotTooLarge } from './tree.ts';
 
 export type { PivotProblem } from './into-sheet.ts';
@@ -119,6 +119,7 @@ export function changePivot(
   const ops = [
     ...changedKeys(['pivotCaches', key], cache, { ...cache, fields }),
     ...setPivot(here.sheet, here.item, here.pivot, { ...pivot, range }),
+    ...(pivot.name === here.pivot.name ? [] : renamedIn(workbook, workbook.sheets[here.sheet]!.id, here.pivot.name, pivot.name)),
   ];
   return worked(workbook, selection, key, context, ops, { ...here, words: wordsIn(workbook, here, cache, context) });
 }

@@ -73,6 +73,8 @@ function partsOf(cell: Cell | null | undefined): Parts {
   return !isEmpty(content) ? { ...format, content } : { ...(format && isEmpty(format) ? PLAIN : format) };
 }
 
+export const hasContent = ({ format: _, ...content }: Cell): boolean => !isEmpty(content);
+
 export function cellOf({ content, ...format }: Parts): Cell | undefined {
   const hasFormat = Object.values(format).some((value) => value !== undefined);
   return content || hasFormat ? { ...(content as Cell | undefined), ...(hasFormat && { format: internFormat(format) }) } : undefined;
@@ -298,8 +300,11 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): SheetGri
       const { sequence } = host.order(object);
       if ('delete' in edit && what === 'rows') {
         const across = host.orderIfAny(propertyId(grid, 'columns'))?.sequence.idsAt(0, MAX_COLUMNS) ?? [[BASE, 0, MAX_COLUMNS]];
-        const rows = places.flatMap(([at, count]) => sequence.idsAt(at, count));
-        yield { object: grid, carry: goingWith(rows, across, stateOf(grid).carries.now), goes: true };
+        const { now } = stateOf(grid).carries, all = parted(gridAt(grid) as Grid, places);
+        for (const goes of ['nothing', 'something'] as const) {
+          const rows = all[goes].flatMap(([at, count]) => sequence.idsAt(at, count));
+          if (rows.length) yield { object: grid, carry: goingWith(rows, across, now), goes };
+        }
       }
       if ('delete' in edit) yield { object, delete: places.flatMap(([at, count]) => sequence.idsAt(at, count)) };
       else if ('insert' in edit) for (const [at, count] of places.reverse()) yield { object, ...sequence.gapAt(at), add: count };
@@ -481,6 +486,24 @@ function carriedIn(carried: readonly Carried[], now: Places, rows: Axis | undefi
   }());
 }
 const idIn = (axis: Axis | undefined, index: number): Id => (axis ? axis.idAt(index) : [BASE, index]);
+
+// Of some rows the stretches in which there is something, and the others.
+function parted(grid: Grid, places: readonly (readonly [at: number, count: number])[]): Record<NonNullable<CarryOp['goes']>, [at: number, count: number][]> {
+  const something: [at: number, count: number][] = [], nothing: [at: number, count: number][] = [];
+  for (const [at, count] of places) {
+    let next = at;
+    for (const [row, , cell] of grid.cells({ ...WHOLE_SHEET, top: at, bottom: at + count - 1 })) {
+      if (row < next || !hasContent(cell)) continue;
+      const last = something.at(-1);
+      if (row > next) nothing.push([next, row - next]);
+      if (last && row === last[0] + last[1]) last[1]++;
+      else something.push([row, 1]);
+      next = row + 1;
+    }
+    if (next < at + count) nothing.push([next, at + count - next]);
+  }
+  return { something, nothing };
+}
 
 // All that is in some rows.
 const goingWith = (rows: readonly IdRange[], across: readonly IdRange[], now: Places): CarryOp['carry'] => together(function* () {

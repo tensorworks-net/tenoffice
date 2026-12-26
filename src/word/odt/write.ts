@@ -13,10 +13,10 @@ import { writeShapeText } from '../../core/odf/text-write.ts';
 import { writeTheme } from '../../core/odf/theme.ts';
 import { toLength } from '../../core/odf/values.ts';
 import { elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
-import { isEmpty, isParagraph, type RichText } from '../../core/text/text.ts';
+import { isEmpty, isParagraph, type Block, type RichText } from '../../core/text/text.ts';
 import { findDiagrams } from '../diagrams.ts';
 import { frameOf, type BookmarkEnd, type BookmarkStart, type FrameProps, type InlineDrawing, type Note, type SectionProps, type WordDocument } from '../model.ts';
-import { styleSheet, themeFont, type Place } from '../resolve/index.ts';
+import { plainLinksOf, styleSheet, themeFont, withoutStyle, type Place } from '../resolve/index.ts';
 import { describeFonts } from '../../core/odf/fonts.ts';
 import { tellLosses } from './losses.ts';
 import { writeNotesConfiguration } from './notes.ts';
@@ -29,8 +29,8 @@ import { writeStory } from './write-text.ts';
 
 export interface OdtKind { readonly kind: string; readonly flat: boolean } // 'text', 'text-template', 'text-master'
 
-export async function write(document: WordDocument, { kind, flat }: OdtKind, { password, onWarning }: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
-  const { theme, settings, media } = document, fromOdf = document.kept?.format === 'odf', map = settings.colorMap;
+export async function write(given: WordDocument, { kind, flat }: OdtKind, { password, onWarning }: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
+  const fromOdf = given.kept?.format === 'odf', document = fromOdf ? given : withPlainLinks(given), { theme, settings, media } = document, map = settings.colorMap;
   const fonts = Object.fromEntries(['+mj-lt', '+mj-ea', '+mj-cs', '+mn-lt', '+mn-ea', '+mn-cs'].flatMap((role) => {
     const name = themeFont(role, document);
     return name ? [[role, name]] : [];
@@ -66,6 +66,16 @@ export async function write(document: WordDocument, { kind, flat }: OdtKind, { p
 }
 
 // ---- what is in the document ----
+
+// Links in a table of contents are not blue in Word, though they have the style.
+function withPlainLinks(document: WordDocument): WordDocument {
+  const { body } = document, links = plainLinksOf(document, body);
+  const blocks = body.blocks.map((block, i): Block => {
+    const plain = links.get(i);
+    return plain && isParagraph(block) ? { ...block, content: block.content.map((inline, j) => (plain.has(j) ? { ...inline, props: withoutStyle(inline.props) } : inline)) } : block;
+  });
+  return links.size ? { ...document, body: { ...body, blocks } } : document;
+}
 
 function share(document: WordDocument, fromOdf: boolean): SharedOutput {
   const counts = new Map<string, number>(), taken = new Map<string, Set<string>>(), names = new StyleNames(document, fromOdf), notes = new Map<string, NoteId>(), noteIds = new Map<Note, string>(), bookmarks = new Map<string, string>(), known = new Set<string>();

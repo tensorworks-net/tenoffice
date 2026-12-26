@@ -134,6 +134,10 @@ a photo of two million pixels on each in 1 s, 18 MB, with 80 MB for it, for phot
 - [~] Safari has one size of paper for all, so pages that lie among standing ones are turned. Tried with WebKitGTK, which is Safari's engine but not its
   dialog; and nobody has tried an iPhone
 - [~] What goes through a filter (shadows, blurs) is printed as pixels, everything else as lines and letters
+- [~] All pages are in the frame at once, not in parts. 438 pages of text were 5.3 MB of HTML, made in 1.4 s; Chromium laid them out in 1.3 s and wrote its PDF in 6.3 s
+- [ ] How much memory that takes nobody has measured, nor what hundreds of pages with large pictures do
+- [ ] Long documents beside our PDF: the longest of the 19 had 6 pages, and `test/print.browser.ts` compares the pictures of the first four pages only (of all
+  pages the sizes and the letters). `meta.json` of each document in `~/tenoffice/reference` says how many pages it has, to choose some of 100 and more
 
 ## Pictures of pages and drawings (`picture/`)
 
@@ -147,6 +151,25 @@ a photo of two million pixels on each in 1 s, 18 MB, with 80 MB for it, for phot
 - [~] Small capitals that a font does not have are drawn by the browser, but are left as small letters where they are shapes
 - [x] Emoji are pictures in both, for their fonts are large and not known to all programs
 - [x] One larger than any canvas is made in strips
+
+## On the screen: how it feels
+
+Not begun. What is there: `showPage` gives each page in sight one canvas for all of it, drawn on the page's own thread, and `paintNext` keeps what does not change.
+By its limit of 16.7 million pixels (`MOST_PIXELS` in `show.ts`) a page of A4 at 400 % with 3 pixels to the point, which would take 128 million,
+is drawn smaller and so must be blurred, and takes 64 MB. This is worked out, not measured, and the first place to look.
+
+- [ ] A measure for all applications: the 20 heaviest documents of each kind (full of text, large pictures, maps, EMF, gradients, shadows, transparency, 200
+  shapes), scrolled with the wheel and by touch, zoomed from 50 to 400 % and back, in Chromium with the processor slowed 4 times, in Firefox and in
+  WebKit: the longest frame, frames missed, how long blank or blurred paper shows, memory. For sheets there is `test/scroll.browser.ts`, for
+  shows `test/show.browser.ts`, for slides in the editor `test/slides-speed.browser.ts`; for scrolling and zooming pages of Word there is none
+- [ ] What it takes: tiles painted ahead, a coarse picture at once and the sharp one after it, painting in a worker with `OffscreenCanvas` where there is one,
+  layers for what changes (caret, selection) and what does not, pictures decoded once at the size they are shown
+- [ ] Small devices: iOS allows a canvas of some 16.7 million pixels and little memory for all of them, and contexts are lost in the background: nothing
+  may go blank for good. 400 % on a phone with 3 pixels to the point
+- [ ] Typing: from the key to the pixels in less than 16 ms on the slowed processor on a full page, at most half of it for painting; which part of the page is
+  painted again. `test/typing.browser.ts` measures long documents, on a processor that is not slowed
+- [ ] Looks: letters as sharp as the browser's own at 100, 110, 125 and 150 %; hairlines and borders of cells that neither blur nor vanish; a dark mode for
+  pages as an option (colors turned as Word does, pictures left alone)
 
 ## Browsers
 

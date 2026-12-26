@@ -30,7 +30,7 @@ const OF_SHEETS: readonly (readonly [what: string, has: (sheet: Sheet) => boolea
   ['Ranges of a protected sheet that can be changed', ({ protectedRanges }) => Boolean(protectedRanges?.length)],
   ['Filters by days, by icons and by averages', (sheet) => filters(sheet).some((column) => column.type === 'icon' || column.type === 'dynamic' || (column.type === 'values' && Boolean(column.dates?.length)))],
   ['That some columns have no button for their filter', (sheet) => filtersOf(sheet).some((filter) => hasButtons(filter) && Object.values(filter.columns ?? {}).some(({ hiddenButton }) => hiddenButton))],
-  ['Slicers', ({ slicers }) => slicers !== undefined],
+  ['Slicers', ({ drawings }) => drawings?.some(({ slicer }) => slicer !== undefined) ?? false],
   ['The macros that drawings and buttons start', ({ drawings }) => drawings?.some(({ macro }) => macro !== undefined) ?? false],
   ['What form controls do (they are drawn as they looked last)', ({ drawings }) => drawings?.some(({ control }) => control !== undefined) ?? false],
   ['The dates that small charts in cells go by', ({ sparklines }) => sparklines?.some(({ dates }) => dates) ?? false],
