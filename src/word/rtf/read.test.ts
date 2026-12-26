@@ -312,6 +312,12 @@ test('a hyphen in a label is as Word has it in its own files', () => {
   expect(read('a', "{\\*\\listtable{\\list{\\listlevel\\levelnfc0{\\leveltext\\'03A\\'1e\\'00;}{\\levelnumbers\\'03;}}\\listid7}}").listDefinitions['0']!.levels[0]!.text).toBe('A\u2011%1');
 });
 
+test('a section that ends with the file is the last one', () => { // 350387.rtf, which has its header on all pages in Word
+  const { body: { blocks }, section, headers } = read('{\\sectd\\marglsxn720{\\header top\\par}a\\par b\\sect }');
+  expect([section.marginLeft, texts(headers[section.headers!.default!]!)]).toEqual([36, ['top']]);
+  expect(blocks.map((block) => isParagraph(block) && [plainText({ blocks: [block] }), block.props.section])).toEqual([['a', undefined], ['b', undefined]]);
+});
+
 test('a section can take back the gutter of the document', () => {
   const { body: { blocks }, section } = read('\\sectd\\guttersxn0 a\\sect\\sectd b\\par', '\\gutter720');
   expect([(blocks.filter(isParagraph)[0]!.props.section as SectionProps).gutter, section.gutter]).toEqual([undefined, 36]);

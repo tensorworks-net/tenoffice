@@ -4,8 +4,8 @@ import { DocumentError, type ReadOptions } from '../../core/document/document.ts
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { languageTag } from '../../core/text/languages.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
-import type { RichText } from '../../core/text/text.ts';
-import type { List, ListDefinition, ListLevel, NoteSeparators, WordDocument } from '../model.ts';
+import { isParagraph, type RichText } from '../../core/text/text.ts';
+import type { List, ListDefinition, ListLevel, NoteSeparators, SectionProps, WordDocument } from '../model.ts';
 import { gatherNotes } from '../sections.ts';
 import { characterDefaults, complete, completeParagraph, paragraphDefaults, PARD, PLAIN } from './absolute.ts';
 import { buildStyles } from './build-styles.ts';
@@ -38,7 +38,7 @@ function readFile(data: Uint8Array, options: ReadOptions, isFragment: boolean): 
   readTheme(reader, data);
   reader.run();
   const { document } = reader, end = reader.last ?? reader.group;
-  const content = story.finish(end.paragraph, end.character, isFragment), section = takeSection(reader);
+  const { content, section } = lastSection(story.finish(end.paragraph, end.character, isFragment), takeSection(reader));
   answers(reader);
   buildLists(reader);
 
@@ -70,6 +70,14 @@ function readFile(data: Uint8Array, options: ReadOptions, isFragment: boolean): 
     ...bare, body: settle(content), headers: each(reader.stories, settle), comments: each(reader.comments, (comment) => ({ ...comment, content: settle(comment.content) })),
     ...(Object.keys(separators).length && { noteSeparators: separators }),
   });
+}
+
+// A file may end with \\sect. There is no other section after it then, as in Word: the one that it ends is the document's own.
+function lastSection(content: RichText, section: SectionProps): { readonly content: RichText; readonly section: SectionProps } {
+  const last = content.blocks.at(-1);
+  if (!last || !isParagraph(last) || !last.props.section) return { content, section };
+  const { section: own, ...props } = last.props;
+  return { content: { ...content, blocks: content.blocks.with(-1, { ...last, props }) }, section: own as SectionProps };
 }
 
 // The theme comes last in a file, though the tables at its start refer to it.
