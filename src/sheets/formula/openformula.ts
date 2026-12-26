@@ -26,27 +26,35 @@ const NAMES: Readonly<Record<string, string>> = {
   'COM.SUN.STAR.SHEET.ADDIN.DATEFUNCTIONS.GETWEEKSINYEAR': 'WEEKSINYEAR', 'COM.SUN.STAR.SHEET.ADDIN.DATEFUNCTIONS.GETROT13': 'ROT13',
   'COM.SUN.STAR.SHEET.ADDIN.PRICINGFUNCTIONS.GETOPTBARRIER': 'OPT_BARRIER', 'COM.SUN.STAR.SHEET.ADDIN.PRICINGFUNCTIONS.GETOPTTOUCH': 'OPT_TOUCH',
   'COM.SUN.STAR.SHEET.ADDIN.PRICINGFUNCTIONS.GETOPTPROBHIT': 'OPT_PROB_HIT', 'COM.SUN.STAR.SHEET.ADDIN.PRICINGFUNCTIONS.GETOPTPROBINMONEY': 'OPT_PROB_INMONEY',
-  'ORG.LIBREOFFICE.ERROR.TYPE': 'ERROR.TYPE', FDIST: 'F.DIST', FINV: 'F.INV',
 };
-const NAMES_BACK = new Map(Object.entries(NAMES).filter(([theirs]) => theirs !== 'FDIST' && theirs !== 'FINV').map(([theirs, ours]) => [ours, theirs]));
+const NAMES_BACK = new Map(Object.entries(NAMES).map(([theirs, ours]) => [ours, theirs]));
+// Excel's newer names for what the standard has too. LibreOffice writes COM.MICROSOFT.STDEV.S and the like, which Excel does not know.
+const NEWER: Readonly<Record<string, string>> = {
+  'BETA.INV': 'BETAINV', 'BINOM.DIST': 'BINOMDIST', 'BINOM.INV': 'CRITBINOM', 'CHISQ.DIST': 'CHISQDIST', 'CHISQ.DIST.RT': 'LEGACY.CHIDIST', 'CHISQ.INV': 'CHISQINV',
+  'CHISQ.INV.RT': 'LEGACY.CHIINV', 'CHISQ.TEST': 'LEGACY.CHITEST', 'CONFIDENCE.NORM': 'CONFIDENCE', 'COVARIANCE.P': 'COVAR', 'ERFC.PRECISE': 'ERFC', 'EXPON.DIST': 'EXPONDIST',
+  'F.DIST': 'FDIST', 'F.DIST.RT': 'LEGACY.FDIST', 'F.INV': 'FINV', 'F.INV.RT': 'LEGACY.FINV', 'FORECAST.LINEAR': 'FORECAST', 'GAMMA.DIST': 'GAMMADIST', 'GAMMA.INV': 'GAMMAINV',
+  'GAMMALN.PRECISE': 'GAMMALN', 'HYPGEOM.DIST': 'HYPGEOMDIST', 'LOGNORM.DIST': 'LOGNORMDIST', 'LOGNORM.INV': 'LOGINV', 'MODE.SNGL': 'MODE', 'NORM.DIST': 'NORMDIST',
+  'NORM.INV': 'NORMINV', 'NORM.S.INV': 'LEGACY.NORMSINV', 'PERCENTILE.INC': 'PERCENTILE', 'PERCENTRANK.INC': 'PERCENTRANK', 'POISSON.DIST': 'POISSON', 'QUARTILE.INC': 'QUARTILE',
+  'RANK.EQ': 'RANK', 'SKEW.P': 'SKEWP', 'STDEV.P': 'STDEVP', 'STDEV.S': 'STDEV', 'T.INV.2T': 'TINV', 'VAR.P': 'VARP', 'VAR.S': 'VAR', 'WEIBULL.DIST': 'WEIBULL', 'Z.TEST': 'ZTEST',
+};
+// Of those, the ones that Excel has under no older name.
+const ONLY_NEWER: Readonly<Record<string, string>> = { CHISQINV: 'CHISQ.INV', FDIST: 'F.DIST', FINV: 'F.INV', SKEWP: 'SKEW.P' };
 const OF_LIBREOFFICE = new Set(('CURRENT DAYSINMONTH DAYSINYEAR EASTERSUNDAY ERRORTYPE ISLEAPYEAR MONTHS ROT13 STYLE WEEKS WEEKSINYEAR YEARS CONVERT_OOO DDE OPT_BARRIER OPT_TOUCH OPT_PROB_HIT '
   + 'OPT_PROB_INMONEY FOURIER RAWSUBTRACT ROUNDSIG REGEX COLOR WEEKNUM_OOO WEEKNUM_EXCEL2003 NETWORKDAYS_EXCEL2003 RAND.NV RANDBETWEEN.NV FORECAST.ETS.ADD FORECAST.ETS.MULT FORECAST.ETS.PI.ADD '
   + 'FORECAST.ETS.PI.MULT FORECAST.ETS.STAT.ADD FORECAST.ETS.STAT.MULT').split(' '));
 // Those Excel got later and the standard does not have.
-const OF_MICROSOFT = new Set(('AGGREGATE ANCHORARRAY ARRAYTOTEXT BETA.DIST BETA.INV BINOM.DIST BINOM.DIST.RANGE BINOM.INV BYCOL BYROW CHISQ.DIST CHISQ.DIST.RT CHISQ.INV CHISQ.INV.RT CHISQ.TEST '
-  + 'CHOOSECOLS CHOOSEROWS CONCAT CONFIDENCE.NORM CONFIDENCE.T COVARIANCE.P COVARIANCE.S DROP ENCODEURL ERF.PRECISE ERFC.PRECISE EXPAND EXPON.DIST F.DIST F.DIST.RT F.INV F.INV.RT F.TEST '
-  + 'FILTER FILTERXML FORECAST.ETS FORECAST.ETS.CONFINT FORECAST.ETS.SEASONALITY FORECAST.ETS.STAT FORECAST.LINEAR GAMMA.DIST GAMMA.INV GAMMALN.PRECISE GROUPBY HSTACK HYPGEOM.DIST IFS '
-  + 'IMAGE ISO.CEILING ISOMITTED LAMBDA LET LOGNORM.DIST LOGNORM.INV MAKEARRAY MAP MAXIFS MINIFS MODE.MULT MODE.SNGL NEGBINOM.DIST NETWORKDAYS.INTL NORM.DIST NORM.INV NORM.S.DIST NORM.S.INV '
-  + 'PERCENTILE.EXC PERCENTILE.INC PERCENTOF PERCENTRANK.EXC PERCENTRANK.INC PIVOTBY POISSON.DIST QUARTILE.EXC QUARTILE.INC RANDARRAY RANK.AVG RANK.EQ REDUCE REGEXEXTRACT REGEXREPLACE '
-  + 'REGEXTEST SCAN SEQUENCE SINGLE SORT SORTBY STDEV.P STDEV.S SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW TRIMRANGE '
-  + 'UNIQUE VALUETOTEXT VAR.P VAR.S VSTACK WEBSERVICE WEIBULL.DIST WORKDAY.INTL WRAPCOLS WRAPROWS XLOOKUP XMATCH Z.TEST').split(' '));
+const OF_MICROSOFT = new Set(('AGGREGATE ANCHORARRAY ARRAYTOTEXT BYCOL BYROW CHOOSECOLS CHOOSEROWS CEILING.PRECISE CONCAT CONFIDENCE.T COVARIANCE.S DROP ENCODEURL ERF.PRECISE EXPAND F.TEST FILTER '
+  + 'FILTERXML FORECAST.ETS FORECAST.ETS.CONFINT FORECAST.ETS.SEASONALITY FORECAST.ETS.STAT FLOOR.PRECISE GROUPBY HSTACK IFS IMAGE ISO.CEILING ISOMITTED LAMBDA LET MAKEARRAY MAP MAXIFS '
+  + 'MINIFS MODE.MULT NEGBINOM.DIST NETWORKDAYS.INTL NORM.S.DIST PERCENTILE.EXC PERCENTOF PERCENTRANK.EXC PIVOTBY QUARTILE.EXC RANDARRAY RANK.AVG REDUCE REGEXEXTRACT '
+  + 'REGEXREPLACE REGEXTEST SCAN SEQUENCE SINGLE SORT SORTBY SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW '
+  + 'TRIMRANGE UNIQUE VALUETOTEXT VSTACK WEBSERVICE WORKDAY.INTL WRAPCOLS WRAPROWS XLOOKUP XMATCH').split(' '));
 
 function functionName(name: string): string {
-  return entryOf(NAMES, name.toUpperCase()) ?? name.replace(/^(?:COM\.MICROSOFT|ORG\.LIBREOFFICE|ORG\.OPENOFFICE|COM\.SUN\.STAR\.SHEET\.ADDIN\.ANALYSIS\.GET|COM\.SUN\.STAR\.SHEET\.ADDIN\.\w+\.GET)\.?/i, '')
+  return entryOf(NAMES, name.toUpperCase()) ?? entryOf(ONLY_NEWER, name.toUpperCase()) ?? name.replace(/^(?:COM\.MICROSOFT|ORG\.LIBREOFFICE|ORG\.OPENOFFICE|COM\.SUN\.STAR\.SHEET\.ADDIN\.ANALYSIS\.GET|COM\.SUN\.STAR\.SHEET\.ADDIN\.\w+\.GET)\.?/i, '')
     .replace(/^(?:_XLFN\.|_XLWS\.|_XLPM\.)+/i, '');
 }
 function openName(name: string): string {
-  const upper = name.toUpperCase(), back = NAMES_BACK.get(upper);
+  const upper = name.toUpperCase(), back = NAMES_BACK.get(upper) ?? entryOf(NEWER, upper);
   if (back) return back;
   if (OF_LIBREOFFICE.has(upper)) return `ORG.LIBREOFFICE.${upper}`;
   return OF_MICROSOFT.has(upper) ? `COM.MICROSOFT.${upper}` : name;
@@ -59,29 +67,35 @@ export function parseOpenFormula(source: string): Node {
 // The formula in Excel's grammar. What cannot be read is given back as it is.
 export function fromOpenFormula(source: string): string {
   if (/^msoxl:/i.test(source)) return source.replace(/^msoxl:=?/i, '');
-  return withoutKind(withOperators(tokenizeOpenFormula(source))).map((token) => token.text).join('');
+  return withArguments(withOperators(tokenizeOpenFormula(source))).map((token) => token.text).join('');
 }
 
-// Two of the old functions have one argument more in the standard: whether the density is asked for or all up to there. Excel takes
-// them for its newer ones, and drops a formula that lacks it.
-const KINDS: Readonly<Record<string, { readonly args: number; readonly usual: string; readonly newer: string }>> = {
-  LOGNORMDIST: { args: 3, usual: 'TRUE', newer: 'LOGNORM.DIST' }, HYPGEOMDIST: { args: 4, usual: 'FALSE', newer: 'HYPGEOM.DIST' },
+// Some old functions have other arguments in the standard. Those that are not the usual ones make them Excel's newer functions.
+type Tokens = readonly Token[];
+const isWord = (tokens: Tokens, word: string): boolean => tokens.map(({ text }) => text.trim()).join('').toUpperCase().replace('()', '') === word;
+const REWRITTEN: Readonly<Record<string, (args: readonly Tokens[]) => readonly [name: string, args: readonly Tokens[]] | undefined>> = {
+  LOGNORMDIST: (args) => (args.length !== 4 ? undefined : isWord(args[3]!, 'TRUE') ? ['LOGNORMDIST', args.slice(0, 3)] : ['LOGNORM.DIST', args]),
+  HYPGEOMDIST: (args) => (args.length !== 5 ? undefined : isWord(args[4]!, 'FALSE') ? ['HYPGEOMDIST', args.slice(0, 4)] : ['HYPGEOM.DIST', args]),
+  BETADIST: (args) => (args.length === 6 ? ['BETA.DIST', [0, 1, 2, 5, 3, 4].map((i) => args[i]!)] : undefined),
+  CHISQDIST: (args) => (args.length === 3 ? ['CHISQ.DIST', args] : undefined),
 };
-function withoutKind(tokens: readonly Token[]): readonly Token[] {
-  const from = tokens.findIndex(({ type, text }) => type === 'function' && entryOf(KINDS, text.toUpperCase()));
-  if (from < 0) return tokens;
-  const { args, usual, newer } = entryOf(KINDS, tokens[from]!.text.toUpperCase())!, end = closing(tokens, from + 1), commas: number[] = [];
+function withArguments(tokens: Tokens): Tokens {
+  const from = tokens.findIndex(({ type, text }) => type === 'function' && entryOf(REWRITTEN, text.toUpperCase())), end = from < 0 ? -1 : closing(tokens, from + 1);
+  if (end < 0) return tokens;
+  const call = tokens[from]!, args = argumentsOf(tokens.slice(from + 2, end)).map(withArguments);
+  const [name, those] = entryOf(REWRITTEN, call.text.toUpperCase())!(args) ?? [call.text, args], comma: Token = { type: ',', text: ',', at: call.at };
+  return [...tokens.slice(0, from), { ...call, text: name }, tokens[from + 1]!, ...those.flatMap((arg, i) => (i ? [comma, ...arg] : arg)), ...withArguments(tokens.slice(end))];
+}
+function argumentsOf(tokens: Tokens): Tokens[] {
+  const args: Token[][] = [[]];
   let depth = 0;
-  for (let i = from + 1; i < end; i++) {
-    if (tokens[i]!.type === '(') depth++;
-    else if (tokens[i]!.type === ')') depth--;
-    else if (tokens[i]!.type === ',' && depth === 1) commas.push(i);
+  for (const token of tokens) {
+    if (token.text === '(' || token.text === '{') depth++;
+    else if (token.text === ')' || token.text === '}') depth--;
+    if (token.type === ',' && !depth) args.push([]);
+    else args.at(-1)!.push(token);
   }
-  const rest = withoutKind(tokens.slice(from + 1));
-  if (commas.length !== args) return [...tokens.slice(0, from + 1), ...rest];
-  const last = commas.at(-1)!, kind = tokens.slice(last + 1, end).map(({ text }) => text.trim()).join('').toUpperCase().replace('()', '');
-  return kind === usual ? [...tokens.slice(0, from + 1), ...withoutKind([...tokens.slice(from + 1, last), ...tokens.slice(end)])]
-    : [...tokens.slice(0, from), { ...tokens[from]!, text: newer }, ...rest];
+  return args;
 }
 
 // SINGLE(A1:A9) is @A1:A9, and ANCHORARRAY(A1) is A1#.
@@ -224,8 +238,11 @@ function open(node: Node, place: FormulaPlace | undefined): string {
       case 'binary': return printChain(node, inner, (operator) => (operator === ',' ? '~' : operator === ' ' ? '!' : operator));
       case 'parentheses': return `(${inner(node.inner)})`;
       case 'call': {
-        const kind = node.name === undefined ? undefined : entryOf(KINDS, node.name.toUpperCase());
-        return `${node.callee ? inner(node.callee) : openName(node.name!)}(${node.inside ?? node.args.map(inner).join(';')}${kind?.args === node.args.length ? `;${kind.usual}` : ''})`;
+        const args = node.args.map(inner), name = node.name?.toUpperCase();
+        if (name === 'LOGNORMDIST' && args.length === 3) args.push('TRUE');
+        else if (name === 'HYPGEOMDIST' && args.length === 4) args.push('FALSE');
+        else if (name === 'BETA.DIST' && args.length >= 4) return `BETADIST(${[...args.slice(0, 3), args[4] || '0', args[5] || '1', args[3]].join(';')})`;
+        return `${node.callee ? inner(node.callee) : openName(node.name!)}(${node.inside ?? args.join(';')})`;
       }
       default: return print({ ...node, before: '', after: '' });
     }

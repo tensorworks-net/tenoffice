@@ -36,6 +36,16 @@ test('OpenFormula and Excel say the same in different words', () => {
   }
 });
 
+test("Excel's newer names are written as the standard's own, for it does not read the others", () => {
+  const cases = {
+    'STDEV.S(A1:A9)': 'STDEV([.A1:.A9])', 'NORM.S.INV(0.5)': 'LEGACY.NORMSINV(0.5)', 'LOGNORM.DIST(1,2,3,FALSE)': 'LOGNORMDIST(1;2;3;FALSE)', 'F.DIST(1,2,3,TRUE)': 'FDIST(1;2;3;TRUE)',
+    'BETA.DIST(0.5,1,2,TRUE)': 'BETADIST(0.5;1;2;0;1;TRUE)', 'BETA.DIST(0.5,1,2,FALSE,,3)': 'BETADIST(0.5;1;2;0;3;FALSE)', 'NORM.S.DIST(1,TRUE)': 'COM.MICROSOFT.NORM.S.DIST(1;TRUE)',
+  };
+  for (const [plain, open] of Object.entries(cases)) expect(toOpenFormula(plain)).toBe(`of:=${open}`);
+  for (const plain of ['CHISQ.DIST(1,2,TRUE)', 'CHISQ.INV(0.5,2)', 'SKEW.P(A1:A9)', 'F.INV(0.5,1,2)', 'BETA.DIST(MAX({1,2},3),1,2,TRUE,0,1)']) expect(fromOpenFormula(toOpenFormula(plain))).toBe(plain);
+  expect(fromOpenFormula('of:=COM.MICROSOFT.STDEV.S([.A1:.A9])+STDEV(1;2)+CHISQDIST(1;2)')).toBe('STDEV.S(A1:A9)+STDEV(1,2)+CHISQDIST(1,2)');
+});
+
 test('the two functions with one argument more are the newer ones if it is not the usual one', () => {
   expect(fromOpenFormula('of:=LOGNORMDIST(1;2;3;FALSE())')).toBe('LOGNORM.DIST(1,2,3,FALSE())');
   expect(fromOpenFormula('of:=LOGNORMDIST(1;2;3;TRUE())')).toBe('LOGNORMDIST(1,2,3)');
