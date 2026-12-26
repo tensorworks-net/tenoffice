@@ -5,7 +5,7 @@ import { officeFont } from './office-fonts.ts';
 import { candidates, canonicalName, type FontHint, kindByName, kindByPanose, Substitutes } from './substitutes.ts';
 
 const LINUX = ['Carlito', 'Caladea', 'Liberation Sans', 'Liberation Serif', 'Liberation Mono', 'Gelasio', 'Selawik',
-  'Noto Serif CJK JP', 'Noto Sans CJK SC', 'OpenSymbol', 'Open Sans', 'Comic Neue'];
+  'Noto Serif CJK JP', 'Noto Sans CJK SC', 'OpenSymbol', 'Open Sans', 'Source Sans 3', 'Comic Neue'];
 const on = (families: readonly string[]) =>
   new Substitutes((name) => families.some((family) => family.toLowerCase() === name.toLowerCase())).resolve;
 
@@ -13,7 +13,7 @@ describe('substitutes', () => {
   test.each([
     ['Calibri', 'Carlito'], ['cambria', 'Caladea'], ['Arial', 'Liberation Sans'], ['Helvetica', 'Liberation Sans'],
     ['Times New Roman', 'Liberation Serif'], ['Courier', 'Liberation Mono'], ['Georgia', 'Gelasio'],
-    ['Segoe UI', 'Selawik'], ['Aptos', 'Open Sans'], ['ＭＳ 明朝', 'Noto Serif CJK JP'], ['@MS Mincho', 'Noto Serif CJK JP'],
+    ['Segoe UI', 'Selawik'], ['Aptos', 'Source Sans 3'], ['ＭＳ 明朝', 'Noto Serif CJK JP'], ['@MS Mincho', 'Noto Serif CJK JP'],
     ['微软雅黑', 'Noto Sans CJK SC'], ['Wingdings', 'OpenSymbol'], ['Comic Sans MS', 'Comic Neue'],
     ['Some Mono Font', 'Liberation Mono'], ['Whatever Serif', 'Liberation Serif'], ['Whatever', 'Liberation Sans'],
     ['Whatever Sans Serif', 'Liberation Sans'],

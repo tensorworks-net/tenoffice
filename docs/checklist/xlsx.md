@@ -11,7 +11,7 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 - [x] Damaged files: a part, or a list of links, that cannot be read is lost with a warning, and the rest opens; without a workbook it is refused
 - [x] Passwords: reading, with standard and agile encryption, and writing with agile (`core/package/crypto`)
 - [x] Macros (`vbaProject.bin`) kept in xlsm and xltm, left out of xlsx and xltx
-- [x] Properties, theme, custom XML, ribbon changes, printer settings, connections, query tables, slicers, timelines, the data model: kept
+- [x] Properties, theme, custom XML, ribbon changes, printer settings, connections, query tables, the data model: kept
 - [-] Calculation chain, revisions of shared workbooks, signatures: left out, for any change makes them wrong
 - [x] Alternate content: the best choice this library knows is read
 
@@ -52,7 +52,8 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [x] Rows and columns: height, width, hidden, outline levels, collapsed, format
 - [-] `thickTop`, `thickBot`, `spans`, `dyDescent`: hints for drawing that Excel makes anew
 - [ ] `transitionEvaluation` of a sheet, by which formulas follow the rules of Lotus 1-2-3: kept, but calculated by Excel's
-- [ ] `ca` and `aca` of formulas: whether to calculate always. The formula engine knows which functions need it
+- [x] `ca` of formulas, whether to calculate always: kept with the cell until its formula is replaced
+- [ ] `aca` of array formulas: dropped
 - [-] A function of the workbook's own macros that has the name of a newer one of Excel's (`Concat`, `TextJoin`): it is taken for that, and written as `_xlfn.CONCAT`
 
 ## Looks (§18.8)
@@ -78,7 +79,10 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [x] Drawings with all anchors, through `core/drawing`; charts, through `core/chart`; form controls with their VML, whose places are brought in line with the DrawingML (files saved on a screen of another resolution have others there)
 - [x] Controls and pictures of objects that are only in the VML, as Excel 2007 wrote them, also in groups (`old-controls.ts`): they are drawings with their settings, and go back into the VML; OLE objects kept
 - [~] Form controls that Excel 2010 and later have grouped with others in the DrawingML: kept with their settings, but the model does not say these, so they are not shown
-- [~] Slicers and timelines: modeled as far as showing them needs. They are written as they were read; a changed `slicer` changes nothing in the file
+- [x] Slicers and timelines of tables and pivot tables (`slicers.ts`, `slicers-write.ts`): read into `SheetDrawing.slicer` and written from it, new ones too, also from and to xlsb. `test/slicers.corpus.ts` finds no difference in the 31 of the corpus' 26 workbooks
+- [~] New slicers and timelines: the parts keep to the schemas in the text of MS-XLSX, but Excel has not opened one yet
+- [~] Slicers in a group of drawings are taken out of it and written as drawings of their own (`withoutSlicers`)
+- [~] Slicers of cubes: kept and shown. The corpus has none, so only made-up ones are tested
 - [x] Sparklines
 - [x] Protection of the sheet and of ranges, with the passwords' hashes (kept); ignored errors; scenarios, custom views, smart tags and web publishing (kept)
 - [x] Pages: paper, scale, fitting, margins, order, breaks, what is printed; headers and footers, with their pictures and how these are cropped or paled
@@ -91,11 +95,12 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [x] Pivot tables that have no XML, from xls or made here: written with their fields, for Excel and LibreOffice to work out when they open the file. One whose data is not in the workbook is written as plain cells, with a warning
 - [x] Computing them again (`sheets/pivots/`), from a range, a table, a name, or the records alone: rows, columns, pages, several values; groups of dates and numbers; all functions and shares; subtotals above and below, grand totals; sorting by labels, lists and values; filters by hand, by label, by value and the first so many; calculated fields; compact, outline and tabular layout, repeated and merged labels, blank lines. `test/pivots.corpus.ts` compares with what Excel has saved
 - [x] Making them, changing their fields, refreshing (`createPivot`, `changePivot`, `refreshPivot` in `sheets/edit`, `pivots` of `createWorkbook`); cells keep the look they had
-- [x] What was changed is written from the model, with the attributes, formats and extensions of the XML it was read from. If the items of a slicer changed, Excel is told to refresh
+- [x] What was changed is written from the model, with the attributes, formats and extensions of the XML it was read from. 
 - [x] A table that would have more lines than the sheet has rows or columns, or more than five million cells, is refused (`size`) before it is made, also while reading: with their empty items three fields of 2,000 ask for billions
 - [~] Calculated items: kept with what they last gave, and worked out where their formula names items of one field
 - [ ] Data from cubes and connections, several ranges as one source: shown and kept, not computed
-- [-] Slicers and timelines follow a refresh here only in what they show
+- [x] Slicers and timelines follow a refresh: new items, those without data, the years of a timeline (`sheets/pivots/slicers.ts`)
+- [ ] How many of the corpus' pivot tables come out as Excel stored them after a refresh, and why the others do not: not counted since slicers filter too (`./dev node test/pivots.corpus.ts --shard 1/4`)
 - [-] That a table without any line was worked out: the lists of lines may not be empty, so it is worked out again when it is read
 
 ## SpreadsheetML 2003 (`sheets/spreadsheetml/`)
@@ -118,3 +123,11 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [x] HTML: a page holds a million cells; in a sheet with more, rows end with their last cell, and a warning says it if rows are left out
 - [x] HTML: notes, as Excel hides them in its own HTML; title, author, subject, keywords and description
 - [ ] HTML: drawings in VML
+
+## Where to go on
+
+- [ ] The corpus (xlsx, xlsm, xltx, xltm) once more as a whole: the last complete run was at 04:40 UTC on 2026-12-26 (9,925 files up to 500 KB in six parts, 427 larger ones). After it came `ca`, columns that say only a usual width (`readColumns` in `xlsx/view.ts`), and the changes of others to `grid.ts`, `chunks.ts`, `shift.ts`, `create.ts`; these have the unit tests, random workbooks and a short sample. `./dev small node test/sheets.corpus.ts --below 0.5 --shard 1/6` … `6/6`, `./dev long node test/sheets.corpus.ts --above 0.5 --log`
+- [ ] The text formats have been compared value by value (`--as`) with samples only: of 9,925 files, SLK 1,629, DIF 1,629, CSV 1,086, 2003 1,086, HTML 1,047. Not tried: `--as tsv`, `--as dbf` (which is only read)
+- [ ] "100,000 rows with ten columns open in about a second": measured only on servers with a load of 11 to 22, where reading took 1.8 to 2.3 s of processor time (`test/sheets.speed.ts`)
+- [ ] Icon filters of 2010 and custom filters of x14 are applied, but no file of the corpus has any whose result could be compared
+- [ ] `gnumeric/samples/excel12/countif.xlsx` keeps its columns 2 to 256 now, but has not been drawn by LibreOffice again (`./dev node tools/compare/converted.ts xlsx:xlsx --only 09e509e70e4b --page 1 --keep`)

@@ -134,7 +134,7 @@ Firefox and WebKit.
 
 ## Typing help (`input-rules.ts`, optional; what is about letters in `core/text/edit/rules.ts`, for all applications)
 
-- [x] Bullets and numbers from `* `, `- `, `1.`, `a)`; dashes, ellipses, arrows, ©, fractions, ordinals, quotes of the language, links, lines from `---`
+- [x] Bullets and numbers from `* `, `- `, `1.`, `a)`, with a space or Tab after them; dashes, ellipses, arrows, ©, fractions, ordinals, quotes of the language, links, lines from `---`
 - [x] The beginning of a list's next item looks like that of the one before, up to the same sign: **Size:** and then **Color:**
 - [x] For those who want them (`CAPITALS`, `EMPHASIS`, `replacing`): capitals at the start of sentences but not after abbreviations, one capital instead of two, words in place of others, `*bold*` and `_italic_`
 - [ ] Lists of common mistakes and the names of days: an application brings those of its languages, `replacing` puts them in
@@ -165,6 +165,18 @@ Firefox and WebKit.
 - [x] What readers give as `list: null` (no list though the style has one) is `NO_LIST` once a document is repaired, for a change of null could not be undone
 - [x] Pairs of markers in two texts, such as a bookmark around several cells: one half goes with the other (`whole.ts`)
 - [~] Undo leaves the files that were put in, for others may use them by then
+
+## Open
+
+What was tried last, on 2026-12-26, and what is not known yet. All of these are run with `./dev small`.
+
+- [x] Every command at random on the whole corpus, 232,427 on 9,446 documents (`test/word-editing.corpus.ts`): three faults, all in cover pages that are the whole text, are repaired; the documents that showed them (`dml-charheight-default.docx`, `tdf168988_grabbagDatePicker.docx`)
+  hold in 200 random sessions each. The complete run was not repeated since
+- [x] Tracked changes on 884 documents (`word-tracked.corpus.ts --files 900 --steps 12 --seed 11`), 4,499 commands: 13 did not hold. Ten were properties in another order, or paragraphs replaced; boxes of old forms were deleted without being recorded, which is repaired; so is a header left behind
+  by a section dropped into a header. Not run: `--on`, where each command goes on from the last
+- [ ] What LibreOffice makes of documents that were edited and saved, and whether `test/strict` accepts them (`test/word-saved.corpus.ts --files 75`): the faults that short runs showed are repaired, but no run of all four formats has come to its end; it needs some 40 minutes
+- [~] `test/word-risky.corpus.ts`: 1,799 of the things put in were tried before its 20 minutes were over, within the charts; the two faults it found are repaired, the rest has not been seen. `test/word-strangers.corpus.ts --each`: one document, 1,008 damages, none makes trouble; more were not reached
+- [~] Long random runs: `compare.fuzz.test.ts` holds for seeds 1 to 250, the small documents of `word.fuzz.test.ts` for what every test run does. `FUZZ=500 SEED=20000` for both and `FUZZ=10 SEED=3000` for `odd.test.ts` were ended before they said anything
 
 ## Speed
 

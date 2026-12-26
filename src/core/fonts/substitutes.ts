@@ -65,7 +65,7 @@ const TABLE: Readonly<Record<string, string>> = {
   'Segoe UI Symbol': 'Noto Sans Symbols2, Noto Sans Symbols 2, Noto Sans Symbols, Apple Symbols',
   'Apple Color Emoji': 'Segoe UI Emoji, Noto Color Emoji', 'Segoe Print': HAND, 'Segoe Script': 'Z003, TeX Gyre Chorus',
   Aptos: `${SOURCE_SANS}, Selawik, Segoe UI, Open Sans`, 'Aptos Display': `${SOURCE_SANS}, Selawik, Segoe UI, Open Sans`,
-  'Aptos Light': 'Open Sans Light, Open Sans', 'Aptos SemiBold': 'Open Sans SemiBold, Open Sans',
+  'Aptos Light': `Source Sans 3 Light, ${SOURCE_SANS}`, 'Aptos SemiBold': `Source Sans 3 Semibold, ${SOURCE_SANS}`,
   'Aptos Narrow': `Aptos, ${SOURCE_SANS}, ${NARROW}`, 'Aptos Serif': TINOS, 'Aptos Mono': `Source Code Pro, Consolas, ${COUSINE}`,
   Verdana: 'DejaVu Sans, Bitstream Vera Sans, Tahoma', Tahoma: 'Tahoma, DejaVu Sans, Verdana',
   'Microsoft Sans Serif': `${ARIMO}, Tahoma`, 'Trebuchet MS': 'Lato, Fira Sans, Open Sans', Candara: CARLITO, Corbel: `${SOURCE_SANS}, Lato`,

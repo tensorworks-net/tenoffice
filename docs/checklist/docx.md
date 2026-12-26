@@ -19,6 +19,16 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
   left empty go; `joinDocuments` puts the letters into one file
 - [-] Merges that make a directory (all rows in one text), and the data source that a template is connected with: the rows are given
 
+## The page for trying it (`examples/svelte`, tried by `test/svelte.browser.ts` in Chromium, Firefox and WebKit, and as on a phone)
+
+- [x] Any file is opened, looked at, written in, saved in any format and taken back, for all three applications; long documents by `ScrolledPages` of `word/input`
+- [~] Ctrl+End in a document of 3,000 pages and a word there take 5.8 s in Chromium, 13.7 s in WebKit and 20 s in Firefox, on a busy server, though laying out
+  the end takes 0.1 s (`word/input/scrolled.ts` without a browser). Where the rest goes is not known: `--files word --only vite --steps built --profile` tells
+- [ ] After the last changes not tried again: the caret above the keyboard of a phone in Word (`WordPages.svelte` set the window back where it had been), the
+  start knob of a selection in Firefox, pasting at the end in Firefox (it stayed at the beginning), SvelteKit's `dev`, and `npm start` in a copy of the repository
+- [ ] Opening LargeDocument.docx (18,473 pages) was measured only with a generated book of 16,900 pages: first page 4 ms, jump 0.1 s, all of it 49 s
+- [ ] Whether a browser can scroll that far is not checked: elements have a greatest height, in Firefox probably near 15,700 pages
+
 ## Files
 
 - [x] docx, docm, dotx, dotm: read and written. Macros are kept in docm and dotm, and left out of the others
@@ -44,6 +54,13 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
   and what was kept of the other format stays out (`test/docx.corpus.ts --from doc`, rtf, odt, html)
 - [x] Core, application and custom properties (shared: `core/document/ooxml-properties.ts`)
 - [-] Digital signatures: any change breaks them, so they are left out
+- [~] What is written keeps to the schemas and to what Word asks beyond them (`test/docx-strict.corpus.ts` with `test/docx.validate.py` and
+  `test/docx.rules.py`; the rules were tried on 848 files of Word's own). Of 310 files saved as docx, all 120 docx and 49 of 50 rtf had no complaint
+  that the original did not have. Not done yet: the run over 1,000 (`--files docx=400,doc=250,odt=200,rtf=150`), and
+  - two styles whose names differ by case or not at all, from doc and odt (`unstructured/example-docs/duplicate-paragraphs.doc`,
+    `poi/test-data/document/word_with_embeded_ooxml.doc`): whether Word minds is not known. `writeStyles` would have to number them
+  - names of bookmarks longer than 40 characters, and texts of list levels longer than 31, from odt (`OpenDocument-v1.4-part2-packages-WD-04.odt`)
+  - 41 of 59 odt had dates without a zone in their properties. That is corrected (`core/document/ooxml-properties.ts`), and not counted again
 - [-] Numbers of editing sessions (`w:rsid…`), paragraph ids and the document id: Word makes new ones
 
 ## Speed
@@ -58,6 +75,12 @@ Time of the processor on a server that was busy with other work, so rather less 
 ## Text (§17.3)
 
 - [x] Paragraphs with all of `w:pPr`: indents (also in characters), spacing (also in lines), tabs, borders, shading, frames and drop caps, outline level…
+- [~] A frame without `w:vAnchor` goes by the paragraph here. Whether Word means that is open. For it: [MS-OI29500] 2.1.43 says "text". For the
+  margin: the binary format, where 0 is the margin, and 58 files with Word's own style Envelope Address, `w:hAnchor="page" w:xAlign="center" w:yAlign="bottom"`
+  without `w:vAnchor`, which Word is remembered to describe as "Bottom, Relative to: Margin" (not looked up). Word writes all three values as well (page in 83 files, margin in 18,
+  text in 210), so what it leaves out says nothing. To be looked at in a PDF of Word's: `tdf75573_page1frame.docx`, `MedianLetter_TP10192744.dotx`,
+  `623902.docx`, `VendorRatingPolicy_TP10187010.dotx`
+- [-] `w:tblGridChange`, what the columns were before a tracked change, is lost (2 of 300 files)
 - [x] Runs with all of `w:rPr`: fonts by script, hint, sizes, colors with theme and tint, underlines, highlight, borders, East Asian layout, languages…
 - [x] Automatic space that a paragraph only switches off: it has the points of its style (`docx/spacing.ts`)
 - [x] Automatic space is switched off only where the paragraph's own styles have it on that side, since LibreOffice then draws lists without any space (0196-docx.docx)
@@ -75,6 +98,9 @@ Time of the processor on a server that was busy with other work, so rather less 
 - [-] Tables in such boxes stand where they would without
 - [~] Not known of Word, and decided here: the last section of such a file does not count, those before it do; of two bookmarks with one name the first
   stays; a file at the very end of the text has an empty paragraph after it. What comes in gets new ids each time the file is read
+- [x] Text of a Word document that looks otherwise there, by its defaults or by styles that are called the same here, looks so here as well, as in Word's
+  PDFs of `word-imported-styles.docx` and `word-stops-imported.docx`. `[~]` From these two: a document of several sections and text with a character
+  style take on the look of this one, and the last paragraph its spacing. The pictures were not compared again after this was written
 - [x] Sub-documents are kept. `[-]` not read into the text: they are files of their own
 - [x] What is not known stays where it was, as `raw`
 

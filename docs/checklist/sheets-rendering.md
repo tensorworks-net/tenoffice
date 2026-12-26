@@ -24,8 +24,10 @@ heights and widths that Excel saved, and the scales it saved for sheets fitted t
 of the reference.
 
 - xlsx: 80.6 points of 100, as many pages in 99 %; 47 as good as the same, 100 near, 51 clearly wrong
-- xls: 76.7 points, as many pages in 94 %
+- xls: 76.7 points, as many pages in 94 %, before the last changes of this day (fills alone on a page, the scale of an empty one)
 - ods: 89.1 points, as many pages in 99 %; 93 as good as the same, 67 near, 33 clearly wrong
+- [ ] Not compared again since letters in cells follow the program (`CellRules.letters`): `tools/compare/run.ts sheets --sample 200 --format ods`, and `xls`, which
+  needs more than the 20 minutes that a job has while the servers are full
 - Pages that are more or fewer, by cause: rows that LibreOffice measures anew or that are higher in its fonts (xls and ods, most of them), a scale to fit
   that comes out one percent apart, damaged files of which each reads another part, sheets of macros, rows that it lets be higher than 409.5 pt.
   In an xlsx or an xls whose Excel left its count or its widths in the file, ours are those
@@ -169,7 +171,8 @@ footer shrink with it.
   group is one. 8 of 10,114 workbooks have any
 - [x] Slicers of tables and pivot tables, and timelines (`slicers/`): caption, buttons with their states, columns, scroll bar, the built-in
   styles and those of the workbook
-- [x] What a press on one is for (`slicers/press.ts`): a button, the one that clears all, a period of a timeline, its level, how far it is scrolled
+- [x] What a press on one is for (`slicers/press.ts`): a button, the one that clears all, a period of a timeline, its level, how far it is scrolled.
+  `setSlicer` (`sheets/edit/slicers.ts`) does it
 - [~] No command filters the table or the pivot table by it yet (`sheets/edit`)
 
 ## In a window (`panes.ts`, `tiles.ts`, `headings.ts`, `hit.ts`, `navigate.ts`, `tooltips.ts`)
@@ -224,7 +227,19 @@ Processor time on the build server, for a window of 1920 × 1080 with 54 rows by
   The aim was 5 ms
 - [x] Real workbooks, window of 1440 × 810, scrolled by three rows a frame: half of 290 sheets have no frame above 7 ms, and half of the median
   frames take 0.7 ms or less. The same screen again takes 1 to 5 ms in the slowest four
-- [x] What comes next is painted ahead between frames (`SheetTiles.ahead`): with 8 ms for it after each frame the worst one falls from 67 to 10 ms
+- [x] What comes next is painted ahead between frames (`paintAhead`): with 8 ms for it after each frame the worst one falls from 67 to 10 ms
   in one of the slowest workbooks, 81 to 18 in another, and only 29 to 24 in a third
+- [~] `test/scroll.browser.ts` in Chromium, 1440 × 810, on server1 with three times the work it has processors for, and none for graphics; the middle frame in ms, of
+  which script takes half (up to 8 of it are for what comes next). The aim is 17, and a first screen in 200
+  - 2,000 and 1,048,576 rows by 6 columns, 60 pixels a frame: 14 to 17 at 50, 100 and 200 %, at most 32; the bar dragged 13 to 40; the first screen 115 to
+    165, at 50 % 250; the jump to the end 13 to 40, and it is the last row
+  - The densest real sheet (`000032.xls`, 15,384 × 126) at 100 %: 42 before, now 20 down and 17 across; at 50 % 48, dragged by a whole window a frame 92 and 336.
+    `0196-xlsx.xlsx`, formatted up to the last column: 24 down and 16 across, which took 143 while each frame measured all its columns
+  - As a phone has it (390 × 844, three pixels to one, two rows and a column frozen): 25 to 40, of which script takes 6 to 16. The rest is moving three
+    million pixels without a graphics processor
+  - [ ] Open: a quiet machine, a real phone, and all ten of the heaviest with the last version: `Database_excel95`, `000032`, `002505`, `nj_rc03_data`, `000043` (xls),
+    `0381`, `0594`, `0109`, `0196`, `modeldutch` (xlsx), with `--zoom 0.5,1,2`, also `--phone --frozen`; `--plain` is without kept pictures. What is left at 50 % is
+    writing new texts, 20 µs each
+- [ ] `examples/together/view/sheets.ts` has neither `paintAhead` nor `ScrollTrack`, zoom, or `dir="rtl"` with `Math.abs(scrollLeft)`: `test/app/scroll.ts` shows how
 - [~] The first screen: half within 91 ms, 95 % within 936 ms, measured while the server was busy. The slowest took 240 to 680 ms when run
   alone, nearly all of it for laying out text that was not seen before

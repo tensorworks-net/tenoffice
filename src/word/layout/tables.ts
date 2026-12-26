@@ -140,10 +140,11 @@ class TableFlow {
   // ---- rows ----
 
   // How many rows stay together at the top and are repeated on other pages. Those that would take half of a page are rows as any
-  // others (0794-doc.doc, by the number of pages that Word counted).
+  // others in documents before Word 2013 (0794-doc.doc, by the number of pages that Word counted), but not since
+  // (tdf58944-repeating-table-header.docx, by its marks). That it is just half of a page is a guess.
   get #headers(): number {
-    const { measured: { headerRows, rows }, page } = this.#room;
-    return sumOf(rows.slice(0, headerRows)) < page / 2 ? headerRows : 0;
+    const { context, measured: { headerRows, rows }, page } = this.#room;
+    return !context.breaksHighHeaders || sumOf(rows.slice(0, headerRows)) < page / 2 ? headerRows : 0;
   }
 
   #repeatHeaders(): void {

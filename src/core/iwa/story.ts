@@ -7,6 +7,7 @@ import { colorOf, fontOf, type Look, type Styles } from './style.ts';
 
 export const STORAGE = 2001;
 const LINK = 2032, DATE = 2034, NUMBER = 2043, COMMENT = 2014;
+export const FOOTNOTE = 2008;
 export const ATTACHED = 2003;              // a drawing in the line of the text, whose place is the letter U+FFFC
 
 // The lists beside the text, by the fields that they are in.

@@ -166,7 +166,7 @@ means nothing. Three commands do: sorting, removing duplicates, and moving rows,
 
 - What a formula says of its own row it says of the one it is in now (`carried.ts`). Only one that is relative to other rows, such
   as a running balance, is written anew by whoever sorts, as Excel does it.
-- Who deletes a row deletes what they saw in it, also if somebody else has sorted meanwhile and something else stands there now.
+- Who deletes a row deletes what they saw in it, also if somebody else has sorted or moved it meanwhile and something else stands there now.
 - What stays as it is: rows that are moved are new rows with the old contents. If two people move the same one at once, it is
   in one of the two places, and there is an empty row at the other. If one deletes an article, and another one sorts and then
   deletes the same article, both not having heard of the first, two rows are gone, and with the second whatever stands there. Between
@@ -382,6 +382,14 @@ one. With 800 against 2,000 in a sheet one round of six had one empty row: someb
 | whoever comes back takes in what the others did | 1.3 s | 2.5 s | 0.6 s |
 | and puts right what does not fit | 0.07 s | 2.2 s | 0.03 s |
 | the room takes in theirs | 1.1 s, in slices | 2.3 s, in slices | 0.2 s |
+
+Open:
+
+- [ ] 150 rounds of `test/apart.test.ts` from `SEED=614000` on found one order lost (614123: Bob moved it while Cathy deleted it, it stayed, and
+      whoever came back deleted it after all). That is corrected, and that round is right now; the other rounds have not been run again since.
+- [ ] An empty row that is left when somebody has sorted content away from a row that was new.
+- [ ] A row that one moves while another one deletes it leaves an empty row where it was moved to, until somebody comes back from days apart.
+- [ ] Undoing has not been compared with Google Docs and Word row by row.
 
 ## Without a room
 

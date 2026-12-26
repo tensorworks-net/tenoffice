@@ -40,7 +40,8 @@ export const emptyMemory = (): Memory => ({ lines: new WeakMap(), widths: new We
 
 // Gaps beside what floats. Word and Writer use all in which a word goes: 18 points are the least that Word was tried with
 // (word-floats.docx F13, F14), 6 with Writer. Without pages, in a window that nobody has made the document for, they are to be readable.
-const NARROWEST = 6, READABLE = 54;
+// Beside a floating table it takes 54: Word uses gaps of 58 there, not of 48 (floattable-wrap-on-all-pages.docx), in older documents 34.
+const NARROWEST = 6, READABLE = 54, BESIDE_TABLES = 54, BESIDE_OLDER_TABLES = 30;
 const SMALL = 48;
 const REMEMBERED = 4; // layouts of one paragraph: columns of different widths, the rest of it on the next page
 
@@ -68,6 +69,8 @@ export class Context {
   readonly drawingsLeaveCells: boolean;    // those that say so are placed on the page, not in the cell they are anchored in
   readonly rowsLeaveOutMargins: boolean;   // the heights that rows are given
   readonly narrowestGap: number;           // that text goes into, beside what floats
+  readonly leastBesideTables: number;      // and beside floating tables
+  readonly breaksHighHeaders: boolean;     // header rows that would take half of a page are rows like any others
   readonly breaksFloatingTables: boolean;
   readonly addsBelowBoxes: boolean;        // what a multiple of the line height adds to the last line of a paragraph is below its borders, as Writer has it
   readonly countsMargins: boolean;         // drawings have their margins also in a line and where they are aligned; and that with all the height of a paragraph, not with its top: Writer
@@ -92,6 +95,8 @@ export class Context {
     const older = isOlder(source.document.settings);
     this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = this.rowsLeaveOutMargins = older;
     this.narrowestGap = source.options.pageless ? READABLE : NARROWEST;
+    this.leastBesideTables = textRules === 'writer' ? NARROWEST : older ? BESIDE_OLDER_TABLES : BESIDE_TABLES;
+    this.breaksHighHeaders = older;
     this.addsBelowBoxes = this.countsMargins = textRules === 'writer';
     this.spacesColumns = textRules === 'writer';
     this.spacesAfterBreaks = older || this.spacesColumns;

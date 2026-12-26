@@ -1,12 +1,26 @@
 // Slicers and timelines of real workbooks: read, written as xlsx and as xlsb, and read again. What differs is told.
-//   node test/slicers.corpus.ts [part of a path]… --list files.txt [--write folder] [--show]
+//   ./dev node test/slicers.corpus.ts [part of a path]… [--list files.txt] [--write folder] [--show]
+// Without a list it looks through all workbooks for those that have any, 26 of them when it was written.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { read, write } from '../src/sheets/index.ts';
 import type { Workbook } from '../src/sheets/model.ts';
+import { LAB } from '../tools/corpus/source.ts';
+import { corpus } from '../tools/documents.ts';
 
-const { values: { list, show, write: folder }, positionals } = parseArgs({ allowPositionals: true, options: { list: { type: 'string', default: '../tmp/xls/with-slicers.txt' }, show: { type: 'boolean' }, write: { type: 'string' } } });
-const paths = readFileSync(list, 'utf8').split('\n').map((line) => line.split('\t')[0]!).filter((path) => path && (!positionals.length || positionals.some((part) => path.includes(part))));
+const { values: { list, show, write: folder }, positionals } = parseArgs({
+  allowPositionals: true, options: { list: { type: 'string' }, show: { type: 'boolean' }, write: { type: 'string' } },
+});
+// The names of the parts of a package can be read without opening it.
+const hasSlicers = (path: string): boolean => {
+  const data = readFileSync(path);
+  return data.includes('slicerCaches/') || data.includes('timelineCaches/');
+};
+const isWanted = (path: string): boolean => path !== '' && (!positionals.length || positionals.some((part) => path.includes(part)));
+const paths = list !== undefined
+  ? readFileSync(list, 'utf8').split('\n').map((line) => line.split('\t')[0]!).filter(isWanted)
+  : (await corpus()).filter(({ format, path }) => /^xl[st][xmb]$/.test(format) && isWanted(path)).map(({ path }) => join(LAB, 'corpus', path)).filter(hasSlicers);
 
 const slicersOf = ({ sheets, names }: Workbook) => ({
   names: names.map(({ name }) => name).filter((name) => /slicer|timeline/i.test(name)),

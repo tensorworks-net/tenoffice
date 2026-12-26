@@ -28,6 +28,11 @@ test('a date that is none is left out, for Office would refuse the file', () => 
   expect(readProperties(written({ title: 't', created: 'yesterday' }))).toEqual({ title: 't' });
 });
 
+test('a time has its zone, which other formats leave out', () => {
+  const { created, modified } = readProperties(written({ created: '2020-01-02T03:04:05.123456', modified: '2020-01-02' }));
+  expect([created, modified]).toEqual(['2020-01-02T03:04:05.123456Z', '2020-01-02']);
+});
+
 test('parts are found by the relationships of strict files too', () => {
   const file = new Package();
   file.set('/p/app.xml', 'application/xml', '<Properties xmlns="http://purl.oclc.org/ooxml/officeDocument/extendedProperties"><Company>C</Company></Properties>');

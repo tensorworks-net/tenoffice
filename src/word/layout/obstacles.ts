@@ -19,6 +19,7 @@ export interface Obstacle {
   // instead of the box what is inside of this is kept free, or with 'tight' from its left to its right
   readonly outline?: readonly (readonly [x: number, y: number])[];
   readonly margin?: Sides;                 // to be kept free around the outline
+  readonly leastBeside?: number;           // text goes beside it only where it has as much room
 }
 
 // What a drawing at `box` takes from the text around it.
@@ -202,15 +203,16 @@ const bottomOf = (box: Rect): number => box.y + box.height;
 function freeSpans(obstacles: readonly Obstacle[], x: number, width: number, top: number, height: number,
   narrowest: number): { spans: readonly Span[]; next?: number } {
   let spans: Span[] = [{ x, width }];
-  let next = Infinity;
+  let next = Infinity, least = narrowest;
   for (const obstacle of obstacles) {
     if (!overlapsVertically(obstacle.box, top, height)) continue;
     const taken = takenBy(obstacle, x, width, top, height);
     if (!taken.length) continue;
+    least = Math.max(least, obstacle.leastBeside ?? 0);
     next = Math.min(next, bottomOf(obstacle.box), obstacle.outline ? top + Math.max(1, obstacle.box.height / MOST_STEPS) : Infinity); // an outline may leave more room there
     for (const stretch of taken) spans = spans.flatMap((span) => without(span, stretch));
   }
-  const wide = spans.filter((span) => span.width >= Math.min(narrowest, width));
+  const wide = spans.filter((span) => span.width >= Math.min(least, width));
   return next === Infinity ? { spans: [{ x, width }] } : { spans: wide, next };
 }
 

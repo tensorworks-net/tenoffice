@@ -98,6 +98,8 @@ three (on one or two slides of each), and 130 ms in `transition_no_orientation.p
 - [x] The same beside a show, on a slide in an editor (`playingBeside`, `withFilms`): one film or sound by itself, with a place to go to and from
 - [x] In real browsers: `./dev light node test/media.browser.ts` plays a click, a start by itself, a cut, fades, a volume, a bookmark, loops, and a sound over two slides in
   Chromium, Firefox and WebKit, and looks at the pixels of the films and the state of the players
+- [~] On a server with a load of 77 Firefox missed two moments of that test (a film that stood had one more picture under way, for which the test now waits; an end 0.3 s late); with less to do it
+  passed them all. To be run again when the server is quiet
 - [x] How an application does that is in `test/app/show.ts`: it rehearses as soon as nothing moves any more (`isSettled`)
 - [x] For whoever speaks: the present slide, what the next click brings, the notes, the time, how many slides and steps there are (`progressOf`), a spot of light to point with (`point`)
 - [x] A second window needs nothing but the state, which is plain data: `test/show.browser.ts` has two that follow each other, through steps, black screens and pointing

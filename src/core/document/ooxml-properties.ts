@@ -100,7 +100,8 @@ export function writeProperties(file: Package, properties: DocumentProperties): 
   const write = (names: Readonly<Record<string, TextKey>>): XmlElement[] => Object.entries(names).flatMap(([name, key]) => {
     const value = properties[key];
     if (!value || (DATES.has(key) && Number.isNaN(Date.parse(value)))) return []; // Office refuses a file for a bad date
-    return xml(name, name.startsWith('dcterms:') ? { 'xsi:type': 'dcterms:W3CDTF' } : null, value);
+    // These have a time with its zone or none, and OpenDocument gives none.
+    return name.startsWith('dcterms:') ? xml(name, { 'xsi:type': 'dcterms:W3CDTF' }, value.replace(/T\d\d:\d\d(:\d\d(\.\d+)?)?$/, '$&Z')) : xml(name, null, value);
   });
   const extra = parseXml(`<extra>${properties.extra ?? ''}</extra>`);
   const left = (name: string): XmlElement[] => [...elements(extra, name)].flatMap((root) => [...elements(root)]);

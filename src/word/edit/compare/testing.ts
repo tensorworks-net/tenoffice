@@ -1,7 +1,7 @@
 // What of a document a comparison has to keep, in a form in which it can be compared.
 import { applyDelta, toDelta } from '../../../core/text/delta.ts';
 import { omit } from '../../../core/text/edit/index.ts';
-import { isRichText, type Embed } from '../../../core/text/text.ts';
+import { isParagraph, isRichText, type Embed } from '../../../core/text/text.ts';
 import type { Table, WordDocument } from '../../model.ts';
 import { definitionOf } from '../../resolve/index.ts';
 import { headersOf } from './sections.ts';
@@ -11,7 +11,8 @@ export function essence(document: WordDocument): unknown {
   const bare = (value: unknown, key = ''): unknown => {
     if (isRichText(value)) {
       const kept = toDelta(value).filter((item) => !('insert' in item && typeof item.insert === 'object' && (isPlace(item.insert) || (item.insert.block && item.insert.type !== 'table'))));
-      return applyDelta({ blocks: [] }, kept).blocks.map((block) => bare(block));
+      // Whether the last paragraph has an end of its own shows nowhere, and is not recorded.
+      return applyDelta({ blocks: [] }, kept).blocks.map((block, i, all) => bare(i === all.length - 1 && isParagraph(block) ? omit(block, 'open') : block));
     }
     if (Array.isArray(value)) return value.map((item) => bare(item));
     if (typeof value === 'string' && document.media[value]) return { type: document.media[value].type, size: document.media[value].data.length };

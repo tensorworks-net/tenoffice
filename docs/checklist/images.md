@@ -113,8 +113,9 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 - [x] PCX: 1 to 8 bits, planes, palettes of 16 and 256 colors. TGA: palette, gray, 15 to 32 bits, runs, any corner first
 - [x] EPS: the TIFF or WMF preview of a DOS EPS, the bitmap of an EPSI
 - [-] EPS without a preview: that would take a PostScript interpreter
-- [-] JPEG XR: nothing is shown. All 40 in the corpus (22 documents, `hdphoto1.wdp`) are the originals of pictures with an artistic effect,
-  which stand beside them as PNG or JPEG. None is a picture of its own
+- [x] JPEG XR, read and written (`core/image/jxr/`): in documents these are the originals of pictures with an artistic effect. All 33 different ones of the corpus come out as from the reference decoder, ten of
+  them, in the first version of the format, to 1 of 255; so do 70 files of the reference encoder in its modes, and it reads ours
+- [~] JPEG XR in CMYK, with 5, 6 or 10 bits to a color, as RGBE, or in 32 bits: written after the standard, without a file to try it on
 - [-] HEIF and AVIF are passed on: some browsers show them
 
 ## StarView metafiles (`.svm`)

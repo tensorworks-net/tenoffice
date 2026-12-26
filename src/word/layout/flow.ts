@@ -686,7 +686,7 @@ class Flow {
         blocks: [table], floats: [] },
     });
     const { top: above = 0, bottom = 0, start = 0, end: after = 0 } = floating.margin ?? {};
-    if (this.#avoid({ owner: format.table, box: grown(own, { top: above, bottom, left: start, right: after }),
+    if (this.#avoid({ owner: format.table, leastBeside: this.#room.context.leastBesideTables, box: grown(own, { top: above, bottom, left: start, right: after }),
       wrap: 'square' })) return 'again';
     const fragment: BlockFragment = { type: 'empty', y: this.#y }, next = laid.next && { block: index, ...laid.next };
     if (!next || !this.#room.breaks || !context.textGoesOnBeside) return { fragment, ...(next && { next, stop: laid.stop ?? 'full' }) };

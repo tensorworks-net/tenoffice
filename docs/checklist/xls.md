@@ -133,3 +133,9 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [-] A side wall that looks different from the back wall: both get the look of the back wall
 - [-] Rounded corners of the whole chart: the specification does not say where they are, and no file of the corpus has them
 - [~] Kinds that are newer (waterfall, tree map, funnel, …): written as the nearest old one, with a warning
+
+## Not run again since the last changes
+
+- [ ] The whole corpus after signatures of macros, slicers and pivot tables were last changed. Of `test/xls-strict.corpus.ts --ours --every 4 --from 0…3`
+  only the first quarter was: 1,731 of 1,737 good, 7 refused, none crashed. Open are the others, `test/xls.corpus.ts --format xls --shard 1/4…4/4 --twice`,
+  the same with `--format xlsb`, and `test/xls.fuzz.ts` with seed 77

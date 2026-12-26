@@ -6,6 +6,7 @@ import type { Reading } from '../../core/iwa/reading.ts';
 import { labelOf } from '../../core/iwa/story.ts';
 import { characterOf, paragraphOf } from '../../core/iwa/style.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import { font } from '../content.ts';
 import type { List, ListDefinition, ListLevel, Style } from '../model.ts';
 
 export interface Looks { readonly paragraph: ParagraphProps; readonly character: CharacterProps }
@@ -43,7 +44,7 @@ export class PagesStyles {
 
   #all(id: number | undefined): Looks {
     const { styles } = this.#reading, { defaultTabSize: _, ...paragraph } = paragraphOf(styles.look(id, 12));
-    return { character: characterOf(styles.look(id, 11)), paragraph };
+    return { character: withFonts(characterOf(styles.look(id, 11))), paragraph };
   }
 
   of(id: number | undefined): StyledText {
@@ -87,7 +88,7 @@ export class PagesStyles {
       const levels = Array.from({ length: 9 }, (_, i): ListLevel => {
         const label = labelOf(look, i), bullet = label?.bullet, [format = 'decimal', before = '', after = '.'] = (bullet?.type === 'number' && SCHEMES.get(bullet.scheme)) || [];
         const paragraph = { indentStart: (label?.at ?? 0) + (label?.width ?? 0) * size, indentFirst: -(label?.width ?? 0) * size }, picture = pictureOf(label?.media);
-        const character: CharacterProps = bullet && bullet.type !== 'none' ? { ...(bullet.color && { color: bullet.color }), ...(bullet.font && { font: { latin: bullet.font, other: bullet.font } }), ...(typeof bullet.size === 'object' && 'relative' in bullet.size && { size: Math.round(bullet.size.relative * size * 2) / 2 }) } : {};
+        const character: CharacterProps = bullet && bullet.type !== 'none' ? { ...(bullet.color && { color: bullet.color }), ...(bullet.font && { font: font(bullet.font) }), ...(typeof bullet.size === 'object' && 'relative' in bullet.size && { size: Math.round(bullet.size.relative * size * 2) / 2 }) } : {};
         if (bullet?.type === 'number') return { format, text: label!.isTiered ? `${Array.from({ length: i + 1 }, (_, j) => `%${j + 1}`).join('.')}${after}` : `${before}%${i + 1}${after}`, paragraph, character };
         return { format: bullet?.type === 'character' ? 'bullet' : 'none', text: bullet?.type === 'character' ? bullet.text : '', ...(picture !== undefined && { picture }), paragraph, character };
       });
@@ -103,4 +104,6 @@ export class PagesStyles {
     return { list: { id: list, level }, ...(indent > 0 && { indentStart: indent + own.at + own.width * size, indentFirst: -own.width * size }) };
   }
 }
+// Word has a font for each kind of script.
+export const withFonts = (props: CharacterProps): CharacterProps => (props.font?.latin ? { ...props, font: font(props.font.latin) } : props);
 export const numberOf = (value: unknown): number => (typeof value === 'number' ? value : 0);

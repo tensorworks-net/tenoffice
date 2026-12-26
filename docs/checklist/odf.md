@@ -68,6 +68,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
   bookmarks, marks, notes and numbers, conditional and hidden text and paragraphs, databases, macros, scripts, placeholders. What Word has no field for keeps its element.
   Fields that the file leaves empty are filled from the document
 - [~] Fields within the instruction of a field that OpenDocument does not know are written as text. Several looks within the result of one become one
+- [x] Styles of Word's that have the name of one of LibreOffice's stay apart; letters that are raised by any share and of any size; tab stops counted from the indent (`TabsRelativeToIndent`); the gap after the number of a note
+- [x] Links in Word's tables of contents are written without the look of links, as Word shows them
 - [x] Indexes (§8): contents, illustrations, tables, objects, alphabetical, user-defined, bibliography, with their marks, sources and templates
 - [~] `text:bibliography-configuration` is not read, only kept
 - [x] Content controls, drop-down fields and the form fields of old Word files; formulas (MathML ↔ OMML) in the line and by themselves
@@ -81,6 +83,7 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Headers and footers for all pages, left ones, first ones; a first page with a page style of its own, also with other margins; left and right pages by turns
 - [x] Headers are as high as what is in them, at least as high as they say, with the gap to the text that they say; or of a fixed height (`svg:height`)
 - [~] What does not fit in a header of a fixed height is not cut off
+- [~] Whether the grid of a page is Word's or LibreOffice's own (`style:layout-grid-standard-mode`) is read and written; that lines of the latter begin at its lines is not laid out
 - [~] A first page of another size, or with other columns, is a section of its own: text that runs on from it does not change to the second by itself
 - [-] Page styles that no page uses are left out; which ones is said when the file is opened
 - [x] Borders and colors of the areas of headers and footers, with the room inside them
@@ -98,6 +101,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
   vertical alignment, direction; breaks before; `table:table-template` names kept
 - [~] The looks that Word's table styles give are written to the cells, for text documents have no such styles that programs would read
 - [~] `table:border-model="separating"` is kept; neighbors share their lines in the layout
+- [ ] Text boxes of Word that stand in the line: LibreOffice puts their text at the start of the paragraph, away from the box. It does not with the box's parent style `Frame` left out, nor in a file of its own that has it, whose
+  `Frame` says more than ours, which is empty: look there first (`aspose-words-net/…/Doc2Pdf/Template.doc` as odt, page 5, "Inline text box"; its page 4 is an empty page too many)
 - [x] Pictures, text frames (also as wide as their text, `fo:min-width`), shapes, groups, connectors, charts, formulas, embedded objects; anchored to the page, a paragraph, a character or as one; all kinds of wrapping
 - [x] Frames that hold one floating table are Word's floating tables, and the other way round, also over several pages
 - [x] Drawings are placed by the paragraph's text or by the space above it, whichever the file says, also in the older way of counting; aligned with their margins, and with all of a paragraph's
@@ -125,13 +130,14 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Page styles with headers and footers, scaling, order, grid, centering; sheets with different ones
 - [x] Comments with their place and the look of their text, drawings and charts on cells, sizes that go with the cells; views: frozen and split panes, zoom, grid, tabs with colors, hidden sheets
 - [~] Pivot tables: the cells are there, and the definitions are kept as they are, so they go on to be ones in OpenDocument and are none in other formats
+- [ ] Pivot tables read into `sheets/pivots`, computed anew and written, and those of xlsx written as ones (now as plain cells, with a warning): not begun. They would go into `sheets/ods/pivots/`
 - [~] Protection of sheets: what is allowed is read and written; password hashes that only Excel knows are left out
 - [-] Tracked changes, arrows of the detective, areas linked to other files, colors of the windows of comments: left out, and that is said when the file is opened. Scenarios and consolidation are kept where they are elements of the document
 - [x] Answers to comments, who wrote them and whether they are resolved (`loext:threaded-comment`, `loext:persons`); other programs find them as text in the comment
 - [x] What a workbook has and OpenDocument has no words for is said when it is saved (`sheets/ods/losses.ts`): table styles, formulas of table columns, filters by days or icons, slicers,
   passwords that only Excel knows, protected ranges, pictures behind sheets, macros of shapes, names that only Excel knows, errors that are not to be marked
 - [~] Pictures that are the value of a cell are written over it, for no program finds them in it. A filter has buttons at all of its columns or at none
-- [-] Links of cells with nothing in them, for a link is in text here: left out, and that is said
+- [x] Links of cells with numbers, formulas or nothing in them (`style:hyperlink`, `loext:hyperlink` in the style of the cell, as LibreOffice writes them: it kept all five kinds that were tried). A link that very many cells have is left out in most of them, and that is said
 - [x] Whether formulas are only computed when that is asked for (`AutoCalculate`); drawings that move with their cells, but keep their size, or do not move at all
 
 ## Presentations (`slides/odp`)
@@ -149,7 +155,7 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Films and sounds begin with their slide, as LibreOffice plays them (seen in the states of its players); `Loop`, `Mute` and `VolumeDB` both ways. Here those with an effect that
   starts them wait for it, and one of ours that waits for a click is written with such an effect; LibreOffice does not wait
 - [~] Compared with recordings of LibreOffice's shows, one slide for each effect and transition it offers: see "Shows beside LibreOffice's" below
-- [x] Tables with styles (`table:table-template`), merged cells and borders. `[~]` Styles have one part for a cell: looks at the corners and the outer lines of a style come out nearly. A style that goes by the theme is written once for each theme that it is used with
+- [x] Tables with styles (`table:table-template`, in older files named by `text:style-name`), merged cells and borders. `[~]` Styles have one part for a cell: looks at the corners and the outer lines of a style come out nearly. A style that goes by the theme is written once for each theme that it is used with
 - [x] Pictures with cropping, tiles and mirroring, and changes of color, video and sound with their settings, links and actions, comments, custom shows, how the show runs
 - [x] Text in shapes: columns, autofit, vertical text, insets, bullets, hyphenation, automatic color by what is behind it; fitted and curved text (Fontwork)
 - [~] Hanging paragraphs in lists of LibreOffice's kind, equations within a line of text (written as linear text), counts of pages and names as fields: text
@@ -201,7 +207,7 @@ Of 198 presentations, templates and flat files 100 are as good as the same, 71 n
   chart's own theme, shapes in charts
 - [x] Charts of files before OpenOffice 3, whose series are only said by a range
 - [~] Not taken over: `chart:symbol-image`, `chart:mean-value`, steps between points, `chart:group-bars-per-axis`, series without a name where LibreOffice makes one up; axes with 'auto' whose
-  dates are texts; a subtitle is a second line of the title
+  dates are texts; a subtitle is a second line of the title; the places that titles and subtitles say for themselves (`tdf108022.odt`, `tdf107626.odt`: the subtitle stands too high)
 - [-] Series and categories that the filter of a chart hides, bars between lines, titles over the plot area, round corners, shadows, and the kinds that Office has had since 2016 (written as columns): said when it is saved. A pie with a second one beside it is written as one pie, as LibreOffice does
 - [x] Formulas: MathML, and the StarMath text beside it that LibreOffice wants
 
@@ -222,3 +228,14 @@ Of 198 presentations, templates and flat files 100 are as good as the same, 71 n
 
 LibreOffice writes and reads these, and there is no other way to say it: `draw:display` on shapes, `anim:animateMotion` without `smil:attributeName`, `vertical-outline` among the kinds of placeholders, `draw:fill` and what goes with it for pages, headers and footers,
 headings in shapes, lists that begin at 0, `style:hyperlink` for links of cells with numbers
+
+## To go on from here
+
+- [ ] Documents of Word written as odt, both opened in LibreOffice, the share of words in the same place (within 1.5 points): `Summary_of_Science.doc` 0.99, `continuous-endnotes-move-backwards.doc` 1.00, `0314-doc.doc` 0.89
+  (17 points too low from "Project" on page 5), `Template.doc` 0.71 (see text boxes above), `docSlovak.doc` 0.35 (lines 107.92 % high here and 107 % there, which adds up), `101_fdo#72884.doc` 0.32 (spaces that are 1.5 points wider in one
+  style, from "3." on page 1), `0035-doc.doc` 0.18 (everything 1.6 points too low, by the header)
+- [ ] What gets lost on the way, `./dev small node test/losses.corpus.ts <format> [--as <format>] --sample <n> --from <k>`. Done: the words of 300 xlsx and 300 pptx (none missing in pptx; in xlsx 533 in 5 files, all cells of which are kept; in three it is Excel's own notice for older versions, "This chart isn't available in your version of Excel" and "Your version of Excel allows you to read this threaded comment":
+  `SimpleHistogram.xlsx`, `backward_slash_part_name.xlsx`, `numbers.strict.xlsx`, `sample-mobile/sample.xlsx`, `CommentsTemplate.xlsx`), 200 doc as odt (nearly all are switches that only Word knows; `section.grid` in 133 files was
+  not judged) and 200 doc as docx (`001885.doc` loses a space in "A  Appraisal", `Bug50936_1.doc` the outline that text goes around). Not run: `xls --as ods`, `xls --as xlsx`, `ppt --as odp`, `ppt --as pptx`,
+  more of xlsx and pptx, the numbers of lists of doc and docx in odt beyond the 68 documents above
+- [ ] Several backgrounds of pages in one document become one in docx, and nothing says so (`foreign-v8.odt`)

@@ -152,7 +152,7 @@ const NO_FRAME = {
   'w:w': 0, 'w:hSpace': 0, 'w:wrap': 'auto', 'w:vAnchor': 'margin', 'w:hAnchor': 'text', 'w:xAlign': 'left', 'w:yAlign': 'inline',
 };
 
-// Without an anchor Word goes by the text, not by the page as the standard has it ([MS-OI29500] 2.1.48).
+// Without an anchor Word goes by the text, not by the page as the standard has it ([MS-OI29500] 2.1.43).
 const frame = property<ParagraphProps, 'frame'>('frame', ({ attributes: a }): FrameProps => {
   const dropCap = a['w:dropCap'] === 'drop' || a['w:dropCap'] === 'margin' ? a['w:dropCap'] : undefined;
   const width = measure(a['w:w']), height = measure(a['w:h']), lines = integer(a['w:lines']);

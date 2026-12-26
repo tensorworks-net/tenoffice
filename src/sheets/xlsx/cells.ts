@@ -239,7 +239,7 @@ class CellReader {
     const mark = markOf({
       cm: keepsMetadata && !cell.dynamic ? cm : undefined,
       vm: keepsMetadata ? vm : undefined,
-      ca: isYes(this.#formula?.['ca']) ? '1' : undefined,
+      ca: (cell.formula !== undefined || cell.table) && isYes(this.#formula?.['ca']) ? '1' : undefined, // some have no text
     });
     const extra =
       mark + (this.rich ? readPhonetics(this.rich, fontOf) : type === 's' ? (phonetics?.get(Number(this.#value)) ?? '') : '');

@@ -20,7 +20,10 @@ How alike (`tools/drawing/differences.ts`, the ink that both pictures share): 1,
 
 So without the fonts and the thumbnail's own the middle would be alike to 0.99, if what is only moved is theirs too: no shift is common to them. Some fifty were looked at one by
 one, first those of the middle, then those with most that has nothing like it. Ours were the end of a chart's axis and the camera of a diagram, which are corrected, and these, which are
-not: the way between two colors of a gradient (below), the size of a 3-D chart (`Chart_3D (Column).pptx`), and SVG pictures that name the theme's colors (`PresCameo.pptx`).
+not: the way between two colors of a gradient (below), the size of a 3-D chart (`Chart_3D (Column).pptx`). The corrections since then, over the 270 decks up to 500 KB (2026-12-26): 0.846 before, 0.848 after; seven won more than 0.02, and one lost
+it: [ ] `govdocs1-by-type/pptx/981/981539.pptx`, 0.753 to 0.673, all of it in text in a twin of its font, for a reason not found yet. The larger decks, and Word's thumbnails, were not compared again.
+Of the fonts that nothing here is like, these cost most in the 270 (all their losses together, and in how many decks): Calibri Light 5.11 in 35 (`HandoutExample.pptx`), Aptos 0.83 in 15 (`text-highlight.pptx`),
+Aptos Display 0.35 in 5 (`rich.pptx`), 新細明體 0.34 in 1, Georgia 0.17 in 4 (`010.pptx`), Gill Sans MT 0.14 in 3 (`0075-pptx.pptx`); the others 0.12 and less.
 Word's metafiles (163 documents, without the frame that Word draws around the page): 0.821, the middle 0.847; 0.978 would be the most.
 
 ## Color (`core/color.ts`, `ooxml/color.ts`)
@@ -55,7 +58,10 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
   nobody changes them. What feeds one effect to another (`a:blend`, `a:xfrm`, `a:relOff`…) is left out
 - [x] Style references, theme and color map, theme overrides; what a theme lacks is taken from Office's own
 - [x] Pictures: embedded and linked, SVG with its bitmap, crops (also negative), stretched and tiled, opacity, grayscale, threshold, brightness, duotone, one color replaced
-- [~] Office 2010's artistic effects, sharpness and color temperature (`a14:imgLayer`): kept, the picture is drawn as it is saved, which has them applied
+- [x] Office 2010's corrections and artistic effects (`a14:imgLayer`): read and written with their numbers and the picture before them; it is drawn as it is saved, which has them applied. To change
+  them see "Changing pictures" below
+- [x] SVG pictures whose style sheet names the theme's colors, as Office's icons do (`core/paint/themed.ts`): they take those of the slide
+- [ ] A picture in a cameo of `PresCameo.pptx` is cropped by PowerPoint to keep its proportions, and stretched here
 - [x] Sound and video: from the file or linked, trimmed, faded, with bookmarks and volume; captions kept
 - [~] A sound given as `a:wavAudioFile` is written as `a:audioFile`
 - [x] Links on click and hover: addresses, slides, places, actions, sounds kept
@@ -185,6 +191,36 @@ As data with Office's names and headings, for an interface to show, and a comman
 - [~] The last five styles for WordArt, which only PowerPoint has, are made after their names: the others have the numbers that Word writes
 - [-] The 35 "presets" for shapes since Office 2016 (transparent fills, outlines without a fill): no file tells how they are defined. `setLook` makes each of them
 - [-] Variants of a theme (`themeVariants`): parts of templates of Office's own, in no file here. Another color scheme, pair of fonts and background are what they consist of
+
+## Merging shapes (`edit/merge/`)
+
+- [x] Union, combine, fragment, intersect and subtract: `mergeShapes`, for slides `merging(how, environment)` in `slides/input/merge`. An entry point of its own. Curves stay curves; shapes that touch, share edges,
+  have holes, are turned or mirrored; text without a box as its letters; a picture that is cut. The first that was selected gives looks, text and place
+- [x] `test/merge.fuzz.ts`: areas add up, merging again changes nothing, 24 places each. Of 10,000 pairs from seed 10001 four failed (11473, 13837, 15165, 19236: a curve that comes back to where it was, taken
+  for one that goes there directly), which are corrected and pass
+- [ ] The 10,000 pairs were not run again since: `./dev small node test/merge.fuzz.ts 10000 30001`
+
+## Drawing by hand (`edit/pointer/modes/`)
+
+- [x] A line of points becomes a smooth curve with few of them, closed if it ends where it began; the same for ink; and, if wanted (`{ shapes: true }`), a line, arrow, rectangle, ellipse, triangle or diamond that
+  is recognized in it
+- [~] Tried with lines made by tests, not with those of people's hands
+
+## Changing pictures (`edit/effects.ts`, `core/image/effects/`)
+
+- [x] Brightness and contrast, sharpness, saturation, temperature and the 22 artistic effects, computed here, with the picture before them kept as JPEG XR as Office does: `changeEffects`, `resetPictures`; recoloring and
+  a transparent color: `recolorPicture`, `setTransparentColor`, `colorAt`. What there is to choose from: `gallery/corrections.ts`
+- [~] Corrections have Office's colors; artistic effects are like Office's by their looks, not by their pixels. That PowerPoint takes the files back has not been tried, for there is none here
+- [~] Removing the background: what goes on from the edges in one color, with lines drawn over what is to stay or go. It does for plain backgrounds, not for a person before a wood
+- [~] They take their time, best spent in a worker: for 2.5 million pixels 0.1 to 5 s, Cutout 13 s, and as long again to keep the original
+- [ ] No button or menu uses these yet, nor do merging and drawing by hand have more than their commands and tools
+- [ ] Compressing pictures
+
+## Taking a picture apart
+
+- [x] A drawing by itself as SVG, PNG, JPEG or WebP: `writePicture(document, { drawings, type })`
+- [ ] "Convert to shape" of an SVG: nothing is begun. A way that would do for metafiles too: read the SVG into a scene (`core/image/svg/`, giving a `Picture` as `emf.ts` does; `Styles` of `core/html` knows its style
+  sheets, `parsePath` of `core/odf/paths.ts` its outlines), and make shapes of scenes, with `mergeOutlines` for what is clipped
 
 ## Borders of little pictures (`border-art/`)
 

@@ -82,7 +82,7 @@ export function mergeAll(merger: Merger, a: RichText, b: RichText): RichText {
     out.both(before.all[i++]!, after.all[j++]!);
   }
   [...before.last, ...after.last].forEach(out.place);
-  const last = b.blocks.at(-1);
+  const last = b.blocks.at(-1) ?? a.blocks.at(-1); // an empty one does not say whether it is a piece of a line
   return out.text(isParagraph(last) && last.open);
 }
 

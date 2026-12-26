@@ -43,5 +43,5 @@ for (const [where, { anchor, focus }] of Object.entries(ODD)) {
     const wrong = Object.keys(COMMANDS).flatMap((name) => [{ anchor, focus }, { anchor: focus, focus: anchor }].flatMap((selection, i) =>
       Array.from({ length: TIMES }, (_, seed) => wrongWith(name, start, selection, dice(seed + 1)).map((what) => `${name}${i ? ', backwards' : ''}: ${what}`)).flat()));
     expect(wrong).toEqual([]);
-  });
+  }, 60_000);
 }

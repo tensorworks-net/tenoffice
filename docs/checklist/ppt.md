@@ -136,3 +136,27 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 
 - [x] Author, initials, date, place and text
 - [~] Answers become comments of their own when written; which shape a comment is about and that it is resolved is left out. With a warning
+
+## Results (2026-12-26)
+
+- 200 presentations saved as .ppt and opened by LibreOffice (80 .pptx, 63 .ppt, 57 .odp): all with the same number of slides, 178 with exactly the same words, 94.5 % of the
+  words in the same line. Its picture of the file before and after saving is as close to ours: 77.9 before, 79.2 after (.pptx 70.6 and 75.2, .ppt 76.9 and 77.6, .odp 87.7 and
+  86.1). Of 418 slides 309 look the same to it and 35 clearly do not: mostly what it has no way to show in this format (fades with many colors, dashes, soft shadows)
+- Drawing 200 .ppt next to LibreOffice: the same number of pages in all, 95 % of the words on the right page and 89 % in the right line, 80.8 of 100 by the picture. The worst
+  by cause: LibreOffice shrinks text a second time, does not count CR LF as PowerPoint does, or the file is damaged; PowerPoint's thumbnails are as ours there
+- PowerPoint's own small pictures of 274 unchanged first slides: 0.832 on average, 180 above 0.8, 19 under 0.6. Of 500 lines of text in 357 files, half are not higher or lower than
+  its own by any amount to speak of (median 0.00 points, eight of ten between -1.0 and +0.7)
+- Written as .ppt and read again: 744 of 918 files are exactly the same. This was before the pictures' second copies were left out; since then only a sample was
+  repeated (61 of 70). The others differ in defaults that are now said, languages and the looks of fonts
+- Rules of the specification: what we write from 51 .ppt, 142 .pptx and 81 .odp breaks none. 144 damaged files: none hangs or fails
+- Size: of the 125 largest files none becomes more than a third larger when saved. Of 60 that once grew by more than half, ten small ones with many slides still do, up to 2.9
+  times: DrawingML beside each placeholder, about 1.4 KB each
+- Speed, on a busy server: the slowest to open takes 1.5 s (`0014-ppt.ppt`, 3.3 MB), the slowest to save 2.9 s (`0086-ppt.ppt`, 84 slides)
+
+## Open
+
+- Nothing written here has been opened in PowerPoint
+- `test/ppt-write.corpus.ts --from ppt` over all files, and `test/slides-kept.corpus.ts --own --as ppt --seed 7`, have not been run since the last changes (second copies of pictures,
+  titles without a place on the layout, pictures that the DrawingML leaves out)
+- The posters `005486.ppt` and `005493.ppt` take LibreOffice's comparison more than its 30 s; with more time they score 91.4 and 86.6
+- What is marked `[~]` above; the largest: rows of tables whose text never had room, charts of a .pptx as shapes for older versions, the preset shades of PowerPoint 95

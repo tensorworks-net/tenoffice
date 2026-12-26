@@ -101,6 +101,7 @@ same, and whether undo gives back what was there. A second part has two people d
 - [x] Only formats, or without them
 - [~] Pasting whole columns turned: only their used part. More than a million cells at once: only the used part
 - [~] Moving cells to another sheet: names and conditions of the sheet they leave go as Excel has it, charts follow
+- [ ] Moving rows in between others can leave a merged cell with two links (`moveLines`): `FUZZ=1 SEED=614039`, src/sheets/edit/commands.fuzz.test.ts
 - [ ] Flash Fill; pasting as a picture; inserting copied cells is `insertCells` and `paste` one after the other
 
 ## Rows, columns, cells (`structure.ts`, `sizes.ts`, `outline.ts`, `merges.ts`)
@@ -134,6 +135,9 @@ same, and whether undo gives back what was there. A second part has two people d
 - [x] Tables: made, resized, renamed, styled, header and totals on and off, any function or formula for totals, calculated
   columns, back to cells
 - [~] `resizeTable` does nothing while there is a totals row: take it off and put it on again, it comes back as it was
+- [x] Slicers and timelines (`slicers.ts`): `insertSlicers`, `insertTimelines`, `setSlicer`, `changeSlicer`, `connectSlicer`, `removeSlicers`.
+  They filter the table or the pivot tables and refresh these; they follow their column, table and sheet, also when a sheet is copied
+- [ ] Advanced filter with a range of criteria, consolidating several ranges, pivot tables on several ranges: not begun
 - [ ] Scenarios, forecast sheets
 - [x] Data tables and goal seek: `insertDataTable` and `seekGoal` in `sheets/formula/analysis`
 - [x] Pivot tables are moved along with their cells, and like array formulas not torn apart. Making and refreshing them:

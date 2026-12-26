@@ -217,10 +217,12 @@ test('a floating table goes on at the top of the next page, and the text after i
   expect(second).toEqual(['10,10 one two', '10,20 three four', '70,10 r2', '70,20 r3']);
 });
 
-test('header rows that would take half of a page are rows like any others', () => { // 0794-doc.doc, by the pages that Word counted
+test('header rows that would take half of a page are rows like any others before Word 2013', () => { // 0794-doc.doc, by the pages that Word counted
   const headers = Array.from({ length: 12 }, (_, i) => ({ cells: [`h${i}`], props: { header: true } })), above = paragraph(['1', '2', '3', '4', '5', '6', '7'].join(LINE_BREAK));
-  expect(textsOf(layBlocks([above, table([100], [...headers, ['row']]), end]))).toEqual([
+  const pages = (mode: string) => textsOf(layBlocks([above, table([100], [...headers, ['row']]), end], { settings: { compatibility: { compatibilityMode: mode } } }));
+  expect(pages('14')).toEqual([
     ['1', '2', '3', '4', '5', '6', '7', 'h0', 'h1', 'h2'], ['h3', 'h4', 'h5', 'h6', 'h7', 'h8', 'h9', 'h10', 'h11', 'row'], ['end']]);
+  expect(pages('15')[0]).toEqual(['1', '2', '3', '4', '5', '6', '7']); // tdf58944-repeating-table-header.docx
 });
 
 test('lines that are kept together take their row to the next page, since Word 2013', () => { // word-rules2.docx Q3a
@@ -228,6 +230,12 @@ test('lines that are kept together take their row to the next page, since Word 2
   const pages = (mode: string) => textsOf(layBlocks([above, table([100], [[kept]]), end], { settings: { compatibility: { compatibilityMode: mode } } }));
   expect(pages('15').map((page) => page.length)).toEqual([7, 5]);
   expect(pages('14').map((page) => page.length)).toEqual([10, 2]);
+});
+
+test('text goes beside a floating table only where it has enough room', () => { // floattable-wrap-on-all-pages.docx
+  const beside = (width: number, mode: string) => places([table([width], rowsOf(1), { floating: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 } } }), paragraph('one')],
+    { settings: { compatibility: { compatibilityMode: mode } } })[0]!.find((line) => line.endsWith('one'));
+  expect([beside(40, '15'), beside(50, '15'), beside(60, '14')]).toEqual(['50,10 one', '10,20 one', '70,10 one']);
 });
 
 test('header rows are repeated in tables that float too', () => {

@@ -45,7 +45,9 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Copying the format of a shape onto others, with that of its text
 - [x] Pictures: cropped by handles, to a shape, to proportions, to fill or fit; replaced; reset; opacity and recoloring
 - [x] Alternative text, decorative, title, name, hidden, links and actions
-- [ ] Removing the background of a picture, artistic effects, compressing: these are made by other programs and kept
+- [x] Corrections, recoloring, a transparent color and artistic effects; merging shapes; drawing by hand: see `drawing.md`, also for what is open there
+- [~] Removing the background of a picture: plain ones only
+- [ ] Compressing pictures
 
 ## Tables
 
@@ -221,3 +223,12 @@ hand to the canvas. The browser draws every 17 ms.
 - [x] What a stranger sends is refused if it could not be laid out, played or written (`fits.ts`, asked by `editPresentation`). `fits.fuzz.test.ts` and `test/strangers.corpus.ts` damage presentations at random and then paint, play, repair, write (pptx, ppt, odp) and read them; `test/risky.corpus.ts` goes through a table of values that are likely to go wrong (steps too small, counts too large, names that are none)
 - [x] A presentation that lost its last layout, master or theme gets those of a new one
 - [x] `validate` names everything that is wrong with a presentation. Of the files in the corpus that is so for about 1 in 30, mostly two empty placeholders for the same place
+
+## Open, for whoever goes on
+
+- [ ] `src/sheets/input/input.fuzz.test.ts` ran out of memory (2 GB) with `FUZZ=120 SEED=9000` on December 26, while `sheets/formula/graph.ts` was being rebuilt. The first ten seeds from
+  9000, 9010, 9020 and 9030 pass; 9040 to 9119 were not run again, so whether it is the length of the run or a seed is not known
+- [ ] Letting go of 2,000 shapes takes half a second: `commit` in `core/edit/replica.ts`, a fifth of it `unescapeKey` in `change.ts`
+- [ ] Copying that had to wait (`#copyInTurn` in `core/text/edit/input/editor-input.ts`) was tried in its last form in Chromium and WebKit by `test/slides-input.browser.ts`, and before a small
+  change in Firefox. `input`, `word-input`, `sheets-input` and `slides-day` were run before it, and not after
+- [ ] SmartArt with most use in real files that cannot be chosen yet: hList7, vList4, vList3 (with pictures), hierarchy4

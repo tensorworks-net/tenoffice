@@ -21,6 +21,7 @@ const FORMATS = {
   html: async () => (await import('./html/index.ts')).html,
   mht: async () => (await import('./html/index.ts')).mht,
   epub: async () => (await import('./epub/index.ts')).epub,
+  pages: async () => (await import('./pages/index.ts')).pages,
   txt: async () => (await import('./text/index.ts')).text,
   md: async () => (await import('./markdown/index.ts')).markdown,
 } satisfies Record<string, () => Promise<Format<WordDocument>>>;

@@ -6,7 +6,7 @@ import { documentFonts, fontsFor } from './document-fonts.ts';
 
 const THAI = 'Noto Sans Thai';           // has nothing but Thai
 const WIDTHS: Readonly<Record<string,
-  number>> = { [THAI]: 0.7, Carlito: 0.5, 'Open Sans': 0.55, monospace: 0.6, serif: 0.45, 'sans-serif': 0.52 };
+  number>> = { [THAI]: 0.7, Carlito: 0.5, 'Source Sans 3': 0.55, monospace: 0.6, serif: 0.45, 'sans-serif': 0.52 };
 
 class FakeContext {
   calls = 0;
@@ -44,7 +44,7 @@ describe('fonts of a canvas', () => {
     const { fonts } = make();
     fonts.width('text', { family: 'Carlito', size: 10 }, { features: ['-liga', '-kern'] });
     expect(['Calibri', 'Carlito', 'Aptos', 'Nothing'].map((name) => fonts.resolve(name))).toEqual(['Carlito', 'Carlito',
-      'Open Sans', 'Nothing']);
+      'Source Sans 3', 'Nothing']);
   });
   test('finds a family that has no Latin letters', () => expect(make().fonts.resolve(THAI)).toBe(THAI));
   test('measures words once, in any size', () => {

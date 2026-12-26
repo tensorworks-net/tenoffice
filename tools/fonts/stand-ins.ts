@@ -106,12 +106,12 @@ const usual = labFonts({ likeOffice: true, substitutes: {} }), plain = labFonts(
 // Every family with Latin letters, and its other weights by their own names.
 const OTHERS = /^Noto (Sans|Serif) .|CJK|Symbol|D050000L|Emoji|Naskh|Kufi|Nastaliq|Math|CLM|Amiri|Alef|IPA|Tinos|Arimo|Cousine|Condensed(?!$)/;
 const candidates = values.try?.split(',') ?? [...new Set(Object.entries(index.families).filter(([family]) => !OTHERS.test(family)).flatMap(([family, { faces }]) =>
-  [family, ...faces.filter(({ style, weight, stretch = 100 }) => style === 'normal' && stretch === 100 && weight !== 400 && weight !== 700).flatMap(({ names = [] }) => names.slice(0, 1))]))].filter((name) => name !== undefined);
+  [family, ...faces.filter(({ style, weight, stretch = 100 }) => style === 'normal' && stretch === 100 && weight !== 400 && weight !== 700).flatMap(({ names = [] }) => names.slice(0, 1))]))].filter((name): name is string => name !== undefined);
 
 const mean = (list: readonly number[]): number => list.reduce((sum, value) => sum + value, 0) / (list.length || 1);
 const shown: { readonly word: Word; readonly draw: Draw; readonly label: string }[] = [], SHOWN = 'Management', wanted = positionals.map((one) => one.toLowerCase());
 
-for (const trialName of TRIALS) for (const { sha256 } of (await findDocuments(trialName)).slice(0, 1)) {
+for (const trialName of TRIALS) for (const { sha256 = '' } of (await findDocuments(trialName)).slice(0, 1)) {
   for (const [name, trial] of readTrial(join(homedir(), 'tenoffice/reference-word', sha256, 'doc.pdf'))) {
     const [, family = '', bold, italic] = /^(.*?)( bold)?( italic)?$/.exec(name) ?? [], { size, letters } = trial;
     if (wanted.length ? !wanted.includes(name.toLowerCase()) : bold || italic) continue;

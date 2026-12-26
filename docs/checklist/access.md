@@ -102,7 +102,7 @@ to call these.
 | boxes in cells, groups of rows | `toggleBoxes`, `foldHere`, `showLevels` |
 | frozen panes, page breaks | `freezePanes`, `togglePageBreak` |
 | form controls on a sheet | `setControl` with the `press` of the hit |
-| slicers and timelines | `[ ]` told, but there is no command yet that filters by them |
+| slicers and timelines | `setSlicer`. `[ ]` A timeline is told as what is chosen, not as a group with its periods as buttons (`layout/access/drawings.ts`) |
 | **Slides**: their order | `moveSlides` |
 
 The inputs give these keys to the commands on drawings by themselves: a selection is of text or cells, or of drawings (`isDrawn`). Ctrl+Alt+5 leads from
