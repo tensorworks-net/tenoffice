@@ -2,12 +2,13 @@
 // cells (§16.3). What is to be true is one text: 'between(1,[.A1])', 'formula-is([.B2]>5)'.
 import { entryOf } from '../../core/entries.ts';
 import { quoteSheet, splitAddresses, parseAddress } from '../../core/odf/addresses.ts';
-import { color, complexColor, defined, integer, words, writeComplexColor } from '../../core/odf/values.ts';
+import { color, complexColor, defined, encodeName, integer, words, writeComplexColor } from '../../core/odf/values.ts';
 import type { Color } from '../../core/color.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
 import type { CellFormat, Comparison, ConditionalFormat, ConditionalRule, DataBar, Threshold } from '../model.ts';
 import { bounds, cellName, parseCell, parseRange, parseRanges, rangesName } from '../refs.ts';
+import { ruleFormulas } from '../biff/rule-formulas.ts';
 import { sheetColor, type FormatReader } from './formats.ts';
 import { movedFormula, readFormula, toOpenFormula, type FormulaPlace } from './formulas.ts';
 
@@ -63,8 +64,8 @@ export function splitArguments(text: string): string[] {
 }
 
 export function readCondition(source: string, formula: (text: string) => string): ConditionalRule | undefined {
-  // As maps in styles have it
-  const text = source.trim().replace(/^cell-content\(\)\s*/, '').replace(/^cell-content-is-(?=(?:not-)?between)/, '').replace(/^is-true-formula(?=\()/, 'formula-is');
+  // As maps in styles have it, in Excel's files with the grammar in front
+  const text = source.trim().replace(/^(?:of|oooc):=?/, '').replace(/^cell-content\(\)\s*/, '').replace(/^cell-content-is-(?=(?:not-)?between)/, '').replace(/^is-true-formula(?=\()/, 'formula-is');
   if (Object.hasOwn(AVERAGES, text)) return entryOf(AVERAGES, text);
   const plain = PLAIN.read(text);
   if (plain) return { type: plain } as ConditionalRule;
@@ -205,6 +206,23 @@ export interface ConditionTarget {
   readonly place: Omit<FormulaPlace, 'row' | 'column'>;
   readonly rgb: (color: Color) => string;
   readonly style: (format: CellFormat | undefined) => string; // the name of a cell style that changes a cell in this way
+}
+
+export interface ConditionMap { readonly range: CellRange; readonly map: XmlElement; readonly order: number }
+
+// The same in the styles of the cells, for Excel, which knows no other conditions in this format. LibreOffice passes over
+// them if it finds its own. Nothing there can say scales, bars and icons. What it has no word for is a formula.
+export function conditionMaps(conditions: readonly ConditionalFormat[] = [], { sheet, place, style }: Omit<ConditionTarget, 'rgb'>): ConditionMap[] {
+  return [...conditions].sort((a, b) => a.priority - b.priority).flatMap(({ ranges, rule, format }, order) => {
+    const list = parseRanges(ranges), { row, column } = firstCell(ranges), isCell = rule.type === 'cell';
+    const formulas = (isCell ? rule.formulas : ruleFormulas(rule, list))?.map((text) => toOpenFormula(text, { ...place, row, column }));
+    if (!formulas?.length || !formulas.every((text) => text.startsWith('of:='))) return [];
+    const [a = '0', b = '0'] = formulas.map((text) => text.slice(4)), base = `${quoteSheet(sheet)}.${cellName(row, column)}`;
+    const says = !isCell ? `is-true-formula(${a})` : rule.operator === 'between' ? `cell-content-is-between(${a},${b})`
+      : rule.operator === 'notBetween' ? `cell-content-is-not-between(${a},${b})` : `cell-content()${COMPARISONS.write(rule.operator)}${a}`;
+    const map = xml('style:map', { 'style:condition': `of:${says}`, 'style:apply-style-name': encodeName(style(format)), 'style:base-cell-address': base });
+    return list.map((range) => ({ range, map, order }));
+  });
 }
 
 export function writeConditions(conditions: readonly ConditionalFormat[] = [], { sheet, place, rgb, style }: ConditionTarget): XmlElement | undefined {

@@ -7,10 +7,10 @@ import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { MAX_COLUMNS, type CellRange, type Grid, WHOLE_SHEET } from '../grid.ts';
 import { arraysOf, wholeArrays } from '../whole-arrays.ts';
-import type { Cell, ColumnInfo, DefinedName, RowInfo, Sheet, Workbook } from '../model.ts';
+import type { Cell, CellFormat, ColumnInfo, DefinedName, RowInfo, Sheet, Workbook } from '../model.ts';
 import { cellName, parseRange, parseRanges, sameName } from '../refs.ts';
 import { pointsOfWidth, USUAL_COLUMN } from '../widths.ts';
-import { writeConditions } from './conditions.ts';
+import { conditionMaps, writeConditions } from './conditions.ts';
 import { DEFAULT } from './formats.ts';
 import { ALLOWED } from './losses.ts';
 import { gatherBorders } from './merged-borders.ts';
@@ -51,8 +51,9 @@ export function writeSheet(sheet: Sheet, target: SheetTarget): XmlElement {
       'table:style-name': styleOfColumn(info, breaks), 'table:number-columns-repeated': count > 1 ? count : undefined, 'table:visibility': info.hidden ? 'collapse' : undefined, 'table:default-cell-style-name': info.format ? formats.cell(info.format) : DEFAULT,
     }),
   }));
+  const conditional = { sheet: name, place: { workbook, sheet: index }, rgb, style: (format: CellFormat | undefined): string => formats.condition(format) };
   const filter = sheet.filter?.columns && Object.keys(sheet.filter.columns).length ? parseRange(sheet.filter.range) : undefined;
-  const rows = [...writeRows({ sheet: { ...sheet, grid: gatherBorders(wholeArrays(grid, { ...WHOLE_SHEET, value: 0 }), merges, workbook) }, cells, merges, validations: target.validations, held, rowStyle: styleOfRow, ...(filter && { filtered: filter }) }, titles.rows)].map(({ at, count, info, node }) => ({ at, count, level: info.level ?? 0, hidden: info.hidden === true, element: node }));
+  const rows = [...writeRows({ sheet: { ...sheet, grid: gatherBorders(wholeArrays(grid, { ...WHOLE_SHEET, value: 0 }), merges, workbook) }, cells, merges, validations: target.validations, conditions: conditionMaps(sheet.conditions, conditional), held, rowStyle: styleOfRow, ...(filter && { filtered: filter }) }, titles.rows)].map(({ at, count, info, node }) => ({ at, count, level: info.level ?? 0, hidden: info.hidden === true, element: node }));
 
   const { tabColor, state, view, protection } = sheet, style = xml('style:table-properties', {
     'table:display': state === 'hidden' || state === 'veryHidden' ? 'false' : 'true', 'style:writing-mode': view?.rtl ? 'rl-tb' : 'lr-tb', 'table:tab-color': tabColor && hex(tabColor),
@@ -64,7 +65,7 @@ export function writeSheet(sheet: Sheet, target: SheetTarget): XmlElement {
   },
   protection && writeProtection(protection), restored('table:table-source'), restored('table:scenario'), restored('office:forms'), shapes,
   grouped(columns, 'table:table-column-group', titles.columns, 'table:table-header-columns'), grouped(rows, 'table:table-row-group', titles.rows, 'table:table-header-rows'),
-  writeNames(workbook.names, sheet.id, { workbook }), writeConditions(sheet.conditions, { sheet: name, place: { workbook, sheet: index }, rgb, style: (format) => formats.condition(format) }),
+  writeNames(workbook.names, sheet.id, { workbook }), writeConditions(sheet.conditions, conditional),
   writeSparklines(sheet.sparklines, name, (i) => `{${String(index * 1000 + i + 1).padStart(8, '0')}-0000-4000-8000-000000000000}`, rgb));
 }
 

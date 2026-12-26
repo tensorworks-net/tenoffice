@@ -26,6 +26,8 @@ const BOTH: Record<string, string> = {
   "of:=['file:///tmp/other.ods'#$Sheet1.A1]": "'file:///tmp/[other.ods]Sheet1'!A1",
   'of:=COM.MICROSOFT.SINGLE([.A1:.A9])': '@A1:A9',
   'of:=COM.MICROSOFT.ANCHORARRAY([.A1])': 'A1#',
+  "of:=$Data.Rate*$'My sheet'.Rate": "Data!Rate*'My sheet'!Rate",
+  'of:=COM.MICROSOFT.LET(_xlpm.x;[.A1];_xlpm.x*[.B1])': 'LET(x,A1,x*B1)',
   'of:=SUM(COM.MICROSOFT.SINGLE(ABS([.A1:.A9]))+COM.MICROSOFT.ANCHORARRAY(([.A1])))': 'SUM(@ABS(A1:A9)+(A1)#)',
 };
 
@@ -34,6 +36,13 @@ test('OpenFormula and Excel say the same in different words', () => {
     expect(fromOpenFormula(open)).toBe(plain);
     expect(toOpenFormula(plain)).toBe(open);
   }
+});
+
+test('names of the workbook are marked, for Excel does not find those of one sheet otherwise', () => {
+  const place = { workbook: { sheets: [], names: [{ name: 'Rate', formula: '1' }] }, sheet: 0, row: 0, column: 0 };
+  expect(toOpenFormula('RATE*Other+LET(x,Rate,x)', place)).toBe('of:=$$RATE*Other+COM.MICROSOFT.LET(_xlpm.x;$$Rate;_xlpm.x)');
+  // As Excel writes them
+  expect(fromOpenFormula("of:=$$Rate*'Data'.$$Rate+'My sheet'.$$Rate+COM.MICROSOFT.LET($$_xlpm.x;1;_xlpm.x)")).toBe("Rate*Data!Rate+'My sheet'!Rate+LET(x,1,x)");
 });
 
 test("Excel's newer names are written as the standard's own, for it does not read the others", () => {

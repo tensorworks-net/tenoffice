@@ -5,7 +5,7 @@
 // array by ; and its rows by |; both of two places is ~, what they share is !. Functions that are not in the standard have
 // the name of who made them in front.
 import { entryOf } from '../../core/entries.ts';
-import type { Workbook } from '../model.ts';
+import type { DefinedName, Workbook } from '../model.ts';
 import type { CellRange } from '../grid.ts';
 import { areaName, parseArea, parseRange, prefixName, rangeName, sameName, type SheetPrefix } from '../refs.ts';
 import type { Node, TableNode } from './ast.ts';
@@ -14,7 +14,9 @@ import { constantText, print, printChain } from './print.ts';
 import { tableArea } from './table-area.ts';
 import type { Token, TokenType } from './tokens.ts';
 
-const PARTS = /(?<space>\s+)|(?<text>"(?:[^"]|"")*")|\[(?<place>(?:'[^']*'|[^\]']){0,1000})\]|(?<number>(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)|(?<error>#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A)|Err:\d+)|\$\$(?<quoted>'(?:[^']|'')*'|[\p{L}_][\p{L}\p{N}_.]*)|(?<function>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*)\s*(?=\()|(?<name>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?]*)|(?<operator><=|>=|<>|[-+*/^&=<>%:])|(?<bracket>[(){}])|(?<separator>[;|~!])|(?<other>.)/gsu;
+const PARTS = /(?<space>\s+)|(?<text>"(?:[^"]|"")*")|\[(?<place>(?:'[^']*'|[^\]']){0,1000})\]|(?<number>(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)|(?<error>#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A)|Err:\d+)|(?<sheet>\$(?:'(?:[^']|''){0,255}'|[\p{L}_][\p{L}\p{N}_]{0,255})|'(?:[^']|''){0,255}')\.(?:\$\$)?(?<local>[\p{L}_][\p{L}\p{N}_.]*)|\$\$(?<quoted>'(?:[^']|'')*'|[\p{L}_][\p{L}\p{N}_.]*)|(?<function>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*)\s*(?=\()|(?<name>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?]*)|(?<operator><=|>=|<>|[-+*/^&=<>%:])|(?<bracket>[(){}])|(?<separator>[;|~!])|(?<other>.)/gsu;
+
+const PARAMETER = /^_xlpm\./i;            // what LET and LAMBDA name, as Excel and LibreOffice mark it in files
 
 // The functions that have another name in the standard, or come from an add-in of long ago.
 const NAMES: Readonly<Record<string, string>> = {
@@ -134,11 +136,12 @@ function tokenizeOpenFormula(source: string): Token[] {
       add(text.endsWith('#REF!') ? 'error' : /[\d:]/.test(text) && parseArea(text) ? 'area' : 'name', text, at);
     } else if (part.number !== undefined) add('number', part.number, at);
     else if (part.error !== undefined) add('error', part.error.startsWith('#') ? part.error : errorOf(part.error), at);
-    else if (part.quoted !== undefined) add('name', part.quoted.startsWith("'") ? part.quoted.slice(1, -1) : part.quoted, at);
+    else if (part.local !== undefined) add('name', prefixName({ sheet: part.sheet!.replace(/^\$/, '').replace(/^'(.*)'$/s, '$1').replaceAll("''", "'") }) + part.local, at);
+    else if (part.quoted !== undefined) add('name', part.quoted.startsWith("'") ? part.quoted.slice(1, -1) : part.quoted.replace(PARAMETER, ''), at);
     else if (part.function !== undefined) add('function', functionName(part.function), at);
     else if (part.name !== undefined) {
       if (/^(?:true|false)$/i.test(part.name)) add('logical', part.name, at);
-      else add('name', /^(?:COM\.MICROSOFT|ORG\.LIBREOFFICE)\./i.test(part.name) ? functionName(part.name) : part.name, at);
+      else add('name', /^(?:COM\.MICROSOFT|ORG\.LIBREOFFICE)\./i.test(part.name) ? functionName(part.name) : part.name.replace(PARAMETER, ''), at);
     } else if (part.operator !== undefined) add('operator', part.operator, at);
     else if (part.bracket !== undefined) {
       braces += part.bracket === '{' ? 1 : part.bracket === '}' ? -1 : 0;
@@ -214,23 +217,31 @@ function splitOutside(place: string): string[] {
 
 // Where the formula is. The standard has no words for the parts of tables: they are written as the places they are now.
 export interface FormulaPlace {
-  readonly workbook: Pick<Workbook, 'externals' | 'sheets'>;
+  readonly workbook: Pick<Workbook, 'externals' | 'sheets'> & Partial<Pick<Workbook, 'names'>>;
   readonly sheet: number;
   readonly row: number;
   readonly column: number;
 }
+
+const NONE: ReadonlySet<string> = new Set();
+const quoteSheet = (sheet: string): string => (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(sheet) ? sheet : `'${sheet.replaceAll("'", "''")}'`);
 
 export function toOpenFormula(formula: string | Node, place?: FormulaPlace): string {
   const node = typeof formula === 'string' ? tryParse(formula) : formula;
   return node ? `of:=${open(node, place)}` : `msoxl:=${formula as string}`;
 }
 
-function open(node: Node, place: FormulaPlace | undefined): string {
-  const inner = (child: Node): string => open(child, place);
+function open(node: Node, place: FormulaPlace | undefined, parameters: ReadonlySet<string> = NONE): string {
+  const inner = (child: Node): string => open(child, place, parameters);
   const text = ((): string => {
     switch (node.type) {
       case 'area': return openPlace(node.sheet, areaName({ from: node.from, ...(node.to && { to: node.to }), ...(node.whole && { whole: node.whole }) }), place);
       case 'table': return openTable(node, place);
+      case 'name':
+        if (node.sheet?.sheet !== undefined && node.sheet.book === undefined && !node.quoted) return `$${quoteSheet(node.sheet.sheet)}.${node.name}`;
+        if (parameters.has(node.name.toUpperCase())) return `_xlpm.${node.name}`;
+        // Without the signs Excel does not find a name that only a sheet has
+        return !node.sheet && !node.prefix && isDefined(node.name, place) ? `$$${node.name}` : print({ ...node, before: '', after: '' });
       case 'error': return node.value === '#REF!' ? '[.#REF!]' : node.value;
       case 'array': return `{${node.rows.map((row) => row.map(constantText).join(';')).join('|')}}`;
       case 'unary': return node.operator === '@' ? `COM.MICROSOFT.SINGLE(${inner(node.operand)})` : node.operator + inner(node.operand);
@@ -238,16 +249,28 @@ function open(node: Node, place: FormulaPlace | undefined): string {
       case 'binary': return printChain(node, inner, (operator) => (operator === ',' ? '~' : operator === ' ' ? '!' : operator));
       case 'parentheses': return `(${inner(node.inner)})`;
       case 'call': {
-        const args = node.args.map(inner), name = node.name?.toUpperCase();
+        const name = node.name?.toUpperCase(), own = name === 'LET' || name === 'LAMBDA'
+          ? node.args.slice(0, -1).flatMap((arg, i) => (arg.type === 'name' && (name === 'LAMBDA' || i % 2 === 0) ? [arg.name.toUpperCase()] : [])) : [];
+        const known = own.length ? new Set([...parameters, ...own]) : parameters, args = node.args.map((arg) => open(arg, place, known));
         if (name === 'LOGNORMDIST' && args.length === 3) args.push('TRUE');
         else if (name === 'HYPGEOMDIST' && args.length === 4) args.push('FALSE');
         else if (name === 'BETA.DIST' && args.length >= 4) return `BETADIST(${[...args.slice(0, 3), args[4] || '0', args[5] || '1', args[3]].join(';')})`;
-        return `${node.callee ? inner(node.callee) : openName(node.name!)}(${node.inside ?? args.join(';')})`;
+        return `${node.callee ? inner(node.callee) : parameters.has(name!) ? `_xlpm.${node.name}` : openName(node.name!)}(${node.inside ?? args.join(';')})`;
       }
       default: return print({ ...node, before: '', after: '' });
     }
   })();
   return (node.before ?? '') + text + (node.after ?? '');
+}
+
+// Whether it is a name of the workbook. LET and LAMBDA have others.
+const KNOWN = new WeakMap<readonly DefinedName[], ReadonlySet<string>>();
+function isDefined(name: string, place: FormulaPlace | undefined): boolean {
+  const names = place?.workbook.names;
+  if (!names) return false;
+  let known = KNOWN.get(names);
+  if (!known) KNOWN.set(names, (known = new Set(names.map((one) => one.name.toLowerCase()))));
+  return known.has(name.toLowerCase());
 }
 
 function openTable(node: TableNode, place: FormulaPlace | undefined): string {
@@ -266,10 +289,9 @@ function openTable(node: TableNode, place: FormulaPlace | undefined): string {
 const inRange = ({ top, left, bottom, right }: CellRange, { row, column }: FormulaPlace): boolean => row >= top && row <= bottom && column >= left && column <= right;
 
 function openPlace(prefix: SheetPrefix | undefined, place: string, within: FormulaPlace | undefined): string {
-  const quoted = (sheet: string): string => (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(sheet) ? sheet : `'${sheet.replaceAll("'", "''")}'`);
   const book = prefix?.book === undefined ? undefined : within?.workbook.externals?.[Number(prefix.book) - 1]?.target ?? prefix.book;
-  const sheet = prefix?.sheet === undefined ? '' : `$${quoted(prefix.sheet)}`;
+  const sheet = prefix?.sheet === undefined ? '' : `$${quoteSheet(prefix.sheet)}`;
   const [from, to] = place.split(':') as [string, string?];
-  const last = prefix?.last === undefined ? '' : `$${quoted(prefix.last)}`;
+  const last = prefix?.last === undefined ? '' : `$${quoteSheet(prefix.last)}`;
   return `[${book === undefined ? '' : `'${book}'#`}${sheet}.${from}${to === undefined ? (last ? `:${last}.${from}` : '') : `:${last}.${to}`}]`;
 }

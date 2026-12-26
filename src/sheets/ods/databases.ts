@@ -15,7 +15,6 @@ import { hasButtons } from './losses.ts';
 
 type Of<T extends FilterColumn['type']> = Extract<FilterColumn, { readonly type: T }>;
 
-export const FILTER = '__Anonymous_Sheet_DB__';
 const ANONYMOUS = /^__Anonymous_/;
 
 // ---- filters ----
@@ -133,13 +132,17 @@ export function readDatabases(parent: XmlElement | undefined, sheets: readonly P
 
 const TOPS_BACK = ({ percent, bottom }: Of<'top'>): string => `${bottom ? 'bottom' : 'top'} ${percent ? 'percent' : 'values'}`;
 
-function writeColumn(field: number, column: FilterColumn, rgb: (color: Color) => string): XmlElement | undefined {
+function writeColumn(field: number, column: FilterColumn, isAlone: boolean, rgb: (color: Color) => string): XmlElement | undefined {
   const condition = (operator: string, value: string, more: Record<string, string> = {}, children: readonly XmlElement[] = []): XmlElement =>
     xml('table:filter-condition', { 'table:field-number': field, 'table:value': value, 'table:operator': operator, ...more }, children);
   switch (column.type) {
     case 'values': {
       const values = [...column.values, ...(column.blanks ? [''] : [])];
-      if (values.length === 1) return values[0] ? condition('=', values[0]) : condition('empty', '');
+      const one = (value: string): XmlElement => (value ? condition('=', value) : condition('empty', ''));
+      if (values.length === 1) return one(values[0]!);
+      // Of a set Excel takes the first value only. LibreOffice reads two conditions as well, but writes no more of them as .xlsx,
+      // and passes over them where another column has a condition too.
+      if (values.length === 2 && isAlone) return xml('table:filter-or', null, values.map(one));
       return values.length ? condition('=', values[0]!, {}, values.map((value) => xml('table:filter-set-item', { 'table:value': value }))) : undefined;
     }
     case 'top': return condition(TOPS_BACK(column), String(column.count), { 'table:data-type': 'number' });
@@ -163,7 +166,7 @@ function writeColumn(field: number, column: FilterColumn, rgb: (color: Color) =>
 }
 
 function writeFilter(filter: AutoFilter | undefined, rgb: (color: Color) => string): XmlElement | undefined {
-  const written = Object.entries(filter?.columns ?? {}).flatMap(([field, column]) => writeColumn(Number(field), column, rgb) ?? []);
+  const columns = Object.entries(filter?.columns ?? {}), written = columns.flatMap(([field, column]) => writeColumn(Number(field), column, columns.length === 1, rgb) ?? []);
   const flat = written.flatMap((one) => (one.name === 'table:filter-and' ? [...elements(one)] : [one]));
   return written.length ? xml('table:filter', null, flat.length === 1 ? flat[0] : xml('table:filter-and', null, flat)) : undefined;
 }
@@ -177,7 +180,8 @@ function writeSort(sort: SortState | undefined, range: CellRange): XmlElement | 
 }
 
 export function writeDatabases(sheets: readonly Sheet[], names: readonly DefinedName[], rgb: (color: Color) => string): XmlElement | undefined {
-  const written = sheets.flatMap(({ name, filter, sort, tables = [] }, index) => {
+  const written = sheets.flatMap(({ name, filter, sort, tables = [] }) => {
+    // It has no name. Excel leaves out the filter of one that LibreOffice names '__Anonymous_Sheet_DB__0'.
     const range = parseRange(filter?.range ?? sort?.range ?? ''), order = filter?.sort ?? sort, hasHeader = filter !== undefined;
     return [
       ...tables.flatMap((table): XmlElement[] => {
@@ -188,7 +192,7 @@ export function writeDatabases(sheets: readonly Sheet[], names: readonly Defined
         }, arranged([...(kept?.children.filter(isElement) ?? []), writeFilter(table.filter, rgb), writeSort(table.sort ?? table.filter?.sort, at)]))] : [];
       }),
       ...(range && (filter || sort) ? [xml('table:database-range', {
-        'table:name': `${FILTER}${index}`, 'table:target-range-address': addressOf(range, name), 'table:contains-header': hasHeader ? undefined : 'false', 'table:display-filter-buttons': filter && hasButtons(filter) ? 'true' : undefined,
+        'table:target-range-address': addressOf(range, name), 'table:contains-header': hasHeader ? undefined : 'false', 'table:display-filter-buttons': filter && hasButtons(filter) ? 'true' : undefined,
       }, writeFilter(filter, rgb), writeSort(order, range))] : []),
     ];
   });

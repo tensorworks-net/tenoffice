@@ -67,13 +67,13 @@ export class CellWriter {
   }
 
   // The name of a cell's style, or nothing if it need not be said: `isSaid`, if without one it would have that of its column.
-  style(format: CellFormat | undefined, isSaid = true, link?: Hyperlink): string | undefined {
-    const name = this.#target.formats.cell(format, link);
+  style(format: CellFormat | undefined, isSaid = true, link?: Hyperlink, maps?: readonly XmlElement[]): string | undefined {
+    const name = this.#target.formats.cell(format, link, maps);
     return name === DEFAULT && !isSaid ? undefined : name;
   }
   // LibreOffice has links in texts that were typed in. All other cells have theirs in the style.
-  styleOf(cell: Cell, row: number, column: number, isSaid: boolean): string | undefined {
-    return this.style(cell.format, isSaid, isTyped(cell) ? undefined : this.#linkAt(row, column));
+  styleOf(cell: Cell, row: number, column: number, isSaid: boolean, maps?: readonly XmlElement[]): string | undefined {
+    return this.style(cell.format, isSaid, isTyped(cell) ? undefined : this.#linkAt(row, column), maps);
   }
   #linkAt = (row: number, column: number): Hyperlink | undefined => (this.#target.links.size ? this.#target.links.get(cellName(row, column)) : undefined);
 
@@ -114,6 +114,9 @@ export class CellWriter {
   // Dates and durations are said as such if they come back as the same number.
   #number(value: number | boolean, { kind, currency }: Shown): string {
     if (typeof value === 'boolean') return ` office:value-type="boolean" office:boolean-value="${value}"`;
+    // Excel makes errors of dates and times below 0. Its days up to February 29, 1900, which was none, are those before in
+    // all other programs. As numbers they are the same everywhere.
+    if (value < 0 || (kind === 'date' && value < 61 && !this.#date1904)) return ` office:value-type="float" office:value="${value}"`;
     if (kind === 'date') {
       const date = dateText(value, this.#date1904);
       if (date !== undefined && dateNumber(date, this.#date1904) === value) return ` office:value-type="date" office:date-value="${date}"`;

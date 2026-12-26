@@ -90,7 +90,16 @@ const CELLS = (): Record<string, Made> => ({
   names: cells([[1, 2, 3], [4, 5, 6], [{ formula: 'Total*Rate+Local' }]], {}, {
     names: [{ name: 'Total', formula: 'SUM(S!$A$1:$C$2)', comment: 'All of it' }, { name: 'Rate', formula: '0.25' }, { name: 'Local', formula: 'S!$B$1', sheet: '1' }, { name: 'Word', formula: '"text & more"' }, { name: 'Hidden_one', formula: 'S!$A$1', hidden: true }, { name: 'List', formula: '{1,2;3,4}' }, { name: 'Moving', formula: 'S!A1' }, { name: 'Many', formula: 'S!$A$1,S!$C$1:$C$2' }, { name: 'Überschuß', formula: 'S!$A$1' }],
   }),
+  // Where a name stands: in a rule, in what may be typed, in another name, on another sheet
+  'names-inside': cells([[1, 2, 3], [4, 5, 6], [{ formula: 'Local*2' }, { formula: 'Doubled' }, { formula: "Other!Local+'Two words'!Local" }, { formula: 'LET(x,Local,x*3)' }]], {
+    conditions: [{ ranges: 'A1:C2', rule: { type: 'cell', operator: 'greaterThan', formulas: ['Local'] }, format: { font: { color: RED } } }, { ranges: 'A5:C6', rule: { type: 'formula', formulas: ['A5>Local'] }, format: { font: { color: BLUE } } }],
+    validations: [{ ranges: 'E1:E3', type: 'whole', operator: 'greaterThan', formulas: ['Local'] }],
+  }, {
+    sheets: [{ name: 'Other', rows: [[7]] }, { name: 'Two words', rows: [[8]] }],
+    names: [{ name: 'Local', formula: 'S!$B$1', sheet: '1' }, { name: 'Local', formula: 'Other!$A$1', sheet: '2' }, { name: 'Local', formula: "'Two words'!$A$1", sheet: '3' }, { name: 'Total', formula: 'SUM(S!$A$1:$C$2)' }, { name: 'Doubled', formula: 'Total*2' }],
+  }),
   colors: one({ tabColor: RED }, { sheets: [{ name: 'Theme', tabColor: BLUE }, { name: 'Tint', tabColor: PALE }] }),
+  'dates-early': cells([[0, 0.5, 1, 1.25, 59, 60, 61, 366, -1, -0.25].map((value) => ({ value, format: { number: 'yyyy-mm-dd hh:mm' } })), [0, 0.5, 1, 1.25, 60, -0.25].map((value) => ({ value, format: { number: '[h]:mm' } }))]),
   dates1904: cells([[{ value: 1000, format: { number: 'yyyy-mm-dd' } }, { formula: 'DATE(2020,1,1)' }]], {}, { calculation: { date1904: true } }),
 });
 

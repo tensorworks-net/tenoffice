@@ -25,6 +25,7 @@ export class FormatWriter {
   readonly #out: OdfOutput;
   readonly #common = new StyleBook('C');   // data styles that common styles name
   readonly #cells = new Map<CellFormat, string>();
+  readonly #mapped = new Map<readonly XmlElement[], Map<CellFormat | undefined, string>>();
   readonly #conditions = new Map<string, { readonly name: string; readonly element: XmlElement }>();
   readonly #normal: CellFont;
   readonly #rgb: (color: Color) => string;
@@ -36,17 +37,23 @@ export class FormatWriter {
     this.#normal = styleFormat(workbook.styles).font ?? {};
   }
 
-  // The style of a cell. `link`: where the text of the cell cannot have it.
-  cell(format: CellFormat | undefined, link?: Hyperlink): string {
-    if (link) return this.#cell(format ?? {}, link);
+  // The style of a cell. `link`: where the text of the cell cannot have it. `maps`: how the cell looks under conditions.
+  cell(format: CellFormat | undefined, link?: Hyperlink, maps?: readonly XmlElement[]): string {
+    if (link) return this.#cell(format ?? {}, link, maps);
+    if (maps) {
+      let names = this.#mapped.get(maps), name = names?.get(format);
+      if (!names) this.#mapped.set(maps, (names = new Map()));
+      if (name === undefined) names.set(format, (name = this.#cell(format ?? {}, undefined, maps)));
+      return name;
+    }
     if (!format) return DEFAULT;
     let name = this.#cells.get(format);
     if (name === undefined) this.#cells.set(format, (name = this.#cell(format)));
     return name;
   }
-  #cell({ style, ...own }: CellFormat, link?: Hyperlink): string {
+  #cell({ style, ...own }: CellFormat, link?: Hyperlink, maps: readonly XmlElement[] = []): string {
     const parent = style === undefined || style === NORMAL || !(Object.hasOwn(this.#workbook.styles, style)) ? DEFAULT : encodeName(style);
-    return this.#out.content.style(FAMILY, this.#properties(own, link), { parent, 'style:data-style-name': this.#code(own.number, this.#out.content) }) ?? parent;
+    return this.#out.content.style(FAMILY, [...this.#properties(own, link), ...maps], { parent, 'style:data-style-name': this.#code(own.number, this.#out.content) }) ?? parent;
   }
 
   // The style for what a condition changes.

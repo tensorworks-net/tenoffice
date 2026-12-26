@@ -150,10 +150,12 @@ function readFill(attributes: Attributes, element: XmlElement | undefined): Cell
 // ---- borders ----
 
 type LineStyle = CellBorder['style'];
-// How LibreOffice writes Excel's lines: their width in points, and what they look like.
+// Excel's lines: their width in points, and what they look like. LibreOffice itself writes 1.76 and 2.49 points for wider
+// ones, 'fine-dashed' and 'double-thin', but takes these for the same. Excel does not: for it 2 is medium and 3 is thick.
+// Lines of dashes and dots, which it does not know, stay LibreOffice's.
 export const LINES: Readonly<Record<Exclude<LineStyle, 'none'>, readonly [width: number, look: string]>> = {
-  hair: [0.06, 'solid'], thin: [0.74, 'solid'], medium: [1.76, 'solid'], thick: [2.49, 'solid'], dotted: [0.74, 'dotted'], dashed: [0.74, 'fine-dashed'], mediumDashed: [1.76, 'dashed'],
-  dashDot: [0.74, 'dash-dot'], mediumDashDot: [1.76, 'dash-dot'], dashDotDot: [0.74, 'dash-dot-dot'], mediumDashDotDot: [1.76, 'dash-dot-dot'], slantDashDot: [1.76, 'fine-dashed'], double: [1.76, 'double-thin'],
+  hair: [0.06, 'solid'], thin: [0.74, 'solid'], medium: [2, 'solid'], thick: [3, 'solid'], dotted: [0.74, 'dotted'], dashed: [0.74, 'dashed'], mediumDashed: [2, 'dashed'],
+  dashDot: [0.74, 'dash-dot'], mediumDashDot: [1.76, 'dash-dot'], dashDotDot: [0.74, 'dash-dot-dot'], mediumDashDotDot: [1.76, 'dash-dot-dot'], slantDashDot: [1.76, 'fine-dashed'], double: [1.76, 'double'],
 };
 
 function lineOf({ style, width }: OdfBorder): LineStyle {
