@@ -39,6 +39,13 @@ export interface BorderLine {
   readonly frame?: boolean;    // Word: drawn as if the text stood out from the page
 }
 
+// What the box around a paragraph casts, in OpenDocument: so far to the right and down, or left and up if negative. It takes room there.
+export interface BoxShadow {
+  readonly color: Color;
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface Shading {
   readonly fill?: Color;
   readonly pattern?: string;   // 'solid', 'pct25', 'diagStripe'… drawn in `color` over `fill`
@@ -174,6 +181,7 @@ export interface ParagraphProps {
   readonly borderEnd?: BorderLine;
   readonly borderBetween?: BorderLine;
   readonly borderBar?: BorderLine;
+  readonly boxShadow?: BoxShadow | 'none';
   readonly shading?: Shading;
   readonly list?: { readonly id: string; readonly level: number } | null; // Word lists: numbering definitions. null: none, though the style has one; so does NO_LIST, for changes, where null takes the property away. An id of '': the style's list, at this level
   readonly bullet?: Bullet;              // slides: the bullet itself

@@ -9,7 +9,7 @@ import { mergeCharacter } from '../../../core/drawing/list-style.ts';
 import { resolveLook } from '../../../core/drawing/paint/look.ts';
 import { cascadeCharacter, cascadeParagraph } from '../../../core/drawing/paint/paragraphs.ts';
 import { clipOf, withDrawings, type DrawingClip } from '../../../core/edit/clipboard.ts';
-import { entryOf } from '../../../core/entries.ts';
+import { entryOf, setEntry } from '../../../core/entries.ts';
 import { html, writeHtml } from '../../../core/html/write.ts';
 import type { XmlNode } from '../../../core/package/xml.ts';
 import { sceneBounds } from '../../../core/paint/bounds.ts';
@@ -55,7 +55,7 @@ export function copyDrawings(workbook: Workbook, index: number, items: readonly 
     if (!slicer) return [{ ...alone(shown), frame }];
     const picture = painted(placed), id = `slicer-${drawing.id}.svg`;
     if (!picture) return [];
-    media[id] = { type: 'image/svg+xml', data: new TextEncoder().encode(picture.svg) };
+    setEntry(media, id, { type: 'image/svg+xml', data: new TextEncoder().encode(picture.svg) });
     return [{ type: 'picture', id: drawing.id, frame, image: { type: 'image', media: id } }];
   }
 

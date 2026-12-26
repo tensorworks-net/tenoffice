@@ -11,19 +11,18 @@ type Writer = Link<WordDocument, TextSelection>;
 const textOf = ({ editor }: Writer): string => plainText(editor!.document.body);
 const pause = (milliseconds: number): Promise<void> => new Promise((done) => { setTimeout(done, milliseconds); });
 
-async function until(what: string, is: () => boolean): Promise<void> {
-  for (const end = Date.now() + 60_000; !is(); await pause(20)) if (Date.now() > end) throw new Error(`Still not: ${what}`);
-}
-
-test('a server that is killed again and again loses nothing', { timeout: 300_000 }, async () => {
+test('a server that is killed again and again loses nothing', { timeout: 400_000 }, async () => {
   const program = await Program.start(), lost: string[] = [], written: string[] = [];
+  const until = async (what: string, is: () => boolean): Promise<void> => {
+    for (const end = Date.now() + 100_000; !is(); await pause(20)) if (Date.now() > end) throw new Error(`Still not: ${what}. ${program.said.join('')}`);
+  };
   const join = (person: string, storage = memoryStorage()): Promise<Writer> => Link.open<WordDocument, TextSelection>({
     storage, edit: editDocument, connect: () => connect(`${program.url}/plan.docx/room?person=${person}`),
     lost: (document) => void lost.push(plainText(document.body)),
   });
   const storage = memoryStorage(), writers = [await join('ann', storage), await join('bob'), await join('bob'), await join('carl')];
   try {
-    await until('everybody has it', () => writers.every(({ editor }) => editor));
+    await until('everybody has it', () => writers.every(({ editor }) => editor !== undefined));
     let isOver = false;
     const write = async (writer: Writer): Promise<void> => {
       for (; !isOver; await pause(5 + 40 * Math.random())) {

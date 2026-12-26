@@ -20,7 +20,7 @@ const ZONE = 18;
 
 export function baseOf(
   props: ParagraphProps, { settings, defaults }: WordDocument, mark: TextStyle, label: LayoutLabel | undefined,
-  { pitch = 0, unit, fills }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
+  { pitch = 0, line = pitch, unit, fills }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
 ): Omit<LayoutParagraph, 'inlines'> {
   const { compatibility, hyphenation, lineBreakRules } = settings, modern = !isOlder(settings), plain = isPlain(settings);
   return {
@@ -39,12 +39,12 @@ export function baseOf(
       hyphenate: hyphenation.caps === false ? butCapitals(hyphenate) : hyphenate,
       hyphenation: hyphensOf(hyphenation, settings.textRules === 'writer' ? hyphenation.zone ?? 0 : modern ? 0 : hyphenation.zone ?? ZONE, settings.textRules === 'writer'),
     }),
-    compatibility: { lineHeight: compatibility.noLeading === true ? 'solid' : settings.plainEastAsianLines ? 'writer' : 'word',
+    compatibility: { lineHeight: compatibility.noLeading === true ? 'solid' : settings.plainEastAsianLines === true || (line && settings.plainEastAsianLines) ? 'writer' : 'word',
       ...(settings.olderSpacing?.fullFirstLines && { fullFirstLine: true }),
       ...(settings.textRules === 'writer' ? { breaks: 'unicode', gapBesideHangul: false } : { gapOfLettersBefore: true }), ...(plain && { stretchesEastAsian: false }), shrinkSpaces: settings.shrinkSpaces ?? modern,
       expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
       tabsPastMargin: settings.textRules === 'writer' ? settings.olderSpacing?.tabsPastMargin === true : !modern, wordTabs: settings.textRules !== 'writer', wordBlanks: settings.textRules !== 'writer',
-      ...(settings.textRules === 'writer' && !settings.olderSpacing?.tabsBreakLines && { tabsFillLine: true }), ...(compatibility.balanceSingleByteDoubleByteWidth === true && { balanceSpaces: true }) },
+      ...(settings.textRules === 'writer' && !settings.olderSpacing?.tabsBreakLines && { tabsFillLine: true }), ...(!plain && compatibility.balanceSingleByteDoubleByteWidth === true && { balanceSpaces: true }) },
   };
 }
 
@@ -54,6 +54,16 @@ export function narrowed(props: ParagraphProps, width: number): ParagraphProps {
   const share = Math.min(1, width / 3 / Math.max(indentStart + indentEnd, 1)), first = indentFirst * share;
   return { ...props, indentStart: Math.max(indentStart * share, -first, 0), indentEnd: Math.max(indentEnd * share, 0), indentFirst: first,
     ...(tabs && { tabs: tabs.map((stop) => (stop.at > width ? { ...stop, at: width } : stop)) }) };
+}
+
+// The room that the shadow of its box takes at each side, where the text has none.
+export function shadowOf({ boxShadow: shadow }: ParagraphProps): { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number } {
+  const { x, y } = shadow && shadow !== 'none' ? shadow : { x: 0, y: 0 };
+  return { top: Math.max(-y, 0), right: Math.max(x, 0), bottom: Math.max(y, 0), left: Math.max(-x, 0) };
+}
+export function besideShadow(props: ParagraphProps): ParagraphProps {
+  const { left, right } = shadowOf(props), [before, after] = props.rtl ? [right, left] : [left, right];
+  return left || right ? { ...props, indentStart: (props.indentStart ?? 0) + before, indentEnd: (props.indentEnd ?? 0) + after } : props;
 }
 
 function pick<T extends object, K extends keyof T>(object: T, keys: readonly K[]): Pick<T, K> {

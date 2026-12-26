@@ -167,7 +167,7 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   // In text documents, a shape that is based on the style of frames has one for its text, in which styles hold and tables can be.
   // That one does not turn with the shape.
   const hasBlocks = Boolean(text?.blocks.some((block) => !isParagraph(block))), holds = Boolean(target.inText && shown(text) && (hasBlocks || (!frame.rotation && body?.fit?.type !== 'text' && target.holdsText?.(shape))));
-  const isBox = !depth && (shape.textBox || placeholder || (target.inText && hasBlocks)), isSeen = look.fill?.type !== 'none' || Boolean(look.line.fill && look.line.fill.type !== 'none');
+  const isBox = !depth && (shape.textBox || placeholder || (target.inText && hasBlocks)), isSeen = look.fill?.type !== 'none' || (look.line?.fill?.type ?? 'none') !== 'none';
   // A text upside down can only be in a shape.
   if (isBox && (boxy || (placeholder && !isSeen)) && !(frame.flipV && !placeholder) && !(target.inText && (frame.rotation || preset === 'roundRect' || (holds && (target.boxesAreShapes || !place.inFlow))))) return textBox(shape, frame, styled, paragraphs(place.inFlow), target, place);
   if (place.placeholder) target.out.warn('Placeholders that are no rectangles are written as shapes');

@@ -52,6 +52,7 @@ const isGroup = (value: unknown): value is Group => typeof value === 'object' &&
 export function groupsAround(document: unknown, path: Path): { readonly path: Path; readonly group: Group }[] {
   const groups = [];
   for (let depth = path.length - 1; depth > 0; depth--) {
+    if (path[depth] !== 'children') continue;
     const above = path.slice(0, depth), group = get(document, above);
     if (isGroup(group)) groups.push({ path: above, group });
   }

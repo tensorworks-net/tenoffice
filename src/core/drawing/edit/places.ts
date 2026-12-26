@@ -95,8 +95,9 @@ const LENGTHS = ['x', 'y', 'width', 'height'] as const;
 // Gives a drawing a place on the page, saying only what of it is new: who moves a shape and who makes it wider at the
 // same time both get what they want.
 export function setFrame(draft: Draft<unknown>, path: Path, onPage: Frame): void {
-  const drawing = drawingAt(draft.document, path)!;
-  const { x, y, width, height, rotation, flipH, flipV } = tidy(groupsAround(draft.document, path).reduceRight((outer, { group }) => frameInGroup(outer, group), onPage));
+  // On the page itself without a look at the whole document, which the draft would have to make anew for the next of a thousand.
+  const drawing = draft.get<Drawing>(path)!, groups = path.includes('children') ? groupsAround(draft.document, path) : [];
+  const { x, y, width, height, rotation, flipH, flipV } = tidy(groups.reduceRight((outer, { group }) => frameInGroup(outer, group), onPage));
   const next = { x, y, width, height, rotation, flipH, flipV }, own = drawing.frame;
   if (!own) return draft.set([...path, 'frame'], tidy(next as Frame));
   const same = LENGTHS.filter((key) => wholeUnits(own[key]) === next[key]);

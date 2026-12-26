@@ -18,6 +18,7 @@ R = '{%s}' % NS['r']
 KNOWN = re.compile(r'^http://(schemas\.openxmlformats\.org|www\.w3\.org)/')
 TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
 HIGH = 2 ** 31
+CHARTS_OF_2015 = 'http://schemas.microsoft.com/office/drawing/2015/9/8/chartex'
 
 class File:
     def __init__(self, path):
@@ -62,6 +63,7 @@ def foreign(name, root):
             required = [element.nsmap.get(prefix) for prefix in (element.get('Requires') or '').split()]
             if not required or None in required: yield 'a choice requires a prefix that means nothing', name
             # Whoever knows something of PowerPoint's later than that of 2010 knows this too, and PowerPoint does not ask for it: a morph has a p14:dur.
+            if CHARTS_OF_2015 in required: allowed = allowed | {CHARTS_OF_2015.replace('2015/9/8', '2014')} # what PowerPoint requires for charts, and what they are in
             allowed = allowed | set(required) | ({NS['p14']} if any((one or '').startswith(NS['p14'][:49]) for one in required) else set())
         elif tag.localname in ('ext', 'extLst'): return
         elif tag.namespace and not KNOWN.match(tag.namespace) and tag.namespace not in allowed: yield f'{tag.localname} of {tag.namespace} is neither ignorable nor in a choice', name
@@ -147,7 +149,8 @@ def sheet(name, root):
     if twice((one.tag, one.get('spid'), one.get('grpId')) for one in all_of(root, f'{SEEN}/p:bldLst/*')): yield 'two builds of one shape', name
     if twice(one.get('id') for one in all_of(root, f'{SEEN}//p:cTn[@id]')): yield 'two times of one id', name
     if len(all_of(root, 'p:transition | mc:AlternateContent[.//p:transition]')) > 1: yield 'two transitions', name
-    kinds = [(one.get('type', 'obj'), one.get('idx', '0')) for one in all_of(root, 'p:cSld/p:spTree//p:nvPr/p:ph')]
+    # 4294967295 is what PowerPoint gives all that have no place on the layout.
+    kinds = [(one.get('type', 'obj'), one.get('idx', '0')) for one in all_of(root, 'p:cSld/p:spTree//p:nvPr/p:ph') if one.get('idx') != '4294967295']
     if name.startswith('ppt/slides/') and twice(kinds): yield 'two placeholders for one place', name
 
 def tables(name, root):

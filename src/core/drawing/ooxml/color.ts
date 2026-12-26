@@ -33,17 +33,22 @@ export function readColor(parent: XmlElement | undefined): Color | undefined {
 }
 
 export function readColors(parent: XmlElement | undefined): Color[] {
-  return [...elements(parent)].flatMap((element) => {
+  const colors: Color[] = [];
+  for (const element of elements(parent)) {
     const base = entryOf(BASES, localName(element))?.(element.attributes);
-    if (!base) return [];
-    const all = [...elements(element)].flatMap((change): ColorChange[] => {
-      const name = localName(change), text = change.attributes['val'];
-      const value = WITHOUT_VALUE.has(name) ? 0 : ANGLES.has(name) ? angle(text) : fraction(text);
-      return value === undefined ? [] : [[name, value]];
-    });
-    const changes = OF_PALETTE in element.attributes ? all.slice(all.findIndex(([name]) => name === 'invGamma') + 1) : all;
-    return [changes.length ? { ...base, changes } : base];
+    if (base) colors.push(element.children.length ? changed(base, element) : base);
+  }
+  return colors;
+}
+
+function changed(base: Color, element: XmlElement): Color {
+  const all = elements(element).flatMap((change): ColorChange[] => {
+    const name = localName(change), text = change.attributes['val'];
+    const value = WITHOUT_VALUE.has(name) ? 0 : ANGLES.has(name) ? angle(text) : fraction(text);
+    return value === undefined ? [] : [[name, value]];
   });
+  const changes = OF_PALETTE in element.attributes ? all.slice(all.findIndex(([name]) => name === 'invGamma') + 1) : all;
+  return changes.length ? { ...base, changes } : base;
 }
 
 export function writeColor(color: Color): XmlElement {

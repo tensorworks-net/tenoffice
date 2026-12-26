@@ -2,6 +2,7 @@
 import type { Effects, Fill, Line, Shadow, TextBody } from '../drawing/model.ts';
 import { entryOf } from '../entries.ts';
 import { child, xml, type XmlElement } from '../package/xml.ts';
+import { readShadow } from './borders.ts';
 import type { OdfInput } from './context.ts';
 import { readFill, writeFill, type Size } from './fills.ts';
 import { readLine, writeLine } from './lines.ts';
@@ -52,20 +53,16 @@ export function readEffects({ attributes }: Graphic): Effects | undefined {
       color: withOpacity(color(attributes['draw:shadow-color']) ?? { rgb: '808080' }, percent(attributes['draw:shadow-opacity'])),
       blur: length(attributes['loext:shadow-blur']) ?? 0, ...polar(length(attributes['draw:shadow-offset-x']) ?? 8.5, length(attributes['draw:shadow-offset-y']) ?? 8.5),
     };
-  } else if (attributes['style:shadow'] && attributes['style:shadow'] !== 'none') outerShadow = readBoxShadow(attributes['style:shadow']);
+  } else {
+    const cast = readShadow(attributes['style:shadow'] ?? 'none');
+    if (cast) outerShadow = { color: cast.color, blur: 0, ...polar(cast.x, cast.y) };
+  }
   const effects = defined<Effects>({
     outerShadow,
     glow: glow ? { radius: glow, color: withOpacity(color(attributes['loext:glow-color']) ?? { rgb: '000000' }, round(1 - (percent(attributes['loext:glow-transparency']) ?? 0), 4)) } : undefined,
     softEdge: soft ? { radius: soft } : undefined,
   });
   return Object.keys(effects).length ? effects : undefined;
-}
-
-// '#808080 0.18cm 0.18cm', as text frames, cells and paragraphs have it
-export function readBoxShadow(text: string): Shadow | undefined {
-  const parts = text.trim().split(/\s+/), lengths = parts.map(length).filter((value) => value !== undefined);
-  if (lengths.length < 2) return undefined;
-  return { color: parts.map(color).find((value) => value !== undefined) ?? { rgb: '808080' }, blur: lengths[2] ?? 0, ...polar(lengths[0]!, lengths[1]!) };
 }
 
 export function writeEffects(effects: Effects | undefined, out: Record<string, string | undefined>, output: OdfOutput): void {

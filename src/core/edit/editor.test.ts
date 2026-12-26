@@ -114,6 +114,16 @@ test('an edit without operations still moves the selection', () => {
   expect(editor.canUndo).toBe(false);
 });
 
+test('what a command did is told also if it gives a selection in what is not there', () => {
+  const editor = open(), gone: Selection = { anchor: { path: ['slides', 5, 'text'], offset: 0 }, focus: at(0) }, told: unknown[] = [];
+  editor.on(({ document }) => told.push(document));
+  editor.apply(type(0, 'x'), { selection: gone });
+  expect(told).toEqual([editor.document]);
+  editor.apply(type(0, 'y'));
+  editor.undo();
+  expect([editor.selection, text(editor)]).toEqual([undefined, 'xhello']);
+});
+
 test('undoing the insertion of a picture leaves its file, which others may have come to use', () => {
   const book = { media: {} as Record<string, unknown>, slides: [] as unknown[] };
   const ann = new Editor(book, { client: 1 }), bob = new Editor(book, { client: 2 });

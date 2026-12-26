@@ -5,7 +5,7 @@ import type { Color } from '../color.ts';
 import { entryOf } from '../entries.ts';
 import type { Alignment, ParagraphProps, Spacing, TabStop } from '../text/properties.ts';
 import { child, elements, xml, type XmlElement } from '../package/xml.ts';
-import { BORDER_NAMES, readBorders, writeBorders } from './borders.ts';
+import { BORDER_NAMES, readBorders, readShadow, writeBorders, writeShadow } from './borders.ts';
 import { either, flagOf, lengthOf, property, readProps, writeProps, type Codec, type Noise } from './codec.ts';
 import { readShading, writeShading } from './shading.ts';
 import { integer, length, percent, toLength, toPercent, words } from './values.ts';
@@ -196,7 +196,7 @@ const CODECS: readonly ParagraphCodec[] = [
   indent('margin-left', 'indentStart', 'indentStartChars', 'fo:margin'), indent('margin-right', 'indentEnd', 'indentEndChars', 'fo:margin'), space('margin-top', 'spaceBefore'), space('margin-bottom', 'spaceAfter'),
   either('style:contextual-spacing', 'contextualSpacing', 'true', 'false'), lineSpacing, alignment,
   either('fo:keep-together', 'keepLines', 'always', 'auto'), widows, indent('text-indent', 'indentFirst', 'indentFirstChars'),
-  either('fo:break-before', 'pageBreakBefore', 'page', 'auto'), background, borders, either('fo:keep-with-next', 'keepWithNext', 'always', 'auto'),
+  either('fo:break-before', 'pageBreakBefore', 'page', 'auto'), background, borders, property('style:shadow', 'boxShadow', (text) => (text === 'none' ? text : readShadow(text)), (cast, context) => (cast === 'none' ? cast : writeShadow(cast, (color) => context.rgb(color)))), either('fo:keep-with-next', 'keepWithNext', 'always', 'auto'),
   either('text:number-lines', 'suppressLineNumbers', 'false', 'true'), lengthOf('style:tab-stop-distance', 'defaultTabSize'), autospace,
   either('style:punctuation-wrap', 'hangingPunctuation', 'hanging', 'simple'), either('style:line-break', 'eastAsianLineBreak', 'strict', 'normal'),
   property('style:vertical-align', 'verticalAlign', (text) => VERTICAL.read(text), (value) => VERTICAL.write(value)), direction, flagOf('style:snap-to-layout-grid', 'snapToGrid'), tabs,
@@ -210,7 +210,7 @@ const NOISE: Noise = {
     'fo:hyphenation-ladder-count', 'fo:hyphenation-keep', 'loext:hyphenation-keep-type', 'loext:hyphenation-keep-line', 'text:relative-tab-stop-position', 'loext:text-indent', 'style:background-image',
   ]),
   usual: {
-    'style:shadow': ['none'], 'style:join-border': ['true'], 'style:auto-text-indent': ['false'], 'text:line-number': ['0'], 'style:register-true': ['false'],
+    'style:join-border': ['true'], 'style:auto-text-indent': ['false'], 'text:line-number': ['0'], 'style:register-true': ['false'],
     'fo:background-transparency': ['0%'], 'style:writing-mode-automatic': ['false', 'true'], 'loext:paragraph-composer': ['false'], 'fo:break-before': ['column'],
   },
 };

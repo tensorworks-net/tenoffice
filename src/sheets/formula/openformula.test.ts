@@ -40,7 +40,7 @@ test('writes tables as the places they are', () => {
   const write = (formula: string, sheet = 0) => toOpenFormula(formula, { workbook, sheet, row: 3, column: 3 });
   expect(write('SUM(Prices[Price])')).toBe('of:=SUM([.$C$3:.$C$5])');
   expect(write('SUM(prices[#All])', 1)).toBe('of:=SUM([$One.$B$2:.$C$5])');
-  expect(toOpenFormula('[@Price]*2', { workbook, sheet: 0, row: 3, column: 2 })).toBe('of:=[.$C$4]*2');
+  expect(toOpenFormula('[@Price]*2', { workbook, sheet: 0, row: 3, column: 2 })).toBe('of:=[.$C4]*2');
   expect(write('SUM(Nothing[Price])')).toBe('of:=SUM([.#REF!])');
 });
 

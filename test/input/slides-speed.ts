@@ -3,7 +3,7 @@
 import { editPresentation, insertDrawing } from '@tensorworks-net/tenoffice/slides/edit';
 import { shape, type DrawingSelection } from '@tensorworks-net/tenoffice/core/drawing/edit';
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
-import { showPage } from '@tensorworks-net/tenoffice/core/paint';
+import { showPage, type Page } from '@tensorworks-net/tenoffice/core/paint';
 import { bullets, chart, createPresentation, paragraph, picture, pictureFrom, run, solidFill, table, type NewSlide, type Presentation, type Slide } from '@tensorworks-net/tenoffice/slides';
 import { slideInput, type PresentationSelection } from '@tensorworks-net/tenoffice/slides/input';
 import { overviewInput } from '@tensorworks-net/tenoffice/slides/input/overview';
@@ -52,6 +52,7 @@ const list = document.querySelector<HTMLElement>('#list')!, all = document.query
 let editor = editPresentation<PresentationSelection>(createPresentation()), index = 0, environment: SlideEnvironment = { fonts, ...await loadPainters(editor.document) }, frame = 0, stop = (): void => {};
 const small = new Map<string, { readonly canvas: HTMLCanvasElement; slide?: Slide; top?: number }>();
 
+let page: Page | undefined;
 function draw(): void {
   frame = 0;
   const begin = performance.now(), { selection } = editor;
@@ -59,7 +60,8 @@ function draw(): void {
   index = Math.max(0, Math.min(index, editor.document.slides.length - 1));
   const { document: shown } = input.shown, slide = shown.slides[index], caret = input.caret;
   if (needsPainters(shown, environment)) void loadPainters(shown).then((painters) => { environment = { ...environment, ...painters }; soon(); });
-  if (slide) void showPage(canvas, { width: shown.width, height: shown.height, scene: [...paintSlide(shown, slide, environment), ...input.marks()] }, { scale: 1, fonts, media: shown.media });
+  page = slide && { width: shown.width, height: shown.height, scene: [...paintSlide(shown, slide, environment), ...input.marks()] };
+  if (page) void showPage(canvas, page, { scale: 1, fonts, media: shown.media });
   bar.hidden = !caret;
   if (caret) {
     const { from: [x, y], to: [, bottom] } = caret;
@@ -144,6 +146,15 @@ const app = {
   add(): void { input.run((document) => insertDrawing(document, ['slides', index, 'shapes'], shape('rect', { x: 50, y: 50, width: 300, height: 80 }))); },
   frame(at: number) { const { x = 0, y = 0, width = 0, height = 0, rotation = 0 } = editor.document.slides[index]!.shapes[at]?.frame ?? {}; return [x, y, width, height, rotation].map(Math.round); },
   scroll(to: number): void { list.scrollTop = to; },
+  // How many pixels are not as they would be if all were drawn afresh.
+  async differs(): Promise<number> {
+    const fresh = new OffscreenCanvas(1, 1), pixels = (of: HTMLCanvasElement | OffscreenCanvas): Uint8ClampedArray => (of.getContext('2d') as OffscreenCanvasRenderingContext2D).getImageData(0, 0, of.width, of.height).data;
+    await showPage(fresh, page!, { scale: 1, fonts, media: editor.document.media });
+    const [is, meant] = [pixels(canvas), pixels(fresh)];
+    let count = 0;
+    for (let i = 0; i < meant.length; i += 4) if ([0, 1, 2].some((part) => Math.abs(is[i + part]! - meant[i + part]!) > 12)) count++;
+    return count;
+  },
   order: () => editor.document.slides.slice(0, 5).map(({ id }) => id),
   undo(): void { editor.undo(); },
   // What was noted since it was asked for last.

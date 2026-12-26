@@ -6,7 +6,7 @@ import { equal } from '../../equal.ts';
 import type { Fonts, FontMetrics, TextOptions } from '../../fonts/fonts.ts';
 import type { Font } from '../../paint/scene.ts';
 import type { LayoutInline, LayoutParagraph, ObjectPiece, TextStyle } from '../layout.ts';
-import { roomOfBorder, thicknessOf } from '../strokes.ts';
+import { roomOfBorder } from '../strokes.ts';
 import { bidiClassOf, bidiLevels, classInRightToLeft, hasRightToLeft, L, R } from '../unicode/bidi.ts';
 import { BIDI_CLASS } from '../unicode/data.ts';
 import { LINE_CLASS, lineBreakClassOf } from '../unicode/line-break.ts';
@@ -125,12 +125,11 @@ export function analyze(paragraph: LayoutParagraph, fonts: Fonts, vertical?: Ver
 }
 
 // The room of the border around a text on each of its sides. Text with the same border has one together, but every line its own.
-// A shadow takes as much as the line again (word-stops-text3.docx RF24).
-export const frameOf = ({ style: { border } }: Item): number => (border ? roomOfBorder(border) + (border.shadow ? thicknessOf(border) : 0) : 0);
+export const frameOf = ({ style }: Item): number => roomOfBorder(style.border);
 const frameBetween = (a: Item | undefined, b: Item): number =>
   (!a || (!a.style.border && !b.style.border) || equal(a.style.border, b.style.border) ? 0 : frameOf(a) + frameOf(b));
 
-export const hasEmphasis = ({ style }: Item): boolean => style.emphasis !== undefined && style.emphasis !== 'none';
+export const hasEmphasis = ({ emphasis }: TextStyle): boolean => emphasis !== undefined && emphasis !== 'none';
 
 // Kerning of pairs of letters by font. The object of `settingOf` stands for the options too.
 const kerned = new WeakMap<Fonts, WeakMap<Font, Map<number, number>>>();
@@ -414,7 +413,7 @@ class Analyzer {
       };
       if (item.kind === 'text' && item.shows === undefined && !item.fitted) {
         space = this.text.charCodeAt(start) === SPACE;
-        const single = hasEmphasis(item), compress = this.paragraph.compressPunctuation === true && item.eastAsian,
+        const single = hasEmphasis(item.style), compress = this.paragraph.compressPunctuation === true && item.eastAsian,
           hangs = this.paragraph.hangingPunctuation === true && item.eastAsian;
         for (let i = start + 1; i < item.end; i++) {
           const now = this.text.charCodeAt(i) === SPACE;

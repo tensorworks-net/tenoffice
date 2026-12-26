@@ -27,10 +27,11 @@ function* shownIn(scene: Scene): Generator<Shown> {
   for (const item of scene) {
     if (item.type !== 'group' || item.tag?.role === 'Artifact') continue;
     if (item.tag) yield { tag: item.tag, says: hasLetters(item.items) };
-    if (!isDiagram(item.source)) yield* shownIn(item.items); // its texts are told in their order, not by their places
+    if (!isOneThing(item.source)) yield* shownIn(item.items);
   }
 }
-const isDiagram = (source: unknown): boolean => typeof source === 'object' && source !== null && 'type' in source && source.type === 'diagram';
+// The texts of a diagram are told in their order, not by their places, and what a control says is its name.
+const isOneThing = (source: unknown): boolean => typeof source === 'object' && source !== null && 'type' in source && (source.type === 'diagram' || source.type === 'object');
 // The letters of what is decoration in a PDF and told all the same: heads of tables that are repeated, numbers and dates of slides.
 const lettersAside = (scene: Scene, isAside = false): string => scene.map((item) => (item.type === 'group' ? lettersAside(item.items, isAside || item.tag?.role === 'Artifact')
   : item.type === 'text' && isAside ? item.text : '')).join('').replace(/\s/g, '');

@@ -118,6 +118,7 @@ test('the style is set by its parts, and can be let through', () => {
   expect(contentOf(run(filled, edit))).toMatchObject({ style: '{X}', parts: { bandedRows: true, lastRow: true } });
   expect(contentOf(run(filled, edit)).parts).not.toHaveProperty('firstRow');
   expect(contentOf(run(filled, edit)).rows[0]!.cells[0]).not.toHaveProperty('fill');
+  expect(contentOf(run(filled, setTableStyle(filled, { path: frame }, { style: null }))).style).toBe('{2D5ABB26-0587-4C30-8999-92F81FD0307C}'); // what files say for none
 });
 
 // ---- at random ----

@@ -305,6 +305,8 @@ does the selection cover, what formatting is in force, which operations does thi
 Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store contract.
 
 - **Showing.** `showPage` of `core/paint` draws a page on a canvas, pictures and all, and draws it again once they are there.
+  Called for the same canvas after each change, it draws only what the change has touched if all of it would take long. That goes by the objects
+  in the scene, which layout keeps for what has not changed.
   `stackPages` says where the pages of a document are below each other, and which are in sight: only they are laid out at once and
   drawn, and `layout.finishLater` does the rest in the pauses. After a change `layout.expected` has the pages from before it until
   the new ones are there, so that the scroll bar does not jump with every letter. A sheet has no pages: `paintWindow` of `sheets/layout` draws what a window shows of it, and
@@ -316,7 +318,8 @@ Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store c
 - **Drawings** are selected instead of text or cells, never beside them: a selection has `drawings` or it has not (`isDrawn`). `core/drawing/edit/pointer`
   knows what a click or a drag on them comes to, wherever they are; the inputs tell it what is where and put its edits into the terms of their
   documents: an anchor in a text, cells on a sheet. While one is dragged the document stays as it is, and `input.shown` is what to paint: so undo has
-  one step, and others see one change. `input.marks` is what they are taken by, as a scene to paint on top. `input.drawings()` is the pointer itself:
+  one step, and others see one change. Fingers and pens come the same way: `core/text/edit/input/touch.ts` tells a tap, a drag and two fingers apart, the
+  commands say with `grabs` what a finger takes along, and all else scrolls. `input.marks` is what they are taken by, as a scene to paint on top. `input.drawings()` is the pointer itself:
   `draw(tool)` makes the next drag draw something, or with `pointByPoint` the next clicks, between which `over` is told where the pointer is; `edit(mode)` shows the points of a shape or the crop of a picture. The rarer tools and modes are in
   `core/drawing/edit/pointer/modes`, to be loaded when they are wanted.
 - **For those who do not see it** the canvas says nothing. `…/layout/access` makes of a page a tree of plain data (headings, lists, tables,

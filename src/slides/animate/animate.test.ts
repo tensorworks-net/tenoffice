@@ -277,8 +277,15 @@ test('what is left to chance is the same whenever a moment is painted, and anoth
   for (const seed of [1, 2, 3]) { expect(x(5, seed)).toBeGreaterThan(0); expect(x(5, seed)).toBeLessThan(all.width); }
 });
 
+test('what is sheared leans over about its middle', () => {
+  const lean: TimeNode = { type: 'animate', duration: 1, fill: 'hold', target, attribute: ['xshear'], from: 0, to: '-1.0' }, all = withTiming(single(lean));
+  const scene = paintSlideAt(all, all.slides[0]!, 1, 1, environment), { transform: [a, b, c, d, e, f] = [1, 0, 0, 1, 0, 0] } = scene.at(-1) as GroupItem;
+  const at = (x: number, y: number) => [a * x + c * y + e, b * x + d * y + f].map(Math.round);
+  expect([at(100, 100), at(200, 150), at(300, 200)]).toEqual([[150, 100], [200, 150], [250, 200]]);
+});
+
 test('a bounce goes past the end and back, and ends where it would without', () => {
-  const way = (node: TimeNode, key: 'x' | 'y' | 'rotation' | 'scaleX') => Array.from({ length: 21 }, (_, i) => look(single({ ...node, duration: 1, fill: 'hold', target, bounce: 0.5 }), 1, i / 20)[key]);
+  const way = (node: TimeNode, key: 'x' | 'y' | 'rotation' | 'scaleX') => Array.from({ length: 21 }, (_, i) => look(single({ ...node, duration: 1, fill: 'hold', target, bounce: 0.5 }), 1, i / 20)![key]);
   const paths = [
     way({ type: 'motion', path: 'M 0 0 L 0.1 0 E' }, 'x').map((x) => x / 96), way({ type: 'rotate', by: 90 }, 'rotation').map((turn) => turn / 90),
     way({ type: 'scale', by: { x: 2, y: 2 } }, 'scaleX').map((scale) => scale - 1), way({ ...flyIn[2]!, keyframes: [{ at: 0, value: '#ppt_y' }, { at: 1, value: '#ppt_y+0.1' }] }, 'y').map((y) => y / 54),

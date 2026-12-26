@@ -245,7 +245,7 @@ describe('found by comparing with LibreOffice', () => {
     const label = { text: '•', style: { ...style, size: 40 } };
     expect(layoutParagraph(para('a', { compatibility, label }), { fonts, width: 100 }).lines[0]).toMatchObject({ height: 12 });
     expect(layoutParagraph(para('a', { compatibility: { lineHeight: 'cells' }, label }), { fonts, width: 100 }).lines[0]).toMatchObject({ height: 10 });
-    expect(layoutParagraph(para('a', { label }), { fonts, width: 100 }).lines[0]).toMatchObject({ height: 40 });
+    expect(layoutParagraph(para('a', { label }), { fonts, width: 100 }).lines[0]).toMatchObject({ height: 34 });
   });
   test('nor do several fonts in it make it higher, though they divide it differently', () => { // as in 214550.pptx
     const shares = { ...fonts, metrics: (font: Parameters<typeof fonts.metrics>[0]) => ({ ...fonts.metrics(font), ascent: font.family === 'Low' ? 6 : 9, descent: font.family === 'Low' ? 4 : 1 }) };
@@ -432,7 +432,7 @@ describe('height', () => {
   test('a large bullet makes its line higher in Word and Writer only', () => {
     const label = { text: '•', style: { ...style, size: 40 } };
     const high = (lineHeight: 'word' | 'writer' | 'slides' | 'cells') => layout('a', 100, { label, compatibility: { lineHeight } }).height;
-    expect([high('word'), high('writer'), high('cells')]).toEqual([40, 40, 10]);
+    expect([high('word'), high('writer'), high('cells')]).toEqual([34, 40, 10]); // in Word only above the baseline
   });
   test('fonts of East Asia have more room, but not in Writer', () => {
     const wide = { ...fonts, metrics: () => ({ ...fonts.metrics({ family: '', size: 10 }), wordGap: 3 }) };

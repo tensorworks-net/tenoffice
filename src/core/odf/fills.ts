@@ -2,7 +2,7 @@
 // and the gradients, hatches and pictures that they name (§16.40) ↔ `Fill`.
 import { parseRgb, toHex, type Color, type Rgba } from '../color.ts';
 import type { Fill, GradientFill, ImageFill, Insets } from '../drawing/model.ts';
-import { entryOf } from '../entries.ts';
+import { entryOf, setEntries } from '../entries.ts';
 import { naturalSize, sniff } from '../image/sniff.ts';
 import { child, elements, xml, type XmlElement } from '../package/xml.ts';
 import type { OdfInput } from './context.ts';
@@ -159,9 +159,10 @@ const whole = (stops: Stops): Stops => [
 
 // ---- pictures ----
 
-const ALIGN: Readonly<Record<string, string>> = { 'top-left': 'tl', top: 't', 'top-right': 'tr', left: 'l', center: 'ctr', right: 'r', 'bottom-left': 'bl', bottom: 'b', 'bottom-right': 'br' };
+type Align = 'tl' | 't' | 'tr' | 'l' | 'ctr' | 'r' | 'bl' | 'b' | 'br';
+const ALIGN: Readonly<Record<string, Align>> = { 'top-left': 'tl', top: 't', 'top-right': 'tr', left: 'l', center: 'ctr', right: 'r', 'bottom-left': 'bl', bottom: 'b', 'bottom-right': 'br' };
 // How much of the room that is left is before it
-const SHARES: Readonly<Record<string, { readonly x: number; readonly y: number }>> = {
+const SHARES: Readonly<Record<Align, { readonly x: number; readonly y: number }>> = {
   tl: { x: 0, y: 0 }, t: { x: 0.5, y: 0 }, tr: { x: 1, y: 0 }, l: { x: 0, y: 0.5 }, ctr: { x: 0.5, y: 0.5 }, r: { x: 1, y: 0.5 }, bl: { x: 0, y: 1 }, b: { x: 0.5, y: 1 }, br: { x: 1, y: 1 },
 };
 
@@ -185,7 +186,7 @@ function readBitmap(attributes: Attributes, opacity: number | undefined, input: 
   // How far the picture goes beyond its place, by its own size
   const offset = (axis: 'x' | 'y'): number => (once ? 0 : (percent(attributes[`draw:fill-image-ref-point-${axis}`]) ?? 0) % 1);
   if (shown && size?.width && size.height) {
-    const { x: across, y: down } = SHARES[align]!, [left, right] = edges(size.width, shown.width, across, offset('x')), [top, bottom] = edges(size.height, shown.height, down, offset('y'));
+    const { x: across, y: down } = SHARES[align], [left, right] = edges(size.width, shown.width, across, offset('x')), [top, bottom] = edges(size.height, shown.height, down, offset('y'));
     if (once) return { type: 'image', media, stretch: { left, top, right, bottom }, ...more };
     // A tile that is all there is to see: a picture cut to size, see `placeOf`.
     if ([left, top, right, bottom].every((edge) => edge < 1e-4)) {
@@ -227,7 +228,7 @@ function writeBitmap(fill: ImageFill, out: Out, output: OdfOutput, size: Size | 
       if (tile.x && width) out['draw:fill-image-ref-point-x'] = toPercent((tile.x / width) % 1);
       if (tile.y && height) out['draw:fill-image-ref-point-y'] = toPercent((tile.y / height) % 1);
     }
-  } else if ((crop || stretch) && size?.width && size.height) Object.assign(out, placeOf(crop, stretch, size));
+  } else if ((crop || stretch) && size?.width && size.height) setEntries(out, placeOf(crop, stretch, size));
   if (opacity !== undefined && opacity < 1) out['draw:opacity'] = toPercent(opacity);
   return true;
 }
@@ -247,7 +248,7 @@ function placeOf(crop: Insets = NO_INSETS, stretch: Insets = NO_INSETS, { width,
     return { 'style:repeat': 'repeat', ...size, 'draw:fill-image-ref-point': 'top-left', 'draw:fill-image-ref-point-x': toPercent(x.start / x.length), 'draw:fill-image-ref-point-y': toPercent(y.start / y.length) };
   }
   const nearest = ({ start, free }: typeof x): number => (Math.abs(start) < Math.abs(start - free) / 2 ? 0 : Math.abs(free) < Math.abs(start - free) / 2 ? 1 : 0.5), [across, down] = [nearest(x), nearest(y)];
-  return { 'style:repeat': 'no-repeat', ...size, 'draw:fill-image-ref-point': Object.keys(ALIGN).find((key) => { const at = SHARES[ALIGN[key]!]!; return at.x === across && at.y === down; }) };
+  return { 'style:repeat': 'no-repeat', ...size, 'draw:fill-image-ref-point': Object.entries(ALIGN).find(([, align]) => SHARES[align].x === across && SHARES[align].y === down)?.[0] };
 }
 const NO_INSETS: Insets = { left: 0, top: 0, right: 0, bottom: 0 };
 

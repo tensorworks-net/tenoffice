@@ -114,14 +114,16 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] A text by paragraph down to a level, backwards, by itself after some seconds, all at once; by word or letter
 - [x] A chart by series, category or single points, its axes first or there from the start; SmartArt by point or level, with its arrows. New series, categories and points come in their turn, and what is gone is forgotten
 - [x] What is on a shape taken into pieces later, and put together again (`setPieces`)
-- [x] Another effect or direction for one that is there, smooth start and end, there and back again, repeated, rewound; dimmed or hidden afterwards, at once or at the next click
+- [x] Another effect or direction for one that is there, smooth start and end or a bounce at the end, there and back again, repeated, rewound; dimmed or hidden afterwards, at once or at the next click
 - [x] Transitions with their options, time, sound and going on by itself; for all slides
 
 ## The pointer (`core/drawing/edit/pointer`, for all applications)
 
 - [x] A click, Shift or Ctrl for more, a rectangle around them, the same again to go into a group
 - [x] Moving, sizing, turning, the yellow handles, the ends of lines and connectors, with Shift, Ctrl and Alt as in PowerPoint (on a Mac, its keys)
-- [x] Seen while it is dragged as it would be, with the lines it is aligned by; done once, when it is let go of. Escape calls it off, and what others change meanwhile is in it
+- [x] Aligned with edges and middles of the others, the slide and its guides; at the same distance from its neighbors as they are from each other; as wide or
+  as high as another when it is sized. Lines and measures say so while it is dragged
+- [x] Seen while it is dragged as it would be; done once, when it is let go of. Escape calls it off, and what others change meanwhile is in it
 - [x] Drawing shapes, text boxes, lines and connectors, from corner to corner or with a click, one or several; by hand (`scribble`)
 - [x] From click to click, corners or a curve (`pointByPoint`): closed by a click on the first point, ended with a double click or Enter
 - [x] The parts of a chart: a click takes a series, the next one a point; title, legend, plot area, labels and shapes dragged and sized; the arrows from part to part (`core/chart/edit/pointer`)
@@ -149,6 +151,20 @@ with `fitting(environment)` of `slides/layout` it also fits text.
   WebKit with touches made by hand, and not on a phone
 - [x] Words that are dragged, cut or pasted bring and take their spaces along (`core/text/edit/spacing.ts`)
 - [x] `input.fuzz.test.ts` has random hands work on random presentations while others change them; `test/slides-input.browser.ts` does it in Chromium, Firefox and WebKit
+
+## Speed
+
+Measured by `test/slides-speed.browser.ts` in Chromium on a busy server without a graphics card: half of the times / 95 of 100, in milliseconds, from the
+hand to the canvas. The browser draws every 17 ms.
+
+SPEED
+
+## Files afterwards
+
+- [x] What a command has done is still there when the file is opened again: `test/slides-kept.corpus.ts` does each of the 141 commands to real
+  presentations, saves them in all three formats and compares, command by command. KEPT
+- [x] Other programs open them: `test/slides-saved.corpus.ts` does ten commands each to 200 presentations and has the files checked by the schemas and the
+  rules that PowerPoint goes by, and opened by LibreOffice. SAVED
 
 ## Clipboard (HTML, SVG and PNG in `slides/edit/clipboard`, an entry point of its own, for it paints and reads pages)
 

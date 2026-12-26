@@ -3,6 +3,8 @@ import type { Warning } from '../../../core/document/document.ts';
 import { bytes, concat } from '../../../core/ole/records.ts';
 import { writeCfb } from '../../../core/package/cfb.ts';
 import { plainText } from '../../../core/text/text.ts';
+import type { ObjectFrame } from '../../../core/drawing/model.ts';
+import type { TimeNode } from '../../model.ts';
 import { read } from '../read.ts';
 import { O } from './records.ts';
 
@@ -31,9 +33,11 @@ const scheme = holder(O.SchemeOf, [atom(O.Scheme, concat([bytes('u4', 8), ...Arr
 const page = atom(O.PageAtom, padded(24, [16, bytes('u1', 1, 1)]));
 
 const file = (stream: Uint8Array): Uint8Array => writeCfb({ entries: [['PowerPoint Document', stream]] });
-const withSlide = (...parts: readonly Uint8Array[]): Uint8Array => holder(3, [holder(O.Document, [
+const withSlide = (...parts: readonly Uint8Array[]): Uint8Array => withPictures([], ...parts);
+const withPictures = (pictures: readonly Uint8Array[], ...parts: readonly Uint8Array[]): Uint8Array => holder(3, [holder(O.Document, [
   atom(O.DocumentAtom, bytes('i4 i4 i4 i4', 5760, 4320, 4320, 5760)),
   holder(O.Environment, [
+    holder(O.Pictures, pictures),
     holder(O.FontCollection, [holder(4022, [atom(O.Font, padded(60, [23, bytes('u1', 204)], [28, latin('Arial')]))])]),
     holder(O.Rulers, [holder(4017, [atom(O.RulerAtom, new Uint8Array(48))])]),
     holder(O.Styles, Array.from({ length: 9 }, () => atom(O.Style, concat([new Uint8Array(16), ...Array.from({ length: 6 }, () => character(24, 0)), ...Array.from({ length: 6 }, () => paragraph(0, 0))])))),
@@ -121,4 +125,48 @@ test('any damage is a refusal or a warning', () => {
     try { read(file(damaged), { onWarning: (warning) => warnings.push(warning) }); } catch (error) { expect((error as Error).name).toBe('DocumentError'); }
   }
   expect(() => read(file(presentation.subarray(0, 40)))).toThrow();
+});
+
+// The numbers are those of files that PowerPoint 97 stored for both versions, and of three that PowerPoint 95 did.
+const NONE_HEARD = -1;
+const comes = (kind: number, effect: number, direction: number, order: number, { flags = 0, after = 0, pieces = 0 } = {}): Uint8Array =>
+  atom(O.Build, bytes('i4', flags, kind, 0x07000000, effect, direction, after, pieces, order, NONE_HEARD), 42);
+const goes = (effect: number, direction: number, speed: number): Uint8Array => atom(O.Transition, bytes('i4', effect, direction, speed, 0, 1, NONE_HEARD));
+
+test('slides and shapes come in as they did', () => {
+  const two = text(4, latin('One\rTwo '), [run(O.CharacterRun, 8, character(24, 0))], [run(O.ParagraphRun, 8, paragraph(0, 0))]);
+  const line = holder(O.Line, [atom(O.LineAtom, bytes('i4', 0, 100, 400, -100)), look()]);
+  const [slide] = read(file(withSlide(goes(9, 3, 1), holder(O.Shapes, [
+    shape(-2, look(), two, comes(2, 12, 0, 2)),
+    holder(O.Group, [comes(1, 10, 3, 1, { flags: 4 }), holder(O.List, [line, line], 15)]), // groups have their shapes in either list
+    shape(0, look(), comes(0, 0, 0, 0)),
+  ])))).slides;
+  const [first, group, still] = slide!.shapes, effects: unknown[] = [];
+  const find = (node: TimeNode): void => {
+    if (node.preset) effects.push([node.preset.id, node.preset.subtype, node.nodeType, node.children?.[0]?.target]);
+    node.children?.forEach(find);
+  };
+  find(slide!.timing!.root!);
+  expect(slide!.transition).toEqual({ type: 'strips', options: { dir: 'rd' }, speed: 'medium' });
+  expect(group).toMatchObject({ type: 'group', children: [{ geometry: { preset: 'line' } }, { geometry: { preset: 'line' } }] });
+  expect(effects).toEqual([
+    [22, 1, 'afterEffect', { shape: group!.id }], [2, 8, 'clickEffect', { shape: first!.id, paragraphs: [0, 0] }], [2, 8, 'clickEffect', { shape: first!.id, paragraphs: [1, 1] }],
+  ]);
+  expect(JSON.stringify(slide!.timing)).not.toContain(`"${still!.id}"`);
+  expect(read(file(withSlide(goes(0, 2, 2)))).slides[0]!.transition).toBeUndefined();
+});
+
+test('embedded documents are found in the storage that is named', () => {
+  const names = ['Object1', 'Chart', 'Some.Program.1', 'A chart'].map((name) => atom(O.String, latin(name)));
+  const metafile = holder(O.Metafile, [holder(4037, [atom(O.MetafileAtom, bytes('i4', 8, 0, 0, 100, 100)), atom(O.MetafileData, bytes('u2 u2 u2 u4 u2 u4 u2', 1, 9, 0x300, 12, 0, 3, 0))])]);
+  const embedded = shape(-3, look(), holder(O.ObjectOf, [holder(4053, [atom(O.PictureNumber, bytes('u4', 0))]), holder(O.Ole, [atom(O.OleAtom, bytes('i4', 1, 0, 0, 0, 5)), ...names])]));
+  const stream = withPictures([metafile], holder(O.Shapes, [embedded]));
+  const opened = (more: readonly (readonly [string, { readonly entries: readonly (readonly [string, Uint8Array])[] }])[], warnings: Warning[] = []) =>
+    read(writeCfb({ entries: [['PowerPoint Document', stream], ...more] }), { onWarning: (warning) => warnings.push(warning) });
+  const { slides, media } = opened([['Object1', { entries: [['CONTENTS', latin('inside')]] }]]), [object] = slides[0]!.shapes;
+  expect(object).toMatchObject({ type: 'object', program: 'Some.Program.1', label: 'Chart' });
+  expect(Buffer.from(media[(object as ObjectFrame).data!]!.data!).includes('inside')).toBe(true);
+  const warnings: Warning[] = [], [picture] = opened([], warnings).slides[0]!.shapes;
+  expect(picture?.type).toBe('picture');
+  expect(warnings.map(({ message }) => message)).toEqual(['Some embedded documents are not in the file, only their pictures']);
 });

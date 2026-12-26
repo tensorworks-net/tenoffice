@@ -33,3 +33,14 @@ test('the same distance as between others', () => {
 test('when resizing only the side that is dragged snaps', () => {
   expect(snap(box(1, 0, 97), [box(0, 100, 100)], { edges: { x: [1], y: [] } })).toMatchObject({ dx: 2, dy: 0, lines: [{ axis: 'x', at: 100 }], gaps: [] });
 });
+
+test('or becomes as wide or as high as another', () => {
+  const others = [box(500, 0, 80, 30), box(300, 300, 80, 200)];
+  const result = snap(box(100, 100, 78, 31), others, { edges: { x: [1], y: [0] }, sizes: true, tolerance: 3 });
+  expect(result).toMatchObject({ dx: 2, dy: 1, lines: [] });
+  expect(result.gaps).toEqual([
+    { axis: 'x', from: 300, to: 380, at: 400 }, { axis: 'x', from: 100, to: 180, at: expect.any(Number) }, // the nearer one of the two
+    { axis: 'y', from: 0, to: 30, at: 540 }, { axis: 'y', from: 101, to: 131, at: expect.any(Number) },
+  ]);
+  expect(snap(box(100, 100, 78, 31), others, { edges: { x: [1], y: [0] }, tolerance: 3 })).toMatchObject({ dx: 0, dy: 0, gaps: [] });
+});

@@ -101,8 +101,8 @@ export class PageWriter {
 
   // One that the page only shows by a master's words becomes a box of its own if it says something else.
   #placeholder(drawing: Shape, at: Place['attributes']): XmlElement | undefined {
-    const sheet = this.#sheet, { styles } = this.#options, { type, vertical } = drawing.placeholder!, onSlide = sheet.slide !== undefined && !sheet.notesMaster, isPlain = isEdge(type) && sheet.slide !== undefined;
-    const resolved = resolveDrawing(drawing, sheet), parent = isPlain ? this.#shared.standard : this.#styleFor(drawing), isEmpty = isEmptyShape(drawing);
+    const sheet = this.#sheet, { styles } = this.#options, { type, vertical } = drawing.placeholder!, onSlide = sheet.slide !== undefined && !sheet.notesMaster;
+    const resolved = resolveDrawing(drawing, sheet), parent = this.#styleFor(drawing), isEmpty = isEmptyShape(drawing);
     this.#parents.set(drawing.id, parent);
     const { fill, line, effects, body } = wholeLook(resolved, sheet), there = parent.look, own = <T>(here: T, behind: T | undefined): T | undefined => (behind !== undefined && equal(here, behind) ? undefined : here);
     const room = Object.fromEntries(Object.entries(body).filter(([key, value]) => !equal(value, entryOf(there.body as Record<string, unknown> | undefined, key)))) as TextBody;
@@ -110,8 +110,8 @@ export class PageWriter {
     const shape: Shape = { ...rest, ...(style?.font && { style: { font: style.font } }), ...(fillHere && { fill: fillHere }), ...(lineHere && { line: lineHere }), ...(effects && !equal(effects, there.effects) && { effects }), body: room };
     const className = CLASSES[type] ?? 'outline', shown = isEmpty || isEdge(type) || /title$/.test(className) ? className : 'outline';
     return writeDrawing(shape, this.target, {
-      family: isPlain ? 'graphic' : 'presentation', parent: parent.name, ...(!effects && there.effects && { style: { 'draw:shadow': 'hidden' } }),
-      attributes: at, ...(!isPlain && { placeholder: { 'presentation:class': sheet.notesMaster && type === 'body' ? 'notes' : vertical ? `vertical-${shown}` : shown, 'draw:page-number': type === 'slideImage' ? this.#options.number?.toString() : undefined, 'presentation:placeholder': isEmpty && !isEdge(type) && type !== 'slideImage' ? 'true' : undefined, ...(onSlide && { 'presentation:user-transformed': 'true' }) } }),
+      family: 'presentation', parent: parent.name, ...(!effects && there.effects && { style: { 'draw:shadow': 'hidden' } }),
+      attributes: at, placeholder: { 'presentation:class': sheet.notesMaster && type === 'body' ? 'notes' : vertical ? `vertical-${shown}` : shown, 'draw:page-number': type === 'slideImage' ? this.#options.number?.toString() : undefined, 'presentation:placeholder': isEmpty && !isEdge(type) && type !== 'slideImage' ? 'true' : undefined, ...(onSlide && { 'presentation:user-transformed': 'true' }) },
     });
   }
 

@@ -205,3 +205,19 @@ test('front matter is written if it is asked for', async () => {
   expect(await written(document)).toBe('text\n');
   expect(new TextDecoder().decode(await write(document, { frontMatter: true }))).toBe('---\ntitle: T\nauthor: A\n---\n\ntext\n');
 });
+
+const saying = (...content: Paragraph['content']): WordDocument => ({ ...read(''), body: { blocks: [{ type: 'paragraph', props: {}, content }] } as WordDocument['body'] });
+
+test('an address may stay as it is unless a mark in it would be taken for a part of it', async () => {
+  const of = (text: string): Promise<string> => written(saying({ text, props: {} }));
+  expect(await of('see http://a.org/b_c and http://a.org/*')).toBe('see http://a.org/b_c and http\\://a.org/\\*\n');
+  expect(await of('www.a.org/& www.a.org/&amp; www.b')).toBe('www.a.org/& www\\.a.org/\\&amp; www.b\n');
+  expect(await of('$a and b$, $c')).toBe('\\$a and b$, $c\n');
+});
+
+test('writing takes time in proportion to the text, whatever signs are in it and in however many pieces', async () => {
+  const start = process.cpuUsage();
+  for (const sign of ['$a ', '$5 a ', 'http://', 'www.', '[', '&', '<a', '_', '`']) await written(saying({ text: sign.repeat(50_000), props: {} }));
+  await written(saying(...Array.from({ length: 50_000 }, (_, i) => ({ text: 'a'.repeat(20), props: i % 2 ? { bold: true } : {} }))));
+  expect(process.cpuUsage(start).user / 1e6).toBeLessThan(15);
+});

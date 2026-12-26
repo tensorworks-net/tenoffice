@@ -42,6 +42,21 @@ test('the parts and ids that PowerPoint expects', async () => {
   expect(Package.read(await potx.write!(blank)).type('/ppt/presentation.xml')).toBe('application/vnd.openxmlformats-officedocument.presentationml.template.main+xml');
 });
 
+test('a presentation without a master, or with one that has no layout, gets what PowerPoint does not open it without', async () => {
+  const [[id, master]] = Object.entries(blank.masters) as [[string, Presentation['masters'][string]]], slide = { ...blank.slides[0]!, shapes: [box('7')] };
+  const bare = { ...blank, slides: [slide], layouts: {} }, without = await parts({ ...bare, masters: {}, masterOrder: [], themes: {} }), alone = await parts({ ...bare, masters: { [id]: { ...master, layouts: [] } } });
+  for (const file of [without, alone]) {
+    expect(file.names.filter((name) => /slideMasters\/s|slideLayouts\/s|theme\/t/.test(name)).toSorted()).toEqual(['/ppt/slideLayouts/slideLayout1.xml', '/ppt/slideMasters/slideMaster1.xml', '/ppt/theme/theme1.xml']);
+    expect(file.related('/ppt/slides/slide1.xml', 'slideLayout')).toBe('/ppt/slideLayouts/slideLayout1.xml');
+    expect((await pptx.read!(file.write())).slides[0]!.shapes).toEqual([box('7')]);
+  }
+  expect(xmlOf(alone, '/ppt/slideMasters/slideMaster1.xml')).toContain('type="title"');
+});
+
+test('slides are as large as PowerPoint can have them', async () => {
+  expect(xmlOf(await parts({ ...blank, width: 1, height: 9999 }), '/ppt/presentation.xml')).toContain('<p:sldSz cx="914400" cy="51206400"/>');
+});
+
 test('only notes have a style for their text: PowerPoint offers to repair a handout that has one', async () => {
   const [{ theme, colorMap }] = Object.values(blank.masters) as [Presentation['masters'][string]], textStyle = { levels: [{ paragraph: { align: 'center' as const } }] };
   const file = await parts({ ...blank, handoutMaster: { theme, colorMap, shapes: [], textStyle }, notesMaster: { theme, colorMap, shapes: [], textStyle } });
@@ -137,11 +152,12 @@ test('animations with the shapes they move', async () => {
 
 test('a bounce at the end is for PowerPoint 2010 and later, the others find the animation without it', async () => {
   const node: TimeNode = { type: 'motion', id: '2', duration: 1, path: 'M 0 0 L 0.1 0 E', bounce: 0.4, target: { shape: '7' } };
-  const presentation = withSlide({ shapes: [box('7')], timing: { root: { type: 'parallel', id: '1', duration: 'indefinite', children: [node] } } });
+  const effect: TimeNode = { type: 'parallel', id: '3', preset: { class: 'path', id: 63 }, children: [node] };
+  const presentation = withSlide({ shapes: [box('7')], timing: { root: { type: 'parallel', id: '1', duration: 'indefinite', children: [effect] } } });
   expect(await back(presentation)).toEqual(presentation);
   const written = xmlOf(await parts(presentation), '/ppt/slides/slide1.xml'), [, choice, fallback] = /<mc:Choice Requires="p14">(<p:timing>.*)<\/mc:Choice><mc:Fallback>(<p:timing>.*)<\/mc:Fallback>/.exec(written)!;
-  expect(choice).toContain(' p14:bounceEnd="40000"');
-  expect(fallback).toBe(choice!.replace(' p14:bounceEnd="40000"', ''));
+  expect(choice!.match(/ p14:\w+="\d+"/g)).toEqual([' p14:presetBounceEnd="40000"', ' p14:bounceEnd="40000"']);
+  expect(fallback).toBe(choice!.replaceAll(/ p14:\w+="\d+"/g, ''));
 });
 
 test('an animation of one shape within another names both as the slide does', async () => {

@@ -60,9 +60,13 @@ function marked(xml: string): { before: string; after: string }[] {
 
 interface Outcome { readonly right: boolean; readonly near: boolean; readonly kind: string; readonly text: string; readonly quiet?: boolean }
 
-const LEFT_OUT: Readonly<Record<string, Partial<LayoutParagraph>>> = {
-  'if punctuation does not hang': { hangingPunctuation: false }, 'if it is not compressed': { compressPunctuation: false },
-  'with the same rules for every language': { lineBreakRules: undefined }, 'without any grid': { grid: undefined },
+const HINTED = /[\xa1-\xff\u02b0-\u04ff\u2000-\u2bff\ue000-\uf8ff\ufb00-\ufb1c]/; // letters that a hint gives another font
+const LEFT_OUT: Readonly<Record<string, (paragraph: LayoutParagraph) => Partial<LayoutParagraph>>> = {
+  'if punctuation does not hang': () => ({ hangingPunctuation: false }), 'if it is not compressed': () => ({ compressPunctuation: false }),
+  'with the same rules for every language': () => ({ lineBreakRules: undefined }), 'without any grid': () => ({ grid: undefined }),
+  'if spaces are not balanced': ({ compatibility }) => ({ compatibility: { ...compatibility, balanceSpaces: false } }),
+  'if they are so only beside letters of East Asia': ({ inlines }) => ({ inlines: inlines.map((one) => ('text' in one && one.style.font.hint && !HINTED.test(one.text)
+    ? { ...one, style: { ...one.style, font: { ...one.style.font, hint: undefined } } } : one)) as LayoutParagraph['inlines'] }),
 };
 
 async function check(path: string): Promise<Outcome[]> {
@@ -111,7 +115,7 @@ async function check(path: string): Promise<Outcome[]> {
     const { align = 'start', compatibility, grid } = paragraph,
       script = /[\u3000-\u9fff\uac00-\ud7a3]/.test(text) ? 'East Asian' : /[\u0590-\u07ff]/.test(text) ? 'right to left' : 'other';
     if (script === 'East Asian') {
-      const without = Object.entries(LEFT_OUT).map(([name, leave]) => [name, layoutParagraph({ ...paragraph, ...leave }, { fonts, width }).lines.some(({ start }) => clean(text.slice(0, start)) === before)] as const);
+      const without = Object.entries(LEFT_OUT).map(([name, leave]) => [name, layoutParagraph({ ...paragraph, ...leave(paragraph) }, { fonts, width }).lines.some(({ start }) => clean(text.slice(0, start)) === before)] as const);
       for (const [name, one] of without) outcomes.push({ right: one, near: false, kind: `East Asian ${name}`, text: '', quiet: true });
       const other = without.filter(([, one]) => one !== right).map(([name]) => name);
       if (other.length) console.log(`${right ? 'right' : 'wrong'}, but not ${other.join(' nor ')}: ${path}\n         Word …${before.slice(-28)} | ${after.slice(0, 28)}…`);

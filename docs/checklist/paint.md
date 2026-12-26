@@ -59,6 +59,8 @@ An application paints on every keystroke, with mostly the same objects in the sc
   longest unused go first
 - [x] They fit again after a move by whole pixels
 - [x] A picture that fills a shape once is drawn without a canvas for its tile
+- [x] Where a page takes long to draw (over 5 ms), all in it that stays the same from one picture to the next is drawn once, on canvases of
+  its own below and above what changes (`paintNext`, which `showPage` uses): of 2,000 shapes one is dragged at the cost of one
 - [~] An object that layout makes anew for every painting is drawn anew, however alike it is
 
 ## PDF (ISO 32000-1)

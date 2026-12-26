@@ -31,17 +31,14 @@ export const viewEntry = (file: OdfFile): XmlElement | undefined => child([...el
 // Printers are those of whoever saved it. The last ones are read from the document, and written by what it says then.
 const FORGOTTEN = /^(Printer(Setup|Name)|CurrentDatabase|Rsid(Root)?|RedlineProtectionKey|TabsRelativeToIndent$|GutterAtTop$|ParagraphSummation$)/;
 
-// How it was looked at is not kept, but for what changes the document that one sees.
-const KEPT_VIEW: ReadonlySet<string> = new Set(['ShowRedlineChanges']);
-
 export const configItem = (name: string, value: SettingValue): XmlElement =>
   xml('config:config-item', { 'config:name': name, 'config:type': typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'int' : 'string' }, String(value));
 
 export function writeSettings(own: Readonly<Record<string, SettingValue | undefined>>, kept: XmlElement | undefined, view: readonly XmlElement[] = []): XmlElement {
   const items = Object.entries(own).filter((entry): entry is [string, SettingValue] => entry[1] !== undefined), names = new Set(items.map(([name]) => name));
-  const [shown, others] = [true, false].map((inView) => [...elements(kept)].filter(({ attributes: { 'config:name': name = '' } }) => !names.has(name) && KEPT_VIEW.has(name) === inView)) as [XmlElement[], XmlElement[]];
+  const others = [...elements(kept)].filter(({ attributes }) => !names.has(attributes['config:name'] ?? ''));
   return xml('office:settings', null,
-    view.length + shown.length > 0 && xml('config:config-item-set', { 'config:name': VIEW }, shown, view),
+    view.length > 0 && xml('config:config-item-set', { 'config:name': VIEW }, view),
     others.length + items.length > 0 && xml('config:config-item-set', { 'config:name': CONFIGURATION }, others, items.map(([name, value]) => configItem(name, value))));
 }
 
@@ -58,8 +55,8 @@ export function keepParts(file: OdfFile, used: ReadonlySet<string>, more: Readon
     const data = file.data(name);
     if (data) setEntry(parts, name, { type: file.type(name) || (name.endsWith('.xml') ? 'text/xml' : ''), data });
   }
-  const set = [...elements(itemsOf(file, CONFIGURATION))].filter(({ attributes }) => !FORGOTTEN.test(attributes['config:name'] ?? '')), view = [...elements(itemsOf(file, VIEW))].filter((element) => KEPT_VIEW.has(element.attributes['config:name'] ?? '') && textContent(element) === 'false');
-  const configuration = xml('config:config-item-set', { 'config:name': CONFIGURATION }, set, view);
+  const set = [...elements(itemsOf(file, CONFIGURATION))].filter(({ attributes }) => !FORGOTTEN.test(attributes['config:name'] ?? ''));
+  const configuration = xml('config:config-item-set', { 'config:name': CONFIGURATION }, set);
   const scripts = file.section('content.xml', 'office:scripts');
   for (const [name, element] of Object.entries({ 'office:settings': configuration, 'office:scripts': scripts, ...more })) if (element && [...elements(element)].length) setEntry(parts, name, encode(mended(element)));
   return { format: 'odf', parts };

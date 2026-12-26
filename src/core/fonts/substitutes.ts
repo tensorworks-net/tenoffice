@@ -2,6 +2,7 @@
 // that look alike, then whatever there is of its kind.
 import { entryOf } from '../entries.ts';
 import type { DocumentFonts } from './document-fonts.ts';
+import { isSansByName, scriptOfName } from './east-asian.ts';
 
 export type FontKind = 'sans' | 'serif' | 'mono' | 'script' | 'symbol';
 
@@ -139,10 +140,9 @@ const HEAVY_NAMES = /black|heavy|(ultra|extra) ?bold/i;
 const OF_HEAVY: Partial<Record<FontKind, readonly string[]>> = {
   sans: ['Lato Black', 'Arial Black', 'Roboto Black', 'Open Sans Extrabold'], serif: ['Source Serif 4 Black', 'Abril Fatface', 'Noto Serif Black'],
 };
-const EAST_ASIAN_SANS = /gothic|ゴシック|고딕|굴림|돋움|黑|圆|圓|苹方|蘋方|hei\b|yuan\b/i;
 
 function forScript(family: string, { script, kind }: FontHint): readonly [name: string, others: string] | undefined {
-  return script && OF_SCRIPT[script][kind === 'sans' || (!kind && EAST_ASIAN_SANS.test(family)) ? 'sans' : 'serif'];
+  return script && OF_SCRIPT[script][kind === 'sans' || (!kind && isSansByName(family)) ? 'sans' : 'serif'];
 }
 
 const SERIF_NAMES = /roman|serif|garamond|georgia|times|bodoni|baskerville|caslon|century|bookman|book antiqua|schoolbook|palatino|minion|didot|mincho|明朝|song|宋|ming|batang|바탕|antiqua|slab|rockwell/i;
@@ -152,6 +152,7 @@ const MONO_NAMES = /mono|courier|console|consolas|code|typewriter|terminal|fixed
 // The kind of a font that nobody knows, by its name.
 export function kindByName(name: string): FontKind {
   if (MONO_NAMES.test(name)) return 'mono';
+  if (scriptOfName(name)) return isSansByName(name) ? 'sans' : 'serif';
   if (SANS_NAMES.test(name)) return 'sans';
   if (SCRIPT_NAMES.test(name)) return 'script';
   return SERIF_NAMES.test(name) ? 'serif' : 'sans';
@@ -214,9 +215,10 @@ function alike(family: string, { substitutes }: SubstituteOptions): string[] {
 export function candidates(family: string, options: SubstituteOptions = {}): string[] {
   const hint = options.hints?.get(plain(family)) ?? {}, { alternatives = [], kind: said } = hint, [usual, others] = forScript(family, hint) ?? [];
   const listed = BY_NAME.get(canonicalName(family)) ?? BY_NAME.get(plain(family));
-  const kind = said ?? kindByName(listed?.join() ?? family);
+  const kind = said ?? kindByName(listed?.join() ?? family), script = usual || listed ? undefined : scriptOfName(family);
   return [...new Set([...alike(family, options), ...alternatives.flatMap((name) => alike(name, options)),
     ...(usual ? alike(usual, options) : []), ...(others?.split(', ') ?? []),
+    ...(script ? OF_SCRIPT[script][kind === 'sans' ? 'sans' : 'serif'][1].split(', ') : []),
     ...((HEAVY_NAMES.test(family) && OF_HEAVY[kind]) || []), ...OF_KIND[kind]])];
 }
 

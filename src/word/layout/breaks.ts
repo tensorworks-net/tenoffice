@@ -2,7 +2,7 @@
 import type { Line, ParagraphLayout } from '../../core/text/layout.ts';
 import type { BlockFormat, ParagraphFormat } from './format.ts';
 
-export const TOLERANCE = 0.05; // what is over by less than this fits: files round to a twentieth of a point
+export const TOLERANCE = 0.045; // what is over by less than this fits. A twentieth of a point is too much for Word (word-units.docx U7b)
 
 export function breaksBefore(format: BlockFormat): boolean {
   if (format.kind === 'paragraph') return format.props.pageBreakBefore === true && !format.frame;

@@ -149,6 +149,7 @@ export interface Band extends Rect {
 export interface HeaderFragment {
   readonly id: string;                     // in the document's `headers`
   readonly content: StoryFragment;
+  readonly box?: Rect;                     // around it, where its `HeaderRoom` has borders or a fill
 }
 
 export interface NoteFragment {
@@ -180,7 +181,7 @@ export interface PageStart {
   readonly section: number;                // index of the section that goes on, or begins, here
   readonly at: Cursor;                     // in the body
   readonly fresh?: boolean;                // the section begins on this page
-  readonly hard?: boolean;                 // after a break someone put there: the space above the first paragraph stays
+  readonly hard?: boolean;                 // in a new section, or after a break: the space above the first paragraph stays
   readonly spaceTaken?: number;            // so much of that is there already, below the text before the break
   readonly number: number;
   readonly lineNumber: number;             // the last one given

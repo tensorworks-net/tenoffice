@@ -127,7 +127,7 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/collab` | 37 | a room for a document on your server, and the link to it in every page |
 | `/core/paint` | 16 | draws pages on a canvas or as SVG |
 | `/core/paint/pdf` | 40 | writes them as PDF |
-| `/core/fonts`, `/core/fonts/web` | 34, 39 | the fonts of the computer, or those of your server |
+| `/core/fonts`, `/core/fonts/web` | 38, 41 | the fonts of the computer, or those of your server |
 | `/core/access` | 11 | what a page says, for screen readers and the browser's search |
 | `/core/edit` | 27 | the editor below the three, for data of your own |
 

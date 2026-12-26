@@ -1,15 +1,15 @@
 // Puts new slides, as content.ts has them, into a presentation: what is on them goes into the places of their layouts.
-import { addMedia, cropToFit, Draft, insert, newNumber, sizeOf } from '../../core/drawing/edit/index.ts';
+import { addMedia, cropToFit, Draft, insert, newNumber, sizeOf, type NewDrawing } from '../../core/drawing/edit/index.ts';
 import type { Fill, Placeholder } from '../../core/drawing/model.ts';
 import type { Edit, Path } from '../../core/document/op.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { textOf, type Blocks } from '../../core/text/content.ts';
 import type { Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type RichText } from '../../core/text/text.ts';
-import { isDot, type NewBackground, type NewSlide, type SlideContent } from '../content.ts';
+import { isDot, type Animated, type NewBackground, type NewSlide, type SlideContent } from '../content.ts';
 import type { Background, Layout, Presentation, Slide } from '../model.ts';
 import { paragraphOf, sheetAt, type Sheet } from '../resolve/index.ts';
-import { addAnimation } from './animations.ts';
+import { addAnimation, type NewAnimation } from './animations.ts';
 import { selectSlides, type SlideSelection } from './context.ts';
 import { addPlayerOf, isPictureOf, pictureOf, settleIn } from './drawings.ts';
 import { openNotes } from './notes.ts';
@@ -45,17 +45,29 @@ function partsOf(content: NewSlide['content']): readonly SlideContent[] {
   if (content === undefined) return [];
   if (!isList(content)) return [content];
   const parts: SlideContent[] = [];
-  for (let i = 0; i < content.length;) {
-    const rest = content.slice(i), end = rest.findIndex((part) => typeof part !== 'string' && !isBlock(part)), together = rest.slice(0, end < 0 ? undefined : end);
-    if (together.some(isBlock)) parts.push(together as Blocks);
-    else parts.push(...together, ...(end < 0 ? [] : [rest[end]!]));
-    i += together.length + (end < 0 || together.some(isBlock) ? 0 : 1);
+  let texts: SlideContent[] = [];
+  const close = (): void => {
+    if (texts.some(isBlock)) parts.push(texts as Blocks);
+    else parts.push(...texts);
+    texts = [];
+  };
+  for (const part of content) {
+    if (typeof part === 'string' || isBlock(part)) { texts.push(part); continue; }
+    close();
+    parts.push(part);
   }
+  close();
   return parts;
 }
 const isList = (content: SlideContent | readonly SlideContent[]): content is readonly SlideContent[] => Array.isArray(content);
 
 const isText = (part: SlideContent): part is Blocks => typeof part === 'string' || isList(part) || 'blocks' in part || isBlock(part);
+// What is animated, however often it is said, and how.
+function animated(part: SlideContent): { readonly content: Exclude<SlideContent, Animated>; readonly animations: readonly NewAnimation[] } {
+  if (isText(part) || !('animations' in part)) return { content: part, animations: [] };
+  const { content, animations } = animated(part.content);
+  return { content, animations: [...animations, ...part.animations] };
+}
 const isFree = (part: SlideContent): boolean => !isText(part) && ('animations' in part ? isFree(part.content) : part.frame !== undefined);
 
 // ---- where it goes ----
@@ -91,22 +103,30 @@ class Composer {
 
   compose(title: Blocks | undefined, parts: readonly SlideContent[]): void {
     if (title !== undefined) this.#write(this.#layout.shapes.filter(isHolder).find(({ placeholder }) => isTitle(placeholder)), 'title', title);
-    const animations = parts.map((part) => { const [animations, path] = this.#put(part); return { animations, path }; });
-    for (const { animations: own, path } of animations) for (const animation of own) this.#draft.add(addAnimation(this.#draft.document, { drawings: [{ path }] }, animation).ops);
+    const all: { readonly path: Path; readonly animations: readonly NewAnimation[] }[] = [];
+    // Those with a frame of their own go in together, as far as they follow one another: there may be thousands.
+    let free: { readonly drawing: NewDrawing; readonly animations: readonly NewAnimation[] }[] = [];
+    const insertFree = (): void => {
+      if (!free.length) return;
+      const { ops, selection } = insert(this.#draft.document, this.#list, free.map(({ drawing }) => drawing));
+      this.#draft.add(ops);
+      for (const [i, { path }] of selection.drawings.entries()) all.push({ path: this.#withPlayer(path), animations: free[i]!.animations });
+      free = [];
+    };
+    for (const part of parts) {
+      const { content, animations } = animated(part), drawing = isText(content) ? undefined : isPictureOf(content) ? pictureOf(this.#draft, content) : content;
+      if (drawing?.frame) { free.push({ drawing, animations }); continue; }
+      insertFree();
+      all.push({ path: drawing ? this.#hold(drawing) : this.#write(this.#take('text'), 'text', content as Blocks), animations });
+    }
+    insertFree();
+    for (const { path, animations } of all) for (const animation of animations) this.#draft.add(addAnimation(this.#draft.document, { drawings: [{ path }] }, animation).ops);
   }
 
-  #put(part: SlideContent): readonly [readonly (Parameters<typeof addAnimation>[2])[], Path] {
-    if (!isText(part) && 'animations' in part) { const [inner, path] = this.#put(part.content); return [[...inner, ...part.animations], path]; }
-    if (isText(part)) return [[], this.#write(this.#take('text'), 'text', part)];
-    const drawing = isPictureOf(part) ? pictureOf(this.#draft, part) : part;
-    if (drawing.frame) {
-      const { ops, selection } = insert(this.#draft.document, this.#list, [drawing]);
-      this.#draft.add(ops);
-      return [[], this.#withPlayer(selection.drawings[0]!.path)];
-    }
+  #hold(drawing: NewDrawing): Path {
     const holder = this.#take(drawing.type), path = this.#empty(holder, drawing.type);
     settleIn(this.#draft, { path, holder: this.#draft.get<Holder>(path)! }, drawing);
-    return [[], this.#withPlayer(path)];
+    return this.#withPlayer(path);
   }
 
   #withPlayer(path: Path): Path {

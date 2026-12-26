@@ -1,6 +1,7 @@
 // Where to look for characters that a font does not have: families for each script, first those that go with a font
 // with serifs or without. (A browser has a list of its own; this one is for fonts from files.)
-import type { FontKind } from './substitutes.ts';
+import { scriptOfName } from './east-asian.ts';
+import type { EastAsianScript, FontKind } from './substitutes.ts';
 
 const pair = (sans: string, serif = ''): readonly [sans: readonly string[], serif: readonly string[]] =>
   [sans.split(', '), [...(serif ? serif.split(', ') : []), ...sans.split(', ')]];
@@ -46,7 +47,7 @@ const OF_SCRIPT: readonly (readonly [first: number, last: number, families: Retu
   [0x3040, 0x30ff, JAPANESE], [0x3100, 0x312f, TRADITIONAL], [0x3130, 0x318f, KOREAN], [0x31a0, 0x31bf, TRADITIONAL],
   [0x31f0, 0x33ff, JAPANESE], [0x3400, 0x9fff, CHINESE],
   [0xa4d0, 0xa4ff, noto('Lisu', 'Segoe UI', false)], [0xa980, 0xa9df, noto('Javanese', 'Javanese Text', false)],
-  [0xa960, 0xa97f, KOREAN], [0xac00, 0xd7ff, KOREAN], [0xe000, 0xf8ff, SYMBOLS], [0xf900, 0xfaff, CHINESE],
+  [0xa960, 0xa97f, KOREAN], [0xac00, 0xd7ff, KOREAN], [0xf000, 0xf0ff, SYMBOLS], [0xf900, 0xfaff, CHINESE],
   [0xfb1d, 0xfb4f, noto('Hebrew', 'Arial, DejaVu Sans')],
   [0xfb50, 0xfdff, ARABIC], [0xfe30, 0xfe4f, CHINESE],
   [0xfe70, 0xfefc, ARABIC], [0xff00, 0xffef, JAPANESE],
@@ -55,17 +56,22 @@ const OF_SCRIPT: readonly (readonly [first: number, last: number, families: Retu
 ];
 
 // What characters of a font for one East Asian language are to be looked for in.
-const OF_LANGUAGE: readonly (readonly [names: RegExp, families: ReturnType<typeof pair>])[] = [
-  [/mincho|gothic|meiryo|明朝|ゴシック|hiragino|メイリオ|CJK JP/i, JAPANESE], [/ming|jheng|kai-sb|明體|CJK TC/i, TRADITIONAL],
-  [/malgun|batang|gulim|dotum|gungsuh|바탕|굴림|돋움|맑은|CJK KR/i, KOREAN],
-];
+const OF_LANGUAGE: Readonly<Record<EastAsianScript, ReturnType<typeof pair>>> = { Jpan: JAPANESE, Hang: KOREAN, Hans: CHINESE, Hant: TRADITIONAL };
 const OF_ONE_LANGUAGE = /[\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}]/u;
 const EAST_ASIAN = new Set([JAPANESE, CHINESE, TRADITIONAL, KOREAN]);
 
+// What a font has in the area for private use nobody else has there: another font would show something that is not meant. Only at
+// U+F000 to U+F0FF there are the signs of the fonts for symbols.
+const isPrivate = (code: number): boolean => (code >= 0xe000 && code <= 0xf8ff && (code < 0xf000 || code > 0xf0ff)) || code >= 0xf0000;
+
 export function fallbackFamilies(code: number, kind: FontKind = 'sans', family = ''): readonly string[] {
+  if (isPrivate(code)) return [];
   const which = kind === 'serif' ? 1 : 0;
   let script = OF_SCRIPT.find(([first, last]) => code >= first && code <= last)?.[2];
-  if (script && EAST_ASIAN.has(script) && !OF_ONE_LANGUAGE.test(String.fromCodePoint(code))) script = OF_LANGUAGE.find(([names]) => names.test(family))?.[1] ?? script;
+  if (script && EAST_ASIAN.has(script) && !OF_ONE_LANGUAGE.test(String.fromCodePoint(code))) {
+    const meant = scriptOfName(family);
+    if (meant) script = OF_LANGUAGE[meant];
+  }
   if (script === ARABIC && SANS_IN_ARABIC.test(family)) script = ARABIC_SANS;
   return [...(script?.[which] ?? []), ...GENERAL[which], ...LAST];
 }

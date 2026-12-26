@@ -1,8 +1,9 @@
-// LibreOffice's sizes of rows and columns. The layout has Excel's, and a sheet with columns a little wider would hardly have a word in
-// the place where the reference has it, however right it is.
+// What LibreOffice does otherwise than Excel and Word do, whom the layout follows: the sizes of rows and columns, and of lines in a
+// grid. A sheet with columns a little wider would hardly have a word in the place where the reference has it, however right it is.
 import type { Fonts } from '../../src/core/fonts/fonts.ts';
 import { cut, HUNDREDTH, normalFont, PIXEL } from '../../src/sheets/layout/sizes.ts';
 import type { Workbook } from '../../src/sheets/model.ts';
+import type { WordDocument } from '../../src/word/model.ts';
 
 const TWIPS = 20;                          // of a point
 
@@ -27,3 +28,11 @@ export function asInLibreOffice(workbook: Workbook, fonts: Fonts, format = 'xlsx
   };
 }
 const OLD: ReadonlySet<string> = new Set(['xls', 'xlt']);
+
+// Lines in fonts of East Asia are higher in Word by a part of their height, and more of them take two lines of the grid. LibreOffice does
+// that only in paragraphs outside of a grid, going by its PDF of lines in five fonts and sizes: Noto Sans takes 1.84 of the size there, and in
+// a grid of 15.6 points one line at size 10.5, which is 1.45 of it.
+export function linesAsInLibreOffice(document: WordDocument): WordDocument {
+  const { settings } = document;
+  return { ...document, settings: { ...settings, plainEastAsianLines: settings.plainEastAsianLines ?? 'inGrid' } };
+}

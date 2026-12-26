@@ -142,7 +142,7 @@ test('what a sheet has beside its cells', async () => {
     merges: ['A1:B2', 'D4:D9'], view: { frozenRows: 1, frozenColumns: 2, zoom: 0.75, gridLines: false },
     tabColor: { rgb: 'FF0000' },
     links: [
-      { range: 'A5', link: { url: 'https://example.org/', tooltip: 'there' } }, { range: 'A6', link: { anchor: 'Two!A1' } },
+      { range: 'A5', link: { url: 'https://example.org/', tooltip: 'there' }, text: 'Example' }, { range: 'A6', link: { anchor: 'Two!A1' } },
     ],
     comments: [{ id: 'note1', cell: 'B2', author: 'Me', text: richText('A note') }],
     validations: [{ ranges: 'C1:C9', type: 'list', formulas: ['"a,b"'], allowBlank: true }],
@@ -415,12 +415,33 @@ test('a chart that is not to be titled with the name of its series says so, as E
   expect(await chartAgain(one)).toMatchObject({ noAutoTitle: true });
 });
 
+test('an embedded object of newer files is the picture of how it looked last', async () => {
+  const drawing = { type: 'shape', id: '7', name: 'Object 1', hidden: true, geometry: { preset: 'rect' } } as const;
+  const { sheets: [sheet], media } = await again(book(() => {}, {
+    drawings: [{ anchor: { x: 0, y: 0, width: 60, height: 40 }, drawing, image: { type: 'image', media: 'dot' } }],
+  }, { media: { dot: PIXEL } }));
+  const [found] = sheet!.drawings!;
+  expect(found!.drawing).toMatchObject({ type: 'picture', name: 'Object 1' });
+  expect(found!.drawing.hidden).toBeUndefined();
+  expect(found!.drawing.type === 'picture' && media[found!.drawing.image.media!]).toEqual(PIXEL);
+});
+
 test('a typed title keeps the looks of its parts, and one of several paragraphs its text', async () => {
   const text = richText([paragraph([run('Sales of '), run('žluť', { italic: true, color: { theme: 'accent2' }, font: { latin: '+mn-lt' } })])]);
   const { title } = await chartAgain({ ...CHART, title: { text } });
   expect(title!.text).toEqual(text);
   const two = await chartAgain({ ...CHART, title: { text: richText([paragraph([run('One')]), paragraph([run('Two', { bold: true })])]) } });
   expect(plainText(two.title!.text!)).toBe('One\nTwo');
+});
+
+test('lines from the labels of a pie to its slices are there or not, with a look of their own', async () => {
+  const line = { fill: { type: 'solid', color: { theme: 'accent2' } }, width: 1.5 } as const, [first] = CHART.series;
+  const pieWith = async (leaderLines: NonNullable<Chart['series'][number]['labels']>['leaderLines']) => (await chartAgain({
+    plots: [{ id: 'a', type: 'pie' }], axes: [], series: [{ ...first!, plot: 'a', labels: { showValue: true, leaderLines } }],
+  })).series[0]!.labels!.leaderLines;
+  expect(await pieWith({ line })).toEqual({ line });
+  expect(await pieWith({})).toEqual({});
+  expect(await pieWith(false)).toBeUndefined();
 });
 
 test('labels of trend lines, fonts in the legend, pictures on walls and wide views', async () => {

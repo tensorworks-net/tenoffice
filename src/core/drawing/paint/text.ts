@@ -65,11 +65,12 @@ export function textLayout(shape: Shape, environment: DrawingEnvironment, frame 
 }
 const laid = new WeakMap<RichText, { readonly environment: DrawingEnvironment; readonly shape: Shape; readonly width: number; readonly height: number; readonly fit: Fit; readonly layout: TextLayout | undefined }>();
 
-// Whether two shapes differ in no more than where they are.
+// Whether two shapes differ in no more than where they are, or are copies of each other.
+const ELSEWHERE: ReadonlySet<string> = new Set(['frame', 'id', 'name']);
 function isMoved(before: Shape, now: Shape): boolean {
   if (before === now) return true;
   const keys = Object.keys(now) as (keyof Shape)[];
-  return keys.length === Object.keys(before).length && keys.every((key) => key === 'frame' || before[key] === now[key]);
+  return keys.length === Object.keys(before).length && keys.every((key) => ELSEWHERE.has(key) || before[key] === now[key]);
 }
 
 interface Fit {

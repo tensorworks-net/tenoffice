@@ -109,7 +109,7 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [x] Drawings of BIFF3 to 5 (2.4.181 has only the later ones): lines, rectangles, ovals, arcs, polygons, text boxes, pictures, charts, groups; shadows and round corners; metafiles without what Windows had in front of them in memory `[r]`
 - [x] Form controls with all settings, linked cells and lists, those of BIFF5 too; written as such
 - [~] ActiveX controls: their picture; `Ctls` is kept, but nothing connects the two after the way through another format
-- [x] Embedded documents with data, program and picture. `[~]` Linked ones by their picture
+- [x] Embedded documents with data, program and picture; one from an xlsx or xlsb is written as the picture of how it looked last. `[~]` Linked ones by their picture
 
 ## Charts (2.2.3)
 
@@ -127,4 +127,5 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [x] What is absent on purpose: no title although there is one series, series and entries of the legend that are not shown
 - [-] The looks of the bands of a surface: the format has no place for them, Excel gives them the colors of the theme
 - [-] A side wall that looks different from the back wall: both get the look of the back wall
+- [-] Rounded corners of the whole chart: the specification does not say where they are, and no file of the corpus has them
 - [~] Kinds that are newer (waterfall, tree map, funnel, …): written as the nearest old one, with a warning

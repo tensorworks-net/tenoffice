@@ -2,7 +2,7 @@
 import { isFlat, readFlat, writeFlat } from './flat.ts';
 import { inflate } from './inflate.ts';
 import { Repeats } from './room.ts';
-import { child, decodePieces, elements, parseXml, writeXml, xml, XmlError, type XmlElement } from './xml.ts';
+import { child, decodePieces, elements, isElement, parseXml, writeXml, xml, XmlError, type XmlElement } from './xml.ts';
 import { isZip, packAside, type PackedFile, packText, readZip, writeZip, type ZipEntry, type ZipFile } from './zip.ts';
 
 export interface Relationship {
@@ -278,6 +278,7 @@ function relativeTarget(source: string, target: string): string {
 // mc:AlternateContent offers one of several versions of the same content: the first whose namespaces are all among
 // those `understood`, or the fallback. Everything else in the tree is returned as it is.
 export function chooseAlternates(root: XmlElement, understood: ReadonlySet<string>): XmlElement {
+  if (!hasAlternates(root)) return root;
   const visit = (element: XmlElement): XmlElement => {
     let changed = false;
     const children = element.children.flatMap((node) => {
@@ -299,3 +300,5 @@ export function chooseAlternates(root: XmlElement, understood: ReadonlySet<strin
   };
   return visit(root);
 }
+
+const hasAlternates = ({ children }: XmlElement): boolean => children.some((node) => isElement(node) && (node.name === 'mc:AlternateContent' || hasAlternates(node)));

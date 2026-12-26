@@ -41,6 +41,20 @@ describe('substitutes', () => {
     expect(candidates('方正小标宋', { hints }).slice(1, 3)).toEqual(['SimSun', 'Noto Serif CJK SC']);
     expect(candidates('HY견고딕', { hints }).find((name) => name.startsWith('Noto'))).toBe('Noto Sans CJK KR');
   });
+  test('also if the document says nothing of it, by its name', () => {
+    const all = ['Noto Sans CJK SC', 'Noto Serif CJK SC', 'Noto Sans CJK TC', 'Noto Serif CJK TC', 'Noto Sans CJK JP', 'Noto Serif CJK JP', 'Noto Sans CJK KR', 'Noto Serif CJK KR'];
+    const short = (family: string) => on([...LINUX, ...all])(family).replace(/^Noto (\w+) CJK /, '$1 ');
+    const expected = {
+      'Serif SC': '华文宋体, STZhongsong, 方正小标宋简体, 楷体_GB2312, STKaiti, 隶书, Songti SC, AR PL UMing CN, 思源宋体',
+      'Sans SC': '华文细黑, STHeiti, 幼圆, Heiti SC, PingFang SC, 苹方-简, WenQuanYi Micro Hei, 文泉驿微米黑, Noto Sans SC, Droid Sans Fallback, Hiragino Sans GB',
+      'Serif TC': '標楷體, LiSong Pro, BiauKai, 華康儷宋', 'Sans TC': 'Heiti TC, LiHei Pro, 微軟正黑體, Apple LiGothic',
+      'Serif JP': 'HiraMinPro-W3, ヒラギノ明朝 Pro W3, HG Mincho Light J, HG明朝B, IPAMincho, Kozuka Mincho Pro R, HG教科書体',
+      'Sans JP': 'HiraKakuPro-W3, ヒラギノ角ゴ Pro W3, ヒラギノ丸ゴ Pro W4, Osaka, HGPｺﾞｼｯｸE, HG創英角ﾎﾟｯﾌﾟ体, TakaoGothic, VL Gothic, Hiragino Sans',
+      'Serif KR': 'AppleMyungjo, NanumMyeongjo, 함초롬바탕, HYSinMyeongJo-Medium, 휴먼명조', 'Sans KR': 'NanumGothic, 나눔고딕, 새굴림, HY헤드라인M, Apple SD Gothic Neo',
+      'Liberation Sans': 'Letter Gothic, News Gothic MT', // not of East Asia
+    };
+    for (const [font, names] of Object.entries(expected)) for (const name of names.split(', ')) expect([name, short(name)]).toEqual([name, font]);
+  });
   test('kinds', () => {
     expect(kindByName('DejaVu Sans Mono')).toBe('mono');
     expect(kindByPanose([2, 2, 6, 3, 5, 4, 5, 2, 3, 4])).toBe('serif');
@@ -65,6 +79,9 @@ describe('where to look for characters', () => {
     expect([first('天'), first('天', 'sans', 'MS Gothic'), first('天', 'serif', 'Batang'),
       first('天', 'serif', 'PMingLiU')]).toEqual(['Noto Sans CJK SC', 'Noto Sans CJK JP', 'Noto Serif CJK KR', 'Noto Serif CJK TC']);
     expect([first('한', 'sans', 'MS Gothic'), first('か', 'serif', 'Batang')]).toEqual(['Noto Sans CJK KR', 'Noto Serif CJK JP']); // those that they do not share
+  });
+  test('what a font has for private use is not looked for in another, but for the signs of symbol fonts', () => { // tdf130314.docx
+    expect([first('\ue225'), first('\uf8ff'), first('\u{f0001}'), first('\uf0a7')]).toEqual([undefined, undefined, undefined, 'Segoe UI Symbol']);
   });
   test('Arabic is Naskh, but beside a font whose own is a sans', () => {
     const first = (family: string) => fallbackFamilies(0x0639, 'sans', family).find((name) => name.startsWith('Noto'));

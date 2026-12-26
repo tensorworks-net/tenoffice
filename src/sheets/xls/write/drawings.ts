@@ -62,7 +62,10 @@ const NOTE_LOOK: ArtProps = {
 export function writeSheetDrawings(target: DrawingTarget, sheet: Sheet, index: number, between: () => void): void {
   const { records, styles } = target, { drawings = [], comments = [], filter } = sheet;
   const axes = sheetAxes(sheet.grid, sheet.defaults, styles.normal);
-  const placed: Placed[] = drawings.map(({ anchor, drawing, move, ...rest }) => {
+  const placed: Placed[] = drawings.map(({ anchor, drawing: given, move, image, ...rest }) => {
+    // What only xlsx and xlsb can run is here the picture of how it looked last, where a hidden shape stands for it there
+    const { id, name, frame: own } = given, drawing: Drawing = !image || rest.control ? given
+      : { type: 'picture', id, image, ...(name !== undefined && { name }), ...(own && { frame: own }) };
     const { from, to } = corners(anchor, axes), start = axes.place(from), end = axes.place(to);
     const frame: Frame = {
       ...drawing.frame, x: 0, y: 0, width: drawing.frame?.width || end.x - start.x,

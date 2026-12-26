@@ -182,15 +182,18 @@ const shown = (node: XmlNode | undefined): string => (isElement(node) ? (node.na
 const inline = (nodes: readonly XmlNode[], options: InlineOptions): string => pieces(nodes, options).replace(SPACE_BEFORE, '').replace(SPACE_AFTER, '');
 
 function pieces(nodes: readonly XmlNode[], options: InlineOptions): string {
-  const { before = '', after = '' } = options;
-  let text = '';
+  const { before = '', after = '' } = options, next = new Array<string>(nodes.length), all: string[] = [];
+  for (let i = nodes.length - 1, letter = after; i >= 0; i--) {
+    next[i] = letter;
+    letter = firstOf(shown(nodes[i])) || letter;
+  }
+  let last = before;
   nodes.forEach((node, i) => {
-    const last = lastOf(text) || before;
-    let next = '';
-    for (let j = i + 1; j < nodes.length && !next; j++) next = firstOf(shown(nodes[j]));
-    text += piece(node, { ...options, before: last, after: next || after, follower: nodes[i + 1] ?? options.follower });
+    const text = piece(node, { ...options, before: last, after: next[i]!, follower: nodes[i + 1] ?? options.follower });
+    last = lastOf(text) || last;
+    all.push(text);
   });
-  return text;
+  return all.join('');
 }
 
 function piece(node: XmlNode, options: InlineOptions): string {
@@ -254,7 +257,7 @@ function codeSpan(content: string): string {
 // Backslashes before what would be a sign, as few as possible: a text is to be read by people too.
 function escapeText(text: string, { before = '', after = '', follower, isLinked = false }: InlineOptions): string {
   const at = (i: number): string => (i < 0 ? before : text[i] ?? after), start = text.search(/\S/), end = text.trimEnd().length - 1, isEdge = (i: number): boolean => i === start || i === end; // where a mark may follow
-  const brackets = isLinked ? undefined : harmfulBrackets(text, isElement(follower) ? '[' : after), isEnd = /^[^\S\n]*$/.test(after) && !isElement(follower);
+  const brackets = isLinked ? undefined : harmfulBrackets(text, isElement(follower) ? '[' : after), isEnd = /^[^\S\n]*$/.test(after) && !isElement(follower), closing = lastClosing(text), isAddress = addressReader(text, isEnd);
   const escaped = text.replace(/\n/g, ' ').replace(/[\\`*_[\]<&~$]|(?<=https?|ftp):(?=\/\/)|(?<=www)\./gi, (sign, i: number) => {
     const [last, next] = [at(i - 1), at(i + 1)], rest = text.slice(i);
     switch (sign) {
@@ -264,16 +267,33 @@ function escapeText(text: string, { before = '', after = '', follower, isLinked 
       case '[': case ']': return !brackets || brackets.has(i) ? `\\${sign}` : sign;
       // An address that stands alone may stay as it is and is a link on GitHub. But all up to the next space is taken for a part of it,
       // marks and backslashes too.
-      case ':': case '.': return isLinked || (isEnd ? ADDRESS_ALONE : ADDRESS_BEFORE).test(rest) ? sign : `\\${sign}`;
+      case ':': case '.': return isLinked || isAddress(i) ? sign : `\\${sign}`;
       case '<': return /^<[a-zA-Z/!?]/.test(rest) || rest === '<' ? '\\<' : sign;
-      case '$': return (next === '$' || !isSpace(next)) && !/[\p{L}\p{N}]/u.test(last) && (follower !== undefined || /[^\s]\$(?![\p{L}\p{N}])/u.test(rest)) ? '\\$' : sign;
+      case '$': return (next === '$' || !isSpace(next)) && !/[\p{L}\p{N}]/u.test(last) && (follower !== undefined || closing > i) ? '\\$' : sign;
       case '&': return /^&(?:#[xX]?[\da-fA-F]+|[a-zA-Z][a-zA-Z\d]*);/.test(rest) ? '\\&' : sign;
       default: return '\\`';
     }
   });
   return isElement(follower) && follower.name === 'a' ? escaped.replace(/!$/, '\\!') : escaped;
 }
-const ADDRESS_BEFORE = /^(?:[^\s\\`*[\]<~&_]|_(?=[\p{L}\p{N}])|&(?!\w+;))+\s/u, ADDRESS_ALONE = new RegExp(`${ADDRESS_BEFORE.source.slice(0, -2)}(?:\\s|$)`, 'u');
+// The last '$' that could end a formula: right behind something, and not before a letter or number.
+function lastClosing(text: string): number {
+  for (let i = text.lastIndexOf('$'); i > 0; i = text.lastIndexOf('$', i - 1)) if (!isSpace(text[i - 1]!) && !/^[\p{L}\p{N}]/u.test(text.slice(i + 1, i + 3))) return i;
+  return -1;
+}
+// Whether all from a place on to the next space can be part of an address. Asked for one place after another.
+function addressReader(text: string, isEnd: boolean): (from: number) => boolean {
+  const stops = /\s|[\\`*[\]<~]|_(?![\p{L}\p{N}])|&(?=\w+;)/gu;
+  let known = -1, isSpaceThere = false;
+  return (from) => {
+    if (known < from) {
+      stops.lastIndex = from;
+      const stop = stops.exec(text);
+      [known, isSpaceThere] = stop ? [stop.index, /\s/.test(stop[0])] : [Infinity, isEnd];
+    }
+    return isSpaceThere;
+  };
+}
 
 // Those that would be a link, a note or a box to tick, and those without the other one, which may be in the text that follows.
 function harmfulBrackets(text: string, after: string): ReadonlySet<number> {

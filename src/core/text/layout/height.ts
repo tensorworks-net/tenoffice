@@ -20,8 +20,7 @@ type Mode = NonNullable<LineCompatibility['lineHeight']>;
 export const isWords = (mode: Mode): boolean => mode === 'word' || mode === 'solid';
 
 const ROUNDED = 1e-4;                      // of a grid's pitch: what is lost in adding up, for Word takes the next one at once
-const MARKS = 0.25;                        // of a line's height, what Word adds for emphasis marks above or below it,
-const ENOUGH = 1 / 3;                      // unless its line spacing adds as much as this (between 0.30 and 0.34)
+const MARKS = 0.25;                        // of a line's height, what Word adds for emphasis marks, unless its line spacing adds as much
 const ABOVE = 0.8;                         // of a line that is given less room than it asks for, the part above the baseline
 
 // PowerPoint gives every font the same room for its size, and the baseline is where the font divides its own. So say the
@@ -77,7 +76,7 @@ function withMarks(line: Extent, rules: Rules, text: Extent, marks: Marks): Line
   const box = lineBox(line, rules, text), height = line.ascent + line.descent, { lineSpacing } = rules, room = MARKS * height;
   const above = marks.has('above') ? room : 0, below = marks.has('below') ? room : 0, added = box.height - height;
   if (lineSpacing && 'exactly' in lineSpacing) return box;
-  if (added >= ENOUGH * height) return box.added ? { ...box, baseline: box.baseline + above, added: added - above } : box;
+  if (added >= room - 0.01) return box.added ? { ...box, baseline: box.baseline + above, added: added - above } : box;
   const larger = ({ ascent, descent }: Extent): Extent => ({ ascent: ascent + above, descent: descent + below });
   if (lineSpacing && 'multiple' in lineSpacing && lineSpacing.multiple < 1) return lineBox(larger(line), rules, larger(text));
   return { ...box, height: box.height + above + below, baseline: box.baseline + above };

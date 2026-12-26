@@ -5,7 +5,7 @@ import { rectPath, translation, type Item, type Paint, type PathCommand, type Re
   type Stroke } from '../../paint/scene.ts';
 import type { Fragment, FragmentPart, Line, ParagraphLayout, TextStyle } from '../layout.ts';
 import type { UnderlineStyle } from '../properties.ts';
-import { isVisible, roomOfBorder, strokeSide } from '../strokes.ts';
+import { isVisible, roomOfBorder, strokeBeside } from '../strokes.ts';
 import { standingOf } from '../unicode/vertical.ts';
 import { familyFor, graphemes } from './characters.ts';
 
@@ -250,8 +250,8 @@ function frame(group: readonly Fragment[], x: number, y: number): Item[] {
   const border = group[0]!.style.border!, { style, width, paint, space = 0 } = border;
   if (!isVisible(border)) return [];
   const box = around(group, x, y), grow = (by: number): Rect => ({ x: box.x - by, y: box.y - by, width: box.width + 2 * by, height: box.height + 2 * by });
-  if (style === 'single' || paint.type !== 'solid') return [stroked(rectPath(grow(space + width / 2)), { paint, width })];
+  if ((style === 'single' && !border.shadow) || paint.type !== 'solid') return [stroked(rectPath(grow(space + width / 2)), { paint, width })];
   const outer = grow(roomOfBorder(border)), { x: left, y: top } = outer, right = left + outer.width, bottom = top + outer.height;
-  return [...strokeSide(border, paint.color, left, top, outer.width, 'down'), ...strokeSide(border, paint.color, left, bottom, outer.width, 'up'),
-    ...strokeSide(border, paint.color, left, top, outer.height, 'right'), ...strokeSide(border, paint.color, right, top, outer.height, 'left')];
+  return [...strokeBeside(border, paint.color, left, top, outer.width, 'down'), ...strokeBeside(border, paint.color, left, bottom, outer.width, 'up'),
+    ...strokeBeside(border, paint.color, left, top, outer.height, 'right'), ...strokeBeside(border, paint.color, right, top, outer.height, 'left')];
 }

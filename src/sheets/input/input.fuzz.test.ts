@@ -2,9 +2,12 @@
 // it is shown has an answer, the workbook stays valid, and all of it can be taken back.
 import { expect, test } from 'vitest';
 import { get } from '../../core/document/op.ts';
+import { createChart } from '../../core/chart/create.ts';
+import { paintChart } from '../../core/chart/paint/paint.ts';
+import { chartText } from '../../core/chart/paint/texts.ts';
 import type { Shape } from '../../core/drawing/model.ts';
 import { settle } from '../../core/text/edit/selection.ts';
-import type { Clipboard, Input } from '../../core/text/edit/input/index.ts';
+import type { Clipboard, Input, Pointer } from '../../core/text/edit/input/index.ts';
 import { paragraph, richText, type RichText } from '../../core/text/text.ts';
 import { validate } from '../edit/index.ts';
 import { selected, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
@@ -23,9 +26,15 @@ const box = (x: number, y: number, more: Partial<Shape> = {}): SheetDrawing => {
   return { anchor: frame, drawing: { type: 'shape', id: `${x}`, frame, fill: { type: 'solid', color: { rgb: 'FF0000' } }, ...more } } as SheetDrawing;
 };
 const WRITTEN: Partial<Shape> = { textBox: true, body: { fit: { type: 'shape' } }, text: richText([paragraph('some words'), paragraph('and more')]) };
+const plot = (x: number, y: number): SheetDrawing => {
+  const frame = { x, y, width: 150, height: 110 }, data = (formula: string, values: readonly (string | number)[]) => ({ formula, values });
+  return { anchor: frame, drawing: { type: 'chart', id: `${x}`, frame, chart: createChart('column', {
+    categories: data('Sheet1!$A$2:$A$4', ['x', 'y', 'z']), series: [{ name: data('Sheet1!$C$1', ['Sales']), values: data('Sheet1!$C$2:$C$4', [3, 1, 4]) }],
+  }, { title: 'Sales' }) } } as SheetDrawing;
+};
 const START: readonly SheetProps[] = [{
   cells: { A1: 'Name', B1: 'Area', C1: 'Sales', A2: 'x', B2: 'east', C2: 3, A3: 'y', B3: 'west', C3: 1, A4: 'z', B4: 'east', C4: { formula: 'C2+C3' }, D2: true, F9: 'end' },
-  merges: ['D5:E6'], filter: { range: 'A1:C4' }, rows: { 3: { level: 1 }, 4: { level: 1 } }, drawings: [box(200, 60), box(300, 90), box(350, 20, WRITTEN)],
+  merges: ['D5:E6'], filter: { range: 'A1:C4' }, rows: { 3: { level: 1 }, 4: { level: 1 } }, drawings: [box(200, 60), box(300, 90), box(350, 20, WRITTEN), plot(400, 130)],
   validations: [{ ranges: 'B2:B9', type: 'list', formulas: ['"east,west"'] }], comments: [{ id: 'c', cell: 'C3', text: { blocks: [] } }],
 }, { name: 'Other one', cells: { A1: 1, B2: { formula: 'Sheet1!C2*2' } }, view: { frozenRows: 1, frozenColumns: 1 } }];
 
@@ -50,7 +59,7 @@ function place(desk: Desk, dice: Dice): Place {
       case 2: return [4, dice(300)];
       case 3: if (areCells(selection!) && input.sheet === selection!.path[1]) return handle(selected(document, selection!).ranges.length ? selection!.ranges.split(' ')[0]! : 'A1'); break;
       case 4: return edge(cell);
-      case 5: return pick<Place>(dice, [[230, 90], [240, 100], [330, 120], [340, 130], [385, 45], [395, 50], [400, 60]]);
+      case 5: return pick<Place>(dice, [[230, 90], [240, 100], [330, 120], [340, 130], [385, 45], [395, 50], [400, 60], [475, 160], [470, 210], [500, 200], [440, 235], [560, 210], [420, 160]]);
       default:
     }
   } catch { /* it is out of sight */ }
@@ -63,13 +72,26 @@ const others = (dice: Dice) => (document: Workbook): SheetCommand => {
 };
 
 async function act(desk: Desk, dice: Dice, kept: { clipboard?: Clipboard }): Promise<string> {
-  switch (dice(15)) {
+  switch (dice(17)) {
     case 0: case 1: { const at = place(desk, dice), clicks = 1 + dice(2); desk.drag([at], { clicks }); return `click ${at} ${clicks}`; }
     case 2: case 3: case 4: {
       const places = Array.from({ length: 2 + dice(3) }, () => place(desk, dice)), keys = pick(dice, [{}, {}, { shiftKey: true }, { ctrlKey: true }]);
       const step = dice(4) ? undefined : () => { if (!dice(3)) desk.change(others(dice)); void desk.input.shown; };
       desk.drag(places, { ...keys, ...(step && { step }) });
       return `drag ${places.join(' ')} ${Object.keys(keys)}${step ? ' with somebody else' : ''}`;
+    }
+    case 15: {                             // fingers
+      const at = place(desk, dice), touch = pick(dice, ['tap', 'tap', 'hold', 'drag'] as const), isDrag = desk.grabs(at) && !dice(3), to = place(desk, dice);
+      const by: Pointer<unknown>['touch'] = isDrag ? 'drag' : touch === 'drag' ? 'tap' : touch;
+      desk.drag(by === 'tap' ? [at] : [at, to], { touch: by, clicks: by === 'hold' ? 2 : 1 + (dice(4) ? 0 : 1) });
+      return `${by} ${at} ${to}`;
+    }
+    case 16: {
+      const from = [place(desk, dice), place(desk, dice)], to = [place(desk, dice), place(desk, dice)];
+      if (dice(2)) { desk.pinch(from, to); return `pinch ${from.join(' ')} to ${to.join(' ')}`; }
+      let left = 1 + dice(3);
+      desk.drag([...from, ...to], { step: () => { if (!--left) desk.leave(); } });
+      return `drag ${from.join(' ')} ${to.join(' ')} called off`;
     }
     case 5: case 6: { const text = pick(dice, TYPED); desk.type(text); return `type ${text}`; }
     case 7: case 8: { 
@@ -110,8 +132,9 @@ function* nowhere({ sheets }: Workbook, document: Workbook, selection: WorkbookS
 const plain = (book: Workbook): unknown => JSON.parse(JSON.stringify(book));
 
 async function begin(): Promise<Desk> {
-  const desk = sit(START, 'A2');
+  const desk = sit(START, 'A2', { painters: { charts: paintChart, chartText } });
   await desk.input.drawings();
+  await desk.writing.drawings!.loadCharts();
   desk.focus();
   return desk;
 }
@@ -127,7 +150,7 @@ test(`${RUNS} random hands on a workbook`, async () => {
         const { shown, sheet } = input;
         expect(shown.document.sheets[sheet]).toBeDefined();
         expect(!input.editing || areCells(editor.selection!)).toBe(true);
-        void [input.marks(), input.places, input.cell, input.caret, input.cursor({ clientX: dice(600), clientY: dice(300) } as MouseEvent)];
+        void [input.marks(), input.places, input.cell, input.caret, input.chart, input.cursor({ clientX: dice(600), clientY: dice(300) } as MouseEvent)];
         if (isLarge(editor.document)) break; // whole columns of it take too long to copy a thousand times
         expect([...nowhere(editor.document, editor.document, editor.selection!), ...validate(editor.document)]).toEqual([]);
       } catch (error) { throw new Error(`seed ${seed}, step ${step}: ${done.slice(-6).join('; ')}`, { cause: error }); }

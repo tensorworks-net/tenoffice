@@ -54,6 +54,7 @@ test('deleting a column makes narrower what spans it', () => {
 
 test('a row that has nothing left goes', () => {
   expect(on([['a', 'b'], { cells: ['c'], props: { columnsAfter: 1 } }], '|a', deleteColumns).text).toBe('[b]\n');
+  expect(on([['a', 'b'], { cells: ['c'], props: { columnsAfter: 1 } }], '|c', deleteColumns).selection.anchor.path).toEqual(['body', 0, 'rows', 0, 'cells', 0, 'content']);
 });
 
 test('rows are moved, not made again', () => {

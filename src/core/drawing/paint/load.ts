@@ -110,9 +110,21 @@ const ELSEWHERE = new Set(['media', 'kept', 'grid', 'extra', 'props', 'styles', 
 const USED = [0, 1 << 8, 1 << 9, 1 << 10], DEEP = 3; // as many bits further on it is said that the theme's stands in space
 
 function needsOf(document: OfficeDocument): number {
-  const needs = needsIn(document);
+  const own = needsIn(document), needs = own & DIAGRAMS ? own | needsOfLooks(document.media) : own;
   return USED.some((bit) => needs & bit && needs & (bit << DEEP)) ? needs | SPACE : needs;
 }
+
+// What the boxes of a diagram that is still to be laid out will look like is in a part of the file: bodies with edges, or seen from the side.
+function needsOfLooks(media: Readonly<Record<string, Media>> = {}): number {
+  let needs = looks.get(media);
+  if (needs === undefined) {
+    const styles = Object.values(media).flatMap(({ type, data }) => (type.includes('diagramStyle') ? new TextDecoder().decode(data) : []));
+    needs = styles.reduce((sum, style) => [...style.matchAll(/<a:effectRef idx="([1-3])"/g)].reduce((all, [, index]) => all | USED[Number(index)]!, sum) | (/<a:(?:bevel|rot )|\sextrusionH=/.test(style) ? SPACE : 0), 0);
+    looks.set(media, needs);
+  }
+  return needs;
+}
+const looks = new WeakMap<object, number>();
 
 const known = new WeakMap<object, number>();
 

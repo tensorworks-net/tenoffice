@@ -83,10 +83,10 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   const settings: Settings = defined<Settings>({
     defaultTabSize: length(child(content.default('paragraph'), 'style:paragraph-properties')?.attributes['style:tab-stop-distance']) ?? 35.45,
     evenAndOddHeaders: pages.hasLeft(sections) || undefined, mirrorMargins: pages.isMirrored() || undefined, gutterAtTop: configuration.get('GutterAtTop') === true || undefined,
-    trackChanges: changes && changes.attributes['text:track-changes'] !== 'false' && configuration.get('ShowRedlineChanges') !== false ? true : undefined, zoom: zoomOf(readView(file).get('ZoomFactor')),
+    trackChanges: changes && changes.attributes['text:track-changes'] !== 'false' ? true : undefined, hidesChanges: readView(file).get('ShowRedlineChanges') === false || undefined, zoom: zoomOf(readView(file).get('ZoomFactor')),
     hyphenation, footnotes: noteProps(notes, 'footnote'), endnotes: noteProps(notes, 'endnote'), showBackground: background || fill ? true : undefined,
     shrinkSpaces: configuration.get('JustifyLinesWithShrinking') === true, textRules: 'writer',
-    olderSpacing: olderSpacing(configuration), plainEastAsianLines: configuration.get('MsWordCompGridMetrics') !== true || undefined, // files that were a docx once have it
+    olderSpacing: olderSpacing(configuration), plainEastAsianLines: configuration.get('MsWordCompGridMetrics') === true ? 'inGrid' : true, // files that were a docx once have it
     variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15', ...(addsSpacing && { doNotUseHTMLParagraphAutoSpacing: true }), ...(isSolid(configuration, file.isFlat) && { noLeading: true }) },
   });
   const used = new Set([...complete.values()].flatMap(({ headers = {}, footers = {} }) => [...Object.values(headers), ...Object.values(footers)]));

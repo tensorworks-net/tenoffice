@@ -93,6 +93,7 @@ const near = (a: Point, b: Point): boolean => Math.hypot(a[0] - b[0], a[1] - b[1
 export function followConnectors(draft: Draft<unknown>, list: Path, moved: readonly Path[], options: DrawingOptions): Path[] {
   const ids = new Set(moved.flatMap((path) => Array.from(everyDrawing([drawingAt(draft.document, path)!]), ({ id }) => id)));
   const all = [...everyPlaced(draft.document, list, options)];
+  if (!all.some(({ drawing }) => isConnector(drawing))) return [];
   const byId = new Map(all.map((placed) => [placed.drawing.id, placed]));
   return all.filter(({ path, drawing, frame }) => {
     if (!isConnector(drawing)) return false;

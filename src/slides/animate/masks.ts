@@ -86,7 +86,16 @@ const shuffled = (count: number): number[] => {
 };
 const BARS = shuffled(64), GRAIN = 32, GRAINS = shuffled(GRAIN * GRAIN);
 const randomBars: Mask = (share) => BARS.slice(0, Math.round(share * BARS.length)).flatMap((bar) => rect(bar / BARS.length, 0, 1 / BARS.length, 1));
-const dissolve: Mask = (share) => GRAINS.slice(0, Math.round(share * GRAINS.length)).flatMap((grain) => rect((grain % GRAIN) / GRAIN, Math.floor(grain / GRAIN) / GRAIN, 1 / GRAIN, 1 / GRAIN));
+// Neighbors in one piece, for a canvas takes its time for every edge.
+const dissolve: Mask = (share) => {
+  const shown = new Set(GRAINS.slice(0, Math.round(share * GRAINS.length))), path: PathCommand[] = [];
+  for (let from = 0, end = 0; from < GRAINS.length; from = Math.max(end, from + 1)) {
+    const row = Math.floor(from / GRAIN);
+    for (end = from; shown.has(end) && end < (row + 1) * GRAIN;) end++;
+    path.push(...rect((from % GRAIN) / GRAIN, row / GRAIN, (end - from) / GRAIN, 1 / GRAIN));
+  }
+  return path;
+};
 
 // A piece of pie from one angle on, in turns clockwise from the top, as far as the corners of the box.
 function pie(from: number, turn: number, aspect = 1): PathCommand[] {

@@ -172,6 +172,8 @@ test('another effect, and what becomes of the shape afterwards', () => {
   expect(look({ afterwards: { color: { rgb: '808080' } } }).node.followers![0]).toMatchObject({ type: 'color', attribute: ['ppt_c'], to: { color: { rgb: '808080' } } });
   expect(look({ afterwards: 'nothing' }).node).not.toHaveProperty('followers');
   expect(look({ smooth: { start: 0.3 }, andBack: true }).node).toMatchObject({ accelerate: 0.3, autoReverse: true });
+  const springs = look({ effect: EFFECTS.entrance.fly, smooth: { end: 0.3, bounce: 0.4 } }).node;
+  expect([springs.decelerate, springs.children!.map(({ type, bounce }) => [type, bounce])]).toEqual([undefined, expect.arrayContaining([['set', undefined], ['animate', 0.4]])]);
   expect(look({ effect: EFFECTS.path.right }).node).toMatchObject({ accelerate: 0.5, decelerate: 0.5 });
 });
 

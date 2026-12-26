@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
 import { isBrowser, openBrowser } from '../tools/browser.ts';
+import { fingersOn } from './fingers.ts';
 
 const { values: { browser: name, log, pictures } } = parseArgs({ options: { browser: { type: 'string', default: 'chromium' }, log: { type: 'boolean', default: false }, pictures: { type: 'string' } } });
 if (!isBrowser(name)) throw new Error(`There is no browser ${name}`);
@@ -30,9 +31,10 @@ if (pictures) await mkdir(pictures, { recursive: true });
 const browser = await openBrowser(name);
 let failed = 0, tried = 0;
 try {
-  const context = await browser.newContext({ viewport: { width: 1500, height: 700 }, ...(name === 'chromium' && { permissions: ['clipboard-read', 'clipboard-write'] }) }), page = await context.newPage(), { keyboard, mouse } = page;
+  const context = await browser.newContext({ viewport: { width: 1500, height: 700 }, ...(name === 'chromium' && { permissions: ['clipboard-read', 'clipboard-write'] }) }), first = await context.newPage(), { keyboard, mouse } = first, address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  let page = first;
   page.on('pageerror', (error) => { failed++; console.log('error in the page:', error.stack ?? error.message); });
-  await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+  await page.goto(address);
   await page.waitForFunction('globalThis.app');
   await page.waitForTimeout(500);
   const ask = <T>(code: string): Promise<T> => page.evaluate(`app.${code}`) as Promise<T>;
@@ -99,6 +101,51 @@ try {
   await intoText();
   await press('Control+v');
   await check('letters of a text box in the text', 'text()', /Hello\\nthere/);
+
+  // ---- the parts of a chart ----
+  await press('Escape', 'Escape');
+  await click(24, 296);
+  await page.waitForTimeout(300);          // its parts are loaded
+  await click(120, 188);
+  await click(120, 188);
+  await check('a second click on the title of a chart writes in it', 'selected()', /chart.*title.*text.*offset/);
+  await press('Control+a');
+  await keyboard.type('Sold', { delay: 5 });
+  await check('which is another then', 'titles()', /"Sold"/);
+  await press('Escape', 'Delete');
+  await check('it is taken away, and the chart is there', 'drawings.sheet()', /chart 200x120/);
+  await check('and has none', 'titles()', /^\[""\]$/);
+
+  // ---- fingers ----
+  const touching = await browser.newContext({ viewport: { width: 1500, height: 700 }, hasTouch: true });
+  page = await touching.newPage();
+  page.on('pageerror', (error) => { failed++; console.log('error in the page:', error.stack ?? error.message); });
+  await page.goto(address);
+  await page.waitForFunction('globalThis.app');
+  await page.waitForTimeout(500);
+  if (name !== 'chromium' && !await page.evaluate(`typeof TouchEvent === 'function' && typeof Touch === 'function'`)) console.log(`${name} has no fingers here`);
+  else {
+    const fingers = await fingersOn(page, name), at = (x: number, y: number): Promise<[number, number]> => ask(`place(${x}, ${y})`);
+    await fingers.tap(await at(10, 5));
+    await check('a tap selects a cell', 'selected()', /ranges.*:.*"A1/);
+    await check('and no keyboard opens', 'keyboard()', /none/);
+    const [column, row] = await ask<[number, number]>('cell()');
+    await fingers.drag([await at(column, row)], [await at(column * 2.5, row * 3.5)]);
+    await check('which a knob makes more', 'selected()', /A1:[CD]4/);
+    await fingers.tap(await at(10, 5));
+    await fingers.tap(await at(10, 5));
+    await check('two taps write in it, with a keyboard', 'keyboard()', /text/);
+    await fingers.tap(await at(65, 140));
+    await fingers.drag([await at(65, 140)], [await at(95, 160)]);
+    await check('a shape goes along once it is selected', 'places()', /^\["50 140"/);
+    await fingers.drag([await at(75, 160), await at(115, 160)], [await at(55, 160), await at(135, 160)]);
+    await check('and is sized by two fingers', 'drawings.sheet()', /roundRect 1[678]\d?x[78]\d: in a shape/);
+    if (name === 'chromium') {
+      await fingers.drag([await at(250, 250)], [await at(250, 60)]);
+      await page.waitForTimeout(300);
+      await check('all else scrolls', 'scrolled()', /true/);
+    }
+  }
 } finally {
   await browser.close();
   server.close();

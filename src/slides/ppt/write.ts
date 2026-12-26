@@ -147,7 +147,7 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
   const macros = objects.macros(presentation.kept), nine = [...bullets.records(), ...objects.tips()];
   const { container, pictures } = writeGroupContainer(deck, { picturesAt: 0, menuColors: MENU_COLORS });
   const document = writeContainer(T.Document, [
-    writeDocumentAtom(presentation, notesPart, handoutPart), objects.list(), writeEnvironment(deck.fonts, writeMasterStyle(TEXT.other, general), languageOf(presentation)), objects.sounds(),
+    writeDocumentAtom(presentation, notesPart, handoutPart), objects.list(), writeEnvironment(deck.fonts, writeMasterStyle(TEXT.other, general), languagesOf(presentation)), objects.sounds(),
     writeContainer(T.DrawingGroup, [container]), writeList(LISTS.masters, masters.listed),
     writeContainer(T.List, [macros, ...(guides.length ? [writeGuides(guides, GUIDES_OF.slides)] : []), ...(notesGuides.length ? [writeGuides(notesGuides, GUIDES_OF.notes)] : []),
       ...(nine.length ? [writeTag(9, nine)] : []), writeTag(12, [writeRecord(T.RoundTripDocFlags, bytes('u1', 0))])]),
@@ -176,14 +176,15 @@ function writeDocumentAtom({ width, height, notesWidth = 540, notesHeight = 720,
   ), { version: 1 });
 }
 
-const languageOf = ({ defaultText }: Presentation): number | undefined => {
-  const { language } = cascadeCharacter([defaultText], 0);
-  return language === undefined ? undefined : languageId(language);
+// By number, 0 for none.
+const languagesOf = ({ defaultText }: Presentation): readonly [language: number, eastAsian: number] => {
+  const { language, languageEastAsian } = cascadeCharacter([defaultText], 0), numberOf = (tag: string | undefined): number => (tag === undefined ? undefined : languageId(tag)) ?? 0;
+  return [numberOf(language), numberOf(languageEastAsian)];
 };
 
 // What holds for all text, as every file of PowerPoint has it, with the fonts that are used.
-const writeEnvironment = (fonts: Fonts, style: Uint8Array, language: number | undefined): Uint8Array => writeContainer(T.Environment, [
+const writeEnvironment = (fonts: Fonts, style: Uint8Array, languages: readonly [language: number, eastAsian: number]): Uint8Array => writeContainer(T.Environment, [
   writeContainer(T.Kinsoku, [writeRecord(T.KinsokuAtom, bytes('u4', 0), { instance: 3 })], 2), fonts.record(),
   writeRecord(T.TextCharDefaults, bytes('u4 u4', 0x400080, 0)), writeRecord(T.TextParagraphDefaults, concat([bytes('u2 u4', 0, 0x2e0800), bytes('u2 u4', 0, 2).subarray(0, 6)])),
-  writeRecord(T.TextSpecialInfoDefaults, bytes('u4 u2 u2 u2', 7, 2, language ?? 0, 0)), style,
+  writeRecord(T.TextSpecialInfoDefaults, bytes('u4 u2 u2 u2', 7, 2, ...languages)), style,
 ]);

@@ -24,7 +24,10 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [x] Macros are kept, also from .ppt to .pptm and back: both have the same compound file. They are encrypted with the rest
 - [~] PowerPoint 95: text with its formatting, masters, schemes, notes, footers, shapes, pictures, tables as shapes `[r]`. What the records of a look mean (patterns,
   shades, shadows, arrowheads) was found from PowerPoint's own pictures, from files that hold both versions and from LibreOffice. Not known: the preset shades other than
-  Mahogany, drawn with their two colors, and the steps between of shades with one color. Animations, transitions, sounds and the data of embedded documents are not read
+  Mahogany, drawn with their two colors, and the steps between of shades with one color. Seven files there are; four of them hold a version for PowerPoint 97 too, which
+  is read instead, and from which the numbers of the next line are known
+- [x] PowerPoint 95: transitions, how shapes and paragraphs come in, embedded documents `[r]`. No file has a sound or a slide that goes on by itself, so how these are said is
+  not known. Where LibreOffice draws these files otherwise (no bullets, titles at the top of their box), PowerPoint's own thumbnails are as ours
 - [-] PowerPoint 4 and older: another format altogether. They are refused by name
 - [-] The password that protects against changes, the state of toolbars, mail headers, settings of saving as a web page, broadcasts, lists for merging reviews,
   slide libraries, tags of add-ins (8 of 263 files): neither read nor kept
@@ -51,7 +54,7 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [x] Slides that older versions changed name no layout: they get one of the master's with places for the same things, or one is made
 - [x] Text says what differs from the old styles. Where the layout in DrawingML looks otherwise than these, the shape says the old style itself, as PowerPoint shows it
 - [x] Written for both: masters and composite masters in the old records, layouts, themes, color maps and text styles beside them
-- [~] The order of a layout's own shapes among its placeholders is lost: the placeholders come last
+- [-] The order of a layout's own shapes among its placeholders: they are kept in the composite master, as PowerPoint does it, so the placeholders come last. On slides it is not seen
 - [x] Notes and handout masters
 - [x] Backgrounds, and whether shapes and colors of the master are shown
 - [~] A gradient background whose middle is off the center is flat in LibreOffice, which reads only the kind around the page. Written as PowerPoint has it
@@ -84,15 +87,16 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [x] Tables: groups of rectangles and lines become tables with merged cells, borders, fills, and are written as both. Table styles beside them
 - [~] Rows of tables are written as high as the text needs, if that is surely more than the file says. 6 of 295 tables of old files have another height when they are
   saved and read again: two whose text never had room in their rows (scaled as a whole), one without its font, three with large empty cells `[w]`
-- [x] Diagrams (SmartArt): kept from .pptx, with the shapes for older programs
+- [x] Diagrams (SmartArt): kept from .pptx, with the shapes for older programs, also after their text was edited in these shapes
 - [x] Links on shapes and text: to addresses, files, slides, shows, the next and the last one, programs, macros; when clicked or, for shapes, pointed at; tips
 - [x] Paths of files: plain in this format, addresses (`file:///C:\My%20files\x.avi`) in the model and in packages, where Office takes a raw space for damage `[r]` `[w]`
-- [~] Links on text when pointed at are not written; sounds of actions neither
+- [-] Links on text when pointed at, sounds of actions: no .ppt of 451 has either. The model has no place for them, and .pptx loses them too
 - [x] Embedded documents with their picture, data, program and what that calls them; linked ones by their picture `[r]`
 - [x] Charts: those of Microsoft Graph and Excel are read into our chart model from the data in the object, and drawn from the picture in the file
 - [x] Such a chart once it was edited: the object is given up, with a warning, and it is written like a chart of a .pptx, with a workbook of its own. Untouched ones keep every byte
 - [~] Charts of a .pptx are written as shapes with their DrawingML beside them. PowerPoint 2007 and later see a chart, older versions and LibreOffice the shapes
-- [~] Controls (ActiveX): their picture `[r]`
+- [~] Controls (ActiveX): their picture, without the line that some say they have and that PowerPoint does not draw `[r]`
+- [-] Titles of groups and embedded objects, that these are only decoration, and some of their locks: no place for it, with a warning. Pictures and shapes have it in their DrawingML
 - [-] Ink becomes a picture
 
 ## Sound, video, animation (2.4.16, 2.8, 2.10)
@@ -100,8 +104,11 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [x] Transitions of the format with direction, speed, sound and time
 - [-] Transitions of newer versions become a fade, with a warning; exact durations are left out
 - [x] Animations since PowerPoint 2002: the whole tree of times, conditions, effects, targets and builds; the newest version of it when written by 2007 and later
-- [~] Animations of PowerPoint 97 and 2000 `[r]`: effect, order, times and text by paragraph become what newer versions make of them: the same as LibreOffice's on 831 of 900
-  slides of 38 files, and by the specification on the rest. Written files have only the tree, so PowerPoint 97 and 2000 show no animation
+- [x] Animations of PowerPoint 97 and 2000: effect, order, times and text by paragraph become what newer versions make of them: the same as LibreOffice's on 831 of 900
+  slides of 38 files, and by the specification on the rest. Written beside the tree as PowerPoint does it (159 of 161 records of three samples say the same as its own), with
+  the number (HashCode10Atom) by which it sees that they belong together: ours is what PowerPoint wrote on 866 of 889 slides, and on the other 23 an older program had
+  changed the animation since. Such a tree is not read, but the old records, as PowerPoint does it
+- [x] Parts of charts by series and category, of SmartArt and of WordArt, for which the tree has no numbers: the whole tree is beside it as DrawingML
 - [-] That a slide does not show the animations of its master: no place for it. The writer says so if the master has some
 - [x] Sounds in the file (WAV, AIFF), videos and sounds outside of it
 - [~] Videos in a .pptx: PowerPoint 2010 and later find them in the DrawingML; older versions see their picture
@@ -110,4 +117,4 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 ## Comments (2.5.18)
 
 - [x] Author, initials, date, place and text
-- [~] Answers become comments of their own when written, with a warning
+- [~] Answers become comments of their own when written; which shape a comment is about and that it is resolved is left out. With a warning

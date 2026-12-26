@@ -26,7 +26,7 @@ const HEIGHT = objectOf<At<FrameProps, 'height'>>({ points: NUMBER, rule: WORD }
 const FRAMED = objectOf<FrameProps>({}, { dropCap: WORD, lines: COUNT, width: NUMBER, height: HEIGHT, x: PLACE, y: PLACE, marginX: NUMBER, marginY: NUMBER, wrap: WORD });
 const VARIANTS = objectOf<PageVariants>({}, { default: TEXT, first: TEXT, even: TEXT });
 const NOTES = objectOf<NoteProps>({}, { position: WORD, format: WORD, start: INTEGER, restart: WORD });
-const ROOM = objectOf<HeaderRoom>({ least: NUMBER, gap: NUMBER }, {});
+const ROOM = objectOf<HeaderRoom>({ least: NUMBER, gap: NUMBER }, { borders: objectOf<At<HeaderRoom, 'borders'>>({}, { top: BORDER, bottom: BORDER, left: BORDER, right: BORDER }), fill: COLOR });
 const SECTION: Shape<SectionProps> = objectOf<SectionProps>({
   width: NUMBER, height: NUMBER, marginTop: NUMBER, marginBottom: NUMBER, marginLeft: NUMBER, marginRight: NUMBER, headerDistance: NUMBER, footerDistance: NUMBER,
 }, {
@@ -109,6 +109,7 @@ const PERSON = objectOf<Person>({}, { last: TEXT, first: TEXT, middle: TEXT });
 const SETTINGS = objectOf<Settings>({ defaultTabSize: NUMBER, compatibility: recordOf(either(TEXT, only(true, false))) }, {
   zoom: NUMBER, hyphenation: objectOf<At<Settings, 'hyphenation'>>({}, { zone: NUMBER, consecutive: NUMBER, before: NUMBER, after: NUMBER, word: NUMBER }), footnotes: NOTES, endnotes: NOTES,
   protection: objectOf<At<Settings, 'protection'>>({ type: WORD }, { extra: XML }), colorMap: COLOR_MAP, themeLanguages: objectOf<At<Settings, 'themeLanguages'>>({}, { latin: TEXT, eastAsian: TEXT, complex: TEXT }),
+  plainEastAsianLines: either(only(true), only('inGrid')),
   decimalSymbol: TEXT, listSeparator: TEXT, lineBreakRules: objectOf<At<Settings, 'lineBreakRules'>>({}, { language: TEXT, notAtStart: TEXT, notAtEnd: TEXT }), characterSpacing: WORD, math: ELEMENT, variables: TEXTS,
   latentStyles: XML, textRules: WORD, olderSpacing: objectOf<OlderSpacing>({}, { belowCellText: WORD }), extra: XML,
 });

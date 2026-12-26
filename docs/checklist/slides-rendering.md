@@ -57,7 +57,7 @@ of them (`read(data, { first: 1 })`) in 1.2 s. Nothing in them stands out; next 
 - [x] `rand()` comes out otherwise each time a step is played, but the same whenever, wherever and how often a moment of it is painted (`animate/chance.ts`)
 - [~] Bounces at the end (`p14:bounceEnd`) of moving, turning, growing and changing values: there sooner, then past the end and back three times. How far PowerPoint
   swings is written nowhere, and no document of the corpus has one
-- [~] Colors that change by keyframes jump; sheared letters (`xshear`) stay upright
+- [x] What leans over (`xshear`). Colors that change by keyframes jump, as all files that have some say (`calcmode="discrete"`)
 - [x] Animations of the master, then of the layout, then of the slide, their steps in one row (`animate/inherited.ts`). What a pattern's placeholder does the slide's
   own does, text by the levels of its paragraphs, unless the slide says no (`showMasterPhAnim`). Two decks of the corpus have some, neither with a picture of it
 - [-] The templates by level that PowerPoint writes beside them (`p:tmplLst`): they say the same again, and are kept

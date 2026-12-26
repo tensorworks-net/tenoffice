@@ -75,6 +75,7 @@ const KINDS: Readonly<Partial<Record<NonNullable<FontInfo['family']>, FontKind>>
 const SYMBOLS = 0x02;
 const SCRIPTS: Readonly<Record<number, EastAsianScript>> = {
   0x80: 'Jpan', 0x81: 'Hang', 0x82: 'Hang', 0x86: 'Hans', 0x88: 'Hant',
+  0x4e: 'Jpan', 0x4f: 'Hang', 0x50: 'Hans', 0x51: 'Hant',     // those of the Macintosh
 };
 
 function hintOf(name: string, { alternative, panose = '', charset, family, pitch }: FontInfo): FontHint | undefined {

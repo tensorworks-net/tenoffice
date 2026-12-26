@@ -153,6 +153,21 @@ export function defaultNotesMaster(presentation: Pick<Presentation, 'notesWidth'
   };
 }
 
+// ---- what damaged files lack ----
+
+// PowerPoint offers to repair a presentation in which there is no master, or no layout for a slide to stand on. It gets empty ones,
+// and all looks as it did.
+export function withLayouts(presentation: Presentation): Presentation {
+  const { masters, layouts, themes, masterOrder } = presentation;
+  if (masterOrder.some((id) => entryOf(masters, id)?.layouts.some((layout) => entryOf(layouts, layout)))) return presentation;
+  const known = masterOrder.find((id) => entryOf(masters, id)), id = known ?? 'master';
+  const master = entryOf(masters, id) ?? { theme: Object.keys(themes)[0] ?? 'theme1', colorMap: COLOR_MAP, shapes: [] };
+  return {
+    ...presentation, masterOrder: known === undefined ? [id] : masterOrder, masters: { ...masters, [id]: { ...master, layouts: ['layout'] } },
+    layouts: { ...layouts, layout: { master: id, type: 'blank', name: 'Blank', shapes: [] } }, themes: Object.keys(themes).length ? themes : { theme1: DEFAULT_THEME },
+  };
+}
+
 // ---- the whole ----
 
 export interface BlankOptions {

@@ -8,7 +8,7 @@ import { editPresentation } from '@tensorworks-net/tenoffice/slides/edit';
 import type { PresentationSelection } from '@tensorworks-net/tenoffice/slides/input';
 import { editWorkbook, insertDrawings } from '@tensorworks-net/tenoffice/sheets/edit';
 import type { WorkbookSelection } from '@tensorworks-net/tenoffice/sheets/input';
-import { windowOf } from '@tensorworks-net/tenoffice/sheets/layout';
+import { frameOfDrawing, geometryOf, windowOf } from '@tensorworks-net/tenoffice/sheets/layout';
 import { plainText } from '@tensorworks-net/tenoffice/word';
 import { editDocument } from '@tensorworks-net/tenoffice/word/edit';
 import type { WordSelection } from '@tensorworks-net/tenoffice/word/input';
@@ -26,7 +26,7 @@ const section = (id: string): HTMLElement => document.getElementById(id)!;
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 const DRAWN: readonly NewDrawing[] = [
   shape('roundRect', at(20, 120, 90, 40), { text: 'in a shape' }), textBox(at(130, 120, 100, 40)),
-  { type: 'chart', frame: at(20, 180, 200, 120), chart: newChart('column') },
+  { type: 'chart', frame: at(20, 180, 200, 120), chart: newChart('column', undefined, { title: 'Sales' }) },
 ];
 
 const book = editWorkbook<WorkbookSelection>(sheets.begin());
@@ -47,13 +47,19 @@ function* drawingsIn(value: unknown): Generator<string> {
   }
 }
 
+const geometry = () => geometryOf(book.document, book.document.sheets[0]!, canvasFonts());
 const app = {
   drawings: {
     sheet: () => book.document.sheets.flatMap(({ drawings = [] }) => [...drawingsIn(drawings)]), word: () => [...drawingsIn(text.document.body)],
     slide: () => show.document.slides.map(({ shapes }) => [...drawingsIn(shapes)]),
   },
   text: () => plainText(text.document.body),
+  titles: () => book.document.sheets[0]!.drawings!.flatMap(({ drawing }) => (drawing.type === 'chart' ? [plainText(drawing.chart.title?.text ?? { blocks: [] })] : [])),
+  places: () => book.document.sheets[0]!.drawings!.map((item) => { const { x, y } = frameOfDrawing(item, geometry()); return `${Math.round(x)} ${Math.round(y)}`; }),
+  cell: () => [geometry().columns.size(0), geometry().rows.size(0)],
   selected: () => JSON.stringify(book.selection),
+  keyboard: () => (document.activeElement as HTMLElement | null)?.inputMode,
+  scrolled: () => document.querySelector('#sheet .window')!.scrollTop > 50,
   // Where a point of the sheet is in the window of the browser.
   place(x: number, y: number): readonly [number, number] {
     const { left, top } = document.querySelector('#sheet canvas')!.getBoundingClientRect(), { cells } = windowOf(book.document, 0, { row: 0, column: 0 }, { width: 400, height: 400 }, { fonts: canvasFonts() });

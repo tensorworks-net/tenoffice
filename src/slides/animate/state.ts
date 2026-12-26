@@ -19,6 +19,7 @@ export interface Look {
   readonly scaleX: number;                 // about its middle, along its own sides; negative: turned over
   readonly scaleY: number;
   readonly rotation: number;               // degrees clockwise, on top of its own
+  readonly shear?: number;                 // -1: it leans over to the right by 45 degrees, as what stops at once
   readonly masks: readonly PathData[];     // what can be seen of it, in a unit square that stands for the box of what is painted
   readonly slide?: readonly [x: number, y: number]; // moved inside its box by shares of it: what leaves it is cut off
   readonly fill?: ColorShift;
@@ -67,8 +68,8 @@ export interface StateOptions {
 
 export const AT_REST: Look = { visible: true, opacity: 1, x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, masks: [] };
 // Whether a thing looks as if nothing had been done to it.
-export const isAtRest = ({ visible, opacity, x, y, scaleX, scaleY, rotation, masks, slide, fill, line, text }: Look): boolean => visible && opacity === 1 && !masks.length && !slide && !fill && !line && !text
-  && [x, y, scaleX - 1, scaleY - 1, rotation % 360].every((amount) => Math.abs(amount) < 1e-6);
+export const isAtRest = ({ visible, opacity, x, y, scaleX, scaleY, rotation, shear = 0, masks, slide, fill, line, text }: Look): boolean => visible && opacity === 1 && !masks.length && !slide && !fill && !line && !text
+  && [x, y, scaleX - 1, scaleY - 1, rotation % 360, shear].every((amount) => Math.abs(amount) < 1e-6);
 
 type Draft = { -readonly [K in keyof Look]: Look[K] } & { path?: readonly [number, number]; center?: { x?: number; y?: number } };
 
@@ -255,6 +256,7 @@ const NUMBERS: Readonly<Record<string, { readonly get: (look: Draft, base: Base)
   ppt_r: { get: ({ rotation }) => rotation, set: (look, value) => { look.rotation = value; } },
   scalex: { get: ({ scaleX }) => scaleX, set: (look, value) => { look.scaleX = value; } },
   scaley: { get: ({ scaleY }) => scaleY, set: (look, value) => { look.scaleY = value; } },
+  xshear: { get: ({ shear = 0 }) => shear, set: (look, value) => { look.shear = value; } },
   'style.opacity': { get: ({ opacity }) => opacity, set: (look, value) => { look.opacity = Math.min(1, Math.max(0, value)); } },
   'style.fontsize': { get: ({ scaleY }) => scaleY, set: (look, value) => { look.scaleX = look.scaleY = value; } }, // a share of its own
 };

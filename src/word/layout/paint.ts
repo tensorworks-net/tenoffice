@@ -6,13 +6,14 @@ import { IDENTITY, multiply, rectPath, solid, transformPoint, translation, type 
   type Scene, type Tag } from '../../core/paint/scene.ts';
 import { cellTag, noteTag, paragraphTag, rowTag, tableTag } from '../../core/paint/tags.ts';
 import { paintLines } from '../../core/text/layout.ts';
-import type { BorderLine } from '../../core/text/properties.ts';
-import type { SectionProps, WordEmbed } from '../model.ts';
+import type { BorderLine, ParagraphProps } from '../../core/text/properties.ts';
+import type { HeaderRoom, SectionProps, WordEmbed } from '../model.ts';
 import type { Context } from './context.ts';
 import { paintObject, paintPlaced, type DrawingPainter } from './drawings.ts';
 import type { ParagraphFormat } from './format.ts';
 import { paintBorders, paintShading } from './paint-table.ts';
-import { drawnStyle, isVisible, strokeSide, thicknessOf } from '../../core/text/strokes.ts';
+import { shadowOf } from './paragraph.ts';
+import { drawnStyle, isVisible, roomOfBorder, strokeBeside, strokeSide, thicknessOf } from '../../core/text/strokes.ts';
 import { cellMatrix } from './tables.ts';
 import { turnedRect } from './turn.ts';
 import { isBegun, isRowBegun, isTableBegun, type CellFragment, type FloatFragment, type LaidPage, type ParagraphFragment, type StoryFragment, type TableFragment } from './types.ts';
@@ -47,7 +48,7 @@ class Painter implements DrawingPainter {
     const behind = section.props.borders?.behind === true, borders = blank ? [] : this.#pageBorders(section.props), text = this.#body();
     const scene = [
       ...this.#background(), ...(behind ? borders : []),
-      ...[header, footer].flatMap((part) => (part ? aside(this.story(part.content)) : [])),
+      ...[[header, section.props.headerRoom] as const, [footer, section.props.footerRoom] as const].flatMap(([part, room]) => (part ? [...this.#boxed(part.box, room), ...aside(this.story(part.content))] : [])),
       ...(turn && text.length ? [{ type: 'group', items: text, transform: turn } as const] : text), ...(behind ? [] : borders),
     ];
     return { width, height, scene, ...(Object.keys(this.#anchors).length && { anchors: this.#anchors }) };
@@ -116,20 +117,30 @@ class Painter implements DrawingPainter {
     gap: number, x: number, y: number): Scene {
     if (!borders && !shading) return [];
     const { indentStart = 0, indentEnd = 0, indentFirst = 0, rtl } = props, before = indentStart + Math.min(indentFirst, 0);
-    const reach = (line: BorderLine | undefined): number => thicknessOf(line) + (line?.space ?? 0);
-    const left = x + (rtl ? indentEnd : before) - reach(borders?.left), right = x + width - (rtl ? before : indentEnd)
-      + reach(borders?.right);
-    const area: Rect = { x: left, y, width: Math.max(right - left, 0), height: height + gap - outside }, bottom = y + area.height;
-    const items: Item[] = shading ? [{ type: 'path', path: rectPath(area), fill: shading }] : [];
+    const left = x + (rtl ? indentEnd : before) - roomOfBorder(borders?.left), right = x + width - (rtl ? before : indentEnd)
+      + roomOfBorder(borders?.right);
+    const starts = first === 0 && !joinsAbove, ends = last === layout.lines.length && !joinsBelow, shade = shadowOf(props), above = starts ? shade.top : 0;
+    const area: Rect = { x: left, y: y + above, width: Math.max(right - left, 0), height: height + gap - outside - above - (ends ? shade.bottom : 0) }, top = area.y, bottom = top + area.height;
+    const items: Item[] = [...this.#shadow(props, area, starts, ends), ...(shading ? [{ type: 'path', path: rectPath(area), fill: shading } as const] : [])];
     const side = (line: BorderLine | undefined, ...place: [number, number, number, 'down' | 'up' | 'left' | 'right']): void => {
-      if (isVisible(line)) items.push(...strokeSide(line, resolveColor(line.color ?? { auto: true }, this.#colors), ...place));
+      if (isVisible(line)) items.push(...strokeBeside(line, resolveColor(line.color ?? { auto: true }, this.#colors), ...place));
     };
-    if (first === 0) side(joinsAbove ? borders?.between : borders?.top, left, y, area.width, 'down');
-    if (last === layout.lines.length && !joinsBelow) side(borders?.bottom, left, bottom, area.width, 'up');
-    side(borders?.left, left, y, area.height, 'right');
-    side(borders?.right, right, y, area.height, 'left');
-    side(borders?.bar, x - 4, y, area.height, 'left');
+    if (first === 0) side(joinsAbove ? borders?.between : borders?.top, left, top, area.width, 'down');
+    if (ends) side(borders?.bottom, left, bottom, area.width, 'up');
+    side(borders?.left, left, top, area.height, 'right');
+    side(borders?.right, right, top, area.height, 'left');
+    side(borders?.bar, x - 4, top, area.height, 'left');
     return items;
+  }
+
+  // Only what the box does not cover, for it may be clear: a strip beside it, and one above or below.
+  #shadow({ boxShadow: shadow }: ParagraphProps, { x: left, y: top, width, height }: Rect, starts: boolean, ends: boolean): Item[] {
+    if (!shadow || shadow === 'none') return [];
+    const { x, y, color } = shadow, from = top + (starts ? y : 0), to = top + height + (ends ? y : 0), fill = solid(resolveColor(color, this.#colors));
+    return [
+      ...(x ? [{ x: x > 0 ? left + width : left + x, y: from, width: Math.abs(x), height: to - from }] : []),
+      ...((y > 0 ? ends : y < 0 && starts) ? [{ x: left + Math.max(x, 0), y: y > 0 ? top + height : top + y, width: width - Math.abs(x), height: Math.abs(y) }] : []),
+    ].map((strip) => ({ type: 'path', path: rectPath(strip), fill }));
   }
 
   // ---- tables ----
@@ -170,6 +181,13 @@ class Painter implements DrawingPainter {
     return item ? [{ type: 'group', items: [item], tag: { role: 'Artifact' } }] : [];
   }
 
+  // Borders and the fill of a header.
+  #boxed(box: Rect | undefined, { borders = {}, fill }: Partial<HeaderRoom> = {}): Scene {
+    if (!box) return [];
+    const items = [...(fill ? [{ type: 'path', path: rectPath(box), fill: solid(resolveColor(fill, this.#colors)) } as const] : []), ...this.#lines(borders, box.x, box.y, box.x + box.width, box.y + box.height)];
+    return items.length ? [{ type: 'group', items, tag: { role: 'Artifact' } }] : [];
+  }
+
   #pageBorders({ borders, headerDistance, footerDistance }: SectionProps): Scene {
     const { width, height, turn, start, header, footer } = this.#page, first = start.fresh === true, body = turn
       ? turnedRect(turn, this.#page.body) : this.#page.body;
@@ -182,6 +200,11 @@ class Painter implements DrawingPainter {
     const [x1, y1, x2, y2] = offsetFrom === 'page'
       ? [left?.space ?? 0, top?.space ?? 0, width - (right?.space ?? 0), height - (bottom?.space ?? 0)]
       : [body.x - out(left), upper - out(top), body.x + body.width + out(right), lower + out(bottom)];
+    const items = this.#lines(borders, x1, y1, x2, y2);
+    return items.length ? [{ type: 'group', items, tag: { role: 'Artifact' } }] : [];
+  }
+
+  #lines({ top, bottom, left, right }: NonNullable<HeaderRoom['borders']>, x1: number, y1: number, x2: number, y2: number): Item[] {
     const items: Item[] = [];
     const side = (line: BorderLine | undefined, ...place: [number, number, number, 'down' | 'up' | 'left' | 'right']): void => {
       if (isVisible(line) && drawnStyle(line.style)) items.push(...strokeSide(line, resolveColor(line.color ?? { auto: true },
@@ -191,7 +214,7 @@ class Painter implements DrawingPainter {
     side(bottom, x1, y2, x2 - x1, 'up');
     side(left, x1, y1, y2 - y1, 'right');
     side(right, x2, y1, y2 - y1, 'left');
-    return items.length ? [{ type: 'group', items, tag: { role: 'Artifact' } }] : [];
+    return items;
   }
 
   #lineNumbers(numbers: LaidPage['lineNumbers']): Scene {

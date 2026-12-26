@@ -2,7 +2,7 @@
 import type { Color, ColorChange } from '../../color.ts';
 import type { Effects, Fill, Line } from '../../drawing/model.ts';
 import type {
-  BorderLine, Bullet, CharacterProps, EastAsianLayout, FontLook, FontLooks, FontNames, Hyperlink, LineSpacing, ParagraphProps, Revision, Shading, Spacing, TabStop,
+  BorderLine, BoxShadow, Bullet, CharacterProps, EastAsianLayout, FontLook, FontLooks, FontNames, Hyperlink, LineSpacing, ParagraphProps, Revision, Shading, Spacing, TabStop,
 } from '../../text/properties.ts';
 import { isParagraph, isRichText, type Embed, type Inline, type RichText } from '../../text/text.ts';
 import { between, either, later, listOf, objectOf, oneOf, only, TEXT, tupleOf, whole, WORD, XML, type Shape } from './shape.ts';
@@ -46,7 +46,7 @@ export const paragraphsOf = (frame: Shape, section: Shape): Shape<ParagraphProps
   const paragraphs: Shape<ParagraphProps> = objectOf<ParagraphProps>({}, {
     style: TEXT, align: WORD, indentStart: NUMBER, indentEnd: NUMBER, indentFirst: NUMBER, indentStartChars: NUMBER, indentEndChars: NUMBER, indentFirstChars: NUMBER, spaceBefore: SPACING, spaceAfter: SPACING,
     lineSpacing: oneOf<LineSpacing>({ multiple: NUMBER, atLeast: NUMBER, exactly: NUMBER }, {}), lineHeight: WORD, tabs: listOf(objectOf<TabStop>({ at: NUMBER }, { align: WORD, leader: WORD })),
-    borderTop: BORDER, borderBottom: BORDER, borderStart: BORDER, borderEnd: BORDER, borderBetween: BORDER, borderBar: BORDER, shading: SHADING,
+    borderTop: BORDER, borderBottom: BORDER, borderStart: BORDER, borderEnd: BORDER, borderBetween: BORDER, borderBar: BORDER, boxShadow: either(objectOf<BoxShadow>({ color: COLOR, x: NUMBER, y: NUMBER }, {}), only('none')), shading: SHADING,
     list: either(objectOf<{ id: string; level: number }>({ id: TEXT, level: LEVEL }, {}), only(null)), bullet: BULLET, level: LEVEL, outlineLevel: LEVEL, verticalAlign: WORD, defaultTabSize: NUMBER,
     frame, section, conditional: TEXT, formatChange: changeOf(() => paragraphs), extra: XML,
   });

@@ -124,6 +124,7 @@ export function writeBody(body: TextBody, name: string, context: WriteContext): 
 
 // a:lstStyle, p:titleStyle, p:defaultTextStyle and the like: undefined if they say nothing.
 export function readListStyle(element: XmlElement | undefined, context: ReadContext): ListStyle | undefined {
+  if (!element?.children.length) return undefined; // as in nearly every shape and cell
   const level = (properties: XmlElement | undefined): TextLevel => {
     const own = readParagraphProps(properties, context), character = readCharacterProps(child(properties, 'a:defRPr'), context);
     return { ...(!isEmpty(own) && { paragraph: own }), ...(!isEmpty(character) && { character }) };
@@ -309,12 +310,8 @@ export function readCharacterProps(element: XmlElement | undefined, context: Rea
   const get = (name: string): string | undefined => attribute(element, name);
   const fill = readFill(element, context), line = child(element, 'a:ln'), link = child(element, 'a:hlinkClick');
   const underline = readFill(child(element, 'a:uFill'), context) ?? readFill(child(element, 'a:uLn'), context);
-  const looks = defined<FontLooks>(Object.fromEntries(FONTS.map(([name, role]) => [role, readFace(child(element, name), context)])));
-  const font = defined<FontNames>({
-    ...Object.fromEntries(FONTS.map(([name, role]) => [role, attribute(child(element, name), 'typeface')])), looks: unlessEmpty(looks),
-  });
   return defined<CharacterProps>({
-    font: unlessEmpty(font),
+    font: element.children.length ? readFonts(element, context) : undefined,
     size: hundredths(get('sz')),
     bold: bool(get('b')),
     italic: bool(get('i')),
@@ -336,6 +333,12 @@ export function readCharacterProps(element: XmlElement | undefined, context: Rea
     link: link && readLink(link, context),
     extra: leftover({ ...element, name: 'a:rPr' }, context),
   });
+}
+
+function readFonts(element: XmlElement, context: ReadContext): FontNames | undefined {
+  const faces = FONTS.map(([name, role]) => [role, child(element, name)] as const).filter(([, face]) => face);
+  const looks = defined<FontLooks>(Object.fromEntries(faces.map(([role, face]) => [role, readFace(face, context)])));
+  return unlessEmpty(defined<FontNames>({ ...Object.fromEntries(faces.map(([role, face]) => [role, attribute(face, 'typeface')])), looks: unlessEmpty(looks) }));
 }
 
 export function writeCharacterProps(props: CharacterProps, name: string, context: WriteContext): XmlElement {

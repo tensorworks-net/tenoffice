@@ -50,6 +50,8 @@ try {
     const noted = await ask<Noted>('noted()'), pair = (all: readonly number[]): string => `${at(all, 0.5)} ${at(all, 0.95)}`;
     const result = after ? JSON.stringify(await after()) : '';
     console.log(`${what.padEnd(44)}${pair(noted.handled)}  ${pair(noted.drawn)}  ${pair(noted.listed)}  ${pair(noted.late)}  ${pair(noted.frames)} ${at(noted.frames, 1)}  ${result}`);
+    const differs = await ask<number>('differs()');
+    if (differs > 20) { process.exitCode = 1; console.log(`  ${differs} pixels are not as they would be if all were drawn afresh`); }
     if (session) console.log(slowest((await session.send('Profiler.stop')).profile));
     if (pictures) await page.screenshot({ path: join(pictures, `${what.replaceAll(/\W+/g, '-')}.png`) });
   };

@@ -92,10 +92,10 @@ export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): vo
   const sounds = kept.get(partName('phonetics', id));
   if (sounds) records.out.bytes(renumberFont(sounds, (font) => styles.font(font, true)));
   writeConditions(rules, sheet, index);
-  for (const { range: text, link } of hyperlinks) {
-    const range = parseRange(text);
+  for (const { range: place, link, text } of hyperlinks) {
+    const range = parseRange(place);
     if (!range || !fits(range)) continue;
-    records.record(RECORD.HLink, (out) => writeHyperlink(writeRange(out, range), link));
+    records.record(RECORD.HLink, (out) => writeHyperlink(writeRange(out, range), link, text));
     if (link.tooltip) {
       records.record(RECORD.HLinkTooltip,
         (out) => writeRange(out.u16(RECORD.HLinkTooltip), range).utf16(link.tooltip!.slice(0, 255)).u16(0));

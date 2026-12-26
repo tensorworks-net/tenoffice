@@ -211,7 +211,8 @@ export interface AnimationChange extends EffectOptions {
   readonly repeat?: number | 'indefinite';
   readonly rewind?: boolean;               // goes back to how it was before
   readonly letters?: TimeNode['iterate'] | null; // text comes word by word or letter by letter, or, with null, in one
-  readonly smooth?: { readonly start?: number; readonly end?: number }; // the shares of its time in which it gets going and comes to rest
+  // The shares of its time in which it gets going and comes to rest, or, instead of coming to rest, swings past its end and back.
+  readonly smooth?: { readonly start?: number; readonly end?: number; readonly bounce?: number };
   readonly andBack?: boolean;              // to its end and back again
   readonly afterwards?: 'nothing' | 'hide' | 'hideAtClick' | { readonly color: Color }; // once it is over: gone, gone at the next click, dimmed
   readonly effect?: Effect;                // another one; or the same, for `direction` and `value` to be others
@@ -241,7 +242,7 @@ function changed(node: TimeNode, change: AnimationChange, slide: Presentation): 
     if (!isSame) next = without(without(next, 'accelerate', effect.whole?.accelerate), 'decelerate', effect.whole?.decelerate);
     next = { ...next, preset, children: nodes };
   }
-  if (smooth) next = without(without(next, 'accelerate', smooth.start || undefined), 'decelerate', smooth.end || undefined);
+  if (smooth) next = bounced(without(without(next, 'accelerate', smooth.start || undefined), 'decelerate', (!smooth.bounce && smooth.end) || undefined), smooth.bounce || undefined);
   if (andBack !== undefined) next = without(next, 'autoReverse', andBack || undefined);
   if (afterwards !== undefined && target) next = without(next, 'followers', followersFor(afterwards, target, next.followers));
   const now = once(next);
@@ -251,6 +252,12 @@ function changed(node: TimeNode, change: AnimationChange, slide: Presentation): 
 function without<K extends keyof TimeNode>(node: TimeNode, key: K, value: TimeNode[K] | undefined): TimeNode {
   const { [key]: _, ...rest } = node;
   return (value === undefined ? rest : { ...rest, [key]: value }) as TimeNode;
+}
+
+const SPRUNG: ReadonlySet<TimeNode['type']> = new Set(['animate', 'motion', 'rotate', 'scale']);
+function bounced(node: TimeNode, share: number | undefined): TimeNode {
+  const own = SPRUNG.has(node.type) && node.bounce !== share ? without(node, 'bounce', share) : node;
+  return own.children?.length ? { ...own, children: own.children.map((child) => bounced(child, share)) } : own;
 }
 
 // Sounds stay when it is said what is to become of the shape.

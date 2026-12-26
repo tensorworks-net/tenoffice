@@ -63,22 +63,25 @@ function numeric(id: string): string {
   return String(hash >>> 0);
 }
 
-const BORDERS = { lnL: 'left', lnR: 'right', lnT: 'top', lnB: 'bottom', lnTlToBr: 'diagonalDown', lnBlToTr: 'diagonalUp' } as const;
+const BORDERS: ReadonlyMap<string, keyof CellBorders> = new Map([
+  ['a:lnL', 'left'], ['a:lnR', 'right'], ['a:lnT', 'top'], ['a:lnB', 'bottom'], ['a:lnTlToBr', 'diagonalDown'], ['a:lnBlToTr', 'diagonalUp'],
+]);
 // a:tcPr says in its own words what a:bodyPr says of a shape
-const CELL_BODY = { marL: 'lIns', marR: 'rIns', marT: 'tIns', marB: 'bIns', vert: 'vert', anchor: 'anchor', anchorCtr: 'anchorCtr', horzOverflow: 'horzOverflow' } as const;
+const CELL_BODY = [
+  ['marL', 'lIns'], ['marR', 'rIns'], ['marT', 'tIns'], ['marB', 'bIns'], ['vert', 'vert'], ['anchor', 'anchor'], ['anchorCtr', 'anchorCtr'], ['horzOverflow', 'horzOverflow'],
+] as const;
 
 function readCell(element: XmlElement, context: ReadContext): DrawingTableCell {
   const properties = child(element, 'a:tcPr'), text = child(element, 'a:txBody'), written = text && readText(text, context);
   const spans = (name: string): number | undefined => { const span = number(attribute(element, name)); return span && span > 1 ? span : undefined; };
   const across = bool(attribute(element, 'hMerge')), down = bool(attribute(element, 'vMerge'));
-  const borders = Object.fromEntries(Object.entries(BORDERS).flatMap(([name, side]) => {
-    const line = child(properties, `a:${name}`);
-    return line ? [[side, readLine(line, context)]] : [];
-  }));
-  const body: TextBody = readBody(properties && {
-    name: 'a:bodyPr', children: [],
-    attributes: Object.fromEntries(Object.entries(CELL_BODY).flatMap(([name, as]) => (entryOf(properties.attributes, name) === undefined ? [] : [[as, entryOf(properties.attributes, name)!]]))),
-  }, context);
+  const borders: { -readonly [side in keyof CellBorders]: CellBorders[side] } = {};
+  for (const line of elements(properties)) {
+    const side = BORDERS.get(line.name);
+    if (side) borders[side] = readLine(line, context);
+  }
+  const said = CELL_BODY.flatMap(([name, as]) => { const value = attribute(properties, name); return value === undefined ? [] : [[as, value]]; });
+  const body: TextBody | undefined = said.length ? readBody({ name: 'a:bodyPr', children: [], attributes: Object.fromEntries(said) }, context) : undefined;
   return defined<DrawingTableCell>({
     text: written?.text ?? EMPTY_TEXT,
     listStyle: written?.listStyle,
@@ -128,8 +131,8 @@ function writeCell(cell: DrawingTableCell, context: WriteContext): XmlElement {
   const { rowSpan, columnSpan, merged } = cell;
   return xml('a:tc', { rowSpan, gridSpan: columnSpan, hMerge: merged && merged !== 'down' ? true : undefined, vMerge: merged && merged !== 'across' ? true : undefined },
     writeText({ text: cell.text, listStyle: cell.listStyle }, 'a:txBody', context),
-    withExtra(xml('a:tcPr', Object.fromEntries(Object.entries(CELL_BODY).map(([name, as]) => [name, body[as]])),
-      Object.entries(BORDERS).map(([name, side]) => cell.borders?.[side] && writeLine(cell.borders[side], `a:${name}`, context)),
+    withExtra(xml('a:tcPr', Object.fromEntries(CELL_BODY.map(([name, as]) => [name, body[as]])),
+      [...BORDERS].map(([name, side]) => cell.borders?.[side] && writeLine(cell.borders[side], name, context)),
       cell.fill && writeFill(cell.fill, context)), cell.extra, context));
 }
 

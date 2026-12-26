@@ -9,9 +9,10 @@ for faults, measures how far each piece of text is from its letters on the canva
 made afresh, looks for a word with the browser's search, and takes the time. `test/access.corpus.ts` compares, without a browser, what is
 told with what is drawn: no letter may be on a page and not in its tree, or the other way round. The rest is in the unit tests.
 
-Of 30 documents of each application in Chromium, and four of each in Firefox and WebKit, axe-core finds no fault that is ours (what a document
-lacks, such as headings in their order, is its authors' matter), all is where its letters are and is found, and what is written is told. What it
-costs, in milliseconds, for half of the pages and for 95 % of them, on a server with other work:
+Of 30 documents of each application in Chromium, and four of each in Firefox and WebKit, axe-core finds no fault that is ours (what a
+document lacks, such as headings in their order, is its authors' matter), all is where its letters are and is found, and what is written is
+told. On 878 pages of 400 documents of Word and slides nothing is shown that is not told, or the other way round. What it costs, in
+milliseconds, for half of the pages and for 95 % of them, on a server with other work:
 
 | | Tree | Elements | After a letter |
 | --- | --- | --- | --- |
@@ -41,6 +42,7 @@ costs, in milliseconds, for half of the pages and for 95 % of them, on a server 
 | Comments with who has written them, on what, and their answers; whether they are settled | [x] `comments: false` where the application shows them itself |
 | Tracked changes: inserted, deleted, moved, and by whom | [x] formatting that was changed is not told |
 | Form fields in Word: name, state, choices, whether they are required or locked | [x] |
+| Controls in the forms of OpenDocument texts | [~] what is written on them, but not of which kind they are |
 | Headers and footers, slides' notes, date, footer and number | [x] |
 | What is drawn on layouts and masters | [-] as decoration, which is how PowerPoint sees it |
 | Slides in the order in which PowerPoint reads them, that of the drawings | [x] |

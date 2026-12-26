@@ -27,7 +27,7 @@ export function piecesOf(): ReadContext {
 
 // Whose look it is, of those there may be in one node: with an axis its lines, with a plot its own, with a series its markers.
 export const AXIS_LOOKS = { line: 0, majorGridlines: 1, minorGridlines: 2, wall: 3 } as const;
-export const PLOT_LOOKS = { dropLines: 0, highLowLines: 1, seriesLines: 3 } as const;
+export const PLOT_LOOKS = { dropLines: 0, highLowLines: 1, leaderLines: 2, seriesLines: 3 } as const;
 export const MARKER = 1;
 
 // Empty, or the element there. Nothing if there is no such record or none that makes sense.

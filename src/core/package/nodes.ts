@@ -31,10 +31,13 @@ const NO_ELEMENTS: readonly XmlElement[] = [];
 // The first child of that name; more names go deeper: child(r, 'w:rPr', 'w:b').
 export function child(parent: XmlElement | undefined, ...names: string[]): XmlElement | undefined {
   let element = parent;
-  for (const name of names) {
-    element = element?.children.find((node): node is XmlElement => isElement(node) && node.name === name);
-  }
+  for (const name of names) element = element && firstOf(element.children, name);
   return element;
+}
+
+function firstOf(nodes: readonly XmlNode[], name: string): XmlElement | undefined {
+  for (const node of nodes) if (isElement(node) && node.name === name) return node;
+  return undefined;
 }
 
 export const attribute = (element: XmlElement | undefined, name: string): string | undefined => entryOf(element?.attributes, name);

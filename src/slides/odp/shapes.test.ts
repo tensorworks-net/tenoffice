@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Drawing, Fill, Shape, ShapeLook } from '../../core/drawing/model.ts';
 import { encodePng } from '../../core/image/png.ts';
-import { plainText, richText } from '../../core/text/text.ts';
+import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation } from '../model.ts';
 import { odp } from './index.ts';
@@ -60,7 +60,7 @@ test('whoever saves is told what the file will not have', async () => {
   expect(await write(shape({ fill: gradient, line: { fill: { type: 'solid', color: red } }, effects: { glow: { radius: 3, color: red } }, link: { url: 'https://example.com' } }))).toEqual([]);
   expect(await write(shape({ line: { fill: gradient } }), shape({ line: { fill: gradient } }, '3'))).toEqual(['Gradients, patterns and pictures of lines are written as one color']);
   expect(await write(shape({ link }))).toEqual(['What the links of shapes show when they are pointed at is left out']);
-  expect(await write({ type: 'group', id: '5', frame: FRAME, inner: FRAME, children: [shape({ text: richText([{ text: 'One', props: { fill: gradient } }]) })] })).toEqual(['Gradients, patterns, glows and reflections of letters are left out']);
+  expect(await write({ type: 'group', id: '5', frame: FRAME, inner: FRAME, children: [shape({ text: richText([paragraph([run('One', { fill: gradient })])]) })] })).toEqual(['Gradients, patterns, glows and reflections of letters are left out']);
 });
 
 test('what is mirrored stays so, and a text upside down is one in LibreOffice too', async () => {

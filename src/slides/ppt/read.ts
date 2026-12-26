@@ -19,7 +19,7 @@ import { combined, footerText, indexOf, nameOf, readMasters, readMasterStyles, s
 import { points, T, TEXT } from './names.ts';
 import { readObjects } from './objects.ts';
 import { FOOTERS } from './placeholders.ts';
-import { readFooterDefaults, readRoundTripMap, readRoundTripOverride, readRoundTripStyles, readRoundTripTableStyles, readRoundTripTheme, readRoundTripTiming } from './roundtrip.ts';
+import { readFooterDefaults, readRoundTripMap, readRoundTripOverride, readRoundTripStyles, readRoundTripTableStyles, readRoundTripTheme, readRoundTripTiming, type TextStyles } from './roundtrip.ts';
 import { onLayout, onMaster } from '../resolve/index.ts';
 import { colorsOf, DEFAULT_SCHEME, mapOf, readScheme, sameScheme, themeOf } from './scheme.ts';
 import { GUIDES_OF, readCustomShows, readGuides, readShow } from './settings.ts';
@@ -51,7 +51,8 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   const first = firstMaster(document, file);
   const deck: Deck = {
     pictures, style, text, environment: general, objects, warn,
-    defaultText: inFontsOf(first && readRoundTripTheme(first, pictures), wholeStyle(TEXT.other, first ? readMasterStyles(first, { style }) : new Map(), general, text, (first && readScheme(first)) ?? DEFAULT_SCHEME)),
+    defaultText: inThemeFonts(first && readRoundTripTheme(first, pictures), first && readRoundTripStyles(first, pictures),
+      wholeStyle(TEXT.other, first ? readMasterStyles(first, { style }) : new Map(), general, text, (first && readScheme(first)) ?? DEFAULT_SCHEME)),
     places: { slide: place, show: (name) => customShows.find((show) => show.name === name)?.id },
   };
   const notesStyle = notesStyleOf(first, deck);
@@ -216,8 +217,10 @@ function slidesOf(document: readonly OleRecord[], file: PptFile, warn: (warning:
   return found;
 }
 
-// The records name the font that plain text has on the first master. Where that is its theme's, each slide has its own.
-function inFontsOf(theme: Theme | undefined, style: ListStyle): ListStyle {
+// The records name the font that plain text has on the first master. Where the DrawingML says that it is the theme's, each
+// slide has that of its own theme.
+function inThemeFonts(theme: Theme | undefined, { otherStyle }: TextStyles = {}, style: ListStyle): ListStyle {
+  if (otherStyle?.levels[0]?.character?.font?.latin !== '+mn-lt') return style;
   const isThemes = (font: string | undefined): boolean => font !== undefined && font === theme?.minor.latin;
   return { ...style, levels: style.levels.map((level) => (
     isThemes(level.character?.font?.latin) ? { ...level, character: { ...level.character, font: { latin: '+mn-lt', eastAsian: '+mn-ea', complex: '+mn-cs' } } } : level)) };

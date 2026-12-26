@@ -389,11 +389,14 @@ export const setCellBorders: Command<[which: BorderChoice, line: Line | null]> =
     }
   }));
 
+// What a table has that is to have none: PowerPoint's 'No Style, No Grid', without which files are taken to mean one with lines.
+const NO_STYLE = '{2D5ABB26-0587-4C30-8999-92F81FD0307C}';
+
 // The table's style, and which parts of it are used. A new style shows only where cells do not have looks of their own: `clear` takes those away.
 export function setTableStyle<D>(document: D, place: Place, change: { readonly style?: string | null; readonly parts?: Patch<NonNullable<DrawingTable['parts']>> }, clear = false): Edit<Place> {
   const draft = new Draft<unknown>(document), table = draft.get<TableFrame>(place.path)?.table, at = [...place.path, 'table'];
   if (!table) return { ops: [], selection: place };
-  if (change.style !== undefined) draft.set([...at, 'style'], change.style ?? undefined);
+  if (change.style !== undefined) draft.set([...at, 'style'], change.style ?? NO_STYLE);
   for (const [part, on] of Object.entries(change.parts ?? {})) draft.set([...at, 'parts', part], on || undefined);
   if (clear) for (const [row, { cells }] of table.rows.entries()) for (const column of cells.keys()) draft.patch([...at, 'rows', row, 'cells', column], { fill: undefined, borders: undefined });
   return { ops: draft.ops, selection: place };

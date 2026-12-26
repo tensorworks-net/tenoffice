@@ -4,6 +4,7 @@
 import { entryOf } from '../../core/entries.ts';
 import { invertMatrix, type Rect } from '../../core/paint/scene.ts';
 import type { HeaderRoom } from '../model.ts';
+import { thicknessOf } from '../../core/text/strokes.ts';
 import { TOLERANCE } from './breaks.ts';
 import type { Context, Vertical } from './context.ts';
 import { Facts, quoteOf } from './facts.ts';
@@ -37,17 +38,17 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
   const page = { x: 0, y: 0, width, height };
   const variant = variantOf(section, start.fresh === true, start.number, settings);
   const mirrored = settings.mirrorMargins === true && start.number % 2 === 0;
-  const lay = (id: string | undefined, top: (height: number) => number) => layHeader(context, facts, id, margins, page, mirrored, top);
+  const lay = (id: string | undefined, room: HeaderRoom | undefined, top: (height: number) => number) => layHeader(context, facts, id, margins, page, mirrored, room, top);
   const layBoth = () => {
     facts.styled = facts.quote;
-    const both = [lay(section.headers[variant], () => props.headerDistance),
-      lay(section.footers[variant], (own) => height - props.footerDistance - (props.footerRoom ? roomOf(props.footerRoom, own) - props.footerRoom.gap : own))] as const;
+    const both = [lay(section.headers[variant], props.headerRoom, () => props.headerDistance),
+      lay(section.footers[variant], props.footerRoom, (own) => height - props.footerDistance - (props.footerRoom ? roomOf(props.footerRoom, own) - props.footerRoom.gap : own))] as const;
     facts.styled = undefined;
     return both;
   };
   const [header, footer] = layBoth();
-  const top = props.headerRoom ? props.headerDistance + roomOf(props.headerRoom, header?.content.height ?? 0) : header && props.marginTop >= 0 ? Math.max(margins.y, header.content.y + header.content.height) : margins.y;
-  const lowest = props.footerRoom ? height - props.footerDistance - roomOf(props.footerRoom, footer?.content.height ?? 0) : footer && props.marginBottom >= 0 ? Math.min(margins.y + margins.height, footer.content.y) : margins.y + margins.height;
+  const top = props.headerRoom ? props.headerDistance + roomOf(props.headerRoom, header?.height ?? 0) : header && props.marginTop >= 0 ? Math.max(margins.y, header.content.y + header.content.height) : margins.y;
+  const lowest = props.footerRoom ? height - props.footerDistance - roomOf(props.footerRoom, footer?.height ?? 0) : footer && props.marginBottom >= 0 ? Math.min(margins.y + margins.height, footer.content.y) : margins.y + margins.height;
   const turn = turnOf(props.direction) && turnMatrix(turnOf(props.direction), width, height), asText = (rect: Rect): Rect =>
     (turn ? turnedRect(invertMatrix(turn), rect) : rect);
   const body = asText({ x: margins.x, y: top, width: margins.width, height: Math.max(lowest - top, 1) });
@@ -62,8 +63,8 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
   const [upper, lower] = facts.quoted.length ? layBoth() : [header, footer];
   return {
     index, number, section, facts, width, height, body, start, ...(turn && { turn }),
-    ...(upper && { header: { id: upper.id, content: upper.content } }),
-    ...(lower && { footer: { id: lower.id, content: lower.content } }), ...filled,
+    ...(upper && { header: { id: upper.id, content: upper.content, ...(upper.box && { box: upper.box }) } }),
+    ...(lower && { footer: { id: lower.id, content: lower.content, ...(lower.box && { box: lower.box }) } }), ...filled,
     ...(facts.quoted.length && { quoted: facts.quoted.map((quote) =>
       ({ ...quote, text: quoteOf(context, quote, start.at.block, facts.reached!) })) }),
     ...(facts.usesTotals && { totals: totals ?? 'unknown' }), ...numberLines(context, filled.bands, start.lineNumber, filled.next),
@@ -72,21 +73,23 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
 
 const roomOf = ({ least, gap, exact }: HeaderRoom, content: number): number => (exact ? least : Math.max(least, content + gap));
 
-// With what floats in it, for the text of the page to go around.
+// With what floats in it, for the text of the page to go around. `height`: with its borders, which `content` does not have.
 function layHeader(
-  context: Context, facts: PageFacts, id: string | undefined, margins: Rect, page: Rect, mirrored: boolean, top: (height: number) => number,
-): HeaderFragment & { readonly around: readonly Obstacle[] } | undefined {
+  context: Context, facts: PageFacts, id: string | undefined, margins: Rect, page: Rect, mirrored: boolean, room: HeaderRoom | undefined, top: (height: number) => number,
+): HeaderFragment & { readonly height: number; readonly around: readonly Obstacle[] } | undefined {
   const text = id === undefined ? undefined : entryOf(context.document.headers, id);
   if (!text) return undefined;
+  const { borders, fill } = room ?? {}, [above, below, left, right] = [borders?.top, borders?.bottom, borders?.left, borders?.right].map((line) => thicknessOf(line) + (line?.space ?? 0)) as [number, number, number, number];
   const lay = (y: number) => layStory({
-    context, facts, x: margins.x, y, width: margins.width, height: Infinity, spaceAbove: true,
+    context, facts, x: margins.x + left, y: y + above, width: Math.max(1, margins.width - left - right), height: Infinity, spaceAbove: true,
     surroundings: { page, margin: margins, column: { ...margins, y }, mirrored },
   }, context.source.story(text));
   const heightOf = ({ fragment, bottom }: Flowed): number => (context.olderSpacing.noneBelowHeaders ? bottom : fragment.height);
   let laid = lay(top(0));
-  const own = top(heightOf(laid));
+  const own = top(heightOf(laid) + above + below);
   if (own !== top(0)) laid = lay(own); // a footer's floats go by where it begins
-  return { id: id!, content: { ...laid.fragment, height: heightOf(laid) }, around: laid.around ?? [] };
+  const height = heightOf(laid) + above + below, box = room && (borders || fill) && { x: margins.x, y: own, width: margins.width, height: roomOf(room, height) - room.gap };
+  return { id: id!, content: { ...laid.fragment, height: heightOf(laid) }, height, around: laid.around ?? [], ...(box && { box }) };
 }
 
 type Filled = Pick<LaidPage, 'bands' | 'notes' | 'separators' | 'next' | 'reach'>;
@@ -177,7 +180,7 @@ class PageFiller {
         broken = laid.next !== undefined && laid.next.block >= to && following !== undefined;
         if (laid.next && !broken) {
           return this.#goOn(index, { section: index, at: laid.next,
-            ...(laid.stop !== 'full' && { hard: true, ...this.#taken(before, laid.next.block) }) });
+            ...(laid.stop !== 'full' && this.#context.spacesAfterBreaks && { hard: true, ...this.#taken(before, laid.next.block) }) });
         }
         if (this.#tables.length && !goesOn) return this.#goOn(index, { section: index, at: { block: to } });
         above = boxes.length === 1 || this.#context.spacesColumns ? before : undefined;
@@ -274,7 +277,7 @@ class PageFiller {
         surroundings: { page: this.#asText({ x: 0, y: 0, width: section.props.width, height: section.props.height }),
           margin: this.#body, column: { x, y: this.#body.y, width, height: this.#body.height }, mirrored: this.#mirrored },
         ...(this.#vertical && { vertical: this.#vertical }), ...((i ? isFull : occupied || notes.isContinued) && { occupied: true }), ...(!i && lead),
-        ...((stop ? stop === 'column' : !i && this.#start.hard && !this.#bands.length || (occupied && (boxes.length === 1 || !this.#context.spacesColumns))) && { spaceAbove: true }),
+        ...((stop ? stop === 'column' && this.#context.spacesAfterBreaks : !i && this.#start.hard && !this.#bands.length || (occupied && (boxes.length === 1 || !this.#context.spacesColumns))) && { spaceAbove: true }),
         ...(tables.length && { tables }),
       }, story, from, to);
       if (!flowed) return undefined;

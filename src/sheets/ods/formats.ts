@@ -5,7 +5,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import { parseBorder, SIDES, type OdfBorder } from '../../core/odf/borders.ts';
 import { readCharacter } from '../../core/odf/character.ts';
 import { formatCode } from '../../core/odf/data-styles.ts';
-import type { OdfStyle, OdfStyles } from '../../core/odf/styles.ts';
+import { mergeLayers, type OdfStyle, type OdfStyles } from '../../core/odf/styles.ts';
 import { characterReader } from '../../core/odf/text.ts';
 import { angle, color, complexColor, encodeName, length, words, type Attributes, type Mutable } from '../../core/odf/values.ts';
 import { child, type XmlElement } from '../../core/package/xml.ts';
@@ -72,22 +72,25 @@ export class FormatReader {
     return this.#styles.chain(this.#styles.find(FAMILY, name)).findLast(({ element }) => child(element, 'style:map'))?.element;
   }
 
-  // What a style changes in cells that a condition holds for.
+  // What a style changes in cells that a condition holds for: what it says itself, also where that is as in all other cells.
   // The name is that which people see, or as in all other places that in the file.
   change(name: string | undefined): CellFormat | undefined {
-    const style = name ? this.#styles.find(FAMILY, name) ?? this.#styles.find(FAMILY, encodeName(name)) ?? [...this.#styles.common(FAMILY)].find(({ displayName }) => displayName === name) : undefined, change = style && formatOver(this.styles[NORMAL]!.format, this.#full(style));
-    return change && Object.keys(change).length ? internFormat(change) : undefined;
+    const style = name ? this.#styles.find(FAMILY, name) ?? this.#styles.find(FAMILY, encodeName(name)) ?? [...this.#styles.common(FAMILY)].find(({ displayName }) => displayName === name) : undefined;
+    const change = this.#said(this.#styles.chain(style).filter((one) => one.name !== DEFAULT));
+    return Object.keys(change).length ? internFormat(change) : undefined;
   }
 
-  // All that a style says, with those it is based on.
-  #full(style: OdfStyle | undefined): CellFormat {
-    // LibreOffice takes only the font from the default of the family, and says there of cells what is not so.
+  // All that a style says, with those it is based on. LibreOffice takes only the font from the default of the family, and says
+  // there of cells what is not so.
+  #full = (style: OdfStyle | undefined): CellFormat => this.#said(this.#styles.chain(style), child(this.#styles.default(FAMILY), TEXT));
+
+  #said(chain: readonly OdfStyle[], usual?: XmlElement): CellFormat {
     const merged = (properties: string): XmlElement | undefined => {
-      const usual = properties === TEXT ? child(this.#styles.default(FAMILY), properties) : undefined, own = this.#styles.merged(style, properties);
-      return usual && own ? { ...own, attributes: { ...usual.attributes, ...own.attributes } } : own ?? usual;
+      const own = mergeLayers(chain.map(({ element }) => child(element, properties)));
+      return usual && properties === TEXT ? own ? { ...own, attributes: { ...usual.attributes, ...own.attributes } } : usual : own;
     };
     const cell = merged(CELL), paragraph = merged(PARAGRAPH)?.attributes ?? {}, attributes = cell?.attributes ?? {};
-    const code = formatCode(this.#styles.chain(style).findLast(({ element }) => element.attributes['style:data-style-name'])?.element.attributes['style:data-style-name'], this.#styles);
+    const code = formatCode(chain.findLast(({ element }) => element.attributes['style:data-style-name'])?.element.attributes['style:data-style-name'], this.#styles);
     const font = cellFont(readCharacter(merged(TEXT), characterReader({ styles: this.#styles }, undefined, false))), fill = readFill(attributes, cell), borders = readBorders(attributes, cell), align = readAlign(attributes, paragraph, this.#normal);
     const protect = attributes['style:cell-protect'];
     return {

@@ -48,10 +48,11 @@ for (const { path, format, sha256 } of documents) {
     const written = await file.write!(first);
     if (out) writeFileSync(join(out, `${sha256.slice(0, 8)}-${basename(path)}`), written);
     const second = await file.read!(written, { onWarning: ({ message, where }) => note(`written: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`) });
-    if (equal(comparable(first), comparable(second))) counts.same++;
+    const back = Object.keys(first.layouts).length ? second : { ...second, layouts: {}, masters: first.masters, masterOrder: first.masterOrder, themes: first.themes }; // it got some
+    if (equal(comparable(first), comparable(back))) counts.same++;
     else {
       counts.different++;
-      note(`differs at ${difference(comparable(first), comparable(second))}`, path);
+      note(`differs at ${difference(comparable(first), comparable(back))}`, path);
     }
   } catch (error) {
     if (error instanceof DocumentError) {

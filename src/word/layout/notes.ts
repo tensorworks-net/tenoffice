@@ -55,6 +55,7 @@ export class NoteArea {
   }
 
   get isContinued(): boolean { return this.#isContinued; }
+  get isUsed(): boolean { return this.#now.list.length > 0; }
   get rests(): readonly NoteRest[] { return this.#now.laid.rests; }
   // The space after the last paragraph takes no room at the bottom of a page, as in the text.
   get height(): number { return this.#heightOf(this.#now.laid); }

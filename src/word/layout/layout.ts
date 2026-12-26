@@ -25,7 +25,7 @@ import { equal } from '../../core/equal.ts';
 // `{ fonts, ...await loadPainters(document) }` is enough for all to be shown.
 export interface WordLayoutOptions extends Painters {
   readonly fonts: Fonts;
-  readonly markup?: Markup;                // tracked changes: 'all' (default) shows them
+  readonly markup?: Markup;                // tracked changes: 'all' shows them, the default unless the document hides them
   readonly fieldCodes?: boolean;           // fields show what they are instead of what they say
   // One column as wide as a window instead of pages: `pages` are then stretches of it, to be put below each other.
   readonly pageless?: Pageless;
@@ -34,7 +34,7 @@ export interface WordLayoutOptions extends Painters {
 }
 
 export const layoutDocument = (document: WordDocument, options: WordLayoutOptions): WordLayout =>
-  new WordLayout(new Context(new Source(document, { markup: 'all', fieldCodes: false, ...options }), emptyMemory()));
+  new WordLayout(new Context(new Source(document, { markup: document.settings.hidesChanges ? 'final' : 'all', fieldCodes: false, ...options }), emptyMemory()));
 
 export class WordLayout {
   readonly context: Context;

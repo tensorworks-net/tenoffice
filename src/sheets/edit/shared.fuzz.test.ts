@@ -217,15 +217,17 @@ const isStructural = (op: Op): boolean =>
     ('edit' in op && ('insert' in (op.edit as object) || 'delete' in (op.edit as object)));
 // What `shiftReferences` says about references is true already when the rows, columns or sheets themselves have changed, so
 // nothing is sent for it. Otherwise the two do not mean the same, and undoing it would not bring everything back. Except
-// that what was written when there was no such sheet does not know that it has come to mean one, and that 't!A5' becomes
-// 'T!A5' if T is called so again after it had another name.
-const isExcepted = (before: Workbook, ops: readonly Op[], strays: ReadonlySet<string>): boolean =>
-  before.sheets.some(({ name }) => strays.has(name)) || ops.some((op) => 'set' in op && op.path[2] === 'name' && op.set === 'T');
+// that what was written when there was no such sheet does not know that it has come to mean one, nor does it go along with
+// the condition that it is in; and that 't!A5' becomes 'T!A5' if T is called so again after it had another name.
 const NAMES = ['S', 'T', 'Third', 'Missing'];
-const straysIn = ({ sheets }: Workbook, ops: readonly Op[]): string[] => {
-  const written = JSON.stringify(ops);
+const straysIn = ({ sheets }: Workbook, where: unknown): string[] => {
+  const written = JSON.stringify(where);
   return NAMES.filter((name) => !sheets.some((one) => one.name === name) && new RegExp(`\\b${name}[!:]`).test(written));
 };
+const isFound = ({ sheets }: Workbook, strays: ReadonlySet<string>): boolean => sheets.some(({ name }) => strays.has(name));
+const isExcepted = (before: Workbook, ops: readonly Op[], strays: ReadonlySet<string>): boolean =>
+  isFound(before, strays) || straysIn(before, before.sheets.map(({ conditions = [] }) => conditions)).length > 0 ||
+    ops.some((op) => 'set' in op && op.path[2] === 'name' && op.set === 'T');
 const saysReferences = (op: ChangeOp): boolean =>
   'cells' in op || ('key' in op && ['formula', 'ranges', 'range', 'array', 'source', 'cell'].includes(op.key)) ||
     ('insert' in op && op.object.endsWith('/formulas'));
@@ -275,7 +277,7 @@ test(`${RUNS} random sessions converge`, () => {
       const label = `seed ${seed}, step ${step}`;
       if (action < 6) {
         const ops = randomCommand(before, dice);
-        const compared = (hasLost(me) || before.sheets.some(({ name }) => NUMBER.test(name))) && ops.some(isStructural)
+        const compared = (hasLost(me) || isFound(before, strays) || before.sheets.some(({ name }) => NUMBER.test(name))) && ops.some(isStructural)
           ? withoutReferences
           : same;
         const { change, ops: done } = me.commit(ops);

@@ -344,7 +344,13 @@ export type TextDirection = 'horizontal' | 'down' | 'up' | 'eastAsian' | 'horizo
 
 // OpenDocument says where the text begins by what is above it: a header of at least that height, together with the gap
 // between it and the text, which stays however high the header becomes.
-export interface HeaderRoom { readonly least: number; readonly gap: number; readonly exact?: boolean } // exact: it never becomes higher
+export interface HeaderRoom {
+  readonly least: number;
+  readonly gap: number;
+  readonly exact?: boolean;                // it never becomes higher
+  readonly borders?: Partial<Record<'top' | 'bottom' | 'left' | 'right', BorderLine>>; // around it, within that height, with `space` inside them
+  readonly fill?: Color;
+}
 export type PageMargins = Pick<SectionProps, 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'headerDistance' | 'footerDistance' | 'headerRoom' | 'footerRoom'>;
 export interface SectionProps {
   readonly start?: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage' | 'nextColumn';
@@ -516,6 +522,7 @@ export interface Settings {
   readonly gutterAtTop?: boolean;
   readonly defaultTabSize: number;
   readonly trackChanges?: boolean;
+  readonly hidesChanges?: boolean;         // tracked changes are shown as if they were accepted
   readonly zoom?: number;
   // `before`, `after` and `word` are LibreOffice's: the letters that at least stay before a hyphen, go behind it, and have words that are divided.
   readonly hyphenation?: { readonly auto?: boolean; readonly zone?: number; readonly consecutive?: number; readonly caps?: boolean; readonly before?: number; readonly after?: number; readonly word?: number };
@@ -538,7 +545,8 @@ export interface Settings {
   readonly shrinkSpaces?: boolean;         // of justified lines, where one more word would nearly fit. Absent: as Word does by `compatibilityMode`
   readonly textRules?: 'writer';           // where lines end, and no room beside Hangul: as in LibreOffice Writer. Absent: as in Word
   readonly olderSpacing?: OlderSpacing;
-  readonly plainEastAsianLines?: boolean;  // lines in fonts of East Asia are as high as the fonts say. Absent: higher, as in Word
+  // Lines in fonts of East Asia are as high as the fonts say, or only in the grid, as in LibreOffice. Absent: higher, as in Word.
+  readonly plainEastAsianLines?: true | 'inGrid';
   readonly compatibility: Readonly<Record<string, string | boolean>>; // compatibilityMode and the flags of w:compat
   readonly extra?: string;
 }

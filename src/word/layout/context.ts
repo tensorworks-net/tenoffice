@@ -71,6 +71,7 @@ export class Context {
   readonly addsBelowBoxes: boolean;        // what a multiple of the line height adds to the last line of a paragraph is below its borders, as Writer has it
   readonly countsMargins: boolean;         // drawings have their margins also in a line and where they are aligned; and that with all the height of a paragraph, not with its top: Writer
   readonly spacesColumns: boolean;         // columns below other text all begin below the space above their first paragraph, and the space below their last one is below all: Writer
+  readonly spacesAfterBreaks: boolean;     // the space above a paragraph counts also at the top of a page or column that a break began
   readonly countsAcrossBreaks: boolean;    // after a page break the space above a paragraph is less by that below the last one, but in Writer
   readonly textGoesOnBeside: boolean;      // beside a floating table that is broken: else it is on the page with the last of it
   readonly keepsWordsOnPage: boolean;      // a line that ends in a divided word is not the last on a page
@@ -92,6 +93,7 @@ export class Context {
     this.narrowestGap = textRules === 'writer' ? NARROWEST_IN_WRITER : older ? NARROWEST_ONCE : NARROWEST;
     this.addsBelowBoxes = this.countsMargins = textRules === 'writer';
     this.spacesColumns = textRules === 'writer';
+    this.spacesAfterBreaks = older || this.spacesColumns;
     this.countsAcrossBreaks = !this.spacesColumns;
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
     this.pageless = source.options.pageless !== undefined;

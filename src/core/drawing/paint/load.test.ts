@@ -50,6 +50,15 @@ test('charts are found in groups, and diagrams need shapes of all kinds unless t
   expect(await loaded([{ type: 'diagram', shapes: [shape('rect')] }])).toEqual([]);
 });
 
+test('a diagram that is to be laid out needs a camera if the boxes of its style have edges', async () => {
+  const style = (inside: string) => ({ type: 'application/vnd.openxmlformats-officedocument.drawingml.diagramStyle+xml', data: new TextEncoder().encode(`<dgm:styleDef>${inside}</dgm:styleDef>`) });
+  const of = async (inside: string, more = {}): Promise<string[]> => Object.keys(await loadPainters({ ...made([{ type: 'diagram', ...more }]), media: { 1: style(inside) } })).sort();
+  const flat = '<dgm:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></dgm:scene3d><dgm:sp3d/>', solid = '<dgm:sp3d prstMaterial="plastic"><a:bevelT w="50800"/></dgm:sp3d>';
+  expect(await of(flat)).toEqual(['diagrams', 'presets']);
+  expect(await of(solid)).toEqual(['diagrams', 'presets', 'space']);
+  expect(await of(solid, { shapes: [shape('rect')] })).toEqual([]);
+});
+
 test('an embedded chart is a picture until it is edited, and has to be painted then', async () => {
   const chart = createChart('column', { series: [{ values: { values: [1] } }] }), object = { type: 'object', id: '1', ...shownBy(chart) };
   expect(await loaded([object])).toEqual([]);

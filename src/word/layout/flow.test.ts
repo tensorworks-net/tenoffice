@@ -4,7 +4,7 @@ import { PAGE_BREAK, COLUMN_BREAK, paragraph, richText, run } from '../../core/t
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { Settings } from '../model.ts';
 import type { WordLayoutOptions } from './layout.ts';
-import { bodiesOf, lay, textsOf, wordDocument, type Parts } from './testing.ts';
+import { bodiesOf, lay, SECTION, textsOf, wordDocument, type Parts } from './testing.ts';
 
 const lines = (count: number, name = 'l'): string => Array.from({ length: count }, (_, i) => `${name}${i + 1}`).join('\v');
 const texts = (blocks: Parameters<typeof wordDocument>[0], parts?: Parts, options?: Partial<WordLayoutOptions>): string[][] =>
@@ -89,11 +89,13 @@ test('paragraphs of one style can leave out the space between them', () => {
     { styles })[0]).toEqual(['10,15 a', '10,25 b', '10,40 c']);
 });
 
-test('space above is dropped at the top of a page the text runs on to, not after a break', () => {
-  const next = paragraph('next', { spaceBefore: 7 });
-  expect(places([paragraph(lines(10)), next])[1]).toEqual(['10,10 next']);
-  expect(places([paragraph(`a${PAGE_BREAK}`), next])[1]).toEqual(['10,17 next']);
-  expect(places([paragraph('a'), paragraph('next', { spaceBefore: 7, pageBreakBefore: true })])[1]).toEqual(['10,17 next']);
+test('space above is dropped at the top of a page, in older documents not after a break', () => {
+  const next = paragraph('next', { spaceBefore: 7 }), second = (blocks: Parameters<typeof wordDocument>[0]) =>
+    ['15', '14'].map((mode) => places(blocks, { settings: { compatibility: { compatibilityMode: mode } } })[1]![0]);
+  expect(second([paragraph(lines(10)), next])).toEqual(['10,10 next', '10,10 next']);
+  expect(second([paragraph(`a${PAGE_BREAK}`), next])).toEqual(['10,10 next', '10,17 next']);
+  expect(second([paragraph('a'), paragraph('next', { spaceBefore: 7, pageBreakBefore: true })])).toEqual(['10,10 next', '10,17 next']);
+  expect(second([paragraph('a', { section: SECTION }), paragraph('next', { spaceBefore: 7, pageBreakBefore: true })])).toEqual(['10,17 next', '10,17 next']);
 });
 
 test('a page break ends the page in the middle of a paragraph', () => {
@@ -189,6 +191,9 @@ test('lines of documents from LibreOffice Writer follow its rules', () => {
   const fonts = fixedFonts(), high = (settings: object) => lay(wordDocument([paragraph('a'), paragraph('b')], { settings }),
     { fonts: { ...fonts, metrics: (...of) => ({ ...fonts.metrics(...of), wordGap: 3 }) } }).pages[0]!.bands[0]!.columns[0]!.blocks[1]!.y;
   expect([high({}), high({ plainEastAsianLines: true })]).toEqual([13, 10]);
+  const inGrid = (settings: object, props: object = {}) => lay(wordDocument([paragraph('a', props), paragraph('b', props)], { settings, section: { grid: { type: 'lines', linePitch: 12 } } }),
+    { fonts: { ...fonts, metrics: (...of) => ({ ...fonts.metrics(...of), wordGap: 3 }) } }).pages[0]!.bands[0]!.columns[0]!.blocks[1]!.y;
+  expect([inGrid({}), inGrid({ plainEastAsianLines: 'inGrid' }), inGrid({ plainEastAsianLines: 'inGrid' }, { snapToGrid: false })]).toEqual([24, 12, 13]);
 });
 
 test('punctuation of East Asia gives up room for a letter more if the document wants it', () => {

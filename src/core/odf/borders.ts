@@ -3,7 +3,7 @@
 import type { Color } from '../color.ts';
 import type { Line } from '../drawing/model.ts';
 import { entryOf, setEntry } from '../entries.ts';
-import type { BorderLine } from '../text/properties.ts';
+import type { BorderLine, BoxShadow } from '../text/properties.ts';
 import type { XmlElement } from '../package/xml.ts';
 import { color, complexColor, length, round, toLength, words, writeComplexColor, type Attributes } from './values.ts';
 
@@ -146,3 +146,12 @@ export function fromLine({ fill, width = 0.75, dash, compound }: Line): BorderLi
 
 export const BORDER_NAMES: readonly string[] = ['', ...SIDES.map((side) => `-${side}`)].flatMap((side) =>
   [`fo:border${side}`, `fo:padding${side}`, `style:border-line-width${side}`, `loext:border${side}-complex-color`]);
+
+// ---- shadows ----
+
+// '#808080 0.18cm 0.18cm', as paragraphs, text frames and cells have it
+export function readShadow(text: string): BoxShadow | undefined {
+  const parts = text.trim().split(/\s+/), [x, y] = parts.map(length).filter((value) => value !== undefined);
+  return x === undefined || y === undefined ? undefined : { color: parts.map(color).find((value) => value !== undefined) ?? { rgb: '808080' }, x, y };
+}
+export const writeShadow = ({ color: own, x, y }: BoxShadow, rgb: (color: Color) => string): string => `#${rgb(own).toLowerCase()} ${toLength(x)} ${toLength(y)}`;

@@ -16,10 +16,10 @@ export function paintPassage(presentation: Presentation, from: Slide | undefined
 }
 
 // A slide as it is when all of a step has played, or before the first one has begun: the same for every moment of the
-// passage, and so a group that is painted only once. Without a slide all is black.
+// passage, and so a group that is painted only once, cut at the edges of the slide. Without a slide all is black.
 const still = remember((presentation: Presentation, slide: Slide | undefined, step: number, environment: SlideEnvironment): Scene => {
-  const { width, height } = presentation, { steps } = slide ? stepsOf(presentation, slide)[0]! : { steps: [] }, last = Math.min(step, steps.length - 1);
-  const items = !slide ? [{ type: 'path', path: rectPath({ x: 0, y: 0, width, height }), fill: solid([0, 0, 0, 1]) } as const]
+  const { width, height } = presentation, page = rectPath({ x: 0, y: 0, width, height }), { steps } = slide ? stepsOf(presentation, slide)[0]! : { steps: [] }, last = Math.min(step, steps.length - 1);
+  const items = !slide ? [{ type: 'path', path: page, fill: solid([0, 0, 0, 1]) } as const]
     : paintSlideAt(presentation, slide, last, step ? steps[last]!.seconds : 0, environment);
-  return [{ type: 'group', items }];
+  return [{ type: 'group', items, clip: page }];
 });

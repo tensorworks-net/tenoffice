@@ -4,6 +4,7 @@ import { pick, type Dice } from '../../../test/dice.ts';
 import { caret, isCaret, mapSelection, select, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { Editor } from '../../core/edit/editor.ts';
 import { equal } from '../../core/equal.ts';
+import { entryOf } from '../../core/entries.ts';
 import { embedded, isParagraph, isRichText, locate, paragraph, richText, run, textLength, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { ControlStart, FieldStart, Note, Ruby, Table, WordDocument } from '../model.ts';
 import * as whole from './document/index.ts';
@@ -209,7 +210,7 @@ export function wrongWith(name: string, document: WordDocument, selection: TextS
     return value;
   };
   try {
-    const command = COMMANDS[name]!(document, selection, roll), recorded = tracked(document, selection, command, { author: 'A', date: '2024-01-01T00:00:00Z' }), editor = new Editor<WordDocument, TextSelection>(document, { fits });
+    const command = entryOf(COMMANDS, name)!(document, selection, roll), recorded = tracked(document, selection, command, { author: 'A', date: '2024-01-01T00:00:00Z' }), editor = new Editor<WordDocument, TextSelection>(document, { fits });
     const meant = check('done', applyAll(document, command.ops), command.selection), after = check('recorded', applyAll(document, recorded.ops), recorded.selection);
     editor.apply(command.ops);
     if (!equal(editor.document, meant)) wrong.push('an editor makes something else of it');

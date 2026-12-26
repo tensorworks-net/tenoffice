@@ -66,6 +66,7 @@ class InlineParser {
   #at = 0;
   #ticks: Map<number, number> | undefined; // where the last run of so many backticks is
   readonly #never = new Set<string>();     // ends that are not in the rest of the text
+  #formulaEnd = -1;
 
   constructor(text: string, options: InlineOptions) {
     [this.#text, this.#options] = [text, options];
@@ -162,18 +163,26 @@ class InlineParser {
     const text = this.#text, from = this.#at, isDisplay = text[from + 1] === '$', isQuoted = !isDisplay && text[from + 1] === '`', mark = isDisplay ? '$$' : isQuoted ? '`$' : '$', start = from + (isDisplay || isQuoted ? 2 : 1);
     if (!isDisplay && !isQuoted && (/^(?:\s|$)/.test(text.slice(start, start + 1)) || /[\p{L}\p{N}$]/u.test(text[from - 1] ?? ''))) return false;
     if (this.#never.has(mark)) return false;
-    let end = start;
-    for (;;) {
-      end = text.indexOf(mark, end + 1);
-      if (end < 0) { this.#never.add(mark); return false; }
-      if (isQuoted || isDisplay || (!/[\s\\]/.test(text[end - 1]!) && !/[\p{L}\p{N}$]/u.test(text[end + 1] ?? ''))) break;
-      if (end - start > MOST_FORMULA) return false;
-    }
+    const end = isDisplay || isQuoted ? text.indexOf(mark, start + 1) : this.#endOfFormula(start + 1);
+    if (end < 0) { this.#never.add(mark); return false; }
+    if (mark === '$' && end - start > MOST_FORMULA) return false;
     const latex = text.slice(start, end);
     if (!latex.trim()) return false;
     this.#html(formula(latex, isDisplay), latex);
     this.#at = end + mark.length;
     return true;
+  }
+
+  // The next '$' that can end a formula. It is the same for all that begin before it, and looked for once.
+  #endOfFormula(from: number): number {
+    const text = this.#text;
+    if (this.#formulaEnd < from) {
+      this.#formulaEnd = text.indexOf('$', from);
+      while (this.#formulaEnd >= 0 && (/[\s\\]/.test(text[this.#formulaEnd - 1]!) || /[\p{L}\p{N}$]/u.test(text[this.#formulaEnd + 1] ?? ''))) {
+        this.#formulaEnd = text.indexOf('$', this.#formulaEnd + 1);
+      }
+    }
+    return this.#formulaEnd;
   }
 
   #angle(): boolean {

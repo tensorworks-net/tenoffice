@@ -16,7 +16,8 @@ import { accessPage } from '../../src/word/layout/access/index.ts';
 import { type OpenedDocument, pagesOf } from '../documents.ts';
 import { canvas, decodeImage, fonts, fontsOf, newCanvas, paintOptions } from '../environment.ts';
 import type { Pixels } from './pictures.ts';
-import { asInLibreOffice } from './as-in-libreoffice.ts';
+import type { WordDocument } from '../../src/word/model.ts';
+import { asInLibreOffice, linesAsInLibreOffice } from './as-in-libreoffice.ts';
 import { labHyphens } from '../fonts/hyphens.ts';
 import { againstWord } from './reference.ts';
 import { heldAt, withPresent } from './moment.ts';
@@ -45,6 +46,7 @@ async function laidOut(opened: OpenedDocument, most: number, { likeLibreOffice, 
   const pages: Page[] = [], own = fontsOf(opened.document), environment = { fonts: own, fileName: `doc.${opened.format}`, ...(againstWord() && { hyphenate: (hyphens ??= labHyphens()) }), ...more };
   const like = likeLibreOffice && opened.app === 'sheets', paper = like ? SCREEN : undefined;
   if (like) opened = { ...opened, document: asInLibreOffice(opened.document as Workbook, own, opened.format) };
+  if (likeLibreOffice && opened.app === 'word' && !againstWord()) opened = { ...opened, document: linesAsInLibreOffice(opened.document as WordDocument) };
   for (const page of await pagesOf(opened, { ...environment, paper, access: tagged ? READERS[opened.app] : undefined } as PageEnvironment)) {
     pages.push(page);
     ofPages.set(page, own);

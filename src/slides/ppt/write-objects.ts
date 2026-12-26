@@ -68,7 +68,7 @@ export class ObjectWriter {
     const slide = !url && anchor !== undefined ? this.#context.slide(anchor) : undefined;
     if (slide) return write(ACTION.link, { reference: this.#link({ location: `${slide.number},${slide.position},Slide ${slide.position}`, friendly: `Slide ${slide.position}` }, link.tooltip), to: TO.slide });
     if (!url && anchor === undefined) return undefined;
-    const [target = '', ...rest] = (url ?? '').split('#'), location = url === undefined ? anchor : rest.length ? rest.join('#') : undefined;
+    const [target = '', ...rest] = url?.startsWith('#') ? [url] : (url ?? '').split('#'), location = url === undefined ? anchor : rest.length ? rest.join('#') : undefined;
     const to = action.startsWith('ppaction://hlinkpres') ? TO.presentation : action.startsWith('ppaction://hlinkfile') ? TO.file : TO.url;
     return write(ACTION.link, { reference: this.#link({ ...(target && { target: pathOf(target) }), ...(location !== undefined && { location }), friendly: url ?? anchor! }, link.tooltip), to });
   }

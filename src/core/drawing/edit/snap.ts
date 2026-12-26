@@ -11,6 +11,7 @@ export interface SnapLine {
   readonly to: number;
 }
 
+// A distance that there is twice: between two boxes, or how large one is.
 export interface SnapGap {
   readonly axis: Axis;                     // 'x': a distance sideways
   readonly from: number;
@@ -31,6 +32,7 @@ export interface SnapOptions {
   readonly grid?: number;                  // where nothing else is near
   readonly tolerance?: number;             // in points on the page: divide by the zoom
   readonly edges?: { readonly x?: readonly number[]; readonly y?: readonly number[] }; // which parts of the box may snap: 0 its start, 0.5 its middle, 1 its end. When resizing, only the side that moves
+  readonly sizes?: boolean;                // where one edge snaps, the box can become as large as another too
 }
 
 const EXTENT = { x: 'width', y: 'height' } as const, OTHER = { x: 'y', y: 'x' } as const;
@@ -40,12 +42,9 @@ const at = (rect: Rect, axis: Axis, share: number): number => rect[axis] + rect[
 
 export function snap(box: Rect, others: readonly Rect[], options: SnapOptions = {}): Snap {
   const dx = nearest(box, others, 'x', options), dy = nearest(box, others, 'y', options);
-  const placed = { ...box, x: box.x + dx, y: box.y + dy };
-  return {
-    dx, dy,
-    lines: [...linesOn('x', placed, others, options), ...linesOn('y', placed, others, options)],
-    gaps: [...gapsOn('x', placed, others, options), ...gapsOn('y', placed, others, options)],
-  };
+  const placed = { ...box, x: box.x + dx, y: box.y + dy }, sized = options.sizes ? { ...box, ...pulled(box, 'x', dx, options), ...pulled(box, 'y', dy, options) } : undefined;
+  const gaps = (axis: Axis): SnapGap[] => (sized ? sizesOn(axis, sized, others, options) : gapsOn(axis, placed, others, options));
+  return { dx, dy, lines: [...linesOn('x', placed, others, options), ...linesOn('y', placed, others, options)], gaps: [...gaps('x'), ...gaps('y')] };
 }
 
 // ---- how far ----
@@ -56,10 +55,11 @@ function nearest(box: Rect, others: readonly Rect[], axis: Axis, options: SnapOp
   const offer = (by: number): void => {
     if (Math.abs(by) < Math.abs(best)) best = by;
   };
-  const places = shares.map((share) => at(box, axis, share)), extent = EXTENT[axis];
+  const places = shares.map((share) => at(box, axis, share)), extent = EXTENT[axis], side = sideOf(axis, options);
   for (const other of options.within ? [...others, options.within] : others) {
     const start = other[axis], size = other[extent];
     for (const place of places) { offer(start - place); offer(start + size / 2 - place); offer(start + size - place); }
+    if (side && size && other !== options.within) offer(side * (size - box[extent]));
   }
   for (const guide of guidesOn(axis, options)) for (const place of places) offer(guide - place);
   if (!edges) for (const gap of evenPlaces(box, others, axis)) offer(gap - box[axis]);
@@ -70,6 +70,29 @@ function nearest(box: Rect, others: readonly Rect[], axis: Axis, options: SnapOp
 }
 
 const guidesOn = (axis: Axis, { guides = [] }: SnapOptions): number[] => guides.flatMap((guide) => ((guide.direction === 'vertical') === (axis === 'x') ? guide.at : []));
+
+// ---- the same sizes ----
+
+// Which way the one edge that may snap leads out of the box, if its size is to be looked at.
+function sideOf(axis: Axis, { sizes, edges }: SnapOptions): 1 | -1 | undefined {
+  const [share, more] = edges?.[axis] ?? [];
+  return sizes && more === undefined && (share === 0 || share === 1) ? (share ? 1 : -1) : undefined;
+}
+
+// The box with that edge moved.
+function pulled(box: Rect, axis: Axis, by: number, options: SnapOptions): Partial<Rect> {
+  const side = sideOf(axis, options), extent = EXTENT[axis];
+  return side ? { [axis]: side > 0 ? box[axis] : box[axis] + by, [extent]: box[extent] + side * by } : {};
+}
+
+// How large the box is and the nearest of those that are as large.
+function sizesOn(axis: Axis, box: Rect, others: readonly Rect[], options: SnapOptions): SnapGap[] {
+  const extent = EXTENT[axis], across = OTHER[axis];
+  if (!sideOf(axis, options)) return [];
+  const away = (other: Rect): number => Math.hypot(at(other, 'x', 0.5) - at(box, 'x', 0.5), at(other, 'y', 0.5) - at(box, 'y', 0.5));
+  const nearest = others.filter((other) => same(other[extent], box[extent])).reduce<Rect | undefined>((best, other) => (best && away(best) <= away(other) ? best : other), undefined);
+  return nearest ? [nearest, box].map((one) => ({ axis, from: one[axis], to: end(one, axis), at: at(one, across, 0.5) })) : [];
+}
 
 // ---- the same distances ----
 

@@ -10,8 +10,8 @@ import { equal } from '../../core/equal.ts';
 import { append } from '../../core/lists.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';
-import type { Anchor, AnchorPosition, ClearingBreak, Comment, CommentStart, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, RawEmbed, Ruby, WordEmbed } from '../model.ts';
-import { formatNumber, resolveRun, withLetters } from '../resolve/index.ts';
+import type { Anchor, AnchorPosition, ClearingBreak, Comment, CommentStart, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, RawEmbed, Ruby, WordDocument, WordEmbed } from '../model.ts';
+import { formatNumber, resolveParagraph, resolveRun, withLetters } from '../resolve/index.ts';
 import { linkOf } from '../fields/instruction.ts';
 import { inLengths } from '../layout/anchors.ts';
 import { keptFree } from '../layout/obstacles.ts';
@@ -181,7 +181,7 @@ export class InlineWriter {
 
   #note(note: Note, props: CharacterProps): XmlNode[] {
     const { shared, changes } = this.#target, { type, content, mark } = note, count = shared.count(type), settings = shared.document.settings[type === 'footnote' ? 'footnotes' : 'endnotes'], start = (settings?.start ?? 1) - 1;
-    const label = mark === undefined ? formatNumber(start + count, settings?.format ?? (type === 'footnote' ? 'decimal' : 'lowerRoman')) : mark, body = changes.aside(() => this.#story(withoutMark(content, mark), { ...this.#target, marks: { open: 0 } }));
+    const label = mark === undefined ? formatNumber(start + count, settings?.format ?? (type === 'footnote' ? 'decimal' : 'lowerRoman')) : mark, body = changes.aside(() => this.#story(withoutMark(content, mark, shared.document), { ...this.#target, marks: { open: 0 } }));
     const element = xml('text:note', { 'text:id': shared.noteIds.get(note), 'text:note-class': type }, xml('text:note-citation', { 'text:label': mark || undefined }, label), xml('text:note-body', null, body));
     // The style of its number is said once for all of them.
     return props.style !== undefined && props.style === shared.noteStyles[type].anchor ? this.#styled([element], without(props, 'style')) : this.#styled([element], props);
@@ -272,10 +272,13 @@ function flatten(instruction: string): string {
   return text.replace(/[\x13-\x15]/g, '');
 }
 
-// The number at the start of a note is shown there anyway.
-function withoutMark({ blocks }: RichText, label: string | undefined): RichText {
+// The number at the start of a note is shown there anyway, and in a first line that hangs also the room up to the others.
+function withoutMark({ blocks }: RichText, label: string | undefined, document: WordDocument): RichText {
   const [first, ...others] = blocks;
   if (!isParagraph(first)) return { blocks };
   const at = first.content.findIndex(({ embed, text }) => embed?.type === 'noteMark' || (label && text === label));
-  return at < 0 || first.content.slice(0, at).some(({ text }) => text?.trim()) ? { blocks } : { blocks: [{ ...first, content: first.content.toSpliced(at, 1) }, ...others] };
+  if (at < 0 || first.content.slice(0, at).some(({ text }) => text?.trim())) return { blocks };
+  const after = first.content.slice(at + 1), [next, ...more] = after, tabbed = next?.text?.startsWith('\t') && (resolveParagraph(document, first.props).props.indentFirst ?? 0) < 0 ? next : undefined;
+  const rest = tabbed ? [...(tabbed.text!.length > 1 ? [{ ...tabbed, text: tabbed.text!.slice(1) }] : []), ...more] : after;
+  return { blocks: [{ ...first, content: [...first.content.slice(0, at), ...rest] }, ...others] };
 }

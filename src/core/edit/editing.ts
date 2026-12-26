@@ -183,7 +183,10 @@ function keep(value: unknown, subject: Keeper): unknown {
   if (typeof value !== 'object' || value === null) return value;
   if ('path' in value && Array.isArray(value.path)) {
     const { path, offset, ...rest } = value as PlaceIn;
-    return { anchor: subject.anchor(value as PlaceIn), rest: keep(rest, subject) };
+    let anchor: unknown = null;
+    // A command may be mistaken about where the selection is after it. What it did has to be told all the same.
+    try { anchor = subject.anchor(value as PlaceIn); } catch { /* it is gone, then */ }
+    return { anchor, rest: keep(rest, subject) };
   }
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, keep(inner, subject)]));
 }
@@ -196,7 +199,7 @@ function restore<S>(kept: unknown, subject: Keeper): S | undefined {
     if (typeof value !== 'object' || value === null) return value;
     if ('anchor' in value && 'rest' in value) {
       const { anchor, rest } = value as Kept;
-      const place = subject.place(anchor);
+      const place = anchor === null ? undefined : subject.place(anchor);
       if (!place) lost = true;
       return { ...(visit(rest) as object), ...place };
     }

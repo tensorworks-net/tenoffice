@@ -16,7 +16,8 @@ import type { BlockFormat, PageFacts, ParagraphBorders, ParagraphFormat, Story, 
 import type { NoteArea, NoteReference } from './notes.ts';
 import { aroundDrawing, grown, Obstacles, type Obstacle } from './obstacles.ts';
 import { tableLines } from './borders.ts';
-import { isVisible, thicknessOf } from '../../core/text/strokes.ts';
+import { isVisible, roomOfBorder, thicknessOf } from '../../core/text/strokes.ts';
+import { shadowOf } from './paragraph.ts';
 import { isKeptWithNext, layTable, notesInRow } from './tables.ts';
 import { placeTogether } from './together.ts';
 import type { BlockFragment, Cursor, FloatFragment, ParagraphFragment, RowFragment, StoryFragment } from './types.ts';
@@ -58,7 +59,7 @@ export interface Above {
 }
 // What a paragraph means for the one after it.
 export type LowerEdge = Pick<ParagraphFormat, 'style' | 'borders' | 'shading' | 'frame' | 'automaticAfter'> & {
-  readonly props: Pick<ParagraphFormat['props'], 'contextualSpacing' | 'list' | 'indentStart' | 'indentEnd' | 'indentFirst'> };
+  readonly props: Pick<ParagraphFormat['props'], 'contextualSpacing' | 'list' | 'boxShadow' | 'indentStart' | 'indentEnd' | 'indentFirst'> };
 
 export interface Flowed {
   readonly reach: number;                  // one beyond the last block that was looked at
@@ -323,8 +324,8 @@ class Flow {
     const following = index + 1 < this.#to ? this.#story.format(index + 1) : undefined;
     const joinsBelow = following?.kind === 'paragraph' && joined(format, following) && !this.#isSectionMark(index + 1, following);
     const gap = offset ? 0 : this.#gap(format, () => context.lines(text, width, 0).lines[0]!), top = this.#y + gap;
-    const above = offset ? 0 : joinsAbove ? roomBetween(this.#above.paragraph?.borders?.between, borders?.between) : thickness(borders?.top);
-    const below = joinsBelow ? 0 : thickness(borders?.bottom);
+    const shade = shadowOf(format.props), above = offset ? 0 : joinsAbove ? roomBetween(this.#above.paragraph?.borders?.between, borders?.between) : roomOfBorder(borders?.top) + shade.top;
+    const below = joinsBelow ? 0 : roomOfBorder(borders?.bottom) + shade.bottom;
     const textTop = top + above;
 
     let laid = this.#lines(format, text, offset, textTop), count = 0, stop: Stop | undefined;
@@ -374,11 +375,13 @@ class Flow {
     return this.#room.context.addsSpacing ? after + before : Math.max(after, before);
   }
 
+  // The space above a paragraph at the top of a page counts in a new section only, since Word 2013 no longer after a break
+  // (word-rules.docx P2a, P2b, word-rules2.docx Q2c).
   // The space between the paragraph before and this one: that below the one before, and what that above this one is more than
   // it. That is less also by a space below that is not there, as between paragraphs of the same style (word-rules2.docx Q1).
   #gap(format: ParagraphFormat, line: () => Line): number {
     const { above, spaceAbove, spaceTaken = 0, context } = this.#room, { paragraph: before, lines = 0, gone = 0 } = this.#above;
-    if (!this.#started && !above) return !context.olderSpacing.noneAtStart && (spaceAbove || format.props.pageBreakBefore) && !format.automaticBefore
+    if (!this.#started && !above) return !context.olderSpacing.noneAtStart && (spaceAbove || (format.props.pageBreakBefore && context.spacesAfterBreaks)) && !format.automaticBefore
       ? Math.max(format.before - spaceTaken, 0) : 0;
     if (!before) return this.#together(format.before);
     const alike = before.style === format.style, list = format.props.list?.id, items = list !== undefined && before.props.list?.id === list;
@@ -419,20 +422,21 @@ class Flow {
 
   // How many lines go in, up to which one, and what else ends them here. A line with nothing but a page break needs no
   // room, nor does the mark of a section break right after a table: no page is made for them.
-  // What a multiple of the line height or a grid adds below the last line on a page need not go in.
+  // What a multiple of the line height or a grid adds below the last line on a page need not go in, unless there are notes below
+  // (word-stops-text2.docx PB7e, word-stops-text3.docx PB7h).
   #fit(index: number, format: ParagraphFormat, { layout: { lines }, first, origin }: Lines, continued: boolean, textTop: number,
     below: number): { count: number; stop?: Stop } {
     const { notes, height, breaks, context } = this.#room, marks: number[] = [];
     let count = first;
     for (; count < lines.length; count++) {
-      const line = lines[count]!, ended = count === lines.length - 1 ? below : 0;
-      const bottom = textTop + line.top - origin + line.height + (ended || (this.#room.isCell ? 0 : -(line.added ?? 0)));
+      const line = lines[count]!, ended = count === lines.length - 1 ? below : 0, referred = notes ? this.#notesOn(index, format, line) : [];
+      const hanging = this.#room.isCell || notes?.isUsed || referred.length ? 0 : line.added ?? 0, bottom = textTop + line.top - origin + line.height + (ended || -hanging);
       marks.push(notes?.count ?? 0);
       const ending = breaks && breaksHere(line), afterTable = lines.length === 1 && this.#blocks.at(-1)?.type === 'table'
         && format.props.section !== undefined;
       const forced = count === first && (!this.#occupied || ((ending || afterTable) && onlyMark(line)));
       if (bottom > height + TOLERANCE && !forced) break;
-      if (notes && !notes.take(this.#notesOn(index, format, line), bottom, forced, count < 2 && index > this.#from.block && this.#keepsWithNext(index - 1))) break;
+      if (notes && !notes.take(referred, bottom, forced, count < 2 && index > this.#from.block && this.#keepsWithNext(index - 1))) break;
       if (ending) return { count: count + 1, stop: line.ends as Stop };
     }
     if (context.keepsWordsOnPage && count < lines.length) while (count > first && isDivided(lines[count - 1]!)) count--;
@@ -655,16 +659,14 @@ const isHollow = (drawing: Drawing): boolean => drawing.type === 'shape' && draw
 const DROP_CAP_SLACK = 2;
 const NARROW = 36; // beside a table that leaves less than this there is no text
 
-const thickness = (border: ParagraphBorders['top']): number => thicknessOf(border) + (border?.space ?? 0);
-
 // The line between two paragraphs is that of the upper one, with the space of either (word-stops-text.docx PB1).
 const roomBetween = (upper: ParagraphBorders['between'], lower: ParagraphBorders['between']): number =>
-  thicknessOf(upper) + Math.max(upper?.space ?? 0, lower?.space ?? 0);
+  roomOfBorder(upper) + Math.max((lower?.space ?? 0) - (upper?.space ?? 0), 0);
 
 // Paragraphs with the same borders around them and the same indents share one box.
 function joined(a: LowerEdge | undefined, b: ParagraphFormat): boolean {
   if (!a?.borders && !a?.shading) return false;
-  return equal({ ...a.borders, between: undefined }, { ...b.borders, between: undefined }) && equal(a.shading, b.shading) && (a.props.indentStart ?? 0) === (b.props.indentStart ?? 0) &&
+  return equal({ ...a.borders, between: undefined }, { ...b.borders, between: undefined }) && equal(a.shading, b.shading) && equal(a.props.boxShadow, b.props.boxShadow) && (a.props.indentStart ?? 0) === (b.props.indentStart ?? 0) &&
     (a.props.indentEnd ?? 0) === (b.props.indentEnd ?? 0)
       && Math.min(a.props.indentFirst ?? 0, 0) === Math.min(b.props.indentFirst ?? 0, 0) && equal(a.frame, b.frame);
 }

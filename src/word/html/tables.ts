@@ -171,9 +171,14 @@ function widthsOf(rows: readonly Row[], said: readonly (number | { readonly perc
   return { widths: widths.map((width) => Math.max(1, Math.round(width! * scale * 20) / 20)), isSaid };
 }
 const inside = (own: Style): number => (cssLength(own['padding-left']) ?? 0) + (cssLength(own['padding-right']) ?? 0);
+// Counted once: a table in a hundred others is asked for by each of them.
+const lettersIn = new WeakMap<XmlElement, number>();
 const letters = (element: XmlElement): number => {
-  let sum = 0;
+  let sum = lettersIn.get(element);
+  if (sum !== undefined) return sum;
+  sum = 0;
   for (const node of element.children) sum += typeof node === 'string' ? node.replace(/\s+/g, ' ').trim().length : 'name' in node ? letters(node) : 0;
+  lettersIn.set(element, sum);
   return sum;
 };
 

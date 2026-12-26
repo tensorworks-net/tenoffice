@@ -214,7 +214,9 @@ function openTable(node: TableNode, place: FormulaPlace | undefined): string {
       const range = parseRange(table.range);
       if (!range || (node.table === undefined ? index !== place!.sheet || !inRange(range, place!) : !sameName(table.name, node.table))) continue;
       const area = tableArea(node, table, { sheet: index, ...range }, place!.row);
-      return area ? openPlace(index === place!.sheet ? undefined : { sheet: name }, rangeName(area).replace(/[A-Z]+|\d+/g, '$$$&'), place) : '[.#REF!]';
+      // The row of the formula goes along with it.
+      const fixed = node.parts.includes('#This Row') ? /[A-Z]+/g : /[A-Z]+|\d+/g;
+      return area ? openPlace(index === place!.sheet ? undefined : { sheet: name }, rangeName(area).replace(fixed, '$$$&'), place) : '[.#REF!]';
     }
   }
   return place ? '[.#REF!]' : print({ ...node, before: '', after: '' });

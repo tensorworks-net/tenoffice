@@ -203,10 +203,11 @@ function toChart(
       const label = readTrendLabel(text, around, formatOf), { showEquation: _, showRSquared: _also, ...bare } = line;
       return label ? { ...line, label } : bare;
     });
-    const leads = ((inside(formats[one.group], C.Pie)?.data().skip(4).u16() ?? 0) & LEADER_LINES) !== 0;
+    const format = formats[one.group], leaders = format && linesOf(format, needs).leaderLines;
+    const leads = leaders || ((inside(format, C.Pie)?.data().skip(4).u16() ?? 0) & LEADER_LINES) !== 0;
     return [{
       ...rest, plot: plot.id, ...(points.length && { points: Object.fromEntries(points) }), ...(trends && { trendlines: trends }),
-      ...(all && { labels: { ...all, ...(leads && { leaderLines: {} }) } }),
+      ...(all && { labels: { ...all, ...(leads && { leaderLines: leaders ?? {} }) } }),
     }];
   });
   for (const text of texts) {
@@ -341,21 +342,26 @@ function entriesOf(all: readonly Node[], needs: TextNeeds): Pick<NonNullable<Cha
 const stacking = (flags: number): Plot['grouping'] => (flags & 2 ? 'percentStacked' : flags & 1 ? 'stacked' : 'standard');
 export const SPLITS = ['position', 'value', 'percent', 'custom'] as const;
 
+// How the lines of a plot look that has them, by which they are.
+const LINES = ['dropLines', 'highLowLines', 'seriesLines', 'leaderLines'] as const;
+function linesOf(node: Node, needs: TextNeeds): Partial<Record<(typeof LINES)[number], ChartLook>> {
+  const found = node.children.flatMap((one, i) => {
+    const next = node.children[i + 1], name = one.type === C.CrtLine ? LINES[one.data().u16()] : undefined;
+    if (!name) return [];
+    const line = next?.type === C.LineFormat ? readLine(next, THIN, needs) : undefined;
+    return [[name, newerLook(node, needs.newer, PLOT_LOOKS[name]) ?? (line ? { line } : {})] as const];
+  });
+  return Object.fromEntries(found);
+}
+
 function readPlot(node: Node, id: string, ids: readonly string[], needs: TextNeeds): Plot | undefined {
   const found = node.children.find(({ type }) => PLOTS[type]), read = found && PLOTS[found.type]!(found.data(), node);
   const threeD = inside(node, C.Chart3d);
   if (!read) return undefined;
-  const lines: Record<number, ChartLook> = {}, varied = (node.data().skip(16).u16() & 1) !== 0;
+  const { leaderLines: _, ...lines } = linesOf(node, needs), varied = (node.data().skip(16).u16() & 1) !== 0;
   const [up, down] = allInside(node, C.DropBar), whole = inside(node, C.DataFormat);
-  node.children.forEach((one, i) => {
-    const next = node.children[i + 1];
-    if (one.type !== C.CrtLine) return;
-    const line = next?.type === C.LineFormat ? readLine(next, THIN, needs) : undefined;
-    lines[one.data().u16()] = line ? { line } : {};
-  });
   const isPie = read.type === 'pie' || read.type === 'doughnut' || read.type === 'ofPie', shape = readShape(whole);
-  const newerOf = (what: keyof typeof PLOT_LOOKS): ChartLook | undefined => newerLook(node, needs.newer, PLOT_LOOKS[what]);
-  const isStock = read.type === 'line' && lines[1] && !lines[0];
+  const isStock = read.type === 'line' && lines.highLowLines && !lines.dropLines;
   const isFlat = threeD && threeD.data().skip(2).i16() === 90 && threeD.data().skip(4).i16() === 0; // seen from above
   const three = threeD?.data(), gapDepth = three?.skip(10).u16(), isClustered = ((three?.u16() ?? 0) & 2) !== 0;
   return {
@@ -364,10 +370,7 @@ function readPlot(node: Node, id: string, ids: readonly string[], needs: TextNee
     ...(read.type === 'surface' && !read.wireframe && !needs.newer && { bands: bandsOf(needs.color) }), ...(!isPie && { axes: ids }),
     ...(read.type === 'bar' && read.grouping === 'standard' && (!threeD || isClustered) && { grouping: 'clustered' as const }),
     ...(threeD && gapDepth !== undefined && gapDepth !== 150 && { gapDepth }),
-    ...(varied && { varyColors: true }), ...(shape && { shape }), ...(isStock && { type: 'line' as const }),
-    ...(lines[0] && { dropLines: newerOf('dropLines') ?? lines[0] }),
-    ...(lines[1] && { highLowLines: newerOf('highLowLines') ?? lines[1] }),
-    ...(lines[2] && { seriesLines: newerOf('seriesLines') ?? lines[2] }),
+    ...(varied && { varyColors: true }), ...(shape && { shape }), ...(isStock && { type: 'line' as const }), ...lines,
     ...(up && {
       upDownBars: {
         gapWidth: up.data().i16(), up: readLook(up, needs, BOX), ...(down && { down: readLook(down, needs, BLACK_BOX) }),

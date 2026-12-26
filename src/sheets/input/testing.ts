@@ -1,12 +1,13 @@
 // Somebody at a sheet, for tests of what keys, the pointer and the clipboard do.
 import type { Clipboard, Commands, Goal, Input, Pointer, Press } from '../../core/text/edit/input/index.ts';
+import type { Painters } from '../../core/drawing/paint/load.ts';
 import { editWorkbook } from '../edit/index.ts';
 import { select, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
 import { Calculation } from '../formula/calculation.ts';
 import { cellRect } from '../layout/geometry.ts';
 import { fillHandleRect } from '../layout/hit.ts';
 import { visibleParts, windowOf } from '../layout/panes.ts';
-import { environment, workbookOf, type SheetInput as SheetProps } from '../layout/testing.ts';
+import { environment as ENVIRONMENT, workbookOf, type SheetInput as SheetProps } from '../layout/testing.ts';
 import type { Workbook } from '../model.ts';
 import { parseCell, parseRange } from '../refs.ts';
 import * as actions from './actions.ts';
@@ -15,10 +16,11 @@ import { SheetInput } from './index.ts';
 import type { WorkbookSelection } from './selection.ts';
 import { SheetState, type SheetInputOptions } from './state.ts';
 
-type SitOptions = Partial<Pick<SheetInputOptions, 'context' | 'hit' | 'completes'>>;
+type SitOptions = Partial<Pick<SheetInputOptions, 'context' | 'hit' | 'completes'>> & { readonly painters?: Painters };
 
 // Somebody at a sheet: each call does what a key or the button would, and what comes of it is kept.
-export function sit(sheets: SheetProps | readonly SheetProps[] = {}, at = 'A1', { context, ...other }: SitOptions = {}) {
+export function sit(sheets: SheetProps | readonly SheetProps[] = {}, at = 'A1', { context, painters, ...other }: SitOptions = {}) {
+  const environment = { ...ENVIRONMENT, ...painters };
   const start = workbookOf(sheets), editor = editWorkbook<WorkbookSelection>(start), calculation = new Calculation(start);
   calculation.calculate();
   editor.on(({ document, ops }) => { calculation.update(document, ops); calculation.calculate(); });
@@ -60,13 +62,13 @@ export function sit(sheets: SheetProps | readonly SheetProps[] = {}, at = 'A1', 
     does: (input: Input) => done(commands.input(editor.document, editor.selection!, input)),
     enter: () => done(commands.input(editor.document, editor.selection!, { does: 'enter' })),
     // From one place to others, and let go of at the last. A place is a cell, or a point.
-    drag(places: readonly (string | readonly [number, number])[], { clicks = 1, step, ...keys }: { readonly clicks?: number; readonly step?: () => void; readonly shiftKey?: boolean; readonly ctrlKey?: boolean } = {}) {
+    drag(places: readonly (string | readonly [number, number])[], { clicks = 1, step, touch, ...keys }: { readonly clicks?: number; readonly touch?: Pointer<unknown>['touch']; readonly step?: () => void; readonly shiftKey?: boolean; readonly ctrlKey?: boolean } = {}) {
       const before = editor.selection, eventAt = (place: string | readonly [number, number]): MouseEvent => {
         const [clientX, clientY] = typeof place === 'string' ? middle(place) : place;
         return { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, clientX, clientY, ...keys } as MouseEvent;
       };
       const down = eventAt(places[0]!), tell = (place: string | readonly [number, number], phase: Pointer<WorkbookSelection>['phase']): void => {
-        done(commands.point(editor.document, editor.selection!, { event: eventAt(place), phase, clicks, down, before }));
+        done(commands.point(editor.document, editor.selection!, { event: eventAt(place), phase, clicks, down, before, ...(touch && { touch }) }));
         step?.();
       };
       tell(places[0]!, 'down');
@@ -74,6 +76,12 @@ export function sit(sheets: SheetProps | readonly SheetProps[] = {}, at = 'A1', 
       tell(places.at(-1)!, 'up');
     },
     middle,
+    grabs: ([clientX, clientY]: readonly [number, number]) => commands.grabs(editor.document, editor.selection, { clientX, clientY } as MouseEvent), // by a finger
+    pinch(from: readonly (readonly [number, number])[], to: readonly (readonly [number, number])[]): boolean {
+      const pair = (places: typeof from) => places.map(([clientX, clientY]) => ({ clientX, clientY })) as unknown as readonly [MouseEvent, MouseEvent];
+      return ([['down', from], ['drag', to], ['up', to]] as const).every(([phase, now]) => done(commands.pinch(editor.document, editor.selection, { phase, from: pair(from), to: pair(now) })));
+    },
+    leave: () => done(commands.cancel(editor.document, editor.selection)), // something else has come between
     handle: (range: string): readonly [number, number] => { const { x, y, width, height } = fillHandleRect(rectOf(range)); return [x + width / 2, y + height / 2]; },
     edge: (range: string, side: 'left' | 'right' = 'left'): readonly [number, number] => { const { x, y, width, height } = rectOf(range); return [side === 'left' ? x : x + width, y + height / 4]; }, // by the first row
     change: (command: (workbook: Workbook) => SheetCommand) => { // by somebody else

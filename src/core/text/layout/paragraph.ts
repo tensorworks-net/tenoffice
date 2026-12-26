@@ -5,6 +5,7 @@ import { symbolText } from '../../fonts/symbols.ts';
 import type { Fragment, LayoutOptions, LayoutParagraph, Line, ParagraphLayout } from '../layout.ts';
 import type { TabStop } from '../properties.ts';
 import { visualOrder } from '../unicode/bidi.ts';
+import { roomOfBorder } from '../strokes.ts';
 import { analyze, frameOf, hangs as hangsAtEnd, hasEmphasis, type Analysis, type Item, type Piece } from './analyze.ts';
 import { Filler, TOLERANCE, type Cursor, type Filled, type Placed } from './fill.ts';
 import { fontExtent, isWords, lineBox, type Extent, type LineBox } from './height.ts';
@@ -160,12 +161,12 @@ class ParagraphLayouter {
       text = label.text && symbols ? symbolText(symbols, label.text) : label.text;
     const { font, options: features } = settingOf(style), shape = symbols && label.text ? symbolShape(symbols, label.text) : undefined;
     const letters = labelText(text ?? '', style, this.paragraph, fonts), width = label.width ?? (shape ? shape.width * font.size : letters.fragment.width);
-    const x = label.align === 'end' ? start - width : label.align === 'center' ? start - width / 2 : start;
+    const frame = roomOfBorder(style.border), x = frame + (label.align === 'end' ? start - width - 2 * frame : label.align === 'center' ? start - width / 2 - frame : start), right = x + width + frame;
     const extents = letters.heights.map((metrics) => fontExtent(metrics, this.mode)), extent = label.height !== undefined ? { ascent: label.height, descent: 0 }
       : { ascent: Math.max(...extents.map(({ ascent }) => ascent)), descent: Math.max(...extents.map(({ descent }) => descent)) };
     const common = { start: 0, end: 0, style };
     const placements: Placement[] = [{
-      x, end: x + width, extent,
+      x, end: right, extent,
       part: {
         fragment: {
           ...common, kind: 'label', ...(label.image !== undefined ? { image: label.image } : letters.fragment), width,
@@ -175,7 +176,7 @@ class ParagraphLayouter {
         level: this.analysis.baseLevel, extent, raise: style.shift?.raise ?? 0,
       },
     }];
-    let end = x + width;
+    let end = right;
     if (label.distance !== undefined) end = Math.max(end + label.distance, this.paragraph.indentStart ?? 0);
     else if (label.follow === 'space') end += fonts.width(' ', font, features);
     else if (label.follow !== 'nothing') {
@@ -183,8 +184,8 @@ class ParagraphLayouter {
         ? { at: this.paragraph.indentStart ?? 0 } : this.filler.stopAfter(end);
       if (stop.at > end && stop.at <= limit) end = stop.at;
     }
-    if (end > x + width) placements.push({ x: x + width, end, extent: NOTHING,
-      part: { fragment: { ...common, kind: 'label', width: end - x - width }, level: this.analysis.baseLevel, extent: NOTHING,
+    if (end > right) placements.push({ x: right, end, extent: NOTHING,
+      part: { fragment: { ...common, kind: 'label', width: end - right }, level: this.analysis.baseLevel, extent: NOTHING,
       raise: 0 } });
     return placements;
   }
@@ -212,7 +213,7 @@ class ParagraphLayouter {
         const extent = extentOf(item, this.mode), { shift, smallCapitals } = item.style, onSlide = shift !== undefined && this.mode === 'slides',
           frame = frameOf(item);
         if (item.kind === 'object') isText = false;
-        if (item.kind === 'text' && hasEmphasis(item)) marked.add(item.style.emphasis === 'underDot' ? 'below' : 'above');
+        if (item.kind === 'text' && hasEmphasis(item.style)) marked.add(item.style.emphasis === 'underDot' ? 'below' : 'above');
         if (item.kind === 'object') add(extent, raiseOf(item, extent), fontExtent(item.metrics, this.mode), 0, frame);
         // Superscript and subscript leave the line as high as it was: letters count at their full size and on the baseline, in
         // Word, with small capitals (word-run-formatting.docx RF1 to RF4), and on slides, where PowerPoint's boxes are no higher
@@ -225,9 +226,15 @@ class ParagraphLayouter {
       }
     }
     if (!some) add(fontExtent((inWord && this.breakOf(segments)) || this.analysis.mark, this.mode));
-    // A bullet that is larger than the text only makes its line higher in Word and Writer, in Word only above the baseline
-    // (word-stops-text.docx PB5a).
-    if (this.mode !== 'slides' && this.mode !== 'cells') for (const { extent, part } of label) if (extent !== NOTHING) add(inWord ? { ...extent, descent: 0 } : extent, part.raise);
+    // A bullet that is larger than the text only makes its line higher in Word and Writer, in Word only above the baseline, and a
+    // multiple of the line height is not of it (word-stops-text.docx PB5a, word-stops-lists.docx LI4 and LI5).
+    if (this.mode !== 'slides' && this.mode !== 'cells') for (const { extent, part: { raise, fragment: { style } } } of label) {
+      if (extent === NOTHING) continue;
+      const frame = roomOfBorder(style.border);
+      if (inWord) add({ ascent: extent.ascent, descent: frame && Math.min(extent.descent, descent) }, raise, NOTHING, 0, frame);
+      else add(extent, raise, extent, raise, frame);
+      if (hasEmphasis(style)) marked.add(style.emphasis === 'underDot' ? 'below' : 'above');
+    }
     // Letters that do not stand on one baseline need only as much room as the highest of them. On slides they never need more,
     // though each font divides it differently: the tables that PowerPoint made higher for their text say so (table-rows.ts).
     if (!ON_BASELINE.has(this.paragraph.verticalAlign ?? 'auto') || (isText && this.mode === 'slides')) descent = Math.max(0, highest - ascent);
@@ -448,7 +455,7 @@ function raiseOf({ kind, style: { shift } }: Item, { ascent }: Extent): number {
 
 // Pieces of one item that are not drawn in one: letters with marks over them, and words underlined each on its own.
 const standsAlone = ({ piece: a, x, width }: Placed, { piece: b, x: next }: Placed): boolean => Math.abs(next - x - width) > 0.001
-  || hasEmphasis(a.item)
+  || hasEmphasis(a.item.style)
   || (a.space !== b.space && a.item.style.underline?.style === 'words');
 
 const countSpaces = (text: string): number => {

@@ -240,6 +240,17 @@ test('conditions: those that go on after they were true stand by themselves', as
   expect((await again(workbook)).sheets[0]!.conditions).toEqual(conditions);
 });
 
+test('a condition says what its style does, also where all cells look like that', async () => {
+  const conditions = [{ ranges: 'A1', priority: 1, format: { font: { bold: true } }, rule: { type: 'cell', operator: 'greaterThan', formulas: ['1'] } }] as const;
+  const made = withGrid(() => {}, { conditions });
+  expect((await again({ ...made, styles: { Normal: { format: { font: { bold: true } }, builtin: 0 } } })).sheets[0]!.conditions).toEqual(conditions);
+});
+
+test('the zoom of each sheet holds when the active one shows page breaks', async () => {
+  const [sheet] = withGrid(() => {}).sheets, two = (mode?: 'pageBreaks') => ({ ...withGrid(() => {}), sheets: [{ ...sheet!, id: 'a', name: 'A', view: { zoom: 0.8, ...(mode && { mode }) } }, { ...sheet!, id: 'b', name: 'B', view: { zoom: 1.5 } }] });
+  for (const mode of [undefined, 'pageBreaks'] as const) expect((await again(two(mode))).sheets.map(({ view }) => view?.zoom)).toEqual([0.8, 1.5]);
+});
+
 test('validations', async () => {
   const validations = [
     { ranges: 'A1:A9 C3', type: 'list', formulas: ['"yes,no"'], allowBlank: true },

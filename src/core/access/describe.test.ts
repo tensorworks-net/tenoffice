@@ -26,6 +26,11 @@ test('bars that lie, stacks and combinations have names of their own', () => {
 test('of many series only the first are named', () => {
   expect(describeChart(chart('abcdefg'.split('').map((name) => [name, 1] as const)), ENGLISH).name).toBe('Column chart: a, b, c, d, e and 2 more, 2024 to 2026');
 });
+test('a control of an OpenDocument is told by what is written on it', () => {
+  const control: Drawing = { type: 'object', id: 'c', extra: '<draw:control draw:control="control1"/>', instead: { type: 'shape', id: 'c', geometry: { preset: 'rect' }, text: richText('Send') } };
+  expect(describeDrawing(control, ENGLISH)).toEqual({ name: 'Control: Send' });
+  expect(describeDrawing({ ...control, title: 'Last step' }, ENGLISH)).toEqual({ name: 'Last step', description: 'Send' });
+});
 test('one without data says so', () => {
   expect(describeChart(chart([]), ENGLISH)).toEqual({ name: 'Column chart: without data' });
 });

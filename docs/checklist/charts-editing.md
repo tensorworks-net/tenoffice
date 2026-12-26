@@ -52,8 +52,8 @@ draws a chart for every command, beside LibreOffice's picture of the file.
 
 - [x] What is where, and the bounds of every part: `hitTest`, `boundsOfElement`, `elementsIn` of `chart/paint`
 - [x] What is selected stays selected when others add, move or remove series (`mapChartSelection`)
-- [x] With the pointer and the keys: `edit/pointer`, a mode of `core/drawing/edit/pointer`. Slides have it, Word and sheets do not use it yet
+- [x] With the pointer and the keys: `edit/pointer`, a mode of `core/drawing/edit/pointer`. Slides and sheets have it, Word does not use it yet
 - [x] Titles and labels written in directly, with all that formats text: a click on the one that is selected, Enter or typing. What they showed by
-  themselves becomes their text (`openPart`; where it is painted, `chartText` of `chart/paint` says). In slides; Word and sheets can use the same
+  themselves becomes their text (`openPart`; where it is painted, `chartText` of `chart/paint` says). In slides; the others can use the same
 - [-] Entries of the legend, categories and numbers on axes written in directly: they are cells of the data, and changed there, as in Office
 - [x] Charts that two people changed at once are put right again (`repairChart`)

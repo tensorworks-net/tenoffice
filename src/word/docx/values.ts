@@ -40,11 +40,14 @@ export function measure(text: string | undefined): number | undefined {
 
 export const toMeasure = (points: number | undefined): number | undefined => (points === undefined ? undefined : fromTwips(points));
 
-// Fractions of a point, as sizes (half points) and the widths of borders (eighths) are given.
+// Fractions of a point, as sizes (half points) and the widths of borders (eighths) are given. Of a length with a unit Word takes the
+// whole ones: 11.75pt is a size of 11.5 (word-units2.docx V3, word-run-formatting.docx RF5h).
 export const fraction = (parts: number) => (text: string | undefined): number | undefined => {
   if (text === undefined) return undefined;
-  const number = Number(text), points = Number.isFinite(number) ? number / parts : parseLength(text);
-  return points === undefined || text === '' ? undefined : Math.round(points * parts) / parts;
+  if (text === '') return undefined;
+  const number = Number(text), points = Number.isFinite(number) ? undefined : parseLength(text);
+  if (points === undefined) return Number.isFinite(number) ? Math.round(number) / parts : undefined;
+  return (Math.trunc(points * parts * (1 + 1e-9)) || 0) / parts; // and not -0
 };
 export const toFraction = (parts: number) => (points: number): number => Math.round(points * parts);
 

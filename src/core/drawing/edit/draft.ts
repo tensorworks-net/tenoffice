@@ -60,9 +60,9 @@ export class Draft<D> {
 
   // Sets a property, or takes it away. If there is nothing yet for it to be a property of, that comes with it.
   set(path: Path, value: unknown): void {
-    if (equal(this.get(path), value)) return;
+    if (equal(get(this.#document, path), value)) return;
     let depth = path.length;
-    while (depth > 1 && this.get(path.slice(0, depth - 1)) === undefined) depth--;
+    while (depth > 1 && get(this.#document, path.slice(0, depth - 1)) === undefined) depth--;
     this.add({ path: path.slice(0, depth), set: path.slice(depth).reduceRight((inner: unknown, key) => ({ [key]: inner }), value) });
   }
 

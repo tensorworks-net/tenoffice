@@ -10,6 +10,7 @@ import { mergeCharacter } from '../../../core/drawing/list-style.ts';
 import type { Drawing, Shape } from '../../../core/drawing/model.ts';
 import { cascadeCharacter, cascadeParagraph } from '../../../core/drawing/paint/paragraphs.ts';
 import { bringDrawings, clipOf, withDrawings, type DrawingClip } from '../../../core/edit/clipboard.ts';
+import { entryOf } from '../../../core/entries.ts';
 import { union } from '../../../core/paint/bounds.ts';
 import { rangeOf, selectOf, type TextEdit, type TextSelection } from '../../../core/text/edit/index.ts';
 import type { Clipboard } from '../../../core/text/edit/input/clipboard.ts';
@@ -42,7 +43,7 @@ export function drawingsClip(document: WordDocument, { drawings }: DrawingSelect
 const SCHEMES: Readonly<Record<string, string>> = { decimal: 'arabicPeriod', lowerLetter: 'alphaLcPeriod', upperLetter: 'alphaUcPeriod', lowerRoman: 'romanLcPeriod', upperRoman: 'romanUcPeriod' };
 
 const bulletOf = ({ text, level, picture }: Label): Bullet | undefined => {
-  if (level.format !== 'bullet') return { type: 'number', scheme: SCHEMES[level.format] ?? 'arabicPeriod' };
+  if (level.format !== 'bullet') return { type: 'number', scheme: entryOf(SCHEMES, level.format) ?? 'arabicPeriod' };
   const font = level.character?.font?.latin;
   return picture !== undefined ? { type: 'picture', picture } : text ? { type: 'character', text, ...(font && { font }) } : undefined;
 };

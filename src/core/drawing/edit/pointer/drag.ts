@@ -12,7 +12,7 @@ import { insert, insertConnector, line, setConnectorEnd, type EndPlace, type New
 import { drawingsIn } from '../keys.ts';
 import { duplicate } from '../lists.ts';
 import { everyPlaced, isLocked, listAround, placedIn, type DrawingSelection, type Placed } from '../places.ts';
-import { snap, type SnapGap, type SnapLine, type SnapOptions } from '../snap.ts';
+import { snap, type Axis, type SnapGap, type SnapLine, type SnapOptions } from '../snap.ts';
 import { boundsOf, middle, type Point } from '../transform.ts';
 import { boxOf, distance, into, type Grip, type GripOptions, type Held } from './grips.ts';
 
@@ -120,15 +120,16 @@ function sizing<D>(document: D, selection: DrawingSelection, handle: Handle, by:
   const share = (sign: number, wide: number, size: number): number[] => (sign && size ? [sign > 0 === wide >= 0 ? 1 : 0] : []);
   const times = centered ? 2 : 1, wide = old.width + x * by[0] * times, high = old.height + y * by[1] * times;
   const near = snap(boxOf({ path, frame: next }, options), others(document, selection, options), {
-    tolerance: options.tolerance, ...options.snap, edges: { x: share(x, wide, next.width), y: share(y, high, next.height) },
+    tolerance: options.tolerance, ...options.snap, edges: { x: share(x, wide, next.width), y: share(y, high, next.height) }, ...(!centered && { sizes: true }),
   });
   const inside = into(options, path), [dx, dy] = minus(inside([near.dx, near.dy]), inside([0, 0]));
-  if (!proportional || !old.width || !old.height) return { edit: result([by[0] + dx, by[1] + dy]), lines: near.lines };
+  if (!proportional || !old.width || !old.height) return { edit: result([by[0] + dx, by[1] + dy]), lines: near.lines, gaps: near.gaps };
   // In proportion only one of the sides can be where it snaps to: the one that is nearer.
   const across = dx !== 0 && (dy === 0 || Math.abs(dx) <= Math.abs(dy));
   const scale = across ? (next.width + x * dx * times) / old.width : (next.height + y * dy * times) / old.height;
   if (wide < 0 || high < 0) return { edit: result(by) };
-  return { edit: result([(x * old.width * (scale - 1)) / times, (y * old.height * (scale - 1)) / times]), lines: near.lines.filter(({ axis }) => (axis === 'x') === across) };
+  const isOf = ({ axis }: { readonly axis: Axis }): boolean => (axis === 'x') === across;
+  return { edit: result([(x * old.width * (scale - 1)) / times, (y * old.height * (scale - 1)) / times]), lines: near.lines.filter(isOf), gaps: near.gaps.filter(isOf) };
 }
 
 // ---- two fingers ----

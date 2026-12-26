@@ -1,6 +1,6 @@
 // Plots as records (chart groups), the opposite of `PLOTS` in read.ts. The kinds of charts that came after this format are
 // bars, or slices of a pie, which show the same numbers.
-import type { Chart, ChartLook, Plot } from '../../../core/chart/model.ts';
+import type { Chart, ChartLook, DataLabels, Plot } from '../../../core/chart/model.ts';
 import { PLOT_LOOKS } from '../../../core/ole/chart/newer.ts';
 import { C } from '../../../core/ole/chart/records.ts';
 import { SPLITS } from '../../../core/ole/chart/read.ts';
@@ -23,9 +23,14 @@ const writeBar: WritePlot = ({ records }, plot) => {
     (out) => out.u16(limited(-overlap, -100, 100) & 0xffff).u16(limited(gapWidth, 0, 500)).u16((horizontal ? 1 : 0)
       | (stacked(plot) << 1)));
 };
-const writePie: WritePlot = ({ records }, { type, firstAngle = 0, holeSize = 50 }) =>
+const writePie: WritePlot = ({ records }, plot, chart) => {
+  const { type, firstAngle = 0, holeSize = 50 } = plot, labels = labelsOf(plot, chart);
+  const hasLeaders = !labels.length || labels.some(({ leaderLines }) => leaderLines);
   records.record(C.Pie,
-    (out) => out.u16(limited(firstAngle, 0, 360)).u16(type === 'doughnut' ? limited(holeSize, 10, 90) : 0).u16(2));
+    (out) => out.u16(limited(firstAngle, 0, 360)).u16(type === 'doughnut' ? limited(holeSize, 10, 90) : 0).u16(hasLeaders ? 2 : 0));
+};
+const labelsOf = (plot: Plot, { series }: Chart): readonly DataLabels[] =>
+  [...series.filter((one) => one.plot === plot.id), plot].flatMap(({ labels }) => labels ?? []);
 const writeLines: WritePlot = ({ records }, plot) => records.record(C.Line, (out) => out.u16(stacked(plot)));
 
 const WRITERS: Readonly<Partial<Record<Plot['type'], WritePlot>>> = {
@@ -57,6 +62,10 @@ const WRITERS: Readonly<Partial<Record<Plot['type'], WritePlot>>> = {
   surface: ({ records }, { wireframe }) => records.record(C.Surf, (out) => out.u16(wireframe ? 0 : 1)),
 };
 
+// The lines from the labels to the slices look the same in all series, and are only written if they have a look.
+const leadersOf = (plot: Plot, chart: Chart): ChartLook | undefined =>
+  labelsOf(plot, chart).flatMap(({ leaderLines }) => leaderLines || []).find((look) => Object.keys(look).length);
+
 export function writePlot(target: AxisTarget, plot: Plot, number: number, chart: Chart, withLegend: boolean): void {
   const { records, automatic } = target;
   const { type, varyColors, threeD, grouping, gapDepth = 150, dropLines, highLowLines, seriesLines, upDownBars } = plot;
@@ -85,14 +94,15 @@ export function writePlot(target: AxisTarget, plot: Plot, number: number, chart:
         });
       }
     }
-    [dropLines, highLowLines, seriesLines].forEach((look: ChartLook | undefined, i) => {
+    const lines = { dropLines, highLowLines, seriesLines, leaderLines: isPie ? leadersOf(plot, chart) : undefined };
+    Object.values(lines).forEach((look: ChartLook | undefined, i) => {
       if (!look) return;
       records.record(C.CrtLine, (out) => out.u16(i));
       writeLine(target, over(spelled(automatic.lines), look).line);
     });
-    if (dropLines) writeOwnLook(target, start, dropLines, PLOT_LOOKS.dropLines);
-    if (highLowLines) writeOwnLook(target, start, highLowLines, PLOT_LOOKS.highLowLines);
-    if (seriesLines) writeOwnLook(target, start, seriesLines, PLOT_LOOKS.seriesLines);
+    for (const [name, look] of Object.entries(lines)) {
+      if (look) writeOwnLook(target, start, look, PLOT_LOOKS[name as keyof typeof lines]);
+    }
     // The one above does not count where it is automatic
     const { perspective = 0, height } = chart.view ?? {};
     if (isThick) {

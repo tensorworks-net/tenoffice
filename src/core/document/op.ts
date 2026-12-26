@@ -87,7 +87,7 @@ function perform(value: unknown, op: Op): unknown {
     return move === to || !count ? value : spliced(list.toSpliced(move, count), to, 0, list.slice(move, move + count));
   }
   if (op.at < 0 || op.at + op.remove > list.length) throw new RangeError(`${op.path.join('/')} has no ${op.at}–${op.at + op.remove}`);
-  return spliced(list, op.at, op.remove, op.insert);
+  return op.remove || op.insert.length ? spliced(list, op.at, op.remove, op.insert) : value; // which may be no list yet
 }
 
 // One after the other. Those in a row that are about the same part, such as a table, go into it together, so that what is

@@ -22,6 +22,7 @@ export interface Place {
 export interface ResolvedParagraph {
   readonly props: ParagraphProps;          // complete. Indents are in points, those in characters have been converted
   readonly style?: string;                 // its style's id, the default one if it names none
+  readonly firstChars?: number;            // how many characters its first line is indented by, which are those of its first text
   readonly level?: ListLevel;              // of `props.list`
   readonly text: TextBase;
 }
@@ -154,6 +155,7 @@ function resolve(sheet: StyleSheet, place: Place, style: string | undefined, bel
     result = mergeParagraph(result, fromLevel(sheet.level(list)));
   }
   result = mergeParagraph(result, direct);
+  const { indentFirstChars: firstChars } = result;
   result = inPoints(result, below.character.size ?? 10);
   // Word has no use for these in a table ([MS-OI29500] 2.1.46, 2.1.49, 2.1.66), except that since Word 2013 rows break
   // only where widow control lets them.
@@ -166,7 +168,7 @@ function resolve(sheet: StyleSheet, place: Place, style: string | undefined, bel
   let text = below.bases.get(key);
   if (!text) below.bases.set(key, (text = { props: below.character, ...(background && { background }) }));
   const level = sheet.level(result.list);
-  return { props: result, ...(style !== undefined && { style }), ...(level && { level }), text };
+  return { props: result, ...(style !== undefined && { style }), ...(firstChars && { firstChars }), ...(level && { level }), text };
 }
 
 // Indents in characters win over those in points, unless they are 0 ([MS-OI29500] 2.1.44). A character is as wide as the

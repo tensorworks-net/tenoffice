@@ -8,7 +8,7 @@ test('a document of OpenDocument has the lines of Writer, but as high as Word ha
   const settingsOf = async (written: typeof document) => (await odt.read!(await odt.write!(written) as Uint8Array)).settings;
   expect(document.settings.textRules).toBeUndefined();
   const fromWord = await settingsOf(document);
-  expect([fromWord.textRules, fromWord.plainEastAsianLines]).toEqual(['writer', undefined]);
+  expect([fromWord.textRules, fromWord.plainEastAsianLines]).toEqual(['writer', 'inGrid']);
 });
 
 test('how words are divided goes to OpenDocument and back', async () => {

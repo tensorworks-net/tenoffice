@@ -6,9 +6,9 @@ import type { Painters } from '../../core/drawing/paint/load.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { solid } from '../../core/paint/scene.ts';
 import type { LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
-import type { CharacterProps } from '../../core/text/properties.ts';
+import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
-import { frameOf, type RowProps, type Table, type TableRow } from '../model.ts';
+import { frameOf, type RowProps, type Table, type TableRow, type WordDocument } from '../model.ts';
 import {
   isOlder, plainLinksOf, resolveNumber, resolveParagraph, resolveRun, retyped, shadingColor, tableRows, withRows,
   type Label, type Place, type PlainLinks, type ResolvedParagraph, type ResolvedRow, type StyleSheet, type TextLabels,
@@ -18,7 +18,7 @@ import type { BlockFormat, CellFormat, PageFacts, ParagraphFormat, RowFormat, St
 import { givenOf, gridInCells, inGrid, type Given, type Grid } from './given.ts';
 import { buildInlines, contentsOf, isChanged, isShown, markedStyle, type Dependence, type InlineContext, type Markup } from './inlines.ts';
 import { notesIn, notesInRow, type NoteNumbers } from './note-numbers.ts';
-import { baseOf, bordersOf, narrowed, spaceOf } from './paragraph.ts';
+import { baseOf, besideShadow, bordersOf, narrowed, spaceOf } from './paragraph.ts';
 import { roomOf, type Pageless } from './stretch.ts';
 import { verticalOf } from './turn.ts';
 
@@ -135,8 +135,8 @@ export class Formatter {
   #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels, beside }: Around, around: Grid | undefined,
     links: PlainLinks): ParagraphFormat {
     const last = group.at(-1)!, label = labels?.paragraphs.get(index + group.length - 1), { sheet, options } = this, { document } = sheet;
-    const resolved = resolveParagraph(document, last.props, place), { pageless } = options,
-      props = pageless ? narrowed(resolved.props, roomOf(pageless).width) : resolved.props;
+    const resolved = resolveParagraph(document, last.props, place), { pageless } = options, own = besideShadow(indentedBy(document, group, resolved)),
+      props = pageless ? narrowed(own, roomOf(pageless).width) : own;
     const grid = props.snapToGrid === false ? undefined : around, pitch = around?.pitch ?? around?.line;
     const styleOf = (own: CharacterProps): TextStyle | undefined => {
       const { style, props: { hidden } } = resolveRun(document, own, resolved, options.letters);
@@ -173,9 +173,9 @@ export class Formatter {
     };
     const { floats, notes, clears } = contentsOf(group, (own) => !own.hidden && isShown(own, options.markup));
     const html = document.settings.compatibility.doNotUseHTMLParagraphAutoSpacing === true ? FIXED_HTML_SPACE : HTML_SPACE;
-    const shading = shadingColor(props.shading, sheet.colors), borders = bordersOf(props, document.settings.olderSpacing?.emptySides), own = frameOf(props);
+    const shading = shadingColor(props.shading, sheet.colors), borders = bordersOf(props, document.settings.olderSpacing?.emptySides), framed = frameOf(props);
     // What is placed on the page has no place without pages: converted files have every line in such a frame.
-    const frame = pageless && own && !own.dropCap && !followsText(own.y) ? undefined : own;
+    const frame = pageless && framed && !framed.dropCap && !followsText(framed.y) ? undefined : framed;
     const marksChanges = options.markup === 'all' || options.markup === 'simple';
     const isSame = (style: string | undefined): boolean => props.contextualSpacing === true && style !== undefined && style === resolved.style;
     return {
@@ -194,7 +194,9 @@ export class Formatter {
 
   #label(paragraph: Paragraph, { text, picture, level }: Label, resolved: ResolvedParagraph): LayoutLabel {
     const { style } = resolveNumber(this.sheet.document, paragraph.mark, resolved, this.options.letters),
-      { width = style.size, height = style.size } = level.pictureSize ?? {};
+      { width: own = style.size, height: high = style.size } = level.pictureSize ?? {};
+    // In Word a picture is no larger than the letters it stands for (word-stops-lists2.docx LI20).
+    const part = this.sheet.document.settings.textRules === 'writer' ? 1 : Math.min(1, style.size / Math.max(high, 0.1)), width = own * part, height = high * part;
     return {
       ...(picture === undefined ? { text } : { image: picture, width, height }), style,
       ...(level.align && { align: level.align }), ...(level.follow && { follow: level.follow }), ...(level.distance !== undefined && { distance: level.distance }),
@@ -287,6 +289,14 @@ const keyOf = (depends: Dependence, facts: PageFacts, width: number): string => 
   const page = `${facts.number.value} ${facts.number.text} ${facts.section} ${width}`;
   return depends === 'page' ? page : `${page} ${facts.pages} ${facts.sectionPages}`;
 };
+
+// Characters that the first line is indented by, or hangs by, are as wide as the paragraph's first text is high, those of the
+// other indents as its style's (word-paragraph-formats.docx C5, C11, C13).
+function indentedBy(document: WordDocument, group: readonly Paragraph[], resolved: ResolvedParagraph): ParagraphProps {
+  const { props, firstChars, text: { props: { size: usual = 10 } } } = resolved, first = firstChars && group[0]!.content.find(({ text }) => text);
+  const size = first ? resolveRun(document, first.props, resolved).props.size ?? usual : usual, more = (firstChars ?? 0) * (size - usual);
+  return more ? { ...props, indentFirst: (props.indentFirst ?? 0) + more, ...(firstChars! < 0 && { indentStart: (props.indentStart ?? 0) - more }) } : props;
+}
 
 const hasChanges = ({ content, mark, props }: Paragraph): boolean => props.formatChange !== undefined
   || (mark !== undefined && isChanged(mark)) || content.some((inline) => isChanged(inline.props));

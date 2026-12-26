@@ -40,10 +40,12 @@ export function describeDrawing(drawing: Drawing, words: AccessWords, format?: F
     // What the author says counts, and the numbers behind it are good to know all the same.
     return own ? { name: own, description: [made.name, made.description].filter(Boolean).join('. ') } : made;
   }
-  if (own) return { name: own };
+  const written = drawing.type === 'object' ? inShort(said(drawing.instead?.text)) : '';
+  if (own) return { name: own, ...(written && { description: written }) };
   switch (drawing.type) {
     case 'diagram': return { name: words.unnamed(thing, inShort((drawing.content?.points ?? []).filter(({ level }) => level === 0).map(({ text }) => said(text)).filter(Boolean).join(', '))) };
-    case 'object': return { name: words.unnamed(thing, drawing.label ?? drawing.program ?? '') };
+    // The controls of a form in an OpenDocument are objects, shown as shapes that look like them.
+    case 'object': return { name: words.unnamed(drawing.extra?.startsWith('<draw:control') ? words.things.control : thing, drawing.label ?? (written || (drawing.program ?? ''))) };
     case 'shape': return { name: drawing.name?.trim() || thing }; // 'Rectangle 5', as the applications call it too
     default: return { name: thing };
   }

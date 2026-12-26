@@ -64,6 +64,8 @@ const item = (name: string, value: SettingValue, type?: string): XmlElement => {
 
 // The sets of settings that are about the view.
 export function writeViews({ sheets, activeSheet = 0 }: Pick<Workbook, 'sheets' | 'activeSheet'>): XmlElement[] {
+  // Page breaks are shown in all of the sheets or in none.
+  const active = sheets[activeSheet] ?? sheets[0], shown = active?.view ?? {}, hasBreaks = shown.mode === 'pageBreaks';
   const entry = ({ name, view = {} }: Sheet): XmlElement => {
     const { row = 0, column = 0 } = parseCell(view.active ?? 'A1') ?? {}, first = parseCell(view.topLeft ?? 'A1') ?? { row: 0, column: 0 }, { frozenRows = 0, frozenColumns = 0, split } = view;
     const across = frozenColumns ? FROZEN : split?.x ? SPLIT : NONE, down = frozenRows ? FROZEN : split?.y ? SPLIT : NONE, second = parseCell(view.paneTopLeft ?? cellName(frozenRows, frozenColumns)) ?? first;
@@ -73,11 +75,10 @@ export function writeViews({ sheets, activeSheet = 0 }: Pick<Workbook, 'sheets' 
       item('HorizontalSplitMode', across, 'short'), item('VerticalSplitMode', down, 'short'),
       item('HorizontalSplitPosition', frozenColumns || Math.round(fromPixels(split?.x ?? 0))), item('VerticalSplitPosition', frozenRows || Math.round(fromPixels(split?.y ?? 0))),
       item('PositionLeft', first.column), item('PositionRight', across ? second.column : 0), item('PositionTop', down ? first.row : 0), item('PositionBottom', down ? second.row : first.row),
-      item('ZoomType', 0, 'short'), item('ZoomValue', zoom), item('PageViewZoomValue', view.mode === 'pageBreaks' ? zoom : 60), item('ShowGrid', view.gridLines !== false),
+      item('ZoomType', 0, 'short'), item('ZoomValue', zoom), item('PageViewZoomValue', hasBreaks ? zoom : 60), item('ShowGrid', view.gridLines !== false),
       item('HasColumnRowHeaders', view.headings !== false), item('ShowZeroValues', view.zeros !== false), item('ShowFormulas', view.formulas === true));
   };
-  const active = sheets[activeSheet] ?? sheets[0], shown = active?.view ?? {};
   return [xml('config:config-item-map-indexed', { 'config:name': 'Views' }, xml('config:config-item-map-entry', null,
     item('ViewId', 'view1'), xml('config:config-item-map-named', { 'config:name': 'Tables' }, sheets.map(entry)), item('ActiveTable', active?.name ?? ''),
-    item('ShowPageBreakPreview', shown.mode === 'pageBreaks'), item('ShowZeroValues', shown.zeros !== false), item('ShowGrid', shown.gridLines !== false), item('HasColumnRowHeaders', shown.headings !== false)))];
+    item('ShowPageBreakPreview', hasBreaks), item('ShowZeroValues', shown.zeros !== false), item('ShowGrid', shown.gridLines !== false), item('HasColumnRowHeaders', shown.headings !== false)))];
 }

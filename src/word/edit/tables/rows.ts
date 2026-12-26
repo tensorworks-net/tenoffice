@@ -117,8 +117,8 @@ export function deleteColumns(document: WordDocument, selection: TextSelection):
     }
     if (emptied.length === table.rows.length) return deleteTable(document, selection);
     for (const row of emptied.reverse()) ops.push({ path: [...path, 'rows'], at: row, remove: 1, insert: [] });
-    // The caret goes into what comes before the columns, or what is first now.
-    const row = Math.max(0, top - emptied.filter((r) => r < top).length), old = table.rows.findIndex((_, r) => !emptied.includes(r) && r - emptied.filter((e) => e < r).length === row);
+    // The caret goes into what comes before the columns, or what is first now. Its row may be gone, and may have been the last.
+    const row = Math.min(top - emptied.filter((r) => r < top).length, table.rows.length - emptied.length - 1), old = table.rows.findIndex((_, r) => !emptied.includes(r) && r - emptied.filter((e) => e < r).length === row);
     const rest = (grid[old] ?? []).filter(({ column, span }) => overlap(column, column + span, left, right) < span), index = Math.min(rest.length - 1, rest.filter(({ column, span }) => column + span <= left).length);
     return { ops: [...(left < table.columns.length ? [{ path: [...path, 'columns'], at: left, remove: Math.min(right, table.columns.length) - left, insert: [] }] : []), ...ops], selection: inCell(path, row, Math.max(0, index)) };
   });

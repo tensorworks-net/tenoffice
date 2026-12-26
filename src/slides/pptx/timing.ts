@@ -38,6 +38,10 @@ const TIME: AttributeTable<TimeNode> = {
 };
 const PRESET: AttributeTable<{ class: string; id: number; subtype: number }> = { class: ['presetClass', text], id: ['presetID', integer], subtype: ['presetSubtype', integer] };
 
+// PowerPoint's dialog reads from the whole effect how long its parts bounce.
+const PRESET_BOUNCE = 'p14:presetBounceEnd';
+const bounceIn = ({ bounce, children = [] }: TimeNode): number | undefined => bounce ?? children.map(bounceIn).find((one) => one !== undefined);
+
 // The attributes of the outer element, by type.
 const OWN: Readonly<Partial<Record<NodeType, AttributeTable<TimeNode>>>> = {
   sequence: { concurrent: ['concurrent', flag] },
@@ -227,7 +231,7 @@ function readKeyframes(parent: XmlElement | undefined, context: ReadContext): Pa
 const KNOWN = Object.fromEntries(Object.keys(ELEMENT).map((key) => {
   const type = key as NodeType;
   const time: Known = {
-    attributes: [...attributeNames(TIME), ...attributeNames(PRESET)],
+    attributes: [...attributeNames(TIME), ...attributeNames(PRESET), PRESET_BOUNCE],
     children: { 'p:stCondLst': true, 'p:endCondLst': true, 'p:endSync': true, 'p:iterate': true, 'p:childTnLst': true, 'p:subTnLst': true },
   };
   const inner = { 'p:cTn': time, 'p:tgtEl': true, 'p:attrNameLst': true } as const;
@@ -264,8 +268,8 @@ function withoutNews(element: XmlElement): XmlElement {
 const listOf = (name: string, children: readonly XmlElement[] | undefined): XmlElement | undefined => (children?.length ? xml(name, null, children) : undefined);
 
 function writeNode(node: TimeNode, context: WriteContext): XmlElement {
-  const { type, preset, iterate, media, command } = node;
-  const time = xml('p:cTn', { ...writeAttributes(node, { id: TIME.id! }), ...(preset && writeAttributes(preset, PRESET)), ...writeAttributes(node, TIME) },
+  const { type, preset, iterate, media, command } = node, bounce = preset && bounceIn(node);
+  const time = xml('p:cTn', { ...writeAttributes(node, { id: TIME.id! }), ...(preset && writeAttributes(preset, PRESET)), ...writeAttributes(node, TIME), [PRESET_BOUNCE]: bounce === undefined ? bounce : share.write(bounce) },
     writeConditions('p:stCondLst', node.start, context),
     writeConditions('p:endCondLst', node.end, context),
     node.endSync && writeCondition('p:endSync', node.endSync, context),

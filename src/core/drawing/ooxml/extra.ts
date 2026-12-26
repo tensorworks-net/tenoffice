@@ -3,7 +3,7 @@
 // that is written for the object, so everything ends up in its place again:
 //
 //   <a:rPr b="1" kumimoji="1"><a:solidFill/><a:extLst>…</a:extLst></a:rPr>  leaves  <a:rPr kumimoji="1"><a:extLst>…</a:extLst></a:rPr>
-import { entryOf } from '../../entries.ts';
+import { entryOf, setEntry } from '../../entries.ts';
 import { attribute, elements, isElement, parseXml, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import { keepXml, restoreXml, type ReadContext, type WriteContext } from './context.ts';
 import { localName } from './values.ts';
@@ -96,13 +96,11 @@ interface Known {
 const known = new Map<string, Known>();
 
 function understood(name: string): Known | undefined {
-  let result = known.get(name);
-  const text = entryOf(UNDERSTOOD, name);
-  if (!result && text !== undefined) {
-    const starting = (mark: string): Set<string> => new Set(text.split(' ').filter((word) => word.startsWith(mark)).map((word) => word.slice(1)));
-    result = { attributes: starting('@'), inside: starting('>'), whole: new Set(text.split(' ')) };
-    known.set(name, result);
-  }
+  const before = known.get(name), text = before ? undefined : entryOf(UNDERSTOOD, name);
+  if (text === undefined) return before;
+  const starting = (mark: string): Set<string> => new Set(text.split(' ').filter((word) => word.startsWith(mark)).map((word) => word.slice(1)));
+  const result = { attributes: starting('@'), inside: starting('>'), whole: new Set(text.split(' ')) };
+  known.set(name, result);
   return result;
 }
 
@@ -113,19 +111,25 @@ export function leftover(element: XmlElement | undefined, context: ReadContext, 
   return keepXml({ name: element!.name, attributes: rest?.attributes ?? {}, children: [...(rest?.children ?? []), ...also.map(tidy)] }, context);
 }
 
+// Every element of a drawing comes by here, and of most nothing is left: only what is left costs anything.
 function strip(element: XmlElement): XmlElement | undefined {
   const model = understood(localName(element));
   if (!model) return tidy(element);
-  const attributes = Object.fromEntries(Object.entries(element.attributes).filter(([name, value]) => value !== '' && !model.attributes.has(name)));
-  const children = element.children.flatMap((node): readonly XmlNode[] => {
-    if (!isElement(node)) return [];
+  let attributes: Record<string, string> | undefined, children: XmlNode[] | undefined;
+  for (const name in element.attributes) {
+    if (model.attributes.has(name)) continue;
+    const value = entryOf(element.attributes, name);
+    if (value) setEntry(attributes ??= {}, name, value);
+  }
+  for (const node of element.children) {
+    if (!isElement(node)) continue;
     const name = localName(node);
-    if (model.whole.has(name) || (name === 'ext' && EXTENSIONS.has(node.attributes['uri'] ?? ''))) return [];
-    if (EMPTY.has(name) && !node.children.length) return [];
+    if (model.whole.has(name) || (name === 'ext' && EXTENSIONS.has(node.attributes['uri'] ?? ''))) continue;
+    if (EMPTY.has(name) && !node.children.length) continue;
     const rest = model.inside.has(name) ? strip(node) : tidy(node);
-    return rest ? [rest] : [];
-  });
-  return children.length || Object.keys(attributes).length ? { name: element.name, attributes, children } : undefined;
+    if (rest) (children ??= []).push(rest);
+  }
+  return attributes || children ? { name: element.name, attributes: attributes ?? {}, children: children ?? [] } : undefined;
 }
 
 // Without the white space that some programs put between elements.

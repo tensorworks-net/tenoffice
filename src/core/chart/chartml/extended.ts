@@ -9,6 +9,7 @@ import type {
   Axis, Bins, BuiltInUnit, Chart, ChartData, ChartLook, ChartTitle, DataLabel, DataLabels, DataPoint, DataValue, ExtendedPlotType, LabelLook, Legend,
   Plot, Regions, Series,
 } from '../model.ts';
+import { simpleText } from '../paint/number.ts';
 import { extensions, kept, type Field, type Mutable } from './codec.ts';
 import { look, readRich, textLook, writeRich } from './looks.ts';
 
@@ -60,13 +61,15 @@ function readDimension(element: XmlElement | undefined, context: ReadContext): C
   });
 }
 
-function writeDimension(data: ChartData | undefined, name: 'cx:numDim' | 'cx:strDim', type: string, context: WriteContext): XmlElement | undefined {
+// Categories are words here: dates and numbers are said as their format shows them.
+function writeDimension(data: ChartData | undefined, name: 'cx:numDim' | 'cx:strDim', type: string, context: WriteContext, date1904?: boolean): XmlElement | undefined {
+  const said = (value: number | string): string => (name === 'cx:strDim' && data?.format && typeof value === 'number' ? simpleText(value, data.format, date1904) : String(value));
   return data && xml(name, { type },
     data.formula !== undefined && xml('cx:f', { dir: data.byRow ? 'row' : undefined }, data.formula),
     writeAll(data, context, kept('cx:nf')),
     (data.values.length || data.levels ? [data.values, ...(data.levels ?? [])] : []).map((level) =>
       xml('cx:lvl', { ptCount: level.length, formatCode: name === 'cx:numDim' ? data.format : undefined },
-        level.map((value, idx) => value !== null && xml('cx:pt', { idx }, String(value))))));
+        level.map((value, idx) => value !== null && xml('cx:pt', { idx }, said(value))))));
 }
 
 const VALUES = ['val', 'size', 'colorVal']; // what the numbers are called depends on the kind of chart
@@ -353,7 +356,7 @@ export function writeExtendedChart(chart: Chart, context: WriteContext, workbook
       blocks.push({
         key,
         element: xml('cx:data', { id: data },
-          writeDimension(categories, 'cx:strDim', 'cat', context),
+          writeDimension(categories, 'cx:strDim', 'cat', context, chart.date1904),
           writeDimension(regions?.colorNames, 'cx:strDim', 'colorStr', context),
           writeDimension(regions?.entities, 'cx:strDim', 'entityId', context),
           writeDimension(values, 'cx:numDim', kind === 'map' ? 'colorVal' : kind === 'treemap' || kind === 'sunburst' ? 'size' : 'val', context)),

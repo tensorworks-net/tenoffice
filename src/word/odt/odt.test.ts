@@ -1,9 +1,9 @@
 // OpenDocument text, read and written: what a document says is still so after both.
 import { expect, test } from 'vitest';
-import type { Drawing } from '../../core/drawing/model.ts';
+import type { Drawing, Shape } from '../../core/drawing/model.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { readZip, writeZip } from '../../core/package/zip.ts';
-import { COLUMN_BREAK, isParagraph, paragraph, plainText, richText, type Block, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
+import { COLUMN_BREAK, isParagraph, paragraph, plainText, richText, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import type { InlineDrawing, Table, TableCell, WordDocument } from '../model.ts';
 import { fodt, odt } from './index.ts';
@@ -285,6 +285,37 @@ test('a first page with other margins than those after it', async () => {
   const document = await flat('<text:p text:style-name="P">b</text:p>', { automatic: `${pages}<style:style style:name="P" style:family="paragraph" style:master-page-name="One"/>`, masters });
   expect(document.section).toMatchObject({ marginTop: 140, marginLeft: 50, headerDistance: 50, firstPageDiffers: true, headerRoom: { least: 90, gap: 10 }, laterPages: { marginTop: 50, marginLeft: 70, headerDistance: 36, headerRoom: { least: 14, gap: 0 } } });
   expect((await again(document)).section).toEqual(document.section);
+});
+
+test('the borders of a header and the number of a note in a hanging line', async () => {
+  const pages = '<style:page-layout style:name="p"><style:page-layout-properties fo:margin="50pt"/><style:header-style><style:header-footer-properties fo:min-height="20pt" fo:border-bottom="1pt solid #ff0000" fo:padding="2pt" fo:background-color="#00ff00"/></style:header-style></style:page-layout>';
+  const note = '<text:note text:id="ftn1" text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p text:style-name="Hung">Said</text:p></text:note-body></text:note>';
+  const document = await flat(`<text:p>b${note}</text:p>`, { automatic: pages, styles: '<style:style style:name="Hung" style:family="paragraph"><style:paragraph-properties fo:margin-left="17pt" fo:text-indent="-17pt"/></style:style>',
+    masters: '<style:master-page style:name="Standard" style:page-layout-name="p"><style:header><text:p>a</text:p></style:header></style:master-page>' });
+  const noteIn = ({ body }: WordDocument) => plainText((embedsIn(body.blocks[0])[0] as unknown as { content: RichText }).content);
+  expect(document.section.headerRoom).toMatchObject({ least: 20, gap: 0, fill: { rgb: '00FF00' }, borders: { bottom: { style: 'single', width: 1, color: { rgb: 'FF0000' }, space: 2 }, left: { style: 'none', space: 2 } } });
+  expect(noteIn(document)).toMatch(/\tSaid$/);
+  const back = await again(document);
+  expect([back.section, noteIn(back)]).toEqual([document.section, noteIn(document)]);
+});
+
+test('the shadow of a paragraph, and that changes are not to be shown', async () => {
+  const document = await flat('<text:p text:style-name="Cast">a</text:p><text:p text:style-name="None">b</text:p>', {
+    before: '<office:settings><config:config-item-set config:name="ooo:view-settings"><config:config-item config:name="ShowRedlineChanges" config:type="boolean">false</config:config-item></config:config-item-set></office:settings>',
+    styles: `<style:style style:name="Cast" style:family="paragraph"><style:paragraph-properties style:shadow="#ff0000 3pt -2pt"/></style:style>
+      <style:style style:name="None" style:family="paragraph" style:parent-style-name="Cast"><style:paragraph-properties style:shadow="none"/></style:style>`,
+  });
+  expect([document.settings.hidesChanges, document.styles['Cast']?.paragraph?.boxShadow, document.styles['None']?.paragraph?.boxShadow]).toEqual([true, { color: { rgb: 'FF0000' }, x: 3, y: -2 }, 'none']);
+  const back = await again(document);
+  expect([back.settings, back.styles]).toEqual([document.settings, document.styles]);
+});
+
+test('a frame without a width is as wide as its text', async () => {
+  const frame = (more: string, box = '') => `<text:p><draw:frame text:anchor-type="paragraph" ${more}><draw:text-box fo:min-height="10pt" ${box}><text:p>a</text:p></draw:text-box></draw:frame></text:p>`;
+  const document = await flat(frame('fo:min-width="20pt"') + frame('', 'fo:min-width="20pt"') + frame('svg:width="20pt"'));
+  const bodies = ({ body }: WordDocument) => body.blocks.map((block) => (embedsIn(block)[0] as unknown as { drawing: Shape }).drawing).map(({ body: own, frame: { width } = { width: 0 } }) => [own?.wrap, width]);
+  expect(bodies(document)).toEqual([[false, 20], [false, 20], [undefined, 20]]);
+  expect(bodies(await again(document))).toEqual(bodies(document));
 });
 
 test('what is written into the empty header of a page that has none in the file is saved, for that page alone', async () => {

@@ -9,7 +9,7 @@ import type { Drawing } from '../../core/drawing/model.ts';
 import { child, elements, isElement, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isEmpty, isParagraph, paragraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
-import { boolean, defined } from '../../core/odf/values.ts';
+import { boolean, defined, length } from '../../core/odf/values.ts';
 import type { BookmarkEnd, BookmarkStart, ClearingBreak, Comment, CommentEnd, CommentStart, FieldStart, InlineDrawing, MathEmbed, Note, Ruby } from '../model.ts';
 import { readAnchor, readRaise } from './anchors.ts';
 import { toWordDate, type ChangeMark } from './changes.ts';
@@ -17,6 +17,7 @@ import { NO_PROPS, type OdtInput } from './context.ts';
 import { readControl, readDropDown, readFieldMark } from './controls.ts';
 import { readField, sequenceMark } from './fields.ts';
 import type { TextReader } from './read-text.ts';
+import { PARAGRAPH } from './styles.ts';
 
 type Handler = (element: XmlElement, props: CharacterProps, reader: InlineReader, text: TextReader) => void;
 
@@ -137,11 +138,13 @@ const textOf = (element: XmlElement, props: CharacterProps, text: TextReader): r
 // ---- notes and comments ----
 
 function readNote(element: XmlElement, props: CharacterProps, reader: InlineReader, text: TextReader): void {
-  const { shared, look } = text.input, { attributes } = element, type = attributes['text:note-class'] === 'endnote' ? 'endnote' : 'footnote', { anchor, symbol } = shared.noteStyles[type];
-  const id = attributes['text:id'] ?? '', label = child(element, 'text:note-citation')?.attributes['text:label'], { blocks } = text.nested().read(child(element, 'text:note-body') ?? xml('text:note-body')), [first] = blocks;
+  const { shared, look, styles } = text.input, { attributes } = element, type = attributes['text:note-class'] === 'endnote' ? 'endnote' : 'footnote', { anchor, symbol } = shared.noteStyles[type];
+  const id = attributes['text:id'] ?? '', label = child(element, 'text:note-citation')?.attributes['text:label'], body = child(element, 'text:note-body') ?? xml('text:note-body'), { blocks } = text.nested().read(body), [first] = blocks;
   // The number is not in the text of a note there, but shown before it.
   const mark: Inline = label === undefined ? { embed: { type: 'noteMark' }, props: symbol ? { style: symbol } : {} } : { text: label, props: symbol ? { style: symbol } : {} };
-  const content = isParagraph(first) ? [{ ...first, content: [mark, ...first.content] }, ...blocks.slice(1)] : [paragraph([mark]), ...blocks], note = shared.notes.has(id);
+  // In a first line that hangs it is as wide as that hangs over, and with us followed by a tab.
+  const [opener] = elements(body), indent = opener && styles.attributes(styles.find('paragraph', opener.attributes['text:style-name']), PARAGRAPH)['fo:text-indent'], hangs = (length(indent) ?? 0) < 0;
+  const content = isParagraph(first) ? [{ ...first, content: [mark, ...(hangs ? [{ text: '\t', props: NO_PROPS }] : []), ...first.content] }, ...blocks.slice(1)] : [paragraph([mark]), ...blocks], note = shared.notes.has(id);
   if (note) reader.mark(start(`note:${id}`, id), NO_PROPS);
   reader.embed({ type, content: { blocks: content }, ...(label !== undefined && { mark: label }) } as Note, anchor ? look.span(anchor, props, {}) : props);
   if (note) reader.mark(end(`note:${id}`), NO_PROPS);

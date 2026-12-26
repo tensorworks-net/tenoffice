@@ -31,6 +31,11 @@ test('the room for text at sides without a line counts where a document says so'
   expect(boxes(scenes([paragraph('a', props)], { settings: { ...settings, olderSpacing: { emptySides: true } } })[0]!)).toEqual([[10, 10, 110, 30]]);
 });
 
+test('a shadow takes room beside the box and below it, where the text has none', () => {
+  const props = { boxShadow: { color: { rgb: 'FF0000' }, x: 4, y: 3 }, shading: { fill: { rgb: 'ffff00' } } }, [scene] = scenes([paragraph('a', props), paragraph('b', props), paragraph('c')]);
+  expect(boxes(scene!)).toEqual([[106, 13, 110, 20], [10, 10, 106, 20], [106, 20, 110, 33], [14, 30, 106, 33], [10, 20, 106, 30]]);
+});
+
 test('shading fills the space between paragraphs that share it', () => {
   const props = { shading: { fill: { rgb: 'ffff00' } }, spaceAfter: 5 } as never;
   expect(boxes(scenes([paragraph('a', props), paragraph('b', props), paragraph('c')])[0]!)).toEqual([[10, 10, 110, 25], [10, 25, 110, 35]]);

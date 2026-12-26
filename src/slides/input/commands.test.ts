@@ -6,7 +6,7 @@ import { chartText } from '../../core/chart/paint/texts.ts';
 import type { ChartFrame, Drawing, Group, Shape, TableFrame } from '../../core/drawing/model.ts';
 import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { insertDiagram, pointsOfText } from '../../core/drawing/edit/diagram/index.ts';
-import { insertRows, move, shape, table, textBox } from '../../core/drawing/edit/index.ts';
+import { insertRows, line, move, shape, table, textBox } from '../../core/drawing/edit/index.ts';
 import { pointByPoint } from '../../core/drawing/edit/pointer/modes/index.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
 import { painters } from '../../core/drawing/paint/testing.ts';
@@ -166,6 +166,23 @@ describe('text', () => {
     me.input({ does: 'toggle', what: 'bold' });
     expect([...looks(0), ...looks(1)]).toEqual(['one two*', 'three*']);
   });
+});
+
+test('while one writes, a box grows with its text, what holds on to it goes along, and text shrinks into another', () => {
+  const arrow: Shape = { ...line([200, 150], [600, 400]), id: '4', connector: { start: { shape: '2', site: 2 }, end: { shape: '3', site: 0 } } };
+  const me = at(on(box('2', 100, 100, 'one', { body: { fit: { type: 'shape' } } }), box('3', 500, 400, 'one', { body: { fit: { type: 'text' } } }), arrow)), words = ' and one two three four five six seven eight nine ten'.repeat(3);
+  const [grows, shrinks, holds] = [0, 1, 2].map((index) => (): Shape => me.document.slides[0]!.shapes[index] as Shape) as [() => Shape, () => Shape, () => Shape];
+  me.click(letter(me, [0], 2));
+  for (const word of words.split(/(?= )/)) me.type(word);
+  const { y, height } = grows().frame!;
+  expect(height).toBeGreaterThan(90);
+  expect(holds().frame!.y).toBeCloseTo(y + height, 1);
+  me.click(letter(me, [1], 2));
+  me.type(words);
+  expect([shrinks().frame!.height, shrinks().body!.fit]).toMatchObject([50, { type: 'text', scale: expect.any(Number) }]);
+  me.press({ does: 'all' });
+  me.type('short');
+  expect(shrinks().body!.fit).toEqual({ type: 'text' });
 });
 
 describe('drawings', () => {

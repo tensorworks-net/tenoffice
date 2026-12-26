@@ -1,7 +1,8 @@
 // The room for headers and footers. In OpenDocument they stand between the page's margin and the text and take what they
 // need, but Word has to be told where the text begins: so it is worked out here how high they are, about.
 import { entryOf } from '../../core/entries.ts';
-import { length, round, type Attributes } from '../../core/odf/values.ts';
+import { readBorders, roomIn } from '../../core/odf/borders.ts';
+import { color, length, round, type Attributes } from '../../core/odf/values.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { HeaderRoom, Table, WordDocument, WordEmbed } from '../model.ts';
@@ -50,9 +51,10 @@ export function readRoom(kind: Kind, attributes: Attributes | undefined): Header
   const own = (name: string): number | undefined => length(entryOf(attributes, name) ?? entryOf(attributes, name.replace('fo:', 'fo_:'))), fixed = own('svg:height'), least = own('fo:min-height') ?? 0;
   // The room between it and the text is part of the height, and of what grows in it if it may.
   const dynamic = attributes?.['style:dynamic-spacing'] === 'true', gap = dynamic ? 0 : own(kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top') ?? 0;
-  return { least: round(fixed ?? least), gap: round(gap), ...(fixed !== undefined && { exact: true }) };
+  const borders = readBorders(attributes ?? {}, undefined, true), fill = color(attributes?.['fo:background-color']);
+  return { least: round(fixed ?? least), gap: round(gap), ...(fixed !== undefined && { exact: true }), ...(Object.keys(borders).length && { borders }), ...(fill && { fill }) };
 }
 
 // How much that is with one of these headers in it, about.
-export const roomWith = ({ least, gap, exact }: HeaderRoom, stories: readonly RichText[], document: WordDocument): number =>
-  exact ? least : Math.max(least, Math.max(0, ...stories.map((story) => heightOf(story, document) - lastSpace(story, document))) + gap);
+export const roomWith = ({ least, gap, exact, borders }: HeaderRoom, stories: readonly RichText[], document: WordDocument): number =>
+  exact ? least : Math.max(least, Math.max(0, ...stories.map((story) => heightOf(story, document) - lastSpace(story, document))) + roomIn(borders?.top) + roomIn(borders?.bottom) + gap);

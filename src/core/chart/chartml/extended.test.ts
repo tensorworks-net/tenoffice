@@ -68,3 +68,9 @@ test('the style beside it says what it looks like', () => {
   const [background] = painted(chart).scene;
   expect(JSON.stringify(background)).toContain('[17,34,51,1]');
 });
+
+test('dates that are categories are written as they are shown', () => {
+  const first = open(packed(space('<cx:series layoutId="funnel" uniqueId="{1}"><cx:dataId val="0"/></cx:series>', AXES))), [series] = first.chart.series;
+  const chart = { ...first.chart, series: [{ ...series!, categories: { values: [37500, 37501.5, null], format: 'd mmm yyyy' } }] };
+  expect(written({ ...first, chart }).chart.series[0]!.categories!.values).toEqual(['1 Sep 2002', '2 Sep 2002', null]);
+});

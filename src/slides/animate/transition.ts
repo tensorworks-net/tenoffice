@@ -83,7 +83,7 @@ const zoomThrough = (inwards: boolean): Passage => (share, before, after, size) 
     group(after, { transform: about(size, inwards ? 0.5 + at / 2 : 2 - at), opacity: at, clip: page(size) }),
   ], { clip: page(size) })];
 };
-const newsflash: Passage = (share, before, after, size) => [...before, group(after, { transform: about(size, share, share, 720 * (1 - share)), clip: page(size) })];
+const newsflash: Passage = (share, before, after, size) => [...before, group(after, { transform: about(size, share, share, 720 * (1 - share)) })];
 
 // Rows that slide in from both sides in turn.
 const COMB = 10;

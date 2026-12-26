@@ -128,8 +128,8 @@ function contentHandlers(sheet: SheetDraft): Handlers & { readonly end: () => vo
       for (let count = reader.u16(); count > 0 && reader.left >= 8; count--) merges.push(readRange(reader));
     },
     [RECORD.HLink]: (reader) => {
-      const range = readRange(reader), { link } = readHyperlink(reader);
-      links.push({ range, link });
+      const range = readRange(reader), { link, name } = readHyperlink(reader);
+      links.push({ range, link, ...(name && { text: name }) });
     },
     [RECORD.HLinkTooltip]: (reader) => {
       const range = readRange(reader.skip(2)), text = reader.text().replace(/\0.*$/s, '');

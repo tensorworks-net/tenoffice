@@ -202,6 +202,17 @@ describe('the handles', () => {
     expect(inProportion.height).toBeCloseTo(101.5, 2);
   });
 
+  test('sizing goes as far as another is wide, and shows that they are', () => {
+    const page: Page = { shapes: [box('a', frame(100, 100)), box('b', frame(500, 420, 160, 90))] }, options = { snap: () => ({}) };
+    const hand = new Hand(page, options).click([150, 120]);
+    hand.tell([200, 125], 'down');
+    hand.tell([258, 125], 'drag');
+    expect(hand.pointer.dragged(hand.page, hand.selection)).toMatchObject({ gaps: [{ axis: 'x', from: 500, to: 660 }, { axis: 'x', from: 100, to: 260 }] });
+    hand.tell([258, 125], 'up');
+    expect(hand.frame()).toMatchObject({ x: 100, width: 160 });
+    expect(new Hand(page, options).click([150, 120]).drag([200, 125], [228, 125], { ctrlKey: true }).frame()).toMatchObject({ x: 72, width: 156 }); // both sides move
+  });
+
   test('the one above turns it, with Shift in steps', () => {
     const [grip] = new Hand(two).pointer.grips(two, { drawings: [{ path: ['shapes', 0] }] }).grips.filter(({ grip }) => grip.does === 'rotate');
     expect(grip!.at).toEqual([150, 80]);
