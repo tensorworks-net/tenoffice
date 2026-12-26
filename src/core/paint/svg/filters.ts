@@ -1,7 +1,7 @@
 // Effects on groups, and changes to the colors of pictures, as SVG filters.
 import type { Rgba } from '../../color.ts';
 import { effectBounds, effectSource, inflate, transformRect, union } from '../bounds.ts';
-import { luminance } from '../filters.ts';
+import { LUMA, luminance } from '../filters.ts';
 import { type Effect, type GradientPaint, IDENTITY, type ImageFilter, type Matrix, multiply, type Rect, translation } from '../scene.ts';
 import { area, type Attributes, color, element, type Element, numbers } from './element.ts';
 
@@ -15,8 +15,8 @@ export function pictureFilter(filters: readonly ImageFilter[]): Element | undefi
   return elements.length ? filter(undefined, elements) : undefined;
 }
 
-const LUMA = '0.299 0.587 0.114 0 0';
-const GRAY = element('feColorMatrix', { values: `${LUMA} ${LUMA} ${LUMA} 0 0 0 1 0` });
+const TO_GRAY = `${LUMA.join(' ')} 0 0`;
+const GRAY = element('feColorMatrix', { values: `${TO_GRAY} ${TO_GRAY} ${TO_GRAY} 0 0 0 1 0` });
 const channels = (attributes: (channel: number) => Attributes): Element =>
   element('feComponentTransfer', {}, ['feFuncR', 'feFuncG', 'feFuncB'].map((name, channel) => element(name, attributes(channel))));
 

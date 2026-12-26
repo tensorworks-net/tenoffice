@@ -2,6 +2,7 @@
 import { mixLight, resolveColor, toHex, type Rgba } from '../../color.ts';
 import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
+import { inflate } from '../../paint/bounds.ts';
 import { themedId } from '../../paint/themed.ts';
 import { ellipticalArc } from '../geometry/arc.ts';
 import { transformPath } from '../geometry/transform.ts';
@@ -16,7 +17,7 @@ export function fillPaint(fill: Fill | undefined, box: Rect, environment: PaintE
   const { colors } = environment;
   switch (fill?.type) {
     case 'solid': return solid(resolveColor(fill.color, colors));
-    case 'gradient': return gradientPaint(fill, box, environment, fill.rotateWithShape === false ? turned : 0);
+    case 'gradient': return aroundPoint(gradientPaint(fill, box, environment, fill.rotateWithShape === false ? turned : 0), box);
     case 'pattern': {
       const paint = patternPaint(fill.preset, resolveColor(fill.foreground, colors), resolveColor(fill.background, colors));
       return turned ? { ...paint, transform: rotation(-turned) } : paint; // never turns with the shape
@@ -32,8 +33,11 @@ export function fillItem(path: PathData, fill: Fill | undefined, box: Rect, envi
     const image = imageItem(fill, box, environment);
     return image && { type: 'group', clip: path, items: [image] };
   }
+  if (fill?.type === 'gradient' && fill.path === 'shape' && !equal(path, rectPath(box))) {
+    const paint = gradientPaint(fill, box, environment, turned);
+    if (paint?.type === 'box' && isOpaque(paint.stops) && box.width > 0 && box.height > 0) return alongOutline(path, paint, box);
+  }
   const paint = fillPaint(fill, box, environment, turned);
-  if (paint?.type === 'box' && fill?.type === 'gradient' && fill.path === 'shape') return alongOutline(path, paint, box);
   return paint && { type: 'path', path, fill: paint };
 }
 
@@ -62,10 +66,17 @@ function gradientPaint(fill: GradientFill, box: Rect, environment: PaintEnvironm
   const focus = inset(box, fill.focus ?? MIDDLE);
   if (fill.path !== 'circle') return { type: 'box', bounds: all, focus, stops };
 
-  // Circles growing from the focus to the one around the box.
-  const center = middle(all), radius = Math.hypot(all.width, all.height) / 2, [x, y] = middle(focus);
+  // Circles growing from a point to the one around the box. A focus with a size is the point that parts what is left of it on both sides
+  // of the box as the sides themselves are parted.
+  const share = (from: number, size: number, start: number, length: number): number => start + (from === start ? 0 : (from - start) * length / (length - size));
+  const center = middle(all), radius = Math.hypot(all.width, all.height) / 2, x = share(focus.x, focus.width, all.x, all.width), y = share(focus.y, focus.height, all.y, all.height);
   const dx = x - center[0], dy = y - center[1], away = Math.hypot(dx, dy), within = Math.min(1, (radius * 0.99) / away);
-  if (isOpaque(stops) && (focus.width || focus.height || within < 1)) return ellipses(focus, all, box, stops);
+  if (isOpaque(stops) && within < 1) {
+    return ringed(box, stops, (part) => {
+      const [cx, cy, r] = [between(x, center[0], part), between(y, center[1], part), radius * part];
+      return [['M', cx + r, cy], ...ellipticalArc(cx, cy, r, r, 0, 2 * Math.PI).map((curve) => ['C', ...curve] as const), ['Z']];
+    });
+  }
   return { type: 'radial', center, radius, ...(away > radius * 1e-4 && { focus: [center[0] + dx * within, center[1] + dy * within] as const }), stops };
 }
 
@@ -74,24 +85,25 @@ const middle = ({ x, y, width, height }: Rect): readonly [number, number] => [x 
 const between = (from: number, to: number, part: number): number => from + (to - from) * part;
 const isOpaque = (stops: readonly GradientStop[]): boolean => stops.every(({ color }) => color[3] === 1);
 
-// From the ellipse around the focus to the circle around the box, as measured in PowerPoint's pictures of slides.
-function ellipses(focus: Rect, bounds: Rect, box: Rect, stops: readonly GradientStop[]): PatternPaint {
-  const outer = Math.hypot(bounds.width, bounds.height) / 2, from = middle(focus), to = middle(bounds);
-  const ellipse = (part: number): PathData => {
-    const rx = between(focus.width * Math.SQRT1_2, outer, part), ry = between(focus.height * Math.SQRT1_2, outer, part);
-    const x = between(from[0], to[0], part) - box.x + EDGE, y = between(from[1], to[1], part) - box.y + EDGE;
-    return [['M', x + rx, y], ...ellipticalArc(x, y, rx, ry, 0, 2 * Math.PI).map((curve) => ['C', ...curve] as const), ['Z']];
-  };
-  const width = box.width + 2 * EDGE, height = box.height + 2 * EDGE;
-  return { type: 'pattern', tile: nested(rectPath({ x: 0, y: 0, width, height }), ellipse, stops), width, height, transform: translation(box.x - EDGE, box.y - EDGE) };
+// Boxes that grow from one outside of what they fill are drawn one by one, as no backend has a paint for them.
+function aroundPoint(paint: Paint | undefined, box: Rect): Paint | undefined {
+  if (paint?.type !== 'box' || !isOpaque(paint.stops) || covers(inflate(paint.bounds, 0.01), paint.focus)) return paint;
+  const { bounds, focus, stops } = paint;
+  return ringed(box, stops, (part) => rectPath({
+    x: between(focus.x, bounds.x, part), y: between(focus.y, bounds.y, part), width: between(focus.width, bounds.width, part), height: between(focus.height, bounds.height, part),
+  }));
+}
+
+// Outlines in the coordinates of the box, each filled with the color of its part of the way.
+function ringed(box: Rect, stops: readonly GradientStop[], outline: (part: number) => PathData): PatternPaint {
+  const width = box.width + 2 * EDGE, height = box.height + 2 * EDGE, x = box.x - EDGE, y = box.y - EDGE;
+  return { type: 'pattern', tile: nested(rectPath({ x: 0, y: 0, width, height }), (part) => transformPath(outline(part), translation(-x, -y)), stops), width, height, transform: translation(x, y) };
 }
 
 const EDGE = 2;                            // that a tile is larger than what it fills, so that its neighbors do not shine through
 
 // The outline of the shape itself, growing from the focus. If it is a rectangle, that is what a box gradient is.
-function alongOutline(path: PathData, paint: GradientPaint & { type: 'box' }, box: Rect): Item {
-  const { bounds, focus, stops } = paint;
-  if (equal(path, rectPath(box)) || !isOpaque(stops) || !(box.width > 0 && box.height > 0)) return { type: 'path', path, fill: paint };
+function alongOutline(path: PathData, { bounds, focus, stops }: GradientPaint & { type: 'box' }, box: Rect): Item {
   const outline = (part: number): PathData => {
     const across = between(focus.width, bounds.width, part) / box.width, down = between(focus.height, bounds.height, part) / box.height;
     return transformPath(path, [across, 0, 0, down, between(focus.x, bounds.x, part) - box.x * across, between(focus.y, bounds.y, part) - box.y * down]);
@@ -124,18 +136,25 @@ function colorAt(stops: readonly GradientStop[], at: number): Rgba {
 const MIDDLE: Insets = { left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 };
 
 // Between two colors, there or there and back, Office mixes light, and leaves the one and reaches the other gently; three
-// and more it mixes evenly, by their numbers (both measured in PowerPoint's pictures of slides). The backends do the
-// latter, so the former get stops in between.
+// and more it mixes evenly, by their numbers, and also two that one can see through (all measured in PowerPoint's pictures
+// of slides). The backends do the latter, so the former get stops in between.
 const isOfTwoColors = (stops: readonly GradientStop[]): boolean =>
-  stops[0]!.at === 0 && stops.at(-1)!.at === 1 && (stops.length === 2 || (stops.length === 3 && !change(stops[0]!.color, stops[2]!.color)));
+  isOpaque(stops) && stops[0]!.at === 0 && stops.at(-1)!.at === 1 && (stops.length === 2 || (stops.length === 3 && !change(stops[0]!.color, stops[2]!.color)));
 
 // The stops after `from`, up to `to`.
 function inLight(from: GradientStop, to: GradientStop): GradientStop[] {
-  const pieces = Math.min(12, Math.max(1, Math.ceil(change(from.color, to.color) / 12)));
+  const pieces = Math.min(20, Math.max(1, Math.ceil(change(from.color, to.color) / 12)));
   return Array.from({ length: pieces }, (_, k): GradientStop => {
     const part = (k + 1) / pieces;
-    return part === 1 ? to : { at: from.at + (to.at - from.at) * part, color: mixLight(from.color, to.color, part * part * (3 - 2 * part)) };
+    return part === 1 ? to : { at: from.at + (to.at - from.at) * part, color: mixLight(from.color, to.color, lightAt(part)) };
   });
+}
+
+// How much of the second color's light there is at each tenth of the way, and evenly between them.
+const LIGHT = [0, 0.037, 0.097, 0.2, 0.333, 0.5, 0.667, 0.8, 0.903, 0.963, 1];
+function lightAt(part: number): number {
+  const i = Math.min(LIGHT.length - 2, Math.floor(part * 10));
+  return between(LIGHT[i]!, LIGHT[i + 1]!, part * 10 - i);
 }
 
 // Where a gradient at this angle starts and ends, so that it reaches the corners of the box. A scaled one goes at its
@@ -189,9 +208,7 @@ function imagePaint(fill: ImageFill, box: Rect, environment: PaintEnvironment): 
     return image && { type: 'pattern', tile: [{ type: 'group', clip: rectPath(whole), items: [image] }], width: box.width, height: box.height, transform: [1, 0, 0, 1, box.x, box.y] };
   }
   const size = environment.images?.(fill.media ?? fill.svg ?? '') ?? { width: 72, height: 72 };
-  const crop = fill.crop ?? { left: 0, top: 0, right: 0, bottom: 0 };
-  const width = Math.max(LEAST_TILE, size.width * (tile.scaleX ?? 1) * (1 - crop.left - crop.right));
-  const height = Math.max(LEAST_TILE, size.height * (tile.scaleY ?? 1) * (1 - crop.top - crop.bottom));
+  const width = Math.max(LEAST_TILE, size.width * (tile.scaleX ?? 1)), height = Math.max(LEAST_TILE, size.height * (tile.scaleY ?? 1)); // what is left of a cropped one is as large as all of it
   const cell = { x: 0, y: 0, width, height };
   const image = imageItem(fill, cell, environment, cell);
   if (!image) return undefined;

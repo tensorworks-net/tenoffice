@@ -35,7 +35,7 @@ export function withoutColors(scene: Scene, view: ColorlessView): Scene {
   return new Colorless(view).scene(scene, AUTOMATIC[view], IDENTITY);
 }
 
-const lumaOf = ([red, green, blue]: Rgba): number => 0.299 * red + 0.587 * green + 0.114 * blue; // as pictures get gray
+const lumaOf = ([red, green, blue]: Rgba): number => 0.299 * red + 0.587 * green + 0.114 * blue;
 const IN: Readonly<Record<Exclude<Tone, 'own'>, (luma: number) => number>> = {
   gray: (luma) => luma, light: (luma) => (luma + 255) / 2, inverse: (luma) => 255 - luma, black: () => 0, white: () => 255,
 };

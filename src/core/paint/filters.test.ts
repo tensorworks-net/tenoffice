@@ -9,7 +9,7 @@ const filtered = (pixel: number[], ...filters: ImageFilter[]): number[] => {
 };
 
 test('gray keeps the lightness and the transparency', () => {
-  expect(filtered([255, 0, 0, 100], { type: 'grayscale' })).toEqual([76, 76, 76, 100]);
+  expect(filtered([255, 0, 0, 100], { type: 'grayscale' })).toEqual([54, 54, 54, 100]);
 });
 
 test('black and white is decided by the lightness', () => {

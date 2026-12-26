@@ -167,6 +167,11 @@ test('a double line with an arrowhead ends as two where the head begins', () => 
   expect(head!.path[0]).toEqual(['M', 100, 0]);
 });
 
+test('of a picture in tiles what is left of a cropped one is as large as all of it', () => {
+  const image = { type: 'image', media: 'a', crop: { left: 0.25, top: 0, right: 0.25, bottom: 0.5 }, tile: { scaleX: 0.5, scaleY: 0.5 } } as const;
+  expect(paths(paint(shape({ fill: image }), { ...environment, images: () => ({ width: 40, height: 20 }) }))[0]!.fill).toMatchObject({ type: 'pattern', width: 20, height: 10 });
+});
+
 test('a gradient in a part of the shape is repeated, there and back if it says so', () => {
   const gradient = { type: 'gradient', stops: [{ at: 0, color: { rgb: 'FF0000' } }, { at: 1, color: { rgb: '0000FF' } }], tile: { left: 0, top: 0, right: 0.75, bottom: 0 } } as const;
   const fill = (props: object): unknown => paths(paint(shape({ fill: { ...gradient, ...props } })))[0]!.fill;
@@ -283,18 +288,31 @@ test('two colors, there and back, mix light on both ways', () => { // measured i
   expect([0, 0.25, 0.5, 0.75, 1].map((at) => Math.round(red(at)))).toEqual([0, 188, 255, 188, 0]);
 });
 
-test('a round gradient whose focus has a size, or is far outside, is made of ellipses', () => {
+test('a round gradient begins at a point, also where its focus has a size or is outside', () => { // measured with 14 of them
   const stops = [{ at: 0, color: { rgb: '000000' } }, { at: 0.25, color: { rgb: '404040' } }, { at: 1, color: { rgb: 'FFFFFF' } }];
-  const ringsOf = (left: number, top: number, bottom: number) => {
-    const fill = paths(paint(shape({ fill: { type: 'gradient', path: 'circle', focus: { left, top, right: left, bottom }, stops } })))[0]!.fill;
-    return fill?.type === 'pattern' ? paths(fill.tile).slice(1) : [];
-  };
-  const wide = ringsOf(0.1, 1.1, 1), first = pathBounds(wide.at(-1)!.path)!; // the last on top is the first color, around the focus
-  expect(first.width).toBeCloseTo(100 * 0.8 * Math.SQRT2, -1);
-  expect(first.y).toBeCloseTo(50 * 1.1 + 2, -0.5); // tiles are 2 larger on each side
-  expect(colorOf(wide.at(-1))).toEqual([0, 0, 0, 1]);
-  expect(ringsOf(0.5, 3, -2).length).toBeGreaterThan(16);
-  expect(ringsOf(0.5, 1, 0)).toEqual([]);
+  const fillOf = (left: number, top: number, right: number, bottom: number) => paths(paint(shape({ fill: { type: 'gradient', path: 'circle', focus: { left, top, right, bottom }, stops } })))[0]!.fill;
+  const pointOf = (...focus: [number, number, number, number]) => { const fill = fillOf(...focus); return fill?.type === 'radial' && (fill.focus ?? fill.center).map((at) => Math.round(at * 10) / 10); };
+  expect(pointOf(0.3, 0.3, 0.3, 0.3)).toEqual([50, 25]);
+  expect(pointOf(0.2, 0.2, 0.4, 0.4)).toEqual([33.3, 16.7]);
+  expect(pointOf(0.1, 0.1, 0.5, 0.5)).toEqual([16.7, 8.3]);
+  expect(pointOf(0.6, 0.6, 0.6, 0.6)).toEqual([60, 30]);
+  expect(fillOf(0, 0, 0, 0)).toEqual(fillOf(0, 0, 1, 1)); // the corner
+  const far = fillOf(0.5, 3, 0.5, -2), rings = far?.type === 'pattern' ? paths(far.tile).slice(1) : [];
+  expect(rings.length).toBeGreaterThan(16);
+  expect(pathBounds(rings.at(-1)!.path)!.y).toBeGreaterThan(130);
+});
+
+test('boxes that grow from a point outside of the shape are drawn one by one', () => {
+  const stops = [{ at: 0, color: { rgb: '000000' } }, { at: 1, color: { rgb: 'FFFFFF' } }], focus = { left: 0.5, top: -0.8, right: 0.5, bottom: 1.8 };
+  const fill = paths(paint(shape({ fill: { type: 'gradient', path: 'rect', focus, stops } })))[0]!.fill, rings = fill?.type === 'pattern' ? paths(fill.tile).slice(1) : [];
+  expect(rings.length).toBeGreaterThan(50);
+  expect(pathBounds(rings.at(-1)!.path)!.y).toBeCloseTo(-0.8 * 50 + 2, -0.5); // tiles are 2 larger on each side
+});
+
+test('two colors that one can see through are mixed evenly', () => {
+  const stops = [{ at: 0, color: { rgb: '000000' } }, { at: 1, color: { rgb: 'FF0000', changes: [['alpha', 0.5]] as const } }];
+  const fill = paths(paint(shape({ fill: { type: 'gradient', angle: 0, stops } })))[0]!.fill;
+  expect(fill?.type === 'linear' && fill.stops.map(({ at }) => at)).toEqual([0, 1]);
 });
 
 test('a gradient along the shape has the form of its outline', () => {

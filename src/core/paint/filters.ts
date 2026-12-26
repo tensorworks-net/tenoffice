@@ -9,7 +9,9 @@ export function filterPixels(pixels: Pixels, filters: readonly ImageFilter[]): v
   for (const change of filters.map(changeOf)) for (let at = 0; at < pixels.length; at += 4) change(pixels, at);
 }
 
-const luma = (pixels: Pixels, at: number): number => 0.299 * pixels[at]! + 0.587 * pixels[at + 1]! + 0.114 * pixels[at + 2]!;
+// What red, green and blue have of the lightness, in gray pictures, black and white ones and those of two colors: as measured in PowerPoint's.
+export const LUMA = [0.2126, 0.7152, 0.0722] as const;
+const luma = (pixels: Pixels, at: number): number => LUMA[0] * pixels[at]! + LUMA[1] * pixels[at + 1]! + LUMA[2] * pixels[at + 2]!;
 const clamp = (value: number): number => (value < 0 ? 0 : value > 255 ? 255 : value);
 
 function changeOf(filter: ImageFilter): Change {

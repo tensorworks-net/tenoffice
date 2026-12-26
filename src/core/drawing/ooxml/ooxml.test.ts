@@ -48,6 +48,8 @@ describe('fills', () => {
       .toMatchObject({ path: 'circle', focus: { left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 } });
     const stops = '<a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs></a:gsLst>', bare = readFill(element(`<x><a:gradFill>${stops}</a:gradFill></x>`), contexts().read);
     expect(bare).toMatchObject({ angle: 90 }); // where nothing is said, it goes down
+    const focus = (inside: string) => { const read = readFill(element(`<x><a:gradFill>${stops}<a:path path="rect">${inside}</a:path></a:gradFill></x>`), contexts().read); return read?.type === 'gradient' && read.focus; };
+    expect([focus('<a:fillToRect/>'), focus('')]).toEqual([{ left: 0, top: 0, right: 0, bottom: 0 }, undefined]); // PowerPoint fills all with the first color, or begins in the middle
   });
 
   test('pictures keep what is not understood, with what it refers to', () => {

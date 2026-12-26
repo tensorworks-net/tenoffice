@@ -47,11 +47,17 @@ export function writeFill(fill: Fill, context: WriteContext): XmlElement {
 
 // ---- insets ----
 
-// Fractions off the sides, or undefined if there are none.
-function readInsets(element: XmlElement | undefined): Insets | undefined {
+// Fractions off the sides.
+function readSides(element: XmlElement | undefined): Insets | undefined {
   if (!element) return undefined;
   const [left, top, right, bottom] = ['l', 't', 'r', 'b'].map((side) => fraction(attribute(element, side)) ?? 0) as [number, number, number, number];
-  return left || top || right || bottom ? { left, top, right, bottom } : undefined;
+  return { left, top, right, bottom };
+}
+
+// The same, or undefined if there are none.
+function readInsets(element: XmlElement | undefined): Insets | undefined {
+  const insets = readSides(element);
+  return insets && Object.values(insets).some(Boolean) ? insets : undefined;
 }
 
 const writeInsets = (name: string, insets: Insets | undefined): XmlElement => xml(name, insets && {
@@ -75,7 +81,7 @@ function readGradient(element: XmlElement): GradientFill {
     angle: linear ? angle(attribute(linear, 'ang')) ?? 0 : path ? undefined : 90, // where nothing is said, it goes down
     scaled: bool(attribute(linear, 'scaled')),
     path: path && (kind === 'circle' || kind === 'rect' ? kind : 'shape'),
-    focus: readInsets(child(path, 'a:fillToRect')),
+    focus: readSides(child(path, 'a:fillToRect')), // all of the shape is not the same as nothing said, which is its middle
     rotateWithShape: bool(attribute(element, 'rotWithShape')),
     tile: readInsets(child(element, 'a:tileRect')),
     flip: readFlip(attribute(element, 'flip')),
