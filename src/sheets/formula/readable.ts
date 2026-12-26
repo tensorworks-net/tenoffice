@@ -67,7 +67,7 @@ const JOINS: ReadonlySet<string> = new Set([':', ' ', ',']); // of cells with ce
 
 type Fits = (count: number) => boolean;
 const stretch = (said: string): Fits => {
-  const [, from, sign, to] = /^(\d+)([-+]?)(\d*)$/.exec(said)!, least = Number(from), more = Number(to);
+  const sign = /[-+]/.exec(said)?.[0], [from, to] = said.split(/[-+]/), least = Number(from), more = Number(to);
   if (sign === '-') return (count) => count >= least && count <= more;
   if (sign === '+') return (count) => count >= least && (!to || (count - least) % more === 0);
   return (count) => count === least;
