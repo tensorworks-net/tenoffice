@@ -86,6 +86,8 @@ describe('changing a table', () => {
     expect(columns(enterText(on, at('B4'), '=1+1'))[1]).toEqual({ name: 'v', totalsFunction: 'custom', totalsFormula: '1+1' });
     expect(columns(enterText(on, at('A4'), 'All'))[0]).toEqual({ name: 'n', totalsLabel: 'All' });
     expect(columns(clear(on, at('A4:B4')))).toEqual([{ name: 'n' }, { name: 'v' }]);
+    const counted = after(on, enterText(on, at('A4'), '3')).sheets[0]!; // text, as in Excel, which does not open the file otherwise
+    expect([counted.tables![0]!.columns[0], counted.grid.cell(3, 0)?.value]).toEqual([{ name: 'n', totalsLabel: '3' }, '3']);
     expect(columns(enterText(on, at('C4'), '=1+1'))[2]).toEqual({ name: 'Column1', totalsFunction: 'custom', totalsFormula: '1+1' });
   });
   test('only where there is room', () => {

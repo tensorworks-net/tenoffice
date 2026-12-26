@@ -1,7 +1,7 @@
 // What Word, Excel and PowerPoint do not open, or show wrong, in files that are packages of XML or records, though no specification
 // says anything about it. Each rule was found with a file that they refused (test/office/refused).
 import { readZip } from '../../src/core/package/zip.ts';
-import { intersection, parseRange, rangeName } from '../../src/sheets/refs.ts';
+import { cellName, intersection, parseRange, rangeName } from '../../src/sheets/refs.ts';
 
 export interface Problem { readonly rule: string; readonly detail?: string }
 type Tell = (rule: string, detail?: string) => void;
@@ -110,9 +110,28 @@ function checkDocx(read: Read, tell: Tell): void {
 const EXTENSIONS = ['{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}', '{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}', '{78C0D931-6437-407d-A8EE-F0AAD7539E65}', '{05C60535-1F16-4fd2-B633-F4F36F0B64E0}', '{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}'];
 const USUAL = new Map(EXTENSIONS.map((id) => [id.toLowerCase(), id]));
 
+// The parts of a kind that a sheet has.
+const partsOf = (links: string, kind: string): string[] => [...links.matchAll(new RegExp(` Target="[^"]*/(${kind}/[^"/]*[.]xml)"`, 'g'))].map(([, name]) => `xl/${name}`);
+
+// What stands in a table's last row and is no formula is text: the label that the column has for it.
+function checkTotals(read: Read, tell: Tell): void {
+  const tables = new Map(read(/^xl\/tables\/[^/]*\.xml$/).filter(([, text]) => /<(?:\w+:)?table [^>]*totalsRowCount="[1-9]/.test(text)));
+  if (!tables.size) return;
+  for (const [part, links] of read(/^xl\/worksheets\/_rels\/[^/]*\.rels$/)) for (const name of partsOf(links, 'tables')) {
+    const table = tables.get(name), range = parseRange(attribute(/<(?:\w+:)?table [^>]*>/.exec(table ?? '')?.[0] ?? '', 'ref') ?? '');
+    if (!table || !range) continue;
+    const [[, sheet = ''] = []] = read(/^xl\/worksheets\/[^/]*\.xml$/).filter(([own]) => own === part.replace('_rels/', '').replace(/\.rels$/, ''));
+    [...table.matchAll(/<(?:\w+:)?tableColumn [^>]*>/g)].forEach(([column], i) => {
+      const label = attribute(column, 'totalsRowLabel'), cell = cellName(range.bottom, range.left + i);
+      if (!label) return;
+      const [tag = ''] = new RegExp(`<(?:\\w+:)?c r="${cell}"[^>]*>`).exec(sheet) ?? [];
+      if (tag && !/ t="(?:s|str|inlineStr)"/.test(tag)) tell('A label in the last row of a table is no text in its cell, and Excel does not open the file', `${name}: ${cell} ${label}`);
+    });
+  }
+}
+
 // Excel does not open a file with a pivot table over a table.
 function checkPivotPlaces(read: Read, tell: Tell): void {
-  const partsOf = (links: string, kind: string): string[] => [...links.matchAll(new RegExp(` Target="[^"]*/(${kind}/[^"/]*[.]xml)"`, 'g'))].map(([, name]) => `xl/${name}`);
   const places = (tag: RegExp, names: readonly string[]): string[] =>
     names.flatMap((name) => read(/^xl\/(?:tables|pivotTables)\/[^/]*\.xml$/).flatMap(([part, text]) => (part === name ? [attribute(tag.exec(text)?.[0] ?? '', 'ref') ?? ''] : [])));
   for (const [part, links] of read(/^xl\/worksheets\/_rels\/[^/]*\.rels$/)) {
@@ -158,6 +177,7 @@ function checkXlsx(read: Read, tell: Tell): void {
   }
   checkTables(read, tell);
   checkPivotPlaces(read, tell);
+  checkTotals(read, tell);
   for (const [part, text] of read(/^xl\/pivotCache\/pivotCacheDefinition[^/]*\.xml$/)) {
     for (const [, head = '', items = ''] of text.matchAll(/<(?:\w+:)?sharedItems( [^>]*[^/>])>([^]*?)<\/(?:\w+:)?sharedItems>/g)) {
       const is = (name: string): boolean => /^(?:1|true)$/.test(attribute(head, name) ?? ''), isNo = (name: string): boolean => /^(?:0|false)$/.test(attribute(head, name) ?? '');

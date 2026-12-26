@@ -108,24 +108,27 @@ export function calculatedCells(sheet: Sheet, here: TableHere, top: number, bott
 export type TableTotal = TotalFunction | 'none' | 'custom';
 type Column = SheetTable['columns'][number];
 
-// And the other way round: what a column says of it, as it is there now. So it comes back when the row does.
+// And the other way round: what a column says of it, as it is there now. So it comes back when the row does. What is no
+// formula is text, as in a header: Excel makes 3 the text '3' there, and does not open a file in which it is still a number.
 function followTotals(index: number, sheet: Sheet, here: TableHere): Op[] {
   const { table, range } = here, row = range.bottom;
   if (!table.totals) return [];
-  return table.columns.flatMap((column, i) => {
-    const { formula: own, value } = sheet.grid.cell(row, range.left + i) ?? {}, said = totalIn(table, column);
+  const texts: CellChange[] = [], ops = table.columns.flatMap((column, i) => {
+    const { formula: own, value, format } = sheet.grid.cell(row, range.left + i) ?? {}, said = totalIn(table, column);
     const formula = own?.replace(/^(SUBTOTAL\(\d+,)\[/i, (_, start: string) => `${start}${table.name}[`); // the table need not be named
     if (formula === said.formula && (formula !== undefined || value === said.value)) return [];
     const known = formula === undefined ? undefined : (Object.keys(TOTALS) as TotalFunction[])
       .find((name) => sameText(formula, totalIn(table, { name: column.name, totalsFunction: name }).formula!));
     const label = formula === undefined ? textAt(sheet, row, range.left + i) : '';
+    if (label && plainValue(value) !== label) texts.push([row, range.left + i, { value: label, ...(format && { format }) }]);
     const now = {
       totalsFunction: known ?? (formula === undefined ? undefined : 'custom'), totalsLabel: label || undefined,
       totalsFormula: known ? undefined : formula,
     };
     return (Object.keys(now) as (keyof typeof now)[]).filter((key) => now[key] !== column[key])
-      .map((key) => ({ path: [...pathOf(index, here), 'columns', i, key], set: now[key] }));
+      .map((key): Op => ({ path: [...pathOf(index, here), 'columns', i, key], set: now[key] }));
   });
+  return [...ops, ...putCells(index, sheet, texts)];
 }
 
 // ---- after typing ----
