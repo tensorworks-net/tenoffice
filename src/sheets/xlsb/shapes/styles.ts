@@ -190,9 +190,9 @@ export const STYLE_SHAPES: readonly Shape[] = [
   many(510, 511, 'x:tableStyle', [flags(2, 1, '+pivot', '+table'), count('x:tableStyleElement'), nullable('name')]),
   one(512, 'x:tableStyleElement', [word('u32', 'type', TABLE_PARTS), u32('size', { usual: 1 }), u32('dxfId', { none: NONE })]),
   many(473, 474, 'x:colors'),
-  many(565, 566, 'x:indexedColors', [count('x:rgbColor')]),
+  many(565, 566, 'x:indexedColors'),       // Excel does not open a file that says how many follow, here and of the next
   one(475, 'x:rgbColor', [RGB]),
-  many(569, 570, 'x:mruColors', [count('x:color')]),
+  many(569, 570, 'x:mruColors'),
   one(572, 'x:color', [
     custom((reader, { element }) => { setEntries(element.attributes, readColor(reader)); }, (out, { element }, book) => {
       writeColor(out, element.attributes, book);

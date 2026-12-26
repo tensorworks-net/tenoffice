@@ -84,3 +84,9 @@ test('names that Excel itself gives have a bit, and no prefix', async () => {
   expect(back.names.map(({ name }) => name)).toEqual(['_xlnm.Print_Area']);
   expect(back.sheets[0]!.filter).toMatchObject({ range: 'A1:A2' });
 });
+
+test('the lists of colors do not say how many they have', async () => {
+  const colors = '<x:styleSheet><x:colors><x:indexedColors><x:rgbColor rgb="FF010203"/></x:indexedColors><x:mruColors><x:color rgb="FF39C19D"/></x:mruColors></x:colors></x:styleSheet>';
+  const records = await recordsOf({ ...book({}), extra: colors }, '/xl/styles.bin'), at = records.findIndex(([type]) => type === 473);
+  expect(records.slice(at, at + 8)).toEqual([[473, ''], [565, ''], [475, '01020300'], [566, ''], [569, ''], [572, '05ff000039c19dff'], [570, ''], [474, '']]);
+});

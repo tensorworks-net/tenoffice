@@ -6,6 +6,7 @@
 //     [--written (compare with our .xlsx, and not with what Excel made of it)]
 //     [--than <directory> (with what Excel made of our .xlsx by way of the format, check.ps1 -Via xls -As xlsx: what the format has no words for
 //     is lost there too)]
+//     [--own (what our reader finds in the files that Excel wrote itself: the second directory is one of check.ps1 -Via, with Excel's .xlsx of each)]
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -72,7 +73,7 @@ export const differencesOf = (before: Facts, after: Facts): Difference[] => [...
 });
 
 if (import.meta.main) {
-  const { values, positionals: [ours, saved] } = parseArgs({ allowPositionals: true, options: { formats: { type: 'string', default: 'xlsb,xls,ods' }, only: { type: 'string', default: '' }, written: { type: 'boolean', default: false }, than: { type: 'string', default: '' }, examples: { type: 'string', default: '3' } } });
+  const { values, positionals: [ours, saved] } = parseArgs({ allowPositionals: true, options: { formats: { type: 'string', default: 'xlsb,xls,ods' }, only: { type: 'string', default: '' }, own: { type: 'boolean', default: false }, written: { type: 'boolean', default: false }, than: { type: 'string', default: '' }, examples: { type: 'string', default: '3' } } });
   if (!ours || !saved) throw new Error('node tools/office/kept.ts <ours> <saved by Excel>');
   const read = async (path: string): Promise<Facts> => factsOf(await sheets.read(new Uint8Array(readFileSync(path))));
   const names = readdirSync(ours).filter((name) => name.endsWith('.xlsx') && name.includes(values.only)).map((name) => name.slice(0, -5)).sort();
@@ -81,7 +82,8 @@ if (import.meta.main) {
     const all: { readonly name: string; readonly differences: readonly Difference[] }[] = [], often = new Map<string, number>();
     const keyOf = ({ place, was, is }: Difference): string => JSON.stringify([place.replace(/^[^!]*!/, ''), was, is]);
     for (const name of names) {
-      const [model, copy] = [values.written ? join(ours, `${name}.xlsx`) : join(values.than || saved, `${name}.xlsx.xlsx`), join(saved, `${name}.${format}.xlsx`)];
+      const [model, copy] = values.own ? [join(saved, 'saved', `${name}.xlsx.xlsx`), join(saved, `${name}.xlsx.${format}`)]
+        : [values.written ? join(ours, `${name}.xlsx`) : join(values.than || saved, `${name}.xlsx.xlsx`), join(saved, `${name}.${format}.xlsx`)];
       if (!existsSync(model) || !existsSync(copy)) { console.log(`${name}.${format} is not there`); continue; }
       const differences = differencesOf(await read(model), await read(copy));
       all.push({ name, differences });

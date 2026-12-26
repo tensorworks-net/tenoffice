@@ -1,7 +1,7 @@
 // The records of the workbook part. Names and other workbooks are in ../links.ts.
 import {
   custom, flags, f64, getAttribute, guid, header, hex16, i32, iso, nullable, range, readSheetId, rel, setAttribute, skip, text, u16,
-  u32, word, yes, type Field,
+  u32, u8, word, yes, type Field,
 } from '../fields.ts';
 import { RECORD } from '../records.ts';
 import { many, one, type Shape } from '../tree.ts';
@@ -68,7 +68,7 @@ export const WORKBOOK: readonly Shape[] = [
   ]),
   many(143, 144, 'x:sheets'),
   one(156, 'x:sheet', [word('u32', 'state', STATES, 'visible'), SHEET_ID, rel(), text('name')]),
-  many(664, 666, 'x:functionGroups'),
+  many(664, 666, 'x:functionGroups', [u8('builtInGroupCount', { usual: 16 })]),
   one(665, 'x:functionGroup', [text('name')]),
   one(157, 'x:calcPr', [
     u32('calcId'), word('u32', 'calcMode', ['manual', 'auto', 'autoNoTable'], 'auto'), u32('iterateCount', { usual: 100 }),
