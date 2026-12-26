@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import type { Writer } from '../../core/ole/biff/bytes.ts';
 import { C } from '../../core/ole/chart/records.ts';
 import { plainText } from '../../core/text/text.ts';
-import type { Sheet, Workbook } from '../model.ts';
+import type { Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { xls } from './index.ts';
 import { END, stream, string, type TestRecord } from './testing.ts';
 
@@ -144,6 +144,19 @@ test('Excel 95: a picture is the file behind what Windows had of it in memory, a
     { type: 'picture', ...shadow }, { type: 'shape', ...shadow }, { type: 'shape', geometry: { preset: 'roundRect' } },
   ]);
   expect(Object.values(media).map(({ type, data }) => [type, [...data]])).toEqual([['image/x-wmf', wmf]]);
+});
+
+test('Excel 95: a button has neither the fill nor the corners that its record says, as in newer files', async () => {
+  const { sheets: [sheet] } = await five([0x5d, (out) => {
+    out.u32(1).u16(7).u16(1).u16(0x0216);
+    for (const part of [1, 0, 2, 0, 3, 0, 4, 0]) out.u16(part);
+    out.u16(0).zeros(6).bytes([0x43, 0x43, 1, 0]).bytes([0x40, 0, 0, 1]).u16(0x28);
+    out.u16(2).u16(0).u16(16).u32(0).u16(0x0212).u16(0).zeros(12).latin('Go').u16(0).u16(0).u32(0).u16(2).u16(0).u32(0);
+  }]);
+  const [{ drawing, control }] = sheet!.drawings! as [SheetDrawing];
+  expect(drawing).toMatchObject({ fill: { type: 'none' }, line: { fill: { type: 'none' } }, geometry: { preset: 'rect' } });
+  expect(drawing.type === 'shape' && plainText(drawing.text!)).toBe('Go');
+  expect(control).toContain('objectType="Button"');
 });
 
 test('Excel 95: a chart without a frame has the background of its object', async () => {

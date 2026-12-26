@@ -103,6 +103,8 @@ export function writeNode(node: XmlNode, out: string[], strip: string | undefine
   for (const key in node.attributes) {
     const at = key.indexOf(':');
     if (at > 0) used.add(key.startsWith('xmlns') ? key : key.slice(0, at));
+    // A list of prefixes, which have to be declared too: Office gives up a file in which one is not.
+    if (key === 'Requires' ? node.name === 'mc:Choice' : key === 'mc:Ignorable' || key === 'mc:MustUnderstand') for (const prefix of entryOf(node.attributes, key)!.split(/\s+/)) if (prefix) used.add(prefix);
     tag += ` ${key}="${escapeAttribute(entryOf(node.attributes, key)!)}"`;
   }
   if (!node.children.length) {

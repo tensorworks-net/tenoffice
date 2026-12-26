@@ -147,6 +147,11 @@ test('prefixes that nothing is known of are declared, for the text has to be wel
   expect(writeXml(xml('a', null, { raw: '<b xmlns:ex="urn:ex" ex:one="1"/> not: this' }), { declaration: false })).toBe('<a><b xmlns:ex="urn:ex" ex:one="1"/> not: this</a>');
 });
 
+test('prefixes that are only in the lists of markup compatibility are declared', () => {
+  const chart = xml('x', { 'mc:Ignorable': 'x14 w14' }, xml('mc:AlternateContent', null, xml('mc:Choice', { Requires: 'cx1' }, xml('cx:chart'))));
+  expect([...writeXml(chart).matchAll(/ xmlns:(\w+)=/g)].map(([, prefix]) => prefix).sort()).toEqual(['cx', 'cx1', 'mc', 'w14', 'x14']);
+});
+
 test('characters XML cannot hold are dropped, surrogate pairs are kept', () => {
   expect(serialize(xml('a', null, 'a\0b\ud800c😀'))).toBe('<a>abc😀</a>');
 });

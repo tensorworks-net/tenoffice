@@ -36,6 +36,8 @@ const ARROWS: readonly LineEnd['type'][] = ['none', 'arrow', 'triangle', 'arrow'
 const SIZES = ['small', 'medium', 'large'] as const;
 const WHOLE = 16_384;                      // of the width and height that points are on
 const WITH_TEXT: ReadonlySet<number> = new Set([KIND.text, KIND.button, KIND.label, KIND.dialog]);
+// As in newer files: how a button looks is not up to the file
+const BUTTON: ShapeLook = { fill: { type: 'none' }, line: { fill: { type: 'none' } }, geometry: { preset: 'rect' } };
 // Controls that show nothing where others are white inside and have a black line
 const UNFILLED: ReadonlySet<number> = new Set([KIND.groupBox, ...SCROLLS]), UNLINED: ReadonlySet<number> = new Set([KIND.label]);
 const MIDDLE: TextBody = { anchor: 'center' }, SYSTEM_FONT: CharacterProps = { font: { latin: 'Tahoma' }, size: 8 };
@@ -173,7 +175,7 @@ export class OldDrawingReader {
       reader.skip(4);
     }
     return {
-      ...object, look: { ...object.look, ...effects, geometry },
+      ...object, look: object.kind === KIND.button ? BUTTON : { ...object.look, ...effects, geometry },
       text: objectText(text.replaceAll('\r\n', '\n'), runs, this.#needs.font, flags, turn, formula), ...parts,
     };
   }

@@ -28,6 +28,7 @@ export interface Item {
   readonly font: Font;
   readonly options: TextOptions;
   readonly metrics: FontMetrics;
+  readonly share: number;                  // of the size of its style that the font has
   readonly shows?: string;                // text that stands for the one character this is
   readonly whole?: Whole;                  // letters that take one place together, as `shows` has them
   readonly upright: boolean;
@@ -279,12 +280,12 @@ class Analyzer {
   private addItem(kind: Item['kind'], start: number, end: number, levels: Uint8Array | undefined, role: FontRole = 'latin',
     small = false, shows?: string): void {
     const inline = this.inlineAt[start]!, { style } = inline, level = levels?.[start] ?? 0;
-    const { font, options } = settingOf(style, role, small, (level & 1) === 1);
+    const { font, options, share } = settingOf(style, role, small, (level & 1) === 1);
     const unit = kind === 'text' && role === 'eastAsian' && !style.offGrid ? this.paragraph.grid?.characters : undefined;
     const metrics = this.fonts.metrics(font, kind === 'text' && role !== 'latin'
       ? shows ?? this.shown.slice(start, end) : undefined);
     const item: Item = {
-      kind, start, end, inline, style, level, font, options, eastAsian: role === 'eastAsian',
+      kind, start, end, inline, style, level, font, options, share, eastAsian: role === 'eastAsian',
       upright: kind === 'text' && (this.vertical === 'stacked' || (this.vertical === 'eastAsian' && role === 'eastAsian' && !isHalfWide(this.shown.charCodeAt(start)))),
       metrics: this.vertical === 'stacked' && this.paragraph.compatibility?.lineHeight === 'slides'
         ? loosened(metrics, font.size) : metrics,

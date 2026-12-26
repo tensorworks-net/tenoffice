@@ -27,6 +27,7 @@ calculating from scratch.
 - [x] From it and to it: `of:=SUM([.A1:.B2])`, `[$Sheet1.A1]`, `~` and `!`, inline arrays, functions with other names, `oooc:`, `msoxl:`, workbooks by address
 - [x] Table references, which it does not have, are written as the places they are now
 - [-] `AND` and `OR` written between two values, as old StarOffice files have them: cannot be read, so the result in the file stays
+- [ ] Names that are cells in Excel (`VAT20`, from when LibreOffice had 1024 columns) are taken for the cells. xls files get `_VAT20`; here the names come after the formulas in the file
 
 ## Values (`values.ts`, `coerce.ts`, `input.ts`)
 

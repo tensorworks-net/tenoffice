@@ -84,7 +84,7 @@ class Line {
 // ---- what begins a block ----
 
 const RULE = /^(?:\*[ \t]*){3,}$|^(?:_[ \t]*){3,}$|^(?:-[ \t]*){3,}$/, HEADING = /^(#{1,6})(?:[ \t]+|$)/, UNDERLINE = /^(=+|-+)[ \t]*$/, FENCE = /^(`{3,})([^`]*)$|^(~{3,})(?!~)(.*)$/;
-const ITEM = /^(?:([*+-])|(\d{1,9})([.)]))(?=[ \t]|$)/, NOTE = /^\[\^([^\s\]]+)\]:/, DELIMITERS = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+const ITEM = /^(?:([*+-])|(\d{1,9})([.)]))(?=[ \t]|$)/, NOTE = /^\[\^([^\s\]]+)\]:/, DELIMITERS = /^\|?[ \t]*:?-+:?(?:[ \t]*\|[ \t]*:?-+:?)*[ \t]*(?:\|[ \t]*)?$/;
 const BLOCK_TAGS = 'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul';
 const ATTRIBUTE = `\\s+[a-zA-Z_:][\\w.:-]*(?:\\s*=\\s*(?:[^\\s"'=<>\`]+|'[^']*'|"[^"]*"))?`;
 export const OPEN_TAG = `<[a-zA-Z][a-zA-Z0-9-]*(?:${ATTRIBUTE})*\\s*/?>`, CLOSE_TAG = '</[a-zA-Z][a-zA-Z0-9-]*\\s*>';

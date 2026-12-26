@@ -48,16 +48,20 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
     return toSheet(paneAt(window, x, y) ?? window.panes.at(-1)!, window.zoom, x, y);
   };
 
-  // The cell that the pointer has been dragged to. Beyond the edge of the window it is the next one there, so that the sheet goes along.
+  // The cell that the pointer has been dragged to. Beyond the edge of the window it is one that is not seen yet, so that the sheet goes
+  // along: the further away the pointer is, the further.
   const cellAt = (event: MouseEvent): Hit<'cell'> | undefined => {
     const point = pointAt(event), { window } = view(), { cells, geometry, zoom } = window, { rows, columns, rtl } = geometry;
     if (!point) return undefined;
     const x = within(point[0], cells.x, cells.x + cells.width - 1), y = within(point[1], cells.y, cells.y + cells.height - 1);
     const pane = paneAt(window, x, y) ?? window.panes.at(-1)!, at = cellAtPoint(geometry, ...toSheet(pane, zoom, x, y));
-    const next = (axis: typeof rows, line: number, step: number): number => (step ? axis.visible(line + step, step > 0 ? 1 : -1) ?? line : line);
+    const next = (axis: typeof rows, line: number, away: number, pace: number): number => {
+      const step = Math.sign(away) * Math.ceil(Math.abs(away) / pace);
+      return step ? axis.visible(within(line + step, 0, axis.count - 1), step > 0 ? 1 : -1) ?? line : line;
+    };
     return {
       type: 'cell', pane: pane.name,
-      row: next(rows, at.row, Math.sign(point[1] - y)), column: next(columns, at.column, Math.sign(point[0] - x) * (rtl ? -1 : 1)),
+      row: next(rows, at.row, point[1] - y, 15), column: next(columns, at.column, (point[0] - x) * (rtl ? -1 : 1), 60),
     };
   };
   // What is selected by dragging on from a cell or a heading.

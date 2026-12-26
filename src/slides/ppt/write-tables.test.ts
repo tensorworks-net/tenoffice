@@ -19,12 +19,15 @@ const table = (width: number): TableFrame => ({
   table: { columns: [{ id: '1', width }], rows: ['two words', 'two words'].map((text, i) => ({ id: String(i), height: 20, cells: [{ text: richText(text) }] })) },
 });
 
-test('rows are as high as the file says where a line is only just too long, and grow where nobody saw to them', () => {
+test('rows are as high as the file says where they need only a little more, and grow where nobody saw to them', () => {
   const heightOf = (width: number): number => layoutTable(table(width), environment).rows.at(-1)!;
   let least = 100;
   while (heightOf(least - 0.25) === 40) least -= 0.25; // the narrowest column with room for both words
-  const written = (width: number) => { const { frame, children } = tableGroup(table(width), environment, new Map()); return [frame!.height, ...children.slice(0, 2).map((cell) => cell.frame!.height)]; };
-  expect(heightOf(least * 0.99)).toBeGreaterThan(46);
-  expect(written(least * 0.99)).toEqual([40, 20, 20]);
-  expect(written(least * 0.9)[0]).toBe(heightOf(least * 0.9));
+  const needed = heightOf(least * 0.9), written = (height: number) => {
+    const { frame, children } = tableGroup({ ...table(least * 0.9), frame: { x: 0, y: 0, width: least * 0.9, height } }, environment, new Map());
+    return [frame!.height, ...children.slice(0, 2).map((cell) => cell.frame!.height)];
+  };
+  expect(needed).toBeGreaterThan(46);
+  expect(written(40)).toEqual([needed, needed / 2, needed / 2]);
+  expect(written(needed / 1.1)[0]).toBe(needed / 1.1);
 });

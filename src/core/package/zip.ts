@@ -286,45 +286,47 @@ export interface PackedFile {
 // them. So they are not the same bytes everywhere.
 export async function packText(name: string, pieces: Iterable<string>): Promise<PackedFile> {
   const parts = encoded(pieces), first: Uint8Array<ArrayBuffer>[] = [];
-  let size = 0, crc = 0;
-  const count = (data: Uint8Array): void => { size += data.length; crc = crc32(data, crc); };
+  let size = 0;
   for (let part = parts.next(); !part.done; part = parts.next()) {
     first.push(part.value);
-    count(part.value);
-    if (size > MUCH) break;
+    if ((size += part.value.length) > MUCH) break;
   }
   const all = function* (): Generator<Uint8Array<ArrayBuffer>> {
     for (const data of first.splice(0)) yield data;
-    for (const data of parts) { count(data); yield data; }
+    for (const data of parts) { size += data.length; yield data; }
   };
   const native = size > MUCH ? await packNatively(all()) : undefined;
-  if (native) return { name, size, crc, body: native };
+  if (native) return { name, size, ...native };
   const deflater = new Deflater();
-  let done = 0;
-  for (const data of all()) { deflater.add(data, done > MUCH ? 'fast' : 'normal'); done += data.length; }
+  let done = 0, crc = 0;
+  for (const data of all()) {
+    deflater.add(data, done > MUCH ? 'fast' : 'normal');
+    done += data.length;
+    crc = crc32(data, crc);
+  }
   return { name, size, crc, body: deflater.finish() };
 }
 
 // The same for a file that is in memory: a short one is packed when the archive is written.
 export async function packAside(file: ZipFile): Promise<ZipFile | PackedFile> {
-  const { name, data, store } = file;
-  if (store || data.length <= MUCH || compressed.has(data) || isCompressed(data)) return file;
-  const body = await packNatively(function* () { for (let at = 0; at < data.length; at += AT_ONCE) yield data.subarray(at, at + AT_ONCE) as Uint8Array<ArrayBuffer>; }());
-  if (!body) return file;
-  const crc = crc32(data);
-  compressed.set(data, { crc, body });
-  return body.length < data.length ? { name, size: data.length, crc, body } : file;
+  const { name, data, store } = file, size = data.length;
+  if (store || size <= MUCH || compressed.has(data) || isCompressed(data)) return file;
+  const native = await packNatively(function* () { for (let at = 0; at < size; at += AT_ONCE) yield data.subarray(at, at + AT_ONCE) as Uint8Array<ArrayBuffer>; }());
+  if (!native) return file;
+  compressed.set(data, native);
+  return native.body.length < size ? { name, size, ...native } : file;
 }
 
-// Undefined, and nothing taken, where there is no such thing: older browsers know it only with a header.
-async function packNatively(pieces: Iterable<Uint8Array<ArrayBuffer>>): Promise<Uint8Array | undefined> {
-  let stream: CompressionStream;
-  try { stream = new CompressionStream('deflate-raw'); } catch { return undefined; }
-  const body = new Response(stream.readable).arrayBuffer(), writer = stream.writable.getWriter();
+// Undefined, and nothing taken, where there is no such thing. As gzip, for that comes with the checksum.
+async function packNatively(pieces: Iterable<Uint8Array<ArrayBuffer>>): Promise<Pick<PackedFile, 'crc' | 'body'> | undefined> {
+  if (typeof CompressionStream === 'undefined') return undefined;
+  const { readable, writable } = new CompressionStream('gzip'), packed = new Response(readable).arrayBuffer(), writer = writable.getWriter();
   for (const data of pieces) await writer.write(data);
   await writer.close();
-  return new Uint8Array(await body);
+  const gzip = await packed, end = gzip.byteLength - 8;
+  return { crc: new DataView(gzip).getUint32(end, true), body: new Uint8Array(gzip, GZIP_HEADER, end - GZIP_HEADER) };
 }
+const GZIP_HEADER = 10;                    // bytes: no name, no comment
 
 function* encoded(pieces: Iterable<string>): Generator<Uint8Array<ArrayBuffer>, undefined> {
   const encoder = new TextEncoder();

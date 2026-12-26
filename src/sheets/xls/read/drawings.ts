@@ -42,7 +42,7 @@ interface Note {
 
 // Where Excel's colors of the window are in the palette.
 const WINDOW_COLORS: Readonly<Record<number, string>> = {
-  64: '000000', 65: 'FFFFFF', 77: '000000', 78: 'FFFFFF', 79: '000000', 80: 'FFFFE1', 81: '000000',
+  64: '000000', 65: 'FFFFFF', 67: 'F0F0F0', 77: '000000', 78: 'FFFFFF', 79: '000000', 80: 'FFFFE1', 81: '000000',
 };
 export const artColor = (palette: readonly string[] | undefined) => (index: number): Color | undefined => {
   const rgb = palette?.[index] ?? INDEXED_COLORS[index] ?? WINDOW_COLORS[index];

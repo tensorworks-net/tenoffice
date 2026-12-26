@@ -3,7 +3,8 @@
 # are unique and in their range, that tables have as many cells as columns, and that all it does not know is marked so. Whoever
 # breaks one of these is offered a repair, or loses something. Files that PowerPoint wrote keep to all of them:
 # `./dev light ~/tenoffice/venv/bin/python -I test/pptx.rules.py [--office] <directory or files>`; --office: only those files.
-import collections, os, posixpath, re, sys, zipfile
+# --json: by file, for test/pptx-strict.corpus.ts.
+import collections, json, os, posixpath, re, sys, zipfile
 from lxml import etree
 
 NS = {
@@ -222,8 +223,8 @@ def problems(file):
 def is_offices(file):
     return 'docProps/app.xml' in file.names and re.search(rb'<Application>Microsoft (Office |Macintosh )?PowerPoint', file.zip.read('docProps/app.xml')) is not None
 
-arguments = [one for one in sys.argv[1:] if one != '--office']
-found, example, files = collections.Counter(), {}, 0
+arguments = [one for one in sys.argv[1:] if not one.startswith('--')]
+found, example, files, each = collections.Counter(), {}, 0, {}
 for argument in arguments:
     paths = [argument] if os.path.isfile(argument) else sorted(os.path.join(folder, name) for folder, _, names in os.walk(argument) for name in names if name.lower().endswith(('.pptx', '.ppsx', '.potx', '.pptm')))
     for path in paths:
@@ -235,8 +236,10 @@ for argument in arguments:
         except zipfile.BadZipFile: continue
         except Exception as error: seen = {f'{type(error).__name__}: {str(error)[:120]}': ''}
         files += 1
+        each[os.path.basename(path)] = seen
         for problem, part in seen.items():
             found[problem] += 1
             example.setdefault(problem, f'{os.path.basename(path)} {part}')
+if '--json' in sys.argv: sys.exit(print(json.dumps(each)))
 print(f'{files} files')
 for problem, count in found.most_common(80): print(f'{count} × {problem}\n    {example[problem]}')

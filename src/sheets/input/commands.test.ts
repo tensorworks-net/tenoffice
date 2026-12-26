@@ -9,6 +9,14 @@ import type { SheetDrawing, Workbook } from '../model.ts';
 import type { WorkbookSelection } from './selection.ts';
 import { sit } from './testing.ts';
 
+test('beyond the edge the selection goes on, the further away the pointer is the further', () => {
+  const { drag, middle, selected } = sit(), [x] = middle('A1'), last = (y: number) => { drag(['A1', [x, y]]); return Number(selected().split(' ')[0]!.split(':A')[1]); };
+  const [edge, near, far] = [last(299), last(305), last(400)];
+  expect([near - edge, far - edge]).toEqual([1, 7]);
+  drag(['A3', [x, -500]]);
+  expect(selected()).toBe('A1:A3 A3');
+});
+
 test('what is written is in the workbook after Enter, and not before', () => {
   const at = sit({ cells: { A1: 1 } });
   at.type('4');

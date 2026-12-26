@@ -175,7 +175,7 @@ test('what is long is packed by the browser, and by us if that cannot', async ()
   const pieces = (count: number): string[] => Array.from({ length: count }, (_, i) => `é${i * i};`), read = (file: PackedFile | ZipFile): string => new TextDecoder().decode(readZip(writeZip([file])).get('a')!.read()), Native = globalThis.CompressionStream;
   for (const count of [0, 10, 700_000]) {
     const texts = pieces(count), aside = await packText('a', texts), data = bytes(texts.join('')), whole = await packAside({ name: 'a', data });
-    vi.stubGlobal('CompressionStream', class { constructor() { throw new TypeError('deflate-raw'); } });
+    vi.stubGlobal('CompressionStream', undefined);
     const without = await packText('a', texts), again = { name: 'a', data: data.slice() };
     expect(await packAside(again)).toBe(again);
     vi.stubGlobal('CompressionStream', Native);

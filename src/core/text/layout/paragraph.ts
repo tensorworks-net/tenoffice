@@ -46,6 +46,7 @@ interface Part {
 interface Box extends LineBox { readonly content: Extent } // what is in the line, before spacing
 
 const ON_BASELINE = new Set(['auto', 'baseline']);
+const MARKS = 0.25;                        // of a line's height, what Word adds for emphasis marks above or below it (word-run-formatting.docx RF6)
 const NOTHING: Extent = { ascent: 0, descent: 0 };
 const NO_LIMIT = 1e7;
 const LEADERS: Readonly<Record<string, string>> = { dot: '.', hyphen: '-', underscore: '_', heavy: '_', middleDot: '·' };
@@ -202,20 +203,31 @@ class ParagraphLayouter {
       highest = Math.max(highest, extent.ascent + extent.descent);
       some = true;
     };
-    const inWord = isWords(this.mode);
+    const inWord = isWords(this.mode), marked = new Set<'above' | 'below'>();
     for (const { filled } of segments) {
       let last: Item | undefined;
       for (const { piece } of filled.placed) {
         const { item } = piece;
         if (item === last || item.kind === 'mark' || (inWord && isBetween(piece))) continue;
         last = item;
-        const extent = extentOf(item, this.mode), { shift } = item.style;
+        const extent = extentOf(item, this.mode), { shift, smallCapitals } = item.style, onSlide = shift !== undefined && this.mode === 'slides';
         if (item.kind === 'object') isText = false;
+        if (item.kind === 'text' && hasEmphasis(item)) marked.add(item.style.emphasis === 'underDot' ? 'below' : 'above');
         if (item.kind === 'object') add(extent, raiseOf(item, extent), fontExtent(item.metrics, this.mode), 0);
-        // On slides superscript and subscript leave the line as high as it was: PowerPoint's boxes are no higher for them.
-        else if (shift && this.mode === 'slides') add({ ascent: extent.ascent / shift.scale, descent: extent.descent / shift.scale });
+        // Superscript and subscript leave the line as high as it was: letters count at their full size and on the baseline, in
+        // Word, with small capitals (word-run-formatting.docx RF1 to RF4), and on slides, where PowerPoint's boxes are no higher
+        // for them.
+        else if (shift?.inFull !== undefined || smallCapitals || onSlide) {
+          const share = onSlide ? shift.scale : item.share;
+          add({ ascent: extent.ascent / share, descent: extent.descent / share }, onSlide ? 0 : shift?.inFull ?? raiseOf(item, extent));
+        }
         else add(extent, raiseOf(item, extent));
       }
+    }
+    if (inWord) {
+      const marks = MARKS * (ascent + descent);
+      if (marked.has('above')) ascent += marks;
+      if (marked.has('below')) descent += marks;
     }
     if (!some) add(fontExtent((inWord && this.breakOf(segments)) || this.analysis.mark, this.mode));
     // A bullet that is larger than the text only makes its line higher in Word and Writer.

@@ -22,11 +22,13 @@ function book(rows: number): Workbook {
   return { ...rest, sheets: [{ ...sheet!, grid: gridOf({ cells }) }] };
 }
 
+let selected = (): string => '';
 const times: number[] = [];                // from the key, or the pointer, to the picture
 
 async function open({ rows, at, another }: SheetCase): Promise<object> {
   const begin = performance.now(), workbook = book(rows), made = performance.now(), editor = editWorkbook<WorkbookSelection>(workbook, { client: 1 });
   editor.selection = select(0, at);
+  selected = () => JSON.stringify(editor.selection);
   await showSheets(document.body, editor, undefined);
   const shown = performance.now();
   document.querySelector<HTMLElement>('[contenteditable]')!.focus({ preventScroll: true });
@@ -50,4 +52,4 @@ async function open({ rows, at, another }: SheetCase): Promise<object> {
   return { made: Math.round(made - begin), shown: Math.round(shown - made) };
 }
 
-Object.assign(globalThis, { app: { open, times } });
+Object.assign(globalThis, { app: { open, times, selected: () => selected() } });

@@ -55,10 +55,10 @@ export function resolveNumber(document: WordDocument, mark: CharacterProps | und
 
 // ---- to paint ----
 
-// Super- and subscript as Word sets them in most fonts. Superscript does not make a line higher: text boxes that Word had
-// fitted to their text show it. The size is one in half points, the smaller where two are as near, and so is
-// that of small capitals (word-run-formatting RF1 and RF4).
-const SHIFTS = { super: { raise: 0.35, scale: 0.65 }, sub: { raise: -0.1, scale: 0.65 } } as const;
+// Super- and subscript as Word sets Times New Roman and Calibri; it raises them by up to 0.04 of the size more in Arial, and
+// by 0.12 less in Cambria. That is in half points, rounded down, and so is the size, but for the nearest, the smaller where
+// two are as near. That of small capitals too (word-run-formatting.docx RF1, RF2 and RF4).
+const SHIFTS = { super: 0.37, sub: -0.115 } as const, WRITERS = { super: 0.35, sub: -0.14 } as const, SMALL = 0.65;
 
 const SMALL_CAPITALS = 0.8;
 const inHalves = (size: number): number => Math.max(1, Math.ceil(size * 2 - 0.5)) / 2;
@@ -71,9 +71,9 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba, le
   const colorOf = (color: Color | undefined): Rgba => (!color || 'auto' in color ? automatic : resolveColor(color, colors)), paint = (color: Color | undefined): Paint => solid(colorOf(color));
   const size = props.size ?? 10, sizeComplex = props.sizeComplex ?? size;
   const features = featuresOf(props);
-  const shift = props.script === 'super' || props.script === 'sub' ? SHIFTS[props.script] : undefined;
-  const inWriter = document.settings.textRules === 'writer',
-    raise = (props.raise ?? 0) + (shift ? (inWriter && props.script === 'sub' ? -0.14 : shift.raise) * size : 0), scale = shift ? (inWriter ? shift.scale : inHalves(shift.scale * size) / size) : 1;
+  const inWriter = document.settings.textRules === 'writer', script = props.script === 'super' || props.script === 'sub' ? props.script : undefined;
+  const scale = !script ? 1 : inWriter ? SMALL : inHalves(SMALL * size) / size;
+  const raise = (props.raise ?? 0) + (!script ? 0 : inWriter ? WRITERS[script] * size : Math.trunc(SHIFTS[script] * size * 2) / 2);
   const { outline } = props, plain = outline === true, look: ReturnType<LetterLook> = letters?.({ ...props, outline: plain ? undefined : outline }, undefined, { colors }) ?? {};
   return {
     font: fontsOf(props.font ?? {}, document),
@@ -96,7 +96,7 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba, le
     ...(props.border && props.border.style !== 'none' && { border: { ...props.border, paint: paint(props.border.color) } }),
     ...((props.caps === 'all' || props.caps === 'small') && { caps: props.caps }),
     ...(props.caps === 'small' && !inWriter && { smallCapitals: inHalves(SMALL_CAPITALS * size * scale) / (size * scale) }),
-    ...((raise || shift) && { shift: { raise, scale, ...(props.script === 'super' && !props.raise && { withinLine: true }) } }),
+    ...((raise || script) && { shift: { raise, scale, ...(script && (!inWriter ? { inFull: props.raise ?? 0 } : script === 'super' && !props.raise && { withinLine: true })) } }),
     ...(props.spacing && { spacing: props.spacing }),
     ...(props.scale !== undefined && props.scale !== 1 && props.scale > 0 && { scale: props.scale }),
     kerning: !!props.kerning && size >= props.kerning,

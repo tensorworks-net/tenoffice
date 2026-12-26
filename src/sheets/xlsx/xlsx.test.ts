@@ -321,6 +321,16 @@ test('a solid fill of a conditional format has its color in the background', asy
   expect((await again({ ...book, sheets: [sheet!] })).sheets[0]!.conditions).toEqual(sheet!.conditions);
 });
 
+test('what the styles have in two versions counts once, as Hancom Office writes it', async () => {
+  const twice = (element: string) => `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:hs="urn:hs" Requires="hs">${element}</mc:Choice><mc:Fallback>${element}</mc:Fallback></mc:AlternateContent>`;
+  const font = (size: number) => `<font><sz val="${size}"/><name val="Arial"/></font>`, xf = (id: number) => `<xf numFmtId="0" fontId="${id}" fillId="0" borderId="0" xfId="0" applyFont="1"/>`;
+  const { sheets: [sheet] } = await read({
+    styles: `<styleSheet ${MAIN}><fonts count="3">${font(10)}${twice(font(20))}${font(30)}</fonts><cellStyleXfs count="1">${xf(0)}</cellStyleXfs><cellXfs count="3">${xf(0)}${twice(xf(1))}${xf(2)}</cellXfs></styleSheet>`,
+    sheet: '<sheetData><row r="1"><c r="A1" s="1"><v>1</v></c><c r="B1" s="2"><v>2</v></c></row></sheetData>',
+  });
+  expect([0, 1].map((column) => sheet!.grid.cell(0, column)!.format!.font!.size)).toEqual([20, 30]);
+});
+
 test('a note keeps the size and place of its box, and one where it always is has none', async () => {
   const text = richText('Hello');
   const box = { from: { cell: 'D4', dx: 0, dy: 0 }, to: { cell: 'H9', dx: 7.5, dy: 3 } };

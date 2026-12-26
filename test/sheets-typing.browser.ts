@@ -10,6 +10,7 @@ import { availableParallelism, loadavg } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
+import type { CDPSession } from 'playwright';
 import { isBrowser, openBrowser } from '../tools/browser.ts';
 import type { SheetCase } from './typing/sheet-page.ts';
 
@@ -77,7 +78,7 @@ try {
     for (const [step, count, keys] of STEPS) {
       if (ONLY && !new RegExp(ONLY).test(step)) continue;
       const clock: number[] = [], processor: number[] = [], isProfiled = wantedProfile !== undefined && step.includes(wantedProfile) && devtools;
-      if (isProfiled) { await devtools.send('Profiler.enable'); await devtools.send('Profiler.setSamplingInterval', { interval: 200 }); await devtools.send('Profiler.start'); }
+      if (isProfiled) await startProfile(devtools);
       for (let i = 0; i < count; i++) for (const [k, key] of keys.entries()) {
         const before = await busy(), known = await page.evaluate('app.times.length') as number;
         if (key === 'wheel') { if (!i) await page.mouse.move(600, 400); await page.mouse.wheel(0, 400); } else await page.keyboard.press(key);
@@ -89,14 +90,28 @@ try {
         processor.push(await busy() - before);
       }
       console.log(`${step.padEnd(32)}${share(clock, 0.5).padStart(13)}  ${share(clock, 0.95)}  ${share(clock, 1)}${devtools ? `${share(processor, 0.5).padStart(20)}  ${share(processor, 1)}` : ''}`);
-      if (isProfiled) {
-        const { profile } = await devtools.send('Profiler.stop'), own = new Map<string, number>(), nodes = new Map(profile.nodes.map((node) => [node.id, node]));
-        for (const [i, id] of (profile.samples ?? []).entries()) {
-          const { functionName, lineNumber } = nodes.get(id)!.callFrame, what = `${functionName || '(nameless)'}:${lineNumber + 1}`;
-          own.set(what, (own.get(what) ?? 0) + profile.timeDeltas![i]!);
-        }
-        for (const [what, time] of [...own].sort((a, b) => b[1] - a[1]).slice(0, 30)) console.log(`   ${(time / 1000).toFixed(1).padStart(8)} ms  ${what}`);
+      if (isProfiled) await stopProfile(devtools);
+    }
+    if (!ONLY || 'past the edge'.includes(ONLY)) {
+      await page.addStyleTag({ content: 'body { height: calc(100vh - 150px) !important }' }); // so that beyond the sheet there is still some of the page
+      await page.keyboard.press('Control+Home');
+      await page.waitForTimeout(300);
+      const { y, height } = (await page.locator('.window').boundingBox())!;
+      await page.mouse.move(200, 100);
+      await page.mouse.down();
+      const isProfiled = wantedProfile !== undefined && 'past the edge'.includes(wantedProfile) && devtools;
+      if (isProfiled) await startProfile(devtools);
+      const rows: number[] = [];
+      for (const away of [10, 100]) { // pixels below the edge, for a second each
+        await page.mouse.move(200, y + height - 2);
+        await page.mouse.move(200, y + height + away);
+        await page.waitForTimeout(1000);
+        rows.push(Number(/:[A-Z]+(\d+)/.exec(await page.evaluate('app.selected()') as string)?.[1]));
       }
+      const scrolled = await page.evaluate(`document.querySelector('.window').scrollTop`) as number;
+      if (isProfiled) await stopProfile(devtools);
+      await page.mouse.up();
+      console.log(`selecting past the edge: to row ${rows[0]} in a second near it, and in another further away to row ${rows[1]}, where the sheet has gone ${Math.round(scrolled)} pixels`);
     }
     await page.screenshot({ path: `../tmp/edit/sheet-${name}.png` });
     await page.close();
@@ -105,4 +120,20 @@ try {
   await browser.close();
   server.close();
   console.log(`\nLoad of the server: ${loadavg().map((load) => load.toFixed(1)).join(', ')} on ${availableParallelism()} processors`);
+}
+
+// ---- where the time goes ----
+
+async function startProfile(devtools: CDPSession): Promise<void> {
+  await devtools.send('Profiler.enable');
+  await devtools.send('Profiler.setSamplingInterval', { interval: 200 });
+  await devtools.send('Profiler.start');
+}
+async function stopProfile(devtools: CDPSession): Promise<void> {
+  const { profile } = await devtools.send('Profiler.stop'), own = new Map<string, number>(), nodes = new Map(profile.nodes.map((node) => [node.id, node]));
+  for (const [i, id] of (profile.samples ?? []).entries()) {
+    const { functionName, lineNumber } = nodes.get(id)!.callFrame, what = `${functionName || '(nameless)'}:${lineNumber + 1}`;
+    own.set(what, (own.get(what) ?? 0) + profile.timeDeltas![i]!);
+  }
+  for (const [what, time] of [...own].sort((a, b) => b[1] - a[1]).slice(0, 30)) console.log(`   ${(time / 1000).toFixed(1).padStart(8)} ms  ${what}`);
 }

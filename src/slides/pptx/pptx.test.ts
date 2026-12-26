@@ -42,6 +42,12 @@ test('the parts and ids that PowerPoint expects', async () => {
   expect(Package.read(await potx.write!(blank)).type('/ppt/presentation.xml')).toBe('application/vnd.openxmlformats-officedocument.presentationml.template.main+xml');
 });
 
+test('only notes have a style for their text: PowerPoint offers to repair a handout that has one', async () => {
+  const [{ theme, colorMap }] = Object.values(blank.masters) as [Presentation['masters'][string]], textStyle = { levels: [{ paragraph: { align: 'center' as const } }] };
+  const file = await parts({ ...blank, handoutMaster: { theme, colorMap, shapes: [], textStyle }, notesMaster: { theme, colorMap, shapes: [], textStyle } });
+  expect(['handoutMaster', 'notesMaster'].map((name) => child(file.xml(`/ppt/${name}s/${name}1.xml`)!, 'p:notesStyle') !== undefined)).toEqual([false, true]);
+});
+
 test('what is said about fonts, and those that come with it', async () => {
   const media = { 'font1.fntdata': { type: 'application/x-fontdata', data: Uint8Array.of(1, 2, 3, 4) }, 'a.ttf': { type: 'font/ttf', data: tinyFont({ family: 'Handwritten' }) }, 'b.ttf': { type: 'font/ttf', data: Uint8Array.of(5) } };
   const fonts = { Handwritten: { charset: '00', family: 'script', pitch: 'variable', embedded: { regular: 'a.ttf', bold: 'font1.fntdata', italic: 'b.ttf' } }, 'Meta Pro': { panose: '020B0504030101020102', charset: 'CC', family: 'swiss', pitch: 'variable' } } as const;

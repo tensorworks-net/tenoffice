@@ -121,7 +121,7 @@ export function write(presentation: Presentation, { type, macros, onWarning, dia
       writeContent(master, own),
       writeColorMap(master.colorMap, 'p:clrMap'),
       writeHeaderFooter(master),
-      master.textStyle && writeListStyle(master.textStyle, 'p:notesStyle', own)), master.extra, own));
+      kind === 'notesMaster' && master.textStyle && writeListStyle(master.textStyle, 'p:notesStyle', own)), master.extra, own));
     return xml(`p:${kind}IdLst`, null, xml(`p:${kind}Id`, { 'r:id': file.relate(PRESENTATION_PART, kind, part) }));
   };
 

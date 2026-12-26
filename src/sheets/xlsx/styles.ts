@@ -57,13 +57,18 @@ const KNOWN: Known = {
   },
 };
 
+// Hancom Office writes what it extends twice, once for itself and once for the others. The two are one entry of the list.
+function inForce(element: XmlElement, name: string): XmlElement[] {
+  if (element.name !== 'mc:AlternateContent') return element.name === name ? [element] : [];
+  return [...elements(child(element, 'mc:Fallback') ?? child(element, 'mc:Choice'), name)];
+}
 
 // `hasBox` says which formats have a box to tick.
 export function readStyles(
   root: XmlElement | undefined,
   hasBox: (kind: 'format' | 'differential', format: XmlElement) => boolean = () => false,
 ): StyleSheet {
-  const all = (list: string, name: string): XmlElement[] => [...elements(child(root, list), name)];
+  const all = (list: string, name: string): XmlElement[] => [...elements(child(root, list))].flatMap((element) => inForce(element, name));
   const codes = new Map<number, string>();
   for (const { attributes } of all('x:numFmts', 'x:numFmt'))
     if (attributes['formatCode'] !== undefined) codes.set(Number(attributes['numFmtId']), unescape(attributes['formatCode']));

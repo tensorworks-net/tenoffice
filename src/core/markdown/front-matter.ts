@@ -6,8 +6,8 @@ import { entryOf } from '../entries.ts';
 const PROPERTIES: Readonly<Record<string, keyof DocumentProperties>> = { title: 'title', author: 'author', description: 'description', subtitle: 'subject', subject: 'subject', keywords: 'keywords', tags: 'keywords', date: 'created', lang: 'language', category: 'category' };
 
 export function frontMatter(text: string): { readonly properties: DocumentProperties; readonly rest: string } {
-  const found = /^\ufeff?---[ \t]*\r?\n((?:[\w-]+[ \t]*:.*\r?\n|[ \t]+.*\r?\n|- .*\r?\n|#.*\r?\n|\r?\n)*)(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text), properties: Record<string, string> = {};
-  if (!found || !/^[\w-]+[ \t]*:/m.test(found[1]!)) return { properties, rest: text };
+  const found = /^\ufeff?---[ \t]*\r?\n((?:\w[\w-]*[ \t]*:.*\r?\n|[ \t].*\r?\n|- .*\r?\n|#.*\r?\n|\r?\n)*)(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text), properties: Record<string, string> = {};
+  if (!found || !/^\w[\w-]*[ \t]*:/m.test(found[1]!)) return { properties, rest: text };
   for (const { key, lines } of entriesIn(found[1]!)) {
     const name = entryOf(PROPERTIES, key), value = name && wordsOf(lines);
     if (name && value && (name !== 'created' || /^\d{4}-\d\d-\d\d/.test(value))) properties[name] = name === 'created' && value.length === 10 ? `${value}T00:00:00Z` : value;
@@ -18,8 +18,8 @@ export function frontMatter(text: string): { readonly properties: DocumentProper
 function entriesIn(yaml: string): { readonly key: string; readonly lines: string[] }[] {
   const entries: { key: string; lines: string[] }[] = [];
   for (const line of yaml.split(/\r?\n/)) {
-    const [, key, said = ''] = /^([\w-]+)[ \t]*:(?:[ \t]+(.*?))?[ \t]*$/.exec(line) ?? [];
-    if (key !== undefined) entries.push({ key: key.toLowerCase(), lines: [said] });
+    const [, key, said = ''] = /^(\w[\w-]*)[ \t]*:([ \t].*)?$/.exec(line) ?? [];
+    if (key !== undefined) entries.push({ key: key.toLowerCase(), lines: [said.trim()] });
     else if (line.trim() && line[0] !== '#') entries.at(-1)?.lines.push(line.trim());
   }
   return entries;

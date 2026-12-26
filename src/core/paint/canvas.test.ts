@@ -308,6 +308,15 @@ test('a thing that moves is painted once, and from then on drawn where it is', (
   expect(at(5, 5)[3]).toBe(0);
 });
 
+test('what is large goes from pixel to pixel, what is small also between them', () => {
+  const [large, small] = [30, 10].map((size) => {
+    const thing: Item = { type: 'group', items: [box(0, 0, size, size)] };
+    return frames([0, 1, 2.4].map((x) => moved(thing, x))).at(2, 5)[3]! / 255;
+  });
+  expect(large).toBe(1);
+  expect(small).toBeCloseTo(0.6, 1);
+});
+
 test('what fades while it moves shows nothing of itself through', () => {
   const thing: Item = { type: 'group', items: [box(0, 0, 10, 10), box(0, 0, 10, 10, solid(GREEN))] };
   const { made, at } = frames([moved(thing, 0, 0.2), moved(thing, 1, 0.4), moved(thing, 2, 0.5)]);

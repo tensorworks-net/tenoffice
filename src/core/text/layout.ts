@@ -34,8 +34,9 @@ export interface TextStyle {
   readonly caps?: 'small' | 'all';
   readonly smallCapitals?: number;         // how large the small ones are, as a fraction: blanks among them too then, as in Word. Absent: 0.8
   // Super- and subscript: points up, and size as a fraction. With `withinLine` no further up than to where the letters would
-  // reach at their full size, so that the line does not become higher.
-  readonly shift?: { readonly raise: number; readonly scale: number; readonly withinLine?: boolean };
+  // reach at their full size, so that the line does not become higher. With `inFull` the line has room for them as if they
+  // had their full size and were raised by only so much, as in Word.
+  readonly shift?: { readonly raise: number; readonly scale: number; readonly withinLine?: boolean; readonly inFull?: number };
   readonly spacing?: number;
   readonly scale?: number;
   readonly kerning?: boolean;              // default true

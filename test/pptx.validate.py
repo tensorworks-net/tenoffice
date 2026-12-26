@@ -2,8 +2,9 @@
 # Checks the parts of PowerPoint files against ECMA-376's schemas, and that every relationship id that is used leads
 # somewhere: `./dev ~/tenoffice/venv/bin/python -I test/pptx.validate.py <directory or files>`. Content in
 # mc:AlternateContent is checked as an application sees it that takes the fallback, and as one that takes the first choice, without
-# what the standard does not know. What PowerPoint wants beyond the schemas is in test/pptx.rules.py.
-import collections, copy, os, re, sys, zipfile
+# what the standard does not know. What PowerPoint wants beyond the schemas is in test/pptx.rules.py. --json: by file, for
+# test/pptx-strict.corpus.ts.
+import collections, copy, json, os, re, sys, zipfile
 from lxml import etree
 
 SPECS = os.path.expanduser('~/tenoffice/specs/ecma-376/xsd/')
@@ -65,9 +66,12 @@ def with_choices(root):
             if isinstance(child.tag, str) and not is_known(etree.QName(child).namespace): element.remove(child)
     return root
 
-# The schemas of charts have room for one element in an extension, but Office itself puts several into its own.
-def with_one_each(root):
+# What Office itself does otherwise, everywhere: the schemas of charts have room for one element in an extension, and it puts
+# several into its own; they want the size of a bullet with a percent sign, and it writes thousandths.
+def as_office_does(root):
     for extension in root.iter('{http://schemas.openxmlformats.org/drawingml/2006/chart}ext'): del extension[1:]
+    for size in root.iter('{http://schemas.openxmlformats.org/drawingml/2006/main}buSzPct'):
+        if re.fullmatch(r'[0-9]+', size.get('val', '')): size.set('val', f"{int(size.get('val')) // 1000}%")
     return root
 
 def problems(path):
@@ -95,13 +99,13 @@ def problems(path):
         # Without any choices both are the same.
         ways = [('', without_alternates)] + ([('for who takes the choice: ', with_choices)] if root.find('.//' + MC + 'AlternateContent') is not None else [])
         for way, taken in ways:
-            if schema.validate(with_one_each(taken(copy.deepcopy(root)))): continue
+            if schema.validate(as_office_does(taken(copy.deepcopy(root)))): continue
             for error in schema.error_log:
                 message = re.sub(r"\{[^}]*\}", '', error.message)
                 yield way + re.sub(r"'-?[0-9]+'", "'#'", message)[:260], name
 
-found, example, files = collections.Counter(), {}, 0
-for argument in sys.argv[1:]:
+found, example, files, each = collections.Counter(), {}, 0, {}
+for argument in [one for one in sys.argv[1:] if one != '--json']:
     paths = [argument] if os.path.isfile(argument) else [os.path.join(argument, name) for name in sorted(os.listdir(argument))]
     for path in paths:
         files += 1
@@ -110,8 +114,10 @@ for argument in sys.argv[1:]:
             for problem, part in problems(path): seen.setdefault(problem, part)
         except Exception as error:
             seen = {f'{type(error).__name__}: {error}': ''}
+        each[os.path.basename(path)] = seen
         for problem, part in seen.items():
             found[problem] += 1
             example.setdefault(problem, f'{os.path.basename(path)} {part}')
+if '--json' in sys.argv: sys.exit(print(json.dumps(each)))
 print(f'{files} files')
 for problem, count in found.most_common(80): print(f'{count} × {problem}\n    {example[problem]}')

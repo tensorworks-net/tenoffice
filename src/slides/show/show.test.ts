@@ -1,14 +1,16 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { encodePng } from '../../core/image/png.ts';
-import { imagesIn } from '../../core/paint/scene.ts';
+import { imagesIn, type Item, type Scene } from '../../core/paint/scene.ts';
 import {
   animate, bullets, createPresentation, link, paragraph, picture, pictureFrom, shape, type NewPresentation, type NewSlide, type Presentation,
 } from '../index.ts';
 import { EFFECTS } from '../edit/effects/index.ts';
 import type { TimeNode } from '../model.ts';
 import { frameOf, sheetOf } from '../resolve/index.ts';
-import { back, blank, click, currentSlide, goTo, next, paintNext, paintShow, pause, playing, pointAt, restsFor, resume, startShow, tick, type ShowState } from './index.ts';
+import {
+  back, blank, click, currentSlide, goTo, isSettled, next, paintNext, paintShow, pause, playing, point, pointAt, progressOf, rehearse, restsFor, resume, startShow, tick, type ShowState,
+} from './index.ts';
 
 const environment = { fonts: fixedFonts() };
 const deck = (slides: readonly NewSlide[], more: NewPresentation = {}): Presentation => createPresentation({ slides: slides.map((slide, i) => ({ name: 'abcdef'[i]!, ...slide })), ...more });
@@ -153,4 +155,31 @@ test('a show can be told as text', () => {
   expect(JSON.parse(JSON.stringify(state))).toEqual(state);
   const far = back(all, next(all, next(all, state, 2), 3), 4);
   expect(JSON.parse(JSON.stringify(far))).toEqual(far);
+});
+
+// ---- for whoever presents ----
+
+const thingsIn = (scene: Scene): Item[] => scene.flatMap((item) => (item.type === 'group' ? thingsIn(item.items) : [item]));
+
+test('whoever has painted the rehearsal has painted everything that the next click shows', () => {
+  const all = deck([fading(['one', 'two']), { title: 'B', content: bullets(['three']), transition: { type: 'push', duration: 1 } }]);
+  let state = startShow(all, 0);
+  for (const [name, length] of [['a', 1], ['a', 1], ['b', 1]] as const) {
+    const scenes = [...rehearse(all, state, environment)], known = new Set(scenes.flatMap(thingsIn));
+    state = next(all, state, state.began + 10 * (state.clicks.length + 1));
+    expect(at(all, state)).toBe(name);
+    const began = state.clicks.at(-1)?.at ?? state.began;
+    for (const share of [0.1, 0.5, 0.9]) expect(thingsIn(paintShow(all, state, began + length * share, environment)).filter((item) => !known.has(item))).toEqual([]);
+  }
+  expect([...rehearse(all, state, environment)]).toHaveLength(0); // the end
+});
+
+test('the state is all that another window needs to show the same', () => {
+  const all = deck([fading(['one', 'two']), { title: 'B', notes: 'Slowly' }]);
+  const state = point(next(all, startShow(all, 100), 103), { x: 200, y: 150 }), told = JSON.parse(JSON.stringify(state)) as ShowState;
+  expect(texts(all, told, 103.5)).toBe(texts(all, state, 103.5));
+  expect(progressOf(all, told, 163)).toEqual({ slide: 1, slides: 2, step: 1, steps: 2, seconds: 63 });
+  const lights = (state: ShowState): number => thingsIn(paintShow(all, state, 104, environment)).filter((item) => item.type === 'path' && item.fill?.type === 'radial').length;
+  expect([lights(told), lights(goTo(all, told, 'next', 104)), lights(blank(told, 'black', 104)), lights(point(told))]).toEqual([1, 1, 0, 0]);
+  expect(progressOf(all, goTo(all, told, 'end', 104), 104)).toMatchObject({ slide: 0, step: 0, steps: 0 });
 });

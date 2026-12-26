@@ -19,3 +19,10 @@ test('what is written is read again', () => {
   expect(writeFrontMatter({ title: 'Plain words', created: '2024-05-06T00:00:00Z' })).toBe('---\ntitle: Plain words\ndate: 2024-05-06\n---\n\n');
   expect(writeFrontMatter({})).toBe('');
 });
+
+test('many lines that could be one thing or another, and no end', () => {
+  for (const line of [' '.repeat(50), '- : a', 'a : b']) {
+    const text = `---\na: b\n${`${line}\n`.repeat(50)}`;
+    expect(frontMatter(text).rest).toBe(text);
+  }
+});

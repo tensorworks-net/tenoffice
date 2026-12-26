@@ -7,7 +7,11 @@ import type { Font } from '../../paint/scene.ts';
 import type { TextStyle } from '../layout.ts';
 import { capitals, familyFor, type FontRole, SMALL_CAPITALS } from './characters.ts';
 
-interface Setting { readonly font: Font; readonly options: TextOptions }
+interface Setting {
+  readonly font: Font;
+  readonly options: TextOptions;
+  readonly share: number;                  // of the size of the style: less for small capitals, super- and subscript
+}
 const settings = new WeakMap<TextStyle, (Setting | undefined)[]>();
 const ROLES: readonly FontRole[] = ['latin', 'other', 'eastAsian', 'complex', 'symbol'];
 
@@ -22,7 +26,7 @@ export function settingOf(style: TextStyle, role: FontRole = 'latin', small = fa
 
 function makeSetting(style: TextStyle, role: FontRole, small: boolean, rtl: boolean): Setting {
   const complex = role === 'complex';
-  const size = ((complex && style.sizeComplex) || style.size) * (style.shift?.scale ?? 1) * (small ? style.smallCapitals ?? SMALL_CAPITALS : 1);
+  const share = (style.shift?.scale ?? 1) * (small ? style.smallCapitals ?? SMALL_CAPITALS : 1), size = ((complex && style.sizeComplex) || style.size) * share;
   const bold = (complex ? style.boldComplex : undefined) ?? style.bold,
     italic = (complex ? style.italicComplex : undefined) ?? style.italic;
   const language = (role === 'eastAsian' ? style.languageEastAsian : undefined) ?? style.language;
@@ -30,7 +34,7 @@ function makeSetting(style: TextStyle, role: FontRole, small: boolean, rtl: bool
     ...(style.features ?? [])];
   return {
     font: { family: familyFor(style, role), size, ...(bold && { bold }), ...(italic && { italic }) },
-    options: { ...(rtl && { rtl }), features, ...(language && { language }) },
+    options: { ...(rtl && { rtl }), features, ...(language && { language }) }, share,
   };
 }
 
