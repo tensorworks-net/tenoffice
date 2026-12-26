@@ -1,5 +1,6 @@
 // Whole workbooks, written as Excel 97 files and read again: one test for each thing that was once wrong or is easily so.
 import { expect, test } from 'vitest';
+import { createChart } from '../../core/chart/create.ts';
 import type { Chart } from '../../core/chart/model.ts';
 import { isCfb, readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
@@ -362,6 +363,12 @@ const CHART: Chart = {
   ],
   title: { text: richText('Both') }, legend: { position: 'right' },
 };
+
+test('a Pareto chart comes as its columns alone', async () => {
+  const drawing = { type: 'chart', id: '1', chart: createChart('pareto', { series: [{ values: { values: [3, 5, 2] } }] }) } as const;
+  const { sheets: [sheet] } = await again(createWorkbook({ sheets: [{ name: 'One', drawings: [{ anchor: { x: 0, y: 0, width: 200, height: 100 }, drawing }] }] })), chart = (sheet!.drawings![0]!.drawing as { chart: Chart }).chart;
+  expect([chart.plots.map(({ type }) => type), chart.series.map(({ values }) => values?.values)]).toEqual([['bar'], [[3, 5, 2]]]);
+});
 
 test('a chart, on a sheet and as one', async () => {
   const drawing = { type: 'chart' as const, id: '1', chart: CHART };

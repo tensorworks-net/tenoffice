@@ -1,5 +1,6 @@
 // A chart from its records (MS-XLS 2.1.7.20.1) to our model: groups of axes, each with plots, and series that name the
 // plot they are drawn in.
+import { withoutSizes } from '../../chart/bubble-sizes.ts';
 import type { Axis, Chart, ChartData, ChartLook, ChartTitle, DataLabels, DataValue, Plot, Series } from '../../chart/model.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import type { ArtHost } from '../art/index.ts';
@@ -204,7 +205,7 @@ function toChart(
     const format = formats[one.group], leaders = format && linesOf(format, needs).leaderLines;
     const leads = leaders || ((inside(format, C.Pie)?.data().skip(4).u16() ?? 0) & LEADER_LINES) !== 0;
     return [{
-      ...rest, plot: plot.id, ...(points.length && { points: Object.fromEntries(points) }), ...(trends && { trendlines: trends }),
+      ...withoutSizes(rest), plot: plot.id, ...(points.length && { points: Object.fromEntries(points) }), ...(trends && { trendlines: trends }),
       ...(all && { labels: { ...all, ...(leads && { leaderLines: leaders ?? {} }) } }),
     }];
   });

@@ -35,7 +35,6 @@ const writeLines: WritePlot = ({ records }, plot) => records.record(C.Line, (out
 
 const WRITERS: Readonly<Partial<Record<Plot['type'], WritePlot>>> = {
   bar: writeBar, pie: writePie, doughnut: writePie, treemap: writePie, sunburst: writePie, line: writeLines, stock: writeLines,
-  paretoLine: writeLines,
   area: ({ records }, plot) => records.record(C.Area, (out) => out.u16(stacked(plot))),
   ofPie: ({ records }, { id, second = 'pie', splitBy = 'auto', splitAt = 0, splitPoints = [], secondSize = 75, gapWidth = 100 }, { series }) => {
     const split = SPLITS.indexOf(splitBy as (typeof SPLITS)[number]), at = limited(splitAt, 0, 32767);

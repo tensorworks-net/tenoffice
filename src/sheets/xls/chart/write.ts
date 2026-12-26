@@ -1,4 +1,5 @@
 // A chart as a stream of records of its own (MS-XLS 2.1.7.20.1): the opposite of read.ts.
+import { withSizes } from '../../../core/chart/bubble-sizes.ts';
 import type { Axis, Chart, ChartTitle, DataValue, Plot, Series, Trendline, Wall } from '../../../core/chart/model.ts';
 import { automatic } from '../../../core/chart/paint/automatic.ts';
 import type { Frame } from '../../../core/drawing/model.ts';
@@ -128,10 +129,11 @@ function automaticTitle({ noAutoTitle, series }: Chart): ChartTitle | undefined 
 
 // ---- plots on their axes ----
 
-// There can be two groups of plots, each with axes of its own.
+// There can be two groups of plots, each with axes of its own. The line of a Pareto chart has no values for this format,
+// and stands on the categories of the bars: Excel does not open a file with it.
 function groupsOf({ plots }: Chart): Plot[][] {
   const groups = new Map<string, Plot[]>();
-  for (const plot of plots.slice(0, MOST_GROUPS)) {
+  for (const plot of plots.filter(({ type }) => type !== 'paretoLine').slice(0, MOST_GROUPS)) {
     const key = plot.axes?.join() ?? '', last = [...groups.keys()].at(-1);
     const found = groups.get(key) ?? (groups.size === 2 ? groups.get(last!)! : undefined);
     if (found) found.push(plot);
@@ -144,7 +146,7 @@ function seriesOf({ series }: Chart, plots: readonly Plot[]): PlacedSeries[] {
   const shown = series.filter(({ hidden, plot }) => !hidden && plots.some(({ id }) => id === plot));
   return shown.map((one, at) => {
     const group = plots.findIndex(({ id }) => id === one.plot);
-    return { series: one, plot: plots[group]!, group, at };
+    return { series: plots[group]!.type === 'bubble' ? withSizes(one) : one, plot: plots[group]!, group, at };
   });
 }
 

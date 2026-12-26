@@ -1,4 +1,5 @@
 // c:ser, in all of its nine kinds: the fields are the same wherever they occur, in one order.
+import { withoutSizes, withSizes } from '../bubble-sizes.ts';
 import type { DataPoint, ErrorBars, Marker, PictureOptions, PlotType, Series, Trendline } from '../model.ts';
 import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
 import { readColor, writeColor } from '../../drawing/ooxml/color.ts';
@@ -183,8 +184,8 @@ export function readSeries(element: XmlElement, plot: string, type: PlotType, co
     const found = child(element, name);
     return (found && whole.read(found, context)) ?? 0;
   };
-  return { ...readFields(fieldsFor(type), element, context), plot, index: counted('c:idx'), order: counted('c:order') };
+  return { ...withoutSizes(readFields(fieldsFor(type), element, context)), plot, index: counted('c:idx'), order: counted('c:order') };
 }
 
 export const writeSeries = (series: Series, order: number, type: PlotType, name: string, context: WriteContext): XmlElement =>
-  xml(name, null, xml('c:idx', { val: series.index }), xml('c:order', { val: order }), writeFields(fieldsFor(type), series, context));
+  xml(name, null, xml('c:idx', { val: series.index }), xml('c:order', { val: order }), writeFields(fieldsFor(type), type === 'bubble' ? withSizes(series) : series, context));
