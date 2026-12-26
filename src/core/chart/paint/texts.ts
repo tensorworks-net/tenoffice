@@ -1,9 +1,11 @@
 // Where the texts of a chart are that somebody can write in: titles, and labels. For carets and selections in them.
+import { get, type Path } from '../../document/op.ts';
 import { equal } from '../../equal.ts';
 import { IDENTITY, multiply, translation, type Item, type Matrix, type Scene } from '../../paint/scene.ts';
 import type { BlockLayout } from '../../text/layout.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
+import type { Chart } from '../model.ts';
 import { elementOf, type ChartElement } from './elements.ts';
 import type { Label } from './text.ts';
 
@@ -42,3 +44,22 @@ export function textIn(scene: Scene, element: ChartElement): PartText | undefine
   };
   return find(scene, IDENTITY, false);
 }
+
+// Which part has its text at a path in the chart, as ['axes', 1, 'title', 'text']: `pathOf` of chart/edit the other way round.
+export function partOfText(chart: Chart, path: Path): ChartElement | undefined {
+  const [list, at, what, , point] = path, axis = list === 'axes' ? chart.axes[at as number]?.id : undefined, series = at as number;
+  if (path.at(-1) !== 'text') return undefined;
+  if (list === 'title') return { element: 'title' };
+  if (axis !== undefined) return what === 'title' ? { element: 'axisTitle', axis } : what === 'displayUnits' ? { element: 'axisUnits', axis } : undefined;
+  if (list !== 'series') return undefined;
+  if (what === 'labels') return { element: 'label', series, point: Number(point) };
+  return what === 'trendlines' ? { element: 'trendlineLabel', series, index: path[3] as number } : undefined;
+}
+
+export type ChartText = (chart: Chart, path: Path, scene: Scene) => PartText & { readonly text: RichText } | undefined;
+
+// The same for the text at such a path.
+export const chartText: ChartText = (chart, path, scene) => {
+  const element = partOfText(chart, path), found = element && textIn(scene, element), text = get(chart, path) as RichText | undefined;
+  return found && text && { ...found, text };
+};

@@ -30,7 +30,7 @@ const HTML_STYLES: Readonly<Record<string, Style>> = {
   NormalWeb: { type: 'paragraph', name: 'Normal (Web)', basedOn: 'Normal', priority: 99, unhideWhenUsed: true, paragraph: spaced },
   ...Object.fromEntries([24, 18, 14, 12, 10, 8].map((size, i) => [`Heading${i + 1}`, heading(i + 1, size)])),
   BlockText: { type: 'paragraph', name: 'Block Text', basedOn: 'Normal', priority: 99, unhideWhenUsed: true, paragraph: { ...spaced, indentStart: 30, indentEnd: 30 } },
-  Caption: { type: 'paragraph', name: 'caption', basedOn: 'Normal', next: 'Normal', priority: 35, unhideWhenUsed: true, quick: true, paragraph: { align: 'center' } },
+  Caption: { type: 'paragraph', name: 'caption', basedOn: 'Normal', next: 'Normal', priority: 35, unhideWhenUsed: true, quick: true },
   ...CODE_STYLES,
   Hyperlink: { type: 'character', name: 'Hyperlink', basedOn: 'DefaultParagraphFont', priority: 99, unhideWhenUsed: true, character: { color: { rgb: '0000FF' }, underline: 'single' } },
 };

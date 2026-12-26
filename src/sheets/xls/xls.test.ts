@@ -472,6 +472,7 @@ test('macros stay as they go from one of the formats to another', async () => {
     expect([codeNameOf(workbook.extra), workbook.sheets[0]!.code]).toEqual(['Whole & all', 'First']);
   }
   expect(macrosOf((await xlsx.read!(await xlsx.write!(await xls.read!(await xls.write!(workbook))))).kept)).toBeUndefined();
+  expect(codeNameOf((await again(book(() => {}, {}, { extra: codeNameXml('NoMacros') }))).extra)).toBe('NoMacros');
 });
 
 test('the font of what is above the characters of a sheet has another number in the next file, and is the same', async () => {

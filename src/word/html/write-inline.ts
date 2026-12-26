@@ -78,26 +78,27 @@ export class InlineWriter {
     const isBold = css['font-weight'] === 'bold', isItalic = css['font-style'] === 'italic', isBoldAround = around['font-weight'] === 'bold', isItalicAround = around['font-style'] === 'italic';
     const name = props.style === undefined ? undefined : entryOf(document.styles, props.style)?.name, code = !isCode && name !== undefined && CODE_RUN.test(name);
 
-    if (link) {
-      const href = hrefOf(link);
+    // One that may not be followed looks as it did, and is text.
+    const leads = link && hrefOf(link), href = leads ? safeLink(leads) : undefined;
+    if (link && href !== undefined) {
       // Browsers have a color of their own for links, and a line below.
       const look: Css = isPlain || isDrawing ? {} : { ...(color !== undefined && color !== '#0000ff' ? { color } : color === undefined ? { color: around['color'] ?? '#000000' } : {}), ...(!isUnderlined && { 'text-decoration': 'none' }) };
-      if (href && safeLink(href) !== undefined) result.push(wrapper('a', { href, ...(link.tooltip && { title: link.tooltip }), ...(link.target && { target: link.target, ...(link.target === '_blank' && { rel: 'noopener' }) }), ...styled(look) }));
+      result.push(wrapper('a', { href, ...(link.tooltip && { title: link.tooltip }), ...(link.target && { target: link.target, ...(link.target === '_blank' && { rel: 'noopener' }) }), ...styled(look) }));
     }
     for (const [tag, change] of [['ins', own.inserted ?? own.movedTo], ['del', own.deleted ?? own.movedFrom]] as const) if (change) result.push(wrapper(tag, revisionOf(change)));
     if (isDrawing) return result;
 
     // Bold and slanted have elements, but that something is not bold where all else is has none.
     const look: Css = isPlain ? {} : different({
-      ...(link ? rest : css), 'font-weight': isBoldAround && !isBold ? 'normal' : around['font-weight'] ?? 'normal', 'font-style': isItalicAround && !isItalic ? 'normal' : around['font-style'] ?? 'normal',
-      ...(link && around['color'] !== undefined && { color: around['color'] }),
+      ...(href === undefined ? css : rest), 'font-weight': isBoldAround && !isBold ? 'normal' : around['font-weight'] ?? 'normal', 'font-style': isItalicAround && !isItalic ? 'normal' : around['font-style'] ?? 'normal',
+      ...(href !== undefined && around['color'] !== undefined && { color: around['color'] }),
     }, around, USUAL_TEXT);
     const lines: Css = isPlain ? {} : underlineCss(props, colors), behind: Css = isPlain ? {} : behindCss(props, colors), language: Css = props.language !== undefined && own.language !== undefined && own.language !== this.#page.language ? { lang: own.language } : {};
     const all = { ...language, ...(style.rtl && around['direction'] !== 'rtl' && { dir: 'rtl' }), ...styled({ ...look, ...(code && !isPlain && fontOfCode(css)), ...behind }) };
     if (code || Object.keys(all).length) result.push(wrapper(code ? 'code' : 'span', all));
     if (isBold && !isBoldAround) result.push(wrapper('strong'));
     if (isItalic && !isItalicAround) result.push(wrapper('em'));
-    if (isUnderlined && !link) result.push(wrapper('u', styled(lines)));
+    if (isUnderlined && href === undefined) result.push(wrapper('u', styled(lines)));
     if (isStruck) result.push(wrapper('s', props.strike === 'double' && !isPlain ? { style: 'text-decoration-style:double' } : {}));
     if (props.script === 'super') result.push(wrapper('sup'));
     if (props.script === 'sub') result.push(wrapper('sub'));

@@ -57,16 +57,23 @@ export interface RubyLayout {
 
 const rubies = new WeakMap<Ruby, { readonly style: TextStyle; readonly layout: RubyLayout }>();
 
+// The look of the text it stands in, with what its own first letters say of their size and font.
+function lookOf({ blocks }: RichText, style: TextStyle): TextStyle {
+  const props = blocks.find(isParagraph)?.content.find(({ text }) => text)?.props, { size = style.size, bold = style.bold, italic = style.italic, font } = props ?? {};
+  const names = Object.fromEntries(Object.entries(font ?? {}).filter(([, name]) => typeof name === 'string' && !name.startsWith('+')));
+  return { ...style, size, font: { ...style.font, ...names }, ...(bold !== undefined && { bold }), ...(italic !== undefined && { italic }) };
+}
+
 export function layRuby(context: Context, ruby: Ruby, style: TextStyle): RubyLayout {
   const known = rubies.get(ruby);
   if (known?.style === style) return known.layout;
   const line = (text: RichText, size: number, spacing = style.spacing): ParagraphLayout => {
-    const own: TextStyle = { ...style, size, ...(spacing !== undefined && { spacing }) }, first = text.blocks.find(isParagraph);
+    const own: TextStyle = { ...lookOf(text, style), size, ...(spacing !== undefined && { spacing }) }, first = text.blocks.find(isParagraph);
     const paragraph: LayoutParagraph = { inlines: first ? [{ text: plainText({ blocks: [first] }), style: own }] : [], mark: own,
-      wrap: false };
+      wrap: false, ...(context.source.document.settings.textRules !== 'writer' && { compatibility: { lineHeight: 'word' } }) };
     return layoutParagraph(paragraph, { fonts: context.fonts, width: 0 });
   };
-  const size = ruby.size ?? style.size / 2, base = line(ruby.base, style.size), plain = line(ruby.text, size), width = Math.max(base.width, plain.width);
+  const size = ruby.size ?? style.size / 2, base = line(ruby.base, lookOf(ruby.base, style).size), plain = line(ruby.text, size), width = Math.max(base.width, plain.width);
   const room = width - plain.width, letters = letterCount(plainText(ruby.text)), { align = 'center', raise } = ruby;
   // Spread: with as much room between the letters as there is, or with half of that also before the first and after the last.
   const gap = room <= 0 ? 0 : align === 'distributeSpace' ? room / letters : align === 'distributeLetter' && letters > 1 ? room / (letters - 1) : 0;

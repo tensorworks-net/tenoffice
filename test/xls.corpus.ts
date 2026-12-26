@@ -1,7 +1,7 @@
 // The binary spreadsheets of the corpus:
 //
 //   ./dev node test/xls.corpus.ts [part of a path] [--format xls|xlsb] [--compare] [--tokens] [--write <dir>] [--converted
-//   <dir>] [--shard 1/4]
+//   <dir>] [--shard 1/4] [--seconds 900]
 //
 // Reads them all and groups what went wrong. --compare holds each against LibreOffice's conversion to xlsx (made by
 // test/xls.convert.ts), read by our own reader of that. --write writes them again as the same format, reads that and
@@ -28,7 +28,7 @@ const { values: options, positionals: [wanted = ''] } = parseArgs({
     format: { type: 'string', default: 'xls' }, compare: { type: 'boolean' }, write: { type: 'string' },
     converted: { type: 'string' }, against: { type: 'string' }, shard: { type: 'string', default: '1/1' },
     only: { type: 'string' },
-    most: { type: 'string', default: '40' }, examples: { type: 'string', default: '2' },
+    most: { type: 'string', default: '40' }, seconds: { type: 'string', default: '900' }, examples: { type: 'string', default: '2' },
   },
 });
 const { format: name } = options, [shard = 1, shards = 1] = options.shard.split('/').map(Number);
@@ -318,7 +318,12 @@ function compareAll(ours: Workbook, again: Workbook, path: string): void {
 // ---- all of them ----
 
 if (options.write) mkdirSync(options.write, { recursive: true });
-for (const { path, sha256, password } of documents) {
+const end = Date.now() + Number(options.seconds) * 1000;
+for (const [i, { path, sha256, password }] of documents.entries()) {
+  if (Date.now() > end) {
+    console.log(`stopped after ${i} of ${documents.length}`);
+    break;
+  }
   const id = sha256.slice(0, 12), converted = join(options.converted ?? join(LAB, 'tmp/xls', `${name}-xlsx`), `${id}.xlsx`);
   if (options.compare && !existsSync(converted)) continue;
   const data = new Uint8Array(readFileSync(join(LAB, 'corpus', path)));

@@ -6,5 +6,5 @@ export { pages } from './pages.ts';
 export { sizeOfSheet, type SlideEnvironment } from './environment.ts';
 export { fitShape, fitText, fitting, lettersOf, measureText, type Fit, type Fitting, type TextPlace } from './text.ts';
 export { boundsOf, caretAt, frameAt, layoutAt, lineEdges, lineStarts, moveLine, offsetAt, placedParagraph, selectionRects, tableEdges, type PlacedParagraph, type PlacedPosition, type SlideCaret } from './positions.ts';
-export { inCharts, shownPart } from './in-charts.ts';
+export { inCharts } from './in-charts.ts';
 export { hitTest, type Hit, type HitOptions } from './hit.ts';

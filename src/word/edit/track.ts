@@ -3,7 +3,7 @@
 //
 // What the command thinks is gone but is not is a gap in its idea of the document. Everything it says afterwards is about
 // places in a text, or a table's rows, without these gaps, and is moved past them.
-import { apply, get, mapPath, samePath, type Op, type Path, type SetOp, type TextOp } from '../../core/document/op.ts';
+import { apply, get, mapPath, samePath, type MoveOp, type Op, type Path, type SetOp, type TextOp } from '../../core/document/op.ts';
 import { equal } from '../../core/equal.ts';
 import { applyDelta, mapOffset, offsetsAfter, patch, toDelta, type DeltaItem, type Patch } from '../../core/text/delta.ts';
 import { blockAt, deltaOf, edited, insertedLength, isCaret, isMarker, markersIn, newMark, omit, piecesIn, textOf, type Insertion, type Piece, type Splice, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
@@ -162,7 +162,8 @@ class Tracker {
     for (const gaps of old) {
       const path = after ? inText(gaps.path, op.path.length, after) : mapPath(gaps.path, op), here = path && samePath(path, op.path);
       const moved = here && after ? gaps.list.map((gap) => ({ ...gap, offset: this.#moved.get(gap) ?? after(gap.offset, -1) }))
-        : here && 'insert' in op ? gaps.list.map((gap) => ({ ...gap, offset: gap.offset <= op.at ? gap.offset : Math.max(op.at, gap.offset - op.remove) + op.insert.length })) : gaps.list;
+        : here && 'insert' in op ? gaps.list.map((gap) => ({ ...gap, offset: gap.offset <= op.at ? gap.offset : Math.max(op.at, gap.offset - op.remove) + op.insert.length }))
+        : here && 'move' in op ? gaps.list.map((gap) => ({ ...gap, offset: beside(gap.offset, op) })) : gaps.list;
       if (path) this.#gaps.set(path === gaps.path && moved === gaps.list ? gaps : new Gaps(path, moved));
     }
     this.#moved.clear();
@@ -390,6 +391,12 @@ class Tracker {
     const list = path[index - 2], table = get(this.#document, path.slice(0, index)) as Embed | undefined;
     return list === 'rows' || list === 'cells' || table?.type === 'table' ? { at: path.slice(0, index + 1), key } : undefined;
   }
+}
+
+// Where a gap in a list is after a move, which puts things right behind what is before them, or before what follows (`#move`).
+function beside(offset: number, { move, count, to }: MoveOp): number {
+  const left = offset <= move ? offset : Math.max(move, offset - count);
+  return to < left || (to === left && to > move) ? left + count : left;
 }
 
 // Whose the headers are is no matter of formatting.

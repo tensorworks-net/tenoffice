@@ -50,12 +50,22 @@ test('a link has its style, even in red text', () => {
   const { content } = first('<p style="color:red">a <a href="b.html" title="t">b</a>');
   expect(content[1]!.props).toEqual({ style: 'Hyperlink', link: { url: 'b.html', tooltip: 't' } });
   expect(first('<base href="https://a.org/x/"><p><a href="../b">b</a>').content[0]!.props.link).toEqual({ url: 'https://a.org/b' });
+  // What would run something leads nowhere, and looks as it did.
+  expect(['javascript:void(0)', ' Java\nscript:x', '', '#'].map((href) => first(`<p><a href="${href}">b</a>`).content[0]!.props)).toEqual([{ style: 'Hyperlink' }, { style: 'Hyperlink' }, {}, { style: 'Hyperlink', link: { anchor: '_top' } }]);
+  // A text has one style: that of the code does not take the look of the link away.
+  expect(first('<p><a href="b">b<code>c</code></a>').content[1]!.props).toMatchObject({ style: 'HTMLCode', underline: 'single', color: expect.anything(), link: { url: 'b' } });
 });
 
 test('places that links lead to are bookmarks', () => {
   const [one, two] = paragraphs(read('<p><a href="#x">a</a><h2 id="x">b</h2><p id="y">c').body);
   expect(one!.content[0]!.props.link).toEqual({ anchor: 'x' });
   expect(two!.content.map(({ embed, text }) => embed?.type ?? text)).toEqual(['bookmarkStart', 'bookmarkEnd', 'b']);
+});
+
+test('the caption of a table is centered, that of a figure is not', () => {
+  expect(first('<table><caption>a</caption><tr><td>b</table>').props).toMatchObject({ style: 'Caption', align: 'center' });
+  const { props, content } = paragraphs(read('<figure><img src="data:image/png;base64,AAAA"><figcaption>b</figcaption></figure>').body).at(-1)!;
+  expect([props.style, props.align, content[0]!.text]).toEqual(['Caption', undefined, 'b']);
 });
 
 test('misnested elements and hidden ones', () => {

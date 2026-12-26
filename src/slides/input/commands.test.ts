@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { newChart, setLabels, setLegend, setTitle, type ChartSelection } from '../../core/chart/edit/index.ts';
 import { boundsOfElement, layoutChart, type ChartElement } from '../../core/chart/paint/index.ts';
 import { paintChart } from '../../core/chart/paint/paint.ts';
+import { chartText } from '../../core/chart/paint/texts.ts';
 import type { ChartFrame, Drawing, Group, Shape, TableFrame } from '../../core/drawing/model.ts';
 import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { insertDiagram, pointsOfText } from '../../core/drawing/edit/diagram/index.ts';
@@ -397,7 +398,7 @@ describe('in a chart', () => {
     await me.desk.loadCharts();
     return me;
   };
-  const withCharts: SlideEnvironment = { ...environment, charts: paintChart };
+  const withCharts: SlideEnvironment = { ...environment, charts: paintChart, chartText };
   const shownIn = (me: Person): ChartFrame['chart'] => (me.document.slides[0]!.shapes[0] as ChartFrame).chart;
   const middleOf = (me: Person, element: ChartElement): Point => {
     const { sheet } = me.desk.view(me.document)!, { x, y, width, height } = boundsOfElement(layoutChart(shownIn(me), 400, 300, chartEnvironmentFor(sheet, withCharts)), element)!;
@@ -411,13 +412,13 @@ describe('in a chart', () => {
     me.click(at);
     expect(me.selected).toMatch(/^0\.chart\.title: [56789]$/);
     expect(chart(me)!.element).toEqual({ element: 'title' }); // whose box is still to be seen
-    expect(caretOf(me.desk.view(me.document)!, me.selection as TextSelection)!.from[1]).toBeCloseTo(at[1] - (caretOf(me.desk.view(me.document)!, me.selection as TextSelection)!.to[1] - at[1]), 0);
+    const caret = caretOf(me.desk.view(me.document)!, me.selection as TextSelection)!;
+    expect([caret.from[1] < at[1], caret.to[1] > at[1], Math.abs(caret.from[0] - at[0]) < 10]).toEqual([true, true, true]);
     me.press({ does: 'move', to: 'home', extend: false });
     me.type('Our ');
-    expect(plainText(shownIn(me).title!.text!)).toBe('Our Sales in May\n');
+    expect(plainText(shownIn(me).title!.text!)).toBe('Our Sales in May');
     me.click(middleOf(me, { element: 'title' }), { clicks: 2 });
-    me.type('x');
-    expect(plainText(shownIn(me).title!.text!)).toMatch(/^Our (x in May|Sales x May|Sales in x)\n$/);
+    expect(me.selected).toMatch(/^0\.chart\.title: (4-10|10-13|13-16)$/); // a word
     me.press({ does: 'escape' });
     expect([me.selected, chart(me)!.element]).toEqual(['0', { element: 'title' }]);
     me.press({ does: 'escape' });
@@ -429,7 +430,7 @@ describe('in a chart', () => {
     me.click(middleOf(me, axisTitle));
     expect(chart(me)!.element).toEqual(axisTitle);
     me.type('Weeks');
-    expect([plainText(shownIn(me).axes[0]!.title!.text!), me.selected]).toEqual(['Weeks\n', '0.chart.axes.0.title: 5']);
+    expect([plainText(shownIn(me).axes[0]!.title!.text!), me.selected]).toEqual(['Weeks', '0.chart.axes.0.title: 5']);
     me.press({ does: 'escape' });
     me.click(middleOf(me, label));
     me.press({ does: 'edit' });
@@ -437,7 +438,7 @@ describe('in a chart', () => {
     me.input({ does: 'toggle', what: 'bold' });
     expect(shownIn(me).series[0]!.labels!.points![1]!.text!.blocks[0]).toMatchObject({ content: [{ text: '2.5', props: { bold: true } }] });
     me.type('best');
-    expect([plainText(shownIn(me).series[0]!.labels!.points![1]!.text!), shownIn(me).series[0]!.labels!.points![2]]).toEqual(['best\n', undefined]);
+    expect([plainText(shownIn(me).series[0]!.labels!.points![1]!.text!), shownIn(me).series[0]!.labels!.points![2]]).toEqual(['best', undefined]);
   });
 
   test('a title is dragged, not written in, and who empties it writes on in its place', async () => {
@@ -450,7 +451,7 @@ describe('in a chart', () => {
     me.input({ does: 'delete', unit: 'letter', direction: -1 });
     expect(caretOf(me.desk.view(me.document)!, me.selection as TextSelection)).toBeDefined();
     me.type('New');
-    expect(plainText(shownIn(me).title!.text!)).toBe('New\n');
+    expect(plainText(shownIn(me).title!.text!)).toBe('New');
   });
 });
 

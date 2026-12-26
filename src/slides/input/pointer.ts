@@ -4,15 +4,12 @@
 import { applyAll, chain, samePath, type Edit, type Path } from '../../core/document/op.ts';
 import type { ChartSelection } from '../../core/chart/edit/context.ts';
 import type { PartEditing } from '../../core/chart/edit/pointer/index.ts';
-import { isWritten, openPart } from '../../core/chart/edit/text.ts';
-import type { ChartElement } from '../../core/chart/paint/elements.ts';
 import { DrawingPointer, paintGrips, type Dragged, type GripLook } from '../../core/drawing/edit/pointer/index.ts';
 import { drawingAt, isLocked, placedIn, type DrawingSelection } from '../../core/drawing/edit/places.ts';
 import type { SnapOptions } from '../../core/drawing/edit/snap.ts';
 import { resizeColumn, resizeRow, selectCells } from '../../core/drawing/edit/table.ts';
 import { groupsAround, type Point } from '../../core/drawing/edit/transform.ts';
 import type { Editing } from '../../core/edit/editing.ts';
-import { equal } from '../../core/equal.ts';
 import type { Rgba } from '../../core/color.ts';
 import { rectPath, solid, type Scene } from '../../core/paint/scene.ts';
 import type { TextSelection } from '../../core/text/edit/index.ts';
@@ -22,7 +19,7 @@ import { duplicateDrawings, insertDrawing } from '../edit/drawings.ts';
 import { dropText } from '../edit/paste-in.ts';
 import { settled } from '../edit/settle.ts';
 import { openText } from '../edit/text.ts';
-import { fitting, hitTest, offsetAt, shownPart, sizeOfSheet, tableEdges, type Hit } from '../layout/index.ts';
+import { fitting, hitTest, offsetAt, sizeOfSheet, tableEdges, type Hit } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
 import { knobsOf, paintKnobs, type Knob } from './knobs.ts';
 import { laid, said, selectedRects, type SlideView } from './moving.ts';
@@ -156,15 +153,14 @@ export class SlidePointer {
 
   // Into the text of the part that is selected, all of which is selected then. Undefined: it has none.
   write(document: Presentation, selection: PresentationSelection): Edit<TextSelection> | undefined {
-    const chart = this.chart(document, selection), view = this.#options.view(document);
-    if (!chart?.element || !view || !isWritten(chart.element)) return undefined;
-    return openPart(document, chart, shownPart(document, chart.path, chart.element as ChartElement, view.environment));
+    const drawn = drawnIn(document, selection), parts = this.#partsOf(document, selection), [first] = parts ? placedIn(document, drawn, onSlides(document)) : [];
+    return first && parts!.open(document, drawn, first.frame);
   }
 
   // The selected part of a chart, if it is one with a text and that is what is there.
   #isOnWritten(document: Presentation, selection: PresentationSelection | undefined, at: Point): boolean {
-    const element = selection && this.chart(document, selection)?.element, grip = element && isWritten(element) ? this.drawings.gripAt(document, drawnIn(document, selection), at) : undefined;
-    return grip?.does === 'part' && !grip.handle && equal(grip.part, element);
+    const drawn = drawnIn(document, selection), parts = this.#partsOf(document, selection), [first] = parts ? placedIn(document, drawn, onSlides(document)) : [];
+    return first !== undefined && parts!.isOnText(first, this.drawings.gripAt(document, drawn, at));
   }
 
   // The caret goes where the click was, which with a second one takes the word.

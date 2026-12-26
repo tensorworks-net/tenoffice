@@ -134,3 +134,8 @@ test('a point that only has another label looks like its series', () => {
   expect(back.series[0]).toMatchObject({ line: { fill: { color: { rgb: '00FF00' } } } });
   expect(back.series[0]!.points?.[1]).toBeUndefined();
 });
+
+test('a chart may have more points than an engine takes arguments', () => {
+  const values = Array.from({ length: 150_000 }, (_, i) => i % 7);
+  expect(again({ ...barChart(), series: [{ ...barChart().series[0]!, categories: undefined, values: { values } }] }).series[0]!.values!.values).toHaveLength(150_000);
+});

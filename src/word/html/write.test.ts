@@ -33,6 +33,12 @@ test('things are the elements that they are', () => {
   ]) expect(again(source).replace(/\n(?=<)/g, ''), source).toBe(source);
 });
 
+test('a link that may not be followed is text that looks the same', () => {
+  const link = (url: string): string => writeFragment(documentOf(paragraph([run('a', { link: { url }, underline: 'single', color: { rgb: '0563C1' } })])));
+  expect(link('https://a.org')).toMatch(/<a href="https:\/\/a.org" style="color:#0563c1">a<\/a>/);
+  for (const url of ['whatsapp://send', 'X:\\a.txt', 'javascript:a']) expect(link(url), url).toMatch(/<span style="color:#0563c1"><u>a<\/u><\/span>/);
+});
+
 test('what is bold in the head of a table and in headings is bold, and what is not is not', () => {
   const cell = (...blocks: Paragraph[]): object => ({ props: { width: 100 }, content: { blocks } }), bold = { bold: true, boldComplex: true };
   const table = { type: 'table', props: {}, columns: [100, 100], rows: [{ props: { header: true }, cells: [cell(paragraph([run('a', bold)])), cell(paragraph([run('b')]), paragraph([run('c'), run('ddd', bold)]))] }] } as unknown as Table;

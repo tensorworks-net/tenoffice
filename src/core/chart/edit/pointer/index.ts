@@ -11,7 +11,7 @@
 import { applyAll, get, type Edit } from '../../../document/op.ts';
 import { HANDLES } from '../../../drawing/edit/arrange.ts';
 import type { Arrow } from '../../../drawing/edit/keys.ts';
-import { drawingAt, type DrawingSelection } from '../../../drawing/edit/places.ts';
+import { drawingAt, type DrawingSelection, type Placed } from '../../../drawing/edit/places.ts';
 import { sidesOf, type Grip, type Mode } from '../../../drawing/edit/pointer/grips.ts';
 import type { Point } from '../../../drawing/edit/transform.ts';
 import { frameMatrix } from '../../../drawing/geometry/transform.ts';
@@ -20,13 +20,17 @@ import { withEditedCharts } from '../../../drawing/object-charts.ts';
 import { equal } from '../../../equal.ts';
 import { invertMatrix, transformPoint, type Rect } from '../../../paint/scene.ts';
 import type { Press } from '../../../text/edit/input/index.ts';
+import type { TextSelection } from '../../../text/edit/selection.ts';
+import type { ChartElement } from '../../paint/elements.ts';
 import type { ChartEnvironment } from '../../paint/environment.ts';
 import { boundsOfElement, elementsIn, hitTest } from '../../paint/hit.ts';
 import { layoutChart, type ChartLayout } from '../../paint/paint.ts';
+import { textIn } from '../../paint/texts.ts';
 import type { ChartPart, ChartSelection } from '../context.ts';
 import { pathOf } from '../elements.ts';
 import { placePart, removePart } from '../format.ts';
 import { nextPart, ownerOf, stepPart } from '../keys.ts';
+import { isWritten, openPart } from '../text.ts';
 
 const SIZED: ReadonlySet<ChartPart['element']> = new Set(['legend', 'plotArea', 'shape'] as const);
 const SHOWN: ReadonlySet<ChartPart['element']> = new Set(['legend', 'dataTable', 'axisTitle', 'majorGridlines', 'minorGridlines'] as const); // if the chart has them
@@ -102,6 +106,19 @@ export class PartEditing implements Mode {
     const part = isWithin || !(found.element === 'series' || found.element === 'legendEntry') ? found : owner;
     return { does: 'part', part };
   };
+
+  // Whether that is the selected part, and a text to write in: a title or a label.
+  isOnText({ drawing }: Placed, grip: Grip | undefined): boolean {
+    const part = this.#partOf(drawing);
+    return isWritten(part) && grip?.does === 'part' && !grip.handle && equal(grip.part, part);
+  }
+
+  // Into the text of the selected part, all of which is selected then. From there on it is a text like any other, at a path with
+  // 'chart' in it: `chartText` of the environment says where its letters are. Undefined: the part has none.
+  open(document: unknown, selection: DrawingSelection, frame: Pick<Frame, 'width' | 'height'>): Edit<TextSelection> | undefined {
+    const at = this.within(document, selection), shown = at?.element && isWritten(at.element) ? chartOf(drawingAt(document, at.path)) : undefined;
+    return shown && openPart(document, at!, textIn(this.#layout(shown, frame).scene, at!.element as ChartElement));
+  }
 
   readonly taken: Mode['taken'] = (grip, { drawing }) => { this.#keep(drawing, grip?.does === 'part' ? grip.part : undefined); };
 

@@ -12,7 +12,7 @@ if (word) process.env.AGAINST = 'word';                      // read by what is 
 const { layOut, pdfOf, picturesOf } = await import('./ours.ts'), { wordsInFile, wordsOfPdf } = await import('./pdf-words.ts'), { referenceOf } = await import('./reference.ts');
 
 interface Line { readonly page: number; readonly y: number; readonly x: number; readonly right: number; readonly text: string }
-const ONE_LINE = 3, APART = 1, AHEAD = 12;                   // points, and lines in which one is looked for again
+const ONE_LINE = 3, APART = 1, MOVED = 0.6, AHEAD = 12;      // points, and lines in which one is looked for again
 
 function linesOf(words: readonly Word[], from: number): Line[] {
   const lines: { page: number; y: number; words: Word[] }[] = [];
@@ -42,10 +42,14 @@ for (const file of files.slice(0, 5)) {
     const at = line ? list.slice(start, start + AHEAD).findIndex((other) => letters(other) === letters(line)) : -1;
     return at < 0 ? Infinity : at;
   };
+  let shift = 0;
   for (let i = 0, k = 0; i < theirs.length || k < ours.length;) {
     const down = same(theirs[i], ours, k), up = same(ours[k], theirs, i);
     if (down === 0) {
-      const one = theirs[i++]!, other = ours[k++]!, isApart = Math.abs(one.x - other.x) > APART || Math.abs(one.right - other.right) > APART;
+      const one = theirs[i++]!, other = ours[k++]!, lower = other.page === one.page ? other.y - one.y : 0;
+      if (all && Math.abs(lower - shift) > MOVED) console.log(`       ours from here on ${lower.toFixed(1)} lower`);
+      shift = lower;
+      const isApart = Math.abs(one.x - other.x) > APART || Math.abs(one.right - other.right) > APART;
       if (all || isApart) say(isApart ? 'theirs' : '', one);
       if (isApart) say('ours', other);
     } else if (down <= up && down < Infinity) say('ours', ours[k++]);

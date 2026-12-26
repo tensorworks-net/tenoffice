@@ -1,6 +1,7 @@
 // What painting a drawing needs from the document and the application around it.
 import type { Rgba, ColorContext } from '../../color.ts';
 import type { Chart } from '../../chart/model.ts';
+import type { ChartText } from '../../chart/paint/texts.ts';
 import type { Fonts } from '../../fonts/fonts.ts';
 import type { Hyphenate } from '../../text/hyphenation.ts';
 import type { SetEquations } from '../../math/in-text.ts';
@@ -34,6 +35,7 @@ export interface DrawingEnvironment extends PaintEnvironment {
   readonly shapeText?: (shape: Shape, width: number, height: number) => Scene;
   readonly tableStyle?: (id: string) => DrawingTableStyle | undefined; // the document's own; those every PowerPoint knows are known here
   readonly chart?: (chart: Chart, width: number, height: number, environment: DrawingEnvironment) => Scene;
+  readonly chartText?: ChartText;          // where the texts in that scene are, for who writes in them
   readonly diagram?: (diagram: DiagramFrame, environment: DrawingEnvironment) => readonly Shape[]; // of one whose file has no drawing of it: see ../diagram/
   readonly equations?: SetEquations;       // in the text of shapes. Absent: their letters in a line
   readonly tables?: TablePainter;          // absent: nothing is where a table is

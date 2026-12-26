@@ -193,9 +193,12 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
 
   // ---- cells ----
 
-  const present = (grid: ObjectId, value: Grid, row: Id, column: Id): Cell | undefined => {
-    const at = indexOf(axis(grid, 'rows'), row), from = indexOf(axis(grid, 'columns'), column);
-    return at === undefined || from === undefined ? stateOf(grid).outside.get(row, column) : value.cell(at, from);
+  const presentIn = (grid: ObjectId): ((row: Id, column: Id) => Cell | undefined) => {
+    const value = gridAt(grid) as Grid, rows = axis(grid, 'rows'), columns = axis(grid, 'columns'), { outside } = stateOf(grid);
+    return (row, column) => {
+      const at = indexOf(rows, row), from = indexOf(columns, column);
+      return at === undefined || from === undefined ? outside.get(row, column) : value.cell(at, from);
+    };
   };
 
   return {
@@ -225,14 +228,14 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
     },
 
     write(by: Applied, id: Id, op: CellsOp): void {
-      const { registers, touched } = stateOf(op.object), value = gridAt(op.object) as Grid;
+      const { registers, touched } = stateOf(op.object), present = presentIn(op.object);
       for (const [row, column, changes] of op.cells) {
         let register = registers.get(row, column);
         if (!register) registers.set(row, column, (register = { row, column, parts: new Map() }));
         for (const [part, now] of Object.entries(changes)) {
           let entries = register.parts.get(part);
           if (!entries) {
-            register.parts.set(part, (entries = [{ id: START, value: entryOf(partsOf(present(op.object, value, row, column)), part) }]));
+            register.parts.set(part, (entries = [{ id: START, value: entryOf(partsOf(present(row, column)), part) }]));
           }
           addEntry(entries, { id, by, value: now ?? undefined });
         }
@@ -246,11 +249,11 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
     },
 
     misfit({ object, cells }: CellsOp): string | undefined {
-      const isThere = (id: Id, what: What): boolean => {
+      const isThere = (what: What): ((id: Id) => boolean) => {
         const order = host.orderIfAny(propertyId(object, what));
-        return order ? order.sequence.has([...id, 1]) : id[0] === BASE && id[1] < LIMITS[what];
+        return order ? (id) => order.sequence.has([...id, 1]) : (id) => id[0] === BASE && id[1] < LIMITS[what];
       };
-      const areThere = cells.every(([row, column]) => isThere(row, 'rows') && isThere(column, 'columns'));
+      const isRow = isThere('rows'), isColumn = isThere('columns'), areThere = cells.every(([row, column]) => isRow(row) && isColumn(column));
       if (!areThere) return 'It is about cells that are not there';
       const isWrong = cells.some(([, , parts]) => Object.entries(parts).some(([part, value]) => value !== null && !fitsCell(part, value)));
       return isWrong ? 'It puts something into a cell that does not belong there' : undefined;

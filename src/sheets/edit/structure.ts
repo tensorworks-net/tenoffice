@@ -1,5 +1,5 @@
 // Rows, columns and cells that come and go, with everything that refers to them.
-import { applyAll, chain, type Op } from '../../core/document/op.ts';
+import { applyAll, type Op } from '../../core/document/op.ts';
 import { append } from '../../core/lists.ts';
 import { MAX_COLUMNS, MAX_ROWS, whereOf, type CellRange, type GridEdit } from '../grid.ts';
 import type { Cell, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
@@ -32,19 +32,11 @@ export function insertPieces(workbook: Workbook, index: number, axis: Axis, line
   if (wholesIn(sheet).some((area) => lines.some(([first]) => first > linesOf(axis, area)[0] && first <= linesOf(axis, area)[1]))) {
     return undefined;
   }
-  const { ops } = chain<Workbook, undefined>(workbook, undefined,
-    () => ({
-      ops: [
-        gridOp(index, { insert: axis, ...whereOf(lines.map(counted)) }),
-        ...shiftReferences(workbook, sheet.id, { insert: axis, lines }),
-      ],
-      selection: undefined,
-    }),
-    (book) => ({
-      ops: [...wholeMerges(index, sheet, axis, lines[0]!), ...likeBefore(book, index, axis, inserted(lines))], selection: undefined,
-    }),
-    (book) => ({ ops: inTables(book, index, sheet, axis === 'rows' ? inserted(lines) : []), selection: undefined }));
-  return [...ops];
+  const moved = [gridOp(index, { insert: axis, ...whereOf(lines.map(counted)) }), ...shiftReferences(workbook, sheet.id, { insert: axis, lines })];
+  // What the new lines get does not depend on the formulas that have changed, so those can wait until somebody asks for them.
+  const book = applyAll(workbook, moved.filter((op) => !('edit' in op && 'follows' in (op.edit as GridEdit))));
+  const like = [...wholeMerges(index, sheet, axis, lines[0]!), ...likeBefore(book, index, axis, inserted(lines))];
+  return [...moved, ...like, ...(axis === 'rows' && sheet.tables?.length ? inTables(applyAll(book, like), index, sheet, inserted(lines)) : [])];
 }
 
 const gridOp = (index: number, edit: GridEdit): Op => ({ path: ['sheets', index, 'grid'], edit });
@@ -130,17 +122,13 @@ export function deleteLines(workbook: Workbook, selection: SheetSelection, axis:
     const at = axis === 'rows' ? row : column;
     return lines.some(([first, last]) => at >= first && at <= last) ? [[row, column, null]] : [];
   });
-  const { ops } = chain(workbook, selection,
-    () => ({
-      ops: [
-        ...filters.flatMap((filter) => unfiltered(index, sheet, filter)),
-        ...putCells(index, sheet, spilling),
-        gridOp(index, { delete: axis, ...whereOf(lines.map(counted)) }),
-        ...shiftReferences(workbook, sheet.id, { delete: axis, lines }),
-      ],
-      selection,
-    }),
-    (book) => ({ ops: withRows(book, index), selection }));
+  const ops = [
+    ...filters.flatMap((filter) => unfiltered(index, sheet, filter)),
+    ...putCells(index, sheet, spilling),
+    gridOp(index, { delete: axis, ...whereOf(lines.map(counted)) }),
+    ...shiftReferences(workbook, sheet.id, { delete: axis, lines }),
+  ];
+  if (sheet.tables?.length) append(ops, withRows(applyAll(workbook, ops), index));
   const [first] = lines[0]!;
   return {
     ops,

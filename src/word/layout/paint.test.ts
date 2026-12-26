@@ -123,11 +123,11 @@ test('page borders at a distance from the page or the text, on the pages they ar
   expect(outer({ offsetFrom: 'page', display: 'notFirst' })).toEqual([[], [4, 4, 116, 116]]);
 });
 
-test('a row of fixed height cuts its text off, a hidden row is not there', () => {
-  const row = (text: string, props: object) => ({ props, cells: [{ props: {}, content: richText(text) }] });
+test('a row of fixed height cuts its text off, and a hidden row is not there if its text is hidden as well', () => { // AcademicLetter_TP10067035.dotx
+  const row = (text: string, props: object, own: object = {}) => ({ props, cells: [{ props: {}, content: richText([paragraph([run(text, own)])]) }] });
   const table = { type: 'table', block: true, columns: [30], props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } },
-    rows: [row('one two three', { height: { points: 12, rule: 'exactly' } }), row('hidden', { hidden: true }),
-    row('last', {})] } as unknown as Block;
+    rows: [row('one two three', { height: { points: 12, rule: 'exactly' } }), row('hidden', { hidden: true }, { hidden: true }),
+    row('last', { hidden: true })] } as unknown as Block;
   const layout = lay(wordDocument([table, paragraph('')])), clips: unknown[] = [], texts: string[] = [];
   const look = (scene: Scene): void => {
     for (const item of scene) {

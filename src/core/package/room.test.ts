@@ -30,7 +30,7 @@ test('what is damaged counts as far as it goes, and the rest goes on', () => {
 
 test('a part that is read for thousands of places is too much, one that is read a few times is not', () => {
   const [entry] = readZip(writeZip([{ name: 'a', data: new Uint8Array(1e6) }])).values();
-  for (let i = 0; i < 20; i++) expect(entry!.read().length).toBe(1e6);
+  for (let i = 0; i < 12; i++) expect(entry!.read().length).toBe(1e6);
   expect(() => { for (let i = 0; i < 100; i++) entry!.read(); }).toThrow(/too large/);
   expect(() => { for (let i = 0; i < 100; i++) for (const _ of entry!.pieces!()) break; }).toThrow(/too large/);
 

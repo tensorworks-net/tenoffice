@@ -2,6 +2,7 @@
 // waits for nothing, so they are loaded before it, and again after an edit that brought in the first of a kind. To ask
 // whether it did (`needsPainters`) costs next to nothing: only what is new in a document is looked at.
 import type { ChartEnvironment } from '../../chart/paint/environment.ts';
+import type { ChartText } from '../../chart/paint/texts.ts';
 import type { Chart } from '../../chart/model.ts';
 import type { Media, OfficeDocument } from '../../document/document.ts';
 import type { SetEquations } from '../../math/in-text.ts';
@@ -23,6 +24,7 @@ export interface Painters {
   readonly presets?: Presets;              // absent: shapes are rectangles
   readonly tables?: DrawingEnvironment['tables']; // on slides. Absent: nothing is where one is
   readonly charts?: PaintChart;            // absent: nothing is where a chart is
+  readonly chartText?: ChartText;          // absent: nobody can write in the titles and labels of a chart
   readonly diagrams?: LayOutDiagram;       // for those without a drawing in the file, as from Office 2007. Absent: they are not shown
   readonly equations?: SetEquations;       // absent: their letters in a line
   readonly warp?: DrawingEnvironment['warp']; // absent: WordArt is text in lines
@@ -36,6 +38,7 @@ const PARTS: { readonly [Name in keyof Painters]-?: readonly [need: number, load
   presets: [SHAPES, async () => (await import('../geometry/presets.ts')).loadPresets()],
   tables: [TABLES, () => import('./table.ts')],
   charts: [CHARTS, async () => (await import('../../chart/paint/paint.ts')).paintChart],
+  chartText: [CHARTS, async () => (await import('../../chart/paint/texts.ts')).chartText],
   diagrams: [DIAGRAMS, async () => (await import('../diagram/index.ts')).diagramShapes],
   equations: [EQUATIONS, async () => (await import('../../math/in-text.ts')).setEquations],
   warp: [WARPS, async () => (await import('./warp.ts')).paintWarped],
@@ -76,12 +79,13 @@ export const needsDiagrams = (document: OfficeDocument): boolean => (needsOf(doc
 // none on slides and in Word documents, and a white one in sheets. A diagram is laid out again when it says something else
 // or has another size, not when it was only moved.
 export function paintingWith(
-  { presets, charts, diagrams, equations, tables, warp, space }: Painters, media: Readonly<Record<string, Media>>, { transparentCharts = false } = {},
-): Pick<DrawingEnvironment, 'presets' | 'chart' | 'diagram' | 'equations' | 'tables' | 'warp' | 'space'> {
+  { presets, charts, chartText, diagrams, equations, tables, warp, space }: Painters, media: Readonly<Record<string, Media>>, { transparentCharts = false } = {},
+): Pick<DrawingEnvironment, 'presets' | 'chart' | 'chartText' | 'diagram' | 'equations' | 'tables' | 'warp' | 'space'> {
   const laidOut = new WeakMap<object, { readonly of: DiagramFrame; readonly shapes: readonly Shape[] }>();
   return {
     ...(presets && { presets }), ...(equations && { equations }), ...(tables && { tables }), ...(warp && { warp }), ...(space && { space }),
     ...(charts && { chart: (chart, width, height, environment) => charts(chart, width, height, { ...environment, transparentCharts }) }),
+    ...(chartText && { chartText }),
     ...(diagrams && { diagram: (diagram, environment) => {
       const key = diagram.content ?? diagram.parts, known = laidOut.get(key);
       if (known && isAlike(known.of, diagram)) return known.shapes;

@@ -24,6 +24,7 @@ const CASES: Readonly<Record<string, SheetCase>> = {
   'a million cells, two people': { rows: 100_000, at: 'B5', another: true },
 };
 // Keys as Playwright calls them, or the wheel. What is one step for the one who works is one time.
+const ONLY = process.env['STEPS'];             // a part of the names of those to do
 const STEPS: readonly (readonly [name: string, times: number, keys: readonly string[]])[] = [
   ['typing a number and Enter', 15, ['Digit4', 'Digit2', 'Enter']],
   ['writing a formula', 5, ['=', 'A', '7', '*', '2', 'Enter']],
@@ -74,6 +75,7 @@ try {
     };
     await page.waitForTimeout(1000);
     for (const [step, count, keys] of STEPS) {
+      if (ONLY && !new RegExp(ONLY).test(step)) continue;
       const clock: number[] = [], processor: number[] = [], isProfiled = wantedProfile !== undefined && step.includes(wantedProfile) && devtools;
       if (isProfiled) { await devtools.send('Profiler.enable'); await devtools.send('Profiler.setSamplingInterval', { interval: 200 }); await devtools.send('Profiler.start'); }
       for (let i = 0; i < count; i++) for (const [k, key] of keys.entries()) {

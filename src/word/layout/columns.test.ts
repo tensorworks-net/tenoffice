@@ -33,6 +33,11 @@ test('columns are as wide as their text, and in a wider table all grow by the sa
   expect(fitted([[[33, 33], TWO_WORDS, THREE]], { width: { percent: 1 } })).toEqual(near([81.7, 144.2, 225.4]));
 });
 
+test('a table with nothing in it has the width it asks for, as far as there is room', () => { // n780563.docx
+  expect(fitted([[[0, 0], [0, 0]]], { width: 1440 }, 560)).toEqual([280, 280]);
+  expect(fitted([[[0, 0]]], { width: 100 })).toEqual([100]);
+});
+
 test('where there is not room for all text, it is shared in proportion to what each has beyond its longest word', () => { // B1
   expect(fitted([[[32.6, 32.6], LONG, LONGER]])).toEqual(near([32.6, 150.5, 268.1]));
 });

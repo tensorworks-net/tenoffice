@@ -1,7 +1,6 @@
 // Where the parts of a chart are in its model, by what hit testing calls them.
 import { mapPath, type Op, type Path } from '../../document/op.ts';
 import type { Chart } from '../model.ts';
-import type { ChartElement } from '../paint/elements.ts';
 import type { ChartPart, ChartSelection } from './context.ts';
 
 export { entriesOf } from '../paint/elements.ts';
@@ -37,17 +36,6 @@ export function pathOf(chart: Chart, part: ChartPart): Path | undefined {
     case 'errorBars': return series.errorBars?.[part.index] && [...own, 'errorBars', part.index];
     default: return series.trendlines?.[part.index] && [...own, 'trendlines', part.index, ...(part.element === 'trendlineLabel' ? ['label'] : [])];
   }
-}
-
-// The other way round, for parts that have a text: which one is at a path in the chart, ['axes', 1, 'title', 'text'].
-export function partOfText(chart: Chart, path: Path): ChartElement | undefined {
-  const [list, at, what, , point] = path, axis = list === 'axes' ? chart.axes[at as number]?.id : undefined, series = at as number;
-  if (path.at(-1) !== 'text') return undefined;
-  if (list === 'title') return { element: 'title' };
-  if (axis !== undefined) return what === 'title' ? { element: 'axisTitle', axis } : what === 'displayUnits' ? { element: 'axisUnits', axis } : undefined;
-  if (list !== 'series') return undefined;
-  if (what === 'labels') return { element: 'label', series, point: Number(point) };
-  return what === 'trendlines' ? { element: 'trendlineLabel', series, index: path[3] as number } : undefined;
 }
 
 // What is selected after an operation by somebody else: series are named by their place, which may be another one then.

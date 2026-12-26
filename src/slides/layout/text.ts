@@ -1,6 +1,7 @@
 // The text in shapes and table cells: how large it is, how it is made to fit, and where it is on the slide.
 import type { DiagramFrame, Drawing, Frame, Shape, TableFrame } from '../../core/drawing/model.ts';
 import { shapesIn } from '../../core/drawing/paint/drawing.ts';
+import { withEditedCharts } from '../../core/drawing/object-charts.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import type { TableLayout } from '../../core/drawing/paint/table.ts';
 import { textOutlines } from '../../core/drawing/paint/glyphs.ts';
@@ -10,7 +11,6 @@ import type { Path } from '../../core/document/op.ts';
 import { multiply, type Matrix, type PathData } from '../../core/paint/scene.ts';
 import { frameOf, resolveDrawing, type Sheet } from '../resolve/index.ts';
 import { Memory, remember } from '../resolve/remember.ts';
-import { textInChart } from './chart-text.ts';
 import { environmentFor, isNumbered, type SlideEnvironment } from './environment.ts';
 import { numberOf } from './paint.ts';
 
@@ -88,6 +88,14 @@ export function textAt(place: TextPlace, sheet: Sheet, environment: SlideEnviron
     const found = tableLayout(drawing, own).cells.find(({ row, column }) => row === cell.row && column === cell.column)?.text;
     return found && { ...found, matrix: multiply(tableMatrix(frame), found.matrix) };
   });
+}
+
+function textInChart(drawing: Drawing, path: Path, frame: Frame, own: DrawingEnvironment): TextLayout | undefined {
+  const shown = withEditedCharts(drawing), chart = shown.type === 'chart' ? shown.chart : undefined, { width, height } = frame;
+  const scene = chart && own.chart?.(chart, width, height, own), found = scene && own.chartText?.(chart, path, scene); // the scene is the one that is painted
+  if (!found?.block) return undefined;
+  const { block, matrix, text } = found;
+  return { block, matrix: multiply(frameMatrix(frame), matrix), room: { x: 0, y: 0, width: block.width, height: block.height }, text };
 }
 
 // Tables are never turned.

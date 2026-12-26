@@ -227,7 +227,7 @@ export function misrecorded(name: string, { anchor, focus }: TextSelection, { be
   // Where several paragraphs go and new ones come, theirs may be the look of another. A break may have got a paragraph of its own.
   // Text without a mark at its end keeps the one it has got.
   const kept = difference(accepted, meant, isWithinOne && !['replace', 'section', 'inColumns', 'index'].includes(name) ? 'looks' : 'words, loosely'), 
-    back = name in APART ? undefined : difference(rejected, before, isParagraph(last) && last.open ? 'words, loosely' : 'looks');
+    back = Object.hasOwn(APART, name) ? undefined : difference(rejected, before, isParagraph(last) && last.open ? 'words, loosely' : 'looks');
   return [...(kept ? [`accepted, ${kept}`] : []), ...(back ? [`rejected, ${back}`] : [])];
 }
 

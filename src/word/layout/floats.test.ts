@@ -188,6 +188,11 @@ test('small text stands over the word as its alignment and height say', () => {
   expect(['left', 'right', 'center', 'distributeLetter', 'distributeSpace'].map(letters)).toEqual([[0, 0, 12], [30, 0, 12], [15, 0, 12], [0, 10, 12], [3.75, 7.5, 12]]);
 });
 
+test('the letters below small text have their own size', () => {
+  const width = (size?: number) => places(paragraph([embedded({ type: 'ruby', base: richText([paragraph([run('base', size ? { size } : {})])]), text: richText('r'), size: 5 } as never), run('x')]))[0];
+  expect([width(), width(20)]).toEqual([['30,10 x'], ['50,20 x']]);
+});
+
 test('a break after which the text goes on below what floats', () => {
   const broken = (side: string) =>
     places(paragraph([embedded(drawing(40, 35, {})), run('one'), embedded({ type: 'clearingBreak', side } as never), run('two')]))[0];

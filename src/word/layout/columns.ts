@@ -122,11 +122,14 @@ const NOTHING: CellNeeds = { min: 0, max: 0, around: 0, space: 0 };
 
 // Brings columns to the width of the table, or if it has none to that of the page as far as they need it.
 function fitted({ min, wanted, asked, around }: ColumnNeeds, whole: number | undefined, room: number): readonly number[] {
-  const total = sum(wanted), least = sum(min), limit = whole ?? Math.min(total, room);
+  const total = sum(wanted), least = sum(min);
+  // With nothing in any of its cells a table does not stand out of its room, and all columns have the same (n780563.docx).
+  if (!total) return wanted.map(() => Math.min(whole ?? 0, room) / wanted.length);
+  const limit = whole ?? Math.min(total, room);
   if (limit >= total) {
     // Columns that asked for a width keep it as long as there are others to grow.
     const free = wanted.map((width, i) => (asked[i] === undefined ? width : 0)), growing = sum(free) ? free : wanted;
-    return wanted.map((width, i) => width + ((limit - total) * growing[i]!) / (sum(growing) || 1));
+    return wanted.map((width, i) => width + ((limit - total) * growing[i]!) / sum(growing));
   }
   if (limit >= least) {
     // As they do if there is room for them beside the longest words of the others.

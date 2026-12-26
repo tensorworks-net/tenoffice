@@ -377,12 +377,13 @@ export class PageWalker {
     if (/\bmsocomanchor\b/.test(element.attributes.class ?? '')) return;
     const comment = notes.commentOf(own['mso-comment-reference']?.split(';')[0]);
     if (comment !== undefined) flow.marker({ type: 'commentStart', id: comment } as CommentStart);
-    const isLink = href !== undefined && href.trim() !== '' && !/^(?:javascript|vbscript|data):/i.test(href.replace(/[\0-\x20]/g, '')), { color: _, underline: _1, underlineColor: _2, ...plain } = state.character;
+    // One that would run something leads nowhere, but looks like the others.
+    const isShown = href !== undefined && href.trim() !== '', isLink = isShown && !/^(?:javascript|vbscript|data):/i.test(href.replace(/[\0-\x20]/g, '')), { color: _, underline: _1, underlineColor: _2, ...plain } = state.character;
     const url = isLink && !href.startsWith('#') ? this.pictures.url(href.trim()) : undefined, link: Hyperlink = {
       ...(url === undefined ? { anchor: nameOfLink(href ?? '') } : { url }), ...(title && { tooltip: title }), ...(target && target !== '_self' && { target }),
     };
     const colored = this.#linkColor && own.color === undefined ? { ...styled, own: { ...own, color: this.#linkColor } } : styled;
-    const character = isLink ? { ...this.#character(colored, plain), link, style: this.named.link() } : this.#character(styled, state.character), end = this.#name(name, 'name');
+    const character = isShown ? { ...this.#character(colored, plain), ...(isLink && { link }), style: this.named.link() } : this.#character(styled, state.character), end = this.#name(name, 'name');
     if (id !== name) this.#name(id, 'id');
     this.#children(element, { ...state, styled, character });
     end?.();

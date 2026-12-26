@@ -191,6 +191,16 @@ export class Formatter {
       ...(old && { edited: { before: new WeakRef(old), rows: edit!.rows } }) };
   }
 
+  // Word hides a row that is to be hidden only if all text in it is hidden too (AcademicLetter_TP10067035.dotx).
+  #showsText({ cells }: TableRow, resolved: ResolvedRow): boolean {
+    const { document } = this.sheet, shows = (blocks: readonly Block[], place: Place): boolean => blocks.some((block) => {
+      if (!isParagraph(block)) return (block as unknown as Table).rows?.some((row) => row.cells.some(({ content }) => shows(content.blocks, place))) ?? false;
+      const around = resolveParagraph(document, block.props, place);
+      return this.#hasVisible({ ...block, content: block.content.filter(({ props }) => !resolveRun(document, props, around).props.hidden) });
+    });
+    return cells.some(({ content }, c) => shows(content.blocks, resolved.cells[c]!.place));
+  }
+
   // The same object for a row that was not edited, in all versions of its table.
   #row(source: TableRow, resolved: ResolvedRow, rtl: boolean, labels: TableLabels[number] | undefined, notes: NoteNumbers | undefined,
     { key, grid, upright }: Given): RowFormat {
@@ -200,7 +210,7 @@ export class Formatter {
     if (known?.stamp === stamp) return known.format;
     const { props } = resolved, { markup } = this.options, base = this.#linesInCells ? grid : gridInCells(grid);
     const format: RowFormat = {
-      props: isShown(props, markup) ? this.#rowProps(props) : { ...props, hidden: true },
+      props: !isShown(props, markup) ? { ...props, hidden: true } : this.#rowProps(props.hidden && this.#showsText(source, resolved) ? { ...props, hidden: false } : props),
       cells: resolved.cells.map((cell, c): CellFormat => {
         const { margins = {} } = cell.props, gone = props.deleted ?? cell.props.deleted, changed = markup === 'all' ? gone
           ?? props.inserted ?? cell.props.inserted : undefined;

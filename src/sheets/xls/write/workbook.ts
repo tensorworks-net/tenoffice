@@ -105,10 +105,9 @@ function writeStream(
   records.value(RECORD.DSF, 0);
   records.record(RECORD.Excel9File);
   records.record(RECORD.RRTabId, (out) => { for (let i = 1; i <= sheets.length; i++) out.u16(i); });
-  if (kept.hasMacros) {
-    if (!kept.write(records, 'macros')) records.record(RECORD.ObProj);
-    records.record(RECORD.CodeName, (out) => writeLong(out, codeNameOf(workbook.extra) ?? 'ThisWorkbook'));
-  }
+  const { hasMacros } = kept, codeName = codeNameOf(workbook.extra) ?? (hasMacros ? 'ThisWorkbook' : undefined);
+  if (hasMacros && !kept.write(records, 'macros')) records.record(RECORD.ObProj);
+  if (codeName) records.record(RECORD.CodeName, (out) => writeLong(out, codeName));
   records.value(RECORD.FnGroupCount, FUNCTION_GROUPS);
   records.value(RECORD.WinProtect, protection?.windows ? 1 : 0);
   records.value(RECORD.Protect, protection?.structure ? 1 : 0);
