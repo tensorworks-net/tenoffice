@@ -5,7 +5,7 @@ import type { Edit, Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
 import { richText, type RichText } from '../../core/text/text.ts';
 import type { HeaderFooter, Presentation } from '../model.ts';
-import { onLayout, onMaster } from '../resolve/index.ts';
+import { onMaster } from '../resolve/index.ts';
 import { slidesIn, type SlideSelection } from './context.ts';
 import { fieldText } from './design.ts';
 import { EDGE, holderLike, isHolder, type Edge, type Holder } from './placeholders.ts';
@@ -34,7 +34,7 @@ export function setFooters(document: Presentation, selection: SlideSelection, ch
   if (notOnTitle !== undefined) draft.set(['hideTitleFooters'], notOnTitle || undefined);
   for (const { path, slide } of chosen) {
     const layout = entryOf(document.layouts, slide.layout), none = notOnTitle && layout?.type === 'title';
-    apply(draft, path, layout?.shapes ?? [], onLayout, none ? { date: null, footer: null, slideNumber: false } : change);
+    apply(draft, path, layout?.shapes ?? [], none ? { date: null, footer: null, slideNumber: false } : change);
   }
   if (all) for (const list of ['masters', 'layouts'] as const) for (const id of Object.keys(document[list])) standing(draft, [list, id], change);
   return { ops: draft.ops, selection };
@@ -44,12 +44,12 @@ export function setFooters(document: Presentation, selection: SlideSelection, ch
 export function setNotesFooters<S>(document: Presentation, selection: S, change: FooterChange): Edit<S> {
   const draft = new Draft(document), { notesMaster } = document;
   if (!notesMaster) return { ops: [], selection };
-  for (const [i, { notes }] of document.slides.entries()) if (notes) apply(draft, ['slides', i, 'notes'], notesMaster.shapes, onMaster, change);
+  for (const [i, { notes }] of document.slides.entries()) if (notes) apply(draft, ['slides', i, 'notes'], notesMaster.shapes, change);
   standing(draft, ['notesMaster'], change);
   return { ops: draft.ops, selection };
 }
 
-function apply(draft: Draft<Presentation>, path: Path, patterns: readonly Drawing[], behind: typeof onLayout, change: FooterChange): void {
+function apply(draft: Draft<Presentation>, path: Path, patterns: readonly Drawing[], change: FooterChange): void {
   const list = [...path, 'shapes'], shapes = (): readonly Drawing[] => draft.get(list) ?? [];
   for (const edge of edgesIn(change)) {
     const there = shapes().flatMap((shape, i) => (shape.placeholder?.type === edge ? i : []));
@@ -57,7 +57,7 @@ function apply(draft: Draft<Presentation>, path: Path, patterns: readonly Drawin
       for (const index of there.reverse()) draft.remove(list, index);
       continue;
     }
-    const pattern = behind({ type: edge }, patterns), count = shapes().length;
+    const pattern = onMaster({ type: edge }, patterns), count = shapes().length;
     if (!there.length && pattern && isHolder(pattern)) draft.insert(list, count, [{ ...holderLike(pattern as Holder, newNumber(), count + 1), text: textFor(edge, change) }]);
     else if (edge !== 'slideNumber') for (const index of there) draft.set([...list, index, 'text'], textFor(edge, change));
   }

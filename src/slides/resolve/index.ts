@@ -92,23 +92,14 @@ const KINDS: Readonly<Partial<Record<Placeholder['type'], 'title' | 'date' | 'fo
 };
 const kindOf = ({ type }: Placeholder): string => KINDS[type] ?? 'content';
 
-// What stands at the edge of slides.
-const EDGES: ReadonlySet<string> = new Set(['date', 'footer', 'slideNumber']);
-
-// The placeholder of a layout that one on a slide fills: that with its index. There is one title, whatever its index.
-// Dates, footers and numbers go by the index among all three, so that a footer may stand where its layout has the number,
-// and by their type where the index does not help. A slide may have content for which its
-// layout has no place (left over from another layout): that inherits from nothing there. But one that says neither type
-// nor index has the index 0, which is the title's, and PowerPoint has it look like that.
+// The placeholder of a layout that one on a slide fills. PowerPoint 2021 goes by the index alone and takes the first that has it, of
+// whatever kind (measured with 30 pairs): none is 0, which is the title's, so that text in a file of LibreOffice, whose layouts have
+// no other index, looks like a title where it says nothing itself. What has an index that the layout has not got inherits nothing
+// there, and without a place of its own is not shown; here titles, dates, footers and numbers still find theirs.
 export function onLayout(placeholder: Placeholder, shapes: readonly Drawing[]): Drawing | undefined {
-  const kind = kindOf(placeholder), alike = shapes.filter((shape) => shape.placeholder && kindOf(shape.placeholder) === kind);
-  const index = placeholder.index ?? 0;
-  if (kind === 'title') return alike[0];
-  const among = EDGES.has(kind) ? shapes.filter((shape) => shape.placeholder && EDGES.has(shape.placeholder.type)) : alike;
-  const same = among.find((shape) => (shape.placeholder!.index ?? 0) === index);
-  if (same || kind !== 'content') return same ?? alike[0];
-  if (index === 0 && placeholder.type === 'object') return shapes.find((shape) => shape.placeholder && kindOf(shape.placeholder) === 'title');
-  return placeholder.index === undefined ? alike.find((shape) => shape.placeholder!.type === placeholder.type) : undefined;
+  const { type, index = 0 } = placeholder, kind = kindOf(placeholder), held = shapes.filter((shape) => shape.placeholder);
+  return held.find((shape) => (shape.placeholder!.index ?? 0) === index)
+    ?? held.find((shape) => (kind === 'content' ? placeholder.index === undefined && shape.placeholder!.type === type : kindOf(shape.placeholder!) === kind));
 }
 
 // The placeholder of a master that stands behind one: masters have one of each kind.

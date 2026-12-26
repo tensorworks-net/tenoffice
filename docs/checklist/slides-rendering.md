@@ -13,6 +13,8 @@ of them (`read(data, { first: 1 })`) in 1.2 s. Nothing in them stands out; next 
 ## What a slide inherits (`resolve/`)
 
 - [x] Placeholders find those of the layout by index, titles, dates, footers and numbers by kind, and those of the master by kind
+- [x] The placeholder of the layout is the first with the same index, whatever its kind, and none is 0, as in PowerPoint 2021 (30 pairs measured). It matters for files of
+  LibreOffice, in whose layouts title and text both have none
 - [x] One that says neither kind nor index takes after the title; content whose layout has no place for it takes after nothing there
 - [x] Place, geometry, fill, line, effects, text body, each part from the nearest that has it; a style of the shape's own before what it inherits
 - [x] Text: master's style for titles and content, layout, shape, paragraph, run. Other text boxes go by the presentation's defaults, tables by the master's "other" style

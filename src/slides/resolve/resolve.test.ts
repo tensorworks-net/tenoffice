@@ -11,17 +11,20 @@ const holder = (placeholder: Placeholder, others: Partial<Shape> = {}): Shape =>
 const slideOn = (layout: string, ...shapes: Drawing[]): Slide => ({ id: '256', layout: layoutNamed(layout), shapes });
 const named = (shape: Drawing | undefined) => shape?.name;
 
-test('placeholders find theirs on the layout by index, titles and footers by kind', () => {
+test('placeholders find theirs on the layout by index, whatever its kind; titles and footers by kind if there is none', () => {
   const { shapes } = blank.layouts[layoutNamed('Comparison')]!;
   expect(named(onLayout({ type: 'object', index: 4 }, shapes))).toBe('Content Placeholder 5');
   expect(named(onLayout({ type: 'body', index: 3 }, shapes))).toBe('Text Placeholder 4');
   expect(named(onLayout({ type: 'chart', index: 4 }, shapes))).toBe('Content Placeholder 5');
   expect(named(onLayout({ type: 'centeredTitle', index: 9 }, shapes))).toBe('Title 1');
-  expect(named(onLayout({ type: 'date', index: 2 }, shapes))).toBe('Date Placeholder 6');
+  expect(named(onLayout({ type: 'date', index: 40 }, shapes))).toBe('Date Placeholder 6');
   expect(onLayout({ type: 'object', index: 40 }, shapes)).toBeUndefined();
-  // A footer with the index that the layout has for the number stands there; no content does.
   expect(named(onLayout({ type: 'footer', index: 12 }, shapes))).toBe('Slide Number Placeholder 8');
-  expect(named(onLayout({ type: 'slideNumber', index: 1 }, shapes))).toBe('Slide Number Placeholder 8');
+  expect(named(onLayout({ type: 'slideNumber', index: 1 }, shapes))).toBe('Text Placeholder 2');
+  // The first of those with the same: that of the title where none of them says one.
+  const [title, text] = shapes.slice(0, 2).map((shape) => ({ ...shape, placeholder: { type: shape.placeholder!.type } }) as Shape);
+  expect([[title!, text!], [text!, title!]].map((order) => named(onLayout({ type: 'body' }, order)))).toEqual(['Title 1', 'Text Placeholder 2']);
+  expect(named(onLayout({ type: 'title' }, [text!, title!]))).toBe('Text Placeholder 2');
 });
 
 test('a placeholder that says nothing about itself takes after the title', () => { // formatting-bullet-indent.pptx
