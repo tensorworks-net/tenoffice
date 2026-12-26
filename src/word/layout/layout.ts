@@ -6,16 +6,19 @@
 //   layout.advance(10);                    some more, for about 10 ms; false when nothing is left to do
 //   layout.finish();                       all of them
 //   const next = layout.update(edited);    the edited document; pages before and after the edit are taken over
+//   layout.startingAt(layout.placeOf(9000));  pages far ahead, about as they will be, without those before them
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { locate, type Block } from '../../core/text/text.ts';
-import type { WordDocument } from '../model.ts';
+import type { Table, WordDocument } from '../model.ts';
 import { TablesAhead } from './ahead.ts';
 import { Context, emptyMemory, type Memory } from './context.ts';
 import type { Markup } from './inlines.ts';
 import { editedTable } from './edited-table.ts';
 import { quoteOf } from './facts.ts';
 import type { SourceOptions } from './formatter.ts';
+import { allLines, LINES, linesTo, placeAfter, type Place } from './guess.ts';
 import { firstPage, layPage } from './pages.ts';
+import type { Sections } from './sections.ts';
 import { Source } from './source.ts';
 import { firstStretch, layStretch, type Pageless } from './stretch.ts';
 import type { Band, Cursor, LaidPage, NotePlace, PageStart, Totals } from './types.ts';
@@ -36,6 +39,21 @@ export interface WordLayoutOptions extends Painters {
 export const layoutDocument = (document: WordDocument, options: WordLayoutOptions): WordLayout =>
   new WordLayout(new Context(new Source(document, { markup: document.settings.hidesChanges ? 'final' : 'all', fieldCodes: false, ...options }), emptyMemory()));
 
+// What a layout begins with, but for the document.
+interface Kept {
+  readonly pages?: LaidPage[];
+  readonly ahead?: LaidPage[];
+  readonly totals?: Totals | undefined;
+  readonly former?: readonly LaidPage[];
+  readonly from?: Beginning | undefined;
+}
+// Where one begins that does not have the pages before that, how many it was guessed that those are, and the number on the next.
+interface Beginning {
+  readonly at: Place;
+  readonly before: number;
+  readonly number: number;
+}
+
 export class WordLayout {
   readonly context: Context;
   readonly #pages: LaidPage[];
@@ -48,9 +66,11 @@ export class WordLayout {
   #recounts = 0;
   readonly #tables: TablesAhead;
   readonly #former: readonly LaidPage[];   // of an earlier version none of which can be taken over
+  readonly #from: Beginning | undefined;
 
-  constructor(context: Context, pages: LaidPage[] = [], ahead: LaidPage[] = [], totals?: Totals, former: readonly LaidPage[] = []) {
+  constructor(context: Context, { pages = [], ahead = [], totals, former = [], from }: Kept = {}) {
     this.context = context;
+    this.#from = from;
     this.#tables = new TablesAhead(context);
     this.#pages = pages;
     this.#ahead = ahead;
@@ -68,6 +88,57 @@ export class WordLayout {
   get expected(): readonly LaidPage[] {
     return this.complete ? this.#pages : [...this.#pages, ...this.#ahead.length ? this.#ahead : this.#former.slice(this.#pages.length)];
   }
+
+  // ---- what is not laid out yet ----
+
+  // How many pages there will be, with those before the first one here. A guess until all are there.
+  get count(): number { return this.before + (this.complete ? this.#pages.length : this.#guessed(allLines(this.document.body))); }
+  // How many pages are before the first one here: none, but in what `startingAt` makes.
+  get before(): number { return this.#from?.before ?? 0; }
+  // Whether the pages that there are go as far as that.
+  reaches({ block, row = 0 }: Place): boolean {
+    const next = this.#pages.at(-1)?.next?.at;
+    return this.complete || (next !== undefined && (next.block > block || (next.block === block && (next.row ?? next.offset ?? 0) > row)));
+  }
+  // The page that something is on, and where a page begins: guesses as long as it is not there, as good as that of `count`.
+  pageOf(place: Place): number {
+    if (!this.reaches(place)) return Math.min(this.before + this.#guessed(linesTo(this.document.body, place)), this.count) - 1;
+    const after = this.#pages.findIndex(({ start: { at } }) => at.block > place.block || (at.block === place.block && (at.row ?? 0) > (place.row ?? 0)));
+    return this.before + Math.max(0, (after < 0 ? this.#pages.length : after) - 1);
+  }
+  placeOf(page: number): Place {
+    const there = this.#pages[page - this.before], { body } = this.document, last = this.#pages.at(-1)?.next;
+    if (there) return { block: there.start.at.block, ...(there.start.at.row && { row: there.start.at.row }) };
+    const lines = last ? linesTo(body, last.at) + (page - this.before - this.#pages.length) * this.#perPage : (page - this.before) * this.#perPage + this.#linesBefore;
+    return placeAfter(body, Math.max(0, lines));
+  }
+
+  // Another layout of the same document, for whoever goes to a place far ahead and cannot wait for the pages before it. It begins
+  // there, as if a page did, and has guesses for the numbers of its pages, whose `index` counts from its own first one. All that
+  // takes a layout takes this one too. Once the real pages reach as far they are better, and soon made: the lines are known.
+  startingAt(at: Place): WordLayout {
+    const { list, starts } = this.context.source.sections, before = this.pageOf(at);
+    let first = sectionAt(this.context.source.sections, at.block);
+    while (first > 0 && list[first]!.props.pageNumbers?.start === undefined) first--;
+    const number = (list[first]!.props.pageNumbers?.start ?? 1) + before - this.pageOf({ block: starts[first]! });
+    return new WordLayout(this.context, { totals: this.#totals, from: { at, before, number } });
+  }
+
+  get #linesBefore(): number { return this.#from ? linesTo(this.document.body, this.#from.at) : 0; }
+  // Lines on a page, as many as there were so far.
+  get #perPage(): number {
+    const { body } = this.document, last = this.#pages.at(-1), until = last?.next ? linesTo(body, last.next.at) : allLines(body);
+    return last ? Math.max(1, (until - this.#linesBefore) / this.#pages.length) : LINES;
+  }
+  // So many pages for so many lines of the document. An earlier version knows better than that.
+  #guessed(lines: number): number {
+    const { body } = this.document, last = this.#pages.at(-1), all = allLines(body), former = this.expected.length;
+    if (former > this.#pages.length) return Math.max(1, Math.round((former * (lines - this.#linesBefore)) / Math.max(1, all - this.#linesBefore)));
+    const from = last?.next ? linesTo(body, last.next.at) : this.#linesBefore;
+    return this.#pages.length + Math.max(1, Math.ceil((lines - from) / this.#perPage));
+  }
+
+  // ---- making pages ----
 
   // A page, once all before it are there; undefined if there are not so many.
   pageAt(index: number): LaidPage | undefined {
@@ -109,7 +180,10 @@ export class WordLayout {
   // Where the next page begins.
   #start(): PageStart {
     const { pageless, source } = this.context, last = this.#pages.at(-1);
-    return last ? last.next! : pageless ? firstStretch : firstPage(source.sections);
+    if (last) return last.next!;
+    if (!this.#from) return pageless ? firstStretch : firstPage(source.sections);
+    const { at, number } = this.#from, section = sectionAt(source.sections, at.block), begins = !at.row && source.sections.starts[section] === at.block;
+    return pageless ? { ...firstStretch, at } : { section, at, number, lineNumber: 0, notes: [], ...(begins && { fresh: true, hard: true }) };
   }
 
   // Some of the work for the next page that can be done in pieces. False when there is none.
@@ -148,6 +222,7 @@ export class WordLayout {
 
   // Now that the number of pages is known, makes the next page anew that says another. True if there was one.
   #correct(): boolean {
+    if (this.#from) return false;          // it is not known here
     if (!this.#counted) {
       const sections: number[] = this.context.source.sections.list.map(() => 0);
       for (const { section } of this.#pages) sections[section.index]!++;
@@ -177,7 +252,7 @@ export class WordLayout {
     const source = new Source(document, old.options, old), context = new Context(source, memory);
     const from = old.document.body.blocks, to = document.body.blocks;
     if (source.formatter !== old.formatter || !SHARED.every((part) => document[part] === old.document[part]))
-      return new WordLayout(context, [], [], this.#totals, this.expected);
+      return new WordLayout(context, { totals: this.#totals, former: this.expected, from: movedTo(this.#from, document, 0, from.length, 0) });
 
     const numbered = !source.countsAs(old), same = (i: number, j: number): boolean => from[i] === to[j]
       && (!numbered || old.stamp(i) === source.stamp(j));
@@ -192,10 +267,10 @@ export class WordLayout {
     const unchanged = (page: LaidPage): boolean => (page.reach <= head && page.next !== undefined) || table?.endsBefore(page) === true;
     const kept = this.#pages.findIndex((page) => !unchanged(page)), pages = kept < 0 ? [...this.#pages] : this.#pages.slice(0, kept);
     // Several people write at several places: between them there are pages with nothing new on them, which may have moved.
-    const movedTo = placesOf(from, to, head, rest, rest + shift);
+    const places = placesOf(from, to, head, rest, rest + shift);
     const shiftOf = ({ start: { at: { block } }, reach, next }: LaidPage): number | undefined => {
       if (block >= rest) return shift;
-      const by = (movedTo?.get(from[block]!) ?? NaN) - block;
+      const by = (places?.get(from[block]!) ?? NaN) - block;
       if (Number.isNaN(by) || (!next && reach + by !== to.length)) return undefined;
       for (let i = block; i < reach; i++) if (!same(i, i + by)) return undefined;
       return by;
@@ -212,20 +287,34 @@ export class WordLayout {
       .map(({ path }) => locate(document.body, path[1] as number).index);
     const again = (page: LaidPage): LaidPage =>
       (boxes.some((block) => block >= page.start.at.block && block <= (page.next?.at.block ?? Infinity)) ? { ...page } : table?.kept(page) ?? page);
-    return new WordLayout(context, pages.map(again), ahead.map(again), this.#totals);
+    const began = movedTo(this.#from, document, head, rest, shift);
+    if (began?.at !== this.#from?.at) { ahead.unshift(...pages); pages.length = 0; }
+    return new WordLayout(context, { pages: pages.map(again), ahead: ahead.map(again), totals: this.#totals, from: began });
   }
 
   // The same document seen in another way.
   withOptions(options: Partial<SourceOptions>): WordLayout {
     return new WordLayout(new Context(new Source(this.document, { ...this.context.source.options, ...options }), options.fonts
-      ? emptyMemory() : this.context.memory as Memory), [], [], undefined, this.expected);
+      ? emptyMemory() : this.context.memory as Memory), { former: this.expected, from: this.#from });
   }
 }
 
 const MOST_RECOUNTS = 3;
 const SHARED = ['headers', 'section', 'settings', 'media', 'noteSeparators'] as const; // beside the styles, which the formatter goes by
 
+// The section that a block is in.
+const sectionAt = ({ list, starts }: Sections, block: number): number => Math.max(0, Math.min(starts.findLastIndex((start) => start <= block), list.length - 1));
+
 // ---- pages of an earlier version ----
+
+// Where a layout begins in another version, in which the blocks from `head` to `rest` are others and those after them are moved.
+function movedTo(from: Beginning | undefined, { body: { blocks } }: WordDocument, head: number, rest: number, shift: number): Beginning | undefined {
+  if (!from || from.at.block < head) return from;
+  const block = Math.max(0, Math.min(from.at.block + (from.at.block >= rest ? shift : 0), blocks.length - 1)), { row = 0 } = from.at;
+  if (block === from.at.block && !row) return from;
+  const table = blocks[block] as Block | Table;
+  return { ...from, at: { block, ...(row && table.type === 'table' && 'rows' in table && row < table.rows.length && { row }) } };
+}
 
 // Where the blocks between two others are now, if it is more than one that is another.
 function placesOf(from: readonly Block[], to: readonly Block[], head: number, end: number, newEnd: number): ReadonlyMap<Block, number> | undefined {

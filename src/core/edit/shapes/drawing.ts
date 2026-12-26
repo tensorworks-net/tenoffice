@@ -2,8 +2,9 @@
 import type { Chart } from '../../chart/model.ts';
 import type {
   AdjustHandle, AdjustRange, Backdrop, CellBorders, Connector, Coordinate, CustomGeometry, DiagramContent, DiagramDrawn, DiagramPoint, Drawing, DrawingTable, DrawingTableCell, DrawingTableRow, DrawingTableStyle, Effects, Fill, Frame, Geometry,
-  GeometryCommand, GeometryPath, GradientFill, ImageChange, ImageFill, Insets, Line, LineEnd, ListStyle, MediaPlayback, Placeholder, Reflection, Shadow, ShapeLook, ShapeStyle, StyleReference, TextBody, TextField, TextLevel,
+  GeometryCommand, GeometryPath, GradientFill, ImageChange, ImageFill, Insets, Line, LineEnd, ListStyle, MediaPlayback, PictureEffect, Placeholder, Reflection, Shadow, ShapeLook, ShapeStyle, StyleReference, TextBody, TextField, TextLevel,
 } from '../../drawing/model.ts';
+import { ARTISTIC_EFFECTS, type ArtisticName } from '../../drawing/picture-effects.ts';
 import type { ColorMap, EffectStyle, Theme, ThemeFont } from '../../drawing/theme.ts';
 import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
@@ -13,9 +14,15 @@ import { COLOR, COUNT, FONT_LOOKS, INTEGER, LEVEL, LINK, NUMBER } from './text.t
 // ---- fills and lines ----
 
 export const INSETS = objectOf<Insets>({ left: NUMBER, top: NUMBER, right: NUMBER, bottom: NUMBER }, {});
-const NOTHING = objectOf<object>({}, {});
+const NOTHING = objectOf<object>({}, {}), HIDDEN = { hidden: only(true) };
 export const IMAGE = objectOf<Omit<ImageFill, 'type'>>({}, {
   media: TEXT, url: TEXT, svg: TEXT, crop: INSETS, stretch: INSETS, opacity: NUMBER, dpi: NUMBER, extra: XML,
+  layer: objectOf<Exclude<ImageFill['layer'], undefined>>({ effects: listOf(byType<PictureEffect>({
+    light: objectOf<OfType<PictureEffect, 'light'>>({ brightness: NUMBER, contrast: NUMBER }, HIDDEN), temperature: objectOf<OfType<PictureEffect, 'temperature'>>({ kelvin: NUMBER }, HIDDEN),
+    saturation: objectOf<OfType<PictureEffect, 'saturation'>>({ amount: NUMBER }, HIDDEN), sharpness: objectOf<OfType<PictureEffect, 'sharpness'>>({ amount: NUMBER }, HIDDEN),
+    artistic: objectOf<OfType<PictureEffect, 'artistic'>>({ name: only(...Object.keys(ARTISTIC_EFFECTS) as ArtisticName[]) }, { amount: NUMBER, transparency: NUMBER, ...HIDDEN }),
+    other: objectOf<OfType<PictureEffect, 'other'>>({ extra: XML }, HIDDEN),
+  })) }, { media: TEXT }),
   tile: objectOf<Exclude<ImageFill['tile'], undefined>>({}, { x: NUMBER, y: NUMBER, scaleX: NUMBER, scaleY: NUMBER, align: WORD, flip: WORD }),
   changes: listOf(byType<ImageChange>({
     grayscale: NOTHING, threshold: objectOf<{ at: number }>({ at: NUMBER }, {}), duotone: objectOf<OfType<ImageChange, 'duotone'>>({ colors: listOf(COLOR) }, {}),

@@ -216,6 +216,17 @@ test('what a note within a note or in a comment says stands in brackets there, f
   expect(written).not.toMatch(/footnoteReference|<w:rStyle/);
 });
 
+test('and so does what a note in a text box says, but not one beside the box', () => {
+  const note = (words: string): Inline => ({ embed: { type: 'footnote', content: { blocks: [paragraph(words)] } } as WordEmbed, props: {} });
+  const box = { type: 'drawing', drawing: { type: 'shape', id: '1', name: 'Box', textBox: true, frame: { x: 0, y: 0, width: 100, height: 50 }, text: { blocks: [paragraph([run('in it'), note('inside')])] } } };
+  const document = createDocument({ blocks: [paragraph([run('x'), embedded(box as unknown as WordEmbed), note('beside'), note('after')])] }), body = bodyOf(document);
+  expect(body.match(/<w:t[ >][^<]*<\/w:t>|<w:footnoteReference|<w:txbxContent>|<\/w:txbxContent>/g)).toEqual([
+    '<w:t>x</w:t>', '<w:txbxContent>', '<w:t>in it</w:t>', '<w:t xml:space="preserve"> [inside]</w:t>', '</w:txbxContent>', '<w:footnoteReference', '<w:footnoteReference',
+  ]);
+  expect(partOf(document, '/word/footnotes.xml')).toMatch(/beside.*after/s);
+  expect(partOf(document, '/word/footnotes.xml')).not.toContain('inside');
+});
+
 test('comments, with who answers whom', () => {
   const comment = (id: number, paragraph: string, text: string): string => `<w:comment w:id="${id}" w:author="A" w:initials="a"><w:p w14:paraId="${paragraph}">${r(text)}</w:p></w:comment>`;
   const extended = '<w15:commentsEx><w15:commentEx w15:paraId="00000001" w15:done="1"/><w15:commentEx w15:paraId="00000002" w15:paraIdParent="00000001" w15:done="0"/></w15:commentsEx>';

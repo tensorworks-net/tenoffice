@@ -5,6 +5,7 @@ import type { CharacterProps, Hyperlink, ParagraphProps } from '../text/properti
 import type { Embed, RichText } from '../text/text.ts';
 import type { Chart } from '../chart/model.ts';
 import type { Blend } from '../paint/scene.ts';
+import type { ArtisticName } from './picture-effects.ts';
 
 // Where a drawing is: its box before rotation, in points. In a group these are the group's inner coordinates; on a
 // slide, the slide's. In text and on sheets, x and y are 0 and the anchor says where it goes.
@@ -258,6 +259,9 @@ export interface ImageFill {
   readonly rotateWithShape?: boolean;
   readonly opacity?: number;
   readonly changes?: readonly ImageChange[];
+  // What was computed into `media`, in this order, and the picture before it. Changing this alone changes nothing that is seen: see
+  // edit/effects.
+  readonly layer?: { readonly media?: string; readonly effects: readonly PictureEffect[] };
   readonly dpi?: number;
   readonly extra?: string;
 }
@@ -268,6 +272,14 @@ export type ImageChange =
   | { readonly type: 'duotone'; readonly colors: readonly [Color, Color] }
   | { readonly type: 'luminance'; readonly brightness: number; readonly contrast: number }
   | { readonly type: 'recolor'; readonly from: Color; readonly to: Color };
+
+export type PictureEffect = { readonly hidden?: true } & (
+  | { readonly type: 'light'; readonly brightness: number; readonly contrast: number } // -1–1
+  | { readonly type: 'temperature'; readonly kelvin: number }                          // 1500–11500: colder below 6500
+  | { readonly type: 'saturation'; readonly amount: number }                           // 0–4: 1 changes nothing
+  | { readonly type: 'sharpness'; readonly amount: number }                            // -1–1: softer below 0
+  | { readonly type: 'artistic'; readonly name: ArtisticName; readonly amount?: number; readonly transparency?: number } // see picture-effects.ts
+  | { readonly type: 'other'; readonly extra: string });                               // such as a background that was removed
 
 export interface Line {
   readonly fill?: Fill;

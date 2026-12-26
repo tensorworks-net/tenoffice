@@ -7,7 +7,7 @@ import type { CharacterProps, EastAsianLayout, FontNames, UnderlineStyle } from 
 import { entryOf } from '../entries.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
 import { readBorders, writeBorders } from './borders.ts';
-import { either, percentOf, property, readProps, wordOf, writeProps, type Codec, type Noise } from './codec.ts';
+import { either, property, readProps, wordOf, writeProps, type Codec, type Noise } from './codec.ts';
 import { NO_SHADING, readShading, writeShading } from './shading.ts';
 import { color, complexColor, length, percent, round, toLength, toPercent, words, writeComplexColor, type Mutable } from './values.ts';
 
@@ -74,9 +74,10 @@ const size: TextCodec = {
     if (western !== undefined) props.size = western;
     if (complex !== undefined) props.sizeComplex = complex;
   },
+  // Files of Word say 0 where they mean nothing at all.
   write(props, out) {
-    if (props.size !== undefined) out['fo:font-size'] = out['style:font-size-asian'] = toLength(props.size);
-    if (props.sizeComplex !== undefined) out['style:font-size-complex'] = toLength(props.sizeComplex);
+    if (props.size) out['fo:font-size'] = out['style:font-size-asian'] = toLength(props.size);
+    if (props.sizeComplex) out['style:font-size-complex'] = toLength(props.sizeComplex);
   },
 };
 
@@ -327,7 +328,7 @@ const CODECS: readonly TextCodec[] = [
   shadow,
   underline,
   property('style:letter-kerning', 'kerning', (text) => (text === 'true' ? 1 : 0), (value) => (value ? 'true' : 'false')),
-  percentOf('style:text-scale', 'scale'),
+  property('style:text-scale', 'scale', percent, (scale) => (scale > 0 ? toPercent(scale) : undefined)),
   combine,
   wordOf('style:text-emphasize', 'emphasis', words<string>({
     none: 'none', 'dot above': 'dot', 'disc above': 'dot', 'accent above': 'comma', 'circle above': 'circle', 'dot below': 'underDot', 'disc below': 'underDot', 'accent below': 'underDot', 'circle below': 'underDot',

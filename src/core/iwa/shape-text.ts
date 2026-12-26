@@ -39,7 +39,7 @@ function listLook({ styles, pictureOf }: Reading, { indentStart = 0, indentFirst
 function inlinesOf(reading: Reading, piece: StoryPiece, around: CharacterProps, size: number): Inline[] {
   const { file, styles } = reading, smart = smartOf(file, piece.smart), number = numberOf(file, piece.attachment);
   const props = { ...around, ...characterOf(piecesLook(styles, piece), size), ...(smart?.type === 'link' && { link: { url: smart.url } }) };
-  if (number) return [embedded({ type: 'field', field: number === 'page' ? 'slidenum' : 'slidecount', text: '1' } satisfies TextField, props)];
+  if (number) { const field: TextField = { type: 'field', field: number === 'page' ? 'slidenum' : 'slidecount', text: '1' }; return [embedded(field, props)]; }
   if (piece.attachment !== undefined) { reading.missing.add('Drawings in the text of shapes'); return []; }
   const text = smart?.type === 'date' && !piece.text ? dateText(smart.seconds, smart.pattern) : visible(piece.text);
   return text ? [run(text, props)] : [];

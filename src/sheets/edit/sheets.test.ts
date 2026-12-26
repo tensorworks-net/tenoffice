@@ -58,6 +58,16 @@ describe('sheets', () => {
     expect(edit.selection).toEqual(at('A1', 'A1', 1));
     expect(deleteSheets(book, on(2)).selection.path).toEqual(['sheets', 1]);
   });
+  test('the one that is open first stays so, at whatever place it is', () => {
+    const second = { ...book, activeSheet: 1 }, third = { ...book, activeSheet: 2 };
+    const active = (from: Workbook, command: SheetCommand): number | undefined => after(from, command).activeSheet;
+    expect(active(second, addSheet(second, on(0)))).toBe(2);
+    expect(active(second, moveSheet(second, on(0), 2, 1))).toBe(2);
+    expect(active(third, deleteSheets(third, on(0), [0]))).toBe(1);
+    expect(active(third, deleteSheets(third, on(0), [2]))).toBe(1); // gone: the nearest
+    expect(active(second, deleteSheets(second, on(2), [2]))).toBe(1);
+    expect(active(book, moveSheet(book, on(0), 2))).toBeUndefined();
+  });
   test('a color', () => {
     const red = { rgb: 'FF0000' }, { sheets } = after(book, setTabColor(book, on(0), red, [0, 1]));
     expect(sheets.map(({ tabColor }) => tabColor)).toEqual([red, red, undefined]);

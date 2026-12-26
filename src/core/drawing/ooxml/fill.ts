@@ -4,7 +4,8 @@ import type { Fill, GradientFill, ImageChange, ImageFill, Insets } from '../mode
 import { attribute, child, elements, xml, type XmlElement } from '../../package/xml.ts';
 import { readColor, readColors, writeColor } from './color.ts';
 import { readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
-import { extension, leftover, withExtra, writeExtension } from './extra.ts';
+import { extension, leftover, withExtra } from './extra.ts';
+import { readLayer, writeLayer } from './picture-layer.ts';
 import { angle, bool, defined, fraction, length, localName, number, toAngle, toFraction, toLength, unlessEmpty } from './values.ts';
 
 const READERS: Readonly<Record<string, (element: XmlElement, context: ReadContext) => Fill | undefined>> = {
@@ -130,17 +131,18 @@ export function readImageFill(element: XmlElement, context: ReadContext): ImageF
     rotateWithShape: bool(attribute(element, 'rotWithShape')),
     opacity: fraction(attribute(child(blip, 'a:alphaModFix'), 'amt')),
     changes: unlessEmpty(changes),
+    layer: readLayer(blip, context),
     dpi: number(attribute(element, 'dpi')) || undefined,
     extra: leftover(blip, context),
   });
 }
 
 export function writeImageFill(fill: ImageFill, name: string, context: WriteContext): XmlElement {
-  const svg = relateMedia(fill.svg, context);
+  const svg = relateMedia(fill.svg, context), extensions = [writeLayer(fill.layer, context), svg && xml('a:ext', { uri: SVG }, xml('asvg:svgBlip', { 'r:embed': svg }))].filter((one) => one !== undefined && one !== '');
   const blip = xml('a:blip', { 'r:embed': relateMedia(fill.media, context), 'r:link': relateUrl(fill.url, context) },
     fill.opacity !== undefined && xml('a:alphaModFix', { amt: toFraction(fill.opacity) }),
     fill.changes?.map(writeChange),
-    svg && writeExtension(SVG, xml('asvg:svgBlip', { 'r:embed': svg })));
+    extensions.length > 0 && xml('a:extLst', null, extensions));
   const { tile } = fill;
   return xml(name, { dpi: fill.dpi, rotWithShape: fill.rotateWithShape },
     withExtra(blip, fill.extra, context),

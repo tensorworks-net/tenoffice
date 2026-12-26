@@ -165,6 +165,20 @@ Firefox and WebKit.
 - [x] Pairs of markers in two texts, such as a bookmark around several cells: one half goes with the other (`whole.ts`)
 - [~] Undo leaves the files that were put in, for others may use them by then
 
+## Speed
+
+- [~] From a key to the picture, in Chromium with `test/typing.browser.ts`, on a server with two to three times as much to do as it has processors. Median and what 95 % stay under, in milliseconds; wanted are 30 and 80.
+  Some 20 to 27 of each are Chromium's own work, which draws without a graphics card there; 10 to 15 are ours: laying out the page anew, comparing it with what was there, collecting garbage.
+  A second person's letters cost the processor as much again, but between the keys
+
+  | | beginning | middle | in a cell | in a footnote | tracked | two people |
+  |---|---|---|---|---|---|---|
+  | 976 pages | 30, 44 | 27, 37 | 32, 47 | 21, 30 | 33, 47 | 31, 45 |
+  | 77 pages, half of it tables | 25, 33 | 25, 48 | 30, 53 | 19, 33 | 31, 53 (cell) | 24, 49 (cell) |
+
+- [x] Large commands on 1.9 million letters (`test/word-edit.speed.ts`), in milliseconds, for the command and for applying it: bold 335 and 714, taken back 243; the same tracked 625 and 927; a word replaced in
+  16,358 places 363 and 912; 32,716 changes accepted 745 and 917; capitals 743 and 1,121; 200 pages pasted 65 and 37, deleted 57 and 4
+
 ## Word's ribbon and Writer's menus, command by command
 
 What a button would call. Where nothing is said of it, a function is in `word/edit`; T, O, F, P, D and C are its entry points `tables`, `objects`, `fields`,

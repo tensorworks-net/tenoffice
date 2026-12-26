@@ -144,7 +144,7 @@ test('words are found on all slides in order, in groups, tables and notes, and r
   expect(edit.count).toBe(4);
   expect(says(replaced)).toBe('cow and cow');
   expect(plainText((replaced.slides[1]!.shapes[0] as Shape).text!)).toBe('cow');
-  const visit = (selection: Parameters<typeof findNext>[1], direction: 1 | -1) => findNext(document, selection, { text: 'ox' }, {}, direction)!;
+  const visit = (selection: Parameters<typeof findNext>[1], direction: 1 | -1) => findNext(document, selection, { text: 'ox' }, direction)!;
   const second = visit(select([...list, 0, 'text'], 0, 2), 1);
   expect(second.focus).toEqual({ path: [...list, 0, 'text'], offset: 9 });
   expect(visit(second, -1).focus.offset).toBe(2);

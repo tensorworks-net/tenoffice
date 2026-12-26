@@ -181,6 +181,7 @@ function fittingIn(slice: Slice, ways: readonly (() => PointLabel | undefined)[]
   return undefined;
 }
 
+const BEYOND = 1;                          // degrees that a text may reach out of its slice
 const WIDE = 45, ASIDE = 1;                // degrees: half a slice in which a label may leave the middle, and by how much at a time
 
 // The middle of a label inside of its slice, seen from the center: near the rim in the middle of the slice, or as near to that as
@@ -201,7 +202,7 @@ function placeInside(slice: Slice, label: PointLabel['label']): Point | undefine
 // Whether the text of a label is within its slice there.
 function isWithin({ from, to, squash = 1 }: Slice, { width, height }: PointLabel['label'], [x, y]: Point): boolean {
   const half = (to - from) / 2, w = width / 2 - INSETS.insetLeft, h = height / 2 - INSETS.insetTop;
-  return half >= 90 || [[x - w, y - h], [x + w, y - h], [x - w, y + h], [x + w, y + h]].every(([cx, cy]) => Math.abs(((Math.atan2(cx!, -cy! / squash) * 180) / Math.PI - (from + to) / 2 + 900) % 360 - 180) <= half + 0.3);
+  return half >= 90 || [[x - w, y - h], [x + w, y - h], [x - w, y + h], [x + w, y + h]].every(([cx, cy]) => Math.abs(((Math.atan2(cx!, -cy! / squash) * 180) / Math.PI - (from + to) / 2 + 900) % 360 - 180) <= half + BEYOND);
 }
 
 const STEP = 1, FARTHEST = 60, ROUNDS = 120;  // degrees

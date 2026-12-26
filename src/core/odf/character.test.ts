@@ -32,3 +32,8 @@ test('two lines in one within brackets that nobody knows have none', () => {
 test('an underline that nobody knows is a plain one', () => {
   for (const underline of ['wiggly', '__proto__']) expect(writeCharacter({ underline } as unknown as CharacterProps, writer)).toMatchObject({ attributes: { 'style:text-underline-style': 'solid' } });
 });
+
+test('a size and a width of nothing, as files of Word have them, are not written', () => {
+  expect(writeCharacter({ size: 0, sizeComplex: 0, scale: 0 }, writer)?.attributes ?? {}).toEqual({});
+  expect(writeCharacter({ sizeComplex: 9, scale: 0.8 }, writer)!.attributes).toEqual({ 'style:font-size-complex': '9pt', 'style:text-scale': '80%' });
+});

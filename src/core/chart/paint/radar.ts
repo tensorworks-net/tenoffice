@@ -18,7 +18,7 @@ import { moved } from './titles.ts';
 export interface Circle {
   readonly center: Point;
   readonly radius: number;
-  readonly besideAxis: number;             // from there to the values' labels
+  amount(label: Label, at: Point): Point;  // where the label of a value goes that is there on the axis: its top left
   beyond(name: Label, degrees: number): Point; // where the name of a corner goes: its top left
 }
 
@@ -29,7 +29,7 @@ export function circleFor(names: readonly Label[], _angles: readonly number[], {
   const tall = largest(names.map(({ height }) => height)) + 1, wide = largest(names.map(({ width }) => width)) + 2, margin = set ? 0 : MARGIN;
   const radius = Math.max(4, set && layout.inner ? Math.min(area.width, area.height) / 2 : Math.min(area.height / 2 - tall - margin, area.width / 2 - wide - margin));
   const center: Point = [area.x + area.width / 2, area.y + area.height / 2];
-  return { center, radius, besideAxis: FROM_AXIS, beyond: (name, degrees) => atCorner(name, onCircle(center, radius, degrees), degrees) };
+  return { center, radius, amount: ({ width, height }, [x, y]) => [x - FROM_AXIS - width, y - height / 2], beyond: (name, degrees) => atCorner(name, onCircle(center, radius, degrees), degrees) };
 }
 
 export function drawRadar(plots: readonly PlotView[], arrangement: Arrangement, kit: Kit): Item[] {
@@ -40,7 +40,7 @@ export function drawRadar(plots: readonly PlotView[], arrangement: Arrangement, 
   const names = Array.from({ length: named ? count : 0 }, (_, i) => layoutLabel(categoryText(first.categories, i, categoryAxis, environment, date1904), font, environment, { width: kit.width * kit.auto.measures.cornerWidth }));
   const turn = (first.plot.counterclockwise ? -360 : 360) / count, angles = Array.from({ length: count }, (_, i) => i * turn);
 
-  const { center, radius, beyond, besideAxis } = kit.rules.circleFor(names, angles, arrangement, kit);
+  const { center, radius, beyond, amount } = kit.rules.circleFor(names, angles, arrangement, kit);
   const use: AxisUse = { axis: valueAxis, vertical: true, x: false, plots }, valueFont = axisFont(valueAxis, kit);
   const scale: Scale = kit.rules.scaleOf(use, radius, valueFont, kit, 2 * radius); // by its two charts in python-pptx, PowerPoint goes by the diameter
   const place = (at: number, value: number): Point => onCircle(center, Math.max(0, scale.at(value)) * radius, at * turn);
@@ -77,8 +77,8 @@ export function drawRadar(plots: readonly PlotView[], arrangement: Arrangement, 
   if (!valueAxis.hidden && valueAxis.labels !== 'none') {
     const format = axisFormat(use);
     for (const tick of scale.ticks) {
-      const label = layoutLabel(numberText(tick, format, environment, date1904), valueFont, environment), [x, y] = place(0, tick);
-      labels.push(...label.paint(x - besideAxis - label.width, y - label.height / 2));
+      const label = layoutLabel(numberText(tick, format, environment, date1904), valueFont, environment);
+      labels.push(...label.paint(...amount(label, place(0, tick))));
     }
   }
   if (labels.length) items.push(together(labels, { element: 'axis', axis: valueAxis.id }));

@@ -17,6 +17,15 @@ const first = (sheet: number): SheetSelection => ({ path: ['sheets', sheet], ran
 const indexOf = ({ path }: SheetSelection): number => path[1] as number;
 const isShown = ({ state = 'visible' }: Sheet): boolean => state === 'visible';
 
+// The workbook says by its place which sheet is open first, so that goes along. If the sheet is gone, it is the one nearest to it.
+function withActive(workbook: Workbook, { ops, selection }: SheetCommand): SheetCommand {
+  const { activeSheet, sheets } = workbook;
+  if (activeSheet === undefined) return { ops, selection };
+  const now = applyAll(workbook, ops), place = now.sheets.findIndex(({ id }) => id === sheets[activeSheet]?.id);
+  const set = place >= 0 ? place : seen(now, first(activeSheet)).path[1] as number;
+  return { ops: set === activeSheet ? ops : [...ops, { path: ['activeSheet'], set }], selection };
+}
+
 // A new sheet at a place among the others, by default behind that of the selection, called 'Sheet4' or as wanted.
 export function addSheet(
   workbook: Workbook, selection: SheetSelection,
@@ -25,10 +34,8 @@ export function addSheet(
   const names = workbook.sheets.map((sheet) => sheet.name);
   let number = names.length + 1;
   while (names.some((one) => sameName(one, `Sheet${number}`))) number++;
-  return {
-    ops: [{ path: ['sheets'], at, remove: 0, insert: [createSheet(sheetName(name ?? `Sheet${number}`, names), idFor(workbook))] }],
-    selection: first(at),
-  };
+  const sheet = createSheet(sheetName(name ?? `Sheet${number}`, names), idFor(workbook));
+  return withActive(workbook, { ops: [{ path: ['sheets'], at, remove: 0, insert: [sheet] }], selection: first(at) });
 }
 
 const idFor = ({ sheets }: Workbook): string => newId('s', Object.fromEntries(sheets.map(({ id }) => [id, true])));
@@ -54,7 +61,9 @@ export function moveSheet(workbook: Workbook, selection: SheetSelection, to: num
   const { sheets } = workbook, own = indexOf(selection), place = Math.min(Math.max(0, to), sheets.length - 1);
   if (place === index) return nothing(selection);
   const now = own === index ? place : own - Number(own > index) + Number(own - Number(own > index) >= place);
-  return { ops: [{ path: ['sheets'], move: index, count: 1, to: place }], selection: { ...selection, path: ['sheets', now] } };
+  return withActive(workbook, {
+    ops: [{ path: ['sheets'], move: index, count: 1, to: place }], selection: { ...selection, path: ['sheets', now] },
+  });
 }
 
 // Hides sheets, or shows them. One always has to be there to be seen.
@@ -103,12 +112,12 @@ export function deleteSheets(
     book = applyAll(book, next);
   }
   const own = indexOf(selection), before = gone.filter((index) => index < own).length;
-  return {
+  return withActive(workbook, {
     ops,
     selection: gone.includes(own)
       ? seen(book, { ...first(own - before), path: ['sheets', own - before + (own - before >= book.sheets.length ? 1 : 0)] })
       : { ...selection, path: ['sheets', own - before] },
-  };
+  });
 }
 
 // ---- copies ----
@@ -160,11 +169,11 @@ export function duplicateSheet(
     ) return [];
     return [{ ...one, formula, sheet: id }];
   });
-  return {
+  return withActive(workbook, {
     ops: [
       { path: ['sheets'], at, remove: 0, insert: [made] },
       ...(names.length ? [{ path: ['names'], at: workbook.names.length, remove: 0, insert: names }] : []),
     ],
     selection: first(at),
-  };
+  });
 }

@@ -78,7 +78,7 @@ for (const [at, format] of formats.split(',').entries()) {
   const chosen = Array.from({ length: Math.min(all.length, Number(values.sample)) }, (_, i) => all[Math.floor(i * step + Number(values.from)) % all.length]!);
   console.log(`\n# ${format}${values.as ? ` as ${as}` : ''}: ${chosen.length} of ${all.length} files`);
   for (const { path, password } of chosen) {
-    if (performance.now() > end) { console.log('the time is up'); break; }
+    if (performance.now() > end) { console.log(`the time is up after ${report.files} files`); break; }
     await setImmediate();
     try {
       const data = new Uint8Array(readFileSync(join(LAB, 'corpus', path))), warnings = new Set<string>(), onWarning = ({ message }: { readonly message: string }): void => void warnings.add(message.replace(/\d+/g, '#').replace(/: .*/, ''));

@@ -142,5 +142,5 @@ export function circleFor(names: readonly Label[], angles: readonly number[], { 
   }
   const radius = Math.max(low, 4), sides = isWhole(layout) && layout.inner ? { left: 0, right: 0, top: 0, bottom: 0 } : placed(radius);
   const center = [area.x + (area.width - sides.left - sides.right) / 2, area.y + (area.height - sides.top - sides.bottom) / 2] as const;
-  return { center, radius, besideAxis: mm(250), beyond: (name, angle) => besidePoint(onCircle(center, radius + away, angle), angle, name) };
+  return { center, radius, amount: ({ height }, [x, y]) => [x + mm(250), y - height / 2], beyond: (name, angle) => besidePoint(onCircle(center, radius + away, angle), angle, name) };
 }
