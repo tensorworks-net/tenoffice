@@ -415,6 +415,12 @@ test('runs of blanks are widened, in files of Word 2002 and later only if their 
     .toEqual([[undefined, true], [undefined, undefined], [true, undefined], [undefined, undefined]]);
 });
 
+test('text is compressed unless the file says that it is not, or names another font for East Asian text', () => { // asked of Word 2021
+  const spacing = ({ settings: { characterSpacing, compressesAnyFont } }: WordDocument): unknown => [characterSpacing, compressesAnyFont];
+  const asked = ['', '\\jcompress', '\\jexpand', '\\stshfdbch0'].map((words) => read(' a', words)), expected = [['punctuation', true], ['punctuation', true], ['none', undefined], ['punctuation', undefined]];
+  expect([asked.map(spacing), asked.map((document) => spacing(readFile(write(document))))]).toEqual([expected, expected]);
+});
+
 test('the mark of a paragraph that says nothing of itself is not as the style has it', () => {
   const [one, two] = paragraphs(read('\\pard\\plain\\par\\plain\\fs20\\par', '{\\stylesheet{\\s0\\fs20 Normal;}}').body);
   expect([one!.mark, two!.mark]).toEqual([{ size: 12, sizeComplex: 12 }, undefined]);

@@ -9,7 +9,7 @@ import { roomOfBorder } from '../strokes.ts';
 import { analyze, frameOf, hangs as hangsAtEnd, hasEmphasis, type Analysis, type Item, type Piece } from './analyze.ts';
 import { Filler, TOLERANCE, type Cursor, type Filled, type Placed } from './fill.ts';
 import { fontExtent, isOnSlide, isWords, lineBox, type Extent, type LineBox } from './height.ts';
-import { graphemes, letterCount } from './characters.ts';
+import { countSpaces, graphemes, letterCount } from './characters.ts';
 import { labelText } from './label.ts';
 import { partJoined } from './joining.ts';
 import { settingOf, symbolFamily } from './setting.ts';
@@ -340,7 +340,7 @@ class ParagraphLayouter {
     const { baseLevel } = this.analysis;
     let { placed } = filled, trailing = placed.length;        // from `trailing` on there are only spaces
     while (trailing > 0 && isBlank(placed[trailing - 1]!)) trailing--;
-    const squeezed = filled.squeezed && filled.end > limit, stretch = squeezed ? 'spaces' : this.stretchOf(ends);
+    const squeezed = filled.end > limit ? filled.squeezed : undefined, stretch = squeezed ? 'spaces' : this.stretchOf(ends);
     if (stretch && trailing && this.stretchesLetters(placed[trailing - 1]!, stretch)) {
       const count = placed.length;
       placed = this.withLastLetterAlone(placed, trailing - 1);
@@ -432,7 +432,7 @@ class ParagraphLayouter {
 
   // How much goes to each place where the line can be stretched. Only what is after the last tab is.
   private spread(placed: readonly Placed[], trailing: number, room: number, stretch: 'spaces' | 'letters',
-    squeezed = false): Spread | undefined {
+    squeezed?: Filled['squeezed']): Spread | undefined {
     if (room === 0 || (room < 0 && !squeezed)) return undefined;
     let from = 0, places = 0;
     for (let i = 0; i < trailing; i++) if (placed[i]!.piece.item.kind === 'tab') from = i + 1;
@@ -440,14 +440,15 @@ class ParagraphLayouter {
     for (let i = from; i < trailing; i++) {
       const { piece } = placed[i]!;
       if (i === last) continue;
+      if (squeezed === 'given' && !this.analysis.spaceGives(piece.item)) continue;
       if (this.stretchesLetters(placed[i]!, stretch)) places += letterCount(this.analysis.shown.slice(piece.start, piece.end));
       else places += countSpaces(this.analysis.text.slice(piece.start, piece.end));
     }
-    return places > 0 ? { from, last, each: room / places, letters: stretch === 'letters' } : undefined;
+    return places > 0 ? { from, last, each: room / places, letters: stretch === 'letters', ...(squeezed === 'given' && { onlyGiving: true }) } : undefined;
   }
 
-  private spreadOver(item: Item, start: number, end: number, { each, letters }: Spread): Extra | undefined {
-    if (item.kind !== 'text') return undefined;
+  private spreadOver(item: Item, start: number, end: number, { each, letters, onlyGiving }: Spread): Extra | undefined {
+    if (item.kind !== 'text' || (onlyGiving && !this.analysis.spaceGives(item))) return undefined;
     const text = this.analysis.shown.slice(start, end);
     if (letters || this.isStretched(item)) return { spacing: each, width: each * letterCount(text) };
     const spaces = countSpaces(text);
@@ -457,7 +458,7 @@ class ParagraphLayouter {
 
 interface Placement { readonly x: number; readonly end: number; readonly extent: Extent; readonly part: Part }
 // `last`: the letter nothing is added to
-interface Spread { readonly from: number; readonly last: number; readonly each: number; readonly letters: boolean }
+interface Spread { readonly from: number; readonly last: number; readonly each: number; readonly letters: boolean; readonly onlyGiving?: true }
 interface Extra { readonly width: number; readonly spacing?: number; readonly wordSpacing?: number }
 
 function raiseOf({ kind, style: { shift } }: Item, { ascent }: Extent): number {
@@ -469,12 +470,6 @@ function raiseOf({ kind, style: { shift } }: Item, { ascent }: Extent): number {
 const standsAlone = ({ piece: a, x, width }: Placed, { piece: b, x: next }: Placed): boolean => Math.abs(next - x - width) > 0.001
   || hasEmphasis(a.item.style)
   || (a.space !== b.space && a.item.style.underline?.style === 'words');
-
-const countSpaces = (text: string): number => {
-  let count = 0;
-  for (let i = 0; i < text.length; i++) if (text[i] === ' ' || text[i] === '\u00a0') count++;
-  return count;
-};
 
 // What does not count for the height of a line in Word, whatever its size: blanks, tabs and the break at its end.
 const isBetween = ({ item, space }: Piece): boolean => space || item.kind === 'tab' || item.kind === 'break';

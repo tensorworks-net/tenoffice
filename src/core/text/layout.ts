@@ -149,13 +149,16 @@ export interface LineCompatibility {
   readonly lineHeight?: 'word' | 'writer' | 'solid' | 'slides' | 'charts' | 'cells';
   readonly fullFirstLine?: boolean;        // multiples of less than one do not make the first line of a paragraph lower
   readonly trailingSpaces?: 'hang' | 'count'; // at the end of a paragraph: outside of its line (default), or part of its width
-  readonly breaks?: 'word' | 'unicode';    // after which characters a line may end: see layout/breaks.ts. ODF documents: 'unicode'
+  readonly breaks?: 'word' | 'spaces' | 'unicode'; // after which characters a line may end: see layout/breaks.ts. ODF documents: 'unicode'
   // The room between scripts is a quarter of the size of what stands before it (Word), and not a fifth of that of the East
   // Asian letters (Writer).
   readonly gapOfLettersBefore?: boolean;
   readonly stretchesEastAsian?: boolean;   // justified lines have room between East Asian letters too, not only in spaces: unless false
   readonly gapBesideHangul?: boolean;      // `autoSpaceLatin` and `autoSpaceNumbers` are also for Korean: Word unless told otherwise
   readonly shrinkSpaces?: boolean;         // justified lines may squeeze their spaces to take in one more word (Word 2013 on)
+  // Spaces give way for one more word, however the line is aligned, until they are half as wide as letters of their font are on average, or a quarter
+  // of its size if they are balanced as `half`. If balanced as `average`, only those between letters that are all as wide do. Word up to 2010.
+  readonly spacesGiveWay?: boolean;
   readonly expandBrokenLines?: boolean;    // justify also lines that end in a line break: Word unless told otherwise
   readonly tabsPastMargin?: boolean;       // tab stops beyond the end of the line count: Word up to 2010. `false`: text that would end or be centered at one ends with the line
   readonly tabsFillLine?: boolean;         // a tab to a stop beyond the end of the line takes the rest of it, and only what follows goes on in the next: Writer

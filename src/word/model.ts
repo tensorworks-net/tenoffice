@@ -563,6 +563,7 @@ export interface Settings {
   // Spaces are as wide as the letters of their font are on average, instead of as half a letter of East Asia by `balanceSingleByteDoubleByteWidth`: only
   // RTF can ask for it, by naming no fonts for its styles. In other formats that flag does nothing in Word without such a font, but widens them in LibreOffice.
   readonly averageBlanks?: true;
+  readonly compressesAnyFont?: true;       // `characterSpacing` holds whatever font the document has for East Asian text: RTF that names none
   readonly compatibility: Readonly<Record<string, string | boolean>>; // compatibilityMode and the flags of w:compat
   readonly extra?: string;
 }

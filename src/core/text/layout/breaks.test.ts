@@ -46,6 +46,9 @@ describe('where lines may end', () => {
   });
 });
 
+test('text that Word compresses ends no line after hyphens and dashes', () =>
+  expect(cut('well-known a\u2014b c\u2013d e- f g\u00adh', { compatibility: { breaks: 'spaces' } })).toBe('well-known |a\u2014b |c\u2013d |e- |f |g\u00ad|h'));
+
 describe('in East Asian text', () => {
   test('anywhere but before closing punctuation and after opening', () => expect(cut('「日本」、語。')).toBe('「日|本」、|語。'));
   test('small letters of Japanese may start a line', () => expect(cut('キャット')).toBe('キ|ャ|ッ|ト'));

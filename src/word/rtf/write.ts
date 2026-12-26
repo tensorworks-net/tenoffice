@@ -72,7 +72,9 @@ function writeFile(given: WordDocument, isWhole: boolean, writeBody: (writer: Te
 
   const out = new Output(), languageWord = (word: string, tag: string | undefined): string => { const id = tag && languageId(tag); return id ? `\\${word}${id}` : ''; };
   // Without the font for East Asian text that styles begin with, Word widens blanks as it did of old (balanceOf in word/layout/paragraph.ts).
-  const balanced = settings.compatibility.balanceSingleByteDoubleByteWidth === true, styleFont = balanced ? `\\stshfdbch${numbers.font(normal.font?.eastAsian ?? name)}` : '';
+  // Text is compressed whatever font that is if none is named.
+  const { compatibility: { balanceSingleByteDoubleByteWidth: balances }, characterSpacing = 'none', compressesAnyFont } = settings;
+  const styleFont = balances === true || (characterSpacing !== 'none' && !compressesAnyFont) ? `\\stshfdbch${numbers.font(normal.font?.eastAsian ?? name)}` : '';
   out.add(`{\\rtf1\\ansi\\ansicpg1252\\uc1\\deff${font}${styleFont}${languageWord('deflang', language)}${languageWord('deflangfe', languageEastAsian)}\\widowctrl\n`);
   numbers.fontTable(out);
   out.add(`\n${numbers.colorTable()}\n${defaultsWords}\n${sheet}\n`);

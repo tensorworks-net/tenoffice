@@ -69,6 +69,7 @@ export interface Analysis {
   letterWidths(item: Item, text: string): number[];
   // How much room the punctuation at the edges of a piece can give up: half its width.
   emptyIn(piece: Piece): { readonly before: number; readonly after: number };
+  spaceGives(item: Item): number;          // how much of a space of it, as `spacesGiveWay` says. Nothing of those that were widened
 }
 
 const OBJECT = '\ufffc', SPACE = 0x20, TAB = 9;
@@ -180,7 +181,7 @@ class Analyzer {
     const pieces = this.cut(breaks);
     return {
       text: this.text, shown: this.shown, pieces, baseLevel, measure: this.measure, measureText: this.measureText,
-      letterWidths: this.letterWidths, emptyIn: this.emptyIn,
+      letterWidths: this.letterWidths, emptyIn: this.emptyIn, spaceGives: this.spaceGives,
       mark: fonts.metrics(settingOf(paragraph.mark).font),
     };
   }
@@ -439,6 +440,14 @@ class Analyzer {
   private readonly emptyIn = ({ item, start, end }: Piece): ReturnType<Analysis['emptyIn']> => {
     const half = item.eastAsian && item.kind === 'text' ? HALF * item.font.size : 0;
     return { before: half && OPENS.test(this.text[start]!) ? half : 0, after: half && CLOSES.test(this.text[end - 1]!) ? half : 0 };
+  };
+
+  private readonly spaceGives = (item: Item): number => {
+    const { kind, whole, eastAsian, spacing, font, style: { scale = 1 } } = item, { spacesGiveWay, balanceSpaces } = this.paragraph.compatibility ?? {};
+    if (!spacesGiveWay || kind !== 'text' || whole || eastAsian || spacing !== undefined) return 0;
+    const width = this.measureText(item, ' '), letter = this.fonts.width('i', font), isMono = letter === this.fonts.width('W', font);
+    const average = isMono ? letter : balanceSpaces === 'average' ? undefined : this.fonts.averageWidth?.(font), least = balanceSpaces === 'half' ? font.size / 4 : average && average / 2;
+    return least === undefined ? 0 : Math.max(0, width - least * scale);
   };
 
   private punctuationMeets(at: number): boolean {

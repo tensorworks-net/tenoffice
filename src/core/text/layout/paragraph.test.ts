@@ -619,6 +619,19 @@ describe('East Asian punctuation', () => {
   });
 });
 
+test('spaces give way for one more word, in documents of Word 2010 and before', () => { // asked of Word 2021 with twelve fonts
+  type Balance = NonNullable<LayoutParagraph['compatibility']>['balanceSpaces'];
+  const uneven: Fonts = { ...fonts, width: (text, ...rest) => fonts.width(text, ...rest) + (text === 'W' ? 1 : 0), averageWidth: () => 8 };
+  const line = (width: number, used = uneven, balanceSpaces?: Balance, text = 'aaaa bbbb cccc dddd eeee ffff', spacesGiveWay = true) =>
+    layoutParagraph(para(text, { compatibility: { spacesGiveWay, ...(balanceSpaces && { balanceSpaces }) } }), { fonts: used, width }).lines[0]!;
+  // The first five words need 120. Four spaces of 5 are to stay 4 wide, half of 8, or 2.5, a quarter of 10; or, where all letters are as wide, half of 5.
+  const least = (used: Fonts, balance?: Balance): number | undefined => Array.from({ length: 50 }, (_, i) => 100 + i / 2).find((width) => line(width, used, balance).end === 25);
+  expect(([undefined, 'half', 'average'] as const).map((balance) => [least(uneven, balance), least(fonts, balance)])).toEqual([[116, 110], [110, 110], [120, 110]]);
+  expect(line(110, fonts, undefined, undefined, false).end).toBe(20);
+  expect([line(110, fonts).width, line(110, fonts).fragments[0]!.wordSpacing]).toEqual([110, -2.5]);
+  expect([78.5, 78].map((width) => line(width, fonts, undefined, 'aa aa\tbbbb cccc').end)).toEqual([15, 11]); // needs 81; only spaces after the last tab give way
+});
+
 describe('justified lines that squeeze their spaces', () => {
   const words = (width: number, text = 'aaaa bbbb cccc dddd eeee ffff', extra: Partial<LayoutParagraph> = {}) =>
     layout(text, width, { align: 'justify', compatibility: { shrinkSpaces: true }, ...extra });

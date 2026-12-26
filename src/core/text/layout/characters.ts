@@ -77,3 +77,10 @@ export function* graphemes(text: string): Generator<string> {
   if (PLAIN.test(text)) { yield* text; return; }
   for (const { segment } of letterSegments(text)) yield segment;
 }
+
+// Those that break and those that do not.
+export const countSpaces = (text: string): number => {
+  let count = 0;
+  for (let i = 0; i < text.length; i++) if (text[i] === ' ' || text[i] === '\u00a0') count++;
+  return count;
+};

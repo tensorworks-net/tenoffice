@@ -72,7 +72,7 @@ const CODECS: readonly Codec<RawDocument>[] = [
   },
   {
     words: { jcompress: (props) => { props.characterSpacing = 'punctuation'; }, jexpand: (props) => { props.characterSpacing = 'none'; } },
-    write: ({ characterSpacing }) => (!characterSpacing ? '' : characterSpacing === 'none' ? '\\jexpand' : '\\jcompress'),
+    write: ({ characterSpacing = 'none' }) => (characterSpacing === 'none' ? '\\jexpand' : '\\jcompress'), // without either it is compressed
   },
   { words: { ksulang: (props, value = 0) => { const language = languageTag(value); if (language) props.lineBreakRules = { ...props.lineBreakRules, language }; } },
     write: ({ lineBreakRules: { language, notAtStart, notAtEnd } = {} }) => `${language ? `\\ksulang${languageId(language) ?? 0}` : ''}${notAtStart ? `{\\*\\fchars ${escapeRtf(notAtStart)}}` : ''}${notAtEnd ? `{\\*\\lchars ${escapeRtf(notAtEnd)}}` : ''}`,
@@ -100,10 +100,10 @@ export const isEastAsian = (font: Font | undefined): boolean => font !== undefin
 // `styleFont`: the font for East Asian text that all styles begin with, if the file names one.
 export function settingsOf(raw: Raw, styleFont?: Font): Settings {
   const {
-    page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, notesAtEnd: _6, tableStyle: _7, defaultTabSize = 36, compatibility: flags, modern, styleFont: number, password, protection, ...rest
+    page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, notesAtEnd: _6, tableStyle: _7, defaultTabSize = 36, compatibility: flags, modern, styleFont: number, password, protection, characterSpacing = 'punctuation', ...rest
   } = raw;
   const compatibility = compatibilityOf({ ...(flags && { compatibility: flags }), ...(modern && { modern }) }, isEastAsian(styleFont));
-  return { ...rest, ...(protection && { protection: { ...protection, ...(password && { extra: password }) } }), defaultTabSize, compatibility, ...(number === undefined && !modern?.has('dntblnsbdb') && { averageBlanks: true }) };
+  return { ...rest, ...(protection && { protection: { ...protection, ...(password && { extra: password }) } }), defaultTabSize, characterSpacing, compatibility, ...(number === undefined && characterSpacing !== 'none' && { compressesAnyFont: true }), ...(number === undefined && !modern?.has('dntblnsbdb') && { averageBlanks: true }) };
 }
 
 // What the document says holds for sections that say nothing.

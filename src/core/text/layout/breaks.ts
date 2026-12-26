@@ -2,6 +2,7 @@
 // - text without East Asian letters ends a line only after spaces, hyphens and dashes: not after the / of "and/or",
 //   but after the hyphen of "COVID-19", and after any space: also before the ! of "eh !". Text from LibreOffice (`breaks: 'unicode'`) follows Unicode here, but for the
 //   slash: "and/or" is only cut if it does not fit into a line of its own (`LATE_BREAK`).
+//   Text that Word compresses (`breaks: 'spaces'`) has none after hyphens and dashes either: what is too long for a line is cut anywhere.
 // - Hangul ends a line at spaces only, unless `wordWrap` is off.
 // - Japanese small letters may start a line (the "standard" level of Word's rules), unless the document is strict about
 //   them. It may also have lists of its own.
@@ -22,6 +23,7 @@ const COMPLEX_WORDS = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u1950-\u19df\u1a
 const AFTER = /[\t\-\u00ad\u0f0b\u0f34\u1361\u1680\u2000-\u2006\u2008-\u200b\u2010\u2012-\u2014\u205f\u3000]/;
 // scripts without spaces whose lines may end after any syllable, which Unicode knows: Balinese, Javanese, Cham
 const SYLLABLES = /[\u1b00-\u1bff\ua980-\ua9df\uaa00-\uaa5f]/;
+const DASH = /[-\u2010\u2012-\u2014]/;
 const EAST_ASIAN = /[\u2e80-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff00-\uffef]/;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u, DIGIT = /\d/;
 
@@ -57,7 +59,7 @@ export function officeBreaks(text: string, rules: Rules, classOf: ClassOf = line
   if (classOf === lineBreakClassOf && !NOT_PLAIN.test(text)) return afterSpaces(text);
   const breaks = lineBreaks(text,
     { classOf: (code, index) => { const type = classOf(code, index); return type === SMALL_KANA && !strict ? IDEOGRAPH : type; } });
-  const word = rules.compatibility?.breaks !== 'unicode';
+  const { breaks: kind } = rules.compatibility ?? {}, word = kind !== 'unicode';
   if (word || SEES_BREAKS.test(text)) {
     for (let i = 1; i < text.length; i++) {
       const before = text.charCodeAt(i - 1), after = text.charCodeAt(i);
@@ -66,7 +68,8 @@ export function officeBreaks(text: string, rules: Rules, classOf: ClassOf = line
         if (word && !breaks[i] && after !== 0x20 && !NEVER_FIRST.has(classOf(after, i))) breaks[i] = MAY_BREAK;
         continue;
       }
-      if (before < 0x1100 && after < 0x1100) {
+      if (kind === 'spaces' && DASH.test(text[i - 1]!) && isNarrow(after)) breaks[i] = 0;
+      else if (before < 0x1100 && after < 0x1100) {
         if (!breaks[i]) { if (before === 0x2d && after !== 0x2d && splitsWord(text, i, word)) breaks[i] = MAY_BREAK; }
         else if (word && !AFTER.test(text[i - 1]!)) breaks[i] = 0;
       } else if (breaks[i]) {

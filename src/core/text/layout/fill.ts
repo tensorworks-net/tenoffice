@@ -4,7 +4,7 @@
 import type { TabStop } from '../properties.ts';
 import type { LayoutParagraph } from '../layout.ts';
 import { breakKind, frameOf, HANGS, hangs as hangsAtEnd, type Analysis, type Item, type Piece } from './analyze.ts';
-import { graphemes } from './characters.ts';
+import { countSpaces, graphemes } from './characters.ts';
 
 // What a line starts with: a piece, or what is left of one that was divided.
 export interface Cursor {
@@ -27,7 +27,7 @@ export interface Filled {
   readonly end: number;                   // where the last piece ends, spaces at the end of the line not counted
   readonly next: Cursor;
   readonly ends?: 'paragraph' | 'line' | 'page' | 'column';
-  readonly squeezed?: true;               // its spaces have to give way for the last word
+  readonly squeezed?: 'all' | 'given';    // its spaces have to give way for the last word
   readonly tight?: number;                // its punctuation has to, for the text to end here
 }
 
@@ -108,7 +108,7 @@ export class Filler {
     const { pieces, shown } = this.analysis, { start } = options, unit = this.paragraph.grid?.characters;
     const placed: Placed[] = [];
     const kept = LEAST_BETWEEN[this.paragraph.align ?? ''];
-    let x = start, { limit } = options, squeezed = false, between = 0, tight: number | undefined;
+    let x = start, { limit } = options, squeezed: Filled['squeezed'], between = 0, tight: number | undefined;
     const done = (filled: Filled): Filled => (tight === undefined && !squeezed ? filled : { ...filled, ...(tight !== undefined && { tight }), ...(squeezed && { squeezed }) });
     for (let index = from.index; index < pieces.length; index++) {
       const piece = index === from.index && from.rest ? from.rest : pieces[index]!, { item } = piece;
@@ -148,9 +148,10 @@ export class Filler {
       }
       // What is there may give way for the word. It is tried again then, in a line as long as that takes.
       const closer = tight === undefined ? this.tighten(placed, index, x, limit, start) : undefined;
-      const taken = closer ?? (squeezed ? undefined : this.squeeze(placed, index, x, limit, options));
+      const given = closer === undefined && !squeezed ? this.narrow(placed, index, x, limit) : undefined;
+      const taken = closer ?? given ?? (squeezed ? undefined : this.squeeze(placed, index, x, limit, options));
       if (taken !== undefined) {
-        if (closer === undefined) squeezed = true;
+        if (closer === undefined) squeezed = given === undefined ? 'all' : 'given';
         else tight = limit;
         limit = taken;
         index--;
@@ -209,6 +210,19 @@ export class Filler {
       return { ...one, x };
     });
     return { ...filled, placed, end: filled.end - moved };
+  }
+
+  // Where the text ends if spaces give way for the whole of the word that does not fit. Only those after the last tab do.
+  private narrow(placed: readonly Placed[], index: number, x: number, limit: number): number | undefined {
+    const { compatibility, grid } = this.paragraph, { pieces, spaceGives, text } = this.analysis;
+    if (!compatibility?.spacesGiveWay || grid?.characters) return undefined;
+    let room = 0, end = x - pieces[index]!.gap;
+    for (let i = placed.length - 1; i >= 0 && placed[i]!.piece.item.kind !== 'tab'; i--) {
+      const { piece: { item, start, end } } = placed[i]!, spaces = countSpaces(text.slice(start, end));
+      if (spaces) room += spaces * spaceGives(item);
+    }
+    for (let i = index; room && i < pieces.length && !pieces[i]!.space && !['break', 'tab'].includes(pieces[i]!.item.kind); i++) end += pieces[i]!.gap + pieces[i]!.join + pieces[i]!.width;
+    return room && end - limit <= room + TOLERANCE ? end : undefined;
   }
 
   // Where the text ends if a justified line takes in more of the word that does not fit: all of it, or up to the next place

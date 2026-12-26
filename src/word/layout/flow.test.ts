@@ -196,6 +196,16 @@ test('lines of documents from LibreOffice Writer follow its rules', () => {
   expect([inGrid({}), inGrid({ plainEastAsianLines: 'inGrid' }), inGrid({ plainEastAsianLines: 'inGrid' }, { snapToGrid: false })]).toEqual([24, 12, 13]);
 });
 
+test('text is compressed up to Word 2010 if the document has a font of East Asia, and in RTF', () => { // asked of Word 2021
+  const first = (eastAsian: string, compatibilityMode: string, more: Partial<Settings> = {}) =>
+    textsOf(lay(wordDocument([paragraph('aaaa bbbb cccc dd-eee')], { settings: { characterSpacing: 'punctuation', compatibility: { compatibilityMode }, ...more },
+      defaults: { character: { size: 10, font: { latin: 'Test', eastAsian } }, paragraph: {} } })))[0]![0];
+  const whole = 'aaaa bbbb cccc dd-eee', cut = 'aaaa bbbb cccc dd-'; // the whole needs 105 of 100, which its spaces give, and is not cut at the hyphen
+  expect(['11', '12', '14', '15'].map((mode) => first('MS Mincho', mode))).toEqual([whole, whole, whole, cut]);
+  expect([first('Times New Roman', '12'), first('MS Mincho', '12', { characterSpacing: 'none' })]).toEqual([cut, cut]);
+  expect(first('Times New Roman', '12', { compressesAnyFont: true })).toBe(whole);
+});
+
 test('punctuation of East Asia gives up room for a letter more if the document wants it', () => {
   const first = (characterSpacing: 'none' | 'punctuation', languageEastAsian?: string, useFELayout = true) =>
     textsOf(lay(wordDocument([paragraph('aa日、本，日本日本日本')], { settings: { characterSpacing, compatibility: { compatibilityMode: '15', useFELayout } },

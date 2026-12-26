@@ -24,12 +24,14 @@ const ZONE = 18;
 // Whether spaces are balanced. For Word that hangs on the font for East Asian text that the document as a whole has: it is to be one made for that.
 // No matter are the font of the text or its style, its language, the mode and `useFELayout` (measured with all of them, as .docx and .rtf).
 function balanceOf(document: WordDocument): NonNullable<LayoutParagraph['compatibility']>['balanceSpaces'] {
-  const { settings, defaults, fonts } = document, named = defaults.character.font?.eastAsian;
+  const { settings } = document;
   if (settings.averageBlanks) return 'average';
   if (settings.compatibility.balanceSingleByteDoubleByteWidth !== true) return undefined;
-  if (settings.textRules === 'writer') return 'half';
-  const name = named?.startsWith('+') ? themeFont(named, document) : named;
-  return name !== undefined && (scriptOfName(name) || EAST_ASIAN_CHARSETS.test(entryOf(fonts ?? {}, name)?.charset ?? '')) ? 'half' : undefined;
+  return settings.textRules === 'writer' || isOfEastAsia(document) ? 'half' : undefined;
+}
+function isOfEastAsia(document: WordDocument): boolean {
+  const { defaults, fonts } = document, named = defaults.character.font?.eastAsian, name = named?.startsWith('+') ? themeFont(named, document) : named;
+  return name !== undefined && (scriptOfName(name) !== undefined || EAST_ASIAN_CHARSETS.test(entryOf(fonts ?? {}, name)?.charset ?? ''));
 }
 const EAST_ASIAN_CHARSETS = /^(80|81|82|86|88)$/;
 
@@ -38,6 +40,11 @@ export function baseOf(
   { pitch = 0, line = pitch, above, unit, fills }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
 ): Omit<LayoutParagraph, 'inlines'> {
   const { settings, defaults } = document, { compatibility, hyphenation, lineBreakRules } = settings, balanceSpaces = balanceOf(document), modern = !isOlder(settings), plain = isPlain(settings);
+  // Up to Word 2010 text is compressed in documents whose own font for East Asian text is one, whatever their language is, and in RTF that names none:
+  // punctuation, spaces, and no line ends after a hyphen. Later only punctuation: going by one file, not in a document whose own language is another.
+  const compresses = (settings.characterSpacing ?? 'none') !== 'none', isOld = !modern && settings.textRules !== 'writer';
+  const tight = compresses && isOld && (settings.compressesAnyFont === true || isOfEastAsia(document));
+  const closesUp = !plain && (isOld ? tight : compresses && /^(zh|ja|ko)/i.test(defaults.character.languageEastAsian ?? 'zh'));
   return {
     mark,
     defaultTabSize: settings.defaultTabSize,
@@ -45,9 +52,7 @@ export function baseOf(
       'eastAsianLineBreak', 'verticalAlign']),
     lineBreakRules: { ...lineBreakRules, ...(settings.textRules !== 'writer' && { byLanguage: true }) },
     ...(!plain && { ...EAST_ASIAN, ...pick(props, ['hangingPunctuation', 'autoSpaceLatin', 'autoSpaceNumbers']) }),
-    // Going by one file, Word does not do it in a document whose own language is another.
-    ...(!plain && (settings.characterSpacing ?? 'none') !== 'none' && /^(zh|ja|ko)/i.test(defaults.character.languageEastAsian ?? 'zh')
-      && { compressPunctuation: true }),
+    ...(closesUp && { compressPunctuation: true }),
     ...(label && { label }),
     ...((pitch || unit) && { grid: { pitch, ...(above && { above }), ...(unit && { characters: unit, ...(fills && { fills }) }) } }),
     ...(hyphenate && hyphenation?.auto && !props.suppressHyphens && {
@@ -59,7 +64,7 @@ export function baseOf(
       ...(settings.textRules === 'writer' ? { breaks: 'unicode', gapBesideHangul: false } : { gapOfLettersBefore: true }), ...(plain && { stretchesEastAsian: false }), shrinkSpaces: settings.shrinkSpaces ?? modern,
       expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
       tabsPastMargin: settings.textRules === 'writer' ? settings.olderSpacing?.tabsPastMargin === true : !modern, wordTabs: settings.textRules !== 'writer', wordBlanks: settings.textRules !== 'writer',
-      ...(settings.tabsFromIndent && { tabsFromIndent: true }), ...(settings.textRules === 'writer' && !settings.olderSpacing?.tabsBreakLines && { tabsFillLine: true }), ...(balanceSpaces && { balanceSpaces }) },
+      ...(settings.tabsFromIndent && { tabsFromIndent: true }), ...(settings.textRules === 'writer' && !settings.olderSpacing?.tabsBreakLines && { tabsFillLine: true }), ...(balanceSpaces && { balanceSpaces }), ...(tight && { breaks: 'spaces', spacesGiveWay: true }) },
   };
 }
 
