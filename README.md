@@ -119,13 +119,13 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/sheets/edit` | 224 | commands on cells, rows, tables, charts and pivot tables |
 | `/sheets/input` | 83 | keys, writing in cells, pointer and clipboard |
 | `/sheets/formula` | 66 | calculates; functions are loaded as they are needed |
-| `/slides/layout` | 88 | slides as pictures, and what is where on them |
+| `/slides/layout` | 98 | slides as pictures, and what is where on them |
 | `/slides/edit` | 111 | commands on slides, designs and animations; those on shapes are in `/core/drawing/edit` |
 | `/slides/input` | 175 | keys, pointer and clipboard on a slide; `/slides/input/overview` for the list of the slides |
 | `/slides/show` | 112 | plays a presentation, with transitions and animations |
 | `/worker` | 1 | opens and saves in a worker |
 | `/collab` | 37 | a room for a document on your server, and the link to it in every page |
-| `/core/paint` | 16 | draws pages on a canvas or as SVG |
+| `/core/paint` | 18 | draws pages on a canvas or as SVG |
 | `/core/paint/pdf` | 40 | writes them as PDF |
 | `/core/fonts`, `/core/fonts/web` | 38, 41 | the fonts of the computer, or those of your server |
 | `/core/access` | 11 | what a page says, for screen readers and the browser's search |

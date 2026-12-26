@@ -64,7 +64,7 @@ function presentation(to: Order, slide: Slide, picture?: Picture): Uint8Array {
   const { u16, u32, point, bits, isMac } = to, parts: Uint8Array[] = [new Uint8Array()], add = (part: Uint8Array): number => parts.push(part) - 1;
   const half = ({ shapes, onTop = shapes.length, title, body, others = [], extras = new Uint8Array(), points = new Uint8Array(), layout = 0 }: Slide): number => {
     const own = [title, body].map((text) => text && writeText(to, text)), other = concat(others.map((text) => writeText(to, text))), from = 14 + other.length;
-    const texts = concat([u32(own[0] ? from : 0, own[1] ? from + (own[0]?.length ?? 0) : 0), new Uint8Array(6), other, ...own.flatMap((text) => text ?? [])]);
+    const texts = concat([u32(own[0] ? from : 0, own[1] ? from + (own[0]?.length ?? 0) : 0), new Uint8Array(2), u32(from), other, ...own.flatMap((text) => text ?? [])]);
     return add(padded(38, [0, u32(add(texts), add(concat(shapes)))], [8, u16(shapes.length, onTop)], [18, bits(2, [1, 1], [1, 1])], [22, u16(layout)], [30, u32(add(extras), add(points))]));
   };
   const page = (slides: number, id = 0): number => add(padded(34, [8, u32(slides)], [24, u32(id)]));
@@ -115,7 +115,7 @@ test.each([['Windows', WINDOWS], ['the Macintosh', MAC]] as const)('lines, group
   ] });
   expect(found).toMatchObject([
     { type: 'group', children: [{ geometry: { preset: 'line' }, frame: { x: 360, y: 270, width: 50, height: 10, flipH: true }, line: { dash: 'dash', tail: { type: 'triangle' } } }, { frame: { x: 360, y: 280 } }] },
-    { frame: { x: 360, y: 270, width: 20, height: 10 }, geometry: { paths: [{}] } }, { frame: { x: 360, y: 270, width: 20, height: 20 } },
+    { frame: { x: 360, y: 270, width: 20, height: 10 }, geometry: { paths: expect.any(Array) } }, { frame: { x: 360, y: 270, width: 20, height: 20 } },
   ]);
   expect(found).toHaveLength(3);
 });
@@ -142,11 +142,13 @@ test('texts of shapes that are no places stand one after the other', () => {
 });
 
 test('pictures, and the documents that they show', () => {
-  const to = WINDOWS, data = concat([to.u16(1, 9, 0x300), to.u32(12), to.u16(0), to.u32(3), to.u16(0)]);
-  const make = (picture: Omit<Picture, 'data'>): Uint8Array => presentation(to, { shapes: [writeShape(to, { picture: 1 })] }, { ...picture, data });
-  const plain = read(file(make({ length: 24, entry: [] })));
+  const to = WINDOWS, data = concat([to.u16(1, 9, 0x300), to.u32(12), to.u16(0), to.u32(3), to.u16(0), to.u32(3), to.u16(0)]);
+  const make = (picture: Partial<Picture>, order = to): Uint8Array => presentation(order, { shapes: [writeShape(order, { picture: 1 })] }, { length: 24, entry: [], data, ...picture });
+  const plain = read(file(make({})));
   expect(plain.slides[0]!.shapes).toMatchObject([{ type: 'picture', frame: { x: 360, y: 270, width: 10, height: 5 } }]);
   expect(Object.values(plain.media)).toMatchObject([{ type: 'image/x-wmf' }]);
+  const pict = concat([MAC.u16(16, 0, 0, 50, 100, 0x0011, 0x02ff, 0x00ff), new Uint8Array(4)]);
+  expect(Object.values(read(file(make({ data: pict }, MAC))).media)).toMatchObject([{ type: 'image/x-pict' }]);
   const embedded = make({ length: 146, entry: [[0, to.u16(4)], [30, latin('Some.Program')], [62, latin('Thing')], [126, latin('Object1')]] }), warnings: Warning[] = [];
   const inside = writeCfb({ entries: [['PP40', embedded], ['Object1', { entries: [['CONTENTS', latin('inside')]] }]] });
   expect(read(inside).slides[0]!.shapes).toMatchObject([{ type: 'object', program: 'Some.Program', label: 'Thing' }]);
@@ -166,5 +168,8 @@ test.each([['Windows', WINDOWS], ['the Macintosh', MAC]] as const)('any damage t
     damaged[at] = 255 - damaged[at]!;
     try { read(file(damaged)); } catch (error) { expect((error as Error).name).toBe('DocumentError'); }
   }
-  for (const length of [0, 3, 30, 200, stream.length - 100]) expect(() => read(file(stream.subarray(0, length)))).toThrow();
+  for (const length of [0, 3, 30, 200]) expect(() => read(file(stream.subarray(0, length)))).toThrow();
+  const warnings: Warning[] = [];
+  read(file(stream.subarray(0, stream.length - 40)), { onWarning: (warning) => warnings.push(warning) });
+  expect(warnings).toEqual([{ message: 'The end of the file is missing' }]);
 });

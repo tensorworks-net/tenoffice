@@ -32,6 +32,7 @@ export function readPowerPoint4(stream: Uint8Array, warn: (warning: Warning) => 
   }
   const others = [DOCUMENT.handout, DOCUMENT.outline].map((at) => parts.take(document.u32(at))).map((page) => parts.part(parts.part(page.u32(PAGE.notes)).u32(SHEET.shapes)));
   if (others.some(({ length }) => length > 0)) warn({ message: 'What the masters of the handouts and of the outline show was not read' });
+  if (parts.isCut) warn({ message: 'The end of the file is missing' });
   const [page, notes] = [document.rect(DOCUMENT.slide), document.rect(DOCUMENT.notes)];
   return record(O.Document, NONE, [
     record(O.DocumentAtom, bytes('i4 i4 i4 i4', ...[page, notes].flatMap(({ left, top, right, bottom }) => [right - left, bottom - top]))),
@@ -173,8 +174,8 @@ function shapesOf(sheet: Part, shapes: Part, deck: Deck, kind: Kind): OldRecord[
     }));
     let text: OldRecord | undefined;
     if (bits(16, 1)) {
-      const isOwn = place === TITLE || place === BODY, from = isOwn && kind.texts[place] !== undefined ? texts.u32((place - 1) * 4) : places.text, read = from ? textAt(texts, from, kind.texts[place] ?? OTHER, deck.texts) : undefined;
-      if (from === places.text) places.text = read?.end ?? places.text;
+      const isOwn = place === TITLE || place === BODY, from = isOwn && kind.texts[place] !== undefined ? texts.u32((place - 1) * 4) : places.text < texts.u32(OTHERS_END) ? places.text : 0, read = from ? textAt(texts, from, kind.texts[place] ?? OTHER, deck.texts) : undefined;
+      if (from === places.text) places.text = read?.end ?? texts.length;
       text = read?.text;
     }
     const picture = bits(17, 1) ? shapes.u16(at + 28) : 0, more = [
@@ -212,4 +213,4 @@ function onItsSide({ left, top, right, bottom }: Rect): Rect {
   const [x, y, width, height] = [(left + right) / 2, (top + bottom) / 2, right - left, bottom - top];
   return { left: x - height / 2, right: x + height / 2, top: y - width / 2, bottom: y + width / 2 };
 }
-const QUARTER = 90 * 16, STEPS = 7, POINTS_HEAD = 12, FIRST_TEXT = 14;
+const QUARTER = 90 * 16, STEPS = 7, POINTS_HEAD = 12, FIRST_TEXT = 14, OTHERS_END = 10;

@@ -50,6 +50,7 @@ const SIGN = 0x0baddeed, TABLE_AT = 8, COUNT_AT = 12, DOCUMENT_AT = 22, ENTRY = 
 
 export class Parts {
   readonly document: Part;
+  isCut = false;                           // whether something lies beyond the end of the file
   readonly #all: Part;
   readonly #taken = new Set<number>();
 
@@ -63,8 +64,9 @@ export class Parts {
 
   // Empty if there is none of this number.
   part(number: number): Part {
-    const at = this.#all.u32(TABLE_AT) + number * ENTRY;
-    return number < this.#all.u16(COUNT_AT) ? this.#all.from(this.#all.u32(at + 4), this.#all.u32(at) & LENGTH) : this.#all.from(0, 0);
+    const at = this.#all.u32(TABLE_AT) + number * ENTRY, from = this.#all.u32(at + 4), length = number < this.#all.u16(COUNT_AT) ? this.#all.u32(at) & LENGTH : 0;
+    this.isCut ||= length > 0 && from + length > this.#all.length;
+    return this.#all.from(from, length);
   }
 
   // One that belongs to a single place. In a damaged file many may want the same, which could go on for hours.

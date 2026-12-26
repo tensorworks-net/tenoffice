@@ -3,6 +3,8 @@
 import { DocumentError, type Warning } from '../../../core/document/document.ts';
 import { ArtNumbers, ArtPictureStore } from '../../../core/ole/art/index.ts';
 import { patternBitmap } from '../../../core/ole/art/patterns.ts';
+import { isPict } from '../../../core/image/pict-header.ts';
+import { isWmf } from '../../../core/image/wmf-header.ts';
 import { findStorage, writeCfb, type CfbStorage } from '../../../core/package/cfb.ts';
 import { bytes, concat, recordAt, utf16, writeContainer, writeRecord, type OleRecord } from '../../../core/ole/records.ts';
 import { T } from '../names.ts';
@@ -143,7 +145,7 @@ function footersOf(page: OldRecord): Uint8Array[] {
 // ---- pictures ----
 
 type Picture = { readonly type: string; readonly data: Uint8Array };
-const PER_INCH = 576, PLACEABLE = 0x9ac6cdd7;
+const PER_INCH = 576, PLACEABLE = 0x9ac6cdd7, PICT_HEAD = 512; // which files have, of zeros
 
 // All are in one collection, and shapes give their number there. Where one was deleted there is something empty.
 function readCollection(collection: OldRecord | undefined): readonly (Picture | undefined)[] {
@@ -159,6 +161,7 @@ function readCollection(collection: OldRecord | undefined): readonly (Picture | 
 function metafile(holder: OldRecord): Picture | undefined {
   const atom = inside(holder, O.MetafileAtom), data = inside(holder, O.MetafileData)?.data;
   if (!atom || !data?.length) return undefined;
+  if (!isWmf(data) && isPict(data)) return { type: 'image/x-pict', data: concat([new Uint8Array(PICT_HEAD), data]) };
   const bounds = [4, 8, 12, 16].map((at) => Math.max(-32768, Math.min(32767, i32(atom, at)))), header = bytes('u4 u2 i2 i2 i2 i2 u2 u4', PLACEABLE, 0, ...bounds, PER_INCH, 0);
   let checksum = 0;
   for (let i = 0; i < header.length; i += 2) checksum ^= header[i]! | (header[i + 1]! << 8);
