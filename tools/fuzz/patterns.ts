@@ -80,16 +80,18 @@ function timeOf(pattern: RegExp, text: string): number {
 
 // How many milliseconds 3000 letters take, if that is more than in proportion to their number: 0 for most.
 export function slowness(pattern: RegExp, { before, again, after }: Attack): number {
-  const time = (size: number): number => {
-    const text = before + again.repeat(size) + after, first = timeOf(pattern, text);
-    return first < 3 ? first : Math.min(first, timeOf(pattern, text));   // the machine may have had something else to do
+  const time = (size: number, times = 2): number => {
+    const text = before + again.repeat(size) + after;
+    let least = timeOf(pattern, text);
+    for (let i = 1; i < times && least >= 3; i++) least = Math.min(least, timeOf(pattern, text));   // the machine may have had something else to do
+    return least;
   };
   for (const size of [14, 22, 34, 70, 200, 1000, 3000]) {
     const taken = time(size);
     if (taken < 3) continue;
     // What gives up after some hundred letters looks the same until there are more of them.
     const more = size < 200 ? Infinity : time(4 * size);
-    return more > 500 || time(16 * size) > 9 * more ? taken * (3000 / size) ** 2 : 0;
+    return more > 500 || time(16 * size, 5) > 9 * more ? taken * (3000 / size) ** 2 : 0;
   }
   return 0;
 }

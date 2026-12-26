@@ -25,6 +25,28 @@ test('dates and times', () => {
   expect(shown('2024-03-04', { locale: 'en-GB' })).toEqual([45355, '3/4/2024']);
 });
 
+test('dates whose year has one digit, in the order of the place', () => {
+  const day = (year: number, month: number, date: number) => Date.UTC(year, month - 1, date) / 86_400_000 + 25_569;
+  const value = (text: string, locale: string) => parseInput(text, { locale }).value;
+  for (const text of ['1/2/3', '1-2-3']) {
+    expect([text, value(text, 'en-US')]).toEqual([text, day(2003, 1, 2)]);
+    for (const locale of ['en-GB', 'de-DE', 'fr-FR', 'nl-NL']) expect([text, locale, value(text, locale)]).toEqual([text, locale, day(2003, 2, 1)]);
+    for (const locale of ['sv-SE', 'ja-JP']) expect([text, locale, value(text, locale)]).toEqual([text, locale, day(2001, 2, 3)]);
+  }
+  // With dots only where dates are written so: elsewhere it is the number of a version or a chapter.
+  for (const locale of ['de-DE', 'de-CH', 'fi-FI']) expect([locale, value('1.2.3', locale)]).toEqual([locale, day(2003, 2, 1)]);
+  for (const locale of ['en-US', 'en-GB', 'fr-FR', 'nl-NL']) expect([locale, value('1.2.3', locale)]).toEqual([locale, '1.2.3']);
+});
+
+test('a day and a month without a year, in the order of the place', () => {
+  const year = new Date().getFullYear(), day = (month: number, date: number, of = year) => Date.UTC(of, month - 1, date) / 86_400_000 + 25_569;
+  const value = (text: string, locale: string) => parseInput(text, { locale }).value;
+  expect([value('1/2', 'en-US'), value('1/2', 'en-GB'), value('1-2', 'nl-NL'), value('1/2', 'sv-SE')]).toEqual([day(1, 2), day(2, 1), day(2, 1), day(1, 2)]);
+  expect([value('1.2.', 'de-DE'), value('1.2', 'de-DE'), value('1.2', 'de-CH'), value('1.2', 'en-GB')]).toEqual([day(2, 1), day(2, 1), 1.2, 1.2]);
+  expect([value('5/13', 'en-GB'), value('5/2024', 'en-GB'), value('31/2', 'en-GB')]).toEqual([day(5, 1, 2013), day(5, 1, 2024), '31/2']);
+  expect([value('1 1/2', 'en-GB'), value('1.234', 'de-DE'), value('1,5', 'de-DE')]).toEqual([1.5, 1234, 1.5]);
+});
+
 test('numbers as other places write them', () => {
   expect(parseInput('1.234,5', { locale: 'de-DE' }).value).toBe(1234.5);
   expect(parseInput('1 234,5', { locale: 'fr-FR' }).value).toBe(1234.5);

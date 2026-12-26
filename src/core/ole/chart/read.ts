@@ -7,7 +7,7 @@ import type { Reader } from '../biff/bytes.ts';
 import { cellError, fromRk } from '../biff/values.ts';
 import { RECORD, type Records } from '../biff/records.ts';
 import type { Biff, TextFormat } from '../biff/text.ts';
-import { isBetween, readAxis, readCrossing, type AxisNeeds } from './axes.ts';
+import { inShares, isBetween, readAxis, readCrossing, type AxisNeeds } from './axes.ts';
 import { bandsOf, isLine, spellOut } from './automatic.ts';
 import { BOX, PARTS, placeAt, readLine, readLook, readPlotLayout, THIN, type FontList, type Place } from './looks.ts';
 import type { PlotSpace } from './moves.ts';
@@ -214,6 +214,7 @@ function toChart(
     if (title) titles.set(TITLE, title);
   }
 
+  const shared = new Set(plots.flatMap(({ plot }) => (plot.grouping === 'percentStacked' ? plot.axes ?? [] : [])));
   const settings = inside(root, C.ShtProps)?.data(), flags = settings?.u16() ?? 0;
   const blanks = (['gap', 'zero', 'span'] as const)[settings?.u8() ?? 0];
   const table = inside(root, C.Dat);
@@ -226,7 +227,7 @@ function toChart(
   const outer = inside(root, C.Frame), look = outer ? readLook(outer, needs, BOX) : NO_BOX;
   const style = newer && (newerProperties(root, newer).get(PROPERTIES.style) ?? newerProperties(whole, newer).get(PROPERTIES.style));
   return {
-    ...(style && { style }), plots: plots.map(({ plot }) => plot), series, axes: view.view || plots.some(({ plot }) => plot.axes) ? axes : [], area: look,
+    ...(style && { style }), plots: plots.map(({ plot }) => plot), series, axes: view.view || plots.some(({ plot }) => plot.axes) ? axes.map((axis) => (shared.has(axis.id) ? inShares(axis) : axis)) : [], area: look,
     ...((plotLook || layout) && { plotArea: { ...plotLook, ...(layout && { layout }) } }),
     ...(title ? { title } : { noAutoTitle: true }),
     ...(legend && { legend: { ...readLegend(legend, needs), ...entriesOf(allInside(root, C.Series), needs) } }),

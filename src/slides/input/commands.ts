@@ -1,5 +1,6 @@
 // What keys, typing, the pointer and the clipboard do to a presentation, as commands without a browser in them.
 import { chain, type Path } from '../../core/document/op.ts';
+import type { PartEditing } from '../../core/chart/edit/pointer/index.ts';
 import { drawingsIn, nextDrawing } from '../../core/drawing/edit/keys.ts';
 import { group, ungroup } from '../../core/drawing/edit/lists.ts';
 import { drawingAt, type DrawingSelection } from '../../core/drawing/edit/places.ts';
@@ -7,6 +8,8 @@ import { pressDrawings, turnDrawings } from '../../core/drawing/edit/press.ts';
 import type { SnapOptions } from '../../core/drawing/edit/snap.ts';
 import { cellPath } from '../../core/drawing/edit/table.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
+import type { DiagramFrame, Drawing } from '../../core/drawing/model.ts';
+import { asGroup } from '../../core/drawing/paint/drawing.ts';
 import { PIXELS_PER_POINT } from '../../core/paint/show.ts';
 import { caret, deleteSelection, isCaret, selectAll, selectOf, typeText, type TextSelection } from '../../core/text/edit/index.ts';
 import { fieldOf, isMac, typeOver, type Commands, type EditorInputOptions, type Input, type KeyPress, type Press } from '../../core/text/edit/input/index.ts';
@@ -14,6 +17,7 @@ import { onSlides, sheetAt, TEXT, textsOfDrawings } from '../edit/context.ts';
 import { duplicateDrawings, removeDrawings } from '../edit/drawings.ts';
 import { inputRule, type InputRule } from '../edit/input-rules.ts';
 import { onTexts, openText } from '../edit/text.ts';
+import { chartEnvironmentFor, environmentFor } from '../layout/environment.ts';
 import { lineEdges, lineStarts, type SlideEnvironment } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
 import { laid, moveTo, type SlideView } from './moving.ts';
@@ -39,13 +43,14 @@ export class Desk {
   readonly pointer: SlidePointer;
   diagrams: Diagrams | undefined;
   clipboard: typeof import('./clipboard.ts') | undefined;
+  #charts: typeof import('./chart.ts') | undefined;
   #diagrams: Promise<void> | undefined;
   #clipboard: Promise<typeof import('./clipboard.ts')> | undefined;
 
   constructor(options: SlideInputOptions) {
     this.#options = options;
     const { editor, zoom = () => PIXELS_PER_POINT, snap } = options;
-    this.pointer = new SlidePointer({ editor, zoom, view: (document) => this.view(document), ...(snap && { snap }) });
+    this.pointer = new SlidePointer({ editor, zoom, view: (document) => this.view(document), parts: () => this.#newParts(), ...(snap && { snap }) });
   }
 
   view(document: Presentation): SlideView | undefined {
@@ -63,6 +68,15 @@ export class Desk {
       this.#clipboard = undefined;
       throw problem;
     }));
+  }
+  loadCharts(): Promise<void> {
+    return this.#charts ? Promise.resolve() : import('./chart.ts').then((all) => { this.#charts = all; }).catch(() => {});
+  }
+  #newParts(): PartEditing | undefined {
+    return this.#charts && new this.#charts.PartEditing(() => {
+      const { sheet, environment } = this.view(this.#options.editor.document)!;
+      return chartEnvironmentFor(sheet, environment);
+    });
   }
   loadDiagrams(): Promise<void> {
     return (this.#diagrams ??= import('./diagram.ts').then((all) => { this.diagrams = all; }).catch(() => { this.#diagrams = undefined; }));
@@ -95,6 +109,7 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
       const view = desk.view(document), drawn = drawnIn(document, selection);
       if (view && hasDiagram(document, desk.list()!)) void desk.loadDiagrams();
       if (!isText(selection) ? !isDrawn(selection) || drawn.drawings.length : !isCaret(selection)) desk.loadClipboard().catch(() => {});
+      if (isDrawn(selection) && pointer.chart(document, selection)) void desk.loadCharts();
       if (!isText(selection) || areCells(selection)) return NO_TEXT;
       const linesOf = (path: Path, from: number, to: number): readonly number[] => (view ? lineStarts(view.sheet, path, from, to, view.environment) : []);
       const isShownAsIs = view && laid(view, selection.focus).path === selection.focus.path; // but in a diagram
@@ -107,6 +122,8 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
     },
     typed: (document, selection) => (isText(selection) && isCaret(selection) ? inputRule(document, selection, contextOf(document, selection), rules) : undefined),
     input(document, selection, input) {
+      const made = input.does === 'enter' ? pointer.finish(document, selection) : undefined;
+      if (made) return made;
       if (!isText(selection)) return isDrawn(selection) ? inputDrawn(document, selection, input) : undefined;
       const context = contextOf(document, selection);
       if (input.does !== 'delete' || input.unit !== 'line' || !isCaret(selection)) return doInput(document, selection, input, context, desk.diagrams);
@@ -120,12 +137,20 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
     },
     press(document, selection, press) {
       if (press.does === 'escape' && pointer.cancel()) return to({ ...selection });
+      const made = press.does === 'enter' ? pointer.finish(document, selection) : undefined;
+      if (made) return made;
       return isText(selection) ? pressText(document, selection, press) : isDrawn(selection) ? pressDrawn(document, selection, press) : undefined;
     },
     point: (document, selection, pressed) => pointer.point(document, selection, pressed, pointAt(pressed.event)),
     copy: (document, selection) => desk.clipboard?.copied(document, selection, desk.view(document)!.environment, editor),
     paste: async (clipboard, files) => (await desk.loadClipboard()).pasted(clipboard, files, () => desk.list(), editor),
   };
+
+  // A diagram that has been edited is drawn anew, and becomes the shapes that one sees.
+  function shownBy(document: Presentation, diagram: DiagramFrame): readonly Drawing[] {
+    const view = desk.view(document);
+    return view ? asGroup(diagram, environmentFor(view.sheet, view.environment)).children : [];
+  }
 
   function optionsOf(document: Presentation) { return onSlides(document, desk.view(document)?.environment.presets); }
 
@@ -158,7 +183,8 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
   // ---- drawings ----
 
   function pressDrawn(document: Presentation, selection: DrawingSelection, press: Press): PresentationEdit {
-    const all = drawingsIn(document, desk.list() ?? []), isNone = !selection.drawings.length;
+    const all = drawingsIn(document, desk.list() ?? []), isNone = !selection.drawings.length, inChart = pointer.pressChart(document, selection, press);
+    if (inChart) return inChart;
     switch (press.does) {
       case 'delete': return isNone ? undefined : removeDrawings(document, selection);
       case 'enter': return open(document, selection);
@@ -175,7 +201,8 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
     if (!selection.drawings.length) return undefined;
     switch (input.does) {
       case 'enter': case 'lineBreak': return pressDrawn(document, selection, { does: 'edit' });
-      case 'delete': case 'cut': return removeDrawings(document, selection);
+      case 'delete': return pressDrawn(document, selection, { does: 'delete', back: true });
+      case 'cut': return removeDrawings(document, selection);
       default: return { ops: onTexts(document, textsOfDrawings(document, selection), (text, context) => format(document, text, input, context) ?? { ops: [] }), selection };
     }
   }
@@ -185,7 +212,7 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
     if (altKey || !(isMac() ? metaKey && !ctrlKey : ctrlKey && !metaKey)) return undefined;
     const letter = key.toLowerCase();
     if (letter === 'd' && !shiftKey) return duplicateDrawings(document, selection);
-    return letter === 'g' ? (shiftKey ? ungroup(document, selection) : group(document, selection, optionsOf(document))) : undefined;
+    return letter === 'g' ? (shiftKey ? ungroup(document, selection, { shapesOf: (diagram) => shownBy(document, diagram) }) : group(document, selection, optionsOf(document))) : undefined;
   }
 }
 

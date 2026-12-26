@@ -18,10 +18,11 @@ test('reads dates and times', () => {
   const cases: Record<string, unknown> = {
     '3/14/2024': [45365, 'm/d/yyyy'], '2024-03-14': [45365, 'm/d/yyyy'], '14-Mar-2024': [45365, 'd-mmm-yy'], 'March 14, 2024': [45365, 'd-mmm-yy'], 'Mar 2024': [45352, 'mmm-yy'], '3/14/29': [47191, 'm/d/yyyy'], '3/14/30': [11031, 'm/d/yyyy'],
     '1:30': [0.0625, 'h:mm'], '1:30 PM': [0.5625, 'h:mm AM/PM'], '30:00': [1.25, '[h]:mm:ss'], '3/14/2024 6:00': [45365.25, 'm/d/yyyy h:mm'], '2/29/1900': [60, 'm/d/yyyy'],
+    '1/2/3': [37623, 'm/d/yyyy'], '1-2-3': [37623, 'm/d/yyyy'], '1/2/0': [36527, 'm/d/yyyy'], '1/2/9': [39815, 'm/d/yyyy'], '1-Mar-5': [38412, 'd-mmm-yy'],
   };
   for (const [text, expected] of Object.entries(cases)) expect([text, read(text)]).toEqual([text, expected]);
 });
 
 test('leaves text alone', () => {
-  for (const text of ['', ' ', 'abc', '1 2', '1,23', '2/30/2024', '13/13/2024', '1:75', '1-2-3-4', '(5', '1/0', '5 apples', '--5', '$', '%', 'Marching 5']) expect([text, readNumber(text)]).toEqual([text, undefined]);
+  for (const text of ['', ' ', 'abc', '1 2', '1,23', '2/30/2024', '13/13/2024', '1:75', '1-2-3-4', '1/2/103', '1.2.3', '(5', '1/0', '5 apples', '--5', '$', '%', 'Marching 5']) expect([text, readNumber(text)]).toEqual([text, undefined]);
 });

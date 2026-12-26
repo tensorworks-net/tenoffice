@@ -20,7 +20,9 @@ type DrawingEdit = Edit<DrawingSelection>;
 export type Tool = { readonly stays?: boolean } & ( // for more than one
   | { readonly line: Parameters<typeof line>[2] } // its ends hold on to shapes: { preset: 'bentConnector3', arrow: 'end' }
   | { readonly make: (frame: Rect, isClick: boolean) => NewDrawing; readonly size?: Point } // the size that a click gives; an inch
-  | { readonly trace: (way: readonly Point[]) => NewDrawing | undefined } // of the way that the hand went: `scribble` in modes/
+  // Of the way that the hand went, `scribble` in modes/, or, with `clicks`, of the points that were clicked one after the other,
+  // `pointByPoint`, until one is the first again, or the last once more, or `finish`.
+  | { readonly trace: (way: readonly Point[]) => NewDrawing | undefined; readonly clicks?: boolean }
 );
 
 export type Taken = Grip
@@ -134,7 +136,7 @@ const degreesTo = (from: Point, to: Point): number => { const [x, y] = minus(to,
 // ---- lines ----
 
 // The same way from a place, but in steps of an angle.
-function inSteps(from: Point, to: Point): Point {
+export function inSteps(from: Point, to: Point): Point {
   const angle = (toStep(degreesTo(from, to)) * Math.PI) / 180, length = distance(from, to);
   return [from[0] + length * Math.cos(angle), from[1] + length * Math.sin(angle)];
 }

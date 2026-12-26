@@ -2,6 +2,7 @@
 // object, which is how it is known that a drawing painted before still looks the same.
 import type { Color } from '../../core/color.ts';
 import { sizeOf } from '../../core/drawing/edit/media.ts';
+import type { ChartEnvironment } from '../../core/chart/paint/environment.ts';
 import type { Drawing, Fill, TextField } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { paintingWith } from '../../core/drawing/paint/load.ts';
@@ -21,7 +22,7 @@ export interface SlideEnvironment extends PageEnvironment {
   readonly prompts?: boolean;                     // for editing: empty placeholders say what they are for
 }
 
-const environments = new Memory<DrawingEnvironment>();
+const environments = new Memory<DrawingEnvironment>(), CHARTS = { transparentCharts: true };
 
 // `number` is the slide's, for the drawings that show it.
 export function environmentFor(sheet: Sheet, environment: SlideEnvironment, number?: number): DrawingEnvironment {
@@ -32,7 +33,7 @@ export function environmentFor(sheet: Sheet, environment: SlideEnvironment, numb
     const { fonts, hyphenate, now } = environment, fill = background && backgroundFill(background, theme);
     const own: DrawingEnvironment = {
       fonts, theme, colors: { theme: theme.colors, map: colorMap }, images: environment.images ?? ((id) => sizeOf(entryOf(media, id))), ...(hyphenate && { hyphenate }),
-      ...paintingWith(environment, media, { transparentCharts: true }),
+      ...paintingWith(environment, media, CHARTS),
       ...(paragraphSpace && { paragraphSpace }),
       ...(fill && { background: { fill, box: { x: 0, y: 0, width, height } } }),
       tableStyle: (id) => entryOf(tableStyles, id),
@@ -43,6 +44,10 @@ export function environmentFor(sheet: Sheet, environment: SlideEnvironment, numb
     return own;
   });
 }
+
+// What charts are painted in, for who looks for their parts. The same object as long as the other is.
+export const chartEnvironmentFor = (sheet: Sheet, environment: SlideEnvironment): ChartEnvironment => withCharts(environmentFor(sheet, environment));
+const withCharts = remember((environment: DrawingEnvironment): ChartEnvironment => ({ ...environment, ...CHARTS }));
 
 export const sizeOfSheet = ({ presentation, notesMaster }: Sheet): { readonly width: number; readonly height: number } =>
   (notesMaster ? { width: presentation.notesWidth ?? 540, height: presentation.notesHeight ?? 720 } : presentation);

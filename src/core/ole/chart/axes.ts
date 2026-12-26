@@ -98,6 +98,13 @@ function readValues(node: Node, newer: ReadonlyMap<number, number>): Partial<Axi
   };
 }
 
+// Along an axis of shares Excel counts from 0 to 1, and Microsoft Graph in percent.
+const MOST_OF_EXCEL = 2;
+export function inShares(axis: Axis): Axis {
+  const { min, max, majorUnit, minorUnit } = axis, set = Object.entries({ min, max, majorUnit, minorUnit }).filter((one): one is [string, number] => one[1] !== undefined);
+  return axis.type === 'value' && set.some(([, value]) => Math.abs(value) > MOST_OF_EXCEL) ? { ...axis, ...Object.fromEntries(set.map(([name, value]) => [name, value / 100])) } : axis;
+}
+
 // Where dates are placed by month or year, they are the number of these since January of 1900.
 const DAY = 86_400_000, UNIX_EPOCH = 25_569;
 export const dateOf = (count: number, unit: TimeUnit = 'days'): number =>

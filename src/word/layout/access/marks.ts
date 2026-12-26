@@ -42,7 +42,7 @@ export function marksOf(paragraph: Paragraph, start: number, pairs: readonly Pai
     const to = Math.min(letters.length, pair.end - start + 1);
     const node = nodeOf(pair.embed as WordEmbed, letters, from, to, context);
     // A comment on nothing is on the word before it, for something has to say that it is there.
-    if (node.role === 'marked' && pair.start === pair.end) from = Math.max(0, letters.slice(0, from).search(/\S+\s*$/));
+    if (node.role === 'marked' && pair.start === pair.end) from = Math.max(0, letters.slice(0, from).search(/(?<!\S)\S+\s*$/));
     if (to > from) marks.push({ from, to, node });
   }
   return marks.sort((a, b) => a.from - b.from || b.to - a.to);
@@ -69,9 +69,9 @@ function fieldNode({ type, name, enabled, checked, default: usual }: FormField, 
 
 // What a field is called by the text beside it: after a box to tick, before all others, up to the next field.
 function labelBeside(letters: string, from: number, to: number, isBox: boolean): string {
-  const clean = (text: string): string => inShort(text.replace(/[\u2060\ufffc\t]+/g, ' ').replace(/[:_.…\s]+$/, ''));
+  const clean = (text: string): string => inShort(text.replace(/[\u2060\ufffc\t]+/g, ' ').replace(/(?<![:_.…\s])[:_.…\s]+$/, ''));
   const after = clean(/^[\u2060\s]*([^\t\ufffc\v\u2610-\u2612]*)/.exec(letters.slice(to))?.[1] ?? '');
-  const before = clean(/([^\t\ufffc\v]*)$/.exec(letters.slice(0, from).replace(/[\t\u2060\s]+$/, ''))?.[1] ?? '');
+  const before = clean(/([^\t\ufffc\v]*)$/.exec(letters.slice(0, from).replace(/(?<![\t\u2060\s])[\t\u2060\s]+$/, ''))?.[1] ?? '');
   return isBox ? after || before : before;
 }
 

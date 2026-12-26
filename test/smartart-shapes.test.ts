@@ -1,6 +1,7 @@
 // What is changed on the shapes that SmartArt is drawn as, and not on what it says, is still there after saving, in each of
 // Office's formats: by a program that goes through all texts, or all shapes, of a document.
 import { describe, expect, test } from 'vitest';
+import type { Format } from '../src/core/document/document.ts';
 import { applyAll, get, type Op, type Path } from '../src/core/document/op.ts';
 import { drawnShapes } from '../src/core/drawing/diagram-shapes.ts';
 import { insertDiagram, removePoints, selectPoints } from '../src/core/drawing/edit/diagram/index.ts';
@@ -18,7 +19,7 @@ import type { InlineDrawing } from '../src/word/model.ts';
 const list = { ...createDocument(), drawings: [] as Drawing[] }, points = ['One', 'Two', 'Three'].map((text) => ({ id: `{${text}}`, level: 0, text: richText(text) }));
 const { drawings: [drawing], media } = applyAll(list, insertDiagram(list, ['drawings'], { x: 0, y: 0, width: 400, height: 200 }, { layout: 'process1' }, points).ops) as typeof list;
 
-type AnyFormat = { read?: (data: Uint8Array) => Promise<unknown>; write?: (document: never) => Promise<Uint8Array> };
+type AnyFormat = Pick<Format<never>, 'read' | 'write'>;
 const inWorkbook = { ...createWorkbook({ sheets: [createSheet('1', 'Sheet1', undefined, { drawings: [{ anchor: { from: { cell: 'B2', dx: 0, dy: 0 }, width: 400, height: 200 }, drawing: drawing! }] })] }), media };
 const FORMATS: readonly (readonly [name: string, format: AnyFormat, path: Path, document: object])[] = [
   ['docx', docx, ['body', 'blocks', 0, 'content', 0, 'embed', 'drawing'], { ...createDocument(richText([paragraph([embedded({ type: 'drawing', drawing } as InlineDrawing)])])), media }],

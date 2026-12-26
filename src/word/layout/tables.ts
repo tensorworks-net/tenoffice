@@ -222,7 +222,7 @@ class TableFlow {
   #cell(row: number, cell: number, height: number, at: Cursor | undefined, strict = false): Flowed {
     const { context, facts, measured } = this.#room, { vertical, story } = this.#format.rows[row]!.cells[cell]!;
     return layStory({ context, facts, x: 0, y: 0, width: textWidth(context, this.#format, this.#grid, row, cell, facts, measured.rows),
-      height, spaceAbove: !at, isCell: true, holdsFloats: true, ...(strict && { occupied: true }), ...(vertical && { vertical }) }, story, at);
+      height, spaceAbove: !at, isCell: true, holdsFloats: true, ...(strict && { occupied: true, isParted: true }), ...(vertical && { vertical }) }, story, at);
   }
 
   // Of a cell whose text has ended on an earlier page.

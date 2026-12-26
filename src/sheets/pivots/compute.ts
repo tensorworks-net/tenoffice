@@ -1,4 +1,5 @@
 // Works out a pivot table from its data: which lines its rows and columns are, and the number where two of them meet.
+import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { PivotCache, PivotDataField, PivotField, PivotFunction, PivotLine, PivotTable, PivotValue, Scalar } from '../model.ts';
 import { calculatedField, type CalculateFormula, withCalculatedItems } from './calculated.ts';
 import { axesOf, captionOf, settingsOf, USUAL } from './fields.ts';
@@ -8,7 +9,7 @@ import { ItemsOfFields, orderOf } from './items.ts';
 import { sharesOf } from './shares.ts';
 import type { PivotData } from './source.ts';
 import { Total } from './totals.ts';
-import { PivotTree, type Level } from './tree.ts';
+import { PivotTooLarge, PivotTree, type Level } from './tree.ts';
 import { compareItems, itemKey, VALUES } from './values.ts';
 
 export interface PivotContext extends GroupOptions {
@@ -27,6 +28,9 @@ export interface PivotResult {
   readonly columns: readonly Line[];
   value(row: Line, column: Line): Scalar | undefined;
 }
+
+const MOST_CELLS = 20_000_000;             // that a table may have: a sheet has room for more, but no memory does
+
 export function computePivot(pivot: PivotTable, cache: PivotCache, given: PivotData, context: PivotContext = {}): PivotResult {
   const { fields } = cache, { calculate } = context;
   const { dataFields = [], pageFields = [], options = {} } = pivot, axes = axesOf(pivot), byLists = options.listOrder !== false;
@@ -154,6 +158,7 @@ export function computePivot(pivot: PivotTable, cache: PivotCache, given: PivotD
   // ---- lines ----
 
   const linesOf = (axis: readonly number[], tree: PivotTree, isRows: boolean): Line[] => {
+    const most = isRows ? MAX_ROWS : MAX_COLUMNS;
     const names = axis.indexOf(VALUES), own = axis.filter((field) => field !== VALUES), lines: Line[] = [];
     const itemsAt = (node: number): PivotValue[] => tree.path(node).map((item, level) => items.of(own[level]!).items[item]!);
     const line = (node: number, data: number | undefined, more?: Partial<PivotLine>, isEmpty = false): void => {
@@ -189,6 +194,7 @@ export function computePivot(pivot: PivotTable, cache: PivotCache, given: PivotD
           }
         }
         if (own.blankLine && !isInner) lines.push({ node: child, line: { kind: 'blank' }, isEmpty: true });
+        if (lines.length > most) throw new PivotTooLarge();
       }
     };
     if (axis.length) emit(0, 0, undefined);
@@ -199,6 +205,7 @@ export function computePivot(pivot: PivotTable, cache: PivotCache, given: PivotD
     return lines;
   };
   const down = linesOf(axes.rows, rows, true), across = linesOf(axes.columns, columns, false);
+  if (down.length * across.length > MOST_CELLS) throw new PivotTooLarge();
   const shares = sharesOf({ axes, trees: { rows, columns }, dataFields, items: (field) => items.of(field).items, plain });
   return {
     rows: down, columns: across,

@@ -1,17 +1,21 @@
 import { describe, expect, test } from 'vitest';
-import type { Drawing, Group, Shape, TableFrame } from '../../core/drawing/model.ts';
+import { newChart, setLegend, type ChartSelection } from '../../core/chart/edit/index.ts';
+import { layoutChart } from '../../core/chart/paint/index.ts';
+import type { ChartFrame, Drawing, Group, Shape, TableFrame } from '../../core/drawing/model.ts';
 import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { insertDiagram, pointsOfText } from '../../core/drawing/edit/diagram/index.ts';
 import { insertRows, move, shape, table, textBox } from '../../core/drawing/edit/index.ts';
+import { pointByPoint } from '../../core/drawing/edit/pointer/modes/index.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
 import { painters } from '../../core/drawing/paint/testing.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { encodePng } from '../../core/image/png.ts';
 import { typeText, caret as caretAt } from '../../core/text/edit/index.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
-import { isParagraph, paragraph, richText, run } from '../../core/text/text.ts';
+import { isParagraph, paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import { toggleText } from '../edit/text.ts';
+import { chartEnvironmentFor } from '../layout/environment.ts';
 import { caretAt as placeOf, loadPainters, type SlideEnvironment } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
 import { sheetAt } from '../resolve/index.ts';
@@ -327,6 +331,66 @@ test('one writes in a diagram as it is shown', async () => {
   expect(me.selected).toBe('0.content.points.2: 0');
   me.input({ does: 'delete', unit: 'letter', direction: -1 });
   expect(me.selected).toBe('0.content.points.1: 1');
+  me.press({ does: 'escape' });
+  expect(me.key('g', { ctrlKey: true, shiftKey: true })).toBe(true);
+  const [made] = me.document.slides[0]!.shapes as readonly Group[];
+  expect([made!.type, made!.children.map((child) => (child.type === 'shape' && child.text ? plainText(child.text).trim() : '')).filter(Boolean)]).toEqual(['group', ['one', 'two']]);
+});
+
+describe('in a chart', () => {
+  const start = async (): Promise<Person> => {
+    const frame = { x: 100, y: 100, width: 400, height: 300 }, me = at(on({ type: 'chart', id: 'c', frame, chart: newChart('column') }, box('2', 600, 100, 'one two')));
+    me.click([300, 150]);
+    me.commands.field(me.document, me.selection);
+    await me.desk.loadCharts();
+    return me;
+  };
+  const chart = (me: Person): ChartSelection | undefined => me.desk.pointer.chart(me.document, me.selection);
+  const legendOf = (me: Person): Point => {
+    const { sheet } = me.desk.view(me.document)!, { x, y, width, height } = layoutChart((me.document.slides[0]!.shapes[0] as ChartFrame).chart, 400, 300, chartEnvironmentFor(sheet, environment)).legend!;
+    return [100 + x + width / 2, 100 + y + height / 2];
+  };
+
+  test('its parts are clicked, changed by buttons, and taken away', async () => {
+    const me = await start();
+    expect(chart(me)).toEqual({ path: ['slides', 0, 'shapes', 0] });
+    me.click(legendOf(me));
+    expect([chart(me)!.element, me.selected]).toEqual([{ element: 'legend' }, '0']);
+    me.done(me.desk.pointer.onChart(me.document, me.selection, (document, selection) => setLegend(document, selection, 'top')));
+    expect([(me.document.slides[0]!.shapes[0] as ChartFrame).chart.legend!.position, chart(me)!.element]).toEqual(['top', { element: 'legend' }]);
+    me.input({ does: 'delete', unit: 'letter', direction: 1 });
+    expect([(me.document.slides[0]!.shapes[0] as ChartFrame).chart.legend, me.document.slides[0]!.shapes.length]).toEqual([undefined, 2]);
+    me.input({ does: 'delete', unit: 'letter', direction: 1 });
+    expect(me.document.slides[0]!.shapes.length).toBe(1);
+  });
+
+  test('Escape leads out of it, and beside it one goes on as ever', async () => {
+    const me = await start(), at = legendOf(me);
+    me.click(at);
+    me.press({ does: 'escape' });
+    expect([chart(me), me.selected]).toEqual([{ path: ['slides', 0, 'shapes', 0] }, '0']);
+    me.press({ does: 'escape' });
+    expect(me.selected).toBe('');
+    me.click(at);
+    expect(chart(me)).toEqual({ path: ['slides', 0, 'shapes', 0] });
+    me.click(letter(me, [1], 3));
+    expect([me.selected, chart(me)]).toEqual(['1: 3', undefined]);
+    const release = (me.click(at), me.click(at), me.hold([at, [at[0], at[1] - 50]]));
+    expect(me.shown).not.toBe(me.document);
+    me.press({ does: 'escape' });
+    release();
+    expect([me.shown, chart(me)!.element]).toEqual([me.document, { element: 'legend' }]);
+  });
+});
+
+test('a line goes from click to click until Enter', () => {
+  const me = at(on(box('2', 100, 100, 'one')));
+  me.press({ does: 'escape' });
+  me.desk.pointer.drawings.draw(pointByPoint());
+  for (const point of [[300, 300], [400, 300], [400, 400]] as const) me.click(point);
+  expect([me.document.slides[0]!.shapes.length, me.shown.slides[0]!.shapes.length]).toEqual([1, 2]);
+  me.input({ does: 'enter' });
+  expect([me.selected, me.document.slides[0]!.shapes[1]!.frame]).toMatchObject(['1', { x: 300, y: 300, width: 100, height: 100 }]);
 });
 
 describe('the clipboard', () => {

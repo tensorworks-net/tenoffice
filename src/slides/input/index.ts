@@ -17,22 +17,23 @@
 // What is selected is text (`isText`) or drawings (`isDrawn`), or none of them: { drawings: [] }. Commands for buttons are made to
 // work on either by `onText`, `onDrawn` and `onCells`: `input.run(onDrawn((document, selection) => setLook(document, selection, …)))`.
 // What has to follow a change, such as text that is fitted anew, is added to each of them. For the list of the slides beside it there is overview/.
+import type { ChartSelection } from '../../core/chart/edit/context.ts';
 import type { DrawingPointer, GripLook } from '../../core/drawing/edit/pointer/index.ts';
 import type { Editor } from '../../core/edit/editor.ts';
 import type { Scene } from '../../core/paint/scene.ts';
-import { EditorInput } from '../../core/text/edit/input/index.ts';
+import { EditorInput, type Command } from '../../core/text/edit/input/index.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
 import { settled } from '../edit/settle.ts';
 import { fitting, type SlideCaret } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
 import { Desk, slideCommands, type SlideInputOptions } from './commands.ts';
 import { caretOf } from './moving.ts';
-import type { SlideShown } from './pointer.ts';
+import type { ChartCommand, SlideShown } from './pointer.ts';
 import { isText, type PresentationSelection } from './selection.ts';
 
 export type { SlideInputOptions } from './commands.ts';
 export { caretOf, moveTo, selectedRects, type Moved, type SlideView } from './moving.ts';
-export type { SlideShown } from './pointer.ts';
+export type { ChartCommand, SlideShown } from './pointer.ts';
 export { areCells, cellsOf, drawnIn, isDrawn, isText, onCells, onDrawn, onText, type PresentationSelection } from './selection.ts';
 
 const NOTHING: PresentationSelection = { drawings: [] };
@@ -79,6 +80,16 @@ export class SlideInput extends EditorInput<Presentation, PresentationSelection>
 
   // For CSS, over a point of the slide. Undefined: over nothing.
   cursor(at: Point): string | undefined { return this.#desk.pointer.cursor(this.#editor.document, this.#editor.selection, at); }
+
+  // The chart that is selected, with the part of it that was clicked, if one was: `{ path, element }`, as core/chart/edit wants it.
+  get chart(): ChartSelection | undefined {
+    const { document, selection } = this.#editor;
+    return selection && this.#desk.pointer.chart(document, selection);
+  }
+  // Commands for buttons on that: `input.run(input.onChart((document, chart) => setLegend(document, chart, { position: 'right' })))`.
+  onChart(command: ChartCommand): Command<Presentation, PresentationSelection> {
+    return (document, selection) => this.#desk.pointer.onChart(document, selection, command);
+  }
 
   // `input.drawings().draw(tool)`: the next drag draws something new. `….edit(mode)`: the points of a shape, or the crop of a picture.
   drawings(): DrawingPointer<Presentation> { return this.#desk.pointer.drawings; }

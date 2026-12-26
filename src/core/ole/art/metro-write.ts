@@ -5,6 +5,7 @@ import type { Drawing } from '../../drawing/model.ts';
 import * as charts from '../../chart/chartml/part.ts';
 import { MediaWriter, type WriteContext } from '../../drawing/ooxml/context.ts';
 import { writeDrawing } from '../../drawing/ooxml/drawing.ts';
+import { entryOf } from '../../entries.ts';
 import { Package } from '../../package/opc.ts';
 import { elements, writeXml, xml, type XmlElement } from '../../package/xml.ts';
 import { localName } from '../../drawing/ooxml/values.ts';
@@ -42,7 +43,7 @@ export interface SmallPackage {
 // A package for one part and what it needs: the opposite of `openPart`.
 export function writePart({ part, type, relationship, uri }: SmallPackage, media: Readonly<Record<string, Media>>, write: (context: WriteContext) => XmlElement): Uint8Array {
   const target = new Package(), root = /^\/\w+(?=\/)/.exec(part)?.[0] ?? '/media';
-  const beside = TYPES[relationship], content = write({ package: target, source: part, media: new MediaWriter(target, media, root), charts });
+  const beside = entryOf(TYPES, relationship), content = write({ package: target, source: part, media: new MediaWriter(target, media, root), charts });
   target.set(part, beside ? `application/vnd.ms-office.${beside}+xml` : type ?? 'application/xml', new TextEncoder().encode(writeXml(content)));
   target.relate('', relationship, part, uri === undefined ? {} : { uri });
   if (beside) {

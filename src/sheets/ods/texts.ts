@@ -6,7 +6,7 @@ import { readCharacter } from '../../core/odf/character.ts';
 import type { OdfStyles } from '../../core/odf/styles.ts';
 import { amount } from '../../core/odf/values.ts';
 import { equal } from '../../core/equal.ts';
-import { isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
+import { isElement, own, textContent, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import type { Inline, RichText } from '../../core/text/text.ts';
 import type { CellFont } from '../model.ts';
@@ -14,7 +14,7 @@ import { richOf } from '../xlsx/strings.ts';
 import { cellFont } from './formats.ts';
 
 const NONE: CharacterProps = {};
-const MOST_SPACES = 32_767;
+const MOST_SPACES = 32_767, MOST_KNOWN = 2 ** 16;
 
 export interface CellText {
   readonly value: string | RichText;
@@ -24,9 +24,19 @@ export interface CellText {
 export class TextReader {
   readonly #styles: OdfStyles;
   readonly #spans = new Map<string, CharacterProps>();
+  readonly #known = new Map<string, string>();
 
   constructor(styles: OdfStyles) {
     this.#styles = styles;
+  }
+
+  // A text for keeping, which does not hold on to the file that it was cut out of. Many are in a lot of cells.
+  keep(text: string): string {
+    const known = this.#known.get(text);
+    if (known !== undefined) return known;
+    const copy = own(text);
+    if (this.#known.size < MOST_KNOWN) this.#known.set(copy, copy);
+    return copy;
   }
 
   // Of the paragraphs in an element; `font` is that of the cell.
@@ -38,7 +48,7 @@ export class TextReader {
     let paragraphs = 0;
     const visit = (node: XmlElement, props: CharacterProps): void => {
       for (const inner of node.children) {
-        if (typeof inner === 'string') { runs.push({ text: clean(inner), props }); continue; }
+        if (typeof inner === 'string') { runs.push({ text: this.keep(clean(inner)), props }); continue; }
         if (!isElement(inner)) continue;
         const { name, attributes } = inner;
         if (name === 'text:s') runs.push({ text: ' '.repeat(amount(attributes['text:c'], MOST_SPACES) ?? 1), props });
@@ -46,7 +56,7 @@ export class TextReader {
         else if (name === 'text:line-break') runs.push({ text: '\n', props });
         else if (name === 'text:span') visit(inner, this.#span(attributes['text:style-name'], props, font));
         else if (name === 'text:a') {
-          links.push({ href: attributes['xlink:href'] ?? '', ...(attributes['office:title'] && { title: attributes['office:title'] }) });
+          links.push({ href: own(attributes['xlink:href'] ?? ''), ...(attributes['office:title'] && { title: own(attributes['office:title']) }) });
           visit(inner, props);
         } else if (name === 'text:ruby') { for (const base of inner.children) if (isElement(base) && base.name === 'text:ruby-base') visit(base, props); }
         else if (!/^(office:annotation|draw:|dr3d:|text:note$)/.test(name)) visit(inner, props);

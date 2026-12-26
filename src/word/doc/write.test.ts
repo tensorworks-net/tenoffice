@@ -676,3 +676,12 @@ it('writes levels of lists only as the format has them', () => {
   });
   expect(Object.values(listDefinitions)[0]!.levels.slice(0, 3)).toMatchObject([{ format: 'decimalFullWidth', text: '%1.' }, { format: 'none', text: '->' }, { format: 'bullet', text: '-' }]);
 });
+it('writes the shading of a table into its cells as well, and knows whose it is', () => {
+  const YELLOW = { fill: { rgb: 'FFFBCC' }, color: { auto: true } } as const, GREEN = { fill: { rgb: '00FF00' }, color: { auto: true } } as const;
+  const cell = (props: TableCell['props']): TableCell => ({ props, content: text('a') });
+  const table: Table = { type: 'table', block: true, props: { shading: YELLOW }, columns: [50, 50], rows: [{ props: {}, cells: [cell({}), cell({ shading: GREEN })] }] };
+  const [read] = trip([table as never, '']).body.blocks as unknown as [Table], cells = read.rows[0]!.cells;
+  expect([read.props.shading, ...cells.map(({ props }) => props.shading)]).toEqual([YELLOW, undefined, GREEN]);
+  const file = Buffer.from(readStream(readCfb(write(createDocument(text(table as never, '')))), 'WordDocument')!);
+  expect(file.includes(Buffer.from([0x12, 0xd6, 20, 0, 0, 0, 255, 0xff, 0xfb, 0xcc, 0, 0, 0]))).toBe(true);
+});

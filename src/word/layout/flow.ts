@@ -36,6 +36,7 @@ export interface Room {
   readonly vertical?: Vertical;            // it will be turned to run down
   readonly above?: Above;                  // the text goes on from other text right above it
   readonly isCell?: boolean;               // of a table
+  readonly isParted?: boolean;             // and of a row that does not go in whole: the space below the text has to go in too
   readonly holdsFloats?: true;             // a cell: as high as what text goes around in it, not only as its text
   readonly surroundings?: Omit<Surroundings, 'paragraph' | 'line' | 'character'>; // absent: the room itself
   readonly obstacles?: Obstacles;          // absent: what floats here stays in here
@@ -288,11 +289,12 @@ class Flow {
       if (placed === 'again') return 'again';
       if (placed) laid = this.#lines(format, text, offset, textTop);
       if (this.#occupied && this.#lowest() > this.#room.height + TOLERANCE) { count = laid.first; break; }
-      ({ count, stop } = this.#fit(index, format, laid, offset > 0, textTop, below));
-      const end = laid.layout.lines[count]?.start;
-      if (end === undefined || !floats.some((float) => float.offset >= end)) break;
+      const end = this.#room.isParted && !following && !format.automaticAfter ? this.#cellEnd(format.after, 0) : 0;
+      ({ count, stop } = this.#fit(index, format, laid, offset > 0, textTop, below + end));
+      const next = laid.layout.lines[count]?.start;
+      if (next === undefined || !floats.some((float) => float.offset >= next)) break;
       this.#undoFloats();
-      until = end;
+      until = next;
       laid = this.#lines(format, text, offset, textTop);
     }
 

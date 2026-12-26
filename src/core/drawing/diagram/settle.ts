@@ -12,6 +12,8 @@ import { difference } from '../../text/edit/delete.ts';
 import { textLength, type RichText } from '../../text/text.ts';
 import { textApart } from '../backdrop.ts';
 import { digestOf, drawnFrom, isEdited } from '../diagram-shapes.ts';
+import type { Presets } from '../geometry/presets.ts';
+import { resolveGeometry } from '../geometry/shape.ts';
 import { NO_FRAME } from '../geometry/transform.ts';
 import type { DiagramContent, DiagramFrame, Drawing, Frame, Group } from '../model.ts';
 import { withShape } from '../ooxml/diagram-boxes.ts';
@@ -36,7 +38,7 @@ export function settledDiagram(diagram: DiagramFrame, media: AllMedia): readonly
 }
 
 // The same diagram if nothing was changed on its shapes. `frame`: where it is, if it does not say it itself.
-export function settle(diagram: DiagramFrame, media: AllMedia, frame = diagram.frame): Settled {
+export function settle(diagram: DiagramFrame, media: AllMedia, { frame = diagram.frame, presets }: { readonly frame?: Frame | undefined; readonly presets?: Presets } = {}): Settled {
   const { id, shapes, parts } = diagram, name = `${id} ${parts.drawing}`;
   if (!shapes?.length || untouched.get(shapes) === name) return { drawing: diagram };
   const drawing = openPart(parts.drawing, media);
@@ -50,7 +52,7 @@ export function settle(diagram: DiagramFrame, media: AllMedia, frame = diagram.f
   const { changes, others } = changesOf(before, shapes), base = readContent(open.parts.data, open.read);
   const hasNewContent = diagram.drawn ? isEdited(diagram) : diagram.content !== undefined && digestOf(diagram.content) !== digestOf(base);
   const said = open.parts.data && sayInData(diagram, open.parts.data, base, [...changes.values()], open, media);
-  if (!hasNewContent && (others || !said || said.isPart)) return { drawing: ordinary(diagram, shapes, frame) };
+  if (!hasNewContent && (others || !said || said.isPart)) return { drawing: ordinary(diagram, shapes, frame, presets) };
   if (!said) return { drawing: diagram, isPart: true };
 
   const added: Record<string, Media> = {}, add = (name: string, medium: Media): string => {
@@ -152,14 +154,18 @@ function merged(content: DiagramContent, before: DiagramContent, after: DiagramC
 
 // ---- ordinary shapes ----
 
-function ordinary({ shapes: _, parts: __, drawn: ___, content: ____, placeholder: _____, extra: ______, background, ...rest }: DiagramFrame, shapes: readonly Drawing[], frame: Frame = NO_FRAME): Group {
+function ordinary({ shapes: _, parts: __, drawn: ___, content: ____, placeholder: _____, extra: ______, background, ...rest }: DiagramFrame, shapes: readonly Drawing[], frame: Frame = NO_FRAME, presets?: Presets): Group {
   const { width, height } = frame;
-  return { ...rest, type: 'group', frame, inner: { x: 0, y: 0, width, height }, children: shapes.flatMap(asOrdinary), ...(background && { background }) };
+  return { ...rest, type: 'group', frame, inner: { x: 0, y: 0, width, height }, children: shapes.flatMap((shape) => asOrdinary(shape, presets)), ...(background && { background }) };
 }
 
-// Its text stands in the shape if that is about where it was, or else in a box of its own.
-function asOrdinary(shape: Drawing): Drawing[] {
+// Its text stands in the shape, as far from its sides as it did, or in a box of its own if it was not in there.
+function asOrdinary(shape: Drawing, presets: Presets | undefined): Drawing[] {
   if (shape.type !== 'shape' || !shape.textFrame || !shape.frame) return [shape];
-  const { textFrame, ...own } = shape, [from, to] = [shape.frame, textFrame].map(({ x, y, width, height }) => [x + width / 2, y + height / 2]) as [[number, number], [number, number]];
-  return !textFrame.rotation && Math.hypot(from[0] - to[0], from[1] - to[1]) < 1 ? [own] : textApart(shape);
+  const { textFrame: to, body, ...own } = shape, { frame } = shape, { insetLeft = 7.2, insetTop = 3.6, insetRight = 7.2, insetBottom = 3.6 } = body ?? {}, { textRect } = resolveGeometry(own.geometry, frame.width, frame.height, presets);
+  const isInside = to.x > frame.x - 1 && to.y > frame.y - 1 && to.x + to.width < frame.x + frame.width + 1 && to.y + to.height < frame.y + frame.height + 1;
+  const isInMiddle = Math.hypot(to.x + to.width / 2 - frame.x - frame.width / 2, to.y + to.height / 2 - frame.y - frame.height / 2) < 1, isPlain = !frame.rotation && !frame.flipH && !frame.flipV;
+  if (to.rotation || !isInside || !(isPlain || isInMiddle)) return textApart(shape);
+  const [x, y] = [to.x - frame.x - textRect.x, to.y - frame.y - textRect.y];
+  return [{ ...own, body: { ...body, insetLeft: insetLeft + x, insetTop: insetTop + y, insetRight: insetRight + textRect.width - x - to.width, insetBottom: insetBottom + textRect.height - y - to.height } }];
 }

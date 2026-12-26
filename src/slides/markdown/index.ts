@@ -25,7 +25,7 @@ const HEADS = '<style>th:not([align]) { text-align: left }</style>'; // browsers
 interface Draft { layout?: string; title?: RichText; notes: string[]; pieces: HtmlPiece[]; section?: string }
 
 export function fromMarkdown(source: string | Uint8Array, { pictures = {} }: MarkdownSlidesOptions = {}): { readonly slides: NewSlide[]; readonly properties: DocumentProperties } {
-  const { properties, rest } = frontMatter(typeof source === 'string' ? source : decodeFile(source).text), html = HEADS + markdownToHtml(rest).replace(/<!--([^]*?)-->/g, '<aside>$1</aside>');
+  const { properties, rest } = frontMatter(typeof source === 'string' ? source : decodeFile(source).text), html = HEADS + markdownToHtml(rest).replace(/<!--([^]*?)(?:-->|$)/g, '<aside>$1</aside>');
   const { root, piecesOf } = openPieces(html, { code: font('Consolas'), resource: (url) => entryOf(pictures, url) });
   const all = [...bodyOf(root)], hasSmall = all.some(({ name }) => name === 'h2'), drafts: Draft[] = [];
   const begin = (draft: Partial<Draft> = {}): Draft => { const made = { notes: [], pieces: [], ...draft }; drafts.push(made); return made; };

@@ -81,16 +81,19 @@ const at = ({ top, left, bottom, right }: CellRange, place: CellRange): CellRang
 
 type Change = readonly [row: number, column: number, cell: Cell | null];
 
+// A number for each cell: tables may have millions.
+const keyOf = (row: number, column: number): number => row * MAX_COLUMNS + column;
+
 function cellsOf(sheet: Sheet, { old, pivot, cells, range, place }: NewPlace): Change[] {
-  const changes = new Map<string, Change>(), formatOf = formatsOf(sheet, old, pivot, range);
-  const put = (row: number, column: number, cell: Cell | null): void => { changes.set(`${row},${column}`, [row, column, cell]); };
+  const changes = new Map<number, Change>(), formatOf = formatsOf(sheet, old, pivot, range);
+  const put = (row: number, column: number, cell: Cell | null): void => { changes.set(keyOf(row, column), [row, column, cell]); };
   // All that was there goes, but for what comes back.
   for (const area of [...areasOf(old), ...areasOf(pivot)])
     for (const [row, column] of sheet.grid.cells(area)) put(row, column, cellWith(sheet, row, column, {}, undefined));
-  const known = new Set(cells.map(({ row, column }) => `${row},${column}`)), gaps: PivotCell[] = [];
+  const known = new Set(cells.map(({ row, column }) => keyOf(row, column))), gaps: PivotCell[] = [];
   for (let row = 0; row <= place.bottom - place.top; row++) {
     for (let column = 0; column <= place.right - place.left; column++)
-      if (!known.has(`${row},${column}`)) gaps.push({ row, column, value: undefined });
+      if (!known.has(keyOf(row, column))) gaps.push({ row, column, value: undefined });
   }
   for (const cell of [...cells, ...gaps]) {
     const row = place.top + cell.row,
@@ -99,7 +102,7 @@ function cellsOf(sheet: Sheet, { old, pivot, cells, range, place }: NewPlace): C
       format = formatOf(cell);
     const value = isNearly(cell.value, before?.value) ? before!.value : cell.value;
     const own: Cell = { ...(value !== undefined && value !== '' && { value }), ...(format && { format: internFormat(format) }) };
-    if (equal(before ?? {}, own)) changes.delete(`${row},${column}`);
+    if (equal(before ?? {}, own)) changes.delete(keyOf(row, column));
     else put(row, column, cellWith(sheet, row, column, contentOf(own), own.format));
   }
   return [...changes.values()];

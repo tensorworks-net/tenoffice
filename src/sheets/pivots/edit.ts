@@ -22,6 +22,7 @@ import { describePivot } from './describe.ts';
 import { type NewPlace, opsInto, type PivotProblem, problemOf } from './into-sheet.ts';
 import { refreshCache, refreshPivot as refreshTable } from './refresh.ts';
 import { readRecords, readSource, sourcePlace, type PivotData, type SourcePlace } from './source.ts';
+import { PivotTooLarge } from './tree.ts';
 
 export type { PivotProblem } from './into-sheet.ts';
 export interface PivotCommand extends SheetCommand { readonly problem?: PivotProblem }
@@ -159,6 +160,15 @@ const addPivot = (index: number, { pivots }: Sheet, pivot: PivotTable): Op[] => 
 
 // ---- one cache and its tables ----
 
+function unlessTooLarge<T>(make: () => T): T | undefined {
+  try {
+    return make();
+  } catch (error) {
+    if (error instanceof PivotTooLarge) return undefined;
+    throw error;
+  }
+}
+
 function refreshData(
   workbook: Workbook, selection: SheetSelection, key: string, context: PivotEditContext,
   changed?: ChangedPivot,
@@ -188,7 +198,9 @@ function refreshData(
     const range = parseRange(one.pivot.range) ?? { top: 0, left: 0, bottom: 0, right: 0 },
       isChanged = one.sheet === changed?.sheet && one.item === changed.item,
       words = isChanged ? changed.words : wordsIn(workbook, one, cache, context);
-    const { pivot, shape, cells } = refreshTable(one.pivot, cache, next, data, words, about);
+    const result = unlessTooLarge(() => refreshTable(one.pivot, cache, next, data, words, about));
+    if (!result) return { ...nothing(selection), problem: 'size' };
+    const { pivot, shape, cells } = result;
     if (!shape.rows || !shape.columns) return { ...nothing(selection), problem: 'empty' };
     // Its corner stays where it is, unless there is no room for the filters above.
     const top = Math.max(range.top, shape.pages ? shape.pages.rows + 1 : 0);

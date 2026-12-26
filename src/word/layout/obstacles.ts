@@ -169,6 +169,7 @@ export const overlaps = (a: Rect, b: Rect): boolean => overlapsVertically(a, b.y
   && a.x + a.width > b.x + 0.01;
 
 const NARROWEST_EMPTY = 18;                // 25 are enough for Word
+const MOST_STEPS = 1000;                   // down along an outline, however high it is
 
 const bottomOf = (box: Rect): number => box.y + box.height;
 
@@ -182,7 +183,7 @@ function freeSpans(obstacles: readonly Obstacle[], x: number, width: number, top
     if (!overlapsVertically(obstacle.box, top, height)) continue;
     const taken = takenBy(obstacle, x, width, top, height);
     if (!taken.length) continue;
-    next = Math.min(next, bottomOf(obstacle.box), obstacle.outline ? top + 1 : Infinity); // an outline may leave more room there
+    next = Math.min(next, bottomOf(obstacle.box), obstacle.outline ? top + Math.max(1, obstacle.box.height / MOST_STEPS) : Infinity); // an outline may leave more room there
     for (const stretch of taken) spans = spans.flatMap((span) => without(span, stretch));
   }
   const wide = spans.filter((span) => span.width >= Math.min(narrowest, width));

@@ -3,6 +3,7 @@
 // picture, a `Mode` says what there is instead. What is drawn is what can be taken.
 import type { Edit, Path } from '../../../document/op.ts';
 import { transformRect } from '../../../paint/bounds.ts';
+import type { ChartPart } from '../../../chart/edit/context.ts';
 import { invertMatrix, transformPoint, type Matrix, type Rect } from '../../../paint/scene.ts';
 import { frameMatrix } from '../../geometry/transform.ts';
 import type { Frame } from '../../model.ts';
@@ -20,6 +21,7 @@ export type Grip =
   | { readonly does: 'adjust'; readonly handle: number }
   | { readonly does: 'end'; readonly side: 'start' | 'end' }
   // `side`: the control point of the curve there. `share`: a new point, so far between this one and the next.
+  | { readonly does: 'part'; readonly part: ChartPart; readonly handle?: Handle } // of a chart, moved, or sized by a handle
   | { readonly does: 'point'; readonly place: NodePlace; readonly side?: 'in' | 'out'; readonly share?: number };
 
 export interface PlacedGrip {
@@ -30,7 +32,7 @@ export interface PlacedGrip {
 }
 export interface Outline {
   readonly corners: readonly Point[];      // from the top left clockwise, as the drawing sees them
-  readonly isGroup?: boolean;              // the group around what is selected, which is not selected itself
+  readonly isGroup?: boolean;              // the group, or the chart, around what is selected, which is not selected itself
 }
 export interface Grips {
   readonly outlines: readonly Outline[];
@@ -55,7 +57,8 @@ export interface Mode {
   // Undefined: not in this drawing. Places are those of its frame.
   readonly grips: (placed: Placed, options: GripOptions) => readonly PlacedGrip[] | undefined;
   readonly gripAt?: (placed: Placed, at: Point, options: GripOptions) => Grip | undefined; // where no grip is
-  readonly taken?: (grip: Grip) => void;
+  readonly outline?: (placed: Placed, options: GripOptions) => Rect | undefined; // around what is selected in the drawing, in its own coordinates
+  readonly taken?: (grip: Grip | undefined, placed: Placed) => void; // undefined: the drawing itself
   readonly drag: <D>(document: D, selection: DrawingSelection, placed: Placed, grip: Grip, from: Point, to: Point, held: Held, options: GripOptions) => Edit<DrawingSelection>;
 }
 
@@ -89,18 +92,21 @@ const LONG = 4;                            // times the tolerance: shorter sides
 export function gripsOf(document: unknown, selection: DrawingSelection, options: GripOptions): Grips {
   const placed = placedIn(document, selection, options), [first] = placed, groups = first ? groupsAround(document, first.path) : [];
   const outer = placedIn(document, { drawings: groups.map(({ path }) => ({ path })) }, options);
+  const inner = first && placed.length === 1 ? options.mode?.outline?.(first, options) : undefined;
   return {
     outlines: [
       ...outer.map((group) => ({ corners: cornersOf(group, options), isGroup: true })),
-      ...placed.filter(({ drawing }) => !isConnector(drawing)).map((one) => ({ corners: cornersOf(one, options) })),
+      ...placed.filter(({ drawing }) => !isConnector(drawing)).map((one) => ({ corners: cornersOf(one, options), ...(inner && { isGroup: true }) })),
+      ...(first && inner ? [{ corners: cornersOf(first, options, inner) }] : []),
     ],
     grips: !first ? [] : placed.length === 1 ? gripsOfOne(first, options) : areTogether(placed, options) ? gripsOfAll(placed, options) : [],
   };
 }
 
-function cornersOf({ path, frame }: Placed, options: GripOptions): Point[] {
-  const { flipH: _, flipV: __, ...upright } = frame, { width, height } = frame, matrix = frameMatrix(upright), out = outOf(options, path);
-  return ([[0, 0], [width, 0], [width, height], [0, height]] as const).map(([x, y]) => out(transformPoint(matrix, x, y)));
+// Of a drawing, or of a box in it.
+function cornersOf({ path, frame }: Placed, options: GripOptions, box: Rect = { x: 0, y: 0, width: frame.width, height: frame.height }): Point[] {
+  const { flipH: _, flipV: __, ...upright } = frame, { x, y, width, height } = box, matrix = frameMatrix(upright), out = outOf(options, path);
+  return ([[0, 0], [width, 0], [width, height], [0, height]] as const).map(([dx, dy]) => out(transformPoint(matrix, x + dx, y + dy)));
 }
 
 function gripsOfOne(placed: Placed, options: GripOptions): readonly PlacedGrip[] {
@@ -180,7 +186,8 @@ const CURSORS = { pan: 'move', rotate: 'grab', adjust: 'default', end: 'crosshai
 
 // For CSS. The arrows of a drawing that is turned are turned with it.
 export function cursorOf(grip: Grip, { outlines }: Grips): string {
-  if (grip.does !== 'resize' && grip.does !== 'crop') return CURSORS[grip.does];
+  if (grip.does !== 'resize' && grip.does !== 'crop' && grip.does !== 'part') return CURSORS[grip.does];
+  if (!grip.handle) return 'default';
   const own = outlines.filter(({ isGroup }) => !isGroup), [from, to] = own.length === 1 ? own[0]!.corners : [[0, 0], [1, 0]] as const, [x, y] = HANDLES[grip.handle];
   const angle = Math.atan2(to![1] - from![1], to![0] - from![0]) + Math.atan2(y, x);
   return ARROWS[((Math.round(angle / (Math.PI / 4)) % 4) + 4) % 4]!;

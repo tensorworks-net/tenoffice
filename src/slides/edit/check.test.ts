@@ -31,7 +31,7 @@ test('the chart of an embedded object is edited like any other, and only put rig
   const object: Drawing = { type: 'object', id: '2', frame: { x: 0, y: 0, width: 10, height: 10 }, program: 'MSGraph.Chart.8', ...shownBy(broken) }, read = deck(slide('256', object));
   expect([[...validate(read)], repair(read)]).toEqual([[], []]);
   const edited = applyAll(read, setTitle(read, { path: ['slides', 0, 'shapes', 0] }, 'Sold').ops);
-  expect(plainText((edited.slides[0]!.shapes[0] as ObjectFrame).chart!.title!.text!)).toBe('Sold\n');
+  expect(plainText((edited.slides[0]!.shapes[0] as ObjectFrame).chart!.title!.text!)).toBe('Sold');
   mended(edited, 'the chart 2');
 });
 

@@ -167,6 +167,14 @@ test('markers have a size also where they are automatic, which newer files say o
   expect(of(lines(), true, marker(2, 0, 7), symbol(0x25), ...looks)).toEqual({ symbol: 'square', size: 7 });
 });
 
+test('Microsoft Graph counts shares in percent, Excel from 0 to 1', () => {
+  const up = (flags: number, max: number, unit: number) => chartOf([axes(axis(0), axis(1, record(C.ValueRange, (out) => out.f64(0).f64(max).f64(unit).zeros(16).u16(0x118))),
+    plotOf(C.Bar, (out) => out.u16(0).u16(150).u16(flags)))]).axes[1];
+  expect(up(6, 100, 20)).toMatchObject({ max: 1, majorUnit: 0.2 });
+  expect(up(6, 1, 0.2)).toMatchObject({ max: 1, majorUnit: 0.2 });
+  expect(up(2, 100, 20)).toMatchObject({ max: 100, majorUnit: 20 });
+});
+
 test('newer files have other bases of logarithms, and limits for them', () => {
   const range = record(C.ValueRange, (out) => out.f64(-1).f64(3).zeros(24).u16(0x13c));
   const more = [[0, 2], [0x56, 0.5], [0x55, 1024]].map(([number, value]) => property(4, 3, number!, (out) => out.u32(0).f64(value!)));

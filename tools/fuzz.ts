@@ -15,7 +15,7 @@
 //
 //   ./dev long node tools/fuzz.ts bombs [--files table]              small files that ask for much: tools/fuzz/bombs.ts
 //
-//   ./dev long node tools/fuzz.ts patterns [--files word/]           regular expressions that take too long: tools/fuzz/patterns.ts
+//   ./dev long node tools/fuzz.ts patterns --files src/word/            regular expressions that take too long: tools/fuzz/patterns.ts
 //
 // The same seed makes the same damage, as long as neither the corpus nor `tools/fuzz/` change.
 import { type ChildProcess, fork } from 'node:child_process';

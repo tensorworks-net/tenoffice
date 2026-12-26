@@ -55,6 +55,7 @@ export function asOlder(drawing: Drawing, environment: DrawingEnvironment, media
     const children = drawing.children.map((child) => asOlder(child, environment, media, lost));
     return fillGroup(children.some((child, i) => child !== drawing.children[i]) ? { ...drawing, children } : drawing);
   }
+  if (drawing.type === 'object' && !drawing.data && !drawing.image) lost('Controls and objects that have no picture');
   if (drawing.type === 'picture' || drawing.type === 'shape' || drawing.type === 'object' || ('image' in drawing && drawing.image)) return drawing;
   const { id, name, title, description, hidden, frame = NOWHERE } = drawing, { width, height } = frame;
   const children = drawing.type === 'diagram' ? drawnShapes(drawing) ?? diagramShapes(drawing, media, environment)

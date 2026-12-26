@@ -10,7 +10,7 @@ import type { ChartPart, ChartSelection } from './context.ts';
 import { placePart } from './format.ts';
 
 // What a part belongs to: a point to its series, an entry to the legend, a title to its axis.
-function ownerOf(part: ChartPart): ChartPart {
+export function ownerOf(part: ChartPart): ChartPart {
   if ('series' in part) return { element: 'series', series: part.series };
   if ('axis' in part) return { element: 'axis', axis: part.axis };
   return part.element === 'legendEntry' ? { element: 'legend' } : part;

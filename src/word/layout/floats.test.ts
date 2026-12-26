@@ -63,6 +63,11 @@ test("text goes into the hole of an outline with 'through', not with 'tight'", (
   expect(around('through', 'left')).toEqual(around('tight'));
 });
 
+test('text looks for room along an outline in a thousand steps at most, and not point by point', () => {
+  const whole = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
+  expect(places(paragraph([embedded(drawing(1e9, 1e9, { wrap: 'tight', wrapPolygon: whole })), run('one')])).flat()).toEqual(['10,1000000000 one']);
+}, 1000);
+
 test('an outline turns with its drawing', () => {
   const left = [[0, 0], [0.5, 0], [0.5, 1], [0, 1]] as const, turned = (rotation: number): string[][] => {
     const own = drawing(40, 40, { x: AT('column', 0), wrap: 'tight', wrapPolygon: left });

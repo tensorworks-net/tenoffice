@@ -16,10 +16,10 @@ export async function settleDiagrams<D extends OfficeDocument>(
   document: D, { onWarning }: Pick<WriteOptions, 'onWarning'> = {}, frameOf?: (diagram: DiagramFrame) => Frame | undefined,
 ): Promise<D> {
   if (!hasDrawnDiagrams(document)) return document;
-  const { settle } = await import('../diagram/settle.ts');
+  const [{ settle }, presets] = await Promise.all([import('../diagram/settle.ts'), import('../geometry/presets.ts').then(({ loadPresets }) => loadPresets())]);
   let { media } = document, isSame = true;
   const settled = mapDrawnDiagrams(document, (diagram) => {
-    const { drawing, media: more, isPart } = settle(diagram, media, frameOf?.(diagram));
+    const { drawing, media: more, isPart } = settle(diagram, media, { frame: diagram.frame ?? frameOf?.(diagram), presets });
     if (more) media = { ...media, ...more };
     if (isPart) onWarning?.({ message: 'Some changes to single shapes of a SmartArt graphic are lost, for it was edited as a whole too', where: diagram.name ?? diagram.id });
     isSame &&= drawing === diagram;

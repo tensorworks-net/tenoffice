@@ -1,9 +1,10 @@
 // What is done with the pointer less often: `pointer.edit(new PointEditing())` shows the points of a shape, `pointer.edit(cropping)` the
-// sides of a picture, and with `pointer.draw(scribble())` one draws by hand. To be loaded when somebody does that.
+// sides of a picture. With `pointer.draw(scribble())` one draws by hand, with `pointByPoint()` from click to click. To be loaded when
+// somebody does that.
 import type { Drawing, Shape } from '../../../model.ts';
 import { invertMatrix, transformPoint } from '../../../../paint/scene.ts';
 import { frameMatrix } from '../../../geometry/transform.ts';
-import { shape, type NewShape } from '../../insert.ts';
+import { shape, type NewDrawing, type NewShape } from '../../insert.ts';
 import { crop, panPicture } from '../../picture.ts';
 import { isLocked } from '../../places.ts';
 import { addPoint, contoursOf, drawn, editPoints, moveControl, movePoint, type Contour, type Node, type NodePlace } from '../../points.ts';
@@ -18,7 +19,7 @@ const isEditable = (drawing: Drawing): drawing is Shape => drawing.type === 'sha
 export class PointEditing implements Mode {
   node: NodePlace | undefined;             // the one that was taken last, whose control points are shown: for `removePoint` and the like
 
-  readonly taken: Mode['taken'] = (grip) => { if (grip.does === 'point') this.node = grip.share === undefined ? grip.place : { ...grip.place, node: grip.place.node + 1 }; };
+  readonly taken: Mode['taken'] = (grip) => { if (grip?.does === 'point') this.node = grip.share === undefined ? grip.place : { ...grip.place, node: grip.place.node + 1 }; };
 
   readonly grips: Mode['grips'] = ({ drawing, frame }, options) => {
     if (!isEditable(drawing)) return undefined;
@@ -85,7 +86,7 @@ export const cropping: Mode = {
   },
 };
 
-// ---- drawing by hand ----
+// ---- drawing by hand, and from click to click ----
 
 const NEAR = 2, STRAY = 0.5, CLOSES = 10;  // points: between two that count, off the line between them, and from the end to the beginning
 
@@ -98,10 +99,25 @@ export const scribble = (look: NewShape = {}): Tool => ({
     if (far.length < 2) return undefined;
     const places = needed(far), closed = places.length > 3 && distance(places[0]!, places.at(-1)!) < CLOSES;
     if (closed) places.pop();
-    const { geometry, frame } = drawn([{ path: 0, closed, nodes: places.map((at, i) => smooth(at, places[i - 1] ?? (closed ? places.at(-1) : undefined), places[i + 1] ?? (closed ? places[0] : undefined))) }], closed);
-    return shape(geometry, frame, { ...(!closed && { fill: { type: 'none' } }), ...look });
+    return outlined(places, closed, true, look);
   },
 });
+
+// Its corners, or with `curved` the places that a curve goes through, are clicked one after the other.
+export const pointByPoint = (look: NewShape = {}, { curved = false }: { readonly curved?: boolean } = {}): Tool => ({
+  clicks: true,
+  trace(way) {
+    const places = way.filter((at, i) => !i || distance(at, way[i - 1]!) > 0), closed = places.length > 3 && distance(places[0]!, places.at(-1)!) === 0;
+    if (closed) places.pop();
+    return places.length > 1 ? outlined(places, closed, curved, look) : undefined;
+  },
+});
+
+function outlined(places: readonly Point[], closed: boolean, curved: boolean, look: NewShape): NewDrawing {
+  const beside = (i: number): Point | undefined => places[i] ?? (closed ? places.at(i < 0 ? -1 : 0) : undefined);
+  const { geometry, frame } = drawn([{ path: 0, closed, nodes: places.map((at, i) => (curved ? smooth(at, beside(i - 1), beside(i + 1)) : { at })) }], closed);
+  return shape(geometry, frame, { ...(!closed && { fill: { type: 'none' } }), ...look });
+}
 
 // Without those that are hardly beside the line between two others.
 function needed(points: readonly Point[]): Point[] {

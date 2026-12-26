@@ -2,7 +2,7 @@
 // once with a count, up to the edges of the sheet, so what is only formatted must not become cells where it goes on and on.
 import type { OdfStyles } from '../../core/odf/styles.ts';
 import { integer, length, type Mutable } from '../../core/odf/values.ts';
-import { elements, type XmlElement } from '../../core/package/xml.ts';
+import { elements, own as ownText, type XmlElement } from '../../core/package/xml.ts';
 import type { ReadOptions } from '../../core/document/document.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { internFormat, resolveFormat } from '../format.ts';
@@ -283,7 +283,7 @@ export class SheetReader {
     }
     if (!stated && result.value === undefined && attributes['office:value-type'] === 'string') result.value = attributes['office:string-value'] ?? '';
     if (formula !== undefined) {
-      const own = this.#input.books.formula(formula);
+      const own = ownText(this.#input.books.formula(formula));
       // An error that was typed in: LibreOffice has them only as formulas
       if (!(typeof result.value === 'object' && 'error' in result.value && result.value.error === own)) result.formula = own;
       const across = integer(attributes['table:number-matrix-columns-spanned']), down = integer(attributes['table:number-matrix-rows-spanned']);
@@ -292,6 +292,7 @@ export class SheetReader {
       }
     }
     if (result.value === undefined && result.formula === undefined) return undefined;
+    if (typeof result.value === 'string') result.value = texts.keep(result.value);
     if (format && format !== EMPTY) result.format = format;
     return result;
   }

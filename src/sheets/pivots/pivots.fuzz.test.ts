@@ -38,7 +38,7 @@ function rowsOf(dice: Dice): Row[] {
 
 const valuesOf = (rows: readonly Row[], field: Field) =>
   field === 'Date' ? [] : rows.map((row) => row[FIELDS.indexOf(field)] as Value);
-const DATES = [undefined, 'years', ['years', 'months'], ['quarters', 'days'], { by: 'days', step: 30 }] as const;
+const DATES = [undefined, 'years', ['years', 'months'], ['quarters', 'months'], { by: 'days', step: 30 }] as const;
 const STEPS = [undefined, { step: 10 }, { step: 1, start: 0, end: 50 }];
 
 // The plain ones have only items of the data, so that their numbers can be counted.
@@ -60,7 +60,7 @@ function levelOf(
     ...(dice(100) < 20 && { totalsBelow: true }),
     ...(dice(100) < 20 && { blankLine: true }),
     ...(dice(100) < 20 && { repeat: true }),
-    ...(dice(100) < 10 && field !== 'Date' && { showEmpty: true }), // all days in all quarters would be too many
+    ...(dice(100) < 10 && { showEmpty: true }),
     ...(dice(100) < 20 && values.length && { collapsed: [values[0]!] }),
     ...(dice(100) < 15 && sums && !isPlain && { filters: [{ type: 'count', values: [2], data: 0 }] }),
   };

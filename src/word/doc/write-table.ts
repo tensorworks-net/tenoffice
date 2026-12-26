@@ -84,7 +84,7 @@ function rowPrls({ context }: TextWriter, table: Table, { props, cells }: TableR
       looks.forEach((cell, i) => writeCell(styled, cell, i));
       writeLooks(styled, looks, context);
       if (hasShading(looks) || hasShading(shownCells)) {
-        writeShadings(styled, OWN_SHADINGS, looks, (shading) => (shading ? writeShading(shading, context) : NO_SHADING));
+        writeOwnShadings(styled, looks, context);
         writeShadings(styled, SHADINGS, shownCells, (shading = {}) => writeShading(shading, context));
       }
     }),
@@ -97,7 +97,9 @@ function writePlain(to: Bytes, table: TableProps, row: RowProps, edges: readonly
   writeMargins(to, 0xd634, 0, table.cellMargins);
   writePrl(to, 0xd608, cellsOf(edges, cells, context));
   writeLooks(to, cells, context);
-  if (hasShading(cells)) writeShadings(to, SHADINGS, cells, (shading = {}) => writeShading(shading, context));
+  // That of the whole table is not known to all: the cells that have none show it as well, and say that it is not their own.
+  if (table.shading) writeOwnShadings(to, cells, context);
+  if (table.shading || hasShading(cells)) writeShadings(to, SHADINGS, cells, (shading = table.shading ?? {}) => writeShading(shading, context));
 }
 
 // Lines and margins of cells in the newer form, which has all their colors and widths.
@@ -194,6 +196,9 @@ function writeShadings(to: Bytes, codes: readonly number[], cells: readonly Cell
     if (own.length) writePrl(to, code, own.flatMap(({ shading }) => write(shading)));
   });
 }
+
+const writeOwnShadings = (to: Bytes, cells: readonly CellProps[], context: WriteContext): void =>
+  writeShadings(to, OWN_SHADINGS, cells, (shading) => (shading ? writeShading(shading, context) : NO_SHADING));
 
 function writeMargins(to: Bytes, code: number, cell: number, margins: CellMargins | undefined): void {
   if (!margins) return;

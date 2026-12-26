@@ -330,3 +330,20 @@ test('an item in two spellings is one', () => {
     .sheets[0]!.pivots![0]!;
   expect(fields).toEqual({ Region: { hidden: ['South'], captions: [['North', 'B']] } });
 });
+
+test('days of quarters: each day of a year is an item, those with data are shown', () => {
+  const rows = [{ field: 'Date', group: ['quarters', 'days'] }] as const;
+  expect(cells(made({ rows, values: ['Price'] }))).toEqual([
+    ['Row Labels', 'Sum of Price'],
+    ['Qtr1', 150], ['10-Jan', 10], ['20-Jan', 20], ['5-Feb', 30], ['11-Feb', 40], ['1-Mar', 50],
+    ['Grand Total', 150],
+  ]);
+});
+
+test('a table with more lines than a sheet has rows is refused before it is made', () => {
+  const rows = Array.from({ length: 2_000 }, (_, i) => [i, `${i}`, i % 7]);
+  const large = createWorkbook({ sheets: [{ name: 'Pivot' }, { name: 'Data', rows: [['A', 'B', 'C'], ...rows] }] });
+  const all = ['A', 'B', 'C'].map((field) => ({ field, showEmpty: true }));
+  expect(createPivot(large, at, { source: 'Data!A1:C2001', rows: all, values: ['C'] })).toMatchObject({ ops: [], problem: 'size' });
+  expect(createPivot(large, at, { source: 'Data!A1:C2001', rows: ['A'], columns: ['B'], values: ['C'] }).problem).toBeUndefined();
+});

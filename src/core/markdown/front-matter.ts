@@ -33,7 +33,7 @@ function wordsOf([said = '', ...more]: readonly string[]): string {
 }
 function word(text: string): string {
   if (/^".*"$/.test(text)) { try { return String(JSON.parse(text)); } catch { return text.slice(1, -1); } }
-  return /^'.*'$/.test(text) ? text.slice(1, -1).replaceAll("''", "'") : text.replace(/\s+#.*$/, '');
+  return /^'.*'$/.test(text) ? text.slice(1, -1).replaceAll("''", "'") : text.replace(/(?<!\s)\s+#.*$/, '');
 }
 
 // The same lines, if there is something to say.

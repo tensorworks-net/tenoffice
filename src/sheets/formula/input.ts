@@ -16,8 +16,8 @@ const monthNumber = (name: string): number | undefined => {
   return index < 0 ? undefined : index + 1;
 };
 
-// Two digits are a year from 1930 to 2029.
-const fullYear = (text: string): number => (text.length > 2 ? Number(text) : Number(text) + (Number(text) < 30 ? 2000 : 1900));
+// One digit or two are a year from 1930 to 2029.
+export const fullYear = (text: string): number => (text.length > 2 ? Number(text) : Number(text) + (Number(text) < 30 ? 2000 : 1900));
 
 export function readNumber(text: string, date1904 = false): NumberInput | undefined {
   const trimmed = text.replace(/^[ \u3000]+|(?<![ \u3000])[ \u3000]+$/g, '');
@@ -87,11 +87,11 @@ const thisYear = (): number => new Date().getFullYear();
 
 const DATES: readonly (readonly [RegExp, DateReader])[] = [
   [/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})T?$/, (p) => [Number(p[1]), Number(p[2]), Number(p[3]), 'm/d/yyyy']],
-  [/^(\d{1,2})[-/](\d{1,2})[-/](\d{4}|\d{2})$/, (p) => [fullYear(p[3]!), Number(p[1]), Number(p[2]), 'm/d/yyyy']],
+  [/^(\d{1,2})[-/](\d{1,2})[-/](\d{4}|\d{1,2})$/, (p) => [fullYear(p[3]!), Number(p[1]), Number(p[2]), 'm/d/yyyy']],
   // 'month/day' of this year or, where that is no day, 'month/year'
   [/^(\d{1,2})[-/](\d{1,2})$/, (p) => (Number(p[2]) <= daysInMonth(thisYear(), Number(p[1])) ? [thisYear(), Number(p[1]), Number(p[2]), 'd-mmm'] : [fullYear(p[2]!), Number(p[1]), 1, 'mmm-yy'])],
   [/^(\d{1,2})[-/](\d{4})$/, (p) => [Number(p[2]), Number(p[1]), 1, 'mmm-yy']],
-  [/^(\d{1,2})(?:[-/ ]|, ?)?([a-z]{3,9})\.?(?:(?:[-/ ]|, ?)(\d{4}|\d{2}))?$/i, (p) => [p[3] ? fullYear(p[3]) : thisYear(), monthNumber(p[2]!), Number(p[1]), p[3] ? 'd-mmm-yy' : 'd-mmm']],
+  [/^(\d{1,2})(?:[-/ ]|, ?)?([a-z]{3,9})\.?(?:(?:[-/ ]|, ?)(\d{4}|\d{1,2}))?$/i, (p) => [p[3] ? fullYear(p[3]) : thisYear(), monthNumber(p[2]!), Number(p[1]), p[3] ? 'd-mmm-yy' : 'd-mmm']],
   [/^([a-z]{3,9})\.?[-/ ](\d{1,2})(?:, ?| )(\d{4})$/i, (p) => [Number(p[3]), monthNumber(p[1]!), Number(p[2]), 'd-mmm-yy']],
   [/^([a-z]{3,9})\.?(?:[-/ ]|, ?)(\d{4})$/i, (p) => [Number(p[2]), monthNumber(p[1]!), 1, 'mmm-yy']],
   [/^([a-z]{3,9})\.?[-/ ]?(\d{1,2})$/i, (p) => (Number(p[2]) <= 31 ? [thisYear(), monthNumber(p[1]!), Number(p[2]), 'd-mmm'] : [fullYear(p[2]!), monthNumber(p[1]!), 1, 'mmm-yy'])],

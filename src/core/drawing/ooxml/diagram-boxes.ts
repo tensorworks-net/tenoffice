@@ -1,6 +1,7 @@
 // What somebody changed on the shape that shows a box of a diagram, as the data has it: with the box, by parts of the size
 // that the layout gives it, for that is worked out anew every time. ECMA-376 part 1, 21.4.3.5.
-import { child, elements, xml, type XmlElement } from '../../package/xml.ts';
+import { entryOf } from '../../entries.ts';
+import { child, elements, type XmlElement } from '../../package/xml.ts';
 import { isSideways } from '../geometry/transform.ts';
 import type { Frame, ShapeLook } from '../model.ts';
 import type { ReadContext, WriteContext } from './context.ts';
@@ -20,7 +21,7 @@ export function withShape(box: XmlElement, { from, to, keys }: ShapeChange, read
 
 // The sizes and places that it has now, in thousandths of a percent of what the layout gives it, and its turn.
 function movedBy(settings: Readonly<Record<string, string>>, from: Frame, to: Frame): Record<string, string | undefined> {
-  const said = (name: string, usual = 0): number => Number(settings[name] ?? usual) || usual, whole = (value: number): string | undefined => (Math.round(value) ? String(Math.round(value)) : undefined);
+  const said = (name: string, usual = 0): number => Number(entryOf(settings, name) ?? usual) || usual, whole = (value: number): string | undefined => (Math.round(value) ? String(Math.round(value)) : undefined);
   const [was, now] = [from, to].map((frame) => (isSideways(frame.rotation ?? 0) ? [frame.height, frame.width] : [frame.width, frame.height])) as [[number, number], [number, number]];
   const [scaleX, scaleY] = [said('custScaleX', 100000), said('custScaleY', 100000)], turn = (to.rotation ?? 0) - (from.rotation ?? 0);
   const across = to.x + to.width / 2 - from.x - from.width / 2, down = to.y + to.height / 2 - from.y - from.height / 2;

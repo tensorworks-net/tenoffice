@@ -5,7 +5,7 @@ import { boundsOf } from '../transform.ts';
 import { shape } from '../insert.ts';
 import type { DrawingSelection } from '../places.ts';
 import { DrawingPointer, paintGrips, type HeldKeys, type PointerOptions, type Tool } from './index.ts';
-import { cropping, PointEditing, scribble } from './modes/index.ts';
+import { cropping, PointEditing, pointByPoint, scribble } from './modes/index.ts';
 
 interface Page { readonly shapes: readonly Drawing[]; readonly media?: unknown }
 
@@ -301,6 +301,54 @@ test('what the hand draws is a smooth line of few points, and closed where it co
   expect(ring.shape.fill).toBeUndefined();
   expect(ring.shape.frame).toMatchObject({ x: expect.closeTo(150, 0), y: expect.closeTo(150, 0), width: expect.closeTo(100, -1) });
   expect(by((share) => [share, 0]).shape).toBeUndefined();
+});
+
+describe('from click to click', () => {
+  const start = (tool = pointByPoint()): Hand => {
+    const hand = new Hand({ shapes: [] });
+    hand.pointer.draw(tool);
+    return hand.click([100, 100]).click([200, 100]).click([200, 200]);
+  };
+
+  test('a shape is closed by a click on its first point, and all of it is one step', () => {
+    const hand = start();
+    expect([hand.steps, hand.pointer.tool !== undefined]).toEqual([0, true]);
+    hand.click([101, 101]);
+    expect([hand.steps, hand.pointer.tool, hand.selected, hand.frame()]).toEqual([1, undefined, ['0'], frame(100, 100, 100, 100)]);
+    expect((hand.page.shapes[0] as Shape).fill).toBeUndefined();
+  });
+
+  test('a line ends with a second click on its last point, or with Enter', () => {
+    const twice = start().click([200, 200]), entered = start();
+    entered.page = applyAll(entered.page, entered.pointer.finish(entered.page, undefined)!.ops);
+    for (const { page } of [twice, entered]) expect(page.shapes).toMatchObject([{ fill: { type: 'none' }, frame: { x: 100, y: 100, width: 100, height: 100 } }]);
+    expect(entered.pointer.finish(entered.page, undefined)).toBeUndefined();
+    expect(start().click([200, 200]).pointer.finish(twice.page, undefined)).toBeUndefined();
+  });
+
+  test('one sees where it would go next, with the button held or not', () => {
+    const hand = start(), width = (): number => applyAll(hand.page, hand.pointer.dragged(hand.page, undefined)!.edit.ops).shapes[0]!.frame!.width;
+    expect(hand.pointer.over([400, 200])).toBe(true);
+    expect(width()).toBe(300);
+    hand.tell([400, 200], 'down');
+    hand.tell([500, 210], 'drag', { shiftKey: true });
+    expect(width()).toBeCloseTo(400, -1);
+    expect(hand.page.shapes).toHaveLength(0);
+  });
+
+  test('Escape gives up the points first, and then the tool', () => {
+    const { pointer } = start();
+    expect([pointer.cancel(), pointer.tool !== undefined, pointer.over([0, 0]), pointer.cancel(), pointer.tool, pointer.cancel()]).toEqual([true, true, false, true, undefined, false]);
+  });
+
+  test('a curve goes through its points, and a double click at the beginning draws nothing', () => {
+    const hand = start(pointByPoint({}, { curved: true })).click([200, 200]), { geometry } = hand.page.shapes[0] as Shape;
+    expect(JSON.stringify(geometry)).toContain('cubicTo');
+    const none = new Hand({ shapes: [] });
+    none.pointer.draw(pointByPoint());
+    none.click([10, 10]).click([10, 10]);
+    expect([none.page.shapes, none.pointer.tool !== undefined]).toEqual([[], true]);
+  });
 });
 
 describe('modes', () => {

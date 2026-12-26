@@ -7,11 +7,12 @@ import { difference } from './delete.ts';
 import { allLetters } from './letters.ts';
 import { deltaOf, piecesIn, type Insertion, type Piece, type Splice } from './pieces.ts';
 
-// How much two strings have in common at their starts, and after that at their ends.
+// How much two strings have in common at their starts, and after that at their ends. The last letter is their ends' first: it is
+// the mark that no text can be without, so when a last paragraph is gone it is the mark before it that went.
 function common(a: string, b: string): { readonly start: number; readonly end: number } {
   const most = Math.min(a.length, b.length);
-  let start = 0, end = 0;
-  while (start < most && a[start] === b[start]) start++;
+  let start = 0, end = most > 0 && a.at(-1) === b.at(-1) ? 1 : 0;
+  while (start < most - end && a[start] === b[start]) start++;
   while (end < most - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
   return { start, end };
 }
@@ -24,7 +25,8 @@ export function changeFor(copy: RichText, { from, to }: { readonly from: RichTex
   const there = (offset: number, side: -1 | 1 = 1): number => Math.max(0, Math.min(last, mapOffset(aside, offset, side)!)), splices: Splice[] = [];
 
   // Letters that are new look like those beside them, but for what they had there that those did not have.
-  const inserted = toDelta(sliceText(to, start, now.length - end)) as Insertion[], at = there(start), gone = there(was.length - end, -1) - at;
+  const isDone = own === now; // the same was done there
+  const inserted = isDone ? [] : toDelta(sliceText(to, start, now.length - end)) as Insertion[], at = there(start), gone = isDone ? 0 : there(was.length - end, -1) - at;
   if (gone > 0) splices.push({ at, delete: gone });
   if (inserted.length) {
     const [beside, ownBeside] = [neighbor(from, start), neighbor(copy, at)];

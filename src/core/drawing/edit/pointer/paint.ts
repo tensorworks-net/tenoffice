@@ -25,7 +25,7 @@ const line = (from: At, to: At): PathData => [['M', ...from], ['L', ...to]];
 
 // What each looks like: its form, how large, and with which fill.
 const LOOKS: Readonly<Record<Grip['does'], readonly [form: typeof circle, radius: number, fill: Rgba | undefined]>> = {
-  resize: [circle, 4, WHITE], rotate: [circle, 5, WHITE], adjust: [circle, 4, YELLOW], end: [circle, 4, WHITE], point: [square, 3, BLACK], crop: [square, 4, BLACK], pan: [circle, 4, undefined],
+  resize: [circle, 4, WHITE], rotate: [circle, 5, WHITE], adjust: [circle, 4, YELLOW], end: [circle, 4, WHITE], point: [square, 3, BLACK], part: [circle, 4, WHITE], crop: [square, 4, BLACK], pan: [circle, 4, undefined],
 };
 const HELD: Partial<Record<Grip['does'], Rgba>> = { end: GREEN, point: RED };
 

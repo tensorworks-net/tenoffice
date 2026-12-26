@@ -2,8 +2,10 @@
 // all else is up to core/drawing/edit/pointer. While something is dragged the presentation stays as it is, and `shown` is what it
 // would become.
 import { applyAll, chain, samePath, type Edit, type Path } from '../../core/document/op.ts';
+import type { ChartSelection } from '../../core/chart/edit/context.ts';
+import type { PartEditing } from '../../core/chart/edit/pointer/index.ts';
 import { DrawingPointer, paintGrips, type Dragged, type GripLook } from '../../core/drawing/edit/pointer/index.ts';
-import { drawingAt, isLocked, type DrawingSelection } from '../../core/drawing/edit/places.ts';
+import { drawingAt, isLocked, placedIn, type DrawingSelection } from '../../core/drawing/edit/places.ts';
 import type { SnapOptions } from '../../core/drawing/edit/snap.ts';
 import { resizeColumn, resizeRow, selectCells } from '../../core/drawing/edit/table.ts';
 import { groupsAround, type Point } from '../../core/drawing/edit/transform.ts';
@@ -11,7 +13,7 @@ import type { Editor } from '../../core/edit/editor.ts';
 import type { Rgba } from '../../core/color.ts';
 import { rectPath, solid, type Scene } from '../../core/paint/scene.ts';
 import type { TextSelection } from '../../core/text/edit/index.ts';
-import { isMac, selectTo, type Pointer } from '../../core/text/edit/input/index.ts';
+import { isMac, selectTo, type Pointer, type Press } from '../../core/text/edit/input/index.ts';
 import { onSlides } from '../edit/context.ts';
 import { duplicateDrawings, insertDrawing } from '../edit/drawings.ts';
 import { dropText } from '../edit/paste-in.ts';
@@ -32,6 +34,7 @@ export interface SlidePointerOptions {
   readonly view: (document: Presentation) => SlideView | undefined;
   readonly zoom: () => number;
   readonly snap?: ((document: Presentation) => SnapOptions | undefined) | undefined;
+  readonly parts?: () => PartEditing | undefined; // for a chart that is selected, once it is loaded
 }
 
 type PresentationEdit = Edit<PresentationSelection>;
@@ -60,6 +63,7 @@ const SELECTED = 0.25;                     // how much of the color is over sele
 export class SlidePointer {
   readonly drawings: DrawingPointer<Presentation>; // for tools that draw something new, and to edit the points of a shape or the crop of a picture
   readonly #options: SlidePointerOptions;
+  #parts: PartEditing | undefined;         // of the chart that is selected
   #does: 'text' | 'carry' | 'edge' | 'drawings' | undefined; // while the button is down
   #begun: unknown;                         // what was selected where it was pressed, kept through what others change
   #edge: Pulled | undefined;
@@ -118,10 +122,41 @@ export class SlidePointer {
     return undefined;
   }
 
+  // ---- charts ----
+
+  // As long as a chart is all that is selected, its parts can be chosen, unless something else is edited.
+  #partsOf(document: Presentation, selection: PresentationSelection | undefined): PartEditing | undefined {
+    const isChart = selection && isDrawn(selection) && chartOf(document, selection) !== undefined, { mode } = this.drawings;
+    if (isChart && !mode) this.drawings.edit(this.#parts = this.#options.parts?.());
+    else if (!isChart && this.#parts) {
+      if (mode === this.#parts) this.drawings.edit(undefined);
+      this.#parts = undefined;
+    }
+    return this.drawings.mode === this.#parts ? this.#parts : undefined;
+  }
+
+  // The chart that is selected, with the part of it that is.
+  chart(document: Presentation, selection: PresentationSelection): ChartSelection | undefined {
+    return isDrawn(selection) ? this.#partsOf(document, selection)?.within(document, selection) ?? chartOf(document, selection) : undefined;
+  }
+
+  onChart(document: Presentation, selection: PresentationSelection, command: ChartCommand): PresentationEdit | undefined {
+    const chart = this.chart(document, selection), edit = chart && command(document, chart);
+    if (!edit) return undefined;
+    this.#parts?.select(document, edit.selection);
+    return { ops: edit.ops, selection: { ...selection } };
+  }
+
+  pressChart(document: Presentation, selection: DrawingSelection, press: Press): Edit<DrawingSelection> | undefined {
+    const parts = this.#partsOf(document, selection), [first] = parts ? placedIn(document, selection, onSlides(document)) : [];
+    return first && parts!.press(document, selection, press, first.frame);
+  }
+
   // For CSS. Undefined: there is nothing.
   cursor(document: Presentation, selection: PresentationSelection | undefined, at: Point): string | undefined {
     if (this.#does === 'edge') return this.#edge?.at.of === 'rows' ? 'row-resize' : 'col-resize';
     const own = drawnIn(document, selection);
+    this.#partsOf(document, selection);
     if (this.#does !== 'drawings' && !this.drawings.tool && !this.drawings.gripAt(document, own, at)) {
       const edge = this.#edgeAt(document, at);
       if (edge) return edge.of === 'rows' ? 'row-resize' : 'col-resize';
@@ -154,7 +189,8 @@ export class SlidePointer {
 
   #press(document: Presentation, selection: PresentationSelection | undefined, at: Point, event: MouseEvent, clicks: number): PresentationEdit | undefined {
     const { editor } = this.#options, own = drawnIn(document, selection), adds = event.shiftKey || event.ctrlKey || event.metaKey;
-    if (!this.drawings.tool && !this.drawings.mode && !this.drawings.gripAt(document, own, at)) {
+    const isEdited = !this.#partsOf(document, selection) && this.drawings.mode !== undefined;
+    if (!this.drawings.tool && !isEdited && !this.drawings.gripAt(document, own, at)) {
       const edge = adds ? undefined : this.#edgeAt(document, at);
       if (edge) {
         this.#does = 'edge';
@@ -212,7 +248,7 @@ export class SlidePointer {
     if (!edit) return undefined;
     // Who sizes the shape goes on writing in it.
     if (isGrip && selection && isText(selection) && edit.selection === own) return { ops: edit.ops, selection: { ...selection } };
-    const [made] = phase === 'up' && tool ? edit.selection.drawings : [];
+    const [made] = phase === 'up' && tool && edit.ops.length ? edit.selection.drawings : [];
     return made ? this.#opened(document, edit, made) : edit;
   }
 
@@ -223,6 +259,9 @@ export class SlidePointer {
       return { ops, selection: caret ?? selection };
     });
   }
+
+  // What Enter does first, with a tool that goes from click to click.
+  finish(document: Presentation, selection: PresentationSelection): PresentationEdit | undefined { return this.drawings.finish(document, drawnIn(document, selection)); }
 
   #resized(document: Presentation, { at: { of, index }, kept, from, to }: Pulled): PresentationEdit['ops'] {
     const table = this.#options.editor.restore(kept), path = table && isDrawn(table) ? table.drawings[0]?.path : undefined;
@@ -238,14 +277,18 @@ export class SlidePointer {
       return true;
     }
     this.#does = undefined;
-    return this.drawings.cancel();
+    const { mode } = this.drawings, isChart = mode !== undefined && mode === this.#parts;
+    if (isChart) this.drawings.edit(undefined); // there is nothing in that to be called off
+    const isCalledOff = this.drawings.cancel();
+    if (isChart) this.drawings.edit(mode);
+    return isCalledOff;
   }
 
   // ---- what is seen ----
 
   #dragged(document: Presentation, selection: PresentationSelection): Dragged | undefined {
     if (this.#edge) return { edit: { ops: this.#resized(document, this.#edge), selection: { drawings: [] } } };
-    return this.#does === 'drawings' ? this.drawings.dragged(document, drawnIn(document, selection)) : undefined;
+    return this.drawings.dragged(document, drawnIn(document, selection));
   }
 
   // As it would be if what is dragged were let go of now. Undefined: nothing is.
@@ -262,6 +305,7 @@ export class SlidePointer {
   // What is to be painted over the slide: the letters or cells that are selected, and what drawings are taken by. `document` and
   // `selection` are those of the editor.
   marks(document: Presentation, selection: PresentationSelection, look: GripLook = {}): Scene {
+    this.#partsOf(document, selection);
     const dragged = this.#dragged(document, selection), now = this.shown(document, selection) ?? { document, selection }, view = this.#options.view(now.document);
     if (!view) return [];
     const { color = BLUE } = look, fill = solid([color[0], color[1], color[2], SELECTED]);
@@ -271,6 +315,14 @@ export class SlidePointer {
     return [...letters, ...paintGrips(this.drawings.grips(now.document, drawnIn(now.document, now.selection)), dragged, { zoom: this.#options.zoom(), ...look })];
   }
 }
+
+export type ChartCommand = (document: Presentation, chart: ChartSelection) => Edit<ChartSelection> | undefined;
+
+function chartOf(document: Presentation, { drawings: [only, ...more] }: DrawingSelection): ChartSelection | undefined {
+  const drawing = only && !more.length ? drawingAt(document, only.path) : undefined;
+  return drawing?.type === 'chart' || (drawing?.type === 'object' && drawing.chart) ? { path: only!.path } : undefined;
+}
+
 const isWithin = (at: TextSelection['focus'], { anchor, focus }: TextSelection): boolean =>
   samePath(at.path, anchor.path) && samePath(at.path, focus.path) && at.offset > Math.min(anchor.offset, focus.offset) && at.offset < Math.max(anchor.offset, focus.offset);
 const BLUE: Rgba = [38, 110, 230, 1];

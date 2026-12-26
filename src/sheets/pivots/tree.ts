@@ -1,4 +1,5 @@
 // The items of the fields of rows, or of columns, that there are in the data: each under those it was found with.
+import { MAX_ROWS } from '../grid.ts';
 
 // How the records are divided by a field.
 export interface Level {
@@ -9,6 +10,9 @@ export interface Level {
 }
 
 const ROOT = 0;
+
+// A small file can ask for more than any sheet has room for: with their empty items three fields of 2,000 make billions.
+export class PivotTooLarge extends RangeError {}
 
 export class PivotTree {
   readonly items: number[] = [-1]; // for each node, of which the first is the root; the others come in the order they are found
@@ -37,6 +41,7 @@ export class PivotTree {
       for (const node of parents) {
         for (const item of showsAll || node >= found ? shown() : [])
           if (!known[level]!.has(node * sizes[level]! + item)) this.#add(known[level]!, node * sizes[level]! + item, node, item);
+        if (this.items.length - found > MAX_ROWS) throw new PivotTooLarge();
         this.children[node]!.sort((a, b) => rank[this.items[a]!]! - rank[this.items[b]!]!);
       }
       parents = parents.flatMap((node) => this.children[node]!);
