@@ -63,6 +63,6 @@ that is only read; no type errors.
 ## The servers
 
 server1 has the whole corpus (47,579 documents) and all references, and a faulty spot in its memory: two pages have to be taken out of use
-again after each restart. server2 is faster and has the documents up to 500 KB; since the film has left it, there is room for the other 2,930
+again after each restart. server2 is faster and has the documents up to 500 KB; since the film has left it (2026-12-26), it has room for the other 2,930
 (copy them and `index.json`, then empty `~/.cache/tenoffice/closed-server2` on the computer that has the source).
 `tools/reference/service.sh start` goes on making LibreOffice's pictures.
