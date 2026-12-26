@@ -3,7 +3,7 @@ import { OFFICE_THEME_2023 } from '../core/drawing/office-theme.ts';
 import type { CharacterProps } from '../core/text/properties.ts';
 import type { ControlStart, ControlSymbol, WordDocument } from './model.ts';
 
-export const WORD_THEME = OFFICE_THEME_2023;
+export const WORD_THEME = OFFICE_THEME_2023; // of new documents
 
 // What the present Word takes a text to look like unless something says otherwise, also in files that do not say.
 export const WORD_DEFAULTS: WordDocument['defaults'] = {

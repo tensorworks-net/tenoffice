@@ -2,13 +2,13 @@
 // that the model has no place for are kept.
 import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
 import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
+import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { chartsOf, forPart } from '../../core/drawing/ooxml/context.ts';
 import { readTheme } from '../../core/drawing/ooxml/theme.ts';
 import { setEntry } from '../../core/entries.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, decodeXml, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
-import { WORD_THEME } from '../defaults.ts';
 import type { Note, NoteSeparators, SectionProps, WordDocument } from '../model.ts';
 import { gatherNotes } from '../sections.ts';
 import type { Within } from './chunks.ts';
@@ -127,7 +127,8 @@ export function readParts(file: Package, options: ReadOptions, drawings: Drawing
     comments, extended: loader.load(parts.get('commentsExtended')), ids: loader.load(parts.get('commentsIds')), extensible: loader.load(parts.get('commentsExtensible')),
   }, commentContext, shared);
 
-  const theme = themeRoot ? readTheme(themeRoot, themeContext) : WORD_THEME;
+  // Without one Word 2021 takes that of 2013 to 2022, though what it takes a text to look like is of today (measured, with and without styles).
+  const theme = themeRoot ? readTheme(themeRoot, themeContext) : OFFICE_THEME;
   const separators: NoteSeparators = Object.fromEntries(Object.entries(notes).flatMap(([type, { separators: found }]) => (Object.keys(found).length ? [[type, found]] : [])));
   for (const { id, type, target, uri, external } of file.relationships(main)) {
     if (!external && !REFERRED.has(type) && !read.has(target.toLowerCase())) context.keeper.part(target, { source: MAIN, id, type, ...(uri && { uri }) });

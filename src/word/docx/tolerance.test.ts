@@ -3,7 +3,8 @@
 import { expect, test } from 'vitest';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type Paragraph, type RichText } from '../../core/text/text.ts';
-import { WORD_DEFAULTS, WORD_THEME } from '../defaults.ts';
+import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
+import { WORD_DEFAULTS } from '../defaults.ts';
 import type { Table, WordDocument } from '../model.ts';
 import { MAIN } from './parts.ts';
 import { documentOf, fileOf, readPackage } from './testing.ts';
@@ -79,7 +80,7 @@ test('of a damaged part beside the text, what stands before the damage counts', 
 
 test('without defaults and without a theme there are those of Word', () => {
   const bare = documentOf(p(r('a')));
-  expect([bare.defaults, bare.theme]).toEqual([WORD_DEFAULTS, WORD_THEME]);
+  expect([bare.defaults, bare.theme]).toEqual([WORD_DEFAULTS, OFFICE_THEME]);
   expect(documentOf('', { styles: '<w:styles><w:docDefaults/></w:styles>' }).defaults).toEqual({ character: {}, paragraph: {} });
 });
 
