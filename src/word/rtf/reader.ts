@@ -72,7 +72,6 @@ export class Reader implements ReadContext {
   isBody = true;                           // what is read now is the document's own text
   row: Mutable<RawRow> = { ...NEW_ROW, cells: [] };
   cell: Mutable<RawCell> = {};
-  section: Mutable<Partial<RawSection>> = {};
   headers: PageVariants = {};
   footers: PageVariants = {};
   numberPlaces: readonly NumberPlace[] = []; // that hold until a section has a header of its own
@@ -115,7 +114,7 @@ export class Reader implements ReadContext {
     this.pictures = new RtfPictures(undefined, undefined, options.onWarning);
     this.scanner = new Scanner(data);
     this.#enter = enter;
-    this.group = { destination: {}, own: false, character: {}, paragraph: {}, ownsCharacter: true, ownsParagraph: true, story, fallback: 1 };
+    this.group = { destination: {}, own: false, character: {}, paragraph: {}, section: {}, ownsCharacter: true, ownsParagraph: true, ownsSection: true, story, fallback: 1 };
     this.group.destination = root(this);
   }
 
@@ -142,7 +141,7 @@ export class Reader implements ReadContext {
     this.#flush();
     this.#skip = 0;
     const { group } = this;
-    group.ownsCharacter = group.ownsParagraph = false;
+    group.ownsCharacter = group.ownsParagraph = group.ownsSection = false;
     this.#groups.push(group);
     this.group = { ...group, own: false };
     const inner = group.destination.open?.();
@@ -295,6 +294,15 @@ export class Reader implements ReadContext {
     }
     return group.paragraph;
   }
+  // What a group says of a section ends with it too, though a section may go on: Word then has it as it was before (asked of Word 2021).
+  editSection(): Mutable<Partial<RawSection>> {
+    const { group } = this;
+    if (!group.ownsSection) {
+      group.section = { ...group.section };
+      group.ownsSection = true;
+    }
+    return group.section;
+  }
   useCharacter(): RawCharacter {
     this.group.ownsCharacter = false;
     return this.group.character;
@@ -310,6 +318,10 @@ export class Reader implements ReadContext {
   setParagraph(paragraph: RawParagraph): void {
     this.group.paragraph = paragraph;
     this.group.ownsParagraph = false;
+  }
+  newSection(): void {
+    this.group.section = {};
+    this.group.ownsSection = true;
   }
 
   // ---- what numbers refer to ----

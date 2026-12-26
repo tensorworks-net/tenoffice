@@ -89,14 +89,10 @@ export const DESTINATIONS: Readonly<Record<string, Enter>> = {
   mmath: through, moMath: (reader) => math(reader, property), moMathPara: mathParagraph,
   oldcprops: (reader) => oldProperties(reader, 'character'), oldpprops: (reader) => oldProperties(reader, 'paragraph'),
   oldsprops: (reader) => {
-    const { section } = reader;
-    reader.section = {};
+    reader.newSection();
     return {
       word: (name, value) => property(reader, name, value),
-      close: () => {
-        const { changedBy: _, changedAt: _1, ...was } = reader.section;
-        reader.section = { ...section, was: { ...reader.document.page, ...was } };
-      },
+      close({ section: { changedBy: _, changedAt: _1, ...was } }) { reader.editSection().was = { ...reader.document.page, ...was }; },
     };
   },
   // A row in a cell says at its end what it is like.

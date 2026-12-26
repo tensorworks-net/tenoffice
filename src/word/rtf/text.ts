@@ -27,7 +27,7 @@ add(PARAGRAPH_WORDS, (reader) => reader.editParagraph());
 for (const [name, read] of LINE_WORDS) PROPERTIES.set(name, (reader, value) => changeLine(reader, (line) => read(line, value, (index) => reader.color(index))));
 add(CELL_WORDS, (reader) => reader.cell);
 add(ROW_WORDS, (reader) => reader.row);
-add(SECTION_WORDS, (reader) => reader.section as RawSection); // what is missing is the document's
+add(SECTION_WORDS, (reader) => reader.editSection() as RawSection); // what is missing is the document's
 add(DOCUMENT_WORDS, (reader) => reader.document);
 
 // Only files that know of them say that they are on.
@@ -49,7 +49,7 @@ type Line = Parameters<NonNullable<ReturnType<typeof LINE_WORDS.get>>>[0];
 function changeLine(reader: Reader, change: (line: Line) => void): void {
   const { side } = reader;
   if (!side) return;
-  const target = side.on === 'character' ? reader.editCharacter() : side.on === 'paragraph' ? reader.editParagraph() : side.on === 'row' ? reader.row : side.on === 'cell' ? reader.cell : reader.section;
+  const target = side.on === 'character' ? reader.editCharacter() : side.on === 'paragraph' ? reader.editParagraph() : side.on === 'row' ? reader.row : side.on === 'cell' ? reader.cell : reader.editSection();
   const line = { style: 'none', width: 0, ...side.get(target) };
   change(line);
   side.set(target, line);
@@ -94,8 +94,8 @@ function endSection(reader: Reader): void {
   const { story } = reader.group, props = paragraphHere(reader);
   story.endParagraph({ ...props, section: takeSection(reader) }, reader.useCharacter(), 0);
 }
-export function takeSection(reader: Reader): ReturnType<typeof sectionOf> {
-  const raw = { ...reader.document.page, ...reader.section };
+export function takeSection(reader: Reader, props = reader.group.section): ReturnType<typeof sectionOf> {
+  const raw = { ...reader.document.page, ...props };
   placeNumber(reader, raw);
   const section = sectionOf(raw, reader.headers, reader.footers, reader);
   [reader.headers, reader.footers] = [{}, {}];
@@ -115,10 +115,10 @@ export const ACTIONS: Readonly<Record<string, Action>> = {
   pard: (reader) => reader.setParagraph({}),
   sectd: (reader) => {
     // Lines around the page that are given before the first section are the document's.
-    const { borders } = reader.section, { document } = reader;
+    const { group: { section: { borders } }, document } = reader;
     if (borders && !reader.sectionBegun && reader.isBody) document.page = { ...document.page, borders };
     reader.sectionBegun = true;
-    reader.section = {};
+    reader.newSection();
   },
   // Tables.
   trowd: newRow,
@@ -192,7 +192,7 @@ export const body = (reader: Reader): Destination => ({
 // forgotten after it.
 const MOST_TEXTS = 50;                     // notes in notes in fields, beyond which a file is not meant to be read
 export function newStory(reader: Reader, done: (content: RichText) => void, options: { readonly note?: boolean; readonly piece?: boolean } = {}): Destination {
-  const { row, cell, inNote, number, nested, shape, takePicture, object, fieldIn, section, headers, footers, isBody } = reader, story = new Story(reader, reader.group.story.depth + 1);
+  const { row, cell, inNote, number, nested, shape, takePicture, object, fieldIn, headers, footers, isBody } = reader, story = new Story(reader, reader.group.story.depth + 1);
   if (story.depth > MOST_TEXTS) { reader.scanner.skipGroup(); return {}; }
   reader.group.story = story;
   reader.group.link = undefined;
@@ -204,11 +204,12 @@ export function newStory(reader: Reader, done: (content: RichText) => void, opti
   }
   [reader.row, reader.cell, reader.inNote, reader.number, reader.nested] = [{ ...NEW_ROW, cells: [] }, {}, options.note ?? inNote, undefined, false];
   // It may talk of sections, but it has none.
-  Object.assign(reader, { shape: undefined, takePicture: undefined, object: undefined, section: {}, headers: {}, footers: {}, isBody: false });
+  reader.newSection();
+  Object.assign(reader, { shape: undefined, takePicture: undefined, object: undefined, headers: {}, footers: {}, isBody: false });
   return {
     ...body(reader),
     close(group) {
-      Object.assign(reader, { row, cell, inNote, number, nested, shape, takePicture, object, fieldIn, section, headers, footers, isBody });
+      Object.assign(reader, { row, cell, inNote, number, nested, shape, takePicture, object, fieldIn, headers, footers, isBody });
       done(options.piece ? story.piece() : story.finish(group.paragraph, group.character));
     },
   };

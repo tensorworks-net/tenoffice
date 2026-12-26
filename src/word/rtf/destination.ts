@@ -3,6 +3,7 @@ import type { Hyperlink } from '../../core/text/properties.ts';
 import type { RawCharacter } from './character.ts';
 import type { RawParagraph } from './paragraph.ts';
 import { ByteBuffer } from './scanner.ts';
+import type { RawSection } from './section.ts';
 import type { Story } from './story.ts';
 
 // A destination is asked for each word whether it knows it.
@@ -22,8 +23,10 @@ export interface Group {
   own: boolean;                            // this group chose the destination, not one around it
   character: RawCharacter;
   paragraph: RawParagraph;
+  section: Partial<RawSection>;
   ownsCharacter: boolean;                  // nobody else holds the object, so it may be changed
   ownsParagraph: boolean;
+  ownsSection: boolean;
   story: Story;
   link?: Hyperlink | undefined;            // it is inside of
   shapeField?: { isFilled: boolean } | undefined; // the result of a SHAPE field, and whether its shape has come

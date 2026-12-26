@@ -328,6 +328,12 @@ test('the number of the page at a place of its own is a frame in the header', ()
   expect(shown).toEqual([[[306, 756]], undefined, [[512, 36], [306, 756]], [[512, 36], [306, 756]], ['Own'], undefined, [[576, 50], 'Last']]);
 });
 
+test('what a group says of a section ends with it', () => { // asked of Word 2021
+  const margins = (body: string): unknown[] => sectionsOf(read(body)).map(({ marginLeft, start }) => [marginLeft, start]);
+  expect(margins('\\sectd a\\sect{\\sectd\\sbknone\\marglsxn3000 }b')).toEqual([[72, undefined], [72, undefined]]);
+  expect(margins('\\sectd\\marglsxn2000 {\\sectd\\marglsxn3000 a\\sect b}c\\sect d').map((all) => (all as unknown[])[0])).toEqual([150, 100, 100]);
+});
+
 test('a section can take back the gutter of the document', () => {
   const { body: { blocks }, section } = read('\\sectd\\guttersxn0 a\\sect\\sectd b\\par', '\\gutter720');
   expect([(blocks.filter(isParagraph)[0]!.props.section as SectionProps).gutter, section.gutter]).toEqual([undefined, 36]);

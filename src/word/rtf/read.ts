@@ -39,7 +39,7 @@ function readFile(data: Uint8Array, options: ReadOptions, isFragment: boolean): 
   readTheme(reader, data);
   reader.run();
   const { document } = reader, end = reader.last ?? reader.group;
-  const { content, section } = lastSection(story.finish(end.paragraph, end.character, isFragment), takeSection(reader));
+  const { content, section } = lastSection(story.finish(end.paragraph, end.character, isFragment), takeSection(reader, end.section));
   answers(reader);
   buildLists(reader);
 
