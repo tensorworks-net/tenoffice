@@ -147,6 +147,16 @@ test('text says that it is bold or italic, or not, only where its style does not
   expect(strictFile(file)).toEqual([]);
 });
 
+test('what the document says of deeper levels is said by the text, for PowerPoint takes only their indents', async () => {
+  const defaultText = { levels: [{ character: { size: 10 } }, { character: { size: 30, bold: true }, paragraph: { align: 'end', indentStart: 90 } }] } as const;
+  const text = richText([paragraph([run('one')]), paragraph([run('deep')], { level: 1 }), paragraph([run('thin', { bold: false })], { level: 1 })]);
+  const file = await write(withSlide({ shapes: [box('2', { text })] }, { defaultText })), { defaultText: now, slides } = await read(file), [, second] = now!.levels;
+  expect([second!.character!.size, second!.character!.bold, second!.paragraph!.align, second!.paragraph!.indentStart]).toEqual([10, false, 'left', 90]);
+  const [, deep, thin] = (slides[0]!.shapes[0] as Shape).text!.blocks as Paragraph[];
+  expect([deep!.props.align, deep!.content[0]!.props, thin!.content[0]!.props]).toMatchObject(['right', { size: 30, bold: true }, { size: 30 }]); // which is all that a .ppt has
+  expect(strictFile(file)).toEqual([]);
+});
+
 test('levels of a list that say nothing stay where they are', async () => {
   const [shape] = await shapes(box('2', { listStyle: { levels: [{}, {}, { character: { bold: true } }, {}] }, text: richText([paragraph('deep', { level: 2 })]) }));
   expect(shape).toMatchObject({ listStyle: { levels: [{}, {}, { character: { bold: true } }] } });

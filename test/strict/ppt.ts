@@ -16,6 +16,7 @@ export const PPT = {
 } as const;
 // Rules of [MS-ODRAW] that PowerPoint does not keep to in about every fourth file.
 const NOT_POWERPOINTS = new Set(['The number of a shape is in the cluster of another drawing']);
+const OTHER = 4;
 const LIKE: Readonly<Record<number, number>> = { 5: 1, 6: 0, 7: 1, 8: 1 }; // kinds of text that look like another one but for what they say
 const HEAD = 8, SLIDES = 0, MASTERS = 1, NOTES = 2, FIRST_SLIDE = 256, LAST_SLIDE = 0x7fffffff;
 
@@ -128,6 +129,7 @@ class Checker {
   readonly #links = new Set<number>();
   readonly #sounds: ReadonlySet<number>;
   readonly #known = new Set<number>();     // the numbers of all shapes
+  #general = 0;                            // whether text in no placeholder is bold or italic: on all levels as on the first of the document's style
 
   constructor(parts: ReadonlyMap<number, ArtRecord>, document: ArtRecord, pictures: Uint8Array | undefined, tell: Tell) {
     [this.#parts, this.#document, this.#tell] = [parts, document, tell];
@@ -137,7 +139,7 @@ class Checker {
     fonts.forEach(({ instance, data }, i) => { if (instance !== i || data.length !== 68) tell('A font does not have the number of its place', `${instance} for ${i}`); });
     this.#texts = { fonts: fonts.length, link: (record) => this.#checkAction(record) };
     this.#sounds = new Set(children(child(document, PPT.sounds), PPT.sound).map((sound) => Number.parseInt(new TextDecoder('utf-16le').decode(child(sound, PPT.string, 2)?.data), 10)));
-    for (const style of children(child(document, PPT.environment), PPT.masterStyle)) checkMasterStyle(style, fonts.length, tell);
+    for (const style of children(child(document, PPT.environment), PPT.masterStyle)) this.#general = checkMasterStyle(style, fonts.length, tell)[0] ?? 0;
     this.#readObjects();
   }
 
@@ -202,6 +204,7 @@ class Checker {
   #checkStyles(page: ArtRecord): Weights {
     const weights: number[][] = [];
     for (const style of children(page, PPT.masterStyle)) weights[style.instance] = checkMasterStyle(style, this.#texts.fonts, this.#tell, weights[LIKE[style.instance] ?? -1]);
+    weights[OTHER] = Array.from({ length: 5 }, () => this.#general);
     return weights;
   }
 

@@ -19,7 +19,7 @@ import { lossesOf } from './losses.ts';
 import { isPlayed, type OldRecord } from './animation-hash.ts';
 import { isBeyondTree, writeAnimations } from './write-animation.ts';
 import { writeFile, Parts } from './write-file.ts';
-import { baseOf, lookOn, writeMasterStyle, writeMasters, writeMasterText, writeScheme } from './write-masters.ts';
+import { alikeOnAllLevels, baseOf, lookOn, writeMasterStyle, writeMasters, writeMasterText, writeScheme } from './write-masters.ts';
 import { ObjectWriter } from './write-objects.ts';
 import { writeOldAnimations } from './write-old-animation.ts';
 import { writeRoundTripMap, writeRoundTripOverride, writeRoundTripOwnMap, writeRoundTripStyles, writeRoundTripTableStyles, writeRoundTripTheme, writeRoundTripTiming } from './write-roundtrip.ts';
@@ -90,7 +90,7 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
     mistakenFont: latinOf(first.master?.otherStyle) === '+mn-lt' && latinOf(presentation.defaultText) === first.theme.minor.latin ? first.theme.minor.latin : undefined,
   };
 
-  const general = baseOf([first.master?.otherStyle, presentation.defaultText], lookOn(first, deck));
+  const general = alikeOnAllLevels(baseOf([first.master?.otherStyle, presentation.defaultText], lookOn(first, deck)));
   const masters = writeMasters({ presentation, media, parts, objects, deck, general });
   const notesText = writeMasterText(first.master ?? {}, sheetOfNotes(presentation, { id: '', layout: '', shapes: [] }).notesMaster?.textStyle, lookOn(first, deck), general);
 

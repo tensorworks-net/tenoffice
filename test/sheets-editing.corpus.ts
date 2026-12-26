@@ -13,6 +13,7 @@ import { equal } from '../src/core/equal.ts';
 import { repair, validate } from '../src/sheets/edit/check.ts';
 import { random } from '../src/sheets/edit/testing.ts';
 import { anyCommand, hasMore, isLarge, mistakes, problems } from '../src/sheets/edit/trying.ts';
+import { tokenize } from '../src/sheets/formula/tokens.ts';
 import { plainValue } from '../src/sheets/layout/environment.ts';
 import type { Cell, Workbook } from '../src/sheets/model.ts';
 import { cellName } from '../src/sheets/refs.ts';
@@ -51,6 +52,10 @@ const kept = (value: Cell['value']): unknown => {
   return typeof plain === 'string' ? plain.slice(0, 32_767) : plain;
 };
 
+// What was looked for in a sheet that is gone, '#REF!A6', is in no file: Excel does not open one with it.
+const written = (formula: string | undefined): string | undefined =>
+  (formula?.includes('#REF!') ? tokenize(formula).map(({ type, text }) => (type === 'error' && text.startsWith('#REF!') ? '#REF!' : text)).join('') : formula);
+
 // Values and formulas that a file did not keep. Of rich text only what it says: what its cell gives it is written out for
 // each part.
 function* lost(before: Workbook, after: Workbook): Generator<string> {
@@ -60,7 +65,7 @@ function* lost(before: Workbook, after: Workbook): Generator<string> {
     if (!now) yield `${name}: there is no such sheet`;
     else for (const [row, column, { value, formula }] of grid.cells()) {
       const cell = now.cell(row, column);
-      if (formula !== cell?.formula || (formula === undefined && !equal(kept(value), plainValue(cell?.value)))) {
+      if (written(formula) !== cell?.formula || (formula === undefined && !equal(kept(value), plainValue(cell?.value)))) {
         const [was, is] = [formula ?? value, cell?.formula ?? cell?.value].map((one) => JSON.stringify(one)?.slice(0, 60));
         yield `${name}: ${cellName(row, column)} was ${was}, is ${is}`;
         break;

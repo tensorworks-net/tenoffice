@@ -36,6 +36,11 @@ export function baseOf(styles: readonly (ListStyle | undefined)[], look: StyleLo
   });
 }
 
+// Text that is in no placeholder has in PowerPoint 2021 only the indents of its level, and all else from the first one (measured with sizes,
+// colors, bold, alignment and spaces). So the document's style says no more, and a text says itself what else its level looks like.
+export const alikeOnAllLevels = (levels: Base): Base => levels.map(({ paragraph: { leftMargin, indent } }) =>
+  ({ ...levels[0]!, paragraph: { ...levels[0]!.paragraph, leftMargin: leftMargin!, indent: indent! } }));
+
 // Kinds that begin as another one does. They say for each level which it is, and here nothing else.
 const LIKE: Readonly<Record<number, number>> = { [TEXT.centerBody]: TEXT.body, [TEXT.centerTitle]: TEXT.title, [TEXT.halfBody]: TEXT.body, [TEXT.quarterBody]: TEXT.body };
 const levelsOf = (kind: number): number => (kind === TEXT.title || kind === TEXT.centerTitle ? 1 : LEVELS); // that PowerPoint writes, always
