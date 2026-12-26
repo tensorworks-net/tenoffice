@@ -30,10 +30,10 @@ kinds of charts with one to three series in .pptx, .ppt, .docx, .doc, .xlsx, .xl
 corners 3 to 9 points off), surfaces and contours (also their light). Open: the connecting lines of a waterfall are a little darker there.
 What they still show otherwise:
 
-- .odp in PowerPoint: a slide with a background of its own has that of its master. PowerPoint and LibreOffice mean opposite things by
-  `presentation:background-visible`; we write what LibreOffice means. A connector that is tied to shapes is far away, bullets stand close to
-  their text, and of the 24 animations of `neon` one is missing.
-- .ppt in PowerPoint: text has no glow (`neon`), and a round gradient of a background is a straight one (`planets`).
+- .odp in PowerPoint: of 310 kinds of animations 85 are lost, and text along a path, in columns or upright, which PowerPoint's own .odp loses too.
+- .ppt in PowerPoint: text has no glow (`neon`). Letter spacing, capitals and highlighting are lost, for they stand in a part whose checksum we do not know.
+- PowerPoint does not draw PICT pictures (`pictures.ppt`), and without a window no table styles of a presentation's own, so those were not compared.
+- Not as in PowerPoint yet: text spread over the line, the corners of outlines of bodies, letters filled with a picture.
 - Real documents were only opened and counted, not looked at.
 
 The last complete run of the suite, on 2026-12-26: all 7,986 tests passed; no type errors. Every commit since the repo is on GitHub had such a run.

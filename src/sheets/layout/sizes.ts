@@ -7,6 +7,7 @@
 // width in every other file, and hardly ever for those of the screen. We draw letters as they are everywhere, and so
 // columns are always as wide as on paper.
 import { entryOf } from '../../core/entries.ts';
+import type { Theme } from '../../core/drawing/theme.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import type { Font } from '../../core/paint/scene.ts';
 import { pixels, fromPixels } from '../../core/units.ts';
@@ -23,15 +24,18 @@ export const PIXEL = pixels(1);
 
 export const DEFAULT_FONT: Font = { family: 'Calibri', size: 11 };
 
-// The font a format asks for. A theme's font is stored with its name, which is what Excel goes by.
-export function fontOf({ font, size, bold, italic }: CellFont = {}): Font {
+type Themed = Pick<Workbook, 'styles' | 'theme'>;
+
+// The font a format asks for. One of the theme is stored with a name too, but Excel goes by the theme: a file from Japan names a
+// Japanese font there, and has Calibri in an English Excel.
+export function fontOf({ font, size, bold, italic, scheme }: CellFont = {}, theme?: Theme): Font {
   return {
-    family: font?.latin ?? font?.eastAsian ?? DEFAULT_FONT.family, size: size && size > 0 ? size : DEFAULT_FONT.size,
+    family: (scheme && theme?.[scheme].latin) || (font?.latin ?? font?.eastAsian ?? DEFAULT_FONT.family), size: size && size > 0 ? size : DEFAULT_FONT.size,
     ...(bold && { bold }), ...(italic && { italic }),
   };
 }
 
-export const normalFont = (workbook: Pick<Workbook, 'styles'>): Font => fontOf(workbook.styles[NORMAL]?.format.font);
+export const normalFont = ({ styles, theme }: Themed): Font => fontOf(styles[NORMAL]?.format.font, theme);
 
 // ---- columns ----
 
@@ -74,9 +78,9 @@ function asked(table: Readonly<Record<string, readonly number[]>>, { family, siz
 // in files are whole pixels, and with enough of them there is only one digit that all go with. One that differs less is that
 // of another screen: a file from a Mac has Arial 10 with 6, and one from a screen with more dots with 9.
 const NARROW = 0.82;
-export const digitIn = ({ styles, sheets }: Pick<Workbook, 'styles' | 'sheets'>, fonts: Fonts): Digit => digitWith(measuredDigit(styles, fonts), savedWidths(sheets));
+export const digitIn = ({ styles, theme, sheets }: Themed & Pick<Workbook, 'sheets'>, fonts: Fonts): Digit => digitWith(measuredDigit(styles, theme, fonts), savedWidths(sheets));
 
-const measuredDigit = memoize((styles: Workbook['styles'], fonts: Fonts): Digit => digitOf(fonts, normalFont({ styles })));
+const measuredDigit = memoize((styles: Workbook['styles'], theme: Theme, fonts: Fonts): Digit => digitOf(fonts, normalFont({ styles, theme })));
 const savedWidths = memoize((sheets: Workbook['sheets']): readonly number[] =>
   [...new Set(sheets.flatMap(({ grid }) => grid.columnInfos.map(({ info: { width = 0 } }) => width % 1)))].filter(Boolean));
 const digitWith = memoize((measured: Digit, widths: readonly number[]): Digit => {
@@ -178,11 +182,11 @@ export const printed = (length: number, share: number, scale: number | undefined
 // Calibri 11 one of 15 points takes 14.52. This too is in the scales of files that are fitted to a page's height, and in
 // the sizes of sheets that Excel has painted for Word. Columns have the printer's width already.
 // Files that state lengths mean them.
-export const paperOf = ({ styles, columnUnit }: Pick<Workbook, 'styles' | 'columnUnit'>, fonts: Fonts): Paper =>
-  (columnUnit ? SCREEN : paperOfExcel(styles, fonts));
+export const paperOf = ({ styles, theme, columnUnit }: Themed & Pick<Workbook, 'columnUnit'>, fonts: Fonts): Paper =>
+  (columnUnit ? SCREEN : paperOfExcel(styles, theme, fonts));
 
-const paperOfExcel = memoize((styles: Workbook['styles'], fonts: Fonts): Paper => {
-  const font = onWindows(fonts, normalFont({ styles })), line = asked(PAPER_LINES, font, AROUND) ?? ruleOnPaper(fonts, font);
+const paperOfExcel = memoize((styles: Workbook['styles'], theme: Theme, fonts: Fonts): Paper => {
+  const font = onWindows(fonts, normalFont({ styles, theme })), line = asked(PAPER_LINES, font, AROUND) ?? ruleOnPaper(fonts, font);
   return { rows: (Math.trunc((100 * line) / Math.round(lineSize(fonts, font).height / PIXEL)) / 100) * (DOT / PIXEL), columns: 1, printer: 1 }; // that Excel counts in hundredths
 });
 // In dots.

@@ -82,8 +82,8 @@ export function completeText(value: RichText, font: CellFont = {}): RichText {
   const keys = Object.keys(PLAIN) as (keyof CharacterProps)[],
     isPartial = (props: CharacterProps): boolean => Object.keys(props).length > 0 && keys.some((key) => props[key] === undefined);
   if (!runsOf(value).some(({ props }) => isPartial(props))) return value;
-  const { scheme: _, family: _family, charset: _charset, accounting: _accounting, outline, ...rest } = font;
-  const cell: CharacterProps = { ...PLAIN, ...rest, ...(outline && { outline: true as const }) };
+  const { scheme, family: _family, charset: _charset, accounting: _accounting, outline, ...rest } = font;
+  const cell: CharacterProps = { ...PLAIN, ...rest, ...(rest.font && scheme && { font: { ...rest.font, role: scheme } }), ...(outline && { outline: true as const }) };
   const complete = (props: CharacterProps): CharacterProps => (isPartial(props) ? { ...cell, ...props } : props);
   return {
     ...value,
@@ -102,14 +102,13 @@ export function completeText(value: RichText, font: CellFont = {}): RichText {
 // A run has the same properties as a cell's font. What characters elsewhere have no word for is in `extra`.
 function readRunProps(element: XmlElement | undefined): CharacterProps {
   if (!element) return {};
-  const { scheme, family, charset, accounting, outline, ...font } = readFont(element, 'x:rFont');
+  const { scheme, family, charset, accounting, outline, font: names, ...font } = readFont(element, 'x:rFont');
   const extra = keptChildren(element, [
-    scheme && 'x:scheme',
     family !== undefined && 'x:family',
     charset !== undefined && 'x:charset',
     accounting && 'x:u',
   ]);
-  return { ...PLAIN, ...font, ...(outline && { outline: true as const }), ...(extra && { extra }) };
+  return { ...PLAIN, ...font, ...(names && { font: { ...names, ...(scheme && { role: scheme }) } }), ...(outline && { outline: true as const }), ...(extra && { extra }) };
 }
 
 function writeRunProps(props: CharacterProps): XmlElement | undefined {
@@ -118,8 +117,9 @@ function writeRunProps(props: CharacterProps): XmlElement | undefined {
   const { font, size, bold, italic, underline, strike, color, script, shadow, outline, extra }: CharacterProps = isStated
     ? Object.fromEntries(Object.entries(props).filter(([name, value]) => !equal(value, PLAIN[name as keyof CharacterProps])))
     : props;
+  const { role, ...names } = font ?? {};
   const own: CellFont = {
-    ...(font && { font }),
+    ...(font && { font: names }), ...(role && { scheme: role }),
     ...(size !== undefined && { size }),
     ...(bold !== undefined && { bold }),
     ...(italic !== undefined && { italic }),

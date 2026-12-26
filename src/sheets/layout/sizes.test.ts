@@ -1,9 +1,11 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
-import { columnPixels, columnWidth, digitIn, digitOf, digitOfUnit, lineSize, paperOf, pointsToWidth, printedRoom, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { columnPixels, columnWidth, digitIn, digitOf, digitOfUnit, fontOf, lineSize, paperOf, pointsToWidth, printedRoom, usualColumnPixels, widthToPoints } from './sizes.ts';
 import { inDots } from './print/in-dots.ts';
 import { workbookOf } from './testing.ts';
+
+const { theme } = workbookOf({});
 
 // Calibri as it is, for the numbers everybody knows from Excel.
 const calibri: Fonts = {
@@ -11,6 +13,11 @@ const calibri: Fonts = {
   width: (text, { size }) => text.length * size * 0.5068,
   metrics: (font) => ({ ...fixedFonts().metrics(font), ascent: 0.952 * font.size, descent: 0.269 * font.size, lineGap: 0 }),
 };
+
+test('a font of the theme is that of the theme, whatever it is called in the file', () => { // as asked of Excel 2021 with eight fonts
+  const font = { font: { latin: 'ＭＳ Ｐゴシック' }, size: 11 };
+  expect([fontOf(font, theme), fontOf({ ...font, scheme: 'minor' }, theme), fontOf({ ...font, scheme: 'major' }, theme)].map(({ family }) => family)).toEqual(['ＭＳ Ｐゴシック', 'Calibri', 'Calibri Light']);
+});
 
 test('a column of the usual width is 64 pixels', () => {
   const { pixels: digit } = digitOf(calibri, { family: 'Calibri', size: 11 });
@@ -55,8 +62,8 @@ test('on paper a digit takes whole dots of a printer, and columns are wider in p
 
 test('on paper Excel makes rows lower', () => {
   const styles = { Normal: { format: { font: { font: { latin: 'Calibri' }, size: 11 } } } };
-  expect(15 * paperOf({ styles }, calibri).rows).toBeCloseTo(121 * (72 / 600));
-  expect(paperOf({ styles, columnUnit: 5 }, calibri)).toEqual({ rows: 1, columns: 1 });
+  expect(15 * paperOf({ styles, theme }, calibri).rows).toBeCloseTo(121 * (72 / 600));
+  expect(paperOf({ styles, theme, columnUnit: 5 }, calibri)).toEqual({ rows: 1, columns: 1 });
 });
 
 test('names of fonts are what Windows takes for them', () => {
@@ -76,7 +83,7 @@ test('names of fonts are what Windows takes for them', () => {
 test('a row on paper is as high as Excel prints it in that default font', () => { // in dots
   const rowIn = (latin: string, size: number): number => {
     const styles = { Normal: { format: { font: { font: { latin }, size } } } };
-    return Math.round((paperOf({ styles }, calibri).rows * lineSize(calibri, { family: latin, size }).height) / (72 / 600));
+    return Math.round((paperOf({ styles, theme }, calibri).rows * lineSize(calibri, { family: latin, size }).height) / (72 / 600));
   };
   expect([rowIn('Aptos Narrow', 11), rowIn('Aptos Narrow', 12), rowIn('Comic Sans MS', 10), rowIn('Courier New', 12)]).toEqual([127, 137, 133, 115]);
   expect(rowIn('Comic Sans MS', 20)).toBe(Math.round((159 - 8) * 1.67) + 8);

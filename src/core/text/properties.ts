@@ -12,6 +12,7 @@ export interface FontNames {
   readonly symbol?: string;
   readonly other?: string;     // Word's hAnsi: é, – and “, Greek, Cyrillic. Absent: in Word what the style or the defaults have, elsewhere the same as `latin`
   readonly hint?: 'eastAsian' | 'complex'; // which takes the characters that could be of either, such as “ and …
+  readonly role?: 'major' | 'minor';       // in a cell: the theme's font counts, whatever the name is
   readonly looks?: FontLooks;              // as the file has them, for writing it
 }
 

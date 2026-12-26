@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
+import { applyAll } from '../../core/document/op.ts';
 import { child, elements, parseXml, serialize } from '../../core/package/xml.ts';
+import type { FontNames } from '../../core/text/properties.ts';
 import { isRichText, type RichText } from '../../core/text/text.ts';
 import { completeText, readText, runsOf, writeText } from './strings.ts';
 
@@ -25,6 +27,14 @@ test('what is plain is not written, unless nothing else would tell', () => {
   };
   expect(again(`<r>${FONT}<t>a</t></r>`)).toEqual(['x:rFont,x:sz']);
   expect(again('<r><rPr/><t>a</t></r>')[0]).toContain('x:b');
+});
+
+test("a run in the theme's font is so until it gets another", () => {
+  const text = readText(item(`<r>${FONT.replace('</rPr>', '<scheme val="minor"/></rPr>')}<t>a</t></r>`)) as RichText, [run] = runsOf(text);
+  expect(run!.props.font).toEqual({ latin: 'Arial', role: 'minor' });
+  const written = (font: FontNames): string => serialize(writeText(applyAll(text, [{ path: ['blocks', 0, 'content', 0, 'props', 'font'], set: font }]), 'x:si'));
+  expect(written(run!.props.font!)).toContain('scheme');
+  expect(written({ latin: 'Georgia' })).not.toContain('scheme');
 });
 
 test('a run that says a little is as the cell otherwise', () => {

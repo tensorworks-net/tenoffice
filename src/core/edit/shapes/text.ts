@@ -15,7 +15,7 @@ export const COLOR = oneOf<Color>(
 );
 export const FONT_LOOK = objectOf<FontLook>({ name: TEXT }, { panose: TEXT, pitchFamily: NUMBER, charset: NUMBER });
 export const FONT_LOOKS = objectOf<FontLooks>({}, { latin: FONT_LOOK, eastAsian: FONT_LOOK, complex: FONT_LOOK, symbol: FONT_LOOK });
-export const FONT = objectOf<FontNames>({}, { latin: TEXT, eastAsian: TEXT, complex: TEXT, symbol: TEXT, other: TEXT, hint: WORD, looks: FONT_LOOKS });
+export const FONT = objectOf<FontNames>({}, { latin: TEXT, eastAsian: TEXT, complex: TEXT, symbol: TEXT, other: TEXT, hint: WORD, role: only('major', 'minor'), looks: FONT_LOOKS });
 export const BORDER = objectOf<BorderLine>({ style: WORD, width: NUMBER }, { color: COLOR, space: NUMBER });
 export const SHADING = objectOf<Shading>({}, { fill: COLOR, pattern: WORD, color: COLOR });
 export const LINK = objectOf<Hyperlink>({}, { url: TEXT, anchor: TEXT, tooltip: TEXT, action: TEXT, target: TEXT, color: WORD });

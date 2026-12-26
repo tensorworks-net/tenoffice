@@ -69,7 +69,7 @@ const makeLooks = memoize((
   fonts: Fonts, styles: Workbook['styles'], theme: Theme, palette: readonly string[], rules: CellRules, { rows, printer }: Paper, digit: Digit,
 ): Looks => {
   const colors: ColorContext = { theme: theme.colors, ...(palette.length && { palette }) };
-  const font = normalFont({ styles }), space = pixels(Math.round(fonts.width(' ', font) / pixels(1)));
+  const font = normalFont({ styles, theme }), space = pixels(Math.round(fonts.width(' ', font) / pixels(1)));
   const letters = printer === undefined ? fonts : inDots(fonts, printer), step = rules.indentStep(styles[NORMAL]?.format.font, space);
   const looks = new Map<CellFormat, Look>(), normal = styleFormat(styles);
   const paints = new Map<string, Paint>();
@@ -87,7 +87,8 @@ const makeLooks = memoize((
   const style = (own: CellFont | CharacterProps, base?: TextStyle): TextStyle => {
     const props = 'link' in own && own.link ? { ...own, ...rules.link } : own as CharacterProps;
     const size = props.size ?? base?.size ?? font.size;
-    const family = props.font?.latin ?? props.font?.eastAsian ?? base?.font.latin ?? font.family;
+    const scheme = 'scheme' in own ? own.scheme : props.font?.role;
+    const family = (scheme && theme[scheme].latin) || (props.font?.latin ?? props.font?.eastAsian ?? base?.font.latin ?? font.family);
     const underline = props.underline ?? base?.underline?.style, strike = props.strike ?? base?.strike, script = props.script;
     return {
       font: { ...(props.font ?? base?.font), latin: family }, size, fill: props.color || !base ? paintOf(props.color) : base.fill,
@@ -107,7 +108,7 @@ const makeLooks = memoize((
     const all = {
       ...sides, ...(diagonal && borders.diagonalUp && { diagonalUp: diagonal }), ...(diagonal && borders.diagonalDown && { diagonalDown: diagonal }),
     };
-    const own = fontOf(cellFont), text = style(cellFont);
+    const own = fontOf(cellFont, theme), text = style(cellFont);
     const breaks = align.wrap === true || horizontal === 'justify' || horizontal === 'distributed' || vertical === 'justify' || vertical === 'distributed';
     return {
       format, code: format.number ?? 'General', text, font: text.shift ? { ...own, size: own.size * text.shift.scale } : own, options: settingOf(text).options, line: line(own),
