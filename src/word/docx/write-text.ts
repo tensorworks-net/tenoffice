@@ -9,6 +9,7 @@ import type { CharacterProps, Hyperlink, ParagraphProps, Revision } from '../../
 import { isParagraph, plainText, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { ControlStart, FieldStart, InlineDrawing, MathEmbed, MoveMarker, Note, Ruby, Table, WordEmbed } from '../model.ts';
+import { shortName, withShortName } from '../bookmark-names.ts';
 import { drawingsIn, embedsIn } from '../walk.ts';
 import { REVISION_KINDS, writeCharacter } from './character.ts';
 import { restoreRaw, type WriteContext } from './context.ts';
@@ -61,7 +62,7 @@ export class TextWriter {
         if (embed.type === 'drawing') for (const { id } of drawingsIn(embed.drawing)) drawings.push(id);
         else if (range) {
           const key = `${range} ${(embed as { id: string }).id}`;
-          if (embed.type.endsWith('Start')) starts.set(key, embed.type === 'bookmarkStart' ? embed.name.toLowerCase() : '');
+          if (embed.type.endsWith('Start')) starts.set(key, embed.type === 'bookmarkStart' ? shortName(embed.name).toLowerCase() : '');
           const name = starts.get(key);
           if (!embed.type.endsWith('End') || name === undefined || whole.has(key) || shared.bookmarks.has(name)) continue; // the first of a name is the one
           whole.add(key);
@@ -254,7 +255,7 @@ export class TextWriter {
   #link({ url, anchor, tooltip, target }: Hyperlink, content: readonly XmlElement[]): XmlElement {
     const { package: file, source } = this.context;
     return xml('w:hyperlink', {
-      'r:id': url === undefined ? undefined : file.relate(source, 'hyperlink', url, { external: true }), 'w:anchor': anchor, 'w:tooltip': tooltip, 'w:tgtFrame': target, 'w:history': 1,
+      'r:id': url === undefined ? undefined : file.relate(source, 'hyperlink', url, { external: true }), 'w:anchor': url === undefined && anchor !== undefined ? shortName(anchor) : anchor, 'w:tooltip': tooltip, 'w:tgtFrame': target, 'w:history': 1,
     }, content);
   }
 
@@ -318,7 +319,7 @@ export class TextWriter {
     const at = { 'w:id': range.number };
     const between = ({ columns }: { readonly columns?: readonly [number, number] }) => ({ 'w:colFirst': columns?.[0], 'w:colLast': columns?.[1] });
     switch (embed.type) {
-      case 'bookmarkStart': return xml('w:bookmarkStart', { ...at, 'w:name': embed.name, ...between(embed) });
+      case 'bookmarkStart': return xml('w:bookmarkStart', { ...at, 'w:name': shortName(embed.name), ...between(embed) });
       case 'permissionStart': return xml('w:permStart', { ...at, 'w:edGrp': embed.group, 'w:ed': embed.editor, ...between(embed) });
       case 'permissionEnd': return xml('w:permEnd', at);
       case 'moveFromStart': case 'moveToStart': {
@@ -395,7 +396,7 @@ function controlsIn(blocks: readonly Block[]): Set<number> {
 // 'PAGE', and with fields within: 'IF \x13 PAGE \x14 1 \x15 = 1 "a"'.
 function* instructionItems(instruction: string, props: CharacterProps): Generator<Item> {
   const character = (kind: 'begin' | 'separate' | 'end'): Item => ({ embed: { type: 'fieldCharacter', kind } as Part, props });
-  for (const part of ` ${instruction} `.split(/([\x13-\x15])/)) {
+  for (const part of ` ${withShortName(instruction)} `.split(/([\x13-\x15])/)) {
     if (part === '\x13') yield character('begin');
     else if (part === '\x14') yield character('separate');
     else if (part === '\x15') yield character('end');

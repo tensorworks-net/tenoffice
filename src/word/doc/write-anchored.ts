@@ -1,8 +1,8 @@
 // Writes what is about a stretch of the text: bookmarks, comments and who may edit it. Each is a list of what they are, one
 // of where they begin and one of where they end: the counterpart of anchored.ts ([MS-DOC] 2.8.10, 2.8.12).
 import { entryOf } from '../../core/entries.ts';
-import { crc32 } from '../../core/package/checksum.ts';
 import type { BookmarkStart, Comment, PermissionStart, WordDocument } from '../model.ts';
+import { shortName } from '../bookmark-names.ts';
 import { GROUPS } from './anchored.ts';
 import { Bytes } from './bytes.ts';
 import type { Part } from './fib.ts';
@@ -46,13 +46,7 @@ function rangesOf<T extends BookmarkStart | PermissionStart>({ positionOf }: Tar
   });
 }
 
-// Names have at most 40 characters. Longer ones, as other programs have them, are cut off, and told apart by a number. A link
-// with an address is to a place in another file.
-const LONGEST_NAME = 40, MOST_BOOKMARKS = 0x3ffb, NAMED = /^(\s*(?:(?:REF|PAGEREF|NOTEREF|GOTOBUTTON)\s+|HYPERLINK\s+(?:""\s+)?(?:\\\w\s+(?:"[^"]*"\s+)?)*?\\l\s+)"?)([^\s"]+)/i;
-const shortName = (name: string): string => (name.length <= LONGEST_NAME ? name : `${name.slice(0, LONGEST_NAME - 9)}_${crc32(new TextEncoder().encode(name)).toString(16).padStart(8, '0')}`);
-// The code of a field that refers to a bookmark, by the name that it has in the file.
-export const withShortName = (instruction: string): string => instruction.replace(NAMED, (_, before: string, name: string) => before + shortName(name));
-
+const MOST_BOOKMARKS = 0x3ffb;
 export function writeBookmarks(target: Target): void {
   // Each name stands for one, the first.
   const { writer, put } = target, names = new Set<string>(), found = rangesOf(target, writer.bookmarks).filter(({ what }) => {

@@ -10,6 +10,7 @@ import { ArtPictureStore, fillOf, kindOf, propertiesOf, type ArtArray, type ArtP
 import { isCfb, writeCfb } from '../../core/package/cfb.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import type { Anchor, AnchorPosition, InlineDrawing, SectionProps, WordDocument } from '../model.ts';
+import { shortName } from '../bookmark-names.ts';
 import { writeRule } from '../rule.ts';
 import { drawingsIn, embedsIn } from '../walk.ts';
 import { themeWord } from './header.ts';
@@ -241,7 +242,7 @@ export class DrawingWriter {
     }
     if (link) {
       const { url, anchor, tooltip } = link;
-      out.add(`{\\sp{\\sn pihlShape}{\\sv {\\*\\hl{\\hlfr }{\\hlsrc ${escapeRtf(url ?? '')}}{\\hlloc ${escapeRtf(anchor ?? '')}}}}}${tooltip ? `{\\sp{\\sn wzTooltip}{\\sv ${escapeRtf(tooltip)}}}` : ''}`);
+      out.add(`{\\sp{\\sn pihlShape}{\\sv {\\*\\hl{\\hlfr }{\\hlsrc ${escapeRtf(url ?? '')}}{\\hlloc ${escapeRtf(url === undefined ? shortName(anchor ?? '') : anchor ?? '')}}}}}${tooltip ? `{\\sp{\\sn wzTooltip}{\\sv ${escapeRtf(tooltip)}}}` : ''}`);
     }
   }
 

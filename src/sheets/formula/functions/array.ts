@@ -2,7 +2,7 @@
 import type { CellError } from '../../model.ts';
 import { compare, keyText, toLogical } from '../coerce.ts';
 import { any, type Functions, fn, fnAt, integer, logical, matrix, omittable, optional, present, raw, toMatrix, variadic, variadicAt } from '../signature.ts';
-import { CALC, errorNumber, isError, Matrix, NUM, Reference, VALUE, type Value } from '../values.ts';
+import { CALC, errorNumber, isError, Matrix, NA, NUM, Reference, roomFor, VALUE, type Value } from '../values.ts';
 
 // Numbers, then text, FALSE, TRUE, errors by their numbers, and empty cells last, whichever way it goes.
 const rankOf = (value: Value): number => (value === null ? 3 : isError(value) ? 2 : 1);
@@ -55,8 +55,10 @@ function cut(values: Matrix, rows: number | undefined, columns: number | undefin
 }
 
 function stack(matrices: readonly Matrix[]): Matrix {
-  const columns = Math.max(...matrices.map((one) => one.columns));
-  return Matrix.from(matrices.flatMap((one) => one.toRows()).map((row) => row.concat(new Array<Value>(columns - row.length).fill({ error: '#N/A' }))));
+  const columns = Math.max(...matrices.map((one) => one.columns)), values = roomFor(matrices.reduce((rows, one) => rows + one.rows, 0), columns).fill(NA);
+  let at = 0;
+  for (const one of matrices) for (let row = 0; row < one.rows; row++, at += columns) for (let column = 0; column < one.columns; column++) values[at + column] = one.at(row, column);
+  return new Matrix(at / columns, columns, values);
 }
 
 const list = (byColumn: boolean) => fn([matrix, omittable(integer), omittable(logical)], (values, ignore = 0, down = false) => {

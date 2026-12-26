@@ -15,6 +15,8 @@ type Picture = Pick<ListLevel, 'picture' | 'pictureSize'>;
 type Numbering = Pick<WordDocument, 'listDefinitions' | 'lists'>;
 
 const nothing = ignored as Codec<ListLevel>;
+const LEVEL_TEXT = /^(?:%[1-9]|[^]){0,31}/; // what Word takes of it, in which %1 is one character
+
 const LEVEL: Codecs<ListLevel> = {
   'w:start': value('start', integer, String),
   'w:numFmt': {
@@ -31,7 +33,7 @@ const LEVEL: Codecs<ListLevel> = {
   'w:pStyle': text('style'),
   'w:isLgl': flag('legal'),
   'w:suff': word('follow', words({ tab: 'tab', space: 'space', nothing: 'nothing' })),
-  'w:lvlText': property('text', ({ attributes }) => attributes['w:val'] ?? '', (inner, name) => xml(name, { 'w:val': inner })),
+  'w:lvlText': property('text', ({ attributes }) => attributes['w:val'] ?? '', (inner, name) => xml(name, { 'w:val': LEVEL_TEXT.exec(inner)![0] })),
   'w:lvlPicBulletId': nothing, // below
   'w:legacy': null,
   'w:lvlJc': word('align', words({ left: 'start', start: 'start', center: 'center', right: 'end', end: 'end' })),

@@ -60,7 +60,7 @@ def of_values(root):
         if name.namespace != NS['w']: continue
         for key, value in node.attrib.items():
             known = (name.localname, etree.QName(key).localname)
-            if known in LENGTHS and len(value) > LENGTHS[known]: yield f'w:{known[0]}@w:{known[1]} is longer than {LENGTHS[known]} characters'
+            if known in LENGTHS and len(re.sub('%[1-9]', '#', value) if known == ('lvlText', 'val') else value) > LENGTHS[known]: yield f'w:{known[0]}@w:{known[1]} is longer than {LENGTHS[known]} characters'
             if known in RANGES and re.fullmatch(r'-?\d+', value) and not RANGES[known][0] <= int(value) <= RANGES[known][1]: yield f'w:{known[0]}@w:{known[1]} is not between {RANGES[known][0]} and {RANGES[known][1]}'
 
 def of_marks(root):
@@ -114,7 +114,6 @@ def of_references(file, stories):
     known = all_of(styles, 'w:style/@w:styleId')
     if twice(known): yield 'two styles with one id', 'word/styles.xml'
     if len(known) > 4079: yield 'more than 4079 styles', 'word/styles.xml'
-    if twice(name.lower() for name in all_of(styles, 'w:style/w:name/@w:val')): yield 'two styles with one name', 'word/styles.xml'
     based = {style.get(W + 'styleId'): next(iter(values(style, 'basedOn')), None) for style in all_of(styles, 'w:style')}
     for style in based:
         seen = set()

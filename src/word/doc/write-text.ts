@@ -12,6 +12,7 @@ import {
   sectionOf, type BookmarkStart, type ClearingBreak, type ControlStart, type FieldStart, type InlineDrawing, type MathEmbed, type Note, type PermissionStart, type Ruby, type SectionProps,
   type Separator, type Table, type WordDocument,
 } from '../model.ts';
+import { withShortName } from '../bookmark-names.ts';
 import type { Place as Around } from '../resolve/index.ts';
 import { Bytes } from './bytes.ts';
 import { writeCharacter, type RawCharacter } from './character.ts';
@@ -25,7 +26,6 @@ import { firstProps, writeParagraph, type RawParagraph } from './paragraph.ts';
 import { asWritten, sayInTable } from './in-tables.ts';
 import { writeRuby } from './ruby.ts';
 import { Story } from './story.ts';
-import { withShortName } from './write-anchored.ts';
 import { writeTable } from './write-table.ts';
 
 export interface Place {

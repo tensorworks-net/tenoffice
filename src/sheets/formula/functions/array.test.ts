@@ -13,6 +13,11 @@ test('arrays put together and laid out anew', () => check({
   'TOCOL(A1:A4,1)': [[1], [2]], 'ROWS(TOCOL(A1:A3))': 3, 'ROWS(TRIMRANGE(A1:C99))': 3,
 }, { A1: 1, A3: 2 }));
 
+// Whole columns under whole rows would be 17 billion values: that is said before anything of them is made.
+test('arrays that are too large together', () => check({
+  'VSTACK(1:2,A:A)': '#NUM!', 'HSTACK(A:A,1:2)': '#NUM!', 'ROWS(VSTACK(A:A,B1:B3))': 1_048_579, 'SUM(VSTACK(A:A,B1:B3))': 6, 'COLUMNS(HSTACK(A1:A2,1:1))': 16_385,
+}, { A1: 1, B1: 2, B3: 3 }));
+
 test('sorting and filtering', () => check({
   'SORT({3;1;2})': [[1], [2], [3]], 'SORT({3,"b";1,"a"},2,-1)': [[3, 'b'], [1, 'a']], 'SORT({3,1,2},,,TRUE)': [[1, 2, 3]], 'SORT({"b";2;TRUE;"A";1})': [[1], [2], ['A'], ['b'], [true]], 'SORT({1,2;1,1;0,5},{1,2},{-1,1})': [[1, 1], [1, 2], [0, 5]],
   'SORTBY({"a";"b";"c"},{2;3;1},-1)': [['b'], ['a'], ['c']], 'SORTBY({1;2},{1;2;3})': '#VALUE!', 'UNIQUE({1;2;1;"A";"a"})': [[1], [2], ['A']], 'UNIQUE({1,2,1},TRUE)': [[1, 2]], 'UNIQUE({1;2;1},,TRUE)': [[2]], 'UNIQUE({1;1},,TRUE)': '#CALC!',

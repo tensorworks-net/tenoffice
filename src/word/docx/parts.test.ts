@@ -53,6 +53,12 @@ test('lists, with a picture for a bullet and levels of their own', () => {
   expect(document.lists).toEqual(lists);
 });
 
+test('the text of a level has as many characters as Word takes, of which a number is one', () => {
+  const texts = ['Appendix %1.%2.%3.%4.%5.%6.%7.%8.%9  ', `${'x'.repeat(30)}%1.`, 'x'.repeat(40)];
+  const { listDefinitions } = again({ listDefinitions: { 0: { levels: texts.map((text) => ({ format: 'decimal', text })) } }, lists: { 1: { definition: '0' } } });
+  expect(listDefinitions['0']!.levels.map(({ text }) => text)).toEqual([texts[0], `${'x'.repeat(30)}%1`, 'x'.repeat(31)]);
+});
+
 test('what is kept of an OpenDocument file does not get into one of Word', () => {
   const { section, styles } = again({ section: { ...LETTER, extra: '<style:master-page style:name="A"/>' }, styles: { A: { type: 'paragraph', name: 'A', extra: '<style:style style:name="A"/><w:hidden/>' } } });
   expect([section.extra, styles['A']!.extra]).toEqual([undefined, '<w:hidden/>']);

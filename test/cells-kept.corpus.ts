@@ -269,10 +269,12 @@ const TRIALS: readonly Trial[] = [
       (now) => edit.setPage(now, edit.select(room.own, 'A1'), { landscape: true, scale: 0.8, headerFooter: { oddHeader: '&L&"Arial,Bold"left&Rpage &P of &N' }, rowBreaks: [5] }),
     ]),
     looks: (book, { own }) => {
+      // Text in the usual font of the cells looks the same whether the font is named or not.
+      const isUsual = resolveFormat(book, undefined).font?.font?.latin === 'Arial', header = book.sheets[own]!.page?.headerFooter?.oddHeader;
       const sheet = book.sheets[own]!, { view, page } = sheet, id = (name: string) => book.names.filter((one) => one.name.toLowerCase() === `_xlnm.${name}` && one.sheet === sheet.id).map(({ formula }) => formula.replaceAll('$', ''));
       return {
         frozen: [view?.frozenRows ?? 0, view?.frozenColumns ?? 0], area: id('print_area'), titles: id('print_titles'),
-        landscape: page?.landscape ?? false, scale: page?.scale, header: page?.headerFooter?.oddHeader, breaks: page?.rowBreaks?.includes(5) ?? false,
+        landscape: page?.landscape ?? false, scale: page?.scale, header: isUsual ? header?.replace('&"Arial,Bold"', '&B') : header, breaks: page?.rowBreaks?.includes(5) ?? false,
       };
     },
   },

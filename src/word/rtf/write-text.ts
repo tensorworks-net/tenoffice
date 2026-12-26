@@ -8,6 +8,7 @@ import { writeDate } from '../doc/values.ts';
 import type {
   BookmarkStart, ClearingBreak, Comment, CommentEnd, CommentStart, FieldStart, InlineDrawing, MathEmbed, MoveMarker, Note, PermissionStart, PositionedTab, Ruby, SectionProps, Separator, Table, TableRow, WordDocument,
 } from '../model.ts';
+import { shortName, withShortName } from '../bookmark-names.ts';
 import { sectionOf } from '../model.ts';
 import { labelsOf, resolveNumber, resolveRun, resolveTable, type Label, type Place, type ResolvedParagraph, type ResolvedTable, type TextLabels } from '../resolve/index.ts';
 import { characterChange, completeRun, PARD, paragraphToSay, wholeParagraph } from './absolute.ts';
@@ -160,7 +161,7 @@ export class TextWriter {
         unlink();
         if (wanted) {
           link = wanted;
-          this.out.add(`{\\field{\\*\\fldinst{${escapeRtf(linkCode(link))}}}{\\fldrslt`);
+          this.out.add(`{\\field{\\*\\fldinst{${escapeRtf(withShortName(linkCode(link)))}}}{\\fldrslt`);
         }
       }
       if (link && isStart) inside++;
@@ -236,7 +237,7 @@ export class TextWriter {
     out.add(`{\\field${dirty ? '\\flddirty' : ''}${locked ? '\\fldlock' : ''}{\\*\\fldinst`);
     if (code) this.apart(() => (code.blocks.length > 1 ? this.text(code, { place: here.place, depth: here.depth, end: '' }) : this.#inlines(code, here)));
     else {
-      for (const part of splitInstruction(` ${instruction} `)) {
+      for (const part of splitInstruction(` ${withShortName(instruction)} `)) {
         if (part.type === 'text') out.add(`{${lead(look)}${escapeRtf(part.text)}}`);
         else out.add({ start: '{\\field{\\*\\fldinst', result: '}{\\fldrslt', end: '}}' }[part.type]);
       }
@@ -276,7 +277,7 @@ export class TextWriter {
       case 'fieldStart': if (here) this.#field(embed as FieldStart, {}, here); break;
       case 'fieldEnd': if (here) this.#endField(here); break;
       case 'bookmarkStart': {
-        const { id, name: text, columns } = embed as BookmarkStart;
+        const { id, name: given, columns } = embed as BookmarkStart, text = shortName(given);
         this.#names.set(`bookmark ${id}`, text);
         out.add(`{\\*\\bkmkstart${columns ? `\\bkmkcolf${columns[0]}\\bkmkcoll${columns[1]}` : ''} ${escapeRtf(text)}}`);
         break;
