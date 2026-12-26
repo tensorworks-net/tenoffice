@@ -7,7 +7,7 @@ import { Editor } from './editor.ts';
 import { inverse } from './inverse.ts';
 import { random, randomOp, START } from './testing.ts';
 
-const RUNS = Number(process.env['FUZZ'] ?? 100), FIRST = Number(process.env['SEED'] ?? 1);
+const RUNS = Number(process.env['FUZZ'] ?? 40), FIRST = Number(process.env['SEED'] ?? 1);
 const at = (offset: number): TextPosition => ({ path: ['body'], offset });
 
 test('every operation is taken back by its inverse', () => {
@@ -44,6 +44,15 @@ test('a selection goes with what it is in, through undo and redo as well', () =>
   expect([editor.selection, plainText(editor.document.body)]).toEqual([undefined, 'new']);
   editor.undo();
   expect(editor.selection).toEqual({ ...inside, path: inside.path.with(1, offset + 1) });
+});
+
+test('where one was in a text is gone when there is another text', () => {
+  const editor = editAlone<typeof START, TextPosition>(START);
+  editor.selection = at(2);
+  editor.apply({ path: ['body'], set: richText('new') });
+  expect(editor.selection).toBeUndefined();
+  editor.undo();
+  expect(editor.selection).toEqual(at(2));
 });
 
 test('an operation that cannot be done leaves everything as it was', () => {

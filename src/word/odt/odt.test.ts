@@ -341,3 +341,17 @@ test('a grid that only says how many lines a page has', async () => {
   const { section } = await flat('<text:p>x</text:p>', { automatic: layout, masters: '<style:master-page style:name="Standard" style:page-layout-name="p1"/>' });
   expect(section.grid).toEqual({ type: 'lines', linePitch: 20 });
 });
+
+test('a hidden section hides its tables, too', async () => {
+  const document = await flat('<text:section text:name="S" text:display="none"><table:table><table:table-column/><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell></table:table-row></table:table></text:section><text:p>b</text:p>');
+  const tables = ({ body }: WordDocument) => body.blocks.filter((block) => block.type === 'table') as unknown as Table[];
+  expect(tables(document)[0]!.rows[0]!.props.hidden).toBe(true);
+  expect(tables(await again(document))).toEqual(tables(document));
+});
+
+test('fields that are there without what they show show what the document says', async () => {
+  const document = await flat('<text:user-field-decls><text:user-field-decl office:value-type="string" office:string-value="Acme" text:name="Company"/></text:user-field-decls>'
+    + '<text:p><text:user-field-get text:name="Company"/>, <text:user-field-get text:name="Nothing"/>, <text:title/></text:p>');
+  expect(plainText(document.body)).toBe('Acme, , ');
+  expect(plainText((await again(document)).body)).toBe('Acme, , ');
+});

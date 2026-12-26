@@ -1,12 +1,11 @@
 // Strokes from lines: width, dashes, caps and joins. What a plain stroke cannot do, arrowheads and lines made of
 // several, is in outline.ts.
 import { entryOf } from '../../entries.ts';
+import { DEFAULT_LINE_WIDTH } from '../geometry/reach.ts';
 import type { Line } from '../model.ts';
 import type { Rect, Stroke } from '../../paint/scene.ts';
 import type { PaintEnvironment } from './environment.ts';
 import { fillPaint } from './fill.ts';
-
-export const DEFAULT_LINE_WIDTH = 0.75;
 
 // Dash, gap, dash, gap…, as multiples of the line's width.
 const DASHES: Readonly<Record<string, readonly number[]>> = {

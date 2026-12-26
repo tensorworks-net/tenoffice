@@ -73,7 +73,7 @@ test('the room in the line is that of its shadow, for as long as it has one', ()
   const start = document([paragraph([run('ab'), shape('1'), run('cd')])]), shadow = { color: { rgb: '000000' }, blur: 6, distance: 0, direction: 0 };
   const lit = applyAll(start, inText(start, selected, (value, selection) => setLook(value, selection, { effects: { outerShadow: shadow } })).ops);
   expect(embed(lit).overhang).toMatchObject({ left: 6, top: 6 });
-  const wider = applyAll(lit, inText(lit, selected, (value, selection) => resize(value, selection, { width: 80 })).ops);
+  const wider = applyAll(lit, inText(lit, selected, (value, selection) => resize(value, selection, 'e', [30, 0])).ops);
   expect(embed(wider).overhang).toEqual(embed(lit).overhang);
   expect(embed(applyAll(lit, inText(lit, selected, (value, selection) => setLook(value, selection, { effects: null })).ops)).overhang).toBeUndefined();
 });

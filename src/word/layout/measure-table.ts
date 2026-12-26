@@ -1,11 +1,12 @@
 // How wide the columns of a table are and how high its rows, as if there were no pages. This is remembered; `tables.ts` then
 // puts the rows into the room there is.
-import type { ContentWidth, ParagraphLayout } from '../../core/text/layout.ts';
+import type { ContentWidth } from '../../core/text/layout.ts';
 import { tableLines, thickest } from './borders.ts';
 import type { Context } from './context.ts';
 import type { Flowed } from './flow.ts';
 import type { CellFormat, Edges, PageFacts, RowFormat, Story, TableFormat } from './format.ts';
-import { columnCount, columnEdges, gridCells, narrowedEdges, plainEdges, tableWidth, type GridCell, type TableGrid } from './grid.ts';
+import { fittedEdges, fixedEdges, narrowedEdges, widthOfTable, type CellNeeds } from './columns.ts';
+import { columnCount, gridCells, type GridCell, type TableGrid } from './grid.ts';
 import { turnOf } from './turn.ts';
 import type { StoryFragment } from './types.ts';
 
@@ -21,9 +22,8 @@ export interface MeasuredTable {
   // for the next version of the table:
   readonly needs: readonly RowNeeds[];
   readonly widths?: Widths;                // if they had to be known
-  readonly brokenIn?: number | undefined;  // the first row with a word that is broken in columns as wide as the cells ask for
 }
-type Widths = readonly (readonly ContentWidth[])[]; // how narrow and how wide the cells can be, by row, then by cell
+type Widths = readonly (readonly ContentWidth[])[]; // how narrow and how wide the cells' text can be, by row, then by cell
 
 // What a row wants of its height.
 interface RowNeeds {
@@ -39,7 +39,6 @@ interface RowNeeds {
 // between its cells, which is another in the first row and the last.
 export interface MeasuredRow {
   widths?: readonly ContentWidth[];
-  broken?: { readonly columns: readonly number[]; readonly is: boolean };
   needs?: RowNeeds;
 }
 
@@ -58,16 +57,10 @@ export function* measuring(context: Context, format: TableFormat, available: num
   const cells = gridCells(format.table), { left, right } = overhang(context, format), room = available + left + right;
   const before = format.edited?.before.deref(), known = before && context.memory.tables.get(before);
   const old = known?.available === available && !known.measured.dynamic ? known.measured : undefined;
-  let grid: TableGrid = { edges: plainEdges(format, room), cells }, widths: Widths | undefined;
-  const brokenIn = format.props.layout === 'fixed' ? undefined : yield* wordBroken(context, format, grid, facts, old);
-  if (brokenIn !== undefined) {
-    widths = yield* contentWidths(context, format, facts, old);
-    grid = { edges: fittedEdges(format, room, widths), cells };
-  }
-  if (context.pageless && grid.edges.at(-1)! > room) {
-    widths ??= yield* contentWidths(context, format, facts, old);
-    grid = { edges: narrowedEdges(grid, room, (row, cell) => widths![row]![cell]!.min), cells };
-  }
+  const isFixed = format.props.layout === 'fixed', { indent = 0, align = 'start' } = format.props;
+  const widths = isFixed && !context.pageless ? undefined : yield* contentWidths(context, format, facts, old), needsOf = widths && needsIn(format, cells, widths);
+  let grid: TableGrid = { edges: isFixed ? fixedEdges(format, room) : fittedEdges(format, align === 'start' ? room - indent : room, room, needsOf!), cells };
+  if (context.pageless && grid.edges.at(-1)! > room) grid = { edges: narrowedEdges(format, grid.edges, room, needsOf!), cells };
   const width = grid.edges.at(-1)!, edges = old?.edges ?? (yield* lineWidths(context, format)), unchanged = old && sameEdges(old.grid.edges, grid.edges);
   if (unchanged) grid = old.grid;
   const needs = yield* byRow(format, unchanged ? old.needs : undefined, (r) => rowNeeds(context, format, grid, r, edges, facts));
@@ -75,7 +68,7 @@ export function* measuring(context: Context, format: TableFormat, available: num
     && needs[r]!.given === old!.needs[r]!.given && !needs[r]!.merged.length && !old!.needs[r]!.merged.length;
   return { format, grid, x: tableLeft(context, format, available, width, left), width, edges,
     rows: unchanged && others.every(isAsHigh) ? old.rows : rowHeights(format, needs),
-    headerRows: old?.headerRows ?? countHeaders(format), dynamic: others.some((r) => needs[r]!.dynamic), needs, ...(widths && { widths }), brokenIn };
+    headerRows: old?.headerRows ?? countHeaders(format), dynamic: others.some((r) => needs[r]!.dynamic), needs, ...(widths && { widths }) };
 }
 
 // Something for each row, of which `old` has all but that of the edited ones.
@@ -216,39 +209,6 @@ export function neededHeight(cell: CellFormat, content: StoryFragment): number {
 
 // ---- fitting columns to content ----
 
-const isWordSpace = (character: string | undefined): boolean => character === undefined || /[\s\u00ad\u200b\-–—/]/.test(character)
-  || character > '\u2e7f';
-
-// The first row in which some line ends in the middle of a word, for want of width.
-function* wordBroken(context: Context, format: TableFormat, grid: TableGrid, facts: PageFacts, old: MeasuredTable | undefined): Generator<void, number | undefined> {
-  const { rows, edited } = format, isKnown = old && edited && (old.brokenIn === undefined || !edited.rows.includes(old.brokenIn));
-  if (isKnown && old.brokenIn !== undefined) return old.brokenIn;
-  for (const r of isKnown ? edited.rows : rows.keys()) {
-    const row = rows[r]!, memory = memoryOf(context, row);
-    let { broken } = memory;
-    if (!broken || !sameEdges(broken.columns, grid.edges)) {
-      const is = row.cells.some((cell, c) => grid.cells[r]![c]!.rows && !turnOf(cell.props.direction)
-        && contentOf(context, format, grid, r, c, facts).fragment.blocks.some((block) =>
-          block.type === 'paragraph' && breaksWord(block.layout)));
-      broken = { columns: grid.edges, is };
-      if (standsAlone(row, format)) memory.broken = broken;
-    }
-    if (broken.is) return r;
-    yield;
-  }
-  return undefined;
-}
-
-function breaksWord({ lines }: ParagraphLayout): boolean {
-  return lines.some((line, i) => {
-    if (i === lines.length - 1 || line.ends) return false;
-    const last = line.fragments.findLast((fragment) => fragment.end > fragment.start),
-      next = lines[i + 1]!.fragments.find((fragment) => fragment.end > fragment.start);
-    if (last?.kind !== 'text' || next?.kind !== 'text' || !last.text || !next.text) return false;
-    return !isWordSpace(last.text.at(-1)) && !isWordSpace(next.text[0]);
-  });
-}
-
 function contentWidths(context: Context, format: TableFormat, facts: PageFacts, old?: MeasuredTable): Generator<void, Widths> {
   return byRow(format, old?.widths, (r) => {
     const row = format.rows[r]!, memory = memoryOf(context, row), widths = memory.widths ?? row.cells.map((cell) => contentWidth(context, cell, facts));
@@ -257,38 +217,31 @@ function contentWidths(context: Context, format: TableFormat, facts: PageFacts, 
   });
 }
 
-// The columns' edges as the content of the cells wants them.
-function fittedEdges(format: TableFormat, available: number, widths: Widths): readonly number[] {
-  const cells = gridCells(format.table), columns = columnCount(format.table, cells);
-  return columnEdges(format, available, (row, cell) => {
-    const { min, max } = widths[row]![cell]!, { left, right } = spaceAround(format, cells[row]![cell]!, row, columns);
-    return { min: min + left + right, max: max + left + right };
-  });
-}
+const needsIn = (format: TableFormat, cells: TableGrid['cells'], widths: Widths) => {
+  const columns = columnCount(format.table, cells);
+  return (row: number, cell: number): CellNeeds => {
+    const { margins, props } = format.rows[row]!.cells[cell]!, { min, max } = widths[row]![cell]!;
+    const { left, right } = spaceAround(format, cells[row]![cell]!, row, columns), space = left + right, around = margins.left + margins.right + space;
+    return { min: (props.noWrap ? max : min) + around, max: max + around, around, space };
+  };
+};
 
-function contentWidth(context: Context, cell: CellFormat, facts: PageFacts): ContentWidth {
-  const { margins, props } = cell, around = margins.left + margins.right, { min, max } = storyWidth(context, cell.story, facts);
-  if (turnOf(cell.props.direction)) { // the lines stand side by side
-    const lines = context.cell(cell.story, max + 0.1, facts, cell.vertical, true).fragment.height + around;
-    return { min: lines, max: lines };
-  }
-  return { min: (props.noWrap ? max : min) + around, max: max + around };
+function contentWidth(context: Context, { story, vertical, props }: CellFormat, facts: PageFacts): ContentWidth {
+  const width = storyWidth(context, story, facts);
+  if (!turnOf(props.direction)) return width;
+  const lines = context.cell(story, width.max + 0.1, facts, vertical, true).fragment.height; // they stand side by side
+  return { min: lines, max: lines };
 }
 
 export function storyWidth(context: Context, story: Story, facts: PageFacts): ContentWidth {
   let min = 0, max = 0;
   for (let i = 0; i < story.text.blocks.length; i++) {
     const format = story.format(i);
-    if (format.kind === 'paragraph') {
-      const widths = context.paragraphWidths(format.text(facts, 0));
-      min = Math.max(min, widths.min);
-      max = Math.max(max, widths.max);
-    } else if (format.kind === 'table') {
-      const edges = fittedEdges(format, 0, done(contentWidths(context, format, facts)));
-      const own = Math.max(edges.at(-1)!, tableWidth(format, 0) ?? 0);
-      min = Math.max(min, own);
-      max = Math.max(max, own);
-    }
+    if (format.kind === 'empty') continue;
+    const widths = format.kind === 'paragraph' ? context.paragraphWidths(format.text(facts, 0))
+      : widthOfTable(format, needsIn(format, gridCells(format.table), done(contentWidths(context, format, facts))));
+    min = Math.max(min, widths.min);
+    max = Math.max(max, widths.max);
   }
   return { min, max };
 }

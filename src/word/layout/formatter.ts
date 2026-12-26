@@ -122,7 +122,7 @@ export class Formatter {
       props = pageless ? narrowed(resolved.props, roomOf(pageless).width) : resolved.props;
     const grid = props.snapToGrid === false ? undefined : around, pitch = around?.pitch ?? around?.line;
     const styleOf = (own: CharacterProps): TextStyle | undefined => {
-      const { style, props: { hidden } } = resolveRun(document, own, resolved);
+      const { style, props: { hidden } } = resolveRun(document, own, resolved, options.letters);
       if (hidden || !isShown(own, options.markup)) return undefined;
       return options.markup === 'all' && isChanged(own) ? markedStyle(style, own) : style;
     };
@@ -133,13 +133,13 @@ export class Formatter {
       ...(links.size && { plainLinks: (paragraph: number) => links.get(index + paragraph) }),
       indents: (props.indentStart ?? 0) + (props.indentEnd ?? 0),
       style: (own) => {
-        const { style, props: { hidden } } = resolveRun(document, own, resolved);
+        const { style, props: { hidden } } = resolveRun(document, own, resolved, options.letters);
         return { style: inGrid(style, grid), hidden: hidden === true };
       },
       ...(equations && { equations: (inlines: readonly LayoutInline[], width: number | undefined) =>
         equations(inlines, { fonts, styleOf, ...(math !== undefined && { settings: math }), ...(width !== undefined && { width }) }) }),
     };
-    const mark = resolveRun(document, last.mark ?? NONE, resolved).style;
+    const mark = resolveRun(document, last.mark ?? NONE, resolved, options.letters).style;
     const usual = baseOf(props, document, mark, label && this.#label(last, label, resolved), grid, options.hyphenate),
       base = pageless ? { ...usual, compatibility: { ...usual.compatibility, tabsPastMargin: false } } : usual;
     let depends: Dependence = 'nothing';
@@ -175,7 +175,7 @@ export class Formatter {
   }
 
   #label(paragraph: Paragraph, { text, picture, level }: Label, resolved: ResolvedParagraph): LayoutLabel {
-    const { style } = resolveNumber(this.sheet.document, paragraph.mark, resolved),
+    const { style } = resolveNumber(this.sheet.document, paragraph.mark, resolved, this.options.letters),
       { width = style.size, height = style.size } = level.pictureSize ?? {};
     return {
       ...(picture === undefined ? { text } : { image: picture, width, height }), style,

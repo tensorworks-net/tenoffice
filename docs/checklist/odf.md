@@ -70,7 +70,7 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [-] Page styles that no page uses are left out
 - [~] Gradients and pictures behind headers and footers are kept, not painted. The background is that of the first page for all
 - [x] What changes the layout in the settings counts: how spaces between paragraphs add up, space at the top of pages and in cells, tab stops, lines of older documents, room within borders,
-  numbers that look like the end of their paragraph, where drawings are counted from, justified lines that may shrink
+  numbers that look like the end of their paragraph, what a multiple of the line height adds at borders and at the end of pages, where drawings are counted from, justified lines that may shrink
 
 ## Text documents: tables (§9) and drawings (§10)
 
@@ -101,7 +101,9 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [~] Pivot tables: the cells are there, and the definitions are kept as they are, so they go on to be ones in OpenDocument and are none in other formats
 - [~] Protection of sheets: what is allowed is read and written; password hashes that only Excel knows are left out
 - [-] Tracked changes, scenarios, arrows of the detective, consolidation, areas linked to other files: kept where they are elements of the document, else left out
-- [-] Answers to comments become text in the comment
+- [x] Answers to comments, who wrote them and whether they are resolved (`loext:threaded-comment`, `loext:persons`); other programs find them as text in the comment
+- [x] What a workbook has and OpenDocument has no words for is said when it is saved (`sheets/ods/losses.ts`): table styles, formulas of table columns, filters by days or icons, slicers,
+  passwords that only Excel knows, protected ranges, pictures behind sheets
 
 ## Presentations (`slides/odp`)
 
@@ -142,8 +144,3 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - Documents of Word, written as text documents, are laid out as Word does it where LibreOffice's own import is known to do something else: the space above a paragraph after a page break, the
   larger one of two spaces, the edge of tables in documents of Word 2010, the size of fields' results
 - Templates are opened as documents: dates stay, and placeholders are shown
-
-</content>
-</invoke>
-<invoke name="Bash">
-<parameter name="command">S=/tmp/claude-1000/s/711476358261/scratchpad/odf; sleep 75; cat $S/sc1.txt; grep -v mux $S/chk.txt | head;  $S/r 'uptime'

@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import type { CharacterProps } from '../text/properties.ts';
 import { beyond, takenBack } from './plain.ts';
 
 test('what is so already is left out, but for a style', () => {
@@ -6,9 +7,9 @@ test('what is so already is left out, but for a style', () => {
 });
 
 test('of fonts those stay that are another one for their script', () => {
-  const below = { font: { latin: 'Arial', complex: 'Arial' } };
+  const below: CharacterProps = { font: { latin: 'Arial', complex: 'Arial' } };
   expect(beyond({ font: { latin: 'Arial', complex: 'David' } }, below)).toEqual({ font: { complex: 'David' } });
-  expect(beyond({ font: { latin: 'Arial' }, size: 9 }, below)).toEqual({ size: 9 });
+  expect(beyond({ font: { latin: 'Arial', complex: 'Arial' }, size: 9 }, below)).toEqual({ size: 9 });
 });
 
 test('what is said below is taken back where it is not usual', () => {

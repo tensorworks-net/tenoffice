@@ -3,7 +3,7 @@
 import { chain, type Edit } from '../../core/document/op.ts';
 import { insertRows } from '../../core/drawing/edit/table.ts';
 import {
-  anythingBefore, blockAt, caret, deleteBackward, deleteForward, deleteSelection, isCaret, isUnmarkedEnd, rangeOf, selectAll, splitParagraph, textOf, typeText,
+  anythingBefore, blockAt, caret, deleteBackward, deleteForward, deleteSelection, isCaret, isUnmarkedEnd, rangeOf, selectAll, selectGap, splitParagraph, textOf, typeText,
   type TextContext, type TextEdit, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { Input, Toggled } from '../../core/text/edit/input/index.ts';
@@ -55,10 +55,10 @@ export function doInput(document: Presentation, selection: TextSelection, input:
 
 // ---- writing ----
 
-// What is selected goes. Of several cells only what is in them does.
+// What is selected goes, with the space that would be left over between words. Of several cells only what is in them does.
 export function empty(document: Presentation, selection: TextSelection): TextEdit {
   const cells = areCells(selection) ? cellsOf(document, selection) : undefined;
-  if (!cells) return deleteSelection(document, selection);
+  if (!cells) return deleteSelection(document, selectGap(document, selection));
   const { ops } = chain<Presentation, TextSelection>(document, selection, ...textsOfCells(document, cells).map((path): TextStep => (document) => deleteSelection(document, selectAll(document, caret(path, 0)))));
   return { ops, selection };
 }

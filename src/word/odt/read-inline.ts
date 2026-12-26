@@ -34,12 +34,14 @@ export function readInline(element: XmlElement, props: CharacterProps, reader: I
     readDrawings(element, props, reader, text);
     return true;
   }
-  const field = readField(element, text.input.shared.fields);
-  if (!field) return SKIPPED.has(name);
-  const { instruction, extra, locked, shown } = field, sequence = name === 'text:sequence' ? element.attributes['text:ref-name'] : undefined;
+  const known = readField(element, text.input.shared.fields);
+  if (!known) return SKIPPED.has(name);
+  const { instruction, extra, locked, shown } = known, sequence = name === 'text:sequence' ? element.attributes['text:ref-name'] : undefined;
   const marks = sequence === undefined ? undefined : text.input.shared.referred.get(sequence);
   if (marks?.has('')) reader.mark(start(`seq:${sequence}`, sequence!), NO_PROPS);
-  reader.mark({ type: 'fieldStart', instruction, ...(extra && { extra }), ...(locked && { locked }) } as FieldStart, props);
+  const field = { type: 'fieldStart', instruction, ...(extra && { extra }), ...(locked && { locked }) } as FieldStart;
+  if (shown !== false && !locked && !element.children.length) text.input.shared.empty.add(field);
+  reader.mark(field, props);
   if (shown !== false) reader.read(element, props);
   reader.mark(FIELD_END, props);
   if (marks?.has('')) reader.mark(end(`seq:${sequence}`), NO_PROPS);

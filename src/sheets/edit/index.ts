@@ -1,28 +1,13 @@
 // Editing workbooks: `editWorkbook` makes an editor that several people can share, and the commands say what to do. Each
 // takes the workbook and what is selected, and gives operations and what is selected then; if it gives no operations,
 // there is nothing to do or it cannot be done there.
-import { applyAll } from '../../core/document/op.ts';
-import { Editor, type EditorOptions } from '../../core/edit/editor.ts';
-import type { Workbook } from '../model.ts';
-import { repair } from './check.ts';
-import { fromPlain, toPlain } from './plain.ts';
-import { SharedWorkbook } from './shared.ts';
-
-export const editWorkbook = <S = unknown>(workbook: Workbook, options: Omit<EditorOptions<Workbook>, 'shared'> = {}): Editor<Workbook, S> =>
-  new Editor<Workbook, S>(applyAll(workbook, repair(workbook)), {
-    ...options, shared: (document, replica) => new SharedWorkbook(document, replica),
-  });
-
-export { SharedWorkbook };
-
-// What a room and its links have to know of workbooks (collab): `Room.open({ ...workbooks, storage, original })`.
-export const workbooks = { edit: editWorkbook, toPlain, fromPlain };
-
+export { editWorkbook, workbooks } from './editor.ts';
+export { SharedWorkbook } from './shared.ts';
 // For somebody alone, and much less to load: nothing that has to do with others is in it.
 export { editWorkbookAlone } from './alone.ts';
 
 // To do what a command says without an editor: `applyAll(workbook, insertLines(workbook, select(0, 'A3'), 'rows').ops)`.
-export { applyAll };
+export { applyAll } from '../../core/document/op.ts';
 
 // What holds in every workbook. Edits of several people can come to something else, and `repair` to what puts it right.
 export { repair, validate } from './check.ts';

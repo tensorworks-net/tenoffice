@@ -122,7 +122,7 @@ async function serve(place: string, port: number, [command, ...args]: readonly s
 async function use(browser: Browser, app: string, mode: string, address: string): Promise<void> {
   const name = `${app}, ${mode}`, isBuilt = mode === 'built', context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
   // The fonts are thousands of files, which are not copied for every build.
-  await context.route('**/fonts/**', async (route) => { await route.fulfill({ path: join(fonts, new URL(route.request().url()).pathname.replace(/^\/fonts\//, '')) }); });
+  await context.route(({ pathname }) => pathname.startsWith('/fonts/'), async (route) => { await route.fulfill({ path: join(fonts, new URL(route.request().url()).pathname.replace(/^\/fonts\//, '')) }); });
   const open = async (file: string): Promise<{ page: Page; milliseconds: number }> => {
     const page = await context.newPage(), loaded: Promise<readonly [string, number]>[] = [];
     page.on('pageerror', (error) => check(`${name}: no error`, false, error.stack ?? error.message));

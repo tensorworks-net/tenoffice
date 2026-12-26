@@ -1,7 +1,7 @@
 // The text in shapes and text boxes. It is laid out like that of a cell, in the room the shape leaves inside its
 // margins, and may be turned.
 import type { Drawing, Frame, Shape, TextBody } from '../../core/drawing/model.ts';
-import { DEFAULT_LINE_WIDTH } from '../../core/drawing/paint/line.ts';
+import { DEFAULT_LINE_WIDTH } from '../../core/drawing/geometry/reach.ts';
 import { IDENTITY, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { Context, Vertical } from './context.ts';

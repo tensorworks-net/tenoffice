@@ -283,6 +283,16 @@ test('a reading in a font that is not there has the first one', async () => {
   expect((await again(book)).sheets).toEqual(book.sheets);
 });
 
+test('the macro of a drawing is of this workbook, unless it says otherwise', async () => {
+  const names = ['Refresh', 'Module1.Refresh', '[1]!Refresh'], drawings = names.map((macro, i): SheetDrawing => ({
+    anchor: { x: 0, y: 0, width: 9, height: 9 }, macro, drawing: { type: 'shape', id: String(i + 1), geometry: { preset: 'rect' } },
+  }));
+  const book = createWorkbook({ sheets: [{ name: 'One', drawings }] });
+  const xml = await partOf(book, '/xl/drawings/drawing1.xml');
+  expect([...xml.matchAll(/macro="([^"]*)"/g)].map(([, macro]) => macro)).toEqual(['[0]!Refresh', 'Module1.Refresh', '[1]!Refresh']);
+  expect((await again(book)).sheets[0]!.drawings!.map(({ macro }) => macro)).toEqual(names);
+});
+
 test('a sheet of macros has the root that Excel looks for', async () => {
   const book = createWorkbook({ sheets: [{ name: 'Macro', type: 'macro' }] });
   expect(await partOf(book, '/xl/macrosheets/sheet1.xml', xlsm)).toMatch(
@@ -513,9 +523,9 @@ test('whole columns and rows are written from the first cell to the last, as by 
 });
 
 test('styles that look the same keep their names, and what each of them applies', async () => {
-  const format = { font: { bold: true }, number: '0.0' }, cell = (style: string) => ({ value: 1, format: { style } });
+  const font = { bold: true }, number = '0.0', format = { font, number }, cell = (style: string) => ({ value: 1, format: { style } });
   const book = createWorkbook({
-    styles: { A: { format }, B: { format }, C: { format, applies: ['font'] }, D: { format, applies: ['number'] }, E: { format, applies: ['font'] } },
+    styles: { A: { format }, B: { format }, C: { format: { font }, applies: ['font'] }, D: { format: { number }, applies: ['number'] }, E: { format: { font }, applies: ['font'] } },
     sheets: [{ name: 'One', rows: [['A', 'B', 'C', 'D', 'E'].map(cell)] }],
   });
   const { styles, sheets } = await again(book);

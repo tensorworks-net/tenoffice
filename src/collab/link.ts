@@ -130,7 +130,12 @@ export class Link<D, S = unknown> {
   // Begins with what is in the storage, so that one can go on without a network.
   static async open<D, S = unknown>(options: LinkOptions<D, S>): Promise<Link<D, S>> {
     const link = new Link(options, await takeSeat(options.storage));
-    await link.#begin();
+    try {
+      await link.#begin();
+    } catch (error) {
+      await link.close();
+      throw error;
+    }
     return link;
   }
 
@@ -500,6 +505,7 @@ export class Link<D, S = unknown> {
       const people = new People(), began = parts(`base.${i}`)[0], changes = parts(`changes.${i}`).flatMap(decodeChanges);
       if (i ? !began : epoch !== old!.number) throw new TypeError('Something is missing');
       people.addAll(owners);
+      if (!i) for (const client of old!.own) people.add(client, this.#me); // the room need not have heard of all of them
       pasts.push({ epoch, people, original: began ? await unpackDocument(this.#options, began) : old!.original, changes });
     }
     if (old) mustBeStored(old, stored, pasts[0]?.changes ?? (old.number === number ? changes : []));
@@ -525,7 +531,9 @@ export class Link<D, S = unknown> {
     if (isSame && (editor.merge(late).length || editor.incomplete)) lost = GONE;
     if (lost !== undefined) await this.#setAside(old!, lost);
     // One is where one was, if that can be found.
-    if (old && pasts.length === 1 && !old.editor.merge(pasts[0]!.changes).length) editor.selection = old.editor.selection;
+    const was = old?.editor.selection;
+    if (isSame) editor.selection = was && editor.restore(old.editor.keep(was));
+    else if (old && pasts.length === 1 && !old.editor.merge(pasts[0]!.changes).length) editor.selection = old.editor.selection; // which has gone along
     this.#news = [];
     this.#base = base;
     this.#use({ number, original, editor, people, own, stored: new Map(isSame ? old.stored : []) });
@@ -590,10 +598,13 @@ export class Link<D, S = unknown> {
     if (this.#isClosed) return seat.release();
     const link = (this.#rescued = new Link(options, seat));
     link.#helps = this;
-    await link.#begin();
-    await new Promise<void>((resolve) => void link.subscribe(({ isOnline, unsaved }) => { if (link.#isClosed || (isOnline && !unsaved)) resolve(); }));
-    await link.close();
-    this.#rescued = undefined;
+    try {
+      await link.#begin();
+      await new Promise<void>((resolve) => void link.subscribe(({ isOnline, unsaved }) => { if (link.#isClosed || (isOnline && !unsaved)) resolve(); }));
+    } finally {
+      await link.close();
+      this.#rescued = undefined;
+    }
   }
 }
 

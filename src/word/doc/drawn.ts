@@ -33,8 +33,8 @@ export interface Primitive {
   children?: Primitive[];
 }
 export interface DrawnPlace {
-  readonly across: number;                 // from what it is measured: the numbers of ACROSS and DOWN
-  readonly down: number;
+  readonly across: number;                 // from what it is measured: 0 margin, 1 page, 2 column
+  readonly down: number;                   // 0 margin, 1 page, 2 paragraph
   readonly z: number;
   readonly isLocked: boolean;
 }

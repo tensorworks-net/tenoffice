@@ -8,7 +8,7 @@ import { pictureOfInk } from '../drawing/ink.ts';
 import { drawnShapes } from '../drawing/diagram-shapes.ts';
 import type { CustomGeometry, Drawing, Fill, Frame, Group, ImageFill, Line, ObjectFrame, Picture, Shape, TextBody } from '../drawing/model.ts';
 import { withEditedCharts } from '../drawing/object-charts.ts';
-import { DEFAULT_LINE_WIDTH } from '../drawing/paint/line.ts';
+import { DEFAULT_LINE_WIDTH } from '../drawing/geometry/reach.ts';
 import { fontOf } from '../drawing/paint/look.ts';
 import { intersects, pathBounds } from '../paint/bounds.ts';
 import { transformPoint } from '../paint/scene.ts';

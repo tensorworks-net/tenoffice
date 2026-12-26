@@ -6,6 +6,8 @@
 //
 //   ./dev node test/text-against-word.corpus.ts [part of a path] [--sample 500] [--seconds 600] [--show 40] [--squeeze no]
 //     --again: only the files that had something to compare the last time; --lines: show all lines of the paragraph
+//     --written japanese (several times): those in a script, by tools/corpus/scripts.ts; for East Asian text it also says
+//     whether the line would begin there with one of our rules left out
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -17,6 +19,7 @@ import { docx } from '../src/word/docx/index.ts';
 import { layoutDocument } from '../src/word/layout/index.ts';
 import type { ParagraphFragment } from '../src/word/layout/types.ts';
 import { LAB } from '../tools/corpus/source.ts';
+import { writtenIn } from '../tools/corpus/scripts.ts';
 import { corpus } from '../tools/documents.ts';
 import { fonts } from '../tools/environment.ts';
 import { labHyphens } from '../tools/fonts/hyphens.ts';
@@ -24,7 +27,7 @@ import { index } from '../tools/lab-fonts.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true,
   options: { sample: { type: 'string' }, show: { type: 'string' }, squeeze: { type: 'string' }, seconds: { type: 'string' },
-    again: { type: 'boolean' }, hyphens: { type: 'boolean' }, lines: { type: 'boolean' } } });
+    again: { type: 'boolean' }, hyphens: { type: 'boolean' }, written: { type: 'string', multiple: true }, lines: { type: 'boolean' } } });
 // As the application gets them from tools/fonts/pack.ts.
 const hyphenate = values.hyphens ? labHyphens() : undefined;
 const same = new Set([...Object.keys(index.families),
@@ -55,7 +58,12 @@ function marked(xml: string): { before: string; after: string }[] {
   return found;
 }
 
-interface Outcome { readonly right: boolean; readonly near: boolean; readonly kind: string; readonly text: string }
+interface Outcome { readonly right: boolean; readonly near: boolean; readonly kind: string; readonly text: string; readonly quiet?: boolean }
+
+const LEFT_OUT: Readonly<Record<string, Partial<LayoutParagraph>>> = {
+  'if punctuation does not hang': { hangingPunctuation: false }, 'if it is not compressed': { compressPunctuation: false },
+  'with the same rules for every language': { lineBreakRules: undefined }, 'without any grid': { grid: undefined },
+};
 
 async function check(path: string): Promise<Outcome[]> {
   const data = new Uint8Array(readFileSync(path));
@@ -102,6 +110,12 @@ async function check(path: string): Promise<Outcome[]> {
     const right = [...found.widths].some(breaksIn);
     const { align = 'start', compatibility, grid } = paragraph,
       script = /[\u3000-\u9fff\uac00-\ud7a3]/.test(text) ? 'East Asian' : /[\u0590-\u07ff]/.test(text) ? 'right to left' : 'other';
+    if (script === 'East Asian') {
+      const without = Object.entries(LEFT_OUT).map(([name, leave]) => [name, layoutParagraph({ ...paragraph, ...leave }, { fonts, width }).lines.some(({ start }) => clean(text.slice(0, start)) === before)] as const);
+      for (const [name, one] of without) outcomes.push({ right: one, near: false, kind: `East Asian ${name}`, text: '', quiet: true });
+      const other = without.filter(([, one]) => one !== right).map(([name]) => name);
+      if (other.length) console.log(`${right ? 'right' : 'wrong'}, but not ${other.join(' nor ')}: ${path}\n         Word …${before.slice(-28)} | ${after.slice(0, 28)}…`);
+    }
     const line = lines.findLast(({ start }) => clean(text.slice(0, start)).length <= before.length)!;
     const at = clean(text.slice(0, line.start)).length;
     // How much wider or narrower the text would have to be for a line to begin there. If much, the mark is likely older
@@ -131,8 +145,9 @@ const textOf = ({ inlines }: LayoutParagraph): string =>
 // In the order of their hashes, so that what was seen when time is up is a fair sample.
 const list = join(LAB, `tmp/textfonts/marked${values.hyphens ? '-hyphens' : ''}.json`), known = values.again && existsSync(list)
   ? new Set(JSON.parse(readFileSync(list, 'utf8')) as string[]) : undefined, compared: string[] = [];
+const written = new Set((await Promise.all((values.written ?? []).map(writtenIn))).flat().map(({ path }) => path));
 const documents = (await corpus()).filter(({ format, path, password }) => format === 'docx' && !password && path.includes(wanted)
-  && (!known || known.has(path)))
+  && (!known || known.has(path)) && (!values.written || written.has(path)))
   .sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1)).slice(0, Number(values.sample ?? Infinity));
 const tally = new Map<string, { right: number; near: number; count: number }>(),
   until = Date.now() + 1000 * Number(values.seconds ?? Infinity);
@@ -143,13 +158,13 @@ for (const { path } of documents) {
   try {
     const outcomes = await check(join(LAB, 'corpus', path));
     if (outcomes.length) compared.push(path);
-    for (const { right, near, kind, text } of outcomes) {
+    for (const { right, near, kind, text, quiet } of outcomes) {
       const entry = tally.get(kind) ?? { right: 0, near: 0, count: 0 };
       tally.set(kind, entry);
       entry.count++;
       if (near) entry.near++;
       if (right) entry.right++;
-      else if (shown++ < Number(values.show ?? 25)) console.log(`${kind}: ${path}\n         ${text}`);
+      else if (!quiet && shown++ < Number(values.show ?? 25)) console.log(`${kind}: ${path}\n         ${text}`);
     }
   } catch { failed++; }
 }
@@ -157,4 +172,4 @@ console.log(`${seen} files of ${documents.length}, ${failed} of them failed`);
 for (const [kind, { right, near, count }] of [...tally].sort()) {
   console.log(`${kind.padEnd(44)}${right} of ${count} lines begin where Word's do (${((100 * right) / count).toFixed(1)}%), ${near} nearly`);
 }
-if (!known && !wanted && seen === documents.length) writeFileSync(list, JSON.stringify(compared));
+if (!known && !wanted && !values.written && seen === documents.length) writeFileSync(list, JSON.stringify(compared));

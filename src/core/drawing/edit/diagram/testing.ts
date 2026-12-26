@@ -1,7 +1,7 @@
 // Diagrams edited at random, for tests.
 import { pick, type Dice } from '../../../../../test/dice.ts';
 import { get, type Edit, type Path } from '../../../document/op.ts';
-import { richText } from '../../../text/text.ts';
+import { richText, textLength, type RichText } from '../../../text/text.ts';
 import type { DiagramFrame, ShapeStyle } from '../../model.ts';
 import {
   addPoint, DIAGRAM_COLORS, DIAGRAM_LAYOUTS, DIAGRAM_STYLES, demote, joinPoint, movePoints, placePoints, pointPath, promote, removePoints, resetDiagram, setBranch, setColors, setLayout, setPointLook, setReversed, setStyle, splitPoint,
@@ -18,7 +18,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   promote, demote,
   move: (document, selection, roll) => movePoints(document, selection, pick(roll, ['up', 'down'])),
   place: (document, selection, roll, any) => placePoints(document, selection, { path: any() }, pick(roll, ['before', 'after', 'below'])),
-  split: (document, selection, roll) => splitPoint(document, { path: [...selection.points[0]!.path, 'text'], offset: roll(3) }),
+  split: (document, selection, roll) => { const path = [...selection.points[0]!.path, 'text']; return splitPoint(document, { path, offset: roll(1 + textLength(get(document, path) as RichText)) }); },
   join: (document, selection) => joinPoint(document, { path: [...selection.points[0]!.path, 'text'], offset: 0 }),
   branch: (document, selection, roll) => setBranch(document, selection, pick(roll, ['standard', 'both', 'left', 'right', null])),
   look: (document, selection, roll) => setPointLook(document, selection, pick(roll, [{ fill: { type: 'solid', color: { rgb: 'FF8800' } } }, { fill: null }, { style: STYLE }, { style: null }, undefined])),

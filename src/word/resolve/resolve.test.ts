@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { letterLook } from '../../core/drawing/paint/letters.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { paragraph, richText, type Block } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
@@ -10,7 +11,7 @@ const documentWith = (styles: WordDocument['styles'], more: Partial<WordDocument
   createDocument('', { styles, defaults: { character: { size: 10 }, paragraph: {} }, ...more });
 
 // What a run looks like in a paragraph of a document.
-const look = (document: WordDocument, props: CharacterProps, around: ParagraphProps = {}) => resolveRun(document, props, resolveParagraph(document, around));
+const look = (document: WordDocument, props: CharacterProps, around: ParagraphProps = {}) => resolveRun(document, props, resolveParagraph(document, around), letterLook);
 
 test('what is nearer to the text wins', () => {
   const document = documentWith({

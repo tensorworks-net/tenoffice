@@ -7,7 +7,7 @@ import { ArtPictures, readSingle, type ArtShape } from '../../core/ole/art/index
 import { bytes, concat, type OleRecord } from '../../core/ole/records.ts';
 import { hasStream, isCfb, readCfb, readStream } from '../../core/package/cfb.ts';
 import { md5 } from '../../core/package/crypto/hash.ts';
-import { inLine } from '../doc/drawings.ts';
+import { withReach } from '../doc/drawings.ts';
 import type { InlineDrawing } from '../model.ts';
 import type { Mutable } from './codec.ts';
 import { capture, captureData, type Destination } from './destination.ts';
@@ -91,7 +91,7 @@ export function picture(reader: Reader): Destination {
       }
       if (reader.group.shapeField?.isFilled) return;
       const drawing = drawingOf(media, size, info, props, isShape, reader);
-      if (drawing) story.embed(inLine(reader.object?.wrap(drawing) ?? drawing, reader.theme), at);
+      if (drawing) story.embed(withReach({ type: 'drawing', drawing: reader.object?.wrap(drawing) ?? drawing }, reader.theme), at);
     },
   };
 }

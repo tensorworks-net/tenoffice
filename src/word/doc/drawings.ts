@@ -38,12 +38,15 @@ export interface DrawingSources {
   readonly warn: (message: string) => void;
 }
 
-// One that stands in a line, for .rtf as well. The shadows of old versions have no room there, those with soft edges came with it.
-export function inLine(drawing: Drawing, theme: Theme | undefined): InlineDrawing {
-  const { style, effects = theme?.effects[(style?.effect?.index ?? 0) - 1] } = drawing as Drawing & ShapeLook;
-  const overhang = effects?.outerShadow?.blur || effects?.glow || effects?.reflection ? reachOf(drawing, theme) : undefined;
-  return { type: 'drawing', drawing, ...(overhang && { overhang }) };
+// Old formats do not say how far an object reaches beyond its box (.rtf neither). Word keeps no room for the shadows of old
+// versions, but does for those with soft edges, which came with it.
+export function withReach(embed: InlineDrawing, theme: Theme | undefined): InlineDrawing {
+  const { style, effects = theme?.effects[(style?.effect?.index ?? 0) - 1] } = embed.drawing as Drawing & ShapeLook;
+  const overhang = effects?.outerShadow?.blur || effects?.glow || effects?.reflection ? reachOf(embed.drawing, theme) : undefined;
+  return overhang ? { ...embed, overhang } : embed;
 }
+// What a field SHAPE holds: an object with a place of its own that stands in the line all the same.
+export const inLine = ({ anchor: _, margin: __, ...embed }: InlineDrawing): InlineDrawing => embed;
 
 const DRAWN = 0x64, DRAWN_FROM_FILE = 0x66;
 type Four = readonly [number, number, number, number];
@@ -92,7 +95,7 @@ export class Drawings {
       const drawing = isDrawn ? this.#drawn(content, kind === DRAWN_FROM_FILE, box) : this.#old(content, extent, [goalX, goalY], crops, box);
       if (!drawing) return undefined;
       const border = header >= 0x44 ? readBorder80(head.seek(46)) : undefined, isBare = drawing.type === 'picture' && (!drawing.line || drawing.line.fill?.type === 'none');
-      return inLine(border && border.style !== 'none' && isBare ? { ...drawing, line: lineOf(border) } : drawing, this.#sources.theme());
+      return withReach({ type: 'drawing', drawing: border && border.style !== 'none' && isBare ? { ...drawing, line: lineOf(border) } : drawing }, this.#sources.theme());
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       warn('A picture is damaged');
@@ -143,10 +146,10 @@ export class Drawings {
     if (!placed) return undefined;
     const { drawing, shape, z } = placed, frame = drawing.frame ?? { x: 0, y: 0, width: 0, height: 0 };
     const [dx, dy] = [frame.x - left / 20, frame.y - top / 20];
-    return {
+    return withReach({
       type: 'drawing', drawing: { ...drawing, frame: { ...frame, x: 0, y: 0 } } as Drawing,
       anchor: anchorOf(shape.props, bits, left / 20 + dx, top / 20 + dy, z), ...marginOf(shape.props, (bits >> 5) & 15),
-    };
+    }, this.#sources.theme());
   }
 
   #placed(isHeader: boolean): ReadonlyMap<number, Placed> {

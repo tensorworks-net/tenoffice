@@ -8,7 +8,7 @@ import { fromBase64, toBase64 } from '../../base64.ts';
 import { entryOf } from '../../entries.ts';
 import { DocumentError } from '../../error.ts';
 import { deflate } from '../deflate.ts';
-import { inflate } from '../inflate.ts';
+import { Inflater, mostFrom } from '../inflate.ts';
 import { child, elements, isElement, parseXml, writeXml, xml, type XmlElement } from '../xml.ts';
 import { isZip, readZip, ZipError, type ZipEntry, type ZipFile } from '../zip.ts';
 import { Aes } from './aes.ts';
@@ -21,6 +21,10 @@ const AES_CBC = 'http://www.w3.org/2001/04/xmlenc#aes256-cbc', SHA256_START = 'h
 const SHA256_1K = 'urn:oasis:names:tc:opendocument:xmlns:manifest:1.0#sha256-1k';
 const IV_LENGTHS = { 'aes256-cbc': 16, 'aes256-gcm': 12, blowfish: 8 };
 const CHECKED = 1024;                      // so much of the compressed data goes into the checksum
+
+// How much work the keys of a file may be, in rounds of PBKDF2, of which there are 100,000 for each of its parts in what
+// LibreOffice has written. A kilobyte of Argon2 takes as long as some hundred of them; there are 200,000 of these in a file.
+const MOST_WORK = 100_000_000, KILOBYTE = 100;
 
 interface Encrypted {
   readonly name: string;
@@ -41,18 +45,29 @@ export async function decryptOdf(entries: ReadonlyMap<string, ZipEntry>, passwor
   if (password === undefined) throw wrongPassword(undefined);
 
   const attempts = encrypted.some(({ start }) => start === 'sha1') ? [sha1, staroffice] : [sha1];
+  const derivations = new Map(encrypted.map(({ derivation: { attributes }, start }) => [idOf(attributes, start), derivationOf(attributes)]));
+  if ([...derivations.values()].reduce((sum, { work }) => sum + work, 0) > MOST_WORK) throw new DocumentError('unsupported', 'The password would take too long to try');
+
+  // What the parts come to, all together: no more than if they had not been encrypted.
+  let packed = 0, unpacked = 0;
+  const unpack = (data: Uint8Array, size: number, counted = 0): Uint8Array<ArrayBuffer> => {
+    const result = new Inflater(data, 0, size, mostFrom(packed) - unpacked + counted).run();
+    unpacked += Math.max(0, result.length - counted);
+    return result;
+  };
   for (const first of attempts) {
-    const keyOf = keyMaker(password, first);
+    const keyOf = keyMaker(password, first, derivations);
     const opened = new Map(entries);
     let right = false;
     for (const each of encrypted) {
       const entry = entries.get(each.name);
       if (!entry) continue;
       const key = await keyOf(each), data = entry.read();
+      packed += data.length;
       if (each.algorithm === 'aes256-gcm') {
         const content = await decryptGcm(key, each.iv, data);
         if (!content) break;
-        const plain = isZip(content) ? content : inflate(content, each.size);
+        const plain = isZip(content) ? content : unpack(content, each.size);
         if (each.name === WHOLE) return readZip(plain);
         opened.set(each.name, { name: each.name, size: plain.length, read: () => plain });
         right = true;
@@ -61,7 +76,13 @@ export async function decryptOdf(entries: ReadonlyMap<string, ZipEntry>, passwor
       const decrypt = (part: Uint8Array): Uint8Array =>
         (each.algorithm === 'blowfish' ? decryptBlowfish(key, each.iv, part) : new Aes(key).decryptChain(part, each.iv));
       right ||= matches(each, decrypt, data);
-      opened.set(each.name, { name: each.name, size: each.size, read: () => inflate(decrypt(data), each.size) });
+      let counted = 0;
+      const read = (): Uint8Array<ArrayBuffer> => {
+        const result = unpack(decrypt(data), each.size, counted);
+        counted = Math.max(counted, result.length);
+        return result;
+      };
+      opened.set(each.name, { name: each.name, size: each.size, read });
     }
     if (right) return opened;
   }
@@ -103,18 +124,21 @@ function matches({ algorithm, checksum, checksumType }: Encrypted, decrypt: (par
 }
 
 // Keys are slow to make on purpose, so entries with the same salt share one.
-function keyMaker(password: string, first: typeof sha1): (entry: Encrypted) => Promise<Uint8Array<ArrayBuffer>> {
+function keyMaker(password: string, first: typeof sha1, derivations: ReadonlyMap<string, Derivation>): (entry: Encrypted) => Promise<Uint8Array<ArrayBuffer>> {
   const made = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
   const encoded = new TextEncoder().encode(password);
   return ({ derivation: { attributes }, start }) => {
-    const id = JSON.stringify([attributes, start]);
+    const id = idOf(attributes, start);
     let key = made.get(id);
-    if (!key) made.set(id, key = deriveKey(attributes, start === 'sha256' ? sha256(encoded) : first(encoded)));
+    if (!key) made.set(id, key = derivations.get(id)!.derive(start === 'sha256' ? sha256(encoded) : first(encoded)));
     return key;
   };
 }
+const idOf = (attributes: XmlElement['attributes'], start: Encrypted['start']): string => JSON.stringify([attributes, start]);
 
-async function deriveKey(attributes: XmlElement['attributes'], start: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+interface Derivation { readonly work: number; readonly derive: (start: Uint8Array<ArrayBuffer>) => Promise<Uint8Array<ArrayBuffer>> }
+
+function derivationOf(attributes: XmlElement['attributes']): Derivation {
   const name = attributes['manifest:key-derivation-name'] ?? '', salt = fromBase64(attributes['manifest:salt'] ?? '');
   const number = (key: string, most: number, usual?: number): number => { // the limits are far beyond what is in use
     const value = Number(entryOf(attributes, key) ?? usual);
@@ -122,11 +146,13 @@ async function deriveKey(attributes: XmlElement['attributes'], start: Uint8Array
     return value;
   };
   const length = number('manifest:key-size', 32, 16);
-  if (name === 'PBKDF2') return pbkdf2(start, salt, number('manifest:iteration-count', 10_000_000), length);
+  if (name === 'PBKDF2') {
+    const iterations = number('manifest:iteration-count', 10_000_000);
+    return { work: iterations, derive: (start) => pbkdf2(start, salt, iterations, length) };
+  }
   if (!name.endsWith('argon2id')) throw unknownWay(`${name}`);
-  const { argon2id } = await import('./argon2.ts');
-  const memory = number('loext:argon2-memory', 2 ** 19), passes = number('loext:argon2-iterations', 20), lanes = number('loext:argon2-lanes', 64);
-  return argon2id(start, salt, { memory, passes, lanes, length });
+  const memory = number('loext:argon2-memory', 2 ** 18), passes = number('loext:argon2-iterations', 20), lanes = number('loext:argon2-lanes', 64);
+  return { work: memory * passes * KILOBYTE, derive: async (start) => (await import('./argon2.ts')).argon2id(start, salt, { memory, passes, lanes, length }) };
 }
 
 async function pbkdf2(password: Uint8Array<ArrayBuffer>, salt: Uint8Array<ArrayBuffer>, iterations: number, length: number): Promise<Uint8Array<ArrayBuffer>> {

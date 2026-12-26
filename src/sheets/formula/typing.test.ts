@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { Calculation } from './calculation.ts';
 import { evaluate } from './index.ts';
 import { argumentAt, functionInfo } from './metadata/index.ts';
 import { isForSeveral } from './several.ts';
@@ -67,6 +68,11 @@ test('knows which formulas have to spill', async () => {
   for (const formula of ['A1:A9', 'A1:A9*2', 'SUM(A1:A9*2)', 'List', 'ABS(A1:A9)', 'SORT(A1:A9)', 'IF(A1:A9>1,1,2)', 'IF(A1>1,A1:A9)', 'A1#', 'INDEX(A1:A9,2)', '{1,2}', 'LET(x,A1:A9,x)']) {
     expect([formula, several(formula)]).toEqual([formula, true]);
   }
+});
+
+test('which formulas are for several cells is known before anything is calculated', () => {
+  const calculation = new Calculation(workbookOf([sheetOf('One', { A1: 1, A2: 2 })]));
+  expect(['SEQUENCE(3)', 'A1:A2*2', 'SUM(A1:A2)'].map((formula) => isForSeveral(formula, 0, calculation))).toEqual([true, true, false]);
 });
 
 test('evaluates a formula without a cell, loading what it needs', async () => {

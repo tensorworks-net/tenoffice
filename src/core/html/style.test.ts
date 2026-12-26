@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { child, elements, type XmlElement } from '../package/xml.ts';
 import { parseHtml } from './parse.ts';
 import { Styles, type Styled } from './style.ts';
-import { cssColor, cssFonts, cssLength, unquote } from './values.ts';
+import { cssColor, cssFonts, cssLength, isTransparent, unquote } from './values.ts';
 
 // The style of the element with the id x.
 function styleOf(source: string, defaults?: string): Styled {
@@ -77,6 +77,24 @@ test('values', () => {
     { rgb: 'AABBCC' }, { rgb: 'AABBCC' }, { rgb: '010203' }, { rgb: 'FF0000', changes: [['alpha', 0.5]] }, { rgb: '00FF00' }, { rgb: '000080' }, { auto: true }, undefined, undefined]);
   expect(cssFonts('"Segoe UI", Arial, sans-serif')).toEqual(['Segoe UI', 'Arial', 'Arial']);
   expect(unquote('"\\#\\,\\#\\#0\\.00\\F0B7"')).toBe('#,##0.00\uf0b7');
+});
+
+test('lengths that are to be calculated', () => {
+  const all = ['calc(100% - 20px)', 'calc(1in + 2 * (3pt - 1pt) / 4)', 'min(10px, 50%, 1em)', 'clamp(12pt, 5%, 3em)', 'calc(-1 * max(4pt, 8pt))', 'calc(1px -2px)'];
+  expect(all.map((text) => cssLength(text, { em: 10, whole: 200 }))).toEqual([185, 73, 7.5, 12, -8, -0.75]);
+  expect(['calc(50% + 1pt)', 'calc(1pt', 'calc()', 'calc(1pt) 2', 'clamp(1pt, 2pt)', 'calc(auto)', `${'calc('.repeat(50_000)}1pt`].map((text) => cssLength(text))).toEqual(Array(7).fill(undefined));
+});
+
+test('colors of newer style sheets, as Chromium shows them', () => {
+  const all = {
+    'oklch(0.637 0.237 25.331)': 'FB2C36', 'oklch(62.3% .214 259.815deg)': '2B7FFF', 'oklab(0.5 none none)': '636363', 'lab(50% 40 59.5)': 'BF5700', 'lch(29.2345% 44.2 27)': '7D2329', 'hwb(194 0% 0%)': '00C3FF',
+    'color(srgb 1 0.5 0)': 'FF8000', 'color(display-p3 1 0 0)': 'FF0000', 'color(srgb-linear 0.5 0.5 0.5)': 'BCBCBC', 'rgb(255 none 0)': 'FF0000',
+  };
+  for (const [text, rgb] of Object.entries(all)) expect(cssColor(text), text).toEqual({ rgb });
+  expect(cssColor('oklch(1 0 0 / 50%)')).toEqual({ rgb: 'FFFFFF', changes: [['alpha', 0.5]] });
+  expect(cssColor('color(srgb 0 0 0 / 0.25)')).toEqual({ rgb: '000000', changes: [['alpha', 0.25]] });
+  expect(['oklch(0.5 0.1)', 'color(what 1 1 1)', 'color(toString 1 1 1)', 'lab(a b c)', 'oklch(0 0 0 / 0)'].map(cssColor)).toEqual(Array(5).fill(undefined));
+  expect(['oklch(0 0 0 / 0)', 'rgb(0 0 0 / 0%)', 'rgba(0, 0, 0, 0)', 'rgb(255, 0, 0)', 'oklch(0 0 0)'].map(isTransparent)).toEqual([true, true, true, false, false]);
 });
 
 test('selectors that look at the elements before do not look at all of them every time', () => {

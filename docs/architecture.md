@@ -168,7 +168,8 @@ What is left for the application:
 - The ids and class names in HTML that we write come from the document: show such a page in a frame of its own, or a
   bookmark could have the name of something in yours.
 - Changes that come from other people are checked before they are applied (`core/edit/check.ts`), also whether what they set
-  is something that can stand there (`edit/fits.ts` of each application).
+  is something that can stand there (`edit/fits.ts` of each application). So is what a page has put on the clipboard as if it had
+  been copied here.
 
 `./dev long node tools/fuzz.ts docx` damages documents of the corpus and sends them through everything, `… bombs` tries small
 files that ask for much, and `node test/harmless.browser.ts` shows in Chromium what we write of documents that have

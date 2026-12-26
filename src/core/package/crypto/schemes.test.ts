@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { DocumentError } from '../../error.ts';
+import { LIMITS, setLimits } from '../../limits.ts';
 import { isEncryptedOoxml, readCfb } from '../cfb.ts';
 import { readZip, writeZip } from '../zip.ts';
 import { decryptWord, isEncryptedWord, newRc4, openRc4, openWorkbook, passwordVerifier, readEncryptedSummary, Rc4Cipher } from './binary.ts';
@@ -99,4 +100,21 @@ test('an OpenDocument package', async () => {
   expect((await decryptOdf(locked, 'Pässword')).get('content.xml')!.read()).toEqual(files[1]!.data);
   await expect(decryptOdf(locked)).rejects.toEqual(refused(/protected/));
   await expect(decryptOdf(locked, 'x')).rejects.toEqual(refused(/wrong/));
+});
+
+test('an OpenDocument package whose password would take hours to try, or whose parts come to too much', async () => {
+  const names = Array.from({ length: 11 }, (_, i) => `${i}.xml`), text = (value: string) => new TextEncoder().encode(value);
+  const manifest = `<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">${names.map((name) => `<manifest:file-entry manifest:full-path="${name}"/>`).join('')}</manifest:manifest>`;
+  const locked = await encryptOdf([...names.map((name) => ({ name, data: new Uint8Array(1e5) })), { name: 'META-INF/manifest.xml', data: text(manifest) }], 'x');
+  let salt = 0;
+  const slow = locked.map((file) => (file.name.startsWith('META') ? { ...file, data: text(new TextDecoder().decode(file.data).replaceAll('"100000"', '"10000000"').replace(/(manifest:salt=")../g, (_, begin: string) => `${begin}${String.fromCharCode(65 + salt++)}A`)) } : file));
+  await expect(decryptOdf(readZip(writeZip(slow)), 'x')).rejects.toMatchObject({ reason: 'unsupported' });
+
+  setLimits({ unpacked: 1e6 });
+  try {
+    const entries = await decryptOdf(readZip(writeZip(locked)), 'x'), read = (count: number): number[] => names.slice(0, count).map((name) => entries.get(name)!.read().length);
+    expect(read(10)).toEqual(Array.from({ length: 10 }, () => 1e5));
+    read(10); // each counts once
+    expect(failure(() => read(11))).toMatchObject({ reason: 'damaged' });
+  } finally { setLimits(LIMITS); }
 });

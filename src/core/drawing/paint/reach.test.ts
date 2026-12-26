@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { OFFICE_THEME } from '../office-theme.ts';
+import { reachFrom } from '../geometry/reach.ts';
 import type { Drawing, Shadow } from '../model.ts';
 import { reachOf } from './reach.ts';
 
@@ -23,9 +24,18 @@ test('a reflection is below, as high as the part of the shape that it shows', ()
   expect(inPixels(shape(1828800, 1371600, { effects: { reflection } }))).toEqual([2, 0, 3, 44]); // Word: 2, 0, 2, 44
 });
 
-test('effects of the theme count, and what is turned needs the box around it', () => {
+test('effects of the theme count', () => {
   const effects = [{}, shadow(50800, 0, 0).effects, {}];
   expect(reachOf(shape(EMU, EMU, { style: { effect: { index: 2 } } }), { ...OFFICE_THEME, effects })).toMatchObject({ left: 4.5 });
-  expect(reachOf(shape(100 * EMU, 20 * EMU, {}, 90), OFFICE_THEME)).toEqual({ left: expect.closeTo(-40), right: expect.closeTo(-40), top: expect.closeTo(40), bottom: expect.closeTo(40) });
   expect(reachOf(shape(EMU, EMU, {}), OFFICE_THEME)).toBeUndefined();
+});
+
+test('what is turned has the room of the box around it, from the one that it lies in', () => {
+  expect(reachOf(shape(100 * EMU, 20 * EMU, {}, 90), OFFICE_THEME)).toBeUndefined();
+  expect(inPixels(shape(2077200, 428400, {}, 315))).toEqual([0, 71, 0, 72]); // Word: 0, 68, 0, 71 (fdo70457.docx)
+  const frame = { x: 0, y: 0, width: 100, height: 20, rotation: 90 }, sides = (value: number) => ({ left: expect.closeTo(-value), right: expect.closeTo(-value), top: expect.closeTo(value), bottom: expect.closeTo(value) });
+  expect(reachFrom(frame, undefined)).toEqual(sides(40));
+  expect(reachFrom(frame, { left: 0, top: 0, right: 0, bottom: 0 })).toEqual(sides(40));
+  const old = { left: 0, top: 61.5, right: 0, bottom: 60 }; // tdf143475_rotatedWord2007image.docx
+  expect(reachFrom({ x: 0, y: 0, width: 170.25, height: 56.95, rotation: 75 }, old)).toEqual(old);
 });

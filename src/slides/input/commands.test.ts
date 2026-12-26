@@ -61,9 +61,9 @@ describe('text', () => {
     const release = me.hold([letter(me, [0], 1), letter(me, [0], 6), letter(me, [0], 8)]);
     expect([me.selected, me.desk.pointer.goal?.offset]).toEqual(['0: 0-4', 8]);
     release();
-    expect([me.text(0), me.selected]).toEqual(['two one three', '0: 4-8']);
+    expect([me.text(0), me.selected]).toEqual(['two one three', '0: 4-7']);
     me.drag([letter(me, [0], 5), letter(me, [1], 0)], { ctrlKey: true });
-    expect([me.text(0), me.text(1), me.selected]).toEqual(['two one three', 'one other', '1: 0-4']);
+    expect([me.text(0), me.text(1), me.selected]).toEqual(['two one three', 'one other', '1: 0-3']);
     me.click(letter(me, [1], 2));
     expect(me.selected).toBe('1: 2');
   });
@@ -402,7 +402,7 @@ describe('the clipboard', () => {
     expect(clipboard['text/html']).toContain('one');
     me.click(letter(me, [0], 7));
     await me.paste(clipboard);
-    expect([me.text(0), me.selected]).toEqual(['one twoone', '0: 10']);
+    expect([me.text(0), me.selected]).toEqual(['one two one', '0: 11']);
     me.press({ does: 'escape' });
     await me.paste(clipboard);
     expect([me.text(1), me.selected]).toEqual(['one', '1']);

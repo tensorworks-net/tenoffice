@@ -14,7 +14,7 @@ import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
 import type { SheetAnchor, SheetDrawing } from '../model.ts';
 import { readAnchor, withoutNotes, writeAnchor } from './comments.ts';
-import { writePoint } from './drawings.ts';
+import { macroName, macroReference, writePoint } from './drawings.ts';
 import { escape } from './fields.ts';
 
 const CLIENT = 'xvml:ClientData', SHAPE = '_x0000_t201', GROUP = 'v:group', NUMBERED = /^_x0000_s\d+$/;
@@ -147,7 +147,7 @@ function toDrawing(id: string, { drawing, element }: VmlDrawing, settings: strin
   };
   const kind = entryOf(KINDS, attribute(data, 'ObjectType') ?? ''),
     control = settings ?? (kind && data && readSettings(kind, data));
-  const macro = textContent(child(data, 'xvml:FmlaMacro')).trim();
+  const macro = macroName(textContent(child(data, 'xvml:FmlaMacro')).trim());
   const { width = 0, height = 0 } = drawing.frame ?? {};
   const image: ImageFill | undefined = drawing.type === 'picture' ? drawing.image : undefined;
   const frame = { x: 0, y: 0, width, height };
@@ -329,7 +329,7 @@ function writeControl(
       move && move !== 'twoCell' && xml('xvml:SizeWithCells'),
       xml('xvml:Anchor', null, places),
       printed === false && xml('xvml:PrintObject', null, 'False'),
-      macro && xml('xvml:FmlaMacro', null, escape(macro)),
+      macro && xml('xvml:FmlaMacro', null, escape(macroReference(macro))),
       !filled && xml('xvml:AutoFill', null, 'False'),
       !lined && xml('xvml:AutoLine', null, 'False'),
       writeSettings(settings),

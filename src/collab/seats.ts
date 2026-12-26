@@ -14,8 +14,8 @@ export interface Seat {
 }
 
 export async function claimSeat(storage: Storage, number: number): Promise<Seat | undefined> {
-  const release = await storage.claim(`seat.${number}`);
-  return release && { prefix: `${number}.`, release };
+  let release = await storage.claim(`seat.${number}`);
+  return release && { prefix: `${number}.`, release: () => { release?.(); release = undefined; } }; // once: then it may be somebody else's
 }
 
 export const usedSeats = async (storage: Storage): Promise<number[]> =>

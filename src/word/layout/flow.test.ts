@@ -146,12 +146,14 @@ test('a page break for which there is no room does not make a page', () => {
 });
 
 test('words are divided if the document wants it and it is known where', () => {
-  const divided = (hyphenation: object, props?: ParagraphProps) => texts([paragraph('one two three abcdefgh ABCDEFGH', props)],
-    { settings: { hyphenation } }, { hyphenate: () => [4] })[0];
+  const divided = (hyphenation: object, props?: ParagraphProps, compatibility = {}) => texts([paragraph('one two three abcdefgh ABCDEFGH', props)],
+    { settings: { hyphenation, compatibility } }, { hyphenate: () => [4] })[0];
   expect(divided({ auto: true })).toEqual(['one two three abcd-', 'efgh ABCDEFGH']);
   expect(divided({})).toEqual(['one two three', 'abcdefgh ABCDEFGH']);
   expect(divided({ auto: true }, { suppressHyphens: true })).toEqual(divided({}));
-  expect(divided({ auto: true, zone: 40 })).toEqual(divided({}));
+  // Since 2013 Word does not care how much would stay empty without it.
+  expect(divided({ auto: true, zone: 40 }, undefined, { compatibilityMode: '14' })).toEqual(divided({}));
+  expect(divided({ auto: true, zone: 40 }, undefined, { compatibilityMode: '15' })).toEqual(divided({ auto: true }));
 });
 
 test('Word 2013 does not end a page with a divided word, unless that is allowed', () => { // tdf160518_….docx

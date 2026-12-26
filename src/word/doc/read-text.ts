@@ -11,6 +11,7 @@ import type { AutoNumbers } from './auto-numbers.ts';
 import type { Characters, Run } from './characters.ts';
 import { characterProps, readCharacter, type RawCharacter } from './character.ts';
 import type { ReadContext } from './context.ts';
+import { inLine } from './drawings.ts';
 import { readParagraph, type ReadParagraph } from './paragraph.ts';
 import { lastBefore } from './plc.ts';
 import { readTables, type RowParts } from './read-table.ts';
@@ -390,7 +391,7 @@ export class TextReader {
         else if (raw.data !== undefined) picture ??= this.#attached.picture(raw.data);
       }
     }
-    if (/^SHAPE/i.test(instruction)) return shape && { drawing: { type: 'drawing', drawing: shape.drawing }, props };
+    if (/^SHAPE/i.test(instruction)) return shape && { drawing: inLine(shape), props };
     const drawing = number === undefined ? undefined : this.#attached.object(instruction, number, picture ?? shape);
     return drawing && { drawing, props };
   }

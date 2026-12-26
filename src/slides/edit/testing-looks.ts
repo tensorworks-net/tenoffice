@@ -77,7 +77,7 @@ export function oneOfEverything(document: Presentation = createPresentation(), e
   const step = ({ ops }: { readonly ops: readonly Op[] }): void => { document = applyAll(document, settled(document, { ops, selection: undefined }, fitting(environment)).ops); };
   const data = new Uint8Array(24 * 16 * 4).map((_, i) => (i % 4 === 3 ? 255 : (i * 37) % 256));
   document = { ...document, media: { ...document.media, 'p.png': { type: 'image/png', data: encodePng({ width: 24, height: 16, data }), name: '/ppt/media/kept-p.png' } } };
-  const titled = Object.keys(document.layouts).find((id) => document.layouts[id]!.shapes.some(({ placeholder }) => placeholder?.type === 'title'));
+  const titled = Object.entries(document.layouts).find(([, { shapes }]) => shapes.some(({ placeholder }) => placeholder?.type === 'title'))?.[0];
   step(addSlide(document, selectSlides(document.slides.length - 1), titled === undefined ? {} : { layout: titled }));
   const slide = document.slides.length - 1, list: Path = ['slides', slide, 'shapes'], from = document.slides[slide]!.shapes.length, at = (i: number) => ({ path: [...list, from + i] }), options = onSlides(document, environment.presets);
   step(drawing.insert(document, list, [

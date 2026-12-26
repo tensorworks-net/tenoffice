@@ -18,7 +18,7 @@ export function cellFontsOf(
   formats: Iterable<CellFormat | undefined>,
   styles: Readonly<Record<string, NamedStyle>>,
 ): (CellFont | undefined)[] {
-  const others = [...Object.values(styles).map(({ format }) => format.font), ...[...formats].map((format) => format?.font)];
+  const others = [...new Set([...Object.values(styles).map(({ format }) => format.font), ...[...formats].map((format) => format?.font)])];
   const rank = (font: CellFont | undefined): number => (font?.family ?? 0) * 256 + (font?.charset ?? 0);
   return [styles[NORMAL]?.format.font, ...others.sort((a, b) => rank(a) - rank(b))];
 }

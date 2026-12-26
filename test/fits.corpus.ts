@@ -62,7 +62,9 @@ function* unlike(value: unknown, other: unknown, place: string): Generator<Found
   yield [`${place} is of another kind afterwards`, value];
 }
 async function* changed<D>(kind: Documents<D>, document: D, file: number): AsyncGenerator<Found> {
-  const start = performance.now(), packed = await packDocument(kind, document), middle = performance.now(), back = await unpackDocument(kind, packed);
+  const start = performance.now(), packed = await packDocument(kind, document).catch(String), middle = performance.now();
+  if (typeof packed === 'string') return yield [`cannot be stored: ${packed}`, undefined];
+  const back = await unpackDocument(kind, packed);
   counts['MB of files'] += file / 1e6;
   counts['MB stored'] += packed.length / 1e6;
   counts['s to write them'] += (middle - start) / 1000;

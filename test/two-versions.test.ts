@@ -1,6 +1,6 @@
 // A page that has been open since yesterday, and a server that has got a new version of the library since. Both are there: the
 // sources as they are, and a copy of them that says it is one further.
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import * as today from '../src/collab/index.ts';
@@ -9,10 +9,11 @@ import { plainText, richText, type RichText } from '../src/core/text/text.ts';
 type Library = Pick<typeof today, 'Link' | 'Room'>;
 interface Page { readonly body: RichText }
 
-const root = join(import.meta.dirname, '..');
+const root = join(import.meta.dirname, '..'), out = join(root, 'out'); // which is nobody's, so that nobody clears it away meanwhile
 let copy = '', tomorrow: Library = today;
 beforeAll(async () => {
-  copy = await mkdtemp(join(root, 'tmp-two-versions-'));
+  await mkdir(out, { recursive: true });
+  copy = await mkdtemp(join(out, 'two-versions-'));
   for (const part of ['core', 'collab']) await cp(join(root, 'src', part), join(copy, 'src', part), { recursive: true, filter: (name) => !name.endsWith('.test.ts') });
   const file = join(copy, 'src/core/edit/change.ts'), text = await readFile(file, 'utf8');
   await writeFile(file, text.replace(/OPERATIONS = (\d+)/, (_, number) => `OPERATIONS = ${Number(number) + 1}`));

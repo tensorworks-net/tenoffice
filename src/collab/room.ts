@@ -23,7 +23,7 @@ import { countOf } from '../core/edit/typing.ts';
 import type { Moment } from '../core/edit/versions.ts';
 import type { Connection } from './connection.ts';
 import { editorOf, packDocument, People, SERVER, unpackDocument, type Documents, type Owners } from './documents.ts';
-import { eraOf, readLog, type Log, type RecordHead, type StoredEra } from './eras.ts';
+import { eraOf, marksIn, readLog, type Log, type RecordHead, type StoredEra } from './eras.ts';
 import { Journal, type Former } from './journal.ts';
 import { Allowances, LIMITS, sizeOf, type Limits } from './limits.ts';
 import { pack, unpack, type Blobs } from './message.ts';
@@ -232,6 +232,7 @@ export class Room<D> {
         this.#state = 'open'; // nothing has happened yet
         throw error;
       }
+      if (this.#records > 1) await this.#rewrite(); // it is kept a while, and is much shorter so
       const now = Date.now(), { keepFor = 30 * DAY } = this.#options;
       const former: Former[] = [{ epoch: this.#journal.epoch, until: now }, ...this.#journal.former.filter(({ until }) => now - until < keepFor)];
       this.#sendAway();                    // they will be back
@@ -378,7 +379,7 @@ export class Room<D> {
       return this.#sendMuch(seat, { answer: { id, people: readLog(epoch, entries).people.list() } }, { base: [base], changes: entries.flatMap(({ parts }) => parts('changes')) });
     }
     const eras = [];
-    for (const { epoch } of former.toReversed()) eras.push({ epoch, marks: readLog(epoch, await this.#journal.entries(epoch)).moments.marks });
+    for (const { epoch } of former.toReversed()) eras.push({ epoch, marks: marksIn(epoch, await this.#journal.entries(epoch)) });
     this.#sendMuch(seat, { answer: { id, eras: [...eras, { epoch: now, marks: this.#moments.marks }] } });
   }
 

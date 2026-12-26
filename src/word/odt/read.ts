@@ -14,7 +14,8 @@ import { color, defined, integer, length } from '../../core/odf/values.ts';
 import { child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import { LEAST_WORD } from '../../core/text/hyphenation.ts';
 import { isParagraph, type Block, type Embed, type Paragraph } from '../../core/text/text.ts';
-import type { Comment, SectionProps, Settings, Table, WordDocument } from '../model.ts';
+import { parseInstruction, updateFields } from '../fields/index.ts';
+import type { Comment, FieldStart, SectionProps, Settings, Table, WordDocument } from '../model.ts';
 import { readChanges } from './changes.ts';
 import type { OdtInput, OdtShared } from './context.ts';
 import { readFonts } from '../../core/odf/fonts.ts';
@@ -56,7 +57,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   const fields = new Set([...declarations(root, 'text:user-field-decls')].map(({ attributes }) => attributes['text:name'] ?? ''));
   const shared: OdtShared = {
     repeats: { left: Math.min(MOST_REPEATED, limit('repeated')) }, lists, comments, count, marksNumbers: configuration.get('ApplyParagraphMarkFormatToNumbering') === true, countsFrom: configuration.size && configuration.get('UseFormerObjectPositioning') !== false ? 'gap' : 'space', room: () => pages.room, changes: readChanges([...inHeaders, ...(changes ? [changes] : [])]), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
-    fields: { format: (style) => formatCode(style, content), isUserField: (name) => fields.has(name) },
+    fields: { format: (style) => formatCode(style, content), isUserField: (name) => fields.has(name) }, empty: new Set(),
   };
   const id = drawingIds(), input = (part: 'content' | 'master'): OdtInput => ({
     file, media, warn, shared, framesText: true, styles: part === 'content' ? content : master, look: looks[part], id, text: (element, style, own, width) => new TextReader(input(part)).shapeText(element, style, own, width),
@@ -90,11 +91,22 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   const used = new Set([...complete.values()].flatMap(({ headers = {}, footers = {} }) => [...Object.values(headers), ...Object.values(footers)]));
   const properties = readOdfProperties(file.section('meta.xml', 'office:meta')), fonts = readFonts(content.fonts, file, media);
   const kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')), { 'office:forms': child(root, 'office:forms'), 'office:declarations': declared(root) });
-  return {
+  return filled({
     kind: 'word', body: closeComments({ blocks }), section: complete.get(last)!, headers: Object.fromEntries(Object.entries(pages.headers).filter(([id]) => used.has(id))), styles, defaults, ...lists.result(), comments, settings, theme, media: media.media, properties,
     ...(fonts && { fonts }), ...(background && !('auto' in background) && { background }), ...(fill && { backgroundFill: fill }), ...(kept && { kept }),
-  };
+  }, shared.empty);
 }
+
+// With what the document says of itself in those fields that are there without what they show, as in many templates.
+function filled(document: WordDocument, empty: ReadonlySet<FieldStart>): WordDocument {
+  const { settings: { variables = {} }, properties: { custom = {} } } = document;
+  const isKnown = (instruction: string): boolean => {
+    const { name, arguments: [of = ''] } = parseInstruction(instruction);
+    return name === 'DOCVARIABLE' ? Object.hasOwn(variables, of) : name === 'DOCPROPERTY' ? Object.hasOwn(custom, of) : OF_THE_DOCUMENT.has(name);
+  };
+  return empty.size ? updateFields(document, { which: ({ field }) => empty.has(field) && isKnown(field.instruction) }).document : document;
+}
+const OF_THE_DOCUMENT: ReadonlySet<string> = new Set(['TITLE', 'SUBJECT', 'KEYWORDS', 'COMMENTS', 'AUTHOR', 'LASTSAVEDBY', 'REVNUM']);
 
 // Whether lines go without the leading of their font. LibreOffice leaves it out on Linux and macOS also where it is asked for,
 // if the file wants the same lines on all printers and does not say that it was made without this fault.

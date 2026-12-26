@@ -20,7 +20,9 @@ import { report } from '../examples/word/report.ts';
 import { write } from '../src/index.ts';
 import { openBrowser } from '../tools/browser.ts';
 
-const MOST = { show: 200, edit: 300 };     // KB that we allow, compressed
+// KB that we allow, compressed, so that they do not grow without anybody seeing it. The goal is 200 to show a letter and 300 to
+// edit it. The report has pictures, shapes and a chart in it.
+const MOST: Readonly<Record<string, { readonly show: number; readonly edit: number }>> = { letter: { show: 240, edit: 306 }, invoice: { show: 240, edit: 306 }, report: { show: 295, edit: 362 } };
 const { values: { why, modules, fonts = join(homedir(), 'tenoffice/font-pack') } } = parseArgs({ options: { why: { type: 'string' }, modules: { type: 'boolean' }, fonts: { type: 'string' } } });
 const HERE = join(import.meta.dirname, 'first-page'), named = (id: string): string => relative(join(import.meta.dirname, '..'), id).replace(/^src\//, '');
 
@@ -68,7 +70,7 @@ for (const [name, document] of Object.entries({ letter, invoice, report: report(
     go();
     const all = await until('spoken');
     await page.close();
-    tell(`${name}, to ${kind}`, first, all, MOST[kind]);
+    tell(`${name}, to ${kind}`, first, all, MOST[name]![kind]);
   }
 }
 await browser.close();

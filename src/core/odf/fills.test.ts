@@ -16,11 +16,11 @@ const looks = ({ stops }: GradientFill) => stops.map(({ at, color }) => [at, col
 const clear = (rgb: string, share: number) => ({ rgb, changes: [['alpha', share]] });
 
 test('a gradient with the opacity of another one', () => {
-  expect(looks(gradient('<draw:opacity draw:name="O" draw:style="linear" draw:start="100%" draw:end="50%" draw:angle="0"/>'))).toEqual([[0, { rgb: '000000' }], [1, clear('ffffff', 0.5)]]);
+  expect(looks(gradient('<draw:opacity draw:name="O" draw:style="linear" draw:start="100%" draw:end="50%" draw:angle="0"/>'))).toEqual([[0, { rgb: '000000' }], [1, clear('FFFFFF', 0.5)]]);
 });
 
 test('an opacity that goes the other way counts from the other end', () => {
-  expect(looks(gradient('<draw:opacity draw:name="O" draw:style="linear" draw:start="100%" draw:end="0%" draw:angle="180"/>'))).toEqual([[0, clear('000000', 0)], [1, { rgb: 'ffffff' }]]);
+  expect(looks(gradient('<draw:opacity draw:name="O" draw:style="linear" draw:start="100%" draw:end="0%" draw:angle="180"/>'))).toEqual([[0, clear('000000', 0)], [1, { rgb: 'FFFFFF' }]]);
 });
 
 test('an opacity that begins later than the colors has a stop of its own', () => {

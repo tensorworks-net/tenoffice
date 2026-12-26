@@ -239,7 +239,7 @@ export class TextReader {
     this.#prefix = [];
     this.#startsSection = false;
     const table = readTable(element, this.input, (cell, width) => this.nested(undefined, width).read(cell), before === 'page', this.#flow?.room ?? this.#room ?? this.input.shared.room());
-    if (table.rows.length) this.blocks.push(table);
+    if (table.rows.length) this.blocks.push(this.#hidden ? { ...table, rows: table.rows.map((row) => ({ ...row, props: { ...row.props, hidden: true } })) } : table);
   }
 
   nested(base = this.#base, room?: number): TextReader {

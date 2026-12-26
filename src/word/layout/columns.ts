@@ -1,0 +1,169 @@
+// How wide the columns of a table are.
+//
+// A table with a fixed layout has them from its cells. Any other Word fits to what is in it whenever it lays it out, and what
+// the file has as the grid is only what came of it the last time. How it does that is nowhere written down; the rules here
+// were found with the PDFs that Word made of trial documents, and give the same widths as they have to a quarter of a point,
+// which is as exact as they are (test/word-columns.corpus.ts).
+import type { ContentWidth } from '../../core/text/layout.ts';
+import type { TableWidth } from '../model.ts';
+import type { TableFormat } from './format.ts';
+import { columnCount, gridCells, type TableGrid } from './grid.ts';
+
+// What a cell needs: `min` for its longest word and `max` for its longest paragraph in one line, both with its margins and
+// with the space between it and its neighbors.
+export interface CellNeeds extends ContentWidth {
+  readonly around: number;                 // of it, the margins and the space,
+  readonly space: number;                  // and the space alone, which the width that a cell asks for leaves out
+}
+export type NeedsOf = (row: number, cell: number) => CellNeeds;
+
+const MOST_PERCENT = 6;                    // Word takes no notice of a table wider than 600 percent
+export function tableWidth({ props: { width } }: TableFormat, available: number): number | undefined {
+  return typeof width === 'object' && width.percent > MOST_PERCENT ? undefined : points(width, available);
+}
+const points = (width: TableWidth | undefined, whole: number): number | undefined =>
+  width === undefined || width === 'auto' ? undefined : typeof width === 'number' ? width || undefined : width.percent * whole || undefined;
+
+const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
+function edgesOf(widths: readonly number[]): readonly number[] {
+  const edges = [0];
+  for (const width of widths) edges.push(edges.at(-1)! + width);
+  return edges;
+}
+
+// ---- a fixed layout ----
+
+// They are the same object as long as the grid is.
+const fixed = new WeakMap<TableGrid['cells'], { readonly props: TableFormat['props']; readonly available: number; readonly edges: readonly number[] }>();
+export function fixedEdges(format: TableFormat, available: number): readonly number[] {
+  const { props, table } = format, cells = gridCells(table), known = fixed.get(cells);
+  if (known?.props === props && known.available === available) return known.edges;
+  const whole = tableWidth(format, available), count = columnCount(table, cells), room = whole ?? available;
+  const { asked } = columnNeeds(format, room), grid = Array.from({ length: count }, (_, i) => table.columns[i] ?? 0);
+  let widths = grid.map((width, i) => asked[i] ?? (width || room / count));
+  if (grid.every((width) => width > 0) && Math.abs(sum(widths) - sum(grid)) < count) widths = grid; // the same but for what was rounded
+  const total = sum(widths), edges = edgesOf(whole && Math.abs(total - whole) > 0.5 ? widths.map((width) => (width * whole) / total) : widths);
+  fixed.set(cells, { props, available, edges });
+  return edges;
+}
+
+// ---- fitted to the content ----
+
+export function fittedEdges(format: TableFormat, room: number, available: number, needsOf: NeedsOf): readonly number[] {
+  const whole = tableWidth(format, available);
+  return edgesOf(fitted(columnNeeds(format, whole ?? available, needsOf), whole, room));
+}
+
+// The edges of a table that is wider than there is room for on a narrow screen.
+export function narrowedEdges(format: TableFormat, edges: readonly number[], room: number, needsOf: NeedsOf): readonly number[] {
+  const wanted = edges.slice(1).map((edge, i) => edge - edges[i]!), { min, around } = columnNeeds(format, room, needsOf);
+  return edgesOf(fitted({ wanted, asked: wanted, min: min.map((width, i) => Math.min(width, wanted[i]!)),
+    around: around.map((width, i) => Math.min(width, wanted[i]!)) }, room, room));
+}
+
+// How wide a table is at least, and if it has all the room it wants.
+export function widthOfTable(format: TableFormat, needsOf: NeedsOf): ContentWidth {
+  if (format.props.layout === 'fixed') { const width = fixedEdges(format, 0).at(-1)!; return { min: width, max: width }; }
+  const { min, wanted } = columnNeeds(format, 0, needsOf), least = sum(min);
+  return { min: least, max: Math.max(least, tableWidth(format, 0) ?? sum(wanted)) };
+}
+
+interface ColumnNeeds {
+  readonly min: readonly number[];
+  readonly wanted: readonly number[];      // never less than `min`
+  readonly around: readonly number[];      // of both
+  readonly asked: readonly (number | undefined)[]; // what cells say themselves
+}
+
+function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf = () => NOTHING): ColumnNeeds {
+  const { table, rows } = format, cells = gridCells(table), count = columnCount(table, cells), none = Array.from({ length: count }, () => 0);
+  const min = none.slice(), max = none.slice(), around = none.slice(), asked: (number | undefined)[] = none.map(() => undefined);
+  const wide: { readonly columns: readonly number[]; readonly own: number | undefined; readonly needs: CellNeeds }[] = [];
+  const add = (column: number, span: number, width: TableWidth | undefined, needs: CellNeeds): void => {
+    const own = points(width, whole), all = own === undefined ? undefined : own + needs.space;
+    if (span > 1) { wide.push({ columns: none.map((_, i) => i).slice(column, column + span), own: all, needs }); return; }
+    if (all !== undefined) asked[column] = Math.max(asked[column] ?? 0, all);
+    min[column] = Math.max(min[column]!, needs.min);
+    max[column] = Math.max(max[column]!, needs.max);
+    around[column] = Math.max(around[column]!, needs.around);
+  };
+  for (const [r, row] of cells.entries()) {
+    const { columnsBefore = 0, columnsAfter = 0, widthBefore, widthAfter } = rows[r]!.props;
+    if (columnsBefore) add(0, columnsBefore, widthBefore, NOTHING);
+    for (const [c, { column, span, rows: covered }] of row.entries()) add(column, span, rows[r]!.cells[c]!.props.width, covered ? needsOf(r, c) : NOTHING);
+    if (columnsAfter) add(count - columnsAfter, columnsAfter, widthAfter, NOTHING);
+  }
+  const wanted = min.map((least, i) => Math.max(asked[i] ?? max[i]!, least));
+  // Then cells across several columns, from row to row.
+  for (const { columns, own, needs } of wide) {
+    const set = (into: number[], widths: readonly number[]): void => columns.forEach((column, i) => { into[column] = widths[i]!; });
+    const of = (from: readonly number[]): readonly number[] => columns.map((column) => from[column]!);
+    if (sum(of(min)) < needs.min) {
+      const least = of(min), wants = of(wanted), weights = least.map((width, i) => width + wants[i]!);
+      set(min, sum(wants) >= needs.min ? raised(needs.min, weights, least, wants) : shared(needs.min, weights, least));
+      set(wanted, columns.map((column) => Math.max(wanted[column]!, min[column]!)));
+    }
+    if (own === undefined) {
+      if (sum(of(wanted)) < needs.max) set(wanted, shared(needs.max, of(wanted), of(wanted)));
+      continue;
+    }
+    // Columns that nobody has asked a width for share what the others leave, else the last one gets what is missing.
+    const open = columns.filter((column) => asked[column] === undefined), rest = own - sum(of(wanted)) + sum(open.map((column) => wanted[column]!));
+    if (open.length) {
+      const widths = shared(rest, open.map((column) => wanted[column]!), open.map((column) => min[column]!));
+      open.forEach((column, i) => { asked[column] = wanted[column] = widths[i]!; });
+    } else if (rest > 0) asked[columns.at(-1)!] = wanted[columns.at(-1)!]! += rest;
+  }
+  return { min, wanted, around, asked };
+}
+const NOTHING: CellNeeds = { min: 0, max: 0, around: 0, space: 0 };
+
+// Brings columns to the width of the table, or if it has none to that of the page as far as they need it.
+function fitted({ min, wanted, asked, around }: ColumnNeeds, whole: number | undefined, room: number): readonly number[] {
+  const total = sum(wanted), least = sum(min), limit = whole ?? Math.min(total, room);
+  if (limit >= total) {
+    // Columns that asked for a width keep it as long as there are others to grow.
+    const free = wanted.map((width, i) => (asked[i] === undefined ? width : 0)), growing = sum(free) ? free : wanted;
+    return wanted.map((width, i) => width + ((limit - total) * growing[i]!) / (sum(growing) || 1));
+  }
+  if (limit >= least) {
+    // As they do if there is room for them beside the longest words of the others.
+    const own = min.map((width, i) => (asked[i] === undefined ? width : wanted[i]!)), floor = sum(own) <= limit ? own : min, low = sum(floor);
+    return wanted.map((width, i) => floor[i]! + ((width - floor[i]!) * (limit - low)) / (total - low || 1));
+  }
+  // The longest words have their way until the page is full. Then they are broken, all by the same part.
+  const most = Math.max(limit, room), margins = sum(around);
+  if (least <= most) return min;
+  return min.map((width, i) => around[i]! + ((width - around[i]!) * Math.max(0, most - margins)) / (least - margins));
+}
+
+// How Word makes columns wider that have room to spare, for a long word across them: each in turn takes its part of what is
+// still missing then, and what remains is the same for all.
+function raised(whole: number, weights: readonly number[], least: readonly number[], most: readonly number[]): readonly number[] {
+  let missing = whole - sum(least);
+  const first = least.map((width, i) => {
+    const more = Math.min((missing * weights[i]!) / sum(weights), most[i]! - width);
+    missing -= more;
+    return width + more;
+  });
+  const open = first.map((width, i) => most[i]! - width), more = shared(missing, open.map((width) => (width > 0 ? 1 : 0)), open.map(() => 0), open);
+  return first.map((width, i) => width + more[i]!);
+}
+
+// Parts of a width in proportion to `weights`, but none less than its `least` or more than its `most`.
+function shared(whole: number, weights: readonly number[], least: readonly number[], most?: readonly number[]): readonly number[] {
+  const all = sum(weights) ? weights : weights.map(() => 1), result: number[] = [];
+  const open = new Set(all.keys());
+  let rest = whole, weight = sum(all);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const i of open) {
+      const share = weight ? (rest * all[i]!) / weight : 0, kept = Math.min(Math.max(share, least[i]!), most?.[i] ?? Infinity);
+      if (kept === share) { result[i] = share; continue; }
+      result[i] = kept; rest -= kept; weight -= all[i]!;
+      open.delete(i);
+      changed = true;
+    }
+  }
+  return result;
+}

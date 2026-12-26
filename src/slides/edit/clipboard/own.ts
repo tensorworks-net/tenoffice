@@ -9,7 +9,8 @@ import { repair } from '../check.ts';
 import type { Clip } from '../clip.ts';
 import { fits } from '../fits.ts';
 
-export type Copied = { readonly clip: Clip } | { readonly text: RichText } | { readonly cells: DrawingTable; readonly clip: Clip };
+// `words`: the text is whole words, which get the spaces they need where they go.
+export type Copied = { readonly clip: Clip } | { readonly text: RichText; readonly words?: true } | { readonly cells: DrawingTable; readonly clip: Clip };
 
 export const CLIP_TYPE = 'application/x-tenoffice-slides+json';
 const VERSION = 1;
@@ -28,8 +29,8 @@ export function readClip(source: string): Copied | undefined {
   try {
     const value: unknown = JSON.parse(source);
     if (!isObject(value) || value['tenoffice'] !== VERSION) return undefined;
-    const { text, cells, clip } = value;
-    if (text !== undefined) return fits(TEXT, text) ? { text: text as RichText } : undefined;
+    const { text, words, cells, clip } = value;
+    if (text !== undefined) return fits(TEXT, text) ? { text: text as RichText, ...(words === true && { words }) } : undefined;
     const read = clipOf(clip);
     if (!read) return undefined;
     return cells !== undefined && fits(TABLE, cells) ? { clip: read, cells: cells as DrawingTable } : { clip: read };

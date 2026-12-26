@@ -17,7 +17,8 @@ import { copyDrawings, copySlides } from '../clip.ts';
 import { selectSlides } from '../context.ts';
 import { piecesOfHtml, textOfHtml } from './html-in.ts';
 import { clipHtml, clipPages, clipSvg, pagePng } from './html-out.ts';
-import { copyText, pasteIntoText, pasteText } from '../paste-in.ts';
+import { readClip, writeClip } from './own.ts';
+import { areWords, copyText, dropText, pasteIntoText, pasteText } from '../paste-in.ts';
 import { pasteHtml, pasteHtmlIntoText } from './paste-html.ts';
 
 const environment: SlideEnvironment = { fonts: fixedFonts(), presets: await loadPresets() };
@@ -84,6 +85,21 @@ test('text goes into a text, a line into the line', () => {
   expect(says(pasteIntoText(document, caret(path, 3), { text: '\r\nx' }))).toBe('one\nx two');
   expect(says(pasteIntoText(document, caret(path, 0), { fragment: copyText(document, select(path, 0, 4)) }))).toBe('one one two');
   expect(copyText(document, select(path, 0, 3), true).blocks[0]).toMatchObject({ content: [{ text: 'one', props: { size: 18, font: { latin: 'Aptos' }, color: { rgb: '000000' } } }] });
+});
+
+test('whole words get the spaces they need where they go, and leave none behind', () => {
+  const document = on('Blank', box('2', 'one two three, four')), path = [...list, 0, 'text'], says = (edit: Edit<unknown>) => read((after(document, edit).slides[0]!.shapes[0] as Shape).text!);
+  const words = (from: number, to: number) => ({ fragment: copyText(document, select(path, from, to)), words: areWords(document, select(path, from, to)) });
+  expect(says(dropText(document, select(path, 4, 8), { path, offset: 13 }))).toBe('one three two, four');
+  expect(says(dropText(document, select(path, 8, 13), { path, offset: 3 }, true))).toBe('one three two three, four');
+  expect(says(dropText(document, select(path, 8, 13), { path, offset: 0 }))).toBe('three one two, four');
+  expect(says(pasteIntoText(document, caret(path, 19), words(0, 3)))).toBe('one two three, four one');
+  expect(says(pasteIntoText(document, caret(path, 2), words(4, 8)))).toBe('ontwo e two three, four'); // in the middle of a word it goes as it is
+  expect(says(pasteIntoText(document, caret(path, 3), words(1, 3)))).toBe('onene two three, four'); // and so does a part of one
+  expect(pasteIntoText(document, caret(path, 19), words(0, 3)).selection).toEqual(caret(path, 23));
+  const copied = { text: words(0, 3).fragment, words: true } as const;
+  expect(readClip(writeClip(copied))).toEqual(copied);
+  expect(readClip(writeClip(copied).replace('"words":true', '"words":"yes"'))).toEqual({ text: copied.text });
 });
 
 // ---- out ----

@@ -1,6 +1,6 @@
 // What stands in a line like a letter: how much room pictures, equations, text with ruby and the line above notes take.
 import { layoutParagraph, type LayoutParagraph, type ParagraphLayout, type TextStyle } from '../../core/text/layout.ts';
-import { turnedReach } from '../../core/drawing/paint/reach.ts';
+import { reachFrom } from '../../core/drawing/geometry/reach.ts';
 import type { Rect } from '../../core/paint/scene.ts';
 import { letterCount } from '../../core/text/layout/characters.ts';
 import { isParagraph, plainText, type RichText } from '../../core/text/text.ts';
@@ -25,10 +25,8 @@ export function sizeOfObject(context: Context, embed: WordEmbed, style: TextStyl
   }
 }
 
-// How far a drawing reaches beyond its box, if that was said. A turned one needs the box around it all the same.
-function overhangOf({ overhang, drawing: { frame } }: InlineDrawing): NonNullable<InlineDrawing['overhang']> {
-  return overhang ?? (frame && turnedReach(frame)) ?? { top: 0, right: 0, bottom: 0, left: 0 };
-}
+const NONE = { top: 0, right: 0, bottom: 0, left: 0 };
+const overhangOf = ({ overhang, drawing: { frame } }: InlineDrawing): NonNullable<InlineDrawing['overhang']> => (frame ? reachFrom(frame, overhang) : overhang) ?? NONE;
 
 // A rule takes all of the line, wherever in it it is drawn.
 function drawingExtents(context: Context, embed: InlineDrawing, column: number, facts: PageFacts): Extents {

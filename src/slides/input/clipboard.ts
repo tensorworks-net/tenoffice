@@ -5,7 +5,7 @@ import { newGuid } from '../../core/drawing/edit/ids.ts';
 import { pictureFrom } from '../../core/drawing/edit/media.ts';
 import { blockOf } from '../../core/drawing/edit/table.ts';
 import type { DrawingTable } from '../../core/drawing/model.ts';
-import { insertFragment, isCaret, type TextSelection } from '../../core/text/edit/index.ts';
+import { isCaret, type TextSelection } from '../../core/text/edit/index.ts';
 import type { Clipboard, Command } from '../../core/text/edit/input/index.ts';
 import { plainText, type RichText } from '../../core/text/text.ts';
 import { cellsOnly, pasteCells } from '../edit/cells.ts';
@@ -13,7 +13,7 @@ import { copyDrawings, copySlides, type Clip } from '../edit/clip.ts';
 import { CLIP_TYPE, clipHtml, pasteHtml, pasteHtmlIntoText, piecesOfHtml, readClip, textHtml, writeClip, type Copied } from '../edit/clipboard/index.ts';
 import { ownerOf, textsOf } from '../edit/context.ts';
 import { insertDrawing } from '../edit/drawings.ts';
-import { copyText, pastePicture, pasteText, stacked } from '../edit/paste-in.ts';
+import { areWords, copyText, pasteIntoText, pastePicture, pasteText, stacked } from '../edit/paste-in.ts';
 import { pasteDrawings, pasteSlides } from '../edit/paste.ts';
 import type { SlideEnvironment } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
@@ -51,7 +51,7 @@ export function copied(document: Presentation, selection: PresentationSelection,
 function ofText(document: Presentation, selection: TextSelection): Clipboard | undefined {
   if (isCaret(selection)) return undefined;
   const text = copyText(document, selection);
-  return clipboardOf({ text }, textHtml(document, selection.focus.path, text), plain(text));
+  return clipboardOf({ text, ...(areWords(document, selection) && { words: true }) }, textHtml(document, selection.focus.path, text), plain(text));
 }
 
 // The cells are copied as a table that has no others.
@@ -94,7 +94,7 @@ function ofOwn(document: Presentation, selection: PresentationSelection, own: Co
   if ('text' in own) {
     if (!isText(selection)) return onSlide(document, list, (list) => boxes(document, list, own.text));
     return own.text.blocks.length ? chain<Presentation, TextSelection>(document, selection, ...(areCells(selection) ? [(document: Presentation, selection: TextSelection) => write(document, selection, '')] : []),
-      (document, selection) => insertFragment(document, selection, own.text)) : undefined;
+      (document, selection) => pasteIntoText(document, selection, { fragment: own.text, words: own.words === true })) : undefined;
   }
   const { clip } = own, cells = 'cells' in own && isText(selection) ? cellsOf(document, selection) : undefined;
   if (cells && 'cells' in own) return into(pasteCells(document, cells, own.cells));

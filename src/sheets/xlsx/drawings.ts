@@ -8,6 +8,10 @@ import type { CellPoint, SheetAnchor, SheetDrawing } from '../model.ts';
 import { cellName, parseCell } from '../refs.ts';
 import { isYes } from './fields.ts';
 
+// Excel puts this workbook before the name of a macro, unless the name of a module is there: '[0]!Refresh', 'Module1.Refresh'.
+export const macroName = (reference: string | undefined): string | undefined => reference?.replace(/^\[0\]!/, '');
+export const macroReference = (name: string): string => (/[.!]/.test(name) ? name : `[0]!${name}`);
+
 const ANCHORS: ReadonlySet<string> = new Set(['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnchor']);
 
 // `controls` has the settings of form controls by the number of the shape.
@@ -30,7 +34,7 @@ function readAnchored(element: XmlElement, context: ReadContext, controls: Reado
     holder = [...elements(element)].find(
       ({ name }) => !['xdr:from', 'xdr:to', 'xdr:ext', 'xdr:pos', 'xdr:clientData'].includes(name),
     );
-  const macro = attribute(holder, 'macro'), control = controls.get(controlled(holder) ?? '');
+  const macro = macroName(attribute(holder, 'macro')), control = controls.get(controlled(holder) ?? '');
   // The macro is said here and not in the drawing, which would keep it as something unknown.
   const plain = macro
     ? {
@@ -100,7 +104,7 @@ export const writeSheetDrawings = (drawings: readonly SheetDrawing[], context: W
         data = xml('xdr:clientData', printed === false ? { fPrintsWithSheet: false } : null);
       const holder =
         macro && written.name !== 'mc:AlternateContent' && written.name !== 'xdr:contentPart'
-          ? { ...written, attributes: { ...written.attributes, macro } }
+          ? { ...written, attributes: { ...written.attributes, macro: macroReference(macro) } }
           : written;
       const size = 'width' in anchor && xml('xdr:ext', { cx: fromEmu(anchor.width), cy: fromEmu(anchor.height) });
       const element =

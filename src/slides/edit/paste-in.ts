@@ -5,7 +5,9 @@ import type { TableFrame } from '../../core/drawing/model.ts';
 import { DEFAULT_TABLE_STYLE } from '../../core/drawing/paint/table-styles.ts';
 import type { Media } from '../../core/document/document.ts';
 import { chain, mapPosition, samePath, type Edit, type Path, type TextPosition } from '../../core/document/op.ts';
-import { deleteSelection, insertFragment, mapSelection, rangeOf, typeText, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import {
+  caret, deleteSelection, insertFragment, isWords, lettersOf, mapSelection, putWords, rangeOf, selectGap, textOf, typeText, type TextEdit, type TextSelection,
+} from '../../core/text/edit/index.ts';
 import { sliceText } from '../../core/text/delta.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, richText, type Inline, type RichText } from '../../core/text/text.ts';
@@ -74,23 +76,36 @@ export function copyText(document: Presentation, selection: TextSelection, looks
   }) };
 }
 
+// Whether what is selected is whole words. Those get the spaces that they need where they go.
+export function areWords(document: Presentation, selection: TextSelection): boolean {
+  const { path, from, to } = rangeOf(document, selection);
+  return from !== to && isWords(textOf(document, path), from, to);
+}
+
+// In place of what is selected, and selected there.
+function put(document: Presentation, selection: TextSelection, fragment: RichText, words: boolean): TextEdit {
+  const [only] = fragment.blocks;
+  if (words && isParagraph(only)) return putWords(document, selection, lettersOf(only), (document, selection, skip, keep) => insertFragment(document, selection, sliceText(fragment, skip, skip + keep)));
+  const { ops, selection: after } = insertFragment(document, selection, fragment), start = ops.reduce<TextPosition | undefined>((at, op) => at && mapPosition(at, op, -1), selection.focus);
+  return { ops, selection: start ? { anchor: start, focus: after.focus } : after };
+}
+
 // What is selected goes to another place in a text, there or in another shape, or a copy of it does, and is selected there.
 export function dropText(document: Presentation, selection: TextSelection, at: TextPosition, copying = false): TextEdit {
-  const { path, from, to } = rangeOf(document, selection), text = copyText(document, selection);
+  const { path, from, to } = rangeOf(document, selection), text = copyText(document, selection), words = areWords(document, selection);
   if (!text.blocks.length || (samePath(path, at.path) && at.offset >= from && at.offset <= to)) return { ops: [], selection };
   return chain<Presentation, TextSelection>(document, { anchor: at, focus: at },
     (document, place) => {
-      const { ops } = copying ? { ops: [] } : deleteSelection(document, selection);
+      const { ops } = copying ? { ops: [] } : deleteSelection(document, selectGap(document, selection));
       return { ops, selection: mapSelection(place, ops, document) };
     },
-    (document, place) => {
-      const { ops, selection: after } = insertFragment(document, place, text), start = ops.reduce<TextPosition | undefined>((at, op) => at && mapPosition(at, op, -1), place.focus);
-      return { ops, selection: start ? { anchor: start, focus: after.focus } : after };
-    });
+    (document, place) => put(document, place, text, words));
 }
 
-// Text from here, as `copyText` gave it, or plain from elsewhere, in place of what is selected.
-export function pasteIntoText(document: Presentation, selection: TextSelection, content: { readonly text: string } | { readonly fragment: RichText }): TextEdit {
+// Text from here, as `copyText` gave it, or plain from elsewhere, in place of what is selected. `words`: it was whole words (`areWords`).
+export function pasteIntoText(document: Presentation, selection: TextSelection, content: { readonly text: string } | { readonly fragment: RichText; readonly words?: boolean }): TextEdit {
   if ('text' in content) return typeText(document, selection, content.text.replace(/\r\n?/g, '\n'));
-  return content.fragment.blocks.length ? insertFragment(document, selection, content.fragment) : { ops: [], selection };
+  if (!content.fragment.blocks.length) return { ops: [], selection };
+  const { ops, selection: { focus } } = put(document, selection, content.fragment, content.words === true);
+  return { ops, selection: caret(focus.path, focus.offset) };
 }

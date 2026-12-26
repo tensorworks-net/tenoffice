@@ -2,7 +2,7 @@
 import type { OdfInput } from '../../core/odf/context.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import type { Embed } from '../../core/text/text.ts';
-import type { AnchorPosition, Comment } from '../model.ts';
+import type { AnchorPosition, Comment, FieldStart } from '../model.ts';
 import type { Change } from './changes.ts';
 import type { FieldSource } from './fields.ts';
 import type { ListBook } from './lists.ts';
@@ -14,6 +14,7 @@ export interface OdtShared {
   readonly changes: ReadonlyMap<string, Change>;
   readonly comments: Record<string, Comment>;
   readonly fields: FieldSource;
+  readonly empty: Set<FieldStart>;         // fields that are there without what they show
   readonly referred: ReadonlyMap<string, ReadonlySet<string>>; // what text:sequence-ref asks of each sequence: 'category-and-value'…
   readonly notes: ReadonlySet<string>;     // ids of the notes that text:note-ref names
   readonly noteStyles: Readonly<Record<'footnote' | 'endnote', { readonly anchor?: string; readonly symbol?: string }>>;

@@ -2,6 +2,8 @@
 import { fromHsl, toHex, type Color, type Rgba } from '../color.ts';
 import { PRESET_COLORS, SYSTEM_COLORS } from '../color-names.ts';
 import { entryOf } from '../entries.ts';
+import { calculated, isCalculated } from './calc.ts';
+import { colorIn } from './color-spaces.ts';
 import { split, wordsOf } from './css.ts';
 
 // ---- lengths ----
@@ -14,7 +16,8 @@ const NUMBER = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)([a-z]*|%)$/i;
 // In points. Without a unit it is pixels, which only attributes may leave out. `em` is the size of the font, `whole` what
 // percentages are of: without it they are nothing.
 export function cssLength(text: string | undefined, { em = 12, whole }: { readonly em?: number; readonly whole?: number } = {}): number | undefined {
-  const match = text === undefined ? null : NUMBER.exec(text.trim());
+  const given = text?.trim() ?? '', match = NUMBER.exec(given);
+  if (isCalculated(given)) return calculated(given, (part) => cssLength(part, whole === undefined ? { em } : { em, whole }));
   if (!match) return undefined;
   const value = Number(match[1]), unit = match[2]!.toLowerCase();
   if (unit === '%') return whole === undefined ? undefined : (value / 100) * whole;
@@ -56,16 +59,13 @@ export function cssColor(text: string | undefined): Color | undefined {
     if (hex.length === 5 || hex.length === 7) return undefined;
     return withAlpha(long.slice(0, 6).toUpperCase(), long.length === 8 ? Number.parseInt(long.slice(6), 16) / 255 : 1);
   }
-  const call = /^(rgb|hsl)a?\(([^)]*)\)$/.exec(name);
-  if (call) {
-    const parts = call[2]!.split(/[\s,/]+/).filter(Boolean);
-    if (parts.length < 3) return undefined;
-    const share = (part: string | undefined, whole: number): number => (part?.endsWith('%') ? (Number.parseFloat(part) / 100) * whole : Number.parseFloat(part ?? ''));
-    const [first = 0, second = 0, third = 0] = call[1] === 'rgb'
-      ? parts.map((part) => share(part, 255))
-      : fromHsl([Number.parseFloat(parts[0]!), share(parts[1], 1), share(parts[2], 1)]).map((channel) => channel * 255);
-    if (![first, second, third].every(Number.isFinite)) return undefined;
-    return withAlpha(toHex([first, second, third, 1] as Rgba), parts[3] === undefined ? 1 : share(parts[3], 1));
+  const [, kind, inside = ''] = /^(rgb|hsl|hwb|oklab|oklch|lab|lch|color)a?\(([^)]*)\)$/.exec(name) ?? [];
+  if (kind) {
+    const parts = inside.split(/[\s,/]+/).filter(Boolean).map((part) => (part === 'none' ? '0' : part)), alpha = parts[kind === 'color' ? 4 : 3];
+    const share = (part = '', whole = 1): number => (part.endsWith('%') ? (Number.parseFloat(part) / 100) * whole : Number.parseFloat(part));
+    const channels = kind === 'rgb' ? parts.slice(0, 3).map((part) => share(part, 255)) : (kind === 'hsl' ? fromHsl([share(parts[0], 360), share(parts[1]), share(parts[2])]) : colorIn(kind, parts))?.map((channel) => channel * 255);
+    if (channels?.length !== 3 || !channels.every(Number.isFinite)) return undefined;
+    return withAlpha(toHex([...channels, 1] as unknown as Rgba), alpha === undefined ? 1 : share(alpha));
   }
   const rgb = entryOf(PRESET_COLORS, name) ?? entryOf(SYSTEM_COLORS, name);
   return rgb ? { rgb } : undefined;
@@ -74,7 +74,7 @@ export function cssColor(text: string | undefined): Color | undefined {
 const withAlpha = (rgb: string, alpha: number): Color | undefined =>
   (!(alpha > 0) ? undefined : alpha >= 1 ? { rgb } : { rgb, changes: [['alpha', Math.round(alpha * 1000) / 1000]] });
 
-export const isTransparent = (text: string | undefined): boolean => text !== undefined && /^(?:transparent|none|initial|unset|inherit)$|^(?:rgb|hsl)a\(.*[,/]\s*0?\.?0*%?\s*\)$/i.test(text.trim());
+export const isTransparent = (text: string | undefined): boolean => text !== undefined && /^(?:transparent|none|initial|unset|inherit)$|^(?:(?:rgb|hsl)a\(.*[,/]|[a-z]+\(.*\/)\s*0?\.?0*%?\s*\)$/i.test(text.trim());
 
 // ---- fonts ----
 

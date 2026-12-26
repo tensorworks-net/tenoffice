@@ -13,12 +13,14 @@
 #
 # Everything is ended after 20 minutes, or TENOFFICE_MINUTES, and may take 4 GB, or TENOFFICE_MEMORY=6G.
 # TENOFFICE_HOST picks the server (server1 or server2), TENOFFICE_TREE another copy of the tree there (default repo).
-# Without it, tests, checks and light work run on server2, which has more processors; on server1 a few of them run at a time. A server that is needed for something else is closed
+# Without it, tests, checks and light work run on server2, which has more processors, a few at a time. A server that is needed for something else is closed
 # by a file that says why, after the commands that may still run there: ~/.cache/tenoffice/closed-server2 (check test light: …).
 set -euo pipefail
 cd "$(dirname "$0")"
+# Whether a server may not be used for this command now.
+is_closed() { [ -e ~/.cache/tenoffice/closed-"$1" ] && [[ " $(cut -d: -f1 ~/.cache/tenoffice/closed-"$1") " != *" $2 "* ]]; }
 host=server1
-case ${1:-} in check|test|light) [ -e ~/.cache/tenoffice/closed-server2 ] || host=server2 ;; esac
+case ${1:-} in check|test|light) is_closed server2 "$1" || host=server2 ;; esac
 host=${TENOFFICE_HOST:-$host}
 tree=${TENOFFICE_TREE:-repo}
 mkdir -p ~/.cache/tenoffice
@@ -61,19 +63,15 @@ reach() { # for commands that may simply be run again if the server could not be
   return 255
 }
 
-# Tests and other short work take turns on server1, which has too little memory for many at once.
+# Tests and other short work take turns: many at once need more memory than either server has to spare.
 short() {
-  [ "$host" = server1 ] || { reach "$@"; return; }
   local limits=''
   reach env TENOFFICE_QUEUE=short VITEST_MAX_WORKERS=3 TENOFFICE_MINUTES="${TENOFFICE_MINUTES:-20}" TENOFFICE_MEMORY="${TENOFFICE_MEMORY:-4G}" tools/queue.sh "$@"
 }
 
-closed=~/.cache/tenoffice/closed-$host
 case ${1:-help} in
   help|pull) ;;
-  *) if [ -e "$closed" ] && [[ " $(cut -d: -f1 "$closed") " != *" $1 "* ]]; then
-      echo "NOT RUN: $host is closed for now. Open there: $(cat "$closed")" >&2; exit 75
-    fi ;;
+  *) if is_closed "$host" "$1"; then echo "NOT RUN: $host is closed for now. Open there: $(cat ~/.cache/tenoffice/closed-"$host")" >&2; exit 75; fi ;;
 esac
 
 case ${1:-help} in

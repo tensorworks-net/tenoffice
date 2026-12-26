@@ -9,7 +9,8 @@ import { resolveGeometry } from '../src/core/drawing/geometry/shape.ts';
 import { frameInParent, frameMatrix, transformPath } from '../src/core/drawing/geometry/transform.ts';
 import type { Drawing, Effects, Fill, Frame, Geometry, ImageFill, Line, ListStyle, ShapeLook, TableFrame, TextBody, TextField, TextMath } from '../src/core/drawing/model.ts';
 import { cascadeCharacter, cascadeParagraph } from '../src/core/drawing/paint/paragraphs.ts';
-import { cellLook, cellText } from '../src/core/drawing/paint/table.ts';
+import { lineStroke } from '../src/core/drawing/paint/line.ts';
+import { cellLook, cellText, layoutTable } from '../src/core/drawing/paint/table.ts';
 import { digestOf, drawnShapes } from '../src/core/drawing/diagram-shapes.ts';
 import { entryOf } from '../src/core/entries.ts';
 import { toLinear } from '../src/core/math/linear/write.ts';
@@ -23,11 +24,12 @@ import { animationsOf } from '../src/slides/edit/index.ts';
 import { effectOf } from '../src/slides/edit/effects/index.ts';
 import { backgroundFill, environmentFor, type SlideEnvironment } from '../src/slides/layout/environment.ts';
 import type { Presentation, SlideBase, TimeNode } from '../src/slides/model.ts';
-import { backgroundOf, bodyOf, frameOf, resolveDrawing, sheetAt, stylesOf, type Sheet } from '../src/slides/resolve/index.ts';
+import { backgroundOf, behind, bodyOf, frameOf, resolveDrawing, sheetAt, stylesOf, type Sheet } from '../src/slides/resolve/index.ts';
 
 type Facts = Readonly<Record<string, unknown>>;
 
-export function factsOf(document: Presentation, environment: SlideEnvironment): Facts {
+// `designs`: masters and layouts as such, too, which OpenDocument has only one kind of. What they put behind a slide counts anyway.
+export function factsOf(document: Presentation, environment: SlideEnvironment, designs = true): Facts {
   const { width, height, slides, sections = [], customShows = [], masterOrder, masters, layouts, show = {}, firstSlideNumber = 1 } = document;
   const place = (id: string): number => slides.findIndex((slide) => slide.id === id);
   const named = (list: readonly { readonly name: string; readonly slides: readonly string[] }[]) => list.map((one) => ({ name: one.name, slides: one.slides.map(place) }));
@@ -37,15 +39,15 @@ export function factsOf(document: Presentation, environment: SlideEnvironment): 
     slides: slides.map((slide, i) => {
       const { layout, hidden = false, showMasterShapes = true, notes } = slide;
       return {
-        ...factsOfSheet(document, ['slides', i], slide, environment), hidden, showMasterShapes, layout: entryOf(layouts, layout)?.name ?? '',
+        ...factsOfSheet(document, ['slides', i], slide, environment), hidden, ...(designs && { showMasterShapes, layout: entryOf(layouts, layout)?.name ?? '' }),
         comments: (slide.comments ?? []).map((comment, _, all) => ({
           text: words(comment.text), author: entryOf(document.commentAuthors ?? {}, comment.author)?.name, date: comment.date?.slice(0, 19), resolved: comment.resolved ?? false,
           answers: all.findIndex(({ id }) => id === comment.parent), shape: placeIn(slide.shapes, comment.shape),
         })),
-        notes: notes && byPlaceholder(factsOfSheet(document, ['slides', i, 'notes'], notes, environment).shapes as readonly Facts[]),
+        notes: notes && notes.shapes.some((shape) => shape.type !== 'shape' || (shape.text && words(shape.text).replace(/[|\[\]]|slidenum/g, ''))) && byPlaceholder(factsOfSheet(document, ['slides', i, 'notes'], notes, environment).shapes as readonly Facts[]),
       };
     }),
-    masters: masterOrder.map((id) => {
+    masters: designs && masterOrder.map((id) => {
       const master = masters[id]!;
       return { ...factsOfSheet(document, ['masters', id], master, environment), layouts: master.layouts.map((own) => factsOfSheet(document, ['layouts', own], layouts[own]!, environment)) };
     }),
@@ -56,13 +58,14 @@ function factsOfSheet(document: Presentation, path: readonly (string | number)[]
   const sheet = sheetAt(document, path)!, look = new Looks(sheet, environment), background = path[2] === 'notes' ? undefined : backgroundOf(sheet);
   const { type = 'none', options, duration, onClick = true, after, sound } = transition ?? {};
   return {
+    ...(path[0] === 'slides' && path[2] !== 'notes' && { behind: behind(sheet).flatMap(({ shapes: fixed }) => fixed.map((shape) => look.drawing(shape, fixed))) }),
     name: path[0] === 'slides' ? name : name.trim(), background: look.fill(background && backgroundFill(background, sheet.theme)), shapes: shapes.map((shape) => look.drawing(shape, shapes)),
     transition: { type, options, duration, onClick, after, sound: typeof sound === 'object' ? look.media(sound.media) : sound },
     animations: path[2] === 'notes' ? [] : animationsOf(document, path).map(({ node, trigger, delay, duration: time, shape, paragraphs, part, clicked }) => {
       const effect = effectOf(node);
       return {
         effect: node.preset && `${node.preset.class} ${node.preset.id} ${node.preset.subtype ?? 0}`, name: effect && `${effect.key} ${effect.direction ?? ''}`, trigger, delay, time, shape: placeIn(shapes, shape),
-        paragraphs, part: part && JSON.stringify(part), clicked: placeIn(shapes, clicked), repeat: node.repeat, letters: node.iterate, does: parts(node), after: node.children?.flatMap(({ followers = [] }) => followers.map(({ type: kind }) => kind)),
+        paragraphs, part: part && JSON.stringify(part, (key, value: unknown) => (value === -3 ? undefined : value)), clicked: placeIn(shapes, clicked), repeat: node.repeat, letters: node.iterate, does: parts(node), after: node.children?.flatMap(({ followers = [] }) => followers.map(({ type: kind }) => kind)),
       };
     }),
   };
@@ -71,12 +74,12 @@ function factsOfSheet(document: Presentation, path: readonly (string | number)[]
 const byPlaceholder = (shapes: readonly Facts[]): Facts => Object.fromEntries(shapes.map((shape, i) => [shape.placeholder ?? i, shape]));
 const parts = ({ children = [] }: TimeNode): readonly string[] => children.flatMap((child) => [`${child.type} ${child.attribute?.join() ?? child.effect ?? ''}`, ...parts(child)]);
 
-// Where a shape is among the others, in groups too: '2/0'.
+// What a shape is called, or where it is among the others, in groups too: '2/0'.
 function placeIn(shapes: readonly Drawing[], id: string | undefined, before = ''): string | undefined {
   if (id === undefined) return undefined;
   for (const [i, shape] of shapes.entries()) {
     const inside = shape.type === 'group' ? placeIn(shape.children, id, `${before}${i}/`) : undefined;
-    if (shape.id === id || inside) return inside ?? `${before}${i}`;
+    if (shape.id === id || inside) return inside ?? shape.name ?? `${before}${i}`;
   }
   return before ? undefined : 'none';
 }
@@ -91,6 +94,8 @@ const digest = (data: Uint8Array): string => {
 };
 // Times and shares are counted in hundredths, so that all numbers may be compared alike.
 const percent = (value: number | undefined, otherwise = 0): number => Math.round((value ?? otherwise) * 1000) / 10;
+
+const BLACK = { type: 'solid', color: { rgb: '000000' } } as const;
 
 class Looks {
   readonly #sheet: Sheet;
@@ -113,8 +118,9 @@ class Looks {
     };
     switch (drawing.type) {
       case 'group': return {
-        ...common, fill: this.fill(drawing.fill), effects: this.effects(drawing.effects),
-        children: own.type === 'group' && frame ? own.children.map((child) => this.drawing(child.frame ? { ...child, frame: frameInParent(child.frame, { frame: { ...frame, rotation: 0, flipH: false, flipV: false }, inner: own.inner }) } : child, own.children)) : [],
+        // A group is where its members are, and turned as they are.
+        ...common, frame: undefined, fill: this.fill(drawing.fill), effects: this.effects(drawing.effects),
+        children: own.type === 'group' && frame ? own.children.map((child) => this.drawing(child.frame ? { ...child, frame: frameInParent(child.frame, { frame, inner: own.inner }) } : child, own.children)) : [],
       };
       case 'shape': {
         const { connector, textBox = false, text: given, geometry, body: _, ...rest } = drawing, text = given && words(given).replaceAll('|', '') ? given : undefined;
@@ -132,7 +138,7 @@ class Looks {
           plays: media && { kind: media.kind, media: this.media(media.media), url: media.url, start: percent(media.start), end: percent(media.end), fadeIn: percent(media.fadeIn), fadeOut: percent(media.fadeOut), bookmarks: media.bookmarks?.length ?? 0 },
         };
       }
-      case 'table': return { ...common, ...this.table(own as TableFrame) };
+      case 'table': return { ...common, ...this.table(own as TableFrame, common.frame) };
       case 'chart': return { ...common, chart: this.chart(drawing.chart) };
       case 'diagram': return {
         ...common, says: drawing.content?.points.map(({ level, text }) => `${'  '.repeat(level)}${words(text)}`), layout: drawing.parts.layout && this.media(drawing.parts.layout) !== undefined,
@@ -175,9 +181,11 @@ class Looks {
   }
   line(line: Line | undefined): unknown {
     if (!line?.fill || line.fill.type === 'none') return 'none';
-    const { fill, width = 0.75, dash = 'solid', cap = 'flat', join, compound = 'single', align = 'center', head, tail } = line;
+    const { fill, width = 0.75, cap = 'flat', join, compound = 'single', align = 'center', head, tail } = line;
     const end = (own: Line['head']): string | undefined => (own && own.type !== 'none' ? `${own.type} ${own.width ?? 'medium'} ${own.length ?? 'medium'}` : undefined);
-    return { fill: this.fill(fill), width, dash: typeof dash === 'string' ? dash : dash.map((one) => percent(one)), cap, join: join ?? 'round', compound, align, head: end(head), tail: end(tail) };
+    // As it is drawn, for not every format knows the names.
+    const dash = lineStroke({ ...line, width: 1, fill: BLACK }, environmentFor(this.#sheet, this.#environment))?.dash?.map((one) => percent(one));
+    return { fill: this.fill(fill), width, dash, cap, join: join ?? 'round', compound, align, head: end(head), tail: end(tail) };
   }
   effects(effects: Effects | undefined): unknown {
     const { extra: _, ...known } = effects ?? {};
@@ -237,10 +245,11 @@ class Looks {
 
   // ---- tables and charts ----
 
-  table(own: TableFrame): Facts {
-    const { table } = own, environment = environmentFor(this.#sheet, this.#environment);
+  // Rows are at least as high as their texts, whatever the file says, and the table as high as its rows.
+  table(own: TableFrame, frame: Facts | undefined): Facts {
+    const { table } = own, environment = environmentFor(this.#sheet, this.#environment), { rows: edges } = layoutTable(own, environment);
     return {
-      columns: table.columns.map(({ width }) => width), rows: table.rows.map(({ height }) => height), rtl: table.rtl ?? false,
+      columns: table.columns.map(({ width }) => width), rows: edges.slice(1).map((edge, i) => edge - edges[i]!), frame: { ...frame, height: edges.at(-1) }, rtl: table.rtl ?? false,
       cells: table.rows.map(({ cells }, row) => cells.map(({ merged, rowSpan = 1, columnSpan = 1, body = {}, text }, column) => {
         if (merged) return 'covered';
         const { fill, borders } = cellLook(table, row, column, environment), at = { row, column };
@@ -310,12 +319,25 @@ function isSame(a: unknown, b: unknown): boolean {
 export function* differencesIn(expected: unknown, is: unknown, place = ''): Generator<Difference> {
   if (isSame(expected, is)) return;
   if (typeof expected !== 'object' || typeof is !== 'object' || !expected || !is) { yield { place, expected, is }; return; }
+  if (Array.isArray(expected) && Array.isArray(is)) {
+    const ordered = inOrder(expected, is);
+    if (ordered) { yield { place: `${place} (order)`, expected: brief(expected), is: brief(is) }; is = ordered; }
+  }
   if (Array.isArray(expected) && Array.isArray(is) && expected.length !== is.length) { yield { place: `${place} (how many)`, expected: brief(expected), is: brief(is) }; return; }
-  for (const key of new Set([...Object.keys(expected), ...Object.keys(is)])) {
+  for (const key of new Set([...Object.keys(expected), ...Object.keys(is as Facts)])) {
     yield* differencesIn((expected as Facts)[key], (is as Facts)[key], place ? `${place} › ${key}` : key);
   }
 }
-const brief = (list: readonly unknown[]): string => `${list.length}: ${list.map((one) => (typeof one !== 'object' || !one ? String(one) : String((one as Facts).type ?? (one as Facts).text ?? (one as Facts).effect ?? (one as Facts).name ?? ''))).join(', ').slice(0, 160)}`;
+// The same shapes in another order, by their names. Undefined: there is nothing to put in order.
+function inOrder(expected: readonly unknown[], is: readonly unknown[]): readonly unknown[] | undefined {
+  const names = (list: readonly unknown[]): unknown[] => list.map((one) => (typeof one === 'object' && one ? (one as Facts).name : undefined)), [a, b] = [names(expected), names(is)];
+  if ([a, b].some((list) => new Set(list).size < list.length || list.some((name) => typeof name !== 'string' || !name))) return undefined;
+  const common = a.filter((name) => b.includes(name)), rest = is.filter((_, i) => !a.includes(b[i]));
+  if (common.length < 2 || b.filter((name) => a.includes(name)).every((name, i) => name === common[i])) return undefined;
+  const ordered = a.flatMap((name) => (b.includes(name) ? [is[b.indexOf(name)]] : rest.splice(0, 1)));
+  return [...ordered, ...rest];
+}
+const brief = (list: readonly unknown[]): string => `${list.length}: ${list.map((one) => (typeof one !== 'object' || !one ? String(one) : String((one as Facts).type ?? (one as Facts).text ?? (one as Facts).effect ?? '') + (typeof (one as Facts).name === 'string' ? ` ${(one as Facts).name as string}` : ''))).join(', ').slice(0, 160)}`;
 
 // The kind of a place: without the numbers of slides, shapes and paragraphs.
 export const kindOf = (place: string): string => place.replace(/ › \d+(?= |$)/g, '').replace(/children › /g, '');

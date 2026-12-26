@@ -2,7 +2,7 @@
 // of it is in force.
 import { entryOf, setEntry } from '../entries.ts';
 import type { ChangeOp, ObjectId } from './change.ts';
-import type { Elements, Formatting } from './elements.ts';
+import type { Elements, Formatting, Piece as Look } from './elements.ts';
 import { isLater as isLaterChange, type Applied } from './history.ts';
 import { BASE, Sequence, type Id, type Run } from './sequence.ts';
 
@@ -91,12 +91,44 @@ export const slotOf = (run: ItemRun): ItemRun => (run.state?.slots ? (inForce(ru
 export const whereShown = (run: ItemRun): ItemRun | undefined =>
   (run.visible ? run : (run.state?.slots?.find(({ value }) => (value as ItemRun).visible)?.value as ItemRun | undefined));
 
-// The formatting in force that the document does not show yet.
-export function formatting(run: ItemRun): Formatting | undefined {
-  if (!run.state?.unshown) return undefined;
-  const { unshown, ...state } = run.state;
-  run.state = state;
-  return formattingOf(unshown.map((key) => [key, inForce(state.formats!.get(key)!).value]));
+// What a run's state becomes with a format.
+export interface NextState {
+  from?: RunState | undefined;
+  birth?: readonly unknown[];
+  to?: RunState;
+}
+
+const keysOf = ({ props = {}, paragraph = {} }: FormatOp, look: Look): string[] =>
+  [...Object.keys(props), ...(look.paragraph ? Object.keys(paragraph).map((key) => `¶${key}`) : [])];
+
+// What there was before the first format of each property, one after another: the property, and what it was if nobody has said yet.
+export const birthOf = (state: RunState | undefined, look: Look, op: FormatOp): readonly unknown[] =>
+  keysOf(op, look).flatMap((key) => (state?.formats?.has(key) ? [key] : [key, valueIn(look, key)]));
+
+export function withFormat(state: RunState | undefined, look: Look, { by, id, op }: Mark): RunState {
+  const formats = new Map(state?.formats), { props = {}, paragraph = {} } = op, keys = keysOf(op, look);
+  for (const key of keys) {
+    const entries = [...(formats.get(key) ?? [{ id: START, value: valueIn(look, key) }])];
+    addEntry(entries, { id, by, value: valueIn({ props, paragraph }, key) });
+    formats.set(key, entries);
+  }
+  return { ...state, formats, unshown: [...(state?.unshown ?? []), ...keys] };
+}
+
+// Gives the formatting in force that the document does not show yet of one run after another, which is shown from then on. Those that
+// were in the same state stay so.
+export function unshownFormats(): (run: ItemRun) => Formatting | undefined {
+  let from: RunState | undefined, to: RunState | undefined, formats: Formatting | undefined;
+  return (run) => {
+    if (!run.state?.unshown) return undefined;
+    if (run.state !== from) {
+      const { unshown = [], ...state } = (from = run.state);
+      to = state;
+      formats = formattingOf(unshown.map((key) => [key, inForce(state.formats!.get(key)!).value]));
+    }
+    run.state = to;
+    return formats;
+  };
 }
 
 export function formattingOf(values: Iterable<readonly [key: string, value: unknown]>): Formatting {

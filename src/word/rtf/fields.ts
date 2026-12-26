@@ -6,6 +6,7 @@ import { toBase64 } from '../../core/base64.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import { sliceText } from '../../core/text/delta.ts';
+import { inLine } from '../doc/drawings.ts';
 import { instructionOf, labelOf } from '../fields/code.ts';
 import type { FieldStart, FormField, InlineDrawing, Ruby } from '../model.ts';
 import type { RawCharacter } from './character.ts';
@@ -99,7 +100,7 @@ const propsOf = ({ blocks }: RichText): RawCharacter | undefined => (blocks.flat
 // keeps its room, or shows it in programs that do not know shapes.
 function shapeOf({ blocks }: RichText): InlineDrawing | undefined {
   const drawing = blocks.flatMap((block) => (isParagraph(block) ? block.content : [])).find(({ embed }) => embed?.type === 'drawing')?.embed as InlineDrawing | undefined;
-  return drawing && ({ type: 'drawing', drawing: drawing.drawing } as InlineDrawing);
+  return drawing && inLine(drawing);
 }
 
 // ---- arguments ----

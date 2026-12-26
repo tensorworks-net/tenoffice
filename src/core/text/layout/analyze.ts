@@ -158,7 +158,7 @@ class Analyzer {
       || paragraph.inlines.some((inline) => ('shows' in inline && hasRightToLeft(inline.shows)) || ('width' in inline && inline.rtl === true));
     this.itemize(bidi ? bidiLevels(this.text, baseLevel ? 'rtl' : 'ltr', { classOf: this.directionOf }).levels : undefined);
     const pieces = this.cut(officeBreaks(this.text, paragraph,
-      paragraph.inlines.every((inline) => 'text' in inline && !inline.hidden) ? undefined : this.breakClassOf));
+      paragraph.inlines.every((inline) => 'text' in inline && !inline.hidden) ? undefined : this.breakClassOf, this.languageAt));
     return {
       text: this.text, shown: this.shown, pieces, baseLevel, measure: this.measure, measureText: this.measureText,
       letterWidths: this.letterWidths, emptyIn: this.emptyIn,
@@ -182,6 +182,11 @@ class Analyzer {
     const inline = this.inlineAt[index]!;
     if (!('embed' in inline)) return inline.hidden ? MARK : lineBreakClassOf(code);
     return 'shows' in inline ? LETTER : 'width' in inline ? IDEOGRAPH : 'tab' in inline ? SEPARATOR : MARK;
+  };
+
+  private readonly languageAt = (index: number): string | undefined => {
+    const inline = this.inlineAt[index]!;
+    return 'text' in inline ? inline.style.languageEastAsian ?? inline.style.language : undefined;
   };
 
   private itemize(levels: Uint8Array | undefined): void {

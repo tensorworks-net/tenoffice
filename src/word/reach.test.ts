@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import type { Shadow } from '../core/drawing/model.ts';
-import { embedded, paragraph, richText } from '../core/text/text.ts';
+import { embedded, paragraph, richText, type Paragraph } from '../core/text/text.ts';
 import { createDocument } from './create.ts';
 import { doc } from './doc/index.ts';
-import type { InlineDrawing, Paragraph } from './model.ts';
+import type { InlineDrawing } from './model.ts';
 import { rtf } from './rtf/index.ts';
 
 const shape = (shadow: Partial<Shadow>): InlineDrawing => ({

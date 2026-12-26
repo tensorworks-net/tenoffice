@@ -23,8 +23,7 @@ export function baseOf(
     defaultTabSize: settings.defaultTabSize,
     ...pick(props, ['align', 'rtl', 'indentStart', 'indentEnd', 'indentFirst', 'lineSpacing', 'tabs', 'wordWrap',
       'eastAsianLineBreak', 'verticalAlign']),
-    ...(lineBreakRules && (isFor(lineBreakRules.language, defaults.character.languageEastAsian) ? { lineBreakRules }
-      : lineBreakRules.strict && { lineBreakRules: { strict: true } })),
+    lineBreakRules: { ...lineBreakRules, ...(settings.textRules !== 'writer' && { byLanguage: true }) },
     ...EAST_ASIAN, ...pick(props, ['hangingPunctuation', 'autoSpaceLatin', 'autoSpaceNumbers']),
     // Going by one file, Word does not do it in a document whose own language is another.
     ...((settings.characterSpacing ?? 'none') !== 'none' && /^(zh|ja|ko)/i.test(defaults.character.languageEastAsian ?? 'zh')
@@ -56,9 +55,6 @@ function pick<T extends object, K extends keyof T>(object: T, keys: readonly K[]
   for (const key of keys) if (object[key] !== undefined) result[key] = object[key];
   return result as Pick<T, K>;
 }
-
-// Lists of characters go by language: 'ja-JP' is for text in that.
-const isFor = (language: string | undefined, own: string | undefined): boolean => !language || !own || language.toLowerCase() === own.toLowerCase();
 
 // Of LibreOffice's files, which say nothing where the usual holds.
 const hyphensOf = ({ consecutive, before, after, word }: NonNullable<Settings['hyphenation']>, zone: number, inWriter: boolean): NonNullable<LayoutParagraph['hyphenation']> => ({

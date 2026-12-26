@@ -96,7 +96,7 @@ export class Filler {
     const placed: Placed[] = [];
     const kept = LEAST_BETWEEN[this.paragraph.align ?? ''];
     let x = start, { limit } = options, squeezed = false, between = 0, tight: number | undefined;
-    const done = (filled: Filled): Filled => (tight === undefined ? filled : { ...filled, tight });
+    const done = (filled: Filled): Filled => (tight === undefined && !squeezed ? filled : { ...filled, ...(tight !== undefined && { tight }), ...(squeezed && { squeezed }) });
     for (let index = from.index; index < pieces.length; index++) {
       const piece = index === from.index && from.rest ? from.rest : pieces[index]!, { item } = piece;
       if (item.kind === 'break') {
@@ -142,7 +142,7 @@ export class Filler {
         if (previous) x -= piece.gap;
         continue;
       }
-      return done({ ...this.breakLine(placed, piece, index, x, limit, options), ...(squeezed && { squeezed }) });
+      return done(this.breakLine(placed, piece, index, x, limit, options));
     }
     return done({ placed, end: endOf(placed, start), next: { index: pieces.length }, ends: 'paragraph' });
   }
@@ -220,7 +220,9 @@ export class Filler {
     };
     for (let i = first + 1; i <= placed.length; i++)
       if ((placed[i]?.piece ?? piece).breakBefore) add(endsAt(i), this.endsWithSoftHyphen(placed[i - 1]!.piece));
-    if (mayHyphenate) for (const { part } of this.divisions(piece)) add(x + part.width, true);
+    // Word does this for a longer part than one that fits, not for the first one (HY1d and HY4a in its trials).
+    const parts = mayHyphenate ? this.divisions(piece) : [];
+    if (parts.length && x + parts[0]!.part.width + hyphen <= limit + TOLERANCE) for (const { part } of parts) add(x + part.width, true);
     const { end, after } = this.wordAt(index, x);
     add(end, this.endsWithSoftHyphen(pieces[after - 1]!));
     if (!next || (align === 'distribute' && next.divided)) return undefined;

@@ -35,12 +35,16 @@ export interface SheetInputOptions extends EditorInputOptions<Workbook, Workbook
   readonly completes?: boolean;            // what is typed, by what stands in the column already. Default true
 }
 
+export type Actions = typeof import('./actions.ts');
+
 export class SheetState {
   readonly #options: Pick<SheetInputOptions, 'view' | 'scale'>;
   #loading: Promise<SheetDrawings> | undefined;
+  #begun: Promise<void> | undefined;
   #tried: { readonly of: Workbook; readonly trying: SheetState['trying']; readonly shown: Workbook } | undefined;
   editing: Editing | undefined;
   drawings: SheetDrawings | undefined;     // loaded when there are some, or somebody wants to draw one
+  actions: Actions | undefined;            // loaded when somebody begins to work here
   trying: ((document: Workbook) => readonly Op[]) | undefined; // what comes of dragging if it ends here: the size of a column
   extends = false;                         // F8: the arrows select as with Shift
   adding: SheetSelection | undefined;      // Shift+F8: what stays selected beside what is selected next
@@ -57,6 +61,13 @@ export class SheetState {
       this.#loading = undefined;           // without a network the next time tries again
       throw problem;
     }));
+  }
+
+  begin(): Promise<void> {
+    return this.#begun ??= this.actions ? Promise.resolve() : import('./actions.ts').then((all) => { this.actions = all; }).catch((problem: unknown) => {
+      this.#begun = undefined;
+      throw problem;
+    });
   }
 
   // Which sheet is looked at.

@@ -52,6 +52,12 @@ export function readLog(epoch: number, entries: readonly Message[]): Log {
   return { people, changes, stored, moments, time: last };
 }
 
+// Which moments there were. When an epoch is over all of it is in one record, which says so at once.
+export function marksIn(epoch: number, entries: readonly Message[]): readonly Mark[] {
+  const { moments } = (entries.length === 1 ? entries[0]!.head : {}) as Partial<RecordHead>;
+  return moments ?? readLog(epoch, entries).moments.marks;
+}
+
 export async function eraOf<D>(documents: Documents<D>, epoch: number, base: Uint8Array, entries: readonly Message[]): Promise<StoredEra<D>> {
   const { people, changes, moments } = readLog(epoch, entries), document = await unpackDocument(documents, base);
   const editor = editorOf(documents, document, { epoch, client: newClient(), people, changes });

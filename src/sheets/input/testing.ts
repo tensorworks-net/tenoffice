@@ -9,6 +9,7 @@ import { visibleParts, windowOf } from '../layout/panes.ts';
 import { environment, workbookOf, type SheetInput as SheetProps } from '../layout/testing.ts';
 import type { Workbook } from '../model.ts';
 import { parseCell, parseRange } from '../refs.ts';
+import * as actions from './actions.ts';
 import { sheetCommands } from './commands.ts';
 import { SheetInput } from './index.ts';
 import type { WorkbookSelection } from './selection.ts';
@@ -27,7 +28,7 @@ export function sit(sheets: SheetProps | readonly SheetProps[] = {}, at = 'A1', 
     return { window: windowOf(editor.document, index, { row: 0, column: 0 }, { width: 600, height: 300 }, environment), environment };
   };
   const options = { editor, view, pointAt: ({ clientX, clientY }: MouseEvent) => [clientX, clientY] as const, scale: () => 1, context: { calculation, ...context }, ...other };
-  const writing: SheetState = new SheetState(options), input = new SheetInput(options, writing);
+  const writing: SheetState = Object.assign(new SheetState(options), { actions }), input = new SheetInput(options, writing);
   const commands = sheetCommands(options, writing) as Required<Commands<Workbook, WorkbookSelection>>;
   const done = (edit: ReturnType<typeof commands.press>): boolean => {
     if (edit) editor.apply(edit.ops, { selection: edit.selection });

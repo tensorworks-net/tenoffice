@@ -17,7 +17,8 @@ PDF, written in two formats and read again.
 - [x] Zip: too much of everything, entries in the place of others (compressed or not), archives in archives; streams of a compound file in one place
 - [x] XML: entities (never expanded), depth, a million attributes, twenty thousand namespaces, a text of 20 MB
 - [x] Pictures of 60,000 × 60,000 in PNG, JPEG, GIF, BMP, TIFF and SVG; SVG that uses itself; shadows as large as the earth
-- [x] Styles, lists, fields, notes, names and groups that contain themselves or are thousands deep; numbers of pages, columns, rows, tabs, spaces as large as they can be
+- [x] Styles, lists, fields, notes, names and groups that contain themselves or are thousands deep; numbers of pages, columns, rows, tabs, spaces as large as they can be;
+  lengths of 1e300 and below zero in xlsx, odt and HTML
 - [x] Sheets: a million merged ranges, repeated rows and columns, formulas 10,000 deep, in circles, for the whole sheet; a chart with four billion points
 - [x] Lists longer than there can be arguments of a function (`--lists`)
 - [~] In proportion to what is really in the file it still takes seconds: a table of 50,000 rows, 500,000 merged ranges, 20,000 shapes on a slide
@@ -28,6 +29,7 @@ PDF, written in two formats and read again.
 
 - [x] `__proto__`, `constructor`, `toString`, `hasOwnProperty` … as the name of a style, font, sheet, defined name, bookmark, property and shape, in every format that is
   written (`test/names.test.ts`); in changes of others (`core/edit`)
+- [x] What a page puts on the clipboard as a copy of ours is checked like the changes of others (slides, word); sheets have no format of their own there
 - [x] A test that finds new places (`test/entries.test.ts`): look-ups, `in` and `Object.assign` with names
 
 ## What runs or calls home

@@ -71,7 +71,7 @@ try {
   await check('a double click takes a word', 'text 0 0-6', 'selected()');
 
   await drag(at(120, 115), at(215, 115));
-  await check('and is dragged behind the other', 'slideHello', `shapes()[0].split(': ')[1].replace(' ', '')`);
+  await check('and is dragged behind the other', 'slide Hello', `shapes()[0].split(': ')[1]`);
 
   // ---- shapes ----
   await ask(`open('shapes')`);

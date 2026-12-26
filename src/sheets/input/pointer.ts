@@ -24,12 +24,13 @@ type Press = Pointer<WorkbookSelection>;
 type Hit<T extends SheetHit['type']> = Extract<SheetHit, { readonly type: T }>;
 type Dragging = (document: Workbook, pointer: Press) => Edit<WorkbookSelection> | undefined; // undefined: nothing new
 
-// What is drawn on the sheet and what is selected of it: commands.ts.
+// What is drawn on the sheet and what is selected of it: commands.ts. `at` is on the sheet; beside the panes it is as far from the last
+// one as the pointer is.
 export interface Beside {
-  readonly point: (document: Workbook, selection: WorkbookSelection | undefined, pointer: Press) => Edit<WorkbookSelection> | undefined;
+  readonly point: (document: Workbook, selection: WorkbookSelection | undefined, pointer: Press, at: Point) => Edit<WorkbookSelection> | undefined;
   readonly isDrawing: () => boolean;       // something new
   readonly cellsOf: (selection: WorkbookSelection) => SheetSelection;
-  readonly cursor: (document: Workbook, selection: WorkbookSelection | undefined, event: MouseEvent) => string | undefined;
+  readonly cursor: (document: Workbook, selection: WorkbookSelection | undefined, at: Point) => string | undefined;
 }
 
 export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: SheetInputOptions, input: SheetState, writing: Writing, beside: Beside) {
@@ -39,6 +40,11 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
     const point = pointAt(event), { window, environment } = view(), index = input.sheet(document, selection);
     const own = selection && !isDrawn(selection) && index === sheetOf(selection) ? selected(document, selection) : undefined;
     return point && sheetHit(document, index, window, ...point, environment, own && { selection: own.ranges, active: own.active });
+  };
+
+  const placeAt = (event: MouseEvent): Point => {
+    const [x, y] = pointAt(event) ?? [0, 0], { window } = view();
+    return toSheet(paneAt(window, x, y) ?? window.panes.at(-1)!, window.zoom, x, y);
   };
 
   // The cell that the pointer has been dragged to. Beyond the edge of the window it is the next one there, so that the sheet goes along.
@@ -124,8 +130,8 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
     if (selection && !isDrawn(all) && writing.canPick() && now?.type !== 'headingEdge' && now?.type !== 'divider') return pick(document, selection, now, pointer);
     // What a selected drawing is taken by may lie beside it, over the cells.
     const draw = (): Edit<WorkbookSelection> | undefined => {
-      const edit = beside.point(document, all, pointer);
-      if (edit) dragged = (next, moved) => beside.point(next, editor.selection, moved);
+      const edit = beside.point(document, all, pointer, placeAt(event));
+      if (edit) dragged = (next, moved) => beside.point(next, editor.selection, moved, placeAt(moved.event));
       return edit;
     };
     const taken = beside.isDrawing() || (all && isDrawn(all) && now?.type !== 'drawing') ? draw() : undefined;
@@ -173,9 +179,9 @@ export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: 
     },
     // For CSS.
     cursor(document: Workbook, selection: WorkbookSelection | undefined, event: MouseEvent): string | undefined {
-      const drawn = selection && isDrawn(selection) ? beside.cursor(document, selection, event) : undefined, now = drawn ? undefined : hitAt(document, selection, event);
+      const drawn = selection && isDrawn(selection) ? beside.cursor(document, selection, placeAt(event)) : undefined, now = drawn ? undefined : hitAt(document, selection, event);
       if (drawn || !now) return drawn;
-      if (now.type === 'drawing') return beside.cursor(document, selection, event) ?? 'move';
+      if (now.type === 'drawing') return beside.cursor(document, selection, placeAt(event)) ?? 'move';
       if (now.type === 'headingEdge') return now.kind === 'rows' ? 'row-resize' : 'col-resize';
       if (now.type === 'divider') return now.x && now.y ? 'move' : now.x ? 'col-resize' : 'row-resize';
       if (now.type === 'cell') return now.link && !writing.canPick() ? 'pointer' : 'cell';

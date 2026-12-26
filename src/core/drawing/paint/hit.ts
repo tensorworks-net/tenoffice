@@ -7,7 +7,7 @@ import { distanceTo, flatten, isInside, type Point } from '../geometry/path.ts';
 import { resolveGeometry, resolveHandles, type ResolvedHandle } from '../geometry/shape.ts';
 import { frameInParent, frameMatrix } from '../geometry/transform.ts';
 import type { DrawingEnvironment } from './environment.ts';
-import { DEFAULT_LINE_WIDTH } from './line.ts';
+import { DEFAULT_LINE_WIDTH } from '../geometry/reach.ts';
 import { resolveLook } from './look.ts';
 import { textBox } from './text.ts';
 

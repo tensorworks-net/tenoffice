@@ -333,7 +333,7 @@ export interface SheetDrawing {
   readonly drawing: Drawing;
   readonly move?: 'twoCell' | 'oneCell' | 'absolute'; // with cells and sized with them, only moved, or neither
   readonly printed?: boolean;
-  readonly macro?: string;
+  readonly macro?: string;                 // 'Refresh', 'Module1.Refresh', or of another workbook '[1]!Refresh'
   readonly control?: string;               // XML of a form control
   readonly image?: ImageFill;              // how a control or an embedded object looked last, for programs that cannot run it
   readonly slicer?: Slicer;                // the drawing is one

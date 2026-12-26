@@ -78,7 +78,7 @@ export function renumbered(formula: string, rowAt: (row: number) => number, colu
     for (i = digits; classAt(formula, i) === DIGIT; i++) row = row * 10 + formula.charCodeAt(i) - 48;
     at = end;
     const isCell = i === end && i > digits && i - digits <= 7 && lettersEnd > letters && lettersEnd - letters <= 3 && next !== PARENTHESIS;
-    if (!isCell || row < 1 || row >= MAX_ROWS || column >= MAX_COLUMNS || next === EXCLAMATION) {
+    if (!isCell || isSmall || row < 1 || row >= MAX_ROWS || column >= MAX_COLUMNS || next === EXCLAMATION) {
       if (isSecond || next === COLON || next === EXCLAMATION || placeIn(formula, start, end) !== undefined) return undefined;
       continue;
     }
@@ -88,7 +88,7 @@ export function renumbered(formula: string, rowAt: (row: number) => number, colu
     }
     const newRow = rowAt(row - 1) + 1, newColumn = columnAt(column - 1) + 1;
     if (newRow === row && newColumn === column) continue;
-    if (newRow < 1 || newColumn < 1 || newRow > MAX_ROWS || newColumn > MAX_COLUMNS || isSmall) return undefined;
+    if (newRow < 1 || newColumn < 1 || newRow > MAX_ROWS || newColumn > MAX_COLUMNS) return undefined;
     parts ??= [];
     if (newColumn === column) parts.push(formula.slice(from, digits));
     else parts.push(formula.slice(from, letters), columnName(newColumn - 1), formula.slice(lettersEnd, digits));

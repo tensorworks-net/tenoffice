@@ -67,8 +67,8 @@ const isSaid = (place: string, warnings: readonly string[]): string | undefined 
 };
 
 async function losses(document: Presentation, format: PresentationFormat): Promise<{ readonly found: readonly Difference[]; readonly warnings: readonly string[] }> {
-  const warnings: string[] = [], data = await write(document, format, { onWarning: ({ message }) => { warnings.push(message); } });
-  return { found: [...differencesIn(factsOf(document, environment), factsOf(await read(data, { name: `x.${format}` }), environment))], warnings };
+  const isWhole = !format.endsWith('odp') && !format.endsWith('otp'), warnings: string[] = [], data = await write(document, format, { onWarning: ({ message }) => { warnings.push(message); } });
+  return { found: [...differencesIn(factsOf(document, environment, isWhole), factsOf(await read(data, { name: `x.${format}` }), environment, isWhole))], warnings };
 }
 const countKinds = (found: readonly Difference[]): Map<string, number> => {
   const counts = new Map<string, number>();
@@ -76,7 +76,8 @@ const countKinds = (found: readonly Difference[]): Map<string, number> => {
   return counts;
 };
 
-let turn = 0;
+let turn = 0, isStopped = false;
+process.once('SIGTERM', () => { isStopped = true; });
 async function check(start: Presentation, file: string, commands: number, seed: number): Promise<void> {
   const bases = new Map<PresentationFormat, Map<string, number>>();
   for (const format of ways) {
@@ -84,7 +85,8 @@ async function check(start: Presentation, file: string, commands: number, seed: 
     bases.set(format, countKinds(found));
     for (const one of found) add(before, `${format}  ${kindOf(one.place)}`, file, shown(one));
   }
-  for (let i = 0; i < commands && performance.now() < end; i++) {
+  for (let i = 0; i < commands && performance.now() < end && !isStopped; i++) {
+    await setImmediate();                  // lets a signal in
     let name = chosen[turn++ % chosen.length]!;
     const roll = dice(seed * 1000 + i), restore = seedIds(roll);
     try {
@@ -130,8 +132,7 @@ function trimmed(document: Presentation): Presentation | undefined {
 
 // ---- running ----
 
-let files = 0, leftOut = 0, isStopped = false;
-process.once('SIGTERM', () => { isStopped = true; });
+let files = 0, leftOut = 0;
 if (values.own) {
   const restore = seedIds(dice(1)), start = oneOfEverything(undefined, environment);
   restore();
@@ -140,7 +141,6 @@ if (values.own) {
 } else {
   const formats = values.formats.split(','), documents = (await corpus()).filter(({ path, format, flags }) => formats.includes(format) && path.includes(wanted) && !flags?.length).filter((_, i) => i % Number(values.every) === Number(values.from));
   for (const { path, format, sha256 } of documents) {
-    await setImmediate();                  // lets a signal in
     if (isStopped || performance.now() > end) { console.log('It was stopped before the last file.'); break; }
     try {
       const document = await read(new Uint8Array(readFileSync(join(LAB, 'corpus', path))), { name: path }), start = trimmed(document);
@@ -157,15 +157,15 @@ if (values.own) {
 const list = (title: string, entries: Counts, most = 100): void => {
   if (!entries.size) return;
   console.log(`\n${title}`);
-  for (const [what, { count, files: where, example }] of [...entries].sort(([, a], [, b]) => b.files.size - a.files.size || b.count - a.count).slice(0, most)) {
-    console.log(`${String(where.size).padStart(5)} files, ${count} times  ${what}\n         ${example}${values.own ? '' : `\n         ${[...where].slice(0, Number(values.show)).join('\n         ')}`}`);
+  for (const [what, { count, files: where, example }] of [...entries].sort(([, a], [, b]) => b.files.size - a.files.size || b.count - a.count).slice(0, most).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    console.log(`${values.own ? '' : `${String(where.size).padStart(5)} files, `}${count} × ${what}\n         ${example}${values.own ? '' : `\n         ${[...where].slice(0, Number(values.show)).join('\n         ')}`}`);
   }
 };
 const total = [...tried.values()].reduce((sum, count) => sum + count, 0);
 console.log(`${files} files${leftOut ? `, ${leftOut} left out` : ''}, ${total} commands of ${tried.size} kinds. Everything was kept: ${ways.map((format) =>
   `${format} ${[...lossless].filter(([key]) => key.startsWith(`${format} `)).reduce((sum, [, count]) => sum + count, 0)}`).join(', ')}`);
 if (idle.size) console.log(`Found nothing to do: ${[...idle].map(([name, count]) => `${name} ${count}`).join(', ')}`);
-console.log(`Never tried: ${chosen.filter((name) => !tried.has(name)).join(', ') || 'none'}`);
+console.log(`Never tried: ${chosen.filter((name) => ![...tried.keys()].some((own) => own.split('.')[0] === name)).join(', ') || 'none'}`);
 list('Gone or different, and nobody said so:', silent);
 list('Gone or different, with a warning:', warned);
 if (values.more) list('More of what is lost without a command too:', more);

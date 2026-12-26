@@ -12,6 +12,7 @@ import type { DiagramFrame, Drawing, ObjectFrame, Shape, ShapeStyle } from '../m
 import { withEditedCharts } from '../object-charts.ts';
 import type { Theme } from '../theme.ts';
 import type { DrawingEnvironment } from './environment.ts';
+import type { LetterLook } from './letters.ts';
 
 export type PaintChart = (chart: Chart, width: number, height: number, environment: ChartEnvironment) => Scene;
 
@@ -26,9 +27,10 @@ export interface Painters {
   readonly equations?: SetEquations;       // absent: their letters in a line
   readonly warp?: DrawingEnvironment['warp']; // absent: WordArt is text in lines
   readonly space?: DrawingEnvironment['space']; // absent: what stands in space is flat
+  readonly letters?: LetterLook;           // for the text of Word documents. Absent: letters are plain, without fills, outlines and effects like those of shapes
 }
 
-const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128, DRAWN = 1 << 16; // the last: diagrams with shapes from a file
+const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128, LETTERS = 1 << 14, DRAWN = 1 << 16; // the last: diagrams with shapes from a file
 const PARTS: { readonly [Name in keyof Painters]-?: readonly [need: number, load: () => Promise<NonNullable<Painters[Name]>>] } = {
   drawings: [DRAWINGS, () => import('./index.ts')],
   presets: [SHAPES, async () => (await import('../geometry/presets.ts')).loadPresets()],
@@ -38,6 +40,7 @@ const PARTS: { readonly [Name in keyof Painters]-?: readonly [need: number, load
   equations: [EQUATIONS, async () => (await import('../../math/in-text.ts')).setEquations],
   warp: [WARPS, async () => (await import('./warp.ts')).paintWarped],
   space: [SPACE, async () => (await import('./depth/space.ts')).spaceOf],
+  letters: [LETTERS, async () => (await import('./letters.ts')).letterLook],
 };
 const NAMES = Object.keys(PARTS) as (keyof Painters)[];
 
@@ -117,7 +120,7 @@ function needsIn(value: unknown): number {
     if (Array.isArray(value)) needs = value.reduce<number>((sum, item) => sum | needsIn(item), 0);
     else {
       needs = ownNeeds(value as Readonly<Record<string, unknown>>);
-      for (const [key, inner] of Object.entries(value)) if (typeof inner === 'object' && !ELSEWHERE.has(key)) needs |= needsIn(inner);
+      for (const [key, inner] of Object.entries(value)) if (typeof inner === 'object') needs |= key === 'styles' ? needsIn(inner) & LETTERS : ELSEWHERE.has(key) ? 0 : needsIn(inner);
     }
     known.set(value, needs);
   }
@@ -137,8 +140,12 @@ export function mapDrawnDiagrams<T>(value: T, change: (diagram: DiagramFrame) =>
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, ELSEWHERE.has(key) ? inner : mapDrawnDiagrams(inner, change)])) as T;
 }
 
+// Whether these are properties of letters that look like shapes.
+const isLit = (props: unknown): boolean =>
+  typeof props === 'object' && props !== null && ('fill' in props || 'effects' in props || ('outline' in props && typeof props.outline === 'object'));
+
 function ownNeeds(value: Readonly<Record<string, unknown>>): number {
-  const { type, preset, drawing, table, warp, scene3d, style, effects, backgroundFill } = value;
+  const { type, preset, drawing, table, warp, scene3d, style, effects, backgroundFill, props, mark, character } = value;
   if (type === 'chart') return CHARTS;
   if (type === 'math') return EQUATIONS;
   if (isObject(value) && value.chart) return withEditedCharts(value) === value ? 0 : CHARTS; // its picture, until it was edited
@@ -149,5 +156,6 @@ function ownNeeds(value: Readonly<Record<string, unknown>>): number {
     | (type === 'table' && typeof table === 'object' ? TABLES : 0)
     | (typeof warp === 'object' ? WARPS : 0)
     | (typeof scene3d === 'string' ? SPACE : 0)
+    | (isLit(props) || isLit(mark) || isLit(character) ? LETTERS : 0)
     | (USED[(style as ShapeStyle | undefined)?.effect?.index ?? 0] ?? 0);
 }

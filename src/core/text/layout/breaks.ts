@@ -7,6 +7,7 @@
 //   them. It may also have lists of its own.
 // - Thai, Lao, Khmer and Burmese, which do not mark where words end, are cut into words by the browser's dictionary.
 import type { LayoutParagraph } from '../layout.ts';
+import { keepRules } from './kinsoku.ts';
 import { isWide, LINE_CLASS, lineBreakClassOf, lineBreaks, MAY_BREAK, MUST_BREAK } from '../unicode/line-break.ts';
 
 const { CJ: SMALL_KANA, ID: IDEOGRAPH, SA: COMPLEX, CM: MARK, ZWJ: JOINER, CL, CP, EX, IS, NS, OP, H2, H3, JL, JV, JT } = LINE_CLASS;
@@ -27,6 +28,7 @@ export const LATE_BREAK = 3;               // a line may end here if there is no
 
 type Rules = Pick<LayoutParagraph, 'wordWrap' | 'eastAsianLineBreak' | 'lineBreakRules' | 'compatibility'>;
 type ClassOf = (code: number, index: number) => number;
+type LanguageAt = (index: number) => string | undefined;
 
 // With lists of a document's own, only what is in them may not start or end a line.
 function withOwnRules(classOf: ClassOf, { notAtStart, notAtEnd }: { notAtStart: string | undefined; notAtEnd: string | undefined }): ClassOf {
@@ -39,9 +41,15 @@ function withOwnRules(classOf: ClassOf, { notAtStart, notAtEnd }: { notAtStart: 
   };
 }
 
-// For each unit of the text whether a line may end before it. `classOf` gives the line breaking class of each.
-export function officeBreaks(text: string, rules: Rules, classOf: ClassOf = lineBreakClassOf): Uint8Array {
-  const { notAtStart, notAtEnd, strict } = rules.lineBreakRules ?? {};
+// For each unit of the text whether a line may end before it. `classOf` gives the line breaking class of each, `languageAt`
+// the language of the letters of East Asia there.
+export function officeBreaks(text: string, rules: Rules, classOf: ClassOf = lineBreakClassOf, languageAt: LanguageAt = () => undefined): Uint8Array {
+  const { notAtStart, notAtEnd, strict, byLanguage } = rules.lineBreakRules ?? {};
+  if (byLanguage && rules.lineBreakRules && rules.eastAsianLineBreak !== false && EAST_ASIAN.test(text)) {
+    const breaks = officeBreaks(text, { ...rules, lineBreakRules: undefined }, classOf);
+    keepRules(text, breaks, rules.lineBreakRules, classOf, languageAt);
+    return breaks;
+  }
   if ((notAtStart ?? notAtEnd) !== undefined && EAST_ASIAN.test(text))
     return officeBreaks(text, { ...rules, lineBreakRules: { strict: strict === true } }, withOwnRules(classOf, { notAtStart, notAtEnd }));
   if (rules.wordWrap === false) return anywhere(text, rules, classOf);

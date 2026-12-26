@@ -49,7 +49,7 @@ it('reads lines from where they begin, with arrows, and polylines', () => {
   const line = new Bytes().u32(0).u16(200, 0, 0, 100, 20, 0, 0, 2 | (1 << 2) | (2 << 4), ...NO_SHADOW);
   expect(one(primitive(1, [0, 0, 200, 100], line))).toMatchObject({ geometry: { preset: 'line' }, frame: { flipH: true }, line: { tail: { type: 'triangle', width: 'medium', length: 'large' } } });
   const polyline = one(primitive(6, [0, 0, 200, 100], filled().u16(0, 0, ...NO_SHADOW, (3 << 1) | 1, 0, 0, 200, 0, 200, 100)));
-  expect(polyline).toMatchObject({ fill: { color: { rgb: 'FF0000' } }, geometry: { paths: [{ width: 200, height: 100 }] } });
+  expect(polyline).toMatchObject({ fill: { color: { rgb: 'FF0000' } }, geometry: { custom: { paths: [{ commands: [['moveTo', 0, 0], ['lineTo', 20000, 0], ['lineTo', 20000, 10000], ['close']] }] } } });
 });
 it('reads groups up to their end, and the text and line of a callout', () => {
   const group = one(primitive(0, [0, 0, 200, 100], new Bytes().u16(2)), box([0, 0, 50, 50]), primitive(4, [100, 50, 100, 50], filled().u16(...NO_SHADOW)), primitive(8, [0, 0, 0, 0])) as Group;

@@ -4,23 +4,9 @@
 // are in core/text/edit. Run what any of them gives through `settled`: it adds what has to follow, such as text that is
 // fitted anew, given `fitting(environment)` of slides/layout, and animations that go with their shapes. HTML and pictures
 // for other programs are in slides/edit/clipboard.
-import { applyAll } from '../../core/document/op.ts';
-import { editAlone, type AloneOptions } from '../../core/edit/alone.ts';
-import type { Editing } from '../../core/edit/editing.ts';
-import { Editor, type EditorOptions } from '../../core/edit/editor.ts';
-import type { Presentation } from '../model.ts';
-import { repair } from './check.ts';
-import { fits } from './fits.ts';
-
-// An editor that several people can share. What a file has got wrong is put right first, the same way for everyone. Changes
-// that nobody could lay out or write are refused.
-export const editPresentation = <S = unknown>(presentation: Presentation, options?: EditorOptions<Presentation>): Editor<Presentation, S> =>
-  new Editor<Presentation, S>(applyAll(presentation, repair(presentation)), { ...options, fits: (place, value) => fits(place, value) && (options?.fits?.(place, value) ?? true) });
-
+export { editPresentation } from './editor.ts';
 // For somebody alone, and much less to load: nothing that has to do with others is in it.
-export const editPresentationAlone = <S = unknown>(presentation: Presentation, options?: AloneOptions): Editing<Presentation, S> =>
-  editAlone<Presentation, S>(applyAll(presentation, repair(presentation)), options);
-
+export { editPresentationAlone } from './alone.ts';
 export {
   addAnimation, animationsOf, moveAnimations, paintAnimations, removeAnimations, setAnimations, setPieces, type Animation, type AnimationChange, type AnimationSelection, type NewAnimation,
 } from './animations.ts';
@@ -45,7 +31,7 @@ export { notesOf } from '../resolve/index.ts';
 export { CAPITALS, INPUT_RULES, inputRule, replacing, type InputRule } from './input-rules.ts';
 export { notesPath, openNotes, removeNotes, setNotes } from './notes.ts';
 export { insertOutline, joinSlide, outlineOf, outlineText, setOutline, slidesFromOutline, splitSlide, type OutlineSlide } from './outline.ts';
-export { copyText, dropText, pasteIntoText, pastePicture, pasteText } from './paste-in.ts';
+export { areWords, copyText, dropText, pasteIntoText, pastePicture, pasteText } from './paste-in.ts';
 export { applyDesign, pasteDrawings, pasteSlides, type PasteOptions } from './paste.ts';
 export { shapesFor } from './placeholders.ts';
 export { addSection, moveSection, removeAllSections, removeSection, renameSection, sectionOf } from './sections.ts';

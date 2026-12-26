@@ -39,7 +39,7 @@ export function resolveTable(document: WordDocument, table: Table, around: Place
 }
 
 const DEFAULT_MARGINS: Required<CellMargins> = { top: 0, bottom: 0, start: 5.4, end: 5.4 };
-// In a document without any style for tables Word has them like this.
+// In a document without any style for tables Word has them like this, Writer has no such room.
 const UNSTYLED: TableProps = { cellMargins: { top: 0, bottom: 0, start: 0.5, end: 0.5 }, indent: 0.5 };
 
 // What tables with the same properties have in common, and what is remembered of them. So after an edit only the rows are
@@ -68,7 +68,7 @@ function partOf(document: WordDocument, own: TableProps, around: Place): Part {
 function findPart(sheet: StyleSheet, own: TableProps): Part {
   const id = own.style !== undefined && sheet.chain(own.style).length ? own.style : sheet.tableStyle;
   const known = sheet.table(id), style: TableStyle = known ?? { conditions: {} };
-  const base = mergeTable(known ? { cellMargins: DEFAULT_MARGINS } : UNSTYLED, mergeTable(style.table ?? NONE, style.conditions.whole?.table));
+  const base = mergeTable(known ? { cellMargins: DEFAULT_MARGINS } : sheet.document.settings.textRules === 'writer' ? NONE : UNSTYLED, mergeTable(style.table ?? NONE, style.conditions.whole?.table));
   return { id, style, props: mergeTable(base, own), tables: new WeakMap(), rows: new WeakMap() };
 }
 

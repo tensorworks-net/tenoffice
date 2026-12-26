@@ -536,13 +536,13 @@ describe('justified lines that squeeze their spaces', () => {
     expect([line!.end, others.length, line!.fragments[0]!.wordSpacing]).toEqual([24, 0, -1.25]);
     expect(words(115, 'aaaa bbbb cccc dddd eeee f').lines[1]!.fragments[0]!.wordSpacing).toBeUndefined();
   });
-  test('take in the part of a word that almost fits', () => { // with its hyphen it needs 115, and without it 5 of 15 stay empty
-    const hyphenate = (word: string) => (word === 'eeee' ? [2] : []), text = 'aaaa bbbb cccc dddd eeee ffff';
+  test('take in more of a word that is divided', () => {   // which need 115 and 125 with the hyphen, and 130
+    const hyphenate = (word: string) => (word === 'eeeeee' ? [2, 4] : []), text = 'aaaa bbbb cccc dddd eeeeee ffff';
     const line = (width: number, more: Partial<LayoutParagraph> = {}, shown = text) => texts(words(width, shown, { hyphenate, ...more }))[0];
-    // as it is rather than all of the word squeezed
-    expect([line(115), line(111), line(109)]).toEqual(['aaaa bbbb cccc dddd ee-', 'aaaa bbbb cccc dddd ee-', 'aaaa bbbb cccc dddd']);
-    expect(line(111, { hyphenate: undefined }, text.replace('eeee', 'ee\u00adee'))).toBe('aaaa bbbb cccc dddd ee\u00ad-');
-    expect(line(111, { align: 'distribute' })).toBe('aaaa bbbb cccc dddd');
+    expect([line(114), line(121), line(122)]).toEqual(['aaaa bbbb cccc dddd', 'aaaa bbbb cccc dddd ee-', 'aaaa bbbb cccc dddd eeee-']);
+    expect(line(122, { align: 'distribute' })).toBe('aaaa bbbb cccc dddd ee-');
+    // at optional hyphens also the first part
+    expect(line(111, { hyphenate: undefined }, text.replace('eeeeee', 'ee\u00adeeee'))).toBe('aaaa bbbb cccc dddd ee\u00ad-');
   });
   test('distributed lines squeeze them less, for their letters move apart too', () => {
     const line = (width: number, align: LayoutParagraph['align']) => texts(words(width, 'aaaaaaaa bbbbbbbb f gggg', { align }))[0];

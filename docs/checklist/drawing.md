@@ -43,7 +43,8 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
   What differs without a fault of ours: drawings that were stretched, are older than their data or their frame, or were saved by other programs. What is ours: letters
   that we measure otherwise, which moves what goes by them (`process1`, `orgChart1`), headers of `hList1` that somebody made taller, and how far boxes of `radial2`
   go sideways that somebody widened. A camera for the whole diagram (`dgm:spPr` of the document's point) is not used
-- [x] What is changed on the single shapes of SmartArt, and not on its outline, is in the file: texts go to the points, looks, places, sizes and turns to the boxes, and
+- [x] What is changed on the single shapes of SmartArt, and not on its outline, is in the file: texts, how they stand and sizes chosen for their
+  letters (`custT`) go to the points, looks, places, sizes and turns to the boxes, and
   the saved drawing says the same (`diagram/settle.ts`; `test/smartart-shapes.test.ts` in docx, pptx, xlsx and xlsb, `test/smartart-shapes.corpus.ts` with real files).
   What it cannot say (a shape is gone or hidden, two points have become one) makes ordinary shapes of it. If the outline was edited too, both are merged, and what
   cannot be is lost with a warning
@@ -168,7 +169,9 @@ Compared by the first pages of 134 Word files with drawings, written in each for
 - [x] WordArt with the font, size and colors that styles of the document give it, which the old formats keep apart from the text
 - [x] Diagrams as groups, with the room around their shapes; pictures that are only a link
 - [x] In .odt the glow or shadow of a group is that of its shapes, but for those that lie on others
-- [~] The room that a shadow, a glow or the line of a shape takes from the text (`wp:effectExtent`): in .odt it is part of the distance. .doc and .rtf do not say it, and it is
-  not worked out from the shape, so text comes closer there than in Word
+- [x] The room that a shadow, a glow, a reflection or a turn takes from the text (`wp:effectExtent`): in .odt it is part of the distance. .doc and .rtf do not say it, and it is
+  worked out from the shape (`core/drawing/paint/reach.ts`), as it is after an edit: right to a pixel or two in 60 files that Word wrote. Shadows without a soft edge, those
+  of old versions, have none, as in what Word makes of such files
+- [x] One that is turned and lies on its side: what the file says is counted from the box that it lies in, but in files of Word 2007 from its box as it was before
 - [~] A turned picture in the line has the room of the box around it. In .doc and .rtf it has its own box there, and not the one it covers as a shape with an anchor does (as LibreOffice reads .rtf; no file of Word's shows it)
 - [-] Bevels and depth in .odt, which has no words for them on shapes

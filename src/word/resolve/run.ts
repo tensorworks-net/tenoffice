@@ -1,7 +1,7 @@
 // What the characters of a run finally look like: their properties (character.ts), turned into the `TextStyle` that layout
 // takes.
 import { BLACK, luminance, resolveColor, WHITE, type Color, type ColorContext, type Rgba } from '../../core/color.ts';
-import { letterLook } from '../../core/drawing/paint/letters.ts';
+import type { LetterLook } from '../../core/drawing/paint/letters.ts';
 import type { Fill } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import { solid, type Paint } from '../../core/paint/scene.ts';
@@ -21,10 +21,12 @@ export interface ResolvedRun {
 // Remembered by the object that was asked for, and by what it says: files give every run properties of its own, mostly the
 // same few, and whatever is measured for a style is remembered by its object.
 interface Runs { readonly byObject: WeakMap<CharacterProps, ResolvedRun>; readonly byContent: Map<string, ResolvedRun> }
-const known = new WeakMap<StyleSheet, WeakMap<TextBase, Runs>>();
+type Known = WeakMap<StyleSheet, WeakMap<TextBase, Runs>>;
+const bare: Known = new WeakMap(), lit: Known = new WeakMap();
 
-export function resolveRun(document: WordDocument, props: CharacterProps, paragraph: ResolvedParagraph): ResolvedRun {
-  const sheet = styleSheet(document);
+// `letters` is for who paints them: what makes fills, outlines and effects of them (`Painters` in core/drawing/paint/load.ts).
+export function resolveRun(document: WordDocument, props: CharacterProps, paragraph: ResolvedParagraph, letters?: LetterLook): ResolvedRun {
+  const sheet = styleSheet(document), known = letters ? lit : bare;
   let bases = known.get(sheet);
   if (!bases) known.set(sheet, (bases = new WeakMap()));
   let runs = bases.get(paragraph.text);
@@ -35,7 +37,7 @@ export function resolveRun(document: WordDocument, props: CharacterProps, paragr
     result = runs.byContent.get(content);
     if (!result) {
       const complete = applyRun(sheet, paragraph.text.props, props);
-      runs.byContent.set(content, (result = { props: complete, style: toTextStyle(sheet, complete, paragraph.text.background) }));
+      runs.byContent.set(content, (result = { props: complete, style: toTextStyle(sheet, complete, paragraph.text.background, letters) }));
     }
     runs.byObject.set(props, result);
   }
@@ -43,12 +45,12 @@ export function resolveRun(document: WordDocument, props: CharacterProps, paragr
 }
 
 // The style of a list's number: that of the paragraph mark, and what the level says over it.
-export function resolveNumber(document: WordDocument, mark: CharacterProps | undefined, paragraph: ResolvedParagraph): ResolvedRun {
+export function resolveNumber(document: WordDocument, mark: CharacterProps | undefined, paragraph: ResolvedParagraph, letters?: LetterLook): ResolvedRun {
   const own = paragraph.level?.character;
   const { underline: _, link: _link, ...rest } = mark ?? {}; // Word does not underline a number for the mark's sake
   const sheet = styleSheet(document);
   const marked = applyRun(sheet, paragraph.text.props, rest), complete = own ? applyRun(sheet, marked, own) : marked;
-  return { props: complete, style: toTextStyle(sheet, complete, paragraph.text.background) };
+  return { props: complete, style: toTextStyle(sheet, complete, paragraph.text.background, letters) };
 }
 
 // ---- to paint ----
@@ -57,7 +59,7 @@ export function resolveNumber(document: WordDocument, mark: CharacterProps | und
 // fitted to their text show it.
 const SHIFTS = { super: { raise: 0.35, scale: 0.65 }, sub: { raise: -0.14, scale: 0.65 } } as const;
 
-function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): TextStyle {
+function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba, letters?: LetterLook): TextStyle {
   const { colors, document } = sheet;
   const shading = shadingColor(props.shading, colors);
   const highlight = props.highlight && !('auto' in props.highlight) ? resolveColor(props.highlight, colors) : undefined;
@@ -67,7 +69,7 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): T
   const features = featuresOf(props);
   const shift = props.script === 'super' || props.script === 'sub' ? SHIFTS[props.script] : undefined;
   const raise = (props.raise ?? 0) + (shift ? shift.raise * size : 0);
-  const { outline } = props, plain = outline === true, look = letterLook({ ...props, outline: plain ? undefined : outline }, undefined, { colors });
+  const { outline } = props, plain = outline === true, look: ReturnType<LetterLook> = letters?.({ ...props, outline: plain ? undefined : outline }, undefined, { colors }) ?? {};
   return {
     font: fontsOf(props.font ?? {}, document),
     size,

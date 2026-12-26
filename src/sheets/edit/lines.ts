@@ -61,20 +61,30 @@ export function changeLines(
   return edits.ops(index);
 }
 
+interface Same {
+  readonly change: object;
+  readonly stretches: [at: number, count: number][];
+}
+
 // Collects what rows or columns get, from the first to the last. All that get the same do so in one edit.
 export class LineEdits {
   readonly #axis: Axis;
-  readonly #byChange = new Map<string, { readonly change: object; readonly stretches: [at: number, count: number][] }>();
+  readonly #byChange = new Map<string, Same>();
+  #last: Same | undefined;                 // very often it is the same once more
 
   constructor(axis: Axis) {
     this.#axis = axis;
   }
 
   add(at: number, count: number, change: object): void {
-    const key = JSON.stringify(change);
-    if (key === '{}') return;
-    let same = this.#byChange.get(key);
-    if (!same) this.#byChange.set(key, (same = { change, stretches: [] }));
+    let same = this.#last?.change === change ? this.#last : undefined;
+    if (!same) {
+      const key = JSON.stringify(change);
+      if (key === '{}') return;
+      same = this.#byChange.get(key) ?? { change, stretches: [] };
+      this.#byChange.set(key, same);
+      this.#last = same;
+    }
     const last = same.stretches.at(-1);
     if (last && last[0] + last[1] === at) last[1] += count;
     else same.stretches.push([at, count]);

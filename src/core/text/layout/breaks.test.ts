@@ -56,6 +56,26 @@ describe('in East Asian text', () => {
   test('Latin words in it may break too if asked', () => expect(cut('日abc', { wordWrap: false })).toBe('日|a|b|c'));
 });
 
+describe('by the language of the text, as in Word', () => {
+  const cutIn = (language: string | undefined, text: string, own: object = {}): string => {
+    const breaks = officeBreaks(text, { lineBreakRules: { byLanguage: true, ...own } }, undefined, () => language);
+    return [...text].reduce((out, char, i) => out + (i && breaks[i] ? '|' : '') + char, '');
+  };
+  test.each([
+    ['ja-JP', '日「本、語。々ー', '日|「本、|語。々|ー'], ['ja-JP', '日…本（1）語', '日|…|本|（1）|語'],
+    ['zh-CN', '日「本、語。々', '日|「本、|語。|々'], ['zh-CN', '日…本℃・', '日…|本℃|・'], ['zh-TW', '日…本℃・', '日…|本|℃|・'],
+    ['ko-KR', '日「本、語。', '日|「|本|、|語|。'], ['en-US', '日！本(語)', '日|！|本|(|語|)'], [undefined, '日。', '日|。'],
+    ['ko-KR', '한국어。 문장, abc', '한국어。 |문장, |abc'], ['en-US', '日\u00a0本 one, two', '日\u00a0本 |one, |two'],
+  ])('%s: %s', (language, text, expected) => expect(cutIn(language, text)).toBe(expected));
+  test('small kana start a line unless the document is strict, which is a matter of Japanese', () => {
+    expect([cutIn('ja-JP', 'ちょー'), cutIn('ja-JP', 'ちょー', { strict: true }), cutIn('zh-CN', 'ちょー', { strict: true })]).toEqual(['ち|ょ|ー', 'ちょー', 'ち|ょ|ー']);
+  });
+  test('lists of the document are for one language, and not for strict ones', () => {
+    const own = { language: 'ja-JP', notAtStart: '本' };
+    expect([cutIn('ja-JP', '日本、「語', own), cutIn('zh-CN', '日本、「語', own), cutIn('ja-JP', '日本、「語', { ...own, strict: true })]).toEqual(['日本|、|「語', '日|本、|「語', '日|本、|「語']);
+  });
+});
+
 describe('in scripts that do not mark words', () => {
   test('Thai is cut by a dictionary', () => expect(cut('ภาษาไทยง่าย')).toBe('ภาษา|ไทย|ง่าย'));
   test('and mixed with others', () => expect(cut('abc ภาษาไทย')).toBe('abc |ภาษา|ไทย'));

@@ -17,7 +17,7 @@ const box = (id: number, kind: string, inside: string, more = ''): string =>
   <x:ClientData ObjectType="${kind}"><x:SizeWithCells/><x:Anchor>1, 4, 2, 8, 3, 0, 4, 0</x:Anchor>${inside}</x:ClientData></v:shape>`;
 const CHECK = box(
   1025, 'Checkbox',
-  '<x:FmlaMacro>Go</x:FmlaMacro><x:TextVAlign>Center</x:TextVAlign><x:Checked>1</x:Checked><x:FmlaLink>$D$4</x:FmlaLink><x:NoThreeD/>',
+  '<x:FmlaMacro>[0]!Go</x:FmlaMacro><x:TextVAlign>Center</x:TextVAlign><x:Checked>1</x:Checked><x:FmlaLink>$D$4</x:FmlaLink><x:NoThreeD/>',
   '<v:textbox><div style="text-align:left"><font face="Tahoma" size="160" color="auto">Agree</font></div></v:textbox>',
 );
 const NOTE = box(1026, 'Note', '<x:Row>1</x:Row><x:Column>1</x:Column>');
