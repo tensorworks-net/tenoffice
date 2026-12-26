@@ -9,9 +9,9 @@ import { drawingsIn, drawingsRect, paintDrawings } from '../drawings.ts';
 import type { SheetEnvironment } from '../environment.ts';
 import { linksIn } from '../extras.ts';
 import { rangeRect, type SheetGeometry } from '../geometry.ts';
-import { type HeadingSizes, paintHeadings } from '../headings.ts';
+import { type HeadingSizes, INK, paintHeadings } from '../headings.ts';
 import { looksOf } from '../look.ts';
-import { PRINTED_AT, PRINTED_IN_MIDDLE } from '../sizes.ts';
+import { OUTER_LINE, PRINTED_AT, PRINTED_IN_MIDDLE } from '../sizes.ts';
 import { paintNotes } from '../notes.ts';
 import { ASIDE, tableTag, tagsOf } from './tags.ts';
 import type { PageCells, PageStretch } from './breaks.ts';
@@ -140,7 +140,8 @@ function paintPage(
   const rects = rows.map(([top, bottom]) => columns.map(([left, right]) => rangeRect(geometry, { top, left, bottom, right })));
   const widths = rects[0]!.map(({ width }) => width), heights = rects.map(([first]) => first!.height);
   const sum = (list: readonly number[]) => list.reduce((a, b) => a + b, 0);
-  const begins = environment.paper?.printer === undefined ? { x: 0, y: 0 }
+  const isExcels = environment.paper?.printer !== undefined, line = isExcels ? OUTER_LINE / scale : undefined;
+  const begins = !isExcels ? { x: 0, y: 0 }
     : { x: page.centerHorizontally ? PRINTED_IN_MIDDLE : PRINTED_AT.x, y: page.centerVertically ? PRINTED_IN_MIDDLE : PRINTED_AT.y };
   const width = sum(widths) + heads.width, height = sum(heights) + heads.height;
   const spare = Math.max(0, size.width - margins.left - margins.right - width * scale), x = margins.left + begins.x + (page.centerHorizontally ? spare / 2 : rtl ? spare : 0);
@@ -164,13 +165,17 @@ function paintPage(
       ];
       if (scene.length) items.push({ type: 'group', items: scene, clip: rectPath(grown(rect)), transform: [1, 0, 0, 1, at - rect.x, down - rect.y] });
       if (heads.width) {
-        const headings = paintHeadings(workbook, range, geometry, environment, { rows: c === 0, columns: r === 0, x: at, y: down, sizes: heads });
+        const headings = paintHeadings(workbook, range, geometry, environment, { rows: c === 0, columns: r === 0, x: at, y: down, sizes: heads, line });
         items.push({ type: 'group', items: headings, tag: ASIDE });
       }
       across += rtl ? -rect.width : rect.width;
     });
     down += heights[r]!;
   });
+  if (line && page.gridLines && items.length) {
+    const around = rectPath({ x: rtl ? 0 : heads.width, y: heads.height, width: sum(widths), height: sum(heights) });
+    items.push({ type: 'group', items: [{ type: 'path', path: around, stroke: { paint: INK, width: line } }], tag: ASIDE });
+  }
   return items.length ? [{ type: 'group', items, transform: [scale, 0, 0, scale, x, y] }] : [];
 }
 

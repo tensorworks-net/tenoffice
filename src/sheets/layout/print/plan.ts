@@ -9,7 +9,7 @@ import { geometryOf, onPaper, type SheetGeometry } from '../geometry.ts';
 import { type HeadingSizes, headingSizes } from '../headings.ts';
 import { measureRows } from '../heights.ts';
 import type { Axis } from '../axis.ts';
-import { EDGES, paperOf, printed, SCREEN } from '../sizes.ts';
+import { EDGES, paperOf, PIXEL, printed, SCREEN } from '../sizes.ts';
 import { type Area, fittingScale, type PageCells, pagesOfArea, type Room } from './breaks.ts';
 import { printsEmptyPages, SheetContents } from './contents.ts';
 import { isEndless, type PageSize, pageSize, printAreas, printTitles, withEnd } from './setup.ts';
@@ -48,7 +48,7 @@ export function layoutOf(workbook: Workbook, index: number, given: PrintEnvironm
 function planOf(workbook: Workbook, index: number, isFitted: boolean, environment: PrintEnvironment) {
   const sheet = workbook.sheets[index]!, { page = {}, grid: { used } } = sheet, paper = pageSize(page, environment.locale), { width, height } = paper;
   const chosen = printAreas(workbook, sheet), titles = printTitles(workbook, sheet), rows = new PrintedRows(workbook, index, environment), { geometry } = rows;
-  const emptyPages = printsEmptyPages(workbook, environment);
+  const emptyPages = printsEmptyPages(workbook, environment), isExcels = environment.paper.printer !== undefined;
   const contents = emptyPages && chosen.length && !chosen.some(isEndless) ? undefined : new SheetContents(workbook, index, geometry, environment, rows);
   const ranges = chosen.length ? chosen.flatMap((area) => withEnd(area, contents?.range)) : contents?.range ? [contents.range] : [];
   rows.last = chosen.length ? maxOf(ranges.map(({ bottom }) => bottom), 0) : used?.bottom ?? 0;
@@ -59,14 +59,14 @@ function planOf(workbook: Workbook, index: number, isFitted: boolean, environmen
 
   // Headings take a little of the room, in proportion.
   const { width: beside, height: above } = headingSizes(workbook, environment.fonts, maxOf(ranges.map(({ bottom }) => bottom), 0));
-  const heads = page.headings ? { width: beside, height: above * environment.paper.rows } : { width: 0, height: 0 };
+  const heads = page.headings ? { width: (beside / PIXEL) * (isExcels ? geometry.digit.points : PIXEL), height: above * environment.paper.rows } : { width: 0, height: 0 };
   const shrinks = isFitted && workbook.dialect === 'opendocument';
   const marginsAt = (scale: number): PageSize['margins'] => (shrinks ? withSmallerHeader(paper.margins, page, scale) : paper.margins);
   const innerAt = (scale: number): Room => {
     const { left, right, top, bottom } = marginsAt(scale);
     return { width: Math.max(1, width - left - right), height: Math.max(1, height - top - bottom) };
   };
-  const isExcels = environment.paper.printer !== undefined, edges = isExcels ? EDGES : 0;
+  const edges = isExcels ? EDGES : 0;
   const roomAt = (scale: number): Room => {
     const { width, height } = innerAt(scale);
     return { width: width - heads.width * scale - edges, height: height - heads.height * scale - edges };

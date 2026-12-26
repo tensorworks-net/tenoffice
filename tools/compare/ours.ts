@@ -44,16 +44,18 @@ export async function layOut(opened: OpenedDocument, most: number, options: LayO
 }
 
 // Excel lays sheets out on the papers that its printer has, and this one had Letter, Legal, Executive, A5 and B5. A sheet for
-// another is on Letter, but A4 that is not fitted to its pages: that is printed in 92 % (asked with a workbook for each).
+// another is on Letter, but A4 that is not fitted to its pages: that is printed in 92 % (asked with a workbook for each), in whole
+// percents together with the scale of the sheet. And it does not print on the last sixth of an inch of a paper.
 const LETTER = { paper: 1, width: undefined, height: undefined } as const, THERE: ReadonlySet<number | undefined> = new Set([1, 5, 7, 11, 13]);
-const A4 = 9, SMALLER = 0.92, SHORT = 595.3 * SMALLER, LONG = 841.9 * SMALLER, BESIDE = 31.9, ABOVE = 4.3;
+const A4 = 9, SMALLER = 0.92, SHORT = 595.3 * SMALLER, LONG = 841.9 * SMALLER, BESIDE = 31.9, ABOVE = 4.3, EDGE = 12;
 const onItsPapers = (workbook: Workbook): Workbook => ({
   ...workbook, sheets: workbook.sheets.map((sheet) => {
-    const { page = {} } = sheet, { paper, scale = 1, margins = USUAL_MARGINS } = page;
-    if (THERE.has(paper)) return sheet;
-    if (paper !== A4 || page.fitWidth !== undefined || page.fitHeight !== undefined) return { ...sheet, page: { ...page, ...LETTER } };
+    const { page = {} } = sheet, { paper, scale = 1, margins: given = USUAL_MARGINS } = page, inside = (length: number): number => Math.max(EDGE, length);
+    const margins = { ...given, left: inside(given.left), right: inside(given.right), top: inside(given.top), bottom: inside(given.bottom) };
+    if (THERE.has(paper)) return { ...sheet, page: { ...page, margins } };
+    if (paper !== A4 || page.fitWidth !== undefined || page.fitHeight !== undefined) return { ...sheet, page: { ...page, ...LETTER, margins } };
     const { left, right, top, bottom, header, footer } = margins, smaller = { left: left * SMALLER, right: right * SMALLER, top: top * SMALLER, bottom: bottom * SMALLER, header: header * SMALLER, footer: footer * SMALLER };
-    return { ...sheet, page: { ...page, paper: undefined, width: SHORT, height: LONG, scale: (scale || 1) * SMALLER, margins: smaller } };
+    return { ...sheet, page: { ...page, paper: undefined, width: SHORT, height: LONG, scale: Math.floor((scale || 1) * SMALLER * 100 + 1e-6) / 100, margins: smaller } };
   }),
 });
 function onLetter(page: Page): Page {

@@ -58,6 +58,18 @@ test('on paper Excel makes rows lower', () => {
   expect(paperOf({ styles, columnUnit: 5 }, calibri)).toEqual({ rows: 1, columns: 1 });
 });
 
+test('names of fonts are what Windows takes for them', () => {
+  const height = (family: string, size: number) => lineSize(calibri, { family, size }).height, dots = (family: string, size: number): number => {
+    const { pixels, points } = digitOf(calibri, { family, size });
+    return Math.round((pixels * points) / (72 / 600));
+  };
+  expect(['Geneva', 'arial', 'Helvetica', 'Palatino'].map((family) => height(family, 12))).toEqual([15, 15, 15, 15]);
+  expect([height('Helv', 12), height('MS Sans Serif', 12), height('Times', 12)]).toEqual([15.75, 15.75, 15.75]);
+  expect([dots('Helv', 10), dots('MS Sans Serif', 8), dots('Courier', 10), dots('돋움', 11)]).toEqual([44, 35, 48, 54]);
+  const strange: Fonts = { ...calibri, knows: ({ family }) => family !== 'Nobody Has This' };
+  expect(lineSize(strange, { family: 'Nobody Has This', size: 12 }).height).toBe(15); // as Arial
+});
+
 test('a row on paper is as high as Excel prints it in that default font', () => { // in dots
   const rowIn = (latin: string, size: number): number => {
     const styles = { Normal: { format: { font: { font: { latin }, size } } } };

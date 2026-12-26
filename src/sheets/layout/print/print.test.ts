@@ -82,6 +82,19 @@ test('Excel keeps room for repeated rows on the page they are from too, to fit a
   expect(at({ names }, SCREEN)).toBe(at({}, SCREEN));
 });
 
+test('Excel prints a thick line around the grid and between headings, as thick in every size, and a box where they meet', () => {
+  const widths = (page: object): number[] => {
+    const found: number[] = [], walk = (scene: Scene, scale: number): void => {
+      for (const item of scene) if (item.type === 'group') walk(item.items, scale * (item.transform?.[0] ?? 1)); else if (item.type === 'path' && item.stroke) found.push(Math.round((item.stroke.width * scale) / (72 / 600)));
+    };
+    walk(print({ cells: { A1: 'a', B2: 'b' }, page }, {}, { ...SCREEN, printer: 1 })[0]!.scene, 1);
+    return found;
+  };
+  expect([widths({ gridLines: true, scale: 0.5 }).at(-1), widths({ gridLines: true }).at(-1)]).toEqual([8, 8]);
+  expect(widths({ headings: true })).toEqual([8]);
+  expect(widths({})).toEqual([]);
+});
+
 test('all columns on one page', () => {
   const wide = { cells: { A1: 1, H1: 8 } };
   expect(print(wide)).toHaveLength(3);

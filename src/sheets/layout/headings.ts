@@ -114,13 +114,14 @@ export interface PrintedHeadings {
   readonly x: number;                      // where the cells begin
   readonly y: number;
   readonly sizes: HeadingSizes;
+  readonly line?: number;                  // how thick Excel has the lines, and then with a box in the corner
 }
 
-const INK = solid([0, 0, 0, 1]);
+export const INK = solid([0, 0, 0, 1]);
 
 export function paintHeadings(
   workbook: Workbook, { top, left, bottom, right }: CellRange, geometry: SheetGeometry, { fonts }: SheetEnvironment,
-  { rows, columns, x, y, sizes }: PrintedHeadings,
+  { rows, columns, x, y, sizes, line: thick }: PrintedHeadings,
 ): Scene {
   const frame = frameOf(geometry, { top, left, bottom, right }, 0), font = normalFont(workbook), line = lineSize(fonts, font);
   const items: Item[] = [], path: PathCommand[] = [];
@@ -136,7 +137,8 @@ export function paintHeadings(
   }
   const beside = geometry.rtl ? x + frame.columns.reduce((sum, column) => sum + column.size, 0) : x - sizes.width;
   if (rows) for (const { index, start, size } of frame.rows) write(String(index + 1), { x: beside, y: y + start - fromY, width: sizes.width, height: size });
-  return path.length ? [{ type: 'path', path, stroke: { paint: INK, width: PIXEL / 2 } }, ...items] : [];
+  if (rows && columns && thick) path.push(...rectPath({ x: beside, y: y - sizes.height, width: sizes.width, height: sizes.height })); // where they meet
+  return path.length ? [{ type: 'path', path, stroke: { paint: INK, width: thick ?? PIXEL / 2 } }, ...items] : [];
 }
 
 // ---- outline ----

@@ -13,6 +13,7 @@ import type { CellBorder, CellFont, CellFormat, Sheet, Workbook } from '../model
 import { type FillPaint, fillPaintOf } from './fills.ts';
 import { memoize } from './memo.ts';
 import { type CellRules, cellRulesOf, type Room } from './cell-rules.ts';
+import { inDots } from './print/in-dots.ts';
 import { type Digit, digitIn, type LineSize, normalFont, type Paper, SCREEN, fontOf } from './sizes.ts';
 import type { TextLine } from './line.ts';
 
@@ -125,7 +126,7 @@ const makeLooks = memoize((
     internFormat(mergeFormat(under === NOTHING ? normal : mergeFormat(normal, under), owns(format))));
 
   return {
-    colors, fonts, digit, normal: line(font), rules, line, style,
+    colors, fonts: printer === undefined ? fonts : inDots(fonts, printer), digit, normal: line(font), rules, line, style,
     resolved: (format = NOTHING, under = NOTHING) => resolved(format, under),
     of(format) {
       let look = looks.get(format);

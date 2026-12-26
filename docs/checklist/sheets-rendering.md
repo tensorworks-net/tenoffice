@@ -45,10 +45,14 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
   width is 5 pixels wider than its digits: 0.67 in, or 0.69 in from an xls. The comparison uses LibreOffice's (`asInLibreOffice`)
 - **Row heights on paper.** Excel's rows are whole dots of the printer (600 to the inch), once at 100 % and again in the size they are printed in. How high
   the usual row is depends on the default font: 3 % lower than on the screen in Calibri 11 and Arial 10, 9 % higher in Comic Sans MS 10. `excel-lines.ts` has what
-  Excel 2021 made of 44 fonts, asked with `tools/office/lines.ts`. LibreOffice's are those of the file,
+  Excel 2021 made of 56 fonts, asked with `tools/office/lines.ts`; a font that Windows does not have counts
+  as Arial, `Helv` as MS Sans Serif, `Times` as Times New Roman. LibreOffice's are those of the file,
   in xlsx cut to whole pixels if they were not set by hand (16 pt are 15.75). The comparison uses these too
 - **Where a sheet begins on paper.** Excel puts it 5.5 dots to the right of the margin and 4.5 below it, however large it is printed, and 3.2 dots before the middle
   if it is centered. It keeps 10 dots of each page free for the lines at the edges: that follows from the scales it saved in 1,733 sheets fitted to one page
+- **Letters on paper** take whole dots each, in a size of whole dots: a line of Arial 10 is 0.7 % shorter than its letters are. Lines may so end at another word than
+  on the screen, in Excel as here (`print/in-dots.ts`). The outline of a printed grid and the lines of printed headings are 8 dots thick in every size
+- **To fit a sheet to its pages**, Excel keeps room for repeated rows and columns on every page, also on the one they are from
 - **Text at the bottom of a cell** is 1 pt higher in LibreOffice. In 96 thumbnails by Excel it is where it is here
 - **Letters in cells** do not move closer to each other in Excel and are never joined: in 154 thumbnails that it wrote as WMF each has the same advance whatever
   follows it. LibreOffice does both, and so do we for OpenDocument files
