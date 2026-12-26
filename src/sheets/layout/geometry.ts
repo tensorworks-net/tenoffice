@@ -10,7 +10,7 @@ import { type Axis, axisOf } from './axis.ts';
 import { looksOf } from './look.ts';
 import { memoize } from './memo.ts';
 import { cellRulesOf } from './cell-rules.ts';
-import { type Digit, digitOfUnit, type LineSize, normalFont, type Paper, PIXEL, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { type Digit, digitOfUnit, type LineSize, normalFont, type Paper, PIXEL, printed, usualColumnPixels, widthToPoints } from './sizes.ts';
 
 export interface SheetGeometry {
   readonly rows: Axis;
@@ -100,10 +100,11 @@ const makeGeometry = memoize((
 });
 
 // What is on a printed page. What was measured on the screen counts there too.
-export function onPaper(geometry: SheetGeometry, { rows, columns }: Paper): SheetGeometry {
-  const { digit } = geometry;
+export function onPaper(geometry: SheetGeometry, paper: Paper): SheetGeometry {
+  const { digit } = geometry, { rows, columns, printer } = paper;
+  if (rows === 1 && columns === 1 && printer === undefined) return geometry;
   return {
-    ...geometry, rows: geometry.rows.scaled(rows), columns: geometry.columns.scaled(columns), digit: { ...digit, points: digit.points * columns },
+    ...geometry, rows: geometry.rows.mapped((size) => printed(size, rows, printer)), columns: geometry.columns.mapped((size) => printed(size, columns, printer)), digit: { ...digit, points: digit.points * columns },
     paper: { rows, columns: digit.exact ? columns : (digit.points * columns) / PIXEL },
   };
 }

@@ -36,14 +36,13 @@ export class Axis {
     return new Axis(this.#sizes, this);
   }
 
-  // The same lines, so much larger.
-  scaled(by: number): Axis {
-    if (by === 1) return this;
-    const { from, size, start } = this.#sizes, times = (value: number): number => value * by;
-    const scaled = new Axis({ from, size: size.map(times), start: start.map(times) }, this);
-    for (const [block, changes] of scaled.#changes) scaled.#changes.set(block, changes.map((value) => value * by));
-    scaled.#sums.forEach((value, i, sums) => { sums[i] = value * by; });
-    return scaled;
+  // The same lines in another size each.
+  mapped(to: (size: number) => number): Axis {
+    const { from, size: before } = this.#sizes, size = before.map(to), start = new Float64Array(size.length + 1);
+    size.forEach((each, i) => { start[i + 1] = start[i]! + (from[i + 1]! - from[i]!) * each; });
+    const mapped = new Axis({ from, size, start });
+    for (const [index, size] of this.resized()) mapped.resize(index, to(size));
+    return mapped;
   }
 
   get total(): number {

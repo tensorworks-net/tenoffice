@@ -11,6 +11,7 @@ import { linksIn } from '../extras.ts';
 import { rangeRect, type SheetGeometry } from '../geometry.ts';
 import { type HeadingSizes, paintHeadings } from '../headings.ts';
 import { looksOf } from '../look.ts';
+import { PRINTED_AT, PRINTED_IN_MIDDLE } from '../sizes.ts';
 import { paintNotes } from '../notes.ts';
 import { ASIDE, tableTag, tagsOf } from './tags.ts';
 import type { PageCells, PageStretch } from './breaks.ts';
@@ -104,10 +105,10 @@ const partsOf = (text: string): HeaderParts => {
 
 // ---- one sheet ----
 
-function planSheet(workbook: Workbook, index: number, environment: PrintEnvironment): Iterable<Plan> {
+function planSheet(workbook: Workbook, index: number, given: PrintEnvironment): Iterable<Plan> {
   const sheet = workbook.sheets[index]!;
-  if (isChartSheet(sheet)) return [planChart(workbook, index, environment)];
-  const { cells, size, scale, geometry, heads, room } = layoutOf(workbook, index, environment);
+  if (isChartSheet(sheet)) return [planChart(workbook, index, given)];
+  const { cells, size, scale, geometry, heads, room, environment } = layoutOf(workbook, index, given);
   return kept(function* () {
     let first = true;
     for (const page of cells) {
@@ -139,9 +140,11 @@ function paintPage(
   const rects = rows.map(([top, bottom]) => columns.map(([left, right]) => rangeRect(geometry, { top, left, bottom, right })));
   const widths = rects[0]!.map(({ width }) => width), heights = rects.map(([first]) => first!.height);
   const sum = (list: readonly number[]) => list.reduce((a, b) => a + b, 0);
+  const begins = environment.paper?.printer === undefined ? { x: 0, y: 0 }
+    : { x: page.centerHorizontally ? PRINTED_IN_MIDDLE : PRINTED_AT.x, y: page.centerVertically ? PRINTED_IN_MIDDLE : PRINTED_AT.y };
   const width = sum(widths) + heads.width, height = sum(heights) + heads.height;
-  const spare = Math.max(0, size.width - margins.left - margins.right - width * scale), x = margins.left + (page.centerHorizontally ? spare / 2 : rtl ? spare : 0);
-  const y = margins.top + (page.centerVertically ? Math.max(0, size.height - margins.top - margins.bottom - height * scale) / 2 : 0);
+  const spare = Math.max(0, size.width - margins.left - margins.right - width * scale), x = margins.left + begins.x + (page.centerHorizontally ? spare / 2 : rtl ? spare : 0);
+  const y = margins.top + begins.y + (page.centerVertically ? Math.max(0, size.height - margins.top - margins.bottom - height * scale) / 2 : 0);
   const items: Item[] = [];
   let down = heads.height;
   rows.forEach(([top, bottom], r) => {

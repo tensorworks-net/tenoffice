@@ -65,7 +65,7 @@ const NO_PALETTE: readonly string[] = [];
 const NOTHING: CellFormat = internFormat({});
 
 const makeLooks = memoize((
-  fonts: Fonts, styles: Workbook['styles'], theme: Theme, palette: readonly string[], rules: CellRules, { rows }: Paper, digit: Digit,
+  fonts: Fonts, styles: Workbook['styles'], theme: Theme, palette: readonly string[], rules: CellRules, { rows, printer }: Paper, digit: Digit,
 ): Looks => {
   const colors: ColorContext = { theme: theme.colors, ...(palette.length && { palette }) };
   const font = normalFont({ styles }), space = pixels(Math.round(fonts.width(' ', font) / pixels(1)));
@@ -112,7 +112,7 @@ const makeLooks = memoize((
       format, code: format.number ?? 'General', text, font: text.shift ? { ...own, size: own.size * text.shift.scale } : own, options: settingOf(text).options, line: line(own),
       fill: fillPaintOf(format.fill, colors), borders: Object.keys(all).length ? all : undefined,
       horizontal, vertical, wrap: breaks, shrink: align.shrink === true && !breaks,
-      rotation, room: rules.room(align.padding, digit.pixels), indent: (align.indent ?? 0) * step,
+      rotation, room: rules.room(align.padding, digit, printer), indent: (align.indent ?? 0) * step,
       rtl: align.readingOrder === 'rtl' ? true : align.readingOrder === 'ltr' ? false : undefined,
       lines: new Map(),
     };

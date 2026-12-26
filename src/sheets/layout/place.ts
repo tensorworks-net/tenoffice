@@ -146,7 +146,7 @@ export function placeText(cell: CellView, box: Rect, looks: Looks, options: Line
   const { height } = content, fills = 'line' in content && content.line.fill !== undefined;
   const width = fills ? Math.max(room, content.width) : content.width;
   const over = Math.max(0, width - room);
-  const x = box.x + (side === 'left' ? left : side === 'right' ? box.width - right - width : left + (room - width) / 2);
+  const x = box.x + (side === 'left' ? left : side === 'right' ? box.width - right - width : left + (room - width) / 2 + (look.room.middle ?? 0));
   const isText = isWord(value), seen = seenOf(content, box.height, looks), y = box.y + topOf(look, box.height, seen.height);
   const spread = isSpread(look.vertical) ? roomBetween(content, box.height) : 0, top = spread ? box.y : y;
   return {

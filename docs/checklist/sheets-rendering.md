@@ -43,8 +43,12 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - **Column widths on paper.** Excel counts widths in digits of the default font on the screen, whole pixels, and prints as many digits of
   whole dots of a printer: a default column in Calibri 11 is 0.72 in on paper. In LibreOffice a digit takes whole twips, and a column without a
   width is 5 pixels wider than its digits: 0.67 in, or 0.69 in from an xls. The comparison uses LibreOffice's (`asInLibreOffice`)
-- **Row heights on paper.** Excel's rows shrink with the default font, by 3 % in Calibri 11 and Arial 10. LibreOffice's are those of the file,
+- **Row heights on paper.** Excel's rows are whole dots of the printer (600 to the inch), once at 100 % and again in the size they are printed in. How high
+  the usual row is depends on the default font: 3 % lower than on the screen in Calibri 11 and Arial 10, 9 % higher in Comic Sans MS 10. `excel-lines.ts` has what
+  Excel 2021 made of 44 fonts, asked with `tools/office/lines.ts`. LibreOffice's are those of the file,
   in xlsx cut to whole pixels if they were not set by hand (16 pt are 15.75). The comparison uses these too
+- **Where a sheet begins on paper.** Excel puts it 5.5 dots to the right of the margin and 4.5 below it, however large it is printed, and 3.2 dots before the middle
+  if it is centered. It keeps 10 dots of each page free for the lines at the edges: that follows from the scales it saved in 1,733 sheets fitted to one page
 - **Text at the bottom of a cell** is 1 pt higher in LibreOffice. In 96 thumbnails by Excel it is where it is here
 - **Letters in cells** do not move closer to each other in Excel and are never joined: in 154 thumbnails that it wrote as WMF each has the same advance whatever
   follows it. LibreOffice does both, and so do we for OpenDocument files

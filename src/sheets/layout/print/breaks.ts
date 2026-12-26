@@ -74,22 +74,30 @@ const atMost = (count: number, list: Iterable<unknown>): boolean => {
   return true;
 };
 
-// The largest whole percentage at which everything takes no more pages than asked for. It never enlarges.
-export function fittingScale(
-  areas: readonly Area[], roomAt: (scale: number) => Room, { fitWidth = 0, fitHeight = 0 }: Pick<PageSetup, 'fitWidth' | 'fitHeight'>,
-): number {
-  const fits = (percent: number): boolean => areas.every((area) => {
-    const room = roomAt(percent / 100), scale = (percent / 100) * SPARE;
+// What is to be printed, and the room for it on a page.
+export interface Printed {
+  readonly areas: readonly Area[];
+  roomAt(scale: number): Room;
+}
+
+// The largest whole percentage at which everything takes no more pages than asked for. It never enlarges. `printedAt` is for
+// rows and columns that are a little longer or shorter in one size than in another.
+export function fittingScale(printed: Printed, { fitWidth = 0, fitHeight = 0 }: Pick<PageSetup, 'fitWidth' | 'fitHeight'>, printedAt?: (scale: number) => Printed): number {
+  const fits = (percent: number, { areas, roomAt } = printed): boolean => areas.every((area) => {
+    const room = roomAt(percent / 100), scale = (percent / 100) * (printedAt ? 1 : SPARE);
     return (!fitWidth || atMost(fitWidth, across(area, room, scale, false))) && (!fitHeight || atMost(fitHeight, down(area, room, scale, false)));
   });
   let low = 10, high = 100;
-  if (fits(high)) return 1;
+  if (fits(high)) low = high;
   while (low < high - 1) {
     const middle = (low + high) >> 1;
     if (fits(middle)) low = middle;
     else high = middle;
   }
-  return low / 100;
+  if (!printedAt) return low / 100;
+  let percent = Math.min(100, low + 1);
+  while (percent > 10 && !fits(percent, printedAt(percent / 100))) percent--;
+  return percent / 100;
 }
 
 // Which pages have something on them. Whole rows and columns of pages without anything are left out first.

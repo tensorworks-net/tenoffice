@@ -55,6 +55,10 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
 - **How far we are from Office itself**: `samples.ts <dir> --only real --edited 30 --seed 1` picks harmless documents of the corpus, `check.ps1 -Pdf` has
   Office save a PDF of each, `node tools/reference/office.ts <directory of the PDFs>` lays these out as references on the server, and
   `./dev small node tools/compare/run.ts slides --office` (or `word`, `sheets`) measures us against them, with a list of the worst. Take other seeds for more.
+  Excel lays sheets out on the papers that its printer has. The one used here had no A4, so `tools/compare/ours.ts` (`onItsPapers`) does with our pages what Excel
+  did with its own; with another printer that must be asked again.
+- `tools/office/lines.ts` makes workbooks in all fonts, `tools/office/rows.ps1` lets Excel measure and print them, and `lines.ts read` turns that into the tables of
+  `src/sheets/layout/excel-lines.ts`.
 - **What Excel calculates**: `test/office/formulas.json` has formulas with Excel's answers, and `test/formulas-excel.test.ts` holds us to them. For new
   ones: `test/formulas-random.corpus.ts --ask <dir>` writes workbooks, `tools/office/calculate.ps1` has Excel calculate them, `--answers <dir>`
   (same `--each`, with `--errors`) compares, `--record` keeps what agrees. Count with a seed that nobody has corrected anything by. `calculate.ps1`

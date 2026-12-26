@@ -12,6 +12,7 @@ import type { Font } from '../../core/paint/scene.ts';
 import { pixels, fromPixels } from '../../core/units.ts';
 import type { CellFont, Workbook } from '../model.ts';
 import { NORMAL } from '../format.ts';
+import { EXTRA_DIGITS, PAPER_LINES, PAPER_POINTS, SAME_FONTS, SCREEN_LINES, SCREEN_PIXELS } from './excel-lines.ts';
 import { memoize } from './memo.ts';
 
 export const PIXEL = pixels(1);
@@ -43,7 +44,7 @@ export interface Digit {
   readonly exact?: boolean;                // widths are lengths, and not whole pixels
 }
 
-const DOT = 72 / 600;
+export const DOT = 72 / 600;               // of a printer
 const dotsOf = (length: number): number => Math.round(length / DOT);
 
 export function digitOf(fonts: Fonts, font: Font): Digit {
@@ -99,22 +100,14 @@ export interface LineSize {
   readonly height: number;
 }
 
-// Lines whose height in Excel is not what the font's measures come to: the common old fonts have a table of heights fitted
-// to pixels by hand (VDMX). By the font's size in pixels: how many a row with one line has, for regular and for bold text.
-// From the heights of rows that Excel measured itself in thousands of files.
-const LINES: Readonly<Record<string, Readonly<Record<number, readonly [number, number]>>>> = {
-  Arial: {
-    11: [15, 15], 15: [19, 20], 16: [20, 21], 17: [22, 22], 19: [24, 24], 20: [26, 26], 21: [27, 27], 24: [31, 31], 27: [34, 35],
-    29: [36, 37], 32: [40, 40], 37: [46, 47], 48: [59, 60],
-  },
-  'Times New Roman': { 13: [17, 18], 15: [19, 19], 16: [21, 21], 19: [25, 26], 21: [27, 27], 24: [31, 31], 27: [36, 35], 32: [40, 40] },
-  'Arial Narrow': { 15: [22, 22], 16: [21, 21], 19: [24, 24], 21: [27, 27] },
-  'Comic Sans MS': { 13: [20, 22], 15: [23, 24], 19: [28, 30], 27: [42, 42], 32: [50, 50] },
-  Tahoma: { 13: [17, 17], 15: [19, 19], 19: [24, 24], 21: [26, 26], 24: [30, 30] },
-  Verdana: { 16: [20, 20], 32: [39, 39] },
-  SimSun: { 15: [18, 18], 16: [19, 19] }, '宋体': { 15: [18, 18], 16: [19, 19] },
-  'MS PGothic': { 15: [18, 18] }, 'ＭＳ Ｐゴシック': { 15: [18, 18] },
-};
+// Where that is not what the font's measures come to: in fonts that were asked for in Excel itself.
+function fittedLine({ family, bold }: Font, em: number): number | undefined {
+  const [regular, heavy = regular] = entryOf(SCREEN_LINES, entryOf(SAME_FONTS, family) ?? family)?.split(' ') ?? [], digits = bold ? heavy : regular;
+  const next = SCREEN_PIXELS.findIndex((pixels) => pixels >= em), more = (i: number): number => EXTRA_DIGITS.indexOf(digits![i]!);
+  if (!digits || next < 0 || em < SCREEN_PIXELS[0]) return undefined;
+  const above = SCREEN_PIXELS[next]!, below = SCREEN_PIXELS[next - 1] ?? above;
+  return em + (above === em ? more(next) : Math.round(more(next - 1) + ((more(next) - more(next - 1)) * (em - below)) / (above - below)));
+}
 
 // `text`: what is in the line, or in the part of it that has the font.
 export type LineSizes = (fonts: Fonts, font: Font, text?: string) => LineSize;
@@ -141,10 +134,14 @@ function reach(fonts: Fonts, font: Font, em: number): { readonly up: number; rea
 // A line of text in a cell, with the room Excel leaves above and below it. As many of these as there are lines make the
 // automatic height of a row.
 export const lineSize = remembered((fonts, font, size) => {
-  const em = Math.round(size), { up, down } = reach(fonts, font, em), below = down + 1;
-  const height = entryOf(LINES, font.family)?.[em]?.[font.bold ? 1 : 0] ?? up + below + (em > 30 ? 2 : 1);
-  return { ascent: pixels(height - below), height: pixels(height) };
+  const em = Math.round(size), rule = ruleOnScreen(fonts, font, em), height = fittedLine(font, em) ?? rule.height;
+  return { ascent: pixels(height - rule.below), height: pixels(height) };
 });
+// What the font's measures come to, in pixels.
+export function ruleOnScreen(fonts: Fonts, font: Font, em: number): { readonly height: number; readonly below: number } {
+  const { up, down } = reach(fonts, font, em), below = down + 1;
+  return { height: up + below + (em < 10 ? 0 : em <= 30 ? 1 : em < 56 ? 2 : 3), below };
+}
 
 // The same in LibreOffice: only what the letters take, without a gap that the font asks for, in pixels that are a little smaller.
 // Fonts that stand in for others count with what they have themselves.
@@ -161,8 +158,14 @@ const OPEN_PIXEL = 0.7467;                 // points, measured
 export interface Paper {
   readonly rows: number;
   readonly columns: number;
+  readonly printer?: number;               // Excel's: how large the sheet is on it, for what goes by its dots, which do not grow with the sheet
 }
 export const SCREEN: Paper = { rows: 1, columns: 1 };
+
+// A length of the sheet on paper, before the sheet is made larger or smaller. Excel's rows and columns are whole dots of the
+// printer, and then again so in the size they are printed in (all of 232 rows in 60 workbooks).
+export const printed = (length: number, share: number, scale: number | undefined): number =>
+  (scale === undefined ? length * share : (Math.round(Math.round((length * share) / DOT + 1e-6) * scale + 1e-6) * DOT) / scale);
 
 // As the default font has other widths on a printer than on Excel's screen it has other heights, and all rows follow: with
 // Calibri 11 one of 15 points takes 14.52. This too is in the scales of files that are fitted to a page's height, and in
@@ -172,10 +175,30 @@ export const paperOf = ({ styles, columnUnit }: Pick<Workbook, 'styles' | 'colum
   (columnUnit ? SCREEN : paperOfExcel(styles, fonts));
 
 const paperOfExcel = memoize((styles: Workbook['styles'], fonts: Fonts): Paper => {
-  const font = normalFont({ styles }), size = dotsOf(font.size) * DOT, { ascent, descent, lineGap } = fonts.metrics({ ...font, size });
-  const line = dotsOf(ascent) + dotsOf(descent) + Math.floor(lineGap / DOT) + dotsOf(1);
-  return { rows: (line * DOT) / lineSize(fonts, font).height, columns: 1 };
+  const font = normalFont({ styles }), size = dotsOf(font.size), nearest = PAPER_POINTS.findIndex((points) => points + 0.5 > font.size), i = nearest < 0 ? PAPER_POINTS.length - 1 : nearest;
+  const known = entryOf(PAPER_LINES, entryOf(SAME_FONTS, font.family) ?? font.family)?.[i];
+  const line = known === undefined ? ruleOnPaper(fonts, font) : Math.round(((known - AROUND) * size) / dotsOf(PAPER_POINTS[i]!)) + AROUND;
+  return { rows: (Math.trunc((100 * line) / Math.round(lineSize(fonts, font).height / PIXEL)) / 100) * (DOT / PIXEL), columns: 1, printer: 1 }; // that Excel counts in hundredths
 });
+// In dots.
+const AROUND = dotsOf(1);                  // above and below the letters
+export function ruleOnPaper(fonts: Fonts, font: Font): number {
+  const { ascent, descent, lineGap } = fonts.metrics({ ...font, size: dotsOf(font.size) * DOT });
+  return dotsOf(ascent) + dotsOf(descent) + Math.floor(lineGap / DOT) + AROUND;
+}
+
+// Where Excel begins with a sheet on paper, however large it is printed: the middle of the line at its edge, from the margins,
+// or from where it would be exactly in the middle between them.
+export const PRINTED_AT = { x: 5.5 * DOT, y: 4.5 * DOT } as const, PRINTED_IN_MIDDLE = -3.2 * DOT;
+
+// What it keeps free of a page for the lines at the edges (from the scales that Excel saved for 1,733 sheets on one page each).
+export const EDGES = 10 * DOT;
+// The room beside text there, as on the screen a quarter of a digit, but in whole dots. All to a tenth of a dot on the left in 60
+// workbooks with other fonts, each in three sizes; on the right and in the middle it goes with how Excel rounds letters.
+export function printedRoom({ pixels, points }: Digit, scale: number): { readonly before: number; readonly after: number; readonly middle: number } {
+  const dot = DOT / scale, quarter = Math.ceil((pixels * points) / dot / 4 - 1e-6);
+  return { before: (quarter + 3.5) * dot, after: (quarter + 4.5) * dot, middle: 3.7 * dot };
+}
 
 // So many whole units.
 export const cut = (points: number, unit: number): number => Math.trunc(points / unit + 1e-6) * unit;

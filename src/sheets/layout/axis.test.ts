@@ -24,7 +24,7 @@ test('gives no hidden line for a place, unless all are', () => {
 test('is scaled with what was measured', () => {
   const axis = some();
   axis.resize(700, 25);
-  const twice = axis.scaled(2);
+  const twice = axis.mapped((size) => 2 * size);
   expect([20, 699, 701, 1000].map((index) => twice.start(index))).toEqual([20, 699, 701, 1000].map((index) => 2 * axis.start(index)));
   expect([15, 700].map((index) => twice.size(index))).toEqual([0, 50]);
   expect(axis.size(700)).toBe(25);

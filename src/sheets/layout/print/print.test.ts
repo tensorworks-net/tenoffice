@@ -7,6 +7,7 @@ import { breakAxis } from './breaks.ts';
 import { parseHeader } from './header-footer.ts';
 import { livePage } from './live.ts';
 import { pages } from './pages.ts';
+import { layoutOf } from './plan.ts';
 import { type Paper, SCREEN } from '../sizes.ts';
 import type { Fonts } from '../../../core/fonts/fonts.ts';
 import type { Field, Scene, Tag } from '../../../core/paint/scene.ts';
@@ -46,6 +47,30 @@ test('what is printed is stretched with the paper: cells, lines of text, drawing
   const heights = (scene: typeof one) => textsIn(scene!).map(({ y }) => y - MARGINS.top);
   expect(heights(two)).toEqual(heights(one).map((y) => expect.closeTo(y / 2, 1)));
   expect(fillsIn(two!)[0]!.box).toMatchObject({ width: expect.closeTo(20 * (5.52 / 7 / 0.75)), height: 10 });
+});
+
+test('Excel begins a little beside the margins, and what is beside text does not grow with the sheet', () => {
+  const at = (scale: number) => {
+    const xs: number[] = [], [page] = print({ cells: { A1: 'a' }, page: { scale } }, {}, { ...SCREEN, printer: 1 });
+    const walk = (scene: Scene, [a, , , , x]: readonly number[]): void => { for (const item of scene) {
+      if (item.type === 'group') { const [b = 1, , , , more = 0] = item.transform ?? []; walk(item.items, [a! * b, 0, 0, 0, x! + a! * more]); } else if (item.type === 'text') xs.push(x! + a! * item.x);
+    } };
+    walk(page!.scene, [1, 0, 0, 0, 0]);
+    return xs[0]!;
+  };
+  const beside = (scale: number): number => (at(scale) - MARGINS.left) / (72 / 600);
+  expect(beside(1)).toBeCloseTo(Math.round(beside(1))); // 5.5 dots to the line, 3.5 to the room, and whole ones
+  expect(beside(1) - beside(0.5)).toBeGreaterThan(3);
+  expect(beside(1) - beside(0.5)).toBeLessThan(beside(1) / 2);
+});
+
+test('Excel fits a sheet to its page in whole dots, and keeps ten of them for the lines at the edges', () => {
+  const dot = 72 / 600, page = (width: number) => ({ width: width + 20, height: 1000, fitWidth: 1, fitHeight: 1, margins: MARGINS });
+  const at = (width: number, paper: Paper): number => layoutOf(workbookOf({ cells: { A1: 1, D1: 1 }, page: page(width) }), 0, { ...environment, paper }).scale;
+  const book = workbookOf({ cells: { A1: 1 } }), whole = 4 * Math.round(geometryOf(book, book.sheets[0]!, environment.fonts).columns.end(0) / dot) * dot;
+  expect(at(whole + 10 * dot, { ...SCREEN, printer: 1 })).toBe(1);
+  expect(at(whole + 8 * dot, { ...SCREEN, printer: 1 })).toBe(0.99);
+  expect(at(whole / 2 + 12 * dot, { ...SCREEN, printer: 1 })).toBe(0.5); // each column is half a dot longer than half of it
 });
 
 test('all columns on one page', () => {

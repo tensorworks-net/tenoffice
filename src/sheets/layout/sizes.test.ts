@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
-import { columnPixels, columnWidth, digitIn, digitOf, digitOfUnit, lineSize, paperOf, pointsToWidth, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { columnPixels, columnWidth, digitIn, digitOf, digitOfUnit, lineSize, paperOf, pointsToWidth, printedRoom, usualColumnPixels, widthToPoints } from './sizes.ts';
 import { workbookOf } from './testing.ts';
 
 // Calibri as it is, for the numbers everybody knows from Excel.
@@ -38,6 +38,14 @@ test('rows are as high as Excel makes them for Calibri', () => {
   expect(heights).toEqual([12.75, 15, 15.75, 18.75, 21, 23.25, 26.25, 28.5, 31.5, 33.75, 36]);
 });
 
+test('fonts whose heights are fitted by hand have those that Excel gives them, and between two sizes what is between', () => {
+  const height = (family: string, size: number, bold = false) => lineSize(calibri, { family, size, ...(bold && { bold }) }).height;
+  expect([8, 10, 12, 18].map((size) => height('Verdana', size))).toEqual([10.5, 12.75, 15, 22.5]);
+  expect([height('Times New Roman', 11), height('Times New Roman', 18, true), height('宋体', 11)]).toEqual([15, 22.5, 13.5]);
+  expect(height('Trebuchet MS', 10.5)).toBeGreaterThanOrEqual(height('Trebuchet MS', 10));
+  expect(height('Trebuchet MS', 10.5)).toBeLessThanOrEqual(height('Trebuchet MS', 11));
+});
+
 test('on paper a digit takes whole dots of a printer, and columns are wider in proportion', () => {
   const digit = digitOf(calibri, { family: 'Calibri', size: 11 });
   expect(widthToPoints(9.140625, digit)).toBeCloseTo((64 / 7) * 47 * (72 / 600));
@@ -48,6 +56,20 @@ test('on paper Excel makes rows lower', () => {
   const styles = { Normal: { format: { font: { font: { latin: 'Calibri' }, size: 11 } } } };
   expect(15 * paperOf({ styles }, calibri).rows).toBeCloseTo(121 * (72 / 600));
   expect(paperOf({ styles, columnUnit: 5 }, calibri)).toEqual({ rows: 1, columns: 1 });
+});
+
+test('a row on paper is as high as Excel prints it in that default font', () => { // in dots
+  const rowIn = (latin: string, size: number): number => {
+    const styles = { Normal: { format: { font: { font: { latin }, size } } } };
+    return Math.round((paperOf({ styles }, calibri).rows * lineSize(calibri, { family: latin, size }).height) / (72 / 600));
+  };
+  expect([rowIn('Aptos Narrow', 11), rowIn('Aptos Narrow', 12), rowIn('Comic Sans MS', 10), rowIn('Courier New', 12)]).toEqual([127, 137, 133, 115]);
+  expect(rowIn('Comic Sans MS', 20)).toBe(Math.round((159 - 8) * 1.67) + 8);
+});
+
+test('the room beside text on paper is a quarter of a digit in whole dots, and what does not grow with the sheet', () => {
+  const digit = digitOf(calibri, { family: 'Calibri', size: 11 }), dots = (scale: number) => Object.values(printedRoom(digit, scale)).map((length) => Math.round((length * scale * 600) / 7.2) / 10);
+  expect([1, 0.5, 1.5].map(dots)).toEqual([[15.5, 16.5, 3.7], [9.5, 10.5, 3.7], [21.5, 22.5, 3.7]]);
 });
 
 test('the same baseline whether a font has its room as a gap or in its ascent', () => {

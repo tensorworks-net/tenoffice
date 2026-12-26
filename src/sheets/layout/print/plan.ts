@@ -8,7 +8,7 @@ import type { SheetEnvironment } from '../environment.ts';
 import { geometryOf, onPaper, type SheetGeometry } from '../geometry.ts';
 import { type HeadingSizes, headingSizes } from '../headings.ts';
 import { measureRows } from '../heights.ts';
-import { paperOf, SCREEN } from '../sizes.ts';
+import { EDGES, paperOf, printed, SCREEN } from '../sizes.ts';
 import { type Area, fittingScale, type PageCells, pagesOfArea, type Room } from './breaks.ts';
 import { printsEmptyPages, SheetContents } from './contents.ts';
 import { isEndless, type PageSize, pageSize, printAreas, printTitles, withEnd } from './setup.ts';
@@ -22,6 +22,7 @@ export interface PageLayout {
   readonly geometry: SheetGeometry;        // on paper
   readonly heads: HeadingSizes;            // if they are printed
   readonly room: Room;                     // inside of the margins
+  readonly environment: PrintEnvironment;  // which knows the scale, if it is a printer of Excel's
 }
 
 // `paper` as `pages` has it, unless the environment says something else.
@@ -29,7 +30,21 @@ export const forPaper = (workbook: Workbook, given: SheetEnvironment): PrintEnvi
 
 const MOST_EMPTY = 10_000;                 // pages, to print empty ones among them: one cell at the end of a sheet makes millions
 
-export function layoutOf(workbook: Workbook, index: number, environment: PrintEnvironment): PageLayout {
+export function layoutOf(workbook: Workbook, index: number, given: PrintEnvironment): PageLayout {
+  const { page = {} } = workbook.sheets[index]!, isFitted = page.fitWidth !== undefined || page.fitHeight !== undefined;
+  const at = (scale: number) => { // rows and columns are whole dots of the printer in the size they are printed in
+    const { paper } = given;
+    return planOf(workbook, index, isFitted, paper.printer === undefined ? given : { ...given, paper: { ...paper, printer: scale } });
+  };
+  if (!isFitted) {
+    const scale = Math.min(4, Math.max(0.1, page.scale || 1)); // files say 0 for nothing
+    return at(scale).laidOut(scale);
+  }
+  const plan = at(1), isExcels = given.paper.printer !== undefined, scale = fittingScale(plan, page, isExcels ? at : undefined);
+  return (isExcels ? at(scale) : plan).laidOut(scale);
+}
+
+function planOf(workbook: Workbook, index: number, isFitted: boolean, environment: PrintEnvironment) {
   const sheet = workbook.sheets[index]!, { page = {}, grid: { used } } = sheet, paper = pageSize(page, environment.locale), { width, height } = paper;
   const chosen = printAreas(workbook, sheet), titles = printTitles(workbook, sheet), rows = new PrintedRows(workbook, index, environment), { geometry } = rows;
   const emptyPages = printsEmptyPages(workbook, environment);
@@ -44,25 +59,30 @@ export function layoutOf(workbook: Workbook, index: number, environment: PrintEn
   // Headings take a little of the room, in proportion.
   const { width: beside, height: above } = headingSizes(workbook, environment.fonts, maxOf(ranges.map(({ bottom }) => bottom), 0));
   const heads = page.headings ? { width: beside, height: above * environment.paper.rows } : { width: 0, height: 0 };
-  const isFitted = page.fitWidth !== undefined || page.fitHeight !== undefined, shrinks = isFitted && workbook.dialect === 'opendocument';
+  const shrinks = isFitted && workbook.dialect === 'opendocument';
   const marginsAt = (scale: number): PageSize['margins'] => (shrinks ? withSmallerHeader(paper.margins, page, scale) : paper.margins);
   const innerAt = (scale: number): Room => {
     const { left, right, top, bottom } = marginsAt(scale);
     return { width: Math.max(1, width - left - right), height: Math.max(1, height - top - bottom) };
   };
-  const roomAt = (scale: number): Room => ({ width: innerAt(scale).width - heads.width * scale, height: innerAt(scale).height - heads.height * scale });
+  const edges = environment.paper.printer === undefined ? 0 : EDGES;
+  const roomAt = (scale: number): Room => {
+    const { width, height } = innerAt(scale);
+    return { width: width - heads.width * scale - edges, height: height - heads.height * scale - edges };
+  };
   const breaks = { rows: page.rowBreaks ?? [], columns: page.columnBreaks ?? [] };
   const areas = ranges.map((range): Area => ({ rows: geometry.rows, columns: geometry.columns, range, titles, breaks, reach: (place) => { rows.reach(range.top, place); } }));
-  const scale = isFitted ? fittingScale(areas, roomAt, page) : Math.min(4, Math.max(0.1, page.scale || 1)); // files say 0 for nothing
 
-  const { rows: down, columns: across } = geometry, room = roomAt(scale);
-  const isLong = ({ bottom, right }: CellRange): boolean => (down.end(bottom) / room.height) * (across.end(right) / room.width) * scale ** 2 > MOST_EMPTY;
-  const shown = !emptyPages || ranges.some(isLong) ? contents : undefined;
-
-  function* cells(): Generator<PageCells> {
-    for (const area of areas) yield* pagesOfArea(area, room, scale, isFitted, page.order, shown);
+  function laidOut(scale: number): PageLayout {
+    const { rows: down, columns: across } = geometry, room = roomAt(scale);
+    const isLong = ({ bottom, right }: CellRange): boolean => (down.end(bottom) / room.height) * (across.end(right) / room.width) * scale ** 2 > MOST_EMPTY;
+    const shown = !emptyPages || ranges.some(isLong) ? contents : undefined;
+    function* cells(): Generator<PageCells> {
+      for (const area of areas) yield* pagesOfArea(area, room, scale, isFitted, page.order, shown);
+    }
+    return { cells: { [Symbol.iterator]: cells }, size: { ...paper, margins: marginsAt(scale) }, scale, geometry, heads, room: innerAt(scale), environment };
   }
-  return { cells: { [Symbol.iterator]: cells }, size: { ...paper, margins: marginsAt(scale) }, scale, geometry, heads, room: innerAt(scale) };
+  return { areas, roomAt, laidOut };
 }
 
 // In an OpenDocument the header and the footer have areas of their own, which are fitted together with the cells.
@@ -82,6 +102,7 @@ export class PrintedRows {
   readonly geometry: SheetGeometry;
   last = 0;                                // that is printed
   readonly #screen: SheetGeometry;
+  readonly #paper: PrintEnvironment['paper'];
   readonly #measure: (top: number, bottom: number) => void;
   readonly #held: readonly (readonly [from: number, to: number])[]; // the rows that drawings go across, which make their height
   readonly #next = new Map<number, number>(); // the first row that has not been measured, by where the area begins
@@ -90,6 +111,7 @@ export class PrintedRows {
     const { paper } = environment, onScreen = { ...environment, paper: SCREEN };
     this.#screen = geometryOf(workbook, workbook.sheets[index]!, environment.fonts);
     this.geometry = onPaper(this.#screen, paper);
+    this.#paper = paper;
     this.#measure = (top, bottom) => { measureRows(workbook, index, this.#screen, top, bottom, onScreen); };
     const { grid, drawings = [] } = workbook.sheets[index]!, rowOf = ({ cell }: CellPoint): number => parseCell(cell)?.row ?? 0;
     this.last = grid.used?.bottom ?? 0;
@@ -101,9 +123,9 @@ export class PrintedRows {
   }
 
   measure(top: number, bottom: number): void {
-    const { paper, rows } = this.geometry;
+    const { rows } = this.geometry;
     this.#measure(top, bottom);
-    if (rows !== this.#screen.rows) for (let row = top; row <= bottom; row++) rows.resize(row, this.#screen.rows.size(row) * paper!.rows);
+    if (rows !== this.#screen.rows) for (let row = top; row <= bottom; row++) rows.resize(row, printed(this.#screen.rows.size(row), this.#paper.rows, this.#paper.printer));
   }
 
   // Measures from one row on until a place on the paper is reached, and the drawings that begin above it end.
