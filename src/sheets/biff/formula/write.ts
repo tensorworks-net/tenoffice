@@ -8,8 +8,8 @@ import { scanPrefix, type SheetPrefix } from '../../refs.ts';
 import { isLatin } from '../../../core/ole/biff/text.ts';
 import { Writer } from '../../../core/ole/biff/bytes.ts';
 import {
-  argumentClass, CHOOSE, COMMAND, type FunctionInfo, functionByName, IF, resultClass, SUM, type TokenClass, USER_DEFINED,
-  VOLATILE,
+  argumentClass, CHOOSE, COMMAND, type FunctionInfo, functionByName, IF, isNewer, newerArgument, newerResult, resultClass, SUM, type TokenClass,
+  USER_DEFINED, VOLATILE,
 } from '../functions.ts';
 import { errorCode } from '../../../core/ole/biff/values.ts';
 import type { Cell } from './read.ts';
@@ -61,6 +61,7 @@ const BINARY: Readonly<Record<BinaryOperator, number>> = {
 const FIELD = 0x1d, TABLE = 0x19;           // what can come behind LIST
 const PARENTHESES = 0x15, MISSING = 0x16, TEXT = 0x17, LIST = 0x18, CONTROL = 0x19, ERROR = 0x1c, LOGICAL = 0x1d, INTEGER = 0x1e;
 const NUMBER = 0x1f;
+const PREFIXES = /^(?:_XL\w+\.)+/;
 const ARRAY = 0x20, FIXED_CALL = 0x21, CALL = 0x22, NAME = 0x23, REF = 0x24, MEMORY = 0x29, REF_ERROR = 0x2a, REF_NEAR = 0x2c;
 const OTHER_NAME = 0x39, REF_3D = 0x3a, REF_ERROR_3D = 0x3c;
 const AREA = 1;                            // added to a reference's token if it is to more than a cell
@@ -209,17 +210,21 @@ class FormulaWriter {
     const out = this.#out, info = this.#targets.number(node.name.toUpperCase()), { args } = node;
     const last = args.at(-1);
     if (!info || args.length < info.min || args.length > info.max) { // a name, given to a function that calls it
-      const kind = wanted === 'V' && array ? 'A' : wanted === 'R' ? (array ? 'A' : 'V') : wanted;
+      // Some have a number in another version of the format; the table with the numbers knows what they take.
+      const plain = node.name.toUpperCase().replace(PREFIXES, ''), known = isNewer(plain) ? undefined : functionByName(plain);
+      const numbered = known && known.number < COMMAND ? known : undefined;
+      const kind = given(numbered ? resultClass(plain) : newerResult(plain), wanted, array);
       this.#name(this.#targets.addIn(`${node.prefix ?? ''}${node.name}`), 'R');
-      for (const arg of args) this.#node(arg, 'R', array || kind === 'A');
+      args.forEach((arg, i) => {
+        const type = numbered ? argumentClass(numbered, i) : newerArgument(plain, i);
+        this.#node(arg, type, type === 'A' || array || kind === 'A');
+      });
       this.#spaces(behind(last) ?? node.inside, 4);
       this.#spaces(node.before);
       out.u8(CALL + CLASS[kind]).u8(args.length + 1).u16(USER_DEFINED);
       return;
     }
-    const gives = resultClass(info.name);
-    const kind: TokenClass = wanted === 'V' ? (array ? 'A' : 'V') : wanted === 'R'
-      ? (gives === 'R' ? 'R' : gives === 'A' || array ? 'A' : 'V') : 'A';
+    const kind = given(resultClass(info.name), wanted, array);
     const inArray = array || kind === 'A';
     const argument = (index: number): void => {
       const type = argumentClass(info, index);
@@ -367,7 +372,12 @@ function isVolatile(node: Node): boolean {
 }
 
 // Whether a number is one that this version of Excel knows.
-export const numberIn = (biff: 8 | 12, name: string): FunctionInfo | undefined => {
+export const numberIn = (biff: 8 | 12, name: string, isMacro = false): FunctionInfo | undefined => {
   const info = functionByName(name);
+  if (info && info.number >= COMMAND && !isMacro && isNewer(name)) return undefined; // FILTER is not the command here
   return info && (biff === 12 || info.number < 380 || info.number >= COMMAND) ? info : undefined;
 };
+
+// What a function is asked to give, by what it can and what is wanted where it stands.
+const given = (gives: TokenClass, wanted: TokenClass, array: boolean): TokenClass =>
+  (wanted === 'V' ? (array ? 'A' : 'V') : wanted === 'A' ? 'A' : gives === 'R' ? 'R' : gives === 'A' || array ? 'A' : 'V');

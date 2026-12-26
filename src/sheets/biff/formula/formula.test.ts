@@ -52,6 +52,22 @@ test('what a function does with a reference is in its token', () => {
   expect(hex('ABS(A1:A3)', { as: 'V', array: true })).toBe('650000020000c000c0611800');
 });
 
+// Wrong classes here give #VALUE! in Excel. These are its own tokens, but for the number of the name.
+test('newer functions, which are names, take and give what Excel says they do', () => {
+  const tokens = (text: string, options?: WriteFormulaOptions): string => [...write(text, 12, options).tokens].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+    .replace(/23.{6}00/g, 'name ').replace(/([246])5.{24}/g, (_, kind: string) => `${{ 2: 'R', 4: 'V', 6: 'A' }[kind]} `);
+  expect(tokens('UNICODE(A1:A3)')).toBe('name V 4202ff00');
+  expect(tokens('T.TEST(A1:A3,B1:B3,1,2)')).toBe('name A A 1e01001e02004205ff00');
+  expect(tokens('STDEV.S(A1:A3,B1:B3)')).toBe('name R R 4203ff00');
+  expect(tokens('SWITCH(A1:A3,B1:B3,C1:C3,D1:D3)')).toBe('name V V R V 4205ff00');
+  expect(tokens('XLOOKUP(A1:A3,B1:B3,C1:C3)')).toBe('name V R R 4204ff00');
+  expect(tokens('SUM(SORT(A1:A3))')).toBe('name A 6202ff0019100000');
+  expect(tokens('SUM(IFS(A1:A3,B1:B3))')).toBe('name V R 2203ff0019100000');
+  expect(tokens('SUMPRODUCT(COT(A1:A3))')).toBe('name A 6202ff004201e400');
+  // FILTER is a command of macro sheets too
+  expect(tokens('SUM(FILTER(A1:A3,A1:A3>1))')).toBe('name R A 1e01000d6203ff0019100000');
+});
+
 test('what is on the sheet of the cell has no sheet in front', () => {
   expect(hex('!$A$1', { as: 'R' })).toBe(hex('$A$1', { as: 'R' }));
 });

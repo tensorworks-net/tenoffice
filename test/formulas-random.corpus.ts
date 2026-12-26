@@ -8,6 +8,7 @@
 // tools/office/calculate.ps1 has them calculated there, and `--answers <directory>`, with asked.json beside them and the same `--each`, compares.
 // `--record <file>` adds what Excel gives to test/office/formulas.json, `--most` of each function: only where we give the same, for
 // formulas-excel.test.ts, which sees that it stays so. What differs is known only from here.
+// With `--ask`, `--format` can be xlsb, xls or ods too: what Excel makes of formulas written so. `--any` has also those that it cannot read.
 // `--list <file>`: these formulas, one a line, in place of those at random. `--each`: how many formulas in a workbook, of which Excel refuses the whole if it cannot read one.
 //
 // `--format`: what LibreOffice reads, which is how it gets the functions that it does not know by the names in xlsx. `--own` shows
@@ -29,7 +30,7 @@ import { ownWay } from './own-ways.ts';
 
 const { values: options } = parseArgs({ options: {
   count: { type: 'string', default: '20000' }, seed: { type: 'string', default: '1' }, function: { type: 'string' }, nested: { type: 'string', default: '0.2' },
-  examples: { type: 'string', default: '3' }, own: { type: 'boolean', default: false }, format: { type: 'string', default: 'xlsx' }, errors: { type: 'boolean', default: false }, json: { type: 'string' }, ask: { type: 'string' }, answers: { type: 'string' }, list: { type: 'string' }, record: { type: 'string' }, most: { type: 'string', default: '8' }, each: { type: 'string', default: '4000' },
+  examples: { type: 'string', default: '3' }, own: { type: 'boolean', default: false }, format: { type: 'string', default: 'xlsx' }, errors: { type: 'boolean', default: false }, json: { type: 'string' }, ask: { type: 'string' }, answers: { type: 'string' }, list: { type: 'string' }, record: { type: 'string' }, most: { type: 'string', default: '8' }, any: { type: 'boolean', default: false }, each: { type: 'string', default: '4000' },
 } });
 const count = Number(options.count), names = options.function ? options.function.toUpperCase().split(',') : [...FUNCTIONS.keys()];
 const roll = dice(Number(options.seed));
@@ -42,7 +43,7 @@ if (options.list) for (const formula of readFileSync(options.list, 'utf8').split
 for (let i = 0; !options.list && asked.size < count && i < count * 3; i++) {
   const nested = !options.function && roll(1000) < Number(options.nested) * 1000, name = names[i % names.length]!;
   const formula = nested ? formulaOf(roll) : callOf(name, roll);
-  if ((options.ask || options.answers) && !isReadable(formula)) continue; // nor would anybody get it into Excel
+  if ((options.ask || options.answers) && !!options.any && !isReadable(formula)) continue; // nor would anybody get it into Excel
   // A unit matrix as large as a date is too much for Excel, which then leaves the whole workbook half calculated.
   if (options.ask && /\bMUNIT\((?!\d{1,3}(?:\.\d+)?\))/.test(formula)) continue;
   asked.set(formula, { formula, name: nested ? '(nested)' : name });
@@ -99,7 +100,8 @@ const endless: string[] = [], refused: number[] = [];
 async function compareAll(piece: readonly Asked[]): Promise<void> {
   if (options.ask) {
     mkdirSync(options.ask, { recursive: true });
-    return writeFileSync(join(options.ask, `asked-${++asking}.xlsx`), await write(workbookOf(piece.map(({ formula }) => formula)), 'xlsx'));
+    const kind = options.format as 'xlsx';
+    return writeFileSync(join(options.ask, `asked-${++asking}.${kind}`), await write(workbookOf(piece.map(({ formula }) => formula)), kind));
   }
   const book = workbookOf(piece.map(({ formula }) => formula)), theirs = await theirsOf(book, piece.length < AT_ONCE / 2 ? 12 : 30);
   if (!theirs && options.answers) return void refused.push(asking); // or not finished: calculate.ps1 does not save those

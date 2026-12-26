@@ -43,7 +43,7 @@ type Table = FoundTable & { readonly sheetIndex: number };
 
 export interface LinkSource {
   readonly biff: 8 | 12;
-  readonly sheets: readonly Pick<Sheet, 'id' | 'name' | 'tables'>[];
+  readonly sheets: readonly Pick<Sheet, 'id' | 'name' | 'tables' | 'type'>[];
   readonly names: readonly LinkName[];
   readonly externals?: readonly ExternalBook[] | undefined;
   // What stands for a name that is no name, such as that of a field in a pivot table.
@@ -115,7 +115,7 @@ export class LinkRegistry {
         name: (node) => special?.(node.name) ?? this.#name(node, sheet),
         addIn: (name) => this.#function(name, sheet),
         number: (name) => {
-          const info = numberIn(biff, name.replace(PREFIX, ''));
+          const info = numberIn(biff, name.replace(PREFIX, ''), this.#source.sheets[sheet]?.type === 'macro');
           return info && (biff === 12 || (!isOf2007(info.number) && !isToolPak(info.number))) ? info : undefined;
         },
         table: (node, here) => this.#table(node, here, sheet),

@@ -5,6 +5,7 @@ import { resolveFormat } from '../../format.ts';
 import type { CellRange, Grid } from '../../grid.ts';
 import type { Cell, CellFont, CellFormat, CellValue, ColumnInfo, DataTable, RowInfo, Sheet, Workbook } from '../../model.ts';
 import { parseCell, parseRange } from '../../refs.ts';
+import { wholeArrays } from '../../whole-arrays.ts';
 import type { Writer } from '../../../core/ole/biff/bytes.ts';
 import { phoneticsOf } from '../../biff/phonetics.ts';
 import type { Tokens } from '../../biff/formula/write.ts';
@@ -51,7 +52,7 @@ export class CellWriter {
 
   constructor(target: CellTarget, { grid }: Pick<Sheet, 'grid'>, index: number) {
     this.#target = target;
-    this.#grid = grid;
+    this.#grid = wholeArrays(grid, { bottom: LAST_ROW, right: LAST_COLUMN }, () => target.losses.add('formulas'));
     this.#sheet = index;
     for (const [at, count, info] of grid.rows()) {
       for (let row = at; row < Math.min(at + count, LAST_ROW + 1); row++) this.#rows.set(row, info);

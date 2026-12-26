@@ -152,6 +152,39 @@ const COMMANDS = `
 808 HIDEALL.INKANNOTS
 `;
 
+// Those that have no number and go by their names, `_xlfn.STDEV.S`: what their arguments are, in the same letters. If it is said wrong,
+// the function gives #VALUE! as soon as Excel calculates. This is what Excel 2021 writes; all that are not here take references, as
+// functions of macros do.
+const NEWER = `
+V ACOT ACOTH ARABIC BASE CEILING.MATH CEILING.PRECISE ISO.CEILING COMBINA COT COTH CSC CSCH DECIMAL FLOOR.MATH FLOOR.PRECISE MUNIT SEC
+V SECH NUMBERVALUE UNICHAR UNICODE ENCODEURL DAYS ISOWEEKNUM PERMUTATIONA BETA.DIST BETA.INV BINOM.DIST BINOM.DIST.RANGE BINOM.INV
+V CHISQ.DIST CHISQ.DIST.RT CHISQ.INV CHISQ.INV.RT CONFIDENCE.NORM CONFIDENCE.T EXPON.DIST F.DIST F.DIST.RT F.INV F.INV.RT GAMMA GAMMA.DIST
+V GAMMA.INV GAMMALN.PRECISE GAUSS HYPGEOM.DIST LOGNORM.DIST LOGNORM.INV NEGBINOM.DIST NORM.DIST NORM.INV NORM.S.DIST NORM.S.INV PHI
+V POISSON.DIST T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T WEIBULL.DIST PDURATION RRI BITAND BITLSHIFT BITOR BITRSHIFT BITXOR SEQUENCE
+V RANDARRAY FILTERXML WEBSERVICE
+RV PERCENTILE.EXC PERCENTILE.INC PERCENTRANK.EXC PERCENTRANK.INC QUARTILE.EXC QUARTILE.INC Z.TEST
+A COVARIANCE.P COVARIANCE.S MODE.SNGL MODE.MULT CHISQ.TEST F.TEST
+VRV RANK.AVG RANK.EQ XMATCH
+RRVR NETWORKDAYS.INTL WORKDAY.INTL
+R(RV) MAXIFS MINIFS
+VRRV FORECAST.ETS FORECAST.ETS.CONFINT
+RRV FORECAST.ETS.SEASONALITY FORECAST.ETS.STAT
+VVR AGGREGATE
+RVR TEXTJOIN
+VA FORECAST.LINEAR
+AAV T.TEST
+VRRRV XLOOKUP
+RRA FILTER
+AAAV SORT
+A(AV) SORTBY
+AV UNIQUE
+VR IFNA
+(VR) IFS
+V(VR) SWITCH
+`;
+const NEWER_ARRAYS = new Set(['MUNIT', 'MODE.MULT', 'FILTER', 'SORT', 'SORTBY', 'UNIQUE', 'SEQUENCE', 'RANDARRAY']);
+const NEWER_REFERENCES = new Set(['XLOOKUP', 'IFS', 'SWITCH', 'LET']);
+
 // What an argument or a result is: a reference, a value or an array. Tokens say so in their numbers.
 export type TokenClass = 'R' | 'V' | 'A';
 
@@ -208,13 +241,26 @@ export function functionByName(name: string): FunctionInfo | undefined {
   return byName.get(name);
 }
 
-export function argumentClass({ classes }: FunctionInfo, index: number): TokenClass {
+export function argumentClass({ classes }: Pick<FunctionInfo, 'classes'>, index: number): TokenClass {
   const open = classes.indexOf('(');
   if (open < 0) return (classes[index] ?? classes.at(-1) ?? 'V') as TokenClass;
   if (index < open) return classes[index] as TokenClass;
   const again = classes.slice(open + 1, -1);
   return again[(index - open) % again.length] as TokenClass;
 }
+
+let newer: ReadonlyMap<string, string> | undefined;
+const newerClasses = (name: string): string | undefined => (newer ??= new Map(NEWER.trim().split('\n').flatMap((line) => {
+  const [classes = '', ...names] = line.split(' ');
+  return names.map((one) => [one, classes] as const);
+}))).get(name);
+
+// FILTER and SORT are commands of macro sheets too, with other arguments.
+export const isNewer = (name: string): boolean => newerClasses(name) !== undefined;
+
+// A function without a number: what its arguments are, and what it gives.
+export const newerArgument = (name: string, index: number): TokenClass => argumentClass({ classes: newerClasses(name) ?? 'R' }, index);
+export const newerResult = (name: string): TokenClass => (NEWER_ARRAYS.has(name) ? 'A' : isNewer(name) && !NEWER_REFERENCES.has(name) ? 'V' : 'R');
 
 // Excel 97 knows no functions from 380 on: to it those of the Analysis ToolPak (384 to 476) are in an add-in, and those
 // that came with Excel 2007 are names that begin with '_xlfn.'.

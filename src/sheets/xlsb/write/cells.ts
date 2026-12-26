@@ -1,8 +1,9 @@
 // The cells of a sheet with its rows, as records.
 import { isRichText, plainText } from '../../../core/text/text.ts';
-import type { CellRange } from '../../grid.ts';
+import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../../grid.ts';
 import type { Cell, CellValue, DataTable, RowInfo } from '../../model.ts';
 import { parseCell, parseRange } from '../../refs.ts';
+import { wholeArrays } from '../../whole-arrays.ts';
 import { LONGEST_TEXT, marksOf, type CellSource } from '../../xlsx/cells.ts';
 import { writeFormula as fileFormula } from '../../xlsx/formula.ts';
 import type { Writer } from '../../../core/ole/biff/bytes.ts';
@@ -45,7 +46,7 @@ class CellWriter {
   }
 
   write(): void {
-    const { grid } = this.#source, stretches = grid.rows();
+    const grid = wholeArrays(this.#source.grid, { bottom: MAX_ROWS - 1, right: MAX_COLUMNS - 1 }, () => void this.#failed++), stretches = grid.rows();
     let stretch = stretches.next(), next = 0;                  // rows before it have been written
     // Rows up to one that has cells, which may say something of themselves too.
     const writeRow = (row: number, cells: readonly Entry[]): void => {
