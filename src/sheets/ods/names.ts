@@ -13,7 +13,9 @@ import { movedFormula, toOpenFormula, type FormulaPlace } from './formulas.ts';
 export const AREA = '_xlnm.Print_Area', TITLES = '_xlnm.Print_Titles';
 const FIRST = { row: 0, column: 0 };
 // The same once more, for programs that read names only
-const DOUBLED = /^(Excel_BuiltIn_|_xlnm\.)?(Print_Area|Print_Titles|_?FilterDatabase)$|^(Excel_BuiltIn_|_xlnm\.)/i;
+const DOUBLED = /^_?FilterDatabase$|^(?:Excel_BuiltIn_|_xlnm\.)/i;
+// What Excel writes of a sheet instead of the attributes
+const PRINTED = /^Print_(?:Area|Titles)$/i;
 
 export function readNames(parent: XmlElement | undefined, books: Books, sheet?: Pick<Sheet, 'id' | 'name'>): DefinedName[] {
   return [...elements(child(parent, 'table:named-expressions'))].flatMap((element): DefinedName[] => {
@@ -25,7 +27,8 @@ export function readNames(parent: XmlElement | undefined, books: Books, sheet?: 
       : element.name === 'table:named-expression' ? inName(books.formula(attributes['table:expression'] ?? '')) : undefined;
     if (formula === undefined) return [];
     const uses = usable && usable !== 'none' && usable !== 'hidden' ? { extra: serialize(xml('table:named-range', { 'table:range-usable-as': usable })) } : {};
-    return [{ name, formula: movedFormula(formula, base, FIRST), ...(sheet && { sheet: sheet.id }), ...((attributes['loext:hidden'] === 'true' || usable?.includes('hidden')) && { hidden: true }), ...uses }];
+    const isPrinted = sheet !== undefined && PRINTED.test(name), shown = isPrinted ? formula.replace(/^\(([^()]*)\)$/, '$1') : formula;
+    return [{ name: isPrinted ? `_xlnm.${name}` : name, formula: movedFormula(shown, base, FIRST), ...(sheet && { sheet: sheet.id }), ...((attributes['loext:hidden'] === 'true' || usable?.includes('hidden')) && { hidden: true }), ...uses }];
   });
 }
 

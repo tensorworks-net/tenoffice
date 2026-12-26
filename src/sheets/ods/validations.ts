@@ -34,9 +34,11 @@ export function readValidationCondition(source: string | undefined): Condition {
 
 // '"a";"b"' is one text with commas for Excel; anything else is a formula
 function listOf(inner: string): string {
-  const items = inner.match(/"(?:[^"]|"")*"/g);
-  if (!items || inner.replace(/"(?:[^"]|"")*"/g, '').replace(/[;\s]/g, '')) return readFormula(inner);
-  return `"${items.map((item) => item.slice(1, -1)).join(',')}"`;
+  const isList = !inner.replace(/"(?:[^"]|"")*"/g, '').replace(/[;\s]/g, '');
+  // Excel does not double all quotes in an item, and then takes the file for damaged
+  const items = isList ? inner.match(/"(?:[^"]|"")*"/g) : /^"[^&(]*"$/.test(inner) ? inner.split(';').map((item) => item.trim()) : undefined;
+  if (!items) return readFormula(inner);
+  return `"${items.map((item) => item.slice(1, -1).replace(/"+/g, (quotes) => quotes + (quotes.length % 2 ? '"' : ''))).join(',')}"`;
 }
 
 const message = (element: XmlElement | undefined): string | undefined => { const lines = [...elements(element, 'text:p')].map(textContent); return lines.length ? lines.join('\n') : undefined; };

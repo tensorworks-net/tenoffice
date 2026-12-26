@@ -91,9 +91,15 @@ export class FormatReader {
     return Object.keys(change).length ? internFormat(change) : undefined;
   }
 
+  // A style that is based on none is based on the default style, for LibreOffice and Excel alike. Excel never says so.
+  #chain(style: OdfStyle | undefined): readonly OdfStyle[] {
+    const chain = this.#styles.chain(style);
+    return !chain.length || chain[0]!.name === DEFAULT ? chain : [...this.#styles.chain(this.#styles.find(FAMILY, DEFAULT)), ...chain];
+  }
+
   // All that a style says, with those it is based on. LibreOffice takes only the font from the default of the family, and says
   // there of cells what is not so.
-  #full = (style: OdfStyle | undefined): CellFormat => this.#said(this.#styles.chain(style), child(this.#styles.default(FAMILY), TEXT));
+  #full = (style: OdfStyle | undefined): CellFormat => this.#said(this.#chain(style), child(this.#styles.default(FAMILY), TEXT));
 
   #said(chain: readonly OdfStyle[], usual?: XmlElement): CellFormat {
     const merged = (properties: string): XmlElement | undefined => {

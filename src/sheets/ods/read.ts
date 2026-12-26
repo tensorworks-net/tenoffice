@@ -22,7 +22,7 @@ import type { CalculationSettings, CellComment, DefinedName, PivotTable, Sheet, 
 import { NORMAL } from '../format.ts';
 import { GridBuilder } from '../grid.ts';
 import { soundMerges } from '../edit/ranges.ts';
-import { parseArea, parseRange, rangeName, rangeOf } from '../refs.ts';
+import { parseArea, parseRange, rangeName, rangeOf, sameName } from '../refs.ts';
 import { plainValue } from '../xlsx/strings.ts';
 import { COLUMN_UNIT } from '../widths.ts';
 import { Books, EXTERNAL } from './books.ts';
@@ -127,7 +127,8 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
     if (page || rowBreaks.length || columnBreaks.length || skip) sheet.page = { ...page, ...(skip && { skip }), ...(rowBreaks.length && { rowBreaks }), ...(columnBreaks.length && { columnBreaks }) };
     const extra = readExtra(table, styles);
     if (extra) sheet.extra = extra;
-    names.push(...readNames(table, books, sheet), ...printNames(sheet, attributes['table:print-ranges'], reader.headerRows, reader.headerColumns));
+    const printed = printNames(sheet, attributes['table:print-ranges'], reader.headerRows, reader.headerColumns);
+    names.push(...readNames(table, books, sheet).filter(({ name }) => !printed.some((one) => sameName(one.name, name))), ...printed);
 
     drawn.push(() => {
       const places = new Places(sheet), input: OdfInput = { ...drawing, controls: controlsIn(table) }, comments: CellComment[] = [], shapes: { readonly z: number; readonly shape: SheetDrawing }[] = [];

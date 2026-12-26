@@ -72,7 +72,7 @@ export function readCondition(source: string, formula: (text: string) => string)
   const call = /^([a-z-]+)\s*\(([^]*)\)$/.exec(text);
   if (call) {
     const [, name = '', inner = ''] = call, operator = TEXTS.read(name), top = TOPS.read(name);
-    if (name === 'formula-is') return { type: 'formula', formulas: [formula(inner)] };
+    if (name === 'formula-is') return inner.trim() ? { type: 'formula', formulas: [formula(inner)] } : undefined; // empty is what Excel makes of some rules
     if (name === 'between' || name === 'not-between') return { type: 'cell', operator: name === 'between' ? 'between' : 'notBetween', formulas: splitArguments(inner).map(formula) };
     if (operator) return { type: 'text', operator, text: inner.replace(/^"([^]*)"$/, '$1') };
     if (top) return { type: 'top', rank: integer(inner) ?? 10, ...(top.endsWith('Percent') && { percent: true }), ...(top.startsWith('bottom') && { bottom: true }) };

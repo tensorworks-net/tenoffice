@@ -60,3 +60,34 @@ test('days before March 1900 and times below 0 are numbers', async () => {
   expect(await typesOf('yyyy-mm-dd', true)).toEqual(['float', 'date', 'date', 'date']);
   expect(await typesOf('[h]:mm')).toEqual(['float', 'time', 'time', 'time']);
 });
+
+// ---- as Excel writes it, where we would not ----
+
+test('a style that is based on none is based on the default one', async () => {
+  const styled = createWorkbook({ sheets: [{ name: 'S', cells: { A1: { value: 1, style: 'Own' } } }], styles: { Normal: { format: { font: { size: 14 } } }, Own: { format: { font: { bold: true } } } } });
+  const xml = (await xmlOf(styled)).replace(/(<style:style style:name="Own"[^>]*) style:parent-style-name="Default"([^]*?<style:text-properties)[^>]*/, '$1$2 fo:font-weight="bold"');
+  expect(xml).toMatch(/<style:style style:name="Own"(?![^>]*parent)/);
+  expect((await fods.read!(new TextEncoder().encode(xml))).styles['Own']!.format.font).toMatchObject({ size: 14, bold: true });
+});
+
+test('what is printed is said by names, if by nothing else', async () => {
+  const range = (name: string, area: string): string => `<table:named-range table:name="${name}" table:base-cell-address="S.$A$1" table:cell-range-address="${area}"/>`;
+  const titles = '<table:named-expression table:name="Print_Titles" table:base-cell-address="S.$A$1" table:expression="of:=[S.$A:.$B]~[S.$1:.$2]"/>';
+  const xml = (await xmlOf(book({}))).replace('</table:table>', `<table:named-expressions>${range('Print_Area', 'S.$A$1:S.$D$8')}${titles}</table:named-expressions></table:table>`);
+  const namesOf = async (text: string): Promise<string[]> => (await fods.read!(new TextEncoder().encode(text))).names.map(({ name, formula }) => `${name} ${formula}`);
+  expect(await namesOf(xml)).toEqual(['_xlnm.Print_Area S!$A$1:$D$8', '_xlnm.Print_Titles S!$A:$B,S!$1:$2']);
+  expect(await namesOf(xml.replace(/(<table:table table:name="S")/, '$1 table:print-ranges="S.A1:S.B2"'))).toEqual(['_xlnm.Print_Titles S!$A:$B,S!$1:$2', '_xlnm.Print_Area S!$A$1:$B$2']);
+});
+
+test('a condition without a formula is none', async () => {
+  const xml = (await xmlOf(several)).replaceAll(/style:condition="[^"]*"/g, 'style:condition="of:is-true-formula()"').replace(/<calcext:conditional-formats>[^]*?<\/calcext:conditional-formats>/, '');
+  expect((await read(xml)).conditions ?? []).toEqual([]);
+});
+
+test('quotes in the items of a list are doubled, whatever Excel forgot', async () => {
+  const xml = await xmlOf(book({ validations: [{ ranges: 'A1', type: 'list', formulas: ['"Yes,No"'] }] }));
+  const formulaOf = async (items: string): Promise<string | undefined> => (await read(xml.replace(/in-list\([^)]*\)/, `in-list(${items.replaceAll('"', '&quot;')})`))).validations![0]!.formulas[0];
+  expect(await formulaOf('"Yes";""May""be"";"é"')).toBe('"Yes,""May""be"",é"');
+  expect(await formulaOf('"a ""b""";"c"')).toBe('"a ""b"",c"');
+  expect(await formulaOf('[.B1]&"b"')).toBe('B1&"b"');
+});
