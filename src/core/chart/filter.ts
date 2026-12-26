@@ -5,7 +5,7 @@ import { entriesOf, isNewer } from './paint/elements.ts';
 import { largest } from './scale.ts';
 
 export const countOf = ({ series }: Pick<Chart, 'series'>): number =>
-  largest(series.flatMap(({ values, categories }) => [values?.values.length ?? 0, categories?.values.length ?? 0]));
+  largest(series.flatMap(({ values, sizes, categories }) => [values, sizes, categories].map((data) => data?.values.length ?? 0)));
 
 // Properties by number (of points, of the entries in a legend) after some have come, gone or moved.
 export function renumbered<T>(numbered: Readonly<Record<number, T>> | undefined, to: (index: number) => number | undefined): Readonly<Record<number, T>> | undefined {

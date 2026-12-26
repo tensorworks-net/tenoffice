@@ -61,6 +61,12 @@ describe('a file', () => {
     expect(more.series[0]!.values!.values.slice(0, 4)).toEqual([1, null, 3, null]);
     expect(more.hiddenCategories).toEqual([1, 3]);
   });
+  test('of bubbles has the sizes behind the last value', () => {
+    const [down, across, sizes] = [cells('Sheet1!$A$2:$A$4', data(1, 2, 3)), cells('Sheet1!$B$2:$B$4', data(4, 5, 6)), cells('Sheet1!$C$2:$C$5', data(7, 8, 9, 2))];
+    const chart = columns({ plots: [{ id: '1', type: 'bubble', axes: ['c', 'v'] }], hiddenCategories: [0] }, { categories: down, values: across, sizes });
+    const { chart: same } = written({ chart, media: {} });
+    expect([same.series[0]!.sizes!.values, same.hiddenCategories]).toEqual([[null, 8, 9, 2], [0]]);
+  });
   test('where the values are in a row, and in groups of names', () => {
     const across = columns({ hiddenCategories: [0] }, {
       categories: { ...cells("'My sheet'!$B$1:$E$2", data('a', 'b', 'c', 'd')), levels: [['x', null, 'y', null]] }, values: cells("'My sheet'!$B$3:$E$3", data(1, 2, 3, 4)),

@@ -138,4 +138,9 @@ describe('sizes', () => {
     expect(back.row(1)!.height).toBeGreaterThan(30);
     expect(back.row(1)!.height).toBeLessThan(60);
   });
+  test('of all rows, only those with something in them are looked at: the last one can be among them', () => {
+    const long = workbook([sheet('S', { A1: 'x', B1048576: { value: 'x', format: { font: { size: 30 } } } })]), started = performance.now();
+    expect(rows(after(long, autofit(long, at('B:B'), 'rows', environment)))).toMatchObject([[0, 1, {}], [1_048_575, 1, {}]]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });

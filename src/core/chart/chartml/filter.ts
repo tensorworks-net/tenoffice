@@ -69,10 +69,10 @@ function leftOf({ full, formula, values }: FileData): Left | undefined {
 
 // The chart with all categories, as the model has it. What the hidden ones were is not in the file.
 export function readFilter(chart: Chart): Chart {
-  const all = (chart.series as readonly FileSeries[]).flatMap(({ values, categories }) => [values, categories]);
+  const all = (chart.series as readonly FileSeries[]).flatMap(({ values, sizes, categories }) => [values, sizes, categories]);
   const left = all.reduce<Left | undefined>((found, data) => found ?? (data && leftOf(data)), undefined);
   if (!left) return chart;
-  // A series may have more values than there are categories: those stand behind all of them.
+  // A series may have more values, or sizes, than there are categories: those stand behind all of them.
   const further = Math.max(0, ...all.map((data) => (data?.values.length ?? 0) - left.shown.length)), count = left.count + further;
   const shown = [...left.shown, ...Array.from({ length: further }, (_, i) => left.count + i)], isShown = new Set(shown);
   const spread = <T>(list: readonly T[]): (T | null)[] => { const next = new Array<T | null>(count).fill(null); shown.forEach((place, i) => { next[place] = list[i] ?? null; }); return next; };

@@ -4,7 +4,7 @@ import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import { geometryOf } from '../layout/geometry.ts';
 import { fittingHeight, fittingWidth } from '../layout/heights.ts';
 import type { Workbook } from '../model.ts';
-import { changeLines, infoAt, limitOf, LineEdits, linesIn, linesOf, seenAs, wholeLines, type Axis, type Lines } from './lines.ts';
+import { changeLines, infoAt, limitOf, LineEdits, linesIn, seenAs, wholeLines, type Axis, type Lines } from './lines.ts';
 import { heightOf, selected, widthOf, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';
 
 const MOST = { rows: 409.5, columns: 255 };
@@ -31,18 +31,22 @@ export function autofit(
   const { index, sheet, ranges } = selected(workbook, selection), { grid } = sheet;
   const geometry = geometryOf(workbook, sheet, fonts);
   const environment = { fonts, ...(calculation && { cells: calculation }), ...(locale && { locale }), ...(now && { now }) };
-  const used = grid.used && linesOf(axis, grid.used);
   if (axis === 'rows') {
     // What was measured is written down, so that others see the same without measuring.
     const heights = new LineEdits(axis), lines = linesIn(axis, ranges);
-    for (const [first, last] of used ? lines : []) for (const row of numbersFrom(Math.max(first, used![0]), Math.min(last, used![1]))) {
-      const height = fittingHeight(workbook, index, geometry, row, environment);
-      if (height !== (sheet.defaults?.rowHeight ?? 0) && hasCells(row) && height !== grid.row(row)?.height) heights.add(row, 1, { height });
+    for (const [top, bottom] of lines) {
+      let done = -1;
+      for (const [row] of grid.cells({ top, bottom, left: 0, right: MAX_COLUMNS - 1 })) { // only rows with something in them: there may be a million others
+        if (row === done) continue;
+        done = row;
+        const height = fittingHeight(workbook, index, geometry, row, environment);
+        if (height !== (sheet.defaults?.rowHeight ?? 0) && height !== grid.row(row)?.height) heights.add(row, 1, { height });
+      }
     }
     const own = changeLines(index, grid, axis, lines, () => ({ height: null, custom: null, hidden: seenAs(sheet, axis) }));
     return { ops: [...own, ...heights.ops(index)], selection };
   }
-  const columns = linesIn(axis, ranges).flatMap(([first, last]) => numbersFrom(first, Math.min(last, used?.[1] ?? -1)));
+  const columns = linesIn(axis, ranges).flatMap(([first, last]) => numbersFrom(first, Math.min(last, grid.used?.right ?? -1)));
   const widths = new Map<Lines, number>();
   for (const column of columns) {
     const own = ranges.filter((range) => column >= range.left && column <= range.right);
@@ -54,11 +58,6 @@ export function autofit(
     ops: changeLines(index, grid, axis, widths.keys(), (_, of) => ({ width: widths.get(of)!, custom: true, bestFit: true, hidden: null })),
     selection,
   };
-
-  function hasCells(row: number): boolean {
-    for (const _ of grid.cells({ top: row, bottom: row, left: 0, right: MAX_COLUMNS - 1 })) return true;
-    return false;
-  }
 }
 
 const numbersFrom = (first: number, last: number): number[] => Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
