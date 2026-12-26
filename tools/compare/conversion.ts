@@ -26,14 +26,19 @@ const write = writeAny as (document: AnyDocument, format: string, options: { onW
 const EXCELS = ['xlsx', 'xlsm', 'xlsb'];
 const withoutProgram = (document: AnyDocument): AnyDocument => ({ ...document, properties: { ...document.properties, application: undefined } }) as AnyDocument;
 
+// It kerns all text of RTF that does not say otherwise, while Word kerns none. In the other formats it has to be told.
+const kerned = (document: AnyDocument): AnyDocument =>
+  (document.kind === 'word' ? { ...document, defaults: { ...document.defaults, character: { kerning: 1, ...document.defaults.character } } } : document);
+
 // Reads it and writes it to `output`.
 export async function convert({ file, format, to, output }: Task & { type: 'convert' }): Promise<Conversion> {
   try {
     const start = performance.now(), opened = await readDocument(file), between = performance.now(), document = opened.document as AnyDocument;
     if (document.kind === 'slides' && !document.slides.length) return { status: 'empty' };
     if (mayChange(opened)) return { status: 'changing' };
+    const alike = EXCELS.includes(to) && !EXCELS.includes(format) ? withoutProgram(document) : format === 'rtf' && to !== 'rtf' ? kerned(document) : document;
     const warnings = new Set(opened.warnings.map(({ message }) => `reading: ${message}`));
-    await writeFile(output, await write(EXCELS.includes(to) && !EXCELS.includes(format) ? withoutProgram(document) : document, to, { onWarning: ({ message }) => warnings.add(message) }));
+    await writeFile(output, await write(alike, to, { onWarning: ({ message }) => warnings.add(message) }));
     return { status: 'ok', warnings: [...warnings].slice(0, 20), time: { read: Math.round(between - start), write: Math.round(performance.now() - between) } };
   } catch (error) {
     return { status: error instanceof NotThere ? 'missing' : 'crashed', error: describe(error) };

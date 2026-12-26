@@ -102,8 +102,8 @@ export function settingsOf(raw: Raw, styleFont?: Font): Settings {
   const {
     page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, notesAtEnd: _6, tableStyle: _7, defaultTabSize = 36, compatibility: flags, modern, styleFont: number, password, protection, ...rest
   } = raw;
-  const compatibility = compatibilityOf({ ...(flags && { compatibility: flags }), ...(modern && { modern }) }, number === undefined || isEastAsian(styleFont));
-  return { ...rest, ...(protection && { protection: { ...protection, ...(password && { extra: password }) } }), defaultTabSize, compatibility, ...(number === undefined && compatibility.balanceSingleByteDoubleByteWidth === true && { averageBlanks: true }) };
+  const compatibility = compatibilityOf({ ...(flags && { compatibility: flags }), ...(modern && { modern }) }, isEastAsian(styleFont));
+  return { ...rest, ...(protection && { protection: { ...protection, ...(password && { extra: password }) } }), defaultTabSize, compatibility, ...(number === undefined && !modern?.has('dntblnsbdb') && { averageBlanks: true }) };
 }
 
 // What the document says holds for sections that say nothing.

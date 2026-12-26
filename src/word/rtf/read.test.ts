@@ -374,7 +374,7 @@ test('what a file does not say that it does as today is done as of old', () => {
   const flags = (header: string): object => read(' a', header).settings.compatibility;
   expect(flags('')).toMatchObject({ doNotUseHTMLParagraphAutoSpacing: true, doNotBreakWrappedTables: true, splitPgBreakAndParaMark: true });
   expect(flags('')).not.toHaveProperty('doNotExpandShiftReturn');
-  expect(flags('\\nolead\\noxlattoyen\\htmautsp')).toMatchObject({ noLeading: true, doNotExpandShiftReturn: true, balanceSingleByteDoubleByteWidth: true, spaceForUL: true });
+  expect(flags('\\nolead\\noxlattoyen\\htmautsp')).toMatchObject({ noLeading: true, doNotExpandShiftReturn: true, spaceForUL: true });
   expect(Object.keys(flags('\\nolead\\noxlattoyen\\htmautsp'))).not.toContain('doNotUseHTMLParagraphAutoSpacing');
 });
 
@@ -399,14 +399,14 @@ test('where a table begins, with or without a style that says it otherwise', () 
 });
 
 test('runs of blanks are widened, in files of Word 2002 and later only if their styles begin with a font of East Asia', () => {
-  const isWidened = (header: string): boolean => 'balanceSingleByteDoubleByteWidth' in read(' a', header).settings.compatibility;
+  const isWidened = (header: string): boolean => read(' a', header).settings.averageBlanks === true;
   expect(['', '\\nolead', '\\dntblnsbdb', '\\stshfdbch0\\stshfloch0'].map(isWidened)).toEqual([true, true, false, false]);
   const fonts = '{\\fonttbl{\\f0\\froman\\fcharset0 Times New Roman;}{\\f2\\fmodern\\fcharset128 MS Mincho;}}';
   const asked = ['', '\\stshfdbch0', '\\stshfdbch2', '\\stshfdbch2\\dntblnsbdb'].map((words) => read(' a', `${words}${fonts}`)); // of Word 2021
   expect(asked.map(({ settings, defaults }) => [settings.compatibility.balanceSingleByteDoubleByteWidth, settings.averageBlanks, defaults.character.font?.eastAsian]))
-    .toEqual([[true, true, undefined], [undefined, undefined, undefined], [true, undefined, 'MS Mincho'], [undefined, undefined, 'MS Mincho']]);
+    .toEqual([[undefined, true, undefined], [undefined, undefined, undefined], [true, undefined, 'MS Mincho'], [undefined, undefined, 'MS Mincho']]);
   expect(asked.map((document) => readFile(write(document)).settings).map(({ compatibility, averageBlanks }) => [compatibility.balanceSingleByteDoubleByteWidth, averageBlanks]))
-    .toEqual([[true, true], [undefined, undefined], [true, undefined], [undefined, undefined]]);
+    .toEqual([[undefined, true], [undefined, undefined], [true, undefined], [undefined, undefined]]);
 });
 
 test('the mark of a paragraph that says nothing of itself is not as the style has it', () => {

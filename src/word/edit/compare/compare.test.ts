@@ -127,6 +127,8 @@ test('a section that comes to an end behind the end of a bookmark, and before a 
   const { section } = document(''), control = [{ type: 'controlStart', block: true, id: '1' } as unknown as Block, paragraph('two'), { type: 'controlEnd', block: true } as unknown as Block, paragraph('')];
   const line = [embedded({ type: 'bookmarkStart', id: '1', name: 'a' } as Embed), run('one'), embedded({ type: 'bookmarkEnd', id: '1' } as Embed)];
   compared([paragraph(line), ...control], [paragraph(line, { section: { ...section, start: 'continuous' } }), ...control]);
+  // Behind a table that goes, the end would be all that is left of the paragraphs that come.
+  compared([paragraph(line), paragraph('three'), table([['four']]), ...control], [paragraph(line, { section }), paragraph('new'), ...control]);
 });
 
 test('the code of a field stays a piece of its line', () => {

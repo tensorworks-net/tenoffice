@@ -29,6 +29,7 @@ const NEW: Readonly<Record<string, string>> = {
 
 export interface RawCompatibility {
   readonly compatibility?: Flags;
+  readonly averageBlanks?: true;           // see Settings
   readonly modern?: ReadonlySet<string>;   // the words of NEW that are there
   readonly styleFont?: number;             // \stshfdbch, for East Asian text, as in files of Word 2002 and later: they widen blanks only if it is made for that
 }
@@ -39,8 +40,8 @@ export const compatibility: Codec<RawCompatibility> = {
     ...Object.keys(NEW).map((word): [string, ReadWord<RawCompatibility>] => [word, (props) => { props.modern = new Set(props.modern).add(word); }]),
     ['stshfdbch', (props, value = 0) => { props.styleFont = value; }],
   ]),
-  write: ({ compatibility: flags = {} }) => Object.entries(OLD).filter(([, name]) => entryOf(flags, name) === true).map(([word]) => `\\${word}`).join('')
-    + Object.entries(NEW).filter(([, name]) => entryOf(flags, name) !== true).map(([word]) => `\\${word}`).join(''),
+  write: ({ compatibility: flags = {}, averageBlanks }) => Object.entries(OLD).filter(([, name]) => entryOf(flags, name) === true).map(([word]) => `\\${word}`).join('')
+    + Object.entries(NEW).filter(([word, name]) => entryOf(flags, name) !== true && !(word === 'dntblnsbdb' && averageBlanks)).map(([word]) => `\\${word}`).join(''),
 };
 
 export function compatibilityOf({ compatibility = {}, modern = new Set() }: RawCompatibility, widensBlanks: boolean): Flags {

@@ -25,8 +25,8 @@ const ZONE = 18;
 // No matter are the font of the text or its style, its language, the mode and `useFELayout` (measured with all of them, as .docx and .rtf).
 function balanceOf(document: WordDocument): NonNullable<LayoutParagraph['compatibility']>['balanceSpaces'] {
   const { settings, defaults, fonts } = document, named = defaults.character.font?.eastAsian;
-  if (settings.compatibility.balanceSingleByteDoubleByteWidth !== true) return undefined;
   if (settings.averageBlanks) return 'average';
+  if (settings.compatibility.balanceSingleByteDoubleByteWidth !== true) return undefined;
   if (settings.textRules === 'writer') return 'half';
   const name = named?.startsWith('+') ? themeFont(named, document) : named;
   return name !== undefined && (scriptOfName(name) || EAST_ASIAN_CHARSETS.test(entryOf(fonts ?? {}, name)?.charset ?? '')) ? 'half' : undefined;

@@ -43,6 +43,7 @@ export function mergeAll(merger: Merger, a: RichText, b: RichText): RichText {
     const [from, to] = [i, pairs.get(i) ?? i].sort((a, b) => a - b);
     return found.subarray(from, to! + 1).every((j) => j < 0);
   };
+  const coming = [...after.all];
   let i = 0, j = 0;
   const go = (end: number): void => {
     for (; i < end; i++) {
@@ -54,8 +55,8 @@ export function mergeAll(merger: Merger, a: RichText, b: RichText): RichText {
   };
   const come = (end: number): void => {
     for (; j < end; j++) {
-      after.all[j]!.places.forEach(out.place);
-      out.come(after.all[j]!, inserted);
+      coming[j]!.places.forEach(out.place);
+      out.come(coming[j]!, inserted);
     }
   };
   while (i < before.all.length || j < after.all.length) {
@@ -68,6 +69,13 @@ export function mergeAll(merger: Merger, a: RichText, b: RichText): RichText {
       let end = after.all.slice(j, same).findLastIndex(({ block }) => block) + j + 1;
       for (let k = j; k < end; k++) if (after.all[k]!.inline) end = Math.max(end, (others.get(k) ?? -1) + 1);
       come(end);
+    }
+    // Where a comment or bookmark ends belongs to what stays before it. Behind what goes it might be all that there is in a paragraph
+    // that comes, which would then stay for whoever rejects it.
+    if (rest > i && i > 0 && j < same && isInLine(before.all[i - 1]!)) {
+      const { ends, token } = endsApart(coming[j]!);
+      ends.forEach(out.place);
+      coming[j] = token;
     }
     // The beginning of a paragraph whose end stays goes after what is put between paragraphs, or it would have no end there.
     const ended = before.all.slice(i, rest).findLastIndex((token) => !isInLine(token)) + i + 1, between = after.all.slice(j, same).findLastIndex(({ block }) => block) + j + 1;
@@ -84,6 +92,13 @@ export function mergeAll(merger: Merger, a: RichText, b: RichText): RichText {
   [...before.last, ...after.last].forEach(out.place);
   const last = b.blocks.at(-1) ?? a.blocks.at(-1); // an empty one does not say whether it is a piece of a line
   return out.text(isParagraph(last) && last.open);
+}
+
+// The ends of bookmarks and the like right before a token, and the token without them.
+function endsApart(token: Token): { readonly ends: readonly Embed[]; readonly token: Token } {
+  const [first, ...others] = token.runs ?? [], places = first?.places ?? token.places, start = places.findIndex(({ type }) => !type.endsWith('End'));
+  const ends = start < 0 ? places : places.slice(0, start), left = places.slice(ends.length);
+  return { ends, token: first ? { ...token, runs: [{ ...first, places: left }, ...others] } : { ...token, places: left } };
 }
 
 // The same object with other texts in it.
