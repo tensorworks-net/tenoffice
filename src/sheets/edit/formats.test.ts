@@ -131,3 +131,17 @@ describe('borders', () => {
     }]);
   });
 });
+
+test('all columns to the last one, of which a filter hides rows, are few cells, or nothing where they would be too many', () => {
+  const hiding = (rows: number): Workbook => {
+    const book = workbook([sheet('S', { A1: 'Name', A2: 'x' }, { filter: { range: `A1:A${rows + 1}`, columns: { 0: { type: 'values', values: ['y'] } } } })]);
+    return after(book, { ops: [{ path: ['sheets', 0, 'grid'], edit: { rows: { hidden: true }, at: 1, count: rows } }], selection: at('A1') });
+  };
+  const book = hiding(3), { ops } = formatCells(book, at('B:XFD'), { font: { bold: true } }), result = after(book, { ops, selection: at('A1') });
+  expect(looks(result, 'B1', 'XFD1', 'B5', 'XFD1048576')).toEqual([bold, bold, bold, bold]);
+  const few = after(book, formatCells(book, at('B:D'), { font: { bold: true } }));
+  expect(looks(few, 'B1', 'D1', 'C5', 'B2', 'D4', 'E1')).toEqual([bold, bold, bold, undefined, undefined, undefined]);
+  expect(looks(result, 'A1', 'A5', 'A1048576', 'B2', 'XFD4').every((format) => !format?.font?.bold)).toBe(true);
+  expect([...result.sheets[0]!.grid.cells()].length).toBeLessThan(70_000); // it was a million: column A, 14 seconds
+  expect(formatCells(hiding(1000), at('B:XFD'), { font: { bold: true } }).ops).toEqual([]);
+});

@@ -12,7 +12,9 @@ import type { CellFormat, Sheet, Workbook } from '../model.ts';
 import { generalText } from '../number/decimal.ts';
 import { LineEdits, type Axis } from './lines.ts';
 import { apart } from './ranges.ts';
-import { cellWith, contentOf, PLAIN, putCells, selected, type CellChange, type SheetCommand, type SheetSelection } from './selection.ts';
+import {
+  cellWith, contentOf, heightOf, isIn, MOST, PLAIN, putCells, selected, widthOf, type CellChange, type SheetCommand, type SheetSelection,
+} from './selection.ts';
 import { seen } from './visible.ts';
 
 // What to change about a format. A property that is null is taken away, so that the cell follows its style there.
@@ -202,17 +204,20 @@ export function restyle(
     // Its row or column may be about to change, so what it looks like is said even if that is how they look now.
     cells.set(row * MAX_COLUMNS + column, [row, column, cellWith(sheet, row, column, value, format) ?? (format ? { format } : null)]);
   };
+  const areas = apart(ranges);
   // `start` is where the range begins in each of the lines; `format` that of a line, `across` that of one that crosses it.
-  const inLines = (axis: 'rows' | 'columns', first: number, last: number, start: number, isAll = false): void => {
-    const isRows = axis === 'rows', own = isRows ? grid.rowInfos : grid.columnInfos, others = isRows ? grid.columnInfos : grid.rowInfos;
+  const inLines = (axis: 'rows' | 'columns', range: CellRange, isAll = false): void => {
+    const [first, last, start] = axis === 'rows' ? [range.top, range.bottom, range.left] : [range.left, range.right, range.top];
+    const others = areas.filter((area) => area !== range); // which say themselves how their cells look
+    const isRows = axis === 'rows', own = isRows ? grid.rowInfos : grid.columnInfos, crossing = isRows ? grid.columnInfos : grid.rowInfos;
     const makePut = (line: number, cross: number, format: CellFormat | undefined): void => {
       const [row, column] = isRows ? [line, cross] : [cross, line];
-      if (!grid.cell(row, column)) put(row, column, format ?? PLAIN);
+      if (!grid.cell(row, column) && !others.some((area) => isIn(area, row, column))) put(row, column, format ?? PLAIN);
     };
     for (const { from, to, format } of stretches(own, first, last)) {
       const now = next(format);
       if (now !== format) lines[axis].push([from, to - from + 1, { format: now ?? null }]);
-      for (const { from: a, to: b, format: across } of isAll ? [] : stretches(others, 0, (isRows ? MAX_COLUMNS : MAX_ROWS) - 1)) {
+      for (const { from: a, to: b, format: across } of isAll ? [] : stretches(crossing, 0, (isRows ? MAX_COLUMNS : MAX_ROWS) - 1)) {
         if (!across && a >= start) continue;
         for (let cross = a; cross <= (across ? b : Math.min(b, start - 1)); cross++) {
           // A row's format is above that of a column.
@@ -223,18 +228,22 @@ export function restyle(
       }
     }
   };
-  for (const range of apart(ranges)) {
+  for (const range of areas) {
     const { top, left, bottom, right } = range, isTall = bottom === MAX_ROWS - 1 && top < MAX_ROWS / 2;
     const isWide = right === MAX_COLUMNS - 1 && left < MAX_COLUMNS / 2;
-    if (isTall && !(isWide && top > 0)) {
+    // To both edges it is columns or rows, whichever leaves fewer cells beside it that have to say how they looked before. If those are
+    // too many for a browser even so, as under a filter that hides a thousand rows, nothing is done rather than a part of it.
+    const [above, before] = [top * widthOf(range), left * heightOf(range)];
+    if (isTall && isWide && Math.min(above, before) > MOST) return [];
+    if (isTall && !(isWide && above > before)) {
       const isAll = isWide && left === 0 && top === 0;
-      inLines('columns', left, right, top, isAll);
+      inLines('columns', range, isAll);
       if (isAll) {
         for (const { from, to, format } of stretches(grid.rowInfos, 0, bottom)) {
           if (format && next(format) !== format) lines.rows.push([from, to - from + 1, { format: next(format) ?? null }]);
         }
       }
-    } else if (isWide) inLines('rows', top, bottom, left);
+    } else if (isWide) inLines('rows', range);
     else {
       for (let row = top; row <= bottom; row++) {
         for (let column = left; column <= right; column++) {
