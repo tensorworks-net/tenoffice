@@ -1,22 +1,12 @@
 import assert from 'node:assert/strict';
 import { resolveColor, toHex } from '../../src/core/color.ts';
 import type { Picture, Shape } from '../../src/core/drawing/model.ts';
-import { IDENTITY, multiply, transformPoint, type Scene, type TextItem } from '../../src/core/paint/scene.ts';
 import { plainText } from '../../src/core/text/text.ts';
 import { fromEmu, himetric } from '../../src/core/units.ts';
 import type { Presentation } from '../../src/slides/model.ts';
 import { bodyOf, frameOf, paragraphOf, sheetOf } from '../../src/slides/resolve/index.ts';
 import type { Example } from './example.ts';
-import { checkPosition, exported, folder, imported, nodes, paragraphs, qa, shape } from './slides-qa.ts';
-
-function painted(scene: Scene, matrix = IDENTITY): TextItem[] {
-  return scene.flatMap((item) => {
-    if (item.type === 'group') return painted(item.items, item.transform ? multiply(matrix, item.transform) : matrix);
-    if (item.type !== 'text' || !item.fill) return [];
-    const [x, y] = transformPoint(matrix, item.x, item.y);
-    return [{ ...item, x, y }];
-  });
-}
+import { checkPosition, exported, folder, imported, nodes, painted, paragraphs, qa, shape } from './slides-qa.ts';
 
 function firstRun(doc: Presentation, item: Shape, slide = 0) {
   const sheet = sheetOf(doc, doc.slides[slide]!), p = paragraphs(item)[0]!;

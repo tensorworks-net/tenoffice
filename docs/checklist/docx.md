@@ -139,6 +139,7 @@ Time of the processor on a server that was busy with other work, so rather less 
 - [~] A row with more than 63 cells wraps onto additional rows when writing DOC or DOCX. This kept all the text
   of `forcepoint92.doc` in reading order. Splitting a row changes layout and may affect vertical merges or table styles.
 - [x] Properties of tables, rows and cells, grid, exceptions by row, merges (also the old `w:hMerge`), floating tables, titles
+- [x] The end border of a horizontal merge comes from the last cell. The other sides come from the first.
 - [x] Content controls around rows and cells
 - [x] Tables in tables; every cell ends with a paragraph, as Word demands
 

@@ -239,8 +239,9 @@ export async function writePackage(
     keepsMetadata: metadataPart !== undefined,
     tables: tableNames(workbook),
     onUnreadable,
-    onLongText: (length) =>
-      onWarning?.({ message: `A text of ${length} characters was cut: Excel has room for 32,767 in a cell` }),
+    onLongText: (length, retained) => onWarning?.({ message: retained
+      ? `Excel can display only 32,767 of ${length} characters. TenOffice kept the full text in a cell extension.`
+      : `A text of ${length} characters was cut: Excel has room for 32,767 in a cell` }),
   };
   const relate = (part: string, kind: string, contentType: string, element: XmlElement, uri?: string): string => {
     target.put(file, part, contentType, element);

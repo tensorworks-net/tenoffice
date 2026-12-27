@@ -22,6 +22,9 @@ describe('fills', () => {
   const same = (name: string, fill: Fill): void => test(name, async () => expect((await lookOf({ fill })).fill).toMatchObject(fill));
   same('one color, half transparent', { type: 'solid', color: { ...red, changes: [['alpha', 0.5]] } });
   same('a linear gradient of three colors', { type: 'gradient', angle: 90, stops: [{ at: 0, color: red }, { at: 0.3, color: green }, { at: 1, color: blue }] });
+  const faint = { ...red, changes: [['alpha', 0.2]] } as const;
+  same('a sharp transition in color and opacity', { type: 'gradient', angle: 0, stops: [{ at: 0, color: faint }, { at: 0.5, color: faint }, { at: 0.5, color: blue }, { at: 1, color: blue }] });
+  same('a sharp transition in a radial gradient', { type: 'gradient', path: 'circle', stops: [{ at: 0, color: blue }, { at: 0.5, color: blue }, { at: 0.5, color: faint }, { at: 1, color: faint }] });
   same('a round gradient', { type: 'gradient', path: 'circle', focus: { left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 }, stops: [{ at: 0, color: red }, { at: 1, color: blue }] });
   same('none', { type: 'none' });
   test('a color of the theme with its changes', async () => {
@@ -128,6 +131,30 @@ test('connectors stay joined to their shapes', async () => {
   const line = shape({ geometry: { preset: 'bentConnector3' }, connector: { start: { shape: '2', site: 3 }, end: { shape: '3', site: 1 } }, line: { fill: { type: 'solid', color: red }, width: 1 } }, '4');
   const [first, second, joint] = await again(shape(), shape({ frame: { ...FRAME, x: 400 } }, '3'), line);
   expect(joint).toMatchObject({ connector: { start: { shape: first!.id, site: 3 }, end: { shape: second!.id, site: 1 } } });
+});
+
+test('automatic glue uses the endpoint even when the target comes later, and explicit sites win', async () => {
+  const line = shape({ frame: { x: 250, y: 90.01, width: 150, height: 50 }, geometry: { preset: 'bentConnector3' },
+    connector: { start: { shape: '2', site: 0 }, end: { shape: '3', site: 0 } } }, '4');
+  const start = createPresentation(), shapes = [line, shape(), shape({ frame: { ...FRAME, x: 400, y: 90 } }, '3')];
+  const file = new TextDecoder().decode(await fodp.write!({ ...start, slides: [{ ...start.slides[0]!, shapes }] }));
+  for (const explicit of [true, false]) {
+    const xml = file.replace(/ draw:start-glue-point="\d+"/, '').replace(/ draw:end-glue-point="\d+"/, explicit ? '$&' : '');
+    const opened = await fodp.read!(new TextEncoder().encode(xml));
+    for (const doc of [opened, await odp.read!(await odp.write!(opened)), await pptx.read!(await pptx.write!(opened))]) {
+      const [connector, a, b] = doc.slides[0]!.shapes;
+      expect(connector).toMatchObject({ connector: { start: { shape: a!.id, site: 3 }, end: { shape: b!.id, site: explicit ? 0 : 1 } } });
+    }
+  }
+});
+
+test('vertical clipping keeps text beyond the edge available for editing', async () => {
+  const text = richText([paragraph('Visible'), paragraph('Beyond')]);
+  const clipped = shape({ text, frame: { ...FRAME, height: 30 }, body: { verticalOverflow: 'clip' } });
+  const [back, normal] = await again(clipped, shape({ text }, '3')) as Shape[];
+  expect(back!.body?.verticalOverflow).toBe('clip');
+  expect(plainText(back!.text!)).toContain('Beyond');
+  expect(normal!.body?.verticalOverflow).toBeUndefined();
 });
 
 test('a labelled connector that doubles back keeps its path endpoints and both attachments', async () => {

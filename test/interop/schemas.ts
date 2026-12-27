@@ -1,7 +1,7 @@
 // Validate exactly the bytes used in the round trip. Stage the curated set by default.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { child, elements, parseXml } from '../../src/core/package/xml.ts';
 import { readZip } from '../../src/core/package/zip.ts';
@@ -11,6 +11,22 @@ import type { Problem, Result } from './check.ts';
 import { officeFormat as format, targets, type Fixture } from './history.ts';
 
 type Answers = Record<string, Problem[]>;
+
+// An archive with 2.4 million cells can take half a minute to validate on its
+// own. Bound both the bytes and the argument count under each time limit.
+export function* batches<T>(items: T[], sizeOf: (item: T) => number): Generator<T[]> {
+  let start = 0, bytes = 0;
+  for (const [i, item] of items.entries()) {
+    const size = sizeOf(item);
+    if (i > start && (i - start >= 200 || bytes + size > 12_000_000)) {
+      yield items.slice(start, i);
+      start = i;
+      bytes = 0;
+    }
+    bytes += size;
+  }
+  if (start < items.length) yield items.slice(start);
+}
 
 function inspect(script: string, paths: string[]): Answers {
   if (!paths.length) return {};
@@ -63,10 +79,9 @@ export function stagePackages(chosen: readonly Fixture[], all = false) {
           results.get(file)!.problems.push({ stage: 'validation', what: 'no package', detail: format[app] });
           return false;
         });
-        // Keep both the command line and time per invocation bounded on large runs.
         const scripts = app === 'sheets' ? ['validate'] : ['validate', 'rules'];
-        for (let i = 0; i < submitted.length; i += 200) for (const name of scripts) {
-          const batch = submitted.slice(i, i + 200), script = format[app] + '.' + name + '.py';
+        for (const batch of batches(submitted, ({ file }) => statSync(paths.get(file)!).size)) for (const name of scripts) {
+          const script = format[app] + '.' + name + '.py';
           const outputs = batch.map(({ file }) => paths.get(file)!);
           const answers = inspect(script, outputs);
           // Compare only uncurated, same-format packages that actually raised a finding.

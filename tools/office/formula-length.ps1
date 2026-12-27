@@ -25,7 +25,12 @@ try {
   if ($sheet.Range('A3').Value2 -ne 17204 -or $sheet.Range('A4').Value2 -ne 'a&"b"') {
     throw 'Recalculation lost the cached answer to an unsupported formula'
   }
+  $long = ((('+1' * 128) + [char]10) * 255).Substring(0, 32767)
+  if ($sheet.Range('C1').Value2 -cne $long -or $sheet.Range('C2').Value2 -cne ('x' * 32766)) {
+    throw 'Long text was not limited at a character boundary'
+  }
   $sheet.Range('B1').Formula2 = '=2+3'
+  $sheet.Range('D1').Value2 = 'new value'
   $sheet.Calculate()
   $book.SaveAs($output, 51)
   $book.Close($false)

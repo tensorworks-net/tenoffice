@@ -17,6 +17,7 @@ import { needsArrayEntry, readFormula, writeReadable } from './formula.ts';
 import { backup, recover } from './formula-backup.ts';
 import { QuickCell } from './quick-cell.ts';
 import { readPhonetics, readText } from './strings.ts';
+import { backupText, LONGEST_TEXT, recoverText, visibleText } from './text-backup.ts';
 
 // Where the cells of a sheet go to. The numbers in cells are places in these lists.
 export interface CellSink {
@@ -42,7 +43,7 @@ export interface CellSource {
   // The `vm` of a cell for its newer error or its picture. `mark` is the one it had in its file.
   valueIndex?(value: ErrorCode | CellPicture | undefined, mark: number | undefined, hasFormula: boolean): number | undefined;
   onUnreadable(formula: string): void;                         // told of a formula that Excel does not read
-  onLongText(length: number): void;                            // told of a text that Excel has no room for, and that is cut
+  onLongText(length: number, retained?: boolean): void;        // told of text beyond Excel's cell limit
   readonly macros?: boolean;                                   // a macro sheet, whose cells have functions of its own
   readonly fromOdf?: boolean;
   readonly tables?: ReadonlySet<string>;                       // the names of all, see `tableNames`
@@ -245,6 +246,7 @@ class CellReader {
     const value = error ? { error } : this.rich ? readText(this.rich) : readValue(type, this.#value, strings, date1904);
     if (value !== undefined) cell.value = value;
     if (this.#formula) this.#readFormula(cell, this.#formula, this.#row, this.#column);
+    else if (this.extensions && typeof value === 'string') cell.value = recoverText(this.extensions, value);
     const picture = vm === undefined ? undefined : pictures?.get(Number(vm));
     if (picture) cell.picture = picture;
     if (isYes(this.#cell['ph'])) cell.phonetic = true;
@@ -347,8 +349,6 @@ const NEWER: ReadonlySet<ErrorCode> = new Set([
   '#SPILL!', '#CALC!', '#FIELD!', '#BLOCKED!', '#CONNECT!', '#BUSY!', '#UNKNOWN!', '#TIMEOUT!', '#PYTHON!',
 ]);
 
-export const LONGEST_TEXT = 32_767;              // characters in a cell. Excel repairs a file that has more
-
 // The rows, one after the other, as they stand in x:sheetData.
 export function* writeRows(source: CellSource): Generator<string> {
   const { grid } = source, rows = grid.rows();
@@ -433,8 +433,9 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
   }
   const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : '';
   if (text.length > LONGEST_TEXT) {
-    source.onLongText(text.length);
-    value = text.slice(0, LONGEST_TEXT);
+    if (formula === undefined && !table && (typeof value === 'string' || isRichText(value))) extension = backupText(value);
+    source.onLongText(text.length, formula === undefined && !table);
+    value = visibleText(text);
   }
   const isRich = newerError(value) !== undefined && (formula !== undefined || mark.includes(' vm='));
   if (typeof value === 'number') {

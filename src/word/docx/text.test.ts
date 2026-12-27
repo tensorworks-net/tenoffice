@@ -292,6 +292,14 @@ test('cells merged the old way become one', () => {
   expect(bodyOf(document)).toBe(`${table(`<w:tr>${cell(p(r('a')), '<w:gridSpan w:val="2"/>')}</w:tr>`)}<w:p/>`);
 });
 
+test('w:hMerge uses the last cell’s end border, even when the first had one', () => {
+  const first = cell(p(''), '<w:hMerge w:val="restart"/><w:tcBorders><w:right w:val="single" w:sz="6"/></w:tcBorders>');
+  const merged = (line: string) => documentOf(table('<w:tr>' + first + cell(p(''), '<w:hMerge/>' + line) + '</w:tr>'));
+  const saved = bodyOf(merged('<w:tcBorders><w:right w:val="double" w:sz="12"/></w:tcBorders>'));
+  expect(saved).toMatch(/<w:gridSpan w:val="2"\/>.*<w:right w:val="double" w:sz="12"/);
+  expect(bodyOf(merged(''))).not.toContain('tcBorders');
+});
+
 test('every cell and every text ends with a paragraph', () => {
   const document = documentOf(table(`<w:tr>${cell(table(`<w:tr>${cell('')}</w:tr>`, 1))}</w:tr>`, 1));
   expect(bodyOf(document)).toBe(`${table(`<w:tr>${cell(`${table(`<w:tr>${cell('<w:p/>')}</w:tr>`, 1)}<w:p/>`)}</w:tr>`, 1)}<w:p/>`);

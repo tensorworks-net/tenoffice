@@ -222,7 +222,7 @@ export function paragraphOf(raw: RawParagraph, context: ReadContext): ParagraphP
     ...(frame && isFrame(frame) && { frame }),
     ...(changedBy !== undefined && { formatChange: { ...revisionOf(changedBy, changedAt, context), before: was ? paragraphOf(was, context) : {} } }),
   };
-  for (const key of ['borderTop', 'borderBottom', 'borderStart', 'borderEnd', 'borderBetween', 'borderBar'] as const) if (result[key]) result[key] = tidyLine(result[key]);
+  for (const key of ['borderTop', 'borderBottom', 'borderStart', 'borderEnd', 'borderBetween', 'borderBar'] as const) if (result[key]) result[key] = tidyLine(result[key], true);
   if (rtl) [result.borderStart, result.borderEnd] = [result.borderEnd, result.borderStart];
   for (const key of ['borderStart', 'borderEnd'] as const) if (!result[key]) delete result[key];
   return result;

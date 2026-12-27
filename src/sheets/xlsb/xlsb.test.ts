@@ -30,6 +30,14 @@ async function expectSame(workbook: Workbook): Promise<Workbook> {
   expect(plain(ours)).toEqual(plain(theirs));
   return ours;
 }
+test('the XLSB cell limit never leaves an unpaired surrogate', async () => {
+  const prefix = 'x'.repeat(32_766), warnings: string[] = [];
+  const source = book((grid) => grid.cell(0, 0, { value: prefix + '😀' }));
+  const data = await xlsb.write!(source, { onWarning: ({ message }) => warnings.push(message) });
+  expect((await xlsb.read!(data)).sheets[0]!.grid.cell(0, 0)?.value).toBe(prefix);
+  expect(warnings).toHaveLength(1);
+});
+
 const recordsOf = (file: Uint8Array, part: string): number[] => {
   const records = new Records(Package.read(file).data(part)!), found: number[] = [];
   while (records.move()) found.push(records.type);

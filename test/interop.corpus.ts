@@ -19,7 +19,7 @@ const { values } = parseArgs({ options: {
   app: { type: 'string' }, only: { type: 'string' }, format: { type: 'string' }, examples: { type: 'boolean' },
   root: { type: 'string' }, report: { type: 'string' }, failed: { type: 'string' }, list: { type: 'boolean' }, strict: { type: 'boolean' },
   references: { type: 'boolean' }, schemas: { type: 'boolean' }, 'all-schemas': { type: 'boolean' }, 'require-calc': { type: 'boolean' },
-  jobs: { type: 'string', default: '2' }, timeout: { type: 'string', default: '30' }, sample: { type: 'string' }, attachments: { type: 'boolean' },
+  jobs: { type: 'string', default: '2' }, timeout: { type: 'string' }, sample: { type: 'string' }, attachments: { type: 'boolean' },
 } });
 const every = inventory(), names = new Set(every.map((f) => f.file));
 const matches = attachments(every), office = references(every);
@@ -31,18 +31,21 @@ const required = new Set(readFileSync(new URL('./interop/calc-expected.txt', imp
 for (const file of required) assert.ok(calcFiles.has(file), 'Missing Calc function test ' + file);
 if (values.strict) {
   // An incomplete update of either TSV must not silently shrink the release run.
-  assert.equal(every.length, 9103, 'Review the document inventory for this revision');
+  assert.equal(every.length, 9478, 'Review the document inventory for this revision');
   assert.equal(every.filter((f) => f.test?.includes('.cxx#')).length, 7641, 'Review the C++ regression sources');
   assert.equal(every.filter((f) => f.test?.includes('.py#')).length, 352, 'Review the Python regression sources');
-  assert.equal(new Set([...matches.values()].flat()).size, 1166, 'Review the attachment index for this revision');
-  assert.equal(office.size, 76, 'Review the Office measurements for this revision');
-  assert.equal(new Set(every.map((f) => f.sha256)).size, 8958, 'Check the number of distinct fixtures');
+  assert.equal(new Set([...matches.values()].flat()).size, 1169, 'Review the attachment index for this revision');
+  assert.equal(office.size, 79, 'Review the Office measurements for this revision');
+  assert.equal(new Set(every.map((f) => f.sha256)).size, 9291, 'Check the number of distinct fixtures');
+  const changed = every.filter((f) => f.commit);
+  assert.equal(changed.length, 375, 'Review the archived LibreOffice paths');
+  assert.equal(new Set(changed.map((f) => f.commit)).size, 163, 'Review the archived LibreOffice commits');
   assert.equal(calcFiles.size, 520, 'Review the Calc function inventory');
   assert.equal(required.size, 296, 'Review the required Calc results');
-  assert.equal(cases.size, 646, 'Check for missing regression files');
-  assert.equal([...cases.values()].flat().length, 647, 'Check for missing regression cases');
+  assert.equal(cases.size, 719, 'Check for missing regression files');
+  assert.equal([...cases.values()].flat().length, 720, 'Check for missing regression cases');
   assert.equal(rejections.size, 19, 'Review the expected errors');
-  assert.equal(every.reduce((n, f) => n + (rejections.has(f.file) ? 0 : targets(f).length), 0), 14536, 'Review the planned saves');
+  assert.equal(every.reduce((n, f) => n + (rejections.has(f.file) ? 0 : targets(f).length), 0), 15157, 'Review the planned saves');
   const indexed = new Map(every.map((item) => [item.file, item.issues]));
   for (const [file, origin] of origins) assert.deepEqual(indexed.get(file), origin.issues, 'Review the source commits for ' + file);
 }
@@ -52,7 +55,7 @@ for (const [file, examples] of cases) {
   assert.ok(names.has(file), 'Missing example in history.tsv: ' + file);
   for (const item of examples) assert.ok(item.title && item.issue && item.source.startsWith('https://'), 'Missing source for ' + file);
 }
-const jobs = Number(values.jobs), timeout = Number(values.timeout) * 1000, sample = Number(values.sample ?? every.length);
+const jobs = Number(values.jobs), timeout = Number(values.timeout ?? 30) * 1000, sample = Number(values.sample ?? every.length);
 for (const n of [jobs, timeout, sample]) assert.ok(Number.isSafeInteger(n) && n > 0, 'Expected a positive number');
 const root = values.root ?? join(LAB, 'corpus'), only = values.only?.toLowerCase();
 // A report is a filter over the pinned inventory. Never take paths, hashes
@@ -84,7 +87,8 @@ const eligible = every.filter((fixture) => {
   if (values.attachments && !links(fixture).length) return false;
   if (values.references && !office.has(sha256)) return false;
   if (values['require-calc'] && !calcFiles.has(file)) return false;
-  const terms = [file, fixture.collection ?? '', fixture.test ?? '', sha256, ...issues, ...labels, ...links(fixture),
+  const terms = [file, fixture.collection ?? '', fixture.test ?? '', fixture.commit ?? '', fixture.changed ?? '',
+    sha256, ...issues, ...labels, ...links(fixture),
     ...(cases.get(file) ?? []).flatMap((c) => [c.title, c.issue])];
   return !only || terms.some((s) => s.toLowerCase().includes(only));
 });
@@ -119,12 +123,18 @@ if (values.list) {
     const tasks = chosen.map((fixture) => ({
       fixture, root, copy: copies.get(fixture.file), reference: office.get(fixture.sha256), output: packages?.paths.get(fixture.file),
     }));
-    await runInPool(join(import.meta.dirname, 'interop/worker.ts'), tasks, { jobs, timeout }, ({ fixture }, answer) => {
-      const result: Result = typeof answer === 'string' ?
-        { saved: [], checks: 0, problems: [{ stage: 'fixture or worker', what: 'error', detail: answer }] } : answer as Result;
-      results.set(fixture.file, result);
-      if (results.size % 250 === 0) console.error(results.size, 'of', total);
-    });
+    // The old performance suite includes 2.4 million cells and a chart fed
+    // by 262,000 formulas. Respect an explicit timeout for every input.
+    const groups = Map.groupBy(tasks, ({ fixture }) =>
+      values.timeout === undefined && fixture.file.startsWith('sheetjs-libreoffice/calc/perf/') ? 90_000 : timeout);
+    for (const [budget, group] of groups) {
+      await runInPool(join(import.meta.dirname, 'interop/worker.ts'), group, { jobs, timeout: budget }, ({ fixture }, answer) => {
+        const result: Result = typeof answer === 'string' ?
+          { saved: [], checks: 0, problems: [{ stage: 'fixture or worker', what: 'error', detail: answer }] } : answer as Result;
+        results.set(fixture.file, result);
+        if (results.size % 250 === 0) console.error(results.size, 'of', total);
+      });
+    }
     packages?.validate(results, ({ file }) => join(root, copies.get(file) ?? file));
   } finally {
     packages?.remove();

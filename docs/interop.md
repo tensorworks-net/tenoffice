@@ -12,7 +12,7 @@ It runs independently of `npm test`, builds and packing. On a provisioned Linux 
 `npm run test:comprehensive` runs the same program. Both commands set `--strict --all-schemas`.
 For diagnostics use `npm run test:interop --` followed by the filters and flags below.
 The lab root defaults to `~/tenoffice`. Use `LAB` to
-change it or `--root` for a directory containing the three source trees. Layout checks use the [lab fonts](../tools/lab-fonts.ts)
+change it or `--root` for a directory containing the five source trees. Layout checks use the [lab fonts](../tools/lab-fonts.ts)
 and the [hyphenation patterns](../tools/fonts/hyphens.ts) installed by the lab's font pack. Package validation
 requires the lab's Python environment with lxml and the ECMA-376 schemas under `~/tenoffice/specs/ecma-376/xsd`.
 
@@ -36,6 +36,8 @@ diagnostic mode because some workbooks deliberately exercise differences with Ex
 ./dev node test/interop.corpus.ts --attachments --app slides
 ./dev node test/interop.corpus.ts --references
 ./dev node test/interop.corpus.ts --only "Apache Calc"
+./dev node test/interop.corpus.ts --only 'fc577bf99d46' --list
+./dev node test/interop.corpus.ts --only 'LibreOffice Online'
 ./dev node test/interop.corpus.ts --only '.py#' --strict --schemas
 ./dev node test/interop.corpus.ts --app sheets --format ods --only filesave
 ./dev small node test/interop.corpus.ts --sample 30 --format rtf
@@ -53,8 +55,9 @@ diagnostic mode because some workbooks deliberately exercise differences with Ex
   Combine it with `--app word|sheets|slides`, `--format`, `--examples` for hand-checked behavior or `--attachments`
   for exact public attachment matches. `--references` selects inputs with Office PDF measurements.
   `--sample N` selects evenly spaced entries after filtering.
-- Two workers run by default with a 1 GB Node heap each and a 30 second CPU allowance per document. Set
-  `--jobs` and `--timeout` in seconds as needed. The server2 sample lab has files up to 500 KB. A byte-identical
+- Two workers run by default with a 1 GB Node heap each and a 30 second CPU allowance per document.
+  Seven [Calc performance workbooks](https://github.com/SheetJS/libreoffice_test-files/tree/5b50cc20b7b642a32b589e2366ee3a55451ce799/calc/perf)
+  get 90 seconds each. Use `--jobs` to change the worker count or `--timeout` in seconds to set a single limit for every document. The server2 sample lab has files up to 500 KB. A byte-identical
   indexed copy may supply a missing path on that lab. The report names the copy. An explicit `--root` disables this fallback.
   Use server1 for the complete set of examples. One PowerPoint text-fitting example exceeds the server2 cutoff.
 - The `.spec.ts` and `.spec.py` files test the runner and validators with generated inputs. They check missing
@@ -62,16 +65,16 @@ diagnostic mode because some workbooks deliberately exercise differences with Ex
 
 ## Coverage and interpretation
 
-The December 2026 inventory has **9,103 paths** with **8,958 distinct file contents** in 32 formats.
-Of these paths, 4,884 carry an issue reference, 7,641 point to an upstream C++ test and 352 to a Python test.
+The December 2026 inventory has **9,478 paths** with **9,291 distinct file contents** in 32 formats.
+Of these paths, 4,900 carry an issue reference, 7,641 point to an upstream C++ test and 352 to a Python test.
 The issue and test sets overlap. The Python search added 77 paths and located tests for 275 existing entries.
 
 | Application | Paths | Reopens | Specific cases | Checks across stages | Attachment links |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Word | 5,394 | 8,403 | 175 | 434 | 776 |
-| Sheets | 2,625 | 4,580 | 247 | 669 | 260 |
-| Slides | 1,084 | 1,553 | 225 | 550 | 130 |
-| Total | 9,103 | 14,536 | 647 | 1,653 | 1,166 |
+| Word | 5,521 | 8,582 | 179 | 445 | 778 |
+| Sheets | 2,845 | 4,974 | 275 | 727 | 261 |
+| Slides | 1,112 | 1,601 | 266 | 653 | 130 |
+| Total | 9,478 | 15,157 | 720 | 1,825 | 1,169 |
 
 Every file is checked against its SHA-256 and opened with TenOffice. Each readable input is saved and reopened in its own
 format (XLT uses XLS). Non-OOXML inputs are also saved as DOCX, XLSX or PPTX and reopened. CSV uses full numeric values
@@ -103,26 +106,28 @@ Some checks use page layout with a fixed clock or force formula recalculation. A
 The runner counts one passed check per case per applicable stage. Use the [Office reference tools](development.md)
 for native rendering checks. Treat public files as untrusted data. Never execute macros or open them in desktop apps.
 
-For 76 distinct documents, the runner also compares page counts and dimensions with 197 pages from the lab's
+For 79 distinct documents, the runner also compares page counts and dimensions with 226 pages from the lab's
 Office 2021 for Windows PDFs. One Writer document occurs under two paths. [office.tsv](../test/interop/office.tsv)
 records the input and PDF hashes, PDF date and page sizes in points. These measurements cover 36 Word documents,
-15 Excel workbooks and 25 PowerPoint presentations. The comparison uses the recorded clock, a Windows font
+17 Excel workbooks and 26 PowerPoint presentations. The comparison uses the recorded clock, a Windows font
 profile with lab substitutes, Word's print settings and Excel's available printer paper sizes.
 A difference of one point or more in either dimension fails the check. Matching page boxes alone does not
 establish visual fidelity. Four [Impress examples](https://github.com/LibreOffice/core/commit/9bfe698bbf02ddf8e91bb5473508768b206c88d9)
 also provide PowerPoint overlays. The tests compare rendered letter positions with the ink in the embedded images.
 
-The separate [Office comparison](state.md) examined text and appearance. Of the 76 historical documents,
-55 were classified as the same and 20 as near. The damaged RTF `forcepoint-105.rtf` now has the expected
+The separate [Office comparison](state.md) examined text and appearance. Of the 79 historical documents,
+56 were classified as the same and 22 as near. The damaged RTF `forcepoint-105.rtf` now has the expected
 page count and improved column positions. Some footer and metadata text still differs. One workbook, `pagesettings_import_biff12_12.xlsb`, varies with time or random
 numbers and was omitted from visual scoring. Its page dimensions were checked at the recorded export time.
 
 ### Package validation
 
-`--all-schemas` checks all 9,084 Office XML saves, including templates and macro-enabled formats. The faster
-`--schemas` option limits validation to the 646 packages with specific expectations. Two cases share the SORT
+`--all-schemas` checks all 9,459 Office XML saves, including templates and macro-enabled formats. The faster
+`--schemas` option limits validation to the 719 packages with specific expectations. Two cases share the SORT
 workbook. Use `--examples --schemas` to run only the specific cases and expected rejections. Both modes validate
-the exact bytes reopened, then delete the staged copies. The checks cover XML schemas and relationships,
+the exact bytes reopened, then delete the staged copies. The validator isolates large packages in smaller batches.
+For worksheets larger than 32 MB it checks the complete XML stream against the schema, releasing each
+row after checking its references. A schema error triggers the full diagnostic pass. The checks cover XML schemas and relationships,
 as well as extra Word and PowerPoint constraints. Select at least one applicable package when using these flags.
 
 New findings fail the run. For files without a specific case, the runner rechecks flagged input packages in
@@ -206,26 +211,40 @@ The Excel probes compare deleted-sheet references with native saves and exercise
 Excel cannot calculate expressions beyond [its length limit](https://support.microsoft.com/en-gb/excel/excel-specifications-and-limits).
 TenOffice retains the original source in an XLSX cell extension and can display a cached scalar answer in Excel.
 The probe checks that recalculation keeps the displayed answer and that editing the cell replaces the original.
+It also checks a [65,534-character cell](https://github.com/SheetJS/libreoffice_test-files/commit/5cac1b07defa4ce239e28d9c6f0d7e57e7815672).
+Excel sees at most 32,767 UTF-16 units. An XLSX extension stores the entire value. TenOffice uses it only
+when the visible text has not changed. Excel can leave the extension in the file after an edit.
+The deleted-sheet probe also opens a generated ODS for [fdo#31741](https://bugs.documentfoundation.org/show_bug.cgi?id=31741).
+Excel keeps the stored number when a reference loses just its row or column, and calculates `[.#REF!]` as a formula.
 
 ## Where the examples came from
 
 [history.tsv](../test/interop/history.tsv) starts with source URLs and commit IDs. Its data columns are SHA-256,
-application, detected format, issue labels, search tags, QA source location and corpus path. A dash means absent.
+application, detected format, issue labels, search tags, QA source location and corpus path. For the two
+archive sources the final two columns give the date and ID of the last commit touching the path.
+Both fields are searchable with `--only`. A dash means absent.
 The sources are pinned in [sources.json](../tools/corpus/sources.json).
 
 - The discovery tool scanned 544 C++ and 662 Python QA files at the [LibreOffice revision](https://github.com/LibreOffice/core/tree/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c).
   It matched document references within their module and recognized issue numbers in filenames and test names.
-  Public Bugzilla metadata for 3,984 reports supplied dates and search terms from 2010 through 2026.
-  Discovery excluded 45 paths marked `encrypted` or `expected-fail` in the corpus index. The five early BIFF
+  Public Bugzilla metadata for 3,994 reports supplied dates and search terms from 2010 through 2026.
+  Discovery excluded 56 paths marked `encrypted` or `expected-fail` in the corpus index. The five early BIFF
   files that request passwords are unflagged in that index. Directory-based tests also include 220 filter
   inputs and the [Calc function workbooks](https://github.com/LibreOffice/core/tree/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/data/functions).
-- The 4,136 issue labels resolve to 4,133 tracker URLs. Some old fdo and tdf numbers refer to the same report.
+- The 4,146 issue labels resolve to 4,143 tracker URLs. Some old fdo and tdf numbers refer to the same report.
   An issue label describes upstream attribution. A QA example may be a reduced or adapted reproduction.
   [Reviewed exceptions](../test/interop/origins.ts) record the original commits when names are misleading.
-- [attachments.tsv](../test/interop/attachments.tsv) records SHA-256, report number and attachment ID for 1,166 byte-for-byte
-  matches across 1,107 public reports and 1,153 distinct files. For example, [tdf#134455](https://bugs.documentfoundation.org/show_bug.cgi?id=134455)
+- [attachments.tsv](../test/interop/attachments.tsv) records SHA-256, report number and attachment ID for 1,169 byte-for-byte
+  matches across 1,110 public reports and 1,156 distinct files. For example, [tdf#134455](https://bugs.documentfoundation.org/show_bug.cgi?id=134455)
   has [attachment 162579](https://bugs.documentfoundation.org/attachment.cgi?id=162579). The test checks elapsed minutes in TIMEVALUE.
   Matching only considers public attachments of the same size as a fixture, up to 2 MB.
+- The [LibreOffice test-files mirror](https://github.com/SheetJS/libreoffice_test-files/tree/5b50cc20b7b642a32b589e2366ee3a55451ce799)
+  supplies 293 examples from 2009 to 2014. The [Online archive](https://github.com/LibreOffice/online/tree/d0edfeabbdc969a9a66cf90976a63c2f4403a6d3)
+  supplies 55 browser test paths and 27 document tests from 2016 to 2020. A total of 163 commits identify
+  the revisions behind these examples. For instance, [fdo#67303](https://bugs.documentfoundation.org/show_bug.cgi?id=67303)
+  matches [attachment 82998](https://bugs.documentfoundation.org/attachment.cgi?id=82998).
+  The 2014 workbooks and presentations in `ooxml-strict` use Transitional markup. Separate generated
+  files cover Strict XML, including preservation of a visible note without duplicate shapes.
 - Apache examples include 271 [Calc test documents](https://github.com/apache/openoffice-org/tree/b5b515c1facf4994f92e6f0544459c895bd595e5/assets/sc/testdocs),
   two [array calculation workbooks](https://github.com/apache/openoffice-org/tree/b5b515c1facf4994f92e6f0544459c895bd595e5/assets/specs/calc/compatibility/cac)
   and 64 [Writer filter documents](https://github.com/apache/openoffice/tree/085a44c2023a98250ef1ad97f49ab703c89f5773/main/writerfilter/qa/documents).
@@ -236,7 +255,7 @@ The sources are pinned in [sources.json](../tools/corpus/sources.json).
 ## Updating the inventory
 
 The release command never refreshes the inventory. The optional maintainer tools below contact public servers.
-Provision a new lab with [the corpus tools](../tools/corpus/README.md) for `libreoffice openoffice openoffice-org` and
+Provision a new lab with [the corpus tools](../tools/corpus/README.md) for `libreoffice openoffice openoffice-org sheetjs-libreoffice libreoffice-online` and
 rebuild its index. Use a fresh scratch directory for each new revision. Reuse it when resuming interrupted discovery.
 
 ```sh

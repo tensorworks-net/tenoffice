@@ -86,6 +86,10 @@ as many in 121, LibreOffice in 118.
 ## Tables
 
 - [x] Rows, cells, tables in cells, merged across and down, by `\clmgf`/`\clmrg` and by width alone
+- [x] In horizontal merges the last cell supplies the end border, even when it has none. Checked in
+  30 generated RTF, DOC and DOCX examples in Word 2021, including right-to-left tables.
+- [x] In Word 2021 an omitted `\brdrw` means ¾ point (`fdo68779.rtf`). A supplied width is truncated
+  to eighths and limited to ¼ through 12 points (`tdf117403.rtf`). Picture borders count whole points.
 - [x] A damaged row with more cells than edges keeps the surplus paragraphs in the last declared cell, as in Word 2021.
 - [x] Widths, height, alignment, padding, space between cells, borders also diagonal ones, shading, direction and alignment of text, repeated headings, rows that may break
 - [x] Table styles with conditional formatting, and which parts of it are used

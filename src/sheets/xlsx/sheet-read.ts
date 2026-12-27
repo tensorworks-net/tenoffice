@@ -4,7 +4,7 @@ import { forPart, readTarget, type ReadContext } from '../../core/drawing/ooxml/
 import { ShapeIds } from '../../core/drawing/ooxml/ids.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
-import { attribute, child, decodeXml, elements, type XmlElement } from '../../core/package/xml.ts';
+import { attribute, child, decodeXml, elements, isElement, type XmlElement } from '../../core/package/xml.ts';
 import { soundMerges } from '../edit/ranges.ts';
 import { EMPTY_GRID, GridBuilder } from '../grid.ts';
 import type { CellComment, CellFormat, ExternalBook, PivotCacheField, PivotTable, Sheet, SheetTable, SlicerItems } from '../model.ts';
@@ -79,14 +79,26 @@ const MODELED: ReadonlySet<string> = new Set([
   'xlBinaryIndex', 'slicer', 'timeline',
 ]);
 
+// Excel Strict puts its VML references in choices. Take the branch that we read and
+// keep only that reference, so a later save cannot restore a second copy of the notes.
+function withVml(root: XmlElement): XmlElement {
+  if (!child(root, 'mc:AlternateContent')) return root;
+  return { ...root, children: root.children.map((node) => {
+    if (!isElement(node) || node.name !== 'mc:AlternateContent') return node;
+    const choice = child(node, 'mc:Choice'), [one, more] = [...elements(choice)];
+    return choice?.attributes['Requires'] === 'v' && !more && (one?.name === 'x:legacyDrawing' || one?.name === 'x:legacyDrawingHF') ? one : node;
+  }) };
+}
+
 export function readSheet(basics: Basics, part: string, context: SheetContext): Sheet {
   const { source, keeper, differentials, attempt, load } = context,
     { package: file } = context.drawing,
     drawing = forPart(context.drawing, part),
     grid = new GridBuilder();
   attempt('links of the sheet', part, () => file.relationships(part));
-  const root = attempt('sheet', part, () => source.sheet(file, part, { ...context.sink, grid }));
-  if (!root) return { ...basics, grid: EMPTY_GRID };
+  const xml = attempt('sheet', part, () => source.sheet(file, part, { ...context.sink, grid }));
+  if (!xml) return { ...basics, grid: EMPTY_GRID };
+  const root = withVml(xml);
 
   const properties = child(root, 'x:sheetPr'),
     tabColor = readColor(child(properties, 'x:tabColor')),
@@ -148,9 +160,10 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
     const list = load('comments', name);
     return list ? readThreads(list) : [];
   });
+  const noteShapes = new Set<string>();
   const notes = related('comments').flatMap((name): CellComment[] => {
     const list = load('notes', name);
-    return list ? readNotes(list, readBoxes(vml), threads) : [];
+    return list ? readNotes(list, readBoxes(vml), threads, noteShapes) : [];
   });
   const comments = [...notes, ...threads];
   const controls = readControls(root, drawing), listed = [...elements(root, 'x:drawing')].flatMap((entry) => {
@@ -158,7 +171,7 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
     return !name || !list
       ? []
       : (attempt('drawings', name, () =>
-          readSheetDrawings(list, { ...forPart(drawing, name), ids: new ShapeIds(list) }, controls),
+          readSheetDrawings(list, { ...forPart(drawing, name), ids: new ShapeIds(list) }, controls, noteShapes),
         ) ?? []);
   });
   const withControls =

@@ -27,12 +27,12 @@ export const placed = ({ relativeTo, ...now }: Partial<AnchorPosition> = {}, sai
 export const NO_BORDER: BorderLine = { style: 'none', width: 0 };
 
 const LINES: Readonly<Record<string, string>> = {
-  brdrs: 'single', brdrth: 'thick', brdrdb: 'double', brdrdot: 'dotted', brdrdash: 'dashed', brdrhair: 'single', brdrdashsm: 'dashSmallGap',
+  brdrs: 'single', brdrdb: 'double', brdrdot: 'dotted', brdrdash: 'dashed', brdrdashsm: 'dashSmallGap',
   brdrdashd: 'dotDash', brdrdashdd: 'dotDotDash', brdrdashdot: 'dotDash', brdrdashdotdot: 'dotDotDash', brdrtriple: 'triple',
   brdrtnthsg: 'thinThickSmallGap', brdrthtnsg: 'thickThinSmallGap', brdrtnthtnsg: 'thinThickThinSmallGap', brdrtnthmg: 'thinThickMediumGap',
   brdrthtnmg: 'thickThinMediumGap', brdrtnthtnmg: 'thinThickThinMediumGap', brdrtnthlg: 'thinThickLargeGap', brdrthtnlg: 'thickThinLargeGap',
   brdrtnthtnlg: 'thinThickThinLargeGap', brdrwavy: 'wave', brdrwavydb: 'doubleWave', brdrdashdotstr: 'dashDotStroked', brdremboss: 'threeDEmboss',
-  brdrengrave: 'threeDEngrave', brdroutset: 'outset', brdrinset: 'inset', brdrnone: 'none', brdrtbl: 'none',
+  brdrengrave: 'threeDEngrave', brdroutset: 'outset', brdrinset: 'inset', brdrnone: 'none', brdrtbl: 'none', brdrnil: 'none',
 };
 const NAMES = new Map(Object.entries(LINES).map(([word, style]) => [style, word] as const).reverse());
 
@@ -41,18 +41,27 @@ type ReadLine = (line: Mutable<BorderLine>, value: number | undefined, color: (i
 export const LINE_WORDS: ReadonlyMap<string, ReadLine> = new Map<string, ReadLine>([
   ...Object.entries(LINES).map(([word, style]): [string, ReadLine] => [word, (line) => { line.style = style; }]),
   ['brdrart', (line, value = 1) => { line.style = PICTURES[value - 1] ?? 'single'; }],
-  ['brdrw', (line, value = 0) => { line.width = value / 20; }],
+  // Word stores eighths as it reads each word. A later width replaces a hairline or a doubled line.
+  ['brdrw', (line, value = 0) => {
+    // A 22-inch measure plus one twip is the last Word 2021 accepts. Larger ones behave like zero.
+    const eighths = value > 31681 ? 0 : Math.floor(value * 2 / 5);
+    line.width = Math.max(2, Math.min(96, eighths)) / 8;
+  }],
+  ['brdrhair', (line) => { line.style = 'single'; line.width = 0.25; }],
+  ['brdrth', (line) => { line.style = 'single'; line.width = (line.width * 2) % 32; }], // the count of eighths is a byte
   ['brdrcf', (line, value = 0, color) => { line.color = color(value); }],
   ['brsp', (line, value = 0) => { line.space = value / 20; }],
   ['brdrsh', (line) => { line.shadow = true; }],
   ['brdrframe', (line) => { line.frame = true; }],
 ]);
 
-// A line as it is kept: the parts that say nothing left out. Little pictures give their size in points.
-export function tidyLine({ style, width, color, space, shadow, frame }: BorderLine): BorderLine {
+// A missing line width gives six eighths. Only paragraph borders apply the default to pictures
+// too, and limit the final width again after a doubling.
+export function tidyLine({ style, width, color, space, shadow, frame }: BorderLine, paragraph = false): BorderLine {
   if (style === 'none') return NO_BORDER;
+  const size = paragraph ? Math.min(12, width || 0.75) : width;
   return {
-    style, width: PICTURES.includes(style) ? width * 20 : width, color: color ?? AUTO,
+    style, width: PICTURES.includes(style) ? size * 8 : size || 0.75, color: color ?? AUTO,
     ...(space && { space }), ...(shadow && { shadow }), ...(frame && { frame }),
   };
 }
@@ -61,7 +70,9 @@ export function writeLine(line: BorderLine | undefined, word: string, context: W
   if (!line) return '';
   if (line.style === 'none') return `\\${word}${none}`;
   const picture = PICTURES.indexOf(line.style);
-  return `\\${word}${picture < 0 ? `\\${NAMES.get(line.style) ?? 'brdrs'}\\brdrw${twipsOf(line.width)}` : `\\brdrart${picture + 1}\\brdrw${Math.round(line.width)}`}`
+  const stroke = picture < 0 ? `\\${NAMES.get(line.style) ?? 'brdrs'}\\brdrw${twipsOf(line.width)}`
+    : `\\brdrart${picture + 1}${line.width ? `\\brdrw${twipsOf(line.width / 8)}` : ''}`;
+  return `\\${word}${stroke}`
     + `${line.space ? `\\brsp${twipsOf(line.space)}` : ''}${line.shadow ? '\\brdrsh' : ''}${line.frame ? '\\brdrframe' : ''}\\brdrcf${context.color(line.color)}`;
 }
 

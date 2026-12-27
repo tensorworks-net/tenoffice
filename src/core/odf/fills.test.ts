@@ -40,6 +40,18 @@ test('an opacity that begins later than the colors has a stop of its own', () =>
   expect(found[1]![1]).toEqual({ rgb: '808080' });
 });
 
+test('two opacity stops at the same offset keep a sharp edge between interpolated colors', () => {
+  const edge = (angle: number) => gradient(`<draw:opacity xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
+    xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" draw:name="O" draw:style="linear" draw:angle="${angle}deg">
+    <loext:opacity-stop svg:offset="0" svg:stop-opacity="0"/>
+    <loext:opacity-stop svg:offset="0.5" svg:stop-opacity="0"/>
+    <loext:opacity-stop svg:offset="0.5" svg:stop-opacity="1"/>
+    <loext:opacity-stop svg:offset="1" svg:stop-opacity="1"/>
+  </draw:opacity>`);
+  expect(looks(edge(0))).toEqual([[0, clear('000000', 0)], [0.5, clear('808080', 0)], [0.5, { rgb: '808080' }], [1, { rgb: 'FFFFFF' }]]);
+  expect(looks(edge(180))).toEqual([[0, { rgb: '000000' }], [0.5, { rgb: '808080' }], [0.5, clear('808080', 0)], [1, clear('FFFFFF', 0)]]);
+});
+
 // PowerPoint 2021 reads '90deg' as 9 degrees and '900grad' as 90, which is what it is: 810 degrees.
 test('angles say the same to those who go by the unit and to those who count tenths', () => {
   const written = (angle: number): string => {

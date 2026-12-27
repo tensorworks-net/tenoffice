@@ -20,11 +20,13 @@ interface NoteBox {
   readonly extra?: string;
 }
 
-export function readNotes(root: XmlElement, boxes: ReadonlyMap<string, NoteBox>, threads: readonly CellComment[]): CellComment[] {
+export function readNotes(root: XmlElement, boxes: ReadonlyMap<string, NoteBox>, threads: readonly CellComment[], noteShapes?: Set<string>): CellComment[] {
   const authors = [...elements(child(root, 'x:authors'), 'x:author')].map((author) => unescape(textContent(author)));
   const threaded = new Set(threads.map(({ cell }) => cell));
   return [...elements(child(root, 'x:commentList'), 'x:comment')].flatMap((element, i): CellComment[] => {
     const { ref: cell = 'A1', authorId = '', 'xr:uid': uid } = element.attributes, author = authors[Number(authorId)];
+    const shape = attribute(element, 'shapeId');
+    if (shape && shape !== '0' && boxes.has(cell)) noteShapes?.add(shape);
     if (author?.startsWith(THREAD) && threaded.has(cell)) return [];
     const text = readText(child(element, 'x:text'));
     return [

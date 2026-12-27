@@ -5,6 +5,7 @@ import { equal } from '../../core/equal.ts';
 import type { Revision } from '../../core/text/properties.ts';
 import { Flow } from '../docx/flow.ts';
 import type { CellProps, RowProps, Table, TableCell, TableProps, TableRow } from '../model.ts';
+import { withLastBorder } from '../table-rows.ts';
 import type { ReadContext } from './context.ts';
 import { framePosition } from './paragraph.ts';
 import type { Line, TextReader } from './read-text.ts';
@@ -105,11 +106,10 @@ function makeTable(reader: TextReader, flow: Flow, list: readonly Row[], depth: 
       if (joined && last) {
         // One cell here. What is in the others does not show.
         reader.skip(waiting, lines[0]!.start, lines.at(-1)!.end);
-        const { props: before } = last, end = cell.borders?.end;
+        const before = withLastBorder(last.props, cell);
         made[made.length - 1] = {
           ...last, props: {
             ...before, span: (before.span ?? 1) + span, width: typeof before.width === 'number' ? before.width + width : before.width ?? width,
-            ...(end && { borders: { ...before.borders, end } }),
           },
         };
         return;

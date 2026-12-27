@@ -17,13 +17,17 @@ export const macroReference = (name: string): string => (/[.!]/.test(name) ? nam
 const ANCHORS: ReadonlySet<string> = new Set(['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnchor']);
 
 // `controls` has the settings of form controls by the number of the shape.
-export function readSheetDrawings(root: XmlElement, context: ReadContext, controls: ReadonlyMap<string, string>): SheetDrawing[] {
+export function readSheetDrawings(root: XmlElement, context: ReadContext, controls: ReadonlyMap<string, string>, noteShapes?: ReadonlySet<string>): SheetDrawing[] {
   return [...elements(root)].flatMap((element) => {
     if (element.name !== 'mc:AlternateContent') return ANCHORS.has(element.name) ? readAnchored(element, context, controls) : [];
     // Something that not all programs know; form controls are in a choice of their own.
+    const hasVml = attribute(child(element, 'mc:Choice'), 'Requires') === 'v';
     for (const choice of elements(element)) {
       const found = [...elements(choice)]
         .filter(({ name }) => ANCHORS.has(name))
+        // Excel Strict includes a text box as a fallback for each note already read from VML.
+        .filter((anchor) => !hasVml || choice.name !== 'mc:Fallback' ||
+          !noteShapes?.has(attribute(child(anchor, 'xdr:sp', 'xdr:nvSpPr', 'xdr:cNvPr'), 'id') ?? ''))
         .flatMap((anchor) => readAnchored(anchor, context, controls));
       if (found.length) return found;
     }

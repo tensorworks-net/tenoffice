@@ -3,6 +3,7 @@
 import { child, elements, type XmlElement } from '../../core/package/xml.ts';
 import { isEmpty, type Inline } from '../../core/text/text.ts';
 import type { CellProps, Controls, ControlStart, Table, TableCell, TableRow } from '../model.ts';
+import { withLastBorder } from '../table-rows.ts';
 import { chooseContent } from './alternates.ts';
 import { single } from './codec.ts';
 import { isControl, readControl } from './controls.ts';
@@ -24,7 +25,7 @@ export function readTable(element: XmlElement, reader: TextReader): { readonly t
     })) {
       // Cells that were merged with the one before them are part of it here.
       const { merged, ...props } = cell.props as CellProps & { merged?: boolean }, last = cells.at(-1);
-      if (merged && last) cells[cells.length - 1] = { ...last, props: { ...last.props, span: (last.props.span ?? 1) + (props.span ?? 1) } };
+      if (merged && last) cells[cells.length - 1] = { ...last, props: { ...withLastBorder(last.props, props), span: (last.props.span ?? 1) + (props.span ?? 1) } };
       else cells.push(merged === undefined ? cell : { ...cell, props });
     }
     if (!cells.length) return undefined;

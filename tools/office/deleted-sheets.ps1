@@ -50,6 +50,24 @@ try {
     if ($expected -cne $actual -or !$actual) { throw "$ext differs. Expected $expected and read $actual" }
     Write-Output "$ext matches $actual"
   }
+  $inputFile = Join-Path $dir.FullName 'generated.ods'
+  [IO.File]::WriteAllBytes($inputFile, [Convert]::FromBase64String([Console]::ReadLine()))
+  $book = $books.Open($inputFile, 0, $true)
+  $sheet = $book.Worksheets.Item(1)
+  $excel.CalculateFull()
+  for ($row = 1; $row -le 7; $row++) {
+    $expected = if ($row -eq 1) { 0 } else { 55 }
+    $cell = $sheet.Cells.Item($row, 1)
+    if ($cell.HasFormula -or $cell.Value2 -ne $expected) { throw "Unexpected result in ODS cell A$row" }
+  }
+  if ($sheet.Range('A8').Formula -cne '=#REF!' -or $sheet.Range('A9').Formula -cne '=#REF!+1' -or
+      $sheet.Range('A10').Formula -cne '=SUM(#REF!)' -or $sheet.Range('A11').Value2 -cne '[.A#REF!]') {
+    throw 'A full reference error or quoted text changed'
+  }
+  Write-Output 'ODS matched seven broken addresses, three formula errors and a quoted address'
+  $book.Close($false)
+  foreach ($o in $cell,$sheet,$book) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($o) }
+  $book = $null
 } finally {
   try {
     try { if ($book) { $book.Close($false) } } finally {

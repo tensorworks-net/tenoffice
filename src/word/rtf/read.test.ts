@@ -177,6 +177,31 @@ test('a table: columns, borders, joined cells', () => {
   expect(table.rows[1]!.cells[0]!.props.merge).toBe('continue');
 });
 
+test('a missing border width means six eighths and a given width is truncated in eighths', () => { // fdo68779.rtf, tdf117403.rtf
+  const top = (words: string) => tableIn('\\trowd\\clbrdrt' + words + '\\cellx1800\\pard\\intbl a\\cell\\row\\pard')
+    .rows[0]!.cells[0]!.props.borders!.top!;
+  expect(top('\\brdrdb')).toMatchObject({ style: 'double', width: 0.75 });
+  expect([-1, 0, 1, 7, 8, 12, 13, 19, 240, 300, 31681, 31682].map((n) => top('\\brdrs\\brdrw' + n).width))
+    .toEqual([0.25, 0.25, 0.25, 0.25, 0.375, 0.5, 0.625, 0.875, 12, 12, 12, 0.25]);
+  expect(first('\\pard\\brdrt\\brdrs\\brdrnil a').props.borderTop).toBeUndefined();
+  expect(top('\\brdrhair\\brdrw15').width).toBe(0.75);
+  expect(top('\\brdrw15\\brdrhair').width).toBe(0.25);
+  expect(top('\\brdrth\\brdrw10')).toMatchObject({ style: 'single', width: 0.5 });
+  expect(top('\\brdrw10\\brdrth').width).toBe(1);
+  expect(top('\\brdrw240\\brdrth\\brdrth').width).toBe(16);
+  expect(first('\\pard\\brdrt\\brdrw240\\brdrth\\brdrth a').props.borderTop?.width).toBe(12);
+});
+
+test('a horizontal merge takes just its final side from the last cell', () => { // 847096.rtf
+  const joined = (end: string) => tableIn('\\trowd\\clmgf\\clbrdrl\\brdrs\\brdrw15\\clbrdrb\\brdrs\\brdrw15\\cellx1800'
+    + '\\clmrg\\clbrdrr\\brdrs\\brdrw30\\cellx3600\\clmrg\\clbrdrt\\brdrs\\brdrw40' + end
+    + '\\cellx5400\\pard\\intbl test\\cell\\cell\\cell\\row\\pard').rows[0]!.cells[0]!.props.borders;
+  const edges = joined('\\clbrdrr\\brdrs\\brdrw10');
+  expect(edges).toMatchObject({ start: { width: 0.75 }, bottom: { width: 0.75 }, end: { width: 0.5 } });
+  expect(edges?.top).toBeUndefined();
+  expect(joined('')?.end).toBeUndefined();
+});
+
 test('a table in a cell', () => {
   const table = tableIn('\\pard\\intbl a\\par\\pard\\intbl\\itap2 b\\nestcell c\\nestcell{\\*\\nesttableprops\\trowd\\cellx500\\cellx1000\\nestrow}{\\nonesttables\\par}\\pard\\intbl d\\cell\\trowd\\cellx3000\\row'), inner = table.rows[0]!.cells[0]!.content.blocks;
   expect(inner.map(({ type }) => type)).toEqual(['paragraph', 'table', 'paragraph']);
@@ -218,6 +243,13 @@ test('lines around the page, numbers of lines and pages, and notes of a section'
     borders: { top: { style: 'single', width: 1, space: 24 }, display: 'first', offsetFrom: 'page' }, lineNumbers: { every: 5, distance: 18, restart: 'continuous' },
     pageNumbers: { format: 'lowerRoman', start: 3 }, footnotes: { format: 'lowerLetter', restart: 'section' }, verticalAlign: 'center',
   });
+});
+
+test('a picture on the page uses the count of eighths as whole points', () => {
+  const doc = read('\\sectd\\pgbrdrt\\brdrart1\\brdrw12\\pgbrdrb\\brdrart1 a');
+  for (const { section } of [doc, readFile(write(doc))]) {
+    expect(section.borders).toMatchObject({ top: { style: 'apples', width: 4 }, bottom: { style: 'apples', width: 0 } });
+  }
 });
 
 test('sections with their pages, columns and headers', () => {

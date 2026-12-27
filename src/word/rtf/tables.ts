@@ -5,6 +5,7 @@ import type { Revision } from '../../core/text/properties.ts';
 import { thicknessOf } from '../../core/text/strokes.ts';
 import { paragraph, type Block } from '../../core/text/text.ts';
 import type { CellMargins, CellProps, RowProps, Table, TableBorders, TableCell, TableProps, TableRow } from '../model.ts';
+import { withLastBorder } from '../table-rows.ts';
 import type { Mutable } from './codec.ts';
 import { characterOf, revisionOf, type RawCharacter } from './character.ts';
 import type { ReadContext } from './context.ts';
@@ -20,7 +21,7 @@ export interface ReadRow {
 interface Placed {
   readonly left: number;
   right: number;
-  readonly cell: RawCell;
+  cell: RawCell;
   content: readonly Block[];
 }
 const LAST_EDGE = 31680, FIRST_EDGE = 360, REPAIRED_WIDTH = 495, UNDEFINED_WIDTH = 1440;
@@ -86,6 +87,7 @@ function placeCells({ definition, cells: given }: ReadRow): Placed[] {
     const before = result.at(-1);
     if (cell.across === 'continue' && before) {
       before.right = right;
+      before.cell = withLastBorder(before.cell, cell);
       if (content.some((block) => block.type !== 'paragraph' || (block as { content: readonly unknown[] }).content.length)) before.content = [...before.content, ...content];
     } else result.push({ left, right, cell, content });
     left = right;

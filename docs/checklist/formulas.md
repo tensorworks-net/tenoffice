@@ -45,6 +45,10 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] From it and to it: `of:=SUM([.A1:.B2])`, `[$Sheet1.A1]`, `~` and `!`, inline arrays, functions with other names, `oooc:`, `msoxl:`, workbooks by address
 - [x] Table references, which it does not have, are written as the places they are now
 - [x] Calc's infix AND and OR are translated to function calls. [Array tests](../../test/interop/sheets-arrays.ts) recalculate the results.
+- [x] When a reference loses only its row or column, import the cached answer as Excel does.
+  A complete `[.#REF!]` still gives an error formula. Quoted text stays literal.
+  Checked with [fdo#31741](https://bugs.documentfoundation.org/show_bug.cgi?id=31741)
+  and [generated Excel controls](../../tools/office/deleted-sheets.ps1).
 - [x] Old Calc defined names that now look like Excel cells (`VAT20`, `cat1`) get an unambiguous name, even when the definition
   appears after its uses. Explicit cell references keep their meaning. Checked with [tdf#170292](https://bugs.documentfoundation.org/show_bug.cgi?id=170292).
 - [x] Empty SUM, PRODUCT, MIN, MAX, COUNT and AVERAGE calls have an explicit argument in Excel. The argument preserves the Calc

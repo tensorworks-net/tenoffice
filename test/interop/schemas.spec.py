@@ -1,5 +1,5 @@
 # Run with the lab's Python and ECMA-376 schemas. No external documents required.
-import json, os, runpy, subprocess, sys, tempfile, unittest, zipfile
+import io, json, os, runpy, subprocess, sys, tempfile, unittest, zipfile
 from pathlib import Path
 from lxml import etree
 
@@ -22,6 +22,25 @@ def findings(script, parts):
         return json.loads(result)[path.name]
 
 class Schemas(unittest.TestCase):
+    def test_worksheet_stream_checks_every_row_and_leaves_outside_references_intact(self):
+        def scan(xml):
+            def check(node): return excel['references'](node, 'sheet.xml', {}, 0, 1, 1)
+            result = excel['stream_sheet'](io.BytesIO(xml.encode()), excel['SCHEMAS'][0][1], check)
+            if result is None: return None
+            root, seen = result
+            seen.update(check(root))
+            return sorted(seen.elements())
+        head = f'<worksheet xmlns="{X[1:-1]}" xmlns:r="{R[1:-1]}"><sheetData>'
+        tail = '</sheetData><hyperlinks><hyperlink ref="A1" r:id="rId1"/></hyperlinks></worksheet>'
+        row = '<row><c s="1" t="s"><v>2</v></c></row>'
+        body = head + row * 3 + tail
+        expected = list(excel['references'](etree.fromstring(body), 'sheet.xml', {}, 0, 1, 1))
+        self.assertEqual(len(expected), 7)
+        self.assertEqual(scan(body), sorted(expected))
+        # Schema or syntax errors must take the diagnostic path even when the bad row has already gone.
+        self.assertIsNone(scan(head + '<row><unknown/></row>' + row + tail))
+        self.assertIsNone(scan(head + row + '<row>' + tail))
+
     def test_column_count_still_applies_when_width_is_omitted(self):
         marks = runpy.run_path(HERE.parent / 'docx.rules.py')['of_marks']
         def check(second):

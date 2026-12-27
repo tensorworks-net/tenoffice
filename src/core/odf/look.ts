@@ -107,6 +107,7 @@ export function readBody({ attributes }: Graphic, paragraph: Attributes = {}, co
     ...Object.fromEntries(SIDES.map(([key, side]) => [key, padding(side)])),
     anchor: VERTICAL.read(attributes['draw:textarea-vertical-align']),
     anchorCenter: side === 'center' ? true : undefined, anchorSide: side === 'left' || side === 'right' ? side : undefined,
+    verticalOverflow: attributes['style:overflow-behavior'] === 'clip' ? 'clip' : undefined,
     wrap: attributes['fo:wrap-option'] === 'no-wrap' ? false : attributes['fo:wrap-option'] === 'wrap' ? true : undefined,
     direction: direction === 'horizontal' ? undefined : direction,
     columns: count && count > 1 ? count : undefined,
@@ -136,6 +137,7 @@ export function writeBody(body: TextBody | undefined, out: Record<string, string
   for (const [key, side] of SIDES) if (body[key] !== undefined) out[`fo:padding-${side}`] = toLength(Math.max(0, body[key]));
   if (body.anchor) out['draw:textarea-vertical-align'] = VERTICAL.write(body.anchor === 'distribute' ? 'justify' : body.anchor);
   if (body.anchorCenter || body.anchorSide) out['draw:textarea-horizontal-align'] = body.anchorSide ?? 'center';
+  if (body.verticalOverflow === 'clip') out['style:overflow-behavior'] = 'clip';
   if (body.wrap !== undefined) out['fo:wrap-option'] = body.wrap ? 'wrap' : 'no-wrap';
   if (body.fit) {
     out['draw:auto-grow-height'] = body.fit.type === 'shape' ? 'true' : 'false';

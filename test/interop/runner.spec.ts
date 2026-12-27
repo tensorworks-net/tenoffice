@@ -12,7 +12,7 @@ import { LAB } from '../../tools/corpus/source.ts';
 import { differences } from './compare.ts';
 import { inventory, targets } from './history.ts';
 import { aggregate } from './calc.ts';
-import { emptyStockChart, inherited } from './schemas.ts';
+import { batches, emptyStockChart, inherited } from './schemas.ts';
 
 const command = (...args: string[]) =>
   spawnSync(process.execPath, [join(import.meta.dirname, '../interop.corpus.ts'), '--strict', ...args], { encoding: 'utf8', timeout: 30_000 });
@@ -23,6 +23,25 @@ test('every fixture has a safe, unique path under a pinned project', () => {
   assert.ok(inventory(header + row)[0]!.source.endsWith('/test%20doc.doc'));
   assert.throws(() => inventory(header + row + '\n' + row), /Duplicate/);
   for (const path of ['../x', 'a/../b', 'a\\b', '/absolute']) assert.throws(() => inventory(header + row.replace('test doc.doc', path)));
+});
+
+test('an archived workbook can be found by its exact upstream commit, date and issue', () => {
+  for (const key of ['fc577bf99d46fb676a93972e52ed1c46bf9cf6e8', '2010-11-29', 'fdo#31741']) {
+    const selected = command('--list', '--only', key);
+    assert.equal(selected.status, 0, selected.stderr);
+    const entry = JSON.parse(selected.stdout);
+    assert.equal(entry.file, 'sheetjs-libreoffice/calc/external-ref/internal-ref-error-loaded-as-external.ods');
+    assert.equal(entry.changed, '2010-11-29');
+    assert.equal(entry.commit, 'https://github.com/SheetJS/libreoffice_test-files/commit/fc577bf99d46fb676a93972e52ed1c46bf9cf6e8');
+    assert.deepEqual(entry.trackers, ['https://bugs.documentfoundation.org/show_bug.cgi?id=31741']);
+  }
+});
+
+test('validator batches keep every package once and isolate multi-million-cell sheets', () => {
+  const sizes = [6, 6, 1, 14, 15, 10, 3];
+  assert.deepEqual([...batches(sizes, (n) => n * 1_000_000)], [[6, 6], [1], [14], [15], [10], [3]]);
+  assert.deepEqual([...batches(Array(401).fill(1), () => 1)].map((b) => b.length), [200, 200, 1]);
+  assert.deepEqual([...batches([], () => 0)], []);
 });
 
 test('Python tests can be located by their upstream test module', () => {
@@ -161,8 +180,8 @@ test('the Office filter exposes measured dimensions and identifies each source P
   assert.equal(result.status, 0, result.stderr);
   const list = result.stdout.trim().split('\n').map((line) => JSON.parse(line));
   const distinct = new Map(list.map(({ sha256, reference }) => [sha256, reference]));
-  assert.equal(distinct.size, 76);
-  assert.equal([...distinct.values()].reduce((n, ref) => n + ref.pages.length, 0), 197);
+  assert.equal(distinct.size, 79);
+  assert.equal([...distinct.values()].reduce((n, ref) => n + ref.pages.length, 0), 226);
   for (const { pdf, pages } of distinct.values()) {
     assert.match(pdf, /^[0-9a-f]{64}$/);
     for (const page of pages) assert.ok(page.width > 0 && page.height > 0);

@@ -261,6 +261,21 @@ const errorOf = (code: string): string =>
 
 // '.A1:.B2', '$Sheet1.A1', "'My sheet'.$B$2:.C3", "'file:///x.ods'#$Sheet1.A1", '.A1:$Sheet3.B2', '.A:.B', '.1:.2'
 const END = /^(?:'((?:[^']|'')*)'#)?(?:\$?('(?:[^']|'')*'|[^'.]*))?\.(.*)$/s;
+// A whole [.#REF!] is valid. Excel drops the formula for a deleted sheet
+// or for only a column or row gone missing inside an address (fdo#31741).
+export function partialReference(source: string): boolean {
+  if (!/#ref!/i.test(source)) return false;
+  for (const { groups } of source.matchAll(PARTS)) {
+    const place = groups?.place;
+    if (!place) continue;
+    for (const part of splitOutside(place)) {
+      const [, , sheet, cell] = part.match(END) ?? [];
+      if (sheet?.toUpperCase() === '#REF!' || (cell && /^\$?(?:[a-z]{1,3}\$?#ref!|#ref!\$?\d+)$/i.test(cell))) return true;
+    }
+  }
+  return false;
+}
+
 function placeText(place: string): string {
   if (place.includes('#REF!')) return '#REF!';
   const parts = splitOutside(place);

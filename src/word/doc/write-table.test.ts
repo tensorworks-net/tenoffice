@@ -23,6 +23,18 @@ it('writes tables with merged cells, borders, shading and padding', () => {
   expect(made.rows[0]!.cells[1]!.props).toMatchObject({ verticalAlign: 'center' });
   expect(made.rows[1]!.cells[0]!.props).toMatchObject({ margins: { start: 10 } });
 });
+it('a horizontal merge does not promote an inside line to the outside', () => {
+  const source = table([[cell('wide', { borders: { start: RED, end: RED } }), cell('')]], { columns: [80, 80] });
+  const data = write(createDocument(text(source, '')));
+  // Set the two horizontal merge flags in a two-cell sprmTDefTable. The writer normally combines the cells.
+  const at = data.findIndex((b, i) => b === 8 && data[i + 1] === 0xd6 && data[i + 2] === 48 && data[i + 4] === 2);
+  expect(at).toBeGreaterThan(0);
+  data[at + 11] = data[at + 11]! | 3;
+  data[at + 31] = data[at + 31]! | 1;
+  const cells = tableOf(read(data)).rows[0]!.cells;
+  expect(cells).toHaveLength(1);
+  expect(cells[0]!.props.borders).toEqual({ start: RED });
+});
 it('keeps cells beyond the binary row limit in order on the next rows', () => {
   const cells = Array.from({ length: 127 }, (_, i) => cell(String(i)));
   const source = table([cells, [cell('last')]], { columns: Array<number>(63).fill(6) });

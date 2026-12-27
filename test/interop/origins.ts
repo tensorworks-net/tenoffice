@@ -42,6 +42,9 @@ for (const name of ['1', '2', '3', 'TopBottomMiddleAlignment']) {
 // These suites load whole directories. Many inputs have neither a number nor a literal
 // filename in a unit test. Keep their upstream paths as the evidence for inclusion.
 export function collection(file: string): string | undefined {
+  if (file.startsWith('sheetjs-libreoffice/')) return 'LibreOffice test-files archive';
+  if (file.startsWith('libreoffice-online/cypress_test/data/')) return 'LibreOffice Online browser tests';
+  if (file.startsWith('libreoffice-online/test/data/')) return 'LibreOffice Online document tests';
   if (/^libreoffice\/[^/]+\/qa\/.*\/pass\//.test(file)) return 'LibreOffice filter pass';
   if (file.startsWith('libreoffice/sc/qa/unit/data/functions/')) return 'Calc function tests';
   if (file.startsWith('libreoffice/sd/qa/unit/data/TextFittingComparisonWithMSO_')) return 'Impress and PowerPoint text fitting';

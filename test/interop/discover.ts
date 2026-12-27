@@ -9,13 +9,16 @@ import { LAB } from '../../tools/corpus/source.ts';
 import { corpus } from '../../tools/documents.ts';
 import sources from '../../tools/corpus/sources.json' with { type: 'json' };
 import { collection, origins } from './origins.ts';
+import { changes } from './archives.ts';
 
 const dir = process.argv[2];
 if (!dir) throw Error('Give a scratch directory for the query results and inventory');
 await mkdir(dir, { recursive: true });
-const projects = ['libreoffice', 'openoffice', 'openoffice-org'];
+const archives = ['sheetjs-libreoffice', 'libreoffice-online'];
+const projects = ['libreoffice', 'openoffice', 'openoffice-org', ...archives];
 const revisions = projects.map((name) => sources.sources.find((s) => s.name === name)!.git!);
 const revision = revisions[0]!.commit;
+const history = new Map(archives.flatMap((project) => [...changes(dir, project, revisions[projects.indexOf(project)]!)]));
 type Link = [path: string, line: number, name: string, test: string | null];
 interface Bug { id: number; summary: string; creation_time: string; component: string; resolution: string }
 
@@ -99,6 +102,7 @@ for (const { file, name, sha256, app, format, flags } of candidates) {
   const ids = origins.get(file)?.issues ?? idsOf(name);
   if (name === 'conditional_array_calculation_test_cases.xls' && file.startsWith('openoffice-org/')) ids.push('i#4070', 'i#4485');
   if (name === 'bug171781_delete_object_chart_area.ods') ids.push('tdf#171781');
+  if (file === 'sheetjs-libreoffice/calc/external-ref/internal-ref-error-loaded-as-external.ods') ids.push('fdo#31741');
   // Do not assign a test just because another module also has an empty.docx.
   const links = byName.get(name)?.filter(([path]) => {
     // Python UI tests read from their own module's data directory. Do not
@@ -118,7 +122,7 @@ for (const { file, name, sha256, app, format, flags } of candidates) {
 }
 
 const numbers = [...new Set(rows.flatMap(({ ids }) => ids.filter((id) => /^(tdf|fdo)#/.test(id)).map((id) => Number(id.slice(4)))))].sort((a, b) => a - b);
-const facts = await cached<Bug[]>('bugs-expanded', async () => {
+const facts = await cached<Bug[]>('bugs-archives', async () => {
   const bugs: Bug[] = [];
   for (let i = 0; i < numbers.length; i += 120) {
     const response = await get('https://bugs.documentfoundation.org/rest/bug?id=' + numbers.slice(i, i + 120).join(',') +
@@ -134,7 +138,9 @@ for (const { file, app, format, sha256, ids, test } of rows.sort((a, b) => a.fil
   const bugs = ids.flatMap((id) => /^(tdf|fdo)#/.test(id) ? lookup.get(Number(id.slice(4))) ?? [] : []);
   // The search labels aid triage. An upstream test may exercise more than the title of the bug says.
   const labels = new Set(bugs.flatMap((b) => [b.creation_time.slice(0, 4), ...b.summary.toLowerCase().match(/\b(?:fileopen|filesave|export|import|docx?|xlsx?|xlsb|pptx?|rtf|word|excel|powerpoint|ooxml|chart|table|formula|image|text|formatting)\b/g) ?? []]));
-  lines.push([sha256, app, format, ids.join(',') || '-', [...labels].join(',') || '-', test, file].join('\t'));
+  const change = history.get(file);
+  if (archives.includes(file.split('/')[0]!) && !change) throw Error('Missing change for ' + file);
+  lines.push([sha256, app, format, ids.join(',') || '-', [...labels].join(',') || '-', test, file, ...(change ?? [])].join('\t'));
 }
 console.log(rows.length, 'files,', facts.length, 'public Bugzilla records');
 await writeFile(join(dir, 'history.tsv'), lines.join('\n') + '\n');

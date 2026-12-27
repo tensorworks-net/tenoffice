@@ -42,6 +42,11 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 ## Cells (§18.3)
 
 - [x] Numbers, shared, inline and formula strings, logical values, errors, ISO dates
+- [x] Excel displays up to 32,767 UTF-16 units per cell. For a longer constant, the XLSX writer stores the original
+  text and runs in an extension, with a warning. The [Excel check](../../tools/office/formula-length.ps1) covers
+  the 65,534-character example from the Calc archive and an edit in Excel. Excel can retain the original even after
+  editing. If the displayed text changes, TenOffice uses the new value and drops the obsolete extension when saving.
+  Long formula results are shortened with a warning.
 - [x] Rich text with all of its properties, phonetic text (kept with the cell, and its font instead of the number that the file has for it)
 - [x] Formulas: normal, shared (each cell gets its own), array, dynamic array (`metadata.xml`), what-if tables
 - [x] Prefixes of newer functions (`_xlfn.`, `_xlws.`, `_xlpm.`), `#` and `@` for spilled and single values, `[@Column]`, functions passed by name (`_xleta.`). Functions

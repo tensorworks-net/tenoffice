@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { Package } from '../../core/package/opc.ts';
 import { decodeXml } from '../../core/package/xml.ts';
 import { readZip, writeZip } from '../../core/package/zip.ts';
-import { richText } from '../../core/text/text.ts';
+import { isRichText, paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import type { Chart } from '../../core/chart/model.ts';
 import { createSheet, createWorkbook } from '../create.ts';
 import { phoneticsOf } from '../biff/phonetics.ts';
@@ -636,15 +636,48 @@ test('x12ac validation lists preserve a comma within a choice and offer a fallba
   expect((await again(book)).sheets[0]!.validations).toEqual(lists);
 });
 
-test('texts that Excel has no room for are cut, and that is told', async () => {
+test('long text uses Excel’s cell limit and retains the complete original on reopening', async () => {
   const messages: string[] = [], long = 'x'.repeat(40_000);
   const book = withGrid((grid) => grid.cell(0, 0, { value: long }), {
     validations: [{ type: 'any', ranges: 'A1', formulas: [], prompt: { show: true, title: long, message: 'fine' } }],
   });
   const { sheets: [sheet] } = await xlsx.read!(await xlsx.write!(book, { onWarning: ({ message }) => messages.push(message) }));
-  expect(sheet!.grid.cell(0, 0)?.value).toHaveLength(32_767);
+  const strings = await partOf(book, '/xl/sharedStrings.xml');
+  expect(strings).toContain('<t>' + long.slice(0, 32_767) + '</t>');
+  expect(sheet!.grid.cell(0, 0)?.value).toBe(long);
   expect(sheet!.validations?.[0]?.prompt).toEqual({ show: true, title: 'x'.repeat(32), message: 'fine' });
   expect(messages).toHaveLength(2);
+});
+
+test('a long original must never replace an edited string, formula, or unrelated cell', async () => {
+  const prefix = 'a'.repeat(32_766), text = prefix + '😀 & <b> _x0041_\nend';
+  const book = withGrid((grid) => {
+    grid.cell(0, 0, { value: text });
+    grid.cell(1, 0, { value: prefix });
+  });
+  const sheet = (await partOf(book, '/xl/worksheets/sheet1.xml')).match(/<sheetData>.*?<\/sheetData>/s)![0];
+  const strings = await partOf(book, '/xl/sharedStrings.xml');
+  expect(strings).toContain('<t>' + prefix + '</t>');
+  const saved = (await read({ sheet, strings })).sheets[0]!.grid;
+  expect(saved.cell(0, 0)?.value).toBe(text);
+  expect(saved.cell(1, 0)?.value).toBe(prefix);
+  const changed = 'b' + prefix.slice(1);
+  expect((await read({ sheet, strings: strings.replace(prefix, changed) })).sheets[0]!.grid.cell(0, 0)?.value).toBe(changed);
+  const formula = sheet.replace('<v>0</v>', '<f>A2</f><v>0</v>');
+  expect((await read({ sheet: formula, strings })).sheets[0]!.grid.cell(0, 0)).toMatchObject({ formula: 'A2', value: prefix });
+  expect((await read({ sheet: sheet.replace('urn:tenoffice:', 'urn:other:'), strings })).sheets[0]!.grid.cell(0, 0)?.value).toBe(prefix);
+});
+
+test('an oversized rich cell retains its text runs without extending a cached formula result', async () => {
+  const text = 'z'.repeat(32_767), rich = richText([paragraph([run(text), run('end', { bold: true })])]);
+  const book = withGrid((grid) => {
+    grid.cell(0, 0, { value: rich });
+    grid.cell(1, 0, { formula: 'A1', value: text + 'tail' });
+  });
+  const { grid } = (await again(book)).sheets[0]!, value = grid.cell(0, 0)?.value;
+  expect(isRichText(value) && plainText(value)).toBe(text + 'end');
+  expect(value).toMatchObject({ blocks: [{ content: [{ text }, { text: 'end', props: { bold: true } }] }] });
+  expect(grid.cell(1, 0)).toMatchObject({ formula: 'A1', value: text });
 });
 
 test('spaces at the ends of texts are marked, or others take them away', async () => {

@@ -79,6 +79,35 @@ def share_cells(refs):
         there.append((top, left, bottom, right))
     return False
 
+def references(root, name, targets, differentials, formats, texts):
+    for element in root.iter(etree.Element):
+        for key, value in element.attrib.items():
+            # An empty picture slot in a SmartArt layout has no relationship.
+            if element.tag == DGM + 'shape' and key == R + 'blip' and not value: continue
+            if key.startswith(R) and value not in targets: yield f'{etree.QName(element).localname}@r:{key[len(R):]} = "{value and "rId#"}" leads nowhere', name
+            if key == 'dxfId' and int(value) >= differentials: yield f'{etree.QName(element).localname}@dxfId is too large', name
+        if element.tag == X + 'c':
+            if int(element.get('s') or 0) >= max(formats, 1): yield 'c@s is too large', name
+            if element.get('t') == 's' and int(element.findtext(X + 'v') or 0) >= texts: yield 'the text of a cell is not there', name
+
+# A single large sheet can have millions of cells. Validate the full XML stream
+# against the schema while checking and releasing its rows. If it needs markup
+# compatibility processing (or fails the schema), use the usual diagnostic path.
+def stream_sheet(stream, schema, check):
+    findings = collections.Counter()
+    try:
+        rows = etree.iterparse(stream, events=('end',), tag=X + 'row', schema=schema,
+                               resolve_entities=False, no_network=True, huge_tree=True)
+        for _, row in rows:
+            parent = row.getparent()
+            if parent is None or parent.tag != X + 'sheetData': return None
+            findings.update(check(row))
+            row.clear()
+            while row.getprevious() is not None: del parent[0]
+    except etree.XMLSyntaxError:
+        return None
+    return rows.root, findings
+
 def problems(path, exact=False):
     archive = zipfile.ZipFile(path)
     names = {name.lower(): name for name in archive.namelist()}
@@ -96,10 +125,6 @@ def problems(path, exact=False):
     for name in archive.namelist():
         schema = next((schema for pattern, schema in SCHEMAS if pattern.search(name)), None)
         if not schema and not name.endswith('.xml'): continue
-        try: root = parse(name)
-        except etree.XMLSyntaxError as error:
-            yield f'not XML: {error.msg[:80]}', name
-            continue
         folder, file = os.path.split(name)
         rels, targets = f'{folder}/_rels/{file}.rels'.lstrip('/'), {}
         if rels.lower() in names:
@@ -108,15 +133,20 @@ def problems(path, exact=False):
                 if relationship.get('TargetMode') != 'External' and not target.startswith('#'):
                     to = target[1:] if target.startswith('/') else os.path.normpath(os.path.join(folder, target))
                     if to.lower() not in names: yield f'relationship to a missing part ({re.sub(r"[0-9]+", "#", to)})', name
-        for element in root.iter(etree.Element):
-            for key, value in element.attrib.items():
-                # An empty picture slot in a SmartArt layout has no relationship.
-                if element.tag == DGM + 'shape' and key == R + 'blip' and not value: continue
-                if key.startswith(R) and value not in targets: yield f'{etree.QName(element).localname}@r:{key[len(R):]} = "{value and "rId#"}" leads nowhere', name
-                if key == 'dxfId' and int(value) >= differentials: yield f'{etree.QName(element).localname}@dxfId is too large', name
-            if element.tag == X + 'c':
-                if int(element.get('s') or 0) >= max(formats, 1): yield 'c@s is too large', name
-                if element.get('t') == 's' and int(element.findtext(X + 'v') or 0) >= texts: yield 'the text of a cell is not there', name
+        check = lambda root: references(root, name, targets, differentials, formats, texts)
+        streamed = None
+        if schema and folder.lower() == 'xl/worksheets' and archive.getinfo(name).file_size > 32_000_000:
+            with archive.open(name) as stream: streamed = stream_sheet(stream, schema, check)
+        if streamed:
+            root, findings = streamed
+            yield from findings.elements()
+            schema = None   # already validated, including every row
+        else:
+            try: root = parse(name)
+            except etree.XMLSyntaxError as error:
+                yield f'not XML: {error.msg[:80]}', name
+                continue
+        yield from check(root)
         if share_cells([one.get('ref', '') for one in root.iter(X + 'mergeCell')]): yield 'merged cells overlap', name
         if root.tag == X + 'table': tables[root.get('id')] += 1; tables[(root.get('displayName') or '').lower()] += 1
         if schema and not schema.validate(as_seen(root)):

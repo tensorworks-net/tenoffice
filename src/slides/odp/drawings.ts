@@ -2,15 +2,20 @@
 // animations that refer to it by the file's id are led there. A placeholder says of its look only what differs from the
 // placeholders that it stands for, as LibreOffice has given each all of it.
 import { equal } from '../../core/equal.ts';
+import { resolveGeometry } from '../../core/drawing/geometry/shape.ts';
+import { frameMatrix } from '../../core/drawing/geometry/transform.ts';
 import type { Drawing, Frame, ListStyle, Placeholder, Shape, ShapeLook, TextBody } from '../../core/drawing/model.ts';
 import type { OdfInput, PlayedAs, ShapeText } from '../../core/odf/context.ts';
 import { controlsIn } from '../../core/odf/controls.ts';
+import { shapePresets } from '../../core/odf/enhanced.ts';
 import type { OdfMediaReader } from '../../core/odf/media.ts';
 import type { OdfFile } from '../../core/odf/package.ts';
 import { DRAWINGS, readDrawing } from '../../core/odf/shapes.ts';
 import type { OdfStyle, OdfStyles } from '../../core/odf/styles.ts';
 import { readShapeText, type ShapeTextOptions } from '../../core/odf/text.ts';
+import { length } from '../../core/odf/values.ts';
 import { elements, type XmlElement } from '../../core/package/xml.ts';
+import { transformPoint } from '../../core/paint/scene.ts';
 import { richText } from '../../core/text/text.ts';
 import type { ReadOptions } from '../../core/document/document.ts';
 import { inkIn, type Ink } from '../../core/odf/ink.ts';
@@ -37,6 +42,22 @@ export interface Behind {
 }
 const NOTHING: Behind = { drawings: [], styles: [] };
 
+// Impress can name a shape and leave the glue point automatic. Look for a
+// matching site in the same group, allowing for rounding to hundredths of a mm.
+function siteAt(target: Drawing | undefined, element: XmlElement, end: 'start' | 'end'): number | undefined {
+  if (!target?.frame || (target.type !== 'shape' && target.type !== 'picture') || (target.geometry && 'custom' in target.geometry)) return undefined;
+  const { attributes } = element, n = end === 'start' ? 1 : 2;
+  const x = length(attributes[`svg:x${n}`]), y = length(attributes[`svg:y${n}`]);
+  if (x === undefined || y === undefined) return undefined;
+  const { frame } = target, matrix = frameMatrix(frame);
+  const { sites } = resolveGeometry(target.geometry, frame.width, frame.height, shapePresets);
+  const index = sites.findIndex((site) => {
+    const [left, top] = transformPoint(matrix, site.x, site.y);
+    return Math.hypot(left - x, top - y) < 0.1;
+  });
+  return index >= 0 ? index : undefined;
+}
+
 export class PageReader {
   readonly input: OdfInput;
   readonly texts: SlideTexts;
@@ -46,6 +67,7 @@ export class PageReader {
   readonly paragraphs = new Map<string, { readonly shape: string; readonly paragraph: number }>();
   readonly #book: Book;
   readonly #name: string;
+  readonly #connectors = new Map<string, XmlElement>();
   #next = 2;
   #below: readonly (ListStyle | undefined)[] | undefined;
   #fields: ShapeTextOptions['fields'];
@@ -88,11 +110,18 @@ export class PageReader {
 
   // Connectors name the shapes that they are joined to by the ids of the file.
   joined(drawings: readonly Drawing[]): readonly Drawing[] {
+    const targets = this.#connectors.size ? new Map(drawings.map((item) => [item.id, item])) : undefined;
     return drawings.map((drawing): Drawing => {
       if (drawing.type === 'group') return { ...drawing, children: this.joined(drawing.children) };
       if (drawing.type !== 'shape' || !drawing.connector) return drawing;
-      const { start, end, ...rest } = drawing.connector, to = (one: typeof start): typeof start => { const shape = one && this.ids.get(one.shape); return shape ? { ...one!, shape } : undefined; };
-      const [from, until] = [to(start), to(end)];
+      const { start, end, ...rest } = drawing.connector, element = this.#connectors.get(drawing.id);
+      const to = (one: typeof start, side: 'start' | 'end'): typeof start => {
+        const shape = one && this.ids.get(one.shape);
+        if (!shape || !one) return undefined;
+        const site = element && element.attributes[`draw:${side}-glue-point`] === undefined ? siteAt(targets?.get(shape), element, side) : undefined;
+        return { ...one, shape, site: site ?? one.site };
+      };
+      const [from, until] = [to(start, 'start'), to(end, 'end')];
       return { ...drawing, connector: { ...rest, ...(from && { start: from }), ...(until && { end: until }) } };
     });
   }
@@ -100,6 +129,8 @@ export class PageReader {
   #id(element: XmlElement | undefined): string {
     const id = String(this.#next++);
     if (!element) return id;
+    if (element.name === 'draw:connector' && ['start', 'end'].some((side) => element.attributes[`draw:${side}-shape`] && element.attributes[`draw:${side}-glue-point`] === undefined))
+      this.#connectors.set(id, element);
     for (const name of idsOf(element)) this.ids.set(name, id);
     let paragraph = 0;
     for (const inner of paragraphsIn(element)) {

@@ -50,6 +50,36 @@ test('values of every type', async () => {
   expect(cells(sheet).map(([, , { value }]) => value)).toEqual([1.5, 'a  b\nc', true, 0.25, 45293.5, 1.5, { error: '#N/A' }]);
 });
 
+test('Excel keeps numeric caches for partial deleted references but calculates a whole #REF! (fdo#31741)', async () => {
+  const formulas = ['[.A#REF!]', '[.#REF!1]', '[#REF!.A1]', '[.A#REF!]+1', 'SUM([.#REF!1:.B2])',
+    '[.$A$#REF!]', '[One.A#REF!]', '[.#REF!]', '[.#REF!]+1', 'SUM([.#REF!])', '&quot;[.A#REF!]&quot;'];
+  const table = formulas.map((formula, i) =>
+    `<table:table-row><table:table-cell table:formula="of:=${formula}" office:value-type="float" office:value="${i ? 55 : 0}"><text:p>#REF!</text:p></table:table-cell></table:table-row>`).join('');
+  const original = await read({ table });
+  for (const book of [original, await again(original)]) {
+    const { grid } = book.sheets[0]!;
+    expect(book.externals).toBeUndefined();
+    for (let i = 0; i < 7; i++) {
+      expect(grid.cell(i, 0)?.value).toBe(i ? 55 : 0);
+      expect(grid.cell(i, 0)?.formula).toBeUndefined();
+    }
+    expect([7, 8, 9, 10].map((i) => grid.cell(i, 0)?.formula)).toEqual(['#REF!', '#REF!+1', 'SUM(#REF!)', '"[.A#REF!]"']);
+  }
+});
+
+test('bracketed #REF! is a formula even if its cached result is the same error', async () => {
+  const original = await read({ table: `<table:table-row>
+    <table:table-cell table:formula="of:=[.#REF!]" office:value-type="float" office:value="0"><text:p>#REF!</text:p></table:table-cell>
+    <table:table-cell table:formula="of:=#REF!" office:value-type="string" calcext:value-type="error"><text:p>#REF!</text:p></table:table-cell>
+  </table:table-row>` });
+  for (const book of [original, await again(original)]) {
+    const { grid } = book.sheets[0]!;
+    expect(grid.cell(0, 0)).toMatchObject({ formula: '#REF!', value: { error: '#REF!' } });
+    expect(grid.cell(0, 1)?.formula).toBeUndefined();
+    expect(grid.cell(0, 1)?.value).toEqual({ error: '#REF!' });
+  }
+});
+
 test('Excel reads numeric boolean cells written by Calc as logical values', async () => {
   const values = ['true', '1', '10', '-2', '17.7517604760767', 'false', 'FALSE', '0', '0.0', 'off', '', undefined];
   const table = values.map((value) => `<table:table-cell office:value-type="boolean"${value === undefined ? '' : ` office:boolean-value="${value}"`}/>`).join('');

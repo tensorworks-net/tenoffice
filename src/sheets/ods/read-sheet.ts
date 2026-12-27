@@ -7,6 +7,7 @@ import type { ReadOptions } from '../../core/document/document.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { internFormat, resolveFormat } from '../format.ts';
+import { partialReference } from '../formula/openformula.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS, type CellRange, type Grid } from '../grid.ts';
 import type { Cell, CellFormat, ColumnInfo, RowInfo, Workbook } from '../model.ts';
 import { builtinCode } from '../number/builtin.ts';
@@ -282,7 +283,12 @@ export class SheetReader {
       }
     }
     let format = own ?? this.#formatOfColumn(column);
-    const result: Mutable<Cell> = {}, stated = readValue(attributes, () => plainOf(element), date1904), formula = attributes['table:formula'];
+    const result: Mutable<Cell> = {}, formula = attributes['table:formula'];
+    // With a broken address Excel uses the stored number, even when an
+    // older Calc file displays zero as #REF! in the paragraph.
+    const useNumber = formula && attributes['office:value-type'] === 'float' &&
+      attributes['calcext:value-type'] !== 'error' && partialReference(formula);
+    const stated = readValue(attributes, () => useNumber ? '' : plainOf(element), date1904);
     if (stated) {
       result.value = stated.value;
       if (stated.kind && typeof stated.value === 'number' && resolveFormat(this.#styles, format).number === undefined) format = this.#withCode(format, KIND_CODES[stated.kind](stated.value));
@@ -294,12 +300,13 @@ export class SheetReader {
       if (link) this.links.push({ range: cellName(row, column), link: linkOf(link.href, link.title) });
     }
     if (!stated && result.value === undefined && attributes['office:value-type'] === 'string') result.value = attributes['office:string-value'] ?? '';
-    if (formula !== undefined) {
+    if (formula !== undefined && !(useNumber && typeof result.value === 'number')) {
       const own = ownText(this.#input.books.formula(formula));
       // Saved as 1 and 0 by some, and shown as what they are by all that calculate
       if (typeof result.value === 'number' && (own === 'TRUE()' || own === 'FALSE()')) result.value = own === 'TRUE()';
       // An error that was typed in: LibreOffice has them only as formulas
-      if (!(typeof result.value === 'object' && 'error' in result.value && result.value.error === own)) result.formula = own;
+      const literal = typeof result.value === 'object' && 'error' in result.value && result.value.error === own;
+      if (!literal || formula.includes('[')) result.formula = own;
       const across = integer(attributes['table:number-matrix-columns-spanned']), down = integer(attributes['table:number-matrix-rows-spanned']);
       if (across !== undefined || down !== undefined) {
         result.array = rangeName({ top: row, left: column, bottom: Math.min(row + Math.max(down ?? 1, 1), MAX_ROWS) - 1, right: Math.min(column + Math.max(across ?? 1, 1), MAX_COLUMNS) - 1 });

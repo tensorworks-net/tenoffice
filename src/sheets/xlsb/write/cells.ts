@@ -4,7 +4,8 @@ import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../../grid.ts';
 import type { Cell, CellValue, DataTable, RowInfo } from '../../model.ts';
 import { parseCell, parseRange } from '../../refs.ts';
 import { wholeArrays } from '../../whole-arrays.ts';
-import { LONGEST_TEXT, marksOf, type CellSource } from '../../xlsx/cells.ts';
+import { marksOf, type CellSource } from '../../xlsx/cells.ts';
+import { LONGEST_TEXT, visibleText } from '../../xlsx/text-backup.ts';
 import { writeReadable } from '../../xlsx/formula.ts';
 import type { Writer } from '../../../core/ole/biff/bytes.ts';
 import { errorCode, toRk } from '../../../core/ole/biff/values.ts';
@@ -126,7 +127,7 @@ class CellWriter {
     const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : '';
     if (text.length <= LONGEST_TEXT) return value;
     this.#source.onLongText(text.length);
-    return text.slice(0, LONGEST_TEXT);
+    return visibleText(text);
   }
 
   // False if the formula cannot be said: then only its result is written.

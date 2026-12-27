@@ -46,6 +46,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
   colors, literal text in the middle of digits, other calendars and digits
 - [x] Fill: solid, gradients of all kinds with several colors and transparency (`draw:gradient`, `draw:opacity`, `loext:gradient-stop`), hatches, pictures (stretched, tiled, placed),
   patterns
+- [x] A pair of `loext:opacity-stop` entries at one offset keeps a sharp edge, including where the color also changes.
+  Six generated gradients retained all 30 sampled colors after an ODP save in Impress and conversion to PPTX in PowerPoint 2021.
 - [~] Patterns of DrawingML that are not lines become pictures of 8 × 8 pixels. Reading them again gives a picture
 - [x] Lines: width, dashes, arrowheads, ends and joints, transparency; shadows, glow, soft edges
 - [x] Bullets and numbers (§16.30): both ways of placing them (`label-width-and-position`, `label-alignment`), characters, pictures, numbers with levels
@@ -232,6 +234,11 @@ Of 198 presentations, templates and flat files 100 are as good as the same, 71 n
 ## Shapes and charts, wherever they are (§10, §11)
 
 - [x] Single-path connectors keep both attachments, labels and bends or curves when saved to OpenDocument, including paths whose ends are inside the bounding box.
+- [~] Automatic connector glue on slides follows the endpoint when it matches a preset site in the same group.
+  Explicit indices take precedence. Unmatched automatic endpoints still use the first site.
+- [x] Vertical clipping in `style:overflow-behavior="clip"` keeps the hidden lines editable through a save.
+  A generated example in PowerPoint 2021 retained both connector attachments and hid the two overflowing lines
+  on open and after saving and reopening PPTX.
 - [x] Rectangles, ellipses and their parts, lines, polylines, polygons, paths, regular polygons, connectors with glue points, captions, measures (written as paths), custom shapes with their formulas
   (`draw:enhanced-geometry`), groups, frames, page thumbnails; turned, sheared and mirrored; names, titles and descriptions
 - [x] Custom shapes turn about the same center when mirrored. A single reflection reverses the angle between Impress

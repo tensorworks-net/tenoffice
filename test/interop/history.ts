@@ -13,6 +13,8 @@ export interface Fixture {
   readonly source: string;
   readonly collection?: string;
   readonly test?: string;
+  readonly changed?: string;               // last commit touching this path at the pinned revision
+  readonly commit?: string;
 }
 
 export interface OfficeReference {
@@ -79,7 +81,7 @@ export function inventory(text = readFileSync(new URL('./history.tsv', import.me
       roots.set(app, format + '/blob/' + ids + '/');
       continue;
     }
-    assert.ok(file && hash && format && ids && labels && test && !rest.length, 'Missing inventory fields in ' + line);
+    assert.ok(file && hash && format && ids && labels && test && (rest.length === 0 || rest.length === 2), 'Missing inventory fields in ' + line);
     assert.match(hash, /^[a-f0-9]{64}$/);
     assert.ok(app === 'word' || app === 'slides' || app === 'sheets');
     assert.ok(!seen.has(file), 'Duplicate document ' + file);
@@ -89,8 +91,15 @@ export function inventory(text = readFileSync(new URL('./history.tsv', import.me
     const issues = ids === '-' ? [] : ids.split(',');
     for (const id of issues) assert.match(id, /^(tdf|fdo|i|bnc)#\d+$/);
     const group = collection(file);
+    const [changed, revision] = rest;
+    if (rest.length) {
+      assert.match(revision!, /^[a-f0-9]{40}$/);
+      assert.match(changed!, /^\d{4}-\d{2}-\d{2}$/);
+      assert.equal(new Date(changed!).toISOString().slice(0, 10), changed);
+    }
     assert.ok(issues.length || test !== '-' || group || origins.has(file), 'No source for ' + file);
     rows.push({ sha256: hash, app, format, file, issues, labels: labels === '-' ? [] : labels.split(','),
+      ...(changed && { changed, commit: base.split('/blob/')[0] + '/commit/' + revision }),
       source: base + parts.map(encodeURIComponent).join('/'), ...(group && { collection: group }), ...(test !== '-' && { test: base + test }) });
   }
   assert.ok(rows.length, 'Empty history inventory');

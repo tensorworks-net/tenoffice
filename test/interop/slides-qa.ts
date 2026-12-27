@@ -1,6 +1,7 @@
 // The fixtures and QA references use the revision in tools/corpus/sources.json.
 import assert from 'node:assert/strict';
 import type { Drawing, Shape } from '../../src/core/drawing/model.ts';
+import { IDENTITY, multiply, transformPoint, type Scene, type TextItem } from '../../src/core/paint/scene.ts';
 import { isParagraph } from '../../src/core/text/text.ts';
 import { fromEmu } from '../../src/core/units.ts';
 import type { Presentation, TimeNode } from '../../src/slides/model.ts';
@@ -19,6 +20,15 @@ export function shape(doc: Presentation, index = 0, slide = 0): Shape {
 export function paragraphs(item: Shape) {
   assert.ok(item.text, 'Missing shape text');
   return item.text.blocks.filter(isParagraph);
+}
+
+export function painted(scene: Scene, matrix = IDENTITY): TextItem[] {
+  return scene.flatMap((item) => {
+    if (item.type === 'group') return painted(item.items, item.transform ? multiply(matrix, item.transform) : matrix);
+    if (item.type !== 'text' || !item.fill) return [];
+    const [x, y] = transformPoint(matrix, item.x, item.y);
+    return [{ ...item, x, y }];
+  });
 }
 
 export function checkPosition(item: Drawing, x: number, y: number) {

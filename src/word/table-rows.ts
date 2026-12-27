@@ -1,4 +1,18 @@
-import type { Table, TableRow } from './model.ts';
+import type { Table, TableBorders, TableRow } from './model.ts';
+
+// Horizontal merges in the older formats (and w:hMerge) keep the sides of the first cell,
+// except for the end. Word 2021 takes that from the last cell even when it has no border.
+interface Bordered { borders?: TableBorders }
+export function withLastBorder<P extends Bordered>(first: P, last: Bordered): P {
+  const end = last.borders?.end;
+  if (end === first.borders?.end) return first;
+  const joined = { ...first }, borders = { ...first.borders };
+  if (end) borders.end = end;
+  else delete borders.end;
+  if (Object.keys(borders).length) joined.borders = borders;
+  else delete joined.borders;
+  return joined;
+}
 
 // In both of Word's formats at most 63 cells can stand side by side. A damaged row can have
 // many more (forcepoint92.doc). Keep the rest in reading order on the following rows.

@@ -107,12 +107,25 @@ function faded(fill: GradientFill, fade: GradientFill): GradientFill {
   const isTurned = !fill.path && !fade.path && Math.cos((((fill.angle ?? 0) - (fade.angle ?? 0)) * Math.PI) / 180) < -0.7;
   const clear = isTurned ? fade.stops.toReversed().map((stop) => ({ ...stop, at: round(1 - stop.at, 4) })) : fade.stops, opacity = (at: number): number => mixed(clear, at, (a, b, share) => opacityOf(a) + (opacityOf(b) - opacityOf(a)) * share);
   // Where the opacity changes otherwise than in a line, it needs stops of its own.
-  const { stops } = fill, more = clear.filter(({ at }) => {
-    const next = stops.findIndex((stop) => stop.at >= at), [from, to] = [stops[next - 1], stops[next]];
-    if (to?.at === at) return false;
-    return !from || !to || Math.abs(opacity(from.at) + ((at - from.at) / (to.at - from.at)) * (opacity(to.at) - opacity(from.at)) - opacity(at)) > 0.01;
-  }).map(({ at }) => ({ at, color: mixed(stops, at, mixColors) }));
-  return { ...fill, stops: [...stops, ...more].toSorted((a, b) => a.at - b.at).map((stop) => ({ ...stop, color: withOpacity(stop.color, round(opacity(stop.at), 4)) })) };
+  const colors = Map.groupBy(fill.stops, ({ at }) => at), fades = Map.groupBy(clear, ({ at }) => at);
+  for (const at of fades.keys()) {
+    if (colors.has(at)) continue;
+    if (fades.size === clear.length) {
+      const next = fill.stops.findIndex((stop) => stop.at >= at), [from, to] = [fill.stops[next - 1], fill.stops[next]];
+      if (from && to && Math.abs(opacity(from.at) + ((at - from.at) / (to.at - from.at)) * (opacity(to.at) - opacity(from.at)) - opacity(at)) <= 0.01) continue;
+    }
+    colors.set(at, [{ at, color: mixed(fill.stops, at, mixColors) }]);
+  }
+  // Two stops at the same offset give the values on either side of a sharp edge.
+  // Pair them in order, repeating the other component if only one of them changes.
+  const stops = [...colors].sort(([a], [b]) => a - b).flatMap(([at, group]) => {
+    const alpha = fades.get(at);
+    return Array.from({ length: Math.max(group.length, alpha?.length ?? 0) }, (_, i) => {
+      const color = (group[i] ?? group.at(-1)!).color, value = alpha ? opacityOf((alpha[i] ?? alpha.at(-1)!).color) : opacity(at);
+      return { at, color: withOpacity(color, round(value, 4)) };
+    });
+  });
+  return { ...fill, stops };
 }
 const plainRgb = (color: Color): Rgba => parseRgb('rgb' in color ? color.rgb : '808080');
 function mixed<T>(stops: Stops, at: number, mix: (from: Color, to: Color, share: number) => T): T {
