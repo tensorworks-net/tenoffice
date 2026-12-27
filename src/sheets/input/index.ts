@@ -125,6 +125,13 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> impleme
     this.run(onCells((_, selection) => this.#writing.write({ isNew: false, ...this.#state.editing, picked: undefined, text, from, to }, selection)));
   }
 
+  // Enters what is being written, as a click on another cell does: before a button does something to the cells. False: it cannot be
+  // entered, and stays open with its `problem`.
+  finish(): boolean {
+    if (this.#state.editing) this.run(onCells((document, selection) => this.#writing.enter(document, selection, (now) => now)));
+    return !this.#state.editing;
+  }
+
   // Another sheet, by its position: to work there, or to pick references for the formula that is being written.
   show(index: number): void { this.run((document, selection) => this.#writing.show(document, areCells(selection) ? selection : select(this.sheet, 'A1'), index)); }
 

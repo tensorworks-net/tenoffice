@@ -20,7 +20,7 @@ export async function sizeDialog(ui: DrawingUi): Promise<void> {
     else if (down !== undefined && down !== height) across = down * (width / height);
   }
   const to = { width: across, height: down, x: given.x, y: given.y, rotation: given.rotation };
-  ui.draw((document, selection) => place(document, selection, Object.fromEntries(Object.entries(to).filter(([, value]) => value !== undefined))));
+  ui.draw((document, selection, options) => place(document, selection, Object.fromEntries(Object.entries(to).filter(([, value]) => value !== undefined)), options));
 }
 
 export async function altDialog(ui: DrawingUi): Promise<void> {

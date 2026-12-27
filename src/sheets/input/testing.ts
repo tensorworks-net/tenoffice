@@ -16,7 +16,7 @@ import { SheetInput } from './index.ts';
 import type { WorkbookSelection } from './selection.ts';
 import { SheetState, type SheetInputOptions } from './state.ts';
 
-type SitOptions = Partial<Pick<SheetInputOptions, 'context' | 'hit' | 'completes' | 'refused'>> & { readonly painters?: Painters };
+type SitOptions = Partial<Pick<SheetInputOptions, 'context' | 'hit' | 'completes' | 'canWrite' | 'check' | 'refused'>> & { readonly painters?: Painters };
 
 // Somebody at a sheet: each call does what a key or the button would, and what comes of it is kept.
 export function sit(sheets: SheetProps | readonly SheetProps[] = {}, at = 'A1', { context, painters, ...other }: SitOptions = {}) {

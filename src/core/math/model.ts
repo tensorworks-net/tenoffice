@@ -262,7 +262,7 @@ export function structureAt(row: Row, offset: number): Structure | undefined {
 }
 
 export function rowAt({ lines }: Equation, path: RowPath): Row | undefined {
-  let row = lines[path[0] ?? 0];
+  let row: Row | undefined = lines[path[0] ?? 0];
   for (let i = 1; row && i + 1 < path.length; i += 2) {
     const structure = structureAt(row, path[i]!);
     row = structure && partsOf(structure)[path[i + 1]!];

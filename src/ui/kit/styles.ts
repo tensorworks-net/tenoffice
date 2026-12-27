@@ -17,7 +17,7 @@ export const STYLES = `
 .to-top:empty { display: none; }
 .to-row { display: flex; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .to-bar { display: flex; flex: none; border: 1px solid var(--to-line); border-radius: 8px; background: var(--to-surface); box-shadow: 0 10px 15px -3px #0000001a, 0 4px 6px -4px #0000001a; }
-.to-bar[data-last] { margin-left: auto; }
+.to-bar[data-last] { margin-left: auto; position: sticky; right: 0; z-index: 1; outline: 8px solid var(--to-canvas); } /* in reach, also where there is no room for all the others */
 
 .to-b { display: flex; flex: none; position: relative; align-items: center; justify-content: center; gap: 6px; min-width: 36px; height: 36px; padding: 0 8px; border: 0; border-radius: 0; background: none; color: var(--to-ink);
   font-size: 12px; white-space: nowrap; cursor: pointer; outline: none; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
@@ -111,7 +111,7 @@ input[type=color].to-field { padding: 3px; cursor: pointer; }
 .to-tip { position: fixed; inset: auto; z-index: 40; margin: 0; padding: 6px 9px; border: 1px solid #8993a5; border-radius: 6px; background: #202632; color: #fff; font: 12px/1.4 var(--to-font); white-space: nowrap; pointer-events: none; box-shadow: 0 3px 10px #0003; overflow: visible; }
 .to-tip kbd { margin-left: 8px; font: inherit; color: #ffffffb8; }
 
-.to-main { display: grid; grid-template: minmax(0, 1fr) / auto minmax(0, 1fr) auto; position: relative; min-height: 0; }
+.to-main { display: grid; grid-template: minmax(0, 1fr) / auto minmax(0, 1fr) auto; grid-row: 2; position: relative; min-height: 0; }
 .to-main > * { grid-row: 1; }
 .to-view { position: relative; grid-column: 2; min-width: 0; overflow: auto; overscroll-behavior: contain; outline: none; }
 .to-side { display: flex; flex-direction: column; grid-column: 3; width: 300px; max-width: 85vw; border-left: 1px solid var(--to-line); background: var(--to-surface); overflow: hidden; }

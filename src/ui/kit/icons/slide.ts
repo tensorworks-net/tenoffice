@@ -27,3 +27,4 @@ export const emphasis = 'M12 17.75l-6.172 3.245l1.179-6.873l-5-4.867l6.9-1l3.086
 export const path = 'M3 19a2 2 0 1 0 4 0a2 2 0 0 0-4 0M19 7a2 2 0 1 0 0-4a2 2 0 0 0 0 4M11 19h5.5a3.5 3.5 0 0 0 0-7h-8a3.5 3.5 0 0 1 0-7h4.5';
 export const trigger = 'M3 12l3 0M12 3l0 3M7.8 7.8l-2.2-2.2M16.2 7.8l2.2-2.2M7.8 16.2l-2.2 2.2M12 12l9 3l-4 2l-2 4l-3-9';
 export const order = 'M3 9l4-4l4 4m-4-4v14M21 15l-4 4l-4-4m4 4v-14';
+export const full = 'M4 8v-2a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v2M16 20h2a2 2 0 0 0 2-2v-2';

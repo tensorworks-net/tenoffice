@@ -2,10 +2,9 @@
 // at its sides, keys, and how all of that is kept as somebody likes it.
 import { type Desk, menuOf, run } from './content.ts';
 import { type Control, type Controls, controlsOf, type Entries } from './control.ts';
-import { h, setAttribute } from './dom.ts';
+import { h, icon, onPress, setAttribute } from './dom.ts';
 import { Kit } from './flyout.ts';
 import { controlFor } from './keys.ts';
-import { icon, onPress } from './dom.ts';
 import { close, customize as customizeIcon, dots, search as searchIcon } from './icons/base.ts';
 import { addStyles } from './styles.ts';
 import { Toolbar } from './toolbar.ts';

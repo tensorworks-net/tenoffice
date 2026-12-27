@@ -231,11 +231,12 @@ function fitted(
   context: PivotEditContext & { readonly fonts: Fonts },
 ): PivotCommand {
   const wide = made.filter(({ pivot }) => pivot.options?.fitsColumns);
+  const { calculation: _, ...measuring } = context; // it has the results of before, and these cells hold their values themselves
   return chain(
     workbook, selection,
     () => ({ ops, selection }),
     ...wide.map(({ sheet, pivot }) => (now: Workbook) => ({
-      ...autofit(now, select(sheet, areasOf(pivot)), 'columns', context),
+      ...autofit(now, select(sheet, areasOf(pivot)), 'columns', measuring),
       selection,
     })),
   );

@@ -216,7 +216,7 @@ function triangle(corners: Way, look: NewShape): NewDrawing | undefined {
     const b = corners[(i + 1) % 3]!, tip = corners[(i + 2) % 3]!, [from, to] = a[0] <= b[0] ? [a, b] : [b, a], long = distance(from, to), [ux, uy] = minus(to, from).map((value) => value / long) as [number, number], [x, y] = minus(tip, from);
     return { from, long, angle: angleOf([ux, uy]), ux, uy, share: (x * ux + y * uy) / long, high: x * uy - y * ux }; // above the side
   });
-  const level = sides.filter(({ angle, share }) => Math.abs(angle) < UPRIGHT && share > -0.1 && share < 1.1).sort((a, b) => Math.abs(a.angle) - Math.abs(b.angle))[0];
+  const level = sides.filter(({ angle, share }) => Math.abs(angle) < UPRIGHT && share > -0.1 && share < 1.1).sort((a, b) => Math.abs(a.angle) - Math.abs(b.angle)).at(0);
   const { from, long, angle, ux, uy, share, high } = level ?? sides.reduce((best, side) => (side.long > best.long ? side : best)), height = Math.abs(high), isBelow = high < 0;
   const center: Point = [from[0] + (ux * long) / 2 + (uy * high) / 2, from[1] + (uy * long) / 2 - (ux * high) / 2], tip = Math.min(1, Math.max(0, share));
   const frame: Frame = { x: center[0] - long / 2, y: center[1] - height / 2, width: long, height, ...(!level && { rotation: Math.round(angle) }), ...(isBelow && { flipV: true }) };

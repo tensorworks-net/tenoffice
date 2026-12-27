@@ -367,7 +367,7 @@ What a component would need more lines for is missing here.
 
 ## The interface
 
-`ui/word`, and what the interfaces share: `ui/kit` (elements, toolbars, menus, dialogs, zoom), `ui/text` and `ui/drawing` (what letters and
+`ui/word`, `ui/sheets` and `ui/slides`, and what they share: `ui/kit` (elements, toolbars, menus, dialogs, zoom), `ui/text` and `ui/drawing` (what letters and
 drawings have in all three). It uses only what the entry points give to everybody, so whoever wants another interface loses nothing.
 
 - **Plain elements.** `h` makes them; there is no framework and nothing that compares trees. The toolbars ask every control how it looks
@@ -378,8 +378,8 @@ drawings have in all three). It uses only what the entry points give to everybod
 - **Toolbars are data as well** (`kit/toolbars.ts`): names of controls in groups, in rows or in the corner at the bottom, some of them only `when` there is a
   table or a drawing. `customize.ts` changes them, `onToolbars` gives them out to be kept, `mended` brings what was kept up to date with the
   controls that there are now. What is in no toolbar is in the menu at the end.
-- **Seen first, edited then.** `openWord` shows the pages with what it takes to lay them out. The commands come after that, by `import()`, and dialogs, panels
+- **Seen first, edited then.** `openWord`, `openSheets` and `openSlides` show the document with what it takes to lay it out. The commands come after that, by `import()`, and dialogs, panels
   and galleries when somebody opens them.
-- **What somebody is at** is an object (`WordUi`) with the document, the selection, what is formatted how, and few functions: `text(command)`, `draw(command)`,
+- **What somebody is at** is an object (`WordUi`, `SheetsUi`, `SlidesUi`) with the document, the selection, what is formatted how, and few functions: `text(command)`, `draw(command)`,
   `select`. `TextUi` and `DrawingUi` are the parts of it that the shared controls need.
 - `./dev light node test/ui.browser.ts` works with them in a browser; `tools/ui/look.ts` takes pictures of what a script does there; `tools/ui/icons.ts` makes the icons.

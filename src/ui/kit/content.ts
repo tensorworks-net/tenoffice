@@ -69,7 +69,7 @@ function rowOf<A>(desk: Desk<A>, entry: Entry<A>): Node | undefined {
 }
 
 function itemRow<A>(desk: Desk<A>, item: Item<A>): HTMLElement {
-  const { menu, run: act, picks } = item;
+  const { menu, run: act } = item;
   if (menu) return opening(desk, item, async () => ({ node: menuOf(desk, typeof menu === 'function' ? await menu() : menu), role: 'menu' }));
   const row = rowElement(item);
   row.addEventListener('pointerenter', ({ pointerType }) => { if (pointerType === 'mouse') closeBeside(desk, row); });
@@ -77,7 +77,7 @@ function itemRow<A>(desk: Desk<A>, item: Item<A>): HTMLElement {
     const from = desk.kit;
     from.closeAll(true);
     run(desk, () => act?.(desk.on, row));
-  }, picks && 'touch');
+  }, 'touch');
   return row;
 }
 
@@ -98,7 +98,7 @@ function opening<A>(desk: Desk<A>, item: Item<A>, content: () => Promise<Content
   };
   row.addEventListener('pointerenter', ({ pointerType }) => { if (pointerType === 'mouse' && !item.off) void open(false); });
   row.addEventListener('pointerleave', () => { wanted++; });
-  onPress(row, ({ type }) => { void open(type === 'click'); });
+  onPress(row, ({ type, detail }) => { void open(type === 'click' && !detail); }, 'touch'); // what a finger has opened would be under it, and take the rest of its press
   return row;
 }
 // The pointer has gone on to another row than that which something is open beside.
@@ -118,10 +118,10 @@ export function optionList(options: readonly Option[], current: string | undefin
   const element = h('div', { class: 'to-list' });
   let under: string | undefined, active = options.findIndex(({ value }) => value === current), typed = '';
   const rows = options.map((option) => {
-    const { value, label = value, style } = option;
+    const { value, label = value, style, note } = option;
     if (option.under !== under && option.under !== undefined) element.append(h('div', { class: 'to-heading' }, option.under));
     ({ under } = option);
-    const row = h('button', { class: 'to-item', type: 'button', role: 'option', 'aria-selected': String(value === current), tabindex: '0' }, h('span', { ...(style && { style }) }, label));
+    const row = h('button', { class: 'to-item', type: 'button', role: 'option', 'aria-selected': String(value === current), tabindex: '0' }, h('span', { ...(style && { style }) }, label), note !== undefined && h('kbd', {}, note));
     onPress(row, () => { pick(value); }, 'touch');
     element.append(row);
     return row;
@@ -205,7 +205,7 @@ function colorPanel<A>(desk: Desk<A>, control: ColorControl<A>): Node {
 export function swatches(palette: { readonly theme: readonly (readonly Swatch[])[]; readonly standard: readonly Swatch[]; css(color: Color): string }, current: string | undefined, pick: (color: Color) => void, recent: readonly Color[] = []): Node {
   const swatch = ({ label, css, color }: Swatch): HTMLElement => {
     const button = h('button', { class: 'to-swatch', type: 'button', 'aria-label': label, title: label, 'aria-checked': css === current ? 'true' : undefined, role: 'menuitemradio', style: { '--color': css } });
-    onPress(button, () => { pick(color); });
+    onPress(button, () => { pick(color); }, 'touch');
     return button;
   };
   const grid = (all: readonly Swatch[]): HTMLElement => h('div', { class: 'to-swatches' }, ...all.map(swatch));

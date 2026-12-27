@@ -130,13 +130,14 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
   const sheets = listed('x:sheets', 'x:sheet').map((element) => {
     const { name = 'Sheet', sheetId, state } = element.attributes,
       found = targetOf(element),
-      type = SHEET_TYPES.get(found?.type ?? '') ?? 'worksheet';
+      type = SHEET_TYPES.get(found?.type ?? '') ?? 'worksheet',
+      hidden = state === 'hidden' || state === 'veryHidden' ? (state as 'hidden' | 'veryHidden') : undefined;
     return {
       basics: {
         id: claim(sheetId),
         name: unescape(name),
         ...(type !== 'worksheet' && { type }),
-        ...((state === 'hidden' || state === 'veryHidden') && { state }),
+        ...(hidden && { state: hidden }),
       } as const,
       type,
       part: found?.target,

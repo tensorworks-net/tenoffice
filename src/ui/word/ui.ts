@@ -41,6 +41,9 @@ import type { Over, WordView } from './view.ts';
 export type WordOptions = OfficeOptions<WordUi>;
 export type WordCommand = (document: WordDocument, selection: TextSelection) => TextEdit | undefined;
 
+// Asked by many controls for the same document and selection, and worked out once.
+interface Known { readonly document: WordDocument; readonly selection: WordSelection; formatting?: Formatting; cells?: ReturnType<typeof selectedCells> | null; drawn?: readonly Drawing[] }
+
 export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   readonly shell: Shell<WordUi>;
   readonly view: WordView;
@@ -103,14 +106,17 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   get isReadOnly(): boolean { return this.options.readOnly ?? false; }
   get canInsert(): boolean { return this.takesText; }
 
-  // Asked by many controls for the same document and selection, and worked out once.
-  #known: { readonly document: WordDocument; readonly selection: WordSelection; formatting?: Formatting; cells?: ReturnType<typeof selectedCells> | null; drawn?: readonly Drawing[] } | undefined;
-  get #now(): NonNullable<typeof this.#known> {
+  #known: Known | undefined;
+  get #now(): Known {
     const { document, selection } = this;
     return this.#known?.document === document && this.#known.selection === selection ? this.#known : (this.#known = { document, selection });
   }
   get formatting(): Formatting { return this.#now.formatting ??= formattingOf(this.document, this.at); }
-  get cells(): ReturnType<typeof selectedCells> { return (this.#now.cells ??= selectedCells(this.document, this.at) ?? null) ?? undefined; }
+  get cells(): ReturnType<typeof selectedCells> {
+    const now = this.#now;
+    if (now.cells === undefined) now.cells = selectedCells(this.document, this.at) ?? null;
+    return now.cells ?? undefined;
+  }
   get drawn(): readonly Drawing[] {
     const { selection } = this;
     return this.#now.drawn ??= isDrawn(selection) ? selection.drawings.flatMap(({ path }) => drawingAt(this.document, path) ?? []) : [];

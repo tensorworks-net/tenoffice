@@ -1,8 +1,8 @@
 // The interfaces of `ui` in a real browser: opened, worked with by the pointer and the keys as somebody would, and looked at by what
 // the document is then.
 //
-//   ./dev light node test/ui.browser.ts [word sheets slides] [--browser firefox (or webkit)] [--log] [--pictures directory]
-import { mkdir } from 'node:fs/promises';
+//   ./dev light node test/ui.browser.ts [word sheets slides office] [--browser firefox (or webkit)] [--log] [--pictures directory]
+import { mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -12,7 +12,8 @@ import type { Page } from 'playwright';
 import { equal } from '../src/core/equal.ts';
 import { isBrowser, openBrowser } from '../tools/browser.ts';
 
-const KINDS = ['word', 'sheets', 'slides'] as const;
+const KINDS = ['word', 'sheets', 'slides', 'office'] as const; // the last is `examples/office`, which has all three
+const EXAMPLE = join(import.meta.dirname, '../examples/office');
 export interface Trying {
   readonly page: Page;
   readonly browser: string;
@@ -28,12 +29,14 @@ if (!isBrowser(name)) throw new Error(`There is no browser ${name}`);
 if (pictures) await mkdir(pictures, { recursive: true });
 const kinds = positionals.length ? KINDS.filter((kind) => positionals.includes(kind)) : KINDS;
 const { outputFiles } = await build({
-  entryPoints: Object.fromEntries(kinds.map((kind) => [kind, join(import.meta.dirname, 'ui', `${kind}.ts`)])), bundle: true, splitting: true, write: false, format: 'esm', platform: 'browser', target: 'es2023', outdir: '/', conditions: ['source'], logLevel: 'error',
+  entryPoints: Object.fromEntries(kinds.map((kind) => (kind === 'office' ? ['page', join(EXAMPLE, 'page.ts')] : [kind, join(import.meta.dirname, 'ui', `${kind}.ts`)]))), bundle: true, splitting: true, write: false, format: 'esm', platform: 'browser', target: 'es2023', outdir: '/', conditions: ['source'], logLevel: 'error',
 });
 const scripts = new Map(outputFiles.map(({ path, contents }) => [path, contents]));
+const example = await readFile(join(EXAMPLE, 'index.html'));
 const server = createServer(({ url = '/' }, response) => {
   const script = scripts.get(url);
   if (script) response.setHeader('content-type', 'text/javascript').end(script);
+  else if (url === '/office') response.setHeader('content-type', 'text/html').end(example);
   else response.setHeader('content-type', 'text/html').end(`<!doctype html><meta charset=utf-8><body><script type=module src=${url}.js></script>`);
 }).listen(0, '127.0.0.1');
 await new Promise((done) => server.once('listening', done));
@@ -46,8 +49,8 @@ try {
     page.setDefaultTimeout(8000);
     page.on('pageerror', (error) => { failed++; console.log('error in the page:', error.stack ?? error.message); });
     await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/${kind}`);
-    await page.waitForFunction('globalThis.app?.ui');
-    const ask = <T>(code: string): Promise<T> => page.evaluate(`(async () => { const { app } = globalThis, { ui } = app; return (${code}); })()`);
+    await page.waitForFunction(kind === 'office' ? 'document.querySelector(".to-top button")' : 'globalThis.app?.ui');
+    const ask = <T>(code: string): Promise<T> => page.evaluate(`(async () => { const { app } = globalThis, ui = app?.ui; return (${code}); })()`);
     const settle = async (): Promise<void> => { await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))'); };
     const trying: Trying = {
       page, browser: name, ask, settle,

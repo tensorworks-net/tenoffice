@@ -4,6 +4,7 @@ export const currency = 'M16.7 8a3 3 0 0 0-2.7-2h-4a3 3 0 0 0 0 6h4a3 3 0 0 1 0 
 export const percent = 'M16 17a1 1 0 1 0 2 0a1 1 0 1 0-2 0M6 7a1 1 0 1 0 2 0a1 1 0 1 0-2 0M6 18l12-12';
 export const comma = 'M14 11a2 2 0 1 0 -2 2c1 0 2 -.4 2 .6c0 1.8 -1 3.2 -2.6 3.9';
 export const moreDecimals = 'M17 8a2 2 0 0 1 2 2v4a2 2 0 1 1-4 0v-4a2 2 0 0 1 2-2M10 8a2 2 0 0 1 2 2v4a2 2 0 1 1-4 0v-4a2 2 0 0 1 2-2M5 16h.01';
+export const fewerDecimals = 'M13.5 8a2 2 0 0 1 2 2v4a2 2 0 1 1 -4 0v-4a2 2 0 0 1 2 -2M5 16h.01';
 export const number = 'M3 10l2-2v8M9 8h3a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-2a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h3M17 8h2.5a1.5 1.5 0 0 1 1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-1.5h1.5a1.5 1.5 0 0 1 1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-2.5';
 export const wrap = 'M4 6l16 0M4 18l5 0M4 12h13a3 3 0 0 1 0 6h-4l2-2m0 4l-2-2';
 export const merge = 'M3 7h5l3.5 5h9.5M3 17h5l3.495-5M18 15l3-3l-3-3';

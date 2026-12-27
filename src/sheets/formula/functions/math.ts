@@ -188,7 +188,7 @@ const SUMMARIES: readonly ((list: readonly number[], values: number) => number |
   (list) => series.deviation(list), (list) => series.deviation(list, false), (list) => orNothing(series.sum(list), list.at(-1) ?? 0), (list) => series.variance(list), (list) => series.variance(list, false),
   series.median, series.mode,
 ];
-const BY_RANK: readonly ((list: readonly number[], k: number) => number | CellError)[] = [
+const BY_RANK: readonly (((list: readonly number[], k: number) => number | CellError) | undefined)[] = [
   series.nthLargest, series.nthSmallest, series.percentile, series.quartile, (list, k) => series.percentile(list, k, true), (list, k) => series.quartile(list, k, true),
 ];
 

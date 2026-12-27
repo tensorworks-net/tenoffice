@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Office</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; grid-template-rows: auto minmax(0, 1fr); font: 14px system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; }
+  header button { height: 36px; padding: 0 12px; border: 1px solid #c8ccd2; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+</style>
+<header>
+  <button data-new="word">New document</button>
+  <button data-new="sheets">New spreadsheet</button>
+  <button data-new="slides">New slideshow</button>
+  <button id="open">Open…</button>
+  <button id="save">Save</button>
+  <span id="name"></span>
+</header>
+<main></main>
+<script type="module" src="/page.js"></script>

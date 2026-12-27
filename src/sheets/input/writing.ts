@@ -1,5 +1,6 @@
 // Writing in a cell: nothing of it is in the workbook until it is entered. While it is a formula, the arrows and the pointer pick
 // references for it.
+import { applyAll } from '../../core/document/op.ts';
 import type { Typing } from '../../core/text/edit/input/typing.ts';
 import type { Press } from '../../core/text/edit/input/index.ts';
 import { editableText, enterText, type EnterOptions } from '../edit/enter.ts';
@@ -20,10 +21,10 @@ type Move = Extract<Press, { readonly does: 'move' }>;
 
 export const stay = (selection: SheetSelection): SheetCommand => ({ ops: [], selection: { ...selection } }); // something else has changed
 
-export function writingIn({ view, context = {}, completes = true }: Pick<SheetInputOptions, 'view' | 'context' | 'completes'>, input: SheetState) {
+export function writingIn({ view, context = {}, completes = true, canWrite, check }: Pick<SheetInputOptions, 'view' | 'context' | 'completes' | 'canWrite' | 'check'>, input: SheetState) {
   const { locale } = context;
   const write = (editing: Editing | undefined, selection: SheetSelection): SheetCommand => {
-    input.editing = editing;
+    if (!editing || input.editing || canWrite?.(selection) !== false) input.editing = editing;
     return stay(selection);
   };
   const begin = (text: string, selection: SheetSelection, isNew = true): SheetCommand => write({ text, from: text.length, to: text.length, isNew }, selection);
@@ -42,6 +43,8 @@ export function writingIn({ view, context = {}, completes = true }: Pick<SheetIn
       return write({ ...editing!, problem: error }, selection);
     }
     if (editing && !ops.length && editing.text !== editableText(document, selection, context)) return write(editing, selection);
+    const why = check && ops.length ? check(applyAll(document, ops), selection) : undefined;
+    if (why !== undefined) return write({ ...editing!, problem: new Error(why) }, selection);
     const seen = input.viewOf(document, sheetOf(selection));
     input.editing = undefined;
     return { ops, selection: next(selection, seen) };

@@ -4,7 +4,6 @@ import { PIXELS_PER_POINT } from '../../core/paint/show.ts';
 import type { EditorInputOptions, Pointer } from '../../core/text/edit/input/index.ts';
 import { select, type EditContext, type SheetSelection } from '../edit/selection.ts';
 import type { SlicerProblem } from '../edit/slicers.ts';
-import type { FormulaError } from '../formula/parse.ts';
 import { geometryOf } from '../layout/geometry.ts';
 import type { SheetHit } from '../layout/hit.ts';
 import type { SheetDrawing, Workbook } from '../model.ts';
@@ -18,7 +17,7 @@ export interface Editing extends Written {
   readonly isNew: boolean;                 // it began with typing over the cell, so that the arrows lead out of it
   readonly picked?: Picked;
   readonly sheet?: string;                 // the id of the sheet that is looked at for references, if it is not the one of the cell
-  readonly problem?: FormulaError;         // it was to be entered, and this is why it could not be, until something else is written
+  readonly problem?: Error;         // it was to be entered, and this is why it could not be, until something else is written
 }
 
 // The reference that was pointed at last: another takes its place until something is typed.
@@ -38,6 +37,8 @@ export interface SheetInputOptions extends EditorInputOptions<Workbook, Workbook
   readonly refused?: (why: SlicerProblem) => void; // a click on a slicer changed nothing: the sheet is protected, say
   readonly scale?: () => number;           // CSS pixels for a point of the window: what drawings are taken by is as large at any. Default: 96 / 72
   readonly completes?: boolean;            // what is typed, by what stands in the column already. Default true
+  readonly canWrite?: (selection: SheetSelection) => boolean; // asked when somebody begins to write in a cell. False: nothing is begun. Absent: always
+  readonly check?: (document: Workbook, selection: SheetSelection) => string | undefined; // why the cell may not have what was written, with the workbook as it would be: it is `problem` then, and stays open
 }
 
 // A selection that is needed again later, when others have changed something: where it is then, or undefined if its sheet is gone.

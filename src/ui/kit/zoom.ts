@@ -1,4 +1,5 @@
-// How large a document is seen: 1 is as large as on paper. Without a wish it is as large as there is room for, but not larger than that.
+// How large a document is seen: 1 is as large as on paper. Without a wish it is as large as there is room for, but not larger than that,
+// or than `most`: a slide is to fill the window, however large that is.
 import { clamp } from './dom.ts';
 import { minus, plus } from './icons/base.ts';
 import type { Control } from './control.ts';
@@ -14,13 +15,15 @@ export class Zoom {
   #fit = 1;
   readonly #changed: (zoom: number, at?: MouseEvent) => void;
   readonly #told: ((zoom: number) => void) | undefined;
+  readonly #most: number;
 
-  constructor(wish: number | undefined, changed: (zoom: number, at?: MouseEvent) => void, told?: (zoom: number) => void) {
+  constructor(wish: number | undefined, changed: (zoom: number, at?: MouseEvent) => void, told?: (zoom: number) => void, most = 1) {
     this.#wish = wish;
     this.#changed = changed;
     this.#told = told;
+    this.#most = most;
   }
-  get now(): number { return this.#wish ?? Math.min(1, this.#fit); }
+  get now(): number { return this.#wish ?? Math.min(this.#most, this.#fit); }
   get isFit(): boolean { return this.#wish === undefined; }
 
   // How large it can be for all of its width, or of it, to be seen.

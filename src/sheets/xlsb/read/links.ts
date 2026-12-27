@@ -191,7 +191,7 @@ export class LinkReader {
     const table = flags & (ELSEWHERE | INVALID) ? undefined : (this.#tables ??= this.#readTables()).get(number);
     if (!table) return LOST;
     const columns = flags & 3, rows = ROWS[(flags >> 2) & 31] ?? [];
-    const names = [first, last].slice(0, columns).map((index) => table.columns[index]);
+    const names: readonly (string | undefined)[] = [first, last].slice(0, columns).map((index) => table.columns[index]);
     if (names.includes(undefined)) return LOST;
     const parts = rows.map((row) => `[#${row}]`), space = flags & SPACE_AFTER_COMMA ? ', ' : ',';
     const inner = names.map((name) => `[${name!.replace(/['#@[\]]/g, "'$&")}]`).join(':');

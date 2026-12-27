@@ -1,6 +1,6 @@
 // What the controls for pictures, shapes and charts work on, in whichever application they are.
 import type { Edit } from '../../core/document/op.ts';
-import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
+import type { DrawingOptions, DrawingSelection } from '../../core/drawing/edit/places.ts';
 import type { Mode } from '../../core/drawing/edit/pointer/grips.ts';
 import type { Tool } from '../../core/drawing/edit/pointer/drag.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
@@ -12,7 +12,8 @@ import type { ChartCommand } from '../../core/chart/edit/pointer/selected.ts';
 import type { Palette } from '../kit/colors.ts';
 import type { Kit } from '../kit/flyout.ts';
 
-export type DrawingCommand = <D>(document: D, selection: DrawingSelection) => Edit<DrawingSelection>;
+// With what an application says of its drawings: on slides, where those are that stand where the layout has them.
+export type DrawingCommand = <D>(document: D, selection: DrawingSelection, options?: DrawingOptions) => Edit<DrawingSelection>;
 
 export interface DrawingUi {
   readonly kit: Kit;

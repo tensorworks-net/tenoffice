@@ -115,7 +115,7 @@ export class Toolbar<A> {
     if (shown.folded) shown.folded.element.hidden = shown.element.hidden;
     if (shown.isFolded === isFolded) return;
     shown.isFolded = isFolded;
-    this.#desk.kit.closeAll();
+    this.#desk.kit.closeIn(this.element);  // a menu elsewhere may just have been opened for what is selected now
     if (!isFolded) {
       shown.folded?.element.replaceWith(shown.element);
       return;

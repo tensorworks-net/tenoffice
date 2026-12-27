@@ -4,6 +4,7 @@ import { createWorkbook } from '../create.ts';
 import { select } from '../edit/selection.ts';
 import { deleteCells, insertLines } from '../edit/structure.ts';
 import { enterValue } from '../edit/enter.ts';
+import { Calculation } from '../formula/calculation.ts';
 import { environment } from '../layout/testing.ts';
 import type { Workbook } from '../model.ts';
 import { parseRange, rangeName } from '../refs.ts';
@@ -313,6 +314,8 @@ test('columns get as wide as what is in them, if one can measure', () => {
   const width = (workbook: Workbook) => workbook.sheets[0]!.grid.column(1)?.width;
   expect(width(done(data, createPivot(data, at, wanted, { fonts })))).toBeGreaterThan(20);
   expect(width(done(data, createPivot(data, at, { ...wanted, options: { fitsColumns: undefined } }, { fonts })))).toBeUndefined();
+  // Whoever has calculated knows nothing yet of the cells that are new.
+  expect(width(done(data, createPivot(data, at, wanted, { fonts, calculation: new Calculation(data) })))).toBe(width(done(data, createPivot(data, at, wanted, { fonts }))));
 });
 
 test('fewer values than before', () => {

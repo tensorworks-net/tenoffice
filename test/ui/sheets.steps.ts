@@ -1,0 +1,228 @@
+import type { Trying } from '../ui.browser.ts';
+
+export default async ({ page, ask, check, act, press, settle }: Trying): Promise<void> => {
+  const { keyboard, mouse } = page, top = page.locator('.to-top'), button = (label: string) => top.getByRole('button', { name: label, exact: true });
+  const flyout = page.locator('.to-flyout'), dialog = page.locator('.to-dialog'), tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  // The middle of a cell in the window, or a part of it: [0.5, 0] is the middle of its upper edge.
+  const placeOf = async (cell: string, [across, down] = [0.5, 0.5]): Promise<[number, number]> => {
+    await settle();
+    return ask(`(() => { const [, letters, row] = /([A-Z]+)(\\d+)/.exec('${cell}'), column = letters.charCodeAt(0) - 65, box = ui.view.boxOf({ top: row - 1, bottom: row - 1, left: column, right: column }), { left, top } = ui.view.seen.getBoundingClientRect(); return [left + box.x + box.width * ${across}, top + box.y + box.height * ${down}]; })()`);
+  };
+  const click = async (cell: string, options = {}): Promise<void> => { await mouse.click(...await placeOf(cell), options); };
+  const drag = async (from: readonly [number, number], to: readonly [number, number]): Promise<void> => {
+    await mouse.move(...from as [number, number]);
+    await mouse.down();
+    await mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 4 });
+    await mouse.move(...to as [number, number], { steps: 4 });
+    await mouse.up();
+  };
+  const select = async (from: string, to: string): Promise<void> => { await drag(await placeOf(from), await placeOf(to)); };
+
+  // ---- writing ----
+  await ask('app.blank()');
+  await ask('ui.focus()');
+  await keyboard.type('12');
+  await press('Enter');
+  await keyboard.type('30');
+  await press('Enter');
+  await keyboard.type('=SU');
+  await check('functions are offered', 'SUM', `document.querySelector('.to-typing .to-item span')?.textContent`);
+  await press('Tab');
+  await select('A1', 'A2');
+  await check('cells are taken by the pointer', '=SUM(A1:A2', 'ui.input.editing.text');
+  await check('and seen in the bar, too', '=SUM(A1:A2', `document.querySelector('.to-bar-text').textContent`);
+  await keyboard.type(')');
+  await press('Enter');
+  await check('the formula is calculated', 42, `app.value('A3')`);
+  await click('A1');
+  await keyboard.type('13');
+  await press('Enter');
+  await check('and again when something changes', 43, `app.value('A3')`);
+  await press('Control+z');
+  await check('undone', 42, `app.value('A3')`);
+
+  await click('A5');
+  await keyboard.type('gone');
+  await press('Enter');
+  await check('the bar is empty for an empty cell', '', `document.querySelector('.to-bar-text').textContent.replace('\u200b', '')`);
+  await press('Control+z');
+
+  // ---- the bar ----
+  await click('A3');
+  await check('the bar has the formula', '=SUM(A1:A2)', `document.querySelector('.to-bar-text').textContent`);
+  await page.locator('.to-bar-text').click({ position: { x: 300, y: 12 } });
+  await keyboard.type('*2');
+  await check('the cell has what is typed there', '=SUM(A1:A2)*2', `document.querySelector('.to-cell')?.textContent`);
+  await press('Enter');
+  await check('and is changed', 84, `app.value('A3')`);
+  const name = page.getByRole('textbox', { name: 'Name of the cells' });
+  await name.click();
+  await keyboard.type('B2:C4');
+  await press('Enter');
+  await check('going to cells', 'B2:C4', 'app.selected()');
+  await name.click();
+  await keyboard.type('Prices');
+  await press('Enter');
+  await check('giving them a name', [['Prices', 'Sheet1!$B$2:$C$4']], 'ui.document.names.map(({ name, formula }) => [name, formula])');
+  await click('A1');
+  await name.click();
+  await keyboard.type('prices');
+  await press('Enter');
+  await check('and going there', 'B2:C4', 'app.selected()');
+
+  // ---- how cells look ----
+  await ask('app.open()');
+  await select('B2', 'C4');
+  await check('what they come to is said', 'Sum $36,870', `document.querySelector('.to-below .to-foot').textContent.split('\\u2003')[0]`);
+  await button('Bold').click();
+  await check('bold', [true, true, undefined], `['B2', 'C4', 'D5'].map((cell) => app.format(cell).font?.bold)`);
+  await top.getByRole('button', { name: /Fill color/ }).last().click();
+  await flyout.getByRole('menuitemradio', { name: 'Red', exact: true }).click();
+  await check('a color', 'FF0000', `app.format('C3').fill.color.rgb`);
+  await button('Borders').click();
+  await flyout.getByRole('button', { name: 'Outside', exact: true }).click();
+  await check('lines around them', ['thin', null], `[app.format('B2').borders?.top?.style, app.format('B3').borders?.top?.style ?? null]`);
+  await top.getByRole('combobox', { name: 'Number format' }).click();
+  await flyout.getByRole('option', { name: /^Percent 25/ }).click();
+  await check('a format for numbers', '0%', `app.format('B2').number`);
+  await button('More decimals').click();
+  await check('with decimals', '0.0%', `app.format('B2').number`);
+  await button('Merge cells').click();
+  await check('merged', ['B2:C4'], 'ui.sheet.merges');
+  await button('Merge cells').click();
+  await check('and not', 0, 'ui.sheet.merges?.length ?? 0');
+
+  // ---- sorting, filtering, finding ----
+  await ask('app.open()');
+  await tab('Orders').click();
+  await check('another sheet', 1, 'ui.index');
+  await click('B4');
+  await act('sort-up');
+  await check('sorted', ['Bench', 'Bench'], `['B2', 'B3'].map(app.value)`);
+  await mouse.click(...await placeOf('C1', [0.9, 0.5]));
+  await flyout.getByRole('textbox', { name: 'Search' }).fill('Oslo');
+  await flyout.getByRole('button', { name: 'Apply' }).click();
+  await check('only one shop is shown', ['Oslo'], `[...new Set(Array.from({ length: 60 }, (_, i) => i + 2).filter((row) => !ui.sheet.grid.row(row - 1)?.hidden).map((row) => app.value('C' + row)))]`);
+  await act('filter-clear');
+  await press('Control+f');
+  await page.locator('.to-float input').first().fill('1042');
+  await check('found', 1042, 'ui.calculation.value(ui.index, ui.selected.active.row, 0)');
+  await press('Escape', 'Escape');
+
+  // ---- sheets ----
+  await page.getByRole('button', { name: 'Add a sheet' }).click();
+  await check('a new sheet', ['Sales', 'Orders', 'Sheet4', 'Notes'], 'app.names()');
+  await tab('Sheet4').dblclick();
+  await keyboard.type('Plan');
+  await press('Enter');
+  await check('called something else', ['Sales', 'Orders', 'Plan', 'Notes'], 'app.names()');
+  await tab('Plan').click({ button: 'right' });
+  await flyout.getByRole('menuitem', { name: 'Duplicate' }).click();
+  await check('twice', ['Sales', 'Orders', 'Plan', 'Plan (2)', 'Notes'], 'app.names()');
+  await tab('Plan (2)').click({ button: 'right' });
+  await flyout.getByRole('menuitem', { name: 'Delete' }).click();
+  await check('and once', ['Sales', 'Orders', 'Plan', 'Notes'], 'app.names()');
+  const [from, to] = [await tab('Plan').boundingBox(), await tab('Sales').boundingBox()];
+  await drag([from!.x + 20, from!.y + 12], [to!.x + 6, to!.y + 12]);
+  await check('dragged to the front', ['Plan', 'Sales', 'Orders', 'Notes'], 'app.names()');
+  await tab('Orders').click();
+
+  // ---- rows and columns ----
+  await tab('Sales').click();
+  const edge = await placeOf('B2', [1, 0]), width = await ask<number>('ui.sheet.grid.column(1).width'), heading = 12;
+  await drag([edge[0], edge[1] - 20 - heading], [edge[0] + 60, edge[1] - 20 - heading]);
+  await check('a column is made wider', true, `ui.sheet.grid.column(1).width > ${width} + 5`);
+  await click('A3', { button: 'right' });
+  await flyout.getByRole('menuitem', { name: 'Insert', exact: true }).click();
+  await flyout.getByRole('menuitem', { name: 'Insert rows', exact: true }).click();
+  await check('a row more', [null, 'February'], `['A3', 'A4'].map(app.value)`);
+  await press('Control+z');
+  await check('and gone again', 'February', `app.value('A3')`);
+
+  // ---- scrolling ----
+  await page.mouse.move(400, 400);
+  await mouse.wheel(0, 600);
+  await page.waitForTimeout(200);
+  await check('scrolled, and it stays there', true, 'ui.view.window.panes.at(-1).cells.top > 20');
+  await press('ArrowDown');
+  await check('until somebody goes on where they were', true, 'ui.view.window.panes.at(-1).cells.top < 20');
+  await press('Control+Home');
+
+  // ---- the clipboard ----
+  await select('A2', 'B3');
+  await press('Control+c');
+  await click('A20');
+  await press('Control+v');
+  await check('copied', ['January', 4200, 'February', 4510], `['A20', 'B20', 'A21', 'B21'].map(app.value)`);
+  await click('E2');
+  await press('Control+c');
+  await click('E20');
+  await act('paste-special');
+  await flyout.getByRole('menuitem', { name: 'Values', exact: true }).click();
+  await check('only the value', [13400, null], `[app.value('E20'), app.formula('E20')]`);
+
+  // ---- charts, comments, rules ----
+  await select('A1', 'B5');
+  await button('Chart').click();
+  await flyout.getByRole('button', { name: /^Columns?/ }).first().click();
+  await check('a chart of the cells', 2, 'ui.sheet.drawings.length');
+  await press('Delete');
+  await check('deleted', 1, 'ui.sheet.drawings.length');
+  await click('B3');
+  await button('Comment').click();
+  await page.getByRole('textbox', { name: 'Comment on B3' }).fill('Really?');
+  await press('Enter');
+  await check('a comment', ['B3', 'Ada'], '(ui.sheet.comments ?? []).flatMap(({ cell, author }) => [cell, ui.document.people[author]])');
+  await ask(`ui.shell.closeSide('comments')`);
+  await click('A25');
+  await act('validation');
+  await dialog.getByLabel('Values, or the cells with them').fill('Yes, No');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await check('a cell with a list', '"Yes,No"', 'ui.sheet.validations?.[0]?.formulas[0] ?? null');
+  await keyboard.type('Maybe');
+  await press('Enter');
+  await check('takes nothing else', true, 'ui.input.editing?.problem !== undefined');
+  await press('Escape');
+  await press('Alt+ArrowDown');
+  await mouse.click(...await placeOf('A25', [1.06, 0.5]));
+  await flyout.getByRole('option', { name: 'No', exact: true }).click();
+  await check('and one of these', 'No', `app.value('A25')`);
+
+  await click('B6');
+  await keyboard.type('=1+2');
+  await act('fit-columns');
+  await check('what is written is entered before anything else is done', [3, false], `[app.value('B6'), ui.input.editing !== undefined]`);
+  await click('A22');
+  await press('Control+k');
+  await dialog.getByRole('textbox').first().fill('tensor.works');
+  await press('Enter');
+  await check('a link', 1, 'ui.sheet.links.length');
+
+  // ---- tables, pivot tables ----
+  await tab('Orders').click();
+  await click('B3');
+  await check('a table has tools of its own', true, `[...document.querySelectorAll('.to-top [role=group], .to-top .to-bar')].some((bar) => bar.getAttribute('aria-label') === 'Table')`);
+  await act('pivot');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await check('a pivot table on a sheet of its own', [1, 5], '[ui.sheet.pivots.length, app.names().length]');
+  await tab('Sales').click();
+
+  // ---- what may not be changed ----
+  await act('protect');
+  await dialog.getByRole('button', { name: 'Protect' }).click();
+  await click('B4');
+  await keyboard.type('5');
+  await press('Enter');
+  await check('a protected sheet stays as it is', 4820, `app.value('B4')`);
+  await act('protect');
+  await click('B4');
+  await keyboard.type('5');
+  await press('Enter');
+  await check('until it is opened', 5, `app.value('B4')`);
+  await ask('app.open(undefined, { readOnly: true })');
+  await click('B4');
+  await keyboard.type('5');
+  await press('Enter');
+  await check('nor does one that is only to be read', 4820, `app.value('B4')`);
+  await check('which has no tools', true, `document.querySelector('.to-top') === null`);
+};

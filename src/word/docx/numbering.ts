@@ -57,7 +57,7 @@ const DEFINITION: Codecs<ListDefinition> = {
 // ---- reading ----
 
 export function readNumbering(root: XmlElement | undefined, context: ReadContext): Numbering {
-  const pictures = new Map([...elements(root, 'w:numPicBullet')].map((element) => [element.attributes['w:numPicBulletId'], element] as const));
+  const pictures: ReadonlyMap<string | undefined, XmlElement> = new Map([...elements(root, 'w:numPicBullet')].map((element) => [element.attributes['w:numPicBulletId'], element] as const));
   const readLevel = (element: XmlElement): ListLevel => {
     const { 'w:tentative': tentative } = element.attributes, picture = pictures.get(child(element, 'w:lvlPicBulletId')?.attributes['w:val']);
     return {

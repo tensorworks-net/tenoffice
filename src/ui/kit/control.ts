@@ -66,6 +66,7 @@ export interface Option {
   readonly label?: string;
   readonly under?: string;                 // a heading, before the first that has it
   readonly style?: Readonly<Record<string, string | undefined>>; // so that a font or a style is seen in itself
+  readonly note?: string;                  // at the right of it, an example
 }
 
 // What is in a menu: a control by its id, `-` for a line between, or something of this menu's own.

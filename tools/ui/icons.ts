@@ -46,7 +46,7 @@ const GROUPS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     roundRectangle: 'square-rounded', duplicate: 'copy-plus', size: 'ruler-measure',
   },
   sheet: {
-    currency: 'currency-dollar', percent: 'percentage', comma: '=M14 11a2 2 0 1 0 -2 2c1 0 2 -.4 2 .6c0 1.8 -1 3.2 -2.6 3.9', moreDecimals: 'decimal', number: 'number-123', wrap: 'text-wrap', merge: 'arrows-join', filter: 'filter', filterOff: 'filter-off', sortUp: 'sort-ascending', sortDown: 'sort-descending',
+    currency: 'currency-dollar', percent: 'percentage', comma: '=M14 11a2 2 0 1 0 -2 2c1 0 2 -.4 2 .6c0 1.8 -1 3.2 -2.6 3.9', moreDecimals: 'decimal', fewerDecimals: '=M13.5 8a2 2 0 0 1 2 2v4a2 2 0 1 1 -4 0v-4a2 2 0 0 1 2 -2M5 16h.01', number: 'number-123', wrap: 'text-wrap', merge: 'arrows-join', filter: 'filter', filterOff: 'filter-off', sortUp: 'sort-ascending', sortDown: 'sort-descending',
     sum: 'sum', average: 'math-avg', count: 'tallymarks', functions: 'math-function', chart: 'chart-bar', chartLine: 'chart-line', chartPie: 'chart-pie', chartArea: 'chart-area', chartScatter: 'chart-dots', pivot: 'table-shortcut', freeze: 'snowflake',
     conditions: 'color-filter', validation: 'checklist', names: 'tag', sheetAdd: 'table-plus', hide: 'eye-off', show: 'eye', rowHeight: 'arrow-autofit-height', columnWidth: 'arrow-autofit-width', groupRows: 'list-tree', top: 'align-box-center-top',
     middle: 'align-box-center-middle', bottom: 'align-box-center-bottom', rotate: 'text-orientation', duplicates: 'copy-x', textToColumns: 'columns', table: 'table-options', slicer: 'filter-cog', sparkline: 'chart-sankey', goalSeek: 'target',
@@ -56,7 +56,7 @@ const GROUPS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   slide: {
     slideAdd: 'layout-grid-add', layout: 'layout', present: 'player-play', presentHere: 'player-track-next', theme: 'palette', background: 'background', transition: 'transition-right', animate: 'sparkles', notes: 'notes', slides: 'presentation',
     size: 'dimensions', master: 'template', section: 'section', hide: 'eye-off', duplicate: 'copy-plus', footer: 'layout-bottombar', overview: 'layout-grid', next: 'arrow-right', previous: 'arrow-left', pointer: 'pointer', timer: 'clock',
-    exit: 'door-exit', entrance: 'login', emphasis: 'star', path: 'route', trigger: 'click', order: 'arrows-sort',
+    exit: 'door-exit', entrance: 'login', emphasis: 'star', path: 'route', trigger: 'click', order: 'arrows-sort', full: 'maximize',
   },
 };
 

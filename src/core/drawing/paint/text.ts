@@ -135,7 +135,7 @@ export function layoutText(
   if (height !== undefined && isCut(body.verticalOverflow) && needed(body, { block }) > along(body, width, height)) block = whole(lay('top'), direction ? width : height);
   if (body.anchorCenter || isNarrow) block = centered(block, direction ? height ?? 0 : width);
   else if (body.anchorSide && wraps && !direction && columns < 2) block = atSide(block, paragraphs, width, body.anchorSide);
-  return { block, matrix: multiply(box.matrix, translation(startX, startY)), room, text, ...(overflowFromTop && { overflowFromTop }) };
+  return { block, matrix: multiply(box.matrix, translation(startX, startY)), room, text, ...(overflowFromTop ? { overflowFromTop } : {}) };
 }
 
 // The same text in a box of this height, if it was laid out without one: what is above it is all that changes. Undefined if

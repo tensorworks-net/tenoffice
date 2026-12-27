@@ -6,7 +6,6 @@
 //
 // The toolbars are data (`WORD_TOOLBARS`), and what is in them is found by its name in a list to which others can be added
 // (`Control`), so an application can have its own, and whoever writes can put them together in another way.
-import { canvasFonts } from '../../core/fonts/canvas-fonts.ts';
 import type { WebFonts } from '../../core/fonts/web.ts';
 import { loadPainters } from '../../core/drawing/paint/load.ts';
 import type { WordDocument } from '../../word/model.ts';
@@ -19,7 +18,7 @@ export { WORD_TOOLBARS } from './toolbars.ts';
 export type { Control, Entries, Item, Look, Option } from '../kit/control.ts';
 export type { Bar, Toolbars } from '../kit/toolbars.ts';
 
-export const computerFonts = (): WebFonts => ({ fonts: canvasFonts() as WebFonts['fonts'], hyphenate: () => [], load: () => Promise.resolve(false) });
+const computerFonts = async (): Promise<WebFonts> => (await import('../text/computer-fonts.ts')).computerFonts();
 
 export async function openWord(host: HTMLElement, document: WordDocument, options: WordOptions = {}): Promise<WordUi> {
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(document)]);

@@ -75,6 +75,11 @@ export class Kit {
 
   isOpenAt = (anchor: HTMLElement): boolean => this.#open.some((flyout) => flyout.anchor === anchor);
   closeAt(anchor: HTMLElement): void { this.#open.find((flyout) => flyout.anchor === anchor)?.close(); }
+  // What was opened from something in there.
+  closeIn(element: HTMLElement): void {
+    const at = this.#open.findIndex(({ anchor }) => anchor instanceof HTMLElement && element.contains(anchor));
+    if (at >= 0) this.#closeFrom(at);
+  }
   closeAll(refocus = false): void {
     const wasOpen = this.isOpen;
     this.#closeFrom(0);

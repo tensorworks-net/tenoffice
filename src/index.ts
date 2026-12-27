@@ -54,6 +54,7 @@ export async function write(document: WordDocument, format?: WordFormat, options
 export async function write(document: Workbook, format?: WorkbookFormat, options?: WorkbookWriteOptions): Promise<Uint8Array<ArrayBuffer>>;
 export async function write(document: Presentation, format?: PresentationFormat, options?: WriteOptions): Promise<Uint8Array<ArrayBuffer>>;
 export async function write(document: AnyDocument, format: 'pdf', options: WritePdfOptions): Promise<Uint8Array<ArrayBuffer>>;
+export async function write(document: AnyDocument): Promise<Uint8Array<ArrayBuffer>>; // as docx, xlsx or pptx
 export async function write(document: AnyDocument, format?: string, options?: WriteOptions & Partial<WritePdfOptions>): Promise<Uint8Array<ArrayBuffer>> {
   if (format === 'pdf') return (await import('./write-pdf.ts')).writePdf(document, options as WritePdfOptions);
   switch (document.kind) {

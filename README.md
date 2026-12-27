@@ -134,7 +134,8 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/slides/edit` | 124 | commands on slides, designs and animations. Those on shapes are in `/core/drawing/edit` |
 | `/slides/input` | 192 | keys, pointer and clipboard on a slide. `/slides/input/overview` lists the slides |
 | `/slides/show` | 127 | plays a presentation, with transitions and animations |
-| `/ui/word` | 233 | a document with toolbars around it, to write in. The pages are seen with that, and 120 KB more come for what edits them |
+| `/ui` | 1 | opens a document of any kind to work in, with the one of these that it takes |
+| `/ui/word`, `/ui/sheets`, `/ui/slides` | 187, 224, 141 | each kind of document with toolbars around it, to work in. It is seen with that, and what edits it comes after |
 | `/worker` | 7 | opens and saves in a worker, or keeps there what is edited on the page |
 | `/collab` | 44 | a room for a document on your server, and the link to it in every page |
 | `/core/paint` | 21 | draws pages on a canvas or as SVG |
@@ -167,9 +168,12 @@ ui.document;                               // as it is now
 ui.stop();
 ```
 
+`openSheets` and `openSlides` are the same for the other two, and `openOffice` of `ui` opens whatever it is given. The element needs a height.
+`examples/office` is an office program in one page, with new files, files of the computer, and saving.
+
 ## What it cannot do
 
-- The user interface (`ui`) is new: so far there is one for Word documents. Those for sheets and slides are being made.
+- The user interface (`ui`) is new. It cannot print yet, select several sheets at once, or show what others have selected.
 - It has no fonts with it, and none of Microsoft's are free. Without them a document has others of the same widths, if there are any.
 - Macros are kept in a file and never run. Data from elsewhere, queries and links between workbooks, stay as they were saved.
 - docx, xlsx and pptx keep what we do not know. In the older formats and in OpenDocument it is lost, and `onWarning` says what.
