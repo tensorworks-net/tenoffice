@@ -24,7 +24,9 @@ const RESULTS: Readonly<Record<string, readonly [result: string, printed: RegExp
   Save: ['xlsx.length > 1000, new TextDecoder().decode(pdf.subarray(0, 5))', /^true %PDF-$/],
 };
 
-test('every example is tried', () => { expect([...examples.keys()]).toEqual(Object.keys(RESULTS)); });
+const IN_BROWSERS = ['With an interface']; // test/ui.browser.ts does what that does
+
+test('every example is tried', () => { expect([...examples.keys()].filter((title) => !IN_BROWSERS.includes(title))).toEqual(Object.keys(RESULTS)); });
 
 test.for(Object.entries(RESULTS))('%s', { timeout: 60_000 }, ([title, [result, printed]]) => {
   expect(run(title, result)).toMatch(printed);

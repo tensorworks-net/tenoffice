@@ -1,0 +1,203 @@
+// What the interfaces of all three applications have around the document: toolbars above it, a corner with the zoom, room for something
+// at its sides, keys, and how all of that is kept as somebody likes it.
+import { type Desk, menuOf, run } from './content.ts';
+import { type Control, type Controls, controlsOf, type Entries } from './control.ts';
+import { h, setAttribute } from './dom.ts';
+import { Kit } from './flyout.ts';
+import { controlFor } from './keys.ts';
+import { icon, onPress } from './dom.ts';
+import { close, customize as customizeIcon, dots, search as searchIcon } from './icons/base.ts';
+import { addStyles } from './styles.ts';
+import { Toolbar } from './toolbar.ts';
+import { mended, type Toolbars } from './toolbars.ts';
+import type { WebFonts } from '../../core/fonts/web.ts';
+
+export interface ShellOptions<A> {
+  readonly theme?: 'light' | 'dark' | 'auto'; // the interface, not the document. Without it `auto`: as the computer is
+  readonly toolbars?: Toolbars | undefined; // as `onToolbars` gave them, or others from the start
+  readonly onToolbars?: (toolbars: Toolbars) => void; // somebody changed them: to be kept
+  readonly controls?: readonly Control<A>[]; // more of them, or others in place of those with the same id
+  readonly menu?: Entries<A>;              // more for the menu at the end of the toolbar: what the application around it can do
+  readonly customizable?: boolean;         // false: the toolbars stay as they are
+  readonly zoom?: number;                  // 1 for 100%. Without it as large as there is room for, up to that
+  readonly onZoom?: (zoom: number) => void;
+}
+
+// What is asked of whoever opens a document, whatever kind it is.
+export interface OfficeOptions<A> extends ShellOptions<A> {
+  readonly fonts?: WebFonts | Promise<WebFonts>; // `webFonts`. Without it those of the computer
+  readonly fontNames?: readonly string[];  // to choose from
+  readonly author?: string;                // for comments and tracked changes
+  readonly readOnly?: boolean;
+  readonly onChange?: () => void;          // the document was changed, by whoever
+}
+
+export interface ShellParts<A> {
+  readonly standard: Toolbars;
+  readonly controls: readonly Control<A>[];
+  readonly menu: Entries<A>;
+  readonly isThere: (when: string) => boolean;
+  readonly focus: () => void;
+  readonly label: string;
+}
+
+export class Shell<A> implements Desk<A> {
+  readonly root: HTMLElement;
+  readonly main = h('div', { class: 'to-main' });
+  readonly foot = h('div', { class: 'to-foot' });
+  readonly kit: Kit;
+  readonly on: A;
+  readonly #top = h('div', { class: 'to-top' });
+  readonly #options: ShellOptions<A>;
+  readonly #ending = new AbortController();
+  #parts: ShellParts<A> | undefined;
+  #controls: Controls<A> = new Map();
+  #bars: Toolbars = [];
+  #rows: Toolbar<A>[] = [];
+  #frame = 0;
+  readonly #sides = new Map<string, { readonly element: HTMLElement; readonly stop?: (() => void) | undefined }>();
+
+  constructor(host: HTMLElement, on: A, options: ShellOptions<A>, hasTools: boolean) {
+    this.on = on;
+    this.#options = options;
+    this.root = h('div', { class: 'to-office', 'data-idle': true }, hasTools && this.#top, this.main);
+    this.main.append(this.foot);
+    this.#top.style.minHeight = hasTools ? '54px' : ''; // so that nothing moves when the buttons come
+    this.kit = new Kit(this.root, () => { this.#parts?.focus(); });
+    host.append(this.root);
+    addStyles(this.root);
+    this.#showTheme();
+  }
+
+  get controls(): Controls<A> { return this.#controls; }
+  get toolbars(): Toolbars { return this.#bars; }
+  get signal(): AbortSignal { return this.#ending.signal; }
+
+  // The tools come after the document is seen.
+  equip(parts: ShellParts<A>): void {
+    const { toolbars, controls = [], menu = [], customizable = true } = this.#options;
+    this.#parts = parts;
+    const own: Control<A>[] = [
+      { id: 'more', label: 'More', icon: dots, kind: 'menu', entries: () => ['search-commands', '-', ...menu, ...(menu.length ? ['-'] : []), ...parts.menu, ...(customizable ? ['-', 'customize'] : [])] },
+      { id: 'search-commands', label: 'Search commands', icon: searchIcon, group: 'View', kind: 'panel', width: 320, keys: 'Mod+/', panel: async () => (await import('./search.ts')).searchPanel(this, ({ id }) => id === 'more' || id === 'search-commands') },
+      { id: 'customize', label: 'Customize toolbars', icon: customizeIcon, group: 'View', words: 'buttons edit', run: () => this.customize() },
+    ];
+    this.#controls = controlsOf(parts.controls, own, controls);
+    this.#bars = mended(toolbars, parts.standard, (id) => this.#controls.has(id));
+    this.#build();
+    this.root.addEventListener('keydown', (event) => { this.#key(event); }, { signal: this.signal });
+    this.root.addEventListener('focusin', () => { this.#idle(); }, { signal: this.signal });
+    this.root.addEventListener('focusout', () => { this.#idle(); }, { signal: this.signal });
+  }
+
+  #build(): void {
+    const { isThere, label } = this.#parts!, numbers = [...new Set([0, ...this.#bars.filter(({ hidden }) => !hidden).map(({ row = 0 }) => row)])].sort((a, b) => a - b);
+    for (const row of this.#rows) row.stop();
+    this.#top.replaceChildren();
+    this.#rows = numbers.map((number) => {
+      const row = new Toolbar<A>(this, { label: number < 0 ? 'Status' : label, isThere, folds: number >= 0, ...(number === 0 && { last: 'more' }) });
+      if (number < 0) this.foot.replaceChildren(row.element);
+      else this.#top.append(row.element);
+      row.set(this.#bars.filter((bar) => (bar.row ?? 0) === number));
+      return row;
+    });
+  }
+
+  setToolbars(bars: Toolbars): void {
+    this.#bars = bars;
+    this.#build();
+    this.#options.onToolbars?.(bars);
+  }
+
+  async customize(): Promise<void> {
+    const { customize } = await import('./customize.ts');
+    customize(this.kit, this.#controls, { bars: () => this.#bars, standard: this.#parts!.standard, change: (bars) => { this.setToolbars(bars); } });
+  }
+
+  // The toolbars are to say how things are. That is done once for a frame, after the document was painted.
+  done = (): void => {
+    if (this.#frame || !this.#parts) return;
+    this.#frame = requestAnimationFrame(() => {
+      this.#frame = requestAnimationFrame(() => {
+        this.#frame = 0;
+        for (const row of this.#rows) row.refresh();
+        for (const { element } of this.#sides.values()) element.dispatchEvent(new Event('to-refresh'));
+      });
+    });
+  };
+
+  run(act: () => unknown): void { run(this, act); }
+  // The menu of what was clicked with the other button, or held with a finger.
+  openMenu({ clientX, clientY }: MouseEvent, entries: Entries<A>): void {
+    this.kit.open({ anchor: { x: clientX, y: clientY }, content: menuOf(this, entries), role: 'menu', label: 'Menu' });
+  }
+
+  // Something beside the document: comments, chapters. With the same name again it is closed.
+  side(name: string, title: string, make: (refreshed: (show: () => void) => void) => { readonly element: HTMLElement; readonly stop?: () => void }, at: 'left' | 'right' = 'right'): void {
+    if (this.closeSide(name)) return;
+    for (const [other, { element }] of this.#sides) if ((element.dataset['at'] ?? 'right') === at) this.closeSide(other);
+    const element = h('section', { class: 'to-side', 'data-at': at, 'aria-label': title }), leave = h('button', { class: 'to-b', type: 'button', 'aria-label': `Close ${title.toLowerCase()}` }, icon(close));
+    onPress(leave, () => { this.closeSide(name); this.kit.focus(); });
+    const made = make((show) => { element.addEventListener('to-refresh', show); });
+    element.append(h('header', {}, title, leave), made.element);
+    this.#sides.set(name, { element, stop: made.stop });
+    this.main.append(element);
+    this.done();
+  }
+  closeSide(name: string): boolean {
+    const side = this.#sides.get(name);
+    side?.stop?.();
+    side?.element.remove();
+    this.#sides.delete(name);
+    this.done();
+    return side !== undefined;
+  }
+  hasSide(name: string): boolean { return this.#sides.has(name); }
+
+  set theme(theme: ShellOptions<A>['theme']) { this.#showTheme(theme); }
+  #showTheme(theme = this.#options.theme ?? 'auto'): void {
+    this.#themes?.abort();
+    this.#themes = new AbortController();
+    if (theme !== 'auto') { setAttribute(this.root, 'data-theme', theme); return; }
+    const dark = matchMedia('(prefers-color-scheme: dark)'), show = (): void => { setAttribute(this.root, 'data-theme', dark.matches ? 'dark' : 'light'); };
+    dark.addEventListener('change', show, { signal: this.#themes.signal });
+    show();
+  }
+  #themes: AbortController | undefined;
+
+  #idle(): void { setAttribute(this.root, 'data-idle', !this.main.contains(document.activeElement) || this.foot.contains(document.activeElement)); }
+
+  #key(event: KeyboardEvent): void {
+    if (event.defaultPrevented) return;
+    if (event.key === 'F10' && event.altKey) {
+      event.preventDefault();
+      this.#rows.find(({ element }) => this.#top.contains(element))?.focus();
+      return;
+    }
+    const control = controlFor(this.#controls, event);
+    if (!control) return;
+    event.preventDefault();
+    this.act(control.id);
+  }
+
+  // Does what a control does, wherever that is. What opens something opens it from its button, or else from the middle.
+  act(id: string): void {
+    const control = this.#controls.get(id);
+    if (!control || control.look?.(this.on).off) return;
+    if (control.kind === undefined || control.kind === 'button') { run(this, () => control.run(this.on, this.root)); return; }
+    void import('./content.ts').then(async ({ contentOf }) => {
+      const made = await contentOf(this, control), { left, width, top } = this.main.getBoundingClientRect();
+      if (made) this.kit.open({ anchor: { x: left + (width - (made.width ?? 240)) / 2, y: top + 8 }, content: made.node, role: made.role, label: control.label, byKeys: true, ...(made.width && { width: made.width }) });
+    });
+  }
+
+  stop(): void {
+    cancelAnimationFrame(this.#frame);
+    this.#ending.abort();
+    this.#themes?.abort();
+    for (const { stop } of this.#sides.values()) stop?.();
+    for (const row of this.#rows) row.stop();
+    this.kit.stop();
+    this.root.remove();
+  }
+}

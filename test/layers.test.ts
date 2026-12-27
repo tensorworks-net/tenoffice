@@ -12,6 +12,7 @@ const LAYERS = [
   ['core/odf', 'core/ole', 'core/iwa', 'core/edit'],
   ['word', 'sheets', 'slides'],
   ['worker', 'collab'],
+  ['ui'],
 ];
 const partOf = (file: string) => (file.startsWith('core/') ? (file.split('/').length > 2 ? file.split('/').slice(0, 2).join('/') : 'core') : file.split('/')[0]!);
 const layerOf = (part: string) => (part === 'core' ? 0 : LAYERS.findIndex((layer) => layer.includes(part)));
@@ -32,9 +33,21 @@ test('no part imports a later layer, and no application another', () => {
     if (typeOnly || !target.startsWith('.')) return false;
     const from = partOf(file), to = partOf(relative(source, resolve(source, dirname(file), target)));
     if (!file.includes('/') || from === to) return false;
-    return LAYERS[3]!.includes(to) && from !== 'worker' ? true : layerOf(to) > layerOf(from);
+    return LAYERS[3]!.includes(to) && from !== 'worker' && from !== 'ui' ? true : layerOf(to) > layerOf(from);
   });
   expect(wrong).toEqual([]);
+});
+
+test('the interface of an application leads to no other one, and what they share to none', () => {
+  const wrong = imports.filter(({ file, target, typeOnly }) => {
+    const [first, part] = file.split('/'), to = relative(source, resolve(source, dirname(file), target)).split('/'), application = to[0] === 'ui' ? to[1]! : to[0]!;
+    return first === 'ui' && file.split('/').length > 2 && !typeOnly && LAYERS[3]!.includes(application) && application !== part;
+  });
+  expect(wrong).toEqual([]);
+});
+
+test('no application needs its interface', () => {
+  expect(imports.filter(({ file, target }) => !file.startsWith('ui/') && relative(source, resolve(source, dirname(file), target)).startsWith('ui/'))).toEqual([]);
 });
 
 // Files that an application gets, by whatever way: helpers for tests lie among them, but nothing may lead there.

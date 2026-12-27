@@ -2,7 +2,7 @@
 
 tenoffice reads, shows, edits and writes Word documents, workbooks and presentations, in the browser and in Node. It is
 one package with a module for each application (`tenoffice/word`, `tenoffice/sheets`, `tenoffice/slides`) over a shared
-`core`. There is no user interface in it; there is everything one needs.
+`core`. `ui` has an interface for each, which nothing else needs or knows of.
 
 ```
 file ──read──▶ document ──layout──▶ scene ──paint──▶ canvas · SVG · PDF
@@ -52,6 +52,7 @@ A module may import from its own layer and those above it in this list. `test/la
 | `word`, `sheets`, `slides` | the applications. None imports another |
 | `worker` | the three in a worker |
 | `collab` | a room for a document on a server, and the links to it from browsers |
+| `ui` | toolbars, menus, dialogs and panels around the three ("The interface" below) |
 | `index.ts` | opens anything, by loading what it needs |
 
 In each application:
@@ -363,3 +364,22 @@ Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store c
 `examples/svelte` has components that do all this, each of about a hundred lines, and a page around them for any file. `test/svelte.browser.ts`
 tries them as an application of Vite and in one of SvelteKit that have installed the package, in three browsers and on a phone's screen (`test/svelte`).
 What a component would need more lines for is missing here.
+
+## The interface
+
+`ui/word`, and what the interfaces share: `ui/kit` (elements, toolbars, menus, dialogs, zoom), `ui/text` and `ui/drawing` (what letters and
+drawings have in all three). It uses only what the entry points give to everybody, so whoever wants another interface loses nothing.
+
+- **Plain elements.** `h` makes them; there is no framework and nothing that compares trees. The toolbars ask every control how it looks
+  once after a change, two frames later, so no letter waits for them. Styles go into the page as one sheet (`adoptedStyleSheets`), with names that begin
+  with `to-` and colors from `--tenoffice-…`, which the page around it can set.
+- **A control is data** (`kit/control.ts`): a name, a label, an icon, keys, `look` (is it on, can it be used, what does it say) and what it does. There are
+  buttons, menus, panels, lists that can be typed in, and colors. The same control works in a toolbar, in a menu, by its keys and in "Search commands".
+- **Toolbars are data as well** (`kit/toolbars.ts`): names of controls in groups, in rows or in the corner at the bottom, some of them only `when` there is a
+  table or a drawing. `customize.ts` changes them, `onToolbars` gives them out to be kept, `mended` brings what was kept up to date with the
+  controls that there are now. What is in no toolbar is in the menu at the end.
+- **Seen first, edited then.** `openWord` shows the pages with what it takes to lay them out. The commands come after that, by `import()`, and dialogs, panels
+  and galleries when somebody opens them.
+- **What somebody is at** is an object (`WordUi`) with the document, the selection, what is formatted how, and few functions: `text(command)`, `draw(command)`,
+  `select`. `TextUi` and `DrawingUi` are the parts of it that the shared controls need.
+- `./dev light node test/ui.browser.ts` works with them in a browser; `tools/ui/look.ts` takes pictures of what a script does there; `tools/ui/icons.ts` makes the icons.

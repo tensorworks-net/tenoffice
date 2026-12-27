@@ -5,7 +5,7 @@ Give this to every agent as its brief, with the directories that are its own.
 tenoffice is a new TypeScript library (no runtime dependencies, ever) that reads, renders, edits and writes Word documents, spreadsheets
 and presentations in the browser, to be used from a Svelte app later. Those it is for
 want it **simple, elegant, idiomatic TypeScript and very testable**, going by the specifications with checklists, supporting all major
-formats with LibreOffice as the reference, and collaborative through a CRDT. No user interface yet, but everything one needs.
+formats with LibreOffice as the reference, and collaborative through a CRDT. `ui` has the interfaces.
 
 Read first, in this order: `docs/architecture.md`, `docs/development.md`, then the contracts: `src/core/{color,equal,units}.ts`,
 `src/core/document/{document,op}.ts`, `src/core/text/{properties,text,delta,layout}.ts`, `src/core/paint/scene.ts`,

@@ -133,6 +133,7 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/slides/edit` | 124 | commands on slides, designs and animations. Those on shapes are in `/core/drawing/edit` |
 | `/slides/input` | 192 | keys, pointer and clipboard on a slide. `/slides/input/overview` lists the slides |
 | `/slides/show` | 127 | plays a presentation, with transitions and animations |
+| `/ui/word` | 233 | a document with toolbars around it, to write in. The pages are seen with that, and 120 KB more come for what edits them |
 | `/worker` | 1 | opens and saves in a worker |
 | `/collab` | 44 | a room for a document on your server, and the link to it in every page |
 | `/core/paint` | 21 | draws pages on a canvas or as SVG |
@@ -147,9 +148,27 @@ server and in a worker. In a bundler `import()` makes chunks of the parts that a
 `optimizeDeps: { exclude: ['@tensorworks-net/tenoffice'] }` into its configuration, or while you develop it loads the page
 again whenever it comes to a part of the package that it has not seen yet, and `worker: { format: 'es' }` if you use `worker`.
 
+## With an interface
+
+`ui` has what people know from office programs, in plain elements without a framework: toolbars, menus, dialogs, panels. The engine
+does not know of it, so use all of it, or parts, or one of your own.
+
+```ts
+import { openWord } from '@tensorworks-net/tenoffice/ui/word';
+
+const ui = await openWord(element, await read(bytes), {
+  toolbars: kept,                          // as somebody arranged them, or yours: they are plain data
+  onToolbars: (toolbars) => keep(toolbars),
+  controls: [{ id: 'send', label: 'Send', icon: '<path>', group: 'File', run: (ui) => send(ui.document) }],
+  onChange: () => save(),
+});
+ui.document;                               // as it is now
+ui.stop();
+```
+
 ## What it cannot do
 
-- There is no user interface.
+- The user interface (`ui`) is new: so far there is one for Word documents. Those for sheets and slides are being made.
 - It has no fonts with it, and none of Microsoft's are free. Without them a document has others of the same widths, if there are any.
 - Macros are kept in a file and never run. Data from elsewhere, queries and links between workbooks, stay as they were saved.
 - docx, xlsx and pptx keep what we do not know. In the older formats and in OpenDocument it is lost, and `onWarning` says what.

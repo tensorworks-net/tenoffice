@@ -37,7 +37,7 @@ const BEFORE = 2;                          // so many are made before a place fa
 const SLICE = 8, PAUSE = 100;              // milliseconds: of work at a time, and until a longer document is shown as one
 
 export class ScrolledPages {
-  readonly #look: StackOptions;
+  #look: StackOptions;
   readonly #changed: () => void;
   #real: WordLayout;                       // from the first page on
   #far: WordLayout | undefined;            // what is shown instead, as long as that has not come as far
@@ -104,11 +104,14 @@ export class ScrolledPages {
     this.#tell();
   }
 
-  // The same document seen in another way, or with fonts that have been loaded.
-  withOptions(options: Partial<WordLayoutOptions>): void {
+  // The same document seen in another way, larger or smaller, or with fonts that have been loaded.
+  withOptions({ scale, gap, ...options }: Partial<WordLayoutOptions> & StackOptions): void {
     const kept = this.#kept();
-    this.#real = this.#real.withOptions(options);
-    this.#far = undefined;
+    this.#look = { ...this.#look, ...(scale !== undefined && { scale }), ...(gap !== undefined && { gap }) };
+    if (Object.keys(options).length) {
+      this.#real = this.#real.withOptions(options);
+      this.#far = undefined;
+    }
     if (kept) this.#goTo(kept.place, kept.y);
     else this.#restack();
     this.#makeSeen();
