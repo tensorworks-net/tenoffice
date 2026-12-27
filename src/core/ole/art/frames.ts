@@ -40,14 +40,26 @@ export function boxOf(drawing: Drawing): Frame | undefined {
 // The coordinates of a group are always just what the boxes of its children cover together, and LibreOffice goes by the
 // boxes and not by what the group says. In DrawingML it may be anything. The same group as it is there, with all in its place.
 export function closeGroup(group: Group): Group {
-  const { background: _, ...rest } = group, children = withBackdrop(group).map((child) => (child.type === 'group' ? closeGroup(child) : child)), closed: Group = { ...rest, children };
-  const { frame, inner } = group, around = unlikeChildren(closed, boxOf);
+  return fittedGroup(group, 1, 1);
+}
+
+// The parent may stretch the two axes differently. Turn the change of center at the size
+// seen on the slide, then express it in the parent's coordinates. As in scaleInGroup, a
+// group on its side has its width scaled like the parent's height.
+function fittedGroup(group: Group, scaleX: number, scaleY: number): Group {
+  const { background: _, ...rest } = group, { frame, inner } = group;
+  const across = frame && inner.width ? frame.width / inner.width : 1, down = frame && inner.height ? frame.height / inner.height : 1;
+  const sideways = isSideways(frame?.rotation), sx = across * (sideways ? scaleY : scaleX), sy = down * (sideways ? scaleX : scaleY);
+  // Only the ratio matters. Keep the larger scale at one through many levels of magnification.
+  const longest = Math.max(Math.abs(sx), Math.abs(sy)) || 1;
+  const children = withBackdrop(group).map((child) => child.type === 'group' ? fittedGroup(child, sx / longest || 1, sy / longest || 1) : child);
+  const closed: Group = { ...rest, children }, around = unlikeChildren(closed, boxOf);
   if (!frame || !around || !inner.width || !inner.height) return closed;
-  const { x, y, width, height, rotation = 0, flipH, flipV } = frame, across = width / inner.width, down = height / inner.height;
+  const { x, y, width, height, rotation = 0, flipH, flipV } = frame;
   // A turned group turns about its middle, which is another one now.
-  const [right, below] = [(around.x - inner.x + (around.width - inner.width) / 2) * across * (flipH ? -1 : 1), (around.y - inner.y + (around.height - inner.height) / 2) * down * (flipV ? -1 : 1)];
+  const [right, below] = [(around.x - inner.x + (around.width - inner.width) / 2) * sx * (flipH ? -1 : 1), (around.y - inner.y + (around.height - inner.height) / 2) * sy * (flipV ? -1 : 1)];
   const angle = (rotation * Math.PI) / 180, [cos, sin] = [Math.cos(angle), Math.sin(angle)], own = { width: around.width * across, height: around.height * down };
-  const middle = { x: x + width / 2 + right * cos - below * sin, y: y + height / 2 + right * sin + below * cos };
+  const middle = { x: x + width / 2 + (right * cos - below * sin) / scaleX, y: y + height / 2 + (right * sin + below * cos) / scaleY };
   return { ...closed, inner: around, frame: { ...frame, x: middle.x - own.width / 2, y: middle.y - own.height / 2, ...own } };
 }
 

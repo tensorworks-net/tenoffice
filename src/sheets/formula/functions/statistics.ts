@@ -9,7 +9,7 @@ import * as series from './series.ts';
 
 const of = (summary: (list: readonly number[]) => Result) => variadic([], numbers, (...lists) => summary(lists.length === 1 ? lists[0]! : lists.flat()));
 const ofLists = (summary: (list: readonly number[]) => Result) => variadic([], list, (...lists) => summary(lists.flat()));
-const ofA = (summary: (list: readonly number[]) => Result) => variadic([], numbersA, (...lists) => summary(lists.flat()));
+const ofA = (summary: (list: readonly number[]) => Result) => variadic([], numbersA(summary === series.mean), (...lists) => summary(lists.flat()));
 const deviation = (sample: boolean) => (list: readonly number[]) => series.deviation(list, sample);
 const variance = (sample: boolean) => (list: readonly number[]) => series.variance(list, sample);
 

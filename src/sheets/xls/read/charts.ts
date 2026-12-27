@@ -2,6 +2,8 @@
 import { savedByNewer } from '../../../core/ole/chart/newer.ts';
 import { ChartReader, type SizedChart } from '../../../core/ole/chart/read.ts';
 import { isBof, RECORD, type Records } from '../../../core/ole/biff/records.ts';
+import type { Chart } from '../../../core/chart/model.ts';
+import { fromPixels } from '../../../core/units.ts';
 import { attempt, type Context } from './context.ts';
 import { artColor, type DrawingNeeds } from './drawings.ts';
 import type { ReadFormula } from './objects.ts';
@@ -37,6 +39,25 @@ export function readChart(
   return attempt(context, 'A chart is damaged', undefined, () => {
     const found = reader.finish(), shapes = found && drawings.shapes(found.width, found.height);
     if (context.biff < 5) context.warn('A chart of Excel 4 or earlier is shown without its series'); // whose records nobody has described
-    return found && shapes?.length ? { ...found, chart: { ...found.chart, shapes } } : found;
+    if (!found) return undefined;
+    const chart = context.biff === 5 && !other ? onSheet(found) : found.chart;
+    return { ...found, chart: shapes?.length ? { ...chart, shapes } : chart };
   });
+}
+
+// Embedded Excel 5 charts. Excel 2021 converts the AxisParent rectangle in whole screen
+// pixels, five in from the edge. The Chart record counts the last pixel as well.
+function onSheet({ chart, width, height }: SizedChart): Chart {
+  const { plotArea } = chart, layout = plotArea?.layout;
+  if (!layout?.inner || !layout.xEdge || !layout.yEdge) return chart;
+  const { x, y, width: w, height: h } = layout;
+  const across = Math.round(fromPixels(width)), down = Math.round(fromPixels(height));
+  if (across <= 10 || down <= 10 || x === undefined || y === undefined || !w || !h) return chart;
+  const wide = Math.round(w * (across - 10)), high = Math.round(h * (down - 10));
+  if (!wide || !high) return chart;
+  const placed = {
+    ...layout, x: (5 + Math.round(x * (across - 10))) / (across - 1), y: (5 + Math.round(y * (down - 10))) / (down - 1),
+    width: wide / (across - 1), height: high / (down - 1),
+  };
+  return { ...chart, plotArea: { ...plotArea, layout: placed } };
 }

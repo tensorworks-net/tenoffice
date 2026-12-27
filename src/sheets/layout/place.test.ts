@@ -10,6 +10,24 @@ const paint = (value: CellValue, format: CellFormat, input: SheetInput = {}) =>
   paintCells(workbookOf({ ...input, cells: { ...input.cells, A1: { value, format } } }), 0, { top: 0, left: 0, bottom: 0, right: 0 }, environment, { gridLines: false });
 const aligned = (value: CellValue, align: CellAlign, input?: SheetInput) => textsIn(paint(value, { align }, input));
 
+test('simple lines in a missing symbol font use the same symbols as wrapped cells', () => {
+  const shown = (latin: string, value: string, wrap: boolean, present: boolean, number = 'General') => {
+    const font = { font: { latin }, size: 10 }, format = { font, align: { wrap }, number };
+    const workbook = workbookOf({ cells: { A1: { value, format } } });
+    const fonts = present ? environment.fonts : { ...environment.fonts, resolve: () => 'OpenSymbol' };
+    const scene = paintCells(workbook, 0, { top: 0, left: 0, bottom: 0, right: 0 }, { ...environment, fonts }, { gridLines: false });
+    expect(workbook.sheets[0]!.grid.cell(0, 0)?.value).toBe(value);
+    return textsIn(scene).map((part) => part.text).join('');
+  };
+  for (const wrap of [false, true]) {
+    expect(shown('Symbol', 'abgh', wrap, false)).toBe('αβγη');
+    expect(shown('Wingdings', 'J', wrap, false)).toBe('☺');
+    expect(shown('Symbol', 'abgh', wrap, true)).toBe('abgh');
+    expect(shown('Arial', 'abgh', wrap, false)).toBe('abgh');
+  }
+  expect(shown('Symbol', 'ab', false, false, ';;;_g@*d')).toBe('αβδδδδδδ');
+});
+
 test('sides, and indents from them', () => {
   const x = (value: CellValue, align: CellAlign): number => aligned(value, align)[0]!.x, width = 2 * LETTER;
   const left = x('ab', {}), right = x(12, {});

@@ -115,7 +115,7 @@ const makeLooks = memoize((
     const breaks = align.wrap === true || horizontal === 'justify' || horizontal === 'distributed' || vertical === 'justify' || vertical === 'distributed';
     return {
       format, code: format.number ?? 'General', text, font: text.shift ? { ...own, size: own.size * text.shift.scale } : own, options: settingOf(text).options, line: line(own),
-      fill: fillPaintOf(format.fill, colors), borders: Object.keys(all).length ? all : undefined,
+      fill: fillPaintOf(format.fill, colors, printer), borders: Object.keys(all).length ? all : undefined,
       horizontal, vertical, wrap: breaks, shrink: align.shrink === true && !breaks,
       rotation, room: rules.room(align.padding, digit, printer === undefined ? undefined : printedRoom(letters, own, printer)), indent: (align.indent ?? 0) * step,
       rtl: align.readingOrder === 'rtl' ? true : align.readingOrder === 'ltr' ? false : undefined,

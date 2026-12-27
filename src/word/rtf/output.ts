@@ -64,7 +64,7 @@ export function escapeRtf(text: string): string {
     const word = entryOf(WORDS, letter);
     if (word !== undefined) return word;
     const code = letter.charCodeAt(0);
-    if (code < 0x20 || code === 0x7f) return '';
+    if (code < 0x20) return '';
     const byte = latinByte(code);
     return `\\u${code > 0x7fff ? code - 0x10000 : code}${byte === undefined ? '?' : `\\'${byte.toString(16)}`}`;
   });

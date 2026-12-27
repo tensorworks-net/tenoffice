@@ -124,12 +124,17 @@ export const followsText = (y: AnchorPosition | undefined): boolean =>
 export const needsLine = ({ x, y }: Positions): boolean => x?.relativeTo === 'character' || y?.relativeTo === 'line'
   || y?.relativeTo === 'character';
 
+// Word 2021 uses the opposite sides for percentage widths and positions (tdf133861).
+// For heights both names give the top on odd pages and the bottom on even ones.
+const WIDTHS = { ...HORIZONTAL, insideMargin: HORIZONTAL.outsideMargin, outsideMargin: HORIZONTAL.insideMargin };
+const HEIGHTS = { ...VERTICAL, outsideMargin: VERTICAL.insideMargin };
+
 // The size of a drawing whose anchor gives it in percent of the page or its margins.
 export function anchoredSize(anchor: Anchor, own: { readonly width: number; readonly height: number },
   at: Surroundings): { readonly width: number; readonly height: number } {
   const part = (size: Anchor['width'], table: typeof HORIZONTAL, length: number) =>
     size?.percent ? table[size.relativeTo as Relation]?.(at)[1] * size.percent || length : length;
-  return { width: part(anchor.width, HORIZONTAL, own.width), height: part(anchor.height, VERTICAL, own.height) };
+  return { width: part(anchor.width, WIDTHS, own.width), height: part(anchor.height, HEIGHTS, own.height) };
 }
 
 // For files that cannot say shares of a page: the size and the place in points that they come to on the pages of this section.

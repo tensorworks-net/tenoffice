@@ -183,7 +183,7 @@ function toChart(
       plots.push({ plot: found, position: allInside(group, C.ChartFormat).indexOf(format) + plots.length, node: format });
       legend ??= inside(format, C.Legend);
       const third = inside(format, C.Chart3d);
-      if (third) view = { view: readView(third, newer && newerProperties(format, newer)) };
+      if (third) view = { view: readView(third, context.biff, newer && newerProperties(format, newer)) };
     }
   });
   walls = view.view ? walls : {};
@@ -286,13 +286,14 @@ function anglesOf(data: ChartData | undefined, first = 0): number[] {
   return whole ? sizes.map((size) => first + (((before += size) - size / 2) / whole) * 360) : [];
 }
 
-// Newer programs always say a height, and which is automatic. Older ones have an automatic one that is as high as wide in perspective.
+// Excel 2021 keeps the saved perspective height in Excel 5 files even when marked
+// automatic. Excel 97's automatic perspective is as high as wide.
 const NOT_PIE = 0x10;
-function readView(node: Node, newer: ReadonlyMap<number, number> | undefined): NonNullable<Chart['view']> {
+function readView(node: Node, biff: Biff, newer: ReadonlyMap<number, number> | undefined): NonNullable<Chart['view']> {
   const reader = node.data(), rotationY = reader.i16(), rotationX = reader.i16(), distance = reader.i16(), height = reader.u16();
   const depth = reader.i16(), flags = reader.skip(2).u16();
   const isPie = !(flags & NOT_PIE), isTurned = isPie || (flags & 1) !== 0 || newer?.has(PROPERTIES.isPerspective) === true;
-  const isAutomatic = newer ? newer.has(PROPERTIES.automaticHeight) : (flags & 4) !== 0;
+  const isAutomatic = newer ? newer.has(PROPERTIES.automaticHeight) : (flags & 4) !== 0 && !(biff === 5 && !isPie && isTurned && height);
   const own = isPie && height === 100 ? undefined : !isAutomatic ? height : isTurned && !newer ? 100 : undefined;
   return {
     rotationX, rotationY, ...(isTurned ? { perspective: newer?.get(PROPERTIES.perspective) ?? distance } : { rightAngles: true }),

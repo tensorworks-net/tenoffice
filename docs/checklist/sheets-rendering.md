@@ -81,11 +81,19 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - [x] For regular Arial 8 to 12 pt and a seven-pixel digit, AutoFit measures whether ASCII text fits
   on one line. Trailing spaces take no room and Arial 12 takes two more pixels of padding. Checked both sides of 140 breaks in Excel 2021
   with Calibri 11 as the default and again with Arial 10. Manual breaks start new paragraphs, including
-  blank ones. AutoFit wraps words separated by one space using the measured screen widths. Checked
+  blank ones. AutoFit wraps words using the measured screen widths. Checked
   1,470 generated paragraphs across five sizes. For simple words these measurements can increase a stale
-  automatic height. They leave custom heights alone. Hyphens, long words that do not fit and other
+  automatic height. They leave custom heights alone. Hyphenated words, long words that do not fit and other
   possible breaks still use the font provider's widths. `0388-xls.xls` now has 99.13% of words on
   the right line, up from 63.25% with the old row heights and print scale.
+- [~] Arial 10 regular and bold with indents, punctuation and repeated spaces. Of 2,160 generated
+  paragraphs in Excel 2021, the measured rule covered 1,929 and matched all their line counts.
+  The other 231 fell back to the font provider. All 60 boundary cases gave the same heights in XLS and XLSX.
+  Page three of `pwpSurveyResults.xls` still fits a paragraph that Excel places on page four.
+- [x] Cells with a missing symbol font use the same Unicode substitution in a single line as when wrapped.
+  In `form_rso_1.xls` the printed β−, γ and η are within 0.2 pt of their Excel positions. Excel's PDF
+  exposes the original Latin codes for those glyphs, so the page looks closer even as fewer words match.
+  Checked 88 word positions in Symbol against generated Excel 2021 PDFs at 99% and 100% scaling, within 0.5 pt.
 - [x] With a seven-pixel digit, Excel AutoFit needs at least seven extra pixels, and for long lines four plus
   one per 28 pixels of text, rounded up. `tools/office/letters.ps1 -CheckWrap` checks both sides of 140 breaks
   across five sizes of Calibri with letters, spaces and digits.
@@ -121,6 +129,20 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
   `0388-xls.xls` fits at 64%. Its long URL on page two still wraps differently.
 - [x] Measure the print extent of sideways shapes from their turned box before adding outline and shadow.
   In `tdf135828_Shape_Rect.xlsx` the 77° arrow now includes the tip in column D, as in the Excel 2021 PDF.
+- [x] Printed cell borders belong to the page with the cell, including at manual breaks. Checked with
+  four distinct colors at a row and column break. Page three of `ZONE3TILDEN.xlsx` now matches the Excel image.
+- [x] Cell fills on Excel's printer repeat every eight printer dots, even when scaled down. Checked the
+  17 two-color patterns at 50% and 100% in Excel 2021. All 68 tiles in the PDFs for two color pairs
+  match pixel for pixel. `PatternPaint.bitmap` optionally carries the same tile as raster data for PDF
+  viewers that merge fine vector lines. Screen cells still use the original six-point vector patterns.
+- [x] Excel starts drawings 3½ printer dots above and to the left of the grid and clips them over an
+  extra eight dots. Checked at 50%, 90% and 100% and with two line weights across a break. The second
+  page of `AS2004puna.xls` now scores 97.5% against the Excel image, up from 4.7%. Centering can
+  differ by a couple of printer dots.
+- [~] Embedded Excel 5 charts use a five-pixel inset for the two-dimensional plot and keep the saved
+  height of perspective plots, including those marked automatic. Checked against Excel 2021 conversions
+  of 16 flat and 16 three-dimensional charts. In `chart_charttype_bar_import_biff5.xls` all 11 pages
+  keep their sizes. Some labels and the proportions of three-dimensional plots still differ.
 - [x] In right-to-left sheets Excel determines how far the text reaches before mirroring a page. Checked across
   80 combinations of alignment and text length. `viewsettings_import_biff12_12.xlsb` now prints 39 pages.
 - **Columns wider than a page** are printed as wide as the page. Text in them is aligned and broken there, and goes on over the next pages if nothing is beside it. To fit a sheet, all columns get smaller until the widest has room

@@ -126,6 +126,12 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   functions (only references as the database; without a field only DCOUNT and DCOUNTA), `#NUM!` for endless results of GROWTH, digits of FIXED, DOLLAR and BAHTTEXT, PROPER
 - [x] Results of the current Excel: in the 336 small workbooks of ironcalc, made to try out functions, 92,300 of 92,500 are the same. Of the 187 others none is a mistake: a file that
   LibreOffice calculated, dates in the order of another country, columns that almost depend on others, digits of TAN next to its poles, RATE where Excel gives up
+- [~] Additional Excel 2021 build 20326 results from 120 synthetic XLSX workbooks. Use
+  [the comparison procedure](../development.md) with `--each 500 --errors`. With `--seed 409 --count 20000`,
+  18,807 agreed, 1,149 had a listed cause and 44 others differed. With `--seed 920 --count 40000 --nested 0.5`,
+  37,176 agreed, 2,570 had a listed cause and 254 others differed. The remaining direct calls are listed
+  in [the compatibility notes](../state.md#remaining-office-compatibility-work). These counts include the fixes
+  developed with those examples.
 - [~] With Excel 2021's saved results, 20,000 formulas each for seeds 21, 77 and 101 (`test/formulas-random.corpus.ts --answers … --each 500 --errors`).
   Of 60,000, 56,334 agree, 3,494 differ for reasons the test lists separately and 172 others still differ (down from 290).
   Of those 172, 161 are nested. Simulating missing Excel 2021 functions reproduced 96 of them, including IFERROR taking its fallback.
@@ -141,13 +147,21 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   references gives errors as cell values but SUM can read the references. UNIQUE takes the first valid pair of flags in an array
 - [x] Where versions of Excel differ, the current one counts: a text in `AND(1,"x")` is passed over, up to 2013 it was `#VALUE!`
 - [x] Logic, information, math, trigonometry, text, dates and times, databases, lookup, engineering
+- [x] DATE checks the normalized month before applying the day in both date systems. ADDRESS, XLOOKUP,
+  DCOUNT and DCOUNTA distinguish omitted arguments from references to empty cells
+- [x] In arrays, AVERAGEA counts text as zero while MINA, MAXA, STDEVA, STDEVPA, VARA and VARPA skip it.
+  These functions all count text in cell ranges as zero
+- [x] GCD, LCM and MULTINOMIAL report conversion errors before numeric bounds. SERIESSUM checks zero bases
+  at each power present. PDURATION takes the two logs separately and uses Excel's rounded growth factor
 - [x] [EASTERSUNDAY](https://help.libreoffice.org/latest/en-US/text/scalc/01/func_eastersunday.html) follows Calc's Gregorian range of 1583 through 9956, including negative serials before 1900. The two-digit year boundary is 29/30. Out-of-range years give `#VALUE!`
 - [x] INDEX of an entire row or column with one value still gives an array. SUM and COUNT ignore its text
 - [x] IMDIV when squaring would overflow or give zero, omitted and empty arguments in IMSUM and IMPRODUCT
+- [x] Complex text uses Excel's precision for small components and at powers of ten. The [Apache cases](../../test/interop/sheets-uno.ts) check 26 results against generated controls from Excel 2021
+- [~] [7,198 of 7,200 divisions](../../tools/office/complex.ts) match Excel 2021 exactly. Two imaginary components differ in the final digit
 - [~] Some complex results still differ in the last digit or at extreme values, including IMEXP of `1000+2i`
 - [x] Conditions of databases that are formulas, also with headings used like names (`=Age>14`). `=TRUE` as text is text there, unlike in COUNTIF
 - [x] Excel database criteria use wildcards. [Twelve cases](../../test/interop/sheets-database.ts) check the original Calc regular expression and a wildcard edit against [Excel controls](../../tools/office/database.ps1)
-- [ ] `~~` finds nothing in conditions of databases, which is a mistake of Excel's. Here it finds `~`, as everywhere
+- [x] SUMIF and DSUM take tildes literally in criteria without `*` or `?`. MATCH, VLOOKUP and wildcard XMATCH still use them as escapes. Checked 198 criteria results against Excel 2021 and kept [controls](../../tools/office/database.ps1) for both modes
 - [x] Arrays: FILTER, SORT, SORTBY, UNIQUE, TAKE, DROP, HSTACK, VSTACK, WRAPROWS, TOCOL, EXPAND, TRIMRANGE, SEQUENCE, RANDARRAY, GROUPBY, PIVOTBY
 - [x] Excel 2021 SORT accepts a row or column of keys and one direction or a direction for each. It rejects excess keys, rectangular key arrays and mismatched counts with `#VALUE!`. Checked against Calc's `sort.fods` and generated Excel cases
 - [x] [TAKE](https://support.microsoft.com/en-us/excel/functions/take-function) and [DROP](https://support.microsoft.com/en-us/excel/functions/drop-function) accept an empty rows argument for column selection. An absent second argument gives `#VALUE!`, as tested by Calc's `take.fods` and `drop.fods`

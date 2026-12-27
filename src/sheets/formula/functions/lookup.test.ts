@@ -65,6 +65,25 @@ const TREES = {
   A1: 'Tree', B1: 'Height', C1: 'Age', D1: 'Yield', E1: 'Profit', F1: 'Height', A2: '=="=Apple"', B2: '>10', F2: '<16', A3: '=="=Pear"', A5: 'Tree', B5: 'Height', C5: 'Age', D5: 'Yield', E5: 'Profit',
   A6: 'Apple', B6: 18, C6: 20, D6: 14, E6: 105, A7: 'Pear', B7: 12, C7: 12, D7: 10, E7: 96, A8: 'Cherry', B8: 13, C8: 14, D8: 9, E8: 105, A9: 'Apple', B9: 14, C9: 15, D9: 10, E9: 75, A10: 'Pear', B10: 9, C10: 8, D10: 8, E10: 77, A11: 'Apple', B11: 8, C11: 9, D11: 6, E11: 45,
 };
+test('Excel reads a tilde literally in criteria without * or ?, but escapes the next character in MATCH', () => check({
+  'COUNTIF(A2,"~~")': 0, 'COUNTIF(A3,"~~")': 1, 'SUMIF(A2:A5,"~~",B2:B5)': 2, 'SUMIFS(B2:B5,A2:A5,"~~")': 2,
+  'DSUM(A1:B5,2,D1:D2)': 6, 'DSUM(A1:B5,2,E1:E2)': 2, 'DSUM(A1:B5,2,F1:F2)': 15, 'DSUM(A1:B5,2,G1:G2)': 8,
+  'MATCH("~~",A2:A5,0)': 1, 'MATCH("~",A2:A5,0)': '#N/A', 'MATCH("~a",{"a","~a"},0)': 1,
+  'VLOOKUP("a~b",{"ab",1;"a~b",2},2,0)': 1, 'XMATCH("~a",{"a","~a"},2)': 1, 'XMATCH("~a",{"a","~a"},0)': 2,
+}, {
+  A1: 'Name', B1: 'Weight', A2: '~', B2: 1, A3: '~~', B3: 2, A4: '~~~', B4: 4, A5: '~*', B5: 8,
+  D1: 'Name', D2: '~~', E1: 'Name', E2: { value: '=~~' }, F1: 'Name', F2: '?~', G1: 'Name', G2: '~~~*',
+}));
+
+test('an omitted argument differs from a reference to an empty cell', () => check({
+  'ADDRESS(3,,2,FALSE)': '#VALUE!', 'ADDRESS(3,0,2,FALSE)': 'R3C', 'ADDRESS(3,G1,2,FALSE)': 'R3C',
+  'ADDRESS(,2,3,FALSE)': 'RC2', 'ADDRESS(,,4,FALSE)': '#VALUE!',
+  'XLOOKUP(3,2,,"missing")': '#VALUE!', 'XLOOKUP(2,2,,"missing")': '#VALUE!',
+  'XLOOKUP(3,2,G1,"missing")': 'missing', 'XLOOKUP(2,2,0,"missing")': 0,
+  'DCOUNT(A1:B3,,D1:D2)': 2, 'DCOUNT(A1:B3,G1,D1:D2)': '#VALUE!',
+  'DCOUNTA(A1:B3,,D1:D2)': 2, 'DCOUNTA(A1:B3,G1,D1:D2)': '#VALUE!',
+}, { A1: 'Fruit', A2: 'Pear', A3: 'Apple', B1: 'Count', B2: 2, B3: 3, D1: 'Count', D2: '>0' }));
+
 test('databases', () => check({
   'DCOUNT(A5:E11,"Age",A1:F2)': 1, 'DCOUNTA(A5:E11,"Profit",A1:F2)': 1, 'DMAX(A5:E11,"Profit",A1:F3)': 96, 'DMIN(A5:E11,"Profit",A1:B2)': 75, 'DSUM(A5:E11,"Profit",A1:A2)': 225, 'DSUM(A5:E11,"Profit",A1:F2)': 75, 'DPRODUCT(A5:E11,"Yield",A1:F3)': 800,
   'DAVERAGE(A5:E11,"Yield",A1:B2)': 12, 'DAVERAGE(A5:E11,3,A5:E11)': 13, 'DSTDEV(A5:E11,"Yield",A1:A3)': 2.96647939483827, 'DSTDEVP(A5:E11,"Yield",A1:A3)': 2.65329983228432, 'DVAR(A5:E11,"Yield",A1:A3)': 8.8, 'DVARP(A5:E11,"Yield",A1:A3)': 7.04, 'DGET(A5:E11,"Yield",A1:A3)': '#NUM!',

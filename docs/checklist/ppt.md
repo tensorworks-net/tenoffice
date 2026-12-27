@@ -89,6 +89,8 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [x] The styles of masters by kind of text and level, and the document's
 - [x] Rulers: indents by level, tabs. They are the shape's: where paragraphs differ, older versions get the indents of most of them and the tabs that are used, and the
   DrawingML has them all `[w]`
+- [x] A hanging indent may exceed the margin. PowerPoint 2021 kept a 42.5 pt hanging indent with both
+  a zero margin and a 27 pt margin after opening, saving and reopening the generated PPT files.
 - [x] Bullets: characters with font, size and color, each only where a flag says that the bullet does not go by the text; pictures, automatic numbers in 41 forms (2.9.69)
 - [x] Shadows of text, in the colors that PowerPoint gives them when it makes a .pptx: by how light the background and the text are
 - [x] Languages, with spelling and grammar marks left out

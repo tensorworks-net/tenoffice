@@ -5,7 +5,7 @@ import type { WordDocument } from '../model.ts';
 import { writeLabel, type Label } from '../resolve/numbering.ts';
 import type { ParagraphPlace, Survey } from './survey.ts';
 
-export type Context = 'own' | 'relative' | 'full';
+export type Context = 'own' | 'relative' | 'full' | 'plain';
 export const CONTEXTS: Readonly<Record<string, Context>> = { n: 'own', r: 'relative', w: 'full' };
 
 interface NumberOptions {
@@ -19,9 +19,20 @@ export function paragraphNumber(document: WordDocument, survey: Survey, place: P
   let to = place;
   while (to.paragraph.mark?.deleted && survey.paragraphs[to.order + 1]?.text === to.text) to = survey.paragraphs[to.order + 1]!; // of which it is a part
   const { label } = to;
+  const known = context === 'relative' && from && label ? nearest(document, survey, label, from) : undefined;
+  return labelReference(document, label, context, digitsOnly, separator, known);
+}
+
+// Header references have a label from the current page, with no enclosing list of their own.
+export function labelReference(document: WordDocument, label: Label | undefined, context: Context,
+  digitsOnly = false, separator?: string, nearestLabel?: Label): string {
   if (!label) return '0';
-  const known = new Set(context === 'relative' && from ? lineOf(nearest(document, survey, label, from)) : []), labels: Label[] = [label];
-  if (context !== 'own') {
+  // When the target is a fixed label (usually a bullet), Word uses the full context
+  // with zeroes for the levels above, even from a sibling in the same list.
+  const fixed = !/%[1-9]/.test(label.level.text);
+  const labels: Label[] = [label];
+  if (context === 'full' || context === 'relative') {
+    const known = new Set(fixed ? [] : lineOf(nearestLabel));
     // 2.01 has the 2 it is under in itself, and is never cut.
     let covered = topOf(label);
     for (const above of lineOf(label.under)) {
@@ -29,10 +40,24 @@ export function paragraphNumber(document: WordDocument, survey: Survey, place: P
       if (above.numbers.length <= covered) [covered] = [topOf(above), labels.unshift(above)];
     }
   }
-  const text = labels.map((each) => writeLabel(document, each, !digitsOnly ? undefined : each.level.format === 'bullet' ? '' : each.level.text.replace(/\p{L}+\s*/gu, ''))).reduce((before, own) =>
-    // 1. and a. are 1.a, but 1. and (a) are 1(a).
-    (separator !== undefined || !/^[\p{L}\p{N}]/u.test(own) ? before.replace(/(?<!\.)\.+$/, '') : before) + (separator ?? '') + own);
-  return text.replace(/(?<![.\s])[.\s]+$/, '').trim() || '0';
+  // Word keeps the punctuation of each level, including before a bullet and before a \d
+  // delimiter. It drops one period just before a parenthesized level and one at the end.
+  const between = separator === '' ? ' ' : separator ?? '';
+  const text = labels.map((each) => {
+    // \t keeps number placeholders (including letters and Roman numerals) and numbering punctuation.
+    let pattern = digitsOnly ? each.level.text.match(/%[1-9]|[.,:;(){}[\]\/\\|–—-]/g)?.join('') ?? '' : each.level.text;
+    if (context === 'plain') {
+      // STYLEREF \s keeps everything between the first and last number, without their prefix or suffix.
+      const places = [...pattern.matchAll(/%[1-9]/g)];
+      pattern = places.length ? pattern.slice(places[0]!.index, places.at(-1)!.index + 2) : '';
+    }
+    const source = fixed ? { ...each, numbers: each.numbers.map(() => 0) } : each;
+    return writeLabel(document, source, pattern, true);
+  }).reduce((before, own) => {
+    const prefix = before + between;
+    return (own.startsWith('(') ? prefix.replace(/\.$/, '') : prefix) + own;
+  });
+  return text.replace(/\.$/, '') || '0';
 }
 
 // A label and those it is under.

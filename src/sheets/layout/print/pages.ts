@@ -157,14 +157,15 @@ function paintPage(
     let across = rtl ? width - heads.width : heads.width;
     columns.forEach(([left, right], c) => {
       const range = { top, left, bottom, right }, rect = rects[r]![c]!, at = rtl ? across - rect.width : across;
-      const drawings = drawingsIn(sheet, geometry, rect).filter(({ item }) => item.printed !== false);
+      const box = line ? { ...rect, width: rect.width + line, height: rect.height + line } : rect;
+      const drawings = drawingsIn(sheet, geometry, box, isExcels ? workbook.theme : undefined).filter(({ item }) => item.printed !== false);
       const isRepeated = (cells.rows.titles && r === 0) || (cells.columns.titles && c === 0);
       if (!isRepeated) places?.push({ range, geometry, transform: [scale, 0, 0, scale, x + (at - rect.x) * scale, y + (down - rect.y) * scale] });
       const tags = isRepeated ? undefined : tagsOf(sheet, range, titles); // titles were read on the page where they belong
       const painted = paintCells(workbook, index, range, environment, { ...options, within: rect, ...(tags && { tags }) }, geometry);
       const scene: Item[] = [
         ...(painted.length ? [{ type: 'group', items: painted, tag: tags ? tableTag(sheet) : ASIDE } as const] : []),
-        ...(drawings.length && !page.draft ? printed(paintDrawings(workbook, index, drawings, geometry, environment), page) : []),
+        ...(drawings.length && !page.draft ? onGrid(printed(paintDrawings(workbook, index, drawings, geometry, environment), page), box, isExcels ? scale : undefined) : []),
         ...(page.comments === 'asDisplayed' ? printed(paintNotes(workbook, sheet, rect, geometry, environment), page) : []),
         ...linkItems(sheet, range, geometry),
       ];
@@ -185,6 +186,14 @@ function paintPage(
 }
 
 const printed = (scene: Scene, page: PageSetup): Scene => (page.blackAndWhite ? blackened(scene) : scene);
+
+// A drawing starts 3.5 printer dots before the grid in both directions. Excel clips it at
+// that origin and one outer line beyond the last cell, even across a page break.
+function onGrid(scene: Scene, rect: Rect, scale: number | undefined): Scene {
+  if (!scale || !scene.length) return scene;
+  const shift = -3.5 * DOT / scale;
+  return [{ type: 'group', items: scene, clip: rectPath(rect), transform: [1, 0, 0, 1, shift, shift] }];
+}
 
 // Lines on the edge of the page's cells are seen as a whole.
 const EDGE = 1.5;

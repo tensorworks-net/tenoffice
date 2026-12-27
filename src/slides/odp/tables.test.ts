@@ -3,8 +3,10 @@ import { expect, test } from 'vitest';
 import type { DrawingTable, DrawingTableStyle } from '../../core/drawing/model.ts';
 import { cellLook, cellText } from '../../core/drawing/paint/table.ts';
 import { isParagraph, richText } from '../../core/text/text.ts';
+import { cell, table } from '../content.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation } from '../model.ts';
+import { pptx } from '../pptx/index.ts';
 import { fodp, odp } from './index.ts';
 
 const NAMESPACES = ['office', 'style', 'text', 'table', 'draw:drawing', 'svg:svg-compatible', 'fo:xsl-fo-compatible', 'presentation'].map((name) => {
@@ -41,6 +43,32 @@ test('a cell has one part of the style of its table, stripes begin with the even
   expect(looks(again)).toEqual(looks(read));
   expect(tableIn(again).style).toBe(tableIn(read).style);
   expect(looks(await fodp.read!(fileWith('table:template-name="T"')))).toEqual([['CCCCCC', true], ['CCCCCC', true], ['CCCCCC', true]]);
+});
+
+test('cells without a fill still show the table background after converting through ODP', async () => {
+  const solid = (rgb: string) => ({ type: 'solid', color: { rgb } } as const), blue = solid('0070C0'), red = solid('FF0000');
+  const start = createPresentation(), shape = table([
+    [cell('1', { fill: { type: 'none' } }), cell('2', { fill: red }), '3'],
+  ], { style: 'No Style, No Grid', fill: blue, frame: { x: 0, y: 0, width: 300, height: 60 } });
+  const doc = { ...start, slides: [{ ...start.slides[0]!, shapes: [{ ...shape, id: '2' }] }] };
+  const back = await odp.read!(await odp.write!(doc));
+  for (const copy of [back, await pptx.read!(await pptx.write!(back))]) {
+    expect(tableIn(copy).rows[0]!.cells.map(({ fill }) => fill)).toEqual([blue, red, blue]);
+  }
+});
+
+test('Impress applies the wider border to each part of a merged edge, including after conversion to PowerPoint', async () => {
+  const line = (width: number) => ({ width, fill: { type: 'solid', color: { rgb: 'FF0000' } } } as const);
+  const start = createPresentation(), shape = table([
+    [cell('', { span: 3, borders: { bottom: line(3) } })],
+    ['', '', cell('', { borders: { top: line(5) } })],
+  ], { style: 'No Style, No Grid', frame: { x: 0, y: 0, width: 300, height: 120 } });
+  const back = await odp.read!(await odp.write!({ ...start, slides: [{ ...start.slides[0]!, shapes: [{ ...shape, id: '2' }] }] }));
+  for (const doc of [back, await pptx.read!(await pptx.write!(back))]) {
+    const [above, below] = tableIn(doc).rows;
+    expect(above!.cells[0]!.borders?.bottom?.width).toBe(3);
+    expect(below!.cells.slice(1).map((cell) => cell.borders?.top?.width)).toEqual([3, 5]);
+  }
 });
 
 test('the style of a table has its name where old files of OpenOffice put it', async () => {

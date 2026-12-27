@@ -21,7 +21,8 @@ as many in 121, LibreOffice in 118.
 - [x] Unicode: `\u` with `\uc`, `\upr`, and letters beyond the first 65536, whose halves may be in two groups; a half without the other shows as an unknown letter
 - [x] Symbols of fonts such as Wingdings, and letters that are typed beside them, which stay letters; Word's special characters (dashes, quotes, spaces, marks of direction, optional breaks)
 - [x] Breaks: lines, also those that clear what is beside them (`\lbr`), pages, columns, sections
-- [x] Word 2021 prints stray control bytes as underscores. A literal tab stays a tab, and quoted line ends begin new paragraphs.
+- [x] Word 2021 prints stray C0 control bytes as underscores. A literal tab stays a tab, and quoted line ends begin new paragraphs.
+  DEL (U+007F) stays in text and footnotes, including note 176 of LibreOffice 7.3's `forcepoint76-1.rtf`.
 - [x] Entries for the index and the table of contents (`\xe`, `\tc`): fields that show nothing. Their text is part of the document as well, unless some of it is hidden with `\v`; 56 files of the corpus have such entries, and headings were missing in many of them
 - [-] `\urtf`, `\fromhtml`, `\htmltag`, `\htmlrtf`: Outlook's HTML in RTF is read as the RTF that it is too
 

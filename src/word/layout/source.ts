@@ -7,6 +7,7 @@ import { entryOf } from '../../core/entries.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
 import type { Note, SectionProps, WordDocument } from '../model.ts';
+import { labelReference } from '../fields/numbers.ts';
 import {
   formatNumber, labelsOf, placeWith, plainLinksOf, resolveParagraph, resolveRun, styleSheet, type Place, type TextLabels,
 } from '../resolve/index.ts';
@@ -124,6 +125,9 @@ export class Source {
     return found;
   }
   labelOf(index: number): string { return this.#labels.paragraphs.get(index)?.text ?? ''; }
+  referenceTo(index: number, scope?: 'plain' | 'full', digitsOnly?: boolean): string {
+    return labelReference(this.document, this.#labels.paragraphs.get(index), scope ?? 'own', digitsOnly);
+  }
 
   // The numbers beside lines have a style of their own.
   get lineNumberStyle(): TextStyle {

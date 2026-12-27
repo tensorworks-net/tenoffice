@@ -20,6 +20,7 @@ export interface CellLook {
 }
 export interface Border extends Styled<Line, PaintEnvironment> {
   readonly rank: number;                   // where two cells meet, the border of the higher one shows
+  readonly inherited?: Border;             // the style when a cell's own line ends partway along a merged edge
 }
 
 interface PartOfTable {
@@ -50,6 +51,15 @@ function partsAt({ parts = {}, rows, columns }: DrawingTable, row: number, colum
 
 const OWN = 100;                           // a cell's own borders win over those of any part
 
+export function continues(table: DrawingTable, row: number, column: number, direction: 'across' | 'down'): boolean {
+  const merged = table.rows[row]?.cells[column]?.merged;
+  return merged === direction || merged === 'both';
+}
+
+export function fromStyle(border: Border | undefined): Border | undefined {
+  return border?.rank === OWN ? border.inherited : border;
+}
+
 // The fill and the borders of a cell that is not covered by another, after the table's style and its own formatting.
 export function cellLook(table: DrawingTable, row: number, column: number, environment: StyleEnvironment, style = styleOf(table, environment)): CellLook {
   const { rowSpan = 1, columnSpan = 1, borders: own = {}, fill: ownFill } = table.rows[row]!.cells[column]!;
@@ -75,9 +85,13 @@ export function cellLook(table: DrawingTable, row: number, column: number, envir
     take('left', column === columns[0] ? 'left' : 'insideVertical');
     take('right', right === columns[1] ? 'right' : 'insideVertical');
   }
-  // Of two neighbors only the one on the left or above has a say about the line between them, also that there is none.
+  // PowerPoint uses the left or upper cell's line unless the other cell begins partway along a merged edge.
   for (const side of ['top', 'bottom', 'left', 'right', 'diagonalDown', 'diagonalUp'] as const) {
-    if (own[side] && !(side === 'top' && row) && !(side === 'left' && column)) borders[side] = { value: own[side], environment, rank: OWN };
+    if (!own[side]) continue;
+    if (side === 'top' && row && !continues(table, row - 1, column, 'across')) continue;
+    if (side === 'left' && column && !continues(table, row, column - 1, 'down')) continue;
+    const inherited = borders[side];
+    borders[side] = { value: own[side], environment, rank: OWN, ...(inherited && { inherited }) };
   }
   if (ownFill) fill = { value: ownFill, environment };
   return { ...(fill && { fill }), borders };

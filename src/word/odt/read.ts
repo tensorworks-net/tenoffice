@@ -21,7 +21,7 @@ import { readChanges } from './changes.ts';
 import type { OdtInput, OdtShared } from './context.ts';
 import { readFonts } from '../../core/odf/fonts.ts';
 import { sequenceMark } from './fields.ts';
-import { ListBook } from './lists.ts';
+import { ListBook, OUTLINE } from './lists.ts';
 import { readNoteProps, readNotices, type NoteKind } from './notes.ts';
 import { NOTHING, PageBook, PageFlow, readLineNumbers, separateHeaders, type Variant } from './pages.ts';
 import { closeComments } from './read-inline.ts';
@@ -58,7 +58,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   const fields = new Set([...declarations(root, 'text:user-field-decls')].map(({ attributes }) => attributes['text:name'] ?? ''));
   const shared: OdtShared = {
     repeats: { left: Math.min(MOST_REPEATED, limit('repeated')) }, lists, comments, count, marksNumbers: configuration.get('ApplyParagraphMarkFormatToNumbering') === true, gapAfterNotes: configuration.get('NoGapAfterNoteNumber') !== true, countsFrom: configuration.size && configuration.get('UseFormerObjectPositioning') !== false ? 'gap' : 'space', room: () => pages.room, runsLeft: () => pages.runsLeft, changes: readChanges([...inHeaders, ...(changes ? [changes] : [])]), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
-    fields: { format: (style) => formatCode(style, content), isUserField: (name) => fields.has(name) }, empty: new Set(),
+    fields: { format: (style) => formatCode(style, content), isUserField: (name) => fields.has(name), chapter: (level) => lists.level(OUTLINE, level - 1) }, empty: new Set(),
   };
   const id = drawingIds(), controls = controlsIn(root), input = (part: 'content' | 'master'): OdtInput => ({
     file, controls, media, warn, shared, framesText: true, styles: part === 'content' ? content : master, look: looks[part], id, text: (element, style, own, width) => new TextReader(input(part)).shapeText(element, style, own, width),

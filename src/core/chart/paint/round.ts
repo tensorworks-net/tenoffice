@@ -53,14 +53,14 @@ export function ringPath(center: Point, inner: number, outer: number, from: numb
 export const totalOf = (points: readonly PointView[]): number => points.reduce((sum, { value }) => sum + Math.abs(value), 0);
 export const explosionOf = ({ series }: SeriesView, { index }: PointView): number => Math.max(series.points?.[index]?.explosion ?? series.explosion ?? 0, 0) / 100;
 
-export function slicesOf(view: SeriesView, points: readonly PointView[], start: number, center: Point, inner: number, outer: number, exploded: boolean): Slice[] {
+export function slicesOf(view: SeriesView, points: readonly PointView[], start: number, center: Point, inner: number, outer: number, exploded: boolean, zeros = false): Slice[] {
   const total = totalOf(points), { counterclockwise } = view.plot.plot;
   let at = start;
   return points.map((point): Slice => {
     const share = total ? Math.abs(point.value) / total : 0, a = at, b = at += share * 360, [from, to] = counterclockwise ? [2 * start - b, 2 * start - a] : [a, b];
     const out = exploded ? explosionOf(view, point) * outer : 0;
     return { view, point, center: out ? onCircle(center, out, (from + to) / 2) : center, inner, outer, from, to, share };
-  }).filter(({ share }) => share > 0);
+  }).filter(({ share }) => share > 0 || zeros);
 }
 
 // The box around a slice, which is what its gradient spans: around its corners, and where it goes furthest out between them.
@@ -72,17 +72,34 @@ export function boxOf(slice: Slice): Rect {
 
 export const drawSlice = (slice: Slice, kit: Kit): Item[] => {
   const { view, point, center, inner, outer, from, to } = slice;
-  return draw(kit, ringPath(center, inner, outer, from, to), fillLook(view, point.index, kit), { box: boxOf(slice), source: { element: 'series', series: view.index, point: point.index } });
+  // A zero has no area but its outline and label can still be seen. A gauge uses
+  // the resulting radius as a needle over its colored ring.
+  const path = slice.share ? ringPath(center, inner, outer, from, to) : segment(...onCircle(center, outer, from), ...onCircle(center, inner, from));
+  return draw(kit, path, fillLook(view, point.index, kit), { fill: !!slice.share, box: boxOf(slice), source: { element: 'series', series: view.index, point: point.index } });
 };
 
-export function drawRound(plot: PlotView, area: Rect, kit: Kit): Item[] {
-  const { type, firstAngle = 0, holeSize = 50 } = plot.plot, middle: Point = [area.x + area.width / 2, area.y + area.height / 2];
-  if (type === 'ofPie') return drawOfPie(plot, area, kit);
-  if (plot.plot.threeD) return drawPie3(plot, area, kit);
-  const shown = type === 'pie' ? plot.series.slice(0, 1) : plot.series; // a pie has room for one series
-  const room = Math.min(area.width, area.height) / 2, outer = Math.max((room - roomForLabels(shown, room, kit)) / (1 + wayOut(shown)), room * 0.2);
+// A pie has room for one series. Overlaid pies and rings share the same square,
+// even when only one of them has outside labels.
+const shownIn = ({ plot, series }: PlotView) => plot.type === 'pie' ? series.slice(0, 1) : series;
+
+export function drawRound(plots: readonly PlotView[], area: Rect, kit: Kit): Item[] {
+  const flat = plots.filter(({ plot }) => plot.type !== 'ofPie' && !plot.threeD);
+  const room = Math.min(area.width, area.height) / 2, middle: Point = [area.x + area.width / 2, area.y + area.height / 2];
+  const radius = room - roomForLabels(flat.flatMap(shownIn), room, kit);
+  const box = { x: middle[0] - radius, y: middle[1] - radius, width: radius * 2, height: radius * 2 };
+  const background = flat.length && kit.chart.plotArea ? draw(kit, rectPath(box), kit.chart.plotArea, { box, source: { element: 'plotArea' } }) : [];
+  return [...background, ...plots.flatMap((plot) => {
+    if (plot.plot.type === 'ofPie') return drawOfPie(plot, area, kit);
+    if (plot.plot.threeD) return drawPie3(plot, area, kit);
+    const shown = shownIn(plot), outer = Math.max(radius / (1 + wayOut(shown)), room * 0.2);
+    return drawRings(plot, shown, middle, outer, kit);
+  })];
+}
+
+function drawRings({ plot }: PlotView, shown: readonly SeriesView[], middle: Point, outer: number, kit: Kit): Item[] {
+  const { type, firstAngle = 0, holeSize = 50 } = plot;
   const hole = type === 'doughnut' ? (outer * Math.min(Math.max(holeSize, 1), 90)) / 100 : 0, ring = (outer - hole) / Math.max(shown.length, 1);
-  const slices = shown.flatMap((view, i) => slicesOf(view, view.points, firstAngle, middle, hole + i * ring, hole + (i + 1) * ring, i === shown.length - 1));
+  const slices = shown.flatMap((view, i) => slicesOf(view, view.points, firstAngle, middle, hole + i * ring, hole + (i + 1) * ring, i === shown.length - 1, true));
   return [...slices.flatMap((slice) => drawSlice(slice, kit)), ...sliceLabels(slices, kit)];
 }
 

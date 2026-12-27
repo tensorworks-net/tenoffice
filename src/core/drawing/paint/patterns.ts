@@ -25,20 +25,37 @@ const PIXEL = 0.75;
 export const PATTERN_SIZE = 8 * PIXEL;
 
 export function patternPaint(preset: string, foreground: Rgba, background: Rgba): PatternPaint {
-  const rows = (entryOf(PATTERNS, preset) ?? PATTERNS['pct50']!).match(/../g)!.map((row) => parseInt(row, 16));
+  return patternOf(entryOf(PATTERNS, preset) ?? PATTERNS['pct50']!, foreground, background);
+}
+
+// Eight rows of eight bits, a byte of hex per row. Printed cells use printer dots.
+export function patternOf(bits: string, foreground: Rgba, background: Rgba, dot?: number): PatternPaint {
+  const rows = bits.match(/../g)!.map((row) => parseInt(row, 16));
+  const pixel = dot ?? PIXEL, size = 8 * pixel;
   const path: PathCommand[] = [];
   for (const [y, row] of rows.entries()) {
     for (let x = 0; x < 8; x++) {
       const start = x;
       while (x < 8 && row & (128 >> x)) x++;
-      if (x > start) path.push(...rectPath({ x: start * PIXEL, y: y * PIXEL, width: (x - start) * PIXEL, height: PIXEL }));
+      if (x > start) path.push(...rectPath({ x: start * pixel, y: y * pixel, width: (x - start) * pixel, height: pixel }));
     }
   }
   return {
-    type: 'pattern', width: PATTERN_SIZE, height: PATTERN_SIZE,
+    type: 'pattern', width: size, height: size,
+    ...(dot && { bitmap: bitmapOf(rows, foreground, background) }),
     tile: [
-      { type: 'path', path: rectPath({ x: 0, y: 0, width: PATTERN_SIZE, height: PATTERN_SIZE }), fill: solid(background) },
+      { type: 'path', path: rectPath({ x: 0, y: 0, width: size, height: size }), fill: solid(background) },
       { type: 'path', path, fill: solid(foreground) },
     ],
   };
+}
+
+// A fine checkerboard of vector fills can turn solid in a PDF viewer.
+function bitmapOf(rows: readonly number[], foreground: Rgba, background: Rgba) {
+  const data = new Uint8Array(8 * 8 * 4);
+  for (const [y, row] of rows.entries()) for (let x = 0; x < 8; x++) {
+    const [r, g, b, a] = row & (128 >> x) ? foreground : background;
+    data.set([r, g, b, Math.round(a * 255)], (y * 8 + x) * 4);
+  }
+  return { width: 8, height: 8, data };
 }

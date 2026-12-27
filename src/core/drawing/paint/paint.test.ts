@@ -340,6 +340,28 @@ test('a gradient along the shape has the form of its outline', () => {
   expect([last.x + last.width / 2, last.y + last.height / 2].map(Math.round)).toEqual([50, 25]);
 });
 
+test('a merged edge takes the border of each cell that begins partway along it', () => {
+  const a = { text: richText('') }, across = { ...a, merged: 'across' } as const, down = { ...a, merged: 'down' } as const;
+  const red5 = { fill: red, width: 5 }, red7 = { fill: red, width: 7 };
+  const lines = (rows: DrawingTable['rows']) => paths(paint(table({ rows }))).flatMap(({ path, stroke }) => stroke ? [[stroke.width, path]] : []);
+  const first = { id: '1', height: 20, cells: [{ ...a, columnSpan: 2, borders: { bottom: red5 } }, across] };
+  expect(lines([first, { id: '2', height: 20, cells: [a, { ...a, borders: { top: red7 } }] }])).toEqual([
+    [5, [['M', 0, 20], ['L', 60, 20]]], [7, [['M', 60, 20], ['L', 100, 20]]],
+  ]);
+  expect(lines([first, { id: '2', height: 20, cells: [{ ...a, columnSpan: 2 }, across] }])).toEqual([
+    [5, [['M', 0, 20], ['L', 100, 20]]],
+  ]);
+  const grid = table({ style: DEFAULT_TABLE_STYLE, parts: { firstRow: true }, rows: [first, { id: '2', height: 20, cells: [a, a] }] });
+  expect(paths(paint(grid))).toContainEqual(expect.objectContaining({
+    path: [['M', 60, 20], ['L', 100, 20]], stroke: expect.objectContaining({ width: 3 }),
+  }));
+  expect(lines([
+    { id: '1', height: 20, cells: [{ ...a, rowSpan: 3, borders: { right: red5 } }, a] },
+    { id: '2', height: 20, cells: [down, { ...a, borders: { left: red7 } }] },
+    { id: '3', height: 20, cells: [down, a] },
+  ])).toEqual([[5, [['M', 60, 0], ['L', 60, 20]]], [7, [['M', 60, 20], ['L', 60, 40]]]]);
+});
+
 test('where two cells meet there is one line, and that of a cell wins over that of the style', () => {
   const grid = table({ style: '{5940675A-B579-460E-94D1-54222C63F5DA}' });
   const own = { ...grid, table: { ...grid.table, rows: grid.table.rows.map((row, r) => ({ ...row, cells: row.cells.map((cell, c) => (r === 0 && c === 0 ? { ...cell, borders: { bottom: { fill: red, width: 5 } } } : cell)) })) } };

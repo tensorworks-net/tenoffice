@@ -105,6 +105,32 @@ function readFont(reader: Reader): LogFont {
 const CLIPPED = 4, OPAQUE = 2, GLYPHS = 0x10, RIGHT_TO_LEFT = 0x80, NO_RECT = 0x100, SMALL = 0x200, WITH_Y = 0x2000;
 const SYMBOL_CHARSET = 2, ADVANCED = 2;
 
+// In a dual recording the EMF copy follows the EMF+ drawing command. Its system font and
+// Unicode labels may identify the code page of an embedded WMF. Only look a short way
+// ahead, to the next EMF+ comment at most. A damaged copy must not cost us the picture.
+export function alternativeText(data: Uint8Array) {
+  const labels: string[] = [];
+  let charset = 0, count = 0;
+  try {
+    for (const { type, reader } of records(data)) {
+      if (type === EOF || (type === COMMENT && reader.left >= 8 && reader.skip(4).u32() === PLUS)) break;
+      if (++count > 4096) return;
+      if (type === 82) {
+        const font = readFont(reader.skip(4));
+        if (font.family === 'System') charset = font.charset;
+      } else if (type === 84) {
+        const length = reader.skip(36).u32(), offset = reader.u32(), options = reader.u32();
+        if (length > 256 || offset < 76 || options & GLYPHS) return;
+        labels.push(wide(reader.seek(offset).bytes(length * 2)));
+      } else if (type === 83 || type === 96 || type === 97 || type === 108) return; // other text records
+    }
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return;
+  }
+  return charset > 2 && labels.length ? { charset, labels } : undefined;
+}
+
 // The strings of a record, whose characters, rectangles and distances lie anywhere in it.
 function text(gdi: Gdi, reader: Reader, isWide: boolean, count = 1): void {
   const advanced = reader.skip(16).u32() === ADVANCED;

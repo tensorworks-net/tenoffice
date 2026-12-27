@@ -201,15 +201,17 @@ interface Counters {
 
 // The text of a label, or of a part of its pattern. In legal numbering Roman numerals and letters become digits, but 01
 // stays as it is.
-export function writeLabel(document: WordDocument, { list, level, numbers }: Pick<Label, 'list' | 'level' | 'numbers'>, pattern = level.text): string {
-  if (level.format === 'bullet') return pattern;
+export function writeLabel(document: WordDocument, { list, level, numbers }: Pick<Label, 'list' | 'level' | 'numbers'>, pattern = level.text, reference = false): string {
+  if (level.format === 'bullet' && !reference) return pattern;
   // One place that is not to be had spoils it all ([MS-OI29500] 2.1.283).
   if ([...pattern.matchAll(/%([1-9])/g)].some(([, number]) => Number(number) > numbers.length)) return '';
   const language = level.character?.language ?? document.defaults.character.language;
   return pattern.replace(/%([1-9])/g, (_, number: string) => {
     const index = Number(number) - 1, from = styleSheet(document).level({ id: list, level: index });
-    if (!from || from.format === 'none') return '';
+    if (!from || from.format === 'none' || (reference && from.format === 'bullet')) return '';
     const format = level.legal && from.format !== 'decimalZero' ? 'decimal' : from.format;
-    return formatNumber(numbers[index]!, format, { ...(from.customFormat !== undefined && { custom: from.customFormat }), ...(language !== undefined && { language }) });
+    const value = numbers[index]!;
+    const text = formatNumber(value, format, { ...(from.customFormat !== undefined && { custom: from.customFormat }), ...(language !== undefined && { language }) });
+    return reference && !text && value === 0 ? ' ' : text;
   });
 }

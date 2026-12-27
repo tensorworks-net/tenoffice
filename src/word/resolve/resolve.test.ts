@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { letterLook } from '../../core/drawing/paint/letters.ts';
-import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/text/properties.ts';
 import { paragraph, richText, type Block } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import type { CellProps, Style, Table, TableProps, WordDocument } from '../model.ts';
@@ -97,6 +97,27 @@ test('the indents of a list come between the style and the paragraph', () => {
   expect(resolveParagraph(document, { style: 'Item', list }).props).toMatchObject({ indentStart: 36, indentFirst: -18 });
   expect(resolveParagraph(document, { style: 'Item', list, indentStart: 50 }).props).toMatchObject({ indentStart: 50, indentFirst: -18 });
   expect(resolveParagraph(document, { style: 'Listed' }).props).toMatchObject({ indentStart: 20, indentFirst: -18 });
+});
+
+test('turning numbering off clears inherited start and first-line indents only', () => { // tdf132752
+  const document = documentWith({
+    Base: style('paragraph', { paragraph: { indentStart: 34, indentFirst: -17, indentEnd: 40 } }),
+    List: style('paragraph', { basedOn: 'Base', paragraph: { list: { id: 'a', level: 0 }, indentStart: 24, indentFirst: -15, indentEnd: 30 } }),
+    Off: style('paragraph', { basedOn: 'List', paragraph: { list: null, indentStart: 23 } }),
+    Keep: style('paragraph', { basedOn: 'List', paragraph: { indentStart: 23 } }),
+    Chars: style('paragraph', { paragraph: { indentStartChars: 2, indentFirstChars: -1, indentEndChars: 3 } }),
+  }, LISTS);
+  const indents = (props: ParagraphProps, doc = document) => {
+    const { indentStart = 0, indentFirst = 0, indentEnd = 0 } = resolveParagraph(doc, props).props;
+    return [indentStart, indentFirst, indentEnd];
+  };
+  expect(indents({ style: 'Keep' })).toEqual([23, -15, 30]);
+  expect(indents({ style: 'Off' })).toEqual([23, 0, 30]);
+  expect(indents({ style: 'Off', list: NO_LIST })).toEqual([0, 0, 30]);
+  expect(indents({ style: 'List', list: null, indentFirst: 7 })).toEqual([0, 7, 30]);
+  expect(indents({ style: 'Base', list: null })).toEqual([0, 0, 40]);
+  expect(indents({ style: 'Chars', list: NO_LIST, indentStart: 24 })).toEqual([24, 0, 30]);
+  expect(indents({ style: 'Base', list: null }, { ...document, settings: { ...document.settings, textRules: 'writer' } })).toEqual([34, -17, 40]);
 });
 
 test('a number looks like the paragraph mark, with what the level says', () => {

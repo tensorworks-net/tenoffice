@@ -12,7 +12,7 @@ import { bibliographyOf, citationOf } from './bibliography/index.ts';
 import { contentsOf } from './contents.ts';
 import { isSequence, pageNumber, styleNamed, type Here, type PageOfField } from './context.ts';
 import { evaluate as evaluateFormula, FormulaError, type FormulaContext, type Outcome } from './formula.ts';
-import { parseInstruction, type Comparison, type Instruction, type Operand } from './instruction.ts';
+import { parseInstruction, quotedText, quotesStyle, type Comparison, type Instruction, type Operand } from './instruction.ts';
 import { CONTEXTS, paragraphNumber } from './numbers.ts';
 import { addressOf, greetingOf, rowOf, valueOf } from './rows.ts';
 import { dateIn, format, moment, parseNumber, plain, type Locale, type Value } from './pictures.ts';
@@ -29,6 +29,7 @@ const DEEPEST = 20;
 export function evaluate(instruction: string, here: Here): Result | undefined {
   if (here.depth > DEEPEST) return undefined;
   const field = parseInstruction(instruction, (inner, result) => textOf(evaluate(inner, { ...here, depth: here.depth + 1 })) ?? result);
+  if (field.name === 'QUOTE' && here.place.at.part === 'header' && quotesStyle(instruction)) return undefined;
   // The name of a bookmark alone stands for a reference to it.
   const handler = Object.hasOwn(HANDLERS, field.name) ? entryOf(HANDLERS, field.name)!
     : !OTHERS.has(field.name) && isMarked(field.name, here) ? (own: Instruction) => HANDLERS['REF']!({ ...own, arguments: [field.name] }, here) : undefined;
@@ -113,7 +114,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   },
   IF: ({ comparison, arguments: [yes = '', no = ''] }, here) => (comparison ? (compare(comparison, here) ? yes : no) : NO_OPERATOR),
   COMPARE: ({ comparison }, here) => (comparison ? Number(compare(comparison, here)) : NO_OPERATOR),
-  QUOTE: ({ arguments: own }) => own.map((text) => (/^(?:0x[\da-f]{1,4}|\d{1,3})$/i.test(text) ? String.fromCharCode(Number(text)) : text)).join(' '),
+  QUOTE: quotedText,
   SET: ({ arguments: [name = '', value = ''] }, here) => remember(name, value, here),
 
   // Mail merge and questions
@@ -258,8 +259,8 @@ function styleReference({ arguments: [name = ''], switches }: Instruction, here:
   const found = texts.findLast((paragraph) => paragraph.order < from.order && at(paragraph)) ?? texts.find((paragraph) => paragraph.order > from.order && at(paragraph));
   if (!found) return 'Error! No text of specified style in document.';
   const context = Object.keys(CONTEXTS).find((letter) => switches.has(letter)), where = found.order < from.order ? 'above' : 'below';
-  if (!context) return switches.has('p') ? where : at(found);
-  const number = paragraphNumber(document, survey, found, entryOf(CONTEXTS, context)!, { from: place.at, digitsOnly: switches.has('t') });
+  if (!context && !switches.has('s')) return switches.has('p') ? where : at(found);
+  const number = paragraphNumber(document, survey, found, context ? entryOf(CONTEXTS, context)! : 'plain', { from: place.at, digitsOnly: switches.has('t') });
   return switches.has('p') ? `${number} ${where}` : number;
 }
 

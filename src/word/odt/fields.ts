@@ -4,7 +4,9 @@
 import { entryOf } from '../../core/entries.ts';
 import { serialize, xml, textContent, type XmlElement } from '../../core/package/xml.ts';
 import { integer, type Attributes } from '../../core/odf/values.ts';
+import type { ListLevel } from '../model.ts';
 import { toPicture } from './dates.ts';
+import { toWordName } from './names.ts';
 import { readNumberFormat } from './numbers.ts';
 
 export interface ReadField {
@@ -16,6 +18,7 @@ export interface ReadField {
 export interface FieldSource {
   readonly format: (style: string | undefined) => string | undefined; // the code of a data style
   readonly isUserField: (name: string) => boolean;
+  readonly chapter: (level: number) => ListLevel | undefined;
 }
 
 type Reader = (attributes: Attributes, element: XmlElement, source: FieldSource) => { readonly code: string; readonly exact?: boolean; readonly locked?: boolean; readonly shown?: false };
@@ -63,6 +66,14 @@ const reference = (kind: string): Reader => (attributes) => {
   const own = kind === 'sequence' ? sequenceMark(name, format) : name, note = kind === 'note';
   return { code: `${note && code === 'REF' && !more ? 'NOTEREF' : code} ${word(own)}${more} \\h`, exact: Boolean(exact) && kind === 'bookmark' && !attributes['loext:reference-language'] };
 };
+const styleReference: Reader = (attributes) => {
+  const name = attributes['text:ref-name'] ?? attributes['loext:style-name'] ?? '';
+  const style = toWordName('paragraph', toWordName('text', name));
+  const format = entryOf(REFERENCES, attributes['text:reference-format'] ?? 'text')?.[1] ?? '';
+  const flag = (key: string): boolean => (entryOf(attributes, 'text:' + key) ?? entryOf(attributes, 'loext:' + key)) === 'true';
+  const last = flag('reference-from-bottom') ? ' \\l' : '', digits = flag('reference-hide-non-numerical') ? ' \\t' : '';
+  return { code: `STYLEREF ${argument(style)}${format}${last}${digits}` };
+};
 
 // The bookmarks for what may be referred to of a caption: 'Figure 1', the number alone, what follows it, or all.
 const PARTS: Readonly<Record<string, string>> = { 'category-and-value': '_label', caption: '_caption', text: '_text', chapter: '_text', direction: '', page: '', value: '' };
@@ -87,7 +98,7 @@ const conditional: Reader = (attributes, element, source) => {
 
 // ---- all of them ----
 
-const CHAPTERS: Readonly<Record<string, readonly [string, exact: boolean]>> = { name: ['', true], number: [' \\n', true], 'plain-number': [' \\n \\t', true], 'number-and-name': ['', false], 'plain-number-and-name': ['', false] };
+const CHAPTERS: Readonly<Record<string, string>> = { name: '', number: ' \\n', 'plain-number': ' \\s' };
 const LEVELS = ['text:key1', 'text:key2'];
 const indexed: Reader = (attributes, element) => {
   const text = attributes['text:string-value'] ?? textContent(element), parts = [...LEVELS.map((key) => entryOf(attributes, key)), text].filter(Boolean).map((part) => part!.replaceAll(':', '\\:'));
@@ -113,11 +124,17 @@ const READERS: Readonly<Record<string, Reader>> = {
     const display = attributes['text:display'] ?? 'full', locked = attributes['text:fixed'] === 'true';
     return { code: display === 'full' || display === 'path' ? 'FILENAME \\p' : 'FILENAME', exact: !locked && (display === 'full' || display === 'name-and-extension'), locked };
   },
-  'text:chapter': (attributes) => {
-    const [more, exact] = entryOf(CHAPTERS, attributes['text:display'] ?? 'name') ?? ['', false];
-    return { code: `STYLEREF ${integer(attributes['text:outline-level']) ?? 1}${more}`, exact };
+  'text:chapter': (attributes, _, source) => {
+    const level = integer(attributes['text:outline-level']) ?? 1, display = attributes['text:display'] ?? 'name';
+    const field = 'STYLEREF ' + level, more = entryOf(CHAPTERS, display);
+    if (more !== undefined) return { code: field + more, exact: true };
+    const chapter = source.chapter(level);
+    if (!chapter || chapter.format === 'none' || (display !== 'number-and-name' && display !== 'plain-number-and-name')) return { code: field };
+    // Word combines the two references in one QUOTE. Writer turns a tab or a line break into a space.
+    const number = display === 'number-and-name' ? ' \\n' : ' \\s', gap = chapter.follow === 'nothing' ? '' : ' ';
+    return { code: `QUOTE "\x13 ${field}${number} \x14\x15${gap}\x13 ${field} \x14\x15"` };
   },
-  'loext:style-ref': (attributes) => ({ code: `STYLEREF ${argument(attributes['loext:style-name'] ?? '')}` }),
+  'loext:style-ref': styleReference, 'text:style-ref': styleReference,
   'text:user-defined': (attributes, _, source) => ({ code: `DOCPROPERTY ${word(attributes['text:name'] ?? '')}${numeric(attributes, source)}` }),
   'text:user-field-get': (attributes, _, source) => ({ code: `DOCVARIABLE ${word(attributes['text:name'] ?? '')}${numeric(attributes, source)}`, exact: false, ...(attributes['text:display'] === 'none' && { shown: false }) }),
   'text:user-field-input': ({ 'text:name': name = '' }) => ({ code: `DOCVARIABLE ${word(name)}` }),

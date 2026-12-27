@@ -45,11 +45,12 @@ export function generalText(value: number, width = 11): string | undefined {
 const shortest = (value: number): string => Math.abs(value).toExponential().split('e')[0]!.replace('.', '');
 
 // A fraction near to a number, with a denominator not above `most`. Not always the nearest: Excel takes the last convergent
-// of the continued fraction that is small enough, so 0.3 in one digit is 1/3 and not 2/7.
+// of the continued fraction that fits. Excel floors the actual remainders without a tolerance.
+// With one digit it shows 0.3 as 2/7 and 0.1 + 0.2 as 1/3.
 export function nearFraction(value: number, most: number): readonly [numerator: number, denominator: number] {
   let [n0, d0, n1, d1] = [0, 1, 1, 0], rest = value;
   for (;;) {
-    const next = Math.floor(rest + 1e-9), n = next * n1 + n0, d = next * d1 + d0;
+    const next = Math.floor(rest), n = next * n1 + n0, d = next * d1 + d0;
     if (d > most) return [n1, d1];
     if (rest <= next || Math.abs(value - n / d) < 1e-14 * Math.max(1, value)) return [n, d];
     [n0, d0, n1, d1] = [n1, d1, n, d];

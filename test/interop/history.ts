@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { LAB } from '../../tools/corpus/source.ts';
 import type { App } from '../../tools/documents.ts';
 import { collection, origins } from './origins.ts';
 
@@ -71,7 +73,15 @@ export function attachments(rows: readonly Fixture[]): Map<string, string[]> {
   return links;
 }
 
-export function inventory(text = readFileSync(new URL('./history.tsv', import.meta.url), 'utf8')): Fixture[] {
+const release = /^libreoffice-\d+(?:\.\d+){3}\//;
+export const releaseFile = (file: string): boolean => release.test(file);
+export const fixtureRoot = (file: string): string =>
+  releaseFile(file) ? join(LAB, 'cache', 'interop') : join(LAB, 'corpus');
+
+const manifests = () => ['history.tsv', 'releases.tsv'].map((name) =>
+  readFileSync(new URL(name, import.meta.url), 'utf8').trimEnd()).join('\n');
+
+export function inventory(text = manifests()): Fixture[] {
   const roots = new Map<string, string>(), seen = new Set<string>(), rows: Fixture[] = [];
   for (const line of text.trimEnd().split('\n')) {
     const [hash, app, format, ids, labels, test, file, ...rest] = line.trimEnd().split('\t');

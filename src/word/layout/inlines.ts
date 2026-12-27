@@ -13,7 +13,7 @@ import { fontExtent } from '../../core/text/layout/height.ts';
 import { settingOf } from '../../core/text/layout/setting.ts';
 import type { CharacterProps, Revision, TabStop } from '../../core/text/properties.ts';
 import { inlineLength, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
-import { fieldName, linkOf } from '../fields/instruction.ts';
+import { fieldName, linkOf, quotesStyle } from '../fields/instruction.ts';
 import { withoutStyle } from '../resolve/index.ts';
 import type { ClearingBreak, FieldStart, FormField, InlineDrawing, Note, WordEmbed } from '../model.ts';
 import { pageField } from './fields.ts';
@@ -151,7 +151,7 @@ function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, 
   if (context.fieldCodes) return { text: `{ ${field.instruction.trim()} }`, replaces: true };
   if (field.form && field.form.type !== 'text') return { text: chosen(field.form), replaces: true };
   if (number !== undefined) return { text: number, replaces: true };
-  const name = fieldName(field.instruction), depends = entryOf(PAGED, name);
+  const name = fieldName(field.instruction), depends = name === 'QUOTE' && quotesStyle(field.instruction) ? 'text' : entryOf(PAGED, name);
   if (!depends || facts.endless || (depends === 'text' && !facts.styled)) return undefined;
   // In a header or footer Word updates PAGE and NUMPAGES even when locked.
   const locked = field.locked && !(facts.styled && (name === 'PAGE' || name === 'NUMPAGES'));

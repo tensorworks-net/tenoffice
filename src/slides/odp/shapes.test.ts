@@ -230,11 +230,14 @@ test('tables with cells that span others, fills and borders', async () => {
   expect(rows[0]!.cells[0]).toMatchObject({ fill: { type: 'solid', color: green } });
 });
 
-test('of two cells either says what line is between them, also to one that looks only at the first', async () => {
+test('the wider border wins on each segment of a merged cell', async () => {
   const line = (width: number) => ({ fill: { type: 'solid', color: red }, width }) as const, cell = (borders?: object) => ({ text: richText(''), ...(borders && { borders }) });
   const rows = [{ id: 'r', height: 40, cells: [{ ...cell(), rowSpan: 2 }, cell({ right: line(1) }), cell({ left: line(3) })] }, { id: 's', height: 40, cells: [{ ...cell(), merged: 'down' as const }, cell({ left: line(2), top: line(1) }), cell()] }];
-  const [back] = await again({ type: 'table', id: '2', frame: FRAME, table: { columns: ['a', 'b', 'c'].map((id) => ({ id, width: 60 })), rows } }), { rows: [first] } = (back as Extract<Drawing, { type: 'table' }>).table;
-  expect(first!.cells.map(({ borders }) => [borders?.right?.width, borders?.bottom?.width])).toEqual([[2, undefined], [3, 1], [undefined, undefined]]);
+  const [back] = await again({ type: 'table', id: '2', frame: FRAME, table: { columns: ['a', 'b', 'c'].map((id) => ({ id, width: 60 })), rows } });
+  const [first, second] = (back as Extract<Drawing, { type: 'table' }>).table.rows;
+  // Impress and PowerPoint 2021 both show the two-point line only below the first row.
+  expect(first!.cells.map(({ borders }) => [borders?.right?.width, borders?.bottom?.width])).toEqual([[undefined, undefined], [3, 1], [undefined, undefined]]);
+  expect(second!.cells[1]!.borders?.left?.width).toBe(2);
 });
 
 test('a video with its picture', async () => {

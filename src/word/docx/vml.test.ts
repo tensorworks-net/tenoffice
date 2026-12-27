@@ -26,6 +26,48 @@ test('one without a place is in the line', () => {
   expect(drawingOf(documentOf(p(`<w:pict>${type}${box('width:10pt;height:5pt')}</w:pict>`))).anchor).toBeUndefined();
 });
 
+const linked = (id: string, next: string, text = '', more = ''): string => {
+  const content = text && `<w:txbxContent>${p(`<w:t>${text}</w:t>`)}</w:txbxContent>`;
+  return p(`<w:pict>${type}<v:shape id="${id}" type="#_x0000_t202" style="${FLOATING}"${more}>`
+    + `<v:textbox style="mso-next-textbox:#${next}">${content}</v:textbox></v:shape></w:pict>`);
+};
+const flows = (doc: WordDocument) => doc.body.blocks.map((_, i) => {
+  const { drawing } = drawingOf(doc, i);
+  return drawing.type === 'shape' ? drawing.textFlow : undefined;
+});
+
+test('VML text flows in link order, even when the boxes occur in reverse across paragraphs', () => { // tdf87348
+  const boxes = linked('tail', 'tail') + linked('Middle', 'tail', '', ' o:spid="_x0000_s1027"') + linked('head', 'Middle', 'First');
+  const doc = documentOf(boxes + linked('other', 'other', 'Separate'));
+  const expected = [{ id: 'head', part: 2 }, { id: 'head', part: 1 }, { id: 'head', part: 0 }, undefined];
+  expect(flows(doc)).toEqual(expected);
+  expect(flows(readPackage(written(doc)))).toEqual(expected);
+  expect(bodyOf(doc).match(/<w:pict>/g)).toHaveLength(4);
+  const moved = apply(doc, { path: ['body', 2, 'anchor', 'y', 'offset'], set: 30 });
+  expect(bodyOf(moved).match(/<w:pict>/g)).toHaveLength(1);
+  expect(bodyOf(moved)).toContain('First');
+  expect(flows(readPackage(written(moved)))).toEqual([{ id: '1', part: 2 }, { id: '1', part: 1 }, { id: '1', part: 0 }, undefined]);
+});
+
+test('a text box links by id only and cannot swallow another story', () => {
+  const boxes = linked('a', '_x0000_s1027', 'One') + linked('b', 'b', '', ' o:spid="_x0000_s1027"') + linked('c', 'd', 'Two') + linked('d', 'd', 'Three');
+  const doc = documentOf(boxes);
+  expect(flows(doc)).toEqual([undefined, undefined, undefined, undefined]);
+  expect(bodyOf(doc)).toMatch(/One.*Two.*Three/);
+});
+
+test('a duplicate shape in an unused alternate does not break the link', () => {
+  const choice = '<mc:Choice Requires="wps">' + linked('a', 'b', 'First') + '</mc:Choice>';
+  const fallback = '<mc:Fallback>' + linked('a', 'a', 'Other') + '</mc:Fallback>';
+  const doc = documentOf('<mc:AlternateContent>' + choice + fallback + '</mc:AlternateContent>' + linked('b', 'b'));
+  expect(flows(doc)).toEqual([{ id: 'a', part: 0 }, { id: 'a', part: 1 }]);
+});
+
+test('dangling, circular and ambiguous VML links stay unlinked', () => {
+  const doc = documentOf(linked('a', 'b') + linked('b', 'a') + linked('c', 'unknown') + linked('d', 'f') + linked('e', 'f') + linked('f', 'f'));
+  expect(flows(doc).every((flow) => !flow)).toBe(true);
+});
+
 test('the wrap element does not change the origin of an absolute shape', () => { // n764005.docx
   const read = (extra: string) => drawingOf(documentOf(p(`<w:pict><v:rect style="position:absolute;margin-left:12pt;margin-top:8pt;width:61pt;height:44pt${extra}">
     <w10:wrap xmlns:w10="urn:schemas-microsoft-com:office:word" type="square" anchorx="page" anchory="page"/>

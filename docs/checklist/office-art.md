@@ -27,6 +27,11 @@ no code with the reader and that Office's own files keep to (`test/strict/art.ts
 - [x] Text in a shape that is upside down: in PowerPoint it turns with the shape, as in DrawingML; in Word and Excel it stays upright. Both ways. The letters of WordArt are the shape
   and are mirrored and turned with it
 - [x] `closeGroup` `[w]`: the coordinates of a group are what the boxes of its children cover, as in 869 of 871 groups of real files. LibreOffice goes by the boxes alone
+- [x] A nested group turns at the scale at which it appears on the slide. On 29 generated slides with rotations,
+  flips and unequal scales, the largest difference in text position between PPT and PPTX in PowerPoint 2021 fell
+  from 25.7 pt to 0.1 pt, measured by the top left of the rotated text rectangle.
+- [ ] PowerPoint 2021 can turn text marked `upright` when opening a nested group saved to binary PPT.
+  The equivalent PPTX keeps the text horizontal. The position check above covers text that turns with its shape.
 - [x] `fillGroup` `[w]`: a chart or a diagram that becomes a group keeps its own box
 - [-] Positions relative to the parent (2.3.19): in none of the 263 .ppt files looked at
 

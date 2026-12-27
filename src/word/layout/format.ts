@@ -5,6 +5,7 @@ import type { LayoutOptions, LayoutParagraph, ObjectPiece, TextStyle } from '../
 import type { BorderLine, ParagraphProps } from '../../core/text/properties.ts';
 import type { Paragraph, RichText } from '../../core/text/text.ts';
 import type { Turn } from './turn.ts';
+import type { Quoted } from './types.ts';
 import type { ClearingBreak, CellProps, FrameProps, InlineDrawing, Note, RowProps, Table, TableBorders, TableProps, WordEmbed } from '../model.ts';
 
 // A text with the formats of its blocks, which are made when they are asked for.
@@ -91,7 +92,7 @@ export interface PageFacts {
   readonly section: number;
   readonly sectionPages: number | undefined;
   // in headers: the text on this page, or before it, in a style (or its number)
-  readonly styled?: ((style: string, last: boolean, number: boolean) => string | undefined) | undefined;
+  readonly styled?: ((quote: Omit<Quoted, 'text'>) => string | undefined) | undefined;
   noteNumber(note: Note): string;
   readonly notesByPage: boolean;           // which depends on the page, for they are counted anew on each
   readonly endless?: true;                 // there are no pages: fields show what they were saved with

@@ -269,7 +269,12 @@ export const functions: Functions = {
     if (periods <= 0) return NUM;
     return present === 0 ? (future === 0 ? 0 : NUM) : future / present < 0 ? NUM : (future / present) ** (1 / periods) - 1;
   }),
-  PDURATION: fn([number, number, number], (rate, present, future) => (rate <= 0 || present <= 0 || future <= 0 ? NUM : Math.log(future / present) / Math.log1p(rate))),
+  PDURATION: fn([number, number, number], (rate, present, future) => {
+    if (rate <= 0 || present <= 0 || future <= 0) return NUM;
+    // Excel rounds the growth factor before taking its log. The ratio itself could overflow.
+    const growth = Math.log(1 + rate);
+    return growth === 0 ? DIV0 : (Math.log(future) - Math.log(present)) / growth;
+  }),
   EFFECT_ADD: fn([number, integer], effective),
   NOMINAL_ADD: fn([number, integer], nominal),
   SLN: fn([number, number, number], (cost, salvage, life) => (life === 0 ? DIV0 : (cost - salvage) / life)),

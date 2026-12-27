@@ -14,6 +14,7 @@ import { toLength, type Attributes } from './values.ts';
 
 export interface ShownCell {
   readonly attributes: Attributes;
+  readonly unfilled: boolean;              // the cell and its style leave the table background visible
   readonly isMixed: boolean;               // a color of the table's style that lets others through: here it does not
 }
 
@@ -56,7 +57,7 @@ export function shownCells(table: DrawingTable, { out, theme, tableStyle }: OdfT
     }
     for (const [side, room] of [['left', insetLeft], ['top', insetTop], ['right', insetRight], ['bottom', insetBottom]] as const) attributes[`fo:padding-${side}`] = toLength(Math.max(0, room));
     attributes['style:vertical-align'] = anchor === 'center' ? 'middle' : anchor === 'bottom' ? 'bottom' : 'top';
-    return { attributes: attributes as Attributes, isMixed: !own && over !== undefined && over[3] < 1 };
+    return { attributes: attributes as Attributes, unfilled: !look?.fill || look.fill.value.type === 'none', isMixed: !own && over !== undefined && over[3] < 1 };
   };
 }
 

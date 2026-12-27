@@ -18,9 +18,13 @@ interface Placed {
   readonly at: Point;
 }
 
-export function drawRound(plot: PlotView, area: Rect, kit: Kit): Item[] {
+export function drawRound(plots: readonly PlotView[], area: Rect, kit: Kit): Item[] {
+  return plots.flatMap((plot) => drawOne(plot, area, kit));
+}
+
+function drawOne(plot: PlotView, area: Rect, kit: Kit): Item[] {
   const { type, firstAngle = 0, threeD } = plot.plot;
-  if (type === 'ofPie' || threeD) return drawAsExcel(plot, area, kit);
+  if (type === 'ofPie' || threeD) return drawAsExcel([plot], area, kit);
   const shown = type === 'pie' ? plot.series.slice(0, 1) : plot.series, isRing = type === 'doughnut', isSet = kit.chart.plotArea?.layout?.width !== undefined;
   // The hole of a ring is as wide as each of its series, whatever a file from elsewhere says.
   const drawn = (radius: number, center: Point): { readonly slices: readonly Slice[]; readonly labels: readonly Placed[] } => {

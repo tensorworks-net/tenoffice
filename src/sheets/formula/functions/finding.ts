@@ -3,7 +3,7 @@ import type { CellError } from '../../model.ts';
 import { compare, round15, sameText } from '../coerce.ts';
 import { type At, onceAgain } from '../signature.ts';
 import { type Area, isError, Lambda, Matrix, Reference, type Result, VALUE, type Value } from '../values.ts';
-import { hasWildcards, wildcards } from './criteria.ts';
+import { wildcards } from './criteria.ts';
 
 // A range or an array to look in, without reading more of it than is looked at.
 export interface Table {
@@ -59,7 +59,7 @@ const sameKind = (a: Value, b: Value): boolean => typeof a === typeof b && a !==
 export function findExact(line: Line, wanted: Value, at: At, { wild = true, last = false }: { readonly wild?: boolean; readonly last?: boolean } = {}): number {
   const value = wanted ?? 0;
   if (isError(value)) return -1;
-  if (wild && typeof value === 'string' && hasWildcards(value)) {
+  if (wild && typeof value === 'string' && /[*?~]/.test(value)) {
     const pattern = wildcards(value);
     return scan(line, (other) => typeof other === 'string' && pattern.test(other), last);
   }

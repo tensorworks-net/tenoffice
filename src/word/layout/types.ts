@@ -140,6 +140,8 @@ export interface Quoted {
   readonly style: string;
   readonly last: boolean;
   readonly number: boolean;
+  readonly scope?: 'full' | 'plain';
+  readonly digitsOnly?: true;
   readonly text: string | undefined;
 }
 

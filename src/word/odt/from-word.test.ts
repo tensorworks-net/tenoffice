@@ -32,6 +32,18 @@ test('a field whose text is not what its property says keeps the text', async ()
   expect(await write({ title: 'New', author: 'Ada' })).toEqual(['Ada true', 'Old true', 'New', 'Works true']); // LibreOffice shows no author without a date
 });
 
+test('first and last style references in OpenDocument use the style display name', async () => {
+  const fields = ['STYLEREF 1 \\s', 'STYLEREF 1 \\w \\l \\t', 'STYLEREF "Body Text"'].map((instruction) =>
+    paragraph([embed({ type: 'fieldStart', instruction }), { text: 'old', props: {} }, embed({ type: 'fieldEnd' })]));
+  const doc = createDocument(fields);
+  const root = await written({ ...doc, styles: { ...doc.styles, BodyText: { type: 'paragraph', name: 'Body Text' } } });
+  expect([...all(root, 'text:chapter')][0]!.attributes).toMatchObject({ 'text:display': 'plain-number', 'text:outline-level': '1' });
+  expect([...all(root, 'loext:style-ref')].map((node) => node.attributes)).toMatchObject([
+    { 'text:ref-name': 'Heading 1', 'text:reference-format': 'number-all-superior', 'loext:reference-from-bottom': 'true', 'loext:reference-hide-non-numerical': 'true' },
+    { 'text:ref-name': 'Text body', 'text:reference-format': 'text' },
+  ]);
+});
+
 test('links in a table of contents do not have the look of links', async () => {
   const Hyperlink = { type: 'character', name: 'Hyperlink', character: { underline: { style: 'single' } } }, link = { url: 'https://example.com' };
   const blocks = [

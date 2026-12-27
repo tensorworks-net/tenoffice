@@ -20,11 +20,11 @@ Word documents, spreadsheets and presentations are read, laid out, drawn, edited
 | | documents | score | by format |
 | --- | --- | --- | --- |
 | Word | 200 | 95.6 | docx 97, doc 96, rtf 94. All have the right number of pages |
-| Sheets | 241 | 93.0 | xlsx 95, xlsb 93, xls 92. All have the right number of pages |
+| Sheets | 241 | 93.6 | xlsx 96, xlsb 93, xls 92. All have the right number of pages |
 | Slides | 116 | 96.7 | pptx 97, ppt 96. All have the right number of pages |
 
 All 557 scored documents had the expected page count and dimensions. The visual comparison classified
-263 as the same and 283 as near. It flagged 10 spreadsheets and one presentation. In `PPTX_Group.pptx`, PowerPoint drew
+281 as the same and 267 as near. It flagged eight spreadsheets and one presentation. In `PPTX_Group.pptx`, PowerPoint drew
 two rotated labels as outlines in its PDF, which kept the text comparison from finding them.
 In `Presentation%20Schedu#A7C79.xls`, the Office PDF uses 0.96 pt letters. The usual extractor
 missed many of them. An independent extraction with `pdftotext -raw` matched all 18,364 non-space
@@ -33,7 +33,8 @@ characters in the TenOffice scene. The score still includes that discrepancy.
 The Office comparison now uses the Windows font inventory with lab substitutes. The fourth page
 of `forcepoint-3.rtf` now has the right dimensions. The full run scored `tdf91687.doc` at 90.1 and
 `forcepoint-105.rtf` at 79.5. Word's outlined watermark and some RTF footer text still differ.
-This comparison preceded the corrections to table footnotes, chart sheet print sizing and slide text overflow.
+This run included the chart and pattern corrections. It preceded the final changes to Symbol substitution,
+Arial wrapping, Word indents and relative sizes, fraction formatting, nested PPT groups and EMF labels.
 Eight additional spreadsheets vary with time or random numbers and are excluded.
 The last 102 spreadsheets scored 86.6 before anyone examined them. Current scores include cases used to guide fixes.
 
@@ -119,21 +120,47 @@ Further checks on 2026-12-26
 - Two editors reconnected after network loss and server restarts in Chromium, Firefox and WebKit. All three recovered the
   Word document, spreadsheet and presentation in `test/together.browser.ts`.
 
-On 2026-12-27 all 8,834 tests in 678 files passed on server2 with two workers and a 6 GB job limit.
+On 2026-12-27 all 8,886 tests in 678 files passed on server2 with two workers and a 6 GB job limit.
 Type checking and building declarations also passed.
 
-The [historical compatibility suite](interop.md) includes 9,547 paths and tests 19 specific error responses.
-The 9,528 readable inputs completed 15,289 save-and-reopen cycles.
-Its 761 specific cases passed 1,923 checks across import, saving and conversion. All 79 historical documents with
-Office 2021 PDF measurements matched the page count and size. The 31 runner tests and ten validator tests passed separately.
-The full run applied 16,183 independent checks to 5,532 Word, 2,873 Excel and 1,123 PowerPoint packages. The report
+The [historical compatibility suite](interop.md) includes 10,665 paths and tests 20 specific error responses.
+The 10,645 readable inputs completed 17,336 save-and-reopen cycles.
+Its 854 specific cases passed 2,143 checks across import, saving and conversion. All 79 historical documents with
+Office 2021 PDF measurements matched the page count and size. The 33 runner tests and ten validator tests passed separately.
+The full run applied 17,638 independent checks to 5,811 Word, 3,652 Excel and 1,182 PowerPoint packages. The report
 lists three findings that also occurred in the original packages and one empty stock chart verified against Excel 2021.
 There were no other findings.
 
-On the Calc-only diagnostic, 297 of 520 workbooks returned a successful B3 aggregate at every stage.
-The remaining 223 include differences in Excel and Calc behavior, unsupported formulas and calculation errors.
+On the Calc-only diagnostic, 644 of 1,169 workbooks returned a successful B3 aggregate at every stage.
+The remaining 525 include differences in Excel and Calc behavior, unsupported formulas and calculation errors.
 For example, Excel rejected multi-cell arguments to BIN2DEC in an array formula where Calc returned numbers.
 The release suite checks that result against generated Excel 2021 examples.
+
+## Remaining Office compatibility work
+
+- **Word**. [tdf#116501](https://bugs.documentfoundation.org/show_bug.cgi?id=116501) goes from two pages to
+  three on ODT to DOCX conversion. [tdf#46441](https://bugs.documentfoundation.org/show_bug.cgi?id=46441)
+  changes the amount of painted text. Compare the page breaks and list positions before adding visual
+  expectations. Linked VML boxes with text in a continuation still have separate stories, and Writer's
+  `loext:word-spacing` is only partly supported. See [DOCX](checklist/docx.md).
+- **Excel**. `pwpSurveyResults.xls` still has 11 pages, but a paragraph prints on page three instead of four.
+  The fallback for a missing Symbol font draws the intended Greek letters. Excel's PDF exposes older Latin
+  codes when copying the same text. See [spreadsheet rendering](checklist/sheets-rendering.md).
+- **PowerPoint**. In legacy PPT, text marked upright can still turn with a nested group.
+  In 29 controls with ordinary text, the maximum position error fell from 25.7 pt to 0.1 pt.
+  PowerPoint 2021 opened, saved and reopened all 118 [generated decks](../tools/office/slides.ts).
+  See [OfficeArt](checklist/office-art.md).
+- **Formula results**. Of 60,000 additional generated formulas, 56,983 matched Excel 2021, 3,719 fell into
+  the comparison tool's known categories and 298 still differed outside those categories. Of those 298,
+  291 are nested expressions. The seven direct calls involve OFFSET, MATCH, YIELD, SORTBY, GAMMA.INV,
+  T.INV and BESSELJ. See [seeds and calculation settings](checklist/formulas.md).
+- **Visual comparisons**. The eight spreadsheet flags were `testEXCEL_diagramData.xlsb`, `BYCOL_BYROW.xlsx`,
+  `xls_cov2_shapes.xlsb`, `TestIssueI4YCLQ_2.xlsx`, `2002copurlist.xls`, `moduleDBdataAttributes.xls`,
+  `TIMSS_to_NCTM_5-8.xls` and `Presentation%20Schedu#A7C79.xls`. The presentation was `PPTX_Group.pptx`.
+  Check the rendered page alongside the PDF text, especially when the reference uses outlined glyphs.
+- **Historical coverage**. The [release inventory](interop.md#where-the-examples-came-from) identifies
+  21 older Word attachments still needing issue-specific assertions. The shared comparisons can miss a
+  problem already present on the first read.
 
 ## Known faults
 

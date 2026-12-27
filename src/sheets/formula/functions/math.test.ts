@@ -3,6 +3,17 @@ import { type Cases, results } from '../testing.ts';
 
 const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => expect(await results(cases, cells)).toEqual(cases);
 
+test('GCD, LCM and MULTINOMIAL convert the arguments before checking their bounds', () => check({
+  'LCM(4.9,A1:A2)': '#VALUE!', 'LCM(-1,A3)': '#DIV/0!', 'LCM(-0.1,0)': '#NUM!', 'LCM(2^54,"text")': '#VALUE!',
+  'GCD(-1,TRUE)': '#VALUE!', 'GCD(-3,NA())': '#N/A', 'GCD(2^53+2)': '#NUM!', 'GCD(-0.23)': '#NUM!',
+  'MULTINOMIAL(-1,A2)': '#VALUE!', 'MULTINOMIAL(-1,A3)': '#DIV/0!', 'MULTINOMIAL(-1,2)': '#NUM!',
+}, { A1: '-3', A2: 'abc', A3: '=1/0' }));
+
+test('SERIESSUM checks zero raised to each power present', () => check({
+  'SERIESSUM(0,0,3,G1:G4)': 0, 'SERIESSUM(0,0,1,G1)': '#NUM!', 'SERIESSUM(0,-1,1,G1:G4)': 0,
+  'SERIESSUM(0,2,-1,{2,4})': 0, 'SERIESSUM(0,2,-1,{2,4,0})': '#NUM!', 'SERIESSUM(0,1,-1,{2,4})': '#NUM!',
+}));
+
 test('rounding', () => check({
   'ROUND(2.5,0)': 3, 'ROUND(-2.5,0)': -3, 'ROUND(1.005,2)': 1.01, 'ROUND(1234.5,-2)': 1200, 'ROUNDUP(3.2,0)': 4, 'ROUNDUP(-3.14159,1)': -3.2, 'ROUNDUP(7.1,-400)': '#NUM!', 'ROUNDDOWN(7.1,-400)': 0, 'ROUNDDOWN(-3.9,0)': -3,
   'INT(-2.1)': -3, 'TRUNC(-2.1)': -2, 'TRUNC(8.987,2)': 8.98, 'MROUND(10,3)': 9, 'MROUND(-10,-3)': -9, 'MROUND(5,-2)': '#NUM!', 'EVEN(-1)': -2, 'EVEN(1.5)': 2, 'ODD(1.5)': 3, 'ODD(0)': 1,

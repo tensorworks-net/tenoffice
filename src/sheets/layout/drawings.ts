@@ -3,10 +3,12 @@ import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { ColorContext } from '../../core/color.ts';
 import type { Chart } from '../../core/chart/model.ts';
 import type { ChartEnvironment } from '../../core/chart/paint/environment.ts';
+import { lyingBox } from '../../core/drawing/geometry/reach.ts';
 import type { Drawing, Frame, ImageFill } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { emptyFrame, paintingWith } from '../../core/drawing/paint/load.ts';
 import { asListStyle, shapeParagraphs } from '../../core/drawing/paint/paragraphs.ts';
+import { outlineOf, reachOf } from '../../core/drawing/paint/reach.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { type Rect, type Scene } from '../../core/paint/scene.ts';
@@ -42,8 +44,16 @@ export const placedDrawings = (
 
 // Those of them that are in a part of the sheet, or reach into it.
 export const drawingsIn = (
-  sheet: Pick<Sheet, 'drawings'>, geometry: SheetGeometry, area: Rect,
-): PlacedDrawing[] => placedDrawings(sheet, geometry).filter(({ frame }) => {
+  sheet: Pick<Sheet, 'drawings'>, geometry: SheetGeometry, area: Rect, printTheme?: Workbook['theme'],
+): PlacedDrawing[] => placedDrawings(sheet, geometry).filter(({ frame, item: { drawing } }) => {
+  // On paper a line just outside the clip can still leave a hairline when rasterized.
+  // Count its actual outline, including the effects of the style, before painting.
+  if (printTheme) {
+    const box = lyingBox(frame), half = outlineOf(drawing, printTheme), extra = reachOf({ ...drawing, frame }, printTheme);
+    const x = frame.x + box.x, y = frame.y + box.y;
+    return x - Math.max(half, extra?.left ?? 0) <= area.x + area.width && x + box.width + Math.max(half, extra?.right ?? 0) >= area.x
+      && y - Math.max(half, extra?.top ?? 0) <= area.y + area.height && y + box.height + Math.max(half, extra?.bottom ?? 0) >= area.y;
+  }
   const reach = frame.rotation ? Math.abs(frame.width - frame.height) / 2 + 1 : 1; // lines may be thicker than nothing
   return frame.x - reach <= area.x + area.width && frame.x + frame.width + reach >= area.x
     && frame.y - reach <= area.y + area.height && frame.y + frame.height + reach >= area.y;

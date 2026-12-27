@@ -4,8 +4,7 @@ import { createHash } from 'node:crypto';
 import { stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { LAB } from '../../tools/corpus/source.ts';
-import { inventory } from './history.ts';
+import { fixtureRoot, inventory } from './history.ts';
 
 interface Attachment { id: number; size: number; data?: string }
 interface Records { bugs: Record<number, Attachment[]>; attachments: Record<number, Attachment> }
@@ -16,7 +15,7 @@ for (const { file, sha256, issues, labels } of inventory()) {
   if (!labels.length) continue; // no public Bugzilla record matched this name
   for (const issue of issues) if (/^(tdf|fdo)#/.test(issue)) {
     const number = Number(issue.slice(4)), sizes = byIssue.get(number) ?? new Map<number, Set<string>>();
-    const { size } = await stat(join(LAB, 'corpus', file));
+    const { size } = await stat(join(fixtureRoot(file), file));
     if (size > 2_000_000) continue;
     const hashes = sizes.get(size) ?? new Set<string>();
     sizes.set(size, hashes.add(sha256));
@@ -24,14 +23,28 @@ for (const { file, sha256, issues, labels } of inventory()) {
   }
 }
 
-async function ask([first, ...others]: number[], files: boolean): Promise<Records> {
+async function ask(ids: number[], files: boolean): Promise<Records> {
+  const [first, ...others] = ids;
   const path = files ? 'attachment/' + first : first + '/attachment';
   const params = new URLSearchParams({ include_fields: files ? 'id,data' : 'id,size' });
   for (const id of others) params.append(files ? 'attachment_ids' : 'ids', String(id));
-  await wait(800);
-  const response = await fetch('https://bugs.documentfoundation.org/rest/bug/' + path + '?' + params, { signal: AbortSignal.timeout(45_000) });
-  if (!response.ok) throw Error('Bugzilla HTTP ' + response.status + ' for ' + path);
-  return await response.json() as Records;
+  for (let attempt = 0; ; attempt++) {
+    await wait(800 * 3 ** attempt);
+    try {
+      const response = await fetch('https://bugs.documentfoundation.org/rest/bug/' + path + '?' + params, { signal: AbortSignal.timeout(45_000) });
+      if (!response.ok) throw Error('Bugzilla HTTP ' + response.status + ' for ' + path);
+      return await response.json() as Records;
+    } catch (error) {
+      if (attempt === 0) continue;
+      // A batch of several large samples can exceed the gateway's response limit.
+      if (files && ids.length > 1) {
+        const half = Math.floor(ids.length / 2);
+        const a = await ask(ids.slice(0, half), true), b = await ask(ids.slice(half), true);
+        return { bugs: {}, attachments: { ...a.attachments, ...b.attachments } };
+      }
+      if (attempt >= 2) throw error;
+    }
+  }
 }
 
 const ids = Array.from(byIssue.keys()).sort((a, b) => a - b), matches = new Set<string>();

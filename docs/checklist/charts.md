@@ -86,6 +86,9 @@ Where LibreOffice and Excel differ, Excel is followed, except in charts of OpenD
   the line (7 points at three pixels, 11 at five, 17 at eight, measured in PowerPoint's pictures; not known for thinner lines)
 - [x] Missing values as gaps, zeros, or passed over
 - [x] Pies, exploded or not; doughnuts with several rings; pie of pie and bar of pie, split in all five ways; each slice has the whole of its gradient
+- [x] A 2-D pie and a ring on top of each other share a square plot background and reserve room together for outside labels.
+  Excel 2021 prints the outline of a zero slice from the rim to the center of a pie, or to the edge of the hole in a ring.
+  This draws the needle in the gauge of `tdf111173.xlsx`, with the label 540. An empty cell plotted as a gap has neither.
 - [x] Scatter in its five kinds, bubbles by area or width, negative ones, `[~]` 3-D bubbles are shaded, not lit
 - [x] Radar: lines, markers, filled; as many units on the axis as fit its diameter (known from only two charts of PowerPoint)
 - [x] Stock charts, also with volume

@@ -3,6 +3,18 @@ import { type Cases, results } from '../testing.ts';
 
 const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => expect(await results(cases, cells)).toEqual(cases);
 
+test('DATE checks the year of the normalized month before applying the day', async () => {
+  await check({
+    'DATE(0,0,400)': '#NUM!', 'DATE(1900,,32)': '#NUM!', 'DATE(1901,-12,400)': '#NUM!',
+    'DATE(1901,-11,29)': 29, 'DATE(0,1,0)': 0, 'DATE(9999,13,-500)': '#NUM!',
+  });
+  const cases: Cases = {
+    'DATE(1903,12,32)': '#NUM!', 'DATE(1904,0,32)': '#NUM!', 'DATE(1903,13,1)': 0,
+    'DATE(0,49,1)': 0, 'DATE(1904,2,-30)': 0, 'DATE(1904,2,-31)': '#NUM!',
+  };
+  expect(await results(cases, {}, { calculation: { date1904: true } })).toEqual(cases);
+});
+
 test('DATE allows a small shortfall in the year, month and day', () => check({
   'YEAR(DATE(1-2E-7,1,1))': 1901, 'YEAR(DATE(1-3E-7,1,1))': 1900,
   'MONTH(DATE(2000,8-2E-7,1))': 8, 'DAY(DATE(2000,8,12-3E-7))': 11,

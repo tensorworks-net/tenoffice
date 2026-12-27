@@ -155,6 +155,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 - [x] PAGE, NUMPAGES, SECTION, SECTIONPAGES with their formats, which look like the first letter of the field's code, or like the old result with `\\* MERGEFORMAT` (asked of Word 2021 with 34 fields); pages that say how many there are are made again when that is known
 - [x] STYLEREF in headers and footers: the first or last on the page, or the one before; its text or its number
+  with the enclosing levels (`\r`, `\w`), without them (`\n`), without the outer words and punctuation (`\s`) or without the literal words (`\t`), checked against Word 2021's printed headers
 - [x] FILENAME in headers and footers when given a filename, including the path with `\p`. In `913180.rtf` this restores
   the height of the footer and puts the words back on their lines on all 15 pages. Word keeps the saved result in the body.
 - [x] DATE and TIME when given a time, and locked fields. Of the page fields only PAGE and NUMPAGES in headers and footers

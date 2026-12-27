@@ -27,6 +27,17 @@ function database(fn: string, line: number, pattern: string, empty: Scalar, sing
       const grid = sheet.grid.edited({ cells: [[56, 9, { value: 'E*' }]] });
       const edited = await recalculate({ ...book, sheets: book.sheets.with(1, { ...sheet, grid }) });
       assert.deepEqual(edited.value(1, row, 0), single, fn + ' with E*');
+      if (fn === 'DSUM') {
+        // A database criterion is a prefix even with tildes. Excel treats them
+        // literally until a * or ? appears in the criterion.
+        for (const [criterion, sum] of [['~~', 75], ['=~~', 33], ['~~~*', 36]] as const) {
+          const changed = sheet.grid.edited({ cells: [
+            [5, 9, { value: '~~' }], [6, 9, { value: '~~~' }], [7, 9, { value: '~*' }], [56, 9, { value: criterion }],
+          ] });
+          const result = await recalculate({ ...book, sheets: book.sheets.with(1, { ...sheet, grid: changed }) });
+          assert.equal(result.value(1, row, 0), sum, 'DSUM with ' + criterion);
+        }
+      }
     },
   };
 }

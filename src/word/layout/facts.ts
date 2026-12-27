@@ -34,8 +34,7 @@ export class Facts implements PageFacts {
 
   // Answered only while headers are laid out. Elsewhere such a field looks back from where it is, and what it found is stored.
   styled: PageFacts['styled'];
-  readonly quote = (style: string, last: boolean, number: boolean): string | undefined => {
-    const quote = { style, last, number };
+  readonly quote = (quote: Omit<Quoted, 'text'>): string | undefined => {
     if (!this.quoted.some((known) => equal(known, quote))) this.quoted.push(quote);
     return this.reached && quoteOf(this.#context, quote, this.#start.at.block, this.reached);
   };
@@ -52,11 +51,11 @@ export class Facts implements PageFacts {
 }
 
 // What a page's headers repeat of its text.
-export function quoteOf({ source }: Context, { style, last, number }: Omit<Quoted, 'text'>, from: number, to: PageStart): string
+export function quoteOf({ source }: Context, { style, last, number, scope, digitsOnly }: Omit<Quoted, 'text'>, from: number, to: PageStart): string
   | undefined {
   const all = source.styled(style), end = to.at.block + (to.at.offset || to.at.row ? 1 : 0),
     before = all.findLastIndex((block) => block < end);
   const first = all.findIndex((block) => block >= from), block = all[last || first < 0 || all[first]! >= end ? before : first];
   if (block === undefined) return undefined;
-  return number ? source.labelOf(block) : plainText({ blocks: [source.document.body.blocks[block]!] }).replace(/[\v\f\x0e]/g, ' ').trim();
+  return number ? source.referenceTo(block, scope, digitsOnly) : plainText({ blocks: [source.document.body.blocks[block]!] }).replace(/[\v\f\x0e]/g, ' ').trim();
 }

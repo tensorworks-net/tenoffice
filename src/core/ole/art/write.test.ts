@@ -157,6 +157,25 @@ test('the coordinates of a group are what the boxes of its children cover', () =
   expect(closeGroup(closed)).toEqual(closed);
 });
 
+test.each([30, 60, 90, 145])('a nested group turned %i degrees keeps its position in a stretched parent', (rotation) => {
+  const label: Shape = { type: 'shape', id: '4', frame: { x: 120, y: 80, width: 57, height: 32 }, geometry: { preset: 'rect' } };
+  const nested: Group = {
+    type: 'group', id: '3', frame: { x: 40, y: 20, width: 170, height: 140, rotation, flipH: true },
+    inner: { x: 0, y: 0, width: 250, height: 175 }, children: [label],
+  };
+  const group: Group = {
+    type: 'group', id: '2', frame: { x: 140, y: 190, width: 600, height: 125, rotation: 30, flipV: true },
+    inner: { x: 0, y: 0, width: 280, height: 180 }, children: [nested],
+  };
+  function place(outer: Group) {
+    const inner = outer.children[0] as Group;
+    return frameInParent(inner.children[0]!.frame!, { frame: frameInParent(inner.frame!, outer), inner: inner.inner });
+  }
+  const closed = closeGroup(group), before = place(group), after = place(closed);
+  for (const key of ['x', 'y', 'width', 'height'] as const) expect(after[key]).toBeCloseTo(before[key], 6);
+  expect(closeGroup(closed)).toEqual(closed);
+});
+
 test('a group that stands for a chart keeps its box, which a shape fills that is not seen', () => {
   const box = { x: 0, y: 0, width: 200, height: 100 }, bar: Shape = { type: 'shape', id: '2', geometry: { preset: 'rect' }, frame: { x: 50, y: 20, width: 10, height: 80 } };
   const group: Group = { type: 'group', id: '1', frame: FRAME, inner: box, children: [bar] }, filled = fillGroup(group);

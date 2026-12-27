@@ -1,6 +1,6 @@
 // Fields that Word updates for printing, with the result saved in the file where a value is unknown.
 import type { PageEnvironment } from '../../core/paint/pages.ts';
-import { parseInstruction } from '../fields/instruction.ts';
+import { fieldName, parseInstruction, quotedText } from '../fields/instruction.ts';
 import { asNumberFormat, changeCase, format, moment } from '../fields/pictures.ts';
 import type { PageFacts } from './format.ts';
 
@@ -24,12 +24,27 @@ export function pageField(name: string, instruction: string, facts: PageFacts, {
     case 'NUMPAGES': return formatted(instruction, facts.pages);
     case 'SECTION': return formatted(instruction, facts.section);
     case 'SECTIONPAGES': return formatted(instruction, facts.sectionPages);
-    case 'STYLEREF': {
-      const [, quoted, bare] = /^\s*\S+\s+(?:"([^"]*)"|([^\s\\]+))/.exec(instruction) ?? [], style = quoted ?? bare;
-      return style === undefined ? undefined : facts.styled?.(style, /\\l\b/.test(instruction), /\\[nrws]\b/.test(instruction));
+    case 'QUOTE': {
+      let complete = true;
+      const quote = parseInstruction(instruction, (code, old) => {
+        const value = fieldName(code) === 'STYLEREF' ? styleReference(code, facts) : undefined;
+        if (value === undefined) complete = false;
+        return value ?? old;
+      });
+      return complete ? format(quotedText(quote), quote, { language, decimal: '.', group: ',' }) : undefined;
     }
+    case 'STYLEREF': return styleReference(instruction, facts);
     default: return undefined;
   }
+}
+
+function styleReference(instruction: string, facts: PageFacts): string | undefined {
+  const { arguments: [style], switches } = parseInstruction(instruction);
+  const scope = switches.has('r') || switches.has('w') ? 'full' : switches.has('s') ? 'plain' : undefined;
+  return style === undefined ? undefined : facts.styled?.({
+    style, last: switches.has('l'), number: !!scope || switches.has('n'),
+    ...(scope && { scope }), ...(switches.has('t') && { digitsOnly: true }),
+  });
 }
 
 function formatted(instruction: string, value: number | undefined, plain = value === undefined ? undefined

@@ -96,9 +96,12 @@ export const wordUno: readonly Sample[] = [
     assert.deepEqual(frames.flatMap((d) => d.type === 'shape' && d.text ? [[d.name, plainText(d.text)]] : []),
       [['Frame1', 'PageBoundFrame'], ['Frame2', 'ParaBoundFrame']]);
   }),
-  uno('CheckCrossReferences.odt', 'crossreference/CheckCrossReferences.java#L125-L149',
-    'The numbered list gives three different relative references to the same paragraph', (doc) => {
-      const refs = surveyOf(updateFields(doc).document).fields.slice(0, 3);
-      assert.deepEqual(refs.map(({ at, start, end }) => textBetween(at.text, start + 1, end)), ['+b+*i*', '*i*', '-1-+b+*i*']);
+  uno('CheckCrossReferences.odt', 'crossreference/CheckCrossReferences.java#L125-L170',
+    'Relative references account for the shared levels of numbered and mixed lists', (doc) => {
+      const refs = surveyOf(updateFields(doc).document).fields;
+      // In the second list Word 2021 retains the intermediate bullet and drops the
+      // terminal period. The Java test uses Writer's space and terminal period.
+      assert.deepEqual(refs.map(({ at, start, end }) => textBetween(at.text, start + 1, end)),
+        ['+b+*i*', '*i*', '-1-+b+*i*', '○1', '1', 'A.○1']);
     }),
 ];

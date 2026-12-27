@@ -71,7 +71,9 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Footnotes and endnotes with their settings, comments with ranges, answers and "resolved", bookmarks, reference marks, ruby
 - [x] Fields (§7): page, pages, dates and times with their formats, document properties, author and sender, chapters, file, template, statistics, variables, sequences, references to
   bookmarks, marks, notes and numbers, conditional and hidden text and paragraphs, databases, macros, scripts, placeholders. What Word has no field for keeps its element.
-  Fields that the file leaves empty are filled from the document
+  Fields that the file leaves empty are filled from the document. Style references carry their style name and first/last
+  and numbering flags between `text:style-ref`, `loext:style-ref` and STYLEREF. Plain chapter numbers use STYLEREF `\s`.
+  A chapter number and name together use two STYLEREF fields inside QUOTE, checked in body text and headers with Word 2021.
 - [~] Fields within the instruction of a field that OpenDocument does not know are written as text. Several looks within the result of one become one
 - [x] Styles of Word's that have the name of one of LibreOffice's stay apart; letters that are raised by any share and of any size; tab stops counted from the indent (`TabsRelativeToIndent`); the gap after the number of a note
 - [x] Links in Word's tables of contents are written without the look of links, as Word shows them
@@ -185,6 +187,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
   starts them wait for it, and one of ours that waits for a click is written with such an effect; LibreOffice does not wait
 - [~] Compared with recordings of LibreOffice's shows, one slide for each effect and transition it offers: see "Shows beside LibreOffice's" below
 - [x] Tables with styles (`table:table-template`, in older files named by `text:style-name`), merged cells and borders. `[~]` Styles have one part for a cell: looks at the corners and the outer lines of a style come out nearly. A style that goes by the theme is written once for each theme that it is used with
+- [~] A solid table background is written into the cells that let it show through (tdf#127237). PowerPoint 2021
+  kept the colors after conversion through ODP. The background becomes individual cell fills.
 - [x] Pictures with cropping, tiles and mirroring, and changes of color, video and sound with their settings, links and actions, comments, custom shows, how the show runs
 - [x] An `office:name` on a text link stays separate from its label and destination and becomes a tooltip in PPTX.
   The clickable area of a link on a group or one of its pictures follows the linked object through conversion.

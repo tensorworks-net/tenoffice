@@ -54,16 +54,18 @@ const exponentOf = (value: number): number => {
   return (view.getUint16(0) >> 4) & 0x7ff;
 };
 
-// As it is joined to text: up to 20 digits are written out, beyond that it takes an exponent.
-export function numberText(value: number): string {
+// Excel allows one more digit in a component of a complex result than in ordinary concatenation.
+export function numberText(value: number, mode: 'text' | 'complex' = 'text'): string {
   if (Number.isInteger(value) && Math.abs(value) < 1e15) return String(value === 0 ? 0 : value);
-  // Excel reserves one more place for the exponent starting at 99 in either direction.
+  // In concatenation a large exponent can also take the place of the last significant digit.
   const magnitude = Math.abs(value);
-  const [digits, power] = value.toExponential(magnitude >= 1e99 || magnitude < 1e-98 ? 13 : 14).split('e') as [string, string];
+  const short = mode === 'text' && (magnitude >= 1e99 || magnitude < 1e-98);
+  const [digits, power] = value.toExponential(short ? 13 : 14).split('e') as [string, string];
   const mantissa = digits.includes('.') ? digits.replace(/(?:\.|(?<![.0]))0+$/, '') : digits;
   const exponent = Number(power);
   const kept = mantissa.replace(/[-.]/g, ''), count = kept.length;
-  if (exponent > 19 || (exponent < -4 && count - exponent > 19)) {
+  const width = mode === 'complex' ? 20 : 19;
+  if (exponent > width || count - exponent > width) {
     return `${mantissa}E${exponent < 0 ? '-' : '+'}${String(Math.abs(exponent)).padStart(2, '0')}`;
   }
   return exponent >= 15 ? (value < 0 ? '-' : '') + kept.padEnd(exponent + 1, '0') : round15(value).toFixed(Math.min(100, Math.max(0, count - 1 - exponent)));

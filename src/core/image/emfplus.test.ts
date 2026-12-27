@@ -113,6 +113,32 @@ test('pictures: a file, pixels, a part, and another metafile', () => {
   expect(scene).toMatchObject([{ type: 'group', transform: [expect.closeTo(0.2, 2), 0, 0, expect.closeTo(0.1, 2), expect.closeTo(10, 1), expect.closeTo(10, 1)] }]);
 });
 
+test('an ANSI label in an embedded WMF can be corroborated by the Unicode EMF recording', () => {
+  type Gdi = Parameters<typeof emf>[number];
+  const system = (charset: number): Gdi => [82, u32(1, -12, 0, 0, 0, 400), u8(0, 0, 0, charset), u32(0), wide('System\0')];
+  const label = (text: string, length = text.length, flags = 0): Gdi =>
+    [84, u32(0, 0, 0, 0, 1), f32(1, 1), u32(10, 20, length, 76, flags, 0, 0, 0, 0, 0), wide(text)];
+  function show(bytes: number[], records: Gdi[], charset = 0, extended = false) {
+    const inner = wmf([0x2fb, u16(-10, 0, 0, 0, 400), u8(0, 0, 0, charset, 0, 0, 0, 0), 'Arial\0'], [0x12d, u16(0)],
+      extended ? [0x0a32, u16(20, 10, bytes.length, 4, 0, 0, 100, 100), u8(...bytes)] : [0x521, u16(bytes.length), u8(...bytes), u16(20, 10)]);
+    const image = object(IMAGE, 1, u32(2, 1, inner.length), inner);
+    const file = emf(plusComment(image, [0x1a, 1, u32(0, 2), f32(0, 0, 100, 100), f32(0, 0, 100, 100)]), ...records);
+    return flat(playEmf(file, fixedFonts()).scene).map((item) => item.type === 'text' ? item.text : '').join('');
+  }
+  const slow = [0xc2, 0xfd], gbk = system(134);
+  expect(show(slow, [label('慢'), gbk])).toBe('慢');
+  expect(show([0x93, 0xfa, 0x96, 0x7b], [system(128), label('日本')], 1, true)).toBe('日本');
+  expect(show(slow, [gbk])).toBe('Âý');
+  expect(show(slow, [label('慢')])).toBe('Âý');
+  expect(show(slow, [gbk, label('快'), label('慢')])).toBe('Âý');
+  expect(show(slow, [gbk, label('慢'), label('快')])).toBe('Âý');
+  expect(show(slow, [gbk, label('慢!')])).toBe('Âý');
+  expect(show(slow, [gbk, label('慢', 0xffffffff)])).toBe('Âý');
+  expect(show(slow, [gbk, label('慢', 1, 0x10)])).toBe('Âý'); // glyph indices
+  expect(show(slow, [gbk, plusComment([0x2a, 0]), label('慢')])).toBe('Âý');
+  expect(show(slow, [gbk, label('慢')], 204)).toBe('Вэ'); // explicit Cyrillic
+});
+
 test('pixels as they are, in every format', () => {
   const pixel = (format: number, ...bytes: Part[]) => {
     const { media } = play(object(IMAGE, 1, u32(1, 1, 1, 8, format, 0), ...bytes, new Uint8Array(8)), [0x1a, 1, u32(0, 2), f32(0, 0, 1, 1), f32(0, 0, 9, 9)]);

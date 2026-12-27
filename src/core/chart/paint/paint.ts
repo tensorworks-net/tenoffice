@@ -108,7 +108,7 @@ function filtered(chart: Chart, left: readonly number[], drawn: (shown: Chart) =
 const WHOLE: Readonly<Partial<Record<PlotType, (plot: PlotView, area: Rect, kit: Kit) => Item[]>>> = { treemap: drawTreemap, sunburst: drawSunburst, map: (plot, area, kit) => kit.environment.maps?.drawMap(plot, area, kit) ?? [] };
 
 function drawPlots(plots: readonly PlotView[], arrangement: Arrangement, kit: Kit): Item[] {
-  const shown = plots.filter(({ series }) => series.length > 0), cubes = shown.filter(isCube);
+  const shown = plots.filter(({ series }) => series.length > 0), cubes = shown.filter(isCube), round = shown.filter(isRound);
   const { plainPlotArea, drawRound } = kit.rules, between = shown.filter((plot) => isCartesian(plot) && !isCube(plot)), radars = shown.filter(({ plot }) => plot.type === 'radar');
   return [
     ...(cubes.length ? drawCube(cubes, arrangement, kit) : []),
@@ -116,7 +116,7 @@ function drawPlots(plots: readonly PlotView[], arrangement: Arrangement, kit: Ki
     ...shown.filter(isContour).flatMap((plot) => drawContour(plot, arrangement, kit)),
     ...(between.length ? drawCartesian(between, arrangement, kit) : []),
     ...(radars.length ? drawRadar(radars, arrangement, kit) : []),
-    ...shown.filter(isRound).flatMap((plot) => drawRound(plot, plainPlotArea(arrangement, kit), kit)),
+    ...(round.length ? drawRound(round, plainPlotArea(arrangement, kit), kit) : []),
   ];
 }
 

@@ -33,18 +33,58 @@ const SHAPES: ReadonlySet<string> = new Set(['v:shape', 'v:rect', 'v:roundrect',
 const UNFILLED: ReadonlySet<number> = new Set([19, LINE, ...CONNECTORS, PICTURE]);
 const DEEPEST = 100;                       // groups in groups
 
+type TextFlow = NonNullable<Shape['textFlow']>;
+
+// In a Word part the next box can be in an earlier paragraph. Word links by id (a name, if the
+// shape has one), not the numeric o:spid. Resolve whole paths first, ignoring ambiguous links and
+// loops. A continuation with its own text would lose it on conversion to DrawingML. Keep it separate.
+function flowsOf(boxes: readonly XmlElement[]): Map<XmlElement, TextFlow> {
+  const named = new Map<string, XmlElement | undefined>(), previous = new Map<string, string | undefined>(), next = new Map<string, string>();
+  for (const box of boxes) {
+    const id = attribute(box, 'id');
+    if (id) named.set(id, named.has(id) ? undefined : box);
+  }
+  for (const [id, box] of named) {
+    if (!box) continue;
+    const to = readStyle(attribute(child(box, 'v:textbox'), 'style')).get('mso-next-textbox')?.replace(/^#/, '');
+    if (!to || to === id || !named.get(to)) continue;
+    if (previous.has(to)) {
+      previous.set(to, undefined);
+      continue;
+    }
+    const blocks = elements(child(named.get(to), 'v:textbox', 'w:txbxContent'));
+    const blank = !blocks.length || (blocks.length === 1 && blocks[0]!.name === 'w:p' && !elements(blocks[0]).length);
+    previous.set(to, blank ? id : undefined);
+    next.set(id, to);
+  }
+  const result = new Map<XmlElement, TextFlow>();
+  for (const [id, to] of next) {
+    if (previous.get(id) || previous.get(to) !== id) continue;
+    let current = id, part = 0;
+    for (;;) {
+      result.set(named.get(current)!, { id, part: part++ });
+      const after = next.get(current);
+      if (!after || previous.get(after) !== current) break;
+      current = after;
+    }
+  }
+  return result;
+}
+
 // Reads the VML of one part. Types are defined where they are first used and may be used by any shape after that, so
 // one reader has to read them all, in order.
 export class VmlReader {
   readonly #context: ReadContext;
   readonly #types = new Map<string, XmlElement>();
-  readonly #flows = new Map<string, { readonly id: string; readonly part: number }>(); // of the text boxes that others go on in
+  readonly #flows = new Map<string, TextFlow>(); // of the text boxes that others go on in
+  readonly #partFlows?: ReadonlyMap<XmlElement, TextFlow>;
   readonly #ids = new Set<string>();
   readonly #pictures: string[] = [];
   readonly #look: LookContext;
 
-  constructor(context: ReadContext) {
+  constructor(context: ReadContext, boxes?: readonly XmlElement[]) {
     this.#context = context;
+    if (boxes?.length) this.#partFlows = flowsOf(boxes);
     this.#look = { scheme: () => undefined, pictures: { media: context.media.media, id: (picture) => (typeof picture === 'number' ? this.#pictures[picture - 1] : undefined) } };
   }
 
@@ -142,6 +182,7 @@ export class VmlReader {
 
   // Text boxes that go on in others name the next one. Those that name themselves go on nowhere.
   #flowOf(source: Source, id: string): Shape['textFlow'] {
+    if (this.#partFlows) return this.#partFlows.get(source.element);
     const names = [attribute(source.element, 'id'), attribute(source.element, 'o:spid')], own = names.flatMap((name) => (name && this.#flows.get(name)) || []).at(0);
     const said = readStyle(partOf(source, 'v:textbox')('style')).get('mso-next-textbox')?.replace(/^#/, ''), next = names.includes(said) ? undefined : said;
     const flow = own ?? (next ? { id, part: 0 } : undefined);

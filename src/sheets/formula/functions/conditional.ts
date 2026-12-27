@@ -151,8 +151,9 @@ function records(at: At, table: Matrix, field: Value, conditions: Matrix, where:
   return list;
 }
 
-// Without a field all records are counted, and nothing else can be done with them.
-const database = (summary: (values: readonly Value[]) => Result, counts = false) => fnAt([reference, any, reference], (at, data, field, where) => {
+// Only an omitted field counts whole records. A reference to a blank cell asks for column zero.
+const fieldOf: Param<Value> = { ...any, convert: (v, at) => v === undefined ? null : any.convert(v, at) ?? 0 };
+const database = (summary: (values: readonly Value[]) => Result, counts = false) => fnAt([reference, fieldOf, reference], (at, data, field, where) => {
   const table = range.convert(data, at), conditions = range.convert(where, at);
   if (!(table instanceof Matrix)) return table;
   if (!(conditions instanceof Matrix)) return conditions;

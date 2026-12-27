@@ -10,6 +10,7 @@ import { corpus } from '../../tools/documents.ts';
 import sources from '../../tools/corpus/sources.json' with { type: 'json' };
 import { collection, origins } from './origins.ts';
 import { changes } from './archives.ts';
+import { bugsFor, idsOf, labelsOf } from './issues.ts';
 
 const dir = process.argv[2];
 if (!dir) throw Error('Give a scratch directory for the query results and inventory');
@@ -19,7 +20,6 @@ const projects = ['libreoffice', 'openoffice', 'openoffice-org', ...archives];
 const revisions = projects.map((name) => sources.sources.find((s) => s.name === name)!.git!);
 const history = new Map(archives.flatMap((project) => [...changes(dir, project, revisions[projects.indexOf(project)]!)]));
 type Link = [path: string, line: number, name: string, test: string | null];
-interface Bug { id: number; summary: string; creation_time: string; component: string; resolution: string }
 
 async function cached<T>(name: string, load: () => Promise<T>): Promise<T> {
   const file = join(dir!, name + '.json');
@@ -96,10 +96,6 @@ const byName = Map.groupBy([...cpp, ...python, ...java], (row) => row[2]);
 const candidates = (await corpus()).flatMap(({ path, copies = [], flags, sha256, app, format }) =>
   [path, ...copies].filter((p) => projects.includes(p.split('/')[0]!)).map((file) => ({ file, name: basename(file), sha256, app, format, flags })));
 const paths = Map.groupBy(candidates, ({ name }) => name);
-const idsOf = (name: string): string[] => Array.from(name.matchAll(/(tdf|fdo|bnc|ooo|^n|(?:^|_)i)[-_#]?(\d{4,6})(?!\d)/ig), (match) => {
-  const prefix = match[1]!.replace('_', '').toLowerCase();
-  return (prefix === 'ooo' ? 'i' : prefix === 'n' ? 'bnc' : prefix) + '#' + match[2];
-});
 const rows = [];
 for (const { file, name, sha256, app, format, flags } of candidates) {
   const ids = origins.get(file)?.issues ?? idsOf(name);
@@ -107,7 +103,8 @@ for (const { file, name, sha256, app, format, flags } of candidates) {
   if (name === 'bug171781_delete_object_chart_area.ods') ids.push('tdf#171781');
   if (file === 'sheetjs-libreoffice/calc/external-ref/internal-ref-error-loaded-as-external.ods') ids.push('fdo#31741');
   // Do not assign a test just because another module also has an empty.docx.
-  const links = byName.get(name)?.filter(([path]) => {
+  const discovered = file.endsWith('/svt/OlEinODP.odp') ? 'OLEinODP.odp' : name;
+  const links = byName.get(discovered)?.filter(([path]) => {
     if (path.endsWith('.java')) return file.startsWith('openoffice/' + path.split('/source/')[0] + '/data/');
     // Python UI tests read from their own module's data directory. Do not
     // attribute their matching filenames to unrelated filter test inputs.
@@ -115,10 +112,13 @@ for (const { file, name, sha256, app, format, flags } of candidates) {
     return file.startsWith('libreoffice/' + scope + '/');
   }) ?? [];
   const siblings = paths.get(name)!.filter((other) => other.file.split('/')[1] === file.split('/')[1]);
-  const link = siblings.length === 1 ? links[0] : links.find(([path]) => {
+  const link: Link | undefined = file.startsWith('openoffice/test/testuno/data/uno/sc/fvt/')
+    ? ['test/testuno/source/fvt/uno/sc/formula/TestFormulaDocs.java', 62, name, null]
+    : siblings.length === 1 ? links[0] : links.find(([path]) => {
     if (path.endsWith('.java')) {
       const root = 'openoffice/' + path.split('/source/')[0] + '/data/';
-      return siblings.filter((other) => other.file.startsWith(root)).length === 1;
+      const group = path.split('/source/')[1]!.split('/')[0];
+      return siblings.filter((other) => other.file.startsWith(root)).length === 1 || file.startsWith(root + group + '/');
     }
     const folder = 'libreoffice/' + (path.endsWith('.py') ? path.split('/').slice(0, 3).join('/') : path.slice(0, path.lastIndexOf('/'))) + '/';
     return file.startsWith(folder) && siblings.filter((other) => other.file.startsWith(folder)).length === 1;
@@ -130,22 +130,11 @@ for (const { file, name, sha256, app, format, flags } of candidates) {
 }
 
 const numbers = [...new Set(rows.flatMap(({ ids }) => ids.filter((id) => /^(tdf|fdo)#/.test(id)).map((id) => Number(id.slice(4)))))].sort((a, b) => a - b);
-const facts = await cached<Bug[]>('bugs-archives', async () => {
-  const bugs: Bug[] = [];
-  for (let i = 0; i < numbers.length; i += 120) {
-    const response = await get('https://bugs.documentfoundation.org/rest/bug?id=' + numbers.slice(i, i + 120).join(',') +
-      '&include_fields=id,summary,creation_time,component,resolution&permissive=1');
-    bugs.push(...(await response.json() as { bugs: Bug[] }).bugs);
-    await wait(700);
-  }
-  return bugs;
-});
+const facts = await cached('bugs-archives', () => bugsFor(numbers));
 const lookup = new Map(facts.map((bug) => [bug.id, bug]));
 const lines = revisions.map(({ url, commit }, i) => ['#', projects[i], url, commit].join('\t'));
 for (const { file, app, format, sha256, ids, test } of rows.sort((a, b) => a.file < b.file ? -1 : 1)) {
-  const bugs = ids.flatMap((id) => /^(tdf|fdo)#/.test(id) ? lookup.get(Number(id.slice(4))) ?? [] : []);
-  // The search labels aid triage. An upstream test may exercise more than the title of the bug says.
-  const labels = new Set(bugs.flatMap((b) => [b.creation_time.slice(0, 4), ...b.summary.toLowerCase().match(/\b(?:fileopen|filesave|export|import|docx?|xlsx?|xlsb|pptx?|rtf|word|excel|powerpoint|ooxml|chart|table|formula|image|text|formatting)\b/g) ?? []]));
+  const labels = labelsOf(ids, lookup);
   const change = history.get(file);
   if (archives.includes(file.split('/')[0]!) && !change) throw Error('Missing change for ' + file);
   lines.push([sha256, app, format, ids.join(',') || '-', [...labels].join(',') || '-', test, file, ...(change ?? [])].join('\t'));

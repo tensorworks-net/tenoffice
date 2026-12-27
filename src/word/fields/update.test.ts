@@ -75,6 +75,21 @@ test('references to numbered paragraphs', () => {
   expect(said([item(0, [marked('B', run('x'))]), p(field('REF B \\r \\t'))], {}, lists)).toBe('x\n1');
 });
 
+test('Word reference switches preserve list punctuation and distinguish bullet levels from bullet targets', () => {
+  const level = (text: string, format = 'decimal') => ({ format, text, start: 1 });
+  const item = (depth: number, content: (string | Inline[])[]): Block => ({ ...p(...content), props: { list: { id: 'a', level: depth } } }) as Block;
+  const references = (levels: ReturnType<typeof level>[]): string => {
+    const list = { listDefinitions: { d: { levels } }, lists: { a: { definition: 'd' } } };
+    const refs = ['n', 'r', 'w', 'w \\t', 'w \\d -', 'w \\d ""'].flatMap((code) => [field('REF B \\' + code), '|']);
+    return said([item(0, ['top']), item(1, ['middle']), item(2, [marked('B', run('here'))]), item(2, refs)], {}, list).split('\n').at(-1)!;
+  };
+  // Word 2021, after Fields.Update in a three-level list.
+  expect(references([level('%1.', 'upperLetter'), level('○', 'bullet'), level('%3.')])).toBe('1|1|A.○1|A.1|A.-○-1|A. ○ 1|');
+  expect(references([level('%1.'), level('%2.'), level('(%3)')])).toBe('(1)|(1)|1.1(1)|1.1(1)|1.-1.-(1)|1. 1. (1)|');
+  expect(references([level('%1.'), level('Article %2.'), level('§%3..')])).toBe('§1.|§1.|1.Article 1.§1.|1.1.1.|1.-Article 1.-§1.|1. Article 1. §1.|');
+  expect(references([level('%1.'), level('%2.', 'lowerLetter'), level('*', 'bullet')])).toBe('*|0. .*|0. .*|0. |0.- .-*|0.  . *|');
+});
+
 test('conditions', () => {
   const merge = { rows: [{ Name: 'Smith', Sum: '1,200' }] };
   const cases = ['IF 2 > 10 yes no', 'IF 2 = 2.0 yes no', 'IF "10" > "9" yes no', 'IF 5=5 yes no', 'IF abc = "a*" yes no', 'IF abc = "a?" yes no', 'IF \x13 MERGEFIELD Name \x14\x15 <> "" "Dear \x13 MERGEFIELD Name \x14\x15" "Hello"', 'IF \x13 MERGEFIELD Sum \x14\x15 >= 1000 big small', 'IF 1 = 2 yes'];
@@ -101,6 +116,22 @@ test('answers and names given in the text', () => {
 test('the text in a style, before the field or after it', () => {
   expect(said([p(field('STYLEREF "heading 1"')), styled('Heading1', 'One'), styled('Heading1', 'Two'), p(field('STYLEREF 1')), styled('Heading1', 'Three')])).toBe('One\nOne\nTwo\nTwo\nThree');
   expect(one('STYLEREF Nothing')).toBe('Error! No text of specified style in document.');
+});
+
+test('STYLEREF \\s removes the prefix and suffix around the numbers', () => {
+  const list = { id: 'a', level: 1 };
+  const parts = { listDefinitions: { a: { levels: [
+    { start: 1, format: 'decimal', text: '%1.' }, { start: 1, format: 'decimal', text: 'Part %1 (Sec. %2).' },
+  ] } }, lists: { a: { definition: 'a' } } };
+  const body = [styled('Heading1', 'top', { list: { ...list, level: 0 } }), styled('Heading2', 'sub', { list }),
+    p(field('STYLEREF 2 \\s'), '|', field('STYLEREF 2 \\n'), '|', field('STYLEREF 2 \\s \\t'))];
+  expect(said(body, {}, parts).split('\n').at(-1)).toBe('1 (Sec. 1|Part 1 (Sec. 1)|1(.1');
+});
+
+test('a header keeps the result of a chapter reference until the page is laid out', () => {
+  const h = { blocks: [p(field('QUOTE "\x13 STYLEREF 1 \\n \x14\x15 \x13 STYLEREF 1 \x14\x15"', 'Chapter 1 Intro'))] };
+  const doc = documentOf([styled('Heading1', 'New title')], { headers: { h }, section: { ...LETTER, headers: { default: 'h' } } });
+  expect(plainText(updateFields(doc).document.headers['h']!)).toBe('Chapter 1 Intro');
 });
 
 test('pages', () => {

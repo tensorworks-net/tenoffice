@@ -5,7 +5,7 @@ import type { CellError } from '../../model.ts';
 import { toLogical, toNumber } from '../coerce.ts';
 import {
   any, type At, forCells, type Functions, fn, fnAt, floored, integer, number, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text,
-  toMatrix, variadicAt,
+  present, toMatrix, variadicAt,
 } from '../signature.ts';
 import { type Area, beyond, heightOf, isError, Matrix, NA, Reference, REF, type Result, VALUE, type Value, widthOf } from '../values.ts';
 import { findByHalving, findDescending, findExact, findNearest, findSorted, type Line, lineOf, scan, type Table, tableOf } from './finding.ts';
@@ -154,6 +154,7 @@ export const functions: Functions = {
     return typeof place !== 'number' ? place : place < 0 ? NA : place + 1;
   }),
   XLOOKUP: fnAt([any, lookIn, raw, omittable(raw), omittable(integer), omittable(integer)], (at, value, table, results, otherwise, match, search) => {
+    if (results === undefined) return VALUE;
     const line = onlyLine(table), found = tableOf(results, at);
     if (!line || isError(found)) return VALUE;
     const down = table.columns === 1 && (table.rows > 1 || found.rows === 1);
@@ -180,7 +181,7 @@ export const functions: Functions = {
   AREAS: fn([place(reference)], ({ areas }) => areas.length, { position: true }),
   TRANSPOSE: fn([matrix], (values) => values.transposed()),
 
-  ADDRESS: fn([integer, integer, omittable(integer), omittable(logical), optional(text)], (row, column, kind = 1, a1 = true, sheet) => {
+  ADDRESS: fn([integer, present(integer), omittable(integer), omittable(logical), optional(text)], (row, column, kind = 1, a1 = true, sheet) => {
     if (kind < 1 || kind > 4) return VALUE;
     const fixedRow = kind <= 2, fixedColumn = kind % 2 === 1;
     if (a1 || fixedRow ? row < 1 || row > MAX_ROWS : Math.abs(row) >= MAX_ROWS) return VALUE;

@@ -1,8 +1,10 @@
 // The text of a cell in one line, which is what nearly every cell shows: the value in its number format, with room as wide
 // as some other character ('_)'), and a character repeated up to the cell's width ('*-').
 import type { Fonts } from '../../core/fonts/fonts.ts';
+import { symbolText } from '../../core/fonts/symbols.ts';
 import type { Item, Paint, PathCommand, Scene, Stroke } from '../../core/paint/scene.ts';
 import { layoutParagraph, paintLines, type LayoutParagraph, type ParagraphLayout } from '../../core/text/layout.ts';
+import { symbolFamily } from '../../core/text/layout/setting.ts';
 import { hasRightToLeft } from '../../core/text/unicode/bidi.ts';
 import type { Scalar } from '../model.ts';
 import { type FormattedValue, formatValue } from '../number/index.ts';
@@ -83,11 +85,16 @@ function makeLine(value: Scalar, shown: FormattedValue, look: Look, looks: Looks
   const paint = shown.color && looks.style({ color: shown.color }).fill;
   const about = { shown, kind, ...(paint && { paint }) } as const;
   const text = kind === 'text' ? withoutBreaks(cellLetters(shown.text)) : shown.text;
-  if (kind === 'text' && !SIMPLE.test(text)) {
+  const { pads = [], fill } = shown;
+  const missing = kind === 'text' && symbolFamily(look.text, fonts);
+  const measured = missing && looks.printing && missing.toLowerCase() === 'symbol' && !look.font.bold && !look.font.italic && /^[ -~]+$/.test(text);
+  if (missing && (measured || fill || pads.length)) {
+    return { ...about, ...piecesOf(text, shown, (part) => fonts.width(part, look.font, look.options), missing) };
+  }
+  if (kind === 'text' && (missing || !SIMPLE.test(text))) {
     const layout = layoutParagraph(paragraphOf(text, paint ? { ...look, text: { ...look.text, fill: paint } } : look), { fonts, width: 0 });
     return { ...about, width: layout.lines[0]!.width, pieces: [], layout };
   }
-  const { pads = [], fill } = shown;
   const widthOf = kind === 'text' ? (part: string) => fonts.width(part, look.font, look.options) : (part: string) => charactersWidth(part, look, fonts);
   if (!pads.length && !fill) {
     const width = widthOf(text);
@@ -112,13 +119,20 @@ export function charactersWidth(text: string, look: Look, fonts: Fonts): number 
 }
 
 // Cut where something is as wide as another character, or repeated.
-function piecesOf(text: string, { pads = [], fill }: FormattedValue, widthOf: (text: string) => number): Pick<TextLine, 'width' | 'pieces' | 'fill'> {
+function piecesOf(text: string, { pads = [], fill }: FormattedValue, widthOf: (text: string) => number, symbols?: string): Pick<TextLine, 'width' | 'pieces' | 'fill'> {
   const pieces: TextPiece[] = [];
   let from = 0, x = 0, after = -1;
-  const upTo = (at: number): void => {
-    const piece = text.slice(from, at), width = widthOf(piece);
-    if (/\S/.test(piece)) pieces.push({ text: piece, x, width });
+  const put = (part: string): void => {
+    const width = widthOf(part);
+    if (/\S/.test(part)) pieces.push({ text: symbols ? symbolText(symbols, part) : part, x, width });
     x += width;
+  };
+  const upTo = (at: number): void => {
+    const piece = text.slice(from, at);
+    // Position words by the advances of the original symbols. Stretching the
+    // substitute across the whole line would stretch its spaces as well.
+    if (symbols) for (const [part] of piece.matchAll(/ +|[^ ]+/g)) put(part);
+    else put(piece);
     from = at;
   };
   const cuts = [...pads.map((pad) => ({ ...pad, fills: false })), ...(fill ? [{ at: fill.at, like: '', fills: true }] : [])].sort((a, b) => a.at - b.at);
@@ -131,7 +145,7 @@ function piecesOf(text: string, { pads = [], fill }: FormattedValue, widthOf: (t
     }
   }
   upTo(text.length);
-  return { width: x, pieces, ...(fill && { fill: { after, text: fill.text, width: widthOf(fill.text) } }) };
+  return { width: x, pieces, ...(fill && { fill: { after, text: symbols ? symbolText(symbols, fill.text) : fill.text, width: widthOf(fill.text) } }) };
 }
 
 // Without wrapping, a break in the text is not seen.

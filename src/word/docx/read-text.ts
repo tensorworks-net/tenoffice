@@ -57,7 +57,7 @@ export class TextReader {
     this.context = { ...context, ids: new ShapeIds(root, scope), textBox: (content) => this.text(content) };
     this.shared = shared;
     this.outline = outlineOf(root);
-    this.#picts = context.drawings?.PictReader && new context.drawings.PictReader(this.context, this.outline.shapeTypes);
+    this.#picts = context.drawings?.PictReader && new context.drawings.PictReader(this.context, this.outline);
     this.#preserve = root.attributes['xml:space'] === 'preserve';
   }
 

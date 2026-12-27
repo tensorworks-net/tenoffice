@@ -156,12 +156,12 @@ export const list: Param<number[]> = {
   ...arrayNumbers,
   convert: (result, at) => (result === undefined ? VALUE : typeof result === 'string' || typeof result === 'boolean' ? [] : arrayNumbers.convert(result, at)),
 };
-// As `numbers`, but in ranges text is 0 and TRUE is 1. In arrays Excel leaves out truth values.
-export const numbersA: Param<number[]> = {
+// In ranges text is 0 and TRUE is 1. In arrays only AVERAGEA counts text and none count truth values.
+export const numbersA = (countArrayText = false): Param<number[]> => ({
   takes: 'range',
   whole: true,
   convert: (result, at) => {
-    if (!(result instanceof Reference || result instanceof Matrix)) return numbers.convert(result, at);
+    if (!(result instanceof Reference) && !(countArrayText && result instanceof Matrix)) return numbers.convert(result, at);
     const list: number[] = [];
     let failure: CellError | undefined;
     eachValue(result, at, (value) => {
@@ -170,7 +170,7 @@ export const numbersA: Param<number[]> = {
     });
     return failure ?? list;
   },
-};
+});
 
 export const optional = <T>(param: Param<T>): Param<T | undefined> => ({ ...param, optional: true });
 export const omittable = <T>(param: Param<T>): Param<T | undefined> => ({ ...param, optional: true, emptyIsAbsent: true });

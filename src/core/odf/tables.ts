@@ -118,18 +118,31 @@ function cover(rows: readonly DrawingTableRow[]): readonly DrawingTableRow[] {
   }) }));
 }
 
-// Here either of two neighbors says what line is between them, and the wider one is seen. In PowerPoint the one on the left or
-// above says it, and a painter that does as it does asks no other.
+// Impress takes the wider of two neighboring borders. Give that line to the cell PowerPoint paints it from:
+// above or to the left, except where a cell starts partway along a merged edge.
 function shareBorders(rows: readonly DrawingTableRow[]): readonly DrawingTableRow[] {
-  const wanted = new Map<string, Partial<CellBorders>>(), owner = new Map<string, string>(), widthOf = (line: Line | undefined): number => (!line || line.fill?.type === 'none' ? -1 : line.width ?? 1);
-  rows.forEach(({ cells }, row) => cells.forEach(({ borders, merged, rowSpan = 1, columnSpan = 1 }, column) => {
-    if (merged) return;
-    for (let down = 0; down < rowSpan; down++) for (let across = 0; across < Math.min(columnSpan, MOST_COLUMNS); across++) owner.set(`${row + down} ${column + across}`, `${row} ${column}`);
-    for (const [side, other, key] of [['top', 'bottom', `${row - 1} ${column}`], ['left', 'right', `${row} ${column - 1}`]] as const) {
-      const line = borders?.[side], before = owner.get(key), [r = 0, c = 0] = before?.split(' ').map(Number) ?? [];
-      if (line && before && widthOf(line) > widthOf(rows[r]!.cells[c]!.borders?.[other])) wanted.set(before, { ...wanted.get(before), [other]: line });
+  interface Start { row: number; column: number; cell: DrawingTableCell }
+  const wanted = new Map<string, Partial<CellBorders>>(), widthOf = (line: Line): number => line.fill?.type === 'none' ? -1 : line.width ?? 1;
+  let above: (Start | undefined)[] = [];
+  for (const [row, { cells }] of rows.entries()) {
+    const current: (Start | undefined)[] = [];
+    for (const [column, cell] of cells.entries()) {
+      const here = cell.merged === 'across' ? current[column - 1] : cell.merged ? above[column] : { row, column, cell };
+      current.push(here);
+      if (!here) continue;
+      for (const [other, axis, side, opposite] of [[above[column], 'column', 'top', 'bottom'], [current[column - 1], 'row', 'left', 'right']] as const) {
+        if (!other || other === here || Math.max(other[axis], here[axis]) < (axis === 'row' ? row : column)) continue;
+        const a = other.cell.borders?.[opposite], b = here.cell.borders?.[side];
+        const line = b && (!a || widthOf(b) >= widthOf(a)) ? b : a;
+        if (!line) continue;
+        const [owner, edge] = here[axis] > other[axis] ? [here, side] as const : [other, opposite] as const;
+        if (equal(owner.cell.borders?.[edge], line)) continue;
+        const key = `${owner.row} ${owner.column}`;
+        wanted.set(key, { ...wanted.get(key), [edge]: line });
+      }
     }
-  }));
+    above = current;
+  }
   return wanted.size ? rows.map((row, r) => ({ ...row, cells: row.cells.map((cell, c) => (wanted.has(`${r} ${c}`) ? { ...cell, borders: { ...cell.borders, ...wanted.get(`${r} ${c}`) } } : cell)) })) : rows;
 }
 
@@ -145,9 +158,11 @@ export function writeDrawingTable(frame: TableFrame, target: OdfTarget): XmlElem
   }, table.columns.map((_, column) => {
     const cell = cells[column];
     if (!cell) return xml('table:table-cell');
-    const { attributes: seen, isMixed } = shown(row, column), attributes: Record<string, string | undefined> = isMixed ? { 'draw:opacity': '100%' } : {}, children: XmlElement[] = [];
-    // In a table without a style, a cell that says nothing has the fill of shapes.
-    writeFill(cell.fill ?? (table.style ? undefined : { type: 'none' }), attributes, out, children);
+    const { attributes: seen, isMixed, unfilled } = shown(row, column), attributes: Record<string, string | undefined> = isMixed ? { 'draw:opacity': '100%' } : {}, children: XmlElement[] = [];
+    // Without a table style an unspecified fill inherits the fill of shapes.
+    // ODP has no separate layer for the solid background underneath a transparent cell.
+    const below = !cell.merged && unfilled && table.fill?.type === 'solid' ? table.fill : undefined;
+    writeFill(below ?? cell.fill ?? (table.style ? undefined : { type: 'none' }), attributes, out, children);
     const direction = writeBody({ ...INSETS, ...cell.body }, attributes, children), lines: Record<string, string | undefined> = {};
     writeBorders(linesOf(cell.borders), lines, out.rgb.bind(out));
     // The room inside is that of the graphic properties.

@@ -79,10 +79,10 @@ function writeComplex({ re, im, unit = 'i' }: Complex): string | CellError {
   // Excel has no subnormal numbers. One component can vanish while the other is still visible.
   if (Math.abs(re) < 2 ** -1022) re = 0;
   if (Math.abs(im) < 2 ** -1022) im = 0;
-  const size = numberText(im);
-  if (im === 0) return numberText(re);
+  const size = numberText(im, 'complex');
+  if (im === 0) return numberText(re, 'complex');
   const imaginary = `${size === '1' ? '' : size === '-1' ? '-' : size}${unit}`;
-  return re === 0 ? imaginary : `${numberText(re)}${im > 0 ? '+' : ''}${imaginary}`;
+  return re === 0 ? imaginary : `${numberText(re, 'complex')}${im > 0 ? '+' : ''}${imaginary}`;
 }
 
 const c = (re: number, im: number): Complex => ({ re, im });
@@ -90,11 +90,14 @@ const ONE = c(1, 0);
 const plus = (a: Complex, b: Complex): Complex => c(a.re + b.re, a.im + b.im);
 const times = (a: Complex, b: Complex): Complex => c(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
 const over = (a: Complex, b: Complex): Complex => {
-  // Squaring the denominator directly can overflow or vanish, even in z/z.
-  const scale = Math.max(Math.abs(b.re), Math.abs(b.im));
-  const x = b.re / scale, y = b.im / scale, size = x * x + y * y;
-  const re = a.re / scale, im = a.im / scale;
-  return c((re * x + im * y) / size, (im * x - re * y) / size);
+  // Smith's division keeps the ratio at most one and avoids squaring a very large
+  // or small denominator. The order of operations matters to Excel's last digit.
+  if (Math.abs(b.re) >= Math.abs(b.im)) {
+    const ratio = b.im / b.re, divisor = b.re + b.im * ratio;
+    return c((a.re + a.im * ratio) / divisor, (a.im - a.re * ratio) / divisor);
+  }
+  const ratio = b.re / b.im, divisor = b.im + b.re * ratio;
+  return c((a.re * ratio + a.im) / divisor, (a.im * ratio - a.re) / divisor);
 };
 const size = ({ re, im }: Complex): number => Math.hypot(re, im);
 const angle = ({ re, im }: Complex): number => Math.atan2(im, re);

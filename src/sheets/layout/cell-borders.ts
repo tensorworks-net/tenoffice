@@ -5,10 +5,13 @@ import type { BorderPaint, Side } from './look.ts';
 import { type CellMatrix, slantOf } from './matrix.ts';
 
 // Paints them into `lines`, which may have diagonals already. Tells what is on each edge, for the grid.
-export function paintCellBorders(cells: CellMatrix, lines: Lines): Edges {
+export function paintCellBorders(cells: CellMatrix, lines: Lines, separate = false): Edges {
   const { rows, columns, frame: { pixel, begins } } = cells, xs = edgesOf(columns), ys = edgesOf(rows), width = columns.length;
   const verticals: (BorderPaint | undefined)[] = [], horizontals: (BorderPaint | undefined)[] = [];
-  const sideOf = (r: number, c: number, side: Side): BorderPaint | undefined => cells.at(r, c)?.look.borders?.[side];
+  // At an Excel page break each page prints its own borders. A viewport still needs
+  // the other side of its outermost cells, which may be just outside the view.
+  const sideOf = (r: number, c: number, side: Side): BorderPaint | undefined =>
+    (separate && (!rows[r] || !columns[c]) ? undefined : cells.at(r, c)?.look.borders?.[side]);
   const slantAt = (r: number, c: number): number => {
     const { look } = cells.at(r, c) ?? {};
     return look ? slantOf(look, rows[r]!.size) : 0;

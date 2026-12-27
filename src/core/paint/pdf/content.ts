@@ -12,7 +12,7 @@ import { boldness } from '../../drawing/paint/glyphs.ts';
 import { type Blend, type Field, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, invertMatrix, type Item, lineOf, type Matrix, multiply, type Page, type Paint, type PathItem, type PatternPaint, type Rect, rectPath, type Scene, type Stroke, type TextItem, transformPoint } from '../scene.ts';
 import type { ArchiveLevel } from './archive.ts';
 import { name, number, numbers, type PdfDictionary, type PdfFile, type Ref, write } from './file.ts';
-import type { Pictures } from './images.ts';
+import { addRaster, type Pictures } from './images.ts';
 import { boxProgram, inAlpha, inColor, pathOperators, rectangle, shading } from './paint.ts';
 import { isBehind, pictureOf } from './picture.ts';
 import type { PlacedField } from './forms.ts';
@@ -403,12 +403,15 @@ export class Content {
     this.add(`${this.resource('G', state)} gs`);
   }
 
-  #tiles({ tile, width, height, transform = IDENTITY }: PatternPaint, paint: Paint, matrix: Matrix): Ref | undefined {
+  #tiles({ tile, bitmap, width, height, transform = IDENTITY }: PatternPaint, paint: Paint, matrix: Matrix): Ref | undefined {
     if (!(width > 0 && height > 0)) return undefined;
     const place = multiply(matrix, transform);
     return this.#once(`pattern ${idOf(paint)} ${numbers(...place)}`, () => {
       const content = new Content(this.#shared);
-      content.draw(tile, { matrix: IDENTITY, opacity: 1 });
+      if (bitmap) {
+        const ref = this.#once(`tile ${idOf(bitmap)}`, () => addRaster(this.#shared.file, bitmap, this.#shared.archive))!;
+        content.#place(ref, [width, 0, 0, -height, 0, height]);
+      } else content.draw(tile, { matrix: IDENTITY, opacity: 1 });
       return this.#shared.file.stream({
         Type: name('Pattern'), PatternType: 1, PaintType: 1, TilingType: 1, BBox: rectangle({ x: 0, y: 0, width, height }), XStep: width, YStep: height,
         Matrix: place, Resources: content.resources,

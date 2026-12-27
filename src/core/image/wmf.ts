@@ -21,9 +21,15 @@ import { pair, readWmfHeader, records, SET_WINDOW_EXTENT, SET_WINDOW_ORIGIN } fr
 import { COPY } from './rop.ts';
 import { atOnce, type Steps } from './slices.ts';
 
-export const playWmf = (data: Uint8Array, fonts: Fonts, depth = 0): RawPicture => atOnce(wmfSteps(data, fonts, depth));
+interface Alternative {
+  readonly charset: number;
+  readonly labels: readonly string[];
+}
 
-export function* wmfSteps(data: Uint8Array, fonts: Fonts, depth = 0): Steps<RawPicture> {
+export const playWmf = (data: Uint8Array, fonts: Fonts, depth = 0, alternative?: Alternative): RawPicture =>
+  atOnce(wmfSteps(data, fonts, depth, alternative && codePageOf(data, alternative)));
+
+export function* wmfSteps(data: Uint8Array, fonts: Fonts, depth = 0, ansi?: number): Steps<RawPicture> {
   const inner = embedded(data);
   if (inner) return yield* emfSteps(inner, fonts, depth);
 
@@ -37,7 +43,7 @@ export function* wmfSteps(data: Uint8Array, fonts: Fonts, depth = 0): Steps<RawP
     gdi.state.windowOrigin = header.origin;
     gdi.state.windowExtent = header.extent;
   }
-  const slots: Slots = { objects: [], taken: 0 };
+  const slots: Slots = { objects: [], taken: 0, ansi };
   for (const { type, reader } of records(data)) {
     try {
       RECORDS[type]?.(gdi, reader, slots);
@@ -100,6 +106,7 @@ function color(gdi: Gdi, reader: Reader): Rgba {
 interface Region { readonly type: 'region'; readonly rects: readonly (readonly number[])[] }
 interface Slots {
   readonly objects: (Tool | Region | 'unknown' | undefined)[];
+  readonly ansi: number | undefined;
   taken: number;                           // there is no free one before this
 }
 const MOST_OBJECTS = 10_000;               // Windows has no more for a program
@@ -182,6 +189,24 @@ const blt = (stretched: boolean, independent: boolean): Play => (gdi, reader) =>
 // ---- text ----
 
 const OPAQUE = 2, CLIPPED = 4, RIGHT_TO_LEFT = 0x80, WITH_Y = 0x2000;
+
+// Some programs write ANSI in the local Windows code page but mark the font as Latin.
+// Use the system font's code page only when it gives exactly the same sequence of labels
+// as the Unicode recording, including record boundaries. Explicit charsets still win.
+function codePageOf(data: Uint8Array, { charset, labels }: Alternative): number | undefined {
+  let index = 0, count = 0;
+  for (const { type, reader } of records(data)) {
+    if (++count > 4096) return;
+    if (type !== 0x0521 && type !== 0x0a32) continue;
+    const expected = labels[index++];
+    if (!expected || expected.includes('\ufffd') || reader.left < (type === 0x0521 ? 2 : 8)) return;
+    const length = type === 0x0521 ? reader.u16() : reader.skip(4).u16();
+    const skip = type === 0x0a32 && reader.u16() & (OPAQUE | CLIPPED) ? 8 : 0;
+    if (length < expected.length || length > expected.length * 2 || length + skip > reader.left) return;
+    if (decodeBytes(reader.skip(skip).bytes(length), charset).text !== expected) return;
+  }
+  return index === labels.length ? charset : undefined;
+}
 
 function text(gdi: Gdi, reader: Reader): void {
   const length = reader.u16(), bytes = reader.bytes(length);
@@ -318,7 +343,8 @@ const RECORDS: Readonly<Record<number, Play>> = {
     const name = reader.skip(4).bytes(Math.min(32, reader.left)), end = name.indexOf(0);
     // The name of a symbol font is not in symbols.
     const { text: family } = decodeBytes(end < 0 ? name : name.subarray(0, end), charset === 2 ? 0 : charset!);
-    return { type: 'font', family, height, width, angle: angle / 10, bold: weight > 550, italic: !!italic, underline: !!underline, strike: !!strike, charset: charset! };
+    const encoding = charset! <= 1 && slots.ansi ? slots.ansi : charset!;
+    return { type: 'font', family, height, width, angle: angle / 10, bold: weight > 550, italic: !!italic, underline: !!underline, strike: !!strike, charset: encoding };
   }),
   0x00f7: (gdi, reader, slots) => create(slots, () => {
     const colors = reader.skip(2).list(reader.u16(), 4, () => {

@@ -12,16 +12,20 @@ import { sheetCse } from './sheets-cse.ts';
 import { sheetDatabase } from './sheets-database.ts';
 import { sheetDeleted } from './sheets-deleted.ts';
 import { excelFunctions } from './sheets-excel.ts';
+import { sheetGauge } from './sheets-gauge.ts';
 import { sheetHistory } from './sheets-history.ts';
 import { sheetLayout } from './sheets-layout.ts';
 import { sheetObjects } from './sheets-objects.ts';
 import { sheetOdsExcel } from './sheets-ods-excel.ts';
 import { sheetOpenFormula } from './sheets-openformula.ts';
+import { sheetReleases } from './sheets-releases.ts';
 import { sheetStrict } from './sheets-strict.ts';
 import { sheetTypes } from './sheets-types.ts';
+import { sheetUno } from './sheets-uno.ts';
 import { sheetXml } from './sheets-xml.ts';
 import { slides } from './slides.ts';
 import { slideAnchors } from './slides-anchors.ts';
+import { slideApache } from './slides-apache.ts';
 import { slideArchive } from './slides-archive.ts';
 import { slideCharts } from './slides-charts.ts';
 import { slideFields } from './slides-fields.ts';
@@ -33,7 +37,10 @@ import { slideOnline } from './slides-online.ts';
 import { slideOverflow, slidePixels } from './slides-pixels.ts';
 import { slidePlaceholders } from './slides-placeholders.ts';
 import { slideSmartArt } from './slides-smartart.ts';
+import { slideReleases } from './slides-releases.ts';
 import { slideStyle } from './slides-style.ts';
+import { slideMetrics } from './slides-metrics.ts';
+import { slideTables } from './slides-tables.ts';
 import { slideTiming } from './slides-timing.ts';
 import { slideTargets } from './slides-targets.ts';
 import { fitting } from './slides-fitting.ts';
@@ -42,24 +49,28 @@ import { wordArt } from './word-art.ts';
 import { wordBoxes } from './word-boxes.ts';
 import { wordColumns } from './word-columns.ts';
 import { wordControls } from './word-controls.ts';
-import { wordHeaders } from './word-headers.ts';
+import { wordDrawings } from './word-drawings.ts';
 import { wordForms } from './word-forms.ts';
+import { wordHeaders } from './word-headers.ts';
 import { wordLayout } from './word-layout.ts';
 import { wordLegacy } from './word-legacy.ts';
 import { wordNotes } from './word-notes.ts';
+import { wordReferences } from './word-references.ts';
+import { wordReleases } from './word-releases.ts';
 import { wordTableArchive } from './word-table-archive.ts';
 import { wordTables } from './word-tables.ts';
 import { wordUno } from './word-uno.ts';
 import { wordXml } from './word-xml.ts';
 
 export const cases: ReadonlyMap<string, Example<AnyDocument>[]> = Map.groupBy<string, Example<AnyDocument>>(
-  [...word, ...wordArt, ...wordBoxes, ...wordColumns, ...wordControls, ...wordForms, ...wordHeaders,
-    ...wordLayout, ...wordNotes, ...wordLegacy, ...wordTableArchive, ...wordTables, ...wordUno, ...wordXml,
+  [...word, ...wordArt, ...wordBoxes, ...wordColumns, ...wordControls, ...wordDrawings, ...wordForms, ...wordHeaders,
+    ...wordLayout, ...wordNotes, ...wordLegacy, ...wordReferences, ...wordReleases, ...wordTableArchive, ...wordTables, ...wordUno, ...wordXml,
     pieLabels, errorBars, pictures, ...openoffice,
     ...sheets, ...csv, ...addin, ...sheetArchive, ...arrays, ...excelFunctions, ...sheetCse, ...sheetDatabase, ...sheetDeleted,
-    ...sheetHistory, ...sheetLayout, ...sheetObjects, ...sheetOdsExcel, ...sheetStrict, ...sheetTypes, ...sheetXml,
+    ...sheetGauge, ...sheetHistory, ...sheetLayout, ...sheetObjects, ...sheetOdsExcel, ...sheetReleases, ...sheetStrict, ...sheetTypes, ...sheetUno, ...sheetXml,
     ...sheetOpenFormula, ...conversions, ...slides, ...slideAnchors, ...slideArchive, ...slideCharts, ...slideFields, ...slideHistory, ...slidesMore, ...slideSmartArt,
-    ...slideStyle, ...slideTiming, ...slideTargets, ...slideObjects, ...slideOle, ...slideOnline, ...slideOverflow, ...slidePixels,
+    ...slideMetrics, ...slideStyle, ...slideTables, ...slideTiming, ...slideTargets, ...slideApache, ...slideObjects, ...slideOle, ...slideOnline,
+    ...slideOverflow, ...slidePixels, ...slideReleases,
     ...slidePlaceholders, ...fitting],
   (example) => example.file);
 
@@ -74,6 +85,9 @@ const filter = writer + 'writerfilter/filters-test/data/pass/';
 const biff = 'openoffice-org/assets/sc/testdocs/filetype/ms_excel_biff';
 const password: Rejection = { reason: 'password', name: 'DocumentError', message: 'The file is protected with a password' };
 export const rejections = new Map<string, Rejection>([
+  // This 7.2 test uses a .fods name but declares a presentation. Its final table
+  // repeats a quoted name and ends abruptly in the middle of another attribute.
+  ['libreoffice-7.2.7.2/sc/qa/unit/data/fods/SlowValidNewTabName1.fods', damaged('Bad attribute at 45029', 'XmlError')],
   [writer + 'extras/odfimport/data/forcepoint108.fodt', damaged('<text:p> is not closed', 'XmlError')],
   [writer + 'extras/uiwriter/data/ofz18563.docx', damaged('[Content_Types].xml is damaged', 'ZipError')],
   // LibreOffice's filter pass directories include robustness tests. These five contain

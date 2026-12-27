@@ -251,6 +251,10 @@ As data with Office's names and headings, for an interface to show, and a comman
 - [x] Rows are as high as PowerPoint made them, measured in its tables (`tools/drawing/table-rows.ts`): a line is 1.2 times its largest letters whatever its
   fonts. A trace that is missing in files from before 2007, which counted in whole 576ths of an inch, makes no row higher and breaks no line
 - [x] Rows that grow with their text, spanned cells, the part of a style for each cell, borders where two cells meet, diagonals, the background and shadow of the table
+- [x] Where a new cell starts partway along a merged edge, that cell determines the next segment of the border.
+  Checked 40 horizontal and vertical arrangements in PowerPoint 2021, before and after saving.
+- [~] Impress takes the wider border on a shared edge. When a longer merged cell meets several shorter cells
+  with different border colors, Impress can repeat the first color where TenOffice retains the individual colors.
 - [x] The 74 styles that PowerPoint knows without the file saying what they are
 - [x] A table that names no style has PowerPoint's plain grid
 - [~] Three of them (`{638B1855…}`, `{8799B23B…}`, `{AF606853…}`) have been seen in no file, and follow from the others

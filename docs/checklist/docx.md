@@ -179,9 +179,13 @@ Time of the processor on a server that was busy with other work, so rather less 
 ## Drawings (§20, VML)
 
 - [x] Pictures, shapes, groups, canvases, charts, diagrams, objects and ink, in the line and anchored, with wrapping and percent sizes
+- [x] Word 2021 sizes shapes from the opposite inside and outside margins to those used for their horizontal positions.
+  In percentage heights both names use the top margin on odd pages and the bottom on even ones.
 - [x] VML (`w:pict`, `w:object`): shapes, text boxes, groups, WordArt, lines across the column, and their place. Compared with the DrawingML twins that
   many files have beside them
 - [x] VML that has not been changed is written as it was; changed shapes become DrawingML, and changed objects new VML
+- [~] VML text boxes can link to earlier or later boxes by name. Moving a box converts its whole chain to DrawingML.
+  Word 2021 also joins text supplied separately in a continuation. These boxes stay separate here so their text survives conversion.
 - [x] The picture that Word puts beside a chart of the newer kinds (`cx:chart`) for programs that do not know them, until the chart is changed (`standIn`)
 - [-] The copy in VML that Word puts beside each new shape (`mc:Fallback`), for Word 2007 alone: it is read where nothing better is there, but not written
 - [x] ActiveX controls and movies are kept with their picture
@@ -198,6 +202,7 @@ Time of the processor on a server that was busy with other work, so rather less 
   Hebrew, Arabic and Thai have the font, size and weight of Latin text, as in Word 2021; in numbers of lists they do not (measured by its PDFs)
 - [x] Automatic color: white on dark shading, also that of cells
 - [x] Indents of lists between those of the style and the paragraph
+- [x] Turning numbering off (`numId` zero) clears inherited start and first-line indents in points or characters. It keeps the end indent.
 - [x] Text in a shape has the color of the shape's style (`wps:style`) where nothing else gives it one
 - [x] Links in tables of contents and what REF and PAGEREF say do not look like links (`plainLinksOf`), as measured in Word
 - [x] The highlighter in a character style does not count, one in a paragraph style does, as in Word
@@ -222,6 +227,8 @@ Time of the processor on a server that was busy with other work, so rather less 
 - [x] Pages: PAGE, NUMPAGES, SECTION, SECTIONPAGES, PAGEREF, from the layout. A new result looks like the old one, or with CHARFORMAT like the
   field itself, both on the page and when it is written into the document
 - [x] REF with paragraph numbers (`\n`, `\r`, `\w`, `\d`, `\t`) and above/below (`\p`), checked against some 700 references that Word 365 computed
+  and 3,618 results from Word 2021 for mixed lists, punctuation and separators. When refreshed, a reference through a bullet
+  keeps it (`A.○1` in Apache OpenOffice’s `CheckCrossReferences.odt`), while a direct reference to a fixed label uses zeroes for the enclosing levels.
 - [x] NOTEREF, STYLEREF, SEQ, QUOTE, SET, IF, COMPARE, FILLIN, ASK, MERGEFIELD, MERGEREC, MERGESEQ
 - [x] Formulas: operators, functions, cells and ranges of tables, bookmarks, ABOVE, BELOW, LEFT, RIGHT; number formats of the result
 - [x] TOC and tables of figures: from headings, styles, outline levels, TC entries, bookmarks; with pages and links

@@ -9,7 +9,7 @@ import type { Presentation } from '../../src/slides/model.ts';
 import type { Example } from './example.ts';
 import { folder, qa } from './slides-qa.ts';
 
-async function render(doc: Presentation, page: Page, type: string | undefined, width = 100, height = 100) {
+export async function render(doc: Presentation, page: Page, type: string | undefined, width = 100, height = 100) {
   // Only the workers assigned these cases need a canvas. Avoid initializing the
   // Office comparison's font settings before that comparison has chosen them.
   process.env.DISABLE_SYSTEM_FONTS_LOAD = '1';

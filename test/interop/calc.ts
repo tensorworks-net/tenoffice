@@ -5,8 +5,15 @@ import { Calculation } from '../../src/sheets/formula/calculation.ts';
 import type { Cell, Scalar, Workbook } from '../../src/sheets/model.ts';
 import { parseRange } from '../../src/sheets/refs.ts';
 import type { Stage } from './example.ts';
+import { releaseFile, type Fixture } from './history.ts';
 
-export const calcSource = 'https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/functions_test.cxx#L22-L31';
+export function calcSource({ file, collection, source }: Fixture): string | undefined {
+  if (collection === 'Calc function tests')
+    return 'https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/functions_test.cxx#L22-L31';
+  if (!releaseFile(file) || !file.includes('/sc/qa/unit/data/functions/')) return undefined;
+  // In each tagged tree the upstream B3 assertion is in this file, with different line numbers.
+  return source.split('/sc/qa/')[0] + '/sc/qa/unit/functions_test.cxx';
+}
 export interface CalcResult {
   stage: Stage;
   result: Scalar | null;

@@ -359,6 +359,43 @@ test('names of series that would lie on each other are left out', () => {
   expect(shown(many, 200, 150)).toBeLessThan(12);
 });
 
+test('a zero slice of a pie draws the needle and label over a ring on the same scale', () => {
+  const gauge = (value: number | null, blanks: 'gap' | 'zero') => painted({
+    plots: [{ id: 'd', type: 'doughnut', firstAngle: 270, holeSize: 52 }, { id: 'p', type: 'pie', firstAngle: 270 }],
+    series: [
+      series(0, '', data('left', 'Dial', 'right', 'lower'), data(46, value, 54, 100), {
+        plot: 'p', points: { 1: { fill: { type: 'none' }, line: { fill: { type: 'solid', color: { rgb: 'FF00FF' } }, width: 3 } } },
+        labels: { points: { 1: { showCategory: true, position: 'outsideEnd' } } },
+      }),
+      series(1, '', undefined, data(25, 50, 25, 100), { plot: 'd', line: { fill: { type: 'none' } } }),
+    ],
+    axes: [], noAutoTitle: true, plotArea: { fill: { type: 'solid', color: { rgb: '00FFFF' } } }, blanks,
+  }, 210, 165);
+  const needle = (layout: ChartLayout) => [...everyItem(layout.scene)].find((item): item is PathItem => item.type === 'path' && item.stroke?.width === 3);
+  // Excel 2021 PDF, chart 210 by 165 pt. The outside label reserves room in both plots.
+  for (const layout of [gauge(0, 'gap'), gauge(null, 'zero')]) {
+    const line = needle(layout)!;
+    expect(line.path).toEqual([['M', expect.closeTo(97.33, 1), expect.closeTo(21.8, 1)], ['L', 105, 82.5]]);
+    expect(line.fill).toBeUndefined();
+    expect(textsIn(layout)).toContain('Dial');
+    expect(boundsOf(layout, { element: 'plotArea' }).width).toBeCloseTo(122.375);
+    expect(bar(layout, 1, 3).width).toBeCloseTo(122.375);
+  }
+  const missing = gauge(null, 'gap');
+  expect(needle(missing)).toBeUndefined();
+  expect(textsIn(missing)).not.toContain('Dial');
+});
+
+test('a pie paints the gradient of the plot area in the square behind its slices', () => {
+  const stops = [{ at: 0, color: { rgb: 'FFFFFF' } }, { at: 1, color: { rgb: 'FFFF00' } }];
+  const layout = painted(chart({ type: 'pie' }, [series(0, '', NAMES, data(1, 2, 3))], {
+    axes: [], noAutoTitle: true, plotArea: { fill: { type: 'gradient', angle: 0, stops } },
+  }), 210, 165);
+  expect(boundsOf(layout, { element: 'plotArea' })).toEqual({ x: 33.5, y: 11, width: 143, height: 143 });
+  const gradients = [...everyItem(layout.scene)].flatMap((item) => item.type === 'path' && item.fill?.type === 'linear' ? [[item.fill.from[0], item.fill.to[0]]] : []);
+  expect(gradients).toEqual([[33.5, 176.5]]);
+});
+
 test('labels outside of a pie stay clear of the title, also beside a second pie', () => {
   for (const type of ['pie', 'ofPie'] as const) {
     const labels: DataLabels = { showValue: true, showCategory: true, separator: '\n', position: 'outsideEnd' };

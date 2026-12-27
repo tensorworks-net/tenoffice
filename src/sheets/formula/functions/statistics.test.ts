@@ -5,6 +5,14 @@ const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => exp
 
 const column = (letter: string, values: readonly (number | string | boolean)[]) => Object.fromEntries(values.map((value, i) => [`${letter}${i + 1}`, value]));
 
+test('A functions count text in references, but only AVERAGEA counts text in arrays', () => check({
+  'AVERAGEA({1,"hi",FALSE,TRUE,3})': 4 / 3, 'AVERAGEA({"3","7"})': 0, 'AVERAGEA(A1,4)': 2,
+  'MAXA({-1,"abc"})': -1, 'MINA({2,"abc"})': 2, 'MAXA(-1,A1)': 0, 'MINA(2,A1)': 0,
+  'STDEVPA(A1,{1,"one";2,"two";3,"three"})': Math.sqrt(1.25),
+  'STDEVA({1,"hi",TRUE,3})': Math.sqrt(2), 'VARA({1,"hi",TRUE,3})': 2, 'VARPA({1,"hi",TRUE,3})': 1,
+  'STDEVPA({"2","3"})': '#DIV/0!', 'VARPA({1,TRUE;2,FALSE;3,TRUE})': 2 / 3,
+}, { A1: 'apple' }));
+
 test('averages and spreads', () => check({
   'AVERAGE(A1:A7)': 5, 'AVERAGEA(A1:A7)': 26 / 7, 'AVERAGE(B1)': '#DIV/0!', 'COUNT(A1:A7,"3",TRUE)': 7, 'COUNTA(A1:A9)': 7, 'MAX(A1:A7)': 10, 'MIN(B1)': 0, 'MAXA(A7,-1)': 1, 'MEDIAN(1,2,3,4,5,6)': 3.5, 'MODE({5.6,4,4,3,2,4})': 4, 'MODE({1,2})': '#N/A', 'AVERAGEA({1;2;4;"Text";TRUE})': 1.75,
   'MODE(1,"1",2,3)': '#N/A', 'MODE.MULT({1;2;2;1;3})': [[1], [2]], 'GEOMEAN({4,5,8,7,11,4,3})': 5.476986969656962, 'HARMEAN({4,5,8,7,11,4,3})': 5.028375962061728, 'TRIMMEAN({4,5,6,7,2,3,4,5,1,2,3},0.2)': 34 / 9, 'AVEDEV({4,5,6,7,5,4,3})': 1.0204081632653061,

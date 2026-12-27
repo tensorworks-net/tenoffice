@@ -236,8 +236,9 @@ function readLinks(list: readonly OleRecord[], context: TextContext): { readonly
 // ---- the ruler ----
 
 const WIDEST = 13824;                      // the 24 inches that nothing on a slide is wider than
-// PowerPoint itself writes nonsense for levels that a text has not got.
-const indentIn = (reader: Reader): number | undefined => { const value = reader.i16(); return value < 0 || value > WIDEST ? undefined : value; };
+// PowerPoint writes out-of-range values for unused levels. The first line can start
+// before the text frame when the hanging indent exceeds the margin (MS-PPT 2.2.15).
+const indentIn = (reader: Reader, minimum = 0): number | undefined => { const value = reader.i16(); return value < minimum || value > WIDEST ? undefined : value; };
 
 export type Ruler = readonly PptParagraph[]; // by level
 
@@ -251,7 +252,7 @@ function readRuler(list: readonly OleRecord[], type: number = T.TextRuler): Rule
     if (mask & 1) common = { defaultTabSize: points(reader.i16()) };
     if (mask & 4) common = { ...common, tabs: readTabs(reader) };
     for (let level = 0; level < LEVELS; level++) {
-      const margin = mask & (8 << level) ? indentIn(reader) : undefined, first = mask & (0x100 << level) ? indentIn(reader) : undefined;
+      const margin = mask & (8 << level) ? indentIn(reader) : undefined, first = mask & (0x100 << level) ? indentIn(reader, -WIDEST) : undefined;
       levels.push({ props: common, ...(margin !== undefined && { margin }), ...(first !== undefined && { first }) });
     }
   });

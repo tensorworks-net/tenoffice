@@ -679,6 +679,16 @@ test('the old records of a formula look like the formula: bold, and of its size'
   expect(old.text!.blocks).toMatchObject([{ content: [{ text: 'x+1', props: { bold: true, size: 30 } }] }]);
 });
 
+test('the binary ruler retains a hanging indent wider than the left margin', async () => {
+  const text = richText([paragraph('Hanging bullet', {
+    bullet: { type: 'character', text: '•' }, indentStart: 27, indentFirst: -42.5,
+  })]);
+  const doc = withSlide({ shapes: [box('2', { text })] });
+  const old = (await oldRecords(doc)).slides[0]!.shapes[0] as Shape;
+  expect(old.listStyle?.levels[0]?.paragraph).toMatchObject({ indentStart: 27, indentFirst: -42.5 });
+  await back(doc);
+});
+
 test('of paragraphs with indents and tabs of their own, older versions get those of most of them, and the tabs that are used', async () => {
   const text = richText([
     paragraph('Heading', { tabs: [{ at: 300 }] }), paragraph('one', { indentStart: 27, indentFirst: -27 }), paragraph('two\t2', { indentStart: 27, indentFirst: -27, tabs: [{ at: 100 }] }),

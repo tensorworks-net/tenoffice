@@ -45,6 +45,11 @@ export function parseInstruction(text: string, nested: Nested = (_, result) => r
 export const fieldName = (instruction: string): string => /^\s*([^\s\\"]+)/.exec(instruction)?.[1]?.toUpperCase() ?? '';
 export const namesIn = (instruction: string): string[] => [...instruction.matchAll(/(?:^|\x13)\s*(=|[^\s\\"\x13-\x15]+)/g)].map(([, name = '']) => name.toUpperCase());
 
+// A QUOTE around style references, e.g. a chapter number and name, needs the page when used in a header.
+export const quotesStyle = (instruction: string): boolean => /\x13\s*STYLEREF\b/i.test(instruction);
+export const quotedText = ({ arguments: own }: Instruction): string =>
+  own.map((text) => (/^(?:0x[\da-f]{1,4}|\d{1,3})$/i.test(text) ? String.fromCharCode(Number(text)) : text)).join(' ');
+
 function sort(name: string, all: readonly Token[]): Pick<Instruction, 'arguments' | 'switches' | 'inOrder' | 'formats'> {
   const own: string[] = [], switches = new Map<string, string>(), inOrder: [string, string][] = [], formats: string[] = [];
   for (let i = 0; i < all.length; i++) {

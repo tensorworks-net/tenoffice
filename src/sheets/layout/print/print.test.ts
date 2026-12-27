@@ -22,6 +22,20 @@ const print = (sheet: SheetInput, rest: Partial<Omit<Workbook, 'sheets'>> = {}, 
   [...pages(workbookOf({ ...sheet, page: { ...PAPER, ...sheet.page } }, rest), { ...environment, ...(paper && { paper }), now: new Date(2026, 0, 2) })];
 const rowsOf = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`A${i + 1}`, i + 1]));
 
+test('a substitute for Symbol keeps the narrow spaces in the Excel printout', () => {
+  const font = { font: { latin: 'Symbol' }, size: 10 }, fonts = { ...environment.fonts, resolve: () => 'OpenSymbol' };
+  const cells = { A1: { value: 'z       b-        g          h', format: { font } } };
+  for (const scale of [1, 0.99]) {
+    const book = workbookOf({ cells, columns: { A: { width: 40 } }, page: { scale } });
+    const [page] = pages(book, { ...environment, fonts, paper: { ...SCREEN, printer: 1 } });
+    const words = textsIn(page!.scene).filter(({ text }) => text.trim());
+    expect(words.map(({ text }) => text)).toEqual(['ζ', 'β−', 'γ', 'η']);
+    // Measured in Excel 2021 PDFs at both print scales.
+    const positions = [74.52, 97.119, 128.453, 157.646];
+    for (const [i, { x }] of words.entries()) expect(Math.abs(x - words[0]!.x - (positions[i]! - positions[0]!))).toBeLessThan(0.25);
+  }
+});
+
 test('lines are filled into pages', () => {
   const axis = axisOf(100, 10, [[3, 1, 50], [5, 2, 0]]);
   expect([...breakAxis(axis, 0, 9, 50)].map(({ from, to }) => [from, to])).toEqual([[0, 2], [3, 3], [4, 9]]);
@@ -304,6 +318,41 @@ test('nothing of the next page is on this one but what leans into it, and a line
   expect(line!.clip!.x).toBeLessThan(0);
 });
 
+test('Excel prints a border on its own side of a page break', () => {
+  // At the C/D and 4/5 breaks Excel 2021 prints red and green on page one, then
+  // magenta on page two and blue on page three. No line appears twice.
+  const lined = (side: string, rgb: string) => ({ format: { borders: { [side]: { style: 'thick' as const, color: { rgb } } } } });
+  const cells = { A1: 'start', C1: lined('right', 'FF0000'), D2: lined('left', '0000FF'), A4: lined('bottom', '00FF00'), B5: lined('top', 'FF00FF'), F6: 'end' };
+  const rows = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [i + 1, { height: 24, custom: true }]));
+  for (const page of [{}, { columnBreaks: [3], rowBreaks: [4] }]) {
+    const printed = print({ cells, rows, page }, {}, { ...SCREEN, printer: 1 });
+    const borders = printed.map(({ scene }) => leaves(scene).filter((item) => item.type === 'path' && item.stroke).length);
+    expect(borders).toEqual([2, 1, 1, 0]);
+  }
+});
+
+test('Excel packs cell patterns into eight printer dots at every scale', () => {
+  // Foreground dots per 8 × 8 tile, measured in Excel 2021 PDFs at 50% and 100%.
+  const patterns = ['gray0625', 'gray125', 'lightGray', 'mediumGray', 'darkGray', 'darkDown', 'lightHorizontal'] as const;
+  const cells = Object.fromEntries(patterns.map((pattern, i) => [`A${i + 1}`, {
+    format: { fill: { type: 'pattern' as const, pattern, color: { rgb: 'FF0000' }, background: { rgb: '0000FF' } } },
+  }]));
+  const patternsOn = (scale: number, paper: Paper) => {
+    const [page] = print({ cells, page: { scale, height: 300 } }, {}, paper);
+    return leaves(page!.scene).flatMap((item) => item.type === 'path' && item.fill?.type === 'pattern' ? [item.fill] : []);
+  };
+  for (const scale of [0.5, 1]) {
+    const fills = patternsOn(scale, { ...SCREEN, printer: 1 });
+    expect(fills.map(({ width, height }) => [width * scale, height * scale])).toEqual(patterns.map(() => [0.96, 0.96]));
+    expect(fills.map(({ bitmap }) => bitmap!.data.filter((red, i) => i % 4 === 0 && red === 255).length)).toEqual([2, 4, 8, 16, 32, 32, 16]);
+    expect([...fills[3]!.bitmap!.data.slice(0, 8)]).toEqual([255, 0, 0, 255, 0, 0, 255, 255]);
+  }
+  const gray = patternsOn(1, SCREEN)[3]!;
+  expect([gray.width, gray.height, gray.bitmap]).toEqual([6, 6, undefined]);
+  const dots = gray.tile[1]!;
+  expect(dots.type === 'path' && dots.path.filter(([op]) => op === 'M').length).toBe(32);
+});
+
 test('a macro sheet is printed as a worksheet is, with its formulas', () => {
   expect(print({ type: 'macro', cells: { A1: { value: 3, formula: '1+2' } }, view: { formulas: true } }).map(({ scene }) => wordsIn(scene).join())).toEqual(['=1+2']);
 });
@@ -364,6 +413,43 @@ test('drawings are printed wherever they are, also where there are no cells', ()
   expect(print(at(20, 20))).toHaveLength(1);
   expect(print({ ...at(20, 120), cells: { A1: 1 } }).map(({ scene }) => scene.length > 0)).toEqual([true, true]);
   expect(print({ ...at(20, 20), view: { rtl: true } })[0]!.scene).not.toEqual([]);
+});
+
+test('Excel clips a drawing across pages at the outside of the grid lines', () => {
+  // A rectangle from A1 across four pages of Letter, with breaks at D and row 7.
+  // Positions and clip sizes from the paths of three PDFs produced by Excel 2021.
+  const drawing = { id: '1', type: 'shape', geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: 'FF0000' } } } as const;
+  const anchor = { from: { cell: 'A1', dx: 0, dy: 0 }, to: { cell: 'G13', dx: 0, dy: 0 } };
+  const defaults = { rowHeight: 24, columnWidth: 117 / 7, custom: true };
+  const margins = { ...MARGINS, left: 72, top: 72, right: 72, bottom: 72 };
+  const paper = { rows: 103 * (72 / 600) / 12.75, columns: 1, printer: 1 };
+  for (const [scale, width, height] of [[1, 277.8, 140.64], [0.9, 250.08, 126.96], [0.5, 139.56, 70.8]] as const) {
+    const page = { width: 612, height: 792, margins, scale, columnBreaks: [3], rowBreaks: [6] };
+    const all = print({ defaults, page, drawings: [{ anchor, drawing }] }, {}, paper);
+    expect(all).toHaveLength(4);
+    const shape = leaves(all[0]!.scene).find((item) => item.type === 'path' && item.fill)!;
+    expect(shape.matrix[4]).toBeCloseTo(72.24);
+    expect(shape.matrix[5]).toBeCloseTo(72.12);
+    expect(shape.clip!.x).toBe(0);
+    expect(shape.clip!.y).toBe(0);
+    expect(shape.clip!.width * scale).toBeCloseTo(width);
+    expect(shape.clip!.height * scale).toBeCloseTo(height);
+  }
+});
+
+test('a vertical line reaches the next printed page only when its outline does', () => {
+  // Excel 2021, 0.75 screen points short of D1. The 1.5 pt line ends just short of
+  // the break when printed, while 4.5 pt is thick enough to cross it.
+  const anchor = { from: { cell: 'C1', dx: 87, dy: 4 }, to: { cell: 'C2', dx: 87, dy: 4 } };
+  const defaults = { columnWidth: 117 / 7 }, page = { width: 612, height: 792, columnBreaks: [3] };
+  const at = (width: number) => {
+    const line = { fill: { type: 'solid', color: { rgb: 'FF0000' } }, width } as const;
+    const drawing = { id: '1', type: 'shape', geometry: { preset: 'line' }, line } as const;
+    const printed = print({ cells: { A1: 'A', D1: 'D' }, defaults, page, drawings: [{ anchor, drawing }] }, {}, { ...SCREEN, printer: 1 });
+    return printed.map(({ scene }) => leaves(scene).some((item) => item.type === 'path' && item.stroke));
+  };
+  expect(at(1.5)).toEqual([true, false]);
+  expect(at(4.5)).toEqual([true, true]);
 });
 
 test('the first page is there before the rows of the others are measured, and without the number of pages if that may come later', () => {

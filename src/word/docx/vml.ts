@@ -12,6 +12,7 @@ import { isParagraph, LINE_BREAK, plainText } from '../../core/text/text.ts';
 import type { Anchor, AnchorPosition, InlineDrawing } from '../model.ts';
 import { drawingsIn } from '../walk.ts';
 import { words } from './codec.ts';
+import type { Outline } from './outline.ts';
 import { digest, isUnchanged } from './unchanged.ts';
 import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './context.ts';
 
@@ -50,10 +51,10 @@ export class PictReader {
   readonly #reader: VmlReader;
 
   // One for each part.
-  constructor(context: ReadContext, types: ReadonlyMap<string, XmlElement>) {
+  constructor(context: ReadContext, { shapeTypes: types, textBoxes }: Outline) {
     this.#context = context;
     this.#types = types;
-    this.#reader = new VmlReader(context);
+    this.#reader = new VmlReader(context, textBoxes);
     if (context.stories.has(context.source)) {
       let known = watermarks.get(context.stories);
       if (!known) watermarks.set(context.stories, (known = new Map()));
@@ -164,9 +165,11 @@ export const isTextPath = (embed: InlineDrawing): boolean => embed.drawing.type 
   && !embed.alternative && !!embed.vml && embed.vml.xml.includes('<v:textpath') && !embed.vml.xml.includes('<w:txbxContent') && isUnchanged(embed, embed.vml);
 
 // Undefined for what is to be written as DrawingML. `number` gives those of the objects in a part, from 1.
-export function writePict(embed: InlineDrawing, number: () => number, context: WriteContext): XmlElement | undefined {
+export function writePict(embed: InlineDrawing, number: () => number, context: WriteContext, changedFlows: ReadonlySet<string>): XmlElement | undefined {
   const { drawing, anchor, margin, rule, vml } = embed;
   if (vml && isUnchanged(embed, vml)) {
+    // VML names the next box, DrawingML numbers all boxes in a chain. Upgrade them together.
+    if (changedFlows.size && [...drawingsIn(drawing)].some((shape) => shape.type === 'shape' && shape.textFlow && changedFlows.has(shape.textFlow.id))) return undefined;
     const [kept] = restoreRaw(vml.xml, context);
     if (isElement(kept)) return withTexts(kept, textsIn(drawing), context);
   }

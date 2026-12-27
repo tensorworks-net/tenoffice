@@ -3,6 +3,26 @@ import { type Cases, results } from '../testing.ts';
 
 const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => expect(await results(cases, cells)).toEqual(cases);
 
+test('complex components have an extra decimal place and keep 15 significant digits with large exponents', () => check({
+  '1e-19&""': '1E-19', '1e20&""': '1E+20',
+  'COMPLEX(1e-19,1e20)': '0.0000000000000000001+100000000000000000000i',
+  'COMPLEX(1e-20,-1e21,"j")': '1E-20-1E+21j',
+  'COMPLEX(1.23456789012345e-5,1.23456789012345e-6)': '0.0000123456789012345+1.23456789012345E-06i',
+  'COMPLEX(1.23456789012345e99,-1.23456789012345e-100)': '1.23456789012345E+99-1.23456789012345E-100i',
+  'IMCSC("-5+12i")': '0.0000117836687482814-3.48576140783804E-06i',
+  'IMSEC("-5+12i")': '3.48576140854289E-06+0.0000117836687488848i',
+}));
+
+test('IMDIV follows Excel for either larger component, exact cancellation and extreme magnitudes', () => check({
+  'IMDIV("-1.75i","7+3i")': '-0.0905172413793104-0.211206896551724i',
+  'IMDIV("-5+12i","-8+19i")': '0.630588235294118-0.00235294117647058i',
+  'IMDIV("3+4i","-4+3i")': '-i', 'IMDIV("6-10i","3-5i")': '2',
+  'IMDIV("8e307+8e307i","8e307+8e307i")': '1',
+  'IMDIV("1e308+1e308i","1e308+1e308i")': '#NUM!',
+  'IMDIV("1e-300+1e-300i","5e-301+5e-301i")': '2',
+  'IMDIV("2e-200+3e-200i","2e-200-3e-200i")': '-0.384615384615385+0.923076923076923i',
+}));
+
 test('IMPOWER reads the complex number before the exponent', () => check({
   'IMPOWER("abc",)': '#NUM!', 'IMPOWER("abc",1/0)': '#NUM!', 'IMPOWER("2+i",)': '#N/A', 'IMPOWER(1,1/0)': '#DIV/0!',
 }));

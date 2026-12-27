@@ -250,14 +250,15 @@ const mostLines = (text: string, look: Look, { fonts }: Looks, room: number): nu
   return width <= room && !breaks ? 1 : Math.floor((2 * width) / room) + 1 + 2 * breaks;
 };
 
-function onScreen({ look, value }: CellView, width: number, looks: Looks) {
+function onScreen(cell: CellView, width: number, looks: Looks) {
+  const { look, value } = cell;
   return look.wrap && look.rotation === 0 && isWord(value) && looks.rules.measuresAgain === 'elsewhere' && look.room.longer === undefined
-    ? wrappingRoom(width, looks.digit, looks.fonts, look.font, value) : undefined;
+    ? wrappingRoom(width, looks.digit, looks.fonts, look.font, value, look.indent && sideOf(cell) === 'center' ? 0 : look.indent) : undefined;
 }
 
 // Where the file already gives a multiline height, correct it only with measured line breaks.
 export function measuredHeight(cell: CellView, width: number, looks: Looks): number {
-  if (richOf(cell) || cell.sounds || cell.look.indent) return 0;
+  if (richOf(cell) || cell.sounds) return 0;
   const screen = onScreen(cell, width, looks);
   return screen?.exact && screen.lines ? looks.rules.several(screen.lines * cell.look.line.height, cell.look.room) : 0;
 }
@@ -274,9 +275,9 @@ export function neededHeight(cell: CellView, width: number, looks: Looks, option
   if (isLine) return single;
   const screen = isPlain ? onScreen(cell, width, looks) : undefined;
   const side = sideOf(cell), indent = side === 'center' ? 0 : look.indent, room = Math.max(1, (screen?.room ?? width - around.before - around.after) - indent);
-  const lines = indent ? 1 : screen?.lines ?? 1;
+  const lines = screen?.lines ?? 1;
   const least = lines > 1 ? rules.several(lines * look.line.height, around) : single;
-  if (!indent && screen?.exact) return least;
+  if (screen?.exact) return least;
   if (rotation === 'stacked') {
     return rules.several(stackedText(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).height, around);
   }

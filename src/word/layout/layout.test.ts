@@ -212,6 +212,38 @@ test('a header repeats the heading of the page, or the one before, also after th
   expect(quoted(layout.update(edited).finish())).toEqual(['One', 'New', 'New', 'Three']);
 });
 
+test('a header repeats the full, plain or single-level number of the first or last heading', () => {
+  const heading = (text: string) => paragraph(text, { style: 'H', list: { id: 'a', level: 1 } });
+  const codes = ['n', 'r', 'w', 's', 'w \\t', 'l \\w', 'l \\n', 'l \\w \\t'];
+  const headers = { h: richText([paragraph(codes.flatMap((code) => [...field('STYLEREF 2 \\' + code, 'old'), run('|')]))]) };
+  const document = wordDocument([paragraph('top', { list: { id: 'a', level: 0 } }), heading('first'), heading('last')], {
+    headers, section: { width: 520, headers: { default: 'h' } }, styles: { H: { type: 'paragraph', name: 'heading 2' } },
+    lists: { a: { definition: 'a' } }, listDefinitions: { a: { levels: [
+      { start: 1, format: 'decimal', text: 'Chapter %1.' }, { start: 1, format: 'lowerLetter', text: '(%2)' },
+    ] } },
+  });
+  const shown = (layout: WordLayout) => linesOf(layout.pages[0]!.header!.content)[0]!.split(' ').slice(1).join(' ');
+  const layout = lay(document);
+  // From Word 2021's PDF. Updating fields alone returns the first number even for \l.
+  expect(shown(layout)).toBe('(a)|Chapter 1(a)|Chapter 1(a)|a|1(a)|Chapter 1(b)|(b)|1(b)|');
+  expect(shown(layout.update(replaced(document, (blocks) => blocks.push(heading('later')))).finish()))
+    .toBe('(a)|Chapter 1(a)|Chapter 1(a)|a|1(a)|Chapter 1(c)|(c)|1(c)|');
+});
+
+test('a chapter quoted in a header uses the current heading, keeping the cache for unsupported inner fields', () => {
+  const heading = (text: string) => paragraph(text, { style: 'H', list: { id: 'a', level: 0 }, pageBreakBefore: true });
+  const headers = { h: richText([paragraph([
+    ...field('QUOTE "\x13 STYLEREF 1 \\n \x14\x15 \x13 STYLEREF 1 \x14\x15"', 'old'), run('|'),
+    ...field('QUOTE "\x13 STYLEREF 1 \x14\x15 \x13 UNAVAILABLE \x14\x15"', 'cache'),
+  ])]) };
+  const document = wordDocument([heading('Alpha'), heading('Beta')], {
+    headers, section: { headers: { default: 'h' } }, styles: { H: { type: 'paragraph', name: 'heading 1' } },
+    lists: { a: { definition: 'a' } }, listDefinitions: { a: { levels: [{ start: 1, format: 'upperRoman', text: 'Part %1:' }] } },
+  });
+  expect(lay(document).pages.map((page) => linesOf(page.header!.content)[0]!.split(' ').slice(1).join(' ')))
+    .toEqual(['Part I: Alpha|cache', 'Part II: Beta|cache']);
+});
+
 test('page numbers with the number of the chapter, also after chapters have moved', () => {
   const styles = { H: { type: 'paragraph', name: 'heading 1' } } as const, listed = { list: { id: '1', level: 0 }, style: 'H',
     pageBreakBefore: true };

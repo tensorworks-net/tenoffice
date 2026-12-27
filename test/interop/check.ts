@@ -8,8 +8,9 @@ import type { Page } from '../../src/core/paint/scene.ts';
 import { targets, type Fixture, type OfficeReference } from './history.ts';
 import type { Stage } from './example.ts';
 import { cases, rejections } from './cases.ts';
-import { aggregate, type CalcResult } from './calc.ts';
+import { aggregate, calcSource, type CalcResult } from './calc.ts';
 import { differences, type Difference } from './compare.ts';
+import { permitsVba, projects } from './projects.ts';
 
 export interface Task {
   readonly root: string;
@@ -52,7 +53,7 @@ export async function run({ root, fixture, copy, reference, output }: Task): Pro
     stage, what: error instanceof DocumentError ? error.reason : 'error', detail: message(error),
   });
   const check = async (doc: AnyDocument, stage: Stage) => {
-    if (fixture.collection === 'Calc function tests' && doc.kind === 'sheets') {
+    if (calcSource(fixture) && doc.kind === 'sheets') {
       try { (result.calc ??= []).push(await aggregate(doc, stage)); }
       catch (error) { fail('Calc B3 on ' + stage, error); }
     }
@@ -118,6 +119,8 @@ export async function run({ root, fixture, copy, reference, output }: Task): Pro
       if (reopened.kind !== app) throw Error('Reopened as ' + reopened.kind);
       result.saved.push(target);
       stage = 'compare ' + target;
+      if (format === target && permitsVba(target) && projects(data).join() !== projects(bytes).join())
+        result.problems.push({ stage, what: 'VBA', detail: 'Embedded project or signature bytes changed' });
       for (const difference of differences(original, reopened, target)) result.problems.push({ stage, ...difference });
       await check(reopened, i === 0 ? 'saved' : 'office');
     } catch (error) { fail(stage, error); }

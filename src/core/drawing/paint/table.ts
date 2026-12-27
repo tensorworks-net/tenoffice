@@ -3,7 +3,7 @@ import type { DrawingTable, DrawingTableCell, DrawingTableStyle, Frame, TableFra
 import { equal } from '../../equal.ts';
 import { cellTag, rowTag, tableTag } from '../../paint/tags.ts';
 import { rectPath, translation, type Effect, type GroupItem, type Item, type Rect, type Scene, type Tag } from '../../paint/scene.ts';
-import { cellLook, cellText, styleOf, type Border, type CellLook } from './cell-look.ts';
+import { cellLook, cellText, continues, fromStyle, styleOf, type Border, type CellLook } from './cell-look.ts';
 import { innerEffects, outerEffects } from './effects.ts';
 import type { DrawingEnvironment, PaintEnvironment, TextOwner } from './environment.ts';
 import { fillItem } from './fill.ts';
@@ -177,7 +177,8 @@ function effectsOf({ effects: own }: DrawingTable, { background = {} }: DrawingT
 }
 
 // Between two cells there is one line. Lines that go on over several cells are drawn in one, for the sake of dashes.
-function borderItems({ rtl }: DrawingTable, { columns, rows, cells }: TableLayout, looks: readonly CellLook[]): Item[] {
+function borderItems(table: DrawingTable, { columns, rows, cells }: TableLayout, looks: readonly CellLook[]): Item[] {
+  const { rtl } = table;
   const total = columns.at(-1)!, acrossAt = (column: number): number => (rtl ? total - columns[column]! : columns[column]!);
   const horizontal = new Map<string, Border>(), vertical = new Map<string, Border>(), items: Item[] = [];
   const put = (lines: Map<string, Border>, key: string, border: Border | undefined): void => {
@@ -187,8 +188,21 @@ function borderItems({ rtl }: DrawingTable, { columns, rows, cells }: TableLayou
     const { borders } = looks[i]!, lastRow = rows.findIndex((edge, at) => at > row && Math.abs(edge - rows[row]! - box.height) < 1e-6);
     const lastColumn = columns.findIndex((edge, at) => at > column && Math.abs(edge - columns[column]! - box.width) < 1e-6);
     const [bottom, right] = [lastRow < 0 ? row + 1 : lastRow, lastColumn < 0 ? column + 1 : lastColumn];
-    for (let c = column; c < right; c++) { put(horizontal, `${row}:${c}`, borders.top); put(horizontal, `${bottom}:${c}`, borders.bottom); }
-    for (let r = row; r < bottom; r++) { put(vertical, `${column}:${r}`, borders.left); put(vertical, `${right}:${r}`, borders.right); }
+    // When a new cell begins on the opposite side, it takes over the line.
+    // The style continues across the entire edge, even where an explicit line ends.
+    let { top, bottom: below, left, right: beside } = borders;
+    for (let c = column; c < right; c++) {
+      if (c > column && row && !continues(table, row - 1, c, 'across')) top = fromStyle(top);
+      if (c > column && bottom < table.rows.length && !continues(table, bottom, c, 'across')) below = fromStyle(below);
+      put(horizontal, `${row}:${c}`, top);
+      put(horizontal, `${bottom}:${c}`, below);
+    }
+    for (let r = row; r < bottom; r++) {
+      if (r > row && column && !continues(table, r, column - 1, 'down')) left = fromStyle(left);
+      if (r > row && right < table.columns.length && !continues(table, r, right, 'down')) beside = fromStyle(beside);
+      put(vertical, `${column}:${r}`, left);
+      put(vertical, `${right}:${r}`, beside);
+    }
     const { x, y, width, height } = box;
     for (const [border, from, to] of [[borders.diagonalDown, y, y + height], [borders.diagonalUp, y + height, y]] as const) {
       if (border) items.push(...lineItems([[['M', x, from], ['L', x + width, to]]], border.value, border.environment, box));

@@ -3,6 +3,7 @@
 // data, so tests can look at it, and it can be made in a worker and drawn elsewhere.
 import type { AccessNode } from '../access/tree.ts';
 import type { Rgba } from '../color.ts';
+import type { Raster } from '../image/raster.ts';
 
 export type Scene = readonly Item[];
 export type Item = TextItem | PathItem | ImageItem | GroupItem;
@@ -88,6 +89,7 @@ export type GradientPaint =
 export interface PatternPaint {
   readonly type: 'pattern';
   readonly tile: Scene;
+  readonly bitmap?: Raster;    // the same tile as pixels, to preserve a printer's dots in PDF
   readonly width: number;
   readonly height: number;
   readonly transform?: Matrix; // places the first tile; default at the origin

@@ -66,10 +66,17 @@ const WRITERS: Readonly<Record<string, Writer>> = {
   USERNAME: (_, __, { locked }) => ['text:author-name', { 'text:fixed': locked ? 'true' : undefined }], USERINITIALS: (_, __, { locked }) => ['text:author-initials', { 'text:fixed': locked ? 'true' : undefined }],
   FILENAME: ({ switches }, _, { locked }) => ['text:file-name', { 'text:display': switches.has('p') ? 'full' : 'name-and-extension', 'text:fixed': locked ? 'true' : undefined }],
   STYLEREF: ({ arguments: [style = ''], switches }, { shared: { names, document } }) => {
-    const level = integer(style) ?? integer(/^heading (\d)$/i.exec(style)?.[1]), number = switches.has('n') || switches.has('r') || switches.has('w');
-    if (level !== undefined && level > 0 && level < 10 && !switches.has('p')) return ['text:chapter', { 'text:display': number ? (switches.has('t') ? 'plain-number' : 'number') : 'name', 'text:outline-level': level }];
-    const id = Object.keys(document.styles).find((one) => entryOf(document.styles, one)!.name.toLowerCase() === style.toLowerCase()), name = names.of('paragraph', id) ?? names.of('character', id);
-    return name === undefined || number ? undefined : ['loext:style-ref', { 'loext:style-name': entryOf(document.styles, id!)!.name }];
+    const level = integer(style) ?? integer(/^heading (\d)$/i.exec(style)?.[1]), heading = level !== undefined && level > 0 && level < 10;
+    if (heading && !['p', 'l', 'w', 'r', 't'].some((flag) => switches.has(flag))) return ['text:chapter', {
+      'text:display': switches.has('s') ? 'plain-number' : switches.has('n') ? 'number' : 'name', 'text:outline-level': level,
+    }];
+    const wanted = heading ? 'heading ' + level : style.toLowerCase();
+    const id = Object.keys(document.styles).find((one) => entryOf(document.styles, one)!.name.toLowerCase() === wanted);
+    if (id === undefined || switches.has('s')) return undefined;
+    return ['loext:style-ref', {
+      'text:ref-name': names.shown(id), 'text:reference-format': REFERENCES.find(([letter]) => switches.has(letter))?.[1] ?? 'text',
+      'loext:reference-from-bottom': switches.has('l') ? 'true' : undefined, 'loext:reference-hide-non-numerical': switches.has('t') ? 'true' : undefined,
+    }];
   },
   DOCPROPERTY: (instruction, ...rest) => {
     const { arguments: [name = ''] } = instruction, same = entryOf(PROPERTIES, name.toLowerCase());

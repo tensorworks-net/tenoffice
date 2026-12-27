@@ -9,6 +9,7 @@ import { child, elements } from '../../src/core/package/xml.ts';
 import { embedded, paragraph, richText, run } from '../../src/core/text/text.ts';
 import { emu } from '../../src/core/units.ts';
 import { createWorkbook, write as writeWorkbook } from '../../src/sheets/index.ts';
+import { cell, table } from '../../src/slides/content.ts';
 import { createPresentation, read, write, type Frame, type Presentation, type Shape } from '../../src/slides/index.ts';
 
 const files: string[] = [];
@@ -39,6 +40,48 @@ const scatter: Presentation = { ...blank, slides: [{ ...first, shapes: [{
 }] }] };
 await sample('scatter-direct', scatter);
 await sample('scatter-odp', await throughOdp(scatter));
+// Two nested boxes with unused room. PowerPoint fits the PPT groups to their contents.
+const corner = (id: string): Shape => ({ ...rect(id), frame: { x: 0, y: 0, width: 30, height: 12 } });
+const nested: Presentation = { ...blank, slides: [{ ...first, shapes: [{
+  type: 'group', id: '2', frame: { x: 140, y: 190, width: 600, height: 125 },
+  inner: { x: 0, y: 0, width: 280, height: 180 }, children: [corner('3'), {
+    type: 'group', id: '4', frame: { x: 40, y: 20, width: 170, height: 140, rotation: 60, flipH: true },
+    inner: { x: 0, y: 0, width: 250, height: 175 }, children: [corner('5'), {
+      ...rect('6'), textBox: true, frame: { x: 120, y: 80, width: 57, height: 32 },
+      body: { insetLeft: 8, insetTop: 4, insetRight: 2, insetBottom: 2, anchor: 'top', fit: { type: 'none' }, wrap: false },
+      text: richText([paragraph([run('Office', { font: { latin: 'Arial' }, size: 18 })])]),
+    }],
+  }],
+}] }] };
+for (const format of ['ppt', 'pptx'] as const) await sample('nested-' + format, nested, format);
+// At a shared edge a cell that starts partway along a merge takes over the line.
+const border = (rgb: string) => ({ width: 6, fill: { type: 'solid', color: { rgb } } } as const);
+const cells = { style: 'No Style, No Grid', rowHeight: 60 };
+const transparent = cell('', { fill: { type: 'none' } });
+await sample('table-background', await throughOdp({ ...blank, slides: [{ ...first, shapes: [{
+  id: '2', ...table([
+    [transparent, ''], ['', cell('', { fill: { type: 'solid', color: { rgb: 'FF0000' } } })],
+  ], { ...cells, frame: { x: 100, y: 100, width: 200 }, fill: { type: 'solid', color: { rgb: '0070C0' } } }),
+}] }] }));
+await sample('merged-borders', { ...blank, slides: [{ ...first, shapes: [
+  { id: '2', ...table([
+    [cell('', { span: 3, borders: { bottom: border('FF0000') } })],
+    ['', cell('', { borders: { top: border('0000FF') } }), ''],
+  ], { ...cells, frame: { x: 100, y: 100, width: 300 } }) },
+  { id: '3', ...table([
+    [cell('', { rowSpan: 3, borders: { right: border('FF0000') } }), ''],
+    [null, cell('', { borders: { left: border('0000FF') } })], [null, ''],
+  ], { ...cells, frame: { x: 500, y: 100, width: 200 } }) },
+] }] });
+// The legacy ruler stores the first-line position relative to the frame. Both here are negative.
+await sample('hanging-ppt', { ...blank, slides: [27, 0].map((indentStart, i) => ({
+  ...first, id: String(256 + i), shapes: [{
+    type: 'shape', id: '2', textBox: true, geometry: { preset: 'rect' },
+    frame: { x: 100, y: 100, width: 220, height: 300 }, body: { insetLeft: 0 },
+    text: richText([paragraph([run('A long line that wraps in a bulleted paragraph', { size: 16, font: { latin: 'Arial' } })],
+      { indentStart, indentFirst: -42.5, bullet: { type: 'character', text: '•' } })]),
+  }],
+})) }, 'ppt');
 // An embedded workbook with no picture needs an empty preview to open in PowerPoint.
 const workbook = createWorkbook({ sheets: [{ name: 'Probe', rows: [['Test', 17]] }] });
 await sample('embedded-sheet', {

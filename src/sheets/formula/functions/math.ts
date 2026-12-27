@@ -82,14 +82,20 @@ const wholes: Param<number[]> = {
     eachValue(result, at, (value) => {
       const number = typeof value === 'boolean' ? VALUE : toNumber(value, at.book.date1904);
       if (typeof number !== 'number') failure ??= number;
-      else if (number < 0 || number > 2 ** 53) failure ??= NUM;
-      else list.push(Math.trunc(number));
+      else list.push(Math.floor(number));
       count++;
     });
     // An empty cell says nothing, but among others it is 0.
     const size = result instanceof Reference ? result.areas.reduce((total, area) => total + areaSize(area), 0) : count;
     return failure ?? (size > 1 && size > count ? [...list, 0] : list);
   },
+};
+
+// Excel converts every argument before checking for negative or oversized numbers.
+const wholeList = (lists: readonly (number[] | undefined)[]): number[] | CellError => {
+  const list = lists.flatMap((one) => one ?? []);
+  if (!list.length) return VALUE;
+  return list.some((value) => value < 0 || value > 2 ** 53) ? NUM : list;
 };
 
 // ---- roman ----
@@ -371,8 +377,8 @@ export const functions: Functions = {
     }),
     MULTINOMIAL: variadic([wholes], optional(wholes), (...lists) => {
       let result = 1, total = 0;
-      const values = lists.flatMap((list) => list ?? []);
-      if (!values.length) return VALUE;
+      const values = wholeList(lists);
+      if (!Array.isArray(values)) return values;
       if (series.sum(values) > 170) return NUM; // it goes by factorials
       for (const n of values) {
         const ways = combinations((total += n), n);
@@ -382,16 +388,18 @@ export const functions: Functions = {
       return result;
     }),
     GCD: variadic([wholes], optional(wholes), (...lists) => {
-      const list = lists.flatMap((one) => one ?? []);
-      return list.length ? list.reduce(gcd, 0) : VALUE;
+      const list = wholeList(lists);
+      return Array.isArray(list) ? list.reduce(gcd, 0) : list;
     }),
     LCM: variadic([wholes], optional(wholes), (...lists) => {
-      const list = lists.flatMap((one) => one ?? []);
+      const list = wholeList(lists);
+      if (!Array.isArray(list)) return list;
       const least = list.includes(0) ? 0 : list.reduce((a, b) => (a / gcd(a, b)) * b, 1);
-      return !list.length ? VALUE : least > 2 ** 53 ? NUM : least;
+      return least > 2 ** 53 ? NUM : least;
     }),
     SERIESSUM: fn([number, number, number, { ...factors, takes: 'range' }], (x, start, step, factors) => {
-      if (x === 0 && start === 0) return NUM;
+      // An empty range contributes no powers. A zero base requires every exponent to be positive.
+      if (x === 0 && factors.length && (start <= 0 || start + (factors.length - 1) * step <= 0)) return NUM;
       return factors.reduce((total, factor, i) => {
         const exponent = start + i * step;
         // Excel leaves out just the terms for which a negative base has no real power.

@@ -16,6 +16,7 @@ const ARIAL = [
   '45588da3556945448888888888449998f9abba9ba37a8bacacba9a9f998444585888884883373d888858487b7785359',
   '45699eb3556945449999999999449999gbbccbacb38b9dbcbcbb9bbfb99444795998994984383d899958487b7775359',
 ];
+const ARIAL_10_BOLD = '44677a93445844447777777777448888d999988a94798b9a9a99899d987444874887884884474c888856487b8775358';
 const WIDTHS: Readonly<Record<string, readonly string[]>> = {
   'calibri': [
     '24456882335533346666666666335555a6667557734659776765576a655343553665663563353966664546585543535',
@@ -63,13 +64,15 @@ function advances(fonts: Fonts, { family, size, bold, italic }: Font): string | 
 
 // With seven- and eight-pixel digits, AutoFit reserves at least seven pixels. For long lines
 // it takes four plus one per four digits of text. Convert the column back from printer points first.
-export function wrappingRoom(width: number, digit: Digit, fonts: Fonts, font: Font, text: string): { room?: number; lines?: number; exact?: boolean } | undefined {
+export function wrappingRoom(width: number, digit: Digit, fonts: Fonts, font: Font, text: string, indent = 0): { room?: number; lines?: number; exact?: boolean } | undefined {
   const family = (entryOf(SAME_FONTS, font.family) ?? font.family).toLowerCase();
-  const arial = digit.pixels === 7 && font.family.toLowerCase() === 'arial' && !font.bold && !font.italic && ARIAL[font.size - 8];
+  const arial = digit.pixels === 7 && font.family.toLowerCase() === 'arial' && !font.italic &&
+    (font.bold ? font.size === 10 && ARIAL_10_BOLD : ARIAL[font.size - 8]);
   if (!arial && !(digit.pixels === 7 && family === 'calibri') && !(digit.pixels === 8 && family === 'ms pgothic')) return undefined;
   if (!(arial || advances(fonts, font)) || !(arial ? /^[ -~\n]+$/ : /^[ -~]+$/).test(text)) return undefined;
+  // AutoFit takes the indent in screen pixels before reserving room for long lines.
   // Arial 12 needs two more pixels even for short text with Calibri 11 as the default.
-  const pixels = Math.round(width / digit.points) - (arial && font.size === 12 ? 2 : 0), four = digit.pixels * 4;
+  const pixels = Math.round(width / digit.points) - (arial ? Math.round(indent / PIXEL) : 0) - (arial && font.size === 12 ? 2 : 0), four = digit.pixels * 4;
   const room = Math.min(pixels - 7, Math.floor((pixels - 4) * four / (four + 1)));
   if (!arial) return { room: room * PIXEL };
   // AutoFit wraps each paragraph separately. When the breaks within one are uncertain
@@ -83,13 +86,16 @@ export function wrappingRoom(width: number, digit: Digit, fonts: Fonts, font: Fo
   return { lines, exact };
 }
 
-// Words separated by a single space, with no breaks within a word or at punctuation.
+// Break at spaces, skipping the whole run at the start of a new line. Hyphenated
+// words and lists of dashes have other break opportunities.
 function linesOf(text: string, widths: string, room: number): number | undefined {
   if (text.trimStart().length < 2 || countPixels(text, widths) <= room) return 1;
-  if (!/^[a-zA-Z0-9.,]+(?: [a-zA-Z0-9.,]+)*$/.test(text)) return undefined;
+  if (text.startsWith(' ') || /[^a-zA-Z0-9.,:!?'() -]/.test(text)) return undefined;
+  if (text.includes('-') && (!text.includes(' - ') || text.indexOf('-') !== text.lastIndexOf('-'))) return undefined;
   const space = countPixels(' ', widths);
   let lines = 1, used = 0;
   for (const word of text.split(' ')) {
+    if (!word) { used += space; continue; }
     const width = countPixels(word, widths);
     if (width > room) return undefined;
     if (used + width > room) { lines++; used = 0; }

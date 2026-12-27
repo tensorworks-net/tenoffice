@@ -47,6 +47,7 @@ const RANGES: Readonly<Record<string, string>> = {
 export class TextWriter {
   readonly context: WriteContext;
   readonly #shared: SharedNumbers;
+  readonly #changedFlows = new Set<string>();
   readonly #ranges = new Map<string, { start: boolean; end: boolean; number: number }>(); // of this part. `start`, `end`: still to be written
 
   #objects = 0;                            // written so far
@@ -60,8 +61,12 @@ export class TextWriter {
     for (const text of texts) {
       for (const { embed } of embedsIn(text)) {
         const range = RANGES[embed.type];
-        if (embed.type === 'drawing') for (const { id } of drawingsIn(embed.drawing)) drawings.push(id);
-        else if (range) {
+        if (embed.type === 'drawing') {
+          for (const shape of drawingsIn(embed.drawing)) {
+            drawings.push(shape.id);
+            if (shape.type === 'shape' && shape.textFlow && (!embed.vml || !isUnchanged(embed, embed.vml))) this.#changedFlows.add(shape.textFlow.id);
+          }
+        } else if (range) {
           const key = `${range} ${(embed as { id: string }).id}`;
           if (embed.type.endsWith('Start')) starts.set(key, embed.type === 'bookmarkStart' ? shortName(embed.name).toLowerCase() : '');
           const name = starts.get(key);
@@ -281,7 +286,7 @@ export class TextWriter {
       case 'positionedTab': return { content: [xml('w:ptab', { 'w:relativeTo': word.relativeTo, 'w:alignment': word.align, 'w:leader': word.leader ?? 'none' })] };
       case 'clearingBreak': return { content: [xml('w:br', { 'w:type': 'textWrapping', 'w:clear': word.side })] };
       case 'drawing': {
-        const drawing = writePict(word, () => ++this.#objects, this.context) ?? writeWordDrawing(word, this.context), other = word.alternative;
+        const drawing = writePict(word, () => ++this.#objects, this.context, this.#changedFlows) ?? writeWordDrawing(word, this.context), other = word.alternative;
         return { content: [other && isUnchanged(word, other, true) ? xml('mc:AlternateContent', null, this.#raw(other), xml('mc:Fallback', null, drawing)) : drawing] };
       }
       case 'ruby': return { content: [this.#ruby(word, props)] };

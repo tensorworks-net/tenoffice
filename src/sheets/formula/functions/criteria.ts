@@ -60,16 +60,18 @@ function equalTo(target: Value): Criterion {
 }
 
 function textEqualTo(target: string, begins: boolean): Criterion {
-  if (!begins && !hasWildcards(target)) return { key: `t${target.toLowerCase()}`, test: (value) => typeof value === 'string' && sameText(value, target) };
-  const pattern = wildcards(begins ? `${target}*` : target);
+  // SUMIF and DSUM take tildes literally unless the criterion also contains * or ?.
+  if (!/[*?]/.test(target)) {
+    if (begins) return { test: (value) => typeof value === 'string' && sameText(value.slice(0, target.length), target) };
+    return { key: `t${target.toLowerCase()}`, test: (value) => typeof value === 'string' && sameText(value, target) };
+  }
+  const pattern = wildcards(target, begins ? 'prefix' : true);
   return { test: (value) => typeof value === 'string' && pattern.test(value) };
 }
 
-// "~TRUE" has none: to criteria and look-ups it is the text itself, though SEARCH leaves the ~ out.
-export const hasWildcards = (text: string): boolean => /[*?]|~~/.test(text);
-
 // ? is any character, * any number of them, and ~ takes that meaning from the character behind it, or means nothing.
-export function wildcards(text: string, whole = true): RegExp {
+// Match a prefix separately. Appending * to the text would let a trailing ~ escape it.
+export function wildcards(text: string, whole: boolean | 'prefix' = true): RegExp {
   const [first = '', ...others] = (text.match(/~.?|[^~]/gsu) ?? []).reduce<string[]>((parts, char) => {
     if (char === '*') return [...parts, ''];
     const plain = char[0] === '~' ? char.slice(1) : char;
@@ -79,5 +81,5 @@ export function wildcards(text: string, whole = true): RegExp {
   // What stands between two * may well be the first there is. Saying so keeps "*a*b*c*" from trying every combination.
   const between = others.map((part, i) => `(?=(.*?${part}))\\${i + 1}`).join('');
   const source = first + between + (last === undefined ? '' : `.*${last}`);
-  return new RegExp(whole ? `^${source}$` : source, 'isu');
+  return new RegExp(whole === 'prefix' ? `^${source}` : whole ? `^${source}$` : source, 'isu');
 }

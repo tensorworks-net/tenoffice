@@ -103,7 +103,7 @@ export function paintCells(
     if (tags) tag(rowFrom, tags.row(rows[r]!.index));
   }
 
-  const edges = paintCellBorders(cells, lines);
+  const edges = paintCellBorders(cells, lines, !!within && environment.paper?.printer !== undefined);
   const grid = options.gridLines ?? sheet.view?.gridLines !== false ? paintGrid(sheet, cells, edges, texts, plain) : [];
   const ink = (scene: Scene): Scene => (plain ? blackened(scene) : scene);
   const cut = (scene: Scene): Scene => (within && scene.length ? [{ type: 'group', items: scene, clip: rectPath(within) }] : scene);

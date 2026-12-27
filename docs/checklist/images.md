@@ -68,7 +68,10 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 
 - [x] Files with both kinds of records: EMF+ is played, and EMF only where GetDC says so. All 634 such files in documents were drawn both
   ways. 571 are alike, and of the 45 that differ most EMF+ is the better one in 44, or as good.
-  In the last its Chinese was already broken by the program that wrote it
+  In the last its Chinese was already broken by the program that wrote it.
+- [~] A WMF inside an EMF+ image can label its text as Latin despite using the original computer's code page.
+  The two diagrams in tdf#145873 now show 慢异裂, － and 快. The alternative code page is taken from the System font
+  only when the Unicode EMF copy agrees on every string in order. Without a matching recording the declared encoding stands.
 - [x] EMF+ records that do not start right after the header are ignored, as by GDI+: they are of a part that was put in
 - [x] Objects: brushes, pens, paths, regions, images, fonts, string formats, custom line caps; also spread over several records
 - [x] Brushes: solid, all hatches, textures with every wrap mode, linear gradients (preset colors, blends, repeats), path gradients

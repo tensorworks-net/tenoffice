@@ -5,6 +5,7 @@ import type { CharacterProps, ParagraphProps } from '../../core/text/properties.
 import { readZip, writeZip } from '../../core/package/zip.ts';
 import { COLUMN_BREAK, isParagraph, paragraph, plainText, richText, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
+import { updateFields } from '../fields/update.ts';
 import type { InlineDrawing, SectionProps, Table, TableCell, WordDocument } from '../model.ts';
 import { fodt, odt } from './index.ts';
 
@@ -85,6 +86,35 @@ test('tables with merged cells, a repeated row and borders', async () => {
   expect(back.rows.map(({ cells }) => cells.map(({ props, content }) => [plainText(content), props.span ?? 1, props.merge]))).toEqual([[['wide', 2, undefined], ['c', 1, 'start']], [['a', 1, undefined], ['b', 1, undefined], ['', 1, 'continue']]]);
   expect(back.rows[1]!.cells[0]!.props.shading).toMatchObject({ fill: { rgb: 'EEEEEE' } });
   expect(back.rows[0]!.cells[0]!.props.borders?.top).toMatchObject(line);
+});
+
+test('style references carry their display names, reference formats and search flags', async () => {
+  const doc = await flat('<text:p><loext:style-ref text:ref-name="Heading 2" text:reference-format="number-all-superior" loext:reference-from-bottom="true" loext:reference-hide-non-numerical="true">2.1</loext:style-ref>'
+    + '<text:style-ref text:ref-name="Text body" text:reference-format="number-no-superior" text:reference-from-bottom="true">1</text:style-ref>'
+    + '<loext:style-ref loext:style-name="My style">title</loext:style-ref></text:p>');
+  for (const copy of [doc, await again(doc)]) {
+    const fields = embedsIn(paragraphs(copy)[0]).filter((embed) => embed.type === 'fieldStart');
+    expect(fields).toMatchObject([
+      { instruction: ' STYLEREF "heading 2" \\w \\l \\t ' }, { instruction: ' STYLEREF "Body Text" \\n \\l ' }, { instruction: ' STYLEREF "My style" ' },
+    ]);
+  }
+});
+
+test('a chapter number and name update together, retaining the outline separator', async () => {
+  const body = '<text:h text:style-name="H" text:outline-level="1">Alpha</text:h>'
+    + '<text:p><text:chapter text:display="number-and-name" text:outline-level="1">old</text:chapter>|'
+    + '<text:chapter text:display="plain-number-and-name" text:outline-level="1">old</text:chapter></text:p>';
+  for (const follow of ['space', 'nothing']) {
+    const styles = '<style:style style:name="H" style:family="paragraph" style:display-name="Heading 1" style:default-outline-level="1"/>'
+      + '<text:outline-style style:name="Outline"><text:outline-level-style text:level="1" style:num-prefix="Part " style:num-format="I" style:num-suffix=":">'
+      + '<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="' + follow + '"/>'
+      + '</style:list-level-properties></text:outline-level-style></text:outline-style>';
+    const doc = await flat(body, { styles });
+    for (const copy of [doc, await again(doc)]) {
+      expect(plainText(copy.body)).toBe('Alpha\nold|old');
+      expect(plainText(updateFields(copy).document.body)).toBe(follow === 'space' ? 'Alpha\nPart I: Alpha|I Alpha' : 'Alpha\nPart I:Alpha|IAlpha');
+    }
+  }
 });
 
 test('notes, comments, bookmarks and fields', async () => {

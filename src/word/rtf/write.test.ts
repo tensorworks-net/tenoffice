@@ -167,6 +167,12 @@ test('notes, bookmarks and fields', () => {
   expect(contentAgain(...content)).toEqual(content);
 });
 
+test('DEL survives in text and at the start of a footnote (forcepoint76-1.rtf)', () => {
+  // Word 2021 keeps the same character whether literal, hex-quoted, or written as \u127?.
+  const content = [run('A\x7fB'), of({ type: 'footnote', content: text(paragraph([of({ type: 'noteMark' }), run('\x7f2917')])) })];
+  expect(contentAgain(...content)).toEqual(content);
+});
+
 test('adjacent custom note marks stay separate from one another and the following text', () => {
   for (const [first, second] of [['*', '†'], ['[1]', '[2]'], ['[††]', '😀2']] as const) {
     const content = [run('before'), of({ type: 'footnote', mark: first, content: text(paragraph('one')) }),

@@ -6,7 +6,7 @@ import { IDENTITY, multiply, rotation, solid, translation, type Matrix, type Pai
 import { arcPath, ellipseIn, ellipsePath, lineFirst } from './arcs.ts';
 import { EVERYTHING, exclude, intersect, intersectAll, isNothing, NOTHING, remainder, symmetricDifference, transformClip, transformPath, union, type Clip, type ClipPath } from './clip.ts';
 import { isEmf, readEmfHeader } from './emf-header.ts';
-import { playEmf } from './emf.ts';
+import { alternativeText, playEmf } from './emf.ts';
 import { brushPaint } from './emfplus-brush.ts';
 import { commandsInCaps, lineEnds } from './emfplus-caps.ts';
 import {
@@ -40,6 +40,7 @@ export class PlusPlayer {
   readonly #objects = new Map<number, PlusObject>();
   readonly #saved = new Map<number, State>();
   readonly #played = new WeakMap<PlusImage, RawPicture>(); // the metafiles in this one
+  #following: Uint8Array | undefined;
   #dpi: Point = [96, 96];
   #parts: Uint8Array[] = [];               // of an object that is spread over records
   #collected = 0;                          // their length
@@ -52,6 +53,7 @@ export class PlusPlayer {
   // The records in a comment.
   play(reader: Reader): void {
     this.leavesToGdi = false;
+    this.#following = reader.data.subarray(reader.end);
     while (reader.left >= 12) {
       const type = reader.u16(), flags = reader.u16(), size = reader.u32(), length = reader.u32();
       const body = reader.sub(Math.min(length, reader.left));
@@ -179,7 +181,11 @@ export class PlusPlayer {
     const off = Math.abs(crop.x) + Math.abs(crop.y) + Math.abs(crop.width - 1) + Math.abs(crop.height - 1), whole = off < (image.type === 'image' ? 0.001 : 0.05);
     if (image.type === 'image') return recorder.image(image.picture, place, this.clip, whole ? {} : { crop });
     if (depth === MOST_DEPTH) return;      // a picture in a picture in a picture…
-    const picture = this.#played.get(image) ?? (isEmf(image.data) ? playEmf : playWmf)(image.data, fonts, depth + 1), { x, y, width, height } = whole ? UNIT : crop;
+    const following = this.#following;
+    this.#following = undefined;           // look at each run of EMF records at most once
+    const picture = this.#played.get(image) ?? (isEmf(image.data) ? playEmf(image.data, fonts, depth + 1)
+      : playWmf(image.data, fonts, depth + 1, following && alternativeText(following)));
+    const { x, y, width, height } = whole ? UNIT : crop;
     this.#played.set(image, picture);
     recorder.include(picture, multiply(place, [1 / width / picture.width, 0, 0, 1 / height / picture.height, -x / width, -y / height]), this.clip, whole ? UNIT : crop);
   }

@@ -121,7 +121,17 @@ test('walls have an automatic look, and that of the floor is gray', () => {
   expect(read).toMatchObject({ backWall: box('FFFFFF'), sideWall: box('FFFFFF'), floor: box('C0C0C0') });
 });
 
-test('old charts in perspective are as high as wide by themselves, and newer ones say what is automatic', () => {
+test('Excel 5 keeps the perspective height even when it says automatic', () => {
+  // Varied just the height in Chart3d and converted each chart to XLSX in Excel 2021.
+  const view = (flags: number, height: number) => chartOf([axes(axis(0), axis(1), columns(third(flags, height)))], [], { biff: 5 }).view;
+  for (const height of [12, 38, 60, 100]) {
+    expect(view(0x17, height)).toMatchObject({ perspective: 30, height });
+    expect(view(0x15, height)).toMatchObject({ perspective: 30, height });
+    expect(view(0x14, height)).toEqual({ rotationX: 15, rotationY: 20, rightAngles: true });
+  }
+});
+
+test('Excel 97 charts in perspective are as high as wide by themselves, and newer ones say what is automatic', () => {
   const view = (flags: number, ...more: Record[]) => chartOf([axes(axis(0), axis(1), columns(third(flags), ...more))], [], { isNewer: more.length > 0 }).view;
   expect(view(0x15)).toEqual({ rotationX: 15, rotationY: 20, perspective: 30, height: 100 });
   expect(view(0x11)).toEqual({ rotationX: 15, rotationY: 20, perspective: 30, height: 60 });

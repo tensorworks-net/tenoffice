@@ -168,7 +168,7 @@ test('Excel 95: a button has neither the fill nor the corners that its record sa
   expect(control).toContain('objectType="Button"');
 });
 
-test('Excel 95: a chart without a frame has the background of its object', async () => {
+const oldChart = async (width: number, height: number, plot: (out: Writer) => void) => {
   const node = (type: number, write: (out: Writer) => void, ...inside: readonly TestRecord[]): readonly TestRecord[] =>
     [[type, write], ...(inside.length ? [[C.Begin, () => {}], ...inside, [C.End, () => {}]] as const : [])];
   const sized = (count: number) => (out: Writer): Writer => out.zeros(count);
@@ -179,14 +179,29 @@ test('Excel 95: a chart without a frame has the background of its object', async
       out.u16(0).zeros(6).bytes([24, 13, 1, 0]).bytes([10, 0, 1, 0]).u16(0).zeros(18); // yellow, with a red line
     }],
     [0x809, (out) => out.u16(0x500).u16(0x20).u16(0).u16(0)],
-    ...node(C.Chart, (out) => out.u32(0).u32(0).u32(400 * 65536).u32(300 * 65536),
+    ...node(C.Chart, (out) => out.u32(0).u32(0).u32(width * 65536).u32(height * 65536),
       ...node(C.Series, sized(8), [C.BRAI, (out) => out.u8(1).u8(1).zeros(6)], [C.SerToCrt, sized(2)]),
-      ...node(C.AxisParent, sized(18), ...node(C.ChartFormat, sized(20), [C.Bar, (out) => out.u16(0).u16(150).u16(0)]))),
+      ...node(C.AxisParent, plot, ...node(C.ChartFormat, sized(20), [C.Bar, (out) => out.u16(0).u16(150).u16(0)]))),
     END,
   );
-  expect(sheet!.drawings).toMatchObject([{ drawing: { type: 'chart', chart: { area: {
+  const drawing = sheet!.drawings![0]!.drawing;
+  expect(drawing.type).toBe('chart');
+  return drawing.type === 'chart' ? drawing.chart : undefined;
+};
+
+test('Excel 95: a chart without a frame has the background of its object', async () => {
+  expect((await oldChart(400, 300, (out) => out.zeros(18)))?.area).toMatchObject({
     fill: { type: 'solid', color: { rgb: 'FFFF00' } }, line: { fill: { type: 'solid', color: { rgb: 'FF0000' } } },
-  } } } }]);
+  });
+});
+
+test('Excel 95: the plot rectangle of an embedded chart has room for the frame', async () => {
+  // AxisParent fields and the corresponding XLSX manual layouts from Excel 2021.
+  const plot = (x: number, y: number, w: number, h: number) => (out: Writer) => out.u16(0).u32(x).u32(y).u32(w).u32(h);
+  const wide = await oldChart(300.75, 180.75, plot(399, 554, 3274, 2771));
+  const small = await oldChart(240.75, 120.75, plot(502, 848, 3087, 2119));
+  expect(wide?.plotArea?.layout).toMatchObject({ inner: true, x: 33 / 300, y: 27.75 / 180, width: 240 / 300, height: 120 / 180 });
+  expect(small?.plotArea?.layout).toMatchObject({ inner: true, x: 33 / 240, y: 27.75 / 120, width: 180 / 240, height: 60 / 120 });
 });
 
 test('Excel 3: a chart has its background, and a warning that its series are missing', async () => {

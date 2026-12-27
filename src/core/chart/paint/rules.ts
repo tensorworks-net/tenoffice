@@ -27,7 +27,7 @@ export interface Rules {
   labelsOf(use: AxisUse, scale: Scale, placement: Placement, kit: Kit): AxisLabels;
   placeLabel(mark: Mark, position: LabelPosition | undefined, label: Label, kit: Kit): Point; // of a point: its top left
   circleFor(names: readonly Label[], angles: readonly number[], arrangement: Arrangement, kit: Kit): Circle; // of a radar chart, whose corners are in these directions
-  drawRound(plot: PlotView, area: Rect, kit: Kit): Item[];
+  drawRound(plots: readonly PlotView[], area: Rect, kit: Kit): Item[];
   aroundCube(kit: Kit): { readonly x: number; readonly y: number }; // what stays free beside a box in three dimensions and its labels
   slant(radians: number): number;          // how far the depth of such a box at right angles goes aside or up
   readonly isCubeInShape?: boolean;        // it has the proportions of its space, rather than filling it

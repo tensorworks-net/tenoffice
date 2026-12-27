@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest';
 import { paragraph } from '../../core/text/text.ts';
 import type { AnchorPosition } from '../model.ts';
-import { placeAnchored, placeBeside } from './anchors.ts';
+import { anchoredSize, placeAnchored, placeBeside } from './anchors.ts';
 import { bodiesOf, lay, wordDocument } from './testing.ts';
 
 const MARGIN = { x: 100, y: 72, width: 412, height: 648 };
@@ -34,4 +34,16 @@ test('an even page has its inside at the right also in a document whose margins 
   const frame = { width: 20, x: { relativeTo: 'margin', align: 'inside' }, y: { relativeTo: 'margin', offset: 50 }, wrap: 'around' } as const;
   const pages = bodiesOf(lay(wordDocument([paragraph('in', { frame }), paragraph('a'), paragraph('in', { frame, pageBreakBefore: true }), paragraph('b')])));
   expect(pages.map((page) => page.find((line) => line.endsWith('in')))).toEqual(['10,60 in', '90,60 in']);
+});
+
+test('the margin that sizes a shape can differ from the one that positions it', () => { // tdf133861
+  const bounds = (relativeTo: 'insideMargin' | 'outsideMargin', mirrored: boolean) => {
+    const at = { ...PAGE, margin: { x: 100, y: 72, width: 442, height: 624 }, mirrored };
+    const anchor = { x: { relativeTo }, y: { relativeTo }, wrap: 'none', width: { relativeTo, percent: 1 }, height: { relativeTo, percent: 0.5 } } as const;
+    return placeAnchored(anchor, anchoredSize(anchor, { width: 12, height: 8 }, at), at);
+  };
+  expect(bounds('insideMargin', false)).toEqual({ x: 0, y: 0, width: 70, height: 36 });
+  expect(bounds('outsideMargin', false)).toEqual({ x: 542, y: 696, width: 100, height: 36 });
+  expect(bounds('insideMargin', true)).toEqual({ x: 542, y: 696, width: 100, height: 48 });
+  expect(bounds('outsideMargin', true)).toEqual({ x: 0, y: 0, width: 70, height: 48 });
 });

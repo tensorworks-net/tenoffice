@@ -83,6 +83,14 @@ function styledBy(sheet: StyleSheet, place: Place, style: string | undefined, li
   return result;
 }
 
+// Word 2021: numId zero resets the inherited start and first-line indents, even when the
+// parent style has no numbering. End indents and the cancelling level's own indents survive.
+function withoutList(sheet: StyleSheet, props: ParagraphProps): ParagraphProps {
+  if (sheet.document.settings.textRules === 'writer') return { ...props, list: null };
+  const { indentStart, indentFirst, indentStartChars, indentFirstChars, ...rest } = props;
+  return { ...rest, list: null };
+}
+
 function applyStyles(sheet: StyleSheet, place: Place, style: string | undefined, listed: boolean): Styled {
   const { defaults } = sheet.document;
   const chain = sheet.chain(style);
@@ -96,7 +104,7 @@ function applyStyles(sheet: StyleSheet, place: Place, style: string | undefined,
     let props = one.paragraph ?? NONE as ParagraphProps, text = one.character ?? NONE as CharacterProps;
     if (one.default && i === 0 && place.table) [props, text] = yieldToTable(sheet, place, props, text);
     const { list } = props;
-    if (list === null || list?.id === NO_LIST.id) paragraph = { ...paragraph, list: null };
+    if (list === null || list?.id === NO_LIST.id) paragraph = withoutList(sheet, paragraph);
     else if (list) {
       // A level that has this style is the one meant, whatever the style says.
       const id = list.id || paragraph.list?.id || '';
@@ -149,8 +157,10 @@ const fromLevel = (level: ListLevel | undefined): ParagraphProps => {
 function resolve(sheet: StyleSheet, place: Place, style: string | undefined, below: Styled, props: ParagraphProps): ResolvedParagraph {
   let result = below.paragraph;
   let direct = props;
-  if (props.list?.id === NO_LIST.id) direct = { ...props, list: null };
-  else if (props.list) {
+  if (props.list === null || props.list?.id === NO_LIST.id) {
+    result = withoutList(sheet, result);
+    direct = { ...props, list: null };
+  } else if (props.list) {
     const list = { id: props.list.id || result.list?.id || '', level: props.list.level };
     direct = { ...props, list };
     result = mergeParagraph(result, fromLevel(sheet.level(list)));

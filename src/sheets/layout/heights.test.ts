@@ -169,6 +169,26 @@ test('Arial AutoFit counts the minimum lines of each paragraph between manual br
   expect(at(1215)).toBe(7 * 12.75);
 });
 
+test('Arial AutoFit counts spaces between words and removes the indent before reserving room for wrapping', () => {
+  // Generated paragraphs measured in Excel 2021, with Arial 10 as Normal.
+  const font = { font: { latin: 'Arial' }, size: 10 };
+  const fonts = fixedFonts(), by = { ...environment, fonts: { ...fonts, width: (text, face) => text === ' ' ? 3 : fonts.width(text, face) } satisfies Fonts };
+  const values = [
+    '15 - Winter walk excellent. shelter,  calm for excellent. MORNING excellent. for shelter,  calm excellent.',
+    "15 - day's correct: over First One over everyone over One First over correct: day's One One day's",
+  ];
+  const at = (width: number, bold: boolean, indent: number) => {
+    const format: CellFormat = { font: { ...font, bold }, align: { wrap: true, horizontal: 'left', indent } };
+    const cells = { A1: { value: values[0]!, format }, A2: { value: values[1]!, format } };
+    const rows = { 1: { height: 2 * LINE }, 2: { height: 2 * LINE } };
+    return heightsIn(workbookOf({ cells, rows, columns: { A: { width: width / 7 } } }, { styles: { Normal: { format: { font } } } }), 2, by);
+  };
+  expect(at(215, false, 0)).toEqual([4 * LINE, 3 * LINE]);
+  expect(at(215, true, 0)).toEqual([4 * LINE, 4 * LINE]);
+  expect(at(215, false, 2)).toEqual([4 * LINE, 4 * LINE]);
+  expect(at(386, true, 2)).toEqual([3 * LINE, 2 * LINE]);
+});
+
 test('Arial AutoFit breaks a paragraph at spaces using the screen widths of whole words', () => {
   const value = 'space Terms fees space Current Monday Example Current Note Terms Terms Note';
   const cells = { A1: { value, format: { ...WRAP, font: { font: { latin: 'Arial' }, size: 10 } } } };

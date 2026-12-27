@@ -59,6 +59,23 @@ test('a gradient that fades has a mask, one that does not has none', () => {
   expect(read([page([{ type: 'path', path: box, fill: { ...fill, stops: [fill.stops[0]!, { at: 1, color: [255, 0, 0, 0] }] } }])])).toContain('/SMask <</S /Luminosity');
 });
 
+test('a printer pattern keeps its dots as one shared image, other patterns keep paths', () => {
+  const tile: Scene = [
+    { type: 'path', path: rectPath({ x: 0, y: 0, width: 0.24, height: 0.12 }), fill: solid(RED) },
+    { type: 'path', path: rectPath({ x: 0, y: 0.12, width: 0.24, height: 0.12 }), fill: solid(BLACK) },
+  ];
+  const fill = { type: 'pattern', width: 0.24, height: 0.24, tile } as const;
+  const bitmap = { width: 2, height: 2, data: Uint8Array.of(255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255) };
+  const dots = page([{ type: 'path', path: box, fill: { ...fill, bitmap } }]);
+  const pdf = read([dots, { ...dots, height: 400 }]);
+  expect(pdf.match(/\/Subtype \/Image/g)).toHaveLength(1);
+  expect(pdf).toContain('/Width 2/Height 2');
+  expect(pdf).toContain('0.24 0 0 -0.24 0 0.24 cm');
+  const paths = read([page([{ type: 'path', path: box, fill }])]);
+  expect(paths).not.toContain('/Subtype /Image');
+  expect(paths).toContain('0 0 0.24 0.12 re f');
+});
+
 test('a JPEG goes in as it is, a PNG with its own compression', () => {
   const jpeg = new Uint8Array(createCanvas(8, 8).toBuffer('image/jpeg')), png = encodePng({ width: 2, height: 1, data: Uint8Array.of(255, 0, 0, 255, 0, 0, 0, 255) });
   const image = (id: string, data: Uint8Array): [string, LoadedImage] => [id, { width: 8, height: 8, media: { type: '', data } }];

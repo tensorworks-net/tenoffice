@@ -20,6 +20,9 @@ const datePart = (value: number): number => Math.floor(value + (value < 0 ? 2 **
 function date(year: number, month: number, day: number, date1904: boolean): number | CellError {
   const full = year < 0 ? NaN : year < 1900 ? year + 1900 : year;
   if (!(full <= 9999) || Math.abs(month) >= SHORT) return NUM;
+  // Excel checks the month before adding the day, even if the latter would bring it back into range.
+  const first = full + Math.floor((month - 1) / 12);
+  if (first < (date1904 ? 1904 : 1900) || first > 9999) return NUM;
   const serial = toSerial(full, month, Math.max(-SHORT, Math.min(SHORT, day)), date1904);
   return isDate(serial, date1904) ? serial : NUM;
 }

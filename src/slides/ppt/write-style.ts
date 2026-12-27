@@ -161,7 +161,7 @@ export function paragraphFields(props: ParagraphProps, look: StyleLook): Pick<Le
       align: alignment(props),
       lineSpacing: !lineSpacing ? 100 : 'multiple' in lineSpacing ? clamped(lineSpacing.multiple * 100, 0, WIDEST) : -clamped(units('exactly' in lineSpacing ? lineSpacing.exactly : lineSpacing.atLeast), 1, WIDEST),
       spaceBefore: spacing(props.spaceBefore), spaceAfter: spacing(props.spaceAfter),
-      leftMargin: clamped(units(indentStart), 0, WIDEST), indent: clamped(units(indentStart + indentFirst), 0, WIDEST),
+      leftMargin: clamped(units(indentStart), 0, WIDEST), indent: clamped(units(indentStart + indentFirst), -WIDEST, WIDEST),
       defaultTabSize: clamped(units(defaultTabSize), 1, WIDEST), tabStops: tabNumbers(tabs), fontAlign: Math.max(0, FONT_ALIGNS.findIndex((one) => one === verticalAlign)),
       charWrap: props.eastAsianLineBreak === false ? 0 : 1, wordWrap: props.wordWrap === false ? 0 : 1, overflow: props.hangingPunctuation ? 1 : 0, direction: props.rtl ? 1 : 0,
     },

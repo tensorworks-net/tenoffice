@@ -13,6 +13,12 @@ function Test-PowerPointDeck($deck, $case) {
     }
   }
   if ($case.name -like 'bounds-*' -and $deck.Slides.Item(1).Shapes.Count -ne 10) { throw 'Missing shape or group' }
+  if ($case.name -like 'nested-*') {
+    $range = $deck.Slides.Item(1).Shapes.Item(1).GroupItems.Item(3).TextFrame.TextRange
+    [single]$x1=[single]$x2=[single]$x3=[single]$x4=[single]$y1=[single]$y2=[single]$y3=[single]$y4=0
+    $range.RotatedBounds([ref]$x1,[ref]$y1,[ref]$x2,[ref]$y2,[ref]$x3,[ref]$y3,[ref]$x4,[ref]$y4)
+    if ([Math]::Abs($x1 - 407.2) -gt 0.3 -or [Math]::Abs($y1 - 233.7) -gt 0.3) { throw "Nested text moved to $x1, $y1" }
+  }
   if ($case.name -eq 'embedded-sheet') {
     # Check msoEmbeddedOLEObject without activating the workbook.
     $shapes = $deck.Slides.Item(1).Shapes
@@ -31,6 +37,37 @@ function Test-PowerPointDeck($deck, $case) {
       if ($joint.BeginConnectedShape.Name -ne 'Box 2' -or $joint.BeginConnectionSite -ne 4) { throw 'Wrong start site' }
       if ($joint.EndConnectedShape.Name -ne 'Box 3' -or $joint.EndConnectionSite -ne 2) { throw 'Wrong end site' }
     }
+  }
+  if ($case.name -eq 'hanging-ppt') {
+    foreach ($slide in $deck.Slides) {
+      $shape = $slide.Shapes.Item(1)
+      $range = $shape.TextFrame.TextRange
+      $margin = if ($slide.SlideIndex -eq 1) { 27 } else { 0 }
+      if ([Math]::Abs($range.Characters(1,1).BoundLeft - $shape.Left - 42.5) -gt 0.1) { throw 'Lost hanging indent' }
+      if ([Math]::Abs($range.Lines(2,1).BoundLeft - $shape.Left - $margin) -gt 0.1) { throw 'Moved wrapped line' }
+    }
+  }
+  if ($case.name -eq 'table-background') {
+    Add-Type -AssemblyName System.Drawing
+    $image = Join-Path $dir.FullName 'background.bmp'
+    $deck.Slides.Item(1).Export($image, 'BMP', 960, 540)
+    $bitmap = [System.Drawing.Bitmap]::FromFile($image)
+    try {
+      $colors = foreach ($y in 130,190) { foreach ($x in 150,250) { $bitmap.GetPixel($x, $y).Name } }
+      if (($colors -join ',') -ne 'ff0070c0,ff0070c0,ff0070c0,ffff0000') { throw 'Incorrect table background' }
+    } finally { $bitmap.Dispose() }
+  }
+  if ($case.name -eq 'merged-borders') {
+    Add-Type -AssemblyName System.Drawing
+    $image = Join-Path $dir.FullName 'borders.bmp'
+    $deck.Slides.Item(1).Export($image, 'BMP', 960, 540)
+    $bitmap = [System.Drawing.Bitmap]::FromFile($image)
+    try {
+      $horizontal = foreach ($x in 150,250,350) { $bitmap.GetPixel($x, 160).Name }
+      $vertical = foreach ($y in 130,190,250) { $bitmap.GetPixel(600, $y).Name }
+      $expected = 'ffff0000,ff0000ff,ffffffff'
+      if (($horizontal -join ',') -ne $expected -or ($vertical -join ',') -ne $expected) { throw 'Incorrect borders on a merged edge' }
+    } finally { $bitmap.Dispose() }
   }
   if ($case.name -eq 'picture-clips') {
     Add-Type -AssemblyName System.Drawing

@@ -5,12 +5,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { writeZip } from '../../src/core/package/zip.ts';
+import { Package } from '../../src/core/package/opc.ts';
+import { permitsVba, projects } from './projects.ts';
 import { createWorkbook } from '../../src/sheets/create.ts';
 import { createPresentation } from '../../src/slides/create.ts';
 import { createDocument } from '../../src/word/create.ts';
 import { LAB } from '../../tools/corpus/source.ts';
 import { differences } from './compare.ts';
-import { inventory, targets } from './history.ts';
+import { fixtureRoot, inventory, targets } from './history.ts';
 import { aggregate } from './calc.ts';
 import { batches, emptyStockChart, inherited } from './schemas.ts';
 
@@ -25,6 +27,23 @@ test('every fixture has a safe, unique path under a pinned project', () => {
   for (const path of ['../x', 'a/../b', 'a\\b', '/absolute']) assert.throws(() => inventory(header + row.replace('test doc.doc', path)));
 });
 
+test('project bytes and their link are preserved in macro-enabled containers', () => {
+  for (const type of ['dotm', 'docm', 'xlsm', 'xltm', 'xlsb', 'pptm', 'ppsm', 'potm']) assert.ok(permitsVba(type));
+  for (const type of ['xlsx', 'xls', 'docx', 'pptx']) assert.ok(!permitsVba(type));
+  const pkg = new Package();
+  const sheet = '/xl/workbook.xml', part = '/xl/vbaProject.bin', type = 'application/vnd.ms-office.vbaProject';
+  pkg.set(sheet, 'application/vnd.ms-excel.sheet.macroEnabled.main+xml', '<workbook/>');
+  pkg.relate('', 'officeDocument', sheet);
+  assert.deepEqual(projects(pkg.write()), []);
+  pkg.set(part, type, Uint8Array.of(1, 2));
+  assert.throws(() => projects(pkg.write()), /not linked/);
+  pkg.relate(sheet, 'vbaProject', part);
+  const original = projects(pkg.write());
+  assert.equal(original.length, 1);
+  pkg.set(part, type, Uint8Array.of(1, 3));
+  assert.notDeepEqual(projects(pkg.write()), original);
+});
+
 test('an archived workbook can be found by its exact upstream commit, date and issue', () => {
   for (const key of ['fc577bf99d46fb676a93972e52ed1c46bf9cf6e8', '2010-11-29', 'fdo#31741']) {
     const selected = command('--list', '--only', key);
@@ -35,6 +54,22 @@ test('an archived workbook can be found by its exact upstream commit, date and i
     assert.equal(entry.commit, 'https://github.com/SheetJS/libreoffice_test-files/commit/fc577bf99d46fb676a93972e52ed1c46bf9cf6e8');
     assert.deepEqual(entry.trackers, ['https://bugs.documentfoundation.org/show_bug.cgi?id=31741']);
   }
+});
+
+test('older releases use a separate cache and a pinned, version-specific Calc oracle', () => {
+  const file = 'libreoffice-24.2.7.2/sc/qa/unit/data/functions/date_time/fods/time.fods';
+  const selected = command('--list', '--only', file);
+  assert.equal(selected.status, 0, selected.stderr);
+  const entry = JSON.parse(selected.stdout);
+  assert.equal(entry.file, file);
+  assert.equal(entry.collection, 'LibreOffice release 24.2.7.2');
+  assert.equal(entry.requireCalc, true);
+  assert.equal(entry.calcSource, entry.source.split('/data/functions/')[0] + '/functions_test.cxx');
+  assert.equal(fixtureRoot(file), join(LAB, 'cache', 'interop'));
+  assert.equal(fixtureRoot('libreoffice-online/test/data/test.ods'), join(LAB, 'corpus'));
+  const current = inventory().find((row) => row.file === file.replace('libreoffice-24.2.7.2/', 'libreoffice/'))!;
+  assert.ok(current);
+  assert.notEqual(current.sha256, entry.sha256);
 });
 
 test('validator batches keep every package once and isolate multi-million-cell sheets', () => {
@@ -182,7 +217,7 @@ test('B3 is required for established agreements and optionally for Excel-specifi
   const positive = command('--list', '--only', '/sequence.fods');
   assert.equal(positive.status, 0, positive.stderr);
   assert.equal(JSON.parse(positive.stdout).requireCalc, true);
-  const filter = ['--list', '--only', '/functions/text/fods/find.fods'];
+  const filter = ['--list', '--only', 'libreoffice/sc/qa/unit/data/functions/text/fods/find.fods'];
   const excel = command(...filter), calc = command(...filter, '--require-calc');
   assert.equal(excel.status, 0, excel.stderr);
   assert.equal(calc.status, 0, calc.stderr);

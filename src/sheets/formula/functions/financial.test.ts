@@ -3,6 +3,11 @@ import { type Cases, results } from '../testing.ts';
 
 const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => expect(await results(cases, cells)).toEqual(cases);
 
+test('PDURATION uses the rounded growth factor and separate logs for the two amounts', () => check({
+  'PDURATION(1E-17,1,2)': '#DIV/0!', 'PDURATION(1E-9,7.25,0.5)': -2674148429.50357,
+  'PDURATION(0.05,1E-200,1E200)': 18877.45312762574, 'PDURATION(0.05,1E200,1E-200)': -18877.45312762574,
+}));
+
 test('loans and savings', () => check({
   'ROUND(PMT(0.08/12,10,10000),2)': -1037.03, 'ROUND(PMT(0.08/12,10,10000,0,1),2)': -1030.16, 'PMT(0,10,1000)': -100, 'ROUND(PV(0.08/12,240,500),2)': -59777.15, 'ROUND(FV(0.06/12,10,-200,-500,1),2)': 2581.4, 'ROUND(NPER(0.01,-100,-1000,10000,1),4)': 59.6739,
   'ROUND(RATE(48,-200,8000),6)': 0.007701, 'ROUND(IPMT(0.1/12,1,36,8000),2)': -66.67, 'ROUND(PPMT(0.1/12,1,24,2000),2)': -75.62, 'IPMT(0.1,9,3,8000)': '#NUM!', 'ROUND(CUMIPMT(0.09/12,360,125000,13,24,0),2)': -11135.23, 'ROUND(CUMPRINC(0.09/12,360,125000,13,24,0),4)': -934.1071,
