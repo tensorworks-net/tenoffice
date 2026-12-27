@@ -1,7 +1,8 @@
 // What PowerPoint asks to repair, put right before a presentation is written. Files that are damaged or come from other
 // programs have such things; what PowerPoint itself has made passes as it is.
 import { mapDrawings, newGuid } from '../../core/drawing/edit/ids.ts';
-import type { ListStyle, Shape } from '../../core/drawing/model.ts';
+import type { Warning } from '../../core/document/document.ts';
+import type { Drawing, Frame, ListStyle, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/list-style.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
@@ -44,6 +45,48 @@ export function allowed(given: Presentation, warn: (message: string) => void): P
     notesWidth: notesSide(given.notesWidth ?? 540), notesHeight: notesSide(given.notesHeight ?? 720),
     ...(given.show && { show: allowedShow(given.show, warn) }), slides, ...(sections && { sections }),
   };
+}
+
+type Page = 'slide' | 'slideMaster' | 'notes' | 'handoutMaster';
+
+// PowerPoint rejects placeholders outside the page types where it uses them.
+// In particular a subtitle belongs on the layout, with a body behind it on the
+// master. Keep drawings which have no such role as ordinary shapes.
+function role(type: Placeholder['type'], page: Page): Placeholder['type'] | undefined {
+  if (type === 'date' || type === 'footer' || type === 'slideNumber') return type;
+  if (type === 'header') return page === 'slide' ? undefined : type;
+  switch (page) {
+    case 'slide': return type === 'slideImage' ? undefined : type; // also slide layouts
+    case 'slideMaster': return type === 'title' || type === 'centeredTitle' ? 'title' : 'body';
+    case 'notes': return type === 'slideImage' ? type : 'body'; // also the notes master
+    case 'handoutMaster': return undefined;
+  }
+}
+
+// DrawingML permits larger coordinates, but PowerPoint refuses the whole file
+// if even one transform, including a group's child box, exceeds signed EMUs.
+export function allowedDrawings(shapes: readonly Drawing[], page: Page, warn?: (warning: Warning) => void): readonly Drawing[] {
+  const limit = (value: number, low: number): number => {
+    const units = fromEmu(value);
+    return units >= low && units <= 0x7fffffff ? value : emu(Math.min(0x7fffffff, Math.max(low, units || 0)));
+  };
+  const box = (frame: Frame): Frame => {
+    const x = limit(frame.x, -0x80000000), y = limit(frame.y, -0x80000000), width = limit(frame.width, 0), height = limit(frame.height, 0);
+    if (x === frame.x && y === frame.y && width === frame.width && height === frame.height) return frame;
+    warn?.({ message: 'Shape positions and sizes are limited to signed 32-bit EMUs in PowerPoint' });
+    return { ...frame, x, y, width, height };
+  };
+  return mapDrawings(shapes, (drawing) => {
+    const frame = drawing.frame && box(drawing.frame);
+    let result = frame && frame !== drawing.frame ? { ...drawing, frame } : drawing;
+    if (result.type === 'group') result = { ...result, inner: box(result.inner) };
+    if (!result.placeholder) return result;
+    const type = role(result.placeholder.type, page);
+    if (type === result.placeholder.type) return result;
+    const { placeholder, ...rest } = result;
+    warn?.({ message: `PowerPoint does not allow a ${placeholder.type} placeholder here. It becomes ${type ? `a ${type} placeholder` : 'an ordinary drawing'}` });
+    return type ? { ...rest, placeholder: { ...placeholder, type } } : rest;
+  });
 }
 
 // Durations, advance times and the kiosk timer are unsigned milliseconds.

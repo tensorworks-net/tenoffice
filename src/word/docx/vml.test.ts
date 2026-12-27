@@ -3,7 +3,7 @@ import { apply } from '../../core/document/op.ts';
 import { textOf } from '../../core/text/edit/index.ts';
 import { isParagraph, plainText } from '../../core/text/text.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
-import { bodyOf, documentOf } from './testing.ts';
+import { bodyOf, documentOf, fileOf, readPackage, written } from './testing.ts';
 
 const p = (inner: string): string => `<w:p><w:r>${inner}</w:r></w:p>`;
 const type = '<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"/>';
@@ -24,6 +24,15 @@ test('where a shape stands', () => {
 
 test('one without a place is in the line', () => {
   expect(drawingOf(documentOf(p(`<w:pict>${type}${box('width:10pt;height:5pt')}</w:pict>`))).anchor).toBeUndefined();
+});
+
+test('the wrap element does not change the origin of an absolute shape', () => { // n764005.docx
+  const read = (extra: string) => drawingOf(documentOf(p(`<w:pict><v:rect style="position:absolute;margin-left:12pt;margin-top:8pt;width:61pt;height:44pt${extra}">
+    <w10:wrap xmlns:w10="urn:schemas-microsoft-com:office:word" type="square" anchorx="page" anchory="page"/>
+    </v:rect></w:pict>`))).anchor;
+  expect(read('')).toMatchObject({ x: { relativeTo: 'column', offset: 12 }, y: { relativeTo: 'paragraph', offset: 8 }, wrap: 'square' });
+  expect(read(';mso-position-horizontal-relative:margin;mso-position-vertical-relative:page'))
+    .toMatchObject({ x: { relativeTo: 'margin', offset: 12 }, y: { relativeTo: 'page', offset: 8 } });
 });
 
 test('shapes stay as they were, with their text as it is now, until they are changed', () => {
@@ -51,6 +60,54 @@ test('a box between word art in a group keeps its text, and they keep theirs', (
   const group = `<v:group style="width:100pt;height:50pt" coordsize="100,50">${art('One')}${box('width:10;height:5')}${art('Two')}</v:group>`;
   const written = bodyOf(documentOf(p(`<w:pict><v:shapetype id="_x0000_t136" o:spt="136"><v:textpath on="t" fitshape="t"/></v:shapetype>${type}${group}</w:pict>`)));
   expect(written).toMatch(/string="One".*in it.*string="Two"/);
+});
+
+test('a text path in a box stays a pict, with no second text box', () => { // fdo78663
+  const art = '<w:pict><v:shapetype id="type" o:spt="172"><v:textpath on="t"/></v:shapetype>'
+    + '<v:shape type="#type" style="width:60pt;height:30pt"><v:textpath string="Slanted"/></v:shape></w:pict>';
+  const document = documentOf(p(`<w:pict>${type}${box(FLOATING, '', p(art))}</w:pict>`));
+  const body = bodyOf(document);
+  expect(body).toMatch(/<w:txbxContent>.*<w:pict>.*<v:textpath string="Slanted"\/>.*<\/w:pict>.*<\/w:txbxContent>/);
+  expect(body.match(/<w:txbxContent>/g)).toHaveLength(1);
+  expect(body.match(/Slanted/g)).toHaveLength(1);
+  // If the text path is now a DrawingML shape, its text still has to go beside it.
+  const changed = apply(document, { path: ['body', 0, 'drawing', 'text', 0, 'drawing', 'frame', 'width'], set: 40 });
+  expect(bodyOf(changed)).toMatch(/<w:txbxContent>.*<w:drawing>.*<\/w:drawing>.*<w:t>Slanted<\/w:t>.*<\/w:txbxContent>/);
+});
+
+test('a later header can use a watermark type from an earlier one, also named without #', () => {
+  const headers = '<w:sectPr><w:headerReference w:type="first" r:id="header"/><w:headerReference w:type="default" r:id="next"/><w:titlePg/></w:sectPr>';
+  const shape = '<v:shape type="mark" style="width:100pt;height:50pt"><v:textpath string="SAMPLE"/></v:shape>';
+  const header = (type: string) => `<w:hdr>${p(`<w:pict>${type}${shape}</w:pict>`)}</w:hdr>`;
+  const file = fileOf(headers, { header: header('<v:shapetype id="mark" o:spt="136"><v:textpath on="t"/></v:shapetype>') });
+  file.set('/word/second.xml', 'application/header+xml', header(''));
+  file.relate('/word/document.xml', 'header', '/word/second.xml', { id: 'next' });
+  const read = readPackage(file);
+  for (const doc of [read, readPackage(written(read))]) {
+    const watermarks = Object.values(doc.headers).map((body) => drawingOf({ ...doc, body }).drawing);
+    expect(watermarks).toHaveLength(2);
+    for (const drawing of watermarks) expect(drawing).toMatchObject({ body: { fromWordArt: true }, text: { blocks: [{ content: [{ text: 'SAMPLE' }] }] } });
+  }
+  // A declaration pointing into the first header's relationships cannot be copied into the second one.
+  file.set('/word/header.xml', 'application/header+xml', header('<v:shapetype id="mark" o:spt="136"><v:fill r:id="image"/><v:textpath on="t"/></v:shapetype>'));
+  const local = readPackage(file), second = local.headers[local.section.headers!.default!]!;
+  expect(drawingOf({ ...local, body: second }).vml!.xml).not.toContain('v:shapetype');
+});
+
+test('simple watermarks from older files keep their opacity and the room around the text', () => {
+  const original = documentOf(p(`<w:pict><v:shape id="PowerPlusWaterMarkObject17" o:spt="136" style="${FLOATING};rotation:315" fillcolor="silver" stroked="f" alt="Example">
+    <v:fill opacity="0.5"/><v:textpath on="t" fitshape="t" style="font-family:Book;font-size:1pt" string="DRAFT"/></v:shape></w:pict>`));
+  const document = apply(original, { path: ['body', 0, 'vml'], set: null }); // no source VML as in .rtf or .doc
+  const body = bodyOf(document);
+  expect(body).toMatch(/<v:shape id="PowerPlusWaterMarkObject17"[^>]* o:spid="_x0000_s\d+"/);
+  expect(body).toContain('<v:fill opacity="0.5"/>');
+  const again = drawingOf(readPackage(written(document)));
+  expect(again.drawing).toMatchObject({ description: 'Example', frame: { rotation: 315 }, body: { fullLines: true }, text: { blocks: [{ content: [{
+    text: 'DRAFT', props: { size: 1, font: { latin: 'Book' }, color: { changes: [['alpha', 0.5]] } },
+  }] }] } });
+  // A text path cannot distinguish two runs, so a partial edit needs a text box.
+  const bold = apply(document, { path: ['body', 0, 'drawing', 'text'], delta: [{ retain: 2, props: { bold: true } }] });
+  expect(bodyOf(bold)).toContain('<wps:txbx>');
 });
 
 test('each has the type with it that it is of', () => {
@@ -82,12 +139,29 @@ test('lines across the column', () => {
   expect(bodyOf(apply(document, { path: ['body', 0, 'rule', 'percent'], set: 0.5 }))).toMatch(/^<w:p><w:r><w:pict><v:rect .*o:hrpct="500"/);
 });
 
-test('what stands on a locked canvas stays as it was until it is changed, for its text goes by the rules of slides', () => {
+function lockedCanvas(): string {
   const shape = '<a:sp><a:nvSpPr><a:cNvPr id="4" name="S"/><a:cNvSpPr/></a:nvSpPr><a:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="127000" cy="127000"/></a:xfrm></a:spPr>'
-    + '<a:txSp><a:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr><a:defRPr sz="2400"/></a:lvl1pPr></a:lstStyle><a:p><a:r><a:rPr/><a:t>slide</a:t></a:r></a:p></a:txBody></a:txSp></a:sp>';
+    + '<a:txSp><a:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr><a:defRPr sz="2400"/></a:lvl1pPr></a:lstStyle><a:p><a:r><a:rPr kumimoji="0" b="1"/><a:t>slide</a:t></a:r></a:p></a:txBody><a:useSpRect/></a:txSp></a:sp>';
   const canvas = `<lc:lockedCanvas xmlns:lc="http://schemas.openxmlformats.org/drawingml/2006/lockedCanvas"><a:nvGrpSpPr><a:cNvPr id="0" name=""/><a:cNvGrpSpPr/></a:nvGrpSpPr><a:grpSpPr/>${shape}</lc:lockedCanvas>`;
-  const document = documentOf(p(`<w:drawing><wp:inline><wp:extent cx="127000" cy="127000"/><wp:docPr id="1" name="G"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/lockedCanvas">${canvas}</a:graphicData></a:graphic></wp:inline></w:drawing>`));
+  return p(`<w:drawing><wp:inline><wp:extent cx="127000" cy="127000"/><wp:docPr id="1" name="G"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/lockedCanvas">${canvas}</a:graphicData></a:graphic></wp:inline></w:drawing>`);
+}
+
+test('what stands on a locked canvas stays as it was until it is changed, for its text goes by the rules of slides', () => {
+  const document = documentOf(lockedCanvas());
   expect(drawingOf(document).drawing).toMatchObject({ type: 'group', name: 'G', children: [{ type: 'shape', name: 'S' }] });
   expect(bodyOf(document)).toMatch(/<lc:lockedCanvas>.*<a:defRPr sz="2400"\/>.*slide/);
-  expect(bodyOf(apply(document, { path: ['body', 0, 'drawing', 'children', 0, 'frame', 'x'], set: 5 }))).toMatch(/<wpg:wgp>.*slide/);
+  const changed = bodyOf(apply(document, { path: ['body', 0, 'drawing', 'children', 0, 'frame', 'x'], set: 5 }));
+  expect(changed).toMatch(/<wpg:wgp>.*<w:b\/>.*slide/);
+  expect(changed).not.toContain('<a:rPr');
+});
+
+test('a locked canvas keeps its DrawingML text inside a Word text box', () => { // fdo76249
+  const document = documentOf(p(`<w:pict>${type}${box(FLOATING, '', lockedCanvas())}</w:pict>`));
+  const body = bodyOf(document);
+  expect(body).toMatch(/<w:txbxContent>.*<lc:lockedCanvas>.*<a:rPr kumimoji="0" b="1"\/><a:t>slide<\/a:t>.*<\/lc:lockedCanvas>.*<\/w:txbxContent>/);
+  expect(body.match(/<w:txbxContent>/g)).toHaveLength(1);
+  const changed = bodyOf(apply(document, { path: ['body', 0, 'drawing', 'text', 0, 'drawing', 'children', 0, 'frame', 'x'], set: 5 }));
+  expect(changed.match(/<w:txbxContent>/g)).toHaveLength(1);
+  expect(changed).toMatch(/<w:b\/>.*<w:t>slide<\/w:t>/);
+  expect(changed).not.toContain('<a:rPr');
 });

@@ -136,6 +136,13 @@ const PRINTING = kept<Chart>('c:printSettings'), EXTENSIONS = extensions<Chart>(
 
 const NOTHING = { plots: [], series: [], axes: [] } as const;
 
+// A legacy chart frame may have no plot at all. ChartML requires one, and
+// an empty chart created in Excel is a clustered column chart with two axes.
+const EMPTY: Pick<Chart, 'plots' | 'axes'> = {
+  plots: [{ id: 'p0', type: 'bar', grouping: 'clustered', axes: ['1', '2'] }],
+  axes: [{ id: '1', type: 'category', crosses: '2' }, { id: '2', type: 'value', crosses: '1' }],
+};
+
 // The chart without what is in other parts: its workbook, its styles, the shapes on it.
 export function readChartSpace(root: XmlElement, context: ReadContext): Chart {
   const chart = { ...NOTHING, ...readFields([...CHART_SPACE, PRINTING, EXTENSIONS], root, context) };
@@ -154,7 +161,7 @@ function withKnownAxes(plots: readonly Plot[], axes: readonly Axis[]): readonly 
 }
 
 export function writeChartSpace(given: Chart, context: WriteContext, parts: { readonly workbook?: XmlElement; readonly shapes?: XmlElement } = {}): XmlElement {
-  const chart = writeFilter(given);
+  const chart = writeFilter(given.plots.length ? given : { ...given, ...EMPTY });
   return xml('c:chartSpace', null,
     writeFields(CHART_SPACE, chart, context) as XmlElement[],
     parts.workbook,

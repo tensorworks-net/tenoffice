@@ -192,7 +192,7 @@ const frame = property<ParagraphProps, 'frame'>('frame', ({ attributes: a }): Fr
   if (!frameOf({ frame: props })) return xml(name, NO_FRAME);
   return xml(name, {
     'w:dropCap': dropCap,
-    'w:lines': lines,
+    'w:lines': lines === undefined ? undefined : Math.max(1, Math.min(10, Math.round(lines))), // [MS-OI29500] 2.1.43
     'w:w': toMeasure(width),
     'w:h': toMeasure(height?.points),
     'w:vSpace': toMeasure(marginY),

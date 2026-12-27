@@ -53,12 +53,14 @@ function advances(fonts: Fonts, { family, size, bold, italic }: Font): string | 
   return entryOf(WIDTHS, (entryOf(SAME_FONTS, family) ?? family).toLowerCase())?.[size - 8];
 }
 
-// With a seven-pixel digit, a line of n pixels in Calibri needs n + max(7, 4 + ceil(n / 28)) pixels
-// for AutoFit to leave it on one line. Convert the column back from printer points before testing that.
+// With seven- and eight-pixel digits, AutoFit reserves at least seven pixels. For long lines
+// it takes four plus one per four digits of text. Convert the column back from printer points first.
 export function wrappingRoom(width: number, digit: Digit, fonts: Fonts, font: Font, text: string): number | undefined {
-  if (digit.pixels !== 7 || font.family.toLowerCase() !== 'calibri' || !advances(fonts, font) || !/^[ -~]+$/.test(text)) return undefined;
-  const pixels = Math.round(width / digit.points);
-  return Math.min(pixels - 7, Math.floor((pixels - 4) * 28 / 29)) * PIXEL;
+  const family = (entryOf(SAME_FONTS, font.family) ?? font.family).toLowerCase();
+  if (!(digit.pixels === 7 && family === 'calibri') && !(digit.pixels === 8 && family === 'ms pgothic')) return undefined;
+  if (!advances(fonts, font) || !/^[ -~]+$/.test(text)) return undefined;
+  const pixels = Math.round(width / digit.points), four = digit.pixels * 4;
+  return Math.min(pixels - 7, Math.floor((pixels - 4) * four / (four + 1))) * PIXEL;
 }
 
 export const inPixels = memoize((fonts: Fonts): Fonts => withWidths(fonts, (text, font, options) => {

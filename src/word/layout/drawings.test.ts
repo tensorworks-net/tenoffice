@@ -1,7 +1,11 @@
 import { expect, test } from 'vitest';
+import { tinyFont } from '../../../test/tiny-font.ts';
+import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import type { Drawing, Shape } from '../../core/drawing/model.ts';
 import { painters } from '../../core/drawing/paint/testing.ts';
-import { rectPath, type GroupItem, type Scene, type TextItem } from '../../core/paint/scene.ts';
+import { fontsFor } from '../../core/fonts/document-fonts.ts';
+import { fileFonts, readFonts } from '../../core/fonts/files/index.ts';
+import { rectPath, type GroupItem, type PathData, type Scene, type TextItem } from '../../core/paint/scene.ts';
 import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
 import type { WordLayout } from './layout.ts';
 import { paintPage } from './paint.ts';
@@ -71,6 +75,30 @@ test('one that says which page it is on, in another even, says so on every page'
 });
 
 // ---- the text in a shape ----
+
+test('old WordArt draws a missing font as Arial, even when a different alternative is named', async () => {
+  const presets = await loadPresets();
+  const installed = fileFonts(['Liberation Sans', 'Carlito', 'Caladea', 'House'].flatMap((family, i) =>
+    readFonts(tinyFont({ family, wider: i * 100 }))), { likeOffice: false });
+  const paths = (scene: Scene): PathData[] => scene.flatMap((item) => item.type === 'group' ? paths(item.items) : item.type === 'path' ? [item.path] : []);
+  const painted = (latin: string, fromWordArt = true, writer = false): PathData[] => {
+    const art: Shape = { type: 'shape', id: 'art', frame: frame(60, 20), text: richText([paragraph([run('AV', { font: { latin } })])]),
+      body: { warp: { preset: 'textPlain' }, fullLines: true, fromWordArt } };
+    const doc = wordDocument([paragraph([placed(art)])], {
+      fonts: { Missing: { family: 'roman' }, Other: { alternative: 'House' }, Own: { embedded: { regular: 'f' } } },
+      media: { f: { type: 'font/ttf', data: tinyFont({ wider: 400 }) } }, ...(writer && { settings: { textRules: 'writer' } }),
+    });
+    return paths(drawn(lay(doc, { presets, fonts: fontsFor(doc, installed) })).get('art')!.item.items);
+  };
+  const arial = painted('Arial'), house = painted('House');
+  expect(arial.length).toBeGreaterThan(0);
+  expect(painted('Missing')).toEqual(arial);
+  expect(painted('Other')).toEqual(arial);
+  expect(house).not.toEqual(arial);
+  expect(painted('Own')).not.toEqual(arial);
+  expect(painted('Missing', false)).toEqual(painted('Cambria'));
+  expect(painted('Other', true, true)).toEqual(house);
+});
 
 // Its lines, without margins at the sides, and with 2 points above and below.
 function textIn(body: object, text: Block[], height = 34, more: Partial<Shape> = {}): GroupItem {

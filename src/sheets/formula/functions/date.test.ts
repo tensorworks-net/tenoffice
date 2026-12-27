@@ -15,6 +15,12 @@ test('days', () => check({
   'DATEVALUE("22-AUG-2011")': 40777, 'DATEVALUE("2011/02/23")': 40597, 'DATEVALUE("x")': '#VALUE!', 'EASTERSUNDAY(2024)': 45382,
 }));
 
+test('Excel accepts a month name joined to the day before a comma and space', () => check({
+  'DATEVALUE("Jan1, 2015")': 42005, 'DATEVALUE("JANUARY01,  15")': 42005, 'DATEVALUE("Feb29, 1900")': 60,
+  'DATEVALUE("Jan1,2015")': '#VALUE!', 'DATEVALUE("Jan1 2015")': '#VALUE!', 'DATEVALUE("Jan.1, 2015")': '#VALUE!',
+  'EOMONTH("Jan11, 2015",1)': 42063, 'ISOWEEKNUM("Jan11, 2015")': 2,
+}));
+
 test('working days check the weekend and impossible dates before other invalid arguments', () => check({
   'NETWORKDAYS.INTL("x",10,0)': '#NUM!', 'NETWORKDAYS.INTL(,10,0)': '#NUM!', 'NETWORKDAYS.INTL(,10,1)': '#N/A',
   'WORKDAY(0,-1,{"bad"})': '#NUM!', 'WORKDAY(1,-1,{"bad"})': '#VALUE!', 'WORKDAY(2958464,2,{"bad"})': '#NUM!',

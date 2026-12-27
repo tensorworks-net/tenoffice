@@ -45,10 +45,12 @@ export interface Needs {
 export function needsOf(document: WordDocument, content: unknown): Needs {
   const needs: Needs = { styles: new Set(), lists: new Set(), definitions: new Set(), media: new Set(), comments: new Set(), headers: new Set() };
   const { styles, lists, listDefinitions, media, comments, headers } = document;
+  // The base styles of a single paragraph can form a chain thousands deep.
+  const pending: unknown[] = [];
   const add = (into: Set<string>, id: unknown, from: Readonly<Record<string, unknown>>): void => {
     if (typeof id !== 'string' || into.has(id) || !Object.hasOwn(from, id)) return;
     into.add(id);
-    look(entryOf(from, id));
+    pending.push(entryOf(from, id));
   };
   const look = (value: unknown): void => void rewrite(value, (value, key) => {
     if (hasStyle(value, key)) add(needs.styles, value.style, styles);
@@ -63,8 +65,10 @@ export function needsOf(document: WordDocument, content: unknown): Needs {
   });
   look(content);
   for (const [id, style] of Object.entries(styles)) if (style.default && style.type !== 'list') add(needs.styles, id, styles);
+  while (pending.length) look(pending.pop());
   // The answers to a comment go with it.
   for (const [id, { parent }] of Object.entries(comments)) if (parent !== undefined && needs.comments.has(parent)) add(needs.comments, id, comments);
+  while (pending.length) look(pending.pop());
   return needs;
 }
 

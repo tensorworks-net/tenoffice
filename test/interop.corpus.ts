@@ -17,8 +17,8 @@ import { stagePackages } from './interop/schemas.ts';
 
 const { values } = parseArgs({ options: {
   app: { type: 'string' }, only: { type: 'string' }, format: { type: 'string' }, examples: { type: 'boolean' },
-  root: { type: 'string' }, report: { type: 'string' }, list: { type: 'boolean' }, strict: { type: 'boolean' },
-  references: { type: 'boolean' }, schemas: { type: 'boolean' }, 'require-calc': { type: 'boolean' },
+  root: { type: 'string' }, report: { type: 'string' }, failed: { type: 'string' }, list: { type: 'boolean' }, strict: { type: 'boolean' },
+  references: { type: 'boolean' }, schemas: { type: 'boolean' }, 'all-schemas': { type: 'boolean' }, 'require-calc': { type: 'boolean' },
   jobs: { type: 'string', default: '2' }, timeout: { type: 'string', default: '30' }, sample: { type: 'string' }, attachments: { type: 'boolean' },
 } });
 const every = inventory(), names = new Set(every.map((f) => f.file));
@@ -36,9 +36,9 @@ if (values.strict) {
   assert.equal(office.size, 76, 'Review the Office measurements for this revision');
   assert.equal(new Set(every.map((f) => f.sha256)).size, 8767, 'Check the number of distinct fixtures');
   assert.equal(calcFiles.size, 520, 'Review the Calc function inventory');
-  assert.equal(required.size, 285, 'Review the required Calc results');
-  assert.equal(cases.size, 348, 'Check for missing regression files');
-  assert.equal([...cases.values()].flat().length, 349, 'Check for missing regression cases');
+  assert.equal(required.size, 290, 'Review the required Calc results');
+  assert.equal(cases.size, 468, 'Check for missing regression files');
+  assert.equal([...cases.values()].flat().length, 469, 'Check for missing regression cases');
   assert.equal(rejections.size, 19, 'Review the expected errors');
   assert.equal(every.reduce((n, f) => n + (rejections.has(f.file) ? 0 : targets(f).length), 0), 14142, 'Review the planned saves');
   const indexed = new Map(every.map((item) => [item.file, item.issues]));
@@ -53,8 +53,30 @@ for (const [file, examples] of cases) {
 const jobs = Number(values.jobs), timeout = Number(values.timeout) * 1000, sample = Number(values.sample ?? every.length);
 for (const n of [jobs, timeout, sample]) assert.ok(Number.isSafeInteger(n) && n > 0, 'Expected a positive number');
 const root = values.root ?? join(LAB, 'corpus'), only = values.only?.toLowerCase();
+// A report is a filter over the pinned inventory. Never take paths, hashes
+// or expectations for a new run from the previous run's results.
+const failed = new Set<string>(), retryCalc = new Set<string>();
+let allSchemas = values['all-schemas'];
+if (values.failed !== undefined) {
+  const indexed = new Map(every.map((f) => [f.file, f.sha256]));
+  const previous = JSON.parse(readFileSync(values.failed, 'utf8'));
+  assert.ok(Array.isArray(previous.rows), 'Expected an interop report');
+  for (const { file, sha256, problems } of previous.rows) {
+    assert.ok(Array.isArray(problems), 'Missing problems list in report');
+    if (!problems.length) continue;
+    assert.ok(indexed.has(file) && indexed.get(file) === sha256, 'Unknown or changed fixture in report: ' + file);
+    failed.add(file);
+    // A retry must still run the optional check that failed. Scripts, input paths
+    // and calculation expectations always come from the current suite.
+    for (const { stage, what } of problems) {
+      if (stage === 'validation' || /\.py$/.test(stage)) allSchemas = true;
+      if (what === 'Calc B3') retryCalc.add(file);
+    }
+  }
+}
 const eligible = every.filter((fixture) => {
   const { file, app, format, issues, labels, sha256 } = fixture;
+  if (values.failed !== undefined && !failed.has(file)) return false;
   if ((values.app && app !== values.app) || (values.format && format !== values.format)) return false;
   if (values.examples && !cases.has(file) && !rejections.has(file)) return false;
   if (values.attachments && !links(fixture).length) return false;
@@ -68,7 +90,8 @@ const chosen = sample >= eligible.length ? eligible : Array.from({ length: sampl
 const detail = (fixture: Fixture) => ({
   ...fixture, trackers: fixture.issues.map(tracker), expectedRejection: rejections.get(fixture.file),
   planned: rejections.has(fixture.file) ? [] : targets(fixture),
-  ...(calcFiles.has(fixture.file) && { calcSource, requireCalc: required.has(fixture.file) || !!values['require-calc'] }),
+  ...(calcFiles.has(fixture.file) && { calcSource, requireCalc: required.has(fixture.file) || !!values['require-calc'] || retryCalc.has(fixture.file) }),
+  checkPackage: !rejections.has(fixture.file) && (!!allSchemas || !!values.schemas && cases.has(fixture.file)),
   attachments: links(fixture), commits: origins.get(fixture.file)?.commits, reference: office.get(fixture.sha256),
   examples: cases.get(fixture.file)?.map(({ title, issue, source, office }) => ({ title, issue, source, office })),
 });
@@ -88,7 +111,7 @@ if (values.list) {
     }
   }
   const results = new Map<string, Result>();
-  const packages = values.schemas ? stagePackages(chosen) : undefined;
+  const packages = values.schemas || allSchemas ? stagePackages(chosen, allSchemas) : undefined;
   try {
     const tasks = chosen.map((fixture) => ({
       fixture, root, copy: copies.get(fixture.file), reference: office.get(fixture.sha256), output: packages?.paths.get(fixture.file),
@@ -99,7 +122,7 @@ if (values.list) {
       results.set(fixture.file, result);
       if (results.size % 250 === 0) console.error(results.size, 'of', total);
     });
-    packages?.validate(results);
+    packages?.validate(results, ({ file }) => join(root, copies.get(file) ?? file));
   } finally {
     packages?.remove();
   }
@@ -109,6 +132,8 @@ if (values.list) {
     if (!!row.expectedRejection !== !!row.refused || row.saved.join() !== row.planned.join())
       row.problems.push({ stage: 'coverage', what: 'unexpected saves', detail: 'Expected ' + row.planned.join() + ', got ' + row.saved.join() });
     if (row.refused) continue;
+    if (row.checkPackage && row.validators?.length !== (row.app === 'sheets' ? 1 : 2))
+      row.problems.push({ stage: 'validation', what: 'incomplete run', detail: 'Missing validator result' });
     if (row.calcSource) {
       if (row.calc?.length !== 1 + row.planned.length)
         row.problems.push({ stage: 'coverage', what: 'missing calculation', detail: 'Expected B3 at each stage' });
@@ -130,6 +155,9 @@ if (values.list) {
     files: total, distinctFiles: new Set(rows.map((r) => r.sha256)).size,
     officePageSizesMatched: new Set(rows.filter((r) => r.matchedPages).map((r) => r.sha256)).size,
     packagesChecked: rows.filter((r) => r.validators?.length).length,
+    schemaChecks: rows.reduce((n, r) => n + (r.validators?.length ?? 0), 0),
+    inheritedFindings: rows.reduce((n, r) => n + (r.inherited?.length ?? 0), 0),
+    officeExceptions: rows.reduce((n, r) => n + (r.officeExceptions?.length ?? 0), 0),
     calcWorkbooks: rows.filter((r) => r.calcSource).length,
     calcAgreements: rows.filter((r) => r.calc?.length === 1 + r.planned.length && r.calc.every((check) => check.passed)).length,
     attachmentLinks: new Set(rows.flatMap((r) => r.attachments)).size, refusedAsExpected: rows.filter((r) => r.refused).length,
@@ -137,6 +165,9 @@ if (values.list) {
     failures: failures.length, failedFiles: new Set(failures.map((p) => p.file)).size,
   };
   if (values.report) await writeFile(values.report, JSON.stringify({ summary, rows }, null, 2) + '\n');
+  if (summary.inheritedFindings) console.error(summary.inheritedFindings, 'schema findings also present in the input package. See --report for details.');
+  for (const row of rows) for (const p of row.officeExceptions ?? [])
+    console.error('Verified Office exception', row.file, p.stage, p.what, p.detail);
   for (const { issues, file, stage, what, detail } of failures) console.error(issues.join(',') || 'QA', file, stage, what, detail);
   console.log(JSON.stringify(summary));
   if (failures.length || results.size !== total) process.exitCode = 1;

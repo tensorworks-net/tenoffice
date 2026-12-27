@@ -47,10 +47,11 @@ const REMEMBERED = 4; // layouts of one paragraph: columns of different widths, 
 
 // The same object for all versions of a document that have the same looks and pictures: what has been painted goes by it.
 const environments = new WeakMap<Formatter, Pick<WordDocument, 'theme' | 'media'> & { readonly environment: DrawingEnvironment }>();
-function environmentOf({ document: { theme, media }, options, formatter }: Source): DrawingEnvironment {
+function environmentOf({ document: { theme, media, fonts: names, settings }, options, formatter }: Source): DrawingEnvironment {
   const known = environments.get(formatter);
   if (known && known.theme === theme && known.media === media) return known.environment;
   const { fonts, drawings } = options, environment: DrawingEnvironment = { fonts, theme, colors: formatter.sheet.colors,
+    ...(options.warp && settings.textRules !== 'writer' && { wordFonts: { media, ...(names && { fonts: names }) } }),
     ...(drawings && { images: (id) => drawings.sizeOf(entryOf(media, id)) }), ...paintingWith(options, media, { transparentCharts: true }) };
   environments.set(formatter, { theme, media, environment });
   return environment;

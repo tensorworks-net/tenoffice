@@ -34,12 +34,18 @@ export function writeShapes(shapes: readonly ChartShape[], from: WriteContext): 
   const context: WriteContext = { ...from, ids: new ShapeNumbers(shapes.flatMap(({ drawing }) => idsOf(drawing))) };
   return xml('c:userShapes', null, shapes.map(({ from: start, to, size, drawing }) => {
     const drawn = writeDrawing(drawing, 'cdr', context);
-    return size
-      ? xml('cdr:absSizeAnchor', null, corner('cdr:from', start), xml('cdr:ext', { cx: fromEmu(size[0]), cy: fromEmu(size[1]) }), drawn)
-      : xml('cdr:relSizeAnchor', null, corner('cdr:from', start), corner('cdr:to', to ?? start), drawn);
+    if (size) return xml('cdr:absSizeAnchor', null, corner('cdr:from', start), xml('cdr:ext', { cx: fromEmu(size[0]), cy: fromEmu(size[1]) }), drawn);
+    const [x1, x2] = fit(start[0], to?.[0] ?? start[0]), [y1, y2] = fit(start[1], to?.[1] ?? start[1]);
+    return xml('cdr:relSizeAnchor', null, corner('cdr:from', [x1, y1]), corner('cdr:to', [x2, y2]), drawn);
   }));
 }
 
-const corner = (name: string, [x, y]: Place): XmlElement => xml(name, null, xml('cdr:x', null, String(x)), xml('cdr:y', null, String(y)));
+// Like Excel, move a protruding shape inside the chart before shortening it.
+function fit(a: number, b: number): Place {
+  const shift = Math.max(-Math.min(a, b), Math.min(0, 1 - Math.max(a, b)));
+  return [a + shift, b + shift];
+}
+const coordinate = (value: number) => String(Math.max(0, Math.min(1, value)));
+const corner = (name: string, [x, y]: Place): XmlElement => xml(name, null, xml('cdr:x', null, coordinate(x)), xml('cdr:y', null, coordinate(y)));
 
 const idsOf = (drawing: Drawing): string[] => [drawing.id, ...(drawing.type === 'group' ? drawing.children.flatMap(idsOf) : [])];

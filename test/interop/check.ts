@@ -3,8 +3,9 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DocumentError, pagesOf, read, write, type AnyDocument } from '../../src/index.ts';
 import { fontsFor } from '../../src/core/fonts/document-fonts.ts';
+import { labHyphens } from '../../tools/fonts/hyphens.ts';
 import type { Page } from '../../src/core/paint/scene.ts';
-import { officeFormat, targets, type Fixture, type OfficeReference } from './history.ts';
+import { targets, type Fixture, type OfficeReference } from './history.ts';
 import type { Stage } from './example.ts';
 import { cases, rejections } from './cases.ts';
 import { aggregate, type CalcResult } from './calc.ts';
@@ -19,12 +20,15 @@ export interface Task {
 }
 export interface Problem extends Difference {
   readonly stage: string;
+  readonly count?: number;
 }
 export interface Result {
   calc?: CalcResult[];
   refused?: boolean;
   matchedPages?: number;
   validators?: string[];
+  inherited?: Problem[];
+  officeExceptions?: Problem[];
   checks: number;
   readonly saved: string[];
   readonly problems: Problem[];
@@ -32,10 +36,13 @@ export interface Result {
 
 const save = write as (doc: AnyDocument, format: string) => Promise<Uint8Array>;
 const message = (error: unknown) => String(error).replace(/\s+/g, ' ').slice(0, 360);
+let hyphens: ReturnType<typeof labHyphens> | undefined;
 async function layout(document: AnyDocument): Promise<Page[]> {
   const { labFonts } = await import('../../tools/lab-fonts.ts');
   const fonts = fontsFor(document, labFonts({ likeOffice: true, lineMeasures: 'windows', fallbacks: [] }));
-  return Array.from(await pagesOf(document, { fonts, now: new Date('2025-01-01T12:00:00Z') }));
+  return Array.from(await pagesOf(document, { fonts, now: new Date('2025-01-01T12:00:00Z'),
+    ...(document.kind === 'word' && document.settings.hyphenation?.auto && { hyphenate: hyphens ??= labHyphens() }),
+  }));
 }
 
 export async function run({ root, fixture, copy, reference, output }: Task): Promise<Result> {
@@ -53,7 +60,7 @@ export async function run({ root, fixture, copy, reference, output }: Task): Pro
     for (const { check, title, office } of cases.get(file) ?? []) {
       if (stage === 'office' && !office) continue;
       try {
-        await check(doc, stage, () => pages ??= layout(doc));
+        await check(doc, stage, (alternate) => alternate ? layout(alternate) : pages ??= layout(doc));
         result.checks++;
       } catch (error) {
         result.problems.push({ stage, what: title, detail: message(error) });
@@ -103,7 +110,8 @@ export async function run({ root, fixture, copy, reference, output }: Task): Pro
     try {
       // Shown CSV dates can omit seconds. Request the full numeric values when comparing cell data.
       const bytes = target === 'csv' && original.kind === 'sheets' ? await write(original, 'csv', { values: 'full' }) : await save(original, target);
-      if (output && target === officeFormat[app]) await writeFile(output, bytes);
+      // The final save is the Office XML package, including templates and macro-enabled variants.
+      if (output && i === formats.length - 1) await writeFile(output, bytes);
       stage = 'reopen ' + target;
       // CSV and SYLK derive their sheet names from the file name.
       const reopened = await read(bytes, { name: i === 0 ? file : 'saved.' + target });

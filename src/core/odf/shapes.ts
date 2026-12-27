@@ -14,7 +14,7 @@ import { shownAs } from './controls.ts';
 import { readEnhanced } from './enhanced.ts';
 import { readExtrusion } from './extrusion.ts';
 import { pictureSize, readGround } from './fills.ts';
-import { parseTransform, readFrame, transformed, unionOf } from './frames.ts';
+import { customFrame, parseTransform, readFrame, transformed, unionOf } from './frames.ts';
 import { readFormulaBox } from './formulas.ts';
 import { CORNER_ROOM, fillOf, frameGraphicOf, type Graphic, graphicOf, isTextFrame, lineOf, pastCorners, readEffects, WASHED_OUT, withInsets, withoutUsual } from './look.ts';
 import { writeZip } from '../package/zip.ts';
@@ -196,7 +196,7 @@ const OUTLINES: Readonly<Record<string, (element: XmlElement, input: OdfInput) =
     const frame = readFrame(element.attributes), enhanced = child(element, 'draw:enhanced-geometry');
     if (!enhanced) return { frame, geometry: { preset: 'rect' } };
     const { geometry, flipH, flipV, warp } = readEnhanced(enhanced, frame);
-    return { geometry, frame: { ...frame, ...(flipH && { flipH }), ...(flipV && { flipV }) }, ...(warp && { body: { warp }, wordArt: true }), depth: enhanced.attributes };
+    return { geometry, frame: { ...customFrame(frame, enhanced.attributes), ...(flipH && { flipH }), ...(flipV && { flipV }) }, ...(warp && { body: { warp }, wordArt: true }), depth: enhanced.attributes };
   },
 };
 

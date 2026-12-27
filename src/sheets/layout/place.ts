@@ -149,7 +149,7 @@ export function placeText(cell: CellView, box: Rect, looks: Looks, options: Line
   const width = fills ? Math.max(room, content.width) : content.width;
   const over = Math.max(0, width - room);
   const x = box.x + (side === 'left' ? left : side === 'right' ? box.width - right - width : left + (room - width) / 2 + (look.room.middle ?? 0));
-  const isText = isWord(value), seen = seenOf(content, box.height, looks), y = box.y + topOf(look, box.height, seen.height);
+  const isText = isWord(value), seen = seenOf(content, box.height, looks), y = box.y + topOf(look, box.height, seen.height, looks);
   const spread = isSpread(look.vertical) ? roomBetween(content, box.height) : 0, top = spread ? box.y : y;
   return {
     x, y: top, width, height: spread ? box.height : height, scene: draw(seen, looks, x, top, room, spread), content, spread,
@@ -169,10 +169,10 @@ function seenOf(content: Content, whole: number, { rules: { needed } }: Looks): 
 }
 
 // How far down in a box something of a height begins.
-function topOf({ vertical, room: { above } }: Look, whole: number, height: number): number {
+function topOf({ vertical, room: { above } }: Look, whole: number, height: number, { rules }: Looks): number {
   const spare = whole - height;
   if (vertical === 'bottom') return spare - above;
-  if (vertical === 'center') return Math.round(spare / 2 / PIXEL) * PIXEL;
+  if (vertical === 'center' || (rules.excelText && vertical === 'distributed' && spare > 0)) return Math.round(spare / 2 / PIXEL) * PIXEL;
   return above;
 }
 
@@ -183,7 +183,7 @@ const roomBetween = (content: Content, height: number): number =>
 // As many times as it fits.
 function placeRepeated(content: Content & { readonly line: TextLine }, look: Look, looks: Looks, box: Rect, left: number, room: number): PlacedText {
   const { width, height } = content, count = Math.max(1, Math.floor(room / width + 1e-6)), x = box.x + left;
-  const y = box.y + topOf(look, box.height, height);
+  const y = box.y + topOf(look, box.height, height, looks);
   const scene = Array.from({ length: count }, (_, i) => draw(content, looks, x + i * width, y, width)).flat();
   return { x, y, width: count * width, height, scene, content, spread: 0, overflows: false };
 }
@@ -193,8 +193,11 @@ function placeStacked(cell: CellView, box: Rect, looks: Looks, side: Side, left:
   if (value === undefined || value === '') return undefined;
   const line = lineOf(value, look, looks, options), text = stackedText(line.shown.text, look, looks, box.height);
   const width = isSpread(look.horizontal) && text.columns.length > 1 ? Math.max(text.width, box.width - left - right) : text.width;
-  const x = box.x + (side === 'left' ? left : side === 'right' ? box.width - right - width : (box.width - width) / 2);
-  const height = isSpread(look.vertical) ? Math.max(text.height, box.height) : text.height, y = box.y + Math.max(0, topOf(look, box.height, height));
+  // On paper Excel distributes East Asian columns left from their unstretched right edge.
+  // Those that run out of room are clipped. Keep every column visible on the screen.
+  const extra = looks.printing && text.rightToLeft && look.horizontal === 'distributed' ? width - text.width : 0;
+  const x = box.x + (side === 'left' ? left : side === 'right' ? box.width - right - width : (box.width - width) / 2) - extra;
+  const height = isSpread(look.vertical) ? Math.max(text.height, box.height) : text.height, y = box.y + Math.max(0, topOf(look, box.height, height, looks));
   return { x, y, width, height, scene: paintStacked(text, look, looks, x, y, width, height), content: { line, look, width, height }, spread: 0, overflows: false };
 }
 

@@ -25,6 +25,35 @@ const both = (xml: string, more?: (pack: Package, part: string) => void) => {
   return { ...second, chart: first.chart, again: second.chart };
 };
 
+test('a legacy chart without a plot is saved as the empty column chart Excel creates', () => {
+  const { chart } = written({ chart: { plots: [], axes: [], series: [] }, media: {} });
+  expect(chart.plots).toMatchObject([{ type: 'bar', grouping: 'clustered', axes: ['1', '2'] }]);
+  expect(chart.axes.map((axis) => [axis.type, axis.crosses])).toEqual([['category', '2'], ['value', '1']]);
+  expect(chart.series).toEqual([]);
+});
+
+test('a BIFF pie with hidden labels keeps the individual exceptions without conflicting global flags', () => {
+  const chart: Chart = {
+    plots: [{ id: 'p', type: 'pie' }], axes: [],
+    series: [{ plot: 'p', index: 0, labels: { hidden: true, leaderLines: {}, points: { 1: { showValue: true } } } }],
+  };
+  const saved = written({ chart, media: {} });
+  expect(saved.xml).toContain('</c:dLbl><c:delete val="1"/></c:dLbls>');
+  expect(saved.chart.series[0]?.labels?.points?.[1]?.showValue).toBe(true);
+});
+
+test('a shape that crosses a chart edge moves inward, keeping its size if it fits', () => {
+  const drawing = { id: '2', type: 'shape', name: 'Box' } as const;
+  const chart: Chart = { ...chartOf(bars()), shapes: [
+    { drawing, from: [-0.25, 0.875], to: [0.25, 1.125] },
+    { drawing: { ...drawing, id: '3' }, from: [-0.25, -0.5], to: [1.25, 1.5] },
+    { drawing: { ...drawing, id: '4' }, from: [1.25, -0.5], size: [20, 30] },
+  ] };
+  expect(written({ chart, media: {} }).chart.shapes).toMatchObject([
+    { from: [0, 0.75], to: [0.5, 1] }, { from: [0, 0], to: [1, 1] }, { from: [1, 0], size: [20, 30] },
+  ]);
+});
+
 describe('what is read', () => {
   const chart = chartOf(`<c:autoTitleDeleted val="1"/>${bars()}<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/>`);
 

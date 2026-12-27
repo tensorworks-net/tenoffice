@@ -1,7 +1,9 @@
 // Styles: w:styles (§17.7).
+import type { WriteOptions } from '../../core/document/document.ts';
 import { setEntry } from '../../core/entries.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { WORD_DEFAULTS } from '../defaults.ts';
+import { needsOf } from '../edit/clipboard/content.ts';
 import type { Settings, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
 import { childProps, readCharacter, writeCharacter } from './character.ts';
 import { flag, ignored, isOn, property, readProps, text, value, words, writeChildren, type Codec, type Codecs, type Mutable } from './codec.ts';
@@ -9,7 +11,7 @@ import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './cont
 import { readParagraphProps, writeParagraphProps } from './paragraph.ts';
 import { NO_SPACES } from './spacing.ts';
 import { readCellProps, readRowProps, readTableProps, writeCellProps, writeRowProps, writeTableProps } from './table-props.ts';
-import { integer } from './values.ts';
+import { integer, limitedName } from './values.ts';
 
 const CONDITIONS = words<TableCondition>({
   wholeTable: 'whole', firstRow: 'firstRow', lastRow: 'lastRow', firstCol: 'firstColumn', lastCol: 'lastColumn', band1Vert: 'oddColumns', band2Vert: 'evenColumns',
@@ -26,7 +28,7 @@ const LOOKS: Codecs<Style> = {
 
 const nothing = ignored as Codec<Style>;
 const STYLE: Codecs<Style> = {
-  'w:name': text('name'),
+  'w:name': value('name', String, (name) => limitedName(name, 253)),
   'w:aliases': text('aliases'),
   'w:basedOn': text('basedOn'),
   'w:next': text('next'),
@@ -75,12 +77,50 @@ export function readStyles(root: XmlElement | undefined, context: ReadContext): 
     ...(latent && { latentStyles: keepRaw(latent, context) }),
   };
 }
-export function writeStyles({ styles, defaults, settings }: WordDocument, context: WriteContext): XmlElement {
+
+// In Word 2021, 4080 styles prevent opening the file and only the first
+// 4072 custom styles survive a save. Put styles in use before the spare ones.
+function forWord(document: WordDocument, warn: WriteOptions['onWarning']): Map<string, Style> {
+  const { styles, body, section, headers, comments, noteSeparators, listDefinitions } = document;
+  const all = new Map(Object.entries(styles));
+  if (all.size <= 4072) return all;
+  const needed = needsOf(document, { body, section, headers, comments, noteSeparators, listDefinitions }).styles;
+  const limit = 4079, kept = new Map<string, Style>();
+  for (const [id, style] of all) if (style.default && kept.size < limit) kept.set(id, style);
+  for (const id of needed) if (kept.size < limit) kept.set(id, all.get(id)!);
+  for (const [id, style] of all) if (kept.size < limit) kept.set(id, style);
+  if (kept.size < all.size) warn?.({ where: 'word/styles.xml', message: `Word accepts at most ${limit} styles. Omitted ${all.size - kept.size} styles.` });
+  return kept;
+}
+
+// Word repairs circular style inheritance. Cut only the edge closing a loop,
+// even if several other styles use that chain (tdf#160518 has a self-link).
+function withoutCycles(result: Map<string, Style>): Map<string, Style> {
+  const seen = new Map<string, string>();
+  for (const start of result.keys()) {
+    let id = start;
+    while (!seen.has(id)) {
+      seen.set(id, start);
+      const style = result.get(id);
+      if (style?.basedOn === undefined) break;
+      if (seen.get(style.basedOn) === start) {
+        const { basedOn: _, ...rest } = style;
+        result.set(id, rest);
+        break;
+      }
+      id = style.basedOn;
+    }
+  }
+  return result;
+}
+
+export function writeStyles(document: WordDocument, context: WriteContext, warn?: WriteOptions['onWarning']): XmlElement {
+  const { defaults, settings } = document;
   return xml('w:styles', null,
     xml('w:docDefaults', null,
       xml('w:rPrDefault', null, writeCharacter(defaults.character, context)), xml('w:pPrDefault', null, writeParagraphProps(defaults.paragraph, undefined, context))),
     settings.latentStyles && restoreRaw(settings.latentStyles, context),
-    Object.entries(styles).map(([id, style]) => {
+    [...withoutCycles(forWord(document, warn))].map(([id, style]) => {
       const { type, default: standard, custom, conditions = {} } = style;
       return xml('w:style', { 'w:type': type === 'list' ? 'numbering' : type, 'w:default': standard, 'w:customStyle': custom, 'w:styleId': id },
         writeChildren(style, STYLE, { ...context, basedOn: style.basedOn }, CONDITIONS.entries.flatMap(([word, kind]) => {

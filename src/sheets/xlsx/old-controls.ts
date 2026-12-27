@@ -1,7 +1,7 @@
 // Controls and embedded objects as Excel 2007 has them, which all later versions still read: shapes in the sheet's VML,
 // where the notes are too. Excel 2010 and later write them there as well, and beside it as DrawingML and parts of their own;
 // even then the picture of how an ActiveX control or an object looked last is only in the VML.
-import type { ReadContext } from '../../core/drawing/ooxml/context.ts';
+import { readTarget, type ReadContext, type WriteContext } from '../../core/drawing/ooxml/context.ts';
 import type { Drawing, ImageFill, Shape } from '../../core/drawing/model.ts';
 import { type Color, type ColorContext, resolveColor, toHex } from '../../core/color.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
@@ -12,7 +12,7 @@ import { length, readHtml, readStyle, VmlReader, type VmlDrawing, type VmlStyle 
 import { fromPixels } from '../../core/units.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
-import type { SheetAnchor, SheetDrawing } from '../model.ts';
+import type { ExternalBook, SheetAnchor, SheetDrawing } from '../model.ts';
 import { readAnchor, withoutNotes, writeAnchor } from './comments.ts';
 import { macroName, macroReference, writePoint } from './drawings.ts';
 import { escape } from './fields.ts';
@@ -123,6 +123,67 @@ const idsIn = (shape: XmlElement): string[] =>
 
 const numberOf = (id: string): string => /(?<!\d)\d+$/.exec(id)![0];
 
+function objectsIn(list: XmlElement, externals: readonly ExternalBook[]) {
+  const byId = new Map<string, XmlElement>();
+  for (const item of elements(list)) {
+    const object = item.name === 'x:oleObject' ? item : child(item, 'mc:Choice', 'x:oleObject') ?? child(item, 'mc:Fallback', 'x:oleObject');
+    const id = attribute(object, 'shapeId');
+    if (id && object) byId.set(id, object);
+  }
+  return (drawing: Shape) => {
+    const vml = compatibleId(drawing) ?? drawing.id;
+    const object = NUMBERED.test(vml) && byId.get(numberOf(vml));
+    if (!object) return undefined;
+    const { progId, dvAspect, link } = object.attributes;
+    const index = /^\[(\d+)\]!/.exec(link ?? ''), external = index && externals[Number(index[1]) - 1];
+    return { object, progId, icon: dvAspect === 'DVASPECT_ICON', url: external?.kind === 'ole' ? external.target : undefined };
+  };
+}
+
+// The object belongs to the sheet. Keep Excel's original hidden shape for
+// the return trip, including any compatibility extensions and VML identity.
+export function withObjects(
+  placed: SheetDrawing[], list: XmlElement, externals: readonly ExternalBook[], context: ReadContext,
+): SheetDrawing[] {
+  const find = objectsIn(list, externals);
+  return placed.map((item) => {
+    const { drawing, image: cached, ...rest } = item;
+    if (drawing.type !== 'shape') return item;
+    const found = find(drawing);
+    if (!found) return item;
+    const { object, progId, icon } = found;
+    const target = readTarget(attribute(object, 'r:id'), context), url = found.url ?? target.url;
+    if (!target.media && !url) return item;
+    const preview = cached?.media ? undefined : readTarget(attribute(child(object, 'x:objectPr'), 'r:id'), context).media;
+    const image = preview ? { type: 'image' as const, media: preview } : cached?.media || cached?.url ? cached : undefined;
+    const { id, name, frame, description } = drawing;
+    return { ...rest, ...(image && { image }), drawing: {
+      type: 'object', id, ...(name && { name }), ...(frame && { frame }), ...(description && { description }), instead: drawing,
+      ...(progId && { program: progId }), ...(icon && { icon: true }), ...(target.media && { data: target.media }),
+      ...(url && { url }), ...(image && { image }),
+    } };
+  });
+}
+
+// Only reuse the original sheet entry and its preview if they still describe this object.
+export function originalObjects(
+  items: readonly SheetDrawing[], list: XmlElement | undefined, externals: readonly ExternalBook[], context: WriteContext,
+): readonly SheetDrawing[] {
+  if (!list) return items;
+  const find = objectsIn(list, externals);
+  return items.map((item) => {
+    const { drawing } = item;
+    if (drawing.type !== 'object' || !drawing.instead || drawing.instead.id !== drawing.id) return item;
+    const given = find(drawing.instead);
+    if (!given || given.progId !== drawing.program || given.icon !== !!drawing.icon || drawing.name !== drawing.instead.name ||
+        item.image?.media !== drawing.image?.media) return item;
+    const relation = context.package.relationship(context.source, attribute(given.object, 'r:id'));
+    const unchanged = drawing.data ? relation && relation.target === context.media.add(drawing.data)
+      : drawing.url && drawing.url === (given.url ?? (relation?.external && relation.target));
+    return unchanged ? { ...item, drawing: drawing.instead } : item;
+  });
+}
+
 // Controls and pictures, and groups of them. Not those that are hidden, or in no place.
 const isShown = (shape: XmlElement): boolean => isSeen(shape) && anchorIn(shape) !== undefined;
 const isSeen = (shape: XmlElement): boolean =>
@@ -200,7 +261,7 @@ export function splitDrawings(
     if (settings) {
       do next++; while (old.has(`_x0000_s${next}`));
       added.push(writeControl(item, `_x0000_s${next}`, settings, colors));
-    } else if (!isOld) drawn.push(image && !shape ? { ...item, drawing: withImage(item, image) } : item);
+    } else if (!isOld) drawn.push(image && !shape && type !== 'object' ? { ...item, drawing: withImage(item, image) } : item);
   }
   const lost = [...old.values()].filter((shape) => isShown(shape) && !idsIn(shape).some((id) => kept.has(id)));
   const gone = new Set(lost.flatMap(idsIn));

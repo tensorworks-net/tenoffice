@@ -14,13 +14,13 @@ import { drawingsIn, embedsIn } from '../walk.ts';
 import { REVISION_KINDS, writeCharacter } from './character.ts';
 import { restoreRaw, type WriteContext } from './context.ts';
 import { isControl, writeControl } from './controls.ts';
-import { writeWordDrawing } from './drawings.ts';
+import { keepsCanvas, writeWordDrawing } from './drawings.ts';
 import { lastContent } from './flow.ts';
 import { writeForm } from './forms.ts';
 import { writeParagraphProps } from './paragraph.ts';
-import { revisionAttributes, toHalfPoints } from './values.ts';
+import { limitedName, revisionAttributes, toHalfPoints } from './values.ts';
 import { isUnchanged } from './unchanged.ts';
-import { writePict } from './vml.ts';
+import { isTextPath, writePict } from './vml.ts';
 import { writeTable } from './write-table.ts';
 
 // What the text of one part shares with that of the others.
@@ -91,9 +91,10 @@ export class TextWriter {
     return box;
   }
 
-  // Runs without a paragraph around them.
-  piece({ blocks }: RichText): XmlElement[] {
-    return blocks.flatMap((block) => (isParagraph(block) ? this.#inlines(this.#expand(block.content, wholeFields([block]))) : [])).filter((node) => typeof node === 'object' && 'name' in node);
+  // CT_RubyContent allows runs but no hyperlinks. The link around the ruby
+  // already applies to its base text and pronunciation.
+  #rubyRuns({ blocks }: RichText): XmlElement[] {
+    return blocks.flatMap((block) => (isParagraph(block) ? this.#inlines(this.#expand(block.content, wholeFields([block])), true) : []));
   }
 
   #blocks(blocks: readonly Block[]): XmlElement[] {
@@ -161,7 +162,11 @@ export class TextWriter {
       }
       if (embed?.type === 'fieldEnd') return fields.has(inline) ? [{ embed: { type: 'fieldCharacter', kind: 'end' } as Part, props }] : [];
       if ((embed?.type === 'footnote' || embed?.type === 'endnote') && (!this.#shared.note || this.#isInBox)) return [{ text: ` [${saidIn((embed as Note).content)}]`, props: revisionsOf(props) }];
-      if (embed?.type === 'drawing' && (this.#isInBox || WITHOUT_BOXES.test(this.context.source)) && hasText((embed as InlineDrawing).drawing)) return this.#besideText(embed as InlineDrawing, props);
+      if (embed?.type === 'drawing' && (this.#isInBox || WITHOUT_BOXES.test(this.context.source))) {
+        const drawing = embed as InlineDrawing;
+        const kept = this.#isInBox && (isTextPath(drawing) || (drawing.canvas && !drawing.alternative && !drawing.canvas.xml.includes('<w:txbxContent') && keepsCanvas(drawing)));
+        if (!kept && hasText(drawing.drawing)) return this.#besideText(drawing, props);
+      }
       return [code ? { ...inline, code } : inline];
     });
   }
@@ -201,7 +206,7 @@ export class TextWriter {
 
   // ---- in a paragraph ----
 
-  #inlines(items: readonly Item[]): XmlNode[] {
+  #inlines(items: readonly Item[], inRuby = false): XmlElement[] {
     const ends = new Map<number, number>(), open: number[] = [];
     items.forEach(({ embed }, index) => {
       if (embed?.type === 'controlStart') open.push(index);
@@ -236,7 +241,7 @@ export class TextWriter {
       }
       return runs.finish();
     };
-    return write(0, items.length, false);
+    return write(0, items.length, inRuby);
   }
 
   // How far a link goes that begins here: not into a part of a control. Markers in it belong to it.
@@ -309,7 +314,7 @@ export class TextWriter {
       xml('w:rubyPr', null,
         xml('w:rubyAlign', { 'w:val': align ?? 'distributeSpace' }), xml('w:hps', { 'w:val': toHalfPoints(small) }), xml('w:hpsRaise', { 'w:val': toHalfPoints(raise ?? large - 1) }),
         xml('w:hpsBaseText', { 'w:val': toHalfPoints(large) }), xml('w:lid', { 'w:val': language ?? props.languageEastAsian ?? 'ja-JP' })),
-      xml('w:rt', null, this.piece(text)), xml('w:rubyBase', null, this.piece(base)));
+      xml('w:rt', null, this.#rubyRuns(text)), xml('w:rubyBase', null, this.#rubyRuns(base)));
   }
 
   // The start or end of a range. Each is written once, and only if there is the other.
@@ -440,7 +445,7 @@ function writeCharacters(text: string, props: CharacterProps, code?: true): XmlN
       case '\u2011': return [xml('w:noBreakHyphen')];
     }
     if (symbol === undefined || part[0]! < '\uf000' || part[0]! > '\uf0ff') return [plain(part)];
-    return [...part].map((char) => xml('w:sym', { 'w:font': symbol, 'w:char': char.charCodeAt(0).toString(16).toUpperCase() }));
+    return [...part].map((char) => xml('w:sym', { 'w:font': limitedName(symbol, 31), 'w:char': char.charCodeAt(0).toString(16).toUpperCase() }));
   });
 }
 

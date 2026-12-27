@@ -3,7 +3,7 @@ import type { CellError } from '../../model.ts';
 import { crossing, power } from '../operators.ts';
 import { roundTo, scaled } from '../shown.ts';
 import { type At, eachValue, factors, fn, type Functions, floored, integer, logical, matrix, number, numbers, omittable, optional, type Param, raw, rawArray, reference, scalar, text, toMatrix, toolPak, totals, variadic, variadicAt, present, severalCells } from '../signature.ts';
-import { orNothing, toNumber } from '../coerce.ts';
+import { orNothing, round15, toNumber } from '../coerce.ts';
 import { areaSize, DIV0, isError, Matrix, NA, NUM, Reference, type Result, VALUE, type Value, CALC } from '../values.ts';
 import { eliminate, inverse, matrixOf, multiply, numbersOf } from './linear.ts';
 import * as series from './series.ts';
@@ -264,7 +264,8 @@ export const functions: Functions = {
   ROUNDUP: fn([number, optional(integer)], (x, digits = 0) => (digits < -308 && x !== 0 ? NUM : up(x, digits))),
   ROUNDSIG: fn([number, integer], (x, digits) => (digits < 1 ? NUM : x === 0 ? 0 : roundTo(x, digits - 1 - Math.floor(Math.log10(Math.abs(x)))))),
   TRUNC: fn([number, optional(integer)], (x, digits = 0) => down(x, digits)),
-  INT: real(Math.floor),
+  // Excel floors at 15 significant digits, but keeps even a 16-digit integer intact.
+  INT: real((x) => (Number.isInteger(x) ? x : Math.floor(round15(x)))),
   MOD: fn([number, number], (x, y) => {
     if (y === 0) return DIV0;
     if (Math.abs(x / y) >= 1_125_900_000_000) return NUM;

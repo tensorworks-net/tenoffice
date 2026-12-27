@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
-import { columnPixels, columnWidth, digitIn, digitOf, digitOfUnit, fontOf, lineSize, paperOf, pointsToWidth, printedRoom, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { columnPixels, columnWidth, digitIn, digitOf, digitOfUnit, DOT, fontOf, lineSize, paperOf, pointsToWidth, printedRoom, printedRow, usualColumnPixels, widthToPoints } from './sizes.ts';
 import { inDots } from './print/in-dots.ts';
 import { workbookOf } from './testing.ts';
 
@@ -66,6 +66,31 @@ test('on paper Excel makes rows lower', () => {
   expect(paperOf({ styles, theme, columnUnit: 5 }, calibri)).toEqual({ rows: 1, columns: 1 });
 });
 
+test('fractional heights on paper follow Excel 2021 through the last quarter pixel and the last dot', () => {
+  const dots = (latin: string, size: number, scale = 1) => {
+    const styles = { Normal: { format: { font: { font: { latin }, size } } } };
+    const { rows } = paperOf({ styles, theme }, calibri);
+    return (height: number) => Math.round((printedRow(height, rows, scale) * scale) / DOT);
+  };
+  const heights = [12.75, 15, 22.5, 25.5, 28.35, 30];
+  expect(heights.map(dots('Calibri', 11))).toEqual([102, 121, 181, 205, 228, 242]);
+  expect(heights.map(dots('Arial', 10))).toEqual([103, 121, 181, 206, 228, 242]);
+  expect(heights.map(dots('Arial', 10, 0.75))).toEqual([77, 91, 136, 155, 171, 182]);
+  expect([14.15, 14.2, 14.35, 14.55, 14.75, 14.95].map(dots('Calibri', 11))).toEqual([113, 115, 116, 118, 119, 121]);
+  expect(printedRow(28.35, 1, undefined)).toBe(28.35);
+});
+
+test('Excel prints MS PGothic digits, kana and punctuation at their own advances in a mixed line', () => {
+  const fonts = inDots(calibri, 1), text = '東3,あカ「（。';
+  for (const family of ['MS PGothic', 'ＭＳ Ｐゴシック']) {
+    const font = { family, size: 11 };
+    const dots = Array.from(text, (c) => Math.round(fonts.width(c, font) / 0.12));
+    expect(dots).toEqual([92, 46, 19, 87, 76, 46, 46, 61]);
+    expect(fonts.width(text, font)).toBeCloseTo(473 * 0.12);
+    expect(fonts.width('a\u0308', font)).toBe(calibri.width('a\u0308', font));
+  }
+});
+
 test('names of fonts are what Windows takes for them', () => {
   const height = (family: string, size: number) => lineSize(calibri, { family, size }).height, dots = (family: string, size: number): number => {
     const { pixels, points } = digitOf(calibri, { family, size });
@@ -74,6 +99,8 @@ test('names of fonts are what Windows takes for them', () => {
   expect(['Geneva', 'arial', 'Helvetica', 'Palatino'].map((family) => height(family, 12))).toEqual([15, 15, 15, 15]);
   expect([height('Helv', 12), height('MS Sans Serif', 12), height('Times', 12)]).toEqual([15.75, 15.75, 15.75]);
   expect([dots('Helv', 10), dots('MS Sans Serif', 8), dots('Courier', 10), dots('돋움', 11)]).toEqual([44, 35, 48, 54]);
+  expect([8, 9, 10, 11, 12].map((size) => dots('ＭＳ Ｐゴシック', size))).toEqual([34, 38, 42, 46, 50]);
+  expect(widthToPoints(35.625, digitOf(calibri, { family: 'MS PGothic', size: 11 }))).toBeCloseTo(196.65);
   const strange: Fonts = { ...calibri, knows: ({ family }) => family !== 'Nobody Has This' };
   expect(lineSize(strange, { family: 'Nobody Has This', size: 12 }).height).toBe(15); // as Arial
   const standIn: Fonts = { ...calibri, knows: () => false };  // Carlito where there is no Calibri

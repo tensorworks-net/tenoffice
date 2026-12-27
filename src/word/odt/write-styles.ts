@@ -13,7 +13,7 @@ import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps, TabStop } from '../../core/text/properties.ts';
 import { isEmpty, isParagraph, type Block, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
 import type { InlineDrawing, Settings, WordDocument } from '../model.ts';
-import { resolveParagraph, resolveRun, styleSheet, type Place, type ResolvedParagraph } from '../resolve/index.ts';
+import { isOn, resolveParagraph, resolveRun, styleSheet, type Place, type ResolvedParagraph } from '../resolve/index.ts';
 import type { SharedOutput } from './write-context.ts';
 import { beyond, PLAIN, PLAIN_PARAGRAPH } from '../../core/odf/plain.ts';
 import { PARAGRAPH, TEXT } from './styles.ts';
@@ -201,6 +201,9 @@ export class StyleWriter {
     const usual: CharacterProps = { size: 10, ...(!fromOdf && { font: { latin: 'Times New Roman' }, color: { auto: true } }), ...defaults.character }; // none is black for LibreOffice, on black as well
     const hyphens = settings.hyphenation?.auto ? { 'fo:hyphenate': defaults.paragraph.suppressHyphens ? 'false' : 'true', ...hyphensOf(settings) } : {};
     const paragraph = withMore(writeParagraph({ widowControl: true, ...defaults.paragraph }, this.#writer) ?? xml(PARAGRAPH), { 'style:tab-stop-distance': `${settings.defaultTabSize}pt`,
+      ...(settings.hyphenation?.auto && isOn(settings.compatibility.useWord2013TrackBottomHyphenation) && {
+        'fo:hyphenation-keep': isOn(settings.compatibility.allowHyphenationAtTrackBottom) ? 'auto' : 'page',
+      }),
       ...(settings.hyphenation?.consecutive && { 'fo:hyphenation-ladder-count': `${settings.hyphenation.consecutive}` }) });
     result.push(xml('style:default-style', { 'style:family': 'graphic' }, xml(PARAGRAPH, { 'style:text-autospace': 'ideograph-alpha', 'style:line-break': 'strict', 'style:font-independent-line-spacing': 'false' }), writeCharacter(usual, this.#writer)));
     result.push(xml('style:default-style', { 'style:family': 'paragraph' }, paragraph, withMore(writeCharacter(usual, this.#writer) ?? xml(TEXT), hyphens)));

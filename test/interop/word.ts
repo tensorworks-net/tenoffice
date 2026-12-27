@@ -44,7 +44,84 @@ const cachedChart: Case['check'] = (doc, stage) => {
   if (stage !== 'read') assert.equal(drawing.chart.workbook, undefined);
 };
 
+function pageHyphens(file: string, line: number, allow: boolean, pages?: number): Case {
+  const title = (allow ? 'Allow' : 'Prevent') + ' a split word at the page break';
+  return sample('ooxmlexport23', line, 'tdf160518_' + file, title, async (doc, stage, layout) => {
+    assert.equal(doc.settings.hyphenation?.auto, true);
+    assert.equal(doc.settings.compatibility.useWord2013TrackBottomHyphenation, '1');
+    assert.equal(doc.settings.compatibility.allowHyphenationAtTrackBottom, allow ? '1' : undefined);
+    if (pages) await pagesOf(pages)(doc, stage, layout);
+  });
+}
+
 export const word: readonly Example<WordDocument>[] = [
+  {
+    file: 'libreoffice/chart2/qa/extras/data/odt/testEmptyCharts.odt', issue: 'testEmptyCharts', office: true,
+    source: upstream + 'chart2/qa/extras/chart2export3.cxx#L739-L761',
+    title: 'Keep all five empty plots, including the stock chart, without inventing data',
+    check(doc) {
+      const charts = items(doc, 'drawing').map(({ drawing }) => {
+        assert.equal(drawing.type, 'chart');
+        assert.equal(drawing.chart.series.length, 0);
+        return drawing.chart.plots.map(({ type }) => type);
+      });
+      assert.deepEqual(charts, [['bar'], ['area'], ['bubble'], ['line'], ['stock']]);
+    },
+  },
+  sample('ooxmlexport7', 717, 'fdo76101.docx', 'Bound the number of exported styles to what Word can open', (doc, stage) => {
+    assert.equal(Object.keys(doc.styles).length, stage === 'read' ? 4091 : 4079);
+    assert.equal(doc.styles['Normal']?.default, true);
+  }),
+  {
+    ...sample('ooxmlexport21', 1143, 'too_many_styles.odt', 'Keep all ODT styles and respect the Word style limit on conversion', (doc, stage) => {
+      assert.equal(Object.keys(doc.styles).length, stage === 'office' ? 4079 : 8529);
+      assert.equal(doc.styles['Standard']?.default, true);
+    }),
+    issue: 'tdf#162370',
+  },
+  sample('uiwriter3', 2153, 'tdf134253.odt', 'Keep both tables, including the merged cell across 100 grid columns', (doc) => {
+    const tables = items(doc, 'table');
+    assert.deepEqual(tables.map((t) => [t.columns.length, t.rows.length, t.rows[0]!.cells[0]!.props.span]), [[100, 280, 100], [9, 27, 9]]);
+    assert.equal(Math.max(...tables[0]!.rows.map((row) => row.cells.length)), 14);
+  }),
+  ...(['height', 'width'] as const).map((dimension, i): Case => ({
+    file: `libreoffice/sw/qa/core/text/data/line-${dimension}.fodt`, issue: 'Writer inline image', office: true,
+    source: upstream + 'sw/qa/core/text/text.cxx#L' + (i ? 647 : 631),
+    title: `The inline image ${dimension} exceeds 65536 twips without wrapping`,
+    check(doc) {
+      const [image] = items(doc, 'drawing');
+      assert.ok(image?.drawing.frame && image.drawing.frame[dimension] * 20 > 65536);
+      assert.equal(image.anchor, undefined);
+    },
+  })),
+  pageHyphens('useWord2013TrackBottomHyphenation.docx', 587, false, 3),
+  pageHyphens('allowHyphenationAtTrackBottom.docx', 597, true, 2),
+  pageHyphens('page_in_default_paragraph_style.fodt', 641, false),
+  pageHyphens('auto_in_default_paragraph_style.fodt', 654, true),
+  pageHyphens('page_in_text_body_style.fodt', 668, false),
+  pageHyphens('auto_in_text_body_style.fodt', 681, true),
+  {
+    file: 'libreoffice/vcl/qa/cppunit/pdfexport/data/LinkWithRuby.fodt',
+    source: upstream + 'vcl/qa/cppunit/pdfexport/pdfexport.cxx#L3079', issue: 'Writer PDF export', office: true,
+    title: 'One link covers the ruby annotation and the surrounding text',
+    check(doc) {
+      const runs = paragraph(doc.body).content;
+      assert.deepEqual(runs.map((run) => run.text ?? run.embed?.type), ['before ', 'ruby', ' after']);
+      for (const run of runs) assert.equal(run.props.link?.url, 'https://www.example.com/');
+      const [ruby] = items(doc, 'ruby');
+      assert.ok(ruby);
+      assert.deepEqual([plainText(ruby.base), plainText(ruby.text)], ['base', 'ruby']);
+    },
+  },
+  {
+    file: 'libreoffice/svx/qa/unit/data/tdf145700_3D_FirstLightHarsh.doc', issue: 'tdf#145700', office: true,
+    source: 'https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/e7017520-06b4-438f-97d2-3e49f247ca9f',
+    title: 'Custom landscape dimensions survive when the printer code is outside Word XML limits',
+    check({ section }, stage) {
+      assert.deepEqual([section.width, section.height, section.landscape], [283.5, 198.45, true]);
+      assert.equal(section.paper, stage === 'office' ? undefined : 281);
+    },
+  },
   // Binary Word
   sample('ww8export', 273, 'fdo36868.doc', 'The first subitem of item 2 uses the current parent number', (doc) => {
     assert.equal(labelsOf(doc, doc.body).paragraphs.get(2)?.text, '2.1');

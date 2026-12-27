@@ -10,6 +10,8 @@ SPECS = os.path.expanduser('~/tenoffice/specs/ecma-376/xsd/')
 MC = '{http://schemas.openxmlformats.org/markup-compatibility/2006}'
 R = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
 W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
+WP = '{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}'
+WP14 = '{http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing}'
 XML_SPACE = '''<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="http://www.w3.org/XML/1998/namespace">
 <xs:attribute name="space"><xs:simpleType><xs:restriction base="xs:NCName"><xs:enumeration value="default"/><xs:enumeration value="preserve"/></xs:restriction></xs:simpleType></xs:attribute>
 </xs:schema>'''
@@ -89,6 +91,14 @@ SCHEMAS = [(re.compile(pattern), schema(file)) for pattern, file in [
 
 KNOWN = re.compile(r'^http://(schemas\.openxmlformats\.org|www\.w3\.org)/|/wordprocessing(Shape|Group|Canvas)$')
 def as_seen(root, takes):
+    # [MS-ODRAWXML] 5.11 adds a relative position to each axis. Check the
+    # corresponding slot in the base schema. ST_Percentage is either an int
+    # (checked by posOffset) or a decimal followed by a percent sign.
+    for axis in ('H', 'V'):
+        for position in root.iter(WP + 'position' + axis):
+            for offset in position.iterchildren(WP14 + 'pctPos' + axis + 'Offset'):
+                offset.tag = WP + 'posOffset'
+                if re.fullmatch(r'-?[0-9]+(\.[0-9]+)?%', offset.text or ''): offset.text = '0'
     # Word writes this value, which the schemas have forgotten. In charts it puts several elements into its own extensions, and they have room for one.
     for fonts in root.iter(W + 'rFonts'):
         if fonts.get(W + 'hint') == 'cs': del fonts.attrib[W + 'hint']
@@ -107,18 +117,25 @@ def as_seen(root, takes):
         for key in [key for key in element.attrib if unknown(key)]: del element.attrib[key]
     return root
 
-def problems(path):
+def problems(path, exact=False):
     archive = zipfile.ZipFile(path)
     names = set(archive.namelist())
     for name in archive.namelist():
         schema = next((schema for pattern, schema in SCHEMAS if pattern.search(name)), None)
         if not schema and not name.endswith('.xml'): continue
-        root = etree.fromstring(archive.read(name), etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True))
+        try: root = etree.fromstring(archive.read(name), etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True))
+        except etree.XMLSyntaxError as error:
+            # A broken part should not hide findings in the others.
+            yield f'not XML: {error.msg[:80]}', name
+            continue
         folder, file = os.path.split(name)
         rels = f'{folder}/_rels/{file}.rels'.lstrip('/')
         targets = {}
         if rels in names:
-            for relationship in etree.fromstring(archive.read(rels)):
+            try: relationships = etree.fromstring(archive.read(rels), etree.XMLParser(resolve_entities=False, no_network=True))
+            except etree.XMLSyntaxError:
+                continue # the .rels part is checked for itself
+            for relationship in relationships:
                 targets[relationship.get('Id')] = relationship.get('Target')
                 if relationship.get('TargetMode') != 'External':
                     target = relationship.get('Target')
@@ -130,25 +147,38 @@ def problems(path):
                     yield f'{etree.QName(element).localname}@r:{key[len(R):]} = "rId#" leads nowhere', name
         if not schema: continue
         for way, takes in [('', 'Fallback'), ('for who takes the choice: ', 'Choice')] if root.find('.//' + MC + 'AlternateContent') is not None else [('', 'Fallback')]:
-            if schema.validate(as_seen(copy.deepcopy(root), takes)): continue
-            for error in schema.error_log:
-                message = re.sub(r"\{[^}]*\}", '', error.message)
-                yield way + re.sub(r"'-?[0-9]+'", "'#'", message)[:260], name
+            visible = as_seen(copy.deepcopy(root), takes)
+            if schema.validate(visible): continue
+            errors = collections.Counter(error.message for error in schema.error_log)
+            # An out-of-order setting stops the schema validator before it
+            # checks that setting's attributes. Also inspect each setting on
+            # its own so that saved and original files get the same checks.
+            if visible.tag == W + 'settings':
+                separate = collections.Counter()
+                for item in visible.iterchildren(etree.Element):
+                    single = etree.Element(visible.tag, nsmap=visible.nsmap)
+                    single.append(copy.deepcopy(item))
+                    if not schema.validate(single): separate.update(error.message for error in schema.error_log)
+                errors |= separate # count each occurrence only once across the two passes
+            for error in errors.elements():
+                message = re.sub(r"\{[^}]*\}", '', error)
+                yield way + (message if exact else re.sub(r"'-?[0-9]+'", "'#'", message)[:260]), name
 
-found, example, files, each = collections.Counter(), {}, 0, {}
-for argument in [one for one in sys.argv[1:] if one != '--json']:
-    paths = [argument] if os.path.isfile(argument) else [os.path.join(argument, name) for name in sorted(os.listdir(argument))]
-    for path in paths:
-        files += 1
-        try:
-            seen = {}
-            for problem, part in problems(path): seen.setdefault(problem, part)
-        except Exception as error:
-            seen = {f'{type(error).__name__}: {error}': ''}
-        each[os.path.basename(path)] = seen
-        for problem, part in seen.items():
-            found[problem] += 1
-            example.setdefault(problem, f'{os.path.basename(path)} {part}')
-if '--json' in sys.argv: sys.exit(print(json.dumps(each)))
-print(f'{files} files')
-for problem, count in found.most_common(80): print(f'{count} × {problem}\n    {example[problem]}')
+if __name__ == '__main__':
+    found, example, files, each = collections.Counter(), {}, 0, {}
+    for argument in [one for one in sys.argv[1:] if one != '--json']:
+        paths = [argument] if os.path.isfile(argument) else [os.path.join(argument, name) for name in sorted(os.listdir(argument))]
+        for path in paths:
+            files += 1
+            try:
+                seen = {}
+                for problem, part in problems(path): seen.setdefault(problem, part)
+            except Exception as error:
+                seen = {f'{type(error).__name__}: {error}': ''}
+            each[os.path.basename(path)] = seen
+            for problem, part in seen.items():
+                found[problem] += 1
+                example.setdefault(problem, f'{os.path.basename(path)} {part}')
+    if '--json' in sys.argv: sys.exit(print(json.dumps(each)))
+    print(f'{files} files')
+    for problem, count in found.most_common(80): print(f'{count} × {problem}\n    {example[problem]}')

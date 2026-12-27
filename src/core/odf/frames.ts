@@ -43,6 +43,13 @@ export function transformed(frame: Frame, matrix: Matrix): Frame {
   return { x: round(centerX - width / 2), y: round(centerY - height / 2), width, height, ...(rotation && { rotation }), ...(frame.flipH && { flipH: true }), ...(flipV && { flipV }) };
 }
 
+// Impress mirrors a custom shape after turning it. DrawingML mirrors first. Each single
+// reflection reverses the angle, leaving the center fixed. This works in both directions.
+export function customFrame(frame: Frame, geometry: Attributes): Frame {
+  const horizontal = geometry['draw:mirror-horizontal'] === 'true', vertical = geometry['draw:mirror-vertical'] === 'true';
+  return frame.rotation && horizontal !== vertical ? { ...frame, rotation: (360 - frame.rotation % 360) % 360 } : frame;
+}
+
 // The attributes for a frame. In text, a drawing that is not turned has its place from its anchor.
 export function writeFrame({ x, y, width, height, rotation = 0 }: Frame, placed = true): Record<string, string | undefined> {
   const size = { 'svg:width': toLength(Math.max(0, width)), 'svg:height': toLength(Math.max(0, height)) };

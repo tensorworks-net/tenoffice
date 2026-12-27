@@ -15,9 +15,13 @@ array/fods/sumx2py2.fods
 array/fods/sumxmy2.fods
 array/fods/transpose.fods
 array/fods/trend.fods
+date_time/fods/datevalue.fods
 date_time/fods/days.fods
 date_time/fods/days360.fods
+date_time/fods/daysinmonth.fods
+date_time/fods/daysinyear.fods
 date_time/fods/edate.fods
+date_time/fods/isoweeknum.fods
 date_time/fods/months.fods
 date_time/fods/networkdays.fods
 date_time/fods/networkdays.intl.fods
@@ -107,6 +111,7 @@ mathematical/fods/floor.math.fods
 mathematical/fods/floor.precise.fods
 mathematical/fods/floor.xcl.fods
 mathematical/fods/gcd.fods
+mathematical/fods/int.fods
 mathematical/fods/iso.ceiling.fods
 mathematical/fods/ln.fods
 mathematical/fods/log.fods

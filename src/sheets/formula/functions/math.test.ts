@@ -10,6 +10,12 @@ test('rounding', () => check({
   'CEILING.MATH(-5.5,2)': -4, 'CEILING.MATH(-5.5,2,-1)': -6, 'FLOOR.MATH(-8.1,2)': -10, 'FLOOR.MATH(-5.5,2,-1)': -4, 'FLOOR.PRECISE(-3.2,-1)': -4, 'ISO.CEILING(-4.3)': -4,
 }));
 
+test('INT ignores a fractional shortfall beyond 15 significant digits', () => check({
+  'INT(((6*15.54)-77.7)/15.54)': 1, 'INT(1-2^-50)': 0, 'INT(1-2^-51)': 1,
+  'INT(-1-2^-47)': -2, 'INT(-1-2^-48)': -1, 'INT(-1E-100)': -1,
+  'INT(123456789012345+0.9)': 123456789012346, 'INT(10^15+1)-10^15': 1,
+}));
+
 test('division and powers', () => check({
   'MOD(3,-2)': -1, 'MOD(-3,2)': 1, 'MOD(1,0)': '#DIV/0!', 'MOD(0.3,0.1)': 0.09999999999999998, 'MOD(5,1E-10)': 9.999981783901343e-11, 'MOD(-5.3,2)': 0.7000000000000002, 'MOD(1E300,3)': '#NUM!', 'QUOTIENT(-10,3)': -3, 'POWER(0,0)': '#NUM!', '0^-1': '#DIV/0!', '(-8)^(1/3)': -2,
   'GCD(24,36)': 12, 'LCM(24,36)': 72, 'GCD(-1)': '#NUM!', 'SQRT(-1)': '#NUM!', 'SQRTPI(2)': 2.5066282746310002, 'LOG(8,2)': 3, 'LOG(0)': '#NUM!', 'LOG10(1000)': 3, 'EXP(1)': Math.E,

@@ -104,7 +104,17 @@ const writeOffset = ({ blur, distance, direction }: Shadow) => ({
   blurRad: toLength(blur) || undefined, dist: toLength(distance) || undefined, dir: toAngle(direction) || undefined,
 });
 
+// The tangent repeats every half turn. Old drawings may give the angle on the other
+// side of the vertical, but a DrawingML skew must be strictly between -90° and 90°.
+function skew(degrees: number | undefined): number | undefined {
+  const angle = toAngle(degrees);
+  if (angle === undefined) return undefined;
+  const vertical = 5_400_000, turn = angle % (2 * vertical);
+  const acute = turn > vertical ? turn - 2 * vertical : turn < -vertical ? turn + 2 * vertical : turn;
+  return Math.max(1 - vertical, Math.min(vertical - 1, acute));
+}
+
 const writePlacement = (shadow: Pick<Shadow, 'scaleX' | 'scaleY' | 'skewX' | 'skewY' | 'align' | 'rotateWithShape'>) => ({
-  sx: toFraction(shadow.scaleX), sy: toFraction(shadow.scaleY), kx: toAngle(shadow.skewX), ky: toAngle(shadow.skewY),
+  sx: toFraction(shadow.scaleX), sy: toFraction(shadow.scaleY), kx: skew(shadow.skewX), ky: skew(shadow.skewY),
   algn: shadow.align, rotWithShape: shadow.rotateWithShape,
 });

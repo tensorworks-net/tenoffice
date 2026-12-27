@@ -81,7 +81,15 @@ export function writeHeaderPictures(
     ];
   });
   if (!shapes.length) return undefined;
-  const type = xml(
+  return xml(
+    'xml', null,
+    xml('o:shapelayout', { 'v:ext': 'edit' }, xml('o:idmap', { 'v:ext': 'edit', 'data': block })),
+    pictureType(), shapes,
+  );
+}
+
+export function pictureType(): XmlElement {
+  return xml(
     'v:shapetype',
     {
       'id': PICTURE,
@@ -99,11 +107,6 @@ export function writeHeaderPictures(
     ),
     xml('v:path', { 'o:extrusionok': 'f', 'gradientshapeok': 't', 'o:connecttype': 'rect' }),
     xml('o:lock', { 'v:ext': 'edit', 'aspectratio': 't' }),
-  );
-  return xml(
-    'xml', null,
-    xml('o:shapelayout', { 'v:ext': 'edit' }, xml('o:idmap', { 'v:ext': 'edit', 'data': block })),
-    type, shapes,
   );
 }
 

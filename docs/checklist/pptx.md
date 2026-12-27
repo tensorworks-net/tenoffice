@@ -83,6 +83,7 @@ Five decks in `examples/slides`, made with the public functions alone, are check
 
 - [x] The whole tree of §19.5: parallel, sequence, exclusive; all behaviors (animate, color, effect, motion, rotation, scale, set, command), sound and film
 - [x] Times: conditions to begin and end, repetition, pace, reversal, restart, what remains, time filters; steps by word and letter; what follows an effect
+- [x] Narration, full-screen video and animating text backwards accept both `true` and `1` and survive saving and reopening.
 - [x] Targets: shapes, their backgrounds, paragraphs, characters, parts of charts and diagrams, slides, sounds in the file and elsewhere, bookmarks in films (`p14:bmkTgt`, with a click on the film for older programs)
 - [~] Ink as a target (`p:inkTgt`): read as the shape that it is, and written as one
 - [x] Builds of text, diagrams, charts and objects

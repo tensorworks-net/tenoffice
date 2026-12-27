@@ -52,6 +52,15 @@ test('hidden slides are passed over, but can be gone to; the end leads back to t
   expect(at(all, next(all, next(all, start, 1), 2))).toBe('a');
 });
 
+test('named drawings lead to one slide, with explicit slide ids taking precedence', () => {
+  const base = deck([{ title: 'A' }, { title: 'B' }, { title: 'C' }]);
+  const all: Presentation = { ...base, slides: base.slides.map((slide, i) => ({
+    ...slide, shapes: [{ ...slide.shapes[0]!, name: i === 1 ? 'Only' : 'Shared' }, { type: 'shape', id: '8', name: i === 1 ? base.slides[2]!.id : 'Other' }],
+  })) };
+  const first = startShow(all, 0), visit = (anchor: string) => at(all, follow(all, first, { anchor }, 1));
+  expect(['Only', 'Shared', 'Missing', all.slides[2]!.id].map(visit)).toEqual(['b', 'a', 'a', 'c']);
+});
+
 test('a custom show has its own order, and comes back', () => {
   const plain = deck([{ title: 'A', content: [shape('rect', BOX, { text: 'x', link: { action: 'ppaction://customshow?id=0&return=true' } })] }, { title: 'B' }, { title: 'C' }]);
   const all: Presentation = { ...plain, customShows: [{ id: '0', name: 'Short', slides: [plain.slides[2]!.id, plain.slides[1]!.id] }] };

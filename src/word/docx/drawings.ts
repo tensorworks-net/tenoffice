@@ -46,6 +46,9 @@ export function readWordDrawing(element: XmlElement, context: ReadContext): Inli
 // What stands on it, wherever that is.
 const onCanvas = (drawing: Drawing): InlineDrawing => ({ type: 'drawing', drawing });
 
+// As long as it is kept, a locked canvas uses DrawingML paragraphs, even within a Word text box.
+export const keepsCanvas = ({ drawing, canvas }: InlineDrawing): boolean => !!canvas && isUnchanged(onCanvas(drawing), canvas, true);
+
 const WRAPS: Readonly<Record<string, Anchor['wrap']>> = {
   'wp:wrapNone': 'none', 'wp:wrapSquare': 'square', 'wp:wrapTight': 'tight', 'wp:wrapThrough': 'through', 'wp:wrapTopAndBottom': 'topAndBottom',
 };
@@ -130,9 +133,11 @@ export function readAlternative(chosen: XmlElement | undefined, fallback: XmlEle
 
 export function writeWordDrawing(embed: InlineDrawing, context: WriteContext): XmlElement {
   const { drawing, anchor, margin, overhang, canvas } = embed, written = writeGraphic(drawing, context), { properties, frameProperties } = written;
-  const graphic = (canvas && isUnchanged(onCanvas(drawing), canvas, true) && restoreRaw(canvas.xml, context).find(isElement)) || written.graphic;
+  const graphic = (canvas && keepsCanvas(embed) && restoreRaw(canvas.xml, context).find(isElement)) || written.graphic;
   const { width = 0, height = 0 } = drawing.frame ?? {};
-  const distances = { distT: toLength(margin?.top ?? 0), distB: toLength(margin?.bottom ?? 0), distL: toLength(margin?.left ?? 0), distR: toLength(margin?.right ?? 0) };
+  // Unlike effectExtent, the four wrapping distances are unsigned EMUs.
+  const distance = (points = 0) => Math.max(0, Math.min(0xffffffff, toLength(points) ?? 0));
+  const distances = { distT: distance(margin?.top), distB: distance(margin?.bottom), distL: distance(margin?.left), distR: distance(margin?.right) };
   const extent = [
     xml('wp:extent', { cx: toLength(Math.max(0, width)), cy: toLength(Math.max(0, height)) }),
     overhang && xml('wp:effectExtent', { l: toLength(overhang.left), t: toLength(overhang.top), r: toLength(overhang.right), b: toLength(overhang.bottom) }),

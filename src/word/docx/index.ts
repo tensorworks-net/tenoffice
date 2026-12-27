@@ -11,7 +11,7 @@ const kind = (id: string, type: string, main: string, macros: boolean): Format<W
   read: async (data, options) => (await import('./read.ts')).read(await unlockOoxml(data, options?.password), options),
   write: async (given, options) => {
     const [{ write }, { findDiagrams, settleDiagrams }] = await Promise.all([import('./write.ts'), import('../diagrams.ts')]), document = await settleDiagrams(given, options);
-    return lockOoxml(await write(document, { type: main, macros, diagram: await findDiagrams(document) }), options?.password);
+    return lockOoxml(await write(document, { type: main, macros, diagram: await findDiagrams(document), onWarning: options?.onWarning }), options?.password);
   },
   encrypts: true,
 });
@@ -31,6 +31,6 @@ export const flat: Format<WordDocument> = {
   type: 'application/xml',
   write: async (given, options) => {
     const [{ writePackage }, { findDiagrams, settleDiagrams }] = await Promise.all([import('./write.ts'), import('../diagrams.ts')]), document = await settleDiagrams(given, options);
-    return writePackage(document, { type: `${docx.type}.main+xml`, macros: false, diagram: await findDiagrams(document) }).writeFlat('Word.Document');
+    return writePackage(document, { type: `${docx.type}.main+xml`, macros: false, diagram: await findDiagrams(document), onWarning: options?.onWarning }).writeFlat('Word.Document');
   },
 };

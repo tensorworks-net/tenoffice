@@ -143,6 +143,19 @@ test('the last pixel at which AutoFit breaks a line in Calibri, measured in Exce
   }
 });
 
+test('AutoFit wraps Latin text in MS PGothic at Excel screen widths before printing', () => {
+  const styles = { Normal: { format: { font: { font: { latin: 'ＭＳ Ｐゴシック' }, size: 11 } } } };
+  for (const [size, value, pixels] of [
+    [8, 'abc'.repeat(25), 417], [9, 'W'.repeat(17), 162], [10, 'abc'.repeat(25), 494],
+    [11, '0'.repeat(37), 310], [12, 'W'.repeat(17), 215],
+  ] as const) {
+    const cell = { value, format: { ...WRAP, font: { size } } };
+    const at = (width: number) => heightsOf({ cells: { A1: cell }, columns: { A: { width: width / 8 } } }, 1, { styles })[0]!;
+    expect(at(pixels - 1)).toBeGreaterThan(at(pixels));
+    expect(at(pixels)).toBe(at(pixels * 2));
+  }
+});
+
 test('in a column font a wrapped cell may need another line beyond the ones the file remembers', () => {
   const font = { font: { latin: '바탕' }, size: 9 }, format = { font, align: { wrap: true } };
   const widths = inPixels(Object.freeze(fixedFonts()));
@@ -167,6 +180,14 @@ test('turned text makes the row as high as it is long', () => {
   const [height] = heightsOf({ cells: { A1: { value: 'abcdefghij', format: { align: { rotation: 90 } } } } });
   expect(height).toBeGreaterThanOrEqual(55);
   expect(height).toBeLessThan(60);
+});
+
+test('a stale single-line height for turned text is measured again unless set by hand', () => {
+  const turned = { value: 'Test 5', format: { align: { rotation: 90 } } };
+  const height = 12.6425, rows = { 1: { height }, 2: { height, custom: true }, 3: { height } };
+  const sizes = heightsOf({ cells: { A1: turned, A2: turned, A3: 'Test 5', A4: turned }, defaults: { rowHeight: 12.8 }, rows }, 4);
+  expect(sizes[0]).toBeGreaterThan(2 * height);
+  expect(sizes).toEqual([sizes[3], height, height, sizes[3]]);
 });
 
 test('what was measured is still known after an edit', () => {

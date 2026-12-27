@@ -1,3 +1,4 @@
+import type { AnyDocument } from '../../src/index.ts';
 import type { Page } from '../../src/core/paint/scene.ts';
 
 export type Stage = 'read' | 'saved' | 'office';
@@ -9,5 +10,5 @@ export interface Example<D> {
   readonly source: string;
   readonly title: string;
   readonly office?: boolean; // also check the conversion to DOCX, XLSX or PPTX when the input is not Office XML
-  check(document: D, stage: Stage, pages: () => Promise<readonly Page[]>): void | Promise<void>;
+  check(document: D, stage: Stage, pages: (alternate?: AnyDocument) => Promise<readonly Page[]>): void | Promise<void>;
 }

@@ -57,6 +57,7 @@ export function writeColor(color: Color): XmlElement {
     if (name === 'tintShade') return value < 0 ? luminance(1 + value, 0) : luminance(1 - value, value);
     if (name === 'themeTint') return luminance(value, 1 - value);
     if (name === 'themeShade') return luminance(value, 0);
+    if (name === 'alpha') return [xml('a:alpha', { val: toFraction(Math.max(0, Math.min(1, value))) })];
     return [xml(`a:${name}`, WITHOUT_VALUE.has(name) ? null : { val: ANGLES.has(name) ? toAngle(value) : toFraction(value) })];
   });
   if ('system' in color) return xml('a:sysClr', { val: color.system, lastClr: color.rgb }, changes);

@@ -2,6 +2,7 @@
 // and stretched to come closest. Most forms are given by two lines, one for the top and one for the bottom of the text, which is
 // stretched between them; in a few the letters walk along a line.
 import type { Frame, Shape } from '../model.ts';
+import { documentFonts, type DocumentFonts } from '../../fonts/document-fonts.ts';
 import type { Fonts } from '../../fonts/fonts.ts';
 import { isNowhere, itemBounds, pathBounds, pointBounds, union, NOWHERE } from '../../paint/bounds.ts';
 import type { GroupItem, Item, Paint, PathCommand, PathData, Rect, Scene, TextItem } from '../../paint/scene.ts';
@@ -20,10 +21,22 @@ const FOLLOWING: ReadonlySet<string> = new Set(['textArchUp', 'textArchDown', 't
 // It fills all of its shape, whatever is said of the room around text.
 const NO_ROOM = { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } as const;
 
+// Word 2021 draws missing faces as Arial even if the file names an alternative. The same outlines in .doc,
+// VML and .rtf, also for DejaVu Serif in the watermark of tdf91687. Installed and embedded fonts still come first.
+const forArt = new WeakMap<DocumentFonts, DocumentFonts>();
+function oldFonts({ fonts, wordFonts }: DrawingEnvironment): Fonts {
+  if (!wordFonts || !fonts.with) return fonts;
+  const own = documentFonts({ kind: 'word', ...wordFonts })!;
+  let art = forArt.get(own);
+  if (!art) forArt.set(own, (art = { hints: new Map(), embedded: own.embedded, instead: 'Arial' }));
+  return fonts.with(art);
+}
+
 // Undefined if the text cannot be bent, because the form is missing.
 export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvironment): Scene | undefined {
   const { warp, fromWordArt = false, fullLines = false } = shape.body ?? {}, form = warp && environment.presets?.warp(warp.preset);
   if (!form) return undefined;
+  if (fromWordArt && environment.wordFonts) environment = { ...environment, fonts: oldFonts(environment) };
   const layout = textLayout({ ...shape, body: { ...shape.body, ...NO_ROOM, wrap: false, anchor: 'top' } }, environment, frame);
   if (!layout) return undefined;
   const { room: { width, height }, matrix, block } = layout;

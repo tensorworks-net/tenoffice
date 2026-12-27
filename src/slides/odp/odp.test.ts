@@ -8,6 +8,7 @@ import type { CharacterProps, ParagraphProps } from '../../core/text/properties.
 import { embedded, paragraph, plainText, richText, run, type Paragraph } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide } from '../model.ts';
+import { ppt } from '../ppt/index.ts';
 import { pptx } from '../pptx/index.ts';
 import { sheetOf, stylesOf } from '../resolve/index.ts';
 import { fodp, odp } from './index.ts';
@@ -173,6 +174,37 @@ const file = (automatic: string, shapes: string, generator = '', common = ''): U
   <office:body><office:presentation><draw:page draw:name="page1" draw:master-page-name="Default">${shapes}</draw:page></office:presentation></office:body></office:document>`);
 const firstText = ({ slides: [slide] }: Presentation) => { const [shape] = slide!.shapes, sheet = [shape?.type === 'shape' && shape.text?.blocks[0], shape?.type === 'shape' && shape.listStyle?.base]; return sheet; };
 
+test('the suffix of an Impress layout gives its type, and speaker notes cannot fill the slide', async () => {
+  const read = (name: string, slots: string[]) => {
+    const layout = `<style:presentation-page-layout style:name="${name}">${slots.map((slot) => `<presentation:placeholder presentation:object="${slot}"/>`).join('')}</style:presentation-page-layout>`;
+    const source = new TextDecoder().decode(file('', '', '', layout)).replace('<draw:page ', `<draw:page presentation:presentation-page-layout-name="${name}" `);
+    return fodp.read!(new TextEncoder().encode(source));
+  };
+  const on = (doc: Presentation) => doc.layouts[doc.slides[0]!.layout]!;
+  const notes = await read('AL1T21', ['page', 'notes']);
+  for (const deck of [notes, await again(notes), await pptx.read!(await pptx.write!(notes))]) {
+    expect(on(deck).type).toBe('blank');
+    expect(on(deck).shapes.some((item) => item.placeholder?.type === 'body')).toBe(false);
+  }
+  expect(on(await read('AL4T32', ['subtitle'])).type).toBe('objOnly');
+  expect(on(await read('AL15T0', ['outline', 'outline', 'outline'])).type).toBe('twoObjAndObj'); // an older save
+});
+
+test('links to named group members stay named in ODP and jump to the containing slide in PowerPoint', async () => {
+  const box: Shape = { type: 'shape', id: '2', name: 'Box', frame: BOX, geometry: { preset: 'rect' } };
+  const base = createPresentation(), first = base.slides[0]!;
+  const deck: Presentation = { ...base, slides: [
+    { ...first, shapes: [{ ...box, link: { anchor: 'Inside' } }] },
+    { ...first, id: '300', shapes: [{ type: 'group', id: '3', frame: BOX, inner: BOX, children: [{ ...box, name: 'Inside' }] }] },
+  ] };
+  const fromOdf = await again(deck);
+  expect(fromOdf.slides[0]!.shapes[0]!.link?.anchor).toBe('Inside');
+  for (const format of [pptx, ppt]) {
+    const saved = await format.read!(await format.write!(fromOdf));
+    expect(saved.slides[0]!.shapes[0]!.link?.anchor).toBe(saved.slides[1]!.id);
+  }
+});
+
 test('what the automatic style of a shape says of its text counts for nothing, but for the height of its lines', async () => {
   const style = '<style:style style:name="gr1" style:family="graphic" style:parent-style-name="standard"><style:paragraph-properties fo:text-align="center" style:font-independent-line-spacing="true"/><style:text-properties fo:color="#ff0000" fo:font-size="40pt"/></style:style>';
   const [block, base] = firstText(await fodp.read!(file(style, '<draw:frame draw:style-name="gr1" svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><draw:text-box><text:p>One</text:p></draw:text-box></draw:frame>')));
@@ -231,6 +263,30 @@ test('fonts in the file and what is known of them come back', async () => {
 
 const box = (text: string): string => `<draw:frame svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><draw:text-box>${text}</draw:text-box></draw:frame>`;
 const runsOf = (presentation: Presentation): unknown => { const [block] = firstText(presentation); return block && 'content' in block ? block.content : undefined; };
+
+test('a text link has a name of its own, separate from the visible label', async () => {
+  const link = '<text:a xlink:type="simple" xlink:href="https://example.org/" office:name="Home page">Visit</text:a>';
+  const opened = await fodp.read!(file('', box(`<text:p>${link}</text:p>`)));
+  for (const deck of [opened, await again(opened), await pptx.read!(await pptx.write!(opened))])
+    expect(runsOf(deck)).toMatchObject([{ text: 'Visit', props: { link: { url: 'https://example.org/', tooltip: 'Home page' } } }]);
+});
+
+test('a single mirror of a custom shape reverses its rotation around the same center', async () => {
+  const mirror = (axis: string) => `draw:mirror-${axis}="true"`;
+  const shapes = ['', mirror('vertical'), mirror('horizontal'), mirror('horizontal') + ' ' + mirror('vertical')].map((flags) =>
+    `<draw:custom-shape svg:width="60pt" svg:height="100pt" draw:transform="rotate (-0.3490658504) translate (50pt 60pt)">
+      <draw:enhanced-geometry draw:type="rectangle" ${flags}/></draw:custom-shape>`).join('');
+  const opened = await fodp.read!(file('', shapes));
+  const { x, y } = opened.slides[0]!.shapes[0]!.frame!;
+  for (const deck of [opened, await again(opened), await pptx.read!(await pptx.write!(opened))]) {
+    const frames = deck.slides[0]!.shapes.map(({ frame }) => frame!);
+    expect(frames.map(({ rotation }) => rotation)).toEqual([20, 340, 340, 20]);
+    for (const frame of frames) {
+      expect(frame.x).toBeCloseTo(x, 2);
+      expect(frame.y).toBeCloseTo(y, 2);
+    }
+  }
+});
 
 test('links have the color of the text around them if that has one, and a line only if it says so', async () => {
   const styles = '<style:style style:name="red" style:family="text"><style:text-properties fo:color="#ff0000"/></style:style>', link = '<text:a xlink:type="simple" xlink:href="https://example.com/">a link</text:a>';

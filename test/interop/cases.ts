@@ -7,15 +7,22 @@ import { addin } from './sheets-addin.ts';
 import { arrays } from './sheets-arrays.ts';
 import { csv } from './sheets-csv.ts';
 import { excelFunctions } from './sheets-excel.ts';
+import { sheetHistory } from './sheets-history.ts';
+import { sheetLayout } from './sheets-layout.ts';
+import { sheetObjects } from './sheets-objects.ts';
 import { slides } from './slides.ts';
+import { slideHistory } from './slides-history.ts';
+import { slidesMore } from './slides-more.ts';
 import { fitting } from './slides-fitting.ts';
 import { word } from './word.ts';
+import { wordArt } from './word-art.ts';
+import { wordLayout } from './word-layout.ts';
 import { wordLegacy } from './word-legacy.ts';
 import { wordNotes } from './word-notes.ts';
 
 export const cases: ReadonlyMap<string, Example<AnyDocument>[]> = Map.groupBy<string, Example<AnyDocument>>(
-  [...word, ...wordNotes, ...wordLegacy, pictures, ...openoffice, ...sheets, ...csv, ...addin, ...arrays, ...excelFunctions,
-    ...conversions, ...slides, ...fitting],
+  [...word, ...wordArt, ...wordLayout, ...wordNotes, ...wordLegacy, pictures, ...openoffice, ...sheets, ...csv, ...addin, ...arrays, ...excelFunctions,
+    ...sheetHistory, ...sheetLayout, ...sheetObjects, ...conversions, ...slides, ...slideHistory, ...slidesMore, ...fitting],
   (example) => example.file);
 
 // Require the specific diagnostic after hash verification, never an arbitrary failure.

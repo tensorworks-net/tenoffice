@@ -1,5 +1,6 @@
 // Writes a WordprocessingML file, the way Word itself would name and arrange its parts.
 import * as charts from '../../core/chart/chartml/part.ts';
+import type { WriteOptions } from '../../core/document/document.ts';
 import { separateKeptParts, writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { forPart } from '../../core/drawing/ooxml/context.ts';
@@ -27,13 +28,14 @@ export interface Target {
   readonly type: string;                   // of the main part
   readonly macros: boolean;
   readonly diagram?: WriteContext['diagram'] | undefined; // see `findDiagrams`
+  readonly onWarning?: WriteOptions['onWarning'];
 }
 
 export const write = (document: WordDocument, target: Target): Promise<Uint8Array<ArrayBuffer>> => writePackage(document, target).writeAside();
 
 const MACROS = /vbaProject|vbaData|\.macroEnabled|keyMapCustomizations|attachedToolbars/i;
 
-export function writePackage(given: WordDocument, { type, macros, diagram }: Target): Package {
+export function writePackage(given: WordDocument, { type, macros, diagram, onWarning }: Target): Package {
   const document = spreadNotes(withPlainLevels(given)), file = new Package();
   const parts = document.kept?.format === 'docx' ? Object.fromEntries(Object.entries(document.kept.parts).filter(([, part]) => macros || !MACROS.test(part.type))) : {};
   const kept = separateKeptParts(parts, isFixedPart);
@@ -59,7 +61,7 @@ export function writePackage(given: WordDocument, { type, macros, diagram }: Tar
   };
   for (const [key, part] of context.stories) {
     const [kind, id] = [key.slice(0, key.indexOf(':')) as 'header' | 'footer', key.slice(key.indexOf(':') + 1)], text = entryOf(document.headers, id);
-    setPart(file, part, STORY_TYPES[kind], xml(kind === 'header' ? 'w:hdr' : 'w:ftr', null, text ? writerFor(part)([text]).text(text) : xml('w:p')));
+    setPart(file, part, STORY_TYPES[kind], xml(kind === 'header' ? 'w:hdr' : 'w:ftr', null, text ? writerFor(part, false)([text]).text(text) : xml('w:p')));
   }
   const separators: Record<Note['type'], readonly number[]> = { footnote: [], endnote: [] };
   for (const type of ['footnote', 'endnote'] as const) {
@@ -72,7 +74,7 @@ export function writePackage(given: WordDocument, { type, macros, diagram }: Tar
   const written = writeComments(commented, document.styles, comments, writerFor(PARTS.comments.name, false)(commented.map(([, comment]) => comment.content)));
   if (written) for (const [key, element] of Object.entries(written)) if (element.children.length) add(PARTS[key as keyof typeof written], () => element);
 
-  add(PARTS.styles, (own) => writeStyles(document, own));
+  add(PARTS.styles, (own) => writeStyles(document, own, onWarning));
   add(PARTS.numbering, (own) => writeNumbering(document, own));
   add(PARTS.settings, (own) => writeSettings(document, separators, own));
   add(PARTS.fontTable, (own) => document.fonts && writeFonts(document.fonts, document.media, own));

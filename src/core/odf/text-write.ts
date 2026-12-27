@@ -146,7 +146,7 @@ function writeInlines(content: readonly Inline[], style: (props: CharacterProps)
     const name = style(props), { link } = props;
     const href = link?.url ?? (link?.anchor === undefined ? undefined : `#${target.anchorOf?.(link.anchor) ?? link.anchor}`);
     // LibreOffice does not see text that is in a span in a link.
-    const all = href === undefined ? inner : [xml('text:a', { 'xlink:href': href, 'xlink:type': 'simple' }, inner)];
+    const all = href === undefined ? inner : [xml('text:a', { 'xlink:href': href, 'xlink:type': 'simple', 'office:name': link?.tooltip || undefined }, inner)];
     nodes.push(...(name ? [xml('text:span', { 'text:style-name': name }, all)] : all));
   }
   return nodes;

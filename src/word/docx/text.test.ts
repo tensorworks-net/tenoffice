@@ -11,6 +11,15 @@ const r = (text: string, props = ''): string => `<w:r>${props && `<w:rPr>${props
 const char = (type: string, more = ''): string => `<w:r><w:fldChar w:fldCharType="${type}"${more}/></w:r>`;
 const code = (text: string): string => `<w:r><w:instrText xml:space="preserve"> ${text} </w:instrText></w:r>`;
 
+test('a hyperlink around ruby never repeats inside its text or base', () => {
+  const linked = (text: string) => `<w:hyperlink w:anchor="next">${text}</w:hyperlink>`;
+  const ruby = `<w:r><w:ruby><w:rt>${linked(r('a'))}</w:rt><w:rubyBase>${linked(r('b'))}</w:rubyBase></w:ruby></w:r>`;
+  const saved = bodyOf(documentOf(p(linked(r('before') + ruby + r('after')))));
+  expect(saved.match(/<w:hyperlink /g)).toHaveLength(1);
+  expect(saved).toContain(`<w:rt>${r('a')}</w:rt><w:rubyBase>${r('b')}</w:rubyBase>`);
+  expect(saved).toContain(r('after') + '</w:hyperlink>');
+});
+
 const inlines = (text: RichText, index = 0): readonly Inline[] => {
   const block = text.blocks[index];
   return isParagraph(block) ? block.content : [];

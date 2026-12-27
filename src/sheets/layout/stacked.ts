@@ -13,37 +13,50 @@ interface Column {
 
 export interface StackedText {
   readonly columns: readonly Column[];     // from left to right
+  readonly rightToLeft: boolean;
   readonly width: number;
   readonly height: number;
 }
 
 
-export function stackedText(text: string, look: Look, { fonts }: Looks, height: number): StackedText {
+export function stackedText(text: string, look: Look, { fonts, rules }: Looks, height: number): StackedText {
   const { font, line: { height: step } } = look, most = look.wrap ? Math.max(1, Math.floor(height / step + 0.01)) : Infinity;
   const columns = text.split(/\r\n|\r|\n/).flatMap((line) => {
     const letters = [...graphemes(line)], parts: Column[] = [];
-    for (let at = 0; at === 0 || at < letters.length; at += most) {
-      const part = letters.slice(at, at + most);
-      parts.push({ letters: part, width: Math.max(0, ...part.map((letter) => fonts.width(letter, font))), ends: at + most >= letters.length });
+    for (let at = 0; at === 0 || at < letters.length;) {
+      let end = at + most, next = end;
+      if (rules.excelText && end < letters.length) {
+        // Excel breaks a column at a space if the next word would not fit.
+        for (let i = end; i > at; i--) if (letters[i] === ' ') {
+          end = i;
+          next = i + 1;
+          break;
+        }
+      }
+      const part = letters.slice(at, end);
+      const width = rules.excelText ? step : Math.max(0, ...part.map((letter) => fonts.width(letter, font)));
+      parts.push({ letters: part, width, ends: next >= letters.length });
+      at = next;
     }
     return parts;
   });
+  const rightToLeft = EAST_ASIAN.test(text);
   return {
-    columns: EAST_ASIAN.test(text) ? columns.reverse() : columns,
+    columns: rightToLeft ? columns.reverse() : columns, rightToLeft,
     width: columns.reduce((sum, { width }) => sum + width, 0), height: Math.max(...columns.map(({ letters }) => letters.length)) * step,
   };
 }
 
 // The columns with the same room between them over a width, and each aligned in a height as the cell is vertically.
 export function paintStacked(
-  { columns, width: narrowest }: StackedText, look: Look, { fonts }: Looks, x: number, y: number, width: number, height: number,
+  { columns, width: narrowest }: StackedText, look: Look, { fonts, rules }: Looks, x: number, y: number, width: number, height: number,
 ): Scene {
   const { font, line, text: style, vertical } = look, gap = columns.length > 1 ? (width - narrowest) / (columns.length - 1) : 0;
   let left = x;
   return columns.flatMap(({ letters, width: own, ends }): Item[] => {
     const start = left, free = Math.max(0, height - letters.length * line.height);
     left += own + gap;
-    const spreads = letters.length > 1 && (vertical === 'distributed' || (vertical === 'justify' && !ends));
+    const spreads = !rules.excelText && letters.length > 1 && (vertical === 'distributed' || (vertical === 'justify' && !ends));
     const top = y + (spreads ? 0 : vertical === 'bottom' ? free : vertical === 'center' || vertical === 'distributed' ? free / 2 : 0);
     const step = line.height + (spreads ? free / (letters.length - 1) : 0);
     return letters.flatMap((letter, i): Item[] => {

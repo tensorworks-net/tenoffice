@@ -74,18 +74,23 @@ def as_office_does(root):
         if re.fullmatch(r'[0-9]+', size.get('val', '')): size.set('val', f"{int(size.get('val')) // 1000}%")
     return root
 
-def problems(path):
+def problems(path, exact=False):
     archive = zipfile.ZipFile(path)
     names = set(archive.namelist())
     for name in archive.namelist():
         schema = next((schema for pattern, schema in SCHEMAS if pattern.search(name)), None)
         if not schema and not name.endswith('.xml'): continue
-        root = etree.fromstring(archive.read(name), etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True))
+        try: root = etree.fromstring(archive.read(name), etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True))
+        except etree.XMLSyntaxError as error:
+            yield f'not XML: {error.msg[:160]}', name
+            continue
         folder, file = os.path.split(name)
         rels = f'{folder}/_rels/{file}.rels'.lstrip('/')
         targets = {}
         if rels in names:
-            for relationship in etree.fromstring(archive.read(rels)):
+            try: relationships = etree.fromstring(archive.read(rels), etree.XMLParser(resolve_entities=False, no_network=True))
+            except etree.XMLSyntaxError: continue # the .rels part is checked for itself
+            for relationship in relationships:
                 targets[relationship.get('Id')] = relationship.get('Target')
                 if relationship.get('TargetMode') != 'External':
                     target = relationship.get('Target')
@@ -103,22 +108,23 @@ def problems(path):
             if schema.validate(as_office_does(taken(copy.deepcopy(root)))): continue
             for error in schema.error_log:
                 message = re.sub(r"\{[^}]*\}", '', error.message)
-                yield way + re.sub(r"'-?[0-9]+'", "'#'", message)[:260], name
+                yield way + (message if exact else re.sub(r"'-?[0-9]+'", "'#'", message)[:260]), name
 
-found, example, files, each = collections.Counter(), {}, 0, {}
-for argument in [one for one in sys.argv[1:] if one != '--json']:
-    paths = [argument] if os.path.isfile(argument) else [os.path.join(argument, name) for name in sorted(os.listdir(argument))]
-    for path in paths:
-        files += 1
-        try:
-            seen = {}
-            for problem, part in problems(path): seen.setdefault(problem, part)
-        except Exception as error:
-            seen = {f'{type(error).__name__}: {error}': ''}
-        each[os.path.basename(path)] = seen
-        for problem, part in seen.items():
-            found[problem] += 1
-            example.setdefault(problem, f'{os.path.basename(path)} {part}')
-if '--json' in sys.argv: sys.exit(print(json.dumps(each)))
-print(f'{files} files')
-for problem, count in found.most_common(80): print(f'{count} × {problem}\n    {example[problem]}')
+if __name__ == '__main__':
+    found, example, files, each = collections.Counter(), {}, 0, {}
+    for argument in [one for one in sys.argv[1:] if one != '--json']:
+        paths = [argument] if os.path.isfile(argument) else [os.path.join(argument, name) for name in sorted(os.listdir(argument))]
+        for path in paths:
+            files += 1
+            try:
+                seen = {}
+                for problem, part in problems(path): seen.setdefault(problem, part)
+            except Exception as error:
+                seen = {f'{type(error).__name__}: {error}': ''}
+            each[os.path.basename(path)] = seen
+            for problem, part in seen.items():
+                found[problem] += 1
+                example.setdefault(problem, f'{os.path.basename(path)} {part}')
+    if '--json' in sys.argv: sys.exit(print(json.dumps(each)))
+    print(f'{files} files')
+    for problem, count in found.most_common(80): print(f'{count} × {problem}\n    {example[problem]}')

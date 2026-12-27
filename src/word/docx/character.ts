@@ -11,7 +11,7 @@ import type { ReadContext, WriteContext } from './context.ts';
 import { NO_OUTLINE, TEXT_EFFECTS } from './text-effects.ts';
 import {
   formatChange, HIGHLIGHTS, halfPoints, integer, lineColor, measure, percent, readBorder, readColor, readLineColor, readRevision, readShading, revisionAttributes,
-  toHalfPoints, writeBorder, writeColor, writeShading,
+  limitedName, toHalfPoints, writeBorder, writeColor, writeShading,
 } from './values.ts';
 
 // ---- fonts ----
@@ -41,7 +41,7 @@ const fonts: Codec<CharacterProps> = {
     const attributes: Record<string, string | undefined> = { 'w:hint': HINTS.write(font.hint) };
     for (const [slot, plain, theme] of FONT_SLOTS) {
       const family = font[slot], role = THEME_FONT.write(family as '+mj-lt');
-      if (family) attributes[role ? theme : plain] = role ?? family;
+      if (family) attributes[role ? theme : plain] = role ?? limitedName(family, 31);
     }
     const element = xml(name, attributes);
     return Object.keys(element.attributes).length ? element : undefined;

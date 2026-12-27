@@ -8,7 +8,7 @@ import { length, truth } from '../../core/ole/vml/values.ts';
 import { resolveColor, toHex } from '../../core/color.ts';
 import { attribute, child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import { fromTwips } from '../../core/units.ts';
-import { LINE_BREAK, plainText } from '../../core/text/text.ts';
+import { isParagraph, LINE_BREAK, plainText } from '../../core/text/text.ts';
 import type { Anchor, AnchorPosition, InlineDrawing } from '../model.ts';
 import { drawingsIn } from '../walk.ts';
 import { words } from './codec.ts';
@@ -37,9 +37,16 @@ const SIDE = 9; // points kept free at the left and right if nothing is said
 
 // ---- reading ----
 
+// Word 2021 also recognises the type of a watermark from a preceding header (watermark-shapetype.docx).
+// A relationship id, though, only has its meaning in the part in which it was written.
+const watermarks = new WeakMap<ReadContext['stories'], Map<string, XmlElement>>();
+const independent = (element: XmlElement): boolean => !Object.keys(element.attributes).some((key) => key.startsWith('r:') || key === 'o:relid')
+  && [...elements(element)].every(independent);
+
 export class PictReader {
   readonly #context: ReadContext;
   readonly #types: ReadonlyMap<string, XmlElement>;
+  readonly #watermarks?: ReadonlyMap<string, XmlElement>;
   readonly #reader: VmlReader;
 
   // One for each part.
@@ -47,6 +54,15 @@ export class PictReader {
     this.#context = context;
     this.#types = types;
     this.#reader = new VmlReader(context);
+    if (context.stories.has(context.source)) {
+      let known = watermarks.get(context.stories);
+      if (!known) watermarks.set(context.stories, (known = new Map()));
+      for (const [id, type] of types) {
+        if (child(type, 'v:textpath') && independent(type)) known.set(id, type);
+        else known.delete(id);
+      }
+      this.#watermarks = known;
+    }
   }
 
   // One for each of its shapes. None if there is nothing that can be shown.
@@ -56,7 +72,7 @@ export class PictReader {
     const whole = (shape: XmlElement): XmlElement => {
       const own = new Set<XmlElement>();
       for (const id of typesOf(shape)) {
-        const type = types.find((each) => attribute(each, 'id') === id) ?? this.#types.get(id);
+        const type = types.find((each) => attribute(each, 'id') === id) ?? this.#types.get(id) ?? (child(shape, 'v:textpath') && this.#watermarks?.get(id));
         if (type) own.add(type);
       }
       return { ...element, children: [...own, shape, ...others] };
@@ -80,7 +96,7 @@ function outlineOf(drawing: Drawing): Pick<InlineDrawing, 'overhang'> | undefine
 
 function* typesOf(shape: XmlElement): Generator<string> {
   const type = attribute(shape, 'type');
-  if (type?.startsWith('#')) yield type.slice(1);
+  if (type) yield type.replace(/^#/, '');
   for (const inner of elements(shape)) yield* typesOf(inner);
 }
 
@@ -88,9 +104,11 @@ function anchorOf({ x, y, style, element }: VmlDrawing): Anchor | undefined {
   if (style.get('position') !== 'absolute') return undefined;
   const around = child(element, 'w10:wrap'), z = Number.parseInt(style.get('z-index') ?? '', 10) || 0, side = SIDES.read(attribute(around, 'side'));
   const wrap = WRAPS.read(attribute(around, 'type')) ?? 'none', polygon = wrap === 'tight' || wrap === 'through' ? polygonOf(attribute(element, 'wrapcoords')) : undefined;
-  const position = (axis: 'horizontal' | 'vertical', relative: typeof ACROSS, anchored: string, edge: string, offset: number): AnchorPosition => {
+  // Word 2021 takes wrapping and side from w10:wrap, but ignores anchorx and anchory even when
+  // the style says nothing about the origin (n764005.docx). The defaults are column and paragraph.
+  const position = (axis: 'horizontal' | 'vertical', relative: typeof ACROSS, edge: string, offset: number): AnchorPosition => {
     const align = ALIGNS.read(style.get(`mso-position-${axis}`)), percent = Number(style.get(`mso-${edge}-percent`));
-    const relativeTo = relative.read(style.get(`mso-position-${axis}-relative`) ?? attribute(around, anchored) ?? 'text') ?? relative.read('text')!;
+    const relativeTo = relative.read(style.get(`mso-position-${axis}-relative`)) ?? relative.read('text')!;
     return { relativeTo, ...(align ? { align } : { offset, ...(percent && { percent: percent / THOUSANDTHS }) }) };
   };
   const size = (which: 'width' | 'height'): Anchor['width'] => {
@@ -99,7 +117,7 @@ function anchorOf({ x, y, style, element }: VmlDrawing): Anchor | undefined {
   };
   const width = size('width'), height = size('height');
   return {
-    x: position('horizontal', ACROSS, 'anchorx', 'left', x), y: position('vertical', DOWN, 'anchory', 'top', y),
+    x: position('horizontal', ACROSS, 'left', x), y: position('vertical', DOWN, 'top', y),
     wrap, ...(side && side !== 'both' && { wrapSide: side }), ...(polygon && { wrapPolygon: polygon }),
     ...(z < 0 && { behind: true }), z: z < 0 ? Math.max(0, z + BEHIND) : z,
     ...(truth(attribute(element, 'o:allowoverlap')) === false && { overlap: false }), ...(child(element, 'w10:anchorlock') && { locked: true }),
@@ -138,6 +156,10 @@ const textsIn = (drawing: Drawing): Shape[] => [...drawingsIn(drawing)].filter((
 
 // ---- writing ----
 
+// A v:textpath keeps its letters in an attribute. Unlike a DrawingML text box it can itself go inside a text box.
+export const isTextPath = (embed: InlineDrawing): boolean => embed.drawing.type === 'shape' && embed.drawing.body?.fromWordArt === true
+  && !embed.alternative && !!embed.vml && embed.vml.xml.includes('<v:textpath') && !embed.vml.xml.includes('<w:txbxContent') && isUnchanged(embed, embed.vml);
+
 // Undefined for what is to be written as DrawingML. `number` gives those of the objects in a part, from 1.
 export function writePict(embed: InlineDrawing, number: () => number, context: WriteContext): XmlElement | undefined {
   const { drawing, anchor, margin, rule, vml } = embed;
@@ -146,9 +168,37 @@ export function writePict(embed: InlineDrawing, number: () => number, context: W
     if (isElement(kept)) return withTexts(kept, textsIn(drawing), context);
   }
   if (rule) return xml('w:pict', null, writeRule(drawing, rule));
+  if (!vml && drawing.type === 'shape' && anchor?.behind && anchor.wrap === 'none' && !anchor.width && !anchor.height
+    && !anchor.locked && !anchor.x.percent && !anchor.y.percent) {
+    const mark = watermark(drawing, context);
+    if (mark) return xml('w:pict', null, placed(mark, anchor, margin));
+  }
   if (drawing.type !== 'object' || forOffice(drawing) !== drawing) return undefined;
   const { width = 0, height = 0 } = drawing.frame ?? {}, content = writeVmlObject(drawing, number(), context);
   return xml('w:object', { 'w:dxaOrig': fromTwips(width), 'w:dyaOrig': fromTwips(height) }, anchor ? content.map((element) => (element.name === 'v:shape' ? placed(element, anchor, margin) : element)) : content);
+}
+
+// Word recognises its watermarks by name. Its plain text path keeps both the room above and below the letters
+// and their opacity, which would be lost in a DrawingML text box (watermark.rtf and tdf91687.doc).
+const SIMPLE_LETTERS = new Set(['font', 'size', 'sizeComplex', 'language', 'color']);
+function watermark(shape: Shape, context: WriteContext): XmlElement | undefined {
+  const { name, frame, body, text } = shape;
+  if (!name?.startsWith('PowerPlusWaterMarkObject') || !body?.fromWordArt || !body.fullLines || body.warp?.preset !== 'textPlain'
+    || (body.warp.adjust?.['adj'] ?? 50000) !== 50000 || body.direction || body.rotation || body.scene3d || !frame || frame.flipH || frame.flipV
+    || shape.hidden || shape.decorative || shape.locks || shape.link || shape.hoverLink || shape.extra || shape.style || shape.effects || shape.scene3d
+    || shape.textFlow || shape.textFrame || shape.fill?.type !== 'none' || shape.line?.fill?.type !== 'none'
+    || text?.blocks.length !== 1) return undefined;
+  const block = text.blocks[0]!;
+  if (!isParagraph(block) || block.props.align !== 'center' || block.content.length !== 1) return undefined;
+  const { text: string, props } = block.content[0]!, { color, size, font } = props;
+  if (!string || !color || !size || !font?.latin || /[";\r\n]/.test(font.latin) || /[\r\n\v\f]/.test(string)
+    || Object.keys(props).some((key) => !SIMPLE_LETTERS.has(key))) return undefined;
+  const opacity = resolveColor(color)[3], { width, height, rotation = 0 } = frame;
+  return xml('v:shape', {
+    id: name, title: shape.title, alt: shape.description, 'o:spid': `_x0000_s${1024 + context.nextId()}`, 'o:spt': 136, coordsize: '21600,21600', path: 'm,l21600,m,21600r21600,e',
+    style: `width:${width}pt;height:${height}pt;rotation:${rotation}`, fillcolor: `#${context.rgb(color)}`, stroked: 'f',
+  }, opacity !== 1 && xml('v:fill', { opacity }), xml('v:path', { textpathok: 't' }),
+    xml('v:textpath', { on: 't', fitshape: 't', style: `font-family:"${font.latin}";font-size:${size}pt`, string }));
 }
 
 function writeRule({ frame, ...drawing }: Drawing, { percent, align }: NonNullable<InlineDrawing['rule']>): XmlElement {

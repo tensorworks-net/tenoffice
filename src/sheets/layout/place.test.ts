@@ -40,6 +40,17 @@ test('top, center and bottom', () => {
   expect(y('bottom') - y('top')).toBeCloseTo(60 - 12.75, 0);
 });
 
+test('vertical distribution centers one line and separates two lines', () => {
+  const positions = (value: CellValue, vertical: 'center' | 'distributed' | 'justify' | 'top') =>
+    aligned(value, { vertical }, { rows: { 1: { height: 60 } } }).map(({ y }) => y);
+  for (const value of [123, 'X', 'abc DEF']) {
+    expect(positions(value, 'distributed')).toEqual(positions(value, 'center'));
+    expect(positions(value, 'justify')).toEqual(positions(value, 'top'));
+  }
+  const [first, last] = positions('ab\ncd', 'distributed');
+  expect(last! - first!).toBeCloseTo(60 - 12.75);
+});
+
 test('of text that is higher than its cell as many lines are shown as have room, and those are aligned', () => {
   const shown = (height: number, vertical: CellAlign['vertical'], dialect?: 'opendocument') => {
     const workbook = { ...workbookOf({ cells: { A1: { value: 'one\ntwo\nthree', format: { align: { wrap: true, ...(vertical && { vertical }) } } } }, rows: { 1: { height } } }), ...(dialect && { dialect }) };
@@ -88,16 +99,49 @@ test('columns of upright letters', () => {
   const places = (text: string, align: CellAlign = {}) => columnsOf(text, align).map(({ text, x, y }) => [text, Math.round(x), Math.round(y)]);
   const [a, b, c] = places('ab\nc', { vertical: 'top' }) as [string, number, number][];
   expect([a![0], b![0], c![0]]).toEqual(['a', 'b', 'c']);
-  expect(c![1]).toBeGreaterThan(a![1]);
+  expect(c![1]! - a![1]!).toBeCloseTo(12.75, 0);
   expect(c![2]).toBe(a![2]);
   const bottom = columnsOf('ab\nc', { vertical: 'bottom' }), spread = columnsOf('ab', { vertical: 'distributed' });
   expect(bottom[2]!.y).toBe(bottom[1]!.y);
-  expect(spread[1]!.y - spread[0]!.y).toBeCloseTo(40 - 12.75, 0);
+  expect(spread[1]!.y - spread[0]!.y).toBeCloseTo(12.75);
+  expect(spread[0]!.y).toBeCloseTo(columnsOf('ab', { vertical: 'center' })[0]!.y, 0);
   const full = columnsOf('abcde', { horizontal: 'distributed' }); // three letters fill the cell
   expect(full.map(({ text }) => text).join('')).toBe('abcde');
-  expect(full[3]!.x - full[0]!.x).toBeGreaterThan(35);
+  expect(full[3]!.x - full[0]!.x).toBeCloseTo(Math.round(COLUMN / 0.75) * 0.75 - 3.75 - 12.75);
   const chinese = columnsOf('\u4e00\u4e8c\u4e09\u56db', {}), xOf = (letter: string) => chinese.find(({ text }) => text === letter)!.x;
   expect(xOf('\u56db')).toBeLessThan(xOf('\u4e00'));
+});
+
+test('stacked words move to the next column together', () => {
+  const texts = aligned('abc DEF', { rotation: 'stacked', wrap: true, vertical: 'distributed' }, { rows: { 1: { height: 66 } } });
+  expect(texts.map(({ text }) => text).join('')).toBe('abcDEF');
+  expect(texts[3]!.x - texts[0]!.x).toBeCloseTo(12.75);
+  expect(texts[3]!.y).toBe(texts[0]!.y);
+});
+
+test('Excel prints distributed Japanese columns left from the unexpanded right edge', () => {
+  const text = '東西南北', area = { top: 0, left: 0, bottom: 0, right: 0 };
+  const book = workbookOf({
+    cells: { A1: { value: text, format: { align: { rotation: 'stacked', horizontal: 'distributed', vertical: 'top', wrap: true } } } },
+    rows: { 1: { height: 40 } }, columns: { A: { width: 14 } },
+  });
+  const screen = textsIn(paintCells(book, 0, area, environment));
+  const paper = textsIn(paintCells(book, 0, area, { ...environment, paper: { rows: 1, columns: 1, printer: 1 } }, { pixel: 0 }));
+  expect(screen.every(({ x }) => x >= 0)).toBe(true);
+  // The right column begins one line height after the left margin. Each letter is centered in the column.
+  expect(paper.find(({ text }) => text === '東')!.x).toBeCloseTo(1.92 + 12.75 + (12.75 - 11) / 2, 1);
+  const last = paper.find(({ text }) => text === '北')!;
+  expect(last.x).toBeLessThan(0);
+  expect(last.clip?.x).toBe(0);
+  expect(book.sheets[0]!.grid.cell(0, 0)?.value).toBe(text);
+});
+
+test('a line may start with Japanese punctuation or end with an opening bracket in Excel', () => {
+  const lines = (text: string) => Array.from(Map.groupBy(aligned(text, { wrap: true }, {
+    columns: { A: { width: 5 } }, rows: { 1: { height: 60 } },
+  }), (item) => item.y).values(), (line) => line.map(({ text }) => text).join(''));
+  expect(lines('東「西」')).toEqual(['東「', '西」']);
+  expect(lines('東西。南')).toEqual(['東西', '。南']);
 });
 
 test('text that is read from right to left begins on the right', () => {

@@ -10,7 +10,8 @@ import type { Layout } from '../model.ts';
 
 export const PAGE_LAYOUT = 'style:presentation-page-layout';
 const PLACEHOLDER = 'presentation:placeholder';
-const NUMBERED = /^ALT?(\d+)/;
+// In Impress AL1T21 means the second layout, of type 21 (notes).
+const NUMBERED = /^AL(?:(\d*)T)?(\d+)$/;
 
 // What a presentation:class or presentation:object is with us. An outline is content of any kind.
 export const KINDS: Readonly<Record<string, Placeholder>> = {
@@ -49,7 +50,7 @@ const USUAL: readonly Usual[] = [
 ];
 const TITLE_PLACE = { 'svg:x': '8%', 'svg:y': '5%', 'svg:width': '84%', 'svg:height': '20%' }; // which has to be said, and is not looked at
 const toShare = (value: number): string => `${round(value * 100)}%`;
-const elementOf = ({ number, title, contents = [], as = 'outline' }: Usual): XmlElement => xml(PAGE_LAYOUT, { 'style:name': `AL${number}T0` }, [
+const elementOf = ({ number, title, contents = [], as = 'outline' }: Usual): XmlElement => xml(PAGE_LAYOUT, { 'style:name': `AL${number}T${number}` }, [
   ...(title === false ? [] : [xml(PLACEHOLDER, { 'presentation:object': title ?? 'title', ...TITLE_PLACE })]),
   ...contents.map(([x, y, width, height]) => xml(PLACEHOLDER, { 'presentation:object': as, 'svg:x': toShare(x), 'svg:y': toShare(y), 'svg:width': toShare(width), 'svg:height': toShare(height) })),
 ]);
@@ -107,7 +108,11 @@ function places(element: XmlElement, isOwn: boolean): { readonly object: string;
 
 // The layout that an element makes on a master. It is known by it when the file is written.
 export function arrange(element: XmlElement, ground: Ground): Layout {
-  const { attributes } = element, isOwn = !NUMBERED.test(attributes['style:name'] ?? ''), all = places(element, isOwn), shapes: Shape[] = [], count = all.filter(({ object }) => CONTENTS(entryOf(KINDS, object))).length;
+  const { attributes } = element, numbered = NUMBERED.exec(attributes['style:name'] ?? ''), isOwn = !numbered;
+  // A notes layout can be assigned to a slide. Neither the page image nor
+  // the speaker's notes is a content placeholder on the slide.
+  const all = places(element, isOwn).filter(({ object }) => object !== 'notes' && object !== 'page');
+  const shapes: Shape[] = [], count = all.filter(({ object }) => CONTENTS(entryOf(KINDS, object))).length;
   let index = 0;
   const add = (placeholder: Placeholder, frame?: Frame): void => {
     const look = ground.looks[placeholder.type];
@@ -115,14 +120,16 @@ export function arrange(element: XmlElement, ground: Ground): Layout {
   };
   for (const { object, place } of all) {
     const kind = entryOf(KINDS, object);
-    if (!kind || kind.type === 'slideImage' || isEdge(kind.type)) continue;
+    if (!kind || isEdge(kind.type)) continue;
     const isTitle = kind.type === 'title', own = isOwn && place ? { x: place[0], y: place[1], width: place[2], height: place[3] } : undefined;
     const behind = isTitle ? ground.title : ground.contents;
     const within = !isOwn && place && behind && count > 1 ? { x: round(behind.x + place[0] * behind.width), y: round(behind.y + place[1] * behind.height), width: round(place[2] * behind.width), height: round(place[3] * behind.height) } : undefined;
     add(isTitle ? kind : { ...kind, index: ++index }, own ?? within);
   }
   for (const edge of ground.edges) if (edge !== 'header') add({ type: edge, index: EDGES[edge] });
-  const usual = USUAL.find(({ number }) => number === Number(NUMBERED.exec(attributes['style:name'] ?? '')?.[1])) ?? undefined;
+  // Older saves here used AL<n>T0 for every type. A title slide has a subtitle.
+  const type = numbered?.[2] === '0' && numbered[1] && !all.some(({ object }) => object === 'subtitle') ? numbered[1] : numbered?.[2];
+  const usual = USUAL.find(({ number }) => number === Number(type));
   return { master: ground.id, type: usual?.type ?? typeOf(all.map(({ object }) => object)), name: attributes['style:display-name'] ?? usual?.name ?? 'Other', shapes };
 }
 const NAMES: Readonly<Partial<Record<Placeholder['type'], string>>> = {

@@ -224,9 +224,22 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
       );
   }
 
+  // Worksheet OLE links use the same external reference numbers as cell formulas.
+  const externals = listed('x:externalReferences', 'x:externalReference').map((element): ExternalBook => {
+    const target = targetOf(element)?.target, root = load('values of another workbook', target);
+    if (!target || !root) return { sheets: [] };
+    return readExternal(
+      root,
+      (id) => {
+        const found = file.relationship(target, id);
+        return { ...(found && { target: found.target }), isUsual: !found?.uri };
+      },
+      (kept) => keeper.kept(kept, target),
+    );
+  });
   const slicerCaches = readSlicerCaches(file, part, load, pivotCaches);
   const context: SheetContext = {
-    source, drawing, keeper, attempt, load, differentials: styles.differentials,
+    source, drawing, keeper, attempt, load, externals, differentials: styles.differentials,
     sink: {
       strings, phonetics, formats: styles.formats, fontOf: styles.font, dynamic: metadata.dynamic,
       keepsMetadata: metadata.hasMore,
@@ -254,18 +267,6 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
 
   // The rest of the workbook
   noteCellFonts(fonts, cellFontsOf(styles.formats, styles.styles));
-  const externals = listed('x:externalReferences', 'x:externalReference').map((element): ExternalBook => {
-    const target = targetOf(element)?.target, root = load('values of another workbook', target);
-    if (!target || !root) return { sheets: [] };
-    return readExternal(
-      root,
-      (id) => {
-        const found = file.relationship(target, id);
-        return { ...(found && { target: found.target }), isUsual: !found?.uri };
-      },
-      (kept) => keeper.kept(kept, target),
-    );
-  });
   const peoplePart = file.related(part, 'person'),
     peopleRoot = load('people', peoplePart),
     people = peopleRoot && readPeople(peopleRoot);

@@ -308,6 +308,24 @@ test('animations with the shapes they move', async () => {
   expect(written).toContain('<p:bldP spid="7" grpId="0" build="p"/>');
 });
 
+test('builds need both a matching animation group and its target shape', async () => {
+  const build = { type: 'text', shape: '7', group: 0, by: 'p' } as const, warnings: string[] = [];
+  const timing = { root: appear, builds: [build, { ...build, shape: '8' }, { ...build, group: 2 }] };
+  const file = await pptx.write!(withSlide({ shapes: [box('7'), box('8')], timing }), { onWarning: ({ message }) => warnings.push(message) });
+  expect((await pptx.read!(file)).slides[0]!.timing).toEqual({ root: appear, builds: [build] });
+  expect(warnings).toEqual(['Builds without a corresponding animation are left out']);
+});
+
+test('an empty group keeps its name, frame and animation target as a transparent shape', async () => {
+  const frame = box('7').frame!, warnings: string[] = [];
+  const group: Group = { id: '7', name: 'Empty', type: 'group', inner: frame, frame, children: [] };
+  const file = await pptx.write!(withSlide({ shapes: [group], timing: { root: appear } }), { onWarning: ({ message }) => warnings.push(message) });
+  const slide = (await pptx.read!(file)).slides[0]!;
+  expect(slide.shapes).toMatchObject([{ type: 'shape', id: '7', name: 'Empty', frame, fill: { type: 'none' }, line: { fill: { type: 'none' } } }]);
+  expect(slide.timing?.root).toEqual(appear);
+  expect(warnings).toEqual(['Empty groups become transparent rectangles in PowerPoint']);
+});
+
 test('a bounce at the end is for PowerPoint 2010 and later, the others find the animation without it', async () => {
   const node: TimeNode = { type: 'motion', id: '2', duration: 1, path: 'M 0 0 L 0.1 0 E', bounce: 0.4, target: { shape: '7' } };
   const effect: TimeNode = { type: 'parallel', id: '3', preset: { class: 'path', id: 63 }, children: [node] };
@@ -358,6 +376,20 @@ test('a sound that plays may be somewhere else', async () => {
   const presentation = withSlide({ timing: { root: { type: 'parallel', id: '1', duration: 'indefinite', children: [playing] } } });
   expect(await back(presentation)).toEqual(presentation);
   expect((await parts(presentation)).relationships('/ppt/slides/slide1.xml')).toContainEqual(expect.objectContaining({ type: 'audio', target: sound.url, external: true }));
+});
+
+test('timing flags for narration, full-screen playback and backwards iteration can be words', async () => {
+  const children: TimeNode[] = [
+    { type: 'audio', id: '2', target: { shape: '7' }, media: { narration: true } },
+    { type: 'video', id: '3', target: { shape: '8' }, media: { fullScreen: true } },
+    { type: 'set', id: '4', target: { shape: '9' }, attribute: ['style.visibility'], to: 'visible', iterate: { by: 'letter', delay: 0.1, backwards: true } },
+  ];
+  const deck = withSlide({ shapes: [box('7'), box('8'), box('9')], timing: { root: { type: 'parallel', id: '1', children } } });
+  const file = await parts(deck), part = '/ppt/slides/slide1.xml';
+  const spelled = xmlOf(file, part).replace(/(isNarration|fullScrn|backwards)="1"/g, '$1="true"');
+  file.set(part, file.type(part), spelled);
+  const opened = await pptx.read!(file.write());
+  for (const copy of [opened, await back(opened)]) expect(copy.slides[0]!.timing).toEqual(deck.slides[0]!.timing);
 });
 
 test('a transition sound can say that it loops with a word as well as a digit', async () => {
@@ -460,6 +492,19 @@ test('PowerPoint reads note sizes in EMUs and guide positions in eighths of a po
   expect(await back({ ...blank, notesHeight: 7200, notesWidth: 71.95 })).toMatchObject({ notesHeight: 7200, notesWidth: 71.95 });
 });
 
+test('PowerPoint refuses a shape or child box outside signed EMUs, even when it is off the slide', async () => {
+  const over = { x: 0x80000000 / 12700, y: -0x80000001 / 12700, width: 0x80000000 / 12700, height: 12 };
+  const allowed = { x: 0x7fffffff / 12700, y: -0x80000000 / 12700, width: 0x7fffffff / 12700, height: 12 };
+  const start = withSlide({ shapes: [{ type: 'group', id: '7', frame: box('7').frame!, inner: over, children: [{ ...box('8'), frame: over }] }] });
+  const warnings: string[] = [], onWarning = ({ message }: { message: string }) => warnings.push(message);
+  const read = await pptx.read!(await pptx.write!(start, { onWarning }));
+  expect(read.slides[0]!.shapes[0]).toMatchObject({ inner: allowed, children: [{ frame: allowed }] });
+  expect(warnings).toEqual([expect.stringContaining('Shape positions')]);
+  warnings.length = 0;
+  await pptx.write!(read, { onWarning });
+  expect(warnings).toEqual([]);
+});
+
 test('sections get distinct GUIDs if their ids are words or repeated', async () => {
   const existing = '{12345678-0000-0000-0000-000000000001}';
   const sections = [existing, existing, 'Another'].map((id, i) => ({ id, name: String(i), slides: i ? [] : ['256'] }));
@@ -546,7 +591,22 @@ test('a control of 2007 has its picture and its place in the VML beside the slid
   expect(others[0]!.id).not.toBe(first!.id);
 });
 
-test('a diagram of PowerPoint 2003 becomes a group of shapes, with its texts', async () => {
+test('the legacyDrawing relationship supplies the preview of an older embedded worksheet', async () => {
+  const data = Uint8Array.of(3, 4), preview = Uint8Array.of(5, 6);
+  const file = await parts(withSlide({ shapes: [{ type: 'object', id: '7', program: 'Excel.Sheet.8', data: 'sheet', frame: box('7').frame! }] },
+    { media: { sheet: { type: 'application/vnd.ms-excel', data } } }));
+  const slide = '/ppt/slides/slide1.xml', vml = '/ppt/drawings/legacyDrawing1.vml';
+  file.set('/ppt/media/preview.png', 'image/png', preview);
+  file.set(vml, 'application/vnd.openxmlformats-officedocument.vmlDrawing', '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">'
+    + `<v:shape id="Chart" o:spid="_x0000_s7"><v:imagedata o:relid="${file.relate(vml, 'image', '/ppt/media/preview.png')}"/></v:shape></xml>`);
+  file.relate(slide, 'legacyDrawing', vml, { uri: 'http://schemas.microsoft.com/office/2006/relationships/legacyDrawing' });
+  file.set(slide, file.type(slide), xmlOf(file, slide).replace('<p:oleObj ', '<p:oleObj spid="_x0000_s7" '));
+  const saved = await back(await pptx.read!(file.write())), item = saved.slides[0]!.shapes[0];
+  expect(item?.type === 'object' && saved.media[item.data!]!.data).toEqual(data);
+  expect(item?.type === 'object' && saved.media[item.image!.media!]!.data).toEqual(preview);
+});
+
+test.each(['vmlDrawing', 'legacyDrawing'])('a diagram of PowerPoint 2003 in %s becomes a group of shapes, with its texts', async (relationship) => {
   const file = await parts(withSlide({ shapes: [box('1')] })), slide = '/ppt/slides/slide1.xml', vml = '/ppt/drawings/vmlDrawing1.vml', text = '/ppt/drawings/legacyDiagramText1.bin';
   const atoms = [writeRecord(3999, Uint8Array.of(4, 0, 0, 0)), writeRecord(4008, new TextEncoder().encode('Boss'))];
   file.set(text, 'application/vnd.ms-office.legacyDiagramText', writeRecord(0x1022, atoms, { version: 15 }));
@@ -554,7 +614,7 @@ test('a diagram of PowerPoint 2003 becomes a group of shapes, with its texts', a
   file.set(vml, 'application/vnd.openxmlformats-officedocument.vmlDrawing', '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:p="urn:schemas-microsoft-com:office:powerpoint">'
     + '<v:group id="_x0000_s7" style="width:100pt;height:50pt" coordsize="1000,500"><v:shape type="#_x0000_t75" style="width:1000;height:500"/>'
     + `<v:rect style="left:100;top:100;width:200;height:100"><p:textdata id="${id}"/></v:rect></v:group></xml>`);
-  file.relate(slide, 'vmlDrawing', vml);
+  file.relate(slide, relationship, vml);
   file.set(slide, file.type(slide), xmlOf(file, slide).replace('</p:spTree>', '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="7" name="Chart"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
     + '<p:xfrm><a:off x="0" y="0"/><a:ext cx="2540000" cy="1270000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/compatibility">'
     + '<com:legacyDrawing xmlns:com="http://schemas.openxmlformats.org/drawingml/2006/compatibility" spid="_x0000_s7"/></a:graphicData></a:graphic></p:graphicFrame></p:spTree>'));

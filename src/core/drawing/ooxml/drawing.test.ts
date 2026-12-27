@@ -212,6 +212,24 @@ test('groups in groups keep only what is not known of them', () => {
   expect(serialize(writeGraphic(group, write([group])).graphic).match(/Group 6/g)).toHaveLength(1);
 });
 
+test('groups on a Word canvas keep their names and are wgp, only those in them are grpSp', () => { // tdf158339
+  const group = '<wpg:wgp><wpg:cNvPr id="3" name="Outer"/><wpg:cNvGrpSpPr/><wpg:grpSpPr/>'
+    + '<wpg:grpSp><wpg:cNvPr id="4" name="Inner"/><wpg:cNvGrpSpPr/><wpg:grpSpPr/></wpg:grpSp></wpg:wgp>';
+  const graphic = element(`<a:graphic><a:graphicData uri="u"><wpc:wpc><wpc:bg/><wpc:whole/>${group}</wpc:wpc></a:graphicData></a:graphic>`);
+  const { read, write } = open(), canvas = readGraphic(graphic, read(graphic), { width: 10, height: 20 })!;
+  expect(serialize(writeGraphic(canvas, write([canvas])).graphic)).toContain(group);
+});
+
+test('the properties of a Word shape are read even when wrapped and written only once', () => { // tdf147485
+  const props = '<wps:cNvSpPr txBox="1"/><wps:nvSpPr><wps:cNvPr id="6" name="Label"/><wps:cNvSpPr/></wps:nvSpPr>';
+  const graphic = element(`<a:graphic><a:graphicData uri="u"><wps:wsp>${props}<wps:spPr>${LOOK}</wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic>`);
+  const { read, write } = open(), shape = readGraphic(graphic, read(graphic), { width: 10, height: 20 })!;
+  const written = writeGraphic(shape, write([shape]));
+  expect(serialize(written.properties)).toContain('name="Label"');
+  expect(serialize(written.graphic)).not.toContain('wps:nvSpPr');
+  expect(serialize(written.graphic).match(/<wps:cNvSpPr[^>]*>/g)).toEqual(['<wps:cNvSpPr txBox="1"/>']);
+});
+
 test('what is not known about the text of a Word shape is kept once, and its settings also without a text', () => {
   const graphic = element(`<a:graphic><a:graphicData uri="u"><wps:wsp><wps:cNvSpPr/><wps:spPr>${LOOK}</wps:spPr><wps:bodyPr anchor="ctr"><a:own/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic>`);
   const { read, write } = open(), shape = readGraphic(graphic, read(graphic), { width: 10, height: 20 })!;

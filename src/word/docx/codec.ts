@@ -159,7 +159,10 @@ export function writeChildren<P extends { readonly extra?: string }>(
     const node = entryOf(codecs, name)?.write(props, name, context);
     if (node !== undefined) nodes.push(node);
   }
-  const others = [...more.filter((node) => node !== undefined), ...(props.extra ? restoreRaw(props.extra, context) : [])];
+  // Text from a locked canvas or a slide can have DrawingML properties saved for its next a:rPr or a:pPr.
+  // Their containers cannot be children of the Word properties (fdo76249).
+  const kept = props.extra ? restoreRaw(props.extra, context).filter((node) => !isElement(node) || !/^a:(rPr|pPr|defPPr)$/.test(node.name)) : [];
+  const others = [...more.filter((node) => node !== undefined), ...kept];
   if (!others.length) return nodes;
   const place = placeIn(codecs as Codecs<never>);
   return [...nodes, ...others].sort((a, b) => place(a) - place(b));

@@ -150,7 +150,7 @@ export const PAPER_DIGITS: Readonly<Record<string, readonly number[]>> = {
   Gulim: [38, 43, 0, 0, 0],
   GulimChe: [34, 38, 42, 46, 50],
   'Leelawadee UI': [36, 40, 0, 0, 0],
-  'MS PGothic': [34, 38, 0, 0, 0],
+  'MS PGothic': [34, 38, 42, 46, 50],
   'MS PMincho': [34, 38, 42, 46, 50],
   'MS Sans Serif': [35, 39, 44, 52, 55],
   'MS Serif': [30, 36, 40, 48, 50],

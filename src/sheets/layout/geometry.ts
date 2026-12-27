@@ -10,7 +10,7 @@ import { type Axis, axisOf } from './axis.ts';
 import { type Looks, looksOf } from './look.ts';
 import { memoize } from './memo.ts';
 import { cellRulesOf } from './cell-rules.ts';
-import { type Digit, digitOfUnit, isKnown, type LineSize, normalFont, type Paper, PIXEL, printed, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { type Digit, digitOfUnit, isKnown, type LineSize, normalFont, type Paper, PIXEL, printed, printedRow, usualColumnPixels, widthToPoints } from './sizes.ts';
 
 export interface SheetGeometry {
   readonly rows: Axis;
@@ -131,7 +131,7 @@ export function onPaper(geometry: SheetGeometry, paper: Paper, widest = Infinity
   const { digit } = geometry, { rows, columns, printer } = paper;
   if (rows === 1 && columns === 1 && printer === undefined) return geometry;
   return {
-    ...geometry, rows: geometry.rows.mapped((size) => printed(size, rows, printer)), columns: geometry.columns.mapped((size) => Math.min(printed(size, columns, printer), widest)), digit: { ...digit, points: digit.points * columns },
+    ...geometry, rows: geometry.rows.mapped((size) => printedRow(size, rows, printer)), columns: geometry.columns.mapped((size) => Math.min(printed(size, columns, printer), widest)), digit: { ...digit, points: digit.points * columns },
     paper: { ...paper, columns: digit.exact ? columns : (digit.points * columns) / PIXEL },
   };
 }

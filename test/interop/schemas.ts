@@ -1,41 +1,93 @@
-// Validate exactly the bytes used in the round trip. Only the curated set is staged on disk.
+// Validate exactly the bytes used in the round trip. Stage the curated set by default.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { child, elements, parseXml } from '../../src/core/package/xml.ts';
+import { readZip } from '../../src/core/package/zip.ts';
 import { LAB } from '../../tools/corpus/source.ts';
-import { cases } from './cases.ts';
-import type { Result } from './check.ts';
-import { officeFormat as format, type Fixture } from './history.ts';
+import { cases, rejections } from './cases.ts';
+import type { Problem, Result } from './check.ts';
+import { officeFormat as format, targets, type Fixture } from './history.ts';
 
-type Answers = Record<string, Record<string, string>>;
+type Answers = Record<string, Problem[]>;
 
-export function stagePackages(chosen: readonly Fixture[]) {
-  const casesToCheck = chosen.filter((item) => cases.has(item.file));
+function inspect(script: string, paths: string[]): Answers {
+  if (!paths.length) return {};
+  const args = ['-I', join(import.meta.dirname, 'validate.py'), script, ...paths];
+  const answers: Answers = JSON.parse(execFileSync(join(LAB, 'venv/bin/python'), args, {
+    encoding: 'utf8', timeout: 120_000, maxBuffer: 8_000_000,
+  }));
+  for (const path of paths) {
+    const file = basename(path), findings = answers[file];
+    if (!Array.isArray(findings) || !findings.every((p) =>
+      typeof p.what === 'string' && typeof p.detail === 'string' && Number.isSafeInteger(p.count) && p.count! > 0))
+      throw Error(script + ' returned incomplete results for ' + file);
+    answers[file] = findings.map(({ what, detail, count }) => ({ stage: script, what, detail, ...(count !== 1 && { count }) }));
+  }
+  return answers;
+}
+
+// Excel 2021 writes an empty stock chart with hiLowLines and both axes after the last
+// series is deleted (tools/office/charts.ps1). CT_StockChart requires at least three.
+// Restrict this observation to the corresponding empty plot in the upstream example.
+export function emptyStockChart(file: string, issue: Problem, bytes: () => Uint8Array): boolean {
+  if (file !== 'libreoffice/chart2/qa/extras/data/odt/testEmptyCharts.odt' ||
+      issue.stage !== 'docx.validate.py' || issue.detail !== 'word/charts/chart5.xml' || (issue.count ?? 1) !== 1 ||
+      issue.what !== "Element 'hiLowLines': This element is not expected. Expected is ( ser ).") return false;
+  const part = readZip(bytes()).get(issue.detail);
+  if (!part) return false;
+  const plot = child(parseXml(part.read()), 'c:chart', 'c:plotArea', 'c:stockChart');
+  return elements(plot).map((e) => e.name).join() === 'c:hiLowLines,c:axId,c:axId';
+}
+
+export function inherited(issue: Problem, source: readonly Problem[]): boolean {
+  // Missing part names include exceptions thrown in the validator. Never accept those.
+  return !!issue.detail && source.some((p) => p.stage === issue.stage && p.detail === issue.detail &&
+    p.what === issue.what && (p.count ?? 1) >= (issue.count ?? 1));
+}
+
+export function stagePackages(chosen: readonly Fixture[], all = false) {
+  const casesToCheck = chosen.filter(({ file }) => all ? !rejections.has(file) : cases.has(file));
   if (!casesToCheck.length) throw Error('No positive examples selected for schema validation');
   mkdirSync(join(LAB, 'tmp'), { recursive: true });
   const dir = mkdtempSync(join(LAB, 'tmp/interop-'));
-  const paths = new Map(casesToCheck.map(({ file, app }, i) => [file, join(dir, i + '.' + format[app])]));
+  const paths = new Map(casesToCheck.map((item, i) => [item.file, join(dir, i + '.' + targets(item).at(-1))]));
   return {
     paths,
     remove: () => rmSync(dir, { recursive: true, force: true }),
-    validate(results: Map<string, Result>) {
+    validate(results: Map<string, Result>, source: (item: Fixture) => string) {
       for (const [app, fixtures] of Map.groupBy(casesToCheck, (item) => item.app)) {
         const submitted = fixtures.filter(({ file }) => {
           if (existsSync(paths.get(file)!)) return true;
           results.get(file)!.problems.push({ stage: 'validation', what: 'no package', detail: format[app] });
           return false;
         });
-        if (!submitted.length) continue;
-        for (const name of app === 'sheets' ? ['validate'] : ['validate', 'rules']) {
-          const script = format[app] + '.' + name + '.py';
-          const args = ['-I', join(import.meta.dirname, '..', script), '--json', ...submitted.map(({ file }) => paths.get(file)!)];
-          const answers: Answers = JSON.parse(execFileSync(join(LAB, 'venv/bin/python'), args, { encoding: 'utf8', timeout: 120_000, maxBuffer: 8_000_000 }));
-          for (const { file } of submitted) {
-            const result = results.get(file)!, answer = answers[basename(paths.get(file)!)];
-            if (!answer) result.problems.push({ stage: script, what: 'missing result', detail: file });
-            else {
-              (result.validators ??= []).push(script);
-              for (const [what, detail] of Object.entries(answer)) result.problems.push({ stage: script, what, detail });
+        // Keep both the command line and time per invocation bounded on large runs.
+        const scripts = app === 'sheets' ? ['validate'] : ['validate', 'rules'];
+        for (let i = 0; i < submitted.length; i += 200) for (const name of scripts) {
+          const batch = submitted.slice(i, i + 200), script = format[app] + '.' + name + '.py';
+          const outputs = batch.map(({ file }) => paths.get(file)!);
+          const answers = inspect(script, outputs);
+          // Compare only uncurated, same-format packages that actually raised a finding.
+          // Recheck the bytes to make sure the input has not changed since the worker ran.
+          const inputs = new Map<string, string>();
+          for (const [j, fixture] of batch.entries()) {
+            const saved = basename(outputs[j]!);
+            if (!answers[saved]!.length || cases.has(fixture.file) || targets(fixture).length !== 1) continue;
+            const bytes = readFileSync(source(fixture)), path = join(dir, 'original-' + saved);
+            if (createHash('sha256').update(bytes).digest('hex') !== fixture.sha256) throw Error('Changed input ' + fixture.file);
+            writeFileSync(path, bytes);
+            inputs.set(saved, path);
+          }
+          const originals = inspect(script, [...inputs.values()]);
+          for (const [j, { file }] of batch.entries()) {
+            const result = results.get(file)!, output = outputs[j]!, saved = basename(output), input = inputs.get(saved);
+            (result.validators ??= []).push(script);
+            for (const issue of answers[saved]!) {
+              if (input && inherited(issue, originals[basename(input)]!)) (result.inherited ??= []).push(issue);
+              else if (emptyStockChart(file, issue, () => readFileSync(output))) (result.officeExceptions ??= []).push(issue);
+              else result.problems.push(issue);
             }
           }
         }

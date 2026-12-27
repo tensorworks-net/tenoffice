@@ -3,20 +3,20 @@
 Run this once on a release candidate, from the tenoffice directory.
 
 ```sh
-./dev node test/interop.corpus.ts --strict --schemas
+./dev node test/interop.corpus.ts --strict --all-schemas
 ```
 
 The full run goes through the server1 queue. It uses the lab's files and fonts and makes no requests to bug trackers.
 It runs independently of `npm test`, builds and packing. On a provisioned Linux lab with Node 22.18 or newer,
-`npm run test:interop -- --strict --schemas` runs the same program. The lab root defaults to `~/tenoffice`. Use `LAB` to
+`npm run test:interop -- --strict --all-schemas` runs the same program. The lab root defaults to `~/tenoffice`. Use `LAB` to
 change it or `--root` for a directory containing the three source trees. Layout checks use the [lab fonts](../tools/lab-fonts.ts)
-and the [hyphenation patterns](../tools/fonts/hyphens.ts) installed by the lab's font pack. The optional `--schemas` step
+and the [hyphenation patterns](../tools/fonts/hyphens.ts) installed by the lab's font pack. Package validation
 requires the lab's Python environment with lxml and the ECMA-376 schemas under `~/tenoffice/specs/ecma-376/xsd`.
 
 To save a complete JSON report on server1, use a fresh directory. The command prints its name.
 
 ```sh
-./dev long bash -c 'dir=$(mktemp -d "$HOME/tenoffice/tmp/interop-XXXXXX") && echo "$dir" && node test/interop.corpus.ts --strict --schemas --report "$dir/results.json"'
+./dev long bash -c 'dir=$(mktemp -d "$HOME/tenoffice/tmp/interop-XXXXXX") && echo "$dir" && node test/interop.corpus.ts --strict --all-schemas --report "$dir/results.json"'
 ```
 
 A nonzero exit blocks the release. The runner reports missing or altered files, incorrect import or save results,
@@ -36,11 +36,15 @@ diagnostic mode because some workbooks deliberately exercise differences with Ex
 ./dev node test/interop.corpus.ts --app sheets --format ods --only filesave
 ./dev small node test/interop.corpus.ts --sample 30 --format rtf
 ./dev light node --test test/interop/runner.spec.ts test/interop/cells.spec.ts
+./dev light bash -c '"$HOME/tenoffice/venv/bin/python" -I test/interop/schemas.spec.py'
 ```
 
 - `--list` emits one JSON object per selected file without opening documents. `--report` writes a summary and
   rows in inventory order, including the original file URL, issue links, upstream test location when available,
   matching attachments, specific expectations, planned and actual saves, and any failures.
+- Retry the failing inputs with `./dev node test/interop.corpus.ts --strict --failed /path/to/results.json`.
+  This matches file paths and hashes against the current inventory, repeats failed optional checks and
+  rejects an empty selection. Review the new report, then run the complete release check again.
 - `--only` searches filenames, hashes, source collections, issue labels, attachment links, years, tags and case titles by substring.
   Combine it with `--app word|sheets|slides`, `--format`, `--examples` for hand-checked behavior or `--attachments`
   for exact public attachment matches. `--references` selects inputs with Office PDF measurements.
@@ -49,8 +53,8 @@ diagnostic mode because some workbooks deliberately exercise differences with Ex
   `--jobs` and `--timeout` in seconds as needed. The server2 sample lab has files up to 500 KB. A byte-identical
   indexed copy may supply a missing path on that lab. The report names the copy. An explicit `--root` disables this fallback.
   Use server1 for the complete set of examples. One PowerPoint text-fitting example exceeds the server2 cutoff.
-- The two `.spec.ts` files test the runner with generated inputs, including missing and damaged fixtures, changes
-  to spreadsheet cells and misleading cached formula results. They need no upstream documents.
+- The `.spec.ts` and `.spec.py` files test the runner and validators with generated inputs. They check missing
+  and damaged fixtures, markup extensions, changes to cells and misleading cached formula results.
 
 ## Coverage and interpretation
 
@@ -59,10 +63,10 @@ Of these paths, 4,870 carry an issue reference and 7,467 point to an upstream C+
 
 | Application | Paths | Reopens | Specific cases | Checks across stages | Attachment links |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Word | 5,321 | 8,272 | 102 | 261 | 776 |
-| Sheets | 2,499 | 4,338 | 134 | 339 | 260 |
-| Slides | 1,073 | 1,532 | 113 | 271 | 130 |
-| Total | 8,893 | 14,142 | 349 | 871 | 1,166 |
+| Word | 5,321 | 8,272 | 137 | 352 | 776 |
+| Sheets | 2,499 | 4,338 | 171 | 444 | 260 |
+| Slides | 1,073 | 1,532 | 161 | 389 | 130 |
+| Total | 8,893 | 14,142 | 469 | 1,185 | 1,166 |
 
 Every file is checked against its SHA-256 and opened with TenOffice. Each readable input is saved and reopened in its own
 format (XLT uses XLS). Non-OOXML inputs are also saved as DOCX, XLSX or PPTX and reopened. CSV uses full numeric values
@@ -102,12 +106,24 @@ The separate [Office comparison](state.md) examined text and appearance. Of the 
 in its footer and metadata text. One workbook, `pagesettings_import_biff12_12.xlsb`, varies with time or random
 numbers and was omitted from visual scoring. Its page dimensions were checked at the recorded export time.
 
-`--schemas` independently checks the 348 modern Office packages produced by the 349 specific positive cases.
-Two cases use the same SORT workbook.
-It uses the same bytes as the reopen step. The lab validates XML and package relationships and checks additional
-Word and PowerPoint constraints. The report includes the validator and part for each finding, including defects
-that the input already contained. The staged copies are removed after validation. With a filter, select at least
-one of these cases or omit `--schemas`.
+### Package validation
+
+`--all-schemas` checks all 8,874 Office XML saves, including templates and macro-enabled formats. The faster
+`--schemas` option limits validation to the 468 packages with specific expectations. Two cases share the SORT
+workbook. Use `--examples --schemas` to run only the specific cases and expected rejections. Both modes validate
+the exact bytes reopened, then delete the staged copies. The checks cover XML schemas and relationships,
+as well as extra Word and PowerPoint constraints. Select at least one applicable package when using these flags.
+
+New findings fail the run. For files without a specific case, the runner rechecks flagged input packages in
+the same format. Only a matching validator, diagnostic and package part with no increase in occurrences can
+qualify as `inherited`. Missing reports and validator exceptions fail. The JSON includes inherited findings
+so the team can investigate input defects that survive saving. Conversion from another format has no such allowance.
+
+One [empty chart case](https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/chart2/qa/extras/chart2export3.cxx#L739-L761)
+requires five empty plots. The schema requires series for stock charts. [Excel 2021](../tools/office/charts.ps1)
+writes an empty stock plot with high-low lines and two axis IDs after deleting its final series. The runner
+records this specific diagnostic under `officeExceptions` only after verifying the part and plot structure.
+The other checks on that package still run.
 
 When a documented expectation differs from Microsoft Office, the case records which behavior it checks. For
 [tdf#162093](https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/subsequent_filters_test4.cxx#L149)
@@ -122,9 +138,9 @@ use B3 of the first sheet to summarize checks in the workbook. The release run c
 results in memory and recalculates all 520 workbooks on import and after each save. The JSON report records the
 actual B3 values at each stage and counts workbooks returning TRUE or 1 throughout. A lost B3 formula,
 failed calculation run or change from success to failure on save blocks a release.
-[285 workbooks](../test/interop/calc-expected.txt) have established agreement and must pass from the first read.
+[290 workbooks](../test/interop/calc-expected.txt) have established agreement and must pass from the first read.
 The aggregate count includes the upstream placeholder `fake_test_file.fods`, which compares blank cells.
-That workbook is outside the required 285.
+That workbook is outside the required set.
 
 The [array cases](../test/interop/sheets-arrays.ts) also check 814 individual Boolean results across 20 workbooks,
 including formulas with Calc's infix AND syntax. The [Excel cases](../test/interop/sheets-excel.ts) and
@@ -142,8 +158,8 @@ with Calc, including on initial import. This diagnostic intentionally reports di
 regular expressions, dates before 1900 or conventions that differ from Excel. The aggregate only covers the cells
 the author's formula references. A passing B3 cannot establish that every calculation agrees.
 
-The December run returned TRUE throughout on 286 workbooks. For the other 234 the first result was FALSE
-in 108, `#VALUE!` in 71, `#NUM!` in 25, `#N/A` in 10, `#DIV/0!` in eight, `#NAME?` in six and `#REF!` in six.
+The December run returned TRUE throughout on 292 workbooks. For the other 228 the first result was FALSE
+in 108, `#VALUE!` in 65, `#NUM!` in 25, `#N/A` in 10, `#DIV/0!` in eight, `#NAME?` in six and `#REF!` in six.
 The workbook-level JSON includes the result for every stage. Review these differences against Excel before
 changing formula behavior.
 

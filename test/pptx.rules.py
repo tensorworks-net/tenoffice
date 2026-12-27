@@ -18,7 +18,8 @@ R = '{%s}' % NS['r']
 KNOWN = re.compile(r'^http://(schemas\.openxmlformats\.org|www\.w3\.org)/')
 TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
 HIGH = 2 ** 31
-CHARTS_OF_2015 = 'http://schemas.microsoft.com/office/drawing/2015/9/8/chartex'
+CHART_EX = 'http://schemas.microsoft.com/office/drawing/2014/chartex'
+CHART_FEATURES = {CHART_EX.replace('2014', date) for date in ('2015/9/8', '2015/10/21', '2016/5/10')}
 
 class File:
     def __init__(self, path):
@@ -63,7 +64,8 @@ def foreign(name, root):
             required = [element.nsmap.get(prefix) for prefix in (element.get('Requires') or '').split()]
             if not required or None in required: yield 'a choice requires a prefix that means nothing', name
             # Whoever knows something of PowerPoint's later than that of 2010 knows this too, and PowerPoint does not ask for it: a morph has a p14:dur.
-            if CHARTS_OF_2015 in required: allowed = allowed | {CHARTS_OF_2015.replace('2015/9/8', '2014')} # what PowerPoint requires for charts, and what they are in
+            # The choice requires the chart type (e.g. cx2 for funnel), the chart itself is cx.
+            if not CHART_FEATURES.isdisjoint(required): allowed = allowed | {CHART_EX}
             allowed = allowed | set(required) | ({NS['p14']} if any((one or '').startswith(NS['p14'][:49]) for one in required) else set())
         elif tag.localname in ('ext', 'extLst'): return
         elif tag.namespace and not KNOWN.match(tag.namespace) and tag.namespace not in allowed: yield f'{tag.localname} of {tag.namespace} is neither ignorable nor in a choice', name
@@ -237,23 +239,24 @@ def problems(file):
 def is_offices(file):
     return 'docProps/app.xml' in file.names and re.search(rb'<Application>Microsoft (Office |Macintosh )?PowerPoint', file.zip.read('docProps/app.xml')) is not None
 
-arguments = [one for one in sys.argv[1:] if not one.startswith('--')]
-found, example, files, each = collections.Counter(), {}, 0, {}
-for argument in arguments:
-    paths = [argument] if os.path.isfile(argument) else sorted(os.path.join(folder, name) for folder, _, names in os.walk(argument) for name in names if name.lower().endswith(('.pptx', '.ppsx', '.potx', '.pptm')))
-    for path in paths:
-        seen = {}
-        try:
-            file = File(path)
-            if '--office' in sys.argv and not is_offices(file): continue
-            for problem, part in problems(file): seen.setdefault(re.sub(r"[0-9]+", '#', problem) if 'http' not in problem else problem, part)
-        except zipfile.BadZipFile: continue
-        except Exception as error: seen = {f'{type(error).__name__}: {str(error)[:120]}': ''}
-        files += 1
-        each[os.path.basename(path)] = seen
-        for problem, part in seen.items():
-            found[problem] += 1
-            example.setdefault(problem, f'{os.path.basename(path)} {part}')
-if '--json' in sys.argv: sys.exit(print(json.dumps(each)))
-print(f'{files} files')
-for problem, count in found.most_common(80): print(f'{count} × {problem}\n    {example[problem]}')
+if __name__ == '__main__':
+    arguments = [one for one in sys.argv[1:] if not one.startswith('--')]
+    found, example, files, each = collections.Counter(), {}, 0, {}
+    for argument in arguments:
+        paths = [argument] if os.path.isfile(argument) else sorted(os.path.join(folder, name) for folder, _, names in os.walk(argument) for name in names if name.lower().endswith(('.pptx', '.ppsx', '.potx', '.pptm')))
+        for path in paths:
+            seen = {}
+            try:
+                file = File(path)
+                if '--office' in sys.argv and not is_offices(file): continue
+                for problem, part in problems(file): seen.setdefault(re.sub(r"[0-9]+", '#', problem) if 'http' not in problem else problem, part)
+            except zipfile.BadZipFile: continue
+            except Exception as error: seen = {f'{type(error).__name__}: {str(error)[:120]}': ''}
+            files += 1
+            each[os.path.basename(path)] = seen
+            for problem, part in seen.items():
+                found[problem] += 1
+                example.setdefault(problem, f'{os.path.basename(path)} {part}')
+    if '--json' in sys.argv: sys.exit(print(json.dumps(each)))
+    print(f'{files} files')
+    for problem, count in found.most_common(80): print(f'{count} × {problem}\n    {example[problem]}')

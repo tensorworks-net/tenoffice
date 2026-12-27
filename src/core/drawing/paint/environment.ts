@@ -2,6 +2,7 @@
 import type { Rgba, ColorContext } from '../../color.ts';
 import type { Chart } from '../../chart/model.ts';
 import type { ChartText } from '../../chart/paint/texts.ts';
+import type { OfficeDocument } from '../../document/document.ts';
 import type { Fonts } from '../../fonts/fonts.ts';
 import type { Hyphenate } from '../../text/hyphenation.ts';
 import type { SetEquations } from '../../math/in-text.ts';
@@ -43,6 +44,7 @@ export interface DrawingEnvironment extends PaintEnvironment {
   readonly inEquations?: typeof import('../../math/in-text.ts'); // where a place in one is, for whoever writes there
   readonly tables?: TablePainter;          // absent: nothing is where a table is
   readonly warp?: (shape: Shape, frame: Frame, environment: DrawingEnvironment) => Scene | undefined; // WordArt. Absent: it stands in lines
+  readonly wordFonts?: Pick<OfficeDocument, 'fonts' | 'media'>; // Word's old WordArt takes the embedded fonts but ignores the alternatives
   readonly space?: SpaceOf;                // absent: all is as flat as the page
   readonly stageOf?: (drawing: Group | DiagramFrame, box: Frame) => Stage | undefined; // absent: everything stands by itself
   readonly stage?: Stage;                  // of the group or diagram being painted: set on the way

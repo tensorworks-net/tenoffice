@@ -54,6 +54,7 @@ export interface Looks {
   readonly digit: Digit;                   // of the default font
   readonly normal: LineSize;
   readonly rules: CellRules;
+  readonly printing: boolean;
   line(font: Font, text?: string): LineSize;
   of(format: CellFormat): Look;            // a resolved one: see `resolved`
   resolved(format: CellFormat | undefined, under?: CellFormat): CellFormat; // `under` is what a table gives, which the cell's own format goes over
@@ -129,7 +130,7 @@ const makeLooks = memoize((
     internFormat(mergeFormat(under === NOTHING ? normal : mergeFormat(normal, under), owns(format))));
 
   return {
-    colors, fonts: letters, digit, normal: line(font), rules, line, style,
+    colors, fonts: letters, digit, normal: line(font), rules, printing: printer !== undefined, line, style,
     resolved: (format = NOTHING, under = NOTHING) => resolved(format, under),
     of(format) {
       let look = looks.get(format);

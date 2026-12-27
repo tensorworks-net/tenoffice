@@ -14,6 +14,7 @@ import type { DrawingSource } from '../layout/paint.ts';
 import { placeOf, textAt } from '../layout/text.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { behind, sheetOf, type Sheet } from '../resolve/index.ts';
+import { slideLinks } from '../resolve/links.ts';
 import { isPlayer } from './media.ts';
 import { currentSlide, goTo, momentOf, next, resume, runCustomShow, type ShowPlace, type ShowState } from './state.ts';
 
@@ -100,5 +101,7 @@ export function follow(presentation: Presentation, state: ShowState, { action = 
   const place = entryOf(PLACES, action), custom = /^ppaction:\/\/customshow\?id=(\d+)(&return=true)?/.exec(action);
   if (place) return goTo(presentation, state, place, now);
   if (custom) return runCustomShow(presentation, state, custom[1]!, now, Boolean(custom[2]));
-  return anchor === undefined ? state : goTo(presentation, state, { slide: anchor }, now);
+  if (anchor === undefined) return state;
+  const target = slideLinks(presentation.slides, (id) => presentation.slides.find((slide) => slide.id === id))(anchor);
+  return target ? goTo(presentation, state, { slide: target.id }, now) : state;
 }

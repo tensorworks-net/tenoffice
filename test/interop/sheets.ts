@@ -144,6 +144,19 @@ export const sheets: readonly Example<Workbook>[] = [
     assert.equal(chart.title, undefined);
     assert.equal(chart.noAutoTitle, true);
   }),
+  {
+    file: 'libreoffice/chart2/qa/extras/data/xlsx/testTdf90749.xlsx', issue: 'tdf#90749',
+    source: revision + 'chart2/qa/extras/chart2export2.cxx#L951',
+    title: 'Leader lines are styled on the first series and disabled on the second',
+    check(book) {
+      const { series, plots } = chartOf(book);
+      assert.equal(plots[0]?.type, 'line');
+      const lines = series[0]?.labels?.leaderLines;
+      assert.ok(lines);
+      assert.equal(lines.line?.width, 0.75);
+      assert.equal(series[1]?.labels?.leaderLines, false);
+    },
+  },
   chartExample('tdf81396.xlsx', 311, 'The first chart value comes from a formula on a Chinese-named worksheet', async (book) => {
     const calculation = await recalculate(book);
     const { series } = withCells(chartOf(book), { workbook: book, sheet: 0, cells: calculation });

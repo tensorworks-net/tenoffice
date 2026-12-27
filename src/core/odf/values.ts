@@ -153,5 +153,5 @@ export function defined<T extends object>(object: { [K in keyof T]: T[K] | undef
 
 // A color with an opacity among its changes, unless it is opaque.
 export const withOpacity = (color: Color, opacity: number | undefined): Color =>
-  (opacity === undefined || opacity >= 1 ? color : { ...color, changes: [...(color.changes ?? []), ['alpha', opacity]] });
+  (opacity === undefined || opacity >= 1 ? color : { ...color, changes: [...(color.changes ?? []), ['alpha', Math.max(0, opacity)]] });
 export const opacityOf = (color: Color): number => color.changes?.reduce((alpha, [name, value]) => (name === 'alpha' ? value : name === 'alphaMod' ? alpha * value : name === 'alphaOff' ? alpha + value : alpha), 1) ?? 1;

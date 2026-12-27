@@ -175,6 +175,20 @@ test('Word 2013 does not end a page with a divided word, unless that is allowed'
   expect(starts({ useWord2013TrackBottomHyphenation: '1', allowHyphenationAtTrackBottom: '1' })[1]).toBe('efgh ABCDEFGH ijkl');
 });
 
+test('the last line left by widow control must also respect the rule for divided words', () => {
+  // Word 2021, Courier New, twenty letters per line and ten lines per page. The split is Word's.
+  const text = 'one two three atmosphere continues for miles';
+  const options = { hyphenate: (word: string) => word === 'atmosphere' ? [2] : [] };
+  const settings = { hyphenation: { auto: true }, compatibility: { useWord2013TrackBottomHyphenation: '1' } };
+  const blocks = [paragraph(lines(7)), paragraph('intro\v' + text)];
+  expect(texts(blocks, { settings }, options)[1]).toEqual(['intro', 'one two three at-', 'mosphere continues', 'for miles']);
+  const compatibility = { ...settings.compatibility, allowHyphenationAtTrackBottom: '1' };
+  expect(texts(blocks, { settings: { ...settings, compatibility } }, options)[1]).toEqual(['mosphere continues', 'for miles']);
+  // Even a page with room for only one line keeps that line.
+  expect(texts([paragraph(text, free)], { settings, section: { height: 30 } }, options))
+    .toEqual([['one two three at-'], ['mosphere continues'], ['for miles']]);
+});
+
 test('a line with superscript is as high as one without', () => {
   const next = (props: CharacterProps) => places([paragraph([run('a'), run('b', { script: 'super', ...props })]), paragraph('c')])[0]!.at(-1);
   expect(next({})).toBe('10,20 c');

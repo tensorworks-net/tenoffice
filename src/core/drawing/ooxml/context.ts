@@ -31,6 +31,7 @@ export interface WriteContext {
   readonly package: Package;
   readonly source: string;
   readonly media: MediaWriter;
+  readonly warn?: (warning: Warning) => void;
   readonly charts?: ChartCodec;                              // where a drawing may be a chart
   readonly fonts?: Readonly<Record<string, FontInfo>>;       // the document's
   readonly ids?: { write(id: string): number };              // numbers for the ids of drawings, see `ShapeNumbers`

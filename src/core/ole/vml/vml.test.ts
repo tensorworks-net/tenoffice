@@ -138,8 +138,17 @@ test('embedded objects are read, and written as they were', () => {
   media.add('/word/embeddings/oleObject1.bin');
   target.set(PART, 'application/xml', '<x/>');
   const written = xml('w:object', null, writeVmlObject(object, 1, { package: target, source: PART, media: new MediaWriter(target, media.media, '/word') }));
+  expect(target.relationships(PART).map(({ type }) => type)).toEqual(['image', 'oleObject']);
   const [again] = new VmlReader({ package: target, source: PART, media: new MediaReader(target) }).read(written);
   expect(again!.drawing).toEqual(object);
+});
+
+test('an Office XML file embedded in Word has a package relationship', () => {
+  const target = new Package(), type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  target.set(PART, 'application/xml', '<x/>');
+  const media = new MediaWriter(target, { book: { type, data: new Uint8Array([4]) } }, '/word');
+  writeVmlObject({ type: 'object', id: '1', data: 'book' }, 1, { package: target, source: PART, media });
+  expect(target.relationships(PART).map(({ type }) => type)).toEqual(['package']);
 });
 
 test('text boxes that go on in others are parts of one text', () => {

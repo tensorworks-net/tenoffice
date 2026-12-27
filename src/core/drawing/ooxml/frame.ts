@@ -208,7 +208,7 @@ function readObject(element: XmlElement, context: ReadContext): Omit<ObjectFrame
 
 // Before Office 2010 the picture of an object was only in the VML drawing beside the slide.
 export function legacyPicture(id: string | undefined, context: ReadContext): Pick<ObjectFrame, 'image' | 'frame'> {
-  const part = context.package.related(context.source, 'vmlDrawing');
+  const part = context.package.related(context.source, 'vmlDrawing') ?? context.package.related(context.source, 'legacyDrawing');
   const drawing = id && part !== undefined ? tryXml(part, context) : undefined;
   const named = (name: string | undefined): boolean => name === id || name === `_x0000_s${id}`;
   const shape = [...elements(drawing)].find((element) => named(attribute(element, 'id')) || named(attribute(element, 'o:spid')));
@@ -219,10 +219,17 @@ export function legacyPicture(id: string | undefined, context: ReadContext): Pic
   return { ...(media !== undefined && { image: { type: 'image', media } }), ...(width > 0 && height > 0 && { frame: { x, y, width, height } }) };
 }
 
+// The MIME type for an OLE storage itself also starts with
+// application/vnd.openxmlformats-officedocument.
+export function objectRelationship(type: string): 'package' | 'oleObject' {
+  return /openxmlformats-officedocument\.(?:package|spreadsheetml|wordprocessingml|presentationml)\b|^application\/vnd\.ms-(?:excel|word|powerpoint)\..*macroEnabled/i.test(type)
+    ? 'package' : 'oleObject';
+}
+
 function writeObject(object: ObjectFrame, context: WriteContext): XmlElement {
   const frame = object.frame ?? NO_FRAME;
   const embedded = object.data === undefined ? undefined : context.media.add(object.data);
-  const type = embedded !== undefined && /openxmlformats|^application\/vnd\.ms-(?:excel|word|powerpoint)\..*macroEnabled/.test(context.package.type(embedded)) ? 'package' : 'oleObject';
+  const type = embedded === undefined ? 'oleObject' : objectRelationship(context.package.type(embedded));
   const id = relateMedia(object.data, context, type) ?? relateUrl(object.url, context, 'oleObject');
   return xml('p:oleObj', { name: object.label ?? '', showAsIcon: object.icon, 'r:id': id, imgW: toLength(frame.width), imgH: toLength(frame.height), progId: object.program },
     object.url !== undefined && object.data === undefined ? xml('p:link', { updateAutomatic: 1 }) : xml('p:embed', { followColorScheme: Object.entries(FOLLOWS).find(([, follows]) => follows === object.follows)?.[0] }),

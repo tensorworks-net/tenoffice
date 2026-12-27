@@ -12,6 +12,10 @@ import type { ReadContext, WriteContext } from './context.ts';
 
 type Attributes = Readonly<Record<string, string>>;
 
+// Word counts UTF-16 code units. Do not leave half a surrogate pair at the end.
+export const limitedName = (name: string, limit: number): string =>
+  name.length <= limit ? name : name.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+
 // So many columns of a table. Word itself has no more than 63.
 export function columns(text: string | undefined): number | undefined {
   const count = integer(text);

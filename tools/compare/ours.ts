@@ -9,7 +9,7 @@ import type { Fonts } from '../../src/core/fonts/fonts.ts';
 import type { PageEnvironment } from '../../src/core/paint/pages.ts';
 import { toPdf } from '../../src/core/paint/pdf.ts';
 import type { Page } from '../../src/core/paint/scene.ts';
-import { SCREEN } from '../../src/sheets/layout/sizes.ts';
+import { DOT, SCREEN } from '../../src/sheets/layout/sizes.ts';
 import type { Workbook } from '../../src/sheets/model.ts';
 import { accessSlide } from '../../src/slides/layout/access/index.ts';
 import { accessPage } from '../../src/word/layout/access/index.ts';
@@ -50,12 +50,22 @@ export async function layOut(opened: OpenedDocument, most: number, options: LayO
 // workbooks). And it does not print on the last sixth of an inch of a paper.
 const LETTER = { paper: 1, width: undefined, height: undefined } as const, THERE: ReadonlySet<number | undefined> = new Set([1, 5, 7, 11, 13]);
 const A4 = 9, SHORT = [595.3, 612] as const, LONG = [841.9, 792] as const, SPARE = 7, EDGE = 12;
-const onItsPapers = (workbook: Workbook): Workbook => ({
+// Excel 2021 keeps the A4 page breaks before scaling to Letter. Measured at both sides
+// of the last row with 90 combinations of heights and scales. The short side varies by
+// a few dots with the margins. Use the limit near one inch on either side.
+const A4_SHORT = 4946 * DOT, A4_LONG = 7008 * DOT;
+type PaperBreaks = Map<string, { width: number; height: number; scale: number }>;
+const onItsPapers = (workbook: Workbook, paginateFor: PaperBreaks): Workbook => ({
   ...workbook, sheets: workbook.sheets.map((sheet) => {
     const { page = {} } = sheet, { paper, landscape = false, margins: given = USUAL_MARGINS } = page, inside = (length: number): number => Math.max(EDGE, length);
     const margins = { ...given, left: inside(given.left), right: inside(given.right), top: inside(given.top), bottom: inside(given.bottom) };
     if (paper !== A4 || page.fitWidth !== undefined || page.fitHeight !== undefined) return { ...sheet, page: { ...page, ...(!THERE.has(paper) && LETTER), margins } };
     const { left, right, top, bottom } = margins, along = landscape ? left + right : top + bottom;
+    paginateFor.set(sheet.id, {
+      width: Math.max(1, (landscape ? A4_LONG : A4_SHORT) - left - right),
+      height: Math.max(1, (landscape ? A4_SHORT : A4_LONG) - top - bottom),
+      scale: Math.min(4, Math.max(0.1, page.scale || 1)),
+    });
     const percent = (part: number): number => Math.floor(part * 100 + 1e-6) / 100, times = percent((LONG[1] - along - SPARE) / (LONG[0] - along)), scale = percent((page.scale || 1) * times);
     const placed = (before: number, after: number, isLong: boolean, isCentered = false): readonly [number, number] => {
       const [length, there] = isLong ? LONG : SHORT, room = times * (length - before - after), start = isLong ? before : (there + before - after - room) / 2;
@@ -70,12 +80,13 @@ const onItsPapers = (workbook: Workbook): Workbook => ({
 async function laidOut(opened: OpenedDocument, most: number, { likeLibreOffice, tagged, random: _, ...more }: LayOutOptions): Promise<Page[]> {
   const pages: Page[] = [], own = fontsOf(opened.document), environment = { fonts: own, fileName: `doc.${opened.format}`, ...(against() && { hyphenate: (hyphens ??= labHyphens()), locale: 'en-US' }), ...more };
   const like = likeLibreOffice && !against() && opened.app === 'sheets', asThere = { ...environment, ...(like && { paper: SCREEN, emptyPages: false }), access: tagged ? READERS[opened.app] : undefined };
-  if (against() && opened.app === 'sheets') opened = { ...opened, document: onItsPapers(opened.document as Workbook) };
+  const paginateFor: PaperBreaks = new Map();
+  if (against() && opened.app === 'sheets') opened = { ...opened, document: onItsPapers(opened.document as Workbook, paginateFor) };
   if (like) opened = { ...opened, document: asInLibreOffice(opened.document as Workbook, own, opened.format) };
   if (likeLibreOffice && opened.app === 'word' && !against()) opened = { ...opened, document: linesAsInLibreOffice(opened.document as WordDocument) };
   // Word makes its PDFs of the content without its markup (tools/office/check.ps1), and so tracked changes are in them as if accepted.
   if (against() && opened.app === 'word') opened = { ...opened, document: withoutMarkup(opened.document as WordDocument) };
-  for (const page of await pagesOf(opened, asThere as PageEnvironment)) {
+  for (const page of await pagesOf(opened, (paginateFor.size ? { ...asThere, paginateFor } : asThere) as PageEnvironment)) {
     pages.push(page);
     ofPages.set(page, own);
     if (pages.length >= most) break;

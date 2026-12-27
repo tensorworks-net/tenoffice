@@ -33,6 +33,14 @@ test('a line goes to the next page if there is no room for its note', () => {
   expect(result.map(({ body, notes }) => [body.length, notes.length])).toEqual([[8, 0], [1, 1]]);
 });
 
+test('moving a divided word off the last line takes the footnote on that line with it', () => {
+  const settings = { hyphenation: { auto: true }, compatibility: { useWord2013TrackBottomHyphenation: '1' } };
+  const text = paragraph([run('hello\vone two three'), embedded(note('n')), run(' abcdefgh ABCDEFGH rest of the text goes on below')], { widowControl: false });
+  const layout = lay(wordDocument([paragraph(lines(6)), text], { settings }), { hyphenate: () => [4] });
+  expect(bodiesOf(layout)[1]![0]).toBe('10,10 one two three1 abcd-');
+  expect(layout.pages.map(({ notes }) => notes.flatMap(({ content }) => linesOf(content)))).toEqual([[], ['10,100 1 n']]);
+});
+
 test('a long footnote goes on on the next page', () => {
   const long = Array.from({ length: 12 }, (_, i) => `w${i}`).join('\v');
   const result = pages([withNote('ref', note(long)), paragraph('next')]);

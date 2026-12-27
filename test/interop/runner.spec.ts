@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { writeZip } from '../../src/core/package/zip.ts';
 import { createWorkbook } from '../../src/sheets/create.ts';
 import { createPresentation } from '../../src/slides/create.ts';
 import { createDocument } from '../../src/word/create.ts';
@@ -11,6 +12,7 @@ import { LAB } from '../../tools/corpus/source.ts';
 import { differences } from './compare.ts';
 import { inventory, targets } from './history.ts';
 import { aggregate } from './calc.ts';
+import { emptyStockChart, inherited } from './schemas.ts';
 
 const command = (...args: string[]) =>
   spawnSync(process.execPath, [join(import.meta.dirname, '../interop.corpus.ts'), '--strict', ...args], { encoding: 'utf8', timeout: 30_000 });
@@ -33,6 +35,69 @@ test('the release command resolves attachment and QA links offline and refuses a
   const missing = command('--list', '--only', 'does-not-exist-anywhere');
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /No matching fixtures/);
+});
+
+test('retesting failures only selects known paths with the reviewed bytes', () => {
+  mkdirSync(join(LAB, 'tmp'), { recursive: true });
+  const dir = mkdtempSync(join(LAB, 'tmp', 'interop-')), path = join(dir, 'last.json');
+  const [one, two] = inventory();
+  const retry = (file: string, sha256: string) => {
+    writeFileSync(path, JSON.stringify({ rows: [{ file, sha256, problems: [{}] }, { ...two, problems: [] }] }));
+    return command('--list', '--failed', path);
+  };
+  try {
+    const result = retry(one!.file, one!.sha256);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).file, one!.file);
+    for (const [file, sha256] of [[one!.file, ''], ['../elsewhere', one!.sha256]] as const) {
+      const rejected = retry(file, sha256);
+      assert.equal(rejected.status, 1);
+      assert.match(rejected.stderr, /Unknown or changed fixture/);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('retrying a report reruns optional checks only on the pinned inventory', () => {
+  mkdirSync(join(LAB, 'tmp'), { recursive: true });
+  const dir = mkdtempSync(join(LAB, 'tmp', 'interop-')), path = join(dir, 'last.json');
+  try {
+    const file = inventory().find((f) => f.file.endsWith('/functions/text/fods/find.fods'))!;
+    writeFileSync(path, JSON.stringify({ rows: [{ ...file, source: 'replaced', problems: [
+      { stage: 'xlsx.validate.py' }, { stage: 'read', what: 'Calc B3' },
+    ] }] }));
+    const result = command('--list', '--failed', path);
+    assert.equal(result.status, 0, result.stderr);
+    const row = JSON.parse(result.stdout);
+    assert.equal(row.checkPackage, true);
+    assert.equal(row.requireCalc, true);
+    assert.equal(row.source, file.source);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('only a matching diagnostic in the same part can be inherited', () => {
+  const original = { stage: 'docx.validate.py', what: 'invalid 17', detail: 'word/header1.xml', count: 2 };
+  assert.equal(inherited(original, [original]), true);
+  assert.equal(inherited({ ...original, count: 1 }, [original]), true);
+  for (const change of [{ what: 'invalid 18' }, { stage: 'docx.rules.py' }, { detail: 'word/header2.xml' }, { count: 3 }])
+    assert.equal(inherited({ ...original, ...change }, [original]), false);
+  const error = { ...original, detail: '' };
+  assert.equal(inherited(error, [error]), false);
+});
+
+test('the native Excel exception requires the exact empty stock plot and its two axes', () => {
+  const file = 'libreoffice/chart2/qa/extras/data/odt/testEmptyCharts.odt';
+  const issue = { stage: 'docx.validate.py', detail: 'word/charts/chart5.xml',
+    what: "Element 'hiLowLines': This element is not expected. Expected is ( ser )." };
+  const zip = (content: string) => () => writeZip([{ name: issue.detail, data: Buffer.from(
+    '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart><c:plotArea>' +
+    '<c:stockChart>' + content + '</c:stockChart></c:plotArea></c:chart></c:chartSpace>') }]);
+  const plot = '<c:hiLowLines/><c:axId val="1"/><c:axId val="2"/>';
+  assert.equal(emptyStockChart(file, issue, zip(plot)), true);
+  assert.equal(emptyStockChart(file, issue, zip('<c:ser/>' + plot)), false);
+  assert.equal(emptyStockChart(file, issue, zip('<c:hiLowLines/>')), false);
+  assert.equal(emptyStockChart('unrelated.odt', issue, zip(plot)), false);
+  for (const change of [{ detail: 'word/charts/chart2.xml' }, { count: 2 }, { what: 'other error' }])
+    assert.equal(emptyStockChart(file, { ...issue, ...change }, zip(plot)), false);
 });
 
 test('the planned formats are independent of how many saves the worker completes', () => {

@@ -241,8 +241,13 @@ function readSpacing(element: XmlElement | undefined): number | { readonly lines
 }
 
 export function writeParagraphProps(props: ParagraphProps, name: string, context: WriteContext, defaults?: XmlElement): XmlElement {
+  // DrawingML permits a hanging first line but no negative margins. When moving
+  // the margin, keep the first line at its absolute position where possible.
+  const left = toLength(props.indentStart), right = toLength(props.indentEnd), first = toLength(props.indentFirst);
+  const marL = limited(left), marR = limited(right), indent = first === undefined ? undefined : limited(first + ((left ?? 0) - (marL ?? 0)), -MARGIN);
+  if (left !== marL || right !== marR || first !== indent) context.warn?.({ message: 'Paragraph margins and indents outside DrawingML limits are adjusted' });
   const written = xml(kindOf(name), {
-    marL: toLength(props.indentStart), marR: toLength(props.indentEnd), lvl: props.level || undefined, indent: toLength(props.indentFirst),
+    marL, marR, lvl: props.level || undefined, indent,
     algn: ALIGN.write(props.align === 'start' ? (props.rtl ? 'right' : 'left') : props.align === 'end' ? (props.rtl ? 'left' : 'right') : props.align as 'left' | undefined),
     defTabSz: toLength(props.defaultTabSize), rtl: props.rtl, eaLnBrk: props.eastAsianLineBreak, fontAlgn: VERTICAL_ALIGN.write(props.verticalAlign),
     latinLnBrk: props.wordWrap === undefined ? undefined : !props.wordWrap, hangingPunct: props.hangingPunctuation,
@@ -256,6 +261,9 @@ export function writeParagraphProps(props: ParagraphProps, name: string, context
     defaults);
   return { ...withExtra(written, props.extra, context), name };
 }
+
+const MARGIN = 51_206_400; // ST_TextMargin and ST_TextIndent, in EMU
+const limited = (value: number | undefined, low = 0): number | undefined => value === undefined ? undefined : Math.max(low, Math.min(MARGIN, value));
 
 function writeLineSpacing(spacing: LineSpacing): XmlElement {
   if ('multiple' in spacing) return xml('a:lnSpc', null, xml('a:spcPct', { val: toFraction(spacing.multiple) }));
@@ -291,7 +299,13 @@ function* writeBulletParts({ type, text, scheme, start, picture, font, fontLook,
   if (size) yield 'points' in size ? xml('a:buSzPts', { val: toHundredths(size.points) }) : size.relative === 1 ? xml('a:buSzTx') : xml('a:buSzPct', { val: toFraction(Math.min(4, Math.max(0.25, size.relative))) });
   if (font !== undefined) yield font ? writeFace('a:buFont', font, fontLook) : xml('a:buFontTx');
   if (type === 'none') yield xml('a:buNone');
-  if (type === 'number') yield xml('a:buAutoNum', { type: scheme ?? 'arabicPeriod', startAt: start });
+  if (type === 'number') {
+    // OpenDocument allows bare letters and Roman numerals. All DrawingML
+    // schemes for these numbers require punctuation.
+    const plain = scheme && /^(alpha|roman)(Lc|Uc)Plain$/.test(scheme);
+    if (plain) context.warn?.({ message: 'Letters and Roman numerals without punctuation are numbered with a period in DrawingML' });
+    yield xml('a:buAutoNum', { type: plain ? scheme.replace(/Plain$/, 'Period') : scheme ?? 'arabicPeriod', startAt: start });
+  }
   if (type === 'character') yield xml('a:buChar', { char: text ?? '•' });
   if (type === 'picture') yield xml('a:buBlip', null, xml('a:blip', { 'r:embed': relateMedia(picture, context) }));
 }

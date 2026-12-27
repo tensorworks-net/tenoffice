@@ -91,11 +91,11 @@ export class MasterWriter {
   }
 
   #arrangement(element: XmlElement): string {
-    const key = signature(element), known = this.#arrangements.get(key), wanted = element.attributes['style:name'] ?? 'AL1T0';
+    const key = signature(element), known = this.#arrangements.get(key), wanted = element.attributes['style:name'] ?? 'AL1T1';
     if (known) return known;
-    const taken = new Set(this.#arrangements.values()), stem = wanted.replace(/(?<!\d)\d+$/, '');
+    const taken = new Set(this.#arrangements.values()), suffix = /^AL\d+(T\d+)$/.exec(wanted)?.[1], stem = suffix ? 'AL' : wanted.replace(/(?<!\d)\d+$/, '');
     let name = wanted;
-    for (let i = 1; taken.has(name); i++) name = `${stem}${i}`;
+    for (let i = 1; taken.has(name); i++) name = `${stem}${i}${suffix ?? ''}`;
     this.#arrangements.set(key, name);
     this.#shared.common.push({ ...element, name: PAGE_LAYOUT, attributes: { ...element.attributes, 'style:name': name } });
     return name;

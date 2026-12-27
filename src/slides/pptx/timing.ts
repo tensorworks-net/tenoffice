@@ -91,8 +91,8 @@ function readNode(element: XmlElement, context: ReadContext): TimeNode | undefin
   const attribute = [...elements(child(behavior, 'p:attrNameLst'))].map(contentOf);
   const media = behavior?.name === 'p:cMediaNode' ? {
     ...readAttributes(behavior.attributes, MEDIA),
-    ...(element.attributes['fullScrn'] === '1' && { fullScreen: true }),
-    ...(element.attributes['isNarration'] === '1' && { narration: true }),
+    ...(flag.read(element.attributes['fullScrn'] ?? '') && { fullScreen: true }),
+    ...(flag.read(element.attributes['isNarration'] ?? '') && { narration: true }),
   } : {};
   const center = readPoint(child(element, 'p:rCtr'));
   const command = element.attributes['cmd'];
@@ -150,7 +150,7 @@ function readIterate(element: XmlElement | undefined): TimeNode['iterate'] {
   const absolute = child(element, 'p:tmAbs')?.attributes['val'], relative = child(element, 'p:tmPct')?.attributes['val'];
   return {
     by: iterateBy.read(element.attributes['type'] ?? '') ?? 'element',
-    ...(element.attributes['backwards'] === '1' && { backwards: true }),
+    ...(flag.read(element.attributes['backwards'] ?? '') && { backwards: true }),
     delay: relative !== undefined ? { share: share.read(relative) ?? 0 } : seconds.read(absolute ?? '') ?? 0,
   };
 }
@@ -249,7 +249,7 @@ const KNOWN = Object.fromEntries(Object.keys(ELEMENT).map((key) => {
 // ---- writing ----
 
 export function writeTiming(timing: Timing, context: WriteContext): XmlElement {
-  const builds = timing.builds?.map((build) => writeBuild(build, context));
+  const builds = timing.builds?.length ? activeBuilds(timing.builds, timing.root, context).map((build) => writeBuild(build, context)) : undefined;
   return merge(xml('p:timing', null,
     timing.root && xml('p:tnLst', null, writeNode(timing.root, context)),
     listOf('p:bldLst', builds)), timing.extra, context);
@@ -355,6 +355,23 @@ function writeTargetPart({ background, paragraphs, characters, part }: TimeTarge
 }
 
 // ---- builds ----
+
+// Some binary presentations still list builds of effects that have gone.
+// Each animation group names the shapes it moves on its descendant nodes.
+function activeBuilds(builds: readonly Build[], root: TimeNode | undefined, context: WriteContext): readonly Build[] {
+  const animated = new Set<string>(), groups: number[] = [];
+  const visit = (node: TimeNode): void => {
+    if (node.group !== undefined) groups.push(node.group);
+    if (node.target?.shape !== undefined) for (const group of groups) animated.add(`${group}:${node.target.shape}`);
+    node.children?.forEach(visit);
+    node.followers?.forEach(visit);
+    if (node.group !== undefined) groups.pop();
+  };
+  if (root) visit(root);
+  const active = builds.filter(({ group, shape }) => animated.has(`${group}:${shape}`));
+  if (active.length !== builds.length) context.warn?.({ message: 'Builds without a corresponding animation are left out' });
+  return active;
+}
 
 const BUILD: AttributeTable<Build> = { group: ['grpId', integer], expanded: ['uiExpand', flag] };
 const TEXT_BUILD: AttributeTable<Build> = {

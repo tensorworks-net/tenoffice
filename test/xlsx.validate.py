@@ -14,6 +14,9 @@ SPECS = LAB + 'specs/ecma-376/xsd/'
 MC = '{http://schemas.openxmlformats.org/markup-compatibility/2006}'
 R = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
 X = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+C = '{http://schemas.openxmlformats.org/drawingml/2006/chart}'
+C15 = '{http://schemas.microsoft.com/office/drawing/2012/chart}'
+DGM = '{http://schemas.openxmlformats.org/drawingml/2006/diagram}'
 SPACE = '{http://www.w3.org/XML/1998/namespace}space' # which the schemas forget, but Excel writes
 SCHEMAS = [(re.compile(pattern, re.I), etree.XMLSchema(etree.parse(SPECS + file))) for pattern, file in [
     (r'^xl/(workbook|styles|sharedStrings|comments\d*|(worksheets|chartsheets|dialogsheets|tables|pivotTables|pivotCache|externalLinks|comments)/[^/]+)\.xml$', 'Transitional/sml.xsd'),
@@ -26,18 +29,41 @@ SCHEMAS = [(re.compile(pattern, re.I), etree.XMLSchema(etree.parse(SPECS + file)
     (r'^\[Content_Types\]\.xml$', 'OPC/opc-contentTypes.xsd'),
 ]]
 
+# [MS-ODRAWXML] 2.2.1.2 and 2.2.1.3, extensions to dLbls and dLbl.
+LABEL_PROPERTIES = {C15 + tag for tag in ('dlblFieldTable', 'showDataLabelsRange', 'spPr', 'layout')}
+LABEL_EXTENSIONS = {
+    C + 'dLbls': LABEL_PROPERTIES | {C15 + tag for tag in ('showLeaderLines', 'leaderLines', 'tx')},
+    C + 'dLbl': LABEL_PROPERTIES | {C15 + 'xForSave'},
+}
+
 def as_seen(root):
+    # Excel puts several data label properties in one
+    # extension. The base chart schema has room for just one foreign element.
+    for label in root.iter(*LABEL_EXTENSIONS):
+        for ext in label.iterfind(C + 'extLst/' + C + 'ext'):
+            if ext.get('uri') == '{CE6537A1-D6FC-4f65-9D91-7224C49458BB}' and all(
+                node.tag in LABEL_EXTENSIONS[label.tag] for node in ext.iterchildren(etree.Element)
+            ): del ext[1:]
     for alternate in list(root.iter(MC + 'AlternateContent')):
         fallback, parent = alternate.find(MC + 'Fallback'), alternate.getparent()
         if parent is None: continue
         at = parent.index(alternate)
         for i, node in enumerate(list(fallback) if fallback is not None else []): parent.insert(at + i, node)
         parent.remove(alternate)
-    ignored = {root.nsmap.get(prefix) for prefix in (root.get(MC + 'Ignorable') or '').split()} | {MC[1:-1]}
-    for element in list(root.iter(etree.Element)):
+    # mc:Ignorable is scoped to the declaring element and its descendants.
+    # Excel declares a14 locally on colors with a legacySpreadsheetColorIndex.
+    scopes = [{MC[1:-1]}]
+    for event, element in etree.iterwalk(root, events=('start', 'end'), tag=etree.Element):
+        if event == 'end':
+            ignored = scopes.pop()
+            if element is not root and etree.QName(element).namespace in ignored: element.getparent().remove(element)
+            continue
+        ignored = scopes[-1]
+        prefixes = element.get(MC + 'Ignorable')
+        if prefixes: ignored = ignored | {element.nsmap[prefix] for prefix in prefixes.split()}
+        scopes.append(ignored)
         for key in list(element.attrib):
             if key[0] == '{' and key[1:key.index('}')] in ignored or key == SPACE: del element.attrib[key]
-        if element is not root and etree.QName(element).namespace in ignored and element.getparent() is not None: element.getparent().remove(element)
     return root
 
 # Whether two areas of merged cells share any: Excel does not open such a file. From top to bottom, each beside those that have not ended.
@@ -53,7 +79,7 @@ def share_cells(refs):
         there.append((top, left, bottom, right))
     return False
 
-def problems(path):
+def problems(path, exact=False):
     archive = zipfile.ZipFile(path)
     names = {name.lower(): name for name in archive.namelist()}
     parse = lambda name: etree.fromstring(archive.read(names[name.lower()]), etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True))
@@ -84,6 +110,8 @@ def problems(path):
                     if to.lower() not in names: yield f'relationship to a missing part ({re.sub(r"[0-9]+", "#", to)})', name
         for element in root.iter(etree.Element):
             for key, value in element.attrib.items():
+                # An empty picture slot in a SmartArt layout has no relationship.
+                if element.tag == DGM + 'shape' and key == R + 'blip' and not value: continue
                 if key.startswith(R) and value not in targets: yield f'{etree.QName(element).localname}@r:{key[len(R):]} = "{value and "rId#"}" leads nowhere', name
                 if key == 'dxfId' and int(value) >= differentials: yield f'{etree.QName(element).localname}@dxfId is too large', name
             if element.tag == X + 'c':
@@ -94,7 +122,7 @@ def problems(path):
         if schema and not schema.validate(as_seen(root)):
             for error in schema.error_log:
                 message = re.sub(r"\{[^}]*\}", '', error.message)
-                yield re.sub(r"'-?[0-9]+'", "'#'", message)[:260], name
+                yield (message if exact else re.sub(r"'-?[0-9]+'", "'#'", message)[:260]), name
     if any(number > 1 for number in tables.values()): yield 'two tables with the same id or name', ''
 
 def seen_in(path):
@@ -104,23 +132,24 @@ def seen_in(path):
         return seen
     except Exception as error: return {f'{type(error).__name__}: {error}': ''}
 
-# Like the DOCX and PPTX validators, --json reports all findings by package, including inherited ones.
-if '--json' in sys.argv:
-    each = {}
-    for argument in (name for name in sys.argv[1:] if name != '--json'):
-        for path in [argument] if os.path.isfile(argument) else [os.path.join(argument, name) for name in sorted(os.listdir(argument))]:
-            each[os.path.basename(path)] = seen_in(path)
-    sys.exit(print(json.dumps(each)))
+if __name__ == '__main__':
+    # Like the DOCX and PPTX validators, --json reports all findings by package, including inherited ones.
+    if '--json' in sys.argv:
+        each = {}
+        for argument in (name for name in sys.argv[1:] if name != '--json'):
+            for path in [argument] if os.path.isfile(argument) else [os.path.join(argument, name) for name in sorted(os.listdir(argument))]:
+                each[os.path.basename(path)] = seen_in(path)
+        sys.exit(print(json.dumps(each)))
 
-originals = {document['sha256'][:8]: LAB + 'corpus/' + document['path'] for document in json.load(open(LAB + 'corpus/index.json'))['documents']}
-found, example, files, before = collections.Counter(), {}, 0, collections.Counter()
-for argument in sys.argv[1:]:
-    for path in [argument] if os.path.isfile(argument) else [os.path.join(argument, name) for name in sorted(os.listdir(argument))]:
-        files += 1
-        seen = seen_in(path)
-        original = seen_in(originals[os.path.basename(path)[:8]]) if seen and os.path.basename(path)[:8] in originals else {}
-        for problem, part in seen.items():
-            (before if problem in original else found)[problem] += 1
-            if problem not in original: example.setdefault(problem, f'{os.path.basename(path)} {part}')
-print(f'{files} files; problems that originals had too: {sum(before.values())}')
-for problem, times in found.most_common(80): print(f'{times} × {problem}\n    {example[problem]}')
+    originals = {document['sha256'][:8]: LAB + 'corpus/' + document['path'] for document in json.load(open(LAB + 'corpus/index.json'))['documents']}
+    found, example, files, before = collections.Counter(), {}, 0, collections.Counter()
+    for argument in sys.argv[1:]:
+        for path in [argument] if os.path.isfile(argument) else [os.path.join(argument, name) for name in sorted(os.listdir(argument))]:
+            files += 1
+            seen = seen_in(path)
+            original = seen_in(originals[os.path.basename(path)[:8]]) if seen and os.path.basename(path)[:8] in originals else {}
+            for problem, part in seen.items():
+                (before if problem in original else found)[problem] += 1
+                if problem not in original: example.setdefault(problem, f'{os.path.basename(path)} {part}')
+    print(f'{files} files; problems that originals had too: {sum(before.values())}')
+    for problem, times in found.most_common(80): print(f'{times} × {problem}\n    {example[problem]}')

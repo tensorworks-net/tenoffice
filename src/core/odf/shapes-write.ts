@@ -23,7 +23,7 @@ import { shapePresets, writeEnhanced, writeWarp } from './enhanced.ts';
 import { writeExtrusion } from './extrusion.ts';
 import { pictureSize } from './fills.ts';
 import { formulaOf, writeFormula } from './formulas.ts';
-import { unionOf, writeFrame } from './frames.ts';
+import { customFrame, unionOf, writeFrame } from './frames.ts';
 import { KEPT_INSIDE, LISTENERS, parseKept, PDF, restoreElement } from './kept.ts';
 import { tellLosses } from './losses.ts';
 import { CORNER_ROOM, pastCorners, WASHED_OUT, writeGraphicStyle } from './look.ts';
@@ -189,7 +189,7 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   const outline = geometry && 'custom' in geometry ? plainPath(geometry.custom) : undefined;
   if (outline && !depth && !holds && !frame.flipH && !frame.flipV) return around('draw:path', { ...writeFrame(frame), ...outline });
   const { flipH, flipV } = frame, enhanced = writeEnhanced(geometry ?? { preset: 'rect' }, frame, { ...(flipH && { flipH }), ...(flipV && { flipV }) }, target.inText ? TWIPS : undefined);
-  return around('draw:custom-shape', writeFrame(frame), depth ? withAttributes(enhanced, depth.geometry) : enhanced, holds);
+  return around('draw:custom-shape', writeFrame(customFrame(frame, enhanced.attributes)), depth ? withAttributes(enhanced, depth.geometry) : enhanced, holds);
 }
 
 const lineHeightOf = (shape: Shape, { lineHeight, inText }: OdfTarget): ParagraphProps['lineHeight'] =>
@@ -216,7 +216,7 @@ function wordArt(shape: Shape, geometry: XmlElement, target: OdfTarget, place: P
   const { warp: _, scene3d, ...body } = shape.body ?? {}, { flipH, flipV } = frame, depth = writeExtrusion(scene3d, target.out.rgb.bind(target.out));
   const mirrored = withAttributes(geometry, { ...(flipH && { 'draw:mirror-horizontal': 'true' }), ...(flipV && { 'draw:mirror-vertical': 'true' }), ...depth?.geometry });
   return xml('draw:custom-shape', {
-    ...styleOf(shape, target, place, { look: { fill, line, ...(shape.effects && { effects: shape.effects }) }, body, lineHeight: lineHeightOf(shape, target), ...(depth && { more: depth.graphic }) }), ...commonAttributes(shape, target, place), ...writeFrame(frame),
+    ...styleOf(shape, target, place, { look: { fill, line, ...(shape.effects && { effects: shape.effects }) }, body, lineHeight: lineHeightOf(shape, target), ...(depth && { more: depth.graphic }) }), ...commonAttributes(shape, target, place), ...writeFrame(customFrame(frame, mirrored.attributes)),
   }, about(shape), eventsOf(shape, target), target.text(shape.text!, target, { drawing: shape, defaults }), mirrored);
 }
 

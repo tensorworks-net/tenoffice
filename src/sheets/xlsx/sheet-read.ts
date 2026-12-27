@@ -7,7 +7,7 @@ import type { Hyperlink } from '../../core/text/properties.ts';
 import { attribute, child, decodeXml, elements, type XmlElement } from '../../core/package/xml.ts';
 import { soundMerges } from '../edit/ranges.ts';
 import { EMPTY_GRID, GridBuilder } from '../grid.ts';
-import type { CellComment, CellFormat, PivotCacheField, PivotTable, Sheet, SheetTable, SlicerItems } from '../model.ts';
+import type { CellComment, CellFormat, ExternalBook, PivotCacheField, PivotTable, Sheet, SheetTable, SlicerItems } from '../model.ts';
 import type { CellSink } from './cells.ts';
 import { parseVml, readBoxes, readNotes, readThreads, withoutNotes, writeVml } from './comments.ts';
 import { CONDITIONS, readConditions } from './conditions.ts';
@@ -32,6 +32,7 @@ import {
 // What sheets need to know of the workbook they are in.
 export interface SheetContext {
   readonly source: PartSource;
+  readonly externals: readonly ExternalBook[];
   readonly drawing: ReadContext;
   readonly keeper: Keeper;
   readonly sink: Omit<CellSink, 'grid'>;
@@ -165,7 +166,9 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
       attempt('controls', vmlPart, () => context.oldControls?.withOldControls(listed, vml, controls, forPart(drawing, vmlPart)))) ||
     listed;
   const onLost = (name: string): void => context.drawing.warn?.({ message: `The slicer ${name} is left out: the file does not say what it filters`, where: part });
-  const drawings = withSlicers(withControls, readSlicers(file, part, load, context.slicerCaches), onLost);
+  const objects = child(root, 'x:oleObjects');
+  const placed = objects && context.oldControls ? context.oldControls.withObjects(withControls, objects, context.externals, drawing) : withControls;
+  const drawings = withSlicers(placed, readSlicers(file, part, load, context.slicerCaches), onLost);
   const background = readTarget(attribute(child(root, 'x:picture'), 'r:id'), drawing).media;
 
   const picturesPart = ofReference(child(root, 'x:legacyDrawingHF')),

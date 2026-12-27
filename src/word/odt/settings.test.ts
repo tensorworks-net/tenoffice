@@ -19,6 +19,17 @@ test('how words are divided goes to OpenDocument and back', async () => {
   expect(await back(document)).toBeUndefined();
 });
 
+test('page-bottom hyphenation keeps both Word 2013 modes distinct through ODT (tdf#160518)', async () => {
+  const doc = createDocument('one two three');
+  for (const allow of [false, true]) {
+    const flags = { useWord2013TrackBottomHyphenation: '1', ...(allow && { allowHyphenationAtTrackBottom: '1' }) };
+    const settings = { ...doc.settings, compatibility: flags, hyphenation: { auto: true } };
+    const back = await odt.read!(await odt.write!({ ...doc, settings }));
+    expect(back.settings.compatibility.useWord2013TrackBottomHyphenation).toBe('1');
+    expect(back.settings.compatibility.allowHyphenationAtTrackBottom).toBe(allow ? '1' : undefined);
+  }
+});
+
 test('kept settings that somebody has broken are left out', async () => {
   const kept = { format: 'odf', parts: { 'office:settings': { type: 'text/xml', data: new TextEncoder().encode('<a><b>') } } };
   const back = await odt.read!(await odt.write!({ ...createDocument('x'), kept }));

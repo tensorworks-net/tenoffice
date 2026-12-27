@@ -10,6 +10,7 @@ import { entryOf } from '../entries.ts';
 import { readDepth, writeDepth } from '../ole/art/depth.ts';
 import type { ArtProps } from '../ole/art/properties.ts';
 import { serialize, xml } from '../package/xml.ts';
+import { fromEmu } from '../units.ts';
 import { color as readColor, defined, length, number, percent, toLength, toPercent, type Attributes } from './values.ts';
 
 const EMU = 12_700, FLAT = 1;              // the type of a fill: the sides have a color only if one is said
@@ -26,7 +27,7 @@ const toNumber = (color: Color | undefined): number | undefined => (color && 'rg
 export function readExtrusion(attributes: Attributes, graphic: Attributes, fill: Fill | undefined): string | undefined {
   if (attributes['draw:extrusion'] !== 'true') return undefined;
   const said = (name: string): string | undefined => attributes[`draw:extrusion-${name}`], numbers = (name: string): (number | undefined)[] => parts(said(name)).map(number);
-  const [size, share] = parts(said('depth')), depth = (length(size) ?? DEPTH) * EMU, forward = depth * Math.min(1, Math.max(0, number(share) ?? 0));
+  const [size, share] = parts(said('depth')), depth = fromEmu(length(size) ?? DEPTH), forward = Math.round(depth * Math.min(1, Math.max(0, number(share) ?? 0)));
   const [viewX, viewY] = parts(said('viewpoint')).map((part) => { const value = length(part); return value === undefined ? undefined : value * EMU; });
   const [amount = SKEW, slant = SKEW_ANGLE] = numbers('skew'), [turnX, turnY] = numbers('rotation-angle'), [lightX] = numbers('first-light-direction');
   const second = said('color') === 'true' ? toNumber(readColor(graphic['draw:secondary-fill-color'])) : undefined;

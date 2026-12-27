@@ -88,6 +88,35 @@ test('fitting needs a dot below the last row even when fixed zoom fits exactly',
   expect([...at(72.12, { scale: 0.11 }).cells]).toHaveLength(2);
 });
 
+test('Excel breaks A4 pages before scaling rows to Letter on the printer', () => {
+  // Excel 2021, 20.1 pt rows in PMingLiU 12. At 99% the 40th row would fit on Letter at
+  // the reduced scale, but it was already moved to the next A4 page.
+  const paper = { ...SCREEN, rows: 0.88, printer: 1 }, dot = 72 / 600;
+  const defaults = { rowHeight: 20.1, custom: true };
+  const margins = { ...MARGINS, top: 72, bottom: 792 - 72 - 0.91 * (841.9 - 144) };
+  for (const [zoom, scale, count, dots] of [
+    [0.98, 0.89, 40, 131], [0.99, 0.90, 39, 132], [1, 0.91, 39, 134], [1.01, 0.91, 39, 134], [1.02, 0.92, 38, 135],
+  ] as const) {
+    const page = { paper: 1, margins, scale };
+    const book = workbookOf({ cells: rowsOf(82), page, defaults });
+    const paginateFor = new Map([[book.sheets[0]!.id, { width: 4946 * dot - 108, height: 7008 * dot - 144, scale: zoom }]]);
+    const print = layoutOf(book, 0, { ...environment, paper, paginateFor });
+    const [first, second] = print.cells;
+    expect(first!.rows.to + 1).toBe(count);
+    expect(second!.rows.from).toBe(count);
+    expect(print.geometry.rows.size(0) * print.scale).toBeCloseTo(dots * dot);
+    expect(print.size.height).toBe(792);
+  }
+});
+
+test('automatic rows measured for pagination also grow on the substituted paper', () => {
+  const book = workbookOf({ cells: { A1: { value: 'a\nb', format: { align: { wrap: true } } } }, page: { scale: 0.9 } });
+  const paginateFor = new Map([[book.sheets[0]!.id, { width: 500, height: 650, scale: 1 }]]);
+  const print = layoutOf(book, 0, { ...environment, paper: { ...SCREEN, printer: 1 }, paginateFor });
+  expect([...print.cells]).toHaveLength(1);
+  expect(print.geometry.rows.size(0)).toBeCloseTo(25.5, 0);
+});
+
 test('Excel keeps room for repeated rows on the page they are from too, to fit a sheet', () => {
   const names = [{ name: '_xlnm.Print_Titles', formula: 'One!$1:$2', sheet: '1' }], page = { ...PAPER, height: 1020, fitWidth: 1, fitHeight: 1 };
   const at = (rest: object, paper: Paper) => { const book = workbookOf({ cells: rowsOf(80), page }, rest); return layoutOf({ ...book, names: book.names.map((name) => ({ ...name, sheet: book.sheets[0]!.id })) }, 0, { ...environment, paper }).scale; };

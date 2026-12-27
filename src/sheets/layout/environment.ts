@@ -13,6 +13,9 @@ export interface SheetEnvironment extends PageEnvironment, Pick<PaintEnvironment
   readonly cells?: CellSource;             // a `Calculation`. Absent: what the file has, and no formulas in conditional formats
   readonly locale?: string;                // of numbers and dates: 'de-DE'. Default 'en-US'
   readonly paper?: Paper;                  // what rows and columns measure in `pages`. Absent: what Excel makes of them
+  // A printer can substitute another paper but keep the page breaks. For each sheet id, the original
+  // printable area in points (after margins and edges) and the scale used to choose the breaks.
+  readonly paginateFor?: ReadonlyMap<string, { readonly width: number; readonly height: number; readonly scale: number }>;
   readonly pageCount?: number | string;    // what headers say for the number of pages: the one of an earlier run, or '?' for now. Absent: they are counted, which the first page waits for
   readonly emptyPages?: boolean;           // that come before others with something on them. Absent: Excel prints them, LibreOffice does not
 }

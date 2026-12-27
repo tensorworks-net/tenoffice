@@ -10,7 +10,7 @@ import { readLook, writeLook } from './look.ts';
 import { readFrame, writeGeometry } from './geometry.ts';
 import { readTable, writeTable } from './table.ts';
 import { readEffects, writeEffects } from './effects.ts';
-import { readCharacterProps, readListStyle, readParagraph, readText, writeCharacterProps, writeListStyle, writeText } from './text.ts';
+import { readCharacterProps, readListStyle, readParagraph, readText, writeCharacterProps, writeListStyle, writeParagraphProps, writeText } from './text.ts';
 
 const PART = '/ppt/slides/slide1.xml';
 const declared = ['a', 'a14', 'asvg', 'p', 'r', 'm'].map((prefix) => `xmlns:${prefix}="${namespaces[prefix]}"`).join(' ');
@@ -39,6 +39,12 @@ describe('fills', () => {
   test('solid, with changes to the color', () => {
     expect(fill('<a:solidFill><a:schemeClr val="accent1"><a:lumMod val="75000"/><a:alpha val="50000"/></a:schemeClr></a:solidFill>'))
       .toEqual({ type: 'solid', color: { theme: 'accent1', changes: [['lumMod', 0.75], ['alpha', 0.5]] } });
+  });
+
+  test('opacity stays in range without limiting relative alpha changes', () => {
+    const solid = (alpha: number) => serialize(writeFill({ type: 'solid', color: { rgb: '808080', changes: [['alpha', alpha], ['alphaMod', 1.25]] } }, contexts().write));
+    expect(solid(-49)).toContain('<a:alpha val="0"/><a:alphaMod val="125000"/>');
+    expect(solid(2)).toContain('<a:alpha val="100000"/>');
   });
 
   test('gradients', () => {
@@ -97,6 +103,19 @@ test('a look has geometry, effects and depth', () => {
 });
 
 describe('text', () => {
+  test('an out-of-range left margin retains the first line position and a valid hanging indent stays put', () => {
+    const props = (indentStart: number, indentFirst: number) => writeParagraphProps({ indentStart, indentFirst }, 'a:pPr', contexts().write).attributes;
+    expect(props(-4088, 4160)).toEqual({ marL: '0', indent: '914400' });
+    expect(props(72, -36)).toEqual({ marL: '914400', indent: '-457200' });
+    expect(props(4100, -4300)).toEqual({ marL: '51206400', indent: '-51206400' });
+  });
+
+  test('bare Roman numerals and letters get punctuation but bare digits can stay bare', () => {
+    const numbers = (scheme: string) => serialize(writeParagraphProps({ bullet: { type: 'number', scheme, start: 4 } }, 'a:pPr', contexts().write));
+    for (const prefix of ['romanLc', 'romanUc', 'alphaLc', 'alphaUc'])
+      expect(numbers(prefix + 'Plain')).toContain(`<a:buAutoNum type="${prefix}Period" startAt="4"/>`);
+    expect(numbers('arabicPlain')).toContain('type="arabicPlain"');
+  });
   test('body, list style, paragraphs, fields and math come back as they were', () => {
     const value = same('<p:txBody><a:bodyPr compatLnSpc="1" vert="vert270" wrap="none" lIns="0" anchor="ctr"><a:normAutofit fontScale="92500" lnSpcReduction="20000"/></a:bodyPr><a:lstStyle><a:lvl1pPr algn="ctr"><a:buNone/><a:defRPr sz="1800" b="1"/></a:lvl1pPr></a:lstStyle>'
       + '<a:p><a:pPr marL="342900" indent="-342900"><a:lnSpc><a:spcPct val="90000"/></a:lnSpc><a:spcBef><a:spcPts val="600"/></a:spcBef><a:buClr><a:srgbClr val="FF0000"/></a:buClr><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>'
@@ -188,6 +207,15 @@ test('a fill over the fill', () => {
   const effects = readEffects(element(xml), read)!;
   expect(effects).toEqual({ overlay: { fill: { type: 'solid', color: { rgb: 'FF0000' } }, blend: 'multiply' } });
   expect(`<x>${serialize(writeEffects(effects, write))}</x>`).toBe(xml);
+});
+
+test('skews use the same tangent in the open interval between the two verticals', () => {
+  const skew = (skewX: number, skewY: number) => serialize(writeEffects({
+    outerShadow: { color: { rgb: '000000' }, blur: 0, distance: 0, direction: 0, skewX, skewY },
+  }, contexts().write));
+  expect(skew(120, -125.26)).toContain('kx="-3600000" ky="3284400"');
+  expect(skew(90, -90)).toContain('kx="5399999" ky="-5399999"');
+  expect(skew(-30, 40)).toContain('kx="-1800000" ky="2400000"');
 });
 
 test('one of the shadows of old versions is a shadow, and not kept beside it', () => {

@@ -15,6 +15,7 @@ import { firstNumber } from '../limits.ts';
 import { livingTiming } from '../timing.ts';
 import { withBoxIds } from '../pptx/diagrams.ts';
 import { backgroundOf, sheetOf, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
+import { slideLinks } from '../resolve/links.ts';
 import { withOfficeLines } from '../office-lines.ts';
 import { lossesOf } from './losses.ts';
 import { isPlayed, type OldRecord } from './animation-hash.ts';
@@ -84,7 +85,7 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
     missed.add(type);
   };
   const target = (id: string) => (numbers.has(id) ? { number: numbers.get(id)!, position: positions.get(id)! } : undefined);
-  const objects = new ObjectWriter({ parts, media, shows: customShows, slide: target, warn }), bullets = new Bullets(media, lost);
+  const objects = new ObjectWriter({ parts, media, shows: customShows, slide: slideLinks(slides, target), warn }), bullets = new Bullets(media, lost);
   const environment = { fonts: writtenFonts, ...await loadPainters(presentation) }; // charts and diagrams are written as they are drawn
   const first = sheetOfMaster(presentation, presentation.masterOrder[0] ?? '');
   const deck: WriteDeck = {

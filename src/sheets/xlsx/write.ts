@@ -33,6 +33,7 @@ import { completed, writePivotCache } from './pivot-cache-write.ts';
 import { CALCULATION, FILTER_NAME, NAME, PROTECTION } from './read.ts';
 import { writeSheet } from './sheet-write.ts';
 import { withQueries } from './queries.ts';
+import { externalObject } from './objects.ts';
 import { slicerWriter } from './slicers-write.ts';
 import { completeText, withFontIds, writeText } from './strings.ts';
 import { StyleWriter } from './styles.ts';
@@ -123,7 +124,12 @@ export async function writePackage(
     return reserved.has(key) || GENERATED.test(name) || (key === `/xl/metadata.${extension}` && !kind.includes('heetMetadata')) ||
       Object.values(RICH_PARTS).some(({ part, type }) => key === part.toLowerCase() && kind !== type);
   });
-  const media = new MediaWriter(file, whole.media, '/xl');
+  let pictures = whole.media;
+  if (Object.values(pictures).some(({ type }) => type === 'image/x-svm')) {
+    const { drawnMedia, writtenFonts } = await import('../../core/ole/art/index.ts');
+    pictures = await drawnMedia(pictures, writtenFonts);
+  }
+  const media = new MediaWriter(file, pictures, '/xl');
   const place = (part: string): string | undefined => part.startsWith(MODEL_PREFIX)
     ? names.get(part.slice(MODEL_PREFIX.length))
     : keptAt(part) ?? names.get(part) ?? media.place(part);
@@ -279,6 +285,7 @@ export async function writePackage(
     );
   };
   const { font: normal } = styleFormat(workbook.styles);
+  const objects: { target: string; program: string }[] = [];
   const activeSheet = sheets[workbook.activeSheet ?? 0] ? (workbook.activeSheet ?? 0) : 0;
   for (const [i, sheet] of sheets.entries())
     await writeSheet(withHiddenRest(sheet), {
@@ -288,6 +295,8 @@ export async function writePackage(
       index: i + 1,
       isActive: i === activeSheet,
       normal,
+      externals: workbook.externals ?? [],
+      linkObject: (target, program) => (workbook.externals?.length ?? 0) + objects.push({ target, program }),
       tableNumber: (id) => tableNumbers.get(id)!,
       pivot, restore, onWarning, slicers: slicers.views(i),
     });
@@ -342,6 +351,11 @@ export async function writePackage(
     );
     return xml('x:externalReference', { 'r:id': relate(part, 'externalLink', TYPES.external, element ?? xml('x:externalLink')) });
   });
+  for (const { target, program } of objects) {
+    const part = `/xl/externalLinks/externalLink${externals.length + 1}.${extension}`;
+    const element = externalObject(program, file.relate(part, 'oleObject', target, { external: true }));
+    externals.push(xml('x:externalReference', { 'r:id': relate(part, 'externalLink', TYPES.external, element) }));
+  }
 
   const places = { sheet: (id: string) => numbers.get(id), table: (id: string) => tableNumbers.get(id) };
   const cacheLists = slicers.lists(caches, slicers.writeCaches(file, workbookPart, target, places));

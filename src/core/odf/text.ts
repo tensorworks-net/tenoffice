@@ -177,7 +177,7 @@ export class ShapeTextReader {
     const { name, attributes } = element;
     if (name === 'text:a') {
       const { color = LINK, underline = this.#options.underline ?? 'none' } = props;
-      const linked = { ...props, color, underline, link: { ...linkTo(attributes['xlink:href'] ?? '', this.#input), color: 'text' } } as const;
+      const linked = { ...props, color, underline, link: { ...linkTo(attributes['xlink:href'] ?? '', this.#input, attributes['office:name']), color: 'text' } } as const;
       this.#origins.set(linked, { below: props, own: () => undefined });
       reader.read(element, linked);
       return true;

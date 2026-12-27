@@ -192,7 +192,7 @@ const leaderLines = (show: string, lines: string): Field<DataLabels> => ({
 });
 
 // `pies`: only there the standard has leader lines; elsewhere they are in an extension.
-export const labels = (pies: boolean): Codec<DataLabels> => struct<DataLabels>(
+const labelFields = (pies: boolean): Codec<DataLabels> => struct<DataLabels>(
   byIndex<DataLabels>()('c:dLbl', 'points', pointLabel),
   ofLabels('c:delete', 'hidden', flag),
   ...LABEL,
@@ -207,6 +207,19 @@ export const labels = (pies: boolean): Codec<DataLabels> => struct<DataLabels>(
     ],
   }),
 );
+
+// As for a single point, c:delete and the label properties are alternatives.
+// Per-point settings come before that choice and remain valid (BIFF pies).
+export function labels(pies: boolean): Codec<DataLabels> {
+  const codec = labelFields(pies);
+  return {
+    read: codec.read,
+    write: (value, name, context) => {
+      const { hidden, points, extra } = value;
+      return codec.write(hidden ? { hidden, ...(points && { points }), ...(extra && { extra }) } : value, name, context);
+    },
+  };
+}
 
 // The cells whose text labels show.
 export const labelRange: Codec<NonNullable<DataLabels['range']>> = pointsOfLabels;

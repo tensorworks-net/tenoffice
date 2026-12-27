@@ -6,6 +6,7 @@ import { child, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { FontInfo } from '../model.ts';
 import { ignored, property, readProps, value, words, writeChildren, type Codec, type Codecs } from './codec.ts';
 import type { ReadContext, WriteContext } from './context.ts';
+import { limitedName } from './values.ts';
 
 type Embedded = NonNullable<FontInfo['embedded']>;
 const SLOTS = { regular: 'w:embedRegular', bold: 'w:embedBold', italic: 'w:embedItalic', boldItalic: 'w:embedBoldItalic' } as const;
@@ -71,7 +72,7 @@ export function writeFonts(fonts: Readonly<Record<string, FontInfo>>, media: Rea
     }
     return known;
   };
-  return xml('w:fonts', null, Object.entries(fonts).map(([name, font]) => xml('w:font', { 'w:name': name }, writeChildren(font, FONT, context, Object.entries(SLOTS).map(([slot, element]) => {
+  return xml('w:fonts', null, Object.entries(fonts).map(([name, font]) => xml('w:font', { 'w:name': limitedName(name, 31) }, writeChildren(font, FONT, context, Object.entries(SLOTS).map(([slot, element]) => {
     const id = font.embedded?.[slot as keyof Embedded], found = id === undefined ? undefined : embed(id);
     return found && xml(element, { 'r:id': found[0], 'w:fontKey': found[1] });
   })))));

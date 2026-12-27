@@ -1,6 +1,7 @@
 // The VML that Word still wants: w:object, an embedded or linked document in the text, shown by its picture.
 import type { ObjectFrame } from '../../drawing/model.ts';
 import { relateMedia, relateUrl, type WriteContext } from '../../drawing/ooxml/context.ts';
+import { objectRelationship } from '../../drawing/ooxml/frame.ts';
 import { xml, type XmlElement } from '../../package/xml.ts';
 import { resolveColor, toHex } from '../../color.ts';
 
@@ -23,7 +24,7 @@ export function writeVmlObject(object: ObjectFrame, number: number, context: Wri
   const { width = 0, height = 0 } = object.frame ?? {}, { image, look } = object, id = `_x0000_i${1024 + number}`;
   const picture = relateMedia(image?.media, context) ?? relateUrl(image?.url, context), { left = 0, top = 0, right = 0, bottom = 0 } = image?.crop ?? {};
   const embedded = object.data === undefined ? undefined : context.media.add(object.data), linked = embedded === undefined && object.url !== undefined;
-  const type = embedded !== undefined && /openxmlformats|macroEnabled/i.test(context.package.type(embedded)) ? 'package' : 'oleObject';
+  const type = embedded === undefined ? 'oleObject' : objectRelationship(context.package.type(embedded));
   const target = relateMedia(object.data, context, type) ?? relateUrl(object.url, context, 'oleObject');
   const crop = (value: number): string | undefined => (value ? `${Math.round(value * 65_536)}f` : undefined);
   const { fill, line } = look ?? {}, filled = fill?.type === 'solid' ? `#${toHex(resolveColor(fill.color))}` : undefined;

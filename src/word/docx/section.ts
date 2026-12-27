@@ -22,8 +22,11 @@ const pageSize: Codec<SectionProps> = {
     const paper = integer(a['w:code']);
     if (paper) props.paper = paper;
   },
+  // A printer can have its own paper codes (e.g. 281 in tdf#145700). Word can
+  // use the explicit dimensions without the code. [MS-OI29500] 2.1.220.
   write: ({ width, height, landscape, paper }, name) =>
-    xml(name, { 'w:w': fromTwips(width), 'w:h': fromTwips(height), 'w:orient': landscape && 'landscape', 'w:code': paper }),
+    xml(name, { 'w:w': fromTwips(width), 'w:h': fromTwips(height), 'w:orient': landscape && 'landscape',
+      'w:code': paper !== undefined && Number.isInteger(paper) && paper >= 0 && paper <= 118 ? paper : undefined }),
 };
 
 const pageMargins: Codec<SectionProps> = {

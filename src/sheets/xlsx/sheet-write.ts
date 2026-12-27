@@ -6,7 +6,7 @@ import { forPart, relateMedia, type WriteContext } from '../../core/drawing/ooxm
 import { ShapeNumbers } from '../../core/drawing/ooxml/ids.ts';
 import { attribute, child, decodeXml, isElement, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
 import { parseRange, rangeName } from '../refs.ts';
-import type { CellFont, PivotCache, PivotTable, Sheet } from '../model.ts';
+import type { CellFont, ExternalBook, PivotCache, PivotTable, Sheet } from '../model.ts';
 import type { CellSource } from './cells.ts';
 import { parseVml, writeBoxes, writeNotes, writeThreads, writeVml } from './comments.ts';
 import { CONDITIONS, writeConditions } from './conditions.ts';
@@ -17,7 +17,8 @@ import { writeFilter, writeSort } from './filters.ts';
 import { SHEETS, sheetPart, tablePart, THREADS_URI, TYPES } from './names.ts';
 import { fitsPage, writePage } from './page.ts';
 import { writeHeaderPictures } from './header-pictures.ts';
-import { splitDrawings, withoutControls } from './old-controls.ts';
+import { originalObjects, splitDrawings, withoutControls } from './old-controls.ts';
+import { appendObjects, writeObjects, type AddLink } from './objects.ts';
 import { writePivotTable } from './pivot-write.ts';
 import { writeViews, type SheetSlicers } from './slicers-write.ts';
 import { SPARKLINES, writeSparklines } from './sparklines.ts';
@@ -29,6 +30,8 @@ import type { PartTarget } from './write.ts';
 
 export interface SheetWriteContext {
   readonly target: PartTarget;
+  readonly linkObject: AddLink;
+  readonly externals: readonly ExternalBook[];
   readonly drawing: WriteContext;
   readonly styles: StyleWriter;
   readonly cells: Omit<CellSource, 'grid' | 'tableAt'>;
@@ -59,9 +62,9 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void | Pro
   const { grid, filter, defaults, page, comments = [], tables = [] } = sheet,
     before = restore(sheet.extra, part),
     vmlPart = file.relationship(part, attribute(child(child(before, root), 'x:legacyDrawing'), 'r:id'))?.target;
-  const oldVml = vmlOf(vmlPart),
-    { drawn: drawings, vml, gone, moved } = splitDrawings(sheet.drawings ?? [], oldVml, number, context.colors);
-  const kept = before && withoutControls(before, gone, moved);
+  const placed = originalObjects(sheet.drawings ?? [], child(before, root, 'x:oleObjects'), context.externals, drawing);
+  const oldVml = vmlOf(vmlPart), split = splitDrawings(placed, oldVml, number, context.colors);
+  const kept = before && withoutControls(before, split.gone, split.moved);
 
   // Names go by the number of the sheet, unless a chart's own drawing or a part that is kept has that name.
   const free = (name: string, extension: string): string => {
@@ -69,6 +72,10 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void | Pro
     while (file.has(`/xl/${name}${at}.${extension}`)) at++;
     return `/xl/${name}${at}.${extension}`;
   };
+  const vmlName = vmlPart ?? free('drawings/vmlDrawing', 'vml');
+  const { drawn: drawings, vml, listed } = ORDER[root]!.includes('x:oleObjects') && split.drawn.some(({ drawing }) => drawing.type === 'object')
+    ? writeObjects(split.drawn, split.vml, sheet, number, context.normal, drawing, (id) => relateMedia(id, forPart(drawing, vmlName)), context.linkObject)
+    : { ...split, listed: [] };
   const relate = (name: string, kind: string, contentType: string, element: XmlElement, uri?: string): string => {
     target.put(file, name, contentType, element);
     return file.relate(part, kind, name, uri ? { uri } : {});
@@ -180,7 +187,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void | Pro
     ...element,
     children: element.children.filter((node) => isElement(node) && ORDER[root]!.includes(node.name)),
   };
-  const merged = mergeExtra(allowed, kept),
+  const merged = appendObjects(mergeExtra(allowed, kept), listed),
     others = merged.children.filter((node) => !isElement(node) || node.name !== 'x:legacyDrawing');
   const whole = { ...merged, children: vmlId === undefined ? others : [...others, xml('x:legacyDrawing', { 'r:id': vmlId })] };
   return target.sheet(file, part, TYPES[type], sorted(whole), { ...context.cells, grid, macros: type === 'macro', tableAt: tableFinder(tables) });
@@ -203,9 +210,8 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void | Pro
   function writeVmlPart(): string | undefined {
     if (!comments.length && vml === oldVml) return vmlPart === undefined ? undefined : file.relate(part, 'vmlDrawing', vmlPart);
     if (!comments.length && !vml) return void file.delete(vmlPart!);
-    const name = vmlPart ?? free('drawings/vmlDrawing', 'vml');
-    file.set(name, TYPES.vml, writeVml(writeBoxes(comments, vml, number)));
-    return file.relate(part, 'vmlDrawing', name);
+    file.set(vmlName, TYPES.vml, writeVml(writeBoxes(comments, vml, number)));
+    return file.relate(part, 'vmlDrawing', vmlName);
   }
 
   function vmlOf(name: string | undefined): XmlElement | undefined {

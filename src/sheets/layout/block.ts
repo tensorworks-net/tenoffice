@@ -39,6 +39,8 @@ export function textBlock(text: string | RichText, look: Look, looks: Looks, opt
   for (const inlines of paragraphsOf(text, base, looks)) {
     const paragraph: LayoutParagraph = {
       inlines: stretches && justifyLast ? [...inlines, { text: '\v', style: base }] : inlines, mark: base, rtl, wrap,
+      // Excel may end a line with an opening bracket or start one with Japanese punctuation.
+      ...(looks.rules.excelText && { eastAsianLineBreak: false }),
       align: stretches ? 'justify' : align satisfies Alignment, compatibility: { lineHeight: 'cells', expandBrokenLines: true, trailingSpaces: 'hang' },
     };
     const layout = layoutParagraph(paragraph, { fonts, width: room });

@@ -36,6 +36,12 @@ test('a frame of which all is 0 is none, whatever the style says, and is written
   }
 });
 
+test('a drop cap occupies one to ten lines in Word', () => {
+  const frame = (lines: number) => inParagraph(`<w:framePr w:dropCap="margin" w:lines="${lines}"/>`);
+  for (const [input, saved] of [[0, 1], [3, 3], [11, 10]] as const)
+    expect(bodyOf(documentOf(frame(input)))).toBe(frame(saved));
+});
+
 test('a paragraph can allow overlap without replacing its inherited frame', () => {
   const styles = '<w:styles><w:style w:type="paragraph" w:styleId="Boxed"><w:name w:val="Boxed"/><w:pPr><w:framePr w:w="2000"/><w:suppressOverlap/></w:pPr></w:style></w:styles>';
   const body = inParagraph('<w:pStyle w:val="Boxed"/>') + inParagraph('<w:pStyle w:val="Boxed"/><w:suppressOverlap w:val="0"/>');

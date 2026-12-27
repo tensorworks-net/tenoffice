@@ -17,6 +17,14 @@ compare against PDFs printed by Excel 2021, and measure row heights and column w
 - Scales of fitted sheets: ours are the ones that Excel saved in 130 of 307 sheets, within 1 % in 180
 - Automatic heights: 85 of 133 combinations of font, size and weight are right. Most of the others are in fonts that are not here
 - [~] Excel cuts a height of 14.45 points to 19 pixels; here it stays as it is, for a sheet to be as long at every zoom
+- [x] On paper, convert heights to quarter pixels, round the corresponding quarter dots and drop the fraction
+  of a dot before scaling. A 28.35 pt row with Calibri 11 prints at 228 dots whether set individually or by
+  default (tdf#144642 and tdf#145129). Checked against Excel 2021 PDFs for 160 Calibri row heights and
+  152 Arial row spacings, plus 189 spacings with three fonts at 100%, 75% and 50%.
+- [~] On the printer used for the Excel references, A4 sheets at fixed zoom keep their original page breaks
+  when reduced to Letter. The comparison uses the original scale to fit cells, then paints at the reduced
+  scale. Checked both sides of the first page break with 90 generated sheets. The printable short side varies
+  by several dots with the margins. The comparison uses the limit measured near one-inch margins.
 
 ## Compared with LibreOffice's pages
 
@@ -64,6 +72,10 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
   Checked with 42 generated .xls, .xlsb and .xlsx files. In `blaw272gradesSTUDENT.xls` all 1,025 words are on the right lines.
 - [x] Latin letters in Batang, Dotum, Gulim and MS PGothic at 8 to 12 pt, regular, measured with Excel AutoFit
   (`tools/office/letters.ps1`). These widths affect which lines fit on screen. `kluwer.xls` now prints 39 pages as in Excel.
+- [x] For MS PGothic, Excel 2021 PDFs supply digit widths at 8 to 12 pt and the advances of 402 characters
+  in regular and bold, including Japanese kana and punctuation. Excel may wrap immediately before closing
+  punctuation or after an opening bracket. On `cell-justify-distributed.xls` all 3,420 words now match their
+  reference pages. Rotated paragraphs still differ in punctuation placement and some line breaks.
 - [x] When Calibri is missing, use Excel's measurements for regular ASCII text at 8 to 12 pt for wrapping.
   The score for `0896-xlsx.xlsx` rose from 72.2 to 94.7. Using measured widths for Arial made three files worse,
   so Arial still uses the font provider's widths.
@@ -71,6 +83,9 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
   one per 28 pixels of text, rounded up. `tools/office/letters.ps1 -CheckWrap` checks both sides of 140 breaks
   across five sizes of Calibri with letters, spaces and digits.
   In `0492-xlsx.xlsx` the extra line in row 458 now gives 44 pages instead of 40, with all 9,538 words on the right line.
+- [x] With eight-pixel digits, AutoFit adds one pixel per 32 on long lines of Latin text in MS PGothic.
+  Checked at 8 to 12 pt in Excel 2021. `jp.xls` prints 38 pages as in Excel, down from 40.
+  Its text still has different line breaks in some Japanese cells.
 - [x] A merged range extends the printed area to its last visible cell even when empty or outside the other cells.
   Checked in Excel 2021 with 72 workbooks, with and without grid lines. Whole rows and columns still go by their contents.
 - [x] Whole-row fills and borders print through stored cells in each block of 16 rows, except where a cell
@@ -140,6 +155,8 @@ footer shrink with it.
 - [x] Hidden rows and columns, heights of zero, `zeroHeight`, default and custom sizes, `baseColWidth`
 - [x] Widths in characters ↔ pixels ↔ points, by the widest digit of the default font; exact lengths where the file has those
 - [x] Automatic row heights: wrapped and rich text, large fonts, turned and stacked text. Measured when rows come into sight, kept over edits
+- [x] Recheck an automatic row saved at a single line when its turned text needs more room.
+  In `RowHeightTdf165003.ods`, row five grows for 90-degree text even after conversion to XLSX.
 - [x] Where another font stands in for the default one, a line is as high as the file says, for Excel saved that height for the right font
 - [~] A row far down that nobody has seen counts as an ordinary one, so the scroll bar may still move a little when it is reached
 - [x] AutoFit of rows and columns. Merged cells do not count, as in Excel
@@ -158,7 +175,7 @@ footer shrink with it.
 - [x] Number formats: text, colors, `*` fill, `_` room, `#####` where a number does not fit, General with as many digits as there is room for
 - [x] Values from a `Calculation` or from the file; formulas instead of results; hidden zeros
 - [x] Horizontal: general, left, center, right, fill, justify, distributed (also its last line), center across selection; indents
-- [x] Vertical: top, center, bottom, justify, distributed
+- [x] Vertical: top, center, bottom, justify, distributed. Excel centers a single distributed line.
 - [x] Wrapping, line breaks, shrink to fit, rich text, reading order, text from right to left
 - [x] Text over empty neighbors on both sides, also from cells that are out of sight (up to 64 columns away)
 - [x] Turned text, also from cells beside what is painted; upright letters below each other. Only a cell with a border leans with its text, with
@@ -167,6 +184,9 @@ footer shrink with it.
   the horizontal one
 - [~] Upright letters in several columns (line breaks, wrapping), aligned and spread in both directions; East Asian ones from right to left, as
   LibreOffice has them. A letter takes the height of a line, so a column can hold one or two fewer than in LibreOffice
+- [x] Excel stacks letters in square steps, wraps at word boundaries and centers short stacks with vertical
+  distribution. Excel 2021 prints horizontally distributed East Asian columns leftward from their original
+  right edge, clipping columns outside the cell. The model and on-screen display retain all the letters.
 - [x] Fonts: bold, italic, underlines incl. those of accounting, strike, super- and subscript, theme and indexed colors, palettes
 - [-] Outline and shadow of letters: Excel shows them only on the Mac
 - [x] Fills: solid, the 17 patterns, linear and path gradients. Patterns go on from cell to cell

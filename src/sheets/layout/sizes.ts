@@ -175,10 +175,19 @@ export interface Paper {
 }
 export const SCREEN: Paper = { rows: 1, columns: 1 };
 
-// A length of the sheet on paper, before the sheet is made larger or smaller. Excel's rows and columns are whole dots of the
-// printer, and then again so in the size they are printed in (all of 232 rows in 60 workbooks).
+// Before and after scaling, Excel counts whole printer dots.
+const scaled = (dots: number, scale: number): number => (Math.round(dots * scale + 1e-6) * DOT) / scale;
 export const printed = (length: number, share: number, scale: number | undefined): number =>
-  (scale === undefined ? length * share : (Math.round(Math.round((length * share) / DOT + 1e-6) * scale + 1e-6) * DOT) / scale);
+  (scale === undefined ? length * share : scaled(Math.round((length * share) / DOT + 1e-6), scale));
+
+// Excel stores fractional heights in quarter pixels for printing. Round the equivalent number of quarter dots,
+// then discard the fraction. At 28.35 pt in Calibri 11 this gives 228 dots, one fewer than rounding once.
+export function printedRow(height: number, share: number, scale: number | undefined): number {
+  if (scale === undefined) return height * share;
+  const quarters = Math.round((height * 4) / PIXEL);
+  const dots = Math.floor(Math.round((quarters * PIXEL * share) / DOT + 1e-6) / 4);
+  return scaled(dots, scale);
+}
 
 // As the default font has other widths on a printer than on Excel's screen it has other heights, and all rows follow: with
 // Calibri 11 one of 15 points takes 14.52. This too is in the scales of files that are fitted to a page's height, and in
@@ -189,7 +198,7 @@ export const paperOf = ({ styles, theme, columnUnit }: Themed & Pick<Workbook, '
 
 const paperOfExcel = memoize((styles: Workbook['styles'], theme: Theme, fonts: Fonts): Paper => {
   const font = onWindows(fonts, normalFont({ styles, theme })), line = lineOnPaper(fonts, font);
-  return { rows: (Math.trunc((100 * line) / Math.round(lineSize(fonts, font).height / PIXEL)) / 100) * (DOT / PIXEL), columns: 1, printer: 1 }; // that Excel counts in hundredths
+  return { rows: (line * DOT) / lineSize(fonts, font).height, columns: 1, printer: 1 };
 });
 // How high a line is there, in dots.
 export const lineOnPaper = (fonts: Fonts, given: Font): number => {

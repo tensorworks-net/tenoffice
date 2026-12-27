@@ -16,7 +16,8 @@ const NAMED = /legacyDrawing\b[^<>]{0,500}\bspid="([^"]+)"/;
 export function drawOldDiagrams(drawings: readonly Drawing[], context: ReadContext): readonly Drawing[] {
   const nameOf = (drawing: Drawing): string | undefined => (drawing.type === 'object' ? NAMED.exec(drawing.extra ?? '')?.[1] : undefined);
   if (!drawings.some(nameOf)) return drawings;
-  const part = context.package.related(context.source, 'vmlDrawing'), root = part === undefined ? undefined : context.package.xml(part);
+  const part = context.package.related(context.source, 'vmlDrawing') ?? context.package.related(context.source, 'legacyDrawing');
+  const root = part === undefined ? undefined : context.package.xml(part);
   if (!root) return drawings;
   const inside = forPart(context, part!), text = textReader(inside);
   const groups = new VmlReader({ ...inside, textBox: text }).read(root);

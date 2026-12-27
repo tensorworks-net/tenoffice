@@ -38,7 +38,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   const { content, master } = OdfStyles.read(file), media = new OdfMediaReader(), counts = new Map<string, number>(), configuration = readConfiguration(file), warn = onlyOnce(options);
   const styleNamed = (name: string | undefined): string | undefined => (name && content.find('text', name) ? looks.content.idOf('text', name) : undefined);
   const lists = new ListBook({ file, styles: content, media, characterStyle: styleNamed });
-  const hyphenation = readHyphenation(file);
+  const { hyphenation, compatibility } = readHyphenation(file);
   const reading = { relativeTabs: configuration.get('TabsRelativeToIndent') !== false, hyphenates: hyphenation !== undefined, bordersOutside: configuration.get('InvertBorderSpacing') === true };
   const looks = { content: new StyleReader(file, content, lists, reading), master: new StyleReader(file, master, lists, reading) };
   const { styles, defaults } = looks.content.read();
@@ -87,7 +87,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
     hyphenation, footnotes: noteProps(notes, 'footnote'), endnotes: noteProps(notes, 'endnote'), showBackground: ground ? true : undefined,
     shrinkSpaces: configuration.get('JustifyLinesWithShrinking') === true, textRules: 'writer', tabsFromIndent: reading.relativeTabs || undefined,
     olderSpacing: olderSpacing(configuration), plainEastAsianLines: configuration.get('MsWordCompGridMetrics') === true ? 'inGrid' : true, // files that were a docx once have it
-    variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15', useFELayout: true, ...(addsSpacing && { doNotUseHTMLParagraphAutoSpacing: true }), ...(isSolid(configuration, file.isFlat) && { noLeading: true }) },
+    variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15', useFELayout: true, ...compatibility, ...(addsSpacing && { doNotUseHTMLParagraphAutoSpacing: true }), ...(isSolid(configuration, file.isFlat) && { noLeading: true }) },
   });
   const notices = readNotices(notes);
   const used = new Set([...complete.values()].flatMap(({ headers = {}, footers = {} }) => [...Object.values(headers), ...Object.values(footers)]));
@@ -148,16 +148,22 @@ function declared(root: XmlElement): XmlElement | undefined {
 
 // Every style says for itself whether words are divided and how, and our settings are for all: what the first one says that
 // wants it, or the default style.
-function readHyphenation(file: OdfFile): Settings['hyphenation'] {
+function readHyphenation(file: OdfFile): Partial<Pick<Settings, 'hyphenation' | 'compatibility'>> {
   const styles = (['styles.xml', 'content.xml'] as const).flatMap((part) => (['office:styles', 'office:automatic-styles'] as const).flatMap((section) => [...elements(file.section(part, section))]));
   const wants = styles.filter((style) => child(style, TEXT)?.attributes['fo:hyphenate'] === 'true');
-  if (!wants.length) return undefined;
-  const said = (name: `loext:hyphenation-${'zone' | 'no-caps' | 'no-last-word' | 'word-char-count'}` | `fo:hyphenation-${'ladder' | 'remain-char' | 'push-char'}-count`): string | undefined => [...wants, ...styles.filter((style) => style.name === 'style:default-style')]
+  if (!wants.length) return {};
+  const said = (name: 'fo:hyphenation-keep' | `loext:hyphenation-${'zone' | 'no-caps' | 'no-last-word' | 'word-char-count'}` | `fo:hyphenation-${'ladder' | 'remain-char' | 'push-char'}-count`): string | undefined => [...wants, ...styles.filter((style) => style.name === 'style:default-style')]
     .flatMap((style) => [child(style, TEXT), child(style, 'style:paragraph-properties')]).map((props) => props?.attributes[name]).find((value) => value !== undefined);
   const zone = length(said('loext:hyphenation-zone')), consecutive = Number(said('fo:hyphenation-ladder-count')); // 'no-limit' for both
   const least = (value: string | undefined, usual: number): number | undefined => { const count = integer(value); return count && count !== usual ? count : undefined; };
   const before = least(said('fo:hyphenation-remain-char-count'), 2), after = least(said('fo:hyphenation-push-char-count'), 2), word = least(said('loext:hyphenation-word-char-count'), LEAST_WORD);
-  return { auto: true, ...(zone && { zone }), ...(consecutive > 0 && consecutive < 255 && { consecutive }), ...(said('loext:hyphenation-no-caps') === 'true' && { caps: false }), ...(said('loext:hyphenation-no-last-word') === 'true' && { lastWord: false }), ...(before && { before }), ...(after && { after }), ...(word && { word }) };
+  const keep = said('fo:hyphenation-keep');
+  return {
+    hyphenation: { auto: true, ...(zone && { zone }), ...(consecutive > 0 && consecutive < 255 && { consecutive }), ...(said('loext:hyphenation-no-caps') === 'true' && { caps: false }), ...(said('loext:hyphenation-no-last-word') === 'true' && { lastWord: false }), ...(before && { before }), ...(after && { after }), ...(word && { word }) },
+    ...((keep === 'page' || keep === 'auto') && { compatibility: {
+      useWord2013TrackBottomHyphenation: '1', ...(keep === 'auto' && { allowHyphenationAtTrackBottom: '1' }),
+    } }),
+  };
 }
 
 // What references in the text name: the notes, and the parts of captions.

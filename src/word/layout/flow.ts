@@ -520,8 +520,14 @@ class Flow {
       if (notes && !notes.take(referred, bottom, forced, count < 2 && index > this.#from.block && this.#keepsWithNext(index - 1))) break;
       if (ending) return { count: count + 1, stop: line.ends as Stop };
     }
-    if (context.keepsWordsOnPage && count < lines.length) while (count > first && isDivided(lines[count - 1]!)) count--;
-    const kept = breakableAt(format, lines.length, first, count, continued, this.#occupied);
+    let kept = breakableAt(format, lines.length, first, count, continued, this.#occupied);
+    if (context.keepsWordsOnPage && kept < lines.length) {
+      // The first line on an empty page must fit, even when every line ends in a divided word.
+      const least = this.#occupied ? first : first + 1;
+      while (kept > least && isDivided(lines[kept - 1]!)) {
+        kept = breakableAt(format, lines.length, first, kept - 1, continued, this.#occupied);
+      }
+    }
     if (kept < count) notes?.back(marks[kept - first]!);
     return { count: kept };
   }

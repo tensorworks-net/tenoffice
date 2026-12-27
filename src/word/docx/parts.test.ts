@@ -29,6 +29,16 @@ test('styles of every kind', () => {
   expect(again({ styles, lists: { 1: { definition: '0' } }, listDefinitions: { 0: { levels: [] } } }).styles).toEqual(styles);
 });
 
+test('a circular base style is cut once and its other dependents keep their inheritance', () => {
+  const styled = (name: string, basedOn: string): Style => ({ name, type: 'paragraph', basedOn });
+  const styles = { Self: styled('Self', 'Self'), A: styled('A', 'B'), B: styled('B', 'C'), C: styled('C', 'B'), D: styled('D', 'C') };
+  const saved = again({ styles }).styles;
+  expect(Object.values(saved).map((s) => [s.name, s.basedOn])).toEqual([
+    ['Self', undefined], ['A', 'B'], ['B', 'C'], ['C', undefined], ['D', 'C'],
+  ]);
+  expect(styles.C.basedOn).toBe('B');
+});
+
 test('defaults, and what the program has to say of styles that are not there', () => {
   const document = documentOf(P, {
     styles: '<w:styles><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="21"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults><w:latentStyles w:count="1"><w:lsdException w:name="Normal" w:qFormat="1"/></w:latentStyles></w:styles>',
@@ -86,6 +96,16 @@ test('sides of the page, and colors that the highlighter does not have', () => {
 test('a hairline is as thin as Word has lines', () => {
   const { section } = again({ section: { ...LETTER, borders: { top: { style: 'single', width: 0.05 }, bottom: { style: 'single', width: 0.125 }, left: { style: 'single', width: 0 } } } });
   expect([section.borders!.top!.width, section.borders!.bottom!.width, section.borders!.left!.width]).toEqual([0.25, 0.125, 0]);
+});
+
+test('custom printer paper codes leave Word the exact dimensions instead', () => {
+  const page = { ...LETTER, width: 283.5, height: 198.45, landscape: true };
+  for (const paper of [-1, 119, 281]) {
+    const { section } = again({ section: { ...page, paper } });
+    expect(section.paper).toBeUndefined();
+    expect(section).toMatchObject({ width: page.width, height: page.height, landscape: true });
+  }
+  expect(again({ section: { ...page, paper: 118 } }).section.paper).toBe(118);
 });
 
 test('sections with all there is to them, and their headers', () => {

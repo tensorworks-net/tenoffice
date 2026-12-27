@@ -95,10 +95,14 @@ function minimumHeight({ grid, defaults }: Sheet, row: number, { normal, rules }
   const { height, custom, hidden } = grid.row(row) ?? {};
   if (rules.measuresAgain !== 'elsewhere' || custom || hidden || height === undefined || rule.holds) return 0;
   if (rule.usual !== undefined && rule.usual !== normal.height) return height;
-  return Math.abs(height - (defaults?.rowHeight ?? normal.height)) < 0.1 ? height : 0;
+  // In particular an optimal row from an OpenDocument can be a quarter of a pixel short of the usual one.
+  return Math.abs(height - (defaults?.rowHeight ?? normal.height)) <= PIXEL / 4 ? height : 0;
 }
-const mayNeedMore = (cell: Cell, looks: Looks): boolean =>
-  typeof cell.value === 'string' && cell.value.length > 10 && looks.resolved(cell.format).align?.wrap === true;
+function mayNeedMore({ value, format }: Cell, looks: Looks): boolean {
+  if (typeof value !== 'string' || !value) return false;
+  const align = looks.resolved(format).align;
+  return !!align?.rotation || (value.length > 10 && align?.wrap === true);
+}
 
 function settled(sheet: Sheet, info: RowInfo | undefined, height: number, automatic: boolean, looks: Looks): number {
   const inFile = info?.height ?? sheet.defaults?.rowHeight ?? height, needed = height + (automatic ? forBorders(info) : 0);

@@ -119,17 +119,19 @@ Further checks on 2026-12-26
 - Two editors reconnected after network loss and server restarts in Chromium, Firefox and WebKit. All three recovered the
   Word document, spreadsheet and presentation in `test/together.browser.ts`.
 
-On 2026-12-27 all 8,666 tests in 674 files passed on server2 with two workers and a 6 GB job limit.
+On 2026-12-27 all 8,720 tests in 676 files passed on server2 with two workers and a 6 GB job limit.
 Type checking and building declarations also passed.
 
 The [historical compatibility suite](interop.md) includes 8,893 paths and tests 19 specific error responses.
 The 8,874 readable inputs completed 14,142 save-and-reopen cycles.
-Its 349 specific cases passed 871 checks across import, saving and conversion. The generated 102 DOCX, 133 XLSX
-and 113 PPTX packages passed independent validation. All 76 historical documents with Office 2021 PDF measurements
-matched the page count and size. The 13 runner tests passed separately.
+Its 469 specific cases passed 1,185 checks across import, saving and conversion. All 76 historical documents with
+Office 2021 PDF measurements matched the page count and size. The 17 runner tests and six validator tests passed separately.
+The full run applied 15,255 independent checks to 5,309 Word, 2,493 Excel and 1,072 PowerPoint packages. The report
+lists 44 findings that also occurred in 23 source packages and one empty stock chart verified against Excel 2021.
+There were no other findings.
 
-On the Calc-only diagnostic, 286 of 520 workbooks returned a successful B3 aggregate at every stage.
-The remaining 234 include differences in Excel and Calc behavior, unsupported formulas and calculation errors.
+On the Calc-only diagnostic, 292 of 520 workbooks returned a successful B3 aggregate at every stage.
+The remaining 228 include differences in Excel and Calc behavior, unsupported formulas and calculation errors.
 For example, Excel rejected multi-cell arguments to BIN2DEC in an array formula where Calc returned numbers.
 The release suite checks that result against generated Excel 2021 examples.
 

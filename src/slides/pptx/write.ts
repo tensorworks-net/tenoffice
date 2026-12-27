@@ -29,8 +29,9 @@ import { merge, writeExtensions } from './extra.ts';
 import { writeEmbeddedFonts } from './fonts.ts';
 import { distinctNumbers } from './ids.ts';
 import { defaultNotesMaster } from '../blank.ts';
+import { slideLinks } from '../resolve/links.ts';
 import { livingTiming } from '../timing.ts';
-import { allowed } from './allowed.ts';
+import { allowed, allowedDrawings } from './allowed.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
 import { NOTES_GUIDES, numberedShows, PRESENTATION, SECTIONS, SLIDE_GUIDES, writeCustomShows, writeGuides, writePrint, writeSections, writeShow, writeView } from './settings.ts';
 import { forEverybody, writeTiming } from './timing.ts';
@@ -82,7 +83,7 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
   const place = (part: string): string | undefined => kept.place(part) ?? main(part);
   const part = (anchor: string): string | undefined => slideParts.get(anchor);
   const { shows, settings, action } = numberedShows(presentation, warn);
-  const context: WriteContext = { package: file, source: PRESENTATION_PART, charts, ...(presentation.fonts && { fonts: presentation.fonts }), media: new MediaWriter(file, presentation.media, '/ppt', part), place, part, action };
+  const context: WriteContext = { package: file, source: PRESENTATION_PART, charts, ...(presentation.fonts && { fonts: presentation.fonts }), media: new MediaWriter(file, presentation.media, '/ppt', part), place, part: slideLinks(slides, part), action, warn: ({ message }) => warn(message) };
   writeKeptParts(kept.parts, file, place, (source) => main(source) ?? kept.place(source)); // first, so that their relationships keep their ids
 
   // ---- pieces that several parts have ----
@@ -120,7 +121,7 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
     });
     relateTheme(part, master.theme);
     file.set(part, typeOf('slideMaster'), merge(xml('p:sldMaster', null,
-      writeContent(master, own),
+      writeContent(master, own, 'slideMaster'),
       writeColorMap(master.colorMap, 'p:clrMap'),
       list.length > 0 && xml('p:sldLayoutIdLst', null, list),
       writeMotion(master, own, warn),
@@ -139,7 +140,7 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
     const part = `/ppt/${kind}s/${kind}1.xml`, own = numbered(part, master);
     relateTheme(part, master.theme);
     file.set(part, typeOf(kind), merge(xml(`p:${kind}`, null,
-      writeContent(master, own),
+      writeContent(master, own, kind === 'handoutMaster' ? 'handoutMaster' : 'notes'),
       writeColorMap(master.colorMap, 'p:clrMap'),
       writeHeaderFooter(master),
       kind === 'notesMaster' && master.textStyle && writeListStyle(master.textStyle, 'p:notesStyle', own)), master.extra, own));
@@ -156,7 +157,7 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
     file.relate(part, 'slide', slide);
     file.relate(slide, 'notesSlide', part);
     relateOverride(part, notes.theme);
-    file.set(part, typeOf('notesSlide'), merge(xml('p:notes', writeAttributes(notes, NOTES), writeContent(notes, own), writeColorMapOverride(notes.colorMap)), notes.extra, own));
+    file.set(part, typeOf('notesSlide'), merge(xml('p:notes', writeAttributes(notes, NOTES), writeContent(notes, own, 'notes'), writeColorMapOverride(notes.colorMap)), notes.extra, own));
   };
   const slideList = xml('p:sldIdLst', null, [...slideParts].map(([id, part]) => xml('p:sldId', { id: slideNumbers.get(id), 'r:id': file.relate(PRESENTATION_PART, 'slide', part) })));
   for (const slide of slides) {
@@ -246,14 +247,15 @@ export const writeLayoutElement = (layout: Layout, context: WriteContext, warn?:
 
 // ---- what slides, layouts and masters have in common ----
 
-function writeContent(base: SlideBase, context: WriteContext): XmlElement {
-  const nothing = { x: 0, y: 0 }, none = { cx: 0, cy: 0 }, controls = base.shapes.filter(isControl);
+function writeContent(base: SlideBase, context: WriteContext, page: 'slide' | 'slideMaster' | 'notes' | 'handoutMaster' = 'slide'): XmlElement {
+  const shapes = allowedDrawings(base.shapes, page, context.warn);
+  const nothing = { x: 0, y: 0 }, none = { cx: 0, cy: 0 }, controls = shapes.filter(isControl);
   return xml('p:cSld', { name: base.name },
     base.background && writeBackground(base.background, context),
     xml('p:spTree', null,
       xml('p:nvGrpSpPr', null, xml('p:cNvPr', { id: context.ids?.write('tree') ?? 1, name: '' }), xml('p:cNvGrpSpPr'), xml('p:nvPr')),
       xml('p:grpSpPr', null, xml('a:xfrm', null, xml('a:off', nothing), xml('a:ext', none), xml('a:chOff', nothing), xml('a:chExt', none))),
-      writeDrawings(base.shapes.filter((drawing) => !isControl(drawing)), 'p', context)),
+      writeDrawings(shapes.filter((drawing) => !isControl(drawing)), 'p', context)),
     controls.length > 0 && writeControls(controls, context));
 }
 

@@ -29,6 +29,7 @@ test('LibreOffice\'s words: its usual light is flat, and a part of the depth may
 
 test('a body that is partly before its shape is so again', () => {
   const read = readExtrusion({ 'draw:extrusion': 'true', 'draw:extrusion-depth': '5cm 0.5' }, {}, undefined)!;
+  expect(read).toContain('<a:sp3d z="900000" extrusionH="1773000"');
   expect(depthOf(read)!.height).toBeCloseTo(70.87, 2);
   expect(writeExtrusion(read, rgb)!.geometry['draw:extrusion-depth']).toMatch(/ 0\.5$/);
 });

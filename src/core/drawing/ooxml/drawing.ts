@@ -86,6 +86,10 @@ const choose = (element: XmlElement): XmlElement => {
 };
 
 function readShape(element: XmlElement, context: ReadContext, outer?: XmlElement): Shape {
+  // Some writers wrap these in nvSpPr as in a slide (tdf147485). Word wants them directly on wsp.
+  if (element.name === 'wps:wsp' && child(element, 'wps:nvSpPr')) {
+    element = { ...element, children: element.children.flatMap((node) => isElement(node) && node.name === 'wps:nvSpPr' ? node.children : [node]) };
+  }
   const { specific } = propertiesOf(element);
   const connector = specific && /^cNvCx?nS?p?Pr$/.test(localName(specific)) ? readConnector(specific, context) : undefined;
   const look = inner(element, 'spPr'), body = inner(element, 'txBody') ?? child(element, 'a:txSp', 'a:txBody'), box = child(element, 'wps:txbx'), linked = child(element, 'wps:linkedTxbx');
@@ -229,6 +233,12 @@ export const writeDrawings = (drawings: readonly Drawing[], words: Vocabulary, c
 
 // One drawing. What older versions of Office cannot read comes with something for them to show instead.
 export function writeDrawing(given: Drawing, words: Vocabulary, context: WriteContext): XmlElement {
+  if (words === 'p' && given.type === 'group' && !given.children.length && !withBackdrop(given).length) {
+    // An empty group is invalid in PowerPoint. Its id can still be a
+    // target of animations or connectors, so keep an invisible shape.
+    context.warn?.({ message: 'Empty groups become transparent rectangles in PowerPoint' });
+    return writePlain({ ...given, type: 'shape', geometry: { preset: 'rect' }, fill: { type: 'none' }, line: { fill: { type: 'none' } } }, words, context);
+  }
   const drawing = forOffice(given), written = writePlain(drawing, words, context);
   const needs = isMathematical(drawing) ? 'a14' : drawing.type === 'ink' ? (words === 'xdr' ? 'xdr14' : 'p14') : requiredBy(written, drawing);
   if (!needs || words === 'wps') return written;
@@ -263,7 +273,7 @@ function write(drawing: Drawing, words: Vocabulary, context: WriteContext): XmlE
   switch (drawing.type) {
     case 'shape': return words === 'wps' ? writeWordShape(drawing, context, true) : writeShape(drawing, words, context);
     case 'picture': return writePicture(drawing, words === 'wps' ? 'pic' : words, context);
-    case 'group': return words === 'wps' ? writeWordGroup(drawing, context, 'wpg:grpSp') : xml(`${words}:grpSp`, null,
+    case 'group': return words === 'wps' ? writeWordGroup(drawing, context, 'group') : xml(`${words}:grpSp`, null,
       writeProperties('group', drawing, words, context), writeGroupLook(drawing, `${words}:grpSpPr`, context), writeDrawings(withBackdrop(drawing), words, context));
     case 'ink': return writeInk(drawing, words, context);
     default: return writeFrameDrawing(drawing, words, context);
@@ -332,9 +342,9 @@ function writeWordShape(shape: Shape, context: WriteContext, nested: boolean): X
     writeBody(shape.body ?? {}, 'wps:bodyPr', context));
 }
 
-function writeWordGroup(group: Group, context: WriteContext, name: 'wpg:wgp' | 'wpg:grpSp'): XmlElement {
-  return xml(name, null,
-    name === 'wpg:grpSp' && writeCommon('wpg:cNvPr', group, context),
+function writeWordGroup(group: Group, context: WriteContext, parent: 'page' | 'canvas' | 'group'): XmlElement {
+  return xml(parent === 'group' ? 'wpg:grpSp' : 'wpg:wgp', null,
+    parent !== 'page' && writeCommon('wpg:cNvPr', group, context),
     xml('wpg:cNvGrpSpPr', null, writeLocks('a:grpSpLocks', group.locks)),
     writeGroupLook(group, 'wpg:grpSpPr', context),
     writeDrawings(withBackdrop(group), 'wps', context));
@@ -348,8 +358,9 @@ const onCanvas = ({ frame, inner, children }: Group): readonly Drawing[] => (!fr
 export function writeGraphic(given: Drawing, context: WriteContext): { readonly properties: XmlElement; readonly frameProperties: XmlElement; readonly graphic: XmlElement } {
   const drawing = forOffice(given), [content, uri] = drawing.type === 'shape' ? [writeWordShape(drawing, context, false), 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape']
     : drawing.type === 'group' ? (drawing.background
-      ? [xml('wpc:wpc', null, writeBackdrop(drawing.background, 'wpc', context), writeDrawings(onCanvas(drawing), 'wps', context)), 'http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas']
-      : [writeWordGroup(drawing, context, 'wpg:wgp'), 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup'])
+      ? [xml('wpc:wpc', null, writeBackdrop(drawing.background, 'wpc', context), onCanvas(drawing).map((item) =>
+        item.type === 'group' ? withExtra(writeWordGroup(item, context, 'canvas'), item.extra, context) : writeDrawing(item, 'wps', context))), 'http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas']
+      : [writeWordGroup(drawing, context, 'page'), 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup'])
     : drawing.type === 'picture' ? [writePicture(drawing, 'pic', context), 'http://schemas.openxmlformats.org/drawingml/2006/picture']
     : drawing.type === 'ink' ? [{ ...writeInk(drawing, 'wps', context), name: 'w14:contentPart' }, 'http://schemas.microsoft.com/office/word/2010/wordprocessingInk'] : [];
   return {

@@ -21,6 +21,7 @@ export interface CellRules {
   readonly measuresAgain: 'always' | 'elsewhere' | 'never';
   readonly link?: CellFont;                // how links look, whatever their cells say
   readonly needed: number;                 // how much of a line has to have room for it to be shown, in the middle and at the bottom of a cell
+  readonly excelText: boolean;             // Excel's line breaks and square columns of upright letters
   empty(size: number): number;             // the height of a row with nothing in it but formats with letters of a size, if it is measured again
   settled(height: number, inFile: number): number; // what becomes of a height that was measured
   room(padding: number | undefined, digit: Digit, printed?: Omit<Room, 'above'>): Room; // `digit`: of the default font; `printed`: if Excel prints it
@@ -40,6 +41,7 @@ export interface CellRules {
 // The line of the grid takes another pixel on the right.
 const EXCEL: CellRules = {
   line: lineSize,
+  excelText: true,
   letters: { kerning: false },             // in the thumbnails that it has drawn each is as wide before any other, and none are joined
   measuresAgain: 'elsewhere', needed: 0.5, // a quarter is not enough by a thumbnail of Excel; more is our guess, for fonts that are a little lower here
   empty: () => 0,
@@ -68,6 +70,7 @@ const onScreen = (height: number): number => Math.trunc((Math.round(height / TWI
 const single = (size: number): number => cut(1.18 * size, TWIP) + 0.85;
 const OPEN_DOCUMENT: CellRules = {
   line: openLineSize, letters: { features: ['liga'] }, measuresAgain: 'always', needed: 0, link: { color: { rgb: '000080' }, underline: 'single' },
+  excelText: false,
   empty: (size) => cut(Math.max(12.8, single(size)), HUNDREDTH),
   // It stays as it was if that makes no difference on the screen.
   settled: (height, inFile) => (onScreen(height) === onScreen(inFile) ? cut(Math.round(inFile / TWIP) * TWIP, HUNDREDTH) : height),

@@ -106,6 +106,8 @@ const DATES: readonly (readonly [RegExp, DateReader])[] = [
   [/^(\d{1,2})[-/](\d{1,2})$/, (p) => (Number(p[2]) <= daysInMonth(thisYear(), Number(p[1])) ? [thisYear(), Number(p[1]), Number(p[2]), 'd-mmm'] : [fullYear(p[2]!), Number(p[1]), 1, 'mmm-yy'])],
   [/^(\d{1,2})[-/](\d{4})$/, (p) => [Number(p[2]), Number(p[1]), 1, 'mmm-yy']],
   [/^(\d{1,2})(?:[-/ ]|, ?)?([a-z]{3,9})\.?(?:(?:[-/ ]|, ?)(\d{4}|\d{1,2}))?$/i, (p) => [p[3] ? fullYear(p[3]) : thisYear(), monthNumber(p[2]!), Number(p[1]), p[3] ? 'd-mmm-yy' : 'd-mmm']],
+  // With month and day together, Excel needs a comma and a space before the year.
+  [/^([a-z]{3,9})(\d{1,2}), +(\d{4}|\d{1,2})$/i, (p) => [fullYear(p[3]!), monthNumber(p[1]!), Number(p[2]), 'd-mmm-yy']],
   [/^([a-z]{3,9})\.?[-/ ](\d{1,2})(?:, ?| )(\d{4})$/i, (p) => [Number(p[3]), monthNumber(p[1]!), Number(p[2]), 'd-mmm-yy']],
   [/^([a-z]{3,9})\.?(?:[-/ ]|, ?)(\d{4})$/i, (p) => [Number(p[2]), monthNumber(p[1]!), 1, 'mmm-yy']],
   [/^([a-z]{3,9})\.?[-/ ]?(\d{1,2})$/i, (p) => (p[2] !== '00' && Number(p[2]) <= daysInMonth(thisYear(), monthNumber(p[1]!) ?? 1) ? [thisYear(), monthNumber(p[1]!), Number(p[2]), 'd-mmm'] : [fullYear(p[2]!), monthNumber(p[1]!), 1, 'mmm-yy'])],

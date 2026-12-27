@@ -15,7 +15,9 @@ W, KNOWN = '{%s}' % NS['w'], re.compile(r'^http://(schemas\.openxmlformats\.org|
 WIDE = (-31680, 31680)                   # 22 inches
 RANGES = {
     ('framePr', 'lines'): (1, 10), ('framePr', 'h'): (0, 31680), ('tab', 'pos'): WIDE, ('fitText', 'val'): (0, 31680), ('spacing', 'val'): WIDE, ('w', 'val'): (0, 600), ('sz', 'val'): (0, 3277), ('szCs', 'val'): (0, 3277),
-    ('kern', 'val'): (0, 3277), ('position', 'val'): (-3168, 3168), ('gridSpan', 'val'): (1, 63), ('trHeight', 'val'): (0, 31680), ('cols', 'num'): (1, 45), ('lnNumType', 'start'): (0, 32767), ('lnNumType', 'countBy'): (1, 100),
+    # Word 2021 round-trips signed 16-bit half points. Its 63-cell limit applies
+    # to physical cells in a row, not grid columns (tdf#134253 spans 100).
+    ('kern', 'val'): (0, 3277), ('position', 'val'): (-32768, 32767), ('gridSpan', 'val'): (1, 2 ** 31 - 1), ('trHeight', 'val'): (0, 31680), ('cols', 'num'): (1, 45), ('lnNumType', 'start'): (0, 32767), ('lnNumType', 'countBy'): (1, 100),
     ('pgSz', 'w'): (1, 31680), ('pgSz', 'h'): (1, 31680), ('pgSz', 'code'): (0, 118), ('pgNumType', 'start'): (0, 2 ** 32 - 1), ('pgNumType', 'chapStyle'): (0, 255), ('uiPriority', 'val'): (0, 99), ('lsdException', 'uiPriority'): (0, 99),
     ('tblStyleRowBandSize', 'val'): (0, 3), ('tblStyleColBandSize', 'val'): (0, 3), ('ilvl', 'val'): (0, 255), ('lvlRestart', 'val'): (0, 7), ('start', 'val'): (0, 2 ** 31 - 1), ('numId', 'val'): (0, 2 ** 31 - 1),
     **{('pgMar', side): WIDE for side in ('top', 'bottom')}, **{('pgMar', side): (0, 31680) for side in ('left', 'right', 'header', 'footer', 'gutter')},
@@ -144,19 +146,20 @@ def is_office(path):
     except Exception: return False
     return b'<Application>Microsoft Office Word</Application>' in app
 
-arguments, found, example, files, each = [one for one in sys.argv[1:] if not one.startswith('--')], collections.Counter(), {}, 0, {}
-for argument in arguments:
-    for path in [argument] if os.path.isfile(argument) else [os.path.join(argument, name) for name in sorted(os.listdir(argument))]:
-        if '--office' in sys.argv and not is_office(path): continue
-        files += 1
-        seen = {}
-        try:
-            for problem, part in problems(path): seen.setdefault(problem, part)
-        except Exception as error: seen[f'{type(error).__name__}: {error}'] = ''
-        each[os.path.basename(path)] = seen
-        for problem, part in seen.items():
-            found[problem] += 1
-            example.setdefault(problem, f'{os.path.basename(path)} {part}')
-if '--json' in sys.argv: sys.exit(print(json.dumps(each)))
-print(f'{files} files')
-for problem, count in found.most_common(80): print(f'{count} × {problem}\n    {example[problem]}')
+if __name__ == '__main__':
+    arguments, found, example, files, each = [one for one in sys.argv[1:] if not one.startswith('--')], collections.Counter(), {}, 0, {}
+    for argument in arguments:
+        for path in [argument] if os.path.isfile(argument) else [os.path.join(argument, name) for name in sorted(os.listdir(argument))]:
+            if '--office' in sys.argv and not is_office(path): continue
+            files += 1
+            seen = {}
+            try:
+                for problem, part in problems(path): seen.setdefault(problem, part)
+            except Exception as error: seen[f'{type(error).__name__}: {error}'] = ''
+            each[os.path.basename(path)] = seen
+            for problem, part in seen.items():
+                found[problem] += 1
+                example.setdefault(problem, f'{os.path.basename(path)} {part}')
+    if '--json' in sys.argv: sys.exit(print(json.dumps(each)))
+    print(f'{files} files')
+    for problem, count in found.most_common(80): print(f'{count} × {problem}\n    {example[problem]}')
