@@ -15,11 +15,13 @@ import { sheetLayout } from './sheets-layout.ts';
 import { sheetObjects } from './sheets-objects.ts';
 import { sheetOdsExcel } from './sheets-ods-excel.ts';
 import { sheetOpenFormula } from './sheets-openformula.ts';
+import { sheetXml } from './sheets-xml.ts';
 import { slides } from './slides.ts';
 import { slideCharts } from './slides-charts.ts';
 import { slideFields } from './slides-fields.ts';
 import { slideHistory } from './slides-history.ts';
 import { slidesMore } from './slides-more.ts';
+import { slidePlaceholders } from './slides-placeholders.ts';
 import { slideSmartArt } from './slides-smartart.ts';
 import { slideTiming } from './slides-timing.ts';
 import { slideTargets } from './slides-targets.ts';
@@ -30,18 +32,20 @@ import { wordBoxes } from './word-boxes.ts';
 import { wordColumns } from './word-columns.ts';
 import { wordControls } from './word-controls.ts';
 import { wordHeaders } from './word-headers.ts';
+import { wordForms } from './word-forms.ts';
 import { wordLayout } from './word-layout.ts';
 import { wordLegacy } from './word-legacy.ts';
 import { wordNotes } from './word-notes.ts';
 import { wordXml } from './word-xml.ts';
 
 export const cases: ReadonlyMap<string, Example<AnyDocument>[]> = Map.groupBy<string, Example<AnyDocument>>(
-  [...word, ...wordArt, ...wordBoxes, ...wordColumns, ...wordControls, ...wordHeaders, ...wordLayout, ...wordNotes, ...wordLegacy, ...wordXml,
+  [...word, ...wordArt, ...wordBoxes, ...wordColumns, ...wordControls, ...wordForms, ...wordHeaders,
+    ...wordLayout, ...wordNotes, ...wordLegacy, ...wordXml,
     pieLabels, errorBars, pictures, ...openoffice,
     ...sheets, ...csv, ...addin, ...arrays, ...excelFunctions, ...sheetCse, ...sheetDeleted,
-    ...sheetHistory, ...sheetLayout, ...sheetObjects, ...sheetOdsExcel,
+    ...sheetHistory, ...sheetLayout, ...sheetObjects, ...sheetOdsExcel, ...sheetXml,
     ...sheetOpenFormula, ...conversions, ...slides, ...slideCharts, ...slideFields, ...slideHistory, ...slidesMore, ...slideSmartArt,
-    ...slideTiming, ...slideTargets, ...fitting],
+    ...slideTiming, ...slideTargets, ...slidePlaceholders, ...fitting],
   (example) => example.file);
 
 // Require the specific diagnostic after hash verification, never an arbitrary failure.

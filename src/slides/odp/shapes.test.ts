@@ -6,7 +6,8 @@ import { readZip } from '../../core/package/zip.ts';
 import { paragraph, plainText, richText, run, type Paragraph } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation } from '../model.ts';
-import { odp } from './index.ts';
+import { pptx } from '../pptx/index.ts';
+import { fodp, odp } from './index.ts';
 
 const FRAME = { x: 50, y: 40, width: 200, height: 100 }, PIXEL = { type: 'image/png', data: encodePng({ width: 10, height: 10, data: new Uint8Array(400).fill(99) }) };
 const red = { rgb: 'FF0000' }, blue = { rgb: '0000FF' }, green = { rgb: '00FF00' };
@@ -151,6 +152,34 @@ test('a connector of a single curve stays one, and a line has the width that it 
   expect(saved).toMatchObject({ connector: {} });
   const curve = saved?.type === 'shape' && saved.geometry;
   expect(curve && 'custom' in curve && curve.custom.paths[0]!.commands.map(([name]) => name)).toEqual(['moveTo', 'cubicTo']);
+});
+
+test('an empty picture placeholder keeps both contours of a clip in frame coordinates', async () => {
+  const start = createPresentation(), item = shape({ frame: { ...FRAME, width: 144, height: 72 }, placeholder: { type: 'picture', index: 100 } });
+  const doc = { ...start, slides: [{ ...start.slides[0]!, shapes: [item] }] };
+  const file = new TextDecoder().decode(await fodp.write!(doc)).replace(/(<draw:frame [^>]*presentation:class="graphic"[^>]*>)[^]*?<\/draw:frame>/,
+    '$1<loext:graphic-clip-poly svg:d="M508 254h4064v2032h-4064M1016 508v1524h3048v-1524"/></draw:frame>');
+  const opened = await fodp.read!(new TextEncoder().encode(file));
+  for (const deck of [opened, await odp.read!(await odp.write!(opened)), await pptx.read!(await pptx.write!(opened))]) {
+    const [saved] = deck.slides[0]!.shapes;
+    expect(saved).toMatchObject({ type: 'shape', placeholder: { type: 'picture' } });
+    const geometry = saved?.type === 'shape' && saved.geometry;
+    const path = geometry && 'custom' in geometry && geometry.custom.paths[0];
+    expect(path).toMatchObject({ width: 10160, height: 5080, commands: [
+      ['moveTo', 1016, 508], ['lineTo', 9144, 508], ['lineTo', 9144, 4572], ['lineTo', 1016, 4572], ['close'],
+      ['moveTo', 2032, 1016], ['lineTo', 2032, 4064], ['lineTo', 8128, 4064], ['lineTo', 8128, 1016], ['close'],
+    ] });
+  }
+});
+
+test('a picture with a caption stays in its picture placeholder even after clearing the caption', async () => {
+  const item = shape({ placeholder: { type: 'picture', index: 100 }, fill: { type: 'image', media: 'pixel' }, text: richText('Caption') });
+  const [back] = await again(item);
+  expect(back).toMatchObject({ type: 'shape', placeholder: { type: 'picture' }, fill: { type: 'image', media: expect.any(String) } });
+  expect(back?.type === 'shape' && plainText(back.text!)).toBe('Caption');
+  const [cleared] = await again({ ...item, text: richText('') });
+  expect(cleared).toMatchObject({ placeholder: { type: 'picture' }, fill: { type: 'image', media: expect.any(String) } });
+  expect(cleared?.type === 'shape' && plainText(cleared.text!)).toBe('');
 });
 
 test('pictures with what is cut off of them, their words and a link', async () => {

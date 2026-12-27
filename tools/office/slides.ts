@@ -3,6 +3,7 @@ import './steady.ts';
 import { applyAll } from '../../src/core/document/op.ts';
 import { insertDiagram } from '../../src/core/drawing/edit/diagram/index.ts';
 import type { GeometryCommand, Placeholder, TextField, TextMath } from '../../src/core/drawing/model.ts';
+import { encodePng } from '../../src/core/image/png.ts';
 import { Package } from '../../src/core/package/opc.ts';
 import { child, elements } from '../../src/core/package/xml.ts';
 import { embedded, paragraph, richText, run } from '../../src/core/text/text.ts';
@@ -42,6 +43,26 @@ await sample('connectors', { ...blank, slides: routes.map((commands, i) => ({
       connector: { start: { shape: '2', site: 3 }, end: { shape: '3', site: 1 } }, line: { fill: { type: 'solid', color: { rgb: '002020' } }, width: 2 } },
   ],
 })) });
+
+// In a picture placeholder one path can contain overlapping contours. PowerPoint
+// leaves their overlap transparent and also skips paths marked with no fill.
+const pixel = { type: 'image/png', data: encodePng({ width: 1, height: 1, data: new Uint8Array([221, 0, 0, 255]) }) };
+const patch = (x: number, width: number): GeometryCommand[] => [
+  ['moveTo', x, 0], ['lineTo', x + width, 0], ['lineTo', x + width, 200], ['lineTo', x, 200], ['close'],
+];
+const frame = { x: 45, y: 45, width: 350, height: 230 };
+const holder = { id: '3', frame, placeholder: { type: 'picture', index: 100 }, geometry: {
+  custom: { paths: [{ ...frame, commands: [...patch(0, 200), ...patch(130, 170)] }] },
+} } as const;
+const image = { type: 'image', media: 'pixel' } as const;
+const clipped = await throughOdp({ ...blank, media: { pixel }, slides: [
+  { ...first, shapes: [{ ...holder, type: 'shape', fill: { type: 'solid', color: { rgb: 'DD0000' } } }] },
+  { ...first, id: '257', shapes: [{ ...holder, type: 'shape', fill: image, text: richText('A caption') }] },
+] });
+const separate = { custom: { paths: [{ ...frame, commands: patch(0, 100) }, { ...frame, commands: patch(120, 180), fill: 'none' }] } } as const;
+await sample('picture-clips', { ...clipped, media: { ...clipped.media, pixel }, slides: [
+  ...clipped.slides, { ...clipped.slides[0]!, id: '258', shapes: [{ ...holder, type: 'picture', image, geometry: separate }] },
+] });
 
 // The PresentationML schema accepts the whole list in all six locations. PowerPoint has a different list for each.
 const types: readonly Placeholder['type'][] = ['title', 'centeredTitle', 'subtitle', 'body', 'object', 'chart', 'table', 'clipArt',

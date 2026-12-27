@@ -45,7 +45,8 @@ export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvi
   const tall = /^text(Arch|Circle|Button)/.test(warp.preset) ? width : height;
   const { paths } = resolveGeometry({ custom: { ...form, adjust: { ...form.adjust, ...warp.adjust } } }, width, tall);
   const tracks = paths.map(({ path }) => new Track(flatten(transformPath(path, [1, 0, 0, height / tall, 0, 0]), 0.02)[0]));
-  const lines = linesOf(block, { x: 0, y: 0, width, height }, environment);
+  const fitCapitals = fromWordArt && fullLines && !!environment.wordFonts;
+  const lines = linesOf(block, { x: 0, y: 0, width, height }, environment.fonts, fitCapitals);
 
   const items: Item[] = [], following = FOLLOWING.has(warp.preset), bands = following ? tracks.length : Math.max(1, Math.floor(tracks.length / 2));
   // Old lines with a form each fill it with the room around their letters even if they are trimmed (tdf153258 in Word).
@@ -98,14 +99,14 @@ const boundsOf = (lines: readonly WrittenLine[], full: boolean, together: boolea
   ? lines.map(({ x, y, width, height, size }, i): Rect => { const above = together && i === 0 ? Math.max(0, height - size) : 0; return { x, y: y + above, width, height: height - above }; })
   : lines.flatMap(({ letters }) => letters.map(({ bounds }) => bounds))).reduce<Rect>(union, NOWHERE);
 
-function linesOf(block: BlockLayout, room: Rect, environment: DrawingEnvironment): WrittenLine[] {
+function linesOf(block: BlockLayout, room: Rect, fonts: Fonts, fitCapitals: boolean): WrittenLine[] {
   const written: WrittenLine[] = [];
   for (const part of block.parts) {
     for (const line of part.lines) {
       const letters: Letters[] = [], left = room.width - line.width
       for (const fragment of line.fragments) {
         const { style } = fragment, own = paintBlock({ ...block, parts: [{ ...part, lines: [{ ...line, fragments: [fragment] }] }] });
-        letters.push(...lettersIn(own, environment.fonts, style, style.fillAt?.(room) ?? style.fill));
+        letters.push(...lettersIn(own, fonts, style, style.fillAt?.(room) ?? style.fill, fitCapitals));
       }
       const share = Math.abs(left) < 0.5 ? 0.5 : Math.min(1, Math.max(0, Math.round((2 * (part.x + line.x)) / left) / 2));
       const x = part.x + line.x, y = part.y + line.top, size = Math.max(0, ...line.fragments.map(({ style }) => style.size));
@@ -116,12 +117,16 @@ function linesOf(block: BlockLayout, room: Rect, environment: DrawingEnvironment
 }
 
 // `fill` is for outlines, which take their color from where they come to be; letters bring theirs, by their place in all of the text.
-function lettersIn(scene: Scene, fonts: Fonts, style: TextStyle, fill: Paint): Letters[] {
+function lettersIn(scene: Scene, fonts: Fonts, style: TextStyle, fill: Paint, fitCapitals: boolean): Letters[] {
   const { effects } = style;
   return scene.flatMap((item): Letters[] => {
-    if (item.type === 'group') return lettersIn(item.items, fonts, style, fill);
+    if (item.type === 'group') return lettersIn(item.items, fonts, style, fill, fitCapitals);
     if (item.type === 'image') return [];
-    const path = item.type === 'path' ? item.path : textOutline(item, fonts), { stroke } = item;
+    // On untrimmed watermarks a substitute needs the original capital height as well as the width (tdf91687).
+    // The same ratio would distort lower case. In particular Arial has taller capitals but a smaller x than Liberation Sans.
+    const cap = fitCapitals && item.type === 'text' && /^\p{Lu}[\p{Lu}\s]*$/u.test(item.text) && fonts.knows?.(item.font)
+      ? fonts.metrics(item.font).capHeight : undefined;
+    const path = item.type === 'path' ? item.path : textOutline(item, fonts, cap), { stroke } = item;
     if (!path) return /\S/.test((item as TextItem).text) ? [lettersAsTheyAre(item as TextItem, fonts, style)] : [];
     if (!path.length) return [];
     const drawn = item.type === 'path' ? item : { type: 'path', ...(item.fill && { fill }), ...(stroke && { stroke }) } as const;

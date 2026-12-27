@@ -62,16 +62,16 @@ diagnostic mode because some workbooks deliberately exercise differences with Ex
 
 ## Coverage and interpretation
 
-The December 2026 inventory has **8,970 paths** with **8,836 distinct file contents** in 31 formats.
-Of these paths, 4,881 carry an issue reference, 7,467 point to an upstream C++ test and 352 to a Python test.
+The December 2026 inventory has **9,103 paths** with **8,958 distinct file contents** in 32 formats.
+Of these paths, 4,884 carry an issue reference, 7,641 point to an upstream C++ test and 352 to a Python test.
 The issue and test sets overlap. The Python search added 77 paths and located tests for 275 existing entries.
 
 | Application | Paths | Reopens | Specific cases | Checks across stages | Attachment links |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Word | 5,371 | 8,362 | 171 | 422 | 776 |
-| Sheets | 2,524 | 4,386 | 202 | 536 | 260 |
-| Slides | 1,075 | 1,535 | 195 | 477 | 130 |
-| Total | 8,970 | 14,283 | 568 | 1,435 | 1,166 |
+| Word | 5,394 | 8,403 | 175 | 434 | 776 |
+| Sheets | 2,625 | 4,580 | 219 | 587 | 260 |
+| Slides | 1,084 | 1,553 | 213 | 518 | 130 |
+| Total | 9,103 | 14,536 | 607 | 1,539 | 1,166 |
 
 Every file is checked against its SHA-256 and opened with TenOffice. Each readable input is saved and reopened in its own
 format (XLT uses XLS). Non-OOXML inputs are also saved as DOCX, XLSX or PPTX and reopened. CSV uses full numeric values
@@ -119,8 +119,8 @@ numbers and was omitted from visual scoring. Its page dimensions were checked at
 
 ### Package validation
 
-`--all-schemas` checks all 8,951 Office XML saves, including templates and macro-enabled formats. The faster
-`--schemas` option limits validation to the 567 packages with specific expectations. Two cases share the SORT
+`--all-schemas` checks all 9,084 Office XML saves, including templates and macro-enabled formats. The faster
+`--schemas` option limits validation to the 606 packages with specific expectations. Two cases share the SORT
 workbook. Use `--examples --schemas` to run only the specific cases and expected rejections. Both modes validate
 the exact bytes reopened, then delete the staged copies. The checks cover XML schemas and relationships,
 as well as extra Word and PowerPoint constraints. Select at least one applicable package when using these flags.
@@ -182,6 +182,7 @@ application first and use only the generated examples below. Each probe removes 
 ```sh
 set -o pipefail
 powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/word-limits.ps1)"
+powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/spreadsheetml.ps1)"
 ./dev light node tools/office/slides.ts | powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/slides.ps1)"
 ./dev node tools/office/deleted-sheets.ts | powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/deleted-sheets.ps1)"
 ./dev node tools/office/formula-length.ts | powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/formula-length.ps1)" | ./dev node tools/office/formula-length.ts --check
@@ -190,6 +191,10 @@ powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/word-limi
 The Word checks exercise content controls, table grids, styles and section columns. Unequal widths require
 one entry per column. Omitting a width differs from setting it to zero. The PowerPoint
 checks cover binary and XML presentations, including transitions, SmartArt and connector endpoints.
+Seven generated XML Spreadsheet 2003 files test how Excel handles broken formulas. For
+[rhbz#1390776](https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/subsequent_filters_test3.cxx#L1792),
+Excel drops an unterminated SUM and retains the cached value 10. Calc completes the formula and calculates 6.
+The [XML examples](../test/interop/sheets-xml.ts) also check encoding, filtering and named ranges.
 The Excel probes compare deleted-sheet references with native saves and exercise a generated counterpart to
 [tdf#139974](https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/uitest/calc_tests3/tdf139974_more_16367_chars_in_cell_edit_mode.py#L19-L47).
 Excel cannot calculate expressions beyond [its length limit](https://support.microsoft.com/en-gb/excel/excel-specifications-and-limits).
@@ -202,13 +207,13 @@ The probe checks that recalculation keeps the displayed answer and that editing 
 application, detected format, issue labels, search tags, QA source location and corpus path. A dash means absent.
 The sources are pinned in [sources.json](../tools/corpus/sources.json).
 
-- The discovery tool scanned 413 C++ and 662 Python QA files at the [LibreOffice revision](https://github.com/LibreOffice/core/tree/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c).
+- The discovery tool scanned 544 C++ and 662 Python QA files at the [LibreOffice revision](https://github.com/LibreOffice/core/tree/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c).
   It matched document references within their module and recognized issue numbers in filenames and test names.
-  Public Bugzilla metadata for 3,981 reports supplied dates and search terms from 2010 through 2026.
-  Discovery excluded 43 paths marked `encrypted` or `expected-fail` in the corpus index. The five early BIFF
+  Public Bugzilla metadata for 3,984 reports supplied dates and search terms from 2010 through 2026.
+  Discovery excluded 45 paths marked `encrypted` or `expected-fail` in the corpus index. The five early BIFF
   files that request passwords are unflagged in that index. Directory-based tests also include 220 filter
   inputs and the [Calc function workbooks](https://github.com/LibreOffice/core/tree/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/data/functions).
-- The 4,133 issue labels resolve to 4,130 tracker URLs. Some old fdo and tdf numbers refer to the same report.
+- The 4,136 issue labels resolve to 4,133 tracker URLs. Some old fdo and tdf numbers refer to the same report.
   An issue label describes upstream attribution. A QA example may be a reduced or adapted reproduction.
   [Reviewed exceptions](../test/interop/origins.ts) record the original commits when names are misleading.
 - [attachments.tsv](../test/interop/attachments.tsv) records SHA-256, report number and attachment ID for 1,166 byte-for-byte
@@ -218,6 +223,8 @@ The sources are pinned in [sources.json](../tools/corpus/sources.json).
 - Apache examples include 271 [Calc test documents](https://github.com/apache/openoffice-org/tree/b5b515c1facf4994f92e6f0544459c895bd595e5/assets/sc/testdocs),
   two [array calculation workbooks](https://github.com/apache/openoffice-org/tree/b5b515c1facf4994f92e6f0544459c895bd595e5/assets/specs/calc/compatibility/cac)
   and 64 [Writer filter documents](https://github.com/apache/openoffice/tree/085a44c2023a98250ef1ad97f49ab703c89f5773/main/writerfilter/qa/documents).
+  Eight more come from the [Writer OOXML loader](https://github.com/apache/openoffice/blob/085a44c2023a98250ef1ad97f49ab703c89f5773/main/writerfilter/qa/complex/ooxml/LoadDocuments.java#L49-L60)
+  and [load and save tests](https://github.com/apache/openoffice/blob/085a44c2023a98250ef1ad97f49ab703c89f5773/main/sw/qa/complex/writer/LoadSaveTest.java#L264).
   Additional OpenOffice issues are represented by fixtures preserved in LibreOffice.
 
 ## Updating the inventory

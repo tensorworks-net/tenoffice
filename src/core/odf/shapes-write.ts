@@ -182,6 +182,19 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
     if (shown(text) && body.warp.preset !== 'textNoShape') target.out.warn('WordArt in some forms is written as plain text');
   }
   const boxy = preset === undefined ? !geometry : preset === 'rect' || preset === 'roundRect';
+  // An empty graphic placeholder carries its clip polygon on the frame. When it
+  // holds a picture, the caption belongs inside draw:image after the image data.
+  if (place.placeholder?.['presentation:class'] === 'graphic' && !depth) {
+    const clip = pictureClip(geometry, frame), { fill } = look;
+    if (clip && place.placeholder['presentation:placeholder'] === 'true' && !shown(text)) return frameOf(shape, target, place, styled, [clip]);
+    if ((clip || boxy) && fill?.type === 'image' && !fill.tile && !fill.stretch && !text?.blocks.some((block) => !isParagraph(block))) {
+      const [first, ...others] = writeImages(fill, target);
+      if (first) {
+        const image = xml(first.name, first.attributes, first.children, paragraphs());
+        return frameOf(shape, target, place, { ...styled, look: { ...look, fill: NOTHING }, more: imageStyle(fill, target) }, [image, ...others, clip]);
+      }
+    }
+  }
   // In text documents, a shape that is based on the style of frames has one for its text, in which styles hold and tables can be.
   // That one does not turn with the shape.
   const hasBlocks = Boolean(text?.blocks.some((block) => !isParagraph(block))), holds = Boolean(target.inText && shown(text) && (hasBlocks || (!frame.rotation && body?.fit?.type !== 'text' && target.holdsText?.(shape))));
@@ -299,6 +312,12 @@ function withEffectsOf({ effects }: Group, children: readonly Drawing[]): readon
 
 // ---- pictures ----
 
+function pictureClip(geometry: Shape['geometry'], { width, height }: Frame): XmlElement | undefined {
+  if (!geometry || !('custom' in geometry) || geometry.custom.paths.length !== 1 || width <= 0 || height <= 0) return undefined;
+  const path = resolveGeometry(geometry, width, height, shapePresets).paths[0]?.path;
+  return path?.length ? xml('loext:graphic-clip-poly', { 'svg:d': formatPath(path, HUNDREDTHS) }) : undefined;
+}
+
 function writeImages({ media, svg, url, extra }: ImageFill, { out }: OdfTarget): XmlElement[] {
   const others = extra?.startsWith('<draw:image ') ? parseKept(extra).map(({ attributes }) => attributes['xlink:href'] ?? '') : [], isPdf = (id: string): boolean => out.media.get(id)?.type === PDF;
   return [...others.filter(isPdf), svg, media, ...others.filter((id) => !isPdf(id))].flatMap((id) => {
@@ -326,11 +345,13 @@ function imageStyle({ crop, opacity, changes, media, svg }: ImageFill, { out }: 
 function writePicture(picture: Picture, target: OdfTarget, place: Place): XmlElement {
   const { image, media, geometry, id, name, frame = EMPTY } = picture, preset = geometry && 'preset' in geometry ? geometry.preset : undefined;
   // In another outline than a rectangle it is a shape filled with a picture.
-  if (geometry && preset !== 'rect' && !media) {
+  const clip = !media && place.placeholder?.['presentation:class'] === 'graphic' ? pictureClip(geometry, frame) : undefined;
+  if (geometry && preset !== 'rect' && !media && !clip) {
     const { type: _, image: __, media: ___, ...rest } = picture;
     return writeShape({ ...rest, type: 'shape', id, ...(name && { name }), fill: image }, target, place)!;
   }
   const { text: _, ...look } = plainLook(picture, target.theme), content = writeImages(image, target);
+  if (clip) content.push(clip);
   if (media) {
     const medium = media.media === undefined ? undefined : target.out.media.link(media.media, undefined, 'Media'), href = medium?.attributes['xlink:href'] ?? media.url;
     if (href) {

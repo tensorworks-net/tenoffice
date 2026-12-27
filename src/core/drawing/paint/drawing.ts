@@ -219,12 +219,22 @@ const overlaid = ({ fill, blend }: NonNullable<Effects['overlay']>, { paths }: R
     return item ? [{ type: 'group', items: [item], ...(blend && { blend }) } as const] : [];
   });
 
+// PowerPoint cuts holes between overlapping contours of one picture placeholder
+// path, whichever way round they run. Separate paths paint separately.
+export function isPictureClip(look: ShapeLook & Pick<Shape, 'placeholder'>): boolean {
+  return look.placeholder?.type === 'picture' && !!look.geometry && 'custom' in look.geometry;
+}
+
 function fillItems(look: ShapeLook, { paths }: ResolvedGeometry, { fill }: ResolvedLook, frame: Frame, box: Rect, environment: DrawingEnvironment): (Item | undefined)[] {
   if (!fill || fill.value.type === 'none') return [];
   const shared = fill.value.type === 'group' ? (look.fill === BACKGROUND ? environment.background : environment.group) : undefined;
   if (fill.value.type === 'group' && !shared) return [];
   return paths.filter((path) => path.fill !== 'none').map(({ path, fill: mode }) => {
-    const item = shared ? sharedFill(path, shared, frame, environment) : unturned(path, fill.value, frame, box, fill.environment);
+    let item = shared ? sharedFill(path, shared, frame, environment) : unturned(path, fill.value, frame, box, fill.environment);
+    if (isPictureClip(look)) {
+      if (item?.type === 'path') item = { ...item, rule: 'evenodd' };
+      else if (item?.type === 'group' && item.clip) item = { ...item, clipRule: 'evenodd' };
+    }
     return item && mode !== 'norm' ? shaded(item, path, mode) : item;
   });
 }
@@ -278,5 +288,6 @@ function pictureItem(image: ImageFill, look: ShapeLook, { paths }: ResolvedGeome
   const item = image.tile ? fillItem(rectPath(box), image, box, environment) : imageItem(image, box, environment);
   const { geometry } = look, plain = !geometry || ('preset' in geometry && geometry.preset === 'rect');
   if (!item || (plain && !image.stretch)) return item;
-  return { type: 'group', clip: paths.flatMap(({ path }) => path), items: [item] };
+  const masked = isPictureClip(look), painted = masked ? paths.filter(({ fill }) => fill !== 'none') : paths;
+  return { type: 'group', clip: painted.flatMap(({ path }) => path), ...(masked && painted.length === 1 && { clipRule: 'evenodd' }), items: [item] };
 }

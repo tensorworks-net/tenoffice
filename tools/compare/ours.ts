@@ -47,9 +47,19 @@ export async function layOut(opened: OpenedDocument, most: number, options: LayO
 // another is on Letter, but A4 that is not fitted to its pages: what is inside of its margins is made smaller, in whole percents
 // and once more so together with the scale of the sheet, to have room inside of the same margins on Letter. It begins at the margin of the short
 // sides and is in the middle between those of the long ones, where what is centered comes a little further (asked with 22
-// workbooks). And it does not print on the last sixth of an inch of a paper.
+// workbooks).
 const LETTER = { paper: 1, width: undefined, height: undefined } as const, THERE: ReadonlySet<number | undefined> = new Set([1, 5, 7, 11, 13]);
-const A4 = 9, SHORT = [595.3, 612] as const, LONG = [841.9, 792] as const, SPARE = 7, EDGE = 12;
+const A4 = 9, SHORT = [595.3, 612] as const, LONG = [841.9, 792] as const, SPARE = 7;
+// Printable edges of the lab printer in Excel 2021, in dots. In landscape the narrow
+// margin is at the top. Measured with centered and uncentered cells on all five papers.
+function printable(given: typeof USUAL_MARGINS, paper: number | undefined, landscape: boolean): typeof USUAL_MARGINS {
+  const metric = paper === 11 || paper === 13, narrow = paper === 7 ? 94 : 76, side = metric ? 94 : 96;
+  return {
+    ...given,
+    left: Math.max(given.left, (metric ? 102 : 104) * DOT), right: Math.max(given.right, (landscape ? side : narrow) * DOT),
+    top: Math.max(given.top, (landscape ? narrow : side) * DOT), bottom: Math.max(given.bottom, (landscape ? side : 96) * DOT),
+  };
+}
 // Excel 2021 keeps the A4 page breaks before scaling to Letter. Measured at both sides
 // of the last row with 90 combinations of heights and scales. The short side varies by
 // a few dots with the margins. Use the limit near one inch on either side.
@@ -57,8 +67,8 @@ const A4_SHORT = 4946 * DOT, A4_LONG = 7008 * DOT;
 type PaperBreaks = Map<string, { width: number; height: number; scale: number }>;
 const onItsPapers = (workbook: Workbook, paginateFor: PaperBreaks): Workbook => ({
   ...workbook, sheets: workbook.sheets.map((sheet) => {
-    const { page = {} } = sheet, { paper, landscape = false, margins: given = USUAL_MARGINS } = page, inside = (length: number): number => Math.max(EDGE, length);
-    const margins = { ...given, left: inside(given.left), right: inside(given.right), top: inside(given.top), bottom: inside(given.bottom) };
+    const { page = {} } = sheet, { paper, landscape = false, margins: given = USUAL_MARGINS } = page;
+    const margins = printable(given, paper, landscape);
     if (paper !== A4 || page.fitWidth !== undefined || page.fitHeight !== undefined) return { ...sheet, page: { ...page, ...(!THERE.has(paper) && LETTER), margins } };
     const { left, right, top, bottom } = margins, along = landscape ? left + right : top + bottom;
     paginateFor.set(sheet.id, {

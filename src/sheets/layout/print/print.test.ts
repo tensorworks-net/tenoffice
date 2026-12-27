@@ -32,6 +32,24 @@ test('repeated lines take their room on the pages after them', () => {
   expect([...breakAxis(axisOf(100, 10, []), 0, 9, 50, [], [0, 0])]).toEqual([{ from: 0, to: 4 }, { from: 5, to: 8, titles: [0, 0] }, { from: 9, to: 9, titles: [0, 0] }]);
 });
 
+test('Excel scales cell text about an origin eight printer dots below the top margin', () => {
+  // In Excel 2021 the top-aligned baseline in Calibri 11 is at dot 96 at 100% and dot 17 at 10%.
+  const line = (scale: number, printer: boolean) => {
+    const cells = { A1: { value: 'Ink', format: { align: { vertical: 'top' as const } } }, B1: 'Ink' };
+    const rows = { 1: { height: 24, custom: true } };
+    const [page] = print({ cells, rows, page: { scale } }, {}, printer ? { ...SCREEN, printer: 1 } : SCREEN);
+    return textsIn(page!.scene).map(({ y }) => y - MARGINS.top);
+  };
+  for (const printer of [true, false]) {
+    const full = line(1, printer), origin = printer ? 8 * (72 / 600) : 0;
+    expect(full).toHaveLength(2);
+    for (const scale of [0.1, 0.25, 0.5, 1.25]) {
+      const scaled = line(scale, printer);
+      for (const [i, height] of full.entries()) expect(scaled[i]).toBeCloseTo(origin + (height - origin) * scale, 1);
+    }
+  }
+});
+
 test('Excel reserves eight dots below a heavy bottom border on repeated titles only', () => {
   const names = [{ name: '_xlnm.Print_Titles', formula: 'Sheet1!$1:$2', sheet: 'sheet1' }];
   const dot = 72 / 600, height = 24, paper = { ...SCREEN, printer: 1 };

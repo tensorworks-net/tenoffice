@@ -4,7 +4,7 @@ import { flatten } from '../drawing/geometry/path.ts';
 import type { Connector, Drawing, Frame, Geometry, Group, ImageChange, ImageFill, MediaPlayback, ObjectFrame, Picture, Shape, TextBody, TextLevel } from '../drawing/model.ts';
 import { entryOf, setEntry } from '../entries.ts';
 import { isNowhere, pointBounds } from '../paint/bounds.ts';
-import type { PathData } from '../paint/scene.ts';
+import type { PathCommand, PathData } from '../paint/scene.ts';
 import { child, elements, isElement, serialize, textContent, xml, type XmlElement } from '../package/xml.ts';
 import type { Hyperlink } from '../text/properties.ts';
 import { readBorders, readPadding, toLine } from './borders.ts';
@@ -263,6 +263,26 @@ function readGroup(element: XmlElement, input: OdfInput): Group {
 
 const NONE = { type: 'none' } as const;
 
+// Impress gives each contour in hundredths of a millimeter from the frame's top left.
+// Even an empty picture placeholder has an outline, and the closing edges can be implicit.
+function graphicClip(element: XmlElement, frame: Frame): Geometry | undefined {
+  const data = child(element, 'loext:graphic-clip-poly')?.attributes['svg:d'];
+  if (!data) return undefined;
+  const path: PathCommand[] = [];
+  const close = (): void => {
+    if (path.length && path.at(-1)![0] !== 'Z') path.push(['Z']);
+  };
+  for (const command of parsePath(data)) {
+    if (command.some((value) => typeof value === 'number' && !Number.isFinite(value))) return undefined;
+    if (command[0] === 'M') close();
+    path.push(command);
+  }
+  if (path[0]?.[0] !== 'M' || !path.some(([letter]) => letter !== 'M' && letter !== 'Z')) return undefined;
+  close();
+  const units = (points: number): number => Math.round(points / HUNDREDTH);
+  return { custom: geometryOf(path, `0 0 ${units(frame.width)} ${units(frame.height)}`) };
+}
+
 function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undefined {
   const { attributes } = element, style = styleOf(element, input), inText = isTextFrame(element, input), graphic = inText ? frameGraphicOf(style, input) : graphicOf(style, input);
   const contents = [...elements(element)], box = contents.find(({ name }) => name === 'draw:text-box');
@@ -294,13 +314,14 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
   }
   // The usual fill and line of shapes are not for a picture that is not there.
   const bare = Object.keys(graphicOf(styleOf(element, { styles: input.styles }), input).attributes).length ? look : NO_LOOK;
-  if (!images.length) return contents.some(({ name }) => /^draw:(applet|floating-frame|plugin)$/.test(name)) ? { type: 'object', ...base, extra: keepDrawing(element, input) } : { type: 'shape', ...base, textBox: true, geometry: { preset: 'rect' }, ...bare };
+  const clip = graphicClip(element, frame);
+  if (!images.length) return contents.some(({ name }) => /^draw:(applet|floating-frame|plugin)$/.test(name)) ? { type: 'object', ...base, extra: keepDrawing(element, input) } : { type: 'shape', ...base, textBox: true, geometry: clip ?? { preset: 'rect' }, ...bare };
   const written = images.find((inner) => hasText(inner));
-  const picture: Picture = { type: 'picture', ...base, image: image ?? { type: 'image' }, ...(image?.media ? look : bare) };
+  const picture: Picture = { type: 'picture', ...base, image: image ?? { type: 'image' }, ...(clip && { geometry: clip }), ...(image?.media ? look : bare) };
   if (!written) return picture;
   // A picture with text on it: LibreOffice's shape filled with one.
   const shown = textOf(element, written, style, input);
-  return { type: 'shape', ...base, geometry: { preset: 'rect' }, fill: picture.image, ...(look.line && { line: look.line }), text: shown.text, body: bodyIn(element, shown.body, style, input), ...(shown.listStyle && { listStyle: shown.listStyle }) };
+  return { type: 'shape', ...base, geometry: clip ?? { preset: 'rect' }, fill: picture.image, ...(look.line && { line: look.line }), text: shown.text, body: bodyIn(element, shown.body, style, input), ...(shown.listStyle && { listStyle: shown.listStyle }) };
 }
 
 // Frames in text have borders, padding and a background where shapes have an outline and a fill.

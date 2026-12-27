@@ -124,10 +124,11 @@ export class PageWriter {
     const room = Object.fromEntries(Object.entries(body).filter(([key, value]) => !equal(value, entryOf(there.body as Record<string, unknown> | undefined, key)))) as TextBody;
     const { style, fill: _, line: __, effects: ___, body: ____, ...rest } = resolved, [fillHere, lineHere] = [own(fill, there.fill), own(line, there.line)];
     const shape: Shape = { ...rest, ...(style?.font && { style: { font: style.font } }), ...(fillHere && { fill: fillHere }), ...(lineHere && { line: lineHere }), ...(effects && !equal(effects, there.effects) && { effects }), body: room };
-    const className = CLASSES[type] ?? 'outline', shown = isEmpty || isEdge(type) || /title$/.test(className) ? className : 'outline';
+    const className = CLASSES[type] ?? 'outline', picture = className === 'graphic' && fill?.type === 'image' && !fill.tile && !fill.stretch;
+    const shown = isEmpty || picture || isEdge(type) || /title$/.test(className) ? className : 'outline';
     return writeDrawing(shape, this.target, {
       family: 'presentation', parent: parent.name, ...(!effects && there.effects && { style: { 'draw:shadow': 'hidden' } }),
-      attributes: at, placeholder: { 'presentation:class': sheet.notesMaster && type === 'body' ? 'notes' : vertical ? `vertical-${shown}` : shown, 'draw:page-number': type === 'slideImage' ? this.#options.number?.toString() : undefined, 'presentation:placeholder': isEmpty && !isEdge(type) && type !== 'slideImage' ? 'true' : undefined, ...(onSlide && { 'presentation:user-transformed': 'true' }) },
+      attributes: at, placeholder: { 'presentation:class': sheet.notesMaster && type === 'body' ? 'notes' : vertical ? `vertical-${shown}` : shown, 'draw:page-number': type === 'slideImage' ? this.#options.number?.toString() : undefined, 'presentation:placeholder': isEmpty && !picture && !isEdge(type) && type !== 'slideImage' ? 'true' : undefined, ...(onSlide && { 'presentation:user-transformed': 'true' }) },
     });
   }
 

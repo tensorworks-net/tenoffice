@@ -62,7 +62,7 @@ export function paintCells(
   const cells = new CellMatrix(geometry, all, { pixel, origin: options.origin }, (area) => viewOf(workbook, index, area, environment), ERRORS[errors]);
   const { rows, columns, view: { looks } } = cells;
   if (!rows.length || !columns.length) return [];
-  const texts = new CellTexts(cells, sheet.grid);
+  const texts = new CellTexts(cells, sheet.grid, environment.paper?.printer);
   const geometryAt = (sheet: number): SheetGeometry => geometryOf(workbook, workbook.sheets[sheet]!, environment.fonts);
   const images = environment.images ?? ((id: string) => sizeOf(entryOf(workbook.media, id)));
   const source = cellsOf(workbook, environment), behind: Item[] = [], above: Item[] = [], lines = new Lines(pixel);

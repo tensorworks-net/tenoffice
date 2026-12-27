@@ -6,6 +6,7 @@ import { expect, test, vi } from 'vitest';
 import { likeness, type Pixels, strangeness } from '../tools/compare/pictures.ts';
 import type { CorpusDocument } from '../tools/corpus/index.ts';
 import { type Result, scoreOf, verdictOf } from '../tools/compare/measure.ts';
+import { layOut } from '../tools/compare/ours.ts';
 import { wordsOfPdf } from '../tools/compare/pdf-words.ts';
 import { referenceName } from '../tools/compare/reference.ts';
 import { keep, previous, summary } from '../tools/compare/report.ts';
@@ -14,6 +15,7 @@ import { wordsOf } from '../tools/compare/scene-words.ts';
 import { compareWords, matchWords, type Word, withoutSymbols } from '../tools/compare/words.ts';
 import { toPdf } from '../src/core/paint/pdf.ts';
 import type { Page } from '../src/core/paint/scene.ts';
+import { textsIn, workbookOf } from '../src/sheets/layout/testing.ts';
 import { canvas, fonts } from '../tools/environment.ts';
 import { hasLabFonts } from '../tools/lab-fonts.ts';
 
@@ -23,6 +25,28 @@ test('a filename in the document is the one the reference program opened', () =>
     expect(referenceName('1f656711', 'rtf')).toBe('1f656711.rtf');
     vi.stubEnv('AGAINST', undefined);
     expect(referenceName('1f656711', 'rtf')).toBe('doc.rtf');
+  } finally { vi.unstubAllEnvs(); }
+});
+
+test.runIf(hasLabFonts)('only the Office comparison uses the Excel printer margins, which turn with the paper', async () => {
+  const at = async (paper: number, landscape: boolean, margin: number, centered = false) => {
+    const cells = { A1: { value: 'Ink', format: { align: { vertical: 'top' as const } } } };
+    const margins = { top: margin, left: margin, bottom: 18, right: 18, header: 0, footer: 0 };
+    const document = workbookOf({ cells, page: { paper, landscape, margins, centerVertically: centered } });
+    const [page] = await layOut({ app: 'sheets', format: 'xlsx', document, warnings: [] }, 1);
+    return textsIn(page!.scene)[0]!;
+  };
+  try {
+    vi.stubEnv('AGAINST', 'office');
+    for (const paper of [1, 5]) {
+      const portrait = await at(paper, false, 0), landscape = await at(paper, true, 0);
+      expect(portrait.y - landscape.y).toBeCloseTo(2.4);
+      expect((await at(paper, false, 18)).x - portrait.x).toBeCloseTo(5.52);
+      expect((await at(paper, true, 12, true)).y - (await at(paper, true, 7.2, true)).y).toBeCloseTo(1.44);
+    }
+    expect((await at(7, true, 0)).y - (await at(1, true, 0)).y).toBeCloseTo(2.16);
+    vi.stubEnv('AGAINST', undefined);
+    expect((await at(1, true, 18)).y - (await at(1, true, 0)).y).toBeCloseTo(18);
   } finally { vi.unstubAllEnvs(); }
 });
 

@@ -119,14 +119,14 @@ Further checks on 2026-12-26
 - Two editors reconnected after network loss and server restarts in Chromium, Firefox and WebKit. All three recovered the
   Word document, spreadsheet and presentation in `test/together.browser.ts`.
 
-On 2026-12-27 all 8,784 tests in 677 files passed on server2 with two workers and a 6 GB job limit.
+On 2026-12-27 all 8,795 tests in 677 files passed on server2 with two workers and a 6 GB job limit.
 Type checking and building declarations also passed.
 
-The [historical compatibility suite](interop.md) includes 8,970 paths and tests 19 specific error responses.
-The 8,951 readable inputs completed 14,283 save-and-reopen cycles.
-Its 568 specific cases passed 1,435 checks across import, saving and conversion. All 76 historical documents with
-Office 2021 PDF measurements matched the page count and size. The 27 runner tests and nine validator tests passed separately.
-The full run applied 15,384 independent checks to 5,359 Word, 2,518 Excel and 1,074 PowerPoint packages. The report
+The [historical compatibility suite](interop.md) includes 9,103 paths and tests 19 specific error responses.
+The 9,084 readable inputs completed 14,536 save-and-reopen cycles.
+Its 607 specific cases passed 1,539 checks across import, saving and conversion. All 76 historical documents with
+Office 2021 PDF measurements matched the page count and size. The 28 runner tests and nine validator tests passed separately.
+The full run applied 15,549 independent checks to 5,382 Word, 2,619 Excel and 1,083 PowerPoint packages. The report
 lists three findings that also occurred in the original packages and one empty stock chart verified against Excel 2021.
 There were no other findings.
 

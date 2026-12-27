@@ -180,6 +180,8 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [x] WordArt: all 40 warps, for fonts that come from files. Text along an arch, a circle or a button follows its paragraph's alignment. That of old files (VML
   and the binary drawings) fills its form with its letters, or with its lines and the room around the letters, as in Word's watermarks: without what the first line is higher than its font is large, and across a page in the middle by what is seen of it. Text that came from such
   WordArt (`fromWordArt`) has no insets where the file says nothing of them
+- [~] Word 2021 uses Arial for a missing face in old WordArt. Untrimmed runs of capitals use the requested
+  capital height even with substitute outlines (`tdf91687.doc`). Mixed-case runs keep the substitute's proportions.
 - [x] WordArt in a font that is only there as the browser has it, without outlines: letter by letter, each with the matrix that comes closest, those that are bent much in up
   to sixteen pieces. All 40 forms; 0.76 to 0.92 like the one from outlines, the least on rings. Letters that join (Arabic) stay together and are bent as a whole. Looked at in Chromium, Firefox and WebKit
 - [x] Equations (`a14:m`) in the line and by themselves, set by `core/math/` and shrunk with their text

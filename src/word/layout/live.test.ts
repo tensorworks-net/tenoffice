@@ -32,6 +32,18 @@ test('a box to tick has its other look too', () => {
   expect([checked, JSON.stringify(other).includes('"X"')]).toEqual([false, true]);
 });
 
+test('a legacy checkbox keeps its frame and toggles the thinner cross in a PDF', () => {
+  const strokes = (scene: Scene): number[] => scene.flatMap((item) =>
+    item.type === 'group' ? strokes(item.items) : item.type === 'path' && item.stroke ? [item.stroke.width] : []);
+  for (const checked of [true, false]) {
+    const [page] = show([form({ type: 'checkbox', default: checked })], { fields: true });
+    const [field] = fieldsIn(page!.scene);
+    expect(field!.checked).toBe(checked);
+    expect(strokes(page!.scene)).toEqual(checked ? [0.75, 0.5] : [0.75]);
+    expect(strokes(field!.other!)).toEqual(checked ? [0.75] : [0.75, 0.5]);
+  }
+});
+
 test('the older form fields too', () => {
   const [page] = show([form({ type: 'text', name: 'City', maxLength: 5 } as FormField, 'Rome'), form({ type: 'dropdown', entries: ['a', 'b'], selected: 1 } as FormField), form({ type: 'text', enabled: false } as FormField, 'x')], { fields: true });
   expect(fieldsIn(page!.scene)).toMatchObject([{ kind: 'text', name: 'City', value: 'Rome', longest: 5 }, { kind: 'choice', value: 'b', choices: [{ text: 'a' }, { text: 'b' }] }]);

@@ -34,6 +34,17 @@ test('Python tests can be located by their upstream test module', () => {
   assert.deepEqual(entry.planned, ['ods', 'xlsx']);
 });
 
+test('XML Spreadsheet inputs point back to Calc tests and run both export paths', () => {
+  const selected = command('--list', '--format', 'xml-excel2003', '--only', '/sc/qa/unit/data/xml/');
+  assert.equal(selected.status, 0, selected.stderr);
+  const files = selected.stdout.trimEnd().split('\n').map((line) => JSON.parse(line));
+  assert.equal(files.length, 17);
+  for (const f of files) {
+    assert.match(f.test, /\/sc\/qa\/unit\/subsequent_filters_test[234]?\.cxx#L\d+$/);
+    assert.deepEqual(f.planned, ['xml-excel2003', 'xlsx']);
+  }
+});
+
 test('the release command resolves attachment and QA links offline and refuses an empty selection', () => {
   const match = command('--list', '--attachments', '--only', 'attachment.cgi?id=162579');
   assert.equal(match.status, 0, match.stderr);

@@ -31,17 +31,18 @@ const required = new Set(readFileSync(new URL('./interop/calc-expected.txt', imp
 for (const file of required) assert.ok(calcFiles.has(file), 'Missing Calc function test ' + file);
 if (values.strict) {
   // An incomplete update of either TSV must not silently shrink the release run.
-  assert.equal(every.length, 8970, 'Review the document inventory for this revision');
+  assert.equal(every.length, 9103, 'Review the document inventory for this revision');
+  assert.equal(every.filter((f) => f.test?.includes('.cxx#')).length, 7641, 'Review the C++ regression sources');
   assert.equal(every.filter((f) => f.test?.includes('.py#')).length, 352, 'Review the Python regression sources');
   assert.equal(new Set([...matches.values()].flat()).size, 1166, 'Review the attachment index for this revision');
   assert.equal(office.size, 76, 'Review the Office measurements for this revision');
-  assert.equal(new Set(every.map((f) => f.sha256)).size, 8836, 'Check the number of distinct fixtures');
+  assert.equal(new Set(every.map((f) => f.sha256)).size, 8958, 'Check the number of distinct fixtures');
   assert.equal(calcFiles.size, 520, 'Review the Calc function inventory');
   assert.equal(required.size, 295, 'Review the required Calc results');
-  assert.equal(cases.size, 567, 'Check for missing regression files');
-  assert.equal([...cases.values()].flat().length, 568, 'Check for missing regression cases');
+  assert.equal(cases.size, 606, 'Check for missing regression files');
+  assert.equal([...cases.values()].flat().length, 607, 'Check for missing regression cases');
   assert.equal(rejections.size, 19, 'Review the expected errors');
-  assert.equal(every.reduce((n, f) => n + (rejections.has(f.file) ? 0 : targets(f).length), 0), 14283, 'Review the planned saves');
+  assert.equal(every.reduce((n, f) => n + (rejections.has(f.file) ? 0 : targets(f).length), 0), 14536, 'Review the planned saves');
   const indexed = new Map(every.map((item) => [item.file, item.issues]));
   for (const [file, origin] of origins) assert.deepEqual(indexed.get(file), origin.issues, 'Review the source commits for ' + file);
 }

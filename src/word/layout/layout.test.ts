@@ -160,7 +160,19 @@ test('the box of a form is as large as the letters, and makes the line no higher
   const layout = lay(wordDocument([paragraph([run('a'), embedded(box), run('old'), embedded({ type: 'fieldEnd' } as never), run('b')]), paragraph('c')]));
   expect(bodiesOf(layout)).toEqual([['10,10 a#b', '10,20 c']]);
   const { layout: { lines: [line] } } = layout.pages[0]!.bands[0]!.columns[0]!.blocks[0] as ParagraphFragment;
-  expect(line!.fragments.map(({ x }) => x)).toEqual([0, 5, 18, 18, 18]);
+  expect(line!.fragments.map(({ x }) => x)).toEqual([0, 5, 15, 15, 15]);
+});
+
+test('a checkbox follows the font metrics at its own size, including the line gap', () => {
+  // Arial at 12 points in Word 2021, for a form field in a run of 10 points.
+  const fonts = fixedFonts(), metrics: Fonts['metrics'] = (font) => ({ ...fonts.metrics(font),
+    ascent: 0.9053 * font.size, descent: 0.2119 * font.size, lineGap: 0.0327 * font.size });
+  const field: FieldStart = { type: 'fieldStart', instruction: 'FORMCHECKBOX', form: { type: 'checkbox', size: 12 } };
+  const layout = lay(wordDocument([paragraph([embedded(field), embedded({ type: 'fieldEnd' }), run('X')])]), { fonts: { ...fonts, metrics } });
+  const { layout: { lines: [line] } } = layout.pages[0]!.bands[0]!.columns[0]!.blocks[0] as ParagraphFragment;
+  expect(line!.fragments.at(-1)!.x).toBeCloseTo(13.8, 2);
+  expect(line!.height).toBeCloseTo(13.8, 2);
+  expect(line!.baseline).toBeCloseTo(11.26, 2);
 });
 
 test('a list of a form shows the entry that was chosen, or else the first one meant', () => {

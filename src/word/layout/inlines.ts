@@ -2,11 +2,15 @@
 // fields with what they say on this page, and nothing of what is hidden, or deleted when the final text is wanted.
 import type { Rgba } from '../../core/color.ts';
 import { entryOf } from '../../core/entries.ts';
+import type { Fonts } from '../../core/fonts/fonts.ts';
 import type { EquationsSet } from '../../core/math/in-text.ts';
 import { equationLetters } from '../../core/math/letters.ts';
+import { pathBounds } from '../../core/paint/bounds.ts';
 import type { PageEnvironment } from '../../core/paint/pages.ts';
-import { rectPath, solid, type PathData } from '../../core/paint/scene.ts';
+import { rectPath, solid, type GroupItem, type PathItem } from '../../core/paint/scene.ts';
 import type { LayoutInline, TextStyle } from '../../core/text/layout.ts';
+import { fontExtent } from '../../core/text/layout/height.ts';
+import { settingOf } from '../../core/text/layout/setting.ts';
 import type { CharacterProps, Revision, TabStop } from '../../core/text/properties.ts';
 import { inlineLength, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
 import { fieldName, linkOf } from '../fields/instruction.ts';
@@ -23,7 +27,7 @@ export type Markup = 'all' | 'simple' | 'final' | 'original';
 export interface InlineContext {
   readonly markup: Markup;
   readonly fieldCodes: boolean;
-  readonly environment: Pick<PageEnvironment, 'now' | 'fileName'>;
+  readonly environment: Pick<PageEnvironment, 'now' | 'fileName' | 'fonts'>;
   readonly inCell?: boolean;               // of a table, where breaks of pages and columns are nothing: they do not even end a line
   style(props: CharacterProps, paragraph: number): { readonly style: TextStyle; readonly hidden: boolean };
   readonly ownNumber?: string;             // of the note this text is in
@@ -77,7 +81,7 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
       if (embed.type === 'fieldStart' && embed.form?.type === 'checkbox' && !hidden && !context.fieldCodes) {
         open.push({ replaced: true, link: leads });
         covered++;
-        inlines.push(tickBox(embed, embed.form, style));
+        inlines.push(tickBox(embed, embed.form, style, context.environment.fonts));
         continue;
       }
       if (embed.type === 'fieldStart') {
@@ -160,16 +164,27 @@ const RANK: Readonly<Record<Dependence, number>> = { nothing: 0, page: 1, totals
 
 export const chosen = ({ selected, default: initial, entries = [] }: FormField): string => entries[selected ?? (typeof initial === 'number' ? initial : 0)] ?? '';
 
-// The box of a form, as large as the letters or as the field says, and with some room at both sides. It is not a letter of
-// a font, and does not make its line higher: so Word's own pictures show it (LegacyForms.docx, 0935-docx.docx).
-const BESIDE = 0.15, HIGH = 0.75;          // of its size: the room, and how high the line has to be for it
-export const tickOf = ({ checked, default: initial }: FormField): string => (checked ?? initial === true ? '\u2612' : '\u2610');
-function tickBox(embed: FieldStart, form: FormField, style: TextStyle): LayoutInline {
-  const tick = tickOf(form), size = form.size ?? style.size, left = BESIDE * size, right = left + size, top = (HIGH - 1) * size, bottom = HIGH * size;
-  const cross: PathData = [['M', left, top], ['L', right, bottom], ['M', right, top], ['L', left, bottom]];
-  const path: PathData = [...rectPath({ x: left, y: top, width: size, height: size }), ...(tick === '\u2612' ? cross : [])];
-  return { embed, style, width: right + left, ascent: HIGH * size, descent: 0,
-    scene: [{ type: 'group', items: [{ type: 'path', path, stroke: { paint: style.fill, width: 0.75 } }], tag: { role: 'Figure', alt: tick } }] };
+// A legacy checkbox fills one square of the font's line height, with a fixed inset on all sides. Word 2021,
+// measured in four fonts at 6 to 72 points including explicit sizes different from the run (tdf165315).
+const INSET = 1.125, BORDER = 0.75, CROSS = 0.5;
+const ticked = ({ checked, default: initial }: FormField): boolean => checked ?? initial === true;
+export const tickOf = (form: FormField): string => (ticked(form) ? '\u2612' : '\u2610');
+function tickBox(embed: FieldStart, form: FormField, style: TextStyle, fonts: Fonts): LayoutInline {
+  const { font } = settingOf(style), { ascent, descent } = fontExtent(fonts.metrics(form.size ? { ...font, size: form.size } : font));
+  const width = ascent + descent, inset = Math.min(INSET, width / 2), side = width - 2 * inset;
+  const frame: PathItem = { type: 'path', path: rectPath({ x: inset, y: inset, width: side, height: side }), stroke: { paint: style.fill, width: BORDER, join: 'round' } };
+  return { embed, style, width, ascent, descent, scene: [drawnBox(frame, ticked(form))] };
+}
+
+// The same two appearances when filled in, in a PDF.
+export function drawnBox(frame: PathItem, checked: boolean): GroupItem {
+  const items = [frame];
+  if (checked && frame.stroke) {
+    const { x, y, width, height } = pathBounds(frame.path), more = (BORDER - CROSS) / 2;
+    const left = x - more, right = x + width + more, top = y - more, bottom = y + height + more;
+    items.push({ type: 'path', path: [['M', left, top], ['L', right, bottom], ['M', right, top], ['L', left, bottom]], stroke: { paint: frame.stroke.paint, width: CROSS } });
+  }
+  return { type: 'group', items, tag: { role: 'Figure', alt: checked ? '\u2612' : '\u2610' } };
 }
 
 // ---- links ----

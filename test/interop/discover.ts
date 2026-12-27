@@ -42,7 +42,9 @@ async function locations(roots: string[], extension: string): Promise<Link[]> {
   const links: Link[] = [];
   let count = 0;
   for (const path of paths.split('\n').filter((p) => p.endsWith(extension))) {
-    const tests = await cached<Link[]>('links-' + path.replaceAll('/', '_'), async () => {
+    // Earlier scans omitted the XML Spreadsheet 2003 filter tests.
+    const key = path.startsWith('sc/qa/unit/') ? 'links-xml-' : 'links-';
+    const tests = await cached<Link[]>(key + path.replaceAll('/', '_'), async () => {
       const code = await (await get('https://raw.githubusercontent.com/LibreOffice/core/' + revision + '/' + path)).text();
       await wait(200);
       return mentions(path, code);
@@ -55,9 +57,10 @@ async function locations(roots: string[], extension: string): Promise<Link[]> {
 }
 
 const python = await cached('qa-python', () => locations(['sw/qa', 'sc/qa', 'sd/qa'], '.py'));
-const cpp = await cached('qa-complete', () => locations([
+const cpp = await cached('qa-expanded', () => locations([
   'sw/qa', 'sd/qa/unit', 'sc/qa/unit', 'chart2/qa/extras', 'oox/qa/unit', 'xmloff/qa/unit', 'svx/qa/unit',
   'vcl/qa/cppunit/pdfexport', 'sd/qa/filter/eppt',
+  'sc/qa/extras', 'sc/qa/perf', 'desktop/qa', 'filter/qa/unit', 'sfx2/qa/cppunit', 'libreofficekit/qa/unit',
 ], '.cxx'));
 
 function mentions(path: string, code: string): Link[] {
@@ -74,6 +77,10 @@ function mentions(path: string, code: string): Link[] {
     }
     if (/^(?:CPPUNIT_TEST_FIXTURE|DECLARE_\w+_TEST|void )/.test(line)) test = line.match(/(?:tdf|fdo|bnc|ooo)\d{4,6}/i)?.[0]?.toLowerCase() ?? null;
     for (const match of line.matchAll(/"([^"\n]+\.(?:do[ct][xm]?|rtf|xl[st][xmb]?|p(?:pt|ot|ps)[xm]?|o[dt][stp]|fod[stp]|csv|slk|dif))"/ig)) links.push([path, i + 1, basename(match[1]!), test]);
+    // A bare "sheet1.xml" can be an internal part. Limit XML matches to
+    // Calc's explicit path for single-file workbooks.
+    if (path.startsWith('sc/qa/unit/')) for (const match of line.matchAll(/"xml\/([^"/\n]+\.xml)"/ig))
+      links.push([path, i + 1, match[1]!, test]);
     if (/^\}/.test(line)) test = null;
   }
   return links;
@@ -111,7 +118,7 @@ for (const { file, name, sha256, app, format, flags } of candidates) {
 }
 
 const numbers = [...new Set(rows.flatMap(({ ids }) => ids.filter((id) => /^(tdf|fdo)#/.test(id)).map((id) => Number(id.slice(4)))))].sort((a, b) => a - b);
-const facts = await cached<Bug[]>('bugs', async () => {
+const facts = await cached<Bug[]>('bugs-expanded', async () => {
   const bugs: Bug[] = [];
   for (let i = 0; i < numbers.length; i += 120) {
     const response = await get('https://bugs.documentfoundation.org/rest/bug?id=' + numbers.slice(i, i + 120).join(',') +

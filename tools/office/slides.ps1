@@ -19,6 +19,21 @@ function Test-PowerPointDeck($deck, $case) {
       if ($joint.EndConnectedShape.Name -ne 'Box 3' -or $joint.EndConnectionSite -ne 2) { throw 'Wrong end site' }
     }
   }
+  if ($case.name -eq 'picture-clips') {
+    Add-Type -AssemblyName System.Drawing
+    foreach ($slide in $deck.Slides) {
+      $shape = $slide.Shapes.Item(1)
+      if ($shape.Type -ne 14) { throw 'Lost picture placeholder' }
+      if ($slide.SlideIndex -eq 2 -and $shape.TextFrame.TextRange.Text -ne 'A caption') { throw 'Lost picture caption' }
+      $image = Join-Path $dir.FullName 'clip.bmp'
+      $slide.Export($image, 'BMP', 960, 540)
+      $bitmap = [System.Drawing.Bitmap]::FromFile($image)
+      try {
+        if ($bitmap.GetPixel(60, 200).Name -ne 'ffdd0000') { throw 'Missing red picture area' }
+        if ($bitmap.GetPixel(220, 200).Name -ne 'ffffffff') { throw 'The picture covered the cutout' }
+      } finally { $bitmap.Dispose() }
+    }
+  }
   if ($case.name -eq 'fields') {
     $text = $deck.Slides.Item(1).Shapes.Item(1).TextFrame.TextRange.Text
     if ($text -ne 'Overview/2/Editor/Deck.odp') { throw "Wrong field values ($text)" }

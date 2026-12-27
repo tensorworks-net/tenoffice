@@ -155,6 +155,9 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Slides, notes, masters and the arrangements of placeholders on them ↔ our masters and layouts; sizes, backgrounds, hidden slides, names
 - [x] Impress numbered layouts use the type after `T`. A slide with a notes layout uses a blank PowerPoint layout.
 - [x] Placeholders take their text's look from the master's styles, level by level; what a placeholder says itself is only what differs
+- [x] A picture placeholder can carry an editable caption inside `draw:image`. Its picture stays on the slide when the caption is cleared.
+- [~] Picture placeholders retain the clip outline (`loext:graphic-clip-poly`) even before a picture is inserted. One custom path can hold several contours.
+  Multiple independent DrawingML paths still use the general shape fallback on export to OpenDocument.
 - [x] Headers, footers, dates and numbers, on the master and by slide; those with a look or a place of their own on a slide keep both
 - [~] Dates have the formats that LibreOffice knows for them, in the language of their text
 - [x] Transitions, with those of PowerPoint that LibreOffice has names for, and times: where a page only says fast or slow, or nothing, as many seconds as LibreOffice takes for that

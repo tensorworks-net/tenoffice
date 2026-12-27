@@ -10,7 +10,7 @@ import { LINE_BREAK, plainText, textLength, type RichText } from '../../core/tex
 import { CHECKED, UNCHECKED } from '../defaults.ts';
 import type { Comment, ControlStart, ControlSymbol, FieldStart, FormField, WordDocument } from '../model.ts';
 import { textBetween } from '../fields/survey.ts';
-import { authorColor, chosen } from './inlines.ts';
+import { authorColor, chosen, drawnBox } from './inlines.ts';
 import type { WordLayout } from './layout.ts';
 import { commentAnchors, commentRects } from './hits.ts';
 import { type PlacedRects, selectionRects } from './positions.ts';
@@ -59,7 +59,7 @@ function placesOf(layout: WordLayout): [number, FieldPlace][] {
     const field = said.name ? said : { ...said, name: `${ASKED[said.kind]} ${++unnamed}` };
     const place = placed[0], rects = onPage(place), bounds = around(rects), isOne = rects.every(({ y }) => Math.abs(y - rects[0]!.y) < 1);
     const right = field.kind === 'text' || field.kind === 'choice' ? { reach: Math.min(bounds.x + ROOM, layout.pages[place.page]!.width - MARGIN) } : {};
-    found.push([place.page, { field: { ...field, bounds, ...(!isOne && { lines: true }) }, ...(isOne && right), ...(field.kind === 'checkbox' && { other: (items) => turned(items, field.checked === true, bounds, symbols) }) }]);
+    found.push([place.page, { field: { ...field, bounds, ...(!isOne && { lines: true }) }, ...(isOne && right), ...(field.kind === 'checkbox' && { other: (items) => turned(items, field.checked === true, symbols) }) }]);
   };
   for (const { path, text } of textsIn(document.body, ['body'])) {
     for (const { start, end, embed } of markersIn(text).pairs) {
@@ -102,13 +102,14 @@ function formField(form: FormField, text: RichText, from: number, to: number): U
 }
 
 // A box is a letter, of which there are two, or it is drawn, with a cross in it.
-function turned(items: Scene, isChecked: boolean, bounds: Rect, symbols?: Symbols): Scene {
+function turned(items: Scene, isChecked: boolean, symbols?: Symbols): Scene {
   const other = symbols?.[isChecked ? 'unchecked' : 'checked'];
   return items.map((item): Item => {
-    if (item.type === 'group') return { ...item, items: turned(item.items, isChecked, bounds, symbols) };
+    if (item.type === 'group') {
+      if (!symbols && item.tag?.role === 'Figure' && item.items[0]?.type === 'path') return { ...item, ...drawnBox(item.items[0], !isChecked) };
+      return { ...item, items: turned(item.items, isChecked, symbols) };
+    }
     if (item.type === 'text' && other && item.text.trim()) return { ...item, text: other.text, font: { ...item.font, family: other.font ?? item.font.family } };
-    if (item.type !== 'path') return item;
-    const box = item.path.slice(0, 5), [, [, right, top] = ['L', 0, 0], [, , bottom] = ['L', 0, 0], [, left] = ['L', 0, 0]] = box as unknown as [string, number, number][];
-    return { ...item, path: isChecked ? box : [...box, ['M', left, top], ['L', right, bottom], ['M', right, top], ['L', left, bottom]] } as Item;
+    return item;
   });
 }

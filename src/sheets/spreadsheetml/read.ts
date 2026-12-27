@@ -7,6 +7,7 @@ import type { Hyperlink } from '../../core/text/properties.ts';
 import { isRichText, richText } from '../../core/text/text.ts';
 import { createSheet, createWorkbook } from '../create.ts';
 import { toSerial } from '../formula/dates.ts';
+import { malformed } from '../formula/readable.ts';
 import { fromR1C1 } from '../formula/rewrite.ts';
 import { type CellRange, GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type {
@@ -250,6 +251,12 @@ class SheetReader {
     const formula =
         source === undefined ? undefined : readFormula(fromR1C1(source.replace(/^(?:of:|msoxl:)?=/, ''), { row, column })),
       array = area === undefined ? undefined : rangesOfR1C1(area, { row, column });
+    // rhbz#1390776. Excel 2021 keeps cached numeric, date, Boolean and error
+    // values for a broken formula. A formula's text cache is discarded.
+    if (formula && malformed(formula)) {
+      this.#options.onWarning?.({ message: 'Excel ignores this malformed SpreadsheetML formula', where: cellName(row, column) });
+      return value !== undefined && typeof value !== 'string' && !isRichText(value) ? { value } : {};
+    }
     return {
       ...(value !== undefined && { value }),
       ...(formula !== undefined && formula !== '' && { formula }),

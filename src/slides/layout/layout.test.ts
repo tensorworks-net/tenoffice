@@ -275,6 +275,24 @@ test('a table is laid out once, however many of its cells are asked for', () => 
   expect(measured).toBeLessThan(first * 1.2);
 });
 
+test('a picture placeholder has holes where its contours overlap and where a path has no fill', () => {
+  const path = { width: 200, height: 100, commands: [
+    ['moveTo', 0, 0], ['lineTo', 100, 0], ['lineTo', 100, 100], ['lineTo', 0, 100], ['close'],
+    ['moveTo', 50, 0], ['lineTo', 150, 0], ['lineTo', 150, 100], ['lineTo', 50, 100], ['close'],
+  ] } as const;
+  const bare = { width: 200, height: 100, fill: 'none', commands: [['moveTo', 160, 0], ['lineTo', 200, 0], ['lineTo', 200, 100], ['lineTo', 160, 100], ['close']] } as const;
+  const holder = box('2', { placeholder: { type: 'picture', index: 13 }, fill: red, geometry: { custom: { paths: [path, bare] } } });
+  const sheet = sheetWith(holder);
+  for (const prompts of [false, true]) {
+    const hit = (x: number) => hitTest(sheet, x, 150, environment, { prompts })?.part;
+    expect([125, 175, 225, 275].map(hit)).toEqual(['inside', undefined, 'inside', undefined]);
+  }
+  expect([...items(paint(withShapes(holder)))].some((item) => item.type === 'path' && item.rule === 'evenodd')).toBe(true);
+  const picture = { ...holder, type: 'picture', image: { type: 'image', media: 'Red' } } as const;
+  const clip = [...items(paint(withShapes(picture)))].find((item) => item.type === 'group' && item.clipRule === 'evenodd');
+  expect(clip?.type === 'group' && clip.clip).toHaveLength(path.commands.length);
+});
+
 test('a place for something is hit anywhere by those who see it', () => {
   const empty = box('2', { placeholder: { type: 'body', index: 1 } });
   expect(hits(200, 150, empty)).toBeUndefined();

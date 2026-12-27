@@ -102,6 +102,14 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
   pages where the titles repeat. Checked the position at 35%, 60% and 100% and both sides of a page
   break in Excel 2021. In `ApprovedStandardsandMetrics.XLS`, 99.95% of words are on the right line,
   up from 43.50% over 20 pages.
+- [x] The inset for horizontal cell text starts eight printer dots below the margin, even at small scales.
+  Checked the baseline at 13 zooms in Excel 2021. At 10% in `0226-xlsx.xlsx`, 99.99% of 11,436 words now
+  match their reference lines. In rows with mixed font sizes Excel can use one baseline for all
+  bottom-aligned cells, while we still position each independently.
+- [x] The Office comparison uses the printable margins of the lab printer in both orientations. In Letter
+  landscape, Excel 2021 used 9.12 pt at the top and 12.48 pt on the left when asked for zero. This
+  accounts for the vertical position of the centered floor plan in `6th floorplan 10.04.xlsx`. Measured
+  on Letter, Legal, Executive, A5 and B5. The metric paper limits are approximate within two printer dots.
 - [x] Measure the print extent of sideways shapes from their turned box before adding outline and shadow.
   In `tdf135828_Shape_Rect.xlsx` the 77° arrow now includes the tip in column D, as in the Excel 2021 PDF.
 - [x] In right-to-left sheets Excel determines how far the text reaches before mirroring a page. Checked across

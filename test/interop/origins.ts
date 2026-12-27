@@ -47,5 +47,7 @@ export function collection(file: string): string | undefined {
   if (file.startsWith('libreoffice/sd/qa/unit/data/TextFittingComparisonWithMSO_')) return 'Impress and PowerPoint text fitting';
   if (file.startsWith('openoffice-org/assets/sc/testdocs/')) return 'Apache Calc test documents';
   if (file.startsWith('openoffice/main/writerfilter/qa/documents/')) return 'Apache Writer filter';
+  if (file.startsWith('openoffice/main/writerfilter/qa/complex/ooxml/testdocuments/')) return 'Apache Writer OOXML load tests';
+  if (file.startsWith('openoffice/main/sw/qa/complex/writer/testdocuments/')) return 'Apache Writer load and save tests';
   return undefined;
 }

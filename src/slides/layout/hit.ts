@@ -2,10 +2,10 @@
 // only near its line or on its text, and shapes in front hide those behind.
 import type { Path } from '../../core/document/op.ts';
 import type { DiagramFrame, Drawing, TableFrame } from '../../core/drawing/model.ts';
-import { flatten, type Polyline } from '../../core/drawing/geometry/path.ts';
+import { flatten, isInside, type Polyline } from '../../core/drawing/geometry/path.ts';
 import { resolveGeometry } from '../../core/drawing/geometry/shape.ts';
 import { frameMatrix } from '../../core/drawing/geometry/transform.ts';
-import { asGroup } from '../../core/drawing/paint/drawing.ts';
+import { asGroup, isPictureClip } from '../../core/drawing/paint/drawing.ts';
 import { resolveLook } from '../../core/drawing/paint/look.ts';
 import { invertMatrix, transformPoint } from '../../core/paint/scene.ts';
 import { textLength } from '../../core/text/text.ts';
@@ -64,14 +64,17 @@ function partAt(place: TextPlace, x: number, y: number, sheet: Sheet, environmen
   if (drawing.type === 'table') return inBox ? 'inside' : undefined;
   if (drawing.type !== 'shape' && drawing.type !== 'picture') return inBox ? 'inside' : undefined;
 
-  if (prompts && inBox && isEmptyPlaceholder(drawing)) return drawing.text ? 'text' : 'inside';
   const resolved = place.shown ? drawing : resolveDrawing(drawing, sheet), own = environmentFor(sheet, environment);
-  if (resolved.type === 'shape' && resolved.text && (textLength(resolved.text) > 1 || resolved.textBox || resolved.placeholder) && onText(place, x, y, sheet, environment)) return 'text';
+  const clipped = isPictureClip(resolved), prompt = prompts && inBox && isEmptyPlaceholder(drawing);
+  if (prompt && !clipped) return drawing.text ? 'text' : 'inside';
+  if (resolved.type === 'shape' && resolved.text && (textLength(resolved.text) > 1 || (!clipped && (resolved.textBox || resolved.placeholder))) && onText(place, x, y, sheet, environment)) return 'text';
   if (!inBox) return undefined;
   const { paths } = resolveGeometry(resolved.geometry, width, height, environment.presets), lines = paths.map(({ path, fill }) => ({ outline: flatten(path, 0.5), filled: fill !== 'none' }));
+  const inside = () => lines.some(({ filled, outline }) => filled && isInside(outline, [u, v], clipped ? 'evenodd' : 'nonzero'));
+  if (prompt && inside()) return drawing.text ? 'text' : 'inside';
   if (lines.some(({ outline }) => outline.some((line) => distanceTo(line, u, v) <= tolerance))) return 'outline';
   const { fill } = resolveLook(resolved, own), filled = resolved.type === 'picture' || (fill !== undefined && fill.value.type !== 'none');
-  return filled && lines.some((path) => path.filled && isInside(path.outline, u, v)) ? 'inside' : undefined;
+  return filled && inside() ? 'inside' : undefined;
 }
 
 // On the room for the text, as high as its lines are.
@@ -104,15 +107,4 @@ function distanceTo(line: Polyline, x: number, y: number): number {
     nearest = Math.min(nearest, Math.hypot(ax + t * dx - x, ay + t * dy - y));
   }
   return nearest;
-}
-
-// By how often the outline goes around the point. An open one is closed for this, as it is when filled.
-function isInside(lines: readonly Polyline[], x: number, y: number): boolean {
-  let winding = 0;
-  for (const { points } of lines) {
-    for (const [ax, ay, bx, by] of sides({ points, closed: true })) {
-      if ((ay <= y) !== (by <= y) && (x - ax) * (by - ay) < (y - ay) * (bx - ax) === by > ay) winding += by > ay ? 1 : -1;
-    }
-  }
-  return winding !== 0;
 }

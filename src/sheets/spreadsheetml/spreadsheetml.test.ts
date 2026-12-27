@@ -45,6 +45,37 @@ describe('reading', () => {
     ).toEqual({ value: 3, formula: 'SUM(B1:B2)*$A$1' });
   });
 
+  test('an incomplete R1C1 sum keeps the cached answer as in Excel 2021 (rhbz#1390776)', () => {
+    const warnings: string[] = [];
+    const table = '<Row ss:Index="28"><Cell ss:Formula="=sum(R[-10]C:R[-5]C"><Data ss:Type="Number">10</Data></Cell></Row>';
+    const book = readSpreadsheetml(`<Workbook ${NAMESPACES}><Worksheet ss:Name="S"><Table>${table}</Table></Worksheet></Workbook>`,
+      { onWarning: ({ where, message }) => warnings.push(where + ' ' + message) });
+    expect(warnings).toEqual(['A28 Excel ignores this malformed SpreadsheetML formula']);
+    for (const source of [book, again(book)]) expect(source.sheets[0]!.grid.cell(27, 0)).toEqual({ value: 10 });
+  });
+
+  test('invalid formulas lose their array ranges and text caches while dates, errors and Booleans remain', () => {
+    const table = '<Row>' + [
+      ['1+', 'Boolean', '1'], ['COUNTIF(1,2)', 'DateTime', '2021-07-27T00:00:00'],
+      ['SUM(1))', 'Error', '#N/A'], ['SUM(', 'String', 'prior'],
+    ].map(([f, type, value]) => `<Cell ss:Formula="=${f}" ss:ArrayRange="RC"><Data ss:Type="${type}">${value}</Data></Cell>`).join('') + '</Row>';
+    const { grid } = bookOf(table).sheets[0]!;
+    expect(grid.cell(0, 0)).toEqual({ value: true });
+    expect(grid.cell(0, 1)).toEqual({ value: 44404 });
+    expect(grid.cell(0, 2)).toEqual({ value: { error: '#N/A' } });
+    expect(grid.cell(0, 3)?.value).toBeUndefined();
+    expect(grid.cell(0, 3)?.formula).toBeUndefined();
+    expect(grid.cell(0, 3)?.array).toBeUndefined();
+  });
+
+  test('quoted parentheses, missing arguments, unknown calls, spill and percent operators survive', () => {
+    const formulas = ['LEN("xyz))")', '"("', 'SUM(2,,3)', 'foo(R1C1)', '10%', 'RC[-1]#', 'COUNTIF(R1C1,2)'];
+    const book = bookOf('<Row>' + formulas.map((f) => '<Cell ss:Formula="=' + f.replaceAll('"', '&quot;') + '"/>').join('') + '</Row>');
+    expect([...book.sheets[0]!.grid.cells()].map(([, , cell]) => cell.formula)).toEqual([
+      'LEN("xyz))")', '"("', 'SUM(2,,3)', 'foo($A$1)', '10%', 'E1#', 'COUNTIF($A$1,2)',
+    ]);
+  });
+
   test('dates are numbers', () => {
     const { grid } = bookOf(
       '<Row><Cell><Data ss:Type="DateTime">2024-01-31T12:00:00.000</Data></Cell><Cell><Data ss:Type="DateTime">1899-12-31T06:00:00.000</Data></Cell></Row>',

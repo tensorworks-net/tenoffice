@@ -42,6 +42,8 @@ of PowerPoint's positions at 96 dpi.
 - [x] A shape is painted once and again only when it, or what it takes its looks from, has changed
 - [x] Fields: slide number, date and time in PowerPoint's thirteen ways and the text's own language. Without a `now` the text in the file shows
 - [x] Empty placeholders: their prompts only for those who edit (`prompts`), their fill and line for everyone
+- [x] A picture placeholder's custom outline leaves holes where two contours of a path overlap. Clicks pass through those holes
+  and the interiors of paths with no fill, also in the editor. Verified on generated slides with PowerPoint 2021 before and after saving.
 - [x] PowerPoint 2021 stretches justified lines up to a manual break, centers a single word there and a single
   letter on a distributed line, and leaves lines without wrapping alone. Both vertical justification modes put
   text at the bottom in shapes and table cells. Checked in three generated presentations.

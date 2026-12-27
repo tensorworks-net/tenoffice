@@ -4,7 +4,7 @@ import { type Item, type Rect, rectPath, type Scene } from '../../core/paint/sce
 import type { CellRange, Grid } from '../grid.ts';
 import type { CellMatrix } from './matrix.ts';
 import { type PlacedText, placeText } from './place.ts';
-import { PIXEL } from './sizes.ts';
+import { OUTER_LINE, PIXEL, PRINTED_AT } from './sizes.ts';
 import type { CellView } from './view.ts';
 
 const FARTHEST = 64;                       // cells to look at for text that comes from beside the area
@@ -15,11 +15,15 @@ export class CellTexts {
   readonly scene: Item[] = [];
   readonly #cells: CellMatrix;
   readonly #grid: Grid;
+  readonly #down: number;
   readonly #crossed = new Set<number>();   // edges between columns that have text over them
 
-  constructor(cells: CellMatrix, grid: Grid) {
+  constructor(cells: CellMatrix, grid: Grid, printer = 1) {
     this.#cells = cells;
     this.#grid = grid;
+    // Excel scales horizontal text from the inside of the grid line, eight printer dots from
+    // the margin. The inset from the grid's origin is in the line at 100% and stays fixed.
+    this.#down = (OUTER_LINE - PRINTED_AT.y) * (1 / printer - 1);
   }
 
   // Whether text goes over the edge on the left of a cell.
@@ -73,6 +77,7 @@ export class CellTexts {
   }
 
   draw(r: number, cell: CellView, box: Rect, merge?: CellRange): void {
+    if (this.#down && cell.look.rotation === 0) box = { ...box, y: box.y + this.#down };
     const { row, column, look } = cell, { looks, options } = this.#cells.view, placed = placeText(cell, box, looks, options);
     if (!placed) return;
     const isSlanted = typeof look.rotation === 'number' && look.rotation !== 0 && Math.abs(look.rotation) !== 90;

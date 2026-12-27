@@ -17,7 +17,7 @@ import type { DrawingEnvironment } from './environment.ts';
 import { asListStyle, shapeParagraphs } from './paragraphs.ts';
 
 // Every letter is a square, half as wide as the text is high, that stands on the baseline.
-const face = { measures: { unitsPerEm: 1000 }, outline: (glyph: number) => (glyph === 0 ? [] : [['M', 0, 0], ['L', 500, 0], ['L', 500, 500], ['L', 0, 500], ['Z']]) } as unknown as FontFace;
+const face = { measures: { unitsPerEm: 1000, capHeight: 500 }, outline: (glyph: number) => (glyph === 0 ? [] : [['M', 0, 0], ['L', 500, 0], ['L', 500, 500], ['L', 0, 500], ['Z']]) } as unknown as FontFace;
 const fonts: Fonts = { ...fixedFonts(), shape: (text) => [{ face, glyphs: [...text].map((letter, i) => ({ glyph: letter === ' ' ? 0 : 1, advance: 500, x: 0, y: 0, cluster: i, code: letter.codePointAt(0)! })) }] as never };
 const environment: DrawingEnvironment = {
   ...paintingWith(painters, {}),
@@ -61,6 +61,19 @@ test('of two lines with a form each, the shorter stays shorter', () => { // as P
 test('an old text that is not trimmed keeps the room above and below its letters', () => { // Word's watermark in 0093-docx.docx
   const box = boxes(wordArt(['ab'], { warp: { preset: 'textPlain' }, fromWordArt: true, fullLines: true })).reduce(union, NOWHERE);
   expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([0, 26, 200, 50]); // the size of the font fills the form, and the baseline is 0.24 of it above the bottom
+});
+
+test('an untrimmed Word watermark in capitals takes the height of the requested face, even with substitute outlines', () => {
+  // Word 2021 draws DRAFT at 103.8 pt in a 145 pt Arial watermark. Liberation Sans alone gives only 99.8 (tdf91687).
+  const own = { ...environment, wordFonts: { media: {} }, fonts: { ...fonts, knows: () => true } };
+  const box = (text: string, fromWordArt = true, fullLines = true, inWord = true) =>
+    boxes(wordArt([text], { warp: { preset: 'textPlain' }, fromWordArt, fullLines }, { own: inWord ? own : environment })).reduce(union, NOWHERE);
+  const { x, y, width, height } = box('AB');
+  expect([x, y, width, height].map(Math.round)).toEqual([0, 6, 200, 70]);
+  expect(box('Ab').height).toBeCloseTo(50);
+  expect(box('AB', false).height).toBeCloseTo(50);
+  expect(box('AB', true, false).height).toBeCloseTo(100);
+  expect(box('AB', true, true, false).height).toBeCloseTo(50);
 });
 
 test('a watermark across the page is in the middle of its box, by what is seen of it', () => { // Word with DRAFT at 315 degrees, which is what it makes itself

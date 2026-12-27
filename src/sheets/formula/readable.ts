@@ -1,7 +1,7 @@
 // Whether Excel can read a formula. It refuses the whole file for one that it cannot: a function with too few arguments, a value where
 // it wants cells, a text of more than 255 characters. Asked of Excel itself (tools/office/signatures.ps1), for its documents do not say.
 import { functionByName, isNewer } from '../biff/functions.ts';
-import { parse } from './parse.ts';
+import { parse, tryParse } from './parse.ts';
 import { chain, type Node } from './ast.ts';
 import { tokenize } from './tokens.ts';
 
@@ -104,6 +104,27 @@ const MOST_TEXT = 255, MOST_ARGUMENTS = 255, DEEPEST = 65, LONGEST = 8192, SMALL
 export function isReadable(formula: string, macros = false): boolean {
   if (formula.length > LONGEST) return false;
   try { return fits(parse(formula), 0, macros); } catch { return false; }
+}
+
+// An incomplete expression or literal in a required range position prevents
+// Excel from importing a SpreadsheetML formula. Be conservative with syntax
+// that our parser does not know, since dropping the formula loses user data.
+export function malformed(formula: string): boolean {
+  if (!/[()]|[-+*/^&=<>:,]\s*$/.test(formula)) return false;
+  const tokens = tokenize(formula);
+  let depth = 0;
+  for (const { type } of tokens) {
+    if (type === '(') depth++;
+    if (type === ')' && --depth < 0) return true;
+  }
+  const last = tokens.findLast(({ type }) => type !== 'space');
+  if (depth || last?.type === ',' || (last?.type === 'operator' && !['%', '#'].includes(last.text))) return true;
+  const first = tokens.find(({ type }) => type !== 'space');
+  const places = first?.type === 'function' && cellsOf().get(first.text.toUpperCase());
+  if (!places) return false;
+  const call = tryParse(formula);
+  return call?.type === 'call' && call.args.some(({ type }, i) =>
+    (type === 'number' || type === 'text' || type === 'logical') && places.some((wantsRange) => wantsRange(i + 1)));
 }
 
 function fits(node: Node, depth: number, macros: boolean): boolean {
